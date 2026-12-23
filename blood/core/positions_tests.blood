@@ -1,0 +1,45 @@
+/// Positions as the lexer of the TypeScript prototype reported them, frozen before it was removed
+/// (telos-core's tests/js_positions.rs), the names of phases and severities, and diagnostics of
+/// several sources (source_map.rs).
+namespace core
+
+/// Each source with the byte offset, line and UTF-16 column of its tokens, end of input last.
+const REPORTED: Vec<(str, Vec<(u32, u32, u32)>)> = [
+    ("let s = \"é😀\"\nx", [(0, 1, 1), (4, 1, 5), (6, 1, 7), (8, 1, 9), (17, 2, 1), (18, 2, 2)])
+    ("// 中文 comment 😀\nfn f() { \"😀😀\" |> g }", [(23, 2, 1), (26, 2, 4), (27, 2, 5), (28, 2, 6), (30, 2, 8), (32, 2, 10), (43, 2, 17), (46, 2, 20), (48, 2, 22), (49, 2, 23)])
+    ("let a = 1\r\n\tlet b = \"ü\"\r\n", [(0, 1, 1), (4, 1, 5), (6, 1, 7), (8, 1, 9), (12, 2, 2), (16, 2, 6), (18, 2, 8), (20, 2, 10), (26, 3, 1)])
+    ("f(\"\\n😀\", 1)", [(0, 1, 1), (1, 1, 2), (2, 1, 3), (10, 1, 9), (12, 1, 11), (13, 1, 12), (14, 1, 13)])
+    ("", [(0, 1, 1)])
+]
+
+test "positions are those of the TypeScript lexer" {
+    for (text, tokens) in REPORTED {
+        let s = Source.new("<fixture>", text.clone())?
+        for (offset, line, column) in tokens {
+            let p = s.position(offset)
+            assert (p.offset, p.line, p.utf16_column) == (offset, line, column)
+            assert s.offset_from_utf16(p.utf16_offset) == Option.Some(offset)
+        }
+    }
+}
+
+test "phases and severities have stable names" {
+    let phases: Vec<Phase> = [.Syntax, .Check, .Runtime, .Host]
+    let severities: Vec<Severity> = [.Error, .Warning, .Incomplete]
+    assert [p.as_str() for p in phases] == ["syntax", "check", "runtime", "host"]
+    assert [s.as_str() for s in severities] == ["error", "warning", "incomplete"]
+}
+
+fn unknown(span: Option<Span>, m: str) -> Diagnostic { Diagnostic.error(.Check, "unknown-name", m.clone(), span) }
+
+test "a diagnostic is shown in the source its span lies in" {
+    let map = SourceMap.new()
+    let a = Source.new("main.telos", "fn main() {\n  x\n}\n")?
+    assert map.add(a.clone())? == 0
+    let base = map.add(Source.new("lib.telos", "pub fn f() { y }\n")?)?
+    assert base == a.text.len().to_u32() + 1
+    let first = unknown(.Some(Span.new(14, 15)), "x")
+    assert map.render(first) == first.render(a)
+    assert map.render(unknown(.Some(Span.new(base + 13, base + 14)), "y")) == "lib.telos:1:14: error[unknown-name]: y"
+    assert map.render(unknown(.None, "z")) == "main.telos: error[unknown-name]: z"
+}

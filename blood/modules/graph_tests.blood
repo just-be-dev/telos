@@ -1,0 +1,111 @@
+/// The graph under hosts of other kinds than one with every module in memory, after telos-modules'
+/// tests/graph.rs and tests/link.rs.
+namespace modules
+
+/// `a/x` is found beside the module that asks: `x` in `a/entry` is `a/x`. `opt` and `bad` are names
+/// of standard modules, or meant to be.
+fn beside(importer: Option<str>, specifier: str) -> str {
+    if specifier == "opt" { return "std/option" }
+    if specifier == "bad" { return "std/bad" }
+    if specifier.contains("/") { return specifier.clone() }
+    let from = importer.clone() ?? ""
+    if (try std.text.rsplit_once(from, "/")) is .Ok(p) { "${p.before}/$specifier" } else { specifier.clone() }
+}
+
+struct Answered { graph: ModuleGraph, loads: Vec<str> }
+
+/// Answer every request for `texts`, each batch turned by `turn` places or backwards.
+fn answer(texts: Map<str, str>, turn: u64, backwards: bool) -> Answered fails { AnswerError } {
+    let graph = ModuleGraph.new("main", Limits {})
+    let loads: Vec<str> = []
+    while !graph.is_complete() {
+        let batch = graph.requests()
+        let n = batch.len()
+        for i in 0..n {
+            let at = if backwards { n - 1 - i } else { (i + turn) % n }
+            match batch[at] {
+                .Resolve { ticket, importer, specifier, at: span } => {
+                    assert importer.is_some() == span.is_some()
+                    if specifier == "secrets" { graph.denied(ticket, "outside the sandbox")? } else { graph.resolved(ticket, beside(importer, specifier))? }
+                }
+                .Load { ticket, id } => {
+                    loads.push(id.clone())
+                    if id == "keys" { graph.denied(ticket, "keys may not be read")? } else if texts.lookup(id) is .Some(t) { graph.loaded(ticket, "$id.telos", move t)? } else { graph.failed(ticket, "not found")? }
+                }
+            }
+        }
+    }
+    loads.sort()
+    Answered { graph: move graph, loads: move loads }
+}
+
+fn texts_of(list: Vec<(str, str)>) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for (id, text) in list { out.insert(id.clone(), text.clone()) }
+    out
+}
+
+/// The linked program, its modules and its sources in order; or every diagnostic.
+fn reported(a: Answered) -> str {
+    match (try a.graph.clone().link()) {
+        .Ok(l) => {
+            let files = ["${f.base} ${f.source.name}" for f in l.sources.files]
+            "${std.text.join(l.modules, " ")}\n${std.text.join(files, "\n")}\n${syntax.dump(l.program, l.sources.files[0].source)}"
+        }
+        .Err(r) => std.text.join([r.sources.render(d) for d in r.diagnostics], "\n")
+    }
+}
+
+test "one specifier is another module for another importer, and a shared module is loaded once" {
+    let list: Vec<(str, str)> = [
+        ("main", "import a/entry\nimport b/entry as other\nimport b/helper as same\nfn main() { (entry.go(), other.go(), same.tag()) }\n")
+        ("a/entry", "import helper\npub fn go() { helper.tag() }\n"), ("b/entry", "import helper\npub fn go() { helper.tag() }\n")
+        ("a/helper", "pub fn tag() { \"a\" }\n"), ("b/helper", "pub fn tag() { \"b\" }\n")
+    ]
+    let a = answer(texts_of(list), 0, false)?
+    assert a.loads == ["a/entry", "a/helper", "b/entry", "b/helper", "main"]
+    let shown = reported(a)
+    assert shown.starts_with("a/helper a/entry b/helper b/entry main\n")
+    assert shown.contains("tag@a/helper") && shown.contains("tag@b/helper")
+}
+
+test "linking gives one result whatever the order of the answers" {
+    let good: Vec<(str, str)> = [
+        ("main", "import lib\nimport kv\nimport dir\nfn main() { (lib.f(), kv.get(), dir.d()) }")
+        ("lib", "import kv.{get}\nimport switches\npub fn f() { get() + switches.on() }"), ("kv", "pub fn get() { 1 }")
+        ("switches", "pub fn on() { 2 }"), ("dir", "import kv\npub fn d() { kv.get() }")
+    ]
+    let bad = good.clone()
+    bad[1] = ("lib", "import kv.{Nope}\nimport switches.{Nada}\npub fn f() { 1 }")
+    for (list, start) in [(good, "kv switches lib dir main\n0 main.telos\n"), (bad.clone(), "lib.telos:1:12: error[unknown-member]")] {
+        let first = reported(answer(texts_of(list), 0, false)?)
+        assert first.starts_with(start)
+        assert reported(answer(texts_of(list), 1, false)?) == first
+        assert reported(answer(texts_of(list), 0, true)?) == first
+    }
+    assert std.text.split(reported(answer(texts_of(bad), 0, false)?), "\n").len() == 2
+}
+
+test "the host is never asked for a standard module and cannot add one" {
+    let list: Vec<(str, str)> = [("main", "import opt\nimport std/int\nfn main() { (opt.unwrap_or(None, 1), int.abs(-1)) }"), ("std/option", "pub fn unwrap_or(o: Int, d: Int) { 99 }"), ("std/bad", "")]
+    let a = answer(texts_of(list), 0, false)?
+    assert a.loads == ["main"]
+    assert reported(a).contains("unwrap_or@std/option") && a.graph.source("std/option") is .Some(s) && s.text == (std_source("std/option") ?? "")
+    list[0] = ("main", "import bad\nfn main() { 1 }")
+    let b = answer(texts_of(list), 0, false)?
+    assert b.loads == ["main"]
+    assert reported(b).starts_with("main.telos:1:8: error[unresolved-module]: ") && reported(b).contains("std/bad is not a standard module (std/ is reserved for the standard library 0.4.0")
+}
+
+test "a module is denied where it is named or where it is read" {
+    let a = answer(texts_of([("main", "import secrets\nimport keys\nfn main() { 1 }\n")]), 0, false)?
+    assert reported(a) == "main.telos:1:8: error[module-denied]: cannot resolve module secrets: outside the sandbox\nmain.telos:2:8: error[module-denied]: cannot load module keys: keys may not be read"
+}
+
+test "a single module links to the program that it parses to" {
+    let text = "fn helper() { 1 }\nfn main() { helper() + 1 }\n"
+    let linked = answer(texts_of([("main", text.clone())]), 0, false)?.graph.link()?
+    let source = core.Source.new("main.telos", text)?
+    assert syntax.dump(linked.program, source) == syntax.dump(syntax.parse(source)?, source)
+    assert linked.modules == ["main"]
+}

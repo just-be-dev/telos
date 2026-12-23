@@ -1,0 +1,1782 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== bench/vm/arith_loop.telos
+parse 0c20c31e7108 129fd7cd662f
+check: verified
+  main: fn() -> Int
+signatures 9594fae59826
+format same
+artifact v4 3052 e7b4e9a9b8da
+contract 1b1f59480f84
+bindings 8cc5757c2a2e 69cffbbafb54 4928e4897e28
+> {"call":"main","args":[]}
+< {"int":"2000000"} 2000000
+=== bench/vm/calls.telos
+parse 30621ff7f87b 9f59c5de5ddc
+check: verified
+  inc: fn(Int) -> Int
+  main: fn() -> Int
+signatures eccfc5a127ce
+format same
+artifact v4 3091 e13a70babdaf
+contract cafb590dac10
+bindings 16079a24cae5 9ddd53725cf0 f2e6df885d32
+> {"call":"inc","args":[{"int":"3"}]}
+< {"int":"4"} 4
+> {"call":"inc","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"inc","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"main","args":[]}
+< {"int":"50005000"} 50005000
+=== bench/vm/checkout.telos
+parse 62aad6cba03f
+check: verified
+  cart: fn(Int) -> List<(String, Int)>
+  checkout: fn(List<(String, Int)>) -> String
+  impl Iterate#5904: impl Iterate#5904() for Iterate
+  impl Iterate#6555: impl Iterate#6555() for Iterate
+  impl Iterate#7272: impl Iterate#7272() for Iterate
+  impl Iterate#8464: impl Iterate#8464() for Iterate
+  impl Iterate#9195: impl Iterate#9195() for Iterate
+  impl Iterate#9849: impl Iterate#9849() for Iterate
+  item: fn(Int) -> String
+  line_cost: fn((String, Int)) -> Result<Int, BadQuantity | UnknownItem>
+  main: fn() -> (Int, Int, Int, String)
+  money: fn(Int) -> String
+  shop: shop() for Catalog
+  and 70 imported 96787c65420e
+signatures 3f080d6d18ed
+format same
+artifact v4 35064 12336a16a105
+contract 5742337a59cd
+bindings 15fa85caef26 9de378f0a0de 92d262137fc4
+> {"call":"cart","args":[{"int":"3"}]}
+< {"list":[{"tuple":[{"string":"milk"},{"int":"1"}]},{"tuple":[{"string":"rice"},{"int":"2"}]},{"tuple":[{"string":"apple"},{"int":"3"}]},{"tuple":[{"string":"tea"},{"int":"0"}]}]} [(\"milk\", 1), (\"rice\", 2), (\"apple\", 3), (\"tea\", 0)]
+> {"call":"cart","args":[{"int":"0"}]}
+< {"list":[{"tuple":[{"string":"apple"},{"int":"-1"}]}]} [(\"apple\", -1)]
+> {"call":"cart","args":[{"int":"1"}]}
+< {"list":[{"tuple":[{"string":"bread"},{"int":"3"}]},{"tuple":[{"string":"tea"},{"int":"0"}]}]} [(\"bread\", 3), (\"tea\", 0)]
+> {"call":"checkout","args":[{"list":[{"tuple":[{"string":"ab"},{"int":"0"}]},{"tuple":[{"string":""},{"int":"1"}]}]}],"grant":["Catalog"]}
+< {"string":"cannot buy 0 of ab"} \"cannot buy 0 of ab\"
+> {"call":"checkout","args":[{"list":[{"tuple":[{"string":""},{"int":"1"}]},{"tuple":[{"string":"a é\n"},{"int":"12"}]}]}],"grant":["Catalog"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}}
+< {"string":"total 1.45; largest line 1.44"} \"total 1.45; largest line 1.44\"
+> {"call":"checkout","args":[{"list":[]}],"grant":["Catalog"]}
+< {"string":"total 0.00; largest line nothing"} \"total 0.00; largest line nothing\"
+> {"call":"item","args":[{"int":"3"}]}
+< {"string":"milk"} \"milk\"
+> {"call":"item","args":[{"int":"0"}]}
+< {"string":"apple"} \"apple\"
+> {"call":"item","args":[{"int":"1"}]}
+< {"string":"bread"} \"bread\"
+> {"call":"line_cost","args":[{"tuple":[{"string":"ab"},{"int":"0"}]}],"grant":["Catalog"]}
+< {"err":{"error":{"fields":[{"string":"ab"},{"int":"0"}],"name":"BadQuantity"}}} Err(BadQuantity(\"ab\", 0))
+> {"call":"line_cost","args":[{"tuple":[{"string":""},{"int":"1"}]}],"grant":["Catalog"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"line_cost","args":[{"tuple":[{"string":"a é\n"},{"int":"12"}]}],"grant":["Catalog"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}}
+< {"ok":{"int":"144"}} Ok(144)
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"400"},{"int":"15"},{"int":"0"},{"string":"cannot buy 0 of tea"}]} (400, 15, 0, \"cannot buy 0 of tea\")
+> {"call":"money","args":[{"int":"3"}]}
+< {"string":"0.03"} \"0.03\"
+> {"call":"money","args":[{"int":"0"}]}
+< {"string":"0.00"} \"0.00\"
+> {"call":"money","args":[{"int":"1"}]}
+< {"string":"0.01"} \"0.01\"
+=== bench/vm/closures.telos
+parse 47a4724873b5 ca95cf9164d2
+check: verified
+  adder: fn(Int) -> fn(Int) -> Int
+  compose: fn(fn(Int) -> Int, fn(Int) -> Int) -> fn(Int) -> Int
+  main: fn() -> Int
+  repeat: fn(Int, fn(Int) -> Int, Int) -> Int
+signatures fb8a289daef3
+format same
+artifact v4 3816 b2b0a6e959d5
+contract 7b7b7c2ae8c9
+bindings refused 4f25a771fbf1 refused
+> {"call":"adder","args":[{"int":"3"}]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"adder","args":[{"int":"0"}]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"adder","args":[{"int":"1"}]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"main","args":[]}
+< {"int":"0"} 0
+=== bench/vm/codec.telos
+parse 80db8afd4099
+check: verified
+  back: fn(json.Json) -> Result<{ action: Action, id: Int, name: String, retry: Int?, tags: List<String> }, codec.DecodeError>
+  call: fn(Int) -> { action: Action, id: Int, name: String, retry: Int?, tags: List<String> }
+  impl Codec#2239: impl Codec#2239() for codec.Codec
+  impl Codec#2416: impl Codec#2416() for codec.Codec
+  impl Codec#2585: impl Codec#2585() for codec.Codec
+  impl Codec#2769: impl Codec#2769() for codec.Codec
+  impl Codec#2953: impl Codec#2953() for codec.Codec
+  impl Codec#3208: impl Codec#3208() for codec.Codec
+  impl Codec#3658: impl Codec#3658() for codec.Codec
+  impl Codec#4396: impl Codec#4396() for codec.Codec
+  impl Codec#4859: impl Codec#4859() for codec.Codec
+  impl Codec#7397: impl Codec#7397() for codec.Codec
+  impl Codec#7603: impl Codec#7603() for codec.Codec
+  impl Codec#8318: impl Codec#8318() for codec.Codec
+  impl Codec#8499#structAction_0: impl Codec#8499#structAction_0() for codec.Codec
+  impl Codec#8499#structAction_1: impl Codec#8499#structAction_1() for codec.Codec
+  impl Codec#8499#structAction_2: impl Codec#8499#structAction_2() for codec.Codec
+  impl Codec#8499#json_0.structJson: impl Codec#8499#json_0.structJson() for codec.Codec
+  impl Codec#8499#json_1.structJson: impl Codec#8499#json_1.structJson() for codec.Codec
+  impl Codec#8499#json_2.structJson: impl Codec#8499#json_2.structJson() for codec.Codec
+  impl Codec#8499#json_3.structJson: impl Codec#8499#json_3.structJson() for codec.Codec
+  impl Codec#8499#json_4.structJson: impl Codec#8499#json_4.structJson() for codec.Codec
+  impl Codec#8499#json_5.structJson: impl Codec#8499#json_5.structJson() for codec.Codec
+  impl Codec#8499#json_6.structJson: impl Codec#8499#json_6.structJson() for codec.Codec
+  impl Codec#8499#codec_0.structSchema: impl Codec#8499#codec_0.structSchema() for codec.Codec
+  impl Codec#8499#codec_1.structSchema: impl Codec#8499#codec_1.structSchema() for codec.Codec
+  impl Codec#8499#codec_10.structSchema: impl Codec#8499#codec_10.structSchema() for codec.Codec
+  impl Codec#8499#codec_11.structSchema: impl Codec#8499#codec_11.structSchema() for codec.Codec
+  impl Codec#8499#codec_2.structSchema: impl Codec#8499#codec_2.structSchema() for codec.Codec
+  impl Codec#8499#codec_3.structSchema: impl Codec#8499#codec_3.structSchema() for codec.Codec
+  impl Codec#8499#codec_4.structSchema: impl Codec#8499#codec_4.structSchema() for codec.Codec
+  impl Codec#8499#codec_5.structSchema: impl Codec#8499#codec_5.structSchema() for codec.Codec
+  impl Codec#8499#codec_6.structSchema: impl Codec#8499#codec_6.structSchema() for codec.Codec
+  impl Codec#8499#codec_7.structSchema: impl Codec#8499#codec_7.structSchema() for codec.Codec
+  impl Codec#8499#codec_8.structSchema: impl Codec#8499#codec_8.structSchema() for codec.Codec
+  impl Codec#8499#codec_9.structSchema: impl Codec#8499#codec_9.structSchema() for codec.Codec
+  impl Fields#6728: impl Fields#6728() for codec.Fields
+  impl Fields#6843: impl Fields#6843() for codec.Fields
+  impl Iterate#18071: impl Iterate#18071() for Iterate
+  impl Iterate#18722: impl Iterate#18722() for Iterate
+  impl Iterate#19439: impl Iterate#19439() for Iterate
+  impl Iterate#20631: impl Iterate#20631() for Iterate
+  impl Iterate#21362: impl Iterate#21362() for Iterate
+  impl Iterate#22016: impl Iterate#22016() for Iterate
+  main: fn() -> (Int, Int, Int)
+  wire: fn(List<{ action: Action, id: Int, name: String, retry: Int?, tags: List<String> }>) -> List<json.Json>
+  and 37 imported 7bd04f3e6fb9
+signatures 1285bf1c0053
+format same
+artifact v4 93276 1799750dfd16
+contract 2f887e445a87
+bindings 0a4d007bb48a a4e7800cf56b 35854f804ad7
+> {"call":"back","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
+< {"err":{"error":{"fields":[{"string":"expected object"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected object\"))
+> {"call":"back","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected object"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected object\"))
+> {"call":"back","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected object"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected object\"))
+> {"call":"call","args":[{"int":"3"}]}
+< {"opaque":"{ action: Search(\"query 3\"), id: 3, name: \"tool-3\", retry: None, tags: [\"a\", \"b3\"] }"} { action: Search(\"query 3\"), id: 3, name: \"tool-3\", retry: None, tags: [\"a\", \"b3\"] }
+> {"call":"call","args":[{"int":"0"}]}
+< {"opaque":"{ action: Search(\"query 0\"), id: 0, name: \"tool-0\", retry: Some(0), tags: [\"a\", \"b0\"] }"} { action: Search(\"query 0\"), id: 0, name: \"tool-0\", retry: Some(0), tags: [\"a\", \"b0\"] }
+> {"call":"call","args":[{"int":"1"}]}
+< {"opaque":"{ action: Fetch(1, \"https://example.com/1\"), id: 1, name: \"tool-1\", retry: None, tags: [\"a\", \"b1\"] }"} { action: Fetch(1, \"https://example.com/1\"), id: 1, name: \"tool-1\", retry: None, tags: [\"a\", \"b1\"] }
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"300"},{"int":"300"},{"int":"0"}]} (300, 300, 0)
+> {"call":"wire","args":[{"list":[]}]}
+< {"list":[]} []
+=== bench/vm/dispatch.telos
+parse c514cb39676a 8dad45cafeb7
+check: verified
+  increment: increment() for Step
+  main: fn() -> Int
+  sum: fn() -> Int
+signatures 99ece979e85a
+format same
+artifact v4 3285 27a54ab1fc28
+contract 655b0256af46
+bindings 5c13d9180c33 960572adb39d 768371295057
+> {"call":"main","args":[]}
+< {"int":"50005000"} 50005000
+> {"call":"sum","args":[],"grant":["Step"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Step","op":"Inc"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Step","op":"Inc"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Step","op":"Inc"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Step","op":"Inc"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Step","op":"Inc"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"5"}],"effect":"Step","op":"Inc"}}
+> {"call":"sum","args":[],"grant":["Step"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Step","op":"Inc"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== bench/vm/effects_resume.telos
+parse c0eeea032f30 e455a1091789
+check: verified
+  main: fn() -> (Int, Int)
+  produce: fn(Int) -> Int
+  search: fn(Int) -> Int
+  stop_at: stop_at(Int) for Probe
+  summing: summing() for Emit
+signatures 38f5f0b068bb
+format same
+artifact v4 4156 f6167425fae2
+contract 7aaa97c39527
+bindings d655004d44e1 ae71bfa361db 90c6e68a1a1b
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1249975000"},{"int":"1000"}]} (1249975000, 1000)
+> {"call":"produce","args":[{"int":"3"}],"grant":["Emit"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Emit","op":"Yield"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Emit","op":"Yield"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Emit","op":"Yield"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"produce","args":[{"int":"3"}],"grant":["Emit"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Emit","op":"Yield"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"produce","args":[{"int":"0"}],"grant":["Emit"]}
+< {"int":"0"} 0
+> {"call":"produce","args":[{"int":"1"}],"grant":["Emit"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Emit","op":"Yield"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"search","args":[{"int":"3"}],"grant":["Probe"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Probe","op":"Look"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Probe","op":"Look"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Probe","op":"Look"}}
+> {"resume":{"int":"12"}}
+< {"int":"-1"} -1
+> {"call":"search","args":[{"int":"3"}],"grant":["Probe"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Probe","op":"Look"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"search","args":[{"int":"0"}],"grant":["Probe"]}
+< {"int":"-1"} -1
+> {"call":"search","args":[{"int":"1"}],"grant":["Probe"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Probe","op":"Look"}}
+> {"resume":{"int":"12"}}
+< {"int":"-1"} -1
+=== bench/vm/effects_state.telos
+parse 6d30424faa4d 3fb8588d1447
+check: verified
+  counting_from: counting_from(Int) for Counter
+  drain: fn(Int) -> Int
+  main: fn() -> Int
+signatures b902abfedf36
+format same
+artifact v4 3454 ca887182ecd7
+contract 031f95c9f342
+bindings 9601d4f5a1c5 4c9ebe84a83e ab8cb1679441
+> {"call":"drain","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"13"} 13
+> {"call":"drain","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"drain","args":[{"int":"0"}],"grant":["Counter"]}
+< {"int":"0"} 0
+> {"call":"drain","args":[{"int":"1"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"main","args":[]}
+< {"int":"5000050000"} 5000050000
+=== bench/vm/fib.telos
+parse c6e9c2d71ce4 4e4be40b4f7c
+check: verified
+  fib: fn(Int) -> Int
+  main: fn() -> Int
+signatures 7c2fb4af7506
+format same
+artifact v4 3058 4a6fceb4d8fa
+contract e360ebc958f9
+bindings 84be6396b3bd 4933897da503 45bfc439a9e4
+> {"call":"fib","args":[{"int":"3"}]}
+< {"int":"2"} 2
+> {"call":"fib","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"fib","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"int":"75025"} 75025
+=== bench/vm/fork_join.telos
+parse 24fb90d4060f 9cbc7189d8c7
+check: verified
+  main: fn() -> Int
+  pair: fn(Int) -> Int
+signatures a3fed5057627
+format same
+artifact v4 3338 c9bbb85fe334
+contract 0963a504e114
+bindings d8cdb8d995e6 89b5d072fdfd fb1144dff890
+> {"call":"main","args":[]}
+< {"int":"1000000"} 1000000
+> {"call":"pair","args":[{"int":"3"}]}
+< {"int":"7"} 7
+> {"call":"pair","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"pair","args":[{"int":"1"}]}
+< {"int":"3"} 3
+=== bench/vm/host_calls.telos
+parse 306f36202e0a f8f10b0768ae
+check: verified
+  main: fn() -> Int
+signatures 464b7937ac6c
+format same
+artifact v4 3121 84ffe32f649f
+contract 9505a980c5e0
+bindings 82b0769e3068 0ce37e5bf47f dcccc95aece3
+> {"call":"main","args":[],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Inc"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Host","op":"Inc"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Host","op":"Inc"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Host","op":"Inc"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Host","op":"Inc"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"5"}],"effect":"Host","op":"Inc"}}
+> {"call":"main","args":[],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Inc"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== bench/vm/install.telos
+parse ba7bcb8a314c 85ec9f35cf1d
+check: verified
+  increment: increment() for Step
+  main: fn() -> Int
+signatures 8ba3de92e2c0
+format same
+artifact v4 3208 a8b305a05543
+contract 9017c656d171
+bindings 198e94667c6b 61058cfc2eb1 f231a4ab4637
+> {"call":"main","args":[]}
+< {"int":"50005000"} 50005000
+=== bench/vm/lists.telos
+parse bac08da57f52
+check: verified
+  impl Iterate#4108: impl Iterate#4108() for Iterate
+  impl Iterate#4759: impl Iterate#4759() for Iterate
+  impl Iterate#5476: impl Iterate#5476() for Iterate
+  impl Iterate#6668: impl Iterate#6668() for Iterate
+  impl Iterate#7399: impl Iterate#7399() for Iterate
+  impl Iterate#8053: impl Iterate#8053() for Iterate
+  main: fn() -> (Int, Int, Int, Int)
+  and 32 imported 199c9ecc519f
+signatures 55c3ece936df
+format same
+artifact v4 20962 b05b82477fdf
+contract cabba36cfd6e
+bindings cce19d40cad6 ba4958c564ab 1e4c4e3d8fdc
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"5000"},{"int":"2500"},{"int":"41654167500"},{"int":"20820835000"}]} (5000, 2500, 41654167500, 20820835000)
+=== bench/vm/resume.telos
+parse 784a30f45fb2 d3f4b3b79cfb
+check: verified
+  increment: increment() for Step
+  main: fn() -> Int
+signatures 8ba3de92e2c0
+format same
+artifact v4 3236 e04e27e7632d
+contract d62ed45d182a
+bindings 1453036122fa 70f8cddd8ee3 de38906acfc2
+> {"call":"main","args":[]}
+< {"int":"50005000"} 50005000
+=== bench/vm/tail_rec.telos
+parse fda2e3d733c3 1629e3968560
+check: verified
+  is_even: fn(Int) -> Bool
+  is_odd: fn(Int) -> Bool
+  main: fn() -> (Int, Bool)
+  sum_to: fn(Int, Int) -> Int
+signatures 20d6c14005d2
+format same
+artifact v4 3476 d9ed135f884b
+contract b3ddac837da3
+bindings 8442c4bf54d4 b5b173b2272e d39f8804ba3c
+> {"call":"is_even","args":[{"int":"3"}]}
+< {"bool":false} false
+> {"call":"is_even","args":[{"int":"0"}]}
+< {"bool":true} true
+> {"call":"is_even","args":[{"int":"1"}]}
+< {"bool":false} false
+> {"call":"is_odd","args":[{"int":"3"}]}
+< {"bool":true} true
+> {"call":"is_odd","args":[{"int":"0"}]}
+< {"bool":false} false
+> {"call":"is_odd","args":[{"int":"1"}]}
+< {"bool":true} true
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"500000500000"},{"bool":true}]} (500000500000, true)
+> {"call":"sum_to","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"6"} 6
+> {"call":"sum_to","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"sum_to","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+=== blood/programs/result-codec.telos
+parse 464665059c24
+check: verified
+  again: fn(Result<Result<Int, Missing>, Gone>) -> Result<Result<Result<Int, Missing>, Gone>, codec.DecodeError>
+  always: always() for codec.Codec
+  catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
+  deep_again: fn(Result<Int, Deep>) -> Result<Result<Int, Deep>, codec.DecodeError>
+  describe: fn(Result<Int, Gone | Missing | Moved>) -> String
+  encode_any: fn('a) -> json.Json
+  encode_missing: fn(Result<'a, Missing>) -> json.Json
+  errors_of: fn(Result<Int, Gone | Missing | Moved>) -> String
+  failed: fn(String, json.Json) -> json.Json
+  fetch: fn(Int) -> Result<json.Json, codec.DecodeError>
+  impl Codec#11577: impl Codec#11577() for codec.Codec
+  impl Codec#11754: impl Codec#11754() for codec.Codec
+  impl Codec#11923: impl Codec#11923() for codec.Codec
+  impl Codec#12107: impl Codec#12107() for codec.Codec
+  impl Codec#12291: impl Codec#12291() for codec.Codec
+  impl Codec#12546: impl Codec#12546() for codec.Codec
+  impl Codec#12996: impl Codec#12996() for codec.Codec
+  impl Codec#13734: impl Codec#13734() for codec.Codec
+  impl Codec#14197: impl Codec#14197() for codec.Codec
+  impl Codec#16735: impl Codec#16735() for codec.Codec
+  impl Codec#16941: impl Codec#16941() for codec.Codec
+  impl Codec#17656: impl Codec#17656() for codec.Codec
+  impl Codec#17837#json_0.structJson: impl Codec#17837#json_0.structJson() for codec.Codec
+  impl Codec#17837#json_1.structJson: impl Codec#17837#json_1.structJson() for codec.Codec
+  impl Codec#17837#json_2.structJson: impl Codec#17837#json_2.structJson() for codec.Codec
+  impl Codec#17837#json_3.structJson: impl Codec#17837#json_3.structJson() for codec.Codec
+  impl Codec#17837#json_4.structJson: impl Codec#17837#json_4.structJson() for codec.Codec
+  impl Codec#17837#json_5.structJson: impl Codec#17837#json_5.structJson() for codec.Codec
+  impl Codec#17837#json_6.structJson: impl Codec#17837#json_6.structJson() for codec.Codec
+  impl Codec#17837#structResult_0_1: impl Codec#17837#structResult_0_1() for codec.Codec
+  impl Codec#17837#structResult_0_10: impl Codec#17837#structResult_0_10() for codec.Codec
+  impl Codec#17837#structResult_0_11: impl Codec#17837#structResult_0_11() for codec.Codec
+  impl Codec#17837#structResult_0_12: impl Codec#17837#structResult_0_12() for codec.Codec
+  impl Codec#17837#structResult_0_13: impl Codec#17837#structResult_0_13() for codec.Codec
+  impl Codec#17837#structResult_0_14: impl Codec#17837#structResult_0_14() for codec.Codec
+  impl Codec#17837#structResult_0_15: impl Codec#17837#structResult_0_15() for codec.Codec
+  impl Codec#17837#structResult_0_16: impl Codec#17837#structResult_0_16() for codec.Codec
+  impl Codec#17837#structResult_0_32: impl Codec#17837#structResult_0_32() for codec.Codec
+  impl Codec#17837#structResult_0_34: impl Codec#17837#structResult_0_34() for codec.Codec
+  impl Codec#17837#structResult_0_35: impl Codec#17837#structResult_0_35() for codec.Codec
+  impl Codec#17837#structResult_0_36: impl Codec#17837#structResult_0_36() for codec.Codec
+  impl Codec#17837#structResult_0_4: impl Codec#17837#structResult_0_4() for codec.Codec
+  impl Codec#17837#structResult_0_6: impl Codec#17837#structResult_0_6() for codec.Codec
+  impl Codec#17837#structResult_0_7: impl Codec#17837#structResult_0_7() for codec.Codec
+  impl Codec#17837#structResult_0_8: impl Codec#17837#structResult_0_8() for codec.Codec
+  impl Codec#17837#structResult_0_9: impl Codec#17837#structResult_0_9() for codec.Codec
+  impl Codec#17837#structResult_1_2: impl Codec#17837#structResult_1_2() for codec.Codec
+  impl Codec#17837#structResult_1_33: impl Codec#17837#structResult_1_33() for codec.Codec
+  impl Codec#17837#structResult_1_5: impl Codec#17837#structResult_1_5() for codec.Codec
+  impl Codec#17837#structResult_2_3: impl Codec#17837#structResult_2_3() for codec.Codec
+  and 164 more afdae4a6ea02
+  and 22 imported 9ff604668be1
+signatures 2c7bc4f731c4
+format same
+artifact v4 379430 9cfd5332dbc9
+contract 1b8e3d88fbf2
+bindings refused 977cf630f553 refused
+> {"call":"again","args":[{"ok":{"ok":{"int":"3"}}}]}
+< {"ok":{"ok":{"ok":{"int":"3"}}}} Ok(Ok(Ok(3)))
+> {"call":"again","args":[{"err":{"error":{"name":"Gone","fields":[]}}}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Gone"}}}} Ok(Err(Gone))
+> {"call":"again","args":[{"ok":{"ok":{"int":"1"}}}]}
+< {"ok":{"ok":{"ok":{"int":"1"}}}} Ok(Ok(Ok(1)))
+> {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"deep_again","args":[{"ok":{"int":"3"}}]}
+< {"ok":{"ok":{"int":"3"}}} Ok(Ok(3))
+> {"call":"deep_again","args":[{"err":{"error":{"name":"Deep","fields":[{"err":{"error":{"name":"Gone","fields":[]}}},{"list":[]}]}}}]}
+< {"ok":{"err":{"error":{"fields":[{"err":{"error":{"fields":[],"name":"Gone"}}},{"list":[]}],"name":"Deep"}}}} Ok(Err(Deep(Err(Gone), [])))
+> {"call":"deep_again","args":[{"ok":{"int":"1"}}]}
+< {"ok":{"ok":{"int":"1"}}} Ok(Ok(1))
+> {"call":"describe","args":[{"ok":{"int":"3"}}]}
+< {"string":"Ok 3"} \"Ok 3\"
+> {"call":"describe","args":[{"err":{"error":{"name":"Missing","fields":[{"int":"0"}]}}}]}
+< {"string":"missing"} \"missing\"
+> {"call":"describe","args":[{"ok":{"int":"1"}}]}
+< {"string":"Ok 1"} \"Ok 1\"
+> {"call":"encode_missing","args":[{"err":{"error":{"name":"Missing","fields":[{"int":"0"}]}}}],"grant":["Codec@std/codec"]}
+< {"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Err"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Missing"},{"variant":{"fa... 350 characters 3d0b752f1795
+> {"call":"errors_of","args":[{"ok":{"int":"3"}}]}
+< {"string":"fine"} \"fine\"
+> {"call":"errors_of","args":[{"err":{"error":{"name":"Missing","fields":[{"int":"0"}]}}}]}
+< {"string":"Err Missing 0"} \"Err Missing 0\"
+> {"call":"errors_of","args":[{"ok":{"int":"1"}}]}
+< {"string":"fine"} \"fine\"
+> {"call":"failed","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Err"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"ab"},{"variant":{"family"... 347 characters 56dda9cf3940
+> {"call":"failed","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Err"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":""},{"variant":{"family":"... 336 characters 71e8af18fb6c
+> {"call":"failed","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}]}
+< {"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Err"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"a é\n"},{"variant":{"fami... 347 characters 49281af19840
+> {"call":"fetch","args":[{"int":"3"}],"grant":["Posts"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Posts","op":"Fetch"}}
+> {"resume":{"err":{"error":{"name":"Missing","fields":[{"int":"0"}]}}}}
+< {"ok":{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Err"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Missing"},{"variant... 361 characters f3bd2a227e88
+> {"call":"fetch","args":[{"int":"3"}],"grant":["Posts"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Posts","op":"Fetch"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"fetch","args":[{"int":"0"}],"grant":["Posts"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Posts","op":"Fetch"}}
+> {"resume":{"ok":{"string":"a é\n"}}}
+< {"ok":{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Ok"},{"variant":{"family":"Json@std/json","fields":[{"string":"a é\n"}],"tag":"Text"}}]}]}],"tag":"Object"}}} Ok(Object([(\"Ok\", Text(\"a é\\n\"))]))
+> {"call":"fetch","args":[{"int":"1"}],"grant":["Posts"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Posts","op":"Fetch"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"ok":{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Ok"},{"variant":{"family":"Json@std/json","fields":[{"string":"ab"}],"tag":"Text"}}]}]}],"tag":"Object"}}} Ok(Object([(\"Ok\", Text(\"ab\"))]))
+> {"call":"narrow","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Missing"}}} Err(Missing(3))
+> {"call":"narrow","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
+> {"call":"narrow","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"Missing"}}} Err(Missing(1))
+> {"call":"own_error","args":[{"ok":{"int":"3"}}]}
+< {"ok":{"ok":{"int":"3"}}} Ok(Ok(3))
+> {"call":"own_error","args":[{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}]}
+< {"ok":{"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}}} Ok(Err(DecodeError(\"\")))
+> {"call":"own_error","args":[{"ok":{"int":"1"}}]}
+< {"ok":{"ok":{"int":"1"}}} Ok(Ok(1))
+> {"call":"positive","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"positive","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Gone"}}} Err(Gone)
+> {"call":"positive","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"read","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
+> {"call":"read","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
+> {"call":"read","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
+> {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol","Posts"]}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+> {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"\"))
+> {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol","Posts"]}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"serve","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Protocol@std/protocol","Posts"]}
+< {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request"}}
+> {"resume":{"ok":"unit"}}
+< {"failed":{"code":"non-exhaustive","kind":"runtime","message":"Defect: no match arm covers ()","span":[24683,4294963895]}}
+> {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Protocol@std/protocol","Posts"]}
+< {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request"}}
+> {"resume":{"ok":"unit"}}
+< {"failed":{"code":"non-exhaustive","kind":"runtime","message":"Defect: no match arm covers ()","span":[24683,4294963895]}}
+> {"call":"shown","args":[{"int":"3"}]}
+< {"string":"3"} \"3\"
+> {"call":"shown","args":[{"int":"0"}]}
+< {"string":"Gone(())"} \"Gone(())\"
+> {"call":"shown","args":[{"int":"1"}]}
+< {"string":"1"} \"1\"
+> {"call":"test_decode","args":[]}
+< {"tuple":[{"ok":{"ok":{"string":"a"}}},{"ok":{"err":{"error":{"fields":[],"name":"Gone"}}}},{"ok":{"err":{"error":{"fields":[{"string":"b"},{"int":"2"}],"name":"Moved"}}}},{"ok":{"err":... 320 characters c1bfff168420
+> {"call":"test_decode_error_as_data","args":[]}
+< {"tuple":[{"ok":{"err":{"error":{"fields":[{"string":"inner"}],"name":"DecodeError@std/codec"}}}},{"ok":{"ok":{"int":"1"}}}]} (Ok(Err(DecodeError(\"inner\"))), Ok(Ok(1)))
+> {"call":"test_enumerate","args":[]}
+< {"string":"Err(Missing(Int) ) Ok(Int) "} \"Err(Missing(Int) ) Ok(Int) \"
+> {"call":"test_equal_and_display","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":false},{"string":"Ok(1)"},{"string":"Err(Missing(-1))"},{"string":"Err(Moved((a, 2)))"}]} (true, false, false, false, \"Ok(1)\", \"Err(Missing(-1))\", \"Err(Moved((a, 2)))\")
+> {"call":"test_failing_operation","args":[]}
+< {"tuple":[{"ok":{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Ok"},{"variant":{"family":"Json@std/json","fields":[{"string":"one"}],"tag":"Text"}}]}]}],"t... 1476 characters e502a101c7d0
+> {"call":"test_failure_alone","args":[]}
+< {"tuple":[{"string":"2"},{"string":"Gone(())"},{"string":"Missing(-2)"}]} (\"2\", \"Gone(())\", \"Missing(-2)\")
+> {"call":"test_handwritten","args":[]}
+< {"tuple":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"variant":{"family":"Json@std/json","fields":[{"string":"yes"}],"tag":"Text"}},{"variant":{"family":"Json@std/json","f... 331 characters c7ee10462ff9
+> {"call":"test_inferred","args":[]}
+< {"tuple":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Err"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Missing"},{"var... 1471 characters 95fb6c17cb2d
+> {"call":"test_inside_other_types","args":[]}
+< {"tuple":[{"ok":{"opaque":"{ a: Err(Missing(3)), b: [Ok(true), Err(Gone)], c: Some(Ok(())) }"}},{"ok":{"variant":{"family":"Tree","fields":[{"ok":{"variant":{"family":"Tree","fields":[{... 537 characters d487d4c80c54
+> {"call":"test_label_arm","args":[]}
+< {"list":[{"string":"Ok 1"},{"string":"Err Gone(())"},{"string":"missing"},{"string":"Err Moved((a, 2))"}]} [\"Ok 1\", \"Err Gone(())\", \"missing\", \"Err Moved((a, 2))\"]
+> {"call":"test_layers","args":[]}
+< {"tuple":[{"ok":{"ok":{"err":{"error":{"fields":[{"err":{"error":{"fields":[],"name":"No"}}},{"ok":{"err":{"error":{"fields":[],"name":"Gone"}}}}],"name":"Twice"}}}}},{"variant":{"famil... 537 characters b2a61061549a
+> {"call":"test_nested","args":[]}
+< {"tuple":[{"ok":{"ok":{"ok":{"int":"1"}}}},{"ok":{"ok":{"err":{"error":{"fields":[{"int":"2"}],"name":"Missing"}}}}},{"ok":{"err":{"error":{"fields":[],"name":"Gone"}}}},{"variant":{"fa... 703 characters 3bc51ea762d7
+> {"call":"test_nested_label_arms","args":[]}
+< {"list":[{"string":"fine"},{"string":"Err Gone ()"},{"string":"Err Missing 1"}]} [\"fine\", \"Err Gone ()\", \"Err Missing 1\"]
+> {"call":"test_never","args":[]}
+< {"tuple":[{"ok":{"ok":{"int":"1"}}},{"err":{"error":{"fields":[{"string":"unknown tag"}],"name":"DecodeError@std/codec"}}},{"variant":{"family":"Schema@std/codec","fields":[{"list":[{"t... 373 characters 8246e922785c
+> {"call":"test_reject","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"unknown tag"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"unknown tag"}],"name":"DecodeError@std/codec"}}},{... 556 characters 49e3c591ff53
+> {"call":"test_reject_unmarked","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"unknown tag"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"Decod... 800 characters cdfb571eec70
+> {"call":"test_schema","args":[]}
+< {"list":[{"opaque":"{ answer: SInt, arguments: SObject([]), name: \"Count\" }"},{"opaque":"{ answer: SUnion([(\"Err\", SUnion([(\"Gone\", SNull), (\"Missing\", SInt), (\"Moved\", STuple... 545 characters 9aa9c07350c9
+> {"call":"test_scoped","args":[]}
+< {"tuple":[{"variant":{"family":"Json@std/json","fields":[{"string":"override"}],"tag":"Text"}},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Err"},{"varia... 821 characters 58160b836b52
+> {"call":"tree_again","args":[{"variant":{"family":"Tree","tag":"Leaf","fields":[]}}]}
+< {"ok":{"variant":{"family":"Tree","fields":[],"tag":"Leaf"}}} Ok(Leaf)
+> {"call":"tree_again","args":[{"variant":{"family":"Tree","tag":"Node","fields":[{"err":{"error":{"name":"Gone","fields":[]}}}]}}]}
+< {"ok":{"variant":{"family":"Tree","fields":[{"err":{"error":{"fields":[],"name":"Gone"}}}],"tag":"Node"}}} Ok(Node(Err(Gone)))
+> {"call":"tree_again","args":[{"variant":{"family":"Tree","tag":"Leaf","fields":[]}}]}
+< {"ok":{"variant":{"family":"Tree","fields":[],"tag":"Leaf"}}} Ok(Leaf)
+> {"call":"twice_again","args":[{"ok":{"ok":{"int":"3"}}}]}
+< {"ok":{"ok":{"ok":{"int":"3"}}}} Ok(Ok(Ok(3)))
+> {"call":"twice_again","args":[{"err":{"error":{"name":"Yes","fields":[]}}}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Yes"}}}} Ok(Err(Yes))
+> {"call":"twice_again","args":[{"ok":{"ok":{"int":"1"}}}]}
+< {"ok":{"ok":{"ok":{"int":"1"}}}} Ok(Ok(Ok(1)))
+> {"call":"wide","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Missing"}}} Err(Missing(3))
+> {"call":"wide","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
+> {"call":"wide","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"Missing"}}} Err(Missing(1))
+=== blood/tools/runtime/bench/deep.telos
+parse f334927c6095 6e7ebd819fc8
+check: verified
+  deep: fn(Int) -> Int
+  main: fn() -> Int
+signatures 99d43e377185
+format 7033b545b689
+artifact v4 3007 aa769cdb5fd0
+contract 308cf4df5ea1
+bindings 54903bdf26ae 8006180afd18 4342cf335ce2
+> {"call":"deep","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"deep","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"deep","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"int":"300000"} 300000
+=== blood/tools/runtime/bench/effect_loop.telos
+parse ad2f0b2123fd f48ded853019
+check: verified
+  counting_from: counting_from(Int) for Counter
+  main: fn() -> Int
+  sum: fn(Int, Int) -> Int
+signatures 2fddd36b01cb
+format a1cc43f2ccb2
+artifact v4 3371 088a1256d314
+contract faf9d7b1803c
+bindings cc42279ed8ce 4a558e48124a 72d996cc918f
+> {"call":"main","args":[]}
+< {"int":"500000500000"} 500000500000
+> {"call":"sum","args":[{"int":"3"},{"int":"0"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"13"} 13
+> {"call":"sum","args":[{"int":"3"},{"int":"0"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"sum","args":[{"int":"0"},{"int":"1"}],"grant":["Counter"]}
+< {"int":"1"} 1
+> {"call":"sum","args":[{"int":"1"},{"int":"12"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"24"} 24
+=== blood/tools/runtime/bench/list_build.telos
+parse 59a275fc6d57 30bab04e4714
+check: verified
+  main: fn() -> Int
+signatures 9594fae59826
+format same
+artifact v4 3211 a9a35e2f4de5
+contract 7863c82fc155
+bindings 4d1ac51a7467 02aa203dfdff 7bea7f981e3e
+> {"call":"main","args":[]}
+< {"int":"41998300000"} 41998300000
+=== blood/tools/runtime/bench/list_helper.telos
+parse 01e1202d657a ede33e3537f4
+check: verified
+  main: fn() -> Int
+  peek: fn(List<Int>, Int) -> Int
+signatures 2cf02bc8f306
+format 8ec78fd7dfaa
+artifact v4 3163 d55fe6ddeed7
+contract 52cfacce0d6f
+bindings 00b644bad66c 75627fffbef0 63544a9501ce
+> {"call":"main","args":[]}
+< {"int":"4000"} 4000
+> {"call":"peek","args":[{"list":[{"int":"3"},{"int":"0"}]},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"peek","args":[{"list":[{"int":"0"},{"int":"1"}]},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"peek","args":[{"list":[]},{"int":"12"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 12 is out of range for a list of length 0","span":[42,43]}}
+=== blood/tools/runtime/bench/strings.telos
+parse ea52d324e96b 6c9116412ff7
+check: verified
+  main: fn() -> Int
+signatures 9594fae59826
+format same
+artifact v4 3041 e68a2b01fa55
+contract e6494ef6916f
+bindings e4dab5f38a29 dd0859d0714b a82bd0689ef8
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== blood/tools/runtime/bench/tail5m.telos
+parse aa33b33bc66a 097c21ace847
+check: verified
+  go: fn(Int, Int) -> Int
+  main: fn() -> Int
+signatures 0825c0ea7a5e
+format 59fead308b5d
+artifact v4 3048 98049993ece8
+contract 11cb5f140404
+bindings a7670b007fe4 7941be60a817 7fcabd8f217d
+> {"call":"go","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"6"} 6
+> {"call":"go","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"go","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+=== blood/tools/runtime/bench/fixed/fixed_hash.telos
+parse 38b7156db7f5 81d64e088af7
+check: verified
+  main: fn() -> UInt32
+  step: fn(UInt32, UInt8) -> UInt32
+signatures 796a54ae58cc
+format same
+artifact v4 3689 d3db3a796acf
+contract 6330c12a10f4
+bindings f50926e5651f b99b9c8d7582 6fddab4c3e94
+> {"call":"main","args":[]}
+< {"int":"29254966"} 29254966
+> {"call":"step","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"50332857"} 50332857
+> {"call":"step","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"16777619"} 16777619
+> {"call":"step","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"218109047"} 218109047
+=== blood/tools/runtime/bench/fixed/fixed_list.telos
+parse 2013d0b3dcd1 5a48cd82a007
+check: verified
+  main: fn() -> Int
+signatures 9594fae59826
+format same
+artifact v4 3548 242d507cdffa
+contract 4e4ab893fa07
+bindings 4b8c214355b6 bd4c0914b2ac 78f3fcbffb53
+> {"call":"main","args":[]}
+< {"int":"1957"} 1957
+=== blood/tools/runtime/bench/fixed/fixed_loop.telos
+parse 4eb114b27a9e 452ce85ffa41
+check: verified
+  main: fn() -> Int64
+signatures f4127cb08066
+format same
+artifact v4 3133 37dd577fe88b
+contract 6adc0d569b79
+bindings d3ade6bc4597 bd1f62fb737b df7c963692c1
+> {"call":"main","args":[]}
+< {"int":"2000000"} 2000000
+=== formal/findings/limit-unchecked-nested-result.telos
+parse 6b5d8dbced3c 54536445896b
+check: incomplete
+:11:5: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
+  f: fn(Result<Result<Bool, A>, B | C>) -> Int
+signatures ac0dc8ba0e9c
+format same
+=== formal/findings/precision-rejected-although-every-caller-value-i-01.telos
+parse 16039a731f44 1872bec4256f
+check: rejected
+:17:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
+  g0: fn() -> Result<Bool, A>
+  h: fn(Result<'a, A>, Bool) -> Int
+  main: fn() -> List<Int>
+signatures 5cb09414227c
+format d621f1741e30
+=== formal/findings/precision-rejected-although-every-caller-value-i-02.telos
+parse 601759a748ea f2513902c8b4
+check: rejected
+:17:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
+  g0: fn() -> Result<Bool, B>
+  h: fn(Result<'a, A>, Bool) -> Int
+  main: fn() -> List<Int>
+signatures 3ba02b883087
+format 2fcc1c21fa0f
+=== formal/findings/precision-rejected-although-every-caller-value-i-03.telos
+parse 91b025f97daf 4f50a625f2b4
+check: rejected
+:17:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
+  g0: fn() -> Result<Bool, C>
+  h: fn(Result<'a, A>, Bool) -> Int
+  main: fn() -> List<Int>
+signatures 52dab045f147
+format 885831ca1be0
+=== formal/findings/precision-rejected-although-every-caller-value-i-04.telos
+parse f6665935170f 5acdda6fe4ae
+check: rejected
+:17:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
+  g0: fn() -> Result<Bool, C>
+  h: fn(Result<'a, A>, Bool) -> Int
+  main: fn() -> List<Int>
+signatures 52dab045f147
+format ba452c642bd6
+=== formal/findings/precision-rejected-although-every-caller-value-i-05.telos
+parse 391cf58029a5 20a20dac5824
+check: rejected
+:17:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
+  g0: fn() -> Result<Bool, B>
+  h: fn(Result<'a, A>, Bool) -> Int
+  main: fn() -> List<Int>
+signatures 3ba02b883087
+format 3f5e4c04c2b0
+=== formal/findings/precision-rejected-although-every-caller-value-i-06.telos
+parse c229bc89184f 8fe9ddd98378
+check: rejected
+:16:9: error[unreachable]: This match arm Err(_) is unreachable; earlier arms match first
+  g0: fn() -> Result<Bool, A>
+  h: fn(Result<'a, A>, Bool) -> Int
+  main: fn() -> List<Int>
+signatures 5cb09414227c
+format 09778a840409
+=== formal/findings/precision-rejected-although-every-caller-value-i-07.telos
+parse d5013cb2133e 69ce48ef3f9c
+check: rejected
+:16:9: error[unreachable]: This match arm Err(_) is unreachable; earlier arms match first
+  g0: fn() -> Result<Bool, B>
+  h: fn(Result<'a, A>, Bool) -> Int
+  main: fn() -> List<Int>
+signatures 3ba02b883087
+format 14089a5458a4
+=== formal/findings/precision-rejected-although-every-caller-value-i-08.telos
+parse 3dd9351d7223 bc92136b9d7f
+check: rejected
+:16:9: error[unreachable]: This match arm Err(_) is unreachable; earlier arms match first
+  g0: fn() -> Result<Bool, C>
+  h: fn(Result<'a, A>, Bool) -> Int
+  main: fn() -> List<Int>
+signatures 52dab045f147
+format 591cee28b6a1
+=== tools/formatter.telos
+parse c55715d9b219 e1d90dbe929e
+check: verified
+  closing: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
+  format: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> String
+  indent: fn(Int) -> String
+  join: fn(List<String>, Int, Int) -> String
+  leads: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> List<Lead>
+  opening: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
+  tight: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }, { adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
+  wraps: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> List<Bool>
+signatures 9ce73018b091
+format same
+artifact v4 12845 1d6a1fb2cf71
+contract 4445cac5b7b3
+bindings 1fb11597c6f0 fd5e0a2bb3d2 c73d47fcc79c
+> {"call":"format","args":[{"list":[]}]}
+< {"string":""} \"\"
+> {"call":"indent","args":[{"int":"3"}]}
+< {"string":"            "} \"            \"
+> {"call":"indent","args":[{"int":"0"}]}
+< {"string":""} \"\"
+> {"call":"indent","args":[{"int":"1"}]}
+< {"string":"    "} \"    \"
+> {"call":"join","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"},{"int":"1"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"join","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"},{"int":"12"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[5016,5017]}}
+> {"call":"join","args":[{"list":[]},{"int":"12"},{"int":"3"}]}
+< {"string":""} \"\"
+> {"call":"leads","args":[{"list":[]}]}
+< {"list":[]} []
+> {"call":"wraps","args":[{"list":[]}]}
+< {"list":[]} []
+=== tree-sitter-telos/test/fixtures/bars.telos
+parse 787ebe5a46b7 9802ad014a54
+check: rejected
+:17:15: error[machine]: m: the Go clause: the next state: expected state of m, found Int
+:17:15: error[type-mismatch]: m: the Go clause: the reply: expected Int, found state of m
+:18:19: error[machine]: m: the Go clause: the next state: expected state of m, found Int
+:18:19: error[type-mismatch]: m: the Go clause: the reply: expected Int, found state of m
+  k: k() for K
+  m: m() for M
+signatures 26cc3ebef770
+format 32c239d36b68
+=== tree-sitter-telos/test/fixtures/direct.telos
+parse f5e13983d8ac b937487e3df6
+check: rejected
+:9:9: error[unknown-effect]: Reader includes unknown effect Base
+:24:1: error[error-type-position]: The error set of a Result names declared errors; E is not an error
+:30:19: error[unknown-name]: Unknown name Http
+:31:12: error[unknown-name]: Unknown name timeout
+:31:22: error[not-callable]: Cannot select .seconds from Int
+:32:12: error[unknown-name]: Unknown name retry
+:37:18: error[unknown-name]: Unknown name add
+:38:17: error[unknown-name]: Unknown name add
+:40:21: error[unknown-name]: Unknown name double
+:41:21: error[unknown-name]: Unknown name add
+:45:24: error[unknown-name]: Unknown name Directory
+:46:23: error[unknown-name]: Unknown name Directory
+:47:5: error[unknown-name]: Unknown name Logger
+:48:5: error[unknown-name]: Unknown name x
+:48:10: error[unknown-name]: Unknown name y
+:52:5: error[unknown-name]: Unknown name fetch
+:52:16: error[unknown-name]: Unknown name retry
+:52:31: error[unknown-name]: Unknown name client
+:53:6: error[unknown-name]: Unknown name fetch
+:53:20: error[unknown-name]: Unknown name client
+:53:39: error[unknown-name]: Unknown name retry
+:55:21: error[unknown-name]: Unknown name Counter
+:56:17: error[unknown-name]: Unknown name Counter
+:57:13: error[unknown-name]: Unknown name counting_from
+:60:1: error[unknown-type]: Unknown type Database
+:61:16: error[unknown-name]: Unknown name get_users
+:62:5: error[unknown-name]: Unknown name save_users
+:67:15: error[unknown-name]: Unknown name postgres
+:67:24: error[unknown-name]: Unknown name old_url
+:68:15: error[unknown-name]: Unknown name postgres
+and 6 more 2e656efc97b5
+  clients: fn('a) -> (?unchecked, ?unchecked)
+  delayed: fn() -> (Int, Int, Int)
+  die_roll: fn() -> Int
+  later: fn() -> fn() -> Int
+  lookups: fn('a) -> Bool?
+  main: fn() -> Never
+  migrate: fn(?unchecked, ?unchecked) -> Never
+  partial: fn(List<'a>) -> List<'b>
+  tolerant: fn('a) -> Never
+  twice: fn(fn() -> Result<'a, Never>) -> Result<('a, 'a), Never>
+  typed_rows: fn() -> Int
+signatures 5f599cb601f3
+format df8470d0ffcd
+=== tree-sitter-telos/test/fixtures/everything.telos
+parse 0a3f07f44f0b 7ad37822a0f8
+check: rejected
+:9:7: error[error-type-position]: The error set of a Result names declared errors; String is not an error
+:9:7: error[error-type-position]: The error set of a Result names declared errors; Bool is not an error
+:33:11: error[pattern]: Pattern true cannot match: expected Bool, found Int?
+:67:19: error[unknown-name]: Unknown name double
+:69:18: error[unknown-name]: Unknown name subtract
+:70:13: error[unknown-name]: Unknown name read
+:70:23: error[unknown-name]: Unknown name twice
+:70:34: error[unknown-name]: Unknown name summarize
+:71:13: error[unknown-name]: Unknown name read
+:71:23: error[unknown-name]: Unknown name twice
+:72:14: error[unknown-name]: Unknown name double
+  add: fn(Int, Int) -> Int
+  always: always(Bool) for Choose
+  arithmetic: fn(Int, Int) -> Int
+  closures: fn() -> Int
+  console: console(String) for Logger
+  describe: fn(Int, Bool) -> String
+  installs: fn() -> Int
+  pipes: fn(Int) -> Never
+  tuples: fn() -> ((Int, Int), ())
+signatures 5efc260e9723
+format aa02731cc85c
+=== tree-sitter-telos/test/fixtures/indexing.telos
+parse c55e8464157c ef229228c139
+check: rejected
+:44:1: error[unknown-type]: Unknown type Game
+:49:13: error[unknown-name]: Unknown name load
+:50:14: error[unknown-name]: Unknown name lookup
+:51:13: error[unknown-name]: Unknown name grid
+:57:1: error[unknown-type]: Unknown type Game
+:57:1: error[unknown-type]: Unknown type Person
+:67:14: error[unknown-name]: Unknown name load
+  board: board() for Board
+  chains: fn(?unchecked, List<fn(Int) -> Int>) -> (Int, Int, Int, Int?, 'a, 'b, 'c)?
+  first: fn(List<'a>) -> 'a
+  grid_demo: fn() -> (Int, Int, Int?)
+  newlines: fn() -> List<'a>
+  order_demo: fn() -> (String, List<List<Int>>)
+  places: fn(?unchecked, List<?unchecked>) -> (?unchecked, List<?unchecked>)
+  replaced: fn(List<'a>, Int, 'a) -> List<'a>
+signatures e0332458e4a6
+format 04428927e31c
+=== tree-sitter-telos/test/fixtures/machines.telos
+parse 1f7dba69ce42 a3f76a0a10d2
+check: rejected
+:11:7: error[unknown-type]: Unknown type Money
+:11:7: error[unknown-type]: Unknown type Receipt
+:14:1: error[unknown-type]: Unknown type Account
+:22:23: error[unknown-name]: Unknown name Bank
+:26:23: error[unknown-name]: Unknown name Bank
+:41:38: error[unknown-name]: Unknown name bank
+:41:42: error[handler]: A provision entry must be a configured implementation or live reference, got ?unchecked
+:41:43: error[unknown-name]: Unknown name connection
+:44:7: error[unknown-type]: Unknown type Square
+:46:7: error[unknown-type]: Unknown type Player
+:48:1: error[unknown-type]: Unknown type Player
+:48:1: error[unknown-type]: Unknown type Square
+:54:22: error[unknown-name]: Unknown name Black
+:57:9: error[unknown-name]: Unknown name check_move
+:58:15: error[unknown-name]: Unknown name apply_move
+:59:13: error[pattern]: Unknown constructor Again in a pattern
+:59:42: error[unknown-name]: Unknown name at
+:60:13: error[pattern]: Unknown constructor Ended in a pattern
+:60:31: error[unknown-name]: Unknown name opponent
+:64:9: error[unknown-name]: Unknown name check_move
+:65:15: error[unknown-name]: Unknown name apply_move
+:66:13: error[pattern]: Unknown constructor Again in a pattern
+:66:42: error[unknown-name]: Unknown name at
+:67:13: error[pattern]: Unknown constructor Ended in a pattern
+:67:31: error[unknown-name]: Unknown name opponent
+:72:59: error[unknown-name]: Unknown name opponent
+:80:1: error[unknown-effect]: machine ledger is for unknown effect Account
+:80:51: error[requirements]: requires names Clock, which is not an effect
+:80:58: error[requirements]: requires names Audit, which is not an effect
+:83:19: error[unknown-name]: Unknown name Clock
+and 15 more d9a410f2938f
+  aliases: fn('a?) -> 'a?
+  atm: atm() for ATM
+  game: game() for Game
+  grouped: grouped() for ATM
+  handler: handler() for ATM
+  ledger: ledger(Int) for Account
+  main: fn() -> Result<Never, BankError | NotAuthenticated>
+  session: fn() -> Result<Never, BankError | NotAuthenticated>
+  shared: fn() -> ()
+  ticker: ticker() for Ticker
+  toggle: toggle() for Toggle
+  wild: wild() for G
+signatures cff6f7041cee
+format ab471e34c19e
+=== tree-sitter-telos/test/fixtures/ranges.telos
+parse f2be550d965a 082225e6a94e
+check: rejected
+:48:13: error[unknown-name]: Unknown name Console
+:56:1: error[unknown-type]: Unknown type Game
+:56:1: error[requirements]: ..R spreads a requirement row; declare it as a type parameter (spec §5.8)
+:56:41: error[type-mismatch]: rows returns: expected Int, found Range
+  bounds: fn(Int, Int, List<Int>) -> Int
+  classify: fn(Int) -> String
+  pairs: fn() -> ()
+  rows: fn(?unchecked) -> Int
+  same: fn(Int, Int) -> Bool
+  sum_to: fn(Int) -> Int
+signatures cb3091f663db
+format same
+=== tree-sitter-telos/test/fixtures/trailing.telos
+parse bd0cc9cffaa2 82675f129c11
+check: verified
+  apply: fn(Int, fn(Int) -> Int) -> Int
+  fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
+  items: fn() -> List<Int>
+  main: fn() -> Int
+  ready: fn() -> Bool
+  twice: fn(fn() -> Int) -> (Int, Int)
+signatures 2080d6055ad7
+format ba314f02c087
+artifact v4 4582 ceeb983d7873
+contract 5dd50b9f8907
+bindings 65ce762aa7a2 d920ae46929b 8fe79c36ef92
+> {"call":"items","args":[]}
+< {"list":[{"int":"1"},{"int":"2"}]} [1, 2]
+> {"call":"main","args":[]}
+< {"int":"6"} 6
+> {"call":"ready","args":[]}
+< {"bool":true} true
+=== tree-sitter-telos/test/highlight/core.telos
+parse 1d6fa9f1370a
+check: rejected
+:182:12: error[unresolved-module]: cannot resolve module counters/local: no file tree-sitter-telos/test/highlight/counters/local.telos
+format df05217711a4
+=== tree-sitter-telos/test/highlight/newer.telos
+parse 05357140b570 e1e47f755841
+check: rejected
+:16:38: error[error-type-position]: The error set RequestError names Timeout, which is not a declared error
+:26:11: error[unknown-name]: Unknown name lookup
+:28:21: error[unknown-name]: Unknown name Timeout
+:73:1: error[unknown-type]: Unknown type User
+:81:1: error[unknown-type]: Unknown type Color
+:82:5: error[unknown-name]: .Red needs a known constructor family. Qualify it with its type
+  countdown: fn(Int) -> ()
+  counting: fn(Int) -> Int
+  greet: fn(?unchecked) -> String
+  half: fn() -> Float
+  impl Counter#1126: impl Counter#1126(Int) for Counter
+  logged: logged(Counter) for Counter
+  pick: fn() -> ?unchecked
+  spin: fn(Int) -> Int
+  wrap: fn() -> Int
+signatures 5cb1df857211
+format a330024dc5dd
+=== ui/telos/component.telos
+parse 254e3e869681
+check: verified
+  active: fn({ generation: Int, slot: String }, Int) -> Bool
+  content: fn(String, fn() -> ui.Node<Action>) -> ()
+  create: fn(String, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> ()) -> { generation: Int, slot: String }
+  create_with_cleanup: fn(String, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> (), fn() -> ()) -> { generation: Int, slot: String }
+  disconnect: fn(String) -> ()
+  entry: fn({ generation: Int, slot: String }, Int, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> (), fn() -> ()... 305 characters 86eed562fcb7
+  mount: fn(fn() -> (), fn() -> ui.Node<Action>) -> ()
+  registry: registry() for Registry
+  run: fn(Action) -> List<ui.Command>
+  snapshot: fn(String) -> ui.Node<Action>
+  and 65 imported a3d7f950c7c1
+signatures e4a8146f82be
+format same
+artifact v4 36167 fa4735dca838
+contract bbc6033eeb76
+bindings refused 658260ca2c36 refused
+> {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< "unit" ()
+> {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"disconnect","args":[{"string":""}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry","op":"Lookup"}}
+> {"call":"disconnect","args":[{"string":"a é\n"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
+> {"call":"snapshot","args":[{"string":"ab"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"variant":{"family":"Node@ui","fields":[{"list":[]}],"tag":"Fragment"}} Fragment([])
+> {"call":"snapshot","args":[{"string":"ab"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"snapshot","args":[{"string":""}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry","op":"Lookup"}}
+> {"call":"snapshot","args":[{"string":"a é\n"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
+=== ui/telos/component_test.telos
+parse 40940b15b074
+check: verified
+  action_from: fn(String) -> component.Action?
+  cancel: fn() -> ()
+  cleanup: fn() -> ()
+  disconnect_check: fn() -> Bool
+  disconnect_during_delivery: fn() -> Bool
+  mark: fn(String) -> ()
+  marked: fn(String) -> Bool
+  report: fn(Int) -> ()
+  silent: fn(Int) -> ()
+  stale_actions: fn() -> Bool
+  stale_check: fn() -> Bool
+  until_cancelled: fn() -> ()
+  update: fn(Int, Int) -> { commands: List<ui.Command>, events: List<Int>, model: Int }
+  view: fn(Int, fn(Int) -> component.Action) -> ()
+  and 75 imported 35682b36f536
+signatures 36b0ecf9e494
+format same
+artifact v4 42812 e962ae23e03b
+contract 8e06eed9707c
+bindings refused 210f98cdc134 refused
+> {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"action_from","args":[{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"action_from","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"cancel","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"cancel","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"cleanup","args":[],"grant":["Registry@component","Dom@ui"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"released"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"cleanup","args":[],"grant":["Registry@component","Dom@ui"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"disconnect_check","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <fn cancel>, draw: <closure>, instance: { generation: 1, slot: \"child\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"bool":false} false
+> {"call":"disconnect_check","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"disconnect_during_delivery","args":[]}
+< {"bool":true} true
+> {"call":"mark","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"ab\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"mark","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"mark","args":[{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"mark","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"marked","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"bool":false} false
+> {"call":"marked","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"marked","args":[{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"marked","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"report","args":[{"int":"3"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"report-3"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"report-3\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< "unit" ()
+> {"call":"report","args":[{"int":"3"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"report-3"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"report","args":[{"int":"0"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"report-0"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"report","args":[{"int":"1"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"report-1"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"silent","args":[{"int":"3"}]}
+< "unit" ()
+> {"call":"silent","args":[{"int":"0"}]}
+< "unit" ()
+> {"call":"silent","args":[{"int":"1"}]}
+< "unit" ()
+> {"call":"stale_actions","args":[]}
+< {"bool":true} true
+> {"call":"stale_check","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"child\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"bool":false} false
+> {"call":"stale_check","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"until_cancelled","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"type\", value: \"button\" }], children: [], key: \"\", listeners: [{ event: \"... 296 characters 2f4dd6c4b837
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
+> {"call":"until_cancelled","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"type\", value: \"button\" }], children: [], key: \"\", listeners: [{ event: \"... 296 characters 2f4dd6c4b837
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"call":"update","args":[{"int":"3"},{"int":"0"}]}
+< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 3 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 3 }
+> {"call":"update","args":[{"int":"0"},{"int":"1"}]}
+< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 1 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 1 }
+> {"call":"update","args":[{"int":"1"},{"int":"12"}]}
+< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 13 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 13 }
+=== ui/telos/independent.telos
+parse fa580eb2a344
+check: verified
+  announce: fn(String) -> ()
+  counter: fn(String, String) -> ()
+  draw: fn() -> ui.Node<component.Action>
+  main: fn() -> ()
+  publish: fn(Event) -> ()
+  release: fn() -> ()
+  replace_left: fn() -> List<ui.Command>
+  submitted: fn(composer.ComposerEvent) -> ()
+  update: fn(Int, Message) -> { commands: List<ui.Command>, events: List<Event>, model: Int }
+  and 86 imported fe86853cd97f
+signatures 8d4cbeb7f6eb
+format same
+artifact v4 53063 18391d06d52b
+contract 1589595d5dcf
+bindings refused bf10c878e390 refused
+> {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"announce","args":[{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"announce","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"counter","args":[{"string":"ab"},{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"ab\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"counter","args":[{"string":"ab"},{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"counter","args":[{"string":""},{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"counter","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"draw","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"right"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"draw","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [], children: [HostEl({ attrs: [], children: [HostEl({ attrs: [{ name: \"type\", value: \... 2652 characters 2194a4f78594
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
+> {"call":"main","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [], children: [HostEl({ attrs: [], children: [HostEl({ attrs: [{ name: \"type\", value: \... 2652 characters 2194a4f78594
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"3"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"3"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"0"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"1"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"release","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"form"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"right"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"release","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"form"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"replace_left","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"left\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< {"list":[]} []
+> {"call":"replace_left","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"ab"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"ab"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":""}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"a é\n"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"update","args":[{"int":"3"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
+< {"opaque":"{ commands: [], events: [Published(3)], model: 3 }"} { commands: [], events: [Published(3)], model: 3 }
+> {"call":"update","args":[{"int":"0"},{"variant":{"family":"Message","tag":"Add","fields":[]}}]}
+< {"opaque":"{ commands: [], events: [], model: 1 }"} { commands: [], events: [], model: 1 }
+> {"call":"update","args":[{"int":"1"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
+< {"opaque":"{ commands: [], events: [Published(1)], model: 1 }"} { commands: [], events: [Published(1)], model: 1 }
+=== ui/telos/tasks.telos
+parse 14ba45f6f21b
+check: verified
+  change_task: fn(List<{ done: Bool, id: Int, title: String }>, String, fn({ done: Bool, id: Int, title: String }) -> { done: Bool, id: Int, title: String }) -> List<{ done: Bool, id: Int, title: String }>
+  composer_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }... 591 characters 4ad3345fa022
+  counts: fn(List<{ done: Bool, id: Int, title: String }>) -> { active: Int, all: Int, done: Int }
+  find_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> { done: Bool, id: Int, title: String }?
+  init: fn() -> { commands: List<ui.Command>, events: List<TaskListEvent>, model: { composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: Lis... 319 characters 6e5643cfdc36
+  main: fn() -> ()
+  row_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, st... 593 characters ff8041e485ae
+  task_keys: fn(List<{ done: Bool, id: Int, title: String }>) -> List<String>
+  task_list: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, statu... 258 characters 4c97a75f1af9
+  update: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: ... 573 characters 0cec21c0f17a
+  view: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: St... 253 characters a1ebd25b1fac
+  with_tasks: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, stat... 546 characters 4ecc871a1333
+  without_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> List<{ done: Bool, id: Int, title: String }>
+  and 87 imported cbd7621dc7cc
+signatures c7669bbaf90a
+format same
+artifact v4 72384 c14f2dd91c30
+contract a1ac93fca9bb
+bindings refused a1b982d5064e refused
+> {"call":"counts","args":[{"list":[]}]}
+< {"opaque":"{ active: 0, all: 0, done: 0 }"} { active: 0, all: 0, done: 0 }
+> {"call":"find_task","args":[{"list":[]},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"init","args":[]}
+< {"opaque":"{ commands: [], events: [], model: { composer: { draft: \"\", invalid: false }, filter: All, next_id: 4, query: \"\", rows: [{ key: \"task-1\", model: { draft: \"\", editing:... 1040 characters 7fcf718642e4
+> {"call":"main","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"class\", value: \"app\" }], children: [HostEl({ attrs: [], children: [HostEl({... 7645 characters 62bc4f07549b
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
+> {"call":"main","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"class\", value: \"app\" }], children: [HostEl({ attrs: [], children: [HostEl({... 7645 characters 62bc4f07549b
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"task_keys","args":[{"list":[]}]}
+< {"list":[]} []
+> {"call":"without_task","args":[{"list":[]},{"string":"ab"}]}
+< {"list":[]} []
+=== ui/telos/ui.telos
+parse 282c42525c7c
+check: verified
+  adopt: fn({ commands: List<Command>, events: List<'a>, model: 'b }, 'c, fn('c, 'a) -> { commands: List<Command>, events: List<'d>, model: 'c }) -> { commands: List<Command>, events: List<'d>, model: 'c }
+  aria: fn(String, String) -> ()
+  attr: fn(String, String) -> ()
+  build: fn(fn() -> ()) -> Node<'a>
+  building: building(String) for View
+  button: fn(fn() -> ()) -> ()
+  checked: fn(Bool) -> ()
+  child: fn(List<{ key: String, model: 'a }>, String) -> 'a?
+  class: fn(String) -> ()
+  collect: fn(String, fn() -> ()) -> { attrs: List<{ name: String, value: String }>, children: List<Node<'a>>, handlers: List<{ event: String, handle: fn({ checked: Bool, key: String, val... 257 characters d503491a9772
+  command: fn({ commands: List<Command>, events: List<'a>, model: 'b }, Command) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  disabled: fn(Bool) -> ()
+  dispatch: fn(List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, { checked: Bool, handler: Int, key: String, value: String }) -> 'a?
+  div: fn(fn() -> ()) -> ()
+  el: fn(String, fn() -> ()) -> ()
+  emit: fn({ commands: List<Command>, events: List<'a>, model: 'b }, 'a) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  focus: fn({ commands: List<Command>, events: List<'a>, model: 'b }, String) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  footer: fn(fn() -> ()) -> ()
+  form: fn(fn() -> ()) -> ()
+  forward: fn(List<{ key: String, model: 'a }>, String, fn('a) -> { commands: List<Command>, events: List<'b>, model: 'a }) -> { commands: List<Command>, events: List<'b>, model: List<{ key: String, model: 'a }> }
+  frame: fn(Node<'a>, List<Command>, Int) -> { message: 'a, next_id: Int }
+  h1: fn(fn() -> ()) -> ()
+  h2: fn(fn() -> ()) -> ()
+  header: fn(fn() -> ()) -> ()
+  id: fn(String) -> ()
+  input: fn(fn() -> ()) -> ()
+  keep: fn(List<{ key: String, model: 'a }>, List<String>, fn(String) -> 'a) -> List<{ key: String, model: 'a }>
+  key: fn(String) -> ()
+  label: fn(fn() -> ()) -> ()
+  li: fn(fn() -> ()) -> ()
+  lower: fn(List<Node<'a>>, List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, Int) -> { handlers: List<{ event: String, handle: fn({ checked: Bool... 253 characters ed3224f75e99
+  main: fn(fn() -> ()) -> ()
+  mount: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b, 'c) -> { commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> ()) -> ()
+  nav: fn(fn() -> ()) -> ()
+  node: fn(Node<'a>) -> ()
+  on: fn(String, fn({ checked: Bool, key: String, value: String }) -> 'a?) -> ()
+  on_blur: fn('a) -> ()
+  on_click: fn('a) -> ()
+  on_input: fn(fn(String) -> 'a) -> ()
+  on_key: fn(fn(String) -> 'a?) -> ()
+  on_submit: fn('a) -> ()
+  on_toggle: fn(fn(Bool) -> 'a) -> ()
+  p: fn(fn() -> ()) -> ()
+  render: fn(Node<'a>) -> { handlers: List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, nodes: List<HostNode> }
+  section: fn(fn() -> ()) -> ()
+  set: fn('a) -> { commands: List<Command>, events: List<'b>, model: 'a }
+  span: fn(fn() -> ()) -> ()
+  strong: fn(fn() -> ()) -> ()
+  text: fn(String) -> ()
+  then: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> { commands: List<Command>, events: List<'a>, model: 'b }) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  and 2 more 23a72ff491f8
+  and 13 imported f856dc030e92
+signatures ccc8a5189c8b
+format same
+artifact v4 27904 f30e82c5eff1
+contract 10b704dbbd7a
+bindings refused cf77771d7ad7 refused
+> {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"aria","args":[{"string":""},{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"aria","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"attr","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"attr","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"attr","args":[{"string":""},{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"attr","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"checked","args":[{"bool":false}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"child","args":[{"list":[]},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"class","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"class","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"class","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"class","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"disabled","args":[{"bool":false}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"id","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"id","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"id","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"id","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"key","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"key","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"key","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"string":""}],"effect":"View","op":"Keyed"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"key","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"View","op":"Keyed"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"text","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"text","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"text","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":""}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"text","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"a é\n"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"value","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"value","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"value","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":""}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"value","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"a é\n"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+=== ui/telos/tasks/composer.telos
+parse 623b3173a001
+check: rejected
+:6:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
+:7:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
+:8:8: error[unresolved-module]: cannot resolve module tasks/search: no file ui/telos/tasks/tasks/search.telos
+format same
+=== ui/telos/tasks/filter_bar.telos
+parse 91b18c77b9f6
+check: rejected
+:4:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
+:5:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
+:6:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
+format same
+=== ui/telos/tasks/search.telos
+parse 6a968cdf9bff
+check: verified
+  list.append: fn(List<'a>, 'a) -> List<'a>
+  list.collect: fn('a) -> List<'b>
+  list.concat: fn(List<'a>, List<'a>) -> List<'a>
+  list.filled: fn(Int, 'a) -> List<'a>
+  list.flatten: fn(List<List<'a>>) -> List<'a>
+  fold_case: fn(String) -> String
+  list.get: fn(List<'a>, Int) -> 'a?
+  is_blank: fn(String) -> Bool
+  is_space: fn(String) -> Bool
+  list.length: fn(List<'a>) -> Int
+  list.map: fn('a, fn('b) -> 'c) -> List<'c>
+  matches: fn(String, String) -> Bool
+  matches_at: fn(List<String>, List<String>, Int) -> Bool
+  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
+  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  scalars: fn(String) -> List<String>
+  list.smaller: fn(Int, Int) -> Int
+  list.sort: fn(List<Int>) -> List<Int>
+  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
+  trim: fn(String) -> String
+signatures 46e6cc2c480d
+format same
+artifact v4 11631 e913d9c3aa96
+contract 69774419ba1e
+bindings 6daad5796e8b c5a9aa04fed1 d139d648e078
+> {"call":"fold_case","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"fold_case","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"fold_case","args":[{"string":"a é\n"}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"is_blank","args":[{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"is_blank","args":[{"string":""}]}
+< {"bool":true} true
+> {"call":"is_blank","args":[{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"is_space","args":[{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"is_space","args":[{"string":""}]}
+< {"bool":false} false
+> {"call":"is_space","args":[{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"matches","args":[{"string":"ab"},{"string":""}]}
+< {"bool":true} true
+> {"call":"matches","args":[{"string":""},{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"matches","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"matches_at","args":[{"list":[{"string":"ab"},{"string":""}]},{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[1188,1189]}}
+> {"call":"matches_at","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"list":[]},{"int":"12"}]}
+< {"bool":true} true
+> {"call":"matches_at","args":[{"list":[]},{"list":[{"string":"ab"},{"string":""}]},{"int":"3"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 3 is out of range for a list of length 0","span":[1188,1189]}}
+> {"call":"scalars","args":[{"string":"ab"}]}
+< {"list":[{"string":"a"},{"string":"b"}]} [\"a\", \"b\"]
+> {"call":"scalars","args":[{"string":""}]}
+< {"list":[]} []
+> {"call":"scalars","args":[{"string":"a é\n"}]}
+< {"list":[{"string":"a"},{"string":" "},{"string":"é"},{"string":"\n"}]} [\"a\", \" \", \"é\", \"\\n\"]
+> {"call":"trim","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"trim","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"trim","args":[{"string":"a é\n"}]}
+< {"string":"a é"} \"a é\"
+=== ui/telos/tasks/task.telos
+parse c36e96915235
+check: rejected
+:3:8: error[unresolved-module]: cannot resolve module tasks/search: no file ui/telos/tasks/tasks/search.telos
+format same
+=== ui/telos/tasks/task_row.telos
+parse c8aa3abf2269
+check: rejected
+:7:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
+:8:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
+:9:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
+:10:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
+:11:8: error[unresolved-module]: cannot resolve module tasks/search: no file ui/telos/tasks/tasks/search.telos
+format same

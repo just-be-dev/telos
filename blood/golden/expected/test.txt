@@ -1,0 +1,3113 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== test/fixtures/bind/shapes/shapes.telos
+parse 47448a66a88b d34f5b32c2aa
+check: verified
+  ask: fn(String) -> Result<Int, Invalid>
+  check: fn(Int, Bool) -> Result<Int, Invalid | TooBig>
+  count: fn(Shape) -> Int
+  guarded: fn() -> Int
+  origin: fn() -> { class: String, x: Float, y: Float }
+  pair: fn(Int, String) -> (Int, String)
+  tick: fn() -> Int
+signatures 5f88d42c6cb0
+format same
+artifact v4 4916 7dacc420a14e
+contract 4a25b083a49b
+bindings 98783829f3c6 d49284ecb5b4 02ebb462441d
+> {"call":"ask","args":[{"string":"ab"}],"grant":["Ask"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Ask","op":"Question"}}
+> {"resume":{"err":{"error":{"name":"Invalid","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"Invalid"}}} Err(Invalid)
+> {"call":"ask","args":[{"string":"ab"}],"grant":["Ask"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Ask","op":"Question"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ask","args":[{"string":""}],"grant":["Ask"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Ask","op":"Question"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"ok":{"int":"2"}} Ok(2)
+> {"call":"ask","args":[{"string":"a é\n"}],"grant":["Ask"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Ask","op":"Question"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"ok":{"int":"24"}} Ok(24)
+> {"call":"check","args":[{"int":"3"},{"bool":false}]}
+< {"err":{"error":{"fields":[],"name":"Invalid"}}} Err(Invalid)
+> {"call":"check","args":[{"int":"0"},{"bool":true}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"check","args":[{"int":"1"},{"bool":false}]}
+< {"err":{"error":{"fields":[],"name":"Invalid"}}} Err(Invalid)
+> {"call":"count","args":[{"variant":{"family":"Shape","tag":"Empty","fields":[]}}]}
+< {"int":"0"} 0
+> {"call":"guarded","args":[],"grant":["Log","Ask"]}
+< {"suspended":{"args":[{"string":"acq"}],"effect":"Log","op":"Ev"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"q"}],"effect":"Ask","op":"Question"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"suspended":{"args":[{"string":"rel"}],"effect":"Log","op":"Ev"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"guarded","args":[],"grant":["Log","Ask"]}
+< {"suspended":{"args":[{"string":"acq"}],"effect":"Log","op":"Ev"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"origin","args":[]}
+< {"opaque":"{ class: \"origin\", x: 0.0, y: 0.0 }"} { class: \"origin\", x: 0.0, y: 0.0 }
+> {"call":"pair","args":[{"int":"3"},{"string":""}]}
+< {"tuple":[{"int":"6"},{"string":""}]} (6, \"\")
+> {"call":"pair","args":[{"int":"0"},{"string":"a é\n"}]}
+< {"tuple":[{"int":"0"},{"string":"a é\n"}]} (0, \"a é\\n\")
+> {"call":"pair","args":[{"int":"1"},{"string":"ab"}]}
+< {"tuple":[{"int":"2"},{"string":"ab"}]} (2, \"ab\")
+> {"call":"tick","args":[],"grant":["Clock"]}
+< {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
+> {"resume":{"int":"0"}}
+< {"int":"1"} 1
+> {"call":"tick","args":[],"grant":["Clock"]}
+< {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== test/lang/bindings.telos
+parse 7cafd65b0878
+check: verified
+  alternatives_and_wildcards: fn() -> Int
+  apply_number: fn(Int, fn(Int) -> Int) -> Int
+  call_thunk: fn(fn() -> Int) -> Int
+  count: count((Int, Int)) for Count
+  counter: counter({ x: Int, y: Int }) for Count
+  impl Assert#10117: impl Assert#10117() for test.Assert
+  impl Assert#9101: impl Assert#9101(String) for test.Assert
+  impl Count#1149: impl Count#1149((Int, Int)) for Count
+  impl Display#14770: impl Display#14770() for display.Display
+  impl Display#14816: impl Display#14816() for display.Display
+  impl Display#14864: impl Display#14864() for display.Display
+  impl Display#14909: impl Display#14909() for display.Display
+  impl Display#14956: impl Display#14956() for display.Display
+  impl Display#15007: impl Display#15007() for display.Display
+  impl Display#15220: impl Display#15220() for display.Display
+  impl Display#15506: impl Display#15506() for display.Display
+  impl Display#15759: impl Display#15759() for display.Display
+  impl Display#16756: impl Display#16756() for display.Display
+  impl Display#16805: impl Display#16805() for display.Display
+  impl Display#17108: impl Display#17108() for display.Display
+  impl Display#17161#structBox_0: impl Display#17161#structBox_0() for display.Display
+  impl Display#17161#test_0.structStatus: impl Display#17161#test_0.structStatus() for display.Display
+  impl Display#17161#test_1.structStatus: impl Display#17161#test_1.structStatus() for display.Display
+  impl Display#17161#test_2.structStatus: impl Display#17161#test_2.structStatus() for display.Display
+  impl Equal#17647: impl Equal#17647() for equal.Equal
+  impl Equal#17693: impl Equal#17693() for equal.Equal
+  impl Equal#17741: impl Equal#17741() for equal.Equal
+  impl Equal#17790: impl Equal#17790() for equal.Equal
+  impl Equal#17837: impl Equal#17837() for equal.Equal
+  impl Equal#17883: impl Equal#17883() for equal.Equal
+  impl Equal#18065: impl Equal#18065() for equal.Equal
+  impl Equal#18341: impl Equal#18341() for equal.Equal
+  impl Equal#18526: impl Equal#18526() for equal.Equal
+  impl Equal#18761: impl Equal#18761() for equal.Equal
+  impl Equal#18805: impl Equal#18805() for equal.Equal
+  impl Equal#19039: impl Equal#19039() for equal.Equal
+  impl Equal#19086#structBox_0: impl Equal#19086#structBox_0() for equal.Equal
+  impl Equal#19086#test_0.structStatus: impl Equal#19086#test_0.structStatus() for equal.Equal
+  impl Equal#19086#test_1.structStatus: impl Equal#19086#test_1.structStatus() for equal.Equal
+  impl Equal#19086#test_2.structStatus: impl Equal#19086#test_2.structStatus() for equal.Equal
+  impl Fields#16442: impl Fields#16442() for display.Fields
+  impl Fields#16486: impl Fields#16486() for display.Fields
+  installers: fn() -> (Int, Int, Int)
+  main: fn() -> Result<String, test.TestsFailed>
+  mutable_patterns: fn() -> (Int, { x: Int, y: Int, z: Int })
+  nested_patterns: fn() -> ({ a: Int, b: Int, c: Int, d: Int }, { a: Int }, Int, List<Int>, List<Int>, Int, Int)
+  pick: fn('a, 'b, ('c, 'd)) -> 'c
+  plus: fn((Int, Int)) -> Int
+  tests: fn() -> List<{ name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }>
+  and 43 imported 0b80bc78c4fb
+signatures 00e50dc6fc28
+format same
+artifact v4 61260 0eb25cd69111
+contract 65cd4cd0f1e0
+bindings refused 22a94e0d4e52 refused
+> {"call":"alternatives_and_wildcards","args":[]}
+< {"int":"2"} 2
+> {"call":"installers","args":[]}
+< {"tuple":[{"int":"7"},{"int":"8"},{"int":"7"}]} (7, 8, 7)
+> {"call":"main","args":[]}
+< {"ok":{"string":"5 passed, 0 failed, 0 skipped, 5 total"}} Ok(\"5 passed, 0 failed, 0 skipped, 5 total\")
+> {"call":"mutable_patterns","args":[]}
+< {"tuple":[{"int":"1"},{"opaque":"{ x: 6, y: 4, z: 4 }"}]} (1, { x: 6, y: 4, z: 4 })
+> {"call":"nested_patterns","args":[]}
+< {"tuple":[{"opaque":"{ a: 1, b: 2, c: 3, d: 2 }"},{"opaque":"{ a: 1 }"},{"int":"1"},{"list":[{"int":"3"}]},{"list":[{"int":"3"}]},{"int":"3"},{"int":"5"}]} ({ a: 1, b: 2, c: 3, d: 2 }, { a: 1 }, 1, [3], [3], 3, 5)
+> {"call":"plus","args":[{"tuple":[{"int":"3"},{"int":"0"}]}]}
+< {"int":"3"} 3
+> {"call":"plus","args":[{"tuple":[{"int":"0"},{"int":"1"}]}]}
+< {"int":"1"} 1
+> {"call":"plus","args":[{"tuple":[{"int":"1"},{"int":"12"}]}]}
+< {"int":"13"} 13
+=== test/lang/calls.telos
+parse aec91fe7a2a6
+check: verified
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closure_pipes: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  configured_once: fn() -> ((Int, Int), (Int, Int), Int)
+  count: count(Int) for Counter
+  double: fn(Int) -> Int
+  explicit_receivers: fn() -> ((Int, Int, Int), (Int, Int, Int), Int)
+  ignored: fn() -> Int
+  impl Assert#10804: impl Assert#10804() for test.Assert
+  impl Assert#9788: impl Assert#9788(String) for test.Assert
+  impl Display#15457: impl Display#15457() for display.Display
+  impl Display#15503: impl Display#15503() for display.Display
+  impl Display#15551: impl Display#15551() for display.Display
+  impl Display#15596: impl Display#15596() for display.Display
+  impl Display#15643: impl Display#15643() for display.Display
+  impl Display#15694: impl Display#15694() for display.Display
+  impl Display#15907: impl Display#15907() for display.Display
+  impl Display#16193: impl Display#16193() for display.Display
+  impl Display#16446: impl Display#16446() for display.Display
+  impl Display#17443: impl Display#17443() for display.Display
+  impl Display#17492: impl Display#17492() for display.Display
+  impl Display#17795: impl Display#17795() for display.Display
+  impl Display#17848#test_0.structStatus: impl Display#17848#test_0.structStatus() for display.Display
+  impl Display#17848#test_1.structStatus: impl Display#17848#test_1.structStatus() for display.Display
+  impl Display#17848#test_2.structStatus: impl Display#17848#test_2.structStatus() for display.Display
+  impl Equal#18334: impl Equal#18334() for equal.Equal
+  impl Equal#18380: impl Equal#18380() for equal.Equal
+  impl Equal#18428: impl Equal#18428() for equal.Equal
+  impl Equal#18477: impl Equal#18477() for equal.Equal
+  impl Equal#18524: impl Equal#18524() for equal.Equal
+  impl Equal#18570: impl Equal#18570() for equal.Equal
+  impl Equal#18752: impl Equal#18752() for equal.Equal
+  impl Equal#19028: impl Equal#19028() for equal.Equal
+  impl Equal#19213: impl Equal#19213() for equal.Equal
+  impl Equal#19448: impl Equal#19448() for equal.Equal
+  impl Equal#19492: impl Equal#19492() for equal.Equal
+  impl Equal#19726: impl Equal#19726() for equal.Equal
+  impl Equal#19773#test_0.structStatus: impl Equal#19773#test_0.structStatus() for equal.Equal
+  impl Equal#19773#test_1.structStatus: impl Equal#19773#test_1.structStatus() for equal.Equal
+  impl Equal#19773#test_2.structStatus: impl Equal#19773#test_2.structStatus() for equal.Equal
+  impl Fields#17129: impl Fields#17129() for display.Fields
+  impl Fields#17173: impl Fields#17173() for display.Fields
+  main: fn() -> Result<String, test.TestsFailed>
+  migrate: fn(Counter, Counter) -> (Int, Int, Int)
+  next: fn() -> Int
+  pair: fn() -> (Int, Int)
+  piped_flow: fn() -> (Int, Int)
+  read: fn() -> fn(Int) -> Int
+  rebound: fn() -> Int
+  save: fn() -> fn() -> (Int, Int)
+  saved_then_invoked: fn() -> (Int, (Int, Int), Int)
+  and 10 more 43a88fc6ca14
+  and 43 imported 0b80bc78c4fb
+signatures e6fb5b72d94a
+format same
+artifact v4 50664 e0232f966bee
+contract e8efde2a7443
+bindings refused f0738091ad2f refused
+> {"call":"closure_pipes","args":[]}
+< {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
+> {"call":"configured_once","args":[]}
+< {"tuple":[{"tuple":[{"int":"6"},{"int":"7"}]},{"tuple":[{"int":"12"},{"int":"13"}]},{"int":"8"}]} ((6, 7), (12, 13), 8)
+> {"call":"double","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"double","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"double","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"explicit_receivers","args":[]}
+< {"tuple":[{"tuple":[{"int":"1"},{"int":"10"},{"int":"2"}]},{"tuple":[{"int":"11"},{"int":"12"},{"int":"13"}]},{"int":"3"}]} ((1, 10, 2), (11, 12, 13), 3)
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"main","args":[]}
+< {"ok":{"string":"8 passed, 0 failed, 0 skipped, 8 total"}} Ok(\"8 passed, 0 failed, 0 skipped, 8 total\")
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"piped_flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"2"}]} (0, 2)
+> {"call":"piped_flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"read","args":[]}
+< {"opaque":"<op constructor Store.Read>"} <op constructor Store.Read>
+> {"call":"rebound","args":[]}
+< {"int":"42"} 42
+> {"call":"save","args":[]}
+< {"opaque":"<fn pair>"} <fn pair>
+> {"call":"saved_then_invoked","args":[]}
+< {"tuple":[{"int":"1"},{"tuple":[{"int":"8"},{"int":"9"}]},{"int":"2"}]} (1, (8, 9), 2)
+> {"call":"selections","args":[]}
+< {"tuple":[{"int":"6"},{"int":"11"}]} (6, 11)
+> {"call":"sub","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"sub","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"-1"} -1
+> {"call":"sub","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"-11"} -11
+> {"call":"value_pipes","args":[]}
+< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
+=== test/lang/capture.telos
+parse 114fef7d970f a5182cfeb1e7
+check: verified
+  aborting: aborting() for Ask
+  absent: fn(Int?) -> Int?
+  adding: adding() for Log
+  argument: fn() -> Result<Int, Closed | Denied | Missing>
+  asked: fn(Int) -> Int
+  closed_or_denied: fn(Int) -> Result<Int, Closed | Denied>
+  doubling: doubling() for Ask
+  generic: fn('a) -> 'a
+  load: fn(Int) -> Result<Int, Closed | Denied | Missing>
+  never_ok: fn() -> Result<Never, Closed>
+  only_denied: fn(Int) -> Result<Int, Denied>
+  partly: fn(Int) -> Result<Int, Denied | Missing>
+  propagated: fn(Int) -> Result<Int, Closed | Denied | Missing>
+  provided: fn() -> Result<Int, Closed | Denied | Missing>
+  returned_error: fn() -> Result<Int, Closed>
+  returning: fn(Int) -> Int
+  scoped: fn(Int) -> Result<Int, Closed | Denied | Missing>
+  sure: fn() -> Result<Int, Never>
+  test_capture_then_propagate: fn() -> (Result<Int, Closed | Denied | Missing>, Result<Int, Closed | Denied | Missing>)
+  test_cleanup: fn() -> ((Int, Int), (Int, Int))
+  test_closure_in_block: fn() -> (Result<Int, Never>, Int)
+  test_generic: fn() -> (Int, Result<Int, Never>, Int?)
+  test_handler_state: fn() -> (Result<Int, Closed | Denied | Missing>, Int)
+  test_impossible_cases: fn() -> (Int, Int, Int)
+  test_loops: fn() -> (Int, List<Int>, Int)
+  test_mutable_captures: fn() -> (Int, Result<(), Closed | Denied | Missing>, Int)
+  test_nested: fn() -> (Result<Result<Int, Closed | Denied | Missing>, Never>, Result<Int, Closed>, Result<Int, Never>)
+  test_ordinary_blocks: fn() -> (Result<Int, Closed | Denied | Missing>, Result<(Int, Int), Closed | Denied | Missing>, Result<Int, Closed | Denied | Missing>, Result<Int?, Closed | Denied | Missing>, Result<Int, Closed | Denied | Missing>?)
+  test_outcomes: fn() -> (Result<Int, Closed | Denied | Missing>, Result<Int, Closed | Denied | Missing>, Result<Never, Closed>, Result<Int, Never>, Result<(), Never>)
+  test_remaining_errors: fn() -> (Result<Int, Closed | Denied>, Result<Int, Closed | Denied>, Result<Int, Denied>, Result<Int, Denied>, Result<Int, Denied | Missing>, Result<Int, Denied | Missing>, Result<Int, Denied | Missing>)
+  test_resumption: fn() -> (Int, Int, Int)
+  test_return_and_absence: fn() -> (Int, Int, Int, Int?, Int?, Int?, Result<Int, Closed>)
+  test_tails: fn() -> (Result<Int, Closed | Denied | Missing>, Result<Int, Closed | Denied | Missing>, Result<Int?, Never>, Result<Int?, Never>, Result<Result<Int, Closed | Denied | Missing>, Never>)
+  tuple: fn() -> Result<(Int, Int), Closed | Denied | Missing>
+  wrapped: fn() -> Result<Int?, Closed | Denied | Missing>
+signatures aa1d4557ea24
+format same
+artifact v4 12048 49287f217efe
+contract b4a1e273d429
+bindings 8f3448e5f62d 4e9bee2c98f7 6961332e88da
+> {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"absent","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Option","fields":[{"int":"-1"}],"tag":"Some"}} Some(-1)
+> {"call":"argument","args":[]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
+> {"call":"asked","args":[{"int":"3"}],"grant":["Ask"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Ask","op":"Question"}}
+> {"resume":{"int":"0"}}
+< {"int":"-2"} -2
+> {"call":"asked","args":[{"int":"3"}],"grant":["Ask"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Ask","op":"Question"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"asked","args":[{"int":"0"}],"grant":["Ask"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Ask","op":"Question"}}
+> {"resume":{"int":"1"}}
+< {"int":"-1"} -1
+> {"call":"asked","args":[{"int":"1"}],"grant":["Ask"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Ask","op":"Question"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"Ask","op":"Question"}}
+> {"resume":{"int":"3"}}
+< {"int":"3"} 3
+> {"call":"closed_or_denied","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"closed_or_denied","args":[{"int":"0"}]}
+< {"ok":{"int":"-1"}} Ok(-1)
+> {"call":"closed_or_denied","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Closed"}}} Err(Closed)
+> {"call":"load","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"load","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
+> {"call":"load","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Closed"}}} Err(Closed)
+> {"call":"never_ok","args":[]}
+< {"err":{"error":{"fields":[],"name":"Closed"}}} Err(Closed)
+> {"call":"only_denied","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"only_denied","args":[{"int":"0"}]}
+< {"ok":{"int":"-1"}} Ok(-1)
+> {"call":"only_denied","args":[{"int":"1"}]}
+< {"ok":{"int":"-1"}} Ok(-1)
+> {"call":"partly","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"partly","args":[{"int":"0"}]}
+< {"ok":{"int":"-1"}} Ok(-1)
+> {"call":"partly","args":[{"int":"1"}]}
+< {"ok":{"int":"-2"}} Ok(-2)
+> {"call":"propagated","args":[{"int":"3"}]}
+< {"ok":{"int":"4"}} Ok(4)
+> {"call":"propagated","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
+> {"call":"propagated","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Closed"}}} Err(Closed)
+> {"call":"provided","args":[]}
+< {"err":{"error":{"fields":[],"name":"Denied"}}} Err(Denied)
+> {"call":"returned_error","args":[]}
+< {"err":{"error":{"fields":[],"name":"Closed"}}} Err(Closed)
+> {"call":"returning","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"returning","args":[{"int":"0"}]}
+< {"int":"-1"} -1
+> {"call":"returning","args":[{"int":"1"}]}
+< {"int":"-1"} -1
+> {"call":"scoped","args":[{"int":"3"}],"grant":["Log"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Log","op":"Add"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"10"}],"effect":"Log","op":"Add"}}
+> {"resume":"unit"}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"scoped","args":[{"int":"3"}],"grant":["Log"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Log","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"scoped","args":[{"int":"0"}],"grant":["Log"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Log","op":"Add"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"10"}],"effect":"Log","op":"Add"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
+> {"call":"scoped","args":[{"int":"1"}],"grant":["Log"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Log","op":"Add"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"10"}],"effect":"Log","op":"Add"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[],"name":"Closed"}}} Err(Closed)
+> {"call":"sure","args":[]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"test_capture_then_propagate","args":[]}
+< {"tuple":[{"ok":{"int":"4"}},{"err":{"error":{"fields":[],"name":"Denied"}}}]} (Ok(4), Err(Denied))
+> {"call":"test_cleanup","args":[]}
+< {"tuple":[{"tuple":[{"int":"11"},{"int":"11"}]},{"tuple":[{"int":"3"},{"int":"11"}]}]} ((11, 11), (3, 11))
+> {"call":"test_closure_in_block","args":[]}
+< {"tuple":[{"ok":{"int":"-1"}},{"int":"8"}]} (Ok(-1), 8)
+> {"call":"test_generic","args":[]}
+< {"tuple":[{"int":"1"},{"ok":{"int":"2"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (1, Ok(2), None)
+> {"call":"test_handler_state","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}},{"int":"5"}]} (Err(Missing(0)), 5)
+> {"call":"test_impossible_cases","args":[]}
+< {"tuple":[{"int":"3"},{"int":"4"},{"int":"5"}]} (3, 4, 5)
+> {"call":"test_loops","args":[]}
+< {"tuple":[{"int":"12"},{"list":[{"int":"3"},{"int":"4"},{"int":"-1"}]},{"int":"7"}]} (12, [3, 4, -1], 7)
+> {"call":"test_mutable_captures","args":[]}
+< {"tuple":[{"int":"3"},{"err":{"error":{"fields":[],"name":"Closed"}}},{"int":"4"}]} (3, Err(Closed), 4)
+> {"call":"test_nested","args":[]}
+< {"tuple":[{"ok":{"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}}},{"err":{"error":{"fields":[],"name":"Closed"}}},{"ok":{"int":"7"}}]} (Ok(Err(Missing(0))), Err(Closed), Ok(7))
+> {"call":"test_ordinary_blocks","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}},{"err":{"error":{"fields":[],"name":"Closed"}}},{"err":{"error":{"fields":[],"name":"Denied"}}},{"err":{"error":{"f... 413 characters 64fa1de5b1ab
+> {"call":"test_outcomes","args":[]}
+< {"tuple":[{"ok":{"int":"4"}},{"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}},{"err":{"error":{"fields":[],"name":"Closed"}}},{"ok":{"int":"9"}},{"ok":"unit"}]} (Ok(4), Err(Missing(0)), Err(Closed), Ok(9), Ok(()))
+> {"call":"test_remaining_errors","args":[]}
+< {"tuple":[{"ok":{"int":"-1"}},{"err":{"error":{"fields":[],"name":"Closed"}}},{"ok":{"int":"-1"}},{"err":{"error":{"fields":[],"name":"Denied"}}},{"ok":{"int":"-2"}},{"err":{"error":{"f... 307 characters 823b8083a5d1
+> {"call":"test_resumption","args":[]}
+< {"tuple":[{"int":"14"},{"int":"-1"},{"int":"-3"}]} (14, -1, -3)
+> {"call":"test_return_and_absence","args":[]}
+< {"tuple":[{"int":"100"},{"int":"4"},{"int":"-1"},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}},{"variant":... 345 characters 5bb77d4212fb
+> {"call":"test_tails","args":[]}
+< {"tuple":[{"ok":{"int":"5"}},{"err":{"error":{"fields":[],"name":"Denied"}}},{"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}},{"ok":{"variant":{"family":"Option","fields"... 300 characters 224f43d629b6
+> {"call":"tuple","args":[]}
+< {"err":{"error":{"fields":[],"name":"Closed"}}} Err(Closed)
+> {"call":"wrapped","args":[]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
+=== test/lang/conditionals.telos
+parse 0be2a46e5080
+check: verified
+  callback: fn(fn() -> ()) -> ()
+  choose: fn(Int) -> Int?
+  counting: counting() for Counter
+  decrement: fn(Int?) -> Int?
+  down: fn(Int) -> Int?
+  find: fn(Int) -> Result<Int, Missing>
+  first_success: fn() -> (Int, Int)
+  ignore: fn() -> ()
+  impl Assert#10239: impl Assert#10239() for test.Assert
+  impl Assert#9223: impl Assert#9223(String) for test.Assert
+  impl Display#14892: impl Display#14892() for display.Display
+  impl Display#14938: impl Display#14938() for display.Display
+  impl Display#14986: impl Display#14986() for display.Display
+  impl Display#15031: impl Display#15031() for display.Display
+  impl Display#15078: impl Display#15078() for display.Display
+  impl Display#15129: impl Display#15129() for display.Display
+  impl Display#15342: impl Display#15342() for display.Display
+  impl Display#15628: impl Display#15628() for display.Display
+  impl Display#15881: impl Display#15881() for display.Display
+  impl Display#16878: impl Display#16878() for display.Display
+  impl Display#16927: impl Display#16927() for display.Display
+  impl Display#17230: impl Display#17230() for display.Display
+  impl Display#17283#test_0.structStatus: impl Display#17283#test_0.structStatus() for display.Display
+  impl Display#17283#test_1.structStatus: impl Display#17283#test_1.structStatus() for display.Display
+  impl Display#17283#test_2.structStatus: impl Display#17283#test_2.structStatus() for display.Display
+  impl Equal#17769: impl Equal#17769() for equal.Equal
+  impl Equal#17815: impl Equal#17815() for equal.Equal
+  impl Equal#17863: impl Equal#17863() for equal.Equal
+  impl Equal#17912: impl Equal#17912() for equal.Equal
+  impl Equal#17959: impl Equal#17959() for equal.Equal
+  impl Equal#18005: impl Equal#18005() for equal.Equal
+  impl Equal#18187: impl Equal#18187() for equal.Equal
+  impl Equal#18463: impl Equal#18463() for equal.Equal
+  impl Equal#18648: impl Equal#18648() for equal.Equal
+  impl Equal#18883: impl Equal#18883() for equal.Equal
+  impl Equal#18927: impl Equal#18927() for equal.Equal
+  impl Equal#19161: impl Equal#19161() for equal.Equal
+  impl Equal#19208#test_0.structStatus: impl Equal#19208#test_0.structStatus() for equal.Equal
+  impl Equal#19208#test_1.structStatus: impl Equal#19208#test_1.structStatus() for equal.Equal
+  impl Equal#19208#test_2.structStatus: impl Equal#19208#test_2.structStatus() for equal.Equal
+  impl Fields#16564: impl Fields#16564() for display.Fields
+  impl Fields#16608: impl Fields#16608() for display.Fields
+  main: fn() -> Result<String, test.TestsFailed>
+  missing: fn() -> Int?
+  nested_tail: fn() -> Int
+  precedence: fn() -> (Int?, Int?, (), (), Int, Int)
+  recover: fn(Int) -> Int
+  selected_branch: fn() -> (Int, Int, Int, Int??, Int??, Int?)
+  tests: fn() -> List<{ name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }>
+  and 43 imported 0b80bc78c4fb
+signatures ecc523cd8dbb
+format same
+artifact v4 49468 a1e057d49c34
+contract eb58a9c0bd81
+bindings refused 9db64666d7bb refused
+> {"call":"choose","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"choose","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}} Some(0)
+> {"call":"choose","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+> {"call":"decrement","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}} Some(2)
+> {"call":"decrement","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"decrement","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}} Some(0)
+> {"call":"down","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"7"}],"tag":"Some"}} Some(7)
+> {"call":"down","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[{"int":"7"}],"tag":"Some"}} Some(7)
+> {"call":"down","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"7"}],"tag":"Some"}} Some(7)
+> {"call":"find","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Missing"}}} Err(Missing(3))
+> {"call":"find","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
+> {"call":"find","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"Missing"}}} Err(Missing(1))
+> {"call":"first_success","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"1"},{"int":"12"}]} (1, 12)
+> {"call":"first_success","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ignore","args":[]}
+< "unit" ()
+> {"call":"main","args":[]}
+< {"ok":{"string":"5 passed, 0 failed, 0 skipped, 5 total"}} Ok(\"5 passed, 0 failed, 0 skipped, 5 total\")
+> {"call":"missing","args":[]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"nested_tail","args":[]}
+< {"int":"7"} 7
+> {"call":"precedence","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},"unit","unit",{"int":"3"},{"int":"2"}]} (Some(1), None, (), (), 3, 2)
+> {"call":"recover","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"recover","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"recover","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"selected_branch","args":[]}
+< {"tuple":[{"int":"1"},{"int":"4"},{"int":"11"},{"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}},{"variant":{"family":"Opt... 312 characters cfe488b48779
+=== test/lang/core.telos
+parse 3348fd779e46
+check: verified
+  add_one: add_one() for Choose
+  block_with_installation: fn() -> Int
+  change_tag: fn(Change) -> String
+  counting_from: counting_from(Int) for Counter
+  discarded: fn() -> Int
+  draw: fn() -> Int
+  first: fn({ [k]: 'a, ..'b }) -> (String, 'a, 'a, { ..'b})
+  fixed: fixed(Int) for Counter
+  flow: fn() -> Int
+  impl Assert#19164: impl Assert#19164(String) for test.Assert
+  impl Assert#20180: impl Assert#20180() for test.Assert
+  impl Codec#4146: impl Codec#4146() for Codec
+  impl Codec#4225: impl Codec#4225() for Codec
+  impl Codec#4307: impl Codec#4307() for Codec
+  impl Codec#4392#structChange_0: impl Codec#4392#structChange_0() for Codec
+  impl Codec#4392#structChange_1: impl Codec#4392#structChange_1() for Codec
+  impl Codec#4392#test_0.structStatus: impl Codec#4392#test_0.structStatus() for Codec
+  impl Codec#4392#test_1.structStatus: impl Codec#4392#test_1.structStatus() for Codec
+  impl Codec#4392#test_2.structStatus: impl Codec#4392#test_2.structStatus() for Codec
+  impl Display#24833: impl Display#24833() for display.Display
+  impl Display#24879: impl Display#24879() for display.Display
+  impl Display#24927: impl Display#24927() for display.Display
+  impl Display#24972: impl Display#24972() for display.Display
+  impl Display#25019: impl Display#25019() for display.Display
+  impl Display#25070: impl Display#25070() for display.Display
+  impl Display#25283: impl Display#25283() for display.Display
+  impl Display#25569: impl Display#25569() for display.Display
+  impl Display#25822: impl Display#25822() for display.Display
+  impl Display#26819: impl Display#26819() for display.Display
+  impl Display#26868: impl Display#26868() for display.Display
+  impl Display#27171: impl Display#27171() for display.Display
+  impl Display#27224#structChange_0: impl Display#27224#structChange_0() for display.Display
+  impl Display#27224#structChange_1: impl Display#27224#structChange_1() for display.Display
+  impl Display#27224#test_0.structStatus: impl Display#27224#test_0.structStatus() for display.Display
+  impl Display#27224#test_1.structStatus: impl Display#27224#test_1.structStatus() for display.Display
+  impl Display#27224#test_2.structStatus: impl Display#27224#test_2.structStatus() for display.Display
+  impl Equal#27710: impl Equal#27710() for equal.Equal
+  impl Equal#27756: impl Equal#27756() for equal.Equal
+  impl Equal#27804: impl Equal#27804() for equal.Equal
+  impl Equal#27853: impl Equal#27853() for equal.Equal
+  impl Equal#27900: impl Equal#27900() for equal.Equal
+  impl Equal#27946: impl Equal#27946() for equal.Equal
+  impl Equal#28128: impl Equal#28128() for equal.Equal
+  impl Equal#28404: impl Equal#28404() for equal.Equal
+  impl Equal#28589: impl Equal#28589() for equal.Equal
+  impl Equal#28824: impl Equal#28824() for equal.Equal
+  impl Equal#28868: impl Equal#28868() for equal.Equal
+  impl Equal#29102: impl Equal#29102() for equal.Equal
+  impl Equal#29149#structChange_0: impl Equal#29149#structChange_0() for equal.Equal
+  impl Equal#29149#structChange_1: impl Equal#29149#structChange_1() for equal.Equal
+  and 21 more cc077ca00623
+  and 43 imported 0b80bc78c4fb
+signatures 74b399445ce6
+format same
+artifact v4 73278 2e627acf9886
+contract 220ac46bf3ff
+bindings refused 469c0fa6f72f refused
+> {"call":"block_with_installation","args":[]}
+< {"int":"21"} 21
+> {"call":"change_tag","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}]}
+< {"string":"Created"} \"Created\"
+> {"call":"change_tag","args":[{"variant":{"family":"Change","tag":"Renamed","fields":[{"string":""}]}}]}
+< {"string":"Renamed"} \"Renamed\"
+> {"call":"change_tag","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}]}
+< {"string":"Created"} \"Created\"
+> {"call":"discarded","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"before"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"int":"0"} 0
+> {"call":"discarded","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"before"}],"effect":"Logger","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"draw","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"draw","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"flow","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"now"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"constructed"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"work"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"work"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"flow","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"now"}],"effect":"Logger","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"invocation_default","args":[]}
+< {"tuple":[{"int":"10"},{"int":"20"},{"int":"1"}]} (10, 20, 1)
+> {"call":"later","args":[]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"main","args":[]}
+< {"ok":{"string":"15 passed, 0 failed, 0 skipped, 15 total"}} Ok(\"15 passed, 0 failed, 0 skipped, 15 total\")
+> {"call":"nested_installations","args":[]}
+< {"tuple":[{"int":"10"},{"tuple":[{"int":"50"},{"int":"11"},{"int":"51"}]},{"int":"12"}]} (10, (50, 11, 51), 12)
+> {"call":"partial","args":[]}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"0"},{"int":"2"}]}]} ((0, 1), (0, 2))
+> {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+> {"resume":{"tuple":[{"string":""},{"string":"a é\n"}]}}
+< {"suspended":{"args":[{"string":""},{"string":"a é\n"}],"effect":"Codec","op":"decode"}}
+> {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Renamed","fields":[{"string":""}]}}],"grant":["Codec"]}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[{"string":""}],"tag":"Renamed"}}],"effect":"Codec","op":"encode"}}
+> {"resume":{"tuple":[{"string":"a é\n"},{"string":"ab"}]}}
+< {"suspended":{"args":[{"string":"a é\n"},{"string":"ab"}],"effect":"Codec","op":"decode"}}
+> {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+> {"resume":{"tuple":[{"string":"ab"},{"string":""}]}}
+< {"suspended":{"args":[{"string":"ab"},{"string":""}],"effect":"Codec","op":"decode"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"sample","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"10"},{"int":"1"}]} (0, 10, 1)
+> {"call":"sample","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"shared_location","args":[]}
+< {"int":"9"} 9
+> {"call":"step","args":[{"string":"ab"}],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"step","args":[{"string":"ab"}],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Logger","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"step","args":[{"string":""}],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"step","args":[{"string":"a é\n"}],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"stored_answer","args":[]}
+< {"tuple":[{"int":"5"},{"int":"5"},{"int":"6"}]} (5, 5, 6)
+=== test/lang/machines.telos
+parse ecd665b80c7e
+check: verified
+  board: board() for Board
+  check: fn(Int) -> Result<Int, Odd>
+  check_move: fn(Int, Int, Int) -> Result<Never?, IllegalMove>
+  continued_jump: fn() -> (Result<(), GameOver | IllegalMove>, Result<(), GameOver | IllegalMove>, Result<(), GameOver | IllegalMove>, Result<(), GameOver | IllegalMove>, Result<String, InProgress>, Int)
+  count: count() for Count
+  counting_from: counting_from(Int) for Counter
+  door: door() for Door
+  double: fn(Int) -> Int
+  echo: echo(Int) for Echo
+  echo_grouped: echo_grouped(Int) for Echo
+  flips: fn() -> (Bool, Bool, Bool)
+  game: game() for Game
+  hinge: hinge() for Hinge
+  illegal_first_move: fn() -> (Result<(), GameOver | IllegalMove>, Result<String, InProgress>, Result<String, InProgress>, Result<(), GameOver | IllegalMove>, Int)
+  impl Assert#20338: impl Assert#20338(String) for test.Assert
+  impl Assert#21354: impl Assert#21354() for test.Assert
+  impl Display#26007: impl Display#26007() for display.Display
+  impl Display#26053: impl Display#26053() for display.Display
+  impl Display#26101: impl Display#26101() for display.Display
+  impl Display#26146: impl Display#26146() for display.Display
+  impl Display#26193: impl Display#26193() for display.Display
+  impl Display#26244: impl Display#26244() for display.Display
+  impl Display#26457: impl Display#26457() for display.Display
+  impl Display#26743: impl Display#26743() for display.Display
+  impl Display#26996: impl Display#26996() for display.Display
+  impl Display#27993: impl Display#27993() for display.Display
+  impl Display#28042: impl Display#28042() for display.Display
+  impl Display#28345: impl Display#28345() for display.Display
+  impl Display#28398#test_0.structStatus: impl Display#28398#test_0.structStatus() for display.Display
+  impl Display#28398#test_1.structStatus: impl Display#28398#test_1.structStatus() for display.Display
+  impl Display#28398#test_2.structStatus: impl Display#28398#test_2.structStatus() for display.Display
+  impl Equal#28884: impl Equal#28884() for equal.Equal
+  impl Equal#28930: impl Equal#28930() for equal.Equal
+  impl Equal#28978: impl Equal#28978() for equal.Equal
+  impl Equal#29027: impl Equal#29027() for equal.Equal
+  impl Equal#29074: impl Equal#29074() for equal.Equal
+  impl Equal#29120: impl Equal#29120() for equal.Equal
+  impl Equal#29302: impl Equal#29302() for equal.Equal
+  impl Equal#29578: impl Equal#29578() for equal.Equal
+  impl Equal#29763: impl Equal#29763() for equal.Equal
+  impl Equal#29998: impl Equal#29998() for equal.Equal
+  impl Equal#30042: impl Equal#30042() for equal.Equal
+  impl Equal#30276: impl Equal#30276() for equal.Equal
+  impl Equal#30323#test_0.structStatus: impl Equal#30323#test_0.structStatus() for equal.Equal
+  impl Equal#30323#test_1.structStatus: impl Equal#30323#test_1.structStatus() for equal.Equal
+  impl Equal#30323#test_2.structStatus: impl Equal#30323#test_2.structStatus() for equal.Equal
+  impl Fields#27679: impl Fields#27679() for display.Fields
+  impl Fields#27723: impl Fields#27723() for display.Fields
+  light_aliased: light_aliased() for Light
+  light_grouped: light_grouped() for Light
+  and 22 more be0c9f6c6e00
+  and 43 imported 0b80bc78c4fb
+signatures 1843bd482d07
+format same
+artifact v4 66093 34e132f80285
+contract 59f1d99c2c64
+bindings refused 470de4713fbf refused
+> {"call":"check","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}} Err(Odd(3))
+> {"call":"check","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"check","args":[{"int":"1"}]}
+< {"ok":{"int":"2"}} Ok(2)
+> {"call":"check_move","args":[{"int":"3"},{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[{"string":"continue the jump"}],"name":"IllegalMove"}}} Err(IllegalMove(\"continue the jump\"))
+> {"call":"check_move","args":[{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"err":{"error":{"fields":[{"string":"continue the jump"}],"name":"IllegalMove"}}} Err(IllegalMove(\"continue the jump\"))
+> {"call":"check_move","args":[{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"err":{"error":{"fields":[{"string":"continue the jump"}],"name":"IllegalMove"}}} Err(IllegalMove(\"continue the jump\"))
+> {"call":"continued_jump","args":[]}
+< {"tuple":[{"ok":"unit"},{"err":{"error":{"fields":[{"string":"continue the jump"}],"name":"IllegalMove"}}},{"ok":"unit"},{"ok":"unit"},{"ok":{"string":"black"}},{"int":"3"}]} (Ok(()), E... 260 characters 6b07fef611c1
+> {"call":"double","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"double","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"double","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"flips","args":[]}
+< {"tuple":[{"bool":false},{"bool":true},{"bool":false}]} (false, true, false)
+> {"call":"illegal_first_move","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"no move"}],"name":"IllegalMove"}}},{"err":{"error":{"fields":[],"name":"InProgress"}}},{"ok":{"string":"white"}},{"err":{"error":{"fields... 308 characters 76901f50c8d9
+> {"call":"live_reference","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"105"},{"int":"106"},{"int":"1"}]} (105, 106, 1)
+> {"call":"live_reference","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"looks","args":[],"grant":["Light"]}
+< {"suspended":{"args":[],"effect":"Light","op":"Look"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Light","op":"Toggle"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Light","op":"Look"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Light","op":"Toggle"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[],"effect":"Light","op":"Look"}}
+> {"resume":{"int":"0"}}
+< {"list":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}]} [0, 1, 12, 3, 0]
+> {"call":"looks","args":[],"grant":["Light"]}
+< {"suspended":{"args":[],"effect":"Light","op":"Look"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[]}
+< {"ok":{"string":"19 passed, 0 failed, 0 skipped, 19 total"}} Ok(\"19 passed, 0 failed, 0 skipped, 19 total\")
+> {"call":"opponent","args":[{"string":"ab"}]}
+< {"string":"black"} \"black\"
+> {"call":"opponent","args":[{"string":""}]}
+< {"string":"black"} \"black\"
+> {"call":"opponent","args":[{"string":"a é\n"}]}
+< {"string":"black"} \"black\"
+> {"call":"other","args":[]}
+< {"int":"1"} 1
+> {"call":"other_grouped","args":[]}
+< {"int":"1"} 1
+> {"call":"peek","args":[],"grant":["Toggle"]}
+< {"suspended":{"args":[],"effect":"Toggle","op":"Peek"}}
+> {"resume":{"bool":false}}
+< {"bool":false} false
+> {"call":"peek","args":[],"grant":["Toggle"]}
+< {"suspended":{"args":[],"effect":"Toggle","op":"Peek"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"play","args":[],"grant":["Board"]}
+< {"suspended":{"args":[{"int":"1"},{"int":"2"}],"effect":"Board","op":"Apply"}}
+> {"resume":{"bool":false}}
+< {"ok":"unit"} Ok(())
+> {"call":"play","args":[],"grant":["Board"]}
+< {"suspended":{"args":[{"int":"1"},{"int":"2"}],"effect":"Board","op":"Apply"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"setup_per_installation","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"3"}}
+< {"tuple":[{"int":"0"},{"int":"1"},{"int":"3"}]} (0, 1, 3)
+> {"call":"setup_per_installation","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"tallies","args":[]}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"0"}]},{"tuple":[{"int":"7"},{"int":"2"}]},{"tuple":[{"int":"0"},{"int":"0"}]}]} ((0, 0), (7, 2), (0, 0))
+> {"call":"twice","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}} Err(Odd(3))
+> {"call":"twice","args":[{"int":"0"}]}
+< {"ok":{"int":"4"}} Ok(4)
+> {"call":"twice","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}} Err(Odd(3))
+=== test/lang/match.telos
+parse 1a1bb725b428
+check: verified
+  alias_each_alternative: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  alias_or_pattern: fn(Result<Int, Never>) -> (Result<Int, Never>, String)
+  alias_payload: fn(Result<Int, Never>) -> Int
+  both: fn((Bool, Bool)) -> Int
+  cell: cell() for Cell
+  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  counting: counting(Int) for Counter
+  find: fn(Int) -> Result<Int, Unavailable>
+  forward: fn(Bool) -> Result<Int, NotFound>
+  grading: grading() for Grade
+  guarded: fn(Int) -> Int
+  impl Assert#14265: impl Assert#14265(String) for test.Assert
+  impl Assert#15281: impl Assert#15281() for test.Assert
+  impl Display#19934: impl Display#19934() for display.Display
+  impl Display#19980: impl Display#19980() for display.Display
+  impl Display#20028: impl Display#20028() for display.Display
+  impl Display#20073: impl Display#20073() for display.Display
+  impl Display#20120: impl Display#20120() for display.Display
+  impl Display#20171: impl Display#20171() for display.Display
+  impl Display#20384: impl Display#20384() for display.Display
+  impl Display#20670: impl Display#20670() for display.Display
+  impl Display#20923: impl Display#20923() for display.Display
+  impl Display#21920: impl Display#21920() for display.Display
+  impl Display#21969: impl Display#21969() for display.Display
+  impl Display#22272: impl Display#22272() for display.Display
+  impl Display#22325#test_0.structStatus: impl Display#22325#test_0.structStatus() for display.Display
+  impl Display#22325#test_1.structStatus: impl Display#22325#test_1.structStatus() for display.Display
+  impl Display#22325#test_2.structStatus: impl Display#22325#test_2.structStatus() for display.Display
+  impl Equal#22811: impl Equal#22811() for equal.Equal
+  impl Equal#22857: impl Equal#22857() for equal.Equal
+  impl Equal#22905: impl Equal#22905() for equal.Equal
+  impl Equal#22954: impl Equal#22954() for equal.Equal
+  impl Equal#23001: impl Equal#23001() for equal.Equal
+  impl Equal#23047: impl Equal#23047() for equal.Equal
+  impl Equal#23229: impl Equal#23229() for equal.Equal
+  impl Equal#23505: impl Equal#23505() for equal.Equal
+  impl Equal#23690: impl Equal#23690() for equal.Equal
+  impl Equal#23925: impl Equal#23925() for equal.Equal
+  impl Equal#23969: impl Equal#23969() for equal.Equal
+  impl Equal#24203: impl Equal#24203() for equal.Equal
+  impl Equal#24250#test_0.structStatus: impl Equal#24250#test_0.structStatus() for equal.Equal
+  impl Equal#24250#test_1.structStatus: impl Equal#24250#test_1.structStatus() for equal.Equal
+  impl Equal#24250#test_2.structStatus: impl Equal#24250#test_2.structStatus() for equal.Equal
+  impl Fields#21606: impl Fields#21606() for display.Fields
+  impl Fields#21650: impl Fields#21650() for display.Fields
+  in_closures_and_clauses: fn() -> (String, String, String)
+  label: fn(Int) -> String
+  lookup: fn(Int) -> Result<String, NotFound | Unavailable>
+  main: fn() -> Result<String, test.TestsFailed>
+  nested: fn() -> Result<'a, Unavailable>
+  and 11 more c45b7fe4d87f
+  and 43 imported 0b80bc78c4fb
+signatures fab594ecd4b1
+format same
+artifact v4 57094 bf542c5beb3e
+contract 44245193b736
+bindings refused fae382d695b6 refused
+> {"call":"alias_each_alternative","args":[{"ok":{"int":"3"}}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
+> {"call":"alias_each_alternative","args":[{"err":{"error":{"name":"NotFound","fields":[{"int":"0"}]}}}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
+> {"call":"alias_each_alternative","args":[{"ok":{"int":"1"}}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"alias_or_pattern","args":[{"ok":{"int":"3"}}]}
+< {"tuple":[{"ok":{"int":"3"}},{"string":"other"}]} (Ok(3), \"other\")
+> {"call":"alias_or_pattern","args":[{"ok":{"int":"0"}}]}
+< {"tuple":[{"ok":{"int":"0"}},{"string":"other"}]} (Ok(0), \"other\")
+> {"call":"alias_or_pattern","args":[{"ok":{"int":"1"}}]}
+< {"tuple":[{"ok":{"int":"1"}},{"string":"small"}]} (Ok(1), \"small\")
+> {"call":"alias_payload","args":[{"ok":{"int":"3"}}]}
+< {"int":"0"} 0
+> {"call":"alias_payload","args":[{"ok":{"int":"0"}}]}
+< {"int":"0"} 0
+> {"call":"alias_payload","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"both","args":[{"tuple":[{"bool":true},{"bool":false}]}]}
+< {"int":"1"} 1
+> {"call":"both","args":[{"tuple":[{"bool":false},{"bool":true}]}]}
+< {"int":"1"} 1
+> {"call":"both","args":[{"tuple":[{"bool":true},{"bool":false}]}]}
+< {"int":"1"} 1
+> {"call":"classify","args":[{"ok":{"int":"3"}}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"classify","args":[{"err":{"error":{"name":"NotFound","fields":[{"int":"0"}]}}}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
+> {"call":"classify","args":[{"ok":{"int":"1"}}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"find","args":[{"int":"3"}]}
+< {"ok":{"int":"30"}} Ok(30)
+> {"call":"find","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"string":"offline"}],"name":"Unavailable"}}} Err(Unavailable(\"offline\"))
+> {"call":"find","args":[{"int":"1"}]}
+< {"ok":{"int":"10"}} Ok(10)
+> {"call":"forward","args":[{"bool":true}]}
+< {"err":{"error":{"fields":[{"int":"2"}],"name":"NotFound"}}} Err(NotFound(2))
+> {"call":"forward","args":[{"bool":false}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"forward","args":[{"bool":true}]}
+< {"err":{"error":{"fields":[{"int":"2"}],"name":"NotFound"}}} Err(NotFound(2))
+> {"call":"guarded","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"guarded","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"guarded","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"in_closures_and_clauses","args":[]}
+< {"tuple":[{"string":"pass"},{"string":"fail"},{"string":"x"}]} (\"pass\", \"fail\", \"x\")
+> {"call":"label","args":[{"int":"3"}]}
+< {"string":"Offline"} \"Offline\"
+> {"call":"label","args":[{"int":"0"}]}
+< {"string":"Offline"} \"Offline\"
+> {"call":"label","args":[{"int":"1"}]}
+< {"string":"Ada"} \"Ada\"
+> {"call":"lookup","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}} Err(Unavailable(\"down\"))
+> {"call":"lookup","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}} Err(Unavailable(\"down\"))
+> {"call":"lookup","args":[{"int":"1"}]}
+< {"ok":{"string":"Ada"}} Ok(\"Ada\")
+> {"call":"main","args":[]}
+< {"ok":{"string":"16 passed, 0 failed, 0 skipped, 16 total"}} Ok(\"16 passed, 0 failed, 0 skipped, 16 total\")
+> {"call":"nested","args":[]}
+< {"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}} Err(Unavailable(\"down\"))
+> {"call":"require","args":[{"int":"3"}]}
+< {"ok":{"int":"31"}} Ok(31)
+> {"call":"require","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"string":"offline"}],"name":"Unavailable"}}} Err(Unavailable(\"offline\"))
+> {"call":"require","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}} Err(NotFound(1))
+> {"call":"scrutinee_once","args":[]}
+< {"tuple":[{"string":"one"},{"int":"2"}]} (\"one\", 2)
+> {"call":"shadowing_alias","args":[]}
+< {"tuple":[{"ok":{"int":"5"}},{"int":"11"}]} (Ok(5), 11)
+> {"call":"sign","args":[{"int":"3"}]}
+< {"string":"positive"} \"positive\"
+> {"call":"sign","args":[{"int":"0"}]}
+< {"string":"zero"} \"zero\"
+> {"call":"sign","args":[{"int":"1"}]}
+< {"string":"positive"} \"positive\"
+> {"call":"stop","args":[]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}} Err(NotFound(1))
+> {"call":"unit","args":[]}
+< {"string":"unit"} \"unit\"
+> {"call":"whole_and_inner","args":[{"ok":{"int":"3"}}]}
+< {"tuple":[{"ok":{"int":"3"}},{"int":"3"}]} (Ok(3), 3)
+> {"call":"whole_and_inner","args":[{"err":{"error":{"name":"NotFound","fields":[{"int":"0"}]}}}]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}},{"int":"0"}]} (Err(NotFound(0)), 0)
+> {"call":"whole_and_inner","args":[{"ok":{"int":"1"}}]}
+< {"tuple":[{"ok":{"int":"1"}},{"int":"1"}]} (Ok(1), 1)
+=== test/lang/provisions.telos
+parse 396373c5acd5
+check: verified
+  a_value: a_value(Int) for A
+  actual: actual(Int) for A
+  b_value: b_value(Int) for B
+  counts_b: counts_b() for B
+  dependencies_first: fn() -> Int
+  fail: fn() -> Result<Int, Stop>
+  g_next: g_next() for G
+  g_same: g_same() for G
+  impl Assert#10126: impl Assert#10126() for test.Assert
+  impl Assert#9110: impl Assert#9110(String) for test.Assert
+  impl Display#14779: impl Display#14779() for display.Display
+  impl Display#14825: impl Display#14825() for display.Display
+  impl Display#14873: impl Display#14873() for display.Display
+  impl Display#14918: impl Display#14918() for display.Display
+  impl Display#14965: impl Display#14965() for display.Display
+  impl Display#15016: impl Display#15016() for display.Display
+  impl Display#15229: impl Display#15229() for display.Display
+  impl Display#15515: impl Display#15515() for display.Display
+  impl Display#15768: impl Display#15768() for display.Display
+  impl Display#16765: impl Display#16765() for display.Display
+  impl Display#16814: impl Display#16814() for display.Display
+  impl Display#17117: impl Display#17117() for display.Display
+  impl Display#17170#test_0.structStatus: impl Display#17170#test_0.structStatus() for display.Display
+  impl Display#17170#test_1.structStatus: impl Display#17170#test_1.structStatus() for display.Display
+  impl Display#17170#test_2.structStatus: impl Display#17170#test_2.structStatus() for display.Display
+  impl Equal#17656: impl Equal#17656() for equal.Equal
+  impl Equal#17702: impl Equal#17702() for equal.Equal
+  impl Equal#17750: impl Equal#17750() for equal.Equal
+  impl Equal#17799: impl Equal#17799() for equal.Equal
+  impl Equal#17846: impl Equal#17846() for equal.Equal
+  impl Equal#17892: impl Equal#17892() for equal.Equal
+  impl Equal#18074: impl Equal#18074() for equal.Equal
+  impl Equal#18350: impl Equal#18350() for equal.Equal
+  impl Equal#18535: impl Equal#18535() for equal.Equal
+  impl Equal#18770: impl Equal#18770() for equal.Equal
+  impl Equal#18814: impl Equal#18814() for equal.Equal
+  impl Equal#19048: impl Equal#19048() for equal.Equal
+  impl Equal#19095#test_0.structStatus: impl Equal#19095#test_0.structStatus() for equal.Equal
+  impl Equal#19095#test_1.structStatus: impl Equal#19095#test_1.structStatus() for equal.Equal
+  impl Equal#19095#test_2.structStatus: impl Equal#19095#test_2.structStatus() for equal.Equal
+  impl Fields#16451: impl Fields#16451() for display.Fields
+  impl Fields#16495: impl Fields#16495() for display.Fields
+  main: fn() -> Result<String, test.TestsFailed>
+  one: one() for A
+  outer_scope: fn() -> (Int, Int)
+  reads_b: reads_b() for A
+  replaced_entries: fn() -> (Int, Int)
+  scopes_and_empty: fn() -> (Int, Int, Int)
+  tests: fn() -> List<{ name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }>
+  three: three() for A
+  and 5 more 47f7631b7db2
+  and 43 imported 0b80bc78c4fb
+signatures e1b0c756fe55
+format same
+artifact v4 45881 dabd14508ef5
+contract 6bd22650bf17
+bindings refused 10a93b65bd17 refused
+> {"call":"dependencies_first","args":[]}
+< {"int":"3"} 3
+> {"call":"fail","args":[]}
+< {"err":{"error":{"fields":[],"name":"Stop"}}} Err(Stop)
+> {"call":"main","args":[]}
+< {"ok":{"string":"7 passed, 0 failed, 0 skipped, 7 total"}} Ok(\"7 passed, 0 failed, 0 skipped, 7 total\")
+> {"call":"outer_scope","args":[]}
+< {"tuple":[{"int":"7"},{"int":"2"}]} (7, 2)
+> {"call":"replaced_entries","args":[]}
+< {"tuple":[{"int":"2"},{"int":"3"}]} (2, 3)
+> {"call":"scopes_and_empty","args":[]}
+< {"tuple":[{"int":"8"},{"int":"1"},{"int":"10"}]} (8, 1, 10)
+> {"call":"wrapped_first","args":[]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"wrapped_second","args":[]}
+< {"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}} Some(4)
+=== test/std/bindings.telos
+parse fb9cab3cb3c8
+check: verified
+  list.append: fn(List<'a>, 'a) -> List<'a>
+  list.collect: fn('a) -> List<'b>
+  list.concat: fn(List<'a>, List<'a>) -> List<'a>
+  list.filled: fn(Int, 'a) -> List<'a>
+  pair.first: fn(('a, 'b)) -> 'a
+  list.flatten: fn(List<List<'a>>) -> List<'a>
+  list.get: fn(List<'a>, Int) -> 'a?
+  list.length: fn(List<'a>) -> Int
+  list.map: fn('a, fn('b) -> 'c) -> List<'c>
+  pair.map_both: fn(('a, 'b), fn('a) -> 'c, fn('b) -> 'd) -> ('c, 'd)
+  pair.map_first: fn(('a, 'b), fn('a) -> 'c) -> ('c, 'b)
+  pair.map_second: fn(('a, 'b), fn('b) -> 'c) -> ('a, 'c)
+  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
+  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  pair.second: fn(('a, 'b)) -> 'b
+  list.smaller: fn(Int, Int) -> Int
+  list.sort: fn(List<Int>) -> List<Int>
+  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
+  pair.swap: fn(('a, 'b)) -> ('b, 'a)
+  test_binding_patterns: fn() -> ({ left: Int, right: Int }, { left: Int }, Int, List<Int>)
+signatures a03f6c2e11be
+format same
+artifact v4 10621 296058953cb8
+contract 633c4e9c77a4
+bindings 8e62c1059674 382fab6c2b0c 58f55ca1653c
+> {"call":"test_binding_patterns","args":[]}
+< {"tuple":[{"opaque":"{ left: 2, right: 1 }"},{"opaque":"{ left: 2 }"},{"int":"2"},{"list":[{"int":"3"}]}]} ({ left: 2, right: 1 }, { left: 2 }, 2, [3])
+=== test/std/cli.telos
+parse 27f870179f61
+check: verified
+  app: fn() -> cli.Command<String>
+  describe_add: fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> String
+  describe_done: fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> String
+  describe_list: fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> String
+  describe_remote: fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> String
+  greet: fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> { code: Int, stderr: String, stdout: String }
+  handled: fn(List<String>) -> String
+  has_line: fn(String, String) -> Bool
+  impl Assert#76416: impl Assert#76416(String) for test.Assert
+  impl Assert#77432: impl Assert#77432() for test.Assert
+  impl Display#82085: impl Display#82085() for display.Display
+  impl Display#82131: impl Display#82131() for display.Display
+  impl Display#82179: impl Display#82179() for display.Display
+  impl Display#82224: impl Display#82224() for display.Display
+  impl Display#82271: impl Display#82271() for display.Display
+  impl Display#82322: impl Display#82322() for display.Display
+  impl Display#82535: impl Display#82535() for display.Display
+  impl Display#82821: impl Display#82821() for display.Display
+  impl Display#83074: impl Display#83074() for display.Display
+  impl Display#84071: impl Display#84071() for display.Display
+  impl Display#84120: impl Display#84120() for display.Display
+  impl Display#84423: impl Display#84423() for display.Display
+  impl Display#84476#cli_0.structCommand: impl Display#84476#cli_0.structCommand() for display.Display
+  impl Display#84476#cli_1.structCommand: impl Display#84476#cli_1.structCommand() for display.Display
+  impl Display#84476#cli_0.structKind: impl Display#84476#cli_0.structKind() for display.Display
+  impl Display#84476#cli_1.structKind: impl Display#84476#cli_1.structKind() for display.Display
+  impl Display#84476#cli_2.structKind: impl Display#84476#cli_2.structKind() for display.Display
+  impl Display#84476#cli_3.structKind: impl Display#84476#cli_3.structKind() for display.Display
+  impl Display#84476#cli_0.structOutcome: impl Display#84476#cli_0.structOutcome() for display.Display
+  impl Display#84476#cli_1.structOutcome: impl Display#84476#cli_1.structOutcome() for display.Display
+  impl Display#84476#cli_2.structOutcome: impl Display#84476#cli_2.structOutcome() for display.Display
+  impl Display#84476#cli_0.structParsed: impl Display#84476#cli_0.structParsed() for display.Display
+  impl Display#84476#cli_1.structParsed: impl Display#84476#cli_1.structParsed() for display.Display
+  impl Display#84476#cli_2.structParsed: impl Display#84476#cli_2.structParsed() for display.Display
+  impl Display#84476#cli_0.structRole: impl Display#84476#cli_0.structRole() for display.Display
+  impl Display#84476#cli_1.structRole: impl Display#84476#cli_1.structRole() for display.Display
+  impl Display#84476#cli_2.structRole: impl Display#84476#cli_2.structRole() for display.Display
+  impl Display#84476#test_0.structStatus: impl Display#84476#test_0.structStatus() for display.Display
+  impl Display#84476#test_1.structStatus: impl Display#84476#test_1.structStatus() for display.Display
+  impl Display#84476#test_2.structStatus: impl Display#84476#test_2.structStatus() for display.Display
+  impl Display#84476#cli_0.structValue: impl Display#84476#cli_0.structValue() for display.Display
+  impl Display#84476#cli_1.structValue: impl Display#84476#cli_1.structValue() for display.Display
+  impl Display#84476#cli_2.structValue: impl Display#84476#cli_2.structValue() for display.Display
+  impl Equal#84962: impl Equal#84962() for equal.Equal
+  impl Equal#85008: impl Equal#85008() for equal.Equal
+  impl Equal#85056: impl Equal#85056() for equal.Equal
+  impl Equal#85105: impl Equal#85105() for equal.Equal
+  impl Equal#85152: impl Equal#85152() for equal.Equal
+  impl Equal#85198: impl Equal#85198() for equal.Equal
+  impl Equal#85380: impl Equal#85380() for equal.Equal
+  and 39 more bb2508aed45c
+  and 166 imported e4e90a77ec22
+signatures 1973f806d075
+format same
+artifact v4 256519 10e4481542b7
+contract 2f5f91070fd3
+bindings refused 5b83bf278713 refused
+> {"call":"app","args":[]}
+< {"variant":{"family":"Command@std/cli","fields":[{"opaque":"{ about: \"Keep a list of things to do\", name: \"todo\", params: [{ fallback: None, help: \"Say more\", kind: Switch, name: ... 4806 characters cb2036715782
+> {"call":"handled","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"string":"error unrecognized command 'ab'"} \"error unrecognized command 'ab'\"
+> {"call":"handled","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"string":"error unrecognized command ''"} \"error unrecognized command ''\"
+> {"call":"handled","args":[{"list":[]}]}
+< {"string":"error a command is required"} \"error a command is required\"
+> {"call":"has_line","args":[{"string":"ab"},{"string":""}]}
+< {"bool":false} false
+> {"call":"has_line","args":[{"string":""},{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"has_line","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"show","args":[{"int":"3"}]}
+< {"string":"3"} \"3\"
+> {"call":"show","args":[{"int":"0"}]}
+< {"string":"0"} \"0\"
+> {"call":"show","args":[{"int":"1"}]}
+< {"string":"1"} \"1\"
+> {"call":"test_cli","args":[]}
+< {"ok":{"string":"37 passed, 0 failed, 0 skipped, 37 total"}} Ok(\"37 passed, 0 failed, 0 skipped, 37 total\")
+> {"call":"usage_message","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"string":"unrecognized command 'ab'"} \"unrecognized command 'ab'\"
+> {"call":"usage_message","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"string":"unrecognized command ''"} \"unrecognized command ''\"
+> {"call":"usage_message","args":[{"list":[]}]}
+< {"string":"a command is required"} \"a command is required\"
+=== test/std/codec.telos
+parse 9e2ea6419d36
+check: verified
+  event: fn(json.Json) -> Result<Event, codec.DecodeError>
+  impl Codec#10086: impl Codec#10086() for codec.Codec
+  impl Codec#10801: impl Codec#10801() for codec.Codec
+  impl Codec#10982#structEvent_0: impl Codec#10982#structEvent_0() for codec.Codec
+  impl Codec#10982#structEvent_1: impl Codec#10982#structEvent_1() for codec.Codec
+  impl Codec#10982#structEvent_2: impl Codec#10982#structEvent_2() for codec.Codec
+  impl Codec#10982#json_0.structJson: impl Codec#10982#json_0.structJson() for codec.Codec
+  impl Codec#10982#json_1.structJson: impl Codec#10982#json_1.structJson() for codec.Codec
+  impl Codec#10982#json_2.structJson: impl Codec#10982#json_2.structJson() for codec.Codec
+  impl Codec#10982#json_3.structJson: impl Codec#10982#json_3.structJson() for codec.Codec
+  impl Codec#10982#json_4.structJson: impl Codec#10982#json_4.structJson() for codec.Codec
+  impl Codec#10982#json_5.structJson: impl Codec#10982#json_5.structJson() for codec.Codec
+  impl Codec#10982#json_6.structJson: impl Codec#10982#json_6.structJson() for codec.Codec
+  impl Codec#10982#codec_0.structSchema: impl Codec#10982#codec_0.structSchema() for codec.Codec
+  impl Codec#10982#codec_1.structSchema: impl Codec#10982#codec_1.structSchema() for codec.Codec
+  impl Codec#10982#codec_10.structSchema: impl Codec#10982#codec_10.structSchema() for codec.Codec
+  impl Codec#10982#codec_11.structSchema: impl Codec#10982#codec_11.structSchema() for codec.Codec
+  impl Codec#10982#codec_2.structSchema: impl Codec#10982#codec_2.structSchema() for codec.Codec
+  impl Codec#10982#codec_3.structSchema: impl Codec#10982#codec_3.structSchema() for codec.Codec
+  impl Codec#10982#codec_4.structSchema: impl Codec#10982#codec_4.structSchema() for codec.Codec
+  impl Codec#10982#codec_5.structSchema: impl Codec#10982#codec_5.structSchema() for codec.Codec
+  impl Codec#10982#codec_6.structSchema: impl Codec#10982#codec_6.structSchema() for codec.Codec
+  impl Codec#10982#codec_7.structSchema: impl Codec#10982#codec_7.structSchema() for codec.Codec
+  impl Codec#10982#codec_8.structSchema: impl Codec#10982#codec_8.structSchema() for codec.Codec
+  impl Codec#10982#codec_9.structSchema: impl Codec#10982#codec_9.structSchema() for codec.Codec
+  impl Codec#10982#structTree_0: impl Codec#10982#structTree_0() for codec.Codec
+  impl Codec#10982#structTree_1: impl Codec#10982#structTree_1() for codec.Codec
+  impl Codec#4722: impl Codec#4722() for codec.Codec
+  impl Codec#4899: impl Codec#4899() for codec.Codec
+  impl Codec#5068: impl Codec#5068() for codec.Codec
+  impl Codec#5252: impl Codec#5252() for codec.Codec
+  impl Codec#5436: impl Codec#5436() for codec.Codec
+  impl Codec#5691: impl Codec#5691() for codec.Codec
+  impl Codec#6141: impl Codec#6141() for codec.Codec
+  impl Codec#6879: impl Codec#6879() for codec.Codec
+  impl Codec#7342: impl Codec#7342() for codec.Codec
+  impl Codec#9880: impl Codec#9880() for codec.Codec
+  impl Fields#9211: impl Fields#9211() for codec.Fields
+  impl Fields#9326: impl Fields#9326() for codec.Fields
+  inspect: fn('a) -> (json.Json, Result<'a, codec.DecodeError>, codec.Schema)
+  ints: fn(json.Json) -> Result<List<Int>, codec.DecodeError>
+  optional: fn(json.Json) -> Result<Int?, codec.DecodeError>
+  row: fn(json.Json) -> Result<{ a: Int, b: String }, codec.DecodeError>
+  test_invalid_elements: fn() -> (Result<List<Int>, codec.DecodeError>, Result<List<Int>, codec.DecodeError>, Result<Int?, codec.DecodeError>)
+  test_invalid_records: fn() -> (Result<{ a: Int, b: String }, codec.DecodeError>, Result<{ a: Int, b: String }, codec.DecodeError>, Result<{ a: Int, b: String }, codec.DecodeError>, Result<{ a: Int, b: String }, codec.DecodeError>)
+  test_invalid_tags: fn() -> (Result<Event, codec.DecodeError>, Result<Event, codec.DecodeError>, Result<Event, codec.DecodeError>, Result<Event, codec.DecodeError>)
+  test_nested_options: fn() -> (json.Json, Result<List<()??>, codec.DecodeError>, codec.Schema)
+  test_numbers: fn() -> (json.Json, Result<(Int, Float, Bool), codec.DecodeError>, codec.Schema)
+  test_object_order: fn() -> (Result<{ a: Int, b: String }, codec.DecodeError>, json.Json)
+  test_pair: fn() -> (json.Json, Result<(String, Int?), codec.DecodeError>, codec.Schema)
+  and 5 more 1f0722f65c6a
+  and 18 imported 5ccf3cda23ab
+signatures 3059e4c8baa0
+format same
+artifact v4 79469 2045e9418eb8
+contract af620dc8ca54
+bindings refused d3f31d8ea077 77a0209742ed
+> {"call":"event","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
+> {"call":"event","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
+> {"call":"event","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
+> {"call":"ints","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
+< {"err":{"error":{"fields":[{"string":"expected array"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected array\"))
+> {"call":"ints","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected array"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected array\"))
+> {"call":"ints","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected array"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected array\"))
+> {"call":"optional","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a zero- or one-element array"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a zero- or one-element array\"))
+> {"call":"optional","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a zero- or one-element array"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a zero- or one-element array\"))
+> {"call":"optional","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected a zero- or one-element array"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a zero- or one-element array\"))
+> {"call":"row","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
+< {"err":{"error":{"fields":[{"string":"expected object"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected object\"))
+> {"call":"row","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected object"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected object\"))
+> {"call":"row","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"err":{"error":{"fields":[{"string":"expected object"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected object\"))
+> {"call":"test_invalid_elements","args":[]}
+< {"tuple":[{"ok":{"list":[]}},{"err":{"error":{"fields":[{"string":"expected integer"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"expected a zero- or one-el... 347 characters 9d001d2cc50f
+> {"call":"test_invalid_records","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"missing field b"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"duplicate field a"}],"name":"DecodeError@std/c... 542 characters 075b4f5882da
+> {"call":"test_invalid_tags","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"unknown tag"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"expected null"}],"name":"DecodeError@std/codec"}}}... 586 characters e3c2a1443023
+> {"call":"test_nested_options","args":[]}
+< {"tuple":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"variant":{"family":"Json@std/json","fields":[{"list":[]}],"tag":"Array"}},{"variant":{"family":"Json@std/json","field... 1246 characters 0a4f6a24ab6e
+> {"call":"test_numbers","args":[]}
+< {"tuple":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"variant":{"family":"Json@std/json","fields":[{"int":"9007199254740993"}],"tag":"Integer"}},{"variant":{"family":"Json... 832 characters 52031f552342
+> {"call":"test_object_order","args":[]}
+< {"tuple":[{"ok":{"opaque":"{ a: 1, b: \"ok\" }"}},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"a"},{"variant":{"family":"Json@std/json","fields":[{"int":... 420 characters 5e43808b05d3
+> {"call":"test_pair","args":[]}
+< {"tuple":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"variant":{"family":"Json@std/json","fields":[{"string":"α"}],"tag":"Text"}},{"variant":{"family":"Json@std/json","fie... 705 characters ab0964ec41b5
+> {"call":"test_recursion","args":[]}
+< {"tuple":[{"ok":{"variant":{"family":"Tree","fields":[{"list":[{"variant":{"family":"Tree","fields":[{"int":"1"}],"tag":"Leaf"}},{"variant":{"family":"Tree","fields":[{"list":[{"variant... 736 characters 173f7732eb93
+> {"call":"test_scoped_codec","args":[]}
+< {"tuple":[{"tuple":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"flags"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"variant":{"family":"Js... 958 characters 83a1bd53260e
+> {"call":"test_tags","args":[]}
+< {"tuple":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Count"},{"variant":{"family":"Json@std/jso... 1851 characters c02a26e8b954
+=== test/std/completion.telos
+parse 2137bd834071
+check: verified
+  checked: fn(Int) -> Result<Int, Negative>
+  choose: fn('a, Bool) -> 'a?
+  declared: fn(Int?) -> Result<Int?, Negative>
+  early: fn('a, Bool) -> 'a?
+  increase: fn(Int) -> Result<Int?, Negative>
+  inferred: fn(Int?) -> Result<Int?, Negative>
+  mixed: fn(Bool) -> Result<Int?, Negative>
+  positive: fn(Int) -> Result<Int?, Negative>
+  required: fn(Int?) -> Result<Int, Negative>
+  tail: fn(Int?, Bool) -> Result<Int?, Negative>
+  test_boundaries: fn() -> (Int?, Int?, Int?, Int?, Int?)
+  test_data: fn() -> (Int??, Int?, Result<Result<Int, Negative>, Negative>, Result<Int, Negative>, Int??)
+  test_forwarded_optional_result: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>)
+  test_generic: fn() -> (Int?, Int?, 'a??, 'b??, Int?)
+  test_mixed: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>)
+  test_propagation: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int, Negative>, Result<Int, Negative>)
+  and 35 imported 01c377120093
+signatures 1f5623ed1f8e
+format same
+artifact v4 18248 63de04115ad2
+contract fe5d9ccc04ff
+bindings ca4b523ed1f7 49cc4477fa0f 11ff5e513365
+> {"call":"checked","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"checked","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"checked","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"declared","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}}} Ok(Some(3))
+> {"call":"declared","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"declared","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}}} Ok(Some(1))
+> {"call":"increase","args":[{"int":"3"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}}} Ok(Some(4))
+> {"call":"increase","args":[{"int":"0"}]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"increase","args":[{"int":"1"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}}} Ok(Some(2))
+> {"call":"inferred","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}}} Ok(Some(3))
+> {"call":"inferred","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"inferred","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}}} Ok(Some(1))
+> {"call":"mixed","args":[{"bool":true}]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"mixed","args":[{"bool":false}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"42"}],"tag":"Some"}}} Ok(Some(42))
+> {"call":"mixed","args":[{"bool":true}]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"positive","args":[{"int":"3"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}}} Ok(Some(3))
+> {"call":"positive","args":[{"int":"0"}]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"positive","args":[{"int":"1"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}}} Ok(Some(1))
+> {"call":"required","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"required","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"err":{"error":{"fields":[{"int":"-1"}],"name":"Negative"}}} Err(Negative(-1))
+> {"call":"required","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"tail","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}},{"bool":false}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}}} Ok(Some(3))
+> {"call":"tail","args":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"bool":true}]}
+< {"err":{"error":{"fields":[{"int":"-1"}],"name":"Negative"}}} Err(Negative(-1))
+> {"call":"tail","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}},{"bool":false}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}}} Ok(Some(1))
+> {"call":"test_boundaries","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"9"... 371 characters 860b4f468ef7
+> {"call":"test_data","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"ok"... 500 characters 9c611fe27dc5
+> {"call":"test_forwarded_optional_result","args":[]}
+< {"tuple":[{"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}},{"ok":{"variant":{"family":"Option","fields":[{"int":"42"}],"tag":"Some"}}}]} (Ok(None), Ok(Some(42)))
+> {"call":"test_generic","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"Option","fields":[{"variant"... 467 characters abe5e1ed836e
+> {"call":"test_mixed","args":[]}
+< {"tuple":[{"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}},{"ok":{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}}},{"err":{"error":{"fields":[{"int":"-... 662 characters 77d87809131b
+> {"call":"test_propagation","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"-1"}],"name":"Negative"}}},{"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}},{"ok":{"variant":{"family":"Option","fields":[{"i... 364 characters 93c81029d553
+=== test/std/display.telos
+parse f1a03c92e40a
+check: verified
+  event_name: event_name() for display.Display
+  hide: hide() for display.Display
+  impl Display#6543: impl Display#6543() for display.Display
+  impl Display#6589: impl Display#6589() for display.Display
+  impl Display#6637: impl Display#6637() for display.Display
+  impl Display#6682: impl Display#6682() for display.Display
+  impl Display#6729: impl Display#6729() for display.Display
+  impl Display#6780: impl Display#6780() for display.Display
+  impl Display#6993: impl Display#6993() for display.Display
+  impl Display#7279: impl Display#7279() for display.Display
+  impl Display#7532: impl Display#7532() for display.Display
+  impl Display#8529: impl Display#8529() for display.Display
+  impl Display#8578: impl Display#8578() for display.Display
+  impl Display#8881: impl Display#8881() for display.Display
+  impl Display#8934#structChoice_0: impl Display#8934#structChoice_0() for display.Display
+  impl Display#8934#structChoice_1: impl Display#8934#structChoice_1() for display.Display
+  impl Display#8934#structEvent_0: impl Display#8934#structEvent_0() for display.Display
+  impl Display#8934#structEvent_1: impl Display#8934#structEvent_1() for display.Display
+  impl Display#8934#structEvent_2: impl Display#8934#structEvent_2() for display.Display
+  impl Fields#8215: impl Fields#8215() for display.Fields
+  impl Fields#8259: impl Fields#8259() for display.Fields
+  test_collections: fn() -> (String, String, String, String)
+  test_primitives: fn() -> (String, String, String, String, String)
+  test_records: fn() -> Bool
+  test_replace_union_display: fn() -> (String, String)
+  test_scoped: fn() -> (Bool, String)
+  test_variants: fn() -> List<String>
+  and 15 imported 1bb0317a2c92
+signatures 51b12a898ec9
+format same
+artifact v4 25467 ea4756b96be7
+contract a697cbe192c5
+bindings 2296652a3ae3 fea8d9ce9709 f7405b14bebb
+> {"call":"test_collections","args":[]}
+< {"tuple":[{"string":"[]"},{"string":"[Some(1), None]"},{"string":"(one, 2)"},{"string":"(1, 2, true)"}]} (\"[]\", \"[Some(1), None]\", \"(one, 2)\", \"(1, 2, true)\")
+> {"call":"test_primitives","args":[]}
+< {"tuple":[{"string":"-1"},{"string":"1.5"},{"string":"猫"},{"string":"false"},{"string":"()"}]} (\"-1\", \"1.5\", \"猫\", \"false\", \"()\")
+> {"call":"test_records","args":[]}
+< {"bool":true} true
+> {"call":"test_replace_union_display","args":[]}
+< {"tuple":[{"string":"[event]"},{"string":"Data(1)"}]} (\"[event]\", \"Data(1)\")
+> {"call":"test_scoped","args":[]}
+< {"tuple":[{"bool":true},{"string":"1"}]} (true, \"1\")
+> {"call":"test_variants","args":[]}
+< {"list":[{"string":"Data(1)"},{"string":"Move((2, hi))"},{"string":"End(())"}]} [\"Data(1)\", \"Move((2, hi))\", \"End(())\"]
+=== test/std/equal.telos
+parse 4edd514770ed
+check: verified
+  impl Equal#1734: impl Equal#1734() for equal.Equal
+  impl Equal#1780: impl Equal#1780() for equal.Equal
+  impl Equal#1828: impl Equal#1828() for equal.Equal
+  impl Equal#1877: impl Equal#1877() for equal.Equal
+  impl Equal#1924: impl Equal#1924() for equal.Equal
+  impl Equal#1970: impl Equal#1970() for equal.Equal
+  impl Equal#2152: impl Equal#2152() for equal.Equal
+  impl Equal#2428: impl Equal#2428() for equal.Equal
+  impl Equal#2613: impl Equal#2613() for equal.Equal
+  impl Equal#2848: impl Equal#2848() for equal.Equal
+  impl Equal#2892: impl Equal#2892() for equal.Equal
+  impl Equal#3126: impl Equal#3126() for equal.Equal
+  impl Equal#3173#structEvent_0: impl Equal#3173#structEvent_0() for equal.Equal
+  impl Equal#3173#structEvent_1: impl Equal#3173#structEvent_1() for equal.Equal
+  impl Equal#3173#structEvent_2: impl Equal#3173#structEvent_2() for equal.Equal
+  impl Equal#3173#structEvent_3: impl Equal#3173#structEvent_3() for equal.Equal
+  parity: parity() for equal.Equal
+  test_last_variant: fn() -> (Bool, Bool, Bool)
+  test_primitives: fn() -> (Bool, Bool, Bool, Bool, Bool)
+  test_products: fn() -> (Bool, Bool, Bool)
+  test_scoped: fn() -> (Bool, Bool)
+  test_sequences: fn() -> (Bool, Bool, Bool, Bool, Bool, Bool)
+  test_variants: fn() -> (Bool, Bool, Bool, Bool, Bool)
+  and 14 imported df9cb15e4452
+signatures 9f574ec6d76a
+format same
+artifact v4 34047 db4e3abf5586
+contract 9eb090b425c4
+bindings 3df5ef3bd0ae baed79e1f9c9 8948966995e1
+> {"call":"test_last_variant","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false}]} (true, false, false)
+> {"call":"test_primitives","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":true},{"bool":false},{"bool":true}]} (true, false, true, false, true)
+> {"call":"test_products","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false}]} (true, false, false)
+> {"call":"test_scoped","args":[]}
+< {"tuple":[{"bool":true},{"bool":false}]} (true, false)
+> {"call":"test_sequences","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":false},{"bool":true},{"bool":false}]} (true, false, false, false, true, false)
+> {"call":"test_variants","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":false},{"bool":true}]} (true, false, false, false, true)
+=== test/std/imports.telos
+parse 3a1228c2ec5d
+check: verified
+  impl Iterate#17028: impl Iterate#17028() for Iterate
+  impl Iterate#17679: impl Iterate#17679() for Iterate
+  impl Iterate#18396: impl Iterate#18396() for Iterate
+  impl Iterate#19588: impl Iterate#19588() for Iterate
+  impl Iterate#20319: impl Iterate#20319() for Iterate
+  impl Iterate#20973: impl Iterate#20973() for Iterate
+  map: fn(Int) -> Int
+  square_root_free: fn(Int) -> Result<Int, int.NegativeExponent>
+  test_function_values: fn() -> (List<(String, Int)>, List<Bool>)
+  test_qualified_error_type: fn() -> Result<Int, int.NegativeExponent>
+  test_readme_example: fn() -> Int
+  test_renamed: fn() -> (Int, Int?)
+  test_same_names: fn() -> (Int?, Result<Int, Missing>, Int, Int)
+  and 72 imported 5c4345588d6e
+signatures 23b350a6fcf6
+format same
+artifact v4 33834 4cf3ed40d36f
+contract af27d49c6695
+bindings 2dc7f3e3d32f d9b60b5619c7 846f946b1200
+> {"call":"map","args":[{"int":"3"}]}
+< {"int":"300"} 300
+> {"call":"map","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"map","args":[{"int":"1"}]}
+< {"int":"100"} 100
+> {"call":"square_root_free","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"-1"}],"name":"NegativeExponent@std/int"}}} Err(NegativeExponent(-1))
+> {"call":"square_root_free","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"-1"}],"name":"NegativeExponent@std/int"}}} Err(NegativeExponent(-1))
+> {"call":"square_root_free","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"-1"}],"name":"NegativeExponent@std/int"}}} Err(NegativeExponent(-1))
+> {"call":"test_function_values","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"string":"x"},{"int":"1"}]}]},{"list":[{"bool":false},{"bool":true}]}]} ([(\"x\", 1)], [false, true])
+> {"call":"test_qualified_error_type","args":[]}
+< {"err":{"error":{"fields":[{"int":"-1"}],"name":"NegativeExponent@std/int"}}} Err(NegativeExponent(-1))
+> {"call":"test_readme_example","args":[]}
+< {"int":"3"} 3
+> {"call":"test_renamed","args":[]}
+< {"tuple":[{"int":"7"},{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}}]} (7, Some(2))
+> {"call":"test_same_names","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"ok":{"int":"3"}},{"int":"1"},{"int":"500"}]} (Some(2), Ok(3), 1, 500)
+=== test/std/int.telos
+parse bb5d5769cd02
+check: verified
+  area_of_square: fn(Int) -> Result<Int, int.NegativeExponent>
+  test_abs: fn() -> (Int, Int, Int, Int)
+  test_div_floor_by_zero: fn() -> Int
+  test_div_mod_floor: fn() -> ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
+  test_div_mod_floor_exact: fn() -> (Int, Int, Int, Int)
+  test_gcd_lcm: fn() -> (Int, Int, Int, Int, Int, Int, Int, Int)
+  test_min_max_clamp: fn() -> (Int, Int, Int, Int, Int, Int, Int, Int)
+  test_mod_floor_by_zero: fn() -> Int
+  test_mod_floor_wraps: fn() -> List<Int>
+  test_parity: fn() -> (Bool, Bool, Bool, Bool, Bool, Bool)
+  test_pow: fn() -> (Result<Int, int.NegativeExponent>, Result<Int, int.NegativeExponent>, Result<Int, int.NegativeExponent>, Result<Int, int.NegativeExponent>, Result<Int, int.NegativeExponent>, Result<Int, int.NegativeExponent>)
+  test_pow_negative_exponent: fn() -> Result<Int, int.NegativeExponent>
+  test_pow_propagates: fn() -> (Result<Int, int.NegativeExponent>, Int)
+  test_sign: fn() -> (Int, Int, Int)
+  and 25 imported 19fa9b32c042
+signatures 4b0aa6017f38
+format same
+artifact v4 15551 bdf46a20e0b5
+contract ace1ae0f7eac
+bindings 0f887aa79d55 c71e6d985ea0 a931456a55cd
+> {"call":"area_of_square","args":[{"int":"3"}]}
+< {"ok":{"int":"9"}} Ok(9)
+> {"call":"area_of_square","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"area_of_square","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"test_abs","args":[]}
+< {"tuple":[{"int":"5"},{"int":"5"},{"int":"0"},{"int":"123456789012345678901234567890"}]} (5, 5, 0, 123456789012345678901234567890)
+> {"call":"test_div_floor_by_zero","args":[]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[9295,9296]}}
+> {"call":"test_div_mod_floor","args":[]}
+< {"tuple":[{"tuple":[{"int":"3"},{"int":"-4"},{"int":"-4"},{"int":"3"}]},{"tuple":[{"int":"3"},{"int":"-3"},{"int":"-3"},{"int":"3"}]},{"tuple":[{"int":"1"},{"int":"2"},{"int":"-2"},{"in... 326 characters a99ed56ba424
+> {"call":"test_div_mod_floor_exact","args":[]}
+< {"tuple":[{"int":"-3"},{"int":"0"},{"int":"0"},{"int":"0"}]} (-3, 0, 0, 0)
+> {"call":"test_gcd_lcm","args":[]}
+< {"tuple":[{"int":"6"},{"int":"6"},{"int":"0"},{"int":"5"},{"int":"1"},{"int":"36"},{"int":"0"},{"int":"0"}]} (6, 6, 0, 5, 1, 36, 0, 0)
+> {"call":"test_min_max_clamp","args":[]}
+< {"tuple":[{"int":"-2"},{"int":"7"},{"int":"4"},{"int":"4"},{"int":"0"},{"int":"10"},{"int":"5"},{"int":"3"}]} (-2, 7, 4, 4, 0, 10, 5, 3)
+> {"call":"test_mod_floor_by_zero","args":[]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in %","span":[9592,9593]}}
+> {"call":"test_mod_floor_wraps","args":[]}
+< {"list":[{"int":"4"},{"int":"0"},{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"},{"int":"0"}]} [4, 0, 1, 2, 3, 4, 0]
+> {"call":"test_parity","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":true},{"bool":true},{"bool":true},{"bool":false}]} (true, false, true, true, true, false)
+> {"call":"test_pow","args":[]}
+< {"tuple":[{"ok":{"int":"1024"}},{"ok":{"int":"1"}},{"ok":{"int":"1"}},{"ok":{"int":"-27"}},{"ok":{"int":"0"}},{"ok":{"int":"1267650600228229401496703205376"}}]} (Ok(1024), Ok(1), Ok(1), Ok(-27), Ok(0), Ok(1267650600228229401496703205376))
+> {"call":"test_pow_negative_exponent","args":[]}
+< {"err":{"error":{"fields":[{"int":"-1"}],"name":"NegativeExponent@std/int"}}} Err(NegativeExponent(-1))
+> {"call":"test_pow_propagates","args":[]}
+< {"tuple":[{"ok":{"int":"49"}},{"int":"-2"}]} (Ok(49), -2)
+> {"call":"test_sign","args":[]}
+< {"tuple":[{"int":"-1"},{"int":"0"},{"int":"1"}]} (-1, 0, 1)
+=== test/std/iterate.telos
+parse 0e00ce66be23
+check: verified
+  backwards: backwards() for Iterate
+  counting: counting(Int) for Counter
+  deferred: fn() -> iterate.Zipped<iterate.Enumerated<iterate.Taken<iterate.Mapped<iterate.Filtered<iterate.Dropped<Feed>, fn(Int) -> Bool>, fn(Int) -> Int>>>, List<String>>
+  deferred_callbacks: fn() -> iterate.Taken<iterate.Mapped<iterate.Filtered<Range, fn('a) -> Bool>, fn(Int) -> Int>>
+  enabled: enabled(Bool) for Read
+  feed: feed(Int) for Iterate
+  impl Iterate#15425: impl Iterate#15425() for Iterate
+  impl Iterate#16076: impl Iterate#16076() for Iterate
+  impl Iterate#16793: impl Iterate#16793() for Iterate
+  impl Iterate#17985: impl Iterate#17985() for Iterate
+  impl Iterate#18716: impl Iterate#18716() for Iterate
+  impl Iterate#19370: impl Iterate#19370() for Iterate
+  impl Iterate#307: impl Iterate#307() for Iterate
+  numbers: numbers(Int) for Read
+  project: fn('a, fn('b) -> 'c) -> List<'c>
+  short_naturals: short_naturals() for Iterate
+  short_range: short_range() for Iterate
+  test_any_all: fn() -> (Bool, Bool, Bool, Bool)
+  test_collect: fn() -> (List<Int>, List<'a>, List<String>)
+  test_count: fn() -> (Int, Int, Int, Int, Int)
+  test_deferred: fn() -> (List<((Int, Int), String)>, List<((Int, Int), String)>)
+  test_deferred_callbacks: fn() -> (List<Int>, List<Int>, List<Int>)
+  test_eager_callbacks: fn() -> (List<Int>, Int, Int)
+  test_find: fn() -> (Int?, Int?)
+  test_fold: fn() -> (Int, String)
+  test_fold_keeps_callback_effects: fn() -> (Int, Int)
+  test_forwarded_callback: fn() -> (List<Int>, List<Int>)
+  test_generic_consumers: fn() -> (Int?, Bool, Int?, Int, Int, Int?, Int?)
+  test_lazy_demand: fn() -> (Int, List<Int>, Int, List<Int>, Int, Int?, Int)
+  test_map_filter: fn() -> (List<Int>, Int)
+  test_nested_zip_scoped_keys: fn() -> List<(Int, (Int, Int))>
+  test_traversal_and_indexing: fn() -> (List<Int>, List<Int>, Int?, Int?)
+  test_views: fn() -> (List<(Int, String)>, List<Int>, List<Int>, List<(Int, String)>)
+  test_zip_demand: fn() -> (List<(Int, Int)>, Int, List<(Int, Int)>, Int)
+  and 32 imported 199c9ecc519f
+signatures 158ff36992af
+format same
+artifact v4 39249 70bbf32f9343
+contract 3913ab13b5d2
+bindings 8e9096432a5d 020b05a023e7 f0c7f74fb27e
+> {"call":"deferred","args":[]}
+< {"variant":{"family":"Zipped@std/iterate","fields":[{"variant":{"family":"Enumerated@std/iterate","fields":[{"variant":{"family":"Taken@std/iterate","fields":[{"variant":{"family":"Mapp... 702 characters e68945832a31
+> {"call":"deferred_callbacks","args":[]}
+< {"variant":{"family":"Taken@std/iterate","fields":[{"variant":{"family":"Mapped@std/iterate","fields":[{"variant":{"family":"Filtered@std/iterate","fields":[{"range":{"first":"1","last"... 361 characters b660c8fafa74
+> {"call":"test_any_all","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":true}]} (true, false, false, true)
+> {"call":"test_collect","args":[]}
+< {"tuple":[{"list":[{"int":"3"},{"int":"2"},{"int":"1"}]},{"list":[]},{"list":[{"string":"a"},{"string":"b"}]}]} ([3, 2, 1], [], [\"a\", \"b\"])
+> {"call":"test_count","args":[]}
+< {"tuple":[{"int":"5"},{"int":"0"},{"int":"3"},{"int":"4"},{"int":"2"}]} (5, 0, 3, 4, 2)
+> {"call":"test_deferred","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"tuple":[{"int":"0"},{"int":"4"}]},{"string":"a"}]},{"tuple":[{"tuple":[{"int":"1"},{"int":"8"}]},{"string":"b"}]}]},{"list":[{"tuple":[{"tuple":[{"int":"0... 364 characters d0624e4b8983
+> {"call":"test_deferred_callbacks","args":[]}
+< {"tuple":[{"list":[{"int":"2"},{"int":"4"}]},{"list":[]},{"list":[{"int":"12"},{"int":"14"}]}]} ([2, 4], [], [12, 14])
+> {"call":"test_eager_callbacks","args":[]}
+< {"tuple":[{"list":[{"int":"10"},{"int":"12"},{"int":"14"}]},{"int":"42"},{"int":"16"}]} ([10, 12, 14], 42, 16)
+> {"call":"test_find","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (Some(4), None)
+> {"call":"test_fold","args":[]}
+< {"tuple":[{"int":"10"},{"string":"cba"}]} (10, \"cba\")
+> {"call":"test_fold_keeps_callback_effects","args":[]}
+< {"tuple":[{"int":"14"},{"int":"7"}]} (14, 7)
+> {"call":"test_forwarded_callback","args":[]}
+< {"tuple":[{"list":[{"int":"5"},{"int":"6"}]},{"list":[{"int":"3"},{"int":"4"}]}]} ([5, 6], [3, 4])
+> {"call":"test_generic_consumers","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}},{"bool":false},{"variant":{"family":"Option","fields":[{"int":"7"}],"tag":"Some"}},{"int":"14"},{"int":"120... 380 characters 0c4e232adc56
+> {"call":"test_lazy_demand","args":[]}
+< {"tuple":[{"int":"0"},{"list":[]},{"int":"0"},{"list":[{"int":"1"},{"int":"3"}]},{"int":"3"},{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"int":"4"}]} (0, [], 0, [1, 3], 3, Some(1), 4)
+> {"call":"test_map_filter","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"9"},{"int":"25"}]},{"int":"3"}]} ([1, 9, 25], 3)
+> {"call":"test_nested_zip_scoped_keys","args":[]}
+< {"list":[{"tuple":[{"int":"1"},{"tuple":[{"int":"7"},{"int":"7"}]}]},{"tuple":[{"int":"2"},{"tuple":[{"int":"8"},{"int":"8"}]}]}]} [(1, (7, 7)), (2, (8, 8))]
+> {"call":"test_traversal_and_indexing","args":[]}
+< {"tuple":[{"list":[{"int":"6"},{"int":"4"},{"int":"2"}]},{"list":[{"int":"3"},{"int":"2"},{"int":"1"}]},{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"... 284 characters f0a4d728e0a5
+> {"call":"test_views","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"string":"a"}]},{"tuple":[{"int":"1"},{"string":"b"}]}]},{"list":[{"int":"0"},{"int":"1"},{"int":"2"}]},{"list":[{"int":"3"},{"int":"4"}]},{"li... 345 characters f20311bf4028
+> {"call":"test_zip_demand","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"int":"7"}]}]},{"int":"2"},{"list":[{"tuple":[{"int":"7"},{"int":"0"}]}]},{"int":"3"}]} ([(0, 7)], 2, [(7, 0)], 3)
+=== test/std/laws-cli.telos
+parse eb340909985f
+check: verified
+  accepted: fn(List<String>, fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> ()) -> ()
+  impl Assert#83376: impl Assert#83376(String) for test.Assert
+  impl Assert#84392: impl Assert#84392() for test.Assert
+  impl Display#75000: impl Display#75000() for display.Display
+  impl Display#75046: impl Display#75046() for display.Display
+  impl Display#75094: impl Display#75094() for display.Display
+  impl Display#75139: impl Display#75139() for display.Display
+  impl Display#75186: impl Display#75186() for display.Display
+  impl Display#75237: impl Display#75237() for display.Display
+  impl Display#75450: impl Display#75450() for display.Display
+  impl Display#75736: impl Display#75736() for display.Display
+  impl Display#75989: impl Display#75989() for display.Display
+  impl Display#76986: impl Display#76986() for display.Display
+  impl Display#77035: impl Display#77035() for display.Display
+  impl Display#77338: impl Display#77338() for display.Display
+  impl Display#77391#cli_0.structCommand: impl Display#77391#cli_0.structCommand() for display.Display
+  impl Display#77391#cli_1.structCommand: impl Display#77391#cli_1.structCommand() for display.Display
+  impl Display#77391#cli_0.structKind: impl Display#77391#cli_0.structKind() for display.Display
+  impl Display#77391#cli_1.structKind: impl Display#77391#cli_1.structKind() for display.Display
+  impl Display#77391#cli_2.structKind: impl Display#77391#cli_2.structKind() for display.Display
+  impl Display#77391#cli_3.structKind: impl Display#77391#cli_3.structKind() for display.Display
+  impl Display#77391#cli_0.structOutcome: impl Display#77391#cli_0.structOutcome() for display.Display
+  impl Display#77391#cli_1.structOutcome: impl Display#77391#cli_1.structOutcome() for display.Display
+  impl Display#77391#cli_2.structOutcome: impl Display#77391#cli_2.structOutcome() for display.Display
+  impl Display#77391#cli_0.structParsed: impl Display#77391#cli_0.structParsed() for display.Display
+  impl Display#77391#cli_1.structParsed: impl Display#77391#cli_1.structParsed() for display.Display
+  impl Display#77391#cli_2.structParsed: impl Display#77391#cli_2.structParsed() for display.Display
+  impl Display#77391#cli_0.structRole: impl Display#77391#cli_0.structRole() for display.Display
+  impl Display#77391#cli_1.structRole: impl Display#77391#cli_1.structRole() for display.Display
+  impl Display#77391#cli_2.structRole: impl Display#77391#cli_2.structRole() for display.Display
+  impl Display#77391#property_0.structSearch: impl Display#77391#property_0.structSearch() for display.Display
+  impl Display#77391#property_1.structSearch: impl Display#77391#property_1.structSearch() for display.Display
+  impl Display#77391#property_2.structSearch: impl Display#77391#property_2.structSearch() for display.Display
+  impl Display#77391#test_0.structStatus: impl Display#77391#test_0.structStatus() for display.Display
+  impl Display#77391#test_1.structStatus: impl Display#77391#test_1.structStatus() for display.Display
+  impl Display#77391#test_2.structStatus: impl Display#77391#test_2.structStatus() for display.Display
+  impl Display#77391#cli_0.structValue: impl Display#77391#cli_0.structValue() for display.Display
+  impl Display#77391#cli_1.structValue: impl Display#77391#cli_1.structValue() for display.Display
+  impl Display#77391#cli_2.structValue: impl Display#77391#cli_2.structValue() for display.Display
+  impl Equal#89049: impl Equal#89049() for equal.Equal
+  impl Equal#89095: impl Equal#89095() for equal.Equal
+  impl Equal#89143: impl Equal#89143() for equal.Equal
+  impl Equal#89192: impl Equal#89192() for equal.Equal
+  impl Equal#89239: impl Equal#89239() for equal.Equal
+  impl Equal#89285: impl Equal#89285() for equal.Equal
+  impl Equal#89467: impl Equal#89467() for equal.Equal
+  impl Equal#89743: impl Equal#89743() for equal.Equal
+  impl Equal#89928: impl Equal#89928() for equal.Equal
+  impl Equal#90163: impl Equal#90163() for equal.Equal
+  impl Equal#90207: impl Equal#90207() for equal.Equal
+  and 36 more 624cecba83fb
+  and 195 imported d856e3c7c5e9
+signatures 0092927f98f3
+format same
+artifact v4 273965 22aea54659da
+contract 8ded778deedb
+bindings refused 2d38a69835d4 refused
+> {"call":"main","args":[]}
+< {"ok":{"string":"5 passed, 0 failed, 0 skipped, 5 total"}} Ok(\"5 passed, 0 failed, 0 skipped, 5 total\")
+> {"call":"root","args":[]}
+< {"variant":{"family":"Command@std/cli","fields":[{"opaque":"{ about: \"A command\", name: \"t\", params: [{ fallback: None, help: \"A number\", kind: Integer, name: \"size\", repeated: ... 1463 characters 279ecd8bf26f
+=== test/std/laws-values.telos
+parse 5772acd7ddaf
+check: verified
+  impl Assert#59743: impl Assert#59743(String) for test.Assert
+  impl Assert#60759: impl Assert#60759() for test.Assert
+  impl Codec#10229: impl Codec#10229() for codec.Codec
+  impl Codec#10435: impl Codec#10435() for codec.Codec
+  impl Codec#11150: impl Codec#11150() for codec.Codec
+  impl Codec#11331#json_0.structJson: impl Codec#11331#json_0.structJson() for codec.Codec
+  impl Codec#11331#json_1.structJson: impl Codec#11331#json_1.structJson() for codec.Codec
+  impl Codec#11331#json_2.structJson: impl Codec#11331#json_2.structJson() for codec.Codec
+  impl Codec#11331#json_3.structJson: impl Codec#11331#json_3.structJson() for codec.Codec
+  impl Codec#11331#json_4.structJson: impl Codec#11331#json_4.structJson() for codec.Codec
+  impl Codec#11331#json_5.structJson: impl Codec#11331#json_5.structJson() for codec.Codec
+  impl Codec#11331#json_6.structJson: impl Codec#11331#json_6.structJson() for codec.Codec
+  impl Codec#11331#codec_0.structSchema: impl Codec#11331#codec_0.structSchema() for codec.Codec
+  impl Codec#11331#codec_1.structSchema: impl Codec#11331#codec_1.structSchema() for codec.Codec
+  impl Codec#11331#codec_10.structSchema: impl Codec#11331#codec_10.structSchema() for codec.Codec
+  impl Codec#11331#codec_11.structSchema: impl Codec#11331#codec_11.structSchema() for codec.Codec
+  impl Codec#11331#codec_2.structSchema: impl Codec#11331#codec_2.structSchema() for codec.Codec
+  impl Codec#11331#codec_3.structSchema: impl Codec#11331#codec_3.structSchema() for codec.Codec
+  impl Codec#11331#codec_4.structSchema: impl Codec#11331#codec_4.structSchema() for codec.Codec
+  impl Codec#11331#codec_5.structSchema: impl Codec#11331#codec_5.structSchema() for codec.Codec
+  impl Codec#11331#codec_6.structSchema: impl Codec#11331#codec_6.structSchema() for codec.Codec
+  impl Codec#11331#codec_7.structSchema: impl Codec#11331#codec_7.structSchema() for codec.Codec
+  impl Codec#11331#codec_8.structSchema: impl Codec#11331#codec_8.structSchema() for codec.Codec
+  impl Codec#11331#codec_9.structSchema: impl Codec#11331#codec_9.structSchema() for codec.Codec
+  impl Codec#11331#property_0.structSearch: impl Codec#11331#property_0.structSearch() for codec.Codec
+  impl Codec#11331#property_1.structSearch: impl Codec#11331#property_1.structSearch() for codec.Codec
+  impl Codec#11331#property_2.structSearch: impl Codec#11331#property_2.structSearch() for codec.Codec
+  impl Codec#11331#structShape_0: impl Codec#11331#structShape_0() for codec.Codec
+  impl Codec#11331#structShape_1: impl Codec#11331#structShape_1() for codec.Codec
+  impl Codec#11331#structShape_2: impl Codec#11331#structShape_2() for codec.Codec
+  impl Codec#11331#structShape_3: impl Codec#11331#structShape_3() for codec.Codec
+  impl Codec#11331#test_0.structStatus: impl Codec#11331#test_0.structStatus() for codec.Codec
+  impl Codec#11331#test_1.structStatus: impl Codec#11331#test_1.structStatus() for codec.Codec
+  impl Codec#11331#test_2.structStatus: impl Codec#11331#test_2.structStatus() for codec.Codec
+  impl Codec#11331#structTree_0: impl Codec#11331#structTree_0() for codec.Codec
+  impl Codec#11331#structTree_1: impl Codec#11331#structTree_1() for codec.Codec
+  impl Codec#5071: impl Codec#5071() for codec.Codec
+  impl Codec#5248: impl Codec#5248() for codec.Codec
+  impl Codec#5417: impl Codec#5417() for codec.Codec
+  impl Codec#5601: impl Codec#5601() for codec.Codec
+  impl Codec#5785: impl Codec#5785() for codec.Codec
+  impl Codec#6040: impl Codec#6040() for codec.Codec
+  impl Codec#6490: impl Codec#6490() for codec.Codec
+  impl Codec#7228: impl Codec#7228() for codec.Codec
+  impl Codec#7691: impl Codec#7691() for codec.Codec
+  impl Display#17630: impl Display#17630() for display.Display
+  impl Display#17676: impl Display#17676() for display.Display
+  impl Display#17724: impl Display#17724() for display.Display
+  impl Display#17769: impl Display#17769() for display.Display
+  impl Display#17816: impl Display#17816() for display.Display
+  and 97 more 2348ccc11190
+  and 126 imported 4325bec55b6b
+signatures 17ea27b99989
+format same
+artifact v4 376941 af09d6151b34
+contract 484fc130a91f
+bindings refused dafdbd242c22 refused
+> {"call":"main","args":[]}
+< {"ok":{"string":"6 passed, 0 failed, 0 skipped, 6 total"}} Ok(\"6 passed, 0 failed, 0 skipped, 6 total\")
+> {"call":"shape","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"variant":{"family":"Shape","fields":[],"tag":"Dot"}} Dot
+> {"call":"shape","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"small","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"21"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"small","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"tree","args":[{"int":"3"}],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"20"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"12"}}
+< {"variant":{"family":"Tree","fields":[{"int":"-13"}],"tag":"Leaf"}} Leaf(-13)
+> {"call":"tree","args":[{"int":"3"}],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"tree","args":[{"int":"0"}],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"20"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"12"}}
+< {"variant":{"family":"Tree","fields":[{"int":"-13"}],"tag":"Leaf"}} Leaf(-13)
+> {"call":"tree","args":[{"int":"1"}],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"21"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"call":"values_suite","args":[]}
+< {"opaque":"{ name: \"values\", tests: [{ body: <closure>, name: \"option.values keeps what is present\", skip: false }, { body: <closure>, name: \"equal is reflexive and symmetric, and ... 1148 characters 21c246975538
+> {"call":"whole","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1000000000000000000001"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"whole","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== test/std/laws.telos
+parse 78ea8183dbca
+check: verified
+  before: fn(Int, Int) -> Bool
+  count_of: fn(List<Int>, Int) -> Int
+  impl Assert#55435: impl Assert#55435(String) for test.Assert
+  impl Assert#56451: impl Assert#56451() for test.Assert
+  impl Display#46091: impl Display#46091() for display.Display
+  impl Display#46137: impl Display#46137() for display.Display
+  impl Display#46185: impl Display#46185() for display.Display
+  impl Display#46230: impl Display#46230() for display.Display
+  impl Display#46277: impl Display#46277() for display.Display
+  impl Display#46328: impl Display#46328() for display.Display
+  impl Display#46541: impl Display#46541() for display.Display
+  impl Display#46827: impl Display#46827() for display.Display
+  impl Display#47080: impl Display#47080() for display.Display
+  impl Display#48077: impl Display#48077() for display.Display
+  impl Display#48126: impl Display#48126() for display.Display
+  impl Display#48429: impl Display#48429() for display.Display
+  impl Display#48482#property_0.structSearch: impl Display#48482#property_0.structSearch() for display.Display
+  impl Display#48482#property_1.structSearch: impl Display#48482#property_1.structSearch() for display.Display
+  impl Display#48482#property_2.structSearch: impl Display#48482#property_2.structSearch() for display.Display
+  impl Display#48482#test_0.structStatus: impl Display#48482#test_0.structStatus() for display.Display
+  impl Display#48482#test_1.structStatus: impl Display#48482#test_1.structStatus() for display.Display
+  impl Display#48482#test_2.structStatus: impl Display#48482#test_2.structStatus() for display.Display
+  impl Equal#61108: impl Equal#61108() for equal.Equal
+  impl Equal#61154: impl Equal#61154() for equal.Equal
+  impl Equal#61202: impl Equal#61202() for equal.Equal
+  impl Equal#61251: impl Equal#61251() for equal.Equal
+  impl Equal#61298: impl Equal#61298() for equal.Equal
+  impl Equal#61344: impl Equal#61344() for equal.Equal
+  impl Equal#61526: impl Equal#61526() for equal.Equal
+  impl Equal#61802: impl Equal#61802() for equal.Equal
+  impl Equal#61987: impl Equal#61987() for equal.Equal
+  impl Equal#62222: impl Equal#62222() for equal.Equal
+  impl Equal#62266: impl Equal#62266() for equal.Equal
+  impl Equal#62500: impl Equal#62500() for equal.Equal
+  impl Equal#62547#property_0.structSearch: impl Equal#62547#property_0.structSearch() for equal.Equal
+  impl Equal#62547#property_1.structSearch: impl Equal#62547#property_1.structSearch() for equal.Equal
+  impl Equal#62547#property_2.structSearch: impl Equal#62547#property_2.structSearch() for equal.Equal
+  impl Equal#62547#test_0.structStatus: impl Equal#62547#test_0.structStatus() for equal.Equal
+  impl Equal#62547#test_1.structStatus: impl Equal#62547#test_1.structStatus() for equal.Equal
+  impl Equal#62547#test_2.structStatus: impl Equal#62547#test_2.structStatus() for equal.Equal
+  impl Fields#47763: impl Fields#47763() for display.Fields
+  impl Fields#47807: impl Fields#47807() for display.Fields
+  impl Iterate#15478: impl Iterate#15478() for Iterate
+  impl Iterate#16129: impl Iterate#16129() for Iterate
+  impl Iterate#16846: impl Iterate#16846() for Iterate
+  impl Iterate#18038: impl Iterate#18038() for Iterate
+  impl Iterate#18769: impl Iterate#18769() for Iterate
+  impl Iterate#19423: impl Iterate#19423() for Iterate
+  ints: fn() -> List<Int>
+  ints_suite: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
+  and 6 more e3947b05e9ce
+  and 127 imported a17045d0df4b
+signatures e26f43c99c02
+format same
+artifact v4 127509 a2d0c4fafb0a
+contract f869ae8002d3
+bindings refused 76052a9d5395 refused
+> {"call":"before","args":[{"int":"3"},{"int":"0"}]}
+< {"bool":false} false
+> {"call":"before","args":[{"int":"0"},{"int":"1"}]}
+< {"bool":true} true
+> {"call":"before","args":[{"int":"1"},{"int":"12"}]}
+< {"bool":true} true
+> {"call":"count_of","args":[{"list":[{"int":"3"},{"int":"0"}]},{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"count_of","args":[{"list":[{"int":"0"},{"int":"1"}]},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"count_of","args":[{"list":[]},{"int":"12"}]}
+< {"int":"0"} 0
+> {"call":"ints","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"8"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"list":[]} []
+> {"call":"ints","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"8"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ints_suite","args":[]}
+< {"opaque":"{ name: \"int\", tests: [{ body: <closure>, name: \"div_floor and mod_floor rebuild the dividend\", skip: false }, { body: <closure>, name: \"gcd divides both and is the larg... 1020 characters 66d24a770276
+> {"call":"iterate_suite","args":[]}
+< {"opaque":"{ name: \"iterate\", tests: [{ body: <closure>, name: \"minimum and maximum are the ends of the sorted list\", skip: false }, { body: <closure>, name: \"take and drop split a... 1032 characters a7b677a154d3
+> {"call":"lists_suite","args":[]}
+< {"opaque":"{ name: \"list\", tests: [{ body: <closure>, name: \"sort orders and keeps every item\", skip: false }, { body: <closure>, name: \"sort_by is stable\", skip: false }, { body:... 1168 characters 1b568a123058
+> {"call":"main","args":[]}
+< {"ok":{"string":"19 passed, 0 failed, 0 skipped, 19 total"}} Ok(\"19 passed, 0 failed, 0 skipped, 19 total\")
+> {"call":"nonzero","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"1000000"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"1"}}
+< {"int":"-1"} -1
+> {"call":"nonzero","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"1000000"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"small","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"21"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"small","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"whole","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1000000000000000000001"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"whole","args":[],"grant":["Draw@std/property"]}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== test/std/list.telos
+parse f7261e477a7e
+check: verified
+  counting: counting(Int) for Counter
+  impl Iterate#10659: impl Iterate#10659() for Iterate
+  impl Iterate#11390: impl Iterate#11390() for Iterate
+  impl Iterate#12044: impl Iterate#12044() for Iterate
+  impl Iterate#8099: impl Iterate#8099() for Iterate
+  impl Iterate#8750: impl Iterate#8750() for Iterate
+  impl Iterate#9467: impl Iterate#9467() for Iterate
+  test_append_prepend: fn() -> (List<Int>, List<String>, List<Int>, List<List<Int>>)
+  test_concat: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>, List<String>)
+  test_first_last: fn() -> (Int?, Int?, Int?, Int?, String?)
+  test_flatten: fn() -> (List<Int>, List<Int>, List<Int>, List<(Int, String)>)
+  test_inputs_unchanged: fn() -> (List<Int>, List<Int>, List<Int>)
+  test_is_empty: fn() -> (Bool, Bool, Bool)
+  test_maximum_minimum: fn() -> (Int?, Int?, Int?, Int?, Int?, Int?)
+  test_partition: fn() -> ((List<Int>, List<Int>), (List<Int>, List<Int>), (List<String>, List<String>), (List<String>, List<String>))
+  test_partition_callback_order: fn() -> ((List<String>, List<String>), Int)
+  test_sort: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
+  test_sort_by: fn() -> (List<Int>, List<(String, Int)>)
+  test_sort_by_callback_effect: fn() -> (List<Int>, Bool)
+  test_sort_by_stable: fn() -> List<(Int, String)>
+  test_sum_product: fn() -> (Int, Int, Int, Int, Int, Int, Int)
+  and 32 imported 199c9ecc519f
+signatures 5865bfc3d204
+format same
+artifact v4 27636 4963af44dbfa
+contract 03ffc32f5cb3
+bindings 801c88f39f98 783821bd4487 62c5f13e6cb9
+> {"call":"test_append_prepend","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"},{"int":"3"}]},{"list":[{"string":"a"}]},{"list":[{"int":"0"},{"int":"1"},{"int":"2"}]},{"list":[{"list":[{"int":"1"}]},{"list":[{"int":"2"},{"int":"3"}]}]}]} ([1, 2, 3], [\"a\"], [0, 1, 2], [[1], [2, 3]])
+> {"call":"test_concat","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"}]},{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"3"},{"int":"4"}]},{"list":[]},{"list":[{"string":"日本"},{"string":"語"}]}]} ([1, 2, 3, 4], [1, 2], [3, 4], [], [\"日本\", \"語\"])
+> {"call":"test_first_last","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"Option","fields":[{"int":"3"... 378 characters 0eb991004997
+> {"call":"test_flatten","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"}]},{"list":[]},{"list":[]},{"list":[{"tuple":[{"int":"1"},{"string":"a"}]},{"tuple":[{"int":"2"},{"string":"b"}]}]}]} ([1, 2, 3, 4], [], [], [(1, \"a\"), (2, \"b\")])
+> {"call":"test_inputs_unchanged","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"1"},{"int":"2"},{"int":"3"}]},{"list":[{"int":"9"},{"int":"2"},{"int":"3"}]}]} ([1, 2], [1, 2, 3], [9, 2, 3])
+> {"call":"test_is_empty","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false}]} (true, false, false)
+> {"call":"test_maximum_minimum","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"9"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"-4"}],"tag":"Some"}},{"variant":{"family":"Option","fields"... 454 characters 1d4a279286e0
+> {"call":"test_partition","args":[]}
+< {"tuple":[{"tuple":[{"list":[{"int":"2"},{"int":"4"}]},{"list":[{"int":"1"},{"int":"3"},{"int":"5"}]}]},{"tuple":[{"list":[]},{"list":[]}]},{"tuple":[{"list":[]},{"list":[{"string":"x"}... 327 characters b75e62f5f153
+> {"call":"test_partition_callback_order","args":[]}
+< {"tuple":[{"tuple":[{"list":[{"string":"b"}]},{"list":[{"string":"a"},{"string":"c"}]}]},{"int":"3"}]} (([\"b\"], [\"a\", \"c\"]), 3)
+> {"call":"test_sort","args":[]}
+< {"tuple":[{"list":[{"int":"-5"},{"int":"-1"},{"int":"0"},{"int":"2"},{"int":"2"},{"int":"3"},{"int":"10"}]},{"list":[]},{"list":[{"int":"1"}]},{"list":[{"int":"1"},{"int":"2"}]}]} ([-5, -1, 0, 2, 2, 3, 10], [], [1], [1, 2])
+> {"call":"test_sort_by","args":[]}
+< {"tuple":[{"list":[{"int":"9"},{"int":"5"},{"int":"3"},{"int":"1"},{"int":"1"}]},{"list":[{"tuple":[{"string":"b"},{"int":"1"}]},{"tuple":[{"string":"d"},{"int":"1"}]},{"tuple":[{"strin... 319 characters 18c98dd9aadb
+> {"call":"test_sort_by_callback_effect","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"},{"int":"5"},{"int":"6"},{"int":"7"}]},{"bool":true}]} ([1, 2, 3, 4, 5, 6, 7], true)
+> {"call":"test_sort_by_stable","args":[]}
+< {"list":[{"tuple":[{"int":"0"},{"string":"a"}]},{"tuple":[{"int":"0"},{"string":"c"}]},{"tuple":[{"int":"0"},{"string":"f"}]},{"tuple":[{"int":"0"},{"string":"i"}]},{"tuple":[{"int":"1"... 523 characters 3e76a4057e79
+> {"call":"test_sum_product","args":[]}
+< {"tuple":[{"int":"10"},{"int":"0"},{"int":"-6"},{"int":"24"},{"int":"1"},{"int":"0"},{"int":"1267650600228229401496703205376"}]} (10, 0, -6, 24, 1, 0, 1267650600228229401496703205376)
+=== test/std/option.telos
+parse f3a992155b75
+check: verified
+  checked: fn(Int) -> Result<Int, Negative>
+  counting: counting(Int) for Counter
+  test_and_then: fn() -> (Int?, Int?, Int?)
+  test_fallback_evaluation: fn() -> (Int, Int?, Int, Int, Int)
+  test_filter: fn() -> (Int?, Int?, Int?)
+  test_flatten: fn() -> (Int?, Int?, Int?)
+  test_is_some_is_none: fn() -> (Bool, Bool, Bool, Bool)
+  test_map: fn() -> (String?, Int?, (String, String)?)
+  test_map_callback_effect: fn() -> (Int?, Int?, Int)
+  test_map_failing_callback: fn() -> (Result<Int, Negative>?, Result<Int, Negative>?)
+  test_or: fn() -> (Int?, Int?, Int?, Int?)
+  test_or_else_lazy: fn() -> (Int?, Int?, Int)
+  test_to_list: fn() -> (List<Int>, List<Int>)
+  test_traverse: fn() -> (List<Int>?, List<Int>?, List<Int>?)
+  test_traverse_stops_early: fn() -> (List<Int>?, Int)
+  test_unwrap_or: fn() -> (Int, Int, String)
+  test_unwrap_or_else_runs_only_for_none: fn() -> (Int, Int, Int)
+  test_values: fn() -> (List<Int>, List<Int>, List<Int>, List<String>)
+  test_zip: fn() -> ((Int, String)?, (Int, String)?, (Int, String)?)
+  and 27 imported 7be5064cda60
+signatures f099b4a8f5d1
+format same
+artifact v4 19508 900cbc860cdb
+contract 02b3bcef29dc
+bindings c3bbb6cfb38c b65574749dd4 ff13a8868c0b
+> {"call":"checked","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"checked","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"checked","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"test_and_then","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (Some(2), None, None)
+> {"call":"test_fallback_evaluation","args":[]}
+< {"tuple":[{"int":"5"},{"variant":{"family":"Option","fields":[{"int":"5"}],"tag":"Some"}},{"int":"5"},{"int":"5"},{"int":"12"}]} (5, Some(5), 5, 5, 12)
+> {"call":"test_filter","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (Some(4), None, None)
+> {"call":"test_flatten","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (Some(2), None, None)
+> {"call":"test_is_some_is_none","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":true}]} (true, false, false, true)
+> {"call":"test_map","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"string":"n=4"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"Option","fields":[{"tup... 285 characters 00647f0b3f1b
+> {"call":"test_map_callback_effect","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"101"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"int":"101"}]} (Some(101), None, 101)
+> {"call":"test_map_failing_callback","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"err":{"error":{"fields":[{"int":"-1"}],"name":"Negative"}}}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"ok":{"int":"2"}}],"tag":"Some"}}]} (Some(Err(Negative(-1))), Some(Ok(2)))
+> {"call":"test_or","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"variant":{"family":"Option","fields":... 308 characters 80d38d97612d
+> {"call":"test_or_else_lazy","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}},{"int":"1"}]} (Some(1), Some(0), 1)
+> {"call":"test_to_list","args":[]}
+< {"tuple":[{"list":[{"int":"7"}]},{"list":[]}]} ([7], [])
+> {"call":"test_traverse","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"list":[{"int":"2"},{"int":"4"},{"int":"6"}]}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"fa... 275 characters c4e2bfd4167a
+> {"call":"test_traverse_stops_early","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[],"tag":"None"}},{"int":"2"}]} (None, 2)
+> {"call":"test_unwrap_or","args":[]}
+< {"tuple":[{"int":"3"},{"int":"7"},{"string":"λ"}]} (3, 7, \"λ\")
+> {"call":"test_unwrap_or_else_runs_only_for_none","args":[]}
+< {"tuple":[{"int":"5"},{"int":"10"},{"int":"11"}]} (5, 10, 11)
+> {"call":"test_values","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"3"}]},{"list":[]},{"list":[]},{"list":[{"string":"é"}]}]} ([1, 3], [], [], [\"é\"])
+> {"call":"test_zip","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"tuple":[{"int":"1"},{"string":"a"}]}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"O... 253 characters fd35d16a1015
+=== test/std/pair.telos
+parse 8d05fa117ead
+check: verified
+  test_as_function_value: fn() -> List<(String, Int)>
+  test_first_second_swap: fn() -> (Int, String, (String, Int), (Int?, List<Bool>))
+  test_map_both_order: fn() -> ((Int, Int), String)
+  test_maps: fn() -> ((String, String), (Int, (String, String)), (String, Bool))
+  tracing: tracing() for Trace
+  and 19 imported 82103d06056e
+signatures 525dc4e70c33
+format same
+artifact v4 11619 3a7efe500a46
+contract 68e63c18377d
+bindings 0f63aa34bf41 1a3f5303b466 df51be9a5a7a
+> {"call":"test_as_function_value","args":[]}
+< {"list":[{"tuple":[{"string":"a"},{"int":"1"}]},{"tuple":[{"string":"b"},{"int":"2"}]}]} [(\"a\", 1), (\"b\", 2)]
+> {"call":"test_first_second_swap","args":[]}
+< {"tuple":[{"int":"1"},{"string":"a"},{"tuple":[{"string":"a"},{"int":"1"}]},{"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"list":[{"bool":true}]}]}]} (1, \"a\", (\"a\", 1), (Some(2), [true]))
+> {"call":"test_map_both_order","args":[]}
+< {"tuple":[{"tuple":[{"int":"2"},{"int":"3"}]},{"string":"fg"}]} ((2, 3), \"fg\")
+> {"call":"test_maps","args":[]}
+< {"tuple":[{"tuple":[{"string":"n=1"},{"string":"a"}]},{"tuple":[{"int":"1"},{"tuple":[{"string":"a"},{"string":"a"}]}]},{"tuple":[{"string":"n=1"},{"bool":true}]}]} ((\"n=1\", \"a\"), (1, (\"a\", \"a\")), (\"n=1\", true))
+=== test/std/property.telos
+parse 4f13106cb177
+check: verified
+  alone: fn(String, fn() -> ()) -> Result<String, test.TestsFailed>
+  any_seed: fn() -> List<property.Search>
+  at_most_two: fn() -> ()
+  counting: counting(String) for Tally
+  defect_in_a_property: fn() -> Result<String, test.TestsFailed>
+  effects_stay_inside: fn() -> property.Search
+  failing: fn(property.Search) -> List<List<String>>
+  found: fn(property.Search) -> Bool
+  generators: fn() -> Result<String, test.TestsFailed>
+  impl Assert#52880: impl Assert#52880(String) for test.Assert
+  impl Assert#53896: impl Assert#53896() for test.Assert
+  impl Display#40730: impl Display#40730() for display.Display
+  impl Display#40776: impl Display#40776() for display.Display
+  impl Display#40824: impl Display#40824() for display.Display
+  impl Display#40869: impl Display#40869() for display.Display
+  impl Display#40916: impl Display#40916() for display.Display
+  impl Display#40967: impl Display#40967() for display.Display
+  impl Display#41180: impl Display#41180() for display.Display
+  impl Display#41466: impl Display#41466() for display.Display
+  impl Display#41719: impl Display#41719() for display.Display
+  impl Display#42716: impl Display#42716() for display.Display
+  impl Display#42765: impl Display#42765() for display.Display
+  impl Display#43068: impl Display#43068() for display.Display
+  impl Display#43121#property_0.structSearch: impl Display#43121#property_0.structSearch() for display.Display
+  impl Display#43121#property_1.structSearch: impl Display#43121#property_1.structSearch() for display.Display
+  impl Display#43121#property_2.structSearch: impl Display#43121#property_2.structSearch() for display.Display
+  impl Display#43121#test_0.structStatus: impl Display#43121#test_0.structStatus() for display.Display
+  impl Display#43121#test_1.structStatus: impl Display#43121#test_1.structStatus() for display.Display
+  impl Display#43121#test_2.structStatus: impl Display#43121#test_2.structStatus() for display.Display
+  impl Equal#58553: impl Equal#58553() for equal.Equal
+  impl Equal#58599: impl Equal#58599() for equal.Equal
+  impl Equal#58647: impl Equal#58647() for equal.Equal
+  impl Equal#58696: impl Equal#58696() for equal.Equal
+  impl Equal#58743: impl Equal#58743() for equal.Equal
+  impl Equal#58789: impl Equal#58789() for equal.Equal
+  impl Equal#58971: impl Equal#58971() for equal.Equal
+  impl Equal#59247: impl Equal#59247() for equal.Equal
+  impl Equal#59432: impl Equal#59432() for equal.Equal
+  impl Equal#59667: impl Equal#59667() for equal.Equal
+  impl Equal#59711: impl Equal#59711() for equal.Equal
+  impl Equal#59945: impl Equal#59945() for equal.Equal
+  impl Equal#59992#property_0.structSearch: impl Equal#59992#property_0.structSearch() for equal.Equal
+  impl Equal#59992#property_1.structSearch: impl Equal#59992#property_1.structSearch() for equal.Equal
+  impl Equal#59992#property_2.structSearch: impl Equal#59992#property_2.structSearch() for equal.Equal
+  impl Equal#59992#test_0.structStatus: impl Equal#59992#test_0.structStatus() for equal.Equal
+  impl Equal#59992#test_1.structStatus: impl Equal#59992#test_1.structStatus() for equal.Equal
+  impl Equal#59992#test_2.structStatus: impl Equal#59992#test_2.structStatus() for equal.Equal
+  impl Fields#42402: impl Fields#42402() for display.Fields
+  impl Fields#42446: impl Fields#42446() for display.Fields
+  impl Iterate#14746: impl Iterate#14746() for Iterate
+  and 16 more 955a294409ef
+  and 107 imported 0c057cad40d5
+signatures 1e8c3da705ee
+format same
+artifact v4 109947 36c2473d34bc
+contract c146000c6d4b
+bindings a0bf8e9d984f 7693cae07594 e6451128a14b
+> {"call":"any_seed","args":[]}
+< {"list":[{"variant":{"family":"Search@std/property","fields":[{"int":"20"}],"tag":"Held"}},{"variant":{"family":"Search@std/property","fields":[{"int":"20"}],"tag":"Held"}},{"variant":{... 381 characters 361a7bf5f4b8
+> {"call":"at_most_two","args":[],"grant":["Draw@std/property","Assert@std/test"]}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"string":"xs = []"}],"effect":"Draw@std/property","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Assert@std/test","op":"Pass"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"at_most_two","args":[],"grant":["Draw@std/property","Assert@std/test"]}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Draw@std/property","op":"Pick"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"defect_in_a_property","args":[]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[11212,11213]}}
+> {"call":"effects_stay_inside","args":[]}
+< {"variant":{"family":"Search@std/property","fields":[{"int":"100"}],"tag":"Held"}} Held(100)
+> {"call":"failing","args":[{"variant":{"family":"Search@std/property","tag":"Held","fields":[{"int":"3"}]}}]}
+< {"list":[]} []
+> {"call":"failing","args":[{"variant":{"family":"Search@std/property","tag":"Inconclusive","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"list":[]} []
+> {"call":"found","args":[{"variant":{"family":"Search@std/property","tag":"Held","fields":[{"int":"3"}]}}]}
+< {"bool":false} false
+> {"call":"found","args":[{"variant":{"family":"Search@std/property","tag":"Inconclusive","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"bool":false} false
+> {"call":"generators","args":[]}
+< {"ok":{"string":"5 passed, 0 failed, 0 skipped, 5 total"}} Ok(\"5 passed, 0 failed, 0 skipped, 5 total\")
+> {"call":"nothing_to_draw_from","args":[]}
+< {"err":{"error":{"fields":[{"string":"0 passed, 2 failed, 0 skipped, 2 total"},{"list":[{"string":"s > range: check 1: nothing to draw from: the bound is -3 (input 1 of seed 1, shrunk; ... 618 characters dd882a1bd412
+> {"call":"outcomes","args":[]}
+< {"tuple":[{"variant":{"family":"Search@std/property","fields":[{"int":"50"}],"tag":"Held"}},{"variant":{"family":"Search@std/property","fields":[{"int":"0"},{"int":"501"}],"tag":"Inconc... 352 characters 9499965ca22c
+> {"call":"reports","args":[]}
+< {"err":{"error":{"fields":[{"string":"1 passed, 5 failed, 0 skipped, 6 total"},{"list":[{"string":"s > found: check 2: xs = [0, 0, 0]: too many (input 2 of seed 3, shrunk; replay([1, 0,... 1532 characters 8f375fc519da
+> {"call":"seeds","args":[]}
+< {"tuple":[{"bool":true},{"bool":false}]} (true, false)
+> {"call":"shrinking_is_bounded","args":[]}
+< {"tuple":[{"bool":false},{"bool":true}]} (false, true)
+> {"call":"shrinks_a_list","args":[]}
+< {"err":{"error":{"fields":[{"string":"0 passed, 1 failed, 0 skipped, 1 total"},{"list":[{"string":"s > reversing: check 1: xs = [0, 1]: expected [0, 1], got [1, 0] (input 2 of seed 494,... 458 characters ab7e81b442d0
+> {"call":"shrinks_entries_together","args":[]}
+< {"tuple":[{"list":[{"list":[{"string":"x = 10"},{"string":"y = 10"}]}]},{"list":[{"list":[{"string":"xs = [500, 1000]"}]}]}]} ([[\"x = 10\", \"y = 10\"]], [[\"xs = [500, 1000]\"]])
+> {"call":"shrinks_nested_lists","args":[]}
+< {"list":[{"list":[{"string":"rows = [[0, 0, 0, 0], [0]]"}]}]} [[\"rows = [[0, 0, 0, 0], [0]]\"]]
+> {"call":"shrinks_to_the_edge","args":[]}
+< {"tuple":[{"list":[{"list":[{"string":"n = -137"}]}]},{"list":[{"list":[{"string":"n = 100000000000000000000000000001"}]}]}]} ([[\"n = -137\"]], [[\"n = 100000000000000000000000000001\"]])
+> {"call":"simplest_first","args":[]}
+< {"variant":{"family":"Search@std/property","fields":[{"opaque":"{ case: 1, finished: true, inputs: [\"n = 0\", \"xs = []\", \"s = None\"], message: \"always\", shrinks: 0, tape: [0, 0, ... 367 characters 23f5cbcf4880
+> {"call":"total","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"int":"3"} 3
+> {"call":"total","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"int":"1"} 1
+> {"call":"total","args":[{"list":[]}]}
+< {"int":"0"} 0
+=== test/std/protocol.telos
+parse f45f2931d1dc
+check: verified
+  answer: fn(String, json.Json) -> Result<json.Json, codec.DecodeError>
+  catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
+  flags: flags() for codec.Codec
+  flip: fn() -> Result<Effect<Toggle>, codec.DecodeError>
+  impl Codec#10377: impl Codec#10377() for codec.Codec
+  impl Codec#10583: impl Codec#10583() for codec.Codec
+  impl Codec#11298: impl Codec#11298() for codec.Codec
+  impl Codec#11479#json_0.structJson: impl Codec#11479#json_0.structJson() for codec.Codec
+  impl Codec#11479#json_1.structJson: impl Codec#11479#json_1.structJson() for codec.Codec
+  impl Codec#11479#json_2.structJson: impl Codec#11479#json_2.structJson() for codec.Codec
+  impl Codec#11479#json_3.structJson: impl Codec#11479#json_3.structJson() for codec.Codec
+  impl Codec#11479#json_4.structJson: impl Codec#11479#json_4.structJson() for codec.Codec
+  impl Codec#11479#json_5.structJson: impl Codec#11479#json_5.structJson() for codec.Codec
+  impl Codec#11479#json_6.structJson: impl Codec#11479#json_6.structJson() for codec.Codec
+  impl Codec#11479#codec_0.structSchema: impl Codec#11479#codec_0.structSchema() for codec.Codec
+  impl Codec#11479#codec_1.structSchema: impl Codec#11479#codec_1.structSchema() for codec.Codec
+  impl Codec#11479#codec_10.structSchema: impl Codec#11479#codec_10.structSchema() for codec.Codec
+  impl Codec#11479#codec_11.structSchema: impl Codec#11479#codec_11.structSchema() for codec.Codec
+  impl Codec#11479#codec_2.structSchema: impl Codec#11479#codec_2.structSchema() for codec.Codec
+  impl Codec#11479#codec_3.structSchema: impl Codec#11479#codec_3.structSchema() for codec.Codec
+  impl Codec#11479#codec_4.structSchema: impl Codec#11479#codec_4.structSchema() for codec.Codec
+  impl Codec#11479#codec_5.structSchema: impl Codec#11479#codec_5.structSchema() for codec.Codec
+  impl Codec#11479#codec_6.structSchema: impl Codec#11479#codec_6.structSchema() for codec.Codec
+  impl Codec#11479#codec_7.structSchema: impl Codec#11479#codec_7.structSchema() for codec.Codec
+  impl Codec#11479#codec_8.structSchema: impl Codec#11479#codec_8.structSchema() for codec.Codec
+  impl Codec#11479#codec_9.structSchema: impl Codec#11479#codec_9.structSchema() for codec.Codec
+  impl Codec#5219: impl Codec#5219() for codec.Codec
+  impl Codec#5396: impl Codec#5396() for codec.Codec
+  impl Codec#5565: impl Codec#5565() for codec.Codec
+  impl Codec#5749: impl Codec#5749() for codec.Codec
+  impl Codec#5933: impl Codec#5933() for codec.Codec
+  impl Codec#6188: impl Codec#6188() for codec.Codec
+  impl Codec#6638: impl Codec#6638() for codec.Codec
+  impl Codec#7376: impl Codec#7376() for codec.Codec
+  impl Codec#7839: impl Codec#7839() for codec.Codec
+  impl Fields#9708: impl Fields#9708() for codec.Fields
+  impl Fields#9823: impl Fields#9823() for codec.Fields
+  impl Protocol#3542: impl Protocol#3542() for protocol.Protocol
+  impl Protocol#3662#codec_0.structCodec: impl Protocol#3662#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#3662#codec_1.structCodec: impl Protocol#3662#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#3662#codec_2.structCodec: impl Protocol#3662#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#3662#structLeft_0: impl Protocol#3662#structLeft_0() for protocol.Protocol
+  impl Protocol#3662#protocol_0.structProtocol: impl Protocol#3662#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#3662#protocol_1.structProtocol: impl Protocol#3662#protocol_1.structProtocol() for protocol.Protocol
+  impl Protocol#3662#structReader_0: impl Protocol#3662#structReader_0() for protocol.Protocol
+  impl Protocol#3662#structRight_0: impl Protocol#3662#structRight_0() for protocol.Protocol
+  impl Protocol#3662#structStore_0: impl Protocol#3662#structStore_0() for protocol.Protocol
+  impl Protocol#3662#structStore_1: impl Protocol#3662#structStore_1() for protocol.Protocol
+  impl Protocol#3662#structStore_2: impl Protocol#3662#structStore_2() for protocol.Protocol
+  impl Protocol#3662#structToggle_0: impl Protocol#3662#structToggle_0() for protocol.Protocol
+  and 9 more e43246d9fe89
+  and 19 imported 4efc2fd9c5ab
+signatures 72bb814e56a4
+format same
+artifact v4 102438 73d668d21ab1
+contract eb4b4c40b5e0
+bindings refused 51224208bd80 refused
+> {"call":"answer","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Store"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation ab"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation ab\"))
+> {"call":"answer","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Store"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
+> {"call":"answer","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Store"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
+> {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"flip","args":[],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 280 characters e78a2ceb5ca9
+> {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"\"))
+> {"call":"flip","args":[],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 280 characters e78a2ceb5ca9
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"parse","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+> {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"\"))
+> {"call":"parse","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"parse","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request"}}
+> {"resume":{"ok":"unit"}}
+< {"ok":"unit"} Ok(())
+> {"call":"parse","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request"}}
+> {"resume":{"ok":"unit"}}
+< {"ok":"unit"} Ok(())
+> {"call":"test_catalog","args":[]}
+< {"list":[{"opaque":"{ answer: SBool, arguments: SObject([(\"key\", SString)]), name: \"has\" }"},{"opaque":"{ answer: SInt, arguments: SObject([(\"key\", SString)]), name: \"read\" }"},... 473 characters f34f82479824
+> {"call":"test_custom_wire","args":[]}
+< {"ok":{"tuple":[{"list":[{"opaque":"{ answer: SStringEnum([\"on\", \"off\"]), arguments: SObject([(\"enabled\", SStringEnum([\"on\", \"off\"]))]), name: \"flip\" }"}]},{"variant":{"fami... 403 characters 7f69ee403d5b
+> {"call":"test_dispatch","args":[]}
+< {"tuple":[{"ok":{"variant":{"family":"Json@std/json","fields":[{"int":"42"}],"tag":"Integer"}}},{"ok":{"variant":{"family":"Json@std/json","fields":[{"bool":true}],"tag":"Boolean"}}},{"... 304 characters 2c80e2f30fcd
+> {"call":"test_inspect","args":[]}
+< {"ok":{"string":"abc"}} Ok(\"abc\")
+> {"call":"test_reject_before_dispatch","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"unknown operation write"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"missing field key"}],"name":"DecodeErr... 694 characters 12a648d378dd
+> {"call":"toggle_catalog","args":[],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"toggle_catalog","args":[],"grant":["Protocol@std/protocol"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== test/std/recursive.telos
+parse f14d57e744a6
+check: verified
+  hidden: hidden() for display.Display
+  impl Display#7538: impl Display#7538() for display.Display
+  impl Display#7584: impl Display#7584() for display.Display
+  impl Display#7632: impl Display#7632() for display.Display
+  impl Display#7677: impl Display#7677() for display.Display
+  impl Display#7724: impl Display#7724() for display.Display
+  impl Display#7775: impl Display#7775() for display.Display
+  impl Display#7988: impl Display#7988() for display.Display
+  impl Display#8274: impl Display#8274() for display.Display
+  impl Display#8527: impl Display#8527() for display.Display
+  impl Display#9524: impl Display#9524() for display.Display
+  impl Display#9573: impl Display#9573() for display.Display
+  impl Display#9876: impl Display#9876() for display.Display
+  impl Display#9929#structBinary_0: impl Display#9929#structBinary_0() for display.Display
+  impl Display#9929#structBinary_1: impl Display#9929#structBinary_1() for display.Display
+  impl Display#9929#structExpr_0: impl Display#9929#structExpr_0() for display.Display
+  impl Display#9929#structExpr_1: impl Display#9929#structExpr_1() for display.Display
+  impl Display#9929#structGrow_0: impl Display#9929#structGrow_0() for display.Display
+  impl Display#9929#structGrow_1: impl Display#9929#structGrow_1() for display.Display
+  impl Display#9929#structNat_0: impl Display#9929#structNat_0() for display.Display
+  impl Display#9929#structNat_1: impl Display#9929#structNat_1() for display.Display
+  impl Display#9929#structTerms_0: impl Display#9929#structTerms_0() for display.Display
+  impl Display#9929#structTerms_1: impl Display#9929#structTerms_1() for display.Display
+  impl Display#9929#structTree_0: impl Display#9929#structTree_0() for display.Display
+  impl Display#9929#structTree_1: impl Display#9929#structTree_1() for display.Display
+  impl Equal#10415: impl Equal#10415() for equal.Equal
+  impl Equal#10461: impl Equal#10461() for equal.Equal
+  impl Equal#10509: impl Equal#10509() for equal.Equal
+  impl Equal#10558: impl Equal#10558() for equal.Equal
+  impl Equal#10605: impl Equal#10605() for equal.Equal
+  impl Equal#10651: impl Equal#10651() for equal.Equal
+  impl Equal#10833: impl Equal#10833() for equal.Equal
+  impl Equal#11109: impl Equal#11109() for equal.Equal
+  impl Equal#11294: impl Equal#11294() for equal.Equal
+  impl Equal#11529: impl Equal#11529() for equal.Equal
+  impl Equal#11573: impl Equal#11573() for equal.Equal
+  impl Equal#11807: impl Equal#11807() for equal.Equal
+  impl Equal#11854#structBinary_0: impl Equal#11854#structBinary_0() for equal.Equal
+  impl Equal#11854#structBinary_1: impl Equal#11854#structBinary_1() for equal.Equal
+  impl Equal#11854#structExpr_0: impl Equal#11854#structExpr_0() for equal.Equal
+  impl Equal#11854#structExpr_1: impl Equal#11854#structExpr_1() for equal.Equal
+  impl Equal#11854#structGrow_0: impl Equal#11854#structGrow_0() for equal.Equal
+  impl Equal#11854#structGrow_1: impl Equal#11854#structGrow_1() for equal.Equal
+  impl Equal#11854#structNat_0: impl Equal#11854#structNat_0() for equal.Equal
+  impl Equal#11854#structNat_1: impl Equal#11854#structNat_1() for equal.Equal
+  impl Equal#11854#structTerms_0: impl Equal#11854#structTerms_0() for equal.Equal
+  impl Equal#11854#structTerms_1: impl Equal#11854#structTerms_1() for equal.Equal
+  impl Equal#11854#structTree_0: impl Equal#11854#structTree_0() for equal.Equal
+  impl Equal#11854#structTree_1: impl Equal#11854#structTree_1() for equal.Equal
+  impl Fields#9210: impl Fields#9210() for display.Fields
+  and 11 more 129732414f61
+  and 16 imported e8b6e06e1943
+signatures ebdec56b9f66
+format same
+artifact v4 58696 097d631d2a30
+contract 4272e6dae69e
+bindings 8c69c606ceaf bfc0513bf8c6 b522a3f6cbb2
+> {"call":"test_beyond_resolution_depth","args":[]}
+< {"tuple":[{"bool":true},{"bool":false}]} (true, false)
+> {"call":"test_direct_recursion","args":[]}
+< {"tuple":[{"string":"Next(Next(Zero(())))"},{"bool":true},{"bool":false}]} (\"Next(Next(Zero(())))\", true, false)
+> {"call":"test_forwarding","args":[]}
+< {"tuple":[{"string":"Node([Leaf(x)])"},{"bool":true},{"list":[{"string":"Node([Leaf(1)])"},{"string":"Leaf(3)"}]}]} (\"Node([Leaf(x)])\", true, [\"Node([Leaf(1)])\", \"Leaf(3)\"])
+> {"call":"test_independent_instances","args":[]}
+< {"tuple":[{"string":"Node([Leaf(1)])"},{"string":"Node([Leaf(hello)])"}]} (\"Node([Leaf(1)])\", \"Node([Leaf(hello)])\")
+> {"call":"test_mutual_recursion","args":[]}
+< {"tuple":[{"string":"Sum(More((Num(1), More((Sum(Done(())), Done(()))))))"},{"bool":true},{"bool":false}]} (\"Sum(More((Num(1), More((Sum(Done(())), Done(()))))))\", true, false)
+> {"call":"test_recursive_lists","args":[]}
+< {"tuple":[{"string":"Node([Leaf(1), Node([Leaf(2)])])"},{"string":"Node([Leaf(x), Node([Leaf(x)])])"},{"bool":true},{"bool":false},{"bool":true}]} (\"Node([Leaf(1), Node([Leaf(2)])])\", \"Node([Leaf(x), Node([Leaf(x)])])\", true, false, true)
+> {"call":"test_recursive_tuples","args":[]}
+< {"tuple":[{"string":"Pair((Item(1), Pair((Item(2), Item(3)))))"},{"bool":true},{"bool":false}]} (\"Pair((Item(1), Pair((Item(2), Item(3)))))\", true, false)
+=== test/std/result.telos
+parse b890c9e6a747
+check: verified
+  bounded: fn(Int) -> Result<Int, Negative | TooBig>
+  counting: counting(Int) for Counter
+  describe_twice: fn(Int) -> Result<String, Negative>
+  non_negative: fn(Int) -> Result<Int, Negative>
+  small: fn(Int) -> Result<Int, TooBig>
+  test_and_then: fn() -> (Result<Int, Negative | TooBig>, Result<Int, Negative | TooBig>, Result<Int, Negative | TooBig>)
+  test_and_then_then_match: fn() -> List<String>
+  test_fallback_evaluation: fn() -> (Int, Int, Int, Int)
+  test_is_ok_is_err: fn() -> (Bool, Bool, Bool, Bool)
+  test_map: fn() -> (Result<String, Negative>, Result<String, Negative>)
+  test_map_callback_effect: fn() -> (Result<Int, Negative>, Result<Int, Negative>, Int)
+  test_ok: fn() -> (Int?, Int?)
+  test_traverse: fn() -> (Result<List<Int>, Negative>, Result<List<Int>, Negative>, Result<List<Int>, Negative>)
+  test_traverse_propagates: fn() -> (Result<Int, Negative>, Result<Int, Negative>)
+  test_traverse_stops_early: fn() -> (Result<List<Int>, Negative>, Int)
+  test_unwrap_or: fn() -> (Int, Int, Int)
+  test_values: fn() -> (List<Int>, List<Int>, List<Int>)
+  total: fn(List<Int>) -> Result<Int, Negative>
+  and 21 imported 7ebb96dcf5fa
+signatures ba8110ea04f0
+format same
+artifact v4 16239 b06c037b4e20
+contract 5ff3ef7cc388
+bindings db0641d885aa d1a8dce396d1 dd43e9c5a961
+> {"call":"bounded","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"bounded","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"bounded","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"describe_twice","args":[{"int":"3"}]}
+< {"ok":{"string":"3×2 = 33"}} Ok(\"3×2 = 33\")
+> {"call":"describe_twice","args":[{"int":"0"}]}
+< {"ok":{"string":"0×2 = 00"}} Ok(\"0×2 = 00\")
+> {"call":"describe_twice","args":[{"int":"1"}]}
+< {"ok":{"string":"1×2 = 11"}} Ok(\"1×2 = 11\")
+> {"call":"non_negative","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"non_negative","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"non_negative","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"small","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"small","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"small","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"test_and_then","args":[]}
+< {"tuple":[{"ok":{"int":"5"}},{"err":{"error":{"fields":[{"int":"-5"}],"name":"Negative"}}},{"err":{"error":{"fields":[{"int":"50"}],"name":"TooBig"}}}]} (Ok(5), Err(Negative(-5)), Err(TooBig(50)))
+> {"call":"test_and_then_then_match","args":[]}
+< {"list":[{"string":"ok 5"},{"string":"negative -5"},{"string":"too big 50"}]} [\"ok 5\", \"negative -5\", \"too big 50\"]
+> {"call":"test_fallback_evaluation","args":[]}
+< {"tuple":[{"int":"3"},{"int":"3"},{"int":"11"},{"int":"12"}]} (3, 3, 11, 12)
+> {"call":"test_is_ok_is_err","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":true}]} (true, false, false, true)
+> {"call":"test_map","args":[]}
+< {"tuple":[{"ok":{"string":"4×2 = 44"}},{"err":{"error":{"fields":[{"int":"-4"}],"name":"Negative"}}}]} (Ok(\"4×2 = 44\"), Err(Negative(-4)))
+> {"call":"test_map_callback_effect","args":[]}
+< {"tuple":[{"ok":{"int":"10"}},{"err":{"error":{"fields":[{"int":"-1"}],"name":"Negative"}}},{"int":"11"}]} (Ok(10), Err(Negative(-1)), 11)
+> {"call":"test_ok","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (Some(3), None)
+> {"call":"test_traverse","args":[]}
+< {"tuple":[{"ok":{"list":[{"int":"1"},{"int":"2"},{"int":"3"}]}},{"err":{"error":{"fields":[{"int":"-2"}],"name":"Negative"}}},{"ok":{"list":[]}}]} (Ok([1, 2, 3]), Err(Negative(-2)), Ok([]))
+> {"call":"test_traverse_propagates","args":[]}
+< {"tuple":[{"ok":{"int":"6"}},{"err":{"error":{"fields":[{"int":"-1"}],"name":"Negative"}}}]} (Ok(6), Err(Negative(-1)))
+> {"call":"test_traverse_stops_early","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"-2"}],"name":"Negative"}}},{"int":"2"}]} (Err(Negative(-2)), 2)
+> {"call":"test_unwrap_or","args":[]}
+< {"tuple":[{"int":"3"},{"int":"0"},{"int":"0"}]} (3, 0, 0)
+> {"call":"test_values","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"3"}]},{"list":[]},{"list":[]}]} ([1, 3], [], [])
+> {"call":"total","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"total","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"total","args":[{"list":[]}]}
+< {"ok":{"int":"0"}} Ok(0)
+=== test/std/string.telos
+parse 6b08bcb17719
+check: verified
+  test_concat: fn() -> (String, String, String)
+  test_is_empty: fn() -> (Bool, Bool, Bool)
+  test_join: fn() -> (String, String, String, String, String, String)
+  test_join_unicode: fn() -> (String, String, String)
+  test_repeat: fn() -> (String, String, String, String)
+  test_repeat_negative: fn() -> String
+  and 17 imported 53cf172d4d90
+signatures ae35be33c1ab
+format same
+artifact v4 10805 ce046a8d1b9d
+contract ef1f359e45c9
+bindings 1623f12f0ad4 b1f8eef704f7 a774b73b3a89
+> {"call":"test_concat","args":[]}
+< {"tuple":[{"string":"abc"},{"string":""},{"string":"x"}]} (\"abc\", \"\", \"x\")
+> {"call":"test_is_empty","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false}]} (true, false, false)
+> {"call":"test_join","args":[]}
+< {"tuple":[{"string":"a, b, c"},{"string":""},{"string":"solo"},{"string":",,"},{"string":"a"},{"string":"αβγ"}]} (\"a, b, c\", \"\", \"solo\", \",,\", \"a\", \"αβγ\")
+> {"call":"test_join_unicode","args":[]}
+< {"tuple":[{"string":"日本 → 語"},{"string":"é·é"},{"string":"👩‍💻👩‍💻"}]} (\"日本 → 語\", \"é·é\", \"👩‍💻👩‍💻\")
+> {"call":"test_repeat","args":[]}
+< {"tuple":[{"string":"ababab"},{"string":""},{"string":""},{"string":"🙂🙂"}]} (\"ababab\", \"\", \"\", \"🙂🙂\")
+> {"call":"test_repeat_negative","args":[]}
+< {"failed":{"code":"negative-count","kind":"runtime","message":"List.filled needs a count of at least 0, got -1","span":[2582,2583]}}
+=== test/std/test.telos
+parse 4bbf7a6d774c
+check: verified
+  about_outcomes: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
+  bump: fn(String) -> Int
+  defect_in_body: fn() -> Result<String, test.TestsFailed>
+  deferred: fn() -> Int
+  effects: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
+  green: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
+  impl Assert#13988: impl Assert#13988(String) for test.Assert
+  impl Assert#15004: impl Assert#15004() for test.Assert
+  impl Display#19657: impl Display#19657() for display.Display
+  impl Display#19703: impl Display#19703() for display.Display
+  impl Display#19751: impl Display#19751() for display.Display
+  impl Display#19796: impl Display#19796() for display.Display
+  impl Display#19843: impl Display#19843() for display.Display
+  impl Display#19894: impl Display#19894() for display.Display
+  impl Display#20107: impl Display#20107() for display.Display
+  impl Display#20393: impl Display#20393() for display.Display
+  impl Display#20646: impl Display#20646() for display.Display
+  impl Display#21643: impl Display#21643() for display.Display
+  impl Display#21692: impl Display#21692() for display.Display
+  impl Display#21995: impl Display#21995() for display.Display
+  impl Display#22048#test_0.structStatus: impl Display#22048#test_0.structStatus() for display.Display
+  impl Display#22048#test_1.structStatus: impl Display#22048#test_1.structStatus() for display.Display
+  impl Display#22048#test_2.structStatus: impl Display#22048#test_2.structStatus() for display.Display
+  impl Equal#22534: impl Equal#22534() for equal.Equal
+  impl Equal#22580: impl Equal#22580() for equal.Equal
+  impl Equal#22628: impl Equal#22628() for equal.Equal
+  impl Equal#22677: impl Equal#22677() for equal.Equal
+  impl Equal#22724: impl Equal#22724() for equal.Equal
+  impl Equal#22770: impl Equal#22770() for equal.Equal
+  impl Equal#22952: impl Equal#22952() for equal.Equal
+  impl Equal#23228: impl Equal#23228() for equal.Equal
+  impl Equal#23413: impl Equal#23413() for equal.Equal
+  impl Equal#23648: impl Equal#23648() for equal.Equal
+  impl Equal#23692: impl Equal#23692() for equal.Equal
+  impl Equal#23926: impl Equal#23926() for equal.Equal
+  impl Equal#23973#test_0.structStatus: impl Equal#23973#test_0.structStatus() for equal.Equal
+  impl Equal#23973#test_1.structStatus: impl Equal#23973#test_1.structStatus() for equal.Equal
+  impl Equal#23973#test_2.structStatus: impl Equal#23973#test_2.structStatus() for equal.Equal
+  impl Fields#21329: impl Fields#21329() for display.Fields
+  impl Fields#21373: impl Fields#21373() for display.Fields
+  impl Store#7337: impl Store#7337() for Store
+  impl Store#7790: impl Store#7790() for Store
+  lookup: fn(String) -> Result<Int, Missing>
+  memory: memory() for Store
+  mixed: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
+  red: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
+  run_green: fn() -> Result<String, test.TestsFailed>
+  run_mixed: fn() -> Result<String, test.TestsFailed>
+  run_nothing: fn() -> Result<String, test.TestsFailed>
+  run_red: fn() -> Result<String, test.TestsFailed>
+  and 2 more b8470709033a
+  and 43 imported 0b80bc78c4fb
+signatures 3d7aa70719ab
+format same
+artifact v4 69012 92d3f8e7aac8
+contract 38a8f2edbf43
+bindings refused d8c8108ae7a5 refused
+> {"call":"about_outcomes","args":[]}
+< {"opaque":"{ name: \"outcomes\", tests: [{ body: <closure>, name: \"each case in order\", skip: false }, { body: <closure>, name: \"checks count passed and failed assertions\", skip: fa... 824 characters 12485950d748
+> {"call":"bump","args":[{"string":"ab"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"ab"},{"int":"1"}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"bump","args":[{"string":"ab"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"bump","args":[{"string":""}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":{"args":[{"string":""},{"int":"2"}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< {"int":"2"} 2
+> {"call":"bump","args":[{"string":"a é\n"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}}
+< {"suspended":{"args":[{"string":"a é\n"},{"int":"13"}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< {"int":"13"} 13
+> {"call":"defect_in_body","args":[]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[3854,3855]}}
+> {"call":"deferred","args":[]}
+< {"int":"2"} 2
+> {"call":"effects","args":[]}
+< {"opaque":"{ name: \"effects\", tests: [{ body: <closure>, name: \"a stateful fake\", skip: false }, { body: <closure>, name: \"a mock that asserts inside its clauses\", skip: false }, ... 516 characters b25ca9b05242
+> {"call":"green","args":[]}
+< {"opaque":"{ name: \"green\", tests: [{ body: <closure>, name: \"equal values\", skip: false }, { body: <closure>, name: \"booleans and options\", skip: false }, { body: <closure>, name... 426 characters 1075cd2bbbe4
+> {"call":"lookup","args":[{"string":"ab"}]}
+< {"err":{"error":{"fields":[{"string":"ab"}],"name":"Missing"}}} Err(Missing(\"ab\"))
+> {"call":"lookup","args":[{"string":""}]}
+< {"err":{"error":{"fields":[{"string":""}],"name":"Missing"}}} Err(Missing(\"\"))
+> {"call":"lookup","args":[{"string":"a é\n"}]}
+< {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
+> {"call":"mixed","args":[]}
+< {"opaque":"{ name: \"mixed\", tests: [{ body: <closure>, name: \"passes\", skip: false }, { body: <closure>, name: \"fails\", skip: false }, { body: <closure>, name: \"skipped\", skip: ... 500 characters e02b6fc21250
+> {"call":"red","args":[]}
+< {"opaque":"{ name: \"red\", tests: [{ body: <closure>, name: \"keeps going\", skip: false }, { body: <closure>, name: \"stops\", skip: false }, { body: <closure>, name: \"labels\", skip... 388 characters 414c3b3fdec8
+> {"call":"run_green","args":[]}
+< {"ok":{"string":"3 passed, 0 failed, 0 skipped, 3 total"}} Ok(\"3 passed, 0 failed, 0 skipped, 3 total\")
+> {"call":"run_mixed","args":[]}
+< {"err":{"error":{"fields":[{"string":"5 passed, 1 failed, 1 skipped, 7 total"},{"list":[{"string":"mixed > fails: check 1: expected a value other than 9"}]}],"name":"TestsFailed@std/tes... 314 characters b9b98ec6a0f9
+> {"call":"run_nothing","args":[]}
+< {"ok":{"string":"0 passed, 0 failed, 0 skipped, 0 total"}} Ok(\"0 passed, 0 failed, 0 skipped, 0 total\")
+> {"call":"run_red","args":[]}
+< {"err":{"error":{"fields":[{"string":"0 passed, 3 failed, 0 skipped, 3 total"},{"list":[{"string":"red > keeps going: check 1: expected 5, got 4"},{"string":"red > keeps going: check 2:... 920 characters 96dce02b2a57
+> {"call":"self_test","args":[]}
+< {"ok":{"string":"8 passed, 0 failed, 0 skipped, 8 total"}} Ok(\"8 passed, 0 failed, 0 skipped, 8 total\")
+> {"call":"statuses","args":[{"list":[]}]}
+< {"list":[]} []
+=== test/std/reject/absence-forward.telos
+parse cf1826d81b84 931d49d52128
+check: rejected
+:8:5: error[absence]: This result needs an optional success type because `?` can exit with None. Use `!` to propagate the error and return the payload.
+  checked: fn(Int) -> Result<Int, Bad>
+  invalid: fn(Int?) -> Result<Int, Bad>
+signatures ab435601883e
+format same
+=== test/std/reject/callback-type.telos
+parse 55ecdd7966a7
+check: rejected
+:7:25: error[type-mismatch]: Argument 2 of option.map: expected Int, found String (expected fn(Int) -> 'a, found fn(String) -> String)
+  main: fn() -> 'a?
+  and 27 imported 7be5064cda60
+signatures d0d97ffa4122
+format same
+=== test/std/reject/codec-function.telos
+parse 92033ce1bcb5
+check: rejected
+:2:1: error[requirements]: main requires codec.Codec outside its declared requirements
+  impl Codec#1012: impl Codec#1012() for codec.Codec
+  impl Codec#1189: impl Codec#1189() for codec.Codec
+  impl Codec#1358: impl Codec#1358() for codec.Codec
+  impl Codec#1542: impl Codec#1542() for codec.Codec
+  impl Codec#1726: impl Codec#1726() for codec.Codec
+  impl Codec#1981: impl Codec#1981() for codec.Codec
+  impl Codec#2431: impl Codec#2431() for codec.Codec
+  impl Codec#3169: impl Codec#3169() for codec.Codec
+  impl Codec#3632: impl Codec#3632() for codec.Codec
+  impl Codec#6170: impl Codec#6170() for codec.Codec
+  impl Codec#6376: impl Codec#6376() for codec.Codec
+  impl Codec#7091: impl Codec#7091() for codec.Codec
+  impl Codec#7272#json_0.structJson: impl Codec#7272#json_0.structJson() for codec.Codec
+  impl Codec#7272#json_1.structJson: impl Codec#7272#json_1.structJson() for codec.Codec
+  impl Codec#7272#json_2.structJson: impl Codec#7272#json_2.structJson() for codec.Codec
+  impl Codec#7272#json_3.structJson: impl Codec#7272#json_3.structJson() for codec.Codec
+  impl Codec#7272#json_4.structJson: impl Codec#7272#json_4.structJson() for codec.Codec
+  impl Codec#7272#json_5.structJson: impl Codec#7272#json_5.structJson() for codec.Codec
+  impl Codec#7272#json_6.structJson: impl Codec#7272#json_6.structJson() for codec.Codec
+  impl Codec#7272#codec_0.structSchema: impl Codec#7272#codec_0.structSchema() for codec.Codec
+  impl Codec#7272#codec_1.structSchema: impl Codec#7272#codec_1.structSchema() for codec.Codec
+  impl Codec#7272#codec_10.structSchema: impl Codec#7272#codec_10.structSchema() for codec.Codec
+  impl Codec#7272#codec_11.structSchema: impl Codec#7272#codec_11.structSchema() for codec.Codec
+  impl Codec#7272#codec_2.structSchema: impl Codec#7272#codec_2.structSchema() for codec.Codec
+  impl Codec#7272#codec_3.structSchema: impl Codec#7272#codec_3.structSchema() for codec.Codec
+  impl Codec#7272#codec_4.structSchema: impl Codec#7272#codec_4.structSchema() for codec.Codec
+  impl Codec#7272#codec_5.structSchema: impl Codec#7272#codec_5.structSchema() for codec.Codec
+  impl Codec#7272#codec_6.structSchema: impl Codec#7272#codec_6.structSchema() for codec.Codec
+  impl Codec#7272#codec_7.structSchema: impl Codec#7272#codec_7.structSchema() for codec.Codec
+  impl Codec#7272#codec_8.structSchema: impl Codec#7272#codec_8.structSchema() for codec.Codec
+  impl Codec#7272#codec_9.structSchema: impl Codec#7272#codec_9.structSchema() for codec.Codec
+  impl Fields#5501: impl Fields#5501() for codec.Fields
+  impl Fields#5616: impl Fields#5616() for codec.Fields
+  main: fn() -> json.Json
+  and 18 imported 5ccf3cda23ab
+signatures 31d103ccb906
+format same
+=== test/std/reject/display-function.telos
+parse 0a1f094ddac4
+check: rejected
+:3:1: error[requirements]: main requires display.Display outside its declared requirements
+  display.display: fn('a) -> String
+  impl Display#1095: impl Display#1095() for display.Display
+  impl Display#1348: impl Display#1348() for display.Display
+  impl Display#2345: impl Display#2345() for display.Display
+  impl Display#2394: impl Display#2394() for display.Display
+  impl Display#2697: impl Display#2697() for display.Display
+  impl Display#359: impl Display#359() for display.Display
+  impl Display#405: impl Display#405() for display.Display
+  impl Display#453: impl Display#453() for display.Display
+  impl Display#498: impl Display#498() for display.Display
+  impl Display#545: impl Display#545() for display.Display
+  impl Display#596: impl Display#596() for display.Display
+  impl Display#809: impl Display#809() for display.Display
+  impl Fields#2031: impl Fields#2031() for display.Fields
+  impl Fields#2075: impl Fields#2075() for display.Fields
+  display.join_field: fn(String, String, String) -> String
+  main: fn() -> String
+signatures ec0f28c845a8
+format same
+=== test/std/reject/display-variant.telos
+parse 511ebb17526a
+check: rejected
+:6:1: error[requirements]: main requires display.Display outside its declared requirements
+  display.display: fn('a) -> String
+  impl Display#1211: impl Display#1211() for display.Display
+  impl Display#1464: impl Display#1464() for display.Display
+  impl Display#2461: impl Display#2461() for display.Display
+  impl Display#2510: impl Display#2510() for display.Display
+  impl Display#2813: impl Display#2813() for display.Display
+  impl Display#2866#structChoice_0: impl Display#2866#structChoice_0() for display.Display
+  impl Display#2866#structChoice_1: impl Display#2866#structChoice_1() for display.Display
+  impl Display#475: impl Display#475() for display.Display
+  impl Display#521: impl Display#521() for display.Display
+  impl Display#569: impl Display#569() for display.Display
+  impl Display#614: impl Display#614() for display.Display
+  impl Display#661: impl Display#661() for display.Display
+  impl Display#712: impl Display#712() for display.Display
+  impl Display#925: impl Display#925() for display.Display
+  impl Fields#2147: impl Fields#2147() for display.Fields
+  impl Fields#2191: impl Fields#2191() for display.Fields
+  display.join_field: fn(String, String, String) -> String
+  main: fn() -> String
+signatures 21a59d858d38
+format same
+=== test/std/reject/equal-function.telos
+parse 4cc2becb3bee
+check: rejected
+:3:1: error[requirements]: main requires equal.Equal outside its declared requirements
+  impl Equal#1068: impl Equal#1068() for equal.Equal
+  impl Equal#1253: impl Equal#1253() for equal.Equal
+  impl Equal#1488: impl Equal#1488() for equal.Equal
+  impl Equal#1532: impl Equal#1532() for equal.Equal
+  impl Equal#1766: impl Equal#1766() for equal.Equal
+  impl Equal#374: impl Equal#374() for equal.Equal
+  impl Equal#420: impl Equal#420() for equal.Equal
+  impl Equal#468: impl Equal#468() for equal.Equal
+  impl Equal#517: impl Equal#517() for equal.Equal
+  impl Equal#564: impl Equal#564() for equal.Equal
+  impl Equal#610: impl Equal#610() for equal.Equal
+  impl Equal#792: impl Equal#792() for equal.Equal
+  main: fn() -> Bool
+  and 14 imported df9cb15e4452
+signatures c4063cab5cec
+format same
+=== test/std/reject/error-not-imported.telos
+parse ae99c0061e0f
+check: rejected
+:7:32: error[unknown-name]: NegativeExponent is not declared or imported in module error-not-imported (it is declared in std/int)
+format same
+=== test/std/reject/pow-unwrapped.telos
+parse 27f26717a08b
+check: rejected
+:7:12: error[type-mismatch]: + operand: expected Int, found Result<Int, int.NegativeExponent>
+  int.abs: fn(Int) -> Int
+  int.clamp: fn(Int, Int, Int) -> Int
+  int.div_floor: fn(Int, Int) -> Int
+  int.gcd: fn(Int, Int) -> Int
+  int.is_even: fn(Int) -> Bool
+  int.is_odd: fn(Int) -> Bool
+  int.lcm: fn(Int, Int) -> Int
+  main: fn() -> Int
+  int.max: fn(Int, Int) -> Int
+  int.min: fn(Int, Int) -> Int
+  int.mod_floor: fn(Int, Int) -> Int
+  int.pow: fn(Int, Int) -> Result<Int, int.NegativeExponent>
+  int.sign: fn(Int) -> Int
+signatures 97b10799e5a9
+format same
+=== test/std/reject/private-helper.telos
+parse d5903a5fca09
+check: rejected
+:7:10: error[private-member]: smaller is private to module std/list
+format same
+=== test/std/reject/protocol-authority.telos
+parse 0b91bf556b1b
+check: rejected
+:5:1: error[requirements]: bad requires Store outside its declared requirements
+  bad: fn() -> Result<json.Json, codec.DecodeError>
+  impl Codec#2542: impl Codec#2542() for codec.Codec
+  impl Codec#2719: impl Codec#2719() for codec.Codec
+  impl Codec#2888: impl Codec#2888() for codec.Codec
+  impl Codec#3072: impl Codec#3072() for codec.Codec
+  impl Codec#3256: impl Codec#3256() for codec.Codec
+  impl Codec#3511: impl Codec#3511() for codec.Codec
+  impl Codec#3961: impl Codec#3961() for codec.Codec
+  impl Codec#4699: impl Codec#4699() for codec.Codec
+  impl Codec#5162: impl Codec#5162() for codec.Codec
+  impl Codec#7700: impl Codec#7700() for codec.Codec
+  impl Codec#7906: impl Codec#7906() for codec.Codec
+  impl Codec#8621: impl Codec#8621() for codec.Codec
+  impl Codec#8802#json_0.structJson: impl Codec#8802#json_0.structJson() for codec.Codec
+  impl Codec#8802#json_1.structJson: impl Codec#8802#json_1.structJson() for codec.Codec
+  impl Codec#8802#json_2.structJson: impl Codec#8802#json_2.structJson() for codec.Codec
+  impl Codec#8802#json_3.structJson: impl Codec#8802#json_3.structJson() for codec.Codec
+  impl Codec#8802#json_4.structJson: impl Codec#8802#json_4.structJson() for codec.Codec
+  impl Codec#8802#json_5.structJson: impl Codec#8802#json_5.structJson() for codec.Codec
+  impl Codec#8802#json_6.structJson: impl Codec#8802#json_6.structJson() for codec.Codec
+  impl Codec#8802#codec_0.structSchema: impl Codec#8802#codec_0.structSchema() for codec.Codec
+  impl Codec#8802#codec_1.structSchema: impl Codec#8802#codec_1.structSchema() for codec.Codec
+  impl Codec#8802#codec_10.structSchema: impl Codec#8802#codec_10.structSchema() for codec.Codec
+  impl Codec#8802#codec_11.structSchema: impl Codec#8802#codec_11.structSchema() for codec.Codec
+  impl Codec#8802#codec_2.structSchema: impl Codec#8802#codec_2.structSchema() for codec.Codec
+  impl Codec#8802#codec_3.structSchema: impl Codec#8802#codec_3.structSchema() for codec.Codec
+  impl Codec#8802#codec_4.structSchema: impl Codec#8802#codec_4.structSchema() for codec.Codec
+  impl Codec#8802#codec_5.structSchema: impl Codec#8802#codec_5.structSchema() for codec.Codec
+  impl Codec#8802#codec_6.structSchema: impl Codec#8802#codec_6.structSchema() for codec.Codec
+  impl Codec#8802#codec_7.structSchema: impl Codec#8802#codec_7.structSchema() for codec.Codec
+  impl Codec#8802#codec_8.structSchema: impl Codec#8802#codec_8.structSchema() for codec.Codec
+  impl Codec#8802#codec_9.structSchema: impl Codec#8802#codec_9.structSchema() for codec.Codec
+  impl Fields#7031: impl Fields#7031() for codec.Fields
+  impl Fields#7146: impl Fields#7146() for codec.Fields
+  impl Protocol#865: impl Protocol#865() for protocol.Protocol
+  impl Protocol#985#codec_0.structCodec: impl Protocol#985#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#985#codec_1.structCodec: impl Protocol#985#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#985#codec_2.structCodec: impl Protocol#985#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#985#protocol_0.structProtocol: impl Protocol#985#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#985#protocol_1.structProtocol: impl Protocol#985#protocol_1.structProtocol() for protocol.Protocol
+  impl Protocol#985#structStore_0: impl Protocol#985#structStore_0() for protocol.Protocol
+  and 19 imported 4efc2fd9c5ab
+signatures 0936fc8fd02f
+format same
+=== test/std/reject/protocol-collision.telos
+parse 45ac921638aa
+check: rejected
+:5:26: error[inclusion]: Ambiguous has two operations named read (A.read and B.read); qualified clauses are not supported by this implementation
+  catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
+  impl Codec#2500: impl Codec#2500() for codec.Codec
+  impl Codec#2677: impl Codec#2677() for codec.Codec
+  impl Codec#2846: impl Codec#2846() for codec.Codec
+  impl Codec#3030: impl Codec#3030() for codec.Codec
+  impl Codec#3214: impl Codec#3214() for codec.Codec
+  impl Codec#3469: impl Codec#3469() for codec.Codec
+  impl Codec#3919: impl Codec#3919() for codec.Codec
+  impl Codec#4657: impl Codec#4657() for codec.Codec
+  impl Codec#5120: impl Codec#5120() for codec.Codec
+  impl Codec#7658: impl Codec#7658() for codec.Codec
+  impl Codec#7864: impl Codec#7864() for codec.Codec
+  impl Codec#8579: impl Codec#8579() for codec.Codec
+  impl Codec#8760#json_0.structJson: impl Codec#8760#json_0.structJson() for codec.Codec
+  impl Codec#8760#json_1.structJson: impl Codec#8760#json_1.structJson() for codec.Codec
+  impl Codec#8760#json_2.structJson: impl Codec#8760#json_2.structJson() for codec.Codec
+  impl Codec#8760#json_3.structJson: impl Codec#8760#json_3.structJson() for codec.Codec
+  impl Codec#8760#json_4.structJson: impl Codec#8760#json_4.structJson() for codec.Codec
+  impl Codec#8760#json_5.structJson: impl Codec#8760#json_5.structJson() for codec.Codec
+  impl Codec#8760#json_6.structJson: impl Codec#8760#json_6.structJson() for codec.Codec
+  impl Codec#8760#codec_0.structSchema: impl Codec#8760#codec_0.structSchema() for codec.Codec
+  impl Codec#8760#codec_1.structSchema: impl Codec#8760#codec_1.structSchema() for codec.Codec
+  impl Codec#8760#codec_10.structSchema: impl Codec#8760#codec_10.structSchema() for codec.Codec
+  impl Codec#8760#codec_11.structSchema: impl Codec#8760#codec_11.structSchema() for codec.Codec
+  impl Codec#8760#codec_2.structSchema: impl Codec#8760#codec_2.structSchema() for codec.Codec
+  impl Codec#8760#codec_3.structSchema: impl Codec#8760#codec_3.structSchema() for codec.Codec
+  impl Codec#8760#codec_4.structSchema: impl Codec#8760#codec_4.structSchema() for codec.Codec
+  impl Codec#8760#codec_5.structSchema: impl Codec#8760#codec_5.structSchema() for codec.Codec
+  impl Codec#8760#codec_6.structSchema: impl Codec#8760#codec_6.structSchema() for codec.Codec
+  impl Codec#8760#codec_7.structSchema: impl Codec#8760#codec_7.structSchema() for codec.Codec
+  impl Codec#8760#codec_8.structSchema: impl Codec#8760#codec_8.structSchema() for codec.Codec
+  impl Codec#8760#codec_9.structSchema: impl Codec#8760#codec_9.structSchema() for codec.Codec
+  impl Fields#6989: impl Fields#6989() for codec.Fields
+  impl Fields#7104: impl Fields#7104() for codec.Fields
+  impl Protocol#538: impl Protocol#538() for protocol.Protocol
+  impl Protocol#658#structA_0: impl Protocol#658#structA_0() for protocol.Protocol
+  impl Protocol#658#structB_0: impl Protocol#658#structB_0() for protocol.Protocol
+  impl Protocol#658#codec_0.structCodec: impl Protocol#658#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#658#codec_1.structCodec: impl Protocol#658#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#658#codec_2.structCodec: impl Protocol#658#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#658#protocol_0.structProtocol: impl Protocol#658#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#658#protocol_1.structProtocol: impl Protocol#658#protocol_1.structProtocol() for protocol.Protocol
+  and 19 imported 4efc2fd9c5ab
+signatures f7f1882d87a7
+format same
+=== test/std/reject/protocol-live.telos
+parse 5c81bb0c47bd
+check: rejected
+:7:1: error[requirements]: main requires codec.Codec outside its declared requirements
+  catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
+  impl Codec#2516: impl Codec#2516() for codec.Codec
+  impl Codec#2693: impl Codec#2693() for codec.Codec
+  impl Codec#2862: impl Codec#2862() for codec.Codec
+  impl Codec#3046: impl Codec#3046() for codec.Codec
+  impl Codec#3230: impl Codec#3230() for codec.Codec
+  impl Codec#3485: impl Codec#3485() for codec.Codec
+  impl Codec#3935: impl Codec#3935() for codec.Codec
+  impl Codec#4673: impl Codec#4673() for codec.Codec
+  impl Codec#5136: impl Codec#5136() for codec.Codec
+  impl Codec#7674: impl Codec#7674() for codec.Codec
+  impl Codec#7880: impl Codec#7880() for codec.Codec
+  impl Codec#8595: impl Codec#8595() for codec.Codec
+  impl Codec#8776#json_0.structJson: impl Codec#8776#json_0.structJson() for codec.Codec
+  impl Codec#8776#json_1.structJson: impl Codec#8776#json_1.structJson() for codec.Codec
+  impl Codec#8776#json_2.structJson: impl Codec#8776#json_2.structJson() for codec.Codec
+  impl Codec#8776#json_3.structJson: impl Codec#8776#json_3.structJson() for codec.Codec
+  impl Codec#8776#json_4.structJson: impl Codec#8776#json_4.structJson() for codec.Codec
+  impl Codec#8776#json_5.structJson: impl Codec#8776#json_5.structJson() for codec.Codec
+  impl Codec#8776#json_6.structJson: impl Codec#8776#json_6.structJson() for codec.Codec
+  impl Codec#8776#codec_0.structSchema: impl Codec#8776#codec_0.structSchema() for codec.Codec
+  impl Codec#8776#codec_1.structSchema: impl Codec#8776#codec_1.structSchema() for codec.Codec
+  impl Codec#8776#codec_10.structSchema: impl Codec#8776#codec_10.structSchema() for codec.Codec
+  impl Codec#8776#codec_11.structSchema: impl Codec#8776#codec_11.structSchema() for codec.Codec
+  impl Codec#8776#codec_2.structSchema: impl Codec#8776#codec_2.structSchema() for codec.Codec
+  impl Codec#8776#codec_3.structSchema: impl Codec#8776#codec_3.structSchema() for codec.Codec
+  impl Codec#8776#codec_4.structSchema: impl Codec#8776#codec_4.structSchema() for codec.Codec
+  impl Codec#8776#codec_5.structSchema: impl Codec#8776#codec_5.structSchema() for codec.Codec
+  impl Codec#8776#codec_6.structSchema: impl Codec#8776#codec_6.structSchema() for codec.Codec
+  impl Codec#8776#codec_7.structSchema: impl Codec#8776#codec_7.structSchema() for codec.Codec
+  impl Codec#8776#codec_8.structSchema: impl Codec#8776#codec_8.structSchema() for codec.Codec
+  impl Codec#8776#codec_9.structSchema: impl Codec#8776#codec_9.structSchema() for codec.Codec
+  impl Fields#7005: impl Fields#7005() for codec.Fields
+  impl Fields#7120: impl Fields#7120() for codec.Fields
+  impl Protocol#554: impl Protocol#554() for protocol.Protocol
+  impl Protocol#674#codec_0.structCodec: impl Protocol#674#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#674#codec_1.structCodec: impl Protocol#674#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#674#codec_2.structCodec: impl Protocol#674#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#674#protocol_0.structProtocol: impl Protocol#674#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#674#protocol_1.structProtocol: impl Protocol#674#protocol_1.structProtocol() for protocol.Protocol
+  impl Protocol#674#structSession_0: impl Protocol#674#structSession_0() for protocol.Protocol
+  impl Protocol#674#structStore_0: impl Protocol#674#structStore_0() for protocol.Protocol
+  main: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
+  and 19 imported 4efc2fd9c5ab
+signatures 7cedbac104a3
+format same
+=== test/std/reject/recursive-growth.telos
+parse 954674127f16
+check: rejected
+:7:12: error[canonical]: Resolving display.Display for Grow does not terminate structurally: recursive type arguments grow (spec §5.6.3)
+  display.display: fn('a) -> String
+  impl Display#1129: impl Display#1129() for display.Display
+  impl Display#1382: impl Display#1382() for display.Display
+  impl Display#2379: impl Display#2379() for display.Display
+  impl Display#2428: impl Display#2428() for display.Display
+  impl Display#2731: impl Display#2731() for display.Display
+  impl Display#2784#structGrow_0: impl Display#2784#structGrow_0() for display.Display
+  impl Display#2784#structGrow_1: impl Display#2784#structGrow_1() for display.Display
+  impl Display#393: impl Display#393() for display.Display
+  impl Display#439: impl Display#439() for display.Display
+  impl Display#487: impl Display#487() for display.Display
+  impl Display#532: impl Display#532() for display.Display
+  impl Display#579: impl Display#579() for display.Display
+  impl Display#630: impl Display#630() for display.Display
+  impl Display#843: impl Display#843() for display.Display
+  impl Fields#2065: impl Fields#2065() for display.Fields
+  impl Fields#2109: impl Fields#2109() for display.Fields
+  display.join_field: fn(String, String, String) -> String
+  main: fn() -> String
+signatures 5f20d5e166ad
+format same
+=== test/std/reject/recursive-missing.telos
+parse 6e1bb0de78b9
+check: rejected
+:5:1: error[requirements]: main requires equal.Equal outside its declared requirements
+  impl Equal#1086: impl Equal#1086() for equal.Equal
+  impl Equal#1271: impl Equal#1271() for equal.Equal
+  impl Equal#1506: impl Equal#1506() for equal.Equal
+  impl Equal#1550: impl Equal#1550() for equal.Equal
+  impl Equal#1784: impl Equal#1784() for equal.Equal
+  impl Equal#1831#structValue_0: impl Equal#1831#structValue_0() for equal.Equal
+  impl Equal#1831#structValue_1: impl Equal#1831#structValue_1() for equal.Equal
+  impl Equal#1831#structValue_2: impl Equal#1831#structValue_2() for equal.Equal
+  impl Equal#392: impl Equal#392() for equal.Equal
+  impl Equal#438: impl Equal#438() for equal.Equal
+  impl Equal#486: impl Equal#486() for equal.Equal
+  impl Equal#535: impl Equal#535() for equal.Equal
+  impl Equal#582: impl Equal#582() for equal.Equal
+  impl Equal#628: impl Equal#628() for equal.Equal
+  impl Equal#810: impl Equal#810() for equal.Equal
+  main: fn() -> Bool
+  and 14 imported df9cb15e4452
+signatures 9ce75c47e5bf
+format same
+=== test/std/reject/sort-strings.telos
+parse 4764fc29c972
+check: rejected
+:7:15: error[type-mismatch]: Argument 1 of list.sort: expected Int, found String (expected List<Int>, found List<String>)
+  list.append: fn(List<'a>, 'a) -> List<'a>
+  list.collect: fn('a) -> List<'b>
+  list.concat: fn(List<'a>, List<'a>) -> List<'a>
+  list.filled: fn(Int, 'a) -> List<'a>
+  list.flatten: fn(List<List<'a>>) -> List<'a>
+  list.get: fn(List<'a>, Int) -> 'a?
+  list.length: fn(List<'a>) -> Int
+  main: fn() -> List<Int>
+  list.map: fn('a, fn('b) -> 'c) -> List<'c>
+  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
+  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  list.smaller: fn(Int, Int) -> Int
+  list.sort: fn(List<Int>) -> List<Int>
+  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
+signatures 2515ed41a6cb
+format same
+=== test/std/reject/unhandled-map.telos
+parse dc683117f1c9
+check: rejected
+:5:1: error[requirements]: main requires Counter outside its declared requirements
+  list.append: fn(List<'a>, 'a) -> List<'a>
+  list.collect: fn('a) -> List<'b>
+  list.concat: fn(List<'a>, List<'a>) -> List<'a>
+  list.filled: fn(Int, 'a) -> List<'a>
+  list.flatten: fn(List<List<'a>>) -> List<'a>
+  list.get: fn(List<'a>, Int) -> 'a?
+  list.length: fn(List<'a>) -> Int
+  main: fn() -> List<Int>
+  list.map: fn('a, fn('b) -> 'c) -> List<'c>
+  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
+  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  list.smaller: fn(Int, Int) -> Int
+  list.sort: fn(List<Int>) -> List<Int>
+  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
+signatures a143fb9351f2
+format same
+=== test/std/reject/unknown-module.telos
+parse e5066b56d561
+check: rejected
+:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cli, std/codec, std/display, ... 335 characters 4ffed8a7e051
+format same
+=== test/std/reject/view-capture.telos
+parse 19514de4d2bd
+check: rejected
+:13:7: error[capture]: The result of this `given` retains `source` (through the result of `iterate.map`, then the payload of `Mapped`, then a closure capturing `source`), but `source` is valid only inside its installation `given ... as source` (§6.3)
+  impl Iterate#3774: impl Iterate#3774() for Iterate
+  impl Iterate#4425: impl Iterate#4425() for Iterate
+  impl Iterate#5142: impl Iterate#5142() for Iterate
+  impl Iterate#6334: impl Iterate#6334() for Iterate
+  impl Iterate#7065: impl Iterate#7065() for Iterate
+  impl Iterate#7719: impl Iterate#7719() for Iterate
+  local: local() for Read
+  main: fn() -> List<Int>
+  and 32 imported 199c9ecc519f
+signatures bb9ff9fd902f
+format same
+=== test/std/reject/view-effectful-callback.telos
+parse 18cde2647d1c
+check: rejected
+:8:1: error[requirements]: shifted requires Counter outside its declared requirements
+  impl Iterate#3801: impl Iterate#3801() for Iterate
+  impl Iterate#4452: impl Iterate#4452() for Iterate
+  impl Iterate#5169: impl Iterate#5169() for Iterate
+  impl Iterate#6361: impl Iterate#6361() for Iterate
+  impl Iterate#7092: impl Iterate#7092() for Iterate
+  impl Iterate#7746: impl Iterate#7746() for Iterate
+  shifted: fn(List<Int>) -> Int
+  and 19 imported 30c064a73015
+signatures 9e87d763ff24
+format same
+=== test/std/reject/view-generic-row.telos
+parse a841845fb275
+check: rejected
+:11:1: error[requirements]: main requires Read outside its declared requirements
+  impl Iterate#3860: impl Iterate#3860() for Iterate
+  impl Iterate#4511: impl Iterate#4511() for Iterate
+  impl Iterate#5228: impl Iterate#5228() for Iterate
+  impl Iterate#6420: impl Iterate#6420() for Iterate
+  impl Iterate#7151: impl Iterate#7151() for Iterate
+  impl Iterate#7805: impl Iterate#7805() for Iterate
+  main: fn() -> List<Int>
+  project: fn('a, fn('b) -> 'c) -> List<'c>
+  and 32 imported 199c9ecc519f
+signatures 7de9e44dda7a
+format same
+=== test/std/reject/view-item.telos
+parse 6546b34b8124
+check: rejected
+:9:17: error[type-mismatch]: The canonical implementation for Iterate<Range> determines Item = Int, but this request needs Item = String: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
+  impl Iterate#3697: impl Iterate#3697() for Iterate
+  impl Iterate#4348: impl Iterate#4348() for Iterate
+  impl Iterate#5065: impl Iterate#5065() for Iterate
+  impl Iterate#6257: impl Iterate#6257() for Iterate
+  impl Iterate#6988: impl Iterate#6988() for Iterate
+  impl Iterate#7642: impl Iterate#7642() for Iterate
+  main: fn() -> List<String>
+  and 32 imported 199c9ecc519f
+signatures 6fc1f6032ddf
+format same
+=== test/std/reject/view-wrong-key.telos
+parse 9af163d795e4
+check: rejected
+:9:1: error[requirements]: main requires Read outside its declared requirements
+  impl Iterate#3773: impl Iterate#3773() for Iterate
+  impl Iterate#4424: impl Iterate#4424() for Iterate
+  impl Iterate#5141: impl Iterate#5141() for Iterate
+  impl Iterate#6333: impl Iterate#6333() for Iterate
+  impl Iterate#7064: impl Iterate#7064() for Iterate
+  impl Iterate#7718: impl Iterate#7718() for Iterate
+  main: fn() -> List<Int>
+  string: string() for Read
+  and 32 imported 199c9ecc519f
+signatures ef40b71c6763
+format same

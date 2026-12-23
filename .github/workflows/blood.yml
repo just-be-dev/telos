@@ -59,3 +59,7 @@ jobs:
           blood build telos.standalone.main -o out/telos-standalone
           blood build telos.compile.main -o out/compile
           python3 -I tools/check_standalone.py
+      - name: Recorded outputs, without Rust
+        run: |
+          blood build telos.golden.main --dev -o out/golden
+          python3 -I tools/golden.py --jobs 4

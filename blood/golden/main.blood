@@ -1,0 +1,175 @@
+/// Everything the port says about a program, for tools/golden.py.
+///
+/// Standard input has one line per request. `= PATH` reads the program at PATH and answers with sections, each a line
+/// `NAME LENGTH` and LENGTH bytes: `parse` (as telos.dump.main), `tree`,
+/// `check` (as `telos check --types`), `signatures`
+/// (as telos.dump_report.main), `format` (as `telos fmt`),
+/// `artifact` (as `telos compile`) and `contract` (as `telos inspect`), the last two with what the command prints
+/// to standard error when it refuses, `bindings-TARGET` (the files of `telos bind`) and `end`. Any other line is a command of tools/RUN-PROTOCOL.md to the
+/// last program, run from its encoded artifact, and is answered with a section `event`.
+namespace telos.golden
+
+fn section(name: str, bytes: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$name ${bytes.len()}\n")?
+    std.sys.Stdio.write_out(bytes)?
+}
+
+fn parsed(source: core.Source) -> str {
+    match (try syntax.parse(source)) {
+        .Ok(program) => "ok ${program.decls.len()}\n${syntax.dump(program, source)}"
+        .Err(d) => {
+            let at: str = if d.js_location(source) is .Some(p) { "${p.0}:${p.1}" } else { "-" }
+            "error $at ${syntax.json_string(d.message)}"
+        }
+    }
+}
+
+fn place(s: core.Span) -> str { "${s.start}-${s.end}" }
+
+fn name(i: ast.Ident) -> str { "${i.name}@${place(i.span)}" }
+
+fn alias(a: Option<ast.Ident>) -> str { if a is .Some(i) { " as ${name(i)}" } else { "" } }
+
+/// What `parse` leaves out: imports, visibility, the tokens as the formatter sees them, and the whole tree with
+/// every span, as an artifact holds it. Nothing for a source that does not parse.
+fn tree(source: core.Source) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let parsed = try syntax.parse_module_with(source, syntax.ParseOptions {})
+    let .Ok(m) = move parsed else { return out }
+    let module = move m
+    for i in module.imports {
+        if i.public is .Some(s) { out.push_str("pub@${place(s)} ") }
+        out.push_str("import@${place(i.span)} ${std.text.join([name(n) for n in i.path], "/")}${alias(i.alias)}")
+        if i.items is .Some(items) { out.push_str(" {${std.text.join(["${name(x.name)}${alias(x.alias)}" for x in items], ", ")}}") }
+        out.push_str("\n")
+    }
+    for v in module.visibility {
+        match v {
+            .Private => out.push_str("private ")
+            .Public { span } => out.push_str("public@${place(span)} ")
+            .Opaque { span } => out.push_str("opaque@${place(span)} ")
+        }
+    }
+    out.push_str("\n")
+    if (try syntax.layout_tokens(source)) is .Ok(tokens) { for t in tokens { out.push_str("${t.role.constructor()} ${t.breaks} ${t.adjacent} ${t.text}\n") } }
+    let program = std.mem.replace(mut module.program, ast.Program { decls: [] })
+    if (try ir.encode(ir.CheckedProgram.new(move program, .Checked([])))) is .Ok(bytes) { out.push_bytes(bytes) }
+    out
+}
+
+/// The formatted text, or what stops the formatter.
+fn formatted(source: core.Source) -> str {
+    match (try fmt.format(source)) {
+        .Ok(done) => done.text.clone()
+        .Err(.Syntax(d)) => "${d.render(source)}\n"
+        .Err(.Internal(reason)) => "${source.name}: error[formatter]: $reason\n"
+    }
+}
+
+fn checked(c: telos.front.Checked) -> str {
+    let out = telos.front.render(c)
+    for t in c.report.types { out.push("  ${c.linked.source_names(t.name, .None)}: ${c.linked.source_names(t.ty, .None)}\n") }
+    out.push("${c.name}: ${c.report.status.as_str()}\n")
+    out
+}
+
+fn encoded(c: telos.front.Front) -> Vec<u8> fails { telos.compile.Refusal } {
+    let machine = rt.Machine.new()
+    let program = telos.compile.from_front(mut machine, c)?
+    ir.encode(program) catch { e => fail telos.compile.Refusal { text: "error[internal]: ${e.message()}\n", status: telos.front.INTERNAL } }
+}
+
+fn contract_of(c: telos.front.Checked) -> str {
+    match (try contract.contract(c.report, c.origins, [])) {
+        .Ok(json) => json.pretty()
+        .Err(e) => "${c.name}: ${e.message()}\n"
+    }
+}
+
+/// The widest indentation of `text`. The TypeScript a target writes doubles with each level that tuples and records
+/// nest, as Rust's does, so a contract nested deep is not bound.
+fn depth(text: str) -> u64 {
+    let most: u64 = 0
+    for line in std.text.split(text, "\n") {
+        let n: u64 = 0
+        while n < line.len() && line.byte(n) == ' ' { n += 1 }
+        if n > most { most = n }
+    }
+    most
+}
+
+/// The files each target writes for the entries that have a host binding, or `refused`.
+fn bindings(c: telos.front.Checked) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let keep: Vec<str> = []
+    let all: Option<bindgen.Contract> = try read_contract(c, [])
+    if all is .Some(a) { for e in a.entries { if e.unsupported.is_empty() { keep.push(e.name.clone()) } } }
+    if keep.is_empty() { return }
+    let some: Option<bindgen.Contract> = try read_contract(c, keep)
+    let .Some(some) = some else { return }
+    for t in bindgen.targets() {
+        let made = try bindgen.generate(t, some, bindgen.Options.new([]))
+        let text: str = "refused"
+        if made is .Ok(b) { text = std.text.join(["${f.path}\n${f.contents}" for f in b.files], "\n") }
+        section("bindings-${t.name()}", text)?
+    }
+}
+
+fn read_contract(c: telos.front.Checked, entries: Vec<str>) -> bindgen.Contract fails { contract.ContractError, bindgen.BadContract } {
+    bindgen.Contract.read(contract.contract(c.report, c.origins, entries)?)?
+}
+
+/// Report the program at `path`, and leave a session on it if it runs.
+fn report(path: str) -> Option<telos.run.Session> needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, core.SourceTooLarge } {
+    let session: Option<telos.run.Session> = .None
+    let source = core.Source.new(path.clone(), std.sys.Fs.read_text(path)?)?
+    section("parse", parsed(source))?
+    section("tree", tree(source))?
+    section("format", formatted(source))?
+    let front = telos.front.load(path)
+    match front {
+        .Refused(lines) => section("check", lines)?
+        .Checked(c) => {
+            section("check", checked(c))?
+            section("signatures", telos.dump_report.text(c.report))?
+            if c.report.status == check.Status.Verified {
+                let contract = contract_of(c)
+                section("contract", contract)?
+                if depth(contract) < 40 { bindings(c)? }
+            }
+        }
+    }
+    let made = try encoded(front)
+    match move made {
+        .Err(r) => section("refused", r.text)?
+        .Ok(bytes) => {
+            section("artifact", bytes)?
+            match move (try telos.run.open_artifact(bytes)) {
+                .Ok(s) => session = .Some(move s)
+                .Err(r) => section("unloadable", r.message)?
+            }
+        }
+    }
+    section("end", "")?
+    session
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, core.SourceTooLarge } {
+    let session: Option<telos.run.Session> = .None
+    let input = std.bytes.Bytes.new()
+    let from: u64 = 0
+    loop {
+        let end = from
+        while end < input.len() && input.byte(end) != '\n' { end += 1 }
+        if end == input.len() {
+            if std.sys.Stdio.read_in(mut input)? == 0 { break }
+            continue
+        }
+        let line = input.to_str_range(from, end)?
+        from = end + 1
+        if line.starts_with("= ") { session = report(line[2..line.len()].clone())? } else if std.mem.take(mut session) is .Some(taken) {
+            let s = move taken
+            section("event", telos.run.answer(mut s, line))?
+            session = .Some(move s)
+        } else { section("event", "no program")? }
+    }
+}

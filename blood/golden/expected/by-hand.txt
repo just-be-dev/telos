@@ -1,0 +1,202 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== woken-order
+parse 32f532c60f5a de13e06232e6
+check: verified
+  main: fn() -> ((), ())
+signatures 61d64bffa00d
+format 80459fbf9e40
+artifact v4 3397 611db3852413
+contract 5bc8e0111366
+bindings 75b84433f6b4 bd8b66656e11 4babcefad8d1
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"w"}]],[1,"0.1 Log.Ev",[{"string":"b waits"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"w"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.1 Log.Ev",[{"string":"b"}]],[3,"0.2 Log.Ev",[{"string":"c"}]]]}
+> {"answer":3,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.1 Log.Ev",[{"string":"b"}]]]}
+> {"answer":2,"with":"unit"}
+< {"tuple":["unit","unit"]} ((), ())
+> {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"w"}]],[1,"0.1 Log.Ev",[{"string":"b waits"}]]]}
+> {"answer":1,"with":"unit","budget":7}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"w"}]]]}
+> {"answer":0,"with":"unit","budget":7}
+< {"suspended":true,"waiting":[[2,"0.1 Log.Ev",[{"string":"b"}]],[3,"0.2 Log.Ev",[{"string":"c"}]]]}
+> {"answer":2,"with":"unit","budget":7}
+< {"suspended":true,"waiting":[[3,"0.2 Log.Ev",[{"string":"c"}]]]}
+> {"answer":3,"with":"unit","budget":7}
+< {"tuple":["unit","unit"]} ((), ())
+=== cancel-order
+parse e2a3920143ae bb906d4476ed
+check: verified
+  held: fn(String) -> ()
+  main: fn() -> Result<(Result<(), Never>, ()), Never>
+signatures 4f94869adc8d
+format 9725438acc1b
+artifact v4 3619 4b7c8aee08c6
+contract 258ace801f52
+bindings 339d0611dd41 2513ffa3ac9c c5a14041b3fb
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"first"}]],[1,"0.1 Log.Ev",[{"string":"b"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.1 Log.Ev",[{"string":"b"}]],[2,"0.0 Log.Ev",[{"string":"a"}]],[3,"0.0.0 Log.Ev",[{"string":"inner"}]]]}
+> {"stop":2}
+< {"suspended":true,"waiting":[[4,"0.0 Log.Ev",[{"string":"a ends"}]],[5,"0.1 Log.Ev",[{"string":"b ends"}]],[6,"0.0.0 Log.Ev",[{"string":"inner ends"}]]],"withdrawn":[[1,"0.1 Log.Ev",[{"string":"b"}]],[3,"0.0.0 Log.Ev",[{"string":"inner"}]]]}
+> {"answer":3,"with":"unit"}
+< {"refused":"This suspension token was already withdrawn by the runtime; a token is one-shot"}
+> {"answer":4,"with":"unit"}
+< {"suspended":true,"waiting":[[5,"0.1 Log.Ev",[{"string":"b ends"}]],[6,"0.0.0 Log.Ev",[{"string":"inner ends"}]]]}
+> {"answer":5,"with":"unit"}
+< {"suspended":true,"waiting":[[6,"0.0.0 Log.Ev",[{"string":"inner ends"}]]]}
+> {"answer":6,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"first"}]],[1,"0.1 Log.Ev",[{"string":"b"}]]]}
+> {"answer":0,"with":"unit","budget":7}
+< {"suspended":true,"waiting":[[1,"0.1 Log.Ev",[{"string":"b"}]],[2,"0.0 Log.Ev",[{"string":"a"}]],[3,"0.0.0 Log.Ev",[{"string":"inner"}]]]}
+> {"stop":1,"budget":7}
+< {"suspended":true,"waiting":[[4,"0.0 Log.Ev",[{"string":"a ends"}]],[5,"0.1 Log.Ev",[{"string":"b ends"}]],[6,"0.0.0 Log.Ev",[{"string":"inner ends"}]]],"withdrawn":[[2,"0.0 Log.Ev",[{"string":"a"}]],[3,"0.0.0 Log.Ev",[{"string":"inner"}]]]}
+> {"answer":4,"with":"unit","budget":7}
+< {"suspended":true,"waiting":[[5,"0.1 Log.Ev",[{"string":"b ends"}]],[6,"0.0.0 Log.Ev",[{"string":"inner ends"}]]]}
+> {"answer":5,"with":"unit","budget":7}
+< {"suspended":true,"waiting":[[6,"0.0.0 Log.Ev",[{"string":"inner ends"}]]]}
+> {"answer":6,"with":"unit","budget":7}
+< {"cancelled":true}
+=== values
+parse be67f37b56a8 6f7706f222f6
+check: verified
+  at: fn(List<Int>, Int) -> Int
+  backwards: fn() -> String
+  either: fn((Result<Int, NotFound>, Int)) -> (Int, (Result<Int, NotFound>, Int))
+  far: fn(List<Int>, Int) -> (Int, Int, Int, Int, List<Int>)
+  floats: fn() -> List<Float>
+  grid: fn() -> (List<List<Int>>, List<List<Int>>, List<Int>)
+  integers: fn() -> (Int, Int, Int, List<Bool>)
+  items: fn() -> String
+  letters: fn() -> Scalars
+  nested: fn() -> ({ name: String, pos: { x: Int, y: Int } }, { name: String, pos: { x: Int, y: Int } })
+  outside: fn(Int, Int) -> List<List<Int>>
+  same: fn(Int) -> Int
+  shown: fn() -> (String, { id: Int, name: String }, Bool)
+  signs: fn() -> List<Int>
+  step: fn(Int) -> Stepped
+signatures db39e1f9dc44
+format 594bee37bfc0
+artifact v4 7942 b2a1cea7fe8a
+contract 51c1a06d2dd3
+bindings refused 9b9c6f5608dd refused
+> {"call":"either","args":[{"tuple":[{"variant":{"family":"Result","tag":"Ok","fields":[{"int":"5"}]}},{"int":"1"}]}]}
+< {"tuple":[{"int":"5"},{"tuple":[{"ok":{"int":"5"}},{"int":"1"}]}]} (5, (Ok(5), 1))
+> {"call":"either","args":[{"tuple":[{"variant":{"family":"Result","tag":"Ok","fields":[{"int":"5"}]}},{"int":"2"}]}]}
+< {"tuple":[{"int":"2"},{"tuple":[{"ok":{"int":"5"}},{"int":"2"}]}]} (2, (Ok(5), 2))
+> {"call":"either","args":[{"tuple":[{"variant":{"family":"Result","tag":"Err","fields":[{"error":{"name":"NotFound","fields":[]}}]}},{"int":"1"}]}]}
+< {"tuple":[{"int":"1"},{"tuple":[{"err":{"error":{"fields":[],"name":"NotFound"}}},{"int":"1"}]}]} (1, (Err(NotFound), 1))
+> {"call":"nested","args":[]}
+< {"tuple":[{"opaque":"{ name: \"a\", pos: { x: 9, y: 2 } }"},{"opaque":"{ name: \"a\", pos: { x: 1, y: 2 } }"}]} ({ name: \"a\", pos: { x: 9, y: 2 } }, { name: \"a\", pos: { x: 1, y: 2 } })
+> {"call":"grid","args":[]}
+< {"tuple":[{"list":[{"list":[{"int":"0"},{"int":"0"}]},{"list":[{"int":"5"},{"int":"0"}]}]},{"list":[{"list":[{"int":"0"},{"int":"0"}]},{"list":[{"int":"0"},{"int":"0"}]}]},{"list":[{"in... 255 characters 2fa4cb72fc34
+> {"call":"items","args":[]}
+< {"string":" 1 3 5 7; 1 3 5 7; 1; 5;"} \" 1 3 5 7; 1 3 5 7; 1; 5;\"
+> {"call":"backwards","args":[]}
+< {"string":" 4 3 2 1;; 7 4 1; -1 -4 -7; 2 1"} \" 4 3 2 1;; 7 4 1; -1 -4 -7; 2 1\"
+> {"call":"letters","args":[]}
+< {"opaque":"String.scalars(\"ab\")"} String.scalars(\"ab\")
+> {"call":"integers","args":[]}
+< {"tuple":[{"int":"9223372036854775808"},{"int":"-9223372036854775809"},{"int":"15241578753238836750495351562536198787501905199875019052100"},{"list":[{"bool":true},{"bool":true},{"bool"... 322 characters 44ab10295652
+> {"call":"signs","args":[]}
+< {"list":[{"int":"3"},{"int":"-3"},{"int":"-3"},{"int":"3"},{"int":"1"},{"int":"-1"},{"int":"1"},{"int":"-1"},{"int":"0"},{"int":"0"}]} [3, -3, -3, 3, 1, -1, 1, -1, 0, 0]
+> {"call":"shown","args":[]}
+< {"tuple":[{"string":"a\"b\n\t\\"},{"opaque":"{ id: 1, name: \"Ada\" }"},{"bool":true}]} (\"a\\\"b\\n\\t\\\\\", { id: 1, name: \"Ada\" }, true)
+> {"call":"outside","args":[{"int":"1"},{"int":"0"}]}
+< {"list":[{"list":[{"int":"0"},{"int":"0"}]},{"list":[{"int":"5"},{"int":"0"}]}]} [[0, 0], [5, 0]]
+> {"call":"outside","args":[{"int":"1"},{"int":"2"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[558,559]}}
+> {"call":"outside","args":[{"int":"-1"},{"int":"0"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index -1 is out of range for a list of length 2","span":[555,556]}}
+> {"call":"outside","args":[{"int":"2"},{"int":"9"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[555,556]}}
+> {"call":"at","args":[{"list":[{"int":"7"},{"int":"8"},{"int":"9"}]},{"int":"0"}]}
+< {"int":"7"} 7
+> {"call":"at","args":[{"list":[{"int":"7"},{"int":"8"},{"int":"9"}]},{"int":"2"}]}
+< {"int":"9"} 9
+> {"call":"at","args":[{"list":[{"int":"7"},{"int":"8"},{"int":"9"}]},{"int":"3"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 3 is out of range for a list of length 3","span":[607,608]}}
+> {"call":"at","args":[{"list":[{"int":"7"},{"int":"8"},{"int":"9"}]},{"int":"-1"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index -1 is out of range for a list of length 3","span":[607,608]}}
+> {"call":"at","args":[{"list":[{"int":"7"},{"int":"8"},{"int":"9"}]},{"int":"-9223372036854775808"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index -9223372036854775808 is out of range for a list of length 3","span":[607,608]}}
+> {"call":"at","args":[{"list":[{"int":"7"},{"int":"8"},{"int":"9"}]},{"int":"18446744073709551616"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 18446744073709551616 is out of range for a list of length 3","span":[607,608]}}
+> {"call":"at","args":[{"list":[]},{"int":"0"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[607,608]}}
+> {"call":"far","args":[{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"16"},{"int":"17"},{"int":"18"},{"int":"19"},{"int":"20"},{"int":"21"}]},{"int":"0"}]}
+< {"tuple":[{"int":"10"},{"int":"10"},{"int":"10"},{"int":"-10"},{"list":[{"int":"-10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"16"},{"int":"17"},{"int":"... 303 characters 0d780197384c
+> {"call":"far","args":[{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"16"},{"int":"17"},{"int":"18"},{"int":"19"},{"int":"20"},{"int":"21"}]},{"int":"5"}]}
+< {"tuple":[{"int":"15"},{"int":"15"},{"int":"15"},{"int":"-15"},{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"-15"},{"int":"16"},{"int":"17"},{"int":"... 303 characters a5e2e3e94bbf
+> {"call":"far","args":[{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"16"},{"int":"17"},{"int":"18"},{"int":"19"},{"int":"20"},{"int":"21"}]},{"int":"6"}]}
+< {"tuple":[{"int":"16"},{"int":"16"},{"int":"16"},{"int":"-16"},{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"-16"},{"int":"17"},{"int":"... 303 characters 5e11ddd0619b
+> {"call":"far","args":[{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"16"},{"int":"17"},{"int":"18"},{"int":"19"},{"int":"20"},{"int":"21"}]},{"int":"11"}]}
+< {"tuple":[{"int":"21"},{"int":"21"},{"int":"21"},{"int":"-21"},{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"16"},{"int":"17"},{"int":"1... 303 characters 55a5eeac30a3
+> {"call":"far","args":[{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"16"},{"int":"17"},{"int":"18"},{"int":"19"},{"int":"20"},{"int":"21"}]},{"int":"12"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 12 is out of range for a list of length 12","span":[736,737]}}
+> {"call":"far","args":[{"list":[{"int":"10"},{"int":"11"},{"int":"12"},{"int":"13"},{"int":"14"},{"int":"15"},{"int":"16"},{"int":"17"},{"int":"18"},{"int":"19"},{"int":"20"},{"int":"21"}]},{"int":"-1"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index -1 is out of range for a list of length 12","span":[736,737]}}
+> {"call":"step","args":[{"int":"2"}]}
+< {"opaque":"Range.by(1..3, 2)"} Range.by(1..3, 2)
+> {"call":"step","args":[{"int":"0"}]}
+< {"failed":{"code":"invalid-step","kind":"runtime","message":"Range.by needs a step of at least 1, got 0","span":[1647,1648]}}
+> {"call":"step","args":[{"int":"-1"}]}
+< {"failed":{"code":"invalid-step","kind":"runtime","message":"Range.by needs a step of at least 1, got -1; to count down, use reversed(Range.by(range, n))","span":[1647,1648]}}
+> {"call":"floats","args":[]}
+< {"list":[{"float":"999999999999997.2"},{"float":"0.0001"},{"float":"3e-05"},{"float":"1e+16"},{"float":"-1234.5"},{"float":"0.30000000000000004"},{"float":"0.3333333333333333"}]} [99999... 270 characters 4d89c3d12eec
+=== answers
+parse 32e71dc498d0 ad675333d199
+check: verified
+  main: fn() -> (Int?, Result<Int, NotFound>, List<(Int, String)>)
+signatures 8d3fd4b2bdfa
+format 6ebd50fd3341
+artifact v4 3125 e7ef51b2fe94
+contract aeb266ed1b8a
+bindings 3c0a6230e332 1a32f2aab165 4b6ad5d487a3
+> {"begin":"main","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0 Ask.Maybe",[]]]}
+> {"answer":0,"with":{"int":"1"}}
+< {"refused":"Expected Option<Int> for answer to Ask.Maybe, got 1"}
+> {"answer":0,"with":"unit"}
+< {"refused":"Expected Option<Int> for answer to Ask.Maybe, got ()"}
+> {"answer":0,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"x"}]}}}
+< {"refused":"Expected Int for answer to Ask.Maybe, got \"x\""}
+> {"answer":0,"with":{"variant":{"family":"Option","tag":"None","fields":[{"int":"1"}]}}}
+< {"refused":"None takes 0 field(s), got 1"}
+> {"answer":0,"with":{"variant":{"family":"Option","tag":"Some","fields":[]}}}
+< {"refused":"Some takes 1 field(s), got 0"}
+> {"answer":0,"with":{"variant":{"family":"Option","tag":"Ok","fields":[{"int":"1"}]}}}
+< {"refused":"No constructor Ok in Option"}
+> {"answer":0,"with":{"variant":{"family":"Result","tag":"Ok","fields":[{"int":"1"}]}}}
+< {"refused":"Expected Option<Int> for answer to Ask.Maybe, got Ok(1)"}
+> {"answer":0,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":true,"waiting":[[1,"0 Ask.Try",[]]]}
+> {"answer":1,"with":{"int":"1"}}
+< {"refused":"Expected Result<Int, NotFound> for answer to Ask.Try, got 1"}
+> {"answer":1,"with":{"variant":{"family":"Result","tag":"Ok","fields":[{"string":"x"}]}}}
+< {"refused":"Expected Int for answer to Ask.Try, got \"x\""}
+> {"answer":1,"with":{"variant":{"family":"Result","tag":"Err","fields":[{"int":"1"}]}}}
+< {"refused":"Err carries a declared error, got 1"}
+> {"answer":1,"with":{"variant":{"family":"Result","tag":"Err","fields":[{"error":{"name":"NotFound","fields":[]}}]}}}
+< {"refused":"NotFound takes 1 field(s), got 0"}
+> {"answer":1,"with":{"variant":{"family":"Result","tag":"Err","fields":[{"error":{"name":"Gone","fields":[]}}]}}}
+< {"refused":"No error named Gone"}
+> {"answer":1,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"refused":"Expected Result<Int, NotFound> for answer to Ask.Try, got Some(1)"}
+> {"answer":1,"with":{"variant":{"family":"Result","tag":"Err","fields":[{"error":{"name":"NotFound","fields":[{"string":"x"}]}}]}}}
+< {"suspended":true,"waiting":[[2,"0 Ask.Many",[]]]}
+> {"answer":2,"with":{"list":[{"int":"1"}]}}
+< {"refused":"Expected a 2-tuple for answer to Ask.Many, got 1"}
+> {"answer":2,"with":{"list":[{"tuple":[{"int":"1"},{"string":"x"}]},{"tuple":[{"string":"x"},{"int":"1"}]}]}}
+< {"refused":"Expected String for answer to Ask.Many, got 1"}
+> {"answer":2,"with":{"tuple":[{"int":"1"},{"string":"x"}]}}
+< {"refused":"Expected a List for answer to Ask.Many, got (1, \"x\")"}
+> {"answer":2,"with":{"list":[{"tuple":[{"int":"1"},{"string":"x"}]}]}}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"err":{"error":{"fields":[{"string":"x"}],"name":"NotFound"}}},{"list":[{"tuple":[{"int":"1"},{"string":"x"}]}]}]} (Some(1), Err(NotFound(\"x\")), [(1, \"x\")])

@@ -33,6 +33,7 @@ What the table does not list is not ported yet.
     blood build telos.link.main -o out/link          # modules       python3 -I tools/parity_link.py --mutations 3000
     blood build telos.check.main -o out/check        # checker       python3 tools/parity_check.py
     blood build telos.compile.main -o out/compile    # compiler      python3 tools/parity_compile.py
+    blood build telos.golden.main --dev -o out/golden # everything   python3 -I tools/golden.py      (needs no Rust; golden/COVERAGE.md)
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
                                                      # integers      python3 tools/fuzz_integers.py --limits

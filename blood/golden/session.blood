@@ -1,0 +1,100 @@
+/// What tools/golden.py needs of `telos-run`: a session on an artifact, one command at a time. Beside the commands of
+/// tools/RUN-PROTOCOL.md, which knows one request at a time, it has a host's whole view of an execution:
+///
+///     {"begin": NAME, "args": [v...], "grant": ["Effect"...], "frames": N, "scopes": N, "items": N}
+///     {"answer": TOKEN, "with": v}, {"stop": TOKEN}, {"answers": [[TOKEN, v]...]}
+///
+/// The limits may be left out. With `"collect": true` the program's heap is collected after every transition from then on. Each may have `"budget": N`, the steps to take at a time. Each is refused, `{"refused": "..."}`, or answered once no task can go on: `done`, `failed` or `cancelled` as there, or
+/// `waiting`, every request as `[TOKEN, "TASK Effect.Op", [v...]]`; then `withdrawn`, the requests taken back since, and
+/// `causes`, the secondary causes, where there are any, `delivered` after `answers` and `deferred` after a masked `stop`.
+namespace telos.run
+
+/// A program loaded from its artifact, or why it was refused.
+pub fn open_artifact(bytes: [u8]) -> Session fails { rt.Refused } { open(bytes)? }
+
+pub fn answer(mut s: Session, line: str) -> str {
+    try { if line.starts_with("{\"begin\"") || line.starts_with("{\"answer") || line.starts_with("{\"stop\"") { hosted(mut s, std.json.Value.parse(line)?)? } else { respond(mut s, line) } } catch {
+        BadCommand { message } => host(message)
+        std.json.Bad { .. } => host("not a JSON command: $line")
+    }
+}
+
+/// `label` and the requests `items`, unless there are none.
+fn push_requests(mut out: str, label: str, items: Vec<embed.Outstanding>) {
+    if items.is_empty() { return }
+    out.push(",\"$label\":[")
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        out.push("[${items[i].token.index},${quoted("${items[i].task} ${items[i].request.effect}.${items[i].request.op}")},")
+        push_items(mut out, items[i].request.args)
+        out.push("]")
+    }
+    out.push("]")
+}
+
+/// Run `x` as far as it goes, and tell all of it; `note` is what the command itself came to.
+fn advance(mut s: Session, move x: embed.Execution, budget: u64, note: str) -> str {
+    let ended: str = ""
+    while ended.is_empty() {
+        match (try x.step(if budget == 0 { std.u64.MAX } else { budget })) {
+            .Ok(.Done(v)) => ended = done(v)
+            .Ok(.Cancelled) => ended = "{\"cancelled\":true}"
+            .Ok(.Suspended(_)) => ended = "{\"suspended\":true}"
+            .Ok(.Paused) => {}
+            .Err(e) => ended = failed(e)
+        }
+    }
+    let out = "${ended[0..ended.len() - 1]}$note"
+    push_requests(mut out, "waiting", x.outstanding())
+    push_requests(mut out, "withdrawn", x.take_withdrawn())
+    let causes = x.secondary_causes()
+    if !causes.is_empty() {
+        out.push(",\"causes\":")
+        push_items(mut out, causes)
+    }
+    out.push("}")
+    s.execution = .Some(move x)
+    out
+}
+
+fn number(v: std.json.Value, name: str) -> u64 { if v.get_view(name) is .Some(n) { std.num.parse_u64(n.encode()) ?? 0 } else { 0 } }
+
+fn unwilling(e: embed.CallError) -> str { "{\"refused\":${quoted(e.message())}}" }
+
+fn hosted(mut s: Session, c: std.json.Value) -> str fails { BadCommand } {
+    if c.get_view("begin") is .Some(n) && n.as_str() is .Some(name) {
+        let args: Vec<embed.HostValue> = if c.get_view("args") is .Some(a) { values_from(a)? } else { [] }
+        let grant: Vec<str> = []
+        if c.get_view("grant") is .Some(g) { for i in 0..g.len() { if g.at_view(i) is .Some(x) { grant.push(x.as_str() ?? "") } } }
+        if c.get_view("collect") is .Some(_) { s.program.collect_always() }
+        return match move (try s.program.start(name, args, grant, embed.Limits { max_frames: number(c, "frames"), max_scopes: number(c, "scopes"), max_list_items: number(c, "items") })) {
+            .Ok(x) => advance(mut s, move x, number(c, "budget"), "")
+            .Err(e) => unwilling(e)
+        }
+    }
+    let .Some(x) = std.mem.take(mut s.execution) else { return host("no execution") }
+    let note: str = ""
+    let refused: Option<str> = .None
+    if c.get_view("stop") is .Some(_) {
+        match (try x.begin_cancel(x.token(number(c, "stop")))) {
+            .Ok(.Deferred) => note = ",\"deferred\":true"
+            .Ok(.Unwinding) => {}
+            .Err(e) => refused = .Some(unwilling(e))
+        }
+    } else if c.get_view("answers") is .Some(items) {
+        let answers: Vec<(embed.Token, embed.HostValue)> = []
+        for i in 0..items.len() { if items.at_view(i) is .Some(p) && p.at_view(0) is .Some(t) && p.at_view(1) is .Some(v) { answers.push((x.token(std.num.parse_u64(t.encode()) ?? 0), value_from(v)?)) } }
+        match (try x.complete_together(answers)) {
+            .Ok(tokens) => note = ",\"delivered\":[${std.text.join(["${t.index}" for t in tokens], ",")}]"
+            .Err(e) => refused = .Some(unwilling(e))
+        }
+    } else {
+        let v: embed.HostValue = if c.get_view("with") is .Some(w) { value_from(w)? } else { .Unit }
+        if (try x.complete(x.token(number(c, "answer")), v)) is .Err(e) { refused = .Some(unwilling(e)) }
+    }
+    if refused is .Some(why) {
+        s.execution = .Some(move x)
+        return why.clone()
+    }
+    advance(mut s, move x, number(c, "budget"), note)
+}

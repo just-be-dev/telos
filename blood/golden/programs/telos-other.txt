@@ -1,0 +1,3475 @@
+Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in the text's SHA-1.
+=== canonical-9edfc451
+');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_are_sorted_and_nothing_is_spaced() {
+        let v: Value =
+            serde_json::from_str(
+
+=== canonical-b5591171
+);
+    }
+
+    #[test]
+    fn the_fingerprint_ignores_compatibility() {
+        let a: Value =
+            serde_json::from_str(
+
+=== canonical-e035c82e
+);
+    }
+
+    #[test]
+    fn fnv1a64_matches_the_reference_vectors() {
+        assert_eq!(digest(b
+
+=== check-1452b8ca
+// A qualified name reaches only `pub` members.
+import lib
+
+fn main() {
+    lib.hidden()
+}
+
+
+--- lib
+fn hidden() -> Int {
+    1
+}
+
+pub fn shown() -> Int {
+    hidden()
+}
+
+
+=== check-2fadf2a3
+// An import and a declaration bind the same name.
+import lib.{shown}
+
+fn shown() -> Int {
+    2
+}
+
+fn main() {
+    shown()
+}
+
+
+--- lib
+pub fn shown() -> Int {
+    1
+}
+
+
+=== check-384a7a51
+// `a` imports `b`, which imports `a`: cycles are rejected in this revision.
+import a
+
+fn main() {
+    a.f()
+}
+
+
+--- a
+import b
+
+pub fn f() -> Int {
+    b.g()
+}
+
+
+--- b
+import a
+
+pub fn g() -> Int {
+    1
+}
+
+
+=== check-5f41ba1e
+// Only `ids` constructs a `UserId`.
+import ids
+
+fn main() {
+    ids.name(ids.UserId("eve"))
+}
+
+
+--- ids
+pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId {
+    UserId(name)
+}
+
+pub fn name(id: UserId) -> String {
+    match id {
+        UserId(n) => n
+    }
+}
+
+pub fn same(a: UserId, b: UserId) -> Bool {
+    name(a) == name(b)
+}
+
+
+=== check-7cf06850
+// Two unnamed implementations of one effect in the static graph overlap (§5.6).
+import lib
+import other
+
+fn main() {
+    lib.Counter.Next
+}
+
+
+--- lib
+pub effect Counter =
+    | Next -> Int
+
+impl Counter {
+    Next => 1
+}
+
+
+--- other
+import lib.{Counter}
+
+impl Counter {
+    Next => 2
+}
+
+
+=== check-81d892be
+// Only `ids` matches on a `UserId`.
+import ids
+
+fn main() {
+    match ids.make("ada") {
+        ids.UserId(n) => n
+    }
+}
+
+
+--- ids
+pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId {
+    UserId(name)
+}
+
+pub fn name(id: UserId) -> String {
+    match id {
+        UserId(n) => n
+    }
+}
+
+pub fn same(a: UserId, b: UserId) -> Bool {
+    name(a) == name(b)
+}
+
+
+=== check-92ad5b32
+// `other.zero()` answers `other.Counter`, not the `Counter` of `counters`.
+import counters.{Counter}
+import other
+
+fn next() -> Int requires Counter {
+    Counter.Next
+}
+
+fn main() -> Int requires {} {
+    next() given other.zero()
+}
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+
+--- other
+pub effect Counter =
+    | Next -> Int
+
+pub impl zero() for Counter {
+    Next => 0
+}
+
+
+=== check-b20fd968
+// `lib` declares no `absent`.
+import lib.{absent}
+
+fn main() {
+    1
+}
+
+
+--- lib
+pub fn shown() -> Int {
+    1
+}
+
+
+=== check-ea0c7b49
+// The overlap of `canonical-overlap` with the imports in the other order.
+import other
+import lib
+
+fn main() {
+    lib.Counter.Next
+}
+
+
+--- other
+import lib.{Counter}
+
+impl Counter {
+    Next => 2
+}
+
+
+--- lib
+pub effect Counter =
+    | Next -> Int
+
+impl Counter {
+    Next => 1
+}
+
+
+=== check-ebe5fa69
+// `hidden` is not `pub`: a selective import of it is rejected.
+import lib.{hidden}
+
+fn main() {
+    hidden()
+}
+
+
+--- lib
+fn hidden() -> Int {
+    1
+}
+
+pub fn shown() -> Int {
+    hidden()
+}
+
+
+=== check-f6b0c90d
+effect A =
+    | Get -> Int
+effect B =
+    | Get -> Int
+fn f(x) {
+    let n = x.Get
+    g(x)
+}
+fn g(y: A) -> Int { f(y) }
+
+
+=== checkers-6eb51d39
+, &[board.encode()])?)
+    }
+
+    /// `say`: `fn(String) -> ()`.
+    ///
+    /// Requests go to `host`, one at a time. When it fails a request, the execution is
+    /// cancelled there and its cleanup runs (its requests go to `host` too).
+    ///
+    /// # Errors
+    ///
+    /// [`rt::Error`] when the run fails, a request fails, or the result does not decode.
+    pub fn say<H: Terminal + ?Sized>(&self, host: &mut H, text: String) -> Result<(), rt::Error> {
+        let value = rt::run(&self.program, 
+
+=== checkers-9b61e094
+, vec![outcome.encode()]),
+        }
+    }
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {
+        let (owner, tag, fields) = rt::codec::union(value, 
+
+=== checkers-c71ea975
+, vec![])
+    }
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {
+        let (tag, fields) = rt::codec::error(value, 
+
+=== checkers-d031a505
+)?;
+        Ok(Self)
+    }
+}
+
+impl ::std::fmt::Display for GameOver {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        ::std::fmt::Display::fmt(&rt::Codec::encode(self), f)
+    }
+}
+
+impl ::std::error::Error for GameOver {}
+
+/// The error `IllegalMove(reason: String)` of module `checkers`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IllegalMove {
+    /// `reason`.
+    pub reason: String,
+}
+
+impl rt::Codec for IllegalMove {
+    fn encode(&self) -> rt::HostValue {
+        rt::codec::error_value(
+
+=== codec-902a99ad
+, &value))
+    }
+}
+
+impl<T: Codec> Codec for Box<T> {
+    fn encode(&self) -> HostValue {
+        (**self).encode()
+    }
+
+    fn decode(value: HostValue) -> Result<Self, DecodeError> {
+        T::decode(value).map(Box::new)
+    }
+}
+
+impl<T: Codec> Codec for Vec<T> {
+    fn encode(&self) -> HostValue {
+        HostValue::List(self.iter().map(Codec::encode).collect())
+    }
+
+    fn decode(value: HostValue) -> Result<Self, DecodeError> {
+        match value {
+            HostValue::List(items) => items
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| T::decode(v).map_err(|e| e.at(i.to_string())))
+                .collect(),
+            other => Err(DecodeError::new(
+
+=== codec-c4f52a48
+),
+        }
+    }
+
+    /// A canonical `Int`: optional `-`, digits without a leading zero, `;`.
+    fn int(&mut self) -> Result<Int, CodecError> {
+        let text = self.until_semicolon()?;
+        match Int::parse(text) {
+            Some(n) if n.to_string() == text => Ok(n),
+            _ => self.fail(
+
+=== codec-c793b324
+)?;
+        Ok(Self { tag, fields })
+    }
+}
+
+impl Codec for HostValue {
+    fn encode(&self) -> HostValue {
+        self.clone()
+    }
+
+    fn decode(value: HostValue) -> Result<Self, DecodeError> {
+        Ok(value)
+    }
+}
+
+impl Codec for () {
+    fn encode(&self) -> HostValue {
+        HostValue::Unit
+    }
+
+    fn decode(value: HostValue) -> Result<Self, DecodeError> {
+        match value {
+            HostValue::Unit => Ok(()),
+            other => Err(DecodeError::new(
+
+=== conditional-64158eba
+, &key))),
+                t => t,
+            };
+            self.scope.define(&name.name, alias, false);
+        }
+        true
+    }
+    pub(super) fn member_need(&mut self, owner: &str, effect: &str, args: &[Ty], span: Span) {
+        let mut vars = HashSet::new();
+        for a in args {
+            self.store.free_vars(a, &mut vars)
+        }
+        let keys: HashSet<_> =
+            vars.iter().filter_map(|v| self.members.rows.hidden.get(v).cloned()).collect();
+        // A nested match may mention binders from both arms in one
+        // instance. Retain that dependency on every participating fold.
+        for key in keys {
+            self.row_need(owner, &key, effect, Some(args), span);
+        }
+    }
+    pub(super) fn row_need(
+        &mut self,
+        owner: &str,
+        key: &str,
+        effect: &str,
+        args: Option<&[Ty]>,
+        span: Span,
+    ) {
+        let Some(&q) = self.members.rows.templates.get(owner) else { return };
+        let Some(c) = self.store.reqs.contract(q) else { return };
+        let Some(index) = c.folds.iter().position(|f| f.key == key) else { return };
+        if let Some(args) = args {
+            let repeated = c.folds[index].needs.iter().any(|(e, prior)| {
+                e == effect
+                    && prior.len() == args.len()
+                    && prior
+                        .iter()
+                        .zip(args)
+                        .all(|(a, b)| super::canonical::same(&self.store, a, b))
+            });
+            if !repeated {
+                self.store.reqs.contract_mut(q).folds[index]
+                    .needs
+                    .push((effect.into(), args.to_vec()));
+            }
+        } else {
+            self.store.reqs.contract_mut(q).folds[index].dispatch = true;
+        }
+        self.members.rows.deferred.insert((span.start, effect.into()));
+    }
+
+    // Solve independent folds after argument unification. Only lowering needs
+    // a concrete body. A still-open fold travels to the caller's row.
+    pub(super) fn row_call(&mut self, name: &str, span: Span, at: Span, q: ReqId) {
+        if !self.members.rows.contains(name) {
+            return;
+        }
+        if self.members.rows.current.is_some() {
+            self.members.rows.pending.push((name.to_owned(), span, at, q));
+        } else {
+            self.solve_member_call(name, span, at, q)
+        }
+    }
+    fn solve_member_call(&mut self, name: &str, span: Span, at: Span, q: ReqId) {
+        let Some(c) = self.store.reqs.contract(q) else { return };
+        let mut specialized = false;
+        for f in c.folds.clone() {
+            let actual = self.store.prune(&f.family);
+            let family = match actual {
+                Ty::Interface(n, _) if f.packed => n,
+                Ty::Union(n, _) if !f.packed => n,
+                Ty::Var(v) if self.store.rigid_of(&Ty::Var(v)).is_some() => {
+                    let Some(key) = self.register_row(v, f.packed, span) else {
+                        self.error(
+                            codes::PATTERN,
+                            
+
+=== conform-cfe343f4
+, [e]) => Some(vec![(Expect::Error(arg(1)), e)]),
+        _ => None,
+    }
+}
+
+/// The payload checks of `value` as a value of union `decl<args>`, through its
+/// spreads, or `None` if `value` is not one of its constructors; an error if it is
+/// one with the wrong number of fields.
+fn union_variant<'t, 'v>(
+    types: &Types,
+    decl: &ast::TypeDecl,
+    args: &[ast::Type],
+    value: &'v HostValue,
+) -> Result<Option<Next<'t, 'v>>, String> {
+    let HostValue::Variant { family, tag, fields } = value else { return Ok(None) };
+    let mut work = vec![(decl.clone(), args.to_vec(), 0usize)];
+    while let Some((decl, args, depth)) = work.pop() {
+        if depth > MAX_EXPANSION {
+            return Ok(None);
+        }
+        let TypeBody::Union(alts) = &decl.body else {
+            // An alias in a spread: expand it.
+            if let TypeBody::Alias(body) = &decl.body
+                && let TypeKind::Name { name, args: inner } =
+                    &substitute(body, &decl.params, &args).kind
+                && let Some(next) = types.decls.get(name.as_str())
+            {
+                work.push((next.clone(), inner.clone(), depth + 1));
+            }
+            continue;
+        };
+        for alt in alts {
+            match alt {
+                Alternative::Ctor { name, fields: declared, .. } => {
+                    if *family == Family::Named(decl.name.name.clone()) && name.name == *tag {
+                        if declared.len() != fields.len() {
+                            return Err(format!(
+                                
+
+=== contract-40ac78cd
+fn main() -> Int { missing }
+
+
+=== contract-9ad2a991
+effect Cell<K, V> = | Read(key: K) -> V
+fn read(k) { Cell.Read(k) }
+
+
+=== contract-b0f16df4
+type Shape = | Circle(r: Int) | Box(inner: Inner)
+type Inner = | Inner(Int)
+type Unused = | Unused
+error Bad(shape: Shape)
+effect Draw = | Paint(shape: Shape) -> Result<Int, Bad>
+fn draw() { Draw.Paint(Circle(1)) }
+
+
+=== contract-d400c15d
+fn main() -> Int { 1 }
+
+
+=== contract-f4638762
+fn pause() { Wait.Sleep(1) }
+
+
+=== coverage-1655fec8
+
+                        ));
+                    }
+                    if !out.iter().any(|x| x.key == h.key) {
+                        out.push(h.clone());
+                    }
+                    Ok(())
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for row in rows {
+            if let Some(h) = row.first() {
+                visit(h, &mut out)?;
+            }
+        }
+        if let Some(extra) = extra {
+            visit(extra, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    fn expand(rows: &[Vec<Norm>]) -> Vec<Vec<Norm>> {
+        let mut out = Vec::new();
+        for row in rows {
+            match row.first() {
+                Some(Norm::Or(alts)) => {
+                    let alts: Vec<Vec<Norm>> = alts
+                        .iter()
+                        .map(|a| {
+                            std::iter::once(a.clone()).chain(row[1..].iter().cloned()).collect()
+                        })
+                        .collect();
+                    out.extend(Self::expand(&alts));
+                }
+                _ => out.push(row.clone()),
+            }
+        }
+        out
+    }
+
+    fn specialize(rows: &[Vec<Norm>], c: &Head) -> Vec<Vec<Norm>> {
+        let mut out = Vec::new();
+        for row in Self::expand(rows) {
+            let Some((h, rest)) = row.split_first() else { continue };
+            match h {
+                Norm::Wild => {
+                    out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect())
+                }
+                Norm::Ctor(head, args) if covers(head, c) => {
+                    out.push(args.iter().cloned().chain(rest.iter().cloned()).collect());
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn defaults(rows: &[Vec<Norm>]) -> Vec<Vec<Norm>> {
+        Self::expand(rows)
+            .into_iter()
+            .filter_map(|row| match row.split_first() {
+                Some((Norm::Wild, rest)) => Some(rest.to_vec()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn rebuild(c: &Head, mut w: Vec<Norm>) -> Vec<Norm> {
+        let rest = w.split_off(c.arity.min(w.len()));
+        std::iter::once(Norm::Ctor(c.clone(), w)).chain(rest).collect()
+    }
+
+    /// A value vector `q` matches but no row does (usefulness), or `None`.
+    fn useful(
+        &self,
+        rows: &[Vec<Norm>],
+        q: &[Norm],
+        mode: Mode,
+    ) -> Result<Option<Vec<Norm>>, String> {
+        let Some((h, rest)) = q.split_first() else {
+            return Ok(rows.is_empty().then(Vec::new));
+        };
+        if let Norm::Or(alts) = h {
+            for alt in alts {
+                let q2: Vec<Norm> =
+                    std::iter::once(alt.clone()).chain(rest.iter().cloned()).collect();
+                if let Some(w) = self.useful(rows, &q2, mode)? {
+                    return Ok(Some(w));
+                }
+            }
+            return Ok(None);
+        }
+        let heads = self.heads(rows, Some(h))?;
+        if let Norm::Ctor(c, _) = h
+            && let Some(split) = split_ints(c, &heads)
+        {
+            // An `Int` case the rows cover only in part: try each piece (spec §2.3.7).
+            let q2: Vec<Norm> = std::iter::once(split).chain(rest.iter().cloned()).collect();
+            return self.useful(rows, &q2, mode);
+        }
+        if let Norm::Ctor(c, args) = h {
+            let q2: Vec<Norm> = args.iter().cloned().chain(rest.iter().cloned()).collect();
+            let w = self.useful(&Self::specialize(rows, c), &q2, mode)?;
+            return Ok(w.map(|w| Self::rebuild(c, w)));
+        }
+        let sig = heads.first().and_then(|first| self.signature(&first.family, mode, &heads));
+        if let Some(sig) = &sig
+            && sig.iter().all(|c| heads.iter().any(|x| covers(x, c)))
+        {
+            for c in sig {
+                let q2: Vec<Norm> =
+                    wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect();
+                if let Some(w) = self.useful(&Self::specialize(rows, c), &q2, mode)? {
+                    return Ok(Some(Self::rebuild(c, w)));
+                }
+            }
+            return Ok(None);
+        }
+        let Some(w) = self.useful(&Self::defaults(rows), rest, mode)? else { return Ok(None) };
+        let missing =
+            sig.and_then(|sig| sig.into_iter().find(|c| !heads.iter().any(|x| covers(x, c))));
+        let first = match missing {
+            Some(m) => {
+                let args = wilds(m.arity);
+                Norm::Ctor(m, args)
+            }
+            None => Norm::Wild,
+        };
+        Ok(Some(std::iter::once(first).chain(w).collect()))
+    }
+}
+
+/// For an `Int` case `c` that the `heads` of a column split, the or-pattern of its
+/// pieces; `None` when each head covers all of `c` or none of it.
+fn split_ints(c: &Head, heads: &[Head]) -> Option<Norm> {
+    let whole = c.ints.as_ref()?;
+    let cuts: Vec<IntInterval> = heads.iter().filter_map(|h| h.ints.clone()).collect();
+    let pieces = split_intervals(Some(whole), &cuts);
+    if pieces.len() == 1 && pieces[0] == *whole {
+        return None;
+    }
+    Some(Norm::Or(
+        pieces.iter().map(|(a, b)| Norm::Ctor(Head::ints(&c.family, a, b), Vec::new())).collect(),
+    ))
+}
+
+fn format_norm(p: &Norm) -> String {
+    match p {
+        Norm::Wild => 
+
+=== coverage-30c4983b
+)
+            )
+        }
+    }
+}
+
+/// The alternatives of a pattern with aliases removed, flattening nested or-patterns.
+pub(crate) fn top_alternatives(p: &Pattern) -> Vec<&Pattern> {
+    match &p.kind {
+        PatternKind::Alias { pattern, .. } => top_alternatives(pattern),
+        PatternKind::Or(alts) => alts.iter().flat_map(top_alternatives).collect(),
+        _ => vec![p],
+    }
+}
+
+struct Coverage<'a> {
+    /// The fixed-width types of integer patterns, by pattern span.
+    widths: &'a Widths,
+    ctors: &'a Constructors,
+}
+
+impl Coverage<'_> {
+    fn info(&self, name: &str) -> Option<&CtorInfo> {
+        self.ctors.iter().find(|(n, _)| n == name).map(|(_, i)| i)
+    }
+
+    /// The type an integer pattern matches, as a coverage family.
+    fn int_family(&self, p: &Pattern) -> &'static str {
+        self.widths.get(&p.span).map_or(
+
+=== coverage-3b30794a
+).into(),
+            arity: named.len(),
+            ints: None,
+        };
+        Norm::Ctor(head, named.into_iter().map(|(_, n)| n).collect())
+    }
+
+    /// The complete list of cases of a family, or `None` when open or infinite.
+    fn signature(&self, family: &str, mode: Mode, written: &[Head]) -> Option<Vec<Head>> {
+        if family == 
+
+=== coverage-6115845f
+');
+    out
+}
+
+fn literal_label(lit: &Literal) -> (String, &'static str) {
+    match lit {
+        Literal::Int(i) => (i.to_string(), 
+
+=== coverage-66431831
+, |t| t.name())
+    }
+
+    fn normalize(&self, p: &Pattern) -> Norm {
+        match &p.kind {
+            PatternKind::Wild | PatternKind::Bind(_) => Norm::Wild,
+            // Aliases do not change what a pattern matches.
+            PatternKind::Alias { pattern, .. } => self.normalize(pattern),
+            PatternKind::Or(alts) => Norm::Or(alts.iter().map(|a| self.normalize(a)).collect()),
+            PatternKind::Lit(Literal::Int(n)) => {
+                Norm::Ctor(Head::ints(self.int_family(p), n, n), Vec::new())
+            }
+            PatternKind::Range { start, end } => {
+                Norm::Ctor(Head::ints(self.int_family(p), start, end), Vec::new())
+            }
+            PatternKind::Lit(lit) => {
+                let (label, family) = literal_label(lit);
+                let head =
+                    Head { family: family.into(), key: label.clone(), label, arity: 0, ints: None };
+                Norm::Ctor(head, Vec::new())
+            }
+            PatternKind::Tuple(items) if items.is_empty() => {
+                let head = Head {
+                    family: 
+
+=== coverage-77baeec9
+), |i| i.family.clone()),
+                    key: name.to_owned(),
+                    label: name.to_owned(),
+                    arity: info.map_or(args.len(), |i| i.arity),
+                    ints: None,
+                };
+                Norm::Ctor(head, args.iter().map(|a| self.normalize(a)).collect())
+            }
+        }
+    }
+
+    /// A record pattern: a wildcard when every field pattern is irrefutable, else one
+    /// constructor per set of named fields, its fields in name order (§2.3.2).
+    fn record(&self, fields: &[FieldPattern]) -> Norm {
+        let mut named: Vec<(&str, Norm)> = fields
+            .iter()
+            .map(|f| {
+                (f.name.name.as_str(), f.pattern.as_ref().map_or(Norm::Wild, |p| self.normalize(p)))
+            })
+            .collect();
+        if named.iter().all(|(_, n)| matches!(n, Norm::Wild)) {
+            return Norm::Wild;
+        }
+        named.sort_by(|a, b| a.0.cmp(b.0));
+        let names: Vec<&str> = named.iter().map(|(n, _)| *n).collect();
+        let head = Head {
+            family: RECORD_FAMILY.into(),
+            key: format!(
+
+=== coverage-7d695160
+).into(),
+                        |i| if i.union { UNION_FAMILY.into() } else { family_key(&i.family) },
+                    ),
+                    key: name.into(),
+                    label: name.into(),
+                    arity: info.map_or(args.len(), |i| i.arity),
+                    ints: None,
+                };
+                Norm::Ctor(head, args.iter().map(|a| self.normalize(a)).collect())
+            }
+        }
+    }
+
+    /// A record pattern: a wildcard when every field pattern is irrefutable, else one
+    /// constructor per set of named fields, its fields in name order (§2.3.2).
+    fn record(&self, fields: &[FieldPattern]) -> Norm {
+        let mut named: Vec<(&str, Norm)> = fields
+            .iter()
+            .map(|f| {
+                (f.name.name.as_str(), f.pattern.as_ref().map_or(Norm::Wild, |p| self.normalize(p)))
+            })
+            .collect();
+        if named.iter().all(|(_, n)| matches!(n, Norm::Wild)) {
+            return Norm::Wild;
+        }
+        named.sort_by(|a, b| a.0.cmp(b.0));
+        let names: Vec<&str> = named.iter().map(|(n, _)| *n).collect();
+        let head = Head {
+            family: RECORD_FAMILY.into(),
+            key: format!(
+
+=== coverage-808bf6ef
+
+                        ));
+                    }
+                    if !out.iter().any(|x| x.key == h.key) {
+                        out.push(h.clone());
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Rows with or-patterns in the first column split into one row per alternative.
+    fn expand(rows: &[Row]) -> Vec<Row> {
+        let mut out = Vec::new();
+        for row in rows {
+            let Some(Norm::Or(_)) = row.first() else {
+                out.push(row.clone());
+                continue;
+            };
+            let mut stack = vec![row.clone()];
+            while let Some(mut r) = stack.pop() {
+                match r.first_mut() {
+                    Some(Norm::Or(alts)) => {
+                        let alts = std::mem::take(alts);
+                        for alt in alts.into_iter().rev() {
+                            let mut next = r.clone();
+                            next[0] = alt;
+                            stack.push(next);
+                        }
+                    }
+                    _ => out.push(std::mem::take(&mut r)),
+                }
+            }
+        }
+        out
+    }
+
+    fn specialize(rows: &[Row], c: &Head) -> Vec<Row> {
+        let mut out = Vec::new();
+        for row in Self::expand(rows) {
+            let Some((h, rest)) = row.split_first() else { continue };
+            match h {
+                Norm::Wild => {
+                    out.push(wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect());
+                }
+                Norm::Ctor(head, args) if covers(head, c) => {
+                    out.push(args.iter().cloned().chain(rest.iter().cloned()).collect());
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn defaults(rows: &[Row]) -> Vec<Row> {
+        Self::expand(rows)
+            .into_iter()
+            .filter_map(|row| match row.split_first() {
+                Some((Norm::Wild, rest)) => Some(rest.to_vec()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn rebuild(c: &Head, mut w: Vec<Norm>) -> Vec<Norm> {
+        let rest = w.split_off(c.arity.min(w.len()));
+        std::iter::once(Norm::Ctor(c.clone(), w)).chain(rest).collect()
+    }
+
+    /// A value vector `q` matches but no row does (usefulness), or `None`.
+    fn useful(&self, rows: &[Row], q: Vec<Norm>, mode: Mode) -> Result<Option<Vec<Norm>>, String> {
+        let mut stack: Vec<Frame> = Vec::new();
+        let mut call: Option<(Rc<[Row]>, Vec<Norm>)> = Some((rows.into(), q));
+        let mut ret: Option<Option<Vec<Norm>>> = None;
+        loop {
+            if let Some((rows, q)) = call.take() {
+                let Some((h, rest)) = q.split_first() else {
+                    ret = Some(rows.is_empty().then(Vec::new));
+                    continue;
+                };
+                let rest = rest.to_vec();
+                if let Norm::Or(alts) = h {
+                    let Some(first) = alts.first() else {
+                        ret = Some(None);
+                        continue;
+                    };
+                    let q2 = std::iter::once(first.clone()).chain(rest.iter().cloned()).collect();
+                    call = Some((Rc::clone(&rows), q2));
+                    stack.push(Frame::Alts { rows, alts: alts.clone(), rest, next: 1 });
+                    continue;
+                }
+                let heads = Self::heads(&rows, Some(h))?;
+                if let Norm::Ctor(c, _) = h
+                    && let Some(split) = split_ints(c, &heads)
+                {
+                    // An `Int` case the rows cover only in part: try each piece (§2.3.7).
+                    call = Some((rows, std::iter::once(split).chain(rest).collect()));
+                    continue;
+                }
+                if let Norm::Ctor(c, args) = h {
+                    let q2 = args.iter().cloned().chain(rest).collect();
+                    call = Some((Self::specialize(&rows, c).into(), q2));
+                    stack.push(Frame::Rebuild(c.clone()));
+                    continue;
+                }
+                let sig =
+                    heads.first().and_then(|first| self.signature(&first.family, mode, &heads));
+                if let Some(sig) = &sig
+                    && sig.iter().all(|c| heads.iter().any(|x| covers(x, c)))
+                {
+                    let Some(c) = sig.first() else {
+                        ret = Some(None);
+                        continue;
+                    };
+                    let q2 = wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect();
+                    call = Some((Self::specialize(&rows, c).into(), q2));
+                    stack.push(Frame::Sig { rows, sig: sig.clone(), rest, next: 1 });
+                    continue;
+                }
+                let missing = sig
+                    .and_then(|sig| sig.into_iter().find(|c| !heads.iter().any(|x| covers(x, c))));
+                let first = match missing {
+                    Some(m) => {
+                        let args = wilds(m.arity);
+                        Norm::Ctor(m, args)
+                    }
+                    None => Norm::Wild,
+                };
+                call = Some((Self::defaults(&rows).into(), rest));
+                stack.push(Frame::Prepend(first));
+                continue;
+            }
+            let result = ret.take().unwrap_or(None);
+            match stack.pop() {
+                None => return Ok(result),
+                Some(Frame::Rebuild(c)) => ret = Some(result.map(|w| Self::rebuild(&c, w))),
+                Some(Frame::Prepend(first)) => {
+                    ret = Some(result.map(|w| std::iter::once(first).chain(w).collect()));
+                }
+                Some(Frame::Alts { rows, alts, rest, next }) => {
+                    if result.is_some() || next == alts.len() {
+                        ret = Some(result);
+                    } else {
+                        let q2 = std::iter::once(alts[next].clone())
+                            .chain(rest.iter().cloned())
+                            .collect();
+                        call = Some((Rc::clone(&rows), q2));
+                        stack.push(Frame::Alts { rows, alts, rest, next: next + 1 });
+                    }
+                }
+                Some(Frame::Sig { rows, sig, rest, next }) => {
+                    if let Some(w) = result {
+                        ret = Some(Some(Self::rebuild(&sig[next - 1], w)));
+                    } else if next == sig.len() {
+                        ret = Some(None);
+                    } else {
+                        let c = &sig[next];
+                        let q2 = wilds(c.arity).into_iter().chain(rest.iter().cloned()).collect();
+                        call = Some((Self::specialize(&rows, c).into(), q2));
+                        stack.push(Frame::Sig { rows, sig, rest, next: next + 1 });
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn format_norm(p: &Norm) -> String {
+    match p {
+        Norm::Wild => 
+
+=== coverage-858fa24f
+) {
+            return Some(written.iter().take(1).cloned().collect());
+        }
+        if written.first().is_some_and(|h| h.ints.is_some())
+            && let fixed = FixedInt::named(family)
+            && (fixed.is_some() || mode.assume_literals_complete)
+        {
+            // Assumed complete over what is written: the pieces of its union. A
+            // fixed-width type is complete over its values (§2.3.7).
+            let limits = fixed.filter(|_| !mode.assume_literals_complete).map(FixedInt::limits);
+            let written: Vec<IntInterval> = written.iter().filter_map(|h| h.ints.clone()).collect();
+            let pieces = split_intervals(limits.as_ref(), &written);
+            return Some(pieces.iter().map(|(a, b)| Head::ints(family, a, b)).collect());
+        }
+        if family == ERROR_FAMILY || family == UNION_FAMILY || is_infinite(family) {
+            let assume = if is_infinite(family) {
+                mode.assume_literals_complete
+            } else {
+                mode.assume_open_complete
+            };
+            return assume.then(|| written.to_vec());
+        }
+        Some(
+            self.ctors
+                .iter()
+                .enumerate()
+                .filter(|(i, (name, info))| {
+                    *family_key(&info.family) == *family
+                        && !self.ctors[i + 1..].iter().any(|(n, _)| n == name)
+                })
+                .map(|(_, (name, info))| Head {
+                    family: family.into(),
+                    key: name.clone(),
+                    label: name.clone(),
+                    arity: info.arity,
+                    ints: None,
+                })
+                .collect(),
+        )
+    }
+
+    /// The constructors heading the first column, checking they share one family.
+    fn heads(rows: &[Row], extra: Option<&Norm>) -> Result<Vec<Head>, String> {
+        let mut out: Vec<Head> = Vec::new();
+        // Visit in order: rows first, then `extra`, or-alternatives left to right.
+        let mut pending: Vec<&Norm> = rows.iter().filter_map(|r| r.first()).chain(extra).collect();
+        pending.reverse();
+        while let Some(p) = pending.pop() {
+            match p {
+                Norm::Wild => {}
+                Norm::Or(alts) => pending.extend(alts.iter().rev()),
+                Norm::Ctor(h, _) => {
+                    if let Some(other) = out.first()
+                        && other.family != h.family
+                    {
+                        let a = if other.label.is_empty() { 
+
+=== coverage-8ffb0246
+),
+            arity: named.len(),
+            ints: None,
+        };
+        Norm::Ctor(head, named.into_iter().map(|(_, n)| n).collect())
+    }
+
+    /// The complete list of cases of a family, or `None` when open or infinite.
+    fn signature(&self, family: &str, mode: Mode, written: &[Head]) -> Option<Vec<Head>> {
+        if family == 
+
+=== coverage-b47a3266
+) {
+            return Some(written.iter().take(1).cloned().collect());
+        }
+        if written.first().is_some_and(|h| h.ints.is_some())
+            && let fixed = FixedInt::named(family)
+            && (fixed.is_some() || mode.assume_literals_complete)
+        {
+            // Assumed complete over what is written: the pieces of its union. A
+            // fixed-width type is complete over its values (§2.3.7).
+            let limits = fixed.filter(|_| !mode.assume_literals_complete).map(FixedInt::limits);
+            let written: Vec<IntInterval> = written.iter().filter_map(|h| h.ints.clone()).collect();
+            let pieces = split_intervals(limits.as_ref(), &written);
+            return Some(pieces.iter().map(|(a, b)| Head::ints(family, a, b)).collect());
+        }
+        if family == ERROR_FAMILY || is_infinite(family) {
+            let assume = if is_infinite(family) {
+                mode.assume_literals_complete
+            } else {
+                mode.assume_open_complete
+            };
+            return assume.then(|| written.to_vec());
+        }
+        Some(
+            self.ctors
+                .iter()
+                .filter(|(_, i)| i.family == family)
+                .map(|(k, i)| Head {
+                    family: family.into(),
+                    key: k.clone(),
+                    label: k.clone(),
+                    arity: i.arity,
+                    ints: None,
+                })
+                .collect(),
+        )
+    }
+
+    /// The constructors heading the first column, checking they share one family.
+    fn heads(&self, rows: &[Vec<Norm>], extra: Option<&Norm>) -> Result<Vec<Head>, String> {
+        fn visit(p: &Norm, out: &mut Vec<Head>) -> Result<(), String> {
+            match p {
+                Norm::Wild => Ok(()),
+                Norm::Or(alts) => alts.iter().try_for_each(|a| visit(a, out)),
+                Norm::Ctor(h, _) => {
+                    if let Some(other) = out.first()
+                        && other.family != h.family
+                    {
+                        let a = if other.label.is_empty() { 
+
+=== coverage-c30554a0
+, |t| t.name())
+    }
+
+    fn normalize(&self, p: &Pattern) -> Norm {
+        match &p.kind {
+            PatternKind::Wild | PatternKind::Bind(_) => Norm::Wild,
+            // Aliases do not change what a pattern matches.
+            PatternKind::Alias { pattern, .. } => self.normalize(pattern),
+            PatternKind::Or(alts) => Norm::Or(alts.iter().map(|a| self.normalize(a)).collect()),
+            PatternKind::Lit(Literal::Int(n)) => {
+                Norm::Ctor(Head::ints(self.int_family(p), n, n), Vec::new())
+            }
+            PatternKind::Range { start, end } => {
+                Norm::Ctor(Head::ints(self.int_family(p), start, end), Vec::new())
+            }
+            PatternKind::Lit(lit) => {
+                let (label, family) = literal_label(lit);
+                let label: Rc<str> = label.into();
+                let head =
+                    Head { family: family.into(), key: label.clone(), label, arity: 0, ints: None };
+                Norm::Ctor(head, Vec::new())
+            }
+            PatternKind::Tuple(items) if items.is_empty() => {
+                let head = Head {
+                    family: 
+
+=== coverage-c32ad9ea
+)
+        ),
+    }
+}
+
+struct Coverage<'a> {
+    /// The fixed-width types of integer patterns, by pattern span.
+    widths: &'a Widths,
+    /// Constructors in declaration order, a later entry hiding an earlier one.
+    ctors: &'a [(Name, CtorInfo)],
+}
+
+/// A pending step of the usefulness search: what to do with a sub-result.
+enum Frame {
+    /// Trying the alternatives of an or-pattern in `q`'s first column.
+    Alts { rows: Rc<[Row]>, alts: Vec<Norm>, rest: Vec<Norm>, next: usize },
+    /// Trying each constructor of a complete signature under a wildcard.
+    Sig { rows: Rc<[Row]>, sig: Vec<Head>, rest: Vec<Norm>, next: usize },
+    /// Put a constructor back around the first `arity` columns of the witness.
+    Rebuild(Head),
+    /// Put this pattern in front of the witness.
+    Prepend(Norm),
+}
+
+impl Coverage<'_> {
+    fn info(&self, name: &str) -> Option<&CtorInfo> {
+        self.ctors.iter().rev().find(|(n, _)| &**n == name).map(|(_, i)| i)
+    }
+
+    /// The type an integer pattern matches, as a coverage family.
+    fn int_family(&self, p: &Pattern) -> &'static str {
+        self.widths.get(&p.span).map_or(
+
+=== doc-f68df9ca
+effect Ask =
+    | Name(prompt: String) -> String
+
+fn main() -> String requires Ask {
+    Ask.Name("who?")
+}
+
+
+=== durability-b4fcb7e6
+effect Hook =
+    | Get(n: Int) -> Int
+
+fn main(n: Int) -> Int requires Hook {
+    Hook.Get(n)
+}
+
+
+=== durability-fb91327f
+effect Tick =
+    | Next(label: String) -> Int
+
+fn one() -> Int requires Tick {
+    Tick.Next("x")
+}
+
+fn main() -> Int requires Tick {
+    mut total = 0
+    mut tries = 0
+    while (total < 3) {
+        total = total + one()
+        tries += 1
+    }
+    tries
+}
+
+
+=== expr-4b1e4d25
+, t, &list);
+                item
+            }),
+        }
+    }
+
+    /// `break` or `break value`: leaves the innermost loop of this function.
+    fn break_(&mut self, value: Option<&Expr>, span: Span) -> Ty {
+        let typed = value.map(|v| (self.expr(v), v.anchor()));
+        let Some(ctx) = self.loops.last() else {
+            self.error(codes::CONTROL, 
+
+=== expr-666e3fc5
+ => {
+                let mut at = args.first();
+                while let Some(p) = at {
+                    at = match &p.kind {
+                        PatternKind::Bind(n) => {
+                            out.push(n.name.clone());
+                            None
+                        }
+                        PatternKind::Alias { pattern, name, .. } => {
+                            if self.error_names(pattern).is_none() {
+                                out.push(name.name.clone());
+                            }
+                            Some(pattern)
+                        }
+                        _ => None,
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `if guard` on an arm (provisional: audit decision P1, §2.3.4): a pure, infallible
+    /// `Bool`. It requires nothing (a bounded empty requirement row) and may not fail.
+    fn guard(&mut self, guard: &Expr) {
+        let origin = Origin { span: guard.span, owner: 
+
+=== expr-6c8af6d5
+)
+    }
+
+    /// Project a constructor hint through a callee's explicit E<M> requirement.
+    /// Never bind M here: the ordinary argument and evidence checks still decide
+    /// whether the call is valid. In particular, do not pick a family by case name.
+    fn requirement_hint(&self, param: &mut Ty, needs: &super::canonical::Tracked) {
+        let mut slot = match param {
+            Ty::Fn(_, result, _) => result.as_mut(),
+            other => other,
+        };
+        if let Ty::Option(inner) = slot {
+            slot = inner;
+        }
+        let Ty::Var(id) = self.store.prune(slot) else { return };
+        let mut family = None;
+        for (effect, args) in needs {
+            for (index, arg) in args.iter().enumerate() {
+                if !matches!(self.store.prune(arg), Ty::Var(v) if v == id) {
+                    continue;
+                }
+                if self.site_env.withs.iter().any(|w| w.effect == *effect) {
+                    return;
+                }
+                for (_, written) in self.effect_args_here.iter().filter(|(e, _)| e == effect) {
+                    let Some(candidate) = written.get(index) else { return };
+                    if family
+                        .is_some_and(|prev| !super::canonical::same(&self.store, prev, candidate))
+                    {
+                        return;
+                    }
+                    family = Some(candidate);
+                }
+            }
+        }
+        if let Some(t) = family.map(|t| self.store.prune(t))
+            && matches!(t, Ty::Union(..) | Ty::Option(_) | Ty::Result(..))
+        {
+            *slot = t;
+        }
+    }
+
+    fn call(
+        &mut self,
+        callee: &Expr,
+        args: &[Arg],
+        at: Span,
+        capture: bool,
+        hint: Option<Ty>,
+    ) -> Ty {
+        if self.is_prelude_err(callee) {
+            return self.err(args, at);
+        }
+        if self.is_effect_perform(callee) {
+            return self.effect_perform(args, at);
+        }
+        if let Some(t) = self.conversion(callee, args, at) {
+            return t;
+        }
+        match self.task_member(callee) {
+            Some(
+
+=== generate-3e1dec6b
+effect E = Go -> Int
+fn open_record(r: { a: Int, ..R }) -> Int requires E { r.a + E.Go }
+
+
+=== generate-c9db50fd
+, &ledger)]);
+}
+
+#[test]
+fn checkers_bindings_are_recorded() {
+    let checkers = read(
+
+=== host-020d331d
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    mut items = 0
+    for label in ["a", "b", "c"] {
+        let f = fn { label }
+        let g = fn { f() }
+        Log.Ev(g())
+        items += 1
+    }
+    items
+}
+
+
+=== host-29c2d5c2
+// Explicit state operations under two independently installed counters.
+effect Counter = Next -> Int
+
+impl counter() for Counter {
+    mut count = 0
+    Next => {
+        count += 1
+        count
+    }
+}
+
+fn main() requires {} {
+    ({
+        let alias = b
+        (a.Next, alias.Next, b.Next)
+    } given counter as b) given counter as a
+}
+
+
+=== host-37b3fd62
+error ModelError(reason: String)
+error PublishError(reason: String)
+
+effect Model =
+    | Draft(topic: String) -> Result<String, ModelError>
+
+effect Approval =
+    | Wait(text: String) -> Bool
+
+effect Reports =
+    | Publish(text: String) -> Result<String, PublishError>
+
+fn publish_report(topic: String)
+    -> Result<String?, ModelError | PublishError> requires { Model, Approval, Reports }
+{
+    let text = Model.Draft(topic)!
+    Approval.Wait(text) ? {
+        let url = Reports.Publish(text)!
+        Some(url)
+
+    } ?? {
+        None
+    }
+}
+
+// §10.1–10.3, 12.1, audit D2–D5 (P5): record the answers up to Approval.Wait,
+// discard the execution and replay with the journal. Expected:
+// - D2: no second Model.Draft dispatch; the replay suspends at the same
+//   Approval.Wait with the same stable op_id (run, task path, sequence);
+// - D3: two requests from one source line get distinct, deterministic op_ids;
+// - D4: replaying against a changed program or a changed request argument stops
+//   with a mismatch before dispatching;
+// - D5: a journal round-trip of Ok(Err(ModelError("x"))) keeps both layers and
+//   the nominal identity.
+// Needs start_with_journal(entry, args, journal) and op_id in requests.
+
+
+=== host-3c905755
+// §9.5, 12.24: if the receive wins the timer cannot wake the choice again; if the
+// timer wins nothing is consumed. Needs a Wait provider, logical time and a
+// host event-order protocol; none exists in telos-conformance/1.
+// Provisional host provider (host checks): the choice issues Wait.Receive("inbox")
+// then Wait.Sleep(5) from task 0, in list order; the host owns the clock and the
+// message source and answers the alternative that happens first. The other is
+// withdrawn by the runtime and refused if answered later.
+type Next =
+    | Received(String)
+    | TimedOut
+
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })
+    Effect<Wait>.Choose([timeout, message])
+}
+
+fn main() requires Wait {
+    Effect.perform(next(Effect<Wait>.Receive("inbox")))
+}
+
+
+=== host-3d61cf10
+// §9 rule 4, §9.1, audit R12: child `a` fails with Boom while `b` waits on the
+// host. Expected: b's pending Log.Ev("b") request is cancelled by the runtime
+// (not by the host), b's cleanup runs, then main returns Err(Boom).
+// Needs a host protocol for runtime-initiated cancellation of a request.
+effect Log =
+    | Ev(label: String) -> Unit
+
+error Boom
+
+fn main() requires Log {
+    Task.scope(fn {
+        let b = Task.Fork(fn { Log.Ev("b") })
+        let a = Task.Fork(fn { 1 })
+        (a.Join!, b.Join)
+    })!
+}
+
+
+=== host-78fa5f11
+// §4.2, §6.2: File.open is a host/standard-library capability defined
+// with the cleanup primitive. Expected with a host file system holding
+// "/tmp/telos-file-open-6225-2/dashboard.log": the file opens, both writes happen, it closes exactly once
+// after the body and before file_logger returns; opening failure skips the body.
+// The File capability and its host protocol are not specified; the provisional
+// ones are in crates/telos-syntax/src/library.rs. §6b's example installs an inline
+// `impl Logger { ... }` expression; `to_file` is the
+// same implementation, named.
+effect Logger =
+    | Info(message: String) -> Unit
+
+impl to_file(file: OpenFile) for Logger {
+    Info(message) => file.Write(message)
+}
+
+fn file_logger(path: String, body) {
+    File.open(path, fn(file) {
+        body() given to_file(file)
+    })!
+}
+
+fn main() {
+    file_logger("/tmp/telos-file-open-6225-2/dashboard.log", fn {
+        Logger.Info("one")
+        Logger.Info("two")
+    })
+}
+
+
+=== host-80de0f01
+// audit R9: the release suspends on Log.Ev("rel") and the host cancels the run
+// at that point. Expected: the release is masked from cancellation, completes
+// once, and the run then reports cancellation.
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    bracket(fn { Log.Ev("acq") }, fn(_) { () }, fn(_) { Log.Ev("use") })
+}
+
+
+=== host-88ef6930
+// 12a/§2.5 Budgets, audit C16: exhausting the stack is a host execution-limit
+// outcome (not a panic, a JS RangeError, or a catchable Err). telos-conformance/1
+// has no limit-exceeded outcome; the host protocol must add one.
+// `guarded` (audit P4): a limit is an exit like any other but worker loss, so the
+// open scope releases exactly once (Log.Ev("acq"), then Log.Ev("rel")) before the
+// run ends with the limit outcome; the release does not turn it into a value.
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn deep(n: Int) -> Int {
+    n == 0 ? { 0 } ?? { 1 + deep(n - 1) }
+}
+
+fn main() {
+    deep(10)
+}
+
+fn guarded() requires Log {
+    bracket(fn { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { deep(1000000000) })
+}
+
+
+=== host-8fec5572
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn bracket(acquire, release, body) {
+    let r = acquire()
+    body(r)
+    release(r)
+}
+
+fn main() requires Log {
+    bracket(fn { Log.Ev("acq") }, fn(r) { Log.Ev("rel") }, fn(r) { Log.Ev("use") })
+}
+
+
+=== host-a3452b31
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn bracket(acquire, release, body) {
+    let r = acquire()
+    body(r)
+    release(r)
+    release(r)
+}
+
+fn main() requires Log {
+    bracket(fn { Log.Ev("acq") }, fn(r) { Log.Ev("rel") }, fn(r) { Log.Ev("use") })
+}
+
+
+=== host-a40ee7cf
+// §4.2, §6.2: File.open is a host/standard-library capability defined
+// with the cleanup primitive. Expected with a host file system holding
+// "../dashboard.log": the file opens, both writes happen, it closes exactly once
+// after the body and before file_logger returns; opening failure skips the body.
+// The File capability and its host protocol are not specified; the provisional
+// ones are in crates/telos-syntax/src/library.rs. §6b's example installs an inline
+// `impl Logger { ... }` expression; `to_file` is the
+// same implementation, named.
+effect Logger =
+    | Info(message: String) -> Unit
+
+impl to_file(file: OpenFile) for Logger {
+    Info(message) => file.Write(message)
+}
+
+fn file_logger(path: String, body) {
+    File.open(path, fn(file) {
+        body() given to_file(file)
+    })!
+}
+
+fn main() {
+    file_logger("../dashboard.log", fn {
+        Logger.Info("one")
+        Logger.Info("two")
+    })
+}
+
+
+=== host-c33746cf
+// §9.3 (Proposed reference scheduler): two children that each issue a host
+// request are both suspended at once. Expected: requests Log.Ev("a") then
+// Log.Ev("b") in fork order; answering in either order yields ((), ()).
+// telos-conformance/1 has one pending request per execution, so the host
+// protocol must expose several outstanding requests (with task identity).
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("b") })
+        let b = Task.Fork(fn { Log.Ev("b") })
+        (a.Join, b.Join)
+    })!
+}
+
+
+=== host-d5f28b45
+// audit R8, §9.1: the body fails with First and the release fails with Second.
+// Expected: main's primary failure is Err(First); Second is kept as a secondary
+// cause in the host exit report (primary selection is still open in §13.4).
+// Needs an exit-report form in the host protocol.
+effect Log =
+    | Ev(label: String) -> Unit
+
+error First
+error Second
+
+fn main() requires Log {
+    bracket(fn { Log.Ev("acq") }, fn(_) { () }, fn(_) { First })!
+}
+
+
+=== host-df056a65
+// §9.3 (Proposed reference scheduler): two children that each issue a host
+// request are both suspended at once. Expected: requests Log.Ev("a") then
+// Log.Ev("b") in fork order; answering in either order yields ((), ()).
+// telos-conformance/1 has one pending request per execution, so the host
+// protocol must expose several outstanding requests (with task identity).
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        let b = Task.Fork(fn { Log.Ev("a") })
+        (a.Join, b.Join)
+    })!
+}
+
+
+=== host-e18ebc5d
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn bracket(acquire, release, body) {
+    let r = acquire()
+    release(r)
+    body(r)
+}
+
+fn main() requires Log {
+    bracket(fn { Log.Ev("acq") }, fn(r) { Log.Ev("rel") }, fn(r) { Log.Ev("use") })
+}
+
+
+=== host-f167dc4e
+// §9.3 (Proposed reference scheduler): two children that each issue a host
+// request are both suspended at once. Expected: requests Log.Ev("a") then
+// Log.Ev("b") in fork order; answering in either order yields ((), ()).
+// telos-conformance/1 has one pending request per execution, so the host
+// protocol must expose several outstanding requests (with task identity).
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        let b = Task.Fork(fn { Log.Ev("b") })
+        (a.Join, 1)
+    })!
+}
+
+
+=== inventory-273e1838
+ => dispatch_reader::<A, B, H>(host, request),
+                _ => Err(rt::RequestFailure::Unhandled),
+            }
+        })?;
+        rt::result(value)
+    }
+
+    /// `restock`: `fn(String, Int) -> Result<Int, Missing>`.
+    ///
+    /// Requests go to `host`, one at a time. When it fails a request, the execution is
+    /// cancelled there and its cleanup runs (its requests go to `host` too).
+    ///
+    /// # Errors
+    ///
+    /// [`rt::Error`] when the run fails, a request fails, or the result does not decode.
+    pub fn restock<H: Store<String, rt::Int> + Log + ?Sized>(&self, host: &mut H, sku: Sku, quantity: rt::Int) -> Result<Result<rt::Int, Missing>, rt::Error> {
+        let value = rt::run(&self.program, 
+
+=== inventory-6b8456f9
+, vec![self.by.encode()])
+    }
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {
+        let (tag, fields) = rt::codec::error(value, 
+
+=== inventory-c1ed292e
+).map(Self)
+    }
+}
+
+/// The union `Line` of module `main`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Line<T> {
+    /// `Line(sku: Sku, quantity: Int, note: T)`.
+    Line {
+        /// `sku`.
+        sku: Sku,
+        /// `quantity`.
+        quantity: rt::Int,
+        /// `note`.
+        note: T,
+    },
+    /// `Void`.
+    Void,
+}
+
+impl<T: rt::Codec> rt::Codec for Line<T> {
+    fn encode(&self) -> rt::HostValue {
+        match self {
+            Self::Line { sku, quantity, note } => rt::codec::union_value(
+
+=== iteration-d618639f
+
+effect Mail =
+    | Receive(box: String) -> String?
+
+type Inbox = | Inbox(String)
+
+impl Iterate<Inbox, String, Unit> requires Mail {
+    Start(_) => ()
+    Next(Inbox(box), _) => match Mail.Receive(box) {
+        Some(message) => (message, ())
+        None => None
+    }
+}
+
+fn joined(box: String) -> String requires Mail {
+    mut out = ""
+    for message in Inbox(box) {
+        out = "{out}{message};"
+    }
+    out
+}
+
+
+=== js_positions-355d84db
+ \`.
+fn unquote(quoted: &str) -> String {
+    let inner = quoted.strip_prefix('
+
+=== js_positions-c5c2e3c5
+),
+        });
+    }
+    out
+}
+
+#[test]
+fn positions_match_the_typescript_lexer() {
+    let fixture = include_str!(
+
+=== json-e9eef2f9
+');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Json;
+
+    #[test]
+    fn pretty_is_indented_and_escaped() {
+        let j = Json::object([
+            (
+
+=== lib-33aaaefc
+
+impl rt::Codec for {name} {{
+    fn encode(&self) -> rt::HostValue {{
+        match self {{
+{enc}        }}
+    }}
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {{
+        let (tag, fields) = rt::codec::error(value, {telos:?})?;
+        let value = rt::codec::error_value(&tag, fields);
+        match tag.as_str() {{
+{dec}            _ => Err(rt::DecodeError::described({telos:?}, tag)),
+        }}
+    }}
+}}
+
+
+=== lib-51b946d6
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {{
+        let (owner, tag, fields) = rt::codec::union(value, {key:?})?;
+        match (owner.as_str(), tag.as_str()) {{
+{dec}            _ => Err(rt::DecodeError::described({key:?}, format!("{{owner}}.{{tag}}"))),
+        }}
+    }}
+}}
+
+
+=== lib-5a7c5898
+.to_owned()] } else { Vec::new() };
+                    w.extend(names::words(&self.decl[k]));
+                    w
+                })
+                .collect();
+            let name = self.types.claim(&names::from_words(&words, Case::Pascal, RUST_RESERVED));
+            self.error_sets.insert(set, name);
+        }
+    }
+
+    /// Which unions and errors each one contains without indirection.
+    fn reachability(&mut self) {
+        let mut direct: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (key, t) in &self.contract.types {
+            if let TypeBody::Union { alternatives: Some(alts), .. } = &t.body {
+                let mut set = BTreeSet::new();
+                for f in alts.iter().flat_map(|a| &a.fields) {
+                    contains(&f.ty, &mut set);
+                }
+                direct.insert(key.clone(), set);
+            }
+        }
+        for (key, e) in &self.contract.errors {
+            let mut set = BTreeSet::new();
+            for f in &e.fields {
+                contains(&f.ty, &mut set);
+            }
+            direct.insert(key.clone(), set);
+        }
+        for key in direct.keys() {
+            let mut seen = BTreeSet::new();
+            let mut todo: Vec<&String> = direct[key].iter().collect();
+            while let Some(k) = todo.pop() {
+                if seen.insert(k.clone())
+                    && let Some(next) = direct.get(k)
+                {
+                    todo.extend(next);
+                }
+            }
+            self.reach.insert(key.clone(), seen);
+        }
+    }
+
+    /// Whether a field of `owner` with type `ty` needs a `Box` (it leads back to
+    /// `owner`).
+    fn boxed(&self, owner: &str, ty: &Type) -> bool {
+        let mut set = BTreeSet::new();
+        contains(ty, &mut set);
+        set.iter().any(|k| k == owner || self.reach.get(k).is_some_and(|r| r.contains(owner)))
+    }
+
+    /// Decide which non-generic aliases are emitted as `pub type`.
+    fn alias_names(&mut self) {
+        let mut aliases = BTreeMap::new();
+        for (key, decl) in &self.contract.types {
+            if self.shape_aliases.contains(key) {
+                aliases.insert(key.clone(), self.decl[key].clone());
+                continue;
+            }
+            if let TypeBody::Alias { type_params, target } = &decl.body
+                && type_params.is_empty()
+                && self.ty(target, &Vars::new()).is_ok()
+            {
+                aliases.insert(key.clone(), self.decl[key].clone());
+            }
+        }
+        self.aliases = aliases;
+    }
+
+    /// The Rust type of `t`, or why it has none.
+    fn ty(&self, t: &Type, vars: &Vars) -> Result<String, String> {
+        Ok(match t {
+            Type::Int => 
+
+=== lib-5c434749
+
+/// The loaded script `{module}`, with one method per bound entry.
+#[derive(Clone, Debug)]
+pub struct Script {{
+    program: rt::Program,
+}}
+
+impl Script {{
+    /// Load the script from its modules' sources (module id and text; see
+    /// [`MODULES`]), through the checker gate, and check that its host contract is
+    /// the one these bindings were generated from.
+    ///
+    /// # Errors
+    ///
+    /// [`rt::Error::Load`] when it does not load or is not verified;
+    /// [`rt::Error::Incompatible`] when its contract changed since `telos bind` ran.
+    pub fn load(sources: &[(&str, &str)]) -> Result<Self, rt::Error> {{
+        rt::load(MODULE, sources, ENTRIES, CONTRACT).map(|program| Self {{ program }})
+    }}
+
+    /// Wrap a program loaded elsewhere, without the contract check.
+    #[must_use]
+    pub const fn from_program(program: rt::Program) -> Self {{
+        Self {{ program }}
+    }}
+
+    /// The loaded program.
+    #[must_use]
+    pub const fn program(&self) -> &rt::Program {{
+        &self.program
+    }}
+
+
+=== lib-7bbc446a
+
+/// The opaque type `{}` of module `{}`: a host holds its values but cannot build or open them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct {name}{g}(rt::HostValue{phantom});
+
+impl{gb} rt::Codec for {name}{g} {{
+    fn encode(&self) -> rt::HostValue {{
+        self.0.clone()
+    }}
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {{
+        rt::codec::opaque(value, {key:?}).map({ctor})
+    }}
+}}
+
+
+=== lib-81b5d5f8
+
+/// The union `{}` of module `{}`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum {name}{g} {{
+{body}}}
+
+impl{b} rt::Codec for {name}{g} {{
+    fn encode(&self) -> rt::HostValue {{
+
+
+=== lib-832ebcf0
+
+impl ::std::fmt::Display for {name} {{
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{
+        ::std::fmt::Display::fmt(&rt::Codec::encode(self), f)
+    }}
+}}
+
+impl ::std::error::Error for {name} {{}}
+
+
+=== lib-b41674cb
+
+/// The record `{telos}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct {name}{g} {{
+{body}}}
+
+impl{b} rt::Codec for {name}{g} {{
+    fn encode(&self) -> rt::HostValue {{
+        rt::codec::record_value([{}])
+    }}
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {{
+        let [{}] = rt::codec::record(value, {:?}, [{}])?;
+        Ok(Self {{ {} }})
+    }}
+}}
+
+
+=== lib-b7d1bc78
+
+impl From<{v}> for {name} {{
+    fn from(error: {v}) -> Self {{
+        Self::{v}(error)
+    }}
+}}
+
+
+=== lib-e037721f
+
+impl rt::Codec for {name} {{
+    fn encode(&self) -> rt::HostValue {{
+        rt::codec::error_value({key:?}, vec![{}])
+    }}
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {{
+        let (tag, fields) = rt::codec::error(value, {key:?})?;
+        if tag != {key:?} {{
+            return Err(rt::DecodeError::described({key:?}, tag));
+        }}
+        let [{}] = rt::codec::fields::<{n}>(fields, {key:?})?;
+        Ok({build})
+    }}
+}}
+
+
+=== library-61a3b89b
+impl Reverse#std/
+
+=== library-a9e3eddd
+impl Iterate#std/
+
+=== mod-7af6137d
+
+                );
+                let at = self.type_at(t.span);
+                self.error(codes::ERROR_TYPE_POSITION, message, at);
+            }
+        }
+    }
+
+    /// Expand each named error set (§8.5) into its member errors: `..Name` expands
+    /// another set, repeated identities merge. A member must be a declared error or,
+    /// spread, a set; sets may not expand themselves.
+    fn declare_error_sets(&mut self) {
+        let sets: Vec<&'p ErrorSetDecl> = self
+            .order
+            .iter()
+            .filter_map(|n| match self.decls.get(n) {
+                Some(Global::ErrorSet(d)) => Some(*d),
+                _ => None,
+            })
+            .collect();
+        for set in &sets {
+            let mut members = Vec::new();
+            let mut visiting = vec![set.name.name.clone()];
+            self.expand_error_set(set, &mut visiting, &mut members);
+            self.error_sets.insert(set.name.name.clone(), members);
+        }
+    }
+
+    fn expand_error_set(
+        &mut self,
+        set: &'p ErrorSetDecl,
+        visiting: &mut Vec<String>,
+        out: &mut Vec<String>,
+    ) {
+        for member in &set.members {
+            let name = &member.name.name;
+            match (member.spread, self.decls.get(name).copied()) {
+                (false, Some(Global::Error(_))) => {
+                    if !out.contains(name) {
+                        out.push(name.clone());
+                    }
+                }
+                (true, Some(Global::ErrorSet(inner))) => {
+                    if visiting.contains(name) {
+                        let message = format!(
+
+=== mod-d32297ca
+,
+                        set.name.name
+                    );
+                    self.error(codes::ERROR_TYPE_POSITION, message, member.name.span);
+                }
+            }
+        }
+    }
+
+    // --- declaration groups ---------------------------------------------------------------------
+
+    /// Check functions and handlers in dependency order, generalizing each group.
+    fn check_groups(&mut self) {
+        let nodes: Vec<Checked<'p>> = self
+            .order
+            .iter()
+            .filter_map(|n| match self.decls.get(n) {
+                Some(Global::Checked(c)) => Some(*c),
+                _ => None,
+            })
+            .collect();
+        let index: HashMap<&str, usize> =
+            nodes.iter().enumerate().map(|(i, d)| (d.name(), i)).collect();
+        let edges: Vec<Vec<usize>> = nodes
+            .iter()
+            .map(|d| {
+                let mut out: Vec<usize> =
+                    mentions(*d).iter().filter_map(|n| index.get(n.as_str()).copied()).collect();
+                out.sort_unstable();
+                out.dedup();
+                out
+            })
+            .collect();
+        for group in strongly_connected(nodes.len(), &edges) {
+            let group: Vec<Checked<'p>> = group.into_iter().map(|i| nodes[i]).collect();
+            self.check_group(&group);
+        }
+    }
+
+    fn check_group(&mut self, group: &[Checked<'p>]) {
+        self.store.level = 1;
+        self.deferred_compare.clear();
+        self.deferred_generic.clear();
+        self.deferred_receivers.clear();
+        self.deferred_rows.clear();
+        self.closures.clear();
+        let mut sigs = Vec::new();
+        for decl in group {
+            let sig = self.signature(*decl);
+            self.globals.insert(decl.name().to_owned(), Scheme::mono(sig.clone()));
+            sigs.push(sig);
+        }
+        self.group_tracked.clear();
+        self.group_alias.clear();
+        self.group_calls.clear();
+        for decl in group {
+            if let Checked::Fn(d) = decl
+                && telos_syntax::ast::Requires::bound(d.requires.as_ref()).is_none()
+            {
+                let shared = self.group_alias.values().next().cloned();
+                let shared = shared.unwrap_or_else(|| decl.name().to_owned());
+                self.group_alias.insert(decl.name().to_owned(), shared);
+            }
+            if let Checked::Fn(d) = decl
+                && telos_syntax::ast::Requires::bound(d.requires.as_ref()).is_some()
+            {
+                let written = self.decl_effect_args.get(decl.name()).cloned().unwrap_or_default();
+                let mut tracked = canonical::requirements(d.requires.as_ref(), &written);
+                tracked.retain(|(e, _)| self.tracked_effect(e));
+                if !tracked.is_empty() {
+                    self.group_tracked.insert(decl.name().to_owned(), tracked);
+                }
+            }
+        }
+        for (decl, sig) in group.iter().zip(&sigs) {
+            match decl {
+                Checked::Fn(d) => self.check_fn(d, sig),
+                Checked::Impl(d) => self.check_impl(d, sig),
+                Checked::Machine(d) => self.check_machine(d, sig),
+            }
+        }
+        // The group's type parameters: what its signatures mention, generalized next.
+        let mut generic = std::collections::HashSet::new();
+        for sig in &sigs {
+            self.store.free_vars(sig, &mut generic);
+        }
+        for (ty, span) in std::mem::take(&mut self.deferred_compare) {
+            if let Some(bad) = self.store.incomparable(&ty) {
+                let message = format!(
+
+=== model-da20e793
+.to_owned())),
+        }
+        let canonical = canonical::encode(&value);
+        let fingerprint = canonical::fingerprint(&value);
+        let mut contract: Self =
+            serde_json::from_value(value).map_err(|e| ContractError::Malformed(e.to_string()))?;
+        contract.canonical = canonical;
+        contract.fingerprint = fingerprint;
+        contract.validate()?;
+        Ok(contract)
+    }
+
+    /// The document in canonical form (`canonical::encode`): what a generator embeds
+    /// to describe the contract it bound.
+    #[must_use]
+    pub fn canonical(&self) -> &str {
+        &self.canonical
+    }
+
+    /// The contract's fingerprint (`fnv1a64:` and 16 hex digits): a digest of its
+    /// canonical form without `compatibility`. Two programs whose selected entries
+    /// present the same interface have the same fingerprint; see
+    /// `docs/telos-bind.md#compatibility`.
+    #[must_use]
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+
+    /// The entry called `name`.
+    #[must_use]
+    pub fn entry(&self, name: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.name == name)
+    }
+
+    /// The effect that declares the operation `op` of `effect`: `effect` itself for
+    /// its own operations, else the included interface (followed transitively) that
+    /// declares it. `None` when `effect` has no such operation.
+    #[must_use]
+    pub fn operation_owner<'c>(&'c self, effect: &'c str, op: &str) -> Option<&'c str> {
+        let e = self.effects.get(effect)?;
+        if !e.operations.iter().any(|o| o.name == op) {
+            return None;
+        }
+        for inc in &e.includes {
+            if let Some(owner) = self.operation_owner(inc, op) {
+                return Some(owner);
+            }
+        }
+        Some(effect)
+    }
+
+    fn validate(&self) -> Result<(), ContractError> {
+        let v = Validator { contract: self };
+        if !self.modules.iter().any(|m| m.id == self.module && m.role == Role::Entry) {
+            return Err(ContractError::Malformed(format!(
+                
+
+=== pattern-43379ed8
+][case].to_owned()).into_iter().collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn covers(
+        &mut self,
+        rows: &[Vec<&Pattern>],
+        guarded: &[bool],
+        columns: &[Ty],
+        span: Span,
+        known: &[(usize, bool)],
+        literals_complete: bool,
+        impossible: &[String],
+    ) -> Result<CoverageResult, String> {
+        let all: Vec<&Pattern> = rows.iter().flatten().copied().collect();
+        let mut ctors = self.base_ctors(columns);
+        if !impossible.is_empty() {
+            ctors.retain(|(name, _)| !impossible.contains(name));
+        }
+        let Some(row) = self.named_error_row(columns, &all, span) else {
+            return coverage::analyze(rows, guarded, &ctors, &self.widths, literals_complete);
+        };
+        let mut closed = ctors.clone();
+        self.close_errors(&mut closed, row);
+        let result = coverage::analyze(rows, guarded, &closed, &self.widths, literals_complete)?;
+        if self.store.row_fixed(row) {
+            return Ok(result);
+        }
+        let open = coverage::analyze_open(rows, guarded, &ctors, &self.widths, literals_complete)?;
+        if result.missing.is_none() && open.missing.is_some() {
+            // Exhaustive only over the errors written or already known: no other
+            // error may reach this match.
+            self.store.fix_row(row);
+        }
+        let known = known.iter().any(|(r, k)| *k && self.store.find_row(*r) == row);
+        // Reachability over a row only the patterns filled assumes nothing about it.
+        let unreachable = if known { result.unreachable } else { open.unreachable };
+        Ok(CoverageResult { unreachable, missing: result.missing })
+    }
+
+    /// Every constructor with its coverage family, unions specialized to `columns`.
+    pub(super) fn base_ctors(&mut self, columns: &[Ty]) -> Constructors {
+        let mut out = self.ctor_infos(&self.ctors.clone());
+        self.union_families(columns, &mut out);
+        out
+    }
+
+    /// The one error row the patterns name errors of, or `None` when they name none
+    /// or name errors of several rows (then reported as not checked).
+    fn named_error_row(
+        &mut self,
+        columns: &[Ty],
+        patterns: &[&Pattern],
+        span: Span,
+    ) -> Option<usize> {
+        if !patterns.iter().any(|p| self.names_error(p)) {
+            return None;
+        }
+        let mut rows = Vec::new();
+        for c in columns {
+            self.collect_rows(c, &mut rows);
+        }
+        rows.sort_unstable();
+        rows.dedup();
+        let [row] = rows.as_slice() else {
+            self.incomplete(
+                
+
+=== protocol-af9d8d39
+:character}
+    }})
+}
+
+#[test]
+fn diagnostics_are_versioned_utf16_and_cleared_on_repair_and_close() {
+    let out = run(&[
+        open(URI, 
+
+=== protocol-f30670fd
+fn main() { old }
+
+=== release-56642059
+// A release needs both a passing scan and a timely human approval.
+effect Scanner =
+    | Check(artifact: String) -> Bool
+
+effect Registry =
+    | Publish(artifact: String) -> String
+
+error UnsafeArtifact
+error Denied
+error Expired
+
+type Decision =
+    | Reply(String)
+    | Timeout(Unit)
+
+fn review(artifact: String) -> Result<Unit, Denied | Expired> requires Wait {
+    let reply = Effect<Wait>.Receive(artifact)
+        |> Effect<Wait>.Map(Reply)
+    let timeout = Effect<Wait>.Sleep(seconds(300)) |> Effect<Wait>.Map(Timeout)
+    match (Effect<Wait>.Choose([reply, timeout]) |> Effect.perform) {
+        Reply("approve") => ()
+        Reply(_) => Denied
+        Timeout(_) => Expired
+    }
+}
+
+fn scan(artifact: String) -> Result<Unit, UnsafeArtifact> requires Scanner {
+    Scanner.Check(artifact) ? () ?? UnsafeArtifact
+}
+
+fn release(artifact: String)
+    -> Result<String, UnsafeArtifact | Denied | Expired> requires { Scanner, Wait, Registry }
+{
+    // Scope exit waits for both tasks. A failed child cancels its sibling.
+    (Task.scope {
+        Task.Fork {
+            scan(artifact)
+        }
+        Task.Fork {
+            review(artifact)
+        }
+        ()
+    })!
+    Registry.Publish(artifact)
+}
+
+
+=== run-0c9bba4c
+// A host contract fixture: generic and included effects, an imported opaque type,
+// errors, aliases and inferred requirements.
+import ledger.{Account, open, Overdrawn}
+
+type Sku = String
+
+type Line<T> = Line(sku: Sku, quantity: Int, note: T) | Void
+
+error Missing(sku: Sku)
+
+effect Reader<K, V> = Get(key: K) -> V?
+
+effect Store<K, V> = ..Reader<K, V> | Put(key: K, value: V) -> Unit
+
+effect Log = Info(message: String, level: Int) -> Unit
+
+pub fn restock(sku: Sku, quantity: Int) -> Result<Int, Missing> requires { Store<Sku, Int>, Log } {
+    Log.Info("restock", 1)
+    match Store.Get(sku) {
+        Some(n) => {
+            Store.Put(sku, n + quantity)
+            Ok(n + quantity)
+        }
+        None => Err(Missing(sku))
+    }
+}
+
+fn peek(sku) {
+    Reader.Get(sku)
+}
+
+fn lines(xs: List<Line<String>>) -> Int {
+    mut n = 0
+    for x in xs {
+        n += 1
+    }
+    n
+}
+
+fn account(owner: String) -> Account {
+    open(owner)
+}
+
+fn twice(f: fn(Int) -> Int, x: Int) -> Int {
+    f(f(x))
+}
+
+fn charge(amount: Int) -> Result<Int, Overdrawn> {
+    amount > 100 ? { Err(Overdrawn(amount)) } ?? { Ok(amount) }
+}
+
+
+--- ledger
+// The imported module: an opaque type and a public error.
+pub opaque type Account = Account(owner: String, balance: Int)
+
+pub error Overdrawn(by: Int)
+
+pub fn open(owner: String) -> Account {
+    Account(owner, 0)
+}
+
+
+=== run-271c8334
+// A host contract fixture: generic and included effects, an imported opaque type,
+// errors, aliases and inferred requirements.
+import ledger.{Account, open, Overdrawn}
+
+type Sku = String
+
+type Line<T> = Line(sku: Sku, quantity: Int, note: T) | Void
+
+error Missing(sku: Sku)
+
+effect Reader<K, V> = Get(key: K) -> V?
+
+effect Store<K, V> = ..Reader<K, V> | Put(key: K, value: V) -> Unit
+
+effect Log = Info(message: String) -> Unit
+
+pub fn restock(sku: Sku, quantity: Int) -> Result<Int, Missing> requires { Store<Sku, Int>, Log } {
+    Log.Info("restock")
+    match Store.Get(sku) {
+        Some(n) => {
+            Store.Put(sku, n + quantity)
+            Ok(n + quantity)
+        }
+        None => Err(Missing(sku))
+    }
+}
+
+fn peek(sku) {
+    Reader.Get(sku)
+}
+
+fn lines(xs: List<Line<String>>) -> Int {
+    mut n = 0
+    for x in xs {
+        n += 1
+    }
+    n
+}
+
+fn account(owner: String) -> Account {
+    open(owner)
+}
+
+fn twice(f: fn(Int) -> Int, x: Int) -> Int {
+    f(f(x))
+}
+
+fn charge_now(amount: Int) -> Result<Int, Overdrawn> {
+    amount > 100 ? { Err(Overdrawn(amount)) } ?? { Ok(amount) }
+}
+
+
+--- ledger
+// The imported module: an opaque type and a public error.
+pub opaque type Account = Account(owner: String, balance: Int)
+
+pub error Overdrawn(by: Int)
+
+pub fn open(owner: String) -> Account {
+    Account(owner, 0)
+}
+
+
+=== run-5646f671
+]);
+}
+
+#[test]
+fn stale_checkers_bindings_name_the_sections_as_the_typescript_ones_do() {
+    // The same edits and the same lines as `test/bind.test.ts` (
+
+=== run-615db429
+// A host contract fixture: generic and included effects, an imported opaque type,
+// errors, aliases and inferred requirements.
+import ledger.{Account, open, Overdrawn}
+
+type Sku = String
+
+type Line<T> = Line(sku: Sku, quantity: Int, note: T) | Void
+
+error Missing(sku: Sku)
+
+effect Reader<K, V> = Get(key: K) -> V?
+
+effect Store<K, V> = ..Reader<K, V> | Put(key: K, value: V) -> Unit
+
+effect Log = Info(message: String) -> Unit
+
+pub fn restock(sku: Sku, quantity: Int) -> Result<Int, Missing> requires { Store<Sku, Int>, Log } {
+    Log.Info("restock")
+    match Store.Get(sku) {
+        Some(n) => {
+            Store.Put(sku, n + quantity)
+            Ok(n + quantity)
+        }
+        None => Err(Missing(sku))
+    }
+}
+
+fn peek(sku) {
+    Reader.Get(sku)
+}
+
+fn lines(xs: List<Line<String>>) -> Int {
+    mut n = 0
+    for x in xs {
+        n += 1
+    }
+    n
+}
+
+fn account(owner: String) -> Account {
+    open(owner)
+}
+
+fn twice(f: fn(Int) -> Int, x: Int) -> Int {
+    f(f(x))
+}
+
+fn charge(amount: Int) -> Result<Int, Overdrawn> {
+    amount > 100 ? { Err(Overdrawn(amount)) } ?? { Ok(amount) }
+}
+
+
+=== run-6b9b8144
+// A host contract fixture: generic and included effects, an imported opaque type,
+// errors, aliases and inferred requirements.
+import ledger.{Account, open, Overdrawn}
+
+type Sku = String
+
+type Line<T> = Line(sku: Sku, quantity: Int, note: T) | Void
+
+error Missing(sku: Sku)
+
+effect Reader<K, V> = Get(key: K) -> V?
+
+effect Store<K, V> = ..Reader<K, V> | Put(key: K, value: V) -> Unit
+
+effect Log = Info(message: String) -> Unit
+
+pub fn restock(sku: Sku, quantity: Int) -> Result<Int, Missing> requires { Store<Sku, Int>, Log } {
+    Log.Info("restocking")
+    match Store.Get(sku) {
+        Some(n) => {
+            Store.Put(sku, n + quantity)
+            Ok(n + quantity)
+        }
+        None => Err(Missing(sku))
+    }
+}
+
+fn peek(sku) {
+    Reader.Get(sku)
+}
+
+fn lines(xs: List<Line<String>>) -> Int {
+    mut n = 0
+    for x in xs {
+        n += 1
+    }
+    n
+}
+
+fn account(owner: String) -> Account {
+    open(owner)
+}
+
+fn twice(f: fn(Int) -> Int, x: Int) -> Int {
+    f(f(x))
+}
+
+fn charge(amount: Int) -> Result<Int, Overdrawn> {
+    amount > 100 ? { Err(Overdrawn(amount)) } ?? { Ok(amount) }
+}
+
+
+--- ledger
+// The imported module: an opaque type and a public error.
+pub opaque type Account = Account(owner: String, balance: Int)
+
+pub error Overdrawn(by: Int)
+
+pub fn open(owner: String) -> Account {
+    Account(owner, 0)
+}
+
+
+=== run-77416e78
+))
+    }
+
+    fn stop(&mut self) -> HostResult<std::convert::Infallible> {
+        Err(HostFailure::msg(
+
+=== run-927d6193
+effect Log changed at operations[0].params (length 1 -> 2)
+
+=== run-9b451387
+// A host contract fixture: generic and included effects, an imported opaque type,
+// errors, aliases and inferred requirements.
+import ledger.{Account, open, Overdrawn}
+
+type Sku = String
+
+type Line<T> = Line(sku: Sku, quantity: Int, note: T) | Void
+
+error Missing(sku: Sku)
+
+effect Reader<K, V> = Get(key: K) -> V?
+
+effect Store<K, V> = ..Reader<K, V> | Put(key: K, value: V) -> Unit
+
+effect Log = Info(message: String) -> Unit
+
+pub fn restock(sku: Sku, quantity: Int) -> Result<Int, Missing> requires { Store<Sku, Int>, Log } {
+    Log.Info("restock")
+    match Store.Get(sku) {
+        Some(n) => {
+            Store.Put(sku, n + quantity)
+            Ok(n + quantity)
+        }
+        None => Err(Missing(sku))
+    }
+}
+
+fn peek(sku) {
+    Reader.Get(sku)
+}
+
+fn lines(xs: List<Line<String>>) -> Int {
+    mut n = 0
+    for x in xs {
+        n += 1
+    }
+    n
+}
+
+fn account(owner: String) -> Account {
+    open(owner)
+}
+
+fn twice(f: fn(Int) -> Int, x: Int) -> Int {
+    f(f(x))
+}
+
+fn charge(amount: Int) -> Result<Int, Overdrawn> {
+    amount > 100 ? { Err(Overdrawn(amount)) } ?? { Ok(amount) }
+}
+
+
+--- ledger
+// The imported module: an opaque type and a public error.
+pub opaque type Account = Account(owner: String, balance: Int)
+
+pub error Overdrawn(by: Int)
+
+pub fn open(owner: String) -> Account {
+    Account(owner, 0)
+}
+
+
+=== run-a561ee90
+// A host session: a resource released by `bracket`, whose release makes a request
+// of its own, so a host that fails a request still sees the cleanup run.
+effect Journal = Note(text: String) -> Unit
+
+effect Ask = Question(prompt: String) -> Int | Stop -> Never
+
+type Tree = Leaf(Int) | Node(left: Tree, right: Tree)
+
+type Pair<A, B> = Pair(A, B)
+
+error Refused(reason: String)
+
+fn session(prompt: String) -> Result<Int, Refused> requires { Journal, Ask } {
+    bracket(fn { Journal.Note("open") }, fn(_) { Journal.Note("close") }, fn(_) {
+        let n = Ask.Question(prompt)
+        n < 0 ? { Err(Refused("negative")) } ?? { Ok(n * 2) }
+    })
+}
+
+fn halt() -> Int requires Ask {
+    Ask.Stop
+}
+
+fn sum(t: Tree) -> Int {
+    match t {
+        Leaf(n) => n
+        Node(l, r) => sum(l) + sum(r)
+    }
+}
+
+fn swap(p: Pair<Int, String>) -> Pair<String, Int> {
+    match p {
+        Pair(a, b) => Pair(b, a)
+    }
+}
+
+fn origin() -> { x: Int, y: Int } {
+    { x: 0, y: 0 }
+}
+
+
+=== run-c9df5b01
+effect Terminal changed at operations (length 2 -> 3)
+
+=== session-56816cc3
+, vec![f0.encode(), f1.encode()]),
+        }
+    }
+
+    fn decode(value: rt::HostValue) -> Result<Self, rt::DecodeError> {
+        let (owner, tag, fields) = rt::codec::union(value, 
+
+=== source-2ad1dcfe
+);
+        assert_eq!(s.offset_from_utf16(s.utf16_len() + 1), None);
+        assert_eq!(s.utf16_len(), 7);
+    }
+
+    #[test]
+    fn spans() {
+        let s = src(
+
+=== source_map-8cac587a
+pub fn f() { y }
+
+
+=== src-02fedf4b
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Log.Ev("a")
+}
+
+
+=== src-0ae9bd62
+effect Die = | Roll -> Int
+fn roll() { Die.Roll }
+fn main() { roll() }
+fn local(roll: Int) { roll }
+// roll
+
+=== src-0cb62b90
+fn main() {
+  x
+}
+fn f() { y }
+
+
+=== src-0efa0158
+effect Ask = | Get(n: Int) -> Int
+impl x() for Ask { Get(1) => 1
+ Get(2) => 2
+}
+
+=== src-11b2787a
+import std/int
+fn main() { int.abs(-2) }
+
+=== src-1a513e9a
+import math
+fn main() { math.add(1) }
+
+=== src-1bbbcd8e
+// §11.5's three files: importing runs nothing, so each call starts a new counter.
+import counters
+import counters/local as local_counter
+
+fn main() {
+    counters.pair() given local_counter.counting_from(10)
+}
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+--- counters/local
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+
+=== src-1bf8bc74
+effect A = | Get -> Int
+effect B = | Get -> Int
+fn f(x) { let n = x.Get
+ g(x) }
+fn g(y: A) -> Int { f(y) }
+
+=== src-28da35ed
+// Ranges across a static import: a range built in one module is iterated,
+// compared and matched in another, through qualified names, an aliased
+// member, a re-exported type alias, an opaque wrapper and an imported effect.
+import spans
+import spans.{window as w, Window, Pick}
+
+impl widening() for Pick {
+    Widen(r) => -2..5
+}
+
+fn sums() -> (Int, Int, Int) {
+    mut direct = 0
+    for n in spans.window(1, 4) {
+        direct = direct + n
+    }
+    (direct, spans.total(w(-2, 2)), spans.total(3..1))
+}
+
+fn values() -> (Window, spans.Window, Bool, Bool) {
+    let r: Window = w(1, 3)
+    (r, spans.window(4, 4), r == 1..3, spans.window(3, 1) == 2..1)
+}
+
+fn buckets() -> (String, String, String, String) {
+    (spans.bucket(-5), spans.bucket(0), spans.bucket(9), spans.bucket(10))
+}
+
+fn local_match(n: Int) -> Int {
+    match spans.total(1..n) {
+        0..5 => 0
+        6..10 => 1
+        _ => 2
+    }
+}
+
+fn slices() -> (Int, Int) {
+    (spans.length(spans.slice(-3, 3)), spans.length(spans.slice(1, 0)))
+}
+
+fn widened() -> Range {
+    Pick.Widen(0..1) given widening()
+}
+
+
+--- spans
+// Ranges in a library's public surface: a type alias, functions that build,
+// consume and match ranges, an opaque type that wraps one and an effect
+// whose operation takes and answers ranges.
+pub type Window = Range
+
+pub opaque type Slice = | Slice(Range)
+
+pub effect Pick =
+    | Widen(around: Range) -> Range
+
+pub fn window(lo: Int, hi: Int) -> Window {
+    lo..hi
+}
+
+pub fn total(r: Range) -> Int {
+    mut sum = 0
+    for n in r {
+        sum = sum + n
+    }
+    sum
+}
+
+pub fn bucket(n: Int) -> String {
+    match n {
+        -9..-1 => "negative"
+        0 => "zero"
+        1..9 => "small"
+        _ => "large"
+    }
+}
+
+pub fn slice(lo: Int, hi: Int) -> Slice {
+    Slice(lo..hi)
+}
+
+pub fn length(s: Slice) -> Int {
+    match s {
+        Slice(r) => {
+            mut count = 0
+            for _ in r {
+                count = count + 1
+            }
+            count
+        }
+    }
+}
+
+
+=== src-316038b6
+effect Counter =
+    | Next -> Int
+fn f() -> Int requires _ { Counter.Next }
+
+
+=== src-34a0d4b7
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    mut n = 0
+    while n < 200 {
+        Log.Ev("x")
+        n += 1
+    }
+    n
+}
+
+
+=== src-46958414
+// §4.2, §6.2: File.open is a host/standard-library capability defined
+// with the cleanup primitive. Expected with a host file system holding
+// "/tmp/telos-file-open-6176-2/dashboard.log": the file opens, both writes happen, it closes exactly once
+// after the body and before file_logger returns; opening failure skips the body.
+// The File capability and its host protocol are not specified; the provisional
+// ones are in crates/telos-syntax/src/library.rs. §6b's example installs an inline
+// `impl Logger { ... }` expression; `to_file` is the
+// same implementation, named.
+effect Logger =
+    | Info(message: String) -> Unit
+
+impl to_file(file: OpenFile) for Logger {
+    Info(message) => file.Write(message)
+}
+
+fn file_logger(path: String, body) {
+    File.open(path, fn(file) {
+        body() given to_file(file)
+    })!
+}
+
+fn main() {
+    file_logger("/tmp/telos-file-open-6176-2/dashboard.log", fn {
+        Logger.Info("one")
+        Logger.Info("two")
+    })
+}
+
+
+=== src-64916f14
+// Two effects spelled `Counter` in two modules stay distinct (§11.5): each
+// installation answers only its own.
+import counters
+import other
+
+impl hundred() for other.Counter {
+    Next => 100
+}
+
+fn both() -> (Int, Int) requires { counters.Counter, other.Counter } {
+    (counters.Counter.Next, other.Counter.Next)
+}
+
+fn main() {
+    both() given { counters.one(), hundred() }
+}
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub impl one() for Counter {
+    Next => 1
+}
+
+
+--- other
+pub effect Counter =
+    | Next -> Int
+
+
+=== src-66322737
+fn main() {
+  1
+}
+
+
+=== src-71338990
+%json "// comment\r\nfn main() { \"\ud83d\ude00\" + missing }"
+=== src-77cf7c96
+fn main() {
+
+=== src-89b4e615
+// `facade` re-exports `Counter`; every path names the one effect, so one
+// installation answers requests through each of them.
+import counters
+import facade
+import facade.{Counter as Tally}
+
+impl ones() for facade.Counter {
+    mut n = 0
+
+    Next => {
+        n += 1
+        n
+    }
+}
+
+fn main() {
+    (counters.Counter.Next, facade.Counter.Next, Tally.Next, facade.base.Counter.Next) given ones()
+}
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+
+--- facade
+pub import counters.{Counter}
+pub import counters as base
+
+
+=== src-9275075b
+fn f() -> Int requires {} { 1 }
+
+
+=== src-9beffe0e
+// A machine, a description and a forwarding implementation declared in a library
+// keep naming the library's own declarations when another module uses them.
+import switches
+import switches.{Toggle}
+
+fn flipped() -> (Bool, Bool) requires Toggle {
+    let before = Toggle.Peek
+    switches.Toggle.Flip
+    (before, Toggle.Peek)
+}
+
+fn main() {
+    (flipped() given switches.toggle(), switches.described(), switches.doubled())
+}
+
+
+--- switches
+pub machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+effect Store =
+    | Put(n: Int)
+    | Get -> Int
+
+impl cell() for Store {
+    mut value = 0
+
+    Put(n) => {
+        value = n
+    }
+    Get => value
+}
+
+impl doubling(base: Store) for Store {
+    ..base
+
+    Put(n) => base.Put(n * 2)
+}
+
+fn stored<A>(request: Effect<Store, A>) -> Int {
+    match request {
+        Store.Put(n) => n
+        Store.Get => 0
+    }
+}
+
+pub fn described() -> Int requires {} {
+    stored(Effect<Store>.Put(4))
+}
+
+pub fn doubled() -> Int {
+    ({
+        Store.Put(21)
+        Store.Get
+    } given doubling(inner)) given cell() as inner
+}
+
+
+=== src-b0d481fc
+fn main() { 1 +
+}
+
+=== src-b261d841
+// Another module's opaque value passes through its public factory and accessors.
+import ids
+
+fn main() {
+    let id = ids.make("ada")
+    (ids.name(id), ids.same(id, ids.make("ada")))
+}
+
+
+--- ids
+pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId {
+    UserId(name)
+}
+
+pub fn name(id: UserId) -> String {
+    match id {
+        UserId(n) => n
+    }
+}
+
+pub fn same(a: UserId, b: UserId) -> Bool {
+    name(a) == name(b)
+}
+
+
+=== src-c8179d28
+import math
+fn main() { math.add(1) }
+
+--- math
+pub fn add(n: String) { n }
+
+=== src-cba8331f
+effect Counter =
+    | Next -> Int
+fn f() -> Int requires Counter { Counter.Next }
+
+
+=== src-cd9dcf47
+// §4.2, §6.2: File.open is a host/standard-library capability defined
+// with the cleanup primitive. Expected with a host file system holding
+// "/tmp/telos-file-open-6191-2/dashboard.log": the file opens, both writes happen, it closes exactly once
+// after the body and before file_logger returns; opening failure skips the body.
+// The File capability and its host protocol are not specified; the provisional
+// ones are in crates/telos-syntax/src/library.rs. §6b's example installs an inline
+// `impl Logger { ... }` expression; `to_file` is the
+// same implementation, named.
+effect Logger =
+    | Info(message: String) -> Unit
+
+impl to_file(file: OpenFile) for Logger {
+    Info(message) => file.Write(message)
+}
+
+fn file_logger(path: String, body) {
+    File.open(path, fn(file) {
+        body() given to_file(file)
+    })!
+}
+
+fn main() {
+    file_logger("/tmp/telos-file-open-6191-2/dashboard.log", fn {
+        Logger.Info("one")
+        Logger.Info("two")
+    })
+}
+
+
+=== src-d2f14ffb
+fn main() { 42 }
+
+=== src-d810c47f
+pub fn add(n: Int) { n + 1 }
+
+=== src-dfc44d54
+import math
+fn main() { math.add(1) }
+
+--- math
+pub fn add(n: Int) { n + 1 }
+
+=== src-e29873d0
+fn a() {
+  1
+}
+fn b() {
+  2
+}
+
+
+=== src-f2f60ac7
+effect Counter =
+    | Next -> Int
+fn f() -> Int requires {} { Counter.Next }
+
+
+=== src-f481869f
+fn main() {
+  "𝄞" )
+}
+
+=== src-f67d13b9
+pub fn add(n: String) { n }
+
+=== tasks-0eed25ce
+
+effect Log =
+    | Ev(label: String) -> Unit
+
+effect Store =
+    | Put(x: Int) -> Unit
+    | All -> Int
+
+impl store() for Store {
+    mut items = 0
+    Put(x) => {
+        Log.Ev("put")
+        items = items * 10 + x
+    }
+    All => items
+}
+
+fn main() -> Int requires Log {
+    actor(store(), fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn { Store.Put(1) })
+            let b = Task.Fork(fn { Store.Put(2) })
+            a.Join
+            b.Join
+            Store.All
+        })!
+    })
+}
+
+
+=== tasks-403cfbb2
+
+effect Log =
+    | Ev(label: String) -> Unit
+
+error Boom
+
+fn main() requires Log {
+    Task.scope(fn {
+        let b = Task.Fork(fn {
+            bracket(fn { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
+        })
+        let a = Task.Fork(fn {
+            Log.Ev("a")
+            Boom
+        })
+        (a.Join!, b.Join)
+    })!
+}
+
+
+=== tasks-9413248d
+
+effect Ask =
+    | Get(label: String) -> Int
+
+fn main() -> Int requires Ask {
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            let x = Ask.Get("a1")
+            x + Ask.Get("a2")
+        })
+        let b = Task.Fork(fn {
+            Task.scope(fn {
+                let c = Task.Fork(fn { Ask.Get("c") })
+                Ask.Get("b") * c.Join
+            })!
+        })
+        a.Join + b.Join
+    })!
+}
+
+
+=== tasks-9ea177a0
+
+effect Log =
+    | Ev(label: String) -> Unit
+
+effect Secret =
+    | Read -> Int
+
+fn main() requires { Log, Secret } {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        let b = Task.Fork(fn { Secret.Read })
+        (a.Join, b.Join)
+    })!
+}
+
+
+=== tasks-c9f9c02c
+// §9.3 (Proposed reference scheduler): two children that each issue a host
+// request are both suspended at once. Expected: requests Log.Ev("a") then
+// Log.Ev("b") in fork order; answering in either order yields ((), ()).
+// telos-conformance/1 has one pending request per execution, so the host
+// protocol must expose several outstanding requests (with task identity).
+effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn {
+        let b = Task.Fork(fn { Log.Ev("b") })
+        let a = Task.Fork(fn { Log.Ev("a") })
+        (a.Join, b.Join)
+    })!
+}
+
+
+=== tests-03a4d463
+);
+}
+
+#[test]
+fn one_event_waking_several_tasks_appends_them_in_creation_order() {
+    // §9.3: ties within one event break by stable task creation order, not park order.
+    let mut s = S::new();
+    let (root, _, kids) = root_with_children(&mut s, &[
+
+=== token-786cf65e
+));
+        assert_eq!(table.take(t), Err(TokenError::Consumed));
+        assert_eq!(table.get(t), None);
+        assert!(table.is_empty());
+    }
+
+    #[test]
+    fn stale_tokens_never_reach_a_reused_slot() {
+        let mut table = TokenTable::new();
+        let old = table.issue(1);
+        assert_eq!(table.take(old), Ok(1));
+        let new = table.issue(2);
+        assert_ne!(old, new);
+        assert_eq!(table.take(old), Err(TokenError::Consumed));
+        assert_eq!(table.take(new), Ok(2));
+    }
+
+    #[test]
+    fn foreign_tokens_are_unknown() {
+        let mut table: TokenTable<()> = TokenTable::new();
+        assert_eq!(table.take(Token::from_bits(7)), Err(TokenError::Unknown));
+        let t = table.issue(());
+        let forged = Token { slot: t.slot, generation: t.generation + 1 };
+        assert_eq!(table.take(forged), Err(TokenError::Unknown));
+        assert_eq!(table.len(), 1);
+    }
+
+    #[test]
+    fn bits_round_trip() {
+        let t = Token { slot: 3, generation: u32::MAX };
+        assert_eq!(Token::from_bits(t.to_bits()), t);
+    }
+
+    #[test]
+    fn exhausted_slots_are_retired() {
+        let mut table = TokenTable::new();
+        let t = table.issue('a');
+        table.slots[0].generation = u32::MAX;
+        let last = Token { slot: t.slot, generation: u32::MAX };
+        assert_eq!(table.take(last), Ok('a'));
+        assert_eq!(table.take(last), Err(TokenError::Consumed));
+        let fresh = table.issue('b');
+        assert_eq!(fresh.slot, 1, 
+
+=== typed_recovery-5ec8d41e
+// A durable order: the host answers with typed payloads (a record, a tagged union,
+// Option, Result with declared errors), and a declined charge comes back as a new
+// error caused_by the provider's. Run by `recover.rs`; see the crate README.
+
+type Item = { sku: String, qty: Int }
+
+type Quote =
+    | Priced(total: Int)
+    | Backordered(days: Int)
+
+error OutOfStock(sku: String)
+error Declined(reason: String)
+error PaymentFailed(order: String)
+
+error OrderFailed = OutOfStock | PaymentFailed
+
+effect Inventory =
+    | Quote(item: Item) -> Result<Quote, OutOfStock>
+
+effect Approval =
+    | Wait(order: String, total: Int) -> Option<String>
+
+effect Payments =
+    | Charge(order: String, total: Int) -> Result<String, Declined>
+
+fn charge(order: String, total: Int) -> Result<String, PaymentFailed> requires Payments {
+    match Payments.Charge(order, total) {
+        Ok(value) => value
+        Err(Declined(_) as err) => PaymentFailed(order) caused_by err
+    }
+}
+
+fn place(order: String, item: Item)
+    -> Result<{ order: String, status: Quote, approver: String?, receipt: String? }, OrderFailed>
+    requires { Inventory, Approval, Payments }
+{
+    let quote = Inventory.Quote(item)!
+    match quote {
+        Backordered(_) => { order: order, status: quote, approver: None, receipt: None }
+        Priced(total) => match (Approval.Wait(order, total)) {
+            None => { order: order, status: quote, approver: None, receipt: None }
+            Some(who) => {
+                let receipt = charge(order, total)!
+                { order: order, status: quote, approver: Some(who), receipt: Some(receipt) }
+            }
+        }
+    }
+}
+
+
+=== value-52c32efb
+,
+        Family::Named(name) => name,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn declared() -> Declared {
+        let shape = HashMap::from([(
+
+=== value-5857ed54
+).
+    pub(crate) multi: BTreeSet<usize>,
+}
+
+impl Val {
+    /// Owned data: no tracked roots.
+    pub(crate) fn owned() -> Self {
+        Self::default()
+    }
+
+    /// A value reaching exactly `root`.
+    pub(crate) fn root(root: RootId, path: Path) -> Self {
+        Self { roots: BTreeMap::from([(root, path)]), parts: None, call: None }
+    }
+
+    /// A composite with known parts; its roots are theirs, each path prefixed.
+    pub(crate) fn composite(parts: BTreeMap<String, Val>, label: impl Fn(&str) -> String) -> Self {
+        let mut roots = BTreeMap::new();
+        for (k, v) in &parts {
+            for (r, p) in &v.roots {
+                roots.entry(*r).or_insert_with(|| step(label(k), p));
+            }
+        }
+        Self { roots, parts: Some(parts), call: None }
+    }
+
+    /// The union of two possible values (a join, §6.4.1 
+
+=== value-a748d363
+.into(), fields: vec![error] }
+    }
+
+    /// `Some(value)`.
+    #[must_use]
+    pub fn some(value: Self) -> Self {
+        Self::Variant { family: Family::Option, tag: 
