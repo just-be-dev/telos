@@ -1,0 +1,109 @@
+/// Loading and checking cases (from conformance/src/{check,syntax}.rs and
+/// conformance/tests/{check,syntax}.rs).
+namespace conformance
+
+/// A case with this source and no expectations beyond its load.
+fn case_with(text: str) -> LoadedCase fails { core.SourceTooLarge } {
+    let case = Case { title: "t", source: "t.telos", modules: .None, tier: .Normative, spec: .None, quirk: .None, note: .None, load: .Ok, check: .None, signatures: .None, runs: [] }
+    LoadedCase { id: "t", case, source: src(text)?, modules: [] }
+}
+
+/// The case `id` below `conformance/`, e.g. `cases/calls/pipes`.
+fn shipped(id: str) -> LoadedCase needs { std.sys.Fs } fails { CorpusError } {
+    for c in load("${default_dir()}/..", [id.clone()])? { if c.id == id { return c.clone() } }
+    fail CorpusError.Spec(["no case $id"])
+}
+
+/// `ok`, `pending: ` and why, or the kind, place and message of the failure.
+fn loaded_as(text: str) -> str fails { core.SourceTooLarge } { load_result(case_with(text)?, false) }
+
+fn load_result(c: LoadedCase, artifacts: bool) -> str {
+    let loaded = try check_case(c).load(c.source, artifacts)
+    match loaded {
+        .Ok(_) => "ok"
+        .Err(.Pending(p)) => "pending: ${p.message()}"
+        .Err(.Failed(f)) => "${f.kind.as_str()} ${if f.loc is .Some(l) { "${l.line}:${l.col}" } else { "-" }} ${f.message ?? "-"}"
+    }
+}
+
+test "a syntax error is the load outcome" { assert loaded_as("fn main() { 1 +\n}")? == "syntax 2:1 Unexpected '}'" }
+
+test "columns after astral characters count scalar values" {
+    // One scalar value, two UTF-16 units.
+    let text = "fn main() {\n  \"𝄞\" )\n}"
+    assert loaded_as(text)?.starts_with("syntax 2:7 ")
+    let parsed = try syntax.parse(src(text)?)
+    let .Err(d) = parsed else { return std.test.fail_msg("it parses") }
+    let at = d.js_location(src(text)?) ?? (0u32, 0u32)
+    assert at.0 == 2 && at.1 == 8
+}
+
+test "a rejection fails the load at the first error" { assert loaded_as("fn main() {\n  x\n}\nfn f() { y }\n")? == "runtime 2:3 Unknown name x" }
+
+test "a verified program loads, from its artifact too" {
+    let c = case_with("fn main() {\n  1\n}\n")?
+    assert load_result(c, false) == "ok"
+    assert load_result(c, true) == "ok"
+}
+
+test "explicit rows are checked at load" {
+    let effect = "effect Counter =\n    | Next -> Int\n"
+    assert loaded_as("${effect}fn f() -> Int requires Counter { Counter.Next }\n")? == "ok"
+    // A body that needs more than its written row is rejected, not admitted.
+    assert loaded_as("${effect}fn f() -> Int requires {} { Counter.Next }\n")?.starts_with("runtime 3:")
+    assert loaded_as("${effect}fn f() -> Int requires _ { Counter.Next }\n")? == "ok"
+    // No effect is declared, so the empty row cannot be violated.
+    assert loaded_as("fn f() -> Int requires {} { 1 }\n")? == "ok"
+}
+
+test "an incomplete check leaves the load pending" {
+    // A receiver whose effect a later function of its group decides: `x.Get` was not checked.
+    let text = "effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) {\n    let n = x.Get\n    g(x)\n}\nfn g(y: A) -> Int { f(y) }\n"
+    assert loaded_as(text)?.starts_with("pending: checker: $CHECK_INCOMPLETE (")
+}
+
+test "the checker reports codes and spans" {
+    let c = case_with("fn main() { x }")?
+    let r = check_case(c).report(c.source)?
+    assert r.status == CheckStatus.Rejected
+    assert r.diagnostics.len() == 1
+    assert r.diagnostics[0].code == "unknown-name"
+    assert r.diagnostics[0].loc == .Some(Loc { line: 1, col: 13 })
+}
+
+test "a source that does not parse has no report" {
+    let c = case_with("fn main() {")?
+    let r = try check_case(c).report(c.source)
+    assert r.err() == .Some(Pending { component: .Parser, feature: "check: source does not parse" })
+}
+
+// --- module graphs -----------------------------------------------------------------------
+
+fn graph(entry: str, others: Vec<(str, str)>) -> LoadedCase fails { core.SourceTooLarge } {
+    let c = case_with(entry)?
+    for o in others { c.modules.push((o.0.clone(), src(o.1)?)) }
+    c.case.modules = .Some([(o.0.clone(), "x.telos") for o in others])
+    c
+}
+
+test "an import names a module of the case, and only the entry has locations" {
+    assert load_result(graph("import a\nfn main() { a.one() }\n", [("a", "pub fn one() { 1 }\n")])?, true) == "ok"
+    assert load_result(graph("import b\nfn main() { 1 }\n", [("a", "pub fn one() { 1 }\n")])?, false) == "runtime 1:8 cannot resolve module b: the case has no module b"
+    assert load_result(graph("import a\nfn main() { a.one() + x }\n", [("a", "pub fn one() { 1 }\n")])?, false) == "runtime 2:23 Unknown name x"
+    assert load_result(graph("import a\nfn main() { a.one() }\n", [("a", "pub fn one() { x }\n")])?, false) == "runtime - Unknown name x"
+    assert load_result(graph("import a\nfn main() { a.one() }\n", [("a", "pub fn one() {")])?, false).starts_with("syntax - ")
+    // Without `modules` a case is one source, which imports nothing.
+    assert loaded_as("import a\nfn main() { 1 }\n")?.starts_with("syntax 1:1 ")
+}
+
+test "a graph's report lists the entry's own declarations, or the linker's errors" {
+    let c = graph("import a\nfn main() { a.one() }\n", [("a", "pub fn one() { 1 }\n")])?
+    let types = check_case(c).report(c.source)?.types ?? []
+    assert types.len() == 1 && types[0].0 == "main"
+    let unresolved = graph("import b\nfn main() { 1 }\n", [])?
+    let r = check_case(unresolved).report(unresolved.source)?
+    assert r.status == CheckStatus.Rejected && r.types.is_none()
+    assert [d.code.clone() for d in r.diagnostics] == [modules.UNRESOLVED_MODULE]
+    let broken = graph("import a\nfn main() { 1 }\n", [("a", "fn")])?
+    assert (try check_case(broken).report(broken.source)).err() == .Some(Pending { component: .Parser, feature: "check: a module does not parse" })
+}
