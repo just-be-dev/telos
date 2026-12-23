@@ -1,0 +1,41 @@
+namespace journal
+
+/// What an ID text gives: the ID shown again, or why it is refused.
+fn op_text(text: str) -> str { match (try OpId.parse(text)) { .Ok(o) => o.show(), .Err(e) => e.message.clone() } }
+fn correlation_text(text: str) -> str { match (try Correlation.parse(text)) { .Ok(c) => c.show(), .Err(e) => e.message.clone() } }
+
+test "ids render and parse back" {
+    let op = OpId { run: RunId.parse("order-7") ?? { fail BadId { message: "run" } }, task: TaskPath.root().child(2), seq: 3 }
+    assert op.show() == "order-7/0.2/3"
+    assert OpId.parse(op.show())? == op
+    let c = Correlation { op: move op, input: Digest.of(b"x") }
+    assert Correlation.parse(c.show())? == c
+    assert Digest.of(b"").show() == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    for bad in ["a/0", "a/1/0", "a/0/01", "a b/0/1", "a/0.x/1", "a/0/1/2"] { assert (try OpId.parse(bad)) is .Err(_) }
+    assert RunId.parse("") is .None
+}
+
+test "run IDs are 1 to 128 letters, digits and -_." {
+    let long: str = ""
+    for _ in 0..128 { long.push("z") }
+    assert RunId.parse(long) is .Some(r) && r.show() == long
+    long.push("z")
+    assert RunId.parse(long) is .None
+    assert RunId.parse("A-z_0.9") is .Some(_)
+    assert RunId.parse("é") is .None && RunId.parse("a/b") is .None
+}
+
+test "a refused ID says what is wrong with it" {
+    assert op_text("a/0") == "operation ID \"a/0\" is not run/task/seq"
+    assert op_text("a b/0/1") == "bad run ID in \"a b/0/1\""
+    assert op_text("a/1/0") == "task path \"1\" does not start at the root 0"
+    assert op_text("a/0.x/1") == "bad task path \"0.x\""
+    assert op_text("a/0.4294967295/18446744073709551615") == "a/0.4294967295/18446744073709551615"
+    assert op_text("a/0.4294967296/1") == "bad task path \"0.4294967296\""
+    assert op_text("a/0/18446744073709551616") == "bad sequence number in \"a/0/18446744073709551616\""
+    assert op_text("a/0/+1") == "bad sequence number in \"a/0/+1\""
+    assert op_text("\"\\\n\u{1b}\u{0}é") == "operation ID \"\\\"\\\\\\n\\u{1b}\\0é\" is not run/task/seq"
+    assert op_text("a\u{200b}\u{85}") == "operation ID \"a\u{200b}\\u{85}\" is not run/task/seq"
+    assert correlation_text("a/0/1") == "correlation \"a/0/1\" is not op@digest"
+    assert correlation_text("a/0/1@AB") == "bad digest \"AB\""
+}

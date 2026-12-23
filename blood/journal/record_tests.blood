@@ -1,0 +1,81 @@
+namespace journal
+
+fn an_op(text: str) -> OpId fails { BadId } { OpId.parse(text)? }
+
+/// The record's bytes as text; they must decode to a record with the same bytes and description.
+fn again(r: Record) -> str fails { CodecError } {
+    let bytes = r.encode()?
+    let back = Record.decode(bytes)?
+    if !std.bytes.eq(back.encode()?, bytes) || back.describe() != r.describe() { fail CodecError { message: "not the same record" } }
+    std.text.from_utf8_lossy(bytes)
+}
+
+fn record_refusal(bytes: [u8]) -> str { match (try Record.decode(bytes)) { .Ok(_) => "accepted", .Err(e) => e.message.clone() } }
+
+test "every record round trips and is described" {
+    let program = ProgramVersion { source: Digest.of(b"x"), semantics: SEMANTICS_VERSION, implementation: "b1", codec: CODEC_VERSION }
+    let hex: str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+    let h = Record.Header(Header {
+        format: FORMAT
+        run: RunId.parse("r-1") ?? { fail BadId { message: "run" } }
+        program: move program
+        entry: "main"
+        args: [embed.HostValue.string("cats"), embed.HostValue.Unit]
+        bindings: [Binding.new("Approval", "v2", .Wait), Binding.new("Model", "v1", .Observation), Binding.new("Reports", "v1", .Command)]
+    })
+    assert again(h)? == "H15;telos-journal/23;r-164;${hex}16;telos-rust-pre-12;b11;4;main2;S4;catsU3;8;Approval2;v2w5;Model2;v1o7;Reports2;v1c"
+    assert h.describe() == "header of run r-1"
+
+    let q = Record.Request(RequestRecord { op: an_op("r/0.2/7")?, effect: "Ask", operation: "Name", binding: "v1", input: Digest.of(b"x"), args: [embed.HostValue.int(3)] })
+    assert again(q)? == "R1;r3;0.27;3;Ask4;Name2;v164;${hex}1;I3;"
+    assert q.describe() == "request r/0.2/7 Ask.Name (binding v1, input $hex)"
+
+    let x = Record.Dispatched { op: an_op("r/0/0")?, attempt: 2 }
+    assert again(x)? == "X1;r1;00;2;" && x.describe() == "dispatch 2 of r/0/0"
+    let a = Record.Answered { op: an_op("r/0/0")?, value: embed.HostValue.ok(embed.HostValue.string("d")) }
+    assert again(a)? == "A1;r1;00;VR2;Ok1;S1;d" && a.describe() == "answer to r/0/0: Ok(\"d\")"
+    let k = Record.Cancelled { op: an_op("r/0/0")? }
+    assert again(k)? == "K1;r1;00;" && k.describe() == "cancellation of r/0/0"
+    let w = Record.Withdrawn { op: an_op("r/0/0")? }
+    assert again(w)? == "W1;r1;00;" && w.describe() == "withdrawal of r/0/0"
+    let t = Record.Together { answers: [(an_op("r/0/0")?, embed.HostValue.Unit), (an_op("r/0/1")?, embed.HostValue.int(5))], delivered: [an_op("r/0/1")?] }
+    assert again(t)? == "T2;1;r1;00;U1;r1;01;I5;1;1;r1;01;"
+    assert t.describe() == "answers delivered together to r/0/0, r/0/1 (delivered: r/0/1)"
+}
+
+test "an outcome is described as Telos text" {
+    let d = Record.Terminal(.Done(embed.HostValue.err(embed.HostValue.error("Gone", []))))
+    assert again(d)? == "ZdVR3;Err1;VE4;Gone0;" && d.describe() == "terminal outcome done Err(Gone)"
+    let c = Record.Terminal(.Cancelled)
+    assert again(c)? == "Zc" && c.describe() == "terminal outcome cancelled"
+    let f = Record.Terminal(.Failed { kind: "defect", code: "division", message: "by zero" })
+    assert again(f)? == "Zf6;defect8;division7;by zero" && f.describe() == "terminal outcome failed (defect division): by zero"
+}
+
+test "an answer no program can hold is described as Telos text" {
+    assert Record.decode("A1;r1;00;L2;D7ff0000000000000;VO2;Ok1;U")?.describe() == "answer to r/0/0: [inf, Ok(())]"
+}
+
+test "damaged records are refused with the reason" {
+    assert record_refusal("") == "journal codec: unexpected end at byte 0"
+    assert record_refusal("Q") == "journal codec: unknown record kind"
+    assert record_refusal("Zx") == "journal codec: unknown outcome"
+    assert record_refusal("Zc!") == "journal codec: trailing bytes at byte 2"
+    assert record_refusal("K3;a b1;00;") == "journal codec: bad run ID \"a b\""
+    assert record_refusal("K1;r1;10;") == "task path \"1\" does not start at the root 0"
+    assert record_refusal("K1;r3;0.x0;") == "bad task path \"0.x\""
+    assert record_refusal("R1;r1;00;1;E1;o1;b2;zz0;") == "journal codec: bad digest zz"
+    assert record_refusal("T9999999999;") == "journal codec: count larger than the input at byte 12"
+}
+
+test "an input digest covers the effect, the operation and the arguments" {
+    let d = input_digest("Ask", "Name", [embed.HostValue.string("who?")])?
+    assert d == Digest.of("3;Ask4;Name1;S4;who?")
+    assert d != input_digest("AskN", "ame", [embed.HostValue.string("who?")])?
+    assert (try input_digest("Ask", "Name", [embed.HostValue.Opaque("<fn>")])) is .Err(_)
+}
+
+test "a binding names its class" {
+    assert Binding.new("Approval", "approvals-v2", .Wait).show() == "Approval@approvals-v2 (Wait)"
+    assert OperationClass.redeliverable(.Observation) && !OperationClass.redeliverable(.Command)
+}

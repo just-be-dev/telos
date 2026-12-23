@@ -1,0 +1,314 @@
+/// What the tests of durable runs share, and those of run.blood's own rules
+/// (../differences/journal-run.md and run.rs's unit test).
+namespace journal
+
+fn durable(text: str) -> DurableProgram fails { LoadError } {
+    let source = core.Source.new("t.telos", text.clone()) ?? { fail LoadError.Rejected([]) }
+    DurableProgram.load(source)?
+}
+
+fn run_named(text: str) -> RunId fails { BadId } { RunId.parse(text) ?? { fail BadId { message: text.clone() } } }
+
+fn string(s: str) -> embed.HostValue { embed.HostValue.string(s) }
+fn int(n: i64) -> embed.HostValue { embed.HostValue.int(n) }
+
+/// Bindings of version `v1`.
+fn bound(effects: Vec<str>, class: OperationClass) -> Vec<Binding> { [Binding.new(e, "v1", class) for e in effects] }
+
+/// A run of `main()`.
+fn begun(p: DurableProgram, run: str, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { BadId, JournalError } { DurableRun.start(p, run_named(run)?, "main", [], bindings)? }
+
+/// The text of an operation's string argument, or its name.
+fn label(o: PendingOperation) -> str { if o.args.len() == 1 && o.args[0] is .String(s) { s.clone() } else { o.operation.clone() } }
+
+/// `task/seq label` of each operation.
+fn listed(ops: Vec<PendingOperation>) -> str { std.text.join(["${o.correlation.op.task.show()}/${o.correlation.op.seq} ${label(o)}" for o in ops], ", ") }
+
+fn stands(s: Status) -> str {
+    match s {
+        .Waiting(o) => "waiting ${o.correlation.op.show()} ${o.effect}.${o.operation}${embed.HostValue.Tuple(o.args.clone()).display()}"
+        .Finished(o) => match o {
+            .Done(v) => "done ${v.display()}"
+            .Cancelled => "cancelled"
+            .Failed { kind, message, .. } => "$kind: $message"
+        }
+    }
+}
+
+/// The pending operation labelled `l`.
+fn pending_at(r: DurableRun, l: str) -> PendingOperation fails { JournalError } {
+    let ops = r.pending()
+    let .Some(i) = ops.find_index({ o => label(o) == l }) else { fail JournalError.Journal("$l is not pending: ${listed(ops)}") }
+    ops[i].clone()
+}
+
+fn answered(mut r: DurableRun, l: str, value: embed.HostValue) -> str needs { Store } fails { JournalError } {
+    let o = pending_at(r, l)?
+    stands(r.answer(o.correlation, value)?)
+}
+
+/// `kind: message` of a refused operation, or where the run stands.
+fn outcome(r: Result<Status, JournalError>) -> str { match r { .Ok(s) => stands(s), .Err(e) => why(e) } }
+
+fn why(e: JournalError) -> str {
+    let kind: str = match e {
+        .Store(_) => "store"
+        .Codec(_) => "codec"
+        .Start(_) => "start"
+        .Version { .. } => "version"
+        .Divergence { record, .. } => "divergence at $record"
+        .NotDurable(_) => "not durable"
+        .Stale(_) => "stale"
+        .Refused(_) => "refused"
+        .Journal(_) => "journal"
+        .Poisoned => "poisoned"
+    }
+    "$kind: ${e.message()}"
+}
+
+fn recovered(p: DurableProgram, bindings: Vec<Binding>) -> str needs { Store } { match (try DurableRun.recover(p, bindings)) { .Ok(r) => stands(r.status()), .Err(e) => why(e) } }
+fn verified(p: DurableProgram, bindings: Vec<Binding>) -> str needs { Store } { match (try DurableRun.verify(p, bindings)) { .Ok(r) => stands(r.status()), .Err(e) => why(e) } }
+
+fn records() -> Vec<Vec<u8>> needs { Store } { Store.records() ?? [] }
+fn count() -> u64 needs { Store } { records().len() }
+
+/// What the records are, by the first letter of each: `HRAZ`.
+fn kinds() -> str needs { Store } {
+    let out: Vec<u8> = [r[0] for r in records()]
+    std.text.from_utf8_lossy(out)
+}
+
+/// Replace the journal's contents.
+fn rewrite(all: Vec<Vec<u8>>) needs { Store, MemoryControl } fails { StoreError } {
+    MemoryControl.truncate(0)
+    for i in 0..all.len() { Store.append(i, all[i])? }
+}
+
+const TWO: str = "effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    Log.Ev(\"a\")\n    Log.Ev(\"b\")\n}\n"
+
+fn log() -> Vec<Binding> { bound(["Log"], .Command) }
+
+test "a journal of another format is a version error" {
+    let p = durable(TWO)?
+    provide { MemoryStore([]) } {
+        let _ = begun(p, "old", log())?
+        let all = records()
+        let .Header(h) = Record.decode(all[0])? else { return }
+        h.format = "telos-journal/1"
+        MemoryControl.overwrite(0, Record.Header(move h).encode()?)
+        assert recovered(p, log()) == "version: journal pins journal format telos-journal/1, but this host runs telos-journal/2; continue with the original version or migrate explicitly"
+    }
+}
+
+test "a program that is refused, or imports, does not load" {
+    let bad = try durable("fn main() { nowhere }\n")
+    assert bad is .Err(e) && e is .Rejected(ds) && ds.len() > 0
+    let imports = try durable("import std/list\nfn main() { 1 }\n")
+    assert imports is .Err(e) && e is .Rejected(ds) && ds[0].message.contains("module graph")
+}
+
+test "a journal is started once, and an effect bound once" {
+    let p = durable(TWO)?
+    provide { MemoryStore([]) } {
+        assert recovered(p, log()) == "journal: journal has no header record"
+        let id = run_named("r")?
+        let twice = try DurableRun.start(p, id, "main", [], bound(["Log", "Log"], .Command))
+        assert twice is .Err(e) && e is .Journal(m) && m == "an effect is bound twice"
+        assert count() == 0
+        let _ = begun(p, "r", log())?
+        let again = try DurableRun.start(p, id, "main", [], log())
+        assert again is .Err(e) && e is .Journal(m) && m == "journal of run r already has records; recover it instead"
+    }
+}
+
+/// `TWO` run to its end.
+fn finished_two(p: DurableProgram, run: str) needs { Store } fails { BadId, JournalError } {
+    let r = begun(p, run, log())?
+    let a = pending_at(r, "a")?
+    let _ = r.begin_dispatch(a.correlation)?
+    let _ = answered(mut r, "a", .Unit)?
+    let _ = answered(mut r, "b", .Unit)?
+}
+
+test "a dispatch must follow the last attempt" {
+    let p = durable(TWO)?
+    provide { MemoryStore([]) } {
+        finished_two(p, "r")?
+        assert kinds() == "HRXARAZ"
+        MemoryControl.truncate(3)
+        let op = OpId.parse("r/0/0")?
+        for wrong in [0u64, 2, std.u64.MAX] {
+            MemoryControl.overwrite(2, Record.Dispatched { op: op.clone(), attempt: wrong }.encode()?)
+            assert recovered(p, log()) == "divergence at 2: replay diverged at record 2: history has dispatch $wrong of r/0/0, re-execution produced dispatch 1 of r/0/0; nothing was dispatched"
+        }
+        // A repeated marker is not a second attempt.
+        MemoryControl.overwrite(2, Record.Dispatched { op: op.clone(), attempt: 1 }.encode()?)
+        Store.append(3, Record.Dispatched { op: op.clone(), attempt: 1 }.encode()?)?
+        assert recovered(p, log()).starts_with("divergence at 3")
+        MemoryControl.overwrite(3, Record.Dispatched { op: op.clone(), attempt: 2 }.encode()?)
+        assert recovered(p, log()) == "waiting r/0/0 Log.Ev(\"a\")"
+    }
+}
+
+test "a request record's arguments must be those its digest covers" {
+    let p = durable(TWO)?
+    provide { MemoryStore([]) } {
+        let _ = begun(p, "r", log())?
+        let .Request(q) = Record.decode(records()[1])? else { return }
+        q.args = [string("z")]
+        MemoryControl.overwrite(1, Record.Request(move q).encode()?)
+        let seen = recovered(p, log())
+        assert seen.starts_with("divergence at 1") && seen.contains(" with other arguments; nothing was dispatched")
+        assert count() == 2
+    }
+}
+
+test "a finished journal holds one header, one outcome and records of its run" {
+    let p = durable(TWO)?
+    let other: Vec<Vec<u8>> = []
+    provide { MemoryStore([]) } {
+        finished_two(p, "other")?
+        other = records()
+    }
+    provide { MemoryStore([]) } {
+        finished_two(p, "r")?
+        let all = records()
+        assert recovered(p, log()) == "done ()"
+        // A record of another run, the header again, and records after the first outcome.
+        MemoryControl.overwrite(3, other[3])
+        assert recovered(p, log()).ends_with("history has answer to other/0/0: (), re-execution produced a record of run r; nothing was dispatched")
+        MemoryControl.overwrite(3, all[0])
+        assert recovered(p, log()).ends_with("history has header of run r, re-execution produced a record of run r; nothing was dispatched")
+        MemoryControl.overwrite(3, all[6])
+        assert recovered(p, log()).starts_with("divergence at 4: ")
+        rewrite(all)?
+        Store.append(7, all[6])?
+        assert recovered(p, log()).starts_with("divergence at 7: ") && verified(p, log()).starts_with("divergence at 7: ")
+        assert recovered(p, log()).ends_with("re-execution produced the end of the run; nothing was dispatched")
+    }
+}
+
+test "a batch in history names each operation once and has the winners it had" {
+    let p = durable("effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn { Log.Ev(\"a\") })\n        let b = Task.Fork(fn { Log.Ev(\"b\") })\n        (a.Join, b.Join)\n    })!\n}\n")?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "r", log())?
+        let a = pending_at(r, "a")?.correlation
+        let b = pending_at(r, "b")?.correlation
+        assert stands(r.answer_together([(b.clone(), .Unit), (a.clone(), .Unit)])?) == "done ((), ())"
+        assert kinds() == "HRRTZ"
+        assert verified(p, log()) == "done ((), ())"
+        MemoryControl.truncate(4)
+        let twice: Vec<(OpId, embed.HostValue)> = [(a.op.clone(), .Unit), (a.op.clone(), .Unit)]
+        MemoryControl.overwrite(3, Record.Together { answers: twice, delivered: [a.op.clone()] }.encode()?)
+        assert recovered(p, log()).ends_with("re-execution produced a batch the runtime refuses (A token appears twice in one delivery); nothing was dispatched")
+        let both: Vec<(OpId, embed.HostValue)> = [(a.op.clone(), .Unit), (b.op.clone(), .Unit)]
+        let orders: Vec<Vec<OpId>> = [[a.op.clone()], [b.op.clone(), a.op.clone()], [a.op.clone(), a.op.clone()]]
+        for wrong in orders {
+            MemoryControl.overwrite(3, Record.Together { answers: both.clone(), delivered: wrong.clone() }.encode()?)
+            assert recovered(p, log()).ends_with("re-execution produced a batch that delivered r/0.0/0, r/0.1/0; nothing was dispatched")
+        }
+        assert count() == 4
+    }
+}
+
+test "an empty batch does nothing, before and after the end" {
+    let p = durable(TWO)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "r", log())?
+        assert stands(r.answer_together([])?) == "waiting r/0/0 Log.Ev(\"a\")"
+        assert count() == 2
+        let _ = answered(mut r, "a", .Unit)?
+        let _ = answered(mut r, "b", .Unit)?
+        assert stands(r.answer_together([])?) == "done ()"
+        // One that Rust committed replays.
+        MemoryControl.truncate(2)
+        Store.append(2, Record.Together { answers: [], delivered: [] }.encode()?)?
+        assert recovered(p, log()) == "waiting r/0/0 Log.Ev(\"a\")"
+    }
+}
+
+test "an append that fails poisons the run, and what was committed stays" {
+    let p = durable(TWO)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "r", log())?
+        let a = pending_at(r, "a")?
+        // Another worker takes the journal over.
+        let w = DurableRun.recover(p, log())?
+        let _ = w.begin_dispatch(a.correlation)?
+        assert outcome(try r.answer(a.correlation, .Unit)) == "store: journal store: conditional append at record 2 refused: the journal has 3 records"
+        assert r.pending().is_empty() && r.take_withdrawn().is_empty() && r.committed() == 2
+        assert outcome(try r.answer(a.correlation, .Unit)).starts_with("poisoned: ")
+        assert outcome(try r.cancel(a.correlation)).starts_with("poisoned: ")
+        assert outcome(try r.answer_together([])).starts_with("poisoned: ")
+        let sent = try r.begin_dispatch(a.correlation)
+        assert sent is .Err(e) && e is .Poisoned
+        assert kinds() == "HRX"
+    }
+}
+
+test "a verifying run reads only" {
+    let p = durable(TWO)?
+    provide { MemoryStore([]) } {
+        let _ = begun(p, "r", log())?
+        let v = DurableRun.verify(p, log())?
+        let a = pending_at(v, "a")?
+        assert a.recovered
+        assert outcome(try v.answer(a.correlation, .Unit)) == "journal: a verifying replay does not accept answers"
+        MemoryControl.truncate(1)
+        assert verified(p, log()) == "journal: a verifying replay reached new work"
+        assert count() == 1
+    }
+}
+
+test "several operations the host does not serve end the run" {
+    // The inferred row of `main` leaves out what the function under `Map` asks for.
+    let p = durable("effect Log =\n    | Ev(label: String) -> Unit\neffect Ask =\n    | Get(label: String) -> Int\nfn main() {\n    Effect.perform(Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(_) {\n        Task.scope(fn {\n            let a = Task.Fork(fn { Log.Ev(\"a\") })\n            let b = Task.Fork(fn { Ask.Get(\"b\") })\n            (a.Join, b.Join)\n        })\n    }))\n}\n")?
+    let wait = bound(["Wait"], .Wait)
+    provide { MemoryStore([]) } {
+        let r = begun(p, "r", wait)?
+        assert answered(mut r, "Sleep", .Unit)? == "host: Unhandled operation Log.Ev: the host does not provide Log"
+        assert kinds() == "HRAZ"
+        assert verified(p, wait) == "host: Unhandled operation Log.Ev: the host does not provide Log"
+    }
+}
+
+test "a run that ended has nothing pending" {
+    // The runtime ends this run with an internal error while `c` still waits, a fault it shares with
+    // Rust's, where the run then lists an operation that it no longer takes.
+    let p = durable("effect Log =\n    | Ev(label: String) -> Unit\nerror Boom\nfn main() {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            Log.Ev(\"a\")\n            Boom\n        })\n        let b = Task.Fork(fn { boundary(fn(out) { bracket(fn { 0 }, fn(_) { Log.Ev(\"release\") }, fn(_) { out(1) }) }) })\n        let c = Task.Fork(fn { Log.Ev(\"c\") })\n        (a.Join, b.Join, c.Join)\n    })\n}\n")?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "r", log())?
+        let c = pending_at(r, "c")?.correlation
+        let _ = answered(mut r, "a", .Unit)?
+        if r.status() is .Finished(_) {
+            assert r.pending().is_empty()
+            assert outcome(try r.answer(c, .Unit)) == "stale: r/0.2/0 is not pending: run r waits on nothing"
+        }
+    }
+}
+
+test "a result with no durable form is refused, or diverges from any history" {
+    let p = durable("fn main() { fn(x: Int) { x } }\n")?
+    provide { MemoryStore([]) } {
+        let id = run_named("r")?
+        let refused = try DurableRun.start(p, id, "main", [], [])
+        assert refused is .Err(e) && why(e) == "not durable: <closure> is a code value or process-local handle; journals hold data only"
+        assert kinds() == "H"
+        assert recovered(p, []).starts_with("not durable: ") && verified(p, []) == "done <closure>"
+        Store.append(1, Record.Terminal(.Done(int(1))).encode()?)?
+        assert verified(p, []) == "divergence at 1: replay diverged at record 1: history has terminal outcome done 1, re-execution produced terminal outcome done <closure>; nothing was dispatched"
+    }
+}
+
+test "a defect in the first expression is the run's outcome" {
+    let p = durable("fn main(xs: List<Int>) -> Int { xs[2] }\nfn replaced(xs: List<Int>, i: Int, x: Int) -> List<Int> {\n    mut copy = xs\n    copy[i] = x\n    copy\n}\n")?
+    let entries: Vec<str> = ["main", "replaced"]
+    for entry in entries {
+        provide { MemoryStore([]) } {
+            let args: Vec<embed.HostValue> = if entry == "main" { [.List([])] } else { [.List([]), int(2), int(0)] }
+            let r = DurableRun.start(p, run_named("r")?, entry, args, [])?
+            assert stands(r.status()) == "defect: Index 2 is out of range for a list of length 0"
+            assert kinds() == "HZ" && verified(p, []) == stands(r.status())
+        }
+    }
+}

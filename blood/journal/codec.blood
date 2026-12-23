@@ -1,0 +1,326 @@
+/// The canonical journal codec (version `CODEC_VERSION`; port of telos-journal's codec.rs): exact,
+/// typed and deterministic. Every value a host can write has exactly one encoding, and decoding
+/// refuses every other byte string, so equal values give equal bytes and equal digests.
+///
+/// | Form | Encoding |
+/// | --- | --- |
+/// | natural number | decimal digits, no leading zero, then `;` |
+/// | string | its UTF-8 byte length as a natural, then the bytes |
+/// | `()`, `true`, `false` | `U`, `T`, `F` |
+/// | `Int` | `I`, optional `-`, decimal digits (no leading zero, no `-0`), `;` |
+/// | `Float` | `D`, the 16 lowercase hex digits of its IEEE 754 bits, `;` |
+/// | `String` | `S`, string |
+/// | `Range` | `G`, then its first and its last `Int` as after `I` |
+/// | `List` | `L`, item count, items |
+/// | tuple | `P`, item count (two or more), items |
+/// | variant | `V`, family (`R` result, `O` option, `E` error, `N` and a string for a union), tag string, field count, fields |
+/// | record | `C`, field count, then name string and value per field, names strictly ascending by bytes |
+///
+/// `HostValue.Opaque` has no encoding: journals never hold code or process-local handles (§10.1,
+/// §10.2). Both directions keep explicit stacks, so deep values do not recurse on the native one.
+/// Do not clone a deep value: Blood's clone does recurse (its drop does not).
+namespace journal
+
+/// The version of this codec, recorded in every journal header.
+pub const CODEC_VERSION: u32 = 1
+
+/// Why bytes could not be decoded, or a value encoded.
+pub struct CodecError { pub message: str }
+
+/// The canonical bytes of `value`. A value with no encoding fails: one holding code, or one a host
+/// built that no program has (an `Int` without digits, a tuple of one, a record naming a field twice).
+/// Record fields may come in any order and integers with leading zeros.
+pub fn encode_value(value: embed.HostValue) -> Vec<u8> fails { CodecError } {
+    let out: Vec<u8> = []
+    put_value(mut out, value)?
+    out
+}
+
+/// The value of canonical `bytes`; trailing bytes and any other form are refused.
+pub fn decode_value(bytes: [u8]) -> embed.HostValue fails { CodecError } {
+    let r = Reader { bytes, at: 0 }
+    let v = r.value()?
+    r.end()?
+    v
+}
+
+// --- writing -----------------------------------------------------------------------------------------
+
+fn put_natural(mut out: Vec<u8>, n: u64) {
+    out.push_u64(n)
+    out.push_byte(';')
+}
+
+fn put_text(mut out: Vec<u8>, s: str) {
+    put_natural(mut out, s.len())
+    out.push_str(s)
+}
+
+fn put_int(mut out: Vec<u8>, n: ast.IntLiteral) fails { CodecError } {
+    if canonical_digits(n.digits) && !(n.negative && n.digits == "0") {
+        if n.negative { out.push_byte('-') }
+        out.push_str(n.digits)
+    } else {
+        let x = ast.IntLiteral.from_digits(n.negative, n.digits) ?? { fail CodecError { message: "an Int is written in decimal digits, got ${debug(n.digits)}" } }
+        out.push_str(x.show())
+    }
+    out.push_byte(';')
+}
+
+/// A field to write: `v`, or with `field` the name and then the value of that field of the record `v`.
+struct Unwritten { v: view embed.HostValue, field: Option<u64> }
+
+fn put_value(mut out: Vec<u8>, value: embed.HostValue) fails { CodecError } {
+    let work: Vec<Unwritten> = [Unwritten { v: value, field: .None }]
+    while work.try_pop() is .Some(next) {
+        let v = next.v
+        if next.field is .Some(i) {
+            if v is .Record(fields) {
+                put_text(mut out, fields[i].0)
+                work.push(Unwritten { v: fields[i].1, field: .None })
+            }
+            continue
+        }
+        match v {
+            .Unit => out.push_byte('U')
+            .Bool(b) => out.push_byte(if b { 'T' } else { 'F' })
+            .Int(n) => {
+                out.push_byte('I')
+                put_int(mut out, n)?
+            }
+            .Range { first, last } => {
+                out.push_byte('G')
+                put_int(mut out, first)?
+                put_int(mut out, last)?
+            }
+            .Float(x) => {
+                out.push_byte('D')
+                out.push_hex(x.to_bits(), 16, .Lower)
+                out.push_byte(';')
+            }
+            .String(s) => {
+                out.push_byte('S')
+                put_text(mut out, s)
+            }
+            .List(items) => {
+                out.push_byte('L')
+                put_natural(mut out, items.len())
+                for i in 0..items.len() { work.push(Unwritten { v: items[items.len() - 1 - i], field: .None }) }
+            }
+            .Tuple(items) => {
+                if items.len() < 2 { fail CodecError { message: "a tuple has two or more items, got ${items.len()}" } }
+                out.push_byte('P')
+                put_natural(mut out, items.len())
+                for i in 0..items.len() { work.push(Unwritten { v: items[items.len() - 1 - i], field: .None }) }
+            }
+            .Variant { family, tag, fields } => {
+                out.push_byte('V')
+                match family {
+                    .Result => out.push_byte('R')
+                    .Option => out.push_byte('O')
+                    .Error => out.push_byte('E')
+                    .Named(name) => {
+                        out.push_byte('N')
+                        put_text(mut out, name)
+                    }
+                }
+                put_text(mut out, tag)
+                put_natural(mut out, fields.len())
+                for i in 0..fields.len() { work.push(Unwritten { v: fields[fields.len() - 1 - i], field: .None }) }
+            }
+            .Record(fields) => {
+                out.push_byte('C')
+                put_natural(mut out, fields.len())
+                let order = field_order(fields)?
+                for i in 0..order.len() { work.push(Unwritten { v: next.v, field: .Some(order[order.len() - 1 - i]) }) }
+            }
+            .Opaque(text) => fail CodecError { message: "$text is a code value or process-local handle; journals hold data only" }
+        }
+    }
+}
+
+/// The indices of `fields` in ascending order of their names; no name may come twice.
+fn field_order(fields: Vec<(str, embed.HostValue)>) -> Vec<u64> fails { CodecError } {
+    let order: Vec<u64> = []
+    let sorted = true
+    for i in 0..fields.len() {
+        if i > 0 && !(fields[i - 1].0 < fields[i].0) { sorted = false }
+        order.push(i)
+    }
+    if sorted { return order }
+    order.sort_by { a, b => fields[a].0.cmp(fields[b].0) }
+    for i in 1..order.len() {
+        if fields[order[i - 1]].0 == fields[order[i]].0 { fail CodecError { message: "a record has two fields named ${debug(fields[order[i]].0)}" } }
+    }
+    order
+}
+
+// --- reading -----------------------------------------------------------------------------------------
+
+/// Reads canonical primitives and values from `bytes`, from byte `at` on.
+struct Reader { bytes: [u8], at: u64 }
+
+fn Reader.bad(r: Reader, what: str) -> CodecError { CodecError { message: "journal codec: $what at byte ${r.at}" } }
+
+fn Reader.end(r: Reader) fails { CodecError } { if r.at != r.bytes.len() { fail r.bad("trailing bytes") } }
+
+fn Reader.tag(mut r: Reader) -> u8 fails { CodecError } {
+    if r.at >= r.bytes.len() { fail r.bad("unexpected end") }
+    let b = r.bytes[r.at]
+    r.at += 1
+    b
+}
+
+/// Where the text up to the next `;` ends; the `;` is consumed.
+fn Reader.number(mut r: Reader) -> u64 fails { CodecError } {
+    let n = r.bytes.len()
+    let end = std.bytes.find_byte(r.bytes, r.at, n, ';')
+    if end == n { fail r.bad("unterminated number") }
+    if !std.bytes.is_valid_utf8(r.bytes[r.at..end]) { fail r.bad("non-ASCII number") }
+    r.at = end + 1
+    end
+}
+
+fn Reader.natural(mut r: Reader) -> u64 fails { CodecError } {
+    let from = r.at
+    let end = r.number()?
+    natural_of(r.bytes[from..end]) ?? { fail r.bad("non-canonical natural number") }
+}
+
+fn canonical_digits(d: [u8]) -> bool {
+    for i in 0..d.len() { if d[i] < '0' || d[i] > '9' { return false } }
+    d.len() == 1 || (d.len() > 1 && d[0] != '0')
+}
+
+/// A canonical `Int`: optional `-`, digits without a leading zero, `;`.
+fn Reader.int(mut r: Reader) -> ast.IntLiteral fails { CodecError } {
+    let from = r.at
+    let end = r.number()?
+    let negative = from < end && r.bytes[from] == '-'
+    if negative { from += 1 }
+    if !canonical_digits(r.bytes[from..end]) || (negative && r.bytes[from] == '0') { fail r.bad("non-canonical Int") }
+    ast.IntLiteral { negative, digits: std.text.from_utf8_lossy(r.bytes[from..end]) }
+}
+
+/// A count of things that each take at least one byte: never more than the bytes left.
+fn Reader.count(mut r: Reader) -> u64 fails { CodecError } {
+    let n = r.natural()?
+    if n > r.bytes.len() - r.at { fail r.bad("count larger than the input") }
+    n
+}
+
+fn Reader.text(mut r: Reader) -> str fails { CodecError } {
+    let n = r.count()?
+    let s = std.bytes.to_str(r.bytes[r.at..r.at + n]) ?? { fail r.bad("invalid UTF-8") }
+    r.at += n
+    s
+}
+
+fn Reader.digest(mut r: Reader) -> Digest fails { CodecError } {
+    let text = r.text()?
+    digest_of_hex(text) ?? { fail CodecError { message: "journal codec: bad digest $text" } }
+}
+
+fn Reader.float(mut r: Reader) -> f64 fails { CodecError } {
+    let from = r.at
+    let end = r.number()?
+    let bits: u64 = 0
+    let ok = end - from == 16
+    if ok {
+        for i in from..end {
+            if nibble(r.bytes[i]) is .Some(d) { bits = (bits << 4) | d.to_u64() } else { ok = false }
+        }
+    }
+    if !ok { fail r.bad("non-canonical Float") }
+    std.f64.from_bits(bits)
+}
+
+/// A container being read: `kind` is its tag and `n` how many parts it has, at least one more than it holds.
+struct Frame {
+    kind: u8
+    n: u64
+    family: embed.Family
+    /// A variant's tag, or the name of the record field being read.
+    name: str
+    items: Vec<embed.HostValue>
+    fields: Vec<(str, embed.HostValue)>
+}
+
+fn frame(kind: u8, n: u64) -> Frame { Frame { kind, n, family: .Result, name: "", items: [], fields: [] } }
+
+fn finished(move f: Frame) -> embed.HostValue {
+    let Frame { kind, family, name, items, fields, .. } = move f
+    if kind == 'L' { return .List(move items) }
+    if kind == 'P' { return .Tuple(move items) }
+    if kind == 'C' { return .Record(move fields) }
+    .Variant { family: move family, tag: move name, fields: move items }
+}
+
+/// One canonical value.
+fn Reader.value(mut r: Reader) -> embed.HostValue fails { CodecError } {
+    let stack: Vec<Frame> = []
+    loop {
+        // A record reads the name of its next field first.
+        if stack.len() > 0 && stack[stack.len() - 1].kind == 'C' {
+            let top = stack.len() - 1
+            let name = r.text()?
+            let held = stack[top].fields.len()
+            if held > 0 && !(stack[top].fields[held - 1].0 < name) { fail r.bad("record fields out of order") }
+            stack[top].name = move name
+        }
+        let tag = r.tag()?
+        let done: embed.HostValue = .Unit
+        if tag == 'L' || tag == 'P' || tag == 'V' || tag == 'C' {
+            let f = r.header(tag)?
+            if f.n > 0 {
+                stack.push(move f)
+                continue
+            }
+            done = finished(move f)
+        } else { done = r.leaf(tag)? }
+        // Give the value to its container, and close each container it completes.
+        loop {
+            if stack.is_empty() { return done }
+            let top = stack.len() - 1
+            let held: u64 = 0
+            if stack[top].kind == 'C' {
+                let name = std.mem.take(mut stack[top].name)
+                stack[top].fields.push((move name, move done))
+                held = stack[top].fields.len()
+            } else {
+                stack[top].items.push(move done)
+                held = stack[top].items.len()
+            }
+            if held < stack[top].n { break }
+            let .Some(f) = stack.try_pop() else { return .Unit }
+            done = finished(move f)
+        }
+    }
+}
+
+/// The container that `tag` starts, up to its first part.
+fn Reader.header(mut r: Reader, tag: u8) -> Frame fails { CodecError } {
+    let f = frame(tag, 0)
+    if tag == 'V' {
+        let family = r.tag()?
+        if family == 'R' { f.family = .Result } else if family == 'O' { f.family = .Option } else if family == 'E' { f.family = .Error } else if family == 'N' { f.family = .Named(r.text()?) } else { fail r.bad("unknown variant family") }
+        f.name = r.text()?
+    }
+    f.n = r.count()?
+    if tag == 'P' && f.n < 2 { fail r.bad("a tuple has two or more items") }
+    f
+}
+
+fn Reader.leaf(mut r: Reader, tag: u8) -> embed.HostValue fails { CodecError } {
+    if tag == 'U' { return .Unit }
+    if tag == 'T' { return .Bool(true) }
+    if tag == 'F' { return .Bool(false) }
+    if tag == 'I' { return .Int(r.int()?) }
+    if tag == 'D' { return .Float(r.float()?) }
+    if tag == 'S' { return .String(r.text()?) }
+    if tag == 'G' {
+        let first = r.int()?
+        return .Range { first: move first, last: r.int()? }
+    }
+    fail r.bad("unknown value tag")
+}

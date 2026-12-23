@@ -1,0 +1,579 @@
+/// Durable runs: start, strict replay, recovery, answers and cancellation (port of telos-journal's
+/// run.rs, §10.1 to 10.5). Every function that touches the journal needs a `Store`.
+namespace journal
+
+/// The semantics version a `DurableProgram` pins by default; the same as Rust's, whose journals
+/// this port continues.
+pub const SEMANTICS_VERSION: str = "telos-rust-pre-1"
+
+/// The build a `DurableProgram` pins by default: the name and version of the Rust crate.
+const IMPLEMENTATION: str = "telos-journal 0.0.0"
+
+/// Why a source gave no program.
+pub enum LoadError {
+    /// The parser's or the checker's diagnostics; the program may also be incomplete.
+    Rejected(Vec<core.Diagnostic>)
+    Runtime(embed.LoadError)
+}
+
+/// A checked program and the version a journal pins it to.
+pub struct DurableProgram { priv program: embed.Program, priv version: ProgramVersion, priv limits: embed.Limits }
+
+/// Why a durable operation was refused or a journal could not be used.
+pub enum JournalError {
+    /// `StoreError.Conflict`: another worker advanced the journal and this one is fenced.
+    Store(StoreError)
+    /// A record could not be decoded.
+    Codec(CodecError)
+    /// The host API refused the run: missing entry, bad arguments, missing capability.
+    Start(embed.CallError)
+    /// The journal was written for another program, semantics, build, codec, format or bindings.
+    Version { field: str, recorded: str, current: str }
+    /// Re-execution asked for something other than the history records. Nothing was dispatched
+    /// or appended.
+    Divergence { record: u64, recorded: str, replayed: str }
+    /// A request, answer or result holds a value with no durable form.
+    NotDurable(str)
+    /// An answer or cancellation named an operation that is not pending: stale, duplicate, from
+    /// another run, or for a different input.
+    Stale(str)
+    /// The answer does not fit the operation's declared answer type; the operation stays pending.
+    Refused(embed.CallError)
+    /// `start` on a journal that already has records, or recovery of an empty one.
+    Journal(str)
+    /// An append failed after the runtime moved on; recover from the store.
+    Poisoned
+}
+
+pub fn JournalError.message(e: JournalError) -> str {
+    match e {
+        .Store(x) => "journal store: ${x.message()}"
+        .Codec(x) => x.message.clone()
+        .Start(x) => "cannot start: ${x.message()}"
+        .Version { field, recorded, current } => "journal pins $field $recorded, but this host runs $current; continue with the original version or migrate explicitly"
+        .Divergence { record, recorded, replayed } => "replay diverged at record $record: history has $recorded, re-execution produced $replayed; nothing was dispatched"
+        .NotDurable(m) | .Stale(m) | .Journal(m) => m.clone()
+        .Refused(x) => "answer refused: ${x.message()}"
+        .Poisoned => "a journal append failed after the runtime advanced; recover from the store"
+    }
+}
+
+/// Whether a pending operation may already have reached the outside world.
+@derive(Eq, Copy)
+pub enum Delivery {
+    /// No dispatch was recorded: nothing was sent, if the host calls `begin_dispatch` first.
+    NotStarted
+    /// This many dispatches were recorded and no outcome. Ask the provider by operation ID,
+    /// redeliver with the same ID, or hold the run (§10.3).
+    MaybeDelivered(u64)
+}
+
+/// An operation a durable run waits on.
+pub struct PendingOperation {
+    /// The durable key an answer must carry.
+    pub correlation: Correlation
+    pub effect: str
+    pub operation: str
+    /// Exactly as committed.
+    pub args: Vec<embed.HostValue>
+    pub binding: Binding
+    pub delivery: Delivery
+    /// Whether this worker found it in history rather than issuing it.
+    pub recovered: bool
+}
+
+/// Where a durable run stands.
+pub enum Status {
+    /// The oldest pending operation, in issue order; `DurableRun.pending` has them all.
+    Waiting(PendingOperation)
+    /// Ended; the outcome is committed.
+    Finished(Outcome)
+}
+
+/// A run whose host operations are journaled.
+pub struct DurableRun {
+    priv header: Header
+    /// The one execution; none once the run has ended or is poisoned. (A `Vec`, because an
+    /// `Option`'s payload cannot be edited in place.)
+    priv execution: Vec<embed.Execution>
+    priv committed: u64
+    /// Each task's next operation number.
+    priv seqs: Map<TaskPath, u64>
+    /// In issue order.
+    priv pending: Vec<Waiting>
+    /// Committed as withdrawn by this worker and not yet taken by the host.
+    priv withdrawn: Vec<PendingOperation>
+    priv status: Status
+    priv poisoned: bool
+    /// Verifying: the run must account for every record, and nothing is appended.
+    priv read_only: bool
+}
+
+/// A pending operation and the execution's token for it.
+struct Waiting { token: embed.Token, op: PendingOperation }
+
+/// The records of a journal, their bytes, and which one comes next. A live run has none left.
+struct History { records: Vec<Record>, bytes: Vec<Vec<u8>>, next: u64 }
+
+fn History.none() -> History { History { records: [], bytes: [], next: 0 } }
+
+/// The number of the next record, which is now accounted for.
+fn History.take(mut h: History) -> Option<u64> {
+    if h.next >= h.records.len() { return .None }
+    h.next += 1
+    .Some(h.next - 1)
+}
+
+fn History.diverge(h: History, record: u64, replayed: str) -> JournalError {
+    JournalError.Divergence { record, recorded: h.records[record].describe(), replayed: replayed.clone() }
+}
+
+// --- programs ---------------------------------------------------------------------------------------
+
+/// Load `source` through the checker and pin it by the SHA-256 of its exact text.
+pub fn DurableProgram.load(source: core.Source) -> DurableProgram fails { LoadError } {
+    let parsed = try syntax.parse(source)
+    if parsed is .Err(d) { fail LoadError.Rejected([d.clone()]) }
+    let .Ok(tree) = move parsed else { fail LoadError.Rejected([]) }
+    let v = check.verify(tree)
+    if v.report.status != check.Status.Verified { fail LoadError.Rejected(v.report.diagnostics.clone()) }
+    let loaded = try embed.Program.from_checked(check.compile(v.elaborated(), v.report))
+    match move loaded {
+        .Err(e) => fail LoadError.Runtime(move e)
+        .Ok(program) => DurableProgram {
+            program: move program
+            version: ProgramVersion { source: Digest.of(std.bytes.of_str(source.text)), semantics: SEMANTICS_VERSION, implementation: IMPLEMENTATION, codec: CODEC_VERSION }
+            limits: embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }
+        }
+    }
+}
+
+/// Pin the build as well (a commit or release ID). A journal replays only under the build that wrote it.
+pub fn DurableProgram.with_implementation(move p: DurableProgram, build: str) -> DurableProgram { p.version.implementation = build.clone(); p }
+/// Run with these limits. They are not pinned.
+pub fn DurableProgram.with_limits(move p: DurableProgram, limits: embed.Limits) -> DurableProgram { p.limits = limits; p }
+/// Collect after every transition, to test the collector. Not pinned: a run does not show it (§12.2).
+pub fn DurableProgram.collect_always(move p: DurableProgram) -> DurableProgram { p.program.collect_always(); p }
+pub fn DurableProgram.version(p: DurableProgram) -> ProgramVersion { p.version.clone() }
+pub fn DurableProgram.program(p: DurableProgram) -> view embed.Program { p.program }
+
+/// An execution of `entry(args...)`, recording its requests from the first step on; or the defect
+/// that ended it already (`embed` evaluates simple operands at once), which is an outcome of the run.
+fn DurableProgram.begin(p: DurableProgram, entry: str, args: Vec<embed.HostValue>, bindings: Vec<Binding>) -> Result<embed.Execution, embed.CallError> fails { JournalError } {
+    for a in args { let _ = encode_value(a) catch { CodecError { message } => fail JournalError.NotDurable(message) } }
+    let started = try p.program.start(entry, args, [b.effect.clone() for b in bindings], p.limits)
+    match move started {
+        .Err(e) => {
+            if e is .Host(_) { fail JournalError.Start(move e) }
+            .Err(move e)
+        }
+        .Ok(x) => {
+            let _ = x.take_issued()
+            .Ok(move x)
+        }
+    }
+}
+
+fn sorted_bindings(bindings: Vec<Binding>) -> Vec<Binding> fails { JournalError } {
+    let out = bindings.clone()
+    out.sort_by { a, b => a.effect.cmp(b.effect) }
+    for i in 1..out.len() { if out[i].effect == out[i - 1].effect { fail JournalError.Journal("an effect is bound twice") } }
+    out
+}
+
+fn show_bindings(bindings: Vec<Binding>) -> str { std.text.join([b.show() for b in bindings], ", ") }
+
+fn check_pin(field: str, recorded: str, current: str) fails { JournalError } {
+    if recorded != current { fail JournalError.Version { field: field.clone(), recorded: recorded.clone(), current: current.clone() } }
+}
+
+// --- opening ----------------------------------------------------------------------------------------
+
+/// Start run `run` of `entry(args...)` on an empty journal, granting the effects of `bindings`.
+/// Commits the header, then runs to the first pending operation or the end.
+pub fn DurableRun.start(p: DurableProgram, run: RunId, entry: str, args: Vec<embed.HostValue>, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } {
+    if !read_records()?.is_empty() { fail JournalError.Journal("journal of run ${run.show()} already has records; recover it instead") }
+    let bound = sorted_bindings(bindings)?
+    let x = p.begin(entry, args, bound)?
+    let r = DurableRun.new(Header { format: FORMAT, run: run.clone(), program: p.version.clone(), entry: entry.clone(), args: args.clone(), bindings: move bound })
+    r.commit(Record.Header(r.header.clone()))?
+    let h = History.none()
+    r.launch(mut h, move x)?
+    r
+}
+
+/// Continue the run in the journal: check the pins, then execute the program again, supplying
+/// recorded answers without dispatching anything, up to the first operation without an outcome.
+/// A finished journal gives its outcome without executing.
+pub fn DurableRun.recover(p: DurableProgram, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { DurableRun.open(p, bindings, false)? }
+/// Execute the whole journal again, a finished one included, and check every record and the
+/// outcome. Appends nothing, and the run refuses answers.
+pub fn DurableRun.verify(p: DurableProgram, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { DurableRun.open(p, bindings, true)? }
+
+fn read_records() -> Vec<Vec<u8>> needs { Store } fails { JournalError } {
+    match move (try Store.records()) { .Ok(records) => move records, .Err(e) => fail JournalError.Store(move e) }
+}
+
+fn DurableRun.new(move header: Header) -> DurableRun {
+    DurableRun { header: move header, execution: [], committed: 0, seqs: Map.new(), pending: [], withdrawn: [], status: .Finished(.Cancelled), poisoned: false, read_only: false }
+}
+
+fn DurableRun.open(p: DurableProgram, bindings: Vec<Binding>, read_only: bool) -> DurableRun needs { Store } fails { JournalError } {
+    let h = History { records: [], bytes: read_records()?, next: 1 }
+    for b in h.bytes { h.records.push(Record.decode(b) catch { CodecError { message } => fail JournalError.Codec(CodecError { message }) }) }
+    let first = h.records.get(0) ?? Record.Terminal(.Cancelled)
+    let .Header(header) = move first else { fail JournalError.Journal("journal has no header record") }
+    check_pin("journal format", header.format, FORMAT)?
+    check_pin("program source", header.program.source.show(), p.version.source.show())?
+    check_pin("semantics", header.program.semantics, p.version.semantics)?
+    check_pin("implementation", header.program.implementation, p.version.implementation)?
+    check_pin("codec", "${header.program.codec}", "${p.version.codec}")?
+    let bound = sorted_bindings(bindings)?
+    if bound != header.bindings { fail JournalError.Version { field: "bindings", recorded: show_bindings(header.bindings), current: show_bindings(bound) } }
+    let r = DurableRun.new(move header)
+    r.committed = h.records.len()
+    r.read_only = read_only
+    // §10.3: a terminal run returns its committed outcome without restarting.
+    if !read_only && h.records[h.records.len() - 1] is .Terminal(o) {
+        h.whole(r.header.run)?
+        r.status = .Finished(o.clone())
+        return r
+    }
+    r.launch(mut h, p.begin(r.header.entry, r.header.args, bound)?)?
+    r
+}
+
+/// Check that the finished journal `h` of run `run` has the shape every journal has: one header,
+/// one outcome, and between them records of that run. The run's events are not executed.
+fn History.whole(h: History, run: RunId) fails { JournalError } {
+    for n in 1..h.records.len() {
+        let foreign = match h.records[n] {
+            .Header(_) => true
+            .Request(q) => q.op.run != run
+            .Dispatched { op, .. } | .Answered { op, .. } | .Cancelled { op } | .Withdrawn { op } => op.run != run
+            .Together { answers, delivered } => answers.any({ a => a.0.run != run }) || delivered.any({ op => op.run != run })
+            .Terminal(_) => false
+        }
+        if foreign { fail h.diverge(n, "a record of run ${run.show()}") }
+        if n > 1 && h.records[n - 1] is .Terminal(_) { fail h.diverge(n, "the end of the run") }
+    }
+}
+
+// --- what a host sees -------------------------------------------------------------------------------
+
+/// Where the run stood after the last operation that succeeded. A run whose append failed keeps
+/// it, but has nothing pending.
+pub fn DurableRun.status(r: DurableRun) -> Status { r.status.clone() }
+pub fn DurableRun.run(r: DurableRun) -> RunId { r.header.run.clone() }
+/// Every pending operation, in issue order.
+pub fn DurableRun.pending(r: DurableRun) -> Vec<PendingOperation> { [w.op.clone() for w in r.pending] }
+/// The operations this worker withdrew since the last call, in order; each is committed as
+/// withdrawn. Withdrawals already in history are not listed.
+pub fn DurableRun.take_withdrawn(mut r: DurableRun) -> Vec<PendingOperation> { std.mem.take(mut r.withdrawn) }
+/// How many records are committed.
+pub fn DurableRun.committed(r: DurableRun) -> u64 { r.committed }
+
+/// Record that the host is about to deliver a pending operation; the attempt number, from 1.
+pub fn DurableRun.begin_dispatch(mut r: DurableRun, c: Correlation) -> u64 needs { Store } fails { JournalError } {
+    r.check_writable()?
+    let i = r.pending_index(c)?
+    let attempt = r.pending[i].op.delivery.attempts() + 1
+    r.commit(Record.Dispatched { op: c.op.clone(), attempt })?
+    r.pending[i].op.delivery = .MaybeDelivered(attempt)
+    r.status = r.waiting()?
+    attempt
+}
+
+/// Answer a pending operation and run to the next one or the end. The answer is checked, then
+/// committed, then delivered (§10.3 item 3); a refused one changes nothing (§12.1).
+pub fn DurableRun.answer(mut r: DurableRun, c: Correlation, value: embed.HostValue) -> Status needs { Store } fails { JournalError } {
+    r.check_writable()?
+    let i = r.pending_index(c)?
+    let bytes = encoded(Record.Answered { op: c.op.clone(), value: value.clone() })?
+    let taken = try r.execution[0].complete(r.pending[i].token, value)
+    if taken is .Err(e) { fail JournalError.Refused(e.clone()) }
+    // The runtime consumed the token; until the answer is durable nothing may run.
+    r.drop_pending(i)
+    r.append(bytes)?
+    r.go_on()?
+}
+
+/// Answer several pending operations in one scheduler check (§9.5.2 rule 2). Among answers to
+/// alternatives of one `Wait` the first in the choice's order wins and the others are withdrawn.
+/// The batch and its winners are one record. An empty batch does nothing.
+pub fn DurableRun.answer_together(mut r: DurableRun, answers: Vec<(Correlation, embed.HostValue)>) -> Status needs { Store } fails { JournalError } {
+    r.check_writable()?
+    if answers.is_empty() { return r.status() }
+    let given: Vec<(embed.Token, embed.HostValue)> = []
+    let batch: Vec<(OpId, embed.HostValue)> = []
+    for a in answers {
+        let i = r.pending_index(a.0)?
+        if answers.count({ b => b.0.op == a.0.op }) > 1 { fail JournalError.Stale("${a.0.op.show()} is answered twice in one batch") }
+        given.push((r.pending[i].token, a.1.clone()))
+        batch.push((a.0.op.clone(), a.1.clone()))
+    }
+    // Every answer needs a durable form before anything is delivered.
+    let _ = encoded(Record.Together { answers: batch.clone(), delivered: [] })?
+    let won = try r.execution[0].complete_together(given)
+    if won is .Err(e) { fail JournalError.Refused(e.clone()) }
+    let delivered: Vec<OpId> = if won is .Ok(tokens) { r.take_delivered(tokens) } else { [] }
+    r.commit(Record.Together { answers: move batch, delivered: move delivered })?
+    r.go_on()?
+}
+
+/// Cancel the run at a pending operation: commit the cancellation, then unwind. Requests its
+/// cleanup makes are journaled and answered like any other. While a release runs the
+/// cancellation waits: the operation stays pending and the run unwinds once it is answered.
+pub fn DurableRun.cancel(mut r: DurableRun, c: Correlation) -> Status needs { Store } fails { JournalError } {
+    r.check_writable()?
+    let i = r.pending_index(c)?
+    r.commit(Record.Cancelled { op: c.op.clone() })?
+    r.cancel_at(i)?
+    r.go_on()?
+}
+
+fn Delivery.attempts(d: Delivery) -> u64 { match d { .NotStarted => 0, .MaybeDelivered(n) => n } }
+
+fn DurableRun.check_writable(r: DurableRun) fails { JournalError } {
+    if r.poisoned { fail JournalError.Poisoned }
+    if r.read_only { fail JournalError.Journal("a verifying replay does not accept answers") }
+}
+
+fn DurableRun.find(r: DurableRun, op: OpId) -> Option<u64> { r.pending.find_index { w => w.op.correlation.op == op } }
+
+fn DurableRun.drop_pending(mut r: DurableRun, i: u64) { let _ = r.pending.try_remove(i) }
+
+/// The pending operations' IDs.
+fn DurableRun.waiting_ids(r: DurableRun) -> str { std.text.join([w.op.correlation.op.show() for w in r.pending], ", ") }
+
+fn DurableRun.pending_index(r: DurableRun, c: Correlation) -> u64 fails { JournalError } {
+    let op = c.op.show()
+    if c.op.run != r.header.run { fail JournalError.Stale("$op belongs to another run; this is run ${r.header.run.show()}") }
+    let .Some(i) = r.find(c.op) else {
+        if r.pending.is_empty() { fail JournalError.Stale("$op is not pending: run ${r.header.run.show()} waits on nothing") }
+        fail JournalError.Stale("$op is not pending (already answered, withdrawn, cancelled or never issued); pending: ${r.waiting_ids()}")
+    }
+    let input = r.pending[i].op.correlation.input
+    if input != c.input { fail JournalError.Stale("answer for $op names input ${c.input.show()}, but the pending request's input is ${input.show()}") }
+    i
+}
+
+/// The status of a suspended run: its oldest pending operation.
+fn DurableRun.waiting(r: DurableRun) -> Status fails { JournalError } {
+    if r.pending.is_empty() { fail JournalError.Journal("the run is suspended but no operation is pending") }
+    .Waiting(r.pending[0].op.clone())
+}
+
+/// Stop waiting on the operations whose answers `tokens` delivered; their IDs.
+fn DurableRun.take_delivered(mut r: DurableRun, tokens: Vec<embed.Token>) -> Vec<OpId> {
+    let out: Vec<OpId> = []
+    for t in tokens {
+        if r.pending.find_index({ w => w.token == t }) is .Some(i) && r.pending.try_remove(i) is .Some(w) { out.push(w.op.correlation.op.clone()) }
+    }
+    out
+}
+
+/// Start cancelling at pending operation `i`; it stays pending only while a release masks that.
+fn DurableRun.cancel_at(mut r: DurableRun, i: u64) fails { JournalError } {
+    match (try r.execution[0].begin_cancel(r.pending[i].token)) {
+        .Ok(c) => if c == embed.Cancel.Unwinding { r.drop_pending(i) }
+        .Err(e) => {
+            r.poison()
+            fail JournalError.Journal(e.message())
+        }
+    }
+}
+
+// --- the journal ------------------------------------------------------------------------------------
+
+/// The runtime may be ahead of the journal, or history is not its own: this worker must not go on.
+fn DurableRun.poison(mut r: DurableRun) {
+    r.poisoned = true
+    r.execution.clear()
+    r.pending.clear()
+}
+
+fn encoded(record: Record) -> Vec<u8> fails { JournalError } { record.encode() catch { CodecError { message } => fail JournalError.NotDurable(message) } }
+
+fn DurableRun.commit(mut r: DurableRun, record: Record) needs { Store } fails { JournalError } { r.append(encoded(record)?)? }
+
+fn DurableRun.append(mut r: DurableRun, bytes: [u8]) needs { Store } fails { JournalError } {
+    if r.read_only { fail JournalError.Journal("a verifying replay reached new work") }
+    let done = try Store.append(r.committed, bytes)
+    if done is .Err(e) {
+        r.poison()
+        fail JournalError.Store(e.clone())
+    }
+    r.committed += 1
+}
+
+/// The execution produced `record`: check it against the next one in history, exactly, or commit
+/// it. `true`: it was in history.
+fn DurableRun.settle(mut r: DurableRun, mut h: History, record: Record) -> bool needs { Store } fails { JournalError } {
+    let bytes = try encoded(record)
+    let .Some(n) = h.take() else {
+        match bytes { .Ok(b) => r.append(b)?, .Err(e) => fail e.clone() }
+        return false
+    }
+    // No history holds a record without a durable form.
+    if bytes is .Ok(b) && b == h.bytes[n] { return true }
+    let replayed = record.describe()
+    // Only a request's arguments can differ without showing: it is described by their digest.
+    if replayed == h.records[n].describe() { replayed.push(" with other arguments") }
+    fail h.diverge(n, replayed)
+}
+
+fn DurableRun.go_on(mut r: DurableRun) -> Status needs { Store } fails { JournalError } {
+    let h = History.none()
+    r.advance(mut h)?
+    r.status()
+}
+
+/// Run what `DurableProgram.begin` gave.
+fn DurableRun.launch(mut r: DurableRun, mut h: History, move started: Result<embed.Execution, embed.CallError>) needs { Store } fails { JournalError } {
+    match move started {
+        .Ok(x) => {
+            r.execution.push(move x)
+            r.advance(mut h)?
+        }
+        .Err(e) => r.status = r.finish(mut h, outcome_of(e))?
+    }
+}
+
+/// Run to the next operation without a recorded outcome or to the end, consuming `h` strictly.
+fn DurableRun.advance(mut r: DurableRun, mut h: History) needs { Store } fails { JournalError } {
+    match move (try r.drive(mut h)) {
+        .Ok(s) => r.status = move s
+        .Err(e) => {
+            r.poison()
+            fail move e
+        }
+    }
+}
+
+/// The loop live runs and replay share. After every call into the execution (a step, an answer, a
+/// batch, a cancellation) its new requests are journaled in issue order, then its withdrawals in
+/// their order. Replay makes the same calls at the same points, one for each recorded outcome, so
+/// it reproduces those records exactly or diverges.
+fn DurableRun.drive(mut r: DurableRun, mut h: History) -> Status needs { Store } fails { JournalError } {
+    loop {
+        let stopped = try r.run_execution()
+        r.journal_effects(mut h)?
+        match move stopped {
+            .Err(e) => return r.finish(mut h, outcome_of(e))?
+            .Ok(p) => match move p {
+                .Done(v) => return r.finish(mut h, .Done(move v))?
+                .Cancelled => return r.finish(mut h, .Cancelled)?
+                _ => {}
+            }
+        }
+        // Suspended: the next recorded outcome, if any, says what happened next.
+        if !r.replay_outcome(mut h)? { return r.waiting()? }
+    }
+}
+
+/// Run until the execution ends or waits on the host.
+fn DurableRun.run_execution(mut r: DurableRun) -> embed.Progress fails { embed.CallError } {
+    loop {
+        let p = r.execution[0].step(std.u64.MAX)?
+        if !(p is .Paused) { return move p }
+    }
+}
+
+/// Deliver the next recorded outcome to the suspended execution. `false`: history ends here.
+fn DurableRun.replay_outcome(mut r: DurableRun, mut h: History) -> bool fails { JournalError } {
+    while h.take() is .Some(n) {
+        match h.records[n] {
+            .Dispatched { op, attempt } => {
+                let i = r.replayed(h, n, op)?
+                let next = r.pending[i].op.delivery.attempts() + 1
+                if attempt != next { fail h.diverge(n, "dispatch $next of ${op.show()}") }
+                r.pending[i].op.delivery = .MaybeDelivered(attempt)
+            }
+            .Answered { op, value } => {
+                let i = r.replayed(h, n, op)?
+                let taken = try r.execution[0].complete(r.pending[i].token, value)
+                if taken is .Err(e) { fail h.diverge(n, "a request whose answer type refuses it (${e.message()})") }
+                r.drop_pending(i)
+                return true
+            }
+            .Together { answers, delivered } => {
+                let given: Vec<(embed.Token, embed.HostValue)> = []
+                for a in answers {
+                    let i = r.replayed(h, n, a.0)?
+                    given.push((r.pending[i].token, a.1.clone()))
+                }
+                let won = try r.execution[0].complete_together(given)
+                if won is .Err(e) { fail h.diverge(n, "a batch the runtime refuses (${e.message()})") }
+                let winners: Vec<OpId> = if won is .Ok(tokens) { r.take_delivered(tokens) } else { [] }
+                if winners != delivered { fail h.diverge(n, "a batch that delivered ${std.text.join([o.show() for o in winners], ", ")}") }
+                return true
+            }
+            .Cancelled { op } => {
+                let i = r.replayed(h, n, op)?
+                r.cancel_at(i)?
+                return true
+            }
+            _ => fail h.diverge(n, r.expected())
+        }
+    }
+    false
+}
+
+/// The pending operation `op` that record `n` settles.
+fn DurableRun.replayed(r: DurableRun, h: History, n: u64, op: OpId) -> u64 fails { JournalError } { r.find(op) ?? { fail h.diverge(n, r.expected()) } }
+
+fn DurableRun.expected(r: DurableRun) -> str { "an outcome of one of the pending operations (${r.waiting_ids()})" }
+
+/// Journal what the last call into the execution did. A request is committed before the host sees
+/// it (§10.3 item 1).
+fn DurableRun.journal_effects(mut r: DurableRun, mut h: History) needs { Store } fails { JournalError } {
+    let issued = r.execution[0].take_issued()
+    let gone = r.execution[0].take_withdrawn()
+    for o in move issued { r.journal_request(mut h, move o)? }
+    for w in gone {
+        let .Some(i) = r.pending.find_index({ x => x.token == w.token }) else {
+            fail JournalError.Journal("the runtime withdrew ${w.request.effect}.${w.request.op} of task ${w.task}, which was not pending")
+        }
+        let op = r.pending[i].op.clone()
+        r.drop_pending(i)
+        if !r.settle(mut h, Record.Withdrawn { op: op.correlation.op.clone() })? { r.withdrawn.push(move op) }
+    }
+}
+
+fn DurableRun.journal_request(mut r: DurableRun, mut h: History, move o: embed.Outstanding) needs { Store } fails { JournalError } {
+    let embed.Outstanding { task, token, request } = move o
+    let embed.Request { effect, op: operation, args } = move request
+    let path = TaskPath.parse(task) catch { BadId { message } => fail JournalError.Journal("the runtime reported a bad task path: $message") }
+    let seq = r.seqs.lookup(path) ?? 0
+    r.seqs.insert(path.clone(), seq + 1)
+    let op = OpId { run: r.header.run.clone(), task: move path, seq }
+    let input = input_digest(effect, operation, args) catch {
+        CodecError { message } => fail JournalError.NotDurable("$effect.$operation (${op.show()}) cannot be journaled: $message; bind it to an isolated host operation")
+    }
+    let .Some(at) = r.header.bindings.find_index({ b => b.effect == effect }) else { fail JournalError.NotDurable("$effect has no durable binding") }
+    let binding = r.header.bindings[at].clone()
+    let record = Record.Request(RequestRecord { op: op.clone(), effect: effect.clone(), operation: operation.clone(), binding: binding.version.clone(), input, args: move args })
+    let recovered = r.settle(mut h, record)?
+    let .Request(q) = move record else { return }
+    r.pending.push(Waiting {
+        token
+        op: PendingOperation { correlation: Correlation { op: move op, input }, effect: move effect, operation: move operation, args: move q.args, binding: move binding, delivery: .NotStarted, recovered }
+    })
+}
+
+/// Check or commit the outcome before it is reported (§10.3 item 4).
+fn DurableRun.finish(mut r: DurableRun, mut h: History, move outcome: Outcome) -> Status needs { Store } fails { JournalError } {
+    r.execution.clear()
+    r.pending.clear()
+    if !r.read_only || h.next < h.records.len() { let _ = r.settle(mut h, Record.Terminal(outcome.clone()))? }
+    if h.take() is .Some(n) { fail h.diverge(n, "the end of the run") }
+    .Finished(move outcome)
+}
+
+fn outcome_of(e: embed.CallError) -> Outcome {
+    match e {
+        .Host(d) => .Failed { kind: "host", code: d.code.clone(), message: d.message.clone() }
+        .Failed(d) => .Failed { kind: if d.code == "unsupported" { "unsupported" } else { "defect" }, code: d.code.clone(), message: d.message.clone() }
+    }
+}

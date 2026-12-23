@@ -1,0 +1,68 @@
+/// Journal storage: an append-only sequence of records with conditional appends (§10.3: "durable
+/// storage with atomic conditional commits"; port of telos-journal's store.rs).
+///
+/// `Store` is a service, so a host brings its own persistence as a layer, and two workers in one
+/// `provide` are two workers on one journal. `MemoryStore` is for tests and `FileJournal` keeps a
+/// journal in one file; `FileStore` is the same file as a plain value, for a host's own ledgers.
+namespace journal
+
+/// Why a store operation failed.
+@derive(Eq)
+pub enum StoreError {
+    /// An append named a position other than the end: another writer advanced the journal, and
+    /// this one is fenced.
+    Conflict { expected: u64, found: u64 }
+    /// Another worker holds the journal.
+    Busy(str)
+    /// Committed records are damaged somewhere other than an interrupted final append.
+    Corrupt(str)
+    /// An I/O error; after a failed append the store must be reopened.
+    Io(str)
+}
+
+pub fn StoreError.message(e: StoreError) -> str {
+    match e {
+        .Conflict { expected, found } => "conditional append at record $expected refused: the journal has $found records"
+        .Busy(m) | .Corrupt(m) | .Io(m) => m.clone()
+    }
+}
+
+/// Append-only record storage. `append` returns only once the record is durable, and only if
+/// `index` is the current length (compare-and-append); `records` gives exactly the committed
+/// records, never a torn one.
+pub service Store {
+    fn records() -> Vec<Vec<u8>> fails { StoreError };
+    /// Commit `record` as record number `index`, from 0.
+    fn append(index: u64, record: [u8]) fails { StoreError };
+}
+
+/// Records in memory. Test controls: `overwrite` and `truncate` tamper with what is committed.
+pub service MemoryControl {
+    fn overwrite(index: u64, record: [u8]);
+    fn truncate(len: u64);
+}
+
+priv struct Memory { records: Vec<Vec<u8>> }
+
+priv fn remember(move records: Vec<Vec<u8>>) -> std.sync.Shared<std.sync.Mutex<Memory>> { std.sync.Shared.new_mutex<Memory>(Memory { records: move records }) }
+
+/// A journal in memory, starting with `records`. It lives as long as its `provide`, so runs
+/// started and recovered inside one are workers on one journal.
+pub layer MemoryStore(move records: Vec<Vec<u8>>): Store, MemoryControl {
+    let state: std.sync.Shared<std.sync.Mutex<Memory>> = remember(move records)
+    fn records() -> Vec<Vec<u8>> fails { StoreError } {
+        let out: Vec<Vec<u8>> = []
+        std.sync.Shared.with_mutex<Memory, ()>(state, |mut m: Memory| { out = m.records.clone() })
+        out
+    }
+    fn append(index: u64, record: [u8]) fails { StoreError } {
+        let found: u64 = 0
+        std.sync.Shared.with_mutex<Memory, ()>(state, |mut m: Memory| {
+            found = m.records.len()
+            if index == found { m.records.push(record.to_vec()) }
+        })
+        if index != found { fail StoreError.Conflict { expected: index, found } }
+    }
+    fn overwrite(index: u64, record: [u8]) { std.sync.Shared.with_mutex<Memory, ()>(state, |mut m: Memory| { m.records[index] = record.to_vec() }) }
+    fn truncate(len: u64) { std.sync.Shared.with_mutex<Memory, ()>(state, |mut m: Memory| { m.records.truncate(len) }) }
+}

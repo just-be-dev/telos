@@ -1,0 +1,156 @@
+/// Typed payloads through worker loss, on the order program of telos-journal's examples (port of
+/// tests/typed_recovery.rs): record arguments, answers of tagged unions, `Option` and `Result` with
+/// declared errors, and an error raised `caused_by` a provider's error.
+namespace journal
+
+/// crates/telos-journal/examples/order.telos.
+const ORDER: str = r#"type Item = { sku: String, qty: Int }
+
+type Quote =
+    | Priced(total: Int)
+    | Backordered(days: Int)
+
+error OutOfStock(sku: String)
+error Declined(reason: String)
+error PaymentFailed(order: String)
+
+error OrderFailed = OutOfStock | PaymentFailed
+
+effect Inventory =
+    | Quote(item: Item) -> Result<Quote, OutOfStock>
+
+effect Approval =
+    | Wait(order: String, total: Int) -> Option<String>
+
+effect Payments =
+    | Charge(order: String, total: Int) -> Result<String, Declined>
+
+fn charge(order: String, total: Int) -> Result<String, PaymentFailed> requires Payments {
+    match Payments.Charge(order, total) {
+        Ok(value) => value
+        Err(Declined(_) as err) => PaymentFailed(order) caused_by err
+    }
+}
+
+fn place(order: String, item: Item)
+    -> Result<{ order: String, status: Quote, approver: String?, receipt: String? }, OrderFailed>
+    requires { Inventory, Approval, Payments }
+{
+    let quote = Inventory.Quote(item)!
+    match quote {
+        Backordered(_) => { order: order, status: quote, approver: None, receipt: None }
+        Priced(total) => match (Approval.Wait(order, total)) {
+            None => { order: order, status: quote, approver: None, receipt: None }
+            Some(who) => {
+                let receipt = charge(order, total)!
+                { order: order, status: quote, approver: Some(who), receipt: Some(receipt) }
+            }
+        }
+    }
+}
+"#
+
+fn order_bindings() -> Vec<Binding> { [Binding.new("Inventory", "inventory-v1", .Observation), Binding.new("Approval", "approval-v1", .Wait), Binding.new("Payments", "payments-v1", .Command)] }
+
+fn quote(tag: str, n: i64) -> embed.HostValue { .Variant { family: .Named("Quote"), tag: tag.clone(), fields: [int(n)] } }
+
+fn item(sku: str) -> embed.HostValue { .Record([("sku", string(sku)), ("qty", int(3))]) }
+
+fn ok(move v: embed.HostValue) -> embed.HostValue { embed.HostValue.ok(move v) }
+
+/// `Err(name(text))`.
+fn err(name: str, text: str) -> embed.HostValue { embed.HostValue.err(embed.HostValue.error(name, [string(text)])) }
+
+fn placed(p: DurableProgram, run: str, order: str, move goods: embed.HostValue) -> DurableRun needs { Store } fails { BadId, JournalError } {
+    let args: Vec<embed.HostValue> = [string(order), move goods]
+    DurableRun.start(p, run_named(run)?, "place", args, order_bindings())?
+}
+
+/// A worker that quotes, and another that approves and dispatches the charge; both are lost. The
+/// correlation of the charge.
+fn lost_charge(p: DurableProgram) -> Correlation needs { Store } fails { BadId, JournalError } {
+    let first = placed(p, "typed", "o-1", item("tea"))?
+    let _ = first.answer(oldest(first)?.correlation, ok(quote("Priced", 30)))?
+    let second = DurableRun.recover(p, order_bindings())?
+    let approval = oldest(second)?
+    // The arguments come from the `Priced` answer.
+    if !approval.recovered || stands(second.status()) != "waiting typed/0/1 Approval.Wait(\"o-1\", 30)" { fail JournalError.Journal("not the approval") }
+    let _ = second.answer(approval.correlation, embed.HostValue.some(string("ada")))?
+    let charge = oldest(second)?.correlation
+    let _ = second.begin_dispatch(charge)?
+    charge
+}
+
+test "typed payloads have exact durable forms" {
+    let receipt: embed.HostValue = .Record([("approver", embed.HostValue.some(string("ada"))), ("order", string("o-1")), ("receipt", embed.HostValue.none()), ("status", quote("Priced", 30))])
+    let values: Vec<embed.HostValue> = [
+        item("tea"), ok(quote("Priced", 30)), ok(quote("Backordered", 9)), err("OutOfStock", "pot"), embed.HostValue.some(string("ada")), embed.HostValue.none(), err("Declined", "card"), err("PaymentFailed", "o-1"), ok(move receipt)
+    ]
+    for v in values {
+        let bytes = encode_value(v)?
+        let back = decode_value(bytes)?
+        assert encode_value(back)? == bytes
+        // The codec sorts a record's fields.
+        assert v is .Record(_) || back.display() == v.display()
+    }
+}
+
+test "a declined charge recovers as the declared error it caused" {
+    let p = durable(ORDER)?
+    provide { MemoryStore([]) } {
+        let charge = lost_charge(p)?
+        assert charge.op.show() == "typed/0/2"
+        let r = DurableRun.recover(p, order_bindings())?
+        let o = oldest(r)?
+        assert o.correlation == charge && o.delivery == Delivery.MaybeDelivered(1)
+        // The recovered run still checks answers against the declared type, and a refusal commits nothing.
+        let before = count()
+        assert outcome(try r.answer(charge, err("OutOfStock", "tea"))) == "refused: answer refused: Expected an error of Declined for answer to Payments.Charge, got OutOfStock(\"tea\")"
+        assert outcome(try r.answer(charge, embed.HostValue.err(embed.HostValue.error("Declined", [int(1)])))) == "refused: answer refused: Expected String for answer to Payments.Charge, got 1"
+        assert outcome(try r.answer(charge, ok(int(1)))) == "refused: answer refused: Expected String for answer to Payments.Charge, got 1"
+        assert count() == before
+        // The run ends with the replacement only; the cause is no part of the value (§8.5).
+        assert stands(r.answer(charge, err("Declined", "card"))?) == "done Err(PaymentFailed(\"o-1\"))"
+        assert recovered(p, order_bindings()) == "done Err(PaymentFailed(\"o-1\"))"
+        assert verified(p, order_bindings()) == "done Err(PaymentFailed(\"o-1\"))"
+    }
+}
+
+test "a recovered receipt rebuilds the typed result" {
+    let p = durable(ORDER)?
+    provide { MemoryStore([]) } {
+        let charge = lost_charge(p)?
+        let r = DurableRun.recover(p, order_bindings())?
+        let .Finished(end) = r.answer(charge, ok(string("rcpt-1")))? else { return }
+        let .Done(v) = move end else { return }
+        assert v.display() == "Ok({ approver: Some(\"ada\"), order: \"o-1\", receipt: Some(\"rcpt-1\"), status: Priced(30) })"
+        // The constructor keeps its union.
+        assert v is .Variant { fields, .. } && fields[0] is .Record(parts) && parts[3].1 is .Variant { family, .. } && family == embed.Family.Named("Quote")
+        assert verified(p, order_bindings()) == "done ${v.display()}"
+    }
+}
+
+test "backordered and out-of-stock answers end without charging" {
+    let p = durable(ORDER)?
+    provide { MemoryStore([]) } {
+        let r = placed(p, "pot", "o-2", item("pot"))?
+        let end: str = "done Ok({ approver: None, order: \"o-2\", receipt: None, status: Backordered(9) })"
+        assert stands(r.answer(oldest(r)?.correlation, ok(quote("Backordered", 9)))?) == end
+        assert recovered(p, order_bindings()) == end
+    }
+    provide { MemoryStore([]) } {
+        let r = placed(p, "cup", "o-2", item("cup"))?
+        assert stands(r.answer(oldest(r)?.correlation, err("OutOfStock", "cup"))?) == "done Err(OutOfStock(\"cup\"))"
+        assert recovered(p, order_bindings()) == "done Err(OutOfStock(\"cup\"))"
+    }
+}
+
+test "ill-typed arguments are refused before anything is journaled" {
+    let p = durable(ORDER)?
+    let id = run_named("bad")?
+    provide { MemoryStore([]) } {
+        let refused = try DurableRun.start(p, id, "place", [string("o-3"), .Record([("sku", string("tea"))])], order_bindings())
+        assert refused is .Err(e) && why(e) == "start: cannot start: Expected field qty in argument item of place, got { sku: \"tea\" }"
+        assert count() == 0
+    }
+}

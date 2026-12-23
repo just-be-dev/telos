@@ -1,0 +1,119 @@
+namespace journal
+
+fn hv_int(text: str) -> ast.IntLiteral {
+    let negative = text.starts_with("-")
+    ast.IntLiteral { negative, digits: if negative { text[1..text.len()].clone() } else { text.clone() } }
+}
+
+/// The value's bytes as text; they must decode to a value with the same bytes and rendering.
+fn round(v: embed.HostValue) -> str fails { CodecError } {
+    let bytes = encode_value(v)?
+    let back = decode_value(bytes)?
+    if !std.bytes.eq(encode_value(back)?, bytes) || back.display() != v.display() { fail CodecError { message: "not the same value" } }
+    std.text.from_utf8_lossy(bytes)
+}
+
+/// Why `bytes` do not decode.
+fn refusal(bytes: [u8]) -> str { match (try decode_value(bytes)) { .Ok(_) => "accepted", .Err(e) => e.message.clone() } }
+
+/// Why `v` does not encode.
+fn no_bytes(v: embed.HostValue) -> str { match (try encode_value(v)) { .Ok(_) => "encoded", .Err(e) => e.message.clone() } }
+
+test "nested results keep both layers and identity" {
+    let v = embed.HostValue.ok(embed.HostValue.err(embed.HostValue.error("NotFound", [embed.HostValue.int(1)])))
+    assert round(v)? == "VR2;Ok1;VR3;Err1;VE8;NotFound1;I1;"
+    let m = embed.HostValue.ok(embed.HostValue.err(embed.HostValue.error("ModelError", [embed.HostValue.string("x")])))
+    assert round(m)? == "VR2;Ok1;VR3;Err1;VE10;ModelError1;S1;x"
+    // The same tag of another family has other bytes.
+    let named = embed.HostValue.Variant { family: .Named("Lookup"), tag: "NotFound", fields: [embed.HostValue.int(1)] }
+    assert round(named)? == "VN6;Lookup8;NotFound1;I1;"
+}
+
+test "every form round trips exactly" {
+    let v = embed.HostValue.Tuple([
+        .Unit
+        .Bool(true)
+        .Bool(false)
+        .Int(hv_int("-123456789012345678901234567890"))
+        .Float(0.1)
+        embed.HostValue.string("multi\nline ; with: 3:abc")
+        .Record([("a", embed.HostValue.Float(-0.0)), ("b", embed.HostValue.List([]))])
+        embed.HostValue.none()
+        .List([embed.HostValue.some(embed.HostValue.string("é"))])
+    ])
+    assert round(v)? == "P9;UTFI-123456789012345678901234567890;D3fb999999999999a;S24;multi\nline ; with: 3:abcC2;1;aD8000000000000000;1;bL0;VO4;None0;L1;VO4;Some1;S2;é"
+    assert round(.Float(0.0))? == "D0000000000000000;"
+}
+
+test "a Float keeps its bits, NaN payloads included" {
+    for text in ["D7ff8000000000000;", "Dfff8000000000001;", "D7ff0000000000001;", "D7ff0000000000000;", "D0000000000000001;", "D8000000000000000;"] {
+        assert std.bytes.eq(encode_value(decode_value(text)?)?, text)
+    }
+}
+
+test "ranges encode their two bounds" {
+    let ranges = [("1", "3"), ("-5", "-10"), ("-123456789012345678901234567890", "123456789012345678901234567890"), ("0", "0")]
+    for r in ranges { assert round(.Range { first: hv_int(r.0), last: hv_int(r.1) })? == "G${r.0};${r.1};" }
+    assert round(.List([embed.HostValue.Range { first: hv_int("0"), last: hv_int("0") }, embed.HostValue.int(0)]))? == "L2;G0;0;I0;"
+    for bad in ["G1;", "G01;3;", "G1;-0;", "G1;3", "G;3;"] { assert refusal(bad) != "accepted" }
+}
+
+/// 200,000 values, each inside the next, of every container.
+fn deep() -> embed.HostValue {
+    let v: embed.HostValue = .Unit
+    for i in 0..50000 {
+        v = embed.HostValue.some(move v)
+        v = .List([move v])
+        v = .Record([("next", move v)])
+        v = .Tuple([embed.HostValue.int(i.to_i64()), move v])
+    }
+    v
+}
+
+test "deep values do not recurse" {
+    let v = deep()
+    let bytes = encode_value(v)?
+    let back = decode_value(bytes)?
+    assert std.bytes.eq(encode_value(back)?, bytes)
+    // Cut short, the containers read so far are dropped.
+    assert refusal(bytes[0..bytes.len() - 1]) == "journal codec: count larger than the input at byte ${bytes.len() - 1}"
+}
+
+test "non-canonical and code values are refused" {
+    for bad in ["I01;", "I-0;", "I+1;", "D3ff;", "D3FF0000000000000;", "S02;ab", "P1;U", "C2;1;bU1;aU", "C2;1;aU1;aU", "UU", "L5;U", "VX"] {
+        assert refusal(bad) != "accepted"
+    }
+    assert refusal(b"S2;\xff\xfe") == "journal codec: invalid UTF-8 at byte 3"
+    assert no_bytes(.Opaque("<closure>")) == "<closure> is a code value or process-local handle; journals hold data only"
+    assert no_bytes(.List([embed.HostValue.Opaque("<fn f>")])) == "<fn f> is a code value or process-local handle; journals hold data only"
+}
+
+test "a refusal names the byte where reading stopped" {
+    assert refusal("") == "journal codec: unexpected end at byte 0"
+    assert refusal("I12") == "journal codec: unterminated number at byte 1"
+    assert refusal(b"I\xff;") == "journal codec: non-ASCII number at byte 1"
+    assert refusal("I;") == "journal codec: non-canonical Int at byte 2"
+    assert refusal("I-;") == "journal codec: non-canonical Int at byte 3"
+    assert refusal("UU") == "journal codec: trailing bytes at byte 1"
+    assert refusal("C2;1;bU1;aU") == "journal codec: record fields out of order at byte 10"
+    assert refusal("P1;U") == "journal codec: a tuple has two or more items at byte 3"
+}
+
+test "huge counts are refused before anything is allocated" {
+    assert refusal("L18446744073709551615;") == "journal codec: count larger than the input at byte 22"
+    assert refusal("L18446744073709551616;") == "journal codec: non-canonical natural number at byte 22"
+    assert refusal("S9223372036854775808;ab") == "journal codec: count larger than the input at byte 21"
+    assert refusal("VO99999999999999999999999999999999;") == "journal codec: non-canonical natural number at byte 35"
+}
+
+test "a value a host built by hand is made canonical or refused" {
+    let fields: Vec<(str, embed.HostValue)> = [("b", embed.HostValue.Unit), ("é", embed.HostValue.Unit), ("a", embed.HostValue.Record([("z", embed.HostValue.Unit), ("Z", embed.HostValue.Unit)])), ("", embed.HostValue.Unit)]
+    assert std.text.from_utf8_lossy(encode_value(.Record(move fields))?) == "C4;0;U1;aC2;1;ZU1;zU1;bU2;éU"
+    assert no_bytes(.Record([("b", embed.HostValue.Unit), ("a", embed.HostValue.Unit), ("b", embed.HostValue.Unit)])) == "a record has two fields named \"b\""
+    assert no_bytes(.Record([("a", embed.HostValue.Unit), ("a", embed.HostValue.Unit)])) == "a record has two fields named \"a\""
+    assert std.text.from_utf8_lossy(encode_value(.Int(hv_int("-007")))?) == "I-7;"
+    assert std.text.from_utf8_lossy(encode_value(.Range { first: hv_int("-0"), last: hv_int("00") })?) == "G0;0;"
+    assert no_bytes(.Int(hv_int("1e3"))) == "an Int is written in decimal digits, got \"1e3\""
+    assert no_bytes(.Int(hv_int(""))) == "an Int is written in decimal digits, got \"\""
+    assert no_bytes(.Tuple([embed.HostValue.Unit])) == "a tuple has two or more items, got 1"
+}
