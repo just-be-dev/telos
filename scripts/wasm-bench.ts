@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TelosWasm } from "../src/wasm/runtime.ts";
+import { TELOS } from "./telos-command.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -70,22 +71,10 @@ if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const { example, entry, args } of PROGRAMS) {
     const sourcePath = join(ROOT, "examples", `${example}.telos`);
     const artifactPath = join(ROOT, "target/artifacts", `${example}.telosc`);
-    execFileSync(
-      "cargo",
-      [
-        "run",
-        "-q",
-        "--locked",
-        "-p",
-        "telos-cli",
-        "--",
-        "compile",
-        sourcePath,
-        "--out",
-        artifactPath,
-      ],
-      { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] },
-    );
+    execFileSync(TELOS, ["compile", sourcePath, "--out", artifactPath], {
+      cwd: ROOT,
+      stdio: ["ignore", "ignore", "inherit"],
+    });
     const source = readFileSync(sourcePath, "utf8");
     const artifact = readFileSync(artifactPath);
     const paths = [

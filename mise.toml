@@ -282,14 +282,20 @@ run = "node scripts/std-test.ts"
 description = "Rust tests and doctests; extra arguments go to cargo test, e.g. `-p telos-journal`"
 run = "cargo test --locked"
 
+[tasks."build:telos"]
+description = "Build the Blood `telos`, blood/out/telos, which the JS suites compile programs with"
+hide = true
+dir = "blood"
+run = ["blood pkg fetch", "blood build telos.main -o out/telos"]
+
 [tasks."test:js"]
 description = "Vitest suites for the TypeScript/Effect API, then the node --test JS suites"
-depends = ["deps"]
+depends = ["deps", "build:telos"]
 run = ["vitest run", "node --test 'test/**/*.test.js'"]
 
 [tasks."test:watch"]
 description = "Vitest in watch mode"
-depends = ["deps"]
+depends = ["deps", "build:telos"]
 raw = true
 run = "vitest --watch"
 
@@ -415,7 +421,7 @@ run = "node scripts/bench-lua.ts --check"
 
 [tasks."wasm:bench"]
 description = "Sample load and repeated-call cost of the same programs in the full Wasm module (source and artifact) and the runtime-only one (artifact)"
-depends = ["deps"]
+depends = ["deps", "build:telos"]
 run = "node scripts/wasm-bench.ts"
 
 [tasks."wasm:artifact"]

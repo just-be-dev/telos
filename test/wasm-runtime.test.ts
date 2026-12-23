@@ -17,6 +17,7 @@ import * as Exit from "effect/Exit";
 import * as TelosWasmEffect from "telos-js/wasm/effect";
 import { RUNTIME_WASM_PATH, readWasm } from "telos-js/wasm/node";
 import { TelosError, TelosWasm, TelosWasmError, formatValue } from "telos-js/wasm";
+import { TELOS } from "../scripts/telos-command.ts";
 
 const runtimeBytes = readWasm(process.env["TELOS_RUNTIME_WASM"] ?? RUNTIME_WASM_PATH);
 const fullBytes = readWasm(process.env["TELOS_WASM"]);
@@ -43,22 +44,10 @@ const fromHex = (hex: string): Uint8Array =>
 const compiled = (example: string): Uint8Array => {
   mkdirSync(new URL("../target/artifacts/", import.meta.url), { recursive: true });
   const out = fileURLToPath(new URL(`../target/artifacts/test-${example}c`, import.meta.url));
-  execFileSync(
-    "cargo",
-    [
-      "run",
-      "-q",
-      "--locked",
-      "-p",
-      "telos-cli",
-      "--",
-      "compile",
-      `examples/${example}`,
-      "--out",
-      out,
-    ],
-    { cwd: fileURLToPath(new URL("..", import.meta.url)), stdio: ["ignore", "ignore", "inherit"] },
-  );
+  execFileSync(TELOS, ["compile", `examples/${example}`, "--out", out], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    stdio: ["ignore", "ignore", "inherit"],
+  });
   return readFileSync(out);
 };
 

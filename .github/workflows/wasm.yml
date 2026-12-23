@@ -51,10 +51,18 @@ jobs:
           node scripts/ensure-wasm.ts
       - run: scripts/build-wasm.sh runtime
       - run: node scripts/wasm-size.ts --no-build
+      # Two JavaScript suites compile programs with it.
+      - run: blood build telos.main -o out/telos
+        working-directory: blood
       - uses: actions/upload-artifact@v4
         with:
           name: telos-wasm-modules
           path: target/wasm/*.wasm
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telos-command
+          path: blood/out/telos
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -82,10 +90,13 @@ jobs:
         with:
           name: telos-wasm-modules
           path: target/wasm
+      - uses: actions/download-artifact@v4
+        with:
+          name: telos-command
+          path: blood/out
+      - run: chmod +x blood/out/telos
       - run: npm install --global bun@1.4.3
       - run: bun install --frozen-lockfile --ignore-scripts
-      # Two suites compile programs with the Rust command. Built here once, before they run side by side.
-      - run: cargo build --locked -p telos-cli
       - run: npx vitest run
       - run: node --test 'test/**/*.test.js'
 
