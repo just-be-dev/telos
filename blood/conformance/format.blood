@@ -20,6 +20,13 @@ pub const ENTRY_MODULE: str = "main"
 
 // --- scalars -------------------------------------------------------------------------
 
+/// How many ASCII digits `s` has from `at` on.
+fn digits(s: str, at: u64) -> u64 {
+    let n = at
+    while n < s.len() && s.byte(n) >= '0' && s.byte(n) <= '9' { n += 1 }
+    n - at
+}
+
 /// An exact integer as canonical decimal text (`0`, `-12`, never `012` or `1.0`), of any size.
 @derive(Eq, Ord, Hash)
 pub struct IntText { priv text: str }
@@ -30,11 +37,19 @@ pub struct InvalidInt { pub text: str }
 pub fn InvalidInt.message(e: InvalidInt) -> str { "${std.json.encode(e.text)} is not a decimal integer (-?(0|[1-9][0-9]*))" }
 
 /// `text`, if it matches `-?(0|[1-9][0-9]*)`.
-pub fn IntText.new(text: str) -> IntText fails { InvalidInt } { fail InvalidInt { text: text.clone() } }
+pub fn IntText.new(text: str) -> IntText fails { InvalidInt } {
+    let from: u64 = if text.starts_with("-") { 1 } else { 0 }
+    let n = digits(text, from)
+    if n == 0 || from + n != text.len() || (n > 1 && text.byte(from) == '0') { fail InvalidInt { text: text.clone() } }
+    IntText { text: text.clone() }
+}
 pub fn IntText.from_i64(n: i64) -> IntText { IntText { text: "$n" } }
 pub fn IntText.from_literal(n: ast.IntLiteral) -> IntText { IntText { text: n.show() } }
 /// The exact integer; `-0` is 0.
-pub fn IntText.to_literal(_n: IntText) -> ast.IntLiteral { ast.IntLiteral { negative: false, digits: "0" } }
+pub fn IntText.to_literal(n: IntText) -> ast.IntLiteral {
+    let negative = n.text.starts_with("-")
+    ast.IntLiteral.from_digits(negative, if negative { n.text[1..].clone() } else { n.text.clone() }) ?? ast.IntLiteral { negative: false, digits: "0" }
+}
 pub fn IntText.show(n: IntText) -> str { n.text.clone() }
 
 /// A finite IEEE 754 binary64 value, written in fixtures as decimal text (`"1.5"`, `"-0.0"`, `"3"`,
@@ -52,7 +67,33 @@ pub struct InvalidFloat { pub text: str }
 
 pub fn InvalidFloat.message(e: InvalidFloat) -> str { "${std.json.encode(e.text)} is not a finite decimal float (-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?)" }
 
-pub fn FloatText.new(text: str) -> FloatText fails { InvalidFloat } { fail InvalidFloat { text: text.clone() } }
+pub fn FloatText.new(text: str) -> FloatText fails { InvalidFloat } {
+    if !is_float(text) { fail InvalidFloat { text: text.clone() } }
+    let .Some(x) = FloatText.finite(std.num.parse_f64(text) ?? std.f64.NAN) else { fail InvalidFloat { text: text.clone() } }
+    x
+}
+
+/// Whether `s` has the fixture's form.
+fn is_float(s: str) -> bool {
+    let at: u64 = if s.starts_with("-") { 1 } else { 0 }
+    let whole = digits(s, at)
+    if whole == 0 || (whole > 1 && s.byte(at) == '0') { return false }
+    at += whole
+    if at < s.len() && s.byte(at) == '.' {
+        let n = digits(s, at + 1)
+        if n == 0 { return false }
+        at += 1 + n
+    }
+    if at < s.len() && (s.byte(at) == 'e' || s.byte(at) == 'E') {
+        at += 1
+        if at < s.len() && (s.byte(at) == '+' || s.byte(at) == '-') { at += 1 }
+        let n = digits(s, at)
+        if n == 0 { return false }
+        at += n
+    }
+    at == s.len()
+}
+
 /// `x`, when it is finite.
 pub fn FloatText.finite(x: f64) -> Option<FloatText> { if x.is_nan() || x.is_infinite() { .None } else { .Some(FloatText { value: x }) } }
 pub fn FloatText.get(x: FloatText) -> f64 { x.value }
@@ -320,27 +361,129 @@ pub fn CaseError.message(e: CaseError) -> str {
 }
 
 /// Decode and validate a case file's text.
-pub fn Case.from_json(_text: str) -> Case fails { CaseError } { fail CaseError.Json(BadJson { path: "", reason: "not ported" }) }
+pub fn Case.from_json(text: str) -> Case fails { CaseError } {
+    let decoded = try decode<Case>(text)
+    match move decoded {
+        .Err(e) => fail CaseError.Json(move e)
+        .Ok(c) => {
+            let problems = c.validate()
+            if !problems.is_empty() { fail CaseError.Invalid(move problems) }
+            c
+        }
+    }
+}
+
+fn is_module_path(path: str) -> bool {
+    let start = true
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        let lower = c >= 'a' && c <= 'z' || c == '_'
+        if start {
+            if !lower { return false }
+            start = false
+        } else if c == '/' { start = true } else if !lower && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') { return false }
+    }
+    !start
+}
 
 /// Rules beyond the JSON shape. Empty when the case is valid.
-pub fn Case.validate(_c: Case) -> Vec<Invalid> { [] }
+pub fn Case.validate(c: Case) -> Vec<Invalid> {
+    let out: Vec<Invalid> = []
+    if c.source.is_empty() { broken(mut out, "$.source", "the source path is empty") }
+    if c.modules is .Some(modules) { for (path, file) in modules {
+        let at = "$.modules.$path"
+        if !is_module_path(path) { broken(mut out, at, "a module path is lower-case identifiers separated by /") }
+        if path == ENTRY_MODULE { broken(mut out, at, "the entry is the module main") }
+        if file.is_empty() { broken(mut out, at, "the module's file path is empty") }
+    } }
+    if c.load is .Failure(_) {
+        if !c.runs.is_empty() { broken(mut out, "$.runs", "a source that does not load has no runs") }
+        if c.signatures.is_some() { broken(mut out, "$.signatures", "a source that does not load has no signatures") }
+    }
+    for i in 0..c.runs.len() { c.runs[i].validate(mut out, "$.runs[$i]") }
+    out
+}
 
-// --- JSON ----------------------------------------------------------------------------
+fn broken(mut out: Vec<Invalid>, path: str, rule: str) { out.push(Invalid { path: path.clone(), rule: rule.clone() }) }
 
-/// Data of the format as JSON, keys in the order of the format.
-pub trait ToJson { fn to_json(x: Self) -> std.json.Value; }
+fn Run.validate(r: Run, mut out: Vec<Invalid>, at: str) {
+    match r.mode {
+        .Call => {
+            if r.script.is_some() { broken(mut out, "$at.script", "a call has no script") }
+            if r.capabilities.is_some() { broken(mut out, "$at.capabilities", "a call has no capabilities") }
+            if r.expect is .Cancelled | .Pending(_) { broken(mut out, "$at.expect", "a call completes or fails") }
+        }
+        .Start => { if r.script.is_none() { broken(mut out, "$at.script", "a start run has a script (possibly empty)") } }
+    }
+    let .Some(steps) = r.script else { return }
+    // Whether a step has consumed a token, and whether one cancelled the execution.
+    let token = false
+    let ended = false
+    for j in 0..steps.len() {
+        let step_at = "$at.script[$j]"
+        match steps[j] {
+            .Reuse { reuse, answer, expect } => {
+                if !token { broken(mut out, step_at, "a reuse step follows a resume or cancel step") }
+                if reuse == ReuseKind.Cancel && answer.is_some() { broken(mut out, "$step_at.answer", "a reused cancel takes no answer") }
+                if expect.kind != FailureKind.Host { broken(mut out, "$step_at.expect.kind", "reusing a token is a host failure") }
+            }
+            .Resume { .. } | .Cancel { .. } => {
+                if ended { broken(mut out, step_at, "no request follows a cancel") }
+                token = true
+                if steps[j] is .Cancel { .. } { ended = true }
+            }
+        }
+    }
+    if ended && !(r.expect is .Cancelled) { broken(mut out, "$at.expect", "a cancelled execution ends cancelled") }
+}
+
+// --- reading JSON --------------------------------------------------------------------
 
 /// Data of the format from the JSON at `path`, strictly. `Case` decodes without `validate` here.
 pub trait FromJson { fn from_json_at(v: std.json.Value, path: str) -> Self fails { BadJson }; }
 
+/// How many levels of `[` and `{` a file may nest (`serde_json`'s limit).
+const MAX_NESTING: u64 = 127
+
 /// The JSON value `text` holds. Refuses a lone surrogate escape and more than 127 nested levels.
-pub fn parse_json(_text: str) -> std.json.Value fails { BadJson } { fail BadJson { path: "", reason: "not ported" } }
+pub fn parse_json(text: str) -> std.json.Value fails { BadJson } {
+    let parsed = try std.json.Doc.parse_with(text, std.json.ParseOptions { max_depth: MAX_NESTING, surrogates: .Reject })
+    match parsed {
+        .Ok(doc) => doc.to_value()
+        .Err(e) => fail BadJson { path: "", reason: "not JSON: ${e.format_in(text)}" }
+    }
+}
 
 /// Parse `text` and decode it.
 pub fn decode<T: FromJson>(text: str) -> T fails { BadJson } { FromJson.from_json_at(parse_json(text)?, "$")? }
 
+fn kind_name(v: std.json.Value) -> str {
+    match v {
+        .Null => "null"
+        .Bool { value } => if value { "true" } else { "false" }
+        .Number { .. } => "a number"
+        .Str { .. } => "a string"
+        .List { .. } => "an array"
+        .Object { .. } => "an object"
+    }
+}
+
+/// The failure of a value that is not the `wanted` one.
+pub fn unexpected(v: std.json.Value, path: str, wanted: str) -> BadJson {
+    let found: str = if v is .Str { value } { std.json.encode(value) } else { kind_name(v) }
+    BadJson { path: path.clone(), reason: "expected $wanted, found $found" }
+}
+
 /// `v` must be an object with no key twice and none outside `known`.
-pub fn only_keys(_v: std.json.Value, _path: str, _known: [str]) fails { BadJson } {}
+pub fn only_keys(v: std.json.Value, path: str, known: [str]) fails { BadJson } {
+    let .Object { keys, .. } = v else { fail unexpected(v, path, "an object") }
+    for i in 0..keys.len() {
+        let ok = false
+        for k in known { if k == keys[i] { ok = true } }
+        if !ok { fail BadJson { path: path.clone(), reason: "unknown key ${std.json.encode(keys[i])}, expected one of ${std.text.join([k.clone() for k in known], ", ")}" } }
+        for j in 0..i { if keys[j] == keys[i] { fail BadJson { path: path.clone(), reason: "duplicate key `${keys[i]}`" } } }
+    }
+}
 
 /// The value of a key that must be present. Call `only_keys` first.
 pub fn required<T: FromJson>(v: std.json.Value, path: str, key: str) -> T fails { BadJson } {
@@ -348,11 +491,553 @@ pub fn required<T: FromJson>(v: std.json.Value, path: str, key: str) -> T fails 
     FromJson.from_json_at(x, "$path.$key")?
 }
 
-/// The value of a key that may be absent (but not `null`, unless `T` takes one).
+/// The value of a key that may be absent (but not `null`).
 pub fn optional<T: FromJson>(v: std.json.Value, path: str, key: str) -> Option<T> fails { BadJson } {
     let .Some(x) = v.get_view(key) else { return .None }
     .Some(FromJson.from_json_at(x, "$path.$key")?)
 }
 
+/// The value of a key that must be present and may be `null`.
+pub fn nullable<T: FromJson>(v: std.json.Value, path: str, key: str) -> Option<T> fails { BadJson } {
+    if v.get_view(key) is .Some(x) { if x.is_null() { return .None } }
+    .Some(required<T>(v, path, key)?)
+}
+
+/// The entries, sorted by key, of the object under a key that may be absent. Of entries with the
+/// same key the last counts.
+pub fn optional_map<T: FromJson>(v: std.json.Value, path: str, key: str) -> Option<Vec<(str, T)>> fails { BadJson } {
+    let .Some(x) = v.get_view(key) else { return .None }
+    let at = "$path.$key"
+    let .Object { keys, values } = x else { fail unexpected(x, at, "an object") }
+    let out: Vec<(str, T)> = []
+    for i in 0..keys.len() {
+        let value: T = FromJson.from_json_at(values[i], "$at.${keys[i]}")?
+        let slot = out.len()
+        for j in 0..out.len() { if out[j].0 == keys[i] { slot = j } }
+        if slot < out.len() { out[slot].1 = move value } else { out.push((keys[i].clone(), move value)) }
+    }
+    out.sort_by { a, b => a.0.cmp(b.0) }
+    .Some(move out)
+}
+
+impl FromJson for str {
+    fn from_json_at(v: std.json.Value, path: str) -> str fails { BadJson } {
+        if v is .Str { value } { value.clone() } else { fail unexpected(v, path, "a string") }
+    }
+}
+
+impl FromJson for bool {
+    fn from_json_at(v: std.json.Value, path: str) -> bool fails { BadJson } {
+        if v is .Bool { value } { value } else { fail unexpected(v, path, "true or false") }
+    }
+}
+
+impl FromJson for u32 {
+    fn from_json_at(v: std.json.Value, path: str) -> u32 fails { BadJson } {
+        let n = v.as_u64() ?? std.u64.MAX
+        if n > std.u32.MAX.to_u64() { fail unexpected(v, path, "a whole number up to ${std.u32.MAX}") }
+        n.to_u32()
+    }
+}
+
+impl<T: FromJson> FromJson for Vec<T> {
+    fn from_json_at(v: std.json.Value, path: str) -> Vec<T> fails { BadJson } {
+        let .List { items } = v else { fail unexpected(v, path, "an array") }
+        let out: Vec<T> = []
+        for i in 0..items.len() { out.push(FromJson.from_json_at(items[i], "$path[$i]")?) }
+        out
+    }
+}
+
+impl FromJson for IntText {
+    fn from_json_at(v: std.json.Value, path: str) -> IntText fails { BadJson } {
+        let .Str { value } = v else { fail unexpected(v, path, "an integer as text") }
+        IntText.new(value) catch { InvalidInt { text } => fail BadJson { path: path.clone(), reason: InvalidInt { text: text.clone() }.message() } }
+    }
+}
+
+impl FromJson for FloatText {
+    fn from_json_at(v: std.json.Value, path: str) -> FloatText fails { BadJson } {
+        let .Str { value } = v else { fail unexpected(v, path, "a float as text") }
+        FloatText.new(value) catch { InvalidFloat { text } => fail BadJson { path: path.clone(), reason: InvalidFloat { text: text.clone() }.message() } }
+    }
+}
+
+const VALUE: str = "\"unit\" or an object with one of int, float, bool, string, tuple, list, range, ok, err, error, variant, opaque"
+
+impl FromJson for Value {
+    fn from_json_at(v: std.json.Value, path: str) -> Value fails { BadJson } {
+        if v is .Str { value } { if value == "unit" { return .Unit } }
+        let .Object { keys, values } = v else { fail unexpected(v, path, VALUE) }
+        if keys.len() != 1 { fail BadJson { path: path.clone(), reason: "expected $VALUE, found ${keys.len()} keys" } }
+        let x = values[0]
+        let at = "$path.${keys[0]}"
+        match keys[0] {
+            "int" => .Int(FromJson.from_json_at(x, at)?)
+            "float" => .Float(FromJson.from_json_at(x, at)?)
+            "bool" => .Bool(FromJson.from_json_at(x, at)?)
+            "string" => .String(FromJson.from_json_at(x, at)?)
+            "tuple" => .Tuple(FromJson.from_json_at(x, at)?)
+            "list" => .List(FromJson.from_json_at(x, at)?)
+            "range" => {
+                only_keys(x, at, ["first", "last"])?
+                .Range { first: required(x, at, "first")?, last: required(x, at, "last")? }
+            }
+            "ok" => .Ok(FromJson.from_json_at(x, at)?)
+            "err" => .Err(FromJson.from_json_at(x, at)?)
+            "error" => {
+                only_keys(x, at, ["name", "fields"])?
+                .Error { name: required(x, at, "name")?, fields: required(x, at, "fields")? }
+            }
+            "variant" => {
+                only_keys(x, at, ["family", "tag", "fields"])?
+                .Variant { family: required(x, at, "family")?, tag: required(x, at, "tag")?, fields: required(x, at, "fields")? }
+            }
+            "opaque" => .Opaque(FromJson.from_json_at(x, at)?)
+            _ => fail BadJson { path: path.clone(), reason: "expected $VALUE, found the key ${std.json.encode(keys[0])}" }
+        }
+    }
+}
+
+impl FromJson for Loc {
+    fn from_json_at(v: std.json.Value, path: str) -> Loc fails { BadJson } {
+        only_keys(v, path, ["line", "col"])?
+        let loc = Loc { line: required(v, path, "line")?, col: required(v, path, "col")? }
+        if loc.line == 0 || loc.col == 0 { fail BadJson { path: path.clone(), reason: "loc ${loc.line}:${loc.col} is not 1-based" } }
+        loc
+    }
+}
+
+impl FromJson for FailureKind {
+    fn from_json_at(v: std.json.Value, path: str) -> FailureKind fails { BadJson } {
+        for k in [FailureKind.Syntax, .Runtime, .Host] { if is_name(v, k.as_str()) { return k } }
+        fail unexpected(v, path, "syntax, runtime or host")
+    }
+}
+
+fn is_name(v: std.json.Value, name: str) -> bool { if v is .Str { value } { value == name } else { false } }
+
+impl FromJson for Failure {
+    fn from_json_at(v: std.json.Value, path: str) -> Failure fails { BadJson } {
+        only_keys(v, path, ["kind", "loc", "message"])?
+        Failure { kind: required(v, path, "kind")?, loc: nullable(v, path, "loc")?, message: optional(v, path, "message")? }
+    }
+}
+
+impl FromJson for Request {
+    fn from_json_at(v: std.json.Value, path: str) -> Request fails { BadJson } {
+        only_keys(v, path, ["effect", "op", "args"])?
+        Request { effect: required(v, path, "effect")?, op: required(v, path, "op")?, args: required(v, path, "args")? }
+    }
+}
+
+/// The JSON literal `true` under a key.
+fn is_true(v: std.json.Value, path: str, key: str) fails { BadJson } {
+    if !required<bool>(v, path, key)? { fail BadJson { path: "$path.$key", reason: "expected true, found false" } }
+}
+
+impl FromJson for Outcome {
+    fn from_json_at(v: std.json.Value, path: str) -> Outcome fails { BadJson } {
+        only_keys(v, path, ["value", "display", "failure", "cancelled", "pending"])?
+        if v.get_view("value").is_some() {
+            if v.len() == 1 || v.len() == 2 && v.get_view("display").is_some() {
+                return .Value { value: required(v, path, "value")?, display: optional(v, path, "display")? }
+            }
+        } else if v.len() == 1 {
+            if v.get_view("failure").is_some() { return .Failure(required(v, path, "failure")?) }
+            if v.get_view("pending").is_some() { return .Pending(required(v, path, "pending")?) }
+            if v.get_view("cancelled").is_some() {
+                is_true(v, path, "cancelled")?
+                return .Cancelled
+            }
+        }
+        fail BadJson { path: path.clone(), reason: "an outcome is exactly one of {value, display?}, {failure}, {cancelled}, {pending}" }
+    }
+}
+
+impl FromJson for LoadOutcome {
+    fn from_json_at(v: std.json.Value, path: str) -> LoadOutcome fails { BadJson } {
+        if is_name(v, "ok") { return .Ok }
+        if v.get_view("failure").is_some() {
+            only_keys(v, path, ["failure"])?
+            return .Failure(required(v, path, "failure")?)
+        }
+        fail unexpected(v, path, "\"ok\" or {failure}")
+    }
+}
+
+impl FromJson for ReuseKind {
+    fn from_json_at(v: std.json.Value, path: str) -> ReuseKind fails { BadJson } {
+        for k in [ReuseKind.Resume, .Cancel] { if is_name(v, k.as_str()) { return k } }
+        fail unexpected(v, path, "resume or cancel")
+    }
+}
+
+impl FromJson for Exchange {
+    fn from_json_at(v: std.json.Value, path: str) -> Exchange fails { BadJson } {
+        only_keys(v, path, ["request", "resume", "cancel", "reuse", "answer", "expect"])?
+        if v.get_view("request").is_some() && v.len() == 2 {
+            if v.get_view("resume").is_some() { return .Resume { request: required(v, path, "request")?, resume: required(v, path, "resume")? } }
+            if v.get_view("cancel").is_some() {
+                is_true(v, path, "cancel")?
+                return .Cancel { request: required(v, path, "request")? }
+            }
+        }
+        if v.get_view("reuse").is_some() && v.get_view("expect").is_some() && v.len() == (if v.get_view("answer").is_some() { 3u64 } else { 2 }) {
+            return .Reuse { reuse: required(v, path, "reuse")?, answer: optional(v, path, "answer")?, expect: required(v, path, "expect")? }
+        }
+        fail BadJson { path: path.clone(), reason: "a script step is exactly one of {request, resume}, {request, cancel: true}, {reuse, answer?, expect}" }
+    }
+}
+
+impl FromJson for Tier {
+    fn from_json_at(v: std.json.Value, path: str) -> Tier fails { BadJson } {
+        for t in [Tier.Normative, .Legacy] { if is_name(v, t.as_str()) { return t } }
+        fail unexpected(v, path, "normative or legacy")
+    }
+}
+
+impl FromJson for Mode {
+    fn from_json_at(v: std.json.Value, path: str) -> Mode fails { BadJson } {
+        for m in [Mode.Call, .Start] { if is_name(v, m.as_str()) { return m } }
+        fail unexpected(v, path, "call or start")
+    }
+}
+
+impl FromJson for Severity {
+    fn from_json_at(v: std.json.Value, path: str) -> Severity fails { BadJson } {
+        for s in [Severity.Error, .Warning, .Incomplete] { if is_name(v, s.as_str()) { return s } }
+        fail unexpected(v, path, "error, warning or incomplete")
+    }
+}
+
+impl FromJson for CheckStatus {
+    fn from_json_at(v: std.json.Value, path: str) -> CheckStatus fails { BadJson } {
+        for s in [CheckStatus.Verified, .Incomplete, .Rejected] { if is_name(v, s.as_str()) { return s } }
+        fail unexpected(v, path, "verified, incomplete or rejected")
+    }
+}
+
+impl FromJson for Run {
+    fn from_json_at(v: std.json.Value, path: str) -> Run fails { BadJson } {
+        only_keys(v, path, ["name", "mode", "entry", "args", "capabilities", "script", "expect", "tier", "spec", "quirk", "note"])?
+        Run {
+            name: required(v, path, "name")?
+            mode: required(v, path, "mode")?
+            entry: required(v, path, "entry")?
+            args: required(v, path, "args")?
+            capabilities: optional(v, path, "capabilities")?
+            script: optional(v, path, "script")?
+            expect: required(v, path, "expect")?
+            tier: optional(v, path, "tier")?
+            spec: optional(v, path, "spec")?
+            quirk: optional(v, path, "quirk")?
+            note: optional(v, path, "note")?
+        }
+    }
+}
+
+impl FromJson for Signature {
+    fn from_json_at(v: std.json.Value, path: str) -> Signature fails { BadJson } {
+        only_keys(v, path, ["params", "requirements"])?
+        Signature { params: required(v, path, "params")?, requirements: required(v, path, "requirements")? }
+    }
+}
+
+impl FromJson for Diagnostic {
+    fn from_json_at(v: std.json.Value, path: str) -> Diagnostic fails { BadJson } {
+        only_keys(v, path, ["code", "severity", "loc", "message"])?
+        Diagnostic {
+            code: required(v, path, "code")?
+            severity: required(v, path, "severity")?
+            loc: nullable(v, path, "loc")?
+            message: optional(v, path, "message")?
+        }
+    }
+}
+
+impl FromJson for CheckExpect {
+    fn from_json_at(v: std.json.Value, path: str) -> CheckExpect fails { BadJson } {
+        only_keys(v, path, ["status", "diagnostics", "types"])?
+        CheckExpect { status: required(v, path, "status")?, diagnostics: required(v, path, "diagnostics")?, types: optional_map(v, path, "types")? }
+    }
+}
+
+impl FromJson for Case {
+    fn from_json_at(v: std.json.Value, path: str) -> Case fails { BadJson } {
+        only_keys(v, path, ["format", "title", "source", "modules", "tier", "spec", "quirk", "note", "load", "check", "signatures", "runs"])?
+        let format: str = required(v, path, "format")?
+        if format != FORMAT { fail BadJson { path: "$path.format", reason: "unsupported format ${std.json.encode(format)}, expected \"$FORMAT\"" } }
+        Case {
+            title: required(v, path, "title")?
+            source: required(v, path, "source")?
+            modules: optional_map(v, path, "modules")?
+            tier: required(v, path, "tier")?
+            spec: optional(v, path, "spec")?
+            quirk: optional(v, path, "quirk")?
+            note: optional(v, path, "note")?
+            load: required(v, path, "load")?
+            check: optional(v, path, "check")?
+            signatures: optional_map(v, path, "signatures")?
+            runs: required(v, path, "runs")?
+        }
+    }
+}
+
+// --- writing JSON --------------------------------------------------------------------
+
+/// Data of the format as JSON, keys in the order of the format.
+pub trait ToJson { fn to_json(x: Self) -> std.json.Value; }
+
+/// `x` as JSON. A function, since a trait call on a borrowed payload looks for an impl on `view T`.
+pub fn json_of<T: ToJson>(x: T) -> std.json.Value { ToJson.to_json(x) }
+
 /// The text of a JSON value as `serde_json` writes it, compact.
 pub fn json_text(v: std.json.Value) -> str { v.encode() }
+
+/// An object under construction, keys in the order they are put.
+pub struct Fields { keys: buf<str>, values: buf<std.json.Value> }
+
+pub fn Fields.new() -> Fields { Fields { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() } }
+
+pub fn Fields.put<T: ToJson>(mut f: Fields, key: str, x: T) {
+    f.keys.push(key.clone())
+    f.values.push(ToJson.to_json(x))
+}
+
+/// Nothing when there is no value: an optional key is absent, never `null`.
+pub fn Fields.put_some<T: ToJson>(mut f: Fields, key: str, x: Option<T>) { if x is .Some(v) { f.put(key, v) } }
+
+pub fn Fields.finish(move f: Fields) -> std.json.Value {
+    let Fields { keys, values } = move f
+    .Object { keys, values }
+}
+
+/// `{ key: x }`.
+fn tagged<T: ToJson>(key: str, x: T) -> std.json.Value {
+    let f = Fields.new()
+    f.put(key, x)
+    f.finish()
+}
+
+fn text_json(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+impl ToJson for str { fn to_json(x: str) -> std.json.Value { text_json(x) } }
+impl ToJson for bool { fn to_json(x: bool) -> std.json.Value { .Bool { value: x } } }
+impl ToJson for u32 { fn to_json(x: u32) -> std.json.Value { std.json.Value.from_u64(x.to_u64()) } }
+
+impl<T: ToJson> ToJson for Vec<T> {
+    fn to_json(x: Vec<T>) -> std.json.Value {
+        let items = std.buf.new<std.json.Value>()
+        for i in x { items.push(json_of(i)) }
+        .List { items }
+    }
+}
+
+/// `null` when there is no value.
+impl<T: ToJson> ToJson for Option<T> {
+    fn to_json(x: Option<T>) -> std.json.Value { if x is .Some(v) { json_of(v) } else { .Null } }
+}
+
+/// The object with these entries.
+pub fn map_json<T: ToJson>(entries: Vec<(str, T)>) -> std.json.Value {
+    let f = Fields.new()
+    for (key, value) in entries { f.put(key, value) }
+    f.finish()
+}
+
+fn put_map<T: ToJson>(mut f: Fields, key: str, entries: Option<Vec<(str, T)>>) {
+    if entries is .Some(e) {
+        f.keys.push(key.clone())
+        f.values.push(map_json(e))
+    }
+}
+
+impl ToJson for IntText { fn to_json(x: IntText) -> std.json.Value { text_json(x.text) } }
+impl ToJson for FloatText { fn to_json(x: FloatText) -> std.json.Value { text_json(x.show()) } }
+impl ToJson for FailureKind { fn to_json(x: FailureKind) -> std.json.Value { text_json(x.as_str()) } }
+impl ToJson for ReuseKind { fn to_json(x: ReuseKind) -> std.json.Value { text_json(x.as_str()) } }
+impl ToJson for Tier { fn to_json(x: Tier) -> std.json.Value { text_json(x.as_str()) } }
+impl ToJson for Mode { fn to_json(x: Mode) -> std.json.Value { text_json(x.as_str()) } }
+impl ToJson for Severity { fn to_json(x: Severity) -> std.json.Value { text_json(x.as_str()) } }
+impl ToJson for CheckStatus { fn to_json(x: CheckStatus) -> std.json.Value { text_json(x.as_str()) } }
+
+impl ToJson for Value {
+    fn to_json(x: Value) -> std.json.Value {
+        let f = Fields.new()
+        match x {
+            .Int(n) => tagged("int", n)
+            .Float(n) => tagged("float", n)
+            .Bool(b) => tagged("bool", b)
+            .String(s) => tagged("string", s)
+            .Unit => text_json("unit")
+            .Tuple(items) => tagged("tuple", items)
+            .List(items) => tagged("list", items)
+            .Range { first, last } => {
+                f.put("first", first)
+                f.put("last", last)
+                nested("range", f.finish())
+            }
+            .Ok(v) => tagged("ok", v)
+            .Err(v) => tagged("err", v)
+            .Error { name, fields } => {
+                f.put("name", name)
+                f.put("fields", fields)
+                nested("error", f.finish())
+            }
+            .Variant { family, tag, fields } => {
+                f.put("family", family)
+                f.put("tag", tag)
+                f.put("fields", fields)
+                nested("variant", f.finish())
+            }
+            .Opaque(s) => tagged("opaque", s)
+        }
+    }
+}
+
+/// `{ key: value }`.
+fn nested(key: str, move value: std.json.Value) -> std.json.Value {
+    let f = Fields.new()
+    f.keys.push(key.clone())
+    f.values.push(move value)
+    f.finish()
+}
+
+impl ToJson for Loc {
+    fn to_json(x: Loc) -> std.json.Value {
+        let f = Fields.new()
+        f.put("line", x.line)
+        f.put("col", x.col)
+        f.finish()
+    }
+}
+
+impl ToJson for Failure {
+    fn to_json(x: Failure) -> std.json.Value {
+        let f = Fields.new()
+        f.put("kind", x.kind)
+        f.put("loc", x.loc)
+        f.put_some("message", x.message)
+        f.finish()
+    }
+}
+
+impl ToJson for Request {
+    fn to_json(x: Request) -> std.json.Value {
+        let f = Fields.new()
+        f.put("effect", x.effect)
+        f.put("op", x.op)
+        f.put("args", x.args)
+        f.finish()
+    }
+}
+
+impl ToJson for Outcome {
+    fn to_json(x: Outcome) -> std.json.Value {
+        match x {
+            .Value { value, display } => {
+                let f = Fields.new()
+                f.put("value", value)
+                f.put_some("display", display)
+                f.finish()
+            }
+            .Failure(e) => tagged("failure", e)
+            .Cancelled => tagged("cancelled", true)
+            .Pending(r) => tagged("pending", r)
+        }
+    }
+}
+
+impl ToJson for LoadOutcome {
+    fn to_json(x: LoadOutcome) -> std.json.Value { if x is .Failure(e) { tagged("failure", e) } else { text_json("ok") } }
+}
+
+impl ToJson for Exchange {
+    fn to_json(x: Exchange) -> std.json.Value {
+        let f = Fields.new()
+        match x {
+            .Resume { request, resume } => {
+                f.put("request", request)
+                f.put("resume", resume)
+            }
+            .Cancel { request } => {
+                f.put("request", request)
+                f.put("cancel", true)
+            }
+            .Reuse { reuse, answer, expect } => {
+                f.put("reuse", reuse)
+                f.put_some("answer", answer)
+                f.put("expect", expect)
+            }
+        }
+        f.finish()
+    }
+}
+
+impl ToJson for Run {
+    fn to_json(x: Run) -> std.json.Value {
+        let f = Fields.new()
+        f.put("name", x.name)
+        f.put("mode", x.mode)
+        f.put("entry", x.entry)
+        f.put("args", x.args)
+        f.put_some("capabilities", x.capabilities)
+        f.put_some("script", x.script)
+        f.put("expect", x.expect)
+        f.put_some("tier", x.tier)
+        f.put_some("spec", x.spec)
+        f.put_some("quirk", x.quirk)
+        f.put_some("note", x.note)
+        f.finish()
+    }
+}
+
+impl ToJson for Signature {
+    fn to_json(x: Signature) -> std.json.Value {
+        let f = Fields.new()
+        f.put("params", x.params)
+        f.put("requirements", x.requirements)
+        f.finish()
+    }
+}
+
+impl ToJson for Diagnostic {
+    fn to_json(x: Diagnostic) -> std.json.Value {
+        let f = Fields.new()
+        f.put("code", x.code)
+        f.put("severity", x.severity)
+        f.put("loc", x.loc)
+        f.put_some("message", x.message)
+        f.finish()
+    }
+}
+
+impl ToJson for CheckExpect {
+    fn to_json(x: CheckExpect) -> std.json.Value {
+        let f = Fields.new()
+        f.put("status", x.status)
+        f.put("diagnostics", x.diagnostics)
+        put_map(mut f, "types", x.types)
+        f.finish()
+    }
+}
+
+impl ToJson for Case {
+    fn to_json(x: Case) -> std.json.Value {
+        let f = Fields.new()
+        f.put("format", FORMAT)
+        f.put("title", x.title)
+        f.put("source", x.source)
+        put_map(mut f, "modules", x.modules)
+        f.put("tier", x.tier)
+        f.put_some("spec", x.spec)
+        f.put_some("quirk", x.quirk)
+        f.put_some("note", x.note)
+        f.put("load", x.load)
+        f.put_some("check", x.check)
+        put_map(mut f, "signatures", x.signatures)
+        f.put("runs", x.runs)
+        f.finish()
+    }
+}

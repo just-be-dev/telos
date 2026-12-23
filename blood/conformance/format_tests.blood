@@ -1,0 +1,91 @@
+namespace conformance
+
+fn float(text: str) -> FloatText fails { InvalidFloat } { FloatText.new(text)? }
+
+test "float text accepts decimal forms and compares values" {
+    assert float("0.5")? == float("5e-1")?
+    assert float("3")? == float("3.0")?
+    let sum = 0.1 + 0.2
+    let .Some(x) = FloatText.finite(sum) else { return }
+    assert float("0.30000000000000004")? == x
+    assert float("0.3")? != x
+    assert float("-0.0")? != float("0.0")?
+    assert float("2.5E+300")?.get() == 2.5e300
+    assert float("1e-7")?.show() == "1e-7"
+    assert float("3")?.show() == "3.0"
+    assert float("-0.0")?.show() == "-0.0"
+    // The shortest round-trip form reads back to the same value.
+    for t in ["0.1", "1e300", "-123.456", "5e-324", "1.7976931348623157e308"] { assert float(float(t)?.show())? == float(t)? }
+}
+
+test "float text rejects other text and values that are not finite" {
+    for t in ["", "-", ".5", "1.", "01", "+1", "1e", "1e+", "1.5.2", "NaN", "inf", "-inf", "1e400", "-1e400", "0x10", " 1", "1_0"] { assert (try FloatText.new(t)).ok().is_none() }
+    assert FloatText.finite(std.f64.NAN).is_none()
+    assert FloatText.finite(1.0 / 0.0).is_none()
+}
+
+test "int text is canonical" {
+    for t in ["0", "-0", "7", "-12", "123456789012345678901234567890"] { assert IntText.new(t)?.show() == t }
+    for t in ["", "-", "012", "-01", "+1", "1.0", "1e3", " 1", "--1", "1_0"] { assert (try IntText.new(t)).ok().is_none() }
+    assert IntText.new("-12")?.to_literal() == ast.IntLiteral { negative: true, digits: "12" }
+    assert IntText.new("-0")?.to_literal().show() == "0"
+    assert IntText.from_literal(ast.IntLiteral { negative: true, digits: "5" }) == IntText.from_i64(-5)
+}
+
+test "float and list values round trip" {
+    let v: Value = decode(r#"{ "list": [{ "float": "0.25" }, { "list": [] }] }"#)?
+    assert v == .List([.Float(FloatText.new("0.25")?), .List([])])
+    assert json_text(json_of(v)) == r#"{"list":[{"float":"0.25"},{"list":[]}]}"#
+}
+
+test "range values are two decimal bounds" {
+    let text = r#"{"range":{"first":"-5","last":"3"}}"#
+    let v: Value = decode(text)?
+    assert v == .Range { first: IntText.from_i64(-5), last: IntText.from_i64(3) }
+    assert json_text(json_of(v)) == text
+    for bad in [
+        r#"{"range":{"first":"1"}}"#
+        r#"{"range":{"first":1,"last":"3"}}"#
+        r#"{"range":{"first":"01","last":"3"}}"#
+        r#"{"range":{"first":"1","last":"3","step":"1"}}"#
+    ] { assert (try decode<Value>(bad)).ok().is_none() }
+}
+
+/// Why `text` is refused as a value.
+fn refusal(text: str) -> str { if (try decode<Value>(text)) is .Err(e) { e.message() } else { "accepted" } }
+
+test "text is escaped as serde_json escapes it" {
+    let v: Value = decode(r#"{"string":"\u00e9\ud83d\ude00\u0001\u007f\b\f\n\r\t\/\\\""}"#)?
+    assert v == .String("é😀\u{1}\u{7f}\u{8}\u{c}\n\r\t/\\\"")
+    assert json_text(json_of(v)) == "{\"string\":\"é😀\\u0001\u{7f}\\b\\f\\n\\r\\t/\\\\\\\"\"}"
+}
+
+test "a file that is not JSON is refused with a position" {
+    assert refusal("{\"string\": \n x}").starts_with("not JSON: ")
+    assert refusal("{\"string\": \n x}").contains("2:2")
+    // serde_json refuses these two as well.
+    assert refusal(r#"{"string":"\ud800"}"#).starts_with("not JSON: ")
+    assert refusal("${"[".repeat(128)}${"]".repeat(128)}").starts_with("not JSON: ")
+    assert refusal("${"[".repeat(127)}${"]".repeat(127)}").starts_with("$: expected")
+}
+
+test "a refusal names the place" {
+    assert refusal(r#"{"tuple":["unit",{"int":1}]}"#) == "$.tuple[1].int: expected an integer as text, found a number"
+    assert refusal(r#"{"error":{"name":"E","fields":[],"name":"F"}}"#) == "$.error: duplicate key `name`"
+    assert refusal(r#"{"error":{"name":"E"}}"#) == "$.error: missing key `fields`"
+}
+
+test "a struct is an object and a plain variant is text" {
+    // serde also takes a struct as an array and a plain variant as an object: see blood/differences/conformance.md.
+    assert refusal(r#"{"range":["1","2"]}"#) == "$.range: expected an object, found an array"
+    assert refusal(r#"{"unit":null}"#).starts_with("$: expected \"unit\" or")
+    assert (try decode<Loc>("[1,2]")).ok().is_none()
+    assert (try decode<Tier>(r#"{"legacy":null}"#)).ok().is_none()
+    assert (try decode<LoadOutcome>(r#"{"ok":null}"#)).ok().is_none()
+    assert decode<Tier>("\"legacy\"")? == Tier.Legacy
+}
+
+test "maps are sorted and the last of equal keys counts" {
+    let c: CheckExpect = decode(r#"{"status":"verified","diagnostics":[],"types":{"g":"1","f":"2","g":"3"}}"#)?
+    assert c.types == .Some([("f", "2"), ("g", "3")])
+}
