@@ -27,7 +27,7 @@ fn Inputs.rejects(i: Inputs, case: str, rule: str) needs { std.test.Asserts } {
     if found.is_none() { std.test.fail_msg("expected $case: ...$rule..., got ${std.text.join(problems, "\n")}") }
 }
 
-fn located(line: u32, col: u32) -> Option<LoadOutcome> { .Some(.Failure(Failure { kind: .Runtime, loc: .Some(Loc { line, col }), message: .None })) }
+fn spec_failure_at(line: u32, col: u32) -> Option<LoadOutcome> { .Some(.Failure(Failure { kind: .Runtime, loc: .Some(Loc { line, col }), message: .None })) }
 
 test "the overrides are valid and narrow" {
     provide { std.sys.Host } {
@@ -67,15 +67,15 @@ test "a static rejection agrees with the reference check" {
     provide { std.sys.Host } {
         let i = inputs()?
         let at = i.entry("checker/if-branch-mismatch")
-        i.o.overrides[at].load = located(1, 35)
+        i.o.overrides[at].load = spec_failure_at(1, 35)
         i.rejects("checker/if-branch-mismatch", "the reference check's first error is at 1:17")
         // A mixed case rejects at its first ill-typed split.
         at = i.entry("calls/direct-calls")
-        i.o.overrides[at].load = located(77, 6)
+        i.o.overrides[at].load = spec_failure_at(77, 6)
         i.rejects("calls/direct-calls", "first ill-typed split is rejected at 75:23")
         // A static-ownership split may come before the reference check's first error.
         at = i.entry_of("effects/handlers", .LoadTimeTyping)
-        i.o.overrides[at].load = located(9999, 1)
+        i.o.overrides[at].load = spec_failure_at(9999, 1)
         i.rejects("effects/handlers", "rejects at 9999:1 but a static-ownership split's rejection, before the reference check's first error, is at ")
     }
 }
@@ -87,7 +87,7 @@ test "no override without reference support" {
         let i = inputs()?
         let o = i.o.overrides[i.entry("checker/arity")].clone()
         o.case = "aliases/pattern-aliases"
-        o.load = located(11, 9)
+        o.load = spec_failure_at(11, 9)
         o.runs = .Some(.RejectedAtLoad)
         i.o.overrides.push(move o)
         i.rejects("aliases/pattern-aliases", "no reference check")
@@ -107,7 +107,7 @@ test "an override must change its expectation and fit its basis" {
 
         // Completion cannot reject, and cannot touch the load.
         i = inputs()?
-        i.o.overrides[at].load = located(2, 26)
+        i.o.overrides[at].load = spec_failure_at(2, 26)
         i.rejects("checker/missing-ok", "completion turns a reference rejection")
 
         // Load-time typing cannot rewrite a check report.
@@ -142,10 +142,10 @@ test "deciding an incomplete report changes only that report" {
         let .Some(check) = i.o.overrides[at].check.clone() else { return }
         check.diagnostics[0].loc = .Some(Loc { line: 5, col: 11 })
         i.o.overrides[at].check = .Some(check)
-        i.o.overrides[at].load = located(5, 11)
+        i.o.overrides[at].load = spec_failure_at(5, 11)
         i.rejects(ambiguous, "ambiguity raises")
         i = inputs()?
-        i.o.overrides[at].load = located(1, 1)
+        i.o.overrides[at].load = spec_failure_at(1, 1)
         i.rejects(ambiguous, "rejects the load at the first")
         // Only an ambiguity report can be raised: not the failing setup's.
         i = inputs()?
@@ -166,7 +166,7 @@ test "deciding an incomplete report changes only that report" {
         i.o.overrides[errors].check = .Some(cleared)
         i.rejects("failures/intrinsic-errors", "generic-completion removes the reference's incomplete reports marked \"has a generic type here\"")
         i = inputs()?
-        i.o.overrides[i.entry(setup)].load = located(5, 13)
+        i.o.overrides[i.entry(setup)].load = spec_failure_at(5, 13)
         i.rejects(setup, "with the load left alone")
         i = inputs()?
         i.o.overrides[i.entry(setup)].basis = .GenericCompletion
@@ -193,7 +193,7 @@ test "overrides of one case do not overlap" {
         // first error: not where the reference loader rejects it, nor anywhere else.
         let mixed = "patterns/mixed-pattern-kinds"
         i = inputs()?
-        for l in [located(2, 5), located(5, 9)] {
+        for l in [spec_failure_at(2, 5), spec_failure_at(5, 9)] {
             i.o.overrides[i.entry(mixed)].load = l.clone()
             i.rejects(mixed, "the reference check's first error is at 4:9")
         }
@@ -259,7 +259,7 @@ test "an override cannot pass by leaving out what its basis is about" {
         let o = i.o.overrides[i.entry("checker/arity")].clone()
         o.case = "aliases/pattern-aliases"
         o.basis = .StaticOwnership
-        o.load = located(1, 1)
+        o.load = spec_failure_at(1, 1)
         o.runs = .Some(.RejectedAtLoad)
         i.o.overrides.push(move o)
         i.rejects("aliases/pattern-aliases", "static ownership of a core case replaces only its check")
@@ -290,7 +290,7 @@ test "an override cannot pass by leaving out what its basis is about" {
 
         // Completion of a case the reference does not load.
         i = inputs()?
-        for c in mut i.core_cases { if c.id == "checker/missing-ok" { if located(1, 1) is .Some(l) { c.case.load = l.clone() } } }
+        for c in mut i.core_cases { if c.id == "checker/missing-ok" { if spec_failure_at(1, 1) is .Some(l) { c.case.load = l.clone() } } }
         i.rejects("checker/missing-ok", "with the load left ok")
 
         // A load that differs from the reference's in its message only.
@@ -324,7 +324,7 @@ test "spec mode applies the overrides and accounts for every run" {
         assert rejected == ["calls/direct-calls/invalid-partial", "calls/pipes/overfull", "effects/handlers/escaped-reference", "effects/handlers/resume-twice"]
         for x in c.cases { if rejected.contains(x.id) { assert x.case.load is .Failure(_) } }
         let at = c.cases.find_index { x => x.id == "checker/unused-result-warning" } ?? 9999
-        assert Option.Some(c.cases[at].case.load.clone()) == located(3, 10)
+        assert Option.Some(c.cases[at].case.load.clone()) == spec_failure_at(3, 10)
         assert is_rejected(c.cases[at].case.check)
     }
 }
