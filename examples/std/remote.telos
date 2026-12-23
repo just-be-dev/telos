@@ -1,0 +1,80 @@
+// An effect implemented in another program. `remote` is the caller's side: it sends each
+// request through Wire. `serve` is the other side: it checks the request and performs it.
+// Here `loopback` joins the two in one program. test/remote.test.js runs them over HTTP.
+import std/json.{Json, Object, Integer, Text}
+import std/codec.{DecodeError}
+import std/protocol.{Protocol, perform_encoded}
+import std/remote.{Wire, Unreachable, send, receive}
+
+effect Visits =
+    | Count(page: String) -> Int
+    | Add(page: String, by: Int) -> Int
+
+impl remote() for Visits {
+    Count(page), resume => match receive(send(Effect<Visits>.Count(page))) {
+        Ok(n) => resume(n)
+        Err(e) => Err(e)
+    }
+    Add(page, by), resume => match receive(send(Effect<Visits>.Add(page, by))) {
+        Ok(n) => resume(n)
+        Err(e) => Err(e)
+    }
+    return(value) => Ok(value)
+}
+
+// Answers every operation that Visits declares, for whoever can call it. A program that
+// should not offer all of them to all callers must decide before this.
+fn serve(operation: String, arguments: Json) -> Result<Json, DecodeError> requires Visits {
+    let request = Protocol<Visits>.request(operation, arguments)!
+    perform_encoded(request)
+}
+
+fn banner() -> String requires Visits {
+    let before = Visits.Count("home")
+    let after = Visits.Add("home", 2)
+    "{before} visits, then {after}"
+}
+
+fn client() -> Result<String, Unreachable> requires Wire {
+    banner() given remote()
+}
+
+impl counter(start: Int) for Visits {
+    mut n = start
+    Count(page) => n
+    Add(page, by) => {
+        n = n + by
+        n
+    }
+}
+
+impl loopback() for Wire {
+    Call(operation, arguments) => match serve(operation, arguments) {
+        Ok(json) => json
+        Err(DecodeError(reason)) => Unreachable(reason)
+    }
+}
+
+// expect: Ok("40 visits, then 42")
+fn main() requires {} {
+    client() given { loopback(), counter(40) }
+}
+
+// expect: (Err(DecodeError("unknown operation Reset")), Err(DecodeError("missing field page")), Err(DecodeError("expected integer")))
+fn refused() requires {} {
+    (serve("Reset", Object([])), serve("Count", Object([])), serve("Add", Object([("page", Text("home")), ("by", Text("2"))]))) given counter(0)
+}
+
+impl answering(answer: Json) for Wire {
+    Call(operation, arguments) => answer
+}
+
+impl down() for Wire {
+    Call(operation, arguments) => Unreachable("no connection")
+}
+
+// Both stop at the request, where `remote` was installed.
+// expect: (Err(Unreachable("no connection")), Err(Unreachable("unexpected answer: expected integer")), Ok("1 visits, then 1"))
+fn failures() requires {} {
+    (client() given down(), client() given answering(Text("one")), client() given answering(Integer(1)))
+}

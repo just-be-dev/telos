@@ -21,6 +21,7 @@ pub fn std_paths() -> Vec<str> {
         "std/pair"
         "std/property"
         "std/protocol"
+        "std/remote"
         "std/result"
         "std/string"
         "std/test"
@@ -43,6 +44,7 @@ pub fn std_source(path: str) -> Option<str> {
         "std/pair" => .Some(STD_PAIR.clone())
         "std/property" => .Some(STD_PROPERTY.clone())
         "std/protocol" => .Some(STD_PROTOCOL.clone())
+        "std/remote" => .Some(STD_REMOTE.clone())
         "std/result" => .Some(STD_RESULT.clone())
         "std/string" => .Some(STD_STRING.clone())
         "std/test" => .Some(STD_TEST.clone())
@@ -2983,6 +2985,48 @@ impl<k, P, A, R> Protocol<{ [k](P) -> A, ..R } as F>
 pub fn perform_encoded<F>(request: Effect<F>) -> Json {
     match request {
         [k] as selected => Codec.encode(Effect.perform(selected))
+    }
+}
+"#
+
+const STD_REMOTE: str = r#"// Use an effect whose implementation runs in another program. A request travels as its
+// name and JSON (std/protocol describes the other end), through a host that answers Wire.
+import std/json.{Json, Object}
+import std/codec.{Codec, DecodeError}
+
+// No usable answer came back: the call did not get through, or its answer was not
+// what the operation declares.
+pub error Unreachable(reason: String)
+
+pub effect Wire =
+    | Call(operation: String, arguments: Json) -> Result<Json, Unreachable>
+
+// The name and arguments of a request, as Protocol<F>.request reads them back. A label
+// arm alone binds bare arguments. Here they are the record of their names.
+pub effect Outgoing<F> = pack(request: Effect<F>) -> (String, Json)
+
+impl Outgoing<{}> {
+    pack(request) => ("", Object([]))
+}
+
+impl<k, P, A, R> Outgoing<{ [k](P) -> A, ..R }> requires { params: Codec<P>, rest: Outgoing<R> } {
+    pack(request) => match request {
+        [k](args) => (k, params.encode(args))
+        ..other => rest.pack(other)
+    }
+}
+
+// Every argument needs a codec. Nothing is performed here but the call.
+pub fn send<F>(request: Effect<F>) -> Result<Json, Unreachable> requires { Wire, outgoing: Outgoing<F> } {
+    let (operation, arguments) = outgoing.pack(request)
+    Wire.Call(operation, arguments)
+}
+
+// The answer of a call as the type the operation declares.
+pub fn receive<A>(reply: Result<Json, Unreachable>) -> Result<A, Unreachable> requires codec: Codec<A> {
+    match codec.decode(reply!) {
+        Ok(answer) => answer
+        Err(DecodeError(reason)) => Unreachable("unexpected answer: {reason}")
     }
 }
 "#
