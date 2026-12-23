@@ -1,0 +1,149 @@
+/// `telos run --watch`, with files, a clock and standard input in memory. tools/test_watch.py runs it on real files.
+namespace telos.exec
+
+const LOG: str = "effect Log =\n    | Ev(label: String) -> Unit\neffect Ask =\n    | Name -> String\nfn spin() -> Unit {\n    mut n = 0\n    while true { n = n + 1 }\n}\n"
+
+/// Standard input is ready while there is a file `typed`.
+layer Answers.Test: Answers needs { std.sys.Fs, std.sys.Clock } {
+    fn ready(ms: u64) -> bool {
+        if (try std.sys.Fs.remove("typed")).is_ok() { return true }
+        std.sys.Clock.sleep(std.time.millis(ms.to_i64()))
+        false
+    }
+}
+
+/// Let `w` go on for a second and a half.
+fn go_on(mut w: Watching) needs { Answers, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    let end = std.sys.Clock.now() + 1_500_000_000
+    while std.sys.Clock.now() < end {
+        w.turn()?
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+/// `telos run --watch FLAGS`, whose file is `d/p.telos` and first holds `text`. After it has gone on for a while each
+/// step happens: `in` types its text, `end` ends the input, and any other name is a file to save. What was printed,
+/// `|` before what went to standard error.
+fn printed(text: str, flags: Vec<str>, steps: Vec<(str, str)>) -> str needs { Answers, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { telos.front.Stop, std.sys.IoError } {
+    telos.put("d/p.telos", text)?
+    let w = watching(options(flags)?)?
+    go_on(mut w)?
+    for s in steps {
+        if s.0 == "in" { std.sys.Stdio.CaptureControl.feed_text(s.1) }
+        if s.0 == "in" || s.0 == "end" { telos.put("typed", "")? } else { telos.put("d/${s.0}.telos", s.1)? }
+        go_on(mut w)?
+    }
+    "${std.sys.Stdio.CaptureControl.stdout_text() ?? ""}|${std.sys.Stdio.CaptureControl.stderr_text() ?? ""}"
+}
+
+fn held(body: str) -> str { "${LOG}fn main() requires { Log, Ask } {\n    bracket(fn { () }, fn(_) { Log.Ev(\"close\") }, fn(_) { $body })\n}\n" }
+
+const WATCHING: str = "telos: watching 1 file, Ctrl-C to stop\n"
+const CHANGED: str = "telos: d/p.telos changed\n"
+const CANCELLED: str = "d/p.telos: cancelled\n"
+const SEVEN: str = "fn main() { 7 }\n"
+
+fn granting() -> Vec<str> { ["--grant=Log", "--grant=Ask", "--watch", "d/p.telos"] }
+
+test "a save cancels a busy run, whose cleanup ends before the next starts" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let seen = printed(held("spin()"), granting(), [("p", "${LOG}fn main() { 7 }\n"), ("in", "()\n")])?
+        assert seen == "? Log.Ev(\"close\")\n7\n|$WATCHING$CHANGED$CANCELLED"
+    }
+}
+
+test "a save cancels a run that waits for an answer" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let seen = printed(held("Ask.Name\n        ()"), granting(), [("p", "${LOG}fn main() { 7 }\n"), ("in", "()\n")])?
+        assert seen == "? Ask.Name()\n? Log.Ev(\"close\")\n7\n|$WATCHING$CHANGED$CANCELLED"
+    }
+}
+
+test "a refused program leaves the old run alone" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let steps: Vec<(str, str)> = [("p", "fn main() { 1 + true }\n"), ("in", "\"x\"\n()\n")]
+        let seen = printed(held("Ask.Name"), granting(), steps)?
+        assert seen.starts_with("? Ask.Name()\n? Log.Ev(\"close\")\n\"x\"\n|$WATCHING${CHANGED}d/p.telos:1:") && seen.ends_with("d/p.telos: rejected\n")
+    }
+}
+
+test "a save during the cleanup is what runs next" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let steps: Vec<(str, str)> = [("p", "${LOG}fn main() { 7 }\n"), ("p", "${LOG}fn main() { 8 }\n"), ("p", "fn\n"), ("in", "()\n")]
+        assert printed(held("spin()"), granting(), steps)?.starts_with("? Log.Ev(\"close\")\n8\n|")
+    }
+}
+
+test "what the host gave a run is released" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let text = "${LOG}fn main() requires { Log, Ask } { bracket(fn { Ask.Name }, fn(n) { Log.Ev(n) }, fn(_) { spin() }) }\n"
+        let seen = printed(text, granting(), [("in", "\"x\"\n"), ("p", "${LOG}fn main() { 7 }\n"), ("in", "()\n")])?
+        assert seen == "? Ask.Name()\n? Log.Ev(\"x\")\n7\n|$WATCHING$CHANGED$CANCELLED"
+    }
+}
+
+test "an ended run starts again when an import is saved, with the same arguments" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        telos.put("d/m.telos", "pub fn f(n: Int) { n + 1 }\n")?
+        let steps: Vec<(str, str)> = [("m", "pub fn f(n: Int) { n + 2 }\n"), ("m", "pub fn f(n: Int) { 1 / 0 }\n"), ("p", "fn go(n: Int) { -n }\n")]
+        let seen = printed("import m\nfn go(n: Int) { m.f(n) }\n", ["--watch", "--entry", "go", "d/p.telos", "40"], steps)?
+        assert seen == "41\n42\n-40\n|telos: watching 2 files, Ctrl-C to stop\ntelos: d/m.telos changed\ntelos: d/m.telos changed\nd/m.telos:1:22: error[division-by-zero]: Division by zero in /\n$CHANGED"
+    }
+}
+
+test "a program that is refused at first, or is missing, runs once it is right" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let seen = printed("", ["--watch", "d/q.telos"], [("q", "fn other() { 1 }\n"), ("q", SEVEN)])?
+        assert seen == "7\n|d/q.telos: error[read]: No such file or directory (os error 2)\n${WATCHING}telos: d/q.telos changed\nd/q.telos: error[host-call]: No function named main\ntelos: d/q.telos changed\n"
+    }
+}
+
+/// The artifact of `text`, saved as `a`.
+fn compiled(text: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } fails { telos.front.Stop, std.sys.IoError } {
+    telos.put("a.telos", text)?
+    assert telos.compile.command(["--out", "new", "a.telos"])? == 0
+    // The file system in memory keeps the stamps of a file that is written in place.
+    std.sys.Fs.write("a", std.sys.Fs.read("new")?)?
+}
+
+test "an artifact runs again when it is written again" {
+    provide { std.os.Libc, std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        compiled(SEVEN)?
+        let w = watching(options(["--watch", "a"])?)?
+        go_on(mut w)?
+        compiled("fn main() { 8 }\n")?
+        go_on(mut w)?
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == "7\n8\n"
+    }
+}
+
+test "a refused answer is asked for again" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let seen = printed("${LOG}fn main() requires Ask { Ask.Name }\n", ["--grant", "Ask", "--watch", "d/p.telos"], [("in", "?\n1\n\"x\"")])?
+        assert seen.starts_with("? Ask.Name()\n? Ask.Name()\n? Ask.Name()\n|") && seen.contains("telos: answer refused: ")
+    }
+}
+
+test "the end of input cancels a run" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let seen = printed("${LOG}fn main() requires Ask { Ask.Name }\n", ["--grant", "Ask", "--watch", "d/p.telos"], [("end", ""), ("p", "${LOG}fn main() { 7 }\n")])?
+        assert seen == "? Ask.Name()\n7\n|$WATCHING$CANCELLED$CHANGED"
+    }
+}
+
+test "cleanup that asks when input has ended is given up" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let seen = printed(held("Ask.Name\n        ()"), granting(), [("end", ""), ("p", "${LOG}fn main() { 7 }\n")])?
+        assert seen == "? Ask.Name()\n? Log.Ev(\"close\")\n7\n|${WATCHING}telos: cleanup abandoned: a release waits on Log.Ev and no answer can follow; the remaining releases do not run\n$CHANGED"
+    }
+}
+
+test "input is taken a line at a time, the last without its line break" {
+    let i = Input.new()
+    assert i.held_line() == .None
+    i.held.push_str("one\r\n\ntw")
+    assert i.held_line() == .Some(std.bytes.of_str("one")) && i.held_line() == .Some([]) && i.held_line() == .None
+    i.held.push_str("o")
+    i.ended = true
+    assert i.held_line() == .Some(std.bytes.of_str("two")) && i.held_line() == .None
+}

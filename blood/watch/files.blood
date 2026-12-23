@@ -1,7 +1,7 @@
-/// Which files a build read, and whether they have changed since (`telos check --watch`).
+/// Which files a build read, and whether they have changed since (`--watch`).
 ///
 /// The files are looked at again and again instead of asking the system for events: a program has few,
-/// and one rule covers what editors and tools do. A file has changed when its text is not the text that
+/// and one rule covers what editors and tools do. A file has changed when its content is not what
 /// was built. So a save that replaces the file counts once, `touch` does not count, and nothing is missed
 /// between the build and the first look.
 namespace watch
@@ -17,8 +17,8 @@ const MISSING_NS: u64 = 1_000_000_000
 
 struct File {
     path: str
-    /// The text the build read; `.None` where it found none, as for an import that names no file.
-    built: Option<str>
+    /// What the build read; `.None` where it could read nothing, as for an import that names no file.
+    built: Option<Vec<u8>>
     seen: Look
 }
 
@@ -34,16 +34,16 @@ pub struct Files {
     files: Vec<File>
     /// When a look last found something new.
     since: u64
-    /// The files whose text is not the one built, by place.
+    /// The files whose content is not the one built, by place.
     differ: Set<u64>
 }
 
 pub fn Files.new() -> Files { Files { files: [], since: 0, differ: Set.new() } }
 
-/// The build read `text` at `path`, or could not.
-pub fn Files.add(mut f: Files, path: str, text: Option<str>) {
+/// The build read `content` at `path`, or could not.
+pub fn Files.add(mut f: Files, path: str, move content: Option<Vec<u8>>) {
     for x in f.files { if x.path == path { return } }
-    f.files.push(File { path: path.clone(), built: text.clone(), seen: .Never })
+    f.files.push(File { path: path.clone(), built: move content, seen: .Never })
 }
 
 pub fn Files.len(f: Files) -> u64 { f.files.len() }
@@ -55,8 +55,11 @@ fn look(path: str) -> Look needs { std.sys.Fs } {
     .At { kind: s.kind, inode: s.inode, len: s.len, modified: s.modified, changed: s.changed }
 }
 
-/// The text of the file at `path`, if it is one.
-pub fn text_of(path: str) -> Option<str> needs { std.sys.Fs } { .Some(std.sys.Fs.read_text(path) ?? { return .None }) }
+/// The build read `text` at `path`.
+pub fn Files.add_text(mut f: Files, path: str, text: str) { f.add(path, .Some(std.bytes.of_str(text))) }
+
+/// What the file at `path` holds, if it is one.
+pub fn content_of(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } { .Some(std.sys.Fs.read(path) ?? { return .None }) }
 
 /// Look at the files. `true` once some differ from what was built and all have come to rest.
 pub fn Files.changed(mut f: Files) -> bool needs { std.sys.Fs, std.sys.Clock } {
@@ -68,7 +71,7 @@ pub fn Files.changed(mut f: Files) -> bool needs { std.sys.Fs, std.sys.Clock } {
         if l == f.files[i].seen { continue }
         f.files[i].seen = l
         f.since = now
-        if text_of(f.files[i].path) == f.files[i].built { let _ = f.differ.remove(i) } else { let _ = f.differ.insert(i) }
+        if content_of(f.files[i].path) == f.files[i].built { let _ = f.differ.remove(i) } else { let _ = f.differ.insert(i) }
     }
     !f.differ.is_empty() && now - f.since >= (if missing { MISSING_NS } else { QUIET_NS })
 }

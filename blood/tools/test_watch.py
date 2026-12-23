@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""`telos check --watch` on real files: what it prints after each save. When a change counts is tested in
-watch/files_tests.blood.
+"""`telos check --watch` and `telos run --watch` on real files: what they print after each save. When a change counts is
+tested in watch/files_tests.blood, and what becomes of a run in cli/exec_watch_tests.blood.
 
     blood build telos.main -o out/telos && python3 -I tools/test_watch.py [--bin out/telos]
 """
@@ -38,8 +38,17 @@ def many(path, texts):
         time.sleep(0.03)
 
 
+LOG = "effect Log = | Ev(label: String) -> Int\n"
+BUSY = LOG + 'fn main() requires Log { bracket(fn { () }, fn(_) { Log.Ev("%s")\n () }, fn(_) { while true { () } }) }\n'
+
+
+def say(text):
+    process.stdin.write(text.encode())
+    process.stdin.flush()
+
+
 # What happens, and the lines that must follow, exactly.
-STEPS = [
+CHECK = [
     (lambda: None, ["main.telos: verified", "telos: watching 2 files, Ctrl-C to stop"]),
     (lambda: write("util/a.telos", 'pub fn f() -> Int { "a" }\n'),
      ["telos: ./util/a.telos changed", "./util/a.telos:1:19: error[type-mismatch]: f returns: expected Int, found String", "main.telos: rejected"]),
@@ -61,6 +70,48 @@ STEPS = [
 ]
 
 
+RUN = [
+    (lambda: None, ["telos: watching 2 files, Ctrl-C to stop", '? Log.Ev("name")']),
+    (lambda: say("x\n4\n"), ["telos: answer refused: answer `x`: `x` is not a literal; write a String in double quotes, e.g. '\"x\"'", '? Log.Ev("name")', "5"]),
+    (lambda: replace("util/b.telos", "pub fn g(n: Int) { n + 2 }\n"), ["telos: ./util/b.telos changed", '? Log.Ev("name")']),
+    # The run that waits is cancelled.
+    (lambda: write("run.telos", BUSY % "one"), ["telos: run.telos changed", "run.telos: cancelled"]),
+    (lambda: write("run.telos", "fn main() { 1 + true }\n"),
+     ["telos: run.telos changed", "run.telos:1:17: error[type-mismatch]: + operand: expected Int, found Bool", "run.telos: rejected"]),
+    # The refused program left it running. Cleanup asks, and the next program starts once it has ended.
+    (lambda: replace("run.telos", BUSY % "two"), ["telos: run.telos changed", '? Log.Ev("one")']),
+    (lambda: say("0\n"), ["run.telos: cancelled"]),
+    (lambda: write("run.telos", LOG + "fn main() { 7 }\n"), ["telos: run.telos changed", '? Log.Ev("two")']),
+    (lambda: process.stdin.close(),
+     ["telos: cleanup abandoned: a release waits on Log.Ev and no answer can follow; the remaining releases do not run", "7"]),
+    (lambda: write("run.telos", LOG + "fn main() { 8 }\n"), ["telos: run.telos changed", "8"]),
+]
+
+
+def play(args, steps):
+    """Run `telos ARGS` through `steps`; what went wrong is the end of it."""
+    global process
+    process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    os.set_blocking(process.stdout.fileno(), False)
+    ready = selectors.DefaultSelector()
+    ready.register(process.stdout, selectors.EVENT_READ)
+    try:
+        for i, (act, wanted) in enumerate(steps):
+            act()
+            text, deadline = "", time.monotonic() + (5 if wanted else 0.6)
+            quiet = None
+            # Wait for the lines, then a little longer for one too many.
+            while time.monotonic() < (quiet or deadline):
+                if ready.select(0.05):
+                    text += (process.stdout.read() or b"").decode()
+                if wanted and quiet is None and text.count("\n") >= len(wanted):
+                    quiet = time.monotonic() + 0.4
+            if text.splitlines() != wanted:
+                sys.exit(f"{args[1]}, step {i}: expected {wanted}, got {text.splitlines()}")
+    finally:
+        process.kill()
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--bin", default="out/telos")
@@ -69,27 +120,12 @@ def main():
         os.chdir(folder)
         write("util/a.telos", GOOD % 1)
         write("main.telos", "import util/a.{f}\nfn main() -> Int { f() }\n")
-        p = subprocess.Popen([binary, "check", "--watch", "main.telos"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        os.set_blocking(p.stdout.fileno(), False)
-        ready = selectors.DefaultSelector()
-        ready.register(p.stdout, selectors.EVENT_READ)
-        try:
-            for i, (act, wanted) in enumerate(STEPS):
-                act()
-                text, deadline = "", time.monotonic() + (5 if wanted else 0.6)
-                quiet = None
-                # Wait for the lines, then a little longer for one too many.
-                while time.monotonic() < (quiet or deadline):
-                    if ready.select(0.05):
-                        text += (p.stdout.read() or b"").decode()
-                    if wanted and quiet is None and text.count("\n") >= len(wanted):
-                        quiet = time.monotonic() + 0.4
-                if text.splitlines() != wanted:
-                    sys.exit(f"step {i}: expected {wanted}, got {text.splitlines()}")
-        finally:
-            p.kill()
+        play([binary, "check", "--watch", "main.telos"], CHECK)
+        write("util/b.telos", "pub fn g(n: Int) { n + 1 }\n")
+        write("run.telos", "import util/b.{g}\n" + LOG + 'fn main() { g(Log.Ev("name")) }\n')
+        play([binary, "run", "--watch", "--grant", "Log", "run.telos"], RUN)
         os.chdir("/")
-    print(f"{len(STEPS)} steps")
+    print(f"{len(CHECK) + len(RUN)} steps")
 
 
 main()

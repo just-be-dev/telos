@@ -17,7 +17,7 @@ the directory you run mise from, and standard input is passed through.
 
 ```text
 telos check [--types] [--allow-incomplete] [--watch] FILE...
-telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]
 telos compile [--standalone] [--out PATH] FILE
 telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
 telos fmt [--check | --write] FILE...
@@ -47,6 +47,10 @@ checker gate, then the runtime's load), so only a verified program runs, and cal
 `NAME` (default `main`) with the `ARG`s. The result goes to stdout, rendered as the
 runtime prints values (`(Some(1), "a")`); warnings and errors go to stderr. Flags come
 before `FILE`; everything after it is an entry argument, so `-7` needs no `--`.
+`--watch` stays and runs again when `FILE`, or a module it imports, is saved. The new
+program is loaded and checked first: if it is refused, its errors are printed and a run
+still going is left alone. Otherwise that run is cancelled, its cleanup runs, and the new
+one starts. Ctrl-C ends it all, without cleanup.
 
 **`fmt`** formats the source without evaluating or type-checking the input
 program. With one file (or `-` for stdin), it prints the formatted source to

@@ -21,7 +21,7 @@ this. The tests are in
 
 ## New
 
-`check --watch`, `compile --standalone` (`compile.md`), `inspect --host` (`inspect.md`), `test` and `repl`, with their lines in `telos help` and
+`check --watch`, `run --watch`, `compile --standalone` (`compile.md`), `inspect --host` (`inspect.md`), `test` and `repl`, with their lines in `telos help` and
 in what a usage error prints. Diagnostics come with help (`messages.md`); `TELOS_AS_RUST=1` prints them as Rust did.
 
 ## Not bugs

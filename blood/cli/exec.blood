@@ -1,5 +1,5 @@
-/// `telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]`: load a program and drive one entry to its end
-/// (port of crates/telos-cli/src/run.rs).
+/// `telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]`: load a program and drive one entry to its
+/// end (port of crates/telos-cli/src/run.rs). cli/exec_watch.blood has `--watch`.
 ///
 /// When an operation of a granted effect reaches the host, the request goes to standard output as
 /// `? Effect.Op(ARG, ...)` and the answer, one Telos literal, is the next line of standard input. A refused answer
@@ -13,6 +13,7 @@ namespace telos.exec
 struct Options {
     entry: str
     grants: Vec<str>
+    watch: bool
     file: str
     /// The entry's arguments, as written.
     args: Vec<str>
@@ -22,13 +23,14 @@ struct Options {
 fn options(args: [str]) -> Options fails { telos.front.Stop } {
     let entry: str = "main"
     let grants: Vec<str> = []
+    let watching = false
     let file: Option<str> = .None
     let flags = true
     let i: u64 = 0
     while i < args.len() && file.is_none() {
         let a = args[i].clone()
         i += 1
-        if flags && a == "--" { flags = false } else if flags && (a == "--entry" || a == "--grant" || a.starts_with("--entry=") || a.starts_with("--grant=")) {
+        if flags && a == "--" { flags = false } else if flags && a == "--watch" { watching = true } else if flags && (a == "--entry" || a == "--grant" || a.starts_with("--entry=") || a.starts_with("--grant=")) {
             let value: str = ""
             if a.len() > 7 { value = a[8..a.len()].clone() } else if i < args.len() {
                 value = args[i].clone()
@@ -42,8 +44,9 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     }
     let .Some(file) = file else { fail telos.front.usage("run needs a FILE") }
     if entry.is_empty() { fail telos.front.usage("--entry needs a NAME") }
+    if watching && file == telos.load.STDIN { fail telos.front.usage(telos.watch.NO_STDIN) }
     if file == telos.load.STDIN && !grants.is_empty() { fail telos.front.usage("standard input (-) cannot be both the script and the host's answers") }
-    Options { entry: move entry, grants: move grants, file: file.clone(), args: [a.clone() for a in args[i..args.len()]] }
+    Options { entry: move entry, grants: move grants, watch: watching, file: file.clone(), args: [a.clone() for a in args[i..args.len()]] }
 }
 
 /// A loaded program and what its diagnostics point into: the module graph of a script, or nothing for an artifact.
@@ -66,16 +69,22 @@ fn Script.names(s: Script, message: str) -> str {
 fn Script.render(s: Script, d: core.Diagnostic) -> str { if s.linked is .Some(l) { l.render(d) } else { "${s.name}: ${d.severity.as_str()}[${d.code}]: ${s.names(d.message)}" } }
 
 /// Load `file`: an artifact by its magic, otherwise a script through the checker, whose warnings are printed. The
-/// file is read once: it may be a pipe.
-fn load(file: str) -> Script needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+/// file is read once: it may be a pipe. `files` gets what was read.
+fn load(file: str, mut files: watch.Files) -> Script needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
     if file == telos.load.STDIN { return checked(telos.front.load(file))? }
-    let bytes = std.sys.Fs.read(file) catch { e => fail unread(file, telos.load.io_reason(e)) }
+    let bytes = std.sys.Fs.read(file) catch {
+        e => {
+            files.add(file, .None)
+            fail unread(file, telos.load.io_reason(e))
+        }
+    }
+    files.add(file, .Some(bytes.clone()))
     if bytes.len() >= 8 && bytes[0..8] == ir.MAGIC {
         let program = artifact(file, bytes)?
         return Script { program, name: file.clone(), linked: .None }
     }
     let text = std.bytes.to_str(bytes) catch { std.Malformed { .. } => fail unread(file, telos.load.NOT_UTF8) }
-    checked(telos.front.load_text(file, text))?
+    checked(telos.front.load_text(file, text, mut files))?
 }
 
 fn unread(file: str, reason: str) -> telos.front.Stop { telos.front.Stop { text: "$file: error[read]: $reason\n", status: telos.front.REJECTED } }
@@ -103,30 +112,50 @@ fn artifact(file: str, bytes: [u8]) -> embed.Program fails { telos.front.Stop } 
     }
 }
 
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
-    let o = options(args)?
-    let s = load(o.file)?
+/// A run that has started, and the script it is of.
+struct Job { script: Script, execution: embed.Execution }
+
+/// Load the program and start its entry, which runs nothing yet. `files` gets what was read.
+fn begin(o: Options, mut files: watch.Files) -> Job needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+    let s = load(o.file, mut files)?
     // Arguments are read once the program is loaded, whose declarations their constructors name.
     let values: Vec<embed.HostValue> = []
     for i in 0..o.args.len() { values.push(literal(s.program, "argument ${i + 1}", o.args[i]) catch { BadName { message } => fail telos.front.usage(message) }) }
     let grants = granted(s.program.effects(), o.grants) catch { BadName { message } => fail telos.front.Stop { text: "${s.name}: error[host-call]: $message\n", status: telos.front.USAGE } }
-    let ended: Option<embed.HostValue> = try {
-        let x = s.program.start(o.entry, values, grants, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })?
-        drive(s, mut x)?
-    } catch {
-        embed.CallError.Host(d) => fail telos.front.Stop { text: "${s.render(d)}\n", status: telos.front.USAGE }
-        embed.CallError.Failed(d) => fail telos.front.Stop { text: "${s.render(d)}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.DEFECT } }
+    let started = try s.program.start(o.entry, values, grants, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })
+    match move started {
+        .Ok(x) => Job { script: move s, execution: move x }
+        .Err(e) => fail stopped(s, e)
+    }
+}
+
+/// What to print of a run that failed, and the status.
+fn stopped(s: Script, e: embed.CallError) -> telos.front.Stop {
+    match e {
+        .Host(d) => telos.front.Stop { text: "${s.render(d)}\n", status: telos.front.USAGE }
+        .Failed(d) => telos.front.Stop { text: "${s.render(d)}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.DEFECT } }
+    }
+}
+
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+    let o = options(args)?
+    if o.watch { provide { Answers.Stdin } { watch_run(o)? } }
+    let files = watch.Files.new()
+    let j = begin(o, mut files)?
+    let ended: Option<embed.HostValue> = drive(j.script, mut j.execution) catch {
+        embed.CallError.Host(d) => fail stopped(j.script, .Host(d.clone()))
+        embed.CallError.Failed(d) => fail stopped(j.script, .Failed(d.clone()))
         telos.front.Stop { text, status } => fail telos.front.Stop { text: text.clone(), status }
     }
-    let .Some(v) = ended else { fail telos.front.Stop { text: "${s.name}: cancelled: standard input ended while a request was pending\n", status: telos.front.CANCELLED } }
-    telos.front.out("${shown(s.program, v)}\n")?
+    let .Some(v) = ended else { fail telos.front.Stop { text: "${j.script.name}: cancelled: standard input ended while a request was pending\n", status: telos.front.CANCELLED } }
+    telos.front.out("${shown(j.script.program, v)}\n")?
     if v is .Variant { family, tag, .. } && family == embed.Family.Result && tag == "Err" { telos.front.ERR_VALUE } else { telos.front.OK }
 }
 
 /// Step until the run returns, or answer its requests from standard input; `.None` once it is cancelled because the
 /// input ended.
 fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { std.sys.Stdio } fails { embed.CallError, telos.front.Stop } {
-    let input = Input { held: std.bytes.Bytes.new(), from: 0 }
+    let input = Input.new()
     let cancelled = false
     loop {
         match move (x.step(std.u64.MAX)?) {
@@ -138,7 +167,7 @@ fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { s
                 if cancelled {
                     // Cleanup waits on the host and nothing can answer it: say so instead of dropping the other releases
                     // silently.
-                    telos.front.err("telos: cleanup abandoned: a release waits on ${operation(o.request)} and no answer can follow; the remaining releases do not run\n")?
+                    telos.front.err(abandoned(o))?
                     x.abandon()
                     return .None
                 }
@@ -152,44 +181,68 @@ fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { s
 
 fn operation(r: embed.Request) -> str { "${spell(r.effect)}.${r.op}" }
 
+fn abandoned(o: embed.Outstanding) -> str { "telos: cleanup abandoned: a release waits on ${operation(o.request)} and no answer can follow; the remaining releases do not run\n" }
+
 /// Ask for an answer to `o` until one is accepted (true) or the input ends.
 fn answer(s: Script, mut x: embed.Execution, o: embed.Outstanding, mut input: Input) -> bool needs { std.sys.Stdio } fails { embed.CallError, telos.front.Stop } {
-    let args = [shown(s.program, a) for a in o.request.args]
     loop {
-        telos.front.out("? ${operation(o.request)}(${std.text.join(args, ", ")})\n")?
+        ask(s, o)?
         let .Some(line) = input.line()? else { return false }
-        let refusal: str = try {
-            let text = std.bytes.to_str(line)?
-            x.complete(o.token, literal(s.program, "answer", text)?)?
-            return true
-        } catch {
-            std.Malformed { .. } => "it is not valid UTF-8"
-            BadName { message } => message.clone()
-            embed.CallError.Host(d) => s.names(d.message)
-            embed.CallError.Failed(d) => fail embed.CallError.Failed(d.clone())
-        }
-        telos.front.err("telos: answer refused: $refusal\n")?
+        if accepts(s, mut x, o, line)? { return true }
     }
+}
+
+fn ask(s: Script, o: embed.Outstanding) needs { std.sys.Stdio } fails { telos.front.Stop } {
+    let args = [shown(s.program, a) for a in o.request.args]
+    telos.front.out("? ${operation(o.request)}(${std.text.join(args, ", ")})\n")?
+}
+
+/// Answer `o` with a line of input; `false` once it is said why that is refused.
+fn accepts(s: Script, mut x: embed.Execution, o: embed.Outstanding, line: [u8]) -> bool needs { std.sys.Stdio } fails { embed.CallError, telos.front.Stop } {
+    let refusal: str = try {
+        let text = std.bytes.to_str(line)?
+        x.complete(o.token, literal(s.program, "answer", text)?)?
+        return true
+    } catch {
+        std.Malformed { .. } => "it is not valid UTF-8"
+        BadName { message } => message.clone()
+        embed.CallError.Host(d) => s.names(d.message)
+        embed.CallError.Failed(d) => fail embed.CallError.Failed(d.clone())
+    }
+    telos.front.err("telos: answer refused: $refusal\n")?
+    false
 }
 
 /// Standard input, line by line.
 struct Input {
     held: std.bytes.Bytes
     from: u64
+    ended: bool
 }
+
+fn Input.new() -> Input { Input { held: std.bytes.Bytes.new(), from: 0, ended: false } }
 
 /// The next line without its line break; `.None` at the end of the input.
 fn Input.line(mut i: Input) -> Option<Vec<u8>> needs { std.sys.Stdio } fails { telos.front.Stop } {
-    let at = i.from
     loop {
-        while at < i.held.len() && i.held.byte(at) != '\n' { at += 1 }
-        if at < i.held.len() { break }
-        let read = try std.sys.Stdio.read_in(mut i.held)
-        if read is .Err(e) { if !telos.front.is_closed(e) { fail telos.front.broken(e) } }
-        if read is .Ok(n) && n > 0 { continue }
-        if at == i.from { return .None }
-        break
+        let line = i.held_line()
+        if line.is_some() || i.ended { return line }
+        i.fill()?
     }
+}
+
+/// Read once more.
+fn Input.fill(mut i: Input) needs { std.sys.Stdio } fails { telos.front.Stop } {
+    let read = try std.sys.Stdio.read_in(mut i.held)
+    if read is .Err(e) { if !telos.front.is_closed(e) { fail telos.front.broken(e) } }
+    i.ended = !(read is .Ok(n) && n > 0)
+}
+
+/// The next line, if it has been read. The last one may lack its line break.
+fn Input.held_line(mut i: Input) -> Option<Vec<u8>> {
+    let at = i.from
+    while at < i.held.len() && i.held.byte(at) != '\n' { at += 1 }
+    if at == i.held.len() && (!i.ended || at == i.from) { return .None }
     let end = at
     while end > i.from && (i.held.byte(end - 1) == '\r' || i.held.byte(end - 1) == '\n') { end -= 1 }
     let line: Vec<u8> = i.held.view_of()[i.from..end].to_vec()

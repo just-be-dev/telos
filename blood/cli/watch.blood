@@ -22,19 +22,19 @@ fn check_again(mut c: Checked, types: bool) needs { std.sys.Fs, std.sys.Stdio, s
 pub fn check(names: Vec<str>, types: bool) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     let all: Vec<Checked> = [Checked { file: n.clone(), files: watch.Files.new() } for n in names]
     for i in 0..all.len() { check_again(mut all[i], types)? }
-    say_watching(all)
+    let n: u64 = 0
+    for c in all { n += c.files.len() }
+    say_watching(n)
     while true {
         std.sys.Clock.sleep(std.time.millis(watch.LOOK_MS.to_i64()))
         for i in 0..all.len() {
             if !all[i].files.changed() { continue }
-            std.sys.Stdio.eprintln("telos: ${std.text.join(all[i].files.names(), ", ")} changed")
+            say_changed(all[i].files)
             check_again(mut all[i], types)?
         }
     }
 }
 
-fn say_watching(all: Vec<Checked>) needs { std.sys.Stdio } {
-    let n: u64 = 0
-    for c in all { n += c.files.len() }
-    std.sys.Stdio.eprintln("telos: watching ${count(n)}, Ctrl-C to stop")
-}
+pub fn say_watching(n: u64) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("telos: watching ${count(n)}, Ctrl-C to stop") }
+
+pub fn say_changed(files: watch.Files) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("telos: ${std.text.join(files.names(), ", ")} changed") }
