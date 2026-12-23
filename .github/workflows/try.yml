@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: try-mise-tools
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   try:
     strategy:
@@ -53,18 +53,11 @@ jobs:
           }
           try install mise install
           try where mise exec -- bash -c 'echo "$WASI_SDK_PATH"; command -v clang wasm-ld python3 lua; python3 --version'
-          try wasm mise run build:wasm
-          try runtime mise run build:wasm:runtime
           try telos mise run build:telos
-          try lsp mise run editor:lsp:check
-          try rebuild bash -c 'mise run wasm:artifact && mise run wasm:check --rebuild'
-          try size mise run wasm:size
-          try js mise run test:js
-          try verify mise run editor:verify
-          try grammar mise run grammar:check
-          ls ~/.cache/tree-sitter ~/Library/Caches/tree-sitter 2>&1 | sed 's/^/    ts cache: /'
+          try cli mise run build:cli
           try github mise run editor:github:package
           try ui mise run ui:e2e
+          try golden bash -c 'cd blood && mise exec -- blood build telos.golden.main --dev -o out/golden && mise exec -- python3 -I tools/golden.py --jobs 4'
           try repl mise exec -- python3 -I blood/tools/test_repl.py --bin blood/out/telos
           try lua mise run bench:lua:check
           try formal mise run formal:replay

@@ -76,8 +76,9 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 
 ## Local development
 
-Install [mise](https://mise.jdx.dev) and run these commands from the repository
-root. The [development guide](docs/development.md) lists the full set of tasks.
+Install [mise](https://mise.jdx.dev) and your system's C compiler, then run these commands
+from the repository root. The [development guide](docs/development.md) says how, and lists
+the full set of tasks.
 
 ```sh
 mise run setup                              # toolchains and dependencies
