@@ -1121,6 +1121,8 @@ fn Parser.impl_rest(mut p: Parser, move head: ImplHead) -> ast.ImplDecl fails { 
             let body = p.expression()?
             let span = p.span_from(clause_start)
             completion = .Some(ast.Completion { pattern: move pattern, body: move body, span })
+        } else if head.effect_args.is_empty() && declares(head.type_params, head.effect.name) && p.at_every_operation() {
+            clauses.push(p.every_operation(head.effect.name)?)
         } else if p.at_clause_start() {
             let clause_start = p.start()
             let OperationHead { op, patterns, resume } = p.operation_head(true)?
@@ -1158,6 +1160,59 @@ fn Parser.impl_rest(mut p: Parser, move head: ImplHead) -> ast.ImplDecl fails { 
         completion: move completion
         span: p.span_from(start.start)
     }
+}
+
+/// Whether a clause for every operation of an effect parameter starts here: `[k] =>`, `[k], resume`, `[k](...) =>`
+/// or `[k](...), resume` (spec §5.6.8).
+fn Parser.at_every_operation(p: Parser) -> bool {
+    if !p.is_sym(.LBracket) || !p.is_sym_at(.RBracket, 2) { return false }
+    let k: u64 = 3
+    if p.is_sym_at(.LParen, 3) {
+        let .Some(end) = p.after_parens(3) else { return false }
+        k = end
+    }
+    p.is_sym_at(.FatArrow, k) || p.is_sym_at(.Comma, k)
+}
+
+/// `[k](args), resume => body`: `k` is a label in the body, and `args` the record of the operation's arguments.
+fn Parser.every_operation(mut p: Parser, effect: str) -> ast.Clause fails { core.Diagnostic } {
+    let start = p.next().span.start
+    let label = p.expect_ident()?
+    let _ = p.expect_sym(.RBracket)?
+    let op = ast.Ident { name: "[${label.name}]", span: p.span_from(start) }
+    let patterns: Vec<ast.Pattern> = []
+    let bound: Vec<ast.Ident> = [label.clone()]
+    if p.is_sym(.LParen) {
+        let _ = p.expect_as(.LParen, .CallOpen)?
+        if p.is_sym(.Underscore) { patterns.push(ast.Pattern { kind: .Wild, span: p.next().span }) } else {
+            let id = p.expect_ident()?
+            patterns.push(ast.Pattern { kind: .Bind(id.clone()), span: id.span })
+            bound.push(move id)
+        }
+        if !p.is_sym(.RParen) { fail p.error_here("[${label.name}] takes one binding, the record of its operation's arguments") }
+        let _ = p.next()
+    }
+    let resume: Option<ast.Ident> = .None
+    if p.is_sym(.Comma) {
+        let _ = p.next()
+        if p.is_sym(.Underscore) {
+            let token = p.next()
+            resume = .Some(p.ident_of(token))
+        } else {
+            let id = p.expect_ident()?
+            bound.push(id.clone())
+            resume = .Some(move id)
+        }
+    }
+    for i in 1..bound.len() {
+        for j in 0..i { if bound[i].name == bound[j].name { fail syntax_error("${bound[i].name} is bound twice in the clause for every operation of $effect", bound[i].span) } }
+    }
+    let _ = p.expect_sym(.FatArrow)?
+    // In scope for `Effect<F>.[k](args)` in this body alone.
+    let outer = std.mem.replace(mut p.label, .Some(move label))
+    let body = p.expression()?
+    p.label = move outer
+    ast.Clause { op: move op, patterns: move patterns, resume: move resume, body: move body, span: p.span_from(start) }
 }
 
 /// The offset after the `)` that closes the `(` at offset `k`, or `.None` at the end of input.

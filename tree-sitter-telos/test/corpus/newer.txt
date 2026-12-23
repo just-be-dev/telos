@@ -381,3 +381,80 @@ machine m() {
           (type_identifier))
         (type_identifier)
         (type_identifier)))))
+
+================================================================================
+An implementation for any effect
+================================================================================
+
+impl passed<F>() for F requires F {
+    [k](args), resume => resume(Effect.perform(Effect<F>.[k](args)))
+}
+
+fn f() { Visits.Count given logs.passed<Visits>() }
+
+fn g(n: Int) { n < Limit }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (identifier)
+    (type_parameters
+      (type_identifier))
+    (parameters)
+    (type_identifier)
+    (requires_clause
+      (requirement
+        (type_identifier)))
+    (impl_body
+      (operation_clause
+        (field_label
+          (identifier))
+        (clause_patterns
+          (identifier))
+        (identifier)
+        (call_expression
+          (identifier)
+          (arguments
+            (call_expression
+              (member_expression
+                (type_identifier)
+                (identifier))
+              (arguments
+                (call_expression
+                  (member_expression
+                    (generic_type
+                      (type_identifier)
+                      (type_arguments
+                        (type_identifier)))
+                    (field_label
+                      (identifier)))
+                  (arguments
+                    (identifier))))))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (given_expression
+          (member_expression
+            (type_identifier)
+            (type_identifier))
+          (call_expression
+            (effect_choice
+              (member_expression
+                (identifier)
+                (identifier))
+              (type_identifier))
+            (arguments))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block
+      (expression_statement
+        (binary_expression
+          (identifier)
+          (type_identifier))))))

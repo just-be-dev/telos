@@ -158,6 +158,18 @@ layer(textMateLayer)("tokens", (it) => {
     ]),
   );
 
+  it.effect("an implementation for any effect, and the effect a use names", () =>
+    check([
+      ["impl logged<F>() for F requires { Log, F } {", "logged", "entity.name.function.impl"],
+      ["    [k](args), resume => resume(1)", "k", "entity.name.label"],
+      ["    [k] => 1", "=>", "keyword.operator.arrow.fat"],
+      ["let n = f() given logged<Visits>()", "logged", "entity.name.function.call"],
+      ["let n = f() given logged<Visits>()", "Visits", "entity.name.type"],
+      ["let n = logged<Reader<String>>(1)", "logged", "entity.name.function.call"],
+      ["let b = count < Limit", "<", "keyword.operator.comparison"],
+    ]),
+  );
+
   it.effect("declarations", () =>
     check([
       ["fn add(a: Int, b: Int) -> Int { a + b }", "add", "entity.name.function"],

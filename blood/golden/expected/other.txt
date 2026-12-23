@@ -427,6 +427,90 @@ bindings 8442c4bf54d4 b5b173b2272e d39f8804ba3c
 < {"int":"1"} 1
 > {"call":"sum_to","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"13"} 13
+=== blood/programs/every-effect.telos
+parse a8c834c9b8c6
+check: verified
+  fixed<Reader<Int>>: fixed<Reader<Int>>(Int) for Reader
+  fixed<Reader<String>>: fixed<Reader<String>>(String) for Reader
+  fixed_count: fixed_count() for Visits
+  impl Codec#10661: impl Codec#10661() for codec.Codec
+  impl Codec#10867: impl Codec#10867() for codec.Codec
+  impl Codec#11582: impl Codec#11582() for codec.Codec
+  impl Codec#11763#json_0.structJson: impl Codec#11763#json_0.structJson() for codec.Codec
+  impl Codec#11763#json_1.structJson: impl Codec#11763#json_1.structJson() for codec.Codec
+  impl Codec#11763#json_2.structJson: impl Codec#11763#json_2.structJson() for codec.Codec
+  impl Codec#11763#json_3.structJson: impl Codec#11763#json_3.structJson() for codec.Codec
+  impl Codec#11763#json_4.structJson: impl Codec#11763#json_4.structJson() for codec.Codec
+  impl Codec#11763#json_5.structJson: impl Codec#11763#json_5.structJson() for codec.Codec
+  impl Codec#11763#json_6.structJson: impl Codec#11763#json_6.structJson() for codec.Codec
+  impl Codec#11763#structResult_0_1: impl Codec#11763#structResult_0_1() for codec.Codec
+  impl Codec#11763#structResult_0_2: impl Codec#11763#structResult_0_2() for codec.Codec
+  impl Codec#11763#structResult_1_3: impl Codec#11763#structResult_1_3() for codec.Codec
+  impl Codec#11763#codec_0.structSchema: impl Codec#11763#codec_0.structSchema() for codec.Codec
+  impl Codec#11763#codec_1.structSchema: impl Codec#11763#codec_1.structSchema() for codec.Codec
+  impl Codec#11763#codec_10.structSchema: impl Codec#11763#codec_10.structSchema() for codec.Codec
+  impl Codec#11763#codec_11.structSchema: impl Codec#11763#codec_11.structSchema() for codec.Codec
+  impl Codec#11763#codec_2.structSchema: impl Codec#11763#codec_2.structSchema() for codec.Codec
+  impl Codec#11763#codec_3.structSchema: impl Codec#11763#codec_3.structSchema() for codec.Codec
+  impl Codec#11763#codec_4.structSchema: impl Codec#11763#codec_4.structSchema() for codec.Codec
+  impl Codec#11763#codec_5.structSchema: impl Codec#11763#codec_5.structSchema() for codec.Codec
+  impl Codec#11763#codec_6.structSchema: impl Codec#11763#codec_6.structSchema() for codec.Codec
+  impl Codec#11763#codec_7.structSchema: impl Codec#11763#codec_7.structSchema() for codec.Codec
+  impl Codec#11763#codec_8.structSchema: impl Codec#11763#codec_8.structSchema() for codec.Codec
+  impl Codec#11763#codec_9.structSchema: impl Codec#11763#codec_9.structSchema() for codec.Codec
+  impl Codec#5503: impl Codec#5503() for codec.Codec
+  impl Codec#5680: impl Codec#5680() for codec.Codec
+  impl Codec#5849: impl Codec#5849() for codec.Codec
+  impl Codec#6033: impl Codec#6033() for codec.Codec
+  impl Codec#6217: impl Codec#6217() for codec.Codec
+  impl Codec#6472: impl Codec#6472() for codec.Codec
+  impl Codec#6922: impl Codec#6922() for codec.Codec
+  impl Codec#7660: impl Codec#7660() for codec.Codec
+  impl Codec#8123: impl Codec#8123() for codec.Codec
+  impl Fields#10107: impl Fields#10107() for codec.Fields
+  impl Fields#9992: impl Fields#9992() for codec.Fields
+  impl Outgoing#18300: impl Outgoing#18300() for remote.Outgoing
+  impl Outgoing#18361#codec_0.structCodec: impl Outgoing#18361#codec_0.structCodec() for remote.Outgoing
+  impl Outgoing#18361#codec_1.structCodec: impl Outgoing#18361#codec_1.structCodec() for remote.Outgoing
+  impl Outgoing#18361#codec_2.structCodec: impl Outgoing#18361#codec_2.structCodec() for remote.Outgoing
+  impl Outgoing#18361#structLog_0: impl Outgoing#18361#structLog_0() for remote.Outgoing
+  impl Outgoing#18361#remote_0.structOutgoing: impl Outgoing#18361#remote_0.structOutgoing() for remote.Outgoing
+  impl Outgoing#18361#protocol_0.structProtocol: impl Outgoing#18361#protocol_0.structProtocol() for remote.Outgoing
+  impl Outgoing#18361#protocol_1.structProtocol: impl Outgoing#18361#protocol_1.structProtocol() for remote.Outgoing
+  impl Outgoing#18361#structReader_0: impl Outgoing#18361#structReader_0() for remote.Outgoing
+  impl Outgoing#18361#structSite_0: impl Outgoing#18361#structSite_0() for remote.Outgoing
+  impl Outgoing#18361#structSite_1: impl Outgoing#18361#structSite_1() for remote.Outgoing
+  and 36 more 5690a06103bc
+  and 21 imported 5c3eb5a7c2e3
+signatures 179d79b6dd6a
+format same
+artifact v4 143088 b211113fae95
+contract 2912a8a8abc2
+bindings 91a7d0753163 25d166342183 0c891efbc4e6
+> {"call":"test_effects","args":[]}
+< {"tuple":[{"tuple":[{"string":"text"},{"int":"7"}]},{"int":"8"}]} ((\"text\", 7), 8)
+> {"call":"test_logged","args":[]}
+< {"tuple":[{"tuple":[{"tuple":[{"int":"41"},{"string":"a+3"}]},{"int":"2"}]},{"string":"s1 Record;s2 Move;"}]} (((41, \"a+3\"), 2), \"s1 Record;s2 Move;\")
+> {"call":"test_nested","args":[]}
+< {"tuple":[{"int":"40"},{"string":"inner1 Count;"}]} (40, \"inner1 Count;\")
+> {"call":"test_remote","args":[]}
+< {"ok":{"tuple":[{"int":"41"},{"int":"41"},{"ok":{"string":"home"}},{"err":{"error":{"fields":[{"int":"2"}],"name":"Missing"}}}]}} Ok((41, 41, Ok(\"home\"), Err(Missing(2))))
+> {"call":"test_remote_unreachable","args":[]}
+< {"err":{"error":{"fields":[{"string":"offline"}],"name":"Unreachable@std/remote"}}} Err(Unreachable(\"offline\"))
+> {"call":"visit","args":[],"grant":["Site"]}
+< {"suspended":{"args":[{"string":"home"}],"effect":"Site","op":"Record"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Site","op":"Count"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Site","op":"Find"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Site","op":"Find"}}
+> {"resume":{"err":{"error":{"name":"Missing","fields":[{"int":"3"}]}}}}
+< {"tuple":[{"int":"0"},{"int":"1"},{"ok":{"string":"ab"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Missing"}}}]} (0, 1, Ok(\"ab\"), Err(Missing(3)))
+> {"call":"visit","args":[],"grant":["Site"]}
+< {"suspended":{"args":[{"string":"home"}],"effect":"Site","op":"Record"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/programs/remote-failures.telos
 parse 4caed5906ace
 check: verified
@@ -995,6 +1079,12 @@ bindings 1fb11597c6f0 fd5e0a2bb3d2 c73d47fcc79c
 < {"list":[]} []
 > {"call":"wraps","args":[{"list":[]}]}
 < {"list":[]} []
+=== tree-sitter-telos/test/fixtures/any-effect.telos
+parse 29ccfa605e69 ea8502a7d784
+check: rejected
+:33:40: error[unknown-name]: shared is not a module imported in module any-effect
+:33:24: error[unknown-name]: counters is not a module imported in module any-effect
+format same
 === tree-sitter-telos/test/fixtures/bars.telos
 parse 787ebe5a46b7 9802ad014a54
 check: rejected
@@ -1187,7 +1277,7 @@ check: rejected
 :182:12: error[unresolved-module]: cannot resolve module counters/local: no file tree-sitter-telos/test/highlight/counters/local.telos
 format df05217711a4
 === tree-sitter-telos/test/highlight/newer.telos
-parse 05357140b570 e1e47f755841
+parse c19d0f0a4972 1a0297e0e6be
 check: rejected
 :16:38: error[error-type-position]: The error set RequestError names Timeout, which is not a declared error
 :26:11: error[unknown-name]: Unknown name lookup
@@ -1195,6 +1285,8 @@ check: rejected
 :73:1: error[unknown-type]: Unknown type User
 :81:1: error[unknown-type]: Unknown type Color
 :82:5: error[unknown-name]: .Red needs a known constructor family. Qualify it with its type
+:94:5: error[unknown-name]: Unknown name Visits
+:94:31: error[unknown-effect]: Visits is not an effect this program declares
   countdown: fn(Int) -> ()
   counting: fn(Int) -> Int
   greet: fn(?unchecked) -> String
@@ -1203,9 +1295,10 @@ check: rejected
   logged: logged(Counter) for Counter
   pick: fn() -> ?unchecked
   spin: fn(Int) -> Int
+  traced_total: fn() -> Int
   wrap: fn() -> Int
-signatures 5cb1df857211
-format a330024dc5dd
+signatures 8171936ee026
+format 3621ba7e9109
 === ui/telos/component.telos
 parse 254e3e869681
 check: verified

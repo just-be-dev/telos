@@ -37,13 +37,13 @@ both files; a test fails when they disagree.
 | `match`, `for`, `in`, `while`, `loop`, `return`, `break`, `continue`, `import` | `keyword.control.*` |
 | `requires`, `given`, `as`, `for` (impl/machine), `initial` | `keyword.other.*` |
 | `fn name`, `impl name`, `machine name` | `entity.name.function`, `.impl`, `.machine` |
-| `f(x)`, `List.get(x)`, `Counter.Next` | `entity.name.function.call`, `.member`, `.operation` |
+| `f(x)`, `logged<Visits>()`, `List.get(x)`, `Counter.Next` | `entity.name.function.call`, `.member`, `.operation` |
 | `effect E`, `error E`, `type T`, a case `\| A(..)` | `entity.name.type.effect`, `.error`, `entity.name.type`, `.variant` |
 | `Int Float String Bool Unit Never List Option Result` | `support.type.builtin` |
 | other capitalised names | `entity.name.type` |
 | parameters, `let`/`mut`/`for`/`as` bindings | `variable.parameter`, `variable.other.definition` |
 | `name:` fields, `.field` | `variable.other.property` |
-| `[k]` row labels | `entity.name.label` |
+| `[k]` row labels, and the clause for every operation `[k](args) =>` | `entity.name.label` |
 | `_` | `variable.language.hole` |
 | `\|>` `<\|` `<-`, `->`, `=>` | `keyword.operator.pipe`, `.arrow`, `.arrow.fat` |
 | postfix `!` `!?`, `? {`, `??`, `?>`, `..` | `keyword.operator.propagate`, `.conditional`, `.fallback`, `.conditional.reverse`, `.range` / `.spread` |

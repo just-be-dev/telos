@@ -754,6 +754,43 @@ fn Parser.type_path(mut p: Parser) -> Option<ast.Expr> {
     .None
 }
 
+/// `name<Effect>` before its `(`: a use of an implementation for an effect parameter, with the effect it answers
+/// (spec §5.6.8). It is a type path whose name is a value. Only a complete `<...>(` commits, so `a < B` compares.
+fn Parser.effect_choice(mut p: Parser) -> Option<ast.Expr> {
+    let k: u64 = 1
+    while p.is_sym_at(.Dot, k) && p.peek_at(k + 1).kind == TokenKind.Ident { k += 2 }
+    if !p.is_sym_at(.Lt, k) || p.peek_at(k).newline_before { return .None }
+    if !p.is_upper_at(k + 1) && !(p.peek_at(k + 1).kind == TokenKind.Ident && p.is_sym_at(.Dot, k + 2)) { return .None }
+    let pos = p.pos
+    let depth = p.depth
+    let header = p.header
+    let prev_end = p.prev_end
+    let label = p.label.clone()
+    let start = p.start()
+    let first = p.next()
+    let name = p.text(first)
+    while p.is_sym(.Dot) {
+        let _ = p.next()
+        let part = p.next()
+        name.push(".")
+        name.push(p.text(part))
+    }
+    let named = ast.Ident { name, span: p.span_from(start) }
+    let attempt = try p.type_args()
+    if move attempt is .Ok(args) {
+        if p.at_same_line_paren() {
+            let span = p.span_from(start)
+            return .Some(ast.Expr { span, kind: .TypePath(Box.new(ast.Type { span, kind: .Name { name: named, args: move args } }), "") })
+        }
+    }
+    p.pos = pos
+    p.depth = depth
+    p.header = header
+    p.prev_end = prev_end
+    p.label = label
+    .None
+}
+
 /// A literal or a name.
 fn Parser.atom(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     // Only commit to a type qualifier after seeing the closing > and a dot. In particular, A < B is
@@ -761,6 +798,7 @@ fn Parser.atom(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     if (p.is_upper_at(0) && p.is_sym_at(.Lt, 1)) || p.at_qualified() {
         if p.type_path() is .Some(path) { return path }
     }
+    if p.is_ident() { if p.effect_choice() is .Some(chosen) { return chosen } }
     let token = p.peek()
     let kind: ast.ExprKind = match token.kind {
         .Int => .Int(p.int_value(token))

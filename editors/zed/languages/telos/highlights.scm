@@ -148,6 +148,17 @@
   implementation: (call_expression
     function: (identifier) @function))
 
+; logged<Visits>()   counters.logged<Visits>(): the effect an implementation answers
+(effect_choice
+  implementation: (identifier) @function)
+
+(effect_choice
+  implementation: (member_expression
+    member: (identifier) @function.method))
+
+(effect_choice
+  effect: (type_identifier) @type)
+
 ; --- literals -----------------------------------------------------------
 
 (integer) @number
@@ -279,6 +290,12 @@
 ] @punctuation.bracket
 
 (type_arguments
+  [
+    "<"
+    ">"
+  ] @punctuation.bracket)
+
+(effect_choice
   [
     "<"
     ">"

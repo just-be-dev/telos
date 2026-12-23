@@ -1,0 +1,40 @@
+// One implementation for whichever effect a program names (spec 5.6.8).
+effect Log = Say(text: String) -> Unit
+
+effect Reader<T> = Read -> T
+
+effect Visits =
+    | Record(page: String) -> Int
+    | Count -> Int
+
+impl logged<F>(name: String) for F requires { Log, F } {
+    mut calls = 0
+    let seen = [name]
+    [k](args), resume => {
+        calls = calls + 1
+        Log.Say("{name} {k}")
+        resume(Effect.perform(Effect<F>.[k](args)))
+    }
+    return(value) => (value, calls, seen)
+}
+
+impl named<F>() for F requires Log {
+    [k](_), _ => Log.Say(k)
+}
+
+impl brief<F>() for F requires Log {
+    [k] => Log.Say(k)
+}
+
+fn total() requires { Log, Visits } {
+    let direct = logged<Visits>("a")
+    let wrapped = (Visits.Record("home") + Visits.Count) given logged<Visits>("b")
+    let both = Visits.Count given { logged<Visits>("c"), named<Reader<String>>() }
+    Visits.Count given counters.logged<shared.Visits>("d")
+}
+
+fn compared(n: Int, m: Int) -> Bool {
+    let less = n < Limit
+    let same = (n < m) == (m > n)
+    less && same
+}

@@ -1,0 +1,60 @@
+/// Implementations for an effect parameter (lift_any_effect.blood). What they do when they run is in
+/// programs/every-effect.telos.
+namespace check
+
+const CLOCK: str = "effect Clock =\n    | Now -> Int\n    | At(zone: String, Int) -> Int\n"
+const PASS: str = "impl pass<F>() for F requires F { [k](args) => Effect.perform(Effect<F>.[k](args)) }\n"
+
+/// The messages of the errors in `CLOCK` and `text`.
+fn refusals(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in verdict("$CLOCK$text").split("; ") { if part.contains("error[") { out.push(part[(part.find("]: ") ?? 0) + 3..part.len()].clone()) } }
+    out
+}
+
+test "a use gets a copy with a clause for each operation" {
+    let out = lift(parsed("$CLOCK${PASS}fn f() { Clock.Now given pass<Clock>() }\nfn g() { Clock.Now given pass<Clock>() }\n"))
+    assert out.errors.is_empty()
+    let copies: Vec<str> = []
+    for d in out.program.decls {
+        if d is .Impl(i) {
+            if !i.name.name.starts_with("pass") { continue }
+            let ops: Vec<str> = []
+            for c in i.clauses { ops.push("${c.op.name}/${c.patterns.len()}") }
+            copies.push("${i.name.name} for ${i.effect.name}: ${std.text.join(ops, " ")}")
+        }
+    }
+    assert copies == ["pass<Clock> for Clock: Now/0 At/2"]
+}
+
+test "the clauses check at the types of each operation" {
+    assert refusals("${PASS}fn f() -> Int requires Clock { Clock.At(\"utc\", 1) given pass<Clock>() }\n") == []
+    // The arguments are a record of the declared names.
+    assert refusals("impl zone<F>() for F { [k](args) => args.zone == \"utc\" ? 1 ?? 2 }\neffect Only = At(zone: String) -> Int\nfn f() -> Int requires {} { Only.At(\"utc\") given zone<Only>() }\n") == []
+    assert refusals("impl name<F>() for F { [k] => k }\nfn f() { Clock.Now given name<Clock>() }\n") == [
+        "The Now clause of impl name<Clock> answers returns: expected Int, found String"
+        "The At clause of impl name<Clock> answers returns: expected Int, found String"
+    ]
+}
+
+test "an effect gets its type arguments" {
+    let text = "effect Read<T> = Get(at: T) -> T\nimpl echo<F>(work: fn(Effect<F>) -> Int) for F { [k](args), _ => work(Effect<F>.[k](args)) }\n"
+    assert refusals("${text}fn f() -> Int requires {} {\n    {\n        let _ = Read.Get(\"a\")\n        1\n    } given echo<Read<String>>(fn(r) { 2 })\n}\n") == []
+    assert refusals("${text}fn f() { Read.Get(1) given echo<Read>(fn(r) { 2 }) }\n") == ["Read takes 1 type argument(s) but 0 were given"]
+}
+
+test "a use names one declared effect" {
+    assert refusals("${PASS}fn f() { Clock.Now given pass() }\n") == ["pass can answer any effect: name the one it answers here, as in pass<Counter>()"]
+    assert refusals("${PASS}fn f() { Clock.Now given pass<Clocks>() }\n") == ["Clocks is not an effect this program declares"]
+    assert refusals("${PASS}fn f() { Clock.Now given pass<Clock, Clock>() }\n") == ["pass<...> takes one effect, the one that stands for F"]
+    assert refusals("${PASS}fn f<G, A>(work: fn() -> A requires G) { work() given pass<G>() }\n") == ["pass<...> needs a declared effect: its clauses are made from the operations, and those of the type parameter G are not known here"]
+    assert refusals("fn g(x) { x }\nfn f() { g<Int>(1) }\n") == ["g takes no argument in <...>: only an implementation for an effect parameter does"]
+}
+
+test "one clause answers every operation" {
+    assert refusals("impl some<F>() for F { Now => 1 }\n") == ["some answers the effect parameter F, whose operations are not known here: write one clause for all of them, [k](args) => ..."]
+    assert refusals("impl some<F>() for F { [k] => 1\n [j] => 2 }\n") == ["The clause before this one already answers every operation of F"]
+    assert refusals("impl some<F>() for F { let x = 1 }\n") == ["some answers the effect parameter F and needs one clause for all of its operations, [k](args) => ..."]
+    assert refusals("impl some<F>() for F { ..F\n [k] => 1 }\n") == ["some answers every operation of F, so it has none left to forward with ..F"]
+    assert refusals("fn f() { impl<F>() for F { [k] => 1 } }\n") == ["An implementation for the effect parameter F needs a name, to be used as name<Counter>()"]
+}
