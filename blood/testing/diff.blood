@@ -1,0 +1,99 @@
+/// The lines in which two texts differ.
+namespace testing
+
+/// Up to this many changed lines are matched up; past it, the whole changed part counts as rewritten.
+const MAX_EDITS: u64 = 1000
+
+/// The most changed lines a report shows.
+const MAX_SHOWN: u64 = 40
+
+/// The lines of `old` (`-`) and `new` (`+`) that differ, each with its number in its own text, or "" when the texts are equal.
+/// Unchanged lines are left out.
+pub fn changes(old: str, new: str) -> str {
+    if old == new { return "" }
+    if old == "$new\n" { return "only the line break at the end is gone" }
+    if new == "$old\n" { return "only a line break at the end is new" }
+    let a = std.text.split_views(old, "\n")
+    let b = std.text.split_views(new, "\n")
+    let start: u64 = 0
+    while start < a.len() && start < b.len() && a[start] == b[start] { start += 1 }
+    let same: u64 = 0
+    while start + same < a.len() && start + same < b.len() && a[a.len() - 1 - same] == b[b.len() - 1 - same] { same += 1 }
+    let kept = matches(a.view_of()[start..a.len() - same], b.view_of()[start..b.len() - same])
+    kept.push((a.len() - same - start, b.len() - same - start))
+    let width = "${if a.len() > b.len() { a.len() } else { b.len() }}".len()
+    let out: Vec<str> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    for k in kept {
+        while i < k.0 {
+            out.push(line_of("-", width, start + i, a[start + i]))
+            i += 1
+        }
+        while j < k.1 {
+            out.push(line_of("+", width, start + j, b[start + j]))
+            j += 1
+        }
+        i += 1
+        j += 1
+    }
+    let hidden = if out.len() > MAX_SHOWN { out.len() - MAX_SHOWN } else { 0 }
+    if hidden > 0 {
+        out.truncate(MAX_SHOWN)
+        out.push("and $hidden more changed lines")
+    }
+    std.text.join(out, "\n")
+}
+
+fn line_of(sign: str, width: u64, index: u64, text: str) -> str {
+    let number = "${index + 1}"
+    "$sign ${std.text.repeat(" ", width - number.len())}$number  $text"
+}
+
+/// The pairs of equal lines that a shortest edit from `a` to `b` keeps, ascending (Myers, "An O(ND) Difference Algorithm").
+fn matches(a: [view str], b: [view str]) -> Vec<(u64, u64)> {
+    let n = a.len().to_i64()
+    let m = b.len().to_i64()
+    // `reach[k + limit]`: how far into `a` the edits so far get on diagonal k (a line of `a` less a line of `b`).
+    let limit = if n + m < MAX_EDITS.to_i64() { n + m } else { MAX_EDITS.to_i64() }
+    let reach: Vec<i64> = [0 for _ in 0..2 * limit + 3]
+    let mid = limit + 1
+    // `reach` before each round, to walk back.
+    let rounds: Vec<Vec<i64>> = []
+    let done = false
+    for d in 0..=limit {
+        rounds.push(reach.clone())
+        let k = -d
+        while k <= d {
+            let x = if goes_down(reach, mid, k, d) { reach[(mid + k + 1).to_u64()] } else { reach[(mid + k - 1).to_u64()] + 1 }
+            while x < n && x - k < m && a[x.to_u64()] == b[(x - k).to_u64()] { x += 1 }
+            reach[(mid + k).to_u64()] = x
+            if x >= n && x - k >= m { done = true }
+            k += 2
+        }
+        if done { break }
+    }
+    let out: Vec<(u64, u64)> = []
+    if !done { return out }
+    let x = n
+    let y = m
+    let d = rounds.len().to_i64() - 1
+    while d >= 0 {
+        let before: view Vec<i64> = rounds[d.to_u64()]
+        let k = x - y
+        let down = goes_down(before, mid, k, d)
+        let from = if d == 0 { 0 } else if down { before[(mid + k + 1).to_u64()] } else { before[(mid + k - 1).to_u64()] + 1 }
+        while x > from {
+            x -= 1
+            y -= 1
+            out.push((x.to_u64(), y.to_u64()))
+        }
+        if d > 0 { if down { y -= 1 } else { x -= 1 } }
+        d -= 1
+    }
+    out.reverse()
+    out
+}
+
+/// Whether round `d` reaches diagonal `k` by a line of `b`, rather than by one of `a`.
+fn goes_down(reach: Vec<i64>, mid: i64, k: i64, d: i64) -> bool { k == -d || k != d && reach[(mid + k - 1).to_u64()] < reach[(mid + k + 1).to_u64()] }

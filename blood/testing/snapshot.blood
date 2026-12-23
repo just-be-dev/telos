@@ -1,0 +1,68 @@
+/// The saved files that `Snapshot.Compare` of std/test compares with.
+///
+/// The snapshot `NAME` of the test file `app/prices.telos` is `app/snapshots/prices/NAME.txt`. A name is a plain file name, so a
+/// script cannot reach another folder. The files are written only in an update.
+namespace testing
+
+pub struct Snapshots {
+    priv dir: str
+    priv update: bool
+    /// The names compared so far, in lower case: some file systems do not tell `A` from `a`.
+    priv used: Vec<str>
+    /// How many files the update wrote.
+    pub written: u64
+}
+
+/// The snapshots of the test file `path`; `update` writes the files that are missing or differ.
+pub fn Snapshots.of(path: str, update: bool) -> Snapshots {
+    let root = telos.load.parent(path)
+    let dir = "snapshots/${telos.load.stem(path)}"
+    Snapshots { dir: if root == "." { dir } else { std.path.join(root, dir) }, update, used: [], written: 0 }
+}
+
+/// Whether `name` can be a file name everywhere.
+fn is_plain(name: str) -> bool {
+    if name.is_empty() || name.len() > 100 || name.starts_with(".") || name.trim() != name { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == ' ') { return false }
+    }
+    true
+}
+
+/// Compare `text` with the saved file, or save it. What is wrong, if anything.
+fn Snapshots.compare(mut s: Snapshots, name: str, text: str) -> Option<str> needs { std.sys.Fs } {
+    if !is_plain(name) { return .Some("the snapshot name `$name` is not a file name: use letters, digits, spaces and `-_.`, at most 100") }
+    let key = std.text.ascii_lower_str(name)
+    if s.used.contains(key) { return .Some("the snapshot `$name` is compared twice in this file: give each its own name") }
+    s.used.push(key)
+    let path = std.path.join(s.dir, "$name.txt")
+    let saved = try read_saved(path)
+    if saved is .Ok(.Some(old)) && old == text { return .None }
+    if s.update {
+        return match (try save(s.dir, path, text)) {
+            .Ok(_) => {
+                s.written += 1
+                .None
+            }
+            .Err(e) => .Some("$path: ${telos.load.io_reason(e)}")
+        }
+    }
+    match saved {
+        .Ok(.Some(old)) => .Some("the snapshot `$name` differs from $path\n${changes(old, text)}")
+        .Ok(.None) => .Some("no saved snapshot `$name`: `telos test --update` writes $path")
+        .Err(e) => .Some("$path: ${e.reason}")
+    }
+}
+
+/// The saved text, or `.None` when there is no such file.
+fn read_saved(path: str) -> Option<str> needs { std.sys.Fs } fails { telos.load.Unread } {
+    let found = try std.sys.Fs.stat(path)
+    if found is .Err(e) && e.kind is .NotFound { return .None }
+    .Some(telos.load.read_file(path)?)
+}
+
+fn save(dir: str, path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
