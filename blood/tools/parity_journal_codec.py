@@ -257,7 +257,7 @@ def outcomes(args, rng):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=BLOOD / "out/journal-codec")
-    target = Path(os.environ.get("CARGO_TARGET_DIR", "/home/claude/target-ref"))
+    target = Path(os.environ.get("CARGO_TARGET_DIR", Path(__file__).resolve().parent / "reference/journal-ref/target"))
     ap.add_argument("--reference", default=target / "release/codec")
     ap.add_argument("--values", type=int, default=20000)
     ap.add_argument("--mutants", type=int, default=250000)
