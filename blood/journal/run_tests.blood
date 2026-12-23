@@ -286,3 +286,16 @@ test "a run that ended has nothing pending" {
         }
     }
 }
+
+test "a result with no durable form is refused, or diverges from any history" {
+    let p = durable("fn main() { fn(x: Int) { x } }\n")?
+    provide { MemoryStore([]) } {
+        let id = run_named("r")?
+        let refused = try DurableRun.start(p, id, "main", [], [])
+        assert refused is .Err(e) && why(e) == "not durable: <closure> is a code value or process-local handle; journals hold data only"
+        assert kinds() == "H"
+        assert recovered(p, []).starts_with("not durable: ") && verified(p, []) == "done <closure>"
+        Store.append(1, Record.Terminal(.Done(int(1))).encode()?)?
+        assert verified(p, []) == "divergence at 1: replay diverged at record 1: history has terminal outcome done 1, re-execution produced terminal outcome done <closure>; nothing was dispatched"
+    }
+}

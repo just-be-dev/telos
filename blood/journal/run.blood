@@ -408,18 +408,17 @@ fn DurableRun.append(mut r: DurableRun, bytes: [u8]) needs { Store } fails { Jou
 /// The execution produced `record`: check it against the next one in history, exactly, or commit
 /// it. `true`: it was in history.
 fn DurableRun.settle(mut r: DurableRun, mut h: History, record: Record) -> bool needs { Store } fails { JournalError } {
-    let bytes = encoded(record)?
+    let bytes = try encoded(record)
     let .Some(n) = h.take() else {
-        r.append(bytes)?
+        match bytes { .Ok(b) => r.append(b)?, .Err(e) => fail e.clone() }
         return false
     }
-    if h.bytes[n] != bytes {
-        let replayed = record.describe()
-        // Only a request's arguments can differ without showing: it is described by their digest.
-        if replayed == h.records[n].describe() { replayed.push(" with other arguments") }
-        fail h.diverge(n, replayed)
-    }
-    true
+    // No history holds a record without a durable form.
+    if bytes is .Ok(b) && b == h.bytes[n] { return true }
+    let replayed = record.describe()
+    // Only a request's arguments can differ without showing: it is described by their digest.
+    if replayed == h.records[n].describe() { replayed.push(" with other arguments") }
+    fail h.diverge(n, replayed)
 }
 
 fn DurableRun.go_on(mut r: DurableRun) -> Status needs { Store } fails { JournalError } {

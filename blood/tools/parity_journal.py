@@ -5,8 +5,9 @@
     blood build telos.journal_drive.main -o out/journal-drive
     python3 -I tools/parity_journal.py [--runs N] [--seed S] [--generated N] [--prefixes N] [--mutants N] [FILE...]
 
-Both binaries take the same commands (blood/journal/drive.blood). For every entry that needs host effects,
-of the default programs, of N programs made by tools/runtime/gen-tasks.py and of FILE..., a seeded host:
+Both binaries take the same commands (blood/journal/drive.blood). For every entry of the default
+programs, of N programs made by tools/runtime/gen-tasks.py and of FILE..., a seeded host (once if the
+entry needs no effects):
 
 - starts a run and settles its pending operations at random: answers typed by the operation's declared
   type, batches, dispatches, cancellations, stale, foreign, ill-typed and undurable answers, lost
@@ -36,6 +37,9 @@ EXCEPTIONS = {
     "a finished journal holds a record it cannot": "history",
     "several ungranted requests in one step": "live",
     "a run that ended lists pending operations": "live",
+    "a function where history has a value": "history",
+    # Not ported to the checker and the runtime in Blood.
+    "fixed-width integers": "load",
     # Limits of blood/embed.
     "a request issued and withdrawn within one step": "live",
     "withdrawals of one step in another order": "live",
@@ -117,7 +121,7 @@ class Pair:
         debug = bool(DEBUG.search(b[0]))
         if a == b or [same_text(x, debug) for x in a] == [same_text(x, debug) for x in b]:
             return Reply(b)
-        name = explain(a, b, live)
+        name = explain(a, b, live) or not live and explain(a, b, True)
         if name:
             raise Known(name)
         raise Different(self.log[:], a, b)
@@ -161,6 +165,11 @@ def explain(blood, rust, live):
         return None
     if re.search(r"re-execution produced dispatch \d+ of ", a) and re.search(r"history has dispatch \d+ of ", a):
         return "dispatch attempt out of order"
+    part = re.compile(r"(error divergence replay diverged at record \d+: history has .*, re-execution produced withdrawal of )\S+; nothing was dispatched")
+    if (x := part.fullmatch(a)) and (y := part.fullmatch(b)) and x[1] == y[1]:
+        return "withdrawals of one step in another order"
+    if b.startswith("error not-durable ") and "history has terminal outcome " in a:
+        return "a function where history has a value"
     if " with other arguments; nothing" in a and "history has request " in a:
         return "request arguments differ from their digest"
     if b == "ok" and re.search(r"re-execution produced (a record of run \S+|the end of the run); nothing", a):
@@ -255,8 +264,8 @@ class Program:
     def __init__(self, path, contract):
         self.path, self.values = path, Values(contract)
         self.answers = {(e["name"], o["name"]): o["answer"] for e in contract["effects"].values() for o in e.get("operations", [])}
-        self.entries = [e for e in contract["entries"] if e["requires"]]
-        self.written = any(line.lstrip().startswith("import") for line in open(path, encoding="utf-8"))
+        self.entries = contract["entries"]
+        self.written = any(re.match(r"\s*(pub\s+)?import\b", line) for line in open(path, encoding="utf-8"))
 
 
 class Host:
@@ -322,7 +331,18 @@ class Host:
         return ended, records
 
     def ask(self, command, records):
-        reply = self.pair.ask(command)
+        try:
+            reply = self.pair.ask(command)
+        except Different:
+            # A failing append may have hidden a known difference: do the step again without it.
+            log = self.pair.log[:]
+            self.pair.ask("journal " + " ".join(records))
+            self.pair.ask(self.binding)
+            if records:
+                self.pair.ask("recover")
+            self.pair.ask(command)
+            self.pair.log = log
+            raise
         records += reply.records
         return reply
 
@@ -331,7 +351,7 @@ class Host:
 
     def live(self, r, program, entry, run):
         """A run from its start; its bindings and its journal."""
-        bind = self.bind(r, entry)
+        bind = self.binding = self.bind(r, entry)
         args = [program.values.of(r, p["type"]).hex() for p in entry["params"]]
         self.pair.ask("journal")
         self.pair.ask(bind)
@@ -349,6 +369,7 @@ class Host:
 
     def prefixes(self, r, program, bind, journal, most):
         self.pair.ask(bind)
+        self.binding = bind
         cuts = list(range(len(journal) + 1))
         for cut in sorted(r.sample(cuts, min(most, len(cuts)))):
             for how in ("verify", "recover"):
@@ -356,7 +377,7 @@ class Host:
                 reply = self.pair.ask(how)
                 self.tally[f"{how} a prefix"] += 1
             if reply.pending:
-                self.settle(r, program, reply, [], 60, mild=r.random() < 0.7)
+                self.settle(r, program, reply, journal[:cut] + reply.records, 60, mild=r.random() < 0.7)
 
     def mutants(self, r, bind, journal, others, count):
         self.pair.ask("journal")
@@ -560,30 +581,33 @@ def main():
         files = a.files or from_tests(t) + sorted(f for d in PROGRAMS for f in (ROOT / d).rglob("*.telos"))
         files += generated(t, a.generated, a.seed, a.telos)
         for path in files:
-            r = subprocess.run([a.telos, "inspect", path], capture_output=True, text=True)
-            if r.returncode:
-                tally["programs rejected"] += 1
-                continue
-            program = Program(path, json.loads(r.stdout))
-            if not program.entries:
-                continue
             pair.log = []
             try:
                 loaded = pair.ask(f"load {path}")
-            except (Known, Different) as e:
-                failures.append((path, "load", e))
+            except Different as e:
+                if e.args[1:] == (["refused"], ["ok"]) and re.search(r"\bU?Int(8|16|32|64)\b", path.read_text()):
+                    tally["known: fixed-width integers"] += 1
+                else:
+                    failures.append((path, "load", e))
                 continue
+            r = subprocess.run([a.telos, "inspect", path], capture_output=True, text=True)
+            if r.returncode:
+                assert loaded.result == "refused", path
+                tally["programs rejected"] += 1
+                continue
+            program = Program(path, json.loads(r.stdout))
             if loaded.result != "ok":
                 assert program.written, path
                 tally["programs with imports, refused"] += 1
                 continue
             tally["programs"] += 1
             for entry in program.entries:
-                tally["entries"] += 1
+                runs = a.runs if entry["requires"] else 1
+                tally["entries" if entry["requires"] else "entries without host effects"] += 1
                 journals, reload = [], True
                 if a.workers:
                     pair.ask(f"load {path}")
-                for run in range(a.workers):
+                for run in range(min(a.workers, runs)):
                     rng = random.Random(f"{path.name} {entry['name']} {a.seed} {run} workers")
                     try:
                         workers(host, rng, program, entry, t)
@@ -594,7 +618,7 @@ def main():
                         tally[f"known: {e}"] += 1
                     except Different as e:
                         failures.append((path, entry["name"], e))
-                for run in range(0 if a.workers else a.runs):
+                for run in range(0 if a.workers else runs):
                     rng = random.Random(f"{path.name} {entry['name']} {a.seed} {run}")
                     pair.log = []
                     try:

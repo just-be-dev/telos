@@ -14,6 +14,9 @@ A journal that either side wrote is unaffected, except where an entry says so.
 - **A finished journal with a record it cannot hold.** `recover` gives the outcome of a journal that ends with one without
   executing the run, and Rust looks at no other record. Here a second header, a record of another run, or anything after the first
   outcome is a divergence. Test: "a finished journal holds one header, one outcome and records of its run".
+- **A recorded value where the run returns a function.** Rust reports that the function has no durable form; here it is a
+  divergence, as any other outcome in that place is on both sides. Test: "a result with no durable form is refused, or diverges from
+  any history".
 
 **Runs.**
 
