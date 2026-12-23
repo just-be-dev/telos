@@ -38,8 +38,6 @@ EXCEPTIONS = {
     "several ungranted requests in one step": "live",
     "a run that ended lists pending operations": "live",
     "a function where history has a value": "history",
-    # Not ported to the checker and the runtime in Blood.
-    "fixed-width integers": "load",
     # The runtime copies the whole stack after each step then (blood/NOTES-runtime.md).
     "deep recursion while always collecting": "live",
     # Fixed in Blood (blood/differences/embed.md).
@@ -598,10 +596,7 @@ def main():
             try:
                 loaded = pair.ask(f"load {path}")
             except Different as e:
-                if e.args[1:] == (["refused"], ["ok"]) and re.search(r"\bU?Int(8|16|32|64)\b", path.read_text()):
-                    tally["known: fixed-width integers"] += 1
-                else:
-                    failures.append((path, "load", e))
+                failures.append((path, "load", e))
                 continue
             r = subprocess.run([a.telos, "inspect", path], capture_output=True, text=True)
             if r.returncode:
