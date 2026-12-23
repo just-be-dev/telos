@@ -11,10 +11,10 @@ use telos_check::interface::{Field, TypeTerm};
 use telos_check::{CheckReport, MemberRow};
 
 // The CLI's own module host, so a graph links exactly as `telos check` links it.
-#[path = "../../../../../crates/telos-cli/src/input.rs"]
+#[path = "../../link-ref/src/input.rs"]
 #[allow(dead_code)]
 mod input;
-#[path = "../../../../../crates/telos-cli/src/modules.rs"]
+#[path = "../../link-ref/src/modules.rs"]
 #[allow(dead_code)]
 mod modules;
 

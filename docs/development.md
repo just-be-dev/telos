@@ -71,14 +71,14 @@ syntax) is fenced as ` ```telos nofmt (reason) `; text that is not Telos goes in
 
 ## Examples
 
-| Task                              | What it does                                                                     |
-| --------------------------------- | -------------------------------------------------------------------------------- |
-| `examples`                        | Check every example with the CLI, then run the JavaScript examples               |
-| `example`, `example:effect`       | `examples/approval.telos` through the plain JS and the Effect API                |
-| `example:recovery`, `example:atm` | `examples/recovery.telos` and `examples/atm.telos` through the JS API            |
-| `example:journal DIR`             | The journal recovery worker ([journal](../blood/journal/README.md))              |
-| `example:release DIR`             | Concurrent scan, approval and recovery with a durable deadline                   |
-| `checkers`                        | Two-player checkers in the terminal                                              |
+| Task                              | What it does                                                          |
+| --------------------------------- | --------------------------------------------------------------------- |
+| `examples`                        | Check every example with the CLI, then run the JavaScript examples    |
+| `example`, `example:effect`       | `examples/approval.telos` through the plain JS and the Effect API     |
+| `example:recovery`, `example:atm` | `examples/recovery.telos` and `examples/atm.telos` through the JS API |
+| `example:journal DIR`             | The journal recovery worker ([journal](../blood/journal/README.md))   |
+| `example:release DIR`             | Concurrent scan, approval and recovery with a durable deadline        |
+| `checkers`                        | Two-player checkers in the terminal                                   |
 
 ## Tests and checks
 

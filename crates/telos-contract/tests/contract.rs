@@ -1,6 +1,6 @@
 //! Host contracts of single-source programs: the shape of each part, and what a
 //! contract refuses. The module-graph case is `telos inspect`'s recorded contract
-//! (`crates/telos-cli/tests/fixtures/inventory`).
+//! (`test/fixtures/contract/inventory`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

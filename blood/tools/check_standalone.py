@@ -2,10 +2,10 @@
 """Checks `telos compile --standalone` on whole files.
 
     blood build telos.standalone.main -o out/telos-standalone && blood build telos.main -o out/telos
-    python3 -I tools/check_standalone.py [--rust ../target/release/telos]
+    python3 -I tools/check_standalone.py
 
 - examples/cli/calc.telos and an echo program run from one file, copied alone into an empty root with
-  only the C library where `unshare` allows that, and with --rust their output is what `telos run` returns.
+  only the C library where `unshare` allows that, and their output is what `telos run` returns.
 - A file whose program is cut, changed or of another version is refused before anything runs.
 """
 import argparse, concurrent.futures, json, os, random, re, shutil, struct, subprocess, sys, tempfile
@@ -66,7 +66,6 @@ def arguments(rng):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--rust", help="a build of the Rust telos to compare with")
     p.add_argument("--seed", type=int, default=1)
     o = p.parse_args()
     rng = random.Random(o.seed)
@@ -130,21 +129,20 @@ def main():
             if status < 0:
                 expect(f"resealed byte {at}", status, "no signal")
 
-        if o.rust:
-            shown = re.compile(r'^\{ ?code: (-?\d+), stderr: (".*"), stdout: (".*") ?\}\n$', re.S)
-            artifact = os.path.join(folder, "calc.telosc")
-            expect("telos compile", run([o.rust, "compile", "-o", artifact, CALC]), (0, b"", b""))
-            text = lambda s: json.loads(s.replace("\\{", "{").replace("\\}", "}")).encode()
+        shown = re.compile(r'^\{ ?code: (-?\d+), stderr: (".*"), stdout: (".*") ?\}\n$', re.S)
+        artifact = os.path.join(folder, "calc.telosc")
+        expect("telos compile", run([telos, "compile", "-o", artifact, CALC]), (0, b"", b""))
+        text = lambda s: json.loads(s.replace("\\{", "{").replace("\\}", "}")).encode()
 
-            def compare(args):
-                r = run([o.rust, "run", artifact, literal(args)])
-                m = shown.match(r[1].decode())
-                if not m:
-                    return expect(f"telos run {args}", r, "an Output")
-                expect(f"calc {args}", run([calc] + args), (int(m[1]), text(m[3]), text(m[2])))
+        def compare(args):
+            r = run([telos, "run", artifact, literal(args)])
+            m = shown.match(r[1].decode())
+            if not m:
+                return expect(f"telos run {args}", r, "an Output")
+            expect(f"calc {args}", run([calc] + args), (int(m[1]), text(m[3]), text(m[2])))
 
-            with concurrent.futures.ThreadPoolExecutor() as pool:
-                list(pool.map(compare, [arguments(rng) for _ in range(300)]))
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            list(pool.map(compare, [arguments(rng) for _ in range(300)]))
     print("failed" if failures else "ok", failures or "")
     return 1 if failures else 0
 

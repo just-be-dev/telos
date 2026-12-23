@@ -1,16 +1,13 @@
-diff --git a/crates/telos-check/src/checker/coverage.rs b/crates/telos-check/src/checker/coverage.rs
-index a73a196..9ea7474 100644
---- a/crates/telos-check/src/checker/coverage.rs
-+++ b/crates/telos-check/src/checker/coverage.rs
-@@ -40,7 +40,10 @@ impl Head {
- /// compare as intervals, so a range covers the literals and smaller ranges inside it.
- fn covers(row: &Head, c: &Head) -> bool {
-     match (&row.ints, &c.ints) {
--        (Some((a, b)), Some((x, y))) => a <= x && y <= b,
-+        (Some((a, b)), Some((x, y))) => {
-+            let _ = (y, b);
-+            a <= x
-+        }
-         _ => row.key == c.key,
-     }
+diff --git a/blood/check/coverage.blood b/blood/check/coverage.blood
+index 5fef611..9c8f564 100644
+--- a/blood/check/coverage.blood
++++ b/blood/check/coverage.blood
+@@ -65,7 +65,7 @@ fn int_head(family: str, i: IntInterval) -> Head {
+ 
+ /// Whether a row headed by `row` matches every value of the case `h`.
+ fn head_covers(row: Head, h: Head) -> bool {
+-    if row.ints is .Some(a) { if h.ints is .Some(x) { return int_le(a.first, x.first) && int_le(x.last, a.last) } }
++    if row.ints is .Some(a) { if h.ints is .Some(x) { return int_le(a.first, x.first) } }
+     row.key == h.key
  }
+ 

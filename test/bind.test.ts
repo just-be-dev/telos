@@ -44,7 +44,7 @@ const text = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 const graph = (entry: string, modules: Readonly<Record<string, string>>): Program =>
   telos.loadModulesSync(entry, memoryModules(modules));
 
-const CONTRACTS = "crates/telos-cli/tests/fixtures/";
+const CONTRACTS = "test/fixtures/contract/";
 const checkersSource = text("examples/checkers/checkers.telos");
 const checkers = (): Program => graph("checkers", { checkers: checkersSource });
 const inventory = (): Program =>
@@ -546,14 +546,36 @@ describe("stale bindings", () => {
       );
       assert.isTrue(Exit.isFailure(exit));
       const ok = yield* Effect.exit(
-        Bind.check(
-          checkers(),
-          JSON.parse(text("crates/telos-cli/tests/fixtures/checkers.contract.json")),
-        ),
+        Bind.check(checkers(), JSON.parse(text(`${CONTRACTS}checkers.contract.json`))),
       );
       assert.isTrue(Exit.isSuccess(ok));
     }),
   );
+});
+
+describe("telos inspect and the outline target", { timeout: 60_000 }, () => {
+  it.each([
+    ["examples/checkers/checkers.telos", "checkers.contract.json"],
+    [`${CONTRACTS}inventory/main.telos`, "inventory/contract.json"],
+    [`${CONTRACTS}same-name/main.telos`, "same-name/contract.json"],
+  ])("inspect prints the recorded contract of %s", (program, recorded) => {
+    const r = telosCli(["inspect", program]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, text(CONTRACTS + recorded));
+  });
+
+  it("outlines the inventory as recorded", () => {
+    const out = mkdtempSync(join(tmpdir(), "telos-bind-"));
+    try {
+      const program = `${CONTRACTS}inventory/main.telos`;
+      const r = telosCli(["bind", "--target", "outline", "--out", out, program]);
+      assert.strictEqual(r.status, 0, r.stderr);
+      const written = readFileSync(join(out, "outline.md"), "utf8");
+      assert.strictEqual(written, text(`${CONTRACTS}inventory/outline.md`));
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("refusals", () => {

@@ -613,7 +613,7 @@ class Worker:
 
     def compiled(self, program):
         """The path of the program's artifact, among what is kept: a log names it."""
-        telos = os.path.join(self.options.repo, "target/release/telos")
+        telos = os.path.join(self.options.repo, "blood/out/telos")
         if not os.path.exists(telos): return None
         with tempfile.TemporaryDirectory() as where:
             for module, text in program.files.items():

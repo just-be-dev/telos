@@ -1,13 +1,13 @@
-diff --git a/crates/telos-runtime/src/patterns.rs b/crates/telos-runtime/src/patterns.rs
-index f071abd..f716c71 100644
---- a/crates/telos-runtime/src/patterns.rs
-+++ b/crates/telos-runtime/src/patterns.rs
-@@ -515,7 +515,7 @@ pub(crate) fn match_all(patterns: &[Pat], values: &[Value], out: &mut Vec<Bindin
-                     }
-                 }
-                 Pat::Range(first, last) => match v {
--                    Value::Int(n) if first <= n && n <= last => {}
-+                    Value::Int(n) if first <= n && n < last => {}
-                     _ => continue 'choice,
-                 },
-                 Pat::Tuple(items) if items.is_empty() => {
+diff --git a/blood/runtime/patterns.blood b/blood/runtime/patterns.blood
+index ad0fd2d..fd80208 100644
+--- a/blood/runtime/patterns.blood
++++ b/blood/runtime/patterns.blood
+@@ -240,7 +240,7 @@ fn has_shape(mut m: Machine, p: u64, v: u64) -> bool {
+     if op == P_RANGE {
+         let lo = m.consts[a]
+         let hi = m.consts[m.code[p + 2].to_u64()]
+-        return is_int(v) && !int_lt(m, v, lo) && !int_lt(m, hi, v)
++        return is_int(v) && !int_lt(m, v, lo) && int_lt(m, v, hi)
+     }
+     if op == P_TAG {
+         let c = ctor_of(m, v)

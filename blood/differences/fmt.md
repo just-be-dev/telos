@@ -1,6 +1,6 @@
 # Where the formatter differs from `telos fmt`
 
-The Rust command runs tools/formatter.telos. `tools/parity_fmt.py` counts the first two rows as "Rust refused, fixed", the third
+The Rust command, which is gone, ran tools/formatter.telos. `tools/parity_fmt.py` (at d20b3f1) counted the first two rows as "Rust refused, fixed", the third
 as "Rust unstable, fixed" and the closed input as "expected difference"; anything else it finds is a mismatch. The tests of
 the first three are in fmt/fmt_tests.blood. A refusal ends the whole command with status 70: files not yet
 reached are not looked at, and `--write` writes nothing.

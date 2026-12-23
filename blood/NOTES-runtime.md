@@ -113,7 +113,8 @@ The same for fixed-width integers (`scripts/bench-vm.ts --dir blood/tools/runtim
 
 ## Checks
 
-All against telos-run-ref (Rust), comparing code, message, span and displayed value. `gc`: also with
+Against telos-run-ref (Rust) before the Rust command was removed; `fuzz-run.py`, `load-errors.py`, `fuzz_integers.py` and every
+`gen-*.py` but `gen-tasks.py` went with it and are at d20b3f1. Comparing code, message, span and displayed value. `gc`: also with
 `TELOS_COLLECT=always`, which collects before every allocation and after every transition.
 
 | command | result |

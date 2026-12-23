@@ -14,10 +14,8 @@ use telos_modules::{Declaration, Linked, Role};
 use telos_syntax::ast::Visibility;
 
 // The CLI is a binary crate: its module host is used as it stands, by path.
-#[path = "../../../../../crates/telos-cli/src/input.rs"]
 #[allow(dead_code)]
 mod input;
-#[path = "../../../../../crates/telos-cli/src/modules.rs"]
 #[allow(dead_code)]
 mod modules;
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S python3 -I
 """Runs the Telos conformance corpora against a runtime binary (tools/RUN-PROTOCOL.md).
 
-Each case is compiled by the Rust `telos compile`, so only the runtime under --bin is on
+Each case is compiled by `telos compile` (out/telos), so only the runtime under --bin is on
 trial, not the checker (unless --source). Expectations and judging follow blood/conformance/runner.blood in spec
 mode (`mise run conformance`): cases/ with spec/overrides.json applied, the splits in
 spec/cases/, and extensions/cases/. The 12 programs in extensions/pending/ need a journal
@@ -233,7 +233,7 @@ def probe(binary, source):
 
 
 def compile_case(telos, case, tmp):
-    """The case's source, and its artifact or None when the Rust compiler refuses it."""
+    """The case's source, and its artifact or None when the compiler refuses it."""
     source = case["dir"] / case["source"]
     out = tmp / case["corpus"] / (case["id"].replace("/", "__") + ".telosc")
     out.parent.mkdir(exist_ok=True)
@@ -385,9 +385,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ids", nargs="*", help="only cases whose id starts with one of these (--sweep: paths)")
     ap.add_argument("--bin", type=Path, default=Path("out/telos-run"), help="default: out/telos-run in the current directory")
-    ap.add_argument("--telos", type=Path, default=REPO, help="the Telos checkout with a release build")
+    ap.add_argument("--telos", type=Path, default=REPO, help="the Telos checkout with blood/out/telos")
     ap.add_argument("--against", type=Path, help="a second binary whose events must be identical")
-    ap.add_argument("--source", action="store_true", help="the binary reads the source, not a Rust-made artifact")
+    ap.add_argument("--source", action="store_true", help="the binary reads the source, not an artifact")
     ap.add_argument("--sweep", action="store_true")
     ap.add_argument("--informative", action="store_true", help="also compare message and display")
     ap.add_argument("--strict", action="store_true", help="pending normative items fail too")
@@ -396,7 +396,7 @@ def main():
     ap.add_argument("--limit", type=int, default=40, help="how many failures to print")
     ap.add_argument("--json", type=Path, help="write every item here")
     args = ap.parse_args()
-    args.telos_bin = args.telos / "target/release/telos"
+    args.telos_bin = args.telos / "blood/out/telos"
     if not args.bin.exists():
         sys.exit(f"no runtime binary at {args.bin}")
     if args.sweep and not args.against:
