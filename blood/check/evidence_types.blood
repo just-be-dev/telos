@@ -18,11 +18,16 @@ fn rest_of(items: Vec<Ty>, n: u64) -> Vec<Ty> { items.slice(std.num.min(n, items
 
 /// The variables of `t`, without those of handlers and full rows.
 fn Store.collect_vars(s: Store, t: Ty, mut out: Set<u64>) {
-    let p = s.prune(t)
+    if s.made(t) is .Some(p) { return s.collect_vars(p, mut out) }
+    if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.collect_vars(b, mut out) }
+    let p = t
     match p {
         .Var(v) => { let _ = out.insert(v) }
         .Handler(_) | .Config(_) | .Full(_, _) => {}
-        _ => { for i in parts(p) { s.collect_vars(i, mut out) } }
+        _ => { let _ = any_part(p) { i =>
+            s.collect_vars(i, mut out)
+            false
+        } }
     }
 }
 
@@ -47,9 +52,11 @@ fn Store.same_all(s: Store, a: Vec<Ty>, b: Vec<Ty>) -> bool { a.len() == b.len()
 
 /// Whether `a` and `b` are the same type now (variables by identity).
 fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
-    let x = s.prune(a)
-    let y = s.prune(b)
-    match (x, y) {
+    if s.made(a) is .Some(p) { return s.same(p, b) }
+    if s.made(b) is .Some(p) { return s.same(a, p) }
+    if a is .Var(v) && s.vars.at(v).bound is .Some(x) { return s.same(x, b) }
+    if b is .Var(v) && s.vars.at(v).bound is .Some(x) { return s.same(a, x) }
+    match (a, b) {
         (.Var(v), .Var(w)) => v == w
         (.Int, .Int) | (.Float, .Float) | (.Str, .Str) | (.Bool, .Bool) | (.Unit, .Unit) | (.Range, .Range) | (.Never, .Never) => true
         (.Fn(xs, xr, q), .Fn(ys, yr, r)) => s.same_all(xs, ys) && s.same(xr.view(), yr.view()) && s.reqs.raw(q) == s.reqs.raw(r)
@@ -62,7 +69,7 @@ fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
         (.Tuple(xs), .Tuple(ys)) => s.same_all(xs, ys)
         (.Interface(m, xs), .Interface(n, ys)) | (.Union(m, xs), .Union(n, ys)) => m == n && s.same_all(xs, ys)
         (.Result(i, q), .Result(j, r)) => s.same(i.view(), j.view()) && s.same_row(q, r)
-        (.Record(_, _), .Record(_, _)) => s.same_records(x, y)
+        (.Record(_, _), .Record(_, _)) => s.same_records(a, b)
         _ => false
     }
 }
@@ -79,9 +86,8 @@ fn Store.same_records(s: Store, x: Ty, y: Ty) -> bool {
     a.rest.is_none() && b.rest.is_none()
 }
 
-/// One-way matching state: only the head's own variables (`vars`) bind.
+/// One-way matching state: only the head's own variables bind.
 struct Matching {
-    vars: Set<u64>
     /// Callable rows of the head that accept any row.
     open: Vec<u64>
     subst: Map<u64, Ty>
@@ -95,11 +101,15 @@ fn Store.matches_all(s: Store, ps: Vec<Ty>, ts: Vec<Ty>, mut m: Matching) -> boo
 /// Match an implementation head against a requested type; the request's variables are
 /// fixed (§5.6.3).
 fn Store.matches(s: Store, pattern: Ty, target: Ty, mut m: Matching) -> bool {
-    let p = s.prune(pattern)
-    let t = s.prune(target)
-    if p is .Var(v) && m.vars.contains(v) {
+    if s.made(pattern) is .Some(p) { return s.matches(p, target, mut m) }
+    if s.made(target) is .Some(p) { return s.matches(pattern, p, mut m) }
+    if pattern is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.matches(b, target, mut m) }
+    if target is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.matches(pattern, b, mut m) }
+    let p = pattern
+    let t = target
+    if p is .Var(v) {
         if m.subst.lookup(v) is .Some(bound) { return s.same(bound, t) }
-        m.subst.insert(v, t)
+        m.subst.insert(v, t.clone())
         return true
     }
     match (p, t) {
@@ -129,6 +139,43 @@ fn Store.matches(s: Store, pattern: Ty, target: Ty, mut m: Matching) -> bool {
     }
 }
 
+/// Whether one of the first `n` arguments of two implementation heads plainly differs, so that nothing matches both.
+fn Store.heads_apart(s: Store, a: Ty, b: Ty, n: u64) -> bool {
+    let .Tuple(x) = a else { return false }
+    let .Tuple(y) = b else { return false }
+    let .Tuple(xs) = x[0] else { return false }
+    let .Tuple(ys) = y[0] else { return false }
+    if xs.len() != ys.len() { return true }
+    for i in 0..std.num.min(n, xs.len()) { if s.apart(xs[i], ys[i]) { return true } }
+    false
+}
+
+/// Whether no instance of `a` is one of `b`, as far as their constructors tell.
+fn Store.apart(s: Store, a: Ty, b: Ty) -> bool {
+    if a is .Var(v) { return s.vars.at(v).bound is .Some(x) && s.apart(x, b) }
+    if b is .Var(v) { return s.vars.at(v).bound is .Some(x) && s.apart(a, x) }
+    match (a, b) {
+        (.Option(x), .Option(y)) | (.List(x), .List(y)) => s.apart(x.view(), y.view())
+        (.Union(x, _), .Union(y, _)) => x != y
+        (.Fixed(x), .Fixed(y)) => x != y
+        (.Tuple(xs), .Tuple(ys)) => xs.len() != ys.len()
+        _ => {
+            let x = shape_of(a)
+            let y = shape_of(b)
+            x != 0 && y != 0 && x != y
+        }
+    }
+}
+
+/// A number for the constructor of a type that equals no type of another constructor, or 0.
+fn shape_of(t: Ty) -> u64 {
+    match t {
+        .Int => 1, .Fixed(_) => 2, .Float => 3, .Str => 4, .Bool => 5, .Unit => 6, .Tuple(_) => 7, .Result(_, _) => 8
+        .Option(_) => 9, .List(_) => 10, .Range => 11, .View(_) => 12, .Fn(_, _, _) => 13, .Record(_, _) => 14, .Union(_, _) => 15
+        _ => 0
+    }
+}
+
 /// The size of a type (constructors and variables) and how often each variable occurs.
 struct Measure {
     size: u64
@@ -146,8 +193,10 @@ fn Store.measure(s: Store, t: Ty, structural: bool, results: bool) -> Measure {
 }
 
 fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
+    if s.made(t) is .Some(p) { return s.measure_in(p, mut m) }
+    if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.measure_in(b, mut m) }
     m.size += 1
-    let p = s.prune(t)
+    let p = t
     match p {
         .Var(v) => {
             let n = m.occ.lookup(v) ?? 0
@@ -174,7 +223,10 @@ fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
             let _ = try m.path.pop()
         }
         .Handler(_) | .Config(_) | .Full(_, _) => {}
-        _ => { for i in parts(p) { s.measure_in(i, mut m) } }
+        _ => { let _ = any_part(p) { i =>
+            s.measure_in(i, mut m)
+            false
+        } }
     }
 }
 

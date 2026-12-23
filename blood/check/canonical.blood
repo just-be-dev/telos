@@ -73,24 +73,23 @@ fn Checker.generic_effects(c: Checker) -> Vec<str> {
 /// The signature of `effect` for one use: a generic effect's parameters are instantiated
 /// fresh, and returned with it.
 fn Checker.effect_use(mut c: Checker, effect: str) -> Option<EffectUse> {
-    let .Some(found) = c.effects.lookup(effect) else { return .None }
-    let .Some(scheme) = found.generic else { return .Some(EffectUse { sig: found.clone(), args: [] }) }
-    let sig = found.clone()
-    let all = tuple_items(c.store.instantiate(scheme))
+    let .Some(sig) = c.effects.lookup(effect) else { return .None }
+    if sig.generic.is_none() { return .Some(EffectUse { sig: move sig, args: [] }) }
+    let all: Vec<Ty> = []
+    if sig.generic is .Some(scheme) { if move c.store.instantiate(scheme) is .Tuple(items) { all = move items } }
     let args = if all.is_empty() { [] } else { tuple_items(all[0]) }
     for i in 0..sig.ops.len() {
         sig.ops[i].params = if 2 * i + 1 < all.len() { tuple_items(all[2 * i + 1]) } else { [] }
-        sig.ops[i].answer = if 2 * i + 2 < all.len() { all[2 * i + 2].clone() } else { .Unknown }
+        sig.ops[i].answer = if 2 * i + 2 < all.len() { std.Vec.replace(mut all, 2 * i + 2, .Unknown) ?? .Unknown } else { .Unknown }
     }
-    .Some(EffectUse { sig, args })
+    .Some(EffectUse { sig: move sig, args: move args })
 }
 
 /// The signature of `effect` for a request or clause of the declaration being checked: a
 /// generic effect is instantiated with the arguments the declaration wrote for it (spec
 /// §5.6), or fresh ones. `.None` for an unknown effect.
 fn Checker.effect_here(mut c: Checker, effect: str, at: core.Span) -> Option<EffectUse> {
-    let .Some(made) = c.effect_use(effect) else { return .None }
-    let used = made.clone()
+    let .Some(used) = c.effect_use(effect) else { return .None }
     let written: Option<Vec<Ty>> = .None
     // Entries that write the same instance (a closure's and its enclosing declaration's,
     // say) are one key. An operation with several possible keys gets fresh arguments.
@@ -107,8 +106,7 @@ fn Checker.effect_here(mut c: Checker, effect: str, at: core.Span) -> Option<Eff
 
 /// The signature of `effect` with the written arguments `selected`.
 fn Checker.selected_signature(mut c: Checker, effect: str, selected: Vec<Ty>, at: core.Span) -> Option<EffectUse> {
-    let .Some(made) = c.effect_use(effect) else { return .None }
-    let used = made.clone()
+    let .Some(used) = c.effect_use(effect) else { return .None }
     for i in 0..std.num.min(used.args.len(), selected.len()) { let _ = c.unify(TYPE_MISMATCH, at, "Selected operation", used.args[i], selected[i]) }
     .Some(used)
 }
@@ -296,6 +294,7 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
 
 fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
     let effect = c.canonicals[i].effect.clone()
+    if c.store.heads_apart(c.canonicals[i].scheme.ty, c.canonicals[j].scheme.ty, c.key_count(effect) ?? std.u64.MAX) { return }
     let saved = c.store.trial()
     let left = c.canonicals[i].scheme.clone()
     let right = c.canonicals[j].scheme.clone()
@@ -492,23 +491,18 @@ fn Checker.check_decrease(mut c: Checker) {
 
 /// Whether canonical implementation `i` of `effect` matches the key arguments `keys` one
 /// way: only its own type variables bind (§5.6.3).
-fn Checker.canonical_matches(mut c: Checker, i: u64, effect: str, keys: Vec<Ty>) -> bool {
+fn Checker.canonical_matches(c: Checker, i: u64, effect: str, keys: Vec<Ty>) -> bool {
     if c.canonicals[i].effect != effect { return false }
-    let saved = c.store.trial()
-    let k = c.canonicals[i].clone()
-    let made = c.store.instantiate_rows(k.scheme)
-    let open: Vec<u64> = []
-    for q in k.row_prereqs { if made.rows.lookup(q) is .Some(r) { open.push(r) } }
-    let vars = c.store.collect_all(tuple_items(made.ty))
-    let head = canonical_head(made.ty)
-    let m = Matching { vars, open, subst: Map.new() }
-    let ok = head.len() >= keys.len() && c.store.matches_all(head, keys, mut m)
-    c.store.undo(move saved)
-    ok
+    // No request mentions the variables and rows of the scheme itself, since every use has its own, so they need no copies.
+    let .Tuple(all) = c.canonicals[i].scheme.ty else { return keys.is_empty() }
+    let .Tuple(head) = all[0] else { return keys.is_empty() }
+    let m = Matching { open: [], subst: Map.new() }
+    for q in c.canonicals[i].row_prereqs { if c.store.reqs.is_copied(q, c.canonicals[i].scheme.level) { m.open.push(q) } }
+    head.len() >= keys.len() && c.store.matches_all(head, keys, mut m)
 }
 
 /// The canonical implementations that match `keys`.
-fn Checker.canonicals_for(mut c: Checker, effect: str, keys: Vec<Ty>) -> Vec<u64> {
+fn Checker.canonicals_for(c: Checker, effect: str, keys: Vec<Ty>) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..c.canonicals.len() { if c.canonical_matches(i, effect, keys) { out.push(i) } }
     out

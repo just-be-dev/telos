@@ -155,12 +155,14 @@ fn Val.project(v: Val, key: str, label: str) -> Val {
 /// How a key names roots: a lasting one by its id. One made while a body was analyzed is numbered in order
 /// of appearance, since each analysis makes new ones.
 struct KeyRoots {
-    lasting: Set<u64>
+    /// The roots below this one, and these, last.
+    made: u64
+    results: Vec<u64>
     seen: Map<u64, u64>
 }
 
 fn KeyRoots.write(mut k: KeyRoots, root: u64, mut out: str) {
-    if k.lasting.contains(root) {
+    if root < k.made || k.results.contains(root) {
         out.push("$root")
         return
     }

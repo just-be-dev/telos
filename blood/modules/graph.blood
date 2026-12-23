@@ -72,9 +72,17 @@ enum NodeState {
     Failed(Failure)
 }
 
+/// A tree whose spans count from `base`.
+struct Placed {
+    base: u32
+    tree: ast.Module
+}
+
 struct Node {
     id: str
     state: NodeState
+    /// Its tree, for the place in the layout that was expected.
+    tree: Option<Placed> = .None
 }
 
 enum Waiting {
@@ -101,11 +109,13 @@ pub struct ModuleGraph {
     /// Oldest first.
     pending: Vec<Ticketed>
     next_ticket: u32
+    /// Where the next source lies if they are laid out as they come, which holds until a host answers later.
+    next_base: u32
 }
 
 /// A graph for the entry `specifier`; its first request resolves it.
 pub fn ModuleGraph.new(specifier: str, limits: Limits) -> ModuleGraph {
-    let g = ModuleGraph { limits, entry: specifier.clone(), nodes: [], by_id: Map.new(), resolutions: Map.new(), pending: [], next_ticket: 0 }
+    let g = ModuleGraph { limits, entry: specifier.clone(), nodes: [], by_id: Map.new(), resolutions: Map.new(), pending: [], next_ticket: 0, next_base: 0 }
     g.request_resolve(.None, specifier, .None)
     g
 }
@@ -219,7 +229,15 @@ fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
                 fail rejected
             }
         }
-        let tree = try syntax.parse_module_with(source, syntax.ParseOptions { base })
+        let made = std.mem.take(mut g.nodes[node].tree)
+        if made is .Some(p) { if p.base != base { made = .None } }
+        let tree: Result<ast.Module, core.Diagnostic> = match move made {
+            .Some(p) => {
+                let Placed { tree, .. } = move p
+                .Ok(move tree)
+            }
+            .None => try syntax.parse_module_with(source, syntax.ParseOptions { base })
+        }
         match move tree {
             .Ok(m) => {
                 let id = g.nodes[node].id.clone()
@@ -351,13 +369,18 @@ fn ModuleGraph.resolution_of(mut g: ModuleGraph, id: str) -> Resolution {
 /// the source has its final place.
 fn ModuleGraph.accept(mut g: ModuleGraph, node: u64, move source: core.Source) {
     let imports: Vec<str> = []
-    let tree = try syntax.parse_module(source)
-    if tree is .Ok(m) {
+    // One that no longer fits is reported when the sources are laid out.
+    let base = if g.next_base.to_u64() + source.len().to_u64() >= 0xFFFF_FFFF { 0 } else { g.next_base }
+    g.next_base = std.num.min(base.to_u64() + source.len().to_u64() + 1, 0xFFFF_FFFF).to_u32()
+    let tree = try syntax.parse_module_with(source, syntax.ParseOptions { base })
+    if move tree is .Ok(m) {
         for i in m.imports {
             let specifier = i.specifier()
-            g.request_resolve(.Some(node), specifier, .Some(i.path_span()))
+            let at = i.path_span()
+            g.request_resolve(.Some(node), specifier, .Some(core.Span.new(at.start - base, at.end - base)))
             imports.push(move specifier)
         }
+        g.nodes[node].tree = .Some(Placed { base, tree: move m })
     }
     g.nodes[node].state = .Loaded { source: move source, imports: move imports }
 }

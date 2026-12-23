@@ -59,6 +59,13 @@ their evidence and their tails: `tools/parity_compile.py` compared them through 
    store is unified directly and the trial undone when that fails, with the same result.
 7. The call's test whether a parameter is ever named needs the callee's body; it is answered for
    every function before checking starts (`unused_params`).
+8. The ownership pass repeats until nothing changes, as before, but a round analyzes a function
+   again only if a summary it asked for has changed. The findings of its last analysis are the ones
+   reported, so they are the same.
+9. A canonical implementation's head is matched against a request directly, and two heads are first
+   compared by shape: no instantiation and no trial for the pairs that can't match.
+10. A module is parsed for its imports and for the program at once, at the place it will most likely
+    get in the linked text. Only a module that ends up elsewhere is parsed a second time.
 
 ## Blood limits met, each with a repro that was run
 

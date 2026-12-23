@@ -30,6 +30,14 @@ pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
     program
 }
 
+/// `elaborated`, with the report, without a copy of either.
+pub fn Verdict.into_loaded(move v: Verdict) -> Loaded {
+    let Verdict { program, report } = move v
+    install_canonical(mut program, report.elaboration.canonical)
+    specialize_labels(mut program, report.elaboration.labels)
+    Loaded { program: move program, report: move report }
+}
+
 /// Link the library a parsed program uses (`File.open`), desugar and check it, whatever the verdict.
 /// The library comes first, so its lowering (`File.open` to `bracket`) is lifted and checked like
 /// the program's own code; the runtime loads the desugared program the report describes.

@@ -105,7 +105,9 @@ fn Store.subst_box(s: Store, t: Box<Ty>, map: Map<u64, Ty>, rows: Map<u64, u64>)
 
 /// `t` with the variables of `map` replaced.
 fn Store.subst(s: Store, t: Ty, map: Map<u64, Ty>, rows: Map<u64, u64>) -> Ty {
-    let p = s.prune(t)
+    if s.made(t) is .Some(p) { return s.subst(p, map, rows) }
+    if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.subst(b, map, rows) }
+    let p = t
     match p {
         .Var(v) => map.lookup(v) ?? p.clone()
         .Tuple(items) => .Tuple(s.subst_all(items, map, rows))

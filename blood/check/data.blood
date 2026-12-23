@@ -300,17 +300,16 @@ fn Checker.union_families(c: Checker, columns: Vec<Ty>, clashes: Vec<str>, mut o
             .Union(name, args) => {
                 if !seen.insert(name.clone()) { continue }
                 let alts = c.store.alternatives(name, args)
-                let kept: Vec<NamedInfo> = []
-                for i in out {
+                let family = union_family(name)
+                out.retain { i =>
                     let mine = false
-                    for a in alts { if a.name == i.name && (!list_has(clashes, a.name) || i.info.family == union_family(name)) { mine = true } }
-                    if !mine { kept.push(i.clone()) }
+                    for a in alts { if a.name == i.name && (!list_has(clashes, a.name) || i.info.family == family) { mine = true } }
+                    !mine
                 }
                 for a in alts {
                     for f in a.fields { stack.push(f.clone()) }
-                    kept.push(NamedInfo { name: if list_has(clashes, a.name) { "$name.${a.name}" } else { a.name.clone() }, info: CtorInfo { family: union_family(name), arity: a.fields.len() } })
+                    out.push(NamedInfo { name: if list_has(clashes, a.name) { "$name.${a.name}" } else { a.name.clone() }, info: CtorInfo { family: family.clone(), arity: a.fields.len() } })
                 }
-                out = kept
             }
             .Tuple(items) => { for i in items { stack.push(i.clone()) } }
             .Option(i) => stack.push(i.view().to_owned())

@@ -385,7 +385,7 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
         let ctors = ctor_infos(c.ctors)
         if !clashes.is_empty() {
             rows = c.rows_told_apart(rows, columns, clashes)
-            ctors = c.base_ctors(columns)
+            ctors = c.base_ctors(columns, clashes)
         }
         let result = try analyze(rows, [], ctors, c.widths, true, true)
         if result is .Err(e) { c.error(PATTERN, e.reason.clone(), d.clauses[at[0]].span) }

@@ -108,8 +108,10 @@ fn checked(move moved: modules.Linked, shown: Shown = .Explained) -> Front {
     let linked = move moved
     let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
     let v = check.verify(program)
-    let tree = if v.report.status == check.Status.Rejected { ast.Program { decls: [] } } else { v.elaborated() }
-    .Checked(Checked { shown, name: linked.sources.entry_name(), origins: origins_of(linked), program: move tree, report: v.report.clone(), linked: move linked })
+    // What was refused is not elaborated, and nothing runs it.
+    if v.report.status == check.Status.Rejected { v.program = ast.Program { decls: [] } }
+    let check.Loaded { program: tree, report } = v.into_loaded()
+    .Checked(Checked { shown, name: linked.sources.entry_name(), origins: origins_of(linked), program: move tree, report: move report, linked: move linked })
 }
 
 /// The declarations of a linked graph, as host contracts name them.
