@@ -1,0 +1,40 @@
+/// Fixture locations from byte offsets, and back (port of conformance/src/loc.rs).
+///
+/// Fixtures count columns in Unicode scalar values. Neither column of `core.Position` is that:
+/// `utf16_column` counts a character outside the BMP twice and `utf8_column` counts every byte.
+/// Adapters therefore report byte spans, and this file, the one place that converts, counts
+/// characters. Only `\n` ends a line; `\r` and tab are one column each.
+namespace conformance
+
+/// How many characters `s` holds between two of its character boundaries.
+fn char_count(s: str, from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    for i in from..to { if s.byte(i) & 0xC0 != 0x80 { n += 1 } }
+    n
+}
+
+/// The fixture location of byte `offset`, clamped to the text and to a character boundary as
+/// `core.Source.position` does.
+pub fn loc_of(source: core.Source, offset: u32) -> Loc {
+    let at = source.position(offset)
+    let start = at.offset + 1 - at.utf8_column
+    Loc { line: at.line, col: char_count(source.text, start.to_u64(), at.offset.to_u64()).to_u32() + 1 }
+}
+
+/// The fixture location where `span` starts.
+pub fn loc_of_span(source: core.Source, span: core.Span) -> Loc { loc_of(source, span.start) }
+
+/// The byte offset of `loc`, or `.None` when the line does not exist or the column is past the end
+/// of the line (the column just past the last character is allowed).
+pub fn offset_of(source: core.Source, loc: Loc) -> Option<u32> {
+    if loc.line == 0 || loc.col == 0 || loc.line > source.line_count() { return .None }
+    let line = loc.line.to_u64()
+    let at = source.line_starts[line - 1].to_u64()
+    let end = if line < source.line_starts.len() { source.line_starts[line].to_u64() - 1 } else { source.text.len() }
+    for _ in 1..loc.col {
+        if at == end { return .None }
+        at += 1
+        while at < end && source.text.byte(at) & 0xC0 == 0x80 { at += 1 }
+    }
+    .Some(at.to_u32())
+}
