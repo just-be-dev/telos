@@ -471,3 +471,12 @@ test "an interrupt reaches every task" {
     let end = interrupted(text, ["Log"], 50, 100)?
     assert end == "Ev(\"a\") Ev(\"main\") cancelled"
 }
+
+test "an interrupt leaves no release out" {
+    let text = "${LOG}error Boom\nfn main() requires Log {\n    bracket(fn { () }, fn(_) { Log.Ev(\"close\") }, fn(_) {\n        Task.scope(fn {\n            let a = Task.Fork(fn {\n                Log.Ev(\"use\")\n                Boom\n            })\n            let b = Task.Fork(fn { a.Join! })\n            b.Join!\n        })!\n    })!\n}\n"
+    // The child that fails cancels the one that is joined.
+    for slices in 0..60 {
+        let end = interrupted(text, ["Log"], 1, slices)?
+        assert !end.contains("use") || end.contains("close")
+    }
+}

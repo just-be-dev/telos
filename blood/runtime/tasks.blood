@@ -70,6 +70,11 @@ fn switch_task(mut m: Machine) -> bool fails { Trap } {
     m.pend_args = std.mem.take(mut m.sched.tasks[id].fiber.args)
     m.cancel_requested = m.sched.tasks[id].fiber.cancel_requested
     let w = take_resume(mut m, id)
+    // Before what it waited for: that could begin a release, which isn't cut short.
+    if take_cancellation(mut m, id) {
+        cancel_current(mut m, id)
+        return true
+    }
     let top: u64 = if m.k == 0 { 0 } else { kind_of(m, m.k) }
     match w.kind {
         W_NONE => {}
@@ -86,12 +91,8 @@ fn switch_task(mut m: Machine) -> bool fails { Trap } {
             } else { fail internal(mut m, "unexpected mailbox delivery") }
         }
         W_SETTLED => give(mut m, UNIT)
-        _ => {
-            cancel_current(mut m, id)
-            return true
-        }
+        _ => cancel_current(mut m, id)
     }
-    if take_cancellation(mut m, id) { cancel_current(mut m, id) }
     true
 }
 
