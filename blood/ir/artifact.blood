@@ -144,7 +144,7 @@ pub fn decode_payload(src: [u8], max_depth: u32) -> CheckedProgram fails { Artif
 
 // --- the codec ---------------------------------------------------------------------
 
-/// Rust's `Reader` also holds the bytes. Here they travel beside it as `src`: 0.0.19 refuses
+/// Rust's `Reader` also holds the bytes. Here they travel beside it as `src`: Blood 0.0.20 refuses
 /// `Codec.get(mut r)` on a local that holds a slice (see NOTES-artifact.md).
 @derive(Copy)
 pub struct Reader {
@@ -370,7 +370,7 @@ impl<T: Codec + std.Ord + std.Eq + std.Hash + std.Clone> Codec for Set<T> {
     }
 }
 
-/// `Codec.put` on a borrowed payload: 0.0.19 resolves the trait call at `view T`, not `T`.
+/// `Codec.put` on a borrowed payload: Blood 0.0.20 resolves the trait call at `view T`, not `T`.
 fn put_view<T: Codec>(x: T, mut w: std.bytes.Bytes) { Codec.put(x, mut w) }
 
 /// A map as its entries sorted by key, keys strictly ascending.

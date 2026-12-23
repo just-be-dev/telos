@@ -5,7 +5,7 @@
 # what mise can't install.
 # Blood, Bun, npm and the scripts in scripts/ are implementation details of these tasks.
 #
-# The workflows blood.yml and wasm.yml pin Blood 0.0.19 and its checksum as well.
+# The workflows blood.yml and wasm.yml pin Blood 0.0.20 and its checksum as well.
 
 [settings]
 experimental = true
@@ -30,13 +30,13 @@ python = "3.12.13"
 # Blood is not in mise's registry, so its release archives are named here with their checksums.
 # There is none for Intel Macs, where mise reports that, or for Windows, where it skips Blood.
 [tools."http:blood"]
-version = "0.0.19"
+version = "0.0.20"
 os = ["linux", "macos"]
 
 [tools."http:blood".platforms]
-linux-x64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-linux-x86_64.tar.gz", checksum = "sha256:1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8" }
-linux-arm64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-linux-arm64.tar.gz", checksum = "sha256:248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90" }
-macos-arm64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-macos-arm64.tar.gz", checksum = "sha256:7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128" }
+linux-x64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-linux-x86_64.tar.gz", checksum = "sha256:84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7" }
+linux-arm64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-linux-arm64.tar.gz", checksum = "sha256:0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c" }
+macos-arm64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-macos-arm64.tar.gz", checksum = "sha256:37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92" }
 
 # Clang and wasm-ld for WebAssembly, the release tree-sitter-cli 0.27.2 asks for. Its Clang builds
 # nothing else, so it stays off PATH, where it would hide the system's.
