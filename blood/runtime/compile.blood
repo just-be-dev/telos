@@ -23,6 +23,8 @@ struct Local {
     boxed: bool
     /// Has an edit token.
     placed: bool
+    /// A parameter lent by the caller: what is read out of it and kept ends the loan.
+    lent: bool
     /// May hold an `error` value, so reading it checks.
     may_err: bool
     /// A known value, or `HOLE`.
@@ -73,11 +75,11 @@ const LONG_LIST: u64 = 256
 /// Compile every body of the loaded program.
 pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
     let c = Compiler { names: Names.new(), units: [], fixed: [], words: Map.new(), problem: .None }
+    for g in m.globals { if is_imm(g, IMM_FN) { walk_function(m, mut c.names, g >> 8, true) } }
+    settle_params(mut c.names)
     for s in 0..m.globals.len() {
         let g = m.globals[s]
-        if !is_imm(g, IMM_FN) { continue }
-        walk_function(m, mut c.names, g >> 8)
-        compile_function(mut m, mut c, g >> 8, [])
+        if is_imm(g, IMM_FN) { compile_function(mut m, mut c, g >> 8, [], true) }
     }
     for d in 0..m.defs.len() { compile_handler(mut m, mut c, d) }
     if c.problem is .Some(span) { fail load_error("unsupported", "unported: a function needs more than $MAX_REGS registers", span) }
@@ -169,17 +171,19 @@ fn add_local(mut c: Compiler, l: Local) {
 }
 
 fn plain(sym: u64, r: u64, may_err: bool) -> Local {
-    Local { sym, reg: r, mutable: false, boxed: false, placed: false, may_err, known: HOLE }
+    Local { sym, reg: r, mutable: false, boxed: false, placed: false, lent: false, may_err, known: HOLE }
 }
 
-/// The function of unit `u`, whose captured names are described by `captured`.
-fn compile_function(mut m: Machine, mut c: Compiler, u: u64, captured: Vec<Local>) {
+/// The function of unit `u`, a `named` top-level one or a lambda whose captured names are
+/// described by `captured`.
+fn compile_function(mut m: Machine, mut c: Compiler, u: u64, captured: Vec<Local>, named: bool) {
     let fun = fun_of(m, u)
     open_unit(mut c, u, false)
     let n = m.code[fun].to_u64()
     for i in 0..n {
         let r = reg(mut c)
-        add_local(mut c, plain(m.code[fun + FN_PARAMS + i].to_u64(), r, true))
+        let lent = named && is_lent(c.names, u, i)
+        add_local(mut c, Local { lent, ..plain(m.code[fun + FN_PARAMS + i].to_u64(), r, true) })
     }
     let taken: u64 = 0
     for l in captured {
@@ -513,6 +517,9 @@ struct Lent {
 
 const NO_KEEP: u64 = 0xFF_FFFF
 
+/// The `c` of `I_KEEP` for what is read out of `node`: the loan of a lent parameter.
+fn loan(m: Machine, c: Compiler, node: u64) -> u64 { if m.code[node] == N_VAR && find(c, m.code[node + 3].to_u64()) is .Some(f) && f.l.lent { 3 } else { NO_KEEP } }
+
 /// Whether nothing of `later` can write the lent value of `l`: a box can change under any
 /// call, a register only by this function's own code.
 fn stays(m: Machine, l: Local, later: Vec<u64>) -> bool {
@@ -545,7 +552,7 @@ fn lend_reg(mut m: Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Lent
         let l = if op == N_INDEX { read_index(mut m, mut c, node, r, later) } else { read_field(mut m, mut c, node, r, later) }
         return Lent { r, b: l.b, c: l.c }
     }
-    Lent { r: raw_reg(mut m, mut c, node, if later.is_empty() { 0 } else { later[0] }), b: 0, c: NO_KEEP }
+    Lent { r: raw_reg(mut m, mut c, node, if later.is_empty() { 0 } else { later[0] }), b: 0, c: loan(m, c, node) }
 }
 
 /// Index read `node` into `dst`; what it lent of is left to the caller to keep.
@@ -566,6 +573,22 @@ fn read_field(mut m: Machine, mut c: Compiler, node: u64, dst: u64, later: Vec<u
 }
 
 fn keep(mut c: Compiler, dst: u64, o: Lent, node: u64) { if o.c != NO_KEEP { add(mut c, I_KEEP, dst, o.b, o.c, node) } }
+
+/// The arguments `ids` of a call of function `u` into the registers from `first` on. A `mut`
+/// list the function only reads from is lent: its edit token stays.
+fn run_args(mut m: Machine, mut c: Compiler, u: u64, ids: Vec<u64>, first: u64) {
+    for i in 0..ids.len() {
+        if own_local(m, c, ids[i]) is .Some(l) && l.placed && is_lent(c.names, u, i) {
+            let later: Vec<u64> = []
+            for j in i + 1..ids.len() { later.push(ids[j]) }
+            if stays(m, l, later) {
+                add(mut c, I_MOVE_CHECKED, first + i, l.reg, 0, ids[i])
+                continue
+            }
+        }
+        expr(mut m, mut c, ids[i], first + i, NO_CAP)
+    }
+}
 
 /// The expressions `ids` into the registers from `first` on.
 fn run_into(mut m: Machine, mut c: Compiler, ids: Vec<u64>, first: u64, cap: u64) {
@@ -759,7 +782,7 @@ fn lambda(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
         }
         add(mut c, I_CLOSURE, dst, first, u, node)
     }
-    compile_function(mut m, mut c, u, captured)
+    compile_function(mut m, mut c, u, captured, false)
 }
 
 // --- operators and conditions ---------------------------------------------------------------------------
@@ -878,7 +901,7 @@ fn statement(mut m: Machine, mut c: Compiler, s: u64) {
                     if placed { add(mut c, I_INT, r + 1, 0, 0, s) }
                 }
                 free_to(mut c, next)
-                return add_local(mut c, Local { sym: x, reg: r, mutable: m.code[s + 5] == 1, boxed, placed, may_err: may_err(m, e), known: HOLE })
+                return add_local(mut c, Local { sym: x, reg: r, mutable: m.code[s + 5] == 1, boxed, placed, lent: false, may_err: may_err(m, e), known: HOLE })
             }
             effect(mut m, mut c, e)
         }
@@ -905,11 +928,12 @@ fn statement(mut m: Machine, mut c: Compiler, s: u64) {
                 let first = regs(mut c, n)
                 for i in 0..n { expr(mut m, mut c, place_operand(m, s, i), first + i, NO_CAP) }
                 let l = f.l
-                if f.up == 0 { add(mut c, I_PLACE, l.reg, first, if l.boxed { 1 } else { 0 }, s) } else if l.boxed {
+                let one: u64 = if m.code[s + 5] == 1 && m.code[s + 6] == 1 { 4 } else { 0 }
+                if f.up == 0 { add(mut c, I_PLACE, l.reg, first, one | (if l.boxed { 1 } else { 0 }), s) } else if l.boxed {
                     let r = reg(mut c)
                     add(mut c, I_OUTER, r, frame_reg(c, f.up), l.reg, s)
-                    add(mut c, I_PLACE, r, first, 1, s)
-                } else { add(mut c, I_PLACE, frame_reg(c, f.up), first, 2 | (l.reg << 2), s) }
+                    add(mut c, I_PLACE, r, first, one | 1, s)
+                } else { add(mut c, I_PLACE, frame_reg(c, f.up), first, 2 | (l.reg << 3), s) }
             }
         }
     }
@@ -1066,7 +1090,7 @@ fn direct_call(mut m: Machine, mut c: Compiler, node: u64, ids: Vec<u64>, f: u64
     if f & 7 != TAG_IMM || arity_of(m, f) != n { return false }
     if kind == IMM_FN {
         let first = regs(mut c, n)
-        run_into(mut m, mut c, ids, first, NO_CAP)
+        run_args(mut m, mut c, f >> 8, ids, first)
         if last { add(mut c, I_TAIL, dst, first, f >> 8, node) } else {
             add(mut c, if cap == NO_CAP { I_CALL } else { I_CALL_CAPTURE }, dst, first, f >> 8, node)
             if cap != NO_CAP { check(mut c, dst, cap, node) }
@@ -1348,6 +1372,7 @@ fn for_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, result: u64) {
         item = reg(mut c)
         next = here(c)
         exits.push(put_ins(mut c, ins(I_NEXT, state, item, 0), node))
+        if loan(m, c, m.code[node + 5].to_u64()) == 3 { add(mut c, I_KEEP, item, 0, 3, node) }
     } else {
         // Items come from evidence: `start` and `next` see the source and the state by name.
         add_local(mut c, plain(m.sym_source, source, false))

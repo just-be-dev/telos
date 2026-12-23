@@ -2,6 +2,10 @@
 /// clause uses from outside itself, which `mut` bindings a closure can see (they live in
 /// boxes), and which are the root of a place statement (they have an edit token).
 ///
+/// It also finds the parameters a top-level function only reads from: one that is never
+/// kept, captured or returned whole can be lent a caller's list without ending the caller's
+/// right to update it in place.
+///
 /// One walk per top-level body keeps the bindings in view on a stack. A lambda opens a
 /// `Reach`: a name found below its start comes from outside.
 namespace rt
@@ -12,25 +16,71 @@ struct Reach {
     free: Vec<u64>
 }
 
+/// A binding in view: the `let` statement of a `mut` one or 0, and the id of a top-level
+/// function's parameter or 0.
+@derive(Copy)
+struct Seen {
+    sym: u64
+    let_: u64
+    param: u64
+}
+
 pub struct Names {
-    /// The bindings in view: the name, and the `let` statement of a `mut` one or 0.
-    view_: Vec<(u64, u64)>
+    view_: Vec<Seen>
     open: Vec<Reach>
     /// By unit: the outside names of each lambda.
     pub lambdas: Map<u64, Vec<u64>>
     pub boxed: Set<u64>
     pub placed: Set<u64>
+    /// The parameters that may be kept, by id.
+    kept: Set<u64>
+    /// A parameter passed on as another function's.
+    passed: Vec<(u64, u64)>
 }
 
-pub fn Names.new() -> Names { Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new() } }
+pub fn Names.new() -> Names {
+    Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new(), kept: Set.new(), passed: [] }
+}
+
+fn param_id(u: u64, i: u64) -> u64 { ((u << 16) | i) + 1 }
+
+/// Whether function `u` only reads from its parameter `i`. Known once every function was
+/// walked and `settle_params` has run.
+pub fn is_lent(n: Names, u: u64, i: u64) -> bool { !n.kept.contains(param_id(u, i)) }
+
+/// A parameter passed to one that is kept is kept.
+pub fn settle_params(mut n: Names) {
+    let changed = true
+    while changed {
+        changed = false
+        for p in n.passed.clone() {
+            if n.kept.contains(p.1) && !n.kept.contains(p.0) {
+                n.kept.insert(p.0)
+                changed = true
+            }
+        }
+    }
+}
+
+// How a name is used.
+const USE_KEPT: u64 = 0
+const USE_PLACE: u64 = 1
+/// Read from; any other value: passed as the parameter with this id.
+const USE_READ: u64 = 2
 
 /// The name `s` is used: note it in every lambda it reaches out of.
-fn use_name(mut n: Names, s: u64, place: bool) {
+fn use_name(mut n: Names, s: u64, how: u64) {
     let i = n.view_.len()
-    while i > 0 && n.view_[i - 1].0 != s { i -= 1 }
+    while i > 0 && n.view_[i - 1].sym != s { i -= 1 }
     // A name bound nowhere is a global.
     if i == 0 { return }
-    let let_ = n.view_[i - 1].1
+    let let_ = n.view_[i - 1].let_
+    let param = n.view_[i - 1].param
+    let place = how == USE_PLACE
+    if param != 0 {
+        let captured = n.open.len() > 0 && n.open[n.open.len() - 1].base >= i
+        if how == USE_KEPT || captured { n.kept.insert(param) } else if how > USE_READ { n.passed.push((param, how)) }
+    }
     if place && let_ != 0 { n.placed.insert(let_) }
     let j = n.open.len()
     while j > 0 && n.open[j - 1].base >= i {
@@ -40,7 +90,10 @@ fn use_name(mut n: Names, s: u64, place: bool) {
     }
 }
 
-fn bind_name(mut n: Names, s: u64, let_: u64) { n.view_.push((s, let_)) }
+fn bind_name(mut n: Names, s: u64, let_: u64) { n.view_.push(Seen { sym: s, let_, param: 0 }) }
+
+/// Walk `id`, whose value is used as `how` says if it is a name.
+fn walk_as(m: Machine, mut n: Names, id: u64, how: u64) { if id != 0 && m.code[id] == N_VAR { use_name(mut n, m.code[id + 3].to_u64(), how) } else { walk(m, mut n, id) } }
 
 fn open_reach(mut n: Names) { n.open.push(Reach { base: n.view_.len(), free: [] }) }
 
@@ -96,11 +149,13 @@ fn bind_pattern(m: Machine, mut n: Names, p: u64) {
     for s in names { bind_name(mut n, s, 0) }
 }
 
-/// Walk the function of unit `u`: a top-level one or a lambda.
-pub fn walk_function(m: Machine, mut n: Names, u: u64) {
+/// Walk the function of unit `u`: a `named` top-level one or a lambda.
+pub fn walk_function(m: Machine, mut n: Names, u: u64, named: bool) {
     let fun = fun_of(m, u)
     open_reach(mut n)
-    for i in 0..m.code[fun].to_u64() { bind_name(mut n, m.code[fun + FN_PARAMS + i].to_u64(), 0) }
+    for i in 0..m.code[fun].to_u64() {
+        n.view_.push(Seen { sym: m.code[fun + FN_PARAMS + i].to_u64(), let_: 0, param: if named { param_id(u, i) } else { 0 } })
+    }
     walk(m, mut n, m.code[fun + FN_BODY].to_u64())
     let free = close_reach(mut n)
     n.lambdas.insert(u, move free)
@@ -114,11 +169,11 @@ pub fn walk_statements(m: Machine, mut n: Names, id: u64) {
         let e = m.code[s + 3].to_u64()
         match op {
             S_ASSIGN => {
-                use_name(mut n, m.code[s + 4].to_u64(), false)
+                use_name(mut n, m.code[s + 4].to_u64(), USE_KEPT)
                 walk(m, mut n, e)
             }
             S_PLACE => {
-                use_name(mut n, m.code[s + 4].to_u64(), true)
+                use_name(mut n, m.code[s + 4].to_u64(), USE_PLACE)
                 for j in 0..place_operands(m, s) { walk(m, mut n, place_operand(m, s, j)) }
             }
             _ => walk(m, mut n, e)
@@ -134,7 +189,7 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
     if id == 0 { return }
     let a = id + 3
     match m.code[id] {
-        N_VAR => use_name(mut n, m.code[a].to_u64(), false)
+        N_VAR => use_name(mut n, m.code[a].to_u64(), USE_KEPT)
         N_CONST | N_CONTINUE | N_EVIDENCE | N_INCOMING | N_INSTALLED => {}
         N_TUPLE | N_LIST => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 1 + i].to_u64()) }
         N_BLOCK => {
@@ -142,16 +197,21 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
             walk_statements(m, mut n, id)
             n.view_.truncate(mark)
         }
-        N_LAMBDA => walk_function(m, mut n, m.code[a].to_u64())
+        N_LAMBDA => walk_function(m, mut n, m.code[a].to_u64(), false)
         N_IF => for i in 0..3 { walk(m, mut n, m.code[a + i].to_u64()) }
-        N_BINARY => for i in 1..3 { walk(m, mut n, m.code[a + i].to_u64()) }
+        N_BINARY => for i in 1..3 { walk_as(m, mut n, m.code[a + i].to_u64(), USE_READ) }
         N_FORWARD | N_ROW => {
-            use_name(mut n, m.sym_row, false)
+            use_name(mut n, m.sym_row, USE_KEPT)
             walk(m, mut n, m.code[a].to_u64())
         }
         N_CALL => {
             walk(m, mut n, m.code[a].to_u64())
-            for i in 0..m.code[a + 1].to_u64() { walk(m, mut n, m.code[a + 3 + i].to_u64()) }
+            let f = callee_of(m, n, m.code[a].to_u64())
+            let whole = arity_of(m, f) == m.code[a + 1]
+            let reads = f == imm(IMM_BUILTIN, B_LIST_LENGTH) || f == imm(IMM_BUILTIN, B_LIST_GET)
+            for i in 0..m.code[a + 1].to_u64() {
+                walk_as(m, mut n, m.code[a + 3 + i].to_u64(), if !whole { USE_KEPT } else if reads { USE_READ } else if is_imm(f, IMM_FN) { param_id(f >> 8, i) } else { USE_KEPT })
+            }
         }
         N_MATCH => {
             walk(m, mut n, m.code[a].to_u64())
@@ -165,11 +225,13 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
         }
         N_FIT => walk(m, mut n, m.code[a + 1].to_u64())
         N_RECORD => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 2 + 2 * i].to_u64()) }
-        N_COALESCE | N_INDEX => for i in 0..2 { walk(m, mut n, m.code[a + i].to_u64()) }
+        N_INDEX => for i in 0..2 { walk_as(m, mut n, m.code[a + i].to_u64(), USE_READ) }
+        N_FIELD => walk_as(m, mut n, m.code[a].to_u64(), USE_READ)
+        N_COALESCE => for i in 0..2 { walk(m, mut n, m.code[a + i].to_u64()) }
         N_INTERP => for i in 0..m.code[a].to_u64() { if m.code[a + 2 + 2 * i] == 1 { walk(m, mut n, m.code[a + 3 + 2 * i].to_u64()) } }
         N_LOOP => {
             let mark = n.view_.len()
-            walk(m, mut n, m.code[a + 2].to_u64())
+            walk_as(m, mut n, m.code[a + 2].to_u64(), if m.code[a + 4] == 0 { USE_READ } else { USE_KEPT })
             if m.code[a + 4] != 0 {
                 bind_name(mut n, m.sym_source, 0)
                 walk(m, mut n, m.code[a + 4].to_u64())
@@ -190,6 +252,15 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
         // One operand: the rest of the unary nodes.
         _ => walk(m, mut n, m.code[a].to_u64())
     }
+}
+
+/// The global a call's callee names, or `HOLE`.
+fn callee_of(m: Machine, n: Names, id: u64) -> u64 {
+    if m.code[id] == N_CONST { return m.consts[m.code[id + 3].to_u64()] }
+    if m.code[id] != N_VAR { return HOLE }
+    let s = m.code[id + 3].to_u64()
+    for x in n.view_ { if x.sym == s { return HOLE } }
+    m.globals[s]
 }
 
 /// Walk a clause of a handler whose setup is in view; the setup names it uses.

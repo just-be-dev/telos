@@ -27,6 +27,8 @@ pub struct Pace {
     pub depth: u64
     pub max_depth: u64
     pub fuel: u64
+    /// Edit tokens up to this one no longer count.
+    pub loans: u64
     pub val: u64
     pub need: u64
 }
@@ -86,6 +88,7 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], errors: [u8], mu
     let depth = p.depth
     let fuel = p.fuel
     let limit = p.limit
+    let loans = p.loans
     let out = X_SLOW
     loop {
         let w = code[pc]
@@ -143,7 +146,7 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], errors: [u8], mu
             I_CHECK => if !no_error(h, errors, h[a]) { break }
             I_KEEP => {
                 if holds_container(h, h[a]) {
-                    if c == 0 { h[b] = 0 } else if c == 1 { h[(h[b] >> 3) + 2] = 0 } else { h[(h[b] >> 3) + 3 + (c >> 2)] = 0 }
+                    if c == 3 { break } else if c == 0 { h[b] = 0 } else if c == 1 { h[(h[b] >> 3) + 2] = 0 } else { h[(h[b] >> 3) + 3 + (c >> 2)] = 0 }
                 }
             }
             I_ADD => {
@@ -377,6 +380,17 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], errors: [u8], mu
                 let i = h[fp + c]
                 if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_LIST || i & 7 != 0 || (i >> 3) + 1 >= (h[v >> 3] >> 8) & 0xFFFF_FFFF { break }
                 h[a] = h[(v >> 3) + 2 + (i >> 3)]
+            }
+            I_PLACE => {
+                // `root[i] = value` in a list that is the binding's own (data.blood).
+                if c & 6 != 4 { break }
+                let slot = a
+                if c & 1 == 1 { slot = (h[a] >> 3) + 1 }
+                let v = h[slot]
+                let i = h[b]
+                if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_LIST || i & 7 != 0 || (i >> 3) + 1 >= (h[v >> 3] >> 8) & 0xFFFF_FFFF { break }
+                if h[slot + 1] <= loans || h[(v >> 3) + 1] != h[slot + 1] { break }
+                h[(v >> 3) + 2 + (i >> 3)] = h[b + 1]
             }
             I_LENGTH => {
                 let v = h[b]

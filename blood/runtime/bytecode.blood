@@ -30,6 +30,7 @@ pub const I_CHECK: u64 = 11   // fail with R(a) if it is an `error` value; b: NO
 pub const I_FAIL: u64 = 12    // fail with R(a)
 /// The value R(a) read out of a lent list or record may keep a part of it: clear the edit
 /// token in register b (c = 0), in box R(b) (c = 1), or at `c >> 2` in frame R(b) (c & 3 = 2).
+/// c = 3: it was read from a lent parameter, so end every loan.
 pub const I_KEEP: u64 = 13
 pub const I_MOVE_CHECKED: u64 = 14 // a = R(b), or fail with it if it is an `error` value
 
@@ -99,7 +100,8 @@ pub const I_ITEMS: u64 = 76   // a = a list of c items to be set
 pub const I_SET_ITEM: u64 = 77 // item c of the new list R(a) is R(b)
 pub const I_PARTIAL: u64 = 78 // a = the node's partial call: the callee R(b), then its arguments
 /// Commit the node's place statement: index operands and value from b. `c & 3`: the root is
-/// register a (0), in box R(a) (1), or register `c >> 2` of frame R(a) (2).
+/// register a (0), in box R(a) (1), or register `c >> 3` of frame R(a) (2); `c & 4`: it is
+/// `root[index] = value`.
 pub const I_PLACE: u64 = 79
 pub const I_COMPLETE: u64 = 80 // a = R(b) wrapped as the completion `wrap | reply << 3` in c
 pub const I_ROW: u64 = 81     // a = R(b) wrapped by the row evidence R(c)

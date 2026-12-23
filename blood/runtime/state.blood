@@ -100,8 +100,9 @@ pub struct Machine {
     pub fuel: u64
     /// How far the heap may be used once more before a collection, after making room.
     pub grant: u64
-    /// The last edit token given (data.blood).
+    /// The last edit token given (data.blood), and the last that no longer counts.
     pub tokens: u64
+    pub loans: u64
     // The program.
     pub code: Vec<u32>
     /// The compiled units (bytecode.blood).
@@ -171,7 +172,7 @@ pub fn Machine.new() -> Machine {
     let m = Machine {
         heap: Vec.filled(65536, 0), hp: 1, gc_at: 131072
         mode: M_STOPPED, val: 0, k: 0, depth: 0, ctx: 0, prompt: 0
-        t_kind: 0, t_val: 0, t_id: 0, fuel: 0, grant: 0, tokens: 0
+        t_kind: 0, t_val: 0, t_id: 0, fuel: 0, grant: 0, tokens: 0, loans: 0
         code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], regions: [], labels: [], requests: []
         consts: [], globals: [], ctors: [], ctor_err: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
         wild: 0, sym_row: 0, sym_source: 0, sym_state: 0, sym_wait: 0, sym_perform: 0
