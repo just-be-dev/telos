@@ -1,0 +1,94 @@
+/// Changes to files, with a file system and a clock in memory.
+namespace watch
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+/// Look for `ms` milliseconds; when the change counted, or 0.
+fn after(mut f: Files, ms: u64) -> u64 needs { std.sys.Fs, std.sys.Clock } {
+    let t: u64 = 0
+    while t < ms {
+        if f.changed() { return t }
+        std.sys.Clock.sleep(std.time.millis(LOOK_MS.to_i64()))
+        t += LOOK_MS
+    }
+    0
+}
+
+/// A build that read `a` and `b`, and looked for `c`.
+fn built() -> Files needs { std.sys.Fs } fails { std.sys.IoError } {
+    write("a", "1")?
+    write("b", "2")?
+    let f = Files.new()
+    f.add("a", .Some("1"))
+    f.add("b", .Some("2"))
+    f.add("c", .None)
+    f
+}
+
+test "only another text counts" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let f = built()?
+        assert after(mut f, 3000) == 0
+        write("a", "1")?
+        assert after(mut f, 3000) == 0
+        write("a", "9")?
+        assert after(mut f, 3000) == 100
+        assert f.names() == ["a"]
+        // Written back before the next build.
+        write("a", "1")?
+        assert after(mut f, 3000) == 0
+    }
+}
+
+test "a change between the build and the first look counts" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let f = built()?
+        write("b", "9")?
+        assert after(mut f, 3000) == 100 && f.names() == ["b"]
+    }
+}
+
+test "saves close together count once, after the last" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let f = built()?
+        assert after(mut f, 200) == 0
+        for text in ["3", "4", "5"] {
+            write("a", text)?
+            assert after(mut f, 100) == 0
+        }
+        write("b", "6")?
+        assert after(mut f, 3000) == 100
+        assert f.names() == ["a", "b"]
+    }
+}
+
+test "a file that is replaced or briefly gone counts once, and one that stays away counts later" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let f = built()?
+        assert after(mut f, 100) == 0
+        write("tmp", "7")?
+        std.sys.Fs.rename("tmp", "a")?
+        assert after(mut f, 3000) == 100
+        let g = built()?
+        std.sys.Fs.remove("a")?
+        assert after(mut g, 500) == 0
+        write("a", "1")?
+        assert after(mut g, 3000) == 0
+        std.sys.Fs.remove("a")?
+        assert after(mut g, 500) == 0
+        write("a", "8")?
+        assert after(mut g, 3000) == 100
+        let h = built()?
+        std.sys.Fs.remove("b")?
+        assert after(mut h, 3000) == 1000 && h.names() == ["b"]
+    }
+}
+
+test "a file that was not there counts when it appears" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let f = built()?
+        assert after(mut f, 3000) == 0
+        write("c", "3")?
+        assert after(mut f, 3000) == 100 && f.names() == ["c"]
+    }
+}

@@ -1,0 +1,40 @@
+/// `telos check --watch`: check again when a FILE, or a module it imports, is saved (watch/files.blood says
+/// when that is).
+namespace telos.watch
+
+pub const NO_STDIN: str = "--watch needs a FILE it can read again, not standard input (-)"
+
+/// What was checked last, for one FILE.
+struct Checked { file: str, files: watch.Files }
+
+fn count(n: u64) -> str { if n == 1 { "1 file" } else { "$n files" } }
+
+fn check_again(mut c: Checked, types: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let out: str = ""
+    let files = watch.Files.new()
+    let _ = telos.check.check_file(c.file, types, mut out, mut files)
+    c.files = move files
+    std.sys.Stdio.write_out(out)?
+}
+
+/// Check every one of `names`, then each again whenever something it read changes. Ends only by a
+/// failure to print.
+pub fn check(names: Vec<str>, types: bool) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let all: Vec<Checked> = [Checked { file: n.clone(), files: watch.Files.new() } for n in names]
+    for i in 0..all.len() { check_again(mut all[i], types)? }
+    say_watching(all)
+    while true {
+        std.sys.Clock.sleep(std.time.millis(watch.LOOK_MS.to_i64()))
+        for i in 0..all.len() {
+            if !all[i].files.changed() { continue }
+            std.sys.Stdio.eprintln("telos: ${std.text.join(all[i].files.names(), ", ")} changed")
+            check_again(mut all[i], types)?
+        }
+    }
+}
+
+fn say_watching(all: Vec<Checked>) needs { std.sys.Stdio } {
+    let n: u64 = 0
+    for c in all { n += c.files.len() }
+    std.sys.Stdio.eprintln("telos: watching ${count(n)}, Ctrl-C to stop")
+}
