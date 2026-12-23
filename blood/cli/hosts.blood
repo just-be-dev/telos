@@ -1,0 +1,150 @@
+/// `telos inspect --host NAME=EFFECT,...`: which of the named hosts can run each entry, one line each,
+/// and what every host is missing when none can.
+namespace telos.hosts
+
+/// A host as the command line names it, its effects not yet looked up.
+pub struct Named {
+    name: str
+    effects: Vec<str>
+}
+
+const EXPECTED: str = "--host needs NAME=EFFECT,EFFECT,..."
+
+/// The value of one `--host`. `NAME=` is a host that provides nothing.
+pub fn parse(value: str, already: Vec<Named>) -> Named fails { telos.compile.BadUsage } {
+    let at = value.find("=") ?? 0
+    if at == 0 { fail telos.compile.BadUsage { message: "$EXPECTED, got `$value`" } }
+    let name = value[0..at]
+    for h in already { if h.name == name { fail telos.compile.BadUsage { message: "--host $name is given twice; list its effects in one" } } }
+    let effects: Vec<str> = []
+    let listed: str = value[at + 1..value.len()].clone()
+    if !listed.is_empty() { for e in listed.split(",") {
+        if e.trim().is_empty() { fail telos.compile.BadUsage { message: "$EXPECTED, got `$value`" } }
+        effects.push(e.trim().clone())
+    } }
+    Named { name: name.clone(), effects }
+}
+
+/// `effect` (a linked name) as `--grant` spells it: `Ask`, or `counters/local.Ask`.
+pub fn spell(effect: str) -> str { if (try effect.find("@")) is .Ok(at) { "${effect[at + 1..effect.len()]}.${effect[0..at]}" } else { effect.clone() } }
+
+/// What a spelling names among the effects of a program.
+enum Found {
+    Effect(str)
+    /// No effect of the program has this name in any module.
+    Undeclared
+    /// It must be written otherwise: why.
+    Unclear(str)
+}
+
+/// The linked name of the effect `spelling` names, by the rules of `--grant` (crates/telos-cli/src/grants.rs):
+/// `Ask` for the program's own, `counters/local.Ask`, `local.Ask` or `Ask@counters/local` for an imported one.
+fn find(declared: Vec<str>, spelling: str) -> Found {
+    if check.list_has(declared, spelling) { return .Effect(spelling.clone()) }
+    if spelling.contains("@") { return .Undeclared }
+    let dot = (try spelling.rfind(".")).ok()
+    let module: str = if dot is .Some(i) { spelling[0..i].clone() } else { "" }
+    let name: str = if dot is .Some(i) { spelling[i + 1..spelling.len()].clone() } else { spelling.clone() }
+    let imported: Vec<str> = []
+    for d in declared {
+        if !d.starts_with("$name@") { continue }
+        if dot.is_some() && d == "$name@$module" { return .Effect(d.clone()) }
+        if dot.is_none() || d.ends_with("/$module") { imported.push(d.clone()) }
+    }
+    if imported.is_empty() { return .Undeclared }
+    let full = std.text.join([spell(d) for d in imported], " or ")
+    if dot.is_none() { return .Unclear("$spelling is not an effect of the program itself; an imported effect is named $full") }
+    if imported.len() == 1 { .Effect(imported[0].clone()) } else { .Unclear("$spelling is ambiguous: it could be $full; write the module path") }
+}
+
+struct Resolved {
+    hosts: Vec<contract.Host>
+    /// What a host provides and the program does not declare. A host may serve several programs, so
+    /// this is not an error; it is said because it may be a typing mistake.
+    notes: Vec<str>
+}
+
+fn resolve(declared: Vec<str>, named: Vec<Named>) -> Resolved fails { telos.compile.BadUsage } {
+    let out = Resolved { hosts: [], notes: [] }
+    for h in named {
+        let effects: Vec<str> = []
+        for e in h.effects {
+            match find(declared, e) {
+                .Effect(linked) => effects.push(linked.clone())
+                .Undeclared => out.notes.push("host ${h.name} provides $e, which this program does not declare")
+                .Unclear(why) => fail telos.compile.BadUsage { message: "--host ${h.name}: $why" }
+            }
+        }
+        out.hosts.push(contract.Host { name: h.name.clone(), effects })
+    }
+    out
+}
+
+fn line(p: contract.Placement) -> str {
+    if !p.fits.is_empty() { return std.text.join(p.fits, ", ") }
+    let missing: Vec<str> = []
+    for l in p.lacks { missing.push("${l.host} has no ${std.text.join([spell(e) for e in l.effects], " or ")}") }
+    "nowhere: ${std.text.join(missing, ", ")}"
+}
+
+/// The table, one line an entry.
+fn table(items: Vec<contract.Placement>) -> str {
+    let width: u64 = 0
+    for p in items { if p.entry.len() > width { width = p.entry.len() } }
+    let out: str = ""
+    for p in items {
+        out.push(p.entry)
+        for _ in p.entry.len()..width + 3 { out.push(" ") }
+        out.push("${line(p)}\n")
+    }
+    out
+}
+
+/// What the command prints, and its status.
+struct Answer {
+    out: str
+    err: str
+    status: u8
+}
+
+/// Place the entries of the verified program `c`. As for `telos bind`, a function no host can call is
+/// skipped with a note, and refused when `asked` names it.
+fn answer(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> Answer fails { telos.compile.BadUsage, contract.ContractError } {
+    let resolved = resolve(contract.grantable(c.report), named)?
+    let shown: Vec<contract.Placement> = []
+    let err: str = ""
+    for n in resolved.notes { err.push("${c.name}: note: $n\n") }
+    let refused = false
+    for p in contract.placements(c.report, c.origins, asked, resolved.hosts)? {
+        if p.unsupported.is_empty() {
+            shown.push(p.clone())
+            continue
+        }
+        let why = std.text.join(p.unsupported, "; ")
+        refused = refused || !asked.is_empty()
+        err.push(if asked.is_empty() { "${c.name}: note: skipping ${p.entry}: $why\n" } else { "${c.name}: error[host-call]: no host can call ${p.entry}: $why\n" })
+    }
+    let status = telos.front.OK
+    for p in shown { if p.fits.is_empty() { status = telos.front.REJECTED } }
+    if refused { status = telos.front.UNSUPPORTED }
+    Answer { out: table(shown), err, status }
+}
+
+/// `telos inspect` with hosts, once the program is verified. The status is 1 when an entry fits no
+/// host, so that a check in CI can go by it.
+pub fn run(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let a = answer(c, asked, named) catch {
+        telos.compile.BadUsage { message } => return telos.front.usage(message)
+        contract.ContractError.UnknownEntry(name) => {
+            telos.front.eprint("${c.name}: error[host-call]: no function $name in the entry module\n")
+            return telos.front.USAGE
+        }
+        contract.ContractError.NotVerified(s) => {
+            telos.front.eprint("${c.name}: ${s.as_str()}\n")
+            return telos.front.REJECTED
+        }
+    }
+    telos.front.eprint(a.err)
+    std.sys.Stdio.write_out(a.out)?
+    a.status
+}

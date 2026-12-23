@@ -103,12 +103,7 @@ pub fn ContractError.message(e: ContractError) -> str {
 /// function of the entry module when none) and everything they reach.
 pub fn contract(report: check.CheckReport, origins: Origins, entries: Vec<str>) -> Json fails { ContractError } {
     if report.status != check.Status.Verified { fail ContractError.NotVerified(report.status) }
-    let selected: Vec<str> = []
-    if entries.is_empty() { for n in report.signatures.keys_view() { if is_entry(report, origins, n) { selected.push(n.clone()) } } }
-    for n in entries {
-        if !is_entry(report, origins, n) { fail ContractError.UnknownEntry(n.clone()) }
-        if !check.list_has(selected, n) { selected.push(n.clone()) }
-    }
+    let selected = selected_entries(report, origins, entries)?
     let r = Reach { effects: [], types: [], errors: [], work: [] }
     let shown: Vec<Json> = []
     for n in selected { if report.signatures.lookup(n) is .Some(s) {
@@ -135,6 +130,17 @@ pub fn contract(report: check.CheckReport, origins: Origins, entries: Vec<str>) 
         field("types", .Object(types))
         field("errors", .Object(errors))
     ])
+}
+
+/// The functions `entries` names, once each, or every function of the entry module when none.
+fn selected_entries(report: check.CheckReport, origins: Origins, entries: Vec<str>) -> Vec<str> fails { ContractError } {
+    let selected: Vec<str> = []
+    if entries.is_empty() { for n in report.signatures.keys_view() { if is_entry(report, origins, n) { selected.push(n.clone()) } } }
+    for n in entries {
+        if !is_entry(report, origins, n) { fail ContractError.UnknownEntry(n.clone()) }
+        if !check.list_has(selected, n) { selected.push(n.clone()) }
+    }
+    selected
 }
 
 fn is_entry(report: check.CheckReport, origins: Origins, name: str) -> bool {
