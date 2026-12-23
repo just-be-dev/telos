@@ -29,6 +29,8 @@ const node = (tag: string, ...fields: Array<Value>): Variant =>
   new Variant(JSON_FAMILY, tag, fields);
 
 const SPACE = /[ \t\n\r]*/y;
+// JSON refuses raw control characters in a string.
+// eslint-disable-next-line no-control-regex
 const TEXT = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
 const NUMBER = /-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/y;
 const WORDS = [

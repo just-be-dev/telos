@@ -167,6 +167,14 @@ test("an operation that can fail fails in the calling program", async (t) => {
   const { err, errorValue, ok } = await import("telos-js");
   const handlers = { Posts: { Fetch: (id) => (id === 1n ? ok("one") : err(errorValue("Missing", id))) } };
   const url = await listen(wireHandler((operation, args) => posts.run("serve", [operation, args], handlers)));
-  assert.equal(formatValue(await posts.run("client", [], fetchWire(url))), 'Ok(("one", "no post 2"))');
+  const replies = [];
+  const recorded = async (...request) => {
+    const response = await fetch(...request);
+    replies.push(await response.clone().text());
+    return response;
+  };
+  const answer = await posts.run("client", [], fetchWire(url, { fetch: recorded }));
+  assert.equal(formatValue(answer), 'Ok(("one", "no post 2"))');
+  assert.deepEqual(replies.map((text) => JSON.parse(text)), [{ Ok: "one" }, { Err: { Missing: 2 } }]);
   assert.equal(WIRE, "Wire@std/remote");
 });
