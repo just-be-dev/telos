@@ -550,6 +550,7 @@ fn std_lists_the_bundled_library() {
         "std/pair",
         "std/property",
         "std/protocol",
+        "std/remote",
         "std/result",
         "std/string",
         "std/test",

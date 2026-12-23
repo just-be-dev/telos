@@ -65,6 +65,7 @@ pub const MODULES: &[StdModule] = &[
     library("std/pair", include_str!("../../../std/pair.telos")),
     library("std/property", include_str!("../../../std/property.telos")),
     library("std/protocol", include_str!("../../../std/protocol.telos")),
+    library("std/remote", include_str!("../../../std/remote.telos")),
     library("std/result", include_str!("../../../std/result.telos")),
     library("std/string", include_str!("../../../std/string.telos")),
     library("std/test", include_str!("../../../std/test.telos")),

@@ -1,0 +1,66 @@
+// std/remote with an operation that can fail, both sides in one program.
+import std/json.{Json}
+import std/codec.{DecodeError}
+import std/protocol.{Protocol, perform_encoded}
+import std/remote.{Wire, Unreachable, send, receive}
+
+error Missing(id: Int)
+error Forbidden
+
+effect Posts =
+    | Fetch(id: Int) -> Result<String, Missing | Forbidden>
+
+impl remote() for Posts {
+    Fetch(id), resume => match receive(send(Effect<Posts>.Fetch(id))) {
+        Ok(answer) => resume(answer)
+        Err(e) => Err(e)
+    }
+    return(value) => Ok(value)
+}
+
+fn serve(operation: String, arguments: Json) -> Result<Json, DecodeError> requires Posts {
+    let request = Protocol<Posts>.request(operation, arguments)!
+    perform_encoded(request)
+}
+
+impl loopback() for Wire {
+    Call(operation, arguments) => match serve(operation, arguments) {
+        Ok(json) => json
+        Err(DecodeError(reason)) => Unreachable(reason)
+    }
+}
+
+impl posts() for Posts {
+    Fetch(id) => match id {
+        1 => "one"
+        2 => Forbidden
+        _ => Missing(id)
+    }
+}
+
+fn title(id: Int) -> String requires Posts {
+    match Posts.Fetch(id) {
+        Ok(text) => text
+        Err(Missing(n)) => "no post {n}"
+        Err(Forbidden) => "not yours"
+    }
+}
+
+fn titles() -> Result<List<String>, Unreachable> requires Wire {
+    [title(1), title(2), title(3)] given remote()
+}
+
+// The operation's own errors reach the caller's code. Only a lost call ends it.
+// expect: Ok(["one", "not yours", "no post 3"])
+fn test_round_trip() requires {} {
+    titles() given { loopback(), posts() }
+}
+
+impl down() for Wire {
+    Call(operation, arguments) => Unreachable("offline")
+}
+
+// expect: Err(Unreachable("offline"))
+fn test_offline() requires {} {
+    titles() given down()
+}
