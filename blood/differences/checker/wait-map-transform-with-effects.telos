@@ -1,0 +1,41 @@
+effect Log =
+    | Put(text: String) -> Unit
+
+fn direct() -> Effect<Wait, Int> {
+    Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(_) {
+        Log.Put("slept")
+        1
+    })
+}
+
+fn noted(_: Unit) -> Int {
+    Log.Put("slept")
+    1
+}
+fn by_name() -> Effect<Wait, Int> {
+    Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), noted)
+}
+
+fn after(f) {
+    Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), f)
+}
+fn by_parameter() {
+    after(noted)
+}
+
+fn writes() {
+    mut done = false
+    Effect.perform(Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(_) {
+        done = true
+    }))
+    done
+}
+
+// Accepted: a pure transform.
+fn pure(seen: Int) -> Effect<Wait, Int> {
+    Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(_) { seen + 1 })
+}
+
+fn main() requires Wait {
+    Effect.perform(direct()) + Effect.perform(by_name())
+}

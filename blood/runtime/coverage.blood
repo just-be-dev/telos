@@ -499,6 +499,7 @@ fn check_match(m: Machine, lw: Lowerer, x: ast.Match, span: core.Span) fails { c
         rows.push([a.pattern.clone()])
         guarded.push(a.guard.is_some())
     }
+    if any_clash(m, lw, rows) { return }
     let result = analyzed(rows, guarded, cover_ctors(m, lw, x.impossible_operations), lw.widths, false, span)?
     if result.unreachable.len() > 0 {
         let i = result.unreachable[0]
@@ -512,6 +513,13 @@ fn check_match(m: Machine, lw: Lowerer, x: ast.Match, span: core.Span) fails { c
     if !any_names(rows, "Err") { except.push("Err") }
     if (try { analyze(rows, guarded, cover_ctors(m, lw, except), lw.widths, false)?.missing.is_none() } catch { Mixed { .. } => false }) { return }
     fail load_error("non-exhaustive", "This match does not cover ${std.text.join(missing, ", ")}; add an arm for it or a catch-all _", span)
+}
+
+/// Whether a pattern names a constructor that only the matched type can tell from others. The
+/// checker verified these patterns; types are erased here.
+fn any_clash(m: Machine, lw: Lowerer, rows: Vec<Vec<ast.Pattern>>) -> bool {
+    for c in lw.ctors { if clashes(lw, c.name.to_u64()) && any_names(rows, m.syms[c.name.to_u64()].clone()) { return true } }
+    false
 }
 
 fn any_names(rows: Vec<Vec<ast.Pattern>>, ctor: str) -> bool {
@@ -542,6 +550,7 @@ fn names_ctor(ps: Vec<ast.Pattern>, ctor: str) -> bool {
 
 /// Reject a pattern that can fail to match, where `owner`'s pattern must always match.
 fn check_irrefutable(m: Machine, lw: Lowerer, p: ast.Pattern, owner: str) fails { core.Diagnostic } {
+    if any_clash(m, lw, [[p.clone()]]) { return }
     let result = analyzed([[p.clone()]], [], cover_ctors(m, lw, []), lw.widths, false, p.span)?
     if result.missing is .Some(missing) {
         fail load_error("non-exhaustive", "The completion pattern of $owner must always match; it does not cover ${std.text.join(missing, ", ")}", p.span)
@@ -568,6 +577,7 @@ fn check_transitions(m: Machine, lw: Lowerer, d: ast.MachineDecl, effect: u64, c
             at.push(i)
         }
         if at.is_empty() { fail load_error("no-clause", "machine ${d.name.name} has no clause for $owner.$name", d.span) }
+        if any_clash(m, lw, rows) { continue }
         let result = analyzed(rows, [], ctors, lw.widths, true, d.clauses[at[0]].span)?
         if result.unreachable.len() > 0 {
             let i = at[result.unreachable[0]]

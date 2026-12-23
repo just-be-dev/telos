@@ -267,6 +267,17 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
     }
 }
 
+/// The module id in the linked name of `d`, or `.None` for an implementation the program did not name.
+fn module_of(d: ast.Decl) -> Option<str> {
+    if d is .Impl(i) { if i.kind != ast.ImplKind.Named { return .None } }
+    .Some(module_id(d.name().name))
+}
+
+fn module_id(linked: str) -> str {
+    let at = linked.find("@") ?? linked.len()
+    if at == linked.len() { "" } else { linked[at + 1..linked.len()].clone() }
+}
+
 fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.store.level = 1
     c.deferred_compare = []
@@ -282,6 +293,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     }
     c.group_requirements(p, group)
     for k in 0..group.len() {
+        c.module = module_of(p.decls[group[k]])
         match p.decls[group[k]] {
             .Fn(d) => c.check_fn(d, sigs[k])
             .Impl(d) => c.check_impl(d, sigs[k])
@@ -479,7 +491,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     // it runs on ill-typed programs too.
     let found = c.diags.clone()
     let analyzed = if c.members.is_empty() { p.clone() } else { c.members.program(p) }
-    let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()) }
+    let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()) }
     for d in analyze_ownership(analyzed, move checked, c.provision_plans) { found.push(d.clone()) }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
     let diagnostics = sort_diagnostics(found)

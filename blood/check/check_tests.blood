@@ -53,3 +53,34 @@ test "the load gate sums up why it refused a program" {
     assert refusal(open, .AllowIncomplete) == "loaded incomplete"
     assert refusal("fn f( {\n", .RequireVerified) == "1 | Type check failed with 1 error(s); first: Expected ident but found end of input | t:2:1: error[syntax]: Expected ident but found end of input"
 }
+
+/// The intended differences from Rust (differences/checker.md), one check each; the programs beside
+/// that file say more.
+fn status(text: str) -> str {
+    let v = verdict(text)
+    if v.ends_with("; verified") || v == "verified" { "verified" } else { v.clone() }
+}
+
+test "an equation between a parameter and itself is not assumed" {
+    let head = "effect C<T> =\n    | Get -> T\n    | All -> List<T>\n"
+    assert verdict("${head}fn f<A>(x: Effect<C<A>, A>) -> A { match x { C.Get => \"a\"\n _ => \"b\" } }\n").contains("expected A, found String")
+    assert verdict("${head}fn f<A>(x: Effect<C<A>, A>, y: A) -> A { match x { C.All => y\n _ => y } }\n").contains("Pattern C.All can never match")
+}
+
+test "summaries of recursive functions settle" {
+    assert verdict("fn pair() { (next(), next()) }\nfn next() { (next(), pair()) }\n").contains("infinite type")
+    let text = "effect Counter = | Next -> Int\nfn f15(k: fn(Int) -> Int) { k(1) + k(2) }\nimpl a() for Counter { Next, k => f01(k) }\n"
+    for i in 1u64..15 { text.push("fn f${if i < 10 { "0" } else { "" }}$i(k: fn(Int) -> Int) { f${if i < 9 { "0" } else { "" }}${i + 1}(k) }\n") }
+    assert verdict(text).contains("may use the one-shot continuation `k` more than once")
+}
+
+test "a cell does not leave through an exit or an error" {
+    assert verdict("fn f() { boundary(fn(exit) {\n mut n = 1\n n > 0 ? { exit(fn { n }) }\n fn { 2 } }) }\n").contains("The value given to the exit `exit` retains")
+    assert verdict("error Low(read: fn() -> Int)\nfn f() {\n mut n = 1\n n > 0 ? { Low(fn { n }) }\n 3 }\n").contains("The error raised here retains")
+    assert status("fn f() { boundary(fn(exit) {\n mut n = 1\n n > 0 ? { exit(n) }\n 2 }) }\n") == "verified"
+}
+
+test "a union may name its cases like the prelude and like another union" {
+    assert status("type T = | Ok(Int) | Err(Int, Int)\nfn f(t: T, r: Result<Int, Never>) { match (t, r) {\n (.Ok(a), .Ok(b)) => a + b\n (.Err(a, _), _) => a } }\n") == "verified"
+    assert status("type S = | Low | Mid\ntype W = | Mid(S) | Top\nfn f(w: W) { match w {\n .Mid(.Mid) => 1\n .Mid(.Low) => 2\n .Top => 3 } }\n") == "verified"
+}

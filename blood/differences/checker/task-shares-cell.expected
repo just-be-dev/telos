@@ -1,0 +1,15 @@
+$ check
+task-shares-cell.telos:12:26: error[capture]: A forked task cannot use `n` (through a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
+task-shares-cell.telos:21:32: error[capture]: A forked task cannot use `n` (through an item, then a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
+task-shares-cell.telos:31:21: error[capture]: Tasks forked inside this `given` run the clauses of this implementation, which uses `n` (through the payload of `calls`, then a closure capturing `n`), a `mut` of this task (§9.2)
+task-shares-cell.telos:37:19: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
+task-shares-cell.telos:43:5: error[capture]: An actor runs its implementation on a task of its own, so the implementation cannot use `n` (through the payload of `calls`, then a closure capturing `n`), a `mut` of this task (§9.4.2)
+  calls: calls(fn() -> Int) for Counter
+  snapshot: fn() -> Int
+  through_a_handler: fn() -> Int
+  through_a_helper: fn() -> Int
+  through_a_list: fn() -> Int
+  through_an_actor: fn() -> Int
+  through_an_instance: fn() -> Int
+task-shares-cell.telos: rejected
+[exit 1]

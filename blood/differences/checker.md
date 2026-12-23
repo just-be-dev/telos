@@ -1,0 +1,207 @@
+# Where the Blood checker differs from Rust on purpose
+
+`check/` follows `crates/telos-check` to the byte, its bugs included, except for what is listed here. Each entry names its programs in
+`differences/checker/`: `NAME.telos` with what Blood prints in `NAME.expected`. `python3 tools/check_differences.py` compares them, and
+fails also when Rust has come to print the same.
+
+## Programs of the corpus
+
+`tools/parity_check.py` and `tools/parity_compile.py` leave these out with `--except differences/checker.md`; everything else must
+match Rust byte for byte.
+
+- `blood/check/corners/types-request-refining.telos` (impossible request cases)
+- `blood/check/corners/capture-description-of-wait.telos`,
+- `blood/check/corners/wait-map-transform-impure.telos`,
+- `telos-runtime-wait-00674da0.telos` (effects of a `Wait.Map` transform; the last is taken from a Rust runtime test)
+- `blood/check/corners/capture-continuation-in-scope-callback.telos`,
+- `blood/check/corners/capture-continuation-in-mapped-list.telos`,
+- `blood/check/corners/capture-fork-continuation-match.telos`,
+- `blood/check/corners/capture-list-callback-contracts.telos`,
+- `blood/check/corners/capture-missing-arguments.telos` (continuations given to prelude functions)
+- `blood/check/corners/capture-request-patterns.telos` (payloads of request patterns)
+- `blood/check/corners/capture-boundary-and-bracket.telos`,
+- `blood/check/corners/capture-escape-through-exit.telos`,
+- `telos-runtime-transfers-849e8134.telos` (exits of a `boundary`; the last is also ill typed)
+- `blood/check/corners/capture-cause-escapes.telos`,
+- `blood/check/corners/capture-completion-return-and-propagate.telos`,
+- `blood/check/corners/capture-failure-raised.telos`,
+- `blood/check/corners/capture-raised-error-with-cell.telos`,
+- `blood/check/corners/capture-raised-error-with-instance.telos` (errors raised outside tail position)
+- `blood/check/corners/rows-machine-forked.telos`,
+- `blood/check/corners/rows-shared-install-included.telos`,
+- `blood/check/corners/rows-shared-install-list.telos` (state shared between tasks)
+- `blood/check/corners/coverage-narrow-broken-arms.telos`,
+- `blood/check/corners/coverage-shadowed-constructors.telos`,
+- `blood/check/corners/expr-err-hidden.telos` (union cases spelled like prelude constructors)
+
+## Request patterns
+
+### A type parameter equal to itself
+
+`index-equal-to-itself`. Spec §5.9.1 rule 4.
+
+- Rust: a request pattern whose answer is the matched type parameter `A` itself assumes the equation `A = A`. The next time `A` meets
+  another type, the checker follows the equation without end and overflows the stack. Two patterns that say `A = B` and `B = A` do the same.
+- Blood: an equation that already holds is not added.
+- Why: every program must get an answer.
+
+### Impossible request cases
+
+`index-inside-itself`. Spec §5.9.1 rule 4: "Reject impossible cases".
+
+- Rust: matching an operation that answers `List<A>` against `Effect<F, A>` assumes `A = List<A>`, accepts the arm, and can overflow the stack
+  as above. When the answer is not a bare parameter, Rust rejects the same case ("can never match").
+- Blood: rejects both. A catch-all `_` covers the operation, as it does for the other impossible cases.
+
+## Constructors with one name
+
+### Cases spelled `Ok`, `Err`, `Some` or `None`
+
+`union-with-prelude-cases`, `union-case-taken-for-prelude`. Spec §2.3.3 ("`.Case` selects the visible constructor of the expected family", "The
+subject supplies a pattern's family", "Existing bare names retain their meaning"). Nothing in the spec reserves the four names.
+
+- Rust: a pattern `.Ok(n)` always means `Result`, so such a case of a union cannot be matched. The checker takes a bare `Ok(1)` for the prelude's;
+  the runtime takes it for the union's, and refuses to load (exit status 70) a program that also matches a real result.
+- Blood: the matched type decides in patterns. A bare `Ok(1)` is the prelude's, in the checker and in the runtime (`runtime/lower.blood`).
+- The runtime's own check of `match` coverage leaves out a match with such a name: it has no types, and the checker has already decided it.
+
+### Cases of two unions
+
+`union-cases-with-one-name`, `union-cases-sizes-differ`, `union-cases-missing`. Spec §2.3.3 ("Two declarations named `Open` in `DoorState` and
+`ConnectionState` remain distinct"; the example of `Size` and `Weight`).
+
+- Rust: `check` accepts two unions whose cases share a name with different payloads, and `run` refuses the program (exit status 70). The coverage
+  check knows a case only by its name, so a union inside another that has a case of that name gives "Patterns of different kinds in one position".
+  The state of a machine or an error of that name hides the case.
+- Blood: patterns find the case by the matched type, in the checker, its coverage and the runtime. A missing case of such a name is shown as
+  `Union.Case`.
+
+### Cases of two modules
+
+`tags-shared-with-std`, `tags-of-two-modules`. Spec §11.5: a declaration without `pub`, or not imported, is not visible; "Two distinct declarations
+with identical spelling and layout remain distinct".
+
+- Rust: linking gives a declaration of a module a name of its own but leaves the constructors of unions as they are, so one module's `Passed` makes
+  the bare `Passed` of every other module ambiguous. A program with a case `Passed` cannot import `std/test`, and `std/cli` and `std/codec` exclude
+  each other (`Text`, `Integer`).
+- Blood: the linker writes a bare constructor as `Type.Case` when a type its module cannot mean has a case of that name (`modules/rename.blood`).
+  In a pattern whose matched type is unknown, the case of the module's own union is meant.
+- Two unions of one module, or imported into one, still need `Type.Case` for a shared name.
+
+## Requirements
+
+### The transform of `Wait.Map`
+
+`wait-map-transform-with-effects`. Spec §9.5.1: "`Map` offers its underlying request, then applies its pure transform"; §5.4 (purity: an
+empty requirement row, and no ambient mutable state).
+
+- Rust: accepts any transform and forgets its requirements. `main() requires Wait` can then log, and fails at run time when the host
+  provides no `Log`.
+- Blood: the transform's row is bounded by `requires {}`, as for a parameter of type `fn(A) -> B requires {}`: an effect or a captured `mut`
+  is an error. A handler inside the transform is fine.
+- Why not add the requirements to `Effect.perform` instead: the request's type does not name them, and the transform runs after another
+  handler of the same effect may have been installed.
+
+## Capture and affine use
+
+### Summaries of recursive functions
+
+`summary-grows-each-round`, `summary-counts-each-call`. Spec §6.4 (summaries), no rule on their size.
+
+- Rust: runs out of memory. A returned tuple of two recursive calls doubles the summary each round, and so does a parameter that two
+  calls keep: the second program is well typed.
+- Blood: a summary keeps at most 4,096 nodes and 32 levels apart. Below that it knows the captured roots but no shape, which only makes
+  the check stricter. A parameter kept twice for the same scope is recorded once.
+
+### Chains of more than 12 functions
+
+`summary-of-a-long-chain`. Spec §7 (a continuation is resumed at most once), §6.4.
+
+- Rust: recomputes the summaries at most 12 times. What the last function of a longer chain does with a parameter then never reaches the
+  first, so a continuation resumed twice at the end of the chain is accepted, and running the program fails with `continuation-used`.
+- Blood: goes on until the summaries no longer change.
+
+### Continuations given to `Task.scope` and to list functions
+
+`continuation-moved-by-prelude`, `continuation-copied`. Spec §7: a continuation "may be resumed once or discarded. ... Copying it, resuming
+it twice or using it after transfer is invalid."
+
+- Rust: calling a closure uses up the continuations it captures, but not when `Task.scope` calls it. The items `List.map` and `List.each`
+  give to their callback are not used up either, and what `List.get` returns is not known to be the item. `[k, k]` counts as one `k`. An
+  implementation configured with `k` may resume it at every request. All of these are accepted and fail at run time with `continuation-used`.
+- Blood: `Task.scope(f)` uses up what `f` captures. An item goes to one call of the callback, as an argument does, so it is used up, and
+  refused when the callback may use its parameter twice. A list holds a continuation once. An implementation's arguments may be used many times.
+- `for` was already checked this way.
+
+### Values out of lists
+
+`list-items-keep-captures`. Spec §6.4.1 ("Transitivity"), §6.4.2.
+
+- Rust: the results of `List.get` and `List.filled`, and `List.map(_, f)`, retain nothing, and what the callback of `List.map` or
+  `List.each` keeps is not looked at. A closure over a local `mut` leaves its function through any of them.
+- Blood: an item retains what the list retains, a partial application what it was given, and an item the callback stores must
+  outlive that place.
+
+### Payloads of request patterns
+
+`request-pattern-keeps-captures`. Spec §5.9.1 rule 2 ("Carry all reachable captures, borrows and ownership obligations into the value").
+
+- Rust: `F.Op(x)` binds an `x` that retains nothing.
+- Blood: `x` retains what the description retains.
+
+### Answers of `Wait.Map`
+
+`wait-answer-keeps-captures`. Spec §9.5.1 ("Check retained values, captures and multiplicity throughout the request tree").
+
+- Rust: the answer of every performed description is owned data. That of a `Map` is what its transform returns.
+- Blood: performing a request of `Wait` gives what the transform's result retains.
+
+### Values that leave through a `boundary`
+
+`cell-leaves-through-exit`. Spec §7.1, §6.4.2, §5.2.
+
+- Rust: `exit(v)` is a call like any other, so a closure over a `mut` of the callback leaves with it.
+- Blood: what an exit receives moves to the place of the `boundary` call and must be valid there.
+
+### Exits after their `boundary`
+
+`exit-outlives-its-boundary`. Spec §7.1: "Reject storage beyond that lifetime".
+
+- Rust: an exit can be stored outside the callback or returned from it; calling it then fails at run time with `control`.
+- Blood: an exit is valid only inside its callback.
+
+### Errors raised in the middle of a function
+
+`error-raised-with-cell`. Spec §8.1 (evaluating an error raises it; payloads are "subject to the same lifetime, sharing and ownership checks
+as a normal result"), §6.4.2 ("error paths").
+
+- Rust: checks what an error retains only where the error is the function's result: in tail position, or propagated with `!`. The result
+  of a function and of a capturing block says nothing of errors raised elsewhere in it.
+- Blood: an error raised anywhere must be valid outside the nearest failure boundary, and is part of the result of that function or block.
+
+### Implementations shared with forked tasks
+
+`task-shares-installation`. Spec §9.2 ("Reject access from a child ... through a closure, handler or promoted cell"), §6.5 ("The state cell is
+fiber-local like a handler's `mut`").
+
+- Rust: reports a `given` whose implementation has a `mut`, when a forked task performs exactly its effect. It misses machines, an
+  operation of an interface the effect includes, a clause that a child runs and that itself uses the stateful implementation, and `given x as c`
+  where `x` is a binding.
+- Blood: reports all of these.
+
+### Cells shared with forked tasks
+
+`task-shares-cell`. Spec §9.2 ("A handler that captures an ordinary mutable variable inherits this restriction"), §9.4.2 ("A captured parent `mut` is
+illegal"), §12.23.
+
+- Rust: looks only at the callback written in `Fork(...)`.
+- Blood: also at a callback that a local function or the callback of `List.map` or `List.each` forks, at the values an implementation was
+  configured with when forked tasks run its clauses, and at those of an implementation given to `actor`.
+
+## Known bugs that are still there, in Rust too
+
+- A function gives its callback a closure over its own `mut`, and the callback stores it: `fn helper(f) { mut n = 1; f(fn { n }); 2 }` with
+  `helper(fn(read) { saved = read })`. Spec §5.2, §6.4.2. A summary would have to say what a function passes to its parameters.
+- A function installs a stateful implementation around a callback that forks tasks: `fn around(f) { f() given counting_from(1) }`. Spec §9.2. The
+  requirement row of `f` is only known at the call of `around`, where the installation is no longer seen.
+- An implementation received as a parameter (`source: Impl<Counter>`) may have state, which its type does not say; forked tasks may share it.

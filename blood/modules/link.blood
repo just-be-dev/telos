@@ -8,7 +8,9 @@
 /// it evaluates nothing.
 ///
 /// Union constructors, operations, fields and machine states keep their names: they are found
-/// through their type, effect or machine, whose linked name differs. rename.blood holds the walk.
+/// through their type, effect or machine, whose linked name differs. A bare constructor that another
+/// module's union also declares becomes `Type.Case`, so that one module cannot make a name of another
+/// ambiguous (Rust leaves it bare). rename.blood holds the walk.
 ///
 /// Rust's `reference` observer (used by editors) is not ported.
 namespace modules
@@ -266,6 +268,8 @@ struct Binding {
     value: Option<str> = .None
     ty: Option<TypeDef> = .None
     ctor: Option<Ctor> = .None
+    /// Several constructors in scope have this name; `ctor` is the first.
+    several: bool = false
     /// A qualifier: the module it names.
     qualifier: Option<u64> = .None
 }
@@ -316,7 +320,8 @@ fn bind(mut table: Map<str, Binding>, name: ast.Ident, new: Binding, mut out: Ve
     }
     if old.value.is_none() { old.value = new.value.clone() }
     if old.ty.is_none() { old.ty = new.ty.clone() }
-    if old.ctor.is_none() { old.ctor = new.ctor.clone() }
+    if old.ctor.is_none() { old.ctor = new.ctor.clone() } else if new.ctor.is_some() && old.ctor != new.ctor { old.several = true }
+    if new.several { old.several = true }
     if old.qualifier.is_none() { old.qualifier = new.qualifier }
     table.insert(name.name.clone(), move old)
 }
@@ -328,6 +333,8 @@ struct Tabulator {
     /// Plain names that only their own module may use: the entry's and `std/module`'s declarations
     /// and every module's constructors.
     plain: Map<str, Vec<u64>>
+    /// The types that declare each constructor, by linked name.
+    cases: Map<str, Vec<str>>
     out: Vec<core.Diagnostic>
 }
 
@@ -359,6 +366,9 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
         for a in alternatives {
             if a is .Ctor { name, .. } {
                 t.mark(name.name)
+                let types = t.cases.lookup(name.name) ?? []
+                if !types.contains(linked) { types.push(linked.clone()) }
+                t.cases.insert(name.name.clone(), move types)
                 t.add(name, Binding { ctor: .Some(Ctor { name: name.name.clone(), ty: linked.clone() }) }, vis.is_public() && !opaque)
             }
         }
@@ -389,7 +399,7 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
         ids.push(m.id.clone())
         names.push(Names { scope: Map.new(), exports: Map.new() })
     }
-    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), out: [] }
+    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: Map.new(), out: [] }
     for m in order {
         t.me = m
         for i in 0..mods[m].tree.program.decls.len() {
@@ -419,8 +429,8 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
         }
         names[m] = std.mem.replace(mut t.table, Names { scope: Map.new(), exports: Map.new() })
     }
-    let Tabulator { plain, out, .. } = move t
-    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, locals: [], frames: [], type_params: [], out: move out }
+    let Tabulator { plain, cases, out, .. } = move t
+    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move cases, locals: [], frames: [], type_params: [], out: move out }
     let decls: Vec<ast.Decl> = []
     let declarations: Vec<Declaration> = []
     // The first declaration of each linked name, and every alias so far.

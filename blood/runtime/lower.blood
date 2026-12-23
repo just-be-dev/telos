@@ -73,13 +73,14 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     for c in all {
         let n: u64 = 0
         for d in all { if d.name == c.name { n += 1 } }
-        if n == 1 { m.globals[c.name.to_u64()] = ctor_value(mut m, c.name.to_u64(), c.info) }
+        // The short name of a prelude constructor stays the prelude's (§2.3.3).
+        if n == 1 && find_ctor(lw, c.name.to_u64()).is_none() { m.globals[c.name.to_u64()] = ctor_value(mut m, c.name.to_u64(), c.info) }
     }
     for c in all { lw.ctors.push(c) }
     for decl in program.decls {
         if decl is .Error(e) {
             let name = sym(mut m, e.name.name).to_u32()
-            lw.ctors.retain { c => c.name != name }
+            lw.ctors.retain { c => c.name != name || c.info.union }
             lw.ctors.push(Named { name, info: CtorInfo { family: FAM_ERROR, arity: e.fields.len().to_u32(), union: false } })
         }
     }
@@ -252,6 +253,22 @@ pub fn is_ambiguous(lw: Lowerer, name: u64) -> bool {
     let n: u64 = 0
     for c in lw.ctors { if c.name == name && c.info.union { n += 1 } }
     n > 1
+}
+
+/// Whether constructors of different kinds or sizes have this name: a union's case may be spelled
+/// like a prelude constructor or a machine state, or like another union's case with other fields.
+pub fn clashes(lw: Lowerer, name: u64) -> bool {
+    let first: Option<CtorInfo> = .None
+    for c in lw.ctors { if c.name == name {
+        if first is .Some(f) { if f.union != c.info.union || f.arity != c.info.arity { return true } } else { first = .Some(c.info) }
+    } }
+    false
+}
+
+/// Whether a constructor of this name has `arity` fields.
+pub fn has_arity(lw: Lowerer, name: u64, arity: u64) -> bool {
+    for c in lw.ctors { if c.name == name && c.info.arity == arity { return true } }
+    false
 }
 
 fn union_ctor(lw: Lowerer, owner: u64, name: u64) -> Option<CtorInfo> {

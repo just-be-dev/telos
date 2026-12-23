@@ -19,7 +19,7 @@
 Without files: conformance, examples, test/lang, test/std, std, bench and /tmp/extracted
 (tools/extract_programs.py). A file the port does not support is `unported`.
 """
-import argparse, collections, difflib, glob, os, subprocess, sys
+import argparse, collections, difflib, glob, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 # Both sides print a requirement error at its declaration (differences/messages.md).
@@ -31,6 +31,16 @@ REF = os.path.join(HERE, "reference/check-ref/target/release/check-ref")
 SETS = ("conformance", "examples", "test/lang", "test/std", "std", "bench", "/tmp/extracted")
 # What Rust declares in every program and the port declares only once it types the prelude.
 PRELUDE = ("effect Iterate:", "effect Reverse:", "effect Wait:", "union Reversed:")
+
+
+def exceptions(path):
+    """The programs beside a file of differences, and those it lists as `- `path`` under "Programs of the corpus".
+
+    A name without a folder is a program of tools/extract_programs.py, wherever it was written."""
+    if not path: return set()
+    text = open(path).read().split("## Programs of the corpus", 1)[1].split("\n## ", 1)[0]
+    beside = glob.glob(os.path.splitext(os.path.abspath(path))[0] + "/*.telos")
+    return {*beside, *(os.path.join(ROOT, f) if "/" in f else f for f in re.findall(r"^- `([^`]+)`", text, re.M))}
 
 
 def run(command):
@@ -85,9 +95,12 @@ def main():
     p.add_argument("--inspect", action="store_true")
     p.add_argument("--show", type=int, default=0, help="print the difference of the first N wrong files")
     p.add_argument("--jobs", type=int, default=2)
+    p.add_argument("--except", dest="exceptions", metavar="FILE", help="leave out the programs FILE lists (differences/checker.md)")
     p.add_argument("files", nargs="*")
     a = p.parse_args()
     files = programs(a.files or [s for s in SETS if os.path.isdir(os.path.join(ROOT, s))])
+    without = exceptions(a.exceptions)
+    files = [f for f in files if os.path.join(ROOT, f) not in without and os.path.basename(f) not in without]
     telos = os.path.join(ROOT, "target/release/telos")
     name = "dump_report" if a.interfaces else "inspect" if a.inspect else "compile"
     ours = os.path.join(ROOT, "blood/out", name)

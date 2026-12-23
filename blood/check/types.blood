@@ -224,6 +224,19 @@ pub fn Store.release(mut s: Store, t: Ty) { if s.rigid_of(t) is .Some(v) { s.var
 /// Assume `id = t` until `forget` drops the assumptions made after a mark.
 pub fn Store.assume(mut s: Store, id: u64, move ty: Ty) { s.equations.push(Equation { id, ty: move ty }) }
 
+/// Assume that the rigid variable `id` is `t` (spec §5.9.1). What already equals itself needs no
+/// equation, and a type that contains `id` is none it can have; either would make a cycle.
+pub fn Store.assume_index(mut s: Store, id: u64, t: Ty) fails { Mismatch } {
+    let at = s.prune(t)
+    while at is .Var(w) {
+        if w == id { return }
+        let .Some(next) = s.equation(w) else { break }
+        at = s.prune(next)
+    }
+    if s.mentions(at, id) { fail shape_error("a value would need an infinite type (expected ${s.format(.Var(id))}, found ${s.format(t)})") }
+    s.assume(id, t.clone())
+}
+
 pub fn Store.assumptions(s: Store) -> u64 { s.equations.len() }
 
 pub fn Store.forget(mut s: Store, mark: u64) { if s.equations.len() > mark { s.equations.truncate(mark) } }

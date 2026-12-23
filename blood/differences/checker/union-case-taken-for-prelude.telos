@@ -1,0 +1,17 @@
+// `check` accepts this in Rust, but `Ok(1)` then makes an `Outcome` and `(r)!` fails.
+type Outcome =
+    | Ok(Int)
+    | Bad
+
+error Odd
+
+fn first() -> Result<Int, Odd> {
+    Ok(1)
+}
+
+fn main() {
+    match Some(first()) {
+        Some(r) => (r)!
+        None => 0
+    }
+}
