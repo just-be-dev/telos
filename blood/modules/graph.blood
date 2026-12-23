@@ -171,6 +171,18 @@ fn failure(code: str, move message: str, span: Option<core.Span>) -> core.Diagno
 /// Link the complete graph into one program, or every graph and link diagnostic: unanswered
 /// requests, unresolved or unloadable modules, syntax errors, cycles, and name errors.
 pub fn ModuleGraph.link(move graph: ModuleGraph) -> Linked fails { Rejected } {
+    let Arranged { list, sources } = graph.arrange()?
+    link_modules(move list, move sources)?
+}
+
+/// What `link_modules` takes: the parsed modules, entry first, and the sources their spans point into.
+struct Arranged {
+    list: Vec<Parsed>
+    sources: core.SourceMap
+}
+
+/// Lay out and parse the sources of the complete graph, and settle what each import names.
+fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
     let g = move graph
     let rejected = Rejected { diagnostics: [], sources: core.SourceMap.new() }
     if !g.is_complete() {
@@ -243,7 +255,7 @@ pub fn ModuleGraph.link(move graph: ModuleGraph) -> Linked fails { Rejected } {
         }
     }
     let Rejected { sources, .. } = move rejected
-    link_modules(move list, move sources)?
+    Arranged { list: move list, sources: move sources }
 }
 
 // --- internals ------------------------------------------------------------------------
@@ -428,6 +440,339 @@ fn ModuleGraph.reject_cycles(g: ModuleGraph, entry: u64, parsed: Vec<Option<Pars
                 names.push(g.nodes[t].id.clone())
                 out.push(failure(IMPORT_CYCLE, "import cycle: ${std.text.join(names, " -> ")}", at))
             }
+        }
+    }
+}
+
+// --- references, for editors ----------------------------------------------------------
+
+/// A name in the entry module that means a top-level declaration.
+pub struct Reference {
+    /// The name as written, in the entry's source. A qualified name in a type or a pattern is one span.
+    pub span: core.Span
+    /// The declaration's name in the linked program.
+    pub linked: str
+}
+
+pub struct Referenced {
+    pub linked: Linked
+    pub references: Vec<Reference>
+}
+
+/// `link`, and every name in the entry module that means a function, implementation, machine, effect
+/// or error: Rust's `load_graph_with_references`, whose observer also hears of the other modules.
+///
+/// The linker itself keeps no record. It gives the names of every module but the entry and
+/// `std/module` a suffix no source can spell, so linking the entry once more as an ordinary module
+/// marks each name it resolved, and leaves a local of the same name alone.
+pub fn ModuleGraph.link_with_references(move graph: ModuleGraph) -> Referenced fails { Rejected } {
+    let Arranged { list, sources } = graph.arrange()?
+    let marks: Map<str, str> = Map.new()
+    let outlines = outline(list, mut marks)
+    let count: u64 = 0
+    let text: str = ""
+    if !list.is_empty() {
+        count = list[0].tree.program.decls.len()
+        text = sources.files[0].source.text.clone()
+    }
+    let linked = link_modules(move list, move sources)?
+    // The same names over the same bindings: it links when the program does.
+    let again = try link_modules(move outlines, core.SourceMap.new())
+    let seeker = Seeker { text: move text, marks: move marks, out: [] }
+    if again is .Ok(l) { for i in l.program.decls.len() - count..l.program.decls.len() { seeker.decl(l.program.decls[i]) } }
+    Referenced { linked: move linked, references: move seeker.out }
+}
+
+/// The modules with every name suffixed, only the entry with its bodies: of the others the linker
+/// needs what they declare. `marks` maps each suffixed name to the name in the linked program.
+fn outline(list: Vec<Parsed>, mut marks: Map<str, str>) -> Vec<Parsed> {
+    let out: Vec<Parsed> = []
+    for m in list {
+        let decls: Vec<ast.Decl> = []
+        let visibility: Vec<ast.Visibility> = []
+        for i in 0..m.tree.program.decls.len() {
+            let names: Vec<ast.Ident> = []
+            let whole = false
+            match m.tree.program.decls[i] {
+                .Type(_) => whole = true
+                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { names.push(d.name.clone()) } }
+                .Machine(d) => {
+                    if d.inline_effect is .Some(e) { names.push(e.name.clone()) }
+                    names.push(d.name.clone())
+                }
+                _ => names.push(m.tree.program.decls[i].name())
+            }
+            for name in names { marks.insert("${name.name}@${m.id}", renamed(m, name.name)) }
+            if m.entry || whole {
+                decls.push(m.tree.program.decls[i].clone())
+                visibility.push(m.tree.visibility[i])
+            } else {
+                for name in names {
+                    decls.push(.ErrorSet(ast.ErrorSetDecl { name: name.clone(), members: [], grouped: false, span: name.span }))
+                    visibility.push(m.tree.visibility[i])
+                }
+            }
+        }
+        let tree = ast.Module { imports: m.tree.imports.clone(), program: ast.Program { decls: move decls }, visibility: move visibility }
+        out.push(Parsed { id: m.id.clone(), tree: move tree, imports: m.imports.clone(), entry: false, builtin: false })
+    }
+    out
+}
+
+/// A walk over the entry's declarations, linked with every name suffixed.
+struct Seeker {
+    text: str
+    marks: Map<str, str>
+    out: Vec<Reference>
+}
+
+fn Seeker.name(mut s: Seeker, name: str, span: core.Span) { if s.marks.lookup(name) is .Some(linked) { s.out.push(Reference { span, linked: move linked }) } }
+
+fn Seeker.ident(mut s: Seeker, id: ast.Ident) { s.name(id.name, id.span) }
+
+/// A variable: the linker has replaced a path `q.f` with one, so the name is the path's last part.
+fn Seeker.variable(mut s: Seeker, name: str, span: core.Span) {
+    if !s.marks.contains(name) { return }
+    let start = span.end.to_u64()
+    while start > span.start.to_u64() && is_word_byte(s.text.byte(start - 1)) { start -= 1 }
+    s.name(name, core.Span { start: start.to_u32(), end: span.end })
+}
+
+/// Identifiers are ASCII.
+fn is_word_byte(b: u8) -> bool { b == '_' || (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') }
+
+fn Seeker.decl(mut s: Seeker, d: ast.Decl) {
+    match d {
+        .Fn(x) => {
+            s.params(x.params)
+            s.opt_ty(x.ret)
+            s.requirements(x.reqs)
+            s.stmts(x.body.stmts)
+        }
+        .Impl(x) => s.impl_decl(x)
+        .Effect(x) => s.effect_decl(x)
+        .Error(x) => s.params(x.fields)
+        .ErrorSet(x) => for m in x.members { s.ident(m.name) }
+        .Type(x) => match x.body {
+            .Alias(t) => s.ty(t)
+            .Union(alternatives) => for a in alternatives {
+                match a {
+                    .Ctor { fields, .. } => for f in fields { s.ty(f.ty) }
+                    .Spread(t) => s.ty(t)
+                }
+            }
+        }
+        .Machine(x) => {
+            if x.inline_effect is .Some(e) { s.effect_decl(e) }
+            s.ident(x.effect)
+            s.params(x.params)
+            s.requirements(x.reqs)
+            match x.state {
+                .Cases(cases) => for c in cases { s.params(c.fields) }
+                .Type(t) => s.ty(t)
+            }
+            s.stmts(x.init)
+            s.expr(x.initial)
+            for c in x.clauses {
+                s.pattern(c.state)
+                for p in c.patterns { s.pattern(p) }
+                s.expr(c.body)
+            }
+        }
+    }
+}
+
+fn Seeker.effect_decl(mut s: Seeker, d: ast.EffectDecl) {
+    for c in d.cases {
+        for p in c.params { s.ty(p.ty) }
+        s.opt_ty(c.answer)
+    }
+    for i in d.includes {
+        s.ident(i.name)
+        s.types(i.args)
+    }
+}
+
+fn Seeker.impl_decl(mut s: Seeker, d: ast.ImplDecl) {
+    s.ident(d.effect)
+    s.types(d.effect_args)
+    s.params(d.params)
+    s.requirements(d.reqs)
+    for spread in d.spreads { s.ident(spread) }
+    s.stmts(d.init)
+    for c in d.clauses {
+        for p in c.patterns { s.pattern(p) }
+        s.expr(c.body)
+    }
+    if d.completion is .Some(c) {
+        s.pattern(c.pattern)
+        s.expr(c.body)
+    }
+}
+
+fn Seeker.params(mut s: Seeker, params: Vec<ast.Param>) { for p in params { s.opt_ty(p.ty) } }
+
+fn Seeker.requirements(mut s: Seeker, reqs: Option<ast.Requires>) {
+    if reqs is .Some(q) {
+        if q.effects is .Some(effects) { for e in effects { s.ident(e) } }
+        for args in q.args { s.types(args) }
+    }
+}
+
+fn Seeker.types(mut s: Seeker, items: Vec<ast.Type>) { for t in items { s.ty(t) } }
+
+fn Seeker.opt_ty(mut s: Seeker, t: Option<ast.Type>) { if t is .Some(x) { s.ty(x) } }
+
+fn Seeker.ty(mut s: Seeker, t: ast.Type) {
+    match t.kind {
+        .Name { name, args } => {
+            s.types(args)
+            s.ident(name)
+        }
+        .Tuple(items) => s.types(items)
+        .Union(items) => s.types(items)
+        .Hole => {}
+        .Record { fields, .. } => for f in fields { s.ty(f.ty) }
+        .Fn { params, ret, reqs } => {
+            s.types(params)
+            if ret is .Some(b) { s.ty(b.view()) }
+            s.requirements(reqs)
+        }
+        .Spread(name) => s.ident(name)
+        .Full { payload, .. } => s.ty(payload.view())
+    }
+}
+
+/// Rust's observer does not hear of the errors and effects patterns name.
+fn Seeker.pattern(mut s: Seeker, p: ast.Pattern) {
+    match p.kind {
+        .Wild | .Bind(_) | .Lit(_) | .Range { .. } => {}
+        .Tuple(items) => for x in items { s.pattern(x) }
+        .Or(items) => for x in items { s.pattern(x) }
+        .Ctor { name, args } => {
+            s.ident(name)
+            for x in args { s.pattern(x) }
+        }
+        .Request { effect, args, .. } => {
+            s.ident(effect)
+            for x in args { s.pattern(x) }
+        }
+        .Alias { pattern, .. } => s.pattern(pattern.view())
+        .Record { fields, .. } => for f in fields { if f.pattern is .Some(x) { s.pattern(x) } }
+    }
+}
+
+fn Seeker.stmts(mut s: Seeker, stmts: Vec<ast.Stmt>) {
+    for x in stmts {
+        match x.kind {
+            .Let { ty, init, .. } => {
+                s.opt_ty(ty)
+                s.expr(init)
+            }
+            .Assign { value, .. } => s.expr(value)
+            .Expr(e) => s.expr(e)
+            .LetPattern { pattern, init } => {
+                s.expr(init)
+                s.pattern(pattern)
+            }
+            .SetField { path, value, .. } => {
+                for selector in path { if selector is .Index { index, .. } { s.expr(index) } }
+                s.expr(value)
+            }
+        }
+    }
+}
+
+fn Seeker.exprs(mut s: Seeker, items: Vec<ast.Expr>) { for e in items { s.expr(e) } }
+
+fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
+    match e.kind {
+        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Evidence(_) | .Continue => {}
+        .Var(name) => s.variable(name, e.span)
+        .TypePath(t, _) => s.ty(t.view())
+        .Incoming { effect, .. } => s.ident(effect)
+        .Member { object, .. } => s.expr(object.view())
+        .OptionalMember { object, .. } => s.expr(object.view())
+        .Interp(parts) => for part in parts { if part is .Expr(x) { s.expr(x) } }
+        .List(items) => s.exprs(items)
+        .Tuple(items) => s.exprs(items)
+        .Provision(items) => s.exprs(items)
+        .Block(b) => s.stmts(b.stmts)
+        .Capture(b) => s.stmts(b.stmts)
+        .Lambda(l) => {
+            s.params(l.view().params)
+            s.opt_ty(l.view().ret)
+            s.requirements(l.view().reqs)
+            s.stmts(l.view().body.stmts)
+        }
+        .If(i) => s.conditional(i.view())
+        .Negate(x) => s.expr(x.view())
+        .Request(x, _) => s.expr(x.view())
+        .Propagate { operand, .. } => s.expr(operand.view())
+        .Forward { operand, .. } => s.expr(operand.view())
+        .Absent { operand, .. } => s.expr(operand.view())
+        .Binary { left, right, .. } => {
+            s.expr(left.view())
+            s.expr(right.view())
+        }
+        .CausedBy { error, cause, .. } => {
+            s.expr(error.view())
+            s.expr(cause.view())
+        }
+        .Call { callee, args, .. } => {
+            s.expr(callee.view())
+            for a in args { if a is .Expr(x) { s.expr(x) } }
+        }
+        .Index { object, index, .. } => {
+            s.expr(object.view())
+            s.expr(index.view())
+        }
+        .With(w) => {
+            s.expr(w.view().implementation)
+            s.expr(w.view().body)
+        }
+        .Impl(d) => s.impl_decl(d.view())
+        .Match(m) => {
+            s.expr(m.view().scrutinee)
+            for a in m.view().arms {
+                s.pattern(a.pattern)
+                if a.guard is .Some(g) { s.expr(g) }
+                s.expr(a.body)
+            }
+        }
+        .Record(entries) => for entry in entries {
+            match entry {
+                .Field { value, .. } => s.expr(value)
+                .Spread(value) => s.expr(value)
+            }
+        }
+        .Coalesce { value, fallback, .. } => {
+            s.expr(value.view())
+            s.expr(fallback.view())
+        }
+        .Loop(l) => {
+            match l.view().kind {
+                .Loop => {}
+                .While(c) => s.expr(c)
+                .For { binder, items, .. } => {
+                    s.expr(items)
+                    s.pattern(binder)
+                }
+            }
+            s.stmts(l.view().body.stmts)
+        }
+        .Break(v) => if v is .Some(x) { s.expr(x.view()) }
+        .Return(v) => if v is .Some(x) { s.expr(x.view()) }
+    }
+}
+
+fn Seeker.conditional(mut s: Seeker, i: ast.If) {
+    s.expr(i.cond)
+    s.stmts(i.then.stmts)
+    if i.otherwise is .Some(other) {
+        match other {
+            .Block(b) => s.stmts(b.stmts)
+            .If(x) => s.conditional(x.view())
         }
     }
 }
