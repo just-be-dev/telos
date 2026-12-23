@@ -1,0 +1,449 @@
+/// Runs of checked programs and of their artifacts (telos/tests: artifacts, tail_calls, callable_soundness
+/// and contextual).
+namespace embed
+
+fn compiled(text: str) -> ir.CheckedProgram fails { check.LoadError, core.SourceTooLarge } {
+    let l = check.load(core.Source.new("t", text.clone())?, .RequireVerified)?
+    check.compile(l.program, l.report)
+}
+
+fn artifact_of(text: str) -> Vec<u8> fails { check.LoadError, core.SourceTooLarge, ir.EncodeError } { ir.encode(compiled(text)?)? }
+
+/// Every request and the end of a run of `entry` with every effect granted, at most eight requests
+/// answered with `()`.
+fn trace(p: Program, entry: str) -> str {
+    let made = try p.start(entry, [], p.effects(), no_limits())
+    match move made {
+        .Err(e) => e.message()
+        .Ok(x) => {
+            let out: str = ""
+            for _ in 0..8 {
+                let at = next(mut x)
+                out.push("$at ${waiting(x)}; ")
+                if !at.starts_with("suspended") { break }
+                out.push("${answered(mut x, x.outstanding()[0].token.index, .Unit)}; ")
+            }
+            out
+        }
+    }
+}
+
+// The program behind Rust's pinned artifact (telos/tests/fixtures/v4.telos) without its two functions on
+// fixed-width integers. It touches each part of the format.
+const EVERY_PART: str = """
+error NotFound(key: String)
+type Shape =
+    | Circle(Int)
+    | Square(Int)
+effect Ask =
+    | Question -> Int
+effect Tally =
+    | Add(n: Int) -> Int
+machine tally() for Tally {
+    state = Int
+    initial 0
+    n, Add(k) => (n + k, n + k)
+}
+fn area(side: Int) -> Int {
+    match Square(side) {
+        Circle(r) => 3 * r * r
+        Square(w) => w * w
+    }
+}
+fn find(key: String) -> Result<Int, NotFound> { key == "a" ? Ok(1) ?? Err(NotFound(key)) }
+fn count(key: String) -> Int {
+    match ({ find(key)! + 1 }) {
+        Ok(n) => n
+        Err(NotFound(_)) => 0
+    }
+}
+fn discard(enabled: Bool) -> Unit { 1 ?> enabled }
+fn total(xs: List<Int>) -> Int {
+    mut sum = 0
+    for x in xs { sum = sum + x }
+    sum
+}
+fn person() -> { name: String, age: Int } { { name: "Ada", age: 36 } }
+fn main() -> Int requires Ask {
+    let n = Ask.Question
+    let counted = Tally.Add(n) given tally()
+    let ranged = total([1, 2, 3]) + area(counted) - 6 - counted * counted
+    ranged + n * n + 0 * person().age
+}
+"""
+
+test "an artifact runs as its source and re-encodes identically" {
+    let texts: Vec<str> = [EVERY_PART, FORK, SELECT, CLEANUP, FAIL_FAST.replace("WAITS", "Net.Get"), VALUES, DATA, DECLARED, GENERIC_EFFECT, GENERIC_IMPL, FULL_ROWS, ROW_VARIABLES, POLYMORPHIC, PACKED]
+    let ours = texts.len()
+    provide { std.sys.Host } {
+        for e in std.sys.Fs.list("../examples")? {
+            if !e.name.ends_with(".telos") { continue }
+            let text = std.sys.Fs.read_text("../examples/${e.name}")?
+            // Imports need a module host.
+            if !"\n$text".contains("\nimport ") { texts.push(text) }
+        }
+    }
+    assert texts.len() >= ours + 4
+    for text in texts {
+        let checked = compiled(text)?
+        let bytes = ir.encode(checked)?
+        let decoded = ir.decode(bytes)?
+        assert decoded == checked
+        assert ir.encode(decoded)? == bytes
+        let source = Program.from_checked(checked)?
+        let artifact = Program.load(bytes)?
+        assert artifact.entries() == source.entries() && source.entries().len() > 0
+        assert artifact.effects() == source.effects()
+        for entry in source.entries() {
+            let a = artifact.signature(entry)?
+            let b = source.signature(entry)?
+            assert a.params == b.params && a.requirements == b.requirements
+            if b.params.is_empty() { assert trace(artifact, entry) == trace(source, entry) }
+        }
+    }
+}
+
+test "an artifact with every part of the format runs" {
+    let p = Program.load(artifact_of(EVERY_PART)?)?
+    for enabled in [true, false] { assert refusal(p, "discard", .Bool(enabled)) == "()" }
+    assert refusal(p, "area", HostValue.int(3)) == "9"
+    assert refusal(p, "count", HostValue.string("a")) == "2"
+    assert refusal(p, "count", HostValue.string("b")) == "0"
+    let x = p.start("main", [], ["Ask"], no_limits())?
+    assert next(mut x) == "suspended 0 Ask.Question @0"
+    assert answered(mut x, 0, HostValue.int(4)) == "ok"
+    assert next(mut x) == "done 16"
+}
+
+test "entries are the program's functions and not the prelude's" {
+    let cases: Vec<(str, str)> = [
+        // The prelude's `reversed` is linked (and callable from Telos), not an entry.
+        ("fn main() -> Int { 1 }", "main")
+        ("fn main() -> Int {\n    mut n = 0\n    for d in reversed([1, 2]) { n = n * 10 + d }\n    n\n}", "main")
+        // A program's own `reversed` is an entry, from source and from an artifact.
+        ("fn reversed(xs: List<Int>) -> Int { 0 }\nfn main() -> Int { reversed([]) }", "main reversed")
+        ("type Reversed = | Rev(Int)\nfn reversed(n: Int) -> Reversed { Rev(n) }\nfn main() -> Int { 1 }", "main reversed")
+    ]
+    for (text, expected) in cases {
+        let source = program(text)?.entries()
+        let artifact = Program.load(artifact_of(text)?)?.entries()
+        let r = report(text)?
+        let reported: Vec<str> = []
+        for t in r.types { if r.signatures.get(t.name)?.kind == check.DeclKind.Function { reported.push(t.name.clone()) } }
+        source.sort()
+        artifact.sort()
+        assert std.text.join(source, " ") == expected
+        assert std.text.join(artifact, " ") == expected
+        assert std.text.join(reported, " ") == expected
+    }
+}
+
+fn load_refusal(bytes: [u8]) -> str { match (try Program.load(bytes)) { .Ok(_) => "loads", .Err(.Artifact(text)) => text.clone(), .Err(e) => "not an artifact error: ${e.message()}" } }
+
+test "foreign, damaged and oversized artifacts are refused" {
+    let bytes = artifact_of("fn add(a: Int, b: Int) -> Int { a + b }")?
+    assert Program.load(bytes)?.call("add", [HostValue.int(40), HostValue.int(2)])?.display() == "42"
+    assert load_refusal(b"fn main() { 1 }") == ir.ArtifactError.NotAnArtifact.message()
+    assert load_refusal(bytes[..5]) == ir.ArtifactError.Truncated.message()
+    assert load_refusal(bytes[..30]) == ir.ArtifactError.Truncated.message()
+    let version = bytes.clone()
+    version[8] = 1
+    assert load_refusal(version) == ir.ArtifactError.Version { found: 1, supported: ir.FORMAT_VERSION }.message()
+    for i in ir.HEADER_LEN..bytes.len() {
+        let damaged = bytes.clone()
+        damaged[i] ^= 0x40
+        assert load_refusal(damaged) == ir.ArtifactError.Checksum.message()
+    }
+    assert (try ir.decode_with(bytes, ir.Limits { max_bytes: 64 })).err() is .Some(.TooLarge { limit: 64, .. })
+}
+
+test "deep programs are bounded by the depth limit" {
+    let text: str = "1"
+    for _ in 0..40 { text = "1 + ($text)" }
+    let bytes = artifact_of("fn deep() -> Int { $text }")?
+    assert Program.load(bytes)?.call("deep", [])?.display() == "41"
+    assert (try ir.decode_with(bytes, ir.Limits { max_depth: 8 })).err() is .Some(.TooDeep(8))
+}
+
+test "only programs that would load compile" {
+    rejected("fn main() -> Int { missing }", "error[unknown-name]")
+    rejected("fn main( {", "error[syntax]")
+}
+
+test "the host contract holds for an artifact" {
+    let p = Program.load(artifact_of("effect Ask =\n    | Question -> Int\n\nfn ask() -> Int { Ask.Question }\n")?)?
+    let called = try p.call("ask", [])
+    assert called is .Err(.Host(_))
+    let ungranted = try p.start("ask", [], [], no_limits())
+    assert ungranted is .Err(.Host(_))
+    let unknown = try p.start("ask", [], ["Nope"], no_limits())
+    assert unknown is .Err(.Host(_))
+    let x = p.start("ask", [], ["Ask"], no_limits())?
+    assert next(mut x) == "suspended 0 Ask.Question @0"
+    // Answers are checked against the declared types, as from source.
+    let wrong = try x.complete(x.token(0), HostValue.string("x"))
+    assert wrong is .Err(.Host(_))
+}
+
+fn within(text: str, limits: Limits) -> str fails { LoadError, CallError } {
+    let x = program(text)?.start("main", [], [], limits)?
+    next(mut x)
+}
+
+test "tail calls run in bounded frames" {
+    let optional = """
+        fn down(n: Int) -> Int { n == 0 ? { 7 } ?? { down(n - 1) } }
+        fn maybe(n: Int) -> Int? { n < 0 ? { None } ?? { down(n) } }
+        fn main() { (maybe(10000), maybe(-1)) }
+        """
+    assert within(optional, Limits { max_frames: 16, max_scopes: 0, max_list_items: 0 })? == "done (Some(7), None)"
+    let captured = """
+        fn apply(f: fn() -> Int) -> Int { f() }
+        fn walk(n: Int) -> Int { n == 0 ? { 42 } ?? { apply(fn { walk(n - 1) }) } }
+        fn main() { walk(10000) }
+        """
+    assert within(captured, Limits { max_frames: 16, max_scopes: 256, max_list_items: 0 })? == "done 42"
+}
+
+test "tail recursion inside one handler keeps both resumptions" {
+    // §3.1 bounds the recursive calls. Each fresh continuation must still return to its own pending
+    // addition (§12.4).
+    let text = """
+        effect Choose = Value -> Int
+        impl add_one() for Choose {
+            Value, k => {
+                let answer = k(10)
+                answer + 1
+            }
+        }
+        fn down(n: Int) -> Int requires Choose { n == 0 ? { Choose.Value + Choose.Value } ?? { down(n - 1) } }
+        fn main() -> Int { down(10000) given add_one }
+        """
+    assert within(text, Limits { max_frames: 32, max_scopes: 0, max_list_items: 0 })? == "done 22"
+}
+
+// §6.4.1: each alternative can be capture-free *itself* and still differ in how often it calls a parameter or
+// what its result keeps. Indexing a list makes the individual callable's contract unknown to the capture
+// analysis.
+test "a join must justify the contract on every path" {
+    let bindings: Vec<(str, bool)> = [
+        ("mut run = first\nrun = second", false)
+        ("let run = false ? { first } ?? { [second][0] }", false)
+        ("let run = true ? { [second][0] } ?? { first }", false)
+        ("mut run = first\nrun = first", true)
+        ("let run = true ? { first } ?? { first }", true)
+        ("let run = select()", true)
+    ]
+    for (binding, safe) in bindings {
+        let affine = """
+            effect Choose = Value -> Int
+            fn first(f) { f() }
+            fn second(f) { f() + f() }
+            fn select() {
+                let pick = false ? { return first } ?? { first }
+                return pick
+            }
+            impl handler() for Choose {
+                Value, k => {
+                    $binding
+                    run(fn { k(10) })
+                }
+            }
+            fn main() -> Int { Choose.Value given handler }
+            """
+        if safe { assert run(affine) == "10" } else { rejected(affine, "error[${check.AFFINE}]") }
+        let capture = """
+            effect Read<T> = Get -> T
+            impl number() for Read<Int> { Get => 42 }
+            fn first(f) { fn { 0 } }
+            fn second(f) { f }
+            fn select() {
+                let pick = false ? { return first } ?? { first }
+                return pick
+            }
+            fn main() -> Int {
+                $binding
+                let result = run(fn { reader.Get }) given number() as reader
+                result()
+            }
+            """
+        if safe { assert run(capture) == "0" } else { rejected(capture, "error[${check.CAPTURE}]") }
+    }
+}
+
+test "a captured cell can change between closure creation and use" {
+    // A snapshot still runs once. Reading the cell later can run twice (§7).
+    let text = """
+        effect Choose = Value -> Int
+        fn once(f) { f() }
+        fn twice(f) { f() + f() }
+        impl handler() for Choose {
+            Value, k => {
+                mut run = once
+                let snapshot = run
+                let later = fn { CALLEE(fn { k(10) }) }
+                run = twice
+                later()
+            }
+        }
+        fn main() -> Int { Choose.Value given handler }
+        """
+    assert run(text.replace("CALLEE", "snapshot")) == "10"
+    rejected(text.replace("CALLEE", "run"), "error[${check.AFFINE}]")
+}
+
+test "completion preserves stored requirements and constructor context" {
+    // §5.6.1, §8.3.2: each spelling constructs the same value. Evidence comes from the site of invocation,
+    // even with a nearer Read<String>.
+    let text = """
+        effect Read<T> = Get -> T
+        impl number(n: Int) for Read<Int> { Get => n }
+        impl text() for Read<String> { Get => "hello" }
+        error Bad
+        type Other = | Missing(fn() -> Int requires Read<Int>)
+        fn make() -> Result<(fn() -> Int requires Read<Int>)?, Bad> requires {} {
+            let work = fn -> Int requires Read<Int> { Read.Get + 1 }
+            TAIL
+        }
+        fn main() -> (Int, Int) requires {} {
+            match make() {
+                Ok(Some(f)) => (CALL, f() given number(8))
+                _ => (0, 0)
+            }
+        }
+        """
+    let supplied = text.replace("CALL", "(f() given text()) given number(41)")
+    let tails: Vec<str> = ["work", "Some(work)", "Ok(Some(work))", ".Ok(.Some(work))"]
+    for tail in tails {
+        assert run(supplied.replace("TAIL", tail)) == "(42, 9)"
+        rejected(text.replace("CALL", "f() given text()").replace("TAIL", tail), "error[${check.REQUIREMENTS}]")
+    }
+    // No insertion inside an existing Ok and no fallback to the wrong family.
+    let wrong: Vec<str> = ["Ok(work)", ".Ok(work)"]
+    for tail in wrong { rejected(supplied.replace("TAIL", tail), "error[${check.TYPE_MISMATCH}]") }
+    rejected(supplied.replace("TAIL", ".Ok(.Missing(work))"), "error[${check.UNKNOWN_NAME}]")
+}
+
+test "constructors are looked up in the expected type" {
+    assert run("""
+        type Weight = | Medium | Bold
+        type Size = | Small | Medium
+        type Action = | Resize(Size) | Reset
+        fn initial() -> Action { .Resize(.Medium) }
+        fn label(a: Action) -> Int {
+            match a {
+                .Resize(.Medium) => 42
+                .Resize(.Small) => 0
+                .Reset => 1
+            }
+        }
+        fn style(s: { weight: Weight, size: Size }) -> Bool { s.weight == .Medium && .Medium == s.size }
+        fn main() {
+            mut size: Size = .Small
+            size = .Medium
+            (label(initial()), style({weight: .Medium, size: .Medium}), size == .Medium)
+        }
+        """) == "(42, true, true)"
+    assert run("""
+        type Event<T> = | Received(T) | Closed
+        fn events(xs: List<Int>) -> List<Event<Int>> { xs |> List.map(.Received) }
+        fn main() { events([1,2]) }
+        """) == "[Received(1), Received(2)]"
+    assert run("""
+        effect Console = | Print(message: String) -> Unit
+        fn greeting() -> Effect<Console> { .Print("hello") }
+        fn main() { match greeting() { Console.Print(s) => s } }
+        """) == "\"hello\""
+    assert run("""
+        type State = | Ready | Busy
+        fn states() -> List<State> { [.Ready, .Busy] }
+        fn pick(b: Bool) -> State { b ? .Ready ?? .Busy }
+        fn main() {
+            let x: State? = .Some(.Ready)
+            match x {
+                .Some(state) => state == pick(true) && states() == [.Ready, .Busy]
+                .None => false
+            }
+        }
+        """) == "true"
+    assert run("""
+        type Mouse = | Click(Int)
+        type Event = | ..Mouse | Quit
+        type Input = Event
+        fn read(e: Event) -> Int {
+            match e {
+                .Click(x) => x
+                .Quit => 0
+            }
+        }
+        fn main() {
+            let item: Input = true ? .Click(42) ?? .Quit
+            read(item)
+        }
+        """) == "42"
+    assert run("""
+        error Missing
+        type State = | Ready
+        fn pick() -> Result<State, Missing> { return .Ok(.Ready) }
+        fn main() {
+            match pick() {
+                .Ok(.Ready) => 42
+                .Err(_) => 0
+            }
+        }
+        """) == "42"
+}
+
+test "a list callback sees the whole record before spreads are checked" {
+    assert run("""
+        type Issue = { id: Int, open: Bool, title: String }
+        fn close(xs: List<Issue>) -> List<Issue> { List.map(xs) fn(i) { i.id == 1 ? { ..i, open: false } ?? i } }
+        fn main() {
+            let xs = close([{ id: 1, open: true, title: "A" }, { id: 2, open: true, title: "B" }])
+            (xs[0].open, xs[0].title, xs[1].open)
+        }
+        """) == "(false, \"A\", true)"
+}
+
+test "a constructor without an expected type is refused" {
+    let bodies: Vec<str> = [".Ready", " .Ready == .Ready", "let s: State = .Missing\n s", "let s: State = .Ready(1)\n s"]
+    for body in bodies { assert rejection("type State = | Ready\nfn main() { $body }") != "" }
+    // The ambient effect is no such type.
+    assert rejection("effect Log = | Write(n: Int) -> Unit\nfn main() -> Unit requires Log { .Write(1) }") != ""
+}
+
+const VIEW: str = """
+type Msg = | Select(Int) | ShowOpen(Bool) | Dismiss
+type Other = | Refresh
+effect View<M> = | Send(message: M) -> Unit
+fn click<M>(m: M) -> Unit requires View<M> { View.Send(m) }
+fn toggle<M>(f: fn(Bool) -> M) -> Unit requires View<M> { click(f(true)) }
+fn key<M>(f: fn(String) -> M?) -> Unit requires View<M> {
+    match f("Escape") {
+        Some(m) => click(m)
+        None => ()
+    }
+}
+"""
+
+test "a direct requirement gives a message its type, and never guesses" {
+    assert rejection("""
+        $VIEW
+        fn draw() -> Unit requires View<Msg> {
+            click(.Select(1))
+            toggle(.ShowOpen)
+            key fn(k) { .Dismiss ?> k == "Escape" }
+        }
+        fn main() { () }
+        """) == ""
+    let draws: Vec<str> = [
+        "fn draw() -> Unit requires { View<Msg>, View<Other> } { click(.Select(1)) }"
+        "fn draw() -> Unit requires View<Msg> { click(.Refresh) }"
+        "fn draw() -> Unit requires View<Msg> { click(.Select(true)) }"
+        "fn draw() -> Unit requires View<Msg> { let x = .Dismiss\n click(x) }"
+    ]
+    for draw in draws {
+        let shown = rejection("$VIEW\n$draw")
+        assert shown != "" && !shown.contains("syntax")
+    }
+}

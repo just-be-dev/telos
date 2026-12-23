@@ -1,0 +1,176 @@
+/// Host values against the types a program declares (telos/tests/data_values.rs and declared_types.rs, and
+/// what embed_tests.blood leaves of telos-embed's value.rs and program.rs).
+namespace embed
+
+fn variant(union: str, tag: str, move fields: Vec<HostValue>) -> HostValue { HostValue.Variant { family: .Named(union.clone()), tag: tag.clone(), fields: move fields } }
+
+/// `v` as text; a variant of a union with the union that declares it.
+fn told(v: HostValue) -> str { if v is .Variant { family: .Named(name), .. } { "$name.${v.display()}" } else { v.display() } }
+
+fn told_by(p: Program, entry: str, v: HostValue) -> str { match (try p.call(entry, [v.clone()])) { .Ok(r) => told(r), .Err(.Host(d)) => d.message, .Err(.Failed(d)) => "failed: ${d.message}" } }
+
+const DATA: str = """
+type Shape =
+    | Circle(Int)
+    | Square(Int)
+type Mouse =
+    | Click(Int)
+type Input =
+    | ..Mouse
+    | Quit
+fn grow(s: Shape) -> Shape {
+    match s {
+        Circle(r) => Circle(r + 1)
+        Square(w) => Square(w + 1)
+    }
+}
+fn echo(i: Input) -> Input { i }
+fn rename(u: { name: String, age: Int }) -> { name: String, age: Int } { { ..u, name: "Grace" } }
+fn label(u: { name: String, ..R }) -> String { u.name }
+fn first(xs: Option<Int>) -> Int { xs ?? 0 }
+"""
+
+test "union values keep the union that declares them, and records their fields" {
+    let p = program(DATA)?
+    assert told_by(p, "grow", variant("Shape", "Circle", [HostValue.int(2)])) == "Shape.Circle(3)"
+    // A spread-in constructor belongs to the union that declares it (§2.3.3).
+    assert told_by(p, "echo", variant("Mouse", "Click", [HostValue.int(7)])) == "Mouse.Click(7)"
+    assert told_by(p, "echo", variant("Input", "Quit", [])) == "Input.Quit"
+    assert told_by(p, "rename", .Record([("name", HostValue.string("Ada")), ("age", HostValue.int(36))])) == "{ age: 36, name: \"Grace\" }"
+    // An open record parameter accepts extra fields.
+    assert told_by(p, "label", .Record([("name", HostValue.string("Bo")), ("id", HostValue.int(1))])) == "\"Bo\""
+    assert told_by(p, "first", HostValue.none()) == "0"
+    assert told_by(p, "first", HostValue.some(HostValue.int(5))) == "5"
+}
+
+test "ill-shaped host values are refused" {
+    let p = program(DATA)?
+    assert told_by(p, "grow", variant("Shape", "Triangle", [])).contains("No constructor Triangle")
+    assert told_by(p, "grow", variant("Door", "Open", [])).contains("No union named Door")
+    // `Click` is declared by Mouse, not Input.
+    assert told_by(p, "echo", variant("Input", "Click", [HostValue.int(1)])).contains("No constructor Click in Input")
+    assert told_by(p, "rename", .Record([("name", HostValue.string("Ada"))])).contains("Expected field age")
+    assert told_by(p, "rename", .Record([("name", HostValue.string("Ada")), ("age", HostValue.int(1)), ("id", HostValue.int(2))])).contains("Unexpected field id")
+    assert told_by(p, "label", HostValue.int(1)).contains("Expected a record")
+}
+
+test "a hole takes any value, and no Float is infinite" {
+    let p = program("error NotFound(ok: Bool)\nfn id(x) { x }\nfn hole(x: _) { x }\n")?
+    assert told_by(p, "hole", .Unit) == "()"
+    assert told_by(p, "id", HostValue.err(HostValue.error("NotFound", [HostValue.Bool(true)]))) == "Err(NotFound(true))"
+    let ends: Vec<f64> = [std.f64.NAN, std.f64.INFINITY, -std.f64.INFINITY]
+    for x in ends { assert told_by(p, "id", .List([HostValue.Float(x)])).starts_with("A Float must be finite") }
+}
+
+const DECLARED: str = """
+type Point = { x: Int, y: Int }
+type Tree<A> =
+    | Leaf(A)
+    | Node(Tree<A>, Tree<A>)
+type Ints = Tree<Int>
+type Shape =
+    | Circle(Float)
+    | Dot
+type More =
+    | ..Shape
+    | Star(n: Int)
+error NotFound(key: String)
+error Down(code: Int)
+error Busy
+error Fault = NotFound | Down
+effect Ask =
+    | Where -> Option<Point>
+    | Pick -> More
+    | Fetch -> Result<Int, Fault>
+    | Note(text: String)
+fn count(t: Ints) -> Int {
+    match t {
+        Leaf(_) => 1
+        Node(l, r) => count(l) + count(r)
+    }
+}
+fn more(m: More) -> More { m }
+fn settle(r: Result<Int, Fault>) -> Int {
+    match r {
+        Ok(n) => n
+        Err(_) => 0
+    }
+}
+fn near(p: Point?) -> Int { 0 }
+fn survey() -> (Option<Point>, More, Result<Int, Fault>) requires Ask {
+    let at = Ask.Where
+    let pick = Ask.Pick
+    Ask.Note("done")
+    (at, pick, Ask.Fetch)
+}
+"""
+
+fn point(x: i64, y: i64) -> HostValue { HostValue.Record([("x", HostValue.int(x)), ("y", HostValue.int(y))]) }
+fn leaf(move v: HostValue) -> HostValue { variant("Tree", "Leaf", [move v]) }
+fn range(first: i64, last: i64) -> HostValue {
+    match (HostValue.int(first), HostValue.int(last)) { (.Int(a), .Int(b)) => HostValue.Range { first: a.clone(), last: b.clone() }, _ => .Unit }
+}
+
+test "arguments follow aliases, unions and error sets" {
+    let p = program(DECLARED)?
+    assert told_by(p, "count", variant("Tree", "Node", [leaf(HostValue.int(1)), leaf(HostValue.int(2))])) == "2"
+    assert told_by(p, "count", variant("Tree", "Node", [leaf(HostValue.int(1)), leaf(HostValue.string("x"))])) == "Expected Int for argument t of count, got \"x\""
+    // A spread-in constructor keeps its declaring union and is a More.
+    assert told_by(p, "more", variant("Shape", "Dot", [])) == "Shape.Dot"
+    assert told_by(p, "more", variant("Shape", "Circle", [HostValue.int(1)])) == "Expected Float for argument m of more, got 1"
+    assert told_by(p, "more", leaf(HostValue.int(1))) == "Expected More for argument m of more, got Leaf(1) of Tree"
+    // The error set of a Result: its members, with their declared field types.
+    assert told_by(p, "settle", HostValue.err(HostValue.error("Down", [HostValue.int(5)]))) == "0"
+    assert told_by(p, "settle", HostValue.err(HostValue.error("Down", [HostValue.string("5")]))) == "Expected Int for argument r of settle, got \"5\""
+    assert told_by(p, "settle", HostValue.err(HostValue.error("Busy", []))) == "Expected an error of NotFound | Down for argument r of settle, got Busy"
+    // `T?` is Option<T>, checked inside.
+    assert told_by(p, "near", HostValue.some(point(1, 2))) == "0"
+    assert told_by(p, "near", point(1, 2)) == "Expected Option<Point> for argument p of near, got { x: 1, y: 2 }"
+}
+
+/// Answer the `index`th request of `x` with `wrong`, which is refused and leaves it pending, and
+/// then with `right`; the refusal and what comes next.
+fn corrected(mut x: Execution, index: u64, wrong: HostValue, right: HostValue) -> str {
+    let refused = answered(mut x, index, wrong.clone())
+    if x.outstanding().len() != 1 { return "not pending after: $refused" }
+    let accepted = answered(mut x, index, right.clone())
+    "$refused; $accepted; ${next(mut x)}"
+}
+
+test "answers are checked against the declared answer type" {
+    let x = program(DECLARED)?.start("survey", [], ["Ask"], no_limits())?
+    assert next(mut x) == "suspended 0 Ask.Where @0"
+    assert corrected(mut x, 0, point(1, 2), HostValue.some(point(1, 2))) == "Expected Option<Point> for answer to Ask.Where, got { x: 1, y: 2 }; ok; suspended 0 Ask.Pick @1"
+    assert corrected(mut x, 1, HostValue.int(1), variant("More", "Star", [HostValue.int(3)])) == "Expected More for answer to Ask.Pick, got 1; ok; suspended 0 Ask.Note @2"
+    assert corrected(mut x, 2, HostValue.int(1), .Unit) == "Expected Unit for answer to Ask.Note, got 1; ok; suspended 0 Ask.Fetch @3"
+    let missing = HostValue.err(HostValue.error("NotFound", [HostValue.string("k")]))
+    assert corrected(mut x, 3, HostValue.err(HostValue.error("Busy", [])), missing) == "Expected an error of NotFound | Down for answer to Ask.Fetch, got Busy; ok; done (Some({ x: 1, y: 2 }), Star(3), Err(NotFound(\"k\")))"
+}
+
+test "constructors resolve by declaration" {
+    let p = program(DECLARED)?
+    let cases: Vec<(str, str, str)> = [
+        ("", "Some", "Option")
+        ("", "Err", "Result")
+        ("", "Busy", "error")
+        ("", "Star", "More")
+        ("More", "Dot", "Shape")
+        ("Ints", "Leaf", "Tree")
+        ("Shape", "Star", "No constructor Star in Shape")
+        ("", "Nope", "No constructor or error named Nope")
+    ]
+    for (owner, tag, family) in cases { assert family_of(p, if owner == "" { .None } else { .Some(owner.clone()) }, tag) == family }
+}
+
+test "ranges are checked as ranges" {
+    let p = program("effect Pick =\n    | Span -> Range\nfn width(r: Range) -> Int { 0 }\nfn widths(rs: List<Range>) -> Int { 0 }\nfn asked() -> Range requires Pick { Pick.Span }\n")?
+    assert told_by(p, "width", range(3, 1)) == "0"
+    // A list, an Int or a tuple of two bounds is not a range.
+    let wrong: Vec<HostValue> = [HostValue.List([HostValue.int(1), HostValue.int(2)]), HostValue.int(1), HostValue.Tuple([HostValue.int(1), HostValue.int(2)])]
+    for v in wrong { assert told_by(p, "width", v) == "Expected Range for argument r of width, got ${v.display()}" }
+    assert std.text.join([v.display() for v in wrong], "; ") == "[1, 2]; 1; (1, 2)"
+    assert told_by(p, "widths", .List([range(1, 2), HostValue.int(3)])) == "Expected Range for argument rs of widths, got 3"
+    let x = p.start("asked", [], ["Pick"], no_limits())?
+    assert next(mut x) == "suspended 0 Pick.Span @0"
+    assert corrected(mut x, 0, HostValue.int(1), range(-1, 1)) == "Expected Range for answer to Pick.Span, got 1; ok; done ${range(-1, 1).display()}"
+}
