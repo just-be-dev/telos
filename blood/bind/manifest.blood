@@ -1,0 +1,124 @@
+/// The output directory's manifest: the files `telos bind` wrote there, and from what (port of telos-bindgen/src/output.rs;
+/// docs/telos-bind.md, "The output directory").
+namespace bindgen
+
+/// The manifest's file name in the output directory.
+pub const MANIFEST: str = "telos-bind.json"
+
+const MANIFEST_FORMAT: str = "telos.bind-manifest"
+const MANIFEST_VERSION: u64 = 1
+
+fn json_field(key: str, move value: contract.Json) -> contract.JsonField { contract.JsonField { key: key.clone(), value: move value } }
+
+/// The manifest's text for `bindings`, generated from `c`: indented JSON with a final newline.
+fn manifest_text(target: Target, c: Contract, options: Options, bindings: Bindings) -> str {
+    let settings: Vec<contract.JsonField> = [json_field(s.key, .Str(s.value.clone())) for s in options.settings]
+    let entries: Vec<str> = [e.name.clone() for e in c.entries]
+    let files: Vec<contract.Json> = []
+    for i in by_path(bindings.files) {
+        let f = bindings.files[i]
+        files.push(.Object([json_field("path", .Str(f.path.clone())), json_field("digest", .Str(digest(f.contents)))]))
+    }
+    let out: str = ""
+    push_pretty(mut out, .Object([
+        json_field("manifest", .Str(MANIFEST_FORMAT.clone()))
+        json_field("version", .Uint(MANIFEST_VERSION))
+        json_field("target", .Str(target.name()))
+        json_field("module", .Str(c.module.clone()))
+        json_field("entries", contract.json_strings(entries))
+        json_field("options", .Object(settings))
+        json_field("contract", .Object([json_field("version", .Uint(contract.VERSION)), json_field("fingerprint", .Str(c.fingerprint.clone()))]))
+        json_field("compatibility", .Object([json_field("implementation", .Str(c.implementation.clone())), json_field("std", .Str(c.std.clone()))]))
+        json_field("files", .Array(files))
+    ]), 0)
+    "$out\n"
+}
+
+/// The order of `files` by path.
+fn by_path(files: Vec<GeneratedFile>) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..files.len() { order.push(i) }
+    order.sort_by { a, b => std.Ord.cmp(files[a].path, files[b].path) }
+    order
+}
+
+/// `j` indented by two spaces, each item on its own line.
+fn push_pretty(mut out: str, j: contract.Json, depth: u64) {
+    match j {
+        .Array(items) if !items.is_empty() => {
+            for i in 0..items.len() {
+                out.push(if i == 0 { "[" } else { "," })
+                contract.indent(mut out, depth + 1)
+                push_pretty(mut out, items[i], depth + 1)
+            }
+            contract.indent(mut out, depth)
+            out.push("]")
+        }
+        .Object(fields) if !fields.is_empty() => {
+            for i in 0..fields.len() {
+                out.push(if i == 0 { "{" } else { "," })
+                contract.indent(mut out, depth + 1)
+                contract.write_string(mut out, fields[i].key)
+                out.push(": ")
+                push_pretty(mut out, fields[i].value, depth + 1)
+            }
+            contract.indent(mut out, depth)
+            out.push("}")
+        }
+        _ => j.write(mut out, depth)
+    }
+}
+
+/// A file a manifest lists, and the digest of what was written.
+struct Owned {
+    path: str
+    digest: str
+}
+
+/// The files a manifest `telos bind` wrote lists, sorted by path. `.None` for anything else: another format or version, a
+/// field missing, repeated or of another type, or a path outside the directory. Nothing such a file lists is trusted.
+fn owned_files(bytes: [u8]) -> Option<Vec<Owned>> {
+    let text = try std.text.from_utf8_slice(bytes)
+    let .Ok(t) = text else { return .None }
+    let parsed = try std.json.Value.parse(t)
+    let .Ok(v) = parsed else { return .None }
+    if text_member(v, "manifest") != .Some(MANIFEST_FORMAT.clone()) { return .None }
+    if member(v, "version") is .Some(n) { if n.as_u64() != .Some(MANIFEST_VERSION) { return .None } } else { return .None }
+    if text_member(v, "target").is_none() || text_member(v, "module").is_none() { return .None }
+    if !(member(v, "entries") is .Some(e) && all_texts(e)) { return .None }
+    let .Some(options) = member(v, "options") else { return .None }
+    let .Object { values, .. } = options else { return .None }
+    for i in 0..values.len() { if !values[i].is_str() { return .None } }
+    if !(member(v, "contract") is .Some(c) && member(c, "version") is .Some(n) && n.as_u64().is_some() && text_member(c, "fingerprint").is_some()) { return .None }
+    if !(member(v, "compatibility") is .Some(m) && text_member(m, "implementation").is_some() && text_member(m, "std").is_some()) { return .None }
+    let out: Vec<Owned> = []
+    let .Some(files) = member(v, "files") else { return .None }
+    let .List(items) = files else { return .None }
+    for i in 0..items.len() {
+        let .Some(path) = text_member(items[i], "path") else { return .None }
+        let .Some(d) = text_member(items[i], "digest") else { return .None }
+        if path == MANIFEST || bad_path(path).is_some() { return .None }
+        out.retain { o => o.path != path }
+        out.push(Owned { path: path.clone(), digest: d.clone() })
+    }
+    out.sort_by { a, b => std.Ord.cmp(a.path, b.path) }
+    .Some(out)
+}
+
+/// The value of `key` in the object `v`, unless the key is missing or repeated.
+fn member(v: std.json.Value, key: str) -> Option<view std.json.Value> {
+    if v is .Object { keys, .. } {
+        let count: u64 = 0
+        for i in 0..keys.len() { if keys[i] == key { count += 1 } }
+        if count == 1 { return v.get_view(key) }
+    }
+    .None
+}
+
+fn text_member(v: std.json.Value, key: str) -> Option<str> { if member(v, key) is .Some(s) { s.as_str() } else { .None } }
+
+fn all_texts(v: std.json.Value) -> bool {
+    let .List(items) = v else { return false }
+    for i in 0..items.len() { if !items[i].is_str() { return false } }
+    true
+}
