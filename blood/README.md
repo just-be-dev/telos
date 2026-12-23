@@ -12,7 +12,7 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `modules/`, `cli/load.blood` | telos-modules, the module host and `check` of telos-cli | done (`NOTES-modules.md`) |
 | `check/` | telos-check | done |
 | `lsp/`, `cli/lsp.blood` | telos-lsp, with the Rust crates lsp-server and lsp-types | done (`differences/lsp.md`; `tools/parity_lsp.py`) |
-| `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done |
+| `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done; new: `--host`, which hosts can run each entry (`differences/inspect.md`) |
 | `cli/compile.blood`, `cli/source.blood` | `telos compile`; running a source | done |
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`blood build telos.fmt.main -o out/fmt`, `tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples | done ([journal/README.md](journal/README.md)) |

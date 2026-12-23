@@ -1,14 +1,16 @@
-/// `telos.inspect.main [--entry NAME]... FILE`: the host contract of a program as JSON (port of
-/// crates/telos-cli/src/inspect.rs). Only a verified program has one, and nothing runs.
+/// `telos.inspect.main [--entry NAME]... [--host NAME=EFFECT,...]... FILE`: the host contract of a program as
+/// JSON (port of crates/telos-cli/src/inspect.rs), or with hosts, where each entry can run
+/// (cli/hosts.blood). Only a verified program has either, and nothing runs.
 namespace telos.inspect
 
 struct Options {
     file: Option<str>
     entries: Vec<str>
+    hosts: Vec<telos.hosts.Named>
 }
 
 fn options(args: Vec<str>) -> Options fails { telos.compile.BadUsage } {
-    let o = Options { file: .None, entries: [] }
+    let o = Options { file: .None, entries: [], hosts: [] }
     let flags = true
     let i: u64 = 0
     while i < args.len() {
@@ -21,6 +23,11 @@ fn options(args: Vec<str>) -> Options fails { telos.compile.BadUsage } {
         } else if flags && a.starts_with("--entry=") {
             if a.len() == 8 { fail telos.compile.BadUsage { message: "--entry needs a NAME" } }
             o.entries.push(a[8..a.len()].clone())
+        } else if flags && a == "--host" {
+            o.hosts.push(telos.hosts.parse(if i < args.len() { args[i] } else { "" }, o.hosts)?)
+            i += 1
+        } else if flags && a.starts_with("--host=") {
+            o.hosts.push(telos.hosts.parse(a[7..a.len()].clone(), o.hosts)?)
         } else if flags && a.starts_with("-") && a != "-" {
             fail telos.compile.BadUsage { message: "unknown flag `$a` for inspect" }
         } else if o.file.is_some() { fail telos.compile.BadUsage { message: "inspect takes one FILE" } } else { o.file = .Some(a) }
@@ -48,6 +55,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
         telos.front.eprint("${c.name}: ${c.report.status.as_str()}\n")
         return if c.report.status == check.Status.Incomplete { telos.front.INCOMPLETE } else { telos.front.REJECTED }
     }
+    if !o.hosts.is_empty() { return telos.hosts.run(c, o.entries, o.hosts)? }
     let made = try contract.contract(c.report, c.origins, o.entries)
     if made is .Err(e) {
         if e is .UnknownEntry(_) {

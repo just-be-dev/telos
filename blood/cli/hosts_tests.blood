@@ -1,0 +1,135 @@
+namespace telos.hosts
+
+const SHOP: str = """
+import store/cart
+import till/cart as other
+effect Dom = Show(text: String) -> ()
+effect Clock = Now -> Int
+effect Visits = Count -> Int
+effect Browser = ..Dom | ..Clock
+machine counter() {
+    effect = Tick -> Int
+    state = Int
+    initial 0
+    n, Tick => (n, n + 1)
+}
+fn clock() {
+    Dom.Show("x")
+    Clock.Now
+}
+fn count() { Visits.Count }
+fn banner() {
+    Dom.Show("x")
+    Visits.Count
+}
+fn helper() { 1 }
+fn browser() requires Browser { Browser.Now }
+fn cart_() { cart.add() }
+fn both() { cart.add() + other.add() }
+fn tick() { Counter.Tick }
+fn inside() { Counter.Tick given counter() }
+fn twice(f: fn() -> Int) { f() + f() }
+"""
+
+const CART: str = "pub effect Cart = Add -> Int\npub fn add() { Cart.Add }\n"
+
+fn checked(text: str) -> telos.front.Checked fails { core.Diagnostic } {
+    let texts: Map<str, str> = Map.new()
+    texts.insert("main", text.clone())
+    texts.insert("store/cart", CART.clone())
+    texts.insert("till/cart", CART.clone())
+    let made = provide { modules.Host.Memory(move texts) } { try modules.load_graph("main") }
+    match move made {
+        .Ok(l) => match move telos.front.checked(move l) {
+            .Checked(c) => move c
+            .Refused(lines) => fail core.Diagnostic.error(.Check, "refused", lines, .None)
+        }
+        .Err(r) => fail r.diagnostics[0].clone()
+    }
+}
+
+fn hosts(values: Vec<str>) -> Vec<Named> fails { telos.compile.BadUsage } {
+    let out: Vec<Named> = []
+    for v in values { out.push(parse(v, out)?) }
+    out
+}
+
+fn wrong(why: str) -> Answer { Answer { out: "", err: why.clone(), status: telos.front.USAGE } }
+
+/// The answer for the shop, or why the command line is wrong.
+fn asked(values: Vec<str>, entries: Vec<str>) -> Answer {
+    try { answer(checked(SHOP)?, entries, hosts(values)?)? } catch {
+        telos.compile.BadUsage { message } => wrong(message)
+        contract.ContractError.UnknownEntry(n) => wrong("unknown $n")
+        contract.ContractError.NotVerified(_) => wrong("not verified")
+        core.Diagnostic { message, .. } => wrong(message)
+    }
+}
+
+test "each entry is placed, and one that fits nowhere names what every host lacks" {
+    let a = asked(["page=Dom,Clock", "worker=Visits,Clock"], [])
+    assert a.out == """
+    banner    nowhere: page has no Visits, worker has no Dom
+    both      nowhere: page has no store/cart.Cart or till/cart.Cart, worker has no store/cart.Cart or till/cart.Cart
+    browser   nowhere: page has no Browser, worker has no Browser
+    cart_     nowhere: page has no store/cart.Cart, worker has no store/cart.Cart
+    clock     page
+    count     worker
+    helper    page, worker
+    inside    page, worker
+    tick      nowhere: page has no Counter, worker has no Counter
+
+    """
+    assert a.err == "main.telos: note: skipping twice: parameter f: a function has no host value\n"
+    assert a.status == telos.front.REJECTED
+}
+
+test "the status goes by the entries asked for" {
+    assert asked(["page=Dom,Clock", "worker=Visits"], ["clock", "count"]).status == telos.front.OK
+    assert asked(["page=Dom,Clock", "worker=Visits"], ["clock", "banner"]).status == telos.front.REJECTED
+    assert asked(["page="], ["helper"]).out == "helper   page\n"
+    let a = asked(["page="], ["twice"])
+    assert a.status == telos.front.UNSUPPORTED && a.err == "main.telos: error[host-call]: no host can call twice: parameter f: a function has no host value\n"
+    assert asked(["page="], ["nope"]).err == "unknown nope"
+}
+
+test "an imported effect is named as a grant names it" {
+    let declared: Vec<str> = ["Ask", "Module", "Ask@io", "Log@a/util", "Log@b/util", "Tick@counters/local"]
+    for (spelling, linked) in [("Ask", "Ask"), ("Module", "Module"), ("io.Ask", "Ask@io"), ("a/util.Log", "Log@a/util"), ("counters/local.Tick", "Tick@counters/local"), ("local.Tick", "Tick@counters/local"), ("Tick@counters/local", "Tick@counters/local")] {
+        assert find(declared, spelling) is .Effect(e) && e == linked
+    }
+    assert find(declared, "Tick") is .Unclear(why) && why == "Tick is not an effect of the program itself; an imported effect is named counters/local.Tick"
+    assert find(declared, "util.Log") is .Unclear(why) && why == "util.Log is ambiguous: it could be a/util.Log or b/util.Log; write the module path"
+    for s in ["Tick@local", "Ask@main", "io.Nope", "main.Ask", "counters.Tick", "Nope", "til.Log"] { assert find(declared, s) is .Undeclared }
+}
+
+test "an effect the program does not declare is noted, and one it cannot tell is refused" {
+    let a = asked(["page=Dom,Clock,Dmo"], ["clock"])
+    assert a.status == telos.front.OK && a.err == "main.telos: note: host page provides Dmo, which this program does not declare\n"
+    assert asked(["page=Cart"], []).err == "--host page: Cart is not an effect of the program itself; an imported effect is named store/cart.Cart or till/cart.Cart"
+    assert asked(["page=cart.Cart"], []).err == "--host page: cart.Cart is ambiguous: it could be store/cart.Cart or till/cart.Cart; write the module path"
+}
+
+test "a host is a name and its effects" {
+    assert asked(["page"], []).err == "--host needs NAME=EFFECT,EFFECT,..., got `page`"
+    assert asked(["=Dom"], []).err == "--host needs NAME=EFFECT,EFFECT,..., got `=Dom`"
+    assert asked(["a=Dom,,Clock"], []).err == "--host needs NAME=EFFECT,EFFECT,..., got `a=Dom,,Clock`"
+    assert asked(["a=Dom", "a=Clock"], []).err == "--host a is given twice; list its effects in one"
+}
+
+test "a host fits exactly when a run granted its effects starts" {
+    let c = checked(SHOP)?
+    let program = embed.Program.from_checked(check.compile(c.program, c.report))?
+    let effects = contract.grantable(c.report)
+    assert effects == program.effects()
+    // Every set of the effects, as a host.
+    for set in 0..1 << effects.len() {
+        let mine: Vec<str> = []
+        for i in 0..effects.len() { if set >> i & 1 == 1 { mine.push(effects[i].clone()) } }
+        for p in contract.placements(c.report, c.origins, [], [contract.Host { name: "h", effects: mine.clone() }])? {
+            if !p.unsupported.is_empty() { continue }
+            let started = try program.start(p.entry, [], mine, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })
+            assert started.is_ok() == !p.fits.is_empty()
+        }
+    }
+}
