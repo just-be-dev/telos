@@ -33,11 +33,11 @@ What the table does not list is not ported yet.
     blood build telos.link.main -o out/link          # modules       python3 -I tools/parity_link.py --mutations 3000
     blood build telos.check.main -o out/check        # checker       python3 tools/parity_check.py
     blood build telos.compile.main -o out/compile    # compiler      python3 tools/parity_compile.py
+    blood build telos.standalone.main -o out/telos-standalone
+                                                     # one file      python3 -I tools/check_standalone.py
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
                                                      # integers      python3 tools/fuzz_integers.py --limits
-    blood build telos.standalone.main -o out/telos-standalone
-                                                     # one file      python3 -I tools/check_standalone.py
     blood build telos.recover.main -o out/telos-recover
     blood build telos.release.main -o out/telos-release  # journal   python3 -I tools/parity_journal_examples.py
     blood build telos.conformance.main -o out/telos-conformance
