@@ -1,0 +1,550 @@
+/// The real `DurableRun` against the model of crash_model_tests.blood.
+///
+/// A worker touches the world only through `Store` (its type says so: `needs { Store }`). So what it does is
+/// decided by the records it read, its host's calls, and what its appends answered. A run of the real code can't
+/// stand still inside an append while another worker moves, so a worker's life is played from its start, once,
+/// and kept: what it appends, one after another, and what it tells its host at the end. How it takes a refused or
+/// failed append is played as well, at the append where the model says that it happens. What a rival's record says
+/// makes no difference then, since the worker never sees it.
+namespace journal
+
+/// A worker that read `read`, whose host then made `calls`, and what the last of them did: from which record
+/// on it appends what, the dispatch that may leave then, what it says, and what is wrong with the records.
+struct Played { read: Vec<u8>, calls: Vec<u64>, from: u64, adds: Vec<u64>, sent: Option<u64>, says: str, trouble: str }
+
+/// A worker that is on: which life it leads, and how many records of its last call are in the journal.
+@derive(Eq, Copy)
+struct Life { on: bool, play: u64, done: u64 }
+
+@derive(Eq)
+struct Stand { log: Vec<u8>, sent: Vec<u8>, lives: Vec<Life>, losses: u8 }
+
+/// How a worker's append goes wrong: another worker's record gets there first, `early`, right after this one last
+/// touched the journal, or just before the append; or it fails, and is durable all the same if `kept`.
+enum Harm { Rival { record: Vec<u8>, early: bool }, Fails { kept: bool } }
+
+/// The code under test: the journal and the workers on it.
+struct Crew {
+    model: Protocol
+    program: DurableProgram
+    bindings: Vec<Binding>
+    stand: Stand
+    /// The bytes of each word. It has one form: the same answers write the same bytes, whoever was lost.
+    bytes: Map<u64, Vec<u8>>
+    /// What an answer to each operation carries; of one that no run asked for yet, a made-up digest.
+    keys: Vec<Correlation>
+    trouble: str
+    /// Every life played so far, by what it read and was called.
+    plays: Vec<Played>
+    known: Map<str, u64>
+    /// By journal: what recovering and verifying it gave, and what the model says of that.
+    audits: Map<Vec<u8>, (str, str)>
+    harms: Map<str, str>
+    said: str
+    wants: str
+}
+
+/// The append that would be record `at` goes wrong, once.
+layer Harmed(at: u64, harm: Harm): Store needs { Store } {
+    let left: std.sync.Mutex<bool> = std.sync.Mutex.new<bool>(true)
+    fn records() -> Vec<Vec<u8>> fails { StoreError } {
+        let all = Store.records()?
+        if all.len() == at && harm is .Rival { record, early: true } && once(left) { Store.append(at, record)? }
+        all
+    }
+    fn append(index: u64, record: [u8]) fails { StoreError } {
+        if index == at && !(harm is .Rival { early: true, .. }) && once(left) {
+            match harm {
+                .Rival { record: other, .. } => Store.append(index, other)?
+                .Fails { kept } => {
+                    if kept { Store.append(index, record)? }
+                    fail StoreError.Io("lost")
+                }
+            }
+        }
+        Store.append(index, record)?
+        if index + 1 == at && harm is .Rival { record: other, early: true } && once(left) { Store.append(at, other)? }
+    }
+}
+fn once(left: view std.sync.Mutex<bool>) -> bool { left.with(|mut l: bool| -> bool { std.mem.replace(mut l, false) }) }
+
+/// The value that a word names.
+fn meant(name: str) -> embed.HostValue {
+    if name == "()" { return .Unit }
+    if name == "true" || name == "false" { return .Bool(name == "true") }
+    if name == "1" { return int(1) }
+    if name.starts_with("\"") { return string(name[1..name.len() - 1].clone()) }
+    let open = name.find("(") ?? { return embed.HostValue.error(name, []) }
+    let inner = meant(name[open + 1..name.len() - 1].clone())
+    if name.starts_with("Ok(") { return embed.HostValue.ok(move inner) }
+    if name.starts_with("Err(") { return embed.HostValue.err(move inner) }
+    embed.HostValue.error(name[0..open].clone(), [move inner])
+}
+
+// --- the words the code writes ----------------------------------------------------------------------
+
+fn Crew.new(move book: Book, limits: Limits) -> Crew fails { LoadError, BadId } {
+    let program = durable(book.source)?
+    let bindings: Vec<Binding> = []
+    for o in book.ops {
+        let effect = o.asks.split(".")[0].clone()
+        let class: OperationClass = if effect == "Wait" || effect == "Approval" { .Wait } else if effect == "Ask" || effect == "Model" { .Observation } else { .Command }
+        if !bindings.any({ b => b.effect == effect }) { bindings.push(Binding.new(effect, "v1", class)) }
+    }
+    let keys = [Correlation { op: OpId.parse("run/${o.at}")?, input: Digest.of(b"") } for o in book.ops]
+    Crew { model: Protocol { book: move book, limits }, program: move program, bindings: move bindings, stand: Stand { log: [], sent: [], lives: [], losses: 0 }, bytes: Map.new(), keys: move keys, trouble: "", plays: [], known: Map.new(), audits: Map.new(), harms: Map.new(), said: "", wants: "" }
+}
+
+fn Crew.name(c: Crew, op: OpId) -> str {
+    let at = "${op.task.show()}/${op.seq}"
+    if op.run.show() != "run" { return "${op.show()}" }
+    if c.model.book.ops.find({ o => o.at == at }) is .Some(o) { o.name.clone() } else { at }
+}
+
+/// A record as the model writes it.
+fn Crew.words_of(c: Crew, r: Record) -> str {
+    match r {
+        .Header(h) => if h.run.show() == "run" { "start" } else { "a header of ${h.run.show()}" }
+        .Request(q) => {
+            let asks = "${q.effect}.${q.operation}${embed.HostValue.Tuple(q.args.clone()).display()}"
+            let name = c.name(q.op)
+            if c.model.book.ops.any({ o => o.name == name && o.asks == asks }) { "?$name" } else { "?$name $asks" }
+        }
+        .Dispatched { op, attempt } => "!${c.name(op)}$attempt"
+        .Answered { op, value } => "${c.name(op)}:${value.display()}"
+        .Cancelled { op } => "x:${c.name(op)}"
+        .Withdrawn { op } => "-${c.name(op)}"
+        .Together { answers, delivered } => "${std.text.join(["${c.name(a.0)}:${a.1.display()}" for a in answers], "+")}>${std.text.join([c.name(o) for o in delivered], ",")}"
+        .Terminal(o) => ended(o)
+    }
+}
+fn ended(o: Outcome) -> str { match o { .Done(v) => "=${v.display()}", _ => "=${o.show()}" } }
+
+/// The word that some bytes are.
+fn Crew.word(mut c: Crew, bytes: Vec<u8>) -> u64 {
+    let r = Record.decode(bytes) catch { CodecError { message } => { c.trouble.push(" $message"); return 0 } }
+    let text = c.words_of(r)
+    let .Some(w) = c.model.book.find(text) else { c.trouble.push(" no such record: $text"); return 0 }
+    if r is .Request(q) { c.keys[c.model.book.words[w].ops[0]].input = q.input }
+    if c.bytes.get_view(w) is .Some(known) {
+        if known == bytes { return w }
+        c.trouble.push(" another form of $text")
+    }
+    let _ = c.bytes.put(w, bytes.clone())
+    w
+}
+
+fn Crew.journal(c: Crew, words: Vec<u8>) -> Vec<Vec<u8>> { [c.bytes.get_cloned(w.to_u64()) ?? [] for w in words] }
+
+// --- one worker's life ------------------------------------------------------------------------------
+
+/// What a run tells its host, as `Book.report` says it.
+fn Crew.report(c: Crew, mut r: DurableRun) -> str needs { Store } {
+    let out = c.stands(r)
+    for o in r.take_withdrawn() { out.push("-${c.name(o.correlation.op)}") }
+    out
+}
+fn Crew.stands(c: Crew, r: DurableRun) -> str needs { Store } {
+    let ops = r.pending()
+    let out: str = match r.status() {
+        .Finished(o) => ended(o)
+        .Waiting(o) => if !ops.is_empty() && o.correlation == ops[0].correlation && o.delivery == ops[0].delivery { "" } else { "waits on ${c.name(o.correlation.op)}: " }
+    }
+    for o in ops { out.push("${c.name(o.correlation.op)}${if o.delivery is .MaybeDelivered(n) { "?$n" } else { "" }}${if o.recovered { " again" } else { "" }} ") }
+    if r.committed() != count() { out.push("knows of ${r.committed()} records only ") }
+    out
+}
+
+/// The key of operation `i`: the one the run says it waits for, or else the one on record.
+fn Crew.key(c: Crew, r: DurableRun, i: u64) -> Correlation {
+    for o in r.pending() { if o.correlation.op == c.keys[i].op { return o.correlation.clone() } }
+    c.keys[i].clone()
+}
+
+/// The host's call that begins with record `w`; the dispatch that may leave after it.
+fn Crew.call(c: Crew, mut r: DurableRun, w: u64) -> Option<u64> needs { Store } fails { JournalError } {
+    // The host has already heard of these.
+    let _ = r.take_withdrawn()
+    let word = c.model.book.words[w]
+    if word.kind == .Dispatch {
+        let n = r.begin_dispatch(c.key(r, word.ops[0]))?
+        return c.model.book.find("!${c.model.book.ops[word.ops[0]].name}$n")
+    }
+    if word.text.starts_with("x:") { let _ = r.cancel(c.key(r, word.ops[0]))?; return .None }
+    let given: Vec<(Correlation, embed.HostValue)> = []
+    for part in word.text.split(">")[0].split("+") {
+        let i = part.find(":") ?? 0
+        given.push((c.key(r, c.model.book.op(part[0..i])), meant(part[i + 1..part.len()].clone())))
+    }
+    if given.len() == 1 { let _ = r.answer(given[0].0, given[0].1)? } else { let _ = r.answer_together(given)? }
+    .None
+}
+
+/// Every call that has to be refused where a run stands, and has to change nothing (§10.3 items 1 and 4,
+/// §12.1): answers to operations that aren't pending, of the wrong type, for another input, of another run, with no
+/// durable form, and the same in batches. "" or what was wrong.
+fn Crew.pester(c: Crew, mut r: DurableRun) -> str needs { Store } {
+    let bad: str = ""
+    let before = count()
+    let stood = c.stands(r)
+    let waiting = r.pending()
+    for i in 0..c.keys.len() {
+        let key = c.key(r, i)
+        let name = c.model.book.ops[i].name.clone()
+        let .Some(at) = waiting.find_index({ o => o.correlation.op == key.op }) else {
+            bad.push(refused(mut r, key, .Unit, "stale"))
+            if !waiting.is_empty() && !outcome(try r.answer_together([(waiting[0].correlation.clone(), c.right(waiting[0])), (key.clone(), .Unit)])).starts_with("stale: ") { bad.push(" a batch with $name, which isn't pending") }
+            continue
+        }
+        let right = c.right(waiting[at])
+        let wrong: embed.HostValue = if right is .Int(_) { .Unit } else { int(7) }
+        let mistyped = outcome(try r.answer(key, wrong))
+        if !mistyped.starts_with("refused: ") { bad.push(" a mistyped answer to $name: $mistyped") }
+        let code = outcome(try r.answer(key, .Opaque("<f>")))
+        if !code.starts_with("not durable: ") { bad.push(" a function for $name: $code") }
+        let other = Correlation { op: key.op.clone(), input: Digest.of(b"another input") }
+        let foreign = Correlation { op: OpId { run: RunId { text: "other" }, task: key.op.task.clone(), seq: key.op.seq }, input: key.input }
+        bad.push(refused(mut r, other, right, "stale"))
+        bad.push(refused(mut r, foreign, right, "stale"))
+        if !outcome(try r.answer_together([(key.clone(), right.clone()), (key.clone(), right.clone())])).starts_with("stale: ") { bad.push(" $name twice in a batch") }
+        let first = waiting[if at == 0 { waiting.len() - 1 } else { 0 }]
+        if waiting.len() > 1 && !outcome(try r.answer_together([(first.correlation.clone(), c.right(first)), (key.clone(), wrong.clone())])).starts_with("refused: ") { bad.push(" a batch with a mistyped answer to $name") }
+    }
+    if count() != before || c.stands(r) != stood { bad.push(" a refused call changed the run") }
+    bad
+}
+/// Every call with one key; what isn't refused as `kind`.
+fn refused(mut r: DurableRun, key: Correlation, value: embed.HostValue, kind: str) -> str needs { Store } {
+    let sent: str = match (try r.begin_dispatch(key)) { .Ok(n) => "dispatch $n", .Err(e) => why(e) }
+    let bad: str = ""
+    for got in [outcome(try r.answer(key, value)), outcome(try r.cancel(key)), sent, outcome(try r.answer_together([(key.clone(), value.clone())]))] {
+        if !got.starts_with("$kind: ") { bad.push(" ${key.op.show()} isn't refused as $kind: $got") }
+    }
+    bad
+}
+
+/// An answer of the type that the operation declares.
+fn Crew.right(c: Crew, o: PendingOperation) -> embed.HostValue {
+    let name = c.name(o.correlation.op)
+    for w in c.model.book.words { if w.kind == .Move && w.text.starts_with("$name:") && !w.text.contains(">") { return meant(w.text[name.len() + 1..w.text.len()].clone()) } }
+    .Unit
+}
+
+/// Start a run, or recover it if the worker read any records.
+fn Crew.open(c: Crew, read: Vec<u8>) -> DurableRun needs { Store } fails { JournalError } {
+    if read.is_empty() { return DurableRun.start(c.program, RunId { text: "run" }, "main", [], c.bindings)? }
+    DurableRun.recover(c.program, c.bindings)?
+}
+
+/// The worker reads the records `read`, then its host makes `calls`; every refused call is tried too.
+fn Crew.grown(c: Crew, read: Vec<u8>, calls: [u64], mut bad: str) -> DurableRun needs { Store } fails { JournalError } {
+    let r = c.open(read)?
+    for i in 0..calls.len() {
+        bad.push(c.pester(mut r))
+        let _ = c.call(mut r, calls[i])?
+    }
+    bad.push(c.pester(mut r))
+    r
+}
+
+fn life_of(read: Vec<u8>, calls: Vec<u64>) -> str { "${std.text.join(["$w" for w in read], " ")}/${std.text.join(["$w" for w in calls], " ")}" }
+
+/// Play a life to the end of its last call, undisturbed, on a journal of its own; its number.
+fn Crew.play(mut c: Crew, move read: Vec<u8>, move calls: Vec<u64>) -> u64 {
+    let key = life_of(read, calls)
+    if c.known.get_cloned(key) is .Some(i) { return i }
+    let new: Vec<Vec<u8>> = []
+    let sent: Option<u64> = .None
+    let says: str = ""
+    let from = read.len()
+    provide { MemoryStore(c.journal(read)) } {
+        try {
+            let last = if calls.is_empty() { 0 } else { calls.len() - 1 }
+            let r = c.grown(read, calls[0..last], mut says)?
+            if calls.len() > 0 {
+                from = count()
+                sent = c.call(mut r, calls[last])?
+            }
+            says.push(c.report(mut r))
+            says.push(c.pester(mut r))
+        } catch { e => says.push(why(e)) }
+        let all = records()
+        for i in from..all.len() { new.push(all[i].clone()) }
+    }
+    c.trouble = ""
+    let adds = [c.word(b) for b in new]
+    let _ = c.known.put(move key, c.plays.len())
+    c.plays.push(Played { read, calls, from, adds: move adds, sent, says: move says, trouble: c.trouble.clone() })
+    c.plays.len() - 1
+}
+
+/// The same life, but its append of record `at` goes wrong. It has to say so, wait on nothing, refuse every
+/// call and add nothing more. "" or what was wrong.
+fn Crew.harm(mut c: Crew, play: u64, at: u64, harm: Harm) -> str {
+    let how: str = match harm { .Rival { early, .. } => if early { "early rival" } else { "rival" }, .Fails { kept } => if kept { "kept" } else { "lost" } }
+    let key = "$play $at $how"
+    if c.harms.get_cloned(key) is .Some(p) { return p }
+    let (read, calls) = (c.plays[play].read.clone(), c.plays[play].calls.clone())
+    let bad: str = ""
+    let wants = if harm is .Rival { .. } { "store: journal store: conditional append at record $at refused: the journal has ${at + 1} records" } else { "store: journal store: lost" }
+    provide { MemoryStore(c.journal(read)) } {
+        try {
+            if calls.is_empty() {
+                let got = provide { Harmed(at, harm) } { try c.open(read) }
+                let said = match got { .Ok(r) => stands(r.status()), .Err(e) => why(e) }
+                if said != wants { bad.push(" $said") }
+            } else {
+                let last = calls.len() - 1
+                let r = c.grown(read, calls[0..last], mut bad)?
+                let stood = stands(r.status())
+                if count() == at && harm is .Rival { record, early: true } { let _ = try Store.append(at, record) }
+                let got = provide { Harmed(at, harm) } { try c.call(mut r, calls[last]) }
+                let said = match got { .Ok(_) => stands(r.status()), .Err(e) => why(e) }
+                if said != wants { bad.push(" $said") }
+                if stands(r.status()) != stood || !r.pending().is_empty() { bad.push(" stands at ${stands(r.status())}, pending ${listed(r.pending())}") }
+                for k in c.keys { bad.push(refused(mut r, k, .Unit, "poisoned")) }
+            }
+        } catch { e => bad.push(why(e)) }
+        if count() != at + (if how == "lost" { 0 } else { 1 }) { bad.push(" left ${count()} records") }
+    }
+    let _ = c.harms.put(move key, bad.clone())
+    bad
+}
+
+/// Recover from the journal as it stands, and verify it: what the code says and what the model says.
+fn Crew.audit(mut c: Crew) -> (str, str) {
+    let log = c.stand.log.clone()
+    if c.audits.get_cloned(log) is .Some(p) { return p }
+    let again = c.plays[c.play(log.clone(), [])]
+    let checks: str = ""
+    provide { MemoryStore(c.journal(log)) } {
+        checks = match move (try DurableRun.verify(c.program, c.bindings)) { .Ok(r) => c.stands(r), .Err(e) => if e is .Journal(m) && m == "a verifying replay reached new work" { "new work" } else { why(e) } }
+        if count() != log.len() { checks.push(" and added records") }
+    }
+    let both = (" | adds [${std.text.join([c.model.book.words[w].text.clone() for w in again.adds], " ")}] then ${again.says}, verify $checks", c.model.book.audit(log))
+    let _ = c.audits.put(move log, both.clone())
+    both
+}
+
+// --- the crew ---------------------------------------------------------------------------------------
+
+const OFF: Life = Life { on: false, play: 0, done: 0 }
+
+impl verify.Sut<World, Act> for Crew {
+    fn reset(mut c: Crew) { c.stand = Stand { log: [], sent: [], lives: [OFF for _ in 0..c.model.limits.workers], losses: 0 } }
+    fn observe(c: Crew) -> World { World { log: c.stand.log.clone(), left: c.stand.sent.clone(), jobs: [c.job(l) for l in c.stand.lives], losses: c.stand.losses } }
+    fn apply(mut c: Crew, a: Act) fails { verify.Refused } {
+        // The host and fate do what the model lets them; what the code does then is its own.
+        let n = verify.Model.step(c.model, verify.Sut.observe(c), a) ?? { fail verify.Refused {} }
+        c.wants = c.model.says(n, a)
+        let before = c.stand.log.len()
+        match a {
+            .Open { w } => {
+                let i = c.play(c.stand.log.clone(), [])
+                c.stand.lives[w] = Life { on: true, play: i, done: 0 }
+                c.said = if c.plays[i].adds.is_empty() { c.plays[i].says.clone() } else { "busy${c.plays[i].trouble}" }
+            }
+            .Call { w, .. } => {
+                let p = c.plays[c.stand.lives[w].play]
+                let calls = p.calls.clone()
+                calls.push(n.jobs[w].call.to_u64())
+                let i = c.play(p.read.clone(), move calls)
+                c.stand.lives[w] = Life { on: true, play: i, done: 0 }
+                c.said = "busy${c.plays[i].trouble}"
+            }
+            .Append { w } => {
+                let l = c.stand.lives[w]
+                let at = c.job(l).at.to_u64()
+                if at != before {
+                    let record = c.bytes.get_cloned(c.stand.log[at].to_u64()) ?? []
+                    c.said = "fenced${c.harm(l.play, at, .Rival { record: record.clone(), early: true })}${c.harm(l.play, at, .Rival { record, early: false })}"
+                    c.stand.lives[w] = OFF
+                    return
+                }
+                c.commit(w)
+                if l.done + 1 == c.plays[l.play].adds.len() {
+                    c.said = c.plays[l.play].says.clone()
+                    if c.plays[l.play].sent is .Some(d) { c.stand.sent.push(d.to_u8()) }
+                } else { c.said = "busy" }
+            }
+            .Lose { w, kept } => {
+                let l = c.stand.lives[w]
+                c.said = "lost"
+                if l.done < c.plays[l.play].adds.len() { c.said.push(c.harm(l.play, before, .Fails { kept })) }
+                if kept { c.commit(w) }
+                c.stand.lives[w] = OFF
+                c.stand.losses += 1
+            }
+        }
+        if c.stand.log.len() > before {
+            let (code, model) = c.audit()
+            c.said.push(code)
+            c.wants.push(model)
+        }
+    }
+}
+
+/// A worker as the model has it.
+fn Crew.job(c: Crew, l: Life) -> Job {
+    if !l.on { return Job { on: false, born: 0, at: 0, call: 0 } }
+    let p = c.plays[l.play]
+    let call = if l.done == 0 && p.calls.len() > 0 { p.calls[p.calls.len() - 1].to_u8() } else { 0 }
+    Job { on: true, born: p.read.len().to_u8(), at: (p.from + l.done).to_u8(), call }
+}
+
+/// The next record of worker `w` is in the journal.
+fn Crew.commit(mut c: Crew, w: u64) {
+    let l = c.stand.lives[w]
+    c.stand.log.push(c.plays[l.play].adds[l.done].to_u8())
+    c.stand.lives[w].done += 1
+}
+
+impl verify.Snapshot<Stand> for Crew {
+    fn save(c: Crew) -> Stand { c.stand.clone() }
+    fn restore(mut c: Crew, move s: Stand) { c.stand = move s }
+}
+
+/// What the worker says when action `a` has led to `n`.
+fn Protocol.says(m: Protocol, n: World, a: Act) -> str {
+    match a {
+        .Open { w } | .Append { w } => if !n.jobs[w].on { "fenced" } else if m.owes(n, n.jobs[w]).is_empty() { m.book.report(n.log.view_of(), n.jobs[w].born.to_u64()) } else { "busy" }
+        .Call { .. } => "busy"
+        .Lose { .. } => "lost"
+    }
+}
+
+/// Bind the code to the model over every state, or every state on the way to the finished journal `only`; how
+/// many there are. With all of them, see that every run ends.
+fn Crew.follows(mut c: Crew, only: Vec<u8>) -> u64 needs { std.test.Asserts } {
+    c.model.only = only.clone()
+    let sp = verify.spec<Protocol, World, Act>(Protocol { book: c.model.book.clone(), limits: c.model.limits, only: only.clone() })
+    let g = sp.explore(verify.ExploreOptions { name: "protocol" })
+    let p = sp.try_refine_out(g, mut c, verify.RefineOptions { name: "journal" }, |w: World| -> World { w.clone() }, |_s: World, _a: Act, c: Crew| -> bool { c.said == c.wants })
+    let bad = explained(p, mut c)
+    if bad != "" { std.test.fail_msg(bad) }
+    assert p is .Proved(_)
+    if only.is_empty() { sp.liveness<Protocol, World, Act, Claim, Claim>(g, verify.LivenessOptions { name: "ends" }) }
+    g.states_len()
+}
+
+/// The rules of the program's table that no journal used.
+fn Crew.unused(c: Crew) -> str {
+    let used: Set<u64> = Set.new()
+    for log in c.audits.keys() { if c.model.book.read(log.view_of()).rule is .Some(r) { let _ = used.insert(r) } }
+    std.text.join(["${c.model.book.words[c.model.book.rules[r].on].text}" for r in 1..c.model.book.rules.len() if !used.contains(r)], ", ")
+}
+
+/// Where the code left the model: what each says of the last action, then all the actions; "" if nowhere.
+fn explained(p: verify.Proof<Act>, mut c: Crew) -> str {
+    match p {
+        .Proved(_) => ""
+        .Violated { id, witness, .. } => {
+            let .Edge { steps, .. } = witness else { return id.text() }
+            let way: str = ""
+            verify.Sut.reset(mut c)
+            for a in steps {
+                let n = verify.Model.step(c.model, verify.Sut.observe(c), a) ?? { return "$way no such action" }
+                let _ = try verify.Sut.apply(mut c, a)
+                way.push("\n  ${verify.Named.action_name(c.model, a)}${if a is .Call { w, .. } { ": ${c.model.book.words[n.jobs[w].call.to_u64()].text}" } else { "" }}")
+                if c.said != c.wants { way = "code: ${c.said}\n  model: ${c.wants}$way" }
+                let (code, model) = (shown(c.model.book, verify.Sut.observe(c).log), shown(c.model.book, n.log))
+                if code != model { way = "code's journal: $code\n  model's: $model$way" }
+            }
+            "${c.model.book.name}, $way\n${id.text()}"
+        }
+        .Unknown { detail, .. } => "nothing was tried: $detail"
+        _ => "not all was tried"
+    }
+}
+
+fn limits(workers: u64, losses: u64, dispatches: u64, cancels: u64) -> Limits { Limits { workers, losses, dispatches, cancels } }
+
+/// Every state within `l`, and how often the real code ran: lives played, appends gone wrong, journals recovered
+/// and verified.
+fn all_of(move b: Book, l: Limits) -> str needs { std.test.Asserts } fails { LoadError, BadId } {
+    let c = Crew.new(move b, l)?
+    let n = c.follows([])
+    if l.cancels > 1 { std.test.assert_eq("unused rules", c.unused(), "") }
+    "$n states, ${c.plays.len()} lives, ${c.harms.len()} harms, ${c.audits.len()} journals"
+}
+
+// --- one worker, lost at every point, twice ---------------------------------------------------------
+
+test "one worker lost twice: calls, a wait, a command, errors, a release, a choice" {
+    let l = limits(1, 2, 1, 2)
+    assert all_of(report_book(), l)? == "1723 states, 240 lives, 750 harms, 59 journals"
+    assert all_of(retry_book(), l)? == "818 states, 115 lives, 340 harms, 34 journals"
+    assert all_of(bracket_book(), l)? == "5220 states, 799 lives, 2246 harms, 138 journals"
+    assert all_of(choice_book(), l)? == "1357 states, 152 lives, 640 harms, 59 journals"
+}
+test "one worker lost twice: two tasks, one of which fails" { assert all_of(race_book(), limits(1, 2, 1, 2))? == "8171 states, 1084 lives, 3692 harms, 262 journals" }
+test "one worker lost once: a failing task and another's release" { assert all_of(release_book(), limits(1, 1, 1, 2))? == "6197 states, 1899 lives, 676 harms, 338 journals" }
+
+test "one worker lost once, with two dispatches" {
+    let l = limits(1, 1, 2, 2)
+    assert all_of(report_book(), l)? == "2094 states, 586 lives, 250 harms, 125 journals"
+    assert all_of(retry_book(), l)? == "862 states, 236 lives, 122 harms, 61 journals"
+    assert all_of(choice_book(), l)? == "1817 states, 392 lives, 270 harms, 135 journals"
+}
+test "one worker lost once, with two dispatches: a release" { assert all_of(bracket_book(), limits(1, 1, 2, 2))? == "8189 states, 2572 lives, 776 harms, 388 journals" }
+
+// --- two workers on one journal ---------------------------------------------------------------------
+
+test "two workers, one of them lost" { assert all_of(retry_book(), limits(2, 1, 1, 1))? == "30625 states, 115 lives, 680 harms, 34 journals" }
+test "two workers on the report" { assert all_of(report_book(), limits(2, 0, 1, 1))? == "20706 states, 240 lives, 750 harms, 59 journals" }
+test "two workers on a release and a choice" {
+    assert all_of(bracket_book(), limits(2, 0, 0, 1))? == "5872 states, 97 lives, 286 harms, 24 journals"
+    assert all_of(choice_book(), limits(2, 0, 1, 1))? == "16218 states, 152 lives, 640 harms, 59 journals"
+}
+test "two workers on tasks" { assert all_of(race_book(), limits(2, 0, 0, 1))? == "20654 states, 212 lives, 734 harms, 62 journals" }
+test "two workers on tasks with a release" { assert all_of(release_book(), limits(2, 0, 0, 1))? == "16978 states, 197 lives, 696 harms, 51 journals" }
+
+/// Two workers, one loss, a dispatch and a cancellation, for every program: a seed takes one of the 224 finished
+/// journals and tries every way to get there. All of them together are the whole space.
+test "two workers on the way to one finished journal" (seed: u64) {
+    let l = limits(2, 1, 1, 1)
+    let books = [report_book(), retry_book(), bracket_book(), choice_book(), race_book(), release_book()]
+    let all: Vec<(u64, u64, Vec<u8>)> = []
+    for i in 0..books.len() { for log in books[i].finished(l) { all.push((log.len(), i, log.clone())) } }
+    assert all.len() == 224
+    // The shortest first.
+    all.sort_by { a, b => a.0.cmp(b.0) }
+    let (_, i, log) = all[seed % all.len()].clone()
+    let c = Crew.new(books[i].clone(), l)?
+    assert c.follows(log) > 700
+}
+
+// --- the model itself -------------------------------------------------------------------------------
+
+test "two workers on the report, one of them lost: the model alone" {
+    let sp = verify.spec<Protocol, World, Act>(Protocol { book: report_book(), limits: limits(2, 1, 1, 1) })
+    let g = sp.explore(verify.ExploreOptions { name: "protocol" })
+    assert g.states_len() == 93313
+    sp.liveness<Protocol, World, Act, Claim, Claim>(g, verify.LivenessOptions { name: "ends" })
+}
+
+test "the ways to each finished journal are together every state" {
+    let l = limits(2, 1, 1, 1)
+    let all: Set<World> = Set.new()
+    for log in retry_book().finished(l) {
+        let g = (verify.spec<Protocol, World, Act>(Protocol { book: retry_book(), limits: l, only: log.clone() })).explore(verify.ExploreOptions { name: "protocol" })
+        for i in 0..g.states_len() { if g.get_cloned(i) is .Some(s) { let _ = all.insert(s) } }
+    }
+    assert all.len() == 30625
+}
+
+fn mistaken(b: Bug, only: Vec<u8>) -> verify.Proof<Act> {
+    let sp = verify.spec<Protocol, World, Act>(Protocol { book: retry_book(), limits: limits(2, 1, 1, 1), only: only.clone(), bug: b })
+    let g = sp.try_explore(verify.ExploreOptions { name: "protocol" })
+    if b is .None { return sp.try_liveness<Protocol, World, Act, Claim, Claim, verify.Exact<Protocol, World>>(g.space, verify.LivenessOptions { name: "ends" }) }
+    g.verdict
+}
+
+test "a mistake in the model breaks its claims" {
+    verify.assert_all_break([
+        verify.breaks("a worker that is behind appends", mistaken(.NoFence, []), .{ kind: .Some(.Custom("the header is not the first record")) })
+        verify.breaks("a host sends before the dispatch is on record", mistaken(.SendsFirst, []), .{ kind: .Some(.Custom("sent before it was committed")) })
+        // A journal that can't get to its outcome.
+        verify.breaks("a run that can't end", mistaken(.None, [0, 1]), .{ kind: .Some(.Liveness) })
+    ])
+}

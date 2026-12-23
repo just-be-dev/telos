@@ -1,0 +1,13 @@
+Found as: isn't refused as poisoned: 
+diff --git a/blood/journal/run.blood b/blood/journal/run.blood
+index 6b80901..3dd9820 100644
+--- a/blood/journal/run.blood
++++ b/blood/journal/run.blood
+@@ -401,7 +401,6 @@ fn DurableRun.append(mut r: DurableRun, bytes: [u8]) needs { Store } fails { Jou
+     if r.read_only { fail JournalError.Journal("a verifying replay reached new work") }
+     let done = try Store.append(r.committed, bytes)
+     if done is .Err(e) {
+-        r.poison()
+         fail JournalError.Store(e.clone())
+     }
+     r.committed += 1

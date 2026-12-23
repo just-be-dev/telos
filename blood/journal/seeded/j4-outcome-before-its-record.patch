@@ -1,0 +1,14 @@
+Found as: code: lost done Ok(1)
+diff --git a/blood/journal/run.blood b/blood/journal/run.blood
+index 6b80901..b9c1a1e 100644
+--- a/blood/journal/run.blood
++++ b/blood/journal/run.blood
+@@ -566,7 +566,7 @@ fn DurableRun.journal_request(mut r: DurableRun, mut h: History, move o: embed.O
+ fn DurableRun.finish(mut r: DurableRun, mut h: History, move outcome: Outcome) -> Status needs { Store } fails { JournalError } {
+     r.execution.clear()
+     r.pending.clear()
+-    if !r.read_only || h.next < h.records.len() { let _ = r.settle(mut h, Record.Terminal(outcome.clone()))? }
++    if !r.read_only || h.next < h.records.len() { let _ = try r.settle(mut h, Record.Terminal(outcome.clone())) }
+     if h.take() is .Some(n) { fail h.diverge(n, "the end of the run") }
+     .Finished(move outcome)
+ }

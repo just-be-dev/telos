@@ -1,0 +1,343 @@
+/// What the spec says a durable run is, as a model: §10.3 for the history and who may add to it, and, in
+/// crash_programs_tests.blood, what each program does. Up to two workers share one journal. One action is one
+/// append, so a worker can be lost, and the other can move, between any two of them.
+/// crash_tests.blood binds the real code to it.
+namespace journal
+
+/// What a record is, as its first letter or two say.
+@derive(Eq, Copy)
+enum Kind { Start, Request, Dispatch, Move, Gone, End }
+
+/// A record: `?draft` the request, `!draft2` its second dispatch, `draft:true` an answer, `x:draft` a
+/// cancellation there, `a:()+b:1>a` answers given together and which of them were delivered, `-draft` a
+/// withdrawal, `=Ok(1)` the outcome. `ops`: whose, by number; of answers given together, those delivered.
+struct Word { text: str, kind: Kind, ops: Vec<u64>, nth: u64 }
+
+/// A host operation: its name here, its task and number (§10.3 item 1), what the host sees, and the words for its
+/// dispatches.
+struct Op { name: str, at: str, asks: str, sends: Vec<u64> }
+
+/// In state `from` the host's move `on` makes the program add the records `does` and be in `to`.
+/// `waits`: a release is running, so the operation stays pending (docs/wasm-protocol.md, `cancel`).
+struct Rule { from: u64, on: u64, does: Vec<u64>, waits: bool, to: u64 }
+
+/// A program and what it does.
+struct Book { name: str, source: str, ops: Vec<Op>, words: Vec<Word>, rules: Vec<Rule>, states: Vec<str> }
+
+fn place(mut all: Vec<str>, name: str) -> u64 { all.find_index({ s => s == name }) ?? { all.push(name.clone()); all.len() - 1 } }
+
+/// `ops`: "name task/number what". `rules`: "from | on | does; does | to"; the first has no `on`.
+fn Book.new(name: str, source: str, ops: Vec<str>, rules: Vec<str>) -> Book {
+    let b = Book { name: name.clone(), source: source.clone(), ops: [], words: [], rules: [], states: [] }
+    for o in ops {
+        let p = std.text.splitn(o, " ", 3)
+        b.ops.push(Op { name: p[0].clone(), at: p[1].clone(), asks: p[2].clone(), sends: [] })
+    }
+    let _ = b.word("start")
+    for r in rules {
+        let p = [std.text.trim(x) for x in r.split("|")]
+        let does: Vec<u64> = [b.word(w) for w in p[2].split("; ") if w != "" && w != "waits"]
+        let on = if p[1] == "" { 0 } else { b.word(p[1]) }
+        b.rules.push(Rule { from: place(mut b.states, p[0]), on, does: move does, waits: p[2] == "waits", to: place(mut b.states, p[3]) })
+    }
+    for i in 0..b.ops.len() { for n in 1..=DISPATCHES { let w = b.word("!${b.ops[i].name}$n"); b.ops[i].sends.push(w) } }
+    b
+}
+
+fn Book.find(b: Book, text: str) -> Option<u64> { b.words.find_index({ w => w.text == text }) }
+
+fn Book.word(mut b: Book, text: str) -> u64 {
+    if b.find(text) is .Some(i) { return i }
+    let c = text.byte(0)
+    let kind: Kind = if text == "start" { .Start } else if c == '?' { .Request } else if c == '!' { .Dispatch } else if c == '-' { .Gone } else if c == '=' { .End } else { .Move }
+    let ops: Vec<u64> = []
+    let nth: u64 = 0
+    match kind {
+        .Start | .End => {}
+        .Request | .Gone => ops.push(b.op(text[1..text.len()]))
+        .Dispatch => { ops.push(b.op(text[1..text.len() - 1])); nth = (text.byte(text.len() - 1) - '0').to_u64() }
+        .Move => {
+            let won = text.split(">")
+            if text.starts_with("x:") { ops.push(b.op(text[2..text.len()])) } else if won.len() == 1 { ops.push(b.op(text.split(":")[0])) } else { for o in won[1].split(",") { ops.push(b.op(o)) } }
+        }
+    }
+    b.words.push(Word { text: text.clone(), kind, ops: move ops, nth })
+    b.words.len() - 1
+}
+fn Book.op(b: Book, name: str) -> u64 { b.ops.find_index({ o => o.name == name }) ?? { assert name == "an operation of ${b.name}"; 0 } }
+
+// --- what a history says ----------------------------------------------------------------------------
+
+/// A pending operation: how often a dispatch of it was committed (§10.3's table: "intent with no
+/// recorded outcome"), and which record asked for it.
+@derive(Eq, Copy)
+struct Asked { op: u64, sent: u64, place: u64 }
+
+/// Where a run is after some records.
+struct Place {
+    state: u64
+    waits: Vec<Asked>
+    /// The records the program adds next, before anything can happen.
+    owes: Vec<u64>
+    /// After an outcome was recorded.
+    over: Option<u64>
+    /// The record after the host's last call.
+    since: u64
+    dispatches: u64
+    cancels: u64
+    /// The last rule that applied.
+    rule: Option<u64>
+    /// The first record that no run has in this place.
+    wrong: Option<u64>
+}
+
+/// Read a history by the program's table.
+fn Book.read(b: Book, log: [u8]) -> Place {
+    let p = Place { state: 0, waits: [], owes: [0], over: .None, since: 0, dispatches: 0, cancels: 0, rule: .None, wrong: .None }
+    for i in 0..log.len() { if p.wrong.is_none() && !b.take(mut p, log[i].to_u64(), i) { p.wrong = .Some(i) } }
+    p
+}
+
+/// Whether record `w` can come next, at `i`; if so it's taken.
+fn Book.take(b: Book, mut p: Place, w: u64, i: u64) -> bool {
+    if p.over.is_some() { return false }
+    let word = b.words[w]
+    if p.owes.is_empty() {
+        if word.kind == .Dispatch {
+            let .Some(k) = p.waits.find_index({ a => a.op == word.ops[0] }) else { return false }
+            if word.nth != p.waits[k].sent + 1 { return false }
+            p.waits[k].sent += 1
+            p.dispatches += 1
+            p.since = i + 1
+            return true
+        }
+        let .Some(r) = b.rules.find_index({ r => r.from == p.state && r.on == w }) else { return false }
+        if word.text.starts_with("x:") { p.cancels += 1 }
+        if !b.rules[r].waits { for o in word.ops { p.waits.retain({ a => a.op != o }) } }
+        p.state = b.rules[r].to
+        p.rule = .Some(r)
+        p.owes = b.rules[r].does.clone()
+        p.since = i + 1
+        return true
+    }
+    if p.owes[0] != w { return false }
+    let _ = p.owes.try_remove(0)
+    match word.kind {
+        .Start => { p.owes = b.rules[0].does.clone(); p.state = b.rules[0].to }
+        .Request => p.waits.push(Asked { op: word.ops[0], sent: 0, place: i })
+        .Gone => p.waits.retain({ a => a.op != word.ops[0] })
+        .End => p.over = .Some(w)
+        _ => {}
+    }
+    true
+}
+
+/// What the host may do in a place: dispatch, answer or cancel a pending operation, or answer two together.
+fn Book.moves(b: Book, p: Place, m: Limits) -> Vec<u64> {
+    if !p.owes.is_empty() || p.over.is_some() { return [] }
+    let out: Vec<u64> = []
+    if p.dispatches < m.dispatches {
+        for a in p.waits { if a.sent < DISPATCHES { out.push(b.ops[a.op].sends[a.sent]) } }
+    }
+    for r in b.rules { if r.from == p.state && r.on != 0 && (p.cancels < m.cancels || !b.words[r.on].text.starts_with("x:")) { out.push(r.on) } }
+    out
+}
+
+/// What a worker that read `born` records tells its host in a place: the outcome, or each pending operation in
+/// the order they were asked, how often it may have been delivered and whether it was asked `again`; then what
+/// it withdrew itself since the last call.
+fn Book.report(b: Book, log: [u8], born: u64) -> str {
+    let p = b.read(log)
+    let out: str = if p.over is .Some(w) { b.words[w].text.clone() } else { "" }
+    for a in p.waits { out.push("${b.ops[a.op].name}${if a.sent > 0 { "?${a.sent}" } else { "" }}${if a.place < born { " again" } else { "" }} ") }
+    for i in (if born > p.since { born } else { p.since })..log.len() { if b.words[log[i].to_u64()].kind == .Gone { out.push(b.words[log[i].to_u64()].text) } }
+    out
+}
+
+/// What recovering from `log` and verifying it give, with nobody else at work.
+fn Book.audit(b: Book, log: Vec<u8>) -> str {
+    let owes = b.read(log).owes
+    let all = log.clone()
+    for w in owes { all.push(w.to_u8()) }
+    let adds = std.text.join([b.words[w].text.clone() for w in owes], " ")
+    // `verify` gives the outcome it computed although the journal has none yet; it adds nothing.
+    let checks = if owes.is_empty() || owes.len() == 1 && b.words[owes[0]].kind == .End { b.report(all, all.len()) } else { "new work" }
+    " | adds [$adds] then ${b.report(all, log.len())}, verify $checks"
+}
+
+// --- the protocol -----------------------------------------------------------------------------------
+
+const DISPATCHES: u64 = 2
+
+/// How much can happen: workers, losses of one, dispatches, and cancellations.
+@derive(Copy)
+struct Limits { workers: u64, losses: u64, dispatches: u64, cancels: u64 }
+
+/// A worker: how many records it read when it opened the journal, how many it knows of now, and
+/// the host's call it is about to commit (0: none). Not `on`: it isn't there, or was fenced.
+@derive(Eq, Hash, Copy)
+struct Job { on: bool, born: u8, at: u8, call: u8 }
+
+/// The journal, the dispatches that really left (each a word of the journal), and the workers.
+@derive(Eq, Hash)
+struct World { log: Vec<u8>, left: Vec<u8>, jobs: Vec<Job>, losses: u8 }
+
+@derive(Eq, Hash, Copy)
+enum Act {
+    /// Worker `w` starts the run, or recovers it.
+    Open { w: u64 }
+    /// Its host makes the `nth` of the calls it can (`Book.moves`).
+    Call { w: u64, nth: u64 }
+    /// Its next append reaches the journal: committed if the journal is as long as it thinks, or the
+    /// worker is fenced (§10.3 item 4).
+    Append { w: u64 }
+    /// It is lost. `kept`: in an append that is durable, though the worker never heard so.
+    Lose { w: u64, kept: bool }
+}
+
+/// `only`: the one finished journal to go for, if not empty. A worker may still call something else, but the
+/// record that takes the journal elsewhere stays out. Every state is on the way to some finished journal, so all of
+/// those together are the whole protocol.
+struct Protocol { book: Book, limits: Limits, only: Vec<u8> = [], bug: Bug = .None }
+
+/// Mistakes to put into the model, which its claims have to find.
+@derive(Eq, Copy)
+enum Bug { None, NoFence, SendsFirst }
+
+fn Protocol.allows(m: Protocol, s: World, record: u64) -> bool { m.only.is_empty() || s.log.len() < m.only.len() && m.only[s.log.len()].to_u64() == record }
+
+/// Every finished journal within the limits, the shortest first.
+fn Book.finished(b: Book, l: Limits) -> Vec<Vec<u8>> {
+    let all: Vec<Vec<u8>> = []
+    let next: Vec<Vec<u8>> = [[]]
+    while !next.is_empty() {
+        let longer: Vec<Vec<u8>> = []
+        for log in next {
+            let p = b.read(log.view_of())
+            if p.over.is_some() { all.push(log.clone()); continue }
+            let can: Vec<u64> = if p.owes.is_empty() { b.moves(p, l) } else { [p.owes[0]] }
+            for w in can { let more = log.clone(); more.push(w.to_u8()); longer.push(move more) }
+        }
+        next = move longer
+    }
+    all
+}
+
+/// The records worker `j` has still to append; the first of a call is the host's move.
+fn Protocol.owes(m: Protocol, s: World, j: Job) -> Vec<u64> {
+    if j.call != 0 { return [j.call.to_u64()] }
+    m.book.read(s.log[0..j.at.to_u64()]).owes
+}
+
+/// The calls that the host of worker `j` can make, each by the record that it begins with.
+fn Protocol.calls(m: Protocol, s: World, j: Job) -> Vec<u64> { m.book.moves(m.book.read(s.log[0..j.at.to_u64()]), m.limits) }
+
+impl verify.Model<World, Act> for Protocol {
+    fn init(m: Protocol, mut out: Vec<World>) { out.push(World { log: [], left: [], jobs: [Job { on: false, born: 0, at: 0, call: 0 } for _ in 0..m.limits.workers], losses: 0 }) }
+    fn actions(m: Protocol, s: World, mut out: Vec<Act>) {
+        for w in 0..s.jobs.len() {
+            let j = s.jobs[w]
+            if !j.on { out.push(.Open { w }); continue }
+            let owes = m.owes(s, j)
+            let busy = !owes.is_empty()
+            let current = j.at.to_u64() == s.log.len()
+            let goes = busy && (!current || m.allows(s, owes[0]))
+            if goes { out.push(.Append { w }) }
+            if !busy { for nth in 0..m.calls(s, j).len() { out.push(.Call { w, nth }) } }
+            // One that is behind is as good as lost: it can only be fenced.
+            if s.losses.to_u64() < m.limits.losses && current {
+                out.push(.Lose { w, kept: false })
+                if goes { out.push(.Lose { w, kept: true }) }
+            }
+        }
+    }
+    fn step(m: Protocol, s: World, a: Act) -> Option<World> {
+        let len = s.log.len()
+        // Most steps that can't be taken, before anything is copied.
+        let w = match a { .Open { w } | .Call { w, .. } | .Append { w } | .Lose { w, .. } => w }
+        if s.jobs[w].on == (a is .Open(_)) { return .None }
+        let n = s.clone()
+        match a {
+            .Open { .. } => {
+                n.jobs[w] = Job { on: true, born: len.to_u8(), at: len.to_u8(), call: 0 }
+            }
+            .Call { nth, .. } => {
+                if s.jobs[w].call != 0 { return .None }
+                let calls = m.calls(s, s.jobs[w])
+                if nth >= calls.len() { return .None }
+                if m.bug is .SendsFirst && m.book.words[calls[nth]].kind == .Dispatch { n.left.push(calls[nth].to_u8()) }
+                n.jobs[w].call = calls[nth].to_u8()
+            }
+            .Append { .. } => {
+                let j = s.jobs[w]
+                let owes = m.owes(s, j)
+                if owes.is_empty() { return .None }
+                if j.at.to_u64() == len && !m.allows(s, owes[0]) { return .None }
+                if j.at.to_u64() != len && !(m.bug is .NoFence) { n.jobs[w] = Job { on: false, born: 0, at: 0, call: 0 } } else {
+                    n.log.push(owes[0].to_u8())
+                    n.jobs[w] = Job { on: true, born: j.born, at: j.at + 1, call: 0 }
+                    // The host sends once the dispatch is committed and the worker says so.
+                    if m.book.words[owes[0]].kind == .Dispatch { n.left.push(owes[0].to_u8()) }
+                }
+            }
+            .Lose { kept, .. } => {
+                let j = s.jobs[w]
+                if s.losses.to_u64() >= m.limits.losses || j.at.to_u64() != len { return .None }
+                if kept {
+                    let owes = m.owes(s, j)
+                    if owes.is_empty() || !m.allows(s, owes[0]) { return .None }
+                    n.log.push(owes[0].to_u8())
+                }
+                n.jobs[w] = Job { on: false, born: 0, at: 0, call: 0 }
+                n.losses += 1
+            }
+        }
+        .Some(move n)
+    }
+    /// §10.3, said without the table.
+    fn check(m: Protocol, s: World, mut broken: Vec<verify.FailureId>) {
+        let bad: str = ""
+        if m.book.read(s.log).wrong is .Some(i) { bad = "record $i is not the program's" }
+        let asked: Set<u64> = Set.new()
+        let settled: Set<u64> = Set.new()
+        for i in 0..s.log.len() {
+            let w = m.book.words[s.log[i].to_u64()]
+            if (w.kind == .Start) != (i == 0) { bad = "the header is not the first record" }
+            if w.kind == .End && i + 1 != s.log.len() { bad = "a record after the outcome" }
+            for o in w.ops {
+                if w.kind == .Request { if !asked.insert(o) { bad = "an operation asked twice" } } else if !asked.contains(o) { bad = "an outcome before its request" }
+                // A cancellation at a running release settles nothing.
+                if w.kind == .Move && !w.text.starts_with("x:") || w.kind == .Gone { if !settled.insert(o) { bad = "an operation settled twice" } }
+            }
+        }
+        // A dispatch is on record before it leaves, so nobody can miss that it may have (§10.3 item 2).
+        for d in s.left {
+            if !s.log.contains(d) { bad = "sent before it was committed" }
+            if s.left.count({ e => e == d }) > 1 { bad = "one dispatch sent twice" }
+        }
+        for j in s.jobs { if j.at.to_u64() > s.log.len() || j.born > j.at { bad = "a worker ahead of the journal" } }
+        if bad != "" { broken.push(verify.FailureId.invariant(shown(m.book, s.log), .Custom(bad))) }
+    }
+}
+
+fn shown(b: Book, log: Vec<u8>) -> str { std.text.join([b.words[w.to_u64()].text.clone() for w in log], " ") }
+
+impl verify.Named<Act> for Protocol {
+    fn action_name(m: Protocol, a: Act) -> str {
+        match a {
+            .Open { w } => "worker $w opens"
+            .Call { w, nth } => "worker $w makes its call $nth"
+            .Append { w } => "worker $w appends"
+            .Lose { w, kept } => "worker $w is lost${if kept { " in a durable append" } else { "" }}"
+        }
+    }
+}
+
+@derive(Eq, Copy)
+enum Claim { Ended }
+
+impl verify.Temporal<World, Act, Claim, Claim> for Protocol {
+    fn holds(m: Protocol, _p: Claim, s: World) -> bool { m.book.read(s.log.view_of()).over.is_some() }
+    /// Whoever is lost or fenced, whenever: the run ends, since nothing goes round in a circle.
+    fn properties(_m: Protocol, mut props: Vec<verify.Property<Claim>>, mut _fair: Vec<verify.Fairness<Claim>>) { props.push(.Eventually { pred: .Ended }) }
+}

@@ -92,3 +92,84 @@ Set `TELOS_BUILD_ID` to pin the runs to a build of your own. The worker reads it
 
 The script opens tens of thousands of damaged files, and kills workers in the middle of an append.
 Where it differs from the Rust on purpose is in `differences/journal-*.md`.
+
+## Crashes and two workers, checked against a model
+
+`crash_model_tests.blood` says what §10.3 asks of a durable run, as a model for Blood's own
+[`verify`](https://github.com/anomalyco/blood/tree/v0.0.20/pkg/verify). `crash_programs_tests.blood` says what six small programs do, as
+tables written by hand from the spec. Neither calls the journal, the runtime or the checker. `crash_tests.blood` then holds the real
+`DurableRun` to them.
+
+    blood test journal -k worker                                                      # about 15 s on 4 cores
+    blood test journal/crash_tests.blood -k "one finished journal" --seeds 8:216      # the rest of the deep search
+    python3 -I tools/seeded_bugs.py journal
+
+**The model.** Its state is the journal, the dispatches that really left, and for each worker what it read, what it knows of and which call
+it is in. One action is one append. So a worker can be lost, and another can start, recover, answer or cancel, between any two appends of an
+answer, a recovery or a start. An append that fails may be durable or not.
+
+**What is compared**, after every action:
+
+- the next record, byte for byte: the same answers write the same bytes, whoever was lost on the way
+- what the worker tells its host: the outcome, or each pending operation in order, how often its dispatch is on record, whether it was
+  recovered, and what was withdrawn
+- of two workers at one place in the journal one append goes in. The other worker gets `Conflict`, then `Poisoned` for every call, and adds nothing
+- the same after a failed append
+- every stale, foreign, repeated or mistyped answer, cancellation, dispatch and batch is refused and changes nothing
+- `recover` and `verify` on every journal that can come about: they give the place the model says, `recover` adds only what the lost worker
+  still had to, and `verify` adds nothing
+
+The model itself is checked for what the tables don't say: a dispatch is on record before it leaves, an operation is asked and settled once, the
+outcome is the last record, and every run ends, whoever is lost.
+
+**How it decides.** The real code can't stand still inside an append while another worker moves. But a worker touches the world only through
+`Store`, as its type says (`needs { Store }`), so what it does depends only on the records it read, its host's calls and what its appends
+answered. The test plays each such life once with the real code and keeps the result. At each append where the model has a rival or a loss, it
+plays the life again with a store that lets the rival's record in first, or fails.
+
+**What is tried.** These are all the states within the limits, so for these programs and limits it's a proof, and for nothing larger.
+A life is one run of the real code; a harm is one with an append that goes wrong.
+
+| Program | Workers | Losses | Dispatches | Cancellations | States | Lives | Harms | Journals |
+|---|---|---|---|---|---|---|---|---|
+| `report`: the program of §10.1, with an observation, a wait, a command and two declared errors | 1 | 2 | 1 | 2 | 1,723 | 240 | 750 | 59 |
+| `retry`: the same request twice, then an error | 1 | 2 | 1 | 2 | 818 | 115 | 340 | 34 |
+| `bracket`: a release that asks the host and can't be cancelled | 1 | 2 | 1 | 2 | 5,220 | 799 | 2,246 | 138 |
+| `choice`: two alternatives of one `Wait` | 1 | 2 | 1 | 2 | 1,357 | 152 | 640 | 59 |
+| `race`: two tasks, one of which can fail | 1 | 2 | 1 | 2 | 8,171 | 1,084 | 3,692 | 262 |
+| `release`: a failing task cancels one inside a `bracket` | 1 | 1 | 1 | 2 | 6,197 | 1,899 | 676 | 338 |
+| `report`, `retry`, `bracket`, `choice` | 1 | 1 | 2 | 2 | 12,962 | 3,786 | 1,418 | 709 |
+| `retry` | 2 | 1 | 1 | 1 | 30,625 | 115 | 680 | 34 |
+| `report` | 2 | 0 | 1 | 1 | 20,706 | 240 | 750 | 59 |
+| `choice` | 2 | 0 | 1 | 1 | 16,218 | 152 | 640 | 59 |
+| `bracket` | 2 | 0 | 0 | 1 | 5,872 | 97 | 286 | 24 |
+| `race` | 2 | 0 | 0 | 1 | 20,654 | 212 | 734 | 62 |
+| `release` | 2 | 0 | 0 | 1 | 16,978 | 197 | 696 | 51 |
+
+The model alone is also tried for `report` with two workers, one loss, one dispatch and one cancellation: 93,313 states.
+
+A worker that falls behind can be replaced as often as it's fenced; only losses are limited. Every rule of the six tables is used.
+
+**Deeper.** All six programs with two workers, one loss, one dispatch and one cancellation have 1,853,029 states. A seed takes one of the 224
+journals that a run can finish with and tries every way there. Each state is on the way to one of them, so seeds 0 to 223 are all of it.
+`blood test` runs the first eight, the shortest. All 224 passed on 23 December 2026, in 9 minutes on one core.
+
+**The lock** (`lock_tests.blood`). Two `FileStore`s on one file in memory open, append, append at a wrong place, close and die in every order,
+while the file is deleted or replaced: all 20,217 sequences of up to 6 steps. Then up to 3 such steps go between any two file operations of an
+open: 2,916 runs. Never do both have one file open, and a worker that opened a file knows every record in it. When the file is deleted after
+the lock is granted, the open may fail with "cannot sync directory", which is safe. `MemFs` ties a lock to an open file, as `flock` does, but both workers
+are in one process here. Only `tools/test_journal_file.py` has processes that are killed inside a write, the kernel's lock and its release
+when a process dies, and two processes that race for it.
+
+**What isn't covered.**
+
+- Two calls in `release` that the runtime gets wrong: an answer to `use` while the other task still waits, and a cancellation at `free` when only its
+  own task is ending. A release that is under way is then dropped, or the cancellation is lost. The journal records faithfully what the runtime does.
+- Batches of three answers, more than two workers, an empty batch, `take_withdrawn` called late, and stores that break their contract
+  (the last is what `file_tests.blood` is for).
+- What a host does with "maybe delivered". The model shows that the count is right, so it can know. It can't make it ask.
+
+**Known.** `verify` gives the outcome of a journal that only lacks its last record, as if it were there. It adds nothing.
+
+**Seeded bugs.** `seeded/` holds 8 small bugs in `run.blood` and `file.blood`, among them a worker that appends wherever the journal ends,
+one that goes on after a refused append, and an outcome reported before its record. The tests find all of them.

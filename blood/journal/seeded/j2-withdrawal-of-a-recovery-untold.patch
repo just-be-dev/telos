@@ -1,0 +1,15 @@
+Found as: adds [-a =Err(Boom)] then =Err(Boom), verify
+diff --git a/blood/journal/run.blood b/blood/journal/run.blood
+index 6b80901..4c34f8c 100644
+--- a/blood/journal/run.blood
++++ b/blood/journal/run.blood
+@@ -537,7 +537,8 @@ fn DurableRun.journal_effects(mut r: DurableRun, mut h: History) needs { Store }
+         }
+         let op = r.pending[i].op.clone()
+         r.drop_pending(i)
+-        if !r.settle(mut h, Record.Withdrawn { op: op.correlation.op.clone() })? { r.withdrawn.push(move op) }
++        let _ = r.settle(mut h, Record.Withdrawn { op: op.correlation.op.clone() })?
++        if h.records.is_empty() { r.withdrawn.push(move op) }
+     }
+ }
+ 

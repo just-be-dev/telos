@@ -1,0 +1,15 @@
+Found as: adds [?first] then first again
+diff --git a/blood/journal/run.blood b/blood/journal/run.blood
+index 6b80901..c1ea36e 100644
+--- a/blood/journal/run.blood
++++ b/blood/journal/run.blood
+@@ -554,7 +554,8 @@ fn DurableRun.journal_request(mut r: DurableRun, mut h: History, move o: embed.O
+     let .Some(at) = r.header.bindings.find_index({ b => b.effect == effect }) else { fail JournalError.NotDurable("$effect has no durable binding") }
+     let binding = r.header.bindings[at].clone()
+     let record = Record.Request(RequestRecord { op: op.clone(), effect: effect.clone(), operation: operation.clone(), binding: binding.version.clone(), input, args: move args })
+-    let recovered = r.settle(mut h, record)?
++    let _ = r.settle(mut h, record)?
++    let recovered = !h.records.is_empty()
+     let .Request(q) = move record else { return }
+     r.pending.push(Waiting {
+         token

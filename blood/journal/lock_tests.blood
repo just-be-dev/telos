@@ -1,0 +1,221 @@
+/// Two workers on one journal file: `FileStore` and its lock, against §10.3 item 4 ("fence stale workers"). The
+/// files are in memory (`MemFs`, whose locks belong to an open file, like Linux's `flock`), and both workers are in
+/// one process. tools/test_journal_file.py has real processes, real kills and the real lock.
+namespace journal
+
+/// What can happen to the file, one step at a time. `Dies`: the system closes what the worker had open.
+@derive(Eq, Hash, Copy)
+enum Step { Open { w: u64 }, Append { w: u64 }, Behind { w: u64 }, Close { w: u64 }, Dies { w: u64 }, Delete, Replace }
+
+/// The files there have been, by how many records each holds; the one that has the journal's name, and the one
+/// that each worker has open.
+struct Disk { files: Vec<u64>, named: Option<u64>, open: Vec<Option<u64>> }
+
+fn Disk.new() -> Disk { Disk { files: [], named: .None, open: [.None, .None] } }
+
+/// What a step gives by the spec: of two workers on one file, one.
+fn Disk.take(mut d: Disk, s: Step) -> str {
+    match s {
+        .Open { w } => {
+            let f = d.named ?? { d.files.push(0); d.files.len() - 1 }
+            d.named = .Some(f)
+            if d.open[1 - w] == Option.Some(f) { return "busy" }
+            d.open[w] = .Some(f)
+            "${d.files[f]} records"
+        }
+        .Append { w } => { let f = d.open[w] ?? 0; d.files[f] += 1; "ok" }
+        .Behind { .. } => "conflict"
+        .Close { w } | .Dies { w } => { d.open[w] = .None; "ok" }
+        .Delete => { d.named = .None; "ok" }
+        .Replace => { d.files.push(0); d.named = .Some(d.files.len() - 1); "ok" }
+    }
+}
+
+fn Step.of(s: Step, who: u64) -> bool { match s { .Open { w } | .Append { w } | .Behind { w } | .Close { w } | .Dies { w } => w == who, _ => false } }
+fn Step.show(s: Step) -> str { match s { .Open { w } => "$w opens", .Append { w } => "$w appends", .Behind { w } => "$w appends elsewhere", .Close { w } => "$w closes", .Dies { w } => "$w dies", .Delete => "deleted", .Replace => "replaced" } }
+
+fn shown_steps(all: Vec<Step>) -> str { std.text.join([s.show() for s in all], ", ") }
+
+fn Disk.steps(d: Disk) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for w in 0u64..2 { if d.open[w].is_none() { out.push(.Open { w }) } else { for s in [Step.Append { w }, .Behind { w }, .Close { w }, .Dies { w }] { out.push(s) } } }
+    if d.named.is_some() { out.push(.Delete); out.push(.Replace) }
+    out
+}
+
+fn leave(move mine: Option<FileStore>) needs { std.sys.Fs } { if move mine is .Some(f) { FileStore.close(move f) } }
+fn keep(mut mine: Option<FileStore>, move f: FileStore) needs { std.sys.Fs } { leave(std.mem.replace(mut mine, .Some(move f))) }
+
+/// One step on real stores, in the words of `Disk.take`.
+fn step(mut mine: Option<FileStore>, s: Step) -> str needs { std.sys.Fs } {
+    match s {
+        .Open { .. } => match move (try FileStore.open("/run")) {
+            .Ok(f) => {
+                let said = "${f.records().len()} records"
+                keep(mut mine, move f)
+                said
+            }
+            .Err(e) => if e is .Busy(_) { "busy" } else { e.message() }
+        }
+        .Append { .. } | .Behind { .. } => {
+            if move std.mem.replace(mut mine, .None) is .Some(f) {
+                let end = f.records().len()
+                let got = try f.append(if s is .Append(_) { end } else { end + 1 }, b"r")
+                keep(mut mine, move f)
+                match got { .Ok(_) => "ok", .Err(e) => if e is .Conflict { .. } { "conflict" } else { e.message() } }
+            } else { "not open" }
+        }
+        .Close { .. } => { leave(std.mem.replace(mut mine, .None)); "ok" }
+        .Dies { .. } => {
+            if move std.mem.replace(mut mine, .None) is .Some(f) {
+                let FileStore { fd, .. } = move f
+                std.sys.close_quiet(move fd)
+            }
+            "ok"
+        }
+        .Delete => { let _ = try std.sys.Fs.remove("/run"); "ok" }
+        .Replace => { let _ = try std.sys.Fs.write("/new", []); let _ = try std.sys.Fs.rename("/new", "/run"); "ok" }
+    }
+}
+
+/// Play `steps` on fresh files; where the code first says something else, or "".
+fn played(steps: Vec<Step>) -> str {
+    provide { std.sys.MemFs } {
+        let disk = Disk.new()
+        let one: Option<FileStore> = .None
+        let two: Option<FileStore> = .None
+        let bad: str = ""
+        for s in steps {
+            let wants = disk.take(s)
+            let got = if s.of(1) { step(mut two, s) } else { step(mut one, s) }
+            if got != wants && bad == "" { bad = "$got, not $wants" }
+        }
+        leave(move one)
+        leave(move two)
+        bad
+    }
+}
+
+/// Every sequence of up to `most` steps after `start`, the shortest first; `both`: the first worker takes some too.
+fn sequences(start: Vec<Step>, most: u64, both: bool) -> Vec<Vec<Step>> {
+    let all: Vec<Vec<Step>> = [[]]
+    let from: u64 = 0
+    for _ in 0..most {
+        let to = all.len()
+        for i in from..to {
+            let d = Disk.new()
+            for x in start { let _ = d.take(x) }
+            for x in all[i] { let _ = d.take(x) }
+            for x in d.steps() { if both || x.of(1) || x is .Delete | .Replace { let n = all[i].clone(); n.push(x); all.push(move n) } }
+        }
+        from = to
+    }
+    all
+}
+
+test "two workers open, append, close and die in any order" {
+    let all = sequences([], 6, true)
+    let busy: u64 = 0
+    for steps in all {
+        let bad = played(steps)
+        if bad != "" { std.test.fail_msg("$bad after ${shown_steps(steps)}") }
+        let d = Disk.new()
+        if steps.any({ s => d.take(s) == "busy" }) { busy += 1 }
+    }
+    assert (all.len(), busy) == (20217, 6362)
+}
+
+// --- while a worker opens ---------------------------------------------------------------------------
+
+/// The other worker, who has done `start` and takes `steps` at the `at`th `tick`. `has`: that is over, and which
+/// file does it have open?
+priv shareable service Other {
+    fn tick();
+    fn has() -> Option<u64>;
+}
+
+priv layer Theirs(start: Vec<Step>, at: u64, steps: Vec<Step>): Other needs { std.sys.Fs } {
+    let other: std.sync.Mutex<Turn> = begin(start)
+    defer gone(move other)
+    fn tick() { other.with(|mut t: Turn| { t.tick(at, steps) }) }
+    fn has() -> Option<u64> { other.with(|mut t: Turn| -> Option<u64> { t.at = 1000; id_of(t.store) }) }
+}
+
+/// Before each file operation of whoever uses this, the other worker gets its turn.
+priv layer Between: std.sys.Fs needs { std.sys.Fs, Other } {
+    fn native_fd(_fd: std.os.Fd) -> Option<std.sys.NativeFileFd> { .None }
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } { Other.tick(); std.sys.Fs.open_mode_os(path, how, mode)? }
+    fn lock(fd: std.os.Fd, how: std.os.FlockMode) fails { std.sys.IoError } { Other.tick(); std.sys.Fs.lock(fd, how)? }
+    fn stat_follow_os(path: std.path.OsPath) -> std.sys.Stat fails { std.sys.IoError } { Other.tick(); std.sys.Fs.stat_follow_os(path)? }
+    fn stat_fd(fd: std.os.Fd) -> std.sys.Stat fails { std.sys.IoError } { Other.tick(); std.sys.Fs.stat_fd(fd)? }
+    fn read_at(fd: std.os.Fd, from: u64, len: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { Other.tick(); std.sys.Fs.read_at(fd, from, len, mut into)? }
+    fn write_at(fd: std.os.Fd, to: u64, bytes: [u8]) -> u64 fails { std.sys.IoError } { Other.tick(); std.sys.Fs.write_at(fd, to, bytes)? }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } { Other.tick(); std.sys.Fs.sync(fd, how)? }
+    ..
+}
+
+priv linear struct Turn { at: u64, store: Option<FileStore> }
+
+fn begin(start: Vec<Step>) -> std.sync.Mutex<Turn> needs { std.sys.Fs } {
+    let t = Turn { at: 0, store: .None }
+    t.tick(0, start)
+    t.at = 0
+    std.sync.Mutex.new<Turn>(move t)
+}
+fn Turn.tick(mut t: Turn, at: u64, steps: Vec<Step>) needs { std.sys.Fs } {
+    if t.at == at { for s in steps { let _ = step(mut t.store, s) } }
+    t.at += 1
+}
+fn gone(move other: std.sync.Mutex<Turn>) needs { std.sys.Fs } {
+    let Turn { store, .. } = std.sync.Mutex.into_inner<Turn>(move other)
+    leave(move store)
+}
+fn id_of(s: Option<FileStore>) -> Option<u64> needs { std.sys.Fs } {
+    if s is .Some(f) && (try std.sys.Fs.stat_fd(f.fd)) is .Ok(x) { .Some(x.inode) } else { .None }
+}
+
+test "a worker opens while the other opens, appends, closes, dies, or the file is deleted or replaced" {
+    let closed: Vec<Step> = [.Open { w: 1 }, .Append { w: 1 }, .Close { w: 1 }]
+    let held: Vec<Step> = [.Open { w: 1 }, .Append { w: 1 }]
+    let starts: Vec<Vec<Step>> = [[], closed, held]
+    let runs: u64 = 0
+    let busy: u64 = 0
+    let gone: u64 = 0
+    for start in starts {
+        for steps in sequences(start, 3, false) {
+            for at in 0u64..12 {
+                let said: str = ""
+                let bad: str = ""
+                provide { std.sys.MemFs } { provide { Theirs(start, at, steps) } { provide { Between } {
+                    let one: Option<FileStore> = .None
+                    said = step(mut one, .Open { w: 0 })
+                    let theirs = Other.has()
+                    bad = judge(said, one, theirs)
+                    // An open looks at the name third, after `open` and `lock`: what happened by then it has to notice.
+                    let named = (try std.sys.Fs.stat("/run")).ok().map({ move s => s.inode })
+                    if bad == "" && at <= 2 && one is .Some(_) && id_of(one) != named { bad = "the open file lost its name" }
+                    leave(move one)
+                } } }
+                runs += 1
+                // Deleted once it's locked: the worker says so instead of writing to a file without a name.
+                if said.starts_with("cannot sync directory of /run: No such file") && steps.any({ s => s is .Delete }) { gone += 1; bad = "" }
+                if said == "busy" { busy += 1; if start.len() != 2 && !steps.any({ s => s is .Open(_) }) { bad = "busy, but nobody had it" } }
+                if bad != "" { std.test.fail_msg("$bad after ${shown_steps(start)}, with ${shown_steps(steps)} before file operation $at") }
+            }
+        }
+    }
+    assert (runs, busy, gone) == (2916, 1694, 100)
+}
+
+/// What is wrong when the first worker's open said `said`, while the other one has the file `theirs`.
+fn judge(said: str, one: Option<FileStore>, theirs: Option<u64>) -> str needs { std.sys.Fs } {
+    let .Some(f) = one else { return if said == "busy" { "" } else { said.clone() } }
+    if id_of(one) == theirs { return "both have it open" }
+    // The worker knows every record in its file.
+    let bytes = std.bytes.Bytes.new()
+    let _ = try std.sys.Fs.read_at(f.fd, 0, std.sys.MAX_FILE_LEN, mut bytes)
+    let whole: u64 = 0
+    let end: u64 = 0
+    while payload_at(bytes.view_of(), end) is .Some(p) { whole += 1; end = p.1 + 1 }
+    if whole == f.records().len() { "" } else { "$said, but $whole in the file" }
+}

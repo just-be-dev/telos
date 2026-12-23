@@ -1,0 +1,144 @@
+/// The programs of the crash tests and what the spec says each does, written by hand: §3.1 and §8 for
+/// calls and errors, §9.1 and §9.3 for tasks, §9.5.2 for choices, docs/implementation.md P4 and
+/// docs/wasm-protocol.md (`cancel`) for `bracket`. After a move come its requests and then its withdrawals.
+namespace journal
+
+/// `publish_report` of §10.1: an observation, a wait and a command, and two declared errors.
+fn report_book() -> Book {
+    Book.new("report", REPLAY.replace("fn publish_report(topic: String)", "fn main()").replace("Model.Draft(topic)", "Model.Draft(\"cats\")"), [
+        "draft 0/0 Model.Draft(\"cats\")"
+        "approve 0/1 Approval.Wait(\"text\")"
+        "publish 0/2 Reports.Publish(\"text\")"
+    ], [
+        "new | | ?draft | drafting"
+        "drafting | draft:Ok(\"text\") | ?approve | approving"
+        "drafting | draft:Err(ModelError(\"down\")) | =Err(ModelError(\"down\")) | over"
+        "drafting | x:draft | =cancelled | over"
+        "approving | approve:true | ?publish | publishing"
+        "approving | approve:false | =Ok(None) | over"
+        "approving | x:approve | =cancelled | over"
+        "publishing | publish:Ok(\"url\") | =Ok(Some(\"url\")) | over"
+        "publishing | publish:Err(PublishError(\"full\")) | =Err(PublishError(\"full\")) | over"
+        "publishing | x:publish | =cancelled | over"
+    ])
+}
+
+const ASK_LOG: str = "error Boom\neffect Ask =\n    | Get(label: String) -> Result<Int, Boom>\neffect Log =\n    | Ev(label: String) -> Unit\n"
+
+/// The same request twice: another ID each time (§10.3 item 1).
+fn retry_book() -> Book {
+    Book.new("retry", "${ASK_LOG}fn main() -> Result<Int, Boom> requires Ask {\n    match Ask.Get(\"q\") {\n        Ok(n) => n\n        Err(Boom) => Ask.Get(\"q\")!\n    }\n}\n", [
+        "first 0/0 Ask.Get(\"q\")"
+        "second 0/1 Ask.Get(\"q\")"
+    ], [
+        "new | | ?first | one"
+        "one | first:Ok(1) | =Ok(1) | over"
+        "one | first:Err(Boom) | ?second | two"
+        "one | x:first | =cancelled | over"
+        "two | second:Ok(1) | =Ok(1) | over"
+        "two | second:Err(Boom) | =Err(Boom) | over"
+        "two | x:second | =cancelled | over"
+    ])
+}
+
+/// A `bracket`: its release asks the host, and can't be cancelled.
+fn bracket_book() -> Book {
+    Book.new("bracket", "${ASK_LOG}fn main() -> Result<Int, Boom> requires { Ask, Log } {\n    bracket(fn { Log.Ev(\"get\") }, fn(_) { Log.Ev(\"free\") }, fn(_) { Ask.Get(\"use\")! })\n}\n", [
+        "get 0/0 Log.Ev(\"get\")"
+        "use 0/1 Ask.Get(\"use\")"
+        "free 0/2 Log.Ev(\"free\")"
+    ], [
+        "new | | ?get | getting"
+        "getting | get:() | ?use | using"
+        "getting | x:get | =cancelled | over"
+        "using | use:Ok(1) | ?free | freeing"
+        "using | use:Err(Boom) | ?free | failing"
+        "using | x:use | ?free | cancelling"
+        "freeing | free:() | =Ok(1) | over"
+        "freeing | x:free | waits | cancelling"
+        "failing | free:() | =Err(Boom) | over"
+        "failing | x:free | waits | cancelling"
+        "cancelling | free:() | =cancelled | over"
+        "cancelling | x:free | waits | cancelling"
+    ])
+}
+
+/// Two tasks, one of which can fail: the other's request is then withdrawn (§9.1 rule 4).
+fn race_book() -> Book {
+    Book.new("race", "${ASK_LOG}fn main() -> Result<Int, Boom> requires { Ask, Log } {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            Log.Ev(\"a\")\n            Log.Ev(\"aa\")\n        })\n        let b = Task.Fork(fn { Ask.Get(\"b\")! })\n        let n = b.Join!\n        a.Join\n        n\n    })!\n}\n", [
+        "a 0.0/0 Log.Ev(\"a\")"
+        "b 0.1/0 Ask.Get(\"b\")"
+        "aa 0.0/1 Log.Ev(\"aa\")"
+    ], [
+        "new | | ?a; ?b | a b"
+        "a b | a:() | ?aa | aa b"
+        "a b | b:Ok(1) | | a"
+        "a b | b:Err(Boom) | -a; =Err(Boom) | over"
+        "a b | a:()+b:Ok(1)>a,b | ?aa | aa"
+        "a b | b:Ok(1)+a:()>b,a | ?aa | aa"
+        "a b | a:()+b:Err(Boom)>a,b | ?aa; -aa; =Err(Boom) | over"
+        "a b | b:Err(Boom)+a:()>b,a | =Err(Boom) | over"
+        "a b | x:a | -b; =cancelled | over"
+        "a b | x:b | -a; =cancelled | over"
+        "aa b | aa:() | | b"
+        "aa b | b:Ok(1) | | aa"
+        "aa b | b:Err(Boom) | -aa; =Err(Boom) | over"
+        "aa b | x:aa | -b; =cancelled | over"
+        "aa b | x:b | -aa; =cancelled | over"
+        "a | a:() | ?aa | aa"
+        "a | x:a | =cancelled | over"
+        "aa | aa:() | =Ok(1) | over"
+        "aa | x:aa | =cancelled | over"
+        "b | b:Ok(1) | =Ok(1) | over"
+        "b | b:Err(Boom) | =Err(Boom) | over"
+        "b | x:b | =cancelled | over"
+    ])
+}
+
+/// A failing task cancels one inside a `bracket`, whose release then asks the host. Left out until the runtime
+/// lets a release finish that a failing sibling or the host cancels: `use:()` while `b` is pending, and
+/// `x:free` when only its own task ends.
+fn release_book() -> Book {
+    Book.new("release", "${ASK_LOG}fn main() -> Result<Int, Boom> requires { Ask, Log } {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            bracket(fn { Log.Ev(\"get\") }, fn(_) { Log.Ev(\"free\") }, fn(_) { Log.Ev(\"use\") })\n        })\n        let b = Task.Fork(fn { Ask.Get(\"b\")! })\n        let n = b.Join!\n        a.Join\n        n\n    })!\n}\n", [
+        "get 0.0/0 Log.Ev(\"get\")"
+        "b 0.1/0 Ask.Get(\"b\")"
+        "use 0.0/1 Log.Ev(\"use\")"
+        "free 0.0/2 Log.Ev(\"free\")"
+    ], [
+        "new | | ?get; ?b | get b"
+        "get b | get:() | ?use | use b"
+        "get b | b:Ok(1) | | get"
+        "get b | b:Err(Boom) | -get; =Err(Boom) | over"
+        "get b | x:get | -b; =cancelled | over"
+        "get b | x:b | -get; =cancelled | over"
+        "use b | b:Ok(1) | | use"
+        "use b | b:Err(Boom) | ?free; -use | failing"
+        "use b | x:use | ?free; -b | cancelling"
+        "use b | x:b | ?free; -use | cancelling"
+        "get | get:() | ?use | use"
+        "get | x:get | =cancelled | over"
+        "use | use:() | ?free | free"
+        "use | x:use | ?free | cancelling"
+        "free | free:() | =Ok(1) | over"
+        "failing | free:() | =Err(Boom) | over"
+        "cancelling | free:() | =cancelled | over"
+        "cancelling | x:free | waits | cancelling"
+    ])
+}
+
+/// §9.5: of two alternatives one wins, the first in the choice's list when both are answered together.
+fn choice_book() -> Book {
+    Book.new("choice", SELECTIVE, [
+        "mail 0/0 Wait.Receive(\"inbox\")"
+        "clock 0/1 Wait.Sleep(5)"
+    ], [
+        "new | | ?mail; ?clock | both"
+        "both | mail:\"hi\" | -clock; =Received(\"hi\") | over"
+        "both | clock:() | -mail; =TimedOut | over"
+        "both | mail:\"hi\"+clock:()>mail | -clock; =Received(\"hi\") | over"
+        "both | clock:()+mail:\"hi\">mail | -clock; =Received(\"hi\") | over"
+        "both | x:mail | -clock; =cancelled | over"
+        "both | x:clock | -mail; =cancelled | over"
+    ])
+}
+
