@@ -233,7 +233,7 @@ def probe(binary, source):
 
 
 def compile_case(telos, case, tmp):
-    """The case's source, and its artifact or None when the Rust compiler refuses it."""
+    """The case's source, and its artifact or None when the Rust compiler `telos` refuses it or is not asked."""
     source = case["dir"] / case["source"]
     out = tmp / case["corpus"] / (case["id"].replace("/", "__") + ".telosc")
     out.parent.mkdir(exist_ok=True)
@@ -245,6 +245,8 @@ def compile_case(telos, case, tmp):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((case["dir"] / file).read_bytes())
         source = graph / "main.telos"
+    if telos is None:
+        return source, None, ""
     run = subprocess.run([telos, "compile", "--out", out, source], capture_output=True, text=True, timeout=60)
     return source, (out if run.returncode == 0 else None), run.stderr
 
@@ -285,7 +287,8 @@ def replay(log, reference):
 
 
 def run_case(args, case, tmp):
-    path, artifact, error = compile_case(args.telos_bin, case, tmp)
+    # From source and with nothing to compare, no Rust is needed.
+    path, artifact, error = compile_case(args.telos_bin if args.against or not args.source else None, case, tmp)
     loaded, unported = artifact, None
     if args.source:
         good, error = probe(args.bin, path)
