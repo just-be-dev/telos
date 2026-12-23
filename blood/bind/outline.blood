@@ -1,0 +1,69 @@
+/// The `outline` target: a Markdown description of the host surface of the bound entries (what to call, what to implement,
+/// the types crossing the boundary) with the host names the naming policy gives them (port of
+/// telos-bindgen/src/outline.rs).
+namespace bindgen
+
+fn generics(params: Vec<str>) -> str { if params.is_empty() { "" } else { "<${std.text.join(params, ", ")}>" } }
+
+fn type_texts(items: Vec<Type>) -> str { std.text.join([t.text() for t in items], ", ") }
+
+fn outline_fields(fields: Vec<Field>) -> str {
+    let out: Vec<str> = []
+    for i in 0..fields.len() { out.push("${fields[i].name ?? "_$i"}: ${fields[i].written ?? fields[i].ty.text()}") }
+    std.text.join(out, ", ")
+}
+
+fn payload(fields: Vec<Field>) -> str { if fields.is_empty() { "" } else { "(${outline_fields(fields)})" } }
+
+fn both_cases(name: str) -> str { "`${identifier(name, .Snake, [])}` / `${identifier(name, .Camel, [])}`" }
+
+fn outline(c: Contract) -> str {
+    let names = DeclarationNames.new(c)
+    let module = comment(c.module)
+    let out = header("outline", c, ">")
+    out.push("\n# Host surface of `$module`\n\n")
+    out.push("Host names: entries and operations in snake_case and camelCase, declarations in PascalCase, before reserved-word escapes.\n\n## Entries\n")
+    for e in c.entries { outline_entry(mut out, e) }
+    if !c.effects.is_empty() { out.push("\n## Effects the host implements\n") }
+    for e in c.effects {
+        out.push("\n### `${e.key}${generics(e.type_params)}` (module `${comment(e.module)}`, host `${names.identifier(e.key, .Pascal, [])}`)\n\n")
+        if !e.declared { out.push("- no declaration to describe\n") }
+        if e.keys > 0 { out.push("- keys: the first ${e.keys} type parameter(s)\n") }
+        for op in e.operations {
+            let owner = c.operation_owner(e.key, op.name) ?? e.key.clone()
+            let from = if owner == e.key { "" } else { ", from `$owner`" }
+            out.push("- `${op.name}(${outline_fields(op.params)}) -> ${op.written_answer ?? op.answer.text()}` (host ${both_cases(op.name)}$from)\n")
+        }
+    }
+    if !c.types.is_empty() { out.push("\n## Types\n") }
+    for t in c.types {
+        let title = "\n### `${t.key}${generics(t.type_params)}`"
+        let host = names.identifier(t.key, .Pascal, [])
+        match t.body {
+            .Opaque => out.push("$title (opaque, host `$host`)\n\n- held by the host, not built or opened\n")
+            .Union(alternatives) => {
+                out.push("$title (union, host `$host`)\n\n")
+                for a in alternatives { out.push("- `${a.name}${payload(a.fields)}`\n") }
+            }
+            .Alias(target) => out.push("$title (alias, host `$host`)\n\n- `${target.text()}`\n")
+        }
+    }
+    if !c.errors.is_empty() { out.push("\n## Errors\n\n") }
+    for e in c.errors { out.push("- `${e.key}${payload(e.fields)}` (host `${names.identifier(e.key, .Pascal, [])}`)\n") }
+    out
+}
+
+fn outline_entry(mut out: str, e: Entry) {
+    let result: str = "?"
+    if e.written_result is .Some(w) { result = w.clone() } else if e.result is .Some(t) { result = t.text() }
+    out.push("\n### `${e.name}${generics(e.type_params)}(${outline_fields(e.params)}) -> $result`\n\n- host: ${both_cases(e.name)}\n")
+    let granted: Vec<str> = []
+    for r in e.requires_ {
+        let args: str = ""
+        for i in e.instances { if i.effect == r && args.is_empty() { args = "<${type_texts(i.args)}>" } }
+        granted.push("`$r$args`")
+    }
+    let starts = if granted.is_empty() { "a plain call" } else { "an execution granting ${std.text.join(granted, ", ")}" }
+    out.push("- starts: $starts (${if e.declared_row { "declared" } else { "inferred" }} row)\n")
+    if !e.callback_params.is_empty() { out.push("- callback parameters: [${std.text.join(["$i" for i in e.callback_params], ", ")}]\n") }
+}

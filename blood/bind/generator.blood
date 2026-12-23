@@ -1,0 +1,148 @@
+/// What `telos bind` turns a host contract into: the targets, their `--option` settings and the files they return (port of
+/// telos-bindgen/src/generator.rs; docs/telos-bind.md, "Writing a target").
+///
+/// Targets are compiled in: a new one is a variant of `Target` and an arm in `generate`. A target is a pure function of the
+/// contract and its options; output.blood writes the files. The Rust target, and the program's sources, which only a target
+/// that embeds them would read, are left out.
+namespace bindgen
+
+/// In the order of their names.
+@derive(Copy, Eq)
+pub enum Target { EffectTs, Outline, TypeScript }
+
+pub fn targets() -> Vec<Target> { [.EffectTs, .Outline, .TypeScript] }
+
+/// The target's name on the command line.
+pub fn Target.name(t: Target) -> str { match t { .EffectTs => "effect-ts", .Outline => "outline", .TypeScript => "typescript" } }
+
+pub fn Target.description(t: Target) -> str {
+    match t {
+        .EffectTs => "Effect host bindings on telos-js (services, typed errors, contract check)"
+        .Outline => "Markdown outline of the host surface and its host names (no code)"
+        .TypeScript => "TypeScript host bindings on telos-js (Promises, AbortSignal, contract check)"
+    }
+}
+
+/// A `--option KEY=VALUE` a target accepts: the key, what the value is and what it does.
+pub struct OptionSpec {
+    pub name: str
+    pub value: str
+    pub description: str
+}
+
+/// `generate` refuses any other key before the target runs.
+pub fn Target.options(t: Target) -> Vec<OptionSpec> {
+    match t {
+        .Outline => []
+        .EffectTs | .TypeScript => [OptionSpec { name: "package", value: "SPECIFIER", description: "the telos-js package the bindings import (default telos-js)" }]
+    }
+}
+
+pub fn target_names() -> str { std.text.join([t.name() for t in targets()], ", ") }
+
+pub fn target_named(name: str) -> Option<Target> {
+    for t in targets() { if t.name() == name { return .Some(t) } }
+    .None
+}
+
+pub struct Setting {
+    pub key: str
+    pub value: str
+}
+
+/// A target's `--option` settings, sorted by key.
+pub struct Options { pub settings: Vec<Setting> }
+
+/// A later setting of a key replaces an earlier one.
+pub fn Options.new(given: Vec<Setting>) -> Options {
+    let settings: Vec<Setting> = []
+    for s in given {
+        settings.retain { o => o.key != s.key }
+        settings.push(s.clone())
+    }
+    settings.sort_by { a, b => std.Ord.cmp(a.key, b.key) }
+    Options { settings }
+}
+
+pub fn Options.get(o: Options, key: str) -> Option<str> {
+    for s in o.settings { if s.key == key { return .Some(s.value.clone()) } }
+    .None
+}
+
+/// Why a target produced nothing.
+pub enum GenerateError {
+    /// It cannot bind something the contract describes.
+    Unsupported { entry: Option<str>, reason: str }
+    InvalidOption { name: str, reason: str }
+    /// A mistake in the target: a path outside the output directory, or no file at all.
+    Broken(str)
+}
+
+pub fn GenerateError.message(e: GenerateError) -> str {
+    match e {
+        .Unsupported { entry, reason } => if entry is .Some(name) { "entry $name: $reason" } else { reason.clone() }
+        .InvalidOption { name, reason } => "option $name: $reason"
+        .Broken(why) => "the generator produced $why"
+    }
+}
+
+pub struct GeneratedFile {
+    /// Relative to the output directory.
+    pub path: str
+    pub contents: str
+}
+
+/// The files a target produced.
+pub struct Bindings { pub files: Vec<GeneratedFile> }
+
+/// Why `path` is not a plain relative path: `/`-separated components that are not empty, `.` or `..`, without `\`, `:` or
+/// control characters, so that it stays inside the output directory on every platform.
+pub fn bad_path(path: str) -> Option<str> {
+    if path.is_empty() { return .Some("empty") }
+    for c in path.chars() { if c == 92 || c == 58 || is_control(c) { return .Some("contains `\\`, `:` or a control character") } }
+    for part in path.split("/") { if part.is_empty() || part == "." || part == ".." { return .Some("must be relative, without empty, `.` or `..` components") } }
+    .None
+}
+
+/// Add a file. Its path is a plain relative path, not the manifest's, and neither a file already added nor a directory of
+/// one.
+pub fn Bindings.add(mut b: Bindings, path: str, move contents: str) fails { GenerateError } {
+    let bad = bad_path(path)
+    if path == MANIFEST { bad = .Some("the manifest's name is reserved") }
+    for f in b.files {
+        if f.path == path { bad = .Some("generated twice") }
+        if path.starts_with("${f.path}/") || f.path.starts_with("$path/") { bad = .Some("a file and a directory at once") }
+    }
+    if bad is .Some(why) { fail GenerateError.Broken("the path `$path`: $why") }
+    b.files.push(GeneratedFile { path: path.clone(), contents: move contents })
+}
+
+/// The bindings of `c` for a target.
+pub fn generate(target: Target, c: Contract, options: Options) -> Bindings fails { GenerateError } {
+    let known = [o.name.clone() for o in target.options()]
+    for s in options.settings { if !known.contains(s.key) {
+        let reason = if known.is_empty() { "the ${target.name()} target takes no options" } else { "unknown; the ${target.name()} target takes ${std.text.join(known, ", ")}" }
+        fail GenerateError.InvalidOption { name: s.key.clone(), reason }
+    } }
+    let out = Bindings { files: [] }
+    match target {
+        .Outline => out.add("outline.md", outline(c))?
+        .TypeScript => out.add("index.ts", typescript(c, options, .Plain, target.name())?)?
+        .EffectTs => out.add("index.ts", typescript(c, options, .Effect, target.name())?)?
+    }
+    if out.files.is_empty() { fail GenerateError.Broken("no files") }
+    out
+}
+
+/// The header every generated file starts with, as line comments: what generated it from what, and not to edit it.
+pub fn header(target: str, c: Contract, mark: str) -> str {
+    let entries = std.text.join([e.name.clone() for e in c.entries], ", ")
+    let lines: Vec<str> = [
+        "Generated by `telos bind --target $target`. Do not edit: run telos bind again."
+        "Module ${c.module}; entries: $entries."
+        "Contract ${contract.CONTRACT} v${contract.VERSION} ${c.fingerprint}; ${c.implementation}, std ${c.std}."
+    ]
+    let out: str = ""
+    for l in lines { out.push("$mark ${comment(l)}\n") }
+    out
+}
