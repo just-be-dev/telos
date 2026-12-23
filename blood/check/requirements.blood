@@ -374,12 +374,17 @@ pub fn Reqs.intercepted(r: Reqs, source: u64, to: u64, effect: str) -> bool {
     false
 }
 
+/// Whether an instance of a type generalized at `level` has a row of its own for `q`.
+fn Reqs.is_copied(r: Reqs, q: u64, level: u32) -> bool {
+    let shared = r.slots.at(q).bound.is_some() && r.slots.at(q).contract.is_none() && !r.has_layout(q)
+    !shared && r.slots.at(q).level > level
+}
+
 /// Copy the rows deeper than `level` reachable from `q`, with the edges between them.
 /// Bounded rows are shared.
 pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64, u64>) -> u64 {
     if map.lookup(q) is .Some(c) { return c }
-    let shared = r.slots.at(q).bound.is_some() && r.slots.at(q).contract.is_none() && !r.has_layout(q)
-    if shared || r.slots.at(q).level <= level { return q }
+    if !r.is_copied(q, level) { return q }
     let names = r.slots.at(q).names.clone()
     let bound = r.slots.at(q).bound.clone()
     let edges = r.slots.at(q).out.clone()

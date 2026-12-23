@@ -108,8 +108,9 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
             m.expr(w.view().body)
         }
         .Match(x) => {
-            m.expr(x.view().scrutinee)
-            for arm in x.view().arms {
+            let k = x.view()
+            m.expr(k.scrutinee)
+            for arm in k.arms {
                 m.pattern(arm.pattern)
                 if arm.guard is .Some(g) { m.expr(g) }
                 m.expr(arm.body)

@@ -74,3 +74,31 @@ test "records relate through open remainders" {
     let r = try s.flow(small, closed)
     if r is .Err(m) { assert m.message == "field b is missing (expected { a: Int, b: String }, found { a: Int })" } else { assert false }
 }
+
+test "a full row that is known is seen through at every depth" {
+    let s = Store.new()
+    let payload = s.fresh()
+    let inner_row = s.fresh()
+    let outer_row = s.fresh()
+    // Full(Full('p, 'r), 'q): an outer row that adds nothing gives the inner one, still open.
+    let inner: Ty = .Full(Box.new(payload.clone()), Box.new(inner_row.clone()))
+    let outer: Ty = .Full(Box.new(inner.clone()), Box.new(outer_row.clone()))
+    s.unify(outer_row, .Shape(.None, false))?
+    assert s.made(outer) is .Some(p) && p == inner
+    assert s.made(inner).is_none() && !s.is_var(outer)
+    s.unify(inner_row, .Shape(.None, true))?
+    s.unify(payload.clone(), .List(Box.new(.Unknown)))?
+    let whole: Ty = .Option(Box.new(.List(Box.new(.Unknown))))
+    assert s.made(outer) is .Some(q) && q == .Option(Box.new(payload)) && s.prune(outer) == q
+    assert s.format(outer) == s.format(whole) && s.has_unknown(outer)
+    assert s.instantiate(Scheme.mono(outer)) == whole
+    // The parts one by one, and up to the first that is asked for.
+    let f = s.pure_fn([.Int, .Str], .Bool)
+    assert parts(f) == [Ty.Int, Ty.Str, Ty.Bool]
+    let asked: u64 = 0
+    let found = any_part(f) { i =>
+        asked += 1
+        i == Ty.Str
+    }
+    assert found && asked == 2
+}

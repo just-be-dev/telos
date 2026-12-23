@@ -212,11 +212,21 @@ pub fn Store.rigid(mut s: Store, name: str) -> Ty {
     s.new_var(level, .Some(name.clone()))
 }
 
-pub fn Store.is_var(s: Store, t: Ty) -> bool { s.prune(t) is .Var(_) }
-pub fn Store.is_never(s: Store, t: Ty) -> bool { s.prune(t) is .Never }
+pub fn Store.is_var(s: Store, t: Ty) -> bool {
+    if t is .Var(v) { return if s.vars.at(v).bound is .Some(b) { s.is_var(b) } else { true } }
+    if s.made(t) is .Some(p) { p is .Var(_) } else { false }
+}
+
+pub fn Store.is_never(s: Store, t: Ty) -> bool {
+    if t is .Var(v) { return if s.vars.at(v).bound is .Some(b) { s.is_never(b) } else { false } }
+    if s.made(t) is .Some(p) { p is .Never } else { t is .Never }
+}
 
 /// The rigid variable `t` is, if any.
-pub fn Store.rigid_of(s: Store, t: Ty) -> Option<u64> { s.is_rigid(s.prune(t)) }
+pub fn Store.rigid_of(s: Store, t: Ty) -> Option<u64> {
+    if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.rigid_of(b) }
+    if s.made(t) is .Some(p) { s.is_rigid(p) } else { s.is_rigid(t) }
+}
 
 fn Store.is_rigid(s: Store, t: Ty) -> Option<u64> {
     if t is .Var(v) && s.vars.at(v).rigid.is_some() { .Some(v) } else { .None }
@@ -302,6 +312,10 @@ pub fn Store.prune(s: Store, t: Ty) -> Ty {
         _ => t.clone()
     }
 }
+
+/// What a payload and its full row make, once the row is known. With this and what a variable is bound to, a walk
+/// need not copy each type it looks at, as `prune` does.
+fn Store.made(s: Store, t: Ty) -> Option<Ty> { if t is .Full(_, row) && s.prune(row.view()) is .Shape(_, _) { .Some(s.prune(t)) } else { .None } }
 
 pub fn Store.find_row(s: Store, r: u64) -> u64 {
     let at = r
@@ -420,37 +434,47 @@ pub fn Store.add_to_row(mut s: Store, r: u64, names: Vec<str>) fails { Mismatch 
 /// needs none here.
 fn parts(t: Ty) -> Vec<Ty> {
     let out: Vec<Ty> = []
-    match t {
-        .Tuple(items) | .Interface(_, items) | .Union(_, items) => { out = items.clone() }
-        .Result(ok, _) => out.push(ok.view().to_owned())
-        .Packed(i) | .Option(i) | .List(i) => out.push(i.view().to_owned())
-        .Record(fields, rest) => {
-            for f in fields { out.push(f.ty.clone()) }
-            if rest is .Some(r) { out.push(r.view().to_owned()) }
-        }
-        .Fn(params, ret, _) => {
-            out = params.clone()
-            out.push(ret.view().to_owned())
-        }
-        .Handler(h) | .Config(h) => {
-            let v = h.view()
-            for p in v.params { out.push(p.clone()) }
-            for p in v.args { out.push(p.clone()) }
-            if v.answer is .Some(a) { out.push(a.clone()) }
-            if v.input is .Some(a) { out.push(a.clone()) }
-        }
-        .Request(a, b) | .Full(a, b) => {
-            out.push(a.view().to_owned())
-            out.push(b.view().to_owned())
-        }
-        _ => {}
+    let _ = any_part(t) { i =>
+        out.push(i.clone())
+        false
     }
     out
 }
 
+/// Whether `f` holds for one of the `parts` of `t`; those after it are not asked.
+fn any_part(t: Ty, f: Ty -> bool fails E) -> bool fails E {
+    match t {
+        .Tuple(items) | .Interface(_, items) | .Union(_, items) => { for i in items { if f(i)? { return true } } }
+        .Result(i, _) | .Packed(i) | .Option(i) | .List(i) => return f(i.view())?
+        .Record(fields, rest) => {
+            for x in fields { if f(x.ty)? { return true } }
+            if rest is .Some(r) { return f(r.view())? }
+        }
+        .Fn(params, ret, _) => {
+            for p in params { if f(p)? { return true } }
+            return f(ret.view())?
+        }
+        .Handler(h) | .Config(h) => {
+            let v = h.view()
+            for p in v.params { if f(p)? { return true } }
+            for p in v.args { if f(p)? { return true } }
+            if v.answer is .Some(a) && f(a)? { return true }
+            if v.input is .Some(a) { return f(a)? }
+        }
+        .Request(a, b) | .Full(a, b) => return f(a.view())? || f(b.view())?
+        _ => {}
+    }
+    false
+}
+
 fn Store.occurs_adjust(mut s: Store, v: u64, t: Ty) fails { Mismatch } {
+    if t is .Var(_) | .Full(_, _) { return s.occurs_adjust_in(v, s.prune(t))? }
+    s.occurs_adjust_in(v, t)?
+}
+
+/// `occurs_adjust` for a pruned type.
+fn Store.occurs_adjust_in(mut s: Store, v: u64, p: Ty) fails { Mismatch } {
     let level = s.vars.at(v).level
-    let p = s.prune(t)
     match p {
         .Var(w) => {
             if w == v { fail shape_error("a value would need an infinite type") }
@@ -462,7 +486,12 @@ fn Store.occurs_adjust(mut s: Store, v: u64, t: Ty) fails { Mismatch } {
         }
         .Error(row) => s.lower_row_level(row, level)
         .Shape(row, _) => { if row is .Some(r) { s.lower_row_level(r, level) } }
-        _ => { for i in parts(p) { s.occurs_adjust(v, i)? } }
+        _ => {
+            let _ = any_part(p) { i =>
+                s.occurs_adjust(v, i)?
+                false
+            }?
+        }
     }
 }
 
@@ -480,8 +509,15 @@ fn Store.mismatch(s: Store, actual: Ty, expected: Ty) -> Mismatch {
 /// `Unify` equates two types. `Flow` lets a value of type `actual` be used where
 /// `expected` is required: `Never` flows anywhere and result error rows may widen.
 fn Store.relate(mut s: Store, actual: Ty, expected: Ty, mode: Mode) fails { Mismatch } {
-    let a = s.prune(actual)
-    let e = s.prune(expected)
+    let bare = actual is .Var(_) | .Full(_, _)
+    if expected is .Var(_) | .Full(_, _) {
+        let e = s.prune(expected)
+        if bare { s.relate_pruned(s.prune(actual), e, mode)? } else { s.relate_pruned(actual, e, mode)? }
+    } else if bare { s.relate_pruned(s.prune(actual), expected, mode)? } else { s.relate_pruned(actual, expected, mode)? }
+}
+
+/// `relate` for pruned types.
+fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch } {
     let ra = s.is_rigid(a)
     let re = s.is_rigid(e)
     let flowing = mode == Mode.Flow
@@ -816,7 +852,11 @@ fn Store.copy_handler(mut s: Store, h: HandlerTy, level: u32, mut m: Maps) -> Ha
 }
 
 fn Store.copy_ty(mut s: Store, t: Ty, level: u32, mut m: Maps) -> Ty {
-    let p = s.prune(t)
+    if t is .Var(_) | .Full(_, _) { return s.copy_pruned(s.prune(t), level, mut m) }
+    s.copy_pruned(t, level, mut m)
+}
+
+fn Store.copy_pruned(mut s: Store, p: Ty, level: u32, mut m: Maps) -> Ty {
     match p {
         .Var(v) => {
             if s.vars.at(v).level <= level { return .Var(v) }

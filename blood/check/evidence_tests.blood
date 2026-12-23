@@ -45,3 +45,23 @@ test "a callee gets one slot for each key it requires" {
 test "overlapping heads are rejected" {
     assert routed("${SHOW}impl Show<List<Int>> { Show(x) => \"\" }\n") == "This canonical implementation of Show overlaps an earlier one: both can match the same request (spec §5.6.3)"
 }
+
+test "heads overlap when one type is an instance of both" {
+    for c in [("Option<Int>", "Option<Bool>", false), ("Option<T>", "Option<Int>", true), ("List<Int>", "Option<Int>", false), ("(T, Int)", "(Bool, T)", true), ("(T, Int)", "(Bool, Int, T)", false)
+        ("(Int, T)", "(Bool, T)", false), ("Result<Int, Never>", "Result<T, Never>", true), ("{ a: T }", "{ a: Int }", true), ("{ a: Int }", "Int", false), ("fn(T) -> Int", "fn(Int) -> T", true)
+        ("Int", "Int64", false), ("Int8", "Int64", false), ("Up", "Side", false), ("Box<T>", "Box<Int>", true), ("T", "List<Int>", true)] {
+        let text = "type Up = | Up\ntype Side = | Side\ntype Box<T> = | Box(T)\neffect Show<T> = | Show(x: T) -> String\nimpl<T> Show<${c.0}> { Show(x) => \"\" }\nimpl<T> Show<${c.1}> { Show(x) => \"\" }\n"
+        if !c.0.contains("T") { text = text.replace("impl<T> Show<${c.0}>", "impl Show<${c.0}>") }
+        if !c.1.contains("T") { text = text.replace("impl<T> Show<${c.1}>", "impl Show<${c.1}>") }
+        assert routed(text).contains("overlaps") == c.2
+    }
+}
+
+test "a head matches a request whose own variables stay as they are" {
+    let head = "effect Show<T> = | Show(x: T) -> String\nimpl Show<Int> { Show(n) => \"\" }\nimpl<T> Show<(T, T)> requires Show<T> { Show(x) => \"\" }\nimpl<T> Show<fn(T) -> Int> { Show(x) => \"\" }\n"
+    assert routed("${head}fn main() { Show.Show((1, 2)) }\n") == "canonical impl Show#73; canonical impl Show#40"
+    // Without an implementation, the request is left to whoever calls main.
+    assert routed("${head}fn main() { Show.Show((1, true)) }\n") == ""
+    // In f, A is one type, so the head covers (a, a) as it stands.
+    assert routed("${head}fn f<A>(a: A) requires Show<(A, A)> { Show.Show((a, a)) }\nfn main() { f(1) }\n") == "canonical impl Show#73; canonical impl Show#40"
+}
