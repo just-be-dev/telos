@@ -12,8 +12,7 @@
     python3 -I tools/parity_bind.py contracts [--count N] [--seed S]
         # generated contracts: odd names, every kind of type, damaged documents, and two contracts compared
 
-The intended differences (differences/bind.md) are left out here: the target `rust`, which only the reference has, and the
-bugs fixed in the port.
+The intended differences (differences/bind.md) are left out here: the bugs fixed in the port.
 """
 import argparse, copy, glob, json, os, random, re, shutil, stat, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -30,8 +29,6 @@ LINES = os.path.join(HERE, "out/bind-lines")
 TARGETS = ("outline", "typescript", "effect-ts")
 CHECKERS = os.path.join(ROOT, "examples/checkers/checkers.telos")
 INVENTORY = os.path.join(ROOT, "crates/telos-cli/tests/fixtures/inventory/main.telos")
-# Only the reference has the target `rust`; the port's usage text lists the commands it has.
-IGNORED = ("outline, rust, typescript", "outline, typescript")
 
 
 def run(command, cwd, stdin=b""):
@@ -39,7 +36,8 @@ def run(command, cwd, stdin=b""):
         r = subprocess.run(command, cwd=cwd, input=stdin, capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
         return b"", "[timeout]", -1
-    err = r.stderr.decode(errors="replace").replace(*IGNORED)
+    err = r.stderr.decode(errors="replace")
+    # The port's usage text lists the commands it has.
     if r.returncode == 64 and "\nusage: " in err: err = err[:err.index("\nusage: ")]
     return r.stdout, err, r.returncode
 
@@ -264,9 +262,7 @@ def arguments():
         for name in names[0 if text else 1:2]: wrong += source(name, text)
     # A newline in a module's name is one of the intended differences in the outline.
     for name in names[1:]: wrong += source(name, "fn main(x: Int) { x }\n", TARGETS[1:] if "\n" in name or "\u2028" in name else TARGETS)
-    listing = run(RUST + ["--list-targets"], "/")[0].decode().splitlines(True)
-    rust = [i for i, l in enumerate(listing) if l.startswith("rust ")][0]
-    if "".join(l for i, l in enumerate(listing) if i not in (rust, rust + 1)) != run(BLOOD + ["--list-targets", "--force"], "/")[0].decode(): wrong.append("--list-targets")
+    if run(RUST + ["--list-targets"], "/")[0] != run(BLOOD + ["--list-targets", "--force"], "/")[0]: wrong.append("--list-targets")
     print(f"arguments: {len(lines) + 1} command lines, {len(sources)} sources from a file and standard input, {len(names)} file names")
     return wrong
 

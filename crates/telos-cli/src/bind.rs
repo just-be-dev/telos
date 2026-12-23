@@ -13,7 +13,6 @@ use telos_bindgen::{
     Contract, GenerateError, Generator, Input, Manifest, Options, Outline, Program, Registry,
     SourceFile,
 };
-use telos_bindgen_rust::Rust;
 
 use crate::cli::{BindOptions, Io};
 use crate::exit::Exit;
@@ -24,7 +23,6 @@ pub(crate) fn registry() -> Registry {
     let mut registry = Registry::new();
     let builtins: Vec<Box<dyn Generator>> = vec![
         Box::new(Outline),
-        Box::new(Rust),
         Box::new(telos_bindgen_typescript::TypeScript),
         Box::new(telos_bindgen_typescript::EffectTs),
     ];
@@ -228,11 +226,11 @@ mod tests {
     fn builtin_targets_register() {
         let registry = registry();
         let names: Vec<&str> = registry.iter().map(Generator::target).collect();
-        assert_eq!(names, ["effect-ts", "outline", "rust", "typescript"]);
+        assert_eq!(names, ["effect-ts", "outline", "typescript"]);
         // Every built-in registered (a duplicate or bad name would be dropped).
         let mut fresh = Registry::new();
         assert!(fresh.register(Box::new(Outline)).is_ok());
         assert!(fresh.register(Box::new(Outline)).is_err());
-        assert!(fresh.register(Box::new(Rust)).is_ok());
+        assert!(fresh.register(Box::new(telos_bindgen_typescript::TypeScript)).is_ok());
     }
 }

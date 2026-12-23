@@ -155,7 +155,7 @@ quiet = true
 run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- bind"
 
 [tasks."bind:examples"]
-description = "Regenerate every committed binding after its script or a target changes: TypeScript and Effect (examples/checkers/bindings, test/fixtures/bind) and Rust (crates/telos-bindgen-rust/tests/fixtures)"
+description = "Regenerate every committed binding after its script or a target changes: TypeScript and Effect (examples/checkers/bindings, test/fixtures/bind)"
 run = """
 set -e
 bind() { cargo run -q --locked -p telos-cli -- bind --target "$1" --out "$3/$1" "$2"; }
@@ -165,7 +165,6 @@ for t in typescript effect-ts; do
   bind $t crates/telos-cli/tests/fixtures/same-name/main.telos test/fixtures/bind/same-name
   bind $t test/fixtures/bind/shapes/shapes.telos test/fixtures/bind/shapes
 done
-TELOS_BLESS=1 cargo test -q --locked -p telos-bindgen-rust --test generate
 """
 
 [tasks."build:cli"]

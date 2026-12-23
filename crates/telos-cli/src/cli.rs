@@ -487,7 +487,7 @@ mod tests {
                 "--entry",
                 "a",
                 "main.telos",
-                "--target=rust",
+                "--target=outline",
                 "--out",
                 "gen",
                 "--option",
@@ -497,7 +497,7 @@ mod tests {
                 "--check",
             ])),
             Ok(Command::Bind(BindOptions {
-                target: "rust".into(),
+                target: "outline".into(),
                 out: "gen".into(),
                 entries: argv(&["a", "b"]),
                 options: vec![("crate".into(), "telos".into()), ("x".into(), "1=2".into())],

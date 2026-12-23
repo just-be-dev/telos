@@ -14,7 +14,7 @@
 //! - [`outline`]: the `outline` target, a Markdown description of the host surface.
 //!
 //! A target is a type implementing [`Generator`], usually in a crate of its own
-//! (`telos-bindgen-rust`), registered in the `telos` binary's registry. See
+//! (`telos-bindgen-typescript`), registered in the `telos` binary's registry. See
 //! `docs/telos-bind.md`.
 
 pub mod canonical;
