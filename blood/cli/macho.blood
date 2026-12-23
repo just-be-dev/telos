@@ -1,0 +1,59 @@
+/// A program inside a Mac executable, so that its code signature covers the program.
+///
+/// A signature covers a file up to its own start, and must be the last thing in the last segment,
+/// `__LINKEDIT`. So the program takes the signature's place, `__LINKEDIT` grows over it, and the file is
+/// signed again. `codesign` also wants nothing between the string table and the signature, so the table
+/// is said to reach that far; no symbol names anything in the added part. The new signature is ad hoc,
+/// like the one Blood gives every executable it builds, and `codesign` can replace it with a real one.
+namespace telos.macho
+
+/// Why a file is no runtime a program can be put into.
+pub struct Unfit { pub why: str }
+
+fn unfit(why: str) -> Unfit { Unfit { why: why.clone() } }
+
+/// Whether `bytes` are a Mac executable of one architecture.
+pub fn is_macho(bytes: [u8]) -> bool { binfmt.mach_magic(bytes) is .Thin64 }
+
+const LC_SYMTAB: u32 = 2
+/// `symtab_command.strsize`, after the command, its size, and the symbols' and the strings' offset and count.
+const STRSIZE: u64 = 20
+
+/// `runtime`, a signed Mac executable, with `program` before its signature, signed as `name`.
+pub fn join(runtime: [u8], program: [u8], name: str) -> Vec<u8> fails { Unfit } {
+    let .Some(file) = binfmt.parse_macho64(runtime) else { fail unfit("it is damaged") }
+    let .Some(parts) = binfmt.signature_parts(file) else { fail unfit("it is not signed") }
+    let .Some(symbols) = file.symtab else { fail unfit("it has no string table") }
+    let .Some(symbols_at) = command(runtime, file, LC_SYMTAB) else { fail unfit("it has no string table") }
+    let strings = symbols.stroff.to_u64()
+    let strings_end = strings + symbols.strsize.to_u64()
+    if strings_end > parts.dataoff || parts.dataoff - strings_end >= binfmt.CS_SIGNATURE_ALIGN { fail unfit("its string table does not end at its signature") }
+    if parts.dataoff > runtime.len() { fail unfit("it is damaged") }
+
+    let out = std.bytes.Bytes.with_capacity(runtime.len() + 2 * program.len())
+    out.push_bytes(runtime[0..parts.dataoff])
+    // A signature starts at a multiple of 16, and the program must end exactly there.
+    while (out.len() + program.len()) % binfmt.CS_SIGNATURE_ALIGN != 0 { out.push_byte(0) }
+    out.push_bytes(program)
+    let end = out.len()
+    if end > 0x7FFF_FFFF { fail unfit("the program is too large") }
+    // An empty signature, which the signer replaces and which must end the file.
+    for _ in 0..binfmt.CS_SIGNATURE_ALIGN { out.push_byte(0) }
+    out.put_u32_le(symbols_at + STRSIZE, (end - strings).to_u32())
+    binfmt.patch_linkedit_data(mut out, parts.signature_cmd, end.to_u32(), binfmt.CS_SIGNATURE_ALIGN.to_u32())
+    let size = out.len() - parts.linkedit_fileoff
+    binfmt.patch_segment64_sizes(mut out, parts.linkedit_cmd, size, binfmt.align_up(size, binfmt.CS_LINKEDIT_VM_ALIGN))
+    let signed = binfmt.sign_adhoc(out.into_vec(), name) catch { _ => fail unfit("it cannot be signed") }
+    signed.image
+}
+
+/// Where the load command `kind` starts.
+fn command(bytes: [u8], file: binfmt.Mach64File, kind: u32) -> Option<u64> {
+    let .Some(all) = binfmt.load_commands(file) else { return .None }
+    let next = all.cursor()
+    while !next.done() {
+        let .Some(c) = next.next(bytes) else { return .None }
+        if c.cmd == kind { return .Some(c.at) }
+    }
+    .None
+}

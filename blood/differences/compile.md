@@ -1,6 +1,6 @@
 # `telos compile`: what the port adds to Rust
 
-Without `--standalone` the output is Rust's. The tests are in `cli/bundle_tests.blood`, and `tools/check_standalone.py` runs whole files.
+Without `--standalone` the output is Rust's. The tests are in `cli/bundle_tests.blood` and `cli/macho_tests.blood`, and `tools/check_standalone.py` runs whole files.
 
 ## `--standalone`: a program as one executable file
 
@@ -23,5 +23,9 @@ file is FILE without its extension.
   with an exit code outside 0 to 255, 74 when the output could not be written.
 - **Where it runs.** Where `telos-standalone` does: on Linux a processor with AVX2 (Blood's default, x86-64-v3) and glibc 2.34 or newer. It reads
   itself through `/proc`.
-- **Not tested on a Mac.** A signature covers a file only up to its own end, so `codesign` will probably refuse one with a program behind it.
-  The likely fix is to put the program into a section of the executable and sign that.
+- **On a Mac** the program lies before the executable's code signature, so that the signature covers it, and the file is signed again, ad hoc as
+  Blood signs everything it builds (`cli/macho.blood`). `codesign --force --sign IDENTITY` can then replace that signature, and the program is still
+  found. Tried with calc on macOS 27.0.1, Apple silicon: it runs, `codesign --verify --strict` accepts it, and both hold after `codesign` signed it
+  again ad hoc. Not tried: a developer's identity, and notarization.
+- **The first dependency.** The signing is done by `binfmt`, one of Blood's own packages. Blood does not fetch packages by itself: run
+  `blood pkg fetch` once in a clone, and when `package.lock` changes.

@@ -43,20 +43,36 @@ fn is_output(t: check.TypeTerm) -> bool {
     found == 3
 }
 
-/// The executable for the artifact `bytes`.
-pub fn executable(bytes: [u8]) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { telos.compile.Refusal } {
+/// The executable for the artifact `bytes`, to be written to `out`.
+pub fn executable(bytes: [u8], out: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { telos.compile.Refusal } {
     let own = std.os.self_path() catch { e => fail telos.compile.Refusal { text: "telos: cannot find this command's own file: os error ${e.code}\n", status: telos.front.IO } }
     let path = beside(own, RUNTIME)
     let runtime = std.sys.Fs.read(path) catch { e => fail telos.compile.Refusal { text: "$path: error[read]: ${telos.front.reason(e.kind)}; --standalone needs this file beside telos\n", status: telos.front.IO } }
-    telos.standalone.join(runtime, bytes)
+    let program = telos.standalone.program(bytes)
+    if !telos.macho.is_macho(runtime) { return joined(runtime, program) }
+    // `codesign` takes the file's name too.
+    let name = if out == "-" { RUNTIME.clone() } else { file_name(out) }
+    telos.macho.join(runtime, program, name) catch { telos.macho.Unfit { why } => fail telos.compile.Refusal { text: "$path: error[standalone]: a program cannot be put into this file: $why\n", status: telos.front.INTERNAL } }
 }
 
-/// The path of `name` in the folder of the file `path`.
-fn beside(path: str, name: str) -> str {
+fn joined(runtime: [u8], program: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(runtime.len() + program.len())
+    out.push_bytes(runtime)
+    out.push_bytes(program)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Where the file's name starts in `path`.
+fn name_at(path: str) -> u64 {
     let start: u64 = 0
     for i in 0..path.len() { if path.byte(i) == '/' { start = i + 1 } }
-    "${path[0..start]}$name"
+    start
 }
+
+fn file_name(path: str) -> str { path[name_at(path)..path.len()].clone() }
+
+/// The path of `name` in the folder of the file `path`.
+fn beside(path: str, name: str) -> str { "${path[0..name_at(path)]}$name" }
 
 /// Write `bytes` to `path` as a file that can be run. A program that is running from `path` keeps its own.
 pub fn write(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {

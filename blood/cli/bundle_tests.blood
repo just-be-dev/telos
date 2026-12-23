@@ -49,7 +49,7 @@ test "a main of another type is refused" {
 }
 
 test "a file with a program at its end gives the program back, and a damaged end does not" {
-    let whole = telos.standalone.join(b"runtime", b"program")
+    let whole = joined(b"runtime", telos.standalone.program(b"program"))
     provide { std.sys.MemFs } {
         std.sys.Fs.write("f", whole)?
         assert read("f")? == "program"

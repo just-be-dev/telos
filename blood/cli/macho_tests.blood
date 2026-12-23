@@ -1,0 +1,94 @@
+namespace telos.macho
+
+const TEXT: u64 = 0x4000
+
+fn segment(mut b: std.bytes.Bytes, name: str, vmaddr: u64, fileoff: u64, filesize: u64) {
+    b.push_u32_le(0x19)
+    b.push_u32_le(72)
+    b.push_str(name)
+    for _ in name.len()..16 { b.push_byte(0) }
+    b.push_u64_le(vmaddr)
+    b.push_u64_le(0x4000)
+    b.push_u64_le(fileoff)
+    b.push_u64_le(filesize)
+    for _ in 0..4 { b.push_u32_le(0) }
+}
+
+/// The smallest executable a signer takes: `__TEXT`, a string table of `strings` bytes, and a
+/// signature 32 bytes into `__LINKEDIT`.
+fn executable(strings: u32) -> Vec<u8> fails { binfmt.CodeSignError } {
+    let b = std.bytes.Bytes.new()
+    // arm64, an executable, four load commands of 184 bytes.
+    for x in [0xFEED_FACFu32, 0x0100_000C, 0, 2, 4, 184, 0x20_0085, 0] { b.push_u32_le(x) }
+    segment(mut b, "__TEXT", 0x1_0000_0000, 0, TEXT)
+    segment(mut b, "__LINKEDIT", 0x1_0000_4000, TEXT, 48)
+    for x in [2u32, 24, 0x4000, 0, 0x4000, strings] { b.push_u32_le(x) }
+    for x in [0x1Du32, 16, 0x4020, 16] { b.push_u32_le(x) }
+    while b.len() < TEXT + 48 { b.push_byte(0) }
+    binfmt.sign_adhoc(b.into_vec(), "telos-standalone")?.image
+}
+
+/// What a file of these bytes answers when it looks for its program.
+fn found(bytes: Vec<u8>) -> str fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("f", bytes)?
+        telos.bundle.read("f")?
+    }
+}
+
+fn refused(runtime: [u8]) -> str {
+    let made = try join(runtime, b"program", "calc")
+    if made is .Err(e) { e.why.clone() } else { "" }
+}
+
+test "the signature covers the program, and the program is found before it" {
+    let runtime = executable(30)?
+    // Every length of a program modulo the signature's alignment, and one of several pages.
+    for len in [0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20000] {
+        let text = "x".repeat(len)
+        let made = join(runtime, telos.standalone.program(text), "calc")?
+        let v = binfmt.verify_adhoc(made)?
+        assert v.identifier == "calc" && v.dataoff + v.datasize == made.len()
+        assert found(made)? == text
+    }
+}
+
+test "the program is found after another signature took the place of the first" {
+    let made = join(executable(30)?, telos.standalone.program(b"program"), "calc")?
+    let again = binfmt.sign_adhoc(made, "dev.just-be.a-longer-identifier")?.image
+    assert binfmt.verify_adhoc(again)?.identifier == "dev.just-be.a-longer-identifier"
+    assert found(again)? == "program"
+}
+
+test "a changed program no longer fits the signature" {
+    let made = join(executable(30)?, telos.standalone.program(b"program"), "calc")?
+    let at = binfmt.verify_adhoc(made)?.dataoff - 20
+    made[at] = made[at] ^ 1
+    assert (try binfmt.verify_adhoc(made)).is_err()
+}
+
+test "a runtime without a program, or with a header that cannot be right, is refused at startup" {
+    let runtime = executable(30)?
+    assert found(runtime.clone())? == "there is no program in this file, or its end is missing"
+    let long = runtime.clone()
+    long[22] = 1
+    assert found(long)? == "this file is damaged: its header is longer than the file"
+    let far = runtime.clone()
+    // The high byte of the signature's offset.
+    far[32 + 72 + 72 + 24 + 11] = 1
+    assert found(far)? == "this file is damaged: its signature is behind its end"
+    let stuck = runtime.clone()
+    stuck[36] = 0
+    assert found(stuck)? == "this file is damaged: its header cannot be read"
+}
+
+test "only a signed executable whose strings end at its signature takes a program" {
+    assert refused(executable(17)?) == "" && refused(executable(32)?) == ""
+    assert refused(executable(16)?) == "its string table does not end at its signature"
+    let unsigned = executable(30)?
+    // Another command in place of the signature's: the executable's version.
+    unsigned[32 + 72 + 72 + 24] = 0x2A
+    assert refused(unsigned) == "it is not signed"
+    assert !is_macho(b"\x7fELF and more, as long as a header is") && is_macho(executable(30)?)
+    assert refused(executable(30)?[0..100]) == "it is damaged"
+}

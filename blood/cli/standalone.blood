@@ -3,15 +3,15 @@
 /// with its arguments. It has no parser and no checker, and answers no effect.
 namespace telos.standalone
 
-/// The end of a file with a program: `[runtime][artifact][length of the artifact, u64 LE][END]`.
-/// The artifact carries its own version and checksum (docs/artifacts.md).
+/// The end of a file with a program: `[runtime][artifact][length of the artifact, u64 LE][END]`. On a Mac
+/// the code signature follows, because a signature must be last (cli/macho.blood). The artifact
+/// carries its own version and checksum (docs/artifacts.md).
 pub const END: [u8; 8] = b"\x89TELOSX\n"
 const TRAILER_LEN: u64 = 16
 
-/// `runtime` with the program `artifact` at its end.
-pub fn join(runtime: [u8], artifact: [u8]) -> Vec<u8> {
-    let out = std.bytes.Bytes.with_capacity(runtime.len() + artifact.len() + TRAILER_LEN)
-    out.push_bytes(runtime)
+/// What follows the runtime: the program `artifact` and the trailer that finds it.
+pub fn program(artifact: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(artifact.len() + TRAILER_LEN)
     out.push_bytes(artifact)
     out.push_u64_le(artifact.len())
     out.push_bytes(END)
@@ -33,16 +33,51 @@ struct Output {
 
 fn damaged(why: str) -> Stop { Stop { message: "this file is damaged: $why", status: telos.front.INTERNAL } }
 
+fn le(bytes: [u8], at: u64, width: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..width { n = n | (bytes[at + i].to_u64() << (8 * i)) }
+    n
+}
+
+/// Where the program ends in the open file `fd` of `size` bytes: at the code signature of a Mac
+/// executable that has one, and at the end of any other file.
+fn program_end(fd: std.os.Fd, size: u64) -> u64 needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    if size < MACH_HEADER { return size }
+    let header = std.sys.Fs.read_exact_at(fd, 0, MACH_HEADER)?
+    if le(header, 0, 4) != MACH_MAGIC { return size }
+    let len = le(header, 20, 4)
+    if len > size - MACH_HEADER { fail damaged("its header is longer than the file") }
+    let commands = std.sys.Fs.read_exact_at(fd, MACH_HEADER, len)?
+    let at: u64 = 0
+    while at + 16 <= len {
+        if le(commands, at, 4) == SIGNATURE_COMMAND {
+            let end = le(commands, at + 8, 4)
+            if end > size { fail damaged("its signature is behind its end") }
+            return end
+        }
+        let step = le(commands, at + 4, 4)
+        if step < 8 { fail damaged("its header cannot be read") }
+        at += step
+    }
+    size
+}
+
+/// A 64-bit Mach-O file: `mach_header_64`, then the load commands.
+const MACH_MAGIC: u64 = 0xFEED_FACF
+const MACH_HEADER: u64 = 32
+/// `LC_CODE_SIGNATURE`: command, its size, the signature's offset in the file, its size.
+const SIGNATURE_COMMAND: u64 = 0x1D
+
 /// The artifact at the end of the open file `fd` of `size` bytes.
 fn read_artifact(fd: std.os.Fd, size: u64) -> Vec<u8> needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
     let missing = Stop { message: "there is no program in this file, or its end is missing", status: telos.front.INTERNAL }
-    if size < TRAILER_LEN { fail missing }
-    let trailer = std.sys.Fs.read_exact_at(fd, size - TRAILER_LEN, TRAILER_LEN)?
+    let end = program_end(fd, size)?
+    if end < TRAILER_LEN { fail missing }
+    let trailer = std.sys.Fs.read_exact_at(fd, end - TRAILER_LEN, TRAILER_LEN)?
     for i in 0..8 { if trailer[8 + i] != END[i] { fail missing } }
-    let len: u64 = 0
-    for i in 0..8 { len = len | (trailer[i].to_u64() << (8 * i)) }
-    if len > size - TRAILER_LEN { fail damaged("its program is longer than the file") }
-    std.sys.Fs.read_exact_at(fd, size - TRAILER_LEN - len, len)?
+    let len = le(trailer, 0, 8)
+    if len > end - TRAILER_LEN { fail damaged("its program is longer than the file") }
+    std.sys.Fs.read_exact_at(fd, end - TRAILER_LEN - len, len)?
 }
 
 /// This executable, also once it was renamed or removed.
