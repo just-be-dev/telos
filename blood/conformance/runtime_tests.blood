@@ -1,0 +1,36 @@
+/// Values and runs across the host API (from conformance/src/runtime.rs).
+namespace conformance
+
+test "fixture values round trip exactly" {
+    let big = IntText.new("-98765432109876543210987654321")?
+    let values: Vec<Value> = [
+        .Int(big.clone())
+        .Tuple([.Unit, .Bool(false), Value.string("ü\u{1F600}")])
+        .Ok(.Error { name: "NotFound", fields: [Value.int(3)] })
+        .Err(.Error { name: "Timeout", fields: [] })
+        .Variant { family: "Option", tag: "Some", fields: [Value.int(1)] }
+        .Variant { family: "Door", tag: "Open", fields: [] }
+        .Opaque("<fn f>")
+        .Range { first: big, last: IntText.from_i64(3) }
+        .List([.Float(FloatText.new("-0.0")?), .Float(FloatText.new("0.30000000000000004")?), .List([]), .List([.Tuple([Value.int(1), Value.string("a")])])])
+    ]
+    for v in values { assert to_fixture(to_host(v)) == v }
+}
+
+test "a record has no fixture form and compares by its rendering" {
+    let v: embed.HostValue = .Record([("a", embed.HostValue.int(1)), ("b", .Unit)])
+    assert to_fixture(v) == .Opaque("{ a: 1, b: () }")
+}
+
+test "what a cancel cannot finish is a host failure" {
+    let c = case_with("effect Io =\n    | Read -> Int\n    | Close -> Unit\nfn main() requires Io {\n    bracket(fn { 1 }, fn(n) { Io.Close }, fn(n) { Io.Read })\n}\nfn id(n: Int) { n }\n")?
+    let loaded = try check_case(c).load(c.source, false)
+    let .Ok(p) = loaded else { return std.test.fail_msg(load_result(c, false)) }
+    let x = start(p, c.source, "main", [], ["Io"]) catch { _ => return std.test.fail_msg("starts") }
+    let state = advance(mut x, c.source) catch { _ => return std.test.fail_msg("runs") }
+    let .Suspended { request, token } = state else { return std.test.fail_msg("waits") }
+    assert request == Request { effect: "Io", op: "Read", args: [] }
+    let cancelled = try cancel(mut x, c.source, token)
+    let .Err(.Failed(f)) = cancelled else { return std.test.fail_msg("fails") }
+    assert f == Failure { kind: .Host, loc: .None, message: .Some("cleanup after the cancel waits on Io.Close, which a case cannot answer") }
+}
