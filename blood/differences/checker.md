@@ -33,6 +33,7 @@ match Rust byte for byte.
 - `blood/check/corners/coverage-narrow-broken-arms.telos`,
 - `blood/check/corners/coverage-shadowed-constructors.telos`,
 - `blood/check/corners/expr-err-hidden.telos` (union cases spelled like prelude constructors)
+- `blood/check/corners/duplicate-declarations.telos` (a type with an effect's name)
 
 ## Request patterns
 
@@ -197,6 +198,17 @@ illegal"), §12.23.
 - Rust: looks only at the callback written in `Fork(...)`.
 - Blood: also at a callback that a local function or the callback of `List.map` or `List.each` forks, at the values an implementation was
   configured with when forked tasks run its clauses, and at those of an implementation given to `actor`.
+
+## Declarations
+
+### A type with the name of an effect or an error
+
+`type-with-an-effects-name`. The spec does not say whether they can share a name.
+
+- Rust: verifies the program, and then `telos run` and `telos compile` refuse it with an internal error, "Duplicate declaration Log".
+- Blood: the checker refuses it, at the type.
+- Why: a verified program must run. No program that works is lost, and `Log.Entry` has one meaning: the effect's name hides the type's in
+  Rust, so that the cases of such a type cannot be written with it. Types and effects of two modules can still share a name.
 
 ## Known bugs that are still there, in Rust too
 
