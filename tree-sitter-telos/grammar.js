@@ -85,6 +85,8 @@ module.exports = grammar({
     [$.qualified_type, $._place_member],
     [$.qualified_type, $._indexable_expression],
     [$.generic_type, $._indexable_expression],
+    // `logged<Visits>(...)` or the comparison `logged < Visits`.
+    [$.effect_choice, $._indexable_expression],
     [$.qualified_type, $._place_member, $._indexable_expression],
     // `Op(` in an impl body: an operation clause head or a call statement.
     [$._indexable_expression, $.operation_clause],
@@ -326,8 +328,10 @@ module.exports = grammar({
       field('body', $._expression),
     ),
 
+    // `[k](args), resume => ...`: the one clause of an implementation for an
+    // effect parameter answers every operation (spec 5.6.8).
     operation_clause: ($) => seq(
-      field('operation', choice($.type_identifier, $.identifier)),
+      field('operation', choice($.type_identifier, $.identifier, $.field_label)),
       optional(field('patterns', $.clause_patterns)),
       optional(seq(',', field('continuation', choice($.identifier, $.hole)))),
       '=>',
@@ -904,7 +908,21 @@ module.exports = grammar({
         field('arguments', $.arguments),
         field('closure', choice($.trailing_closure, alias($._trailing_lambda, $.lambda_expression))),
       ))),
+      $._effect_choice_call,
     ),
+
+    // logged<Visits>()   counters.logged<Visits>(1): an implementation for an
+    // effect parameter names the effect it answers (spec 5.6.8). Only a whole
+    // `<...>(` is one, so `a < B` stays a comparison.
+    effect_choice: ($) => seq(
+      field('implementation', choice($.identifier, $.member_expression)),
+      $._chosen_effect,
+    ),
+    _chosen_effect: ($) => seq('<', field('effect', $._effect_type), '>'),
+    _effect_choice_call: ($) => prec.dynamic(1, prec(PREC.call, seq(
+      field('function', $.effect_choice),
+      field('arguments', $.arguments),
+    ))),
 
     _trailing_lambda: ($) => seq(alias($._fn_same_line, 'fn'), $._lambda_body),
 
@@ -1022,6 +1040,7 @@ module.exports = grammar({
       $.boolean,
       alias($._operand_member, $.member_expression),
       alias($._operand_call, $.call_expression),
+      alias($._operand_effect_choice_call, $.call_expression),
     ),
 
     _operand_member: ($) => prec(PREC.member, seq(
@@ -1034,5 +1053,14 @@ module.exports = grammar({
       field('function', $._implementation_operand),
       field('arguments', $.arguments),
     )),
+
+    _operand_effect_choice: ($) => seq(
+      field('implementation', choice($.identifier, alias($._operand_member, $.member_expression))),
+      $._chosen_effect,
+    ),
+    _operand_effect_choice_call: ($) => prec.dynamic(1, prec(PREC.call, seq(
+      field('function', alias($._operand_effect_choice, $.effect_choice)),
+      field('arguments', $.arguments),
+    ))),
   },
 });

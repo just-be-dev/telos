@@ -1,0 +1,271 @@
+/// Implementations for an effect parameter (spec §5.6.8): `impl remote<F>() for F { [k](args), resume => ... }`.
+/// Each `remote<Counter>(...)` becomes a use of a copy for `Counter`, with one ordinary clause for each operation.
+/// From there the copy is checked and compiled as if it had been written out.
+namespace check
+
+/// One copy: the effect it answers and what it is called.
+struct EffectChoice {
+    effect: ast.Type
+    name: str
+}
+
+struct AnyEffect {
+    decl: ast.ImplDecl
+    choices: Vec<EffectChoice>
+}
+
+struct EffectChoices {
+    /// The implementations for an effect parameter, by name.
+    templates: Map<str, AnyEffect>
+    effects: Map<str, ast.EffectDecl>
+    /// Copies whose own bodies have not been visited.
+    pending: Vec<ast.ImplDecl>
+    made: u64
+    errors: Vec<LiftError>
+}
+
+const MAX_EFFECT_COPIES: u64 = 4096
+
+/// Whether `d` answers one of its own type parameters.
+fn answers_any_effect(d: ast.ImplDecl) -> bool {
+    if d.kind == ast.ImplKind.Canonical || !d.effect_args.is_empty() { return false }
+    for p in d.type_params { if p.name == d.effect.name { return true } }
+    false
+}
+
+fn expand_effect_choices(mut out: Lifted) {
+    let x = EffectChoices { templates: Map.new(), effects: Map.new(), pending: [], made: 0, errors: [] }
+    let kept: Vec<ast.Decl> = []
+    for d in move std.mem.replace(mut out.program.decls, []) {
+        if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) }
+        let any = if d is .Impl(i) { answers_any_effect(i) } else { false }
+        if !any {
+            kept.push(move d)
+            continue
+        }
+        if move d is .Impl(i) {
+            x.well_formed(i)
+            let _ = out.members.any_effect.insert(i.name.name.clone())
+            x.templates.insert(i.name.name.clone(), AnyEffect { decl: move i, choices: [] })
+        }
+    }
+    for d in move kept {
+        let decl = move d
+        let generics: Vec<ast.Ident> = match decl {
+            .Fn(f) => f.type_params.clone()
+            .Impl(i) => i.type_params.clone()
+            _ => []
+        }
+        let one = ast.Program { decls: [] }
+        one.decls.push(move decl)
+        syntax.visit_expressions(mut one) { e => x.choose(mut e, generics, mut out.members) }
+        out.program.decls.append_move(move one.decls)
+    }
+    while (try x.pending.pop()).ok() is .Some(copy) {
+        let one = ast.Program { decls: [.Impl(copy)] }
+        syntax.visit_expressions(mut one) { e => x.choose(mut e, [], mut out.members) }
+        out.program.decls.append_move(move one.decls)
+    }
+    out.errors.append_move(std.mem.replace(mut x.errors, []))
+}
+
+fn EffectChoices.fail_(mut x: EffectChoices, code: str, move message: str, at: core.Span) { x.errors.push(LiftError { code: code.clone(), message: move message, at }) }
+
+/// One clause for all operations and nothing that needs to know them.
+fn EffectChoices.well_formed(mut x: EffectChoices, d: ast.ImplDecl) {
+    let f = d.effect.name.clone()
+    let shown = d.display_name()
+    for s in d.spreads { x.fail_(HANDLER, "$shown answers every operation of $f, so it has none left to forward with ..${s.name}", s.span) }
+    let found: u64 = 0
+    for c in d.clauses {
+        if c.op.label().is_none() {
+            x.fail_(HANDLER, "$shown answers the effect parameter $f, whose operations are not known here: write one clause for all of them, [k](args) => ...", c.op.span)
+            return
+        }
+        found += 1
+        if found == 2 { x.fail_(UNREACHABLE, "The clause before this one already answers every operation of $f", c.op.span) }
+    }
+    if found == 0 { x.fail_(HANDLER, "$shown answers the effect parameter $f and needs one clause for all of its operations, [k](args) => ...", d.span) }
+}
+
+fn mentions_type(t: ast.Type, names: Vec<ast.Ident>) -> Option<ast.Ident> {
+    let map: Map<str, ast.Type> = Map.new()
+    for n in names {
+        map.clear()
+        map.insert(n.name.clone(), ast.Type { kind: .Hole, span: t.span })
+        if !same_type(substitute_type(t, map), t) { return .Some(n.clone()) }
+    }
+    .None
+}
+
+/// `t` as it is written, but for what only a type argument of an effect can hold.
+fn type_title(t: ast.Type) -> str {
+    if t.kind is .Name { name, args } {
+        if args.is_empty() { return name.name.clone() }
+        let parts: Vec<str> = []
+        for a in args { parts.push(type_title(a)) }
+        return "${name.name}<${std.text.join(parts, ", ")}>"
+    }
+    "_"
+}
+
+/// Point a use `name<Effect>(...)` at the copy for that effect.
+fn EffectChoices.choose(mut x: EffectChoices, mut e: ast.Expr, generics: Vec<ast.Ident>, mut sites: MemberExpansion) {
+    let unnamed: Option<ast.Ident> = .None
+    if e.kind is .Impl(d) { if answers_any_effect(d.view()) { unnamed = .Some(d.view().effect.clone()) } }
+    if unnamed is .Some(f) {
+        x.fail_(HANDLER, "An implementation for the effect parameter ${f.name} needs a name, to be used as name<Counter>()", f.span)
+        e.kind = .TypePath(Box.new(named_type(syntax.ident("impl", f.span), [])), "")
+        return
+    }
+    let written: Option<ast.Type> = .None
+    if e.kind is .Call { callee, .. } {
+        if callee.view().kind is .TypePath(t, owner) { if owner.is_empty() { written = .Some(t.view().to_owned()) } }
+    }
+    let .Some(t) = written else { return }
+    // The checker takes a use refused here as it is.
+    let .Some(name) = x.copy_for(t, generics, mut sites) else { return }
+    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } {
+        let held = move callee
+        held.set(syntax.var(name, t.span))
+        e.kind = .Call { callee: move held, args: move args, open }
+    }
+}
+
+/// The name of the copy a use selects.
+fn EffectChoices.copy_for(mut x: EffectChoices, t: ast.Type, generics: Vec<ast.Ident>, mut sites: MemberExpansion) -> Option<str> {
+    let .Name { name, args } = t.kind else { return .None }
+    let .Some(any) = x.templates.lookup(name.name) else {
+        x.fail_(HANDLER, "${name.name} takes no argument in <...>: only an implementation for an effect parameter does", t.span)
+        return .None
+    }
+    let f = any.decl.effect.name.clone()
+    if args.len() != 1 {
+        x.fail_(HANDLER, "${name.name}<...> takes one effect, the one that stands for $f", t.span)
+        return .None
+    }
+    let effect = args[0].clone()
+    if mentions_type(effect, generics) is .Some(p) {
+        x.fail_(HANDLER, "${name.name}<...> needs a declared effect: its clauses are made from the operations, and those of the type parameter ${p.name} are not known here", effect.span)
+        return .None
+    }
+    for c in any.choices { if same_type(c.effect, effect) { return .Some(c.name.clone()) } }
+    let decl: Option<ast.EffectDecl> = .None
+    let given: Vec<ast.Type> = []
+    if effect.kind is .Name { name: head, args: inner } {
+        decl = x.effects.lookup(head.name)
+        given = inner.clone()
+    }
+    let .Some(d) = decl else {
+        x.fail_(UNKNOWN_EFFECT, "${type_title(effect)} is not an effect this program declares", effect.span)
+        return .None
+    }
+    if d.type_params.len() != given.len() {
+        x.fail_(UNKNOWN_TYPE, "${d.name.name} takes ${d.type_params.len()} type argument(s) but ${given.len()} were given", effect.span)
+        return .None
+    }
+    x.made += 1
+    if x.made > MAX_EFFECT_COPIES {
+        if x.made == MAX_EFFECT_COPIES + 1 { x.fail_(HANDLER, "Too many effects for ${name.name}", t.span) }
+        return .None
+    }
+    let title = "${name.name}<${type_title(effect)}>"
+    for c in any.choices { if c.name == title { title.push("#${x.made}") } }
+    let copy = specialize_effect(any.decl, d, effect, given, title, mut sites, mut x.errors)
+    any.choices.push(EffectChoice { effect, name: title.clone() })
+    x.templates.insert(name.name.clone(), any)
+    x.pending.push(move copy)
+    .Some(title)
+}
+
+/// `t` with its parameter replaced by `effect`, and its clause by one for each operation of `d`.
+fn specialize_effect(t: ast.ImplDecl, d: ast.EffectDecl, effect: ast.Type, given: Vec<ast.Type>, name: str, mut sites: MemberExpansion, mut errors: Vec<LiftError>) -> ast.ImplDecl {
+    let copy = t.clone()
+    let f = t.effect.name.clone()
+    copy.name.name = name.clone()
+    copy.type_params = []
+    for p in t.type_params { if p.name != f { copy.type_params.push(p.clone()) } }
+    copy.effect = ast.Ident { name: d.name.name.clone(), span: t.effect.span }
+    copy.effect_args = given.clone()
+    let map: Map<str, ast.Type> = Map.new()
+    map.insert(f.clone(), effect.clone())
+    retype_params(mut copy.params, map)
+    require_effect(mut copy.reqs, f, d.name.name, given)
+    substitute_required(mut copy.reqs, map)
+    retype_lets(mut copy.init, map)
+    walk_stmts(mut copy.init) { e => retype_copy(mut e, map, mut sites) }
+    if move std.mem.take(mut copy.completion) is .Some(moved) {
+        let c = move moved
+        walk_expr(mut c.body) { e => retype_copy(mut e, map, mut sites) }
+        copy.completion = .Some(move c)
+    }
+    let own: Map<str, ast.Type> = Map.new()
+    for i in 0..given.len() { own.insert(d.type_params[i].name.clone(), given[i].clone()) }
+    copy.clauses = []
+    for c in t.clauses {
+        let .Some(key) = c.op.label() else { continue }
+        for case in d.cases {
+            let op = case.clone()
+            for p in mut op.params { p.ty = substitute_type(p.ty, own) }
+            if case.answer is .Some(a) { op.answer = .Some(substitute_type(a, own)) }
+            copy.clauses.push(operation_clause(c, op, key, f, effect, map, mut sites, mut errors))
+        }
+    }
+    copy
+}
+
+fn retype_copy(mut e: ast.Expr, map: Map<str, ast.Type>, mut sites: MemberExpansion) {
+    sites.fresh_sites(mut e)
+    retype_expr(mut e, map)
+}
+
+/// A bare requirement of the parameter `f` as one of the effect `name<given>`.
+fn require_effect(mut reqs: Option<ast.Requires>, f: str, name: str, given: Vec<ast.Type>) {
+    let .Some(r) = reqs else { return }
+    let .Some(names) = r.effects else { return }
+    let next = r.clone()
+    let effects = names.clone()
+    for i in 0..names.len() {
+        if names[i].name == f {
+            effects[i].name = name.clone()
+            if i < next.args.len() { next.args[i] = given.clone() }
+        }
+    }
+    next.effects = .Some(effects)
+    reqs = .Some(next)
+}
+
+/// The clause `c` at the operation `op`.
+fn operation_clause(c: ast.Clause, op: ast.OpCase, key: str, f: str, effect: ast.Type, map: Map<str, ast.Type>, mut sites: MemberExpansion, mut errors: Vec<LiftError>) -> ast.Clause {
+    let span = c.op.span
+    let clause = c.clone()
+    clause.op = ast.Ident { name: op.name.name.clone(), span }
+    clause.patterns = []
+    let bound: Option<ast.Ident> = .None
+    if !c.patterns.is_empty() { if c.patterns[0].kind is .Bind(n) { bound = .Some(n.clone()) } }
+    let entries: Vec<ast.RecordEntry> = []
+    for i in 0..op.params.len() {
+        let n = syntax.ident("#argument$i", span)
+        entries.push(.Field { name: param_name(op.params[i], i), value: syntax.var(n.name, span) })
+        clause.patterns.push(ast.Pattern { kind: if bound.is_some() { .Bind(n) } else { .Wild }, span })
+    }
+    let head = if effect.kind is .Name { name, .. } { name.clone() } else { syntax.ident(f, span) }
+    let request = named_type(syntax.ident("Effect", effect.span), [effect.clone()])
+    let site = RowSite {
+        family: Family { name: head, params: [], members: [op.clone()], effect: true }
+        index: 0
+        row: ast.RowPattern { payload_requirements: [], hidden: [], member: .Operation(syntax.ident(key, span)), alias: .Some(syntax.ident(f, span)) }
+        key: key.clone()
+        request: .Some(request)
+    }
+    walk_expr(mut clause.body) { e =>
+        sites.fresh_sites(mut e)
+        site.specialize(mut e, mut errors)
+    }
+    walk_expr(mut clause.body) { e => site.constructor_function(mut e, mut errors) }
+    walk_expr(mut clause.body) { e => retype_expr(mut e, map) }
+    let body = std.mem.replace(mut clause.body, syntax.node(.Unit, span))
+    if bound is .Some(n) { body = with_binding(n, .Record(entries), move body) }
+    clause.body = with_binding(syntax.ident(key, span), .Str(op.name.name.clone()), move body)
+    clause
+}

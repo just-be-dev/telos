@@ -22,7 +22,7 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `lsp/`, `cli/lsp.blood` | telos-lsp, which is removed: the language server (`blood build telos.lsp.main -o out/telos-lsp`) | done ([lsp/README.md](lsp/README.md), `differences/lsp.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples, which are removed | done ([journal/README.md](journal/README.md)) |
 | `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done ([conformance/README.md](conformance/README.md)) |
-| `programs/`, `cli/programs_tests.blood` | nothing: programs with features built here first, such as derived codecs for `Result` (`differences/results.md`) | |
+| `programs/`, `cli/programs_tests.blood` | nothing: programs with features built here first, such as derived codecs for `Result` (`differences/results.md`) and the implementation for any effect (`differences/any-effect.md`) | |
 | `embed/` | telos-embed and the `telos` facade: load a program and run it from a host | done |
 | `wasm/`, `tools/build-wasm.sh` | telos-wasm: the module that `src/wasm/*.ts` runs, whole or without the compiler | done |
 

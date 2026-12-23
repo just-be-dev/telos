@@ -281,7 +281,9 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .Negate(x) => c.negate(x.view(), hint, e)
         .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e, hint)
         .Member { object, name } => c.member(object.view(), name.name, e.anchor())
-        .TypePath(_, _) => {
+        .TypePath(t, _) => {
+            // lift_any_effect.blood reported why `name<Effect>` has no copy.
+            if t.view().kind is .Name { name, .. } { if starts_lowercase(name.name) { return .Unknown } }
             c.error(UNKNOWN_TYPE, "A type path must select a constructor", e.span)
             .Unknown
         }
@@ -560,6 +562,10 @@ fn Checker.prelude_value(mut c: Checker, name: str, span: core.Span) -> Ty {
         return ty_fn([body], t.clone(), req)
     }
     if c.union_ctor(name, span) is .Some(t) { return t.clone() }
+    if c.members.any_effect.contains(name) {
+        c.error(HANDLER, "$name can answer any effect: name the one it answers here, as in $name<Counter>()", span)
+        return .Unknown
+    }
     c.unknown(UNKNOWN_NAME, "Unknown name $name", span, name, c.values_here(), .Some(span))
     .Unknown
 }

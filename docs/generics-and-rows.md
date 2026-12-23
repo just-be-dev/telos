@@ -53,6 +53,32 @@ also shows how `Job<F>` and `Model<F>` carry an effect argument. Run
 `telos run --entry composed conformance/extensions/cases/generics/effect-parameters.telos`
 from the repository root to try it.
 
+### Implementations for an effect parameter (§5.6.8)
+
+An implementation can answer every operation of whichever effect it is given.
+`k` is the name of the operation and `args` holds its arguments. Each use names
+the effect.
+
+```telos
+effect Log = say(text: String) -> Unit
+
+impl logged<F>() for F requires { Log, F } {
+    [k](args) => {
+        Log.say(k)
+        Effect.perform(Effect<F>.[k](args))
+    }
+}
+
+fn counted() -> Int requires { Visits, Log } {
+    Visits.Count given logged<Visits>()
+}
+```
+
+Only the Blood build has this form. The Rust crates that are left refuse both
+parts of it and still check `std/`, so `std/` can't use it yet. See
+[the difference](../blood/differences/any-effect.md) for the details and
+[an executable example](../blood/programs/every-effect.telos).
+
 ### Callable type annotations (§2.3.3, §5.8)
 
 ```telos

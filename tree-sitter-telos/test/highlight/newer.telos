@@ -82,3 +82,16 @@ fn pick() -> Color {
     .Red
 //   ^ constructor
 }
+
+impl traced<F>() for F requires { Log, F } {
+//   ^ function.definition
+    [k](args), resume => resume(Effect.perform(Effect<F>.[k](args)))
+//   ^ type.parameter
+//             ^ variable.special
+}
+
+fn traced_total() -> Int {
+    Visits.Count given traced<Visits>()
+//                     ^ function
+//                            ^ type
+}

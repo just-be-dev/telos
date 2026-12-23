@@ -336,7 +336,7 @@
       "name": "meta.impl.telos",
       "patterns": [
         {
-          "match": "\\b((?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))(?=\\s*\\()",
+          "match": "\\b((?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))(?=\\s*(?:<[^<>()]*>)?\\s*\\()",
           "name": "entity.name.function.impl.telos"
         },
         {
@@ -853,6 +853,11 @@
         {
           "comment": "A call: the argument list opens on the callee's line, directly after it.",
           "match": "\\b(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)(?=\\()",
+          "name": "entity.name.function.call.telos"
+        },
+        {
+          "comment": "logged<Visits>(): an implementation called with the effect it answers. A name can hold one level of <...> inside, as in logged<Reader<String>>().",
+          "match": "\\b(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)(?=<(?:(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)\\.)*[A-Z][A-Za-z0-9_]*(?:<[^<>()]*>)?>\\()",
           "name": "entity.name.function.call.telos"
         },
         {

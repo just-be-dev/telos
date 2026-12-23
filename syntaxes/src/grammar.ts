@@ -208,7 +208,7 @@ export const grammar = {
       name: "meta.impl.telos",
       patterns: [
         {
-          match: R`\b(${NAME})(?=\s*\()`,
+          match: R`\b(${NAME})(?=\s*(?:<[^<>()]*>)?\s*\()`,
           name: "entity.name.function.impl.telos",
         },
         { include: "#head" },
@@ -502,6 +502,12 @@ export const grammar = {
         {
           comment: "A call: the argument list opens on the callee's line, directly after it.",
           match: R`\b${NAME}(?=\()`,
+          name: "entity.name.function.call.telos",
+        },
+        {
+          comment:
+            "logged<Visits>(): an implementation called with the effect it answers. A name can hold one level of <...> inside, as in logged<Reader<String>>().",
+          match: R`\b${NAME}(?=<(?:${NAME}\.)*${UP}(?:<[^<>()]*>)?>\()`,
           name: "entity.name.function.call.telos",
         },
         {

@@ -45,6 +45,7 @@ fn lift(p: ast.Program) -> Lifted {
     let out = Lifted { program: p.clone(), errors: [], includes: Map.new(), library: [], members: MemberExpansion.new(), derived: Set.new() }
     out.library = syntax.link_iterate(mut out.program)
     expand_inclusions(mut out)
+    expand_effect_choices(mut out)
     expand_member_rows(mut out)
     expand_constructors(mut out.program, mut out.errors)
     lift_expressions(mut out)

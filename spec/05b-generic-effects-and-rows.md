@@ -453,7 +453,7 @@ fn agent<F>() -> String requires { Model<F>, F } {
    retains its requirement-row meaning (§5.8). Reject using a parameter
    both as an effect and as a value type or a spread row. Report the
    incompatible use at its source.
-4. Check the generic body once with its parameters rigid. At a call, share
+4. Check the generic body once with its parameters rigid, except as in §5.6.8. At a call, share
    the substitution between the signature and the requirements. A typed
    argument or a uniquely matching requirement such as `Model<Coding>`
    can determine `F`. Listing `F` first has the same meaning. Reject
@@ -464,6 +464,50 @@ fn agent<F>() -> String requires { Model<F>, F } {
    nearer installation for a different key must never intercept a forwarded
    request. A missing concrete requirement follows the usual rules for
    inferred and bounded rows.
+
+#### 5.6.8 Implementations for an effect parameter
+
+**Core.** A named implementation can answer whichever effect one of its type parameters stands for. Its only operation clause has the label `[k]` in place of an operation. It answers every operation of the effect.
+
+```telos
+impl logged<F>() for F requires { Log, F } {
+    [k](args) => {
+        Log.say(k)
+        Effect.perform(Effect<F>.[k](args))
+    }
+}
+
+impl remote<F>() for F requires Wire {
+    [k](args), resume => match receive(send(Effect<F>.[k](args))) {
+        Ok(answer) => resume(answer)
+        Err(why) => Err(why)
+    }
+    return(value) => Ok(value)
+}
+
+fn total() -> Result<Int, Unreachable> requires Wire {
+    (Visits.Record("home") + Visits.Count) given remote<Visits>()
+}
+```
+
+```ebnf
+any_effect_impl = "impl" identifier generics parameters "for" type_parameter [ requires ] impl_block
+every_operation = "[" identifier "]" [ "(" ( identifier | "_" ) ")" ] [ "," continuation_binding ]
+effect_choice   = identifier "<" effect_interface ">" arguments
+```
+
+1. The target is a bare type parameter of the implementation. The parameter is an effect parameter (§5.6.7) and can appear in the parameters, the `requires` row and the body.
+2. In the clause, `k` is the spelling of the requested operation. `args` is its argument record, as in a structural operation head (§5.6.3): declared parameter names, `arg0`, `arg1` and so on by position, and an empty record for a nullary operation. Omitting the parentheses ignores the arguments. A label arm in an ordinary match binds bare arguments instead (§2.3.3), because it has no head that names the record type.
+3. `Effect<F>.[k](args)` constructs the same request again. As everywhere in a clause, performing it reaches the next outer implementation (§6.1), and `requires F` declares that one.
+4. The continuation takes the operation's own answer. A clause without one returns that answer. Setup, `return`, state and lifetime follow §6 and §7 without change.
+5. Each use names the effect: `remote<Visits>()`. The brackets hold exactly one effect with all of its arguments, declared or composed (§5.6.5). Infer any other type parameters from the arguments of the call. The effect is never inferred from the handled expression, since that would let a change in the body select another effect. A name without brackets is an error that asks for the effect.
+6. Reject a second clause, a clause for a named operation, and a spread. The label clause leaves nothing for them to answer.
+7. Check the clause once for each effect a use names, with `k`, the argument record and the answer replaced by those of each operation in turn. Report an operation that does not fit, such as one whose argument has no `Codec`, with that effect. An implementation that no use names gets no such check. This differs from §5.6.7, where a body is checked once with a rigid parameter, for the same reason as a structural implementation: the prerequisites of each member depend on its types.
+8. A use inside a declaration with a type parameter cannot name that parameter, because its operations are not known there. The exception is the body of another implementation for an effect parameter, which is itself checked at a declared effect. An effect parameter of a function could be allowed later by checking the function for each effect its callers name, as for a function over members (§2.3.3).
+
+A canonical implementation cannot take this form. `impl<F> F` would answer every request in the program that nothing else answers, and would overlap every other canonical implementation.
+
+`name<` followed by a type name, `>` and `(` starts an effect choice. Every other use of `<` after a value stays a comparison.
 
 ### 5.7 Unified computation rows
 
