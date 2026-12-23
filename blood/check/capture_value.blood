@@ -152,18 +152,15 @@ fn Val.project(v: Val, key: str, label: str) -> Val {
     v.opaque().via(label)
 }
 
-/// How a key names roots. `exact`: by id, as Rust does. Otherwise a root made while a body was
-/// analyzed is numbered in order of appearance, since each analysis makes new ones.
+/// How a key names roots: a lasting one by its id. One made while a body was analyzed is numbered in order
+/// of appearance, since each analysis makes new ones.
 struct KeyRoots {
-    exact: bool
     lasting: Set<u64>
     seen: Map<u64, u64>
 }
 
-fn KeyRoots.exact() -> KeyRoots { KeyRoots { exact: true, lasting: Set.new(), seen: Map.new() } }
-
 fn KeyRoots.write(mut k: KeyRoots, root: u64, mut out: str) {
-    if k.exact || k.lasting.contains(root) {
+    if k.lasting.contains(root) {
         out.push("$root")
         return
     }
