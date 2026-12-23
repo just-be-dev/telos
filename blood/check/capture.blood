@@ -93,6 +93,8 @@ struct Analyzer {
     /// Instance roots of stateful implementations (`given counting_from(1) as c`).
     stateful_instances: Set<u64>
     nullary_ops: Vec<str> = []
+    /// The most parameters of an operation with this name.
+    op_params: Map<str, u64>
     effects: Vec<str> = []
     types: Map<str, ast.TypeBody>
     errors: Map<str, Vec<ast.Type>>
@@ -136,8 +138,16 @@ struct Analyzer {
 
 fn note_effect(mut a: Analyzer, e: ast.EffectDecl) {
     a.effects.push(e.name.name.clone())
-    for k in e.cases { if k.params.is_empty() { a.nullary_ops.push(k.name.name.clone()) } }
+    for k in e.cases {
+        if k.params.is_empty() { a.nullary_ops.push(k.name.name.clone()) }
+        let most = std.num.max(k.params.len(), a.op_params.lookup(k.name.name) ?? 0)
+        a.op_params.insert(k.name.name.clone(), most)
+    }
 }
+
+/// The contract of the operation `name` as a function: its answer is owned, and the clause that gets the arguments
+/// may use them any number of times.
+fn Analyzer.operation_value(mut a: Analyzer, name: str) -> u64 { add_call(mut a.calls, Callable { multi: [i for i in 0..(a.op_params.lookup(name) ?? 0)] }) }
 
 /// The types every expression was checked at. The pass asks only for the few values that
 /// hold a cell, and an answer can be costly for a type that contains ever larger ones.
@@ -181,7 +191,7 @@ fn CheckedTypes.requests(t: CheckedTypes, e: ast.Expr, name: str) -> bool {
 
 /// Run the pass over `p`, whose expressions were typed as in `checked`.
 fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
-    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
+    let a = Analyzer { handlers: Map.new(), op_params: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
         stateful_instances: Set.new(), exit_roots: Set.new(), exits_given: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
     // The last declaration of a name wins, as in Rust's maps.
     let fns: Map<str, u64> = Map.new()
@@ -1155,7 +1165,7 @@ fn Analyzer.member(mut a: Analyzer, object: ast.Expr, name: str) -> Val {
         if list_has(a.nullary_ops, name) { return Val {} }
         if name == "Join" { if a.joined_child(receiver) is .Some(v) { return v.clone() } }
         let op = receiver.via("the operation `$name`")
-        op.call = .Some(add_call(mut a.calls, Callable {}))
+        op.call = .Some(a.operation_value(name))
         return op
     }
     a.expr(object).project(name, "field `$name`")
@@ -1387,12 +1397,15 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
                 out = out.join(v.opaque().via(label))
             } else {
                 a.consume(v, e.span, "Passing this operation argument")
-                let _ = a.transfer(v, dest, e.span, "An argument of `$op`")
+                let reported = a.transfer(v, dest, e.span, "An argument of `$op`")
+                // A clause may use its arguments any number of times.
+                let kept = without(mut a.calls, v, reported)
+                a.reuse(kept, e.span, "The implementation of `$op`")
             }
         }
     }
     // Completing it is the request, whose answer is owned.
-    if partial { out.call = .Some(add_call(mut a.calls, Callable {})) }
+    if partial { out.call = .Some(a.operation_value(op)) }
     out
 }
 

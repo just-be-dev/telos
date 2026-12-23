@@ -118,3 +118,9 @@ test "a partial application keeps its restriction on reuse" {
     assert clause("let f = fn(n: Int) { k(n) }\n let g = f(_)\n g(1) + f(2)").contains("may use the one-shot continuation `k` more than once")
     assert clause("let g = k(_)\n g(1)").ends_with("; verified")
 }
+
+test "an operation may use its arguments more than once" {
+    let text = "effect A = Get -> Int\neffect R = Run(f: fn() -> Int) -> Int\nimpl twice() for R { Run(f) => f() + f() }\n"
+    let ways: Vec<str> = ["R.Run(fn { k(1) })", "Effect.perform(Effect<R>.Run(fn { k(1) }))", "{ let run = R.Run\n run(fn { k(1) }) }", "{ let run = R.Run(_)\n run(fn { k(1) }) }"]
+    for w in ways { assert verdict("${text}impl a() for A { Get, k => { $w } given twice() }\nfn main() { A.Get given a() }\n").contains("may use the one-shot continuation `k` more than once") }
+}

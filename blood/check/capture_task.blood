@@ -141,8 +141,10 @@ fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
     for x in args {
         if x is .Expr(e) {
             let v = a.expr(e)
-            a.consume(v, e.span, "Invoking this description")
-            if !list_has(a.effects, WAIT_EFFECT) && a.checked.requests(e, WAIT_EFFECT) { out = out.join(a.invoked(v).via("the answer of this wait")) }
+            // A wait calls its transforms once.
+            let wait = !list_has(a.effects, WAIT_EFFECT) && a.checked.requests(e, WAIT_EFFECT)
+            if wait { a.consume(v, e.span, "Invoking this description") } else { a.reuse(v, e.span, "The implementation that answers this description") }
+            if wait { out = out.join(a.invoked(v).via("the answer of this wait")) }
         }
     }
     out
