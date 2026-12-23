@@ -93,11 +93,11 @@ fn Execution.sync(mut x: Execution, over: bool) -> Option<core.Diagnostic> {
         for r in rt.take_issued(mut x.machine) {
             let request = Request { effect: x.machine.effect_name(r.effect).to_owned(), op: x.machine.op_name(r.effect, r.op).to_owned(), args: [value_of(x.machine, a) for a in r.args] }
             if !x.granted.contains(request.effect) {
-                if refused.is_none() {
-                    let d = host_diagnostic("Unhandled operation ${request.effect}.${request.op}: the host does not provide ${request.effect}")
-                    if !over { rt.refuse_request(mut x.machine, r.id, d.clone()) }
-                    refused = .Some(move d)
-                }
+                let d = host_diagnostic("Unhandled operation ${request.effect}.${request.op}: the host does not provide ${request.effect}")
+                if !over { rt.refuse_request(mut x.machine, r.id, d.clone()) }
+                if refused.is_none() { refused = .Some(move d) }
+                // With tasks it has had its number, which no token shows.
+                if r.id != rt.UNFORKED { x.issued += 1 }
                 continue
             }
             let w = Waiting { index: x.issued, id: r.id, task: r.task.clone(), effect: r.effect, op: r.op, request: move request }
