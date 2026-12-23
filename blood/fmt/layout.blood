@@ -1,0 +1,163 @@
+/// Every layout decision of `telos fmt` (port of tools/formatter.telos, a Telos program Rust runs in its own
+/// runtime): from the parser's lossless tokens (syntax/layout.blood) to text.
+///
+/// Existing line breaks are kept. New ones appear only inside the braces of a body that is not on one line, and
+/// before the first alternative of a list that has several lines. Strings and comments are never looked into.
+namespace fmt
+
+/// What to do with the first alternative of a type, effect, error set or machine state, whose bar is optional on
+/// the line of the `=`.
+@derive(Copy, Eq)
+enum Lead {
+    Kept
+    Dropped
+    /// On a line of its own, with a bar.
+    Broken
+}
+
+/// On one line the list has no leading bar. When a later alternative starts a line, so does the first one, and an
+/// alternative that starts a line has a bar.
+fn leads(tokens: Vec<syntax.LayoutToken>) -> Vec<Lead> {
+    let n = tokens.len()
+    let out: Vec<Lead> = Vec.filled(n, Lead.Kept)
+    let multiline = false
+    while n > 0 {
+        n -= 1
+        let broken = tokens[n].breaks > 0
+        match tokens[n].role {
+            .Variant => { if broken { multiline = true } }
+            .VariantFirst => {
+                // Without its bar, a name on the next line would not parse. A name always follows.
+                if !broken { out[n] = if multiline { .Broken } else if tokens[n + 1].breaks > 0 || tokens[n + 1].role == .Comment { .Kept } else { .Dropped } }
+                multiline = false
+            }
+            .VariantName => {
+                if broken || multiline { out[n] = .Broken }
+                multiline = false
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn opens(t: syntax.LayoutToken) -> bool { t.role == .GenericOpen || t.text == "(" || t.text == "[" || t.text == "{" }
+
+fn closes(t: syntax.LayoutToken) -> bool { t.role == .GenericClose || t.text == ")" || t.text == "]" || t.text == "}" }
+
+/// Which block braces have their own lines: those with a line break inside, and those of a top-level declaration.
+/// Any other block written on one line stays there.
+fn wraps(tokens: Vec<syntax.LayoutToken>) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled(tokens.len(), false)
+    // The open brackets, each with the line it is on.
+    let stack: Vec<(u64, u64)> = []
+    let line: u64 = 0
+    for i in 0..tokens.len() {
+        if tokens[i].breaks > 0 { line += 1 }
+        if closes(tokens[i]) {
+            if (try stack.pop()) is .Ok(open) {
+                if tokens[i].role == .BlockClose && (stack.is_empty() || open.1 < line) {
+                    out[open.0] = true
+                    out[i] = true
+                }
+            }
+        }
+        if opens(tokens[i]) { stack.push((i, line)) }
+    }
+    out
+}
+
+/// Whether there is no space between two tokens on the same line.
+fn tight(left: syntax.LayoutToken, right: syntax.LayoutToken) -> bool {
+    if right.role == .Comment || left.role == .Comment { return false }
+    // Never turn two separate postfix operators into one.
+    if left.text == "?" && (right.text == "?" || right.text == ".") { return right.adjacent }
+    if right.role == .Joined { return true }
+    if right.role == .Infix || left.role == .Joined { return false }
+    match right.role {
+        .Tight | .Range | .GenericOpen | .GenericClose | .CallOpen | .IndexOpen | .Postfix | .ImportClose => return true
+        _ => {}
+    }
+    match left.role {
+        .Tight | .Range | .GenericOpen | .Prefix | .ImportOpen => return true
+        _ => {}
+    }
+    if left.text == ".." { return true }
+    let after_open = left.text == "(" || left.text == "["
+    if right.role == .ConstructorDot { return after_open }
+    match right.text {
+        "." | "," | ":" | "!" | "?" | ")" | "]" => return true
+        _ => {}
+    }
+    left.text == "." || after_open || left.text == "{" && right.text == "}"
+}
+
+/// Whether a token that starts a line continues the declaration's signature, or the expression above it.
+fn is_signature(t: syntax.LayoutToken) -> bool { t.text == "requires" || t.text == "->" }
+
+fn continues(previous: syntax.LayoutToken, t: syntax.LayoutToken) -> bool {
+    match t.role {
+        .Variant | .VariantFirst | .VariantOnly => return true
+        _ => {}
+    }
+    match t.text {
+        "requires" | "->" | "|>" | "<|" | "<-" | "given" => return true
+        _ => {}
+    }
+    previous.text == "=" || previous.text == "=>" || previous.text == "->"
+}
+
+/// An open bracket: the levels of the line it is on, which its closer returns to.
+@derive(Copy)
+struct Group {
+    /// The level its contents are indented from. A group indents its contents by one level, however many
+    /// brackets were opened on the same line.
+    anchor: u64
+    body: u64
+}
+
+/// The formatted text of a program's tokens.
+pub fn layout(tokens: Vec<syntax.LayoutToken>) -> str {
+    if tokens.is_empty() { return "" }
+    let leads = leads(tokens)
+    let wraps = wraps(tokens)
+    let out = std.text.Builder.new()
+    let groups: Vec<Group> = []
+    let line_level: u64 = 0
+    // The level of what a body on this line belongs to: the declaration, not its wrapped signature.
+    let body_level: u64 = 0
+    let previous: Option<u64> = .None
+    let after_open = false
+    for i in 0..tokens.len() {
+        let role = tokens[i].role
+        if role == .ClosureParen || leads[i] == .Dropped { continue }
+        if previous is .Some(p) {
+            let closing = closes(tokens[i])
+            let empty = tokens[p].role == .BlockOpen && role == .BlockClose
+            let body_break = !empty && (after_open && role != .Comment || role == .BlockClose && wraps[i])
+            let closed: Option<Group> = if closing { (try groups.pop()).ok() } else { .None }
+            if tokens[i].breaks > 0 || body_break || leads[i] == .Broken {
+                let base = if groups.is_empty() { 0u64 } else { groups[groups.len() - 1].anchor + 1 }
+                if closed is .Some(g) {
+                    line_level = g.anchor
+                    body_level = g.body
+                } else {
+                    line_level = if leads[i] == .Broken || continues(tokens[p], tokens[i]) { base + 1 } else { base }
+                    body_level = if is_signature(tokens[i]) { base } else { line_level }
+                }
+                out.push_str(if tokens[i].breaks > 1 { "\n\n" } else { "\n" })
+                for _ in 0..line_level { out.push_str("    ") }
+            } else {
+                if closed is .Some(g) { body_level = g.body }
+                if !tight(tokens[p], tokens[i]) { out.push_str(" ") }
+            }
+        }
+        if opens(tokens[i]) { groups.push(Group { anchor: if role == .BlockOpen { body_level } else { line_level }, body: body_level }) }
+        previous = .Some(i)
+        after_open = role == .BlockOpen && wraps[i]
+        if role == .VariantName && leads[i] == .Broken { out.push_str("| ") }
+        out.push_str(tokens[i].text)
+    }
+    out.push_str("\n")
+    out.finish()
+}
