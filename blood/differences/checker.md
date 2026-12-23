@@ -13,6 +13,20 @@ match Rust byte for byte.
 - `blood/check/corners/capture-description-of-wait.telos`,
 - `blood/check/corners/wait-map-transform-impure.telos`,
 - `telos-runtime-wait-00674da0.telos` (effects of a `Wait.Map` transform; the last is taken from a Rust runtime test)
+- `blood/check/corners/capture-continuation-in-scope-callback.telos`,
+- `blood/check/corners/capture-continuation-in-mapped-list.telos`,
+- `blood/check/corners/capture-fork-continuation-match.telos`,
+- `blood/check/corners/capture-list-callback-contracts.telos`,
+- `blood/check/corners/capture-missing-arguments.telos` (continuations given to prelude functions)
+- `blood/check/corners/capture-request-patterns.telos` (payloads of request patterns)
+- `blood/check/corners/capture-boundary-and-bracket.telos`,
+- `blood/check/corners/capture-escape-through-exit.telos`,
+- `telos-runtime-transfers-849e8134.telos` (exits of a `boundary`; the last is also ill typed)
+- `blood/check/corners/capture-cause-escapes.telos`,
+- `blood/check/corners/capture-completion-return-and-propagate.telos`,
+- `blood/check/corners/capture-failure-raised.telos`,
+- `blood/check/corners/capture-raised-error-with-cell.telos`,
+- `blood/check/corners/capture-raised-error-with-instance.telos` (errors raised outside tail position)
 
 ## Request patterns
 
@@ -65,3 +79,61 @@ empty requirement row, and no ambient mutable state).
 - Rust: recomputes the summaries at most 12 times. What the last function of a longer chain does with a parameter then never reaches the
   first, so a continuation resumed twice at the end of the chain is accepted, and running the program fails with `continuation-used`.
 - Blood: goes on until the summaries no longer change.
+
+### Continuations given to `Task.scope` and to list functions
+
+`continuation-moved-by-prelude`, `continuation-copied`. Spec §7: a continuation "may be resumed once or discarded. ... Copying it, resuming
+it twice or using it after transfer is invalid."
+
+- Rust: calling a closure uses up the continuations it captures, but not when `Task.scope` calls it. The items `List.map` and `List.each`
+  give to their callback are not used up either, and what `List.get` returns is not known to be the item. `[k, k]` counts as one `k`. An
+  implementation configured with `k` may resume it at every request. All of these are accepted and fail at run time with `continuation-used`.
+- Blood: `Task.scope(f)` uses up what `f` captures. An item goes to one call of the callback, as an argument does, so it is used up, and
+  refused when the callback may use its parameter twice. A list holds a continuation once. An implementation's arguments may be used many times.
+- `for` was already checked this way.
+
+### Values out of lists
+
+`list-items-keep-captures`. Spec §6.4.1 ("Transitivity"), §6.4.2.
+
+- Rust: the results of `List.get` and `List.filled`, and `List.map(_, f)`, retain nothing, and what the callback of `List.map` or
+  `List.each` keeps is not looked at. A closure over a local `mut` leaves its function through any of them.
+- Blood: an item retains what the list retains, a partial application what it was given, and an item the callback stores must
+  outlive that place.
+
+### Payloads of request patterns
+
+`request-pattern-keeps-captures`. Spec §5.9.1 rule 2 ("Carry all reachable captures, borrows and ownership obligations into the value").
+
+- Rust: `F.Op(x)` binds an `x` that retains nothing.
+- Blood: `x` retains what the description retains.
+
+### Answers of `Wait.Map`
+
+`wait-answer-keeps-captures`. Spec §9.5.1 ("Check retained values, captures and multiplicity throughout the request tree").
+
+- Rust: the answer of every performed description is owned data. That of a `Map` is what its transform returns.
+- Blood: performing a request of `Wait` gives what the transform's result retains.
+
+### Values that leave through a `boundary`
+
+`cell-leaves-through-exit`. Spec §7.1, §6.4.2, §5.2.
+
+- Rust: `exit(v)` is a call like any other, so a closure over a `mut` of the callback leaves with it.
+- Blood: what an exit receives moves to the place of the `boundary` call and must be valid there.
+
+### Exits after their `boundary`
+
+`exit-outlives-its-boundary`. Spec §7.1: "Reject storage beyond that lifetime".
+
+- Rust: an exit can be stored outside the callback or returned from it; calling it then fails at run time with `control`.
+- Blood: an exit is valid only inside its callback.
+
+### Errors raised in the middle of a function
+
+`error-raised-with-cell`. Spec §8.1 (evaluating an error raises it; payloads are "subject to the same lifetime, sharing and ownership checks
+as a normal result"), §6.4.2 ("error paths").
+
+- Rust: checks what an error retains only where the error is the function's result: in tail position, or propagated with `!`. The result
+  of a function and of a capturing block says nothing of errors raised elsewhere in it.
+- Blood: an error raised anywhere must be valid outside the nearest failure boundary, and is part of the result of that function or block.

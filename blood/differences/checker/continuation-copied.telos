@@ -1,0 +1,23 @@
+effect Counter =
+    | Next -> Int
+effect Source =
+    | Read -> Int
+
+impl twice() for Counter {
+    Next, k => {
+        List.map([k, k], fn(resume) { resume(1) })
+        0
+    }
+}
+
+// Each `Source.Read` runs the clause, and the clause resumes `k`.
+impl through(answer: fn(Int) -> Int) for Source {
+    Read => answer(1)
+}
+impl installed() for Counter {
+    Next, k => { Source.Read + Source.Read } given through(k)
+}
+
+fn main() {
+    Counter.Next given installed()
+}
