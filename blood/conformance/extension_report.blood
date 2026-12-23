@@ -1,0 +1,134 @@
+/// What a run of the extension corpus came to, as text and as JSON (port of the extension report in
+/// conformance/src/cli.rs).
+namespace conformance
+
+/// The `format` of the JSON report.
+pub const REPORT_FORMAT: str = "telos-conformance-extensions-report/1"
+
+/// A run of a selection of the extension corpus.
+pub struct ExtensionRun {
+    pub x: Extensions
+    pub selection: Selection
+    pub reports: Vec<CaseReport>
+    pub summary: Summary
+    /// One entry per host scenario of the selected pending programs.
+    pub checks: Vec<ScenarioReport>
+}
+
+fn ExtensionRun.hosts(r: ExtensionRun, state: HostState) -> u64 { r.checks.count { c => c.state == state } }
+
+/// Whether the run passes: no normative case item and no host scenario fails; under `.Strict` also
+/// nothing is pending, something was selected, and every selected pending program passes all its host
+/// checks.
+pub fn ExtensionRun.passes(r: ExtensionRun, policy: Policy) -> bool {
+    if r.summary.normative.failed > 0 || r.hosts(.Fail) > 0 { return false }
+    if policy == Policy.Lenient { return true }
+    for (_, p) in r.selection.pending { if program_state(p.id, r.checks) != HostState.Pass { return false } }
+    r.summary.normative.pending == 0 && (r.summary.cases > 0 || !r.checks.is_empty())
+}
+
+/// `s` with spaces after it up to `width`, in scalar values.
+fn left(s: str, width: u64) -> str {
+    let out: str = ""
+    std.text.push_pad_end(mut out, s, width, std.text.Char(32))
+    out
+}
+
+/// `n` with spaces before it up to `width`.
+fn right(n: u64, width: u64) -> str {
+    let out: str = ""
+    std.text.push_u64_pad_start(mut out, n, width, std.text.Char(32))
+    out
+}
+
+/// `--list-features`: a line per README bullet with its case counts.
+pub fn Extensions.render_features(x: Extensions) -> str {
+    let r = x.index.readme
+    let out = "features of ${r.path} \"${r.section}\" at ${r.rev} (positive / negative cases, pending programs, spec):\n"
+    for b in x.index.bullets { out.push("  ${left(b.id, 32)} ${right(b.positive.len(), 3)} / ${right(b.negative.len(), 3)}  pending ${right(b.pending.len(), 2)}  ${std.text.join(b.spec, " ")}\n") }
+    out
+}
+
+/// The case lines and counts of `render_body`, a tally per feature, the pending programs, the host
+/// checks (`host <state> <program>#<scenario>`) and the verdict. `quiet` leaves only failures,
+/// divergences and counts.
+pub fn ExtensionRun.render(r: ExtensionRun, policy: Policy, quiet: bool) -> str {
+    let out = render_body(r.reports, r.summary, quiet)
+    out.push("by feature (items):\n")
+    for b in r.x.index.bullets {
+        let tally = Tally {}
+        let cases: u64 = 0
+        for c in r.reports {
+            if r.x.feature_of(c.id) != Option.Some(b.id.clone()) { continue }
+            cases += 1
+            for i in c.items { tally.add(i.verdict) }
+        }
+        let pending = r.selection.pending.count { p => p.0 == b.id }
+        if cases + pending > 0 { out.push("  ${left(b.id, 32)} ${right(cases, 3)} cases: ${tally.show()}; $pending pending programs\n") }
+    }
+    let on_host = r.selection.pending.count { p => p.1.needs == Need.HostProtocol }
+    out.push("pending programs (not cases; never pass): ${r.selection.pending.len()} ($on_host host-protocol, ${r.selection.pending.len() - on_host} spec-decision)\n")
+    if !quiet { for (_, p) in r.selection.pending {
+        let checked: str = if check_for(p.id).is_some() { " [host checks: ${program_state(p.id, r.checks).as_str()}]" } else { "" }
+        out.push("  ${left(p.needs.as_str(), 13)} pending/${p.id}: ${p.gap}$checked\n")
+    } }
+    if !r.checks.is_empty() {
+        out.push("host checks (scenarios of pending programs): ${r.hosts(.Pass)} pass, ${r.hosts(.Fail)} fail, ${r.hosts(.Pending)} pending\n")
+        for c in r.checks { if !quiet || c.state == HostState.Fail { out.push("  host ${left(c.state.as_str(), 7)} ${c.key()}: ${c.detail}\n") } }
+    }
+    let verdict: str = if r.passes(policy) { "PASS" } else if r.summary.normative.failed > 0 { "FAIL (normative mismatches)" } else if r.hosts(.Fail) > 0 { "FAIL (host checks)" } else { "FAIL (strict: normative items or pending programs remain, or no case was selected)" }
+    out.push("$verdict\n")
+    out
+}
+
+/// A case fails when a normative item failed, else it is pending when one is, else it passes.
+fn CaseReport.state(r: CaseReport) -> HostState {
+    let pending = false
+    for i in r.items {
+        if i.tier == Tier.Legacy { continue }
+        if i.verdict is .Fail(_) { return .Fail }
+        if i.verdict is .Pending(_) { pending = true }
+    }
+    if pending { .Pending } else { .Pass }
+}
+
+/// `--json`: the states of the cases, pending programs and host scenarios as one document, laid out
+/// as `serde_json` does.
+pub fn ExtensionRun.json(r: ExtensionRun, policy: Policy) -> str fails { std.json.Bad } {
+    let cases: Vec<CaseState> = [CaseState { id: c.id.clone(), feature: r.x.feature_of(c.id) ?? "", state: c.state() } for c in r.reports]
+    let programs: Vec<ProgramState> = [ProgramState { feature: p.0.clone(), program: p.1.clone(), host_checked: check_for(p.1.id).is_some(), state: program_state(p.1.id, r.checks) } for p in r.selection.pending]
+    let f = Fields.new()
+    f.put("format", REPORT_FORMAT)
+    f.put("verdict", if r.passes(policy) { "pass" } else { "fail" })
+    f.put("cases", cases)
+    f.put("pending_programs", programs)
+    f.put("host_checks", r.checks)
+    std.json.format_pretty(json_text(f.finish()))?
+}
+
+struct CaseState { id: str, feature: str, state: HostState }
+
+struct ProgramState { feature: str, program: PendingProgram, host_checked: bool, state: HostState }
+
+impl ToJson for CaseState {
+    fn to_json(x: CaseState) -> std.json.Value {
+        let f = Fields.new()
+        f.put("id", x.id)
+        f.put("feature", x.feature)
+        f.put("state", x.state)
+        f.finish()
+    }
+}
+
+impl ToJson for ProgramState {
+    fn to_json(x: ProgramState) -> std.json.Value {
+        let f = Fields.new()
+        f.put("id", x.program.id)
+        f.put("feature", x.feature)
+        f.put("needs", x.program.needs)
+        f.put("gap", x.program.gap)
+        f.put("host_checked", x.host_checked)
+        f.put("state", x.state)
+        f.finish()
+    }
+}
