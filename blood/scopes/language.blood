@@ -1,0 +1,138 @@
+/// Programs of tasks, scopes and cleanup: straight lines of steps, each run at most once.
+namespace scopes
+
+@derive(Eq, Hash)
+enum Do {
+    /// A request that the host answers when the search says so.
+    Ask(u64)
+    /// A request that the host answers as soon as no task can run. It marks a place in the trace.
+    Log(u64)
+    /// Raise `E0`, `E1`, ...
+    Fail(u64)
+    /// `exit(...)` of the nearest `Boundary`.
+    Leave
+    /// `let tN = Task.Fork(...)`.
+    Fork(u64, Vec<Do>)
+    /// `tN.Join`, passing on a failure.
+    Join(u64)
+    /// `let _ = tN.Join`, which drops a failure.
+    Look(u64)
+    Scope(Vec<Do>)
+    Boundary(Vec<Do>)
+    /// `actor(...)`, whose one operation makes the request it is given.
+    Serve(Vec<Do>)
+    /// Call that operation of the nearest `Serve`.
+    Call(u64)
+    Bracket { acquire: Vec<Do>, release: Vec<Do>, body: Vec<Do> }
+}
+
+/// The families write 0 for every request and fork, and `Join(i)` for the i-th fork of the scope around it. This gives each request its
+/// own number, and each fork its place in the text.
+struct Numbers { next: u64 = 1, forks: Vec<Vec<Do>> }
+
+fn numbered(mut n: Numbers, steps: Vec<Do>, mut here: Vec<u64>) -> Vec<Do> {
+    let out: Vec<Do> = []
+    for s in steps {
+        out.push(match s {
+            .Ask(_) => { n.next += 1; Do.Ask(n.next - 1) }
+            .Log(_) => { n.next += 1; Do.Log(n.next - 1) }
+            .Call(_) => { n.next += 1; Do.Call(n.next - 1) }
+            .Serve(body) => Do.Serve(numbered(mut n, body, mut here))
+            .Fork(_, body) => {
+                let b = numbered(mut n, body, mut here)
+                here.push(n.forks.len())
+                n.forks.push(b.clone())
+                Do.Fork(n.forks.len() - 1, move b)
+            }
+            .Join(i) => Do.Join(here[i])
+            .Look(i) => Do.Look(here[i])
+            .Scope(body) => { let inner: Vec<u64> = []; Do.Scope(numbered(mut n, body, mut inner)) }
+            .Boundary(body) => Do.Boundary(numbered(mut n, body, mut here))
+            .Bracket { acquire, release, body } => {
+                let a = numbered(mut n, acquire, mut here)
+                let r = numbered(mut n, release, mut here)
+                Do.Bracket { acquire: move a, release: move r, body: numbered(mut n, body, mut here) }
+            }
+            _ => s.clone()
+        })
+    }
+    out
+}
+
+struct Program { steps: Vec<Do>, forks: Vec<Vec<Do>> }
+
+fn program(steps: Vec<Do>) -> Program {
+    let n = Numbers { forks: [] }
+    let here: Vec<u64> = []
+    let s = numbered(mut n, steps, mut here)
+    Program { steps: move s, forks: std.mem.take(mut n.forks) }
+}
+
+/// Whether the steps can fail, so that a call of them gives a result.
+fn can_fail(p: Program, steps: Vec<Do>) -> bool {
+    for s in steps {
+        let fails = match s {
+            .Fail(_) => true
+            .Join(i) => can_fail(p, p.forks[i])
+            .Scope(b) => can_fail(p, b) || forks_fail(p, b)
+            .Boundary(b) | .Serve(b) => can_fail(p, b)
+            .Bracket { acquire, release, body } => can_fail(p, acquire) || can_fail(p, release) || can_fail(p, body)
+            _ => false
+        }
+        if fails { return true }
+    }
+    false
+}
+
+fn forks_fail(p: Program, steps: Vec<Do>) -> bool {
+    for s in steps {
+        let fails = match s {
+            .Fork(_, b) => can_fail(p, b)
+            .Boundary(b) | .Serve(b) => forks_fail(p, b)
+            .Bracket { body, .. } => forks_fail(p, body)
+            _ => false
+        }
+        if fails { return true }
+    }
+    false
+}
+
+const HEADER: str = "effect Net =\n    | Ask(id: Int) -> Unit\n    | Log(id: Int) -> Unit\nerror E0\nerror E1\nerror E2\nerror E3\neffect Desk =\n    | Put(id: Int) -> Unit\nimpl desk() for Desk {\n    mut served = 0\n    Put(id) => {\n        served = served + 1\n        Net.Ask(id)\n    }\n}\n"
+
+fn written(p: Program) -> str {
+    let out = HEADER.clone()
+    out.push("fn run() -> Result<Unit, E0 | E1 | E2 | E3> requires Net {\n${lines(p, p.steps, "    ", "")}    ()\n}\n")
+    out.push("fn main() -> String requires Net {\n    match run() {\n        Ok(_) => \"ok\"\n        Err(E0) => \"E0\"\n        Err(E1) => \"E1\"\n        Err(E2) => \"E2\"\n        Err(E3) => \"E3\"\n    }\n}\n")
+    out
+}
+
+fn callback(p: Program, head: str, steps: Vec<Do>, pad: str, exit: str, last: str) -> str { "$head {\n${lines(p, steps, "$pad    ", exit)}$pad    $last\n$pad}" }
+
+/// The steps, a line each. `exit`: what `Leave` passes.
+fn lines(p: Program, steps: Vec<Do>, pad: str, exit: str) -> str {
+    let out: str = ""
+    for s in steps {
+        let line = match s {
+            .Ask(n) => "Net.Ask($n)"
+            .Log(n) => "Net.Log($n)"
+            .Call(n) => "Desk.Put($n)"
+            .Serve(b) => "${callback(p, "actor(desk(), fn", b, pad, exit, "()")})${if can_fail(p, b) { "!" } else { "" }}"
+            .Fail(e) => "E$e"
+            .Leave => "exit($exit)"
+            .Fork(i, b) => "let t$i = Task.Fork(${callback(p, "fn", b, pad, "", "()")})"
+            .Join(i) => if can_fail(p, p.forks[i]) { "t$i.Join!" } else { "t$i.Join" }
+            .Look(i) => "let _ = t$i.Join"
+            .Scope(b) => "${callback(p, "Task.scope(fn", b, pad, exit, "()")})!"
+            .Boundary(b) => {
+                let ok = if can_fail(p, b) { "Ok(())" } else { "()" }
+                "${callback(p, "boundary(fn(exit)", b, pad, ok, ok)})${if can_fail(p, b) { "!" } else { "" }}"
+            }
+            .Bracket { acquire, release, body } => {
+                let bang = if can_fail(p, acquire) || can_fail(p, release) || can_fail(p, body) { "!" } else { "" }
+                "bracket(${callback(p, "fn", acquire, pad, "", "()")}, ${callback(p, "fn(_)", release, pad, "", "()")}, ${callback(p, "fn(_)", body, pad, exit, "()")})$bang"
+            }
+        }
+        out.push("$pad$line\n")
+    }
+    out
+}

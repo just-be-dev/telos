@@ -176,6 +176,16 @@ test "an actor serves the cleanup of its callers when they are cancelled" {
     assert next(mut y) == "cancelled"
 }
 
+test "a cancel at one task's request lets another task's release finish" {
+    let x = started(IN_RELEASE.replace("BODY", "Log.Ev(\"1\")"), ["Log"])?
+    let _ = next(mut x)
+    assert waiting(x) == "0.0 Log.Ev(\"1\") @0; 0.1 Log.Ev(\"b\") @1"
+    assert x.begin_cancel(Token { execution: x.id, index: 1 })? == Cancel.Unwinding
+    assert next(mut x) == "suspended 0.0 Log.Ev @0"
+    assert answered(mut x, 0, .Unit) == "ok"
+    assert next(mut x) == "cancelled"
+}
+
 test "tokens of other executions and unissued tokens are refused" {
     let p = program(FORK)?
     let x = p.start("main", [], ["Log"], no_limits())?

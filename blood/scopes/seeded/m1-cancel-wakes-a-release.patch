@@ -1,0 +1,14 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/scheduler.blood b/blood/runtime/scheduler.blood
+index 9ba040c..412a704 100644
+--- a/blood/runtime/scheduler.blood
++++ b/blood/runtime/scheduler.blood
+@@ -279,7 +279,7 @@ fn request_cancel(mut m: Machine, root: u64) {
+         let state = m.sched.tasks[id].state
+         if state >= TS_DONE || m.sched.tasks[id].cancel != CN_NONE { continue }
+         m.sched.tasks[id].cancel = CN_REQUESTED
+-        if within(m, if id == m.sched.current { m.k } else { m.sched.tasks[id].fiber.k }, F_RELEASE) {
++        if within(m, if id == m.sched.current { m.k } else { m.sched.tasks[id].fiber.k }, F_RELEASE) && state != TS_PARKED {
+             m.sched.tasks[id].cancel = CN_DELIVERED
+             if id == m.sched.current { m.cancel_requested = true } else { m.sched.tasks[id].fiber.cancel_requested = true }
+         } else if state == TS_PARKED {

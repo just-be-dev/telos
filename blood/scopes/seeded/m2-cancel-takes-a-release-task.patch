@@ -1,0 +1,13 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/tasks.blood b/blood/runtime/tasks.blood
+index f1927a0..9fe9b3b 100644
+--- a/blood/runtime/tasks.blood
++++ b/blood/runtime/tasks.blood
+@@ -316,7 +316,6 @@ fn cancel_tasks(mut m: Machine, w: HostWait) -> bool {
+     if within(m, m.sched.tasks[w.task].fiber.k, F_RELEASE) { return false }
+     let s = m.sched.tasks[w.task].scope
+     while s != NO_TASK {
+-        if m.sched.scopes[s].masked { return false }
+         s = m.sched.tasks[m.sched.scopes[s].owner].scope
+     }
+     true

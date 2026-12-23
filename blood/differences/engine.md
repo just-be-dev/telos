@@ -52,6 +52,17 @@ The failure cancels the sibling (spec §9 rule 4), so the parent's join never ge
 
 Tests: "a failed child gives its scope its error while the parent waits for a sibling" in `embed/embed_tests.blood`, and `tasks/`.
 
+## A release when its task is cancelled
+
+A release finishes once it has begun, also when its task is cancelled while the release waits on the host. An actor serves such a
+release before it stops.
+
+- Rust, from its source and not run: a cancellation takes back the request that the release waits on, and a cancel at that request
+  stops its task alone. The port did the same, which ended a run with an internal error, or let it go on.
+- Blood: the release has its answers, everything else unwinds meanwhile, and the run ends as cancelled or with the failure.
+
+Tests: the ones on releases and actors in `embed/embed_tests.blood`, and `scopes/`.
+
 ## Where a limit on frames or scopes stops a run
 
 A result never depends on it, but with `max_frames` or `max_scopes` set to a few, one engine can finish a program

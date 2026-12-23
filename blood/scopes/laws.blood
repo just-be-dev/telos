@@ -1,0 +1,107 @@
+/// What holds of every run whatever the order of turns, from the text of the program and the trace alone. meaning.blood says more,
+/// but it runs tasks much as the runtime does, and could share a mistake.
+namespace scopes
+
+/// The requests in the steps, those of forked tasks included. `calls`: also those of calls to an actor around the steps, which can
+/// go on without a caller that was cancelled (§9.4.2).
+fn numbers(steps: Vec<Do>, calls: bool, mut out: Vec<u64>) {
+    for s in steps {
+        match s {
+            .Ask(n) | .Log(n) => out.push(n)
+            .Call(n) => if calls { out.push(n) }
+            .Fork(_, b) | .Scope(b) | .Boundary(b) => numbers(b, calls, mut out)
+            .Serve(b) => numbers(b, true, mut out)
+            .Bracket { acquire, release, body } => {
+                numbers(acquire, calls, mut out)
+                numbers(body, calls, mut out)
+                numbers(release, calls, mut out)
+            }
+            _ => {}
+        }
+    }
+}
+
+fn numbers_of(steps: Vec<Do>, calls: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    numbers(steps, calls, mut out)
+    out
+}
+
+/// Where each request was made, was last heard of, and was taken back; 0: never. Places count from 1.
+struct Places { asked: Vec<u64>, last: Vec<u64>, gone: Vec<bool>, waits: Vec<bool>, twice: bool, cancel: u64 }
+
+fn places(s: Seen, count: u64) -> Places {
+    let z: Vec<u64> = [0 for _ in 0..=count]
+    let f: Vec<bool> = [false for _ in 0..=count]
+    let p = Places { asked: z.clone(), last: z.clone(), gone: f.clone(), waits: f.clone(), twice: false, cancel: 0 }
+    for i in 0..s.trace.len() {
+        match s.trace[i] {
+            .Asked { n, .. } => {
+                if p.asked[n] != 0 { p.twice = true }
+                p.asked[n] = i + 1
+                p.last[n] = i + 1
+            }
+            .Answered(n) => p.last[n] = i + 1
+            .Cancelled { .. } => if p.cancel == 0 { p.cancel = i + 1 }
+            .Gone(n) => p.gone[n] = true
+        }
+    }
+    for n in s.waits { p.waits[n] = true }
+    p
+}
+
+struct Laws { program: Program, at: Places, over: bool, broken: str }
+
+/// Nothing of `later` is asked before everything of `earlier` is over.
+fn Laws.after(mut l: Laws, earlier: Vec<u64>, later: Vec<u64>, what: str) {
+    for y in later { if l.at.asked[y] != 0 { for x in earlier { if l.at.waits[x] || l.at.last[x] > l.at.asked[y] { l.broken = "$y is asked before $x is over: $what" } } } }
+}
+
+/// `in_release`: some release makes these steps, and `own`: the task that runs them does it in its own.
+fn Laws.walk(mut l: Laws, steps: Vec<Do>, in_release: bool, own: bool) {
+    // A step begins after the one before is over. A scope is over when its children are (§9 rule 3), a fork when it is joined.
+    let earlier: Vec<u64> = []
+    for s in steps {
+        l.after(earlier, numbers_of([s.clone()], true), "a scope or a join")
+        match s {
+            .Join(i) | .Look(i) => numbers(l.program.forks[i], false, mut earlier)
+            .Fork(_, _) => {}
+            .Call(n) => earlier.push(n)
+            _ => numbers([s.clone()], false, mut earlier)
+        }
+        match s {
+            .Ask(n) | .Log(n) => {
+                if l.at.cancel != 0 && l.at.asked[n] > l.at.cancel && !in_release { l.broken = "$n is asked after the run was cancelled" }
+                if l.at.gone[n] && own { l.broken = "$n, a release's, was taken back" }
+            }
+            .Fork(_, b) => l.walk(b, in_release, false)
+            .Scope(b) | .Boundary(b) | .Serve(b) => l.walk(b, in_release, own)
+            .Bracket { acquire, release, body } => {
+                // Released once, after the use: so in reverse order (§7, §9 rule 5).
+                let held = numbers_of(body, true)
+                l.after(numbers_of(acquire, false), held, "the acquire")
+                l.after(numbers_of(body, false), numbers_of(release, true), "the use")
+                let r: u64 = if release.is_empty() { 0 } else { match release[0] { .Ask(n) | .Log(n) | .Call(n) => n, _ => 0 } }
+                if l.over && r != 0 && l.at.asked[r] == 0 {
+                    for n in held { if l.at.asked[n] != 0 { l.broken = "$r is never asked: nothing was released" } }
+                }
+                l.walk(acquire, in_release, own)
+                l.walk(body, in_release, own)
+                l.walk(release, true, true)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The law that a run breaks, or "".
+fn broken_law(p: Program, s: Seen) -> str {
+    let over = s.end != ""
+    if over && !s.waits.is_empty() { return "a request outlives the run" }
+    if !over && s.waits.is_empty() { return "nothing can go on" }
+    let l = Laws { program: p.clone(), at: places(s, numbers_of(p.steps, true).len()), over, broken: "" }
+    if l.at.twice { return "a step runs twice" }
+    if over && (l.at.cancel != 0) != (s.end == "cancelled") { return "ends ${s.end} though ${if l.at.cancel == 0 { "not " } else { "" }}cancelled" }
+    l.walk(p.steps, false, false)
+    l.broken
+}

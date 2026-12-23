@@ -1,0 +1,13 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/scheduler.blood b/blood/runtime/scheduler.blood
+index 9ba040c..43372d7 100644
+--- a/blood/runtime/scheduler.blood
++++ b/blood/runtime/scheduler.blood
+@@ -253,7 +253,6 @@ fn settle(mut m: Machine, key: u64, w: Wake) -> bool {
+ /// Append the tasks woken by one event in creation order (§9.3 tie rule).
+ fn flush(mut m: Machine) {
+     if m.sched.woken.is_empty() { return }
+-    m.sched.woken.sort()
+     let last = NO_TASK
+     for i in 0..m.sched.woken.len() {
+         let t = m.sched.woken[i]

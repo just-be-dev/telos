@@ -1,0 +1,14 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/scheduler.blood b/blood/runtime/scheduler.blood
+index 9ba040c..6745ded 100644
+--- a/blood/runtime/scheduler.blood
++++ b/blood/runtime/scheduler.blood
+@@ -265,7 +265,7 @@ fn flush(mut m: Machine) {
+ 
+ /// Answer an accepted submission in one nonblocking transition; a stale address drops it.
+ fn reply(mut m: Machine, to: u64, value: u64) {
+-    if settle(mut m, to, Wake { kind: W_VALUE, branch: 0, value, aux: 0 }) { flush(mut m) }
++    if settle(mut m, to >> 32 << 32 | m.sched.tasks[to >> 32].generation, Wake { kind: W_VALUE, branch: 0, value, aux: 0 }) { flush(mut m) }
+ }
+ 
+ // --- cancellation -----------------------------------------------------------------------------
