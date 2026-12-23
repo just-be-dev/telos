@@ -30,17 +30,125 @@ pub struct Correlation { pub op: OpId, pub input: Digest }
 /// Why a text is no ID.
 pub struct BadId { pub message: str }
 
-pub fn RunId.parse(_text: str) -> Option<RunId> { .None }
+/// The run ID `text`, if it is well formed.
+pub fn RunId.parse(text: str) -> Option<RunId> {
+    if text.len() == 0 || text.len() > 128 { return .None }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        if !letter && !(b >= '0' && b <= '9') && b != '-' && b != '_' && b != '.' { return .None }
+    }
+    .Some(RunId { text: text.clone() })
+}
 pub fn RunId.show(r: RunId) -> str { r.text.clone() }
+
 pub fn TaskPath.root() -> TaskPath { TaskPath { steps: [] } }
 /// The child forked `index`-th, from 0, by this task.
-pub fn TaskPath.child(_p: TaskPath, _index: u32) -> TaskPath { TaskPath.root() }
-pub fn TaskPath.parse(_text: str) -> TaskPath fails { BadId } { fail BadId { message: "not ported" } }
-pub fn TaskPath.show(_p: TaskPath) -> str { "" }
-pub fn OpId.parse(_text: str) -> OpId fails { BadId } { fail BadId { message: "not ported" } }
-pub fn OpId.show(_o: OpId) -> str { "" }
+pub fn TaskPath.child(p: TaskPath, index: u32) -> TaskPath {
+    let steps = p.steps.clone()
+    steps.push(index)
+    TaskPath { steps: move steps }
+}
+pub fn TaskPath.parse(text: str) -> TaskPath fails { BadId } {
+    let parts = cut(text, '.')
+    if parts[0] != "0" { fail BadId { message: "task path ${debug(text)} does not start at the root 0" } }
+    let steps: Vec<u32> = []
+    for i in 1..parts.len() {
+        let n = natural(parts[i]) ?? std.u64.MAX
+        if n > 0xFFFF_FFFF { fail BadId { message: "bad task path ${debug(text)}" } }
+        steps.push(n.to_u32())
+    }
+    TaskPath { steps: move steps }
+}
+pub fn TaskPath.show(p: TaskPath) -> str {
+    let out: str = "0"
+    for step in p.steps { out.push(".$step") }
+    out
+}
+
+pub fn OpId.parse(text: str) -> OpId fails { BadId } {
+    let parts = cut(text, '/')
+    if parts.len() != 3 { fail BadId { message: "operation ID ${debug(text)} is not run/task/seq" } }
+    let run = RunId.parse(parts[0]) ?? { fail BadId { message: "bad run ID in ${debug(text)}" } }
+    let seq = natural(parts[2]) ?? { fail BadId { message: "bad sequence number in ${debug(text)}" } }
+    OpId { run: move run, task: TaskPath.parse(parts[1])?, seq }
+}
+pub fn OpId.show(o: OpId) -> str { "${o.run.text}/${o.task.show()}/${o.seq}" }
+
 pub fn Digest.of(bytes: [u8]) -> Digest { Digest { bytes: std.crypto.sha256(bytes) } }
-pub fn Digest.parse(_text: str) -> Digest fails { BadId } { fail BadId { message: "not ported" } }
-pub fn Digest.show(_d: Digest) -> str { "" }
-pub fn Correlation.parse(_text: str) -> Correlation fails { BadId } { fail BadId { message: "not ported" } }
-pub fn Correlation.show(_c: Correlation) -> str { "" }
+/// 64 lowercase hex digits.
+pub fn Digest.parse(text: str) -> Digest fails { BadId } { digest_of_hex(text) ?? { fail BadId { message: "bad digest ${debug(text)}" } } }
+pub fn Digest.show(d: Digest) -> str {
+    let out: str = ""
+    for i in 0..32 {
+        out.push_byte(std.enc.hex_digit_lower((d.bytes[i] >> 4).to_u64()))
+        out.push_byte(std.enc.hex_digit_lower((d.bytes[i] & 15).to_u64()))
+    }
+    out
+}
+
+pub fn Correlation.parse(text: str) -> Correlation fails { BadId } {
+    let at = text.find("@") ?? { fail BadId { message: "correlation ${debug(text)} is not op@digest" } }
+    Correlation { op: OpId.parse(text[0..at])?, input: Digest.parse(text[at + 1..text.len()])? }
+}
+pub fn Correlation.show(c: Correlation) -> str { "${c.op.show()}@${c.input.show()}" }
+
+// --- texts -------------------------------------------------------------------------------------------
+
+/// The parts of `text` between `mark`s: at least one, possibly empty.
+fn cut(text: str, mark: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) == mark {
+            out.push(text[from..i].clone())
+            from = i + 1
+        }
+    }
+    out.push(text[from..text.len()].clone())
+    out
+}
+
+/// The natural number `text` is the canonical decimal form of: digits, no leading zero, a `u64`.
+fn natural(text: [u8]) -> Option<u64> {
+    let n = text.len()
+    if n == 0 || n > 20 || (n > 1 && text[0] == '0') { return .None }
+    let out: u64 = 0
+    for i in 0..n {
+        if text[i] < '0' || text[i] > '9' { return .None }
+        let d = (text[i] - '0').to_u64()
+        if out > (std.u64.MAX - d) / 10 { return .None }
+        out = out * 10 + d
+    }
+    .Some(out)
+}
+
+/// The value of a lowercase hex digit.
+fn nibble(b: u8) -> Option<u8> { if b >= '0' && b <= '9' { .Some(b - '0') } else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10) } else { .None } }
+
+fn digest_of_hex(text: str) -> Option<Digest> {
+    if text.len() != 64 { return .None }
+    let bytes: [u8; 32] = std.crypto.sha256(b"")
+    for i in 0..32 {
+        let .Some(high) = nibble(text.byte(2 * i)) else { return .None }
+        let .Some(low) = nibble(text.byte(2 * i + 1)) else { return .None }
+        bytes[i] = high * 16 + low
+    }
+    .Some(Digest { bytes })
+}
+
+/// `text` quoted for a message: quotes, backslashes and control characters escaped, everything
+/// else as it is.
+fn debug(text: str) -> str {
+    let out: str = "\""
+    for n in text.chars() {
+        if n == '"' { out.push("\\\"") } else if n == '\\' { out.push("\\\\") } else if n == '\n' { out.push("\\n") } else if n == '\r' { out.push("\\r") } else if n == '\t' { out.push("\\t") } else if n == 0 { out.push("\\0") } else if n < 32 || (n >= 127 && n < 160) {
+            out.push("\\u{")
+            if n > 15 { out.push_byte(std.enc.hex_digit_lower((n >> 4).to_u64())) }
+            out.push_byte(std.enc.hex_digit_lower((n & 15).to_u64()))
+            out.push("}")
+        } else { out.push_scalar(n) }
+    }
+    out.push("\"")
+    out
+}
