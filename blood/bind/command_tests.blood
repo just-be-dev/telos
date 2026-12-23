@@ -1,0 +1,30 @@
+namespace telos.bind
+
+fn refusal(args: Vec<str>) -> str {
+    let c = try parse(args)
+    if c is .Err(e) { e.message.clone() } else { "" }
+}
+
+test "flags come anywhere and take their value after a space or `=`" {
+    let c = parse(["--entry", "a", "f.telos", "--target=t", "--option", "k=v=w", "--entry=b", "--out", "gen", "--force"])?
+    assert c is .Bind(r) && r.target == "t" && r.out == "gen" && r.file == "f.telos" && r.entries == ["a", "b"] && r.force && !r.check
+    assert c is .Bind(r) && r.options[0].key == "k" && r.options[0].value == "v=w"
+    let stdin = parse(["--target", "t", "--out", "o", "--", "-"])?
+    assert stdin is .Bind(r) && r.file == "-"
+    assert parse(["--list-targets"])? is .ListTargets
+}
+
+test "a bad command line says what is wrong" {
+    assert refusal(["a"]) == "bind needs --target TARGET (telos bind --list-targets)"
+    assert refusal(["--target=x", "a"]) == "bind needs --out DIR"
+    assert refusal(["--target=x", "--out", "o"]) == "bind needs a FILE"
+    assert refusal(["--target"]) == "--target needs a TARGET"
+    assert refusal(["--entry=", "a"]) == "--entry needs a NAME"
+    assert refusal(["--option", "x"]) == "--option needs KEY=VALUE, got `x`"
+    assert refusal(["--option==1"]) == "--option needs KEY=VALUE, got `=1`"
+    assert refusal(["--force", "--check"]) == "--force and --check do not go together"
+    assert refusal(["--force=1"]) == "unknown flag `--force=1` for bind"
+    assert refusal(["a", "b"]) == "bind takes one FILE"
+    // Rust reads this as `--` (differences/bind.md).
+    assert refusal(["--=x", "a"]) == "unknown flag `--=x` for bind"
+}
