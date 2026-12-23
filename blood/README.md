@@ -90,7 +90,7 @@ Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77
   of them from artifacts and 482 with answers on standard input, 561 command lines, files and streams, 379 runs of the Rust tests'
   scenarios and of cleanup, 8,003 literals and 4,168 artifacts, most of them damaged: no difference but those of `differences/cli.md`.
   It starts in 1.0 ms (Rust 1.5) and is 5.1 MB (Rust 8.1 stripped).
-- `blood test`: 648 of 648.
+- `blood test`: 663 of 663.
 
 Earlier, 22 December 2026, at `58c2e1f`:
 
