@@ -1,8 +1,8 @@
-// expect-rejected: canonical
 import std/display.{display}
 
 type Grow<T> = End(T) | More(Grow<List<T>>)
 
 fn main() requires {} {
+    // expect-error: canonical "recursive type arguments grow"
     display(End(1))
 }

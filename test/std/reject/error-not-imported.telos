@@ -1,9 +1,9 @@
 // `import std/int` binds the qualifier `int`, not the module's names: its error type
 // is `int.NegativeExponent`, or imported by name.
-// expect-rejected: unknown-name
 
 import std/int
 
+// expect-error: unknown-name "it is declared in std/int"
 fn root(n: Int) -> Result<Int, NegativeExponent> {
     int.pow(n, 2)
 }

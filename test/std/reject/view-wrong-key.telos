@@ -1,4 +1,3 @@
-// expect-rejected: requirements
 import std/iterate
 import std/list
 
@@ -11,5 +10,6 @@ fn main() requires {} {
     let view = iterate.map(1..3) fn(_) {
         Read<Int>.get
     }
+    // expect-error: requirements "Read"
     list.collect(view) given string()
 }
