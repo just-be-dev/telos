@@ -6,8 +6,9 @@
 #   mise run build:wasm:runtime  (or: scripts/build-wasm.sh runtime)
 # `runtime` builds the runtime-only module instead (loads trusted artifacts, links no
 # parser or checker) and writes target/wasm/telos-runtime.wasm.
-# Needs the pinned Blood, and Clang and wasm-ld 19 or newer: $CLANG_DIR (a directory
-# with `clang`) and $WASM_LD choose them, else the newest installed ones are used.
+# Needs the pinned Blood, and Clang and wasm-ld 19 or newer: those of $WASI_SDK_PATH, which
+# mise sets, else the newest on PATH. $CLANG_DIR (a directory with `clang`) and $WASM_LD
+# choose others.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,12 +38,14 @@ found="$(blood --version 2>/dev/null || true)"
 # The major version of a Clang or LLD, 0 when it does not run.
 major() { "$1" --version 2>/dev/null | sed -nE '1s/^[^0-9]*([0-9]+)\..*/\1/p' | grep . || echo 0; }
 
-# Homebrew keeps LLVM off PATH; Debian and Ubuntu add the version to the name.
-brew_llvm="$(ls -d /opt/homebrew/opt/llvm/bin 2>/dev/null || true)"
-brew_lld="$(ls -d /opt/homebrew/opt/lld/bin 2>/dev/null || true)"
-newest() { # newest NAME DIR: the newest NAME, NAME-<version> or DIR/NAME of version 19 or later
+if [[ -n "${WASI_SDK_PATH:-}" ]]; then
+  CLANG_DIR="${CLANG_DIR:-$WASI_SDK_PATH/bin}"
+  WASM_LD="${WASM_LD:-$WASI_SDK_PATH/bin/wasm-ld}"
+fi
+
+newest() { # newest NAME: the newest NAME or NAME-<version> (as Debian names it) of version 19 or later
   local best="" best_major=18 candidate v
-  for candidate in "$1" "$1"-{19..30} ${2:+"$2/$1"}; do
+  for candidate in "$1" "$1"-{19..30}; do
     v="$(major "$candidate")"
     if ((v > best_major)); then best="$candidate" best_major="$v"; fi
   done
@@ -50,13 +53,13 @@ newest() { # newest NAME DIR: the newest NAME, NAME-<version> or DIR/NAME of ver
 }
 
 if [[ -z "${CLANG_DIR:-}" ]]; then
-  clang="$(newest clang "$brew_llvm")" || need "needs Clang 19 or newer (apt install clang-20, brew install llvm)"
+  clang="$(newest clang)" || need "needs Clang 19 or newer; \`mise run build:wasm\` installs one"
   mkdir -p target/wasm/bin
   ln -sf "$clang" target/wasm/bin/clang
   CLANG_DIR="$PWD/target/wasm/bin"
 fi
 if [[ -z "${WASM_LD:-}" ]]; then
-  WASM_LD="$(newest wasm-ld "$brew_lld")" || need "needs wasm-ld 19 or newer (apt install lld-20, brew install lld)"
+  WASM_LD="$(newest wasm-ld)" || need "needs wasm-ld 19 or newer; \`mise run build:wasm\` installs one"
 fi
 export WASM_LD PATH="$CLANG_DIR:$PATH"
 
