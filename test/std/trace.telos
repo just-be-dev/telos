@@ -1,0 +1,80 @@
+import std/json.{Json, Null, Object, Text}
+import std/list
+import std/trace.{Span, Trace, recorded, span, traced}
+
+error Declined(cents: Int)
+
+effect Payments =
+    | Charge(who: String, cents: Int) -> Result<Int, Declined>
+    | Refund(id: Int) -> ()
+
+impl bank() for Payments {
+    Charge(who, cents) => cents > 100 ? Declined(cents) ?? 7
+    Refund(id) => ()
+}
+
+fn checkout(cents: Int) -> Result<Int, Declined> requires { Payments, Trace } {
+    span("checkout", Text("web")) {
+        let id = Payments.Charge("ada", cents)!
+        Payments.Refund(id)
+        Ok(id)
+    }
+}
+
+// `NAME in PARENT` for each span.
+fn outline(spans: List<Span>) -> List<String> {
+    list.map(spans) fn(s: Span) {
+        match s.parent {
+            Some(id) => "{s.name} in {id}"
+            None => s.name
+        }
+    }
+}
+
+// expect: (Ok(7), ["checkout", "Charge in 1", "Refund in 1"])
+fn test_traced() {
+    let (answer, spans) = (checkout(5) given traced<Payments>()) given { bank(), recorded() }
+    (answer, outline(spans))
+}
+
+// The second checkout is beside the first, so a failure closes both of its spans.
+// expect: (Err(Declined(500)), ["checkout", "Charge in 1", "checkout", "Charge in 3", "Refund in 3"])
+fn test_failure() {
+    let work = fn {
+        let failed = checkout(500)
+        let _ = checkout(5)
+        failed
+    }
+    let (answer, spans) = (work() given traced<Payments>()) given { bank(), recorded() }
+    (answer, outline(spans))
+}
+
+// expect: (7, [Text("web"), Object([("cents", Integer(5)), ("who", Text("ada"))]), Object([("id", Integer(7))])])
+fn test_attributes() {
+    let (_, spans) = (checkout(5) given traced<Payments>()) given { bank(), recorded() }
+    (7, list.map(spans, fn(s) {
+        s.attributes
+    }))
+}
+
+// Without `traced` only the written spans show.
+// expect: ["checkout"]
+fn test_untraced() {
+    let (_, spans) = checkout(5) given { bank(), recorded() }
+    outline(spans)
+}
+
+// expect: ("done", ["a", "b in 1", "c in 2", "d in 1"])
+fn test_nesting() {
+    let (answer, spans) = span("a", Null) {
+        span("b", Null) {
+            span("c", Null) {
+                ()
+            }
+        }
+        span("d", Null) {
+            "done"
+        }
+    } given recorded()
+    (answer, outline(spans))
+}

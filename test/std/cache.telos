@@ -1,0 +1,75 @@
+import std/cache.{Cache, cached, memory}
+import std/json.{Json, Text}
+
+error Missing(id: Int)
+
+effect Users =
+    | Name(id: Int) -> String
+    | Find(id: Int) -> Result<String, Missing>
+    | Age(id: Int) -> Int?
+
+// Each answer says which call it came from.
+impl counted() for Users {
+    mut calls = 0
+    Name(id) => {
+        calls += 1
+        "user {id}, call {calls}"
+    }
+    Find(id) => {
+        calls += 1
+        id == 0 ? Missing(calls) ?? "user {id}, call {calls}"
+    }
+    Age(id) => {
+        calls += 1
+        id == 0 ? None ?? Some(calls)
+    }
+}
+
+// Forgets everything.
+impl nothing() for Cache {
+    Lookup(operation, arguments) => None
+    Store(operation, arguments, answer, seconds) => ()
+}
+
+// Answers every question with the same text.
+impl always(answer: Json) for Cache {
+    Lookup(operation, arguments) => Some(answer)
+    Store(operation, arguments, answer, seconds) => ()
+}
+
+// expect: ("user 1, call 1", "user 1, call 1", "user 2, call 2")
+fn test_kept_by_arguments() {
+    ({
+        (Users.Name(1), Users.Name(1), Users.Name(2))
+    } given cached<Users>(60)) given { counted(), memory() }
+}
+
+// Another operation with the same arguments is another question. `None` is an answer like any other.
+// expect: (Some(1), Some(1), None, None, Ok("user 1, call 3"))
+fn test_kept_by_operation() {
+    ({
+        (Users.Age(1), Users.Age(1), Users.Age(0), Users.Age(0), Users.Find(1))
+    } given cached<Users>(60)) given { counted(), memory() }
+}
+
+// expect: (Err(Missing(1)), Err(Missing(2)), Ok("user 1, call 3"), Ok("user 1, call 3"))
+fn test_errors_are_asked_again() {
+    ({
+        (Users.Find(0), Users.Find(0), Users.Find(1), Users.Find(1))
+    } given cached<Users>(60)) given { counted(), memory() }
+}
+
+// expect: ("user 1, call 1", "user 1, call 2")
+fn test_nothing_kept() {
+    ({
+        (Users.Name(1), Users.Name(1))
+    } given cached<Users>(60)) given { counted(), nothing() }
+}
+
+// The text fits Name and not Age, which is asked.
+// expect: ("old", Some(1))
+fn test_answer_that_does_not_fit() {
+    ({
+        (Users.Name(1), Users.Age(1))
+    } given cached<Users>(60)) given { counted(), always(Text("old")) }
+}

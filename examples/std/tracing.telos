@@ -1,0 +1,33 @@
+// A profile page that knows nothing about tracing or caching. `main` adds both from outside,
+// for every operation of Users.
+import std/cache.{cached, memory}
+import std/json.{Null}
+import std/list
+import std/trace.{Trace, recorded, span, traced}
+
+effect Users =
+    | Name(id: Int) -> String
+    | Friends(id: Int) -> List<Int>
+
+impl database() for Users {
+    Name(id) => id == 1 ? "Ada" ?? "Grace"
+    Friends(id) => id == 1 ? [2, 3] ?? [1]
+}
+
+fn profile(id: Int) -> String requires Users {
+    let friends = list.length(Users.Friends(id))
+    let name = Users.Name(id)
+    "{name} has {friends} friends"
+}
+
+// Both visits ask for the same things, so only the first one reaches the database.
+// expect: (["Ada has 2 friends", "Ada has 2 friends"], ["visits", "Friends", "Name"])
+fn main() requires {} {
+    let visits = fn {
+        [profile(1), profile(1)] given cached<Users>(60)
+    }
+    let (pages, spans) = (span("visits", Null, visits) given traced<Users>()) given { database(), memory(), recorded() }
+    (pages, list.map(spans, fn(s) {
+        s.name
+    }))
+}

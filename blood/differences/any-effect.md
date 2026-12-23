@@ -12,7 +12,7 @@ Program: `programs/every-effect.telos`. Tests: `check/any_effect_tests.blood`, `
 
 Rust refused both parts: the clause with a syntax error, since `[k]` starts a list, and the use as a comparison of `logged` with `Visits`.
 
-`std/` does not use the form yet: `std/remote` has `send` and `receive` and no `remote<F>()`. It could not while Rust still checked `std/`;
+`std/trace` and `std/cache` use the form. `std/remote` has `send` and `receive` and no `remote<F>()`. It could not while Rust still checked `std/`;
 nothing stops it now.
 
 ## How it works

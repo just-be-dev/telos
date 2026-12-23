@@ -1,0 +1,56 @@
+// Spans: which work ran inside which. `span` names a piece of work, and `traced` puts a span
+// around every operation of whichever effect it is given. A host answers Trace, or `recorded`
+// does in a test.
+import std/json.{Json}
+import std/list
+import std/remote.{described}
+
+pub effect Trace =
+    | Open(name: String, attributes: Json) -> Int // gives the span's number
+    | Close(span: Int) -> ()
+
+// The answer of `body`, with a span around it. The span closes however `body` ends.
+pub fn span(name: String, attributes: Json, body) {
+    bracket(fn {
+        Trace.Open(name, attributes)
+    }, fn(id) {
+        Trace.Close(id)
+    }, fn(id) {
+        body()
+    })
+}
+
+// A span for each request to F, named after the operation, with its arguments. The outer
+// implementation of F answers the request.
+pub impl traced<F>() for F requires { Trace, F } {
+    [k](args) => {
+        let (name, arguments) = described(Effect<F>.[k](args))
+        span(name, arguments) {
+            Effect.perform(Effect<F>.[k](args))
+        }
+    }
+}
+
+// `parent` is the span that was open when this one opened.
+pub type Span = { id: Int, parent: Int?, name: String, attributes: Json }
+
+// Gives the answer of the handled code and its spans, in the order they opened. The code it
+// handles runs in one task.
+pub impl recorded() for Trace {
+    mut spans: List<Span> = []
+    mut open: List<Int> = []
+    Open(name, attributes), resume => {
+        let id = list.length(spans) + 1
+        spans = list.append(spans, { id: id, parent: list.get(open, 0), name: name, attributes: attributes })
+        open = list.prepend(open, id)
+        resume(id)
+    }
+    Close(id), resume => {
+        let (_, still) = list.partition(open, fn(other: Int) {
+            other == id
+        })
+        open = still
+        resume(())
+    }
+    return(value) => (value, spans)
+}

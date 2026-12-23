@@ -74,7 +74,7 @@ fn counted() -> Int requires { Visits, Log } {
 }
 ```
 
-`std/` doesn't use this form yet. See
+`std/trace` and `std/cache` are written this way. See
 [how it works and what it doesn't cover](../blood/differences/any-effect.md) and
 [an executable example](../blood/programs/every-effect.telos).
 

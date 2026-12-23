@@ -693,6 +693,7 @@ describe("the bundled standard library", () => {
     assert.strictEqual(library.version, "0.4.0");
     const paths = library.modules.map((m) => m.path);
     assert.deepStrictEqual(paths, [
+      "std/cache",
       "std/cli",
       "std/codec",
       "std/display",
@@ -710,6 +711,7 @@ describe("the bundled standard library", () => {
       "std/result",
       "std/string",
       "std/test",
+      "std/trace",
     ]);
     for (const m of library.modules) {
       assert.strictEqual(m.origin, `${m.path}.telos`);

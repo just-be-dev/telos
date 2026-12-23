@@ -268,6 +268,7 @@ fn main() -> Result<String, Unreachable> requires Wire {
 | --- | --- | --- |
 | `Wire.Call(operation, arguments)` | `fn(String, Json) -> Result<Json, Unreachable>` | answered by the host, or by an implementation in a test |
 | `send(request)` | `fn(Effect<F>) -> Result<Json, Unreachable> requires { Wire, Outgoing<F> }` | arguments travel as an object of their names; `Outgoing<F>` is derived when every argument has a codec |
+| `described(request)` | `fn(Effect<F>) -> (String, Json) requires Outgoing<F>` | the operation's name and its arguments, as `send` would send them |
 | `receive(reply)` | `fn(Result<Json, Unreachable>) -> Result<A, Unreachable> requires Codec<A>` | an answer that does not decode is `Unreachable` too |
 
 `banner` doesn't know that `Visits` is remote. A call that fails or an answer that doesn't
@@ -284,6 +285,82 @@ arguments. Keep operations that aren't for callers in another effect.
 In JavaScript, [`telos-js/remote`](../src/remote.ts) is the host of both sides:
 `fetchWire(url)` answers `Wire` with `fetch`, and `wireHandler` turns an entry like `serve` into a
 function from a `Request` to a `Response`.
+
+### `std/trace`
+
+A span is a named piece of work and the time it took. `span` puts one around your own code. `traced` puts one around
+every operation of an effect, from outside, so the code in between doesn't change.
+
+```telos
+import std/json.{Null}
+import std/trace.{Trace, span, traced}
+
+effect Users = Name(id: Int) -> String
+
+fn greeting(id: Int) -> String requires Users {
+    let name = Users.Name(id)
+    "Hello, {name}"
+}
+
+fn page() -> String requires { Users, Trace } {
+    span("page", Null) {
+        greeting(1)
+    } given traced<Users>()
+}
+```
+
+Here a host sees `Trace.Open("page", Null)`, then `Trace.Open("Name", Object([("id", Integer(1))]))`, and a
+`Trace.Close` for each.
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `Trace.Open(name, attributes)` | `fn(String, Json) -> Int` | answers with the span's number |
+| `Trace.Close(span)` | `fn(Int) -> ()` | |
+| `span(name, attributes, body)` | `fn(String, Json, fn() -> A requires R) -> A requires { Trace, R }` | closes however `body` ends: an answer, a failure, an early exit or a cancelled run |
+| `traced<F>()` | an implementation of `F` that requires `{ Trace, F }` | one span for each request, named after the operation, with its arguments |
+| `recorded()` | an implementation of `Trace` | for tests: gives `(answer, spans)`, each a `Span` of `id`, `parent`, `name` and `attributes` |
+
+- **Time is the host's.** Telos has no clock of its own, so a host notes when it answers `Open` and `Close`.
+- **Arguments are recorded as they are.** Don't put `traced` on an operation that takes a password or a key. Every
+  argument needs a codec.
+- **Tasks.** A span belongs to the innermost one that is open in its task, and a task's first span to the one that was open where it
+  was forked. A host can tell from the task each request comes from. `recorded` can't, so what it handles runs in one task.
+
+See [the example](../examples/std/tracing.telos).
+
+### `std/cache`
+
+`cached` keeps the answers of an effect, so asking the same thing twice does the work once.
+
+```telos
+import std/cache.{cached, memory}
+
+effect Users = Name(id: Int) -> String
+
+fn both() -> (String, String) requires Users {
+    {
+        (Users.Name(1), Users.Name(1))
+    } given { cached<Users>(60), memory() }
+}
+```
+
+`both` asks for the name once.
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `cached<F>(seconds)` | an implementation of `F` that requires `{ Cache, F }` | asks the outer `F` only for what isn't kept |
+| `memory()` | an implementation of `Cache` | keeps everything until the handled code ends, and ignores `seconds` |
+| `Cache.Lookup(operation, arguments)` | `fn(String, Json) -> Json?` | `None` when nothing is kept, or it is too old |
+| `Cache.Store(operation, arguments, answer, seconds)` | `fn(String, Json, Json, Int) -> ()` | |
+
+- **Use it for questions.** Every operation of `F` is kept, so an effect that also has `Delete` or `Charge` needs those in an effect of
+  their own.
+- **An `Err` isn't kept.** The next request asks again. `None` is kept like any other answer.
+- **A kept answer that no longer decodes** counts as missing, for example after the answer type changed.
+- **A host decides what is too old.** It answers `Lookup` with `None` once the `seconds` are up. When one store serves
+  several effects or users, it should keep them apart itself: a request doesn't name its effect.
+- **Tasks.** Two tasks that ask at the same time both do the work. `memory()` has state, so tasks share it with
+  `actor(memory(), fn { .. })` in place of `given memory()`.
 
 ### `std/option`
 
@@ -880,7 +957,7 @@ handles them; `telos:app` grants none.
   modules (`list.map(pairs, pair.swap)`).
 - Standard modules can import one another without cycles. For example,
   `std/protocol` uses `std/codec`, `std/json` and `std/list`; `std/remote` uses
-  `std/codec` and `std/json`.
+  `std/codec` and `std/json`, and `std/trace` and `std/cache` use `std/remote`.
 - An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
   the module is imported.
 - Private helpers such as `list.smaller` are unreachable from importers
