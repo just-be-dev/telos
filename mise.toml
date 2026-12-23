@@ -195,7 +195,7 @@ run = "node '{{config_root}}/src/check/cli.ts'"
 description = "Check every example with the CLI, then run the non-interactive JS examples"
 depends = ["deps", "build:wasm"]
 run = [
-  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos",
+  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos examples/journal/*.telos",
   "node scripts/cli-app.ts examples/cli/calc.telos -v sum 1 2 3",
   "cargo run -q --locked -p telos-cli -- run examples/modules/plugin-loading.telos",
   "cargo run -q --locked -p telos-cli -- run examples/ranges.telos",
@@ -247,19 +247,32 @@ description = "Run examples/atm.telos through the plain JS API"
 depends = ["deps", "build:wasm"]
 run = "node examples/run-atm.js"
 
+[tasks."build:journal-examples"]
+description = "Build the two durable workers with Blood (blood/out/telos-recover, blood/out/telos-release)"
+hide = true
+quiet = true
+dir = "blood"
+run = [
+  "blood pkg fetch > /dev/null",
+  "blood build telos.recover.main -o out/telos-recover > /dev/null",
+  "blood build telos.release.main -o out/telos-release > /dev/null",
+]
+
 [tasks."example:journal"]
-description = "Journal recovery demo (crates/telos-journal): `mise run example:journal DIR [--approve NAME] [--crash-in-charge] [--decline]`"
+depends = ["build:journal-examples"]
+description = "Journal recovery demo (blood/journal): `mise run example:journal DIR [--approve NAME] [--crash-in-charge] [--decline]`"
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-journal --example recover --"
+run = "'{{config_root}}/blood/out/telos-recover'"
 
 [tasks."example:release"]
-description = "Durable release with a scan, approval deadline and publication (crates/telos-journal)"
+depends = ["build:journal-examples"]
+description = "Durable release with a scan, approval deadline and publication (blood/journal)"
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-journal --example release --"
+run = "'{{config_root}}/blood/out/telos-release'"
 
 [tasks.checkers]
 description = "Play two-player checkers (examples/checkers) in the terminal"
@@ -279,7 +292,7 @@ run = "node scripts/std-test.ts"
 # --- tests ------------------------------------------------------------------------
 
 [tasks."test:rust"]
-description = "Rust tests and doctests; extra arguments go to cargo test, e.g. `-p telos-journal`"
+description = "Rust tests and doctests; extra arguments go to cargo test, e.g. `-p telos-check`"
 run = "cargo test --locked"
 
 [tasks."build:telos"]

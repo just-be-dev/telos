@@ -799,6 +799,93 @@ bindings refused 33bf42db4640 refused
 < {"list":[{"string":"0"},{"string":"1"}]} [\"0\", \"1\"]
 > {"call":"texts","args":[{"list":[]}]}
 < {"list":[]} []
+=== examples/journal/order.telos
+parse b703e83ec08f d6841ea3d057
+check: verified
+  charge: fn(String, Int) -> Result<String, PaymentFailed>
+  place: fn(String, { qty: Int, sku: String }) -> Result<{ approver: String?, order: String, receipt: String?, status: Quote }, OutOfStock | PaymentFailed>
+signatures 768525f6ea29
+format same
+artifact v4 4902 00ddf4edcc53
+contract b27352d5a12a
+bindings 99f785d48e42 5db103b1c0a8 d54a0aad4dd5
+> {"call":"charge","args":[{"string":"ab"},{"int":"0"}],"grant":["Payments"]}
+< {"suspended":{"args":[{"string":"ab"},{"int":"0"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"err":{"error":{"name":"Declined","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":"ab"}],"name":"PaymentFailed"}}} Err(PaymentFailed(\"ab\"))
+> {"call":"charge","args":[{"string":"ab"},{"int":"0"}],"grant":["Payments"]}
+< {"suspended":{"args":[{"string":"ab"},{"int":"0"}],"effect":"Payments","op":"Charge"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"charge","args":[{"string":""},{"int":"1"}],"grant":["Payments"]}
+< {"suspended":{"args":[{"string":""},{"int":"1"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"ok":{"string":"a é\n"}}}
+< {"ok":{"string":"a é\n"}} Ok(\"a é\\n\")
+> {"call":"charge","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Payments"]}
+< {"suspended":{"args":[{"string":"a é\n"},{"int":"12"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"ok":{"string":"ab"}} Ok(\"ab\")
+=== examples/journal/release.telos
+parse 1e95d5012b42 1b92dec53451
+check: verified
+  release: fn(String) -> Result<String, Denied | Expired | UnsafeArtifact>
+  review: fn(String) -> Result<(), Denied | Expired>
+  scan: fn(String) -> Result<(), UnsafeArtifact>
+signatures a01d68c52200
+format same
+artifact v4 4716 d3af15e6ec71
+contract 1d216c538a9c
+bindings 85f8fc5e5cce 464b6aefb690 f0cb1606204c
+> {"call":"release","args":[{"string":"ab"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Scanner","op":"Check"}}
+> {"resume":{"bool":false}}
+< {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} Err(UnsafeArtifact)
+> {"call":"release","args":[{"string":"ab"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Scanner","op":"Check"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"release","args":[{"string":""}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Scanner","op":"Check"}}
+> {"resume":{"bool":true}}
+< {"suspended":{"args":[{"string":""}],"effect":"Wait","op":"Receive"}}
+> {"resume":{"string":"ab"}}
+< {"err":{"error":{"fields":[],"name":"Denied"}}} Err(Denied)
+> {"call":"release","args":[{"string":"a é\n"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Scanner","op":"Check"}}
+> {"resume":{"bool":false}}
+< {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} Err(UnsafeArtifact)
+> {"call":"review","args":[{"string":"ab"}],"grant":["Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Wait","op":"Receive"}}
+> {"resume":{"string":""}}
+< {"err":{"error":{"fields":[],"name":"Denied"}}} Err(Denied)
+> {"call":"review","args":[{"string":"ab"}],"grant":["Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Wait","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"review","args":[{"string":""}],"grant":["Wait"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Wait","op":"Receive"}}
+> {"resume":{"string":"a é\n"}}
+< {"err":{"error":{"fields":[],"name":"Denied"}}} Err(Denied)
+> {"call":"review","args":[{"string":"a é\n"}],"grant":["Wait"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Wait","op":"Receive"}}
+> {"resume":{"string":"ab"}}
+< {"err":{"error":{"fields":[],"name":"Denied"}}} Err(Denied)
+> {"call":"scan","args":[{"string":"ab"}],"grant":["Scanner"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Scanner","op":"Check"}}
+> {"resume":{"bool":false}}
+< {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} Err(UnsafeArtifact)
+> {"call":"scan","args":[{"string":"ab"}],"grant":["Scanner"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Scanner","op":"Check"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"scan","args":[{"string":""}],"grant":["Scanner"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Scanner","op":"Check"}}
+> {"resume":{"bool":true}}
+< {"ok":"unit"} Ok(())
+> {"call":"scan","args":[{"string":"a é\n"}],"grant":["Scanner"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Scanner","op":"Check"}}
+> {"resume":{"bool":false}}
+< {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} Err(UnsafeArtifact)
 === examples/modules/plugin-loading.telos
 parse c7ba8d4a8d7a
 check: verified
