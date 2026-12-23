@@ -1,7 +1,27 @@
 # Notes on the runtime port (crates/telos-runtime to blood/runtime)
 
 Entry `telos.run.main` in cli/run.blood; protocol tools/RUN-PROTOCOL.md. Blood 0.0.19.
-Everything the Rust tree walker does for a checked artifact is ported, tasks and actors included.
+Everything the Rust runtime does for a checked artifact is ported, tasks and actors included, on one engine.
+
+## The engine
+
+    lower.blood     checked program to flat node records (code.blood)
+    scope.blood     which names closures capture, which variables need a box or an edit token
+    compile.blood   nodes to register code, one unit per function, lambda, setup, clause or `given` body
+    bytecode.blood  the instructions
+    fast.blood      the dispatch loop: what needs only registers and the heap
+    step.blood      every instruction, whole; `fast` stops before one that it cannot finish
+    machine.blood   transitions: run a unit, deliver a value, unwind an error or a transfer
+
+- A frame is a heap object: `[below, pc, registers...]`. The collector traces it like any other, and a continuation
+  is still two ends of a list of frames.
+- `fast` takes the heap and the tables as slices. Through `mut m` every register access would load the `Vec`'s
+  address and length again. It writes nothing before it knows it can finish an instruction.
+- Defects are raised only in `step`, with the node of `bc_node[pc]` for their span.
+- The body of a `given` runs above the installation's frames, so it is a unit of its own. It reaches the variables
+  of its function through a pointer to that frame.
+- A `(...)` block is a region of instructions, looked up only when an error unwinds.
+- Steps of a budget are calls and backward jumps, not nodes, so a run pauses elsewhere than in Rust.
 
 ## The design problem: no unsynchronised Rc
 
@@ -18,29 +38,51 @@ collected by copying (heap.blood). Consequences:
 
 - **Values.** 61-bit integers, booleans, unit, functions and builtins are in the word. Strings
   and big integers live in two side tables, swept after each collection.
-- **Scopes.** A scope is a linked list of one-binding cells, not a vector and a length.
+- **Scopes** do not exist at run time: a variable is a register, or a box if a closure can see it change.
 - **Frames** are linked heap objects. Capturing or resuming a continuation relinks its two ends;
   popping the newest frame gives its words back, so ordinary evaluation runs like a stack.
 - **Collection** runs only between transitions, when no Blood local holds a word. The compiler
   does not check that rule. `TELOS_COLLECT=always` collects after every transition and is how
   it was tested.
-- **`Rc::make_mut`** (in-place `xs[i] = v`) becomes a token shared by a `mut` cell and the list it
-  last wrote. Reading the variable as a value ends the loan, so the next write copies.
+- **`Rc::make_mut`** (in-place `xs[i] = v`) becomes a token shared by a `mut` variable and the list it last wrote.
+  Reading the variable as a value ends the loan, so the next write copies. A function that only reads from a
+  parameter does not end it (scope.blood, `is_lent`).
 
-What it costs, `out/telos-bench FILE 5` against the same with `TELOS_COLLECT=never` (ms, one of the
-later runs): fib 26.4 / 33.7, closures 28.7 / 29.4, list_build 58.5 / 61.1, effect_loop 338.8 / 337.8,
-deep recursion 44.7 / 40.6. Collecting costs nothing measurable except for deep stacks (10%), where
-it also doubles peak memory (90 MB, against 46 MB for the Rust tree walker and 61 MB for its VM).
-The token's cost: `list_helper` passes the list to a function between writes and is quadratic,
-12 to 16 ms for 4000 elements against 1 ms in Rust's VM. Rust's tree walker is quadratic there too (200 ms).
+`python3 -I tools/runtime/bench-vm.py`, milliseconds of `main` in bench/vm, the best of three rounds that each
+take the median of 5 runs (4 cores of a shared cloud machine, which now and then runs at half its speed):
+
+| Program | Rust ms | Blood ms | Blood / Rust |
+|---|---|---|---|
+| arith_loop | 45.91 | 17.56 | 0.38 |
+| calls | 0.40 | 0.29 | 0.73 |
+| checkout | 8.69 | 2.11 | 0.24 |
+| closures | 30.76 | 6.85 | 0.22 |
+| codec | 32.27 | 8.87 | 0.27 |
+| dispatch | 5.01 | 0.99 | 0.20 |
+| effects_resume | 31.77 | 8.18 | 0.26 |
+| effects_state | 46.02 | 10.63 | 0.23 |
+| fib | 15.42 | 5.31 | 0.34 |
+| fork_join | 2.23 | 0.85 | 0.38 |
+| host_calls | 9.38 | 0.63 | 0.07 |
+| install | 13.60 | 3.06 | 0.22 |
+| lists | 45.65 | 9.96 | 0.22 |
+| resume | 15.83 | 3.92 | 0.25 |
+| tail_rec | 38.12 | 18.41 | 0.48 |
+
+The same for fixed-width integers (`--dir blood/tools/runtime/bench/fixed`):
+
+| Program | Rust ms | Blood ms | Blood / Rust |
+|---|---|---|---|
+| fixed_hash | 122.59 | 24.39 | 0.20 |
+| fixed_list | 72.40 | 13.34 | 0.18 |
+| fixed_loop | 102.36 | 33.27 | 0.32 |
 
 ## Other redesigns
 
-- A call of an integer function (§2.3.9) on simple operands is evaluated in place, like an operator. Without that `xs[Int.from(i)]`
-  would end the loan of `xs`, and a loop that also writes `xs` would be quadratic.
+- Fixed-width integers (§2.3.9) are `Int`s at run time. An operator with such a result is followed by `I_FIT`, which checks the
+  exact result, and a function of an integer type is one instruction, `I_FIXED`. `fast` does both for small words
+  (`small_fits`, `small_fixed`); big integers and defects go through fixed.blood.
 - Code is flat records of `u32` in one vector, names are interned symbols.
-- `quick` evaluates an operand that needs no frame in place. It changes the number of steps, so
-  a step budget stops elsewhere than in Rust; results do not change.
 - The scheduler is not generic over fibers and values; its `Transition` is a value the caller
   commits rather than a borrow of the scheduler.
 - Rust ends an installation when its owner is dropped; here each path that drops frames says so.
@@ -54,7 +96,7 @@ The token's cost: `list_helper` passes the list to a function between writes and
 
 - Installations inside an explicit resumption that is dropped unresumed stay active, unless its
   clause ends, which discards it. No compared program shows this.
-- `max_scopes` counts approximately when a body is wrapped in a completion.
+- differences/engine.md: a bug of Rust's not copied, and where a low `max_frames` or `max_scopes` stops a run.
 - Reading JSON input, printing opaque values in `Debug` form, lowering, and checking patterns recurse on the
   native stack with the nesting of the input. Evaluation, printing and equality do not.
 - A program is limited to 2^24 code words (refused loudly).
@@ -63,7 +105,6 @@ The token's cost: `list_helper` passes the list to a function between writes and
 
 - `fallible.rs`: programs without the checker's completions. Refused at load:
   "unported: a program without checked completions (fallible.rs)". No artifact is one.
-- `fast.rs`, `fast/opt.rs`: the register VM (out of scope).
 - Of `lib.rs` and telos-embed, what the protocol does not reach: reporting several outstanding
   requests at once (only the oldest is reported, as the protocol says), answering a batch,
   the lists of issued and withdrawn requests for durable hosts, `abandon`, and the exit report's
@@ -71,31 +112,28 @@ The token's cost: `list_helper` passes the list to a function between writes and
 
 ## Checks
 
-All against telos-run-ref (Rust), comparing code, message, span and displayed value.
-REF=~/work/tools/run-ref/target/release/telos-run-ref
+All against telos-run-ref (Rust), comparing code, message, span and displayed value. `gc`: also with
+`TELOS_COLLECT=always`, which collects before every allocation and after every transition.
 
 | command | result |
 |---|---|
-| `python3 -I ~/work/conformance.py --bin out/telos-run --against $REF` | runs 438/438, signatures 20/20, 0 events differ |
-| the same with `--sweep` | 255/255 entries of 80 programs |
-| `python3 ~/work/tools/fuzz-run.py out/telos-run 6` | the programs in telos-runtime's Rust tests that compile (214): 400 runs, 0 differ |
-| `gen-tasks.py /tmp/gt2 900 2`, then `fuzz-run.py out/telos-run 8 /tmp/gt2/*.telos` | random concurrent programs, answers and cancellations: 7004 runs, 24036 host steps, 0 differ |
-| `gen-ints.py /tmp/gi 7 900`, then `fuzz-run.py out/telos-run 1 /tmp/gi/*.telos` | integers around 2^30, 2^60, 2^63 and floats: 27900 runs, 0 differ |
+| `conformance.py --bin out/telos-run --against $REF`, `gc` | 543 of 543 normative runs, 20 of 20 signatures, no event differs |
+| the same with `--sweep` | 280 of 280 entries of 86 programs |
+| `fuzz-run.py out/telos-run 3` | the 214 programs in telos-runtime's Rust tests that compile: 295 runs, 409 host steps, none differ; 3 stop at the 10-second limit on both sides |
+| `gen-tasks.py /tmp/gt 60 1`, then `fuzz-run.py out/telos-run 3 /tmp/gt/*.telos`, `gc` | random concurrent programs, answers and cancellations: 176 runs, 536 host steps, none differ |
+| `gen-ints.py /tmp/gi 1 25`, `gc` | integers around 2^30, 2^60, 2^63 and floats: 775 runs, none differ |
+| `gen-state.py /tmp/gs 220 1` and `2`, `gc` | shared lists, closures, loops and `given` bodies: 307 programs, 614 runs, none differ |
+| `gen-match.py /tmp/gm 250 1` to `4`, `gc` | nested patterns with alternatives, rests and guards: 122 programs, none differ |
 | `load-errors.py out/telos-run` | programs that skipped the checker: Rust's loader refuses 74 of 264, ours the same 74 in the same words |
-| `blood test` | 20 pass, 5 of them the runtime's |
+| `tools/fuzz_integers.py --limits` | every operator and function of every integer type at its limits: 391,764 calls, none differ |
+| `tools/fuzz_integers.py --seed 77 --count 1500` | random programs over the integer types: 9,485 events, none differ. Both checkers refuse 3 of the programs, in other words (differences/integers.md) |
+| `blood test` | 118 pass, 16 of them the runtime's |
 
-With `TELOS_COLLECT=always` the first, the sweep of test/, std/ and examples/ (241/241) and the 900
-random programs give the same. One of the tests' programs (recursion to the frame limit) does not
-finish in that mode: collecting two million frames after each step is quadratic.
+With `gc` the few programs of the Rust tests that hold 10,000 to 2 million frames do not finish: each
+collection copies the whole stack.
 
-`tools/fuzz_integers.py` (fixed-width integers, §2.3.9) found one more, in plain `Int` too: -2^30 times itself is 2^60, which no small
+`tools/fuzz_integers.py` (fixed-width integers, §2.3.9) found a bug in plain `Int` too: -2^30 times itself is 2^60, which no small
 word holds, and the fast multiplication took it for one that does.
-
-The comparisons with random programs found two bugs the conformance suite had not: a masked cancellation
-did not report its pending request again, and floats from 1e-5 to 1e-4 were printed without an exponent.
-
-fuzz-run.py, gen-tasks.py, gen-ints.py, load-errors.py, the benchmark programs and the two small Rust
-tools are copied in tools/runtime/.
 
 ## Compiler limits met, each run with `blood run a.main`
 

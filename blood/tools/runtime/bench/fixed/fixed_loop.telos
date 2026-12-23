@@ -1,0 +1,12 @@
+// The loop of arith_loop with results that must fit an Int32 and an Int64.
+// kind: stress
+// expect: 2000000
+fn main() -> Int64 {
+    mut total: Int64 = 0
+    mut i: Int32 = 0
+    while i < 1000000 {
+        total = total + Int64.from((i * 7 + 3) % 5)
+        i = i + 1
+    }
+    total
+}

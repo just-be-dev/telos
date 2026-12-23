@@ -64,7 +64,7 @@ pub fn builtin_arity(f: u64) -> u64 {
 // How a run continues once a release or a discard has finished (`Next`), with its fields.
 pub const NX_VALUE: u64 = 0    // value: the bracket's result
 pub const NX_GIVE: u64 = 1     // value, capture, ctx
-pub const NX_EVAL: u64 = 2     // node, env, ctx
+pub const NX_RUN: u64 = 2      // _, _, ctx: the unit on top of the stack
 pub const NX_TRANSFER: u64 = 3 // transfer kind, value, id
 pub const NX_FAIL: u64 = 4     // error
 
@@ -76,9 +76,9 @@ pub fn proceed(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) {
             m.ctx = c
             give_checked(mut m, a, b != 0)
         }
-        NX_EVAL => {
+        NX_RUN => {
             m.ctx = c
-            eval_next(mut m, a >> 3, b, false)
+            m.mode = M_RUN
         }
         NX_TRANSFER => transfer(mut m, a >> 3, b, c >> 3)
         _ => fail_with(mut m, a)
@@ -107,7 +107,10 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
             push4(mut m, F_EACH, 0, g, a, 0, out)
             each(mut m, g, a, 0, out)?
         }
-        B_FIXED => apply_fixed(mut m, f >> 8, site)?
+        B_FIXED => {
+            let v = apply_fixed(mut m, f >> 8, site)?
+            give(mut m, v)
+        }
         B_LIST_FILLED => list_filled(mut m, site)?
         B_LIST_GET => {
             let i = m.args[1]

@@ -1,0 +1,1436 @@
+/// Compiling the lowered program (code.blood) to register code (bytecode.blood).
+///
+/// Every binding of a body is a register of its frame. A closure holds copies of the values it
+/// uses; a `mut` binding a closure can see lives in a box both share. The body of a `given`
+/// is a unit of its own, since it runs above the installation's frames, but it belongs to
+/// the function around it: it reads and writes that frame's registers through a pointer to
+/// it, and `return`, `break` and `continue` in it leave to that frame.
+///
+/// An `error` value fails where it is evaluated, except in a capture position (§8.2). The
+/// compiler knows most values not to be one; the rest (a host can pass one to any parameter)
+/// are checked where a name is read or a call returns, as evaluation does.
+///
+/// Edit tokens (data.blood): a `mut` binding that is the root of a place statement keeps
+/// its token in the next register or in its box. Reading the binding clears the token,
+/// unless the value is only indexed or measured before anything can assign.
+namespace rt
+
+@derive(Copy)
+struct Local {
+    sym: u64
+    reg: u64
+    mutable: bool
+    boxed: bool
+    /// Has an edit token.
+    placed: bool
+    /// A parameter lent by the caller: what is read out of it and kept ends the loan.
+    lent: bool
+    /// May hold an `error` value, so reading it checks.
+    may_err: bool
+    /// A known value, or `HOLE`.
+    known: u64
+}
+
+/// A loop being compiled: where its value goes, and the jumps out of it.
+struct LoopFrame {
+    result: u64
+    breaks: Vec<u64>
+    continues: Vec<u64>
+    /// Labels for `break` and `continue` in a `given` body of the loop, or `NO_LABEL`.
+    break_label: u64
+    continue_label: u64
+}
+
+struct UnitFrame {
+    unit: u64
+    /// The body of a `given`: names resolve on into the unit around it. Its registers from 0
+    /// are the frames around it, outermost first; `depth` is their number.
+    inner: bool
+    depth: u64
+    locals: Vec<Local>
+    next: u64
+    max: u64
+    loops: Vec<LoopFrame>
+    code: Vec<u64>
+    nodes: Vec<u32>
+    regions: Vec<Region>
+    labels: Vec<(u64, u64)>
+}
+
+pub struct Compiler {
+    names: Names
+    units: Vec<UnitFrame>
+    /// Registers fixed for the names of alternatives being compiled.
+    fixed: Vec<(u64, u64)>
+    /// The constants that are no heap objects, by word.
+    words: Map<u64, u64>
+    /// The first body that needs too many registers.
+    problem: Option<core.Span>
+}
+
+const MAX_REGS: u64 = 0xFFF0
+/// Longer lists are built item by item, not from a run of registers.
+const LONG_LIST: u64 = 256
+
+/// Compile every body of the loaded program.
+pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
+    let c = Compiler { names: Names.new(), units: [], fixed: [], words: Map.new(), problem: .None }
+    for g in m.globals { if is_imm(g, IMM_FN) { walk_function(m, mut c.names, g >> 8, true) } }
+    settle_params(mut c.names)
+    for s in 0..m.globals.len() {
+        let g = m.globals[s]
+        if is_imm(g, IMM_FN) { compile_function(mut m, mut c, g >> 8, [], true) }
+    }
+    for d in 0..m.defs.len() { compile_handler(mut m, mut c, d) }
+    if c.problem is .Some(span) { fail load_error("unsupported", "unported: a function needs more than $MAX_REGS registers", span) }
+}
+
+// --- units ------------------------------------------------------------------------------------
+
+fn open_unit(mut c: Compiler, unit: u64, inner: bool) {
+    let depth: u64 = if inner { top(c).depth + 1 } else { 0 }
+    c.units.push(UnitFrame { unit, inner, depth, locals: [], next: depth, max: depth, loops: [], code: [], nodes: [], regions: [], labels: [] })
+}
+
+/// Append the finished unit's code to the program's.
+fn close_unit(mut m: Machine, mut c: Compiler, params: u64, captured: u64) {
+    let i = c.units.len() - 1
+    let base = m.bc.len()
+    for j in 0..c.units[i].code.len() {
+        let w = c.units[i].code[j]
+        m.bc.push(if is_jump(ins_op(w)) { w + (base << 40) } else { w })
+        m.bc_node.push(c.units[i].nodes[j])
+    }
+    let first = m.regions.len()
+    for r in c.units[i].regions {
+        let around = if r.around == NO_REGION { NO_REGION } else { r.around + first }
+        m.regions.push(Region { start: r.start + base, end: r.end + base, dst: r.dst, around })
+    }
+    for l in c.units[i].labels { m.labels[l.0] = l.1 + base }
+    let u = c.units[i].unit
+    m.units[2 * u] = (base << 32) | (if c.units[i].max == 0 { 1 } else { c.units[i].max })
+    m.units[2 * u + 1] = (params << 32) | captured
+    c.units.truncate(i)
+}
+
+fn top(c: Compiler) -> view UnitFrame { c.units[c.units.len() - 1] }
+fn here(c: Compiler) -> u64 { top(c).code.len() }
+
+fn put_ins(mut c: Compiler, w: u64, node: u64) -> u64 {
+    let i = c.units.len() - 1
+    c.units[i].code.push(w)
+    c.units[i].nodes.push(node.to_u32())
+    c.units[i].code.len() - 1
+}
+
+fn add(mut c: Compiler, op: u64, a: u64, b: u64, d: u64, node: u64) { let _ = put_ins(mut c, ins(op, a, b, d), node) }
+
+/// Let the jump at `at` go to `to`.
+fn aim(mut c: Compiler, at: u64, to: u64) {
+    let i = c.units.len() - 1
+    c.units[i].code[at] = (c.units[i].code[at] & 0xFF_FFFF_FFFF) | (to << 40)
+}
+
+fn aim_all(mut c: Compiler, jumps: Vec<u64>, to: u64) { for j in jumps { aim(mut c, j, to) } }
+
+fn jump(mut c: Compiler, node: u64) -> u64 { put_ins(mut c, ins(I_JUMP, 0, 0, 0), node) }
+
+fn reg(mut c: Compiler) -> u64 { regs(mut c, 1) }
+
+/// `n` registers in a row; the first.
+fn regs(mut c: Compiler, n: u64) -> u64 {
+    let i = c.units.len() - 1
+    let r = c.units[i].next
+    if r + n > MAX_REGS {
+        if c.problem is .None { c.problem = .Some(core.Span.empty(0)) }
+        return 0
+    }
+    c.units[i].next = r + n
+    if r + n > c.units[i].max { c.units[i].max = r + n }
+    r
+}
+
+fn free_to(mut c: Compiler, next: u64) {
+    let i = c.units.len() - 1
+    c.units[i].next = next
+}
+
+@derive(Copy)
+struct Mark {
+    locals: u64
+    next: u64
+}
+
+fn mark(c: Compiler) -> Mark { Mark { locals: top(c).locals.len(), next: top(c).next } }
+
+fn restore(mut c: Compiler, k: Mark) {
+    let i = c.units.len() - 1
+    c.units[i].locals.truncate(k.locals)
+    c.units[i].next = k.next
+}
+
+fn add_local(mut c: Compiler, l: Local) {
+    let i = c.units.len() - 1
+    c.units[i].locals.push(l)
+}
+
+fn plain(sym: u64, r: u64, may_err: bool) -> Local {
+    Local { sym, reg: r, mutable: false, boxed: false, placed: false, lent: false, may_err, known: HOLE }
+}
+
+/// The function of unit `u`, a `named` top-level one or a lambda whose captured names are
+/// described by `captured`.
+fn compile_function(mut m: Machine, mut c: Compiler, u: u64, captured: Vec<Local>, named: bool) {
+    let fun = fun_of(m, u)
+    open_unit(mut c, u, false)
+    let n = m.code[fun].to_u64()
+    for i in 0..n {
+        let r = reg(mut c)
+        let lent = named && is_lent(c.names, u, i)
+        add_local(mut c, Local { lent, ..plain(m.code[fun + FN_PARAMS + i].to_u64(), r, true) })
+    }
+    let taken: u64 = 0
+    for l in captured {
+        if l.known != HOLE { add_local(mut c, l) } else {
+            add_local(mut c, Local { reg: reg(mut c), ..l })
+            taken += 1
+        }
+    }
+    let body = m.code[fun + FN_BODY].to_u64()
+    tail(mut m, mut c, body)
+    close_unit(mut m, mut c, n, taken)
+}
+
+// --- handlers ------------------------------------------------------------------------------------
+
+/// Compile implementation `d`: its setup, a unit of clauses for each operation, and its
+/// completion clause. The setup ends by gathering the values its clauses use into a tuple,
+/// from which a clause takes what it needs.
+fn compile_handler(mut m: Machine, mut c: Compiler, d: u64) {
+    let params = m.defs[d].params.clone()
+    let setup = m.defs[d].setup
+    for s in params { bind_name(mut c.names, s, 0) }
+    walk_statements(m, mut c.names, setup)
+    // `initial` and the clauses see the state constructors too.
+    let states = m.defs[d].states.clone()
+    for x in states { bind_name(mut c.names, x.0, 0) }
+    let uses: Vec<u64> = []
+    let used: Vec<Vec<u64>> = []
+    let n = m.defs[d].clauses.len()
+    for i in 0..n {
+        let ps = m.defs[d].clauses[i].patterns.clone()
+        ps.push(m.defs[d].clauses[i].state)
+        used.push(walk_clause(m, mut c.names, ps, m.defs[d].clauses[i].resume, m.defs[d].clauses[i].body))
+    }
+    if m.defs[d].done_pattern != 0 {
+        used.push(walk_clause(m, mut c.names, [m.defs[d].done_pattern], NO_SYM, m.defs[d].done_body))
+    }
+    for names in used { for s in names { add_name(mut uses, s) } }
+    if m.defs[d].machine { walk(m, mut c.names, m.defs[d].initial) }
+    c.names.view_.clear()
+
+    let unit = new_unit(mut m, 0)
+    m.defs[d].setup_unit = unit
+    open_unit(mut c, unit, false)
+    for s in params { add_local(mut c, plain(s, reg(mut c), true)) }
+    for i in 0..m.code[setup + 3].to_u64() - 1 { statement(mut m, mut c, m.code[setup + 4 + i].to_u64()) }
+    for x in states { add_local(mut c, Local { known: x.1, ..plain(x.0, 0, false) }) }
+    // What the clauses see: the innermost binding of each name they use.
+    let env: Vec<Local> = []
+    let first = regs(mut c, uses.len())
+    for i in 0..uses.len() {
+        let .Some(l) = find_here(c, uses[i]) else { continue }
+        if l.known != HOLE {
+            env.push(l)
+            continue
+        }
+        add(mut c, I_MOVE, first + i, l.reg, 0, setup)
+        env.push(Local { reg: i, ..l })
+    }
+    let r = reg(mut c)
+    add(mut c, I_TUPLE, r, first, uses.len(), setup)
+    if m.defs[d].machine {
+        let v = reg(mut c)
+        let initial = m.defs[d].initial
+        expr(mut m, mut c, initial, v, NO_CAP)
+        add(mut c, I_INSTALLED, r, v, 1, initial)
+    } else { add(mut c, I_INSTALLED, r, 0, 0, setup) }
+    close_unit(mut m, mut c, params.len(), 0)
+
+    let ops = m.effects[m.defs[d].effect].ops.len()
+    for op in 0..ops {
+        let u = compile_clauses(mut m, mut c, d, op, env, used)
+        m.defs[d].units.push(u)
+    }
+    if m.defs[d].done_pattern != 0 {
+        let u = new_unit(mut m, 0)
+        m.defs[d].done_unit = u
+        open_unit(mut c, u, false)
+        let _ = regs(mut c, 2)
+        let missed: Vec<u64> = []
+        let p = m.defs[d].done_pattern
+        let body = m.defs[d].done_body
+        match_whole(mut m, mut c, p, 0, body, mut missed)
+        bind_env(mut c, env, used[n], 1, body)
+        tail(mut m, mut c, body)
+        if missed.len() > 0 {
+            aim_all(mut c, missed, here(c))
+            add(mut c, I_NO_COMPLETION, 0, 0, d, body)
+        }
+        close_unit(mut m, mut c, 2, 0)
+    }
+}
+
+/// The unit for operation `op` of definition `d`: its parameters are the arguments, the
+/// setup's values, and a machine's state. It tries the clauses in order.
+fn compile_clauses(mut m: Machine, mut c: Compiler, d: u64, op: u64, env: Vec<Local>, used: Vec<Vec<u64>>) -> u64 {
+    let u = new_unit(mut m, 0)
+    open_unit(mut c, u, false)
+    let arity = m.effects[m.defs[d].effect].ops[op].arity
+    let _ = regs(mut c, arity + 2)
+    for i in 0..m.defs[d].clauses.len() {
+        if m.defs[d].clauses[i].op != op { continue }
+        let k = mark(c)
+        let body = m.defs[d].clauses[i].body
+        let state = m.defs[d].clauses[i].state
+        let missed: Vec<u64> = []
+        if state != 0 { match_whole(mut m, mut c, state, arity + 1, body, mut missed) }
+        for j in 0..arity {
+            let p = m.defs[d].clauses[i].patterns[j]
+            match_whole(mut m, mut c, p, j, body, mut missed)
+        }
+        if m.defs[d].machine { add(mut c, I_CLAUSE, 0, 0, i, body) }
+        let resume = m.defs[d].clauses[i].resume
+        if resume != NO_SYM {
+            let r = reg(mut c)
+            let dropped = m.syms[resume] == "_"
+            add(mut c, I_RESUMPTION, r, 0, if dropped { 1 } else { 0 }, body)
+            if !dropped { add_local(mut c, plain(resume, r, false)) }
+        }
+        bind_env(mut c, env, used[i], arity, body)
+        tail(mut m, mut c, body)
+        restore(mut c, k)
+        if missed.is_empty() {
+            close_unit(mut m, mut c, arity + 2, 0)
+            return u
+        }
+        aim_all(mut c, missed, here(c))
+    }
+    add(mut c, I_NO_CLAUSE, 0, 0, op, 0)
+    close_unit(mut m, mut c, arity + 2, 0)
+    u
+}
+
+/// Bind the setup names in `used` to registers, from the tuple in register `from`, behind
+/// the names a pattern has bound.
+fn bind_env(mut c: Compiler, env: Vec<Local>, used: Vec<u64>, from: u64, node: u64) {
+    let i = c.units.len() - 1
+    let own = std.mem.take(mut c.units[i].locals)
+    for l in env {
+        if !used.contains(l.sym) { continue }
+        if l.known != HOLE {
+            add_local(mut c, l)
+            continue
+        }
+        let r = reg(mut c)
+        add(mut c, I_PART, r, from, l.reg, node)
+        add_local(mut c, Local { reg: r, ..l })
+    }
+    for l in own { c.units[i].locals.push(l) }
+}
+
+// --- names ------------------------------------------------------------------------------------------
+
+/// A binding and how many units out it is.
+@derive(Copy)
+struct Found {
+    up: u64
+    l: Local
+}
+
+fn find_here(c: Compiler, sym: u64) -> Option<Local> {
+    let u = c.units.len() - 1
+    let i = c.units[u].locals.len()
+    while i > 0 {
+        i -= 1
+        if c.units[u].locals[i].sym == sym { return .Some(c.units[u].locals[i]) }
+    }
+    .None
+}
+
+fn find(c: Compiler, sym: u64) -> Option<Found> {
+    let u = c.units.len() - 1
+    let up: u64 = 0
+    loop {
+        let i = c.units[u].locals.len()
+        while i > 0 {
+            i -= 1
+            if c.units[u].locals[i].sym == sym { return .Some(Found { up, l: c.units[u].locals[i] }) }
+        }
+        if !c.units[u].inner { return .None }
+        u -= 1
+        up += 1
+    }
+}
+
+/// The register holding the frame `up` units out.
+fn frame_reg(c: Compiler, up: u64) -> u64 { top(c).depth - up }
+
+/// The value of binding `f` into `dst`. `lent`: it is only read before anything assigns.
+fn load_local(mut m: Machine, mut c: Compiler, f: Found, dst: u64, lent: bool, node: u64) {
+    let l = f.l
+    if l.known != HOLE { return load_word(mut m, mut c, l.known, dst, node) }
+    let clears = l.placed && !lent
+    if f.up == 0 {
+        if l.boxed { add(mut c, if clears { I_UNBOX } else { I_UNBOX_LENT }, dst, l.reg, 0, node) } else if clears { add(mut c, I_MOVE_OUT, dst, l.reg, 0, node) } else if l.reg != dst { add(mut c, I_MOVE, dst, l.reg, 0, node) }
+        return
+    }
+    let frame = frame_reg(c, f.up)
+    if !l.boxed { return add(mut c, I_OUTER, dst, frame, l.reg | (if clears { 0x10000 } else { 0 }), node) }
+    let t = top(c).next
+    let r = reg(mut c)
+    add(mut c, I_OUTER, r, frame, l.reg, node)
+    add(mut c, if clears { I_UNBOX } else { I_UNBOX_LENT }, dst, r, 0, node)
+    free_to(mut c, t)
+}
+
+/// Store register `src` in the `mut` binding `f`.
+fn store(mut c: Compiler, f: Found, src: u64, node: u64) {
+    let l = f.l
+    if f.up == 0 {
+        if l.boxed { return add(mut c, I_SET_BOX, l.reg, src, 0, node) }
+        if l.reg != src { add(mut c, I_MOVE, l.reg, src, 0, node) }
+        if l.placed { add(mut c, I_INT, l.reg + 1, 0, 0, node) }
+        return
+    }
+    let frame = frame_reg(c, f.up)
+    if !l.boxed { return add(mut c, I_SET_OUTER, src, frame, l.reg | (if l.placed { 0x10000 } else { 0 }), node) }
+    let r = reg(mut c)
+    add(mut c, I_OUTER, r, frame, l.reg, node)
+    add(mut c, I_SET_BOX, r, src, 0, node)
+}
+
+/// The constant word `v` into `dst`.
+fn load_word(mut m: Machine, mut c: Compiler, v: u64, dst: u64, node: u64) {
+    if v & 7 == 0 {
+        let n = small(v)
+        if n >= -549755813888 && n < 549755813888 {
+            let _ = put_ins(mut c, I_INT | (dst << 8) | ((n << 24).to_u64()), node)
+            return
+        }
+    }
+    let k: u64 = 0
+    if v & 7 != TAG_IMM { k = constant(mut m, v) } else if c.words.get_cloned(v) is .Some(i) { k = i } else {
+        k = constant(mut m, v)
+        c.words.insert(v, k)
+    }
+    add(mut c, I_CONST, dst, 0, k, node)
+}
+
+/// The binding of the row evidence of the function around, into `dst`.
+fn load_row(mut m: Machine, mut c: Compiler, dst: u64, node: u64) {
+    if find(c, m.sym_row) is .Some(f) { load_local(mut m, mut c, f, dst, true, node) } else { add(mut c, I_NO_ROW, 0, 0, 0, node) }
+}
+
+// --- values ------------------------------------------------------------------------------------------
+
+/// The value a name has when no binding is in view: what evaluating the global gives.
+fn global_value(m: Machine, s: u64) -> u64 {
+    let v = m.globals[s]
+    if is_imm(v, IMM_CTOR) && m.ctors[v >> 8].arity == 0 && m.ctors[v >> 8].family == FAM_ERROR { imm(IMM_VAR0, v >> 8) } else { v }
+}
+
+/// The value of `node` if it is known, or `HOLE`.
+fn known(m: Machine, c: Compiler, node: u64) -> u64 {
+    if m.code[node] == N_CONST { return m.consts[m.code[node + 3].to_u64()] }
+    if m.code[node] == N_MEMBER {
+        // An operation of an effect named by the program is a value unless it is performed.
+        let effect = known(m, c, m.code[node + 3].to_u64())
+        if !is_imm(effect, IMM_EFFECT) { return HOLE }
+        let e = effect >> 8
+        let build: u64 = m.code[node + 5].to_u64()
+        if find_op(m, e, m.code[node + 4].to_u64()) is .Some(op) && (build == 1 || m.effects[e].ops[op].arity > 0) { return imm(IMM_OP, (e << 17) | (op << 1) | build) }
+        return HOLE
+    }
+    if m.code[node] != N_VAR { return HOLE }
+    let s = m.code[node + 3].to_u64()
+    if find(c, s) is .Some(f) { f.l.known } else { global_value(m, s) }
+}
+
+/// Whether evaluating `node` outside a capture position can still give an `error` value: one
+/// read from a structure, which only a host can have put there.
+fn may_err(m: Machine, node: u64) -> bool {
+    let a = node + 3
+    match m.code[node] {
+        N_INDEX | N_FIELD | N_COALESCE | N_ABSENT | N_PROPAGATE | N_FORWARD | N_ROW | N_CAPTURE | N_LOOP | N_WITH => true
+        N_BLOCK => {
+            let n = m.code[a].to_u64()
+            if n == 0 { return false }
+            let s = m.code[a + n].to_u64()
+            m.code[s] == S_EXPR && may_err(m, m.code[s + 3].to_u64())
+        }
+        N_IF => may_err(m, m.code[a + 1].to_u64()) || (m.code[a + 2] != 0 && may_err(m, m.code[a + 2].to_u64()))
+        N_MATCH => {
+            for i in 0..m.code[a + 1].to_u64() { if may_err(m, m.code[a + 4 + 3 * i].to_u64()) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+/// A small `Int` constant that fits the signed `bits` of an operand, or `HOLE`.
+fn immediate(m: Machine, node: u64, bits: u64) -> u64 {
+    if m.code[node] != N_CONST { return HOLE }
+    let v = m.consts[m.code[node + 3].to_u64()]
+    if v & 7 != 0 { return HOLE }
+    let n = small(v)
+    let one: u64 = 1
+    let half = (one << (bits - 1)).to_i64()
+    if n >= -half && n < half { v } else { HOLE }
+}
+
+/// The binding `node` reads, if it is a name with a register of its own in this frame.
+fn own_local(m: Machine, c: Compiler, node: u64) -> Option<Local> {
+    if m.code[node] == N_VAR && find(c, m.code[node + 3].to_u64()) is .Some(f) && f.up == 0 && !f.l.boxed && f.l.known == HOLE { .Some(f.l) } else { .None }
+}
+
+/// A register holding the value of `node`: a binding's own when that is as good as a copy,
+/// which it is not if evaluating `later` can assign it first.
+fn operand_reg(mut m: Machine, mut c: Compiler, node: u64, later: u64) -> u64 {
+    if own_local(m, c, node) is .Some(l) && !l.placed && !l.may_err && (!l.mutable || !may_assign(m, later)) { return l.reg }
+    let r = reg(mut c)
+    expr(mut m, mut c, node, r, NO_CAP)
+    r
+}
+
+/// The same for an instruction that itself fails with an `error` operand, as reading it here
+/// would: `later` must then have no effect that would come first.
+fn raw_reg(mut m: Machine, mut c: Compiler, node: u64, later: u64) -> u64 {
+    if own_local(m, c, node) is .Some(l) && l.may_err && !l.mutable && (later == 0 || m.code[later] == N_VAR || m.code[later] == N_CONST) { return l.reg }
+    operand_reg(mut m, mut c, node, later)
+}
+
+/// The object of a read, lent: its register, and which edit token to clear if the read's
+/// result keeps a part of it (the `b` and `c` of `I_KEEP`; `c` is `NO_KEEP` for none).
+@derive(Copy)
+struct Lent {
+    r: u64
+    b: u64
+    c: u64
+}
+
+const NO_KEEP: u64 = 0xFF_FFFF
+
+/// The `c` of `I_KEEP` for what is read out of `node`: the loan of a lent parameter.
+fn loan(m: Machine, c: Compiler, node: u64) -> u64 { if m.code[node] == N_VAR && find(c, m.code[node + 3].to_u64()) is .Some(f) && f.l.lent { 3 } else { NO_KEEP } }
+
+/// Whether nothing of `later` can write the lent value of `l`: a box can change under any
+/// call, a register only by this function's own code.
+fn stays(m: Machine, l: Local, later: Vec<u64>) -> bool {
+    for n in later { if if l.boxed { !is_simple(m, n) } else { may_assign(m, n) } { return false } }
+    true
+}
+
+/// Evaluate `node`, the object of a read, and lend it while `later` is evaluated.
+fn lend_reg(mut m: Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Lent {
+    let op = m.code[node]
+    if op == N_VAR && find(c, m.code[node + 3].to_u64()) is .Some(f) && f.l.placed && f.l.known == HOLE && stays(m, f.l, later) {
+        let l = f.l
+        if f.up == 0 && !l.boxed { return Lent { r: l.reg, b: l.reg + 1, c: 0 } }
+        if l.boxed {
+            let holder = l.reg
+            if f.up > 0 {
+                holder = reg(mut c)
+                add(mut c, I_OUTER, holder, frame_reg(c, f.up), l.reg, node)
+            }
+            let r = reg(mut c)
+            add(mut c, I_UNBOX_LENT, r, holder, 0, node)
+            return Lent { r, b: holder, c: 1 }
+        }
+        let r = reg(mut c)
+        load_local(mut m, mut c, f, r, true, node)
+        return Lent { r, b: frame_reg(c, f.up), c: 2 | ((l.reg + 1) << 2) }
+    }
+    if op == N_INDEX || op == N_FIELD {
+        let r = reg(mut c)
+        let l = if op == N_INDEX { read_index(mut m, mut c, node, r, later) } else { read_field(mut m, mut c, node, r, later) }
+        return Lent { r, b: l.b, c: l.c }
+    }
+    Lent { r: raw_reg(mut m, mut c, node, if later.is_empty() { 0 } else { later[0] }), b: 0, c: loan(m, c, node) }
+}
+
+/// Index read `node` into `dst`; what it lent of is left to the caller to keep.
+fn read_index(mut m: Machine, mut c: Compiler, node: u64, dst: u64, later: Vec<u64>) -> Lent {
+    let index = m.code[node + 4].to_u64()
+    let all: Vec<u64> = [index]
+    for n in later { all.push(n) }
+    let o = lend_reg(mut m, mut c, m.code[node + 3].to_u64(), all)
+    let i = raw_reg(mut m, mut c, index, 0)
+    add(mut c, I_INDEX, dst, o.r, i, node)
+    o
+}
+
+fn read_field(mut m: Machine, mut c: Compiler, node: u64, dst: u64, later: Vec<u64>) -> Lent {
+    let o = lend_reg(mut m, mut c, m.code[node + 3].to_u64(), later)
+    add(mut c, I_FIELD, dst, o.r, m.code[node + 4].to_u64(), node)
+    o
+}
+
+fn keep(mut c: Compiler, dst: u64, o: Lent, node: u64) { if o.c != NO_KEEP { add(mut c, I_KEEP, dst, o.b, o.c, node) } }
+
+/// The arguments `ids` of a call of function `u` into the registers from `first` on. A `mut`
+/// list the function only reads from is lent: its edit token stays.
+fn run_args(mut m: Machine, mut c: Compiler, u: u64, ids: Vec<u64>, first: u64) {
+    for i in 0..ids.len() {
+        if own_local(m, c, ids[i]) is .Some(l) && l.placed && is_lent(c.names, u, i) {
+            let later: Vec<u64> = []
+            for j in i + 1..ids.len() { later.push(ids[j]) }
+            if stays(m, l, later) {
+                add(mut c, I_MOVE_CHECKED, first + i, l.reg, 0, ids[i])
+                continue
+            }
+        }
+        expr(mut m, mut c, ids[i], first + i, NO_CAP)
+    }
+}
+
+/// The expressions `ids` into the registers from `first` on.
+fn run_into(mut m: Machine, mut c: Compiler, ids: Vec<u64>, first: u64, cap: u64) {
+    for i in 0..ids.len() { expr(mut m, mut c, ids[i], first + i, cap) }
+}
+
+/// Compile the value of `node` into `dst`. Outside a capture position (`cap`) an `error`
+/// value fails instead.
+fn expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
+    let k = mark(c)
+    let a = node + 3
+    match m.code[node] {
+        N_CONST => {
+            let v = m.consts[m.code[a].to_u64()]
+            load_word(mut m, mut c, v, dst, node)
+        }
+        N_VAR => name(mut m, mut c, node, dst, cap)
+        N_TUPLE | N_LIST => items(mut m, mut c, node, dst)
+        N_BLOCK => {
+            let n = m.code[a].to_u64()
+            let valued = false
+            for i in 0..n {
+                let s = m.code[a + 1 + i].to_u64()
+                if i + 1 == n && m.code[s] == S_EXPR {
+                    expr(mut m, mut c, m.code[s + 3].to_u64(), dst, NO_CAP)
+                    valued = true
+                } else { statement(mut m, mut c, s) }
+            }
+            if !valued { load_word(mut m, mut c, UNIT, dst, node) }
+        }
+        N_LAMBDA => lambda(mut m, mut c, node, dst)
+        N_IF => {
+            let no: Vec<u64> = []
+            branch_on(mut m, mut c, m.code[a].to_u64(), false, node, mut no)
+            expr(mut m, mut c, m.code[a + 1].to_u64(), dst, NO_CAP)
+            let end = jump(mut c, node)
+            aim_all(mut c, no, here(c))
+            if m.code[a + 2] == 0 { load_word(mut m, mut c, UNIT, dst, node) } else { expr(mut m, mut c, m.code[a + 2].to_u64(), dst, NO_CAP) }
+            aim(mut c, end, here(c))
+        }
+        N_NEGATE => {
+            let r = operand_reg(mut m, mut c, m.code[a].to_u64(), 0)
+            add(mut c, I_NEGATE, dst, r, 0, node)
+        }
+        N_BINARY => binary_expr(mut m, mut c, node, dst)
+        N_FIT => {
+            let t = ir.FixedInt.all()[m.code[a].to_u64()]
+            expr(mut m, mut c, m.code[a + 1].to_u64(), dst, NO_CAP)
+            add(mut c, I_FIT, dst, dst, t.bits() | (if t.signed() { 128 } else { 0 }), node)
+        }
+        N_PROPAGATE => {
+            let r = operand_reg(mut m, mut c, m.code[a].to_u64(), 0)
+            add(mut c, I_UNWRAP, dst, r, 0, node)
+        }
+        N_FORWARD | N_ROW => {
+            let row = reg(mut c)
+            load_row(mut m, mut c, row, node)
+            let r = reg(mut c)
+            expr(mut m, mut c, m.code[a].to_u64(), r, NO_CAP)
+            add(mut c, if m.code[node] == N_ROW { I_ROW } else { I_FORWARD }, dst, r, row, node)
+        }
+        N_CALL => call(mut m, mut c, node, dst, cap, false)
+        N_CAPTURE => {
+            // An error inside gives `Err(error)` in `dst` and goes on after the block.
+            let start = here(c)
+            expr(mut m, mut c, m.code[a].to_u64(), dst, NO_CAP)
+            add_region(mut c, start, dst)
+        }
+        N_MATCH => match_expr(mut m, mut c, node, dst, false)
+        N_RECORD => {
+            let ids: Vec<u64> = []
+            for i in 0..m.code[a].to_u64() { ids.push(m.code[a + 2 + 2 * i].to_u64()) }
+            let first = regs(mut c, ids.len())
+            run_into(mut m, mut c, ids, first, NO_CAP)
+            add(mut c, I_RECORD, dst, first, 0, node)
+        }
+        N_FIELD => {
+            let o = read_field(mut m, mut c, node, dst, [])
+            keep(mut c, dst, o, node)
+        }
+        N_OPT_FIELD => {
+            let r = operand_reg(mut m, mut c, m.code[a].to_u64(), 0)
+            add(mut c, I_OPT_FIELD, dst, r, 0, node)
+        }
+        N_COALESCE => {
+            let r = reg(mut c)
+            expr(mut m, mut c, m.code[a].to_u64(), r, NO_CAP)
+            let j = put_ins(mut c, ins(I_COALESCE, dst, r, 0), node)
+            expr(mut m, mut c, m.code[a + 1].to_u64(), dst, NO_CAP)
+            aim(mut c, j, here(c))
+        }
+        N_ABSENT => {
+            let r = operand_reg(mut m, mut c, m.code[a].to_u64(), 0)
+            add(mut c, I_ABSENT, dst, r, 0, node)
+        }
+        N_COMPLETE => {
+            let r = reg(mut c)
+            expr(mut m, mut c, m.code[a].to_u64(), r, NO_CAP)
+            let wrap = m.code[a + 1].to_u64()
+            if m.code[a + 2] == 0 && wrap == WRAP_SOME { add(mut c, I_WRAP, dst, r, C_SOME, node) } else if m.code[a + 2] == 0 && wrap == WRAP_OK { add(mut c, I_WRAP, dst, r, C_OK, node) } else {
+                add(mut c, I_COMPLETE, dst, r, wrap | (m.code[a + 2].to_u64() << 3), node)
+            }
+        }
+        N_INDEX => {
+            let o = read_index(mut m, mut c, node, dst, [])
+            keep(mut c, dst, o, node)
+        }
+        N_INTERP => {
+            let ids: Vec<u64> = []
+            for i in 0..m.code[a].to_u64() { if m.code[a + 2 + 2 * i] == 1 { ids.push(m.code[a + 3 + 2 * i].to_u64()) } }
+            let first = regs(mut c, ids.len())
+            run_into(mut m, mut c, ids, first, NO_CAP)
+            add(mut c, I_TEXT, dst, first, 0, node)
+        }
+        N_LOOP => loop_expr(mut m, mut c, node, dst)
+        N_BREAK => leave_loop(mut m, mut c, node, true)
+        N_CONTINUE => leave_loop(mut m, mut c, node, false)
+        N_RETURN => return_expr(mut m, mut c, node)
+        N_MEMBER => member(mut m, mut c, node, dst)
+        N_WITH => with_expr(mut m, mut c, node, dst)
+        N_EVIDENCE => add(mut c, I_EVIDENCE, dst, 0, m.code[a].to_u64(), node)
+        N_INCOMING => add(mut c, I_INCOMING, dst, 0, 0, node)
+        _ => add(mut c, I_NO_ROW, 0, 0, 0, node)
+    }
+    restore(mut c, k)
+}
+
+fn add_region(mut c: Compiler, start: u64, dst: u64) {
+    let i = c.units.len() - 1
+    let end = c.units[i].code.len()
+    // The regions inside this one closed just before it.
+    let n = c.units[i].regions.len()
+    let j = n
+    while j > 0 && c.units[i].regions[j - 1].start >= start {
+        j -= 1
+        if c.units[i].regions[j].around == NO_REGION { c.units[i].regions[j].around = n }
+    }
+    c.units[i].regions.push(Region { start, end, dst, around: NO_REGION })
+}
+
+fn check(mut c: Compiler, r: u64, cap: u64, node: u64) { if cap != CAP { add(mut c, I_CHECK, r, cap, 0, node) } }
+
+fn name(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
+    let s = m.code[node + 3].to_u64()
+    if find(c, s) is .Some(f) {
+        let l = f.l
+        if l.may_err && cap == NO_CAP && f.up == 0 && !l.boxed && !l.placed { return add(mut c, I_MOVE_CHECKED, dst, l.reg, 0, node) }
+        load_local(mut m, mut c, f, dst, false, node)
+        if l.may_err { check(mut c, dst, cap, node) }
+        return
+    }
+    let v = global_value(m, s)
+    if v == HOLE { return add(mut c, I_UNKNOWN, 0, 0, s, node) }
+    load_word(mut m, mut c, v, dst, node)
+    if is_error(m, v) { check(mut c, dst, cap, node) }
+}
+
+fn items(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
+    let n = m.code[node + 3].to_u64()
+    let list = m.code[node] == N_LIST
+    if n == 0 && !list { return load_word(mut m, mut c, UNIT, dst, node) }
+    if n > LONG_LIST && list {
+        // Not in `dst` before it is finished: an item may read what `dst` holds.
+        let l = reg(mut c)
+        add(mut c, I_ITEMS, l, 0, n, node)
+        let r = reg(mut c)
+        for i in 0..n {
+            expr(mut m, mut c, m.code[node + 4 + i].to_u64(), r, NO_CAP)
+            add(mut c, I_SET_ITEM, l, r, i, node)
+        }
+        return add(mut c, I_MOVE, dst, l, 0, node)
+    }
+    let ids: Vec<u64> = []
+    for i in 0..n { ids.push(m.code[node + 4 + i].to_u64()) }
+    let first = regs(mut c, n)
+    run_into(mut m, mut c, ids, first, NO_CAP)
+    add(mut c, if list { I_LIST } else { I_TUPLE }, dst, first, n, node)
+}
+
+/// A closure over copies of the values its body uses, `mut` bindings by their boxes.
+fn lambda(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
+    let u = m.code[node + 3].to_u64()
+    let free = c.names.lambdas.lookup(u) ?? []
+    let captured: Vec<Local> = []
+    let sources: Vec<Found> = []
+    for s in free {
+        if find(c, s) is .Some(f) {
+            captured.push(f.l)
+            if f.l.known == HOLE { sources.push(f) }
+        }
+    }
+    if sources.is_empty() { load_word(mut m, mut c, imm(IMM_FN, u), dst, node) } else {
+        let first = regs(mut c, sources.len())
+        for i in 0..sources.len() {
+            let f = sources[i]
+            // A box is shared, not read.
+            load_local(mut m, mut c, Found { l: Local { boxed: false, placed: f.l.placed && !f.l.boxed, ..f.l }, ..f }, first + i, false, node)
+        }
+        add(mut c, I_CLOSURE, dst, first, u, node)
+    }
+    compile_function(mut m, mut c, u, captured, false)
+}
+
+// --- operators and conditions ---------------------------------------------------------------------------
+
+/// The register and the immediate form of an arithmetic operator, or 0.
+fn arith_ins(op: u64) -> (u64, u64) {
+    match op {
+        OP_ADD => (I_ADD, I_ADD_I)
+        OP_SUB => (I_SUB, I_SUB_I)
+        OP_MUL => (I_MUL, I_MUL_I)
+        OP_DIV => (I_DIV, I_DIV_I)
+        OP_REM => (I_REM, I_REM_I)
+        OP_LT => (I_LT, 0)
+        OP_LT_EQ => (I_LE, 0)
+        OP_GT => (I_GT, 0)
+        OP_GT_EQ => (I_GE, 0)
+        OP_EQ => (I_EQ, 0)
+        OP_NOT_EQ => (I_NE, 0)
+        _ => (I_BINARY, 0)
+    }
+}
+
+fn binary_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
+    let op = m.code[node + 3].to_u64()
+    let l = m.code[node + 4].to_u64()
+    let r = m.code[node + 5].to_u64()
+    if op <= OP_AND {
+        // The left operand decides, or the right one is the result.
+        let t = reg(mut c)
+        expr(mut m, mut c, l, t, NO_CAP)
+        let j = put_ins(mut c, ins(if op == OP_OR { I_IF } else { I_UNLESS }, t, 0, 0), node)
+        expr(mut m, mut c, r, t, NO_CAP)
+        add(mut c, I_BOOL, t, 0, 0, node)
+        aim(mut c, j, here(c))
+        return add(mut c, I_MOVE, dst, t, 0, node)
+    }
+    let x = raw_reg(mut m, mut c, l, r)
+    let forms = arith_ins(op)
+    let n = immediate(m, r, 24)
+    if forms.1 != 0 && n != HOLE { return add(mut c, forms.1, dst, x, small(n).to_u64(), node) }
+    let y = raw_reg(mut m, mut c, r, 0)
+    add(mut c, forms.0, dst, x, y, node)
+}
+
+/// The jump taken when `a op b` is `want`, for registers; its immediate form is 6 further.
+fn compare_jump(op: u64, want: bool) -> u64 {
+    match op {
+        OP_LT => if want { I_IF_LT } else { I_IF_GE }
+        OP_LT_EQ => if want { I_IF_LE } else { I_IF_GT }
+        OP_GT => if want { I_IF_GT } else { I_IF_LE }
+        OP_GT_EQ => if want { I_IF_GE } else { I_IF_LT }
+        OP_EQ => if want { I_IF_EQ } else { I_IF_NE }
+        OP_NOT_EQ => if want { I_IF_NE } else { I_IF_EQ }
+        _ => 0
+    }
+}
+
+/// Jump, adding to `jumps`, if the condition `node` of construct `at` is `want`; else go on.
+fn branch_on(mut m: Machine, mut c: Compiler, node: u64, want: bool, at_: u64, mut jumps: Vec<u64>) {
+    let k = mark(c)
+    if m.code[node] == N_BINARY {
+        let op = m.code[node + 3].to_u64()
+        let l = m.code[node + 4].to_u64()
+        let r = m.code[node + 5].to_u64()
+        if op <= OP_AND {
+            // `&&` decides false on its left operand, `||` true.
+            let decided = op == OP_OR
+            if decided == want {
+                branch_on(mut m, mut c, l, want, node, mut jumps)
+                branch_on(mut m, mut c, r, want, node, mut jumps)
+            } else {
+                let on: Vec<u64> = []
+                branch_on(mut m, mut c, l, decided, node, mut on)
+                branch_on(mut m, mut c, r, want, node, mut jumps)
+                aim_all(mut c, on, here(c))
+            }
+            return restore(mut c, k)
+        }
+        let j = compare_jump(op, want)
+        if j != 0 {
+            let x = raw_reg(mut m, mut c, l, r)
+            let n = immediate(m, r, 16)
+            if n != HOLE { jumps.push(put_ins(mut c, ins(j + 6, x, small(n).to_u64(), 0), node)) } else {
+                let y = raw_reg(mut m, mut c, r, 0)
+                jumps.push(put_ins(mut c, ins(j, x, y, 0), node))
+            }
+            return restore(mut c, k)
+        }
+    }
+    let r = operand_reg(mut m, mut c, node, 0)
+    jumps.push(put_ins(mut c, ins(if want { I_IF } else { I_UNLESS }, r, 0, 0), at_))
+    restore(mut c, k)
+}
+
+// --- statements --------------------------------------------------------------------------------------------
+
+/// Statement `s`, not in tail position. Its bindings stay.
+fn statement(mut m: Machine, mut c: Compiler, s: u64) {
+    let k = mark(c)
+    let e = m.code[s + 3].to_u64()
+    match m.code[s] {
+        S_LET => {
+            let x = m.code[s + 4].to_u64()
+            if x != NO_SYM {
+                let boxed = c.names.boxed.contains(s)
+                let placed = c.names.placed.contains(s)
+                let r = reg(mut c)
+                if placed && !boxed { let _ = reg(mut c) }
+                let next = top(c).next
+                if boxed {
+                    let t = reg(mut c)
+                    expr(mut m, mut c, e, t, NO_CAP)
+                    add(mut c, I_BOX, r, t, 0, s)
+                } else {
+                    expr(mut m, mut c, e, r, NO_CAP)
+                    if placed { add(mut c, I_INT, r + 1, 0, 0, s) }
+                }
+                free_to(mut c, next)
+                return add_local(mut c, Local { sym: x, reg: r, mutable: m.code[s + 5] == 1, boxed, placed, lent: false, may_err: may_err(m, e), known: HOLE })
+            }
+            effect(mut m, mut c, e)
+        }
+        S_EXPR => effect(mut m, mut c, e)
+        S_PATTERN => {
+            let r = reg(mut c)
+            expr(mut m, mut c, e, r, NO_CAP)
+            let missed: Vec<u64> = []
+            let p = m.code[s + 4].to_u64()
+            match_whole(mut m, mut c, p, r, s, mut missed)
+            return refuse_missed(mut c, missed, r, s)
+        }
+        S_ASSIGN => {
+            if target(mut m, mut c, s) is .Some(f) {
+                let direct = f.up == 0 && !f.l.boxed && (m.code[e] == N_CONST || m.code[e] == N_CALL || m.code[e] == N_FIT || (m.code[e] == N_BINARY && m.code[e + 3].to_u64() > OP_AND))
+                let r = if direct { f.l.reg } else { reg(mut c) }
+                expr(mut m, mut c, e, r, NO_CAP)
+                store(mut c, f, r, s)
+            }
+        }
+        _ => {
+            if target(mut m, mut c, s) is .Some(f) {
+                let n = place_operands(m, s)
+                let first = regs(mut c, n)
+                for i in 0..n { expr(mut m, mut c, place_operand(m, s, i), first + i, NO_CAP) }
+                let l = f.l
+                let one: u64 = if m.code[s + 5] == 1 && m.code[s + 6] == 1 { 4 } else { 0 }
+                if f.up == 0 { add(mut c, I_PLACE, l.reg, first, one | (if l.boxed { 1 } else { 0 }), s) } else if l.boxed {
+                    let r = reg(mut c)
+                    add(mut c, I_OUTER, r, frame_reg(c, f.up), l.reg, s)
+                    add(mut c, I_PLACE, r, first, one | 1, s)
+                } else { add(mut c, I_PLACE, frame_reg(c, f.up), first, 2 | (l.reg << 3), s) }
+            }
+        }
+    }
+    restore(mut c, k)
+}
+
+/// Go on when the pattern of `node` matched register `r`; its misses are defects.
+fn refuse_missed(mut c: Compiler, missed: Vec<u64>, r: u64, node: u64) {
+    if missed.is_empty() { return }
+    let over = jump(mut c, node)
+    aim_all(mut c, missed, here(c))
+    add(mut c, I_NO_MATCH, r, 0, 0, node)
+    aim(mut c, over, here(c))
+}
+
+/// The `mut` binding assignment or place statement `s` targets; a defect without one, raised
+/// before anything of the statement runs.
+fn target(mut m: Machine, mut c: Compiler, s: u64) -> Option<Found> {
+    let x = m.code[s + 4].to_u64()
+    if find(c, x) is .Some(f) {
+        if f.l.mutable { return .Some(f) }
+    } else if m.globals[x] == HOLE {
+        add(mut c, I_UNKNOWN, 0, 1, x, s)
+        return .None
+    }
+    add(mut c, I_IMMUTABLE, 0, 0, x, s)
+    .None
+}
+
+/// `node` for its effects only.
+fn effect(mut m: Machine, mut c: Compiler, node: u64) {
+    let k = mark(c)
+    match m.code[node] {
+        N_BLOCK => for i in 0..m.code[node + 3].to_u64() { statement(mut m, mut c, m.code[node + 4 + i].to_u64()) }
+        N_IF => {
+            let no: Vec<u64> = []
+            branch_on(mut m, mut c, m.code[node + 3].to_u64(), false, node, mut no)
+            effect(mut m, mut c, m.code[node + 4].to_u64())
+            let other = m.code[node + 5].to_u64()
+            if other == 0 || m.code[other] == N_CONST { aim_all(mut c, no, here(c)) } else {
+                let end = jump(mut c, node)
+                aim_all(mut c, no, here(c))
+                effect(mut m, mut c, other)
+                aim(mut c, end, here(c))
+            }
+        }
+        // A value nobody wants needs no completion.
+        N_COMPLETE if m.code[node + 5] == 0 => effect(mut m, mut c, m.code[node + 3].to_u64())
+        _ => {
+            let t = reg(mut c)
+            expr(mut m, mut c, node, t, NO_CAP)
+        }
+    }
+    restore(mut c, k)
+}
+
+// --- tail position --------------------------------------------------------------------------------------------
+
+fn give_back(mut m: Machine, mut c: Compiler, node: u64) {
+    let r = reg(mut c)
+    expr(mut m, mut c, node, r, NO_CAP)
+    add(mut c, if may_err(m, node) { I_RETURN_CHECKED } else { I_RETURN }, r, 0, 0, node)
+}
+
+fn return_unit(mut m: Machine, mut c: Compiler, node: u64) {
+    let r = reg(mut c)
+    load_word(mut m, mut c, UNIT, r, node)
+    add(mut c, I_RETURN, r, 0, 0, node)
+}
+
+/// Compile `node` in tail position: its value completes the unit.
+fn tail(mut m: Machine, mut c: Compiler, node: u64) {
+    let k = mark(c)
+    let a = node + 3
+    match m.code[node] {
+        N_BLOCK => {
+            let n = m.code[a].to_u64()
+            let done = false
+            for i in 0..n {
+                let s = m.code[a + 1 + i].to_u64()
+                if i + 1 == n && m.code[s] == S_EXPR {
+                    tail(mut m, mut c, m.code[s + 3].to_u64())
+                    done = true
+                } else { statement(mut m, mut c, s) }
+            }
+            if !done { return_unit(mut m, mut c, node) }
+        }
+        N_IF => {
+            let no: Vec<u64> = []
+            branch_on(mut m, mut c, m.code[a].to_u64(), false, node, mut no)
+            tail(mut m, mut c, m.code[a + 1].to_u64())
+            aim_all(mut c, no, here(c))
+            if m.code[a + 2] == 0 { return_unit(mut m, mut c, node) } else { tail(mut m, mut c, m.code[a + 2].to_u64()) }
+        }
+        N_MATCH => {
+            let r = reg(mut c)
+            match_expr(mut m, mut c, node, r, true)
+        }
+        N_COALESCE => {
+            let r = reg(mut c)
+            expr(mut m, mut c, m.code[a].to_u64(), r, NO_CAP)
+            let j = put_ins(mut c, ins(I_COALESCE, r, r, 0), node)
+            tail(mut m, mut c, m.code[a + 1].to_u64())
+            aim(mut c, j, here(c))
+            add(mut c, I_RETURN_CHECKED, r, 0, 0, node)
+        }
+        N_CALL => {
+            let r = reg(mut c)
+            call(mut m, mut c, node, r, NO_CAP, true)
+        }
+        N_RETURN => if top(c).inner { give_back(mut m, mut c, node) } else { return_expr(mut m, mut c, node) }
+        _ => give_back(mut m, mut c, node)
+    }
+    restore(mut c, k)
+}
+
+/// `return value`. In a `given` body it leaves the bodies around it first.
+fn return_expr(mut m: Machine, mut c: Compiler, node: u64) {
+    let v = m.code[node + 3].to_u64()
+    if !top(c).inner { return if v == 0 { return_unit(mut m, mut c, node) } else { tail(mut m, mut c, v) } }
+    let r = reg(mut c)
+    if v == 0 { load_word(mut m, mut c, UNIT, r, node) } else { expr(mut m, mut c, v, r, NO_CAP) }
+    add(mut c, I_LEAVE, r, top(c).depth, NO_LABEL, node)
+}
+
+// --- calls ----------------------------------------------------------------------------------------------------
+
+/// Whether a callee takes `error` values as data: `Err(e)` and `e caused_by cause`.
+fn takes_errors(callee: u64) -> bool { callee == imm(IMM_CTOR, C_ERR) || callee == imm(IMM_BUILTIN, B_CAUSED_BY) }
+
+/// The call `node`, its value into `dst`; in tail position it completes the unit.
+fn call(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64, last: bool) {
+    let callee = m.code[node + 3].to_u64()
+    let n = m.code[node + 4].to_u64()
+    let ids: Vec<u64> = []
+    for i in 0..n { if m.code[node + 6 + i] != 0 { ids.push(m.code[node + 6 + i].to_u64()) } }
+    let f = known(m, c, callee)
+    if ids.len() == n && f != HOLE && direct_call(mut m, mut c, node, ids, f, dst, cap, last) { return }
+    let first = regs(mut c, ids.len() + 1)
+    if f != HOLE { load_word(mut m, mut c, f, first, callee) } else { expr(mut m, mut c, callee, first, NO_CAP) }
+    if f != HOLE && is_error(m, f) { check(mut c, first, NO_CAP, callee) }
+    run_into(mut m, mut c, ids, first + 1, if f == HOLE { first } else if takes_errors(f) { CAP } else { NO_CAP })
+    if ids.len() < n { add(mut c, I_PARTIAL, dst, first, 0, node) } else if last { add(mut c, I_TAIL_VALUE, dst, first, n, node) } else {
+        add(mut c, if cap == NO_CAP { I_CALL_VALUE } else { I_CALL_VALUE_CAPTURE }, dst, first, n, node)
+        if cap != NO_CAP { check(mut c, dst, cap, node) }
+    }
+    if last { add(mut c, I_RETURN, dst, 0, 0, node) }
+}
+
+/// A call whose callee `f` is known at load. `false`: leave it to the general call.
+fn direct_call(mut m: Machine, mut c: Compiler, node: u64, ids: Vec<u64>, f: u64, dst: u64, cap: u64, last: bool) -> bool {
+    let n = ids.len()
+    let kind = (f >> 3) & 31
+    if f & 7 != TAG_IMM || arity_of(m, f) != n { return false }
+    if kind == IMM_FN {
+        let first = regs(mut c, n)
+        run_args(mut m, mut c, f >> 8, ids, first)
+        if last { add(mut c, I_TAIL, dst, first, f >> 8, node) } else {
+            add(mut c, if cap == NO_CAP { I_CALL } else { I_CALL_CAPTURE }, dst, first, f >> 8, node)
+            if cap != NO_CAP { check(mut c, dst, cap, node) }
+        }
+        return true
+    }
+    if kind == IMM_CTOR {
+        let first = regs(mut c, n)
+        run_into(mut m, mut c, ids, first, if takes_errors(f) { CAP } else { NO_CAP })
+        let family = m.ctors[f >> 8].family
+        add(mut c, if n == 1 && f >> 8 != C_ERR { I_WRAP } else { I_CONSTRUCT }, dst, first, f >> 8, node)
+        if family == FAM_ERROR { if cap == NO_CAP { add(mut c, I_FAIL, dst, 0, 0, node) } else { check(mut c, dst, cap, node) } }
+    } else if f == imm(IMM_BUILTIN, B_LIST_LENGTH) {
+        let o = lend_reg(mut m, mut c, ids[0], [])
+        add(mut c, I_LENGTH, dst, o.r, 0, node)
+    } else if f == imm(IMM_BUILTIN, B_LIST_GET) {
+        let o = lend_reg(mut m, mut c, ids[0], [ids[1]])
+        let i = raw_reg(mut m, mut c, ids[1], 0)
+        add(mut c, I_GET, dst, o.r, i, node)
+        keep(mut c, dst, o, node)
+    } else if kind == IMM_BUILTIN && (f >> 8) & 63 == B_FIXED {
+        let first = regs(mut c, n)
+        run_into(mut m, mut c, ids, first, NO_CAP)
+        add(mut c, I_FIXED, dst, first, f >> 8, node)
+    } else if kind == IMM_OP && f >> 8 & 1 == 0 {
+        let first = regs(mut c, n)
+        run_into(mut m, mut c, ids, first, NO_CAP)
+        request(mut m, mut c, node, f, n, first, dst, cap != NO_CAP)
+        if cap != NO_CAP { check(mut c, dst, cap, node) }
+    } else { return false }
+    if last { add(mut c, I_RETURN, dst, 0, 0, node) }
+    true
+}
+
+/// Perform the operation `f` with the arguments from `first` on.
+fn request(mut m: Machine, mut c: Compiler, node: u64, f: u64, n: u64, first: u64, dst: u64, capture: bool) {
+    let p = f >> 8
+    m.requests.push(RequestSite { effect: (p >> 17) & 0xFF_FFFF, op: (p >> 1) & 0xFFFF, args: n, capture })
+    add(mut c, I_PERFORM, dst, first, m.requests.len() - 1, node)
+}
+
+fn member(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
+    let v = known(m, c, node)
+    if v != HOLE { return load_word(mut m, mut c, v, dst, node) }
+    let r = operand_reg(mut m, mut c, m.code[node + 3].to_u64(), 0)
+    add(mut c, I_MEMBER, dst, r, 0, node)
+}
+
+/// `body given implementation`: the body is a unit of its own, run above the installation.
+fn with_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
+    let r = reg(mut c)
+    expr(mut m, mut c, m.code[node + 4].to_u64(), r, NO_CAP)
+    let u = new_unit(mut m, 0)
+    add(mut c, I_WITH, dst, r, u, node)
+    open_unit(mut c, u, true)
+    let alias = m.code[node + 5].to_u64()
+    if alias != NO_SYM { add_local(mut c, plain(alias, reg(mut c), false)) }
+    let params = top(c).next
+    tail(mut m, mut c, m.code[node + 3].to_u64())
+    close_unit(mut m, mut c, params, 0)
+}
+
+// --- match -----------------------------------------------------------------------------------------------------------
+
+/// `match`: the first arm whose pattern and guard hold gives the value, into `dst` or, in tail
+/// position, completing the unit.
+fn match_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, last: bool) {
+    // A name an arm binds may be the scrutinee's own register, so no arm may assign it.
+    let src = operand_reg(mut m, mut c, m.code[node + 3].to_u64(), node)
+    let ends: Vec<u64> = []
+    let open = true
+    for i in 0..m.code[node + 4].to_u64() {
+        if !open { break }
+        let k = mark(c)
+        let missed: Vec<u64> = []
+        match_whole(mut m, mut c, m.code[node + 5 + 3 * i].to_u64(), src, node, mut missed)
+        let guard = m.code[node + 6 + 3 * i].to_u64()
+        if guard != 0 { branch_on(mut m, mut c, guard, false, node, mut missed) }
+        let body = m.code[node + 7 + 3 * i].to_u64()
+        if last { tail(mut m, mut c, body) } else {
+            expr(mut m, mut c, body, dst, NO_CAP)
+            ends.push(jump(mut c, node))
+        }
+        restore(mut c, k)
+        open = !missed.is_empty()
+        aim_all(mut c, missed, here(c))
+    }
+    if open { add(mut c, I_NO_MATCH, src, 0, 0, node) }
+    aim_all(mut c, ends, here(c))
+}
+
+/// Match register `src` against pattern `p`, adding the jumps taken on a miss to `missed`,
+/// and bind its names. Their registers stay taken: a name can be bound to `src` itself.
+fn match_whole(mut m: Machine, mut c: Compiler, p: u64, src: u64, node: u64, mut missed: Vec<u64>) {
+    let op = m.code[p]
+    let a = p + 1
+    match op {
+        P_WILD => {}
+        P_BIND => bind_reg(mut c, m.code[a].to_u64(), src, node)
+        P_ALIAS => {
+            bind_reg(mut c, m.code[p + 2].to_u64(), src, node)
+            match_whole(mut m, mut c, m.code[a].to_u64(), src, node, mut missed)
+        }
+        P_LIT => {
+            let k = m.code[a].to_u64()
+            let v = m.consts[k]
+            let n = small(v)
+            if v & 7 == 0 && n >= -549755813888 && n < 549755813888 {
+                let _ = put_ins(mut c, I_IS_INT | (src << 8) | ((n << 24).to_u64()), node)
+            } else { add(mut c, I_IS_CONST, src, 0, k, node) }
+            missed.push(jump(mut c, node))
+        }
+        P_UNIT => {
+            add(mut c, I_IS_CONST, src, 0, constant(mut m, UNIT), node)
+            missed.push(jump(mut c, node))
+        }
+        P_TUPLE => {
+            let n = m.code[a].to_u64()
+            add(mut c, I_IS_TUPLE, src, 0, n, node)
+            missed.push(jump(mut c, node))
+            for i in 0..n { match_part(mut m, mut c, m.code[p + 2 + i].to_u64(), src, i, node, mut missed) }
+        }
+        P_CTOR => {
+            add(mut c, I_IS_CTOR, src, 0, m.code[a].to_u64(), node)
+            missed.push(jump(mut c, node))
+            for i in 0..m.code[p + 2].to_u64() { match_part(mut m, mut c, m.code[p + 3 + i].to_u64(), src, i, node, mut missed) }
+        }
+        P_OR => match_any(mut m, mut c, p, src, node, mut missed)
+        _ => {
+            add(mut c, I_IS_SHAPE, src, 0, p, node)
+            missed.push(jump(mut c, node))
+            if op == P_TAG { for i in 0..m.code[p + 2].to_u64() { match_part(mut m, mut c, m.code[p + 3 + i].to_u64(), src, i, node, mut missed) } }
+            // Word 0 of a request is its operation.
+            if op == P_REQUEST { for i in 0..m.code[p + 3].to_u64() { match_part(mut m, mut c, m.code[p + 4 + i].to_u64(), src, i + 1, node, mut missed) } }
+            if op == P_RECORD {
+                for i in 0..m.code[a].to_u64() {
+                    let sub = m.code[p + 4 + 2 * i].to_u64()
+                    if m.code[sub] == P_WILD { continue }
+                    let r = reg(mut c)
+                    add(mut c, I_FIELD, r, src, m.code[p + 3 + 2 * i].to_u64(), node)
+                    match_whole(mut m, mut c, sub, r, node, mut missed)
+                }
+                let rest = m.code[p + 2].to_u64()
+                if rest != NO_SYM {
+                    let r = reg(mut c)
+                    add(mut c, I_REST, r, src, p, node)
+                    bind_reg(mut c, rest, r, node)
+                }
+            }
+        }
+    }
+}
+
+/// Match word `i` of the object in register `src`.
+fn match_part(mut m: Machine, mut c: Compiler, p: u64, src: u64, i: u64, node: u64, mut missed: Vec<u64>) {
+    if m.code[p] == P_WILD { return }
+    let r = reg(mut c)
+    add(mut c, I_PART, r, src, i, node)
+    match_whole(mut m, mut c, p, r, node, mut missed)
+}
+
+/// Alternatives bind the same names, so each gets one register that all of them set.
+fn match_any(mut m: Machine, mut c: Compiler, p: u64, src: u64, node: u64, mut missed: Vec<u64>) {
+    let names: Vec<u64> = []
+    pattern_names(m, p, mut names)
+    let outer = c.fixed.len()
+    for s in names {
+        let r = reg(mut c)
+        c.fixed.push((s, r))
+    }
+    let n = m.code[p + 1].to_u64()
+    let done: Vec<u64> = []
+    for i in 0..n {
+        let other: Vec<u64> = []
+        match_whole(mut m, mut c, m.code[p + 2 + i].to_u64(), src, node, mut other)
+        if i + 1 == n { for j in other { missed.push(j) } } else {
+            done.push(jump(mut c, node))
+            aim_all(mut c, other, here(c))
+        }
+    }
+    aim_all(mut c, done, here(c))
+    let fixed = c.fixed.clone()
+    c.fixed.truncate(outer)
+    for i in outer..fixed.len() { bind_reg(mut c, fixed[i].0, fixed[i].1, node) }
+}
+
+fn bind_reg(mut c: Compiler, s: u64, r: u64, node: u64) {
+    let i = c.fixed.len()
+    while i > 0 {
+        i -= 1
+        if c.fixed[i].0 == s { return add(mut c, I_MOVE, c.fixed[i].1, r, 0, node) }
+    }
+    add_local(mut c, plain(s, r, true))
+}
+
+// --- loops -------------------------------------------------------------------------------------------------------------
+
+fn open_loop(mut c: Compiler, result: u64) {
+    let i = c.units.len() - 1
+    c.units[i].loops.push(LoopFrame { result, breaks: [], continues: [], break_label: NO_LABEL, continue_label: NO_LABEL })
+}
+
+/// The loop's `continue` goes on here.
+fn continue_here(mut c: Compiler) -> u64 {
+    let u = c.units.len() - 1
+    let l = c.units[u].loops.len() - 1
+    let at_ = here(c)
+    let jumps = std.mem.take(mut c.units[u].loops[l].continues)
+    aim_all(mut c, jumps, at_)
+    at_
+}
+
+/// The loop ends here: its normal exits give `()`, a `break` its value.
+fn close_loop(mut m: Machine, mut c: Compiler, exits: Vec<u64>, next: u64, dst: u64, node: u64) {
+    let u = c.units.len() - 1
+    let l = c.units[u].loops.len() - 1
+    let result = c.units[u].loops[l].result
+    if exits.len() > 0 {
+        aim_all(mut c, exits, here(c))
+        load_word(mut m, mut c, UNIT, result, node)
+    }
+    let breaks = std.mem.take(mut c.units[u].loops[l].breaks)
+    let end = here(c)
+    aim_all(mut c, breaks, end)
+    if c.units[u].loops[l].break_label != NO_LABEL { c.units[u].labels.push((c.units[u].loops[l].break_label, end)) }
+    if c.units[u].loops[l].continue_label != NO_LABEL { c.units[u].labels.push((c.units[u].loops[l].continue_label, next)) }
+    c.units[u].loops.truncate(l)
+    add(mut c, I_MOVE, dst, result, 0, node)
+}
+
+fn loop_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
+    let kind = m.code[node + 4].to_u64()
+    let body = m.code[node + 3].to_u64()
+    let result = reg(mut c)
+    let exits: Vec<u64> = []
+    let next: u64 = 0
+    if kind == LOOP_FOR { return for_expr(mut m, mut c, node, dst, result) }
+    if kind == LOOP_LOOP {
+        open_loop(mut c, result)
+        next = here(c)
+        effect(mut m, mut c, body)
+        let _ = continue_here(mut c)
+        add(mut c, I_JUMP, 0, 0, next, node)
+        return close_loop(mut m, mut c, exits, next, dst, node)
+    }
+    let cond = m.code[node + 5].to_u64()
+    if may_assign(m, cond) {
+        next = here(c)
+        branch_on(mut m, mut c, cond, false, node, mut exits)
+        open_loop(mut c, result)
+        effect(mut m, mut c, body)
+        let _ = continue_here(mut c)
+        add(mut c, I_JUMP, 0, 0, next, node)
+        return close_loop(mut m, mut c, exits, next, dst, node)
+    }
+    // The test is compiled twice, before the loop and at its end, to save a jump each time.
+    branch_on(mut m, mut c, cond, false, node, mut exits)
+    let start = here(c)
+    open_loop(mut c, result)
+    effect(mut m, mut c, body)
+    next = continue_here(mut c)
+    let back: Vec<u64> = []
+    branch_on(mut m, mut c, cond, true, node, mut back)
+    aim_all(mut c, back, start)
+    if exits.is_empty() { exits.push(jump(mut c, node)) }
+    close_loop(mut m, mut c, exits, next, dst, node)
+}
+
+fn for_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, result: u64) {
+    let source = reg(mut c)
+    expr(mut m, mut c, m.code[node + 5].to_u64(), source, NO_CAP)
+    let exits: Vec<u64> = []
+    let start = m.code[node + 7].to_u64()
+    let item: u64 = 0
+    let next: u64 = 0
+    if start == 0 {
+        let state = regs(mut c, 3)
+        add(mut c, I_FOR, state, source, 0, node)
+        item = reg(mut c)
+        next = here(c)
+        exits.push(put_ins(mut c, ins(I_NEXT, state, item, 0), node))
+        if loan(m, c, m.code[node + 5].to_u64()) == 3 { add(mut c, I_KEEP, item, 0, 3, node) }
+    } else {
+        // Items come from evidence: `start` and `next` see the source and the state by name.
+        add_local(mut c, plain(m.sym_source, source, false))
+        item = regs(mut c, 2)
+        expr(mut m, mut c, start, item + 1, NO_CAP)
+        add_local(mut c, plain(m.sym_state, item + 1, false))
+        next = here(c)
+        let answer = reg(mut c)
+        expr(mut m, mut c, m.code[node + 8].to_u64(), answer, NO_CAP)
+        exits.push(put_ins(mut c, ins(I_STEPPED, answer, item, 0), node))
+    }
+    open_loop(mut c, result)
+    let missed: Vec<u64> = []
+    match_whole(mut m, mut c, m.code[node + 6].to_u64(), item, node, mut missed)
+    refuse_missed(mut c, missed, item, node)
+    effect(mut m, mut c, m.code[node + 3].to_u64())
+    let _ = continue_here(mut c)
+    add(mut c, I_JUMP, 0, 0, next, node)
+    close_loop(mut m, mut c, exits, next, dst, node)
+}
+
+/// `break` and `continue`: a jump, or out of the `given` bodies between here and the loop.
+fn leave_loop(mut m: Machine, mut c: Compiler, node: u64, is_break: bool) {
+    let u = c.units.len() - 1
+    let up: u64 = 0
+    while c.units[u].loops.is_empty() {
+        // The checker accepts neither outside a loop.
+        if !c.units[u].inner { return add(mut c, I_NO_ROW, 0, 0, 0, node) }
+        u -= 1
+        up += 1
+    }
+    let l = c.units[u].loops.len() - 1
+    let result = c.units[u].loops[l].result
+    let v = if is_break { m.code[node + 3].to_u64() } else { 0 }
+    let r = if up == 0 { result } else { reg(mut c) }
+    if is_break { if v == 0 { load_word(mut m, mut c, UNIT, r, node) } else { expr(mut m, mut c, v, r, NO_CAP) } }
+    if up == 0 {
+        let j = jump(mut c, node)
+        if is_break { c.units[u].loops[l].breaks.push(j) } else { c.units[u].loops[l].continues.push(j) }
+        return
+    }
+    if is_break { add(mut c, I_SET_OUTER, r, frame_reg(c, up), result, node) }
+    let label = if is_break { c.units[u].loops[l].break_label } else { c.units[u].loops[l].continue_label }
+    if label == NO_LABEL {
+        label = m.labels.len()
+        m.labels.push(0)
+        if is_break { c.units[u].loops[l].break_label = label } else { c.units[u].loops[l].continue_label = label }
+    }
+    add(mut c, I_LEAVE, r, up, label, node)
+}

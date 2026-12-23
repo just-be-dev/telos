@@ -10,8 +10,8 @@ fn fixed_text(t: ir.FixedInt, op: ir.FixedOp, args: str) -> str {
         let w = int(mut m, a)
         m.args.push(w)
     }
-    let ok = try { apply_fixed(mut m, fixed_builtin(.Some(t), op), 0)?; true } catch { Trap {} => false }
-    if ok { return show_value(m, m.val) }
+    let v = try { apply_fixed(mut m, fixed_builtin(.Some(t), op), 0)? } catch { Trap {} => NOPE }
+    if v != NOPE { return show_value(m, v) }
     if m.defect is .Some(d) { d.code.clone() } else { "" }
 }
 
@@ -52,4 +52,33 @@ test "a word is held exactly within its type's limits" {
         }
     }
     assert !holds(m, .UInt8, UNIT)
+}
+
+test "the loop's functions of small words give what the general ones do" {
+    let m = Machine.new()
+    let some: Vec<i64> = [0, 1, -1, 2, 7, 8, 31, 32, 63, 64, -128, 127, 255, -32768, 65535, -2147483648, 2147483647, 4294967295, 1152921504606846975, -1152921504606846976]
+    let done: u64 = 0
+    for t in ir.FixedInt.all() {
+        for op in ir.FixedOp.all() {
+            let b = fixed_builtin(.Some(t), op)
+            for i in some {
+                for j in some {
+                    let x = int_word(mut m, i)
+                    let y = if op.arity() == 1 { int_word(mut m, 0) } else { int_word(mut m, j) }
+                    // The checker lets no other operands through, but a conversion takes any.
+                    if !op.converts() && !holds(m, t, x) { continue }
+                    let r = small_fixed(b, x, y)
+                    if r != NOPE {
+                        done += 1
+                        assert r == fixed_call(mut m, b, x, y)
+                    }
+                }
+            }
+            for i in some {
+                let w = int_word(mut m, i)
+                assert small_fits(w, t.bits(), t.signed()) == holds(m, t, w)
+            }
+        }
+    }
+    assert done > 10000
 }

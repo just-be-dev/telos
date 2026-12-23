@@ -1,0 +1,19 @@
+// FNV-1a and a xorshift step over fixed-width integers: the functions that wrap and move bits.
+// kind: stress
+// expect: 29254966
+fn step(hash: UInt32, byte: UInt8) -> UInt32 {
+    UInt32.wrapping_mul(UInt32.bit_xor(hash, UInt32.from(byte)), 16777619)
+}
+fn main() -> UInt32 {
+    mut hash: UInt32 = 2166136261
+    mut x: UInt32 = 1
+    mut i: Int32 = 0
+    while i < 200000 {
+        x = UInt32.bit_xor(x, UInt32.shift_left(x, 13))
+        x = UInt32.bit_xor(x, UInt32.shift_right(x, 17))
+        x = UInt32.bit_xor(x, UInt32.shift_left(x, 5))
+        hash = step(hash, UInt8.wrapping_from(x))
+        i = i + 1
+    }
+    hash
+}

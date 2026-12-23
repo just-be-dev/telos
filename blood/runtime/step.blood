@@ -1,0 +1,514 @@
+/// The instructions `fast` leaves to the machine, one at a time, whole.
+namespace rt
+
+/// Run the unit on top of the stack until something else has to happen.
+fn execute(mut m: Machine) fails { Trap } {
+    let limit = if m.gc_at < m.heap.len() { m.gc_at } else { m.heap.len() }
+    if m.grant > limit { limit = m.grant }
+    m.grant = 0
+    // `burst` has counted this transition already.
+    let p = Pace { fp: (m.k >> 3) + 3, hp: m.hp, limit, depth: m.depth, max_depth: m.limits.max_frames, fuel: m.fuel + 1, loans: raw(m.loans), val: 0, need: 0 }
+    let out = fast(mut m.heap, m.bc, m.units, m.consts, m.ctor_info, mut p)
+    m.hp = p.hp
+    m.depth = p.depth
+    m.fuel = if p.fuel == 0 { 0 } else { p.fuel - 1 }
+    if out == X_RETURN {
+        m.k = if p.fp == 0 { 0 } else { (p.fp << 3) | TAG_PTR }
+        return give(mut m, p.val)
+    }
+    m.k = ((p.fp - 3) << 3) | TAG_PTR
+    match out {
+        X_SLOW => step(mut m)?
+        X_HEAP => make_room(mut m, p.need)
+        X_DEPTH => fail frame_limit(mut m)
+        _ => {}
+    }
+}
+
+/// Let the next instruction use `need` words of the heap.
+fn make_room(mut m: Machine, need: u64) {
+    if m.hp + need > m.gc_at { collect(mut m) }
+    let end = m.hp + need
+    if end > m.heap.len() { grow_heap(mut m, end) }
+    m.grant = end
+}
+
+/// The heap index of register 0 of the unit on top of the stack.
+fn frame_base(m: Machine) -> u64 { (m.k >> 3) + 3 }
+
+/// Whether frame `f` is a unit's.
+fn is_unit(m: Machine, f: u64) -> bool { m.heap[f >> 3] & 254 == F_FUN }
+
+/// Push a frame of `kind` for unit `u` with its registers cleared; the index of the first.
+fn enter(mut m: Machine, u: u64, kind: u64, mode: u64) -> u64 {
+    let size = unit_regs(m, u)
+    let i = push(mut m, kind, mode, size + 1)
+    m.heap[i] = raw(unit_entry(m, u))
+    for j in 0..size { m.heap[i + 1 + j] = 0 }
+    m.mode = M_RUN
+    i + 1
+}
+
+/// The value `v` for the unit on top of the stack, which parked for it.
+fn deliver(mut m: Machine, v: u64) {
+    let base = frame_base(m)
+    let w = m.bc[(m.heap[base - 1] >> 3) - 1]
+    m.heap[base + ins_a(w)] = v
+    m.mode = M_RUN
+}
+
+/// The function on top of the stack returns `v`.
+fn complete(mut m: Machine, v: u64) {
+    let mode = m.heap[m.k >> 3] >> 40
+    pop(mut m)
+    if mode != MODE_CAPTURE && is_error(m, v) {
+        if mode == MODE_PROPAGATE { return fail_with(mut m, v) }
+        let e = err_value(mut m, v)
+        return give(mut m, e)
+    }
+    give(mut m, v)
+}
+
+/// The expected error `m.val` reached the unit on top of the stack: a `(...)` block it was in, or
+/// the function's end, takes it as `Err(error)`. `false`: it goes on, the frame removed.
+fn catch_error(mut m: Machine) -> bool {
+    let i = m.k >> 3
+    let pc = (m.heap[i + 2] >> 3) - 1
+    let r = region_at(m, pc)
+    if r != NO_REGION {
+        let e = err_value(mut m, m.val)
+        m.heap[i + 3 + m.regions[r].dst] = e
+        m.heap[i + 2] = raw(m.regions[r].end)
+        m.mode = M_RUN
+        return true
+    }
+    let boundary = m.heap[i] & 255 == F_FUN
+    pop(mut m)
+    if boundary {
+        let e = err_value(mut m, m.val)
+        give(mut m, e)
+    }
+    boundary
+}
+
+/// The innermost region that instruction `pc` is in, or `NO_REGION`. Regions are in the order of
+/// their ends, so of those that end after `pc` the first is in it or in one around it.
+fn region_at(m: Machine, pc: u64) -> u64 {
+    let low: u64 = 0
+    let high = m.regions.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if m.regions[mid].end > pc { high = mid } else { low = mid + 1 }
+    }
+    if low == m.regions.len() { return NO_REGION }
+    while low != NO_REGION && m.regions[low].start > pc { low = m.regions[low].around }
+    low
+}
+
+/// `m.args` = the `n` registers from heap index `from`.
+fn take_args(mut m: Machine, from: u64, n: u64) {
+    m.args.clear()
+    for i in 0..n { m.args.push(m.heap[from + i]) }
+}
+
+/// Fail with `v` if it is an `error` value: reading it here is what evaluates it.
+fn fails_as(mut m: Machine, v: u64) -> bool {
+    let e = is_error(m, v)
+    if e { fail_with(mut m, v) }
+    e
+}
+
+fn frame_limit(mut m: Machine) -> Trap {
+    trap(mut m, "frame-limit", "Recursion too deep: the run exceeded its limit of ${m.limits.max_frames} frames", 0)
+}
+
+fn step(mut m: Machine) fails { Trap } {
+    let fp = frame_base(m)
+    let pc = m.heap[fp - 1] >> 3
+    let w = m.bc[pc]
+    let node = m.bc_node[pc].to_u64()
+    m.heap[fp - 1] = raw(pc + 1)
+    let op = ins_op(w)
+    let a = fp + ins_a(w)
+    let b = fp + ins_b(w)
+    let c = ins_c(w)
+    if op >= I_ADD && op <= I_NE {
+        let x = m.heap[b]
+        let y = if op >= I_ADD_I && op <= I_REM_I { imm_c(w) } else { m.heap[fp + c] }
+        if fails_as(mut m, x) || fails_as(mut m, y) { return }
+        m.heap[a] = binary(mut m, m.code[node + 3].to_u64(), x, y, node)?
+        return
+    }
+    if op >= I_IF_LT && op <= I_IF_NE_I {
+        let x = m.heap[a]
+        let y = if op >= I_IF_LT_I { imm_b(w) } else { m.heap[b] }
+        if fails_as(mut m, x) || fails_as(mut m, y) { return }
+        let operator = m.code[node + 3].to_u64()
+        let want = compare_jump(operator, true) == (if op >= I_IF_LT_I { op - 6 } else { op })
+        if (binary(mut m, operator, x, y, node)? == TRUE) == want { m.heap[fp - 1] = raw(c) }
+        return
+    }
+    match op {
+        I_CHECK => {
+            let cap = ins_b(w)
+            if cap == NO_CAP || !takes_errors(m.heap[fp + cap]) { let _ = fails_as(mut m, m.heap[a]) }
+        }
+        I_MOVE_CHECKED => fail_with(mut m, m.heap[b])
+        I_KEEP => m.loans = m.tokens
+        I_FAIL => fail_with(mut m, m.heap[a])
+        I_BINARY => {
+            let x = m.heap[b]
+            let y = m.heap[fp + c]
+            if fails_as(mut m, x) || fails_as(mut m, y) { return }
+            m.heap[a] = binary(mut m, m.code[node + 3].to_u64(), x, y, node)?
+        }
+        I_FIT => {
+            check_fit(mut m, node, m.heap[b])?
+            m.heap[a] = m.heap[b]
+        }
+        I_FIXED => {
+            take_args(mut m, b, builtin_arity(c))
+            m.heap[a] = apply_fixed(mut m, c, node)?
+        }
+        I_NEGATE => {
+            let v = m.heap[b]
+            if is_int(v) { m.heap[a] = int_neg(mut m, v) } else if is_obj(m, v, O_FLOAT) { m.heap[a] = float_new(mut m, -float_of(m, v)) } else {
+                fail trap(mut m, "type-mismatch", "Cannot negate ${show_value(m, v)}", node)
+            }
+        }
+        I_IF | I_UNLESS => fail not_bool(mut m, m.heap[a], node)
+        I_BOOL => fail trap(mut m, "type-mismatch", "${op_text(m.code[node + 3].to_u64())} expects Bool operands", node)
+        I_COALESCE => {
+            let v = m.heap[b]
+            if !is_option(m, v) { fail option_expected(mut m, "??", v, node) }
+            fail internal(mut m, "an option was not coalesced")
+        }
+        I_NEXT => {
+            let end = if m.heap[a + 2] == TRUE { next_scalar(mut m, a, b) } else { next_count(mut m, a, b) }
+            if end { m.heap[fp - 1] = raw(c) }
+        }
+        I_STEPPED => if !stepped(mut m, m.heap[a], b, node)? { m.heap[fp - 1] = raw(c) }
+        I_CONSTRUCT => {
+            take_args(mut m, b, m.ctors[c].arity.to_u64())
+            m.heap[a] = construct(mut m, c, node)?
+        }
+        I_RECORD => {
+            take_args(mut m, b, m.code[node + 3].to_u64())
+            m.heap[a] = build_record(mut m, node)?
+        }
+        I_TEXT => m.heap[a] = build_text(mut m, node, b)
+        I_FIELD => if !fails_as(mut m, m.heap[b]) { field_read(mut m, node, m.heap[b], a)? }
+        I_OPT_FIELD => m.heap[a] = optional_field(mut m, node, m.heap[b])?
+        I_INDEX => {
+            let list = m.heap[b]
+            let i = m.heap[fp + c]
+            if fails_as(mut m, list) || fails_as(mut m, i) { return }
+            m.heap[a] = list_read(mut m, list, i, node)?
+        }
+        I_LENGTH | I_GET => {
+            if fails_as(mut m, m.heap[b]) || (op == I_GET && fails_as(mut m, m.heap[fp + c])) { return }
+            take_args(mut m, b, 1)
+            if op == I_GET { m.args.push(m.heap[fp + c]) }
+            apply(mut m, imm(IMM_BUILTIN, if op == I_GET { B_LIST_GET } else { B_LIST_LENGTH }), node, false)?
+        }
+        I_ITEMS => {
+            let l = list_new(mut m, c)
+            for i in 0..c { m.heap[(l >> 3) + 2 + i] = UNIT }
+            m.heap[a] = l
+        }
+        I_SET_ITEM => m.heap[(m.heap[a] >> 3) + 2 + c] = m.heap[b]
+        I_PARTIAL => m.heap[a] = build_partial(mut m, node, b)?
+        I_PLACE => {
+            let slot = a
+            let token = a + 1
+            if c & 3 == 1 {
+                slot = (m.heap[a] >> 3) + 1
+                token = slot + 1
+            } else if c & 3 == 2 {
+                slot = (m.heap[a] >> 3) + 3 + (c >> 3)
+                token = slot + 1
+            }
+            take_args(mut m, b, place_operands(m, node))
+            commit_place(mut m, node, slot, token)?
+        }
+        I_COMPLETE => {
+            let v = m.heap[b]
+            if c >> 3 == 0 { m.heap[a] = wrap_value(mut m, c, v) } else {
+                if !is_obj(m, v, O_TUPLE) || size_of_obj(m, v) != 2 {
+                    fail trap(mut m, "type-mismatch", "A transition must return (next state, reply), got ${show_value(m, v)}", node)
+                }
+                let reply = wrap_value(mut m, c & 7, at(m, v, 1))
+                m.heap[a] = pair(mut m, at(m, v, 0), reply)
+            }
+        }
+        I_ROW => m.heap[a] = wrap_value(mut m, m.heap[fp + c] >> 3, m.heap[b])
+        I_FORWARD => forward(mut m, m.heap[fp + c] >> 3, m.heap[b], a, node)?
+        I_UNWRAP => {
+            let v = m.heap[b]
+            if ctor_of(m, v) == C_ERR { return fail_with(mut m, at(m, v, 0)) }
+            fail trap(mut m, "propagate-non-result", "! expects a Result, got ${show_value(m, v)}", node)
+        }
+        I_ABSENT => {
+            let v = m.heap[b]
+            if !is_option(m, v) { fail option_expected(mut m, "?", v, node) }
+            if v == NONE {
+                let r = wrap_value(mut m, m.code[node + 4].to_u64(), NONE)
+                transfer(mut m, TR_RETURN, r, 0)
+            } else { m.heap[a] = at(m, v, 0) }
+        }
+        I_FOR => start_for(mut m, m.heap[b], a, node)?
+        I_CALL_VALUE | I_CALL_VALUE_CAPTURE => {
+            take_args(mut m, b + 1, c)
+            apply(mut m, m.heap[b], node, op == I_CALL_VALUE_CAPTURE)?
+        }
+        I_TAIL => {
+            take_args(mut m, b, m.units[2 * c + 1] >> 32)
+            replace_frame(mut m, c, 0)
+        }
+        I_TAIL_VALUE => {
+            take_args(mut m, b + 1, c)
+            tail_apply(mut m, m.heap[b], node)?
+        }
+        I_RETURN | I_RETURN_CHECKED => if m.heap[fp - 3] & 255 == F_FUN { complete(mut m, m.heap[a]) } else {
+            let v = m.heap[a]
+            pop(mut m)
+            give(mut m, v)
+        }
+        I_PERFORM => {
+            let r = m.requests[c]
+            take_args(mut m, b, r.args)
+            dispatch(mut m, r.effect, r.op, 0, node, r.capture, NO_SYM)?
+        }
+        I_MEMBER => select_member(mut m, m.heap[b], m.code[node + 4].to_u64(), m.code[node + 5] == 1, node)?
+        I_WITH => install(mut m, node, c, m.heap[b])?
+        I_LEAVE => {
+            if c == NO_LABEL { return transfer(mut m, TR_RETURN, m.heap[a], 0) }
+            leave_bodies(mut m, ins_b(w))
+            m.heap[frame_base(m) - 1] = raw(m.labels[c])
+        }
+        I_INSTALLED => installed(mut m, m.heap[a], if c == 1 { m.heap[b] } else { UNIT }, node)?
+        I_INCOMING => {
+            let v = capture_evidence(m, m.code[node + 4].to_u64())
+            m.heap[a] = if v == HOLE { imm(IMM_EFFECT, m.code[node + 3].to_u64()) } else { v }
+        }
+        I_EVIDENCE => {
+            let v = capture_evidence(m, c)
+            m.heap[a] = if v == HOLE { UNIT } else { v }
+        }
+        // The clause's frame is just below its unit's.
+        I_CLAUSE => set_field(mut m, at(m, m.k, 0), 7, raw(c))
+        I_RESUMPTION => resumption(mut m, a, c == 1)?
+        I_IS_CONST => if values_equal(mut m, m.consts[c], m.heap[a]) { m.heap[fp - 1] = raw(pc + 2) }
+        I_IS_SHAPE => if has_shape(mut m, c, m.heap[a]) { m.heap[fp - 1] = raw(pc + 2) }
+        I_REST => m.heap[a] = rest_of(mut m, c, m.heap[b])
+        I_NO_MATCH => fail no_match(mut m, m.heap[a], node)
+        I_NO_CLAUSE => fail no_clause(mut m, c)
+        I_NO_COMPLETION => {
+            let text = show_value(m, m.heap[a])
+            fail trap_at(mut m, "no-clause", "The completion clause of impl ${m.syms[m.defs[c].name]} does not match $text", m.defs[c].done_at)
+        }
+        I_UNKNOWN => fail trap(mut m, "unknown-name", "Unknown ${if ins_b(w) == 1 { "variable" } else { "name" }} ${m.syms[c]}", node)
+        I_IMMUTABLE => fail trap(mut m, "immutable-assign", "Cannot assign to immutable binding ${m.syms[c]}", node)
+        I_NO_ROW => fail internal(mut m, "no row evidence at node $node")
+        _ => fail internal(mut m, "an unknown instruction $op")
+    }
+}
+
+/// The value tested by an `if`, a `while`, a guard, `&&` or `||` is no Bool.
+fn not_bool(mut m: Machine, v: u64, node: u64) -> Trap {
+    let op = m.code[node]
+    if op == N_BINARY { return trap(mut m, "type-mismatch", "${op_text(m.code[node + 3].to_u64())} expects Bool operands", node) }
+    let what: str = if op == N_LOOP { "while condition must be a Bool" } else if op == N_MATCH { "A guard must be a Bool" } else { "conditional predicate must be a Bool" }
+    trap(mut m, "type-mismatch", "$what, got ${show_value(m, v)}", node)
+}
+
+/// No pattern of `node` takes `v`: a `match`, a `for`, or a `let` statement.
+fn no_match(mut m: Machine, v: u64, node: u64) -> Trap {
+    let text = show_value(m, v)
+    let op = m.code[node]
+    let what: str = if op == N_MATCH { "no match arm covers $text" } else if op == N_LOOP { "the for pattern does not match $text" } else { "the let pattern does not match $text" }
+    trap(mut m, "non-exhaustive", "Defect: $what", node)
+}
+
+/// The string of interpolation `node`, its expressions in the registers from `from` on.
+fn build_text(mut m: Machine, node: u64, from: u64) -> u64 {
+    let out: str = ""
+    let next = from
+    for i in 0..m.code[node + 3].to_u64() {
+        if m.code[node + 5 + 2 * i] == 0 { display(m, mut out, m.consts[m.code[node + 6 + 2 * i].to_u64()]) } else {
+            display(m, mut out, m.heap[next])
+            next += 1
+        }
+    }
+    str_new(mut m, move out)
+}
+
+/// Partial call `node`: the callee, then the arguments that are present, from `from` on.
+fn build_partial(mut m: Machine, node: u64, from: u64) -> u64 fails { Trap } {
+    let callee = m.heap[from]
+    let n = m.code[node + 4].to_u64()
+    if arity_of(m, callee) != n { fail trap(mut m, "arity-mismatch", "Invalid partial application: account for every parameter", node) }
+    let p = alloc(mut m, O_PARTIAL, n + 2, 0)
+    let i = (p >> 3) + 1
+    let next = from + 1
+    let holes: u64 = 0
+    m.heap[i] = callee
+    for j in 0..n {
+        if m.code[node + 6 + j] == 0 {
+            m.heap[i + 2 + j] = HOLE
+            holes += 1
+        } else {
+            m.heap[i + 2 + j] = m.heap[next]
+            next += 1
+        }
+    }
+    m.heap[i + 1] = raw(holes)
+    p
+}
+
+/// `*` on `v0` under the row projection `wrap` (§5.8.2): the payload into register `a`, or
+/// a failure or absence returned unchanged from the function.
+fn forward(mut m: Machine, wrap: u64, v0: u64, a: u64, node: u64) fails { Trap } {
+    let v = v0
+    let c = ctor_of(m, v)
+    if wrap == WRAP_NONE {
+        m.heap[a] = v
+        return
+    }
+    if wrap == WRAP_OK || wrap == WRAP_OK_SOME {
+        if c == C_ERR { return transfer(mut m, TR_RETURN, v, 0) }
+        if c == C_OK {
+            let inner = at(m, v, 0)
+            let d = ctor_of(m, inner)
+            if wrap == WRAP_OK || d == C_SOME {
+                m.heap[a] = if wrap == WRAP_OK { inner } else { at(m, inner, 0) }
+                return
+            }
+            if d == C_NONE { return transfer(mut m, TR_RETURN, v, 0) }
+            v = inner
+        }
+    } else if wrap == WRAP_SOME {
+        if c == C_NONE { return transfer(mut m, TR_RETURN, v, 0) }
+        if c == C_SOME {
+            m.heap[a] = at(m, v, 0)
+            return
+        }
+    }
+    fail trap(mut m, "propagate-non-result", "* expects the shape of its row, got ${show_value(m, v)}", node)
+}
+
+// --- calls --------------------------------------------------------------------------------------------
+
+/// How many arguments a callable takes, or `NO_ARITY`.
+const NO_ARITY: u64 = 0xFFFF_FFFF
+fn arity_of(m: Machine, f: u64) -> u64 {
+    if f & 7 == TAG_IMM {
+        let s = (f >> 3) & 31
+        let p = f >> 8
+        if s == IMM_FN { return m.code[fun_of(m, p)].to_u64() }
+        if s == IMM_CTOR { return m.ctors[p].arity.to_u64() }
+        if s == IMM_BUILTIN { return builtin_arity(p) }
+        if s == IMM_HANDLER { return m.defs[p].params.len() }
+        if s == IMM_OP { return m.effects[(p >> 17) & 0xFF_FFFF].ops[(p >> 1) & 0xFFFF].arity }
+        return NO_ARITY
+    }
+    if f & 7 != TAG_PTR { return NO_ARITY }
+    let k = kind_of(m, f)
+    if k == O_CLOSURE { return m.code[fun_of(m, aux_of(m, f))].to_u64() }
+    if k == O_PARTIAL { return at(m, f, 1) >> 3 }
+    if k == O_OPREF { return m.effects[aux_of(m, f)].ops[at(m, f, 0) >> 3].arity }
+    if k == O_RESUME { 1 } else { NO_ARITY }
+}
+
+/// The callee behind partial applications, its arguments in `m.args`.
+fn unfold_partial(mut m: Machine, callee: u64, site: u64) -> u64 fails { Trap } {
+    let f = callee
+    while is_obj(m, f, O_PARTIAL) {
+        let holes = at(m, f, 1) >> 3
+        if m.args.len() != holes { fail trap(mut m, "arity-mismatch", "partial expects $holes argument(s), got ${m.args.len()}", site) }
+        let rest = m.args.clone()
+        let next: u64 = 0
+        m.args.clear()
+        for i in 2..size_of_obj(m, f) {
+            let v = at(m, f, i)
+            if v == HOLE {
+                v = rest[next]
+                next += 1
+            }
+            m.args.push(v)
+        }
+        f = at(m, f, 0)
+    }
+    f
+}
+
+/// The unit of a function value, or `NO_ARITY`.
+fn unit_of(m: Machine, f: u64) -> u64 { if is_imm(f, IMM_FN) { f >> 8 } else if is_obj(m, f, O_CLOSURE) { aux_of(m, f) } else { NO_ARITY } }
+
+/// Call `callee` with the values in `m.args`. `site` is the call node, 0 for none.
+pub fn apply(mut m: Machine, callee: u64, site: u64, capture: bool) fails { Trap } {
+    let f = unfold_partial(mut m, callee, site)?
+    let u = unit_of(m, f)
+    if u != NO_ARITY {
+        check_arity(mut m, u, site)?
+        let r = enter(mut m, u, F_FUN, if capture { MODE_CAPTURE } else { MODE_PROPAGATE })
+        return fill_frame(mut m, r, f)
+    }
+    if is_imm(f, IMM_CTOR) {
+        let v = construct(mut m, f >> 8, site)?
+        return give_checked(mut m, v, capture)
+    }
+    if is_imm(f, IMM_BUILTIN) { return apply_builtin(mut m, f, site, capture)? }
+    if apply_handler(mut m, f, site, capture)? { return }
+    fail trap(mut m, "not-callable", "${show_value(m, f)} is not callable", site)
+}
+
+/// `m.args` and the captured values of closure `f` into the registers from `r` on.
+fn fill_frame(mut m: Machine, r: u64, f: u64) {
+    let n = m.args.len()
+    for i in 0..n { m.heap[r + i] = m.args[i] }
+    if is_ptr(f) { for i in 0..size_of_obj(m, f) { m.heap[r + n + i] = at(m, f, i) } }
+}
+
+fn check_arity(mut m: Machine, u: u64, site: u64) fails { Trap } {
+    let fun = fun_of(m, u)
+    let n = m.code[fun].to_u64()
+    if m.args.len() == n { return }
+    let name = m.code[fun + FN_NAME].to_u64()
+    let what: str = if name == NO_SYM { "closure" } else { m.syms[name].clone() }
+    fail trap(mut m, "arity-mismatch", "$what expects $n argument(s), got ${m.args.len()}", site)
+}
+
+/// Call function `u` (of closure `f`, or 0) in place of the unit on top of the stack.
+fn replace_frame(mut m: Machine, u: u64, f: u64) {
+    let mode = if m.heap[m.k >> 3] & 255 == F_FUN { MODE_FORWARD } else { MODE_PROPAGATE }
+    pop(mut m)
+    let r = enter(mut m, u, F_FUN, mode)
+    fill_frame(mut m, r, f)
+}
+
+/// A call in tail position. A function replaces the calling frame. For anything else a
+/// clause or `given` body ends first, so that a clause ending in `resume(v)` leaves nothing behind;
+/// a function stays, to complete with what the call gives.
+fn tail_apply(mut m: Machine, callee: u64, site: u64) fails { Trap } {
+    let f = unfold_partial(mut m, callee, site)?
+    let u = unit_of(m, f)
+    if u != NO_ARITY {
+        check_arity(mut m, u, site)?
+        return replace_frame(mut m, u, f)
+    }
+    if m.heap[m.k >> 3] & 255 == F_BODY { pop(mut m) }
+    apply(mut m, f, site, false)?
+}
+
+/// Constructor `c` of the values in `m.args`.
+fn construct(mut m: Machine, c: u64, site: u64) -> u64 fails { Trap } {
+    let n = m.args.len()
+    let d = m.ctors[c]
+    if n != d.arity { fail trap(mut m, "arity-mismatch", "${m.syms[d.tag.to_u64()]} expects ${d.arity} field(s), got $n", site) }
+    if c == C_ERR && !is_error(m, m.args[0]) { fail trap(mut m, "err-operand", "Err expects a declared error", site) }
+    if n == 0 { return imm(IMM_VAR0, c) }
+    let v = alloc(mut m, O_VARIANT, n, c)
+    for j in 0..n { m.heap[(v >> 3) + 1 + j] = m.args[j] }
+    v
+}

@@ -32,7 +32,7 @@ test "integers promote and demote at the edge of a word" {
     let h = int(mut m, "-1073741824")
     let square = int_mul(mut m, h, h)
     assert(int_show(m, square) == "1152921504606846976" && !is_small(square))
-    assert(small_binary(OP_MUL, h, h) == NOPE)
+    assert(!small_mul(h, h).1)
 }
 
 test "floats print as Rust's Debug" {

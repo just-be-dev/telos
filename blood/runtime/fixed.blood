@@ -10,6 +10,9 @@ namespace rt
 /// The type part of a `B_FIXED` for `Int`, which has only `from`.
 const NO_WIDTH: u64 = 8
 
+/// No result: no word of a value.
+const NOPE: u64 = 322
+
 /// The builtin of function `op` of `t` (`.None`: of `Int`).
 pub fn fixed_builtin(t: Option<ir.FixedInt>, op: ir.FixedOp) -> u64 {
     let ty = if t is .Some(f) { f.index() } else { NO_WIDTH }
@@ -70,11 +73,10 @@ fn overflow(mut m: Machine, t: ir.FixedInt, v: u64, node: u64) -> Trap {
     trap(mut m, "integer-overflow", "The result $shown does not fit ${t.name()}, which holds ${t.min()} to ${t.max()}", node)
 }
 
-/// The exact result `v` of the operator at `node`, a `N_FIT`, if its type holds it.
-fn fit(mut m: Machine, node: u64, v: u64) fails { Trap } {
+/// Whether an operator's exact result `v` fits the type of its `N_FIT`, `node`.
+fn check_fit(mut m: Machine, node: u64, v: u64) fails { Trap } {
     let t = ir.FixedInt.all()[m.code[node + 3].to_u64()]
     if !holds(m, t, v) { fail overflow(mut m, t, v, node) }
-    give(mut m, v)
 }
 
 /// Apply the builtin `b`, a `B_FIXED`, to the integers `x` and `y` (0 when it takes one).
@@ -126,7 +128,7 @@ fn fixed_call(mut m: Machine, b: u64, x: u64, y: u64) -> u64 {
 fn held(mut m: Machine, t: ir.FixedInt, v: u64) -> u64 { if holds(m, t, v) { some_value(mut m, v) } else { NONE } }
 
 /// The function `b` on `m.args`.
-fn apply_fixed(mut m: Machine, b: u64, site: u64) fails { Trap } {
+fn apply_fixed(mut m: Machine, b: u64, site: u64) -> u64 fails { Trap } {
     let owner = if fixed_type(b) is .Some(t) { t.name() } else { "Int" }
     let what = fixed_op(b).name()
     for i in 0..m.args.len() {
@@ -135,20 +137,8 @@ fn apply_fixed(mut m: Machine, b: u64, site: u64) fails { Trap } {
     }
     let y: u64 = if m.args.len() > 1 { m.args[1] } else { 0 }
     let r = fixed_call(mut m, b, m.args[0], y)
-    if r != NOPE { return give(mut m, r) }
+    if r != NOPE { return r }
     let .Some(t) = fixed_type(b) else { fail internal(mut m, "Int.$what has no result") }
     if m.args.len() == 1 { fail overflow(mut m, t, m.args[0], site) }
     fail trap(mut m, "invalid-shift", "$owner.$what by ${int_show(m, y)}: a count is 0 to ${t.bits() - 1}", site)
-}
-
-/// `quick` for a call of an integer function whose arguments are simple.
-fn quick_fixed(mut m: Machine, node: u64, env: u64, d: u64) -> u64 {
-    let x = quick(mut m, m.code[node + 6].to_u64(), env, false, d)
-    if x == NOPE || !is_int(x) { return NOPE }
-    let y: u64 = 0
-    if m.code[node + 4] == 2 {
-        y = quick(mut m, m.code[node + 7].to_u64(), env, false, d)
-        if y == NOPE || !is_int(y) { return NOPE }
-    }
-    fixed_call(mut m, m.consts[arg(m, m.code[node + 3].to_u64(), 0)] >> 8, x, y)
 }
