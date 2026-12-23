@@ -94,11 +94,12 @@ pub fn Linked.for_reader(l: Linked, d: core.Diagnostic) -> core.Diagnostic {
     let at: Option<u32> = if d.span is .Some(s) { .Some(s.start) } else { .None }
     let out = d.clone()
     out.message = l.source_names(d.message, at)
-    out.related = [core.Related { span: r.span, message: l.source_names(r.message, at) } for r in d.related]
+    let a = d.advice()
+    a.related = [core.Related { span: r.span, message: l.source_names(r.message, at) } for r in a.related]
     let here: u64 = 0
     if at is .Some(o) { if l.sources.locate(o) is .Some(place) { here = place.file } }
-    out.help = []
-    for h in d.help {
+    let help: Vec<core.Help> = []
+    for h in a.help {
         let hidden: Vec<str> = []
         let message = l.pasteable(h.message, here, mut hidden)
         if h.guess && (!hidden.is_empty() || l.belongs_to_entry(h, here)) { continue }
@@ -109,8 +110,10 @@ pub fn Linked.for_reader(l: Linked, d: core.Diagnostic) -> core.Diagnostic {
         } } }
         let ignored: Vec<str> = []
         let edit: Option<core.Edit> = if sealed { .None } else if h.edit is .Some(e) { .Some(core.Edit { span: e.span, text: l.pasteable(e.text, here, mut ignored) }) } else { .None }
-        out.help.push(core.Help { message: move message, edit: move edit, guess: h.guess })
+        help.push(core.Help { message: move message, edit: move edit, guess: h.guess })
     }
+    a.help = move help
+    out.advise(move a)
     out
 }
 
@@ -383,7 +386,7 @@ fn public_member(names: Vec<Names>, ids: Vec<str>, m: u64, name: str, at: core.S
     if names[m].scope.contains(name) { out.push(error(PRIVATE_MEMBER, "$name is private to module ${ids[m]}", at)) } else {
         let d = error(UNKNOWN_MEMBER, "module ${ids[m]} has no member $name", at)
         // `at` is the whole path in types and patterns, so only a name written alone can be replaced.
-        d.help = core.did_you_mean(name, names[m].exports.keys(), if at.len().to_u64() == name.len() { .Some(at) } else { .None })
+        d.advise(core.Advice { help: core.did_you_mean(name, names[m].exports.keys(), if at.len().to_u64() == name.len() { .Some(at) } else { .None }) })
         out.push(move d)
     }
     .None

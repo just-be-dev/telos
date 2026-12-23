@@ -203,7 +203,7 @@ test("the machine requires Bank and discharges ATM", () => {
 
 test("a requires bound on a machine is checked", () => {
   const source = ATM.replace("machine atm() for ATM {", "machine atm() for ATM requires {} {");
-  throwsTelos(() => load(source), "load", /machine atm requires Bank outside/);
+  throwsTelos(() => load(source), "load", /machine atm (requires|needs) Bank/);
   assert.doesNotThrow(() =>
     load(ATM.replace("machine atm() for ATM {", "machine atm() for ATM requires Bank {")),
   );

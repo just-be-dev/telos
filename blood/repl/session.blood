@@ -241,8 +241,9 @@ fn render(places: Vec<Place>, sources: core.SourceMap, d: core.Diagnostic) -> st
             if message == "Unexpected '}'" { message = "Unexpected end of input" }
         }
     }
-    let rows: Vec<(str, str, str)> = [(place_of(places, sources, r.span.start) ?? end_of(places), sources.excerpt(r.span), r.message.clone()) for r in d.related]
-    "$at: $what: $message${core.details(rows, d.help)}"
+    let a = d.advice()
+    let rows: Vec<(str, str, str)> = [(place_of(places, sources, r.span.start) ?? end_of(places), sources.excerpt(r.span), r.message.clone()) for r in a.related]
+    "$at: $what: $message${core.details(rows, a.help)}"
 }
 
 fn hinted(message: str) -> str { if message.starts_with("Expected a declaration") { "$message (definitions and expressions go in separate inputs)" } else { message.clone() } }

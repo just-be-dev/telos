@@ -175,8 +175,8 @@ test "the embedded standard library is the text of std/" {
 
 fn told(l: Linked, at: u64, text: str, guess: bool) -> Vec<core.Help> {
     let d = core.Diagnostic.error(.Check, "arity", "x", .Some(core.Span.empty(at.to_u32())))
-    d.help.push(core.Help { message: text.clone(), edit: .Some(core.Edit { span: core.Span.empty(0), text: text.clone() }), guess })
-    l.for_reader(d).help
+    d.advise(core.Advice { help: [core.Help { message: text.clone(), edit: .Some(core.Edit { span: core.Span.empty(0), text: text.clone() }), guess }] })
+    l.for_reader(d).advice().help
 }
 
 test "help names things as the module writes them" {

@@ -77,7 +77,8 @@ pub fn SourceMap.explain(m: SourceMap, d: Diagnostic) -> str {
     let out = m.render(d)
     let here = m.entry_name()
     if d.span is .Some(s) { if m.locate(s.start) is .Some(at) { here = m.files[at.file].source.name.clone() } }
-    out.push(details([(m.place(r.span.start, here), m.excerpt(r.span), r.message.clone()) for r in d.related], d.help))
+    let a = d.advice()
+    out.push(details([(m.place(r.span.start, here), m.excerpt(r.span), r.message.clone()) for r in a.related], a.help))
     out
 }
 
