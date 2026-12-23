@@ -282,17 +282,38 @@ struct CoverageInput {
 /// the errors the rows name is closed to those errors. A case of a result that has no
 /// values needs no row (§8.4).
 fn Checker.exhaustiveness(mut c: Checker, given: CoverageInput) -> CoverageResult fails { Mixed } {
+    if given.rows.len() == 1 && (given.guarded.is_empty() || !given.guarded[0]) && all_total(given.rows[0]) { return CoverageResult { unreachable: [], missing: .None } }
     let q = given.clone()
     let clashes = c.clashing_cases(q.columns)
     if !clashes.is_empty() { q.rows = c.rows_told_apart(given.rows, q.columns, clashes) }
     let empty = c.empty_case(q)
-    let impossible = q.impossible.clone()
-    let result = c.covers(q, impossible)?
+    let ctors = c.base_ctors(q.columns, clashes)
+    if !q.impossible.is_empty() { ctors.retain { i => !list_has(q.impossible, i.name) } }
+    let result = c.covers(q, ctors)?
     let .Some(unneeded) = empty else { return result }
     if result.missing.is_none() { return result }
-    impossible.push(unneeded.clone())
-    let again = c.covers(q, impossible)?
+    ctors.retain { i => i.name != unneeded }
+    let again = c.covers(q, ctors)?
     CoverageResult { unreachable: result.unreachable.clone(), missing: again.missing.clone() }
+}
+
+/// Whether every one of these patterns matches whatever it is given.
+fn all_total(items: Vec<ast.Pattern>) -> bool {
+    for i in items { if !is_total(i) { return false } }
+    true
+}
+
+fn is_total(p: ast.Pattern) -> bool {
+    match p.kind {
+        .Wild | .Bind(_) => true
+        .Alias { pattern, .. } => is_total(pattern.view())
+        .Tuple(items) => all_total(items)
+        .Record { fields, .. } => {
+            for f in fields { if f.pattern is .Some(q) && !is_total(q) { return false } }
+            true
+        }
+        _ => false
+    }
 }
 
 fn pattern_names(p: ast.Pattern, ctor: str) -> bool {
@@ -368,9 +389,7 @@ fn Checker.empty_case(c: Checker, q: CoverageInput) -> Option<str> {
     .None
 }
 
-fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Vec<str>) -> CoverageResult fails { Mixed } {
-    let ctors: Vec<NamedInfo> = []
-    for i in c.base_ctors(q.columns) { if !list_has(impossible, i.name) { ctors.push(i.clone()) } }
+fn Checker.covers(mut c: Checker, q: CoverageInput, ctors: Vec<NamedInfo>) -> CoverageResult fails { Mixed } {
     let .Some(row) = c.named_error_row(q) else { return analyze(q.rows, q.guarded, ctors, c.widths, q.literals_complete, true)? }
     // Make the members of the row one closed coverage family.
     let names = c.store.row_names(row)
@@ -391,10 +410,10 @@ fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Vec<str>) -> Cov
     CoverageResult { unreachable: if known { result.unreachable.clone() } else { open.unreachable.clone() }, missing: result.missing.clone() }
 }
 
-/// Every constructor with its coverage family, unions specialized to `columns`.
-fn Checker.base_ctors(c: Checker, columns: Vec<Ty>) -> Vec<NamedInfo> {
+/// Every constructor with its coverage family, unions specialized to `columns`, whose `clashing_cases` are `clashes`.
+fn Checker.base_ctors(c: Checker, columns: Vec<Ty>, clashes: Vec<str>) -> Vec<NamedInfo> {
     let out = ctor_infos(c.ctors)
-    c.union_families(columns, c.clashing_cases(columns), mut out)
+    c.union_families(columns, clashes, mut out)
     out
 }
 

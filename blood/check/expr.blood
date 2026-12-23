@@ -1078,7 +1078,7 @@ fn Checker.narrow_errors(mut c: Checker, pattern: ast.Pattern, earlier: Vec<Vec<
     c.error_binders(pattern, mut names)
     if names.is_empty() || earlier.is_empty() { return }
     let span = pattern.span
-    let ctors = c.base_ctors(columns)
+    let ctors = c.base_ctors(columns, c.clashing_cases(columns))
     let rest: Vec<str> = []
     for name in raised {
         let args: Vec<ast.Pattern> = []
