@@ -34,11 +34,13 @@ PRELUDE = ("effect Iterate:", "effect Reverse:", "effect Wait:", "union Reversed
 
 
 def exceptions(path):
-    """The programs beside a file of differences, and those it lists as `- `path`` under "Programs of the corpus"."""
+    """The programs beside a file of differences, and those it lists as `- `path`` under "Programs of the corpus".
+
+    A name without a folder is a program of tools/extract_programs.py, wherever it was written."""
     if not path: return set()
     text = open(path).read().split("## Programs of the corpus", 1)[1].split("\n## ", 1)[0]
     beside = glob.glob(os.path.splitext(os.path.abspath(path))[0] + "/*.telos")
-    return {*beside, *(os.path.join(ROOT, f) for f in re.findall(r"^- `([^`]+)`", text, re.M))}
+    return {*beside, *(os.path.join(ROOT, f) if "/" in f else f for f in re.findall(r"^- `([^`]+)`", text, re.M))}
 
 
 def run(command):
@@ -98,7 +100,7 @@ def main():
     a = p.parse_args()
     files = programs(a.files or [s for s in SETS if os.path.isdir(os.path.join(ROOT, s))])
     without = exceptions(a.exceptions)
-    files = [f for f in files if os.path.join(ROOT, f) not in without]
+    files = [f for f in files if os.path.join(ROOT, f) not in without and os.path.basename(f) not in without]
     telos = os.path.join(ROOT, "target/release/telos")
     name = "dump_report" if a.interfaces else "inspect" if a.inspect else "compile"
     ours = os.path.join(ROOT, "blood/out", name)
