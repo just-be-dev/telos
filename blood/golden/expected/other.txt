@@ -427,6 +427,100 @@ bindings 8442c4bf54d4 b5b173b2272e d39f8804ba3c
 < {"int":"1"} 1
 > {"call":"sum_to","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"13"} 13
+=== blood/programs/remote-failures.telos
+parse 4caed5906ace
+check: verified
+  down: down() for remote.Wire
+  impl Codec#2889: impl Codec#2889() for codec.Codec
+  impl Codec#3066: impl Codec#3066() for codec.Codec
+  impl Codec#3235: impl Codec#3235() for codec.Codec
+  impl Codec#3419: impl Codec#3419() for codec.Codec
+  impl Codec#3603: impl Codec#3603() for codec.Codec
+  impl Codec#3858: impl Codec#3858() for codec.Codec
+  impl Codec#4308: impl Codec#4308() for codec.Codec
+  impl Codec#5046: impl Codec#5046() for codec.Codec
+  impl Codec#5509: impl Codec#5509() for codec.Codec
+  impl Codec#8047: impl Codec#8047() for codec.Codec
+  impl Codec#8253: impl Codec#8253() for codec.Codec
+  impl Codec#8968: impl Codec#8968() for codec.Codec
+  impl Codec#9149#json_0.structJson: impl Codec#9149#json_0.structJson() for codec.Codec
+  impl Codec#9149#json_1.structJson: impl Codec#9149#json_1.structJson() for codec.Codec
+  impl Codec#9149#json_2.structJson: impl Codec#9149#json_2.structJson() for codec.Codec
+  impl Codec#9149#json_3.structJson: impl Codec#9149#json_3.structJson() for codec.Codec
+  impl Codec#9149#json_4.structJson: impl Codec#9149#json_4.structJson() for codec.Codec
+  impl Codec#9149#json_5.structJson: impl Codec#9149#json_5.structJson() for codec.Codec
+  impl Codec#9149#json_6.structJson: impl Codec#9149#json_6.structJson() for codec.Codec
+  impl Codec#9149#structResult_0_1: impl Codec#9149#structResult_0_1() for codec.Codec
+  impl Codec#9149#structResult_0_3: impl Codec#9149#structResult_0_3() for codec.Codec
+  impl Codec#9149#structResult_1_2: impl Codec#9149#structResult_1_2() for codec.Codec
+  impl Codec#9149#structResult_1_4: impl Codec#9149#structResult_1_4() for codec.Codec
+  impl Codec#9149#codec_0.structSchema: impl Codec#9149#codec_0.structSchema() for codec.Codec
+  impl Codec#9149#codec_1.structSchema: impl Codec#9149#codec_1.structSchema() for codec.Codec
+  impl Codec#9149#codec_10.structSchema: impl Codec#9149#codec_10.structSchema() for codec.Codec
+  impl Codec#9149#codec_11.structSchema: impl Codec#9149#codec_11.structSchema() for codec.Codec
+  impl Codec#9149#codec_2.structSchema: impl Codec#9149#codec_2.structSchema() for codec.Codec
+  impl Codec#9149#codec_3.structSchema: impl Codec#9149#codec_3.structSchema() for codec.Codec
+  impl Codec#9149#codec_4.structSchema: impl Codec#9149#codec_4.structSchema() for codec.Codec
+  impl Codec#9149#codec_5.structSchema: impl Codec#9149#codec_5.structSchema() for codec.Codec
+  impl Codec#9149#codec_6.structSchema: impl Codec#9149#codec_6.structSchema() for codec.Codec
+  impl Codec#9149#codec_7.structSchema: impl Codec#9149#codec_7.structSchema() for codec.Codec
+  impl Codec#9149#codec_8.structSchema: impl Codec#9149#codec_8.structSchema() for codec.Codec
+  impl Codec#9149#codec_9.structSchema: impl Codec#9149#codec_9.structSchema() for codec.Codec
+  impl Fields#7378: impl Fields#7378() for codec.Fields
+  impl Fields#7493: impl Fields#7493() for codec.Fields
+  impl Outgoing#16817: impl Outgoing#16817() for remote.Outgoing
+  impl Outgoing#16878#codec_0.structCodec: impl Outgoing#16878#codec_0.structCodec() for remote.Outgoing
+  impl Outgoing#16878#codec_1.structCodec: impl Outgoing#16878#codec_1.structCodec() for remote.Outgoing
+  impl Outgoing#16878#codec_2.structCodec: impl Outgoing#16878#codec_2.structCodec() for remote.Outgoing
+  impl Outgoing#16878#remote_0.structOutgoing: impl Outgoing#16878#remote_0.structOutgoing() for remote.Outgoing
+  impl Outgoing#16878#structPosts_0: impl Outgoing#16878#structPosts_0() for remote.Outgoing
+  impl Outgoing#16878#protocol_0.structProtocol: impl Outgoing#16878#protocol_0.structProtocol() for remote.Outgoing
+  impl Outgoing#16878#protocol_1.structProtocol: impl Outgoing#16878#protocol_1.structProtocol() for remote.Outgoing
+  impl Outgoing#16878#remote_0.structWire: impl Outgoing#16878#remote_0.structWire() for remote.Outgoing
+  impl Protocol#15265: impl Protocol#15265() for protocol.Protocol
+  impl Protocol#15385#codec_0.structCodec: impl Protocol#15385#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#15385#codec_1.structCodec: impl Protocol#15385#codec_1.structCodec() for protocol.Protocol
+  and 14 more 02caac4b35ea
+  and 21 imported 5c3eb5a7c2e3
+signatures f7b2c477235a
+format same
+artifact v4 103923 ad080106a154
+contract 1aef8c690218
+bindings 44d3acbd52c6 d06c24fa3fd6 99dec1ec2790
+> {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Posts"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation ab"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation ab\"))
+> {"call":"serve","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Posts"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
+> {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Posts"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
+> {"call":"test_offline","args":[]}
+< {"err":{"error":{"fields":[{"string":"offline"}],"name":"Unreachable@std/remote"}}} Err(Unreachable(\"offline\"))
+> {"call":"test_round_trip","args":[]}
+< {"ok":{"list":[{"string":"one"},{"string":"not yours"},{"string":"no post 3"}]}} Ok([\"one\", \"not yours\", \"no post 3\"])
+> {"call":"title","args":[{"int":"3"}],"grant":["Posts"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Posts","op":"Fetch"}}
+> {"resume":{"err":{"error":{"name":"Missing","fields":[{"int":"0"}]}}}}
+< {"string":"no post 0"} \"no post 0\"
+> {"call":"title","args":[{"int":"3"}],"grant":["Posts"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Posts","op":"Fetch"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"title","args":[{"int":"0"}],"grant":["Posts"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Posts","op":"Fetch"}}
+> {"resume":{"ok":{"string":"a é\n"}}}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"title","args":[{"int":"1"}],"grant":["Posts"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Posts","op":"Fetch"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"string":"ab"} \"ab\"
+> {"call":"titles","args":[],"grant":["Wire@std/remote"]}
+< {"suspended":{"args":[{"string":"Fetch"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"id"},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"t... 266 characters 385b58171d7c
+> {"resume":{"err":{"error":{"name":"Unreachable@std/remote","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"Unreachable@std/remote"}}} Err(Unreachable(\"\"))
+> {"call":"titles","args":[],"grant":["Wire@std/remote"]}
+< {"suspended":{"args":[{"string":"Fetch"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"id"},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"t... 266 characters 385b58171d7c
+> {"cancel":true}
+< {"cancelled":true}
 === blood/programs/result-codec.telos
 parse 464665059c24
 check: verified

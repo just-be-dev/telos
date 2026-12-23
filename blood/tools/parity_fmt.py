@@ -1,7 +1,7 @@
 #!/usr/bin/env -S python3 -I
 """Compare the Blood formatter with `telos fmt`: messages, exit statuses and every formatted byte.
 
-    blood build telos.fmt.main -o out/fmt
+    blood build telos.main -o out/telos
     python3 -I tools/parity_fmt.py [--damaged N] [--mutants N] [--seed S] [--keep DIR] [--show N] [--no-cli] [--time]
 
 The programs are every .telos file of the repository, those tools/extract_programs.py finds in Rust tests and
@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(HERE, "tools"))
 from mutate import mutate
 
 RUST = [os.path.join(ROOT, "target/release/telos"), "fmt"]
-BLOOD = [os.path.join(HERE, "out/fmt")]
+BLOOD = [os.path.join(HERE, "out/telos"), "fmt"]
 FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})[ \t]*([^\s`~]*)([^`]*)$")
 PIECE = re.compile(r'[ \t\r\n]+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[A-Za-z_]\w*|\d+|->|=>|==|!=|<=|>=|&&|\|\||\|>|<\||<-|\?\?|\?\.|\.\.|.', re.S)
 
@@ -117,7 +117,8 @@ def damage(rng, text):
 
 def call(command, cwd, **options):
     r = subprocess.run(command, cwd=cwd, capture_output=True, timeout=600, **options)
-    return r.returncode, r.stdout, r.stderr
+    # The port's usage text lists the commands it has.
+    return r.returncode, r.stdout, r.stderr.split(b"\nusage: ")[0] if r.returncode == 64 else r.stderr
 
 
 def survey(binary, folder, names):

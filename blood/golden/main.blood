@@ -73,10 +73,10 @@ fn checked(c: telos.front.Checked) -> str {
     out
 }
 
-fn encoded(c: telos.front.Front) -> Vec<u8> fails { telos.compile.Refusal } {
+fn encoded(c: telos.front.Front) -> Vec<u8> fails { telos.front.Stop } {
     let machine = rt.Machine.new()
     let program = telos.compile.from_front(mut machine, c)?
-    ir.encode(program) catch { e => fail telos.compile.Refusal { text: "error[internal]: ${e.message()}\n", status: telos.front.INTERNAL } }
+    ir.encode(program) catch { e => fail telos.front.Stop { text: "error[internal]: ${e.message()}\n", status: telos.front.INTERNAL } }
 }
 
 fn contract_of(c: telos.front.Checked) -> str {
@@ -127,7 +127,7 @@ fn report(path: str) -> Option<telos.run.Session> needs { std.sys.Stdio, std.sys
     section("format", formatted(source))?
     let front = telos.front.load(path)
     match front {
-        .Refused(lines) => section("check", lines)?
+        .Refused { lines, verdict } => section("check", "$lines$verdict")?
         .Checked(c) => {
             section("check", checked(c))?
             section("signatures", telos.dump_report.text(c.report))?

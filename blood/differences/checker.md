@@ -34,6 +34,9 @@ match Rust byte for byte.
 - `blood/check/corners/coverage-shadowed-constructors.telos`,
 - `blood/check/corners/expr-err-hidden.telos` (union cases spelled like prelude constructors)
 - `blood/check/corners/duplicate-declarations.telos` (a type with an effect's name)
+- `blood/check/corners/member-no-closed-prerequisite-order.telos`,
+- `blood/check/corners/uncovered-error-keys.telos`,
+- `blood/programs/result-codec.telos` (implementations derived for `Result`, which only Blood does)
 
 ## Request patterns
 

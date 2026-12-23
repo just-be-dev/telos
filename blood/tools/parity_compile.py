@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Compare what checking produces beyond its report, file by file.
 
-    blood build telos.compile.main -o out/compile
+    blood build telos.main -o out/telos
     python3 tools/parity_compile.py [--show N] [FILE|DIR...]
-        `telos compile --out - FILE` against out/compile: the artifact's bytes, standard
+        `telos compile --out - FILE` of both: the artifact's bytes, standard
         error and the exit status. `identical` files produced the same artifact, `refuse`
         files the same refusal with the same diagnostics.
 
@@ -12,7 +12,6 @@
     python3 tools/parity_compile.py --interfaces [--show N] [FILE|DIR...]
         every field of the report's signatures and interfaces, as text.
 
-    blood build telos.inspect.main -o out/inspect
     python3 tools/parity_compile.py --inspect [--show N] [FILE|DIR...]
         `telos inspect FILE`: the host contract's bytes, standard error and exit status.
 
@@ -103,17 +102,17 @@ def main():
     files = [f for f in files if os.path.join(ROOT, f) not in without and os.path.basename(f) not in without]
     telos = os.path.join(ROOT, "target/release/telos")
     name = "dump_report" if a.interfaces else "inspect" if a.inspect else "compile"
-    ours = os.path.join(ROOT, "blood/out", name)
+    ours = os.path.join(ROOT, "blood/out", "dump_report" if a.interfaces else "telos")
     if a.interfaces: rust = lambda f: [REF, "dump", f]; blood = lambda f: [ours, f]
-    elif a.inspect: rust = lambda f: [telos, "inspect", f]; blood = lambda f: [ours, f]
-    else: rust = lambda f: [telos, "compile", "--out", "-", f]; blood = lambda f: [ours, "--out", "-", f]
+    elif a.inspect: rust = lambda f: [telos, "inspect", f]; blood = lambda f: [ours, "inspect", f]
+    else: rust = lambda f: [telos, "compile", "--out", "-", f]; blood = lambda f: [ours, "compile", "--out", "-", f]
 
     left_out = [0]
 
     def compare(f):
         got = run(blood(f))
-        if got[2] == 3 and (got[1].startswith("unported: ") or got[0].startswith(b"unported: ")):
-            return f, "unported", (got[1] or got[0].decode()).strip()[10:], None, None
+        if got[2] == 69 and "[unsupported]: unported: " in got[1]:
+            return f, "unported", got[1].split("[unsupported]: unported: ")[1].split("\n")[0], None, None
         want = run(rust(f))
         if a.interfaces:
             kept = without_prelude(want[0].decode(), got[0].decode(errors="replace")).encode()

@@ -42,13 +42,13 @@ fn checked(text: str) -> telos.front.Checked fails { core.Diagnostic } {
     match move made {
         .Ok(l) => match move telos.front.checked(move l) {
             .Checked(c) => move c
-            .Refused(lines) => fail core.Diagnostic.error(.Check, "refused", lines, .None)
+            .Refused { lines, .. } => fail core.Diagnostic.error(.Check, "refused", lines, .None)
         }
         .Err(r) => fail r.diagnostics[0].clone()
     }
 }
 
-fn hosts(values: Vec<str>) -> Vec<Named> fails { telos.compile.BadUsage } {
+fn hosts(values: Vec<str>) -> Vec<Named> fails { telos.front.Stop } {
     let out: Vec<Named> = []
     for v in values { out.push(parse(v, out)?) }
     out
@@ -59,7 +59,7 @@ fn wrong(why: str) -> Answer { Answer { out: "", err: why.clone(), status: telos
 /// The answer for the shop, or why the command line is wrong.
 fn asked(values: Vec<str>, entries: Vec<str>) -> Answer {
     try { answer(checked(SHOP)?, entries, hosts(values)?)? } catch {
-        telos.compile.BadUsage { message } => wrong(message)
+        telos.front.Stop { text, .. } => wrong(text[7..text.find("\n") ?? text.len()].clone())
         contract.ContractError.UnknownEntry(n) => wrong("unknown $n")
         contract.ContractError.NotVerified(_) => wrong("not verified")
         core.Diagnostic { message, .. } => wrong(message)

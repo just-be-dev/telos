@@ -76,8 +76,9 @@ fn expected_errors(path: str, text: str, o: Options) -> Option<Ran> needs { std.
     .Some(Ran { text: "$report  not updated: these errors cannot be written as comments\n", counts: .Some(counts) })
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let parsed = try options(std.os.args())
+/// `telos test` with these arguments.
+pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let parsed = try options(args)
     if parsed is .Err(e) {
         std.sys.Stdio.eprintln("telos: ${e.message}\n$USAGE_TEXT")
         return telos.front.USAGE

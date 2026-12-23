@@ -103,7 +103,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std
     for file in std.os.args() {
         let out: str = ""
         match telos.front.load(file) {
-            .Refused(_) => { out = "rejected before checking\n" }
+            .Refused { .. } => { out = "rejected before checking\n" }
             .Checked(c) => {
                 let report = c.report
                 for n in report.signatures.keys_view() { if report.signatures.lookup(n) is .Some(s) { signature(mut out, n, s) } }

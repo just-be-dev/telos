@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Break programs and follow the advice: the errors of `telos check` against what they promise.
 
-    blood build telos.check.main -o out/check
-    python3 -I tools/check_messages.py [--binary out/check] [--show N] [FILE...]
+    blood build telos.main -o out/telos
+    python3 -I tools/check_messages.py [--binary out/telos] [--show N] [FILE...]
 
 `requires`: each `requires` clause of a program that checks is emptied. If that is an error, the error must be placed
 in the code after the clause, its first place must be that position, its path must end at a request or a clause, and
@@ -38,7 +38,7 @@ class Runner:
         fd, path = tempfile.mkstemp(suffix=".telos", prefix="broken_", dir=folder)
         try:
             with os.fdopen(fd, "w") as f: f.write(text)
-            r = subprocess.run([self.binary, os.path.basename(path)], cwd=folder, capture_output=True, text=True, timeout=60)
+            r = subprocess.run([self.binary, "check", os.path.basename(path)], cwd=folder, capture_output=True, text=True, timeout=60)
             return r.returncode, r.stdout.replace(os.path.basename(path), "FILE").splitlines()
         finally:
             os.unlink(path)
@@ -91,7 +91,7 @@ def name_case(run, file, text, m):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--binary", default=os.path.join(ROOT, "blood/out/check"))
+    p.add_argument("--binary", default=os.path.join(ROOT, "blood/out/telos"))
     p.add_argument("--show", type=int, default=20)
     p.add_argument("files", nargs="*")
     a = p.parse_args()
