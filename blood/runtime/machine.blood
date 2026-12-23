@@ -128,6 +128,11 @@ fn quick(mut m: Machine, node: u64, env: u64, capture: bool, d: u64) -> u64 {
             if v == HOLE || (!capture && is_error(m, v)) { NOPE } else { v }
         }
         N_BINARY => if d == 0 { NOPE } else { quick_binary(mut m, node, env, d - 1) }
+        N_FIT => {
+            let v = quick(mut m, m.code[node + 4].to_u64(), env, false, d)
+            if v != NOPE && holds(m, ir.FixedInt.all()[m.code[node + 3].to_u64()], v) { v } else { NOPE }
+        }
+        N_CALL => if d > 0 && m.code[node + 5].to_u64() == CALL_FIXED { quick_fixed(mut m, node, env, d - 1) } else { NOPE }
         N_INDEX | N_FIELD => {
             if d == 0 { return NOPE }
             let v = lend(mut m, node, env, d)
@@ -299,7 +304,13 @@ fn eval(mut m: Machine) fails { Trap } {
             if v == HOLE { fail trap(mut m, "unknown-name", "Unknown name ${m.syms[s]}", id) }
             give_checked(mut m, v, m.capture)
         }
-        N_CALL => eval_call(mut m, id, env, m.capture)?
+        N_CALL => {
+            if m.code[id + 5].to_u64() == CALL_FIXED {
+                let v = quick_fixed(mut m, id, env, QUICK_DEPTH)
+                if v != NOPE { return give(mut m, v) }
+            }
+            eval_call(mut m, id, env, m.capture)?
+        }
         N_BLOCK => run_block(mut m, id, 0, env)?
         N_IF => {
             let c = m.code[id + 3].to_u64()
@@ -334,6 +345,12 @@ fn eval(mut m: Machine) fails { Trap } {
         N_LAMBDA => {
             let c = alloc1(mut m, O_CLOSURE, m.code[id + 3].to_u64(), env)
             give(mut m, c)
+        }
+        N_FIT => {
+            let v = quick(mut m, id, env, false, QUICK_DEPTH)
+            if v != NOPE { return give(mut m, v) }
+            push0(mut m, F_FIT, id)
+            eval_next(mut m, m.code[id + 4].to_u64(), env, false)
         }
         N_NEGATE => {
             push0(mut m, F_NEGATE, id)
@@ -550,7 +567,7 @@ fn assign_target(mut m: Machine, env: u64, s: u64) -> u64 fails { Trap } {
 
 fn eval_call(mut m: Machine, node: u64, env: u64, capture: bool) fails { Trap } {
     let callee = m.code[node + 3].to_u64()
-    if m.code[node + 5] == 1 && lent_call(mut m, node, env) { return }
+    if m.code[node + 5].to_u64() == CALL_LENDS && lent_call(mut m, node, env) { return }
     let f = quick(mut m, callee, env, false, QUICK_DEPTH)
     if f == NOPE {
         push2(mut m, F_CALLEE, node, env, raw(if capture { 1 } else { 0 }))
@@ -615,7 +632,7 @@ fn arity_of(m: Machine, f: u64) -> u64 {
         let p = f >> 8
         if s == IMM_FN { return m.code[p].to_u64() }
         if s == IMM_CTOR { return m.ctors[p].arity.to_u64() }
-        if s == IMM_BUILTIN { return builtin_arity(p & 63) }
+        if s == IMM_BUILTIN { return builtin_arity(p) }
         if s == IMM_HANDLER { return m.defs[p].params.len() }
         if s == IMM_OP { return m.effects[(p >> 17) & 0xFF_FFFF].ops[(p >> 1) & 0xFFFF].arity }
         return NO_ARITY
@@ -778,6 +795,10 @@ fn resume(mut m: Machine) fails { Trap } {
             let capture = m.heap[i + 3] != 0
             pop(mut m)
             call_with(mut m, node, env, v, capture)?
+        }
+        F_FIT => {
+            pop(mut m)
+            fit(mut m, node, v)?
         }
         F_NEGATE => {
             pop(mut m)

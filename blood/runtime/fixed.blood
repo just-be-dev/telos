@@ -1,0 +1,154 @@
+/// Fixed-width integers (spec §2.3.9; port of fixed.rs). Their values are `Int`s: the checker
+/// decides the types, and the program carries them where the runtime must act on one, as a
+/// `N_FIT` node around an operator and in the builtins `B_FIXED` for the functions called
+/// through a type's name.
+///
+/// A small word holds 61 bits, so `Int64` and `UInt64` values reach into the big integers.
+/// Everything that wraps works on 64 bits of two's complement and never makes one on the way.
+namespace rt
+
+/// The type part of a `B_FIXED` for `Int`, which has only `from`.
+const NO_WIDTH: u64 = 8
+
+/// The builtin of function `op` of `t` (`.None`: of `Int`).
+pub fn fixed_builtin(t: Option<ir.FixedInt>, op: ir.FixedOp) -> u64 {
+    let ty = if t is .Some(f) { f.index() } else { NO_WIDTH }
+    B_FIXED | (op.index() << 6) | (ty << 10)
+}
+
+fn fixed_op(b: u64) -> ir.FixedOp { ir.FixedOp.all()[(b >> 6) & 15] }
+
+fn fixed_type(b: u64) -> Option<ir.FixedInt> {
+    let i = (b >> 10) & 15
+    if i < NO_WIDTH { .Some(ir.FixedInt.all()[i]) } else { .None }
+}
+
+/// The function `name` of the integer type `owner`, if they name one.
+pub fn integer_function(owner: str, name: str) -> Option<u64> {
+    let .Some(op) = ir.FixedOp.named(name) else { return .None }
+    if owner == "Int" || owner == "BigInt" { return if op is .From { .Some(fixed_builtin(.None, op)) } else { .None } }
+    if ir.FixedInt.named(owner) is .Some(t) { .Some(fixed_builtin(.Some(t), op)) } else { .None }
+}
+
+/// The limit `name` of the integer type `owner`, if they name one.
+fn integer_limit(mut m: Machine, owner: str, name: str) -> Option<u64> {
+    let .Some(t) = ir.FixedInt.named(owner) else { return .None }
+    if name == "min_value" { return .Some(int_word(mut m, t.min())) }
+    if name == "max_value" { return .Some(unsigned_word(mut m, t.max())) }
+    .None
+}
+
+/// Whether the word `w` is a value of `t`.
+pub fn holds(m: Machine, t: ir.FixedInt, w: u64) -> bool {
+    if is_small(w) {
+        let n = small(w)
+        return n >= t.min() && (n < 0 || n.to_u64() <= t.max())
+    }
+    if !is_int(w) { return false }
+    // Past 61 bits, only the two widest types have values.
+    if t is .Int64 { return int_i64(m, w).is_some() }
+    t is .UInt64 && (try m.bigs[w >> 3].to_u64_checked()).is_ok()
+}
+
+fn unsigned_word(mut m: Machine, n: u64) -> u64 {
+    if n <= SMALL_MAX.to_u64() { return n << 3 }
+    big_new(mut m, std.bigint.BigInt.from_u64(n))
+}
+
+/// The value of `t` with the low bits of `n`.
+fn wrapped(mut m: Machine, t: ir.FixedInt, n: u64) -> u64 {
+    let low = t.wrap(n)
+    if t.signed() { int_word(mut m, low.to_i64()) } else { unsigned_word(mut m, low) }
+}
+
+/// The low 64 bits of an integer's two's complement form.
+fn low_bits(m: Machine, w: u64) -> u64 { if is_small(w) { small(w).to_u64() } else { m.bigs[w >> 3].to_u64_wrapping() } }
+
+/// The defect of a result `v` that `t` does not hold.
+fn overflow(mut m: Machine, t: ir.FixedInt, v: u64, node: u64) -> Trap {
+    let shown = show_value(m, v)
+    trap(mut m, "integer-overflow", "The result $shown does not fit ${t.name()}, which holds ${t.min()} to ${t.max()}", node)
+}
+
+/// The exact result `v` of the operator at `node`, a `N_FIT`, if its type holds it.
+fn fit(mut m: Machine, node: u64, v: u64) fails { Trap } {
+    let t = ir.FixedInt.all()[m.code[node + 3].to_u64()]
+    if !holds(m, t, v) { fail overflow(mut m, t, v, node) }
+    give(mut m, v)
+}
+
+/// Apply the builtin `b`, a `B_FIXED`, to the integers `x` and `y` (0 when it takes one).
+/// `NOPE` where the checker or the language makes it a defect.
+fn fixed_call(mut m: Machine, b: u64, x: u64, y: u64) -> u64 {
+    // The checker let `from` through only where every value fits.
+    let .Some(t) = fixed_type(b) else { return x }
+    let op = fixed_op(b)
+    match op {
+        .From => if holds(m, t, x) { x } else { NOPE }
+        .CheckedFrom => held(mut m, t, x)
+        .WrappingFrom => wrapped(mut m, t, low_bits(m, x))
+        .WrappingAdd => wrapped(mut m, t, low_bits(m, x).wrapping_add(low_bits(m, y)))
+        .WrappingSub => wrapped(mut m, t, low_bits(m, x).wrapping_sub(low_bits(m, y)))
+        .WrappingMul => wrapped(mut m, t, low_bits(m, x).wrapping_mul(low_bits(m, y)))
+        .CheckedAdd => {
+            let r = int_add(mut m, x, y)
+            held(mut m, t, r)
+        }
+        .CheckedSub => {
+            let r = int_sub(mut m, x, y)
+            held(mut m, t, r)
+        }
+        .CheckedMul => {
+            let r = int_mul(mut m, x, y)
+            held(mut m, t, r)
+        }
+        .CheckedDiv => {
+            if y == 0 { return NONE }
+            let r = int_div(mut m, x, y)
+            held(mut m, t, r)
+        }
+        .BitAnd => wrapped(mut m, t, low_bits(m, x) & low_bits(m, y))
+        .BitOr => wrapped(mut m, t, low_bits(m, x) | low_bits(m, y))
+        .BitXor => wrapped(mut m, t, low_bits(m, x) ^ low_bits(m, y))
+        .BitNot => wrapped(mut m, t, low_bits(m, x) ^ std.u64.MAX)
+        .ShiftLeft | .ShiftRight => {
+            if !is_small(y) || y >> 3 >= t.bits() { return NOPE }
+            let by = y >> 3
+            // The value itself, so a signed one fills with its sign.
+            let n = t.wrap(low_bits(m, x))
+            let r = if op is .ShiftLeft { n << by } else if t.signed() { (n.to_i64() >> by.to_i64()).to_u64() } else { n >> by }
+            wrapped(mut m, t, r)
+        }
+    }
+}
+
+/// `Some(v)` if `t` holds `v`, else `None`.
+fn held(mut m: Machine, t: ir.FixedInt, v: u64) -> u64 { if holds(m, t, v) { some_value(mut m, v) } else { NONE } }
+
+/// The function `b` on `m.args`.
+fn apply_fixed(mut m: Machine, b: u64, site: u64) fails { Trap } {
+    let owner = if fixed_type(b) is .Some(t) { t.name() } else { "Int" }
+    let what = fixed_op(b).name()
+    for i in 0..m.args.len() {
+        let a = m.args[i]
+        if !is_int(a) { fail trap(mut m, "type-mismatch", "$owner.$what expects an integer, got ${show_value(m, a)}", site) }
+    }
+    let y: u64 = if m.args.len() > 1 { m.args[1] } else { 0 }
+    let r = fixed_call(mut m, b, m.args[0], y)
+    if r != NOPE { return give(mut m, r) }
+    let .Some(t) = fixed_type(b) else { fail internal(mut m, "Int.$what has no result") }
+    if m.args.len() == 1 { fail overflow(mut m, t, m.args[0], site) }
+    fail trap(mut m, "invalid-shift", "$owner.$what by ${int_show(m, y)}: a count is 0 to ${t.bits() - 1}", site)
+}
+
+/// `quick` for a call of an integer function whose arguments are simple.
+fn quick_fixed(mut m: Machine, node: u64, env: u64, d: u64) -> u64 {
+    let x = quick(mut m, m.code[node + 6].to_u64(), env, false, d)
+    if x == NOPE || !is_int(x) { return NOPE }
+    let y: u64 = 0
+    if m.code[node + 4] == 2 {
+        y = quick(mut m, m.code[node + 7].to_u64(), env, false, d)
+        if y == NOPE || !is_int(y) { return NOPE }
+    }
+    fixed_call(mut m, m.consts[arg(m, m.code[node + 3].to_u64(), 0)] >> 8, x, y)
+}

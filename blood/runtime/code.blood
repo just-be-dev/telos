@@ -9,6 +9,11 @@
 /// Node 0 means "none".
 namespace rt
 
+/// What is known of a call whose arguments are all simple: it only reads a list, which can be
+/// lent, or it is an integer function (§2.3.9).
+pub const CALL_LENDS: u64 = 1
+pub const CALL_FIXED: u64 = 2
+
 /// "No name" in a symbol operand.
 pub const NO_SYM: u64 = 0xFFFF_FFFF
 
@@ -24,7 +29,7 @@ pub const N_BINARY: u32 = 9     // [operator, left, right]
 pub const N_PROPAGATE: u32 = 10 // [operand]
 pub const N_FORWARD: u32 = 11   // [operand]
 pub const N_ROW: u32 = 12       // [inner]
-pub const N_CALL: u32 = 13      // [callee, n, lends, arguments or 0...]
+pub const N_CALL: u32 = 13      // [callee, n, CALL_*, arguments or 0...]
 pub const N_CAPTURE: u32 = 14   // [body]
 pub const N_MATCH: u32 = 15     // [scrutinee, n, (pattern, guard or 0, body)...]
 pub const N_RECORD: u32 = 16    // [n, (symbol or NO_SYM for a spread, node)...]
@@ -44,6 +49,7 @@ pub const N_WITH: u32 = 29      // [body, implementation, alias, only]
 pub const N_EVIDENCE: u32 = 30  // [effect symbol]
 pub const N_INCOMING: u32 = 31  // [effect, slot symbol]
 pub const N_INSTALLED: u32 = 32 // []
+pub const N_FIT: u32 = 33       // [type, inner]: an operator whose result must fit (§2.3.9)
 
 pub const LOOP_LOOP: u64 = 0
 pub const LOOP_WHILE: u64 = 1
@@ -172,9 +178,10 @@ pub fn emit3(mut m: Machine, op: u32, span: core.Span, a: u64, b: u64, c: u64) -
 pub fn is_simple(m: Machine, node: u64) -> bool {
     let op = m.code[node]
     if op == N_CONST || op == N_VAR { return true }
+    if op == N_FIT { return is_simple(m, arg(m, node, 1)) }
     if op == N_NEGATE || op == N_FIELD { return is_simple(m, arg(m, node, 0)) }
     if op == N_BINARY { return is_simple(m, arg(m, node, 1)) && is_simple(m, arg(m, node, 2)) }
     if op == N_INDEX { return is_simple(m, arg(m, node, 0)) && is_simple(m, arg(m, node, 1)) }
-    if op == N_CALL { return arg(m, node, 2) == 1 && is_simple(m, arg(m, node, 3)) }
+    if op == N_CALL { return arg(m, node, 2) == CALL_FIXED || arg(m, node, 2) == CALL_LENDS && is_simple(m, arg(m, node, 3)) }
     false
 }

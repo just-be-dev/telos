@@ -402,8 +402,13 @@ fn conform_step(m: Machine, t: Types, c: Check, what: str, deep: bool, mut work:
 
 fn conform_name(m: Machine, t: Types, ty: ast.Type, name: str, args: Vec<ast.Type>, c: Check, what: str, deep: bool, mut work: Vec<Check>) fails { Refused } {
     let v = c.value
-    if name == "Int" || name == "Float" || name == "Bool" || name == "String" || name == "Unit" || (name == "Range" && deep) {
-        let fits = if name == "Int" { is_int(v) } else if name == "Float" { is_obj(m, v, O_FLOAT) } else if name == "Bool" { v == TRUE || v == FALSE } else if name == "String" { is_str(v) } else if name == "Unit" { v == UNIT } else { is_obj(m, v, O_RANGE) }
+    if ir.FixedInt.named(name) is .Some(f) && deep {
+        // Only an integer in range (§2.3.9).
+        if !holds(m, f, v) { fail refuse(m, "$name (${f.min()} to ${f.max()})", what, v) }
+        return
+    }
+    if name == "Int" || name == "BigInt" || name == "Float" || name == "Bool" || name == "String" || name == "Unit" || (name == "Range" && deep) {
+        let fits = if name == "Int" || name == "BigInt" { is_int(v) } else if name == "Float" { is_obj(m, v, O_FLOAT) } else if name == "Bool" { v == TRUE || v == FALSE } else if name == "String" { is_str(v) } else if name == "Unit" { v == UNIT } else { is_obj(m, v, O_RANGE) }
         if !fits { fail refuse(m, name, what, v) }
         return
     }

@@ -46,7 +46,7 @@ test "fixed-width ranges and wrapping" {
     }
     assert FixedInt.Int16.contains(.UInt8) && FixedInt.Int64.contains(.UInt32)
     assert !FixedInt.UInt64.contains(.Int8) && !FixedInt.Int64.contains(.UInt64)
-    for op in FixedOp.all() { assert FixedOp.named(op.name()) == Option.Some(op) }
+    for op in FixedOp.all() { assert FixedOp.named(op.name()) == Option.Some(op) && FixedOp.all()[op.index()] == op }
 }
 
 test "fixed-width literals of any length" {

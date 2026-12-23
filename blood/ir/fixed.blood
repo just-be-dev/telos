@@ -99,6 +99,15 @@ pub fn FixedOp.all() -> [FixedOp; 16] {
     ]
 }
 
+/// The function's place in `FixedOp.all`.
+pub fn FixedOp.index(op: FixedOp) -> u64 {
+    match op {
+        .From => 0, .CheckedFrom => 1, .WrappingFrom => 2, .WrappingAdd => 3, .WrappingSub => 4, .WrappingMul => 5
+        .CheckedAdd => 6, .CheckedSub => 7, .CheckedMul => 8, .CheckedDiv => 9, .BitAnd => 10, .BitOr => 11
+        .BitXor => 12, .BitNot => 13, .ShiftLeft => 14, .ShiftRight => 15
+    }
+}
+
 /// The function's name, after the type's.
 pub fn FixedOp.name(op: FixedOp) -> str {
     match op {
