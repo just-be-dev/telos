@@ -56,6 +56,11 @@ def flags(args):
     return out
 
 
+def before_flag(args, flag):
+    """The words of `args` before the first `flag` that is not the value of another."""
+    return next(args[:i] for i, w in enumerate(args) if w == flag and flags(args[: i + 1])[-1:] == [flag] and len(flags(args[: i + 1])) > len(flags(args[:i])))
+
+
 def variant(root, changes):
     """The shipped corpora at `root`, unchanged parts linked. `changes`: path -> bytes, or None to leave it out."""
     root.parent.mkdir(parents=True, exist_ok=True)
@@ -130,7 +135,7 @@ class Checks:
         known = []
         if "--both" in seen:
             # Refused where it stands, unless something before it is.
-            before = self.run(self.args.rust, args[: args.index("--both")], cwd)
+            before = self.run(self.args.rust, before_flag(args, "--both"), cwd)
             if before[0] == 2 and not re.match("--(spec and|json applies)|malformed|unknown feature", before[2]):
                 status, out, err = before
             else:
