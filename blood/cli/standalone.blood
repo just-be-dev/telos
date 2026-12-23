@@ -1,0 +1,135 @@
+/// The runtime of a standalone program. `telos compile --standalone` (cli/bundle.blood) copies this
+/// executable and puts a program at its end; started, it reads itself and calls that program's `main`
+/// with its arguments. It has no parser and no checker, and answers no effect.
+namespace telos.standalone
+
+/// The end of a file with a program: `[runtime][artifact][length of the artifact, u64 LE][END]`.
+/// The artifact carries its own version and checksum (docs/artifacts.md).
+pub const END: [u8; 8] = b"\x89TELOSX\n"
+const TRAILER_LEN: u64 = 16
+
+/// `runtime` with the program `artifact` at its end.
+pub fn join(runtime: [u8], artifact: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(runtime.len() + artifact.len() + TRAILER_LEN)
+    out.push_bytes(runtime)
+    out.push_bytes(artifact)
+    out.push_u64_le(artifact.len())
+    out.push_bytes(END)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The run ends without the program's own output: why, and the status.
+struct Stop {
+    message: str
+    status: u8
+}
+
+/// What the program prints, and its status.
+struct Output {
+    stdout: str
+    stderr: str
+    code: u8
+}
+
+fn damaged(why: str) -> Stop { Stop { message: "this file is damaged: $why", status: telos.front.INTERNAL } }
+
+/// The artifact at the end of the open file `fd` of `size` bytes.
+fn read_artifact(fd: std.os.Fd, size: u64) -> Vec<u8> needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let missing = Stop { message: "there is no program in this file, or its end is missing", status: telos.front.INTERNAL }
+    if size < TRAILER_LEN { fail missing }
+    let trailer = std.sys.Fs.read_exact_at(fd, size - TRAILER_LEN, TRAILER_LEN)?
+    for i in 0..8 { if trailer[8 + i] != END[i] { fail missing } }
+    let len: u64 = 0
+    for i in 0..8 { len = len | (trailer[i].to_u64() << (8 * i)) }
+    if len > size - TRAILER_LEN { fail damaged("its program is longer than the file") }
+    std.sys.Fs.read_exact_at(fd, size - TRAILER_LEN - len, len)?
+}
+
+/// This executable, also once it was renamed or removed.
+fn own_path() -> str needs { std.os.Libc } fails { std.os.Errno } { if std.os.linux() { "/proc/self/exe" } else { std.os.self_path()? } }
+
+fn read_self() -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { Stop, std.sys.IoError, std.os.Errno } {
+    let fd = std.sys.Fs.open(own_path()?, .Read)?
+    defer std.sys.close_quiet(move fd)
+    let size = std.sys.Fs.stat_fd(fd)?.len
+    read_artifact(fd, size)?
+}
+
+/// Call the `main` of `artifact`.
+fn call(artifact: [u8], move args: Vec<str>) -> Output fails { Stop } {
+    let program = embed.Program.load(artifact) catch { e => fail damaged(e.message()) }
+    let list: Vec<embed.HostValue> = []
+    for a in args { list.push(.String(a.clone())) }
+    let value = program.call("main", [.List(move list)]) catch {
+        embed.CallError.Failed(d) => fail Stop { message: d.message.clone(), status: DEFECT }
+        embed.CallError.Host(d) => fail Stop { message: d.message.clone(), status: telos.front.INTERNAL }
+    }
+    output_of(value)?
+}
+
+/// A defect ended the run, as for `telos run`.
+const DEFECT: u8 = 4
+
+/// The std/cli `Output` record `v`.
+fn output_of(v: embed.HostValue) -> Output fails { Stop } {
+    let code: Option<str> = .None
+    let stdout: Option<str> = .None
+    let stderr: Option<str> = .None
+    if v is .Record(fields) { for (name, x) in fields {
+        if name == "code" && x is .Int(n) { code = .Some(n.show()) }
+        if name == "stdout" && x is .String(s) { stdout = .Some(s.clone()) }
+        if name == "stderr" && x is .String(s) { stderr = .Some(s.clone()) }
+    } }
+    if code is .Some(c) && stdout is .Some(o) && stderr is .Some(e) {
+        let status = std.num.parse_u8(c) ?? { fail Stop { message: "main returned the exit code $c, which is outside 0..255", status: telos.front.INTERNAL } }
+        return Output { stdout: o.clone(), stderr: e.clone(), code: status }
+    }
+    fail Stop { message: "main must return { code: Int, stdout: String, stderr: String }", status: telos.front.INTERNAL }
+}
+
+/// The arguments as text. They are refused rather than altered when they are not UTF-8.
+fn arguments() -> Vec<str> needs { std.sys.Env } fails { Stop } {
+    let out: Vec<str> = []
+    for a in std.os.args_bytes() {
+        out.push(a.to_str() catch { _ => fail Stop { message: "argument ${out.len() + 1} is not valid UTF-8", status: telos.front.USAGE } })
+    }
+    out
+}
+
+fn run() -> Output needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { Stop } {
+    let artifact = read_self() catch {
+        Stop { message, status } => fail Stop { message: message.clone(), status }
+        std.sys.IoError { kind, .. } => fail Stop { message: "cannot read this file: ${telos.front.reason(kind)}", status: telos.front.IO }
+        std.os.Errno { code } => fail Stop { message: "cannot find this file: os error $code", status: telos.front.IO }
+    }
+    call(artifact, arguments()?)?
+}
+
+/// The name the program was started by, for messages.
+fn own_name() -> str needs { std.sys.Env } {
+    let .Some(b) = std.os.argv0_bytes() else { return "telos-standalone" }
+    let path: str = b.to_str() ?? "telos-standalone"
+    let start: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { start = i + 1 } }
+    path[start..path.len()].clone()
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let ran = try run()
+    match ran {
+        .Err(stop) => {
+            std.sys.Stdio.eprintln("${own_name()}: ${stop.message}")
+            stop.status
+        }
+        .Ok(o) => {
+            let wrote = try std.sys.Stdio.write_out(o.stdout)
+            let told = try std.sys.Stdio.write_err_bytes(o.stderr)
+            if wrote is .Err(e) {
+                std.sys.Stdio.eprintln("${own_name()}: cannot write: ${telos.front.reason(e.kind)}")
+                return telos.front.IO
+            }
+            if told.is_err() { return telos.front.IO }
+            o.code
+        }
+    }
+}
