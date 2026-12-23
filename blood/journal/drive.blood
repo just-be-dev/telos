@@ -1,0 +1,243 @@
+/// `journal-drive`: durable runs behind a line protocol, for tools/parity_journal.py, which gives the
+/// same commands to tools/reference/journal-ref/src/bin/drive.rs and compares the replies. Values and records are
+/// the hex of their canonical bytes; `opaque` is a value with no encoding.
+///
+///     load PATH | build NAME | frames N | collect | bind (EFFECT VERSION o|c|w)*
+///     journal RECORD*            the store's contents from now on
+///     fail N lost|kept           the Nth append from now fails, and its record is lost or kept
+///     start RUN ENTRY VALUE* | recover | verify
+///     dispatch ID | cancel ID | answer ID VALUE | together (ID VALUE)* | state
+///
+/// A reply is `ok`, or `error KIND TEXT`; the run's status, pending operations, new withdrawals and
+/// number of records; the records appended since the last reply; and a line with a dot.
+namespace telos.journal_drive
+
+struct Kept { records: Vec<Vec<u8>>, fail_in: u64, kept: bool }
+
+service Control {
+    fn reset(records: Vec<Vec<u8>>);
+    fn fail_in(n: u64, kept: bool);
+}
+
+fn empty() -> std.sync.Shared<std.sync.Mutex<Kept>> { std.sync.Shared.new_mutex<Kept>(Kept { records: [], fail_in: 0, kept: false }) }
+
+/// A journal in memory whose appends fail on demand.
+layer DriveStore: journal.Store, Control {
+    let state: std.sync.Shared<std.sync.Mutex<Kept>> = empty()
+    fn records() -> Vec<Vec<u8>> fails { journal.StoreError } {
+        let out: Vec<Vec<u8>> = []
+        std.sync.Shared.with_mutex<Kept, ()>(state, |mut k: Kept| { out = k.records.clone() })
+        out
+    }
+    fn append(index: u64, record: [u8]) fails { journal.StoreError } {
+        let found: u64 = 0
+        let fails = false
+        std.sync.Shared.with_mutex<Kept, ()>(state, |mut k: Kept| {
+            found = k.records.len()
+            if index == found {
+                fails = k.fail_in == 1
+                if k.fail_in > 0 { k.fail_in -= 1 }
+                if !fails || k.kept { k.records.push(record.to_vec()) }
+            }
+        })
+        if index != found { fail journal.StoreError.Conflict { expected: index, found } }
+        if fails { fail journal.StoreError.Io("the disk is full") }
+    }
+    fn reset(records: Vec<Vec<u8>>) { std.sync.Shared.with_mutex<Kept, ()>(state, |mut k: Kept| { k = Kept { records: records.clone(), fail_in: 0, kept: false } }) }
+    fn fail_in(n: u64, kept: bool) {
+        std.sync.Shared.with_mutex<Kept, ()>(state, |mut k: Kept| {
+            k.fail_in = n
+            k.kept = kept
+        })
+    }
+}
+
+struct Session {
+    program: Option<journal.DurableProgram>
+    bindings: Vec<journal.Binding>
+    run: Option<journal.DurableRun>
+    /// How many records were printed.
+    shown: u64
+}
+
+/// A command this tool does not take, or one out of place.
+struct Bad { text: str }
+
+fn unhex(s: str) -> Vec<u8> fails { Bad } { std.text.from_hex(s) catch { std.Malformed { .. } => fail Bad { text: "not hex" } } }
+
+fn value(s: str) -> embed.HostValue fails { Bad } {
+    if s == "opaque" { return .Opaque("<fn f>") }
+    let bytes = unhex(s)?
+    journal.decode_value(bytes) catch { journal.CodecError { message } => fail Bad { text: message.clone() } }
+}
+
+fn show(v: embed.HostValue) -> str { match (try journal.encode_value(v)) { .Ok(b) => std.text.to_hex(b), .Err(_) => "opaque" } }
+
+/// `text` on one line.
+fn line(text: str) -> str { text.replace("\\", "\\\\").replace("\n", "\\n") }
+
+fn error(e: journal.JournalError) -> str {
+    let kind: str = match e {
+        .Store(_) => "store"
+        .Codec(_) => "codec"
+        .Start(_) => "start"
+        .Version { .. } => "version"
+        .Divergence { .. } => "divergence"
+        .NotDurable(_) => "not-durable"
+        .Stale(_) => "stale"
+        .Refused(_) => "refused"
+        .Journal(_) => "journal"
+        .Poisoned => "poisoned"
+    }
+    "error $kind ${line(e.message())}"
+}
+
+fn pending(p: journal.PendingOperation) -> str {
+    let class: str = match p.binding.class { .Observation => "o", .Command => "c", .Wait => "w" }
+    let delivery: u64 = match p.delivery { .NotStarted => 0, .MaybeDelivered(n) => n }
+    "${p.correlation.show()} ${p.effect} ${p.operation} ${p.binding.version} $class $delivery ${p.recovered} [${std.text.join([show(a) for a in p.args], " ")}]"
+}
+
+fn load(path: str) -> journal.DurableProgram needs { std.sys.Fs } fails { Bad } {
+    let text = std.sys.Fs.read_text(path) catch { _ => fail Bad { text: "unreadable" } }
+    let source = core.Source.new("t.telos", text) ?? { fail Bad { text: "too large" } }
+    match move (try journal.DurableProgram.load(source)) { .Ok(p) => move p, .Err(_) => fail Bad { text: "refused" } }
+}
+
+fn opened(mut s: Session, move r: Result<journal.DurableRun, journal.JournalError>) -> str {
+    s.run = .None
+    match move r {
+        .Ok(run) => {
+            s.run = .Some(move run)
+            "ok"
+        }
+        .Err(e) => error(e)
+    }
+}
+
+fn configured(mut s: Session, words: Vec<str>) -> Option<str> needs { std.sys.Fs, Control } fails { Bad } {
+    let w = words[0].clone()
+    if w == "load" {
+        s.run = .None
+        s.program = .Some(load(words[1])?)
+    } else if w == "bind" {
+        s.bindings = []
+        for i in 0..words.len() / 3 {
+            let class: journal.OperationClass = if words[3 * i + 3] == "o" { .Observation } else if words[3 * i + 3] == "c" { .Command } else { .Wait }
+            s.bindings.push(journal.Binding.new(words[3 * i + 1], words[3 * i + 2], class))
+        }
+    } else if w == "journal" {
+        s.run = .None
+        s.shown = words.len() - 1
+        let records: Vec<Vec<u8>> = []
+        for i in 1..words.len() { records.push(unhex(words[i])?) }
+        Control.reset(records)
+    } else if w == "fail" {
+        Control.fail_in(std.num.parse_u64(words[1]) ?? 0, words[2] == "kept")
+    } else if w == "build" || w == "frames" || w == "collect" {
+        let .Some(p) = std.mem.take(mut s.program) else { fail Bad { text: "no program" } }
+        if w == "build" { p = p.with_implementation(words[1]) } else if w == "collect" { p = p.collect_always() } else {
+            p = p.with_limits(embed.Limits { max_frames: std.num.parse_u64(words[1]) ?? 0, max_scopes: 0, max_list_items: 0 })
+        }
+        s.program = .Some(move p)
+    } else { return .None }
+    .Some("ok")
+}
+
+fn correlation(text: str) -> journal.Correlation fails { Bad } { journal.Correlation.parse(text) catch { journal.BadId { message } => fail Bad { text: "bad correlation $message" } } }
+
+fn driven(mut run: journal.DurableRun, words: Vec<str>) -> str needs { journal.Store } fails { Bad, journal.JournalError } {
+    let w = words[0].clone()
+    if w == "state" { return "ok" }
+    if w == "dispatch" { return "ok ${run.begin_dispatch(correlation(words[1])?)?}" }
+    if w == "cancel" { let _ = run.cancel(correlation(words[1])?)? } else if w == "answer" { let _ = run.answer(correlation(words[1])?, value(words[2])?)? } else if w == "together" {
+        let answers: Vec<(journal.Correlation, embed.HostValue)> = []
+        for i in 0..words.len() / 2 { answers.push((correlation(words[2 * i + 1])?, value(words[2 * i + 2])?)) }
+        let _ = run.answer_together(answers)?
+    } else { fail Bad { text: "bad command" } }
+    "ok"
+}
+
+fn command(mut s: Session, words: Vec<str>) -> str needs { std.sys.Fs, journal.Store, Control } fails { Bad } {
+    if configured(mut s, words)? is .Some(reply) { return reply }
+    if s.program is .Some(p) {
+        if words[0] == "start" {
+            let .Some(id) = journal.RunId.parse(words[1]) else { return "bad run" }
+            let args: Vec<embed.HostValue> = []
+            for i in 3..words.len() { args.push(value(words[i])?) }
+            let r = try journal.DurableRun.start(p, id, words[2], args, s.bindings)
+            return opened(mut s, move r)
+        }
+        if words[0] == "recover" || words[0] == "verify" {
+            let r = try { if words[0] == "verify" { journal.DurableRun.verify(p, s.bindings)? } else { journal.DurableRun.recover(p, s.bindings)? } }
+            return opened(mut s, move r)
+        }
+    }
+    let .Some(run) = std.mem.take(mut s.run) else { return "no run" }
+    let done = try {
+        try { driven(mut run, words)? } catch {
+            Bad { text } => text.clone()
+            _ => ?
+        }
+    }
+    s.run = .Some(move run)
+    match move done { .Ok(reply) => reply, .Err(e) => error(e) }
+}
+
+fn push_run(mut out: str, mut run: journal.DurableRun) {
+    match run.status() {
+        .Waiting(p) => out.push("waiting ${p.correlation.show()}\n")
+        .Finished(o) => match o {
+            .Done(v) => out.push("done ${show(v)}\n")
+            .Cancelled => out.push("cancelled\n")
+            .Failed { kind, code, message } => out.push("failed $kind $code ${line(message)}\n")
+        }
+    }
+    for p in run.pending() { out.push("pending ${pending(p)}\n") }
+    for p in run.take_withdrawn() { out.push("withdrawn ${pending(p)}\n") }
+    out.push("committed ${run.committed()}\n")
+}
+
+fn state(mut s: Session) -> str needs { journal.Store } {
+    let out: str = ""
+    let taken = std.mem.take(mut s.run)
+    match move taken {
+        .Some(run) => {
+            push_run(mut out, mut run)
+            s.run = .Some(move run)
+        }
+        .None => {}
+    }
+    let records = journal.Store.records() ?? []
+    for i in s.shown..records.len() { out.push("+ ${std.text.to_hex(records[i])}\n") }
+    s.shown = records.len()
+    out
+}
+
+fn respond(mut s: Session, input: str) -> str needs { std.sys.Fs, journal.Store, Control } {
+    let words = [w.to_owned() for w in std.text.split_views(input, " ") if !w.is_empty()]
+    let reply = try { command(mut s, words)? } catch { Bad { text } => text.clone() }
+    "$reply\n${state(mut s)}.\n"
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } { provide { DriveStore } { serve()? } }
+
+fn serve() needs { std.sys.Stdio, std.sys.Fs, journal.Store, Control } fails { std.sys.IoError, std.Malformed } {
+    let s = Session { program: .None, bindings: [], run: .None, shown: 0 }
+    let input = std.bytes.Bytes.new()
+    let from: u64 = 0
+    loop {
+        // Answer every complete line, then read more.
+        let end = from
+        while end < input.len() && input.byte(end) != '\n' { end += 1 }
+        if end < input.len() {
+            let text = input.to_str_range(from, end)?
+            from = end + 1
+            std.sys.Stdio.write_out(respond(mut s, text))?
+            continue
+        }
+        input.consume(from)
+        from = 0
+        if std.sys.Stdio.read_in(mut input)? == 0 { break }
+    }
+}
