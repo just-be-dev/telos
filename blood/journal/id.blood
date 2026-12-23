@@ -54,7 +54,7 @@ pub fn TaskPath.parse(text: str) -> TaskPath fails { BadId } {
     if parts[0] != "0" { fail BadId { message: "task path ${debug(text)} does not start at the root 0" } }
     let steps: Vec<u32> = []
     for i in 1..parts.len() {
-        let n = natural(parts[i]) ?? std.u64.MAX
+        let n = natural_of(parts[i]) ?? std.u64.MAX
         if n > 0xFFFF_FFFF { fail BadId { message: "bad task path ${debug(text)}" } }
         steps.push(n.to_u32())
     }
@@ -70,7 +70,7 @@ pub fn OpId.parse(text: str) -> OpId fails { BadId } {
     let parts = cut(text, '/')
     if parts.len() != 3 { fail BadId { message: "operation ID ${debug(text)} is not run/task/seq" } }
     let run = RunId.parse(parts[0]) ?? { fail BadId { message: "bad run ID in ${debug(text)}" } }
-    let seq = natural(parts[2]) ?? { fail BadId { message: "bad sequence number in ${debug(text)}" } }
+    let seq = natural_of(parts[2]) ?? { fail BadId { message: "bad sequence number in ${debug(text)}" } }
     OpId { run: move run, task: TaskPath.parse(parts[1])?, seq }
 }
 pub fn OpId.show(o: OpId) -> str { "${o.run.text}/${o.task.show()}/${o.seq}" }
@@ -110,7 +110,7 @@ fn cut(text: str, mark: u8) -> Vec<str> {
 }
 
 /// The natural number `text` is the canonical decimal form of: digits, no leading zero, a `u64`.
-fn natural(text: [u8]) -> Option<u64> {
+fn natural_of(text: [u8]) -> Option<u64> {
     let n = text.len()
     if n == 0 || n > 20 || (n > 1 && text[0] == '0') { return .None }
     let out: u64 = 0
