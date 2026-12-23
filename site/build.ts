@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { cp, mkdir, rm } from "node:fs/promises";
 import { build as buildRepl } from "../repl/build.ts";
 import { Landing } from "./Landing.ts";
+import { lessonSocial, REPL_SOCIAL, SOCIAL_IMAGE, withSocialTags } from "./social.ts";
 import { lessons, pathFor } from "./tour/lessons.ts";
 
 const here = new URL(".", import.meta.url).pathname;
@@ -30,7 +31,7 @@ ${page.head}
   yield* Effect.promise(async () => {
     await Bun.write(`${dist}index.html`, html);
     await cp(`${here}site.css`, `${dist}site.css`);
-    for (const asset of ["mark.svg", "lockup.svg"]) {
+    for (const asset of ["mark.svg", "lockup.svg", SOCIAL_IMAGE.file]) {
       await cp(`${here}../design/telos/${asset}`, `${dist}${asset}`);
     }
     await cp(
@@ -54,7 +55,8 @@ ${page.head}
       naming: "[name].js",
     });
     if (!home.success) throw new AggregateError(home.logs, "Homepage script build failed");
-    await buildRepl();
+    const repl = `${await buildRepl()}index.html`;
+    await Bun.write(repl, withSocialTags(await Bun.file(repl).text(), REPL_SOCIAL));
     const tour = await Bun.build({
       entrypoints: [`${here}tour/main.ts`],
       outdir: `${dist}tour`,
@@ -67,10 +69,11 @@ ${page.head}
     if (!tour.success) throw new AggregateError(tour.logs, "Tour build failed");
     await cp(`${here}tour/style.css`, `${dist}tour/style.css`);
     // Real static paths: a reload, a shared link and Back all work without a router.
+    const tourHtml = await Bun.file(`${here}tour/index.html`).text();
     for (const lesson of lessons) {
       const dir = dist + pathFor(lesson).slice(1);
       await mkdir(dir, { recursive: true });
-      await cp(`${here}tour/index.html`, `${dir}index.html`);
+      await Bun.write(`${dir}index.html`, withSocialTags(tourHtml, lessonSocial(lesson)));
     }
     await cp(`${here}../repl/_headers`, `${dist}_headers`);
   });

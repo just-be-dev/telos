@@ -8,6 +8,7 @@ import { Head, type View } from "@effect/ui";
 import { Html, HtmlHead } from "@effect/ui/html";
 import { Schema } from "effect";
 import { highlighted } from "./highlight.ts";
+import { socialTags } from "./social.ts";
 import { GITHUB_URL, LANDING_RESULT, LANDING_SOURCE, REPL_PATH } from "./source.ts";
 
 const TITLE = "Telos · an embedded scripting language with effects";
@@ -48,9 +49,9 @@ export const Landing = LandingDef.make({
     Head.title(TITLE),
     HtmlHead.lang("en"),
     HtmlHead.meta({ name: "description", content: DESCRIPTION }),
-    HtmlHead.meta({ property: "og:title", content: TITLE }),
-    HtmlHead.meta({ property: "og:description", content: DESCRIPTION }),
-    HtmlHead.meta({ property: "og:type", content: "website" }),
+    ...socialTags({ title: TITLE, description: DESCRIPTION, path: "/" }).map((tag) =>
+      HtmlHead.meta(tag),
+    ),
     HtmlHead.link({ rel: "icon", href: "/mark.svg" }),
     HtmlHead.link({ rel: "stylesheet", href: "/site.css" }),
   ],

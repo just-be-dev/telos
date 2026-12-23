@@ -14,6 +14,7 @@ const types: Record<string, string> = {
   html: "text/html; charset=utf-8",
   css: "text/css",
   svg: "image/svg+xml",
+  png: "image/png",
   js: "text/javascript",
   map: "application/json",
   woff2: "font/woff2",

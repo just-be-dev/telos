@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { headersFor, parseHeaders } from "../repl/headers.ts";
+import { SOCIAL_IMAGE } from "../site/social.ts";
 
 const rules = parseHeaders(readFileSync(new URL("../repl/_headers", import.meta.url), "utf8"));
 const csp = (path: string): Map<string, string> => {
@@ -56,5 +57,12 @@ describe("repl/_headers", () => {
     expect(headersFor(rules, "/repl/telos.0123456789abcdef.wasm")["cache-control"]).toMatch(
       /immutable/,
     );
+  });
+
+  it("lets other sites show the link-preview image, and only that", () => {
+    const h = headersFor(rules, `/${SOCIAL_IMAGE.file}`);
+    expect(h["cross-origin-resource-policy"]).toBe("cross-origin");
+    expect(h["x-content-type-options"]).toBe("nosniff");
+    expect(headersFor(rules, "/")["cross-origin-resource-policy"]).toBe("same-origin");
   });
 });
