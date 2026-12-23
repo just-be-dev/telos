@@ -1,7 +1,7 @@
 // The portable fixture format, version 1. A case is a JSON file next to the
 // Telos source it exercises. These schemas are the single definition of the
-// format: `case.schema.json` (for non-TypeScript runners such as the Rust
-// rewrite) is generated from `Case` by `node conformance/run.ts --schema`.
+// format: `case.schema.json` (for runners in other
+// languages) is generated from `Case` by `node conformance/run.ts --schema`.
 //
 // The README in conformance/ explains every field and which ones are
 // normative.

@@ -1,20 +1,17 @@
-# Spec mode
+# Reviewed overrides
 
-Use **reference mode** (the default) to compare your implementation with
-the frozen expectations recorded in `conformance/cases`. Use **spec mode**
-when you want the canonical spec to take precedence wherever we know the
-two disagree:
+The files in `conformance/cases` keep the expectations recorded from the snapshot.
+Where the canonical spec disagrees with one, `overrides.json` holds a reviewed
+replacement. The runner applies them, and adds the split fixtures in `cases/`:
+this is **spec mode**, its default for the core corpus.
 
 ```sh
-mise run conformance:rust --spec      # spec mode
-mise run conformance:rust --both      # reference mode, then spec mode
+mise run conformance:cases            # spec mode
 mise run conformance:format --spec    # check the format of the split fixtures
 ```
 
-Spec mode leaves the original files alone. At run time the runner applies
-the reviewed overrides in `overrides.json` and adds the split fixtures in
-`cases/`. See `src/spec.rs` for the implementation and `tests/spec.rs` for
-the tests.
+See `blood/conformance/spec.blood` for the implementation and `spec_tests.blood`
+beside it for the tests.
 
 ## What an override may change
 
@@ -69,10 +66,9 @@ overrides applied and every run moved or superseded.
   does not allow;
 - disagrees with the recorded normative check report: a static
   rejection sits at the reference check's first error, and a split case's at its
-  first ill-typed split's. An override is therefore never derived from the Rust
+  first ill-typed split's. An override is therefore never derived from the
   checker's output, and a case with no reference check report cannot be
-  rejected (this is why `aliases/pattern-aliases`, a `telos-check` false
-  positive, stays a visible failure);
+  rejected;
 - displaces runs or signatures without accounting for every one: each must
   appear, unchanged (name, tier, requests, outcome), in exactly the listed
   splits, or be superseded by a rejected split; splits must cover every line of
@@ -80,8 +76,7 @@ overrides applied and every run moved or superseded.
 
 ## Results
 
-Spec mode checks 83 core cases and 15 split fixtures. The
-[results by mode](../README.md#results-by-mode) distinguish normative
-failures from allowed differences in legacy cases. `tests/spec.rs` checks
+The [results](../README.md#results) list allowed differences in legacy cases
+apart from normative failures. `blood/conformance/spec_tests.blood` checks
 that the overrides preserve the original runs or account for them with a
 static rejection.

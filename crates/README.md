@@ -27,7 +27,6 @@ expectations. Nothing regenerates them.
 | [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
 | [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos compile`, `telos inspect` and `telos bind` for pure entries and host requests; see its `README.md` | native only |
 | [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, P5); see its `README.md` | native, wasm32 (`FileStore` native only) |
-| [`telos-conformance`](../conformance) | Runs the portable corpus (`conformance/cases`) against the Rust crates; lives in `conformance/`, a workspace member | native (lib also builds for wasm32) |
 
 ## Toolchain
 

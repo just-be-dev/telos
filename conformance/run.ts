@@ -6,8 +6,8 @@
 //   node conformance/run.ts --schema        regenerate conformance/case.schema.json
 //
 // It never runs a case. The expectations were recorded from the TypeScript
-// reference interpreter, which has since been removed; the Rust runner
-// (`mise run conformance:rust`) executes them against the Rust crates.
+// reference interpreter, which has since been removed; the runner in
+// blood/conformance (`mise run conformance:cases`) executes them.
 //
 // Exit status 1 when a case is malformed or its source is missing.
 

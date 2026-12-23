@@ -2,7 +2,7 @@
 """Runs the Telos conformance corpora against a runtime binary (tools/RUN-PROTOCOL.md).
 
 Each case is compiled by the Rust `telos compile`, so only the runtime under --bin is on
-trial, not the checker (unless --source). Expectations and judging follow conformance/src/runner.rs in spec
+trial, not the checker (unless --source). Expectations and judging follow blood/conformance/runner.blood in spec
 mode (`mise run conformance`): cases/ with spec/overrides.json applied, the splits in
 spec/cases/, and extensions/cases/. The 12 programs in extensions/pending/ need a journal
 host and are out of reach of this protocol.

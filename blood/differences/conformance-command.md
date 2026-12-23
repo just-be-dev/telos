@@ -1,7 +1,7 @@
 # The conformance command: where Blood differs from Rust
 
 `telos.conformance.main` (`cli/conformance`, `conformance/{options,extension_report}`), against conformance/src/{cli,main}.rs. Standard
-output, standard error and exit status are the same, byte for byte, but for what follows (`tools/parity_conformance_command.py`).
+output, standard error and exit status are the same, byte for byte, but for what follows.
 
 ## Differences by design
 
@@ -25,9 +25,3 @@ output, standard error and exit status are the same, byte for byte, but for what
   scenarios themselves run in "the whole extension corpus passes strictly, its host scenarios on the journal".
 - `every_extension_case_passes_against_its_oracle` and `every_planned_case_is_consistent` (tests/{extensions,planned}.rs) check cases
   against an oracle that answers from the case itself. There is none here (`conformance-run.md`), and there are no planned cases.
-
-## Checks
-
-    blood build telos.conformance.main -o out/telos-conformance
-    cargo build --release -p telos-conformance
-    python3 -I tools/parity_conformance_command.py [--mutants N] [--seed S] [spec | extensions | arguments | corpora | planted ...]

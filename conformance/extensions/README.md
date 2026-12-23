@@ -20,7 +20,7 @@ conformance/extensions/
 ## Format
 
 Cases use the core corpus format unchanged (`telos-conformance/1`, see
-`../README.md`; schema `../case.schema.json`), so a Rust runner reads both
+`../README.md`; schema `../case.schema.json`), so one runner reads both
 directories with the same types. Extension cases add three conventions:
 
 - **Positive** cases load (`"load": "ok"`) and have at least one run with an
@@ -56,7 +56,7 @@ mise run conformance:index             # validate structure and index (exit 1 on
 mise run conformance:index --readme    # also compare the bullets with README.md at the index's rev
 ```
 
-The Rust runner runs them against the Rust crates, by feature (the `id` of
+The [runner](../README.md#the-runner) runs them by feature (the `id` of
 an index entry):
 
 ```sh
@@ -84,27 +84,24 @@ capabilities, that every `.telos` has a JSON or a pending entry, and that
 `index.json` lists every case and pending file exactly once, with
 positive/negative matching the case's `load`. It never executes a case.
 
-To execute cases, use the Rust runner (`--extensions`, below), or point another
+To execute cases, use the runner (`--extensions`, above), or point another
 runner at `cases/` instead of `../cases/`.
 
 ## Host checks
 
-Some pending programs have **host checks** (`../src/host.rs`): the
+Some pending programs have **host checks**
+([`blood/conformance/host.blood`](../../blood/conformance/host.blood)): the
 expectations of their header comment as named scenarios, run against the
-program's source by the implementation's host adapter. The Rust runner's
-adapter is `JournalHost` (`../src/durable.rs`): `telos-journal` on the
-checked `telos` façade, with worker loss simulated by dropping a run and
-recovering from its store, and forced collection by the runtime's collection
-policy (`telos::Limits { collection: Collection::EverySafePoint | Never, .. }`,
-also on `DurableProgram::with_limits`). Cancellation runs cleanup as ordinary
-work (`Execution::cancel` returns the next state: a request issued by a
-release, or `State::Cancelled`), which provides the hooks `cleanup-requests`,
-`masked-cancel` (a cancel while a release waits leaves that request pending
-under the same token) and `exit-report` (`Execution::secondary_causes`).
-A frame or heap limit (`telos::Limits { max_frames, max_scopes, .. }`) ends a
-run as a defect (`CallError::Failed`, journaled `Outcome::Failed { code:
-"frame-limit" | "heap-limit" }`) after its open scopes released, like any
-other defect (hook `limit-outcome`).
+program's source by the implementation's host adapter. The runner's adapter is
+`JournalHost` (`blood/conformance/durable*.blood`): the journal in
+`blood/journal`, with worker loss simulated by dropping a run and recovering from
+its store, and collection forced at every safe point. Cancellation runs cleanup as
+ordinary work (a cancel gives the next state: a request issued by a release, or
+cancelled), which provides the hooks `cleanup-requests`, `masked-cancel` (a cancel
+while a release waits leaves that request pending under the same token) and
+`exit-report` (the secondary causes of an execution). A frame or heap limit ends a
+run as a defect (`frame-limit` or `heap-limit`, journaled) after its open scopes
+released, like any other defect (hook `limit-outcome`).
 
 | program | scenarios |
 |---|---|

@@ -2,9 +2,11 @@
 use std::io::{BufRead, Write};
 
 use serde_json::{Value as Json, json};
-use telos_conformance::format::Value;
-use telos_conformance::runtime::{to_fixture, to_host};
 use telos_embed::{CallError, Cancel, Collection, Execution, HostValue, Limits, Outstanding, Program, Progress};
+
+#[path = "../../run-ref/src/value.rs"]
+mod value;
+use value::to_json;
 
 fn failed(e: &CallError) -> Json {
     match e {
@@ -23,8 +25,7 @@ fn unwilling(e: &CallError) -> Json {
 }
 
 fn value(v: &Json) -> HostValue {
-    let v: Value = serde_json::from_value(v.clone()).expect("a value");
-    to_host(&v).expect("a host value")
+    value::from_json(v).expect("a host value")
 }
 
 fn requests(items: &[Outstanding]) -> Json {
@@ -32,7 +33,7 @@ fn requests(items: &[Outstanding]) -> Json {
         .iter()
         .map(|o| {
             let r = &o.suspension.request;
-            let args: Vec<Value> = r.args.iter().map(to_fixture).collect();
+            let args: Vec<Json> = r.args.iter().map(to_json).collect();
             json!([o.suspension.token.index(), format!("{} {}.{}", o.task, r.effect, r.op), args])
         })
         .collect()
@@ -46,7 +47,7 @@ fn advance(x: &mut Execution, c: &Json, note: Option<(&str, Json)>) -> Json {
         }
     };
     let mut out = match step {
-        Ok(Progress::Done(v)) => json!({"done": to_fixture(&v), "display": v.to_string()}),
+        Ok(Progress::Done(v)) => json!({"done": to_json(&v), "display": v.to_string()}),
         Ok(Progress::Cancelled) => json!({"cancelled": true}),
         Ok(_) => json!({"suspended": true}),
         Err(e) => failed(&e),
@@ -59,7 +60,7 @@ fn advance(x: &mut Execution, c: &Json, note: Option<(&str, Json)>) -> Json {
             out[label] = requests(&items);
         }
     }
-    let causes: Vec<Value> = x.secondary_causes().iter().map(to_fixture).collect();
+    let causes: Vec<Json> = x.secondary_causes().iter().map(to_json).collect();
     if !causes.is_empty() {
         out["causes"] = json!(causes);
     }
