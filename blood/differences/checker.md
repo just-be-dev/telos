@@ -30,6 +30,9 @@ match Rust byte for byte.
 - `blood/check/corners/rows-machine-forked.telos`,
 - `blood/check/corners/rows-shared-install-included.telos`,
 - `blood/check/corners/rows-shared-install-list.telos` (state shared between tasks)
+- `blood/check/corners/coverage-narrow-broken-arms.telos`,
+- `blood/check/corners/coverage-shadowed-constructors.telos`,
+- `blood/check/corners/expr-err-hidden.telos` (union cases spelled like prelude constructors)
 
 ## Request patterns
 
@@ -49,6 +52,29 @@ match Rust byte for byte.
 - Rust: matching an operation that answers `List<A>` against `Effect<F, A>` assumes `A = List<A>`, accepts the arm, and can overflow the stack
   as above. When the answer is not a bare parameter, Rust rejects the same case ("can never match").
 - Blood: rejects both. A catch-all `_` covers the operation, as it does for the other impossible cases.
+
+## Constructors with one name
+
+### Cases spelled `Ok`, `Err`, `Some` or `None`
+
+`union-with-prelude-cases`, `union-case-taken-for-prelude`. Spec §2.3.3 ("`.Case` selects the visible constructor of the expected family", "The
+subject supplies a pattern's family", "Existing bare names retain their meaning"). Nothing in the spec reserves the four names.
+
+- Rust: a pattern `.Ok(n)` always means `Result`, so such a case of a union cannot be matched. The checker takes a bare `Ok(1)` for the prelude's;
+  the runtime takes it for the union's, and refuses to load (exit status 70) a program that also matches a real result.
+- Blood: the matched type decides in patterns. A bare `Ok(1)` is the prelude's, in the checker and in the runtime (`runtime/lower.blood`).
+- The runtime's own check of `match` coverage leaves out a match with such a name: it has no types, and the checker has already decided it.
+
+### Cases of two unions
+
+`union-cases-with-one-name`, `union-cases-sizes-differ`, `union-cases-missing`. Spec §2.3.3 ("Two declarations named `Open` in `DoorState` and
+`ConnectionState` remain distinct"; the example of `Size` and `Weight`).
+
+- Rust: `check` accepts two unions whose cases share a name with different payloads, and `run` refuses the program (exit status 70). The coverage
+  check knows a case only by its name, so a union inside another that has a case of that name gives "Patterns of different kinds in one position".
+  The state of a machine or an error of that name hides the case.
+- Blood: patterns find the case by the matched type, in the checker, its coverage and the runtime. A missing case of such a name is shown as
+  `Union.Case`.
 
 ## Requirements
 

@@ -43,12 +43,12 @@ pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails {
         .Ctor { name, args } => {
             let s = sym(mut m, name.name)
             let .Some(info) = find_ctor(lw, s) else { fail load_error("pattern", "Unknown constructor ${name.name} in a pattern", p.span) }
-            if info.arity != args.len() {
+            if info.arity != args.len() && !has_arity(lw, s, args.len()) {
                 fail load_error("pattern", "${name.name} has ${info.arity} field(s) but the pattern gives ${args.len()}", p.span)
             }
             let ids = lower_patterns(mut m, lw, args)?
             // A short name two unions declare is resolved by the matched type.
-            if is_ambiguous(lw, s) { return pattern_list(mut m, P_TAG, [s], ids) }
+            if is_ambiguous(lw, s) || clashes(lw, s) { return pattern_list(mut m, P_TAG, [s], ids) }
             let c = ctor(mut m, info.family, s, info.arity.to_u64())
             pattern_list(mut m, P_CTOR, [c], ids)
         }

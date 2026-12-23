@@ -106,7 +106,9 @@ fn Checker.ctor_pattern(mut c: Checker, p: ast.Pattern, id: ast.Ident, args: Vec
         c.error(PATTERN, "Unknown constructor $name in a pattern", p.span)
         return false
     }
-    if sig.kind is .Union { .. } {
+    // The subject supplies the family (§2.3.3), also when its case is spelled like a constructor of
+    // the prelude, a state of the machine or an error.
+    if sig.kind is .Union { .. } || c.has_case(subject, name) {
         let .Some(fields) = c.union_pattern_fields(p, name, ty) else { return false }
         if !c.field_count(p, name, fields.len(), args.len()) { return false }
         return c.patterns_into(args, fields, mut bound)
@@ -118,6 +120,12 @@ fn Checker.ctor_pattern(mut c: Checker, p: ast.Pattern, id: ast.Ident, args: Vec
         if !c.check(PATTERN, p.span, "Pattern $name can never match", r) { return false }
     } else if !c.expect(p, ty, k.result) { return false }
     c.patterns_into(args, k.fields, mut bound)
+}
+
+/// Whether `t` is a union with a case `name`.
+fn Checker.has_case(c: Checker, t: Ty, name: str) -> bool {
+    if t is .Union(u, args) { for a in c.store.alternatives(u, args) { if a.name == name { return true } } }
+    false
 }
 
 /// The errors a pattern of error constructors can match; `.None` when it can match other
@@ -273,7 +281,10 @@ struct CoverageInput {
 /// irrefutable pattern (spec §2.3.4). An inferred error set that is exhaustive only over
 /// the errors the rows name is closed to those errors. A case of a result that has no
 /// values needs no row (§8.4).
-fn Checker.exhaustiveness(mut c: Checker, q: CoverageInput) -> CoverageResult fails { Mixed } {
+fn Checker.exhaustiveness(mut c: Checker, given: CoverageInput) -> CoverageResult fails { Mixed } {
+    let q = given.clone()
+    let clashes = c.clashing_cases(q.columns)
+    if !clashes.is_empty() { q.rows = c.rows_told_apart(given.rows, q.columns, clashes) }
     let empty = c.empty_case(q)
     let impossible = q.impossible.clone()
     let result = c.covers(q, impossible)?
@@ -383,7 +394,7 @@ fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Vec<str>) -> Cov
 /// Every constructor with its coverage family, unions specialized to `columns`.
 fn Checker.base_ctors(c: Checker, columns: Vec<Ty>) -> Vec<NamedInfo> {
     let out = ctor_infos(c.ctors)
-    c.union_families(columns, mut out)
+    c.union_families(columns, c.clashing_cases(columns), mut out)
     out
 }
 
