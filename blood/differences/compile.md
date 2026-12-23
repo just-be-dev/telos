@@ -1,6 +1,6 @@
 # `telos compile`: what the port adds to Rust
 
-Without `--standalone` the output is Rust's. The tests are in `cli/bundle_tests.blood`, and `tools/check_standalone.py` runs whole files.
+Without `--standalone` the output is Rust's. The tests are in `cli/bundle_tests.blood` and `cli/macho_tests.blood`, and `tools/check_standalone.py` runs whole files.
 
 ## `--standalone`: a program as one executable file
 
@@ -23,5 +23,16 @@ file is FILE without its extension.
   with an exit code outside 0 to 255, 74 when the output could not be written.
 - **Where it runs.** Where `telos-standalone` does: on Linux a processor with AVX2 (Blood's default, x86-64-v3) and glibc 2.34 or newer. It reads
   itself through `/proc`.
-- **Not tested on a Mac.** A signature covers a file only up to its own end, so `codesign` will probably refuse one with a program behind it.
-  The likely fix is to put the program into a section of the executable and sign that.
+- **On a Mac** the program lies before the executable's code signature, so that the signature covers it, and the file is signed again, ad hoc as
+  Blood signs everything it builds (`cli/macho.blood`). `codesign --force --sign IDENTITY` can then replace that signature, and the program is still
+  found. Checked on Linux only: files made from an arm64 runtime have the right layout and hashes, but no Mac has run or signed one yet. To try it,
+  with Blood 0.0.19 on an Apple silicon Mac, in `blood/`:
+
+      blood build telos.standalone.main -o out/telos-standalone
+      blood build telos.compile.main -o out/compile
+      out/compile --standalone -o out/calc ../examples/cli/calc.telos
+      out/calc sum 1 2 3                                   # 6
+      codesign --verify --strict --verbose=2 out/calc      # valid on disk, satisfies its Designated Requirement
+      codesign --force --sign - out/calc                   # replacing existing signature
+      codesign --verify --strict --verbose=2 out/calc      # the same two lines
+      out/calc sum 1 2 3                                   # 6

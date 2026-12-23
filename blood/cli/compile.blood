@@ -98,7 +98,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc 
     }
     let .Ok(bytes) = encoded else { return telos.front.INTERNAL }
     if o.standalone {
-        bytes = telos.bundle.executable(bytes) catch { r => {
+        bytes = telos.bundle.executable(bytes, out) catch { r => {
             telos.front.eprint(r.text)
             return r.status
         } }
