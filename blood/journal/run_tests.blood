@@ -255,3 +255,15 @@ test "a verifying run reads only" {
         assert count() == 1
     }
 }
+
+test "several operations the host does not serve end the run" {
+    // The inferred row of `main` leaves out what the function under `Map` asks for.
+    let p = durable("effect Log =\n    | Ev(label: String) -> Unit\neffect Ask =\n    | Get(label: String) -> Int\nfn main() {\n    Effect.perform(Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(_) {\n        Task.scope(fn {\n            let a = Task.Fork(fn { Log.Ev(\"a\") })\n            let b = Task.Fork(fn { Ask.Get(\"b\") })\n            (a.Join, b.Join)\n        })\n    }))\n}\n")?
+    let wait = bound(["Wait"], .Wait)
+    provide { MemoryStore([]) } {
+        let r = begun(p, "r", wait)?
+        assert answered(mut r, "Sleep", .Unit)? == "host: Unhandled operation Log.Ev: the host does not provide Log"
+        assert kinds() == "HRAZ"
+        assert verified(p, wait) == "host: Unhandled operation Log.Ev: the host does not provide Log"
+    }
+}

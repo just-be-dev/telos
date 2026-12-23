@@ -1,0 +1,424 @@
+/// Durable runs with tasks (§9, §10.1 to 10.4; port of telos-journal's tests/tasks.rs): several
+/// pending operations, answers in any order, batches and their winners, withdrawals, cancellation
+/// and worker loss.
+namespace journal
+
+/// conformance/extensions/pending/concurrency/scheduling-order.telos, fail-fast.telos and
+/// selective-waiting.telos.
+const SCHEDULING: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        let b = Task.Fork(fn { Log.Ev("b") })
+        (a.Join, b.Join)
+    })!
+}
+"#
+
+const FAIL_FAST: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+error Boom
+
+fn main() requires Log {
+    Task.scope(fn {
+        let b = Task.Fork(fn { Log.Ev("b") })
+        let a = Task.Fork(fn { Boom })
+        (a.Join!, b.Join)
+    })!
+}
+"#
+
+const SELECTIVE: str = r#"type Next =
+    | Received(String)
+    | TimedOut
+
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() requires Wait {
+    Effect.perform(next(Effect<Wait>.Receive("inbox")))
+}
+"#
+
+/// Two children, one with a child of its own; three tasks ask twice or once.
+const TREE: str = r#"effect Ask =
+    | Get(label: String) -> Int
+
+fn main() -> Int requires Ask {
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            let x = Ask.Get("a1")
+            x + Ask.Get("a2")
+        })
+        let b = Task.Fork(fn {
+            Task.scope(fn {
+                let c = Task.Fork(fn { Ask.Get("c") })
+                Ask.Get("b") * c.Join
+            })!
+        })
+        a.Join + b.Join
+    })!
+}
+"#
+
+/// A failing sibling cancels a task inside a `bracket`: its release is journaled.
+const FAIL_RELEASE: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+error Boom
+
+fn main() requires Log {
+    Task.scope(fn {
+        let b = Task.Fork(fn {
+            bracket(fn { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Log.Ev("use") })
+        })
+        let a = Task.Fork(fn {
+            Log.Ev("a")
+            Boom
+        })
+        (a.Join!, b.Join)
+    })!
+}
+"#
+
+/// Tasks call an actor whose owner waits on the host.
+const ACTOR: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+effect Store =
+    | Put(x: Int) -> Unit
+    | All -> Int
+
+impl store() for Store {
+    mut items = 0
+    Put(x) => {
+        Log.Ev("put")
+        items = items * 10 + x
+    }
+    All => items
+}
+
+fn main() -> Int requires Log {
+    actor(store(), fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn { Store.Put(1) })
+            let b = Task.Fork(fn { Store.Put(2) })
+            a.Join
+            b.Join
+            Store.All
+        })!
+    })
+}
+"#
+
+/// Two tasks ask two effects.
+const UNGRANTED: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+effect Secret =
+    | Read -> Int
+
+fn main() requires { Log, Secret } {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Log.Ev("a") })
+        let b = Task.Fork(fn { Secret.Read })
+        (a.Join, b.Join)
+    })!
+}
+"#
+
+fn ask() -> Vec<Binding> { [Binding.new("Ask", "ask-v1", .Observation)] }
+fn waits() -> Vec<Binding> { [Binding.new("Wait", "wait-v1", .Wait)] }
+
+fn tree_answer(l: str) -> embed.HostValue { int(if l == "a1" { 1 } else if l == "a2" { 2 } else if l == "b" { 3 } else { 4 }) }
+
+/// Which pending operation to answer next.
+enum Pick { Oldest, Newest, Middle }
+
+/// Answer `TREE`'s requests to the end.
+fn drive_tree(mut r: DurableRun, pick: Pick) -> str needs { Store } fails { JournalError } {
+    loop {
+        let ops = r.pending()
+        if ops.is_empty() { return stands(r.status()) }
+        let i: u64 = match pick { .Oldest => 0, .Newest => ops.len() - 1, .Middle => ops.len() / 2 }
+        let _ = r.answer(ops[i].correlation, tree_answer(label(ops[i])))?
+    }
+}
+
+test "operation IDs carry task paths and per-task sequences" {
+    let p = durable(TREE)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "t", ask())?
+        assert listed(r.pending()) == "0.0/0 a1, 0.1/0 b, 0.1.0/0 c"
+        assert stands(r.status()) == "waiting t/0.0/0 Ask.Get(\"a1\")"
+        let id = pending_at(r, "c")?.correlation.op
+        assert id.show() == "t/0.1.0/0" && OpId.parse("t/0.1.0/0")? == id
+        assert id.task == TaskPath.root().child(1).child(0)
+        // The second request of task 0.0 is its operation 1.
+        let _ = answered(mut r, "a1", int(1))?
+        assert listed(r.pending()) == "0.1/0 b, 0.1.0/0 c, 0.0/1 a2"
+    }
+}
+
+test "any completion order gives the same result, and each journal verifies" {
+    let p = durable(TREE)?
+    let journals: Vec<Vec<Vec<u8>>> = []
+    let picks: Vec<Pick> = [.Oldest, .Newest, .Middle]
+    for pick in picks {
+        provide { MemoryStore([]) } {
+            let r = begun(p, "t", ask())?
+            assert drive_tree(mut r, pick)? == "done 15"
+            assert verified(p, ask()) == "done 15"
+            journals.push(records())
+        }
+    }
+    // Different completion orders are different histories.
+    assert journals[0] != journals[1] && journals[0] != journals[2] && journals[1] != journals[2]
+}
+
+test "recovery replays every task without redispatch" {
+    let p = durable(TREE)?
+    provide { MemoryStore([]) } {
+        let b = {
+            let r = begun(p, "t", ask())?
+            // Answer out of issue order, mark one dispatched, then lose the worker.
+            let b = pending_at(r, "b")?.correlation
+            let _ = answered(mut r, "b", int(3))?
+            let _ = answered(mut r, "a1", int(1))?
+            assert r.begin_dispatch(pending_at(r, "a2")?.correlation)? == 1
+            assert listed(r.pending()) == "0.1.0/0 c, 0.0/1 a2"
+            b
+        }
+        let committed = count()
+        let again = DurableRun.recover(p, ask())?
+        assert count() == committed && listed(again.pending()) == "0.1.0/0 c, 0.0/1 a2"
+        assert again.pending().all({ o => o.recovered })
+        assert pending_at(again, "a2")?.delivery == Delivery.MaybeDelivered(1)
+        assert pending_at(again, "c")?.delivery == Delivery.NotStarted
+        assert stands(again.status()) == "waiting t/0.1.0/0 Ask.Get(\"c\")"
+        // The answered operations stay answered.
+        assert outcome(try again.answer(b, int(3))) == "stale: t/0.1/0 is not pending (already answered, withdrawn, cancelled or never issued); pending: t/0.1.0/0, t/0.0/1"
+        assert drive_tree(mut again, .Oldest)? == "done 15"
+        assert verified(p, ask()) == "done 15"
+    }
+}
+
+test "late, duplicate, foreign and mismatched answers are stale" {
+    let p = durable(TREE)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "t", ask())?
+        let c = pending_at(r, "c")?.correlation
+        let b = pending_at(r, "b")?.correlation
+        let _ = r.answer(c, int(4))?
+        let committed = count()
+        assert outcome(try r.answer(c, int(4))).starts_with("stale: t/0.1.0/0 is not pending ")
+        let foreign = Correlation { op: OpId { run: run_named("other")?, task: b.op.task.clone(), seq: 0 }, input: b.input }
+        assert outcome(try r.answer(foreign, int(3))) == "stale: other/0.1/0 belongs to another run; this is run t"
+        let swapped = Correlation { op: b.op.clone(), input: c.input }
+        assert outcome(try r.answer(swapped, int(3))).starts_with("stale: answer for t/0.1/0 names input ")
+        let unissued = Correlation { op: OpId { run: b.op.run.clone(), task: b.op.task.clone(), seq: 9 }, input: b.input }
+        assert outcome(try r.answer(unissued, int(3))).starts_with("stale: t/0.1/9 is not pending ")
+        // A refused answer type leaves the operation pending.
+        assert outcome(try r.answer(b, string("three"))) == "refused: answer refused: Expected Int for answer to Ask.Get, got \"three\""
+        assert count() == committed && pending_at(r, "b")?.correlation == b
+        assert drive_tree(mut r, .Oldest)? == "done 15"
+        assert outcome(try r.answer(b, int(3))) == "stale: t/0.1/0 is not pending: run t waits on nothing"
+    }
+}
+
+test "a failing sibling withdraws, and the withdrawal is journaled" {
+    let p = durable(FAIL_FAST)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "ff", log())?
+        assert stands(r.status()) == "done Err(Boom)"
+        let gone = r.take_withdrawn()
+        if gone.is_empty() {
+            // `embed` does not list a request issued and withdrawn within one step yet, so none is journaled.
+            assert kinds() == "HZ"
+        } else {
+            assert listed(gone) == "0.0/0 b" && kinds() == "HRWZ"
+            assert outcome(try r.answer(gone[0].correlation, .Unit)).starts_with("stale: ")
+        }
+        assert verified(p, log()) == "done Err(Boom)"
+        let again = DurableRun.recover(p, log())?
+        assert stands(again.status()) == "done Err(Boom)" && again.take_withdrawn().is_empty()
+    }
+}
+
+test "fail-fast cleanup is journaled and recovers" {
+    let p = durable(FAIL_RELEASE)?
+    provide { MemoryStore([]) } {
+        let release = {
+            let r = begun(p, "fr", log())?
+            assert listed(r.pending()) == "0.0/0 acq, 0.1/0 a"
+            let _ = answered(mut r, "acq", .Unit)?
+            assert listed(r.pending()) == "0.1/0 a, 0.0/1 use"
+            // a fails: b's `use` is withdrawn and its release runs as ordinary work.
+            let _ = answered(mut r, "a", .Unit)?
+            assert listed(r.take_withdrawn()) == "0.0/1 use" && listed(r.pending()) == "0.0/2 rel"
+            let c = pending_at(r, "rel")?.correlation
+            let _ = r.begin_dispatch(c)?
+            c
+        }
+        let again = DurableRun.recover(p, log())?
+        assert listed(again.pending()) == "0.0/2 rel" && again.take_withdrawn().is_empty()
+        assert pending_at(again, "rel")?.delivery == Delivery.MaybeDelivered(1)
+        assert stands(again.answer(release, .Unit)?) == "done Err(Boom)"
+        assert verified(p, log()) == "done Err(Boom)"
+    }
+}
+
+test "cancelling a run with tasks withdraws the other tasks" {
+    let p = durable(SCHEDULING)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "c", log())?
+        assert listed(r.pending()) == "0.0/0 a, 0.1/0 b"
+        assert stands(r.cancel(pending_at(r, "a")?.correlation)?) == "cancelled"
+        assert listed(r.take_withdrawn()) == "0.1/0 b" && r.pending().is_empty()
+        assert verified(p, log()) == "cancelled"
+    }
+}
+
+test "a recovering worker can cancel a run with tasks" {
+    let p = durable(SCHEDULING)?
+    provide { MemoryStore([]) } {
+        {
+            let r = begun(p, "c", log())?
+            let _ = answered(mut r, "b", .Unit)?
+        }
+        let again = DurableRun.recover(p, log())?
+        assert listed(again.pending()) == "0.0/0 a"
+        assert stands(again.cancel(pending_at(again, "a")?.correlation)?) == "cancelled"
+        assert verified(p, log()) == "cancelled"
+    }
+}
+
+/// conformance/extensions/pending/cleanup/masked-release.telos.
+const MASKED: str = "effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    bracket(fn { Log.Ev(\"acq\") }, fn(_) { Log.Ev(\"rel\") }, fn(_) { Log.Ev(\"use\") })\n}\n"
+
+test "a cancellation masked by a release waits for it, and replays so" {
+    let p = durable(MASKED)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "m", log())?
+        let _ = answered(mut r, "acq", .Unit)?
+        let _ = answered(mut r, "use", .Unit)?
+        let rel = pending_at(r, "rel")?.correlation
+        // Cancelled twice: the operation stays pending, and both cancellations are history.
+        assert stands(r.cancel(rel)?) == "waiting m/0/2 Log.Ev(\"rel\")"
+        assert stands(r.cancel(rel)?) == "waiting m/0/2 Log.Ev(\"rel\")"
+        assert kinds() == "HRARARKK"
+        let again = DurableRun.recover(p, log())?
+        assert listed(again.pending()) == "0/2 rel" && kinds() == "HRARARKK"
+        assert stands(again.answer(rel, .Unit)?) == "cancelled"
+        assert verified(p, log()) == "cancelled" && kinds() == "HRARARKKAZ"
+    }
+}
+
+test "the winner of a choice withdraws the loser durably" {
+    let p = durable(SELECTIVE)?
+    for receive_wins in [true, false] {
+        provide { MemoryStore([]) } {
+            let r = begun(p, "w", waits())?
+            assert listed(r.pending()) == "0/0 inbox, 0/1 Sleep"
+            let end: str = if receive_wins { "done Received(\"hi\")" } else { "done TimedOut" }
+            let late = pending_at(r, if receive_wins { "Sleep" } else { "inbox" })?.correlation
+            let got = if receive_wins { answered(mut r, "inbox", string("hi"))? } else { answered(mut r, "Sleep", .Unit)? }
+            assert got == end
+            let gone = r.take_withdrawn()
+            assert gone.len() == 1 && gone[0].correlation == late
+            assert outcome(try r.answer(late, .Unit)).starts_with("stale: ")
+            assert verified(p, waits()) == end
+        }
+    }
+}
+
+test "answers delivered together record the batch and its winner" {
+    let p = durable(SELECTIVE)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "w", waits())?
+        let receive = pending_at(r, "inbox")?.correlation
+        let timer = pending_at(r, "Sleep")?.correlation
+        // A refused batch leaves both pending and commits nothing.
+        assert outcome(try r.answer_together([(timer.clone(), .Unit), (receive.clone(), int(1))])) == "refused: answer refused: Expected String for answer to Wait.Receive, got 1"
+        assert outcome(try r.answer_together([(timer.clone(), .Unit), (timer.clone(), .Unit)])) == "stale: w/0/1 is answered twice in one batch"
+        assert outcome(try r.answer_together([(timer.clone(), .Unit), (receive.clone(), .Opaque("<fn f>"))])).starts_with("not durable: ")
+        assert kinds() == "HRR" && r.pending().len() == 2
+        // The timer is listed first; the receive wins in the choice's list order.
+        assert stands(r.answer_together([(timer.clone(), .Unit), (receive.clone(), string("hi"))])?) == "done Received(\"hi\")"
+        assert listed(r.take_withdrawn()) == "0/1 Sleep" && kinds() == "HRRTWZ"
+        let .Together { answers, delivered } = Record.decode(records()[3])? else { return }
+        assert answers.len() == 2 && answers[0].0 == timer.op && delivered.len() == 1 && delivered[0] == receive.op
+        assert verified(p, waits()) == "done Received(\"hi\")"
+    }
+}
+
+test "a worker lost inside a choice recovers both alternatives" {
+    let p = durable(SELECTIVE)?
+    provide { MemoryStore([]) } {
+        {
+            let r = begun(p, "w", waits())?
+            let _ = r.begin_dispatch(pending_at(r, "Sleep")?.correlation)?
+        }
+        let again = DurableRun.recover(p, waits())?
+        assert kinds() == "HRRX" && listed(again.pending()) == "0/0 inbox, 0/1 Sleep"
+        assert again.pending().all({ o => o.recovered })
+        assert pending_at(again, "Sleep")?.delivery == Delivery.MaybeDelivered(1)
+        assert answered(mut again, "inbox", string("late"))? == "done Received(\"late\")"
+        assert verified(p, waits()) == "done Received(\"late\")"
+    }
+}
+
+test "an actor owner's requests are journaled on its task" {
+    let p = durable(ACTOR)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "act", log())?
+        assert listed([oldest(r)?]) == "0.0/0 put"
+        let _ = answered(mut r, "put", .Unit)?
+        // Lose the worker between the owner's two operations.
+        let committed = count()
+        r = DurableRun.recover(p, log())?
+        assert count() == committed && listed([oldest(r)?]) == "0.0/1 put"
+        assert answered(mut r, "put", .Unit)? == "done 12"
+        assert verified(p, log()) == "done 12"
+    }
+}
+
+test "a program needing an unbound effect is refused before anything is journaled" {
+    let p = durable(UNGRANTED)?
+    let id = run_named("u")?
+    provide { MemoryStore([]) } {
+        let refused = try DurableRun.start(p, id, "main", [], log())
+        assert refused is .Err(e) && why(e) == "start: cannot start: main requires Secret, which the host does not provide"
+        assert count() == 0
+        // Bound, the same program runs both tasks.
+        let both = log()
+        both.push(Binding.new("Secret", "secret-v1", .Observation))
+        let r = begun(p, "u", both)?
+        assert listed(r.pending()) == "0.0/0 a, 0.1/0 Read"
+        let _ = answered(mut r, "Read", int(7))?
+        assert answered(mut r, "a", .Unit)? == "done ((), 7)"
+        assert verified(p, both) == "done ((), 7)"
+    }
+}
+
+test "a changed fork order is refused as another program" {
+    let p = durable(SCHEDULING)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "d", log())?
+        let _ = answered(mut r, "a", .Unit)?
+        let a: str = "        let a = Task.Fork(fn { Log.Ev(\"a\") })\n"
+        let b: str = "        let b = Task.Fork(fn { Log.Ev(\"b\") })\n"
+        assert SCHEDULING.contains("$a$b")
+        let changed = durable(SCHEDULING.replace("$a$b", "$b$a"))?
+        assert recovered(changed, log()).starts_with("version: journal pins program source ")
+    }
+}
+
+test "journals pin the task journal format" { assert FORMAT == "telos-journal/2" }

@@ -1,0 +1,53 @@
+/// Replay of a traversal whose `Next` asks the host (port of telos-journal's tests/iteration.rs).
+namespace journal
+
+const TRAVERSAL: str = r#"effect Mail =
+    | Receive(box: String) -> String?
+
+type Inbox = | Inbox(String)
+
+impl Iterate<Inbox, String, Unit> requires Mail {
+    Start(_) => ()
+    Next(Inbox(box), _) => match Mail.Receive(box) {
+        Some(message) => (message, ())
+        None => None
+    }
+}
+
+fn joined(box: String) -> String requires Mail {
+    mut out = ""
+    for message in Inbox(box) {
+        out = "{out}{message};"
+    }
+    out
+}
+"#
+
+/// The inbox: its `n`th message, then `None`.
+fn message(n: u64) -> embed.HostValue {
+    let texts: Vec<str> = ["a", "b", "c"]
+    if n < texts.len() { embed.HostValue.some(string(texts[n])) } else { embed.HostValue.none() }
+}
+
+test "a recovered traversal waits at the same next without asking again" {
+    let p = durable(TRAVERSAL)?
+    let mail: Vec<Binding> = [Binding.new("Mail", "mail-v1", .Observation)]
+    provide { MemoryStore([]) } {
+        let third = {
+            let r = DurableRun.start(p, run_named("it")?, "joined", [string("in")], mail)?
+            for n in 0..2 {
+                assert stands(r.status()) == "waiting it/0/$n Mail.Receive(\"in\")"
+                let _ = r.answer(oldest(r)?.correlation, message(n))?
+            }
+            oldest(r)?.correlation
+        }
+        let before = count()
+        let again = DurableRun.recover(p, mail)?
+        assert count() == before
+        assert oldest(again)?.correlation == third && oldest(again)?.recovered
+        // One more item, and one `Next` for the end.
+        assert stands(again.answer(third, message(2))?) == "waiting it/0/3 Mail.Receive(\"in\")"
+        assert stands(again.answer(oldest(again)?.correlation, message(3))?) == "done \"a;b;c;\""
+        assert verified(p, mail) == "done \"a;b;c;\""
+    }
+}
