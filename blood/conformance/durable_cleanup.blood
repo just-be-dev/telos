@@ -108,12 +108,12 @@ fn secondary_cause(p: journal.DurableProgram) -> str fails { Unmet } {
 /// A lowered frame limit, so the limit is reached quickly.
 fn low_frames() -> embed.Limits { embed.Limits { max_frames: 10000, max_scopes: 0, max_list_items: 0 } }
 
-/// The code of the defect `main` ends with under `limits`.
-fn limit_of(p: embed.Program, limits: embed.Limits) -> str fails { Unmet } {
+/// The defect `main` ends with under `limits`.
+fn limit_of(p: embed.Program, limits: embed.Limits) -> core.Diagnostic fails { Unmet } {
     let end = try started_to_end(p, limits)
     match end {
         .Ok(v) => fail Unmet { message: "main ended with $v, not with a limit" }
-        .Err(.Failed(d)) => d.code.clone()
+        .Err(.Failed(d)) => d.clone()
         .Err(.Host(d)) => fail Unmet { message: "main ended with a non-defect error: ${d.message}" }
     }
 }
@@ -125,14 +125,16 @@ fn started_to_end(p: embed.Program, limits: embed.Limits) -> str fails { embed.C
 
 fn limit_outcome(p: journal.DurableProgram) -> str fails { Unmet } {
     let lowered = limit_of(p.program(), low_frames())?
-    expect(lowered == "frame-limit", "lowered limit ended with $lowered")?
+    expect(lowered.code == "frame-limit", "lowered limit ended with ${lowered.code}")?
     let default = limit_of(p.program(), no_limits())?
-    expect(default == "frame-limit" || default == "heap-limit", "default limits ended with $default")?
-    "lowered frame limit: $lowered; default limits: $default"
+    expect(default.code == "frame-limit" || default.code == "heap-limit", "default limits ended with ${default.code}")?
+    // The message names the limit.
+    expect(lowered.message != default.message, "the lowered limit was not applied: ${lowered.message}")?
+    "lowered frame limit: ${lowered.code}; default limits: ${default.code}"
 }
 
-/// `guarded` run on `x` to the defect that ends it: its code and the labels asked before.
-fn guarded_to_defect(mut x: embed.Execution) -> (str, Vec<str>) fails { Unmet } {
+/// `guarded` run on `x` to the defect that ends it: that and the labels asked before.
+fn guarded_to_defect(mut x: embed.Execution) -> (core.Diagnostic, Vec<str>) fails { Unmet } {
     let seen: Vec<str> = []
     loop {
         let now = try go_in_memory(mut x)
@@ -143,7 +145,7 @@ fn guarded_to_defect(mut x: embed.Execution) -> (str, Vec<str>) fails { Unmet } 
                 x.complete(o.token, .Unit) catch { e => fail Unmet { message: "answer: ${e.message()}" } }
             }
             .Ok(other) => fail Unmet { message: "guarded ended with ${show_progress(other)} after ${joined(seen)}" }
-            .Err(.Failed(d)) => return (d.code.clone(), seen)
+            .Err(.Failed(d)) => return (d.clone(), seen)
             .Err(.Host(d)) => fail Unmet { message: "guarded ended with ${d.message} after ${joined(seen)}" }
         }
     }
@@ -151,16 +153,16 @@ fn guarded_to_defect(mut x: embed.Execution) -> (str, Vec<str>) fails { Unmet } 
 
 fn limit_releases(move p: journal.DurableProgram) -> str fails { Unmet } {
     let x = start_in_memory(p.program(), "guarded", [], ["Log"], low_frames())?
-    let (code, seen) = guarded_to_defect(mut x)?
+    let (defect, seen) = guarded_to_defect(mut x)?
     expect(seen == ["acq", "rel"], "in-memory requests ${joined(seen)}")?
-    expect(code == "frame-limit", "in memory ended with $code")?
+    expect(defect.code == "frame-limit", "in memory ended with ${defect.code}")?
     let low = p.with_limits(low_frames())
     provide { journal.MemoryStore([]) } {
         let live = start_run(low, "rl", "guarded", [], log_bindings())?
         let d = drive_run(mut live)?
         let labels = [op_label(o) for o in d.ops]
         expect(labels == ["acq", "rel"], "journaled requests ${joined(labels)}")?
-        expect(d.end is .Finished(.Failed { code: c, .. }) && c == "frame-limit", "journaled run ended ${show_status(d.end)}")?
+        expect(d.end is .Finished(.Failed { code, message, .. }) && code == "frame-limit" && message == defect.message, "journaled run ended ${show_status(d.end)}")?
         verify_run(low, log_bindings(), d.end)?
         "in memory and journaled: Log.Ev(\"acq\"), Log.Ev(\"rel\") once, then ${show_status(d.end)} (verified)"
     }
