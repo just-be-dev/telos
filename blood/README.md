@@ -16,6 +16,7 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `cli/compile.blood`, `cli/source.blood` | `telos compile`; running a source | done |
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`blood build telos.fmt.main -o out/fmt`, `tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples | done ([journal/README.md](journal/README.md)) |
+| `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done but for reference mode ([conformance/README.md](conformance/README.md)) |
 | `cli/wasm.blood` | a small WebAssembly module over the above | trial |
 
 A program goes from source to running without Rust: `out/telos-run FILE.telos` loads its modules, checks, compiles and runs it.
@@ -35,6 +36,9 @@ What the table does not list is not ported yet.
                                                      # integers      python3 tools/fuzz_integers.py --limits
     blood build telos.recover.main -o out/telos-recover
     blood build telos.release.main -o out/telos-release  # journal   python3 -I tools/parity_journal_examples.py
+    blood build telos.conformance.main -o out/telos-conformance
+                                                     # conformance   out/telos-conformance --strict [--extensions]
+                                                     #               python3 -I tools/parity_conformance_command.py
     BLOOD_WASM_LD=<script> blood build telos.run.root --target wasm32-unknown-unknown --emit cdylib -o out/telos.wasm
                                                      # Wasm          python3 -I tools/conformance.py --bin tools/run-wasm.mjs
 
