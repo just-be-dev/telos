@@ -99,10 +99,9 @@ see the [conformance guide](../conformance/README.md).
 
 ## WebAssembly
 
-Both modules are built from `blood/`. That needs what mise does not install:
-[Blood 0.0.19](https://github.com/anomalyco/blood#install), and Clang and wasm-ld 19 or
-newer (`apt install clang-20 lld-20`; `brew install llvm lld`). `scripts/build-wasm.sh`
-finds them, or says what is missing.
+Both modules are built from `blood/`. That needs Clang and wasm-ld 19 or newer, which
+mise does not install (`apt install clang-20 lld-20`; `brew install llvm lld`).
+`scripts/build-wasm.sh` finds them, or says what is missing.
 
 | Task                 | What it does                                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------- |
