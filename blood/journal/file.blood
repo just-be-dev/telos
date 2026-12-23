@@ -12,7 +12,7 @@
 /// something committed: `StoreError.Corrupt`, and nothing is cut.
 namespace journal
 
-const MAGIC: str = "TJ1 "
+const FRAME_MAGIC: str = "TJ1 "
 /// Disks write sectors whole; larger ones are multiples of this.
 const SECTOR: u64 = 512
 /// 0666, less the umask.
@@ -147,7 +147,7 @@ fn sync_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 
 fn frame_of(record: [u8]) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(record.len() + 90)
-    out.push_str("$MAGIC${std.text.fmt_hex_u64(record.len(), 1)} ${std.enc.hex_32(std.crypto.sha256(record))}\n")
+    out.push_str("$FRAME_MAGIC${std.text.fmt_hex_u64(record.len(), 1)} ${std.enc.hex_32(std.crypto.sha256(record))}\n")
     out.push_bytes(record)
     out.push_str("\n")
     out
@@ -165,8 +165,8 @@ priv enum Head {
 /// `exact` takes only what `frame_of` writes; otherwise capitals and leading zeros pass too, as in Rust.
 fn head_of(t: [u8], exact: bool) -> Head {
     let i: u64 = 0
-    while i < MAGIC.len() {
-        if i == t.len() || t[i] != MAGIC.byte(i) { return .Part(i) }
+    while i < FRAME_MAGIC.len() {
+        if i == t.len() || t[i] != FRAME_MAGIC.byte(i) { return .Part(i) }
         i += 1
     }
     let first = i
@@ -201,12 +201,12 @@ fn payload_at(bytes: [u8], at: u64) -> Option<(u64, u64)> {
 fn is_torn(bytes: [u8], at: u64) -> bool {
     let t = bytes[at..bytes.len()]
     // Whole frames up to the end were committed after this one. Others may be text in its record.
-    let i = std.bytes.find(t, 1, t.len(), MAGIC)
+    let i = std.bytes.find(t, 1, t.len(), FRAME_MAGIC)
     while i < t.len() {
         let end = i
         while payload_at(t, end) is .Some(p) { end = p.1 + 1 }
         if end == t.len() { return false }
-        i = std.bytes.find(t, if end > i { end } else { i + 1 }, t.len(), MAGIC)
+        i = std.bytes.find(t, if end > i { end } else { i + 1 }, t.len(), FRAME_MAGIC)
     }
     match head_of(t, true) {
         .Line { len, sum, end } => {
