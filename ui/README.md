@@ -13,7 +13,7 @@ mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
 mise run ui:e2e       # build, then drive the demo in headless Chrome (CHROME=path to override)
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
-target/debug/telos check ui/telos/tasks.telos   # check the whole module graph
+blood/out/telos check ui/telos/tasks.telos   # check the whole module graph
 ```
 
 ## Layout
@@ -116,7 +116,7 @@ event, dispatch it to a message, update, repeat.
 The task list above keeps child models in its root. A second example,
 [`independent.telos`](telos/independent.telos), uses the same views and host
 protocol with a different ownership model. Try the headless test above or run
-`target/debug/telos check ui/telos/independent.telos`. The browser still serves
+`blood/out/telos check ui/telos/independent.telos`. The browser still serves
 the task list.
 
 The root installs an ordinary `component.registry` implementation with
@@ -225,7 +225,7 @@ those types inside each instance and leaves its lifetime to the caller.
 ## Language notes
 
 The prototype needed no runtime or language changes. It ran into the following
-(repros are minimal files that reproduce with `target/debug/telos run`):
+(repros are minimal files that reproduce with `blood/out/telos run`):
 
 1. **Type parameters of a generic type alias are not substituted capture-free.**
    `fn swap<S, E>(p: Pair<E, S>) -> Pair<S, E>` with `type Pair<S, E> = {...}` is

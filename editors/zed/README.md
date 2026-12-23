@@ -12,7 +12,7 @@ in expressions, `for n in 1..3 { ... }` loops and `-9..-1` range patterns,
 `match`, `error` declarations and
 `machine` declarations (external or inline effect, `state`, `initial`, paired
 `state, Operation` clause patterns; there is no `become`).
-The frozen Rust parser corpus provides a baseline for syntax coverage.
+The frozen parser corpus provides a baseline for syntax coverage.
 Some newer syntax is still being added.
 
 Nothing here is published; it is installed as a Zed *dev extension* from this
@@ -67,17 +67,16 @@ The fixture checks (`tree-sitter-telos/scripts/check-fixtures.mjs`, the last ste
 - parses every `tree-sitter-telos/test/fixtures/*.telos` without ERROR/MISSING
   nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
   `direct.telos`) are exempt from the parity check. `indexing.telos` is not:
-  the Rust parser accepts it, and its statement counts must match. Neither is
-  `ranges.telos`: until the Rust parser has ranges it counts as rejected, after
-  that its statement counts must match too;
-- parser parity: for the other fixtures and the programs of the Rust parser's
+  Telos accepts it, and its statement counts must match. Neither is
+  `ranges.telos`: its statement counts must match too;
+- parser parity: for the other fixtures and the programs of the
   frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`),
-  every program the Rust parser accepts
-  (through the `telos-syntax` crate's `dump` example) needs a clean
+  every program Telos accepts
+  (through `blood/out/dump`, which the task builds) needs a clean
   Tree-sitter parse, the same declarations, the same impl init/clauses and the
   same statement count in every source block;
 - grammar gaps: the current examples and conformance programs are parsed too,
-  and those the Rust parser accepts but Tree-sitter does not are counted (and
+  and those Telos accepts but Tree-sitter does not are counted (and
   listed with `VERBOSE=1`) without failing the check;
 - compiles every query in `languages/telos/`;
 - checks the highlight assertions in `tree-sitter-telos/test/highlight/`

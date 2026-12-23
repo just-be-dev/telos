@@ -197,7 +197,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="telos_formal", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="generate cases, ask the model and the implementation, report differences")
-    r.add_argument("--telos", help="telos binary (default target/debug/telos or $TELOS_BIN)")
+    r.add_argument("--telos", help="telos binary (default blood/out/telos or $TELOS_BIN)")
     r.add_argument("--scenario", default="closed,open", help="closed, open or both (comma separated)")
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--samples", type=int, default=4000, help="sampled cases per sampled scenario")

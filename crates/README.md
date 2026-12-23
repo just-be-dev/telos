@@ -25,7 +25,7 @@ expectations. Nothing regenerates them.
 | [`telos-bindgen`](telos-bindgen) | The generator interface behind `telos bind`: the host contract as typed data, the `Generator` trait and registry, naming policy, manifest and safe writes, the `outline` target (`docs/telos-bind.md`) | native |
 | [`telos-bindgen-typescript`](telos-bindgen-typescript) | The `typescript` and `effect-ts` targets of `telos bind`: one `index.ts` per program on telos-js (`telos-js/bind`, `telos-js/bind/effect`) with codecs and the contract check | native |
 | [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
-| [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos compile`, `telos inspect` and `telos bind` for pure entries and host requests; see its `README.md` | native only |
+| [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos compile`, `telos inspect` and `telos bind` for pure entries and host requests; see [the command](../docs/cli.md) | native only |
 
 ## Toolchain
 

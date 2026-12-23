@@ -57,8 +57,8 @@ run = "npm ci --silent --no-audit --no-fund"
 # --- everyday ---------------------------------------------------------------------
 
 [tasks.build]
-description = "Build the native `telos` CLI (target/debug/telos) and the static site (dist/)"
-run = [{ task = "build:cli" }, { task = "build:site" }]
+description = "Build the native `telos` CLI (blood/out/telos) and the static site (dist/)"
+run = [{ task = "build:telos" }, { task = "build:site" }]
 
 [tasks.check]
 description = "Everything CI should run: JS checks, Rust checks, the Wasm artifact and strict conformance"
@@ -87,12 +87,12 @@ run = ["oxfmt --check .", "cargo fmt --all --check", { task = "format:telos:chec
 
 [tasks."format:telos"]
 description = "Format every Telos example with `telos fmt`: .telos files, ```telos fences in Markdown, and the site/REPL programs (test fixtures are skipped, the test/lang and test/std suites are not; see scripts/telos-examples.ts)"
-depends = ["deps", "build:cli"]
+depends = ["deps", "build:telos"]
 run = "node scripts/format-examples.ts --write"
 
 [tasks."format:telos:check"]
 description = "Fail if a Telos example is not formatted or does not parse (`-- --list` lists every example and skipped fence)"
-depends = ["deps", "build:cli"]
+depends = ["deps", "build:telos"]
 run = "node scripts/format-examples.ts"
 
 [tasks.lint]
@@ -111,24 +111,27 @@ run = "tsrs --noEmit"
 
 [tasks.telos]
 description = "Run the native `telos` CLI with any arguments, e.g. `mise run telos help`"
+depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli --"
+run = "'{{config_root}}/blood/out/telos'"
 
 [tasks."telos:compile"]
 description = "Compile a Telos program to a checked artifact (docs/artifacts.md): `mise run telos:compile [--out PATH] FILE` (default: FILE with .telosc)"
+depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- compile"
+run = "'{{config_root}}/blood/out/telos' compile"
 
 [tasks."telos:run"]
 description = "Run a Telos program: `mise run telos:run [--entry NAME] [--grant EFFECT]... FILE [ARG...]`"
+depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- run"
+run = "'{{config_root}}/blood/out/telos' run"
 
 [tasks."telos:app"]
 description = "Run a command-line app written with std/cli: `mise run telos:app FILE [ARG...]` (ARGs are passed as plain strings; exits with the app's status)"
@@ -139,37 +142,42 @@ run = "'{{config_root}}/scripts/build-wasm.sh' > /dev/null 2>&1 || '{{config_roo
 
 [tasks."telos:check"]
 description = "Check Telos programs: `mise run telos:check [--types] [--allow-incomplete] FILE...`"
+depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- check"
+run = "'{{config_root}}/blood/out/telos' check"
 
 [tasks."telos:fmt"]
 description = "Format Telos source: `mise run telos:fmt [--check | --write] FILE...`"
+depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- fmt"
+run = "'{{config_root}}/blood/out/telos' fmt"
 
 [tasks."telos:inspect"]
 description = "Print a Telos program's host contract as JSON: `mise run telos:inspect [--entry NAME]... FILE`"
+depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- inspect"
+run = "'{{config_root}}/blood/out/telos' inspect"
 
 [tasks."telos:bind"]
 description = "Write host bindings for a Telos program: `mise run telos:bind --target TARGET --out DIR [--entry NAME]... FILE`"
+depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
 quiet = true
-run = "cargo run -q --locked --manifest-path '{{config_root}}/Cargo.toml' -p telos-cli -- bind"
+run = "'{{config_root}}/blood/out/telos' bind"
 
 [tasks."bind:examples"]
 description = "Regenerate every committed binding after its script or a target changes: TypeScript and Effect (examples/checkers/bindings, test/fixtures/bind)"
+depends = ["build:telos"]
 run = """
 set -e
-bind() { cargo run -q --locked -p telos-cli -- bind --target "$1" --out "$3/$1" "$2"; }
+bind() { blood/out/telos bind --target "$1" --out "$3/$1" "$2"; }
 for t in typescript effect-ts; do
   bind $t examples/checkers/checkers.telos examples/checkers/bindings
   bind $t crates/telos-cli/tests/fixtures/inventory/main.telos test/fixtures/bind/inventory
@@ -178,9 +186,11 @@ for t in typescript effect-ts; do
 done
 """
 
-[tasks."build:cli"]
-description = "Build the native CLI into target/debug/telos (pass --release for target/release/telos)"
-run = "cargo build --locked -p telos-cli"
+[tasks."build:telos"]
+description = "Build the native CLI with Blood into blood/out/telos"
+dir = "blood"
+quiet = true
+run = ["blood pkg fetch > /dev/null", "blood build telos.main -o out/telos > /dev/null"]
 
 [tasks."telos-check"]
 description = "The JS `telos-check` command (telos-js/check): `[--types] [--allow-incomplete] FILE.telos...`"
@@ -193,13 +203,13 @@ run = "node '{{config_root}}/src/check/cli.ts'"
 
 [tasks.examples]
 description = "Check every example with the CLI, then run the non-interactive JS examples"
-depends = ["deps", "build:wasm"]
+depends = ["deps", "build:telos", "build:wasm"]
 run = [
-  "cargo run -q --locked -p telos-cli -- check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos examples/journal/*.telos",
+  "blood/out/telos check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos examples/journal/*.telos",
   "node scripts/cli-app.ts examples/cli/calc.telos -v sum 1 2 3",
-  "cargo run -q --locked -p telos-cli -- run examples/modules/plugin-loading.telos",
-  "cargo run -q --locked -p telos-cli -- run examples/ranges.telos",
-  "cargo run -q --locked -p telos-cli -- run examples/consumers.telos",
+  "blood/out/telos run examples/modules/plugin-loading.telos",
+  "blood/out/telos run examples/ranges.telos",
+  "blood/out/telos run examples/consumers.telos",
   { task = "example:artifact" },
   { task = "example:artifact:wasm" },
   "node examples/run.js",
@@ -210,20 +220,21 @@ run = [
 ]
 
 [tasks."example:artifact"]
-description = "Compile examples/ranges.telos to a checked artifact (docs/artifacts.md), run it with `telos run` and with a runtime-only Rust host (no parser or checker linked)"
+description = "Compile examples/ranges.telos to a checked artifact (docs/artifacts.md) and run it with `telos run`"
+depends = ["build:telos"]
 run = [
   "mkdir -p target/artifacts",
-  "cargo run -q --locked -p telos-cli -- compile examples/ranges.telos --out target/artifacts/ranges.telosc",
-  "cargo run -q --locked -p telos-cli -- run target/artifacts/ranges.telosc",
-  "cargo run -q --locked -p telos-embed --example run-artifact -- target/artifacts/ranges.telosc first_square_over 50",
+  "blood/out/telos compile examples/ranges.telos --out target/artifacts/ranges.telosc",
+  "blood/out/telos run target/artifacts/ranges.telosc",
+  "blood/out/telos run --entry first_square_over target/artifacts/ranges.telosc 50",
 ]
 
 [tasks."example:artifact:wasm"]
 description = "Compile examples/approval.telos to an artifact and run it in the runtime-only Wasm module from JS, answering its host effect (docs/artifacts.md)"
-depends = ["deps", "build:wasm:runtime"]
+depends = ["deps", "build:telos", "build:wasm:runtime"]
 run = [
   "mkdir -p target/artifacts",
-  "cargo run -q --locked -p telos-cli -- compile examples/approval.telos --out target/artifacts/approval.telosc",
+  "blood/out/telos compile examples/approval.telos --out target/artifacts/approval.telosc",
   "node examples/run-artifact.ts target/artifacts/approval.telosc",
 ]
 
@@ -286,7 +297,7 @@ run = "node examples/checkers/checkers.ts"
 
 [tasks."std:test"]
 description = "Check every std/ module and run test/std, test/lang and examples/std through the CLI and the Wasm module (filters: `mise run std:test option list`)"
-depends = ["deps", "build:cli", "build:wasm"]
+depends = ["deps", "build:telos", "build:wasm"]
 run = "node scripts/std-test.ts"
 
 # --- tests ------------------------------------------------------------------------
@@ -294,12 +305,6 @@ run = "node scripts/std-test.ts"
 [tasks."test:rust"]
 description = "Rust tests and doctests; extra arguments go to cargo test, e.g. `-p telos-check`"
 run = "cargo test --locked"
-
-[tasks."build:telos"]
-description = "Build the Blood `telos`, blood/out/telos, which the JS suites compile programs with"
-hide = true
-dir = "blood"
-run = ["blood pkg fetch", "blood build telos.main -o out/telos"]
 
 [tasks."test:js"]
 description = "Vitest suites for the TypeScript/Effect API, then the node --test JS suites"
@@ -524,9 +529,16 @@ depends = ["deps:grammar"]
 dir = "tree-sitter-telos"
 run = "npm run --silent wasm"
 
+[tasks."build:dump"]
+description = "Build the tool that prints Telos's syntax trees, blood/out/dump, with Blood"
+hide = true
+quiet = true
+dir = "blood"
+run = ["blood pkg fetch > /dev/null", "blood build telos.dump.main -o out/dump > /dev/null"]
+
 [tasks."grammar:check"]
-description = "Grammar checks: generate, corpus and highlight tests, Wasm build, fixtures against the Rust parser"
-depends = ["deps:grammar"]
+description = "Grammar checks: generate, corpus and highlight tests, Wasm build, fixtures against Telos's own parser"
+depends = ["deps:grammar", "build:dump"]
 dir = "tree-sitter-telos"
 run = "npm run --silent check"
 
@@ -610,24 +622,24 @@ run = "bunx effect-solutions"
 
 [tasks."formal:check"]
 description = "SMT-backed bounded search for match-coverage bugs in the checker and runtime (3 to 5 minutes on 10 cores); fails on findings not in formal/known/main.json"
-depends = ["build:cli"]
+depends = ["build:telos"]
 dir = "formal"
 tools = { uv = "0.9.26" }
-run = "uv run python -m telos_formal run --telos ../target/debug/telos --baseline known/main.json --out out/check"
+run = "uv run python -m telos_formal run --telos ../blood/out/telos --baseline known/main.json --out out/check"
 
 [tasks."formal:quick"]
 description = "A two-minute cut of formal:check (at most 2 arms, 500 sampled cases per scenario)"
-depends = ["build:cli"]
+depends = ["build:telos"]
 dir = "formal"
 tools = { uv = "0.9.26" }
-run = "uv run python -m telos_formal run --telos ../target/debug/telos --baseline known/main.json --max-arms 2 --samples 500 --out out/quick"
+run = "uv run python -m telos_formal run --telos ../blood/out/telos --baseline known/main.json --max-arms 2 --samples 500 --out out/quick"
 
 [tasks."formal:replay"]
 description = "Run the minimized findings in formal/findings against the built CLI; fails when one behaves differently than recorded"
-depends = ["build:cli"]
+depends = ["build:telos"]
 dir = "formal"
 tools = { uv = "0.9.26" }
-run = "uv run python -m telos_formal replay --telos ../target/debug/telos findings/*.telos"
+run = "uv run python -m telos_formal replay --telos ../blood/out/telos findings/*.telos"
 
 [tasks."formal:sensitivity"]
 description = "Check that the bug finder detects seeded mutations and the pre-fix revision d7baa17 (builds each: slow)"

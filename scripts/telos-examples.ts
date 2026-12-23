@@ -43,6 +43,9 @@ export const FIXTURE_ROOTS: ReadonlyArray<string> = [
   "test/", // JS test fixtures (test/fixtures/); test/lang and test/std are TELOS_SUITES
   "formal/", // minimized bug-finder findings, kept byte for byte
   "tree-sitter-telos/test/", // grammar corpus and highlight fixtures
+  "blood/check/corners/", // programs whose checker reports are recorded
+  "blood/differences/", // programs where an answer changed with the move to Blood
+  "blood/tools/", // benchmark programs
   ".scratch/",
 ];
 

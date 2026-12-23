@@ -6,7 +6,7 @@
 //   node scripts/format-examples.ts --write    rewrite what drifted
 //   node scripts/format-examples.ts --list     also list every snippet and skipped fence
 //
-// Uses target/debug/telos ($TELOS overrides); `mise run format:telos[:check]` builds it.
+// Uses blood/out/telos ($TELOS overrides); `mise run format:telos[:check]` builds it.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -19,9 +19,9 @@ import {
   type Outcome,
   type Snippet,
 } from "./telos-examples.ts";
+import { TELOS } from "./telos-command.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const TELOS = process.env.TELOS ?? join(ROOT, "target/debug/telos");
 const args = new Set(process.argv.slice(2));
 const write = args.has("--write");
 const list = args.has("--list");
