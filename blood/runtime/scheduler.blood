@@ -146,9 +146,10 @@ pub struct Sched {
     /// Outstanding host requests, in issue order.
     pub host: Vec<HostWait>
     next_request: u64
-    /// Requests issued since the host last looked, `(id, effect, operation)`; withdrawn ones
-    /// too.
-    pub issued: Vec<(u64, u64, u64)>
+    /// The requests issued since the host last took them (host.blood), withdrawn ones too.
+    issued: Vec<HostRequest>
+    /// The ids of those the runtime withdrew since then, in the order it dropped them.
+    withdrawn: Vec<u64>
     /// The first defect of a task, an index into `defects`, once the run is failing.
     failing: Option<u64>
 }
@@ -156,7 +157,7 @@ pub struct Sched {
 fn Sched.new() -> Sched {
     Sched {
         forked: false, tasks: [], scopes: [], mailboxes: [], ready: [], ready_at: 0, current: NO_TASK, woken: [], inbox: []
-        host: [], next_request: 0, issued: [], failing: .None
+        host: [], next_request: 0, issued: [], withdrawn: [], failing: .None
     }
 }
 
@@ -553,4 +554,5 @@ fn move_tasks(mut m: Machine) {
     }
     for i in 0..m.sched.inbox.len() { m.sched.inbox[i].value = move_word(mut m, m.sched.inbox[i].value) }
     for i in 0..m.sched.host.len() { m.sched.host[i].leaf = move_word(mut m, m.sched.host[i].leaf) }
+    for i in 0..m.sched.issued.len() { for j in 0..m.sched.issued[i].args.len() { m.sched.issued[i].args[j] = move_word(mut m, m.sched.issued[i].args[j]) } }
 }

@@ -161,7 +161,7 @@ fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limit
     let started = try { rt.start(mut m, name)?; true } catch { rt.Trap {} => false }
     if !started { fail defect_of(m) }
     Execution {
-        machine: move m, types: p.types.clone(), id: std.sync.next_unique_id(), granted: capabilities.clone(), pending: [], seen: 0
+        machine: move m, types: p.types.clone(), id: std.sync.next_unique_id(), granted: capabilities.clone(), pending: []
         issued: 0, fresh: [], recording: false, withdrawn: [], retired: [], cancelled: .None, causes: [], ended: false
     }
 }

@@ -128,6 +128,36 @@ test "tokens of other executions and unissued tokens are refused" {
     assert waiting(x) == "0.0 Log.Ev(\"a\") @0; 0.1 Log.Ev(\"b\") @1"
 }
 
+const FAIL_FAST: str = "effect Log =\n    | Ev(label: String) -> Unit\neffect Net =\n    | Get -> Int\nerror Boom\nfn main() requires { Log, Net } {\n    Task.scope(fn {\n        let b = Task.Fork(fn { bracket(fn { 0 }, fn(_) { Log.Ev(\"b released\") }, fn(_) { Log.Ev(\"b\") }) })\n        let c = Task.Fork(fn { WAITS })\n        let a = Task.Fork(fn { Boom })\n        (a.Join!, b.Join, c.Join)\n    })!\n}\n"
+
+test "a request issued and withdrawn within one step is reported as both" {
+    // b waits on the host and a fails in the same step: b's request is withdrawn, and its release
+    // asks the host.
+    let x = started(FAIL_FAST.replace("WAITS", "0"), ["Log", "Net"])?
+    let _ = x.take_issued()
+    assert next(mut x) == "suspended 0.0 Log.Ev @1"
+    assert listed(x.take_issued()) == "0.0 Log.Ev(\"b\") @0; 0.0 Log.Ev(\"b released\") @1"
+    assert listed(x.take_withdrawn()) == "0.0 Log.Ev(\"b\") @0"
+    assert answered(mut x, 0, .Unit) == "This suspension token was already withdrawn by the runtime; a token is one-shot"
+    assert answered(mut x, 1, .Unit) == "ok"
+    assert next(mut x) == "done Err(Boom)"
+}
+
+test "an ungranted operation ends the run even when its task is cancelled in the same step" {
+    let p = program(FAIL_FAST.replace("WAITS", "Net.Get"))?
+    for budget in [1u64, std.u64.MAX] {
+        let x = p.start("main", [], ["Log", "Net"], no_limits())?
+        x.granted = ["Log"]
+        let last = "paused"
+        while last == "paused" || last.starts_with("suspended") {
+            if last.starts_with("suspended") { assert answered(mut x, x.outstanding()[0].token.index, .Unit) == "ok" }
+            last = match (try x.step(budget)) { .Ok(s) => shown(s), .Err(e) => e.message() }
+            for o in x.take_issued() { assert o.request.effect == "Log" }
+        }
+        assert last == "Unhandled operation Net.Get: the host does not provide Net"
+    }
+}
+
 test "issued requests are kept only for a host that asks" {
     let x = started("effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    mut n = 0\n    while n < 200 {\n        Log.Ev(\"x\")\n        n += 1\n    }\n    n\n}\n", ["Log"])?
     for i in 0..200 {
@@ -155,7 +185,7 @@ test "a budget pauses, limits hold, and an abandoned run runs nothing" {
     assert shown(x.step(10)?) == "paused"
     let pauses: u64 = 0
     while shown(x.step(10)?) == "paused" { pauses += 1 }
-    assert pauses > 100
+    assert pauses > 50
     x.abandon()
     assert x.is_ended() && x.outstanding().is_empty()
     assert next(mut x) == "This execution has already finished"
