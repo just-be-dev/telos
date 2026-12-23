@@ -1,0 +1,273 @@
+/// `telos.bind.main --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]... [--force | --check] FILE` and
+/// `--list-targets`: host bindings for a program's entries, written into a directory the command manages (port of
+/// crates/telos-cli/src/bind.rs; docs/telos-bind.md). The program is loaded as `telos inspect` loads it.
+namespace telos.bind
+
+/// `--check`: the output directory does not hold what `bind` would write.
+const STALE: u8 = 1
+/// Files in the output directory are in the way.
+const CONFLICT: u8 = 73
+
+struct Request {
+    target: str
+    out: str
+    entries: Vec<str>
+    options: Vec<bindgen.Setting>
+    force: bool
+    check: bool
+    file: str
+}
+
+enum Command {
+    ListTargets
+    Bind(Request)
+}
+
+fn bad(message: str) -> telos.compile.BadUsage { telos.compile.BadUsage { message: message.clone() } }
+
+/// Flags may come anywhere and take their value as the next argument or after `=`; `--` ends them.
+fn parse(args: Vec<str>) -> Command fails { telos.compile.BadUsage } {
+    let target: Option<str> = .None
+    let out: Option<str> = .None
+    let file: Option<str> = .None
+    let entries: Vec<str> = []
+    let options: Vec<bindgen.Setting> = []
+    let force = false
+    let check = false
+    let list = false
+    let flags = true
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if !flags || arg == "-" || !arg.starts_with("-") {
+            if file.is_some() { fail bad("bind takes one FILE") }
+            file = .Some(arg)
+            continue
+        }
+        match arg {
+            "--" => flags = false
+            "--force" => force = true
+            "--check" => check = true
+            "--list-targets" => list = true
+            _ => {
+                let at = if arg.starts_with("--") { arg.find("=") ?? arg.len() } else { arg.len() }
+                let flag: str = arg[0..at].clone()
+                let what = match flag {
+                    "--target" => "a TARGET"
+                    "--out" => "a DIR"
+                    "--entry" => "a NAME"
+                    "--option" => "KEY=VALUE"
+                    _ => fail bad("unknown flag `$arg` for bind")
+                }
+                let value: str = ""
+                if at < arg.len() { value = arg[at + 1..arg.len()].clone() } else if i < args.len() {
+                    value = args[i].clone()
+                    i += 1
+                }
+                if value.is_empty() { fail bad("$flag needs $what") }
+                match flag {
+                    "--target" => target = .Some(value)
+                    "--out" => out = .Some(value)
+                    "--entry" => entries.push(value)
+                    _ => {
+                        let eq = value.find("=") ?? 0
+                        if eq == 0 { fail bad("--option needs KEY=VALUE, got `$value`") }
+                        options.push(bindgen.Setting { key: value[0..eq].clone(), value: value[eq + 1..value.len()].clone() })
+                    }
+                }
+            }
+        }
+    }
+    if list { return .ListTargets }
+    if force && check { fail bad("--force and --check do not go together") }
+    let .Some(target) = target else { fail bad("bind needs --target TARGET (telos bind --list-targets)") }
+    let .Some(out) = out else { fail bad("bind needs --out DIR") }
+    let .Some(file) = file else { fail bad("bind needs a FILE") }
+    .Bind(Request { target: target.clone(), out: out.clone(), entries, options, force, check, file: file.clone() })
+}
+
+/// Why the command ends early: what it prints on standard error, and its status.
+struct Stop {
+    text: str
+    status: u8
+}
+
+fn pad(text: str) -> str {
+    let out = text.clone()
+    while out.len() < 12 { out.push(" ") }
+    out
+}
+
+fn targets_text() -> str {
+    let out: str = ""
+    for t in bindgen.targets() {
+        out.push("${pad(t.name())} ${t.description()}\n")
+        for o in t.options() { out.push("${pad("")}   --option ${o.name}=${o.value}  ${o.description}\n") }
+    }
+    out
+}
+
+/// Load `file` through the checker gate as `inspect` does; its warnings go to standard error.
+fn load(file: str) -> telos.front.Checked needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    match move telos.front.load(file) {
+        .Refused(lines) => {
+            let tail = "${telos.front.display_name(file)}: rejected\n"
+            let shown = if lines.ends_with(tail) { lines[0..lines.len() - tail.len()].clone() } else { lines.clone() }
+            fail Stop { text: shown, status: telos.front.REJECTED }
+        }
+        .Checked(c) => {
+            telos.front.eprint(telos.front.render(c))
+            if c.report.status != check.Status.Verified {
+                fail Stop { text: "${c.name}: ${c.report.status.as_str()}\n", status: if c.report.status == check.Status.Incomplete { telos.front.INCOMPLETE } else { telos.front.REJECTED } }
+            }
+            move c
+        }
+    }
+}
+
+/// The contract of `entries` (every function of the entry module when none), as generators read it.
+fn read_contract(c: telos.front.Checked, entries: Vec<str>) -> bindgen.Contract fails { Stop } {
+    let document = contract.contract(c.report, c.origins, entries) catch {
+        contract.ContractError.UnknownEntry(name) => fail Stop { text: "${c.name}: error[host-call]: no function $name in the entry module\n", status: telos.front.USAGE }
+        contract.ContractError.NotVerified(s) => fail Stop { text: "${c.name}: the program is ${s.as_str()}; only a verified program has a host contract\n", status: telos.front.REJECTED }
+    }
+    // The builder and the reader disagree: a bug, not the user's program.
+    bindgen.Contract.read(document) catch { bindgen.BadContract { message } => fail Stop { text: "${c.name}: internal error: $message\n", status: telos.front.INTERNAL } }
+}
+
+/// The contract to bind. Without `--entry`, an entry a host cannot call is skipped with a note, and the contract is made
+/// again of the rest, so it reaches what they reach; an entry asked for by name is refused.
+fn select(c: telos.front.Checked, asked: Vec<str>) -> bindgen.Contract needs { std.sys.Stdio } fails { Stop } {
+    let all = read_contract(c, asked)?
+    let keep: Vec<str> = []
+    let notes: str = ""
+    for e in all.entries {
+        if e.unsupported.is_empty() {
+            keep.push(e.name.clone())
+            continue
+        }
+        let why = std.text.join(e.unsupported, "; ")
+        notes.push(if asked.is_empty() { "${c.name}: note: skipping entry ${e.name}: $why\n" } else { "${c.name}: error[bind]: entry ${e.name} has no host binding: $why\n" })
+    }
+    if all.entries.is_empty() { fail Stop { text: "${c.name}: error[bind]: the entry module has no functions to bind\n", status: telos.front.USAGE } }
+    if notes.is_empty() { return all }
+    if !asked.is_empty() { fail Stop { text: notes, status: telos.front.UNSUPPORTED } }
+    if keep.is_empty() { fail Stop { text: "$notes${c.name}: error[bind]: no entry can be bound\n", status: telos.front.UNSUPPORTED } }
+    telos.front.eprint(notes)
+    read_contract(c, keep)?
+}
+
+/// What the target makes of an entry alone, when it cannot bind it.
+fn unbindable(checked: telos.front.Checked, name: str, target: bindgen.Target, options: bindgen.Options) -> Option<str> fails { Stop } {
+    let made = try bindgen.generate(target, read_contract(checked, [name.clone()])?, options)
+    if made is .Err(.Unsupported { reason, .. }) { .Some(reason.clone()) } else { .None }
+}
+
+/// The entries of `c` the target can bind. Each other one is skipped with a note, unless none is left.
+fn bindable(checked: telos.front.Checked, c: bindgen.Contract, target: bindgen.Target, options: bindgen.Options) -> Vec<str> needs { std.sys.Stdio } fails { Stop } {
+    let keep: Vec<str> = []
+    let notes: str = ""
+    for e in c.entries {
+        if unbindable(checked, e.name, target, options)? is .Some(why) { notes.push("${checked.name}: note: skipping entry ${e.name}: $why\n") } else { keep.push(e.name.clone()) }
+    }
+    if !keep.is_empty() { telos.front.eprint(notes) }
+    keep
+}
+
+/// The bindings, and the plan for writing them.
+fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let .Some(target) = bindgen.target_named(r.target) else {
+        fail Stop { text: "telos: unknown target `${r.target}` (available: ${bindgen.target_names()})\n", status: telos.front.USAGE }
+    }
+    let checked = load(r.file)?
+    let c = select(checked, r.entries)?
+    let options = bindgen.Options.new(r.options)
+    let made = try bindgen.generate(target, c, options)
+    if r.entries.is_empty() && made is .Err(.Unsupported { .. }) {
+        let keep = bindable(checked, c, target, options)?
+        if !keep.is_empty() && keep.len() < c.entries.len() {
+            c = read_contract(checked, keep)?
+            made = try bindgen.generate(target, c, options)
+        }
+    }
+    match made {
+        .Err(e) => {
+            let status = match e { .InvalidOption { .. } => telos.front.USAGE, .Unsupported { .. } => telos.front.UNSUPPORTED, .Broken(_) => telos.front.INTERNAL }
+            fail Stop { text: "${checked.name}: error[bind]: ${target.name()}: ${e.message()}\n", status }
+        }
+        .Ok(bindings) => bindgen.plan(r.out, target, c, options, bindings) catch {
+            bindgen.PlanError.NotADirectory => fail Stop { text: "telos: ${r.out}: ${r.out} is not a directory\n", status: CONFLICT }
+            bindgen.PlanError.Io(e) => fail Stop { text: "telos: ${r.out}: ${telos.load.io_reason(e)}\n", status: CONFLICT }
+        }
+    }
+}
+
+fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let p = planned(r)?
+    if r.check {
+        if p.is_current() { return "" }
+        let lines: str = ""
+        for c in p.changes {
+            let what: str = match c.action {
+                .Unchanged => ""
+                .Create => "missing"
+                .Update => "out of date"
+                .Remove => "no longer generated"
+                .Refuse(k) => k.message()
+            }
+            if !what.is_empty() { lines.push("${bindgen.join(r.out, c.path)}: $what\n") }
+        }
+        fail Stop { text: "$lines${r.out}: stale bindings; run telos bind --target ${r.target} again\n", status: STALE }
+    }
+    let refused = p.refused(r.force)
+    if !refused.is_empty() {
+        let lines: str = ""
+        let forceable = true
+        for c in refused { if c.action is .Refuse(k) {
+            lines.push("${bindgen.join(r.out, c.path)}: ${k.message()}\n")
+            if k == bindgen.Conflict.Blocked { forceable = false }
+        } }
+        fail Stop { text: "${lines}telos: nothing written${if forceable { "; --force replaces these files" } else { "" }}\n", status: CONFLICT }
+    }
+    p.apply() catch { e => fail Stop { text: "telos: ${r.out}: ${telos.load.io_reason(e)}\n", status: telos.front.IO } }
+    let shown: str = ""
+    let unchanged: u64 = 0
+    for c in p.changes {
+        let verb = match c.action {
+            .Create => "created"
+            .Update => "updated"
+            .Remove => "removed"
+            .Refuse(.EditedStale) => "kept (edited)"
+            .Refuse(_) => "replaced"
+            .Unchanged => ""
+        }
+        if verb.is_empty() { unchanged += 1 } else { shown.push("$verb ${bindgen.join(r.out, c.path)}\n") }
+    }
+    if unchanged > 0 { shown.push("$unchanged file(s) unchanged\n") }
+    shown
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let parsed = try parse(std.os.args())
+    match parsed {
+        .Err(e) => telos.front.usage(e.message)
+        .Ok(.ListTargets) => {
+            std.sys.Stdio.write_out(targets_text())?
+            telos.front.OK
+        }
+        .Ok(.Bind(r)) => {
+            let done = try bind(r)
+            match done {
+                .Ok(shown) => {
+                    std.sys.Stdio.write_out(shown)?
+                    telos.front.OK
+                }
+                .Err(stop) => {
+                    telos.front.eprint(stop.text)
+                    stop.status
+                }
+            }
+        }
+    }
+}
