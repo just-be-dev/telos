@@ -55,14 +55,17 @@ fn append(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError
     defer journal.FileStore.close(move s)
     say(opened(s))?
     let input = std.bytes.Bytes.new()
+    let seen: u64 = 0
     loop {
-        let nl = input.view_of().find_byte(0, input.len(), '\n')
+        let nl = input.view_of().find_byte(seen, input.len(), '\n')
+        seen = nl
         if nl == input.len() {
             if std.sys.Stdio.read_in(mut input)? == 0 { return }
             continue
         }
         let record = std.enc.hex_decode_vec(input.to_str_range(0, nl)?)?
         input.consume(nl + 1)
+        seen = 0
         let index = s.records().len()
         match (try s.append(index, record)) {
             .Ok(_) => say("ack $index")?

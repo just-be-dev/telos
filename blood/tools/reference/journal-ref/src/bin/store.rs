@@ -43,8 +43,10 @@ fn main() {
     let mut out = std::io::stdout();
     match args[1].as_str() {
         "scan" => {
+            std::panic::set_hook(Box::new(|_| {}));
             for path in std::fs::read_to_string(&args[2]).expect("list").lines() {
-                writeln!(out, "{}", opened(path).0).expect("write");
+                let line = std::panic::catch_unwind(|| opened(path).0);
+                writeln!(out, "{}", line.unwrap_or("panic".to_owned())).expect("write");
             }
         }
         "append" => {
