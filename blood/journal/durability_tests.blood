@@ -1,0 +1,354 @@
+/// Durable runs of the §10.1 `publish_report` program and the §12.1 recovery scenarios (port of
+/// telos-journal's tests/durability.rs). A lost worker is a run that is dropped.
+namespace journal
+
+/// conformance/extensions/pending/durability/replay.telos.
+const REPLAY: str = r#"error ModelError(reason: String)
+error PublishError(reason: String)
+
+effect Model =
+    | Draft(topic: String) -> Result<String, ModelError>
+
+effect Approval =
+    | Wait(text: String) -> Bool
+
+effect Reports =
+    | Publish(text: String) -> Result<String, PublishError>
+
+fn publish_report(topic: String)
+    -> Result<String?, ModelError | PublishError> requires { Model, Approval, Reports }
+{
+    let text = Model.Draft(topic)!
+    Approval.Wait(text) ? {
+        let url = Reports.Publish(text)!
+        Some(url)
+    } ?? {
+        None
+    }
+}
+
+"#
+
+/// conformance/extensions/pending/durability/collection-independence.telos.
+const COLLECTION: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    mut items = 0
+    for label in ["a", "b", "c"] {
+        Log.Ev(label)
+        items += 1
+    }
+    items
+}
+"#
+
+fn report_bindings() -> Vec<Binding> { [Binding.new("Model", "model-v1", .Observation), Binding.new("Approval", "approval-v1", .Wait), Binding.new("Reports", "reports-v1", .Command)] }
+
+fn report(p: DurableProgram, run: str) -> DurableRun needs { Store } fails { BadId, JournalError } { DurableRun.start(p, run_named(run)?, "publish_report", [string("cats")], report_bindings())? }
+
+/// The host's answers, as a provider would give them.
+fn provided(effect: str) -> embed.HostValue {
+    if effect == "Model" { return embed.HostValue.ok(string("draft about cats")) }
+    if effect == "Approval" { return .Bool(true) }
+    embed.HostValue.ok(string("https://reports/1"))
+}
+
+/// The oldest pending operation.
+fn oldest(r: DurableRun) -> PendingOperation fails { JournalError } {
+    let ops = r.pending()
+    if ops.is_empty() { fail JournalError.Journal("nothing is pending") }
+    ops[0].clone()
+}
+
+/// Answer the oldest operation as the provider would.
+fn answer_next(mut r: DurableRun) -> str needs { Store } fails { JournalError } {
+    let o = oldest(r)?
+    stands(r.answer(o.correlation, provided(o.effect))?)
+}
+
+/// Answer every request to the end; the requests, one a line.
+fn trace(mut r: DurableRun) -> str needs { Store } fails { JournalError } {
+    let out: str = ""
+    while !r.pending().is_empty() {
+        let o = oldest(r)?
+        out.push("${o.correlation.show()} ${o.effect}.${o.operation}${embed.HostValue.Tuple(o.args.clone()).display()}\n")
+        let _ = r.answer(o.correlation, provided(o.effect))?
+    }
+    out
+}
+
+const PUBLISHED: str = "done Ok(Some(\"https://reports/1\"))"
+
+test "identical answers give identical IDs, requests, results and journals" {
+    // §12.2 "run once in memory and once with journaled replies".
+    let p = durable(REPLAY)?
+    let traces: Vec<str> = []
+    let journals: Vec<Vec<Vec<u8>>> = []
+    for _ in 0..2 {
+        provide { MemoryStore([]) } {
+            let r = report(p, "r1")?
+            traces.push(trace(mut r)?)
+            assert stands(r.status()) == PUBLISHED
+            journals.push(records())
+        }
+    }
+    assert traces[0] == traces[1] && journals[0] == journals[1]
+    // The host API alone asks the same things in the same order.
+    let grants: Vec<str> = ["Model", "Approval", "Reports"]
+    let x = p.program().start("publish_report", [string("cats")], grants, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })?
+    let lines = traces[0].split("\n")
+    for i in 0..3 {
+        let .Suspended(o) = x.step(std.u64.MAX)? else { return }
+        let asked = "${o.request.effect}.${o.request.op}${embed.HostValue.Tuple(o.request.args.clone()).display()}"
+        assert lines[i].starts_with("r1/0/$i@") && lines[i].ends_with(" $asked")
+        x.complete(o.token, provided(o.request.effect))?
+    }
+    assert x.step(std.u64.MAX)? is .Done(v) && "done ${v.display()}" == PUBLISHED
+}
+
+test "recovery after the draft waits again without asking the model" {
+    // §10.1, §12.1 "stop after committing a model reply and before approval".
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let approval = {
+            let r = report(p, "r2")?
+            let draft = oldest(r)?
+            assert draft.effect == "Model" && !draft.recovered
+            assert answer_next(mut r)? == "waiting r2/0/1 Approval.Wait(\"draft about cats\")"
+            oldest(r)?
+        }
+        let before = count()
+        let again = DurableRun.recover(p, report_bindings())?
+        // Replay supplied the draft: the first thing the host sees is the same approval.
+        let o = oldest(again)?
+        assert o.correlation == approval.correlation && label(o) == "draft about cats" && o.recovered
+        assert o.delivery == Delivery.NotStarted
+        assert count() == before
+        assert answer_next(mut again)? == "waiting r2/0/2 Reports.Publish(\"draft about cats\")"
+        assert !oldest(again)?.recovered
+        assert answer_next(mut again)? == PUBLISHED
+    }
+}
+
+test "duplicate or mismatched approvals do not advance" {
+    // §12.1 "deliver a duplicate approval or one for different text".
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let r = report(p, "r3")?
+        let draft = oldest(r)?.correlation
+        let _ = answer_next(mut r)?
+        let approval = oldest(r)?.correlation
+        // An approval of other text: the same operation, another digest.
+        let other = Correlation { op: approval.op.clone(), input: draft.input }
+        assert outcome(try r.answer(other, .Bool(true))) == "stale: answer for r3/0/1 names input ${draft.input.show()}, but the pending request's input is ${approval.input.show()}"
+        assert outcome(try r.answer(approval, int(1))) == "refused: answer refused: Expected Bool for answer to Approval.Wait, got 1"
+        assert r.committed() == 4 && count() == 4
+        assert stands(r.status()).starts_with("waiting r3/0/1 ") && r.pending().len() == 1
+        // The first matching decision wins; the duplicate is stale.
+        assert stands(r.answer(approval, .Bool(false))?) == "done Ok(None)"
+        assert outcome(try r.answer(approval, .Bool(true))) == "stale: r3/0/1 is not pending: run r3 waits on nothing"
+        assert stands(r.status()) == "done Ok(None)"
+    }
+}
+
+const TICKS: str = "effect Tick =\n    | Next(label: String) -> Int\n\nfn one() -> Int requires Tick {\n    Tick.Next(\"x\")\n}\n\nfn main() -> Int requires Tick {\n    mut total = 0\n    mut tries = 0\n    while (total < 3) {\n        total = total + one()\n        tries += 1\n    }\n    tries\n}\n"
+
+test "calls from one source line and retries get distinct deterministic IDs" {
+    // §10.3 item 1.
+    let p = durable(TICKS)?
+    let tick = bound(["Tick"], .Observation)
+    provide { MemoryStore([]) } {
+        let r = begun(p, "r4", tick)?
+        let first = oldest(r)?.correlation.input
+        for i in 0..3 {
+            let o = oldest(r)?
+            assert o.correlation.op.show() == "r4/0/$i" && o.correlation.input == first
+            let _ = r.answer(o.correlation, int(1))?
+        }
+        assert stands(r.status()) == "done 3"
+        assert verified(p, tick) == "done 3"
+    }
+}
+
+test "a changed program, input or binding stops before dispatch" {
+    // §10.3 item 5, §12.1 "change generated code or the next tool input".
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let approval = {
+            let r = report(p, "r5")?
+            let _ = answer_next(mut r)?
+            oldest(r)?.correlation
+        }
+        let len = count()
+        let changed = durable(REPLAY.replace("Some(url)", "Some(url)\n"))?
+        assert recovered(changed, report_bindings()).starts_with("version: journal pins program source ")
+        let rebuilt = durable(REPLAY)?.with_implementation("build-2")
+        assert recovered(rebuilt, report_bindings()) == "version: journal pins implementation telos-journal 0.0.0, but this host runs build-2; continue with the original version or migrate explicitly"
+        let newer = report_bindings()
+        newer[1].version = "approval-v2"
+        assert recovered(p, newer) == "version: journal pins bindings Approval@approval-v1 (Wait), Model@model-v1 (Observation), Reports@reports-v1 (Command), but this host runs Approval@approval-v2 (Wait), Model@model-v1 (Observation), Reports@reports-v1 (Command); continue with the original version or migrate explicitly"
+        // The recorded draft changes, so the next request's input differs from history.
+        let text = std.text.from_utf8_lossy(records()[2]).replace("draft about cats", "draft about dogs")
+        MemoryControl.overwrite(2, std.bytes.of_str(text))
+        let seen = recovered(p, report_bindings())
+        assert seen.starts_with("divergence at 3: replay diverged at record 3: history has request r5/0/1 Approval.Wait (binding approval-v1, input ${approval.input.show()}), re-execution produced request r5/0/1 Approval.Wait ")
+        assert count() == len
+    }
+}
+
+test "a stray request after the end diverges" {
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let r = report(p, "r5b")?
+        let down = embed.HostValue.err(embed.HostValue.error("ModelError", [string("down")]))
+        assert stands(r.answer(oldest(r)?.correlation, down)?) == "done Err(ModelError(\"down\"))"
+        // A finished run whose outcome is removed, then given a stray request.
+        let all = records()
+        MemoryControl.truncate(all.len() - 1)
+        Store.append(all.len() - 1, all[1])?
+        assert recovered(p, report_bindings()).starts_with("divergence at 3: ")
+        assert count() == all.len()
+    }
+}
+
+test "nested results and error identities survive recovery" {
+    // §12.1 "replay a nominal error inside a nested result".
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let draft = oldest(report(p, "r6")?)?.correlation
+        let again = DurableRun.recover(p, report_bindings())?
+        assert oldest(again)?.correlation == draft
+        // The postfix `!` skips approval and publication; the error keeps its identity.
+        let e = embed.HostValue.err(embed.HostValue.error("ModelError", [string("x")]))
+        let .Finished(end) = again.answer(draft, e)? else { return }
+        let .Done(v) = move end else { return }
+        assert v is .Variant { family: outer, fields, .. } && outer is .Result && fields[0] is .Variant { family: inner, .. } && inner is .Error
+        assert v.display() == "Err(ModelError(\"x\"))"
+        assert recovered(p, report_bindings()) == "done Err(ModelError(\"x\"))"
+        assert verified(p, report_bindings()) == "done Err(ModelError(\"x\"))"
+    }
+}
+
+test "of two workers racing one commits" {
+    // §10.3 item 4, §12.1 "race cancellation against two workers completing one operation".
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let _ = report(p, "r7")?
+        let one = DurableRun.recover(p, report_bindings())?
+        let two = DurableRun.recover(p, report_bindings())?
+        let op = oldest(one)?.correlation
+        assert oldest(two)?.correlation == op
+        let _ = answer_next(mut one)?
+        assert outcome(try two.cancel(op)).starts_with("store: journal store: conditional append at record 2 refused")
+        assert outcome(try two.answer(op, provided("Model"))).starts_with("poisoned: ")
+        // History holds the winner's answer only.
+        assert recovered(p, report_bindings()) == "waiting r7/0/1 Approval.Wait(\"draft about cats\")"
+    }
+}
+
+test "a cancellation is committed, and ended runs do not restart" {
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let r = report(p, "r8")?
+        let _ = answer_next(mut r)?
+        let approval = oldest(r)?.correlation
+        assert stands(r.cancel(approval)?) == "cancelled"
+        assert outcome(try r.answer(approval, .Bool(true))).starts_with("stale: ")
+        assert kinds() == "HRARKZ"
+        assert recovered(p, report_bindings()) == "cancelled" && verified(p, report_bindings()) == "cancelled"
+        assert kinds() == "HRARKZ"
+        // A crash after the cancellation and before the outcome: recovery finds it again and commits it.
+        MemoryControl.truncate(5)
+        assert recovered(p, report_bindings()) == "cancelled"
+        assert kinds() == "HRARKZ"
+    }
+}
+
+test "a crash after any commit recovers to the same journal" {
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let r = report(p, "r9")?
+        let _ = trace(mut r)?
+        let full = records()
+        assert kinds() == "HRARARAZ"
+        for cut in 1..full.len() {
+            MemoryControl.truncate(cut)
+            let again = DurableRun.recover(p, report_bindings())?
+            let _ = trace(mut again)?
+            assert stands(again.status()) == PUBLISHED
+            assert records() == full
+        }
+    }
+}
+
+test "a command of uncertain delivery is reported for reconciliation" {
+    // §10.3 table, §12.1 "crash after publication and before local completion".
+    let p = durable(REPLAY)?
+    provide { MemoryStore([]) } {
+        let publish = {
+            let r = report(p, "r10")?
+            let _ = answer_next(mut r)?
+            let _ = answer_next(mut r)?
+            let c = oldest(r)?.correlation
+            assert r.begin_dispatch(c)? == 1
+            assert r.status() is .Waiting(o) && o.delivery == Delivery.MaybeDelivered(1)
+            c
+        }
+        let again = DurableRun.recover(p, report_bindings())?
+        let o = oldest(again)?
+        assert o.correlation == publish && o.delivery == Delivery.MaybeDelivered(1)
+        assert o.binding.class == OperationClass.Command && !o.binding.class.redeliverable()
+        // The host reconciles with the provider by ID and redelivers under the same key.
+        assert again.begin_dispatch(o.correlation)? == 2
+        assert answer_next(mut again)? == PUBLISHED
+    }
+}
+
+/// `COLLECTION` run by `main`, recovered by `other` after `crash` answers; its trace and journal.
+fn collected(main: DurableProgram, other: DurableProgram, crash: u64) -> (str, Vec<Vec<u8>>) needs { Store } fails { BadId, JournalError } {
+    let r = begun(main, "c", log())?
+    let asked: str = ""
+    for i in 0..3 {
+        if i == crash { r = DurableRun.recover(other, log())? }
+        let o = oldest(r)?
+        asked.push("${o.correlation.show()} ${label(o)}\n")
+        let _ = r.answer(o.correlation, .Unit)?
+    }
+    asked.push(stands(r.status()))
+    (asked, records())
+}
+
+test "the collection example's trace is stable and does not show the collector" {
+    // §12.2. The collection policy is not pinned: a journal written under one is continued and
+    // verified under the other.
+    let plain = durable(COLLECTION)?
+    let forced = durable(COLLECTION)?.collect_always()
+    let runs: Vec<(str, Vec<Vec<u8>>)> = []
+    provide { MemoryStore([]) } {
+        runs.push(collected(plain, plain, 9)?)
+        assert verified(forced, log()) == "done 3"
+    }
+    provide { MemoryStore([]) } {
+        runs.push(collected(forced, forced, 9)?)
+        assert verified(plain, log()) == "done 3"
+    }
+    provide { MemoryStore([]) } { runs.push(collected(plain, forced, 1)?) }
+    provide { MemoryStore([]) } { runs.push(collected(forced, plain, 2)?) }
+    assert runs[0].0.ends_with("\ndone 3") && runs[0].0.split("\n").len() == 4
+    for i in 1..4 { assert runs[i].0 == runs[0].0 && runs[i].1 == runs[0].1 }
+}
+
+test "code values are never journaled" {
+    let p = durable("effect Hook =\n    | Get(n: Int) -> Int\n\nfn main(n: Int) -> Int requires Hook {\n    Hook.Get(n)\n}\n")?
+    let hook = bound(["Hook"], .Observation)
+    let id = run_named("h")?
+    provide { MemoryStore([]) } {
+        let code = try DurableRun.start(p, id, "main", [.Opaque("<closure>")], hook)
+        assert code is .Err(e) && e is .NotDurable(m) && m == "<closure> is a code value or process-local handle; journals hold data only"
+        assert count() == 0
+        let r = DurableRun.start(p, id, "main", [int(1)], hook)?
+        assert outcome(try r.answer(oldest(r)?.correlation, .Opaque("<fn f>"))) == "not durable: <fn f> is a code value or process-local handle; journals hold data only"
+        assert stands(r.status()) == "waiting h/0/0 Hook.Get(1)" && r.pending().len() == 1 && count() == 2
+    }
+}
