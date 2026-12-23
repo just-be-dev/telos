@@ -1,0 +1,223 @@
+/// The low form: what a unit's register code (runtime/bytecode.blood) is turned into before it
+/// becomes machine code.
+///
+/// It names no machine. An instruction works on virtual registers, each a 64-bit word, and says
+/// what is checked and where a failed check leaves to. x64.blood and arm64.blood write it as
+/// machine code, and lowcheck.blood runs it, so that the two halves can be tested apart.
+namespace rt
+
+/// No register: the operand is the constant `k`.
+pub const NO_V: u32 = 0xFFFF_FFFF
+
+/// One instruction. `d` is written, `x`, `y` and `z` are read, `t` is a label, an exit or a call.
+@derive(Copy)
+pub struct Low {
+    pub op: u8
+    pub cond: u8 = 0
+    pub d: u32 = NO_V
+    pub x: u32 = NO_V
+    pub y: u32 = NO_V
+    pub k: u64 = 0
+    pub t: u32 = 0
+}
+
+pub const L_NOTHING: u8 = 0
+pub const L_LABEL: u8 = 1  // t: here
+pub const L_JUMP: u8 = 2   // to label t
+/// To label t if `x cond y` (or `x cond k`).
+pub const L_BRANCH: u8 = 3
+/// Leave by exit t if `x cond y` (or `x cond k`).
+pub const L_LEAVE_IF: u8 = 4
+pub const L_LEAVE: u8 = 5  // by exit t
+pub const L_MOVE: u8 = 6   // d = x
+pub const L_CONST: u8 = 7  // d = k
+/// d = x op y (or k). The first three leave by exit t if the result needs more than 64 bits.
+pub const L_ADD: u8 = 8
+pub const L_SUB: u8 = 9
+/// d = x * (y >> 3) (or x * k): the product of two small words is a small word.
+pub const L_MUL: u8 = 10
+pub const L_AND: u8 = 11
+pub const L_OR: u8 = 12
+pub const L_XOR: u8 = 13
+pub const L_SHL: u8 = 14   // by k
+pub const L_SHR: u8 = 15   // by k, filling with zeros
+pub const L_SAR: u8 = 16   // by k, copying the sign
+/// The quotient of the small words x, not negative, and y, positive; and the remainder.
+pub const L_DIV: u8 = 17
+pub const L_REM: u8 = 18
+/// The same by the constant k, from 1 up.
+pub const L_DIV_K: u8 = 19
+pub const L_REM_K: u8 = 20
+pub const L_BOOL: u8 = 21  // d = the word of `x cond y` (or k)
+/// d = the word at x + k bytes, x a pointer word; the word there = y; and = the constant in z.
+pub const L_LOAD: u8 = 22
+pub const L_STORE: u8 = 23
+/// d = the word at x + 8 y + k; and stored: the word there = z.
+pub const L_LOAD_AT: u8 = 24
+pub const L_STORE_AT: u8 = 25
+/// d = a pointer word to k new words, and x >> 3 more, or leave by exit t if the heap is full.
+pub const L_ALLOC: u8 = 26
+pub const L_FUEL: u8 = 27  // count a step, or leave by exit t
+pub const L_DEPTH: u8 = 28 // count a frame, or leave by exit t
+/// Leave by exit t if x is an `error` value.
+pub const L_NO_ERROR: u8 = 29
+/// Call site t: the unit k, or, with x, the unit numbered x. Its value goes to d.
+pub const L_CALL: u8 = 30
+/// The same in place of the running frame.
+pub const L_TAIL: u8 = 31
+pub const L_RETURN: u8 = 32 // x
+pub const L_PARAM: u8 = 33 // d = argument k of the unit
+pub const L_STATE: u8 = 34 // d = word k of the state (native.blood)
+pub const L_ARITY: u8 = 35 // d = the parameters of the unit numbered x
+/// Without a check: the result is known to fit.
+pub const L_ADD_WRAP: u8 = 36
+pub const L_SUB_WRAP: u8 = 37
+pub const L_SET_STATE: u8 = 38 // word k of the state = x
+/// Leave by exit t with fewer steps left than `k >> 8`; else count `k & 255` steps, less `SPEND_0`.
+pub const L_SPEND: u8 = 39
+/// Leave by exit t with fewer than k frames left; else take them.
+pub const L_ROOM: u8 = 40
+/// Leave by exit t if the running frame is the outermost one in machine code.
+pub const L_INNER: u8 = 41
+/// d = x * (y >> 3) (or x * k), without a check.
+pub const L_MUL_WRAP: u8 = 42
+/// The same shifts by the small word y, which is below 64.
+pub const L_SHL_V: u8 = 43
+pub const L_SAR_V: u8 = 44
+/// d = the key of the text x (requests.blood).
+pub const L_KEY: u8 = 45
+pub const SPEND_0: u64 = 16
+
+/// Word of the state: edit tokens up to this one no longer count.
+pub const S_LOANS: u64 = 8
+/// The handler context and the innermost prompt.
+pub const S_CTX: u64 = 11
+pub const S_PROMPT: u64 = 12
+/// The last edit token given.
+pub const S_TOKENS: u64 = 13
+/// Where the keys of the texts are.
+pub const S_KEYS: u64 = 14
+
+// Conditions: signed, except the last two, which test `x & y` (or `x & k`).
+pub const LT: u8 = 0
+pub const GE: u8 = 1
+pub const LE: u8 = 2
+pub const GT: u8 = 3
+pub const EQ: u8 = 4
+pub const NE: u8 = 5
+/// Below and not below, unsigned.
+pub const BELOW: u8 = 6
+pub const ABOVE: u8 = 7
+pub const NONE_SET: u8 = 8
+pub const SOME_SET: u8 = 9
+pub const BELOW_OR_SAME: u8 = 10
+
+/// The condition that holds when `c` does not.
+pub fn not_cond(c: u8) -> u8 { c ^ 1 }
+
+/// Where a register of the unit's frame is when its machine code is left or entered.
+@derive(Copy)
+pub struct Held {
+    /// The register of the frame.
+    pub reg: u32
+    /// The virtual register that holds it, or `NO_V`: it is the word `k`.
+    pub v: u32
+    pub k: u64
+}
+
+pub const Z_SLOW: u8 = 0   // the instruction at `pc` is for `step`
+pub const Z_HEAP: u8 = 1   // it needs `need` words
+pub const Z_FUEL: u8 = 2
+pub const Z_DEPTH: u8 = 3
+/// The instruction is always for `step`: leaving there is no failed guess.
+pub const Z_STEP: u8 = 4
+/// The instruction is a request, and cell `need` does not know who answers it.
+pub const Z_PERFORM: u8 = 5
+/// A clause returned the value held as `HELD_VALUE` to the request before `pc`: the interpreter
+/// goes on with its frame.
+pub const Z_ANSWER: u8 = 6
+
+/// Not a register of the frame.
+pub const HELD_VALUE: u32 = 0xFFFF_0000
+
+/// In place of a clause's resumption while only machine code has it: no word looks like this.
+pub const RESUME_WORD: u64 = 7
+
+/// A way out of a unit's machine code, with its frame as the interpreter would have it at `pc`.
+@derive(Copy)
+pub struct Exit {
+    pub pc: u32
+    pub kind: u8
+    pub need: u32
+    /// Its registers: `held[from..to]`.
+    pub from: u32
+    pub to: u32
+    /// The clause has taken its resumption.
+    pub taken: bool
+}
+
+/// A call: what the frame holds while the callee runs. `pc` is the instruction after it.
+@derive(Copy)
+pub struct Site {
+    pub pc: u32
+    pub capture: bool
+    pub from: u32
+    pub to: u32
+    /// Its arguments: `args[first..first + count]`, virtual registers.
+    pub first: u32
+    pub count: u32
+    /// The cell of a request, whose callee is the clause that answers it, or `NO_V`.
+    pub cell: u32
+    pub taken: bool
+}
+
+/// A place where the interpreter can go on in machine code: label `label`, at `pc`.
+@derive(Copy)
+pub struct Entry {
+    pub pc: u32
+    pub label: u32
+    pub from: u32
+    pub to: u32
+    /// Only for going on after an instruction that the machine ran.
+    pub quiet: bool
+    /// Where the clause holds a resumption that only machine code has.
+    pub taken: bool
+}
+
+/// What a request in the code remembers of who answered it last, in words of the state from
+/// `CELL_WORDS` times its number: the context and the prompt it was made in, then the
+/// installation, the context and the prompt that its clause runs in, and the clause's unit.
+@derive(Copy)
+pub struct Cell {
+    pub effect: u64
+    pub op: u64
+    pub node: u64
+    pub capture: bool
+}
+
+pub const CELL_WORDS: u64 = 8
+pub const CELL_CTX: u64 = 0
+pub const CELL_PROMPT: u64 = 1
+pub const CELL_INST: u64 = 2
+pub const CELL_OUTER: u64 = 3
+pub const CELL_BELOW: u64 = 4
+pub const CELL_UNIT: u64 = 5
+
+/// One unit in the low form.
+pub struct LowUnit {
+    pub unit: u64
+    pub code: Vec<Low>
+    pub vregs: u64
+    pub labels: u64
+    pub held: Vec<Held>
+    pub exits: Vec<Exit>
+    pub sites: Vec<Site>
+    pub entries: Vec<Entry>
+    /// What each `held` of an entry must be for the code there to be right (facts.blood).
+    pub needs: Vec<Fact>
+    pub args: Vec<u32>
+    /// Whether its frames are bodies (`F_BODY`), not functions.
+    pub body: bool
+    /// The cells it uses (native.blood).
+    pub cells: Vec<Cell>
+}

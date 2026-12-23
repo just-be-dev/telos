@@ -381,8 +381,8 @@ fn describe_def(m: Machine, def: u64) -> str {
     if m.defs[def].machine { "machine $name" } else { "impl $name" }
 }
 
-/// Run the clauses of `inst` on a request, whose prompt is `prompt`; 0: in place.
-fn handle(mut m: Machine, inst: u64, prompt: u64, op: u64, site: u64, capture: bool) {
+/// Suspend the top of the stack for a request to `inst`, whose prompt is `prompt`; 0: in place.
+@inline(always) fn open_clause(mut m: Machine, inst: u64, prompt: u64, op: u64, site: u64, capture: bool) {
     let def = aux_of(m, inst)
     // How an explicit clause's value continues: as the prompt's would have.
     let ctx: u64 = 0
@@ -402,7 +402,12 @@ fn handle(mut m: Machine, inst: u64, prompt: u64, op: u64, site: u64, capture: b
     m.heap[f + 4] = ctx
     m.heap[f + 5] = outer_capture
     m.heap[f + 6] = 0
-    let r = enter(mut m, m.defs[def].units[op], F_BODY, 0)
+}
+
+/// Run the clauses of `inst` on a request.
+fn handle(mut m: Machine, inst: u64, prompt: u64, op: u64, site: u64, capture: bool) {
+    open_clause(mut m, inst, prompt, op, site, capture)
+    let r = enter(mut m, m.defs[aux_of(m, inst)].units[op], F_BODY, 0)
     let n = m.args.len()
     for i in 0..n { m.heap[r + i] = m.args[i] }
     m.heap[r + n] = at(m, inst, IN_ENV)
@@ -418,10 +423,17 @@ fn resumption(mut m: Machine, to: u64, dropped: bool) fails { Trap } {
         let who = describe_def(m, aux_of(m, field(m, f, 1)))
         fail trap(mut m, "unsupported", "$who resumes explicitly; a forked task cannot use it, since its continuation would cross tasks (provisional)", aux_of(m, f))
     }
+    let cell = take_resumption(mut m, f, dropped)
+    if dropped { discard(mut m, k, NX_RUN, 0, 0, m.ctx) } else { m.heap[to] = cell }
+}
+
+/// The clause at frame `f` holds its continuation in a resumption from now on.
+@inline(always) fn take_resumption(mut m: Machine, f: u64, dropped: bool) -> u64 {
+    let k = field(m, f, 4)
     let cell = alloc2(mut m, O_RESUME, 0, if dropped { R_DISCARDED } else { R_LIVE }, if dropped { 0 } else { k })
     set_field(mut m, f, 3, CK_EXPLICIT)
     set_field(mut m, f, 4, cell)
-    if dropped { discard(mut m, k, NX_RUN, 0, 0, m.ctx) } else { m.heap[to] = cell }
+    cell
 }
 
 /// No clause for `op` takes the arguments of the unit on top of the stack.

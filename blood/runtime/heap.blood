@@ -141,6 +141,7 @@ pub fn alloc3(mut m: Machine, kind: u64, aux: u64, a: u64, b: u64, c: u64) -> u6
 
 pub fn str_new(mut m: Machine, move s: str) -> u64 {
     m.str_bytes += s.len() + 24
+    if may_have_native() && m.jit.on { return str_with_key(mut m, move s) }
     if (try m.str_free.pop()).ok() is .Some(i) {
         m.strs[i.to_u64()] = move s
         return (i.to_u64() << 3) | TAG_STR

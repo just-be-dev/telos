@@ -1,0 +1,814 @@
+/// Machine code for x86-64.
+///
+///     r12  the heap's address          r14  steps left
+///     r13  bytes of the heap in use    rbp  frames left
+///     r15  the state (native.blood)    rsp  the native stack
+///     rax, rdx, r11  scratch           the rest: the places of assign.blood
+///
+/// A pointer word is eight times an index, plus one, so word `i` of its object is at
+/// `r12 + pointer + 8 i - 1`.
+namespace rt
+
+pub const X64_REGS: u64 = 7
+const X64_REG: [u8; 7] = [1, 3, 6, 7, 8, 9, 10]
+const RAX: u8 = 0
+const RDX: u8 = 2
+const RSP: u8 = 4
+const RBP: u8 = 5
+const R11: u8 = 11
+const R12: u8 = 12
+const R13: u8 = 13
+const R14: u8 = 14
+const R15: u8 = 15
+
+/// Machine code being written, and what is to be filled in.
+pub struct Asm {
+    pub code: Vec<u8>
+    /// Where each label is.
+    pub labels: Vec<u32>
+    /// Places that hold a distance to a label, or to exit `label - EXIT_LABEL`.
+    pub fixes: Vec<(u32, u32)>
+}
+
+pub const EXIT_LABEL: u32 = 0x4000_0000
+
+fn Asm.b1(mut s: Asm, x: u8) { s.code.push(x) }
+fn Asm.b4(mut s: Asm, x: u64) { for i in 0..4 { s.code.push((x >> (8 * i) & 255).to_u8()) } }
+fn Asm.b8(mut s: Asm, x: u64) { for i in 0..8 { s.code.push((x >> (8 * i) & 255).to_u8()) } }
+
+fn fits32(k: u64) -> bool {
+    let n = k.to_i64()
+    n >= -2147483648 && n <= 2147483647
+}
+
+fn fits8(k: u64) -> bool {
+    let n = k.to_i64()
+    n >= -128 && n <= 127
+}
+
+/// `op r, r/m` with both registers, 64 bits.
+fn Asm.rr(mut s: Asm, op: u8, reg: u8, rm: u8) {
+    s.b1(0x48 | (reg >> 3 << 2) | (rm >> 3))
+    s.b1(op)
+    s.b1(0xC0 | ((reg & 7) << 3) | (rm & 7))
+}
+
+/// `op reg, [base + disp]`; `wide`: 64 bits.
+fn Asm.rm(mut s: Asm, op: u8, reg: u8, base: u8, disp: u64) {
+    s.b1(0x48 | (reg >> 3 << 2) | (base >> 3))
+    s.b1(op)
+    s.address(reg, base, disp)
+}
+
+fn Asm.address(mut s: Asm, reg: u8, base: u8, disp: u64) {
+    let short = fits8(disp)
+    s.b1((if short { 0x40u8 } else { 0x80u8 }) | ((reg & 7) << 3) | (if base & 7 == 4 { 4 } else { base & 7 }))
+    if base & 7 == 4 { s.b1(0x24) }
+    if short { s.b1((disp & 255).to_u8()) } else { s.b4(disp) }
+}
+
+/// `op reg, [base + index * 2^scale + disp]`.
+fn Asm.rmx(mut s: Asm, op: u8, reg: u8, base: u8, index: u8, scale: u8, disp: u64) {
+    s.b1(0x48 | (reg >> 3 << 2) | (index >> 3 << 1) | (base >> 3))
+    s.b1(op)
+    let short = fits8(disp)
+    s.b1((if short { 0x40u8 } else { 0x80u8 }) | ((reg & 7) << 3) | 4)
+    s.b1((scale << 6) | ((index & 7) << 3) | (base & 7))
+    if short { s.b1((disp & 255).to_u8()) } else { s.b4(disp) }
+}
+
+/// `op r/m, k`: the operations 0 add, 1 or, 4 and, 5 sub, 6 xor, 7 cmp.
+fn Asm.ri(mut s: Asm, which: u8, rm: u8, k: u64) {
+    s.b1(0x48 | (rm >> 3))
+    s.b1(if fits8(k) { 0x83 } else { 0x81 })
+    s.b1(0xC0 | (which << 3) | (rm & 7))
+    if fits8(k) { s.b1((k & 255).to_u8()) } else { s.b4(k) }
+}
+
+fn Asm.shift(mut s: Asm, which: u8, rm: u8, by: u8) {
+    s.b1(0x48 | (rm >> 3))
+    s.b1(0xC1)
+    s.b1(0xC0 | (which << 3) | (rm & 7))
+    s.b1(by)
+}
+
+fn Asm.mov(mut s: Asm, to: u8, from: u8) { if to != from { s.rr(0x8B, to, from) } }
+
+fn Asm.mov_k(mut s: Asm, to: u8, k: u64) {
+    if k == 0 {
+        if to >= 8 { s.b1(0x45) }
+        s.b1(0x31)
+        s.b1(0xC0 | ((to & 7) << 3) | (to & 7))
+    } else if k <= 0xFFFF_FFFF {
+        if to >= 8 { s.b1(0x41) }
+        s.b1(0xB8 | (to & 7))
+        s.b4(k)
+    } else if fits32(k) {
+        s.b1(0x48 | (to >> 3))
+        s.b1(0xC7)
+        s.b1(0xC0 | (to & 7))
+        s.b4(k)
+    } else {
+        s.b1(0x48 | (to >> 3))
+        s.b1(0xB8 | (to & 7))
+        s.b8(k)
+    }
+}
+
+/// `mov qword [base + disp], k`, `k` of 32 bits.
+fn Asm.store_k(mut s: Asm, base: u8, disp: u64, k: u64) {
+    s.b1(0x48 | (base >> 3))
+    s.b1(0xC7)
+    s.address(0, base, disp)
+    s.b4(k)
+}
+
+fn Asm.jump_to(mut s: Asm, label: u32) {
+    s.b1(0xE9)
+    s.fixes.push((s.code.len().to_u32(), label))
+    s.b4(0)
+}
+
+fn Asm.jump_if(mut s: Asm, cc: u8, label: u32) {
+    s.b1(0x0F)
+    s.b1(0x80 | cc)
+    s.fixes.push((s.code.len().to_u32(), label))
+    s.b4(0)
+}
+
+/// `jmp`, or with `call` a call, to the machine code at `to` from the start of the region, where this code
+/// will be at `at_`.
+fn Asm.far(mut s: Asm, call: bool, at_: u64, to: u64) {
+    s.b1(if call { 0xE8 } else { 0xE9 })
+    let next = at_ + s.code.len() + 4
+    s.b4(to.wrapping_sub(next))
+}
+
+fn Asm.set_label(mut s: Asm, l: u32) { s.labels[l.to_u64()] = s.code.len().to_u32() }
+
+const X64_CC: [u8; 12] = [0xC, 0xD, 0xE, 0xF, 0x4, 0x5, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7]
+
+/// The parts that every unit uses, at the start of the region.
+@derive(Copy)
+pub struct Common {
+    pub enter: u64
+    pub leave: u64
+    pub returned: u64
+    pub uncompiled: u64
+    pub is_error: u64
+    /// Return the value in the state.
+    pub give: u64
+}
+
+const X64_SAVED: [u8; 6] = [3, 5, 12, 13, 14, 15]
+
+pub fn x64_common(mut s: Asm) -> Common {
+    // enter(state, heap): the C calling convention.
+    let enter = s.code.len()
+    for r in X64_SAVED {
+        if r >= 8 { s.b1(0x41) }
+        s.b1(0x50 | (r & 7))
+    }
+    s.mov(R15, 7)
+    s.mov(R12, 6)
+    s.rm(0x89, RSP, R15, 8 * S_HOST_SP)
+    s.rm(0x8B, RSP, R15, 8 * S_SP)
+    s.rm(0x8B, R13, R15, 8 * S_USED)
+    s.rm(0x8B, R14, R15, 8 * S_FUEL)
+    s.rm(0x8B, RBP, R15, 8 * S_DEPTH)
+    for i in 0..X64_REGS { s.rm(0x8B, X64_REG[i], R15, 8 * (S_REGS + i)) }
+    // jmp [r15 + target]
+    s.b1(0x41)
+    s.b1(0xFF)
+    s.address(4, R15, 8 * S_TARGET)
+    // The outermost unit returned rax.
+    let returned = s.code.len()
+    s.rm(0x89, RAX, R15, 8 * S_VAL)
+    s.mov_k(RAX, L_RETURNED)
+    let to_leave = s.code.len()
+    s.b1(0xEB)
+    s.b1(0)
+    // Unit r11 is called and has no machine code.
+    let uncompiled = s.code.len()
+    s.rm(0x89, R11, R15, 8 * S_VAL)
+    s.mov_k(RAX, L_UNCOMPILED)
+    // Leave by exit eax.
+    let leave = s.code.len()
+    s.code[to_leave + 1] = (leave - to_leave - 2).to_u8()
+    s.rm(0x89, RAX, R15, 8 * S_EXIT)
+    s.rm(0x89, R13, R15, 8 * S_USED)
+    s.rm(0x89, R14, R15, 8 * S_FUEL)
+    s.rm(0x89, RBP, R15, 8 * S_DEPTH)
+    for i in 0..X64_REGS { s.rm(0x89, X64_REG[i], R15, 8 * (S_REGS + i)) }
+    s.rm(0x89, RSP, R15, 8 * S_SP)
+    s.rm(0x8B, RSP, R15, 8 * S_HOST_SP)
+    let i: u64 = 6
+    while i > 0 {
+        i -= 1
+        let r = X64_SAVED[i]
+        if r >= 8 { s.b1(0x41) }
+        s.b1(0x58 | (r & 7))
+    }
+    s.b1(0xC3)
+    // Carry: whether rax, not a small integer, is an `error` value. Changes rax, rdx and r11.
+    let is_error_ = s.code.len()
+    s.rr(0x8B, RDX, RAX)
+    s.ri(4, RDX, 7)
+    s.ri(7, RDX, TAG_PTR)
+    s.b1(0x75)
+    let not_ptr = s.code.len()
+    s.b1(0)
+    s.rmx(0x8B, RAX, R12, RAX, 0, 0xFFFF_FFFF_FFFF_FFFF)
+    s.b1(0x3C)
+    s.b1(O_VARIANT.to_u8())
+    s.b1(0x75)
+    let fine1 = s.code.len()
+    s.b1(0)
+    s.shift(5, RAX, 40)
+    s.b1(0xEB)
+    let test_ = s.code.len()
+    s.b1(0)
+    s.code[not_ptr] = (s.code.len() - not_ptr - 1).to_u8()
+    s.b1(0x3C)
+    s.b1((TAG_IMM | (IMM_VAR0 << 3)).to_u8())
+    s.b1(0x75)
+    let fine2 = s.code.len()
+    s.b1(0)
+    s.shift(5, RAX, 8)
+    s.code[test_] = (s.code.len() - test_ - 1).to_u8()
+    s.rm(0x8B, R11, R15, 8 * S_CTORS)
+    // bt dword [r11 + rax], 0
+    s.b1(0x41)
+    s.b1(0x0F)
+    s.b1(0xBA)
+    s.b1(0x24)
+    s.b1(0x03)
+    s.b1(0)
+    s.b1(0xC3)
+    s.code[fine1] = (s.code.len() - fine1 - 1).to_u8()
+    s.code[fine2] = (s.code.len() - fine2 - 1).to_u8()
+    s.b1(0xF8)
+    s.b1(0xC3)
+    let give = s.code.len()
+    s.rm(0x8B, RAX, R15, 8 * S_VAL)
+    s.b1(0xC3)
+    Common { enter, leave, returned, uncompiled, is_error: is_error_, give }
+}
+
+/// Writes one unit.
+struct X64 {
+    s: Asm
+    /// Where this code will be in the region.
+    at_: u64
+    common: Common
+    /// Bytes of its native frame.
+    frame: u64
+    units: u64
+    /// Code out of the way: a label, the register to look at, where to go back and the exit.
+    late: Vec<(u32, u32, u32, u32)>
+}
+
+fn X64.place(w: X64, p: Places, v: u32) -> u32 { p.of[v.to_u64()] }
+
+/// The machine register that holds `v`, loaded into `scratch` if none does.
+fn X64.get(mut w: X64, p: Places, v: u32, scratch: u8) -> u8 {
+    let at_ = w.place(p, v)
+    if at_ < P_SLOT { return X64_REG[at_.to_u64()] }
+    if at_ >= P_CONST { w.s.mov_k(scratch, p.consts[(at_ & 0x7FFF_FFFF).to_u64()]) } else { w.s.rm(0x8B, scratch, RSP, 8 * (at_ - P_SLOT).to_u64()) }
+    scratch
+}
+
+/// `v` = the machine register `r`.
+fn X64.put(mut w: X64, p: Places, v: u32, r: u8) {
+    let at_ = w.place(p, v)
+    if at_ == P_NONE { return }
+    if at_ < P_SLOT { w.s.mov(X64_REG[at_.to_u64()], r) } else { w.s.rm(0x89, r, RSP, 8 * (at_ - P_SLOT).to_u64()) }
+}
+
+/// The register to compute `v` in: its own, or `scratch`, which `put` then stores.
+fn X64.target(w: X64, p: Places, v: u32, scratch: u8) -> u8 {
+    let at_ = w.place(p, v)
+    if at_ < P_SLOT { X64_REG[at_.to_u64()] } else { scratch }
+}
+
+/// The constant that `y` is, or `k` when there is no `y`.
+fn X64.constant(w: X64, p: Places, y: u32, k: u64) -> Option<u64> {
+    if y == NO_V { return .Some(k) }
+    let at_ = w.place(p, y)
+    if at_ >= P_CONST && at_ != P_NONE { .Some(p.consts[(at_ & 0x7FFF_FFFF).to_u64()]) } else { .None }
+}
+
+/// `r` = `r` op `y` (or `k`), by the opcode `op r, r/m` and the number of its form with a constant.
+fn X64.alu(mut w: X64, p: Places, op: u8, which: u8, r: u8, y: u32, k: u64) {
+    if w.constant(p, y, k) is .Some(c) {
+        if fits32(c) { w.s.ri(which, r, c) } else {
+            w.s.mov_k(R11, c)
+            w.s.rr(op, r, R11)
+        }
+        return
+    }
+    let at_ = w.place(p, y)
+    if at_ < P_SLOT { w.s.rr(op, r, X64_REG[at_.to_u64()]) } else { w.s.rm(op, r, RSP, 8 * (at_ - P_SLOT).to_u64()) }
+}
+
+/// Set the flags for `x cond y`.
+fn X64.test(mut w: X64, p: Places, l: Low) {
+    let x = w.get(p, l.x, RAX)
+    if l.cond == NONE_SET || l.cond == SOME_SET {
+        if w.constant(p, l.y, l.k) is .Some(c) && c <= 0x7F {
+            // test r8, k
+            if x >= 4 { w.s.b1(0x40 | (x >> 3)) }
+            w.s.b1(0xF6)
+            w.s.b1(0xC0 | (x & 7))
+            w.s.b1(c.to_u8())
+            return
+        }
+        w.s.mov(RAX, x)
+        return w.alu(p, 0x23, 4, RAX, l.y, l.k)
+    }
+    if w.constant(p, l.y, l.k) == Option.Some(0) && l.cond < BELOW {
+        w.s.rr(0x85, x, x)
+        return
+    }
+    w.alu(p, 0x3B, 7, x, l.y, l.k)
+}
+
+fn X64.exit_if(mut w: X64, cc: u8, t: u32) { w.s.jump_if(cc, EXIT_LABEL | t) }
+
+/// Move the arguments of a call to the first registers, all at once.
+fn X64.pass(mut w: X64, p: Places, args: [u32]) {
+    let moves: Vec<(u64, u64)> = []
+    for i in 0..args.len() {
+        let from = p.of[args[i].to_u64()]
+        if from < P_SLOT { moves.push((i, from.to_u64())) }
+    }
+    w.shuffle(move moves)
+    for i in 0..args.len() {
+        let from = p.of[args[i].to_u64()]
+        if from >= P_CONST { w.s.mov_k(X64_REG[i], p.consts[(from & 0x7FFF_FFFF).to_u64()]) } else if from >= P_SLOT { w.s.rm(0x8B, X64_REG[i], RSP, 8 * (from - P_SLOT).to_u64()) }
+    }
+}
+
+/// Moves `(to, from)` between registers, as if all at once. No two have the same `to`.
+fn X64.shuffle(mut w: X64, move left: Vec<(u64, u64)>) {
+    left.retain { q => q.0 != q.1 }
+    while !left.is_empty() {
+        let k = left.len()
+        for i in 0..left.len() {
+            let needed = false
+            for q in left { if q.1 == left[i].0 { needed = true } }
+            if !needed {
+                k = i
+                break
+            }
+        }
+        if k < left.len() {
+            w.s.mov(X64_REG[left[k].0], X64_REG[left[k].1])
+            left[k] = left[left.len() - 1]
+            left.truncate(left.len() - 1)
+        } else {
+            // Only cycles are left: an exchange makes one of their moves.
+            let a = left[0].0
+            let b = left[0].1
+            w.s.rr(0x87, X64_REG[a], X64_REG[b])
+            for j in 0..left.len() { if left[j].1 == a { left[j] = (left[j].0, b) } else if left[j].1 == b { left[j] = (left[j].0, a) } }
+            left.retain { q => q.0 != q.1 }
+        }
+    }
+}
+
+/// What a unit's machine code looks like from outside. Addresses count from the start of the region.
+pub struct Native {
+    pub code: Vec<u8>
+    /// Where a call enters it.
+    pub start: u64
+    pub frame: u64
+    /// By site: where the callee returns to.
+    pub returns: Vec<u64>
+    /// By entry.
+    pub entries: Vec<u64>
+}
+
+/// The machine code of `u`, for the place `at_` in the region. `units`: how many units the program has.
+/// Its exits are numbered from `exit0`.
+pub fn x64_unit(u: LowUnit, p: Places, common: Common, at_: u64, units: u64, exit0: u64) -> Native {
+    let w = X64 {
+        s: Asm { code: [], labels: Vec.filled(u.labels, 0), fixes: [] }
+        at_, common, frame: 8 * p.slots, units, late: []
+    }
+    let returns: Vec<u64> = Vec.filled(u.sites.len(), 0)
+    w.s.ri(5, RSP, w.frame)
+    let body = w.s.code.len()
+    let i: u64 = 0
+    // Parameters arrive together, so they move together.
+    let params: Vec<(u32, u64)> = []
+    for l in u.code { if l.op == L_PARAM && p.of[l.d.to_u64()] != P_NONE { params.push((p.of[l.d.to_u64()], l.k)) } }
+    w.receive(params)
+    for l in u.code { w.instruction(u, p, l, mut returns, body) }
+    for t in 0..w.late.len() {
+        let (label, x, back, exit) = w.late[t]
+        w.s.set_label(label)
+        let r = w.get(p, x, RAX)
+        w.s.mov(RAX, r)
+        w.s.far(true, w.at_, w.common.is_error)
+        w.exit_if(2, exit)
+        w.s.jump_to(back)
+    }
+    let exits: Vec<u32> = []
+    for e in 0..u.exits.len() {
+        exits.push(w.s.code.len().to_u32())
+        w.s.mov_k(RAX, exit0 + e)
+        w.s.far(false, w.at_, w.common.leave)
+    }
+    for f in w.s.fixes {
+        let to = if f.1 & EXIT_LABEL != 0 { exits[(f.1 & 0x3FFF_FFFF).to_u64()] } else { w.s.labels[f.1.to_u64()] }
+        let d = to.to_u64().wrapping_sub(f.0.to_u64() + 4)
+        for j in 0..4 { w.s.code[f.0.to_u64() + j] = (d >> (8 * j) & 255).to_u8() }
+    }
+    let entries: Vec<u64> = [at_ + w.s.labels[e.label.to_u64()].to_u64() for e in u.entries]
+    Native { code: std.mem.take(mut w.s.code), start: at_, frame: w.frame, returns: move returns, entries: move entries }
+}
+
+/// Put the arguments of this unit, which came in the first registers, where their lives are.
+fn X64.receive(mut w: X64, params: Vec<(u32, u64)>) {
+    let moves: Vec<(u64, u64)> = []
+    for q in params { if q.0 >= P_SLOT { w.s.rm(0x89, X64_REG[q.1], RSP, 8 * (q.0 - P_SLOT).to_u64()) } else { moves.push((q.0.to_u64(), q.1)) } }
+    w.shuffle(move moves)
+}
+
+fn X64.instruction(mut w: X64, u: LowUnit, p: Places, l: Low, mut returns: Vec<u64>, body: u64) {
+    match l.op {
+        L_NOTHING | L_PARAM => {}
+        L_LABEL => w.s.set_label(l.t)
+        L_JUMP => w.s.jump_to(l.t)
+        L_BRANCH => {
+            w.test(p, l)
+            w.s.jump_if(X64_CC[l.cond.to_u64()], l.t)
+        }
+        L_LEAVE_IF => {
+            w.test(p, l)
+            w.exit_if(X64_CC[l.cond.to_u64()], l.t)
+        }
+        L_LEAVE => w.s.jump_to(EXIT_LABEL | l.t)
+        L_MOVE => {
+            if w.place(p, l.d) == w.place(p, l.x) { return }
+            let r = w.get(p, l.x, w.target(p, l.d, RAX))
+            w.put(p, l.d, r)
+        }
+        L_CONST => {
+            let at_ = w.place(p, l.d)
+            if at_ == P_NONE || at_ >= P_CONST { return }
+            if at_ >= P_SLOT && fits32(l.k) { return w.s.store_k(RSP, 8 * (at_ - P_SLOT).to_u64(), l.k) }
+            let r = w.target(p, l.d, RAX)
+            w.s.mov_k(r, l.k)
+            w.put(p, l.d, r)
+        }
+        L_ADD | L_SUB => {
+            let x = w.get(p, l.x, RAX)
+            w.s.mov(RAX, x)
+            if l.op == L_ADD { w.alu(p, 0x03, 0, RAX, l.y, l.k) } else { w.alu(p, 0x2B, 5, RAX, l.y, l.k) }
+            w.exit_if(0, l.t)
+            w.put(p, l.d, RAX)
+        }
+        L_ADD_WRAP | L_SUB_WRAP | L_AND | L_OR | L_XOR => {
+            let x = w.get(p, l.x, RAX)
+            w.s.mov(RAX, x)
+            match l.op {
+                L_ADD_WRAP => w.alu(p, 0x03, 0, RAX, l.y, l.k)
+                L_SUB_WRAP => w.alu(p, 0x2B, 5, RAX, l.y, l.k)
+                L_AND => w.alu(p, 0x23, 4, RAX, l.y, l.k)
+                L_OR => w.alu(p, 0x0B, 1, RAX, l.y, l.k)
+                _ => w.alu(p, 0x33, 6, RAX, l.y, l.k)
+            }
+            w.put(p, l.d, RAX)
+        }
+        L_MUL => {
+            if w.constant(p, l.y, l.k << 3) is .Some(c) {
+                let k = (c.to_i64() >> 3).to_u64()
+                let x = w.get(p, l.x, RAX)
+                if fits32(k) {
+                    // imul rax, x, k
+                    w.s.b1(0x48 | (x >> 3))
+                    w.s.b1(0x69)
+                    w.s.b1(0xC0 | (x & 7))
+                    w.s.b4(k)
+                } else {
+                    w.s.mov(RDX, x)
+                    w.s.mov_k(RAX, k)
+                    w.imul(RAX, RDX)
+                }
+            } else {
+                let y = w.get(p, l.y, RAX)
+                w.s.mov(RAX, y)
+                w.s.shift(7, RAX, 3)
+                let x = w.get(p, l.x, RDX)
+                w.imul(RAX, x)
+            }
+            w.exit_if(0, l.t)
+            w.put(p, l.d, RAX)
+        }
+        L_KEY => {
+            let x = w.get(p, l.x, RAX)
+            w.s.rm(0x8B, R11, R15, 8 * S_KEYS)
+            let d = w.target(p, l.d, RAX)
+            w.s.rmx(0x8B, d, R11, x, 0, 0xFFFF_FFFF_FFFF_FFFD)
+            w.put(p, l.d, d)
+        }
+        L_MUL_WRAP => {
+            let y = w.get(p, l.y, RAX)
+            w.s.mov(RAX, y)
+            w.s.shift(7, RAX, 3)
+            let x = w.get(p, l.x, RDX)
+            w.imul(RAX, x)
+            w.put(p, l.d, RAX)
+        }
+        L_SHL_V | L_SAR_V => {
+            let x = w.get(p, l.x, RAX)
+            w.s.mov(RAX, x)
+            let y = w.get(p, l.y, RDX)
+            w.s.mov(RDX, y)
+            w.s.shift(5, RDX, 3)
+            // The count goes in cl: xchg rcx, rdx; shift rax, cl; xchg.
+            w.s.rr(0x87, 1, RDX)
+            w.s.b1(0x48)
+            w.s.b1(0xD3)
+            w.s.b1(0xC0 | (if l.op == L_SHL_V { 4 } else { 7 }) << 3)
+            w.s.rr(0x87, 1, RDX)
+            w.put(p, l.d, RAX)
+        }
+        L_SHL | L_SHR | L_SAR => {
+            let x = w.get(p, l.x, RAX)
+            let d = w.target(p, l.d, RAX)
+            w.s.mov(d, x)
+            w.s.shift(if l.op == L_SHL { 4 } else if l.op == L_SHR { 5 } else { 7 }, d, l.k.to_u8())
+            w.put(p, l.d, d)
+        }
+        L_DIV | L_REM => {
+            let y = w.get(p, l.y, R11)
+            w.s.mov(R11, y)
+            let x = w.get(p, l.x, RAX)
+            w.s.mov(RAX, x)
+            // xor edx, edx; div r11
+            w.s.b1(0x31)
+            w.s.b1(0xD2)
+            w.s.b1(0x49)
+            w.s.b1(0xF7)
+            w.s.b1(0xF3)
+            if l.op == L_DIV {
+                w.s.shift(4, RAX, 3)
+                w.put(p, l.d, RAX)
+            } else { w.put(p, l.d, RDX) }
+        }
+        L_DIV_K | L_REM_K => w.by_constant(p, l)
+        L_BOOL => {
+            w.test(p, l)
+            // setcc al; movzx eax, al; shl eax, 8; or eax, 10
+            for b in [0x0Fu8, 0x90 | X64_CC[l.cond.to_u64()], 0xC0, 0x0F, 0xB6, 0xC0, 0xC1, 0xE0, 8, 0x83, 0xC8, 10] { w.s.b1(b) }
+            w.put(p, l.d, RAX)
+        }
+        L_LOAD => {
+            let x = w.get(p, l.x, RAX)
+            let d = w.target(p, l.d, RAX)
+            w.s.rmx(0x8B, d, R12, x, 0, l.k.wrapping_sub(1))
+            w.put(p, l.d, d)
+        }
+        L_STORE => {
+            let x = w.get(p, l.x, RDX)
+            if w.constant(p, l.y, 0) is .Some(c) && fits32(c) {
+                w.s.b1(0x48 | (x >> 3 << 1) | (R12 >> 3))
+                w.s.b1(0xC7)
+                let disp = l.k.wrapping_sub(1)
+                w.s.b1(if fits8(disp) { 0x44 } else { 0x84 })
+                w.s.b1(((x & 7) << 3) | (R12 & 7))
+                if fits8(disp) { w.s.b1((disp & 255).to_u8()) } else { w.s.b4(disp) }
+                w.s.b4(c)
+                return
+            }
+            let y = w.get(p, l.y, RAX)
+            w.s.rmx(0x89, y, R12, x, 0, l.k.wrapping_sub(1))
+        }
+        L_LOAD_AT | L_STORE_AT => {
+            // The list and the byte offset of the item, which may be large: r11 = their sum.
+            let x = w.get(p, l.x, R11)
+            w.s.mov(R11, x)
+            w.alu_plain_add(p, R11, l.y)
+            if l.op == L_LOAD_AT {
+                let d = w.target(p, l.d, RAX)
+                w.s.rmx(0x8B, d, R12, R11, 0, l.k - 1)
+                w.put(p, l.d, d)
+            } else {
+                let v = w.get(p, l.d, RAX)
+                w.s.rmx(0x89, v, R12, R11, 0, l.k - 1)
+            }
+        }
+        L_ALLOC => {
+            // lea rax, [r13 + 8 k]; cmp rax, [r15 + limit]
+            if l.x == NO_V { w.s.rm(0x8D, RAX, R13, 8 * l.k) } else {
+                let x = w.get(p, l.x, RAX)
+                w.s.rmx(0x8D, RAX, R13, x, 0, 8 * l.k)
+            }
+            w.s.rm(0x3B, RAX, R15, 8 * S_LIMIT)
+            w.exit_if(7, l.t)
+            let d = w.target(p, l.d, RDX)
+            w.s.rm(0x8D, d, R13, 1)
+            w.s.mov(R13, RAX)
+            w.put(p, l.d, d)
+        }
+        L_FUEL => {
+            w.s.ri(5, R14, 1)
+            w.exit_if(2, l.t)
+        }
+        L_SPEND => {
+            if l.k >> 8 != 0 {
+                w.s.ri(7, R14, l.k >> 8)
+                w.exit_if(2, l.t)
+            }
+            if l.k & 255 != SPEND_0 { w.s.ri(5, R14, (l.k & 255).wrapping_sub(SPEND_0)) }
+        }
+        L_ROOM => {
+            w.s.ri(7, RBP, l.k)
+            w.exit_if(2, l.t)
+            w.s.ri(5, RBP, l.k)
+        }
+        L_INNER => {
+            // test byte [rsp + frame + 8], MODE_OUTER
+            w.s.b1(0xF6)
+            w.s.address(0, RSP, w.frame + 8)
+            w.s.b1(MODE_OUTER.to_u8())
+            w.exit_if(5, l.t)
+        }
+        L_SET_STATE => {
+            let x = w.get(p, l.x, RAX)
+            w.s.rm(0x89, x, R15, 8 * l.k)
+        }
+        L_DEPTH => {
+            w.s.ri(5, RBP, 1)
+            w.exit_if(2, l.t)
+        }
+        L_NO_ERROR => {
+            let x = w.get(p, l.x, RAX)
+            if x >= 4 { w.s.b1(0x40 | (x >> 3)) }
+            w.s.b1(0xF6)
+            w.s.b1(0xC0 | (x & 7))
+            w.s.b1(7)
+            let out = w.s.labels.len().to_u32()
+            w.s.labels.push(0)
+            let back = w.s.labels.len().to_u32()
+            w.s.labels.push(0)
+            w.s.jump_if(5, out)
+            w.s.set_label(back)
+            w.late.push((out, l.x, back, l.t))
+        }
+        L_CALL => {
+            let c = u.sites[l.t.to_u64()]
+            let unit = l.k
+            if l.x != NO_V {
+                let r = w.get(p, l.x, R11)
+                w.s.mov(R11, r)
+            }
+            w.pass(p, u.args[c.first.to_u64()..(c.first + c.count).to_u64()])
+            w.s.store_k(RSP, 0, 0)
+            if l.x == NO_V { w.s.mov_k(R11, unit) }
+            // call [r15 + 8 r11 + table]
+            w.s.b1(0x43)
+            w.s.b1(0xFF)
+            w.table(2, S_TABLE)
+            returns[l.t.to_u64()] = w.at_ + w.s.code.len()
+            w.s.ri(0, RBP, if c.cell == NO_V { 1 } else { 2 })
+            w.put(p, l.d, RAX)
+        }
+        L_TAIL => {
+            let c = u.sites[l.t.to_u64()]
+            if l.x != NO_V {
+                let r = w.get(p, l.x, R11)
+                w.s.mov(R11, r)
+            }
+            w.pass(p, u.args[c.first.to_u64()..(c.first + c.count).to_u64()])
+            w.s.store_k(RSP, w.frame + 8, if u.body { MODE_TAILED_BODY } else { MODE_TAILED })
+            if l.x == NO_V && l.k == u.unit && !u.body {
+                w.s.b1(0xE9)
+                w.s.b4(body.wrapping_sub(w.s.code.len() + 4))
+                return
+            }
+            w.s.ri(0, RSP, w.frame)
+            if l.x == NO_V { w.s.mov_k(R11, l.k) }
+            w.s.b1(0x43)
+            w.s.b1(0xFF)
+            w.table(4, S_TABLE)
+        }
+        L_RETURN => {
+            let x = w.get(p, l.x, RAX)
+            w.s.mov(RAX, x)
+            w.s.ri(0, RSP, w.frame)
+            w.s.b1(0xC3)
+        }
+        L_STATE => {
+            let d = w.target(p, l.d, RAX)
+            w.s.rm(0x8B, d, R15, 8 * l.k)
+            w.put(p, l.d, d)
+        }
+        L_ARITY => {
+            let x = w.get(p, l.x, RAX)
+            let d = w.target(p, l.d, RAX)
+            w.s.rmx(0x8B, d, R15, x, 3, 8 * (S_TABLE + w.units))
+            w.put(p, l.d, d)
+        }
+        _ => assert(false)
+    }
+}
+
+/// The address `[r15 + 8 r11 + 8 word]`, after the opcode; `which` extends it.
+fn X64.table(mut w: X64, which: u8, word: u64) {
+    w.s.b1(0x80 | (which << 3) | 4)
+    w.s.b1((3 << 6) | ((R11 & 7) << 3) | (R15 & 7))
+    w.s.b4(8 * word)
+}
+
+fn X64.alu_plain_add(mut w: X64, p: Places, r: u8, y: u32) {
+    if w.constant(p, y, 0) is .Some(c) && !fits32(c) {
+        w.s.mov_k(RAX, c)
+        w.s.rr(0x03, r, RAX)
+        return
+    }
+    w.alu(p, 0x03, 0, r, y, 0)
+}
+
+fn X64.imul(mut w: X64, r: u8, by: u8) {
+    w.s.b1(0x48 | (r >> 3 << 2) | (by >> 3))
+    w.s.b1(0x0F)
+    w.s.b1(0xAF)
+    w.s.b1(0xC0 | ((r & 7) << 3) | (by & 7))
+}
+
+/// For division by `k`, 2 or more: `m` and `s` with `n / k = (8 n * m >> 64) >> s` for every `n` below 2^60.
+pub fn divide_by(k: u64) -> (u64, u64) {
+    let l: u64 = 0
+    while l < 63 && (1u64 << l) < k { l += 1 }
+    // m = 2^(60 + l) / k + 1, by long division.
+    let q: u64 = 0
+    let r: u64 = 1
+    if r >= k {
+        q = 1
+        r = 0
+    }
+    for _ in 0..60 + l {
+        r = r * 2
+        q = q * 2
+        if r >= k {
+            r -= k
+            q += 1
+        }
+    }
+    (q + 1, l - 1)
+}
+
+/// Quotient or remainder by a constant: a multiplication by its reciprocal.
+fn X64.by_constant(mut w: X64, p: Places, l: Low) {
+    let k = l.k
+    let x = w.get(p, l.x, R11)
+    if k == 1 {
+        if l.op == L_DIV_K { w.put(p, l.d, x) } else {
+            w.s.mov_k(RAX, 0)
+            w.put(p, l.d, RAX)
+        }
+        return
+    }
+    if k & (k - 1) == 0 {
+        let bits: u64 = 0
+        while 1u64 << bits < k { bits += 1 }
+        w.s.mov(RAX, x)
+        if l.op == L_REM_K {
+            if fits32(8 * k - 1) { w.s.ri(4, RAX, 8 * k - 1) } else {
+                w.s.mov_k(RDX, 8 * k - 1)
+                w.s.rr(0x23, RAX, RDX)
+            }
+        } else {
+            w.s.shift(5, RAX, (bits + 3).to_u8())
+            w.s.shift(4, RAX, 3)
+        }
+        return w.put(p, l.d, RAX)
+    }
+    let (m, s) = divide_by(k)
+    w.s.mov_k(RAX, m)
+    // mul x
+    w.s.b1(0x48 | (x >> 3))
+    w.s.b1(0xF7)
+    w.s.b1(0xE0 | (x & 7))
+    if s > 0 { w.s.shift(5, RDX, s.to_u8()) }
+    if l.op == L_DIV_K {
+        w.s.shift(4, RDX, 3)
+        return w.put(p, l.d, RDX)
+    }
+    if k < 0x0FFF_FFFF {
+        w.s.b1(0x48)
+        w.s.b1(0x69)
+        w.s.b1(0xC0 | (RDX << 3) | RDX)
+        w.s.b4(8 * k)
+    } else {
+        w.s.mov_k(RAX, 8 * k)
+        w.imul(RDX, RAX)
+    }
+    w.s.mov(RAX, x)
+    w.s.rr(0x2B, RAX, RDX)
+    w.put(p, l.d, RAX)
+}

@@ -1,0 +1,131 @@
+/// Two machines that ran the same program for the same number of steps, one of them in machine code:
+/// where they differ, in words. Only registers that may still be read count, since machine code does
+/// not keep the others. A tool for tests (cli/jitcheck.blood).
+namespace rt
+
+struct Compared {
+    seen: Map<u64, u64>
+    back: Map<u64, u64>
+    work: Vec<(u64, u64, str)>
+    live: Map<u64, Live>
+}
+
+pub fn difference(a: Machine, b: Machine) -> Option<str> {
+    for t in [("mode", a.mode, b.mode), ("depth", a.depth, b.depth), ("fuel", a.fuel, b.fuel), ("tokens", a.tokens, b.tokens), ("loans", a.loans, b.loans), ("boundaries", a.boundaries, b.boundaries)] {
+        if t.1 != t.2 { return .Some("${t.0}: ${t.1} and ${t.2}") }
+    }
+    if a.pending != b.pending || a.cancelled != b.cancelled { return .Some("pending or cancelled") }
+    if a.pend_args.len() != b.pend_args.len() { return .Some("arguments of a request") }
+    let c = Compared { seen: Map.new(), back: Map.new(), work: [], live: Map.new() }
+    if a.mode == M_RETURN || a.mode == M_FAIL { c.work.push((a.val, b.val, "val")) }
+    if a.mode == M_TRANSFER {
+        if a.t_kind != b.t_kind || a.t_id != b.t_id { return .Some("transfer") }
+        c.work.push((a.t_val, b.t_val, "t_val"))
+    }
+    for i in 0..a.pend_args.len() { c.work.push((a.pend_args[i], b.pend_args[i], "argument $i")) }
+    if a.sched.tasks.len() != b.sched.tasks.len() { return .Some("tasks") }
+    for i in 0..a.sched.tasks.len() {
+        let x: view Task = a.sched.tasks[i]
+        let y: view Task = b.sched.tasks[i]
+        if x.state != y.state || x.generation != y.generation || x.exit != y.exit { return .Some("task $i") }
+        // The registers of the running task are the machine's.
+        if x.state == TS_RUNNING { continue }
+        c.work.push((x.fiber.k, y.fiber.k, "k of task $i"))
+        c.work.push((x.fiber.ctx, y.fiber.ctx, "ctx of task $i"))
+        c.work.push((x.fiber.prompt, y.fiber.prompt, "prompt of task $i"))
+        c.work.push((x.exit_value, y.exit_value, "exit of task $i"))
+    }
+    c.work.push((a.ctx, b.ctx, "ctx"))
+    c.work.push((a.prompt, b.prompt, "prompt"))
+    c.work.push((a.k, b.k, "k"))
+    let top = if a.mode == M_RUN { a.k } else { 0 }
+    while !c.work.is_empty() {
+        let n = c.work.len() - 1
+        let x = c.work[n].0
+        let y = c.work[n].1
+        let path = c.work[n].2.clone()
+        c.work.truncate(n)
+        if x & 7 != y & 7 { return .Some("$path: ${word_text(a, x)} and ${word_text(b, y)}") }
+        match x & 7 {
+            TAG_PTR => {
+                let i = x >> 3
+                let j = y >> 3
+                if c.seen.lookup(i) is .Some(k) {
+                    if k != j { return .Some("$path: shared differently") }
+                    continue
+                }
+                if c.back.contains(j) { return .Some("$path: shared differently") }
+                c.seen.insert(i, j)
+                c.back.insert(j, i)
+                let h = a.heap[i]
+                // A tail call may leave a frame larger than its unit needs.
+                let unlike = if h & 254 == F_FUN { h & HEAD_MASK != b.heap[j] & HEAD_MASK } else { h != b.heap[j] }
+                if unlike { return .Some("$path: an object ${header_text(h)} and ${header_text(b.heap[j])}") }
+                let size = (h >> 8) & 0xFFFF_FFFF
+                if h & 255 == O_FLOAT {
+                    for q in 1..size + 1 { if a.heap[i + q] != b.heap[j + q] { return .Some("$path: numbers") } }
+                    continue
+                }
+                if h & 254 == F_FUN {
+                    let pc = a.heap[i + 2] >> 3
+                    if pc != b.heap[j + 2] >> 3 { return .Some("$path: frames at $pc and at ${b.heap[j + 2] >> 3}") }
+                    let u = unit_at(a, pc)
+                    let regs = unit_regs(a, u)
+                    if !c.live.contains(u) { c.live.insert(u, liveness(a, unit_entry(a, u), unit_end(a, u), regs)) }
+                    let skip = if x == top { NO_REG } else { ins_a(a.bc[pc - 1]) }
+                    // A unit that failed goes on nowhere.
+                    if x != top && effects_at(a, pc - 1).next.is_empty() {
+                        c.work.push((a.heap[i + 1], b.heap[j + 1], "$path below"))
+                        continue
+                    }
+                    if c.live.lookup(u) is .Some(l) {
+                        for r in 0..regs { if r != skip && l.has(pc, r) { c.work.push((a.heap[i + 3 + r], b.heap[j + 3 + r], "$path r$r@$pc")) } }
+                    }
+                    c.work.push((a.heap[i + 1], b.heap[j + 1], "$path below"))
+                    continue
+                }
+                for q in 1..size + 1 { c.work.push((a.heap[i + q], b.heap[j + q], if path.len() > 300 { "...$q" } else { "$path.$q" })) }
+            }
+            TAG_STR => if a.strs[x >> 3] != b.strs[y >> 3] { return .Some("$path: two texts") }
+            TAG_BIG => if a.bigs[x >> 3] != b.bigs[y >> 3] { return .Some("$path: two big integers") }
+            _ => if x != y { return .Some("$path: ${word_text(a, x)} and ${word_text(b, y)}") }
+        }
+    }
+    .None
+}
+
+fn header_text(h: u64) -> str { "kind ${h & 255} size ${(h >> 8) & 0xFFFF_FFFF} aux ${h >> 40}" }
+fn word_text(m: Machine, w: u64) -> str {
+    match w & 7 {
+        0 => "${w.to_i64() / 8}"
+        TAG_PTR => if w >> 3 < m.heap.len() { "pointer to ${header_text(m.heap[w >> 3])}" } else { "a wild pointer" }
+        _ => "word $w"
+    }
+}
+
+/// Where a run is: what it does next and its units from the top, with their `pc`s.
+pub fn where_is(m: Machine) -> str {
+    let out = "mode ${m.mode}"
+    let k = m.k
+    for _ in 0..4 {
+        if k == 0 { break }
+        let h = m.heap[k >> 3]
+        out.push(if h & 254 == F_FUN { " ${m.heap[(k >> 3) + 2] >> 3}" } else { " (${h & 255})" })
+        k = m.heap[(k >> 3) + 1]
+    }
+    out
+}
+
+/// A value for a test: a list (0), `Some` (1), `Ok` (2) or a tuple (3) of `xs`.
+pub fn made(mut m: Machine, shape: u64, xs: Vec<u64>) -> u64 {
+    if shape == 1 { return some_value(mut m, xs[0]) }
+    if shape == 2 { return ok_value(mut m, xs[0]) }
+    if shape == 0 {
+        let l = list_new(mut m, xs.len())
+        for i in 0..xs.len() { m.heap[(l >> 3) + 2 + i] = xs[i] }
+        return l
+    }
+    let t = alloc(mut m, O_TUPLE, xs.len(), 0)
+    for i in 0..xs.len() { m.heap[(t >> 3) + 1 + i] = xs[i] }
+    t
+}

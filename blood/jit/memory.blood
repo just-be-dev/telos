@@ -1,0 +1,67 @@
+/// Memory for machine code, and the way into it.
+///
+/// Code pages are never writable and executable at once. Where the system refuses such memory, or for
+/// a processor this has no code for, the interpreter runs everything.
+namespace rt
+
+/// The right to make machine code and to run it. A host that has it to give provides `Code.Real`;
+/// under `Code.None` the interpreter runs everything.
+pub service Code {
+    /// New pages for machine code, or 0.
+    fn open() -> u64
+    fn close(pages: u64)
+    /// Write `code` at `at_` in the pages; whether the system lets it run.
+    fn write(pages: u64, at_: u64, code: [u8]) -> bool
+    fn address(mut v: [u64]) -> u64
+    fn address8(mut v: [u8]) -> u64
+    fn enter(code: u64, mut state: [u64], mut heap: [u64])
+}
+
+pub layer Code.None: Code {
+    fn open() -> u64 { 0 }
+    fn close(pages: u64) {}
+    fn write(pages: u64, at_: u64, code: [u8]) -> bool { false }
+    fn address(mut v: [u64]) -> u64 { 0 }
+    fn address8(mut v: [u8]) -> u64 { 0 }
+    fn enter(code: u64, mut state: [u64], mut heap: [u64]) {}
+}
+
+pub extern service Pages {
+    fn mmap(hint: u64, bytes: u64, prot: i32, flags: i32, fd: i32, off: u64) -> u64 = "mmap"
+    fn mprotect(at_: u64, bytes: u64, prot: i32) -> i32 = "mprotect"
+    fn munmap(at_: u64, bytes: u64) -> i32 = "munmap"
+    fn write(to: u64, @ptr from: [u8], bytes: u64) -> u64 = "memcpy"
+    /// `memset` of nothing: it gives the address back.
+    fn address(@ptr mut of: [u64], byte: i32, bytes: u64) -> u64 = "memset"
+    fn address8(@ptr mut of: [u8], byte: i32, bytes: u64) -> u64 = "memset"
+}
+
+pub extern service Machinecode { @indirect fn enter(code: u64, @ptr mut state: [u64], @ptr mut heap: [u64]) -> u64 }
+
+const PROT_WRITE: i32 = 3
+const PROT_EXEC: i32 = 5
+
+/// The most machine code of one program.
+pub const REGION_BYTES: u64 = 16 << 20
+
+/// Whether this build has machine code at all. Known while compiling, so that a Wasm module carries none of it.
+@inline(always) fn may_have_native() -> bool { std.os.linux() || std.os.macos() }
+
+/// Whether there is machine code for this processor and system.
+pub fn has_native() -> bool { std.os.linux() && std.os.host_cpu() is .X86_64 }
+
+pub layer Code.Real: Code needs { Pages, Machinecode, std.Unsafe } {
+    fn open() -> u64 {
+        let p = Pages.mmap(0, REGION_BYTES, PROT_WRITE, 0x22, -1, 0)
+        if p.to_i64() <= 0 { 0 } else { p }
+    }
+    fn close(pages: u64) { let _ = Pages.munmap(pages, REGION_BYTES) }
+    fn write(pages: u64, at_: u64, code: [u8]) -> bool {
+        if Pages.mprotect(pages, REGION_BYTES, PROT_WRITE) != 0 { return false }
+        let _ = Pages.write(pages + at_, code, code.len())
+        Pages.mprotect(pages, REGION_BYTES, PROT_EXEC) == 0
+    }
+    fn address(mut v: [u64]) -> u64 { Pages.address(mut v, 0, 0) }
+    fn address8(mut v: [u8]) -> u64 { Pages.address8(mut v, 0, 0) }
+    fn enter(code: u64, mut state: [u64], mut heap: [u64]) { let _ = Machinecode.enter(code, mut state, mut heap) }
+}

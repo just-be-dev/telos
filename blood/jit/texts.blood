@@ -1,0 +1,43 @@
+/// Comparing texts in machine code.
+///
+/// Machine code cannot read a text, but it can read its key. Texts with different keys differ. A text
+/// of up to `KEY_BYTES` bytes is all in its key, so there equal keys mean equal texts; for a longer one
+/// the machine must look.
+namespace rt
+
+pub const KEY_BYTES: u64 = 7
+
+/// The length and the bytes of a short text; of a longer one a mix of its length and its ends.
+pub fn text_key(s: str) -> u64 {
+    let n = s.len()
+    let k: u64 = 0
+    if n <= KEY_BYTES {
+        for i in 0..n { k = k << 8 | s.byte(i).to_u64() }
+        return k << 8 | n
+    }
+    for i in 0..8 { k = k << 8 | s.byte(i).to_u64() }
+    let e: u64 = 0
+    for i in 0..8 { e = e << 8 | s.byte(n - 8 + i).to_u64() }
+    mixed(k, e, n) << 8 | 255
+}
+
+@overflow(wrap) fn mixed(a: u64, b: u64, n: u64) -> u64 {
+    let x = (a ^ (a >> 32)) * 0x9E37_79B9_7F4A_7C15 + b
+    let y = (x ^ (x >> 29)) * 0xBF58_476D_1CE4_E5B9 + n
+    (y ^ (y >> 32)) & 0xFF_FFFF_FFFF_FFFF
+}
+
+/// `str_new` for a run with machine code.
+fn str_with_key(mut m: Machine, move s: str) -> u64 {
+    let key = text_key(s)
+    if (try m.str_free.pop()).ok() is .Some(i) {
+        m.strs[i.to_u64()] = move s
+        m.jit.keys[i.to_u64()] = key
+        return (i.to_u64() << 3) | TAG_STR
+    }
+    let i = m.strs.len()
+    m.strs.push(move s)
+    // A run that starts again gives texts back, but not their keys.
+    if i < m.jit.keys.len() { m.jit.keys[i] = key } else { m.jit.keys.push(key) }
+    (i << 3) | TAG_STR
+}

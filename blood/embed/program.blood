@@ -69,6 +69,11 @@ pub fn Program.collect_always(mut p: Program) {
     p.machine.gc_at = 0
 }
 
+/// Let the runs started from now on have machine code, where they are stepped with `step_with` and this
+/// computer allows it. Nothing else about them changes. A function is made into machine code after
+/// `warm` calls or turns of its loops; with 0 nothing is.
+pub fn Program.use_native(mut p: Program, warm: u32 = rt.WARM) { rt.use_native(mut p.machine, warm) }
+
 /// Is `f` the traversal prelude's `reversed` (§2.3.8), which the checker links into a program that
 /// declares none? It is no entry. An artifact does not record what was linked, so tell by the
 /// body: no program can name the hidden constructor `#reversed`.
@@ -129,12 +134,15 @@ pub fn Program.constructor(p: Program, owner: Option<str>, tag: str) -> Family f
 fn builtin_family(name: str) -> Family { if name == "Result" { .Result } else { .Option } }
 
 /// Run an entry without requirements to its end. An entry that fails returns its `Err` as a value.
-pub fn Program.call(p: Program, entry: str, args: Vec<HostValue>) -> HostValue fails { CallError } {
+pub fn Program.call(p: Program, entry: str, args: Vec<HostValue>) -> HostValue fails { CallError } { provide { rt.Code.None } { p.call_with(entry, args)? } }
+
+/// `call` in a host that may run machine code.
+pub fn Program.call_with(p: Program, entry: str, args: Vec<HostValue>) -> HostValue needs { rt.Code } fails { CallError } {
     let i = entry_of(p, entry)?
     if p.functions[i].requirements.len() > 0 { fail host("$entry requires host capabilities; use start() or run() to execute it") }
     let x = begin(p, i, args, [], Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })?
     // `.clone()` recurses with the nesting of a value, so the result is moved.
-    match move (x.step(std.u64.MAX)?) {
+    match move (x.step_with(std.u64.MAX)?) {
         .Done(v) => move v
         .Suspended(o) => fail host("The execution waits on ${o.request.effect}.${o.request.op}; resume or cancel it")
         _ => fail host("The execution was cancelled")

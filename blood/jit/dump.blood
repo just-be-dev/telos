@@ -1,0 +1,57 @@
+/// The low form as text, for whoever works on it (cli/jd.blood).
+namespace rt
+
+const LOW_NAMES: [str; 46] = ["nothing", "label", "jump", "branch", "leave_if", "leave", "move", "const", "add", "sub", "mul", "and", "or", "xor", "shl", "shr", "sar", "div", "rem", "div_k", "rem_k", "bool", "load", "store", "load_at", "store_at", "alloc", "fuel", "depth", "no_error", "call", "tail", "return", "param", "state", "arity", "add_wrap", "sub_wrap", "set_state", "spend", "room", "inner", "mul_wrap", "shl_v", "sar_v", "key"]
+const COND_NAMES: [str; 11] = ["<", ">=", "<=", ">", "==", "!=", "below", "above", "none", "some", "belowsame"]
+
+fn place_text(p: Places, v: u32) -> str {
+    if v == NO_V { return "" }
+    let q = p.of[v.to_u64()]
+    if q == P_NONE { return "v$v:-" }
+    if q >= P_CONST { return "v$v:#${p.consts[(q & 0x7FFF_FFFF).to_u64()]}" }
+    if q >= P_SLOT { "v$v:s${q - P_SLOT}" } else { "v$v:r$q" }
+}
+
+fn held_text(mut out: str, u: LowUnit, p: Places, from: u32, to: u32) {
+    for i in from.to_u64()..to.to_u64() {
+        let h = u.held[i]
+        out.push(" r${h.reg}=")
+        if h.v == NO_V { out.push("#${h.k}") } else { out.push(place_text(p, h.v)) }
+    }
+}
+
+pub fn dump_low(m: Machine, unit: u64) -> str {
+    let .Some(u) = build_low(m, unit) else { return "too large\n" }
+    let .Some(p) = assign_places(mut u, 7) else { return "too large\n" }
+    let out = ""
+    for e in u.entries {
+        out.push("  entry ${e.pc} label ${e.label}:")
+        held_text(mut out, u, p, e.from, e.to)
+        out.push("\n")
+    }
+    for i in 0..u.code.len() {
+        let l = u.code[i]
+        if l.op == L_NOTHING { continue }
+        out.push("  $i ${LOW_NAMES[l.op.to_u64()]} ${place_text(p, l.d)} <- ${place_text(p, l.x)} ${COND_NAMES[l.cond.to_u64()]} ${place_text(p, l.y)} k=${l.k} t=${l.t}")
+        if leaves(l.op) {
+            let e = u.exits[l.t.to_u64()]
+            out.push("  [exit pc ${e.pc} kind ${e.kind}")
+            held_text(mut out, u, p, e.from, e.to)
+            out.push("]")
+        }
+        if l.op == L_CALL || l.op == L_TAIL {
+            let s = u.sites[l.t.to_u64()]
+            out.push("  [args")
+            for j in s.first.to_u64()..(s.first + s.count).to_u64() { out.push(" ${place_text(p, u.args[j])}") }
+            out.push(" keep")
+            held_text(mut out, u, p, s.from, s.to)
+            out.push("]")
+        }
+        out.push("\n")
+    }
+    for u in 0..m.jit.count.len() { if m.jit.count[u] == NEVER { out.push("  unit $u was left to the interpreter\n") } }
+    out.push("  turns ${m.jit.turns}, patience ${m.jit.patience}, retired ${m.jit.retired.len()}:")
+    for i in m.jit.retired { out.push(" ${m.jit.entries[i.to_u64()].pc}") }
+    out.push("\n")
+    out
+}

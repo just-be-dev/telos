@@ -1,0 +1,73 @@
+/// Requests that a clause answers in machine code.
+///
+/// The interpreter takes the frames from the prompt to the request into a continuation, runs the
+/// clause above what is left, and puts them back when it returns. Most clauses only compute an
+/// answer, so machine code calls the clause like a function and does none of that. The handler
+/// context and the innermost prompt, which decide who answers a request, are words of the state
+/// meanwhile. If anything in the clause needs the interpreter, `go_native` writes the frames to the
+/// heap and does then what was left out (`open_clause`).
+namespace rt
+
+/// Which units are clauses.
+fn clause_units(m: Machine) -> Vec<bool> {
+    let out = Vec.filled(m.unit_fun.len(), false)
+    for d in m.defs { if !d.machine { for u in d.units { if u < out.len() { out[u] = true } } } }
+    out
+}
+
+@derive(Copy)
+struct Answer { inst: u64, prompt: u64, op: u64 }
+
+/// The installation that answers operation `op0` of `effect`, as `dispatch` finds it, if it is one
+/// whose clause machine code may call.
+fn answerer(m: Machine, effect: u64, op0: u64) -> Option<Answer> {
+    if m.effects[effect].host_only { return .None }
+    let link = resolve_link(m, m.effects[effect].name)
+    if link == 0 || at(m, link, L_REC) != 0 { return .None }
+    let inst = at(m, link, L_INST)
+    if inst == 0 || !is_active(m, inst) || at(m, inst, IN_FORWARD) != 0 { return .None }
+    let def = aux_of(m, inst)
+    if m.defs[def].machine { return .None }
+    let own = m.defs[def].effect
+    let op = op0
+    if own != effect && m.effects[own].name != m.effects[effect].name && find_op(m, own, m.effects[effect].ops[op].name) is .Some(o) { op = o }
+    let p = m.prompt
+    while p != 0 && field(m, p, 1) != inst { p = field(m, p, 4) }
+    if p == 0 { return .None }
+    .Some(Answer { inst, prompt: p, op })
+}
+
+/// The request of cell `i` is about to be made: let the cell know who answers it. `false`: machine code
+/// cannot call that clause.
+fn fill_cell(mut m: Machine, i: u64) -> bool {
+    let c = m.jit.cells[i]
+    let .Some(a) = answerer(m, c.effect, c.op) else { return false }
+    let def = aux_of(m, a.inst)
+    let unit = m.defs[def].units[a.op]
+    if !is_direct(m, unit) { return false }
+    // A clause that resumes last hands its own way on to the prompt (`resume_kont`), which must
+    // change nothing.
+    let explicit = false
+    for q in m.defs[def].clauses { if q.op == a.op && q.resume != NO_SYM { explicit = true } }
+    let outer = at(m, a.inst, IN_OUTER)
+    if explicit && (field(m, a.prompt, 3) != 0 || (m.defs[def].done_pattern != 0 && field(m, a.prompt, 2) != outer)) { return false }
+    let k = m.jit.cells_at + CELL_WORDS * i
+    m.jit.state[k + CELL_CTX] = m.ctx
+    m.jit.state[k + CELL_PROMPT] = m.prompt
+    m.jit.state[k + CELL_INST] = a.inst
+    m.jit.state[k + CELL_OUTER] = outer
+    m.jit.state[k + CELL_BELOW] = field(m, a.prompt, 4)
+    m.jit.state[k + CELL_UNIT] = unit
+    true
+}
+
+/// What the cells hold may have moved.
+fn clear_cells(mut m: Machine) { for i in 0..m.jit.cells.len() { m.jit.state[m.jit.cells_at + CELL_WORDS * i + CELL_CTX] = RESUME_WORD } }
+
+/// The request of cell `i`, made by the unit on top of the stack, is being answered by a clause.
+fn open_answer(mut m: Machine, i: u64, taken: bool) -> u64 {
+    let c = m.jit.cells[i]
+    let .Some(a) = answerer(m, c.effect, c.op) else { return 0 }
+    open_clause(mut m, a.inst, a.prompt, a.op, c.node, c.capture)
+    if taken { take_resumption(mut m, m.k, false) } else { 0 }
+}
