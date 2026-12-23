@@ -1,0 +1,89 @@
+/// Tests of the native `File` host (conformance/src/files.rs has none).
+namespace conformance
+
+/// The answer to `File.op(args...)` as Telos prints it, or `! ` and why there is none.
+fn asked(mut f: NativeFiles, op: str, args: Vec<embed.HostValue>) -> str needs { std.sys.Fs } {
+    let answer = try f.answer(embed.Request { effect: "File", op: op.clone(), args: args.clone() })
+    match answer { .Ok(v) => v.display(), .Err(e) => "! ${e.message}" }
+}
+
+fn opened(mut f: NativeFiles, path: str) -> str needs { std.sys.Fs } { asked(mut f, "Open", [embed.HostValue.string(path)]) }
+
+test "a file is read by lines, written at its end and closed once" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("telos-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("a.log")?
+        std.sys.Fs.write(path, std.bytes.of_str("one\ntwo\r\n\nlast"))?
+        let f = NativeFiles.new(dir.path())
+        defer NativeFiles.close(move f)
+        assert opened(mut f, "a.log") == "Ok(1)" && opened(mut f, "a.log") == "Ok(2)"
+        let one: Vec<embed.HostValue> = [embed.HostValue.int(1)]
+        assert asked(mut f, "ReadLine", one) == "Ok(\"one\")" && asked(mut f, "ReadLine", one) == "Ok(\"two\")" && asked(mut f, "ReadLine", one) == "Ok(\"\")"
+        // The other handle writes at the end, wherever this one reads.
+        assert asked(mut f, "Write", [embed.HostValue.int(2), embed.HostValue.string("\nmore é")]) == "()"
+        assert asked(mut f, "ReadLine", one) == "Ok(\"last\")" && asked(mut f, "ReadLine", one) == "Ok(\"more é\")"
+        assert asked(mut f, "ReadLine", one) == "Ok(\"\")" && asked(mut f, "ReadAll", one) == "Ok(\"\")"
+        assert asked(mut f, "ReadAll", [embed.HostValue.int(2)]) == "Ok(\"one\\ntwo\\r\\n\\nlast\\nmore é\")"
+        assert f.open_handles() == [1, 2]
+        assert asked(mut f, "Close", one) == "()"
+        assert asked(mut f, "Close", one) == "! no open handle 1" && asked(mut f, "ReadAll", one) == "! no open handle 1"
+        assert f.open_handles() == [2]
+        // The numbers of closed handles are not used again, and a handle outlives its file's name.
+        assert opened(mut f, "a.log") == "Ok(3)"
+        std.sys.Fs.remove(path)?
+        assert opened(mut f, "a.log") == "Err(FileNotFound(\"a.log\"))"
+        assert asked(mut f, "ReadLine", [embed.HostValue.int(3)]) == "Ok(\"one\")"
+        assert f.log[0] == "Open(\"a.log\")" && f.log[5] == "Write(2, \"\\nmore é\")" && f.log.len() == 17
+    }
+}
+
+test "only files below the grant open, and opening makes none" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("telos-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let grant = dir.join("grant")?
+        std.sys.Fs.make_dir_all("$grant/sub")?
+        std.sys.Fs.write("$grant/sub/a", std.bytes.of_str("inside"))?
+        std.sys.Fs.write(dir.join("secret")?, std.bytes.of_str("outside"))?
+        std.sys.Fs.symlink("../secret", "$grant/link")?
+        std.sys.Fs.symlink("..", "$grant/up")?
+        std.sys.Fs.symlink("sub/a", "$grant/near")?
+        let f = NativeFiles.new(grant)
+        defer NativeFiles.close(move f)
+        assert opened(mut f, "sub/a") == "Ok(1)" && opened(mut f, "near") == "Ok(2)"
+        for path in ["", "/", "../secret", "sub/../../secret", "$grant/sub/a", "./sub/a", "sub/./a", "sub/..", ".", "link", "up/secret", "sub", "sub/a/", "sub/a/b"] {
+            assert opened(mut f, path) == "Err(${embed.HostValue.error("PermissionDenied", [embed.HostValue.string(path)]).display()})"
+        }
+        for path in ["b", "sub/b", "no/b"] { assert opened(mut f, path) == "Err(FileNotFound(\"$path\"))" }
+        assert !std.sys.Fs.exists("$grant/b")? && std.sys.Fs.read_text(dir.join("secret")?)? == "outside"
+        assert f.open_handles() == [1, 2]
+    }
+}
+
+test "other requests have no answer" {
+    provide { std.sys.Host } {
+        let f = NativeFiles.new("nowhere")
+        defer NativeFiles.close(move f)
+        let other = try f.answer(embed.Request { effect: "Log", op: "Ev", args: [] })
+        assert other is .Err(e) && e.message == "not a File request: Log.Ev" && f.log.is_empty()
+        assert asked(mut f, "Open", [embed.HostValue.int(1)]) == "! bad File request Open(1)"
+        assert asked(mut f, "Seek", [embed.HostValue.int(1)]) == "! bad File request Seek(1)"
+        assert asked(mut f, "Write", [embed.HostValue.int(1), .Unit]) == "! bad File request Write(1, ())"
+        assert asked(mut f, "Close", [embed.HostValue.Int(ast.IntLiteral.from_digits(false, "123456789012345678901234567890") ?? ast.IntLiteral { negative: false, digits: "0" })]) == "! bad handle 123456789012345678901234567890"
+        assert opened(mut f, "a") == "Err(FileNotFound(\"a\"))"
+    }
+}
+
+test "a file that is not UTF-8 is not read" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("telos-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.write(dir.join("a")?, b"ok\n\xff".to_vec())?
+        let f = NativeFiles.new(dir.path())
+        defer NativeFiles.close(move f)
+        let one: Vec<embed.HostValue> = [embed.HostValue.int(1)]
+        assert opened(mut f, "a") == "Ok(1)" && asked(mut f, "ReadAll", one) == "! read: the file is not UTF-8"
+        assert asked(mut f, "ReadLine", one) == "Ok(\"ok\")" && asked(mut f, "ReadLine", one) == "! read: the file is not UTF-8"
+    }
+}
