@@ -52,7 +52,11 @@ def main():
     p.add_argument("--show", type=int, default=0, help="print the first N wrong files")
     p.add_argument("files", nargs="*")
     a = p.parse_args()
-    files = a.files or sorted(
+    # Both checkers run in the repository's root, whatever directory the files were named from.
+    files = [os.path.abspath(f) if os.path.exists(f) else f for f in a.files]
+    missing = [f for f in files if not os.path.exists(os.path.join(ROOT, f))]
+    if missing: sys.exit(f"no such file: {missing[0]}")
+    files = files or sorted(
         os.path.relpath(f, ROOT)
         for g in ("conformance/cases/**/*.telos", "conformance/extensions/**/*.telos", "examples/*.telos")
         for f in glob.glob(os.path.join(ROOT, g), recursive=True)
