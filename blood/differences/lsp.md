@@ -1,12 +1,9 @@
 # Where the language server differs from Rust's `telos-lsp`
 
-    blood build telos.lsp.main -o out/telos-lsp
-    python3 -I tools/parity_lsp.py [--edits N --seed S] [GROUP...]     # every message and exit status
-    python3 -I tools/parity_lsp.py --latency                           # from a change to its diagnostics
-
-An editor starts `out/telos-lsp` as it starts Rust's binary, without arguments. The script counts the differences below by
-name; anything else is a failure. For a name in a pattern it asks Rust what the same name means as a type, and wants that
-answer. The tests are in lsp/lsp_tests.blood.
+Rust's server is gone. Before it went, `tools/parity_lsp.py` (at a48d0da) sent both the same bytes: 3,004 sessions and 1.3 million
+messages over every program in the repository. Besides what is listed here, they differed only on the programs that show the
+checker bugs fixed in Blood (`differences/checker.md`). Rust's own five protocol tests passed on this server; they are now
+lsp/protocol_tests.blood, beside lsp/lsp_tests.blood.
 
 ## Rust's faults, fixed here
 
@@ -25,8 +22,6 @@ answer. The tests are in lsp/lsp_tests.blood.
   fields in order (`[1,"initialize",{}]`), which is not in the protocol.
 - When the editor closes the server's output, Blood ends by SIGPIPE (std leaves its default); Rust ends with status 1.
 - Message texts of errors with `id` null and what goes to standard error are each server's own.
-
-Programs with `Int8` to `UInt64` differ until the checker in `check/` has them; `--without-widths` counts their messages apart.
 
 ## How the names are found
 

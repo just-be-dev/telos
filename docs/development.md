@@ -127,8 +127,8 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 
 | Task                    | What it does                                                                             |
 | ----------------------- | ---------------------------------------------------------------------------------------- |
-| `editor:lsp`            | Build the native language server (`target/debug/telos-lsp`)                              |
-| `editor:lsp:check`      | Protocol tests and a smoke test with Neovim 0.11+ on PATH                                |
+| `editor:lsp`            | Build the language server with Blood (`blood/out/telos-lsp`)                             |
+| `editor:lsp:check`      | The server's tests and a smoke test with Neovim 0.11+ on PATH                            |
 | `grammar:generate`      | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                  |
 | `grammar:wasm`          | Build the grammar as Wasm                                                                |
 | `grammar:check`         | Generate, corpus and highlight tests, Wasm build, fixture checks against the Rust parser |
@@ -138,5 +138,5 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 | `editor:github:check`   | Engine tests and the built extension in Chromium on captured GitHub pages                |
 | `editor:github:package` | The checks, then the tested build zipped to `editors/github/telos-for-github.zip`        |
 
-See the [language server guide](../crates/telos-lsp/README.md), the [Zed guide](../editors/zed/README.md) and the
+See the [language server guide](../blood/lsp/README.md), the [Zed guide](../editors/zed/README.md) and the
 [GitHub extension guide](../editors/github/README.md).

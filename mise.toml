@@ -474,15 +474,16 @@ run = "alchemy plan --stage check --no-input"
 # --- editor support (tree-sitter-telos, syntaxes, editors/zed, editors/github) -------------
 
 [tasks."editor:lsp"]
-description = "Build the native Telos language server in target/debug"
-run = "cargo build --locked -p telos-lsp"
+description = "Build the Telos language server with Blood (blood/out/telos-lsp)"
+dir = "blood"
+run = ["blood pkg fetch", "blood build telos.lsp.main -o out/telos-lsp"]
 
 [tasks."editor:lsp:check"]
-description = "Run the Telos language server protocol tests and a headless Neovim 0.11+ smoke test"
+description = "Run the Telos language server's tests and a headless Neovim 0.11+ smoke test"
 depends = ["editor:lsp"]
 run = [
-  "cargo test --locked -p telos-lsp",
-  'PATH="${CARGO_TARGET_DIR:-target}/debug:$PATH" nvim --headless -u NONE -l editors/neovim/test.lua',
+  "cd blood && blood test lsp",
+  'PATH="$PWD/blood/out:$PATH" nvim --headless -u NONE -l editors/neovim/test.lua',
 ]
 
 [tasks."grammar:generate"]
