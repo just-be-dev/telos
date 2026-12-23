@@ -947,10 +947,10 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
         if name.name == "Fork" { if a.is_task_scope(object) { return a.fork(args) } }
         if object.kind is .Var(n) { if !a.is_bound(n) {
             if n == "Task" && !list_has(a.fns, "Task") && name.name == "scope" { return a.task_scope(callee, args) }
-            if n == "List" && !list_has(a.fns, "List") { return a.list_call(name.name, args) }
+            if n == "List" && !list_has(a.fns, "List") && !list_has(a.effects, "List") { return a.list_call(name.name, args) }
             // Traversal views (§2.3.8) hold only their source's data.
             // Integer functions (§2.3.9) take and return plain integers.
-            if n == "Range" || n == "String" || integer_type(n).is_some() {
+            if (n == "Range" || n == "String" || integer_type(n).is_some()) && !list_has(a.effects, n) {
                 let _ = a.args(args)
                 return Val {}
             }

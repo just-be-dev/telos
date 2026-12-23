@@ -674,8 +674,8 @@ fn lower_call(mut m: Machine, mut lw: Lowerer, callee: ast.Expr, args: Vec<ast.A
     id
 }
 
-/// `List.each`, `Range.by`, `String.scalars`, `Effect.perform`, `Task.scope`, ...
-fn library_member(mut m: Machine, lw: Lowerer, owner: str, name: str) -> Option<u64> {
+/// `List.each`, `Range.by`, `String.scalars`, `Effect.perform`, `Task.scope`, `UInt8.from`, ...
+fn library_member(owner: str, name: str) -> Option<u64> {
     if owner == "List" {
         if name == "each" { return .Some(B_LIST_EACH) }
         if name == "map" { return .Some(B_LIST_MAP) }
@@ -685,20 +685,18 @@ fn library_member(mut m: Machine, lw: Lowerer, owner: str, name: str) -> Option<
     }
     if owner == "Range" && name == "by" { return .Some(B_RANGE_BY) }
     if owner == "String" && name == "scalars" { return .Some(B_SCALARS) }
-    if owner == "Effect" && name == "perform" && find_effect(lw, sym(mut m, "Effect")).is_none() { return .Some(B_EFFECT_PERFORM) }
-    if owner == "Task" && find_effect(lw, sym(mut m, "Task")).is_none() {
+    if owner == "Effect" && name == "perform" { return .Some(B_EFFECT_PERFORM) }
+    if owner == "Task" {
         if name == "scope" { return .Some(B_TASK_SCOPE) }
         if name == "Fork" { return .Some(B_TASK_FORK) }
     }
-    .None
+    integer_function(owner, name)
 }
 
 fn lower_member(mut m: Machine, mut lw: Lowerer, object: ast.Expr, name: ast.Ident, span: core.Span) -> u64 {
-    if object.kind is .Var(owner) && library_member(mut m, lw, owner, name.name) is .Some(b) {
-        return emit_const(mut m, imm(IMM_BUILTIN, b), span)
-    }
-    if object.kind is .Var(owner) {
-        if integer_function(owner, name.name) is .Some(b) { return emit_const(mut m, imm(IMM_BUILTIN, b), span) }
+    // An effect the program declares hides the library's name.
+    if object.kind is .Var(owner) && find_effect(lw, sym(mut m, owner)).is_none() {
+        if library_member(owner, name.name) is .Some(b) { return emit_const(mut m, imm(IMM_BUILTIN, b), span) }
         if integer_limit(mut m, owner, name.name) is .Some(v) { return emit_const(mut m, v, span) }
     }
     let field = sym(mut m, name.name)

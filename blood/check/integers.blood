@@ -191,6 +191,30 @@ fn Checker.int_pattern(mut c: Checker, p: ast.Pattern, bounds: Vec<ast.IntLitera
     .Some(.Fixed(t))
 }
 
+/// The copies a label arm makes of its body, one per member (§5.9.4), share the spans of their
+/// operators, which name the recorded widths. Where the copies of an operator have different
+/// types, give each its own span. Rust keeps the width checked last for all of them.
+fn MemberExpansion.separate_widths(x: MemberExpansion, mut program: ast.Program, mut widths: Map<core.Span, ir.FixedInt>) {
+    if x.widths.is_empty() { return }
+    let mixed: Set<core.Span> = Set.new()
+    syntax.visit_expressions(mut program) { e =>
+        if x.copied_operator(e) && x.widths.lookup(e.span) != widths.lookup(e.anchor()) { let _ = mixed.insert(e.anchor()) }
+    }
+    if mixed.is_empty() { return }
+    let sites = x.clone()
+    syntax.visit_expressions(mut program) { e =>
+        if x.copied_operator(e) && mixed.contains(e.anchor()) { if x.widths.lookup(e.span) is .Some(t) {
+            let at = sites.site(e.anchor())
+            widths.insert(at, t)
+            if move std.mem.replace(mut e.kind, .Unit) is .Binary { op, left, right, .. } { e.kind = .Binary { op, op_span: at, left: move left, right: move right } }
+        } }
+    }
+    for s in mixed.items_view() { let _ = widths.remove(s) }
+}
+
+/// Whether `e` is an arithmetic operator inside a copy.
+fn MemberExpansion.copied_operator(x: MemberExpansion, e: ast.Expr) -> bool { if e.kind is .Binary { op, .. } { is_arithmetic(op) && x.generated(e.span) } else { false } }
+
 // --- functions --------------------------------------------------------------------
 
 /// The integer type `object` names, if it is one: `UInt8` of `UInt8.from`.

@@ -1,0 +1,41 @@
+/// Programs from source to their events, for what the port does otherwise than Rust
+/// (differences/). Everything else is compared with the Rust runtime by tools/conformance.py.
+namespace telos.run
+
+/// The events of `commands` on the program `text`, one per line.
+fn events_of(text: str, commands: Vec<str>) -> str fails { core.SourceTooLarge, check.LoadError, core.Diagnostic } {
+    let loaded = check.load(core.Source.new("t", text.clone())?, .RequireVerified)?
+    let program = check.compile(loaded.program, loaded.report)
+    let machine = rt.Machine.new()
+    rt.load(mut machine, program)?
+    let s = session(move machine, program)
+    let out: Vec<str> = []
+    for c in commands { out.push(respond(mut s, c)) }
+    std.text.join(out, "\n")
+}
+
+fn call_of(name: str) -> str { "{\"call\":\"$name\",\"args\":[]}" }
+
+test "an effect hides the library type of its name" {
+    for name in ["Int8", "List", "Range", "String"] {
+        let text = "effect $name = by(x: Int) -> Int | length(x: Int) -> Int | scalars(x: Int) -> Int | from(x: Int) -> Int\nimpl h() for $name { by(x) => x + 1\n length(x) => x + 2\n scalars(x) => x + 3\n from(x) => x + 4 }\nfn main() -> List<Int> { [$name.by(0), $name.length(0), $name.scalars(0), $name.from(0)] given h() }\n"
+        if name == "List" { text = text.replace("-> List<Int> { ", "{ ") }
+        assert events_of(text, [call_of("main")])?.contains("\"display\":\"[1, 2, 3, 4]\"")
+    }
+}
+
+test "the copies of a label arm overflow each at its own type" {
+    let text = "type Event = Small(UInt8) | Big(Int) | Half(Float)\nfn twice(value: Event) { match value { [k](n) => { let m = n + n\n \"{k}{m}\" } } }\nfn a() { twice(Big(300)) }\nfn b() { twice(Half(1.5)) }\nfn c() { twice(Small(100)) }\nfn d() { twice(Small(200)) }\n"
+    let out = events_of(text, [call_of("a"), call_of("b"), call_of("c"), call_of("d")])?
+    assert out.contains("Big600") && out.contains("Half3.0") && out.contains("Small200")
+    assert out.contains("The result 400 does not fit UInt8")
+}
+
+test "a host answer to an effect written in a machine follows its declaration" {
+    let text = "machine reg() {\n effect = Get -> UInt8 | Try -> UInt8?\n state = UInt8\n initial 0\n s, Get => (s, s)\n s, Try => (s, s)\n}\nfn get() requires Reg { Reg.Get }\nfn try_() requires Reg { Reg.Try }\n"
+    let start = "{\"call\":\"get\",\"args\":[],\"grant\":[\"Reg\"]}"
+    let out = events_of(text, [start.clone(), "{\"resume\":{\"int\":\"300\"}}", "{\"resume\":{\"int\":\"255\"}}"])?
+    assert out.contains("Expected UInt8 (0 to 255) for answer to Reg.Get, got 300") && out.contains("\"display\":\"255\"")
+    let some = "{\"resume\":{\"variant\":{\"family\":\"Option\",\"tag\":\"Some\",\"fields\":[{\"int\":\"-1\"}]}}}"
+    assert events_of(text, [start.replace("get", "try_"), some])?.contains("Expected UInt8 (0 to 255) for answer to Reg.Try, got -1")
+}

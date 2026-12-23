@@ -74,10 +74,12 @@ struct MemberExpansion {
     arms: Map<core.Span, ast.Match>
     /// The written span behind each synthetic site.
     origins: Map<core.Span, core.Span>
+    /// The fixed-width type of each operator inside a copy, by the span of its expression.
+    widths: Map<core.Span, ir.FixedInt>
     count: u64
 }
 
-fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { rows: MemberRows.new(), dots: Map.new(), requests: Map.new(), arms: Map.new(), origins: Map.new(), count: 0 } }
+fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { rows: MemberRows.new(), dots: Map.new(), requests: Map.new(), arms: Map.new(), origins: Map.new(), widths: Map.new(), count: 0 } }
 
 /// The label and the payload binding of `[key](payload)`.
 struct LabelArm {

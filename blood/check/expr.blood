@@ -279,7 +279,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .Lambda(l) => c.lambda(l.view(), e.span)
         .If(i) => c.if_(i.view(), false, hint)
         .Negate(x) => c.negate(x.view(), hint, e)
-        .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e.anchor(), hint)
+        .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e, hint)
         .Member { object, name } => c.member(object.view(), name.name, e.anchor())
         .TypePath(_, _) => {
             c.error(UNKNOWN_TYPE, "A type path must select a constructor", e.span)
@@ -314,7 +314,8 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .List(items) => {
             let item = c.store.fresh()
             let expected: Option<Ty> = .None
-            if hint is .Some(h) { if c.payload(h) is .List(t) { expected = .Some(t.view().to_owned()) } }
+            // An item type nothing has decided says less than the first item will.
+            if hint is .Some(h) { if c.payload(h) is .List(t) && !c.store.is_var(t.view()) { expected = .Some(t.view().to_owned()) } }
             c.list_(items, item, expected)
         }
         .Loop(l) => c.loop_(l.view())
@@ -684,7 +685,8 @@ fn Checker.if_(mut c: Checker, i: ast.If, tail: bool, hint: Option<Ty>) -> Ty {
     c.joined(TYPE_MISMATCH, i.span, "The conditional branches disagree", then, other) ?? .Unknown
 }
 
-fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, at: core.Span, hint: Option<Ty>) -> Ty {
+fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, e: ast.Expr, hint: Option<Ty>) -> Ty {
+    let at = e.anchor()
     let comparison = op == ast.BinaryOp.Eq || op == ast.BinaryOp.NotEq
     let l: Ty = .Unit
     let r: Ty = .Unit
@@ -722,7 +724,10 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
     let context = if op == ast.BinaryOp.Range { "$sym bound" } else { "$sym operand" }
     let _ = c.flow(TYPE_MISMATCH, left.anchor(), context, l, operand)
     let _ = c.flow(TYPE_MISMATCH, right.anchor(), context, r, operand)
-    if is_arithmetic(op) { c.record_width(at, operand) }
+    if is_arithmetic(op) {
+        c.record_width(at, operand)
+        if operand is .Fixed(t) && c.members.generated(e.span) { c.members.widths.insert(e.span, t) }
+    }
     result
 }
 

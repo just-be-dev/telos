@@ -72,7 +72,9 @@ fn check_lifted(move lifted: Lifted) -> Verdict {
     checked.run.members.remove_templates(mut program)
     checked.run.members.apply(mut program)
     lower_provisions(mut program, checked.run.plans)
-    Verdict { program: move program, report: checked.run.report.clone() }
+    let report = checked.run.report.clone()
+    checked.run.members.separate_widths(mut program, mut report.elaboration.widths)
+    Verdict { program: move program, report: move report }
 }
 
 /// Check a parsed program.
