@@ -84,3 +84,14 @@ test "a union may name its cases like the prelude and like another union" {
     assert status("type T = | Ok(Int) | Err(Int, Int)\nfn f(t: T, r: Result<Int, Never>) { match (t, r) {\n (.Ok(a), .Ok(b)) => a + b\n (.Err(a, _), _) => a } }\n") == "verified"
     assert status("type S = | Low | Mid\ntype W = | Mid(S) | Top\nfn f(w: W) { match w {\n .Mid(.Mid) => 1\n .Mid(.Low) => 2\n .Top => 3 } }\n") == "verified"
 }
+
+test "what a stored callback requires reaches every use of it" {
+    // `f()` runs in a declaration that is checked before the callback is known.
+    let a = "effect A = Get -> Int\n"
+    let box = "${a}type Box = B(fn() -> Int)\nfn open(b: Box) -> Int { match b { B(f) => f() } }\n"
+    assert verdict("${box}fn main() requires {} { open(B(fn { A.Get })) }\n").contains("main needs A, which its signature doesn't list")
+    let run = "${a}effect R = Run(f: fn() -> Int) -> Int\nimpl once() for R { Run(f) => f() }\n"
+    assert verdict("${run}fn main() requires {} { R.Run(fn { A.Get }) given once() }\n").contains("main needs A, which its signature doesn't list")
+    assert status("${run}fn main() requires { A } { R.Run(fn { A.Get }) given once() }\n") == "verified"
+    assert status("${box}fn main() requires {} { open(B(fn { A.Get })) given impl A { Get => 3 } }\n") == "verified"
+}
