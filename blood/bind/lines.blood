@@ -1,0 +1,43 @@
+/// `telos.bind.lines.main FILE`: what the port makes of host contracts, for tools/parity_bind.py. The Rust side, and the
+/// format of FILE and of the answers, is tools/reference/bind-ref.
+namespace telos.bind.lines
+
+fn text(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(s) { s.as_str() ?? "" } else { "" } }
+
+fn at(v: std.json.Value, i: u64) -> str { if v.at_view(i) is .Some(s) { s.as_str() ?? "" } else { "" } }
+
+fn bindings(v: std.json.Value) -> str {
+    let read = try bindgen.Contract.parse(text(v, "contract"))
+    if read is .Err(e) { return "error: ${e.message}" }
+    let .Ok(c) = read else { return "" }
+    let given: Vec<bindgen.Setting> = []
+    if v.get_view("options") is .Some(all) { for i in 0..all.len() { if all.at_view(i) is .Some(o) { given.push(bindgen.Setting { key: at(o, 0), value: at(o, 1) }) } } }
+    let made = try bindgen.generate(bindgen.target_named(text(v, "target")) ?? .EffectTs, c, bindgen.Options.new(given))
+    match made {
+        .Err(e) => "error: ${e.message()}"
+        .Ok(b) => std.text.join(["${f.path}\n${f.contents}" for f in b.files], "")
+    }
+}
+
+fn answer(line: str) -> str {
+    let parsed = try std.json.Value.parse(line)
+    let .Ok(v) = parsed else { return "not a case" }
+    if v.get_view("found").is_none() { return bindings(v) }
+    let found = try bindgen.differences(text(v, "contract"), text(v, "found"))
+    match found {
+        .Err(e) => "error: ${e.message}"
+        .Ok(lines) => std.text.join(lines, "\n")
+    }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let cases = std.sys.Fs.read_text(if args.is_empty() { "" } else { args[0].clone() })?
+    let out: str = ""
+    let n: u64 = 0
+    for line in cases.lines() {
+        out.push("case $n\n${answer(line)}\n")
+        n += 1
+    }
+    std.sys.Stdio.write_out(out)?
+}
