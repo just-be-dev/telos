@@ -1,9 +1,105 @@
-/// What tools/golden.py needs of cli/dump_report.blood: its text for a report in hand.
-namespace telos.dump_report
+/// Every field of a check report's signatures and interfaces as text, for tools/golden.py.
+namespace golden_report
 
 pub fn text(report: check.CheckReport) -> str {
     let out: str = ""
     for n in report.signatures.keys_view() { if report.signatures.lookup(n) is .Some(s) { signature(mut out, n, s) } }
     interfaces(mut out, report.interfaces)
     out
+}
+
+fn list(items: Vec<str>) -> str { "[${std.text.join(items, ", ")}]" }
+
+fn opt(s: Option<str>) -> str { if s is .Some(x) { "`$x`" } else { "-" } }
+
+fn terms(items: Vec<check.TypeTerm>) -> str {
+    let out: Vec<str> = []
+    for i in items { out.push(term(i)) }
+    std.text.join(out, ", ")
+}
+
+fn opt_term(t: Option<check.TypeTerm>) -> str { if t is .Some(x) { term(x) } else { "-" } }
+
+fn term(t: check.TypeTerm) -> str {
+    match t {
+        .Int => "Int"
+        .Fixed(t) => "Fixed(${t.name()})"
+        .Float => "Float"
+        .String => "String"
+        .Bool => "Bool"
+        .Unit => "Unit"
+        .Never => "Never"
+        .Range => "Range"
+        .View(v) => "View($v)"
+        .Tuple(items) => "Tuple(${terms(items)})"
+        .List(i) => "List(${term(i.view())})"
+        .Option(i) => "Option(${term(i.view())})"
+        .Result(ok, errors) => "Result(${term(ok.view())}, ${list(errors)})"
+        .Error(errors) => "Error(${list(errors)})"
+        .Record { fields, rest } => {
+            let shown: Vec<str> = []
+            for f in fields { shown.push("${f.name}: ${term(f.ty)}") }
+            let tail: str = "-"
+            if rest is .Some(r) { tail = term(r.view()) }
+            "Record(${std.text.join(shown, ", ")}; $tail)"
+        }
+        .Union(name, args) => "Union($name; ${terms(args)})"
+        .Var(v) => "Var($v)"
+        .Fn { params, result, requires_ } => "Fn(${terms(params)}; ${term(result.view())}; ${list(requires_)})"
+        .Capability(e) => "Capability($e)"
+        .Internal { kind, text } => "Internal($kind; $text)"
+        .Unknown => "Unknown"
+    }
+}
+
+fn fields(mut out: str, indent: str, what: str, items: Vec<check.Field>) {
+    for f in items { out.push("$indent$what ${opt(f.name)}: ${term(f.ty)} written ${opt(f.written)}\n") }
+}
+
+fn row(r: check.MemberRow) -> str { "(${r.parameter}, ${r.packed}, ${list(r.instances)})" }
+
+fn rows(items: Vec<check.MemberRow>) -> str {
+    let out: Vec<str> = []
+    for r in items { out.push(row(r)) }
+    list(out)
+}
+
+fn signature(mut out: str, name: str, s: check.Signature) {
+    let kind = match s.kind { .Function => "Function", .Implementation => "Implementation", .Machine => "Machine" }
+    out.push("$name: $kind ${s.ty}\n")
+    out.push("  params ${list(s.params)} result ${opt(s.result)} effect ${opt(s.effect)}\n")
+    let declared: str = "-"
+    if s.declared is .Some(d) { declared = list(d) }
+    out.push("  requires ${list(s.requires_)} declared $declared\n")
+    let callbacks: Vec<str> = []
+    for i in s.callback_params { callbacks.push("$i") }
+    out.push("  callbacks ${list(callbacks)} vars ${list(s.type_vars)}\n")
+    let first: str = "-"
+    if s.member_row is .Some(r) { first = row(r) }
+    out.push("  row $first rows ${rows(s.member_rows)}\n")
+    fields(mut out, "  ", "param", s.fields)
+    out.push("  returns ${opt_term(s.result_type)} written ${opt(s.written_result)}\n")
+    for i in s.instances { out.push("  instance ${i.effect}(${terms(i.args)})\n") }
+}
+
+fn interfaces(mut out: str, all: check.Interfaces) {
+    for n in all.effects.keys_view() { if all.effects.lookup(n) is .Some(e) {
+        out.push("effect $n: ${list(e.type_params)} keys ${e.keys} includes ${list(e.includes)}\n")
+        for op in e.operations {
+            out.push("  op ${op.name} -> ${term(op.answer)} written ${opt(op.written_answer)}\n")
+            fields(mut out, "    ", "param", op.params)
+        }
+    } }
+    for n in all.unions.keys_view() { if all.unions.lookup(n) is .Some(u) {
+        out.push("union $n: ${list(u.type_params)}\n")
+        for a in u.alternatives {
+            out.push("  case ${a.owner}.${a.name}\n")
+            fields(mut out, "    ", "field", a.fields)
+        }
+    } }
+    for n in all.aliases.keys_view() { if all.aliases.lookup(n) is .Some(a) { out.push("alias $n: ${list(a.type_params)} = ${term(a.target)}\n") } }
+    for n in all.errors.keys_view() { if all.errors.lookup(n) is .Some(e) {
+        out.push("error $n\n")
+        fields(mut out, "  ", "field", e.fields)
+    } }
 }

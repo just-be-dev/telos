@@ -1,6 +1,6 @@
 # Host-defined module loading
 
-Status: implemented for static imports (§11.5) in the Rust crates, the native CLI and
+Status: implemented for static imports (§11.5) in the native CLI and
 the JS/Wasm and Effect APIs. Dynamic loading (§11.6) is follow-up work; see the end.
 
 ## The idea
@@ -22,7 +22,7 @@ the language's graph semantics
 ([ECMA-262 §16.2.1.8](https://tc39.es/ecma262/#sec-HostLoadImportedModule)).
 
 ```text
-core (telos-modules)                       host (CLI file system, memory, JS, ...)
+core (blood/modules)                       host (CLI file system, memory, JS, ...)
 --------------------                       ----------------------------------------
 Resolve { importer, specifier, at }  --->  canonical ModuleId  (or a failure reason)
 Load    { module }                   --->  { origin, text }    (or a failure reason)
@@ -62,20 +62,20 @@ The core adds what the host cannot be trusted to do alone:
 - **Built-in modules**: `std/` belongs to the language, not the host. The core answers
   every `std/` import itself, before the host's `Resolve` is asked: `std/module`
   (it declares `Module<T>` and `LoadError`) and the standard library in `std/`
-  (`std/option`, `std/list`, ...), whose sources are compiled into `telos-modules`.
+  (`std/option`, `std/list`, ...), whose sources are compiled into the implementation.
   Their ids are reserved whoever resolves to them, a host's module cannot shadow
   one, and a `std/` path the library lacks is `unresolved-module` without asking
   the host. The CLI and the Wasm module therefore load the same library.
 
 ## Linking
 
-Checking and running stay single-program, as the existing crates are built: the
-linker turns the module graph into one `ast::Program`.
+Checking and running stay single-program, so the
+linker turns the module graph into one program.
 
 - Each module is parsed with its own **span base**, so a span identifies one module
   and one offset. The entry module has base 0, so a single-file program has exactly
   the spans, diagnostics and names it had before modules. A `SourceMap`
-  (`telos-core`) renders a span as `origin:line:col` of the right module.
+  renders a span as `origin:line:col` of the right module.
 - Every name is resolved per module (locals, then declarations and imports of the
   module) and every top-level declaration of a non-entry module gets a **stable
   linked name** `Name@module-id` (`Counter@counters`, `counting_from@counters/local`).
@@ -134,9 +134,9 @@ exactly the program it parsed to before, with the same diagnostics.
 
 ## JS/Wasm hosts
 
-`telos-modules` builds for `wasm32-unknown-unknown`, and the Wasm module exposes the
+The Wasm module exposes the
 same state machine as four operations (`graph_begin`, `graph_answer`, `graph_link`,
-`graph_drop`; see [crates/telos-wasm/README.md](../crates/telos-wasm/README.md)).
+`graph_drop`; see the [Wasm protocol](wasm-protocol.md)).
 The JS adapter wraps them (`src/wasm/modules.ts`). A loader is two callbacks:
 
 - `resolve({ ticket, importer, specifier, at })`: `importer` is the canonical id of the
@@ -201,7 +201,7 @@ loaded module against the requested contract, record and pin it for replay
 
 |                                                                                   | Status                                                            |
 | --------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Static imports (§11.5): CLI, Rust, JS/Wasm, Effect hosts                          | implemented; never use `Module<T>`                                |
+| Static imports (§11.5): CLI, JS/Wasm, Effect hosts                                | implemented; never use `Module<T>`                                |
 | `std/module`: `Module<T>`, `LoadError`, typed `Module.Load(path)`                 | implemented                                                       |
 | Answering `Module<T>` with a scoped Telos `impl` (a fixture)                      | implemented ([example](../examples/modules/plugin-loading.telos)) |
 | A host answering `Module<T>` by loading, checking against `T`, pinning for replay | proposed                                                          |

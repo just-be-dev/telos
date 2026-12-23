@@ -86,7 +86,7 @@ export function sharedTelosWasm(): TelosWasm {
 }
 
 /**
- * Parse, check and build `source` on the Rust runtime (the shared instance).
+ * Parse, check and build `source` on the Telos runtime (the shared instance).
  * Throws `TelosWasmError` for a syntax error or a checker rejection, and
  * `TelosWasmNotInitialized` in a browser before `initTelos`.
  */

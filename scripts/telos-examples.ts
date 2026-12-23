@@ -43,6 +43,7 @@ export const FIXTURE_ROOTS: ReadonlyArray<string> = [
   "test/", // JS test fixtures (test/fixtures/); test/lang and test/std are TELOS_SUITES
   "tree-sitter-telos/test/", // grammar corpus and highlight fixtures
   "blood/check/corners/", // programs whose checker reports are recorded
+  "blood/golden/pinned/", // the source of a pinned artifact
   "blood/differences/", // programs where an answer changed with the move to Blood
   "blood/tools/", // benchmark programs
   ".scratch/",
@@ -55,10 +56,9 @@ export const FIXTURE_ROOTS: ReadonlyArray<string> = [
  */
 export const TELOS_SUITES: ReadonlyArray<string> = ["test/lang/", "test/std/"];
 
-/** `crates/<name>/tests/` directories hold Rust test fixtures. */
 export const isFixture = (path: string): boolean =>
   !TELOS_SUITES.some((root) => path.startsWith(root)) &&
-  (FIXTURE_ROOTS.some((root) => path.startsWith(root)) || /^crates\/[^/]+\/tests\//.test(path));
+  FIXTURE_ROOTS.some((root) => path.startsWith(root));
 
 // --- errors and the formatter service -------------------------------------------------
 

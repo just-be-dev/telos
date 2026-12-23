@@ -119,7 +119,6 @@ test("Json text keeps integers, floats and repeated members", () => {
   assert.throws(() => printJson(1n), /Expected a Json value/);
 });
 
-// Rust's checker derives no codec for a Result yet (issue 59), so only the Blood module runs this.
 const FAILING = `
 import std/json.{Json}
 import std/codec.{DecodeError}

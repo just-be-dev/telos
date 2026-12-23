@@ -1,4 +1,4 @@
-// The REPL engine over the real Rust runtime: the Wasm module the global setup
+// The REPL engine over the real runtime: the Wasm module the global setup
 // builds (or TELOS_WASM), instantiated as the browser worker does.
 import { describe, expect, it } from "vitest";
 import {
@@ -124,7 +124,7 @@ describe("REPL engine", () => {
       line: 1,
       col: 4,
     });
-    // The Rust checker finds an unknown name before anything runs.
+    // The checker finds an unknown name before anything runs.
     const e = errorOf(repl.submit("let a = 1\nlet b = nope\nb"));
     expect(e).toMatchObject({ kind: "check", message: "Unknown name nope", line: 2, col: 9 });
     expect(errorOf(repl.submit("nope + 1"))).toMatchObject({ line: 1, col: 1 });

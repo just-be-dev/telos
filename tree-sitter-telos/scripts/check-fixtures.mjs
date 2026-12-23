@@ -4,7 +4,7 @@
 //   node scripts/check-fixtures.mjs [path/to/telos.wasm]
 //
 // 1. Collects test/fixtures/*.telos and the sources of the syntax corpus shared
-//    with Telos's parser (crates/telos-syntax/tests/fixtures/corpus.txt). The
+//    with Telos's parser (test/programs.txt). The
 //    corpus was recorded from the TypeScript reference parser before it was
 //    removed; it holds the examples, the programs of the interpreter test suites
 //    and the spec's code blocks, and says which of them the reference accepted.
@@ -57,15 +57,15 @@ if (!existsSync(wasmPath)) {
  * (no `error` line), but for the checker tests' programs.
  */
 function corpusSources() {
-  const file = join(repoRoot, "crates/telos-syntax/tests/fixtures/corpus.txt");
+  const file = join(grammarDir, "test/programs.txt");
   const out = [];
   for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (line.startsWith("case ")) out.push({ name: `corpus.txt ${line.slice("case ".length)}`, text: "", accepted: true });
+    if (line.startsWith("case ")) out.push({ name: `programs.txt ${line.slice("case ".length)}`, text: "", accepted: true });
     else if (line.startsWith("source ")) out.at(-1).text = JSON.parse(line.slice("source ".length));
     else if (line.startsWith("error ")) out.at(-1).accepted = false;
   }
   return out
-    .filter((c) => c.accepted && !c.name.startsWith("corpus.txt test/check.test.ts"))
+    .filter((c) => c.accepted && !c.name.startsWith("programs.txt test/check.test.ts"))
     .map(({ name, text }) => ({ name, text, parity: true }));
 }
 

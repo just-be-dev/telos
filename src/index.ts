@@ -1,5 +1,5 @@
 // Public entry point ("telos-js"): the Promise/synchronous embedding API on the
-// Rust runtime, compiled to WebAssembly. Effect users import "telos-js/effect",
+// Telos runtime, compiled to WebAssembly. Effect users import "telos-js/effect",
 // the checker is "telos-js/check".
 //
 // On Node and Bun, `load` works with no setup (the module is read from disk on

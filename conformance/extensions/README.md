@@ -137,16 +137,16 @@ scenarios), and `host_checks` with `program`, `scenario`, `spec`, `expect`,
 `state` and `detail`.
 
 `File.open(path, use)` is not specified; the provisional library
-(`crates/telos-syntax/src/library.rs`, linked by the load gate) lowers it to
+(`blood/syntax/library.blood`, linked by the load gate) lowers it to
 `bracket` over a host effect `File` (`Open(path) -> Result<Int, FileError>`,
 `ReadLine`, `ReadAll`, `Write`, `Close` by handle) and passes `use` an
 `OpenFile` installation (`file.ReadLine`, `file.ReadAll`, `file.Write`). The
 host grants `File` like any capability; the conformance host
-(`../src/files.rs`, `NativeFiles`) grants one directory and refuses every
+(`blood/conformance/files.blood`) grants one directory and refuses every
 other path. The program installs a named `to_file` instead of §6b's inline
-`impl Logger { ... }` expression. Each `HostCheck` in `host::catalogue()` names the hooks
+`impl Logger { ... }` expression. Each `HostCheck` in `catalogue()` (`blood/conformance/host.blood`) names the hooks
 its scenarios need
-(`Hook::CleanupRequests`, `Hook::TaskIdentity`, `Hook::ForcedCollection`, ...);
+(`.CleanupRequests`, `.TaskIdentity`, `.ForcedCollection`, ...);
 scenarios stay `pending` until an adapter `supports` those hooks and runs
 them. `host::validate` checks the catalogue against `index.json`.
 

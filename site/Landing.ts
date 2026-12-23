@@ -173,7 +173,7 @@ export const Landing = LandingDef.make({
                 ),
                 h.li.children(
                   h.a.attr("href", `${DOCS}/docs/embedding.md`).children("The embedding guide"),
-                  " shows how to load a script and answer its effects from Rust or JavaScript.",
+                  " shows how to load a script and answer its effects from JavaScript.",
                 ),
                 h.li.children(
                   h.a.attr("href", `${DOCS}/README.md#examples`).children("The examples"),

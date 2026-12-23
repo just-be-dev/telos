@@ -1,4 +1,4 @@
-// Projects runs bun run build without Cargo. A local build can run offline.
+// Projects runs bun run build without Blood. A local build can run offline.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";

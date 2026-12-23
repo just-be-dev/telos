@@ -70,7 +70,7 @@ The fixture checks (`tree-sitter-telos/scripts/check-fixtures.mjs`, the last ste
   Telos accepts it, and its statement counts must match. Neither is
   `ranges.telos`: its statement counts must match too;
 - parser parity: for the other fixtures and the programs of the
-  frozen corpus (`crates/telos-syntax/tests/fixtures/corpus.txt`),
+  frozen corpus (`tree-sitter-telos/test/programs.txt`),
   every program Telos accepts
   (through `blood/out/dump`, which the task builds) needs a clean
   Tree-sitter parse, the same declarations, the same impl init/clauses and the

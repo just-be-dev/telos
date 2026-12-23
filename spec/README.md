@@ -2,7 +2,7 @@
 
 Working draft 0.1, "Direct effects and scoped implementations". This directory is the
 editable copy of the specification, split into chapter files.
-The [Rust workspace](../crates/README.md)
+The [implementation in Blood](../blood/README.md)
 implements Telos for native hosts and WebAssembly. See the
 [implementation status](../docs/implementation.md) for coverage and known gaps.
 

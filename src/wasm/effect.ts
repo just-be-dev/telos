@@ -1,4 +1,4 @@
-// Effect API over the Rust runtime in Wasm ("telos-js/effect", also
+// Effect API over the Telos runtime in Wasm ("telos-js/effect", also
 // "telos-js/wasm/effect"): typed failures (src/failures.ts), the module as a
 // service and programs as scoped resources.
 //
@@ -15,7 +15,7 @@
 // disk; in a browser, after `initTelos` from "telos-js"); `layer(bytes)` takes
 // the module explicitly and works everywhere.
 //
-// Telos effects are interpreted by the Rust runtime; only host requests become
+// Telos effects are interpreted by the Telos runtime; only host requests become
 // Effects here.
 
 import * as Context from "effect/Context";

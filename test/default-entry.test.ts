@@ -1,5 +1,5 @@
 // The default entries ("telos-js", "telos-js/effect", "telos-js/check") run the
-// Rust runtime in Wasm, through the package's own name. Also: the browser
+// Telos runtime in Wasm, through the package's own name. Also: the browser
 // condition has no file system loader, and a browser bundle of the defaults has
 // none either.
 import { execFileSync } from "node:child_process";
@@ -21,11 +21,11 @@ import { main as cli } from "../src/check/cli.ts";
 const root = new URL("../", import.meta.url);
 const path = (relative: string): string => fileURLToPath(new URL(relative, root));
 const APPROVAL = readFileSync(new URL("examples/approval.telos", root), "utf8");
-// Well-formed, but the checker rejects it: the Rust runtime refuses it at load.
+// Well-formed, but the checker rejects it: the Telos runtime refuses it at load.
 const ILL_TYPED = 'fn main() -> Int { "not an int" }';
 
 describe("telos-js (default entry)", () => {
-  it("loads programs into the Rust runtime's shared Wasm instance", () => {
+  it("loads programs into the runtime's shared Wasm instance", () => {
     const telos = Telos.sharedTelosWasm();
     assert.strictEqual(telos, sharedTelosWasm(), "telos-js/wasm/node shares the instance");
     const before = telos.stats().programs;
@@ -76,7 +76,7 @@ describe("telos-js (default entry)", () => {
 });
 
 describe("telos-js/effect (default entry)", () => {
-  it.effect("runs on a Rust instance from layerDefault", () =>
+  it.effect("runs on an instance from layerDefault", () =>
     Effect.gen(function* () {
       const telos = yield* TelosEffect.TelosWasm;
       const program = yield* TelosEffect.load(APPROVAL);
@@ -102,7 +102,7 @@ describe("telos-js/effect (default entry)", () => {
 });
 
 describe("telos-js/check (default entry)", () => {
-  it.effect("reports with the Rust checker's diagnostics", () =>
+  it.effect("reports with the checker's diagnostics", () =>
     Effect.gen(function* () {
       const report = yield* Check.check(ILL_TYPED);
       assert.strictEqual(report.status, "rejected");
@@ -129,7 +129,7 @@ describe("telos-js/check (default entry)", () => {
     }).pipe(Effect.scoped, Effect.provide(Check.layerDefault)),
   );
 
-  it.effect("telos-check uses the Rust checker", () =>
+  it.effect("telos-check uses the checker", () =>
     Effect.gen(function* () {
       const lines: Array<string> = [];
       const quiet = <A, E>(eff: Effect.Effect<A, E>) =>
@@ -150,7 +150,7 @@ describe("telos-js/check (default entry)", () => {
 });
 
 describe("package exports", () => {
-  it("map every entry to the Rust runtime", () => {
+  it("map every entry to the Telos runtime", () => {
     const pkg: { exports: Record<string, string> } = JSON.parse(
       readFileSync(new URL("package.json", root), "utf8"),
     );

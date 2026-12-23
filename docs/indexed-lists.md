@@ -52,7 +52,7 @@ the game machine may still hold in its `Position`, never changes.
 | Question                   | Decision                                                                             | Why                                                                                                                                                                             |
 | -------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | New type?                  | No. Index the existing immutable `List<T>`.                                          | P6 already made `List<T>` the one sequence type. A separate `Array` would duplicate literals, `for` and `List.map`.                                                             |
-| Base                       | Zero-based.                                                                          | Matches the host languages Telos embeds in (JS, Rust) and the host protocol. A program with one-based coordinates, like checkers, converts at its own boundary.                 |
+| Base                       | Zero-based.                                                                          | Matches the host language Telos embeds in (JS) and the host protocol. A program with one-based coordinates, like checkers, converts at its own boundary.                        |
 | Construction               | `List.filled(count, value)` in the `List` prelude namespace.                         | Same mechanism as `List.each`/`List.map`: an ordinary function value, shadowable, no new syntax. Named after Dart's `List.filled`; OCaml has `Array.make`, Gleam `list.repeat`. |
 | Read syntax                | Postfix `xs[i]`, same line only.                                                     | Reads like every mainstream language. Same newline rule as a call's `(`, so a `[` that starts a line stays a list literal.                                                      |
 | Out of range               | Defect at the `[`, plus `List.get(xs, i) -> T?` that never fails.                    | Follows P9 (a zero divisor is a defect) and Rust's `[]`/`get` split. A `Result` from every read would force `!` on every board access for an error no caller handles.           |
@@ -112,7 +112,7 @@ may warn but must not reject, so every implementation fails the same way at
 the same place.
 
 A count too large to allocate is a host execution limit (§2.5), not a defect.
-The Rust runtime caps one `List.filled` at `Limits::max_list_items` (2^24 by
+The runtime caps the length of one `List.filled` (2^24 by
 default; `limits.maxListItems` through the Wasm protocol, 10^6 in the REPL)
 and ends the run with `list-limit` at the call's `(`, so a host never aborts
 on a failed allocation. The cap is an execution limit like the frame limit: it

@@ -15,7 +15,7 @@ the parser while the tests ran), of their fixtures and of the docs. golden/expec
     parse [DIGEST] DIGEST                 the tree as telos.dump.main prints it (not for a module with imports); the tree with
                                           every span, imports and tokens. An error is under `check`
     check: STATUS                         `telos check --types`: diagnostics, without the file's name, and types, `  NAME: TYPE`
-    signatures DIGEST                     every field of the report's signatures and interfaces (as telos.dump_report.main)
+    signatures DIGEST                     every field of the report's signatures and interfaces (golden/report.blood)
     format same | DIGEST                  `telos fmt`; `same` when it is formatted already, nothing when it does not parse
     artifact vFORMAT BYTES DIGEST         `telos compile`, or its refusal when that says more than `check`
     contract DIGEST                       `telos inspect`, without its line "compatibility"

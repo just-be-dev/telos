@@ -81,7 +81,7 @@ bindings that fell behind their script.
   "entries": ["account", "charge", "lines", "peek", "restock"],
   "options": {},
   "contract": { "version": 1, "fingerprint": "fnv1a64:84f551ed7dedfec7" },
-  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.4.0" },
+  "compatibility": { "implementation": "telos 0.0.0", "std": "0.4.0" },
   "files": [{ "path": "outline.md", "digest": "fnv1a64:227deb99abb65a18" }]
 }
 ```
@@ -122,7 +122,7 @@ detector, not a security boundary, and no binding relies on it: the `typescript`
 and `effect-ts` bindings embed the canonical contract and compare it with the loaded
 program's section by section (see each target). Every generated file starts with a header naming the
 target, module, entries, contract version and fingerprint, and the implementation and
-`std` versions (`telos_bindgen::header`).
+`std` versions.
 
 A generator reads contract version 1. A document of another version is refused
 (`host contract version N is not supported`), and unknown fields are ignored, so a
@@ -132,7 +132,7 @@ would misread bumps the version (see [host-contract.md](host-contract.md#format)
 ## `typescript` and `effect-ts`
 
 Both targets write one file, `index.ts`, on the telos-js runtime (the Wasm build of
-the Rust runtime): `typescript` imports `telos-js/bind`, `effect-ts` imports
+the runtime): `typescript` imports `telos-js/bind`, `effect-ts` imports
 `telos-js/bind/effect` and `effect`. `--option package=SPECIFIER` replaces `telos-js`
 (a workspace alias, say). `examples/checkers/checkers.ts` is a host on the
 `typescript` bindings in `examples/checkers/bindings/`.

@@ -1,5 +1,5 @@
 // Runs examples/ranges.telos (spec §2.3.7) through the embedding API, on the
-// Rust runtime compiled to Wasm (telos-js). A Range crosses the boundary as a
+// Telos runtime compiled to Wasm (telos-js). A Range crosses the boundary as a
 // RangeValue: two exact bigint bounds.
 //   node examples/run-ranges.js
 import { readFileSync } from "node:fs";

@@ -1,4 +1,4 @@
-# One implementation for any effect: a form Rust does not have
+# One implementation for any effect: a form Rust did not have
 
 Program: `programs/every-effect.telos`. Tests: `check/any_effect_tests.blood`, `syntax/any_effect_tests.blood`. Spec: §5.6.8.
 
@@ -10,10 +10,10 @@ Program: `programs/every-effect.telos`. Tests: `check/any_effect_tests.blood`, `
     }
     fn f() { Visits.Count given logged<Visits>() }
 
-Rust refuses both parts: the clause with a syntax error, since `[k]` starts a list, and the use as a comparison of `logged` with `Visits`.
+Rust refused both parts: the clause with a syntax error, since `[k]` starts a list, and the use as a comparison of `logged` with `Visits`.
 
-`std/` cannot use the form until the last Rust crates go, because they still parse and check `std/`. So `std/remote` has `send` and `receive`
-and no `remote<F>()`.
+`std/` does not use the form yet: `std/remote` has `send` and `receive` and no `remote<F>()`. It could not while Rust still checked `std/`;
+nothing stops it now.
 
 ## How it works
 

@@ -1,6 +1,6 @@
 # What protects the tests of the Rust implementation
 
-Every file with a `#[test]` in the Rust workspace, and where its assertions live once that implementation is gone.
+Every file with a `#[test]` in the Rust workspace, which is gone (`crates/` at `3b878ff`), and where its assertions live now.
 
 - **recorded**: the programs are in `golden/programs/` or the repository, and `tools/golden.py` checks what the port says about them: the
   tree with every span, the text of `check --types`, signatures, the artifact (completions and evidence included), the contract, bindings,
@@ -98,8 +98,3 @@ Every file with a `#[test]` in the Rust workspace, and where its assertions live
 4. Two unit tests of the scheduler, named above.
 5. The language server's comparisons with damaged messages and random edits.
 6. The inventory contract read field by field.
-
-## What else reads `crates/`
-
-These need a new home before `crates/` goes: docs/artifacts.md (the pinned artifact, now also in `golden/pinned/`), `modules/modules_tests.blood` and `tools/gen_std_sources.py` (telos-modules/src/std_lib.rs,
-the source of `std/module`), and the `parity_*` and `fuzz_*` tools, whose other side is Rust.

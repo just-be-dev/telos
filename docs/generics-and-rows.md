@@ -1,6 +1,6 @@
-# Generics, callable annotations and rows (Rust implementation)
+# Generics, callable annotations and rows
 
-The Rust checker uses the type arguments in a requirement to check calls
+The checker uses the type arguments in a requirement to check calls
 to that effect. For example, under `requires Display<Int>`, you can pass
 an integer to `Display.Show` but not a string.
 
@@ -74,9 +74,8 @@ fn counted() -> Int requires { Visits, Log } {
 }
 ```
 
-Only the Blood build has this form. The Rust crates that are left refuse both
-parts of it and still check `std/`, so `std/` can't use it yet. See
-[the difference](../blood/differences/any-effect.md) for the details and
+`std/` doesn't use this form yet. See
+[how it works and what it doesn't cover](../blood/differences/any-effect.md) and
 [an executable example](../blood/programs/every-effect.telos).
 
 ### Callable type annotations (§2.3.3, §5.8)

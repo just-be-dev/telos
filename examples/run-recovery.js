@@ -1,5 +1,5 @@
 // Runs examples/recovery.telos (error sets, recovery, caused_by, guards) through
-// the embedding API, on the Rust runtime compiled to Wasm (telos-js).
+// the embedding API, on the Telos runtime compiled to Wasm (telos-js).
 //   node examples/run-recovery.js
 import { readFileSync } from "node:fs";
 import { formatValue, load } from "telos-js";

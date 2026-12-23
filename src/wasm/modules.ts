@@ -1,6 +1,6 @@
 // Host-defined module loading (spec §11.5, docs/module-loading.md) for JS hosts.
 //
-// The Rust core asks and the host answers: `resolve` maps a specifier written in an
+// The module asks and the host answers: `resolve` maps a specifier written in an
 // importer (`null` for the entry) to the host's canonical module id, and `load`
 // gives the source of an id with the origin diagnostics name. Two specifiers the host
 // maps to one id are one module. Nothing here reads files or fetches URLs: a browser

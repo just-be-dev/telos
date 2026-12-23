@@ -16,8 +16,8 @@ mise run telos:inspect --entry checkout app/main.telos
 Only a verified program (warnings allowed) has a contract; a rejected one prints its
 diagnostics on stderr and exits 1, an incomplete one exits 2, and an `--entry` that is
 not a function of the entry module exits 64. From JS, `Program#contract(entries?)`
-returns the same document (the `contract` operation of `telos-wasm`). The builder is
-the `telos-contract` crate.
+returns the same document (the `contract` operation of the [Wasm protocol](wasm-protocol.md)). The builder is
+`blood/contract/`.
 
 ## From JavaScript and Effect
 
@@ -66,7 +66,7 @@ operations list an effect's own, then its included ones).
 {
   "contract": "telos.host-contract",
   "version": 1,
-  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.4.0" },
+  "compatibility": { "implementation": "telos 0.0.0", "std": "0.4.0" },
   "module": "main", // the entry module
   "modules": [
     { "id": "main", "role": "entry" },
