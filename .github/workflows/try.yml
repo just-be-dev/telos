@@ -14,9 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: bare-linux-x64, os: ubuntu-latest, container: "ubuntu:24.04" }
-          - { name: linux-x64, os: ubuntu-latest, container: "" }
-          - { name: linux-arm64, os: ubuntu-24.04-arm, container: "" }
           - { name: macos-arm64, os: macos-latest, container: "" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -53,10 +50,10 @@ jobs:
           }
           try install mise install
           try where mise exec -- bash -c 'echo "$WASI_SDK_PATH"; command -v clang wasm-ld python3 lua; python3 --version'
-          if [ -n "${{ matrix.container }}" ]; then
-            try chromium mise run deps:chromium
-            try libs bash -c 'cd editors/github && mise exec -- npx playwright-core install-deps chromium'
-            try github mise run editor:github:package
-          fi
-          try ui mise run ui:e2e
+          try zip mise exec conda:zip@3.0 -- bash -c 'command -v zip; zip -v | head -2'
+          try github mise run editor:github:check
+          try github2 mise run editor:github:check
+          git fetch -q --depth 1 origin main && git worktree add -q ../main FETCH_HEAD && cd ../main
+          try main1 mise run editor:github:check
+          try main2 mise run editor:github:check
           exit 0
