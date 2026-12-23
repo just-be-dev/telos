@@ -291,6 +291,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
         c.globals.insert(p.decls[i].name().name.clone(), Scheme.mono(sig.clone()))
         sigs.push(sig)
     }
+    c.group_sigs = sigs.clone()
     c.group_requirements(p, group)
     for k in 0..group.len() {
         c.module = module_of(p.decls[group[k]])
@@ -459,6 +460,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     let c = Checker.new()
     c.members = lifted.members.clone()
     for n in lifted.library { let _ = c.library.insert(n.clone()) }
+    for t in lifted.templates { let _ = c.result_effects.insert(t.effect.name.clone()) }
     for e in lifted.errors { c.error(e.code, e.message.clone(), e.at) }
     c.store.includes = lifted.includes.clone()
     let p = lifted.program.clone()
@@ -500,5 +502,5 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
     elaboration.labels = c.labels.clone()
     elaboration.sort()
-    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone() }
+    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone() }
 }

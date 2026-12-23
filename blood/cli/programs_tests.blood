@@ -1,0 +1,36 @@
+/// The programs of programs/: each `test_` function against the `// expect:` comment before it.
+namespace telos.run
+
+/// The first thing in `file` that is not as its comments say, or "".
+fn program_failure(file: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let found: Option<str> = try std.sys.Fs.read_text(file)
+    let .Some(text) = found else { return "$file: not readable" }
+    let opened = try open_any(file, std.bytes.of_str(text))
+    if opened is .Err(e) { return e.text.clone() }
+    let .Ok(s) = move opened else { return "" }
+    let expected: Option<str> = .None
+    let ran: u64 = 0
+    for line in text.lines() {
+        if line.starts_with("// expect: ") { expected = .Some(line[11..line.len()].clone()) }
+        if !line.starts_with("fn test_") { continue }
+        let name: str = line[3..line.find("(") ?? line.len()].clone()
+        let .Some(want) = expected else { return "$file: $name has no expectation" }
+        expected = .None
+        let got = respond(mut s, call_of(name))
+        if !got.ends_with(",\"display\":${quoted(want)}}") { return "$file: $name: $got" }
+        ran += 1
+    }
+    if ran == 0 { "$file: no tests" } else { "" }
+}
+
+test "the programs only this port runs" {
+    provide { std.sys.Host } {
+        let files: u64 = 0
+        for e in std.sys.Fs.list("programs")? {
+            if !e.name.ends_with(".telos") { continue }
+            files += 1
+            assert program_failure("programs/${e.name}") == ""
+        }
+        assert files > 0
+    }
+}

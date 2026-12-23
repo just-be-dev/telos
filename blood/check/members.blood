@@ -232,10 +232,20 @@ fn MemberExpansion.specialize(mut x: MemberExpansion, mut body: ast.Expr, bindin
 
 // --- expansion while checking -------------------------------------------------------
 
+/// What a case of a `Result` is (lift_results.blood).
+enum ResultCase {
+    No
+    /// An error of a failure, matched as `Err(name(...))`.
+    Error
+    /// The `Err` of a whole result, with the names of its errors.
+    Failed(Vec<str>)
+}
+
 /// A member an arm can select, with the number of its parameters.
 struct MemberCase {
     name: str
     arity: u64
+    result: ResultCase = .No
 }
 
 /// The members of a matched type, and what coverage must know about it.
@@ -254,6 +264,7 @@ fn Checker.member_family(mut c: Checker, ty: Ty) -> MemberFamily {
         for a in c.store.alternatives(n, args) { out.cases.push(MemberCase { name: a.name.clone(), arity: a.fields.len() }) }
         return out
     }
+    if subject is .Result(ok, row) { return c.result_members(ok.view(), row) }
     let family: Ty = .Unknown
     let answer: Option<Ty> = .None
     if subject is .Packed(f) { family = c.store.prune(f.view()) }
@@ -320,7 +331,7 @@ fn Checker.expand_members(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span)
     }
     for arm in m.arms {
         let .Some(l) = label_arm(arm) else {
-            if covered_member(arm) is .Some(n) { covered.push(n.clone()) }
+            if covered_member(arm) is .Some(n) { covered.push(n.clone()) } else if covered_error(arm) is .Some(n) { covered.push(n.clone()) }
             arms.push(arm.clone())
             continue
         }
@@ -328,7 +339,7 @@ fn Checker.expand_members(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span)
         if !distinct_names(arm, l) { c.error(PATTERN, "Label, payload and alias need distinct names", at) }
         let before = arms.len()
         for member in family.cases {
-            if list_has(covered, member.name) { continue }
+            if covers_case(covered, member) { continue }
             if c.members.count >= 4096 {
                 c.error(PATTERN, "Too many expanded label arms", at)
                 break
@@ -357,8 +368,9 @@ fn distinct_names(arm: ast.MatchArm, l: LabelArm) -> bool {
 fn MemberExpansion.member_arm(mut x: MemberExpansion, arm: ast.MatchArm, l: LabelArm, effect: Option<str>, member: MemberCase) -> ast.MatchArm {
     let at = l.key.span
     let op = syntax.ident(member.name, at)
+    let error = member.result is .Error
     let bindings: Vec<ast.Stmt> = []
-    bindings.push(syntax.let_stmt(syntax.ident(l.key.label() ?? "", at), false, syntax.node(.Str(member.name.clone()), at), at))
+    bindings.push(syntax.let_stmt(syntax.ident(l.key.label() ?? "", at), false, syntax.node(.Str(if error { spelled(member.name) } else { member.name.clone() }), at), at))
     let args: Vec<ast.Pattern> = []
     let values: Vec<ast.Expr> = []
     for i in 0..member.arity {
@@ -371,10 +383,12 @@ fn MemberExpansion.member_arm(mut x: MemberExpansion, arm: ast.MatchArm, l: Labe
     }
     if l.payload is .Some(p) {
         let value: ast.ExprKind = if values.is_empty() { .Unit } else if values.len() == 1 { values[0].kind.clone() } else { .Tuple(values.clone()) }
+        if member.result is .Failed(errors) { value = failure_of(values[0], failure_type(errors, at)).kind.clone() }
         bindings.push(syntax.let_stmt(p, false, syntax.node(value, p.span), p.span))
     }
     let kind: ast.PatternKind = .Wild
     if effect is .Some(n) { kind = .Request { effect: syntax.ident(n, at), op, args } } else { kind = .Ctor { name: op, args } }
+    if error { kind = .Ctor { name: syntax.ident("Err", at), args: [ast.Pattern { kind: move kind, span: at }] } }
     let out = arm.clone()
     out.pattern = with_core(arm.pattern, kind)
     if arm.guard is .Some(g) {

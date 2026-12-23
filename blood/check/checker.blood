@@ -378,6 +378,11 @@ struct Checker {
     /// The prelude declarations the lift linked: checked like the program's, but their
     /// types are not the program's to report.
     library: Set<str>
+    /// The effects with a structural implementation over constructors, and the error sets it is needed for.
+    result_effects: Set<str>
+    wanted_results: Vec<ResultNeed> = []
+    /// The signatures of the group being checked.
+    group_sigs: Vec<Ty> = []
     /// For each function, its parameters without an annotation that its body never names.
     unused_params: Map<str, Vec<bool>>
 }
@@ -393,7 +398,7 @@ fn Checker.new() -> Checker {
         setup_fails: Map.new(), widths: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
         kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
-        traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new()
+        traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new()
         members: MemberExpansion.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }

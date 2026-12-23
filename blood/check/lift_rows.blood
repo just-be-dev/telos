@@ -98,12 +98,23 @@ fn collect_members(t: ast.TypeDecl, decls: Vec<ast.Decl>, args: Vec<ast.Type>, m
     }
 }
 
+/// How a family belongs to a `Result` (lift_results.blood).
+@derive(Eq)
+enum ResultFamily {
+    No
+    /// `Err` and `Ok`, with the names of the errors.
+    Whole(Vec<str>)
+    /// The errors.
+    Failure
+}
+
 /// A union or an effect as an ordered row of members.
 struct Family {
     name: ast.Ident
     params: Vec<ast.Ident>
     members: Vec<ast.OpCase>
     effect: bool
+    result: ResultFamily = .No
 }
 
 fn Family.of(d: ast.Decl, decls: Vec<ast.Decl>) -> Option<Family> {
@@ -129,6 +140,7 @@ fn Family.of(d: ast.Decl, decls: Vec<ast.Decl>) -> Option<Family> {
 /// The family without its first `i` members.
 fn Family.suffix(f: Family, i: u64) -> ast.Type {
     let id = f.name.clone()
+    if f.result != ResultFamily.No && i < f.members.len() { return f.result_suffix(i) }
     if i == f.members.len() {
         id.name = if f.effect { "#empty_effect" } else { "Never" }
         return named_type(id, [])
@@ -193,6 +205,7 @@ fn take_templates(mut decls: Vec<ast.Decl>) -> Vec<ast.ImplDecl> {
 fn expand_member_rows(mut out: Lifted) {
     let templates = take_templates(mut out.program.decls)
     if templates.is_empty() { return }
+    for t in templates { if !is_operation_row(t) { out.templates.push(t.clone()) } }
     let generated: Vec<ast.Decl> = []
     for t in templates {
         if is_operation_row(t) {
@@ -278,7 +291,7 @@ fn specialize_member(mut out: Lifted, t: ast.ImplDecl, row: ast.RowPattern, f: F
         if !spelled { continue }
         if move std.mem.replace(mut s.kind, .Expr(syntax.node(.Unit, s.span))) is .Let { name, mutable, ty, init } {
             d.type_params.push(name.clone())
-            s.kind = .Let { name: move name, mutable, ty: move ty, init: syntax.node(.Str(op.name.name.clone()), init.span) }
+            s.kind = .Let { name: move name, mutable, ty: move ty, init: syntax.node(.Str(f.label(i)), init.span) }
         }
     }
     let at = RowSite { family: f.clone(), index: i, row: row.clone(), key: key.clone() }
@@ -353,6 +366,7 @@ fn RowSite.specialize(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
 /// The arms over `[key]` at this member; a `..rest` arm goes when no member remains.
 fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
     let f = x.family.clone()
+    let of_result = f.result != ResultFamily.No
     let selected = false
     let remainder: Option<core.Span> = .None
     let kept: Vec<ast.MatchArm> = []
@@ -364,7 +378,7 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
             if !selected { errors.push(LiftError { code: PATTERN, message: "A remainder needs an unguarded selected member first", at: n.span }) }
             remainder = .Some(n.span)
             if x.index + 1 < f.members.len() {
-                arm.pattern.kind = .Bind(n.clone())
+                if of_result { x.result_remainder(mut arm, n) } else { arm.pattern.kind = .Bind(n.clone()) }
                 kept.push(move arm)
             }
             continue
@@ -389,7 +403,7 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
             vars.push(syntax.var(n.name, inner.span))
             args.push(ast.Pattern { kind: if bound.is_some() { .Bind(n) } else { .Wild }, span: inner.span })
         }
-        let kind: ast.PatternKind = if f.effect { .Request { effect: syntax.ident(x.owner(), f.name.span), op: op.name.clone(), args } } else { .Ctor { name: op.name.clone(), args } }
+        let kind: ast.PatternKind = if of_result { x.result_pattern(args, inner.span) } else if f.effect { .Request { effect: syntax.ident(x.owner(), f.name.span), op: op.name.clone(), args } } else { .Ctor { name: op.name.clone(), args } }
         arm.pattern = with_core(arm.pattern, move kind)
         if bound is .Some(n) {
             let value: ast.ExprKind = .Unit
@@ -397,7 +411,7 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
                 let entries: Vec<ast.RecordEntry> = []
                 for j in 0..vars.len() { entries.push(.Field { name: param_name(op.params[j], j), value: vars[j].clone() }) }
                 value = .Record(entries)
-            } else if vars.len() == 1 { value = vars[0].kind.clone() } else if vars.len() > 1 { value = .Tuple(vars.clone()) }
+            } else if vars.len() == 1 { value = if of_result { x.result_payload(vars[0]).kind.clone() } else { vars[0].kind.clone() } } else if vars.len() > 1 { value = .Tuple(vars.clone()) }
             if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(with_binding(n, value, move g)) }
             let body = std.mem.replace(mut arm.body, syntax.node(.Unit, n.span))
             arm.body = with_binding(n, value, move body)
@@ -405,7 +419,9 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
         kept.push(move arm)
     }
     m.arms = move kept
-    if selected {
+    if selected && of_result {
+        if x.result_impossible() is .Some(n) { m.impossible_operations.push(n.clone()) }
+    } else if selected {
         m.selected_row = .Some((x.owner(), remainder))
         // Recursive fields can reintroduce the full family into coverage. The subject still
         // excludes the consumed tags.
@@ -485,9 +501,11 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
             parts.push(ast.Pattern { kind: .Bind(n), span })
         }
     }
-    let body = syntax.node(.Member { object: Box.new(syntax.var(x.owner(), span)), name: op.name.clone() }, span)
+    let of_result = x.family.result != ResultFamily.No
+    let body = if of_result { syntax.var(op.name.name, span) } else { syntax.node(.Member { object: Box.new(syntax.var(x.owner(), span)), name: op.name.clone() }, span) }
     if !args.is_empty() { body = syntax.call(move body, move args, span, paren) }
     if effect { body = syntax.node(.Request(Box.new(move body), .None), span) }
+    if of_result { body = x.result_value(body, input) }
     if !parts.is_empty() {
         let arm = ast.MatchArm { pattern: ast.Pattern { kind: .Tuple(parts), span }, guard: .None, body: move body, span }
         body = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: [], scrutinee: input.clone(), arms: [arm] })), span)

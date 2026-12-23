@@ -613,6 +613,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         return
     }
     // 4. The unique matching canonical implementation, matched one way on the keys.
+    if c.canonical_effects.contains(effect) { c.close_result(keys) }
     let found: Vec<u64> = []
     for n in c.canonicals_for(effect, keys) { if c.canonicals[n].arity == args.len() { found.push(n) } }
     if found.len() == 1 {
@@ -626,6 +627,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
         return
     }
+    c.want_result(effect, keys, span)
     c.unresolved(env, span, effect, args, depth, start, mut plan, mut leftover)
 }
 
@@ -715,8 +717,8 @@ fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effec
         // A non-regular family such as Grow<T> containing Grow<(T,T)> can expand
         // exponentially before MAX_DEPTH.
         if c.sole_union(prior.args) is .Some(a) { if c.sole_union(args) is .Some(b) && a == b {
-            let before = c.store.measure(prior.args[0], false)
-            let after_ = c.store.measure(args[0], false)
+            let before = c.store.measure(prior.args[0], false, false)
+            let after_ = c.store.measure(args[0], false, false)
             if after_.size > before.size {
                 c.unroutable("Resolving $effect for $a does not terminate structurally: recursive type arguments grow (spec §5.6.3)", span, mut plan)
                 return

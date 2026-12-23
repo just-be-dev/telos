@@ -375,13 +375,14 @@ pub fn Store.flow_row(mut s: Store, actual: u64, expected: u64) fails { Mismatch
     let e = s.find_row(expected)
     if a == e { return }
     if s.rows[e].fixed {
-        let extra = names_minus(s.rows[a].names, s.rows[e].names)
+        // No value has the marker of a derived implementation (lift_results.blood).
+        let extra = names_minus(names_minus(s.rows[a].names, s.rows[e].names), [TAKEN])
         if !extra.is_empty() { fail s.not_declared(extra, e) }
         if !s.rows[a].fixed { s.unify_rows(a, e)? }
         return
     }
     if s.rows[a].fixed {
-        let names = s.rows[a].names.clone()
+        let names = names_minus(s.rows[a].names, [TAKEN])
         names_extend(mut s.rows[e].names, names)
         let level = s.rows[a].level
         s.lower_row_level(e, level)

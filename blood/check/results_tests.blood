@@ -1,0 +1,45 @@
+/// Error sets as part of a type, and implementations derived for results (lift_results.blood). What the
+/// derived ones do when they run is in programs/result-codec.telos.
+namespace check
+
+const SHOWS: str = "error Gone\nerror Lost(n: Int)\neffect Show<T> = show(value: T) -> String\nimpl Show<Int> { show(n) => \"i\" }\n"
+const OVER_CASES: str = "impl Show<Never> { show(value) => value }\nimpl<k, T, R> Show<{ [k](T), ..R }> requires { case: Show<T>, rest: Show<R> } { show(value) => match value { [k](x) => case.show(x)\n ..other => rest.show(other) } }\n"
+
+/// The diagnostics of `SHOWS` and `text`.
+fn problems(text: str) -> str {
+    let shown = verdict("$SHOWS$text")
+    let out: Vec<str> = []
+    for part in shown.split("; ") { if part.contains("error[") { out.push(part[part.find("error[") ?? 0..part.len()].clone()) } }
+    std.text.join(out, "\n")
+}
+
+test "an implementation for a result is found by its errors" {
+    assert problems("impl Show<Result<Int, Gone | Lost>> { show(r) => \"r\" }\nfn f(r: Result<Int, Lost | Gone>) -> String requires {} { Show.show(r) }\n") == ""
+    assert problems("fn f(r: Result<Int, Gone>) -> String requires Show<Result<Int, Gone>> { Show.show(r) }\n") == ""
+    assert problems("impl Show<Result<Int, Gone>> { show(r) => \"r\" }\nfn f(r: Result<Int, Lost>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f needs Show, which its signature doesn't list"
+}
+
+test "implementations over constructors reach results" {
+    assert problems("${OVER_CASES}fn f(r: Result<Int, Lost>) -> String requires {} { Show.show(r) }\n") == ""
+    // Gone carries a unit, which nothing shows.
+    assert problems("${OVER_CASES}fn f(r: Result<Int, Lost | Gone>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f needs Show, which its signature doesn't list"
+    // The caller of g chooses the errors, so g asks its caller.
+    assert problems("${OVER_CASES}fn g(r) { let _ = match r { Ok(n) => n + 1\n Err(_) => 0 }\n Show.show(r) }\nfn f(r: Result<Int, Lost>) -> String requires {} { g(r) }\n") == ""
+}
+
+test "a derived implementation overlaps the program's own" {
+    assert problems("${OVER_CASES}impl Show<Result<Int, Lost>> { show(r) => \"r\" }\nfn f(r: Result<Result<Int, Lost>, Lost>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f needs Show, which its signature doesn't list\nerror[canonical]: Show<Result<Result<Int, Lost>, Lost>> cannot be derived beside the implementation for Result<Int, Lost>, which has the same errors: the two would overlap. Implement it too, or name that one and install it with given (spec §5.6.3)"
+}
+
+test "a label arm over a result has the cases Err and Ok" {
+    let head = "error Gone\nerror Lost(n: Int)\n"
+    assert verdict("${head}fn f(r: Result<Int, Gone | Lost>) -> String { match r { [k](p) => k } }\n") == "f: fn(Result<Int, Gone | Lost>) -> String; verified"
+    assert verdict("${head}fn f(r: Result<Int, Gone | Lost>) -> String { match r { Err(e) => \"\"\n Ok(n) => \"\"\n [k](p) => k } }\n") == "t:5:3: error[unreachable]: No remaining members for this label arm; f: fn(Result<Int, Gone | Lost>) -> String; rejected"
+    // Together the errors are Err, and the payload of Err has a case for each.
+    assert verdict("${head}fn f(r: Result<Int, Gone | Lost>) -> String { match r { Err(Gone) => \"\"\n Err(Lost(_)) => \"\"\n Ok(n) => \"\"\n [k](p) => k } }\n").contains("No remaining members for this label arm")
+    assert verdict("${head}fn f(r: Result<Int, Gone | Lost>) -> String { match r { Ok(n) => \"\"\n [k](e) => match e { [name] => name } } }\n") == "f: fn(Result<Int, Gone | Lost>) -> String; verified"
+}
+
+test "a program that hides Ok or Err cannot derive for a result" {
+    assert problems("${OVER_CASES}error Err\nfn f(r: Result<Int, Lost>) -> String requires {} { Show.show(r) }\n").contains("error[canonical]: Show cannot be derived for a Result in a program whose own Err hides the case of Result.")
+}

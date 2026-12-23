@@ -6,6 +6,8 @@ struct CheckerRun {
     report: CheckReport
     plans: Map<core.Span, Plan>
     members: MemberExpansion
+    /// The results that need a derived implementation.
+    results: Vec<ResultNeed>
 }
 
 /// A desugared program checked to a fixed point.
@@ -50,7 +52,7 @@ fn check_rows(move lifted: Lifted) -> CheckedRows {
             run.report.status = .Rejected
             let first = out.program.decls[0].name()
             run.report.diagnostics.push(check_error(LiftError { code: PATTERN, message: "Member expansion exceeded its depth limit", at: first.span }))
-        } else if out.errors.is_empty() && run.members.specialize_rows(mut out) {
+        } else if out.errors.is_empty() && run.grow(mut out) {
             if out.errors.is_empty() {
                 depth += 1
                 continue
@@ -61,6 +63,12 @@ fn check_rows(move lifted: Lifted) -> CheckedRows {
         return CheckedRows { program: out.program.clone(), run: move run }
     }
     CheckedRows { program: out.program.clone(), run: run_checker(out) }
+}
+
+/// Add what the run asked for to the program it checked. Whether there was anything to add.
+fn CheckerRun.grow(run: CheckerRun, mut out: Lifted) -> bool {
+    let members = run.members.specialize_rows(mut out)
+    derive_results(mut out, run.results) || members
 }
 
 fn check_error(e: LiftError) -> core.Diagnostic { core.Diagnostic { phase: .Check, severity: .Error, code: e.code.clone(), message: e.message.clone(), span: .Some(e.at) } }
