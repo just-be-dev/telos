@@ -123,8 +123,7 @@ fn run_extensions(o: conformance.Options, move x: conformance.Extensions, move c
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    // The host side of the pending programs' scenarios: a layer that runs them takes this one's place.
-    let e = provide { conformance.HostChecks.None } { run(std.os.args()) }
+    let e = provide { conformance.JournalHost } { run(std.os.args()) }
     std.sys.Stdio.write_out(e.out)?
     if !e.err.is_empty() { std.sys.Stdio.eprintln(e.err[..e.err.len() - 1]) }
     e.status

@@ -27,17 +27,6 @@ HERE = Path(__file__).resolve().parent.parent
 CORPUS = Path(__file__).resolve().parents[2] / "conformance"
 CORPORA = ["cases", "spec/cases", "extensions/cases"]
 SETTINGS = [[], ["--informative"], ["--artifacts"], ["--informative", "--artifacts"]]
-SIZED = re.compile(r"\bU?Int(8|16|32|64)\b")
-
-
-def gap(path, case):
-    """Why this case differs whatever the runner does (differences/conformance-run.md), if it does."""
-    files = [case["source"], *case.get("modules", {}).values()]
-    if any(SIZED.search((path.parent / f).read_text()) for f in files if (path.parent / f).is_file()):
-        return "sized integers"
-    if path.parent.name == "interpolation" and path.name.startswith("not-displayable."):
-        return "a message that counts the sized integers"
-    return None
 
 
 # --- mistakes --------------------------------------------------------------------------------------
@@ -487,7 +476,6 @@ def main():
     ap.add_argument("--seed", type=int, default=20261223)
     ap.add_argument("--timeout", type=float, default=60, help="seconds for one run over a directory")
     ap.add_argument("--show", type=int, default=10, help="how many differences to print")
-    ap.add_argument("--all", action="store_true", help="leave no case out: for a reference from before the sized integers (1d77ff5)")
     ap.add_argument("--keep", type=Path, help="write the mutants here and leave them")
     args = ap.parse_args()
     both = Comparison(args)
@@ -498,25 +486,13 @@ def main():
         usable = []
         for name, origin in corpora.items():
             shutil.copytree(origin, tmp / "all" / name)
-            shutil.copytree(origin, tmp / "gaps" / name)
-            gaps = Counter()
             for path in sorted((tmp / "all" / name).rglob("*.json")):
-                case = json.loads(path.read_text())
-                why = None if args.all else gap(path, case)
-                gaps[why] += 1
-                other = tmp / "gaps" / name / path.relative_to(tmp / "all" / name)
-                (path if why else other).unlink()
-                if not why:
-                    usable.append((name, path, case))
+                usable.append((name, path, json.loads(path.read_text())))
             for options in SETTINGS:
                 for unpinned in ([], ["--unpinned"]):
                     ours, _ = both.compare(name, tmp / "all" / name, options + unpinned)
                     lines = Counter(line.split("\t")[2].split(" ")[0] for case in ours.values() for line in case if "\t" in line)
                     print(f"{name} {' '.join(options + unpinned)}: {len(ours)} cases, {sum(lines.values())} items: {dict(lines)}")
-            left = {k: v for k, v in gaps.items() if k}
-            if left:
-                quiet = [run(b, tmp / "gaps" / name, ["--informative", "--unpinned"], args.timeout)[0] for b in (args.bin, args.reference)]
-                print(f"{name}: left out {left}; {sum(quiet[0][c] != quiet[1][c] for c in quiet[1])} of them differ")
         print(f"shipped cases: {both.bad} differences")
 
         rng = random.Random(args.seed)

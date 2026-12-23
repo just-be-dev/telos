@@ -27,7 +27,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parity_conformance_run import gap, plant, rendering  # noqa: E402
+from parity_conformance_durable import evidence  # noqa: E402
+from parity_conformance_run import plant, rendering  # noqa: E402
 
 HERE = Path(__file__).resolve().parent.parent
 CORPUS = HERE.parent / "conformance"
@@ -80,37 +81,38 @@ def index_of(root):
         return {"bullets": []}
 
 
-class Report:
-    """A text report of the extension corpus, taken apart."""
+def same_evidence(rust, blood, known):
+    """Rust's evidence of a passed scenario, or Blood's if it says the same in Telos text."""
+    if rust == blood or evidence(rust) != evidence(blood):
+        return rust
+    known.append("evidence of a scenario in Telos text (conformance-durable.md)")
+    return blood
 
-    def __init__(self, text):
-        at = re.search(r"^\d+ cases$", text, re.M).start()
-        self.blocks, self.divergences, self.tail = {}, "", text[at:].splitlines()
-        head, _, legacy = text[:at].partition("\nlegacy divergences ")
-        self.divergences = f"\nlegacy divergences {legacy}" if legacy else head[-1:]
-        name = None
-        for line in (head if legacy else head[:-1]).splitlines(keepends=True):
-            if re.match(r"(ok  |FAIL|pend) \S", line):
-                name = line[5:-1]
-                self.blocks[name] = ""
-            self.blocks[name] += line
 
-    def scenarios(self):
-        return {m[2]: m[1] for m in (re.match(r"  host (\w+) +(\S+): ", line) for line in self.tail) if m}
+HOST = re.compile(r"(  host pass +\S+: )(.*)")
 
-    def programs(self):
-        """Each listed program, and whether it has host checks."""
-        return {m[1]: "[host checks: " in line for line in self.tail if (m := re.match(r"  \S+ +pending/(\S+): ", line))}
+
+def reworded(rust, blood, known):
+    lines, ours = rust.splitlines(), blood.splitlines()
+    for i, (a, b) in enumerate(zip(lines, ours)):
+        if (x := HOST.fullmatch(a)) and (y := HOST.fullmatch(b)) and x[1] == y[1]:
+            lines[i] = x[1] + same_evidence(x[2], y[2], known)
+    return "".join(f"{line}\n" for line in lines)
+
+
+def reworded_json(rust, blood, known):
+    v = json.loads(rust)
+    encode = lambda v: json.dumps(v, indent=2, ensure_ascii=False) + "\n"
+    assert encode(v) == rust, "serde_json's layout is not understood"
+    for a, b in zip(v["host_checks"], json.loads(blood)["host_checks"]):
+        if a["state"] == b["state"] == "pass" and (a["program"], a["scenario"]) == (b["program"], b["scenario"]):
+            a["detail"] = same_evidence(a["detail"], b["detail"], known)
+    return encode(v)
 
 
 class Checks:
     def __init__(self, args):
         self.args, self.bad, self.same, self.known, self.statuses = args, 0, Counter(), Counter(), {}
-        shipped = [EXTENSIONS / "cases" / f"{i}.json" for b in index_of(EXTENSIONS)["bullets"] for i in b["positive"] + b["negative"]]
-        self.gaps = {str(p.relative_to(EXTENSIONS / "cases").with_suffix("")) for p in shipped if gap(p, json.loads(p.read_text()))}
-        report = json.loads(self.run(args.bin, ["--extensions", "--json"])[1])
-        # What the host side does not do yet: scenario -> what Blood says about it.
-        self.waiting = {f"{c['program']}#{c['scenario']}": c["detail"] for c in report["host_checks"] if re.match("host lacks hook |no host adapter$", c["detail"])}
 
     def run(self, binary, args, cwd=CORPUS.parent):
         try:
@@ -152,9 +154,7 @@ class Checks:
                 status, out, err = blood
                 known.append("an override that Rust lets pass is refused (conformance-index.md)")
         if status in (0, 1) and any(f in seen for f in EXTENDING) and "--list-features" not in seen:
-            quiet = "--quiet" in seen and "--json" not in seen
-            full = self.run(self.args.rust, [a for a in args if a != "--quiet"], cwd)[1] if quiet else out
-            status, out = (self.as_json if "--json" in seen else self.as_text)(args, seen, out, full, blood[1], known)
+            out = (reworded_json if "--json" in seen else reworded)(out, blood[1], known)
         if status in (0, 1) and out != blood[1]:
             ours, theirs = blood[1].splitlines(), out.splitlines()
             if len(ours) == len(theirs) and all(a == b or rendering(a, b) for a, b in zip(ours, theirs)):
@@ -186,97 +186,6 @@ class Checks:
         usage = self.run(self.args.rust, ["--help"])[2]
         assert usage.startswith(RUST_USAGE)
         return usage[len(RUST_USAGE):]
-
-    def features(self, args):
-        return {i: b["id"] for b in index_of(self.directory(args, "--cases", EXTENSIONS))["bullets"] for i in b["positive"] + b["negative"]}
-
-    def passes(self, strict, failed, pending, cases, scenarios, programs):
-        """The verdict line, from the counts, the state of each scenario and the programs with host checks."""
-        if failed:
-            return "FAIL (normative mismatches)"
-        if "fail" in scenarios.values():
-            return "FAIL (host checks)"
-        whole = all(checked and self.program(p, scenarios) == "pass" for p, checked in programs.items())
-        if strict and (pending or not (cases or scenarios) or not whole):
-            return "FAIL (strict: normative items or pending programs remain, or no case was selected)"
-        return "PASS"
-
-    @staticmethod
-    def program(name, scenarios):
-        states = [s for k, s in scenarios.items() if k.split("#")[0] == name]
-        return "fail" if "fail" in states else "pass" if states and "pending" not in states else "pending"
-
-    def as_text(self, args, seen, text, full, blood, known):
-        rust, whole, ours = Report(text), Report(full), Report(blood)
-        features = self.features(args)
-        moved, runs = Counter(), 0
-        for case in self.gaps:
-            theirs, block = rust.blocks.pop(case, ""), ours.blocks.get(case, "")
-            if block:
-                rust.blocks[case] = block
-            if block != theirs:
-                a, b = (re.findall(r"^     (\S.*):$", x, re.M) for x in (theirs, block))
-                moved[features[case]] += len(b) - len(a)
-                runs += sum(s.startswith("run ") for s in b) - sum(s.startswith("run ") for s in a)
-                known.append("a case needs the sized integers")
-        scenarios = whole.scenarios()
-        waiting = {k for k in scenarios if k in self.waiting}
-        for k in waiting:
-            scenarios[k] = "pending"
-        if waiting:
-            known.append("host scenarios are pending")
-        counts, tail = Counter(scenarios.values()), []
-
-        def move(line, n):
-            return re.sub(r"(\d+) pass, (\d+) fail", lambda m: f"{int(m[1]) - n} pass, {int(m[2]) + n} fail", line, count=1)
-
-        for line in rust.tail[:-1]:
-            if line.startswith("runs: "):
-                line = move(line, runs)
-            elif line.startswith("all items: "):
-                line = move(line, sum(moved.values()))
-                failed, pending = map(int, re.match(r"all items: normative \d+ pass, (\d+) fail, (\d+) pending", line).groups())
-            elif m := re.match(r"  (\S+) +\d+ cases: ", line):
-                line = move(line, moved[m[1]])
-            elif line.startswith("host checks "):
-                line = f"host checks (scenarios of pending programs): {counts['pass']} pass, {counts['fail']} fail, {counts['pending']} pending"
-            elif m := re.match(r"  host (\w+) +(\S+): ", line):
-                if m[2] in waiting:
-                    if "--quiet" in seen:
-                        continue
-                    line = f"  host pending {m[2]}: {self.waiting[m[2]]}"
-            elif m := re.match(r"(  \S+ +pending/(\S+): .* \[host checks: )\w+\]$", line):
-                line = f"{m[1]}{self.program(m[2], scenarios)}]"
-            tail.append(line)
-        cases = int(rust.tail[0].split()[0])
-        tail.append(self.passes("--strict" in seen, failed, pending, cases, scenarios, whole.programs()))
-        out = "".join(rust.blocks[c] for c in sorted(rust.blocks)) + rust.divergences + "".join(f"{line}\n" for line in tail)
-        return 0 if tail[-1] == "PASS" else 1, out
-
-    def as_json(self, args, seen, text, full, blood, known):
-        def encode(v):
-            return json.dumps(v, indent=2, ensure_ascii=False) + "\n"
-
-        v, ours = json.loads(text), json.loads(blood)
-        assert encode(v) == text, "serde_json's layout is not understood"
-        states = {c["id"]: c["state"] for c in ours["cases"]}
-        for c in v["cases"]:
-            if c["id"] in self.gaps and states.get(c["id"], c["state"]) != c["state"]:
-                c["state"] = states[c["id"]]
-                known.append("a case needs the sized integers")
-        scenarios = {}
-        for c in v["host_checks"]:
-            key = f"{c['program']}#{c['scenario']}"
-            if key in self.waiting:
-                c.update(state="pending", detail=self.waiting[key])
-                known.append("host scenarios are pending")
-            scenarios[key] = c["state"]
-        for p in v["pending_programs"]:
-            p["state"] = self.program(p["id"], scenarios)
-        found = [c["state"] for c in v["cases"]]
-        passes = self.passes("--strict" in seen, "fail" in found, "pending" in found, len(found), scenarios, {p["id"]: p["host_checked"] for p in v["pending_programs"]}) == "PASS"
-        v["verdict"] = "pass" if passes else "fail"
-        return 0 if passes else 1, encode(v)
 
     # --- comparing ---------------------------------------------------------------------------------
 
@@ -406,7 +315,6 @@ def corpora(checks, rng, tmp):
 def wrong(rng, corpus, wanted):
     """`wanted` copies of cases below `corpus` with mistakes: (folder, name, case)."""
     cases = [(p, json.loads(p.read_text())) for p in sorted(corpus.rglob("*.json"))]
-    cases = [(p, c) for p, c in cases if not gap(p, c)]
     n = 0
     while n < wanted:
         path, case = rng.choice(cases)
@@ -504,7 +412,6 @@ def main():
         ap.error(f"no part {', '.join(unknown)}")
     args.bin, args.rust = Path(args.bin).resolve(), Path(args.rust).resolve()
     checks = Checks(args)
-    print(f"cases that may differ for the sized integers: {len(checks.gaps)}; host scenarios Blood does not run: {len(checks.waiting)}")
     with tempfile.TemporaryDirectory() as tmp:
         for name in args.parts or PARTS:
             before = checks.bad

@@ -39,5 +39,5 @@ Exit status: 0 when the run passes, 1 when it does not, 2 for bad arguments or a
 `blood test conformance telos.conformance` runs the tests, `tools/parity_conformance*.py` compare with Rust, and
 `differences/conformance*.md` say where the two differ.
 
-A host side for the pending programs is a layer of the service `HostChecks` (`host.blood`); the command takes it in `main`
-of `../cli/conformance.blood`, the only place that names one.
+The host side of the pending programs is a layer of the service `HostChecks` (`host.blood`). The command provides
+`JournalHost` (`durable*.blood`, `files.blood`), which runs their scenarios on the journal.

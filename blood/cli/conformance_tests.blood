@@ -123,13 +123,13 @@ test "a broken overrides file is malformed input, not a quiet pass" {
 
 test "the extension corpus runs by feature" {
     provide { std.sys.Host } {
-        // Pending programs alone do not fail a run that is not strict. The sized integers are not here yet.
+        // Pending programs alone do not fail a run that is not strict.
         let x = conformance.Extensions.open(conformance.default_extensions_dir())?
-        let e = telos("--quiet ${std.text.join(["--feature $f" for f in x.features() if f != "sized-integers"], " ")}")
+        let e = telos("--quiet ${std.text.join(["--feature $f" for f in x.features()], " ")}")
         assert e.status == PASSED
         assert counts(e.out, "all items:")[1] == 0 && counts(e.out, "all items:")[2] == 0
         assert e.out.contains("\npending programs (not cases; never pass): 12 (12 host-protocol, 0 spec-decision)\n")
-        assert e.out.contains("\n211 cases\n") && e.out.ends_with("\nPASS\n")
+        assert e.out.contains("\n233 cases\n") && e.out.ends_with("\nPASS\n")
 
         let negative = telos("--feature control-transfers --negative")
         assert negative.status == PASSED
@@ -159,6 +159,14 @@ test "a strict extension run fails while a program is pending" {
         assert v == conformance.parse_json(r#"{"format":"telos-conformance-extensions-report/1","verdict":"fail","cases":[],"pending_programs":[{"id":"ownership/unchecked","feature":"f","needs":"host-protocol","gap":"No host checks.","host_checked":false,"state":"pending"}],"host_checks":[]}"#)?
         write("e/pending/other.telos", "")?
         assert telos("--list-features --cases e") == Ended { status: UNUSABLE, err: "malformed corpus: index: other is not listed under any feature\n" }
+    }
+}
+
+test "the whole extension corpus passes strictly, its host scenarios on the journal" {
+    provide { std.sys.Host, conformance.JournalHost } {
+        let e = run(words("--extensions --strict --quiet"))
+        assert e.status == PASSED
+        assert e.out.contains("\nhost checks (scenarios of pending programs): 33 pass, 0 fail, 0 pending\n") && e.out.ends_with("\nPASS\n")
     }
 }
 

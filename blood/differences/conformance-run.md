@@ -10,19 +10,6 @@ reports are the same, byte for byte (`tools/parity_conformance_run.py`), but for
    program loads and its `check` item says `rejected`: `Unknown type OpenFile`, `Unknown name File`. Here both items come from one check of the linked program
    (test "a program that uses File.open is checked with the library it is loaded with"). No shipped case has such a program.
 
-## Not there yet
-
-- **Sized integers** (`Int8` to `UInt64`, Rust commit `1d77ff5`) are missing in `check/` and `runtime/`, so the 22 cases of
-  `extensions/cases/integers` differ: most stop at `Unknown type UInt8` or the like. In informative mode `interpolation/not-displayable`
-  differs too, by the message "only Int, Float, ..." that now reads "only integers, Float, ...". They fail, as opposed to being
-  pending, because the checker cannot tell a type it lacks from one that does not exist. `is_unported` in runner_tests.blood
-  and `gap` in the script leave them out: remove both when the types arrive.
-  The same commit types an integer literal by its place, which a mutated program without sized integers can show: `eval(Add((2), ...))` is
-  refused at another argument. So compare mutants with a reference built from the commit before it (`--all` then leaves nothing out):
-
-      git archive e16bebd | tar x -C DIR; cp -r blood/tools/reference/conformance-ref DIR/blood/tools/reference/   # cargo build --release there
-      tools/parity_conformance_run.py --all --reference .../release/run --mutants 8000
-
 ## From other parts
 
 - **A row function called by the host** fails with kind `runtime` where Rust says `host`, with the same words: `through expects 2 argument(s),

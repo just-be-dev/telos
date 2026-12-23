@@ -208,7 +208,6 @@ test "no signature or run fails in a case that loads, and none is pending" {
         let ran: u64 = 0
         for dir in ["cases", "spec/cases", "extensions/cases"] {
             for c in load("${default_dir()}/../$dir", [])? {
-                if is_unported(c.id) { continue }
                 let r = run_case(c, Settings {})
                 let loaded = load_result(c, false) == "ok"
                 for i in r.items {
@@ -223,9 +222,6 @@ test "no signature or run fails in a case that loads, and none is pending" {
 }
 
 fn extension_cases() -> Vec<LoadedCase> needs { std.sys.Fs } fails { CorpusError } { load("${default_dir()}/../extensions/cases", [])? }
-
-/// Cases of the sized integers (`Int8` to `UInt64`), which `check/` does not have yet.
-fn is_unported(id: str) -> bool { id.starts_with("integers/") }
 
 /// Extension cases that the parser or the linker rejects, before any checking: reserved words,
 /// interpolation, places and index brackets, ranges, alternatives and cases, explicit receivers,
@@ -268,7 +264,6 @@ test "every extension case loads or is refused as it expects, and nothing stays 
     provide { std.sys.Host } {
         let early: Vec<str> = []
         for c in extension_cases()? {
-            if is_unported(c.id) { continue }
             let front = check_case(c)
             if !(front is .Checked { .. }) { early.push(c.id.clone()) }
             let load = run_case(c, Settings { load_locations: .UnpinnedWhenNull }).items[0].clone()
