@@ -1,0 +1,125 @@
+/// Finding and reading the cases under `conformance/cases` (port of conformance/src/corpus.rs).
+namespace conformance
+
+/// The corpus shipped in this repository, seen from the working directory or one above it.
+pub fn default_dir() -> str needs { std.sys.Fs } {
+    let up: str = ""
+    for _ in 0..8 {
+        let dir = "${up}conformance/cases"
+        if is_dir(dir) { return dir }
+        up.push("../")
+    }
+    "conformance/cases"
+}
+
+/// A case file found in the corpus.
+@derive(Eq)
+pub struct CaseFile {
+    /// Path below the corpus directory without `.json`, e.g. `calls/pipes`.
+    pub id: str
+    /// The JSON file.
+    pub path: str
+}
+
+/// A case with its source, ready to run.
+pub struct LoadedCase {
+    pub id: str
+    /// The decoded, validated expectations.
+    pub case: Case
+    /// The Telos source, named by its path relative to the corpus directory.
+    pub source: core.Source
+    /// The case's other modules (`Case.modules`) by logical path, named like `source`.
+    pub modules: Vec<(str, core.Source)>
+}
+
+/// Why the corpus cannot be read. Always the corpus's or the file system's fault, never the
+/// implementation's.
+pub enum CorpusError {
+    /// Reading a directory or file failed.
+    Io { path: str, reason: str }
+    /// A case file is malformed.
+    Case { id: str, error: CaseError }
+    /// A source file is too large for `core.Source`.
+    TooLarge { id: str }
+    /// The extension index is malformed or disagrees with the files: every problem found.
+    Extensions(Vec<str>)
+    /// The spec overrides are malformed or break a rule: every problem found.
+    Spec(Vec<str>)
+}
+
+pub fn CorpusError.message(e: CorpusError) -> str {
+    match e {
+        .Io { path, reason } => "$path: $reason"
+        .Case { id, error } => "$id: ${error.message()}"
+        .TooLarge { id } => "$id: source too large"
+        .Extensions(problems) | .Spec(problems) => std.text.join(problems, "\n")
+    }
+}
+
+/// Whether `path` leads to a directory, symbolic links followed.
+fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let real = try std.sys.Fs.resolve(path)
+    let .Ok(at) = real else { return false }
+    let found = try std.sys.Fs.stat(at)
+    if found is .Ok(s) { s.kind is .Dir } else { false }
+}
+
+/// The text of the file at `path`.
+pub fn read_text(path: str) -> str needs { std.sys.Fs } fails { CorpusError } {
+    telos.load.read_file(path) catch { telos.load.Unread { reason } => fail CorpusError.Io { path: path.clone(), reason: reason.clone() } }
+}
+
+/// Every `*.json` below `dir`, sorted by id.
+pub fn list(dir: str) -> Vec<CaseFile> needs { std.sys.Fs } fails { CorpusError } {
+    let out: Vec<CaseFile> = []
+    // Directories still to read, by their path below `dir`.
+    let work: Vec<str> = [""]
+    while (try work.pop()).ok() is .Some(below) {
+        let at = std.path.join(dir, below)
+        let entries = std.sys.Fs.list(at) catch { std.sys.IoError { kind, path } => fail CorpusError.Io { path: at.clone(), reason: telos.load.io_reason(std.sys.IoError { kind, path: path.clone() }) } }
+        for e in entries {
+            let id = if below.is_empty() { e.name.clone() } else { "$below/${e.name}" }
+            let path = std.path.join(dir, id)
+            // A symbolic link counts as what it leads to.
+            if e.kind is .Dir || !(e.kind is .File) && is_dir(path) { work.push(id) } else if e.name.ends_with(".json") && e.name != ".json" { out.push(CaseFile { id: id[..id.len() - 5].clone(), path }) }
+        }
+    }
+    out.sort_by { a, b => a.id.cmp(b.id) }
+    out
+}
+
+/// Read, decode and validate a case and its source. `root` is the corpus directory.
+pub fn read(root: str, file: CaseFile) -> LoadedCase needs { std.sys.Fs } fails { CorpusError } {
+    let text = read_text(file.path)?
+    let decoded = try Case.from_json(text)
+    match move decoded {
+        .Err(e) => fail CorpusError.Case { id: file.id.clone(), error: move e }
+        .Ok(c) => {
+            let dir: str = std.path.parent(file.path) ?? root.clone()
+            let source = read_source(root, std.path.join(dir, c.source), file.id)?
+            let modules: Vec<(str, core.Source)> = []
+            if c.modules is .Some(entries) { for (path, name) in entries { modules.push((path.clone(), read_source(root, std.path.join(dir, name), file.id)?)) } }
+            LoadedCase { id: file.id.clone(), case: move c, source, modules }
+        }
+    }
+}
+
+/// The Telos file at `path`, named by its path relative to `root`.
+fn read_source(root: str, path: str, id: str) -> core.Source needs { std.sys.Fs } fails { CorpusError } {
+    let text = read_text(path)?
+    let base = if root.ends_with("/") { root.clone() } else { "$root/" }
+    let name: str = path.strip_prefix(base) ?? path.clone()
+    core.Source.new(move name, move text) catch { core.SourceTooLarge { .. } => fail CorpusError.TooLarge { id: id.clone() } }
+}
+
+/// List and read every case below `dir` whose id starts with one of `filters` (all when there are
+/// none). Fails on the first unreadable or malformed case.
+pub fn load(dir: str, filters: Vec<str>) -> Vec<LoadedCase> needs { std.sys.Fs } fails { CorpusError } {
+    let out: Vec<LoadedCase> = []
+    for f in list(dir)? {
+        let wanted = filters.is_empty()
+        for p in filters { if f.id.starts_with(p) { wanted = true } }
+        if wanted { out.push(read(dir, f)?) }
+    }
+    out
+}
