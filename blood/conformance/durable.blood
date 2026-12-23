@@ -1,0 +1,281 @@
+/// `JournalHost`: the host side of the pending programs, on `journal` and `embed` (port of
+/// conformance/src/durable.rs; the scenarios are in durable_*.blood).
+///
+/// Worker loss is giving up a `DurableRun` (`lose_worker`: a lost worker runs no code) and recovering
+/// from its store. The in-memory side is a plain `embed.Execution`. Limits are `embed.Limits`, forced
+/// collection is `Program.collect_always`, and `File` requests go to `NativeFiles` over a temporary
+/// folder. A program that never stops asking fails after `MAX_REQUESTS`.
+namespace conformance
+
+/// The host on the journal; it has every hook.
+pub layer JournalHost: HostChecks needs { std.sys.Fs, std.sys.Env } {
+    fn supports(hook: Hook) -> bool {
+        match hook { .Journal | .ForcedCollection | .CleanupRequests | .MaskedCancel | .ExitReport | .TaskIdentity | .LimitOutcome | .FileSystem => true }
+    }
+    fn run(input: ScenarioInput) -> Observed {
+        let done = try scenario_evidence(input)
+        match done {
+            .Ok(.Some(evidence)) => Observed.pass(evidence)
+            .Ok(.None) => Observed.pending("JournalHost has no implementation of ${input.program}#${input.scenario.id}")
+            .Err(e) => Observed.fail_with(e.message)
+        }
+    }
+}
+
+/// An expectation of a scenario that did not hold.
+struct Unmet { message: str }
+
+fn scenario_evidence(i: ScenarioInput) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { Unmet } {
+    if check_for(i.program) is .Some(c) && !c.scenarios.any({ s => s.id == i.scenario.id }) { return .None }
+    if i.program == "durability/replay" { return replay_evidence(i)? }
+    if i.program == "durability/worker-loss" { return worker_loss_evidence(i)? }
+    if i.program == "durability/collection-independence" || i.program == "ownership/state-counter-aliases" { return collection_evidence(i)? }
+    if i.program == "cleanup/file-open" { return file_evidence(i)? }
+    if i.program.starts_with("cleanup/") || i.program == "control/recursion-limit" { return cleanup_evidence(i)? }
+    if i.program.starts_with("concurrency/") { return task_evidence(i)? }
+    .None
+}
+
+// --- shared by the scenarios ---------------------------------------------------------------------
+
+/// How many requests a scenario answers before it calls the program endless.
+const MAX_REQUESTS: u64 = 64
+
+fn expect(holds: bool, otherwise: str) fails { Unmet } { if !holds { fail Unmet { message: otherwise.clone() } } }
+
+fn no_limits() -> embed.Limits { embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 } }
+
+fn load_durable(i: ScenarioInput) -> journal.DurableProgram fails { Unmet } { load_text(i.program, i.source)? }
+
+fn load_text(program: str, text: str) -> journal.DurableProgram fails { Unmet } {
+    let source = core.Source.new("$program.telos", text.clone()) ?? { fail Unmet { message: "load: the source is too large" } }
+    match move (try journal.DurableProgram.load(source)) {
+        .Ok(p) => move p
+        .Err(.Runtime(e)) => fail Unmet { message: "load: ${e.message()}" }
+        .Err(.Rejected(found)) => fail Unmet { message: "load: ${if found.is_empty() { "the program is incomplete" } else { found[0].message.clone() }}" }
+    }
+}
+
+/// Whether two values are the same, families included.
+fn same_value(a: embed.HostValue, b: embed.HostValue) -> bool { to_fixture(a) == to_fixture(b) }
+
+/// The unit of `tag`, an error or a constructor of `family`.
+fn is_tagged(v: embed.HostValue, tag: str, family: embed.Family) -> bool { v is .Variant { family: f, tag: t, .. } && t == tag && f == family }
+
+/// `Effect.Op(args)`.
+fn show_request(r: embed.Request) -> str { "${r.effect}.${r.op}${embed.HostValue.Tuple(r.args.clone()).display()}" }
+
+/// The label of a `Log.Ev`; any other request as `show_request`.
+fn ev(r: embed.Request) -> str { if r.effect == "Log" && r.op == "Ev" && r.args.len() == 1 && r.args[0] is .String(s) { s.clone() } else { show_request(r) } }
+
+fn joined(xs: Vec<str>) -> str { "[${std.text.join([std.json.encode(x) for x in xs], ", ")}]" }
+
+// --- in memory ------------------------------------------------------------------------------------------
+
+fn start_in_memory(p: embed.Program, entry: str, args: Vec<embed.HostValue>, capabilities: Vec<str>, limits: embed.Limits) -> embed.Execution fails { Unmet } {
+    p.start(entry, args, capabilities, limits) catch { e => fail Unmet { message: "start: ${e.message()}" } }
+}
+
+/// Run until the end or a request.
+fn run_in_memory(mut x: embed.Execution) -> embed.Progress fails { Unmet } { go_in_memory(mut x) catch { e => fail Unmet { message: "run: ${e.message()}" } } }
+
+fn go_in_memory(mut x: embed.Execution) -> embed.Progress fails { embed.CallError } {
+    loop {
+        let p = x.step(std.u64.MAX)?
+        if !(p is .Paused) { return move p }
+    }
+}
+
+/// Answer `token` and run on.
+fn answer_in_memory(mut x: embed.Execution, token: embed.Token, value: embed.HostValue) -> embed.Progress fails { Unmet } {
+    x.complete(token, value) catch { e => fail Unmet { message: "answer: ${e.message()}" } }
+    run_in_memory(mut x)?
+}
+
+/// Cancel at `token` and run the cleanup to its first request or the end.
+fn cancel_in_memory(mut x: embed.Execution, token: embed.Token) -> embed.Progress fails { Unmet } {
+    let _ = x.begin_cancel(token) catch { e => fail Unmet { message: "cancel: ${e.message()}" } }
+    run_in_memory(mut x)?
+}
+
+fn show_progress(p: embed.Progress) -> str {
+    match p {
+        .Done(v) => v.display()
+        .Cancelled => "cancelled"
+        .Suspended(o) => "waiting on ${show_request(o.request)}"
+        .Paused => "paused"
+    }
+}
+
+/// The value the run ended with.
+fn done_value(move p: embed.Progress) -> embed.HostValue fails { Unmet } {
+    match move p {
+        .Done(v) => move v
+        other => fail Unmet { message: "the run did not return: ${show_progress(other)}" }
+    }
+}
+
+/// `task request` of each outstanding or withdrawn request.
+fn task_requests(all: Vec<embed.Outstanding>) -> Vec<str> { ["${o.task} ${ev(o.request)}" for o in all] }
+
+/// Whether answering `token` is refused as the host's mistake.
+fn refuses(mut x: embed.Execution, token: embed.Token, value: embed.HostValue) -> bool { (try x.complete(token, value)) is .Err(.Host(_)) }
+
+// --- journaled ------------------------------------------------------------------------------------------
+
+fn log_bindings() -> Vec<journal.Binding> { [journal.Binding.new("Log", "log-v1", .Command)] }
+
+fn refused_by(what: str, e: journal.JournalError) -> Unmet { Unmet { message: "$what: ${e.message()}" } }
+
+fn start_run(p: journal.DurableProgram, run: str, entry: str, args: Vec<embed.HostValue>, bindings: Vec<journal.Binding>) -> journal.DurableRun needs { journal.Store } fails { Unmet } {
+    let id = journal.RunId.parse(run) ?? { fail Unmet { message: "bad run id $run" } }
+    journal.DurableRun.start(p, id, entry, args, bindings) catch { e => fail refused_by("start", e) }
+}
+
+/// A run of `main()` with `Log` bound.
+fn start_logged(p: journal.DurableProgram, run: str) -> journal.DurableRun needs { journal.Store } fails { Unmet } { start_run(p, run, "main", [], log_bindings())? }
+
+/// The worker is gone: what it held is dropped, and no code of the run or the host runs.
+fn lose_worker(move r: journal.DurableRun) { let _ = move r }
+
+/// Recover the run as another worker; that must append nothing.
+fn recover_run(p: journal.DurableProgram, bindings: Vec<journal.Binding>) -> journal.DurableRun needs { journal.Store } fails { Unmet } {
+    let before = record_count()?
+    let r = journal.DurableRun.recover(p, bindings) catch { e => fail refused_by("recover", e) }
+    expect(record_count()? == before, "the journal had $before records and ${record_count()?} after recovery")?
+    r
+}
+
+/// Execute the finished journal again: it must account for every record and end like `expected`.
+fn verify_run(p: journal.DurableProgram, bindings: Vec<journal.Binding>, expected: journal.Status) needs { journal.Store } fails { Unmet } {
+    let r = journal.DurableRun.verify(p, bindings) catch { e => fail refused_by("verify", e) }
+    expect(same_status(r.status(), expected), "verification gave ${show_status(r.status())}, the run ${show_status(expected)}")?
+}
+
+fn answer_run(mut r: journal.DurableRun, op: journal.PendingOperation, value: embed.HostValue) -> journal.Status needs { journal.Store } fails { Unmet } {
+    r.answer(op.correlation, value) catch { e => fail refused_by("answer ${op_name(op)}", e) }
+}
+
+fn cancel_run(mut r: journal.DurableRun, op: journal.PendingOperation) -> journal.Status needs { journal.Store } fails { Unmet } {
+    r.cancel(op.correlation) catch { e => fail refused_by("cancel at ${op_name(op)}", e) }
+}
+
+/// The attempt number.
+fn dispatch_run(mut r: journal.DurableRun, op: journal.PendingOperation) -> u64 needs { journal.Store } fails { Unmet } {
+    r.begin_dispatch(op.correlation) catch { e => fail refused_by("dispatch ${op_name(op)}", e) }
+}
+
+/// Another answer to `op` must be stale and append nothing.
+fn expect_stale(mut r: journal.DurableRun, op: journal.PendingOperation, value: embed.HostValue) needs { journal.Store } fails { Unmet } {
+    let before = record_count()?
+    let again = try r.answer(op.correlation, value)
+    match again {
+        .Err(.Stale(_)) => {}
+        .Err(e) => fail refused_by("a late answer to ${op.correlation.op.show()} was not stale", e)
+        .Ok(s) => fail Unmet { message: "a late answer to ${op.correlation.op.show()} was taken: ${show_status(s)}" }
+    }
+    expect(record_count()? == before, "a refused answer was journaled")?
+}
+
+fn waiting_on(what: str, s: journal.Status) -> journal.PendingOperation fails { Unmet } {
+    match s {
+        .Waiting(op) => op.clone()
+        .Finished(_) => fail Unmet { message: "$what: expected a pending operation; ${show_status(s)}" }
+    }
+}
+
+fn op_name(op: journal.PendingOperation) -> str { "${op.effect}.${op.operation}" }
+
+/// The text an operation asks with, or its arguments.
+fn op_label(op: journal.PendingOperation) -> str { if op.args.len() == 1 && op.args[0] is .String(s) { s.clone() } else { embed.HostValue.Tuple(op.args.clone()).display() } }
+
+fn op_request(op: journal.PendingOperation) -> embed.Request { embed.Request { effect: op.effect.clone(), op: op.operation.clone(), args: op.args.clone() } }
+
+/// `task/seq label` of each operation; the operation's name when it asks with something else.
+fn task_ops(ops: Vec<journal.PendingOperation>) -> Vec<str> {
+    ["${o.correlation.op.task.show()}/${o.correlation.op.seq} ${if o.args.len() == 1 && o.args[0] is .String(s) { s.clone() } else { o.operation.clone() }}" for o in ops]
+}
+
+fn show_status(s: journal.Status) -> str {
+    match s {
+        .Waiting(op) => "waiting on ${show_request(op_request(op))} ${op.correlation.op.show()}"
+        .Finished(o) => o.show()
+    }
+}
+
+fn same_status(a: journal.Status, b: journal.Status) -> bool {
+    match a {
+        .Waiting(x) => b is .Waiting(y) && x.correlation == y.correlation
+        .Finished(x) => b is .Finished(y) && same_outcome(x, y)
+    }
+}
+
+fn same_outcome(a: journal.Outcome, b: journal.Outcome) -> bool {
+    match a {
+        .Done(v) => b is .Done(w) && same_value(v, w)
+        .Cancelled => b is .Cancelled
+        .Failed { kind, code, message } => b is .Failed { kind: k, code: c, message: m } && k == kind && c == code && m == message
+    }
+}
+
+fn is_cancelled(s: journal.Status) -> bool { s is .Finished(.Cancelled) }
+
+fn read_store() -> Vec<Vec<u8>> needs { journal.Store } fails { Unmet } { journal.Store.records() catch { e => fail Unmet { message: "store: ${e.message()}" } } }
+
+fn record_count() -> u64 needs { journal.Store } fails { Unmet } { read_store()?.len() }
+
+/// What each committed record is, e.g. `request r/0/0 Log.Ev`.
+fn record_kinds() -> Vec<str> needs { journal.Store } fails { Unmet } {
+    let out: Vec<str> = []
+    for bytes in read_store()? {
+        let r = journal.Record.decode(bytes) catch { e => fail Unmet { message: "record ${out.len()}: ${e.message}" } }
+        out.push(match r {
+            .Header(_) => "header"
+            .Request(q) => "request ${q.op.show()} ${q.effect}.${q.operation}"
+            .Dispatched { op, .. } => "dispatch ${op.show()}"
+            .Answered { op, .. } => "answer ${op.show()}"
+            .Cancelled { op } => "cancel ${op.show()}"
+            .Withdrawn { op } => "withdraw ${op.show()}"
+            .Together { answers, delivered } => "together ${std.text.join([a.0.show() for a in answers], ", ")} won by ${std.text.join([o.show() for o in delivered], ", ")}"
+            .Terminal(_) => "end"
+        })
+    }
+    out
+}
+
+/// How a run went: its requests in order, and its end.
+struct Driven { ops: Vec<journal.PendingOperation>, end: journal.Status }
+
+/// Answer the run's requests as `provider_answer` does until it ends.
+fn drive_run(mut r: journal.DurableRun) -> Driven needs { journal.Store } fails { Unmet } {
+    let ops: Vec<journal.PendingOperation> = []
+    let now = r.status()
+    while now is .Waiting(op) {
+        expect(ops.len() < MAX_REQUESTS, "no end after $MAX_REQUESTS requests")?
+        ops.push(op.clone())
+        now = answer_run(mut r, ops[ops.len() - 1], provider_answer(ops[ops.len() - 1].effect, ops[ops.len() - 1].operation)?)?
+    }
+    Driven { ops: move ops, end: move now }
+}
+
+/// What the providers behind the programs' effects answer.
+fn provider_answer(effect: str, op: str) -> embed.HostValue fails { Unmet } {
+    if effect == "Log" { return .Unit }
+    if effect == "Model" && op == "Draft" { return embed.HostValue.ok(embed.HostValue.string("draft about cats")) }
+    if effect == "Approval" && op == "Wait" { return .Bool(true) }
+    if effect == "Reports" && op == "Publish" { return embed.HostValue.ok(embed.HostValue.string("https://reports/1")) }
+    fail Unmet { message: "unexpected request $effect.$op" }
+}
+
+/// Answer `Log.Ev` with unit up to the request labelled `until`: that request, and the labels before it.
+fn run_until(mut r: journal.DurableRun, until: str, dispatch: bool) -> (journal.PendingOperation, Vec<str>) needs { journal.Store } fails { Unmet } {
+    let seen: Vec<str> = []
+    let op = waiting_on("start", r.status())?
+    while op_label(op) != until {
+        seen.push(op_label(op))
+        expect(seen.len() < MAX_REQUESTS, "no Log.Ev(\"$until\") after ${joined(seen)}")?
+        if dispatch { let _ = dispatch_run(mut r, op)? }
+        op = waiting_on("no Log.Ev(\"$until\") after ${joined(seen)}", answer_run(mut r, op, .Unit)?)?
+    }
+    (op, seen)
+}

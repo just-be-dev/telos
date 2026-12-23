@@ -1,0 +1,137 @@
+/// The scenarios of durability/collection-independence and ownership/state-counter-aliases (§12.2,
+/// §5.1, §5.2): a run does not show when its garbage is collected.
+namespace conformance
+
+fn collection_evidence(i: ScenarioInput) -> Option<str> fails { Unmet } {
+    let p = load_durable(i)?
+    let key = "${i.program}#${i.scenario.id}"
+    .Some(if key == "durability/collection-independence#baseline" { collection_baseline(p)? } else if key == "durability/collection-independence#forced-collection" { forced_collection(i, p)? } else if key == "ownership/state-counter-aliases#discharged" { state_discharged(p.program())? } else if key == "ownership/state-counter-aliases#collected-and-journaled" { state_collected_journaled(i, p)? } else { return .None })
+}
+
+fn three() -> embed.HostValue { embed.HostValue.int(3) }
+
+fn abc() -> Vec<str> { ["Log.Ev(\"a\")", "Log.Ev(\"b\")", "Log.Ev(\"c\")"] }
+
+/// A journaled run of `main`, verified under `verifier`, which must return 3.
+fn counted_run(p: journal.DurableProgram, verifier: journal.DurableProgram) -> Finished fails { Unmet } {
+    provide { journal.MemoryStore([]) } {
+        let r = finish_run(mut start_logged(p, "c")?)?
+        expect(same_status(r.end, .Finished(.Done(three()))), "journaled result ${show_status(r.end)}")?
+        verify_run(verifier, log_bindings(), r.end)?
+        r
+    }
+}
+
+fn collection_baseline(p: journal.DurableProgram) -> str fails { Unmet } {
+    let (plain, value) = answered_in_memory(p.program(), "main", [], ["Log"])?
+    expect(plain == abc(), "in-memory requests ${joined(plain)}")?
+    expect(same_value(value, three()), "in-memory result ${value.display()}")?
+    let a = counted_run(p, p)?
+    let b = counted_run(p, p)?
+    expect(a.lines == b.lines, "journaled traces differ")?
+    expect(a.requests == plain, "journaled requests ${joined(a.requests)}, in memory ${joined(plain)}")?
+    "a, b, c then 3 in memory, in two journals and on verification"
+}
+
+/// The checked program, for the machine below `embed`.
+fn compiled(i: ScenarioInput) -> ir.CheckedProgram fails { Unmet } {
+    let source = core.Source.new("${i.program}.telos", i.source.clone()) ?? { fail Unmet { message: "load: the source is too large" } }
+    let tree = syntax.parse(source) catch { d => fail Unmet { message: "load: ${d.message}" } }
+    let v = check.verify(tree)
+    check.compile(v.elaborated(), v.report)
+}
+
+/// A machine holding `checked` that never collects, or collects after every transition.
+fn collecting(checked: ir.CheckedProgram, always: bool) -> rt.Machine fails { Unmet } {
+    let m = rt.Machine.new()
+    rt.load(mut m, checked) catch { d => fail Unmet { message: "load: ${d.message}" } }
+    m.limits.collect_always = always
+    m.gc_at = if always { 0 } else { std.u64.MAX }
+    m.str_at = std.u64.MAX
+    m
+}
+
+/// How often `main` collects when its requests are answered with unit. `embed` does not say, so this
+/// runs the machine itself.
+fn collections_of(checked: ir.CheckedProgram, always: bool) -> u64 fails { Unmet } {
+    let m = collecting(checked, always)?
+    rt.start(mut m, "main") catch { _ => fail Unmet { message: "main did not start" } }
+    for _ in 0..MAX_REQUESTS {
+        let out = rt.run(mut m, std.u64.MAX)
+        if out == rt.OUT_DONE { return m.collections }
+        expect(out == rt.OUT_SUSPENDED, "main did not return on the bare machine")?
+        for r in rt.take_issued(mut m) { rt.answer_request(mut m, r.id, rt.UNIT) }
+    }
+    fail Unmet { message: "no end after $MAX_REQUESTS requests" }
+}
+
+fn forced_collection(i: ScenarioInput, p: journal.DurableProgram) -> str fails { Unmet } {
+    let checked = compiled(i)?
+    let never = collections_of(checked, false)?
+    let always = collections_of(checked, true)?
+    expect(never == 0, "a run that must not collect did $never times")?
+    // At least one for each suspension, and more between them.
+    expect(always > 3, "forced collection ran only $always times")?
+    let (calm, calm_value) = answered_in_memory(embed.Program.of_loaded(collecting(checked, false)?, checked), "main", [], ["Log"])?
+    let (forced, forced_value) = answered_in_memory(embed.Program.of_loaded(collecting(checked, true)?, checked), "main", [], ["Log"])?
+    expect(forced == calm, "in memory, forced collection asked ${joined(forced)}, none ${joined(calm)}")?
+    expect(same_value(forced_value, calm_value), "results ${forced_value.display()} and ${calm_value.display()}")?
+    expect(same_value(calm_value, three()), "result ${calm_value.display()}")?
+
+    // The same requests, IDs, digests and journal bytes; each journal verifies under the other policy.
+    let forcing = load_durable(i)?.collect_always()
+    let a = counted_run(p, forcing)?
+    let b = counted_run(forcing, p)?
+    expect(a.lines == b.lines, "journaled requests ${joined(b.lines)} vs ${joined(a.lines)}")?
+    expect(a.records == b.records, "the journals differ")?
+    // A worker is lost at the second request; one that collects at every step finishes its run.
+    provide { journal.MemoryStore([]) } {
+        let live = start_logged(p, "c")?
+        let first = waiting_on("start", live.status())?
+        let second = waiting_on("answer", answer_run(mut live, first, .Unit)?)?
+        lose_worker(move live)
+        let back = recover_run(forcing, log_bindings())?
+        let again = waiting_on("recover", back.status())?
+        expect(again.correlation == second.correlation, "recovery asked ${again.correlation.show()} ${op_label(again)}")?
+        let d = drive_run(mut back)?
+        expect(same_status(d.end, a.end), "recovered result ${show_status(d.end)}")?
+        expect(read_store()? == a.records, "the recovered journal differs")?
+    }
+    "a, b, c then 3 with 0 and $always collections in memory, journaled with and without forcing (identical journals), and across a lost worker recovered by a forced-collecting one"
+}
+
+// --- ownership/state-counter-aliases ---------------------------------------------------------------------
+
+/// `(1, 2, 1)`: two calls through one counter's aliases, one through another counter.
+fn counter_result() -> embed.HostValue { .Tuple([embed.HostValue.int(1), embed.HostValue.int(2), embed.HostValue.int(1)]) }
+
+fn state_discharged(p: embed.Program) -> str fails { Unmet } {
+    let s = p.signature("main") catch { e => fail Unmet { message: "signature of main: ${e.message()}" } }
+    expect(s.requirements.is_empty(), "main advertises ${joined(s.requirements)}")?
+    let value = p.call("main", []) catch { e => fail Unmet { message: "call: ${e.message()}" } }
+    expect(same_value(value, counter_result()), "main returned ${value.display()}")?
+    let started = done_value(run_in_memory(mut start_in_memory(p, "main", [], [], no_limits())?)?)?
+    expect(same_value(started, counter_result()), "started main returned ${started.display()}")?
+    let granted = try p.start("main", [], ["Heap"], no_limits())
+    expect(granted is .Err(.Host(_)), "granting Heap as a capability was not refused")?
+    "main advertises no requirement; call and start with no capabilities return (1, 2, 1); offering Heap as a capability is refused"
+}
+
+fn state_collected_journaled(i: ScenarioInput, p: journal.DurableProgram) -> str fails { Unmet } {
+    let checked = compiled(i)?
+    let always = collections_of(checked, true)?
+    expect(always > 3, "forced collection ran only $always times")?
+    let forcing = load_durable(i)?.collect_always()
+    let value = done_value(run_in_memory(mut start_in_memory(forcing.program(), "main", [], [], no_limits())?)?)?
+    expect(same_value(value, counter_result()), "collected main returned ${value.display()}")?
+    provide { journal.MemoryStore([]) } {
+        let r = start_run(forcing, "hc", "main", [], [])?
+        let want: journal.Status = .Finished(.Done(counter_result()))
+        expect(same_status(r.status(), want), "the journaled run gave ${show_status(r.status())}")?
+        // No local Counter operation is journaled.
+        let kinds = record_kinds()?
+        expect(kinds == ["header", "end"], "the journal holds ${joined(kinds)}")?
+        verify_run(p, [], want)?
+    }
+    "(1, 2, 1) with $always collections in memory, and journaled with no bindings (header and outcome only); verified"
+}

@@ -1,0 +1,246 @@
+/// The scenarios of durability/replay and durability/worker-loss (§10.1 to 10.4, §12.1).
+namespace conformance
+
+const PUBLISH_ENTRY: str = "publish_report"
+
+fn replay_bindings() -> Vec<journal.Binding> {
+    [
+        journal.Binding.new("Model", "model-v1", .Observation)
+        journal.Binding.new("Approval", "approval-v1", .Wait)
+        journal.Binding.new("Reports", "reports-v1", .Command)
+    ]
+}
+
+fn topic() -> Vec<embed.HostValue> { [embed.HostValue.string("cats")] }
+
+/// `Ok(Some("https://reports/1"))`.
+fn published() -> journal.Status { .Finished(.Done(embed.HostValue.ok(embed.HostValue.some(embed.HostValue.string("https://reports/1"))))) }
+
+fn replay_evidence(i: ScenarioInput) -> Option<str> needs { std.sys.Fs } fails { Unmet } {
+    let p = load_durable(i)?
+    let id = i.scenario.id.clone()
+    .Some(if id == "D1" { replay_d1(p)? } else if id == "D2" { replay_d2(p)? } else if id == "D3" { replay_d3(i, p)? } else if id == "D4" { replay_d4(i, p)? } else if id == "D5" { replay_d5(p)? } else if id == "command-in-doubt" { command_in_doubt(p)? } else { return .None })
+}
+
+fn start_replay(p: journal.DurableProgram, run: str) -> journal.DurableRun needs { journal.Store } fails { Unmet } { start_run(p, run, PUBLISH_ENTRY, topic(), replay_bindings())? }
+
+/// A finished run: its requests with their IDs and digests, without them, its end and its journal.
+struct Finished { lines: Vec<str>, requests: Vec<str>, ids: Vec<str>, end: journal.Status, records: Vec<Vec<u8>> }
+
+fn finish_run(mut r: journal.DurableRun) -> Finished needs { journal.Store } fails { Unmet } {
+    let d = drive_run(mut r)?
+    Finished {
+        lines: ["${o.correlation.show()} ${show_request(op_request(o))}" for o in d.ops]
+        requests: [show_request(op_request(o)) for o in d.ops]
+        ids: [o.correlation.op.show() for o in d.ops]
+        end: d.end.clone()
+        records: read_store()?
+    }
+}
+
+/// `entry(args...)` on the plain in-memory API: its requests and its value.
+fn answered_in_memory(p: embed.Program, entry: str, args: Vec<embed.HostValue>, capabilities: Vec<str>) -> (Vec<str>, embed.HostValue) fails { Unmet } {
+    let x = start_in_memory(p, entry, args, capabilities, no_limits())?
+    let now = run_in_memory(mut x)?
+    let asked: Vec<str> = []
+    loop {
+        match move now {
+            .Suspended(o) => {
+                expect(asked.len() < MAX_REQUESTS, "no end after $MAX_REQUESTS requests")?
+                asked.push(show_request(o.request))
+                now = answer_in_memory(mut x, o.token, provider_answer(o.request.effect, o.request.op)?)?
+            }
+            other => return (asked, done_value(move other)?)
+        }
+    }
+}
+
+fn replay_d1(p: journal.DurableProgram) -> str fails { Unmet } {
+    let a = provide { journal.MemoryStore([]) } { finish_run(mut start_replay(p, "d1")?)? }
+    let b = provide { journal.MemoryStore([]) } { finish_run(mut start_replay(p, "d1")?)? }
+    expect(a.lines == b.lines, "journaled runs asked differently: ${joined(a.lines)} vs ${joined(b.lines)}")?
+    expect(same_status(a.end, published()), "journaled result ${show_status(a.end)}, expected ${show_status(published())}")?
+    expect(same_status(a.end, b.end), "journaled results differ: ${show_status(a.end)} vs ${show_status(b.end)}")?
+    expect(a.records == b.records, "the two journals differ")?
+    let (plain, value) = answered_in_memory(p.program(), PUBLISH_ENTRY, topic(), ["Model", "Approval", "Reports"])?
+    expect(plain == a.requests, "in-memory requests ${joined(plain)}, journaled ${joined(a.requests)}")?
+    expect(same_status(.Finished(.Done(value.clone())), a.end), "in-memory result ${value.display()}, journaled ${show_status(a.end)}")?
+    "${plain.len()} requests, identical in memory and in two journals"
+}
+
+fn replay_d2(p: journal.DurableProgram) -> str fails { Unmet } {
+    provide { journal.MemoryStore([]) } {
+        let live = start_replay(p, "d2")?
+        let draft = waiting_on("start", live.status())?
+        expect(op_name(draft) == "Model.Draft", "first request ${op_name(draft)}")?
+        let _ = dispatch_run(mut live, draft)?
+        let approval = waiting_on("answer draft", answer_run(mut live, draft, provider_answer("Model", "Draft")?)?)?
+        expect(op_name(approval) == "Approval.Wait", "second request ${op_name(approval)}")?
+        lose_worker(move live)
+
+        let again = recover_run(p, replay_bindings())?
+        let found = waiting_on("recover", again.status())?
+        expect(op_name(found) == "Approval.Wait", "replay stopped at ${op_name(found)} (a second Model.Draft dispatch?)")?
+        expect(found.recovered, "the pending wait is not marked recovered")?
+        expect(found.correlation == approval.correlation, "op_id/input ${found.correlation.show()} after replay, ${approval.correlation.show()} before")?
+        expect(same_value(.Tuple(found.args.clone()), .Tuple(approval.args.clone())), "wait arguments changed: ${op_label(found)}")?
+        expect(found.delivery == journal.Delivery.NotStarted, "the wait recovered as ${show_delivery(found.delivery)}")?
+        let rest = drive_run(mut again)?
+        expect(same_status(rest.end, published()), "result after recovery ${show_status(rest.end)}")?
+        let drafts = rest.ops.count { o => o.effect == "Model" }
+        expect(drafts == 0, "the recovered run asked Model.Draft $drafts more times")?
+        "replay suspended at Approval.Wait ${found.correlation.op.show()} without re-dispatching Model.Draft"
+    }
+}
+
+fn show_delivery(d: journal.Delivery) -> str { match d { .NotStarted => "NotStarted", .MaybeDelivered(n) => "MaybeDelivered($n)" } }
+
+fn replay_d3(i: ScenarioInput, p: journal.DurableProgram) -> str needs { std.sys.Fs } fails { Unmet } {
+    let a = provide { journal.MemoryStore([]) } { finish_run(mut start_replay(p, "d3")?)? }
+    let b = provide { journal.MemoryStore([]) } { finish_run(mut start_replay(p, "d3")?)? }
+    expect(a.ids == ["d3/0/0", "d3/0/1", "d3/0/2"], "op_ids ${joined(a.ids)}")?
+    expect(a.ids == b.ids, "re-execution gave ${joined(a.ids)}, then ${joined(b.ids)}")?
+
+    // One source line, several requests: the loop body `Log.Ev(label)`.
+    let sibling = "durability/collection-independence"
+    let text = match i.pending_source(sibling) { .Ok(t) => t.clone(), .Err(e) => fail Unmet { message: e.clone() } }
+    let c = load_text(sibling, text)?
+    provide { journal.MemoryStore([]) } {
+        let loops = finish_run(mut start_logged(c, "d3c")?)?
+        expect(loops.ids == ["d3c/0/0", "d3c/0/1", "d3c/0/2"], "loop-line op_ids ${joined(loops.ids)}")?
+        verify_run(c, log_bindings(), loops.end)?
+        "${std.text.join(a.ids, ", ")} and loop line ${std.text.join(loops.ids, ", ")}"
+    }
+}
+
+fn replay_d4(i: ScenarioInput, p: journal.DurableProgram) -> str fails { Unmet } {
+    provide { journal.MemoryStore([]) } {
+        let live = start_replay(p, "d4")?
+        let draft = waiting_on("start", live.status())?
+        let approval = waiting_on("answer draft", answer_run(mut live, draft, provider_answer("Model", "Draft")?)?)?
+        lose_worker(move live)
+        let before = read_store()?
+
+        // A changed program.
+        let changed = load_text(i.program, i.source.replace("Some(url)", "Some(url)\n"))?
+        let other = try journal.DurableRun.recover(changed, replay_bindings())
+        match other {
+            .Err(.Version { field, .. }) => expect(field == "program source", "changed program refused on $field")?
+            .Err(e) => fail refused_by("changed program: unexpected refusal", e)
+            .Ok(r) => fail Unmet { message: "changed program replayed to ${show_status(r.status())}" }
+        }
+        expect(read_store()? == before, "the changed program appended to the journal")?
+
+        // A changed request argument: the recorded draft differs, so the input of the replayed
+        // `Approval.Wait(text)` is not the recorded one.
+        expect(before.len() > 2, "the journal has no draft answer")?
+        let recorded = std.text.from_utf8_lossy(before[2])
+        expect(recorded.contains("draft about cats"), "record 2 is not the draft answer")?
+        journal.MemoryControl.overwrite(2, std.bytes.of_str(recorded.replace("draft about cats", "draft about dogs")))
+        let tampered = read_store()?
+        let diverging = try journal.DurableRun.recover(p, replay_bindings())
+        match diverging {
+            .Err(.Divergence { recorded: was, replayed, .. }) => {
+                expect(was.contains(approval.correlation.input.show()), "divergence names $was, not the recorded wait")?
+                expect(replayed.contains("Approval.Wait"), "divergence replayed $replayed")?
+            }
+            .Err(e) => fail refused_by("changed argument: unexpected refusal", e)
+            .Ok(r) => fail Unmet { message: "changed argument replayed to ${show_status(r.status())}" }
+        }
+        expect(read_store()? == tampered, "the diverging replay appended to the journal")?
+        "changed source: version mismatch; changed Approval.Wait argument: divergence; nothing dispatched or appended"
+    }
+}
+
+fn model_error() -> embed.HostValue { embed.HostValue.err(embed.HostValue.error("ModelError", [embed.HostValue.string("x")])) }
+
+fn replay_d5(p: journal.DurableProgram) -> str fails { Unmet } {
+    let nested = embed.HostValue.ok(model_error())
+    let bytes = journal.encode_value(nested) catch { e => fail Unmet { message: "encode: ${e.message}" } }
+    let back = journal.decode_value(bytes) catch { e => fail Unmet { message: "decode: ${e.message}" } }
+    expect(same_value(back, nested), "round-trip gave ${back.display()}, expected ${nested.display()}")?
+    provide { journal.MemoryStore([]) } {
+        let live = start_replay(p, "d5")?
+        let draft = waiting_on("start", live.status())?
+        let end = answer_run(mut live, draft, model_error())?
+        expect(same_status(end, .Finished(.Done(model_error()))), "run ended ${show_status(end)}")?
+        lose_worker(move live)
+        let recovered = recover_run(p, replay_bindings())?.status()
+        expect(same_status(recovered, end), "recovered ${show_status(recovered)}")?
+        verify_run(p, replay_bindings(), end)?
+        "Ok(Err(ModelError(\"x\"))) round-trips; Err(ModelError(\"x\")) recovers and verifies"
+    }
+}
+
+fn command_in_doubt(p: journal.DurableProgram) -> str fails { Unmet } { "recovered Reports.Publish: ${doubted(p, "cmd-held", false)?}; ${doubted(p, "cmd-sent", true)?}" }
+
+/// The worker is lost before the outcome of `Reports.Publish` commits, after or before its dispatch.
+fn doubted(p: journal.DurableProgram, run: str, dispatched: bool) -> str fails { Unmet } {
+    provide { journal.MemoryStore([]) } {
+        let live = start_replay(p, run)?
+        let draft = waiting_on("start", live.status())?
+        let approval = waiting_on("answer draft", answer_run(mut live, draft, provider_answer("Model", "Draft")?)?)?
+        let publish = waiting_on("approve", answer_run(mut live, approval, .Bool(true))?)?
+        expect(op_name(publish) == "Reports.Publish", "third request ${op_name(publish)}")?
+        if dispatched { expect(dispatch_run(mut live, publish)? == 1, "first attempt")? }
+        lose_worker(move live)
+
+        let again = recover_run(p, replay_bindings())?
+        let found = waiting_on("recover", again.status())?
+        expect(found.correlation == publish.correlation, "recovered ${op_name(found)} under ${found.correlation.show()}, issued under ${publish.correlation.show()}")?
+        expect(found.recovered, "the pending command is not marked recovered")?
+        expect(found.binding.class == journal.OperationClass.Command, "class of ${found.binding.show()}")?
+        expect(!found.binding.class.redeliverable(), "a command is marked redeliverable")?
+        let expected: journal.Delivery = if dispatched { .MaybeDelivered(1) } else { .NotStarted }
+        expect(found.delivery == expected, "delivery ${show_delivery(found.delivery)}, expected ${show_delivery(expected)}")?
+        // The host asks the provider by op_id and delivers again under the same key.
+        let attempt = dispatch_run(mut again, found)?
+        expect(attempt == if dispatched { 2 } else { 1 }, "attempt $attempt")?
+        let end = answer_run(mut again, found, provider_answer("Reports", "Publish")?)?
+        expect(same_status(end, published()), "run ended ${show_status(end)}")?
+        // The lost worker's provider replies too, late.
+        expect_stale(mut again, found, provider_answer("Reports", "Publish")?)?
+        let answers = record_kinds()?.count { k => k == "answer ${found.correlation.op.show()}" }
+        expect(answers == 1, "$answers outcomes of ${found.correlation.op.show()} were committed")?
+        "${found.correlation.op.show()} ${show_delivery(expected)}"
+    }
+}
+
+// --- durability/worker-loss ----------------------------------------------------------------------------
+
+fn worker_loss_evidence(i: ScenarioInput) -> Option<str> fails { Unmet } {
+    let p = load_durable(i)?
+    let id = i.scenario.id.clone()
+    if id != "no-cleanup-on-loss" && id != "recover-completes" && id != "recover-cancels" { return .None }
+    provide { journal.MemoryStore([]) } {
+        let live = start_logged(p, "wl")?
+        let (used, before) = run_until(mut live, "use", true)?
+        expect(before == ["acq"], "requests before the loss ${joined(before)}")?
+        let committed = record_count()?
+        // Lost while the body is suspended in the scope. A request is committed before it is shown,
+        // so a release by the lost worker would be a record after this.
+        lose_worker(move live)
+        expect(record_count()? == committed, "the lost worker went on: ${record_count()?} records, $committed at the loss")?
+        let again = recover_run(p, log_bindings())?
+        let found = waiting_on("recover", again.status())?
+        expect(found.recovered && found.correlation == used.correlation, "recovered ${op_label(found)} ${found.correlation.show()}, lost at ${used.correlation.show()}")?
+        .Some(if id == "no-cleanup-on-loss" { "no release by the lost worker; Log.Ev(\"use\") ${used.correlation.op.show()} recovered" } else if id == "recover-completes" { recover_completes(mut again)? } else { recover_cancels(p, mut again, found)? })
+    }
+}
+
+fn recover_completes(mut again: journal.DurableRun) -> str needs { journal.Store } fails { Unmet } {
+    let d = drive_run(mut again)?
+    let after = [op_label(o) for o in d.ops]
+    expect(after == ["use", "rel"], "after recovery the run asked ${joined(after)}")?
+    expect(d.end is .Finished(.Done(_)), "the run ended ${show_status(d.end)}")?
+    "the recovering worker completed the run and released once"
+}
+
+fn recover_cancels(p: journal.DurableProgram, mut again: journal.DurableRun, used: journal.PendingOperation) -> str needs { journal.Store } fails { Unmet } {
+    let release = waiting_on("cancel", cancel_run(mut again, used)?)?
+    expect(op_label(release) == "rel", "cleanup after the cancel asked ${op_label(release)}")?
+    let end = answer_run(mut again, release, .Unit)?
+    expect(is_cancelled(end), "the run ended ${show_status(end)}")?
+    verify_run(p, log_bindings(), end)?
+    "recovered at Log.Ev(\"use\"), cancelled; Log.Ev(\"rel\") ${release.correlation.op.show()} once after the cancel; ended cancelled and verified"
+}

@@ -1,0 +1,167 @@
+/// The scenarios of concurrency/*: several requests at once with task identity, withdrawals and
+/// choices (§9.3, §9 rule 4, §9.5).
+namespace conformance
+
+fn task_evidence(i: ScenarioInput) -> Option<str> fails { Unmet } {
+    let p = load_durable(i)?
+    let key = "${i.program}#${i.scenario.id}"
+    .Some(if key == "concurrency/scheduling-order#fork-order" { fork_order(p)? } else if key == "concurrency/scheduling-order#any-answer-order" { any_answer_order(p)? } else if key == "concurrency/scheduling-order#journaled" { scheduling_journaled(p)? } else if key == "concurrency/fail-fast#runtime-cancel" { runtime_cancel(p)? } else if key == "concurrency/fail-fast#journaled" { fail_fast_journaled(p)? } else if key == "concurrency/selective-waiting#receive-wins" { selective_waiting(p, true)? } else if key == "concurrency/selective-waiting#timer-wins" { selective_waiting(p, false)? } else if key == "concurrency/selective-waiting#ready-together" { ready_together(p)? } else if key == "concurrency/selective-waiting#journaled" { selective_journaled(p)? } else { return .None })
+}
+
+/// `((), ())`.
+fn both_units() -> embed.HostValue { .Tuple([embed.HostValue.Unit, .Unit]) }
+fn boom() -> embed.HostValue { embed.HostValue.err(embed.HostValue.error("Boom", [])) }
+/// A constructor of the program's `type Next`.
+fn next_value(tag: str, move fields: Vec<embed.HostValue>) -> embed.HostValue { .Variant { family: .Named("Next"), tag: tag.clone(), fields: move fields } }
+fn received() -> embed.HostValue { next_value("Received", [embed.HostValue.string("hi")]) }
+
+fn fork_order(p: journal.DurableProgram) -> str fails { Unmet } {
+    let x = start_log_in_memory(p.program())?
+    let now = run_in_memory(mut x)?
+    expect(now is .Suspended(_), "the run ended with ${show_progress(now)}")?
+    let asked = x.outstanding()
+    expect(task_requests(asked) == ["0.0 a", "0.1 b"], "outstanding ${joined(task_requests(asked))}")?
+    expect(asked[0].token != asked[1].token, "the requests share a token")?
+    "Log.Ev(\"a\") from 0.0 and Log.Ev(\"b\") from 0.1 outstanding at once, distinct tokens"
+}
+
+fn any_answer_order(p: journal.DurableProgram) -> str fails { Unmet } {
+    for reverse in [false, true] {
+        let x = start_log_in_memory(p.program())?
+        let _ = run_in_memory(mut x)?
+        let tokens = [o.token for o in x.outstanding()]
+        expect(tokens.len() == 2, "${tokens.len()} outstanding requests")?
+        if reverse { tokens.reverse() }
+        for t in tokens { x.complete(t, .Unit) catch { e => fail Unmet { message: "answer: ${e.message()}" } } }
+        let v = done_value(run_in_memory(mut x)?)?
+        expect(same_value(v, both_units()), "reverse=$reverse: returned ${v.display()}")?
+    }
+    "answered in fork order and in reverse order: both ((), ())"
+}
+
+fn scheduling_journaled(p: journal.DurableProgram) -> str fails { Unmet } {
+    let forwards = provide { journal.MemoryStore([]) } { answered_in_order(p, false)? }
+    let backwards = provide { journal.MemoryStore([]) } { answered_in_order(p, true)? }
+    expect(forwards != backwards, "different answer orders gave the same journal")?
+    "so/0.0/0 and so/0.1/0 pending at once; ((), ()) in fork order and in reverse order across a lost worker (nothing appended on recovery); duplicates stale; both verify"
+}
+
+/// The journal of a run whose two requests are answered in this order. In `reverse` the worker is
+/// lost after the first answer.
+fn answered_in_order(p: journal.DurableProgram, reverse: bool) -> Vec<Vec<u8>> needs { journal.Store } fails { Unmet } {
+    let live = start_logged(p, "so")?
+    let ops = live.pending()
+    expect(task_ops(ops) == ["0.0/0 a", "0.1/0 b"], "pending ${joined(task_ops(ops))}")?
+    let first = ops[if reverse { 1 } else { 0 }].clone()
+    let second = ops[if reverse { 0 } else { 1 }].clone()
+    let _ = answer_run(mut live, first, .Unit)?
+    if reverse {
+        lose_worker(move live)
+        live = recover_run(p, log_bindings())?
+        let left = live.pending()
+        expect(task_ops(left) == ["0.0/0 a"], "recovered pending ${joined(task_ops(left))}")?
+        expect(left[0].recovered && left[0].correlation == second.correlation, "the pending operation was not recovered but asked again")?
+    }
+    expect_stale(mut live, first, .Unit)?
+    let end = answer_run(mut live, second, .Unit)?
+    expect(same_status(end, .Finished(.Done(both_units()))), "reverse=$reverse: ${show_status(end)}")?
+    verify_run(p, log_bindings(), end)?
+    read_store()?
+}
+
+fn runtime_cancel(p: journal.DurableProgram) -> str fails { Unmet } {
+    let x = start_log_in_memory(p.program())?
+    let end = run_in_memory(mut x)?
+    let withdrawn = x.take_withdrawn()
+    expect(task_requests(withdrawn) == ["0.0 b"], "withdrawn ${joined(task_requests(withdrawn))}")?
+    let v = done_value(move end)?
+    expect(same_value(v, boom()), "returned ${v.display()}")?
+    expect(refuses(mut x, withdrawn[0].token, .Unit), "answering the withdrawn request succeeded")?
+    "Log.Ev(\"b\") of 0.0 withdrawn by the runtime; main returned Err(Boom); the withdrawn token is refused"
+}
+
+fn fail_fast_journaled(p: journal.DurableProgram) -> str fails { Unmet } {
+    provide { journal.MemoryStore([]) } {
+        let live = start_logged(p, "ff")?
+        let end = live.status()
+        expect(same_status(end, .Finished(.Done(boom()))), "the run gave ${show_status(end)}")?
+        let withdrawn = live.take_withdrawn()
+        expect(task_ops(withdrawn) == ["0.0/0 b"], "withdrawn ${joined(task_ops(withdrawn))}")?
+        let kinds = record_kinds()?
+        expect(kinds == ["header", "request ff/0.0/0 Log.Ev", "withdraw ff/0.0/0", "end"], "the journal holds ${joined(kinds)}")?
+        expect_stale(mut live, withdrawn[0], .Unit)?
+        verify_run(p, log_bindings(), end)?
+        "ff/0.0/0 Log.Ev(\"b\") committed, then its withdrawal, then Err(Boom); a late answer is stale; verified"
+    }
+}
+
+/// `main` started with `Wait` and run to its choice: the receive's and the timer's token.
+struct Choice { x: embed.Execution, receive: embed.Token, timer: embed.Token }
+
+fn start_choice(p: embed.Program) -> Choice fails { Unmet } {
+    let x = start_in_memory(p, "main", [], ["Wait"], no_limits())?
+    let now = run_in_memory(mut x)?
+    expect(now is .Suspended(_), "the run ended with ${show_progress(now)}")?
+    let asked = x.outstanding()
+    expect(task_requests(asked) == ["0 Wait.Receive(\"inbox\")", "0 Wait.Sleep(5)"], "outstanding ${joined(task_requests(asked))}")?
+    Choice { x: move x, receive: asked[0].token, timer: asked[1].token }
+}
+
+fn expect_withdrawn(mut x: embed.Execution, token: embed.Token) fails { Unmet } {
+    let withdrawn = x.take_withdrawn()
+    expect(withdrawn.len() == 1 && withdrawn[0].token == token, "withdrawn ${joined(task_requests(withdrawn))}")?
+}
+
+fn selective_waiting(p: journal.DurableProgram, receive_wins: bool) -> str fails { Unmet } {
+    let c = start_choice(p.program())?
+    let win = if receive_wins { c.receive } else { c.timer }
+    let lose = if receive_wins { c.timer } else { c.receive }
+    let message = embed.HostValue.string("hi")
+    c.x.complete(win, if receive_wins { message.clone() } else { .Unit }) catch { e => fail Unmet { message: "answer: ${e.message()}" } }
+    expect_withdrawn(mut c.x, lose)?
+    expect(refuses(mut c.x, lose, if receive_wins { .Unit } else { message.clone() }), "the loser's answer was taken")?
+    let v = done_value(run_in_memory(mut c.x)?)?
+    expect(same_value(v, if receive_wins { received() } else { next_value("TimedOut", []) }), "returned ${v.display()}")?
+    if receive_wins {
+        "receive and timer outstanding from 0 in list order; the receive won with \"hi\"; the timer was withdrawn and its late answer refused"
+    } else {
+        "the timer won: TimedOut; the receive was withdrawn and refused, consuming nothing"
+    }
+}
+
+fn ready_together(p: journal.DurableProgram) -> str fails { Unmet } {
+    let c = start_choice(p.program())?
+    let answers: Vec<(embed.Token, embed.HostValue)> = [(c.timer, embed.HostValue.Unit), (c.receive, embed.HostValue.string("hi"))]
+    let delivered = c.x.complete_together(answers) catch { e => fail Unmet { message: "answer together: ${e.message()}" } }
+    expect(delivered == [c.receive], "delivered ${delivered.len()} answers, or not the receive's")?
+    expect_withdrawn(mut c.x, c.timer)?
+    expect(refuses(mut c.x, c.timer, .Unit), "the timer's answer was taken")?
+    let v = done_value(run_in_memory(mut c.x)?)?
+    expect(same_value(v, received()), "returned ${v.display()}")?
+    "timer and message delivered together: the receive (first in list order) won; the timer was withdrawn and refused"
+}
+
+fn selective_journaled(p: journal.DurableProgram) -> str fails { Unmet } {
+    let bindings: Vec<journal.Binding> = [journal.Binding.new("Wait", "wait-v1", .Wait)]
+    provide { journal.MemoryStore([]) } {
+        let first = start_run(p, "sw", "main", [], bindings)?
+        let asked = task_ops(first.pending())
+        expect(asked == ["0/0 inbox", "0/1 Sleep"], "pending ${joined(asked)}")?
+        lose_worker(move first)
+        let live = recover_run(p, bindings)?
+        let ops = live.pending()
+        expect(task_ops(ops) == asked && ops.all({ o => o.recovered }), "recovered ${joined(task_ops(ops))}")?
+        let committed = record_count()?
+        // The timer first.
+        let answers: Vec<(journal.Correlation, embed.HostValue)> = [(ops[1].correlation.clone(), embed.HostValue.Unit), (ops[0].correlation.clone(), embed.HostValue.string("hi"))]
+        let end = live.answer_together(answers) catch { e => fail refused_by("answer together", e) }
+        expect(same_status(end, .Finished(.Done(received()))), "the run gave ${show_status(end)}")?
+        let withdrawn = live.take_withdrawn()
+        expect(task_ops(withdrawn) == ["0/1 Sleep"], "withdrawn ${joined(task_ops(withdrawn))}")?
+        let kinds = record_kinds()?
+        expect(kinds[committed..kinds.len()] == ["together sw/0/1, sw/0/0 won by sw/0/0", "withdraw sw/0/1", "end"], "the journal holds ${joined(kinds)}")?
+        expect_stale(mut live, ops[1], .Unit)?
+        verify_run(p, bindings, end)?
+        "both leaves recovered after loss without appending; the batch (timer first) committed with the receive as winner, then the timer's withdrawal; Received(..); verified"
+    }
+}

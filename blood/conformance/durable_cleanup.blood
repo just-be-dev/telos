@@ -1,0 +1,167 @@
+/// The scenarios of cleanup/cancel-while-suspended, masked-release and release-failure, and of
+/// control/recursion-limit (§7.1, §9.1, §10 "Cancel", §2.5 "Budgets").
+namespace conformance
+
+fn cleanup_evidence(i: ScenarioInput) -> Option<str> fails { Unmet } {
+    let p = load_durable(i)?
+    let key = "${i.program}#${i.scenario.id}"
+    .Some(if key == "cleanup/cancel-while-suspended#release-after-cancel" { release_after_cancel(p)? } else if key == "cleanup/cancel-while-suspended#journaled" { cancel_journaled(p)? } else if key == "cleanup/masked-release#masked" { masked_release(p)? } else if key == "cleanup/release-failure#secondary-cause" { secondary_cause(p)? } else if key == "control/recursion-limit#limit-outcome" { limit_outcome(p)? } else if key == "control/recursion-limit#limit-releases" { limit_releases(move p)? } else { return .None })
+}
+
+fn start_log_in_memory(p: embed.Program) -> embed.Execution fails { Unmet } { start_in_memory(p, "main", [], ["Log"], no_limits())? }
+
+/// Answer `Log.Ev` with unit up to the request labelled `until`: that request, and the labels before it.
+fn log_until(mut x: embed.Execution, until: str) -> (embed.Outstanding, Vec<str>) fails { Unmet } {
+    let seen: Vec<str> = []
+    let now = run_in_memory(mut x)?
+    loop {
+        match move now {
+            .Suspended(o) => {
+                if ev(o.request) == until { return (move o, seen) }
+                seen.push(ev(o.request))
+                expect(seen.len() < MAX_REQUESTS, "no Log.Ev(\"$until\") after ${joined(seen)}")?
+                now = answer_in_memory(mut x, o.token, .Unit)?
+            }
+            other => fail Unmet { message: "no Log.Ev(\"$until\") after ${joined(seen)}: ${show_progress(other)}" }
+        }
+    }
+}
+
+fn release_after_cancel(p: journal.DurableProgram) -> str fails { Unmet } {
+    let x = start_log_in_memory(p.program())?
+    let (used, before) = log_until(mut x, "use")?
+    expect(before == ["acq"], "requests before use ${joined(before)}")?
+    let after = cancel_in_memory(mut x, used.token)?
+    let .Suspended(release) = after else { fail Unmet { message: "no request after the cancel: ${show_progress(after)}" } }
+    expect(ev(release.request) == "rel", "cleanup asked ${ev(release.request)}")?
+    expect(release.token != used.token, "the release reused the cancelled token")?
+    expect(refuses(mut x, used.token, .Unit), "resuming the cancelled token succeeded")?
+    let end = answer_in_memory(mut x, release.token, .Unit)?
+    expect(end is .Cancelled, "after the release: ${show_progress(end)}")?
+    let again = try x.begin_cancel(used.token)
+    expect(again is .Err(.Host(_)), "cancelling the cancelled token again succeeded")?
+    "acq, use, cancel, then Log.Ev(\"rel\") once under a new token; ended cancelled; resuming or re-cancelling the old token fails"
+}
+
+fn cancel_journaled(p: journal.DurableProgram) -> str fails { Unmet } {
+    provide { journal.MemoryStore([]) } {
+        let live = start_logged(p, "cs")?
+        let (used, before) = run_until(mut live, "use", false)?
+        expect(before == ["acq"], "requests before use ${joined(before)}")?
+        let committed = record_count()?
+        let release = waiting_on("cancel", cancel_run(mut live, used)?)?
+        expect(op_label(release) == "rel", "cleanup asked ${op_label(release)}")?
+        let kinds = record_kinds()?
+        expect(kinds[committed..kinds.len()] == ["cancel ${used.correlation.op.show()}", "request ${release.correlation.op.show()} Log.Ev"], "the cancel and the release committed ${joined(kinds)}")?
+        let _ = dispatch_run(mut live, release)?
+        // Lost while the release waits.
+        lose_worker(move live)
+        let again = recover_run(p, log_bindings())?
+        let found = waiting_on("recover", again.status())?
+        expect(found.recovered && found.correlation == release.correlation, "recovered ${op_label(found)} ${found.correlation.show()}, lost at ${release.correlation.show()}")?
+        expect(found.delivery is .MaybeDelivered(_), "the release recovered as ${show_delivery(found.delivery)}")?
+        let end = answer_run(mut again, found, .Unit)?
+        expect(is_cancelled(end), "the run ended ${show_status(end)}")?
+        verify_run(p, log_bindings(), end)?
+        "cancel committed, then Log.Ev(\"rel\") ${release.correlation.op.show()}; recovered after loss as maybe-delivered; ended cancelled and verified"
+    }
+}
+
+fn masked_release(p: journal.DurableProgram) -> str fails { Unmet } {
+    let x = start_log_in_memory(p.program())?
+    let (release, before) = log_until(mut x, "rel")?
+    expect(before == ["acq", "use"], "requests before the release ${joined(before)}")?
+    let after = cancel_in_memory(mut x, release.token)?
+    let .Suspended(still) = after else { fail Unmet { message: "the cancel did not wait for the release: ${show_progress(after)}" } }
+    expect(still.token == release.token, "the masked release request changed token")?
+    let end = answer_in_memory(mut x, release.token, .Unit)?
+    expect(end is .Cancelled, "after the release: ${show_progress(end)}")?
+
+    provide { journal.MemoryStore([]) } {
+        let live = start_logged(p, "mr")?
+        let (op, labels) = run_until(mut live, "rel", false)?
+        expect(labels == ["acq", "use"], "journaled requests before the release ${joined(labels)}")?
+        let left = waiting_on("cancel", cancel_run(mut live, op)?)?
+        expect(left.correlation == op.correlation, "the cancel moved on to ${op_label(left)}")?
+        let ended = answer_run(mut live, op, .Unit)?
+        expect(is_cancelled(ended), "journaled run ended ${show_status(ended)}")?
+        verify_run(p, log_bindings(), ended)?
+    }
+    "in memory and journaled: the cancel left Log.Ev(\"rel\") pending, the release ran once, then the run ended cancelled (verified)"
+}
+
+fn secondary_cause(p: journal.DurableProgram) -> str fails { Unmet } {
+    let x = start_log_in_memory(p.program())?
+    let first = run_in_memory(mut x)?
+    let .Suspended(acquire) = first else { fail Unmet { message: "expected Log.Ev(\"acq\"): ${show_progress(first)}" } }
+    expect(ev(acquire.request) == "acq", "first request ${ev(acquire.request)}")?
+    let primary = done_value(answer_in_memory(mut x, acquire.token, .Unit)?)?
+    expect(same_value(primary, embed.HostValue.err(embed.HostValue.error("First", []))), "primary outcome ${primary.display()}")?
+    let causes = x.secondary_causes()
+    let shown = std.text.join([c.display() for c in causes], ", ")
+    expect(causes.len() == 1 && same_value(causes[0], embed.HostValue.error("Second", [])), "secondary causes [$shown]")?
+    "primary ${primary.display()}; secondary causes [$shown]"
+}
+
+// --- control/recursion-limit -----------------------------------------------------------------------------
+
+/// A lowered frame limit, so the limit is reached quickly.
+fn low_frames() -> embed.Limits { embed.Limits { max_frames: 10000, max_scopes: 0, max_list_items: 0 } }
+
+/// The code of the defect `main` ends with under `limits`.
+fn limit_of(p: embed.Program, limits: embed.Limits) -> str fails { Unmet } {
+    let end = try started_to_end(p, limits)
+    match end {
+        .Ok(v) => fail Unmet { message: "main ended with $v, not with a limit" }
+        .Err(.Failed(d)) => d.code.clone()
+        .Err(.Host(d)) => fail Unmet { message: "main ended with a non-defect error: ${d.message}" }
+    }
+}
+
+fn started_to_end(p: embed.Program, limits: embed.Limits) -> str fails { embed.CallError } {
+    let x = p.start("main", [], [], limits)?
+    show_progress(go_in_memory(mut x)?)
+}
+
+fn limit_outcome(p: journal.DurableProgram) -> str fails { Unmet } {
+    let lowered = limit_of(p.program(), low_frames())?
+    expect(lowered == "frame-limit", "lowered limit ended with $lowered")?
+    let default = limit_of(p.program(), no_limits())?
+    expect(default == "frame-limit" || default == "heap-limit", "default limits ended with $default")?
+    "lowered frame limit: $lowered; default limits: $default"
+}
+
+/// `guarded` run on `x` to the defect that ends it: its code and the labels asked before.
+fn guarded_to_defect(mut x: embed.Execution) -> (str, Vec<str>) fails { Unmet } {
+    let seen: Vec<str> = []
+    loop {
+        let now = try go_in_memory(mut x)
+        match move now {
+            .Ok(.Suspended(o)) => {
+                seen.push(ev(o.request))
+                expect(seen.len() < 4, "requests ${joined(seen)}")?
+                x.complete(o.token, .Unit) catch { e => fail Unmet { message: "answer: ${e.message()}" } }
+            }
+            .Ok(other) => fail Unmet { message: "guarded ended with ${show_progress(other)} after ${joined(seen)}" }
+            .Err(.Failed(d)) => return (d.code.clone(), seen)
+            .Err(.Host(d)) => fail Unmet { message: "guarded ended with ${d.message} after ${joined(seen)}" }
+        }
+    }
+}
+
+fn limit_releases(move p: journal.DurableProgram) -> str fails { Unmet } {
+    let x = start_in_memory(p.program(), "guarded", [], ["Log"], low_frames())?
+    let (code, seen) = guarded_to_defect(mut x)?
+    expect(seen == ["acq", "rel"], "in-memory requests ${joined(seen)}")?
+    expect(code == "frame-limit", "in memory ended with $code")?
+    let low = p.with_limits(low_frames())
+    provide { journal.MemoryStore([]) } {
+        let live = start_run(low, "rl", "guarded", [], log_bindings())?
+        let d = drive_run(mut live)?
+        let labels = [op_label(o) for o in d.ops]
+        expect(labels == ["acq", "rel"], "journaled requests ${joined(labels)}")?
+        expect(d.end is .Finished(.Failed { code: c, .. }) && c == "frame-limit", "journaled run ended ${show_status(d.end)}")?
+        verify_run(low, log_bindings(), d.end)?
+        "in memory and journaled: Log.Ev(\"acq\"), Log.Ev(\"rel\") once, then ${show_status(d.end)} (verified)"
+    }
+}
