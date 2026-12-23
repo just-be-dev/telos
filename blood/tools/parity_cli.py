@@ -47,7 +47,8 @@ NEW = [(a.encode(), b.encode()) for a, b in (
 """, ""),
     ("""test   Find the test files in each PATH (default: the working directory) and run
        their suites (std/test). -k runs the cases with TEXT in `SUITE > CASE`.
-       --update rewrites a file's `// expect-error` comments to the errors it gives.
+       --update rewrites a file's `// expect-error` comments to the errors it gives,
+       and saves the snapshots it compares with.
 repl   Evaluate expressions and keep definitions, in the terminal. -e evaluates
        EXPR and --type shows its type, in the order given, and then it ends.
 """, ""),
