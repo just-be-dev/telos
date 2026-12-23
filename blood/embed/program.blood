@@ -148,9 +148,10 @@ fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limit
     let params = p.functions[i].params.len()
     if args.len() != params { fail host("$name expects $params argument(s), got ${args.len()}") }
     let m = p.machine.clone()
-    if limits.max_frames != 0 { m.limits.max_frames = limits.max_frames }
-    if limits.max_scopes != 0 { m.limits.max_scopes = limits.max_scopes }
-    if limits.max_list_items != 0 { m.limits.max_list_items = limits.max_list_items }
+    let default = if limits.exact { std.u64.MAX } else { 0 }
+    if limits.max_frames != default { m.limits.max_frames = limits.max_frames }
+    if limits.max_scopes != default { m.limits.max_scopes = limits.max_scopes }
+    if limits.max_list_items != default { m.limits.max_list_items = limits.max_list_items }
     let words: Vec<u64> = []
     for j in 0..params {
         let what = "argument ${p.functions[i].params[j].name.name} of $name"
