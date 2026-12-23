@@ -1,24 +1,52 @@
-/// What the commands that load a program share: read a file with its module graph (cli/load.blood)
-/// and check it.
+/// What the commands share: exit statuses, output, usage errors, and reading a file with its module
+/// graph (cli/load.blood) and checking it.
 namespace telos.front
 
-/// Rust's exit statuses (crates/telos-cli/src/exit.rs), and 3 for what the runtime does not support.
+// The exit statuses, as `telos help` lists them.
 pub const OK: u8 = 0
 pub const REJECTED: u8 = 1
 pub const INCOMPLETE: u8 = 2
-pub const UNPORTED: u8 = 3
+pub const ERR_VALUE: u8 = 3
+pub const DEFECT: u8 = 4
+pub const CANCELLED: u8 = 5
 pub const USAGE: u8 = 64
 pub const UNSUPPORTED: u8 = 69
 pub const INTERNAL: u8 = 70
+pub const CONFLICT: u8 = 73
 pub const IO: u8 = 74
 
-const USAGE_TEXT: str = """
-usage: telos check [--types] [--allow-incomplete] FILE...
-       telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
-       telos compile [--out PATH] FILE
-       telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
-Run `telos help` for more.
-"""
+/// What ends a command early: what it prints on standard error, and its status.
+pub struct Stop {
+    pub text: str
+    pub status: u8
+}
+
+/// A usage error: the first lines of the usage text follow it.
+pub fn usage(message: str) -> Stop {
+    let shown: Vec<str> = []
+    for line in USAGE_TEXT.trim().lines() { if shown.len() < 4 { shown.push(line.clone()) } }
+    Stop { text: "telos: $message\n${std.text.join(shown, "\n")}\nRun `telos help` for more.\n", status: USAGE }
+}
+
+/// The error `e` of standard input or output, which ends any command.
+pub fn broken(e: std.sys.IoError) -> Stop { Stop { text: "telos: ${telos.load.io_reason(e)}\n", status: IO } }
+
+/// Whether `e` says that the descriptor is closed. It then takes everything and holds nothing, as in
+/// Rust, whose runtime opens /dev/null in its place.
+pub fn is_closed(e: std.sys.IoError) -> bool { e.kind is .Other { code } && code == std.os.EBADF }
+
+/// Write to standard output.
+pub fn out(bytes: [u8]) needs { std.sys.Stdio } fails { Stop } {
+    let wrote = try std.sys.Stdio.write_out(bytes)
+    if wrote is .Err(e) { if !is_closed(e) { fail broken(e) } }
+}
+
+/// Write to standard error.
+pub fn err(text: str) needs { std.sys.Stdio } fails { Stop } {
+    if text.is_empty() { return }
+    let wrote = try std.sys.Stdio.write_err_bytes(text)
+    if wrote is .Err(e) { if !is_closed(e) { fail broken(e) } }
+}
 
 /// A source that was parsed and checked, whatever the verdict.
 pub struct Checked {
@@ -32,31 +60,6 @@ pub struct Checked {
     pub report: check.CheckReport
     /// How `render` prints the diagnostics.
     shown: Shown
-}
-
-pub enum Front {
-    /// Refused before checking: the lines Rust prints.
-    Refused(str)
-    Checked(Checked)
-}
-
-/// The name diagnostics use for `file` (`-` is standard input).
-pub fn display_name(file: str) -> str { if file == "-" { "<stdin>" } else { file.clone() } }
-
-/// The reason of a failed read or write, as Rust's `std::io::Error` prints it.
-pub fn reason(kind: std.sys.IoKind) -> str {
-    match kind {
-        .NotFound => "No such file or directory (os error 2)"
-        .Denied => "Permission denied (os error 13)"
-        .Exists => "File exists (os error 17)"
-        .NotDir => "Not a directory (os error 20)"
-        .IsDir => "Is a directory (os error 21)"
-        .Invalid => "Invalid argument (os error 22)"
-        .NotEmpty => "Directory not empty (os error 39)"
-        .BrokenPipe => "Broken pipe (os error 32)"
-        .Other { code } => "os error $code"
-        _ => "input/output error"
-    }
 }
 
 /// How a command prints diagnostics.
@@ -75,23 +78,29 @@ pub fn Shown.linked(s: Shown, l: modules.Linked, d: core.Diagnostic) -> str { ma
 
 pub fn Shown.unlinked(s: Shown, m: core.SourceMap, d: core.Diagnostic) -> str { match s { .Explained => m.explain(d), .AsRust => m.render(d) } }
 
-pub fn load(file: str) -> Front needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
-    let shown = Shown.chosen()
-    let name = display_name(file)
-    let loaded = try telos.load.load(file)
-    let graph: Option<telos.load.Graph> = .None
+pub enum Front {
+    /// Refused before checking: the diagnostics, and the line of the verdict, which a file that cannot
+    /// be read has not.
+    Refused { lines: str, verdict: str }
+    Checked(Checked)
+}
+
+pub fn load(file: str) -> Front needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } { front(file, try telos.load.load(file), Shown.chosen()) }
+
+/// `load` for a file whose text is read already.
+pub fn load_text(file: str, move text: str) -> Front needs { std.sys.Fs, std.sys.Env } { front(file, try telos.load.load_text(file, move text), Shown.chosen()) }
+
+fn front(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, shown: Shown) -> Front {
     match move loaded {
-        .Ok(g) => graph = .Some(move g)
-        .Err(e) => return .Refused("$name: error[read]: ${e.reason}\n")
-    }
-    match move graph {
-        .Some(.Linked(l)) => checked(move l, shown)
-        .Some(.Rejected(r)) => {
-            let lines: str = ""
-            for d in r.diagnostics { lines.push("${shown.unlinked(r.sources, d)}\n") }
-            .Refused("$lines${r.sources.entry_name()}: rejected\n")
+        .Ok(graph) => match move graph {
+            .Linked(l) => checked(move l, shown)
+            .Rejected(r) => {
+                let lines: str = ""
+                for d in r.diagnostics { lines.push("${shown.unlinked(r.sources, d)}\n") }
+                .Refused { lines: move lines, verdict: "${r.sources.entry_name()}: rejected\n" }
+            }
         }
-        .None => .Refused("")
+        .Err(e) => .Refused { lines: "${telos.load.display_name(file)}: error[read]: ${e.reason}\n", verdict: "" }
     }
 }
 
@@ -123,11 +132,18 @@ pub fn render(c: Checked) -> str {
     out
 }
 
-/// A usage error, as Rust's `cli::usage` prints it.
-pub fn usage(message: str) -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("telos: $message\n${USAGE_TEXT.trim()}")
-    USAGE
+/// Load `file` through the checker gate, for a command that does not run it: its warnings go to
+/// standard error. Unlike `run` and `compile`, no verdict follows the errors of a graph that does not link.
+pub fn verified(file: str) -> Checked needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Stop } {
+    match move load(file) {
+        .Refused { lines, .. } => fail Stop { text: lines.clone(), status: REJECTED }
+        .Checked(c) => {
+            err(render(c))?
+            if c.report.status != check.Status.Verified { fail Stop { text: "${c.name}: ${c.report.status.as_str()}\n", status: verdict(c.report.status) } }
+            move c
+        }
+    }
 }
 
-/// Write whole lines to standard error.
-pub fn eprint(text: str) needs { std.sys.Stdio } { if !text.is_empty() { std.sys.Stdio.eprintln(text[0..text.len() - 1]) } }
+/// The status of a command that needs a verified program.
+pub fn verdict(s: check.Status) -> u8 { match s { .Verified => OK, .Incomplete => INCOMPLETE, .Rejected => REJECTED } }

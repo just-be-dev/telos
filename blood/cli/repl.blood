@@ -28,7 +28,9 @@ const BUDGET: u64 = 1 << 18
 
 enum Input { Evaluate(str), ShowType(str) }
 
-fn options(args: Vec<str>) -> Vec<Input> fails { telos.compile.BadUsage } {
+struct BadUsage { message: str }
+
+fn options(args: Vec<str>) -> Vec<Input> fails { BadUsage } {
     let out: Vec<Input> = []
     let i: u64 = 0
     while i < args.len() {
@@ -43,11 +45,11 @@ fn options(args: Vec<str>) -> Vec<Input> fails { telos.compile.BadUsage } {
         let show = match flag {
             "-e" | "--eval" => false
             "-t" | "--type" => true
-            _ => fail telos.compile.BadUsage { message: if flag.starts_with("-") { "unknown flag `$flag` for repl" } else { "repl takes no FILE; write -e EXPR to evaluate an expression" } }
+            _ => fail BadUsage { message: if flag.starts_with("-") { "unknown flag `$flag` for repl" } else { "repl takes no FILE; write -e EXPR to evaluate an expression" } }
         }
         if text.is_none() {
             i += 1
-            if i >= args.len() { fail telos.compile.BadUsage { message: "$flag needs an EXPR" } }
+            if i >= args.len() { fail BadUsage { message: "$flag needs an EXPR" } }
             text = .Some(args[i].clone())
         }
         let expr = text ?? ""

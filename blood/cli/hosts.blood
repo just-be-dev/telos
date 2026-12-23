@@ -11,15 +11,15 @@ pub struct Named {
 const EXPECTED: str = "--host needs NAME=EFFECT,EFFECT,..."
 
 /// The value of one `--host`. `NAME=` is a host that provides nothing.
-pub fn parse(value: str, already: Vec<Named>) -> Named fails { telos.compile.BadUsage } {
+pub fn parse(value: str, already: Vec<Named>) -> Named fails { telos.front.Stop } {
     let at = value.find("=") ?? 0
-    if at == 0 { fail telos.compile.BadUsage { message: "$EXPECTED, got `$value`" } }
+    if at == 0 { fail telos.front.usage("$EXPECTED, got `$value`") }
     let name = value[0..at]
-    for h in already { if h.name == name { fail telos.compile.BadUsage { message: "--host $name is given twice; list its effects in one" } } }
+    for h in already { if h.name == name { fail telos.front.usage("--host $name is given twice; list its effects in one") } }
     let effects: Vec<str> = []
     let listed: str = value[at + 1..value.len()].clone()
     if !listed.is_empty() { for e in listed.split(",") {
-        if e.trim().is_empty() { fail telos.compile.BadUsage { message: "$EXPECTED, got `$value`" } }
+        if e.trim().is_empty() { fail telos.front.usage("$EXPECTED, got `$value`") }
         effects.push(e.trim().clone())
     } }
     Named { name: name.clone(), effects }
@@ -64,7 +64,7 @@ struct Resolved {
     notes: Vec<str>
 }
 
-fn resolve(declared: Vec<str>, named: Vec<Named>) -> Resolved fails { telos.compile.BadUsage } {
+fn resolve(declared: Vec<str>, named: Vec<Named>) -> Resolved fails { telos.front.Stop } {
     let out = Resolved { hosts: [], notes: [] }
     for h in named {
         let effects: Vec<str> = []
@@ -72,7 +72,7 @@ fn resolve(declared: Vec<str>, named: Vec<Named>) -> Resolved fails { telos.comp
             match find(declared, e) {
                 .Effect(linked) => effects.push(linked.clone())
                 .Undeclared => out.notes.push("host ${h.name} provides $e, which this program does not declare")
-                .Unclear(why) => fail telos.compile.BadUsage { message: "--host ${h.name}: $why" }
+                .Unclear(why) => fail telos.front.usage("--host ${h.name}: $why")
             }
         }
         out.hosts.push(contract.Host { name: h.name.clone(), effects })
@@ -109,7 +109,7 @@ struct Answer {
 
 /// Place the entries of the verified program `c`. As for `telos bind`, a function no host can call is
 /// skipped with a note, and refused when `asked` names it.
-fn answer(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> Answer fails { telos.compile.BadUsage, contract.ContractError } {
+fn answer(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> Answer fails { telos.front.Stop, contract.ContractError } {
     let resolved = resolve(contract.grantable(c.report), named)?
     let shown: Vec<contract.Placement> = []
     let err: str = ""
@@ -132,19 +132,13 @@ fn answer(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> Answer 
 
 /// `telos inspect` with hosts, once the program is verified. The status is 1 when an entry fits no
 /// host, so that a check in CI can go by it.
-pub fn run(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+pub fn run(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> u8 needs { std.sys.Stdio } fails { telos.front.Stop } {
     let a = answer(c, asked, named) catch {
-        telos.compile.BadUsage { message } => return telos.front.usage(message)
-        contract.ContractError.UnknownEntry(name) => {
-            telos.front.eprint("${c.name}: error[host-call]: no function $name in the entry module\n")
-            return telos.front.USAGE
-        }
-        contract.ContractError.NotVerified(s) => {
-            telos.front.eprint("${c.name}: ${s.as_str()}\n")
-            return telos.front.REJECTED
-        }
+        telos.front.Stop { text, status } => fail telos.front.Stop { text: text.clone(), status }
+        contract.ContractError.UnknownEntry(name) => fail telos.inspect.refusal(c.name, contract.ContractError.UnknownEntry(name.clone()))
+        contract.ContractError.NotVerified(s) => fail telos.inspect.refusal(c.name, contract.ContractError.NotVerified(s))
     }
-    telos.front.eprint(a.err)
-    std.sys.Stdio.write_out(a.out)?
+    telos.front.err(a.err)?
+    telos.front.out(a.out)?
     a.status
 }

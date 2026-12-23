@@ -1,4 +1,4 @@
-/// `telos.fmt.main [--check | --write] FILE...`: format sources (port of `telos fmt`,
+/// `telos fmt [--check | --write] FILE...`: format sources (port of `telos fmt`,
 /// crates/telos-cli/src/{cli,format}.rs). FILE may be `-`, standard input, except with `--write`.
 ///
 /// Without a flag it prints one formatted FILE. `--check` names the files that need formatting and exits 1.
@@ -18,75 +18,25 @@ struct Options {
     files: Vec<str>
 }
 
-struct BadUsage { message: str }
-
-fn options(args: Vec<str>) -> Options fails { BadUsage } {
+fn options(args: [str]) -> Options fails { telos.front.Stop } {
     let o = Options { mode: .Print, files: [] }
     let flags = true
     let stdin: u64 = 0
     for a in args {
         if flags && a == "--" { flags = false } else if flags && (a == "--check" || a == "--write") {
             let next: Mode = if a == "--check" { .Check } else { .Write }
-            if o.mode != Mode.Print && o.mode != next { fail BadUsage { message: "--check and --write do not go together" } }
+            if o.mode != Mode.Print && o.mode != next { fail telos.front.usage("--check and --write do not go together") }
             o.mode = next
-        } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail BadUsage { message: "unknown flag `$a` for fmt" } } else {
+        } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for fmt") } else {
             if a == telos.load.STDIN { stdin += 1 }
             o.files.push(a.clone())
         }
     }
-    if o.files.is_empty() { fail BadUsage { message: "fmt needs at least one FILE" } }
-    if o.mode == Mode.Print && o.files.len() != 1 { fail BadUsage { message: "fmt prints one FILE; use --check or --write for multiple files" } }
-    if o.mode == Mode.Write && stdin > 0 { fail BadUsage { message: "fmt --write cannot write standard input" } }
-    if stdin > 1 { fail BadUsage { message: "standard input (-) can be read only once" } }
+    if o.files.is_empty() { fail telos.front.usage("fmt needs at least one FILE") }
+    if o.mode == Mode.Print && o.files.len() != 1 { fail telos.front.usage("fmt prints one FILE; use --check or --write for multiple files") }
+    if o.mode == Mode.Write && stdin > 0 { fail telos.front.usage("fmt --write cannot write standard input") }
+    if stdin > 1 { fail telos.front.usage("standard input (-) can be read only once") }
     o
-}
-
-/// `arg` as Rust's `Debug` shows a string that is not UTF-8.
-fn quoted(arg: [u8]) -> str {
-    let out = std.text.Builder.new()
-    out.push_str("\"")
-    let i: u64 = 0
-    while i < arg.len() {
-        let width = (try std.bytes.utf8_step(arg, i)).ok() ?? 0
-        if width == 0 {
-            out.push_str("\\x")
-            out.push_hex(arg[i].to_u64(), 2, .Upper)
-            i += 1
-            continue
-        }
-        let c = (try std.bytes.to_str(arg[i..i + width])).ok() ?? ""
-        match c {
-            "\\" => out.push_str("\\\\")
-            "\"" => out.push_str("\\\"")
-            "\n" => out.push_str("\\n")
-            "\r" => out.push_str("\\r")
-            "\t" => out.push_str("\\t")
-            _ => out.push_str(c)
-        }
-        i += width
-    }
-    out.push_str("\"")
-    out.finish()
-}
-
-/// What ends the command early: what is printed, and the status.
-struct Stop {
-    text: str
-    status: u8
-}
-
-/// Write to standard output, or to standard error. A closed descriptor takes everything, as in Rust.
-fn put(text: str, err: bool) needs { std.sys.Stdio } fails { Stop } {
-    let wrote = try { if err { std.sys.Stdio.write_err_bytes(text)? } else { std.sys.Stdio.write_out(text)? } }
-    if wrote is .Err(e) {
-        if e.kind is .Other { code } { if code == std.os.EBADF { return } }
-        fail stop(e)
-    }
-}
-
-fn stop(e: std.sys.IoError) -> Stop {
-    let reason = if e.kind is .BrokenPipe { telos.front.reason(e.kind) } else { telos.load.io_reason(e) }
-    Stop { text: "telos: $reason\n", status: telos.front.IO }
 }
 
 struct Change {
@@ -106,7 +56,7 @@ fn read(file: str) -> core.Source needs { std.sys.Fs, std.sys.Stdio } fails { te
 }
 
 /// Every FILE in turn, then the changes. The status.
-fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
     let changes: Vec<Change> = []
     let status = telos.front.OK
     for file in o.files {
@@ -114,7 +64,7 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
         match (try read(file)) {
             .Ok(s) => source = .Some(move s)
             .Err(e) => {
-                put("${telos.load.display_name(file)}: error[read]: ${e.reason}\n", true)?
+                telos.front.err("${telos.load.display_name(file)}: error[read]: ${e.reason}\n")?
                 status = telos.front.REJECTED
                 continue
             }
@@ -123,18 +73,18 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
         let done = try fmt.format(original)
         match move done {
             .Ok(formatted) => {
-                if o.mode == Mode.Print { put(formatted.text, false)? } else if original.text != formatted.text {
+                if o.mode == Mode.Print { telos.front.out(formatted.text)? } else if original.text != formatted.text {
                     if o.mode == Mode.Check {
-                        put("${original.name}: needs formatting\n", true)?
+                        telos.front.err("${original.name}: needs formatting\n")?
                         status = telos.front.REJECTED
                     } else { changes.push(Change { file: file.clone(), original: original.text.clone(), formatted: formatted.text.clone() }) }
                 }
             }
             .Err(.Syntax(d)) => {
-                put("${d.render(original)}\n", true)?
+                telos.front.err("${d.render(original)}\n")?
                 status = telos.front.REJECTED
             }
-            .Err(.Internal(reason)) => fail Stop { text: "${original.name}: error[formatter]: $reason\n", status: telos.front.INTERNAL }
+            .Err(.Internal(reason)) => fail telos.front.Stop { text: "${original.name}: error[formatter]: $reason\n", status: telos.front.INTERNAL }
         }
     }
     if status == telos.front.OK { for c in changes { write(c)? } }
@@ -143,18 +93,18 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
 
 /// Replace the file, or what a symbolic link names, at once: a failed write leaves the source as it was. Its
 /// permissions are kept.
-fn write(c: Change) needs { std.sys.Fs } fails { Stop } {
+fn write(c: Change) needs { std.sys.Fs } fails { telos.front.Stop } {
     // Don't overwrite a newer edit made while the formatter ran.
     let now = try telos.load.read_file(c.file)
-    if now is .Err(e) { fail Stop { text: "telos: ${e.reason}\n", status: telos.front.IO } }
+    if now is .Err(e) { fail telos.front.Stop { text: "telos: ${e.reason}\n", status: telos.front.IO } }
     if now is .Ok(text) {
         if text == c.formatted { return }
-        if text != c.original { fail Stop { text: "${c.file}: error[write]: file changed during formatting\n", status: telos.front.IO } }
+        if text != c.original { fail telos.front.Stop { text: "${c.file}: error[write]: file changed during formatting\n", status: telos.front.IO } }
     }
     match (try replace(c.file, c.formatted)) {
         .Ok(true) => {}
-        .Ok(false) => fail Stop { text: "telos: source is read-only\n", status: telos.front.IO }
-        .Err(e) => fail stop(e)
+        .Ok(false) => fail telos.front.Stop { text: "telos: source is read-only\n", status: telos.front.IO }
+        .Err(e) => fail telos.front.broken(e)
     }
 }
 
@@ -167,29 +117,4 @@ fn replace(file: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.Io
     true
 }
 
-/// `telos.front.usage`, with another status when it cannot be printed.
-fn usage(message: str) -> u8 needs { std.sys.Stdio } { if (try put("telos: $message\n${telos.front.USAGE_TEXT.trim()}\n", true)) is .Err(_) { telos.front.IO } else { telos.front.USAGE } }
-
-fn command() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
-    for arg in std.os.args_bytes() {
-        if !std.bytes.is_valid_utf8(arg) { return usage("argument ${quoted(arg)} is not valid UTF-8") }
-    }
-    let parsed = try options(std.os.args())
-    if parsed is .Err(e) { return usage(e.message) }
-    let .Ok(o) = parsed else { return telos.front.USAGE }
-    match (try run(o)) {
-        .Ok(status) => status
-        .Err(s) => {
-            telos.front.eprint(s.text)
-            s.status
-        }
-    }
-}
-
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.os.Errno } {
-    // A closed pipe is a failed write with a message and a status, as in Rust, instead of ending the process.
-    let guard = std.sys.ignore_sigpipe_scoped()?
-    let status = command()
-    std.sys.SigpipeGuard.restore(move guard)
-    status
-}
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } { run(options(args)?)? }

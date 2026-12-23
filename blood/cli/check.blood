@@ -1,5 +1,5 @@
-/// `telos check [--types] [--allow-incomplete] [--watch] FILE...` over the Blood port of the parser, the module
-/// linker and the checker (port of telos-cli/src/check.rs and the `check` part of cli.rs).
+/// `telos check [--types] [--allow-incomplete] [--watch] FILE...`: check programs without running them (port of
+/// crates/telos-cli/src/check.rs). Diagnostics and verdicts go to standard output.
 namespace telos.check
 
 struct Options {
@@ -9,82 +9,67 @@ struct Options {
     files: Vec<str>
 }
 
-/// What one file came to. A syntax or read error counts as rejected.
-@derive(Copy, Eq)
-enum Outcome { Verified, Incomplete, Rejected }
-
-struct Usage {
-    message: str
-}
-
 /// Flags may come anywhere; `--` ends them.
-fn parse(args: Vec<str>) -> Options fails { Usage } {
+fn options(args: [str]) -> Options fails { telos.front.Stop } {
     let o = Options { files: [] }
     let flags = true
     let stdins: u64 = 0
     for a in args {
-        if flags && a == "--" { flags = false } else if flags && a == "--types" { o.types = true } else if flags && a == "--allow-incomplete" { o.allow_incomplete = true } else if flags && a == "--watch" { o.watch = true } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail Usage { message: "unknown flag `$a` for check" } } else {
+        if flags && a == "--" { flags = false } else if flags && a == "--types" { o.types = true } else if flags && a == "--allow-incomplete" { o.allow_incomplete = true } else if flags && a == "--watch" { o.watch = true } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for check") } else {
             if a == telos.load.STDIN { stdins += 1 }
             o.files.push(a.clone())
         }
     }
-    if o.files.is_empty() { fail Usage { message: "check needs at least one FILE" } }
-    if o.watch && stdins > 0 { fail Usage { message: telos.watch.NO_STDIN.clone() } }
-    if stdins > 1 { fail Usage { message: "standard input (-) can be read only once" } }
+    if o.files.is_empty() { fail telos.front.usage("check needs at least one FILE") }
+    if o.watch && stdins > 0 { fail telos.front.usage(telos.watch.NO_STDIN) }
+    if stdins > 1 { fail telos.front.usage("standard input (-) can be read only once") }
     o
 }
 
-fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+/// What one file came to, and the lines to print. A syntax or read error counts as rejected.
+fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> check.Status needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let shown = telos.front.Shown.chosen()
     let loaded = try telos.load.load_noting(file, mut files)
-    let graph: Option<telos.load.Graph> = .None
     match move loaded {
-        .Ok(g) => graph = .Some(move g)
+        .Ok(graph) => match move graph {
+            .Linked(l) => report(move l, types, shown, mut out)
+            .Rejected(r) => {
+                for d in r.diagnostics { out.push("${shown.unlinked(r.sources, d)}\n") }
+                out.push("${r.sources.entry_name()}: rejected\n")
+                .Rejected
+            }
+        }
         .Err(e) => {
             out.push("${telos.load.display_name(file)}: error[read]: ${e.reason}\n")
-            return .Rejected
-        }
-    }
-    match move graph {
-        .Some(.Linked(l)) => report(move l, types, shown, mut out)
-        .Some(.Rejected(r)) => {
-            for d in r.diagnostics { out.push("${shown.unlinked(r.sources, d)}\n") }
-            out.push("${r.sources.entry_name()}: rejected\n")
             .Rejected
         }
-        .None => .Rejected
     }
 }
 
-fn report(move moved: modules.Linked, types: bool, shown: telos.front.Shown, mut out: str) -> Outcome {
+fn report(move moved: modules.Linked, types: bool, shown: telos.front.Shown, mut out: str) -> check.Status {
     let linked = move moved
     let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
     let report = check.verify(program).report.clone()
     for d in report.diagnostics { out.push("${shown.linked(linked, d)}\n") }
     if types { for t in report.types { out.push("  ${linked.source_names(t.name, .None)}: ${linked.source_names(t.ty, .None)}\n") } }
     out.push("${linked.sources.entry_name()}: ${report.status.as_str()}\n")
-    match report.status { .Verified => .Verified, .Incomplete => .Incomplete, .Rejected => .Rejected }
+    report.status
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    let parsed = try parse(std.os.args())
-    if parsed is .Err(e) {
-        std.sys.Stdio.eprintln("telos: ${e.message}\nusage: telos check [--types] [--allow-incomplete] [--watch] FILE...")
-        return 64
-    }
-    let .Ok(options) = parsed else { return 64 }
-    if options.watch { telos.watch.check(options.files, options.types)? }
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    let o = options(args)?
+    if o.watch { telos.watch.check(o.files, o.types) catch { e => fail telos.front.broken(e) } }
     let rejected = false
     let incomplete = false
-    for file in options.files {
+    for file in o.files {
         let out: str = ""
         let files = watch.Files.new()
-        match check_file(file, options.types, mut out, mut files) {
+        match check_file(file, o.types, mut out, mut files) {
             .Verified => {}
             .Incomplete => incomplete = true
             .Rejected => rejected = true
         }
-        std.sys.Stdio.write_out(out)?
+        telos.front.out(out)?
     }
-    if rejected { 1 } else if incomplete && !options.allow_incomplete { 2 } else { 0 }
+    if rejected { telos.front.REJECTED } else if incomplete && !o.allow_incomplete { telos.front.INCOMPLETE } else { telos.front.OK }
 }

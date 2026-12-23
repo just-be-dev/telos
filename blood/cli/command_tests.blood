@@ -1,0 +1,160 @@
+/// Whole command lines, in memory (from the tests of telos-cli's cli.rs, and what differences/cli.md lists).
+/// tools/parity_cli.py compares the binary with Rust's.
+namespace telos
+
+fn argv(args: Vec<str>) -> Vec<std.bytes.Bytes> { [std.bytes.Bytes.from_vec(std.bytes.of_str(a)) for a in args] }
+
+/// Write a file, with the folders it is in.
+pub fn put(name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder: str = name[0..name.rfind("/") ?? 0].clone()
+    if !folder.is_empty() { std.sys.Fs.make_dir_all(folder)? }
+    std.sys.Fs.write(name, std.bytes.of_str(text))?
+}
+
+struct Played { status: u8, out: str, err: str }
+
+/// `telos ARGS` over `files` (name and text) with `input` on standard input.
+fn play(files: Vec<(str, str)>, args: Vec<str>, input: str) -> Played needs { std.os.Libc } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+        for f in files { let _ = try put(f.0, f.1) }
+        std.sys.Stdio.CaptureControl.feed_text(input)
+        let status = run(argv(args))
+        Played { status, out: std.sys.Stdio.CaptureControl.stdout_text() ?? "", err: std.sys.Stdio.CaptureControl.stderr_text() ?? "" }
+    }
+}
+
+test "usage errors" {
+    provide { std.os.Libc } {
+        let stdin = "standard input (-) can be read only once"
+        let cases: Vec<(Vec<str>, str)> = [([], "no command"), (["build"], "unknown command `build`"), (["check"], "check needs at least one FILE"), (["check", "--fast", "a"], "unknown flag `--fast` for check"), (["check", "-", "-"], stdin.clone())
+            (["run"], "run needs a FILE"), (["run", "--entry"], "--entry needs a NAME"), (["run", "--entry=", "a"], "--entry needs a NAME"), (["run", "--grant"], "--grant needs an EFFECT"), (["run", "--grant=", "a"], "--grant needs an EFFECT")
+            (["run", "--grant", "A", "-"], "standard input (-) cannot be both the script and the host's answers"), (["run", "-x", "a"], "unknown flag `-x` for run"), (["run", "--entry", "", "a"], "--entry needs a NAME")
+            (["compile"], "compile needs a FILE"), (["compile", "a", "b"], "compile takes one FILE"), (["compile", "--out"], "--out needs a PATH"), (["compile", "--out=", "a"], "--out needs a PATH"), (["compile", "--fast", "a"], "unknown flag `--fast` for compile")
+            (["compile", "-"], "compile reads standard input only with --out"), (["compile", "a.telosc"], "compile would overwrite FILE; name another --out"), (["inspect"], "inspect needs a FILE"), (["inspect", "--entry"], "--entry needs a NAME")
+            (["inspect", "a", "b"], "inspect takes one FILE"), (["inspect", "-q"], "unknown flag `-q` for inspect"), (["fmt"], "fmt needs at least one FILE"), (["fmt", "--check", "--write", "a"], "--check and --write do not go together")
+            (["fmt", "a", "b"], "fmt prints one FILE; use --check or --write for multiple files"), (["fmt", "--write", "-"], "fmt --write cannot write standard input"), (["fmt", "--check", "-", "-"], stdin), (["bind"], "bind needs --target TARGET (telos bind --list-targets)")]
+        for c in cases {
+            let r = play([("a.telosc", "")], c.0, "")
+            assert r.status == 64 && r.out == ""
+            assert r.err == "telos: ${c.1}\nusage: telos check [--types] [--allow-incomplete] [--watch] FILE...\n       telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]\n       telos compile [--standalone] [--out PATH] FILE\n       telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE\nRun `telos help` for more.\n"
+        }
+    }
+}
+
+test "help and the version" {
+    provide { std.os.Libc } {
+        let help = play([], ["help"], "")
+        assert help.status == 0 && help.err == "" && help.out.starts_with("usage: telos check") && help.out.ends_with("(compile: the artifact)\n")
+        assert play([], ["--version", "x"], "").out == "telos 0.0.0 (std ${modules.STD_VERSION})\n"
+    }
+}
+
+test "an argument that is not UTF-8 is shown" {
+    provide { std.os.Libc } {
+        assert quoted("a'\"\\\n\t\0\u{1b}é") == "\"a\\'\\\"\\\\\\n\\t\\0\\u{1b}é\""
+        provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+            assert run([std.bytes.Bytes.from_vec([0x61, 0xFF])]) == 64
+            assert (std.sys.Stdio.CaptureControl.stderr_text() ?? "").starts_with("telos: argument \"a\\xFF\" is not valid UTF-8\n")
+        }
+    }
+}
+
+const PURE: str = "error NotFound(key: String)\nfn main() -> Int { 42 }\nfn add(a: Int, b: Int) -> Int { a + b }\nfn find(k: String) -> Result<Int, NotFound> { k == \"a\" ? Ok(1) ?? Err(NotFound(k)) }\nfn deep(n: Int) -> Int { 1 + deep(n + 1) }\n"
+
+fn pure(args: Vec<str>) -> Played needs { std.os.Libc } { play([("p.telos", PURE)], args, "") }
+
+test "a pure entry returns, fails, or is called wrongly" {
+    provide { std.os.Libc } {
+        assert pure(["run", "p.telos"]).out == "42\n"
+        assert pure(["run", "--entry=add", "p.telos", "123456789012345678901234567890", "-1"]).out == "123456789012345678901234567889\n"
+        let failed = pure(["run", "--entry", "find", "p.telos", "\"b\""])
+        assert failed.status == 3 && failed.out == "Err(NotFound(\"b\"))\n" && failed.err == ""
+        let deep = pure(["run", "--entry", "deep", "p.telos", "0"])
+        assert deep.status == 4 && deep.err.starts_with("p.telos: error[frame-limit]: ")
+        let wrong = pure(["run", "--entry", "add", "p.telos", "1", "\"x\""])
+        assert wrong.status == 64 && wrong.err == "p.telos: error[host-call]: Expected Int for argument b of add, got \"x\"\n"
+        assert pure(["run", "--entry", "nope", "p.telos"]).err == "p.telos: error[host-call]: No function named nope\n"
+        assert pure(["run", "q.telos"]).err == "q.telos: error[read]: No such file or directory (os error 2)\n"
+    }
+}
+
+const HOST: str = "effect Console = | Read(prompt: String) -> Int | Show(text: String) -> Unit\nfn main() -> Int requires Console {\n    let n = Console.Read(\"n\")\n    Console.Show(\"{n}\")\n    n\n}\nfn held() -> Int requires Console { bracket(fn { 1 }, fn(_) { Console.Show(\"bye\") }, fn(_) { Console.Read(\"n\") }) }\n"
+
+fn host(args: Vec<str>, input: str) -> Played needs { std.os.Libc } { play([("h.telos", HOST)], args, input) }
+
+test "requests are answered line by line until the input ends" {
+    provide { std.os.Libc } {
+        let r = host(["run", "--grant", "Console", "h.telos"], "\"x\"\nnope\n4\r\n()")
+        assert r.status == 0 && r.out == "? Console.Read(\"n\")\n? Console.Read(\"n\")\n? Console.Read(\"n\")\n? Console.Show(\"4\")\n4\n"
+        assert r.err == "telos: answer refused: Expected Int for answer to Console.Read, got \"x\"\ntelos: answer refused: answer `nope`: `nope` is not a literal; write a String in double quotes, e.g. '\"nope\"'\n"
+        let ended = host(["run", "--grant=Console", "h.telos"], "4\n")
+        assert ended.status == 5 && ended.err == "h.telos: cancelled: standard input ended while a request was pending\n"
+        assert host(["run", "h.telos"], "").err == "h.telos: error[host-call]: main requires Console, which the host does not provide\n"
+    }
+}
+
+// Rust ends the run with status 74 (differences/cli.md).
+test "an answer that is not UTF-8 is refused like any other" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("h.telos", HOST)?
+        std.sys.Stdio.CaptureControl.feed([0xFF, '\n', '4', '\n', '(', ')'])
+        assert run(argv(["run", "--grant=Console", "h.telos"])) == 0
+        assert std.sys.Stdio.CaptureControl.stderr_text()? == "telos: answer refused: it is not valid UTF-8\n"
+        assert std.sys.Stdio.CaptureControl.stdout_text()?.ends_with("\n4\n")
+    }
+}
+
+const LIB: str = "pub type Shape = | Circle(Float) | Dot\npub error Lost(where: String)\npub effect Net = Get(String) -> Shape | Try(Shape) -> Result<Int, Lost>\n"
+const USER: str = "import geo/shape\nimport geo/shape.{Net}\nfn ask() -> shape.Shape requires Net { Net.Get(\"a@b\") }\nfn attempt() -> Result<Int, shape.Lost> requires Net { Net.Try(shape.Circle(2.0)) }\nfn use(s: shape.Shape) -> Int { 1 }\n"
+
+fn user(args: Vec<str>, input: str) -> Played needs { std.os.Libc } { play([("w/main.telos", USER), ("w/geo/shape.telos", LIB)], args, input) }
+
+// Rust cannot read `Lost`, and shows `Net@geo/shape` in a refusal (differences/cli.md).
+test "an imported effect is asked, and answered with values of its module's types" {
+    provide { std.os.Libc } {
+        let r = user(["run", "--grant", "shape.Net", "--entry", "attempt", "w/main.telos"], "Ok(\"x@y\")\nErr(Lost(\"x\"))\n")
+        assert r.status == 3 && r.out == "? geo/shape.Net.Try(Circle(2.0))\n? geo/shape.Net.Try(Circle(2.0))\nErr(Lost(\"x\"))\n"
+        assert r.err == "telos: answer refused: Expected Int for answer to shape.Net.Try, got \"x@y\"\n"
+        assert user(["run", "--grant", "geo/shape.Net", "--entry", "ask", "w/main.telos"], "Shape.Dot\n").out == "? geo/shape.Net.Get(\"a@b\")\nDot\n"
+        assert user(["run", "--grant", "Net", "w/main.telos"], "").err == "w/main.telos: error[host-call]: Capability Net is not an effect declared by the script; an imported effect is granted as geo/shape.Net\n"
+    }
+}
+
+/// The status and standard error of one more command line.
+fn told(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.os.Libc } {
+    std.sys.Stdio.CaptureControl.clear_stderr()
+    let status = run(argv(args))
+    "$status ${std.sys.Stdio.CaptureControl.stderr_text() ?? ""}"
+}
+
+// In Rust an artifact shows linked names, and an address in a string loses its `@` (differences/cli.md).
+test "an artifact's messages name things as its source's do" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("w/main.telos", USER)?
+        put("w/geo/shape.telos", LIB)?
+        assert told(["compile", "w/main.telos"]) == "0 "
+        for file in ["w/main.telos", "w/main.telosc"] {
+            assert told(["run", "--entry", "ask", file.clone()]) == "64 $file: error[host-call]: ask requires shape.Net, which the host does not provide\n"
+            assert told(["run", "--entry", "use", file.clone(), "\"joe@example.com\""]) == "64 $file: error[host-call]: Expected shape.Shape for argument s of use, got \"joe@example.com\"\n"
+        }
+    }
+}
+
+// Rust writes the artifact over the source (differences/cli.md).
+test "compile never writes over its source, however the path is written" {
+    provide { std.os.Libc } {
+        for out in ["./a.telos", "x/../a.telos", "a.telos"] {
+            let r = play([("a.telos", "fn main() { 1 }\n"), ("x/b", "")], ["compile", "-o", out.clone(), "a.telos"], "")
+            assert r.status == 64 && r.err.starts_with("telos: compile would overwrite FILE; name another --out\n")
+        }
+    }
+}
+
+// Rust takes both `-` for one file (differences/cli.md).
+test "compile reads standard input and writes standard output" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        std.sys.Stdio.CaptureControl.feed_text("fn main() { 1 }\n")
+        assert run(argv(["compile", "-", "-o", "-"])) == 0
+        assert std.sys.Stdio.CaptureControl.stdout_bytes()[0..8] == ir.MAGIC
+    }
+}

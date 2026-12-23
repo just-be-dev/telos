@@ -7,7 +7,7 @@ fn loaded(text: str, lib: str) -> telos.front.Front {
     let made = provide { modules.Host.Memory(move texts) } { try modules.load_graph("main") }
     match move made {
         .Ok(l) => telos.front.checked(move l)
-        .Err(r) => .Refused(r.sources.render(r.diagnostics[0]))
+        .Err(r) => .Refused { lines: r.sources.render(r.diagnostics[0]), verdict: "" }
     }
 }
 
@@ -16,7 +16,7 @@ const LOG: str = "pub effect Log = Put(x: Int) -> ()\npub fn log(x: Int) { Log.P
 /// Why the program `text` cannot stand alone, or "".
 fn why(text: str) -> str {
     match loaded(text, LOG) {
-        .Refused(lines) => lines.clone()
+        .Refused { lines, .. } => lines.clone()
         .Checked(c) => {
             if c.report.status != check.Status.Verified { return telos.front.render(c) }
             if refusal(c) is .Some(r) { "${r.status} ${r.text}" } else { "" }

@@ -1,0 +1,59 @@
+/// Names as the command line spells them (port of crates/telos-cli/src/grants.rs).
+///
+/// What the entry script or a built-in module (`std/module`) declares keeps its plain name in the linked
+/// program. What an imported module declares is `Ask@counters/local` there, and is written by module and name:
+///
+/// - `counters/local.Ask`, the module path the command resolves, which is always unambiguous,
+/// - `local.Ask`, the path's last segment, as diagnostics print it, when exactly one imported module with that
+///   last segment declares `Ask`, or
+/// - for a grant, `Ask@counters/local`, the linked name itself.
+///
+/// Nothing is granted implicitly: a plain `Ask` never selects an imported effect, and a last segment that names
+/// several modules is refused. Each grant names one effect.
+namespace telos.exec
+
+/// A linked name's own name and its module, for one that an imported module declares.
+fn parts(linked: str) -> Option<(str, str)> {
+    let at = linked.find("@") ?? { return .None }
+    .Some((linked[0..at].clone(), linked[at + 1..linked.len()].clone()))
+}
+
+/// The name as its module writes it.
+fn written(linked: str) -> str { if parts(linked) is .Some(p) { p.0.clone() } else { linked.clone() } }
+
+/// `linked` as a grant spells it: `Ask`, or `counters/local.Ask`.
+fn spell(linked: str) -> str { if parts(linked) is .Some(p) { "${p.1}.${p.0}" } else { linked.clone() } }
+
+/// Whether `module`, a path or its last segment, names the module `id`.
+fn names_module(module: str, id: str) -> bool { id == module || !module.contains("/") && id.ends_with("/$module") }
+
+/// Those of `declared` that `module.name` may mean: the one of that path, or else all with that last segment.
+fn imported(declared: Vec<str>, module: str, name: str) -> Vec<str> {
+    let exact = "$name@$module"
+    if declared.contains(exact) { return [exact] }
+    [d.clone() for d in declared if parts(d) is .Some(p) && p.0 == name && names_module(module, p.1)]
+}
+
+struct BadName { message: str }
+
+/// The linked effect names for `spellings`, in order, or why one does not name exactly one declared effect.
+fn granted(declared: Vec<str>, spellings: Vec<str>) -> Vec<str> fails { BadName } {
+    let out: Vec<str> = []
+    for s in spellings { out.push(grant(declared, s)?) }
+    out
+}
+
+fn grant(declared: Vec<str>, spelling: str) -> str fails { BadName } {
+    if declared.contains(spelling) { return spelling.clone() }
+    let undeclared = "Capability $spelling is not an effect declared by the script"
+    if spelling.contains("@") { fail BadName { message: undeclared } }
+    let dot = spelling.rfind(".") ?? {
+        // A plain name never selects an imported effect; say how to name one.
+        let named = [spell(d) for d in declared if parts(d) is .Some(p) && p.0 == spelling]
+        fail BadName { message: if named.is_empty() { undeclared } else { "$undeclared; an imported effect is granted as ${std.text.join(named, " or ")}" } }
+    }
+    let found = imported(declared, spelling[0..dot], spelling[dot + 1..spelling.len()])
+    if found.is_empty() { fail BadName { message: undeclared } }
+    if found.len() > 1 { fail BadName { message: "Capability $spelling is ambiguous: it could be ${std.text.join([spell(d) for d in found], " or ")}; write the module path" } }
+    found[0].clone()
+}

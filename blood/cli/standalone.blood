@@ -134,7 +134,7 @@ fn arguments() -> Vec<str> needs { std.sys.Env } fails { Stop } {
 fn run() -> Output needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { Stop } {
     let artifact = read_self() catch {
         Stop { message, status } => fail Stop { message: message.clone(), status }
-        std.sys.IoError { kind, .. } => fail Stop { message: "cannot read this file: ${telos.front.reason(kind)}", status: telos.front.IO }
+        std.sys.IoError { kind, path } => fail Stop { message: "cannot read this file: ${telos.load.io_reason(std.sys.IoError { kind, path: path.clone() })}", status: telos.front.IO }
         std.os.Errno { code } => fail Stop { message: "cannot find this file: os error $code", status: telos.front.IO }
     }
     call(artifact, arguments()?)?
@@ -160,7 +160,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc 
             let wrote = try std.sys.Stdio.write_out(o.stdout)
             let told = try std.sys.Stdio.write_err_bytes(o.stderr)
             if wrote is .Err(e) {
-                std.sys.Stdio.eprintln("${own_name()}: cannot write: ${telos.front.reason(e.kind)}")
+                std.sys.Stdio.eprintln("${own_name()}: cannot write: ${telos.load.io_reason(e)}")
                 return telos.front.IO
             }
             if told.is_err() { return telos.front.IO }
