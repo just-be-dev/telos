@@ -1,0 +1,9 @@
+effect Show<T> = | show(value: T) -> String
+type Event = | Foo(Int) | Bar(String)
+fn name<T>(value: T) -> String {
+    match value {
+        [k](p) ?> Show.show(p) == "Bar" => k
+        [k](p) => Show.show(p)
+    }
+}
+fn main() requires Show<Int> { name(Foo(1)) }

@@ -1,0 +1,4 @@
+effect Codec<T> = | encode(value: T) -> String
+fn perform_encoded<F>(request: Effect<F>) -> String { match request { [k] as selected => Codec.encode(Effect.perform(selected)) } }
+fn bound<F>(request: Effect<F>) -> String requires F { perform_encoded(request) }
+fn closed<F>(request: Effect<F>) -> String requires {} { perform_encoded(request) }

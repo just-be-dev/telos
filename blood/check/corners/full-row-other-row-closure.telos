@@ -1,0 +1,5 @@
+fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
+fn nested<A, R>(work: fn() -> A ..R) -> A ..R {
+    let again = fn { through(work) }
+    work()*
+}

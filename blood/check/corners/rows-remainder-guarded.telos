@@ -1,0 +1,11 @@
+type Event = | Foo(Int) | Bar(String)
+effect Names<T> = | names(value: T) -> String
+impl Names<Never> { names(value) => "" }
+impl<k, T, R> Names<{ [k](T), ..R }> requires rest: Names<R> {
+    names(value) => match value {
+        [k](x) ?> k == "Foo" => k
+        ..other => rest.names(other)
+        [k] => k
+    }
+}
+fn main() { Names.names(Foo(1)) }

@@ -1,0 +1,5 @@
+effect Iter<S -> A> = | first(source: S) -> A
+fn pick<S, A>(source: S, a: A) requires Iter<S, A> { Iter.first(source) }
+fn get<S>(source: S) requires Iter<S, Int> { pick(source, "s") }
+fn once<S>(source: S) requires Iter<S> { pick(source, "s") }
+fn same<S>(source: S) requires Iter<S, Int> { pick(source, 1) }

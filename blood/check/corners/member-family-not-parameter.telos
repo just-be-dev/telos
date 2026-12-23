@@ -1,0 +1,12 @@
+effect Show<T> = | show(value: T) -> String
+fn display<T>(value: T) -> String { match value { [k](payload) => Show.show(payload) } }
+fn none<T>() -> T? {
+    let x: T? = None
+    match x {
+        Some(v) => {
+            display(v)
+            x
+        }
+        None => x
+    }
+}

@@ -1,0 +1,4 @@
+effect Display<T> = | Show(value: T) -> String
+fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) requires Display<Int> { f(x) }
+fn shows(x: Int) { Display.Show("{x}") }
+fn main() { (apply(shows, 1), apply(Display.Show, 1)) }

@@ -1,0 +1,4 @@
+effect Display<T> = | Show(value: T) -> String
+effect Read<T> = | get -> T
+fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) requires Display<Int> { f(x) }
+fn main() { apply(fn(x: Int) { Read<String>.get }, 1) }

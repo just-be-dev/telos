@@ -1,0 +1,4 @@
+fn packed<F>(a: Effect<F>) -> String { match a { [k] => k } }
+fn plain<F>(a: F) -> String { match a { [k] => k } }
+fn both<F>(a: Effect<F>, b: F) { (packed(a), plain(b)) }
+fn flipped<F>(a: Effect<F>, b: F) { (plain(b), packed(a)) }

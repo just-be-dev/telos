@@ -1,0 +1,7 @@
+effect Show<T> = | show(value: T) -> String
+fn display<T>(value: T) -> String { match value { [k](payload) => Show.show(payload) } }
+fn closed<T>(value: T) -> String requires {} { display(value) }
+fn wrong<T>(value: T) -> String requires Show<Int> {
+    display(value)
+    display(value)
+}

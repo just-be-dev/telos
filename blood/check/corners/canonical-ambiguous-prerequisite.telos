@@ -1,0 +1,6 @@
+effect Display<T> = | Show(value: T) -> String
+impl Display<Int> { Show(value) => "a" }
+impl Display<Int> { Show(value) => "b" }
+impl<T> Display<T> { Show(value) => "c" }
+impl<T> Display<List<T>> requires Display<T> { Show(value) => "d" }
+fn main() { (Display.Show([1]), Display.Show(1)) }

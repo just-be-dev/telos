@@ -1,0 +1,9 @@
+effect Db = | get -> Int | put(n: Int) -> Unit
+impl a(base: Db) for Db { ..other }
+impl b(base: Db) for Db { ..base }
+impl c(_other: Db) for Db { .._other }
+impl d(base: Int) for Db {
+    ..Db
+    ..other
+}
+fn main() { Db.get given impl Db { ..missing } }

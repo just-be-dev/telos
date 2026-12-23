@@ -1,0 +1,9 @@
+fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
+fn drop_<A, R>(work: fn() -> A ..R) -> Int {
+    through(work)
+    1
+}
+fn other<A, R, S>(work: fn() -> A ..R, rest: fn() -> A ..S) -> A ..S {
+    through(work)
+    rest()*
+}

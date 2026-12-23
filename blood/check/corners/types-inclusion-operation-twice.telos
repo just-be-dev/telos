@@ -1,0 +1,5 @@
+effect A = | get -> Int
+effect B = | get -> Int
+effect C = | ..A | ..B
+effect D = | ..A | get -> Int
+fn main() requires { C, D } { (C.get, D.get) }

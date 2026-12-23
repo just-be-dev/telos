@@ -1,0 +1,3 @@
+effect Iter<S -> A> = | first(source: S) -> A
+fn apply(f: fn(Int) -> String requires Iter<Int, String>, x: Int) requires Iter<Int, String> { f(x) }
+fn main() { apply(fn(x: Int) -> String requires Iter<Int, Int> { "a" }, 1) }

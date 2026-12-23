@@ -1,0 +1,7 @@
+effect Reader<T> = | read -> T
+effect Two<K -> V> = | two(key: K) -> V
+effect A = | ..Reader
+effect B = | ..Reader<Int, Int> | ..Two<Int>
+effect C = | ..A | c -> Int
+effect D = | ..Nope | ..D
+fn main() requires { A, C } { (A.read, C.c) }

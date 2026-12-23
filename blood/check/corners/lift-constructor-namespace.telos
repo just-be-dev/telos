@@ -1,0 +1,16 @@
+type Box<T> = | Full(T) | Empty
+type Alias<T> = Box<T>
+type Text = Alias<String>
+effect Store<T> = | get(key: String) -> T
+type Ask<T> = Effect<Store<T>>
+type Loop = Loop2
+type Loop2 = Loop
+type Pair = (Int, Int)
+fn a() { Alias.Full(1) }
+fn b() { Text.Full("s") }
+fn c() { Ask.get("k") }
+fn d() { Ask<Int>.get("k") }
+fn e() { Loop.X }
+fn f() { Pair.X }
+fn g() { Alias<Int, Int>.Empty }
+fn h() { (Ask<Int, Int>.get, Alias.Empty, Effect<_>.get) }

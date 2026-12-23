@@ -1,0 +1,4 @@
+effect Display<T> = | Show(value: T) -> String
+effect Read<T> = | get -> T
+type Action = | Local(fn() -> String requires Display<Int>)
+fn main() { (Local(fn { Read<String>.get }), Local(fn { Display.Show(1) }), Local(fn { Display.Show("s") })) }
