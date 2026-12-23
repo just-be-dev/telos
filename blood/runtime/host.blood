@@ -25,6 +25,7 @@ pub fn Types.of(whole: ast.Program) -> Types {
     let decls: Map<str, u64> = Map.new()
     let errors: Map<str, u64> = Map.new()
     let effects: Set<str> = Set.new()
+    for d in whole.decls { if d is .Machine(m) && m.inline_effect is .Some(e) { let _ = effects.insert(e.name.name.clone()) } }
     let raw_sets: Map<str, u64> = Map.new()
     for i in 0..p.decls.len() {
         let name = p.decls[i].name().name
@@ -32,7 +33,6 @@ pub fn Types.of(whole: ast.Program) -> Types {
             .Type(_) => decls.insert(move name, i)
             .Error(_) => errors.insert(move name, i)
             .Effect(_) => { let _ = effects.insert(move name) }
-            .Machine(m) => { if m.inline_effect is .Some(e) { let _ = effects.insert(e.name.name.clone()) } }
             .ErrorSet(_) => raw_sets.insert(move name, i)
             _ => {}
         }
