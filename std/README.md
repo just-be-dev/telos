@@ -458,6 +458,33 @@ the whole run with status 4. See [the example](../examples/std/testing.telos)
 (`mise run telos:run examples/std/testing.telos`) and [the self-tests](../test/std/test.telos)
 (`mise run std:test test`).
 
+**Running a project's tests.** `telos test` finds and runs the tests of a whole project. It is part of the
+[Blood port](../blood/README.md) and not of the shipped `telos` yet. A test file exports its suites, and can keep a
+`main` to run without the command:
+
+```telos
+import std/test.{Suite, TestsFailed, expect_equal, run, suite, test}
+
+pub fn tests() -> List<Suite> {
+    [suite("numbers", [
+        test("adds") {
+            expect_equal(1 + 1, 2)
+        },
+    ])]
+}
+
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
+}
+```
+
+`telos test` runs every such file below the working directory, `telos test PATH...` the files named or below the
+directories named, and `-k TEXT` only the cases with that text in `SUITE > CASE`. Each case is a run by itself, so a
+defect fails that case and the others still run. It prints the failures and warns about a case that checked nothing. The
+status is 0 when all passed, and 1 when a case failed, a test file did not load or no test was found. A file's
+imports are relative to its own directory, as for `telos check`. There is no time limit: a case that never ends has to
+be interrupted.
+
 **Cases and running.** Nothing runs while cases are built.
 
 | Function | Type | Notes |

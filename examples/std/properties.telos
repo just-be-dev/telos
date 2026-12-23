@@ -7,7 +7,7 @@
 import std/iterate
 import std/list
 import std/property.{Draw, check, int_in, named, replay}
-import std/test.{Assert, TestsFailed, expect, expect_equal, run, suite, test}
+import std/test.{Assert, Suite, TestsFailed, expect, expect_equal, run, suite, test}
 
 // --- the code under test -----------------------------------------------------------
 
@@ -39,9 +39,8 @@ fn is_fair(divide: fn(Int, Int) -> List<Int>) requires { Draw, Assert } {
     expect(shares[0] - shares[people - 1] <= 1, "one share is more than a cent larger")
 }
 
-// expect: Ok("3 passed, 0 failed, 0 skipped, 3 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("split", [
             test("the shares add up") {
                 check(494, 200) {
@@ -60,7 +59,12 @@ fn main() -> Result<String, TestsFailed> {
                 }
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("3 passed, 0 failed, 0 skipped, 3 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }
 
 // The smallest bill that shows the mistake: one cent, two people.

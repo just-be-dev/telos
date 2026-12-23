@@ -7,7 +7,7 @@
 // the native CLI and the Wasm module.
 
 import std/list.{prepend}
-import std/test.{TestsFailed, expect, expect_equal, run, suite, test}
+import std/test.{Suite, TestsFailed, expect, expect_equal, run, suite, test}
 
 effect Counter =
     | Next -> Int
@@ -227,9 +227,8 @@ fn roundtrip(x: Change) -> Change? requires codec: Codec<Change> {
     }
 }
 
-// expect: Ok("15 passed, 0 failed, 0 skipped, 15 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("installations", [
             test("§2.1 a block with let bindings inside and outside an installation") {
                 expect_equal(block_with_installation(), 21)
@@ -297,5 +296,10 @@ fn main() -> Result<String, TestsFailed> {
                 expect(both == (Some(Created), Some(Renamed("new"))), "expected (Some(Created), Some(Renamed(\"new\")))")
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("15 passed, 0 failed, 0 skipped, 15 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }

@@ -4,7 +4,7 @@
 //
 // Run with `mise run std:test match`.
 
-import std/test.{TestsFailed, expect, expect_equal, run, suite, test}
+import std/test.{Suite, TestsFailed, expect, expect_equal, run, suite, test}
 
 error NotFound(id: Int)
 error Unavailable(reason: String)
@@ -220,9 +220,8 @@ machine unit_state() for Cell {
     }
 }
 
-// expect: Ok("16 passed, 0 failed, 0 skipped, 16 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("evaluation", [
             test("match yields the first matching arm's value; literals, tuples, Bool and ()") {
                 expect_equal((sign(0), sign(5), sign(-2)), ("zero", "positive", "negative"))
@@ -295,5 +294,10 @@ fn main() -> Result<String, TestsFailed> {
                 expect_equal(Cell.Get given unit_state(), ())
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("16 passed, 0 failed, 0 skipped, 16 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }

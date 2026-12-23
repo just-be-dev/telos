@@ -5,7 +5,7 @@
 //
 // Run with `mise run std:test conditionals`.
 
-import std/test.{TestsFailed, expect_equal, run, suite, test}
+import std/test.{Suite, TestsFailed, expect_equal, run, suite, test}
 
 fn missing() -> Int? {
     None
@@ -111,9 +111,8 @@ fn nested_tail() {
     }
 }
 
-// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("conditionals", [
             test("preserves nested absence and evaluates only the selected branch") {
                 let (a, b, n, nested, filtered, defaulted) = selected_branch()
@@ -140,5 +139,10 @@ fn main() -> Result<String, TestsFailed> {
                 expect_equal(nested_tail(), 7)
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }

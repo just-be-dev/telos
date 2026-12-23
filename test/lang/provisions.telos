@@ -4,7 +4,7 @@
 //
 // Run with `mise run std:test provisions`.
 
-import std/test.{TestsFailed, expect, expect_equal, run, suite, test}
+import std/test.{Suite, TestsFailed, expect, expect_equal, run, suite, test}
 
 effect A = Get -> Int
 effect B = Get -> Int
@@ -113,9 +113,8 @@ fn fail() -> Result<Int, Stop> {
     7 given { one(), Stop, two() }
 }
 
-// expect: Ok("7 passed, 0 failed, 0 skipped, 7 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("provisions", [
             test("installs dependencies before consumers") {
                 expect_equal(dependencies_first(), 3)
@@ -139,5 +138,10 @@ fn main() -> Result<String, TestsFailed> {
                 expect(fail() == Err(Stop), "expected Err(Stop)")
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("7 passed, 0 failed, 0 skipped, 7 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }

@@ -7,7 +7,7 @@
 // print `Err(TestsFailed(...))`, one line per failure, and exit 3.
 
 import std/list.{append}
-import std/test.{TestsFailed, expect, expect_equal, expect_none, require_some, run, suite, test}
+import std/test.{Suite, TestsFailed, expect, expect_equal, expect_none, require_some, run, suite, test}
 
 // --- the code under test -----------------------------------------------------------
 
@@ -33,9 +33,8 @@ impl shelf(level: Int) for Stock {
     Level(_) => level
 }
 
-// expect: Ok("4 passed, 0 failed, 0 skipped, 4 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("reorder", [
             test("tops up a low item") {
                 let orders = reorder(["tea"], 10) given shelf(3)
@@ -63,5 +62,10 @@ fn main() -> Result<String, TestsFailed> {
                 expect_equal(List.length(orders), 0)
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("4 passed, 0 failed, 0 skipped, 4 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }
