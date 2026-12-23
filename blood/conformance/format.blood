@@ -1,0 +1,358 @@
+/// The case format `telos-conformance/1` (port of conformance/src/format.rs).
+///
+/// The format is defined by `conformance/runner/fixture.ts`; these types mirror it and are at
+/// least as strict:
+///
+/// - an object holds only the keys its type knows, each once;
+/// - an optional key may be absent but never `null`, and a required nullable key (`loc`) is present;
+/// - integers are decimal text matching `-?(0|[1-9][0-9]*)`, never JSON numbers;
+/// - an object that carries one of several shapes (`Outcome`, `Exchange`) holds exactly one.
+///
+/// `Case.validate` adds the rules the schema cannot express; `Case.from_json` decodes and
+/// validates in one step. Maps of the format are vectors of pairs sorted by key.
+namespace conformance
+
+/// The format tag every case carries.
+pub const FORMAT: str = "telos-conformance/1"
+
+/// The logical path of a case's own source in its module graph (`Case.modules`).
+pub const ENTRY_MODULE: str = "main"
+
+// --- scalars -------------------------------------------------------------------------
+
+/// An exact integer as canonical decimal text (`0`, `-12`, never `012` or `1.0`), of any size.
+@derive(Eq, Ord, Hash)
+pub struct IntText { priv text: str }
+
+/// Text that is not a canonical decimal integer.
+pub struct InvalidInt { pub text: str }
+
+pub fn InvalidInt.message(e: InvalidInt) -> str { "${std.json.encode(e.text)} is not a decimal integer (-?(0|[1-9][0-9]*))" }
+
+/// `text`, if it matches `-?(0|[1-9][0-9]*)`.
+pub fn IntText.new(text: str) -> IntText fails { InvalidInt } { fail InvalidInt { text: text.clone() } }
+pub fn IntText.from_i64(n: i64) -> IntText { IntText { text: "$n" } }
+pub fn IntText.from_literal(n: ast.IntLiteral) -> IntText { IntText { text: n.show() } }
+/// The exact integer; `-0` is 0.
+pub fn IntText.to_literal(_n: IntText) -> ast.IntLiteral { ast.IntLiteral { negative: false, digits: "0" } }
+pub fn IntText.show(n: IntText) -> str { n.text.clone() }
+
+/// A finite IEEE 754 binary64 value, written in fixtures as decimal text (`"1.5"`, `"-0.0"`, `"3"`,
+/// `"2.5E+300"`). Provisional: P9.
+///
+/// The text matches `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?` and denotes the nearest
+/// binary64 value (ties to even), which must be finite. Equality is by value, not text: `"0.5"`
+/// equals `"5e-1"`, and `-0.0` differs from `0.0`. It is written in the shortest form that reads
+/// back to the same value (`3.0`, `0.30000000000000004`, `1e-7`).
+@derive(Copy)
+pub struct FloatText { priv value: f64 }
+
+/// Text that is not a finite float in the fixture's form.
+pub struct InvalidFloat { pub text: str }
+
+pub fn InvalidFloat.message(e: InvalidFloat) -> str { "${std.json.encode(e.text)} is not a finite decimal float (-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?)" }
+
+pub fn FloatText.new(text: str) -> FloatText fails { InvalidFloat } { fail InvalidFloat { text: text.clone() } }
+/// `x`, when it is finite.
+pub fn FloatText.finite(x: f64) -> Option<FloatText> { if x.is_nan() || x.is_infinite() { .None } else { .Some(FloatText { value: x }) } }
+pub fn FloatText.get(x: FloatText) -> f64 { x.value }
+pub fn FloatText.show(x: FloatText) -> str { rt.show_float(x.value) }
+
+impl std.Eq for FloatText {
+    fn eq(a: FloatText, b: FloatText) -> bool { a.value.to_bits() == b.value.to_bits() }
+}
+
+// --- values --------------------------------------------------------------------------
+
+/// A Telos value, written `{ "int": "1" }`, except `"unit"`.
+@derive(Eq)
+pub enum Value {
+    Int(IntText)
+    /// Compared by value (provisional: P9).
+    Float(FloatText)
+    Bool(bool)
+    String(str)
+    Unit
+    Tuple(Vec<Value>)
+    /// A `List<T>`, items in order (provisional: P6).
+    List(Vec<Value>)
+    /// A `Range` (§2.3.7), both bounds included and exact; empty when `first > last`.
+    Range { first: IntText, last: IntText }
+    Ok(Value)
+    Err(Value)
+    /// An error value by its name, e.g. `NotFound`, with its fields in order.
+    Error { name: str, fields: Vec<Value> }
+    /// A constructor (`tag`) of a sum type or a machine state (`family`).
+    Variant { family: str, tag: str, fields: Vec<Value> }
+    /// Functions, handlers and operations: compared by their kind text only.
+    Opaque(str)
+}
+
+pub fn Value.int(n: i64) -> Value { Value.Int(IntText.from_i64(n)) }
+pub fn Value.string(s: str) -> Value { Value.String(s.clone()) }
+
+// --- locations and failures ----------------------------------------------------------
+
+/// A 1-based line and column. The column counts Unicode scalar values, not UTF-16 units and not
+/// bytes (`loc_of`). Only `\n` ends a line.
+@derive(Copy, Eq, Ord, Hash)
+pub struct Loc { pub line: u32, pub col: u32 }
+
+/// Where a failure comes from.
+@derive(Copy, Eq, Hash)
+pub enum FailureKind {
+    /// Parsing or building declarations.
+    Syntax
+    /// A Telos runtime failure.
+    Runtime
+    /// The embedding API (missing capability, wrong answer, reused token); no location.
+    Host
+}
+
+pub fn FailureKind.as_str(k: FailureKind) -> str { match k { .Syntax => "syntax", .Runtime => "runtime", .Host => "host" } }
+
+@derive(Eq)
+pub struct Failure {
+    /// Normative.
+    pub kind: FailureKind
+    /// Normative; `.None` when the failure has no location.
+    pub loc: Option<Loc>
+    /// Informative: the reference wording, without the location suffix.
+    pub message: Option<str>
+}
+
+/// An effect operation an execution is suspended on.
+@derive(Eq)
+pub struct Request { pub effect: str, pub op: str, pub args: Vec<Value> }
+
+// --- outcomes ------------------------------------------------------------------------
+
+/// How a run ended.
+@derive(Eq)
+pub enum Outcome {
+    /// Completed with a value. `display` is informative: the reference rendering.
+    Value { value: Value, display: Option<str> }
+    /// A Telos failure (a host failure in a script step also ends the run here).
+    Failure(Failure)
+    /// The host cancelled the execution.
+    Cancelled
+    /// The script ended while the execution still waits on this request.
+    Pending(Request)
+}
+
+/// Whether the source loads (parses and builds its declarations).
+@derive(Eq)
+pub enum LoadOutcome { Ok, Failure(Failure) }
+
+// --- host scripts --------------------------------------------------------------------
+
+/// Which token operation a reuse step repeats.
+@derive(Copy, Eq)
+pub enum ReuseKind { Resume, Cancel }
+
+pub fn ReuseKind.as_str(k: ReuseKind) -> str { match k { .Resume => "resume", .Cancel => "cancel" } }
+
+/// One step of the host's side of an execution.
+@derive(Eq)
+pub enum Exchange {
+    /// The execution must be suspended on `request`; answer it with `resume`.
+    Resume { request: Request, resume: Value }
+    /// The execution must be suspended on `request`; cancel it.
+    Cancel { request: Request }
+    /// Use the token the previous step consumed again; it must fail with `expect`. `answer` goes
+    /// to a repeated resume (`unit` when absent).
+    Reuse { reuse: ReuseKind, answer: Option<Value>, expect: Failure }
+}
+
+// --- cases ---------------------------------------------------------------------------
+
+/// `Normative`: the spec requires the outcome. `Legacy`: what the prototype does; a conforming
+/// implementation may differ as the `quirk` says.
+@derive(Copy, Eq, Ord, Hash)
+pub enum Tier { Normative, Legacy }
+
+pub fn Tier.as_str(t: Tier) -> str { match t { .Normative => "normative", .Legacy => "legacy" } }
+
+/// How a run executes its entry.
+@derive(Copy, Eq)
+pub enum Mode {
+    /// An eager synchronous call, without host capabilities.
+    Call
+    /// An execution the host drives with `script`.
+    Start
+}
+
+pub fn Mode.as_str(m: Mode) -> str { match m { .Call => "call", .Start => "start" } }
+
+/// One execution against the case's loaded program.
+@derive(Eq)
+pub struct Run {
+    /// What the run shows.
+    pub name: str
+    pub mode: Mode
+    pub entry: str
+    pub args: Vec<Value>
+    /// `Start` only: effects the host grants.
+    pub capabilities: Option<Vec<str>>
+    /// `Start` only: the host's side of the conversation, in order.
+    pub script: Option<Vec<Exchange>>
+    /// The outcome after the script.
+    pub expect: Outcome
+    /// These override the case's.
+    pub tier: Option<Tier>
+    pub spec: Option<Vec<str>>
+    pub quirk: Option<str>
+    pub note: Option<str>
+}
+
+/// An entry's contract: parameter names and required effects.
+@derive(Eq)
+pub struct Signature { pub params: Vec<str>, pub requirements: Vec<str> }
+
+@derive(Copy, Eq, Hash)
+pub enum Severity {
+    /// Rejects the program.
+    Error
+    /// Accepted but suspicious.
+    Warning
+    /// Could not be established.
+    Incomplete
+}
+
+pub fn Severity.as_str(s: Severity) -> str { match s { .Error => "error", .Warning => "warning", .Incomplete => "incomplete" } }
+
+/// A checker diagnostic. Everything but the message is normative.
+@derive(Eq)
+pub struct Diagnostic {
+    /// The stable kebab-case code.
+    pub code: str
+    pub severity: Severity
+    pub loc: Option<Loc>
+    pub message: Option<str>
+}
+
+@derive(Copy, Eq, Hash)
+pub enum CheckStatus {
+    /// No errors and nothing incomplete.
+    Verified
+    /// Some part could not be established.
+    Incomplete
+    /// At least one error.
+    Rejected
+}
+
+pub fn CheckStatus.as_str(s: CheckStatus) -> str { match s { .Verified => "verified", .Incomplete => "incomplete", .Rejected => "rejected" } }
+
+/// A static checker report.
+@derive(Eq)
+pub struct CheckExpect {
+    pub status: CheckStatus
+    /// In order.
+    pub diagnostics: Vec<Diagnostic>
+    /// Informative: the reference rendering of top-level types, by name.
+    pub types: Option<Vec<(str, str)>>
+}
+
+/// One case: a Telos source and what loading, checking and running it does.
+@derive(Eq)
+pub struct Case {
+    /// What the case shows.
+    pub title: str
+    /// The Telos file, relative to the JSON file. With `modules` it is the entry module `main` of a
+    /// module graph (§11.5).
+    pub source: str
+    /// The other modules of the graph: logical path (as an `import` writes it) to the Telos file,
+    /// relative to the JSON file. The runner is the host: it resolves exactly these paths.
+    pub modules: Option<Vec<(str, str)>>
+    /// The tier of the case's own expectations and the default of its runs.
+    pub tier: Tier
+    /// Spec sections or acceptance rows backing it.
+    pub spec: Option<Vec<str>>
+    /// For legacy: how a conforming implementation should differ.
+    pub quirk: Option<str>
+    pub note: Option<str>
+    pub load: LoadOutcome
+    pub check: Option<CheckExpect>
+    /// Entry contracts by entry name.
+    pub signatures: Option<Vec<(str, Signature)>>
+    /// Executions against the one loaded program, in order.
+    pub runs: Vec<Run>
+}
+
+/// The tier of `run` (its own, or the case's).
+pub fn Case.run_tier(c: Case, run: Run) -> Tier { run.tier ?? c.tier }
+
+// --- errors --------------------------------------------------------------------------
+
+/// A part of a JSON file that does not have the shape its place asks for.
+@derive(Eq)
+pub struct BadJson {
+    /// Its JSON path, e.g. `$.runs[2].script[0]`; empty when the text is not JSON.
+    pub path: str
+    pub reason: str
+}
+
+pub fn BadJson.message(e: BadJson) -> str { if e.path.is_empty() { e.reason.clone() } else { "${e.path}: ${e.reason}" } }
+
+/// A rule of the format that a decoded case breaks.
+@derive(Eq)
+pub struct Invalid {
+    /// JSON path of the offending part, e.g. `$.runs[2].script[0]`.
+    pub path: str
+    pub rule: str
+}
+
+pub fn Invalid.message(e: Invalid) -> str { "${e.path}: ${e.rule}" }
+
+/// Why a case file cannot be used.
+pub enum CaseError {
+    /// Not valid JSON or not the shape of a case.
+    Json(BadJson)
+    /// Well formed, but breaks the format's rules.
+    Invalid(Vec<Invalid>)
+}
+
+pub fn CaseError.message(e: CaseError) -> str {
+    match e {
+        .Json(e) => e.message()
+        .Invalid(problems) => std.text.join([p.message() for p in problems], "; ")
+    }
+}
+
+/// Decode and validate a case file's text.
+pub fn Case.from_json(_text: str) -> Case fails { CaseError } { fail CaseError.Json(BadJson { path: "", reason: "not ported" }) }
+
+/// Rules beyond the JSON shape. Empty when the case is valid.
+pub fn Case.validate(_c: Case) -> Vec<Invalid> { [] }
+
+// --- JSON ----------------------------------------------------------------------------
+
+/// Data of the format as JSON, keys in the order of the format.
+pub trait ToJson { fn to_json(x: Self) -> std.json.Value; }
+
+/// Data of the format from the JSON at `path`, strictly. `Case` decodes without `validate` here.
+pub trait FromJson { fn from_json_at(v: std.json.Value, path: str) -> Self fails { BadJson }; }
+
+/// The JSON value `text` holds. Refuses a lone surrogate escape and more than 127 nested levels.
+pub fn parse_json(_text: str) -> std.json.Value fails { BadJson } { fail BadJson { path: "", reason: "not ported" } }
+
+/// Parse `text` and decode it.
+pub fn decode<T: FromJson>(text: str) -> T fails { BadJson } { FromJson.from_json_at(parse_json(text)?, "$")? }
+
+/// `v` must be an object with no key twice and none outside `known`.
+pub fn only_keys(_v: std.json.Value, _path: str, _known: [str]) fails { BadJson } {}
+
+/// The value of a key that must be present. Call `only_keys` first.
+pub fn required<T: FromJson>(v: std.json.Value, path: str, key: str) -> T fails { BadJson } {
+    let .Some(x) = v.get_view(key) else { fail BadJson { path: path.clone(), reason: "missing key `$key`" } }
+    FromJson.from_json_at(x, "$path.$key")?
+}
+
+/// The value of a key that may be absent (but not `null`, unless `T` takes one).
+pub fn optional<T: FromJson>(v: std.json.Value, path: str, key: str) -> Option<T> fails { BadJson } {
+    let .Some(x) = v.get_view(key) else { return .None }
+    .Some(FromJson.from_json_at(x, "$path.$key")?)
+}
+
+/// The text of a JSON value as `serde_json` writes it, compact.
+pub fn json_text(v: std.json.Value) -> str { v.encode() }
