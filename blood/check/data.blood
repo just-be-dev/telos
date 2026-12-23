@@ -278,8 +278,9 @@ fn Checker.union_pattern_fields(mut c: Checker, p: ast.Pattern, name: str, ty: T
 }
 
 /// Give the constructors of every union in `columns` that union's family, in its order,
-/// so coverage compares against the matched union's alternatives (§2.3.4).
-fn Checker.union_families(c: Checker, columns: Vec<Ty>, mut out: Vec<NamedInfo>) {
+/// so coverage compares against the matched union's alternatives (§2.3.4). A case in
+/// `clashes` is entered as `told_apart` spells it.
+fn Checker.union_families(c: Checker, columns: Vec<Ty>, clashes: Vec<str>, mut out: Vec<NamedInfo>) {
     let seen: Set<str> = Set.new()
     let stack = columns.clone()
     while (try stack.pop()).ok() is .Some(t) {
@@ -291,12 +292,12 @@ fn Checker.union_families(c: Checker, columns: Vec<Ty>, mut out: Vec<NamedInfo>)
                 let kept: Vec<NamedInfo> = []
                 for i in out {
                     let mine = false
-                    for a in alts { if a.name == i.name { mine = true } }
+                    for a in alts { if a.name == i.name && (!list_has(clashes, a.name) || i.info.family == union_family(name)) { mine = true } }
                     if !mine { kept.push(i.clone()) }
                 }
                 for a in alts {
                     for f in a.fields { stack.push(f.clone()) }
-                    kept.push(NamedInfo { name: a.name.clone(), info: CtorInfo { family: union_family(name), arity: a.fields.len() } })
+                    kept.push(NamedInfo { name: if list_has(clashes, a.name) { "$name.${a.name}" } else { a.name.clone() }, info: CtorInfo { family: union_family(name), arity: a.fields.len() } })
                 }
                 out = kept
             }
@@ -307,6 +308,80 @@ fn Checker.union_families(c: Checker, columns: Vec<Ty>, mut out: Vec<NamedInfo>)
             _ => {}
         }
     }
+}
+
+/// The case names of unions in `columns` that another type there, the prelude, an error or a
+/// machine state uses too. Coverage tells constructors apart by name.
+fn Checker.clashing_cases(c: Checker, columns: Vec<Ty>) -> Vec<str> {
+    let taken: Map<str, str> = Map.new()
+    for k in c.ctors { if !(k.kind is .Union { .. }) { taken.insert(k.name.clone(), k.info.family.clone()) } }
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let stack = columns.clone()
+    while (try stack.pop()).ok() is .Some(t) {
+        let q = c.store.prune(t)
+        if q is .Union(name, args) {
+            if !seen.insert(name.clone()) { continue }
+            for a in c.store.alternatives(name, args) {
+                if (taken.lookup(a.name) ?? union_family(name)) != union_family(name) && !list_has(out, a.name) { out.push(a.name.clone()) }
+                taken.insert(a.name.clone(), union_family(name))
+                for f in a.fields { stack.push(f.clone()) }
+            }
+        } else if q is .Tuple(_) || q is .Option(_) || q is .Result(_, _) || q is .Record(_, _) { for i in parts(q) { stack.push(i.clone()) } }
+    }
+    out
+}
+
+fn Checker.all_told_apart(c: Checker, items: Vec<ast.Pattern>, types: Vec<Ty>, clashes: Vec<str>) -> Vec<ast.Pattern> {
+    let out: Vec<ast.Pattern> = []
+    for i in 0..items.len() { out.push(if i < types.len() { c.told_apart(items[i], types[i], clashes) } else { items[i].clone() }) }
+    out
+}
+
+fn Checker.rows_told_apart(c: Checker, rows: Vec<Vec<ast.Pattern>>, columns: Vec<Ty>, clashes: Vec<str>) -> Vec<Vec<ast.Pattern>> {
+    let out: Vec<Vec<ast.Pattern>> = []
+    for row in rows { out.push(c.all_told_apart(row, columns, clashes)) }
+    out
+}
+
+/// `p`, which matches a `ty`, with each clashing case of a union spelled `Union.Case`.
+fn Checker.told_apart(c: Checker, p: ast.Pattern, ty: Ty, clashes: Vec<str>) -> ast.Pattern {
+    let t = c.store.prune(ty)
+    let out = p.clone()
+    match p.kind {
+        .Tuple(items) => { if t is .Tuple(types) { out.kind = .Tuple(c.all_told_apart(items, types, clashes)) } }
+        .Or(alts) => {
+            let same: Vec<Ty> = []
+            for _ in alts { same.push(t.clone()) }
+            out.kind = .Or(c.all_told_apart(alts, same, clashes))
+        }
+        .Alias { pattern, name, as_span } => { out.kind = .Alias { pattern: Box.new(c.told_apart(pattern.view(), t, clashes)), name: name.clone(), as_span } }
+        .Record { fields, rest } => {
+            let new = fields.clone()
+            if t is .Record(types, _) { for f in mut new { for x in types { if x.name == f.name.name { if f.pattern is .Some(q) { f.pattern = .Some(c.told_apart(q, x.ty, clashes)) } } } } }
+            out.kind = .Record { fields: new, rest: rest.clone() }
+        }
+        .Ctor { name, args } => {
+            let id = name.clone()
+            let types: Vec<Ty> = []
+            match t {
+                .Union(u, given) => {
+                    for a in c.store.alternatives(u, given) { if a.name == name.name {
+                        types = a.fields.clone()
+                        if list_has(clashes, a.name) { id.name = "$u.${a.name}" }
+                    } }
+                }
+                .Option(x) => types.push(x.view().to_owned())
+                .Result(ok, row) => types.push(if name.name == "Err" { .Error(row) } else { ok.view().to_owned() })
+                .Error(_) => { types = c.store.error_fields(name.name) }
+                .State(_) => { if find_ctor(c.ctors, name.name) is .Some(k) { if k.kind is .State { fields, .. } { types = fields.clone() } } }
+                _ => {}
+            }
+            out.kind = .Ctor { name: id, args: c.all_told_apart(args, types, clashes) }
+        }
+        _ => {}
+    }
+    out
 }
 
 // --- absence ----------------------------------------------------------------------

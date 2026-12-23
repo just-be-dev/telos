@@ -1,0 +1,44 @@
+type Outcome =
+    | Ok(Int)
+    | Err(code: Int, text: String)
+type Slot =
+    | Some
+    | None(String)
+
+error Odd
+
+// The cases of `Outcome` and of `Result` are told apart by the matched type.
+fn half(n: Int) {
+    n % 2 == 1 ? { Odd } ?? { n / 2 }
+}
+fn read(o: Outcome) -> Int {
+    match o {
+        .Ok(n) => n
+        .Err(code, _) => code
+    }
+}
+fn both(o: Outcome, r: Result<Int, Odd>) -> Int {
+    match (o, r) {
+        (.Ok(a), .Ok(b)) => a + b
+        (.Err(code, _), .Err(Odd)) => code
+        (_, .Ok(b)) => b
+        (.Ok(a), _) => a
+    }
+}
+fn slot(s: Slot, x: Int?) -> Int {
+    match s {
+        .Some => match x {
+            Some(n) => n
+            None => 0
+        }
+        .None(_) => 1
+    }
+}
+
+fn main() {
+    let first = match half(8) {
+        Ok(n) => n
+        Err(_) => 0
+    }
+    (first, read(.Ok(3)), read(.Err(4, "four")), both(.Ok(1), half(4)), both(.Err(5, "five"), half(3)), slot(.Some, Some(6)), slot(.None("x"), None))
+}
