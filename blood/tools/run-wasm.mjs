@@ -1,42 +1,50 @@
 #!/usr/bin/env node
-// The RUN-PROTOCOL.md commands against out/telos.wasm. The module is stateless between calls,
-// so every command replays the ones before it in a fresh instance (runs are deterministic).
-//   run-wasm.mjs FILE.telosc           commands on stdin, one event a line
-//   run-wasm.mjs --check FILE.telos    what the module's checker prints
-import { readFileSync } from "node:fs";
-import { createInterface } from "node:readline";
-const module = new WebAssembly.Module(readFileSync(new URL("../out/telos.wasm", import.meta.url)));
+// Serves a Telos module's messages over stdin and stdout, as `telos.session.main` does natively, so
+// that tools/fuzz_session.py can compare the module itself with Rust. Works on Rust's module too.
+//   run-wasm.mjs MODULE.wasm
+// A line is an operation, a tab and the request; `load_artifact` takes `@PATH`, and `reset` starts
+// a fresh instance. Each gets one line.
+import { readFileSync, readSync, writeSync } from "node:fs";
+const module = new WebAssembly.Module(readFileSync(process.argv[2]));
 if (WebAssembly.Module.imports(module).length) throw new Error("the module imports something");
-export function call(name, ...inputs) {
-  const e = new WebAssembly.Instance(module).exports;
-  e.__wasm_call_ctors?.();
-  const put = (bytes) => {
-    const at = e.blood_alloc(Math.max(bytes.length, 1), 16) >>> 0;
-    if (!at) throw new Error("blood_alloc failed");
-    new Uint8Array(e.memory.buffer, at, bytes.length).set(bytes);
-    return [at, bytes.length];
-  };
-  const args = inputs.flatMap(put);
-  const cap = 4 << 20;
-  const out = e.blood_alloc(cap, 16) >>> 0;
-  const n = e[name](...args, out, cap) >>> 0;
-  if (n > cap) throw new Error("output too long");
-  return new TextDecoder().decode(new Uint8Array(e.memory.buffer, out, n));
+const fresh = () => new WebAssembly.Instance(module).exports;
+let e = fresh();
+
+/** Answer `op` with the request's bytes. */
+function answer(op, request) {
+  const run = e[`telos_${op}`];
+  if (!run) return `no operation ${op}`;
+  const at = e.telos_input(request.length) >>> 0;
+  new Uint8Array(e.memory.buffer, at, request.length).set(request);
+  const length = run(request.length) >>> 0;
+  return Buffer.from(e.memory.buffer, e.telos_output() >>> 0, length).toString();
 }
-const args = process.argv.slice(2);
-if (args[0] === "--check") console.log(call("telos_check", readFileSync(args[1])));
-else {
-  const artifact = readFileSync(args[0]);
-  const history = [];
-  for await (const line of createInterface({ input: process.stdin })) {
-    if (!line.trim()) continue;
-    history.push(line);
-    let event;
-    try {
-      event = call("telos_run", artifact, Buffer.from(history.join("\n"))).trimEnd().split("\n").at(-1);
-    } catch (error) {
-      event = JSON.stringify({ trap: String(error) });
-    }
-    console.log(event);
+
+function respond(line) {
+  if (line.toString() === "reset") {
+    e = fresh();
+    return "reset";
+  }
+  const tab = line.indexOf(9);
+  const op = line.subarray(0, tab).toString();
+  const request = line.subarray(tab + 1);
+  try {
+    return answer(op, op === "load_artifact" ? readFileSync(request.subarray(1).toString()) : request);
+  } catch (error) {
+    // A trap leaves the instance unusable.
+    e = fresh();
+    return `trap ${error}`;
+  }
+}
+
+let rest = Buffer.alloc(0);
+const chunk = Buffer.alloc(1 << 16);
+for (;;) {
+  const n = readSync(0, chunk);
+  if (n === 0) break;
+  rest = Buffer.concat([rest, chunk.subarray(0, n)]);
+  for (let end = rest.indexOf(10); end >= 0; end = rest.indexOf(10)) {
+    writeSync(1, `${respond(rest.subarray(0, end))}\n`);
+    rest = rest.subarray(end + 1);
   }
 }

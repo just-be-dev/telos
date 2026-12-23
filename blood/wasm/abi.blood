@@ -1,0 +1,150 @@
+/// The exports of the runtime-only module: plain functions over linear memory, JSON messages, no
+/// imports (port of telos-wasm/src/lib.rs; the protocol is crates/telos-wasm/README.md).
+///
+/// 1. `telos_input(len)` sizes the input buffer and gives its address; the host writes there.
+/// 2. `telos_<op>(len)` answers the first `len` bytes and gives the length of the response.
+/// 3. `telos_output()` is the address of the response, until the next call.
+///
+/// Every response is `{"ok":...}` or `{"error":...}`. A trap leaves the instance unusable.
+///
+/// `root` in runtime.blood and in full.blood names the exports of each module, so that the one
+/// without the compiler does not link it.
+namespace wasm.abi
+
+/// The allocator of the module itself, for buffers whose address the host is told.
+pub extern service Memory {
+    fn alloc(bytes: u32, align: u32) -> u32 = "blood_alloc"
+    fn free(at: u32, bytes: u32) = "blood_free"
+}
+
+struct Buffer { at: u32, size: u32 }
+
+pub struct State { pub session: wasm.Session, input: Buffer, output: Buffer }
+
+/// The one instance of `State`. Blood has no mutable globals, so its handle is kept where a process
+/// keeps its random seed, which nothing in the module draws: the first call sets it, and later ones
+/// read it back. (A latched value is odd, and so is the first handle.)
+pub fn state() -> u64 {
+    if std.sync.next_unique_id() > 1 { return std.sync.latch_process_seed(0) }
+    let none = Buffer { at: 0, size: 0 }
+    let handle = std.hot.box_new(State { session: wasm.Session.new(), input: none.clone(), output: none })
+    assert handle & 1 == 1
+    std.sync.latch_process_seed(handle)
+}
+
+fn sized(b: Buffer, bytes: u32) -> Buffer needs { Memory } {
+    // A buffer is kept while it fits and is not many times too large.
+    if b.at != 0 && b.size >= bytes && b.size / 8 <= bytes + 4096 { return b.clone() }
+    if b.at != 0 { Memory.free(b.at, b.size) }
+    let size = bytes + 64
+    Buffer { at: Memory.alloc(size, 16), size }
+}
+
+fn place(bytes: u32, input: bool) -> u32 needs { Memory } {
+    let old = std.hot.with_box<State, Buffer>(state()) { s => if input { s.input.clone() } else { s.output.clone() } }
+    let new = sized(old, bytes)
+    let at = new.at
+    std.hot.with_box_mut<State, ()>(state()) { mut s => if input { s.input = new.clone() } else { s.output = new.clone() } }
+    at
+}
+
+/// The first `len` bytes of the input buffer; one byte that is not UTF-8 when it is shorter, to be
+/// answered as a malformed request.
+pub fn request(len: u32) -> Vec<u8> needs { std.Unsafe } {
+    let b = std.hot.with_box<State, Buffer>(state()) { s => s.input.clone() }
+    if len > b.size { return [0xFF] }
+    let n = len.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let from = std.ffi.Ptr.from_raw<u8>(b.at.to_u64())
+    for i in 0..n { out.push(from.read_at(i)) }
+    out
+}
+
+/// Leave `text` in the output buffer; its length.
+pub fn respond(text: str) -> u32 needs { Memory, std.Unsafe } {
+    let n = text.len()
+    let to = std.ffi.MutPtr.from_raw<u8>(place(n.to_u32(), false).to_u64())
+    for i in 0..n { to.write_at(i, text.byte(i)) }
+    n.to_u32()
+}
+
+fn run(op: str, len: u32) -> u32 needs { Memory, std.Unsafe } {
+    let input = request(len)
+    respond(std.hot.with_box_mut<State, str>(state()) { mut s => wasm.answer(mut s.session, op, input) })
+}
+
+@export("telos_abi_version")
+pub fn telos_abi_version() -> u32 { wasm.ABI_VERSION }
+
+@export("telos_input")
+pub fn telos_input(len: u32) -> u32 { provide { Memory } { place(len, true) } }
+
+@export("telos_output")
+pub fn telos_output() -> u32 { std.hot.with_box<State, u32>(state()) { s => s.output.at } }
+
+@export("telos_load_artifact")
+pub fn telos_load_artifact(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("load_artifact", len) } }
+
+@export("telos_signature")
+pub fn telos_signature(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("signature", len) } }
+
+@export("telos_call")
+pub fn telos_call(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("call", len) } }
+
+@export("telos_start")
+pub fn telos_start(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("start", len) } }
+
+@export("telos_step")
+pub fn telos_step(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("step", len) } }
+
+@export("telos_pending")
+pub fn telos_pending(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("pending", len) } }
+
+@export("telos_outstanding")
+pub fn telos_outstanding(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("outstanding", len) } }
+
+@export("telos_complete")
+pub fn telos_complete(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("complete", len) } }
+
+@export("telos_complete_together")
+pub fn telos_complete_together(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("complete_together", len) } }
+
+@export("telos_cancel")
+pub fn telos_cancel(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("cancel", len) } }
+
+@export("telos_abandon")
+pub fn telos_abandon(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("abandon", len) } }
+
+@export("telos_drop_program")
+pub fn telos_drop_program(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("drop_program", len) } }
+
+@export("telos_drop_execution")
+pub fn telos_drop_execution(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("drop_execution", len) } }
+
+@export("telos_stats")
+pub fn telos_stats(len: u32) -> u32 { provide { Memory, std.Unsafe } { run("stats", len) } }
+
+/// Names every export of the runtime-only module.
+@export("telos_runtime")
+pub fn runtime(n: u32) -> u32 {
+    match n {
+        0 => telos_abi_version()
+        1 => telos_input(0)
+        2 => telos_output()
+        3 => telos_load_artifact(0)
+        4 => telos_signature(0)
+        5 => telos_call(0)
+        6 => telos_start(0)
+        7 => telos_step(0)
+        8 => telos_pending(0)
+        9 => telos_outstanding(0)
+        10 => telos_complete(0)
+        11 => telos_complete_together(0)
+        12 => telos_cancel(0)
+        13 => telos_abandon(0)
+        14 => telos_drop_program(0)
+        15 => telos_drop_execution(0)
+        16 => telos_stats(0)
+        _ => 0
+    }
+}

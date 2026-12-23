@@ -1,0 +1,51 @@
+/// The exports of the module with the compiler: those of abi.blood and the compile side's.
+namespace wasm.full
+
+fn compile(op: str, len: u32) -> u32 needs { wasm.abi.Memory, std.Unsafe } {
+    let input = wasm.abi.request(len)
+    wasm.abi.respond(std.hot.with_box_mut<wasm.abi.State, str>(wasm.abi.state()) { mut s => wasm.compiler.answer(mut s.session, op, input) })
+}
+
+@export("telos_load")
+pub fn telos_load(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("load", len) } }
+
+@export("telos_check")
+pub fn telos_check(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("check", len) } }
+
+@export("telos_outline")
+pub fn telos_outline(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("outline", len) } }
+
+@export("telos_std")
+pub fn telos_std(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("std", len) } }
+
+@export("telos_contract")
+pub fn telos_contract(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("contract", len) } }
+
+@export("telos_graph_begin")
+pub fn telos_graph_begin(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("graph_begin", len) } }
+
+@export("telos_graph_answer")
+pub fn telos_graph_answer(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("graph_answer", len) } }
+
+@export("telos_graph_link")
+pub fn telos_graph_link(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("graph_link", len) } }
+
+@export("telos_graph_drop")
+pub fn telos_graph_drop(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { compile("graph_drop", len) } }
+
+/// Names every export of the module with the compiler.
+@export("telos_full")
+pub fn full(n: u32) -> u32 {
+    match n {
+        0 => telos_load(0)
+        1 => telos_check(0)
+        2 => telos_outline(0)
+        3 => telos_std(0)
+        4 => telos_contract(0)
+        5 => telos_graph_begin(0)
+        6 => telos_graph_answer(0)
+        7 => telos_graph_link(0)
+        8 => telos_graph_drop(0)
+        _ => wasm.abi.runtime(n - 9)
+    }
+}
