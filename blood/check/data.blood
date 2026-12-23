@@ -320,7 +320,6 @@ fn Checker.union_families(c: Checker, columns: Vec<Ty>, clashes: Vec<str>, mut o
 /// machine state uses too. Coverage tells constructors apart by name.
 fn Checker.clashing_cases(c: Checker, columns: Vec<Ty>) -> Vec<str> {
     let taken: Map<str, str> = Map.new()
-    for k in c.ctors { if !(k.kind is .Union { .. }) { taken.insert(k.name.clone(), k.info.family.clone()) } }
     let out: Vec<str> = []
     let seen: Set<str> = Set.new()
     let stack = columns.clone()
@@ -329,12 +328,14 @@ fn Checker.clashing_cases(c: Checker, columns: Vec<Ty>) -> Vec<str> {
         if q is .Union(name, args) {
             if !seen.insert(name.clone()) { continue }
             for a in c.store.alternatives(name, args) {
-                if (taken.lookup(a.name) ?? union_family(name)) != union_family(name) && !list_has(out, a.name) { out.push(a.name.clone()) }
-                taken.insert(a.name.clone(), union_family(name))
+                if taken.contains(a.name) && !list_has(out, a.name) { out.push(a.name.clone()) }
+                taken.insert(a.name.clone(), name.clone())
                 for f in a.fields { stack.push(f.clone()) }
             }
         } else if q is .Tuple(_) || q is .Option(_) || q is .Result(_, _) || q is .Record(_, _) { for i in parts(q) { stack.push(i.clone()) } }
     }
+    if taken.is_empty() { return out }
+    for k in c.ctors { if !(k.kind is .Union { .. }) && taken.contains(k.name) && !list_has(out, k.name) { out.push(k.name.clone()) } }
     out
 }
 

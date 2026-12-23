@@ -367,7 +367,7 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
             if a is .Ctor { name, .. } {
                 t.mark(name.name)
                 let types = t.cases.lookup(name.name) ?? []
-                types.push(linked.clone())
+                if !types.contains(linked) { types.push(linked.clone()) }
                 t.cases.insert(name.name.clone(), move types)
                 t.add(name, Binding { ctor: .Some(Ctor { name: name.name.clone(), ty: linked.clone() }) }, vis.is_public() && !opaque)
             }
