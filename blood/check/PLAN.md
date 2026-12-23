@@ -36,7 +36,6 @@ Rust code lines below exclude blanks, comments and unit tests (17,180 in `src/`)
   it leaves the store free. No arena of type handles was needed.
 - **BTreeMap/BTreeSet order.** `std.Map` keeps insertion order. Sorted `Vec`s replace the sets whose
   order is printed (error rows, requirement rows, record fields).
-- **Rc.** The declaration tables were shared only to make snapshots cheap: `Store.save` copies just the
-  mutable part. `Rc<Callable>` became an index into an arena, and `Rc::ptr_eq` index equality.
+- **Rc.** The declaration tables were shared only to make snapshots cheap: `Store.trial` leaves them out. `Rc<Callable>` became an index into an arena, and `Rc::ptr_eq` index equality.
 - **Closures over `&mut Self`** (`scoped_req(|c| ..)`, `at_site(.., |c| ..)`): opened by hand into
   enter/leave pairs.

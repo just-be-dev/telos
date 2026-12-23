@@ -463,7 +463,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     for t in lifted.templates { let _ = c.result_effects.insert(t.effect.name.clone()) }
     for e in lifted.errors { c.error(e.code, e.message.clone(), e.at) }
     c.store.includes = lifted.includes.clone()
-    let p = lifted.program.clone()
+    let p = lifted.program
     c.infer_kinds(p)
     c.declare(p)
     c.check_requires(p)
@@ -492,9 +492,9 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     // The ownership pass walks the tree and asks for types only to rule an escape out, so
     // it runs on ill-typed programs too.
     let found = c.diags.clone()
-    let analyzed = if c.members.is_empty() { p.clone() } else { c.members.program(p) }
     let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()) }
-    for d in analyze_ownership(analyzed, move checked, c.provision_plans) { found.push(d.clone()) }
+    let owned = if c.members.is_empty() { analyze_ownership(p, move checked, c.provision_plans) } else { analyze_ownership(c.members.program(p), move checked, c.provision_plans) }
+    for d in owned { found.push(d.clone()) }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
     let diagnostics = sort_diagnostics(found)
     let elaboration = c.elaboration()

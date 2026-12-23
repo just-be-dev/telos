@@ -1,0 +1,81 @@
+/// A table that can take back its changes, for work that is tried and may fail.
+///
+/// Only this namespace can write an entry: the fields are `priv`, so elsewhere the compiler refuses a write that goes round
+/// `edit`, which is what notes the old entry (`sealed_field_write`).
+namespace undo
+
+pub struct Table<T> {
+    priv items: Vec<T>
+    /// What the open trials changed, oldest first.
+    priv was: Vec<Was<T>>
+    /// How many entries there were when the innermost trial began. One after them was made by the trial, and undoing
+    /// drops it, so changes to it need no note.
+    priv floor: u64
+    /// How many trials are open.
+    priv open: u64
+}
+
+struct Was<T> { at: u64, item: T }
+
+/// Where a trial began. Linear, so the compiler refuses a path that neither keeps nor undoes it.
+pub linear struct Mark { len: u64, was: u64, floor: u64, open: u64 }
+
+pub fn Table.new<T>() -> Table<T> { Table { items: [], was: [], floor: 0, open: 0 } }
+
+pub fn Table.len<T>(t: Table<T>) -> u64 { t.items.len() }
+
+pub fn Table.is_empty<T>(t: Table<T>) -> bool { t.items.is_empty() }
+
+@inline pub fn Table.at<T>(t: Table<T>, i: u64) -> view T from { t } { t.items[i] }
+
+/// Add an entry; gives its index.
+pub fn Table.push<T>(mut t: Table<T>, move item: T) -> u64 {
+    t.items.push(move item)
+    t.items.len() - 1
+}
+
+/// Change entry `i`.
+pub fn Table.edit<T: std.Clone>(mut t: Table<T>, i: u64, change: |mut T| -> ()) {
+    t.note(i)
+    change(mut t.items[i])
+}
+
+/// Change entry `i` by moving `x` into it, which a closure can't do with what it captures.
+pub fn Table.edit_with<T: std.Clone, X>(mut t: Table<T>, i: u64, move x: X, change: |mut T, move X| -> ()) {
+    t.note(i)
+    change(mut t.items[i], move x)
+}
+
+priv fn Table.note<T: std.Clone>(mut t: Table<T>, i: u64) { if i < t.floor { t.was.push(Was { at: i, item: t.items[i].clone() }) } }
+
+/// Begin a trial, inside the one that is open if any. End it with `keep` or `undo`, the innermost first.
+pub fn Table.mark<T>(mut t: Table<T>) -> Mark {
+    let m = Mark { len: t.items.len(), was: t.was.len(), floor: t.floor, open: t.open }
+    t.floor = t.items.len()
+    t.open += 1
+    m
+}
+
+/// Back to how the table was at `m`.
+pub fn Table.undo<T>(mut t: Table<T>, move m: Mark) {
+    let Mark { len, was, floor, open } = move m
+    assert t.open == open + 1
+    while t.was.len() > was {
+        if (try t.was.pop()).ok() is .Some(w) {
+            let Was { at, item } = move w
+            t.items[at] = move item
+        }
+    }
+    t.items.truncate(len)
+    t.floor = floor
+    t.open = open
+}
+
+/// Keep what changed since `m`; a trial around it can still undo it.
+pub fn Table.keep<T>(mut t: Table<T>, move m: Mark) {
+    let Mark { was, floor, open, .. } = move m
+    assert t.open == open + 1
+    if open == 0 { t.was.truncate(was) }
+    t.floor = floor
+    t.open = open
+}

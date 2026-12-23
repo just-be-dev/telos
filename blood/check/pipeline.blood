@@ -36,7 +36,7 @@ pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
 pub fn verify(written: ast.Program) -> Verdict {
     let linked = written.clone()
     let _ = syntax.link(mut linked)
-    check_lifted(lift(linked))
+    check_lifted(lift(move linked))
 }
 
 pub const MAX_EXPANSIONS: u64 = 64
@@ -60,7 +60,8 @@ fn check_rows(move lifted: Lifted) -> CheckedRows {
             for e in out.errors { run.report.diagnostics.push(check_error(e)) }
             run.report.status = .Rejected
         }
-        return CheckedRows { program: out.program.clone(), run: move run }
+        let Lifted { program, .. } = move out
+        return CheckedRows { program: move program, run: move run }
     }
     CheckedRows { program: out.program.clone(), run: run_checker(out) }
 }
@@ -75,19 +76,18 @@ fn check_error(e: LiftError) -> core.Diagnostic { core.Diagnostic { phase: .Chec
 
 /// Check a desugared program; returns it, its member arms and provision lists lowered, with its report.
 fn check_lifted(move lifted: Lifted) -> Verdict {
-    let checked = check_rows(move lifted)
-    let program = checked.program.clone()
-    checked.run.members.remove_templates(mut program)
-    checked.run.members.apply(mut program)
-    lower_provisions(mut program, checked.run.plans)
-    let report = checked.run.report.clone()
-    checked.run.members.separate_widths(mut program, mut report.elaboration.widths)
+    let CheckedRows { program, run } = check_rows(move lifted)
+    let CheckerRun { report, plans, members, .. } = move run
+    members.remove_templates(mut program)
+    members.apply(mut program)
+    lower_provisions(mut program, plans)
+    members.separate_widths(mut program, mut report.elaboration.widths)
     Verdict { program: move program, report: move report }
 }
 
 /// Check a parsed program.
 pub fn check(written: ast.Program) -> CheckReport {
-    check_lifted(lift(written)).report.clone()
+    check_lifted(lift(written.clone())).report.clone()
 }
 
 /// Which reports the gate of `load` accepts.
@@ -166,7 +166,7 @@ pub fn load(source: core.Source, policy: LoadPolicy) -> Loaded fails { LoadError
 pub fn prepare_provisions(written: ast.Program) -> ast.Program fails { LoadError } {
     let result = written.clone()
     if has_provisions(mut result) || members_present(mut result) {
-        let checked = check_rows(lift(result))
+        let checked = check_rows(lift(result.clone()))
         let expanded = false
         for d in checked.program.decls {
             let id = d.name()

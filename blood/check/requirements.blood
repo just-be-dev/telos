@@ -43,7 +43,7 @@ struct Edge {
 }
 
 /// What explains the names of rows: where requests and calls are written. Only `Reqs.path` reads it. It grows and is
-/// cut back, and is no part of a snapshot, so that trying two types costs no more for it.
+/// cut back, so that trying two types costs no more for it.
 struct Trail {
     asked: Vec<Asked> = []
     placed: Vec<Placed> = []
@@ -53,7 +53,7 @@ struct Trail {
 
 /// How long a trail was.
 @derive(Copy)
-pub struct TrailMark { asked: u64, placed: u64, resolved: u64, copies: u64 }
+struct TrailMark { asked: u64, placed: u64, resolved: u64, copies: u64 }
 
 /// The call or installation that made an edge: the one at `index` among those out of `source`.
 struct Placed {
@@ -135,9 +135,15 @@ struct ReqSlot {
 
 /// All requirement rows of a check; a row is an index.
 pub struct Reqs {
-    slots: Vec<ReqSlot>
+    slots: undo.Table<ReqSlot>
     violations: Vec<Violation>
     trail: Trail
+}
+
+pub linear struct ReqMark {
+    slots: undo.Mark
+    violations: Vec<Violation>
+    trail: TrailMark
 }
 
 struct AddWork {
@@ -145,43 +151,46 @@ struct AddWork {
     name: str
 }
 
-pub fn Reqs.new() -> Reqs { Reqs { slots: [], violations: [], trail: Trail {} } }
+pub fn Reqs.new() -> Reqs { Reqs { slots: undo.Table.new(), violations: [], trail: Trail {} } }
 
-/// The rows as they are, without the trail, and where that ends.
-pub fn Reqs.save(r: Reqs) -> (Reqs, TrailMark) {
-    let t = r.trail
-    (Reqs { slots: r.slots.clone(), violations: r.violations.clone(), trail: Trail {} }, TrailMark { asked: t.asked.len(), placed: t.placed.len(), resolved: t.resolved.len(), copies: t.copies.len() })
+fn Trail.mark(t: Trail) -> TrailMark { TrailMark { asked: t.asked.len(), placed: t.placed.len(), resolved: t.resolved.len(), copies: t.copies.len() } }
+
+/// The part of `Store.trial` for the rows.
+pub fn Reqs.mark(mut r: Reqs) -> ReqMark { ReqMark { slots: r.slots.mark(), violations: r.violations.clone(), trail: r.trail.mark() } }
+
+pub fn Reqs.undo(mut r: Reqs, move m: ReqMark) {
+    let ReqMark { slots, violations, trail } = move m
+    r.slots.undo(move slots)
+    r.violations = move violations
+    r.trail.asked.truncate(trail.asked)
+    r.trail.placed.truncate(trail.placed)
+    r.trail.resolved.truncate(trail.resolved)
+    r.trail.copies.truncate(trail.copies)
 }
 
-/// Back to what `save` gave.
-pub fn Reqs.restore(mut r: Reqs, move old: Reqs, mark: TrailMark) {
-    let trail = std.mem.replace(mut r.trail, Trail {})
-    trail.asked.truncate(mark.asked)
-    trail.placed.truncate(mark.placed)
-    trail.resolved.truncate(mark.resolved)
-    trail.copies.truncate(mark.copies)
-    r = move old
-    r.trail = move trail
+pub fn Reqs.keep(mut r: Reqs, move m: ReqMark) {
+    let ReqMark { slots, .. } = move m
+    r.slots.keep(move slots)
 }
 
 fn Reqs.root(r: Reqs, q: u64) -> u64 {
     let at = q
-    while r.slots[at].layout_parent != at { at = r.slots[at].layout_parent }
+    while r.slots.at(at).layout_parent != at { at = r.slots.at(at).layout_parent }
     at
 }
 
-pub fn Reqs.layout(r: Reqs, q: u64) -> Option<Vec<Inst>> { r.slots[r.root(q)].layout.clone() }
+pub fn Reqs.layout(r: Reqs, q: u64) -> Option<Vec<Inst>> { r.slots.at(r.root(q)).layout.clone() }
 
-pub fn Reqs.has_layout(r: Reqs, q: u64) -> bool { r.slots[r.root(q)].layout.is_some() }
+pub fn Reqs.has_layout(r: Reqs, q: u64) -> bool { r.slots.at(r.root(q)).layout.is_some() }
 
 pub fn Reqs.set_layout(mut r: Reqs, q: u64, move layout: Vec<Inst>) {
     let root = r.root(q)
-    r.slots[root].layout = .Some(move layout)
+    r.slots.edit_with(root, move layout) { mut s, move l => s.layout = .Some(move l) }
 }
 
 /// Specialize a bounded callable in a union declaration without sharing its row.
 pub fn Reqs.specialize(mut r: Reqs, q: u64, level: u32, move layout: Vec<Inst>) -> u64 {
-    let bound = r.slots[q].bound.clone()
+    let bound = r.slots.at(q).bound.clone()
     if bound is .Some(b) {
         let fresh = r.bounded(b.names, b.origin, level)
         r.set_layout(fresh, move layout)
@@ -195,53 +204,54 @@ pub fn Reqs.join_layouts(mut r: Reqs, a: u64, b: u64) {
     if x == y { return }
     let root = std.num.min(x, y)
     let child = std.num.max(x, y)
-    r.slots[child].layout_parent = root
-    let other = std.mem.replace(mut r.slots[child].layout, .None)
-    let empty = if r.slots[root].layout is .Some(l) { l.is_empty() } else { true }
-    if empty && other.is_some() { r.slots[root].layout = move other }
+    let other = r.slots.at(child).layout.clone()
+    let empty = if r.slots.at(root).layout is .Some(l) { l.is_empty() } else { true }
+    r.slots.edit(child) { mut s =>
+        s.layout_parent = root
+        s.layout = .None
+    }
+    if empty && other.is_some() { r.slots.edit_with(root, move other) { mut s, move l => s.layout = move l } }
 }
 
-pub fn Reqs.contract(r: Reqs, q: u64) -> Option<Contract> { r.slots[q].contract.clone() }
+pub fn Reqs.contract(r: Reqs, q: u64) -> Option<Contract> { r.slots.at(q).contract.clone() }
 
-pub fn Reqs.set_contract(mut r: Reqs, q: u64, move c: Contract) { r.slots[q].contract = .Some(move c) }
+pub fn Reqs.set_contract(mut r: Reqs, q: u64, move c: Contract) {
+    r.slots.edit_with(q, move c) { mut s, move c => s.contract = .Some(move c) }
+}
 
-pub fn Reqs.bounded_row(r: Reqs, q: u64) -> bool { r.slots[q].bound.is_some() }
+pub fn Reqs.bounded_row(r: Reqs, q: u64) -> bool { r.slots.at(q).bound.is_some() }
 
 /// A fresh inferred row.
 pub fn Reqs.fresh(mut r: Reqs, level: u32) -> u64 {
     let n = r.slots.len()
     r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: [], bound: .None, out: [], level })
-    n
 }
 
 /// A row bounded by a written `requires` clause, which it also advertises.
 pub fn Reqs.bounded(mut r: Reqs, names: Vec<str>, origin: Origin, level: u32) -> u64 {
-    let n = r.fresh(level)
-    r.slots[n].names = names.clone()
-    r.slots[n].bound = .Some(Bound { names: names.clone(), origin: origin.clone() })
-    n
+    let n = r.slots.len()
+    let bound = Bound { names: names.clone(), origin: origin.clone() }
+    r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: names.clone(), bound: .Some(move bound), out: [], level })
 }
 
 /// Say where the bound of `q` is written.
 pub fn Reqs.written_at(mut r: Reqs, q: u64, clause: core.Span) {
-    let bound = std.mem.take(mut r.slots[q].bound)
-    if bound.is_some() {
-        r.slots[q].bound = match move bound {
-            .Some(b) => .Some(Bound { clause: .Some(clause), ..b })
-            .None => .None
-        }
-    }
+    let .Some(bound) = r.slots.at(q).bound.clone() else { return }
+    bound.clause = .Some(clause)
+    r.slots.edit_with(q, move bound) { mut s, move b => s.bound = .Some(move b) }
 }
 
-pub fn Reqs.release(mut r: Reqs, q: u64) { r.slots[q].bound = .None }
+pub fn Reqs.release(mut r: Reqs, q: u64) {
+    r.slots.edit(q) { mut s => s.bound = .None }
+}
 
 /// The names of a row, cell tokens included.
-pub fn Reqs.raw(r: Reqs, q: u64) -> Vec<str> { r.slots[q].names.clone() }
+pub fn Reqs.raw(r: Reqs, q: u64) -> Vec<str> { r.slots.at(q).names.clone() }
 
 /// The real effects of a row, sorted; lexical cell tokens are omitted.
 pub fn Reqs.effects(r: Reqs, q: u64) -> Vec<str> {
     let out: Vec<str> = []
-    for n in r.slots[q].names { if !n.starts_with(CELL) { let _ = names_add(mut out, effect_of(n)) } }
+    for n in r.raw(q) { if !n.starts_with(CELL) { let _ = names_add(mut out, effect_of(n)) } }
     out
 }
 
@@ -270,18 +280,18 @@ pub fn Reqs.add(mut r: Reqs, q: u64, names: Vec<str>) {
     let work: Vec<AddWork> = []
     for n in names { work.push(AddWork { row: q, name: n.clone() }) }
     while (try work.pop()).ok() is .Some(w) {
-        if names_has(r.slots[w.row].names, w.name) { continue }
+        if names_has(r.slots.at(w.row).names, w.name) { continue }
         let effect = effect_of(w.name)
         let violated: Option<Violation> = .None
-        if r.slots[w.row].bound is .Some(b) && !names_has(b.names, effect) {
+        if r.slots.at(w.row).bound is .Some(b) && !names_has(b.names, effect) {
             violated = .Some(Violation { origin: b.origin.clone(), effect: effect.clone(), name: w.name.clone(), row: w.row })
         }
         if violated is .Some(v) {
             if !violation_known(r.violations, v) { r.violations.push(v.clone()) }
             continue
         }
-        let _ = names_add(mut r.slots[w.row].names, w.name)
-        for e in r.slots[w.row].out {
+        r.slots.edit(w.row) { mut s => let _ = names_add(mut s.names, w.name) }
+        for e in r.slots.at(w.row).out {
             if names_has(e.except, w.name) { continue }
             if !e.fork { work.push(AddWork { row: e.to, name: w.name.clone() }) }
             else if forked(w.name) is .Some(n) { work.push(AddWork { row: e.to, name: n.clone() }) }
@@ -304,18 +314,18 @@ pub fn Reqs.edge(mut r: Reqs, source: u64, to: u64, except: Vec<str>) { r.edge_a
 /// `edge` for the call or installation at `at`.
 pub fn Reqs.edge_at(mut r: Reqs, source: u64, to: u64, except: Vec<str>, at: Option<core.Span>) {
     if source == to { return }
-    let names = names_minus(r.slots[source].names, except)
-    if at is .Some(span) { r.trail.placed.push(Placed { source, index: r.slots[source].out.len(), at: span }) }
-    r.slots[source].out.push(Edge { to, except: except.clone(), fork: false })
+    let names = names_minus(r.slots.at(source).names, except)
+    if at is .Some(span) { r.trail.placed.push(Placed { source, index: r.slots.at(source).out.len(), at: span }) }
+    r.slots.edit(source) { mut s => s.out.push(Edge { to, except: except.clone(), fork: false }) }
     r.add(to, names)
 }
 
 /// Give the last edge between two rows its position, when relating two types made it.
 pub fn Reqs.place(mut r: Reqs, source: u64, to: u64, at: core.Span) {
-    let i = r.slots[source].out.len()
+    let i = r.slots.at(source).out.len()
     while i > 0 {
         i -= 1
-        if r.slots[source].out[i].to == to {
+        if r.slots.at(source).out[i].to == to {
             r.trail.placed.push(Placed { source, index: i, at })
             return
         }
@@ -325,9 +335,9 @@ pub fn Reqs.place(mut r: Reqs, source: u64, to: u64, at: core.Span) {
 /// `source` is a forked child's row and `to` the fork site's.
 pub fn Reqs.fork_edge(mut r: Reqs, source: u64, to: u64, at: Option<core.Span>) {
     let names: Vec<str> = []
-    for n in r.slots[source].names { if forked(n) is .Some(f) { names.push(f.clone()) } }
-    if at is .Some(span) { r.trail.placed.push(Placed { source, index: r.slots[source].out.len(), at: span }) }
-    r.slots[source].out.push(Edge { to, except: [], fork: true })
+    for n in r.raw(source) { if forked(n) is .Some(f) { names.push(f.clone()) } }
+    if at is .Some(span) { r.trail.placed.push(Placed { source, index: r.slots.at(source).out.len(), at: span }) }
+    r.slots.edit(source) { mut s => s.out.push(Edge { to, except: [], fork: true }) }
     r.add(to, names)
 }
 
@@ -345,7 +355,7 @@ pub fn Reqs.reaches(r: Reqs, source: u64, to: u64) -> bool {
     let work: Vec<u64> = [source]
     while (try work.pop()).ok() is .Some(q) {
         if q == to { return true }
-        if seen.insert(q) { for e in r.slots[q].out { work.push(e.to) } }
+        if seen.insert(q) { for e in r.slots.at(q).out { work.push(e.to) } }
     }
     false
 }
@@ -356,7 +366,7 @@ pub fn Reqs.intercepted(r: Reqs, source: u64, to: u64, effect: str) -> bool {
     let work: Vec<u64> = [source]
     while (try work.pop()).ok() is .Some(q) {
         if !seen.insert(q) || q == to { continue }
-        for e in r.slots[q].out {
+        for e in r.slots.at(q).out {
             if (e.fork || names_has(e.except, effect)) && r.reaches(e.to, to) { return true }
             work.push(e.to)
         }
@@ -368,19 +378,18 @@ pub fn Reqs.intercepted(r: Reqs, source: u64, to: u64, effect: str) -> bool {
 /// Bounded rows are shared.
 pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64, u64>) -> u64 {
     if map.lookup(q) is .Some(c) { return c }
-    let shared = r.slots[q].bound.is_some() && r.slots[q].contract.is_none() && !r.has_layout(q)
-    if shared || r.slots[q].level <= level { return q }
-    let names = r.slots[q].names.clone()
-    let bound = r.slots[q].bound.clone()
-    let edges = r.slots[q].out.clone()
-    let c = r.fresh(at)
-    r.slots[c].names = move names
-    r.slots[c].bound = move bound
+    let shared = r.slots.at(q).bound.is_some() && r.slots.at(q).contract.is_none() && !r.has_layout(q)
+    if shared || r.slots.at(q).level <= level { return q }
+    let names = r.slots.at(q).names.clone()
+    let bound = r.slots.at(q).bound.clone()
+    let edges = r.slots.at(q).out.clone()
+    let c = r.slots.len()
+    r.slots.push(ReqSlot { contract: .None, layout_parent: c, layout: .None, names, bound, out: [], level: at })
     r.trail.copies.push(Copied { row: c, of: q, edges: edges.len() })
     map.insert(q, c)
     for e in edges {
         let to = r.copy_row(e.to, level, at, mut map)
-        r.slots[c].out.push(Edge { to, except: e.except.clone(), fork: e.fork })
+        r.slots.edit(c) { mut s => s.out.push(Edge { to, except: e.except.clone(), fork: e.fork }) }
     }
     c
 }

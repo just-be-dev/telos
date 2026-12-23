@@ -60,7 +60,7 @@ struct Ways {
 fn Reqs.ways(r: Reqs) -> Ways {
     let n = r.slots.len()
     let places: Vec<Vec<Option<core.Span>>> = []
-    for s in r.slots { places.push([.None for _ in 0..s.out.len()]) }
+    for q in 0..n { places.push([.None for _ in 0..r.slots.at(q).out.len()]) }
     for p in r.trail.placed { places[p.source][p.index] = .Some(p.at) }
     let w = Ways { into: [[] for _ in 0..n], asked: [[] for _ in 0..n], resolved: [[] for _ in 0..n], of: [.None for _ in 0..n] }
     // An instance is made after what it is an instance of.
@@ -68,8 +68,8 @@ fn Reqs.ways(r: Reqs) -> Ways {
         w.of[c.row] = .Some(c.of)
         for k in 0..c.edges { if places[c.row][k].is_none() { places[c.row][k] = places[c.of][k] } }
     }
-    for q in 0..n { for k in 0..r.slots[q].out.len() {
-        let e = r.slots[q].out[k].clone()
+    for q in 0..n { for k in 0..r.slots.at(q).out.len() {
+        let e = r.slots.at(q).out[k].clone()
         w.into[e.to].push(Incoming { source: q, except: e.except.clone(), fork: e.fork, at: places[q][k] })
     } }
     for a in r.trail.asked { w.asked[a.row].push(a.clone()) }
@@ -80,17 +80,17 @@ fn Reqs.ways(r: Reqs) -> Ways {
 /// The rows `name` came to `v.row` from, those without a position first and then in source order.
 fn Reqs.sources(r: Reqs, w: Ways, v: Visit) -> Vec<Reached> {
     let out: Vec<Reached> = []
-    if w.of[v.row] is .Some(q) { if names_has(r.slots[q].names, v.name) { out.push(Reached { row: q, name: v.name.clone(), at: .None }) } }
+    if w.of[v.row] is .Some(q) { if names_has(r.slots.at(q).names, v.name) { out.push(Reached { row: q, name: v.name.clone(), at: .None }) } }
     for e in w.into[v.row] {
         if names_has(e.except, v.name) || e.fork && !v.name.starts_with(FORKED) { continue }
-        if names_has(r.slots[e.source].names, v.name) { out.push(Reached { row: e.source, name: v.name.clone(), at: e.at }) }
+        if names_has(r.slots.at(e.source).names, v.name) { out.push(Reached { row: e.source, name: v.name.clone(), at: e.at }) }
         // A fork token stands for the child's own effect.
         if e.fork {
             let effect = effect_of(v.name)
-            if effect != v.name && names_has(r.slots[e.source].names, effect) { out.push(Reached { row: e.source, name: move effect, at: e.at }) }
+            if effect != v.name && names_has(r.slots.at(e.source).names, effect) { out.push(Reached { row: e.source, name: move effect, at: e.at }) }
         }
     }
-    for c in w.resolved[v.row] { if names_has(c.names, v.name) && names_has(r.slots[c.callee].names, v.name) { out.push(Reached { row: c.callee, name: v.name.clone(), at: .Some(c.at) }) } }
+    for c in w.resolved[v.row] { if names_has(c.names, v.name) && names_has(r.slots.at(c.callee).names, v.name) { out.push(Reached { row: c.callee, name: v.name.clone(), at: .Some(c.at) }) } }
     out.sort_by { a, b => position(a.at).cmp(position(b.at)) }
     out
 }
@@ -143,7 +143,7 @@ pub fn Reqs.path(r: Reqs, row: u64, name: str) -> Vec<Step> {
                     next.push(Visit { row: s.row, name: s.name.clone(), step: .Some(taken.len() - 1) })
                 } else { level.push(Visit { row: s.row, name: s.name.clone(), step: v.step }) }
             }
-            if declared.is_none() && v.row != row { if r.slots[v.row].bound is .Some(b) { if names_has(b.names, effect_of(v.name)) {
+            if declared.is_none() && v.row != row { if r.slots.at(v.row).bound is .Some(b) { if names_has(b.names, effect_of(v.name)) {
                 let steps = steps_to(taken, v.step)
                 steps.push(Step { at: b.clause ?? b.origin.span, kind: .Clause })
                 declared = .Some(move steps)

@@ -166,7 +166,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             out.push("}")
         }
         .Var(v) => {
-            if s.vars[v].rigid is .Some(name) {
+            if s.vars.at(v).rigid is .Some(name) {
                 out.push(name)
                 return
             }
@@ -444,7 +444,7 @@ fn Store.compares_any(s: Store, items: Vec<Ty>, generic: Set<u64>, mut seen: Set
 fn Store.compares_in(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> bool {
     let p = s.prune(t)
     match p {
-        .Var(v) => generic.contains(v) || s.vars[v].rigid.is_some()
+        .Var(v) => generic.contains(v) || s.vars.at(v).rigid.is_some()
         .Tuple(_) | .Interface(_, _) | .Result(_, _) | .Option(_) | .List(_) | .Record(_, _) => s.compares_any(parts(p), generic, mut seen)
         .Union(name, args) if s.unions.contains(name) => {
             if seen.len() > 256 { return s.compares_any(args, generic, mut seen) }
@@ -464,7 +464,7 @@ pub fn Store.require_comparable(mut s: Store, t: Ty) {
     s.compared_rows(t, mut seen, mut rows)
     for r in rows {
         let root = s.find_row(r)
-        if !s.rows[root].fixed { s.rows[root].comparable = true }
+        if !s.rows.at(root).fixed { s.compare_row(root) }
     }
 }
 

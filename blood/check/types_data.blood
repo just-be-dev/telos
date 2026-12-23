@@ -160,9 +160,9 @@ fn Store.relate_records(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch
     if same { return }
     if va is .Some(v) {
         if ve is .Some(w) {
-            if only_e.is_empty() && s.vars[v].rigid.is_some() {
+            if only_e.is_empty() && s.vars.at(v).rigid.is_some() {
                 s.bind_var(w, .Record(only_a.clone(), .Some(Box.new(.Var(v)))))?
-            } else if only_a.is_empty() && s.vars[w].rigid.is_some() {
+            } else if only_a.is_empty() && s.vars.at(w).rigid.is_some() {
                 s.bind_var(v, .Record(only_e.clone(), .Some(Box.new(.Var(w)))))?
             } else {
                 let rest = s.fresh()

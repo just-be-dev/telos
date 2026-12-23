@@ -189,21 +189,18 @@ fn Checker.try_unify_all(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
 
 /// `try_unify_all` over the first `n` pairs.
 fn Checker.try_unify_first(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
-    let saved = c.store.save()
-    for i in 0..std.num.min(n, std.num.min(a.len(), b.len())) {
-        if (try c.store.unify(a[i], b[i])).is_err() {
-            c.store.restore(move saved)
-            return false
-        }
-    }
-    true
+    let saved = c.store.trial()
+    let ok = true
+    for i in 0..std.num.min(n, std.num.min(a.len(), b.len())) { if ok && (try c.store.unify(a[i], b[i])).is_err() { ok = false } }
+    if ok { c.store.keep(move saved) } else { c.store.undo(move saved) }
+    ok
 }
 
 /// Whether the first `n` pairs can be unified; the store is left as it was.
 fn Checker.could_unify(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
-    let saved = c.store.save()
+    let saved = c.store.trial()
     let ok = c.try_unify_first(a, b, n)
-    c.store.restore(move saved)
+    c.store.undo(move saved)
     ok
 }
 
@@ -299,7 +296,7 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
 
 fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
     let effect = c.canonicals[i].effect.clone()
-    let saved = c.store.save()
+    let saved = c.store.trial()
     let left = c.canonicals[i].scheme.clone()
     let right = c.canonicals[j].scheme.clone()
     let a = canonical_head(c.store.instantiate(left))
@@ -319,7 +316,7 @@ fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
         }
     }
     let shown = if overlap { std.text.join(c.store.format_many(first_of(a, k)), ", ") } else { "" }
-    c.store.restore(move saved)
+    c.store.undo(move saved)
     if !overlap { return }
     let span = c.canonicals[i].span
     if k < a.len() {
@@ -461,7 +458,7 @@ fn Checker.check_decrease(mut c: Checker) {
     let steps: Vec<Decrease> = []
     for n in 0..c.canonicals.len() {
         let k = c.canonicals[n].clone()
-        let saved = c.store.save()
+        let saved = c.store.trial()
         let all = tuple_items(c.store.instantiate(k.scheme))
         // §5.6.6: decrease is measured on keys; determined arguments are outputs.
         let head = if all.is_empty() { [] } else { c.key_part(k.effect, all[0]) }
@@ -479,7 +476,7 @@ fn Checker.check_decrease(mut c: Checker) {
             let step: DecreaseStep = if bounded && part.size < whole.size { .Smaller } else if bounded && part.size == whole.size { .NoLarger } else { .Larger }
             steps.push(Decrease { effect: k.effect.clone(), prereq: k.prereqs[i].clone(), step, at: k.span })
         }
-        c.store.restore(move saved)
+        c.store.undo(move saved)
     }
     // The cycles of no-larger steps alone.
     let flat: Map<str, Vec<str>> = Map.new()
@@ -497,7 +494,7 @@ fn Checker.check_decrease(mut c: Checker) {
 /// way: only its own type variables bind (§5.6.3).
 fn Checker.canonical_matches(mut c: Checker, i: u64, effect: str, keys: Vec<Ty>) -> bool {
     if c.canonicals[i].effect != effect { return false }
-    let saved = c.store.save()
+    let saved = c.store.trial()
     let k = c.canonicals[i].clone()
     let made = c.store.instantiate_rows(k.scheme)
     let open: Vec<u64> = []
@@ -506,7 +503,7 @@ fn Checker.canonical_matches(mut c: Checker, i: u64, effect: str, keys: Vec<Ty>)
     let head = canonical_head(made.ty)
     let m = Matching { vars, open, subst: Map.new() }
     let ok = head.len() >= keys.len() && c.store.matches_all(head, keys, mut m)
-    c.store.restore(move saved)
+    c.store.undo(move saved)
     ok
 }
 

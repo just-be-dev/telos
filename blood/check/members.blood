@@ -278,16 +278,16 @@ fn Checker.member_family(mut c: Checker, ty: Ty) -> MemberFamily {
     let name: str = if family is .Interface(n, _) { n.clone() } else { "" }
     let .Some(used) = c.effect_use(name) else { return out }
     out.effect = .Some(name.clone())
-    let outside = c.store.save()
+    let outside = c.store.trial()
     if answer.is_some() && (try c.store.unify(family, .Interface(name.clone(), used.args))).is_err() { answer = .None }
     for op in used.sig.ops {
         // An operation is impossible only when no instantiation of the type parameters in scope
         // makes its answer the fixed one: inside `fn f<T>`, `get -> T` stays possible for an `Int`
         // answer. A probe is undone, so one feasible case never constrains another.
         if answer is .Some(fixed) {
-            let saved = c.store.save()
+            let saved = c.store.trial()
             let possible = (try c.store.refine(op.answer, fixed)).is_ok()
-            c.store.restore(move saved)
+            c.store.undo(move saved)
             if !possible {
                 out.impossible.push("$name.${op.name}")
                 continue
@@ -295,7 +295,7 @@ fn Checker.member_family(mut c: Checker, ty: Ty) -> MemberFamily {
         }
         out.cases.push(MemberCase { name: op.name.clone(), arity: op.params.len() })
     }
-    c.store.restore(move outside)
+    c.store.undo(move outside)
     out
 }
 

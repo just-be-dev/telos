@@ -213,9 +213,8 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
     let made = a.roots.len()
     let most = 2 * MAX_ROUNDS + 2 * a.fns.len()
     for round in 0..most {
-        // Rust stops after MAX_ROUNDS, also when a chain of more functions still has to learn
-        // what the last one does with a parameter. From there on both orders take turns.
-        let late = round + 1 >= MAX_ROUNDS
+        // Until no summary changes. Rust stops after MAX_ROUNDS, also when a chain of more functions still has to
+        // learn what the last one does with a parameter. From there on both orders take turns.
         let changed = false
         let names = a.fns.clone()
         if round >= MAX_ROUNDS && round % 2 == 0 { names.reverse() }
@@ -223,7 +222,7 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
             if p.decls[fns.lookup(n) ?? 0] is .Fn(f) {
                 let summary = a.fn_decl(f)
                 let old = a.summaries.lookup(n) ?? 0
-                if a.summary_key(old, made, late) != a.summary_key(summary, made, late) { changed = true }
+                if a.summary_key(old, made) != a.summary_key(summary, made) { changed = true }
                 a.summaries.insert(n.clone(), summary)
             }
         }
@@ -241,16 +240,13 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
     sort_diagnostics(a.found)
 }
 
-/// A text that differs when two summaries do. `made`: the number of roots before any body was
-/// analyzed; `late`: roots that belong to one analysis only do not count.
-fn Analyzer.summary_key(a: Analyzer, call: u64, made: u64, late: bool) -> str {
-    let names = KeyRoots.exact()
-    if late {
-        names.exact = false
-        for r in 0..made {
-            let _ = names.lasting.insert(r)
-            if a.param_results.lookup(r) is .Some(x) { let _ = names.lasting.insert(x) }
-        }
+/// A text that differs when two summaries do, apart from the ids of roots that one analysis made: each
+/// makes its own. `made`: the number of roots before any body was analyzed.
+fn Analyzer.summary_key(a: Analyzer, call: u64, made: u64) -> str {
+    let names = KeyRoots { lasting: Set.new(), seen: Map.new() }
+    for r in 0..made {
+        let _ = names.lasting.insert(r)
+        if a.param_results.lookup(r) is .Some(x) { let _ = names.lasting.insert(x) }
     }
     let out = ""
     write_call_key(a.calls, call, mut names, mut out)
