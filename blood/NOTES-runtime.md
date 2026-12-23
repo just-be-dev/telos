@@ -85,8 +85,7 @@ take the median of 5 runs (4 cores of a shared cloud machine, which now and then
 
 - Installations inside an explicit resumption that is dropped unresumed stay active, unless its
   clause ends, which discards it. No compared program shows this.
-- `max_scopes` counts closures and boxes, and only when the heap is collected.
-- differences/engine.md: a bug of Rust's not copied.
+- differences/engine.md: a bug of Rust's not copied, and where a low `max_frames` or `max_scopes` stops a run.
 - Reading JSON input, printing opaque values in `Debug` form, lowering, and checking patterns recurse on the
   native stack with the nesting of the input. Evaluation, printing and equality do not.
 - A program is limited to 2^24 code words (refused loudly).
@@ -115,7 +114,7 @@ All against telos-run-ref (Rust), comparing code, message, span and displayed va
 | `gen-state.py /tmp/gs 220 1` and `2`, `gc` | shared lists, closures, loops and `given` bodies: 307 programs, 614 runs, none differ |
 | `gen-match.py /tmp/gm 250 1` to `4`, `gc` | nested patterns with alternatives, rests and guards: 121 programs, none differ |
 | `load-errors.py out/telos-run` | programs that skipped the checker: Rust's loader refuses 74 of 264, ours the same 74 in the same words |
-| `blood test` | 103 pass, 12 of them the runtime's |
+| `blood test` | 104 pass, 13 of them the runtime's |
 
 With `gc` the few programs of the Rust tests that hold 10,000 to 2 million frames do not finish: each
 collection copies the whole stack.

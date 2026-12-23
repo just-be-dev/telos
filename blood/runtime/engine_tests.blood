@@ -87,3 +87,13 @@ test "the innermost block takes an error" {
     assert(region_at(m, 5) == 0 && region_at(m, 3) == 1 && region_at(m, 7) == 1)
     assert(region_at(m, 8) == NO_REGION && region_at(m, 9) == 2 && region_at(m, 12) == NO_REGION)
 }
+
+test "a limit on scopes counts the closures a run holds" {
+    let text = "fn main() {\n    let kept = List.map(List.filled(50, 1), fn(n) { fn { n } })\n    let made = List.map(List.filled(5000, 1), fn(n) { let f = fn { n }\n f() })\n    (List.length(kept), List.length(made))\n}\n"
+    let m = loaded(text)
+    m.limits.max_scopes = 20
+    assert(finish(mut m, std.u64.MAX) == "Out of memory: the run exceeded its limit of 20 scopes")
+    let n = loaded(text)
+    n.limits.max_scopes = 60
+    assert(finish(mut n, std.u64.MAX) == "(50, 5000)")
+}

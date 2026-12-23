@@ -163,6 +163,12 @@ pub fn big_new(mut m: Machine, move b: std.bigint.BigInt) -> u64 {
 
 // --- collection -----------------------------------------------------------------------------
 
+/// The least number of words allocated between two collections of this run. Scopes are counted
+/// by a collection and take two words or more, so a run held to few of them collects sooner.
+pub fn collection_step(m: Machine) -> u64 {
+    if m.limits.max_scopes < MIN_COLLECTION_WORDS / 4 { 2 * m.limits.max_scopes + 64 } else { MIN_COLLECTION_WORDS }
+}
+
 /// Whether enough was allocated since the last collection to collect again.
 pub fn wants_collection(m: Machine) -> bool { m.hp > m.gc_at || m.str_bytes > m.str_at }
 
@@ -229,7 +235,8 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
     m.hp = m.to_hp
     sweep_slabs(mut m)
     let live = m.hp - m.pinned
-    m.gc_at = m.hp + (if live > MIN_COLLECTION_WORDS { live } else { MIN_COLLECTION_WORDS })
+    let step = collection_step(m)
+    m.gc_at = m.hp + (if live > step { live } else { step })
     if m.limits.collect_always { m.gc_at = 0 }
     m.scopes = m.live_scopes
     m.collections += 1

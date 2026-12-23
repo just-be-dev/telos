@@ -15,6 +15,8 @@ pub fn run(mut m: Machine, budget: u64) -> u64 {
     // A request the host has not settled (a masked cancellation) is reported again.
     if m.pending && !m.sched.forked { return OUT_SUSPENDED }
     m.fuel = budget
+    let step = collection_step(m)
+    if step < MIN_COLLECTION_WORDS && m.gc_at > m.hp + step { m.gc_at = m.hp + step }
     loop {
         let out: u64 = try { burst(mut m)? } catch { Trap {} => OUT_FAILED }
         if out != OUT_FAILED { return out }
