@@ -46,6 +46,9 @@ def programs(paths):
             out += sorted(f for f in glob.glob(full + "/**/*.telos", recursive=True) if "node_modules" not in f)
         else:
             out.append(p)
+    # A file neither side finds would count as refused alike.
+    missing = [f for f in out if not os.path.exists(os.path.join(ROOT, f))]
+    if missing: raise SystemExit(f"no such file (paths are relative to the repository): {missing[0]}")
     return [os.path.relpath(f, ROOT) if os.path.isabs(f) and f.startswith(ROOT + "/") else f for f in out]
 
 
