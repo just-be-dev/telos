@@ -5,9 +5,10 @@
 namespace check
 
 /// What a root stands for: a named requirement, a scoped instance, a task scope or handle, a
-/// `mut` cell, a one-shot continuation, a parameter or what invoking one returns.
+/// `mut` cell, what a cell (by its root) holds whenever it is read, a one-shot continuation, a parameter
+/// or what invoking one returns.
 @derive(Copy, Eq)
-enum RootKind { Incoming, Instance, Handle, Cell, Continuation, Param(u64), ParamResult(u64) }
+enum RootKind { Incoming, Instance, Handle, Cell, Held(u64), Continuation, Param(u64), ParamResult(u64) }
 
 /// The frames and installations around a place, outermost first.
 @derive(Eq)
@@ -50,14 +51,50 @@ struct Val {
     roots: Vec<RootPath> = []
     parts: Option<Vec<Part>> = .None
     call: Option<u64> = .None
+    /// Where invoking it, or something in it, may put what it is given. Known even when `call` is not.
+    puts: Vec<Place> = []
+}
+
+/// Where a call may put something.
+@derive(Eq)
+struct Place {
+    ctx: Ctx
+    /// A forked task runs it (§9.2).
+    forked: bool = false
+    /// An exit takes it there, which works only inside its `boundary` (§7.1).
+    exit: bool = false
+    /// The cell that holds it then.
+    cell: Option<u64> = .None
+    /// The callback, by its parameter root, that it is given to.
+    callback: Option<u64> = .None
+    /// The effect whose handler gets it, as argument `arg` of `op`, or that a task forked into `ctx` performs. The
+    /// implementation is chosen where the call happens (§5.6.1).
+    effect: Option<str> = .None
+    /// The same, for the handler that this instance root names.
+    instance: Option<u64> = .None
+    op: str = ""
+    arg: u64 = 0
 }
 
 @derive(Eq)
 struct Keep {
     index: u64
-    ctx: Ctx
-    /// A forked task runs it (§9.2).
-    forked: bool = false
+    at: Place
+}
+
+/// `val` is given to the callback that is argument `index`.
+struct Give {
+    index: u64
+    val: Val
+}
+
+/// Add a place unless it is there.
+fn place_add(mut all: Vec<Place>, p: Place) { if !all.contains(p) { all.push(p.clone()) } }
+
+fn places(a: Vec<Place>, b: Vec<Place>) -> Vec<Place> {
+    let out = a.clone()
+    for p in b { place_add(mut out, p) }
+    out
 }
 
 /// The contract of a callable (§6.4).
@@ -65,9 +102,47 @@ struct Callable {
     params: Vec<u64> = []
     ret: Val = Val {}
     keeps: Vec<Keep> = []
+    gives: Vec<Give> = []
+    /// Tasks it forks into a scope around it, each with an effect they perform.
+    forks: Vec<Place> = []
     /// Parameters the callable may use more than once, sorted.
     multi: Vec<u64> = []
 }
+
+/// Where calling it may put things, whoever calls it.
+fn Callable.puts(k: Callable) -> Vec<Place> {
+    let out = places(k.ret.puts, k.forks)
+    for q in k.keeps { place_add(mut out, q.at) }
+    out
+}
+
+/// Whether the contract `i` names any place.
+fn names_places(calls: Vec<Callable>, i: u64) -> bool {
+    if !calls[i].keeps.is_empty() || !calls[i].forks.is_empty() || val_names_places(calls, calls[i].ret) { return true }
+    for g in calls[i].gives { if val_names_places(calls, g.val) { return true } }
+    false
+}
+
+fn val_names_places(calls: Vec<Callable>, v: Val) -> bool {
+    if !v.puts.is_empty() { return true }
+    if v.parts is .Some(parts) { for p in parts { if val_names_places(calls, p.val) { return true } } }
+    if v.call is .Some(i) { names_places(calls, i) } else { false }
+}
+
+/// The places `all`, seen from where only the callbacks `known` can still stand for something.
+fn left_places(all: Vec<Place>, known: Vec<u64>) -> Vec<Place> {
+    let out: Vec<Place> = []
+    for p in all {
+        if p.callback is .Some(f) { if !known.contains(f) { continue } }
+        let q = Place { ctx: Ctx { frames: [], withs: [] }, forked: p.forked, exit: p.exit, callback: p.callback }
+        if p.effect is .Some(e) { q = Place { effect: .Some(e.clone()), op: p.op.clone(), arg: p.arg, ..move q } }
+        place_add(mut out, q)
+    }
+    out
+}
+
+/// A place that outlives everything.
+fn anywhere() -> Place { Place { ctx: Ctx { frames: [], withs: [] } } }
 
 fn step(label: str, path: Vec<str>) -> Vec<str> {
     let out: Vec<str> = [label.clone()]
@@ -108,8 +183,12 @@ fn Val.root(root: u64) -> Val { Val { roots: [RootPath { root, path: [] }] } }
 /// `prefix`, the part's name and `suffix`.
 fn Val.composite(parts: Vec<Part>, prefix: str, suffix: str) -> Val {
     let roots: Vec<RootPath> = []
-    for p in parts { for r in p.val.roots { root_add(mut roots, r.root, step("$prefix${p.name}$suffix", r.path)) } }
-    Val { roots, parts: .Some(parts.clone()) }
+    let puts: Vec<Place> = []
+    for p in parts {
+        for r in p.val.roots { root_add(mut roots, r.root, step("$prefix${p.name}$suffix", r.path)) }
+        for w in p.val.puts { place_add(mut puts, w) }
+    }
+    Val { roots, parts: .Some(parts.clone()), puts }
 }
 
 /// The union of two possible values. Only a contract shared by both is kept.
@@ -126,7 +205,7 @@ fn Val.join(a: Val, b: Val) -> Val {
             parts = .Some(out)
         }
     } }
-    Val { roots, parts, call: if a.call == b.call { a.call } else { .None } }
+    Val { roots, parts, call: if a.call == b.call { a.call } else { .None }, puts: places(a.puts, b.puts) }
 }
 
 fn join_vals(vals: Vec<Val>) -> Val {
@@ -144,7 +223,7 @@ fn Val.via(v: Val, label: str) -> Val {
 }
 
 /// The same roots without shape or contract.
-fn Val.opaque(v: Val) -> Val { Val { roots: v.roots.clone() } }
+fn Val.opaque(v: Val) -> Val { Val { roots: v.roots.clone(), puts: v.puts.clone() } }
 
 /// A field or position: precise when the shape is known, else everything.
 fn Val.project(v: Val, key: str, label: str) -> Val {
@@ -187,6 +266,15 @@ fn write_key(calls: Vec<Callable>, v: Val, mut names: KeyRoots, mut out: str) {
         out.push("}")
     }
     if v.call is .Some(i) { write_call_key(calls, i, mut names, mut out) }
+    for p in v.puts { write_place_key(p, mut names, mut out) }
+}
+
+/// Where no body is left to look into, frames, installations and cells tell nothing.
+fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
+    out.push(if p.forked { " forked" } else if p.exit { " exit" } else { " to" })
+    if p.callback is .Some(f) { out.push(" "); names.write(f, mut out) }
+    if p.effect is .Some(e) { out.push(" $e.${p.op}.${p.arg}") }
+    out.push(",")
 }
 
 fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: str) {
@@ -197,7 +285,15 @@ fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: st
     }
     out.push(";")
     write_key(calls, calls[i].ret, mut names, mut out)
-    for k in calls[i].keeps { out.push(if k.forked { "task ${k.index}," } else { "${k.index}," }) }
+    for k in calls[i].keeps {
+        out.push("${k.index}")
+        write_place_key(k.at, mut names, mut out)
+    }
+    for g in calls[i].gives {
+        out.push("${g.index} gets ")
+        write_key(calls, g.val, mut names, mut out)
+    }
+    for p in calls[i].forks { write_place_key(p, mut names, mut out) }
     out.push(";")
     for m in calls[i].multi { out.push("$m,") }
     out.push(";)")
@@ -224,7 +320,7 @@ fn exceeds(calls: Vec<Callable>, v: Val, depth: u64, mut left: u64) -> bool {
 /// `v` with everything below `depth` levels opaque: the same roots, nothing known of its shape.
 fn cut(mut calls: Vec<Callable>, v: Val, depth: u64) -> Val {
     if depth == 0 { return v.opaque() }
-    let out = Val { roots: v.roots.clone() }
+    let out = v.opaque()
     if v.parts is .Some(parts) {
         let kept: Vec<Part> = []
         for p in parts { kept.push(Part { name: p.name.clone(), val: cut(mut calls, p.val, depth - 1) }) }
@@ -261,7 +357,7 @@ fn add_call(mut calls: Vec<Callable>, move k: Callable) -> u64 {
 /// The same value without `drop` (escapes already reported).
 fn without(mut calls: Vec<Callable>, v: Val, drop: Vec<u64>) -> Val {
     if drop.is_empty() { return v.clone() }
-    let out = Val {}
+    let out = Val { puts: v.puts.clone() }
     for r in v.roots { if !drop.contains(r.root) { out.roots.push(r.clone()) } }
     if v.parts is .Some(parts) {
         let kept: Vec<Part> = []
@@ -281,15 +377,32 @@ struct Argument {
     val: Val
 }
 
+/// The places with each callback that `map` replaces standing for where its argument puts things, and for the callbacks
+/// that the argument may hold.
+fn placed(all: Vec<Place>, map: Vec<Argument>) -> Vec<Place> {
+    let out: Vec<Place> = []
+    for w in all {
+        let known = false
+        if w.callback is .Some(f) { for a in map { if a.root == f {
+            known = true
+            for x in a.val.puts { place_add(mut out, x) }
+            for r in a.val.roots { place_add(mut out, Place { callback: .Some(r.root), ..w.clone() }) }
+        } } }
+        if !known { place_add(mut out, w) }
+    }
+    out
+}
+
 /// Replace roots by values (arguments for parameters), keeping paths readable.
 fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
     if map.is_empty() { return v.clone() }
-    let out = Val {}
+    let out = Val { puts: placed(v.puts, map) }
     for r in v.roots {
         let found = false
         for a in map {
             if a.root == r.root {
                 found = true
+                for w in a.val.puts { place_add(mut out.puts, w) }
                 for q in a.val.roots {
                     let joined = r.path.clone()
                     for x in q.path { joined.push(x.clone()) }
@@ -307,6 +420,10 @@ fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
     if v.call is .Some(i) {
         let k = calls[i].clone()
         k.ret = substitute(mut calls, k.ret, map)
+        k.gives = [Give { index: g.index, val: substitute(mut calls, g.val, map) } for g in k.gives]
+        let keeps: Vec<Keep> = []
+        for q in k.keeps { for at in placed([q.at.clone()], map) { keeps.push(Keep { index: q.index, at: at.clone() }) } }
+        k.keeps = move keeps
         out.call = .Some(add_call(mut calls, move k))
     }
     out

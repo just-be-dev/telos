@@ -1,4 +1,37 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== blood/differences/checker/captures-that-got-away.telos
+parse 46243723602e 44d4eee9c1e6
+check: rejected
+:31:19: error[capture]: An argument of `Put` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:38:25: error[capture]: An argument kept by `holder` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:44:23: error[capture]: An argument of `Put` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:52:26: error[capture]: An argument of the performed request retains `c` (through a described argument, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:61:16: error[capture]: An argument kept by this callee retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:70:12: error[capture]: What `apply` gives a callback, which keeps it, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:77:14: error[capture]: A forked task cannot use `n` (through a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
+:87:16: error[capture]: What `apply` gives a callback, which keeps it, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:99:7: error[capture]: The result of this `given` retains `c` (through the value held by `cell`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:107:24: error[capture]: A task forked here uses the installation of Counter that is the default here, but its `Task.scope` ends after that `given` (§9); open a scope inside the `given`
+:117:24: error[capture]: The callback of `Fork` retains a task handle (through a closure capturing `a`), which is valid only inside its `Task.scope` call (§9)
+  apply: fn(fn('a) -> 'b, 'a) -> ()
+  by_a_callback: fn() -> Int
+  by_a_callback_into_a_task: fn() -> ()
+  by_a_default_of_a_task: fn() -> ()
+  by_a_description: fn() -> Int
+  by_a_task_of_an_outer_scope: fn() -> ()
+  by_an_exit_given_away: fn() -> Int
+  by_an_operation_value: fn() -> Int
+  fixed: fixed(Int) for Counter
+  from_a_cell_read_later: fn() -> Int
+  from_the_argument_of_a_handler: fn() -> fn() -> Int
+  from_the_state_of_a_handler: fn() -> fn() -> Int
+  holder: holder(fn() -> Int) for Store
+  inside: fn() -> Int
+  passes_on: passes_on() for Store
+  store: store() for Store
+  through_a_clause: fn() -> Int
+signatures 724ab644274b
+format 3576ff0fcfc0
 === blood/differences/checker/cell-leaves-through-exit.telos
 parse 6ee8d7ede09f 92c243fb1071
 check: rejected
@@ -89,6 +122,26 @@ check: rejected
   partial: fn() -> fn(List<Int>) -> List<Int>
 signatures 7ddf1b814f5d
 format same
+=== blood/differences/checker/numbers-leave.telos
+parse 9cf6e4c0294f 460ddcfc8fe9
+check: verified
+  beside_a_closure: fn() -> Int
+  fixed: fixed(Int) for Counter
+  from_a_callback: fn(fn() -> fn() -> Int) -> Int
+  from_a_list: fn() -> Int
+  main: fn() -> (Int, Int, Int)
+  second: fn(('a, 'b)) -> 'b
+signatures 613f4be27198
+format 1ca12c202332
+artifact v4 3681 e74107e85ab3
+contract f19d2fd5a5d5
+bindings aadaf1872849 cfec5da588c5 264b2965f035
+> {"call":"beside_a_closure","args":[]}
+< {"int":"2"} 2
+> {"call":"from_a_list","args":[]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"},{"int":"3"}]} (1, 2, 3)
 === blood/differences/checker/request-pattern-keeps-captures.telos
 parse 85a1da2238fc df1fe690b744
 check: rejected

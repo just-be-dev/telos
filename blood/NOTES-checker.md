@@ -59,9 +59,12 @@ their evidence and their tails: `tools/parity_compile.py` compared them through 
    store is unified directly and the trial undone when that fails, with the same result.
 7. The call's test whether a parameter is ever named needs the callee's body; it is answered for
    every function before checking starts (`unused_params`).
-8. The ownership pass repeats until nothing changes, as before, but a round analyzes a function
-   again only if a summary it asked for has changed. The findings of its last analysis are the ones
-   reported, so they are the same.
+8. The ownership pass repeats until nothing changes, as before, but a round analyzes a function or
+   an implementation again only if a contract it asked for has changed. The findings of its last
+   analysis are the ones reported, so they are the same. This works because a body learns of others
+   only through contracts (`summary_of`, `clauses_of`), and a contract names no frame, installation
+   or cell of the body it came from (`Analyzer.left`). A new way to look at another body has to go
+   through `asked` too.
 9. A canonical implementation's head is matched against a request directly, and two heads are first
    compared by shape: no instantiation and no trial for the pairs that can't match.
 10. A module is parsed for its imports and for the program at once, at the place it will most likely

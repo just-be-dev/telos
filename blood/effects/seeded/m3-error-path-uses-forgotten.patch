@@ -1,13 +1,13 @@
 Found as: unsound: verified, but it resumes a continuation twice
 diff --git a/blood/check/capture.blood b/blood/check/capture.blood
-index e422d3b..c86167a 100644
+index 9181ade..2d5ed7b 100644
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -844,7 +844,6 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
-         .Propagate { operand, bang } => {
+@@ -1309,7 +1309,6 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
              let v = a.expr(operand.view())
-             a.leave_frame(v, bang, "The error propagated here")
--            a.fails()
+             if !a.checked.succeeds(operand.view()) {
+                 a.leave_frame(v, bang, "The error propagated here")
+-                a.fails()
+             }
              v
          }
-         .Forward { operand, star } => {
