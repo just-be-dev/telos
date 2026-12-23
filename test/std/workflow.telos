@@ -1,0 +1,76 @@
+import std/list
+import std/workflow.{on_failure}
+
+error SoldOut(what: String)
+error Declined
+error NoAnswer
+
+effect Trip =
+    | Book(what: String) -> Result<String, SoldOut>
+    | Cancel(what: String) -> Result<(), NoAnswer>
+    | Charge -> Result<Int, Declined>
+
+// Books everything but `missing`, and gives the answer with what was asked, in order.
+impl desk(missing: String, pays: Bool) for Trip {
+    mut log: List<String> = []
+    Book(what), resume => {
+        log = list.append(log, "book {what}")
+        resume(what == missing ? Err(SoldOut(what)) ?? Ok(what))
+    }
+    Cancel(what), resume => {
+        log = list.append(log, "cancel {what}")
+        resume(what == "taxi" ? Err(NoAnswer) ?? Ok(()))
+    }
+    Charge, resume => resume(pays ? Ok(420) ?? Err(Declined))
+    return(value) => (value, log)
+}
+
+fn trip() -> Result<Int, SoldOut | Declined> requires Trip {
+    let flight = Trip.Book("flight")!
+    on_failure(fn {
+        Trip.Cancel(flight)
+    }) {
+        let room = Trip.Book("room")!
+        on_failure(fn {
+            Trip.Cancel(room)
+        }) {
+            Trip.Charge
+        }
+    }
+}
+
+// expect: (Ok(420), ["book flight", "book room"])
+fn test_nothing_to_undo() {
+    trip() given desk("", true)
+}
+
+// expect: (Err(Declined), ["book flight", "book room", "cancel room", "cancel flight"])
+fn test_last_to_first() {
+    trip() given desk("", false)
+}
+
+// Only what was booked is cancelled.
+// expect: (Err(SoldOut("room")), ["book flight", "book room", "cancel flight"])
+fn test_only_what_was_done() {
+    trip() given desk("room", true)
+}
+
+// expect: (Err(SoldOut("flight")), ["book flight"])
+fn test_first_step_fails() {
+    trip() given desk("flight", true)
+}
+
+// An undo that fails doesn't hide the first error.
+fn ride() -> Result<Int, SoldOut | Declined> requires Trip {
+    let taxi = Trip.Book("taxi")!
+    on_failure(fn {
+        Trip.Cancel(taxi)
+    }) {
+        Trip.Charge
+    }
+}
+
+// expect: (Err(Declined), ["book taxi", "cancel taxi"])
+fn test_undo_fails() {
+    ride() given desk("", false)
+}

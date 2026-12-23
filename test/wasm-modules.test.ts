@@ -713,6 +713,7 @@ describe("the bundled standard library", () => {
       "std/string",
       "std/task",
       "std/test",
+      "std/workflow",
     ]);
     for (const m of library.modules) {
       assert.strictEqual(m.origin, `${m.path}.telos`);
