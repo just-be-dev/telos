@@ -17,9 +17,14 @@ of the default programs, of N programs made by tools/runtime/gen-tasks.py and of
 - recovers and verifies --mutants damaged histories: records dropped, swapped, repeated, taken from
   another run, moved behind the end, or edited. Verdict, record number and text must agree.
 
+With --workers N it instead runs each entry N times over one journal file. A worker of either
+implementation, chosen at random, does a few steps and is killed, sometimes in the middle of one; at
+every handover both recover a copy of the file and must stand at the same place, and both verify the
+file at the end.
+
 A difference counts as known only if it is one of `EXCEPTIONS`, which names each and checks it.
 """
-import argparse, collections, json, os, random, re, select, subprocess, sys, tempfile
+import argparse, collections, json, os, random, re, select, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,11 +45,11 @@ EXCEPTIONS = {
 class Side:
     """One of the two binaries."""
 
-    def __init__(self, path):
-        self.path, self.p = path, None
+    def __init__(self, path, *args):
+        self.command, self.p = [path, *args], None
 
     def start(self):
-        self.p = subprocess.Popen([self.path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT)
+        self.p = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT)
         self.buffer = b""
 
     def send(self, command):
@@ -368,6 +373,91 @@ class Host:
                     self.tally[f"known: {e}"] += 1
 
 
+def framed(content):
+    """The records of a journal file, in hex."""
+    out, at = [], 0
+    while at < len(content):
+        end = content.index(b"\n", at)
+        size = int(content[at:end].split(b" ")[1], 16)
+        out.append(content[end + 1 : end + 1 + size].hex())
+        at = end + size + 2
+    return out
+
+
+def retrace(pair, content, bind):
+    """Raise the known difference at one of the steps of a journal the two disagree on."""
+    journal = framed(content)
+    for cut in range(1, len(journal) + 1):
+        pair.ask("journal " + " ".join(journal[:cut]))
+        pair.ask(bind)
+        pair.ask("recover")
+
+
+def workers(host, r, program, entry, directory):
+    """One run by many workers on one file."""
+    pair, tally = host.pair, host.tally
+    path, copies = directory / "run.journal", [directory / "copy-blood", directory / "copy-rust"]
+    for f in [path, *copies]:
+        f.unlink(missing_ok=True)
+    binaries = [pair.blood.command[0], pair.rust.command[0]]
+    opening = [f"load {program.path}", host.bind(r, entry)]
+    args = [program.values.of(r, p["type"]).hex() for p in entry["params"]]
+
+    def worker(which, file, command):
+        side = Side(binaries[which], str(file))
+        for c in opening + [command]:
+            side.send(c)
+            reply = side.receive()
+        return side, Reply(reply)
+
+    def kill(side):
+        side.p.kill()
+        side.p.communicate()
+
+    side, reply = worker(r.randrange(2), path, f"start r {entry['name']} {' '.join(args)}")
+    if not reply.records:
+        kill(side)
+        return
+    for _ in range(60):
+        for _ in range(r.randint(0, 3)):
+            if not reply.pending:
+                break
+            command = host.action(r, program, reply, [])
+            if command.startswith("fail"):
+                continue
+            side.send(command)
+            if r.random() < 0.2:
+                time.sleep(r.random() * 0.0005)
+                tally["killed in a step"] += 1
+                break
+            reply = Reply(side.receive())
+        kill(side)
+        tally["workers"] += 1
+        content = path.read_bytes()
+        seen = []
+        for which, copy in enumerate(copies):
+            copy.write_bytes(content)
+            side, reply = worker(which, copy, "recover")
+            kill(side)
+            seen.append((reply.lines, copy.read_bytes()))
+        if [same_text(x) for x in seen[0][0]] != [same_text(x) for x in seen[1][0]] or seen[0][1] != seen[1][1]:
+            retrace(pair, content, opening[1])
+            raise Different([f"{path}: {content!r}"], seen[0][0], seen[1][0])
+        side, reply = worker(r.randrange(2), path, "recover")
+        if not reply.pending:
+            break
+    kill(side)
+    ends = []
+    for which in (0, 1):
+        side, reply = worker(which, path, "verify")
+        kill(side)
+        ends.append(reply.lines)
+    if ends[0] != ends[1] or ends[0][0] != "ok":
+        retrace(pair, path.read_bytes(), opening[1])
+        raise Different([f"{path}: {path.read_bytes()!r}"], *ends)
+    tally["files verified by both"] += 1
+
+
 def mutant(r, journal, others):
     j, n = list(journal), len(journal)
     i, k = r.randrange(n), r.randrange(n)
@@ -459,6 +549,7 @@ def main():
     p.add_argument("--generated", type=int, default=0)
     p.add_argument("--prefixes", type=int, default=1000)
     p.add_argument("--mutants", type=int, default=10)
+    p.add_argument("--workers", type=int, default=0, metavar="N", help="kill workers instead: N runs of each entry")
     p.add_argument("--build", choices=["collect"], help="Blood and Rust collect after every transition")
     p.add_argument("--show", type=int, default=5)
     a = p.parse_args()
@@ -490,7 +581,20 @@ def main():
             for entry in program.entries:
                 tally["entries"] += 1
                 journals, reload = [], True
-                for run in range(a.runs):
+                if a.workers:
+                    pair.ask(f"load {path}")
+                for run in range(a.workers):
+                    rng = random.Random(f"{path.name} {entry['name']} {a.seed} {run} workers")
+                    try:
+                        workers(host, rng, program, entry, t)
+                    except Unwritable as e:
+                        tally[f"entries without arguments ({e})"] += 1
+                        break
+                    except Known as e:
+                        tally[f"known: {e}"] += 1
+                    except Different as e:
+                        failures.append((path, entry["name"], e))
+                for run in range(0 if a.workers else a.runs):
                     rng = random.Random(f"{path.name} {entry['name']} {a.seed} {run}")
                     pair.log = []
                     try:
@@ -526,7 +630,7 @@ def main():
     for path, entry, e in failures[: a.show]:
         print(f"\n{path} {entry}")
         log, ours, theirs = e.args if len(e.args) == 3 else ([], [str(e)], [])
-        last = max(i for i, c in enumerate(log) if c.startswith(("journal", "load")))
+        last = max((i for i, c in enumerate(log) if c.startswith(("journal", "load"))), default=0)
         print("\n".join(c[:2000] for c in log[max(0, last - 1):]))
         for x, y in zip(ours + [""] * len(theirs), theirs + [""] * len(ours)):
             if same_text(x) != same_text(y):

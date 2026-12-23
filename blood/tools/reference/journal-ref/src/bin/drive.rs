@@ -10,8 +10,8 @@ use telos::{CallError, HostValue};
 use telos_core::Source;
 use telos_journal::codec::{decode_value, encode_value};
 use telos_journal::{
-    Binding, Correlation, Delivery, DurableProgram, DurableRun, JournalError, OperationClass,
-    Outcome, PendingOperation, RunId, Status, Store, StoreError,
+    Binding, Correlation, Delivery, DurableProgram, DurableRun, FileStore, JournalError,
+    OperationClass, Outcome, PendingOperation, RunId, Status, Store, StoreError,
 };
 
 #[derive(Default)]
@@ -21,6 +21,8 @@ struct Journal {
     fail_in: u64,
     /// The failing append is committed all the same.
     kept: bool,
+    /// Keeps the records instead.
+    file: Option<FileStore>,
 }
 
 #[derive(Clone, Default)]
@@ -28,11 +30,18 @@ struct DriveStore(Rc<RefCell<Journal>>);
 
 impl Store for DriveStore {
     fn records(&mut self) -> Result<Vec<Vec<u8>>, StoreError> {
-        Ok(self.0.borrow().records.clone())
+        let mut j = self.0.borrow_mut();
+        match &mut j.file {
+            Some(file) => file.records(),
+            None => Ok(j.records.clone()),
+        }
     }
 
     fn append(&mut self, index: u64, record: &[u8]) -> Result<(), StoreError> {
         let mut j = self.0.borrow_mut();
+        if let Some(file) = &mut j.file {
+            return file.append(index, record);
+        }
         let found = j.records.len() as u64;
         if index != found {
             return Err(StoreError::Conflict { expected: index, found });
@@ -319,17 +328,20 @@ impl Session {
             }
             writeln!(out, "committed {}", run.committed()).unwrap();
         }
-        let j = self.store.0.borrow();
-        for r in &j.records[self.shown..] {
+        let records = self.store.records().unwrap();
+        for r in &records[self.shown..] {
             writeln!(out, "+ {}", hex(r)).unwrap();
         }
-        self.shown = j.records.len();
+        self.shown = records.len();
         out
     }
 }
 
 fn main() {
     let mut session = Session::default();
+    if let Some(path) = std::env::args().nth(1) {
+        session.store.0.borrow_mut().file = Some(FileStore::open(path).unwrap());
+    }
     let mut out = std::io::stdout().lock();
     for input in std::io::stdin().lock().lines() {
         let input = input.unwrap();

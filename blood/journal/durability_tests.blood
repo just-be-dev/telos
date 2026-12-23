@@ -352,3 +352,58 @@ test "code values are never journaled" {
         assert stands(r.status()) == "waiting h/0/0 Hook.Get(1)" && r.pending().len() == 1 && count() == 2
     }
 }
+
+// --- in a file --------------------------------------------------------------------------------------
+// Killed processes, of both implementations on one file: tools/parity_journal.py --workers.
+
+test "a journal in a file survives an interrupted append" {
+    let p = durable(REPLAY)?
+    provide { std.sys.MemFs } {
+        let approval = provide { FileJournal("run") } {
+            let r = report(p, "f1")?
+            let _ = answer_next(mut r)?
+            oldest(r)?.correlation
+        }
+        let good = std.sys.Fs.read("run")?
+        // An append cut off at every possible byte of a frame.
+        let frame = std.bytes.of_str("TJ1 c 0123456789012345678901234567890123456789012345678901234567890123\nAbcdefghijkl\n")
+        for cut in 1..=frame.len() {
+            let torn = good.view_of().to_vec()
+            torn.append_move(frame[0..cut].to_vec())
+            std.sys.Fs.write("run", torn)?
+            provide { FileJournal("run") } {
+                assert Repaired.cut() == Option.Some(cut)
+                let again = DurableRun.recover(p, report_bindings())?
+                assert oldest(again)?.correlation == approval
+            }
+            assert std.bytes.eq(std.sys.Fs.read("run")?, good)
+        }
+    }
+}
+
+test "each worker opens the file anew" {
+    // §10.4: the first is lost while the approval waits, the second after it dispatched the command.
+    let p = durable(REPLAY)?
+    provide { std.sys.MemFs } {
+        let approval = provide { FileJournal("run") } {
+            let r = report(p, "proc")?
+            let _ = answer_next(mut r)?
+            oldest(r)?.correlation
+        }
+        let publish = provide { FileJournal("run") } {
+            let r = DurableRun.recover(p, report_bindings())?
+            let o = oldest(r)?
+            assert o.correlation == approval && o.recovered && label(o) == "draft about cats"
+            let _ = answer_next(mut r)?
+            let _ = r.begin_dispatch(oldest(r)?.correlation)?
+            oldest(r)?.correlation
+        }
+        assert publish.op.show() == "proc/0/2"
+        provide { FileJournal("run") } {
+            let r = DurableRun.recover(p, report_bindings())?
+            assert oldest(r)?.correlation == publish && oldest(r)?.delivery == Delivery.MaybeDelivered(1)
+            assert answer_next(mut r)? == PUBLISHED
+        }
+        provide { FileJournal("run") } { assert recovered(p, report_bindings()) == PUBLISHED && verified(p, report_bindings()) == PUBLISHED }
+    }
+}
