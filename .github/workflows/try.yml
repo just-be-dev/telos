@@ -1,0 +1,71 @@
+# Throwaway: runs the mise tasks on machines the author does not have. Not for main.
+name: Try the mise tools
+on:
+  push:
+    branches: [try-mise-tools]
+permissions:
+  contents: read
+concurrency:
+  group: try-mise-tools
+  cancel-in-progress: true
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: bare-linux-x64, os: ubuntu-latest, container: "ubuntu:24.04" }
+          - { name: linux-x64, os: ubuntu-latest, container: "" }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, container: "" }
+          - { name: macos-arm64, os: macos-latest, container: "" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 45
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: /
+      MISE_YES: 1
+      GITHUB_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - if: matrix.container != ''
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git curl ca-certificates build-essential clang > /dev/null
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: mise alone
+        run: |
+          git config --global --add safe.directory '*'
+          curl -fsSL https://mise.run | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Try every task
+        run: |
+          uname -a; clang --version | head -2
+          try() {
+            local start=$SECONDS log="/tmp/${1//[^a-z0-9]/-}.log" status=0
+            shift; "$@" > "$log" 2>&1 || status=$?
+            echo "RESULT ${{ matrix.name }} status=$status $((SECONDS - start))s: $*"
+            tail -n "$([ $status = 0 ] && echo 3 || echo 60)" "$log" | cut -c1-300 | sed 's/^/    /'
+          }
+          try install mise install
+          try where mise exec -- bash -c 'echo "$WASI_SDK_PATH"; command -v clang wasm-ld python3 lua; python3 --version'
+          try wasm mise run build:wasm
+          try runtime mise run build:wasm:runtime
+          try telos mise run build:telos
+          try lsp mise run editor:lsp:check
+          try rebuild bash -c 'mise run wasm:artifact && mise run wasm:check --rebuild'
+          try size mise run wasm:size
+          try js mise run test:js
+          try verify mise run editor:verify
+          try grammar mise run grammar:check
+          ls ~/.cache/tree-sitter ~/Library/Caches/tree-sitter 2>&1 | sed 's/^/    ts cache: /'
+          try github mise run editor:github:package
+          try ui mise run ui:e2e
+          try repl mise exec -- python3 -I blood/tools/test_repl.py --bin blood/out/telos
+          try lua mise run bench:lua:check
+          try formal mise run formal:replay
+          exit 0
