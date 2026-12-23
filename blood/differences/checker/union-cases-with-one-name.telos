@@ -1,0 +1,50 @@
+type Size =
+    | Small
+    | Medium
+type Weight =
+    | Medium(Int)
+    | Bold
+type Parcel =
+    | Small(Size, Weight)
+    | Lost
+
+error Bold(n: Int)
+
+fn size(s: Size) -> Int {
+    match s {
+        .Small => 1
+        .Medium => 2
+    }
+}
+fn weight(w: Weight) -> Int {
+    match w {
+        Medium(n) => n
+        .Bold => 4
+    }
+}
+// `Small` inside `Small`: Rust refuses the match already in `check`.
+fn parcel(p: Parcel) -> Int {
+    match p {
+        .Small(.Small, .Medium(n)) => n
+        .Small(.Medium, .Medium(n)) => 10 * n
+        .Small(_, .Bold) => 100
+        .Lost => 0
+    }
+}
+
+machine scale() {
+    effect =
+        | Put(size: Size) -> Int
+    state =
+        | Medium(count: Int)
+        | Off
+    initial Off
+    Off, Put(.Medium) => (Medium(1), 0)
+    Off, Put(.Small) => (Off, 1)
+    Medium(n), Put(_) => (Medium(n + 1), n)
+}
+
+fn main() {
+    let put = (Scale.Put(.Medium) + Scale.Put(.Small) + Scale.Put(.Medium)) given scale()
+    (size(.Medium), weight(.Medium(7)), parcel(.Small(.Medium, .Medium(5))), parcel(.Small(.Small, .Bold)), put)
+}

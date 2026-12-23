@@ -235,8 +235,12 @@ struct ReqFrame {
     owned: Vec<str>
 }
 
+/// An installation whose handler tasks forked in its body may reach.
 struct SharedInstall {
     row: u64
+    outer: u64
+    /// What the implementation requires, of the same task as its clauses run on.
+    deps: Option<u64>
     effect: str
     name: str
     at: core.Span
@@ -272,6 +276,10 @@ struct Checker {
     req_frames: Vec<ReqFrame> = []
     cells: u64 = 0
     shared_installs: Vec<SharedInstall> = []
+    /// The module of the declaration being checked, as linked names spell it ("" for the entry).
+    module: Option<str> = .None
+    /// The implementations of installations that forked tasks use.
+    forked_installs: Set<core.Span>
     cell_sites: Map<str, CellSite>
     type_site: Option<core.Span> = .None
     tail_sites: Vec<TailSite> = []
@@ -385,7 +393,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new()
         unused_params: Map.new()
-        members: MemberExpansion.new(), provision_plans: Map.new()
+        members: MemberExpansion.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }
 }
 
@@ -499,6 +507,8 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             // Types live in their own namespace.
             .Type(_) => {}
             .Machine(d) => {
+                // The state cell is fiber-local like a `mut` (§6.5).
+                c.stateful.push(d.name.name.clone())
                 if d.inline_effect is .Some(e) { c.add_global(e.name, e.span, .Effect, i) }
                 c.add_global(d.name, d.span, .Machine, i)
             }

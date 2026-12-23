@@ -2,15 +2,25 @@
 """Compare `telos.check.main` with `telos check --types`, file by file.
 
     blood build telos.check.main -o out/check
-    python3 tools/parity_check.py [--binary out/check] [--rust PATH] [--show N] [FILE...]
+    python3 tools/parity_check.py [--binary out/check] [--rust PATH] [--show N] [--except differences/checker.md] [FILE...]
 
 A file is `identical` (same standard output and exit status), `unported` (the port says
 so) or `wrong`; wrong files are grouped by how they differ.
 """
-import argparse, collections, glob, os, subprocess, sys, time
+import argparse, collections, glob, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def exceptions(path):
+    """The programs beside a file of differences, and those it lists as `- `path`` under "Programs of the corpus".
+
+    A name without a folder is a program of tools/extract_programs.py, wherever it was written."""
+    if not path: return set()
+    text = open(path).read().split("## Programs of the corpus", 1)[1].split("\n## ", 1)[0]
+    beside = glob.glob(os.path.splitext(os.path.abspath(path))[0] + "/*.telos")
+    return {*beside, *(os.path.join(ROOT, f) if "/" in f else f for f in re.findall(r"^- `([^`]+)`", text, re.M))}
 
 
 def run(binary, file, args=()):
@@ -50,6 +60,7 @@ def main():
     p.add_argument("--binary", default=os.path.join(ROOT, "blood/out/check"))
     p.add_argument("--rust", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../target/release/telos"))
     p.add_argument("--show", type=int, default=0, help="print the first N wrong files")
+    p.add_argument("--except", dest="exceptions", metavar="FILE", help="leave out the programs FILE lists (differences/checker.md)")
     p.add_argument("files", nargs="*")
     a = p.parse_args()
     # Both checkers run in the repository's root, whatever directory the files were named from.
@@ -61,6 +72,8 @@ def main():
         for g in ("conformance/cases/**/*.telos", "conformance/extensions/**/*.telos", "examples/*.telos")
         for f in glob.glob(os.path.join(ROOT, g), recursive=True)
     )
+    left_out = exceptions(a.exceptions)
+    files = [f for f in files if os.path.join(ROOT, f) not in left_out and os.path.basename(f) not in left_out]
     count, reasons, wrong = collections.Counter(), collections.Counter(), collections.defaultdict(list)
     verdicts = collections.Counter()
     slow = [0.0, 0.0]

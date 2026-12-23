@@ -54,9 +54,11 @@ Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77
 - Where the port corrects Rust on purpose: `differences/`.
 - Mutated and generated programs: more than 150,000 since the parts were merged, many of them past the parser, without a
   difference that is still open.
+- Since then the port also fixes bugs of the Rust checker, so the two differ on purpose on the programs of
+  `differences/checker.md`; `tools/check_differences.py` checks those, and the parity scripts take `--except differences/checker.md`.
 - A handful of messages no program can reach, and both checkers overflow the stack or run out of memory on the same few shapes
   (`NOTES-checker.md`).
-- `blood test`: 109 of 109.
+- `blood test`: 114 of 114.
 
 Earlier, 22 December 2026, at `58c2e1f`:
 

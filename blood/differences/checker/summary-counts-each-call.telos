@@ -1,0 +1,15 @@
+effect Log =
+    | Put(read: fn() -> Int) -> Unit
+
+// Accepted. Every call says again that `read` is kept, six times as often with every round.
+fn log(read: fn() -> Int, n: Int) -> Unit {
+    Log.Put(read)
+    n > 0 ? {
+        log(read, n - 1)
+        log(read, n - 2)
+        log(read, n - 3)
+        log(read, n - 4)
+        log(read, n - 5)
+        log(read, n - 6)
+    }
+}

@@ -1,0 +1,54 @@
+effect Counter =
+    | Next -> Int
+
+impl calls(f: fn() -> Int) for Counter {
+    Next => f()
+}
+
+fn through_a_helper() {
+    mut n = 1
+    Task.scope(fn(tasks) {
+        let start = fn(f) { tasks.Fork(f) }
+        let child = start(fn { n })
+        n = 2
+        child.Join
+    })!
+}
+
+fn through_a_list() {
+    mut n = 1
+    Task.scope(fn(tasks) {
+        let children = List.map([fn { n }, fn { n + 1 }], fn(f) { tasks.Fork(f) })
+        n = 2
+        children[0].Join
+    })!
+}
+
+fn through_a_handler() {
+    mut n = 1
+    (Task.scope(fn {
+        Task.Fork(fn { Counter.Next }).Join
+    })!) given calls(fn { n })
+}
+
+fn through_an_instance() {
+    mut n = 1
+    (Task.scope(fn {
+        Task.Fork(fn { c.Next }).Join
+    })!) given calls(fn { n }) as c
+}
+
+fn through_an_actor() {
+    mut n = 1
+    actor(calls(fn { n }), fn { Counter.Next })
+}
+
+// Accepted: a snapshot.
+fn snapshot() {
+    mut n = 1
+    let now = n
+    (Task.scope(fn {
+        n = 2
+        List.map([fn { now }], fn(f) { Task.Fork(f) })[0].Join + Task.Fork(fn { Counter.Next }).Join
+    })!) given calls(fn { now })
+}

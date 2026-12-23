@@ -1,0 +1,18 @@
+effect Cell<T> =
+    | Get -> T
+
+// Matching `Cell.Get` says that `A` is `A`: nothing about `A` follows.
+fn answer<A>(request: Effect<Cell<A>, A>) -> A {
+    match request {
+        Cell.Get => "cell"
+    }
+}
+
+// The two matches say that `A` is `B` and that `B` is `A`.
+fn both<A, B>(x: Effect<Cell<B>, A>, y: Effect<Cell<A>, B>, value: A) -> List<B> {
+    match x {
+        Cell.Get => match y {
+            Cell.Get => [value, "cell"]
+        }
+    }
+}

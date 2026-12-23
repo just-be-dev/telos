@@ -1,0 +1,11 @@
+effect Cell<T> =
+    | Get -> T
+    | All -> List<T>
+
+// `Cell.All` would need an `A` that is `List<A>`.
+fn answer<A>(request: Effect<Cell<A>, A>, value: A) -> A {
+    match request {
+        Cell.Get => value
+        Cell.All => [value]
+    }
+}

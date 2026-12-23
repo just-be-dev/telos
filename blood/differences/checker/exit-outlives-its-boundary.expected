@@ -1,0 +1,10 @@
+$ check
+exit-outlives-its-boundary.telos:4:9: error[capture]: The value stored in `leave` retains the exit `exit` (through a closure capturing `exit`), which is valid only inside its `boundary` (§7.1)
+exit-outlives-its-boundary.telos:11:26: error[capture]: The result of this closure retains the exit `exit` (through a closure capturing `exit`), which is valid only inside its `boundary` (§7.1)
+  call: fn(fn() -> 'a) -> 'a
+  main: fn() -> ()
+  nested: fn('a, Bool) -> 'a
+  returned: fn() -> ()
+  stored: fn() -> ()
+exit-outlives-its-boundary.telos: rejected
+[exit 1]

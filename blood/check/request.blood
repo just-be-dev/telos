@@ -164,8 +164,9 @@ fn Checker.request_pattern(mut c: Checker, p: ast.Pattern, alias: Option<str>, t
 /// or-pattern could name operations with different answers.
 fn Checker.refine_answer(mut c: Checker, p: ast.Pattern, answer: Ty, found: Ty) -> bool {
     if c.store.rigid_of(answer) is .Some(v) {
-        if c.in_alternatives == 0 { c.store.assume(v, found.clone()) }
-        return true
+        if c.in_alternatives > 0 { return true }
+        let assumed = try c.store.assume_index(v, found)
+        return c.check(PATTERN, p.span, "Pattern ${format_pattern(p)} can never match", assumed)
     }
     if c.store.is_var(answer) { return true }
     // A fixed answer: the case is possible when some instantiation of the type parameters in

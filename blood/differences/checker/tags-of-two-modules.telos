@@ -1,0 +1,21 @@
+import modules/door
+
+type Valve =
+    | Open(Int, Int)
+    | Closed
+
+fn turn(valve: Valve) -> Int {
+    match valve {
+        Open(a, b) => a + b
+        Closed => 0
+    }
+}
+
+fn main() {
+    let front = door.make(3)
+    let days = match front {
+        .Open => 0
+        .Closed(n) => n
+    }
+    (door.show(front), door.show(door.Open), days, turn(Open(1, 2)), turn(Closed))
+}
