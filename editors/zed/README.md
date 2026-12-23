@@ -55,7 +55,7 @@ both are ignored by git.
 
 ```sh
 mise run grammar:generate   # src/parser.c from grammar.js (committed)
-mise run grammar:wasm       # build/tree-sitter-telos.wasm (downloads wasi-sdk into ~/.cache/tree-sitter once)
+mise run grammar:wasm       # build/tree-sitter-telos.wasm
 mise run grammar:check      # generate, corpus + highlight tests, Wasm build, then the fixture checks
 mise run editor:verify      # Zed's own build steps, without Zed
 ```

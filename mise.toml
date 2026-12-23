@@ -1,7 +1,8 @@
 # Every developer workflow is a mise task: `mise tasks` lists them, `mise run <task>`
 # runs one, and anything after the task name is passed on (`mise run telos run x.telos`).
-# mise installs the pinned tools below (Rust with rustfmt, clippy and the wasm32 target,
-# Blood, Node, Bun, Lua) on first use; tasks install the JavaScript packages they need.
+# mise installs the pinned tools below on first use, and a tool that few tasks need is pinned
+# on those tasks. Tasks install the JavaScript packages they need. docs/development.md says
+# what mise can't install.
 # Cargo, Bun, npm and the scripts in scripts/ are implementation details of these tasks.
 #
 # Rust 1.90.0 is also pinned in rust-toolchain.toml (for editors and rustup); keep both
@@ -16,11 +17,16 @@ postinstall = "bun install --frozen-lockfile"
 
 [env]
 _.path = "node_modules/.bin"
+# For scripts/build-wasm.sh and editors/zed/verify-build.sh, and for the Tree-sitter CLI, which
+# would otherwise download the same release.
+WASI_SDK_PATH = { value = "{% if 'http:wasi-sdk' in tools %}{{ tools['http:wasi-sdk'].path }}{% endif %}", tools = true }
+TREE_SITTER_WASI_SDK_PATH = { value = "{{ env.WASI_SDK_PATH }}", tools = true }
 
 [tools]
 bun = "1.4.3"
 lua = "5.4.8"
 node = "24.18.1"
+python = "3.12.13"
 rust = { version = "1.90.0", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown", profile = "minimal" }
 
 # Blood is not in mise's registry, so its release archives are named here with their checksums.
@@ -33,6 +39,18 @@ os = ["linux", "macos"]
 linux-x64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-linux-x86_64.tar.gz", checksum = "sha256:1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8" }
 linux-arm64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-linux-arm64.tar.gz", checksum = "sha256:248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90" }
 macos-arm64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-macos-arm64.tar.gz", checksum = "sha256:7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128" }
+
+# Clang and wasm-ld for WebAssembly, the release tree-sitter-cli 0.27.2 asks for. Its Clang builds
+# nothing else, so it stays off PATH, where it would hide the system's.
+[tools."http:wasi-sdk"]
+version = "34.0"
+os = ["linux", "macos"]
+filter_bins = ["wasm-ld"]
+
+[tools."http:wasi-sdk".platforms]
+linux-x64 = { url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-{{version}}-x86_64-linux.tar.gz", checksum = "sha256:b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4" }
+linux-arm64 = { url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-{{version}}-arm64-linux.tar.gz", checksum = "sha256:f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971" }
+macos-arm64 = { url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-{{version}}-arm64-macos.tar.gz", checksum = "sha256:9c59398106b417f8f14913380fdf0097a8cc0ff4af9eb3ce0065a859e88d49e9" }
 
 # --- setup ------------------------------------------------------------------------
 
@@ -395,7 +413,7 @@ run = "node conformance/extensions/check.ts"
 # --- WebAssembly ------------------------------------------------------------------
 
 [tasks."build:wasm"]
-description = "Build the Telos runtime in blood/ as target/wasm/telos.wasm for JS hosts (prints size and SHA-256; needs Clang and wasm-ld 19 or newer, see docs/development.md)"
+description = "Build the Telos runtime in blood/ as target/wasm/telos.wasm for JS hosts (prints size and SHA-256)"
 run = "scripts/build-wasm.sh"
 
 [tasks."build:wasm:runtime"]
@@ -482,9 +500,12 @@ depends = ["deps", "wasm:artifact"]
 run = "bun ui/serve.ts"
 
 [tasks."ui:e2e"]
-description = "Build the Telos UI prototype and drive it in headless Chrome (CHROME overrides the browser path)"
-depends = ["deps", "wasm:artifact"]
-run = ["bun ui/build.ts", "node ui/e2e.ts"]
+description = "Build the Telos UI prototype and drive it in headless Chromium (CHROME names another browser)"
+depends = ["deps", "deps:chromium", "wasm:artifact"]
+run = [
+  "bun ui/build.ts",
+  """CHROME="${CHROME:-$(cd editors/github && node -p 'require("playwright-core").chromium.executablePath()')}" node ui/e2e.ts""",
+]
 
 [tasks."build:site"]
 description = "Build the static site into dist/ (landing page + REPL; local Wasm build)"
@@ -510,8 +531,9 @@ dir = "blood"
 run = ["blood pkg fetch", "blood build telos.lsp.main -o out/telos-lsp"]
 
 [tasks."editor:lsp:check"]
-description = "Run the Telos language server's tests and a headless Neovim 0.11+ smoke test"
+description = "Run the Telos language server's tests and a headless Neovim smoke test"
 depends = ["editor:lsp"]
+tools = { neovim = "0.12.6" }
 run = [
   "cd blood && blood test lsp",
   'PATH="$PWD/blood/out:$PATH" nvim --headless -u NONE -l editors/neovim/test.lua',
@@ -524,7 +546,7 @@ dir = "tree-sitter-telos"
 run = "node_modules/.bin/tree-sitter generate"
 
 [tasks."grammar:wasm"]
-description = "Build tree-sitter-telos/build/tree-sitter-telos.wasm (downloads wasi-sdk into ~/.cache/tree-sitter once)"
+description = "Build tree-sitter-telos/build/tree-sitter-telos.wasm"
 depends = ["deps:grammar"]
 dir = "tree-sitter-telos"
 run = "npm run --silent wasm"
@@ -575,6 +597,13 @@ sources = ["package.json", "package-lock.json"]
 outputs = ["node_modules/.package-lock.json"]
 run = "npm ci --silent --no-audit --no-fund"
 
+[tasks."deps:chromium"]
+description = "Download the Chromium that the GitHub extension's playwright-core is made for"
+hide = true
+depends = ["deps:github"]
+dir = "editors/github"
+run = "npx --no-install playwright-core install chromium"
+
 [tasks."editor:github"]
 description = "Build the Telos for GitHub browser extension into editors/github/dist (then 'Load unpacked' on chrome://extensions)"
 depends = ["deps:github"]
@@ -583,22 +612,23 @@ run = "npm run --silent build"
 
 [tasks."editor:github:check"]
 description = "GitHub extension checks: typecheck, engine against vscode-textmate on every Telos sample, and the built extension in Chromium on captured GitHub pages"
-depends = ["deps:github", "deps:syntax"]
+depends = ["deps:chromium", "deps:syntax"]
 dir = "editors/github"
-run = ["npx --no-install playwright-core install chromium", "npm run --silent check"]
+run = "npm run --silent check"
 
 [tasks."editor:github:package"]
 description = "Run the GitHub extension checks, then zip the tested build to editors/github/telos-for-github.zip"
 depends = ["editor:github:check"]
 dir = "editors/github"
+tools = { "conda:zip" = "3.0" }
 run = "npm run --silent package"
 
 [tasks."editor:github:live"]
 description = "Run the GitHub extension's browser checks against live github.com (network)"
-depends = ["deps:github", "deps:syntax"]
+depends = ["deps:chromium", "deps:syntax"]
 dir = "editors/github"
 env = { TELOS_LIVE = "1" }
-run = ["npx --no-install playwright-core install chromium", "npm run --silent test:browser"]
+run = "npm run --silent test:browser"
 
 [tasks."editor:zed"]
 description = "Write editors/zed/extension.toml for this checkout (then in Zed: 'zed: install dev extension')"

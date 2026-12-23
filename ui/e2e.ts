@@ -55,6 +55,8 @@ const browser = spawn(
     "--no-first-run",
     "--no-default-browser-check",
     "--window-size=900,1000",
+    // Ubuntu lets no downloaded Chromium set up its sandbox; Playwright leaves it out too.
+    ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     "about:blank",
   ],
   { stdio: "ignore" },

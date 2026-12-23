@@ -10,7 +10,7 @@ is published.
 
 ```sh
 mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
-mise run ui:e2e       # build, then drive the demo in headless Chrome (CHROME=path to override)
+mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=path to override)
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
 blood/out/telos check ui/telos/tasks.telos   # check the whole module graph

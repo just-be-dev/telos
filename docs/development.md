@@ -1,12 +1,19 @@
 # Development
 
 Every workflow runs through a [mise](https://mise.jdx.dev) task. mise installs the
-pinned toolchains from `mise.toml` (Rust 1.90.0 with rustfmt, clippy and the
-`wasm32-unknown-unknown` target; Blood 0.0.19; Node; Bun; Lua) the first time a task
-needs them, and the tasks install the JavaScript packages they use. You don't need
-Cargo, rustup, Blood, Bun or npm commands of your own. Blood builds with the system's
-Clang: 16 or newer on Linux, the Xcode Command Line Tools on a Mac. `mise tasks` lists
-every task with a description.
+tools pinned in [`mise.toml`](../mise.toml) the first time a task needs them, and the
+tasks install the JavaScript packages they use. You don't need Cargo, rustup, Blood, Bun
+or npm commands of your own. `mise tasks` lists every task with a description.
+
+The one thing to install yourself is the system's C compiler, with Clang 16 or newer. It
+comes with the system's own headers and libraries, which mise can't pin:
+
+```sh
+sudo apt install build-essential clang   # Debian and Ubuntu
+xcode-select --install                   # a Mac with Apple silicon
+```
+
+Then:
 
 ```sh
 mise run setup    # optional: install everything up front (toolchains, packages, crates)
@@ -99,9 +106,8 @@ see the [conformance guide](../conformance/README.md).
 
 ## WebAssembly
 
-Both modules are built from `blood/`. That needs Clang and wasm-ld 19 or newer, which
-mise does not install (`apt install clang-20 lld-20`; `brew install llvm lld`).
-`scripts/build-wasm.sh` finds them, or says what is missing.
+Both modules are built from `blood/`, with the Clang and wasm-ld of the wasi-sdk that mise
+installs.
 
 | Task                 | What it does                                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -131,7 +137,7 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 | Task                    | What it does                                                                             |
 | ----------------------- | ---------------------------------------------------------------------------------------- |
 | `editor:lsp`            | Build the language server with Blood (`blood/out/telos-lsp`)                             |
-| `editor:lsp:check`      | The server's tests and a smoke test with Neovim 0.11+ on PATH                            |
+| `editor:lsp:check`      | The server's tests and a smoke test with Neovim                                          |
 | `grammar:generate`      | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                  |
 | `grammar:wasm`          | Build the grammar as Wasm                                                                |
 | `grammar:check`         | Generate, corpus and highlight tests, Wasm build, fixture checks against the Rust parser |
@@ -140,6 +146,10 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 | `editor:github`         | Build the Telos for GitHub browser extension into `editors/github/dist`                  |
 | `editor:github:check`   | Engine tests and the built extension in Chromium on captured GitHub pages                |
 | `editor:github:package` | The checks, then the tested build zipped to `editors/github/telos-for-github.zip`        |
+
+The browser checks, and `ui:e2e` of the [UI prototype](../ui/README.md), run in the Chromium
+that Playwright downloads. On a Linux without a desktop it also needs system libraries: run
+`mise exec -- npx playwright-core install-deps chromium` in `editors/github/`.
 
 See the [language server guide](../blood/lsp/README.md), the [Zed guide](../editors/zed/README.md) and the
 [GitHub extension guide](../editors/github/README.md).
