@@ -10,6 +10,7 @@ Blood 0.0.19 on Linux x86-64, clang-20. Commands run in `blood/`.
     python3 tools/extract_programs.py /tmp/extracted         # 1,594 programs from Rust tests and Markdown
     python3 tools/parity_check.py /tmp/extracted/*.telos
     python3 tools/parity_check.py check/corners/*.telos      # programs for messages and branches nothing else reaches
+    python3 tools/fuzz_integers.py --count 10000             # generated programs over the fixed-width integers (§2.3.9)
     python3 tools/fuzz_check.py --seed 21 --count 14000 FILE...   # token mutations, both binaries
 
 Parity means byte-identical standard output (diagnostics with positions and text, every

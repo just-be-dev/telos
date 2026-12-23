@@ -8,7 +8,7 @@ is unclear, run a command through it.
 
     blood build telos.runtime.main -o out/telos-run        # whatever namespace your main is in
     REF=tools/reference/run-ref/target/release/telos-run-ref
-    python3 -I tools/conformance.py --bin out/telos-run                  # 438 normative runs, 20 signatures
+    python3 -I tools/conformance.py --bin out/telos-run                  # 543 normative runs, 20 signatures
     python3 -I tools/conformance.py --bin out/telos-run patterns/ calls/ # only these ids
     python3 -I tools/conformance.py --bin out/telos-run --against $REF   # also code, message, span, display
     python3 -I tools/conformance.py --bin out/telos-run --against $REF --sweep test/lang/

@@ -51,7 +51,8 @@ Test: `cli/run_tests.blood`.
     fn f(x: UInt8) { List.length([x, 10]) }
 
 Rust: "List item: expected UInt8, found Int", while `let xs = [x, 10]` is accepted. The undecided item type of the parameter `List<T>`
-replaces the first item's as the expected type. Here an undecided one is ignored.
+replaces the first item's as the expected type. Here an undecided one is ignored. Where
+a later item does not fit the first, the message then names the literal or operand instead of the list item.
 
 Test: `check/integers_tests.blood`.
 
