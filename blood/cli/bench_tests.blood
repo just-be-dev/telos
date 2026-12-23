@@ -1,0 +1,34 @@
+namespace telos.bench
+
+fn artifact_of(text: str) -> Vec<u8> fails { check.LoadError, core.SourceTooLarge, ir.EncodeError } {
+    let l = check.load(core.Source.new("t", text.clone())?, .RequireVerified)?
+    ir.encode(check.compile(l.program, l.report))?
+}
+
+fn report(text: str, plan: Plan) -> Report needs { Clock } fails { check.LoadError, core.SourceTooLarge, ir.EncodeError, Unfit } {
+    measure(artifact_of(text)?, plan, true)?
+}
+
+fn three(entry: str) -> Plan { Plan { entry: entry.clone(), warmup_ns: 0, time_ns: 0, min_runs: 3, max_runs: 5 } }
+
+test "a report has the result, the requests of one run and the samples asked for" {
+    let r = provide { Clock } { report("effect Ask = | One(n: Int) -> Int\nfn main() -> Int requires Ask { Ask.One(1) + Ask.One(5) }\n", three("main"))? }
+    assert r.result == "8" && r.requests == 2 && r.warmup_runs == 0
+    assert r.wall_ns.len() == 3 && r.cpu_ns.len() == 3
+}
+
+test "a program that stops or has no such entry is not timed" {
+    let text = "fn main() -> Int { 1 / 0 }\n"
+    for entry in ["main", "nope"] {
+        let r: Option<Report> = provide { Clock } { try report(text, three(entry)) }
+        assert r.is_none()
+    }
+}
+
+test "six arguments make a plan" {
+    let args: Vec<str> = ["a.telosc", "main", "500", "3000", "5", "200"]
+    let made = plan(args)
+    assert made is .Some(p) && p.entry == "main" && p.warmup_ns == 500_000_000 && p.time_ns == 3_000_000_000 && p.min_runs == 5 && p.max_runs == 200
+    assert plan([a.clone() for a in args[1..]]).is_none()
+    assert plan(["a.telosc", "main", "x", "3000", "5", "200"]).is_none()
+}

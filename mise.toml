@@ -361,24 +361,30 @@ description = "Build both Wasm modules and print their raw, gzip and brotli size
 depends = ["deps"]
 run = "node scripts/wasm-size.ts"
 
+[tasks."build:bench"]
+description = "Build what the benchmarks run: the Blood `telos compile` and telos-bench (blood/cli/bench.blood); needs Blood on PATH"
+hide = true
+dir = "blood"
+run = [
+  "blood pkg fetch",
+  "blood build telos.compile.main -o out/compile",
+  "blood build telos.bench.main -o out/telos-bench",
+]
+
 [tasks."bench:vm"]
-description = "Time native VM execution of the bench/vm workloads apart from compile and load (release build, warm repeated runs, CPU and wall medians); extra arguments go to telos-bench, e.g. `--only fib --baseline bench/vm/baseline.json`"
-run = "cargo build --release --locked -p telos-cli -p telos-bench && target/release/telos-bench bench/vm"
+description = "Time native execution of the bench/vm workloads apart from compile and load (warm repeated runs, CPU and wall medians); extra arguments go to scripts/bench-vm.ts, e.g. `--only fib --baseline target/bench/base.json`"
+depends = ["build:bench"]
+run = "node scripts/bench-vm.ts"
 
 [tasks."bench:wasm"]
 description = "Compare native and runtime-only Wasm wall times for identical checked artifacts, including Wasm linear memory capacity"
-depends = ["build:wasm:runtime"]
-run = "cargo build --release --locked -p telos-cli -p telos-bench && target/release/telos-bench bench/vm --out target/bench/wasm --wasm"
-
-[tasks."bench:vm:profile"]
-description = "Profile one bench/vm workload (macOS Time Profiler) and attribute its time by cost bucket, function and source line: `mise run bench:vm:profile fib [SECONDS]`"
-depends = ["deps"]
-run = "scripts/bench-profile.sh"
+depends = ["build:bench", "build:wasm:runtime"]
+run = "node scripts/bench-vm.ts --wasm"
 
 [tasks."bench:lua"]
 description = "Time the bench/vm workloads against their stock Lua ports (bench/lua, the pinned PUC Lua) under the same rules; prints Telos÷Lua CPU-time ratios. Extra arguments go to scripts/bench-lua.ts, e.g. `--only fib`"
-depends = ["deps"]
-run = "cargo build --release --locked -p telos-cli -p telos-bench && node scripts/bench-lua.ts"
+depends = ["deps", "build:bench"]
+run = "node scripts/bench-lua.ts"
 
 [tasks."bench:lua:check"]
 description = "Run every Lua port in bench/lua once and check its result against the Telos workload's `// expect:`, untimed (also checks that a wrong result fails)"

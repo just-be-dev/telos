@@ -1,4 +1,4 @@
--- Times one Lua port of a bench/vm workload the way telos-bench times the Telos
+-- Times one Lua port of a bench/vm workload the way scripts/bench-vm.ts times the Telos
 -- original: compile and load once (untimed), run once and check the printed result,
 -- warm up, then time repeated executions of `main` alone.
 --
@@ -9,12 +9,12 @@
 -- the Telos original; the run fails (exit 1) unless `main` produces exactly that text.
 -- GRANTs name effects the host answers: `main` then runs in a coroutine, and every
 -- `coroutine.yield(EFFECT, OP, n)` reaching the harness is answered with `n + 1`, as
--- telos-bench answers host requests.
+-- blood/cli/bench.blood answers host requests.
 --
 -- Each sample is the process CPU time (user + system) of one execution, read with
 -- os.clock(), which is clock(3): getrusage(RUSAGE_SELF) user + system time on macOS
--- and CLOCK_PROCESS_CPUTIME_ID on Linux, the same figure telos-bench reads with
--- getrusage. The garbage collector stays in its default mode; nothing is collected
+-- and CLOCK_PROCESS_CPUTIME_ID on Linux, the same figure
+-- blood/cli/bench.blood reads. The garbage collector stays in its default mode; nothing is collected
 -- by the harness between samples. Prints one JSON object on stdout.
 
 local mode, port, expect = arg[1], arg[2], arg[3]

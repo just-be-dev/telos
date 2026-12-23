@@ -54,9 +54,9 @@ use crate::value::{Closure, Family, Name, Partial, Record, Tuple, Value, Variant
 
 mod opt;
 
-/// Counters of what leaves the fast path, for measurement (`telos-bench
-/// --fallbacks`). Off unless [`stats::begin`] turned them on for this thread; the
-/// counted places are already slow paths, so the check costs nothing measurable.
+/// Counters of what leaves the fast path, for measurement. Off unless
+/// [`stats::begin`] turned them on for this thread; the counted places are already
+/// slow paths, so the check costs nothing measurable.
 pub mod stats {
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;

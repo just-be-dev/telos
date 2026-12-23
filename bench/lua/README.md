@@ -11,11 +11,10 @@ mise run bench:lua                          # every workload with a port: table 
 mise run bench:lua -- --only fib --only lists
 mise run bench:lua -- --time 5 --max-runs 400
 mise run bench:lua:check                    # each port's result, once, untimed
-mise run bench:lua -- --reference           # time Telos's reference tree walker instead
 node scripts/bench-lua.ts --help            # every option
 ```
 
-`mise run bench:lua` builds the release `telos` and `telos-bench`, then runs
+`mise run bench:lua` builds `telos compile` and `telos-bench` with Blood, then runs
 `scripts/bench-lua.ts`. It needs the pinned `lua` on `PATH`, which mise provides and
 the script checks (`lua -v` must print `Lua 5.4.8`).
 
@@ -23,20 +22,19 @@ the script checks (`lua -v` must print `Lua 5.4.8`).
 
 For each workload, Telos then Lua, one after the other:
 
-- **Telos**: `telos-bench --only NAME --no-steps` (see `bench/README.md`): compile and
-  load once, check the result, warm up, then time `start` plus stepping to the result
-  of the loaded program.
+- **Telos**: `scripts/bench-vm.ts --only NAME` (see `bench/README.md`): compile and
+  load once, check the result, warm up, then time runs of the loaded program.
 - **Lua**: `bench/lua/harness.lua`: `loadfile` and run the chunk once (compiling and
   loading, untimed), run `main` once and check its printed result, warm up, then time
   calls of `main`.
 
 Both sides use the same settings (`--warmup` 0.5 s, then at least `--min-runs` 5
 samples and up to `--time` 3 s or `--max-runs` 200), the same figure, process CPU time
-(user + system) per execution (`getrusage` in telos-bench, `os.clock()` in Lua, which
-is `clock(3)`, user + system time of the process), and the same statistics: the median
+(user + system) per execution (`clock(3)` in telos-bench, and `os.clock()` in Lua,
+which is the same), and the same statistics: the median
 and the median absolute deviation (MAD) as a share of the median. Lua's garbage
-collector stays in its default (incremental) mode and is never forced; Telos frees an
-execution's heap when the run ends, inside the sample.
+collector stays in its default (incremental) mode and is never forced; Telos clears the
+heap of the execution before it when a run starts, inside the sample.
 
 The pass over the workloads (Telos then Lua for each) repeats `--rounds` times
 (default 3). Each side reports the median of its round medians and of its round MADs,
@@ -52,13 +50,13 @@ match class; the classes are never pooled. No threshold is applied: the numbers
 belong to the machine they ran on, which the header records (CPU, cores, OS, load
 average before and after, commit).
 
-Every result is checked: telos-bench against the `// expect:` header of the `.telos`
+Every result is checked: Telos's against the `// expect:` header of the `.telos`
 file, and the Lua harness against the same header (the script checks the harness's
 answer again). A port that computes anything else fails the run; `bench:lua:check`
 also checks that a wrong expectation is rejected. Results print as `telos run` prints
 them, so an Int that became a Lua float fails too.
 
-Runs never overlap another benchmark: telos-bench takes the machine-wide lock file
+Runs never overlap another benchmark: `bench-vm.ts` takes the machine-wide lock file
 (`$TMPDIR/telos-bench.lock`) and `bench-lua.ts` holds the same lock while Lua runs,
 waiting up to `--wait` seconds for another holder. Results go to
 `target/bench/lua/latest.json` (or `--json FILE`).
@@ -109,8 +107,7 @@ that did.
 
 ## Rerunning against a faster VM
 
-`mise run bench:lua` always builds and times the VM of the working tree, in release
-mode. To measure an optimized VM, run it in a checkout with the optimization, and keep
+`mise run bench:lua` always builds and times the engine of the working tree. To measure an optimized VM, run it in a checkout with the optimization, and keep
 the JSON of each run:
 
 ```sh
@@ -122,7 +119,7 @@ The Lua side of the two files should agree within its MAD on a quiet machine; if
 does not, the machine changed between the runs, and the Telos ratios are not
 comparable either. For Telos alone, `mise run bench:vm -- --baseline FILE` compares
 two VM runs directly. [docs/vm-performance.md](../../docs/vm-performance.md) records
-such a comparison: the register VM release against 97f23e2 and Lua 5.4.8.
+such a comparison for the former Rust VM, against 97f23e2 and Lua 5.4.8.
 
 ## Adding a workload
 

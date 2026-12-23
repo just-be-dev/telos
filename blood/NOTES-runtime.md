@@ -48,7 +48,8 @@ collected by copying (heap.blood). Consequences:
   Reading the variable as a value ends the loan, so the next write copies. A function that only reads from a
   parameter does not end it (scope.blood, `is_lent`).
 
-`python3 -I tools/runtime/bench-vm.py`, milliseconds of `main` in bench/vm, the best of three rounds that each
+Milliseconds of `main` in bench/vm, measured on 23 December 2026 beside the Rust benchmark tool, which has left the
+repository since (`mise run bench:vm` times this engine alone): the best of three rounds that each
 take the median of 5 runs (4 cores of a shared cloud machine, which now and then runs at half its speed):
 
 | Program | Rust ms | Blood ms | Blood / Rust |
@@ -69,7 +70,7 @@ take the median of 5 runs (4 cores of a shared cloud machine, which now and then
 | resume | 15.83 | 3.92 | 0.25 |
 | tail_rec | 38.12 | 18.41 | 0.48 |
 
-The same for fixed-width integers (`--dir blood/tools/runtime/bench/fixed`):
+The same for fixed-width integers (`scripts/bench-vm.ts --dir blood/tools/runtime/bench/fixed`):
 
 | Program | Rust ms | Blood ms | Blood / Rust |
 |---|---|---|---|

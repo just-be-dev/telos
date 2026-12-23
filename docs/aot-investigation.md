@@ -189,7 +189,7 @@ measure. The 6–11 ms measured is process spawn of the test harness.
 - **`resume` may dominate real programs** (generators, async, search). If so,
   the continuation transform is the main project, not an add-on.
 - **The measurements ran on a saturated machine.** Rerun `bench.ts` and
-  telos-bench on a quiet one before quoting numbers.
+  the benchmarks on a quiet one before quoting numbers.
 
 ## Reproduce (historical)
 
