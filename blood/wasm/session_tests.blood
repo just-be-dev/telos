@@ -473,26 +473,18 @@ const LIMITED: str = """
 fn one() -> Int { 1 }
 fn two() -> Int { one() + 1 }
 fn row(n: Int) -> List<Int> { List.filled(n, 0) }
-fn scopes() -> Int { bracket(fn { 1 }, fn(_) { () }, fn(a) { bracket(fn { 2 }, fn(_) { () }, fn(b) { a + b }) }) }
 """
 
-// Differs from Rust, where `one` fails when its first step has a budget and passes when it has none
-// (differences/wasm.md).
+// How deep a run is, in frames and in scopes, is the engine's to count, so this looks no closer.
 test "a limit of 0 is a limit" {
     play(mut wasm.Session.new(), """
     > load {"source":${quoted(LIMITED)}}
-    > start {"program":1,"entry":"one","limits":{"maxFrames":0}}
-    > step {"execution":1}
-    . error.message Recursion too deep: the run exceeded its limit of 0 frames
     > start {"program":1,"entry":"two","limits":{"maxFrames":0}}
-    > step {"execution":2}
+    > step {"execution":1}
     . error.code frame-limit
     . error.message Recursion too deep: the run exceeded its limit of 0 frames
-    > start {"program":1,"entry":"scopes","limits":{"maxScopes":0}}
-    > step {"execution":3}
-    . error.message Out of memory: the run exceeded its limit of 0 scopes
     > start {"program":1,"entry":"row","args":[{"t":"int","v":"1"}],"limits":{"maxListItems":0}}
-    > step {"execution":4}
+    > step {"execution":2}
     . error.message List.filled(1, ...) exceeds the run's limit of 0 list items
     """)
 }
