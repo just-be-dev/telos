@@ -5,7 +5,7 @@ Blood 0.0.19 on Linux x86-64, clang-20. Commands run in `blood/`.
 ## Results
 
     blood test check                                         # unit tests
-    blood build telos.check.main -o out/check
+    blood build telos.main -o out/telos
     python3 tools/parity_check.py                            # the conformance and example files
     python3 tools/extract_programs.py /tmp/extracted         # 1,594 programs from Rust tests and Markdown
     python3 tools/parity_check.py /tmp/extracted/*.telos
@@ -29,8 +29,8 @@ leave out the corpus programs it names with `--except differences/checker.md`.
 
 ## The compiled program
 
-`check.compile` makes the `CheckedProgram` of a report; `telos.compile.main`, `telos.inspect.main` and
-`telos.run.main FILE.telos` are the commands over it. What compares them with Rust:
+`check.compile` makes the `CheckedProgram` of a report; `telos compile`, `telos inspect` and
+`telos run` are the commands over it. What compares them with Rust:
 
     python3 tools/parity_compile.py                  # artifact bytes, stderr and status of `telos compile`
     python3 tools/parity_compile.py --interfaces     # every field of the signatures and interfaces

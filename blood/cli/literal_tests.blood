@@ -58,7 +58,7 @@ test "a malformed literal is quoted with what is wrong" {
         ("\"unterminated", "argument 1 `\"unterminated`: Unterminated string literal"), ("Open", "Open is ambiguous: write Conn.Open or Door.Open or the error Open"), ("Nope(1)", "No constructor or error named Nope"), ("Door.Shut", "No constructor Shut in Door")
         ("Room.Open", "No union named Room"), ("Door.", "expected a constructor after `Door.`"), ("{ x: 1, x: 2 }", "field x is written twice"), ("{ x 1 }", "expected `:` after field x"), ("{ 1: 2 }", "expected a field name, found `1`")
         ("{ x: 1", "missing `}`"), ("{ x: 1 y: 2 }", "expected `,` or `}`, found `y`"), ("1..", "expected an Int literal after `..`"), ("1..x", "expected an Int literal after `..`"), ("1..2.5", "expected an Int literal after `..`")
-        ("1.5..2", "unexpected `..` after the value"), ("1..2..3", "unexpected `..` after the value"), ("..3", "unexpected `..`: $EXPECTED"), ("@", "Unexpected character '@'"), ("m.Circle(1.0)", "No constructor or error named m.Circle"), ("m.x", "`m` is not a literal")
+        ("1.5..2", "unexpected `..` after the value"), ("1..2..3", "unexpected `..` after the value"), ("..3", "unexpected `..`: $EXPECTED"), ("@", "Unexpected character '@'"), ("m.Circle(1.0)", "`m` is not a literal"), ("m.x", "`m` is not a literal")
         ("$huge.0", "the Float $huge.0 is out of range"), (deep, "nested more than 64 levels deep")] {
         let message = echoed(p, t.0)
         assert message.starts_with("argument 1 `") && message.contains(t.1)
@@ -83,7 +83,7 @@ test "a value of an imported module's type or error is written by its name, or i
     for text in ["Circle(1.0)", "Shape.Dot", "Mine.Dot", "Box(Shape.Dot)", "Err(Lost(\"x\"))", "Err(a/lib.Gone)", "Err(b/lib.Gone)", "a/lib.T.A", "b/lib.T.A", "B", "C"] { assert echoed(p, text) == text }
     for t in [("shape.Circle(1.0)", "Circle(1.0)"), ("geo/shape.Dot", "Shape.Dot"), ("shape.Shape.Dot", "Shape.Dot"), ("geo/shape.Lost(\"x\")", "Lost(\"x\")"), ("a/lib.A", "a/lib.T.A"), ("a/lib.T.B", "B")] { assert echoed(p, t.0) == t.1 }
     for t in [("Dot", "Dot is ambiguous: write Mine.Dot or geo/shape.Shape.Dot"), ("A", "A is ambiguous: write a/lib.T.A or b/lib.T.A"), ("T.A", "T is ambiguous: write a/lib.T.A or b/lib.T.A"), ("lib.A", "lib.A is ambiguous: write a/lib.T.A or b/lib.T.A")
-        ("Gone", "Gone is ambiguous: write a/lib.Gone or b/lib.Gone"), ("Err(Gone)", "Gone is ambiguous"), ("nope.A", "No constructor or error named nope.A"), ("lib/T.A", "is not a literal"), ("shape.Room.A", "No union named shape.Room"), ("Shape.Star", "No constructor Star in geo/shape.Shape")] { assert echoed(p, t.0).contains(t.1) }
+        ("Gone", "Gone is ambiguous: write a/lib.Gone or b/lib.Gone"), ("Err(Gone)", "Gone is ambiguous"), ("nope.A", "`nope` is not a literal"), ("shape.A", "No constructor or error named shape.A"), ("lib/T.A", "is not a literal"), ("shape.Room.A", "No union named shape.Room"), ("Shape.Star", "No constructor Star in geo/shape.Shape")] { assert echoed(p, t.0).contains(t.1) }
 }
 
 fn told(declared: Vec<str>, spelling: str) -> str { match (try grant(declared, spelling)) { .Ok(name) => name.clone(), .Err(e) => e.message.clone() } }

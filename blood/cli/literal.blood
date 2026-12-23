@@ -53,7 +53,9 @@ fn Parser.kind(p: Parser) -> syntax.TokenKind { p.tokens.list[p.pos].kind }
 
 fn Parser.kind_at(p: Parser, i: u64) -> syntax.TokenKind { if i < p.tokens.list.len() { p.tokens.list[i].kind } else { .Eof } }
 
-fn Parser.text(p: Parser) -> str { p.source.slice(p.tokens.list[p.pos].span) ?? "" }
+fn Parser.text(p: Parser) -> str { p.text_at(p.pos) }
+
+fn Parser.text_at(p: Parser, i: u64) -> str { p.source.slice(p.tokens.list[i].span) ?? "" }
 
 fn Parser.eat(mut p: Parser, s: syntax.Symbol) -> bool {
     let found = p.kind() == syntax.TokenKind.Symbol(s)
@@ -119,16 +121,15 @@ fn value(mut p: Parser, program: embed.Program, depth: u64, error: bool) -> embe
         }
         .Upper => constructor(mut p, program, depth, error, "")?
         .Ident => {
-            // A module path, when a constructor follows it.
+            // The path of a module, when a constructor follows it.
             let i = p.pos
-            while p.kind_at(i + 1) == syntax.TokenKind.Symbol(.Slash) && p.kind_at(i + 2) == syntax.TokenKind.Ident { i += 2 }
-            if p.kind_at(i + 1) != syntax.TokenKind.Symbol(.Dot) || p.kind_at(i + 2) != syntax.TokenKind.Upper { fail not_a_literal(p) }
-            let module: str = ""
-            while p.pos <= i {
-                module.push(p.text())
-                p.pos += 1
+            let module = p.text()
+            while p.kind_at(i + 1) == syntax.TokenKind.Symbol(.Slash) && p.kind_at(i + 2) == syntax.TokenKind.Ident {
+                i += 2
+                module.push("/${p.text_at(i)}")
             }
-            p.pos += 1
+            if p.kind_at(i + 1) != syntax.TokenKind.Symbol(.Dot) || p.kind_at(i + 2) != syntax.TokenKind.Upper || !is_module(program, module) { fail not_a_literal(p) }
+            p.pos = i + 2
             constructor(mut p, program, depth, error, module)?
         }
         .Eof => fail bad(EXPECTED)
@@ -137,6 +138,12 @@ fn value(mut p: Parser, program: embed.Program, depth: u64, error: bool) -> embe
 }
 
 fn not_a_literal(p: Parser) -> BadName { bad("`${p.text()}` is not a literal; write a String in double quotes, e.g. '\"${p.text()}\"'") }
+
+/// Whether `module` names a module that declares a type or an error.
+fn is_module(program: embed.Program, module: str) -> bool {
+    for list in [program.types(), program.errors()] { for n in list { if parts(n) is .Some(p) && names_module(module, p.1) { return true } } }
+    false
+}
 
 /// `first`, or the range `first..last` when `..` follows (§2.3.7): both bounds are integer literals.
 fn maybe_range(mut p: Parser, first: ast.IntLiteral) -> embed.HostValue fails { BadName } {

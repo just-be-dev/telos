@@ -2,7 +2,7 @@
 """The prompt of `telos repl` in a terminal: keys in, screen out. What needs no terminal is in
 repl/repl_tests.blood and cli/repl_tests.blood.
 
-    blood build telos.repl.main -o out/telos-repl && python3 -I tools/test_repl.py [--bin out/telos-repl]
+    blood build telos.main -o out/telos && python3 -I tools/test_repl.py [--bin out/telos]
 """
 import argparse
 import os
@@ -42,12 +42,12 @@ STEPS = [
 
 def main():
     args = argparse.ArgumentParser()
-    args.add_argument("--bin", default="out/telos-repl")
+    args.add_argument("--bin", default="out/telos")
     binary = os.path.abspath(args.parse_args().bin)
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "xterm"
-        os.execv(binary, [binary])
+        os.execv(binary, [binary, "repl"])
     seen = ""
     for keys, wanted in STEPS:
         # Drop what the previous step still printed: only what these keys cause counts.
