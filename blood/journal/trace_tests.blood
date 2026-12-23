@@ -1,0 +1,106 @@
+/// The trace of a durable run goes on in another process (docs/tracing.md).
+namespace journal
+
+const TRACED: str = """
+effect Log =
+    | Ev(label: String) -> Int
+effect Greet =
+    | Hello(name: String) -> Int
+impl polite() for Greet {
+    Hello(name) => {
+        let n = Log.Ev(name)
+        n + 1
+    }
+}
+fn main() requires Log {
+    Task.scope(fn {
+        let side = Task.Fork(fn { Log.Ev("side") })
+        let a = Greet.Hello("Ada") given polite()
+        let b = Greet.Hello("Grace") given polite()
+        a + b + side.Join
+    })
+}
+"""
+
+/// `+3 < 1 0 Log.Ev` or `-3 ok`, with a `~` in front if it is replayed.
+fn told(e: RunEvent) -> str {
+    let line: str = match e.event {
+        .Start(s) => {
+            let what: str = match s.what { .Operation { effect, op, .. } => "$effect.$op", .Task { .. } => "task" }
+            "+${s.span} < ${s.parent} ${s.task} $what"
+        }
+        .End(d) => "-${d.span} ${d.outcome.name()}"
+    }
+    if e.replayed { "~$line" } else { line }
+}
+
+/// Answer the oldest operation with 1 until the run ends; what happened, from the last look on.
+fn to_the_end(mut r: DurableRun) -> Vec<str> needs { Store } fails { JournalError } {
+    let out: Vec<str> = [told(e) for e in r.take_events()]
+    while !r.pending().is_empty() {
+        let o = oldest(r)?
+        out.push("${label(o)} is ${o.span}")
+        let _ = r.answer(o.correlation, int(1))?
+        for e in r.take_events() { out.push(told(e)) }
+    }
+    out
+}
+
+test "a durable run is traced like any other" {
+    let p = durable(TRACED)?.traced(embed.Tracing {})
+    provide { MemoryStore([]) } {
+        let r = begun(p, "t1", log())?
+        assert std.text.join(to_the_end(mut r)?, "\n") == """
++1 < 0 0.0 task
++2 < 0 0 Greet.Hello
++3 < 2 0 Log.Ev
++4 < 1 0.0 Log.Ev
+Ada is 3
+-3 ok
+-2 ok
++5 < 0 0 Greet.Hello
++6 < 5 0 Log.Ev
+side is 4
+-4 ok
+-1 ok
+Grace is 6
+-6 ok
+-5 ok
+""".trim_end()
+    }
+}
+
+test "a replacement continues the trace, wherever the journal ends" {
+    let p = durable(TRACED)?.traced(embed.Tracing {})
+    provide { MemoryStore([]) } {
+        let whole = {
+            let r = begun(p, "t2", log())?
+            [l.clone() for l in to_the_end(mut r)? if !l.contains(" is ")]
+        }
+        let all = records()
+        let last: u64 = 0
+        for n in 1..all.len() {
+            rewrite([all[i].clone() for i in 0..n])?
+            let r = DurableRun.recover(p, log())?
+            let seen = [l.clone() for l in to_the_end(mut r)? if !l.contains(" is ")]
+            // The same spans under the same numbers, first those an earlier worker saw.
+            assert [l.replace("~", "") for l in seen] == whole
+            let old = seen.count({ l => l.starts_with("~") })
+            for i in 0..old { assert seen[i].starts_with("~") }
+            // A longer journal never makes less of it old, and the header alone nothing.
+            assert old >= last && (old == 0) == (n == 1)
+            last = old
+        }
+        rewrite(all)?
+        let checked = DurableRun.verify(p, log())?
+        assert [told(e).replace("~", "") for e in checked.take_events()] == whole
+    }
+}
+
+test "a run that is not traced tells nothing" {
+    let p = durable(TRACED)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "t3", log())?
+        assert oldest(r)?.span == 0 && r.take_events().is_empty()
+    }
+}

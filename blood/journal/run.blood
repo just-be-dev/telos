@@ -17,7 +17,7 @@ pub enum LoadError {
 }
 
 /// A checked program and the version a journal pins it to.
-pub struct DurableProgram { priv program: embed.Program, priv version: ProgramVersion, priv limits: embed.Limits }
+pub struct DurableProgram { priv program: embed.Program, priv version: ProgramVersion, priv limits: embed.Limits, priv tracing: Option<embed.Tracing> = .None }
 
 /// Why a durable operation was refused or a journal could not be used.
 pub enum JournalError {
@@ -80,6 +80,15 @@ pub struct PendingOperation {
     pub delivery: Delivery
     /// Whether this worker found it in history rather than issuing it.
     pub recovered: bool
+    /// Its span in a traced run, else 0.
+    pub span: u64
+}
+
+/// What happened in a traced run (docs/tracing.md).
+pub struct RunEvent {
+    pub event: embed.TraceEvent
+    /// It led to something the journal already held, so an earlier worker saw it: not new work.
+    pub replayed: bool
 }
 
 /// Where a durable run stands.
@@ -103,6 +112,8 @@ pub struct DurableRun {
     priv pending: Vec<Waiting>
     /// Committed as withdrawn by this worker and not yet taken by the host.
     priv withdrawn: Vec<PendingOperation>
+    /// What happened in a traced run and the host has not taken.
+    priv events: Vec<RunEvent>
     priv status: Status
     priv poisoned: bool
     /// Verifying: the run must account for every record, and nothing is appended.
@@ -152,6 +163,8 @@ pub fn DurableProgram.load(source: core.Source) -> DurableProgram fails { LoadEr
 pub fn DurableProgram.with_implementation(move p: DurableProgram, build: str) -> DurableProgram { p.version.implementation = build.clone(); p }
 /// Run with these limits. They are not pinned.
 pub fn DurableProgram.with_limits(move p: DurableProgram, limits: embed.Limits) -> DurableProgram { p.limits = limits; p }
+/// Trace the runs: read `DurableRun.take_events` after every call. Not pinned, so workers of one run may differ.
+pub fn DurableProgram.traced(move p: DurableProgram, tracing: embed.Tracing) -> DurableProgram { p.tracing = .Some(tracing.clone()); p }
 /// Collect after every transition, to test the collector. Not pinned: a run does not show it (§12.2).
 pub fn DurableProgram.collect_always(move p: DurableProgram) -> DurableProgram { p.program.collect_always(); p }
 pub fn DurableProgram.version(p: DurableProgram) -> ProgramVersion { p.version.clone() }
@@ -161,7 +174,11 @@ pub fn DurableProgram.program(p: DurableProgram) -> view embed.Program { p.progr
 /// that ended it already (`embed` evaluates simple operands at once), which is an outcome of the run.
 fn DurableProgram.begin(p: DurableProgram, entry: str, args: Vec<embed.HostValue>, bindings: Vec<Binding>) -> Result<embed.Execution, embed.CallError> fails { JournalError } {
     for a in args { let _ = encode_value(a) catch { CodecError { message } => fail JournalError.NotDurable(message) } }
-    let started = try p.program.start(entry, args, [b.effect.clone() for b in bindings], p.limits)
+    let capabilities = [b.effect.clone() for b in bindings]
+    let started = match p.tracing {
+        .Some(t) => try p.program.start_traced(entry, args, capabilities, p.limits, t)
+        .None => try p.program.start(entry, args, capabilities, p.limits)
+    }
     match move started {
         .Err(e) => {
             if e is .Host(_) { fail JournalError.Start(move e) }
@@ -215,7 +232,7 @@ fn read_records() -> Vec<Vec<u8>> needs { Store } fails { JournalError } {
 }
 
 fn DurableRun.new(move header: Header) -> DurableRun {
-    DurableRun { header: move header, execution: [], committed: 0, seqs: Map.new(), pending: [], withdrawn: [], status: .Finished(.Cancelled), poisoned: false, read_only: false }
+    DurableRun { header: move header, execution: [], committed: 0, seqs: Map.new(), pending: [], withdrawn: [], events: [], status: .Finished(.Cancelled), poisoned: false, read_only: false }
 }
 
 fn DurableRun.open(p: DurableProgram, bindings: Vec<Binding>, read_only: bool) -> DurableRun needs { Store } fails { JournalError } {
@@ -270,6 +287,9 @@ pub fn DurableRun.pending(r: DurableRun) -> Vec<PendingOperation> { [w.op.clone(
 /// The operations this worker withdrew since the last call, in order; each is committed as
 /// withdrawn. Withdrawals already in history are not listed.
 pub fn DurableRun.take_withdrawn(mut r: DurableRun) -> Vec<PendingOperation> { std.mem.take(mut r.withdrawn) }
+/// What happened in a traced run since the last call, in order; nothing in one that is not traced.
+/// A replacement gets the whole run again under the same numbers, the old part marked `replayed`.
+pub fn DurableRun.take_events(mut r: DurableRun) -> Vec<RunEvent> { std.mem.take(mut r.events) }
 /// How many records are committed.
 pub fn DurableRun.committed(r: DurableRun) -> u64 { r.committed }
 
@@ -458,6 +478,9 @@ fn DurableRun.advance(mut r: DurableRun, mut h: History) needs { Store } fails {
 fn DurableRun.drive(mut r: DurableRun, mut h: History) -> Status needs { Store } fails { JournalError } {
     loop {
         let stopped = try r.run_execution()
+        let replayed = h.next < h.records.len()
+        let events = r.execution[0].take_events()
+        for e in move events { r.events.push(RunEvent { event: move e, replayed }) }
         r.journal_effects(mut h)?
         match move stopped {
             .Err(e) => return r.finish(mut h, outcome_of(e))?
@@ -542,7 +565,7 @@ fn DurableRun.journal_effects(mut r: DurableRun, mut h: History) needs { Store }
 }
 
 fn DurableRun.journal_request(mut r: DurableRun, mut h: History, move o: embed.Outstanding) needs { Store } fails { JournalError } {
-    let embed.Outstanding { task, token, request, .. } = move o
+    let embed.Outstanding { task, token, request, span } = move o
     let embed.Request { effect, op: operation, args } = move request
     let path = TaskPath.parse(task) catch { BadId { message } => fail JournalError.Journal("the runtime reported a bad task path: $message") }
     let seq = r.seqs.lookup(path) ?? 0
@@ -558,7 +581,7 @@ fn DurableRun.journal_request(mut r: DurableRun, mut h: History, move o: embed.O
     let .Request(q) = move record else { return }
     r.pending.push(Waiting {
         token
-        op: PendingOperation { correlation: Correlation { op: move op, input }, effect: move effect, operation: move operation, args: move q.args, binding: move binding, delivery: .NotStarted, recovered }
+        op: PendingOperation { correlation: Correlation { op: move op, input }, effect: move effect, operation: move operation, args: move q.args, binding: move binding, delivery: .NotStarted, recovered, span }
     })
 }
 

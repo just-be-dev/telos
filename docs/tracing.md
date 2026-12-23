@@ -147,6 +147,13 @@ number too. So a span has the same number every time a run's history is executed
 process and with any trace options. A durable host can derive a span's identity from the run's
 ID and the number, and drop the events of the part it only replays.
 
+The native journal does the second half. Load the program with `DurableProgram.traced`, and
+`DurableRun.take_events` marks each event of the replayed part. A replacement worker reads
+from the marked ones which spans are still open and what they are called, reports only the
+rest, and ends the open ones when their turn comes. What ran after the journal's last record is
+not marked: the worker that died may have reported it or not, and the number tells that it is
+the same span.
+
 ## What it costs
 
 On the workloads of `bench/vm` that do little but perform operations, natively, a run with
