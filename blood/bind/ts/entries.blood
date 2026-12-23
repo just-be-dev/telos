@@ -1,0 +1,136 @@
+/// The TypeScript of the bound program: its interface, one method per entry, and `bind`.
+namespace bindgen
+
+/// An entry's parts that both flavors use.
+struct Bindable {
+    entry: view Entry
+    method: str
+    comment: str
+    /// The host parameters: names, `name: type`, and the encoded arguments.
+    names: Vec<str>
+    sig: Vec<str>
+    encoded: Vec<str>
+    result: Type
+    shape: Shape
+    /// Whether the entry is an execution rather than a call.
+    runs: bool
+}
+
+fn at_entry(e: Entry, at: str, why: str) -> GenerateError { unsupported(.Some(e.name.clone()), at, why) }
+
+fn Gen.push_entries(g: Gen, mut out: str) fails { GenerateError } {
+    let methods = Scope.new()
+    let members: str = ""
+    let impls: str = ""
+    for e in g.c.entries {
+        let method = methods.claim(identifier(e.name, .Camel, TYPESCRIPT_RESERVED))
+        let scope = Scope.new()
+        let names: Vec<str> = []
+        let sig: Vec<str> = []
+        let encoded: Vec<str> = []
+        for i in 0..e.params.len() {
+            let p = e.params[i]
+            let host = scope.claim(field_name(p.name, i, .Camel, TYPESCRIPT_RESERVED))
+            let s = g.annotated(p.ty, p.written, []) catch { Why { text } => fail at_entry(e, "parameter ${p.name ?? "_"}", text) }
+            sig.push("$host: ${s.ts}")
+            encoded.push("${s.codec}.encode($host, ${js(host)})")
+            names.push(host)
+        }
+        let result: Type = .Unit
+        if e.result is .Some(t) { result = t.clone() }
+        let shape = g.annotated(result, e.written_result, []) catch { Why { text } => fail at_entry(e, "result", text) }
+        if result is .Unit { shape.ts = "void" }
+        let b = Bindable { entry: e, method, comment: "  /** `${doc(e.signature)}` */\n", names, sig, encoded, result, shape, runs: e.starts || !e.requires_.is_empty() }
+        if g.flavor == Flavor.Plain { g.plain_entry(mut members, mut impls, b, mut scope)? } else { g.effect_entry(mut members, mut impls, b)? }
+    }
+    let api = g.api.clone()
+    let module = doc(g.c.module)
+    out.push("/** The entries of `$module`, bound to a checked program. */\nexport interface $api {\n$members}\n\n")
+    if g.flavor == Flavor.Plain {
+        out.push("/**\n * Bind `program` (a telos-js Program of `$module`): throws `ContractMismatch` when\n * its host contract differs from the one these bindings were generated from.\n */\n")
+        out.push("export function bind($$program: $$t.Program): $api {\n  $$t.checkContract($$program, $$contract);\n  const $$api: $api = {\n$impls  };\n  return Object.freeze($$api);\n}\n\n")
+        return
+    }
+    let service = g.service.clone()
+    out.push("const $$api = ($$program: $$t.Program): $api => ({\n$impls});\n\n")
+    out.push("/**\n * Bind `program` (a telos-js Program of `$module`): fails with `ContractMismatch`\n * when its host contract differs from the one these bindings were generated from.\n */\n")
+    out.push("export const bind = (\n  $$program: $$t.Program,\n): $$Effect.Effect<$api, $$t.ContractMismatch | $$t.TelosHostError> =>\n  $$Effect.as($$t.check($$program, $$contract), $$api($$program));\n\n")
+    out.push("/** The bound entries of `$module` as a service. */\nexport class $service extends $$Context.Service<$service, $api>()(${js("telos-bind/${g.c.module}")}) {}\n\n")
+    out.push("/** A layer binding `program` (see `bind`). */\nexport const layer = (\n  $$program: $$t.Program,\n): $$Layer.Layer<$service, $$t.ContractMismatch | $$t.TelosHostError> =>\n  $$Layer.effect($service, bind($$program));\n\n")
+}
+
+/// `typescript`: a synchronous call, or a `Promise` of a run whose handlers are keyed by the effects' host names.
+fn Gen.plain_entry(g: Gen, mut members: str, mut impls: str, b: Bindable, mut scope: Scope) fails { GenerateError } {
+    let e = b.entry
+    let name = js(e.name)
+    let args = std.text.join(b.encoded, ", ")
+    if !b.runs {
+        members.push("${b.comment}  ${b.method}(${std.text.join(b.sig, ", ")}): ${b.shape.ts};\n")
+        impls.push("    ${b.method}: (${std.text.join(b.names, ", ")}) => ${b.shape.codec}.decode($$program.call(${if args.is_empty() { name } else { "$name, $args" }}), \"result\"),\n")
+        return
+    }
+    let handlers = scope.claim("handlers")
+    let options = scope.claim("options")
+    let types: Vec<str> = []
+    let dispatch: Vec<str> = []
+    for key in e.requires_ {
+        let host = g.effect_name(key)
+        let args_ts: Vec<str> = []
+        let args_codec: Vec<str> = []
+        let generic = if g.c.effect(key) is .Some(d) { !d.type_params.is_empty() } else { false }
+        if generic {
+            let found = false
+            for i in e.instances { if i.effect == key && !found {
+                found = true
+                for a in i.args {
+                    let s = g.annotated(a, .None, []) catch { Why { text } => fail at_entry(e, "effect $key", text) }
+                    args_ts.push(s.ts.clone())
+                    args_codec.push(s.codec.clone())
+                }
+            } }
+            if !found { fail at_entry(e, "effect $key", "a generic effect required without its arguments") }
+        }
+        types.push("readonly $host: $host${generics(args_ts)}")
+        args_codec.push("$handlers.$host")
+        dispatch.push("${js(key)}: $host$$d(${std.text.join(args_codec, ", ")})")
+    }
+    let sig = b.sig.clone()
+    let names = b.names.clone()
+    if !types.is_empty() {
+        sig.push("$handlers: { ${std.text.join(types, "; ")} }")
+        names.push(handlers)
+    }
+    sig.push("$options?: $$t.RunOptions")
+    names.push(options.clone())
+    members.push("${b.comment}  ${b.method}(${std.text.join(sig, ", ")}): Promise<${b.shape.ts}>;\n")
+    impls.push("    ${b.method}: async (${std.text.join(names, ", ")}) =>\n      ${b.shape.codec}.decode(\n        await $$t.runEntry($$program, $name, [$args], { ${std.text.join(dispatch, ", ")} }, $options),\n        \"result\",\n      ),\n")
+}
+
+/// `effect-ts`: an Effect requiring the services of the entry's effects, whose error channel has a `Result`'s errors.
+fn Gen.effect_entry(g: Gen, mut members: str, mut impls: str, b: Bindable) fails { GenerateError } {
+    let e = b.entry
+    let services = std.text.join([g.effect_name(k) for k in e.requires_], " | ")
+    let success = b.shape.ts.clone()
+    let failures: str = ""
+    let decoded = b.shape.ts.clone()
+    let is_result = false
+    if b.result is .Result { ok, errors } {
+        is_result = true
+        let value = g.ty(ok.view(), []) catch { Why { text } => fail at_entry(e, "result", text) }
+        success = if ok.view() is .Unit { "void" } else { value }
+        failures = "${g.error_union(errors)} | "
+        decoded = g.ty(b.result, []) catch { Why { text } => fail at_entry(e, "result", text) }
+    }
+    // An entry without parameters is an Effect, not a thunk of one.
+    let params = if b.sig.is_empty() { "" } else { "(${std.text.join(b.sig, ", ")}) => " }
+    let needs_ = if services.is_empty() { "" } else { ", $services" }
+    members.push("${b.comment}  readonly ${b.method}: ${params}$$Effect.Effect<$success, $failures$$t.TelosRuntimeError | $$t.TelosHostError$needs_>;\n")
+    let thunk = "() => [${std.text.join(b.encoded, ", ")}]"
+    let made = "$$t.call($$program, ${js(e.name)}, $thunk, ${b.shape.codec})"
+    if b.runs {
+        let dispatch: Vec<str> = ["${js(k)}: ${g.effect_name(k)}$$d" for k in e.requires_]
+        made = "$$t.run<$decoded, ${if services.is_empty() { "never" } else { services.clone() }}>($$program, ${js(e.name)}, $thunk, { ${std.text.join(dispatch, ", ")} }, ${b.shape.codec})"
+    }
+    if is_result { made = "$$t.fromResult($made)" }
+    impls.push(if b.names.is_empty() { "  ${b.method}: $made,\n" } else { "  ${b.method}: (${std.text.join(b.names, ", ")}) =>\n    $made,\n" })
+}

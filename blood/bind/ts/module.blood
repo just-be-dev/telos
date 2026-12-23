@@ -1,0 +1,300 @@
+/// The `typescript` and `effect-ts` targets: host bindings on the telos-js runtime (`telos-js/bind`,
+/// `telos-js/bind/effect`; port of telos-bindgen-typescript; docs/telos-bind.md).
+///
+/// Both write one file, `index.ts`: the types that cross the boundary, a codec per declaration (`Piece$`) checking each
+/// value both ways, an interface (`typescript`) or a `Context.Service` (`effect-ts`) per effect the host implements with
+/// the dispatcher that answers its requests (`Store$d`), and `bind(program)`, which first compares the program's own host
+/// contract with the one embedded here.
+///
+/// Names the generated code adds never collide with host names: imports start with `$` (`$t`, `$Effect`), codecs and
+/// dispatchers end with `$`, `$c` or `$d`, locals start with `$`. (`$$` below is Blood's escape for one `$`.)
+namespace bindgen
+
+/// Plain values and Promises (`typescript`), or Effects with services and typed errors (`effect-ts`).
+@derive(Copy, Eq)
+enum Flavor { Plain, Effect }
+
+/// Names a generated module must not take: what its signatures use unqualified.
+const GLOBALS: [str; 8] = ["Promise", "ReadonlyArray", "Readonly", "Record", "Object", "JSON", "Error", "AbortSignal"]
+
+struct Gen {
+    c: view Contract
+    flavor: Flavor
+    /// Host names of types, errors and effects, each kind by key: a type may share its key with an error or an effect.
+    types: Map<str, str>
+    errors: Map<str, str>
+    effects: Map<str, str>
+    /// The bound program's interface.
+    api: str
+    /// `effect-ts`: the service holding the bound program.
+    service: str
+    /// `effect-ts`: the one instance of each required generic effect the entries use.
+    instances: Vec<Instance>
+}
+
+/// The text of `index.ts`.
+fn typescript(c: Contract, options: Options, flavor: Flavor, target: str) -> str fails { GenerateError } {
+    let package = options.get("package") ?? "telos-js"
+    if package.is_empty() || package.contains("\"") || package.contains("\\") || package.contains("\n") { fail GenerateError.InvalidOption { name: "package", reason: "`$package` is not a module specifier" } }
+    let g = gen(c, flavor)?
+    let body: str = ""
+    for t in c.types { g.push_type(mut body, t)? }
+    g.push_errors(mut body)?
+    for e in c.effects { g.push_effect(mut body, e)? }
+    g.push_entries(mut body)?
+    body.push("/** The host contract these bindings were generated from (canonical JSON). */\nconst $$contract: unknown = JSON.parse(${js(c.canonical)});\n")
+    let out = header(target, c, "//")
+    out.push("\n")
+    if flavor == Flavor.Plain { out.push("import * as $$t from ${js("$package/bind")};\n") } else {
+        for module in ["Context", "Effect", "Layer", "Option", "Result", "Schema"] { if body.contains("$$$module.") { out.push("import * as $$$module from \"effect/$module\";\n") } }
+        out.push("import * as $$t from ${js("$package/bind/effect")};\n")
+    }
+    "$out\n$body"
+}
+
+fn gen(c: Contract, flavor: Flavor) -> Gen fails { GenerateError } {
+    let names = DeclarationNames.new(c)
+    let scope = Scope.new()
+    scope.reserve(GLOBALS)
+    let types: Map<str, str> = Map.new()
+    let errors: Map<str, str> = Map.new()
+    let effects: Map<str, str> = Map.new()
+    for t in c.types { types.insert(t.key.clone(), scope.claim(names.identifier(t.key, .Pascal, TYPESCRIPT_RESERVED))) }
+    for e in c.errors { errors.insert(e.key.clone(), scope.claim(names.identifier(e.key, .Pascal, TYPESCRIPT_RESERVED))) }
+    for e in c.effects { effects.insert(e.key.clone(), scope.claim(names.identifier(e.key, .Pascal, TYPESCRIPT_RESERVED))) }
+    let module = identifier(c.module, .Pascal, TYPESCRIPT_RESERVED)
+    let api = scope.claim(module)
+    let service = scope.claim("${module}Service")
+    let g = Gen { c, flavor, types, errors, effects, api, service, instances: [] }
+    if flavor == Flavor.Effect { g.instances = service_instances(g)? }
+    g
+}
+
+/// The arguments of each generic effect the entries require. A service has one shape, so two instances of one effect are
+/// refused.
+fn service_instances(g: Gen) -> Vec<Instance> fails { GenerateError } {
+    let out: Vec<Instance> = []
+    let shown: Vec<str> = []
+    let first: Vec<str> = []
+    for e in g.c.entries { for i in e.instances {
+        let parts: Vec<str> = []
+        for a in i.args { parts.push(g.ty(a, []) catch { Why { text } => text.clone() }) }
+        let args = std.text.join(parts, ", ")
+        let known = false
+        for k in 0..out.len() { if out[k].effect == i.effect {
+            known = true
+            if shown[k] != args {
+                fail GenerateError.Unsupported { entry: .Some(e.name.clone()), reason: "effect ${i.effect} is used as ${i.effect}<$args> here and as ${i.effect}<${shown[k]}> by ${first[k]}; an effect-ts service has one shape, so bind these entries in separate directories (--entry)" }
+            }
+        } }
+        if known { continue }
+        out.push(i.clone())
+        shown.push(args)
+        first.push(e.name.clone())
+    } }
+    out
+}
+
+/// A JavaScript string literal (JSON's escapes are JavaScript's), without a raw line terminator.
+fn js(s: str) -> str {
+    let out: str = ""
+    contract.write_string(mut out, s)
+    out.replace("\u{2028}", "\\u2028").replace("\u{2029}", "\\u2029")
+}
+
+/// Text for a `/** */` comment.
+fn doc(s: str) -> str { comment(s).replace("*/", "*\\/") }
+
+/// Why a type has no TypeScript form.
+struct Why { text: str }
+
+fn unsupported(move entry: Option<str>, at: str, why: str) -> GenerateError { .Unsupported { entry, reason: "$at: $why (the TypeScript targets cannot bind it)" } }
+
+/// A type variable in scope: its Telos name, its TypeScript type and codec.
+struct Bound {
+    name: str
+    ts: str
+    codec: str
+}
+
+/// What a value is in TypeScript, and the codec that checks it.
+struct Shape {
+    ts: str
+    codec: str
+}
+
+fn Gen.type_name(g: Gen, key: str) -> str { g.types.lookup(key) ?? key.clone() }
+
+fn Gen.error_name(g: Gen, key: str) -> str { g.errors.lookup(key) ?? key.clone() }
+
+fn Gen.effect_name(g: Gen, key: str) -> str { g.effects.lookup(key) ?? key.clone() }
+
+/// A declaration's type parameters as TypeScript names (codecs `T$c`).
+fn Gen.params(g: Gen, type_params: Vec<str>) -> Vec<Bound> {
+    let scope = Scope.new()
+    scope.reserve(GLOBALS)
+    scope.reserve(g.types.values_view())
+    scope.reserve(g.errors.values_view())
+    scope.reserve(g.effects.values_view())
+    let out: Vec<Bound> = []
+    for p in type_params {
+        let ts = scope.claim(identifier(p, .Pascal, TYPESCRIPT_RESERVED))
+        out.push(Bound { name: p.clone(), codec: "$ts$$c", ts })
+    }
+    out
+}
+
+fn bound_generics(env: Vec<Bound>) -> str { generics([b.ts.clone() for b in env]) }
+
+/// `T$c: $t.Codec<T>` for each parameter.
+fn codec_params(env: Vec<Bound>) -> Vec<str> { ["${b.codec}: $$t.Codec<${b.ts}>" for b in env] }
+
+fn Gen.opaque(g: Gen, key: str) -> bool { if g.c.type_decl(key) is .Some(t) { t.body is .Opaque } else { false } }
+
+/// Host names of constructor, error or operation fields: camelCase or `_0`, distinct.
+fn field_names(fields: Vec<Field>) -> Vec<str> {
+    let scope = Scope.new()
+    scope.reserve(["_tag"])
+    let out: Vec<str> = []
+    for i in 0..fields.len() { out.push(scope.claim(field_name(fields[i].name, i, .Camel, TYPESCRIPT_RESERVED))) }
+    out
+}
+
+fn record_names(fields: Vec<RecordField>) -> Vec<str> {
+    let scope = Scope.new()
+    scope.reserve(["_tag"])
+    let out: Vec<str> = []
+    for f in fields { out.push(scope.claim(identifier(f.name, .Camel, TYPESCRIPT_RESERVED))) }
+    out
+}
+
+fn Gen.error_union(g: Gen, errors: Vec<str>) -> str { if errors.is_empty() { "never" } else { std.text.join([g.error_name(k) for k in errors], " | ") } }
+
+fn Gen.errors_codec(g: Gen, errors: Vec<str>) -> str {
+    let cases: Vec<str> = ["${g.error_name(k)}$$" for k in errors]
+    "$$t.errors<${g.error_union(errors)}>(${std.text.join(cases, ", ")})"
+}
+
+fn Gen.tys(g: Gen, items: Vec<Type>, env: Vec<Bound>) -> str fails { Why } {
+    let out: Vec<str> = []
+    for i in items { out.push(g.ty(i, env)?) }
+    std.text.join(out, ", ")
+}
+
+fn Gen.codecs(g: Gen, items: Vec<Type>, env: Vec<Bound>) -> Vec<str> fails { Why } {
+    let out: Vec<str> = []
+    for i in items { out.push(g.codec(i, env)?) }
+    out
+}
+
+/// The TypeScript type of `t`.
+fn Gen.ty(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
+    match t {
+        .Int | .Fixed(_) => "bigint"
+        .Float => "number"
+        .String => "string"
+        .Bool => "boolean"
+        .Unit => "undefined"
+        .Never => "never"
+        .Range => "$$t.RangeValue"
+        .Tuple(items) => "readonly [${g.tys(items, env)?}]"
+        .List(i) => "ReadonlyArray<${g.ty(i.view(), env)?}>"
+        .Option(i) => "${if g.flavor == Flavor.Plain { "$$t" } else { "$$Option" }}.Option<${g.ty(i.view(), env)?}>"
+        .Result { ok, errors } => "${if g.flavor == Flavor.Plain { "$$t" } else { "$$Result" }}.Result<${g.ty(ok.view(), env)?}, ${g.error_union(errors)}>"
+        .Error(errors) => g.error_union(errors)
+        .Record { fields, rest } => {
+            if rest.is_some() { fail Why { text: "an open record has no host type" } }
+            if fields.is_empty() { return "Record<never, never>" }
+            let hosts = record_names(fields)
+            let parts: Vec<str> = []
+            for i in 0..fields.len() { parts.push("readonly ${hosts[i]}: ${g.ty(fields[i].ty, env)?}") }
+            "{ ${std.text.join(parts, "; ")} }"
+        }
+        .Named { key, args } => if args.is_empty() || g.opaque(key) { g.type_name(key) } else { "${g.type_name(key)}<${g.tys(args, env)?}>" }
+        .Var(name) => {
+            for b in env { if b.name == name { return b.ts.clone() } }
+            "$$t.Value"
+        }
+        .Fn { .. } => fail Why { text: "a function has no host value" }
+        .Capability(effect) => fail Why { text: "the effect $effect used as a value has no host value" }
+        .View(name) => fail Why { text: "the view $name has no host value" }
+        .Internal(text) => fail Why { text: "`$text` has no host value" }
+        .Unknown => fail Why { text: "a type the checker did not establish" }
+    }
+}
+
+/// The codec of `t`, an expression.
+fn Gen.codec(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
+    match t {
+        .Int | .Fixed(_) => "$$t.int"
+        .Float => "$$t.float"
+        .String => "$$t.string"
+        .Bool => "$$t.bool"
+        .Unit => "$$t.unit"
+        .Never => "$$t.never"
+        .Range => "$$t.range"
+        .List(i) => "$$t.list(${g.codec(i.view(), env)?})"
+        .Option(i) => "$$t.option(${g.codec(i.view(), env)?})"
+        .Result { ok, errors } => "$$t.result(${g.codec(ok.view(), env)?}, ${g.errors_codec(errors)})"
+        .Error(errors) => g.errors_codec(errors)
+        .Tuple(items) => {
+            let ts = g.ty(t, env)?
+            let codecs = g.codecs(items, env)?
+            let n = items.len()
+            let enc: Vec<str> = []
+            let dec: Vec<str> = []
+            for i in 0..n {
+                enc.push("${codecs[i]}.encode(i[$i], p + \"[$i]\")")
+                dec.push("${codecs[i]}.decode(i[$i], p + \"[$i]\")")
+            }
+            "$$t.codec<$ts>(${js(t.text())}, (u, p) => { const i = $$t.items(u, $n, p); return $$t.tuple([${std.text.join(enc, ", ")}]); }, (v, p) => { const i = $$t.tupleItems(v, $n, p); return [${std.text.join(dec, ", ")}]; })"
+        }
+        .Record { fields, .. } => {
+            let ts = g.ty(t, env)?
+            let hosts = record_names(fields)
+            let names: Vec<str> = []
+            let enc: Vec<str> = []
+            let dec: Vec<str> = []
+            for i in 0..fields.len() {
+                let c = g.codec(fields[i].ty, env)?
+                let name = js(fields[i].name)
+                let host = hosts[i].clone()
+                enc.push("[$name, ${js(host)}, $c]")
+                dec.push("$host: $c.decode(f[$name], p + ${js(".$host")})")
+                names.push(name)
+            }
+            "$$t.codec<$ts>(${js(t.text())}, (u, p) => $$t.encodeRecord(u, p, [${std.text.join(enc, ", ")}]), (v, p) => { const f = $$t.recordFields(v, [${std.text.join(names, ", ")}], p); return { ${std.text.join(dec, ", ")} }; })"
+        }
+        .Named { key, args } => if args.is_empty() || g.opaque(key) { "${g.type_name(key)}$$" } else { "${g.type_name(key)}$$(${std.text.join(g.codecs(args, env)?, ", ")})" }
+        .Var(name) => {
+            for b in env { if b.name == name { return b.codec.clone() } }
+            "$$t.raw"
+        }
+        // A type without a TypeScript form: `ty` says why.
+        _ => g.ty(t, env)?
+    }
+}
+
+/// A value annotated as `written`: the alias it was written with, when that is one alias without parameters (`sku: Sku`),
+/// else its type's shape.
+fn Gen.annotated(g: Gen, ty: Type, written: Option<str>, env: Vec<Bound>) -> Shape fails { Why } {
+    if written is .Some(w) { if g.c.type_decl(w) is .Some(d) { if d.body is .Alias(_) { if d.type_params.is_empty() {
+        let n = g.type_name(w)
+        return Shape { codec: "$n$$", ts: n }
+    } } } }
+    Shape { ts: g.ty(ty, env)?, codec: g.codec(ty, env)? }
+}
+
+/// The shapes of `fields`; a failure is reported at `at`.
+fn Gen.shapes(g: Gen, fields: Vec<Field>, env: Vec<Bound>, at: str, inner: str) -> Vec<Shape> fails { GenerateError } {
+    let out: Vec<Shape> = []
+    for f in fields { out.push(g.annotated(f.ty, f.written, env) catch { Why { text } => fail unsupported(.None, at, "$inner$text") }) }
+    out
+}
+
+/// `name: type` for each name.
+fn typed(names: Vec<str>, shapes: Vec<Shape>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..names.len() { out.push("${names[i]}: ${shapes[i].ts}") }
+    out
+}

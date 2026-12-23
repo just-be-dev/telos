@@ -1,0 +1,99 @@
+/// Canonical JSON and digests: the byte-exact forms behind contract fingerprints and the manifest's file digests (port of
+/// telos-bindgen/src/canonical.rs).
+///
+/// Canonical JSON is the value on one line without spaces, object keys sorted by code point, strings escaped as
+/// `JSON.stringify` escapes them, integers in decimal. FNV-1a 64 over its UTF-8 bytes, written `fnv1a64:` and 16 hex
+/// digits, detects change; it does not resist someone forging a collision.
+namespace bindgen
+
+/// The canonical form of `value`.
+pub fn canonical(value: contract.Json) -> str {
+    let out: str = ""
+    write_canonical(mut out, value)
+    out
+}
+
+/// The digest of a host contract's canonical form without its top-level `compatibility`.
+pub fn fingerprint(document: contract.Json) -> str {
+    let kept: Vec<contract.JsonField> = []
+    if document is .Object(fields) { for f in fields { if f.key != "compatibility" { kept.push(f.clone()) } } }
+    digest(canonical(.Object(kept)))
+}
+
+pub fn digest(bytes: [u8]) -> str {
+    let hash: u64 = 0xcbf29ce484222325
+    for b in bytes { hash = (hash ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    let digits = "0123456789abcdef"
+    let out: str = "fnv1a64:"
+    for i in 0..16u64 {
+        let d = (hash >> (60 - i * 4)) & 15
+        out.push(digits[d..d + 1])
+    }
+    out
+}
+
+fn write_canonical(mut out: str, value: contract.Json) {
+    match value {
+        .Array(items) => {
+            out.push("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                write_canonical(mut out, items[i])
+            }
+            out.push("]")
+        }
+        .Object(fields) => {
+            let order: Vec<u64> = []
+            for i in 0..fields.len() { order.push(i) }
+            // UTF-8 byte order is code point order.
+            order.sort_by { a, b => std.Ord.cmp(fields[a].key, fields[b].key) }
+            out.push("{")
+            for i in 0..order.len() {
+                if i > 0 { out.push(",") }
+                contract.write_string(mut out, fields[order[i]].key)
+                out.push(":")
+                write_canonical(mut out, fields[order[i]].value)
+            }
+            out.push("}")
+        }
+        // The rest prints on one line anyway.
+        _ => value.write(mut out, 0)
+    }
+}
+
+/// The value of `key` in the object `j`.
+fn lookup(j: contract.Json, key: str) -> Option<view contract.Json> {
+    if j is .Object(fields) { for i in 0..fields.len() { if fields[i].key == key { return .Some(fields[i].value) } } }
+    .None
+}
+
+/// JSON text as a tree; `.None` when it is not JSON, or holds a number that is no `u64` (no Telos document has one). A
+/// repeated key keeps its last value.
+pub fn parse_json(text: str) -> Option<contract.Json> {
+    let v = try std.json.Value.parse(text)
+    if v is .Ok(x) { from_value(x) } else { .None }
+}
+
+fn from_value(v: std.json.Value) -> Option<contract.Json> {
+    match v {
+        .Null => .Some(.Null)
+        .Bool(b) => .Some(.Bool(b))
+        .Number(_) => { if v.as_u64() is .Some(n) { .Some(.Uint(n)) } else { .None } }
+        .Str(s) => .Some(.Str(s.clone()))
+        .List(items) => {
+            let out: Vec<contract.Json> = []
+            for i in 0..items.len() { if from_value(items[i]) is .Some(j) { out.push(j.clone()) } else { return .None } }
+            .Some(.Array(out))
+        }
+        .Object { keys, values } => {
+            let out: Vec<contract.JsonField> = []
+            for i in 0..keys.len() {
+                let made = from_value(values[i])
+                let .Some(value) = move made else { return .None }
+                let _ = out.retain { f => f.key != keys[i] }
+                out.push(contract.JsonField { key: keys[i].clone(), value: move value })
+            }
+            .Some(.Object(out))
+        }
+    }
+}

@@ -1,0 +1,145 @@
+/// The contract check bindings run at load: is the loaded program's host contract the one the bindings were generated
+/// from? It compares section by section, not by fingerprint, so a stale binding is named precisely and a digest collision
+/// cannot pass (port of telos-bindgen/src/compat.rs; the same rules as telos-js's `contractDifferences`).
+///
+/// What only describes the interface for readers (`compatibility`, `modules`, `visibility`, `row`, printed types,
+/// `written` annotations) is left out, as are fields this reader does not know, so a field added within contract version 1
+/// does not break a binding.
+namespace bindgen
+
+const TYPE_KEYS: [str; 17] = ["kind", "items", "item", "ok", "errors", "fields", "rest", "ref", "args", "name", "type", "params", "result", "requires", "effect", "of", "text"]
+const ENTRY_KEYS: [str; 10] = ["name", "module", "type_params", "params", "result", "requires", "instances", "callback_params", "start", "unsupported"]
+const EFFECT_KEYS: [str; 7] = ["name", "module", "declared", "type_params", "keys", "includes", "operations"]
+const DECL_KEYS: [str; 6] = ["name", "module", "kind", "type_params", "alternatives", "target"]
+const ERROR_KEYS: [str; 3] = ["name", "module", "fields"]
+
+/// A part of a contract a host depends on: `module`, `entry NAME`, `effect KEY`, `type KEY` or `error KEY`.
+struct Section {
+    name: str
+    value: contract.Json
+}
+
+/// What differs between the contract `expected` (the document the bindings embed) and `found` (the loaded program's, for
+/// the same entries): a line per section, none when the program fits.
+///
+///     entry abs changed at params[0].name
+///     effect Terminal changed at operations (length 2 -> 3)
+///     entry old is gone
+///     type Sku is new
+pub fn differences(expected: str, found: str) -> Vec<str> fails { BadContract } {
+    let want = sections(expected)?
+    let got = sections(found)?
+    let out: Vec<str> = []
+    for s in want {
+        let held = false
+        for o in got { if o.name == s.name && !held {
+            held = true
+            if canonical(s.value) == canonical(o.value) { continue }
+            let at = first_difference(s.value, o.value, "") ?? ""
+            out.push("${s.name} changed${if at.is_empty() { "" } else { " at $at" }}")
+        } }
+        if !held { out.push("${s.name} is gone") }
+    }
+    for s in got {
+        let known = false
+        for o in want { if o.name == s.name { known = true } }
+        if !known { out.push("${s.name} is new") }
+    }
+    out
+}
+
+fn sections(text: str) -> Vec<Section> fails { BadContract } {
+    let parsed = parse_json(text)
+    let .Some(d) = parsed else { fail BadContract { message: "not a host contract document" } }
+    if !(lookup(d, "contract") is .Some(.Str(s)) && s == contract.CONTRACT) { fail BadContract { message: "not a host contract document" } }
+    let version = if lookup(d, "version") is .Some(v) { canonical(v) } else { "undefined" }
+    if version != "${contract.VERSION}" { fail BadContract { message: "host contract version $version is not supported (bindings read version ${contract.VERSION})" } }
+    let module: contract.Json = .Null
+    if lookup(d, "module") is .Some(m) { module = m.to_owned() }
+    let out: Vec<Section> = [Section { name: "module", value: module }]
+    if lookup(d, "entries") is .Some(.Array(entries)) { for e in entries { if e is .Object(_) {
+        let name = if lookup(e, "name") is .Some(n) { if n is .Str(s) { s.clone() } else { canonical(n) } } else { "" }
+        out.push(Section { name: "entry $name", value: pick(e, ENTRY_KEYS) })
+    } } }
+    push_sections(mut out, d, "effects", "effect", EFFECT_KEYS)
+    push_sections(mut out, d, "types", "type", DECL_KEYS)
+    push_sections(mut out, d, "errors", "error", ERROR_KEYS)
+    out
+}
+
+fn push_sections(mut out: Vec<Section>, d: contract.Json, field: str, label: str, keys: [str]) {
+    let found: Vec<Section> = []
+    if lookup(d, field) is .Some(.Object(fields)) { for f in fields { found.push(Section { name: "$label ${f.key}", value: pick(f.value, keys) }) } }
+    found.sort_by { a, b => std.Ord.cmp(a.name, b.name) }
+    out.append_move(move found)
+}
+
+/// The fields `keys` of a declaration, each reduced to what a host depends on.
+fn pick(j: contract.Json, keys: [str]) -> contract.Json {
+    if !(j is .Object(_)) { return .Null }
+    let out: Vec<contract.JsonField> = []
+    for k in keys { if lookup(j, k) is .Some(v) {
+        let value: contract.Json = match k {
+            "params" | "fields" => pick_each(v, ["name", "type"])
+            "operations" => pick_each(v, ["name", "params", "answer"])
+            "alternatives" => pick_each(v, ["name", "owner", "fields"])
+            "instances" => pick_each(v, ["effect", "args"])
+            _ => type_interface(v)
+        }
+        out.push(json_field(k, value))
+    } }
+    .Object(out)
+}
+
+fn pick_each(j: contract.Json, keys: [str]) -> contract.Json {
+    if j is .Array(items) {
+        let out: Vec<contract.Json> = []
+        for i in items { out.push(pick(i, keys)) }
+        return .Array(out)
+    }
+    .Null
+}
+
+/// A type without what only describes it.
+fn type_interface(j: contract.Json) -> contract.Json {
+    match j {
+        .Array(items) => {
+            let out: Vec<contract.Json> = []
+            for i in items { out.push(type_interface(i)) }
+            .Array(out)
+        }
+        .Object(_) => {
+            let out: Vec<contract.JsonField> = []
+            for k in TYPE_KEYS { if lookup(j, k) is .Some(v) { out.push(json_field(k, type_interface(v))) } }
+            .Object(out)
+        }
+        _ => j.clone()
+    }
+}
+
+/// The path of the first place two values differ, in the order of their keys.
+fn first_difference(a: contract.Json, b: contract.Json, at: str) -> Option<str> {
+    if a is .Array(x) { if b is .Array(y) {
+        if x.len() != y.len() { return .Some("$at (length ${x.len()} -> ${y.len()})") }
+        for i in 0..x.len() {
+            let found = first_difference(x[i], y[i], "$at[$i]")
+            if found.is_some() { return found }
+        }
+        return .None
+    } }
+    if a is .Object(x) { if b is .Object(y) {
+        let keys: Vec<str> = [f.key.clone() for f in x]
+        keys.sort()
+        let more: Vec<str> = [f.key.clone() for f in y if lookup(a, f.key).is_none()]
+        more.sort()
+        keys.append_move(move more)
+        for k in keys {
+            let found = first_difference(value_or_null(a, k), value_or_null(b, k), if at.is_empty() { k.clone() } else { "$at.$k" })
+            if found.is_some() { return found }
+        }
+        return .None
+    } }
+    if canonical(a) == canonical(b) { .None } else { .Some(at.clone()) }
+}
+
+fn value_or_null(j: contract.Json, key: str) -> contract.Json { if lookup(j, key) is .Some(v) { v.to_owned() } else { .Null } }

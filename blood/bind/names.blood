@@ -1,0 +1,150 @@
+/// The naming policy every target follows, so a Telos name becomes the same host name in each target that shares a case
+/// convention (port of telos-bindgen/src/names.rs; docs/telos-bind.md, "Naming and escaping"). The case conventions and
+/// the reserved words only the Rust target used are left out.
+namespace bindgen
+
+/// `text` made safe inside a line comment of any target: a control character or a line or paragraph separator becomes a
+/// `\u{XXXX}` escape, so a name from outside the language (a module id is a file's stem) cannot end the comment and become
+/// code. Block-comment terminators are the target's concern.
+pub fn comment(text: str) -> str {
+    let digits = "0123456789ABCDEF"
+    let out: str = ""
+    for c in text.chars() {
+        if is_control(c) || c == 0x2028 || c == 0x2029 {
+            out.push("\\u{")
+            for shift in [12u32, 8, 4, 0] {
+                let i = ((c >> shift) & 15).to_u64()
+                out.push(digits[i..i + 1])
+            }
+            out.push("}")
+        } else { std.text.push_scalar(mut out, c) }
+    }
+    out
+}
+
+/// A case convention: `restock_all`, `restockAll`, `RestockAll`.
+@derive(Copy, Eq)
+pub enum Case { Snake, Camel, Pascal }
+
+/// Reserved words of TypeScript and JavaScript (reserved, strict-mode reserved, contextual type keywords) and names a
+/// generated module must not shadow.
+pub const TYPESCRIPT_RESERVED: [str; 85] = [
+    "Array", "BigInt", "Error", "Map", "Object", "Promise", "Set", "String", "Symbol", "any", "arguments", "as",
+    "async", "await", "bigint", "boolean", "break", "case", "catch", "class", "const", "constructor", "continue",
+    "debugger", "declare", "default", "delete", "do", "else", "enum", "eval", "export", "extends", "false", "finally",
+    "for", "from", "function", "get", "if", "implements", "import", "in", "infer", "instanceof", "interface", "is",
+    "keyof", "let", "module", "namespace", "never", "new", "null", "number", "object", "of", "package", "private",
+    "protected", "public", "readonly", "require", "return", "satisfies", "set", "static", "string", "super", "switch",
+    "symbol", "this", "throw", "true", "try", "type", "typeof", "undefined", "unique", "unknown", "var", "void",
+    "while", "with", "yield",
+]
+
+/// The words of a Telos name (rule 1).
+pub fn words(name: str) -> Vec<str> {
+    let chars: Vec<u32> = []
+    for c in name.chars() { chars.push(c + 0) }
+    let out: Vec<str> = []
+    let word: str = ""
+    for i in 0..chars.len() {
+        let c = chars[i]
+        if !is_alphanumeric(c) {
+            if !word.is_empty() { out.push(std.mem.take(mut word)) }
+            continue
+        }
+        if !word.is_empty() && is_upper(c) {
+            let prev = chars[i - 1]
+            let next_lower = i + 1 < chars.len() && is_lower(chars[i + 1])
+            // `aB` and `1B` start a word; so does the last capital of `HTTPServer`.
+            if is_lower(prev) || is_numeric(prev) || is_upper(prev) && next_lower { out.push(std.mem.take(mut word)) }
+        }
+        push_lower(mut word, c)
+    }
+    if !word.is_empty() { out.push(move word) }
+    out
+}
+
+fn push_capital(mut out: str, word: str) {
+    let first = true
+    for c in word.chars() {
+        if first { push_upper(mut out, c) } else { std.text.push_scalar(mut out, c) }
+        first = false
+    }
+}
+
+/// A host identifier from words: joined in `case`, other characters replaced, reserved words escaped (rules 2 to 4).
+pub fn from_words(words: Vec<str>, case: Case, reserved: [str]) -> str {
+    let joined: str = ""
+    for i in 0..words.len() {
+        if case == Case.Snake {
+            if i > 0 { joined.push("_") }
+            joined.push(words[i])
+        } else if case == Case.Camel && i == 0 { joined.push(words[i]) } else { push_capital(mut joined, words[i]) }
+    }
+    let out: str = ""
+    for c in joined.chars() {
+        if out.is_empty() && is_numeric(c) { out.push("_") }
+        if is_identifier(c) { std.text.push_scalar(mut out, c) } else { out.push("_") }
+    }
+    if out.is_empty() { out.push("_") }
+    for r in reserved { if r == out {
+        out.push("_")
+        break
+    } }
+    out
+}
+
+/// The host identifier of a Telos name: rules 1 to 4.
+pub fn identifier(name: str, case: Case, reserved: [str]) -> str { from_words(words(name), case, reserved) }
+
+/// The host name of a constructor, payload or error field (rule 7): a named field's identifier, or `_` and its position.
+pub fn field_name(name: Option<str>, index: u64, case: Case, reserved: [str]) -> str { if name is .Some(n) { identifier(n, case, reserved) } else { "_$index" } }
+
+/// One host scope: names claimed in it never collide (rule 5).
+pub struct Scope { taken: Set<str> }
+
+pub fn Scope.new() -> Scope { Scope { taken: Set.new() } }
+
+/// Reserve `names` (what the generated code itself uses).
+pub fn Scope.reserve(mut s: Scope, names: [str]) { for n in names { let _ = s.taken.insert(n.clone()) } }
+
+/// Claim `name`, or `name_2`, `name_3`, ... when it is taken.
+pub fn Scope.claim(mut s: Scope, name: str) -> str {
+    let out = name.clone()
+    let n: u64 = 2
+    while !s.taken.insert(out.clone()) {
+        out = "${name}_$n"
+        n += 1
+    }
+    out
+}
+
+/// The words of every declaration of a contract, by key (rule 6).
+pub struct DeclarationNames { by_key: Map<str, Vec<str>> }
+
+struct Named {
+    key: str
+    name: str
+    module: str
+}
+
+pub fn DeclarationNames.new(c: Contract) -> DeclarationNames {
+    let all: Vec<Named> = []
+    for e in c.effects { all.push(Named { key: e.key.clone(), name: e.name.clone(), module: e.module.clone() }) }
+    for t in c.types { all.push(Named { key: t.key.clone(), name: t.name.clone(), module: t.module.clone() }) }
+    for e in c.errors { all.push(Named { key: e.key.clone(), name: e.name.clone(), module: e.module.clone() }) }
+    let by_key: Map<str, Vec<str>> = Map.new()
+    for d in all {
+        let shared = false
+        for o in all { if o.name == d.name && o.key != d.key { shared = true } }
+        // A key with `@` is another module's; the entry module's keep their name.
+        let w: Vec<str> = if shared && d.key.contains("@") { words(d.module) } else { [] }
+        w.append_move(words(d.name))
+        by_key.insert(d.key.clone(), w)
+    }
+    DeclarationNames { by_key }
+}
+
+/// The host identifier of the declaration `key`; of the key's own words when the contract does not hold it.
+pub fn DeclarationNames.identifier(d: DeclarationNames, key: str, case: Case, reserved: [str]) -> str {
+    if d.by_key.get_view(key) is .Some(w) { from_words(w, case, reserved) } else { bindgen.identifier(key, case, reserved) }
+}

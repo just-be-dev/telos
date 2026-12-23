@@ -1,0 +1,187 @@
+namespace bindgen
+
+/// The contract of the module `m` with these entries, effects, types and errors, as JSON members.
+fn document(entries: str, effects: str, types: str, errors: str) -> str {
+    "{\"contract\":\"telos.host-contract\",\"version\":1,\"compatibility\":{\"implementation\":\"i\",\"std\":\"s\"},\"module\":\"m\",\"modules\":[],\"entries\":[$entries],\"effects\":{$effects},\"types\":{$types},\"errors\":{$errors}}"
+}
+
+fn entry(name: str, more: str) -> str {
+    "{\"name\":\"$name\",\"type\":\"t\",\"type_params\":[],\"params\":[],\"written_result\":null,\"requires\":[],\"row\":\"inferred\",\"instances\":[],\"callback_params\":[],\"start\":\"call\",\"unsupported\":[],$more}"
+}
+
+const INT: str = "\"result\":{\"kind\":\"int\"}"
+
+fn union_(name: str, module: str) -> str { "{\"name\":\"$name\",\"module\":\"$module\",\"kind\":\"union\",\"type_params\":[],\"alternatives\":null}" }
+
+fn refused(text: str) -> str {
+    let c = try Contract.parse(text)
+    if c is .Err(e) { e.message.clone() } else { "accepted" }
+}
+
+test "canonical JSON sorts its keys and digests match the reference vectors" {
+    let j = parse_json("{ \"b\": [1, {\"z\": null, \"a\": \"x\\n\\\"é\"}], \"a\": true }") ?? contract.Json.Null
+    assert canonical(j) == "{\"a\":true,\"b\":[1,{\"a\":\"x\\n\\\"é\",\"z\":null}]}"
+    assert digest("") == "fnv1a64:cbf29ce484222325"
+    assert digest("a") == "fnv1a64:af63dc4c8601ec8c"
+    assert digest("foobar") == "fnv1a64:85944171f73967e8"
+    let with = parse_json("{\"compatibility\":{\"std\":\"1\"},\"x\":1}") ?? contract.Json.Null
+    assert fingerprint(with) == digest("{\"x\":1}")
+}
+
+test "a name splits into words" {
+    assert words("restock_all") == ["restock", "all"]
+    assert words("RestockAll") == ["restock", "all"]
+    assert words("HTTPServer") == ["http", "server"]
+    assert words("Utf8String") == ["utf8", "string"]
+    assert words("Account@ledger") == ["account", "ledger"]
+    assert words("'a") == ["a"]
+    assert words("__").is_empty()
+    assert words("ʼnÀß") == ["ʼn", "àß"]
+}
+
+test "identifiers follow the case, the characters and the reserved words" {
+    assert identifier("restock_all", .Pascal, []) == "RestockAll"
+    assert identifier("RestockAll", .Camel, []) == "restockAll"
+    assert identifier("ReadLine", .Snake, []) == "read_line"
+    assert identifier("default", .Camel, TYPESCRIPT_RESERVED) == "default_"
+    assert identifier("Error", .Pascal, TYPESCRIPT_RESERVED) == "Error_"
+    assert identifier("9lives", .Snake, []) == "_9lives"
+    assert identifier("", .Snake, []) == "_"
+    assert identifier("größe", .Pascal, []) == "Größe"
+    assert identifier("ßa", .Pascal, []) == "SSa"
+    assert field_name(.None, 1, .Snake, []) == "_1"
+}
+
+test "a scope numbers collisions in claim order" {
+    let s = Scope.new()
+    s.reserve(["program"])
+    assert s.claim("program") == "program_2"
+    assert s.claim("restock") == "restock"
+    assert s.claim("restock") == "restock_2"
+    assert s.claim("restock") == "restock_3"
+}
+
+test "a comment or a string literal cannot be ended by a name" {
+    assert comment("a\nb\r\u{2028}c\u{7}é") == "a\\u{000A}b\\u{000D}\\u{2028}c\\u{0007}é"
+    assert doc("a*/b") == "a*\\/b"
+    assert js("\"\u{2028}") == "\"\\\"\\u2028\""
+}
+
+fn module_text(target: Target, text: str) -> str {
+    let c = try Contract.parse(text)
+    let .Ok(c) = c else { return "" }
+    let made = try generate(target, c, Options.new([]))
+    if made is .Ok(b) { b.files[0].contents.clone() } else { "" }
+}
+
+fn of_module(module: str) -> str { document(entry("f", INT), "", "", "").replace("\"module\":\"m\"", "\"module\":\"$module\"") }
+
+/// `document` with the result of every entry replaced.
+fn with_result(document: contract.Json, result: contract.Json) -> contract.Json {
+    let .Object(fields) = document else { return .Null }
+    let out: Vec<contract.JsonField> = []
+    for f in fields {
+        if f.key == "result" { out.push(json_field("result", result.clone())) } else if f.value is .Array(items) && f.key == "entries" {
+            out.push(json_field(f.key, .Array([with_result(i, result) for i in items])))
+        } else { out.push(f.clone()) }
+    }
+    .Object(out)
+}
+
+// The next six are fixed here and not in the Rust version: differences/bind.md.
+
+test "a type and an error or effect of one name have two host names" {
+    let effect = "\"Foo\":{\"name\":\"Foo\",\"module\":\"m\",\"type_params\":[],\"keys\":0,\"includes\":[],\"operations\":[]}"
+    let requires_foo = entry("f", "\"result\":{\"kind\":\"named\",\"ref\":\"Foo\",\"args\":[]}").replace("\"requires\":[]", "\"requires\":[\"Foo\"]")
+    let text = module_text(.TypeScript, document(requires_foo, effect, "\"Foo\":${union_("Foo", "m")}", ""))
+    assert text.contains("export type Foo = ") && text.contains("export interface Foo_2 {")
+    assert text.contains("f(handlers: { readonly Foo_2: Foo_2 }, options?: $$t.RunOptions): Promise<Foo>;")
+    let failing = entry("f", "\"result\":{\"kind\":\"result\",\"ok\":{\"kind\":\"named\",\"ref\":\"Foo\",\"args\":[]},\"errors\":[\"Foo\"]}")
+    let error = module_text(.TypeScript, document(failing, "", "\"Foo\":${union_("Foo", "m")}", "\"Foo\":{\"name\":\"Foo\",\"module\":\"m\",\"fields\":[]}"))
+    assert error.contains("f(): $$t.Result<Foo, Foo_2>;") && error.contains("$$t.result(Foo$$, $$t.errors<Foo_2>(Foo_2$$))")
+}
+
+test "a fixed-width integer is a bigint whose range the runtime checks" {
+    let text = document(entry("f", "\"result\":{\"kind\":\"list\",\"item\":{\"kind\":\"fixed_int\",\"name\":\"UInt8\"}}"), "", "", "")
+    assert module_text(.TypeScript, text).contains("f: () => $$t.list($$t.int).decode(")
+    assert module_text(.Outline, text).contains("### `f() -> List<UInt8>`")
+}
+
+test "a module's name cannot break the outline's heading or the names of a module's interface" {
+    assert module_text(.Outline, of_module("a\\nb")).contains("# Host surface of `a\\u{000A}b`\n")
+    assert module_text(.TypeScript, of_module("m²")).contains("export interface M_ {")
+}
+
+test "a constructor may come from a union the contract does not hold" {
+    let more = "\"More\":{\"name\":\"More\",\"module\":\"m\",\"kind\":\"union\",\"type_params\":[],\"alternatives\":[{\"name\":\"Dot\",\"owner\":\"Shape\",\"fields\":[]}]}"
+    let text = module_text(.TypeScript, document(entry("f", "\"result\":{\"kind\":\"named\",\"ref\":\"More\",\"args\":[]}"), "", more, ""))
+    assert text.contains("return $$t.variant(\"Shape\", \"Dot\", []);") && text.contains("case \"Shape Dot\": {")
+}
+
+test "an effect's row as a type argument has no host value" {
+    let effect = "\"P\":{\"name\":\"P\",\"module\":\"m\",\"type_params\":[\"F\"],\"keys\":1,\"includes\":[],\"operations\":[]}"
+    let f = entry("f", INT).replace("\"requires\":[]", "\"requires\":[\"P\"]").replace("\"instances\":[]", "\"instances\":[{\"effect\":\"P\",\"args\":[{\"kind\":\"named\",\"ref\":\"Store\",\"args\":[]}]}]")
+    let c = Contract.parse(document(f, effect, "", ""))?
+    let made = try generate(.TypeScript, c, Options.new([]))
+    assert made is .Err(e) && e.message() == "entry f: effect P: `Store` has no host value (the TypeScript targets cannot bind it)"
+    assert generate(.Outline, c, Options.new([]))?.files[0].contents.contains("an execution granting `P<Store>`")
+}
+
+test "a contract nests as deep as the program's types" {
+    let deep = contract.Json.Object([json_field("kind", .Str("int"))])
+    for _ in 0..300 { deep = .Object([json_field("kind", .Str("list")), json_field("item", deep.clone())]) }
+    let shallow = parse_json(document(entry("f", INT), "", "", "")) ?? contract.Json.Null
+    assert Contract.read(with_result(shallow, deep))?.entries.len() == 1
+}
+
+test "a contract of another format, version or shape, or with a loose reference, is refused" {
+    assert refused(document(entry("f", INT), "", "", "")) == "accepted"
+    assert refused("[") == "malformed host contract: not JSON"
+    assert refused("{}") == "not a host contract: `contract` is missing, expected \"telos.host-contract\""
+    assert refused(document("", "", "", "").replace("\"version\":1", "\"version\":2")) == "host contract version 2 is not supported (this generator reads version 1)"
+    assert refused(document(entry("f", "\"result\":{\"kind\":\"strange\"}"), "", "", "")) == "malformed host contract: unknown kind of type `strange`"
+    assert refused(document(entry("f", "\"result\":{\"kind\":\"list\",\"item\":{\"kind\":\"named\",\"ref\":\"Sku\",\"args\":[]}}"), "", "", "")) == "malformed host contract: entries[f].result names type Sku, which it does not hold"
+}
+
+test "a declaration is qualified by its module only beside another of its name" {
+    let both = Contract.parse(document(entry("f", INT), "", "\"Account\":${union_("Account", "m")},\"Account@ledger\":${union_("Account", "ledger")}", ""))?
+    let names = DeclarationNames.new(both)
+    assert names.identifier("Account", .Pascal, []) == "Account"
+    assert names.identifier("Account@ledger", .Pascal, []) == "LedgerAccount"
+    let one = Contract.parse(document(entry("f", INT), "", "\"Account@ledger\":${union_("Account", "ledger")}", ""))?
+    assert DeclarationNames.new(one).identifier("Account@ledger", .Pascal, []) == "Account"
+}
+
+fn refusal(c: Contract, t: Target, key: str, value: str) -> str {
+    let made = try generate(t, c, Options.new([Setting { key: key.clone(), value: value.clone() }]))
+    if made is .Err(e) { e.message() } else { "" }
+}
+
+test "a target refuses the options it does not declare and values it cannot use" {
+    let c = Contract.parse(document(entry("f", INT), "", "", ""))?
+    assert refusal(c, .Outline, "x", "1") == "option x: the outline target takes no options"
+    assert refusal(c, .TypeScript, "x", "1") == "option x: unknown; the typescript target takes package"
+    assert refusal(c, .EffectTs, "package", "a\"b") == "option package: `a\"b` is not a module specifier"
+    assert refusal(c, .TypeScript, "package", "@t/js").is_empty()
+}
+
+test "generated files stay inside the output directory and do not overlap" {
+    let b = Bindings { files: [] }
+    b.add("a/b.ts", "")?
+    for path in ["", "/a", "../a", "a/./b", "a//b", "a\\b", "c:a", "a\nb", MANIFEST, "a/b.ts", "a", "a/b.ts/c"] {
+        assert (try b.add(path, "")).is_err()
+    }
+    b.add("a/c.ts", "")?
+    assert b.files.len() == 2
+}
+
+test "each difference between contracts names its section and path" {
+    let a = document("{\"name\":\"abs\",\"params\":[{\"name\":\"n\",\"type\":{\"kind\":\"int\",\"text\":\"Int\"},\"written\":\"Int\"}]},{\"name\":\"old\"}", "", "", "")
+    let b = document("{\"name\":\"abs\",\"new_field\":1,\"params\":[{\"name\":\"m\",\"type\":{\"kind\":\"int\",\"text\":\"Int\"},\"written\":null}]},{\"name\":\"new\"}", "", "", "")
+    assert differences(a, b)? == ["entry abs changed at params[0].name", "entry old is gone", "entry new is new"]
+    // Reader-only and unknown fields do not count.
+    assert differences(b, b.replace("\"new_field\":1", "\"other\":2").replace("null", "\"Int\""))?.is_empty()
+    assert differences(a, a.replace("\"module\":\"m\"", "\"module\":\"n\""))? == ["module changed"]
+    let later = try differences(a, a.replace("\"version\":1", "\"version\":2"))
+    assert later is .Err(e) && e.message == "host contract version 2 is not supported (bindings read version 1)"
+}

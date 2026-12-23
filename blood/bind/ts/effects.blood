@@ -1,0 +1,111 @@
+/// The TypeScript of an effect: what the host implements for it, and the dispatcher `Name$d` that answers its requests.
+namespace bindgen
+
+/// How one operation appears in the generated code.
+struct Method {
+    /// Its line in the interface or service, with its comment.
+    member: str
+    /// Its case in the dispatcher.
+    answer: str
+}
+
+/// The effect's type parameters in scope. An `effect-ts` service has the arguments the entries use the effect with.
+fn Gen.effect_env(g: Gen, e: Effect) -> Vec<Bound> fails { GenerateError } {
+    if g.flavor == Flavor.Plain { return g.params(e.type_params) }
+    let at = "effect ${e.key}"
+    let env: Vec<Bound> = []
+    if e.type_params.is_empty() { return env }
+    for i in g.instances { if i.effect == e.key {
+        for k in 0..std.num.min(e.type_params.len(), i.args.len()) {
+            let s = g.annotated(i.args[k], .None, []) catch { Why { text } => fail unsupported(.None, at, text) }
+            env.push(Bound { name: e.type_params[k].clone(), ts: s.ts.clone(), codec: s.codec.clone() })
+        }
+        return env
+    } }
+    fail unsupported(.None, at, "a generic effect required without its arguments")
+}
+
+fn Gen.push_effect(g: Gen, mut out: str, e: Effect) fails { GenerateError } {
+    let required = false
+    for entry in g.c.entries { if entry.requires_.contains(e.key) { required = true } }
+    // `effect-ts` writes a service for what an entry requires; the interfaces it includes are flattened into it.
+    if g.flavor == Flavor.Effect && !required { return }
+    let env = g.effect_env(e)?
+    let scope = Scope.new()
+    let members: str = ""
+    let cases: str = ""
+    let payloads = false
+    for op in e.operations {
+        let method = scope.claim(identifier(op.name, .Camel, TYPESCRIPT_RESERVED))
+        let m = g.operation(e, op, method, env)?
+        members.push("${m.member}\n")
+        cases.push("${m.answer}\n")
+        if !op.params.is_empty() { payloads = true }
+    }
+    // Rust joins the cases with newlines, so an effect without operations has an empty line in their place.
+    if cases.is_empty() { cases = "\n" }
+    let name = g.effect_name(e.key)
+    let origin = "the effect `${doc(e.key)}` (module `${doc(e.module)}`)"
+    let args = if payloads { "\n    const $$args = $$request.args;" } else { "" }
+    if g.flavor == Flavor.Plain {
+        let params = bound_generics(env)
+        let given = codec_params(env)
+        given.push("$$handler: $name$params")
+        out.push("/** What the host implements for $origin. */\nexport interface $name$params {\n$members}\n\n")
+        out.push("function $name$$d$params(${std.text.join(given, ", ")}): $$t.Dispatch {\n  return async ($$request, $$context) => {$args\n    switch ($$request.op) {\n")
+        out.push("$cases      default:\n        throw $$t.unknownOperation($$request);\n    }\n  };\n}\n\n")
+    } else {
+        let shape = if members.is_empty() { "{}" } else { "{\n$members}" }
+        out.push("/**\n * The service implementing $origin. The entries that\n * use it require it.\n *\n * @effect-leakable-service\n */\n")
+        out.push("export class $name extends $$Context.Service<$name, $shape>()(${js("telos-bind/${g.c.module}/${e.key}")}) {}\n\n")
+        out.push("const $name$$d: $$t.Dispatch<$name> = ($$request) =>\n  $$Effect.gen(function* () {\n    const $$service = yield* $name;$args\n    switch ($$request.op) {\n")
+        out.push("$cases      default:\n        return yield* $$t.unknownOperation($$request);\n    }\n  });\n\n")
+    }
+}
+
+fn Gen.operation(g: Gen, e: Effect, op: Operation, method: str, env: Vec<Bound>) -> Method fails { GenerateError } {
+    let at = "effect ${e.key}"
+    let within = "operation ${op.name}: "
+    let shapes = g.shapes(op.params, env, at, within)?
+    let answer = g.annotated(op.answer, op.written_answer, env) catch { Why { text } => fail unsupported(.None, at, "$within$text") }
+    let unit = op.answer is .Unit
+    let encoder = if unit { "$$t.ignored" } else { answer.codec.clone() }
+    let shown: Vec<str> = []
+    for p in op.params { shown.push(if p.name is .Some(n) { "$n: ${p.ty.text()}" } else { p.ty.text() }) }
+    let owner = g.c.operation_owner(e.key, op.name) ?? e.key.clone()
+    let from = if owner == e.key { "" } else { doc(" (from `$owner`)") }
+    let comment = "  /** `${doc(op.name)}(${doc(std.text.join(shown, ", "))}) -> ${doc(op.answer.text())}`$from */\n"
+    let scope = Scope.new()
+    let args: Vec<str> = []
+    for n in field_names(op.params) { args.push(scope.claim(n)) }
+    let path = "${e.name}.${op.name}"
+    let decoded: Vec<str> = []
+    for i in 0..args.len() { decoded.push("${shapes[i].codec}.decode($$args[$i], ${js("$path ${args[i]}")})") }
+    let sig = typed(args, shapes)
+    let tag = js(op.name)
+    let answer_path = js("$path answer")
+    if g.flavor == Flavor.Plain {
+        sig.push("${scope.claim("context")}: $$t.OperationContext")
+        decoded.push("$$context")
+        let ret = if unit { "void" } else { answer.ts.clone() }
+        return Method {
+            member: "$comment  $method(${std.text.join(sig, ", ")}): $ret | Promise<$ret>;"
+            answer: "      case $tag:\n        return $encoder.encode(await $$handler.$method(${std.text.join(decoded, ", ")}), $answer_path);"
+        }
+    }
+    // An operation answering a `Result` uses the error channel; one without parameters is an Effect, not a thunk of one.
+    let success = if unit { "void" } else { answer.ts.clone() }
+    let call = if args.is_empty() { "$$service.$method" } else { "$$service.$method(${std.text.join(["$$a$i" for i in 0..args.len()], ", ")})" }
+    if op.answer is .Result { ok, errors } {
+        let value = g.ty(ok.view(), env) catch { Why { text } => fail unsupported(.None, at, "$within$text") }
+        success = "${if ok.view() is .Unit { "void" } else { value }}, ${g.error_union(errors)}"
+        call = "$$t.answerResult($call)"
+    }
+    let params = if sig.is_empty() { "" } else { "(${std.text.join(sig, ", ")}) => " }
+    let body: str = ""
+    for i in 0..decoded.len() { body.push("        const $$a$i = yield* $$t.attemptHost(() => ${decoded[i]});\n") }
+    Method {
+        member: "$comment  readonly $method: ${params}$$Effect.Effect<$success>;"
+        answer: "      case $tag: {\n$body        const $$answer = yield* $call;\n        return yield* $$t.attemptHost(() => $encoder.encode($$answer, $answer_path));\n      }"
+    }
+}

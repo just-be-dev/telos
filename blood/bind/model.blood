@@ -1,0 +1,518 @@
+/// The host contract as generators read it: a typed view of the `telos.host-contract` document, version 1
+/// (docs/host-contract.md; port of telos-bindgen/src/model.rs).
+///
+/// It is read from the document `telos inspect` prints, not from the checker. Unknown fields are ignored, as the format
+/// asks; another format or version, a type `kind` this reader does not know, or a reference to a declaration the
+/// document does not hold is an error. Fields no target reads (visibility, roles, a type's `of`) are not kept.
+namespace bindgen
+
+pub struct Contract {
+    /// What produced the document.
+    pub implementation: str
+    pub std: str
+    /// The entry module's id.
+    pub module: str
+    /// The selected entries, in the document's order.
+    pub entries: Vec<Entry>
+    /// The declarations the entries reach, each kind sorted by key (`Name` or `Name@module`).
+    pub effects: Vec<Effect>
+    pub types: Vec<TypeDecl>
+    pub errors: Vec<ErrorDecl>
+    /// The document in canonical form: what a generator embeds to describe the contract it bound.
+    pub canonical: str
+    /// A digest of the interface: of the canonical form without `compatibility`.
+    pub fingerprint: str
+}
+
+/// A function of the entry module a host can call.
+pub struct Entry {
+    pub name: str
+    /// The checked type, as the checker prints it.
+    pub signature: str
+    pub type_params: Vec<str>
+    pub params: Vec<Field>
+    /// `.None` when the checker did not establish one.
+    pub result: Option<Type>
+    /// The result annotation as written, with linked names.
+    pub written_result: Option<str>
+    /// The effects the host grants to start the entry (keys of `effects`).
+    pub requires_: Vec<str>
+    /// Whether `requires_` is the written row or the inferred one.
+    pub declared_row: bool
+    /// The type arguments of each generic effect in the row.
+    pub instances: Vec<Instance>
+    /// Parameters whose callbacks' requirements become the call's.
+    pub callback_params: Vec<u64>
+    /// Whether it is started as an execution that may raise requests, not called.
+    pub starts: bool
+    /// Why a host cannot call it with host values; empty for an ordinary entry.
+    pub unsupported: Vec<str>
+}
+
+pub struct Instance {
+    pub effect: str
+    pub args: Vec<Type>
+}
+
+/// A parameter, operation payload, constructor field or error field.
+pub struct Field {
+    /// `.None` for a positional constructor field.
+    pub name: Option<str>
+    /// The checked type (aliases expanded).
+    pub ty: Type
+    /// The annotation as written, with linked names.
+    pub written: Option<str>
+}
+
+pub struct Effect {
+    pub key: str
+    /// The name its module gives it.
+    pub name: str
+    pub module: str
+    /// Whether it has a declaration the contract can describe.
+    pub declared: bool
+    pub type_params: Vec<str>
+    /// How many leading type parameters are keys (§5.6.6).
+    pub keys: u64
+    /// The interfaces it includes (keys of `effects`).
+    pub includes: Vec<str>
+    /// Its own operations, then the included ones.
+    pub operations: Vec<Operation>
+}
+
+pub struct Operation {
+    pub name: str
+    pub params: Vec<Field>
+    /// The type of the host's answer (`Never` when the request does not resume).
+    pub answer: Type
+    pub written_answer: Option<str>
+}
+
+pub struct TypeDecl {
+    pub key: str
+    pub name: str
+    pub module: str
+    pub type_params: Vec<str>
+    pub body: TypeBody
+}
+
+pub enum TypeBody {
+    /// A union of another module whose constructors a host does not see.
+    Opaque
+    Union(Vec<Alternative>)
+    /// What the alias stands for (types are expanded; written annotations name it).
+    Alias(Type)
+}
+
+pub struct Alternative {
+    pub name: str
+    /// The union that declares it. After a spread that is another union, which the contract need not hold.
+    pub owner: str
+    pub fields: Vec<Field>
+}
+
+pub struct ErrorDecl {
+    pub key: str
+    pub name: str
+    pub module: str
+    pub fields: Vec<Field>
+}
+
+/// A checked type. Declarations are named by their keys in the contract.
+pub enum Type {
+    Int
+    /// A fixed-width integer (`UInt8`), whose range the runtime checks.
+    Fixed(str)
+    Float
+    String
+    Bool
+    Unit
+    Never
+    Range
+    Tuple(Vec<Type>)
+    List(Box<Type>)
+    Option(Box<Type>)
+    Result { ok: Box<Type>, errors: Vec<str> }
+    /// A reified error value.
+    Error(Vec<str>)
+    /// `rest` is the row variable of an open record.
+    Record { fields: Vec<RecordField>, rest: Option<Box<Type>> }
+    /// A union applied to arguments.
+    Named { key: str, args: Vec<Type> }
+    Var(str)
+    // No host value:
+    Fn { params: Vec<Type>, result: Box<Type>, requires_: Vec<str> }
+    Capability(str)
+    View(str)
+    /// A handler, configuration, machine state, request description or row, as the checker prints it.
+    Internal(str)
+    /// Not established.
+    Unknown
+}
+
+pub struct RecordField {
+    pub name: str
+    pub ty: Type
+}
+
+/// Why a document is not a host contract this reader can use.
+pub struct BadContract { pub message: str }
+
+fn held(types: Vec<TypeDecl>, key: str) -> bool {
+    for t in types { if t.key == key { return true } }
+    false
+}
+
+fn malformed(why: str) -> BadContract { BadContract { message: "malformed host contract: $why" } }
+
+pub fn Contract.effect(c: Contract, key: str) -> Option<view Effect> {
+    for i in 0..c.effects.len() { if c.effects[i].key == key { return .Some(c.effects[i]) } }
+    .None
+}
+
+pub fn Contract.type_decl(c: Contract, key: str) -> Option<view TypeDecl> {
+    for i in 0..c.types.len() { if c.types[i].key == key { return .Some(c.types[i]) } }
+    .None
+}
+
+/// Whether `f` is annotated with exactly one alias (`sku: Sku`), whose key `f.written` then is.
+pub fn Contract.written_alias(c: Contract, f: Field) -> bool {
+    if f.written is .Some(w) { if c.type_decl(w) is .Some(t) { return t.body is .Alias(_) } }
+    false
+}
+
+/// The effect that declares the operation `op` of `effect`: `effect` itself for its own operations, else the included
+/// interface that declares it. `.None` when `effect` has no such operation.
+pub fn Contract.operation_owner(c: Contract, effect: str, op: str) -> Option<str> {
+    let .Some(e) = c.effect(effect) else { return .None }
+    let has = false
+    for o in e.operations { if o.name == op { has = true } }
+    if !has { return .None }
+    for i in 0..e.includes.len() {
+        let owner = c.operation_owner(e.includes[i], op)
+        if owner.is_some() { return owner }
+    }
+    .Some(effect.clone())
+}
+
+// --- reading -------------------------------------------------------------------------------------------
+
+/// Read a host contract from its JSON text.
+pub fn Contract.parse(text: str) -> Contract fails { BadContract } {
+    let j = parse_json(text)
+    if j is .Some(d) { Contract.read(d)? } else { fail malformed("not JSON") }
+}
+
+/// Read a host contract document and check that every reference resolves.
+pub fn Contract.read(d: contract.Json) -> Contract fails { BadContract } {
+    let format = lookup(d, "contract")
+    if format is .Some(j) { if !(j is .Str(s) && s == contract.CONTRACT) {
+        fail BadContract { message: "not a host contract: `contract` is ${canonical(j)}, expected \"${contract.CONTRACT}\"" }
+    } } else { fail BadContract { message: "not a host contract: `contract` is missing, expected \"${contract.CONTRACT}\"" } }
+    let version = number(d, "version")?
+    if version != contract.VERSION { fail BadContract { message: "host contract version $version is not supported (this generator reads version ${contract.VERSION})" } }
+    let made = get(d, "compatibility")?
+    let entries: Vec<Entry> = []
+    for j in array(d, "entries")?.view_of() { entries.push(read_entry(j)?) }
+    let effects: Vec<Effect> = []
+    for f in object(d, "effects")?.view_of() { effects.push(read_effect(f.key, f.value)?) }
+    effects.sort_by { a, b => std.Ord.cmp(a.key, b.key) }
+    let types: Vec<TypeDecl> = []
+    for f in object(d, "types")?.view_of() { types.push(read_type_decl(f.key, f.value)?) }
+    types.sort_by { a, b => std.Ord.cmp(a.key, b.key) }
+    let errors: Vec<ErrorDecl> = []
+    for f in object(d, "errors")?.view_of() { errors.push(ErrorDecl { key: f.key.clone(), name: string(f.value, "name")?, module: string(f.value, "module")?, fields: read_fields(f.value, "fields")? }) }
+    errors.sort_by { a, b => std.Ord.cmp(a.key, b.key) }
+    // An effect's row as a type argument (`Protocol<Store>`) is printed as a type of the effect's name, which `types` does
+    // not hold: it has no host value.
+    for e in mut entries { for i in mut e.instances { for k in 0..i.args.len() {
+        let row = if i.args[k] is .Named { key, .. } { !held(types, key) } else { false }
+        if row { i.args[k] = .Internal(i.args[k].text()) }
+    } } }
+    let c = Contract { implementation: string(made, "implementation")?, std: string(made, "std")?, module: string(d, "module")?, entries, effects, types, errors, canonical: canonical(d), fingerprint: fingerprint(d) }
+    c.validate()?
+    c
+}
+
+fn get(j: contract.Json, key: str) -> view contract.Json fails { BadContract } { if lookup(j, key) is .Some(v) { v } else { fail malformed("missing field `$key`") } }
+
+fn string(j: contract.Json, key: str) -> str fails { BadContract } { if get(j, key)? is .Str(s) { s.clone() } else { fail malformed("`$key` is not a string") } }
+
+fn number(j: contract.Json, key: str) -> u64 fails { BadContract } { if get(j, key)? is .Uint(n) { n } else { fail malformed("`$key` is not a number") } }
+
+fn array(j: contract.Json, key: str) -> view Vec<contract.Json> fails { BadContract } { if get(j, key)? is .Array(items) { items } else { fail malformed("`$key` is not an array") } }
+
+fn object(j: contract.Json, key: str) -> view Vec<contract.JsonField> fails { BadContract } { if get(j, key)? is .Object(fields) { fields } else { fail malformed("`$key` is not an object") } }
+
+fn strings(j: contract.Json, key: str) -> Vec<str> fails { BadContract } {
+    let out: Vec<str> = []
+    for i in array(j, key)?.view_of() { if i is .Str(s) { out.push(s.clone()) } else { fail malformed("`$key` holds something other than strings") } }
+    out
+}
+
+/// Whether an optional field has a value: it may be `null` or absent.
+fn given(j: contract.Json, key: str) -> bool { if lookup(j, key) is .Some(v) { !(v is .Null) } else { false } }
+
+fn optional(j: contract.Json, key: str) -> Option<str> fails { BadContract } { if given(j, key) { .Some(string(j, key)?) } else { .None } }
+
+/// Whether the string `key` is `yes` rather than `no`.
+fn either(j: contract.Json, key: str, yes: str, no: str) -> bool fails { BadContract } {
+    let s = string(j, key)?
+    if s != yes && s != no { fail malformed("`$key` is `$s`, not `$yes` or `$no`") }
+    s == yes
+}
+
+/// `strings`, where an absent field is an empty list.
+fn strings_or_none(j: contract.Json, key: str) -> Vec<str> fails { BadContract } { if lookup(j, key).is_none() { [] } else { strings(j, key)? } }
+
+fn read_entry(j: contract.Json) -> Entry fails { BadContract } {
+    let instances: Vec<Instance> = []
+    for i in array(j, "instances")?.view_of() { instances.push(Instance { effect: string(i, "effect")?, args: read_types(i, "args")? }) }
+    let callbacks: Vec<u64> = []
+    for i in array(j, "callback_params")?.view_of() { if i is .Uint(n) { callbacks.push(n) } else { fail malformed("`callback_params` holds something other than numbers") } }
+    let result: Option<Type> = .None
+    if given(j, "result") { result = .Some(read_type(get(j, "result")?)?) }
+    Entry {
+        name: string(j, "name")?
+        signature: string(j, "type")?
+        type_params: strings(j, "type_params")?
+        params: read_fields(j, "params")?
+        result
+        written_result: optional(j, "written_result")?
+        requires_: strings(j, "requires")?
+        declared_row: either(j, "row", "declared", "inferred")?
+        instances
+        callback_params: callbacks
+        starts: either(j, "start", "start", "call")?
+        unsupported: strings(j, "unsupported")?
+    }
+}
+
+fn read_fields(j: contract.Json, key: str) -> Vec<Field> fails { BadContract } {
+    let out: Vec<Field> = []
+    for f in array(j, key)?.view_of() { out.push(Field { name: optional(f, "name")?, ty: read_type(get(f, "type")?)?, written: optional(f, "written")? }) }
+    out
+}
+
+/// An effect without a declaration has only its name, module and visibility.
+fn read_effect(key: str, j: contract.Json) -> Effect fails { BadContract } {
+    let operations: Vec<Operation> = []
+    if lookup(j, "operations").is_some() { for op in array(j, "operations")?.view_of() {
+        operations.push(Operation { name: string(op, "name")?, params: read_fields(op, "params")?, answer: read_type(get(op, "answer")?)?, written_answer: optional(op, "written_answer")? })
+    } }
+    let declared = true
+    if given(j, "declared") { if get(j, "declared")? is .Bool(b) { declared = b } else { fail malformed("`declared` is not true or false") } }
+    let keys = if lookup(j, "keys").is_some() { number(j, "keys")? } else { 0 }
+    Effect { key: key.clone(), name: string(j, "name")?, module: string(j, "module")?, declared, type_params: strings_or_none(j, "type_params")?, keys, includes: strings_or_none(j, "includes")?, operations }
+}
+
+fn read_type_decl(key: str, j: contract.Json) -> TypeDecl fails { BadContract } {
+    let kind = string(j, "kind")?
+    let body: TypeBody = .Opaque
+    if kind == "alias" { body = .Alias(read_type(get(j, "target")?)?) } else if kind != "union" { fail malformed("unknown kind of declaration `$kind`") } else if given(j, "alternatives") {
+        let all: Vec<Alternative> = []
+        for a in array(j, "alternatives")?.view_of() { all.push(Alternative { name: string(a, "name")?, owner: string(a, "owner")?, fields: read_fields(a, "fields")? }) }
+        body = .Union(all)
+    }
+    TypeDecl { key: key.clone(), name: string(j, "name")?, module: string(j, "module")?, type_params: strings(j, "type_params")?, body }
+}
+
+fn read_types(j: contract.Json, key: str) -> Vec<Type> fails { BadContract } {
+    let out: Vec<Type> = []
+    for i in array(j, key)?.view_of() { out.push(read_type(i)?) }
+    out
+}
+
+fn boxed(j: contract.Json, key: str) -> Box<Type> fails { BadContract } { Box.new(read_type(get(j, key)?)?) }
+
+fn read_type(j: contract.Json) -> Type fails { BadContract } {
+    let kind = string(j, "kind")?
+    match kind {
+        "int" => .Int
+        "fixed_int" => .Fixed(string(j, "name")?)
+        "float" => .Float
+        "string" => .String
+        "bool" => .Bool
+        "unit" => .Unit
+        "never" => .Never
+        "range" => .Range
+        "tuple" => .Tuple(read_types(j, "items")?)
+        "list" => .List(boxed(j, "item")?)
+        "option" => .Option(boxed(j, "item")?)
+        "result" => .Result { ok: boxed(j, "ok")?, errors: strings(j, "errors")? }
+        "error" => .Error(strings(j, "errors")?)
+        "record" => {
+            let fields: Vec<RecordField> = []
+            for f in array(j, "fields")?.view_of() { fields.push(RecordField { name: string(f, "name")?, ty: read_type(get(f, "type")?)? }) }
+            let rest: Option<Box<Type>> = .None
+            if given(j, "rest") { rest = .Some(boxed(j, "rest")?) }
+            .Record { fields, rest }
+        }
+        "named" => .Named { key: string(j, "ref")?, args: read_types(j, "args")? }
+        "var" => .Var(string(j, "name")?)
+        "function" => .Fn { params: read_types(j, "params")?, result: boxed(j, "result")?, requires_: strings(j, "requires")? }
+        "capability" => .Capability(string(j, "effect")?)
+        "view" => .View(string(j, "name")?)
+        "internal" => .Internal(string(j, "text")?)
+        "unknown" => .Unknown
+        _ => fail malformed("unknown kind of type `$kind`")
+    }
+}
+
+// --- references ----------------------------------------------------------------------------------------
+
+@derive(Copy, Eq)
+enum DeclKind { Effect, Type, Error }
+
+fn Contract.resolve(c: Contract, kind: DeclKind, key: str, at: str) fails { BadContract } {
+    let held = match kind {
+        .Effect => c.effect(key).is_some()
+        .Type => c.type_decl(key).is_some()
+        .Error => {
+            let found = false
+            for e in c.errors { if e.key == key { found = true } }
+            found
+        }
+    }
+    let what = match kind { .Effect => "effect", .Type => "type", .Error => "error" }
+    if !held { fail malformed("$at names $what $key, which it does not hold") }
+}
+
+fn Contract.resolve_type(c: Contract, t: Type, at: str) fails { BadContract } {
+    match t {
+        .Tuple(items) => { for i in items { c.resolve_type(i, at)? } }
+        .List(i) | .Option(i) => c.resolve_type(i.view(), at)?
+        .Result { ok, errors } => {
+            c.resolve_type(ok.view(), at)?
+            for e in errors { c.resolve(.Error, e, at)? }
+        }
+        .Error(errors) => { for e in errors { c.resolve(.Error, e, at)? } }
+        .Record { fields, rest } => {
+            for f in fields { c.resolve_type(f.ty, at)? }
+            if rest is .Some(r) { c.resolve_type(r.view(), at)? }
+        }
+        .Named { key, args } => {
+            c.resolve(.Type, key, at)?
+            for a in args { c.resolve_type(a, at)? }
+        }
+        .Fn { params, result, requires_ } => {
+            for p in params { c.resolve_type(p, at)? }
+            c.resolve_type(result.view(), at)?
+            for r in requires_ { c.resolve(.Effect, r, at)? }
+        }
+        .Capability(e) => c.resolve(.Effect, e, at)?
+        _ => {}
+    }
+}
+
+fn Contract.resolve_fields(c: Contract, fields: Vec<Field>, at: str) fails { BadContract } { for i in 0..fields.len() { c.resolve_type(fields[i].ty, "$at[$i]")? } }
+
+fn Contract.validate(c: Contract) fails { BadContract } {
+    for e in c.entries {
+        let at = "entries[${e.name}]"
+        c.resolve_fields(e.params, "$at.params")?
+        if e.result is .Some(r) { c.resolve_type(r, "$at.result")? }
+        for r in e.requires_ { c.resolve(.Effect, r, "$at.requires")? }
+        for i in e.instances {
+            c.resolve(.Effect, i.effect, "$at.instances")?
+            for a in i.args { c.resolve_type(a, "$at.instances[${i.effect}]")? }
+        }
+        for i in e.callback_params { if i >= e.params.len() { fail malformed("$at.callback_params names parameter $i of ${e.params.len()}") } }
+    }
+    for e in c.effects {
+        let at = "effects[${e.key}]"
+        for i in e.includes { c.resolve(.Effect, i, "$at.includes")? }
+        for op in e.operations {
+            c.resolve_fields(op.params, "$at.${op.name}.params")?
+            c.resolve_type(op.answer, "$at.${op.name}.answer")?
+        }
+    }
+    for t in c.types { match t.body {
+        .Opaque => {}
+        .Union(alternatives) => { for a in alternatives { c.resolve_fields(a.fields, "types[${t.key}].${a.name}.fields")? } }
+        .Alias(target) => c.resolve_type(target, "types[${t.key}].target")?
+    } }
+    for e in c.errors { c.resolve_fields(e.fields, "errors[${e.key}].fields")? }
+}
+
+// --- printing ------------------------------------------------------------------------------------------
+
+fn push_types(mut out: str, items: Vec<Type>) {
+    for i in 0..items.len() {
+        if i > 0 { out.push(", ") }
+        items[i].push_to(mut out)
+    }
+}
+
+/// The type in Telos syntax, with contract keys for declarations (`Result<List<Line<String>>, Missing>`).
+pub fn Type.text(t: Type) -> str {
+    let out: str = ""
+    t.push_to(mut out)
+    out
+}
+
+fn Type.push_to(t: Type, mut out: str) {
+    match t {
+        .Int => out.push("Int")
+        .Float => out.push("Float")
+        .String => out.push("String")
+        .Bool => out.push("Bool")
+        .Unit => out.push("()")
+        .Never => out.push("Never")
+        .Range => out.push("Range")
+        .Tuple(items) => {
+            out.push("(")
+            push_types(mut out, items)
+            out.push(if items.len() == 1 { ",)" } else { ")" })
+        }
+        .List(i) => {
+            out.push("List<")
+            i.view().push_to(mut out)
+            out.push(">")
+        }
+        .Option(i) => {
+            let function = i.view() is .Fn { .. }
+            if function { out.push("(") }
+            i.view().push_to(mut out)
+            out.push(if function { ")?" } else { "?" })
+        }
+        .Result { ok, errors } => {
+            out.push("Result<")
+            ok.view().push_to(mut out)
+            if !errors.is_empty() { out.push(", ${std.text.join(errors, " | ")}") }
+            out.push(">")
+        }
+        .Error(errors) => out.push("Error<${std.text.join(errors, " | ")}>")
+        .Record { fields, rest } => {
+            out.push("{ ")
+            for i in 0..fields.len() {
+                if i > 0 { out.push(", ") }
+                out.push("${fields[i].name}: ")
+                fields[i].ty.push_to(mut out)
+            }
+            if rest is .Some(r) {
+                if !fields.is_empty() { out.push(", ") }
+                out.push("..")
+                r.view().push_to(mut out)
+            }
+            out.push(" }")
+        }
+        .Named { key, args } => {
+            out.push(key)
+            if !args.is_empty() {
+                out.push("<")
+                push_types(mut out, args)
+                out.push(">")
+            }
+        }
+        .Fixed(name) | .Var(name) | .View(name) | .Capability(name) | .Internal(name) => out.push(name)
+        .Fn { params, result, requires_ } => {
+            out.push("fn(")
+            push_types(mut out, params)
+            out.push(") -> ")
+            result.view().push_to(mut out)
+            if requires_.len() == 1 { out.push(" requires ${requires_[0]}") } else if !requires_.is_empty() { out.push(" requires { ${std.text.join(requires_, ", ")} }") }
+        }
+        .Unknown => out.push("?")
+    }
+}

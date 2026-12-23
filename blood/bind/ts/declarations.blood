@@ -1,0 +1,153 @@
+/// The TypeScript of a contract's aliases, unions, opaque types and errors, each with its codec.
+namespace bindgen
+
+fn Gen.push_type(g: Gen, mut out: str, d: TypeDecl) fails { GenerateError } {
+    let name = g.type_name(d.key)
+    let at = "type ${d.key}"
+    let env = g.params(d.type_params)
+    let origin = "`${doc(d.key)}` (module `${doc(d.module)}`)"
+    match d.body {
+        .Alias(target) => {
+            let s = g.annotated(target, .None, env) catch { Why { text } => fail unsupported(.None, at, text) }
+            out.push("/** The alias $origin. */\nexport type $name${bound_generics(env)} = ${s.ts};\n")
+            push_codec(mut out, name, d.key, env, s.codec)
+        }
+        .Opaque => {
+            out.push("/** `${doc(d.key)}`: opaque, held by the host but not built or opened. */\n")
+            out.push("export type $name${bound_generics(env)} = $$t.Opaque<${js(d.key)}>;\nexport const $name$$ = $$t.opaque(${js(d.key)});\n\n")
+        }
+        .Union(alternatives) => {
+            out.push("/** The union $origin. */\n")
+            g.push_union(mut out, d.key, name, at, alternatives, env)?
+        }
+    }
+}
+
+/// `Name$`: a lazy codec, or a function of the parameters' codecs.
+fn push_codec(mut out: str, name: str, key: str, env: Vec<Bound>, codec: str) {
+    if env.is_empty() { out.push("export const $name$$: $$t.Codec<$name> = $$t.lazy(${js(key)}, () =>\n$codec);\n\n") } else {
+        let params = bound_generics(env)
+        out.push("export function $name$$$params(${std.text.join(codec_params(env), ", ")}): $$t.Codec<$name$params> {\n  return $codec;\n}\n\n")
+    }
+}
+
+/// A union: its tagged objects, its constructor object of the same name, and its codec.
+fn Gen.push_union(g: Gen, mut out: str, key: str, name: str, at: str, alternatives: Vec<Alternative>, env: Vec<Bound>) fails { GenerateError } {
+    let params = bound_generics(env)
+    let full = "$name$params"
+    let desc = js(key)
+    let scope = Scope.new()
+    let members: str = ""
+    let ctors: str = ""
+    let enc: str = ""
+    let dec: str = ""
+    let owners: Vec<str> = []
+    for a in alternatives {
+        let ctor = scope.claim(identifier(a.name, .Pascal, TYPESCRIPT_RESERVED))
+        let fields = field_names(a.fields)
+        let shapes = g.shapes(a.fields, env, at, "constructor ${a.name}: ")?
+        let tag = js(a.name)
+        let member: str = "{ readonly _tag: $tag"
+        let encoded: Vec<str> = []
+        let decoded: Vec<str> = []
+        for i in 0..fields.len() {
+            let path = js(".${fields[i]}")
+            member.push("; readonly ${fields[i]}: ${shapes[i].ts}")
+            encoded.push("${shapes[i].codec}.encode($$t.prop(u, ${js(fields[i])}), p + $path)")
+            decoded.push("${shapes[i].codec}.decode(x[$i], p + $path)")
+        }
+        members.push("\n  | $member }")
+        enc.push("      case $tag:\n        return $$t.variant(${js(a.owner)}, $tag, [${std.text.join(encoded, ", ")}]);\n")
+        dec.push("      case ${js("${a.owner} ${a.name}")}: {\n        ")
+        if fields.is_empty() {
+            let of = if env.is_empty() { name.clone() } else { "$name<${std.text.join(["never" for _ in env], ", ")}>" }
+            ctors.push("  $ctor: $$t.freeze<$of>({ _tag: $tag }),\n")
+            dec.push("$$t.fieldsOf(w, 0, p, $desc);\n        return $name.$ctor;\n      }\n")
+        } else {
+            ctors.push("  $ctor: $params(${std.text.join(typed(fields, shapes), ", ")}): $full => $$t.freeze({ _tag: $tag, ${std.text.join(fields, ", ")} }),\n")
+            dec.push("const x = $$t.fieldsOf(w, ${fields.len()}, p, $desc);\n        return $name.$ctor(${std.text.join(decoded, ", ")});\n      }\n")
+        }
+        if !owners.contains(a.owner) { owners.push(a.owner.clone()) }
+    }
+    owners.sort()
+    let families = std.text.join([js(o) for o in owners], ", ")
+    out.push("export type $full =${if members.is_empty() { " never" } else { members.clone() }};\n")
+    out.push("/** The constructors of `${doc(key)}`. */\nexport const $name = {\n$ctors};\n")
+    // Rust joins the cases with newlines, so a union without constructors has an empty line in their place.
+    if alternatives.is_empty() {
+        enc = "\n"
+        dec = "\n"
+    }
+    let codec = """
+$$t.codec<$full>(
+  $desc,
+  (u, p) => {
+    switch ($$t.tagOf(u, p, $desc)) {
+$enc      default:
+        throw $$t.mismatch(p, $desc, u);
+    }
+  },
+  (v, p) => {
+    const w = $$t.variantOf(v, [$families], p, $desc);
+    switch (w.family + " " + w.tag) {
+$dec      default:
+        throw $$t.mismatch(p, $desc, v);
+    }
+  },
+)
+"""
+    push_codec(mut out, name, key, env, codec.trim())
+}
+
+/// The errors: codecs first in `effect-ts`, whose error classes may use one another's codecs.
+fn Gen.push_errors(g: Gen, mut out: str) fails { GenerateError } {
+    let classes: str = ""
+    for e in g.c.errors {
+        let name = g.error_name(e.key)
+        let tag = js(name)
+        let fields = field_names(e.fields)
+        let shapes = g.shapes(e.fields, [], "error ${e.key}", "")?
+        let list: Vec<str> = []
+        let decoded: Vec<str> = []
+        for i in 0..fields.len() {
+            list.push("[${js(fields[i])}, ${shapes[i].codec}]")
+            decoded.push("${shapes[i].codec}.decode(f[$i], p + ${js(".${fields[i]}")})")
+        }
+        let origin = "/** The error `${doc(e.key)}` (module `${doc(e.module)}`). */\n"
+        let args = if fields.is_empty() { "_f, _p" } else { "f, p" }
+        let codec = "export const $name$$: $$t.ErrorCodec<$name> = $$t.errorCodec(${js(e.key)}, $tag, () => [${std.text.join(list, ", ")}], ($args) => "
+        if g.flavor == Flavor.Plain {
+            out.push("${origin}export interface $name {\n  readonly _tag: $tag;\n")
+            for f in typed(fields, shapes) { out.push("  readonly $f;\n") }
+            out.push("}\nexport const $name")
+            if fields.is_empty() { out.push(": $name = $$t.freeze({ _tag: $tag });\n$codec$name);\n\n") } else {
+                out.push(" = (${std.text.join(typed(fields, shapes), ", ")}): $name => $$t.freeze({ _tag: $tag, ${std.text.join(fields, ", ")} });\n")
+                out.push("$codec$name(${std.text.join(decoded, ", ")}));\n\n")
+            }
+        } else {
+            let made: Vec<str> = []
+            let schemas: Vec<str> = []
+            for i in 0..fields.len() {
+                made.push("${fields[i]}: ${decoded[i]}")
+                schemas.push("${fields[i]}: ${schema(e.fields[i].ty, shapes[i].codec)}")
+            }
+            out.push("${codec}new $name(${braces(made)}));\n")
+            classes.push("${origin}export class $name extends $$Schema.TaggedError<\n  $name,\n  { readonly brand: unique symbol }\n>()($tag, ${braces(schemas)}) {}\n\n")
+        }
+    }
+    if !classes.is_empty() { out.push("\n$classes") }
+}
+
+fn braces(parts: Vec<str>) -> str { if parts.is_empty() { "{}" } else { "{ ${std.text.join(parts, ", ")} }" } }
+
+/// An Effect schema for an error field: Effect's own for the primitives, else one checking with the field's codec.
+fn schema(t: Type, codec: str) -> str {
+    match t {
+        .Int | .Fixed(_) => "$$Schema.BigInt"
+        .Float => "$$Schema.Number"
+        .String => "$$Schema.String"
+        .Bool => "$$Schema.Boolean"
+        .Unit => "$$Schema.Undefined"
+        _ => "$$t.schema($codec)"
+    }
+}
