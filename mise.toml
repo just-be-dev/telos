@@ -1,11 +1,11 @@
 # Every developer workflow is a mise task: `mise tasks` lists them, `mise run <task>`
 # runs one, and anything after the task name is passed on (`mise run telos run x.telos`).
 # mise installs the pinned tools below (Rust with rustfmt, clippy and the wasm32 target,
-# Node, Bun) on first use; tasks install the JavaScript packages they need. Cargo, Bun,
-# npm and the scripts in scripts/ are implementation details of these tasks.
+# Blood, Node, Bun, Lua) on first use; tasks install the JavaScript packages they need.
+# Cargo, Bun, npm and the scripts in scripts/ are implementation details of these tasks.
 #
 # Rust 1.90.0 is also pinned in rust-toolchain.toml (for editors and rustup); keep both
-# in step.
+# in step. .github/workflows/blood.yml pins Blood 0.0.19 and its checksum as well.
 
 [settings]
 experimental = true
@@ -22,6 +22,17 @@ bun = "1.4.3"
 lua = "5.4.8"
 node = "24.18.1"
 rust = { version = "1.90.0", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown", profile = "minimal" }
+
+# Blood is not in mise's registry, so its release archives are named here with their checksums.
+# There is none for Intel Macs, where mise reports that, or for Windows, where it skips Blood.
+[tools."http:blood"]
+version = "0.0.19"
+os = ["linux", "macos"]
+
+[tools."http:blood".platforms]
+linux-x64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-linux-x86_64.tar.gz", checksum = "sha256:1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8" }
+linux-arm64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-linux-arm64.tar.gz", checksum = "sha256:248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90" }
+macos-arm64 = { url = "https://github.com/anomalyco/blood/releases/download/v{{version}}/blood-{{version}}-macos-arm64.tar.gz", checksum = "sha256:7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128" }
 
 # --- setup ------------------------------------------------------------------------
 
@@ -361,24 +372,30 @@ description = "Build both Wasm modules and print their raw, gzip and brotli size
 depends = ["deps"]
 run = "node scripts/wasm-size.ts"
 
+[tasks."build:bench"]
+description = "Build what the benchmarks run: the Blood `telos compile` and telos-bench (blood/cli/bench.blood)"
+hide = true
+dir = "blood"
+run = [
+  "blood pkg fetch",
+  "blood build telos.compile.main -o out/compile",
+  "blood build telos.bench.main -o out/telos-bench",
+]
+
 [tasks."bench:vm"]
-description = "Time native VM execution of the bench/vm workloads apart from compile and load (release build, warm repeated runs, CPU and wall medians); extra arguments go to telos-bench, e.g. `--only fib --baseline bench/vm/baseline.json`"
-run = "cargo build --release --locked -p telos-cli -p telos-bench && target/release/telos-bench bench/vm"
+description = "Time native execution of the bench/vm workloads apart from compile and load (warm repeated runs, CPU and wall medians); extra arguments go to scripts/bench-vm.ts, e.g. `--only fib --baseline target/bench/base.json`"
+depends = ["build:bench"]
+run = "node scripts/bench-vm.ts"
 
 [tasks."bench:wasm"]
 description = "Compare native and runtime-only Wasm wall times for identical checked artifacts, including Wasm linear memory capacity"
-depends = ["build:wasm:runtime"]
-run = "cargo build --release --locked -p telos-cli -p telos-bench && target/release/telos-bench bench/vm --out target/bench/wasm --wasm"
-
-[tasks."bench:vm:profile"]
-description = "Profile one bench/vm workload (macOS Time Profiler) and attribute its time by cost bucket, function and source line: `mise run bench:vm:profile fib [SECONDS]`"
-depends = ["deps"]
-run = "scripts/bench-profile.sh"
+depends = ["build:bench", "build:wasm:runtime"]
+run = "node scripts/bench-vm.ts --wasm"
 
 [tasks."bench:lua"]
 description = "Time the bench/vm workloads against their stock Lua ports (bench/lua, the pinned PUC Lua) under the same rules; prints Telos÷Lua CPU-time ratios. Extra arguments go to scripts/bench-lua.ts, e.g. `--only fib`"
-depends = ["deps"]
-run = "cargo build --release --locked -p telos-cli -p telos-bench && node scripts/bench-lua.ts"
+depends = ["deps", "build:bench"]
+run = "node scripts/bench-lua.ts"
 
 [tasks."bench:lua:check"]
 description = "Run every Lua port in bench/lua once and check its result against the Telos workload's `// expect:`, untimed (also checks that a wrong result fails)"

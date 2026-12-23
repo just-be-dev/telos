@@ -1,5 +1,5 @@
-// One child per workload, invoked by telos-bench --wasm while it holds the
-// benchmark lock. The native driver owns workload selection and statistics.
+// One child per workload, invoked by bench-vm.ts --wasm while it holds the
+// benchmark lock. That script owns workload selection and statistics.
 import { readFileSync } from "node:fs";
 import { formatValue, TelosWasm } from "../src/wasm/runtime.ts";
 

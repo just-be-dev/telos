@@ -1,8 +1,10 @@
 # VM benchmarks
 
-`bench/vm/` holds the workloads for `telos-bench` (`crates/telos-bench`), which
-measures how fast the native Telos VM executes scripts, apart from compiling and
-loading them.
+`bench/vm/` holds the workloads that measure how fast the native Telos engine
+(`blood/runtime`) executes scripts, apart from compiling and loading them.
+`scripts/bench-vm.ts` compiles each one and has `telos-bench` (`blood/cli/bench.blood`)
+time it. The tasks build both with Blood, which mise installs. On Linux, Blood
+needs Clang 16 or newer; on a Mac, the Xcode Command Line Tools.
 
 ```sh
 mise run bench:vm                                   # all workloads, table on stdout
@@ -12,32 +14,28 @@ mise run bench:vm -- --baseline target/bench/base.json  # compare with kept resu
 mise run bench:wasm                                 # same artifact, native then Node/Wasm
 mise run bench:wasm -- --only calls --only dispatch
 mise run bench:lua -- --only calls --only tail_rec  # matched stock Lua ports
-mise run bench:vm:profile lists 5                   # where one workload's time goes (macOS)
 ```
 
-`target/release/telos-bench --help` lists every option.
+`node scripts/bench-vm.ts --help` lists every option.
 
 ## What is measured
 
-For each workload `telos-bench`:
+For each workload:
 
-1. compiles it once with the release `telos compile` (column `comp ms`; includes
-   process start-up, so treat it as a rough figure);
-2. loads the artifact with the runtime alone, `telos_embed::Program::load`, over
-   repeated loads (`load µs`);
-3. runs it once and checks the result against the `// expect:` header, then once
-   more one step at a time to count evaluation steps (`steps`, untimed);
-4. times warm, repeated executions of the loaded program (`start` and stepping to
-   the result, host requests answered in-process): at least `--min-runs` (5)
-   samples, then until `--time` seconds (3) per workload or `--max-runs` (200).
+1. `telos compile` compiles it once (column `comp ms`; includes process start-up, so
+   treat it as a rough figure);
+2. `telos-bench` loads the artifact into the runtime alone (`load µs`, one load);
+3. it runs the program once, whose result is checked against the `// expect:` header;
+4. it warms up for `--warmup` seconds (0.5), then times repeated executions of the
+   loaded program (host requests answered in-process): at least `--min-runs` (5)
+   samples, then until `--time` seconds (3) or `--max-runs` (200).
 
-The figure to compare is `cpu ms`, the median CPU time (user + system, from
-`getrusage`) per execution; `±mad` is the median absolute deviation as a share of
-it. Wall time and the fastest sample are shown too. `ns/step` is CPU time per
-evaluation step, a rough cost of one VM step for that kind of code. `gcs` counts
-runtime collections in one execution.
+The figure to compare is `cpu ms`, the median CPU time (user + system, from C's
+`clock()`) per execution; `±mad` is the median absolute deviation as a share of it.
+Wall time and the fastest sample are shown too. `gcs` counts the collections of one
+execution, and `peak MB` is the most memory the process held.
 
-Only one `telos-bench` runs at a time per machine (a lock file in the temporary
+Only one benchmark runs at a time per machine (a lock file in the temporary
 directory), so two worktrees do not disturb each other's timings. The header
 records the commit, a dirty-tree flag, CPU, core count and load average, and warns
 when the load average exceeds half the core count. CPU time is less sensitive to load
@@ -50,8 +48,8 @@ with the speedup of each CPU median over a saved run and a geometric-mean summar
 
 ## Comparing native and Wasm
 
-`mise run bench:wasm` builds the release CLI and runtime-only Wasm module, then
-uses `telos-bench --wasm` to run each workload natively followed by a fresh Node
+`mise run bench:wasm` also builds the runtime-only Wasm module, and runs each
+workload natively followed by a fresh Node
 process under the same benchmark lock. Each pair uses **one compiled artifact**.
 Both hosts open the same entry with the same grants, step in slices of 1,048,576
 and answer each host request with its first integer plus one. The Wasm driver
@@ -74,10 +72,9 @@ allocator free space. It cannot tell you live heap usage or bytes per fiber.
 `--baseline` continues to compare native medians only.
 
 For a quick correctness check, run
-`mise run bench:wasm -- --warmup 0 --time 0 --min-runs 1 --no-steps`.
+`mise run bench:wasm -- --warmup 0 --time 0 --min-runs 1`.
 Use the normal sampling defaults on an idle machine before comparing revisions.
-Keep CPU, Node, Rust and build profiles fixed. The native build uses release
-defaults and the Wasm build favors size (`wasm-release`).
+Keep CPU, Node, compilers and build settings fixed.
 
 ## Workloads
 
@@ -119,13 +116,9 @@ script makes old numbers incomparable (rename it instead).
 
 ## Profiling
 
-`mise run bench:vm:profile WORKLOAD [SECONDS]` (macOS with Xcode) builds a release
-binary with line tables into `target/profiling`, records `telos-bench --profile`
-(the workload's execution repeated for SECONDS, nothing else) with the Time Profiler,
-and prints the time by cost bucket, subsystem, module, function and source line
-(`scripts/bench-profile.ts`). The trace and the summary are kept in
-`target/bench/profile/`; `open target/bench/profile/WORKLOAD.trace` shows the trace
-in Instruments.
+Run `blood/out/telos-bench` under a sampling profiler. This keeps it on one workload
+for five seconds:
 
-Elsewhere, run the same thing under your profiler, e.g.
-`perf record -g target/release/telos-bench --profile 5 --only fib bench/vm`.
+```sh
+blood/out/telos-bench target/bench/vm/fib.telosc main 0 5000 1 1000000
+```

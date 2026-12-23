@@ -1,5 +1,5 @@
 // Telos against stock PUC Lua on the bench/vm workloads: each workload's Telos
-// original timed by telos-bench, and its Lua port (bench/lua/NAME.lua) timed by
+// original timed by scripts/bench-vm.ts, and its Lua port (bench/lua/NAME.lua) timed by
 // bench/lua/harness.lua under the same rules (compile and load excluded, result
 // checked against the same `// expect:` header, same warm-up, sample count and time
 // budget, process CPU time per execution, median and median absolute deviation).
@@ -13,7 +13,7 @@
 // Workloads run one at a time, Telos then Lua, so a drift in machine load touches
 // both sides of a ratio alike; the whole pass repeats --rounds times (3), and each
 // side reports the median of its round medians, so a burst of other work in one
-// round does not decide the ratio. Neither side overlaps another benchmark: telos-bench
+// round does not decide the ratio. Neither side overlaps another benchmark: bench-vm.ts
 // takes the machine-wide lock file itself, and this script holds the same lock while
 // Lua runs. Results go to target/bench/lua/latest.json (or --json FILE).
 
@@ -38,7 +38,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const VM_DIR = join(ROOT, "bench/vm");
 const LUA_DIR = join(ROOT, "bench/lua");
 const HARNESS = join(LUA_DIR, "harness.lua");
-const TELOS_BENCH = join(ROOT, "target/release/telos-bench");
+const BENCH_VM = join(ROOT, "scripts/bench-vm.ts");
 const LOCK = join(tmpdir(), "telos-bench.lock");
 
 class BenchError extends Schema.TaggedError<BenchError, { readonly brand: unique symbol }>()(
@@ -59,7 +59,6 @@ interface Options {
   readonly json: string;
   readonly lua: string;
   readonly check: boolean;
-  readonly reference: boolean;
   readonly wait: number;
   readonly rounds: number;
 }
@@ -74,8 +73,6 @@ const USAGE = `usage: node scripts/bench-lua.ts [OPTIONS]
   --lua PATH        the Lua interpreter (lua on PATH; mise puts the pinned one there)
   --rounds N        repeat the Telos-then-Lua pass over the workloads N times (3)
   --wait SECS       how long to wait for another benchmark to finish (600)
-  --reference       time Telos's reference tree walker instead of its fast path
-                    (telos-bench --reference)
   --check           run each port once and check its result, and check that a
                     wrong result fails; no timing`;
 
@@ -89,17 +86,12 @@ const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, Bench
     let json = join(ROOT, "target/bench/lua/latest.json");
     let lua = "lua";
     let check = false;
-    let reference = false;
     let wait = 600;
     let rounds = 3;
     for (let i = 0; i < args.length; i++) {
       const flag = args[i];
       if (flag === "--check") {
         check = true;
-        continue;
-      }
-      if (flag === "--reference") {
-        reference = true;
         continue;
       }
       if (flag === "-h" || flag === "--help") return yield* fail(USAGE);
@@ -145,7 +137,7 @@ const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, Bench
     }
     if (maxRuns < minRuns || maxRuns < 1)
       return yield* fail("--max-runs must be at least --min-runs and 1");
-    return { only, time, warmup, minRuns, maxRuns, json, lua, check, reference, wait, rounds };
+    return { only, time, warmup, minRuns, maxRuns, json, lua, check, wait, rounds };
   });
 
 // --- workloads --------------------------------------------------------------------
@@ -220,7 +212,7 @@ const readWorkloads = (
     return out;
   });
 
-// --- statistics (the same definitions as telos-bench's report.rs) ----------------------
+// --- statistics (the same definitions as bench-vm.ts) ---------------------------------
 
 interface Stats {
   readonly runs: number;
@@ -344,7 +336,7 @@ const createLock = (): string => {
   }
 };
 
-/** Take telos-bench's machine-wide lock file (waiting up to `wait` seconds), run `body`, release it. */
+/** Take the benchmarks' machine-wide lock file (waiting up to `wait` seconds), run `body`, release it. */
 const withLock = <A, E>(wait: number, body: Effect.Effect<A, E>) =>
   Effect.acquireUseRelease(
     Effect.gen(function* () {
@@ -367,18 +359,17 @@ const withLock = <A, E>(wait: number, body: Effect.Effect<A, E>) =>
     () => Effect.sync(() => unlinkSync(LOCK)),
   );
 
-/** Wait until no benchmark holds the lock (telos-bench takes it itself). */
+/** Wait until no benchmark holds the lock (bench-vm.ts takes it itself). */
 const waitForQuiet = (wait: number) => withLock(wait, Effect.void);
 
 const telosSide = (o: Options, w: Workload, scratch: string) =>
   Effect.gen(function* () {
     for (let attempt = 0; ; attempt++) {
       yield* waitForQuiet(o.wait);
-      const r = yield* run(TELOS_BENCH, [
-        ...(o.reference ? ["--reference"] : []),
+      const r = yield* run(process.execPath, [
+        BENCH_VM,
         "--only",
         w.name,
-        "--no-steps",
         "--time",
         String(o.time),
         "--warmup",
@@ -389,16 +380,15 @@ const telosSide = (o: Options, w: Workload, scratch: string) =>
         String(o.maxRuns),
         "--json",
         scratch,
-        VM_DIR,
       ]);
-      // Another benchmark took the lock between our check and telos-bench's start.
+      // Another benchmark took the lock between our check and bench-vm.ts's start.
       if (r.status !== 0 && r.stderr.includes("another benchmark") && attempt < 5) continue;
       if (!existsSync(scratch))
-        return yield* fail(`telos-bench failed (exit ${r.status}):\n${r.stderr}`);
-      const doc = yield* decodeJson(TelosRun, readFileSync(scratch, "utf8"), "telos-bench");
+        return yield* fail(`bench-vm.ts failed (exit ${r.status}):\n${r.stderr}`);
+      const doc = yield* decodeJson(TelosRun, readFileSync(scratch, "utf8"), "bench-vm.ts");
       unlinkSync(scratch);
       const m = doc.workloads.find((x) => x.name === w.name);
-      if (m === undefined) return yield* fail(`telos-bench did not run ${w.name}`);
+      if (m === undefined) return yield* fail(`bench-vm.ts did not run ${w.name}`);
       if (m.error !== null) return yield* fail(`Telos ${w.name}: ${m.error}`);
       if (m.result !== w.expect)
         return yield* fail(`Telos ${w.name}: expected ${w.expect} but got ${m.result}`);
@@ -592,8 +582,6 @@ const program = Effect.gen(function* () {
   console.log(`bench-lua: ${version}`);
   if (o.check) return yield* checkPorts(o, workloads);
 
-  if (!existsSync(TELOS_BENCH))
-    return yield* fail(`${TELOS_BENCH} is missing; run through \`mise run bench:lua\``);
   mkdirSync(dirname(o.json), { recursive: true });
   const scratch = join(dirname(o.json), `telos-${process.pid}.json`);
   const loadBefore = loadavg();
@@ -642,8 +630,7 @@ const program = Effect.gen(function* () {
     );
   }
   console.log(
-    `Telos engine: ${o.reference ? "reference tree walker" : "fast path"}.\n` +
-      `CPU time (user + system) per execution, median of warm samples; compile and load excluded on both sides.\n` +
+    `CPU time (user + system) per execution, median of warm samples; compile and load excluded on both sides.\n` +
       `${o.rounds} round(s); ms and ±mad: median over rounds of each round's median and MAD; runs: samples over all rounds.\n` +
       `telos÷lua = Telos median ÷ Lua median: above 1 means Telos is slower. ` +
       (o.rounds > 1
@@ -661,7 +648,6 @@ const program = Effect.gen(function* () {
     format: "telos-bench-lua/1",
     lua: version,
     telos_commit: telosDoc.commit,
-    telos_engine: o.reference ? "reference" : "fast",
     dirty: telosDoc.dirty,
     machine: { cpu: m.cpu, cores: m.cores, os: m.os },
     load_average_before: loadBefore,

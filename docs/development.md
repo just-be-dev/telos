@@ -2,9 +2,11 @@
 
 Every workflow runs through a [mise](https://mise.jdx.dev) task. mise installs the
 pinned toolchains from `mise.toml` (Rust 1.90.0 with rustfmt, clippy and the
-`wasm32-unknown-unknown` target; Node; Bun) the first time a task needs them, and
-the tasks install the JavaScript packages they use. You don't need Cargo, rustup,
-Bun or npm commands of your own. `mise tasks` lists every task with a description.
+`wasm32-unknown-unknown` target; Blood 0.0.19; Node; Bun; Lua) the first time a task
+needs them, and the tasks install the JavaScript packages they use. You don't need
+Cargo, rustup, Blood, Bun or npm commands of your own. Blood builds with the system's
+Clang: 16 or newer on Linux, the Xcode Command Line Tools on a Mac. `mise tasks` lists
+every task with a description.
 
 ```sh
 mise run setup    # optional: install everything up front (toolchains, packages, crates)

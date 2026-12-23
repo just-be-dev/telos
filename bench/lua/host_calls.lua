@@ -1,6 +1,6 @@
 -- Approximation of bench/vm/host_calls.telos. The harness is the host: with the Host
 -- grant it runs `main` in a coroutine and answers every yielded `Host.Inc(n)` with
--- n + 1, as telos-bench answers each suspended request from Rust. In Lua both sides
+-- n + 1, as telos-bench answers each suspended request. In Lua both sides
 -- are Lua code in one state, so a request is a coroutine switch, not a VM exit.
 -- match: approx
 

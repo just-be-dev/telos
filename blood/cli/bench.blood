@@ -1,12 +1,35 @@
-/// `telos.bench.main FILE.telosc RUNS`: milliseconds of each run of `main`, load excluded. Every
-/// host request is answered with its first integer plus one, as `telos-bench` does.
+/// Time a compiled program on this machine, apart from compiling and loading it:
+///
+///     telos-bench FILE.telosc ENTRY WARMUP_MS TIME_MS MIN_RUNS MAX_RUNS
+///
+/// runs `ENTRY` once and keeps its result, warms up, then takes at least MIN_RUNS and at most
+/// MAX_RUNS samples, stopping after TIME_MS. Every host request is answered with its first
+/// integer plus one. Prints one JSON object, `Report`. scripts/bench-vm.ts drives it, as
+/// bench/lua/harness.lua is driven for Lua.
+///
+/// `TELOS_COLLECT=never`: what a run costs without its collections.
 namespace telos.bench
 
-fn ms(ns: u64) -> str {
-    let us = ns / 1000
-    let frac = us % 1000
-    "${us / 1000}.${if frac < 10 { "00" } else if frac < 100 { "0" } else { "" }}$frac"
+/// C's clock(3): the processor time of this process, user and system, in microseconds on Linux and
+/// macOS. It is what Lua's os.clock() reads.
+extern service Clock { fn clock() -> i64 = "clock"; }
+
+/// What the command prints.
+@derive(std.Json, Eq)
+struct Report {
+    result: str
+    /// Host requests answered in the first run.
+    requests: u64
+    /// Collections of the first run.
+    collections: u64
+    load_ns: u64
+    warmup_runs: u64
+    cpu_ns: Vec<u64>
+    wall_ns: Vec<u64>
+    peak_rss_bytes: Option<u64>
 }
+
+struct Plan { entry: str, warmup_ns: u64, time_ns: u64, min_runs: u64, max_runs: u64 }
 
 /// One more than the first small integer of the pending request, else 1.
 fn reply(m: rt.Machine) -> u64 {
@@ -14,49 +37,80 @@ fn reply(m: rt.Machine) -> u64 {
     8
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
-    let args = std.os.args()
-    let t0 = std.perf.now_ns()
-    let bytes = std.sys.Fs.read(args[0])?
-    let m = rt.Machine.new()
-    let program = try { ir.decode(bytes)? } catch { e => {
-        std.sys.Stdio.eprintln(e.message())
-        return 1
-    } }
-    let problem: str = ""
-    try { rt.load(mut m, program)? } catch { core.Diagnostic { message, .. } => problem = message.clone() }
-    if problem != "" {
-        std.sys.Stdio.eprintln(problem)
-        return 1
+/// Why there is nothing to time.
+struct Unfit { message: str }
+
+/// Run `entry` to its end and count the requests it made.
+fn run(mut m: rt.Machine, entry: str) -> u64 fails { Unfit } {
+    rt.reset(mut m)
+    m.args.clear()
+    let out = try { rt.start(mut m, entry)?; rt.run(mut m, std.u64.MAX) } catch { rt.Trap {} => rt.OUT_FAILED }
+    let requests: u64 = 0
+    while out == rt.OUT_SUSPENDED {
+        requests += 1
+        let v = reply(m)
+        rt.answer(mut m, v)
+        out = rt.run(mut m, std.u64.MAX)
     }
-    // `TELOS_COLLECT=never`: what a run costs without its collections.
-    if std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "never" {
+    if out == rt.OUT_DONE { return requests }
+    fail Unfit { message: if m.defect is .Some(d) { d.message.clone() } else { "$entry stopped: $out" } }
+}
+
+fn cpu_ns() -> u64 needs { Clock } { Clock.clock().to_u64() * 1000 }
+
+fn measure(bytes: [u8], plan: Plan, collect: bool) -> Report needs { Clock } fails { Unfit } {
+    let loading = std.perf.now_ns()
+    let m = rt.Machine.new()
+    let program = try { ir.decode(bytes)? } catch { e => { fail Unfit { message: e.message() } } }
+    try { rt.load(mut m, program)? } catch { core.Diagnostic { message, .. } => { fail Unfit { message: message.clone() } } }
+    let load_ns = std.perf.now_ns() - loading
+    if !collect {
         m.gc_at = std.u64.MAX
         m.str_at = std.u64.MAX
     }
-    let load = std.perf.now_ns() - t0
-    let line: str = ""
-    let last: str = ""
-    for _ in 0..std.num.parse_u64(args[1])? {
-        rt.reset(mut m)
-        let t = std.perf.now_ns()
-        m.args.clear()
-        let ok = try { rt.start(mut m, "main")?; true } catch { rt.Trap {} => false }
-        let out = if ok { rt.run(mut m, std.u64.MAX) } else { rt.OUT_FAILED }
-        while out == rt.OUT_SUSPENDED {
-            let v = reply(m)
-            rt.answer(mut m, v)
-            out = rt.run(mut m, std.u64.MAX)
-        }
-        line.push(ms(std.perf.now_ns() - t))
-        line.push(" ")
-        last = if out == rt.OUT_DONE { rt.show_value(m, m.val) } else if m.defect is .Some(d) { d.message.clone() } else { "stopped: $out" }
+    let before = m.collections
+    let requests = run(mut m, plan.entry)?
+    let result = rt.show_value(m, m.val)
+    let collections = m.collections - before
+    let warmup_runs: u64 = 0
+    let warm = std.perf.now_ns()
+    while std.perf.now_ns() - warm < plan.warmup_ns {
+        run(mut m, plan.entry)?
+        warmup_runs += 1
     }
-    let status = std.sys.Fs.read_text("/proc/self/status")?
-    let hwm: str = ""
-    for l in status.lines() { if l.starts_with("VmHWM") { hwm = l[6..l.len()].trim().replace(" kB", "") } }
-    let cut = last.floor_char_boundary(if last.len() < 60 { last.len() } else { 60 })
-    std.sys.Stdio.write_out("$line| $hwm | ${ms(load)} | ${last[0..cut]}\n")?
-    std.sys.Stdio.eprintln("collections ${m.collections}, heap words ${m.heap.len()}")
+    let cpu: Vec<u64> = []
+    let wall: Vec<u64> = []
+    let start = std.perf.now_ns()
+    while wall.len() < plan.min_runs || (wall.len() < plan.max_runs && std.perf.now_ns() - start < plan.time_ns) {
+        let c = cpu_ns()
+        let w = std.perf.now_ns()
+        run(mut m, plan.entry)?
+        wall.push(std.perf.now_ns() - w)
+        cpu.push(cpu_ns() - c)
+    }
+    Report { result, requests, collections, load_ns, warmup_runs, cpu_ns: move cpu, wall_ns: move wall, peak_rss_bytes: std.perf.peak_rss_bytes() }
+}
+
+const USAGE: str = "usage: telos-bench FILE.telosc ENTRY WARMUP_MS TIME_MS MIN_RUNS MAX_RUNS"
+
+fn plan(args: Vec<str>) -> Option<Plan> {
+    if args.len() != 6 { return .None }
+    let n = try { [std.num.parse_u64(a)? for a in args[2..]] } catch { _ => return .None }
+    .Some(Plan { entry: args[1].clone(), warmup_ns: n[0] * 1_000_000, time_ns: n[1] * 1_000_000, min_runs: n[2], max_runs: n[3] })
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let .Some(plan) = plan(args) else {
+        std.sys.Stdio.eprintln(USAGE)
+        return 64
+    }
+    let bytes = std.sys.Fs.read(args[0])?
+    let collect = !(std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "never")
+    let report = try { provide { Clock } { measure(bytes, plan, collect)? } } catch { Unfit { message } => {
+        std.sys.Stdio.eprintln("${args[0]}: $message")
+        return 1
+    } }
+    std.sys.Stdio.write_out("${std.json.encode(report)}\n")?
     0
 }

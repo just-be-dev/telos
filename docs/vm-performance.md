@@ -6,6 +6,10 @@ shortcut; `!` in compiled clause bodies; the load-time bytecode optimizer), meas
 on 2026-12-21 at f9de004 with the same harness against 97f23e2 and against stock
 PUC Lua 5.4.8.
 
+This page is history: it measures the Rust VM with the Rust `telos-bench`, which left
+the repository after 86a017c. The engine in `blood/runtime` is measured in
+[blood/NOTES-runtime.md](../blood/NOTES-runtime.md) and by [`bench/`](../bench/README.md).
+
 ## Summary
 
 - Telos CPU time per execution: geometric mean **1.42× faster** than 97f23e2 over
@@ -161,6 +165,8 @@ to Lua is largest.
 
 ## Reproduce
 
+On a checkout of 86a017c or before, which still has the Rust `telos-bench`:
+
 ```sh
 mise run bench:lua -- --json target/bench/lua/head.json   # this tree
 mise run bench:vm                                          # load µs, allocations
@@ -168,5 +174,5 @@ target/release/telos-bench --fallbacks bench/vm            # coverage and fallba
 mise run wasm:size
 ```
 
-For the baseline, build 97f23e2 with this tree's `crates/telos-bench` and run the
+For the baseline, build 97f23e2 with that checkout's `crates/telos-bench` and run the
 same commands there; alternate baseline and HEAD runs.
