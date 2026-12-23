@@ -436,32 +436,21 @@ pub struct HostRequest {
 /// The id of the one request a run without tasks waits on.
 pub const UNFORKED: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
-/// Every request the run waits on from `id` up, in issue order.
-pub fn requests_from(m: Machine, id: u64) -> Vec<HostRequest> {
-    let out: Vec<HostRequest> = []
-    if !m.sched.forked {
-        if m.pending { out.push(HostRequest { id: UNFORKED, task: "0", effect: m.pend_effect, op: m.pend_op, args: m.pend_args.clone() }) }
-        return out
-    }
-    for w in m.sched.host {
-        if w.id < id { continue }
-        let r = HostRequest { id: w.id, task: path_text(m, w.task), effect: m.sched.tasks[w.task].fiber.effect, op: m.sched.tasks[w.task].fiber.op, args: [] }
-        if w.leaf == 0 { r.args = m.sched.tasks[w.task].fiber.args.clone() } else {
-            r.effect = aux_of(m, w.leaf)
-            r.op = at(m, w.leaf, 0) >> 3
-            for i in 1..size_of_obj(m, w.leaf) { r.args.push(at(m, w.leaf, i)) }
-        }
-        out.push(move r)
-    }
-    out
+/// The requests issued since the last call, in issue order: with tasks, also those withdrawn since. A
+/// run without tasks reports the request it waits on each time.
+pub fn take_issued(mut m: Machine) -> Vec<HostRequest> {
+    if m.sched.forked { return std.mem.take(mut m.sched.issued) }
+    if m.pending { [HostRequest { id: UNFORKED, task: "0", effect: m.pend_effect, op: m.pend_op, args: m.pend_args.clone() }] } else { [] }
 }
+
+/// The ids of the requests the runtime withdrew since the last call, in the order it did: their task
+/// was cancelled, or another alternative of their decision (§9.5) won.
+pub fn take_withdrawn(mut m: Machine) -> Vec<u64> { std.mem.take(mut m.sched.withdrawn) }
 
 fn host_wait(m: Machine, id: u64) -> Option<HostWait> {
     for w in m.sched.host { if w.id == id { return .Some(w) } }
     .None
 }
-
-pub fn is_waiting(m: Machine, id: u64) -> bool { if id == UNFORKED { m.pending } else { host_wait(m, id).is_some() } }
 
 /// The decision request `id` settles and its alternative's depth-first position (§9.5).
 pub fn decision_of(m: Machine, id: u64) -> Option<(u64, u64)> {
@@ -473,7 +462,8 @@ pub fn decision_of(m: Machine, id: u64) -> Option<(u64, u64)> {
 pub fn answer_request(mut m: Machine, id: u64, v: u64) {
     if !m.sched.forked { return answer(mut m, v) }
     let .Some(w) = host_wait(m, id) else { return }
-    m.sched.host.retain { x => x.key != w.key }
+    let old = std.mem.take(mut m.sched.host)
+    for x in old { if x.key != w.key { m.sched.host.push(x) } else if x.id != id { m.sched.withdrawn.push(x.id) } }
     m.sched.inbox.push(HostEvent { key: w.key, task: 0, branch: w.branch, value: v })
 }
 

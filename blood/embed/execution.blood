@@ -22,8 +22,6 @@ pub struct Execution {
     priv granted: Vec<str>
     /// The requests waiting on the host, in issue order. At most one until the run forks tasks.
     priv pending: Vec<Waiting>
-    /// The runtime's ids below this one have been given tokens.
-    priv seen: u64
     /// How many tokens were given out.
     priv issued: u64
     priv fresh: Vec<Outstanding>
@@ -38,6 +36,10 @@ pub struct Execution {
     priv causes: Vec<HostValue>
     priv ended: bool
 }
+
+/// The handle to the request of issue number `index`, for a host that keeps tokens as text. One that
+/// was never issued is refused where it is used, as any unknown token is.
+pub fn Execution.token(x: Execution, index: u64) -> Token { x.token_of(index) }
 
 fn Execution.token_of(x: Execution, index: u64) -> Token { Token { execution: x.id, index } }
 
@@ -88,8 +90,7 @@ pub fn Execution.step(mut x: Execution, budget: u64) -> Progress fails { CallErr
 fn Execution.sync(mut x: Execution, over: bool) -> Option<core.Diagnostic> {
     let refused: Option<core.Diagnostic> = .None
     if x.machine.sched.forked || x.pending.is_empty() {
-        for r in rt.requests_from(x.machine, x.seen) {
-            if r.id != rt.UNFORKED { x.seen = r.id + 1 }
+        for r in rt.take_issued(mut x.machine) {
             let request = Request { effect: x.machine.effect_name(r.effect).to_owned(), op: x.machine.op_name(r.effect, r.op).to_owned(), args: [value_of(x.machine, a) for a in r.args] }
             if !x.granted.contains(request.effect) {
                 if refused.is_none() {
@@ -109,14 +110,15 @@ fn Execution.sync(mut x: Execution, over: bool) -> Option<core.Diagnostic> {
     refused
 }
 
-/// Retire the requests the runtime no longer waits on.
+/// Retire the requests the runtime withdrew, in the order it did.
 fn Execution.sync_withdrawn(mut x: Execution) {
-    if !x.machine.sched.forked { return }
-    let old = std.mem.take(mut x.pending)
-    for w in move old {
-        if rt.is_waiting(x.machine, w.id) { x.pending.push(move w) } else {
-            x.retired.push(w.index)
-            x.withdrawn.push(x.show(w))
+    for id in rt.take_withdrawn(mut x.machine) {
+        for i in 0..x.pending.len() {
+            if x.pending[i].id != id { continue }
+            x.retired.push(x.pending[i].index)
+            x.withdrawn.push(x.show(x.pending[i]))
+            x.drop_pending(x.pending[i].index)
+            break
         }
     }
 }
