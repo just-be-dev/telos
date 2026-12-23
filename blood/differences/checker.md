@@ -27,6 +27,9 @@ match Rust byte for byte.
 - `blood/check/corners/capture-failure-raised.telos`,
 - `blood/check/corners/capture-raised-error-with-cell.telos`,
 - `blood/check/corners/capture-raised-error-with-instance.telos` (errors raised outside tail position)
+- `blood/check/corners/rows-machine-forked.telos`,
+- `blood/check/corners/rows-shared-install-included.telos`,
+- `blood/check/corners/rows-shared-install-list.telos` (state shared between tasks)
 
 ## Request patterns
 
@@ -137,3 +140,24 @@ as a normal result"), §6.4.2 ("error paths").
 - Rust: checks what an error retains only where the error is the function's result: in tail position, or propagated with `!`. The result
   of a function and of a capturing block says nothing of errors raised elsewhere in it.
 - Blood: an error raised anywhere must be valid outside the nearest failure boundary, and is part of the result of that function or block.
+
+### Implementations shared with forked tasks
+
+`task-shares-installation`. Spec §9.2 ("Reject access from a child ... through a closure, handler or promoted cell"), §6.5 ("The state cell is
+fiber-local like a handler's `mut`").
+
+- Rust: reports a `given` whose implementation has a `mut`, when a forked task performs exactly its effect. It misses machines, an
+  operation of an interface the effect includes, a clause that a child runs and that itself uses the stateful implementation, and `given x as c`
+  where `x` is a binding.
+- Blood: reports all of these.
+
+### Cells shared with forked tasks
+
+`task-shares-cell`. Spec §9.2 ("A handler that captures an ordinary mutable variable inherits this restriction"), §9.4.2 ("A captured parent `mut` is
+illegal"), §12.23.
+
+- Rust: looks only at the callback written in `Fork(...)`.
+- Blood: also at a callback that a local function or the callback of `List.map` or `List.each` forks, at the values an implementation was
+  configured with when forked tasks run its clauses, and at those of an implementation given to `actor`.
+- Not covered: a function that installs a stateful implementation around a callback it receives (`fn e(f) { f() given from(1) }`) does not
+  look at the tasks that callback forks.
