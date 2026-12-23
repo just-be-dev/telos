@@ -28,54 +28,14 @@ fn trace(p: Program, entry: str) -> str {
     }
 }
 
-// The program behind Rust's pinned artifact (telos/tests/fixtures/v4.telos) without its two functions on
-// fixed-width integers. It touches each part of the format.
-const EVERY_PART: str = """
-error NotFound(key: String)
-type Shape =
-    | Circle(Int)
-    | Square(Int)
-effect Ask =
-    | Question -> Int
-effect Tally =
-    | Add(n: Int) -> Int
-machine tally() for Tally {
-    state = Int
-    initial 0
-    n, Add(k) => (n + k, n + k)
-}
-fn area(side: Int) -> Int {
-    match Square(side) {
-        Circle(r) => 3 * r * r
-        Square(w) => w * w
-    }
-}
-fn find(key: String) -> Result<Int, NotFound> { key == "a" ? Ok(1) ?? Err(NotFound(key)) }
-fn count(key: String) -> Int {
-    match ({ find(key)! + 1 }) {
-        Ok(n) => n
-        Err(NotFound(_)) => 0
-    }
-}
-fn discard(enabled: Bool) -> Unit { 1 ?> enabled }
-fn total(xs: List<Int>) -> Int {
-    mut sum = 0
-    for x in xs { sum = sum + x }
-    sum
-}
-fn person() -> { name: String, age: Int } { { name: "Ada", age: 36 } }
-fn main() -> Int requires Ask {
-    let n = Ask.Question
-    let counted = Tally.Add(n) given tally()
-    let ranged = total([1, 2, 3]) + area(counted) - 6 - counted * counted
-    ranged + n * n + 0 * person().age
-}
-"""
+// The program behind Rust's pinned artifact. It touches each part of the format.
+const PINNED: str = "../crates/telos/tests/fixtures/v4.telos"
 
 test "an artifact runs as its source and re-encodes identically" {
-    let texts: Vec<str> = [EVERY_PART, FORK, SELECT, CLEANUP, FAIL_FAST.replace("WAITS", "Net.Get"), VALUES, DATA, DECLARED, GENERIC_EFFECT, GENERIC_IMPL, FULL_ROWS, ROW_VARIABLES, POLYMORPHIC, PACKED]
+    let texts: Vec<str> = [FORK, SELECT, CLEANUP, FAIL_FAST.replace("WAITS", "Net.Get"), VALUES, DATA, DECLARED, GENERIC_EFFECT, GENERIC_IMPL, FULL_ROWS, ROW_VARIABLES, POLYMORPHIC, PACKED]
     let ours = texts.len()
     provide { std.sys.Host } {
+        texts.push(std.sys.Fs.read_text(PINNED)?)
         for e in std.sys.Fs.list("../examples")? {
             if !e.name.ends_with(".telos") { continue }
             let text = std.sys.Fs.read_text("../examples/${e.name}")?
@@ -83,7 +43,7 @@ test "an artifact runs as its source and re-encodes identically" {
             if !"\n$text".contains("\nimport ") { texts.push(text) }
         }
     }
-    assert texts.len() >= ours + 4
+    assert texts.len() >= ours + 5
     for text in texts {
         let checked = compiled(text)?
         let bytes = ir.encode(checked)?
@@ -103,12 +63,23 @@ test "an artifact runs as its source and re-encodes identically" {
     }
 }
 
-test "an artifact with every part of the format runs" {
-    let p = Program.load(artifact_of(EVERY_PART)?)?
+test "Rust's pinned artifact of format version 4 is what this compiles, and runs" {
+    provide { std.sys.Host } {
+        let pinned = std.sys.Fs.read("${PINNED}c")?
+        assert artifact_of(std.sys.Fs.read_text(PINNED)?)? == pinned
+        assert ir.encode(ir.decode(pinned)?)? == pinned
+        runs_whole(Program.load(pinned)?)?
+    }
+}
+
+fn runs_whole(p: Program) needs { std.test.Asserts } fails { CallError } {
     for enabled in [true, false] { assert refusal(p, "discard", .Bool(enabled)) == "()" }
     assert refusal(p, "area", HostValue.int(3)) == "9"
     assert refusal(p, "count", HostValue.string("a")) == "2"
     assert refusal(p, "count", HostValue.string("b")) == "0"
+    assert refusal(p, "checksum", HostValue.List([HostValue.int(97), HostValue.int(98)])) == "1294271946"
+    assert refusal(p, "level", HostValue.int(200)) == "72"
+    assert refusal(p, "level", HostValue.int(256)) == "Expected UInt8 (0 to 255) for argument byte of level, got 256"
     let x = p.start("main", [], ["Ask"], no_limits())?
     assert next(mut x) == "suspended 0 Ask.Question @0"
     assert answered(mut x, 0, HostValue.int(4)) == "ok"

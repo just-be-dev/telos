@@ -174,3 +174,21 @@ test "ranges are checked as ranges" {
     assert next(mut x) == "suspended 0 Pick.Span @0"
     assert corrected(mut x, 0, HostValue.int(1), range(-1, 1)) == "Expected Range for answer to Pick.Span, got 1; ok; done ${range(-1, 1).display()}"
 }
+
+fn pixel(r: i64, g: HostValue) -> HostValue { HostValue.Record([("g", g.clone()), ("r", HostValue.int(r))]) }
+
+test "fixed-width integers are held to their ranges wherever a value crosses" {
+    let p = program("effect Ask =\n    | Level -> UInt8\ntype Pixel = { r: UInt8, g: UInt8? }\nfn show(p: Pixel) { p }\nfn all(xs: List<Int64>) { xs }\nfn wide(n: UInt64) -> UInt64 { n }\nfn exact(n: BigInt) { n }\nfn main() requires Ask { Ask.Level }\n")?
+    assert refusal(p, "show", pixel(255, HostValue.some(HostValue.int(0)))) == "{ g: Some(0), r: 255 }"
+    assert refusal(p, "show", pixel(256, HostValue.none())) == "Expected UInt8 (0 to 255) for argument p of show, got 256"
+    assert refusal(p, "show", pixel(0, HostValue.some(HostValue.int(-1)))) == "Expected UInt8 (0 to 255) for argument p of show, got -1"
+    assert refusal(p, "show", pixel(0, HostValue.some(HostValue.string("x")))) == "Expected UInt8 (0 to 255) for argument p of show, got \"x\""
+    let huge = HostValue.Int(ast.IntLiteral { negative: false, digits: "9223372036854775808" })
+    assert refusal(p, "all", HostValue.List([huge.clone()])) == "Expected Int64 (-9223372036854775808 to 9223372036854775807) for argument xs of all, got 9223372036854775808"
+    assert refusal(p, "wide", huge) == "9223372036854775808" && refusal(p, "exact", huge) == "9223372036854775808"
+    let x = p.start("main", [], ["Ask"], no_limits())?
+    let _ = next(mut x)
+    assert answered(mut x, 0, HostValue.int(256)) == "Expected UInt8 (0 to 255) for answer to Ask.Level, got 256"
+    assert answered(mut x, 0, HostValue.int(255)) == "ok"
+    assert next(mut x) == "done 255"
+}

@@ -164,8 +164,8 @@ fn Execution.check_answer(mut x: Execution, i: u64, answer: HostValue) -> u64 fa
     let what = "answer to $effect.${x.pending[i].request.op}"
     let ty = x.machine.effects[x.pending[i].effect].ops[x.pending[i].op].answer.clone()
     let v = word_of(mut x.machine, x.types, answer) catch { rt.Refused { message } => fail host(message) }
-    // The declarations are followed for an `effect`; an inline machine effect and the prelude `Wait`
-    // get the runtime's own check.
+    // The declarations are followed for the program's effects; the prelude `Wait` gets the runtime's
+    // own check.
     let ok = try rt.conforms(x.machine, x.types, ty, v, what, x.types.effects.contains(effect))
     if ok is .Err(e) { fail host(e.message) }
     v
