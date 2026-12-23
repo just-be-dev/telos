@@ -329,6 +329,20 @@ test "spec mode applies the overrides and accounts for every run" {
     }
 }
 
+test "the overrides of a case add up, and a citation counts once" {
+    provide { std.sys.Host } {
+        let i = inputs()?
+        let id = "failures/intrinsic-errors"
+        let first = i.entry_of(id, .LoadTimeTyping)
+        let second = i.entry_of(id, .GenericCompletion)
+        i.o.overrides[first].cite = ["§2", "§2", "§1"]
+        i.o.overrides[second].cite = ["§3", "§1"]
+        let c = SpecCorpus.apply(move i.core_cases, move i.splits, i.o)
+        let at = c.applied.find_index { a => a.0 == id } ?? 9999
+        assert c.applied[at].1 == Applied { bases: [.LoadTimeTyping, .GenericCompletion], cite: ["§2", "§1", "§3"], load: true, check: true }
+    }
+}
+
 test "a selection keeps its bookkeeping, and overridden items are normative" {
     provide { std.sys.Host } {
         let c = SpecCorpus.open(default_dir(), default_spec_dir())?.select(["checker/missing-ok", "calls/pipes/over"])

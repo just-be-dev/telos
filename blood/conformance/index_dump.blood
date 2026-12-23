@@ -1,0 +1,181 @@
+/// Reads the spec overrides and the extension index and shows what they mean, one line per line of
+/// FILE (`tools/parity_conformance_index.py`):
+///   telos.conformance_index.main --spec FILE     CORE_DIR, SPEC_DIR and id prefixes: the overrides,
+///                                                then the broken rules or the corpus and its ledger
+///   telos.conformance_index.main --index FILE    DIR: the index, the problems with it, the features
+///   telos.conformance_index.main --select FILE   DIR, polarity and features: the selection
+///   telos.conformance_index.main --host FILE     DIR, supported hooks (bits) and filters: the
+///                                                reports of a made-up host and the program states
+///   telos.conformance_index.main --catalogue     every host check
+/// Fields are separated by tabs, lists of arguments by spaces, and a line break is written `\n`.
+/// `--brief` as the last argument shows a hash in place of each long field.
+namespace telos.conformance_index
+
+/// One output line under construction.
+struct Row { brief: bool, fields: Vec<str> }
+
+/// The 64-bit FNV-1a hash of `s`.
+@overflow(wrap)
+fn hash(s: str) -> str {
+    let h: u64 = 0xcbf29ce484222325
+    for i in 0..s.len() { h = (h ^ s.byte(i).to_u64()) * 0x100000001b3 }
+    "#$h"
+}
+
+fn Row.put(mut r: Row, s: str) { r.fields.push(if r.brief && s.len() > 60 { hash(s) } else { s.clone() }) }
+
+fn words(s: str) -> Vec<str> { [w.clone() for w in s.split(" ") if !w.is_empty()] }
+
+fn error(e: conformance.CorpusError) -> str {
+    match e {
+        .Extensions(_) => "refused\t${e.message()}"
+        .Spec(problems) => if problems[0].starts_with("overrides.json: ") { "refused\t${e.message()}" } else { "broken\t${std.text.join(problems, "\t")}" }
+        .Case { error, .. } => if error is .Invalid(_) { "invalid\t${e.message()}" } else { "refused\t${e.message()}" }
+        .Io { .. } | .TooLarge { .. } => "failed\t${e.message()}"
+    }
+}
+
+/// Every item a run of `c` would judge.
+fn items(c: conformance.LoadedCase) -> Vec<(str, conformance.Subject)> {
+    let out: Vec<(str, conformance.Subject)> = [(c.id.clone(), .Load)]
+    if c.case.check.is_some() { out.push((c.id.clone(), .Check)) }
+    if c.case.signatures is .Some(s) { for (name, _) in s { out.push((c.id.clone(), .Signature(name.clone()))) } }
+    for index in 0..c.case.runs.len() { out.push((c.id.clone(), .Run { index, name: c.case.runs[index].name.clone() })) }
+    out
+}
+
+fn spec(core_dir: str, spec_dir: str, prefixes: Vec<str>, brief: bool) -> str needs { std.sys.Fs } {
+    let row = Row { brief, fields: [] }
+    if (try conformance.read_text("$spec_dir/overrides.json")).ok() is .Some(text) {
+        let decoded = try conformance.Overrides.from_json(text)
+        row.put(if decoded is .Ok(o) { conformance.show(o) } else { "undecodable" })
+    } else { row.put("unreadable") }
+    let opened = try conformance.SpecCorpus.open(core_dir, spec_dir)
+    match move opened {
+        .Err(e) => row.fields.push(error(e))
+        .Ok(all) => {
+            let c = all.select(prefixes)
+            row.put("ok")
+            row.put(std.text.join(["${x.id} ${conformance.show(x.case)}" for x in c.cases], "\n"))
+            row.put(std.text.join(["${x.0} ${std.text.join([b.as_str() for b in x.1.bases], ",")} ${std.text.join(x.1.cite, ",")} ${x.1.load} ${x.1.check}" for x in c.applied], "\n"))
+            row.put(std.text.join(["${d.case} ${d.index} ${d.name} ${d.tier.as_str()} ${if d.to is .Moved(ids) { std.text.join(ids, ",") } else { "-" }}" for d in c.displaced], "\n"))
+            row.put(c.render_ledger(false))
+            row.put(c.render_ledger(true))
+            let shown: Vec<str> = []
+            for x in c.cases {
+                let subjects = items(x)
+                let normative = c.overridden(subjects)
+                for i in 0..subjects.len() {
+                    let tier = if normative[i] { conformance.Tier.Normative } else if subjects[i].1 is .Run { index, .. } { x.case.run_tier(x.case.runs[index]) } else { x.case.tier }
+                    shown.push("${x.id} ${subjects[i].1.show()} ${tier.as_str()}")
+                }
+            }
+            row.put(std.text.join(shown, "\n"))
+        }
+    }
+    std.text.join(row.fields, "\t")
+}
+
+fn index(dir: str, brief: bool) -> str needs { std.sys.Fs } {
+    let opened = try conformance.Extensions.open(dir)
+    let .Ok(x) = opened else { return if opened is .Err(e) { error(e) } else { "" } }
+    let loaded = try conformance.load(x.cases_dir(), [])
+    let .Ok(cases) = loaded else { return if loaded is .Err(e) { error(e) } else { "" } }
+    let row = Row { brief, fields: [] }
+    row.put("ok")
+    row.put(conformance.show(x.index))
+    row.put(std.text.join(x.pending_files, "\n"))
+    row.put(std.text.join(x.features(), "\n"))
+    let of: Vec<str> = []
+    for c in cases { of.push("${c.id} ${x.feature_of(c.id) ?? "-"}") }
+    for id in x.pending_files { of.push("$id ${x.feature_of(id) ?? "-"}") }
+    row.put(std.text.join(of, "\n"))
+    row.put(std.text.join(x.unlisted_checks(conformance.catalogue()), "\n"))
+    row.fields.push("--")
+    for p in x.validate(cases) { row.fields.push(p.clone()) }
+    for p in x.validate_checks(conformance.catalogue()) { row.fields.push(p.clone()) }
+    std.text.join(row.fields, "\t")
+}
+
+fn select(dir: str, polarity: str, features: Vec<str>) -> str needs { std.sys.Fs } {
+    let opened = try conformance.Extensions.open(dir)
+    let .Ok(x) = opened else { return if opened is .Err(e) { error(e) } else { "" } }
+    let chosen = try x.select(features, if polarity == "both" { .Both } else if polarity == "positive" { .Positive } else { .Negative })
+    match chosen {
+        .Err(e) => e.message()
+        .Ok(s) => "${std.text.join(s.cases, " ")}\t${std.text.join(["${p.0} ${conformance.show(p.1)}" for p in s.pending], "\t")}"
+    }
+}
+
+/// A host with the hooks whose bits are set, whose answers depend on the scenario's name alone.
+layer MadeUp(hooks: u64): conformance.HostChecks {
+    fn supports(hook: conformance.Hook) -> bool { hooks >> bit_of(hook) & 1 == 1 }
+    fn run(input: conformance.ScenarioInput) -> conformance.Observed {
+        let detail = "${input.program} ${input.scenario.id} ${input.source.len()}"
+        match detail.len() % 3 {
+            0 => conformance.Observed.fail_with(detail)
+            1 => conformance.Observed.pending(detail)
+            _ => conformance.Observed.pass(detail)
+        }
+    }
+}
+
+fn bit_of(hook: conformance.Hook) -> u64 {
+    let all: Vec<conformance.Hook> = [.Journal, .ForcedCollection, .CleanupRequests, .MaskedCancel, .ExitReport, .TaskIdentity, .LimitOutcome, .FileSystem]
+    all.index_of(hook) ?? 63
+}
+
+fn host(dir: str, hooks: u64, filters: Vec<str>) -> str needs { std.sys.Fs } {
+    let opened = try conformance.Extensions.open(dir)
+    let .Ok(x) = opened else { return if opened is .Err(e) { error(e) } else { "" } }
+    let programs: Vec<(str, str)> = []
+    for b in x.index.bullets { for p in b.pending {
+        let selected = filters.is_empty()
+        for f in filters { if conformance.filter_selects_program(f, p.id) { selected = true } }
+        if selected { programs.push((b.id.clone(), p.id.clone())) }
+    } }
+    let reports: Vec<conformance.ScenarioReport> = []
+    provide { MadeUp(hooks) } { reports = conformance.run_checks(x, programs, filters) }
+    let out = [conformance.show(r) for r in reports]
+    for p in programs { out.push("${p.1} ${conformance.program_state(p.1, reports).as_str()}") }
+    std.text.join(out, "\t")
+}
+
+fn catalogue() -> str {
+    let out: str = ""
+    for c in conformance.catalogue() { for s in c.scenarios { out.push("${c.program}\t${s.id}\t${s.spec}\t${s.expect}\t${std.text.join([h.as_str() for h in s.needs], " ")}\n") } }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    let brief = !args.is_empty() && args[args.len() - 1] == "--brief"
+    if brief { let _ = (try args.pop()).ok() }
+    let out = std.bytes.Bytes.new()
+    if args.len() == 1 && args[0] == "--catalogue" {
+        out.push_str(catalogue())
+        std.sys.Stdio.write_out(out)?
+        return 0
+    }
+    if args.len() != 2 {
+        std.sys.Stdio.eprintln("usage: conformance_index (--spec | --index | --select | --host) FILE [--brief] | --catalogue")
+        return 2
+    }
+    for line in std.sys.Fs.read_text(args[1])?.lines() {
+        let part = line.split("\t")
+        while part.len() < 3 { part.push("") }
+        let shown = match args[0] {
+            "--spec" => spec(part[0], part[1], words(part[2]), brief)
+            "--index" => index(part[0], brief)
+            "--select" => select(part[0], part[1], words(part[2]))
+            _ => host(part[0], std.text.parse_u64(part[1]) ?? 0, words(part[2]))
+        }
+        out.push_str("${shown.replace("\n", "\\n")}\n")
+        if out.len() > 65536 {
+            std.sys.Stdio.write_out(out)?
+            out.clear()
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+    0
+}
