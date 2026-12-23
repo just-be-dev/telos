@@ -1,5 +1,5 @@
 // Checks and runs the standard library (std/) through the real module loader, in both
-// hosts: the native CLI (target/debug/telos) and the JS/Wasm API (src/wasm, the module
+// hosts: the native CLI (blood/out/telos) and the JS/Wasm API (src/wasm, the module
 // readWasm() picks: $TELOS_WASM, target/wasm/telos.wasm or artifacts/telos.wasm). Both
 // answer `import std/...` from the sources compiled into telos-modules; nothing here
 // supplies them.
@@ -26,7 +26,7 @@
 // check, and a lost or added case changes the count. The summary line adds up those
 // std/test cases.
 //
-// Uses target/debug/telos; the mise task builds it first. Exit status 1 on any failure.
+// Uses blood/out/telos; the mise task builds it first. Exit status 1 on any failure.
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -40,9 +40,9 @@ import {
   type SyncModuleLoader,
 } from "../src/wasm/index.ts";
 import { readWasm } from "../src/wasm/node.ts";
+import { TELOS } from "./telos-command.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const TELOS = join(ROOT, "target/debug/telos");
 
 interface Outcome {
   readonly status: number;

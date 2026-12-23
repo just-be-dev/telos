@@ -61,7 +61,7 @@ unresolved import even when the CLI finds the file. Syntax or linking failures
 clear navigation data until the graph links again. Checking is synchronous
 and rebuilds each affected graph. Local variables, individual operation
 definitions, completion and rename are future work. Formatting remains
-available through [`telos fmt`](../../crates/telos-cli/README.md).
+available through [`telos fmt`](../../docs/cli.md).
 
 The [Tree-sitter grammar](../../tree-sitter-telos), [Zed extension](../../editors/zed)
 and [TextMate grammar](../../syntaxes) provide syntax support independently.

@@ -4,7 +4,7 @@ Telos is an embeddable scripting language. It’s statically typed and
 deterministic by default, with algebraic effects and scoped handlers.
 
 **[Try Telos in your browser](https://telos.just-be.dev/repl/)** ·
-[CLI guide](crates/telos-cli/README.md) ·
+[CLI guide](docs/cli.md) ·
 [Embedding guide](docs/embedding.md) ·
 [Checked artifacts](docs/artifacts.md) ·
 [Language spec](spec/README.md)

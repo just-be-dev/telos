@@ -4,24 +4,24 @@
 //   node scripts/check-fixtures.mjs [path/to/telos.wasm]
 //
 // 1. Collects test/fixtures/*.telos and the sources of the syntax corpus shared
-//    with the Rust parser (crates/telos-syntax/tests/fixtures/corpus.txt). The
+//    with Telos's parser (crates/telos-syntax/tests/fixtures/corpus.txt). The
 //    corpus was recorded from the TypeScript reference parser before it was
 //    removed; it holds the examples, the programs of the interpreter test suites
 //    and the spec's code blocks, and says which of them the reference accepted.
 // 2. Every test/fixtures/*.telos file is grammar-owned and must parse without
 //    ERROR or MISSING nodes. (Files whose first line is `// grammar-only` are
 //    exempt from step 3.)
-// 3. Parity with the Rust parser (crates/telos-syntax, through its `dump`
-//    example, so this step needs cargo), over the fixtures and the corpus
+// 3. Parity with Telos's parser (blood/syntax, through blood/out/dump, which
+//    `mise run grammar:check` builds first), over the fixtures and the corpus
 //    programs the reference accepted (the language the grammar was written
 //    for; the checker tests' programs are left out, as the parity check never
-//    recorded them): when the Rust parser accepts a source, the Tree-sitter parse
+//    recorded them): when Telos accepts a source, the Tree-sitter parse
 //    must have no ERROR or MISSING nodes, the same declarations, the same impl
 //    init/clauses, and every block must contain the same number of statements
 //    at the same position. This catches newline mistakes such as
 //    `let x = f()` + `(a, b)` parsed as a call.
 //    The current examples and conformance programs are parsed too, and the ones
-//    the Rust parser accepts but Tree-sitter does not are counted as grammar
+//    Telos accepts but Tree-sitter does not are counted as grammar
 //    gaps (syntax the grammar does not cover yet), without failing the check.
 // 4. Every query file in editors/zed/languages/telos compiles.
 // 5. Highlight assertions in test/highlight/*.telos hold, resolving overlapping
@@ -107,16 +107,15 @@ await Parser.init();
 const language = await Language.load(wasmPath);
 const parser = new Parser();
 parser.setLanguage(language);
-// The Rust parser's verdict on every source: its dump lines, or null when it rejects it.
-function rustParse(texts) {
-  const run = spawnSync("cargo", ["run", "-q", "-p", "telos-syntax", "--example", "dump"], {
-    cwd: repoRoot,
+// Telos's own verdict on every source: its dump lines, or null when it rejects it.
+function telosParse(texts) {
+  const run = spawnSync(join(repoRoot, "blood/out/dump"), [], {
     input: texts.map((t) => `${t}\0`).join(""),
     encoding: "utf8",
     maxBuffer: 1 << 28,
   });
   if (run.status !== 0) {
-    console.error(`cargo run -p telos-syntax --example dump failed:\n${run.error ?? ""}${run.stderr}`);
+    console.error(`blood/out/dump failed (\`mise run build:dump\` builds it):\n${run.error ?? ""}${run.stderr}`);
     process.exit(2);
   }
   const lines = run.stdout.split("\n");
@@ -151,8 +150,8 @@ function readSexp(text) {
 
 // --- structural comparison -------------------------------------------------
 
-// Rust tree: every source block as "line:col=count", count = statements.
-function rustBlocks(decls, text) {
+// Telos tree: every source block as "line:col=count", count = statements.
+function telosBlocks(decls, text) {
   const lines = text.split("\n");
   const out = [];
   const walk = (node) => {
@@ -169,7 +168,7 @@ function rustBlocks(decls, text) {
 }
 
 // Impl bodies, compared by name.
-function rustImpls(decls) {
+function telosImpls(decls) {
   return decls
     .filter((d) => d[0] === "impl")
     .map((d) => {
@@ -185,7 +184,7 @@ function tsBlocks(root) {
   const out = [];
   const walk = (node) => {
     // A bare-block trailing closure (`twice() { ... }`) is a zero-argument
-    // lambda whose body block the Rust parser reports at the `{`.
+    // lambda whose body block Telos reports at the `{`.
     if (node.type === "block" || node.type === "trailing_closure") {
       const count = node.namedChildren.filter((c) => STATEMENTS.has(c.type)).length;
       out.push(`${node.startPosition.row + 1}:${node.startPosition.column + 1}=${count}`);
@@ -227,7 +226,7 @@ let fixtures = 0;
 let skipped = 0;
 let gapChecked = 0;
 const gaps = [];
-const rustTrees = rustParse(sources.map((s) => s.text));
+const telosTrees = telosParse(sources.map((s) => s.text));
 for (const [index, { name, text, fixture, grammarOnly, parity }] of sources.entries()) {
   const tree = parser.parse(text);
   const err = firstError(tree.rootNode);
@@ -242,7 +241,7 @@ for (const [index, { name, text, fixture, grammarOnly, parity }] of sources.entr
     skipped++;
     continue;
   }
-  const decls = rustTrees[index];
+  const decls = telosTrees[index];
   if (!parity) {
     if (decls) {
       gapChecked++;
@@ -263,13 +262,13 @@ for (const [index, { name, text, fixture, grammarOnly, parity }] of sources.entr
     }
     continue;
   }
-  const [rb, tb] = [rustBlocks(decls, text), tsBlocks(tree.rootNode)];
-  if (!sameList(rb, tb)) fail(`${name}: block statements differ\n  rust: ${rb.join(" ")}\n  ts:   ${tb.join(" ")}`);
-  const [ri, ti] = [rustImpls(decls), tsImpls(tree.rootNode)];
-  if (!sameList(ri, ti)) fail(`${name}: impl bodies differ\n  rust: ${ri.join(" | ")}\n  ts:   ${ti.join(" | ")}`);
-  const rustDecls = decls.map((d) => d[1]);
+  const [rb, tb] = [telosBlocks(decls, text), tsBlocks(tree.rootNode)];
+  if (!sameList(rb, tb)) fail(`${name}: block statements differ\n  telos: ${rb.join(" ")}\n  tree-sitter: ${tb.join(" ")}`);
+  const [ri, ti] = [telosImpls(decls), tsImpls(tree.rootNode)];
+  if (!sameList(ri, ti)) fail(`${name}: impl bodies differ\n  telos: ${ri.join(" | ")}\n  tree-sitter: ${ti.join(" | ")}`);
+  const telosDecls = decls.map((d) => d[1]);
   const tsDecls = tree.rootNode.namedChildren.filter((n) => n.type !== "comment").map((n) => n.childForFieldName("name")?.text);
-  if (!sameList(rustDecls, tsDecls)) fail(`${name}: declarations differ: rust ${rustDecls} / ts ${tsDecls}`);
+  if (!sameList(telosDecls, tsDecls)) fail(`${name}: declarations differ: telos ${telosDecls} / tree-sitter ${tsDecls}`);
 }
 
 // --- queries ---------------------------------------------------------------
@@ -462,10 +461,10 @@ if (queries.indents) {
 console.log(`wasm: ${relative(process.cwd(), wasmPath) || wasmPath}`);
 console.log(`sources: ${sources.length}; grammar fixtures parsed cleanly: ${fixtures}`);
 console.log(
-  `Rust parser parity: ${accepted} accepted by the Rust parser and checked, ${skipped} grammar-only skipped; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter`,
+  `Telos parity: ${accepted} accepted by Telos and checked, ${skipped} grammar-only skipped; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter`,
 );
 console.log(
-  `grammar gaps: ${gaps.length} of ${gapChecked} current example and conformance programs the Rust parser accepts have ERROR or MISSING nodes${
+  `grammar gaps: ${gaps.length} of ${gapChecked} current example and conformance programs Telos accepts have ERROR or MISSING nodes${
     gaps.length && process.env.VERBOSE ? `:\n  ${gaps.join("\n  ")}` : gaps.length ? " (VERBOSE=1 lists them)" : ""
   }`,
 );

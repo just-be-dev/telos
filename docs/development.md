@@ -21,7 +21,7 @@ as written.
 
 | Task                                 | What it does                                                                                              |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `build`                              | The native CLI (`target/debug/telos`) and the static site (`dist/`)                                       |
+| `build`                              | The native CLI (`blood/out/telos`) and the static site (`dist/`)                                          |
 | `test`                               | Rust tests and doctests, then the JavaScript/Wasm suites                                                  |
 | `check`                              | `check:js`, `check:rust`, `wasm:check`, `conformance`, `std:test` and `format:telos:check`, in that order |
 | `dev` (alias of `repl`)              | Serve the site and REPL on http://127.0.0.1:4173/ (`PORT=...` to change)                                  |
@@ -38,11 +38,11 @@ mise run telos:check --types examples/atm.telos
 mise run telos:fmt --check tools/formatter.telos
 echo 'fn main() -> Int { 6 * 7 }' | mise run telos:run -
 mise run telos help        # any subcommand
-mise run build:cli         # target/debug/telos; --release for target/release/telos
+mise run build:telos       # blood/out/telos
 ```
 
 Paths are relative to the directory you run mise from; standard input and the exit
-status pass through. The [CLI guide](../crates/telos-cli/README.md) has the full
+status pass through. The [CLI guide](cli.md) has the full
 interface. `mise run telos-check FILE...` runs the JavaScript `telos-check` command.
 
 ### Formatting the examples
@@ -54,7 +54,7 @@ and the programs the site and REPL embed (`site/source.ts`, `site/tour/lessons.t
 `site/tour/choices.ts`, `functions.ts`, `mutability.ts`, `patterns.ts`, `generics.ts` and
 `testing.ts` (checked, but not rewritten: they hold marks and inputs), `repl/examples.ts`), and the Telos test suites in `test/lang/` and `test/std/`. Test
 fixtures are left alone: `conformance/`, the rest of `test/`, `formal/`,
-`tree-sitter-telos/test/` and `crates/*/tests/`
+`tree-sitter-telos/test/`, `crates/*/tests/` and the recorded programs in `blood/`
 ([scripts/telos-examples.ts](../scripts/telos-examples.ts) has the list).
 
 A fence may hold statements as well as declarations, as the REPL accepts. Telos that

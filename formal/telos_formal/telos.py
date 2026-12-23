@@ -1,8 +1,7 @@
 """The real implementation: the `telos` CLI of some build, asked over stdin.
 
-`check` is the Rust checker (crates/telos-check); `run` loads through the checker and
-executes with the Rust runtime (crates/telos-runtime). Exit statuses are the CLI's
-documented ones (crates/telos-cli/src/exit.rs).
+`check` is the checker (blood/check); `run` loads through the checker and executes with
+the runtime (blood/runtime). Exit statuses are the CLI's documented ones (docs/cli.md).
 """
 
 from __future__ import annotations
@@ -51,7 +50,7 @@ class Ran:
 
 
 def telos_bin() -> str:
-    return os.environ.get("TELOS_BIN") or os.path.join(os.path.dirname(__file__), "..", "..", "target", "debug", "telos")
+    return os.environ.get("TELOS_BIN") or os.path.join(os.path.dirname(__file__), "..", "..", "blood", "out", "telos")
 
 
 def _call(args, text, timeout=60):

@@ -37,7 +37,7 @@ bytes.
 
 ```sh
 telos run target/ranges.telosc                         # detected by its magic bytes
-mise run example:artifact                              # compile, run, and run from a runtime-only host
+mise run example:artifact                              # compile and run
 ```
 
 ```rust
