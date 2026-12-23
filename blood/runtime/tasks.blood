@@ -36,6 +36,8 @@ fn park_registers(mut m: Machine, id: u64) {
     m.sched.tasks[id].fiber.capture = m.pend_capture
     m.sched.tasks[id].fiber.args = m.pend_args.clone()
     m.sched.tasks[id].fiber.cancel_requested = m.cancel_requested
+    m.sched.tasks[id].fiber.span = m.trace.span
+    m.sched.tasks[id].fiber.asked = m.trace.asked
     clear_registers(mut m)
 }
 
@@ -50,6 +52,8 @@ fn clear_registers(mut m: Machine) {
     m.pending = false
     m.pend_args.clear()
     m.cancel_requested = false
+    m.trace.span = 0
+    m.trace.asked = 0
 }
 
 /// Start the next turn: load the front of the ready queue and give it what it resumes with.
@@ -69,6 +73,8 @@ fn switch_task(mut m: Machine) -> bool fails { Trap } {
     m.pend_capture = m.sched.tasks[id].fiber.capture
     m.pend_args = std.mem.take(mut m.sched.tasks[id].fiber.args)
     m.cancel_requested = m.sched.tasks[id].fiber.cancel_requested
+    m.trace.span = m.sched.tasks[id].fiber.span
+    m.trace.asked = m.sched.tasks[id].fiber.asked
     let w = take_resume(mut m, id)
     // Before what it waited for: that could begin a release, which isn't cut short.
     if take_cancellation(mut m, id) {
@@ -80,6 +86,7 @@ fn switch_task(mut m: Machine) -> bool fails { Trap } {
         W_NONE => {}
         W_VALUE => {
             forget_waits(mut m, id)
+            trace_asked(mut m, w.value)
             if top == F_WAIT { wake_wait(mut m, w.branch, w.value)? } else if m.pending { answer(mut m, w.value) } else {
                 // An actor's reply (§9.4.1).
                 give(mut m, w.value)
@@ -106,6 +113,7 @@ fn forget_waits(mut m: Machine, task: u64) {
 /// leaves out a task in a release.
 fn cancel_current(mut m: Machine, id: u64) {
     forget_waits(mut m, id)
+    trace_unasked(mut m, TO_CANCELLED, "")
     m.pending = false
     m.pend_args.clear()
     transfer(mut m, TR_CANCEL, 0, 0)
@@ -118,7 +126,7 @@ fn issue(mut m: Machine, key: u64, task: u64, branch: u64, leaf: u64, effect: u6
     m.sched.host.push(HostWait { id, key, task, branch, leaf })
     let args: Vec<u64> = []
     if leaf == 0 { args = m.pend_args.clone() } else { for i in 1..size_of_obj(m, leaf) { args.push(at(m, leaf, i)) } }
-    m.sched.issued.push(HostRequest { id, task: path_text(m, task), effect, op, args: move args })
+    m.sched.issued.push(HostRequest { id, task: path_text(m, task), effect, op, args: move args, span: m.trace.asked })
 }
 
 /// The current task's operation reached the host: park it on a fresh decision.
@@ -172,6 +180,7 @@ fn task_fork(mut m: Machine, target: u64, f: u64, site: u64) fails { Trap } {
     }
     let fiber = forked_fiber(mut m, F_TASK_START, f, 0)
     let id = fork_into(mut m, scope, move fiber)?
+    if m.trace.on { trace_fork(mut m, id, 0) }
     give(mut m, imm(IMM_BUILTIN, B_TASK_HANDLE | (id << 6)))
 }
 

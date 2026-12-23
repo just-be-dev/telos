@@ -219,6 +219,7 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
     for i in 0..m.pend_args.len() { m.pend_args[i] = move_word(mut m, m.pend_args[i]) }
     for i in 0..m.causes.len() { m.causes[i] = move_word(mut m, m.causes[i]) }
     if m.sched.forked { move_tasks(mut m) }
+    for i in 0..m.trace.words.len() { m.trace.words[i] = move_word(mut m, m.trace.words[i]) }
     let scan = m.pinned
     while scan < m.to_hp {
         let h = m.to[scan]

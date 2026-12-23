@@ -40,6 +40,15 @@ export {
   type TogetherAnswer,
 } from "./runtime.ts";
 export type * from "./contract.ts";
+export type {
+  TraceOptions,
+  TracedEnd,
+  TracedOperation,
+  TracedRun,
+  TracedSpan,
+  TracedTask,
+  Tracer,
+} from "./trace.ts";
 export {
   ModuleGraph,
   answerFor,

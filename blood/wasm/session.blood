@@ -283,7 +283,11 @@ fn Session.start(mut s: Session, r: Json) -> str fails { Failure } {
     let capabilities = strings_field(r, "capabilities")? ?? []
     let limits = limits_of(r)?
     let sources = s.programs.items[i].sources
-    let execution = s.programs.items[i].program.start(entry, args, capabilities, limits) catch { e => fail call_failure(e, sources) }
+    let tracing = tracing_of(r)?
+    let execution = try {
+        let p: view embed.Program = s.programs.items[i].program
+        if tracing is .Some(t) { p.start_traced(entry, args, capabilities, limits, t)? } else { p.start(entry, args, capabilities, limits)? }
+    } catch { e => fail call_failure(e, sources) }
     if s.sources.find(sources) is .Some(at) { s.sources.items[at].users += 1 }
     "{\"execution\":${s.executions.add(Live { execution: move execution, sources })}}"
 }
@@ -311,7 +315,7 @@ fn Session.step(mut s: Session, r: Json) -> str fails { Failure } {
         .Cancelled => out.push("{\"status\":\"cancelled\"")
         .Suspended(o) => write_request(mut out, id, o, "{\"status\":\"suspended\",")
     }
-    push_withdrawn(mut out, id, s.executions.items[i].execution.take_withdrawn())
+    push_news(mut out, id, mut s.executions.items[i].execution)
     out.push("}")
     out
 }
@@ -338,7 +342,7 @@ fn Session.complete(mut s: Session, r: Json) -> str fails { Failure } {
     s.executions.items[i].execution.complete(token, answer) catch { e => fail call_failure(e, s.executions.items[i].sources) }
     // An answer that settles a choice (§9.5) withdraws its other alternatives.
     let out: str = ""
-    push_withdrawn(mut out, s.executions.ids[i], s.executions.items[i].execution.take_withdrawn())
+    push_news(mut out, s.executions.ids[i], mut s.executions.items[i].execution)
     if out.is_empty() { "{}" } else { "{${out[1..out.len()]}}" }
 }
 
@@ -366,7 +370,7 @@ fn Session.complete_together(mut s: Session, r: Json) -> str fails { Failure } {
         out.push("\"$id:${delivered[k].index}\"")
     }
     out.push("]")
-    push_withdrawn(mut out, id, s.executions.items[i].execution.take_withdrawn())
+    push_news(mut out, id, mut s.executions.items[i].execution)
     out.push("}")
     out
 }
@@ -377,10 +381,20 @@ fn Session.cancel(mut s: Session, r: Json) -> str fails { Failure } {
     let i = s.live(r)?
     let token = s.token(i, string_field(r, "token")?)?
     let how = s.executions.items[i].execution.begin_cancel(token) catch { e => fail call_failure(e, s.executions.items[i].sources) }
-    if how is .Unwinding { "{\"cancel\":\"unwinding\"}" } else { "{\"cancel\":\"deferred\"}" }
+    let out: str = if how is .Unwinding { "{\"cancel\":\"unwinding\"" } else { "{\"cancel\":\"deferred\"" }
+    push_events(mut out, s.executions.items[i].execution.take_events())
+    out.push("}")
+    out
 }
 
-/// Append `before` and `token, task, request: {effect, op, args}`, leaving the object open.
+/// What a call did beside its answer: the requests the runtime withdrew, and what a traced run tells.
+fn push_news(mut out: str, id: u32, mut x: embed.Execution) {
+    push_withdrawn(mut out, id, x.take_withdrawn())
+    push_events(mut out, x.take_events())
+}
+
+/// Append `before` and `token, task, request: {effect, op, args}`, and in a traced run the `span`,
+/// leaving the object open.
 fn write_request(mut out: str, id: u32, o: embed.Outstanding, before: str) {
     out.push("$before\"token\":\"$id:${o.token.index}\",\"task\":\"${o.task}\",\"request\":{\"effect\":")
     rt.push_json(mut out, o.request.effect)
@@ -391,6 +405,7 @@ fn write_request(mut out: str, id: u32, o: embed.Outstanding, before: str) {
         write_value(mut out, o.request.args[i])
     }
     out.push("]}")
+    if o.span != 0 { out.push(",\"span\":${o.span}") }
 }
 
 fn write_requests(mut out: str, id: u32, items: Vec<embed.Outstanding>) {

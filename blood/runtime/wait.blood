@@ -53,6 +53,11 @@ fn invoke_wait(mut m: Machine, request: u64, site: u64) fails { Trap } {
     }
     let branches = flatten(mut m, request, site)?
     ensure_tasks(mut m)?
+    if m.trace.on {
+        m.args.clear()
+        for i in 1..size_of_obj(m, request) { m.args.push(at(m, request, i)) }
+        m.trace.asked = trace_op(mut m, aux_of(m, request), at(m, request, 0) >> 3, BY_HOST, false)
+    }
     let id = current_task(mut m)?
     let t = coordinate(mut m)?
     let key = t.me

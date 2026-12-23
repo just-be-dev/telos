@@ -1,0 +1,77 @@
+/// Traced runs over the messages (docs/tracing.md).
+namespace wasm.compiler
+
+const ASKING: str = """
+effect Ask =
+    | Name(id: Int) -> String
+
+effect Greet =
+    | Hello(id: Int) -> String
+
+impl polite() for Greet {
+    Hello(id) => {
+        let name = Ask.Name(id)
+        "Dear {name}"
+    }
+}
+
+fn main() -> String requires Ask { Greet.Hello(3) given polite() }
+"""
+
+test "a traced run tells of each operation, and pauses to do so" {
+    let s = wasm.Session.new()
+    let hello = "{\"start\":1,\"parent\":0,\"task\":\"0\",\"effect\":\"Greet\",\"op\":\"Hello\",\"by\":\"impl polite\"}"
+    let name = "{\"start\":2,\"parent\":1,\"task\":\"0\",\"effect\":\"Ask\",\"op\":\"Name\",\"by\":\"host\"}"
+    let ada = "{\"t\":\"string\",\"v\":\"Ada\"}"
+    play(mut s, """
+    > load {"source":${quoted(ASKING)}}
+    > start {"program":1,"entry":"main","capabilities":["Ask"],"trace":{}}
+    = {"ok":{"execution":1}}
+    > step {"execution":1}
+    = {"ok":{"status":"paused","events":[$hello]}}
+    > step {"execution":1}
+    = {"ok":{"status":"suspended","token":"1:0","task":"0","request":{"effect":"Ask","op":"Name","args":[{"t":"int","v":"3"}]},"span":2,"events":[$name]}}
+    > complete {"execution":1,"token":"1:0","answer":$ada}
+    = {"ok":{"events":[{"end":2,"outcome":"ok"}]}}
+    > step {"execution":1}
+    = {"ok":{"status":"paused","events":[{"end":1,"outcome":"ok"}]}}
+    > step {"execution":1}
+    = {"ok":{"status":"done","value":{"t":"string","v":"Dear Ada"}}}
+    """)
+}
+
+test "arguments and answers are told on request, and effects left out" {
+    let s = wasm.Session.new()
+    let three = "{\"t\":\"int\",\"v\":\"3\"}"
+    let ada = "{\"t\":\"string\",\"v\":\"Ada\"}"
+    play(mut s, """
+    > load {"source":${quoted(ASKING)}}
+    > start {"program":1,"entry":"main","capabilities":["Ask"],"trace":{"values":true,"skip":["Greet"]}}
+    > step {"execution":1}
+    . ok.events [{"start":2,"parent":0,"task":"0","effect":"Ask","op":"Name","by":"host","args":[$three]}]
+    > complete {"execution":1,"token":"1:0","answer":$ada}
+    = {"ok":{"events":[{"end":2,"outcome":"ok","value":$ada}]}}
+    > step {"execution":1}
+    . ok.status done
+    > start {"program":1,"entry":"main","capabilities":["Ask"],"trace":{"vals":true}}
+    . error.message Unknown trace option "vals"
+    > start {"program":1,"entry":"main","capabilities":["Ask"],"trace":true}
+    . error.message trace must be an object
+    """)
+}
+
+test "a cancelled request ends with the cancellation" {
+    let s = wasm.Session.new()
+    play(mut s, """
+    > load {"source":${quoted(ASKING)}}
+    > start {"program":1,"entry":"main","capabilities":["Ask"],"trace":{}}
+    > step {"execution":1}
+    > step {"execution":1}
+    > cancel {"execution":1,"token":"1:0"}
+    = {"ok":{"cancel":"unwinding","events":[{"end":2,"outcome":"cancelled"}]}}
+    > step {"execution":1}
+    = {"ok":{"status":"paused","events":[{"end":1,"outcome":"cancelled"}]}}
+    > step {"execution":1}
+    = {"ok":{"status":"cancelled"}}
+    """)
+}

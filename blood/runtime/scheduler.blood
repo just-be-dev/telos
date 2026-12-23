@@ -63,10 +63,13 @@ pub struct Fiber {
     pub args: Vec<u64>
     pub cancel_requested: bool
     pub scopes: Vec<u64>
+    /// The span its code is in, and that of the operation it waits for (trace.blood).
+    pub span: u64
+    pub asked: u64
 }
 
 fn idle_fiber() -> Fiber {
-    Fiber { k: 0, depth: 0, ctx: 0, prompt: 0, mode: M_STOPPED, pending: false, effect: 0, op: 0, capture: false, args: [], cancel_requested: false, scopes: [] }
+    Fiber { k: 0, depth: 0, ctx: 0, prompt: 0, mode: M_STOPPED, pending: false, effect: 0, op: 0, capture: false, args: [], cancel_requested: false, scopes: [], span: 0, asked: 0 }
 }
 
 struct Task {
@@ -86,6 +89,8 @@ struct Task {
     exit_value: u64
     /// Decisions observing this task's exit, with their branches.
     joiners: Vec<(u64, u64)>
+    /// Its own span while it runs, in a traced run.
+    span: u64
 }
 
 struct TaskScope {
@@ -173,7 +178,7 @@ fn spawn(mut m: Machine, move path: Vec<u32>, scope: u64, move fiber: Fiber) -> 
     let id = m.sched.tasks.len()
     m.sched.tasks.push(Task {
         path: move path, scope, fiber: move fiber, state: TS_READY, generation: 0, forks: 0, scopes: [], cancel: CN_NONE
-        resume: wake_of(W_NONE), exit: EX_NONE, exit_value: UNIT, joiners: []
+        resume: wake_of(W_NONE), exit: EX_NONE, exit_value: UNIT, joiners: [], span: 0
     })
     m.sched.ready.push(id)
     id
@@ -378,6 +383,7 @@ fn park(mut m: Machine, id: u64) -> u64 {
 fn exit_current(mut m: Machine, exit: u64, value: u64) fails { Trap } {
     let id = current_task(mut m)?
     if m.sched.tasks[id].scopes.len() > 0 { fail misuse(mut m, "ScopeStillOpen") }
+    if m.trace.on { trace_exit(mut m, id, exit, value) }
     m.sched.tasks[id].state = TS_DONE
     m.sched.tasks[id].fiber = idle_fiber()
     m.sched.tasks[id].exit = exit
