@@ -1,0 +1,23 @@
+/// What an item of a case's report checks (`Subject` of conformance/src/runner.rs).
+namespace conformance
+
+@derive(Eq)
+pub enum Subject {
+    /// Loading the source.
+    Load
+    /// The checker report.
+    Check
+    /// The signature of an entry.
+    Signature(str)
+    /// A run, by its index in the case's `runs` and its name.
+    Run { index: u64, name: str }
+}
+
+pub fn Subject.show(s: Subject) -> str {
+    match s {
+        .Load => "load"
+        .Check => "check"
+        .Signature(name) => "signature $name"
+        .Run { index, name } => "run $index ($name)"
+    }
+}
