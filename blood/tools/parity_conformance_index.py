@@ -442,7 +442,7 @@ class Extensions:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=HERE / "out/conformance_index")
-    ap.add_argument("--reference", default=Path(os.environ.get("CARGO_TARGET_DIR", "/home/claude/target-ref")) / "release/index")
+    ap.add_argument("--reference", default=Path(os.environ.get("CARGO_TARGET_DIR", Path(__file__).resolve().parent / "reference/conformance-ref/target")) / "release/index")
     ap.add_argument("--mutants", type=int, default=4000, help="of the overrides, and as many of the index")
     ap.add_argument("--seed", type=int, default=20261223)
     ap.add_argument("--show", type=int, default=10, help="how many differences to print")

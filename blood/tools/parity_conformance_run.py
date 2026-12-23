@@ -482,7 +482,7 @@ class Comparison:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=HERE / "out/conformance-run")
-    ap.add_argument("--reference", default=Path(os.environ.get("CARGO_TARGET_DIR", "/home/claude/target-ref")) / "release/run")
+    ap.add_argument("--reference", default=Path(os.environ.get("CARGO_TARGET_DIR", Path(__file__).resolve().parent / "reference/conformance-ref/target")) / "release/run")
     ap.add_argument("--mutants", type=int, default=6000)
     ap.add_argument("--seed", type=int, default=20261223)
     ap.add_argument("--timeout", type=float, default=60, help="seconds for one run over a directory")
