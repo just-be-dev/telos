@@ -173,16 +173,20 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
             a.fn_params.insert(n.clone(), params)
         }
     }
-    for _ in 0..MAX_ROUNDS {
+    let made = a.roots.len()
+    let most = 2 * MAX_ROUNDS + 2 * a.fns.len()
+    for round in 0..most {
+        // Rust stops after MAX_ROUNDS, also when a chain of more functions still has to learn
+        // what the last one does with a parameter. From there on both orders take turns.
+        let late = round >= MAX_ROUNDS
         let changed = false
-        for n in a.fns.clone() {
+        let names = a.fns.clone()
+        if late && round % 2 == 0 { names.reverse() }
+        for n in names {
             if p.decls[fns.lookup(n) ?? 0] is .Fn(f) {
                 let summary = a.fn_decl(f)
-                let before = ""
-                let now = ""
-                write_call_key(a.calls, a.summaries.lookup(n) ?? 0, mut before)
-                write_call_key(a.calls, summary, mut now)
-                if before != now { changed = true }
+                let old = a.summaries.lookup(n) ?? 0
+                if a.summary_key(old, made, late) != a.summary_key(summary, made, late) { changed = true }
                 a.summaries.insert(n.clone(), summary)
             }
         }
@@ -198,6 +202,22 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
         }
     }
     sort_diagnostics(a.found)
+}
+
+/// A text that differs when two summaries do. `made`: the number of roots before any body was
+/// analyzed; `late`: roots that belong to one analysis only do not count.
+fn Analyzer.summary_key(a: Analyzer, call: u64, made: u64, late: bool) -> str {
+    let names = KeyRoots.exact()
+    if late {
+        names.exact = false
+        for r in 0..made {
+            let _ = names.lasting.insert(r)
+            if a.param_results.lookup(r) is .Some(x) { let _ = names.lasting.insert(x) }
+        }
+    }
+    let out = ""
+    write_call_key(a.calls, call, mut names, mut out)
+    out
 }
 
 // --- roots, frames and scopes -----------------------------------------------------
@@ -340,7 +360,10 @@ fn Analyzer.transfer(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: 
                 reported.push(r.root)
                 a.diag(CAPTURE, "$what retains a local mutable binding `$name`$via, which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation", site)
             }
-            .Param(i) => { if a.frame_index(info.frame()) is .Some(f) { a.frames[f].keeps.push(Keep { index: i, ctx: dest.clone() }) } }
+            .Param(i) => { if a.frame_index(info.frame()) is .Some(f) {
+                let keep = Keep { index: i, ctx: dest.clone() }
+                if !a.frames[f].keeps.contains(keep) { a.frames[f].keeps.push(move keep) }
+            } }
             // Checked at each call, where it stands for a real result.
             .ParamResult(_) => {}
         }
@@ -444,6 +467,7 @@ fn Analyzer.finish_frame(mut a: Analyzer, result: Val, span: core.Span, what: st
     for r in frame.rets { vals.push(r.clone()) }
     let ret = join_vals(vals)
     ret.roots = a.reach(ret)
+    ret = bounded(mut a.calls, move ret)
     add_call(mut a.calls, Callable { params: frame.params.clone(), ret, keeps: frame.keeps.clone(), multi: frame.multi.clone() })
 }
 

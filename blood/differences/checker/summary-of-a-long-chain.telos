@@ -1,0 +1,60 @@
+effect Counter =
+    | Next -> Int
+
+// What `f16` does with `k` reaches `f01` one function per round.
+fn f01(k: fn(Int) -> Int) {
+    f02(k)
+}
+fn f02(k: fn(Int) -> Int) {
+    f03(k)
+}
+fn f03(k: fn(Int) -> Int) {
+    f04(k)
+}
+fn f04(k: fn(Int) -> Int) {
+    f05(k)
+}
+fn f05(k: fn(Int) -> Int) {
+    f06(k)
+}
+fn f06(k: fn(Int) -> Int) {
+    f07(k)
+}
+fn f07(k: fn(Int) -> Int) {
+    f08(k)
+}
+fn f08(k: fn(Int) -> Int) {
+    f09(k)
+}
+fn f09(k: fn(Int) -> Int) {
+    f10(k)
+}
+fn f10(k: fn(Int) -> Int) {
+    f11(k)
+}
+fn f11(k: fn(Int) -> Int) {
+    f12(k)
+}
+fn f12(k: fn(Int) -> Int) {
+    f13(k)
+}
+fn f13(k: fn(Int) -> Int) {
+    f14(k)
+}
+fn f14(k: fn(Int) -> Int) {
+    f15(k)
+}
+fn f15(k: fn(Int) -> Int) {
+    f16(k)
+}
+fn f16(k: fn(Int) -> Int) {
+    k(1) + k(2)
+}
+
+impl twice() for Counter {
+    Next, k => f01(k)
+}
+
+fn main() {
+    Counter.Next given twice()
+}
