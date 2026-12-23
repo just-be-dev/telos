@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the programs of differences/checker/, on which Blood differs from Rust on purpose.
 
-    blood build telos.check.main -o out/check && blood build telos.run.main -o out/telos-run
+    blood build telos.main -o out/telos && blood build telos.run.main -o out/telos-run
     python3 tools/check_differences.py [--update] [NAME...]
 
 `NAME.expected` holds what Blood prints for `NAME.telos`: for each command, a line `$ check`,
@@ -18,8 +18,8 @@ BLOOD = os.path.dirname(HERE)
 DIR = os.path.join(BLOOD, "differences/checker")
 TELOS = os.path.join(BLOOD, "../target/release/telos")
 COMMANDS = {
-    "check": ([BLOOD + "/out/check", "--types"], [TELOS, "check", "--types"]),
-    "verdict": ([BLOOD + "/out/check"], [TELOS, "check"]),
+    "check": ([BLOOD + "/out/telos", "check", "--types"], [TELOS, "check", "--types"]),
+    "verdict": ([BLOOD + "/out/telos", "check"], [TELOS, "check"]),
     "run": ([BLOOD + "/out/telos-run"], [TELOS, "run"]),
 }
 
