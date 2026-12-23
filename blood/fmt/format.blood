@@ -1,0 +1,61 @@
+/// The formatter: a pure function from a source to its formatted text (port of `formatted` in
+/// crates/telos-cli/src/format.rs). Imports need not resolve, and nothing of the program is evaluated.
+namespace fmt
+
+/// Why a source has no formatted text.
+pub enum Problem {
+    /// The source does not parse.
+    Syntax(core.Diagnostic)
+    /// The formatter would have changed more than the layout: a bug in it.
+    Internal(str)
+}
+
+/// The formatted `source`, under its name. The result is checked to have the same tokens, comments and tree.
+pub fn format(source: core.Source) -> core.Source fails { Problem } {
+    let tokens = tokens_of(source)?
+    for i in 0..tokens.len() { if ends_with_return(tokens[i]) || joins_words(tokens, i) { return format(named(source, prepared(source.text, tokens))?)? } }
+    let candidate = named(source, layout(tokens))?
+    if !syntax.preserves(source, candidate) { fail Problem.Internal("formatting would change syntax or comments; refused") }
+    candidate
+}
+
+fn tokens_of(source: core.Source) -> Vec<syntax.LayoutToken> fails { Problem } {
+    match (try syntax.layout_tokens(source)) {
+        .Ok(tokens) => tokens
+        .Err(d) => fail Problem.Syntax(d)
+    }
+}
+
+fn named(source: core.Source, move text: str) -> core.Source fails { Problem } {
+    match (try core.Source.new(source.name.clone(), move text)) {
+        .Ok(made) => made
+        .Err(_) => fail Problem.Internal("the formatted source is too large")
+    }
+}
+
+/// Whether `t` is a comment with a CR left at its end. The tokens drop one CR after a comment as part of the line
+/// break, so of CR CR LF one stays in the comment, would end its line in the output, and be lost there.
+fn ends_with_return(t: syntax.LayoutToken) -> bool { t.role == .Comment && t.text.ends_with("\r") }
+
+/// Whether token `i` touches a `()` before it that the layout drops, as in `apply()fn(x) { x }`. `preserves` cuts
+/// those parentheses out of the source and would read `applyfn`.
+fn joins_words(tokens: Vec<syntax.LayoutToken>, i: u64) -> bool { i > 0 && tokens[i].adjacent && tokens[i].text == "fn" && tokens[i - 1].role == .ClosureParen }
+
+/// The source's text without either problem. Between tokens there is only white space.
+fn prepared(text: str, tokens: Vec<syntax.LayoutToken>) -> str {
+    let out = std.text.Builder.new()
+    let at: u64 = 0
+    for i in 0..tokens.len() {
+        let start = at
+        while at < text.len() && std.text.is_ascii_space(text.byte(at)) { at += 1 }
+        out.push_str(text[start..at])
+        if joins_words(tokens, i) { out.push_str(" ") }
+        let end = at + tokens[i].text.len()
+        let kept = end
+        if tokens[i].role == .Comment { while text.byte(kept - 1) == '\r' { kept -= 1 } }
+        out.push_str(text[at..kept])
+        at = end
+    }
+    out.push_str(text[at..text.len()])
+    out.finish()
+}

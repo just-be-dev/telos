@@ -1,0 +1,253 @@
+/// The formatter's own tests, from the Rust ones in crates/telos-cli/src/format.rs, and properties of every
+/// result. tools/parity_fmt.py compares whole programs.
+namespace fmt
+
+fn src(text: str) -> core.Source fails { core.SourceTooLarge } { core.Source.new("fixture.telos", text.clone())? }
+
+fn formatted(text: str) -> str fails { core.SourceTooLarge, Problem } { format(src(text)?)?.text.clone() }
+
+/// The tree of `text` without its positions (`@LINE:COLUMN`), which formatting moves.
+fn tree(text: str) -> str fails { core.SourceTooLarge, core.Diagnostic } {
+    let source = src(text)?
+    let dumped = syntax.dump(syntax.parse_module(source)?.program, source)
+    let out = std.text.Builder.new()
+    let from: u64 = 0
+    let quoted = false
+    let i: u64 = 0
+    while i < dumped.len() {
+        let c = dumped.byte(i)
+        i += 1
+        if quoted && c == '\\' { i += 1 } else if c == '"' { quoted = !quoted } else if !quoted && c == '@' {
+            out.push_str(dumped[from..i])
+            while i < dumped.len() && (dumped.byte(i) == ':' || dumped.byte(i) >= '0' && dumped.byte(i) <= '9') { i += 1 }
+            from = i
+        }
+    }
+    out.push_str(dumped[from..dumped.len()])
+    out.finish()
+}
+
+/// The tokens and comments formatting must keep: all but the parentheses and first bars it may drop or add.
+fn spellings(text: str) -> Vec<str> fails { core.SourceTooLarge, core.Diagnostic } {
+    let out: Vec<str> = []
+    for t in syntax.layout_tokens(src(text)?)? { if t.role != .ClosureParen && t.role != .VariantFirst { out.push(t.text.clone()) } }
+    out
+}
+
+/// Formatting `text` gives `expected`, keeps its tree, tokens and comments, and formatting again changes nothing.
+fn becomes(text: str, expected: str) fails { core.SourceTooLarge, core.Diagnostic, Problem } {
+    let once = formatted(text)?
+    assert once == expected
+    assert formatted(once)? == once
+    assert tree(once)? == tree(text)?
+    assert spellings(once)? == spellings(text)?
+}
+
+test "constructors after an operator" {
+    let cases = [
+        ("fn f(x:State){x==.Ready ? .Done ?? .Waiting(.Ready)}", "fn f(x: State) {\n    x == .Ready ? .Done ?? .Waiting(.Ready)\n}\n")
+    ]
+    for c in cases { becomes(c.0, c.1)? }
+}
+
+test "a call with only a closure loses its parentheses" {
+    becomes("fn f(){ui.h1() { ui.text(1) }\non(\n) fn(x) { x }}", "fn f() {\n    ui.h1 { ui.text(1) }\n    on fn(x) { x }\n}\n")?
+    let keep = "fn f() {\n    while ready() {}\n    factory()() {}\n    g(1) {}\n    g()\n    {}\n}\n"
+    becomes(keep, keep)?
+    assert formatted("fn f(){ g( // retain\n) {} }")?.contains("// retain")
+}
+
+test "a block written on one line stays there" {
+    let cases = [
+        ("apply(fn(n){n+1}, 1)", "    apply(fn(n) { n + 1 }, 1)\n")
+        ("match x {\nNone=>{going=false}\n}", "    match x {\n        None => { going = false }\n    }\n")
+        ("{ name: 1, get: fn(s) { s } }", "    { name: 1, get: fn(s) { s } }\n")
+        ("fn(n) { n > 0 ? { None } ?? { n } }", "    fn(n) { n > 0 ? { None } ?? { n } }\n")
+        ("fn(n) { n\n}", "    fn(n) {\n        n\n    }\n")
+        ("fn { g(1,\n2) }", "    fn {\n        g(1,\n            2)\n    }\n")
+        ("fn { // why\n1 }", "    fn { // why\n        1\n    }\n")
+        ("a ? { 1 } ?? {\n2 }", "    a ? { 1 } ?? {\n        2\n    }\n")
+    ]
+    for c in cases { becomes("fn f() { ${c.0} }", "fn f() {\n${c.1}}\n")? }
+}
+
+test "the bar before a first alternative" {
+    let cases = [
+        ("type T = | A(Int) | B", "type T = A(Int) | B\n")
+        ("type T = A(Int) | B", "type T = A(Int) | B\n")
+        ("pub opaque type T<X> =|A(X)", "pub opaque type T<X> = A(X)\n")
+        ("type T = | ..U | A", "type T = ..U | A\n")
+        ("type T = | A", "type T = | A\n")
+        ("type T = A", "type T = A\n")
+        ("type T =\n| A", "type T =\n    | A\n")
+        ("type T =\n| A | B", "type T =\n    | A | B\n")
+        ("type T = | A\n| B", "type T =\n    | A\n    | B\n")
+        ("type T = A // a\n| B // b", "type T =\n    | A // a\n    | B // b\n")
+        ("type T = | A | B\ntype U = | C\ntype V = | D\n| E", "type T = A | B\ntype U = | C\ntype V =\n    | D\n    | E\n")
+        ("type T = // why\n| A | B", "type T = // why\n    | A | B\n")
+        ("effect E = | Go(Int) -> Int | Stop", "effect E = Go(Int) -> Int | Stop\n")
+        ("effect E = | Stop", "effect E = Stop\n")
+        ("effect E = Go\n| Stop", "effect E =\n    | Go\n    | Stop\n")
+        ("error E = | A | ..B", "error E = A | ..B\n")
+        ("error E =\nA\n| B", "error E =\n    | A\n    | B\n")
+        ("machine m() {\neffect = | Go\nstate = | On | Off(n: Int)\ninitial On\n_, Go => On\n}", "machine m() {\n    effect = Go\n    state = On | Off(n: Int)\n    initial On\n    _, Go => On\n}\n")
+    ]
+    for c in cases { becomes(c.0, c.1)? }
+    // Dropping this bar would leave the name on a line of its own.
+    assert formatted("type T = | // why\nA | B")?.contains("= | // why\n")
+}
+
+const FLAT: str = """
+fn main() {
+let a = apply() fn(n) {
+let m = n + 1
+m
+}
+let b = twice(1) fn(n: Int) -> Int {
+// kept
+twice(n) fn(k) {
+let j = k + 1
+j
+}
+}
+let c =
+apply fn(n) {
+let m = n
+m
+}
+let d = 1
+|> twice fn(n) {
+let m = n
+m
+}
+let e = [
+twice(1) fn(n) {
+let m = n
+m
+},
+]
+let f = match a {
+1 => apply fn(n) {
+let m = n
+m
+}
+_ => twice(
+1,
+fn(n) {
+let m = n
+m
+},
+)
+}
+let g = cli.command("hello", "Say hello", [name]) fn(m: cli.Matches) {
+let who = cli.text(m, "name") ?? ""
+cli.print(who)
+}
+}
+"""
+
+const NESTED: str = """
+fn main() {
+    let a = apply fn(n) {
+        let m = n + 1
+        m
+    }
+    let b = twice(1) fn(n: Int) -> Int {
+        // kept
+        twice(n) fn(k) {
+            let j = k + 1
+            j
+        }
+    }
+    let c =
+        apply fn(n) {
+            let m = n
+            m
+        }
+    let d = 1
+        |> twice fn(n) {
+            let m = n
+            m
+        }
+    let e = [
+        twice(1) fn(n) {
+            let m = n
+            m
+        },
+    ]
+    let f = match a {
+        1 => apply fn(n) {
+            let m = n
+            m
+        }
+        _ => twice(
+            1,
+            fn(n) {
+                let m = n
+                m
+            },
+        )
+    }
+    let g = cli.command("hello", "Say hello", [name]) fn(m: cli.Matches) {
+        let who = cli.text(m, "name") ?? ""
+        cli.print(who)
+    }
+}
+"""
+
+test "every line of a trailing closure is one level below the line that opens it" { becomes(FLAT, "$NESTED\n")? }
+
+test "layout, one case at a time" {
+    let cases = [
+        ("fn f(){let g=fn{1}\napply() fn(x){x+g()}}", "fn f() {\n    let g = fn { 1 }\n    apply fn(x) { x + g() }\n}\n")
+        ("fn f(x:Int?){(x?>0 ? -1 ?? x?, 7 ?> x? > 1)}", "fn f(x: Int?) {\n    (x? > 0 ? -1 ?? x?, 7 ?> x? > 1)\n}\n")
+        ("\n\tfn main ( ) { 1+2 }\n\n", "fn main() {\n    1 + 2\n}\n")
+        ("import missing/module .{a,B}\neffect E<T> =\n    |get(x:T)->Int\n", "import missing/module.{a, B}\neffect E<T> =\n    | get(x: T) -> Int\n")
+        ("fn main(){\nmut n= - 5\nn+=2\nn<0 ? { n..-1 } ?? {1..n}\n}", "fn main() {\n    mut n = -5\n    n += 2\n    n < 0 ? { n..-1 } ?? { 1..n }\n}\n")
+        ("fn f(x:List<List<Int>>) -> Int\nrequires E< Int >{\nlet y={a: [1,2],b: x [0]}\nProtocol<Int>.request(\"a\") ?? x?.a\n}", "fn f(x: List<List<Int>>) -> Int\n    requires E<Int> {\n    let y = { a: [1, 2], b: x[0] }\n    Protocol<Int>.request(\"a\") ?? x?.a\n}\n")
+        (" // heading\r\nfn f(){// inside\r\n\"// \\{x} {name}\"  // café\r\n}\r\n\r\n// tail", "// heading\nfn f() { // inside\n    \"// \\{x} {name}\" // café\n}\n\n// tail\n")
+        ("fn f(x: Int)\n-> Int\nrequires E\n{\nx\n}\nfn g()\n-> Int {\n1\n}", "fn f(x: Int)\n    -> Int\n    requires E\n{\n    x\n}\nfn g()\n    -> Int {\n    1\n}\n")
+        ("machine m() for E {\nstate =\n| A\n| B(n: Int)\ninitial A\nA, Go => B(1)\n}", "machine m() for E {\n    state =\n        | A\n        | B(n: Int)\n    initial A\n    A, Go => B(1)\n}\n")
+        ("fn f() {\nlet a = g()\n<- retry(3)\nh()\ngiven c()\n}", "fn f() {\n    let a = g()\n        <- retry(3)\n    h()\n        given c()\n}\n")
+        ("  \r\n\t", "")
+        (" // only comment", "// only comment\n")
+    ]
+    for c in cases { becomes(c.0, c.1)? }
+}
+
+// Rust gets this test and the next two wrong: differences/fmt.md.
+test "a comment before CR CR LF loses both returns" {
+    // A CR inside a comment is part of it.
+    let text = "fn f() { 1 } // x\r\r\n// y\rz\r\r\r"
+    let once = formatted(text)?
+    assert once == "fn f() {\n    1\n} // x\n// y\rz\n"
+    assert formatted(once)? == once
+}
+
+test "a name after a comment gets its bar and its level at once" {
+    becomes("error E = // why\nA | B", "error E = // why\n    | A | B\n")?
+    becomes("error E = // why\nA |\n..B", "error E = // why\n    | A |\n..B\n")?
+}
+
+test "a closure right after dropped parentheses" {
+    becomes("fn f() { apply()fn(x) { x } }", "fn f() {\n    apply fn(x) { x }\n}\n")?
+    becomes("fn f() { xs |> List.map( )fn(n) { g(){ n } } }", "fn f() {\n    xs |> List.map fn(n) { g { n } }\n}\n")?
+}
+
+test "no result for a source that does not parse" {
+    match (try format(src("fn f( {\n")?)) {
+        .Err(.Syntax(d)) => { assert d.code == "syntax" }
+        _ => { assert false }
+    }
+}
+
+test "the standard library keeps its trees" {
+    for path in modules.std_paths() {
+        let text = modules.std_source(path) ?? ""
+        let once = formatted(text)?
+        assert once != ""
+        becomes(text, once)?
+        // Another indentation and other line ends.
+        becomes(text.replace("\n    ", "\r\n\t \t"), once)?
+    }
+}
