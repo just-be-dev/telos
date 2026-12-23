@@ -15,6 +15,7 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done |
 | `cli/compile.blood`, `cli/source.blood` | `telos compile`; running a source | done |
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`blood build telos.fmt.main -o out/fmt`, `tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
+| `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples | done ([journal/README.md](journal/README.md)) |
 | `cli/wasm.blood` | a small WebAssembly module over the above | trial |
 
 A program goes from source to running without Rust: `out/telos-run FILE.telos` loads its modules, checks, compiles and runs it.
@@ -32,11 +33,13 @@ What the table does not list is not ported yet.
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
                                                      # integers      python3 tools/fuzz_integers.py --limits
+    blood build telos.recover.main -o out/telos-recover
+    blood build telos.release.main -o out/telos-release  # journal   python3 -I tools/parity_journal_examples.py
     BLOOD_WASM_LD=<script> blood build telos.run.root --target wasm32-unknown-unknown --emit cdylib -o out/telos.wasm
                                                      # Wasm          python3 -I tools/conformance.py --bin tools/run-wasm.mjs
 
 The scripts compare with release builds of the Rust side: `cargo build --release -p telos-cli`, `cargo build --release -p telos-syntax
---example dump`, and the small projects in `tools/reference/` (`cargo build --release` in each). WebAssembly needs Clang 19 or newer,
+--example dump`, `cargo build --release -p telos-journal --examples`, and the small projects in `tools/reference/` (`cargo build --release` in each). WebAssembly needs Clang 19 or newer,
 and a linker script that adds `-z stack-size=4194304`: with the default 1 MiB, source nested about 200 levels deep overflows the stack.
 
 ## Results (4-core Linux x86-64)
