@@ -433,18 +433,18 @@ fn args_of(r: Json) -> Vec<embed.HostValue> fails { Failure } {
     read_values(args, "args") catch { Malformed { message } => fail refused(message) }
 }
 
-/// The bounds a request sets. The host API reads 0 as the default, so a 0 here is the least bound, 1.
+/// The bounds a request sets; 0 is one.
 fn limits_of(r: Json) -> embed.Limits fails { Failure } {
-    let limits = embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }
+    let limits = embed.Limits { max_frames: std.u64.MAX, max_scopes: std.u64.MAX, max_list_items: std.u64.MAX, exact: true }
     let .Some(v) = r.get("limits") else { return limits }
     let .Object(members) = v else { fail refused("limits must be an object") }
     for m in members {
         let given: Option<u64> = if m.value is .Number(n) { whole(n, std.u64.MAX) } else { .None }
         let .Some(n) = given else { fail refused("limits.${m.key} must be a non-negative integer") }
         match m.key {
-            "maxFrames" => limits.max_frames = std.num.max<u64>(n, 1)
-            "maxScopes" => limits.max_scopes = std.num.max<u64>(n, 1)
-            "maxListItems" => limits.max_list_items = std.num.max<u64>(n, 1)
+            "maxFrames" => limits.max_frames = n
+            "maxScopes" => limits.max_scopes = n
+            "maxListItems" => limits.max_list_items = n
             _ => fail refused("Unknown limit ${quote(m.key)}")
         }
     }

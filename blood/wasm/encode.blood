@@ -147,7 +147,9 @@ pub fn read_value(j: Json) -> embed.HostValue fails { Malformed } {
         "tuple" => .Tuple(read_values(part(j, tag, "items")?, "items of a tuple")?)
         "record" => {
             let .Object(members) = part(j, tag, "fields")? else { fail malformed("fields of a record value must be an object") }
-            .Record([(m.key.clone(), read_value(m.value)?) for m in members])
+            let fields = [(m.key.clone(), read_value(m.value)?) for m in members]
+            fields.sort_by { a, b => a.0.cmp(b.0) }
+            .Record(move fields)
         }
         "variant" => {
             let family = family_of(j)?
