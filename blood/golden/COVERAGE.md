@@ -74,7 +74,7 @@ Every file with a `#[test]` in the Rust workspace, and where its assertions live
 | telos-bindgen/src/canonical.rs, compat.rs, names.rs | `bind/bind_tests.blood` |
 | telos-bindgen/tests/contracts.rs | `bind/bind_tests.blood`; recorded (bindings of every contract). NOT covered: the reader's view of the inventory contract, field by field |
 | telos-bindgen/tests/output.rs | `bind/output_tests.blood`; recorded |
-| telos-lsp/tests/protocol.rs | `lsp/protocol_tests.blood`, `lsp/lsp_tests.blood`. NOT covered: the damaged messages and random edits of `tools/parity_lsp.py` beyond those, which compare with the Rust server |
+| telos-lsp/tests/protocol.rs | `lsp/protocol_tests.blood`, `lsp/lsp_tests.blood`. Damaged messages and random edits beyond those were compared with the Rust server before it was removed (`differences/lsp.md`) |
 | telos-embed/src/value.rs, program.rs, execution.rs | `embed/embed_tests.blood`, `embed/values_tests.blood` |
 | telos-cli/src/format.rs | `fmt/fmt_tests.blood`; recorded |
 | telos-cli/src/bind.rs | `bind/command_tests.blood`, `bind/output_tests.blood` |

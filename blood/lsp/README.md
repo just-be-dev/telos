@@ -1,17 +1,17 @@
 # Telos language server
 
-`telos-lsp` connects an editor to the same Rust parser, module linker and checker
-as `telos check`. It reads full documents over standard input and writes LSP
+`telos-lsp` connects an editor to the parser, module linker and checker in `blood/`,
+the ones behind Blood's `telos check`. It reads full documents over standard input and writes LSP
 messages to standard output. It never runs the program.
 
 ## Try it in Neovim
 
-Build from the repository root and start Neovim 0.11 or newer with the example
+Build it with Blood from the repository root and start Neovim 0.11 or newer with the example
 [configuration](../../editors/neovim/telos.lua).
 
 ```sh
 mise run editor:lsp
-PATH="$PWD/target/debug:$PATH" nvim --cmd "luafile editors/neovim/telos.lua" examples/approval.telos
+PATH="$PWD/blood/out:$PATH" nvim --cmd "luafile editors/neovim/telos.lua" examples/approval.telos
 ```
 
 To keep the setup, put `telos-lsp` on your PATH and load the Lua file from
@@ -61,7 +61,7 @@ unresolved import even when the CLI finds the file. Syntax or linking failures
 clear navigation data until the graph links again. Checking is synchronous
 and rebuilds each affected graph. Local variables, individual operation
 definitions, completion and rename are future work. Formatting remains
-available through [`telos fmt`](../telos-cli/README.md).
+available through [`telos fmt`](../../crates/telos-cli/README.md).
 
 The [Tree-sitter grammar](../../tree-sitter-telos), [Zed extension](../../editors/zed)
 and [TextMate grammar](../../syntaxes) provide syntax support independently.
@@ -70,9 +70,9 @@ The Neovim configuration starts the server without installing a highlighter.
 ## Verify
 
 ```sh
-mise run test:rust -p telos-lsp     # stdio protocol tests
+(cd blood && blood test lsp)        # sessions on standard input and output
 mise run editor:lsp:check           # also run a real headless Neovim client
 ```
 
-The second task needs `nvim` 0.11+ on PATH. It opens a temporary buffer, observes
+The second command needs `nvim` 0.11+ on PATH. It opens a temporary buffer, observes
 a diagnostic, edits the buffer, checks hover and definition, and stops the client.

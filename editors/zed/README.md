@@ -150,5 +150,5 @@ fixture checks on a module built from that checkout.
   expression), or a braced provision list such as `given { a(), b() }`. A second
   unparenthesized `given` is invalid; use explicit parentheses for nesting.
 - The Zed extension provides syntax support only. The separate
-  [Telos language server](../../crates/telos-lsp/README.md) has a Neovim setup.
+  [Telos language server](../../blood/lsp/README.md) has a Neovim setup.
   This extension does not launch it.
