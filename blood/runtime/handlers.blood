@@ -9,13 +9,13 @@
 namespace rt
 
 // O_INST: aux the definition; [env, context outside, active, state, forward]
-const I_ENV: u64 = 0
-const I_OUTER: u64 = 1
-const I_ACTIVE: u64 = 2
-const I_STATE: u64 = 3
+const IN_ENV: u64 = 0
+const IN_OUTER: u64 = 1
+const IN_ACTIVE: u64 = 2
+const IN_STATE: u64 = 3
 /// An actor's forwarding capability (§9.4): its call mailbox + 1, else 0.
-const I_FORWARD: u64 = 4
-const I_WORDS: u64 = 5
+const IN_FORWARD: u64 = 4
+const IN_WORDS: u64 = 5
 // O_CTX: [installation or 0, only (symbol + 1) or 0, parent, recursive name or 0, cell]
 const L_INST: u64 = 0
 const L_ONLY: u64 = 1
@@ -48,7 +48,7 @@ fn alloc_link(mut m: Machine, inst: u64, only: u64, parent: u64) -> u64 {
     l
 }
 
-fn is_active(m: Machine, inst: u64) -> bool { at(m, inst, I_ACTIVE) != 0 }
+fn is_active(m: Machine, inst: u64) -> bool { at(m, inst, IN_ACTIVE) != 0 }
 
 pub fn is_handler(m: Machine, v: u64) -> bool {
     if v & 7 == TAG_IMM {
@@ -169,106 +169,29 @@ fn lower_request(mut m: Machine, mut lw: Lowerer, x: ast.Expr, span: core.Span) 
     id
 }
 
-// --- evaluation ------------------------------------------------------------------------------------
+// --- installing ------------------------------------------------------------------------------------
 
-fn eval_handler(mut m: Machine, id: u64, env: u64) fails { Trap } {
-    match m.code[id] {
-        N_MEMBER => {
-            let o = m.code[id + 3].to_u64()
-            let v = quick(mut m, o, env, false, QUICK_DEPTH)
-            if v == NOPE {
-                push0(mut m, F_MEMBER, id)
-                eval_next(mut m, o, env, false)
-            } else { select_member(mut m, v, m.code[id + 4].to_u64(), m.code[id + 5] == 1, id)? }
-        }
-        N_WITH => {
-            push1(mut m, F_WITH, id, env)
-            eval_next(mut m, m.code[id + 4].to_u64(), env, false)
-        }
-        N_INCOMING => {
-            let v = capture_evidence(m, m.code[id + 4].to_u64())
-            give(mut m, if v == HOLE { imm(IMM_EFFECT, m.code[id + 3].to_u64()) } else { v })
-        }
-        N_EVIDENCE => {
-            let v = capture_evidence(m, m.code[id + 3].to_u64())
-            give(mut m, if v == HOLE { UNIT } else { v })
-        }
-        N_INSTALLED => {
-            if m.k == 0 || kind_of(m, m.k) != F_SETUP { fail internal(mut m, "setup finished without its with") }
-            let node = aux_of(m, m.k)
-            let caller = field(m, m.k, 1)
-            let def = field(m, m.k, 2) >> 3
-            pop(mut m)
-            if !m.defs[def].machine { return activate(mut m, node, caller, def, env, UNIT)? }
-            // `initial` sees the setup scope and the state constructors.
-            let e = env
-            for i in 0..m.defs[def].states.len() { e = bind(mut m, e, m.defs[def].states[i].0, m.defs[def].states[i].1, i == 0) }
-            push3(mut m, F_INITIAL, node, caller, raw(def), e)
-            eval_next(mut m, m.defs[def].initial, e, false)
-        }
-        _ => fail internal(mut m, "an unknown node")
-    }
-}
-
-/// Install `def` with the setup scope `env` (and a machine's initial `state`), then run the
-/// body of `with` node `node` in `caller`'s scope.
-fn activate(mut m: Machine, node: u64, caller: u64, def: u64, env: u64, state: u64) fails { Trap } {
-    let inst = alloc(mut m, O_INST, I_WORDS, def)
-    put(mut m, inst, I_ENV, env)
-    put(mut m, inst, I_OUTER, m.ctx)
-    put(mut m, inst, I_ACTIVE, raw(1))
-    put(mut m, inst, I_STATE, state)
-    put(mut m, inst, I_FORWARD, 0)
-    let outer = m.ctx
-    m.ctx = alloc_link(mut m, inst, 0, outer)
-    push1(mut m, F_OWNER, node, inst)
-    let below = m.prompt
-    let depth = m.depth
-    push5(mut m, F_PROMPT, node, inst, outer, raw(1), below, raw(depth))
-    m.prompt = m.k
-    enter_body(mut m, node, caller, inst)?
-}
-
-/// Run the body of `with` node `node` in `env`, binding its alias to `inst`. Node 0 is an
-/// actor's owner, with its service in place of the environment.
-fn enter_body(mut m: Machine, node: u64, env: u64, inst: u64) fails { Trap } {
-    if node == 0 { return actor_ready(mut m, env >> 3)? }
-    let alias = m.code[node + 5].to_u64()
-    let e = env
-    if alias != NO_SYM {
-        if m.defs[aux_of(m, inst)].canonical {
-            let l = at(m, inst, I_OUTER)
-            while l != 0 {
-                if at(m, l, L_REC) == raw(alias + 1) && at(m, at(m, l, L_CELL), 0) == 0 { put(mut m, at(m, l, L_CELL), 0, inst) }
-                l = at(m, l, L_PARENT)
-            }
-        }
-        e = bind(mut m, env, alias, inst, true)
-    }
-    eval_next(mut m, m.code[node + 3].to_u64(), e, false)
-}
-
-/// The implementation of `with` node `node` is `v0`.
-fn install(mut m: Machine, node: u64, env: u64, v0: u64) fails { Trap } {
+/// Install `v0` for the `given` body of unit `unit`, from the unit on top of the stack.
+fn install(mut m: Machine, node: u64, unit: u64, v0: u64) fails { Trap } {
     let v = resolve_deferred(mut m, v0)?
     let alias = m.code[node + 5].to_u64()
     let only = m.code[node + 6].to_u64()
-    let body = m.code[node + 3].to_u64()
     let outer = m.ctx
+    let creator = m.k
     if is_imm(v, IMM_EFFECT) && m.effects[v >> 8].host_only {
         // An explicit rebinding of a host receiver masks inner defaults.
         push1(mut m, F_REBIND, node, outer)
         let name = if only == NO_SYM { m.effects[v >> 8].name } else { only }
         m.ctx = alloc_link(mut m, 0, raw(name + 1), outer)
-        let e = if alias == NO_SYM { env } else { bind(mut m, env, alias, v, true) }
-        return eval_next(mut m, body, e, false)
+        return enter_body(mut m, node, unit, creator, v)
     }
     if is_obj(m, v, O_INST) {
         if !is_active(m, v) { fail trap(mut m, "inactive-installation", "Installation is no longer active", node) }
         // Rebinding changes the default, not the owner of the continuation.
         push1(mut m, F_REBIND, node, outer)
         m.ctx = alloc_link(mut m, v, if only == NO_SYM { 0 } else { raw(only + 1) }, outer)
-        return enter_body(mut m, node, env, v)?
+        fill_slots(mut m, v, alias)
+        return enter_body(mut m, node, unit, creator, v)
     }
     if v == UNIT && only != NO_SYM {
         // Unit masks a missing host binding. With a compiler-generated alias it reserves a
@@ -281,23 +204,87 @@ fn install(mut m: Machine, node: u64, env: u64, v0: u64) fails { Trap } {
             put(mut m, l, L_CELL, cell)
         }
         m.ctx = l
-        return eval_next(mut m, body, env, false)
+        return enter_body(mut m, node, unit, creator, UNIT)
     }
     let def: u64 = NO_SYM
     if is_imm(v, IMM_HANDLER) && m.defs[v >> 8].params.is_empty() { def = v >> 8 }
     if is_obj(m, v, O_CONFIG) { def = aux_of(m, v) }
     if def == NO_SYM { fail trap(mut m, "type-mismatch", "given expects a configured implementation or live reference", node) }
-    // Setup runs once per installation, outside it, in a scope of its parameters.
-    let scope: u64 = 0
-    if is_ptr(v) { for i in 0..size_of_obj(m, v) { scope = bind(mut m, scope, m.defs[def].params[i], at(m, v, i), i == 0) } }
-    push2(mut m, F_SETUP, node, env, raw(def))
-    run_block(mut m, m.defs[def].setup, 0, scope)?
+    push2(mut m, F_SETUP, node, raw(unit), raw(def))
+    run_setup(mut m, def, v)
+}
+
+/// Run the setup of `def` configured by `config`: once per installation, outside it.
+fn run_setup(mut m: Machine, def: u64, config: u64) {
+    let r = enter(mut m, m.defs[def].setup_unit, F_BODY, 0)
+    if is_ptr(config) { for i in 0..size_of_obj(m, config) { m.heap[r + i] = at(m, config, i) } }
+}
+
+/// The setup on top of the stack has finished: `env` holds what the clauses use of it, and
+/// `state` a machine's initial state.
+fn installed(mut m: Machine, env: u64, state: u64, initial: u64) fails { Trap } {
+    pop(mut m)
+    if m.k == 0 || kind_of(m, m.k) != F_SETUP { fail internal(mut m, "setup finished without its with") }
+    let node = aux_of(m, m.k)
+    let unit = field(m, m.k, 1) >> 3
+    let def = field(m, m.k, 2) >> 3
+    pop(mut m)
+    if m.defs[def].machine && !is_state(m, def, state) {
+        fail trap(mut m, "type-mismatch", "machine ${m.syms[m.defs[def].name]}: initial must be one of its states, got ${show_value(m, state)}", initial)
+    }
+    let inst = alloc(mut m, O_INST, IN_WORDS, def)
+    put(mut m, inst, IN_ENV, env)
+    put(mut m, inst, IN_OUTER, m.ctx)
+    put(mut m, inst, IN_ACTIVE, raw(1))
+    put(mut m, inst, IN_STATE, state)
+    put(mut m, inst, IN_FORWARD, 0)
+    let outer = m.ctx
+    let creator = m.k
+    m.ctx = alloc_link(mut m, inst, 0, outer)
+    push1(mut m, F_OWNER, node, inst)
+    let below = m.prompt
+    let depth = m.depth
+    push5(mut m, F_PROMPT, node, inst, outer, raw(1), below, raw(depth))
+    m.prompt = m.k
+    // Node 0 is an actor's owner, with its service in place of the unit.
+    if node == 0 { return actor_ready(mut m, unit)? }
+    fill_slots(mut m, inst, m.code[node + 5].to_u64())
+    enter_body(mut m, node, unit, creator, inst)
+}
+
+/// A canonical installation bound to `alias` fills the recursive slots reserved for it.
+fn fill_slots(mut m: Machine, inst: u64, alias: u64) {
+    if alias == NO_SYM || !m.defs[aux_of(m, inst)].canonical { return }
+    let l = at(m, inst, IN_OUTER)
+    while l != 0 {
+        if at(m, l, L_REC) == raw(alias + 1) && at(m, at(m, l, L_CELL), 0) == 0 { put(mut m, at(m, l, L_CELL), 0, inst) }
+        l = at(m, l, L_PARENT)
+    }
+}
+
+/// Run the `given` body `unit` of node `node`, in the frame `creator`, with its alias bound
+/// to `v`. Its first registers are the frames around it: the creator's own, then the creator.
+fn enter_body(mut m: Machine, node: u64, unit: u64, creator: u64, v: u64) {
+    let params = m.units[2 * unit + 1] >> 32
+    let aliased = m.code[node + 5].to_u64() != NO_SYM
+    let depth = if aliased { params - 1 } else { params }
+    let r = enter(mut m, unit, F_BODY, 0)
+    for i in 0..depth - 1 { m.heap[r + i] = m.heap[(creator >> 3) + 3 + i] }
+    m.heap[r + depth - 1] = creator
+    if aliased { m.heap[r + depth] = v }
+}
+
+/// Leave `n` enclosing `given` bodies of the unit on top of the stack, ending their
+/// installations (§7.1).
+fn leave_bodies(mut m: Machine, n: u64) {
+    for _ in 0..n {
+        pop(mut m)
+        while !is_unit(m, m.k) { let _ = abandon(mut m, kind_of(m, m.k)) }
+    }
 }
 
 /// Select operation `name` of `v0`: perform it if it takes no arguments.
 pub fn select_member(mut m: Machine, v0: u64, name: u64, build: bool, node: u64) fails { Trap } {
-    // Running a clause ends every loan of a list (data.blood).
-    m.token_floor = raw(m.tokens)
     if is_imm(v0, IMM_BUILTIN) && task_member(mut m, v0, name, node)? { return }
     let v = resolve_deferred(mut m, v0)?
     let effect: u64 = NO_SYM
@@ -359,7 +346,7 @@ fn dispatch(mut m: Machine, effect0: u64, op0: u64, target: u64, site: u64, capt
         effect = own
         op = o
     }
-    let calls = at(m, inst, I_FORWARD) >> 3
+    let calls = at(m, inst, IN_FORWARD) >> 3
     if !is_active(m, inst) && calls != 0 {
         // An actor's forwarding capability reached past its wrapper (§9.4.2).
         fail trap(mut m, "inactive-installation", "The actor serving ${m.syms[m.effects[effect].name]} has stopped; its capability cannot be used outside the actor's callback", site)
@@ -376,7 +363,7 @@ fn dispatch(mut m: Machine, effect0: u64, op0: u64, target: u64, site: u64, capt
     if p == 0 && !m.defs[def].canonical && (!m.sched.forked || in_own_clause(m, inst)) {
         fail trap(mut m, "self-request", "Defect: ${describe_def(m, def)} received ${describe_request(m, effect, op)} from inside its own clause", site)
     }
-    handle(mut m, inst, p, effect, op, site, capture)?
+    handle(mut m, inst, p, op, site, capture)
 }
 
 /// Whether a clause of `inst` is running on the current stack.
@@ -394,27 +381,9 @@ fn describe_def(m: Machine, def: u64) -> str {
     if m.defs[def].machine { "machine $name" } else { "impl $name" }
 }
 
-/// Run the response of `inst` to a request, whose prompt is `prompt`; 0: in place.
-fn handle(mut m: Machine, inst: u64, prompt: u64, effect: u64, op: u64, site: u64, capture: bool) fails { Trap } {
+/// Run the clauses of `inst` on a request, whose prompt is `prompt`; 0: in place.
+fn handle(mut m: Machine, inst: u64, prompt: u64, op: u64, site: u64, capture: bool) {
     let def = aux_of(m, inst)
-    let machine = m.defs[def].machine
-    let n = m.defs[def].clauses.len()
-    let i: u64 = 0
-    let saw = false
-    m.binds.clear()
-    while i < n {
-        if m.defs[def].clauses[i].op == op {
-            saw = true
-            if clause_matches(mut m, def, i, inst) { break }
-        }
-        i += 1
-    }
-    if i == n { fail no_clause(mut m, inst, effect, op, saw, site) }
-    let resume = m.defs[def].clauses[i].resume
-    let body = m.defs[def].clauses[i].body
-    if prompt == 0 && resume != NO_SYM {
-        fail trap(mut m, "unsupported", "${describe_def(m, def)} resumes explicitly; a forked task cannot use it, since its continuation would cross tasks (provisional)", site)
-    }
     // How an explicit clause's value continues: as the prompt's would have.
     let ctx: u64 = 0
     let outer_capture: u64 = 0
@@ -423,54 +392,51 @@ fn handle(mut m: Machine, inst: u64, prompt: u64, effect: u64, op: u64, site: u6
         outer_capture = field(m, prompt, 3)
     }
     let k = capture_kont(mut m, prompt, capture)
-    let kind = if machine { CK_TRANSITION } else { CK_IMPLICIT }
-    let held = k
-    let abandoned = false
-    let env = at(m, inst, I_ENV)
-    let bound = m.binds.len() > 0
-    env = bind_scope(mut m, env)
-    if resume != NO_SYM {
-        kind = CK_EXPLICIT
-        abandoned = m.syms[resume] == "_"
-        held = alloc2(mut m, O_RESUME, 0, if abandoned { R_DISCARDED } else { R_LIVE }, if abandoned { 0 } else { k })
-        if !abandoned { env = bind(mut m, env, resume, held, !bound) }
-    }
     // A clause runs in the context outside its installation (spec §6.1).
-    m.ctx = at(m, inst, I_OUTER)
+    m.ctx = at(m, inst, IN_OUTER)
     let f = push(mut m, F_CLAUSE, site, 7)
     m.heap[f] = inst
     m.heap[f + 1] = raw(op)
-    m.heap[f + 2] = kind
-    m.heap[f + 3] = held
+    m.heap[f + 2] = if m.defs[def].machine { CK_TRANSITION } else { CK_IMPLICIT }
+    m.heap[f + 3] = k
     m.heap[f + 4] = ctx
     m.heap[f + 5] = outer_capture
-    m.heap[f + 6] = raw(i)
-    if abandoned { return discard(mut m, k, NX_EVAL, raw(body), env, m.ctx) }
-    eval_next(mut m, body, env, false)
+    m.heap[f + 6] = 0
+    let r = enter(mut m, m.defs[def].units[op], F_BODY, 0)
+    let n = m.args.len()
+    for i in 0..n { m.heap[r + i] = m.args[i] }
+    m.heap[r + n] = at(m, inst, IN_ENV)
+    m.heap[r + n + 1] = at(m, inst, IN_STATE)
 }
 
-/// Whether clause `i` of `def` matches the arguments in `m.args` (a machine's state first);
-/// its bindings are left in `m.binds`.
-fn clause_matches(mut m: Machine, def: u64, i: u64, inst: u64) -> bool {
-    let state = m.defs[def].clauses[i].state
-    if state != 0 && !match_pattern(mut m, state, at(m, inst, I_STATE)) {
-        m.binds.clear()
-        return false
+/// The matched clause on top of the stack takes its continuation itself: a resumption into
+/// the register at `to`, or, `dropped`, nothing: it is discarded before the clause goes on.
+fn resumption(mut m: Machine, to: u64, dropped: bool) fails { Trap } {
+    let f = at(m, m.k, 0)
+    let k = field(m, f, 4)
+    if at(m, k, K_BOTTOM) == 0 {
+        let who = describe_def(m, aux_of(m, field(m, f, 1)))
+        fail trap(mut m, "unsupported", "$who resumes explicitly; a forked task cannot use it, since its continuation would cross tasks (provisional)", aux_of(m, f))
     }
-    for j in 0..m.defs[def].clauses[i].patterns.len() {
-        if !match_pattern(mut m, m.defs[def].clauses[i].patterns[j], m.args[j]) {
-            m.binds.clear()
-            return false
-        }
-    }
-    true
+    let cell = alloc2(mut m, O_RESUME, 0, if dropped { R_DISCARDED } else { R_LIVE }, if dropped { 0 } else { k })
+    set_field(mut m, f, 3, CK_EXPLICIT)
+    set_field(mut m, f, 4, cell)
+    if dropped { discard(mut m, k, NX_RUN, 0, 0, m.ctx) } else { m.heap[to] = cell }
 }
 
-fn no_clause(mut m: Machine, inst: u64, effect: u64, op: u64, saw: bool, site: u64) -> Trap {
+/// No clause for `op` takes the arguments of the unit on top of the stack.
+fn no_clause(mut m: Machine, op: u64) -> Trap {
+    let f = at(m, m.k, 0)
+    let inst = field(m, f, 1)
+    let site = aux_of(m, f)
     let def = aux_of(m, inst)
+    let effect = m.defs[def].effect
+    let saw = false
+    for c in m.defs[def].clauses { if c.op == op { saw = true } }
+    take_args(mut m, frame_base(m), m.effects[effect].ops[op].arity)
     let name: str = m.syms[m.defs[def].name].clone()
     if m.defs[def].machine {
-        return trap(mut m, "no-clause", "machine $name has no transition for ${describe_request(m, effect, op)} in state ${show_value(m, at(m, inst, I_STATE))}", site)
+        return trap(mut m, "no-clause", "machine $name has no transition for ${describe_request(m, effect, op)} in state ${show_value(m, at(m, inst, IN_STATE))}", site)
     }
     if !saw { return trap(mut m, "no-clause", "impl $name has no clause for ${m.syms[m.effects[effect].name]}.${m.syms[m.effects[effect].ops[op].name]}", site) }
     trap(mut m, "no-clause", "No clause of impl $name matched ${describe_request(m, effect, op)}", site)
@@ -566,7 +532,7 @@ fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
             let kind = kind_of(m, f)
             if kind == F_CLAUSE {
                 if field(m, f, 3) != CK_EXPLICIT { work.push(field(m, f, 4)) }
-            } else if drop { if kind == F_OWNER { put(mut m, field(m, f, 1), I_ACTIVE, 0) } } else if kind == F_BRACKET || kind == F_RELEASE { return true }
+            } else if drop { if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } } else if kind == F_BRACKET || kind == F_RELEASE { return true }
             if f == bottom { break }
             f = at(m, f, 0)
         }
@@ -625,34 +591,15 @@ fn take_kont(mut m: Machine, cell: u64) -> u64 {
 fn drop_top(mut m: Machine) {
     let f = m.k
     let kind = kind_of(m, f)
-    if kind == F_OWNER { put(mut m, field(m, f, 1), I_ACTIVE, 0) } else if kind == F_PROMPT { m.prompt = field(m, f, 4) } else if kind == F_CLAUSE && field(m, f, 3) != CK_EXPLICIT { let _ = walk_kont(mut m, field(m, f, 4), true) }
+    if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } else if kind == F_PROMPT { m.prompt = field(m, f, 4) } else if kind == F_CLAUSE && field(m, f, 3) != CK_EXPLICIT { let _ = walk_kont(mut m, field(m, f, 4), true) }
     pop(mut m)
 }
 
 /// Deliver `m.val` to the handler frame on top of the stack.
-fn resume_handler(mut m: Machine, kind: u64, node: u64) fails { Trap } {
+fn resume_handler(mut m: Machine, kind: u64) fails { Trap } {
     let i = (m.k >> 3) + 2
     let v = m.val
     match kind {
-        F_MEMBER => {
-            pop(mut m)
-            select_member(mut m, v, m.code[node + 4].to_u64(), m.code[node + 5] == 1, node)?
-        }
-        F_WITH => {
-            let env = m.heap[i]
-            pop(mut m)
-            install(mut m, node, env, v)?
-        }
-        F_INITIAL => {
-            let caller = m.heap[i]
-            let def = m.heap[i + 1] >> 3
-            let env = m.heap[i + 2]
-            pop(mut m)
-            if !is_state(m, def, v) {
-                fail trap(mut m, "type-mismatch", "machine ${m.syms[m.defs[def].name]}: initial must be one of its states, got ${show_value(m, v)}", m.defs[def].initial)
-            }
-            activate(mut m, node, caller, def, env, v)?
-        }
         F_REBIND => {
             m.ctx = m.heap[i]
             pop(mut m)
@@ -663,7 +610,7 @@ fn resume_handler(mut m: Machine, kind: u64, node: u64) fails { Trap } {
             m.ctx = m.heap[i + 1]
             let capture = m.heap[i + 2] != 0
             drop_top(mut m)
-            complete_body(mut m, inst, v, capture)?
+            complete_body(mut m, inst, v, capture)
         }
         F_COMPLETION => {
             let capture = m.heap[i] != 0
@@ -686,7 +633,7 @@ fn resume_handler(mut m: Machine, kind: u64, node: u64) fails { Trap } {
             if ck == CK_TRANSITION {
                 let t = transition(mut m, inst, op, clause, v)?
                 // Commit before the answer is delivered.
-                put(mut m, inst, I_STATE, t.0)
+                put(mut m, inst, IN_STATE, t.0)
                 let c = reinstate(mut m, k)
                 return give_checked(mut m, t.1, c)
             }
@@ -704,16 +651,14 @@ fn resume_handler(mut m: Machine, kind: u64, node: u64) fails { Trap } {
 
 /// The handled expression of `inst` completed with `v`: run the completion clause, if any, in
 /// the context outside the installation.
-fn complete_body(mut m: Machine, inst: u64, v: u64, capture: bool) fails { Trap } {
+fn complete_body(mut m: Machine, inst: u64, v: u64, capture: bool) {
     let def = aux_of(m, inst)
-    let p = m.defs[def].done_pattern
-    if p == 0 { return give_checked(mut m, v, capture) }
-    if !match_pattern(mut m, p, v) {
-        fail trap_at(mut m, "no-clause", "The completion clause of impl ${m.syms[m.defs[def].name]} does not match ${show_value(m, v)}", m.defs[def].done_at)
-    }
-    let env = bind_scope(mut m, at(m, inst, I_ENV))
+    if m.defs[def].done_pattern == 0 { return give_checked(mut m, v, capture) }
+    let env = at(m, inst, IN_ENV)
     push1(mut m, F_COMPLETION, 0, raw(if capture { 1 } else { 0 }))
-    eval_next(mut m, m.defs[def].done_body, env, false)
+    let r = enter(mut m, m.defs[def].done_unit, F_BODY, 0)
+    m.heap[r] = v
+    m.heap[r + 1] = env
 }
 
 /// The handler frame on top is left by the control transfer in the registers. `true`: a
@@ -727,7 +672,7 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
         if !explicit {
             // The frames below ran in the context of the prompt now inside `k`.
             let bottom = at(m, k, K_BOTTOM)
-            ctx = if bottom != 0 { field(m, bottom, 2) } else { at(m, field(m, f, 1), I_OUTER) }
+            ctx = if bottom != 0 { field(m, bottom, 2) } else { at(m, field(m, f, 1), IN_OUTER) }
         }
         pop(mut m)
         if k != 0 {

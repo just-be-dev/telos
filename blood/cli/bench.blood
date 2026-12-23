@@ -1,10 +1,17 @@
-/// `telos.bench.main FILE.telosc RUNS`: milliseconds of each run of `main`, load excluded.
+/// `telos.bench.main FILE.telosc RUNS`: milliseconds of each run of `main`, load excluded. Every
+/// host request is answered with its first integer plus one, as `telos-bench` does.
 namespace telos.bench
 
 fn ms(ns: u64) -> str {
     let us = ns / 1000
     let frac = us % 1000
     "${us / 1000}.${if frac < 10 { "00" } else if frac < 100 { "0" } else { "" }}$frac"
+}
+
+/// One more than the first small integer of the pending request, else 1.
+fn reply(m: rt.Machine) -> u64 {
+    for v in m.pend_args { if v & 7 == 0 { return v + 8 } }
+    8
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
@@ -36,6 +43,11 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
         m.args.clear()
         let ok = try { rt.start(mut m, "main")?; true } catch { rt.Trap {} => false }
         let out = if ok { rt.run(mut m, std.u64.MAX) } else { rt.OUT_FAILED }
+        while out == rt.OUT_SUSPENDED {
+            let v = reply(m)
+            rt.answer(mut m, v)
+            out = rt.run(mut m, std.u64.MAX)
+        }
         line.push(ms(std.perf.now_ns() - t))
         line.push(" ")
         last = if out == rt.OUT_DONE { rt.show_value(m, m.val) } else if m.defect is .Some(d) { d.message.clone() } else { "stopped: $out" }

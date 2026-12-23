@@ -40,7 +40,8 @@ pub const TRUE: u64 = 266
 pub const HOLE: u64 = 66
 
 // Object kinds. Values first.
-pub const O_CELL: u64 = 1
+/// A `mut` binding closures share: [value, edit token].
+pub const O_BOX: u64 = 1
 pub const O_TUPLE: u64 = 2
 pub const O_LIST: u64 = 3
 pub const O_VARIANT: u64 = 4
@@ -160,38 +161,6 @@ pub fn big_new(mut m: Machine, move b: std.bigint.BigInt) -> u64 {
     (i << 3) | TAG_BIG
 }
 
-// --- scopes ---------------------------------------------------------------------------------
-//
-// The Rust's `Scope` is a vector of bindings and an `EnvPtr` says how many of them are in
-// view. Here every binding is a cell pointing at the previous one, so an environment is a
-// cell: a closure made before a `let` holds an earlier cell and cannot see it, and every
-// environment holding a `mut` cell shares it. The same rule without a length to keep.
-//
-// Cell: `[value, parent]`, a `mut` one also `[.., token]` (see lists.blood on tokens).
-// aux: `sym << 2 | first << 1 | mutable`; `first` marks the first binding of a Rust scope,
-// which is what `Limits::max_scopes` counts.
-
-pub fn bind(mut m: Machine, env: u64, sym: u64, value: u64, first: bool) -> u64 {
-    if first { m.scopes += 1 }
-    alloc2(mut m, O_CELL, (sym << 2) | (if first { 2 } else { 0 }), value, env)
-}
-
-pub fn bind_mut(mut m: Machine, env: u64, sym: u64, value: u64, first: bool) -> u64 {
-    if first { m.scopes += 1 }
-    alloc3(mut m, O_CELL, (sym << 2) | (if first { 3 } else { 1 }), value, env, 0)
-}
-
-/// The innermost cell of `sym` in `env`, or 0 (look in the globals).
-pub fn find_cell(m: Machine, env: u64, sym: u64) -> u64 {
-    let e = env
-    while e != 0 {
-        let i = e >> 3
-        if m.heap[i] >> 42 == sym { return e }
-        e = m.heap[i + 2]
-    }
-    0
-}
-
 // --- collection -----------------------------------------------------------------------------
 
 /// Whether enough was allocated since the last collection to collect again.
@@ -210,7 +179,7 @@ fn move_word(mut m: Machine, w: u64) -> u64 {
         m.to_hp = to + n
         let moved = (to << 3) | TAG_PTR
         m.heap[i] = O_MOVED | (moved << 8)
-        if h & 255 == O_CELL && (h >> 41) & 1 == 1 { m.live_scopes += 1 }
+        if h & 255 == O_BOX || h & 255 == O_CLOSURE { m.live_scopes += 1 }
         return moved
     }
     if tag == TAG_STR { m.str_mark[w >> 3] = 1 } else if tag == TAG_BIG { m.big_mark[w >> 3] = 1 }
@@ -236,12 +205,10 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
     mark_vec(mut m.str_mark, nstr)
     mark_vec(mut m.big_mark, nbig)
     m.val = move_word(mut m, m.val)
-    m.env = move_word(mut m, m.env)
     m.k = move_word(mut m, m.k)
     m.ctx = move_word(mut m, m.ctx)
     m.prompt = move_word(mut m, m.prompt)
     m.t_val = move_word(mut m, m.t_val)
-    m.origin = 0
     for i in 0..m.pend_args.len() { m.pend_args[i] = move_word(mut m, m.pend_args[i]) }
     for i in 0..m.causes.len() { m.causes[i] = move_word(mut m, m.causes[i]) }
     if m.sched.forked { move_tasks(mut m) }

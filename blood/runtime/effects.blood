@@ -52,6 +52,10 @@ pub struct HandlerDef {
     pub family: u32
     /// A machine's `initial` expression, evaluated in the setup scope plus the states.
     pub initial: u64
+    /// The units compiled from these: the setup, the clauses of each operation, the completion.
+    pub setup_unit: u64
+    pub units: Vec<u64>
+    pub done_unit: u64
 }
 
 pub struct ClauseDef {
@@ -263,7 +267,7 @@ fn impl_def(mut m: Machine, mut lw: Lowerer, d: ast.ImplDecl) -> u64 fails { cor
     m.defs.push(HandlerDef {
         name, effect, params: move params, setup, machine: false, clauses: move clauses
         canonical: d.kind is .Canonical, done_pattern, done_body, done_at
-        has_states: false, states: [], family: 0, initial: 0
+        has_states: false, states: [], family: 0, initial: 0, setup_unit: 0, units: [], done_unit: 0
     })
     m.defs.len() - 1
 }
@@ -320,7 +324,7 @@ fn machine_def(mut m: Machine, mut lw: Lowerer, d: ast.MachineDecl) -> u64 fails
     m.defs.push(HandlerDef {
         name, effect, params: move params, setup, machine: true, clauses: move clauses
         canonical: false, done_pattern: 0, done_body: 0, done_at: d.span
-        has_states, states: move states, family, initial
+        has_states, states: move states, family, initial, setup_unit: 0, units: [], done_unit: 0
     })
     m.defs.len() - 1
 }

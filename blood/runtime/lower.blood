@@ -117,6 +117,10 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     if m.code.len() >= 0x100_0000 {
         fail core.Diagnostic.error(.Runtime, "unsupported", "unported: a program of more than 2^24 code words", .None)
     }
+    compile_program(mut m)?
+    if m.bc.len() >= 0x100_0000 {
+        fail core.Diagnostic.error(.Runtime, "unsupported", "unported: a program of more than 2^24 instructions", .None)
+    }
     m.pinned = m.hp
     m.str_pinned = m.strs.len()
     m.big_pinned = m.bigs.len()
@@ -274,7 +278,7 @@ pub fn completion_at(lw: Lowerer, span: core.Span, target: u64) -> u64 {
     if lw.completions.get_cloned(Tail { span, target }) is .Some(w) { w.to_u64() } else { WRAP_NONE }
 }
 
-/// Lower a function or lambda; `name` is `NO_SYM` for a lambda. Returns its record.
+/// Lower a function or lambda; `name` is `NO_SYM` for a lambda. Returns its unit.
 fn lower_function(mut m: Machine, mut lw: Lowerer, params: Vec<ast.Param>, body: ast.Block, name: u64, full: bool) -> u64 {
     let id = lower_stmts(mut m, mut lw, body.stmts, body.span, T_VALUE, params.len() > 0 || full)
     let fun = m.code.len()
@@ -285,7 +289,7 @@ fn lower_function(mut m: Machine, mut lw: Lowerer, params: Vec<ast.Param>, body:
     for p in params { syms.push(sym(mut m, p.name.name)) }
     operands(mut m, syms)
     if full { operand(mut m, m.sym_row) }
-    fun
+    new_unit(mut m, fun)
 }
 
 /// Lower a block: nothing in its position is completed.

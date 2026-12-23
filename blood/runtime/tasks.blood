@@ -45,7 +45,6 @@ fn clear_registers(mut m: Machine) {
     m.ctx = 0
     m.prompt = 0
     m.val = 0
-    m.env = 0
     m.t_val = 0
     m.mode = M_STOPPED
     m.pending = false
@@ -58,8 +57,6 @@ fn clear_registers(mut m: Machine) {
 fn switch_task(mut m: Machine) -> bool fails { Trap } {
     let id = next_turn(mut m)?
     if id == NO_TASK { return false }
-    // Another task may have changed a list this one had lent (data.blood).
-    m.token_floor = raw(m.tokens)
     m.k = m.sched.tasks[id].fiber.k
     m.depth = m.sched.tasks[id].fiber.depth
     m.ctx = m.sched.tasks[id].fiber.ctx

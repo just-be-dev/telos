@@ -86,12 +86,12 @@ fn wake_actor(mut m: Machine, w: Wake) fails { Trap } {
     pop(mut m)
     if w.kind == W_RECEIVED {
         // Ready: run `f` under the forwarding capability.
-        let proxy = alloc(mut m, O_INST, I_WORDS, config_def(m, config))
-        put(mut m, proxy, I_ENV, 0)
-        put(mut m, proxy, I_OUTER, m.ctx)
-        put(mut m, proxy, I_ACTIVE, raw(1))
-        put(mut m, proxy, I_STATE, UNIT)
-        put(mut m, proxy, I_FORWARD, raw(service + 1))
+        let proxy = alloc(mut m, O_INST, IN_WORDS, config_def(m, config))
+        put(mut m, proxy, IN_ENV, 0)
+        put(mut m, proxy, IN_OUTER, m.ctx)
+        put(mut m, proxy, IN_ACTIVE, raw(1))
+        put(mut m, proxy, IN_STATE, UNIT)
+        put(mut m, proxy, IN_FORWARD, raw(service + 1))
         push_actor(mut m, scope, owner, service, PH_RUNNING, proxy, 0, 0, 0)
         let outer = m.ctx
         push1(mut m, F_REBIND, 0, outer)
@@ -108,13 +108,11 @@ fn wake_actor(mut m: Machine, w: Wake) fails { Trap } {
     fail internal(mut m, "an actor's owner ended before it was ready")
 }
 
-/// Install `config` on an actor's owner: setup, then the service loop (`enter_body`).
+/// Install `config` on an actor's owner: setup, then the service loop (`activate`).
 fn install_actor(mut m: Machine, service: u64, config: u64) fails { Trap } {
     let def = config_def(m, config)
-    let scope: u64 = 0
-    if is_ptr(config) { for i in 0..size_of_obj(m, config) { scope = bind(mut m, scope, m.defs[def].params[i], at(m, config, i), i == 0) } }
     push2(mut m, F_SETUP, 0, raw(service), raw(def))
-    run_block(mut m, m.defs[def].setup, 0, scope)?
+    run_setup(mut m, def, config)
 }
 
 /// On the owner: the installation is active. Signal the wrapper and serve.
@@ -174,7 +172,7 @@ fn leave_actor(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) fails { Trap }
     let early = kind != NX_VALUE
     // The owner exited: continue where the wrapper was going.
     if phase == PH_CLOSING && !early { return close_actor(mut m, scope, owner, service, x >> 3, y, z, u)? }
-    if phase == PH_RUNNING { put(mut m, x, I_ACTIVE, 0) }
+    if phase == PH_RUNNING { put(mut m, x, IN_ACTIVE, 0) }
     if early { cancel_scope(mut m, scope) } else { signal(mut m, service + 1)? }
     // Stop admission. A queued call here comes from a task that is itself being cancelled.
     let queued = close_mailbox(mut m, service)

@@ -1,0 +1,578 @@
+/// The dispatch loop: the instructions that need only the registers and the heap.
+///
+/// `fast` takes the heap and the tables as slices, so that their addresses stay in machine
+/// registers, and gives up at anything else: an instruction with other needs, an operand it
+/// does not expect (a big integer, a float, an `error` value, a defect) or a full heap. It
+/// stops before such an instruction with nothing of it done, and step.blood runs it whole.
+/// So nothing here raises a defect, and leaving an instruction out changes only its speed.
+///
+/// The running frame is an object like any other (state.blood): `[below, pc, registers...]`.
+/// `fp` is the heap index of register 0, so its header is at `fp - 3`.
+namespace rt
+
+/// Why `fast` stopped.
+pub const X_SLOW: u64 = 0   // the instruction at the frame's `pc` is for `step`
+pub const X_HEAP: u64 = 1   // it needs `Pace.need` words
+pub const X_RETURN: u64 = 2 // the frame returned `Pace.val` to a frame that is no unit's, or to none
+pub const X_FUEL: u64 = 3
+pub const X_DEPTH: u64 = 4
+
+/// What the loop and the machine tell each other.
+@derive(Copy)
+pub struct Pace {
+    pub fp: u64
+    pub hp: u64
+    /// Heap words that may be used before a collection or more memory.
+    pub limit: u64
+    pub depth: u64
+    pub max_depth: u64
+    pub fuel: u64
+    pub val: u64
+    pub need: u64
+}
+
+/// Whether `w` is no `error` value; `errors` tells which constructors make one.
+@inline(always) fn no_error(h: [u64], errors: [u8], w: u64) -> bool {
+    if w & 7 == TAG_PTR { return h[w >> 3] & 255 != O_VARIANT || errors[h[w >> 3] >> 40] == 0 }
+    w & 255 != (TAG_IMM | (IMM_VAR0 << 3)) || errors[w >> 8] == 0
+}
+
+/// Whether `w` is a list or a record, or what `List.get` answers with one.
+@inline(always) fn holds_container(h: [u64], w: u64) -> bool {
+    if w & 7 != TAG_PTR { return false }
+    let v = w
+    if h[w >> 3] & 0xFF_FFFF == O_VARIANT | (1 << 8) { v = h[(w >> 3) + 1] }
+    v & 7 == TAG_PTR && (h[v >> 3] & 255 == O_LIST || h[v >> 3] & 255 == O_RECORD)
+}
+
+@inline(always) @overflow(wrap) fn small_add(x: u64, y: u64) -> (u64, bool) {
+    let z = x + y
+    (z, ((x | y) & 7) | (((x ^ z) & (y ^ z)) >> 63) == 0)
+}
+
+@inline(always) @overflow(wrap) fn small_sub(x: u64, y: u64) -> (u64, bool) {
+    let z = x - y
+    (z, ((x | y) & 7) | (((x ^ y) & (x ^ z)) >> 63) == 0)
+}
+
+/// Both factors within 31 bits, so that the product fits.
+@inline(always) @overflow(wrap) fn small_mul(x: u64, y: u64) -> (u64, bool) {
+    let a = x.to_i64() >> 3
+    let b = y.to_i64() >> 3
+    let z = (a * b << 3).to_u64()
+    // Of the products of such numbers only -2^30 squared, 2^60, is not small.
+    (z, z != 0x8000_0000_0000_0000 && ((x | y) & 7) | ((a + 0x4000_0000).to_u64() >> 31) | ((b + 0x4000_0000).to_u64() >> 31) == 0)
+}
+
+/// Quotient or remainder of a non-negative number by a positive one.
+@inline(always) @overflow(wrap) fn small_div(x: u64, y: u64, rem: bool) -> (u64, bool) {
+    if (x | y) & 7 != 0 || (x | y) >> 63 != 0 || y == 0 { return (0, false) }
+    if (x | y) >> 35 == 0 {
+        // The 32-bit division is several times faster.
+        let a = (x >> 3).to_u32()
+        let b = (y >> 3).to_u32()
+        return ((if rem { a % b } else { a / b }).to_u64() << 3, true)
+    }
+    ((if rem { (x >> 3) % (y >> 3) } else { (x >> 3) / (y >> 3) }) << 3, true)
+}
+
+@inline(always) fn lt(x: u64, y: u64) -> bool { x.to_i64() < y.to_i64() }
+
+@inline(never) @overflow(wrap)
+fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], errors: [u8], mut p: Pace) -> u64 {
+    let fp = p.fp
+    let pc = h[fp - 1] >> 3
+    let hp = p.hp
+    let depth = p.depth
+    let fuel = p.fuel
+    let limit = p.limit
+    let out = X_SLOW
+    loop {
+        let w = code[pc]
+        let a = fp + ((w >> 8) & 0xFFFF)
+        let b = fp + ((w >> 24) & 0xFFFF)
+        let c = w >> 40
+        // Where to go when the instruction is a jump and it is taken; else 0.
+        let to: u64 = 0
+        match w & 255 {
+            I_CONST => h[a] = consts[c]
+            I_INT => h[a] = imm_bc(w)
+            I_MOVE => h[a] = h[b]
+            I_MOVE_CHECKED => {
+                let v = h[b]
+                if !no_error(h, errors, v) { break }
+                h[a] = v
+            }
+            I_MOVE_OUT => {
+                h[a] = h[b]
+                h[b + 1] = 0
+            }
+            I_BOX => {
+                if hp + 3 > limit {
+                    p.need = 3
+                    out = X_HEAP
+                    break
+                }
+                h[hp] = O_BOX | (2 << 8)
+                h[hp + 1] = h[b]
+                h[hp + 2] = 0
+                h[a] = (hp << 3) | TAG_PTR
+                hp += 3
+            }
+            I_UNBOX => {
+                let i = h[b] >> 3
+                h[a] = h[i + 1]
+                h[i + 2] = 0
+            }
+            I_UNBOX_LENT => h[a] = h[(h[b] >> 3) + 1]
+            I_SET_BOX => {
+                let i = h[a] >> 3
+                h[i + 1] = h[b]
+                h[i + 2] = 0
+            }
+            I_OUTER => {
+                let i = (h[b] >> 3) + 3 + (c & 0xFFFF)
+                h[a] = h[i]
+                if c >> 16 != 0 { h[i + 1] = 0 }
+            }
+            I_SET_OUTER => {
+                let i = (h[b] >> 3) + 3 + (c & 0xFFFF)
+                h[i] = h[a]
+                if c >> 16 != 0 { h[i + 1] = 0 }
+            }
+            I_CHECK => if !no_error(h, errors, h[a]) { break }
+            I_KEEP => {
+                if holds_container(h, h[a]) {
+                    if c == 0 { h[b] = 0 } else if c == 1 { h[(h[b] >> 3) + 2] = 0 } else { h[(h[b] >> 3) + 3 + (c >> 2)] = 0 }
+                }
+            }
+            I_ADD => {
+                let r = small_add(h[b], h[fp + c])
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_SUB => {
+                let r = small_sub(h[b], h[fp + c])
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_MUL => {
+                let r = small_mul(h[b], h[fp + c])
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_DIV => {
+                let r = small_div(h[b], h[fp + c], false)
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_REM => {
+                let r = small_div(h[b], h[fp + c], true)
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_ADD_I => {
+                let r = small_add(h[b], imm_c(w))
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_SUB_I => {
+                let r = small_sub(h[b], imm_c(w))
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_MUL_I => {
+                let r = small_mul(h[b], imm_c(w))
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_DIV_I => {
+                let r = small_div(h[b], imm_c(w), false)
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_REM_I => {
+                let r = small_div(h[b], imm_c(w), true)
+                if !r.1 { break }
+                h[a] = r.0
+            }
+            I_FIT => {
+                let v = h[b]
+                if v & 7 != 0 { break }
+                let bits = c & 127
+                let n = (v.to_i64() >> 3).to_u64()
+                // A small word fits 64 bits; an unsigned type takes no negative one.
+                if c < 64 { if n >> bits != 0 { break } } else if c == 64 { if n >> 63 != 0 { break } } else if bits < 64 {
+                    let one: u64 = 1
+                    if (n + (one << (bits - 1))) >> bits != 0 { break }
+                }
+                h[a] = v
+            }
+            I_LT => {
+                if (h[b] | h[fp + c]) & 7 != 0 { break }
+                h[a] = boolean(lt(h[b], h[fp + c]))
+            }
+            I_LE => {
+                if (h[b] | h[fp + c]) & 7 != 0 { break }
+                h[a] = boolean(!lt(h[fp + c], h[b]))
+            }
+            I_GT => {
+                if (h[b] | h[fp + c]) & 7 != 0 { break }
+                h[a] = boolean(lt(h[fp + c], h[b]))
+            }
+            I_GE => {
+                if (h[b] | h[fp + c]) & 7 != 0 { break }
+                h[a] = boolean(!lt(h[b], h[fp + c]))
+            }
+            I_EQ => {
+                if (h[b] | h[fp + c]) & 7 != 0 { break }
+                h[a] = boolean(h[b] == h[fp + c])
+            }
+            I_NE => {
+                if (h[b] | h[fp + c]) & 7 != 0 { break }
+                h[a] = boolean(h[b] != h[fp + c])
+            }
+            I_JUMP => to = c
+            I_IF => if h[a] == TRUE { to = c } else if h[a] != FALSE { break }
+            I_UNLESS => if h[a] == FALSE { to = c } else if h[a] != TRUE { break }
+            I_IF_LT => {
+                if (h[a] | h[b]) & 7 != 0 { break }
+                if lt(h[a], h[b]) { to = c }
+            }
+            I_IF_LE => {
+                if (h[a] | h[b]) & 7 != 0 { break }
+                if !lt(h[b], h[a]) { to = c }
+            }
+            I_IF_GT => {
+                if (h[a] | h[b]) & 7 != 0 { break }
+                if lt(h[b], h[a]) { to = c }
+            }
+            I_IF_GE => {
+                if (h[a] | h[b]) & 7 != 0 { break }
+                if !lt(h[a], h[b]) { to = c }
+            }
+            I_IF_EQ => {
+                if (h[a] | h[b]) & 7 != 0 { break }
+                if h[a] == h[b] { to = c }
+            }
+            I_IF_NE => {
+                if (h[a] | h[b]) & 7 != 0 { break }
+                if h[a] != h[b] { to = c }
+            }
+            I_IF_LT_I => {
+                if h[a] & 7 != 0 { break }
+                if lt(h[a], imm_b(w)) { to = c }
+            }
+            I_IF_LE_I => {
+                if h[a] & 7 != 0 { break }
+                if !lt(imm_b(w), h[a]) { to = c }
+            }
+            I_IF_GT_I => {
+                if h[a] & 7 != 0 { break }
+                if lt(imm_b(w), h[a]) { to = c }
+            }
+            I_IF_GE_I => {
+                if h[a] & 7 != 0 { break }
+                if !lt(h[a], imm_b(w)) { to = c }
+            }
+            I_IF_EQ_I => {
+                if h[a] & 7 != 0 { break }
+                if h[a] == imm_b(w) { to = c }
+            }
+            I_IF_NE_I => {
+                if h[a] & 7 != 0 { break }
+                if h[a] != imm_b(w) { to = c }
+            }
+            I_BOOL => if h[a] != TRUE && h[a] != FALSE { break }
+            I_COALESCE => {
+                let v = h[b]
+                if v != NONE {
+                    if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_VARIANT || h[v >> 3] >> 40 != C_SOME { break }
+                    h[a] = h[(v >> 3) + 1]
+                    to = c
+                }
+            }
+            I_NEXT => {
+                let step = h[a + 2]
+                if step == UNIT {
+                    // A list and the position of its next item.
+                    let i = h[a] >> 3
+                    let at_ = h[a + 1] >> 3
+                    if at_ + 1 < (h[i] >> 8) & 0xFFFF_FFFF {
+                        h[b] = h[i + 2 + at_]
+                        h[a + 1] = (at_ + 1) << 3
+                    } else {
+                        h[a] = 0
+                        to = c
+                    }
+                } else {
+                    // Integers: the next one, the last one and the step.
+                    let n = h[a]
+                    let r = small_add(n, step)
+                    if !r.1 || (h[a + 1] & 7) | (step >> 63) != 0 { break }
+                    if lt(h[a + 1], n) { to = c } else {
+                        h[b] = n
+                        h[a] = r.0
+                    }
+                }
+            }
+            I_TUPLE | I_LIST => {
+                let kind = w & 255
+                let skip: u64 = if kind == I_LIST { 1 } else { 0 }
+                let end = hp + 1 + skip + c
+                if end > limit {
+                    p.need = end - hp
+                    out = X_HEAP
+                    break
+                }
+                h[hp] = (if kind == I_LIST { O_LIST } else { O_TUPLE }) | ((c + skip) << 8)
+                if skip == 1 { h[hp + 1] = 0 }
+                let i: u64 = 0
+                while i < c {
+                    h[hp + 1 + skip + i] = h[b + i]
+                    i += 1
+                }
+                h[a] = (hp << 3) | TAG_PTR
+                hp = end
+            }
+            I_WRAP => {
+                if hp + 2 > limit {
+                    p.need = 2
+                    out = X_HEAP
+                    break
+                }
+                h[hp] = O_VARIANT | (1 << 8) | (c << 40)
+                h[hp + 1] = h[b]
+                h[a] = (hp << 3) | TAG_PTR
+                hp += 2
+            }
+            I_CLOSURE => {
+                let n = units[2 * c + 1] & 0xFFFF_FFFF
+                let end = hp + 1 + n
+                if end > limit {
+                    p.need = 1 + n
+                    out = X_HEAP
+                    break
+                }
+                h[hp] = O_CLOSURE | (n << 8) | (c << 40)
+                let i: u64 = 0
+                while i < n {
+                    h[hp + 1 + i] = h[b + i]
+                    i += 1
+                }
+                h[a] = (hp << 3) | TAG_PTR
+                hp = end
+            }
+            I_FIELD => {
+                let v = h[b]
+                if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_RECORD { break }
+                let i = (v >> 3) + 2
+                let end = (v >> 3) + 1 + ((h[v >> 3] >> 8) & 0xFFFF_FFFF)
+                while i < end && h[i] != c << 3 { i += 2 }
+                if i >= end { break }
+                h[a] = h[i + 1]
+            }
+            I_INDEX => {
+                let v = h[b]
+                let i = h[fp + c]
+                if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_LIST || i & 7 != 0 || (i >> 3) + 1 >= (h[v >> 3] >> 8) & 0xFFFF_FFFF { break }
+                h[a] = h[(v >> 3) + 2 + (i >> 3)]
+            }
+            I_LENGTH => {
+                let v = h[b]
+                if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_LIST { break }
+                h[a] = (((h[v >> 3] >> 8) & 0xFFFF_FFFF) - 1) << 3
+            }
+            I_GET => {
+                let v = h[b]
+                let i = h[fp + c]
+                if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_LIST || i & 7 != 0 { break }
+                if (i >> 3) + 1 >= (h[v >> 3] >> 8) & 0xFFFF_FFFF { h[a] = NONE } else {
+                    if hp + 2 > limit {
+                        p.need = 2
+                        out = X_HEAP
+                        break
+                    }
+                    h[hp] = O_VARIANT | (1 << 8) | (C_SOME << 40)
+                    h[hp + 1] = h[(v >> 3) + 2 + (i >> 3)]
+                    h[a] = (hp << 3) | TAG_PTR
+                    hp += 2
+                }
+            }
+            I_UNWRAP => {
+                let v = h[b]
+                if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_VARIANT || h[v >> 3] >> 40 != C_OK { break }
+                h[a] = h[(v >> 3) + 1]
+            }
+            I_IS_CTOR => {
+                let v = h[a]
+                if v & 7 == TAG_PTR { if (h[v >> 3] & 255) | (h[v >> 3] >> 40 << 8) == O_VARIANT | (c << 8) { pc += 1 } } else if v == imm(IMM_VAR0, c) { pc += 1 }
+            }
+            I_IS_TUPLE => {
+                let v = h[a]
+                if v & 7 == TAG_PTR && h[v >> 3] == O_TUPLE | (c << 8) { pc += 1 }
+            }
+            I_IS_INT => if h[a] == imm_bc(w) { pc += 1 }
+            I_IS_CONST => {
+                let k = consts[c]
+                if h[a] == k { pc += 1 } else if k & 7 == h[a] & 7 && k & 7 != TAG_IMM { break }
+            }
+            I_PART => h[a] = h[(h[b] >> 3) + 1 + c]
+            I_CALL | I_CALL_CAPTURE | I_CALL_VALUE | I_CALL_VALUE_CAPTURE => {
+                let op = w & 255
+                let u = c
+                let n = c
+                let args = b
+                let env: u64 = 0
+                if op >= I_CALL_VALUE {
+                    // A function or a closure of exactly these parameters.
+                    let f = h[b]
+                    args = b + 1
+                    if f & 255 == TAG_IMM | (IMM_FN << 3) { u = f >> 8 } else if f & 7 == TAG_PTR && h[f >> 3] & 255 == O_CLOSURE {
+                        u = h[f >> 3] >> 40
+                        env = f >> 3
+                    } else { break }
+                    if units[2 * u + 1] >> 32 != n { break }
+                } else { n = units[2 * u + 1] >> 32 }
+                let entry = units[2 * u]
+                let size = entry & 0xFFFF_FFFF
+                let end = hp + 3 + size
+                if end > limit {
+                    p.need = 3 + size
+                    out = X_HEAP
+                    break
+                }
+                if fuel == 0 {
+                    out = X_FUEL
+                    break
+                }
+                if depth >= p.max_depth {
+                    out = X_DEPTH
+                    break
+                }
+                fuel -= 1
+                depth += 1
+                h[fp - 1] = (pc + 1) << 3
+                h[hp] = F_FUN | ((size + 2) << 8) | ((if op == I_CALL || op == I_CALL_VALUE { MODE_PROPAGATE } else { MODE_CAPTURE }) << 40)
+                h[hp + 1] = ((fp - 3) << 3) | TAG_PTR
+                fp = hp + 3
+                hp = end
+                let i: u64 = 0
+                while i < n {
+                    h[fp + i] = h[args + i]
+                    i += 1
+                }
+                if env != 0 {
+                    let taken = (h[env] >> 8) & 0xFFFF_FFFF
+                    let j: u64 = 0
+                    while j < taken {
+                        h[fp + i] = h[env + 1 + j]
+                        i += 1
+                        j += 1
+                    }
+                }
+                while i < size {
+                    h[fp + i] = 0
+                    i += 1
+                }
+                pc = entry >> 32
+                continue
+            }
+            I_TAIL | I_TAIL_VALUE => {
+                let u = c
+                let n = c
+                let args = b
+                let env: u64 = 0
+                if w & 255 == I_TAIL_VALUE {
+                    let f = h[b]
+                    args = b + 1
+                    if f & 255 == TAG_IMM | (IMM_FN << 3) { u = f >> 8 } else if f & 7 == TAG_PTR && h[f >> 3] & 255 == O_CLOSURE {
+                        u = h[f >> 3] >> 40
+                        env = f >> 3
+                    } else { break }
+                    if units[2 * u + 1] >> 32 != n { break }
+                } else { n = units[2 * u + 1] >> 32 }
+                let entry = units[2 * u]
+                let size = entry & 0xFFFF_FFFF
+                let head = h[fp - 3]
+                let have = ((head >> 8) & 0xFFFF_FFFF) - 2
+                if size > have {
+                    // The frame grows in place if it is the newest object.
+                    if fp + have != hp { break }
+                    if fp + size > limit {
+                        p.need = size - have
+                        out = X_HEAP
+                        break
+                    }
+                    hp = fp + size
+                }
+                if fuel == 0 {
+                    out = X_FUEL
+                    break
+                }
+                fuel -= 1
+                let i: u64 = 0
+                while i < n {
+                    h[fp + i] = h[args + i]
+                    i += 1
+                }
+                if env != 0 {
+                    let taken = (h[env] >> 8) & 0xFFFF_FFFF
+                    let j: u64 = 0
+                    while j < taken {
+                        h[fp + i] = h[env + 1 + j]
+                        i += 1
+                        j += 1
+                    }
+                }
+                // Arguments may lie past the new size; what follows them is cleared either way.
+                let keeps = if size > have { size } else { have }
+                while i < keeps {
+                    h[fp + i] = 0
+                    i += 1
+                }
+                h[fp - 3] = F_FUN | ((keeps + 2) << 8) | ((if head & 255 == F_FUN { MODE_FORWARD } else { MODE_PROPAGATE }) << 40)
+                pc = entry >> 32
+                continue
+            }
+            I_RETURN | I_RETURN_CHECKED => {
+                let v = h[a]
+                if w & 255 == I_RETURN_CHECKED && !no_error(h, errors, v) { break }
+                let below = h[fp - 2] >> 3
+                let end = fp - 2 + ((h[fp - 3] >> 8) & 0xFFFF_FFFF)
+                if end == hp { hp = fp - 3 }
+                depth -= 1
+                if below == 0 || h[below] & 254 != F_FUN {
+                    p.val = v
+                    fp = below
+                    out = X_RETURN
+                    break
+                }
+                fp = below + 3
+                pc = h[fp - 1] >> 3
+                h[fp + ((code[pc - 1] >> 8) & 0xFFFF)] = v
+                continue
+            }
+            _ => break
+        }
+        pc += 1
+        if to != 0 {
+            // A jump back is where a loop pauses for its host.
+            if to <= pc {
+                if fuel == 0 {
+                    pc = to
+                    out = X_FUEL
+                    break
+                }
+                fuel -= 1
+            }
+            pc = to
+        }
+    }
+    if out != X_RETURN { h[fp - 1] = pc << 3 }
+    p.fp = fp
+    p.hp = hp
+    p.depth = depth
+    p.fuel = fuel
+    out
+}

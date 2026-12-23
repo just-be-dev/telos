@@ -40,6 +40,7 @@ pub fn ctor(mut m: Machine, family: u32, tag: u64, arity: u64) -> u64 {
     if m.ctor_ix.get_cloned(key) is .Some(i) { return i.to_u64() }
     let i = m.ctors.len()
     m.ctors.push(Ctor { family, tag: tag.to_u32(), arity: arity.to_u32() })
+    m.ctor_err.push(if family == FAM_ERROR { 1 } else { 0 })
     m.ctor_ix.insert(key, i.to_u32())
     i
 }
@@ -84,7 +85,7 @@ pub fn text_of(m: Machine, v: u64) -> view str { m.strs[v >> 3] }
 pub fn float_of(m: Machine, v: u64) -> f64 { std.f64.from_bits(m.heap[(v >> 3) + 1]) }
 pub fn float_new(mut m: Machine, x: f64) -> u64 { alloc1(mut m, O_FLOAT, 0, x.to_bits()) }
 
-// Lists and records carry an edit token in word 0; items follow (lists.blood).
+// Lists and records carry an edit token in word 0; items follow (data.blood).
 pub fn list_len(m: Machine, l: u64) -> u64 { size_of_obj(m, l) - 1 }
 pub fn list_item(m: Machine, l: u64, i: u64) -> u64 { m.heap[(l >> 3) + 2 + i] }
 pub fn list_new(mut m: Machine, n: u64) -> u64 {
@@ -485,7 +486,7 @@ fn show_imm(m: Machine, mut out: str, v: u64) {
     let s = (v >> 3) & 31
     let p = v >> 8
     if s == IMM_UNIT { out.push("()") } else if s == IMM_BOOL { out.push(if p == 1 { "true" } else { "false" }) } else if s == IMM_VAR0 { out.push(source_name(m.syms[m.ctors[p].tag.to_u64()])) } else if s == IMM_CTOR { out.push("<constructor ${source_name(m.syms[m.ctors[p].tag.to_u64()])}>") } else if s == IMM_FN {
-        let name = m.code[p + FN_NAME].to_u64()
+        let name = m.code[fun_of(m, p) + FN_NAME].to_u64()
         if name == NO_SYM { out.push("<closure>") } else { out.push("<fn ${source_name(m.syms[name])}>") }
     } else if s == IMM_BUILTIN { out.push("<fn ${builtin_name(p)}>") } else if s == IMM_EFFECT { out.push("<effect ${m.syms[m.effects[p].name]}>") } else if s == IMM_HANDLER { out.push("<impl ${m.syms[m.defs[p].name]}>") } else if s == IMM_OP { push_op(m, mut out, "op constructor", (p >> 17) & 0xFFFFFF, (p >> 1) & 0xFFFF, ">") } else { out.push("<internal immediate>") }
 }

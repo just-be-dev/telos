@@ -9,39 +9,16 @@
 /// A frame is `[below, fields...]` with its node in the header's `aux`.
 namespace rt
 
-// Frames. The comments list the fields from word 1.
-pub const F_BLOCK: u64 = 32     // [env, statement, target cell or 0]
-pub const F_TUPLE: u64 = 33     // gathered operands
-pub const F_IF: u64 = 34        // [env]
-pub const F_NEGATE: u64 = 35    // []
-pub const F_LEFT: u64 = 36      // [env]
-pub const F_RIGHT: u64 = 37     // [left]
-pub const F_OBJECT: u64 = 38    // [env]
-pub const F_OPERAND: u64 = 39   // [object, origin]
-pub const F_PLACE: u64 = 40     // [env, statement, cell, filled, values...]
-pub const F_PROPAGATE: u64 = 41 // []
-pub const F_FORWARD: u64 = 42   // [wrap]
-pub const F_ROW: u64 = 43       // [wrap]
-pub const F_CALLEE: u64 = 44    // [env, capture]
-pub const F_ARGS: u64 = 45      // gathered operands
-pub const F_RETURN: u64 = 46    // [mode]
-pub const F_CAPTURE: u64 = 47   // []
-pub const F_COMPLETE: u64 = 48  // []
-pub const F_INTERP: u64 = 49    // gathered operands
-pub const F_LOOP: u64 = 50      // [env, phase, a, b, c]
-pub const F_LEAVE: u64 = 51     // [is break]
-pub const F_MATCH: u64 = 52     // [env]
-pub const F_GUARD: u64 = 53     // [env, arm, value, scope]
-pub const F_RECORD: u64 = 54    // gathered operands
-pub const F_FIELD: u64 = 55     // []
-pub const F_COALESCE: u64 = 56  // [env]
-pub const F_ABSENT: u64 = 57    // []
-pub const F_FIT: u64 = 58       // []
+// The frames of compiled units (bytecode.blood): [pc, registers...], with the node field
+// holding a `MODE_*`. The kinds differ in the lowest bit only.
+/// A function: a completion boundary, so an expected error completes it with `Err(error)`.
+pub const F_FUN: u64 = 32
+/// A clause, a setup or the body of a `given`: an expected error passes it.
+pub const F_BODY: u64 = 33
+
+// The rest are the machine's own. The comments list the fields from word 1.
 // handlers.blood
-pub const F_MEMBER: u64 = 60    // []
-pub const F_WITH: u64 = 61      // [env]
-pub const F_SETUP: u64 = 62     // [caller env, def]
-pub const F_INITIAL: u64 = 63   // [caller env, def, env]
+pub const F_SETUP: u64 = 62     // [unit of the body, def]
 pub const F_REBIND: u64 = 64    // [ctx]
 pub const F_OWNER: u64 = 65     // [installation]
 pub const F_PROMPT: u64 = 66    // [installation, ctx, capture, prompt below, depth below]
@@ -67,36 +44,22 @@ pub const F_ACTOR_CALL: u64 = 83 // [capture]
 pub const F_WAIT: u64 = 84      // [the transforms of each alternative, innermost first...]
 pub const F_WAIT_MAP: u64 = 85  // [f]
 
-/// The words of a frame of gathered operands before its slots:
-/// `[env, a, b, filled, slots...]`.
-pub const G_SLOTS: u64 = 5
-
+// What a function does with an `error` value it returns.
+/// Its call is a capture position: the value is a value.
 pub const MODE_CAPTURE: u64 = 0
-pub const MODE_PROPAGATE: u64 = 8
-/// The eliminated caller would have caught the failure as an Err.
-pub const MODE_FORWARD: u64 = 16
-
-pub const PH_COND: u64 = 0
-pub const PH_ITEMS: u64 = 1
-pub const PH_START: u64 = 2
-pub const PH_NEXT: u64 = 3
-/// Phases from here on run the loop's body.
-pub const PH_BODY: u64 = 4
-pub const PH_ITER: u64 = 5    // [list, next index]
-pub const PH_COUNT: u64 = 6   // [next, bound, step]
-pub const PH_SCALARS: u64 = 7 // [text, next offset]
-pub const PH_STEP: u64 = 8    // [state]
+/// The value fails in the caller.
+pub const MODE_PROPAGATE: u64 = 1
+/// A tail call: the caller it replaced would have caught the failure as an `Err`.
+pub const MODE_FORWARD: u64 = 2
 
 // What the machine does next (`Control`).
-pub const M_EVAL: u64 = 0     // node, env, capture
+pub const M_RUN: u64 = 0      // the unit whose frame is on top
 pub const M_RETURN: u64 = 1   // val
 pub const M_FAIL: u64 = 2     // val
 pub const M_TRANSFER: u64 = 3 // t_kind, t_val, t_id
 pub const M_STOPPED: u64 = 4
 
 // Control transfers (`Transfer`).
-pub const TR_BREAK: u64 = 0
-pub const TR_CONTINUE: u64 = 1
 pub const TR_RETURN: u64 = 2
 pub const TR_EXIT: u64 = 3    // t_id
 pub const TR_DISCARD: u64 = 4
@@ -124,9 +87,6 @@ pub struct Machine {
     // Registers.
     pub mode: u64
     pub val: u64
-    pub node: u64
-    pub env: u64
-    pub capture: bool
     /// The top frame, or 0, and the number of frames.
     pub k: u64
     pub depth: u64
@@ -138,16 +98,26 @@ pub struct Machine {
     pub t_val: u64
     pub t_id: u64
     pub fuel: u64
-    /// The `mut` cell the value lent last was read from, or 0 (lists.blood).
-    pub origin: u64
+    /// How far the heap may be used once more before a collection, after making room.
+    pub grant: u64
+    /// The last edit token given (data.blood).
     pub tokens: u64
-    /// Tokens up to this one no longer allow an update in place.
-    pub token_floor: u64
     // The program.
     pub code: Vec<u32>
+    /// The compiled units (bytecode.blood).
+    pub bc: Vec<u64>
+    pub bc_node: Vec<u32>
+    pub units: Vec<u64>
+    /// The function record of each unit, or 0.
+    pub unit_fun: Vec<u32>
+    pub regions: Vec<Region>
+    pub labels: Vec<u64>
+    pub requests: Vec<RequestSite>
     pub consts: Vec<u64>
     pub globals: Vec<u64>
     pub ctors: Vec<Ctor>
+    /// By constructor: 1 if its values are `error` values.
+    pub ctor_err: Vec<u8>
     pub effects: Vec<EffectDef>
     pub defs: Vec<HandlerDef>
     pub syms: Vec<str>
@@ -161,7 +131,6 @@ pub struct Machine {
     pub sym_perform: u64
     // Scratch, empty between transitions.
     pub args: Vec<u64>
-    pub binds: Vec<(u64, u64)>
     pub work: Vec<u64>
     pub rec: Vec<(u64, u64)>
     // The rest of the heap.
@@ -201,11 +170,12 @@ pub struct Machine {
 pub fn Machine.new() -> Machine {
     let m = Machine {
         heap: Vec.filled(65536, 0), hp: 1, gc_at: 131072
-        mode: M_STOPPED, val: 0, node: 0, env: 0, capture: false, k: 0, depth: 0, ctx: 0, prompt: 0
-        t_kind: 0, t_val: 0, t_id: 0, fuel: 0, origin: 0, tokens: 0, token_floor: 0
-        code: [0, 0, 0], consts: [], globals: [], ctors: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
+        mode: M_STOPPED, val: 0, k: 0, depth: 0, ctx: 0, prompt: 0
+        t_kind: 0, t_val: 0, t_id: 0, fuel: 0, grant: 0, tokens: 0
+        code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], regions: [], labels: [], requests: []
+        consts: [], globals: [], ctors: [], ctor_err: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
         wild: 0, sym_row: 0, sym_source: 0, sym_state: 0, sym_wait: 0, sym_perform: 0
-        args: [], binds: [], work: [], rec: []
+        args: [], work: [], rec: []
         to: [], to_hp: 0, pinned: 1, strs: [], str_free: [], str_mark: [], str_pinned: 0, str_bytes: 0, str_at: 4194304
         bigs: [], big_free: [], big_mark: [], big_pinned: 0, scopes: 0, live_scopes: 0, collections: 0
         limits: Limits {}, boundaries: 0, pending: false, pend_effect: 0, pend_op: 0, pend_capture: false, pend_args: []
@@ -290,13 +260,6 @@ pub fn pop(mut m: Machine) {
 }
 
 // --- the control register ----------------------------------------------------------------------
-
-pub fn eval_next(mut m: Machine, node: u64, env: u64, capture: bool) {
-    m.mode = M_EVAL
-    m.node = node
-    m.env = env
-    m.capture = capture
-}
 
 /// Continue by delivering `v` to the top frame.
 pub fn give(mut m: Machine, v: u64) {

@@ -1,0 +1,222 @@
+/// What compiling needs to know of names before it starts: which names each lambda and each
+/// clause uses from outside itself, which `mut` bindings a closure can see (they live in
+/// boxes), and which are the root of a place statement (they have an edit token).
+///
+/// One walk per top-level body keeps the bindings in view on a stack. A lambda opens a
+/// `Reach`: a name found below its start comes from outside.
+namespace rt
+
+struct Reach {
+    /// The bindings below this index are outside.
+    base: u64
+    free: Vec<u64>
+}
+
+pub struct Names {
+    /// The bindings in view: the name, and the `let` statement of a `mut` one or 0.
+    view_: Vec<(u64, u64)>
+    open: Vec<Reach>
+    /// By unit: the outside names of each lambda.
+    pub lambdas: Map<u64, Vec<u64>>
+    pub boxed: Set<u64>
+    pub placed: Set<u64>
+}
+
+pub fn Names.new() -> Names { Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new() } }
+
+/// The name `s` is used: note it in every lambda it reaches out of.
+fn use_name(mut n: Names, s: u64, place: bool) {
+    let i = n.view_.len()
+    while i > 0 && n.view_[i - 1].0 != s { i -= 1 }
+    // A name bound nowhere is a global.
+    if i == 0 { return }
+    let let_ = n.view_[i - 1].1
+    if place && let_ != 0 { n.placed.insert(let_) }
+    let j = n.open.len()
+    while j > 0 && n.open[j - 1].base >= i {
+        j -= 1
+        if !n.open[j].free.contains(s) { n.open[j].free.push(s) }
+        if let_ != 0 { n.boxed.insert(let_) }
+    }
+}
+
+fn bind_name(mut n: Names, s: u64, let_: u64) { n.view_.push((s, let_)) }
+
+fn open_reach(mut n: Names) { n.open.push(Reach { base: n.view_.len(), free: [] }) }
+
+fn close_reach(mut n: Names) -> Vec<u64> {
+    let i = n.open.len() - 1
+    let base = n.open[i].base
+    let free = std.mem.take(mut n.open[i].free)
+    n.open.truncate(i)
+    n.view_.truncate(base)
+    free
+}
+
+/// The names pattern `p` binds, each once, in the order of the record.
+pub fn pattern_names(m: Machine, p: u64, mut out: Vec<u64>) {
+    let op = m.code[p]
+    let sub: u64 = 0
+    let n: u64 = 0
+    let step: u64 = 1
+    match op {
+        P_BIND => add_name(mut out, m.code[p + 1].to_u64())
+        P_ALIAS => {
+            add_name(mut out, m.code[p + 2].to_u64())
+            pattern_names(m, m.code[p + 1].to_u64(), mut out)
+        }
+        P_TUPLE | P_OR => {
+            n = m.code[p + 1].to_u64()
+            sub = p + 2
+        }
+        P_CTOR | P_TAG => {
+            n = m.code[p + 2].to_u64()
+            sub = p + 3
+        }
+        P_REQUEST => {
+            n = m.code[p + 3].to_u64()
+            sub = p + 4
+        }
+        P_RECORD => {
+            n = m.code[p + 1].to_u64()
+            sub = p + 4
+            step = 2
+            if m.code[p + 2].to_u64() != NO_SYM { add_name(mut out, m.code[p + 2].to_u64()) }
+        }
+        _ => {}
+    }
+    for i in 0..n { pattern_names(m, m.code[sub + i * step].to_u64(), mut out) }
+}
+
+fn add_name(mut out: Vec<u64>, s: u64) { if !out.contains(s) { out.push(s) } }
+
+fn bind_pattern(m: Machine, mut n: Names, p: u64) {
+    let names: Vec<u64> = []
+    pattern_names(m, p, mut names)
+    for s in names { bind_name(mut n, s, 0) }
+}
+
+/// Walk the function of unit `u`: a top-level one or a lambda.
+pub fn walk_function(m: Machine, mut n: Names, u: u64) {
+    let fun = fun_of(m, u)
+    open_reach(mut n)
+    for i in 0..m.code[fun].to_u64() { bind_name(mut n, m.code[fun + FN_PARAMS + i].to_u64(), 0) }
+    walk(m, mut n, m.code[fun + FN_BODY].to_u64())
+    let free = close_reach(mut n)
+    n.lambdas.insert(u, move free)
+}
+
+/// Walk the statements of block `id`; their bindings stay in view.
+pub fn walk_statements(m: Machine, mut n: Names, id: u64) {
+    for i in 0..m.code[id + 3].to_u64() {
+        let s = m.code[id + 4 + i].to_u64()
+        let op = m.code[s]
+        let e = m.code[s + 3].to_u64()
+        match op {
+            S_ASSIGN => {
+                use_name(mut n, m.code[s + 4].to_u64(), false)
+                walk(m, mut n, e)
+            }
+            S_PLACE => {
+                use_name(mut n, m.code[s + 4].to_u64(), true)
+                for j in 0..place_operands(m, s) { walk(m, mut n, place_operand(m, s, j)) }
+            }
+            _ => walk(m, mut n, e)
+        }
+        if op == S_LET && m.code[s + 4].to_u64() != NO_SYM {
+            bind_name(mut n, m.code[s + 4].to_u64(), if m.code[s + 5] == 1 { s } else { 0 })
+        }
+        if op == S_PATTERN { bind_pattern(m, mut n, m.code[s + 4].to_u64()) }
+    }
+}
+
+pub fn walk(m: Machine, mut n: Names, id: u64) {
+    if id == 0 { return }
+    let a = id + 3
+    match m.code[id] {
+        N_VAR => use_name(mut n, m.code[a].to_u64(), false)
+        N_CONST | N_CONTINUE | N_EVIDENCE | N_INCOMING | N_INSTALLED => {}
+        N_TUPLE | N_LIST => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 1 + i].to_u64()) }
+        N_BLOCK => {
+            let mark = n.view_.len()
+            walk_statements(m, mut n, id)
+            n.view_.truncate(mark)
+        }
+        N_LAMBDA => walk_function(m, mut n, m.code[a].to_u64())
+        N_IF => for i in 0..3 { walk(m, mut n, m.code[a + i].to_u64()) }
+        N_BINARY => for i in 1..3 { walk(m, mut n, m.code[a + i].to_u64()) }
+        N_FORWARD | N_ROW => {
+            use_name(mut n, m.sym_row, false)
+            walk(m, mut n, m.code[a].to_u64())
+        }
+        N_CALL => {
+            walk(m, mut n, m.code[a].to_u64())
+            for i in 0..m.code[a + 1].to_u64() { walk(m, mut n, m.code[a + 3 + i].to_u64()) }
+        }
+        N_MATCH => {
+            walk(m, mut n, m.code[a].to_u64())
+            for i in 0..m.code[a + 1].to_u64() {
+                let mark = n.view_.len()
+                bind_pattern(m, mut n, m.code[a + 2 + 3 * i].to_u64())
+                walk(m, mut n, m.code[a + 3 + 3 * i].to_u64())
+                walk(m, mut n, m.code[a + 4 + 3 * i].to_u64())
+                n.view_.truncate(mark)
+            }
+        }
+        N_FIT => walk(m, mut n, m.code[a + 1].to_u64())
+        N_RECORD => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 2 + 2 * i].to_u64()) }
+        N_COALESCE | N_INDEX => for i in 0..2 { walk(m, mut n, m.code[a + i].to_u64()) }
+        N_INTERP => for i in 0..m.code[a].to_u64() { if m.code[a + 2 + 2 * i] == 1 { walk(m, mut n, m.code[a + 3 + 2 * i].to_u64()) } }
+        N_LOOP => {
+            let mark = n.view_.len()
+            walk(m, mut n, m.code[a + 2].to_u64())
+            if m.code[a + 4] != 0 {
+                bind_name(mut n, m.sym_source, 0)
+                walk(m, mut n, m.code[a + 4].to_u64())
+                bind_name(mut n, m.sym_state, 0)
+                walk(m, mut n, m.code[a + 5].to_u64())
+            }
+            if m.code[a + 3] != 0 { bind_pattern(m, mut n, m.code[a + 3].to_u64()) }
+            walk(m, mut n, m.code[a].to_u64())
+            n.view_.truncate(mark)
+        }
+        N_WITH => {
+            walk(m, mut n, m.code[a + 1].to_u64())
+            let mark = n.view_.len()
+            if m.code[a + 2].to_u64() != NO_SYM { bind_name(mut n, m.code[a + 2].to_u64(), 0) }
+            walk(m, mut n, m.code[a].to_u64())
+            n.view_.truncate(mark)
+        }
+        // One operand: the rest of the unary nodes.
+        _ => walk(m, mut n, m.code[a].to_u64())
+    }
+}
+
+/// Walk a clause of a handler whose setup is in view; the setup names it uses.
+pub fn walk_clause(m: Machine, mut n: Names, patterns: Vec<u64>, resume: u64, body: u64) -> Vec<u64> {
+    open_reach(mut n)
+    for p in patterns { if p != 0 { bind_pattern(m, mut n, p) } }
+    if resume != NO_SYM { bind_name(mut n, resume, 0) }
+    walk(m, mut n, body)
+    close_reach(mut n)
+}
+
+/// Whether evaluating `id` may assign to a binding of the running function.
+pub fn may_assign(m: Machine, id: u64) -> bool {
+    if id == 0 { return false }
+    let a = id + 3
+    match m.code[id] {
+        N_VAR | N_CONST | N_LAMBDA | N_EVIDENCE | N_INCOMING | N_INSTALLED => false
+        N_NEGATE | N_FIELD | N_OPT_FIELD | N_MEMBER | N_PROPAGATE | N_FORWARD | N_ROW | N_COMPLETE | N_ABSENT => may_assign(m, m.code[a].to_u64())
+        N_FIT => may_assign(m, m.code[a + 1].to_u64())
+        N_BINARY => may_assign(m, m.code[a + 1].to_u64()) || may_assign(m, m.code[a + 2].to_u64())
+        N_INDEX | N_COALESCE => may_assign(m, m.code[a].to_u64()) || may_assign(m, m.code[a + 1].to_u64())
+        N_CALL => {
+            if may_assign(m, m.code[a].to_u64()) { return true }
+            for i in 0..m.code[a + 1].to_u64() { if may_assign(m, m.code[a + 3 + i].to_u64()) { return true } }
+            false
+        }
+        // Everything else can hold a block.
+        _ => true
+    }
+}

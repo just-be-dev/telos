@@ -1,0 +1,200 @@
+/// Register code: what a program's bodies are compiled to (compile.blood) and the engine
+/// runs (fast.blood, step.blood).
+///
+/// An instruction is one word, `op | a << 8 | b << 24 | c << 40`: `a` and `b` are 16 bits and
+/// `c` 24. A register is a word of the running frame, named by its index. `Machine.bc_node`
+/// holds the node each instruction was compiled from, for the spans of defects.
+///
+/// Where an instruction may park its frame for a value, that value goes to register `a`: the
+/// saved `pc` is the next instruction's, so the delivery finds `a` just before it.
+///
+/// A `unit` is one compiled body: a function, a lambda, the setup of an implementation, its
+/// clauses for one operation, its completion clause, or the body of a `given`. It has two words in
+/// `Machine.units`: `entry pc << 32 | registers` and `parameters << 32 | captured values`.
+namespace rt
+
+// Moves. `R(x)` is register `x`.
+pub const I_CONST: u64 = 1    // a = consts[c]
+pub const I_INT: u64 = 2      // a = the signed 40 bits of b and c
+pub const I_MOVE: u64 = 3     // a = R(b)
+pub const I_MOVE_OUT: u64 = 4 // a = R(b); R(b + 1), its edit token, is cleared
+pub const I_BOX: u64 = 5      // a = a new box holding R(b)
+pub const I_UNBOX: u64 = 6    // a = the value in box R(b); its edit token is cleared
+pub const I_UNBOX_LENT: u64 = 7 // a = the value in box R(b), which is only read
+pub const I_SET_BOX: u64 = 8  // box R(a) holds R(b)
+/// `c` is `register | token << 16` of the enclosing frame R(b); `token`: its edit token,
+/// the next register, is cleared.
+pub const I_OUTER: u64 = 9
+pub const I_SET_OUTER: u64 = 10 // that register = R(a)
+pub const I_CHECK: u64 = 11   // fail with R(a) if it is an `error` value; b: NO_CAP or the callee
+pub const I_FAIL: u64 = 12    // fail with R(a)
+/// The value R(a) read out of a lent list or record may keep a part of it: clear the edit
+/// token in register b (c = 0), in box R(b) (c = 1), or at `c >> 2` in frame R(b) (c & 3 = 2).
+pub const I_KEEP: u64 = 13
+pub const I_MOVE_CHECKED: u64 = 14 // a = R(b), or fail with it if it is an `error` value
+
+// Arithmetic: a = R(b) op R(c), and the same with the signed immediate c.
+pub const I_ADD: u64 = 16
+pub const I_SUB: u64 = 17
+pub const I_MUL: u64 = 18
+pub const I_DIV: u64 = 19
+pub const I_REM: u64 = 20
+pub const I_ADD_I: u64 = 21
+pub const I_SUB_I: u64 = 22
+pub const I_MUL_I: u64 = 23
+pub const I_DIV_I: u64 = 24
+pub const I_REM_I: u64 = 25
+pub const I_LT: u64 = 26
+pub const I_LE: u64 = 27
+pub const I_GT: u64 = 28
+pub const I_GE: u64 = 29
+pub const I_EQ: u64 = 30
+pub const I_NE: u64 = 31
+pub const I_BINARY: u64 = 32  // any other operator, that of the node
+pub const I_NEGATE: u64 = 33  // a = -R(b)
+/// a = R(b), which must fit the fixed-width type of the node (§2.3.9): c is its bits, and 128
+/// more if it is signed.
+pub const I_FIT: u64 = 34
+pub const I_FIXED: u64 = 35   // a = the integer function c, a `B_FIXED`, of the registers from b
+
+// Jumps to c. The comparisons take R(a) and R(b), or R(a) and the signed immediate b.
+pub const I_JUMP: u64 = 40
+pub const I_IF: u64 = 41      // if R(a) is true
+pub const I_UNLESS: u64 = 42  // if R(a) is false
+pub const I_IF_LT: u64 = 43
+pub const I_IF_LE: u64 = 44
+pub const I_IF_GT: u64 = 45
+pub const I_IF_GE: u64 = 46
+pub const I_IF_EQ: u64 = 47
+pub const I_IF_NE: u64 = 48
+pub const I_IF_LT_I: u64 = 49
+pub const I_IF_LE_I: u64 = 50
+pub const I_IF_GT_I: u64 = 51
+pub const I_IF_GE_I: u64 = 52
+pub const I_IF_EQ_I: u64 = 53
+pub const I_IF_NE_I: u64 = 54
+pub const I_BOOL: u64 = 55    // R(a), the right operand of `&&` or `||`, must be a Bool
+/// `value ?? fallback`: jump with the payload of `Some` in a, or go on.
+pub const I_COALESCE: u64 = 56 // a, R(b)
+/// The next item of the `for` whose state is in a, a + 1 and a + 2 into b, or jump.
+pub const I_NEXT: u64 = 57
+/// The answer R(a) of `Iterate.Next`: the item into b and the state into b + 1, or jump.
+pub const I_STEPPED: u64 = 58
+const I_LAST_JUMP: u64 = 58
+
+// Values. `b` is the first of a run of registers.
+pub const I_TUPLE: u64 = 64   // a = the tuple of c registers from b
+pub const I_LIST: u64 = 65    // a = the list of c registers from b
+pub const I_WRAP: u64 = 66    // a = constructor c of one field R(b), not an `error`'s nor Err
+pub const I_CONSTRUCT: u64 = 67 // a = constructor c of the registers from b
+pub const I_CLOSURE: u64 = 68 // a = a closure of unit c over the registers from b
+pub const I_RECORD: u64 = 69  // a = the node's record of the registers from b
+pub const I_TEXT: u64 = 70    // a = the node's string, its expressions in the registers from b
+pub const I_FIELD: u64 = 71   // a = field c of R(b)
+pub const I_OPT_FIELD: u64 = 72 // a = `R(b)?.name`, the node's
+pub const I_INDEX: u64 = 73   // a = R(b)[R(c)]
+pub const I_LENGTH: u64 = 74  // a = List.length(R(b))
+pub const I_GET: u64 = 75     // a = List.get(R(b), R(c))
+pub const I_ITEMS: u64 = 76   // a = a list of c items to be set
+pub const I_SET_ITEM: u64 = 77 // item c of the new list R(a) is R(b)
+pub const I_PARTIAL: u64 = 78 // a = the node's partial call: the callee R(b), then its arguments
+/// Commit the node's place statement: index operands and value from b. `c & 3`: the root is
+/// register a (0), in box R(a) (1), or register `c >> 2` of frame R(a) (2).
+pub const I_PLACE: u64 = 79
+pub const I_COMPLETE: u64 = 80 // a = R(b) wrapped as the completion `wrap | reply << 3` in c
+pub const I_ROW: u64 = 81     // a = R(b) wrapped by the row evidence R(c)
+pub const I_FORWARD: u64 = 82 // a = `R(b)*` under the row evidence R(c), or return from the function
+pub const I_UNWRAP: u64 = 83  // a = `R(b)!`
+pub const I_ABSENT: u64 = 84  // a = `R(b)?`, or return from the function
+pub const I_FOR: u64 = 85     // a, a + 1, a + 2 = the state of a `for` over R(b)
+
+// Calls. Arguments are in the registers from b; a value of the callee's goes to a.
+pub const I_CALL: u64 = 96    // unit c
+pub const I_CALL_CAPTURE: u64 = 97 // the same, where an `error` value is a value
+pub const I_TAIL: u64 = 98    // unit c in place of the running frame
+/// The callee R(b), its c arguments from b + 1. A tail call that cannot replace the frame puts
+/// its value in a and goes on.
+pub const I_CALL_VALUE: u64 = 99
+pub const I_CALL_VALUE_CAPTURE: u64 = 100
+pub const I_TAIL_VALUE: u64 = 101
+pub const I_RETURN: u64 = 102 // R(a), known to be no `error` value
+pub const I_RETURN_CHECKED: u64 = 103
+pub const I_PERFORM: u64 = 104 // the request `requests[c]`
+pub const I_MEMBER: u64 = 105 // a = the node's member of R(b)
+pub const I_WITH: u64 = 106   // a = unit c with the implementation R(b) installed
+/// Leave b enclosing `given` bodies: to label c's code, or (NO_LABEL) returning R(a).
+pub const I_LEAVE: u64 = 107
+pub const I_INSTALLED: u64 = 108 // setup finished: R(a) holds what its clauses use, R(b) the state if c
+pub const I_INCOMING: u64 = 109
+pub const I_EVIDENCE: u64 = 110
+pub const I_CLAUSE: u64 = 111 // clause c matched
+/// The matched clause names its continuation: a = the resumption, or (c = 1, `_`) discard it.
+pub const I_RESUMPTION: u64 = 112
+
+// Pattern tests: skip the next instruction, a jump, if R(a) matches.
+pub const I_IS_CTOR: u64 = 120 // constructor c
+pub const I_IS_TUPLE: u64 = 121 // a tuple of c
+pub const I_IS_INT: u64 = 122  // the signed 40 bits of b and c
+pub const I_IS_CONST: u64 = 123 // equal to consts[c]
+pub const I_IS_SHAPE: u64 = 124 // what pattern record c says itself (match_shape)
+pub const I_PART: u64 = 125   // a = word c of the object R(b)
+pub const I_REST: u64 = 126   // a = the fields of record R(b) which pattern record c does not name
+
+// Defects.
+pub const I_NO_MATCH: u64 = 130 // no pattern of the node takes R(a)
+pub const I_NO_CLAUSE: u64 = 131
+pub const I_NO_COMPLETION: u64 = 132 // the completion clause does not take R(a)
+pub const I_UNKNOWN: u64 = 133 // name c is unknown; b = 1: as a variable to assign
+pub const I_IMMUTABLE: u64 = 134 // assignment to the immutable c
+pub const I_NO_ROW: u64 = 135
+
+/// A capture position that is none, or always one; other values name the callee's register.
+pub const NO_CAP: u64 = 0xFFFF
+pub const CAP: u64 = 0xFFFE
+pub const NO_LABEL: u64 = 0xFF_FFFF
+
+@inline(always) pub fn ins_op(w: u64) -> u64 { w & 255 }
+@inline(always) pub fn ins_a(w: u64) -> u64 { (w >> 8) & 0xFFFF }
+@inline(always) pub fn ins_b(w: u64) -> u64 { (w >> 24) & 0xFFFF }
+@inline(always) pub fn ins_c(w: u64) -> u64 { w >> 40 }
+/// The operands b and c as signed numbers, and both as one, as small `Int` words.
+@inline(always) pub fn imm_b(w: u64) -> u64 { ((w.to_i64() << 24) >> 48 << 3).to_u64() }
+@inline(always) pub fn imm_c(w: u64) -> u64 { (w.to_i64() >> 40 << 3).to_u64() }
+@inline(always) pub fn imm_bc(w: u64) -> u64 { (w.to_i64() >> 24 << 3).to_u64() }
+
+pub fn ins(op: u64, a: u64, b: u64, c: u64) -> u64 { op | (a << 8) | ((b & 0xFFFF) << 24) | ((c & 0xFF_FFFF) << 40) }
+
+pub fn is_jump(op: u64) -> bool { op >= I_JUMP && op <= I_LAST_JUMP && op != I_BOOL }
+
+/// A `(...)` block: an expected error raised by the instructions `start..end` gives
+/// `Err(error)` in register `dst` and goes on at `end`.
+@derive(Copy)
+pub struct Region {
+    pub start: u64
+    pub end: u64
+    pub dst: u64
+}
+
+/// An operation performed where the program names its effect.
+@derive(Copy)
+pub struct RequestSite {
+    pub effect: u64
+    pub op: u64
+    pub args: u64
+    /// Performed in a capture position.
+    pub capture: bool
+}
+
+pub fn unit_entry(m: Machine, u: u64) -> u64 { m.units[2 * u] >> 32 }
+pub fn unit_regs(m: Machine, u: u64) -> u64 { m.units[2 * u] & 0xFFFF_FFFF }
+
+/// A fresh unit for the code record `fun` (0: none), compiled later.
+pub fn new_unit(mut m: Machine, fun: u64) -> u64 {
+    m.units.push(0)
+    m.units.push(0)
+    m.unit_fun.push(fun.to_u32())
+    m.unit_fun.len() - 1
+}
+
+/// The code record of function unit `u`.
+pub fn fun_of(m: Machine, u: u64) -> u64 { m.unit_fun[u].to_u64() }

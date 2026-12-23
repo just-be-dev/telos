@@ -1,12 +1,11 @@
-/// Operators, lists, records, places and loops (port of `binary` and the loop half of
-/// machine.rs, and of data.rs, lists.rs and views.rs).
+/// Operators, lists, records, places and loops (port of data.rs, lists.rs and views.rs).
 ///
 /// Edit tokens. The Rust updates `xs[i] = v` in place when the binding holds the only
 /// reference to the list (`Rc::make_mut`). A traced heap cannot count references, so a list
-/// or record made by a place assignment is stamped with a token its `mut` cell also holds,
-/// and a later assignment through that cell updates it in place. Reading the cell's value
-/// in any way that could keep it (`read_var` without `lend`) clears the cell's token, and
-/// the next assignment copies the path once, under a new token.
+/// or record made by a place statement is stamped with a token its `mut` binding also holds,
+/// and a later place statement through that binding updates it in place. Reading the binding
+/// in any way that could keep the value (compile.blood, `load` and `keep`) clears its token,
+/// and the next place statement copies the path once, under a new token.
 namespace rt
 
 /// An operator once both operands are known (`&&` and `||`: the right one).
@@ -80,45 +79,11 @@ fn checked_position(mut m: Machine, list: u64, index: u64, open: core.Span) -> u
     p
 }
 
-fn list_read(mut m: Machine, list: u64, index: u64, origin: u64, node: u64) -> u64 fails { Trap } {
+fn list_read(mut m: Machine, list: u64, index: u64, node: u64) -> u64 fails { Trap } {
     let open = core.Span { start: m.code[node + 1], end: m.code[node + 2] }
     if !is_obj(m, list, O_LIST) { fail trap_at(mut m, "type-mismatch", "Cannot index ${show_value(m, list)}; only a List is indexable", open) }
     let p = checked_position(mut m, list, index, open)?
-    let v = list_item(m, list, p)
-    if origin != 0 && is_container(m, v) { m.heap[(origin >> 3) + 3] = 0 }
-    v
-}
-
-fn eval_index(mut m: Machine, node: u64, env: u64) fails { Trap } {
-    let v = quick(mut m, node, env, false, QUICK_DEPTH)
-    if v != NOPE { return give(mut m, v) }
-    let object = m.code[node + 3].to_u64()
-    let o = lend(mut m, object, env, QUICK_DEPTH)
-    if o == NOPE {
-        push1(mut m, F_OBJECT, node, env)
-        eval_next(mut m, object, env, false)
-        return
-    }
-    let origin = m.origin
-    if origin != 0 && m.code[node + 5] == 0 {
-        // The index may assign to the binding: the list is no longer only lent.
-        m.heap[(origin >> 3) + 3] = 0
-        origin = 0
-    }
-    index_object(mut m, node, env, o, origin)?
-}
-
-/// The object of index read `node` is `o`: evaluate the index.
-fn index_object(mut m: Machine, node: u64, env: u64, o: u64, origin: u64) fails { Trap } {
-    let index = m.code[node + 4].to_u64()
-    let i = quick(mut m, index, env, false, QUICK_DEPTH)
-    if i == NOPE {
-        push2(mut m, F_OPERAND, node, o, origin)
-        eval_next(mut m, index, env, false)
-        return
-    }
-    let v = list_read(mut m, o, i, origin, node)?
-    give(mut m, v)
+    list_item(m, list, p)
 }
 
 /// `List.filled(count, value)`.
@@ -140,7 +105,7 @@ fn list_filled(mut m: Machine, site: u64) fails { Trap } {
 // --- records and absence ------------------------------------------------------------------------------------
 
 /// The record of the entry values in `m.args`.
-fn build_record(mut m: Machine, node: u64) fails { Trap } {
+fn build_record(mut m: Machine, node: u64) -> u64 fails { Trap } {
     let base = m.rec.len()
     for i in 0..m.args.len() {
         let s = m.code[node + 4 + 2 * i].to_u64()
@@ -153,8 +118,7 @@ fn build_record(mut m: Machine, node: u64) fails { Trap } {
             for j in 0..record_len(m, v) { m.rec.push((record_name(m, v, j), record_value(m, v, j))) }
         }
     }
-    let r = record_new(mut m, base)
-    give(mut m, r)
+    record_new(mut m, base)
 }
 
 fn is_option(m: Machine, v: u64) -> bool {
@@ -166,20 +130,19 @@ fn option_expected(mut m: Machine, what: str, v: u64, node: u64) -> Trap {
     trap(mut m, "type-mismatch", "$what expects an option, got ${show_value(m, v)}", node)
 }
 
-/// The object of `object.name` or `object?.name` is `v`.
-fn field_read(mut m: Machine, node: u64, v: u64) fails { Trap } {
+/// `v.name` into the register at `to`, or the operation `name` of the handler value `v`.
+fn field_read(mut m: Machine, node: u64, v: u64, to: u64) fails { Trap } {
     let name = m.code[node + 4].to_u64()
-    if m.code[node] == N_FIELD {
-        if is_handler(m, v) { return select_member(mut m, v, name, false, node)? }
-        let x = record_get(mut m, v, name, node)?
-        return give(mut m, x)
-    }
+    if is_handler(m, v) { return select_member(mut m, v, name, false, node)? }
+    m.heap[to] = record_get(mut m, v, name, node)?
+}
+
+/// `v?.name`.
+fn optional_field(mut m: Machine, node: u64, v: u64) -> u64 fails { Trap } {
     if !is_option(m, v) { fail option_expected(mut m, "?.", v, node) }
-    if v == NONE { return give(mut m, NONE) }
-    let x = record_get(mut m, at(m, v, 0), name, node)?
-    if is_option(m, x) { return give(mut m, x) }
-    let s = some_value(mut m, x)
-    give(mut m, s)
+    if v == NONE { return NONE }
+    let x = record_get(mut m, at(m, v, 0), m.code[node + 4].to_u64(), node)?
+    if is_option(m, x) { x } else { some_value(mut m, x) }
 }
 
 fn record_get(mut m: Machine, r: u64, name: u64, node: u64) -> u64 fails { Trap } {
@@ -189,12 +152,31 @@ fn record_get(mut m: Machine, r: u64, name: u64, node: u64) -> u64 fails { Trap 
     record_value(m, r, i)
 }
 
+fn place_operands(m: Machine, s: u64) -> u64 {
+    let n: u64 = 1
+    for j in 0..m.code[s + 5].to_u64() { n += m.code[s + 6 + 4 * j].to_u64() }
+    n
+}
+
+/// The index operands of place statement `s` in order, then its value.
+fn place_operand(m: Machine, s: u64, i: u64) -> u64 {
+    let n = m.code[s + 5].to_u64()
+    let left = i
+    for j in 0..n {
+        if m.code[s + 6 + 4 * j] == 1 {
+            if left == 0 { return m.code[s + 7 + 4 * j].to_u64() }
+            left -= 1
+        }
+    }
+    m.code[s + 3].to_u64()
+}
+
 /// The commit of a place `root s1 ... sn = value` (§5.3, §5.3.1): `m.args` holds the index
-/// operands in order, then the value. Every selector is checked before anything is stored.
-fn commit_place(mut m: Machine, s: u64, cell: u64) fails { Trap } {
+/// operands in order, then the value; the root is the heap word `root` and its edit token
+/// the word `token_at`. Every selector is checked before anything is stored.
+fn commit_place(mut m: Machine, s: u64, root: u64, token_at: u64) fails { Trap } {
     let steps = m.code[s + 5].to_u64()
-    let root = m.heap[(cell >> 3) + 1]
-    let cur = root
+    let cur = m.heap[root]
     let next: u64 = 0
     m.work.clear()
     for j in 0..steps {
@@ -214,14 +196,14 @@ fn commit_place(mut m: Machine, s: u64, cell: u64) fails { Trap } {
         }
     }
     let v = m.args[next]
-    let token = m.heap[(cell >> 3) + 3]
-    if token <= m.token_floor {
+    let token = m.heap[token_at]
+    if token == 0 {
         m.tokens += 1
         token = raw(m.tokens)
-        m.heap[(cell >> 3) + 3] = token
+        m.heap[token_at] = token
     }
     // `slot` is the word holding the container of step `j`.
-    let slot = (cell >> 3) + 1
+    let slot = root
     for j in 0..steps {
         let c = m.heap[slot]
         if m.heap[(c >> 3) + 1] != token {
@@ -247,79 +229,21 @@ fn copy_container(mut m: Machine, c: u64, token: u64) -> u64 {
 
 // --- loops ----------------------------------------------------------------------------------------------------
 
-fn set_phase(mut m: Machine, f: u64, phase: u64, a: u64, b: u64, c: u64) {
-    let i = (f >> 3) + 3
-    m.heap[i] = raw(phase)
-    m.heap[i + 1] = a
-    m.heap[i + 2] = b
-    m.heap[i + 3] = c
-}
-
-/// The loop frame `f`, on top of the stack, gets `v`. It stays there and changes phase.
-fn resume_loop(mut m: Machine, f: u64, node: u64, v: u64) fails { Trap } {
-    let i = f >> 3
-    let env = m.heap[i + 2]
-    let kind = m.code[node + 4].to_u64()
-    let body = m.code[node + 3].to_u64()
-    if kind == LOOP_LOOP { return eval_next(mut m, body, env, false) }
-    let phase = m.heap[i + 3] >> 3
-    if kind == LOOP_WHILE {
-        let cond = m.code[node + 5].to_u64()
-        let c = v
-        if phase == PH_BODY {
-            c = quick(mut m, cond, env, false, QUICK_DEPTH)
-            if c == NOPE {
-                m.heap[i + 3] = raw(PH_COND)
-                return eval_next(mut m, cond, env, false)
-            }
-        }
-        if c == TRUE {
-            m.heap[i + 3] = raw(PH_BODY)
-            return eval_next(mut m, body, env, false)
-        }
-        if c == FALSE {
-            pop(mut m)
-            return give(mut m, UNIT)
-        }
-        pop(mut m)
-        fail trap(mut m, "type-mismatch", "while condition must be a Bool, got ${show_value(m, c)}", node)
-    }
-    let a = m.heap[i + 4]
-    let b = m.heap[i + 5]
-    let c = m.heap[i + 6]
-    match phase {
-        PH_ITER => iterate(mut m, f, node, env, a, b >> 3)?
-        PH_COUNT => count(mut m, f, node, env, a, b, c)?
-        PH_SCALARS => scalars(mut m, f, node, env, a, b >> 3)?
-        PH_STEP => advance(mut m, f, node, env, a)
-        PH_START => advance(mut m, f, node, env, v)
-        PH_NEXT => stepped(mut m, f, node, env, v)?
-        _ => {
-            let start = m.code[node + 7].to_u64()
-            if start != 0 {
-                let scope = bind(mut m, env, m.sym_source, v, true)
-                m.heap[i + 2] = scope
-                m.heap[i + 3] = raw(PH_START)
-                return eval_next(mut m, start, scope, false)
-            }
-            start_for(mut m, f, node, env, v)?
-        }
-    }
-}
-
-/// The items of `for` loop `node` are known: traverse a list, a range or a view.
-fn start_for(mut m: Machine, f: u64, node: u64, env: u64, v: u64) fails { Trap } {
+/// The state of a `for` over `v` into the three registers at `to` (I_NEXT): for a list, it, the
+/// position of the next item and `()`; for integers the next, the last and the step; for the
+/// scalar values of a string, it, the byte offset of the next and `true`.
+fn start_for(mut m: Machine, v: u64, to: u64, node: u64) fails { Trap } {
     if v & 7 == TAG_PTR {
         let k = kind_of(m, v)
-        if k == O_LIST { return iterate(mut m, f, node, env, v, 0)? }
-        if k == O_RANGE { return count(mut m, f, node, env, at(m, v, 0), at(m, v, 1), raw(1))? }
-        if k == O_STEPPED { return count(mut m, f, node, env, at(m, v, 0), at(m, v, 1), at(m, v, 2))? }
-        if k == O_SCALARS { return scalars(mut m, f, node, env, at(m, v, 0), 0)? }
+        if k == O_LIST { return set_state(mut m, to, v, 0, UNIT) }
+        if k == O_RANGE { return set_state(mut m, to, at(m, v, 0), at(m, v, 1), raw(1)) }
+        if k == O_STEPPED { return set_state(mut m, to, at(m, v, 0), at(m, v, 1), at(m, v, 2)) }
+        if k == O_SCALARS { return set_state(mut m, to, at(m, v, 0), 0, TRUE) }
         if k == O_VARIANT && m.syms[m.ctors[aux_of(m, v)].tag.to_u64()] == "#reversed" {
             let source = at(m, v, 0)
             if !is_descending(m, source) { fail internal(mut m, "a reversed view of an unknown source") }
             let d = descending(mut m, source)
-            return count(mut m, f, node, env, d.start, d.bound, d.step)?
+            return set_state(mut m, to, d.start, d.bound, d.step)
         }
     }
     let text = show_value(m, v)
@@ -329,33 +253,33 @@ fn start_for(mut m: Machine, f: u64, node: u64, env: u64, v: u64) fails { Trap }
     fail trap(mut m, "type-mismatch", "for expects a List, a Range, a Range.by or reversed view, or String.scalars(text), got $text", node)
 }
 
-fn end_loop(mut m: Machine) {
-    pop(mut m)
-    give(mut m, UNIT)
+fn set_state(mut m: Machine, to: u64, a: u64, b: u64, c: u64) {
+    m.heap[to] = a
+    m.heap[to + 1] = b
+    m.heap[to + 2] = c
 }
 
-fn iterate(mut m: Machine, f: u64, node: u64, env: u64, list: u64, next: u64) fails { Trap } {
-    if next >= list_len(m, list) { return end_loop(mut m) }
-    set_phase(mut m, f, PH_ITER, list, raw(next + 1), 0)
-    for_body(mut m, node, env, list_item(m, list, next))?
-}
-
-/// Counts without building the items; `Int`s are exact, so stepping cannot wrap.
-fn count(mut m: Machine, f: u64, node: u64, env: u64, next: u64, bound: u64, step: u64) fails { Trap } {
-    let past = if int_is_negative(m, step) { int_lt(m, next, bound) } else { int_lt(m, bound, next) }
-    if past { return end_loop(mut m) }
-    let after = int_add(mut m, next, step)
-    set_phase(mut m, f, PH_COUNT, after, bound, step)
-    for_body(mut m, node, env, next)?
+/// The next integer of the state at `a` into register `item`; `true` at the end. `Int`s are
+/// exact, so stepping cannot wrap.
+fn next_count(mut m: Machine, a: u64, item: u64) -> bool {
+    let next = m.heap[a]
+    let bound = m.heap[a + 1]
+    let step = m.heap[a + 2]
+    if if int_is_negative(m, step) { int_lt(m, next, bound) } else { int_lt(m, bound, next) } { return true }
+    m.heap[item] = next
+    m.heap[a] = int_add(mut m, next, step)
+    false
 }
 
 /// Each item is a `String` of one Unicode scalar value.
-fn scalars(mut m: Machine, f: u64, node: u64, env: u64, text: u64, next: u64) fails { Trap } {
+fn next_scalar(mut m: Machine, a: u64, item: u64) -> bool {
+    let text = m.heap[a]
+    let next = m.heap[a + 1] >> 3
     let end = scalar_end(m, text, next)
-    if end == 0 { return end_loop(mut m) }
-    let item = substring(mut m, text, next, end)
-    set_phase(mut m, f, PH_SCALARS, text, raw(end), 0)
-    for_body(mut m, node, env, item)?
+    if end == 0 { return true }
+    m.heap[item] = substring(mut m, text, next, end)
+    m.heap[a + 1] = raw(end)
+    false
 }
 
 /// Where the scalar value at byte `from` of string `text` ends; 0 at the end of the text or
@@ -372,41 +296,19 @@ fn substring(mut m: Machine, text: u64, from: u64, to: u64) -> u64 {
     str_new(mut m, move part)
 }
 
-/// Start the body of `for` loop `node` with its binder bound to `item`.
-fn for_body(mut m: Machine, node: u64, env: u64, item: u64) fails { Trap } {
-    let p = m.code[node + 6].to_u64()
-    let body = m.code[node + 3].to_u64()
-    let op = m.code[p]
-    if op == P_WILD { return eval_next(mut m, body, env, false) }
-    if op == P_BIND {
-        let e = bind(mut m, env, m.code[p + 1].to_u64(), item, true)
-        return run_block(mut m, body, 0, e)?
-    }
-    if !match_pattern(mut m, p, item) {
-        fail trap(mut m, "non-exhaustive", "Defect: the for pattern does not match ${show_value(m, item)}", node)
-    }
-    let e = bind_scope(mut m, env)
-    run_block(mut m, body, 0, e)?
-}
-
-/// Request the next item of a `for` over evidence with `state`; `env` binds the source.
-fn advance(mut m: Machine, f: u64, node: u64, env: u64, state: u64) {
-    let scope = bind(mut m, env, m.sym_state, state, true)
-    set_phase(mut m, f, PH_NEXT, 0, 0, 0)
-    eval_next(mut m, m.code[node + 8].to_u64(), scope, false)
-}
-
-/// The answer of a `Next` request: `None` completes the loop, `Some((item, state))` runs it.
-fn stepped(mut m: Machine, f: u64, node: u64, env: u64, answer: u64) fails { Trap } {
+/// The answer of a `Next` request: `false` for `None`, else `Some((item, state))` into the two
+/// registers at `to`.
+fn stepped(mut m: Machine, answer: u64, to: u64, node: u64) -> bool fails { Trap } {
     let c = ctor_of(m, answer)
     if c != NO_CTOR {
         let tag = m.ctors[c].tag
-        if tag == m.ctors[C_NONE].tag { return end_loop(mut m) }
+        if tag == m.ctors[C_NONE].tag { return false }
         if tag == m.ctors[C_SOME].tag && field_count(m, answer) > 0 {
             let p = at(m, answer, 0)
             if is_obj(m, p, O_TUPLE) && size_of_obj(m, p) == 2 {
-                set_phase(mut m, f, PH_STEP, at(m, p, 1), 0, 0)
-                return for_body(mut m, node, env, at(m, p, 0))?
+                m.heap[to] = at(m, p, 0)
+                m.heap[to + 1] = at(m, p, 1)
+                return true
             }
         }
     }

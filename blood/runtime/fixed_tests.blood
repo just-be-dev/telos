@@ -10,8 +10,8 @@ fn fixed_text(t: ir.FixedInt, op: ir.FixedOp, args: str) -> str {
         let w = int(mut m, a)
         m.args.push(w)
     }
-    let ok = try { apply_fixed(mut m, fixed_builtin(.Some(t), op), 0)?; true } catch { Trap {} => false }
-    if ok { return show_value(m, m.val) }
+    let v = try { apply_fixed(mut m, fixed_builtin(.Some(t), op), 0)? } catch { Trap {} => NOPE }
+    if v != NOPE { return show_value(m, v) }
     if m.defect is .Some(d) { d.code.clone() } else { "" }
 }
 
