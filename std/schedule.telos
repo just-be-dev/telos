@@ -1,0 +1,92 @@
+// When to try again, how long to wait before that, and when to give up. All waiting is done
+// with the prelude's `Wait`, so the host's clock decides, and a host that keeps a journal
+// makes each wait a durable timer.
+
+// The number of the attempt that just ended, from 1, to the seconds to wait before the next
+// one, or `None` to stop.
+pub type Schedule = fn(Int) -> Int?
+
+pub error TimedOut(seconds: Int)
+
+// The same wait every time.
+pub fn spaced(wait: Int) -> Schedule {
+    fn(attempt: Int) -> Int? {
+        wait
+    }
+}
+
+// `first`, then twice as long each time.
+pub fn exponential(first: Int) -> Schedule {
+    fn(attempt: Int) -> Int? {
+        mut wait = first
+        for _ in 2..attempt {
+            wait = wait * 2
+        }
+        wait
+    }
+}
+
+// No wait longer than `most`.
+pub fn capped(schedule: Schedule, most: Int) -> Schedule {
+    fn(attempt: Int) -> Int? {
+        let wait = schedule(attempt)?
+        wait > most ? most ?? wait
+    }
+}
+
+// At most `attempts` attempts, the first one included.
+pub fn up_to(schedule: Schedule, attempts: Int) -> Schedule {
+    fn(attempt: Int) -> Int? {
+        attempt < attempts ? schedule(attempt) ?? None
+    }
+}
+
+// Calls `body` until it gives an `Ok` or the schedule stops, and gives its last answer.
+// retry: fn(Schedule, fn() -> Result<A, E> requires R) -> Result<A, E> requires { Wait, R }
+pub fn retry(schedule: Schedule, body) {
+    mut attempt = 1
+    loop {
+        match body() {
+            Ok(value) => return Ok(value)
+            Err(e) => match schedule(attempt) {
+                None => return Err(e)
+                Some(wait) => Wait.Sleep(seconds(wait))
+            }
+        }
+        attempt += 1
+    }
+}
+
+// Calls `body` until the schedule stops, whatever it answers, and gives its last answer.
+// repeat: fn(Schedule, fn() -> A requires R) -> A requires { Wait, R }
+pub fn repeat(schedule: Schedule, body) {
+    mut attempt = 1
+    loop {
+        let answer = body()
+        match schedule(attempt) {
+            None => return answer
+            Some(wait) => Wait.Sleep(seconds(wait))
+        }
+        attempt += 1
+    }
+}
+
+// The answer of `body`, or `TimedOut` when it takes longer than `limit` seconds. `body` runs in
+// a task of its own, which is cancelled then, and what it holds is released first.
+// timeout: fn(Int, fn() -> A requires R) -> Result<A, TimedOut> requires { Wait, R }
+pub fn timeout(limit: Int, body) {
+    boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            // In a tuple, because a task that answers with an `Err` has failed.
+            let work = tasks.Fork(fn {
+                (body(), ())
+            })
+            tasks.Fork(fn {
+                Wait.Sleep(seconds(limit))
+                TimedOut(limit)
+            })
+            let (answer, _) = work.Join
+            exit(Ok(answer))
+        })
+    })
+}

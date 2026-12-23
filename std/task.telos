@@ -1,0 +1,55 @@
+// Work on many items at once, but not on all of them.
+import std/int
+import std/list
+
+// The items that wait and the answers that are there. The workers of `map` share one.
+effect Work<A, B> =
+    | Take -> (Int, A)?
+    | Done(at: Int, answer: B) -> ()
+    | Answers -> List<(Int, B)>
+
+impl work<A, B>(items: List<A>) for Work<A, B> {
+    mut taken = 0
+    mut answers: List<(Int, B)> = []
+    Take => {
+        taken += 1
+        match list.get(items, taken - 1) {
+            Some(item) => Some((taken, item))
+            None => None
+        }
+    }
+    Done(at, answer) => {
+        answers = list.append(answers, (at, answer))
+    }
+    Answers => answers
+}
+
+fn earlier<B>(a: (Int, B), b: (Int, B)) -> Bool {
+    let (x, _) = a
+    let (y, _) = b
+    x < y
+}
+
+// `transform` of each item, in the order of `items`. At most `limit` calls run at once, and at
+// least one. Each of that many tasks takes the next item when it is done with one.
+pub fn map<A, B, R>(items: List<A>, limit: Int, transform: fn(A) -> B requires R) -> List<B> requires R {
+    actor(work(items), fn {
+        Task.scope(fn(tasks) {
+            for _ in 1..int.clamp(limit, 1, list.length(items)) {
+                tasks.Fork(fn {
+                    loop {
+                        match Work<A, B>.Take {
+                            Some((at, item)) => Work<A, B>.Done(at, transform(item))
+                            None => break
+                        }
+                    }
+                })
+            }
+            ()
+        })!
+        list.map(list.sort_by(Work<A, B>.Answers, earlier), fn(pair: (Int, B)) {
+            let (_, answer) = pair
+            answer
+        })
+    })
+}

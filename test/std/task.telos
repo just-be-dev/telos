@@ -1,0 +1,37 @@
+import std/task
+
+error Odd(n: Int)
+
+effect Half = of(n: Int) -> Result<Int, Odd>
+
+impl halves() for Half {
+    of(n) => n % 2 == 0 ? n / 2 ?? Odd(n)
+}
+
+// expect: ([30, 10, 20], [30, 10, 20], [30, 10, 20])
+fn test_order() {
+    let times = fn(limit: Int) {
+        task.map([3, 1, 2], limit) fn(n) {
+            n * 10
+        }
+    }
+    (times(1), times(2), times(99))
+}
+
+// expect: ([], [1])
+fn test_edges() {
+    let none: List<Int> = []
+    (task.map(none, 4) fn(n) {
+        n
+    }, task.map([1], 0) fn(n) {
+        n
+    })
+}
+
+// A failure is an answer like any other, so the rest still run.
+// expect: [Ok(1), Err(Odd(3)), Ok(2)]
+fn test_failures() {
+    task.map([2, 3, 4], 2) fn(n) {
+        Half.of(n)
+    } given halves()
+}

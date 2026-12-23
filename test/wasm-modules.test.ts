@@ -709,7 +709,9 @@ describe("the bundled standard library", () => {
       "std/protocol",
       "std/remote",
       "std/result",
+      "std/schedule",
       "std/string",
+      "std/task",
       "std/test",
     ]);
     for (const m of library.modules) {

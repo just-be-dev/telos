@@ -1,0 +1,105 @@
+import std/list
+import std/schedule.{Schedule, TimedOut, capped, exponential, repeat, retry, spaced, timeout, up_to}
+
+error Busy(call: Int)
+
+effect Api = Get(url: String) -> Result<String, Busy>
+
+// Busy for the first `fails` calls.
+impl busy_for(fails: Int) for Api {
+    mut calls = 0
+    Get(url) => {
+        calls += 1
+        calls > fails ? "{url} after {calls}" ?? Busy(calls)
+    }
+}
+
+// Gives the answer of the handled code and the waits it asked for.
+impl noted() for Wait {
+    mut waits: List<Int> = []
+    Sleep(n), resume => {
+        waits = list.append(waits, n)
+        resume(())
+    }
+    Receive(source) => source
+    return(value) => (value, waits)
+}
+
+// No wait takes any time.
+impl instant() for Wait {
+    Sleep(n) => ()
+    Receive(source) => source
+}
+
+fn waits(schedule: Schedule) -> List<Int?> {
+    list.map(1..6) fn(attempt) {
+        schedule(attempt)
+    }
+}
+
+// expect: ([Some(10), Some(10), Some(10), Some(10), Some(10), Some(10)], [Some(1), Some(2), Some(4), Some(8), Some(16), Some(32)])
+fn test_waits() {
+    (waits(spaced(10)), waits(exponential(1)))
+}
+
+// expect: ([Some(1), Some(2), Some(4), Some(5), Some(5), None], [None, None, None, None, None, None])
+fn test_limits() {
+    (waits(exponential(1) |> capped(5) |> up_to(6)), waits(spaced(1) |> up_to(1)))
+}
+
+// expect: (Ok("/user after 4"), [1, 2, 4])
+fn test_retry() {
+    retry(exponential(1) |> up_to(6)) {
+        Api.Get("/user")
+    } given { busy_for(3), noted() }
+}
+
+// expect: (Ok("/user after 1"), [])
+fn test_retry_first_time() {
+    retry(spaced(9)) {
+        Api.Get("/user")
+    } given { busy_for(0), noted() }
+}
+
+// It doesn't wait after the last attempt.
+// expect: (Err(Busy(3)), [10, 10])
+fn test_retry_gives_up() {
+    retry(spaced(10) |> up_to(3)) {
+        Api.Get("/user")
+    } given { busy_for(9), noted() }
+}
+
+// expect: (Ok("/tick after 4"), [60, 60, 60])
+fn test_repeat() {
+    repeat(spaced(60) |> up_to(4)) {
+        Api.Get("/tick")
+    } given { busy_for(0), noted() }
+}
+
+// The answer comes whole. blood/embed/schedule_tests.blood has the deadlines that pass.
+// expect: (Ok(7), Ok(Err(Busy(1))))
+fn test_timeout_in_time() {
+    (timeout(5) {
+        7
+    } given instant(), timeout(5) {
+        Err(Busy(1))
+    } given instant())
+}
+
+// Each attempt has a deadline of its own, and either error is tried again.
+fn page() -> Result<String, Busy | TimedOut> requires { Api, Wait } {
+    retry(exponential(1) |> up_to(3)) {
+        (timeout(5) {
+            Api.Get("/user")
+        })!
+    }
+}
+
+impl always_busy() for Api {
+    Get(url) => Busy(0)
+}
+
+// expect: Err(Busy(0))
+fn test_retry_with_deadline() {
+    page() given { always_busy(), instant() }
+}

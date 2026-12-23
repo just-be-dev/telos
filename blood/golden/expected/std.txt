@@ -914,6 +914,33 @@ format same
 artifact v4 10588 64ea9f844964
 contract 3612a541ef0d
 bindings 1c65786be2f2 5dbee52fbd36 3a0b89a8631c
+=== std/schedule.telos
+parse 07d50ab2eec8 eb20361addaa
+check: verified
+  capped: fn(fn(Int) -> Int?, Int) -> fn(Int) -> Int?
+  exponential: fn(Int) -> fn(Int) -> Int?
+  repeat: fn(fn(Int) -> Int?, fn() -> 'a) -> 'a
+  retry: fn(fn(Int) -> Int?, fn() -> Result<'a, Never>) -> Result<'a, Never>
+  spaced: fn(Int) -> fn(Int) -> Int?
+  timeout: fn(Int, fn() -> 'a) -> Result<'a, TimedOut>
+  up_to: fn(fn(Int) -> Int?, Int) -> fn(Int) -> Int?
+signatures dfeb080c2f38
+format same
+artifact v4 5289 f727a0e1d0bf
+contract 23bcbdd21d88
+bindings refused 9075487c2217 refused
+> {"call":"exponential","args":[{"int":"3"}]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"exponential","args":[{"int":"0"}]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"exponential","args":[{"int":"1"}]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"spaced","args":[{"int":"3"}]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"spaced","args":[{"int":"0"}]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"spaced","args":[{"int":"1"}]}
+< {"opaque":"<closure>"} <closure>
 === std/string.telos
 parse c2e07e8b1f76
 check: verified
@@ -963,6 +990,18 @@ bindings dc8aae0e4fff 56727376d59c 0851b88fb39b
 < {"string":""} \"\"
 > {"call":"repeat","args":[{"string":"a é\n"},{"int":"12"}]}
 < {"string":"a é\na é\na é\na é\na é\na é\na é\na é\na é\na é\na é\na é\n"} \"a é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\n\"
+=== std/task.telos
+parse 86a45caee1d9
+check: verified
+  earlier: fn((Int, 'a), (Int, 'a)) -> Bool
+  map: fn(List<'a>, Int, fn('a) -> 'b) -> List<'b>
+  work: work(List<'a>) for Work
+  and 25 imported 19fa9b32c042
+signatures 6a1e9a826264
+format same
+artifact v4 13594 00168e0bdc08
+contract 6b6f81ac7b04
+bindings a7cf52313aca f95498a8459c b4969831193d
 === std/test.telos
 parse d58e1d51c3b9
 check: verified

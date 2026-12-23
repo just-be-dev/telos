@@ -1,0 +1,40 @@
+// Asks four shops for a price, two at a time. Each attempt gets five seconds, and a shop that is
+// busy or slow is asked up to three times.
+import std/schedule.{TimedOut, exponential, retry, timeout, up_to}
+import std/task
+
+error Busy(shop: String)
+
+effect Shops = Price(shop: String) -> Result<Int, Busy>
+
+fn price(shop: String) -> Result<Int, Busy | TimedOut> requires { Shops, Wait } {
+    retry(exponential(1) |> up_to(3)) {
+        (timeout(5) {
+            Shops.Price(shop)
+        })!
+    }
+}
+
+fn prices(shops: List<String>) -> List<Result<Int, Busy | TimedOut>> requires { Shops, Wait } {
+    task.map(shops, 2, price)
+}
+
+impl street() for Shops {
+    Price(shop) => match shop {
+        "baker" => 4
+        "grocer" => 3
+        "florist" => Busy(shop)
+        _ => 6
+    }
+}
+
+// Waiting takes no time in this run.
+impl instant() for Wait {
+    Sleep(n) => ()
+    Receive(source) => source
+}
+
+// expect: [Ok(4), Ok(3), Err(Busy("florist")), Ok(6)]
+fn main() requires {} {
+    prices(["baker", "grocer", "florist", "tailor"]) given { street(), instant() }
+}
