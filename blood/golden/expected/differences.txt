@@ -91,6 +91,41 @@ check: rejected
   stored: fn() -> ()
 signatures 52a607c5aa7c
 format same
+=== blood/differences/checker/generic-effect-in-a-callback.telos
+parse da6e7d182168 ae534cd10b6c
+check: rejected
+:5:32: error[canonical]: The callback of this actor requests another instance of Store than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
+:8:1: error[requirements]: in_a_scope requires Store outside its declared requirements
+:12:1: error[requirements]: in_a_task requires Store outside its declared requirements
+  by_an_actor: fn() -> Int
+  holder: holder('a) for Store
+  in_a_scope: fn() -> Int
+  in_a_task: fn() -> Int
+signatures 735ac425431d
+format 0fa9071344c8
+=== blood/differences/checker/generic-effects-in-a-task.telos
+parse d13fcae6e915 339689bcea47
+check: verified
+  holder: holder('a) for Store
+  main: fn() -> (String, Int, Int)
+  swapped: fn() -> ('a, 'b)
+signatures 09f650091e80
+format e0cd0c171656
+artifact v4 4273 97927713ab71
+contract c8fbf23f850c
+bindings 3449afda35cc a828167b5acd 34a3b1ffe6dc
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"text"},{"int":"5"},{"int":"1"}]} (\"text\", 5, 1)
+> {"call":"swapped","args":[],"grant":["Store"]}
+< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+> {"resume":"unit"}
+< {"tuple":["unit","unit"]} ((), ())
+> {"call":"swapped","args":[],"grant":["Store"]}
+< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/differences/checker/index-equal-to-itself.telos
 parse 23c6dabbcdc6 fe8e316109f3
 check: rejected

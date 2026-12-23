@@ -400,13 +400,14 @@ fn Checker.err_(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
 }
 
 /// One callback of `bracket`: checked against `fn(params) -> _`; returns its result.
-fn Checker.bracket_part(mut c: Checker, x: ast.Expr, params: Vec<Ty>, req: u64, context: str) -> Ty {
+fn Checker.bracket_part(mut c: Checker, x: ast.Expr, params: Vec<Ty>, req: u64, context: str, at: core.Span) -> Ty {
     let ret = c.store.fresh()
     let expected = ty_fn(params.clone(), ret.clone(), req)
     if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
-    let t = c.expr(x)
-    let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, t, expected)
-    if !is_lambda(x) { if c.store.prune(t) is .Fn(_, _, q) { c.store.reqs.place(q, req, x.span) } }
+    let got = c.consumed(x)
+    let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, got.ty, expected)
+    if !is_lambda(x) { if c.store.prune(got.ty) is .Fn(_, _, q) { c.store.reqs.place(q, req, x.span) } }
+    if got.needs is .Some(v) { c.runs_callback(v.needs, req, .None, at, .None, false) }
     c.store.prune(ret)
 }
 
@@ -422,7 +423,7 @@ fn Checker.bracket(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     }
     let req = c.store.req()
     let fails_: Vec<u64> = []
-    let resource = c.bracket_part(parts[0], [], req, "The acquire of bracket")
+    let resource = c.bracket_part(parts[0], [], req, "The acquire of bracket", at)
     if resource is .Var(_) {
         c.error(TYPE_MISMATCH, "The result of bracket's acquire must be known here (a resource, or a Result when acquiring can fail); annotate it", parts[0].anchor())
         resource = .Unknown
@@ -430,13 +431,13 @@ fn Checker.bracket(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
         fails_.push(row)
         resource = ok.view().to_owned()
     }
-    let released = c.bracket_part(parts[1], [resource.clone()], req, "The release of bracket")
+    let released = c.bracket_part(parts[1], [resource.clone()], req, "The release of bracket", at)
     if released.clone() is .Result(ok, row) {
         released = ok.view().to_owned()
         fails_.push(row)
     }
     if is_normal(released) { let _ = c.flow(TYPE_MISMATCH, parts[1].anchor(), "The release of bracket", released, .Unit) }
-    let out = c.bracket_part(parts[2], [resource], req, "The use of bracket")
+    let out = c.bracket_part(parts[2], [resource], req, "The use of bracket", at)
     c.require_row(req, .None)
     for row in fails_ {
         let wrapped = c.store.prune(out)

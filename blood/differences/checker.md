@@ -220,6 +220,15 @@ field borrows a resource").
 - Rust: refuses a number that came out of a list or a generic function together with a capture, because it follows values and not their types.
 - Blood: a value whose type is plain data, with no function, reference or error inside, retains nothing.
 
+### Requests of a generic effect in callbacks of the language
+
+`generic-effect-in-a-callback`, `generic-effects-in-a-task`. Spec §5.6.1 (a requirement is identified by its instantiated effect type), §9.4.2.
+
+- Rust: forgets which instance the callback of `Task.scope`, `Fork`, `bracket` or `actor` requests. It verifies the first program, whose answers
+  have the wrong type, and mixes up the two stores of the second one.
+- Blood: resolves those requests where the call is, like those of any closure that is called. A request in an actor's callback for another instance
+  than the actor's is refused, and so is one in `bracket` that a nearer installation hides, since the evidence can't be routed there yet.
+
 ## Declarations
 
 ### A type with the name of an effect or an error

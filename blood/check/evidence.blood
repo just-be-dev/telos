@@ -29,6 +29,8 @@ struct WithFrame {
     args: Option<Vec<Ty>>
     /// The requirement row outside it.
     outer: Option<u64>
+    /// The call itself installs it (`actor`), so nothing around the call hides it.
+    inside: bool = false
 }
 
 /// The environment a site is resolved in.
@@ -92,7 +94,8 @@ enum Pending {
     Callbacks { values: Vec<CallbackArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv }
     Site(Site)
     /// A call of a closure: its requirements are resolved here like a named callee's.
-    Invoke { needs: Needs, row: u64, span: core.Span, env: SiteEnv }
+    /// `routed`: evidence can be rebound around the call.
+    Invoke { needs: Needs, row: u64, span: core.Span, env: SiteEnv, routed: bool }
     /// Adapt the producer to a declared layout, or infer the storage layout.
     Store { needs: Needs, slot: u64, arity: u64, span: core.Span }
 }
@@ -242,7 +245,18 @@ fn Checker.invoke_closure(mut c: Checker, needs: Needs, req: u64, span: core.Spa
     let generic = c.generic_effects()
     c.store.reqs.edge_at(req, here, generic, .Some(span))
     c.store.reqs.resolves(here, req, generic, span)
-    c.sites.push(.Invoke { needs: needs.clone(), row: here, span, env: c.site_env.clone() })
+    c.sites.push(.Invoke { needs: needs.clone(), row: here, span, env: c.site_env.clone(), routed: true })
+}
+
+/// The same for a callback, from `from_`, that a call in the language runs.
+fn Checker.runs_callback(mut c: Checker, needs: Needs, req: u64, from_: Option<core.Span>, span: core.Span, within: Option<WithFrame>, routed: bool) {
+    let .Some(here) = c.current_req() else { return }
+    let generic = c.generic_effects()
+    c.store.reqs.edge_at(req, here, generic, from_)
+    c.store.reqs.resolves(here, req, generic, span)
+    let env = c.site_env.clone()
+    if within is .Some(w) { env.withs.push(w.clone()) }
+    c.sites.push(.Invoke { needs: needs.clone(), row: here, span, env, routed })
 }
 
 // --- deciding ---------------------------------------------------------------------
@@ -321,8 +335,8 @@ fn Checker.decide_sites(mut c: Checker) {
     }
     for n in 0..pending.len() {
         match pending[n] {
-            .Site(_) => { if opens[n] is .Some(i) { c.decide_group(groups[i]) } }
-            .Invoke { needs, row, span, env } => c.decide_group(sites_of(c.value_instances(needs), row, span, env))
+            .Site(_) => { if opens[n] is .Some(i) { c.decide_group(groups[i], true) } }
+            .Invoke { needs, row, span, env, routed } => c.decide_group(sites_of(c.value_instances(needs), row, span, env), routed)
             .Callbacks { values, callee, direct, row, span, env } => c.decide_callbacks(values, callee, direct, row, span, env)
             .Store { needs, slot, arity, span } => {
                 let declared = c.store.reqs.layout(slot) ?? []
@@ -357,11 +371,11 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, callee: u6
         }
         if !mapping.is_empty() { c.canonical_wraps.push(CanonicalWrap { span: v.value.span, layers: [.Adapter { arity: v.arity, mapping }] }) }
     }
-    c.decide_group(group)
+    c.decide_group(group, true)
 }
 
-/// Decide the sites of one call or request.
-fn Checker.decide_group(mut c: Checker, written: Vec<Site>) {
+/// Decide the sites of one call or request. `routed`: evidence can be rebound around it.
+fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
     if written.is_empty() { return }
     // Model<F> may determine F even when the source lists F first.
     let group: Vec<Site> = []
@@ -422,7 +436,17 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>) {
         for l in leftover { c.store.reqs.ask(l.row ?? site.row, l.effect, span, .Some(Inst { name: l.effect.clone(), args: l.args.clone() })) }
     }
     if plan.failed { return }
+    // What the call installs is nearer than anything rebound around it.
+    let last = env.withs.len()
+    if last > 0 && env.withs[last - 1].inside {
+        let frames = c.needs_frames(plan)
+        for r in plan.requests { if c.offers(env.withs[last - 1].effect, r.effect) && (frames || r.goal != Goal.With(last - 1)) {
+            c.unroutable("The callback of this actor requests another instance of ${r.effect} than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)", span, mut plan)
+            return
+        } }
+    }
     c.route(env, span, mut plan)
+    if !routed && !plan.failed && !plan.layers.is_empty() { c.unroutable("The callbacks of this call need evidence that this prototype cannot rebind here; annotate the types, or request it outside (spec §5.6.1)", span, mut plan) }
     if !plan.failed && !plan.layers.is_empty() { c.canonical_wraps.push(CanonicalWrap { span, layers: plan.layers.clone() }) }
 }
 
@@ -459,7 +483,7 @@ fn Checker.route_group_calls(mut c: Checker) {
                 c.error(CANONICAL, "This closure calls ${g.callee}, which is in the recursion group being checked and whose requirements are inferred; it needs $shown, which the closure neither requires nor installs around the call, and this prototype cannot add it to the closure's instances of $effect after the closure's calls were decided. Write a requires clause for ${g.callee} or the closure (spec §5.6.1)", g.span)
             }
         } else { for e in needed { if c.tracked_effect(e.inst.name) { insts.push(e.inst.clone()) } } }
-        c.decide_group(sites_of(insts, g.row, g.span, g.env))
+        c.decide_group(sites_of(insts, g.row, g.span, g.env), true)
     }
 }
 
