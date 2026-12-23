@@ -1,0 +1,23 @@
+type T = | A(Int) | B
+error E(n: Int)
+fn a(x: Int?) { let Some(n) = x
+n }
+fn b(x: (Int, T)) { let (1, A(n)) = x
+n }
+fn c(x: { a: T }) { let { a: A(n) } = x
+n }
+fn d(x: List<(Int, String)>) { for (1..5, "x") in x { 1 } }
+fn e(x: Result<Int, E>) { let Ok(n) | Err(E(n)) = x
+n }
+fn f(x: Result<Int, E>) { let Err(e) as w = x
+w }
+fn g(x: Bool) { let true = x
+1 }
+fn h(x: ()) { let () = x
+1 }
+fn i((Some(a) as b): Int?) { b }
+fn j(x: List<Int?>) { x |> List.each(fn(Some(n)) { () }) }
+fn k(x: { a: Int, b: T }) { let { b: B, ..r } = x
+r }
+fn l(x: String) { let "a" = x
+1 }

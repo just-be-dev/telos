@@ -1,0 +1,21 @@
+type A = | X(Int) | Y
+type B = | ..A | Z
+type C = | X(Int) | Y | Z
+type D<T> = | V(T) | W
+type E = | ..D<Int> | Z
+fn f(a: A) -> B { a }
+fn g(b: B) -> A { b }
+fn h(a: A) -> C { a }
+fn i(d: D<Int>) -> E { d }
+fn j(d: D<String>) -> E { d }
+fn k(a: List<B>) -> List<A> { a }
+fn l(a: B?) -> A? { a }
+fn m(a: A, b: B) { [a, b] }
+fn n(a: A, b: B) { [b, a] }
+fn o(a: A, b: B, c: Bool) { c ? { a } ?? { b } }
+fn p(d: D<D<String>>) -> D<D<Int>> { d }
+fn q(d: (B, Int)) -> (A, Int) { d }
+error Bad
+fn r(d: Result<B, Bad>) -> Result<A, Bad> { d }
+fn s(f: fn(A) -> Int) -> fn(B) -> Int { f }
+fn t(f: fn(Int) -> B) -> fn(Int) -> A { f }

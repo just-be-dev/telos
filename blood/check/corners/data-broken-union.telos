@@ -1,0 +1,15 @@
+type A = | X | ..Missing | W(Int)
+type B = | Y | ..A
+fn a(v) { match v {
+    X => 1
+    W(n) => n } }
+fn b(v: A) { match v {
+    X => 1
+    W(n) => n } }
+fn c(v: B) { match v {
+    Y => 1
+    X => 2
+    _ => 3 } }
+fn d() { (A.X, B.Y, X, Y) }
+fn e(v: A) { v == v }
+fn f(v: A) -> B { v }

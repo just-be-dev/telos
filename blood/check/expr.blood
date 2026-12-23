@@ -107,7 +107,8 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             let follow = !mutable
             if declared is .Some(d) { if d is .Fn(_, _, _) { follow = false } }
             let needs: Option<Needs> = .None
-            c.consuming = follow
+            // The items of a packed list are checked one by one, none of them consumed.
+            c.consuming = follow && packed.is_none()
             let over: Option<str> = if follow { c.member_function(init) } else { .None }
             if over.is_some() { c.members.rows.callback = .Some(init.span) }
             let t: Ty = .Unit
@@ -493,6 +494,9 @@ fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
     }
     if !c.want_callee_args && c.members.rows.callback != Option.Some(span) && c.members.rows.has(name) && c.globals.contains(name) { c.error(PATTERN, "Call a member-polymorphic function directly", span) }
     if c.globals.lookup(name) is .Some(scheme) {
+        if !c.want_callee_args { if scheme.ty is .Fn(params, _, _) { if any_label(params) {
+            c.error(RECORD, "Call a label-polymorphic function directly to determine its field", span)
+        } } }
         if c.is_full_row(name) && !c.direct_callee {
             c.error(TYPE_MISMATCH, "$name spreads a full row in its result; this prototype passes the row's evidence only to direct calls, so it cannot be used as a value", span)
         }
@@ -517,9 +521,6 @@ fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
 
 /// A declared function, implementation or machine as a value or callee.
 fn Checker.global_value(mut c: Checker, name: str, scheme: Scheme, span: core.Span) -> Ty {
-    if !c.want_callee_args { if scheme.ty is .Fn(params, _, _) { if any_label(params) {
-        c.error(RECORD, "Call a label-polymorphic function directly to determine its field", span)
-    } } }
     let callee = std.mem.replace(mut c.want_callee_args, false)
     let .Some(made) = c.instantiate_tracked(name) else { return c.store.instantiate(scheme) }
     if callee {
@@ -1119,8 +1120,11 @@ fn Checker.guard(mut c: Checker, g: ast.Expr) {
 
 /// `error caused_by cause` (§8.5): constructs `error`; the cause is diagnostic only.
 fn Checker.caused_by(mut c: Checker, error: ast.Expr, cause: ast.Expr) -> Ty {
-    let t = c.store.prune(c.expr_in(error, true))
-    let u = c.store.prune(c.expr_in(cause, true))
+    let made = c.expr_in(error, true)
+    let from_ = c.expr_in(cause, true)
+    // Checking the cause can tell what `error` is.
+    let t = c.store.prune(made)
+    let u = c.store.prune(from_)
     if !(u is .Error(_)) && is_normal(u) { c.error(TYPE_MISMATCH, "caused_by takes an error occurrence, got ${c.fmt(u)}", cause.anchor()) }
     if t is .Error(_) || !is_normal(t) { return t }
     c.error(TYPE_MISMATCH, "caused_by constructs an error, got ${c.fmt(t)}", error.anchor())

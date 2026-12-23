@@ -1,0 +1,10 @@
+effect Show<T> = show(value: T) -> String
+impl Show<Int> { show(n) => "{n}" }
+type Event = | Count(Int) | Message(Int)
+impl<k, T, R> Show<{ [k](T), ..R }> {
+    show(value) => match 1 {
+        [k](payload) => Show.show(payload)
+        rest => Show.show(rest)
+    }
+}
+fn a(e: Event) { Show.show(e) }

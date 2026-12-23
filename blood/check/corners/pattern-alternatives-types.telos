@@ -1,0 +1,33 @@
+type T = | A(Int) | B(String) | C(Int)
+fn a(x: T) { match x {
+    A(n) | B(n) => n
+    C(n) => n } }
+fn b(x: T) { match x {
+    A(n) | C(n) | B(n) => n } }
+fn c(x: (Int, String)) { match x {
+    (1, s) | (s, "x") => s
+    (a, b) | (b, a) => (a, b) } }
+fn d(x) { match x {
+    (1, s) | (s, "x") => s
+    _ => "z" } }
+fn e(x: T) { match x {
+    (A(n) as w) | (B(n) as w) => w
+    C(_) as w => w } }
+fn f(x: T) { match x {
+    A(n) | A(m) => n
+    _ => 1 } }
+fn g(x: T) { match x {
+    A(n) | _ => n
+    B(a) | C(b) => 1 } }
+fn h(x: (Int, Int)) { match x {
+    (n, n) => n
+    (n, _) | (_, n) => n } }
+fn i(x: Int) { match x {
+    (n | m) => n } }
+fn j(x: Int) { match x {
+    n | n => n } }
+error P
+error Q
+fn k(r: Result<Int, P | Q>) { match r {
+    Err(P as e) | Err(Q as e) => e
+    Err(e) | Ok(e) => e } }

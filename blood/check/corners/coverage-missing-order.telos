@@ -1,0 +1,46 @@
+error Zeta
+error Alpha(n: Int)
+error Mid(a: Int, b: String)
+type T = | Zed(Int, (Int, Bool)) | Abe | Mim(T?) | R({ x: Int, y: T })
+fn a(x: Result<Int, Zeta | Alpha | Mid>) { match x {
+    Ok(_) => 1 } }
+fn b(x: Result<Int, Zeta | Alpha | Mid>) { match x {
+    Ok(_) => 1
+    Err(Mid(1, _)) => 2 } }
+fn c(x: Result<Int, Zeta | Alpha | Mid>) { match x {
+    Ok(_) => 1
+    Err(Mid(_, _)) => 2 } }
+fn c2(x: Result<Int, Zeta | Alpha | Mid>) { match x {
+    Ok(_) => 1
+    Err(Mid(_, _) | Zeta) => 2 } }
+fn d(x: T) { match x {
+    Abe => 1 } }
+fn e(x: T) { match x {
+    Zed(1, _) => 1
+    Abe => 1
+    Mim(None) => 2 } }
+fn f(x: T) { match x {
+    Zed(_, (_, true)) => 1
+    Abe => 1
+    Mim(_) => 2
+    R(_) => 2 } }
+fn g(x: T) { match x {
+    Zed(_, _) => 1
+    Abe => 1
+    Mim(Some(Mim(Some(Mim(None))))) => 2
+    R(_) => 2 } }
+fn h(x: T) { match x {
+    Zed(_, _) => 1
+    Abe => 1
+    Mim(_) => 2
+    R({ x: 1, y: Abe }) => 2 } }
+fn i(x: (Bool, Bool, Bool)) { match x {
+    (true, _, false) => 1
+    (_, false, true) => 1
+    (false, true, _) => 2 } }
+fn k(x: T?) { match x {
+    None => 1 } }
+fn l(x: T??) { match x {
+    None => 1
+    Some(None) => 2
+    Some(Some(Abe)) => 3 } }

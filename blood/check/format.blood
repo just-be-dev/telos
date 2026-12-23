@@ -220,68 +220,123 @@ pub fn Store.free_vars(s: Store, t: Ty, mut out: Set<u64>) {
     for i in parts(p) { s.free_vars(i, mut out) }
 }
 
-/// A visited key for the equality checks below; lists share their element's key. Rust
-/// prints the remaining types with `{:?}`; here they are written structurally.
+/// A visited key for the equality checks below; lists share their element's key. Past 64
+/// levels, and for the types without a case here, Rust writes the type with `{:?}`, which
+/// neither follows variables nor rows below the head: two such keys can differ for one type,
+/// and the 256 visits allowed then run out. `raw_key` keeps those differences.
 fn Store.comparison_key(s: Store, t: Ty) -> str {
     let out: str = ""
-    s.key_in(t, mut out)
+    s.key_in(t, 0, mut out)
     out
 }
 
-fn Store.key_list(s: Store, items: Vec<Ty>, mut out: str) {
+fn Store.key_list(s: Store, items: Vec<Ty>, depth: u64, mut out: str) {
     out.push("(")
     for i in items {
-        s.key_in(i, mut out)
+        s.key_in(i, depth + 1, mut out)
         out.push(",")
     }
     out.push(")")
 }
 
-fn Store.key_in(s: Store, t: Ty, mut out: str) {
+fn Store.key_in(s: Store, t: Ty, depth: u64, mut out: str) {
     let p = s.prune(t)
+    if depth > 64 {
+        raw_key(p, mut out)
+        return
+    }
     match p {
         .Var(v) => out.push("v$v")
         .Result(_, row) => {
             out.push("Result#${s.find_row(row)}")
-            s.key_list(parts(p), mut out)
+            s.key_list(parts(p), depth, mut out)
         }
         .Error(row) => out.push("Error#${s.find_row(row)}")
-        .Tuple(items) => s.key_list(items, mut out)
+        .Tuple(items) => s.key_list(items, depth, mut out)
         .Option(_) => {
             out.push("Option")
-            s.key_list(parts(p), mut out)
+            s.key_list(parts(p), depth, mut out)
         }
-        .List(i) => s.key_in(i.view(), mut out)
+        .List(i) => s.key_in(i.view(), depth + 1, mut out)
         .Union(name, args) => {
             out.push("U$name")
-            s.key_list(args, mut out)
+            s.key_list(args, depth, mut out)
         }
         .Interface(name, args) => {
             out.push("I$name")
-            s.key_list(args, mut out)
+            s.key_list(args, depth, mut out)
         }
         .Record(fields, rest) => {
             out.push("{")
             for f in fields {
                 out.push("${f.name}:")
-                s.key_in(f.ty, mut out)
+                s.key_in(f.ty, depth + 1, mut out)
                 out.push(",")
             }
             if rest is .Some(r) {
                 out.push("..")
-                s.key_in(r.view(), mut out)
+                s.key_in(r.view(), depth + 1, mut out)
             }
             out.push("}")
         }
-        .Fn(_, _, q) => {
-            out.push("Fn#$q")
-            s.key_list(parts(p), mut out)
+        _ => raw_key(p, mut out)
+    }
+}
+
+/// `t` as it stands, with the numbers of its variables and rows: equal for two types exactly
+/// when Rust's `{:?}` is.
+fn raw_key(t: Ty, mut out: str) {
+    match t {
+        .Int => out.push("Int")
+        .Float => out.push("Float")
+        .Str => out.push("Str")
+        .Bool => out.push("Bool")
+        .Unit => out.push("Unit")
+        .Never => out.push("Never")
+        .Range => out.push("Range")
+        .Unknown => out.push("Unknown")
+        .View(v) => out.push("View(${v.name()})")
+        .Var(v) => out.push("Var($v)")
+        .Error(row) => out.push("Error($row)")
+        .State(n) => out.push("State($n)")
+        .Effect(n) => out.push("Effect($n)")
+        .Live(n) => out.push("Live($n)")
+        .Tuple(_) => raw_parts("Tuple", t, mut out)
+        .Option(_) => raw_parts("Option", t, mut out)
+        .List(_) => raw_parts("List", t, mut out)
+        .Packed(_) => raw_parts("Packed", t, mut out)
+        .Request(_, _) => raw_parts("Request", t, mut out)
+        .Full(_, _) => raw_parts("Full", t, mut out)
+        .Result(_, row) => raw_parts("Result#$row", t, mut out)
+        .Fn(_, _, q) => raw_parts("Fn#$q", t, mut out)
+        .Union(n, _) => raw_parts("Union#$n", t, mut out)
+        .Interface(n, _) => raw_parts("Interface#$n", t, mut out)
+        .Record(fields, rest) => {
+            out.push("Record")
+            for f in fields { out.push("#${f.name}") }
+            raw_parts(if rest.is_some() { "#.." } else { "" }, t, mut out)
         }
-        _ => {
-            out.push(s.format(p))
-            s.key_list(parts(p), mut out)
+        .Handler(b) => raw_handler("Handler", b.view(), t, mut out)
+        .Config(b) => raw_handler("Config", b.view(), t, mut out)
+        .Shape(row, absent) => {
+            out.push(if absent { "Shape?" } else { "Shape" })
+            if row is .Some(r) { out.push("#$r") }
         }
     }
+}
+
+fn raw_parts(head: str, t: Ty, mut out: str) {
+    out.push(head)
+    out.push("(")
+    for i in parts(t) {
+        raw_key(i, mut out)
+        out.push(",")
+    }
+    out.push(")")
+}
+
+fn raw_handler(kind: str, h: HandlerTy, t: Ty, mut out: str) {
+    raw_parts("$kind#${h.name}#${h.effect}#${h.params.len()}#${h.args.len()}#${h.answer.is_some()}#${h.deps}", t, mut out)
 }
 
 /// The part of a type that cannot be compared with `==`, if any.

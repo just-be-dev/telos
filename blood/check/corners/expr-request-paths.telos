@@ -1,0 +1,21 @@
+effect Reader = | Read(String) -> Int | Size -> Int
+effect Cell<T> = | Get -> T | Put(T) -> Unit
+type R = Effect<Reader>
+type S = Effect<Reader, String>
+type C<T> = Effect<Cell<T>>
+type D = Effect<Cell<Int>, String>
+type N = Int
+fn a() { R.Size }
+fn b() { S.Size }
+fn c() { S.Read("x") }
+fn d() { (C<Int>.Get, C<Int>.Put("x"), C.Get) }
+fn e() { D.Get }
+fn f() { Effect<Reader, Bool>.Size }
+fn g() { Effect<Cell<Int>, Int>.Get }
+fn h() { Effect<Cell<Int>, Int>.Put(1) }
+fn i() { Effect<Missing>.Get }
+fn j() { Effect<Int>.Get }
+fn k() { N.Get }
+fn l() { Effect<Cell>.Get }
+fn m() { Effect<Cell<Int, Int>>.Get }
+fn n<F>() { Effect<F>.Get }

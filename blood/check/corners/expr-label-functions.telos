@@ -1,0 +1,12 @@
+fn wrap<k, T, R>(x: { [k]: T, ..R }) -> T { x.[k] }
+fn a() { let f = wrap
+f({ a: 1 }) }
+fn b() { wrap({ a: 1 }) }
+fn c() { [wrap] }
+fn d() { [{ a: 1 }] |> List.map(wrap) }
+fn e(x) { wrap(x) }
+fn f() { wrap({}) }
+fn g() { wrap(_) }
+fn h() { wrap({ a: 1, b: "x" }) }
+fn i() { wrap({ a: 1 }, 2) }
+fn j() { wrap(1) }

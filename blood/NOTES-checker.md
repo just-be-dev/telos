@@ -9,6 +9,7 @@ Blood 0.0.19 on Linux x86-64, clang-20. Commands run in `blood/`.
     python3 tools/parity_check.py                            # the 340 conformance and example files
     python3 tools/extract_programs.py /tmp/extracted         # 1,594 programs from Rust tests and Markdown
     python3 tools/parity_check.py /tmp/extracted/*.telos
+    python3 tools/parity_check.py check/corners/*.telos      # programs for messages and branches nothing else reaches
     python3 tools/fuzz_check.py --seed 21 --count 14000 FILE...   # token mutations, both binaries
 
 Parity means byte-identical standard output (diagnostics with positions and text, every
@@ -40,6 +41,13 @@ whose type is open or is no list, range or view, request descriptions and patter
 expressions, `Impl<..>`, type-qualified members and constructors through an alias, record label
 parameters, member rows, full rows (`-> B ..R`, `*`), named requirements. Imports, module-qualified
 names and the visibility rules belong to telos-modules.
+
+## Stack overflow, in Rust too
+
+An arm that equates a rigid parameter with itself makes type relation loop; both checkers overflow the stack:
+
+    effect C<T> = | Get -> T
+    fn c<A>(x: Effect<C<A>, A>) -> A { match x { C.Get => "a" } }
 
 ## The compiled program
 

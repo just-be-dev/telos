@@ -1,0 +1,26 @@
+error E
+error F(n: Int)
+fn r(n: Int) -> Result<Int, E> { n }
+fn s(n: Int) -> Result<Int, F> { n }
+fn a() { r(1)! + s(2)! }
+fn b() -> Int { r(1)! }
+fn c() -> Result<Int, E> { r(1)! + s(1)! }
+fn d(x) { x! }
+fn e() { 1! }
+fn f() { (return 1)! }
+fn g(x: Result<Int, Never>) { x! }
+fn h(x: Result<Int, Never>) -> Int { x! }
+fn i() { let g = fn { r(1)! }
+    g() }
+fn j() { let g = fn(k) -> Int { r(1)! }
+    g(1) }
+fn k() { ({ r(1)! + s(1)! }) }
+fn l() { E
+    1 }
+fn m() -> Int { E }
+fn n() -> E { E }
+fn o() -> Int? { r(1)! }
+fn p() -> Result<Int?, E> { Some(r(1)!)? }
+fn q(x: Int?) { x! }
+fn t() { (r(1)!, F(2), 3) }
+fn u() -> Result<(), E> { r(1)! }

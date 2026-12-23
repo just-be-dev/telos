@@ -1,0 +1,12 @@
+type T = | A | B(Int) | C(Int, Int)
+fn a(x: T) { match x {
+    A | B(late) => late(1)
+    C(_, _) => 1 } }
+fn b(x: T) { match x {
+    B(late, more) => late(1)
+    _ => later } }
+fn c(x: Int?) { let Some(late, more) = x
+(late, more) }
+fn late(n) { n }
+fn later() { a(A) }
+fn more() { 1 }

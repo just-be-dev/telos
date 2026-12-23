@@ -1,0 +1,8 @@
+fn f(g: fn(Int) -> Int) { g(1) }
+fn a() { f(fn(x, y) { x }) }
+fn b() { f(fn { 1 }) }
+fn c() { f(b) }
+fn d(h: fn(fn(Int) -> Int) -> Int) { h(fn(x, y) { x }) }
+fn e(h: fn(fn(Int) -> Int) -> Int) { [h, fn(x: fn(Int, Int) -> Int) { 1 }] }
+fn i(x: List<fn() -> Int>) -> List<fn(Int) -> Int> { x }
+fn j(p: { f: fn(Int) -> Int }) -> { f: fn(Int, Int) -> Int } { p }

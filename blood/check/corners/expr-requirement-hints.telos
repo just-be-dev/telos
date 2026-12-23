@@ -1,0 +1,23 @@
+type Color = | Red | Blue(Int)
+type Size = | Big | Small
+effect Pick<T> = | Of(T) -> Int
+effect Cell<T> = | Get -> T
+impl colors() for Pick<Color> { Of(x) => 1 }
+impl Pick<Size> { Of(x) => 2 }
+fn pick<T>(x: T) -> Int requires Pick<T> { Pick.Of(x) }
+fn maybe<T>(x: T?) -> Int requires Pick<T> { x == None ? { 0 } ?? { 1 } }
+fn with_fn<T>(f: fn(Int) -> T) -> Int requires Pick<T> { pick(f(1)) }
+fn twice<A, B>(x: A, y: B) -> Int requires { Pick<A>, Pick<B> } { pick(x) + pick(y) }
+fn a() requires Pick<Color> { pick(.Red) }
+fn b() requires { Pick<Color>, Pick<Size> } { pick(.Red) }
+fn c() { pick(.Red) given colors() }
+fn d() requires Pick<Color> { pick(.Big) }
+fn e() requires Pick<Color> { maybe(.Some(.Red)) }
+fn f() requires Pick<Color> { with_fn(.Blue) + with_fn(fn(n) { .Red }) }
+fn g() requires Pick<Int> { pick(.Red) }
+fn h() requires Pick<Color> { (pick(.Red) given colors()) + pick(.Blue(1)) }
+fn i() { pick(.Red) }
+fn j<T>(x: T) requires Pick<T> { pick(.Red) }
+fn k() requires Pick<Color> { twice(.Red, .Big) + twice(.Red, .Red) }
+fn l() requires Pick<Color?> { pick(.None) + pick(.Some(Red)) + maybe(.None) }
+fn m() requires { Pick<Color>, Pick<Color?> } { pick(.None) }

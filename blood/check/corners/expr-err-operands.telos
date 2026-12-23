@@ -1,0 +1,29 @@
+error E(n: Int)
+error Plain
+fn a() { Err() }
+fn b() { Err(E(1), E(2)) }
+fn c() { Err(_) }
+fn d() { Err(1) }
+fn e(x: Int) { Err(x) }
+fn f(x) { Err(x) }
+fn g(x: Int) { Err(x + 1) }
+fn h() { Err(E) }
+fn i() { Err(Plain) }
+fn j() { Err({ Plain }) }
+fn k() { Err(zzz) }
+fn l() { Err(E("x")) }
+fn m() { Err((return 1)) }
+fn n(f: fn() -> Int) { Err(f()) }
+fn o() { Err(_, E(1), zzz) }
+fn p() { Err }
+fn q() { let f = Err
+(f(E(1)), f(Plain), f(1), f({ Plain }), f(E(1), 2), f(_)) }
+fn r() -> Result<Int, E> { Err(Plain) }
+fn s() -> Result<Int, E> { .Err(Plain) }
+fn t() -> Result<Int, E> { .Err(E(1)) }
+fn u() -> Result<Int, E> { .Err({ E(1) }) }
+fn v() -> Result<Int, E> { .Err(_) }
+fn w() -> Result<Int, E> { .Err() }
+fn x(y: Result<Int, E>) { match y {
+    Err(e) => Err(e)
+    Ok(n) => Ok(n) } }

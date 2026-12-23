@@ -1,0 +1,22 @@
+effect E = | Op -> Int
+effect Cell<T> = | Get -> T
+impl c<T>(v: T) for Cell<T> { Get => v }
+impl done() for E { Op => 1
+    return(x) => [x] }
+impl keep<T>(v: T) for E { Op => 1
+    return(x) => (v, x) }
+type J<F, A> = | Job(Effect<F, A>)
+fn call<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
+fn a(x) { [x, c(x)] }
+fn b(x) { [x, { ..x, a: x }] }
+fn d(x, y) { [y, { ..x, a: y }] }
+fn e(x) { x.a == 1
+    [x.b, { ..x, c: 1 }] }
+fn f(x) { [x, call(fn { x })] }
+fn g(x) { [Some(x), call(fn { x })] }
+fn h(x) { [x, fn(y) { [x, y]
+    1 }] }
+fn i(x) { [x, keep(x)] }
+fn j(x) { x == Ok(Some([x])) }
+fn k(x) { [x, x()] }
+fn l(x) { [x, x.a] }

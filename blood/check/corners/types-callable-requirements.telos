@@ -1,0 +1,8 @@
+effect Read<T> = | Get -> T
+effect Kv<K, V> = | Look(K) -> V
+fn a(f: fn() -> Int requires Read<Int>, g: fn() -> Int requires { Read<Int>, Read<String> }) { [f, g] }
+fn b(f: fn() -> Int requires Read<Int>, g: fn() -> Int requires Kv<Int, Int>) { [f, g] }
+fn c(f: fn() -> Int requires Read<Int>, g: fn() -> Int requires Read<String>) { [f, g] }
+fn d(f: fn() -> Int requires { Read<Int>, Read<String> }, g: fn() -> Int requires { Read<String>, Read<Int> }) { [f, g] }
+fn e(f: fn() -> Int requires Read<Int>) -> fn() -> Int requires { Read<Int>, Read<String> } { f }
+fn h(f: List<fn() -> Int requires Read<Int>>) -> List<fn() -> Int requires Kv<Int, Int>> { f }

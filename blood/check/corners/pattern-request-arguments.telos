@@ -1,0 +1,49 @@
+effect R = | Read(String) -> Int | Size -> Int | Two(Int, String) -> Unit
+effect S = | Other -> Int
+fn a(x: Effect<R>) { match x {
+    R.Read(a, b) => 1
+    R.Size => 2
+    R.Two(_, _) => 3 } }
+fn b(x: Effect<R>) { match x {
+    R.Read => 1
+    R.Size(a) => 2
+    R.Two(1, 2) => 3
+    R.Two(1, "x") => 3 } }
+fn c(x: Effect<R>) { match x {
+    R.Nope => 1
+    Q.Read(_) => 2
+    S.Other => 3
+    _ => 4 } }
+fn d(x) { match x {
+    R.Read(s) => s
+    R.Size => ""
+    R.Two(1, s) => s } }
+fn e(x: Int) { match x {
+    R.Read(s) => s
+    _ => "" } }
+fn f(x: Effect<R, Int>) { match x {
+    R.Read(s) => 1
+    R.Size => 2 } }
+fn g(x: Effect<R, Int>) { match x {
+    R.Read(s) => 1
+    R.Size => 2
+    R.Two(1, _) as w => w } }
+fn h(x: Effect<R, String>) { match x {
+    R.Read(s) => s
+    _ => "" } }
+fn i<A>(x: Effect<R, A>) -> A { match x {
+    R.Read(s) => 1
+    R.Size => 2
+    R.Two(1, _) => () } }
+fn j(x: Effect<R>) { match x {
+    R.Size | R.Read(_) => 1
+    R.Two(1 | 2, "a") | R.Two(3, _) => 3 } }
+fn k(x: Effect<R>) { match x {
+    R.Size as a => a
+    R.Read(s) as a => a
+    _ as b => b } }
+fn l(x: Effect<R>) { let R.Size = x
+1 }
+fn m<A>(x: Effect<R, A>) -> A { match x {
+    R.Read(_) | R.Size => 1
+    R.Two(_, _) => () } }

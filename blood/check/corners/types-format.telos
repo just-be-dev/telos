@@ -1,0 +1,19 @@
+effect E = | Op(Int) -> Int
+effect F<T> = | Get -> T
+impl one(n: Int, m: String) for E { Op(x) => x }
+type U<A, B> = | C(A, B)
+error Q
+fn a(x: E) { x + 1 }
+fn b() { one + 1 }
+fn c() { one(1, "") + 1 }
+fn d() { E + 1 }
+fn e(x: U<Int, List<String?>>) { x + 1 }
+fn f(x: { }) { x + 1 }
+fn g(x: Result<(), Never>) { x + 1 }
+fn h(x: ()) { x + 1 }
+fn i(x: Float, y: Range, z: Scalars) { (y + 1, z + 1, x % 1) }
+fn j(x: Effect<E>, y: Effect<E, Int>, z: Effect<F<Int>>) { (x + 1, y + 1, z + 1) }
+fn k(x: Impl<E>, y: Impl<Int, E>) { (x + 1, y + 1) }
+fn l() { let f = E.Op
+f + 1 }
+fn m(x: fn(Int, fn() -> ()) -> Result<Int?, Q>) { x + 1 }

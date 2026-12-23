@@ -1,0 +1,25 @@
+error A
+error B
+error C
+fn f(n: Int) { match g(n) {
+    Err(A) => 1
+    Err(e) => 2
+    Ok(x) => x } }
+fn g(n: Int) { n == 1 ? { A }
+n == 2 ? { B }
+n == 3 ? { f(n - 1) }
+n }
+fn h(n: Int) { let k = i(n)
+match k {
+    Err(A) => 1
+    Err(e) => e
+    Ok(x) => x } }
+fn i(n: Int) { n == 1 ? { A }
+n == 2 ? { B }
+h(n - 1)! }
+fn j(n: Int, r) { [r, Err(A), Err(B)]
+match r {
+    Err(A) => 1
+    Err(e) => { [Err(e), Err(C)]
+    2 }
+    Ok(x) => x } }

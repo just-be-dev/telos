@@ -1,0 +1,50 @@
+error E
+effect C = | Next -> Int
+type T = | A(Int) | B
+fn r(n: Int) -> Result<Bool, E> { n > 1 }
+fn a(x: Int) { match x {
+    n ?> E => 1
+    _ => 2 } }
+fn b(x: Int) { match x {
+    n ?> r(n)! => 1
+    _ => 2 } }
+fn c(x: Int) { match x {
+    n ?> r(n) => 1
+    _ => 2 } }
+fn d(x: Int) { match x {
+    n ?> n => 1
+    _ => 2 } }
+fn e(x: Int) { match x {
+    n ?> C.Next > 1 => 1
+    _ => 2 } }
+fn f(x: Int) { match x {
+    n ?> Some(true)? => 1
+    _ => 2 } }
+fn g(x: Int) { match x {
+    n ?> zzz => 1
+    _ => 2 } }
+fn h(x: Int) { match x {
+    n ?> ({ r(n)! }) == true => 1
+    _ => 2 } }
+fn i(x) { match x {
+    n ?> n => 1
+    _ => 2 } }
+fn j(x: T) { match x {
+    A(n) ?> n > 1 => 1
+    B => 2 } }
+fn k(x: T) { match x {
+    A(n) ?> n > 1 => 1
+    A(n) ?> n > 1 => 1
+    B => 2
+    A(_) => 3
+    B ?> true => 4 } }
+fn l(x: Int) { match x {
+    n ?> (C.Next given one()) > 1 => 1
+    _ => 2 } }
+impl one() for C { Next => 1 }
+fn m(x: Int) { match x {
+    n ?> { return 3 } => 1
+    _ => 2 } }
+fn n(x: Int) { match x {
+    n ?> (fn { return true })() => 1
+    _ => 2 } }

@@ -1,0 +1,7 @@
+effect E = | Op -> Int
+type T = | A | B(Int)
+fn a(x: T) { match x {
+    A | B(late) => { E.Op given late } } }
+fn b(x: T) { match x {
+    A | B(late) => { E.Op given late() } } }
+impl late() for E { Op => 1 }

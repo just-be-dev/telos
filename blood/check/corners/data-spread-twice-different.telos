@@ -1,0 +1,8 @@
+type Box<T> = | Full(T) | Empty
+type Two = | ..Box<Int> | ..Box<String>
+type Same = | ..Box<Int> | ..Box<Int>
+type Open<A, B> = | ..Box<A> | ..Box<B>
+type Lists<A> = | ..Box<List<A>> | Other | ..Box<List<Int>>
+fn f(x: Two) -> Same { match x {
+    Full(n) => Full(n)
+    Empty => Empty } }

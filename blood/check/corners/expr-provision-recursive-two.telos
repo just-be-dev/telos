@@ -1,0 +1,6 @@
+effect E = | Op -> Int
+effect F = | Of -> Int
+fn top(n: Int) { ({ E.Op + F.Of } given { impl F { Of => low(n) }, impl E { Op => 1 } }) }
+fn low(n: Int) { n == 0 ? { E.Op } ?? { top(n - 1) } }
+fn top2(n: Int) { ({ E.Op + F.Of } given { impl F { Of => low2(n) }, impl E { Op => low2(n) } }) }
+fn low2(n: Int) { n == 0 ? { E.Op + F.Of } ?? { top2(n - 1) } }

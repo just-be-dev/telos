@@ -1,0 +1,27 @@
+error Z
+fn call<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
+fn two<A, R>(f: fn() -> A ..R, g: fn() -> A ..R) -> A ..R { f()*
+    g()* }
+fn a(x: Result<Int, Z>?) { (call(fn { x }), call(fn { Some(1) }), call(fn { Z
+    1 }), call(fn { None })) }
+fn b(x: Result<Int, Z>) { two(fn { x }, fn { 1 }) }
+fn c(x: Result<Int, Z>, y: Result<Int, Z>) { two(fn { x }, fn { y }) }
+fn d(x: Int?) { two(fn { x }, fn { x }) + 1 }
+fn e(x: Int?, y: Result<Int, Z>) { two(fn { x }, fn { y }) }
+fn f<R>(work: fn() -> Int ..R) -> Int ..R { call(work)* }
+fn g<R, S>(p: fn() -> Int ..R, q: fn() -> Int ..S) -> Int ..R { [p, q]
+    p()* }
+fn h<R>(p: fn() -> Int ..R) { let q: fn() -> Int = p
+    q }
+fn i<R>(p: fn() -> Int ..R) { let q: fn() -> Result<Int, Z> = p
+    q }
+fn j<R>(p: fn() -> Int ..R) -> String ..R { p()* }
+fn k<R>(p: fn() -> Int ..R) -> Int ..R { p() }
+fn l<R>(p: fn() -> Int ..R) -> Int ..R { 1 }
+fn m<R>(p: fn() -> Int ..R) -> Int ..R { ({ p()* }) }
+fn n<R>(p: fn() -> Int ..R) { [p(), 1] }
+fn o<R>(p: fn() -> Int ..R) { p() == p() }
+fn q(g) { call(g) }
+fn r() { q(fn { 1 }) }
+fn s(g) { let h = call(g)
+    [h, 1] }

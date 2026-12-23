@@ -1,0 +1,18 @@
+effect C<T> = | Get -> T | Put(T) -> Unit
+fn a(x: Effect<C<Int>, Int>) requires C<String> { match x {
+    C.Get => 1
+    _ => 2 } }
+fn b(x: Effect<C<Int>>) requires C<String> { match x {
+    C.Get => 1
+    _ => 2 } }
+fn c(x: Effect<C<Int>>) requires C<Int> { match x {
+    C.Get => 1
+    C.Put(n) => n } }
+fn d(x) requires C<String> { match x {
+    C.Get => 1
+    C.Put(n) => n } }
+fn e(x: Effect<C<Int>>) requires { C<String>, C<Int> } { match x {
+    C.Get => 1
+    C.Put(n) as p => p } }
+fn f() requires C<String> { Effect<C<Int>>.Get }
+fn g() -> Effect<C<Int>> requires C<String> { .Get }

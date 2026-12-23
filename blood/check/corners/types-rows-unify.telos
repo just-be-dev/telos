@@ -1,0 +1,46 @@
+error A
+error B
+error C(f: fn(Int) -> Int)
+error D(n: Int)
+fn r(n) { n == 1 ? { A }
+    n == 2 ? { B }
+    n }
+fn s(n) { n == 1 ? { C(fn(x) { x }) }
+    n }
+fn a(x: Result<Int, A>, y: Result<Int, A>) { x == y }
+fn b(x: Result<Int, A | B>, y: Result<Int, B | A>) { (x == y, y == x, [x] == [y]) }
+fn c(x: Result<Int, B>) { r(1) == x }
+fn d(x: Result<Int, B>) { [x] == [r(1)] }
+fn e(x: Result<Int, B>) { x == Err(A) }
+fn f(x: Result<Int, C>) { let y = s(1)
+    y == y }
+fn g(x: Result<Int, C>, y) { [y == y]
+    [y, x] }
+fn h(y, z) { let w = y == z
+    match y {
+    Err(A) => 1
+    Ok(_) => 2
+    _ => 3 }
+    [y, s(1)] }
+fn i(p: fn(Result<Int, C>) -> Int, y) { let w = y == y
+    match y {
+    Ok(_) => 1
+    Err(_) => 2 }
+    p(y) }
+fn j(y) { match y {
+    Err(A) => 1
+    Err(_) => 2
+    Ok(_) => 3 }
+    let w = y == y
+    y }
+fn k() { (j(s(1)), j(r(1)), j(Err(D(1)))) }
+fn l(e) { [Err(e), Err(A)]
+    e }
+fn m() { l(({ B
+    1 })) }
+fn n(x: Result<Int, B>) { match x {
+    Err(e) => l(e)
+    Ok(_) => 1 } }
+fn o(x: Result<Int, D>, y: Bool) { y ? { x } ?? { let q = r(1)
+    q == q
+    q } }

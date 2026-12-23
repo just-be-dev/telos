@@ -1,0 +1,41 @@
+effect E = | Op -> Int
+effect F = | Of -> Int
+effect Cell<T> = | Get -> T
+impl one() for E { Op => 1 }
+impl two() for E { Op => 2 }
+impl arg(n: Int) for E { Op => n }
+impl str(n: String) for E { Op => 1 }
+impl f() for F { Of => 1 }
+impl c<T>(v: T) for Cell<T> { Get => v }
+impl ans() for E { Op, resume => (1, 2) }
+impl done() for E { Op => 1
+    return(x) => [x] }
+fn a(b: Bool) { E.Op given (b ? { one() } ?? { two() }) }
+fn b(b: Bool) { E.Op given (b ? { one() } ?? { one() }) }
+fn c1() { [arg, arg] }
+fn d() { [arg, str] }
+fn e(x: Impl<Int, E>) { [x, arg] }
+fn g(x: Impl<Int, E>) { [x, str] }
+fn h(x: Impl<Int, E>, y: Impl<String, E>) { [x, y] }
+fn i(x: Impl<E>, y: Impl<F>) { [x, y] }
+fn j(x: Impl<Int, E>) { [arg, x, str] }
+fn k() { [one(), one()] }
+fn l(x) { [x, one()] }
+fn m(x) { [x, one] }
+fn n(x) { [x, c(1)] }
+fn o() { [c(1), c("x")] }
+fn p() { [c, c] }
+fn q(x: Impl<Int, Cell<Int>>) { [x, c] }
+fn r(x: Impl<Int, Cell<String>>) { [x, c] }
+fn s(x) { x == (one(), x) }
+fn t() { [ans(), ans()] }
+fn u() { [done(), done()] }
+fn v(x) { [x, done()]
+    [x, done]
+    x }
+fn w() { let x = done
+    (1 given x(), "a" given x()) }
+fn x() { let x = done()
+    (1 given x, "a" given x) }
+fn y() { E.Op given impl E { Op => 1 } }
+fn z(b: Bool) { E.Op given (b ? { impl E { Op => 1 } } ?? { impl E { Op => 2 } }) }

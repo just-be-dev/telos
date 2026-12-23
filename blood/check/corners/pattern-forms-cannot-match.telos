@@ -1,0 +1,45 @@
+type T = | A(Int) | B
+error E(n: Int)
+fn a(x: Int) { match x {
+    "a\n\t\"\\é" => 1
+    true => 1
+    false => 1
+    (a, b) => 1
+    () => 1 } }
+fn b(x: Int) { match x {
+    { a, b: 1, ..r } => 1
+    { ..r } => 1
+    {} => 1
+    { a: { b }, ..r } => 1 } }
+fn c(x: String) { match x {
+    1 => 1
+    -1 => 1
+    1..5 => 1
+    -5..-1 => 1
+    99999999999999999999999 => 1
+    -0 => 1
+    -3..99999999999999999999999 => 2 } }
+fn d(x: String) { match x {
+    Some(1 | 2) => 1
+    None => 1
+    Ok((1, _)) => 1
+    Err(E(n)) => 1
+    Err(E(_) as e) => 1
+    E(1) => 2 } }
+fn e(x: String) { match x {
+    (A(1) | B) as w => 1
+    (A(_), (_, "x") as p) => 1
+    A(1 as k) as w => 1
+    B => 1 } }
+fn f(x: Bool) { match x {
+    ((a, b), c) => 1
+    (1, 2) | (3, 4) => 1
+    (((1 | 2), 3) as q) => 3 } }
+fn g(x: Bool) { match x {
+    { a: 1 | 2, b: (c as d) } => 1
+    { a: Some(None) } => 1
+    { a: "x" as s } => 1 } }
+fn h(x: Bool) { match x {
+    "" => 1
+    "" => 2
+    "\{}" => 3 } }

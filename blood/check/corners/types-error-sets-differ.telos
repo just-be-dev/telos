@@ -1,0 +1,11 @@
+error One
+error Two
+error Three(n: Int)
+fn f(a: List<Result<Int, One>>, b: List<Result<Int, One | Two>>) { a == b }
+fn g(a: fn(Result<Int, One>) -> Int) -> fn(Result<Int, Two>) -> Int { a }
+fn h(a: Result<Int, One>, b: Result<Int, Two>) { a == b }
+fn i(a: Result<Int, One | Three>, b: Result<Int, Never>) { [a] == [b] }
+fn j(a: Result<Int, One>, b: Result<Int, Two>) { [a, b] }
+type Box<T> = | Full(T)
+fn k(a: Box<Result<Int, One>>) -> Box<Result<Int, One | Two>> { a }
+fn l(a: Result<Result<Int, One>, Two>) -> Result<Result<Int, Two>, Two> { a }

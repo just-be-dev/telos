@@ -1,0 +1,29 @@
+type P = { a: Bool, b: Bool, c: Int? }
+fn a(x: P) { match x {
+    { a: true, ..r } => 1
+    { b: true, ..r } => 2
+    { c: None, ..r } => 3 } }
+fn b(x: P) { match x {
+    { b: true, a: true, ..r } => 1
+    { a: false, b: _, ..r } => 2 } }
+fn c(x: P) { match x {
+    { a: true, ..r } => 1
+    { a: false, ..r } => 2
+    { a, ..r } => 3 } }
+fn d(x: P) { match x {
+    { a: true, ..r } => 1
+    { b: false, ..r } => 2
+    { a, ..r } => 3
+    _ => 4 } }
+fn e(x: (P, Bool)) { match x {
+    ({ a: true, ..r }, _) => 1
+    ({ a: false, c: Some(1), ..r }, true) => 2 } }
+fn f(x: P) { match x {
+    { c: Some(n), a: true, b: true } => 1
+    { a: true, b: true, c: None } => 2 } }
+fn g(x: P?) { match x {
+    Some({ c: Some(1), a, ..r }) => 1
+    None => 2 } }
+fn h(x: P) { match x {
+    { c: Some(_) | None, ..r } => 1
+    _ => 3 } }

@@ -1,0 +1,14 @@
+effect E = | Op -> Int
+fn mk(n: Int) { impl E { Op => n } }
+fn mk2(n: Int) { impl(m: Int) for E { Op => m } }
+fn a(b: Bool) { b ? { mk(1) } ?? { impl E { Op => 2 } } }
+fn d(b: Bool) { [mk(1), mk(2), impl E { Op => 3 }] }
+fn e(b: Bool) { [mk2(1), impl(m: Int) for E { Op => m }, impl(m: String) for E { Op => 1 }] }
+fn f() { [impl(m) for E { Op => m }, impl(m: String) for E { Op => 1 }] }
+fn g() { [impl E { Op, resume => 1 }, impl E { Op, resume => "x" }] }
+fn h() { [impl E { Op => 1
+    return(x) => x }, impl E { Op => 1
+    return(x) => [x] }] }
+fn i() { [impl E { Op => 1
+    return(1) => 1 }, impl E { Op => 1
+    return("a") => 1 }] }

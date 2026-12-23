@@ -1,0 +1,22 @@
+effect E = | Op -> Int
+effect F = | Of -> Int
+effect Cell<T> = | Get -> T
+effect Slot<T> = | Peek -> T
+effect Big = | ..E | More -> Int
+effect Huge = | ..E | Most -> Int
+impl e() for E { Op => 1 }
+impl f() for F { Of => E.Op }
+impl c<T>(v: T) for Cell<T> { Get => v }
+impl s<T>(v: T) for Slot<T> { Peek => v }
+impl big() for Big { Op => 1
+    More => 1 }
+impl huge() for Huge { Op => 1
+    Most => 1 }
+fn a(x: E) { (E.Op + F.Of) given { x, f() } }
+fn b(x: E) { (E.Op + F.Of) given { f(), x } }
+fn d(x: Cell<Int>) { Cell.Get given { x, c(1) } }
+fn g(x: Cell<Int>, y: Cell<Int>) { Cell.Get given { x, y } }
+fn h() { E.Op given { big(), huge() } }
+fn i() { (Cell<Int>.Get, Slot<String>.Peek) given { c(1), s("a"), c("x"), s(1) } }
+fn j(x) { (Cell<Int>.Get, Slot<String>.Peek) given { c(1), s("a"), c(x), s(1), c(x) } }
+fn k(x: F) { (E.Op + F.Of) given { x, e() } }

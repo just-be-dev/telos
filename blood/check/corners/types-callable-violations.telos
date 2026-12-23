@@ -1,0 +1,19 @@
+effect A = | Op -> Int
+effect B = | Of -> Int
+fn take(f: fn() -> Int requires A) { f() }
+fn pure(f: fn() -> Int requires {}) { f() }
+fn opa() { A.Op }
+fn opb() { B.Of }
+fn a(g: fn() -> Int requires B) { take(g) }
+fn b() { (take(opb), take(opa), pure(opa), pure(fn { 1 })) }
+fn c(g: fn() -> Int requires { A, B }) { (take(g), pure(g)) }
+fn d(g: fn(fn() -> Int requires A) -> Int) { (g(opb), g(opa)) }
+fn e(g: List<fn() -> Int requires B>) { [g, [opa]] }
+fn f(g: { h: fn() -> Int requires A }) { [g, { h: opb }] }
+fn h(g: fn() -> fn() -> Int requires A) { [g, fn { opb }] }
+fn i() { let g: fn() -> Int requires A = opb
+    g() }
+fn j() { take(fn { B.Of + A.Op }) }
+fn k() { fn(x) requires A { B.Of } }
+fn l() { (fn(x) requires { A } { B.Of + A.Op })(1) }
+fn m() { [fn(x) requires Missing { 1 }, fn(x) requires A<Int> { 1 }] }

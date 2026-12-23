@@ -1,0 +1,27 @@
+type T = | A(Int) | B(Int, Int) | C
+fn a(x: (T, Int)?) { match x {
+    Some((A(n) | B(n, _), m)) => n
+    Some(((A(n) | C) as w, m)) => 1
+    _ => 2 } }
+fn b(x: { t: T, n: Int }) { match x {
+    { t: A(n) | C, ..q } => 1
+    _ => 1 } }
+fn c(x: { t: T, n: Int }) { match x {
+    { t: A(n) | C, ..r } => 1
+    { t, n: t } => t
+    _ => 1 } }
+fn d(x: T) { match x {
+    (A(n) | (B(n, _) | C)) => 1
+    B(n, n) | A(n) => n
+    (C as n) => 1 } }
+fn e(x: T) { match x {
+    A(n) | B(n, n) => n
+    (B(n, m) as n) => 1
+    _ => 1 } }
+error E
+fn f(x: Result<Int, E>) { match x {
+    Err((E as a) as b) => (a, b)
+    Ok(n as n) => n } }
+fn g(x: (Int, Int)) { let (n | n, m) = x
+    n }
+fn h(x: (Int, Int)) { for (a, a) in [x] { a } }

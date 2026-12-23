@@ -1,0 +1,40 @@
+error E
+error F
+error G(n: Int)
+fn a(x: (Result<Int, E>, Result<Int, F>)) { match x {
+    (Err(E), _) => 1
+    (_, Err(F)) => 2
+    (Ok(_), Ok(_)) => 3 } }
+fn b(x: Result<Result<Int, E>, F>) { match x {
+    Err(F) => 1
+    Ok(Err(E)) => 2
+    Ok(Ok(n)) => n } }
+fn c(x: Result<Int, E>) { match (x, x) {
+    (Err(E), _) => 1
+    (_, Err(E)) => 2
+    (Ok(_), Ok(_)) => 3 } }
+type Box<T> = | Full(T) | Empty
+fn d(x: Box<Result<Int, E | F>>) { match x {
+    Full(Err(E)) => 1
+    Full(Ok(_)) => 2
+    Empty => 3 } }
+fn e(x, y) { match (x, y) {
+    (Err(E), Err(E)) => 1
+    (_, _) => 2 } }
+fn f(x) { match x {
+    Err(E) => 1
+    Err(G(1)) => 2
+    Ok(_) => 3 } }
+fn g(x) { match x {
+    Err(E) => 1
+    Err(G(_)) => 2
+    Ok(_) => 3
+    Err(_) => 4 } }
+fn h() { f(Err(F)) }
+fn i() { g(Err(F)) }
+fn j(x: List<Result<Int, E>>) { match x[0] {
+    Err(E) => 1
+    Ok(_) => 3 } }
+fn k(x: { r: Result<Int, E | F> }) { match x {
+    { r: Err(E) } => 1
+    { r: Ok(_) } => 3 } }

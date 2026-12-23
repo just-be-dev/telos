@@ -1,0 +1,21 @@
+error A
+error B(n: Int)
+fn a() { A caused_by B(1) }
+fn b() { A caused_by 1 }
+fn c() { 1 caused_by A }
+fn d() { "x" caused_by 2 }
+fn e(x) { A caused_by x }
+fn f(x) { x caused_by A }
+fn g() { B caused_by A }
+fn h() { A caused_by B }
+fn i() { zzz caused_by yyy }
+fn j() { A caused_by (return 1) }
+fn k(r: Result<Int, B>) { match r {
+    Ok(n) => n
+    Err(e) => A caused_by e } }
+fn l(r: Result<Int, B>) -> Result<Int, A> { match r {
+    Ok(n) => n
+    Err(e) => Err(A caused_by e) } }
+fn m(r: Result<Int, B>) { let e = A caused_by B(1)
+e }
+fn n() { A caused_by A caused_by B(1) }

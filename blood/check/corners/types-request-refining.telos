@@ -1,0 +1,37 @@
+effect Q<T> = | Ask(T) -> T | Pair(T) -> (T, T) | List -> List<T> | Fix -> Int
+fn a<T, A>(x: Effect<Q<T>, A>) -> A { match x {
+    Q.Ask(v) => v
+    Q.Pair(v) => (v, v)
+    Q.List => []
+    Q.Fix => 1 } }
+fn b<T>(x: Effect<Q<T>, Int>) -> Int { match x {
+    Q.Ask(v) => v + 1
+    Q.Fix => 1 } }
+fn c<T>(x: Effect<Q<T>, List<T>>) { match x {
+    Q.List => 1
+    Q.Ask(v) => 2 } }
+fn d<T, A>(x: Effect<Q<T>, List<A>>) { match x {
+    Q.List => 1
+    Q.Ask(v) => 2
+    Q.Pair(_) => 1 } }
+fn e<T>(x: Effect<Q<T>, (T, T)>) { match x {
+    Q.Pair(v) => 1
+    Q.Ask(v) => v } }
+fn f<T, A, B>(x: Effect<Q<T>, A>, y: Effect<Q<T>, B>) { match x {
+    Q.Ask(v) => match y {
+    Q.Ask(w) => [v, w]
+    _ => [v] }
+    _ => [] } }
+fn g<A>(x: Effect<Q<A>, A>, y: Effect<Q<A>, A>) -> A { match (x, y) {
+    (Q.Fix, Q.Fix) => 1
+    (Q.Ask(v), _) => v
+    (Q.Fix, Q.Ask(v)) => v } }
+fn h<A, B>(x: Effect<Q<A>, B>, y: Effect<Q<B>, A>) { match (x, y) {
+    (Q.List, Q.List) => 1
+    (Q.Ask(v), Q.List) => 2
+    _ => 3 } }
+fn i<A>(x: Effect<Q<A>, A>) -> A { match x {
+    Q.List => []
+    Q.Fix => 1
+    Q.Ask(v) => v
+    _ => zzz } }

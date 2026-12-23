@@ -1,0 +1,21 @@
+error Z
+fn call<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
+fn a(g) { let h: Int = call(g)
+    h }
+fn b(g) { call(g) + 1 }
+fn c(g) { call(g) == 1 }
+fn d(g) { 1 == call(g) }
+fn e(g) { let h: Result<Int, Z> = call(g)
+    h }
+fn f(g) { let h: Int? = call(g)
+    h }
+fn h(g) { call(g)! }
+fn i(g) { call(g) ?? 1 }
+fn j(g, k) { [call(g), call(k)] }
+fn k(g) { match call(g) {
+    Ok(n) => n
+    Err(e) => 1 } }
+fn l(g) { [g, fn { 1 }]
+    call(g) + 1 }
+fn m(g: fn() -> Int) { call(g) + 1 }
+fn n(g: fn() -> Result<Int, Z>) { call(g)! + 1 }

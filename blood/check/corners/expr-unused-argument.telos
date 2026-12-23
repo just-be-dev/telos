@@ -1,0 +1,21 @@
+effect Cell<T> = | Get -> T | Put(T) -> Unit
+effect Plain = | Go -> Int
+impl cell(v: Int) for Cell<Int> { Get => v
+    Put(x) => () }
+fn drop(f) { 1 }
+fn keep(f) { f }
+fn run(f) { f() }
+fn both(f, g) { f() }
+fn get() -> Int requires Cell<Int> { Cell.Get }
+fn go() -> Int requires Plain { Plain.Go }
+fn a() { drop(get) + drop(go) }
+fn b() { keep(get) }
+fn c() { run(get) + run(go) }
+fn d() { both(get, go) }
+fn e() { both(go, get) }
+fn f() { let h = get
+    (run(h), h()) }
+fn g() { (run(get) given cell(1)) + run(fn { Cell.Get }) }
+fn h() { [get, get][0]() }
+fn i() { drop(fn { Cell.Get }) }
+fn j() { run(get()) }
