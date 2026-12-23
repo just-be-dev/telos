@@ -24,8 +24,6 @@ RUST = [os.path.join(ROOT, "target/release/telos"), "bind"]
 BLOOD = [os.path.join(HERE, "out/bind")]
 REF = os.path.join(HERE, "tools/reference/bind-ref/target/release/bind-ref")
 LINES = os.path.join(HERE, "out/bind-lines")
-# Fixed-width integers: the port's checker does not have them yet, and the reference cannot bind them.
-FIXED = re.compile(r"\bU?Int(8|16|32|64)\b")
 TARGETS = ("outline", "typescript", "effect-ts")
 CHECKERS = os.path.join(ROOT, "examples/checkers/checkers.telos")
 INVENTORY = os.path.join(ROOT, "crates/telos-cli/tests/fixtures/inventory/main.telos")
@@ -136,11 +134,9 @@ def programs(files):
     if skipped: print(f"programs: {skipped} times the port skips the entries a target cannot bind and the reference refuses the program")
     # The reference ends with an internal error on some valid programs, which the port binds or refuses (differences/bind.md).
     fixed = {f for f, _, _, w, _ in done if w and "--- rust 70\n" in w[0] and "internal error: malformed host contract" in w[0] and "--- blood 70" not in w[0]}
-    if fixed: print(f"programs: {len(fixed)} end with an internal error in the reference only")
+    if fixed: print(f"programs: {len(fixed)} end with an internal error in the reference only: {' '.join(os.path.relpath(f, ROOT) for f in sorted(fixed)[:40])}")
     done = [d for d in done if d[0] not in fixed]
-    waits = {f for f, _, _, w, _ in done if w and (FIXED.search(open(f, errors="replace").read()) or "only integers, Float" in w[0])}
-    if waits: print(f"programs: {len(waits)} differ for the fixed-width integers the port's checker does not have yet")
-    return [w for d in done if d[0] not in waits for w in d[3]]
+    return [w for d in done for w in d[3]]
 
 
 def write(side, path, text):

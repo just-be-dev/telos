@@ -28,7 +28,6 @@
 - Letters added to Unicode after version 16 have a case here and none in Rust 1.90, so they can split a name into words. Only a file's name can hold one.
 - The usage text after an error lists the commands the port has.
 - A document that is no contract is refused with other words than serde's. The command never reads one.
-- Until the checker has the fixed-width integers, programs that use them are rejected before `bind` sees them.
 
 ## The same in both, and worth knowing
 
