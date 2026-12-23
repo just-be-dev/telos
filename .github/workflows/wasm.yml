@@ -44,7 +44,13 @@ jobs:
           mv artifacts release
           node --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
-          globalThis.fetch = async url => new Response(readFileSync("release/" + new URL(url).pathname.split("/").pop()));
+          import { releaseName } from "./scripts/wasm-artifact.ts";
+          const name = releaseName();
+          const assets = { [name]: "telos.wasm", [`${name}.json`]: "telos.wasm.json" };
+          globalThis.fetch = async (url) => {
+            const asset = assets[new URL(url).pathname.split("/").pop()];
+            return asset ? new Response(readFileSync(`release/${asset}`)) : new Response(null, { status: 404 });
+          };
           await import("./scripts/ensure-wasm.ts");
           JS
           node scripts/wasm-artifact.ts check
@@ -100,14 +106,29 @@ jobs:
       - run: npx vitest run
       - run: node --test 'test/**/*.test.js'
 
+  # What a deploy runs before Cloudflare is involved, in the image the Projects runner uses.
+  site:
+    needs: build
+    runs-on: ubuntu-latest
+    container: oven/bun:1.4.3-debian
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: telos-wasm
+          path: artifacts
+      - run: bun run build
+      - run: test -s dist/index.html && test -s dist/tour/index.html && ls dist/repl/telos.*.wasm
+
   publish:
     needs: [build, test]
     if: github.event_name == 'release' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    concurrency:
-      group: wasm-${{ github.ref }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -119,13 +140,26 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          if [[ -z "$TAG" ]]; then
-            # An older build can finish after a newer push.
-            [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-            TAG=wasm-main
-            if ! gh release view "$TAG" >/dev/null 2>&1; then
-              gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "Wasm for main" \
-                --notes "Rolling build for the site. See telos.wasm.json for the current source digest."
-            fi
+          if [[ -n "$TAG" ]]; then
+            gh release upload "$TAG" telos.wasm telos.wasm.json --clobber
+            exit 0
           fi
+          TAG=wasm-main
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "Wasm for main" \
+              --notes "Builds for the site, named after the digest of their sources. telos.wasm is main's."
+          fi
+          # A deploy can be of a commit that main has moved past, so each state of the sources
+          # keeps its own module (releaseName in scripts/wasm-artifact.ts). The manifest goes
+          # last: once it is there, so is the module.
+          name=telos.$(jq -r '.sources.digest[0:16]' telos.wasm.json).wasm
+          assets=$(gh api --paginate "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')
+          if ! grep -qxF "$name.json" <<<"$assets"; then
+            cp telos.wasm "$name"
+            cp telos.wasm.json "$name.json"
+            gh release upload "$TAG" "$name" --clobber
+            gh release upload "$TAG" "$name.json" --clobber
+          fi
+          # An older build can finish after a newer push.
+          [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
           gh release upload "$TAG" telos.wasm telos.wasm.json --clobber

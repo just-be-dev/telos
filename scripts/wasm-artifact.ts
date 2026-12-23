@@ -69,6 +69,10 @@ export function sourceDigest(): { digest: string; files: number } {
   return { digest: hash.digest("hex"), files: files.length };
 }
 
+/** The module's name on the wasm-main release: one for each state of the sources. */
+export const releaseName = (digest: string = sourceDigest().digest): string =>
+  `telos.${digest.slice(0, 16)}.wasm`;
+
 export const readManifest = (): Manifest => JSON.parse(readFileSync(MANIFEST, "utf8"));
 
 const REBUILD = "mise run wasm:artifact";

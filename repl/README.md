@@ -120,11 +120,14 @@ and sets the worker's. `repl/headers.ts` applies the file the same way for
 
 GitHub Actions attaches `telos.wasm` and `telos.wasm.json` to published
 releases and refreshes the [wasm-main prerelease](https://github.com/just-be-dev/telos/releases/tag/wasm-main)
-on pushes to main. Pull requests only build and verify the files.
+on pushes to main. There each build also keeps a name of its own, `telos.<digest>.wasm`
+and `.json`, after the digest of the sources it was built from. Pull requests build and
+verify the files, and build the site with them the way a deploy does.
 
 Projects has Bun but no Blood. `bun run build` reuses a verified local pair
-or downloads both assets from wasm-main, waiting up to ten minutes for CI,
-which publishes them once the JavaScript suites pass on them. If the source
+or downloads the pair with this checkout's digest from wasm-main, so a commit that main
+has moved past can still be deployed. It waits up to ten minutes for CI, which
+publishes the pair once the JavaScript suites pass on it. If the source
 digest, size or SHA-256 doesn't match, the build fails.
 The REPL ships only `dist/repl/telos.<sha16>.wasm`.
 
