@@ -3,7 +3,8 @@
 `bench/vm/` holds the workloads that measure how fast the native Telos engine
 (`blood/runtime`) executes scripts, apart from compiling and loading them.
 `scripts/bench-vm.ts` compiles each one and has `telos-bench` (`blood/cli/bench.blood`)
-time it. The tasks build both with Blood, which has to be on `PATH`.
+time it. The tasks build both with Blood, which mise installs. On Linux, Blood
+needs Clang 16 or newer; on a Mac, the Xcode Command Line Tools.
 
 ```sh
 mise run bench:vm                                   # all workloads, table on stdout
