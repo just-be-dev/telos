@@ -56,6 +56,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
     let p = s.prune(t)
     match p {
         .Int => out.push("Int")
+        .Fixed(t) => out.push(t.name())
         .Float => out.push("Float")
         .Range => out.push("Range")
         .View(v) => out.push(v.name())
@@ -288,6 +289,7 @@ fn Store.key_in(s: Store, t: Ty, depth: u64, mut out: str) {
 fn raw_key(t: Ty, mut out: str) {
     match t {
         .Int => out.push("Int")
+        .Fixed(t) => out.push("Fixed(${t.name()})")
         .Float => out.push("Float")
         .Str => out.push("Str")
         .Bool => out.push("Bool")
@@ -406,7 +408,7 @@ fn Store.owned_all(s: Store, items: Vec<Ty>, mut seen: Set<str>) -> bool {
 fn Store.owned_in(s: Store, t: Ty, mut seen: Set<str>) -> bool {
     let p = s.prune(t)
     match p {
-        .Int | .Float | .Str | .Bool | .Unit | .Never | .Range | .View(_) => true
+        .Int | .Fixed(_) | .Float | .Str | .Bool | .Unit | .Never | .Range | .View(_) => true
         .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => s.owned_all(parts(p), mut seen)
         .Result(ok, row) => s.owned_in(ok.view(), mut seen) && s.owned_errors(row, mut seen)
         .Error(row) => s.owned_errors(row, mut seen)

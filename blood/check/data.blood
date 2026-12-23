@@ -5,7 +5,7 @@ namespace check
 /// The coverage family of a union's constructors.
 fn union_family(name: str) -> str { "union $name" }
 
-fn is_builtin_type(name: str) -> bool { list_has(["Int", "String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars"], name) }
+fn is_builtin_type(name: str) -> bool { list_has(["String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars"], name) || integer_type(name).is_some() }
 
 // --- declarations -----------------------------------------------------------------
 
@@ -369,6 +369,7 @@ fn Checker.optional_member(mut c: Checker, object: ast.Expr, name: str, at: core
 fn Checker.coalesce(mut c: Checker, value: ast.Expr, fallback: ast.Expr, at: core.Span) -> Ty {
     let t = c.expr(value)
     let payload = c.option_payload(t, "??", at)
+    if payload is .Some(item) { c.context = c.literal_context(item) }
     let f = c.expr(fallback)
     let .Some(item) = payload else { return .Unknown }
     c.joined(TYPE_MISMATCH, at, "The fallback of ??", item, f) ?? .Unknown
@@ -420,7 +421,7 @@ fn Checker.record(mut c: Checker, entries: Vec<ast.RecordEntry>, hint: Option<Ty
     for entry in entries {
         match entry {
             .Field { name, value } => {
-                if hint is .Some(h) { if h is .Record(known, _) { c.context = field_of(known, name.name) } }
+                if hint is .Some(h) { if c.payload(h) is .Record(known, _) { c.context = field_of(known, name.name) } }
                 let t = c.expr(value)
                 if c.store.is_never(t) { never = true }
                 if !names_add(mut explicit, name.name) { c.error(RECORD, "Field ${name.name} is written twice", name.span) }
@@ -494,6 +495,23 @@ fn Checker.loop_binder(mut c: Checker, binder: ast.Pattern, item: Ty) {
     }
 }
 
+/// The type a value assigned to `root` at `path` must have, as far as it is known, to type
+/// its integer literals (§2.3.9).
+fn Checker.place_type(c: Checker, root: ast.Ident, path: Vec<ast.Selector>) -> Option<Ty> {
+    let .Some(cell) = c.scope.lookup(root.name) else { return .None }
+    let t = c.store.prune(cell.ty)
+    for s in path {
+        let inner: Option<Ty> = .None
+        match s {
+            .Field(name) => { if t is .Record(_, _) { if c.store.record_view(t) is .Some(v) { inner = field_of(v.fields, name.name) } } }
+            .Index { .. } => { if t is .List(item) { inner = .Some(item.view().to_owned()) } }
+        }
+        let .Some(next) = inner else { return .None }
+        t = c.store.prune(next)
+    }
+    c.literal_context(t)
+}
+
 /// `root.a[i].b = value` (§5.3, §5.3.1). Indices are checked before the value.
 fn Checker.set_field(mut c: Checker, root: ast.Ident, path: Vec<ast.Selector>, value: ast.Expr, span: core.Span) -> Ty {
     let never = false
@@ -506,6 +524,7 @@ fn Checker.set_field(mut c: Checker, root: ast.Ident, path: Vec<ast.Selector>, v
             let _ = c.flow(TYPE_MISMATCH, index.anchor(), "Index", i, .Int)
         }
     }
+    c.context = c.place_type(root, path)
     let t = c.expr(value)
     if c.store.is_never(t) { never = true }
     let .Some(cell) = c.scope.lookup(root.name) else {

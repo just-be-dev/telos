@@ -1,0 +1,267 @@
+/// Integer types (spec §2.3.9): the type of a literal, arithmetic on fixed-width types, and
+/// the functions called through a type's name (port of telos-check/src/checker/integers.rs).
+namespace check
+
+/// Whether `e` is built only from integer literals, so that as an operand or an argument it
+/// takes its type from the others.
+fn literal_only(e: ast.Expr) -> bool {
+    match e.kind {
+        .Int(_) => true
+        .Negate(x) => literal_only(x.view())
+        .Binary { op, left, right, .. } => is_arithmetic(op) && literal_only(left.view()) && literal_only(right.view())
+        _ => false
+    }
+}
+
+fn is_literal_arg(a: ast.Arg) -> bool { if a is .Expr(x) { literal_only(x) } else { false } }
+
+fn is_arithmetic(op: ast.BinaryOp) -> bool { op is .Add | .Sub | .Mul | .Div | .Rem }
+
+/// The integer types a name or an argument can have: `Int`, or one of a fixed width.
+@derive(Copy)
+enum IntTy {
+    Any
+    Fixed(ir.FixedInt)
+}
+
+fn IntTy.ty(t: IntTy) -> Ty { match t { .Any => .Int, .Fixed(f) => .Fixed(f) } }
+
+fn integer_type(name: str) -> Option<IntTy> {
+    if name == "Int" || name == "BigInt" { return .Some(.Any) }
+    if ir.FixedInt.named(name) is .Some(t) { .Some(.Fixed(t)) } else { .None }
+}
+
+/// Whether `t` mentions a fixed-width type, looking through other types' arguments.
+fn Store.mentions_fixed(s: Store, t: Ty) -> bool {
+    let q = s.prune(t)
+    match q {
+        .Fixed(_) => true
+        .Option(i) | .List(i) | .Result(i, _) | .Full(i, _) => s.mentions_fixed(i.view())
+        .Tuple(items) | .Union(_, items) => s.any_fixed(items)
+        .Record(fields, _) => {
+            for f in fields { if s.mentions_fixed(f.ty) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+fn Store.any_fixed(s: Store, items: Vec<Ty>) -> bool {
+    for i in items { if s.mentions_fixed(i) { return true } }
+    false
+}
+
+/// `t` as an expected type that exists only to type integer literals: `.None` when it holds
+/// no fixed-width type, so that it changes nothing else.
+fn Checker.literal_context(c: Checker, t: Ty) -> Option<Ty> { if c.store.mentions_fixed(t) { .Some(c.store.prune(t)) } else { .None } }
+
+/// The expected type of a literal argument: its parameter's, or for a generic parameter the
+/// one the call's own expected type gives (`Some(5)` as `UInt8?`).
+fn Checker.literal_argument(mut c: Checker, param: Ty, ret: Ty, hint: Option<Ty>) -> Option<Ty> {
+    if !c.store.is_var(param) { return c.literal_context(param) }
+    let .Some(h) = hint else { return .None }
+    let wanted = c.store.prune(h)
+    while true {
+        let saved = c.store.save()
+        let found: Ty = .Unknown
+        if (try c.store.unify(ret, wanted)).is_ok() { found = c.store.prune(param) }
+        c.store.restore(move saved)
+        if found is .Fixed(_) { return .Some(found) }
+        // The call may be the payload of a completed value.
+        let inner: Ty = match wanted {
+            .Option(t) | .Result(t, _) | .Full(t, _) => c.store.prune(t.view())
+            _ => { return .None }
+        }
+        wanted = move inner
+    }
+    .None
+}
+
+/// The expected type of a machine clause's body (§6.5): the next state, paired with the reply
+/// when the operation has one.
+fn Checker.transition_context(c: Checker, op: OpSig, state: Ty) -> Option<Ty> {
+    let reply = c.payload(op.answer)
+    if reply is .Unit { return c.literal_context(state) }
+    c.literal_context(.Tuple([state.clone(), reply]))
+}
+
+/// The payload type an expression in a position of type `t` can have: a completion (§8.3) adds
+/// the layers around it.
+fn Checker.payload(c: Checker, t: Ty) -> Ty {
+    let q = c.store.prune(t)
+    match q {
+        .Option(i) | .Result(i, _) | .Full(i, _) => c.payload(i.view())
+        _ => q.clone()
+    }
+}
+
+fn Checker.expected_fixed(c: Checker, hint: Option<Ty>) -> Option<ir.FixedInt> {
+    if hint is .Some(h) { if c.payload(h) is .Fixed(t) { return .Some(t) } }
+    .None
+}
+
+/// `t` if it is a fixed-width type, as the expected type of literals beside it.
+fn Checker.if_fixed(c: Checker, t: Ty) -> Option<Ty> {
+    let q = c.store.prune(t)
+    if q is .Fixed(_) { .Some(q) } else { .None }
+}
+
+fn fixed_ty(t: Option<ir.FixedInt>) -> Option<Ty> { if t is .Some(f) { .Some(.Fixed(f)) } else { .None } }
+
+fn range_text(t: ir.FixedInt) -> str { "${t.name()}, which holds ${t.min()} to ${t.max()} (§2.3.9)" }
+
+/// An integer literal: of the expected integer type, otherwise an `Int`.
+fn Checker.int_literal(mut c: Checker, n: ast.IntLiteral, hint: Option<Ty>, at: core.Span) -> Ty {
+    let .Some(t) = c.expected_fixed(hint) else { return .Int }
+    if !t.holds_literal(n) { c.error(TYPE_MISMATCH, "${n.show()} does not fit ${range_text(t)}", at) }
+    .Fixed(t)
+}
+
+/// Prefix `-`. Directly before a literal it belongs to the literal.
+fn Checker.negate(mut c: Checker, x: ast.Expr, hint: Option<Ty>, e: ast.Expr) -> Ty {
+    if x.kind is .Int(n) { return c.int_literal(n.negated(), hint, e.span) }
+    c.context = fixed_ty(c.expected_fixed(hint))
+    let t = c.expr(x)
+    let num: Ty = match c.store.prune(t) {
+        .Float => .Float
+        .Fixed(f) => {
+            if !f.signed() {
+                c.error(TYPE_MISMATCH, "${f.name()} is unsigned; prefix - needs a signed type (§2.3.9)", e.anchor())
+                return .Fixed(f)
+            }
+            .Fixed(f)
+        }
+        _ => .Int
+    }
+    let _ = c.flow(TYPE_MISMATCH, e.anchor(), "Negation", t, num)
+    c.record_width(e.anchor(), num)
+    num
+}
+
+struct Operands {
+    left: Ty
+    right: Ty
+}
+
+/// The operands of an arithmetic operator or an ordering comparison. One built only from
+/// literals has the expected type, or that of the other operand.
+fn Checker.operands(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, hint: Option<Ty>) -> Operands {
+    let expected: Option<Ty> = if is_arithmetic(op) { fixed_ty(c.expected_fixed(hint)) } else { .None }
+    if expected.is_some() {
+        c.context = expected.clone()
+        let l = c.expr(left)
+        c.context = move expected
+        return Operands { left: l, right: c.expr(right) }
+    }
+    if literal_only(left) && !literal_only(right) {
+        let r = c.expr(right)
+        c.context = c.if_fixed(r)
+        return Operands { left: c.expr(left), right: r }
+    }
+    let l = c.expr(left)
+    if literal_only(right) { c.context = c.if_fixed(l) }
+    Operands { left: l, right: c.expr(right) }
+}
+
+/// The numeric type of an operator on `l` and `r`: `Float`, an integer type, or `Int` when
+/// neither operand decides. The caller checks both against it.
+fn Checker.numeric(c: Checker, op: ast.BinaryOp, l: Ty, r: Ty, hint: Option<Ty>) -> Ty {
+    let a = c.store.prune(l)
+    let b = c.store.prune(r)
+    if !(op is .Rem) && (a is .Float || b is .Float) { return .Float }
+    if a is .Fixed(_) | .Int { return a }
+    if b is .Fixed(_) | .Int { return b }
+    if is_arithmetic(op) { if c.expected_fixed(hint) is .Some(t) { return .Fixed(t) } }
+    .Int
+}
+
+/// Tell the runtime that the operator or integer pattern at `at` works on `t`.
+fn Checker.record_width(mut c: Checker, at: core.Span, t: Ty) { if t is .Fixed(f) { c.widths.insert(at, f) } }
+
+/// The type of an integer pattern against `ty`: its bounds must fit.
+fn Checker.int_pattern(mut c: Checker, p: ast.Pattern, bounds: Vec<ast.IntLiteral>, ty: Ty) -> Option<Ty> {
+    let .Fixed(t) = c.store.prune(ty) else { return .Some(.Int) }
+    for n in bounds {
+        if !t.holds_literal(n) {
+            c.error(PATTERN, "Pattern ${format_pattern(p)} cannot match: ${n.show()} does not fit ${range_text(t)}", p.span)
+            return .None
+        }
+    }
+    c.widths.insert(p.span, t)
+    .Some(.Fixed(t))
+}
+
+// --- functions --------------------------------------------------------------------
+
+/// The integer type `object` names, if it is one: `UInt8` of `UInt8.from`.
+fn Checker.integer_owner(c: Checker, object: ast.Expr) -> Option<IntTy> {
+    if object.kind is .Var(n) { if integer_type(n) is .Some(t) { if c.is_prelude(n) { return .Some(t) } } }
+    .None
+}
+
+/// `T.name` on an integer type, other than a direct call of a conversion.
+fn Checker.integer_member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) -> Option<Ty> {
+    let .Some(owner) = c.integer_owner(object) else { return .None }
+    let named = ir.FixedOp.named(name)
+    let shown = c.fmt(owner.ty())
+    if named is .Some(op) { if op is .From || owner is .Fixed(_) && op.converts() {
+        c.error(NOT_CALLABLE, "$shown.$name must be called directly, where its argument's type is known; write fn(x: T) { $shown.$name(x) }", at)
+        return .Some(.Unknown)
+    } }
+    let .Fixed(t) = owner else {
+        c.error(UNKNOWN_NAME, "Int has no function $name; it has Int.from(x). The fixed-width types have the others (§2.3.9)", at)
+        return .Some(.Unknown)
+    }
+    if name == "min_value" || name == "max_value" { return .Some(.Fixed(t)) }
+    let .Some(op) = named else {
+        c.error(UNKNOWN_NAME, "$shown has no function $name", at)
+        return .Some(.Unknown)
+    }
+    let params: Vec<Ty> = [.Fixed(t)]
+    if op is .ShiftLeft | .ShiftRight { params.push(.Int) } else if op.arity() == 2 { params.push(.Fixed(t)) }
+    let result: Ty = if op.optional() { ty_option(.Fixed(t)) } else { .Fixed(t) }
+    .Some(c.store.pure_fn(params, result))
+}
+
+/// `T.from(x)`, `T.checked_from(x)` or `T.wrapping_from(x)`.
+fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.Span) -> Option<Ty> {
+    let .Member { object, name } = callee.kind else { return .None }
+    let .Some(op) = ir.FixedOp.named(name.name) else { return .None }
+    if !op.converts() { return .None }
+    let .Some(owner) = c.integer_owner(object.view()) else { return .None }
+    if owner is .Any && !(op is .From) { return .None }
+    let target = c.fmt(owner.ty())
+    let what = "$target.${name.name}"
+    let single = args.len() == 1 && args[0] is .Expr(_)
+    if !single {
+        c.error(ARITY, "$what takes one argument", at)
+        return .Some(.Unknown)
+    }
+    let .Expr(x) = args[0] else { return .None }
+    let source = c.store.prune(c.expr(x))
+    let result: Ty = if op.optional() { ty_option(owner.ty()) } else { owner.ty() }
+    let fits = false
+    match source {
+        .Never | .Unknown => { return .Some(source) }
+        .Int => { fits = owner is .Any }
+        .Fixed(s) => { fits = if owner is .Fixed(t) { t.contains(s) } else { true } }
+        .Var(_) => {
+            c.error(TYPE_MISMATCH, "$what needs an argument whose integer type is known here; annotate it (§2.3.9)", x.anchor())
+            return .Some(result)
+        }
+        _ => {
+            c.error(TYPE_MISMATCH, "$what converts integers, got ${c.fmt(source)}", x.anchor())
+            return .Some(result)
+        }
+    }
+    if op is .From && !fits {
+        let s = c.fmt(source)
+        let message = if literal_only(x) {
+            "$target.from takes an $s, which may not fit; annotate the literal's type instead: let x: $target = ... (§2.3.9)"
+        } else {
+            "$target does not hold every $s; use $target.checked_from or $target.wrapping_from (§2.3.9)"
+        }
+        c.error(TYPE_MISMATCH, message, x.anchor())
+    }
+    .Some(result)
+}

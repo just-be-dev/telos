@@ -18,6 +18,7 @@ fn is_error_ctor(params: Vec<Ty>, ret: Ty) -> bool { params.len() == 1 && params
 fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.Span, capture: bool, hint: Option<Ty>) -> Ty {
     if names_var(callee, "Err") && !c.scope.has("Err") && !c.decls.contains("Err") { return c.err_(args, at) }
     if c.is_effect_perform(callee) { return c.effect_perform(args, at) }
+    if c.conversion(callee, args, at) is .Some(t) { return t.clone() }
     let member = c.task_member(callee)
     if member == "scope" { return c.task_scope(args, at) }
     if member == "Fork" { return c.task_fork(args, at) }
@@ -86,6 +87,11 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     for i in 0..args.len() {
         let .Expr(x) = args[i] else {
             given.push(.None)
+            continue
+        }
+        // Checked after the others, which may decide the parameter's type (§2.3.9).
+        if literal_only(x) {
+            given.push(.Some(ArgTy { ty: c.store.fresh(), at: x.anchor() }))
             continue
         }
         let want: Option<Ty> = .None
@@ -183,8 +189,15 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     }
     let rest: Vec<Ty> = []
     let diverges = false
-    for i in 0..given.len() {
+    let order: Vec<u64> = []
+    for late in [false, true] { for i in 0..args.len() { if is_literal_arg(args[i]) == late { order.push(i) } } }
+    for i in order {
         if given[i] is .Some(g) {
+            if args[i] is .Expr(x) && literal_only(x) {
+                c.context = c.literal_argument(params[i], ret, hint)
+                let t = c.expr(x)
+                let _ = c.unify(TYPE_MISMATCH, g.at, "", t, g.ty)
+            }
             if c.never(g.ty) { diverges = true }
             let context = "Argument ${i + 1} of $what"
             let before = c.store.reqs.violation_count()

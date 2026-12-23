@@ -174,6 +174,7 @@ fn Checker.completion_clause(mut c: Checker, k: ast.Completion, h: HandlerTy, na
     if c.check_binders(PATTERN, [k.pattern.clone()], k.span) && ok { c.irrefutable(k.pattern, input, "The completion pattern of impl $name") }
     let row = c.store.open_row()
     c.boundaries.push(Boundary { row, dynamic: .Some("A failure in the completion clause of $name propagates to the function that installs it; that destination is not checked") })
+    c.context = c.literal_context(answer)
     let body = c.expr(k.body)
     let _ = c.pop_boundary()
     let _ = c.flow(TYPE_MISMATCH, k.body.anchor(), "The completion clause of $name", body, answer)
@@ -206,11 +207,14 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
             c.scope.define(resume.name, continuation)
             let row = c.store.open_row()
             c.boundaries.push(Boundary { row, dynamic: .Some("A failure in the ${op.name} clause with an explicit continuation propagates to the function that installs $name; that destination is not checked") })
+            c.context = c.literal_context(result)
             let body = c.expr(clause.body)
             let _ = c.pop_boundary()
             let _ = c.flow(TYPE_MISMATCH, clause.body.anchor(), "The ${op.name} clause", body, result)
         } else {
-            c.boundaries.push(c.clause_boundary(op, "impl $name"))
+            let b = c.clause_boundary(op, "impl $name")
+            b.expected = c.literal_context(op.answer)
+            c.boundaries.push(move b)
             c.tail(clause.body)
             let _ = c.complete(c.pop_boundary(), .Some(op.answer.clone()), "The ${op.name} clause of impl $name answers", .Value, .None)
         }
@@ -302,6 +306,7 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
     }
     let saved_ctors = std.mem.replace(mut c.ctors, move ctors)
     c.push_setup_boundary(name)
+    c.context = c.literal_context(state)
     let initial = c.expr(d.initial)
     let _ = c.pop_boundary()
     let _ = c.flow(MACHINE, d.initial.anchor(), "machine $name: initial", initial, state)
@@ -351,6 +356,7 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
         if !c.check_binders(MACHINE, all, clause.span) { ok = false }
         if !ok { structural_ok = false }
         c.boundaries.push(c.clause_boundary(op, place))
+        c.context = c.transition_context(op, state)
         let body = c.expr(clause.body)
         let _ = c.pop_boundary()
         c.transition(name, op, state, body, clause.body.span, clause.body.anchor())
@@ -372,7 +378,7 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
             c.error(NON_EXHAUSTIVE, "$place has no clause for ${effect.name}.${op.name}", d.span)
             continue
         }
-        let result = try analyze(rows, [], ctor_infos(c.ctors), true, true)
+        let result = try analyze(rows, [], ctor_infos(c.ctors), c.widths, true, true)
         if result is .Err(e) { c.error(PATTERN, e.reason.clone(), d.clauses[at[0]].span) }
         let .Ok(r) = result else { continue }
         if !r.unreachable.is_empty() {

@@ -266,6 +266,8 @@ struct Checker {
     setup_fails: Map<str, u64>
     deferred_rows: Vec<DeferredRow> = []
     insertions: Vec<Insertion> = []
+    /// The fixed-width operators and patterns (§2.3.9).
+    widths: Map<core.Span, ir.FixedInt>
     error_sets: Map<str, Vec<str>>
     req_frames: Vec<ReqFrame> = []
     cells: u64 = 0
@@ -378,7 +380,7 @@ struct NamedTys {
 fn Checker.new() -> Checker {
     Checker {
         store: Store.new(), seen: Set.new(), decls: Map.new(), effects: Map.new(), globals: Map.new(), scope: Scope.root()
-        setup_fails: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
+        setup_fails: Map.new(), widths: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
         kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new()

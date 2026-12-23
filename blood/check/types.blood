@@ -22,6 +22,8 @@ pub struct FieldTy {
 @derive(Eq)
 pub enum Ty {
     Int
+    /// A fixed-width integer type (spec §2.3.9).
+    Fixed(ir.FixedInt)
     Float
     Str
     Bool
@@ -505,6 +507,7 @@ fn Store.relate(mut s: Store, actual: Ty, expected: Ty, mode: Mode) fails { Mism
     match (a, e) {
         (.Int, .Int) | (.Float, .Float) | (.Str, .Str) | (.Bool, .Bool) | (.Unit, .Unit) | (.Range, .Range) | (.Never, .Never) => {}
         (.View(x), .View(y)) if x == y => {}
+        (.Fixed(x), .Fixed(y)) if x == y => {}
         (.Tuple(xs), .Tuple(ys)) if xs.len() == ys.len() => s.relate_all(xs, ys, mode, a, e)?
         (.Result(xo, xr), .Result(yo, yr)) => {
             s.relate_in(xo.view(), yo.view(), mode, a, e)?
