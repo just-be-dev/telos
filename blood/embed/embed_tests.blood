@@ -158,6 +158,13 @@ test "an ungranted operation ends the run even when its task is cancelled in the
     }
 }
 
+test "two tasks at operations the host does not provide end the run, unasked" {
+    let x = started("effect Log =\n    | Ev(label: String) -> Unit\neffect Net =\n    | Get -> Int\nfn main() requires { Log, Net } {\n    Task.scope(fn {\n        let a = Task.Fork(fn { bracket(fn { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) { Net.Get }) })\n        let b = Task.Fork(fn { Net.Get })\n        (a.Join, b.Join)\n    })\n}\n", ["Log", "Net"])?
+    x.granted = []
+    assert next(mut x) == "Unhandled operation Net.Get: the host does not provide Net"
+    assert x.is_ended()
+}
+
 test "issued requests are kept only for a host that asks" {
     let x = started("effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    mut n = 0\n    while n < 200 {\n        Log.Ev(\"x\")\n        n += 1\n    }\n    n\n}\n", ["Log"])?
     for i in 0..200 {
