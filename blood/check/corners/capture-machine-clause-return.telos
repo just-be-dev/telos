@@ -1,0 +1,11 @@
+effect Door = | Open -> Unit
+machine door() for Door {
+    state = | A(f: fn() -> Int)
+    initial A(fn { 1 })
+    _, Open => {
+        mut m = 1
+        let r = m > 0 ? { A(fn { m }) } ?? { A(fn { 2 }) }
+        m > 1 ? { r } ?? { A(fn { 3 }) }
+    }
+}
+fn main() { Door.Open given door() }

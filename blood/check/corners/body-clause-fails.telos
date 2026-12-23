@@ -1,0 +1,14 @@
+error Bad
+error Worse
+effect Two = | Op(a: Int) -> Int | May(a: Int) -> Result<Int, Bad> | Opt(a: Int) -> Int?
+impl one() for Two {
+    Op(a) => Bad
+    May(a) => a > 1 ? { Worse } ?? { a }
+    Opt(a) => a > 1 ? { None } ?? { a }
+}
+impl two() for Two {
+    Op(a) => Two.May(a)!
+    May(a) => Two.May(a)
+    Opt(a) => Two.Opt(a)? + 1
+}
+fn main() { Two.Op(1) given one() }

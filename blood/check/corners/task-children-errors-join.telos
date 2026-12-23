@@ -1,0 +1,9 @@
+error A
+error B(n: Int)
+fn main() {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn { A })
+        let b = tasks.Fork(fn { 1 < 2 ? { B(1) } ?? { 3 } })
+        b.Join!
+    })!
+}

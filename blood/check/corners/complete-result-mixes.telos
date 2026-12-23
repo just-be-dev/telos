@@ -1,0 +1,21 @@
+error Bad
+error Low
+fn may(n: Int) -> Result<Int, Bad> { Bad }
+fn low(n: Int) -> Result<Int, Low> { Low }
+fn opt(n: Int) -> Result<Int?, Bad> { None }
+fn a(n: Int) { n > 1 ? { may(n) } ?? { 2 } }
+fn b(n: Int) { n > 1 ? { may(n) } ?? { low(n) } }
+fn c(n: Int) { n > 1 ? { opt(n) } ?? { 2 } }
+fn d(n: Int) { n > 1 ? { opt(n) } ?? { Low } }
+fn e(n: Int) { match n {
+    1 => opt(n)
+    2 => may(n)
+    _ => 3
+} }
+fn f(n: Int) { n > 1 ? { Ok(1) } ?? { Err(Bad) } }
+fn g(n: Int) { n > 1 ? { Ok(None) } ?? { 3 } }
+fn h(n: Int) { n > 1 ? { Some(may(n)) } ?? { may(n) } }
+fn i(n: Int, x: Int?) {
+    x?
+    n > 1 ? { Some(may(n)) } ?? { opt(n) }
+}

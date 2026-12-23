@@ -1,0 +1,19 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn even(n: Int, f: fn() -> Int, g) { n == 0 ? { f } ?? { odd(n - 1, g, f) } }
+fn odd(n: Int, f, g) { n == 0 ? { g } ?? { even(n - 1, g, f) } }
+fn chain(n: Int, f) { n == 0 ? { (f, 1) } ?? { chain(n - 1, f) } }
+fn wrap(f) { fn { f } }
+fn apply(f, x) { f(x) }
+fn compose(f, g) { fn(x) { f(g(x)) } }
+fn main() {
+    ({
+        let a = even(1, fn { c.Next }, fn { 1 })
+        let (b, n) = chain(2, fn { c.Next })
+        (n, a, wrap(fn { c.Next }), apply(wrap, fn { c.Next })())
+    }) given from(1) as c
+}
+fn parts() { ({ chain(2, fn { c.Next }) }) given from(1) as c }
+fn wrapped() { ({ wrap(fn { c.Next }) }) given from(1) as c }
+fn applied() { ({ apply(fn(x) { fn { x } }, fn { c.Next }) }) given from(1) as c }
+fn composed() { ({ compose(fn(x) { fn { c.Next } }, fn(y) { y }) }) given from(1) as c }

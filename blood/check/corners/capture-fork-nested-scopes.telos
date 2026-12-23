@@ -1,0 +1,10 @@
+fn main() {
+    Task.scope(fn(outer) {
+        let kept = Task.scope(fn(inner) {
+            let a = outer.Fork(fn { 1 })
+            let b = inner.Fork(fn { a.Join })
+            a
+        })!
+        kept.Join
+    })
+}

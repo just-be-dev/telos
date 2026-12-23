@@ -1,0 +1,9 @@
+type Shape = | Dot | Line(n: Int)
+effect Draw = | Put(s: Shape) -> Int
+impl one() for Draw {
+    Put(Blob) => 1
+    Put(3) => 2
+    Put(Line(a, b)) => 2
+}
+impl two() for Draw { Put({ a: 1 }) => 1 }
+fn main() { Draw.Put(Dot) given one() }

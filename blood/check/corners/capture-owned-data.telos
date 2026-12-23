@@ -1,0 +1,34 @@
+type Tree<T> = | Leaf(v: T) | Node(l: Tree<T>, r: Tree<T>)
+type Pair = { a: Int, b: String }
+type Fn = | Fn(f: fn() -> Int)
+fn hold<T>(f: fn() -> Int, x: T) -> T {
+    f()
+    x
+}
+fn id(x) { x }
+fn a() {
+    mut n = 1
+    hold(fn { n }, [1, 2])
+}
+fn b() {
+    mut n = 1
+    hold(fn { n }, Node(Leaf(1), Leaf(2)))
+}
+fn c() {
+    mut n = 1
+    hold(fn { n }, Fn(fn { 1 }))
+}
+fn d() {
+    mut t = Leaf(1)
+    id(t)
+}
+fn e() {
+    mut p = { a: 1, b: "s" }
+    { a: id(fn { p })(), b: id(fn { p }) }
+}
+fn f(x: Int?) {
+    mut p: Fn? = None
+    p = Some(Fn(fn { 1 }))
+    let g = fn { p }
+    g()
+}

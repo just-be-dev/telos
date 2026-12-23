@@ -1,0 +1,16 @@
+type Shape = | Dot | Line(n: Int)
+effect Draw = | Put(s: Shape, b: Bool) -> Int
+impl gaps() for Draw {
+    Put(Dot, true) => 1
+    Put(Line(3), _) => 2
+}
+impl shadow() for Draw {
+    Put(_, _) => 1
+    Put(Dot, true) => 2
+    Put(Line(_), _) => 3
+}
+impl literals() for Draw {
+    Put(Dot, _) => 1
+    Put(Line(1), _) => 2
+}
+fn main() { Draw.Put(Dot, true) given gaps() }

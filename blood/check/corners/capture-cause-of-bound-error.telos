@@ -1,0 +1,11 @@
+error Low(f: fn() -> Int)
+error High
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn may(f: fn() -> Int) -> Result<Int, Low> { Low(f) }
+fn main() {
+    match may(fn { c.Next }) {
+        Ok(n) => n
+        Err(e) => High caused_by e
+    } given from(1) as c
+}

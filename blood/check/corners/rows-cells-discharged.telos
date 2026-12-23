@@ -1,0 +1,24 @@
+fn a() -> Int requires {} {
+    mut n = 1
+    let f = fn { n = n + 1 }
+    f()
+    n
+}
+fn b() -> Int requires {} {
+    mut n = 1
+    let f = fn {
+        mut m = 1
+        let g = fn { m = n }
+        g()
+        m
+    }
+    f()
+}
+fn c(run: fn(fn() -> Unit requires {}) -> Unit) {
+    mut n = 1
+    run(fn { n = 2 })
+    run(fn {
+        mut m = 1
+        m = 2
+    })
+}

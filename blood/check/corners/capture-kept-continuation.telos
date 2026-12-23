@@ -1,0 +1,10 @@
+effect Counter = | Next -> Int
+effect Sink = | Put(f: fn(Int) -> Int) -> Unit
+fn put(f) { Sink.Put(f) }
+impl keep() for Counter {
+    Next, k => {
+        put(k)
+        1
+    }
+}
+fn main() { Counter.Next given keep() }

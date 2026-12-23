@@ -1,0 +1,16 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter {
+    mut k = n
+    Next => {
+        k = k + 1
+        k
+    }
+}
+fn main() {
+    Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) given from(1)
+}
+fn fine() {
+    Task.scope(fn { Task.Fork(fn { Counter.Next given from(1) }).Join })
+}
+fn helper() { Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) }
+fn far() { helper() given from(2) }

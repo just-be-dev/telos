@@ -1,0 +1,11 @@
+effect Counter = | Next -> Int
+impl keep() for Counter {
+    Next, k => {
+        let r = Task.scope(fn(tasks) {
+            for i in 0..3 { tasks.Fork(fn { k(i) }) }
+            1
+        })!
+        r
+    }
+}
+fn main() { Counter.Next given keep() }

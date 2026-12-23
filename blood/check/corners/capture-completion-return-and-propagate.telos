@@ -1,0 +1,23 @@
+error Bad(f: fn() -> Int)
+effect Counter = | Next -> Int
+impl a() for Counter {
+    mut n = 1
+    Next => {
+        n > 1 ?> { return n }
+        n
+    }
+    return(x) => {
+        mut m = x
+        Bad(fn { m + n })
+    }
+}
+machine b() {
+    effect = | Open
+    state = | A(f: fn() -> Int)
+    mut n = 1
+    initial A(fn { 1 })
+    A(f), Open => {
+        n > 1 ?> { return A(fn { n }) }
+        A(f)
+    }
+}

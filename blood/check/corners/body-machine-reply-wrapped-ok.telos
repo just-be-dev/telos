@@ -1,0 +1,10 @@
+error Bad
+effect Door = | Open -> Result<Int, Bad> | Look -> Int? | Both -> Result<Int?, Bad>
+machine door() for Door {
+    state = | A
+    initial A
+    _, Open => (A, Ok(1))
+    _, Look => (A, Some(1))
+    _, Both => (A, Ok(Some(1)))
+}
+fn main() { Door.Open given door() }

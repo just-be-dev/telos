@@ -1,0 +1,25 @@
+effect Sink = | Put(f: fn() -> Int, n: Int) -> Int | Nil -> Int
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn a() {
+    ({
+        match Effect<Sink>.Put(fn { c.Next }, 1) {
+            Sink.Put(f, n) => f
+            Sink.Nil => fn { 1 }
+        }
+    }) given from(1) as c
+}
+fn b(r: Effect<Sink>) {
+    match r {
+        Sink.Put(f, n) => 1
+        other => 2
+    }
+}
+fn d() {
+    ({
+        match Effect<Sink>.Put(fn { c.Next }, 1) {
+            Sink.Put(f, n) => 1
+            other => { Effect.perform(other) }
+        }
+    }) given from(1) as c
+}

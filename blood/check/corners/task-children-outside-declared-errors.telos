@@ -1,0 +1,27 @@
+error A
+error B
+fn a() {
+    Task.scope(fn -> Result<Int, A> {
+        Task.Fork(fn { B })
+        1
+    })
+}
+fn b() -> Result<Int, A> {
+    Task.scope(fn {
+        Task.Fork(fn { B })
+        1
+    })
+}
+fn c(e: Result<Int, A>) {
+    Task.scope(fn {
+        Task.Fork(fn { B })
+        e
+    })!
+}
+fn d<E>(f: fn() -> Result<Int, E>) {
+    Task.scope(fn {
+        Task.Fork(f)
+        Task.Fork(fn { A })
+        1
+    })
+}

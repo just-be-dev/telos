@@ -1,0 +1,13 @@
+error Low(f: fn() -> Int)
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn a() {
+    ({
+        c.Next > 1 ?> Low(fn { c.Next })
+        1
+    }) given from(1) as c
+}
+fn b() -> Result<Int, Low> {
+    let r = c.Next > 1 ? { Low(fn { c.Next }) } ?? { 3 } given from(1) as c
+    r
+}

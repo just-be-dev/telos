@@ -1,0 +1,12 @@
+type Box = | Box(f: fn() -> Int) | Empty
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn a() { ({ Box.Box(fn { c.Next }) }) given from(1) as c }
+fn b() { ({ Box.Empty }) given from(1) as c }
+fn d() { ({ [Box(fn { c.Next })] }) given from(1) as c }
+fn e() { ({ Box }) given from(1) as c }
+fn f() { ({ from(c.Next) }) given from(1) as c }
+fn g() { ({ let i = from
+    i }) given from(1) as c }
+fn h() { ({ 0..c.Next }) given from(1) as c }
+fn i() { ({ Range.count(0..c.Next) }) given from(1) as c }

@@ -1,0 +1,8 @@
+effect Counter = | Next -> Int
+impl twice() for Counter {
+    Next, k => {
+        let a = Task.scope(fn { k(1) })!
+        let b = Task.scope(fn { k(2) })!
+        a + b + k(3)
+    }
+}

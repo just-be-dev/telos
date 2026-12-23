@@ -1,0 +1,8 @@
+effect Log = | Info(m: String) -> Unit
+type Job = | Job(run: fn() -> Unit requires {})
+fn main() {
+    let j = Job(fn { Log.Info("a") })
+    let k: fn() -> Unit requires {} = fn { Log.Info("a") }
+    let l: { f: fn() -> Unit requires {} } = { f: fn { Log.Info("a") } }
+    ()
+}

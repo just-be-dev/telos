@@ -1,0 +1,26 @@
+effect Counter = | Next -> Int
+effect Sink = | Put(f: fn() -> Int) -> Unit
+fn make(start: Int) {
+    impl Counter {
+        mut n = start
+        Next => {
+            n = n + 1
+            n
+        }
+    }
+}
+fn main() {
+    mut m = 1
+    let i = impl Counter { Next => 3 }
+    let j = impl(p: Int) for Counter { Next, k => k(p) + k(p) }
+    (Counter.Next given i) + (Counter.Next given j(1)) + (Counter.Next given make(1))
+}
+fn kept() { ({ fn { c.Next } }) given make(1) as c }
+fn local() {
+    let s = impl Sink { Put(f) => () }
+    ({ ({ Sink.Put(fn { c.Next }) }) given make(1) as c }) given s
+}
+fn cell() {
+    mut m = 1
+    Counter.Next given impl Counter { Next => m }
+}

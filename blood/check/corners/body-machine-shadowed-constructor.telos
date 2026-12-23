@@ -1,0 +1,9 @@
+type Other = | A | Green(n: Int)
+effect Door = | Open -> Unit
+machine door() for Door {
+    state = | A | B(n: Int)
+    initial A
+    A, Open => A
+    B(_), Open => B(1)
+}
+fn main() -> Other { A }

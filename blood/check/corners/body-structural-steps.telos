@@ -1,0 +1,9 @@
+type Message = | Text(String) | Other
+effect Copy<T> = | copy(x: T) -> T
+impl<k, T, R> Copy<{ [k](T), ..R } as U> {
+    copy(value) => match value {
+        [k](x) => [k](x)
+        ..tail => value
+    }
+}
+fn main() { Copy.copy(Text("ok")) }

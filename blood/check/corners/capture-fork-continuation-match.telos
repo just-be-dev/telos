@@ -1,0 +1,12 @@
+effect Counter = | Next -> Int
+impl keep() for Counter {
+    Next, k => {
+        k(1)
+        match Task.scope(fn {
+            Task.Fork(fn { k(1) }).Join
+        }) {
+            Ok(n) => n
+        }
+    }
+}
+fn main() { Counter.Next given keep() }

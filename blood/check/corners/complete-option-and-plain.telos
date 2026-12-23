@@ -1,0 +1,21 @@
+fn a(n: Int) { n > 1 ? { Some(1) } ?? { 2 } }
+fn b(n: Int) { n > 1 ? { Some(1) } ?? { None } }
+fn c(n: Int, x: Int?) {
+    let y = x?
+    n > 1 ? { Some(y) } ?? { None }
+}
+fn d(n: Int, x: Int?) {
+    x?
+    n > 1 ? { return None } ?? { return Some("a") }
+}
+fn e(x: Int?) {
+    x?
+    loop { () }
+}
+fn f(x: Int?) {
+    let g = fn {
+        x?
+        3
+    }
+    g()
+}

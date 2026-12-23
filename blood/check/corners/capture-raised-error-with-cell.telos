@@ -1,0 +1,16 @@
+error Low(f: fn() -> Int)
+fn a() {
+    mut n = 1
+    n > 1 ? { Low(fn { n }) } ?? { 3 }
+}
+fn b() -> Result<Int, Low> {
+    mut n = 1
+    Low(fn { n })
+}
+fn c() {
+    mut n = 1
+    match a() {
+        Ok(m) => m
+        Err(Low(f)) => f()
+    }
+}

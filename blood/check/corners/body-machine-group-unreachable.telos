@@ -1,0 +1,18 @@
+effect Door = | Open -> Unit | Knock(n: Int) -> Int
+machine door() for Door {
+    state = | Shut | Ajar(times: Int)
+    initial Shut
+    Shut {
+        Open => Ajar(0)
+        Knock(_) => (Shut, 0)
+        Knock(1) => (Shut, 1)
+    }
+    Ajar(n) as s {
+        Open => s
+        Knock(k) => (s, n + k)
+    }
+    Shut | Ajar(_) {
+        Open => Shut
+    }
+}
+fn main() { Door.Open given door() }

@@ -1,0 +1,18 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+impl a() for Counter {
+    Next, k => {
+        for _ in [k] { 1 }
+        for (j, _) in [(k, k)] { j(1) }
+        k(1)
+    }
+}
+fn b() {
+    mut kept = []
+    ({
+        for { f, n } in [{ f: fn { c.Next }, n: 1 }] { kept = [f] }
+        for _ in [fn { c.Next }] { () }
+        1
+    }) given from(1) as c
+}
+fn d() { for _ in [1, 2.5] { () } }

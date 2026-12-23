@@ -1,0 +1,16 @@
+error Bad
+effect Door = | Open -> Unit | Look -> Int?
+fn may() -> Result<Int, Bad> { Bad }
+machine door() for Door {
+    state = | A(n: Int)
+    initial A(may()!)
+    _, Open => Bad
+    _, Look => {
+        let n = may()!
+        (A(n), n)
+    }
+}
+fn main() -> Int {
+    Door.Open given door()
+    1
+}

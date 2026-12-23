@@ -1,0 +1,11 @@
+effect Log = | Info(m: String) -> Unit
+effect Door = | Open -> Unit
+machine door() for Door requires {} {
+    state = | A
+    initial A
+    _, Open => {
+        Log.Info("a")
+        A
+    }
+}
+fn main() { Door.Open given door() }

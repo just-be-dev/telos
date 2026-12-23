@@ -1,0 +1,12 @@
+effect Show<T> = | show(x: T) -> String
+impl Show<Int> { show(x) => "n" }
+impl<T> Show<List<T>> requires Show<T> { show(x) => Show.show(x[0]) }
+impl<A, B> Show<(A, B)> requires { Show<A>, Show<B> } {
+    show(p) => {
+        let (a, b) = p
+        Show.show(a)
+    }
+}
+impl named<T>(d: T) for Show<T?> requires Show<T> { show(x) => Show.show(x ?? d) }
+fn main() { Show.show([(1, 2)]) }
+fn other() { Show.show(Some(1)) given named(3) }

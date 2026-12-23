@@ -1,0 +1,33 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn a() {
+    boundary(fn(exit) {
+        mut n = 1
+        n > 1 ? { exit(fn { n }) } ?? { () }
+        fn { 1 }
+    })
+}
+fn b() {
+    let e = boundary(fn(exit) { exit })
+    e
+}
+fn d() {
+    mut n = 1
+    bracket(fn { fn { n } }, fn(r) { r() }, fn(r) { r() })
+}
+fn e() {
+    mut n = 1
+    bracket(fn { fn { n } }, fn(r) { () }, fn(r) { r })
+}
+fn f() {
+    ({ bracket(fn { fn { c.Next } }, fn(r) { () }, fn(r) { r }) }) given from(1) as c
+}
+impl keep() for Counter {
+    Next, k => bracket(fn { k(1) }, fn(r) { k(2) }, fn(r) { k(3) })
+}
+impl second() for Counter {
+    Next, k => bracket(fn { k }, fn(r) { r(2) }, fn(r) { r(3) })
+}
+impl third() for Counter {
+    Next, k => boundary(fn(exit) { exit(k(1)) }) + k(1)
+}

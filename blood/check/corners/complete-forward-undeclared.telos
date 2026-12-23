@@ -1,0 +1,7 @@
+error Bad
+error Worse
+fn may(n: Int) -> Result<Int, Bad> { Bad }
+fn worse(n: Int) -> Result<String, Worse> { Worse }
+fn f(a: Int) { a > 1 ? { may(a) } ?? { worse(a) } }
+fn g(a: Int) -> Result<Int, Bad> { a > 1 ? { may(a) } ?? { Worse } }
+fn h(a: Int) -> Result<Int, Bad> { worse(a) }

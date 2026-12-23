@@ -1,0 +1,17 @@
+effect Database = | Get -> Int | Add(n: Int) -> Int
+effect Sink = | Put(f: fn() -> Int) -> Unit
+fn a() requires db: Database { db.Get }
+fn b() requires db: Database { fn { db.Get } }
+fn c() requires db: Database { db.Add }
+fn d() requires db: Database { (1, { x: db }) }
+fn e() requires { db: Database, Sink } {
+    mut f = fn { 1 }
+    f = fn { db.Get }
+    Sink.Put(fn { db.Get })
+    f()
+}
+fn f() requires db: Database { return fn { db.Get } }
+fn g() requires { db: Database, log: Sink } {
+    log.Put(fn { db.Get })
+    Task.scope(fn { Task.Fork(fn { db.Get }).Join })
+}

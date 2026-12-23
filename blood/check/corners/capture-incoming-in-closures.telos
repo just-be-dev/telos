@@ -1,0 +1,25 @@
+effect Database = | Get -> Int | Add(n: Int) -> Int
+impl real() for Database {
+    Get => 1
+    Add(n) => n
+}
+fn a() {
+    let f = fn requires db: Database { db.Get }
+    f() given real()
+}
+fn b() {
+    let f = fn requires db: Database { fn { db.Get } }
+    f() given real()
+}
+impl outer() for Database requires db: Database {
+    Get => db.Get
+    Add(n) => db.Add(n)
+}
+impl keep() for Database requires db: Database {
+    mut f = fn { 1 }
+    Get => {
+        f = fn { db.Get }
+        f()
+    }
+    Add(n) => n
+}

@@ -1,0 +1,7 @@
+effect Log = | Info(m: String) -> Unit
+fn main() {
+    let s = Effect<Wait>.Sleep(1)
+    let a = Effect<Wait>.Map(s, fn(u) { Log.Info("a") })
+    let f = fn(u: Unit) { Log.Info("a") }
+    Effect<Wait>.Map(s, f)
+}

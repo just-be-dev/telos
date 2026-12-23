@@ -1,0 +1,23 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter {
+    mut k = n
+    Next => k
+}
+impl fixed(n: Int) for Counter { Next => n }
+fn main() {
+    mut m = 1
+    boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            ({
+                tasks.Fork(fn { m })
+                tasks.Fork(fn { exit(1) })
+                tasks.Fork(fn { c.Next })
+                tasks.Fork(fn { d.Next })
+                let r = { a: c, b: fn { m } }
+                tasks.Fork(fn { r.a.Next + r.b() })
+                1
+            } given from(1) as c) given fixed(2) as d
+        })!
+        3
+    })
+}

@@ -1,0 +1,11 @@
+type P = { x: Int, y: Bool }
+effect Door = | Open -> Unit
+machine door() for Door {
+    state = (P, Int?)
+    initial ({ x: 1, y: true }, None)
+    _ { Open => ({ x: 2, y: true }, None) }
+    ({ x: 1, y: true }, Some(1 | 2)) as s { Open => s }
+    ({ x, .. }, None) { Open => ({ x: x, y: true }, None) }
+    ({ y: false, ..r }, Some(1..3)) { Open => ({ x: 2, y: true }, None) }
+}
+fn main() { Door.Open given door() }

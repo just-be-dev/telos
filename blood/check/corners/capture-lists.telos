@@ -1,0 +1,22 @@
+effect Counter = | Next -> Int
+effect Sink = | Next2 -> Int
+impl from(n: Int) for Counter { Next => n }
+fn a() { ({ List.map([1], fn(n) { fn { c.Next + n } }) }) given from(1) as c }
+fn b() { ({ List.map([fn { c.Next }], fn(f) { f }) }) given from(1) as c }
+fn d() { ({ List.map([fn { c.Next }], fn(f) { f() }) }) given from(1) as c }
+fn e() { ({ List.map([c], fn(f) { 1 }) }) given from(1) as c }
+fn f() { ({ List.each([1], fn(n) { c.Next }) }) given from(1) as c }
+fn g(h) { ({ List.map([fn { c.Next }], h) }) given from(1) as c }
+impl keep() for Counter {
+    Next, k => {
+        let xs = List.map([1, 2], fn(n) { k(n) })
+        List.each([1, 2], k)
+        List.length(xs)
+    }
+}
+impl other() for Counter {
+    Next, k => {
+        let xs = List.map([1, 2], k)
+        1
+    }
+}

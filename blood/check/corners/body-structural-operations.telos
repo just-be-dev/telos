@@ -1,0 +1,11 @@
+effect Rebuild<F> = rebuild(value: Effect<F>) -> Effect<F>
+impl Rebuild<{}> {
+    rebuild(value) => value
+}
+impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F>
+    requires rest: Rebuild<R> {
+    rebuild(value) => match value {
+        [k](args) => Effect<F>.[k](args)
+        ..other => rest.rebuild(other)
+    }
+}
