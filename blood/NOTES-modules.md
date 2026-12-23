@@ -26,7 +26,7 @@ Not ported: `load_graph_with_references`, the observer editors use.
     python3 -I tools/parity_link.py /tmp/extracted/*.telos   # 1,594 files, 0 differ
     python3 -I tools/parity_link.py --mutations 3000 --seed S
     python3 -I tools/parity_link.py --check --mutations 3000 --seed S FILE...   # the two checkers instead
-    bash tools/parity_cli.sh                                 # 86 command lines, 0 differ
+    python3 -I tools/parity_cli.py files                     # 294 command lines, 0 differ
 
 The linkers are compared before any checking: the linked program as an artifact, every declaration's linked
 name, module, role and visibility, its spelling seen from each source, or the rendered diagnostics. 27,000
@@ -46,7 +46,7 @@ Linking the repository's 508 files ten times: Rust 1.6-2.5 s, Blood 1.2-1.5 s, 1
 - `source_names` splits a message at letters and digits. Blood's Unicode tables and Rust 1.97's disagree on a few
   dozen code points; that shows only when one touches a linked name in a message.
 - std reports EPERM and EACCES as one kind, so a read refused with EPERM is printed as "Permission denied (os error 13)".
-- Usage errors have Rust's message but a shorter usage text, on standard error.
+- Only the names of the program's modules are respelled in a message (`differences/cli.md`).
 
 ## Blood limits met
 
@@ -66,6 +66,11 @@ while a view of it is still live`, at `k.name`:
     }
 
 The same loop over a `mut cs: Vec<C>` with a `str` payload checks. Workaround: clone the option first.
+
+**A work list whose items hold a view and an owned string cannot be popped.** With `struct Piece { before: str, v: view T }`,
+`while (try work.pop()).ok() is .Some(p)` over a list that starts from a borrowed parameter is refused with `moved_read_param: cannot
+move out of `work` because it borrows read parameter`. An item without owned fields is copied and passes, so `Piece` in
+cli/literal.blood and embed/value.blood holds a mark and an index in place of the text.
 
 **No `include_str!`.** std/ is copied into a generated file, as raw strings.
 

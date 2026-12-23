@@ -52,10 +52,8 @@ jobs:
           out/telos-conformance --extensions --strict --quiet
       - name: Commands in a terminal, on saved files and as one executable
         run: |
-          blood build telos.repl.main -o out/telos-repl
-          python3 -I tools/test_repl.py
-          blood build telos.check.main -o out/check
-          python3 -I tools/test_watch.py
+          blood build telos.main -o out/telos
           blood build telos.standalone.main -o out/telos-standalone
-          blood build telos.compile.main -o out/compile
+          python3 -I tools/test_repl.py
+          python3 -I tools/test_watch.py
           python3 -I tools/check_standalone.py

@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as t:
         if a.names and src.stem not in a.names: continue
         art = Path(t) / f"{src.stem}.telosc"
         # Compiled by the Blood compiler, whose artifacts the Blood engine reads.
-        subprocess.run([BLOOD / "out/compile", src, "--out", art], check=True, capture_output=True)
+        subprocess.run([BLOOD / "out/telos", "compile", src, "--out", art], check=True, capture_output=True)
         rounds = [(rust(t, src.stem), blood(art)) for _ in range(a.rounds)]
         (theirs, want), (ours, got) = (min(x) for x in zip(*rounds))
         if got != want[:60]: raise SystemExit(f"{src.stem}: {got} is not {want}")

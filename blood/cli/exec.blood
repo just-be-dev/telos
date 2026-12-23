@@ -33,17 +33,15 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
             if a.len() > 7 { value = a[8..a.len()].clone() } else if i < args.len() {
                 value = args[i].clone()
                 i += 1
-            }
+            } else { fail telos.front.usage(if a == "--grant" { "--grant needs an EFFECT" } else { "--entry needs a NAME" }) }
             if a.starts_with("--grant") {
                 if value.is_empty() { fail telos.front.usage("--grant needs an EFFECT") }
                 grants.push(value)
-            } else {
-                if value.is_empty() { fail telos.front.usage("--entry needs a NAME") }
-                entry = value
-            }
+            } else { entry = value }
         } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for run") } else { file = .Some(a) }
     }
     let .Some(file) = file else { fail telos.front.usage("run needs a FILE") }
+    if entry.is_empty() { fail telos.front.usage("--entry needs a NAME") }
     if file == telos.load.STDIN && !grants.is_empty() { fail telos.front.usage("standard input (-) cannot be both the script and the host's answers") }
     Options { entry: move entry, grants: move grants, file: file.clone(), args: [a.clone() for a in args[i..args.len()]] }
 }
