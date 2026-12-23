@@ -31,7 +31,7 @@ settled, as `f() given implementation` would (conformance case
 `cases/concurrency/actor`). Rules: a
 setup failure is the wrapper's failure and `f` never runs; `f` returning makes the
 owner finish queued calls, then stop; leaving `f` early (failure, `out(...)`,
-cancellation) cancels the owner and its cleanup runs; a caller cancelled before
+cancellation) cancels the owner once the cleanup in `f` is over, and its own cleanup runs; a caller cancelled before
 acceptance is withdrawn, after acceptance its reply is dropped (§9.4.2). The
 checker types it like `f() given implementation` and rejects implementations with
 explicit continuation clauses or completion clauses. Example:

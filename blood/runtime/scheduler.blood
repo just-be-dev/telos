@@ -96,7 +96,8 @@ struct TaskScope {
     /// The children's errors in exit order.
     failures: Vec<u64>
     open: bool
-    /// Opened by a release: a cancellation of its owner waits, and leaves these children alone.
+    /// A cancellation of its owner leaves these children alone for now. They belong to a release, or are
+    /// an actor's owner, which serves the cleanup of the actor's callers and stops when control leaves it.
     masked: bool
 }
 
@@ -313,10 +314,10 @@ fn take_cancellation(mut m: Machine, id: u64) -> bool {
 
 // --- scopes -------------------------------------------------------------------------------------
 
-fn open_scope(mut m: Machine) -> u64 fails { Trap } {
+fn open_scope(mut m: Machine, masked: bool) -> u64 fails { Trap } {
     let owner = current_task(mut m)?
     let id = m.sched.scopes.len()
-    m.sched.scopes.push(TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: releasing(m) })
+    m.sched.scopes.push(TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masked || releasing(m) })
     m.sched.tasks[owner].scopes.push(id)
     id
 }

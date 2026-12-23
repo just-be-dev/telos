@@ -150,7 +150,7 @@ fn joined(mut m: Machine, w: Wake, site: u64) fails { Trap } {
 /// `Task.scope(f)`.
 fn task_scope(mut m: Machine, f: u64, site: u64) fails { Trap } {
     ensure_tasks(mut m)?
-    let scope = open_scope(mut m)?
+    let scope = open_scope(mut m, false)?
     m.sched.tasks[m.sched.current].fiber.scopes.push(scope)
     let i = push(mut m, F_TASK_SCOPE, 0, 6)
     m.heap[i] = raw(scope)
@@ -309,8 +309,8 @@ fn answer_task(mut m: Machine, v: u64) {
     m.sched.inbox.push(HostEvent { key: w.key, task: 0, branch: w.branch, value: v })
 }
 
-/// The host cancels at request `w`: the whole run is cancelled, from the root. `false`: its task is
-/// in a release or was forked by one, which finishes first, so the request stays outstanding.
+/// The host cancels at request `w`: the whole run is cancelled, from the root. `false`: the request
+/// stays outstanding, for a release that finishes first or an actor that still serves one.
 fn cancel_tasks(mut m: Machine, w: HostWait) -> bool {
     m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
     if within(m, m.sched.tasks[w.task].fiber.k, F_RELEASE) { return false }

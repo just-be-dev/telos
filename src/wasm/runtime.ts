@@ -1067,7 +1067,7 @@ export type Step = (
   | ({ readonly status: "suspended" } & Outstanding)
 ) & { readonly withdrawn?: ReadonlyArray<Outstanding> };
 
-/** How `beginCancel` started: unwinding, or deferred while a release runs (§10). */
+/** How `beginCancel` started: unwinding, or deferred at a release's request (§10). */
 export type CancelStart = "unwinding" | "deferred";
 
 interface JsonOutstanding {
@@ -1321,8 +1321,8 @@ export class Execution {
   /**
    * Start cancelling at the suspension `token` without stepping: then `step` (with
    * a budget, if you like) until `cancelled`, answering the requests the releases
-   * make. `deferred`: the request is a release's, so it stays pending. The release
-   * finishes first, and the other tasks unwind meanwhile.
+   * make. `deferred`: the request is a release's, or an actor's that may still serve
+   * one, so it stays pending. The other tasks unwind meanwhile.
    */
   beginCancel(token: string): CancelStart {
     const { cancel } = this.#telos.request<{ cancel: CancelStart }>("cancel", {
@@ -1337,11 +1337,7 @@ export class Execution {
    * once, innermost first): `cancelled`, or the request a release waits on.
    */
   cancel(token: string): Exclude<Step, { status: "paused" | "done" }> {
-    const started = this.beginCancel(token);
-    if (started === "deferred") {
-      const pending = this.pending();
-      if (pending !== null) return pending;
-    }
+    this.beginCancel(token);
     const step = this.run();
     if (step.status === "done") {
       throw new TelosError("host", "A cancelled execution answered instead of unwinding");
@@ -1413,7 +1409,7 @@ export class Execution {
   /**
    * Free the execution. A suspended one is cancelled first and its cleanup run, so
    * each open scope releases once; if a release needs the host (there is nobody to
-   * answer it here) or cancellation is deferred, the rest is abandoned (§10.4): use
+   * answer it here), the rest is abandoned (§10.4): use
    * `cancel` and answer the requests to finish cleanup instead. A finished execution
    * is only freed. True when cleanup was cut short.
    */
@@ -1424,10 +1420,9 @@ export class Execution {
       const pending = this.pending();
       if (pending !== null) {
         try {
-          if (this.beginCancel(pending.token) === "unwinding") {
-            let step = this.step();
-            while (step.status === "paused") step = this.step();
-          }
+          this.beginCancel(pending.token);
+          let step = this.step();
+          while (step.status === "paused") step = this.step();
         } catch {
           // A defect in cleanup ended the run (and freed it): nothing left to unwind.
         }

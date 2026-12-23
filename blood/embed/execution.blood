@@ -223,8 +223,8 @@ pub fn Execution.complete_together(mut x: Execution, answers: Vec<(Token, HostVa
 }
 
 /// Start cancelling at a request (§10); nothing runs yet. `Unwinding`: step until `Cancelled`,
-/// answering the requests releases make. `Deferred`: the request is a release's, so it stays pending on the
-/// same token. The release finishes first, and the other tasks unwind meanwhile.
+/// answering the requests releases make. `Deferred`: the request is a release's, or an actor's that may
+/// still serve one, so it stays pending on the same token. The other tasks unwind meanwhile.
 pub fn Execution.begin_cancel(mut x: Execution, token: Token) -> Cancel fails { CallError } {
     let i = x.find(token)?
     if !rt.cancel_request(mut x.machine, x.pending[i].id) { return .Deferred }

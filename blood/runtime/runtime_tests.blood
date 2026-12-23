@@ -46,7 +46,7 @@ test "floats print as Rust's Debug" {
 /// A root that opened a scope and forked `n` children.
 fn family(mut m: Machine, n: u64) -> u64 fails { Trap } {
     ensure_tasks(mut m)?
-    let scope = open_scope(mut m)?
+    let scope = open_scope(mut m, false)?
     for _ in 0..n { let _ = fork_into(mut m, scope, idle_fiber())? }
     scope
 }
