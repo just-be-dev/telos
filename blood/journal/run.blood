@@ -30,7 +30,7 @@ pub enum JournalError {
     /// The journal was written for another program, semantics, build, codec, format or bindings.
     Version { field: str, recorded: str, current: str }
     /// Re-execution asked for something other than the history records. Nothing was dispatched
-    /// or appended. `recorded` is the committed record, or `end of history`.
+    /// or appended.
     Divergence { record: u64, recorded: str, replayed: str }
     /// A request, answer or result holds a value with no durable form.
     NotDurable(str)
@@ -43,6 +43,19 @@ pub enum JournalError {
     Journal(str)
     /// An append failed after the runtime moved on; recover from the store.
     Poisoned
+}
+
+pub fn JournalError.message(e: JournalError) -> str {
+    match e {
+        .Store(x) => "journal store: ${x.message()}"
+        .Codec(x) => x.message.clone()
+        .Start(x) => "cannot start: ${x.message()}"
+        .Version { field, recorded, current } => "journal pins $field $recorded, but this host runs $current; continue with the original version or migrate explicitly"
+        .Divergence { record, recorded, replayed } => "replay diverged at record $record: history has $recorded, re-execution produced $replayed; nothing was dispatched"
+        .NotDurable(m) | .Stale(m) | .Journal(m) => m.clone()
+        .Refused(x) => "answer refused: ${x.message()}"
+        .Poisoned => "a journal append failed after the runtime advanced; recover from the store"
+    }
 }
 
 /// Whether a pending operation may already have reached the outside world.
