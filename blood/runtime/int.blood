@@ -74,7 +74,8 @@ pub fn int_sub(mut m: Machine, a: u64, b: u64) -> u64 {
     from_big(mut m, x.sub(y))
 }
 
-fn half(n: i64) -> bool { n >= -1073741824 && n <= 1073741823 }
+/// Whether the product of two such numbers is small: -2^30 is not one, for its square is 2^60.
+fn half(n: i64) -> bool { n >= -1073741823 && n <= 1073741823 }
 
 pub fn int_mul(mut m: Machine, a: u64, b: u64) -> u64 {
     if (a | b) & 7 == 0 {

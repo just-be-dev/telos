@@ -13,7 +13,8 @@ closures, machines, handlers and host answers. With probability P a choice takes
 another type or a literal out of range, so that some programs are refused. --rewrite instead puts
 fixed-width types in place of `Int` in the programs named, one type for all or one per place.
 --limits calls every operator and function of every type on all pairs of values at its limits, at
-the limits of the narrower types and at those of the runtime's small integers (61 bits).
+the limits of the narrower types, at those of the runtime's small integers (61 bits) and of their
+halves.
 
 Compares the report of `telos check --types`, the artifact's bytes with standard error and
 status of `telos compile`, and every event of every entry against telos-run-ref, from the
@@ -473,7 +474,7 @@ def rewritten(rng, text):
 def limits(keep):
     """Every operation at the limits, called from the host with exact arguments."""
     near = lambda ns: sorted({n + d for n in ns for d in (-1, 0, 1)})
-    points = near([0, 7, 10] + [s * 2**k for k in (7, 8, 15, 16, 31, 32, 59, 60, 61, 62, 63, 64) for s in (1, -1)])
+    points = near([0, 7, 10] + [s * 2**k for k in (7, 8, 15, 16, 29, 30, 31, 32, 59, 60, 61, 62, 63, 64) for s in (1, -1)])
     text, calls = "", []
     def add(name, params, result, body, arguments):
         nonlocal text

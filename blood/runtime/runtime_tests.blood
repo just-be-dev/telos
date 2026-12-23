@@ -28,6 +28,11 @@ test "integers promote and demote at the edge of a word" {
     assert(int_show(m, b) == "15241578753238836750495351562536198787501905199875019052100")
     assert(int_lt(m, a, b) && int_lt(m, max, a))
     assert(int(mut m, "-0") == 0)
+    // The least half word squared, in place and through the builtin path.
+    let h = int(mut m, "-1073741824")
+    let square = int_mul(mut m, h, h)
+    assert(int_show(m, square) == "1152921504606846976" && !is_small(square))
+    assert(small_binary(OP_MUL, h, h) == NOPE)
 }
 
 test "floats print as Rust's Debug" {

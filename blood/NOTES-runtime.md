@@ -36,6 +36,8 @@ The token's cost: `list_helper` passes the list to a function between writes and
 
 ## Other redesigns
 
+- A call of an integer function (§2.3.9) on simple operands is evaluated in place, like an operator. Without that `xs[Int.from(i)]`
+  would end the loan of `xs`, and a loop that also writes `xs` would be quadratic.
 - Code is flat records of `u32` in one vector, names are interned symbols.
 - `quick` evaluates an operand that needs no frame in place. It changes the number of steps, so
   a step budget stops elsewhere than in Rust; results do not change.
@@ -85,6 +87,9 @@ REF=~/work/tools/run-ref/target/release/telos-run-ref
 With `TELOS_COLLECT=always` the first, the sweep of test/, std/ and examples/ (241/241) and the 900
 random programs give the same. One of the tests' programs (recursion to the frame limit) does not
 finish in that mode: collecting two million frames after each step is quadratic.
+
+`tools/fuzz_integers.py` (fixed-width integers, §2.3.9) found one more, in plain `Int` too: -2^30 times itself is 2^60, which no small
+word holds, and the fast multiplication took it for one that does.
 
 The comparisons with random programs found two bugs the conformance suite had not: a masked cancellation
 did not report its pending request again, and floats from 1e-5 to 1e-4 were printed without an exponent.
