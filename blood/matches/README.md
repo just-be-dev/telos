@@ -5,7 +5,7 @@ what the spec says the `match` means. They run with the rest of `blood test`, or
 
     blood test matches                          # everything here, about a minute on 4 cores
     blood test matches -k random --seeds 8:100  # more random ones
-    python3 -I tools/seeded_bugs.py             # that it finds the bugs in seeded/, about a minute each
+    python3 -I tools/seeded_bugs.py matches     # that it finds the bugs in seeded/, about a minute each
 
 They use Blood's own [`verify`](https://github.com/anomalyco/blood/tree/v0.0.20/pkg/verify) package, which tries every state of a
 model or random input, and needs no solver. A clean run means that no bug showed within the limits below. It isn't a proof about
@@ -54,4 +54,4 @@ Records, lists, effect operations in patterns and guards that perform effects ar
 ## Seeded bugs
 
 Each patch in `seeded/` puts one small bug into the checker or the runtime, and `tools/seeded_bugs.py` requires the tests to find it.
-To add one, save the `git diff` of a small change as `seeded/mN-NAME.patch`, and say in the script what it leads to.
+To add one, save the `git diff` of a small change as `seeded/mN-NAME.patch`, with `Found as: ` and what the tests say of it as its first line.
