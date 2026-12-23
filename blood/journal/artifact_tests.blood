@@ -1,0 +1,28 @@
+/// Durable programs loaded from an artifact.
+namespace journal
+
+/// The artifact of `main`, which imports `rates` and a standard module.
+fn quoted(fee: str) -> Vec<u8> fails { core.SourceTooLarge, LoadError } {
+    let texts: Map<str, str> = Map.new()
+    texts.insert("main", "import rates\nimport std/int\neffect Desk = Ask(city: String) -> Int\nfn main() -> Int requires Desk {\n    int.max(rates.with_fee(Desk.Ask(\"LIS\")), 0)\n}\n")
+    texts.insert("rates", "pub fn with_fee(cents: Int) -> Int { cents + $fee }\n")
+    let l = provide { modules.Host.Memory(move texts) } { try modules.load_graph("main") }
+    let .Ok(graph) = move l else { fail LoadError.Rejected([]) }
+    let v = check.verify(graph.program)
+    if v.report.status != check.Status.Verified { fail LoadError.Rejected(v.report.diagnostics.clone()) }
+    ir.encode(check.compile(v.elaborated(), v.report)) catch { _ => fail LoadError.Rejected([]) }
+}
+
+test "a program of several modules recovers from its artifact, and only from that one" {
+    let bytes = quoted("5")?
+    provide { MemoryStore([]) } {
+        let first = begun(DurableProgram.from_artifact(bytes)?, "r", bound(["Desk"], .Command))?
+        assert listed(first.pending()) == "0/0 LIS"
+        let again = DurableRun.recover(DurableProgram.from_artifact(bytes)?, bound(["Desk"], .Command))?
+        // The imported module changed, and main did not.
+        let other = try DurableRun.recover(DurableProgram.from_artifact(quoted("6")?)?, bound(["Desk"], .Command))
+        assert other is .Err(.Version { field, .. }) && field == "program source"
+        assert stands(again.answer(again.pending()[0].correlation, int(10))?) == "done 15"
+    }
+    assert (try DurableProgram.from_artifact(bytes[0..bytes.len() - 1])) is .Err(.Runtime(_))
+}

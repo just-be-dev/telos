@@ -1,0 +1,369 @@
+/// `telos workflow`: runs that last longer than a process. Each command is a worker that takes a run up from its journal
+/// (journal/), does what the clock and the messages allow, and ends. Nothing has to stay up between two commands.
+///
+/// DIR holds a folder for each run, named by its ID:
+///
+///     program.telosc  the compiled program, so a change to the source doesn't strand the run
+///     run             the entry and its arguments, then one record for each time the run started over
+///     N.journal       the N-th part of the run. Most runs have one
+///     N.timers        when each `Sleep` of that part is over
+///     inbox           the messages, in the order they came
+///
+/// The host answers `Wait` itself: a `Sleep` keeps the deadline that its first worker wrote down, and a message stays in the inbox
+/// until the program asks for it. Which messages are used up follows from the journals, so there is nothing to keep in step. Any
+/// other request is printed with its operation ID, for `answer`.
+///
+/// An entry that returns `Again(state)` (std/workflow) starts over on `state` with an empty journal.
+namespace telos.workflow
+
+/// The version of this host's bindings, which journals pin.
+const BINDING: str = "telos-workflow-1"
+
+/// What a command asks of a run.
+enum Act {
+    Tick
+    /// Look only: send nothing and answer nothing.
+    List
+    Signal { source: str, text: str }
+    Answer { op: str, literal: str }
+    Cancel
+}
+
+/// One part of a run: its number, its arguments, and how many messages of each source earlier parts used up.
+struct Part { number: u64, entry: str, args: Vec<embed.HostValue>, used: Vec<(str, u64)> }
+
+/// A worker on one run.
+struct Worker { path: str, id: str, now: u64, part: Part, program: journal.DurableProgram }
+
+fn stop(text: str) -> telos.front.Stop { telos.front.Stop { text: "telos: $text\n", status: telos.front.REJECTED } }
+fn unstored(e: journal.StoreError) -> telos.front.Stop { stop(e.message()) }
+fn refused(e: journal.JournalError) -> telos.front.Stop { stop(e.message()) }
+fn unread(e: std.sys.IoError) -> telos.front.Stop { stop("${e.path}: ${telos.load.io_reason(e)}") }
+fn damaged(path: str) -> telos.front.Stop { stop("$path is damaged") }
+
+// --- the files of a run -------------------------------------------------------------------------------
+
+/// The records of the store at `path` as text, once `more` is among them.
+fn lines(path: str, more: Option<str>) -> Vec<str> needs { std.sys.Fs } fails { telos.front.Stop } {
+    let s = journal.FileStore.open(path) catch { e => fail unstored(e) }
+    defer journal.FileStore.close(move s)
+    if more is .Some(t) { s.append(s.records().len(), std.bytes.of_str(t)) catch { e => fail unstored(e) } }
+    [std.text.from_utf8_lossy(r) for r in s.records()]
+}
+
+/// The records of `run` are values in the journal's codec: `(ENTRY, ARGS)`, then `(STATE, [(SOURCE, USED), ...])` for each part after the first.
+fn record(a: embed.HostValue, b: embed.HostValue) -> Vec<u8> fails { telos.front.Stop } { journal.encode_value(.Tuple([a.clone(), b.clone()])) catch { e => fail stop(e.message) } }
+
+fn part_of(path: str, records: [Vec<u8>]) -> Part fails { telos.front.Stop } {
+    let part = Part { number: records.len(), entry: "", args: [], used: [] }
+    for i in 0..records.len() {
+        if i > 0 && i + 1 < records.len() { continue }
+        let v = journal.decode_value(records[i]) catch { _ => fail damaged(path) }
+        let .Tuple(pair) = v else { fail damaged(path) }
+        let .List(items) = pair[1] else { fail damaged(path) }
+        if i == 0 {
+            let .String(entry) = pair[0] else { fail damaged(path) }
+            part.entry = entry.clone()
+            part.args = items.clone()
+            continue
+        }
+        part.args = [pair[0].clone()]
+        for item in items {
+            let .Tuple(u) = item else { fail damaged(path) }
+            let .String(source) = u[0] else { fail damaged(path) }
+            part.used.push((source.clone(), std.num.parse_u64(u[1].display()) catch { _ => fail damaged(path) }))
+        }
+    }
+    part
+}
+
+/// The part that follows one that ended in `Again(state)`.
+fn next_record(state: embed.HostValue, used: Vec<(str, u64)>) -> Vec<u8> fails { telos.front.Stop } {
+    record(state, .List([embed.HostValue.Tuple([embed.HostValue.string(u.0), embed.HostValue.int(u.1.to_i64())]) for u in used]))?
+}
+
+fn Worker.file(w: Worker, kind: str) -> str { std.path.join(w.path, "${w.part.number}.$kind") }
+
+/// The first part's journal has the run's own ID, so an operation ID is never that of another part or another run: a dot is in no ID.
+fn Worker.run_id(w: Worker) -> str { if w.part.number == 1 { w.id.clone() } else { "${w.id}.${w.part.number}" } }
+
+// --- one worker ---------------------------------------------------------------------------------------
+
+/// `Wait` may be asked again after a worker is lost. Anything else is a command, which is settled by its operation ID.
+fn bindings(p: embed.Program, entry: str) -> Vec<journal.Binding> fails { telos.front.Stop } {
+    let s = p.signature(entry) catch { e => fail stop(e.message()) }
+    [journal.Binding.new(e, BINDING, if e == "Wait" { .Wait } else { .Command }) for e in s.requirements]
+}
+
+fn is_wait(op: journal.PendingOperation, operation: str) -> bool { op.effect == "Wait" && op.operation == operation }
+
+/// How many messages of each source the run has used up, this part included.
+fn Worker.used(w: Worker) -> Vec<(str, u64)> needs { journal.Store } fails { telos.front.Stop } {
+    let asked: Vec<(journal.OpId, str)> = []
+    let out = w.part.used.clone()
+    for bytes in (journal.Store.records() catch { e => fail unstored(e) }) {
+        let given: Vec<journal.OpId> = []
+        match (journal.Record.decode(bytes) catch { e => fail stop(e.message) }) {
+            .Request(q) => if q.effect == "Wait" && q.operation == "Receive" && q.args[0] is .String(source) { asked.push((q.op.clone(), source.clone())) }
+            .Answered { op, .. } => given.push(op.clone())
+            .Together { delivered, .. } => given = delivered.clone()
+            _ => {}
+        }
+        for op in given {
+            let .Some(i) = asked.find_index({ a => a.0 == op }) else { continue }
+            let source = asked[i].1.clone()
+            if out.find_index({ u => u.0 == source }) is .Some(j) { out[j].1 += 1 } else { out.push((source, 1)) }
+        }
+    }
+    out
+}
+
+/// When the sleep `op` is over, if a worker has written that down.
+fn Worker.due(w: Worker, op: journal.PendingOperation) -> Option<u64> needs { std.sys.Fs } fails { telos.front.Stop } {
+    let key = "${op.correlation.op.show()} "
+    for line in lines(w.file("timers"), .None)? { if line.starts_with(key) { return .Some(std.num.parse_u64(line[key.len()..line.len()]) catch { _ => fail damaged(w.file("timers")) }) } }
+    .None
+}
+
+/// `due`, written down now if need be. A sleep of less than nothing is over at once, and one past the end of time never is.
+fn Worker.arm(w: Worker, op: journal.PendingOperation) -> u64 needs { std.sys.Fs } fails { telos.front.Stop } {
+    if w.due(op)? is .Some(due) { return due }
+    let text = op.args[0].display()
+    let wait: u64 = if text.starts_with("-") { 0 } else { std.num.parse_u64(text) ?? std.u64.MAX }
+    let due = if wait > std.u64.MAX - w.now { std.u64.MAX } else { w.now + wait }
+    let _ = lines(w.file("timers"), .Some("${op.correlation.op.show()} $due"))?
+    due
+}
+
+/// Everything the clock and the inbox can answer, until the run waits on something else. Answers that are there at the same time are
+/// one batch, in which the first alternative of a `Wait.Choose` wins.
+fn Worker.turn(w: Worker, mut run: journal.DurableRun) needs { journal.Store, std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
+    loop {
+        let answers: Vec<(journal.Correlation, embed.HostValue)> = []
+        let heard: Vec<str> = []
+        for op in run.pending() {
+            if is_wait(op, "Sleep") && w.arm(op)? <= w.now { answers.push((op.correlation.clone(), .Unit)) }
+            // Two requests for one source get two messages, in two batches.
+            if is_wait(op, "Receive") && op.args[0] is .String(source) && !heard.contains(source) {
+                heard.push(source.clone())
+                if w.message(source)? is .Some(text) { answers.push((op.correlation.clone(), embed.HostValue.string(text))) }
+            }
+        }
+        if answers.is_empty() { return }
+        let _ = run.answer_together(answers) catch { e => fail refused(e) }
+        w.retract(mut run)?
+    }
+}
+
+/// The oldest message from `source` that is not used up.
+fn Worker.message(w: Worker, source: str) -> Option<str> needs { journal.Store, std.sys.Fs } fails { telos.front.Stop } {
+    let used: u64 = 0
+    for u in w.used()? { if u.0 == source { used = u.1 } }
+    let sent = [l[source.len() + 1..l.len()].clone() for l in lines(std.path.join(w.path, "inbox"), .None)? if l.starts_with("$source\n")]
+    if used < sent.len() { .Some(sent[used].clone()) } else { .None }
+}
+
+fn Worker.shown(w: Worker, v: embed.HostValue) -> str { telos.exec.shown(w.program.program(), v) }
+
+fn Worker.request(w: Worker, op: journal.PendingOperation) -> str {
+    let args = std.text.join([w.shown(a) for a in op.args], ", ")
+    "${op.correlation.op.show()} ${telos.exec.spell(op.effect)}.${op.operation}($args)"
+}
+
+/// Say which requests that were shown the run no longer waits on.
+fn Worker.retract(w: Worker, mut run: journal.DurableRun) needs { std.sys.Stdio } fails { telos.front.Stop } {
+    for op in run.take_withdrawn() { if op.effect != "Wait" && op.delivery is .MaybeDelivered(_) { telos.front.out("withdrawn ${w.request(op)}\n")? } }
+}
+
+fn Worker.apply(w: Worker, mut run: journal.DurableRun, act: Act) needs { journal.Store, std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
+    match act {
+        .Tick | .List => return
+        .Signal { source, text } => { let _ = lines(std.path.join(w.path, "inbox"), .Some("$source\n$text"))? }
+        .Answer { op, literal } => {
+            let pending = run.pending()
+            let .Some(i) = pending.find_index({ p => p.correlation.op.show() == op }) else { fail stop("$op is not waited on: it is answered, withdrawn or was never asked") }
+            if pending[i].effect == "Wait" { fail stop("$op is answered by the clock or by `telos workflow signal`") }
+            let v = telos.exec.literal(w.program.program(), "answer", literal) catch { telos.exec.BadName { message } => fail telos.front.usage(message) }
+            let _ = run.answer(pending[i].correlation, v) catch { e => fail refused(e) }
+        }
+        .Cancel => { let _ = run.cancel(run.pending()[0].correlation) catch { e => fail refused(e) } }
+    }
+    w.retract(mut run)?
+    w.turn(mut run)?
+}
+
+/// Print what the run waits on. A request is marked as sent before it is shown, so one that may have been acted on says `ask-again`.
+fn Worker.show(w: Worker, mut run: journal.DurableRun, look: bool) needs { journal.Store, std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
+    for op in run.pending() {
+        let id = op.correlation.op.show()
+        if is_wait(op, "Sleep") { telos.front.out("sleep $id${if w.due(op)? is .Some(due) { " until $due" } else { "" }}\n")? } else if is_wait(op, "Receive") {
+            telos.front.out("receive $id ${w.shown(op.args[0])}\n")?
+        } else {
+            let again = op.delivery is .MaybeDelivered(_)
+            if !look { let _ = run.begin_dispatch(op.correlation) catch { e => fail refused(e) } }
+            telos.front.out("${if again { "ask-again" } else { "ask" }} ${w.request(op)}\n")?
+        }
+    }
+}
+
+/// One part, as far as it goes: the record of the next one if this one starts over. Takes `act` once it is done.
+fn Worker.work(w: Worker, mut act: Option<Act>) -> Option<Vec<u8>> needs { journal.Store, std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
+    let bound = bindings(w.program.program(), w.part.entry)?
+    let look = act is .Some(.List)
+    let run = if (journal.Store.records() catch { e => fail unstored(e) }).is_empty() {
+        let id = journal.RunId.parse(w.run_id()) ?? { fail stop("${w.run_id()} is no run ID") }
+        journal.DurableRun.start(w.program, id, w.part.entry, w.part.args, bound) catch { e => fail refused(e) }
+    } else { journal.DurableRun.recover(w.program, bound) catch { e => fail refused(e) } }
+    // The clock goes first: what comes in now is too late for a deadline that has passed.
+    if !look { w.turn(mut run)? }
+    if run.status() is .Waiting(_) && std.mem.replace(mut act, .None) is .Some(a) { w.apply(mut run, a)? }
+    match run.status() {
+        .Waiting(_) => w.show(mut run, look)?
+        .Finished(o) => match o {
+            .Done(v) => {
+                if v is .Variant { tag, fields, .. } && tag == "Again" && fields.len() == 1 {
+                    telos.front.out("again ${w.id}.${w.part.number + 1} ${w.shown(fields[0])}\n")?
+                    return .Some(next_record(fields[0], w.used()?)?)
+                }
+                telos.front.out("done ${w.id} ${w.shown(v)}\n")?
+            }
+            .Cancelled => telos.front.out("cancelled ${w.id}\n")?
+            .Failed { message, .. } => telos.front.out("failed ${w.id} $message\n")?
+        }
+    }
+    .None
+}
+
+/// Take the run `id` up and do `act`. The lock on its file `run` keeps other workers away until this one ends.
+fn on_run(dir: str, id: str, now: u64, asked: Act) needs { std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
+    let path = std.path.join(dir, id)
+    let file = std.path.join(path, "run")
+    if !(std.sys.Fs.exists(file) catch { e => fail unread(e) }) { fail stop("there is no run $id in $dir") }
+    let log = journal.FileStore.open(file) catch { e => fail unstored(e) }
+    defer journal.FileStore.close(move log)
+    if log.records().is_empty() { fail stop("run $id did not start; start it again") }
+    let bytes = std.sys.Fs.read(std.path.join(path, "program.telosc")) catch { e => fail unread(e) }
+    let act: Option<Act> = .Some(asked.clone())
+    loop {
+        let program = journal.DurableProgram.from_artifact(bytes) catch { e => fail unloaded(e) }
+        let w = Worker { path: path.clone(), id: id.clone(), now, part: part_of(file, log.records())?, program: move program }
+        let ended = try { provide { journal.FileJournal(w.file("journal")) } { try w.work(mut act) } }
+        let next: Option<Vec<u8>> = match move ended {
+            .Ok(r) => match move r { .Ok(n) => move n, .Err(e) => fail move e }
+            .Err(e) => fail unstored(e)
+        }
+        let .Some(record) = move next else { break }
+        // Looking doesn't start the next part.
+        if asked is .List { break }
+        log.append(log.records().len(), record) catch { e => fail unstored(e) }
+    }
+    if act is .Some(a) && !(a is .Tick) && !(a is .List) { fail stop("run $id has ended") }
+}
+
+fn unloaded(e: journal.LoadError) -> telos.front.Stop {
+    match e {
+        .Runtime(x) => stop(x.message())
+        .Rejected(_) => stop("the program does not load")
+    }
+}
+
+// --- the commands -------------------------------------------------------------------------------------
+
+/// Compile FILE and start a run of it. Nothing is written for a program that doesn't check or arguments that don't fit.
+fn start(dir: str, id: str, now: u64, entry: str, file: str, args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+    if id.is_empty() || id.len() > 100 || id.contains(".") || journal.RunId.parse(id).is_none() { fail telos.front.usage("a run ID is up to 100 letters, digits, `-` and `_`") }
+    let front = telos.front.load(file)
+    let m = rt.Machine.new()
+    let checked = telos.compile.from_front(mut m, front)?
+    if front is .Checked(c) { telos.front.err(telos.front.render(c))? }
+    let bytes = ir.encode(checked) catch { e => fail stop("$file: ${e.message()}") }
+    let program = embed.Program.of_loaded(move m, checked)
+    let values: Vec<embed.HostValue> = []
+    for i in 0..args.len() { values.push(telos.exec.literal(program, "argument ${i + 1}", args[i]) catch { telos.exec.BadName { message } => fail telos.front.usage(message) }) }
+    let effects = [b.effect.clone() for b in bindings(program, entry)?]
+    let tried = try program.start(entry, values, effects, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })
+    if tried is .Err(.Host(d)) { fail telos.front.usage(d.message) }
+    let path = std.path.join(dir, id)
+    std.sys.Fs.make_dir_all(path) catch { e => fail unread(e) }
+    {
+        let log = journal.FileStore.open(std.path.join(path, "run")) catch { e => fail unstored(e) }
+        defer journal.FileStore.close(move log)
+        if !log.records().is_empty() { fail stop("there is a run $id in $dir already") }
+        std.sys.Fs.write(std.path.join(path, "program.telosc"), bytes) catch { e => fail unread(e) }
+        // From here on the run exists.
+        let first = record(embed.HostValue.string(entry), .List(values.clone()))?
+        log.append(0, first) catch { e => fail unstored(e) }
+    }
+    on_run(dir, id, now, .Tick)?
+}
+
+/// The IDs of the runs in `dir`, in order.
+fn runs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { telos.front.Stop } {
+    let out: Vec<str> = []
+    for e in (std.sys.Fs.list(dir) catch { e => fail unread(e) }) { if (std.sys.Fs.exists(std.path.join(std.path.join(dir, e.name), "run")) catch { e => fail unread(e) }) { out.push(e.name.clone()) } }
+    out.sort()
+    out
+}
+
+/// `act` on one run, or on every run in `dir`: one that fails doesn't keep the others waiting.
+fn on_runs(dir: str, id: Option<str>, now: u64, act: Act) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
+    if id is .Some(one) {
+        on_run(dir, one, now, act)?
+        return telos.front.OK
+    }
+    let status = telos.front.OK
+    for r in runs(dir)? {
+        let done = try on_run(dir, r, now, act)
+        if done is .Err(e) {
+            if e.status == telos.front.IO { fail e.clone() }
+            telos.front.err("$r: ${e.text}")?
+            status = e.status
+        }
+    }
+    status
+}
+
+const COMMANDS: str = "start, tick, signal, answer, cancel or list"
+
+pub fn command(given: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    if given.is_empty() { fail telos.front.usage("workflow needs a command: $COMMANDS") }
+    let name = given[0].clone()
+    let now = (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()
+    let entry: str = "main"
+    let args = given[1..given.len()].to_vec()
+    while !args.is_empty() && args[0].starts_with("--") {
+        let flag = args[0].clone()
+        if args.len() < 2 || flag != "--at" && !(flag == "--entry" && name == "start") { fail telos.front.usage("unknown flag, or one without its value: `$flag` for workflow $name") }
+        if flag == "--at" { now = std.num.parse_u64(args[1]) catch { _ => fail telos.front.usage("--at needs a number of seconds") } } else { entry = args[1].clone() }
+        args = args[2..args.len()].to_vec()
+    }
+    let n = args.len()
+    let one: Option<str> = if n == 2 { .Some(args[1].clone()) } else { .None }
+    match name {
+        "start" => {
+            if n < 3 { fail telos.front.usage("workflow start needs DIR, ID and FILE") }
+            start(args[0], args[1], now, entry, args[2], args[3..n])?
+        }
+        "tick" | "list" => {
+            if n != 1 && n != 2 { fail telos.front.usage("workflow $name needs DIR, and may take one ID") }
+            return on_runs(args[0], one, now, if name == "tick" { .Tick } else { .List })?
+        }
+        "signal" => {
+            if n != 4 { fail telos.front.usage("workflow signal needs DIR, ID, SOURCE and TEXT") }
+            if args[2].contains("\n") { fail telos.front.usage("a SOURCE is one line") }
+            on_run(args[0], args[1], now, .Signal { source: args[2].clone(), text: args[3].clone() })?
+        }
+        "answer" => {
+            if n != 3 { fail telos.front.usage("workflow answer needs DIR, OPERATION and ANSWER") }
+            let op = journal.OpId.parse(args[1]) catch { journal.BadId { message } => fail telos.front.usage(message) }
+            let id = std.text.split(op.run.show(), ".")[0].clone()
+            on_run(args[0], id, now, .Answer { op: args[1].clone(), literal: args[2].clone() })?
+        }
+        "cancel" => {
+            if n != 2 { fail telos.front.usage("workflow cancel needs DIR and ID") }
+            on_run(args[0], args[1], now, .Cancel)?
+        }
+        _ => fail telos.front.usage("unknown command `workflow $name`: expected $COMMANDS")
+    }
+    telos.front.OK
+}

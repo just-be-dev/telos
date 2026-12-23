@@ -22,7 +22,7 @@ fn parts(linked: str) -> Option<(str, str)> {
 fn written(linked: str) -> str { if parts(linked) is .Some(p) { p.0.clone() } else { linked.clone() } }
 
 /// `linked` as a grant spells it: `Ask`, or `counters/local.Ask`.
-fn spell(linked: str) -> str { if parts(linked) is .Some(p) { "${p.1}.${p.0}" } else { linked.clone() } }
+pub fn spell(linked: str) -> str { if parts(linked) is .Some(p) { "${p.1}.${p.0}" } else { linked.clone() } }
 
 /// Whether `module`, a path or its last segment, names the module `id`.
 fn names_module(module: str, id: str) -> bool { id == module || !module.contains("/") && id.ends_with("/$module") }
@@ -34,7 +34,7 @@ fn imported(declared: Vec<str>, module: str, name: str) -> Vec<str> {
     [d.clone() for d in declared if parts(d) is .Some(p) && p.0 == name && names_module(module, p.1)]
 }
 
-struct BadName { message: str }
+pub struct BadName { pub message: str }
 
 /// The linked effect names for `spellings`, in order, or why one does not name exactly one declared effect.
 fn granted(declared: Vec<str>, spellings: Vec<str>) -> Vec<str> fails { BadName } {

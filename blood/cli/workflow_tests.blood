@@ -1,0 +1,181 @@
+/// `telos workflow` in memory. Each command is a new worker, so each one is also a recovery.
+namespace telos
+
+const TRIP: str = """
+import undo
+
+error SoldOut
+error NotApproved
+
+effect Flights =
+    | Book(route: String) -> Result<String, SoldOut>
+    | Cancel(ticket: String) -> ()
+
+effect Payments = Charge(cents: Int) -> String
+
+type Heard =
+    | Message(String)
+    | Late
+
+fn main(route: String) -> Result<String, SoldOut | NotApproved> requires { Flights, Payments, Wait } {
+    let ticket = Flights.Book(route)!
+    undo.on_failure(fn { Flights.Cancel(ticket) }) {
+        let message = Effect<Wait>.Receive("approval") |> Effect<Wait>.Map(Message)
+        let late = Effect<Wait>.Sleep(seconds(60)) |> Effect<Wait>.Map(fn(done) { Late })
+        match Effect.perform(Effect<Wait>.Choose([message, late])) {
+            Message("yes") => Payments.Charge(42000)
+            _ => NotApproved
+        }
+    }
+}
+
+fn two() -> (String, String) requires Wait { (Wait.Receive("a"), Wait.Receive("a")) }
+
+fn held() -> Int requires { Payments, Wait } {
+    bracket(fn { 1 }, fn(_) {
+        let _ = Payments.Charge(0)
+        ()
+    }, fn(_) {
+        Wait.Sleep(seconds(-5))
+        Wait.Sleep(seconds(5))
+        2
+    })
+}
+
+fn broken(n: Int) -> Int requires Wait {
+    Wait.Sleep(seconds(1))
+    1 / n
+}
+"""
+
+const UNDO: str = """
+pub fn on_failure(undo, rest) {
+    match rest() {
+        Ok(value) => Ok(value)
+        Err(e) => {
+            undo()
+            Err(e)
+        }
+    }
+}
+"""
+
+const COUNT: str = """
+type Turn = Again({ total: Int }) | Finish(Int)
+
+fn main(from: { total: Int }) -> Turn requires Wait {
+    match Wait.Receive("add") {
+        "stop" => Finish(from.total)
+        _ => Again({ total: from.total + 1 })
+    }
+}
+"""
+
+/// Every command line of `lines` after `telos workflow`, one after another on the same files: what each printed. Words are split at spaces.
+fn worked(lines: [str]) -> Vec<str> needs { std.os.Libc } { worked_on([], lines) }
+
+/// The same, with `changes` made to the files after the first command.
+fn worked_on(changes: Vec<(str, str)>, lines: [str]) -> Vec<str> needs { std.os.Libc } {
+    let out: Vec<str> = []
+    let seen: (u64, u64) = (0, 0)
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+        for f in [("app/trip.telos", TRIP), ("app/undo.telos", UNDO), ("count.telos", COUNT)] { let _ = try put(f.0, f.1) }
+        for i in 0..lines.len() {
+            if i == 1 { for c in changes { let _ = try put(c.0, c.1) } }
+            let args = argv(std.text.split("workflow ${lines[i]}", " "))
+            let status = provide { rt.Code.None } { run(args) }
+            let printed = std.sys.Stdio.CaptureControl.stdout_text() ?? ""
+            let told = std.sys.Stdio.CaptureControl.stderr_text() ?? ""
+            let line: str = "${printed[seen.0..printed.len()]}${told[seen.1..told.len()]}"
+            out.push(if status == 0 { line.trim().clone() } else { "$status ${line.trim()}" })
+            seen = (printed.len(), told.len())
+        }
+    }
+    out
+}
+
+test "a run goes on in new workers, and undoes what it did" {
+    provide { std.os.Libc } {
+        let r = worked(["start --at 10 d t app/trip.telos \"LIS\"", "tick --at 11 d", "answer --at 12 d t/0/0 Ok(\"T1\")", "list --at 500 d", "tick --at 71 d", "tick --at 72 d", "answer --at 73 d t/0/3 ()", "tick --at 74 d t", "answer --at 75 d t/0/3 ()"])
+        assert r[0] == "ask t/0/0 Flights.Book(\"LIS\")"
+        assert r[1] == "ask-again t/0/0 Flights.Book(\"LIS\")"
+        assert r[2] == "receive t/0/1 \"approval\"\nsleep t/0/2 until 72"
+        // Looking changes nothing, however late it is.
+        assert r[3] == r[2]
+        assert r[4] == r[2]
+        assert r[5] == "ask t/0/3 Flights.Cancel(\"T1\")"
+        assert r[6] == "done t Err(NotApproved)"
+        assert r[7] == r[6]
+        assert r[8] == "1 done t Err(NotApproved)\ntelos: run t has ended"
+    }
+}
+
+test "a message counts from when it came" {
+    provide { std.os.Libc } {
+        let early = worked(["start --at 0 d t app/trip.telos \"LIS\"", "signal --at 1 d t approval yes", "answer --at 2 d t/0/0 Ok(\"T1\")", "answer --at 3 d t/0/3 \"paid\""])
+        assert early[1] == "ask-again t/0/0 Flights.Book(\"LIS\")"
+        assert early[2] == "ask t/0/3 Payments.Charge(42000)"
+        assert early[3] == "done t Ok(\"paid\")"
+        // After the deadline, though no worker ran in between.
+        let late = worked(["start --at 0 d t app/trip.telos \"LIS\"", "answer --at 2 d t/0/0 Ok(\"T1\")", "signal --at 62 d t approval yes"])
+        assert late[2] == "ask t/0/3 Flights.Cancel(\"T1\")"
+        let two = worked(["start --entry two d t app/trip.telos", "signal d t a first one", "signal d t a first", "signal d t b other", "signal d t a second"])
+        assert two[0] == "receive t/0/0 \"a\"" && two[1].starts_with("64 telos: workflow signal needs DIR, ID, SOURCE and TEXT")
+        assert two[2] == "receive t/0/1 \"a\"" && two[3] == two[2]
+        assert two[4] == "done t (\"first\", \"second\")"
+    }
+}
+
+test "a run that starts over keeps the messages it has not read" {
+    provide { std.os.Libc } {
+        let r = worked(["start d n count.telos {total:7}", "signal d n add x", "list d", "signal d n add x", "signal d n add stop", "signal d n add x"])
+        assert r[0] == "receive n/0/0 \"add\""
+        assert r[1] == "again n.2 { total: 8 }\nreceive n.2/0/0 \"add\""
+        assert r[2] == "receive n.2/0/0 \"add\""
+        assert r[3] == "again n.3 { total: 9 }\nreceive n.3/0/0 \"add\""
+        assert r[4] == "done n Finish(9)"
+        assert r[5] == "1 done n Finish(9)\ntelos: run n has ended"
+    }
+}
+
+test "a cancelled run lets go of what it holds" {
+    provide { std.os.Libc } {
+        let r = worked(["start --at 0 --entry held d t app/trip.telos", "cancel --at 1 d t", "answer --at 2 d t/0/2 \"ok\""])
+        // A sleep of less than nothing is over at once.
+        assert r[0] == "sleep t/0/1 until 5"
+        assert r[1] == "ask t/0/2 Payments.Charge(0)"
+        assert r[2] == "cancelled t"
+    }
+}
+
+test "a run keeps its program when the source changes" {
+    provide { std.os.Libc } {
+        let r = worked_on([("app/undo.telos", "nonsense"), ("app/trip.telos", "")], ["start d t app/trip.telos \"LIS\"", "answer d t/0/0 Err(SoldOut)"])
+        assert r[1] == "done t Err(SoldOut)"
+    }
+}
+
+test "every run gets its turn" {
+    provide { std.os.Libc } {
+        let r = worked(["start --at 0 --entry broken d b app/trip.telos 0", "start --at 0 --entry broken d a app/trip.telos 2", "tick --at 1 d", "list d", "list e"])
+        assert r[2] == "done a 0\nfailed b Division by zero in /"
+        assert r[3] == r[2]
+        assert r[4] == "1 telos: e: No such file or directory (os error 2)"
+    }
+}
+
+test "what is refused changes nothing" {
+    provide { std.os.Libc } {
+        let r = worked(["start d t.2 app/trip.telos \"LIS\"", "start d t app/trip.telos 1", "start d t app/trip.telos", "start --entry nope d t app/trip.telos", "start d t gone.telos", "list d", "start d t app/trip.telos \"LIS\"", "start d t app/trip.telos \"JFK\"", "answer d t/0/0 7", "answer d t/0/0 Ok(", "answer d t/0/9 7", "answer d u/0/0 7", "list d"])
+        assert r[0].starts_with("64 telos: a run ID is up to 100 letters, digits, `-` and `_`")
+        assert r[1].starts_with("64 telos: Expected String for argument route of main, got 1")
+        assert r[2].starts_with("64 telos: ") && r[3].starts_with("64 telos: ") || r[3].starts_with("1 telos: ")
+        assert r[4] == "1 gone.telos: error[read]: No such file or directory (os error 2)"
+        assert r[5].starts_with("1 telos: d: No such file")
+        assert r[6] == "ask t/0/0 Flights.Book(\"LIS\")"
+        assert r[7] == "1 telos: there is a run t in d already"
+        assert r[8].starts_with("1 telos: answer refused: ") && r[9].starts_with("64 telos: answer `Ok(`: ")
+        assert r[10].starts_with("1 telos: t/0/9 is not waited on") && r[11] == "1 telos: there is no run u in d"
+        assert r[12] == "ask-again t/0/0 Flights.Book(\"LIS\")"
+    }
+}

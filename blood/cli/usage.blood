@@ -12,6 +12,11 @@ usage: telos check [--types] [--allow-incomplete] [--watch] FILE...
        telos bind --list-targets
        telos test [-k TEXT] [--update] [PATH...]
        telos repl [-e EXPR | --type EXPR]...
+       telos workflow start [--entry NAME] DIR ID FILE [ARG...]
+       telos workflow tick | list DIR [ID]
+       telos workflow signal DIR ID SOURCE TEXT
+       telos workflow answer DIR OPERATION ANSWER
+       telos workflow cancel DIR ID
        telos help | --version
 
 FILE is a Telos script, or - for standard input.
@@ -71,6 +76,18 @@ test   Find the test files in each PATH (default: the working directory) and run
        and saves the snapshots it compares with.
 repl   Evaluate expressions and keep definitions, in the terminal. -e evaluates
        EXPR and --type shows its type, in the order given, and then it ends.
+workflow
+       Run programs that last longer than a process. start compiles FILE and starts
+       the run ID of its entry, which is kept in DIR with a journal. Every command
+       takes the run up from there and ends when it waits for something, so nothing
+       has to stay up in between. It prints what the run waits for: `ask` for a
+       request, with an OPERATION to give to answer (ask-again when it was printed
+       before and may have been done), `sleep` with the Unix time it is over, and
+       `receive` with the SOURCE of the message. tick, for one run or for every run
+       in DIR, goes on with those whose time has come. signal leaves a message.
+       answer gives the ANSWER, a Telos literal, to a request. cancel ends a run,
+       which first lets go of what it holds. list only looks. --at SECONDS, before
+       DIR, gives any of them another time than the clock's.
 
 check, run, compile and test keep what they verified in a cache folder and answer
 from it while FILE and its imports stay the same (docs/cli.md). --no-cache leaves
@@ -80,7 +97,8 @@ exit status:
    0  verified (check) or a value returned (run)
    1  a FILE was rejected or could not be read (or is a damaged artifact, or one
       of another format version); bind --check: stale bindings; fmt --check: needs
-      formatting; inspect --host: an entry fits no host; test: a case failed
+      formatting; inspect --host: an entry fits no host; test: a case failed;
+      workflow: no such run, or a request that is not waited on
    2  some part could not be checked (check without --allow-incomplete, run)
    3  run, repl: the entry returned Err(...)
    4  run, repl: a defect ended the run
