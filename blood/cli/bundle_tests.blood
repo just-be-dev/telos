@@ -1,0 +1,95 @@
+namespace telos.bundle
+
+fn loaded(text: str, lib: str) -> telos.front.Front {
+    let texts: Map<str, str> = Map.new()
+    texts.insert("main", text.clone())
+    texts.insert("util/io", lib.clone())
+    let made = provide { modules.Host.Memory(move texts) } { try modules.load_graph("main") }
+    match move made {
+        .Ok(l) => telos.front.checked(move l)
+        .Err(r) => .Refused(r.sources.render(r.diagnostics[0]))
+    }
+}
+
+const LOG: str = "pub effect Log = Put(x: Int) -> ()\npub fn log(x: Int) { Log.Put(x) }\n"
+
+/// Why the program `text` cannot stand alone, or "".
+fn why(text: str) -> str {
+    match loaded(text, LOG) {
+        .Refused(lines) => lines.clone()
+        .Checked(c) => {
+            if c.report.status != check.Status.Verified { return telos.front.render(c) }
+            if refusal(c) is .Some(r) { "${r.status} ${r.text}" } else { "" }
+        }
+    }
+}
+
+const OUTPUT: str = "{ code: 0, stdout: \"\", stderr: \"\" }"
+
+test "a main that takes the arguments and returns an Output stands alone" {
+    assert why("fn main(argv: List<String>) { $OUTPUT }\n") == ""
+    assert why("fn main(argv) { $OUTPUT }\n") == ""
+    assert why("import std/cli\nfn main(argv: List<String>) -> cli.Output { cli.print(\"x\") }\n") == ""
+    // An effect that main handles is no requirement.
+    assert why("import util/io\nimport util/io.{Log}\nimpl quiet() for Log { Put(x) => () }\nfn main(argv: List<String>) {\n    io.log(1) given quiet()\n    $OUTPUT\n}\n") == ""
+}
+
+test "a main that requires effects is refused by their names" {
+    let text = "import util/io\neffect Clock = Now -> Int\nfn main(argv: List<String>) {\n    io.log(Clock.Now)\n    $OUTPUT\n}\n"
+    assert why(text) == "69 main.telos: error[standalone]: main requires Clock and io.Log, and a standalone file has no host to answer an effect; handle it inside main, or run the program in a host that provides it\n"
+}
+
+test "a main of another type is refused" {
+    let ends = "; a standalone file needs a main that takes the arguments, List<String>, and returns { code: Int, stdout: String, stderr: String }, the Output of std/cli\n"
+    assert why("fn main() { $OUTPUT }\n").ends_with(ends)
+    assert why("fn main(n: Int) { $OUTPUT }\n").ends_with(ends)
+    assert why("fn main(argv: List<String>) { 1 }\n") == "69 main.telos: error[standalone]: main is fn(List<String>) -> Int$ends"
+    assert why("fn main(argv: List<String>) { { code: \"0\", stdout: \"\", stderr: \"\" } }\n").ends_with(ends)
+    assert why("fn other() { 1 }\n") == "64 main.telos: error[standalone]: a standalone file runs main, and the program has none\n"
+}
+
+test "a file with a program at its end gives the program back, and a damaged end does not" {
+    let whole = telos.standalone.join(b"runtime", b"program")
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("f", whole)?
+        assert read("f")? == "program"
+        std.sys.Fs.write("f", whole[0..whole.len() - 1].to_vec())?
+        assert read("f")? == "there is no program in this file, or its end is missing"
+        std.sys.Fs.write("f", b"short".to_vec())?
+        assert read("f")? == "there is no program in this file, or its end is missing"
+        whole[whole.len() - 16] = 200
+        std.sys.Fs.write("f", whole)?
+        assert read("f")? == "this file is damaged: its program is longer than the file"
+    }
+}
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.close_quiet(move fd)
+    let size = std.sys.Fs.stat_fd(fd)?.len
+    let bytes = telos.standalone.read_artifact(fd, size) catch {
+        telos.standalone.Stop { message, .. } => return message.clone()
+        std.sys.IoError { kind, path: p } => fail std.sys.IoError { kind, path: p.clone() }
+    }
+    std.bytes.to_str(bytes)?.clone()
+}
+
+/// What the program `text` prints when it is called with `args`, or why it stops.
+fn ran(text: str, args: Vec<str>) -> str fails { ir.EncodeError } {
+    let .Checked(c) = loaded(text, LOG) else { return "refused" }
+    let artifact = ir.encode(check.compile(c.program, c.report))?
+    let made = try telos.standalone.call(artifact, args.clone())
+    match made {
+        .Ok(o) => "${o.code} ${o.stdout} ${o.stderr}"
+        .Err(e) => "${e.status} ${e.message}"
+    }
+}
+
+test "main gets the arguments as they are, and its Output is the program's" {
+    let text = "import std/string\nfn main(argv: List<String>) { { code: 3, stdout: string.join(argv, \"|\"), stderr: \"e\" } }\n"
+    assert ran(text, ["a b", "", "é"])? == "3 a b||é e"
+    assert ran(text.replace("code: 3", "code: 256"), [])? == "70 main returned the exit code 256, which is outside 0..255"
+    assert ran(text.replace("code: 3", "code: -1"), [])? == "70 main returned the exit code -1, which is outside 0..255"
+    assert ran(text.replace("code: 3", "code: 1 / 0"), [])?.starts_with("4 ")
+    assert ran("fn main(argv: List<String>) { 1 }\n", [])? == "70 main must return { code: Int, stdout: String, stderr: String }"
+}

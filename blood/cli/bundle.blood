@@ -1,0 +1,70 @@
+/// `telos compile --standalone`: a program as one executable file, the runtime of cli/standalone.blood
+/// with the program's artifact at its end.
+namespace telos.bundle
+
+/// The runtime's file name. It is looked for beside the running `telos`.
+pub const RUNTIME: str = "telos-standalone"
+
+/// Why the program `c` cannot stand alone, if it cannot: its `main` must take the arguments, return a
+/// std/cli `Output` and require nothing.
+fn refusal(c: telos.front.Checked) -> Option<telos.compile.Refusal> {
+    let .Some(s) = c.report.signatures.lookup("main") else { return refused(c, telos.front.USAGE, "a standalone file runs main, and the program has none") }
+    if s.kind != check.DeclKind.Function { return refused(c, telos.front.USAGE, "a standalone file runs main, and main is not a function") }
+    let row = check.host_requirements(s)
+    if !row.is_empty() {
+        let names = c.linked.source_names(std.text.join(row, " and "), .None)
+        return refused(c, telos.front.UNSUPPORTED, "main requires $names, and a standalone file has no host to answer an effect; handle it inside main, or run the program in a host that provides it")
+    }
+    if !takes_arguments(s.fields) || !(s.result_type is .Some(t) && is_output(t)) {
+        return refused(c, telos.front.UNSUPPORTED, "main is ${c.linked.source_names(s.ty, .None)}; a standalone file needs a main that takes the arguments, List<String>, and returns { code: Int, stdout: String, stderr: String }, the Output of std/cli")
+    }
+    .None
+}
+
+fn refused(c: telos.front.Checked, status: u8, why: str) -> Option<telos.compile.Refusal> { .Some(telos.compile.Refusal { text: "${c.name}: error[standalone]: $why\n", status }) }
+
+fn takes_arguments(params: Vec<check.Field>) -> bool {
+    if params.len() != 1 { return false }
+    match params[0].ty {
+        .List(item) => item.view() is .String || item.view() is .Var(_)
+        .Var(_) => true
+        _ => false
+    }
+}
+
+/// The Output record, whatever other fields it has.
+fn is_output(t: check.TypeTerm) -> bool {
+    let .Record { fields, .. } = t else { return false }
+    let found: u64 = 0
+    for f in fields {
+        if f.name == "code" && f.ty is .Int { found += 1 }
+        if (f.name == "stdout" || f.name == "stderr") && f.ty is .String { found += 1 }
+    }
+    found == 3
+}
+
+/// The executable for the artifact `bytes`.
+pub fn executable(bytes: [u8]) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { telos.compile.Refusal } {
+    let own = std.os.self_path() catch { e => fail telos.compile.Refusal { text: "telos: cannot find this command's own file: os error ${e.code}\n", status: telos.front.IO } }
+    let path = beside(own, RUNTIME)
+    let runtime = std.sys.Fs.read(path) catch { e => fail telos.compile.Refusal { text: "$path: error[read]: ${telos.front.reason(e.kind)}; --standalone needs this file beside telos\n", status: telos.front.IO } }
+    telos.standalone.join(runtime, bytes)
+}
+
+/// The path of `name` in the folder of the file `path`.
+fn beside(path: str, name: str) -> str {
+    let start: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { start = i + 1 } }
+    "${path[0..start]}$name"
+}
+
+/// Write `bytes` to `path` as a file that can be run. A program that is running from `path` keeps its own.
+pub fn write(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, 0o755)?
+    let wrote = try file.write_all(bytes)
+    if wrote is .Err(e) {
+        file.abort()
+        fail std.sys.IoError { kind: e.kind, path: e.path.clone() }
+    }
+    file.commit()?
+}
