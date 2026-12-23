@@ -1,0 +1,61 @@
+name: Blood
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # A new version can break the port: change both together.
+  BLOOD_VERSION: 0.0.19
+  BLOOD_SHA256: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Blood compiler
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          archive=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          echo "$BLOOD_SHA256  $archive" | sha256sum --check
+          home=$HOME/.blood/toolchains/v$BLOOD_VERSION
+          mkdir -p "$home"
+          tar -xzf "$archive" -C "$home"
+          echo "$home" >> "$GITHUB_PATH"
+      - run: blood --version
+      - name: Fetch the packages in package.lock, once there is one
+        run: if [ -f package.lock ]; then blood pkg fetch; fi
+      - run: blood check
+      - run: blood test
+      - name: Conformance suite
+        run: |
+          mkdir -p out
+          blood build telos.conformance.main -o out/telos-conformance
+          out/telos-conformance --strict --quiet
+          out/telos-conformance --extensions --strict --quiet
+      - name: Commands in a terminal, on saved files and as one executable
+        run: |
+          blood build telos.repl.main -o out/telos-repl
+          python3 -I tools/test_repl.py
+          blood build telos.check.main -o out/check
+          python3 -I tools/test_watch.py
+          blood build telos.standalone.main -o out/telos-standalone
+          blood build telos.compile.main -o out/compile
+          python3 -I tools/check_standalone.py
