@@ -2,7 +2,7 @@
 
 A trial of moving Telos from Rust to [Blood](https://github.com/anomalyco/blood). The Rust crates remain the
 implementation; nothing in them changed. Ported from Telos `58c2e1f` with the Blood compiler 0.0.19 (std and docs read at `ffbc467`);
-the checker and its comparisons are up to date with `e16bebd`.
+it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integers and artifact format 4 included.
 
 | Folder | Replaces | State |
 |---|---|---|
@@ -17,8 +17,7 @@ the checker and its comparisons are up to date with `e16bebd`.
 
 A program goes from source to running without Rust: `out/telos-run FILE.telos` loads its modules, checks, compiles and runs it.
 
-Not started: telos-journal, the bindgen crates, telos-lsp, the rest of telos-cli (`fmt`, `bind`, `run` with its options) and of
-telos-embed, the JS ABI of telos-wasm, and the runtime's fast VM.
+What the table does not list is not ported yet.
 
 ## Try it
 
@@ -30,6 +29,7 @@ telos-embed, the JS ABI of telos-wasm, and the runtime's fast VM.
     blood build telos.compile.main -o out/compile    # compiler      python3 tools/parity_compile.py
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
+                                                     # integers      python3 tools/fuzz_integers.py --limits
     BLOOD_WASM_LD=<script> blood build telos.run.root --target wasm32-unknown-unknown --emit cdylib -o out/telos.wasm
                                                      # Wasm          python3 -I tools/conformance.py --bin tools/run-wasm.mjs
 
@@ -39,19 +39,24 @@ and a linker script that adds `-z stack-size=4194304`: with the default 1 MiB, s
 
 ## Results (4-core Linux x86-64)
 
-Checker, module linker and compiler, 23 December 2026, against the Rust at `e16bebd`:
+Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77ff5`:
 
-- `telos check --types` prints the same bytes and exits with the same status on every program compared: 341 conformance and example
-  files, all 537 `.telos` files of the repository, 1,594 programs taken from the Rust tests and the docs, and the 598 of `check/corners`,
-  written for the messages and branches no other program reaches. Nothing is unported.
-- `telos compile`: of 2,074 programs, 790 artifacts are identical byte for byte and 1,284 are refused with the same diagnostics.
-  Signatures and interfaces, and the host contracts of `telos inspect`, are identical on all of them.
-- From source, with no Rust and no artifact file: 464 of 464 normative conformance runs and 20 of 20 signatures; no event differs from Rust.
+- `telos check --types` prints the same bytes and exits with the same status on every program compared: 363 conformance and example
+  files, all 1,135 `.telos` files of the repository, among them the 598 of `check/corners`, written for the messages and branches no other
+  program reaches, and 1,601 programs taken from the Rust tests and the docs. Nothing is unported.
+- `telos compile`: of 2,736 programs, 897 artifacts are identical byte for byte and 1,839 are refused with the same diagnostics.
+  Every signature and interface (`parity_compile.py --interfaces`) and the host contracts of `telos inspect` are identical too.
+- From source, with no Rust and no artifact file: 543 of 543 normative conformance runs and 20 of 20 signatures; no event differs from Rust,
+  also from Rust-made artifacts and with a collection after every step.
+- Fixed-width integers (`tools/fuzz_integers.py`): 391,764 calls of every operation at its limits, without a difference; 52,000
+  generated programs, 30,000 of them accepted and run, which differ only by the corrected list literals of `differences/integers.md`;
+  and 13,336 existing programs rewritten to use the new types, without a difference.
+- Where the port corrects Rust on purpose: `differences/`.
 - Mutated and generated programs: more than 150,000 since the parts were merged, many of them past the parser, without a
   difference that is still open.
 - A handful of messages no program can reach, and both checkers overflow the stack or run out of memory on the same few shapes
   (`NOTES-checker.md`).
-- `blood test`: 96 of 96.
+- `blood test`: 109 of 109.
 
 Earlier, 22 December 2026, at `58c2e1f`:
 

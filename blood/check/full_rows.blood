@@ -115,6 +115,7 @@ fn Checker.elaboration(c: Checker) -> Elaboration {
     let insertions = c.insertions.clone()
     insertions.sort_by { a, b => a.span.cmp(b.span) }
     for i in insertions { if out.insertions.is_empty() || out.insertions[out.insertions.len() - 1] != i { out.insertions.push(i) } }
+    out.widths = c.widths.clone()
     out.row_functions = names_of(c.full_rows)
     let evidence = c.evidence.clone()
     evidence.sort_by { a, b => a.span.cmp(b.span) }

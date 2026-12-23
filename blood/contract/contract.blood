@@ -361,6 +361,7 @@ fn of_kind(kind: str, move more: Vec<JsonField>) -> Json {
 fn term_json(t: check.TypeTerm) -> Json {
     match t {
         .Int => of_kind("int", [])
+        .Fixed(t) => of_kind("fixed_int", [field("name", .Str(t.name()))])
         .Float => of_kind("float", [])
         .String => of_kind("string", [])
         .Bool => of_kind("bool", [])

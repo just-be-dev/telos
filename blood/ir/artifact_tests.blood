@@ -15,6 +15,7 @@ fn sample() -> CheckedProgram {
     p.rows.evidence.insert(core.Span.new(5, 9), .Inherited)
     p.rows.evidence.insert(span, .Known(.Some(.OkSome)))
     p.rows.tails.insert(span)
+    p.widths.insert(span, .UInt8)
     p.requirements.insert("main", ["Log"])
     move p
 }
@@ -28,6 +29,7 @@ test "round trips exactly" {
     assert version(bytes) == Option.Some(FORMAT_VERSION)
     let back = decode(bytes)?
     assert back == checked
+    assert back.widths.lookup(core.Span.new(0, 3)) == Option.Some(FixedInt.UInt8)
     assert back.rows.evidence.lookup(core.Span.new(5, 9)) == Option.Some(RowArg.Inherited)
     let main = back.requirements_of("main")
     assert main.len() == 1 && main[0] == "Log"

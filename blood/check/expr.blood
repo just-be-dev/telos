@@ -251,13 +251,19 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         return c.request(operand, e.anchor(), true)
     } }
     match e.kind {
-        .Int(_) => .Int
+        .Int(n) => c.int_literal(n, hint, e.span)
         .Str(_) => .Str
         .Bool(_) => .Bool
         .Unit => .Unit
         .Float(_) => .Float
         .Tuple(items) => {
-            let types = c.exprs(items)
+            let types: Vec<Ty> = []
+            let expected: Vec<Ty> = []
+            if hint is .Some(h) { if c.payload(h) is .Tuple(ts) { if ts.len() == items.len() { expected = ts.clone() } } }
+            for i in 0..items.len() {
+                c.context = if i < expected.len() { c.literal_context(expected[i]) } else { .None }
+                types.push(c.expr(items[i]))
+            }
             for t in types { if c.never(t) { return .Never } }
             ty_tuple(types)
         }
@@ -272,13 +278,8 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .Lambda(l) => c.lambda(l.view(), e.span)
         .If(i) => c.if_(i.view(), false, hint)
-        .Negate(x) => {
-            let t = c.expr(x.view())
-            let num: Ty = if c.store.prune(t) is .Float { .Float } else { .Int }
-            let _ = c.flow(TYPE_MISMATCH, e.anchor(), "Negation", t, num)
-            num
-        }
-        .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e.anchor())
+        .Negate(x) => c.negate(x.view(), hint, e)
+        .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e, hint)
         .Member { object, name } => c.member(object.view(), name.name, e.anchor())
         .TypePath(_, _) => {
             c.error(UNKNOWN_TYPE, "A type path must select a constructor", e.span)
@@ -313,7 +314,8 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .List(items) => {
             let item = c.store.fresh()
             let expected: Option<Ty> = .None
-            if hint is .Some(h) { if h is .List(t) { expected = .Some(t.view().to_owned()) } }
+            // An item type nothing has decided says less than the first item will.
+            if hint is .Some(h) { if c.payload(h) is .List(t) && !c.store.is_var(t.view()) { expected = .Some(t.view().to_owned()) } }
             c.list_(items, item, expected)
         }
         .Loop(l) => c.loop_(l.view())
@@ -346,10 +348,10 @@ fn Checker.interp(mut c: Checker, parts: Vec<ast.InterpPart>) -> Ty {
             let t = c.expr(e)
             let q = c.store.prune(t)
             match q {
-                .Int | .Float | .Str | .Bool | .Unknown => {}
+                .Int | .Fixed(_) | .Float | .Str | .Bool | .Unknown => {}
                 .Never => { never = true }
                 .Var(_) => c.incomplete("This interpolated value has a generic type; that it displays is not checked", e.anchor())
-                _ => c.error(TYPE_MISMATCH, "Cannot interpolate ${c.fmt(q)}; only Int, Float, String and Bool display", e.anchor())
+                _ => c.error(TYPE_MISMATCH, "Cannot interpolate ${c.fmt(q)}; only integers, Float, String and Bool display", e.anchor())
             }
         }
     }
@@ -683,18 +685,23 @@ fn Checker.if_(mut c: Checker, i: ast.If, tail: bool, hint: Option<Ty>) -> Ty {
     c.joined(TYPE_MISMATCH, i.span, "The conditional branches disagree", then, other) ?? .Unknown
 }
 
-fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, at: core.Span) -> Ty {
+fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, e: ast.Expr, hint: Option<Ty>) -> Ty {
+    let at = e.anchor()
     let comparison = op == ast.BinaryOp.Eq || op == ast.BinaryOp.NotEq
     let l: Ty = .Unit
     let r: Ty = .Unit
-    if comparison && dotted(left) {
+    if comparison && (dotted(left) || literal_only(left) && !literal_only(right)) {
         r = c.expr(right)
         c.context = .Some(r.clone())
         l = c.expr(left)
-    } else {
+    } else if comparison {
         l = c.expr(left)
-        if comparison { c.context = .Some(l.clone()) }
+        c.context = .Some(l.clone())
         r = c.expr(right)
+    } else {
+        let both = c.operands(op, left, right, hint)
+        l = both.left.clone()
+        r = both.right.clone()
     }
     let sym = op.as_str()
     if comparison {
@@ -709,14 +716,18 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
     let operand: Ty = .Int
     let result: Ty = .Bool
     if op == ast.BinaryOp.And || op == ast.BinaryOp.Or { operand = .Bool } else if op == ast.BinaryOp.Range { result = .Range } else {
-        // Both operands are Int, or (except for %) both Float. An undetermined operand
-        // defaults to Int.
-        if op != ast.BinaryOp.Rem && (c.store.prune(l) is .Float || c.store.prune(r) is .Float) { operand = .Float }
-        if op == ast.BinaryOp.Add || op == ast.BinaryOp.Sub || op == ast.BinaryOp.Mul || op == ast.BinaryOp.Div || op == ast.BinaryOp.Rem { result = operand.clone() }
+        // Both operands have one integer type, or (except for %) both are Float. An
+        // undetermined operand defaults to Int.
+        operand = c.numeric(op, l, r, hint)
+        if is_arithmetic(op) { result = operand.clone() }
     }
     let context = if op == ast.BinaryOp.Range { "$sym bound" } else { "$sym operand" }
     let _ = c.flow(TYPE_MISMATCH, left.anchor(), context, l, operand)
     let _ = c.flow(TYPE_MISMATCH, right.anchor(), context, r, operand)
+    if is_arithmetic(op) {
+        c.record_width(at, operand)
+        if operand is .Fixed(t) && c.members.generated(e.span) { c.members.widths.insert(e.span, t) }
+    }
     result
 }
 
@@ -763,6 +774,7 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         qualified = owner.clone()
     }
     if c.qualified_ctor(object, name, at) is .Some(t) { return t.clone() }
+    if c.integer_member(object, name, at) is .Some(t) { return t.clone() }
     if c.names_prelude(object, "List") { return c.list_function(name, at) }
     if c.names_prelude(object, "Range") {
         if name == "by" { return c.store.pure_fn([.Range, .Int], .View(.Stepped)) }
@@ -1068,7 +1080,7 @@ fn Checker.narrow_errors(mut c: Checker, pattern: ast.Pattern, earlier: Vec<Vec<
         let rows = earlier.clone()
         rows.push([probe])
         let covered = false
-        if (try analyze(rows, guarded, ctors, false, true)).ok() is .Some(r) { covered = r.unreachable.contains(earlier.len()) }
+        if (try analyze(rows, guarded, ctors, c.widths, false, true)).ok() is .Some(r) { covered = r.unreachable.contains(earlier.len()) }
         if !covered { rest.push(name.clone()) }
     }
     if rest.len() == raised.len() { return }

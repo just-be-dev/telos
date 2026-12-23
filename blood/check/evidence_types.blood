@@ -58,6 +58,7 @@ fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
         (.Error(q), .Error(r)) => s.find_row(q) == s.find_row(r)
         (.Live(m), .Live(n)) | (.State(m), .State(n)) | (.Effect(m), .Effect(n)) => m == n
         (.View(m), .View(n)) => m == n
+        (.Fixed(m), .Fixed(n)) => m == n
         (.Tuple(xs), .Tuple(ys)) => s.same_all(xs, ys)
         (.Interface(m, xs), .Interface(n, ys)) | (.Union(m, xs), .Union(n, ys)) => m == n && s.same_all(xs, ys)
         (.Result(i, q), .Result(j, r)) => s.same(i.view(), j.view()) && s.find_row(q) == s.find_row(r)

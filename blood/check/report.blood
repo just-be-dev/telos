@@ -101,6 +101,8 @@ pub struct LabelUse {
 pub struct Elaboration {
     /// Completions, sorted by span.
     pub insertions: Vec<Insertion>
+    /// The operators and integer patterns that work on a fixed-width type (§2.3.9).
+    pub widths: Map<core.Span, ir.FixedInt>
     /// Functions declared `-> B ..R`.
     pub row_functions: Vec<str>
     pub evidence: Vec<RowEvidence>
@@ -109,7 +111,7 @@ pub struct Elaboration {
     pub labels: Vec<LabelUse>
 }
 
-pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [] } }
+pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [] } }
 
 /// Put every decision in the order Rust reports it: by span or name, stably, with equal
 /// neighbours merged where Rust merges them.

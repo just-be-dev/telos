@@ -34,18 +34,16 @@ fn Checker.pattern_into(mut c: Checker, p: ast.Pattern, ty: Ty, mut bound: Vec<N
             true
         }
         .Lit(lit) => match lit {
-            .Int(_) => c.expect(p, ty, .Int)
+            .Int(n) => { if c.int_pattern(p, [n.clone()], ty) is .Some(t) { c.expect(p, ty, t) } else { false } }
             .Str(_) => c.expect(p, ty, .Str)
             .Bool(_) => c.expect(p, ty, .Bool)
         }
         .Range { start, end } => {
-            if !int_le(start, end) {
-                c.error(PATTERN, "The range pattern ${start.show()}..${end.show()} matches nothing: its start is above its end", p.span)
-                // Failing the pattern skips coverage, which would also call it unreachable.
-                let _ = c.expect(p, ty, .Int)
-                return false
-            }
-            c.expect(p, ty, .Int)
+            let t = c.int_pattern(p, [start.clone(), end.clone()], ty)
+            let empty = !int_le(start, end)
+            if empty { c.error(PATTERN, "The range pattern ${start.show()}..${end.show()} matches nothing: its start is above its end", p.span) }
+            // Failing the pattern skips coverage, which would also call it unreachable.
+            if t is .Some(t) { c.expect(p, ty, t) && !empty } else { false }
         }
         .Tuple(items) => {
             let types: Vec<Ty> = []
@@ -362,7 +360,7 @@ fn Checker.empty_case(c: Checker, q: CoverageInput) -> Option<str> {
 fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Vec<str>) -> CoverageResult fails { Mixed } {
     let ctors: Vec<NamedInfo> = []
     for i in c.base_ctors(q.columns) { if !list_has(impossible, i.name) { ctors.push(i.clone()) } }
-    let .Some(row) = c.named_error_row(q) else { return analyze(q.rows, q.guarded, ctors, q.literals_complete, true)? }
+    let .Some(row) = c.named_error_row(q) else { return analyze(q.rows, q.guarded, ctors, c.widths, q.literals_complete, true)? }
     // Make the members of the row one closed coverage family.
     let names = c.store.row_names(row)
     let family = "errors ${std.text.join(names, " | ")}"
@@ -370,9 +368,9 @@ fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Vec<str>) -> Cov
     for i in ctors {
         if names_has(names, i.name) && i.info.family == ERROR_FAMILY { closed.push(NamedInfo { name: i.name.clone(), info: CtorInfo { family: family.clone(), arity: i.info.arity } }) } else { closed.push(i.clone()) }
     }
-    let result = analyze(q.rows, q.guarded, closed, q.literals_complete, true)?
+    let result = analyze(q.rows, q.guarded, closed, c.widths, q.literals_complete, true)?
     if c.store.row_fixed(row) { return result }
-    let open = analyze(q.rows, q.guarded, ctors, q.literals_complete, false)?
+    let open = analyze(q.rows, q.guarded, ctors, c.widths, q.literals_complete, false)?
     // Exhaustive only over the errors written or already known: no other error may reach
     // this match.
     if result.missing.is_none() && open.missing.is_some() { c.store.fix_row(row) }

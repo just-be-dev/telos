@@ -1,0 +1,55 @@
+/// The functions of the integer types (from telos-runtime's fixed.rs). Every operator and
+/// function on all pairs of limits is compared with Rust by tools/fuzz_integers.py --limits.
+namespace rt
+
+fn fixed_text(t: ir.FixedInt, op: ir.FixedOp, args: str) -> str {
+    let m = Machine.new()
+    // The constructors of the prelude.
+    let _ = try load(mut m, ir.CheckedProgram.new(ast.Program { decls: [] }, .Checked([])))
+    for a in args.split(" ") {
+        let w = int(mut m, a)
+        m.args.push(w)
+    }
+    let ok = try { apply_fixed(mut m, fixed_builtin(.Some(t), op), 0)?; true } catch { Trap {} => false }
+    if ok { return show_value(m, m.val) }
+    if m.defect is .Some(d) { d.code.clone() } else { "" }
+}
+
+test "sixty-four bit limits, past the small integers" {
+    let max = "18446744073709551615"
+    assert fixed_text(.UInt64, .WrappingMul, "$max $max") == "1"
+    assert fixed_text(.UInt64, .CheckedMul, "$max $max") == "None"
+    assert fixed_text(.UInt64, .CheckedAdd, "18446744073709551614 1") == "Some($max)"
+    assert fixed_text(.UInt64, .WrappingAdd, "$max 1") == "0"
+    assert fixed_text(.UInt64, .BitNot, "0") == max
+    assert fixed_text(.UInt64, .ShiftRight, "$max 63") == "1"
+    assert fixed_text(.UInt64, .ShiftRight, "$max 4") == "1152921504606846975"
+    assert fixed_text(.UInt64, .ShiftLeft, "$max 63") == "9223372036854775808"
+    assert fixed_text(.UInt64, .ShiftLeft, "1 64") == "invalid-shift"
+    assert fixed_text(.UInt64, .ShiftLeft, "1 -1") == "invalid-shift"
+    let min = "-9223372036854775808"
+    assert fixed_text(.Int64, .WrappingSub, "$min 1") == "9223372036854775807"
+    assert fixed_text(.Int64, .CheckedDiv, "$min -1") == "None"
+    assert fixed_text(.Int64, .CheckedDiv, "$min 0") == "None"
+    assert fixed_text(.Int64, .ShiftRight, "$min 63") == "-1"
+    assert fixed_text(.Int8, .ShiftRight, "-128 7") == "-1"
+    assert fixed_text(.UInt8, .WrappingFrom, "-340282366920938463463374607431768211457") == "255"
+}
+
+test "a word is held exactly within its type's limits" {
+    let m = Machine.new()
+    for t in ir.FixedInt.all() {
+        let in_: Vec<str> = [t.least().show(), t.greatest().show(), "0", "1"]
+        let out: Vec<str> = [t.least().pred().show(), t.greatest().succ().show(), "99999999999999999999999"]
+        for n in in_ {
+            let w = int(mut m, n)
+            assert holds(m, t, w)
+            assert int_eq(m, wrapped(mut m, t, low_bits(m, w)), w)
+        }
+        for n in out {
+            let w = int(mut m, n)
+            assert !holds(m, t, w)
+        }
+    }
+    assert !holds(m, .UInt8, UNIT)
+}

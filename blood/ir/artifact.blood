@@ -1,12 +1,12 @@
 /// Checked artifacts: a `CheckedProgram` as bytes (port of telos-ir/src/artifact.rs, format
-/// version 3; the layout is documented there and in docs/artifacts.md). The per-node codecs
+/// version 4; the layout is documented there and in docs/artifacts.md). The per-node codecs
 /// are in artifact_nodes.blood.
 namespace ir
 
 pub const MAGIC: [u8; 8] = b"\x89TELOS\r\n"
 
 /// The format version this package writes and the only one it reads.
-pub const FORMAT_VERSION: u32 = 3
+pub const FORMAT_VERSION: u32 = 4
 
 /// The length of the header before the payload.
 pub const HEADER_LEN: u64 = 24
@@ -70,6 +70,7 @@ pub fn encode(program: CheckedProgram) -> Vec<u8> fails { EncodeError } {
     program.rows.functions.put(mut w)
     Codec.put(program.rows.evidence, mut w)
     program.rows.tails.put(mut w)
+    Codec.put(program.widths, mut w)
     Codec.put(program.requirements, mut w)
     let len = w.len()
     if len > 0xFFFF_FFFF { fail EncodeError.TooLarge(len) }
@@ -129,12 +130,14 @@ pub fn decode_payload(src: [u8], max_depth: u32) -> CheckedProgram fails { Artif
     let functions: Set<str> = Codec.get(src, mut r)?
     let evidence: Map<core.Span, RowArg> = Codec.get(src, mut r)?
     let tails: Set<core.Span> = Codec.get(src, mut r)?
+    let widths: Map<core.Span, FixedInt> = Codec.get(src, mut r)?
     let requirements: Map<str, Vec<str>> = Codec.get(src, mut r)?
     if r.pos != src.len() { fail r.malformed("bytes after the checked program") }
     CheckedProgram {
         program: move program
         completion: .Checked(move insertions)
         rows: Rows { functions: move functions, evidence: move evidence, tails: move tails }
+        widths: move widths
         requirements: move requirements
     }
 }
@@ -266,6 +269,14 @@ impl Codec for core.Span {
         let end = start.to_u64() + len.to_u64()
         if end > 0xFFFF_FFFF { fail r.malformed("span out of range") }
         core.Span { start, end: end.to_u32() }
+    }
+}
+
+impl Codec for FixedInt {
+    fn put(x: FixedInt, mut w: std.bytes.Bytes) { put_uint(mut w, x.index()) }
+    fn get(src: [u8], mut r: Reader) -> FixedInt fails { ArtifactError } {
+        let all = FixedInt.all()
+        all[r.tag(src, all.len())?]
     }
 }
 

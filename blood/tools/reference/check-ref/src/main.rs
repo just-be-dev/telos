@@ -40,6 +40,7 @@ fn terms(items: &[TypeTerm]) -> String {
 fn term(t: &TypeTerm) -> String {
     match t {
         TypeTerm::Int => "Int".into(),
+        TypeTerm::Fixed(t) => format!("Fixed({})", t.name()),
         TypeTerm::Float => "Float".into(),
         TypeTerm::String => "String".into(),
         TypeTerm::Bool => "Bool".into(),

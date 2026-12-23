@@ -13,20 +13,22 @@ pub struct Types {
     pub decls: Map<str, u64>
     pub errors: Map<str, u64>
     pub sets: Map<str, Vec<str>>
-    pub effects: Map<str, u64>
+    /// The effects the program declares, those written in a machine included.
+    pub effects: Set<str>
 }
 
 pub fn Types.of(move p: ast.Program) -> Types {
     let decls: Map<str, u64> = Map.new()
     let errors: Map<str, u64> = Map.new()
-    let effects: Map<str, u64> = Map.new()
+    let effects: Set<str> = Set.new()
     let raw_sets: Map<str, u64> = Map.new()
     for i in 0..p.decls.len() {
         let name = p.decls[i].name().name
         match p.decls[i] {
             .Type(_) => decls.insert(move name, i)
             .Error(_) => errors.insert(move name, i)
-            .Effect(_) => effects.insert(move name, i)
+            .Effect(_) => { let _ = effects.insert(move name) }
+            .Machine(m) => { if m.inline_effect is .Some(e) { let _ = effects.insert(e.name.name.clone()) } }
             .ErrorSet(_) => raw_sets.insert(move name, i)
             _ => {}
         }
@@ -402,8 +404,13 @@ fn conform_step(m: Machine, t: Types, c: Check, what: str, deep: bool, mut work:
 
 fn conform_name(m: Machine, t: Types, ty: ast.Type, name: str, args: Vec<ast.Type>, c: Check, what: str, deep: bool, mut work: Vec<Check>) fails { Refused } {
     let v = c.value
-    if name == "Int" || name == "Float" || name == "Bool" || name == "String" || name == "Unit" || (name == "Range" && deep) {
-        let fits = if name == "Int" { is_int(v) } else if name == "Float" { is_obj(m, v, O_FLOAT) } else if name == "Bool" { v == TRUE || v == FALSE } else if name == "String" { is_str(v) } else if name == "Unit" { v == UNIT } else { is_obj(m, v, O_RANGE) }
+    if ir.FixedInt.named(name) is .Some(f) && deep {
+        // Only an integer in range (§2.3.9).
+        if !holds(m, f, v) { fail refuse(m, "$name (${f.min()} to ${f.max()})", what, v) }
+        return
+    }
+    if name == "Int" || name == "BigInt" || name == "Float" || name == "Bool" || name == "String" || name == "Unit" || (name == "Range" && deep) {
+        let fits = if name == "Int" || name == "BigInt" { is_int(v) } else if name == "Float" { is_obj(m, v, O_FLOAT) } else if name == "Bool" { v == TRUE || v == FALSE } else if name == "String" { is_str(v) } else if name == "Unit" { v == UNIT } else { is_obj(m, v, O_RANGE) }
         if !fits { fail refuse(m, name, what, v) }
         return
     }

@@ -29,6 +29,8 @@ pub struct Lowerer {
     /// The checker's insertions, as wrap codes.
     pub completions: Map<Tail, u8>
     pub rows: ir.Rows
+    /// The fixed-width operators and patterns (§2.3.9).
+    pub widths: Map<core.Span, ir.FixedInt>
     /// The constructors patterns can name, innermost last.
     pub ctors: Vec<Named>
     /// The first load-time error found while lowering.
@@ -65,7 +67,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     }
     let program = p.program
     check_duplicates(program)?
-    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new() }
+    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new() }
     prelude(mut m, mut lw)
     let all = union_ctors(mut m, program)
     for c in all {
@@ -492,12 +494,14 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
         .If(i) => lower_if(mut m, mut lw, i.view(), T_NONE)
         .Negate(x) => {
             let v = lower_expr(mut m, mut lw, x.view())
-            emit1(mut m, N_NEGATE, span, v)
+            let id = emit1(mut m, N_NEGATE, span, v)
+            fitted(mut m, lw, id, span)
         }
         .Binary { op, left, right, .. } => {
             let a = lower_expr(mut m, mut lw, left.view())
             let b = lower_expr(mut m, mut lw, right.view())
-            emit3(mut m, N_BINARY, span, binary_code(op), a, b)
+            let id = emit3(mut m, N_BINARY, span, binary_code(op), a, b)
+            fitted(mut m, lw, id, span)
         }
         .Index { object, index, .. } => {
             let a = lower_expr(mut m, mut lw, object.view())
@@ -618,6 +622,11 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
     }
 }
 
+/// The operator `id` at `span`, checked against the fixed-width type of its result.
+fn fitted(mut m: Machine, lw: Lowerer, id: u64, span: core.Span) -> u64 {
+    if lw.widths.get_cloned(span) is .Some(t) { emit2(mut m, N_FIT, span, t.index(), id) } else { id }
+}
+
 fn binary_code(op: ast.BinaryOp) -> u64 {
     match op {
         .Or => OP_OR, .And => OP_AND, .Eq => OP_EQ, .NotEq => OP_NOT_EQ
@@ -654,18 +663,19 @@ fn lower_call(mut m: Machine, mut lw: Lowerer, callee: ast.Expr, args: Vec<ast.A
             .Inherited => emit1(mut m, N_VAR, span, m.sym_row)
         })
     }
-    let lends: u64 = 0
+    let known: u64 = 0
     if simple && m.code[f] == N_CONST {
         let c = m.consts[arg(m, f, 0)]
-        if c == imm(IMM_BUILTIN, B_LIST_LENGTH) || c == imm(IMM_BUILTIN, B_LIST_GET) { lends = 1 }
+        if c == imm(IMM_BUILTIN, B_LIST_LENGTH) || c == imm(IMM_BUILTIN, B_LIST_GET) { known = CALL_LENDS }
+        if is_imm(c, IMM_BUILTIN) && (c >> 8) & 63 == B_FIXED && ids.len() == builtin_arity(c >> 8) { known = CALL_FIXED }
     }
-    let id = emit3(mut m, N_CALL, span, f, ids.len(), lends)
+    let id = emit3(mut m, N_CALL, span, f, ids.len(), known)
     operands(mut m, ids)
     id
 }
 
-/// `List.each`, `Range.by`, `String.scalars`, `Effect.perform`, `Task.scope`, ...
-fn library_member(mut m: Machine, lw: Lowerer, owner: str, name: str) -> Option<u64> {
+/// `List.each`, `Range.by`, `String.scalars`, `Effect.perform`, `Task.scope`, `UInt8.from`, ...
+fn library_member(owner: str, name: str) -> Option<u64> {
     if owner == "List" {
         if name == "each" { return .Some(B_LIST_EACH) }
         if name == "map" { return .Some(B_LIST_MAP) }
@@ -675,17 +685,19 @@ fn library_member(mut m: Machine, lw: Lowerer, owner: str, name: str) -> Option<
     }
     if owner == "Range" && name == "by" { return .Some(B_RANGE_BY) }
     if owner == "String" && name == "scalars" { return .Some(B_SCALARS) }
-    if owner == "Effect" && name == "perform" && find_effect(lw, sym(mut m, "Effect")).is_none() { return .Some(B_EFFECT_PERFORM) }
-    if owner == "Task" && find_effect(lw, sym(mut m, "Task")).is_none() {
+    if owner == "Effect" && name == "perform" { return .Some(B_EFFECT_PERFORM) }
+    if owner == "Task" {
         if name == "scope" { return .Some(B_TASK_SCOPE) }
         if name == "Fork" { return .Some(B_TASK_FORK) }
     }
-    .None
+    integer_function(owner, name)
 }
 
 fn lower_member(mut m: Machine, mut lw: Lowerer, object: ast.Expr, name: ast.Ident, span: core.Span) -> u64 {
-    if object.kind is .Var(owner) && library_member(mut m, lw, owner, name.name) is .Some(b) {
-        return emit_const(mut m, imm(IMM_BUILTIN, b), span)
+    // An effect the program declares hides the library's name.
+    if object.kind is .Var(owner) && find_effect(lw, sym(mut m, owner)).is_none() {
+        if library_member(owner, name.name) is .Some(b) { return emit_const(mut m, imm(IMM_BUILTIN, b), span) }
+        if integer_limit(mut m, owner, name.name) is .Some(v) { return emit_const(mut m, v, span) }
     }
     let field = sym(mut m, name.name)
     if object.kind is .TypePath(_, owner) && (owner == "Option" || owner == "Result") {

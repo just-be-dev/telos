@@ -146,8 +146,8 @@ fn resume(mut s: Session, v: std.json.Value) -> str fails { rt.Refused } {
     let effect: str = s.machine.syms[s.machine.effects[e].name].clone()
     let op: str = s.machine.syms[s.machine.effects[e].ops[o].name].clone()
     let value = rt.value_from(mut s.machine, s.types, v)?
-    // The declarations are followed for an `effect`; an inline machine effect and the prelude
-    // `Wait` get the runtime's own check.
+    // The declarations are followed for the program's effects; the prelude `Wait` gets the
+    // runtime's own check.
     let what: str = "answer to $effect.$op"
     rt.conforms(s.machine, s.types, s.machine.effects[e].ops[o].answer, value, what, s.types.effects.contains(effect))?
     s.pending = false

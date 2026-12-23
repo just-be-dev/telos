@@ -23,6 +23,7 @@ pub fn Store.term(s: Store, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
     let p = s.prune(t)
     match p {
         .Int => .Int
+        .Fixed(t) => .Fixed(t)
         .Float => .Float
         .Str => .String
         .Bool => .Bool

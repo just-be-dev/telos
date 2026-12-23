@@ -146,7 +146,7 @@ fn Checker.arity(mut c: Checker, name: str, args: Vec<ast.Type>, n: u64, span: c
 }
 
 fn simple_type(name: str) -> Option<Ty> {
-    if name == "Int" { return .Some(.Int) }
+    if integer_type(name) is .Some(t) { return .Some(t.ty()) }
     if name == "Float" { return .Some(.Float) }
     if name == "String" { return .Some(.Str) }
     if name == "Bool" { return .Some(.Bool) }

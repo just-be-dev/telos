@@ -65,15 +65,16 @@ struct Head {
     key: str
     label: str
     arity: u64
-    /// For an `Int` literal or range pattern, the integers it matches (spec §2.3.7).
+    /// For an integer literal or range pattern, the integers it matches (spec §2.3.7).
     ints: Option<IntInterval>
 }
 
 fn plain_head(family: str, key: str, arity: u64) -> Head { Head { family: family.clone(), key: key.clone(), label: key.clone(), arity, ints: .None } }
 
-fn int_head(i: IntInterval) -> Head {
+/// The case of the integers `i` of the integer type `family`.
+fn int_head(family: str, i: IntInterval) -> Head {
     let label = if i.first == i.last { i.first.show() } else { "${i.first.show()}..${i.last.show()}" }
-    Head { family: "Int", key: label.clone(), label: label.clone(), arity: 0, ints: .Some(i.clone()) }
+    Head { family: family.clone(), key: label.clone(), label: label.clone(), arity: 0, ints: .Some(i.clone()) }
 }
 
 /// Whether a row headed by `row` matches every value of the case `h`.
@@ -168,48 +169,51 @@ fn info_of(ctors: Vec<NamedInfo>, name: str) -> Option<u64> {
     .None
 }
 
-fn normalize_all(ctors: Vec<NamedInfo>, items: Vec<ast.Pattern>) -> Vec<Norm> {
+fn normalize_all(ctors: Vec<NamedInfo>, widths: Map<core.Span, ir.FixedInt>, items: Vec<ast.Pattern>) -> Vec<Norm> {
     let out: Vec<Norm> = []
-    for i in items { out.push(normalize(ctors, i)) }
+    for i in items { out.push(normalize(ctors, widths, i)) }
     out
 }
 
-fn ctor_norm(ctors: Vec<NamedInfo>, name: str, args: Vec<ast.Pattern>) -> Norm {
+fn ctor_norm(ctors: Vec<NamedInfo>, widths: Map<core.Span, ir.FixedInt>, name: str, args: Vec<ast.Pattern>) -> Norm {
     let head = if info_of(ctors, name) is .Some(i) { plain_head(if ctors[i].union { COVER_UNION } else { ctors[i].family.clone() }, name, ctors[i].arity) } else { plain_head("unknown $name", name, args.len()) }
-    .Ctor(head, normalize_all(ctors, args))
+    .Ctor(head, normalize_all(ctors, widths, args))
 }
 
-fn normalize(ctors: Vec<NamedInfo>, p: ast.Pattern) -> Norm {
+/// The type an integer pattern matches, as a coverage family.
+fn int_family(widths: Map<core.Span, ir.FixedInt>, p: ast.Pattern) -> str { if widths.lookup(p.span) is .Some(t) { t.name() } else { "Int" } }
+
+fn normalize(ctors: Vec<NamedInfo>, widths: Map<core.Span, ir.FixedInt>, p: ast.Pattern) -> Norm {
     match p.kind {
         .Wild | .Bind(_) => .Wild
         // Aliases do not change what a pattern matches.
-        .Alias { pattern, .. } => normalize(ctors, pattern.view())
-        .Or(alts) => .Or(normalize_all(ctors, alts))
+        .Alias { pattern, .. } => normalize(ctors, widths, pattern.view())
+        .Or(alts) => .Or(normalize_all(ctors, widths, alts))
         .Lit(lit) => match lit {
-            .Int(n) => .Ctor(int_head(IntInterval { first: n.clone(), last: n.clone() }), [])
+            .Int(n) => .Ctor(int_head(int_family(widths, p), IntInterval { first: n.clone(), last: n.clone() }), [])
             .Str(s) => .Ctor(plain_head("String", quote(s), 0), [])
             .Bool(b) => .Ctor(plain_head("Bool", if b { "true" } else { "false" }, 0), [])
         }
-        .Range { start, end } => .Ctor(int_head(IntInterval { first: start.clone(), last: end.clone() }), [])
+        .Range { start, end } => .Ctor(int_head(int_family(widths, p), IntInterval { first: start.clone(), last: end.clone() }), [])
         .Tuple(items) => {
             if items.is_empty() { return .Ctor(plain_head("Unit", "()", 0), []) }
             let head = Head { family: "tuple/${items.len()}", key: "tuple", label: "", arity: items.len(), ints: .None }
-            .Ctor(head, normalize_all(ctors, items))
+            .Ctor(head, normalize_all(ctors, widths, items))
         }
-        .Record { fields, .. } => normalize_record(ctors, fields)
-        .Ctor { name, args } => ctor_norm(ctors, name.name, args)
-        .Request { effect, op, args } => ctor_norm(ctors, "${effect.name}.${op.name}", args)
+        .Record { fields, .. } => normalize_record(ctors, widths, fields)
+        .Ctor { name, args } => ctor_norm(ctors, widths, name.name, args)
+        .Request { effect, op, args } => ctor_norm(ctors, widths, "${effect.name}.${op.name}", args)
     }
 }
 
 /// A record pattern: a wildcard when every field pattern is irrefutable, else one
 /// constructor per set of named fields, its fields in name order (§2.3.2).
-fn normalize_record(ctors: Vec<NamedInfo>, fields: Vec<ast.FieldPattern>) -> Norm {
+fn normalize_record(ctors: Vec<NamedInfo>, widths: Map<core.Span, ir.FixedInt>, fields: Vec<ast.FieldPattern>) -> Norm {
     let names: Vec<str> = []
     let norms: Vec<Norm> = []
     let tests = false
     for f in fields {
-        let n: Norm = if f.pattern is .Some(q) { normalize(ctors, q) } else { .Wild }
+        let n: Norm = if f.pattern is .Some(q) { normalize(ctors, widths, q) } else { .Wild }
         if !(n is .Wild) { tests = true }
         // Stable insertion by name.
         let at = names.len()
@@ -231,12 +235,19 @@ fn signature(ctors: Vec<NamedInfo>, family: str, mode: CoverMode, written: Vec<H
         return if written.is_empty() { .None } else { .Some([written[0].clone()]) }
     }
     if family == "Unit" || family.starts_with("tuple/") { return .Some(if written.is_empty() { [] } else { [written[0].clone()] }) }
-    if family == "Int" && mode.literals_complete {
-        let cuts: Vec<IntInterval> = []
-        for h in written { if h.ints is .Some(i) { cuts.push(i.clone()) } }
-        let out: Vec<Head> = []
-        for i in split_intervals(.None, cuts) { out.push(int_head(i)) }
-        return .Some(out)
+    if !written.is_empty() && written[0].ints.is_some() {
+        let fixed = ir.FixedInt.named(family)
+        if mode.literals_complete || fixed.is_some() {
+            // Assumed complete over what is written: the pieces of its union. A fixed-width
+            // type is complete over its values (§2.3.7).
+            let limits: Option<IntInterval> = .None
+            if fixed is .Some(t) && !mode.literals_complete { limits = .Some(IntInterval { first: t.least(), last: t.greatest() }) }
+            let cuts: Vec<IntInterval> = []
+            for h in written { if h.ints is .Some(i) { cuts.push(i.clone()) } }
+            let out: Vec<Head> = []
+            for i in split_intervals(limits, cuts) { out.push(int_head(family, i)) }
+            return .Some(out)
+        }
     }
     if is_infinite(family) { return if mode.literals_complete { .Some(written.clone()) } else { .None } }
     if family == COVER_ERROR || family == COVER_UNION { return if mode.open_complete { .Some(written.clone()) } else { .None } }
@@ -397,7 +408,7 @@ fn split_ints(h: Head, heads: Vec<Head>) -> Option<Norm> {
     let pieces = split_intervals(.Some(whole.clone()), cuts)
     if pieces.len() == 1 && pieces[0].first == whole.first && pieces[0].last == whole.last { return .None }
     let out: Vec<Norm> = []
-    for i in pieces { out.push(.Ctor(int_head(i), [])) }
+    for i in pieces { out.push(.Ctor(int_head(h.family, i), [])) }
     .Some(.Or(out))
 }
 
@@ -433,12 +444,12 @@ struct CoverageResult {
 
 /// Usefulness and exhaustiveness for rows of patterns (one row per arm or clause, one
 /// column per matched position). A row marked in `guarded` never covers anything.
-fn analyze(rows: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, ctors: Vec<NamedInfo>, literals_complete: bool) -> CoverageResult fails { Mixed } {
+fn analyze(rows: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, ctors: Vec<NamedInfo>, widths: Map<core.Span, ir.FixedInt>, literals_complete: bool) -> CoverageResult fails { Mixed } {
     let reach = CoverMode { open_complete: false, literals_complete: false }
     let unreachable: Vec<u64> = []
     let covering: Vec<Vec<Norm>> = []
     for i in 0..rows.len() {
-        let row = normalize_all(ctors, rows[i])
+        let row = normalize_all(ctors, widths, rows[i])
         if (useful(ctors, covering, row, reach)?).is_none() { unreachable.push(i) }
         if i >= guarded.len() || !guarded[i] { covering.push(row) }
     }
@@ -474,8 +485,8 @@ fn cover_ctors(m: Machine, lw: Lowerer, except: Vec<str>) -> Vec<NamedInfo> {
     out
 }
 
-fn analyzed(rows: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, ctors: Vec<NamedInfo>, literals_complete: bool, at: core.Span) -> CoverageResult fails { core.Diagnostic } {
-    try { analyze(rows, guarded, ctors, literals_complete)? } catch { Mixed { reason } => fail load_error("pattern", reason.clone(), at) }
+fn analyzed(rows: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, ctors: Vec<NamedInfo>, widths: Map<core.Span, ir.FixedInt>, literals_complete: bool, at: core.Span) -> CoverageResult fails { core.Diagnostic } {
+    try { analyze(rows, guarded, ctors, widths, literals_complete)? } catch { Mixed { reason } => fail load_error("pattern", reason.clone(), at) }
 }
 
 /// The coverage part of checking a `match`: no unreachable arm, no missing case.
@@ -488,7 +499,7 @@ fn check_match(m: Machine, lw: Lowerer, x: ast.Match, span: core.Span) fails { c
         rows.push([a.pattern.clone()])
         guarded.push(a.guard.is_some())
     }
-    let result = analyzed(rows, guarded, cover_ctors(m, lw, x.impossible_operations), false, span)?
+    let result = analyzed(rows, guarded, cover_ctors(m, lw, x.impossible_operations), lw.widths, false, span)?
     if result.unreachable.len() > 0 {
         let i = result.unreachable[0]
         fail load_error("unreachable", "This match arm ${format_pattern(x.arms[i].pattern)} is unreachable; earlier arms match first", x.arms[i].span)
@@ -499,7 +510,7 @@ fn check_match(m: Machine, lw: Lowerer, x: ast.Match, span: core.Span) fails { c
     let except: Vec<str> = []
     if !any_names(rows, "Ok") { except.push("Ok") }
     if !any_names(rows, "Err") { except.push("Err") }
-    if (try { analyze(rows, guarded, cover_ctors(m, lw, except), false)?.missing.is_none() } catch { Mixed { .. } => false }) { return }
+    if (try { analyze(rows, guarded, cover_ctors(m, lw, except), lw.widths, false)?.missing.is_none() } catch { Mixed { .. } => false }) { return }
     fail load_error("non-exhaustive", "This match does not cover ${std.text.join(missing, ", ")}; add an arm for it or a catch-all _", span)
 }
 
@@ -531,7 +542,7 @@ fn names_ctor(ps: Vec<ast.Pattern>, ctor: str) -> bool {
 
 /// Reject a pattern that can fail to match, where `owner`'s pattern must always match.
 fn check_irrefutable(m: Machine, lw: Lowerer, p: ast.Pattern, owner: str) fails { core.Diagnostic } {
-    let result = analyzed([[p.clone()]], [], cover_ctors(m, lw, []), false, p.span)?
+    let result = analyzed([[p.clone()]], [], cover_ctors(m, lw, []), lw.widths, false, p.span)?
     if result.missing is .Some(missing) {
         fail load_error("non-exhaustive", "The completion pattern of $owner must always match; it does not cover ${std.text.join(missing, ", ")}", p.span)
     }
@@ -557,7 +568,7 @@ fn check_transitions(m: Machine, lw: Lowerer, d: ast.MachineDecl, effect: u64, c
             at.push(i)
         }
         if at.is_empty() { fail load_error("no-clause", "machine ${d.name.name} has no clause for $owner.$name", d.span) }
-        let result = analyzed(rows, [], ctors, true, d.clauses[at[0]].span)?
+        let result = analyzed(rows, [], ctors, lw.widths, true, d.clauses[at[0]].span)?
         if result.unreachable.len() > 0 {
             let i = at[result.unreachable[0]]
             fail load_error("unreachable", "machine ${d.name.name}: this ${describe_transition(d.clauses[i])} is unreachable; earlier clauses match first", d.clauses[i].span)

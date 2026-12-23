@@ -398,6 +398,7 @@ fn Checker.header_type(c: Checker, t: Ty, params: Vec<NamedTy>, span: core.Span)
     let q = c.store.prune(t)
     match q {
         .Int => .Some(header_name("Int", [], span))
+        .Fixed(t) => .Some(header_name(t.name(), [], span))
         .Float => .Some(header_name("Float", [], span))
         .Str => .Some(header_name("String", [], span))
         .Bool => .Some(header_name("Bool", [], span))

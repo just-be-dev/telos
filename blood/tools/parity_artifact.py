@@ -30,9 +30,9 @@ def fnv1a(data):
     return h
 
 
-def seal(payload):
-    """An artifact of `payload` with a right length and checksum, so damage reaches the codec."""
-    return b"\x89TELOS\r\n" + struct.pack("<IIQ", 3, len(payload), fnv1a(payload)) + payload
+def seal(version, payload):
+    """An artifact of `payload` in format `version` with a right length and checksum, so damage reaches the codec."""
+    return b"\x89TELOS\r\n" + struct.pack("<4sIQ", version, len(payload), fnv1a(payload)) + payload
 
 
 def verdicts(binary, listing, extra=()):
@@ -43,6 +43,7 @@ def verdicts(binary, listing, extra=()):
 def damage(rng, artifact, kind):
     data = bytearray(artifact)
     payload = data[HEADER:]
+    version = bytes(data[8:12])
     if kind == "truncate":
         return bytes(data[: rng.randrange(len(data))])
     if kind == "raw":  # header and payload damage, checksum left alone
@@ -50,18 +51,18 @@ def damage(rng, artifact, kind):
             data[rng.randrange(min(len(data), 64) if rng.random() < 0.5 else len(data))] = rng.randrange(256)
         return bytes(data)
     if kind == "sealed-truncate":
-        return seal(bytes(payload[: rng.randrange(len(payload))]))
+        return seal(version, bytes(payload[: rng.randrange(len(payload))]))
     if kind == "sealed-insert":
         at = rng.randrange(len(payload) + 1)
-        return seal(bytes(payload[:at] + bytes(rng.choices(range(256), k=rng.randint(1, 4))) + payload[at:]))
+        return seal(version, bytes(payload[:at] + bytes(rng.choices(range(256), k=rng.randint(1, 4))) + payload[at:]))
     if kind == "sealed-delete":
         at = rng.randrange(len(payload))
-        return seal(bytes(payload[:at] + payload[at + rng.randint(1, 4) :]))
+        return seal(version, bytes(payload[:at] + payload[at + rng.randint(1, 4) :]))
     if kind == "sealed-deep":  # Negate(Negate(...)): past the depth limit, or cut short of it
-        return seal(bytes([1, 4, 4]) + b"main\0\0" + bytes([0, 0, 0, 0, 1, 2]) + bytes([12]) * rng.choice([500, 1000, 1021, 1022, 1023, 5000]))
+        return seal(version, bytes([1, 4, 4]) + b"main\0\0" + bytes([0, 0, 0, 0, 1, 2]) + bytes([12]) * rng.choice([500, 1000, 1021, 1022, 1023, 5000]))
     for _ in range(rng.randint(1, 3)):  # sealed-flip
         payload[rng.randrange(len(payload))] ^= rng.choice([0x01, 0x80, 0xFF, 1 << rng.randrange(8)])
-    return seal(bytes(payload))
+    return seal(version, bytes(payload))
 
 
 KINDS = ["truncate", "raw", "sealed-truncate", "sealed-insert", "sealed-delete", "sealed-deep", "sealed-flip", "sealed-flip", "sealed-flip"]

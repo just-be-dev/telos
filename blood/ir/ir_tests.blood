@@ -24,3 +24,33 @@ test "integer literals step across zero and powers of ten" {
     assert lit("-9223372036854775808").to_i64() == Option.Some(-9223372036854775808)
     assert lit("9223372036854775808").to_i64().is_none()
 }
+
+namespace ir
+
+fn wrapped(t: FixedInt, n: i64) -> i64 { t.wrap(n.to_u64()).to_i64() }
+
+test "fixed-width ranges and wrapping" {
+    assert FixedInt.Int8.min() == -128 && FixedInt.Int8.max() == 127
+    assert FixedInt.UInt64.min() == 0 && FixedInt.UInt64.max() == std.u64.MAX
+    assert FixedInt.Int64.min() == std.i64.MIN && FixedInt.Int64.max() == 9223372036854775807
+    assert wrapped(.UInt8, 300) == 44 && wrapped(.UInt8, -1) == 255
+    assert wrapped(.Int8, 200) == -56 && wrapped(.Int8, -129) == 127
+    for t in FixedInt.all() {
+        assert t.wrap(t.max().wrapping_add(1)) == t.min().to_u64()
+        assert t.wrap(t.max()) == t.max()
+        assert FixedInt.named(t.name()) == Option.Some(t)
+        assert FixedInt.all()[t.index()] == t
+        assert t.least().show() == "${t.min()}"
+        assert t.holds_literal(t.least()) && t.holds_literal(t.greatest())
+        assert !t.holds_literal(t.least().pred()) && !t.holds_literal(t.greatest().succ())
+    }
+    assert FixedInt.Int16.contains(.UInt8) && FixedInt.Int64.contains(.UInt32)
+    assert !FixedInt.UInt64.contains(.Int8) && !FixedInt.Int64.contains(.UInt64)
+    for op in FixedOp.all() { assert FixedOp.named(op.name()) == Option.Some(op) && FixedOp.all()[op.index()] == op }
+}
+
+test "fixed-width literals of any length" {
+    assert FixedInt.UInt64.greatest().show() == "18446744073709551615"
+    let long = ast.IntLiteral.from_digits(false, "999999999999999999999999999999999999999999999999999999999999")
+    if long is .Some(n) { assert !FixedInt.UInt64.holds_literal(n) } else { assert false }
+}

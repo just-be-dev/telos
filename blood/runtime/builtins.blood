@@ -6,7 +6,7 @@
 /// cancellation requested while one runs waits until it completes.
 namespace rt
 
-// A builtin is `imm(IMM_BUILTIN, kind | id << 6)`; only `B_EXIT` and tasks use the id.
+// A builtin is `imm(IMM_BUILTIN, kind | id << 6)`; `B_EXIT`, tasks and `B_FIXED` use the id.
 pub const B_LIST_EACH: u64 = 1
 pub const B_LIST_MAP: u64 = 2
 pub const B_LIST_FILLED: u64 = 3
@@ -35,24 +35,28 @@ pub const B_SECONDS: u64 = 21
 pub const B_TASK_HANDLE: u64 = 22
 /// The argument of a `Task.scope` callback: the scope with this id.
 pub const B_TASK_SCOPE_VALUE: u64 = 23
+/// A function of an integer type (§2.3.9, fixed.blood): the id is `op | type << 4`.
+pub const B_FIXED: u64 = 24
 
-pub fn builtin_name(b: u64) -> str {
-    match b {
+pub fn builtin_name(f: u64) -> str {
+    match f & 63 {
         B_LIST_EACH => "List.each", B_LIST_MAP => "List.map", B_LIST_FILLED => "List.filled"
         B_LIST_GET => "List.get", B_LIST_LENGTH => "List.length", B_RANGE_BY => "Range.by"
         B_SCALARS => "String.scalars", B_ITER_START => "iterate_start", B_ITER_STEP => "iterate_step"
         B_REV_START => "reverse_start", B_REV_STEP => "reverse_step", B_BOUNDARY => "boundary"
         B_EFFECT_PERFORM | B_PERFORM => "Effect.perform", B_BRACKET => "bracket", B_EXIT => "exit"
         B_CAUSED_BY => "caused_by", B_TASK_SCOPE => "Task.scope", B_TASK_FORK => "Task.Fork"
-        B_ACTOR => "actor", B_SECONDS => "seconds", B_TASK_HANDLE => "task", B_TASK_SCOPE_VALUE => "task scope", _ => "?"
+        B_ACTOR => "actor", B_SECONDS => "seconds", B_TASK_HANDLE => "task", B_TASK_SCOPE_VALUE => "task scope"
+        B_FIXED => fixed_op(f).name(), _ => "?"
     }
 }
 
-pub fn builtin_arity(b: u64) -> u64 {
-    match b {
+pub fn builtin_arity(f: u64) -> u64 {
+    match f & 63 {
         B_LIST_EACH | B_LIST_MAP | B_LIST_FILLED | B_LIST_GET | B_RANGE_BY | B_ITER_STEP | B_REV_STEP | B_CAUSED_BY | B_ACTOR => 2
         B_BRACKET => 3
         B_TASK_HANDLE | B_TASK_SCOPE_VALUE => 0
+        B_FIXED => fixed_op(f).arity()
         _ => 1
     }
 }
@@ -84,9 +88,9 @@ pub fn proceed(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) {
 /// Call the builtin `f` with `m.args`.
 fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap } {
     let b = (f >> 8) & 63
-    let want = builtin_arity(b)
+    let want = builtin_arity(f >> 8)
     if m.args.len() != want {
-        fail trap(mut m, "arity-mismatch", "${builtin_name(b)} expects $want argument(s), got ${m.args.len()}", site)
+        fail trap(mut m, "arity-mismatch", "${builtin_name(f >> 8)} expects $want argument(s), got ${m.args.len()}", site)
     }
     if b == B_TASK_HANDLE || b == B_TASK_SCOPE_VALUE { fail trap(mut m, "not-callable", "${builtin_name(b)} is not callable", site) }
     let a = m.args[0]
@@ -103,6 +107,7 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
             push4(mut m, F_EACH, 0, g, a, 0, out)
             each(mut m, g, a, 0, out)?
         }
+        B_FIXED => apply_fixed(mut m, f >> 8, site)?
         B_LIST_FILLED => list_filled(mut m, site)?
         B_LIST_GET => {
             let i = m.args[1]

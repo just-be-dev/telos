@@ -1,0 +1,56 @@
+/// Integer types (§2.3.9) through the checker: what decides a literal's type and the widths
+/// recorded for the runtime. The broad comparison is tools/fuzz_integers.py; the programs
+/// under "Rust" are where the port departs from it on purpose (differences/integers.md).
+namespace check
+
+test "an expected type decides a literal" {
+    assert verdict("fn f(x: UInt8) { (x + 1, [x, 2], x == 3) }\n") == "f: fn(UInt8) -> (UInt8, List<UInt8>, Bool); verified"
+    assert verdict("fn f() -> { a: Int8?, b: List<UInt16> } { { a: Some(-128), b: [65535] } }\n") == "f: fn() -> { a: Int8?, b: List<UInt16> }; verified"
+    assert verdict("fn f() -> UInt8 { 256 }\n") == "t:1:19: error[type-mismatch]: 256 does not fit UInt8, which holds 0 to 255 (§2.3.9); f: fn() -> UInt8; rejected"
+    assert verdict("fn f(x: BigInt) -> UInt8 { x }\n") == "t:1:26: error[type-mismatch]: f returns: expected UInt8, found Int; f: fn(Int) -> UInt8; rejected"
+}
+
+test "integer patterns can cover a fixed-width type" {
+    assert verdict("fn f(x: UInt8) { match x { 0..127 => 1\n 128..255 => 2 } }\n") == "f: fn(UInt8) -> Int; verified"
+    assert verdict("fn f(x: Int8) { match x { -128..-1 => 1\n 1..127 => 2 } }\n") == "t:1:17: error[non-exhaustive]: This match does not cover 0; add an arm for it or a catch-all _; f: fn(Int8) -> Int; rejected"
+}
+
+/// The recorded widths as `text: type`, in source order.
+fn shown_widths(text: str) -> str {
+    let widths = tree_of(text).report.elaboration.widths
+    let at = widths.keys()
+    at.sort()
+    let out: str = ""
+    for s in at {
+        let end = std.num.min(s.end.to_u64(), s.start.to_u64() + 1)
+        if widths.lookup(s) is .Some(t) { out.push("${text[s.start.to_u64()..end]}: ${t.name()}; ") }
+    }
+    out
+}
+
+test "operators and patterns record their type, an Int operator does not" {
+    assert shown_widths("fn f(x: UInt8, n: Int) { (x + 1, n * 2, -Int8.min_value, x < 1) }\n") == "+: UInt8; -: Int8; "
+    assert shown_widths("fn f(x: Int16) { match x { 7 => 1\n _ => 2 } }\n") == "7: Int16; "
+}
+
+// Rust: the copies of a label arm share one width, the last one checked.
+test "each copy of a label arm has its own width" {
+    let text = "type Event = Small(UInt8) | Big(Int) | Odd(Int16)\nfn f(value: Event) { match value { [k](n) => \"{k}\" + \"\" } }\n"
+    assert shown_widths(text.replace("\"{k}\" + \"\"", "{ let m = n + n\n \"{k}{m}\" }")) == "+: Int16; +: UInt8; "
+    // One type for all: the operator keeps its span, as in Rust.
+    assert shown_widths("type Event = A(UInt8) | B(UInt8)\nfn f(value: Event) { match value { [k](n) => { let m = n + n\n \"{k}{m}\" } } }\n") == "+: UInt8; "
+}
+
+// Rust: the undecided item type of the parameter hides the first item's.
+test "a list argument of a generic function types its later literals" {
+    assert verdict("fn f(x: UInt8) { List.length([x, 10]) }\n") == "f: fn(UInt8) -> Int; verified"
+}
+
+// Rust: a request of an effect with the name of a library type counts as one of its functions,
+// which retain nothing.
+test "an effect named like a library type keeps its requests' arguments" {
+    for name in ["Int8", "List", "Range", "String"] {
+        let said = verdict("effect $name =\n    | Keep(f: fn() -> Int) -> Unit\nfn f() { mut n = 0\n $name.Keep(fn { n }) }\n")
+        assert said.contains("error[capture]: An argument of `Keep` retains a local mutable binding `n`")
+    }
+}
