@@ -25,14 +25,7 @@ file is FILE without its extension.
   itself through `/proc`.
 - **On a Mac** the program lies before the executable's code signature, so that the signature covers it, and the file is signed again, ad hoc as
   Blood signs everything it builds (`cli/macho.blood`). `codesign --force --sign IDENTITY` can then replace that signature, and the program is still
-  found. Checked on Linux only: files made from an arm64 runtime have the right layout and hashes, but no Mac has run or signed one yet. To try it,
-  with Blood 0.0.19 on an Apple silicon Mac, in `blood/`:
-
-      blood build telos.standalone.main -o out/telos-standalone
-      blood build telos.compile.main -o out/compile
-      out/compile --standalone -o out/calc ../examples/cli/calc.telos
-      out/calc sum 1 2 3                                   # 6
-      codesign --verify --strict --verbose=2 out/calc      # valid on disk, satisfies its Designated Requirement
-      codesign --force --sign - out/calc                   # replacing existing signature
-      codesign --verify --strict --verbose=2 out/calc      # the same two lines
-      out/calc sum 1 2 3                                   # 6
+  found. Tried with calc on macOS 27.0.1, Apple silicon: it runs, `codesign --verify --strict` accepts it, and both hold after `codesign` signed it
+  again ad hoc. Not tried: a developer's identity, and notarization.
+- **The first dependency.** The signing is done by `binfmt`, one of Blood's own packages. Blood does not fetch packages by itself: run
+  `blood pkg fetch` once in a clone, and when `package.lock` changes.
