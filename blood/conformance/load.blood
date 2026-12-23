@@ -144,8 +144,9 @@ fn refused(source: core.Source, e: embed.LoadError) -> Stopped {
 /// Whether `d` reports a limit of the runtime, not a fault of the program.
 fn is_missing(d: core.Diagnostic) -> bool { d.code == "unsupported" || d.code == "unported" }
 
-/// The checker's report, as a case states it: every diagnostic, and the types of the entry's own
-/// declarations. A graph that does not link is rejected with the linker's errors.
+/// The checker's report, as a case states it: every diagnostic, and the types without those of other
+/// modules. It is the report the load was decided by. A graph that does not link is rejected with the
+/// linker's errors.
 pub fn Front.report(f: Front, source: core.Source) -> CheckExpect fails { Pending } {
     match f {
         // The load is where a syntax error is judged.

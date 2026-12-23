@@ -17,6 +17,13 @@ test "fixture values round trip exactly" {
     for v in values { assert to_fixture(to_host(v)) == v }
 }
 
+test "a family may be written as a variant" {
+    let e: Value = .Variant { family: "error", tag: "NotFound", fields: [] }
+    assert to_fixture(to_host(e)) == .Error { name: "NotFound", fields: [] }
+    let ok: Value = .Variant { family: "Result", tag: "Ok", fields: [.Unit] }
+    assert to_fixture(to_host(ok)) == .Ok(.Unit)
+}
+
 test "a record has no fixture form and compares by its rendering" {
     let v: embed.HostValue = .Record([("a", embed.HostValue.int(1)), ("b", .Unit)])
     assert to_fixture(v) == .Opaque("{ a: 1, b: () }")
@@ -33,4 +40,13 @@ test "what a cancel cannot finish is a host failure" {
     let cancelled = try cancel(mut x, c.source, token)
     let .Err(.Failed(f)) = cancelled else { return std.test.fail_msg("fails") }
     assert f == Failure { kind: .Host, loc: .None, message: .Some("cleanup after the cancel waits on Io.Close, which a case cannot answer") }
+}
+
+test "a construct the runtime does not have is pending" {
+    let c = case_with("effect Ask =\n    | Get -> Int\nimpl twice() for Ask {\n    Get, resume => { resume(1) }\n}\nfn main() {\n    Task.scope(fn(tasks) {\n        let a = tasks.Fork(fn { Ask.Get })\n        a.Join\n    })! given twice()\n}\n")?
+    let loaded = try check_case(c).load(c.source, false)
+    let .Ok(p) = loaded else { return std.test.fail_msg(load_result(c, false)) }
+    let r = try call(p, c.source, "main", [])
+    let .Err(.Pending(missing)) = r else { return std.test.fail_msg("it is judged") }
+    assert missing.message().starts_with("runtime: impl twice resumes explicitly; ")
 }

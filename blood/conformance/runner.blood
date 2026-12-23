@@ -157,21 +157,24 @@ fn observe(mut found: Vec<Mismatch>, p: embed.Program, source: core.Source, at: 
         .Ok(x) => play(mut found, move x, source, at, script, strictness)?
         .Err(e) => {
             let outcome: Outcome = .Failure(e.failure()?)
-            // The first step of a valid script answers a request.
             if !script.is_empty() && no_request(mut found, "$at.script[0]", script[0], outcome) { return .None }
             .Some(outcome)
         }
     }
 }
 
-/// Report that the execution came to `outcome` instead of making the request of `step`, if it has one.
+/// Report that `step` has nothing to work on: no request, the execution having come to `outcome`, or no
+/// consumed token, which validation excludes. Whether it needed a request.
 fn no_request(mut found: Vec<Mismatch>, at: str, step: Exchange, outcome: Outcome) -> bool {
     match step {
         .Resume { request, .. } | .Cancel { request } => {
             found.push(Mismatch.new("$at.request", show(request), "no request; the execution ended with ${show(outcome)}"))
             true
         }
-        .Reuse { .. } => false
+        .Reuse { .. } => {
+            found.push(Mismatch.new(at, "a consumed token", "none"))
+            false
+        }
     }
 }
 
@@ -184,9 +187,8 @@ fn play(mut found: Vec<Mismatch>, move started: embed.Execution, source: core.So
     for j in 0..script.len() {
         let at = "$run_at.script[$j]"
         if script[j] is .Reuse { reuse, answer, expect } {
-            // Validation guarantees a consumed token; a step without one is reported, not trusted.
             let .Some(token) = used else {
-                found.push(Mismatch.new(at, "a consumed token", "none"))
+                let _ = no_request(mut found, at, script[j], phase.outcome())
                 break
             }
             let again = try use_again(mut x, source, token, reuse, answer ?? Value.Unit)

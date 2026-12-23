@@ -77,6 +77,13 @@ test "a source that does not parse has no report" {
     assert r.err() == .Some(Pending { component: .Parser, feature: "check: source does not parse" })
 }
 
+test "a program that uses File.open is checked with the library it is loaded with" {
+    let c = case_with("fn main(path: String) { File.open(path, fn(file) { file.Write(\"x\") })! }\n")?
+    assert load_result(c, false) == "ok"
+    let r = check_case(c).report(c.source)?
+    assert r.status == CheckStatus.Verified && r.diagnostics.is_empty()
+}
+
 // --- module graphs -----------------------------------------------------------------------
 
 fn graph(entry: str, others: Vec<(str, str)>) -> LoadedCase fails { core.SourceTooLarge } {
