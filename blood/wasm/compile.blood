@@ -287,6 +287,8 @@ fn origins_of(located: Option<view wasm.Located>, report: check.CheckReport, mor
     for n in report.interfaces.aliases.keys_view() { names.push(n.clone()) }
     for n in report.interfaces.errors.keys_view() { names.push(n.clone()) }
     for n in names { if !is_builtin(n) { out.push(entry_declaration(n, if hidden { "" } else { n })) } }
+    // The module is the entry whatever it declares.
+    out.push(entry_declaration("main", ""))
     contract.Origins.linked(out, ["main"])
 }
 

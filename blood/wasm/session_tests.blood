@@ -607,3 +607,19 @@ test "an artifact answers as its source does" {
         """)?
     }
 }
+
+test "a contract describes the entries asked for, none of them too, and a row variable" {
+    let empty = "{\"ok\":{\"contract\":{\"contract\":\"telos.host-contract\",\"version\":1,\"compatibility\":{\"implementation\":\"telos-rust 0.0.0\",\"std\":\"0.4.0\"},\"module\":\"main\",\"modules\":[{\"id\":\"main\",\"role\":\"entry\"}],\"entries\":[],\"effects\":{},\"types\":{},\"errors\":{}}}}"
+    play(mut wasm.Session.new(), """
+    > load {"source":"effect Reader<T> =\\n    | Read(key: String) -> T\\nfn read() requires Reader<Int> { Reader.Read(\\"a\\") }\\nfn with<R>(f: fn() -> Int requires R) requires R { f() }\\n"}
+    > contract {"program":1,"entries":[]}
+    = $empty
+    > contract {"program":1}
+    . ok.contract.effects.Reader.module main
+    . ok.contract.effects.R.module main
+    > contract {"program":1,"entries":["read"]}
+    . ok.contract.effects.R (absent)
+    > contract {"program":1,"entries":["missing"]}
+    . error.message no function missing in the entry module
+    """)
+}
