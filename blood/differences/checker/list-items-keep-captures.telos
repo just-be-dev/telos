@@ -1,0 +1,32 @@
+fn got() {
+    mut n = 1
+    List.get([fn { n }], 0)
+}
+
+fn filled() {
+    mut n = 1
+    List.filled(2, fn { n })
+}
+
+fn partial() {
+    mut n = 1
+    List.map(_, fn(x: Int) { x + n })
+}
+
+fn kept() {
+    mut saved = fn { 0 }
+    let run = fn {
+        mut n = 5
+        List.each([fn { n }], fn(read) {
+            saved = read
+        })
+    }
+    run()
+    saved()
+}
+
+// Accepted: numbers retain nothing.
+fn numbers() {
+    mut n = 1
+    (List.get([n], 0), List.filled(2, n), List.map([1], fn(x) { x + n }))
+}

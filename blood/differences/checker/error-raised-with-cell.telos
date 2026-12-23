@@ -1,0 +1,46 @@
+error Low(read: fn() -> Int)
+
+// The error is not in tail position: the function goes on when `n` is not positive.
+fn raised() {
+    mut n = 1
+    n > 0 ? {
+        Low(fn { n })
+    }
+    3
+}
+
+fn in_a_block() {
+    mut n = 1
+    let result = ({
+        n > 0 ? {
+            Low(fn { n })
+        }
+        3
+    })
+    result
+}
+
+fn may(read: fn() -> Int, fails: Bool) {
+    fails ? {
+        Low(read)
+    }
+    3
+}
+fn through_a_function() {
+    mut n = 1
+    may(fn { n }, true)
+}
+
+// Accepted: the block's result does not leave the function.
+fn handled() {
+    mut n = 1
+    match ({
+        n > 0 ? {
+            Low(fn { n })
+        }
+        3
+    }) {
+        Ok(m) => m
+        Err(Low(read)) => read()
+    }
+}

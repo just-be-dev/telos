@@ -1,0 +1,9 @@
+effect Sink =
+    | Put(read: fn() -> Int) -> Unit
+
+fn argument() {
+    mut n = 1
+    match Effect<Sink>.Put(fn { n }) {
+        Sink.Put(read) => read
+    }
+}
