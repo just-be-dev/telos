@@ -1,0 +1,12 @@
+/// Which commands run programs as machine code: `run`, `test`, a standalone program, telos-bench and the
+/// conformance runner. It is made while the program runs, by jit/. `TELOS_JIT=off` leaves everything to
+/// the interpreter; `TELOS_JIT=1` makes machine code of whatever runs once, for tests.
+namespace telos.native
+
+/// After how many calls or turns of a loop a function is made into machine code; 0: never.
+pub fn patience() -> u32 needs { std.sys.Env } {
+    let .Some(v) = std.sys.Env.var("TELOS_JIT") else { return rt.WARM }
+    if v == "off" { 0 } else { std.num.parse_u32(v) ?? rt.WARM }
+}
+
+pub fn allow(mut p: embed.Program) needs { std.sys.Env } { p.use_native(patience()) }

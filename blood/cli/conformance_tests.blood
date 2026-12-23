@@ -5,7 +5,7 @@ namespace telos.conformance
 fn words(line: str) -> Vec<str> { [w.clone() for w in line.split(" ") if !w.is_empty()] }
 
 /// Without a host.
-fn telos(line: str) -> Ended needs { std.sys.Fs } { provide { conformance.HostChecks.None } { run(words(line)) } }
+fn telos(line: str) -> Ended needs { std.sys.Fs } { provide { conformance.HostChecks.None, rt.Code.None } { run(words(line)) } }
 
 /// The numbers on the line of `out` that starts with `prefix`.
 fn counts(out: str, prefix: str) -> Vec<u64> {
@@ -163,7 +163,7 @@ test "a strict extension run fails while a program is pending" {
 }
 
 test "the whole extension corpus passes strictly, its host scenarios on the journal" {
-    provide { std.sys.Host, conformance.JournalHost } {
+    provide { std.sys.Host, conformance.JournalHost, rt.Code.None } {
         let e = run(words("--extensions --strict --quiet"))
         assert e.status == PASSED
         assert e.out.contains("\nhost checks (scenarios of pending programs): 33 pass, 0 fail, 0 pending\n") && e.out.ends_with("\nPASS\n")
@@ -177,7 +177,7 @@ layer AllButD4: conformance.HostChecks {
 }
 
 test "pending programs run as host checks" {
-    provide { std.sys.Host, AllButD4 } {
+    provide { std.sys.Host, AllButD4, rt.Code.None } {
         // A strict run of a program passes although it selects no case.
         let loss = run(words("--strict --feature concurrency-cleanup-durability durability/worker-loss"))
         assert loss.status == PASSED
@@ -207,7 +207,7 @@ fn find(all: Vec<Judged>, id: str, subject: conformance.Subject) -> Option<confo
 }
 
 test "spec mode changes only what it declares" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, rt.Code.None } {
         let before = judged(conformance.run_all(conformance.load(conformance.default_dir(), [])?, conformance.Settings {}))
         let c = conformance.SpecCorpus.open(conformance.default_dir(), conformance.default_spec_dir())?
         let after = judged(judge(c, conformance.Settings {}))
@@ -239,7 +239,7 @@ test "spec mode changes only what it declares" {
 }
 
 test "spec mode leaves no normative failure, and the rejected runs' loads are judged" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, rt.Code.None } {
         let c = conformance.SpecCorpus.open(conformance.default_dir(), conformance.default_spec_dir())?
         let all = judged(judge(c, conformance.Settings {}))
         let legacy: Vec<str> = []

@@ -134,6 +134,7 @@ struct Job { script: Script, execution: embed.Execution }
 /// Load the program and start its entry, which runs nothing yet. `files` gets what was read, unless `cache` had it.
 fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Job needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let s = load(o.file, cache, mut files)?
+    telos.native.allow(mut s.program)
     // Arguments are read once the program is loaded, whose declarations their constructors name.
     let values: Vec<embed.HostValue> = []
     for i in 0..o.args.len() { values.push(literal(s.program, "argument ${i + 1}", o.args[i]) catch { BadName { message } => fail telos.front.usage(message) }) }
@@ -153,7 +154,7 @@ fn stopped(s: Script, e: embed.CallError) -> telos.front.Stop {
     }
 }
 
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, rt.Code } fails { telos.front.Stop } {
     let o = options(args)?
     if o.watch { provide { Answers.Stdin } { watch_run(o)? } }
     let files = watch.Files.new()
@@ -170,11 +171,11 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
 
 /// Step until the run returns, or answer its requests from standard input; `.None` once it is cancelled because the
 /// input ended.
-fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { std.sys.Stdio } fails { embed.CallError, telos.front.Stop } {
+fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { std.sys.Stdio, rt.Code } fails { embed.CallError, telos.front.Stop } {
     let input = Input.new()
     let cancelled = false
     loop {
-        match move (x.step(std.u64.MAX)?) {
+        match move (x.step_with(std.u64.MAX)?) {
             .Done(v) => return .Some(move v)
             .Cancelled => return .None
             .Paused => {}

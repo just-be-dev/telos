@@ -157,6 +157,12 @@ ones used longest ago go. It can be deleted at any time.
 `TELOS_CACHE=DIR` puts it in `DIR`. If something is wrong with the cache, the program is checked
 as if there were none, and nothing is said.
 
+## Machine code
+
+On Linux on x86-64, `run`, `test` and standalone programs turn functions that run often into
+machine code while the program runs. A program gives the same results either way. `TELOS_JIT=off`
+turns this off ([blood/jit](../blood/jit/README.md)).
+
 ## Exit statuses
 
 | Status | Meaning                                                                                                                                                                                                                                                     |

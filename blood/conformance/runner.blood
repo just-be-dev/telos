@@ -43,14 +43,23 @@ pub struct Settings {
     pub load_locations: LoadLocations = .Pinned
     /// Run every verified program from its artifact (`Front.load`).
     pub artifacts: bool = false
+    /// After how many calls a function runs as machine code, where this computer allows it; 0: never.
+    pub native: u32 = 0
 }
 
 /// Run every expectation of `c`.
-pub fn run_case(c: LoadedCase, settings: Settings) -> CaseReport {
+pub fn run_case(c: LoadedCase, settings: Settings) -> CaseReport { provide { rt.Code.None } { run_case_with(c, settings) } }
+
+/// `run_case` in a host that may run machine code.
+pub fn run_case_with(c: LoadedCase, settings: Settings) -> CaseReport needs { rt.Code } {
     let items: Vec<Item> = []
     let tier = c.case.tier
     let front = check_case(c)
-    let loaded = try front.load(c.source, settings.artifacts)
+    let loaded = try {
+        let p = front.load(c.source, settings.artifacts)?
+        p.use_native(settings.native)
+        p
+    }
 
     let observed: LoadOutcome = .Ok
     // Why signatures and runs cannot be tried.
@@ -106,7 +115,7 @@ fn judge_signature(p: embed.Program, source: core.Source, name: str, expected: S
     }
 }
 
-fn judge_run(p: embed.Program, source: core.Source, at: str, run: Run, strictness: Strictness) -> Verdict {
+fn judge_run(p: embed.Program, source: core.Source, at: str, run: Run, strictness: Strictness) -> Verdict needs { rt.Code } {
     let found: Vec<Mismatch> = []
     let observed = try observe(mut found, p, source, at, run, strictness)
     match observed {
@@ -143,7 +152,7 @@ fn outcome_of(r: Returned) -> Outcome { .Value { value: r.value.clone(), display
 
 /// What `run` comes to, with the mismatches of its script steps; no outcome when a step has no
 /// request to answer.
-fn observe(mut found: Vec<Mismatch>, p: embed.Program, source: core.Source, at: str, run: Run, strictness: Strictness) -> Option<Outcome> fails { Pending } {
+fn observe(mut found: Vec<Mismatch>, p: embed.Program, source: core.Source, at: str, run: Run, strictness: Strictness) -> Option<Outcome> needs { rt.Code } fails { Pending } {
     if run.mode == Mode.Call {
         let r = try call(p, source, run.entry, run.args)
         return .Some(match r {
@@ -179,7 +188,7 @@ fn no_request(mut found: Vec<Mismatch>, at: str, step: Exchange, outcome: Outcom
 }
 
 /// Play the host's side of an execution.
-fn play(mut found: Vec<Mismatch>, move started: embed.Execution, source: core.Source, run_at: str, script: Vec<Exchange>, strictness: Strictness) -> Option<Outcome> fails { Pending } {
+fn play(mut found: Vec<Mismatch>, move started: embed.Execution, source: core.Source, run_at: str, script: Vec<Exchange>, strictness: Strictness) -> Option<Outcome> needs { rt.Code } fails { Pending } {
     let x = move started
     let phase = phase_of(try advance(mut x, source))?
     // The token the last step consumed.
@@ -217,7 +226,7 @@ fn play(mut found: Vec<Mismatch>, move started: embed.Execution, source: core.So
 }
 
 /// Use a consumed token once more; that must fail.
-fn use_again(mut x: embed.Execution, source: core.Source, token: embed.Token, kind: ReuseKind, answer: Value) fails { Stopped } {
+fn use_again(mut x: embed.Execution, source: core.Source, token: embed.Token, kind: ReuseKind, answer: Value) needs { rt.Code } fails { Stopped } {
     match kind {
         .Resume => { let _ = resume(mut x, source, token, answer)? }
         .Cancel => cancel(mut x, source, token)?
@@ -295,3 +304,5 @@ pub fn Summary.passes(s: Summary, policy: Policy) -> bool { s.normative.failed =
 
 /// Run every case.
 pub fn run_all(cases: Vec<LoadedCase>, settings: Settings) -> Vec<CaseReport> { [run_case(c, settings) for c in cases] }
+
+pub fn run_all_with(cases: Vec<LoadedCase>, settings: Settings) -> Vec<CaseReport> needs { rt.Code } { [run_case_with(c, settings) for c in cases] }

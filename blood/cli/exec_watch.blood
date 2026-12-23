@@ -33,7 +33,7 @@ struct Watching {
 }
 
 /// Run the program, and again with every save. Ends only by a failure to print.
-fn watch_run(o: Options) needs { Answers, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn watch_run(o: Options) needs { Answers, rt.Code, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let w = watching(o)?
     while true { w.turn()? }
 }
@@ -57,7 +57,7 @@ fn Watching.build(mut w: Watching) needs { std.sys.Fs, std.sys.Stdio, std.sys.En
 }
 
 /// Take the run a little further, and start over if a file was saved.
-fn Watching.turn(mut w: Watching) needs { Answers, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn Watching.turn(mut w: Watching) needs { Answers, rt.Code, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     if w.job.is_none() && w.next.is_some() {
         w.job = std.mem.take(mut w.next)
         w.asked = .None
@@ -89,9 +89,9 @@ fn Watching.cancel(mut w: Watching) {
 }
 
 /// Step the run once. If it waits on the host, ask, and listen for the answer for a moment.
-fn Watching.advance(mut w: Watching, budget: u64) needs { Answers, std.sys.Stdio } fails { telos.front.Stop } {
+fn Watching.advance(mut w: Watching, budget: u64) needs { Answers, rt.Code, std.sys.Stdio } fails { telos.front.Stop } {
     let .Some(j) = std.mem.take(mut w.job) else { return }
-    match move (try j.execution.step(budget)) {
+    match move (try j.execution.step_with(budget)) {
         .Err(e) => telos.front.err(stopped(j.script, e).text)?
         .Ok(.Done(v)) => telos.front.out("${shown(j.script.program, v)}\n")?
         .Ok(.Cancelled) => telos.front.err("${j.script.name}: cancelled\n")?

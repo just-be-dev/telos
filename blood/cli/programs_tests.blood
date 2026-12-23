@@ -2,12 +2,13 @@
 namespace telos.run
 
 /// The first thing in `file` that is not as its comments say, or "".
-fn program_failure(file: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+fn program_failure(file: str, warm: u32) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, rt.Code } {
     let found: Option<str> = try std.sys.Fs.read_text(file)
     let .Some(text) = found else { return "$file: not readable" }
     let opened = try open_any(file, std.bytes.of_str(text))
     if opened is .Err(e) { return e.text.clone() }
     let .Ok(s) = move opened else { return "" }
+    s.program.use_native(warm)
     let expected: Option<str> = .None
     let ran: u64 = 0
     for line in text.lines() {
@@ -29,7 +30,8 @@ test "the programs only this port runs" {
         for e in std.sys.Fs.list("programs")? {
             if !e.name.ends_with(".telos") { continue }
             files += 1
-            assert program_failure("programs/${e.name}") == ""
+            assert provide { rt.Code.None } { program_failure("programs/${e.name}", 0) } == ""
+            assert provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { program_failure("programs/${e.name}", 1) } } == ""
         }
         assert files > 0
     }

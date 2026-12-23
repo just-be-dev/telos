@@ -29,8 +29,8 @@ pub fn signature(p: embed.Program, source: core.Source, entry: str) -> Signature
 }
 
 /// Call `entry` eagerly, without host capabilities.
-pub fn call(p: embed.Program, source: core.Source, entry: str, args: Vec<Value>) -> Returned fails { Stopped } {
-    let v = p.call(entry, [to_host(a) for a in args]) catch { e => fail stopped(source, e) }
+pub fn call(p: embed.Program, source: core.Source, entry: str, args: Vec<Value>) -> Returned needs { rt.Code } fails { Stopped } {
+    let v = p.call_with(entry, [to_host(a) for a in args]) catch { e => fail stopped(source, e) }
     returned(v)
 }
 
@@ -40,7 +40,7 @@ pub fn start(p: embed.Program, source: core.Source, entry: str, args: Vec<Value>
 }
 
 /// Run `x` until it returns or waits on the host.
-pub fn advance(mut x: embed.Execution, source: core.Source) -> State fails { Stopped } {
+pub fn advance(mut x: embed.Execution, source: core.Source) -> State needs { rt.Code } fails { Stopped } {
     match run_on(mut x, source)? {
         .Done(v) => .Done(returned(v))
         .Suspended(o) => .Suspended { request: Request { effect: o.request.effect.clone(), op: o.request.op.clone(), args: [to_fixture(a) for a in o.request.args] }, token: o.token }
@@ -49,14 +49,14 @@ pub fn advance(mut x: embed.Execution, source: core.Source) -> State fails { Sto
 }
 
 /// Answer the request `token` was issued for and run on.
-pub fn resume(mut x: embed.Execution, source: core.Source, token: embed.Token, answer: Value) -> State fails { Stopped } {
+pub fn resume(mut x: embed.Execution, source: core.Source, token: embed.Token, answer: Value) -> State needs { rt.Code } fails { Stopped } {
     x.complete(token, to_host(answer)) catch { e => fail stopped(source, e) }
     advance(mut x, source)?
 }
 
 /// Cancel `x` at the request `token` was issued for and run its cleanup. A case has no steps after a
 /// cancel, so cleanup that waits on the host fails here.
-pub fn cancel(mut x: embed.Execution, source: core.Source, token: embed.Token) fails { Stopped } {
+pub fn cancel(mut x: embed.Execution, source: core.Source, token: embed.Token) needs { rt.Code } fails { Stopped } {
     let _ = x.begin_cancel(token) catch { e => fail stopped(source, e) }
     match run_on(mut x, source)? {
         .Cancelled => {}
@@ -68,9 +68,9 @@ pub fn cancel(mut x: embed.Execution, source: core.Source, token: embed.Token) f
     }
 }
 
-fn run_on(mut x: embed.Execution, source: core.Source) -> embed.Progress fails { Stopped } {
+fn run_on(mut x: embed.Execution, source: core.Source) -> embed.Progress needs { rt.Code } fails { Stopped } {
     loop {
-        let p = x.step(std.u64.MAX) catch { e => fail stopped(source, e) }
+        let p = x.step_with(std.u64.MAX) catch { e => fail stopped(source, e) }
         if !(p is .Paused) { return move p }
     }
 }

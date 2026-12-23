@@ -3,7 +3,7 @@
 /// what to print and the status. `run` is `telos.exec`: `telos.run` is the protocol runner of cli/run.blood.
 namespace telos
 
-fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, rt.Code } fails { telos.front.Stop } {
     if args.is_empty() { fail telos.front.usage("no command") }
     let rest = args[1..args.len()]
     match args[0] {
@@ -57,7 +57,7 @@ fn quoted(arg: [u8]) -> str {
 }
 
 /// `command`, its failure printed.
-fn run(raw: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } {
+fn run(raw: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, rt.Code } {
     let done = try {
         let args: Vec<str> = []
         for a in raw { args.push(std.bytes.to_str(a.view_of()) catch { std.Malformed { .. } => fail telos.front.usage("argument ${quoted(a.view_of())} is not valid UTF-8") }) }
@@ -75,7 +75,7 @@ fn run(raw: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } fails { std.os.Errno } {
     // A closed pipe is a failed write with a message and a status, as in Rust, instead of the end of the process.
     let guard = std.sys.ignore_sigpipe_scoped()?
-    let status = run(std.os.args_bytes())
+    let status = provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { run(std.os.args_bytes()) } }
     std.sys.SigpipeGuard.restore(move guard)
     status
 }

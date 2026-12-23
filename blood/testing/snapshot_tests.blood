@@ -69,7 +69,7 @@ pub fn tests() -> List<Suite> {
 
 fn page(update: bool) -> (str, u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { NotRun } {
     let snapshots = Snapshots.of("app/a.telos", update)
-    let text = report("app/a.telos", run_suites("app/a.telos", PAGE, "is saved", mut snapshots)?)
+    let text = report("app/a.telos", provide { rt.Code.None } { run_suites("app/a.telos", PAGE, "is saved", mut snapshots)? })
     (text, snapshots.written)
 }
 
@@ -99,7 +99,7 @@ test "a snapshot is written only on request, and a failure shows the changed lin
 
 test "a name is a file name of its own" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
-        let text = report("app/a.telos", run_suites("app/a.telos", PAGE, "", mut Snapshots.of("app/a.telos", true))?)
+        let text = report("app/a.telos", provide { rt.Code.None } { run_suites("app/a.telos", PAGE, "", mut Snapshots.of("app/a.telos", true))? })
         assert text.contains("check 1: the snapshot `A page` is compared twice in this file")
         assert text.contains("check 2: the snapshot name `../a page` is not a file name")
     }

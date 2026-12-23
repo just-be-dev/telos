@@ -50,6 +50,9 @@ jobs:
           blood build telos.conformance.main -o out/telos-conformance
           out/telos-conformance --strict --quiet
           out/telos-conformance --extensions --strict --quiet
+          # Again with every function that runs as machine code.
+          TELOS_JIT=1 out/telos-conformance --strict --quiet
+          TELOS_JIT=1 out/telos-conformance --extensions --strict --quiet
       - name: Commands in a terminal, on saved files and as one executable
         run: |
           blood build telos.main -o out/telos
@@ -65,4 +68,4 @@ jobs:
       - name: Recorded outputs
         run: |
           blood build telos.golden.main --dev -o out/golden
-          python3 -I tools/golden.py --jobs 4
+          TELOS_JIT=1 python3 -I tools/golden.py --jobs 4
