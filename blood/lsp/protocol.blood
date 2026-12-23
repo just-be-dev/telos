@@ -1,0 +1,186 @@
+/// The part of the Language Server Protocol 3.17 this server speaks, over JSON-RPC 2.0 with
+/// `Content-Length` framing (Rust's crates lsp-server and lsp-types).
+namespace lsp
+
+pub const PARSE_ERROR: i32 = -32700
+pub const INVALID_REQUEST: i32 = -32600
+pub const METHOD_NOT_FOUND: i32 = -32601
+pub const INVALID_PARAMS: i32 = -32602
+pub const SERVER_NOT_INITIALIZED: i32 = -32002
+
+// --- framing --------------------------------------------------------------------------
+
+/// The session cannot go on: the stream failed, or where its next message starts is not known.
+pub struct Broken {
+    pub reason: str
+}
+
+/// Standard input, with the bytes read past the last message.
+pub struct Reader {
+    held: std.bytes.Bytes
+    /// The first byte of `held` not taken yet.
+    at: u64
+}
+
+pub fn Reader.new() -> Reader { Reader { held: std.bytes.Bytes.new(), at: 0 } }
+
+/// Read more; false at the end of the input.
+fn Reader.more(mut r: Reader) -> bool needs { std.sys.Stdio } fails { Broken } {
+    if r.at > 0 {
+        r.held.consume(r.at)
+        r.at = 0
+    }
+    let read = try std.sys.Stdio.read_in(mut r.held)
+    match read {
+        .Ok(n) => n > 0
+        .Err(e) => fail Broken { reason: e.kind.message() }
+    }
+}
+
+/// The next header line without its `\r\n`; `.None` at the end of the input.
+fn Reader.line(mut r: Reader) -> Option<str> needs { std.sys.Stdio } fails { Broken } {
+    let seen: u64 = 0
+    loop {
+        while r.at + seen < r.held.len() && r.held.byte(r.at + seen) != '\n' { seen += 1 }
+        if r.at + seen < r.held.len() { break }
+        if !r.more()? {
+            if seen == 0 { return .None }
+            fail Broken { reason: "the input ends inside a header" }
+        }
+    }
+    let line = r.held.to_str_range(r.at, r.at + seen) catch { std.Malformed { .. } => fail Broken { reason: "a header is not UTF-8" } }
+    if !line.ends_with("\r") { fail Broken { reason: "malformed header: $line" } }
+    r.at += seen + 1
+    .Some(line[..line.len() - 1].clone())
+}
+
+/// The content of the next message; `.None` at the end of the input. Memory grows with the bytes
+/// that arrive, not with the length a header claims.
+pub fn Reader.next(mut r: Reader) -> Option<std.bytes.Bytes> needs { std.sys.Stdio } fails { Broken } {
+    let size: Option<u64> = .None
+    loop {
+        let .Some(line) = r.line()? else { return .None }
+        if line.is_empty() { break }
+        let split = try std.text.split_once(line, ": ")
+        let .Ok(header) = split else { fail Broken { reason: "malformed header: $line" } }
+        if std.text.eq_ignore_ascii_case(header.before, "Content-Length") {
+            size = try std.num.parse_u64(header.after)
+            if size.is_none() { fail Broken { reason: "malformed header: $line" } }
+        }
+    }
+    let .Some(n) = size else { fail Broken { reason: "a message without Content-Length" } }
+    while r.held.len() - r.at < n { if !r.more()? { fail Broken { reason: "the input ends inside a message" } } }
+    let content = std.bytes.Bytes.new()
+    content.push_bytes(r.held.view_range(r.at, r.at + n))
+    r.at += n
+    .Some(move content)
+}
+
+/// `body` with its header.
+pub fn framed(body: str) -> str { "Content-Length: ${body.len()}\r\n\r\n$body" }
+
+// --- messages -------------------------------------------------------------------------
+
+pub enum Message {
+    /// `id` as JSON text: an integer or a string.
+    Request { id: str, method: str, params: std.json.Value }
+    Notification { method: str, params: std.json.Value }
+    /// An answer to a request; this server makes none.
+    Response
+    /// Not a message: the error that says so.
+    Invalid { code: i32, reason: str }
+}
+
+/// Read one message. An id that is neither a string nor a 32-bit integer is not an id, so such a
+/// request is a notification, as in Rust.
+pub fn Message.parse(content: std.bytes.Bytes) -> Message {
+    let parsed = try std.json.decode_bytes<std.json.Value>(content.view_of())
+    let .Ok(v) = parsed else { return .Invalid { code: PARSE_ERROR, reason: if parsed is .Err(e) { e.format() } else { "" } } }
+    let params = v.get("params") ?? std.json.Value.Null
+    if v.get_view("method") is .Some(.Str { value: method }) {
+        let id: Option<str> = .None
+        match v.get_view("id") {
+            .Some(.Str { value }) => id = .Some(std.json.encode(value))
+            .Some(n) => { if int32(n) is .Some(i) { id = .Some("$i") } }
+            .None => {}
+        }
+        if id is .Some(i) { return .Request { id: i.clone(), method: method.clone(), params: move params } }
+        return .Notification { method: method.clone(), params: move params }
+    }
+    if v.get_view("result").is_some() || v.get_view("error").is_some() { return .Response }
+    .Invalid { code: INVALID_REQUEST, reason: "Expected a request, a notification or a response" }
+}
+
+/// `v` as an LSP `integer`.
+pub fn int32(v: std.json.Value) -> Option<i32> {
+    let .Some(n) = v.as_i64() else { return .None }
+    if n < -2147483648 || n > 2147483647 { .None } else { .Some(n.to_i32()) }
+}
+
+/// `v` as an LSP `uinteger`; like Rust, up to 2^32 - 1.
+pub fn uint32(v: std.json.Value) -> Option<u32> {
+    let .Some(n) = v.as_u64() else { return .None }
+    if n > 0xFFFF_FFFF { .None } else { .Some(n.to_u32()) }
+}
+
+pub fn result(id: str, value: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$value}" }
+
+@derive(std.Json)
+struct Failure {
+    code: i32
+    message: str
+}
+
+pub fn failure(id: str, code: i32, message: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":${std.json.encode(Failure { code, message: message.clone() })}}" }
+
+pub fn published(p: Published) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":${std.json.encode(p)}}" }
+
+// --- what they carry ------------------------------------------------------------------
+
+/// Zero-based; `character` counts UTF-16 units.
+@derive(Copy, Eq, Ord, std.Json)
+pub struct Position {
+    pub line: u32
+    pub character: u32
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Range {
+    pub start: Position
+    pub end: Position
+}
+
+@derive(Eq, std.Json)
+pub struct Location {
+    pub uri: str
+    pub range: Range
+}
+
+@derive(Eq, std.Json)
+pub struct Diagnostic {
+    pub range: Range
+    /// 1 error, 2 warning, 3 information.
+    pub severity: u8
+    pub code: str
+    pub source: str
+    pub message: str
+}
+
+@derive(Eq, std.Json)
+pub struct Published {
+    pub uri: str
+    @std.Json(omit_empty: true) pub version: Option<i32>
+    pub diagnostics: Vec<Diagnostic>
+}
+
+@derive(Eq, std.Json)
+pub struct Markup {
+    pub kind: str
+    pub value: str
+}
+
+@derive(Eq, std.Json)
+pub struct Hover {
+    pub contents: Markup
+    pub range: Range
+}

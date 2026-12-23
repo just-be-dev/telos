@@ -1,0 +1,93 @@
+/// The open documents, each an independent entry script, kept in step by whole-text changes (port of
+/// telos-lsp/src/workspace.rs).
+///
+/// A URI is a key, taken apart only for the directory an entry's imports are in. Rust's lsp-types
+/// parses it, and ignores a document whose client left a space or a letter unescaped.
+namespace lsp
+
+pub struct Workspace {
+    /// Sorted by URI, the order diagnostics are published in.
+    documents: Vec<Document>
+}
+
+struct Document {
+    uri: str
+    version: i32
+    text: str
+    analysis: Analysis
+}
+
+pub fn Workspace.new() -> Workspace { Workspace { documents: [] } }
+
+fn Workspace.position(w: Workspace, uri: str) -> Option<u64> {
+    for i in 0..w.documents.len() { if w.documents[i].uri == uri { return .Some(i) } }
+    .None
+}
+
+pub fn Workspace.text(w: Workspace, uri: str) -> Option<view str> {
+    if w.position(uri) is .Some(i) { .Some(w.documents[i].text) } else { .None }
+}
+
+pub fn Workspace.lookup(w: Workspace, uri: str, at: Position) -> Option<Found> {
+    if w.position(uri) is .Some(i) { w.documents[i].analysis.lookup(at) } else { .None }
+}
+
+/// Apply a notification; the diagnostics it changes. Anything malformed, stale or unknown is ignored.
+pub fn Workspace.update(mut w: Workspace, method: str, params: std.json.Value) -> Vec<Published> {
+    let out: Vec<Published> = []
+    let .Some(document) = params.get_view("textDocument") else { return out }
+    let uri: str = ""
+    if document.get_view("uri") is .Some(.Str { value }) { uri = value.clone() } else { return out }
+    if method == "textDocument/didOpen" {
+        if !w.open(uri, document) { return out }
+    } else if method == "textDocument/didChange" {
+        if !w.change(uri, document, params) { return out }
+    } else if method == "textDocument/didClose" {
+        let .Some(at) = w.position(uri) else { return out }
+        let _ = try w.documents.remove(at)
+        out.push(Published { uri: uri.clone(), version: .None, diagnostics: [] })
+    } else { return out }
+    // A newly opened module can satisfy a previously unresolved import.
+    for i in 0..w.documents.len() {
+        if w.documents[i].uri != uri && !w.documents[i].analysis.dependencies.contains(uri) { continue }
+        let analysis = analyze(w, w.documents[i].uri)
+        out.push(Published { uri: w.documents[i].uri.clone(), version: .Some(w.documents[i].version), diagnostics: std.mem.take(mut analysis.diagnostics) })
+        w.documents[i].analysis = move analysis
+    }
+    out
+}
+
+fn Workspace.open(mut w: Workspace, uri: str, document: std.json.Value) -> bool {
+    if !(document.get_view("languageId") is .Some(.Str { .. })) { return false }
+    let .Some(.Str { value: text }) = document.get_view("text") else { return false }
+    let .Some(version) = version_of(document) else { return false }
+    let at: u64 = 0
+    while at < w.documents.len() && w.documents[at].uri < uri { at += 1 }
+    if at < w.documents.len() && w.documents[at].uri == uri { let _ = try w.documents.remove(at) }
+    let _ = try w.documents.insert(at, Document { uri: uri.clone(), version, text: text.clone(), analysis: Analysis.new() })
+    true
+}
+
+fn version_of(document: std.json.Value) -> Option<i32> { if document.get_view("version") is .Some(v) { int32(v) } else { .None } }
+
+/// The last of the changes is the new text. The server asks for whole texts, so one with a range is a
+/// mistake; so is a version that does not grow.
+fn Workspace.change(mut w: Workspace, uri: str, document: std.json.Value, params: std.json.Value) -> bool {
+    let .Some(version) = version_of(document) else { return false }
+    let .Some(.List { items }) = params.get_view("contentChanges") else { return false }
+    let last: Option<str> = .None
+    for i in 0..items.len() {
+        if !(items.get(i).get_view("range") is .None | .Some(.Null)) { return false }
+        if items.get(i).get_view("rangeLength") is .Some(n) { if !n.is_null() && uint32(n).is_none() { return false } }
+        let .Some(.Str { value: text }) = items.get(i).get_view("text") else { return false }
+        if i + 1 == items.len() { last = .Some(text.clone()) }
+    }
+    let .Some(at) = w.position(uri) else { return false }
+    if version <= w.documents[at].version { return false }
+    if move last is .Some(text) {
+        w.documents[at].text = move text
+        w.documents[at].version = version
+        return true
+    }
+    false
+}

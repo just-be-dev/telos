@@ -1,0 +1,164 @@
+/// Source spans and checked interfaces of a module graph, projected onto its entry: one open document
+/// (port of telos-lsp/src/analysis.rs).
+namespace lsp
+
+/// What the server knows of one document since its last change.
+pub struct Analysis {
+    /// The URIs its graph imports, open or not.
+    pub dependencies: Vec<str>
+    pub diagnostics: Vec<Diagnostic>
+    /// The places of the document that name a declaration, by its linked name.
+    uses: Vec<Use>
+    targets: Map<str, Target>
+}
+
+struct Use {
+    range: Range
+    name: str
+}
+
+/// A declaration of the graph.
+pub struct Target {
+    pub description: str
+    /// Only in an open document.
+    pub location: Option<Location>
+}
+
+pub struct Found {
+    pub range: Range
+    pub target: Target
+}
+
+pub fn Analysis.new() -> Analysis { Analysis { dependencies: [], diagnostics: [], uses: [], targets: Map.new() } }
+
+/// The declaration named at `at`, and where that name stands.
+pub fn Analysis.lookup(a: Analysis, at: Position) -> Option<Found> {
+    for u in a.uses {
+        if u.range.start <= at && at < u.range.end {
+            let .Some(target) = a.targets.lookup(u.name) else { return .None }
+            return .Some(Found { range: u.range, target: move target })
+        }
+    }
+    .None
+}
+
+fn range_of(source: core.Source, span: core.Span) -> Range {
+    let start = source.position(span.start)
+    let end = source.position(span.end)
+    Range { start: Position { line: start.line - 1, character: start.utf16_column - 1 }, end: Position { line: end.line - 1, character: end.utf16_column - 1 } }
+}
+
+/// The findings in the entry. Other open documents publish their own, so their offsets are never
+/// placed in this one. A finding without a span belongs to the entry.
+fn diagnostics(sources: core.SourceMap, findings: Vec<core.Diagnostic>) -> Vec<Diagnostic> {
+    let out: Vec<Diagnostic> = []
+    if sources.files.is_empty() { return out }
+    for d in findings {
+        let span = d.span ?? core.Span.empty(0)
+        if span.start > sources.files[0].source.len() { continue }
+        out.push(Diagnostic {
+            range: range_of(sources.files[0].source, span)
+            severity: match d.severity { .Error => 1, .Warning => 2, .Incomplete => 3 }
+            code: d.code.clone()
+            source: "telos"
+            message: d.message.clone()
+        })
+    }
+    out
+}
+
+/// Load, link and check the graph of the open document `uri`.
+pub fn analyze(w: Workspace, uri: str) -> Analysis {
+    let a = Analysis.new()
+    let graph = load(w, uri, mut a.dependencies)
+    let linked = try graph.link_with_references()
+    match move linked {
+        .Ok(found) => a.record(w, move found)
+        .Err(e) => a.diagnostics = diagnostics(e.sources, e.diagnostics)
+    }
+    a
+}
+
+/// Every module of the graph comes from an open document. As in the CLI, paths are relative to the
+/// entry's directory, even for transitive imports; the graph itself answers `std/`.
+fn load(w: Workspace, entry: str, mut dependencies: Vec<str>) -> modules.ModuleGraph {
+    let graph = modules.ModuleGraph.new(entry, modules.Limits {})
+    let split = try std.text.rsplit_once(entry, "/")
+    let root: Option<str> = if split is .Ok(p) { .Some(p.before.clone()) } else { .None }
+    while !graph.is_complete() {
+        for request in graph.requests() {
+            let answered: Result<(), modules.AnswerError> = .Ok(())
+            match request {
+                .Resolve { ticket, importer, specifier, .. } => {
+                    if importer.is_none() { answered = try graph.resolved(ticket, specifier) } else if root is .Some(r) {
+                        let uri = "$r/$specifier.telos"
+                        if uri == entry { answered = try graph.resolved(ticket, entry) } else {
+                            if !dependencies.contains(uri) { dependencies.push(uri.clone()) }
+                            if w.text(uri).is_some() { answered = try graph.resolved(ticket, specifier) } else { answered = try graph.failed(ticket, "open $uri in this editor session") }
+                        }
+                    } else { answered = try graph.failed(ticket, "no entry directory") }
+                }
+                .Load { ticket, id } => {
+                    let uri = if id == entry { entry.clone() } else { "${root ?? ""}/$id.telos" }
+                    if w.text(uri) is .Some(text) { answered = try graph.loaded(ticket, uri.clone(), text.to_owned()) } else { answered = try graph.failed(ticket, "document closed") }
+                }
+            }
+            // Each pending request is answered once.
+            assert answered.is_ok()
+        }
+    }
+    graph
+}
+
+/// Check a linked graph; keep its findings, its names and what they mean.
+fn Analysis.record(mut a: Analysis, w: Workspace, move found: modules.Referenced) {
+    let modules.Referenced { linked, references } = move found
+    let entry = linked.sources.entry_name()
+    let report = check.verify(linked.program).report
+    for d in report.diagnostics {
+        let shown = d.clone()
+        shown.message = linked.source_names(d.message, if d.span is .Some(s) { .Some(s.start) } else { .None })
+        a.diagnostics.append_move(diagnostics(linked.sources, [move shown]))
+    }
+    for r in references { a.uses.push(Use { range: range_of(linked.sources.files[0].source, r.span), name: r.linked.clone() }) }
+    for d in linked.program.decls {
+        if d is .Machine(m) {
+            // Its name is not written: the `effect` keyword stands for the declaration.
+            if m.inline_effect is .Some(e) { a.declare(w, linked, e.name, "effect ${last_name(e.name.name)}") }
+        }
+        let id = d.name()
+        let written = last_name(id.name)
+        if d is .Type(_) || id.name.starts_with("#") { continue }
+        let .Some(at) = linked.sources.locate(id.span.start) else { continue }
+        if (linked.sources.files[at.file].source.slice(core.Span.new(at.offset, at.offset + id.span.len())) ?? "") != written { continue }
+        if linked.sources.files[at.file].source.name == entry { a.uses.push(Use { range: range_of(linked.sources.files[0].source, id.span), name: id.name.clone() }) }
+        if report.signatures.get_view(id.name) is .Some(s) { a.declare(w, linked, id, linked.source_names(interface(written, s), .None)) } else {
+            match d {
+                .Effect(_) => a.declare(w, linked, id, "effect $written")
+                .Error(_) | .ErrorSet(_) => a.declare(w, linked, id, "error $written")
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The name a linked name `name@id` stands for in its own module.
+fn last_name(linked: str) -> str {
+    let split = try std.text.split_once(linked, "@")
+    if split is .Ok(p) { p.before.clone() } else { linked.clone() }
+}
+
+fn interface(written: str, s: check.Signature) -> str {
+    let text = "$written: ${s.ty}"
+    if !s.requires_.is_empty() { text.push(" requires { ${std.text.join(s.requires_, ", ")} }") }
+    if !s.callback_params.is_empty() { text.push("\nAlso requires the effects of callback arguments.") }
+    text
+}
+
+fn Analysis.declare(mut a: Analysis, w: Workspace, linked: modules.Linked, id: ast.Ident, description: str) {
+    let .Some(at) = linked.sources.locate(id.span.start) else { return }
+    let uri = linked.sources.files[at.file].source.name.clone()
+    let location: Option<Location> = .None
+    if w.text(uri).is_some() { location = .Some(Location { uri: move uri, range: range_of(linked.sources.files[at.file].source, core.Span.new(at.offset, at.offset + id.span.len())) }) }
+    a.targets.insert(id.name.clone(), Target { description: description.clone(), location: move location })
+}

@@ -1,0 +1,80 @@
+/// The life of a session and its requests (port of telos-lsp/src/main.rs).
+namespace lsp
+
+@derive(Copy, Eq)
+enum Phase { Starting, Running, Shutdown }
+
+pub struct Server {
+    phase: Phase
+    workspace: Workspace
+}
+
+/// What the server does about one message.
+pub struct Step {
+    /// The messages it writes, in order.
+    pub out: Vec<str>
+    /// Its exit status, when the message ends it.
+    pub exit: Option<u8>
+}
+
+pub fn Server.new() -> Server { Server { phase: .Starting, workspace: Workspace.new() } }
+
+const CAPABILITIES: str = r#"{"serverInfo":{"name":"telos-lsp"},"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1},"hoverProvider":true,"definitionProvider":true}}"#
+
+pub fn Server.handle(mut s: Server, content: std.bytes.Bytes) -> Step {
+    match Message.parse(content) {
+        .Request { id, method, params } => Step { out: [s.respond(id, method, params)], exit: .None }
+        .Notification { method, .. } if method == "exit" => Step { out: [], exit: .Some(if s.phase == Phase.Shutdown { 0 } else { 1 }) }
+        .Notification { method, params } => {
+            let out: Vec<str> = []
+            if s.phase == Phase.Running { for p in s.workspace.update(method, params) { out.push(published(p)) } }
+            Step { out: move out, exit: .None }
+        }
+        .Response => Step { out: [], exit: .None }
+        .Invalid { code, reason } => Step { out: [failure("null", code, reason)], exit: .None }
+    }
+}
+
+fn Server.respond(mut s: Server, id: str, method: str, params: std.json.Value) -> str {
+    if s.phase == Phase.Starting {
+        if method != "initialize" { return failure(id, SERVER_NOT_INITIALIZED, "Expected initialize") }
+        s.phase = .Running
+        return result(id, CAPABILITIES)
+    }
+    if s.phase == Phase.Shutdown || method == "initialize" { return failure(id, INVALID_REQUEST, "Invalid server state") }
+    if method == "shutdown" {
+        s.phase = .Shutdown
+        return result(id, "null")
+    }
+    let hover = method == "textDocument/hover"
+    if !hover && method != "textDocument/definition" { return failure(id, METHOD_NOT_FOUND, method) }
+    let .Some(q) = query(params) else { return failure(id, INVALID_PARAMS, "Expected a document and position") }
+    let .Some(found) = s.workspace.lookup(q.uri, q.at) else { return result(id, "null") }
+    if hover { result(id, std.json.encode(Hover { contents: Markup { kind: "plaintext", value: found.target.description.clone() }, range: found.range })) } else { result(id, std.json.encode(found.target.location)) }
+}
+
+struct Query {
+    uri: str
+    at: Position
+}
+
+fn query(params: std.json.Value) -> Option<Query> {
+    let uri = params.get_view("textDocument")?.get_view("uri")?.as_str()?
+    let position = params.get_view("position")?
+    .Some(Query { uri: move uri, at: Position { line: uint32(position.get_view("line")?)?, character: uint32(position.get_view("character")?)? } })
+}
+
+/// Serve standard input to its end or to `exit`; the exit status.
+pub fn serve() -> u8 needs { std.sys.Stdio } fails { Broken } {
+    let reader = Reader.new()
+    let server = Server.new()
+    while reader.next()? is .Some(content) {
+        let step = server.handle(content)
+        for body in step.out {
+            let wrote = try std.sys.Stdio.write_out(framed(body))
+            if wrote is .Err(e) { fail Broken { reason: e.kind.message() } }
+        }
+        if step.exit is .Some(status) { return status }
+    }
+    0
+}
