@@ -1224,6 +1224,96 @@ bindings refused 48874b1ca1d0 refused
 < {"cancelled":true}
 > {"call":"main","args":[]}
 < {"ok":{"string":"README.md has 42 lines"}} Ok(\"README.md has 42 lines\")
+=== examples/std/remote.telos
+parse e18bab6d95ef
+check: verified
+  answering: answering(json.Json) for remote.Wire
+  banner: fn() -> String
+  client: fn() -> Result<String, remote.Unreachable>
+  counter: counter(Int) for Visits
+  down: down() for remote.Wire
+  failures: fn() -> (Result<String, remote.Unreachable>, Result<String, remote.Unreachable>, Result<String, remote.Unreachable>)
+  impl Codec#10113#json_0.structJson: impl Codec#10113#json_0.structJson() for codec.Codec
+  impl Codec#10113#json_1.structJson: impl Codec#10113#json_1.structJson() for codec.Codec
+  impl Codec#10113#json_2.structJson: impl Codec#10113#json_2.structJson() for codec.Codec
+  impl Codec#10113#json_3.structJson: impl Codec#10113#json_3.structJson() for codec.Codec
+  impl Codec#10113#json_4.structJson: impl Codec#10113#json_4.structJson() for codec.Codec
+  impl Codec#10113#json_5.structJson: impl Codec#10113#json_5.structJson() for codec.Codec
+  impl Codec#10113#json_6.structJson: impl Codec#10113#json_6.structJson() for codec.Codec
+  impl Codec#10113#codec_0.structSchema: impl Codec#10113#codec_0.structSchema() for codec.Codec
+  impl Codec#10113#codec_1.structSchema: impl Codec#10113#codec_1.structSchema() for codec.Codec
+  impl Codec#10113#codec_10.structSchema: impl Codec#10113#codec_10.structSchema() for codec.Codec
+  impl Codec#10113#codec_11.structSchema: impl Codec#10113#codec_11.structSchema() for codec.Codec
+  impl Codec#10113#codec_2.structSchema: impl Codec#10113#codec_2.structSchema() for codec.Codec
+  impl Codec#10113#codec_3.structSchema: impl Codec#10113#codec_3.structSchema() for codec.Codec
+  impl Codec#10113#codec_4.structSchema: impl Codec#10113#codec_4.structSchema() for codec.Codec
+  impl Codec#10113#codec_5.structSchema: impl Codec#10113#codec_5.structSchema() for codec.Codec
+  impl Codec#10113#codec_6.structSchema: impl Codec#10113#codec_6.structSchema() for codec.Codec
+  impl Codec#10113#codec_7.structSchema: impl Codec#10113#codec_7.structSchema() for codec.Codec
+  impl Codec#10113#codec_8.structSchema: impl Codec#10113#codec_8.structSchema() for codec.Codec
+  impl Codec#10113#codec_9.structSchema: impl Codec#10113#codec_9.structSchema() for codec.Codec
+  impl Codec#3853: impl Codec#3853() for codec.Codec
+  impl Codec#4030: impl Codec#4030() for codec.Codec
+  impl Codec#4199: impl Codec#4199() for codec.Codec
+  impl Codec#4383: impl Codec#4383() for codec.Codec
+  impl Codec#4567: impl Codec#4567() for codec.Codec
+  impl Codec#4822: impl Codec#4822() for codec.Codec
+  impl Codec#5272: impl Codec#5272() for codec.Codec
+  impl Codec#6010: impl Codec#6010() for codec.Codec
+  impl Codec#6473: impl Codec#6473() for codec.Codec
+  impl Codec#9011: impl Codec#9011() for codec.Codec
+  impl Codec#9217: impl Codec#9217() for codec.Codec
+  impl Codec#9932: impl Codec#9932() for codec.Codec
+  impl Fields#8342: impl Fields#8342() for codec.Fields
+  impl Fields#8457: impl Fields#8457() for codec.Fields
+  impl Outgoing#17781: impl Outgoing#17781() for remote.Outgoing
+  impl Outgoing#17842#codec_0.structCodec: impl Outgoing#17842#codec_0.structCodec() for remote.Outgoing
+  impl Outgoing#17842#codec_1.structCodec: impl Outgoing#17842#codec_1.structCodec() for remote.Outgoing
+  impl Outgoing#17842#codec_2.structCodec: impl Outgoing#17842#codec_2.structCodec() for remote.Outgoing
+  impl Outgoing#17842#remote_0.structOutgoing: impl Outgoing#17842#remote_0.structOutgoing() for remote.Outgoing
+  impl Outgoing#17842#protocol_0.structProtocol: impl Outgoing#17842#protocol_0.structProtocol() for remote.Outgoing
+  impl Outgoing#17842#protocol_1.structProtocol: impl Outgoing#17842#protocol_1.structProtocol() for remote.Outgoing
+  impl Outgoing#17842#structVisits_0: impl Outgoing#17842#structVisits_0() for remote.Outgoing
+  impl Outgoing#17842#structVisits_1: impl Outgoing#17842#structVisits_1() for remote.Outgoing
+  impl Outgoing#17842#remote_0.structWire: impl Outgoing#17842#remote_0.structWire() for remote.Outgoing
+  impl Protocol#16229: impl Protocol#16229() for protocol.Protocol
+  and 14 more 234246018aaa
+  and 21 imported 5c3eb5a7c2e3
+signatures 209cc2ad586f
+format same
+artifact v4 101219 a8e2ab0e4630
+contract 5521a63cc8ce
+bindings 9cff122877d2 4f956aff9983 de87771fa0f5
+> {"call":"banner","args":[],"grant":["Visits"]}
+< {"suspended":{"args":[{"string":"home"}],"effect":"Visits","op":"Count"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"string":"home"},{"int":"2"}],"effect":"Visits","op":"Add"}}
+> {"resume":{"int":"1"}}
+< {"string":"0 visits, then 1"} \"0 visits, then 1\"
+> {"call":"banner","args":[],"grant":["Visits"]}
+< {"suspended":{"args":[{"string":"home"}],"effect":"Visits","op":"Count"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"client","args":[],"grant":["Wire@std/remote"]}
+< {"suspended":{"args":[{"string":"Count"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"page"},{"variant":{"family":"Json@std/json","fields":[{"string":"ho... 271 characters 0808b832968c
+> {"resume":{"err":{"error":{"name":"Unreachable@std/remote","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"Unreachable@std/remote"}}} Err(Unreachable(\"\"))
+> {"call":"client","args":[],"grant":["Wire@std/remote"]}
+< {"suspended":{"args":[{"string":"Count"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"page"},{"variant":{"family":"Json@std/json","fields":[{"string":"ho... 271 characters 0808b832968c
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"failures","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"no connection"}],"name":"Unreachable@std/remote"}}},{"err":{"error":{"fields":[{"string":"unexpected answer: expected integer"}],"name":"... 375 characters 2487d4d13b55
+> {"call":"main","args":[]}
+< {"ok":{"string":"40 visits, then 42"}} Ok(\"40 visits, then 42\")
+> {"call":"refused","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"unknown operation Reset"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"missing field page"}],"name":"DecodeEr... 428 characters 831fec893aa2
+> {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Visits"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation ab"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation ab\"))
+> {"call":"serve","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Visits"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
+> {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Visits"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
 === examples/std/testing.telos
 parse ec4a5d73792c
 check: verified
