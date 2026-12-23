@@ -13,8 +13,7 @@
 #      dependency, which Zed's native loader accepts but web-tree-sitter
 #      cannot resolve, so it is inspected rather than loaded.)
 #
-# Needs a wasi-sdk: WASI_SDK_PATH, or the copy tree-sitter caches in
-# ~/.cache/tree-sitter/wasi-sdk after `mise run grammar:wasm`. Run it as `mise run editor:verify`.
+# Needs a wasi-sdk: WASI_SDK_PATH, which mise sets. Run it as `mise run editor:verify`.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -25,10 +24,9 @@ repository=$(sed -n '/^\[grammars.telos\]/,$ s/^repository = "\(.*\)"/\1/p' "$he
 rev=$(sed -n 's/^rev = "\(.*\)"/\1/p' "$here/extension.toml")
 path=$(sed -n 's/^path = "\(.*\)"/\1/p' "$here/extension.toml")
 
-sdk=${WASI_SDK_PATH:-$HOME/.cache/tree-sitter/wasi-sdk}
-clang="$sdk/bin/clang"
+clang="${WASI_SDK_PATH:-}/bin/clang"
 if [ ! -x "$clang" ]; then
-  echo "error: no wasi-sdk clang at $clang (set WASI_SDK_PATH or run 'mise run grammar:wasm' once)" >&2
+  echo "error: no wasi-sdk clang at $clang (run 'mise run editor:verify')" >&2
   exit 1
 fi
 

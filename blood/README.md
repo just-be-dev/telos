@@ -64,7 +64,7 @@ What the table does not list is not ported yet.
 
 The scripts compare with release builds of the Rust side: `cargo build --release -p telos-cli`, `cargo build --release -p telos-syntax
 --example dump`, and the small projects in `tools/reference/` (`cargo build --release` in each).
-WebAssembly needs Clang and wasm-ld 19 or newer. The JavaScript suites run on the module with
+`mise run build:wasm` runs `tools/build-wasm.sh` with the right Clang and wasm-ld. The JavaScript suites run on the module with
 `TELOS_WASM=$PWD/blood/out/telos.wasm` set, and `TELOS_RUNTIME_WASM` for the one without the compiler.
 
 ## Results (4-core Linux x86-64)
