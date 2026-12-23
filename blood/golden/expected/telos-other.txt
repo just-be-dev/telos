@@ -1,0 +1,1552 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== canonical-9edfc451
+check: rejected
+:1:1: error[syntax]: Unexpected character '''
+=== canonical-b5591171
+check: rejected
+:1:2: error[syntax]: Unexpected character ';'
+=== canonical-e035c82e
+check: rejected
+:1:2: error[syntax]: Unexpected character ';'
+=== check-1452b8ca
+parse cd11f38884c0
+check: rejected
+:5:9: error[private-member]: hidden is private to module lib
+format same
+=== check-2fadf2a3
+parse 3cfc57231788
+check: rejected
+:2:13: error[duplicate-binding]: shown is bound twice in this module
+format same
+=== check-384a7a51
+parse 0f31398b6439
+check: rejected
+telos-other/check-384a7a51/b.telos:1:8: error[import-cycle]: import cycle: a -> b -> a
+format same
+=== check-5f41ba1e
+parse a1b43d9be99f
+check: rejected
+:5:14: error[opaque-type]: UserId is opaque: only module ids constructs or matches it
+format same
+=== check-7cf06850
+parse e28a4a01bcfd
+check: rejected
+:6:17: error[canonical]: 2 canonical implementations of lib.Counter match this requirement; it is ambiguous (spec §5.6.3)
+telos-other/check-7cf06850/other.telos:3:1: error[canonical]: This canonical implementation of lib.Counter overlaps an earlier one: both can match the same request (spec §5.6.3)
+  impl Counter#183: impl Counter#183() for lib.Counter
+  impl Counter#237: impl Counter#237() for lib.Counter
+  main: fn() -> Int
+signatures e143b5f171bc
+format same
+=== check-81d892be
+parse d6c39952ba52
+check: rejected
+:6:9: error[opaque-type]: ids.UserId is opaque: only module ids constructs or matches it
+format same
+=== check-92ad5b32
+parse 644bec2e6c39
+check: rejected
+:9:1: error[requirements]: main requires counters.Counter outside its declared requirements
+  main: fn() -> Int
+  next: fn() -> Int
+  other.zero: other.zero() for other.Counter
+signatures 570a95c4b49d
+format same
+=== check-b20fd968
+parse eba10eadd888
+check: rejected
+:2:13: error[unknown-member]: module lib has no member absent
+format same
+=== check-ea0c7b49
+parse 7802033b81db
+check: rejected
+:6:17: error[canonical]: 2 canonical implementations of lib.Counter match this requirement; it is ambiguous (spec §5.6.3)
+telos-other/check-ea0c7b49/other.telos:3:1: error[canonical]: This canonical implementation of lib.Counter overlaps an earlier one: both can match the same request (spec §5.6.3)
+  impl Counter#158: impl Counter#158() for lib.Counter
+  impl Counter#230: impl Counter#230() for lib.Counter
+  main: fn() -> Int
+signatures b1ac51209959
+format same
+=== check-ebe5fa69
+parse 62a53338a468
+check: rejected
+:2:13: error[private-member]: hidden is private to module lib
+:5:5: error[unknown-name]: hidden is not declared or imported in module main (it is declared in lib)
+format same
+=== check-f6b0c90d
+parse 3b1b440b9126 e779e52bc97f
+check: incomplete
+:6:15: incomplete[unchecked]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
+  f: fn(A) -> Int
+  g: fn(A) -> Int
+signatures 91f048c8df1f
+format 564b10934e48
+=== checkers-6eb51d39
+check: rejected
+:1:3: error[syntax]: Unexpected character '&'
+=== checkers-9b61e094
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found ','
+=== checkers-c71ea975
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found ','
+=== checkers-d031a505
+check: rejected
+:1:3: error[syntax]: Unexpected character ';'
+=== codec-902a99ad
+check: rejected
+:1:3: error[syntax]: Unexpected character '&'
+=== codec-c4f52a48
+check: rejected
+:6:12: error[syntax]: Unexpected character '&'
+=== codec-c793b324
+check: rejected
+:1:3: error[syntax]: Unexpected character ';'
+=== conditional-64158eba
+check: rejected
+:1:3: error[syntax]: Unexpected character '&'
+=== conform-cfe343f4
+check: rejected
+:9:18: error[syntax]: Unexpected character '''
+=== contract-40ac78cd
+parse 4a26c81f23a6 a41aa003dc5c
+check: rejected
+:1:20: error[unknown-name]: Unknown name missing
+  main: fn() -> Int
+signatures 9594fae59826
+format 5b7ae897bcae
+=== contract-9ad2a991
+parse ec33e617e051 8685d0ae948a
+check: verified
+  read: fn('a) -> 'b
+signatures 1a2671a99870
+format 13f04966d2cc
+artifact v4 2927 397e1ece9e94
+contract 7b818b155ecf
+bindings 476f5df5f5eb cead0a98a954 ee999eb2c575
+=== contract-b0f16df4
+parse 0ff305f2c0dd 20a0feb79866
+check: verified
+  draw: fn() -> Result<Int, Bad>
+signatures b03cf5149e16
+format 6df7dde5451e
+artifact v4 3175 18892cbe225b
+contract 9f19adcda20a
+bindings f2319f313900 78ba0b2de414 0ecc24ba7aad
+> {"call":"draw","args":[],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Shape","fields":[{"int":"1"}],"tag":"Circle"}}],"effect":"Draw","op":"Paint"}}
+> {"resume":{"err":{"error":{"name":"Bad","fields":[{"variant":{"family":"Shape","tag":"Box","fields":[{"variant":{"family":"Inner","tag":"Inner","fields":[{"int":"0"}]}}]}}]}}}}
+< {"err":{"error":{"fields":[{"variant":{"family":"Shape","fields":[{"variant":{"family":"Inner","fields":[{"int":"0"}],"tag":"Inner"}}],"tag":"Box"}}],"name":"Bad"}}} Err(Bad(Box(Inner(0))))
+> {"call":"draw","args":[],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Shape","fields":[{"int":"1"}],"tag":"Circle"}}],"effect":"Draw","op":"Paint"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== contract-d400c15d
+parse 2e18d33760b8 4a636ab04291
+check: verified
+  main: fn() -> Int
+signatures 9594fae59826
+format fcf9a3746776
+artifact v4 2831 af8cac18fb86
+contract 3d4b0d9bae6a
+bindings 8a947f6a1027 3815f5133d0a 0eb0db6618d0
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== contract-f4638762
+parse d5ff967767f0 de65b81aa832
+check: verified
+  pause: fn() -> ()
+signatures e5ea10d4b602
+format 8fee018cca46
+artifact v4 2856 20fe254d3b31
+contract 662e77b32509
+bindings cba6ca810cf1 e470dc2b61a9 c9c2b195cc6b
+> {"call":"pause","args":[],"grant":["Wait"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"pause","args":[],"grant":["Wait"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== coverage-1655fec8
+check: rejected
+:2:27: error[syntax]: Unexpected character ';'
+=== coverage-30c4983b
+check: rejected
+:8:35: error[syntax]: Unexpected character '&'
+=== coverage-3b30794a
+check: rejected
+:4:10: error[syntax]: Unexpected character ';'
+=== coverage-6115845f
+check: rejected
+:1:1: error[syntax]: Unexpected character '''
+=== coverage-66431831
+check: rejected
+:4:18: error[syntax]: Unexpected character '&'
+=== coverage-77baeec9
+check: rejected
+:6:18: error[syntax]: Unexpected character ';'
+=== coverage-7d695160
+check: rejected
+:2:82: error[syntax]: Unexpected character '&'
+=== coverage-808bf6ef
+check: rejected
+:2:27: error[syntax]: Unexpected character ';'
+=== coverage-858fa24f
+check: rejected
+:2:67: error[syntax]: Unexpected character ';'
+=== coverage-8ffb0246
+check: rejected
+:4:10: error[syntax]: Unexpected character ';'
+=== coverage-b47a3266
+check: rejected
+:2:67: error[syntax]: Unexpected character ';'
+=== coverage-c30554a0
+check: rejected
+:4:18: error[syntax]: Unexpected character '&'
+=== coverage-c32ad9ea
+check: rejected
+:6:17: error[syntax]: Unexpected character '''
+=== doc-f68df9ca
+parse 2888c810c92e a99592be747b
+check: verified
+  main: fn() -> String
+signatures c1344ea51f1b
+format same
+artifact v4 2959 68dafe27be64
+contract 04009660aa29
+bindings 0542e639bacb 02aef34fb688 7cdc9ac40983
+> {"begin":"main","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0 Ask.Name",[{"string":"who?"}]]]}
+> {"answer":0,"with":{"string":"Ada"}}
+< {"string":"Ada"} \"Ada\"
+=== durability-b4fcb7e6
+parse 2983ef298b98 775aecd17ca7
+check: verified
+  main: fn(Int) -> Int
+signatures e82cbcfa05a8
+format same
+artifact v4 2960 bf7f6e09c16e
+contract be503916f93b
+bindings 8a58bf5f0d35 ac2a9e15756a 087a2b8bd141
+> {"call":"main","args":[{"int":"1"}],"grant":["Hook"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Hook","op":"Get"}}
+=== durability-fb91327f
+parse 47645b42a801 d3e78d72a673
+check: verified
+  main: fn() -> Int
+  one: fn() -> Int
+signatures 1af55bc602bb
+format same
+artifact v4 3193 7b2de820998d
+contract 4ea0b9eeccda
+bindings dfd52dd29284 8c3ddb59018a 6fe2767f36ff
+> {"begin":"main","args":[],"grant":["Tick"]}
+< {"suspended":true,"waiting":[[0,"0 Tick.Next",[{"string":"x"}]]]}
+> {"answer":0,"with":{"int":"1"}}
+< {"suspended":true,"waiting":[[1,"0 Tick.Next",[{"string":"x"}]]]}
+> {"answer":1,"with":{"int":"1"}}
+< {"suspended":true,"waiting":[[2,"0 Tick.Next",[{"string":"x"}]]]}
+> {"answer":2,"with":{"int":"1"}}
+< {"int":"3"} 3
+=== expr-4b1e4d25
+check: rejected
+:1:6: error[syntax]: Unexpected character '&'
+=== expr-666e3fc5
+check: rejected
+:2:42: error[syntax]: Unexpected character ';'
+=== expr-6c8af6d5
+check: rejected
+:7:25: error[syntax]: Unexpected character '&'
+=== generate-3e1dec6b
+parse 65951faf521e b2020f75e173
+check: verified
+  open_record: fn({ a: Int, ..'a }) -> Int
+signatures 1c1809ac3d71
+format 80b10157174d
+artifact v4 2961 3a705d82dd44
+contract 526e3e112bc9
+bindings refused b652773794b7 refused
+=== generate-c9db50fd
+check: rejected
+:1:3: error[syntax]: Unexpected character '&'
+=== host-020d331d
+parse c54ef6f34c67 ef204e877892
+check: verified
+  main: fn() -> Int
+signatures ce6402d2c3f0
+format same
+artifact v4 3146 eb62c7b9366c
+contract 7aba12021dca
+bindings d0754ae78544 7ac8d261ecea 98f9a51414d7
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"a"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Log.Ev",[{"string":"b"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0 Log.Ev",[{"string":"c"}]]]}
+> {"answer":2,"with":"unit"}
+< {"int":"3"} 3
+=== host-29c2d5c2
+parse c9cd8bd1ffbb 12174cdaeafb
+check: verified
+  counter: counter() for Counter
+  main: fn() -> (Int, Int, Int)
+signatures 6c73103a7326
+format same
+artifact v4 3172 ea16c62d6760
+contract 9596057d8e84
+bindings 881376757528 6e4b9d3f7152 8d8661e276ff
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"1"},{"int":"2"}]} (1, 1, 2)
+=== host-37b3fd62
+parse 10437a7525de ecff69b9a0a7
+check: verified
+  publish_report: fn(String) -> Result<String?, ModelError | PublishError>
+signatures 04fcfa3c97cd
+format same
+artifact v4 3658 efbc397252cc
+contract 3bfa21545c06
+bindings 3b9986a75ada b2adbe8d38b3 44a0728127d5
+> {"begin":"publish_report","args":[{"string":"cats"}],"grant":["Model","Approval","Reports"]}
+< {"suspended":true,"waiting":[[0,"0 Model.Draft",[{"string":"cats"}]]]}
+> {"answer":0,"with":{"ok":{"string":"draft about dogs"}}}
+< {"suspended":true,"waiting":[[1,"0 Approval.Wait",[{"string":"draft about dogs"}]]]}
+=== host-3c905755
+parse bd9d2fda4beb 572ad5908a25
+check: verified
+  main: fn() -> Next
+  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
+signatures 1fed021d84ac
+format same
+artifact v4 3629 033be7e7450d
+contract f65713d7d71a
+bindings 1d6d4a110933 2c6af45ab1dd 75bbdcfabe8c
+> {"call":"main","args":[],"grant":["Wait"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"Wait","op":"Sleep"}}
+=== host-3d61cf10
+parse 9efac8084ebe 6b2966e5e541
+check: rejected
+:14:16: error[propagate-non-result]: ! expects a Result, got Int
+  main: fn() -> (?unchecked, ())
+signatures 284c3ed80666
+format same
+=== host-78fa5f11
+parse 6002fc27ba65 a3bcf3d86e7e
+check: verified
+  #opened: #opened(Int) for OpenFile
+  file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
+  main: fn() -> Result<(), FileNotFound | PermissionDenied>
+  to_file: to_file(OpenFile) for Logger
+signatures ec5849ff6d16
+format same
+artifact v4 4811 a959fa506c94
+contract e2c61de4ccb6
+bindings f5f5e9037561 6adc7cb9ec05 3d6974ab0dc9
+> {"begin":"main","args":[],"grant":["File"]}
+< {"suspended":true,"waiting":[[0,"0 File.Open",[{"string":"/tmp/telos-file-open-6225-2/dashboard.log"}]]]}
+> {"answer":0,"with":{"err":{"error":{"name":"PermissionDenied","fields":[{"string":"/tmp/telos-file-open-6225-2/dashboard.log"}]}}}}
+< {"err":{"error":{"fields":[{"string":"/tmp/telos-file-open-6225-2/dashboard.log"}],"name":"PermissionDenied"}}} Err(PermissionDenied(\"/tmp/telos-file-open-6225-2/dashboard.log\"))
+=== host-80de0f01
+parse 94a23efe0eb9 e72d8778b120
+check: verified
+  main: fn() -> ()
+signatures b07a3b3bd740
+format same
+artifact v4 3088 9ddfeeb34a9b
+contract 77ad2804a3f9
+bindings 417ccdcf31fd c4887deb067d 45a459438c1d
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"acq"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Log.Ev",[{"string":"use"}]]]}
+> {"answer":1,"with":"unit"}
+< "unit" ()
+=== host-88ef6930
+parse e75d4f45e4f5 1a2b32bba6d9
+check: verified
+  deep: fn(Int) -> Int
+  guarded: fn() -> Int
+  main: fn() -> Int
+signatures 9ccf9826df24
+format same
+artifact v4 3350 abd59b80c462
+contract fac853e147a8
+bindings d3d23f6dd9f7 5e503bfd1ab2 70fbf80d57a6
+> {"call":"main","args":[]}
+< {"int":"10"} 10
+=== host-8fec5572
+parse fb9a5a18b09d 9ed181070030
+check: verified
+  bracket: fn(fn() -> 'a, fn('a) -> 'b, fn('a) -> 'c) -> 'b
+  main: fn() -> ()
+signatures 292e86e8474f
+format same
+artifact v4 3251 6ddc39fc44a8
+contract 20d86ff550b5
+bindings 11f9d5bd885c 732b8873be9a 8137b41db510
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"acq"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Log.Ev",[{"string":"use"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0 Log.Ev",[{"string":"rel"}]]]}
+> {"answer":2,"with":"unit"}
+< "unit" ()
+=== host-a3452b31
+parse d5d2b1f0991c 29a92a55925c
+check: verified
+  bracket: fn(fn() -> 'a, fn('a) -> 'b, fn('a) -> 'c) -> 'b
+  main: fn() -> ()
+signatures 292e86e8474f
+format same
+artifact v4 3282 ea54f96a30c8
+contract 0b820426c4a4
+bindings 9c59833e9738 45bafa9eb2b7 71472c899898
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"acq"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Log.Ev",[{"string":"use"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0 Log.Ev",[{"string":"rel"}]]]}
+> {"answer":2,"with":"unit"}
+< {"suspended":true,"waiting":[[3,"0 Log.Ev",[{"string":"rel"}]]]}
+> {"answer":3,"with":"unit"}
+< "unit" ()
+=== host-a40ee7cf
+parse 592668777adb d77a04c87a29
+check: verified
+  #opened: #opened(Int) for OpenFile
+  file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
+  main: fn() -> Result<(), FileNotFound | PermissionDenied>
+  to_file: to_file(OpenFile) for Logger
+signatures ec5849ff6d16
+format same
+artifact v4 4784 761a3dbe39a3
+contract a85c79532cf9
+bindings 8bc707974f1b 35b9bc843067 bb88017ade01
+> {"begin":"main","args":[],"grant":["File"]}
+< {"suspended":true,"waiting":[[0,"0 File.Open",[{"string":"../dashboard.log"}]]]}
+> {"answer":0,"with":{"err":{"error":{"name":"PermissionDenied","fields":[{"string":"../dashboard.log"}]}}}}
+< {"err":{"error":{"fields":[{"string":"../dashboard.log"}],"name":"PermissionDenied"}}} Err(PermissionDenied(\"../dashboard.log\"))
+=== host-c33746cf
+parse 439ea1c4cc73 21a50094a50b
+check: verified
+  main: fn() -> ((), ())
+signatures 61d64bffa00d
+format same
+artifact v4 3205 c654d5764f6a
+contract eb1189ae0f54
+bindings 9ad4406079a8 fb9c959c5a0a ae91b9684ba1
+> {"call":"main","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"b"}],"effect":"Log","op":"Ev"}}
+=== host-d5f28b45
+parse 70995c8de1b5 84dbc9a21f0a
+check: verified
+  main: fn() -> Result<Never, First>
+signatures 2033f7b8c5a7
+format same
+artifact v4 3099 2a887f74d356
+contract b060bb63b320
+bindings 4be091ef127a 7914795fb42a 09475f181503
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"acq"}]]]}
+> {"answer":0,"with":"unit"}
+< {"err":{"error":{"fields":[],"name":"First"}}} Err(First)
+=== host-df056a65
+parse 74967f97b4f0 e15335f7958e
+check: verified
+  main: fn() -> ((), ())
+signatures 61d64bffa00d
+format same
+artifact v4 3205 2fcea4884b98
+contract 012a7f1ea27f
+bindings 1ae29866d8de b5fa557fb3a9 30d32f6028f4
+> {"call":"main","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Log","op":"Ev"}}
+=== host-e18ebc5d
+parse 2db0dda070eb 329c8920cd38
+check: verified
+  bracket: fn(fn() -> 'a, fn('a) -> 'b, fn('a) -> 'c) -> 'c
+  main: fn() -> ()
+signatures 6900c238cfd5
+format same
+artifact v4 3251 9f608073f1d4
+contract 5e182228ef0d
+bindings deefa96299df c5f70f3e22ec 3bd44ec868b1
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"acq"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Log.Ev",[{"string":"rel"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0 Log.Ev",[{"string":"use"}]]]}
+=== host-f167dc4e
+parse f2cc98862bb6 58d5132de033
+check: verified
+  main: fn() -> ((), Int)
+signatures 6dffafbd45a1
+format same
+artifact v4 3194 d1f8d314fef2
+contract 77b01645a86d
+bindings 3d284e50be76 c44cd2993593 623cb0cb4a8f
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"a"}]],[1,"0.1 Log.Ev",[{"string":"b"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.1 Log.Ev",[{"string":"b"}]]]}
+> {"answer":1,"with":"unit"}
+< {"tuple":["unit",{"int":"1"}]} ((), 1)
+=== inventory-273e1838
+check: rejected
+:4:12: error[syntax]: Unexpected character ';'
+=== inventory-6b8456f9
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found ','
+=== inventory-c1ed292e
+check: rejected
+:6:1: error[syntax]: Unexpected character '#'
+=== iteration-d618639f
+parse 7bc89b6d45d1 11336d5093e8
+check: verified
+  impl Iterate#84: impl Iterate#84() for Iterate
+  joined: fn(String) -> String
+signatures a3df5a96f5a3
+format 0d22a354e94f
+artifact v4 3684 8de211059f57
+contract 4782cf353bfb
+bindings a227680b6f86 02b378a97dc5 34627557a55a
+> {"begin":"joined","args":[{"string":"in"}],"grant":["Mail"]}
+< {"suspended":true,"waiting":[[0,"0 Mail.Receive",[{"string":"in"}]]]}
+> {"answer":0,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a"}]}}}
+< {"suspended":true,"waiting":[[1,"0 Mail.Receive",[{"string":"in"}]]]}
+> {"answer":1,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"b"}]}}}
+< {"suspended":true,"waiting":[[2,"0 Mail.Receive",[{"string":"in"}]]]}
+> {"answer":2,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"c"}]}}}
+< {"suspended":true,"waiting":[[3,"0 Mail.Receive",[{"string":"in"}]]]}
+> {"answer":3,"with":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"string":"a;b;c;"} \"a;b;c;\"
+=== js_positions-355d84db
+check: rejected
+:1:2: error[syntax]: Unexpected character '\'
+=== js_positions-c5c2e3c5
+check: rejected
+:2:11: error[syntax]: Unexpected character ';'
+=== json-e9eef2f9
+check: rejected
+:1:1: error[syntax]: Unexpected character '''
+=== lib-33aaaefc
+check: rejected
+:3:15: error[syntax]: Unexpected character '&'
+=== lib-51b946d6
+check: rejected
+:3:69: error[syntax]: Unexpected character ';'
+=== lib-5a7c5898
+check: rejected
+:1:35: error[syntax]: Unexpected character ';'
+=== lib-5c434749
+check: rejected
+:3:1: error[syntax]: Unexpected character '#'
+=== lib-7bbc446a
+check: rejected
+:3:1: error[syntax]: Unexpected character '#'
+=== lib-81b5d5f8
+check: rejected
+:3:1: error[syntax]: Unexpected character '#'
+=== lib-832ebcf0
+check: rejected
+:3:12: error[syntax]: Unexpected character '&'
+=== lib-b41674cb
+check: rejected
+:3:1: error[syntax]: Unexpected character '#'
+=== lib-b7d1bc78
+check: rejected
+:2:13: error[syntax]: Expected : but found '}'
+=== lib-e037721f
+check: rejected
+:3:15: error[syntax]: Unexpected character '&'
+=== library-61a3b89b
+check: rejected
+:1:13: error[syntax]: Unexpected character '#'
+=== library-a9e3eddd
+check: rejected
+:1:13: error[syntax]: Unexpected character '#'
+=== mod-7af6137d
+check: rejected
+:2:18: error[syntax]: Unexpected character ';'
+=== mod-d32297ca
+check: rejected
+:3:22: error[syntax]: Unexpected character ';'
+=== model-da20e793
+check: rejected
+:3:43: error[syntax]: Unexpected character '&'
+=== pattern-43379ed8
+check: rejected
+:4:5: error[syntax]: Unexpected character '#'
+=== protocol-af9d8d39
+check: rejected
+:5:1: error[syntax]: Unexpected character '#'
+=== protocol-f30670fd
+parse beb853ecc7be 8f31fb8064bc
+check: rejected
+:1:13: error[unknown-name]: Unknown name old
+  main: fn() -> Never
+signatures 57cba95cfde2
+format f7c2912f0f7e
+=== release-56642059
+parse 1e95d5012b42 1b92dec53451
+check: verified
+  release: fn(String) -> Result<String, Denied | Expired | UnsafeArtifact>
+  review: fn(String) -> Result<(), Denied | Expired>
+  scan: fn(String) -> Result<(), UnsafeArtifact>
+signatures a01d68c52200
+format same
+artifact v4 4716 d3af15e6ec71
+contract 7b957c6f0fc0
+bindings 84f2a9f48852 56389eb2a6fb 41cc9924860f
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"stop":1}
+< {"cancelled":true,"withdrawn":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":2,"with":"unit"}
+< {"err":{"error":{"fields":[],"name":"Expired"}}} {"withdrawn":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]]} Err(Expired)
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":0,"with":{"bool":false}}
+< {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} {"withdrawn":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]} Err(UnsafeArtifact)
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":1,"with":{"string":"deny"}}
+< {"err":{"error":{"fields":[],"name":"Denied"}}} {"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]],[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]]} Err(Denied)
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":1,"with":{"string":"approve"}}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]],"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":0,"with":{"bool":true}}
+< {"suspended":true,"waiting":[[3,"0 Registry.Publish",[{"string":"web@abc"}]]]}
+> {"answer":3,"with":{"string":"receipt-review/0/0"}}
+< {"ok":{"string":"receipt-review/0/0"}} Ok(\"receipt-review/0/0\")
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":0,"with":{"bool":true}}
+< {"suspended":true,"waiting":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":1,"with":{"string":"approve"}}
+< {"suspended":true,"waiting":[[3,"0 Registry.Publish",[{"string":"web@abc"}]]],"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":3,"with":{"string":"receipt-publish/0/0"}}
+< {"ok":{"string":"receipt-publish/0/0"}} Ok(\"receipt-publish/0/0\")
+=== run-0c9bba4c
+parse c3af10d937be
+check: verified
+  account: fn(String) -> ledger.Account
+  charge: fn(Int) -> Result<Int, ledger.Overdrawn>
+  lines: fn(List<Line<String>>) -> Int
+  ledger.open: fn(String) -> ledger.Account
+  peek: fn('a) -> 'b?
+  restock: fn(String, Int) -> Result<Int, Missing>
+  twice: fn(fn(Int) -> Int, Int) -> Int
+signatures 2fda649eda9b
+format same
+artifact v4 4930 6dcb7de503e3
+contract 9312eee97541
+bindings d63f65cae683 d1cc7109486d 448efde91c80
+> {"call":"account","args":[{"string":"ab"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"ab"},{"int":"0"}],"tag":"Account"}} Account(\"ab\", 0)
+> {"call":"account","args":[{"string":""}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":""},{"int":"0"}],"tag":"Account"}} Account(\"\", 0)
+> {"call":"account","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"a é\n"},{"int":"0"}],"tag":"Account"}} Account(\"a é\\n\", 0)
+> {"call":"charge","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"charge","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"charge","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"lines","args":[{"list":[]}]}
+< {"int":"0"} 0
+> {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"},{"int":"1"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get"}}
+> {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"},{"int":"1"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"restock","args":[{"string":""},{"int":"1"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"},{"int":"1"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get"}}
+> {"call":"restock","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"},{"int":"1"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
+=== run-271c8334
+parse 762394bcf8c4
+check: verified
+  account: fn(String) -> ledger.Account
+  charge_now: fn(Int) -> Result<Int, ledger.Overdrawn>
+  lines: fn(List<Line<String>>) -> Int
+  ledger.open: fn(String) -> ledger.Account
+  peek: fn('a) -> 'b?
+  restock: fn(String, Int) -> Result<Int, Missing>
+  twice: fn(fn(Int) -> Int, Int) -> Int
+signatures 0f86ab6e16d7
+format same
+artifact v4 4905 b756b03fb6ac
+contract 9dc10a15f929
+bindings 59527327b2f8 835f1eb92830 b242da51078f
+> {"call":"account","args":[{"string":"ab"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"ab"},{"int":"0"}],"tag":"Account"}} Account(\"ab\", 0)
+> {"call":"account","args":[{"string":""}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":""},{"int":"0"}],"tag":"Account"}} Account(\"\", 0)
+> {"call":"account","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"a é\n"},{"int":"0"}],"tag":"Account"}} Account(\"a é\\n\", 0)
+> {"call":"charge_now","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"charge_now","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"charge_now","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"lines","args":[{"list":[]}]}
+< {"int":"0"} 0
+> {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get"}}
+> {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"restock","args":[{"string":""},{"int":"1"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get"}}
+> {"call":"restock","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
+=== run-5646f671
+check: rejected
+:1:3: error[syntax]: Unexpected character ';'
+=== run-615db429
+parse 12905273c638
+check: rejected
+:3:8: error[unresolved-module]: cannot resolve module ledger: no file telos-other/ledger.telos
+format same
+=== run-6b9b8144
+parse dc90c77bbc18
+check: verified
+  account: fn(String) -> ledger.Account
+  charge: fn(Int) -> Result<Int, ledger.Overdrawn>
+  lines: fn(List<Line<String>>) -> Int
+  ledger.open: fn(String) -> ledger.Account
+  peek: fn('a) -> 'b?
+  restock: fn(String, Int) -> Result<Int, Missing>
+  twice: fn(fn(Int) -> Int, Int) -> Int
+signatures 585b48baeaeb
+format same
+artifact v4 4900 dd6088763d4d
+contract 993150ea4643
+bindings 0cbd2bbf1ebc 1328f6b55485 5a032c07508f
+> {"call":"account","args":[{"string":"ab"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"ab"},{"int":"0"}],"tag":"Account"}} Account(\"ab\", 0)
+> {"call":"account","args":[{"string":""}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":""},{"int":"0"}],"tag":"Account"}} Account(\"\", 0)
+> {"call":"account","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"a é\n"},{"int":"0"}],"tag":"Account"}} Account(\"a é\\n\", 0)
+> {"call":"charge","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"charge","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"charge","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"lines","args":[{"list":[]}]}
+< {"int":"0"} 0
+> {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restocking"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get"}}
+> {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restocking"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"restock","args":[{"string":""},{"int":"1"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restocking"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get"}}
+> {"call":"restock","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Store","Log"]}
+< {"suspended":{"args":[{"string":"restocking"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
+=== run-77416e78
+check: rejected
+:4:13: error[syntax]: Unexpected character '&'
+=== run-927d6193
+check: rejected
+:1:12: error[syntax]: Expected = but found 'changed'
+=== run-9b451387
+parse 12905273c638
+check: verified
+  account: fn(String) -> ledger.Account
+  charge: fn(Int) -> Result<Int, ledger.Overdrawn>
+  lines: fn(List<Line<String>>) -> Int
+  ledger.open: fn(String) -> ledger.Account
+  peek: fn('a) -> 'b?
+  restock: fn(String, Int) -> Result<Int, Missing>
+  twice: fn(fn(Int) -> Int, Int) -> Int
+signatures 585b48baeaeb
+format same
+artifact v4 4897 b067cccbcc57
+contract 993150ea4643
+bindings 0cbd2bbf1ebc 1328f6b55485 5a032c07508f
+> {"begin":"restock","args":[{"string":"b"},{"int":"1"}],"grant":["Store","Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Info",[{"string":"restock"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Store.Get",[{"string":"b"}]]]}
+> {"answer":1,"with":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"err":{"error":{"fields":[{"string":"b"}],"name":"Missing"}}} Err(Missing(\"b\"))
+> {"begin":"restock","args":[{"string":"a"},{"int":"2"}],"grant":["Store","Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Info",[{"string":"restock"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Store.Get",[{"string":"a"}]]]}
+> {"answer":1,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":true,"waiting":[[2,"0 Store.Put",[{"string":"a"},{"int":"3"}]]]}
+> {"stop":2}
+< {"cancelled":true}
+> {"begin":"restock","args":[{"string":"a"},{"int":"2"}],"grant":["Store","Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Info",[{"string":"restock"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Store.Get",[{"string":"a"}]]]}
+> {"answer":1,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":true,"waiting":[[2,"0 Store.Put",[{"string":"a"},{"int":"3"}]]]}
+> {"answer":2,"with":"unit"}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"charge","args":[{"int":"5"}]}
+< {"ok":{"int":"5"}} Ok(5)
+> {"call":"charge","args":[{"int":"200"}]}
+< {"err":{"error":{"fields":[{"int":"200"}],"name":"Overdrawn@ledger"}}} Err(Overdrawn(200))
+> {"call":"lines","args":[{"list":[{"variant":{"family":"Line","tag":"Line","fields":[{"string":"a"},{"int":"2"},{"string":"gift"}]}},{"variant":{"family":"Line","tag":"Void","fields":[]}}]}]}
+< {"int":"2"} 2
+> {"call":"account","args":[{"string":"ada"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"ada"},{"int":"0"}],"tag":"Account"}} Account(\"ada\", 0)
+> {"begin":"peek","args":[{"string":"a"}],"grant":["Reader"]}
+< {"suspended":true,"waiting":[[0,"0 Reader.Get",[{"string":"a"}]]]}
+> {"answer":0,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+=== run-a561ee90
+parse 3e87883ba367 f2a06d0c8967
+check: verified
+  halt: fn() -> Int
+  origin: fn() -> { x: Int, y: Int }
+  session: fn(String) -> Result<Int, Refused>
+  sum: fn(Tree) -> Int
+  swap: fn(Pair<Int, String>) -> Pair<String, Int>
+signatures 52f7681430b2
+format same
+artifact v4 4297 60ea4de505ce
+contract 8d7bdc039bbc
+bindings 8cfca2329884 b01d085c53b6 74f822319b52
+> {"begin":"session","args":[{"string":"n?"}],"grant":["Journal","Ask"]}
+< {"suspended":true,"waiting":[[0,"0 Journal.Note",[{"string":"open"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Ask.Question",[{"string":"n?"}]]]}
+> {"stop":1}
+< {"suspended":true,"waiting":[[2,"0 Journal.Note",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"session","args":[{"string":"n?"}],"grant":["Journal","Ask"]}
+< {"suspended":true,"waiting":[[0,"0 Journal.Note",[{"string":"open"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Ask.Question",[{"string":"n?"}]]]}
+> {"answer":1,"with":{"int":"21"}}
+< {"suspended":true,"waiting":[[2,"0 Journal.Note",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"ok":{"int":"42"}} Ok(42)
+> {"begin":"session","args":[{"string":"n?"}],"grant":["Journal","Ask"]}
+< {"suspended":true,"waiting":[[0,"0 Journal.Note",[{"string":"open"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Ask.Question",[{"string":"n?"}]]]}
+> {"answer":1,"with":{"int":"-1"}}
+< {"suspended":true,"waiting":[[2,"0 Journal.Note",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"err":{"error":{"fields":[{"string":"negative"}],"name":"Refused"}}} Err(Refused(\"negative\"))
+> {"begin":"halt","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0 Ask.Stop",[]]]}
+> {"stop":0}
+< {"cancelled":true}
+> {"call":"sum","args":[{"variant":{"family":"Tree","tag":"Node","fields":[{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"1"}]}},{"variant":{"family":"Tree","tag":"Node","fields":[{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"2"}]}},{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"3"}]}}]}}]}}]}
+< {"int":"6"} 6
+> {"call":"swap","args":[{"variant":{"family":"Pair","tag":"Pair","fields":[{"int":"1"},{"string":"one"}]}}]}
+< {"variant":{"family":"Pair","fields":[{"string":"one"},{"int":"1"}],"tag":"Pair"}} Pair(\"one\", 1)
+> {"call":"origin","args":[]}
+< {"opaque":"{ x: 0, y: 0 }"} { x: 0, y: 0 }
+=== run-c9df5b01
+check: rejected
+:1:17: error[syntax]: Expected = but found 'changed'
+=== session-56816cc3
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found ','
+=== source-2ad1dcfe
+check: rejected
+:1:2: error[syntax]: Unexpected character ';'
+=== source_map-8cac587a
+parse 1ae912a4c80e 990be1fc9ca1
+check: rejected
+:1:14: error[unknown-name]: Unknown name y
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 6f5b754d507d
+=== src-02fedf4b
+parse 53e88821e8fe 5226f58a044f
+check: verified
+  main: fn() -> ()
+signatures b07a3b3bd740
+format same
+artifact v4 2934 283bb4535f7d
+contract 780fb4964923
+bindings 683a0892e60c 4bc2c52607c5 730aa431cb8e
+> {"call":"main","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Log","op":"Ev"}}
+=== src-0ae9bd62
+parse 4780a7724df9 a47c01379b69
+check: verified
+  local: fn(Int) -> Int
+  main: fn() -> Int
+  roll: fn() -> Int
+signatures ea39e0d7282f
+format 74b8d85e5046
+artifact v4 2987 929471a1793f
+contract da76acb2e0ab
+bindings 32baf0beb1e3 c751c2f038ab 4ebf80639724
+> {"call":"local","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"local","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"local","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"main","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"main","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"roll","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"roll","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== src-0cb62b90
+parse 40edda88ddf3 d0dc91bfbd1a
+check: rejected
+:2:3: error[unknown-name]: Unknown name x
+:4:10: error[unknown-name]: Unknown name y
+  f: fn() -> Never
+  main: fn() -> Never
+signatures 299c63b387e3
+format 271bc2d5ef92
+=== src-0efa0158
+parse e4adb1b0d0f0 df74331def8e
+check: verified
+:2:1: warning[non-exhaustive]: impl x does not handle Ask.Get(_); literal patterns leave values to fail at dispatch
+  x: x() for Ask
+signatures cb9c76ac8762
+format 37559381ea1a
+artifact v4 2925 1e51244a85e5
+contract 86ba69e91c44
+=== src-11b2787a
+parse a24e48baf4be
+check: verified
+  int.abs: fn(Int) -> Int
+  int.clamp: fn(Int, Int, Int) -> Int
+  int.div_floor: fn(Int, Int) -> Int
+  int.gcd: fn(Int, Int) -> Int
+  int.is_even: fn(Int) -> Bool
+  int.is_odd: fn(Int) -> Bool
+  int.lcm: fn(Int, Int) -> Int
+  main: fn() -> Int
+  int.max: fn(Int, Int) -> Int
+  int.min: fn(Int, Int) -> Int
+  int.mod_floor: fn(Int, Int) -> Int
+  int.pow: fn(Int, Int) -> Result<Int, int.NegativeExponent>
+  int.sign: fn(Int) -> Int
+signatures 97b10799e5a9
+format c953c21bc833
+artifact v4 5735 e7e3b4e4697e
+contract 2235ccaaad93
+bindings 5e88e4b0c8c7 53fcb6db88b9 3003e32d1073
+> {"call":"main","args":[]}
+< {"int":"2"} 2
+=== src-1a513e9a
+parse 54a94bb49eb5
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module math: no file telos-other/math.telos
+format 418d7bfe2cfe
+=== src-1bbbcd8e
+parse f50eb0b7d02a
+check: verified
+  local.counting_from: local.counting_from(Int) for counters.Counter
+  main: fn() -> (Int, Int)
+  counters.pair: fn() -> (Int, Int)
+signatures 9ad575cececa
+format same
+artifact v4 3367 e407bb709ef0
+contract 46e28c0e6d93
+bindings e4b47237e9fd ce827be949db 868084e15418
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"10"},{"int":"11"}]} (10, 11)
+=== src-1bf8bc74
+parse c051570c49fc 2d469688eb8a
+check: incomplete
+:3:21: incomplete[unchecked]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
+  f: fn(A) -> Int
+  g: fn(A) -> Int
+signatures 91f048c8df1f
+format 18ba940cfc91
+=== src-28da35ed
+parse 8d077b5fa48e
+check: verified
+  spans.bucket: fn(Int) -> String
+  buckets: fn() -> (String, String, String, String)
+  spans.length: fn(spans.Slice) -> Int
+  local_match: fn(Int) -> Int
+  spans.slice: fn(Int, Int) -> spans.Slice
+  slices: fn() -> (Int, Int)
+  sums: fn() -> (Int, Int, Int)
+  spans.total: fn(Range) -> Int
+  values: fn() -> (Range, Range, Bool, Bool)
+  widened: fn() -> Range
+  widening: widening() for spans.Pick
+  spans.window: fn(Int, Int) -> Range
+signatures 180928fa5981
+format same
+artifact v4 5400 93b823a3160b
+contract 290dc568954c
+bindings 89d63a7fd3d0 82d783524edb c1d6d9f0e6d1
+> {"call":"sums","args":[]}
+< {"tuple":[{"int":"10"},{"int":"0"},{"int":"0"}]} (10, 0, 0)
+> {"call":"values","args":[]}
+< {"tuple":[{"range":{"first":"1","last":"3"}},{"range":{"first":"4","last":"4"}},{"bool":true},{"bool":false}]} (1..3, 4..4, true, false)
+> {"call":"buckets","args":[]}
+< {"tuple":[{"string":"negative"},{"string":"zero"},{"string":"small"},{"string":"large"}]} (\"negative\", \"zero\", \"small\", \"large\")
+> {"call":"local_match","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"local_match","args":[{"int":"5"}]}
+< {"int":"2"} 2
+> {"call":"local_match","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"slices","args":[]}
+< {"tuple":[{"int":"7"},{"int":"0"}]} (7, 0)
+> {"call":"widened","args":[]}
+< {"range":{"first":"-2","last":"5"}} -2..5
+=== src-316038b6
+parse 111f2eb26669 499c3e9ee073
+check: verified
+  f: fn() -> Int
+signatures 5b380226a702
+format edf6934efa50
+artifact v4 2906 bf16e4ee2ba9
+contract f601926550d0
+bindings b02ba33fb486 31eb55f93fe3 e3a32eaefb5c
+> {"call":"f","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"f","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== src-34a0d4b7
+parse 5152df4c7230 77e1bfd78daa
+check: verified
+  main: fn() -> Int
+signatures ce6402d2c3f0
+format same
+artifact v4 3023 03f73dc2f5b2
+contract 6ea830147372
+bindings 82806030549d bfcdb2252242 e569528a316d
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":2,"with":"unit"}
+< {"suspended":true,"waiting":[[3,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":3,"with":"unit"}
+< {"suspended":true,"waiting":[[4,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":4,"with":"unit"}
+< {"suspended":true,"waiting":[[5,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":5,"with":"unit"}
+< {"suspended":true,"waiting":[[6,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":6,"with":"unit"}
+< {"suspended":true,"waiting":[[7,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":7,"with":"unit"}
+< {"suspended":true,"waiting":[[8,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":8,"with":"unit"}
+< {"suspended":true,"waiting":[[9,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":9,"with":"unit"}
+< {"suspended":true,"waiting":[[10,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":10,"with":"unit"}
+< {"suspended":true,"waiting":[[11,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":11,"with":"unit"}
+< {"suspended":true,"waiting":[[12,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":12,"with":"unit"}
+< {"suspended":true,"waiting":[[13,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":13,"with":"unit"}
+< {"suspended":true,"waiting":[[14,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":14,"with":"unit"}
+< {"suspended":true,"waiting":[[15,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":15,"with":"unit"}
+< {"suspended":true,"waiting":[[16,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":16,"with":"unit"}
+< {"suspended":true,"waiting":[[17,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":17,"with":"unit"}
+< {"suspended":true,"waiting":[[18,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":18,"with":"unit"}
+< {"suspended":true,"waiting":[[19,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":19,"with":"unit"}
+< {"suspended":true,"waiting":[[20,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":20,"with":"unit"}
+< {"suspended":true,"waiting":[[21,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":21,"with":"unit"}
+< {"suspended":true,"waiting":[[22,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":22,"with":"unit"}
+< {"suspended":true,"waiting":[[23,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":23,"with":"unit"}
+< {"suspended":true,"waiting":[[24,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":24,"with":"unit"}
+< {"suspended":true,"waiting":[[25,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":25,"with":"unit"}
+< {"suspended":true,"waiting":[[26,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":26,"with":"unit"}
+< {"suspended":true,"waiting":[[27,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":27,"with":"unit"}
+< {"suspended":true,"waiting":[[28,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":28,"with":"unit"}
+< {"suspended":true,"waiting":[[29,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":29,"with":"unit"}
+< {"suspended":true,"waiting":[[30,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":30,"with":"unit"}
+< {"suspended":true,"waiting":[[31,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":31,"with":"unit"}
+< {"suspended":true,"waiting":[[32,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":32,"with":"unit"}
+< {"suspended":true,"waiting":[[33,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":33,"with":"unit"}
+< {"suspended":true,"waiting":[[34,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":34,"with":"unit"}
+< {"suspended":true,"waiting":[[35,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":35,"with":"unit"}
+< {"suspended":true,"waiting":[[36,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":36,"with":"unit"}
+< {"suspended":true,"waiting":[[37,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":37,"with":"unit"}
+< {"suspended":true,"waiting":[[38,"0 Log.Ev",[{"string":"x"}]]]}
+> {"answer":38,"with":"unit"}
+< {"suspended":true,"waiting":[[39,"0 Log.Ev",[{"string":"x"}]]]}
+=== src-46958414
+parse bbe145ed069f a8bc04b74605
+check: verified
+  #opened: #opened(Int) for OpenFile
+  file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
+  main: fn() -> Result<(), FileNotFound | PermissionDenied>
+  to_file: to_file(OpenFile) for Logger
+signatures ec5849ff6d16
+format same
+artifact v4 4811 72cffff4e681
+contract 228ace09eb93
+bindings 399c9507956c 3678897b5759 74130db0b544
+> {"begin":"main","args":[],"grant":["File"]}
+< {"suspended":true,"waiting":[[0,"0 File.Open",[{"string":"/tmp/telos-file-open-6176-2/dashboard.log"}]]]}
+> {"answer":0,"with":{"err":{"error":{"name":"PermissionDenied","fields":[{"string":"/tmp/telos-file-open-6176-2/dashboard.log"}]}}}}
+< {"err":{"error":{"fields":[{"string":"/tmp/telos-file-open-6176-2/dashboard.log"}],"name":"PermissionDenied"}}} Err(PermissionDenied(\"/tmp/telos-file-open-6176-2/dashboard.log\"))
+=== src-64916f14
+parse 534815c85344
+check: verified
+  both: fn() -> (Int, Int)
+  hundred: hundred() for other.Counter
+  main: fn() -> (Int, Int)
+  counters.one: counters.one() for counters.Counter
+signatures 4a787b6e96dc
+format same
+artifact v4 3489 beb6626a0740
+contract bb9ccdff237f
+bindings c2badae1e891 39af0498a2b7 aeb9720beb91
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"100"}]} (1, 100)
+=== src-66322737
+parse f75efe433cf1 8e37eab5a05f
+check: verified
+  main: fn() -> Int
+signatures 055ddd335e68
+format 4b8356001923
+artifact v4 2821 239701da8e0c
+contract 970d675facfd
+bindings 1ec512db5824 35f507a847c6 20d367ba6ab0
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== src-71338990
+parse d7afb17640d2 69a6a032f53c
+check: rejected
+:2:13: error[type-mismatch]: + operand: expected Int, found String
+:2:20: error[unknown-name]: Unknown name missing
+  main: fn() -> Int
+signatures 055ddd335e68
+format 6a3f748d1c42
+=== src-77cf7c96
+check: rejected
+:1:12: error[syntax]: Unterminated block
+=== src-89b4e615
+parse e04f9ba0b10f
+check: verified
+  main: fn() -> (Int, Int, Int, Int)
+  ones: ones() for counters.Counter
+signatures 911ea14bcc3d
+format same
+artifact v4 3183 bc404c5bf723
+contract c900d72b634a
+bindings 713e8a688da0 a423cd6294ab 6e8ae8601c1c
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"}]} (1, 2, 3, 4)
+=== src-9275075b
+parse aabd5d06a089 0260a0ae739b
+check: verified
+  f: fn() -> Int
+signatures c38c06323ed6
+format eb2ddbe66815
+artifact v4 2836 de42f53c7d96
+contract 84e30504b334
+bindings cb0228cd2b9a 7f5867e358a7 ea2aa603b076
+> {"call":"f","args":[]}
+< {"int":"1"} 1
+=== src-9beffe0e
+parse 33f124cb94ad
+check: verified
+  switches.cell: switches.cell() for switches.Store
+  switches.described: fn() -> Int
+  switches.doubled: fn() -> Int
+  switches.doubling: switches.doubling(switches.Store) for switches.Store
+  flipped: fn() -> (Bool, Bool)
+  main: fn() -> ((Bool, Bool), Int, Int)
+  switches.stored: fn(Effect<switches.Store, 'a>) -> Int
+  switches.toggle: switches.toggle() for switches.Toggle
+signatures 6adb5821c0b4
+format same
+artifact v4 4655 52c62db0c48a
+contract 3787c4298fdf
+bindings 282631d0f0f8 013a9526ebe4 866f33de0858
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"bool":false},{"bool":true}]},{"int":"4"},{"int":"42"}]} ((false, true), 4, 42)
+=== src-b0d481fc
+check: rejected
+:2:1: error[syntax]: Unexpected '}'
+=== src-b261d841
+parse 5f0a25fe18b2
+check: verified
+  main: fn() -> (String, Bool)
+  ids.make: fn(String) -> ids.UserId
+  ids.name: fn(ids.UserId) -> String
+  ids.same: fn(ids.UserId, ids.UserId) -> Bool
+signatures 0dea370aea68
+format same
+artifact v4 3437 03f3a74509b3
+contract 107945e3e6c2
+bindings d00a8758fb6e e835e8a6c497 e25c8551d241
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"ada"},{"bool":true}]} (\"ada\", true)
+=== src-c8179d28
+parse 54a94bb49eb5
+check: rejected
+:2:22: error[type-mismatch]: Argument 1 of math.add: expected String, found Int
+  math.add: fn(String) -> String
+  main: fn() -> String
+signatures e648c3215610
+format 418d7bfe2cfe
+=== src-cba8331f
+parse cd3b801fea72 e5d394c887ca
+check: verified
+  f: fn() -> Int
+signatures b97b0d20c415
+format d4c9dfe1c623
+artifact v4 2921 433c14ad4ad4
+contract 64d4e10f6fb7
+bindings aa677c67dfa8 16ec4794e098 20d08e726553
+> {"call":"f","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"f","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== src-cd9dcf47
+parse 59fdf497a31c 9be0b24fa391
+check: verified
+  #opened: #opened(Int) for OpenFile
+  file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
+  main: fn() -> Result<(), FileNotFound | PermissionDenied>
+  to_file: to_file(OpenFile) for Logger
+signatures ec5849ff6d16
+format same
+artifact v4 4811 b030da3c92f2
+contract 86d43a4cae33
+bindings 682a13f5fde4 40bc79c3d924 9ebc0f8e4467
+> {"begin":"main","args":[],"grant":["File"]}
+< {"suspended":true,"waiting":[[0,"0 File.Open",[{"string":"/tmp/telos-file-open-6191-2/dashboard.log"}]]]}
+> {"answer":0,"with":{"err":{"error":{"name":"PermissionDenied","fields":[{"string":"/tmp/telos-file-open-6191-2/dashboard.log"}]}}}}
+< {"err":{"error":{"fields":[{"string":"/tmp/telos-file-open-6191-2/dashboard.log"}],"name":"PermissionDenied"}}} Err(PermissionDenied(\"/tmp/telos-file-open-6191-2/dashboard.log\"))
+=== src-d2f14ffb
+parse 8148f533ae0a 00273b9b2aac
+check: verified
+  main: fn() -> Int
+signatures 055ddd335e68
+format 1f671729f605
+artifact v4 2822 c4c1b317dff6
+contract 8d1d5d028195
+bindings 019b9ff54da5 d9759204b8ec 69a68c4de4d5
+> {"call":"main","args":[]}
+< {"int":"42"} 42
+=== src-d810c47f
+parse 2acadd75018c 03fce7755187
+check: verified
+  add: fn(Int) -> Int
+signatures b9ada2b6ea3b
+format 5236a1c3e937
+artifact v4 2849 2e842e9a744c
+contract 317e414e51c6
+bindings 16fc8da0201f 8c417f5aca8e 48aa512993bc
+> {"call":"add","args":[{"int":"3"}]}
+< {"int":"4"} 4
+> {"call":"add","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"add","args":[{"int":"1"}]}
+< {"int":"2"} 2
+=== src-dfc44d54
+parse 54a94bb49eb5
+check: verified
+  math.add: fn(Int) -> Int
+  main: fn() -> Int
+signatures 35d48cb42eb2
+format 418d7bfe2cfe
+artifact v4 2918 50735acb981f
+contract c01db184bc97
+bindings 55c6e1cf6137 966db2495c7f d1cd174f4db8
+> {"call":"main","args":[]}
+< {"int":"2"} 2
+=== src-e29873d0
+parse fe83420ee66b f090bebf6e01
+check: verified
+  a: fn() -> Int
+  b: fn() -> Int
+signatures 530526124ea3
+format fd9293cc1e45
+artifact v4 2843 c694488b3449
+contract 62249f95328e
+bindings bbb6a21603dc da6800fe816c 4a7cef2f3788
+> {"call":"a","args":[]}
+< {"int":"1"} 1
+> {"call":"b","args":[]}
+< {"int":"2"} 2
+=== src-f2f60ac7
+parse 8e1e5323266d e1f5ba61b0cb
+check: rejected
+:3:1: error[requirements]: f requires Counter outside its declared requirements
+  f: fn() -> Int
+signatures 2e118081257a
+format 042ff2b7cfed
+=== src-f481869f
+check: rejected
+:2:8: error[syntax]: Expected a new line but found ')'
+=== src-f67d13b9
+parse 6231abbc054f b27ef07111ba
+check: verified
+  add: fn(String) -> String
+signatures 493fcff21398
+format aef638b7615b
+artifact v4 2840 8ce483da82f1
+contract 07d11d3c3c0b
+bindings d749a25f3441 811822c8b76f f0d1a0a3d941
+> {"call":"add","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"add","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"add","args":[{"string":"a é\n"}]}
+< {"string":"a é\n"} \"a é\\n\"
+=== tasks-0eed25ce
+parse d10e2f68474e ea8762047a61
+check: verified
+  main: fn() -> Int
+  store: store() for Store
+signatures c11be0c981a2
+format 29b28f2e4b7a
+artifact v4 3577 b1698a701626
+contract 1503ec2d18e3
+bindings ef3a25c7ed8b cd27166255db 7e09275499ad
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"put"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Log.Ev",[{"string":"put"}]]]}
+> {"answer":1,"with":"unit"}
+< {"int":"12"} 12
+=== tasks-403cfbb2
+parse 2471aa9d084a 1be11dafa59c
+check: verified
+  main: fn() -> Result<Never, Boom>
+signatures 791f6da07bbb
+format 54955db8f3a9
+artifact v4 3366 7b2c302c8513
+contract 2c2ba8cf6ec3
+bindings 5d89346d62e6 f168f764543f 2ed68dfd05a4
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"acq"}]],[1,"0.1 Log.Ev",[{"string":"a"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.1 Log.Ev",[{"string":"a"}]],[2,"0.0 Log.Ev",[{"string":"use"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[3,"0.0 Log.Ev",[{"string":"rel"}]]],"withdrawn":[[2,"0.0 Log.Ev",[{"string":"use"}]]]}
+> {"answer":3,"with":"unit"}
+< {"err":{"error":{"fields":[],"name":"Boom"}}} {"causes":[{"error":{"fields":[],"name":"Boom"}}]} Err(Boom)
+=== tasks-9413248d
+parse cc4509095813 41d9300ac092
+check: verified
+  main: fn() -> Int
+signatures 6034d79cefd3
+format e90aefdca04b
+artifact v4 3424 ec2aebb1b671
+contract 88b038d0e6a8
+bindings ff224e088976 70dcf70c972f e5464c8100d8
+> {"begin":"main","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[1,"0.1 Ask.Get",[{"string":"b"}]],[2,"0.1.0 Ask.Get",[{"string":"c"}]]]}
+> {"answer":0,"with":{"int":"1"}}
+< {"suspended":true,"waiting":[[1,"0.1 Ask.Get",[{"string":"b"}]],[2,"0.1.0 Ask.Get",[{"string":"c"}]],[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":1,"with":{"int":"3"}}
+< {"suspended":true,"waiting":[[2,"0.1.0 Ask.Get",[{"string":"c"}]],[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":2,"with":{"int":"4"}}
+< {"suspended":true,"waiting":[[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":3,"with":{"int":"2"}}
+< {"int":"15"} 15
+> {"begin":"main","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[1,"0.1 Ask.Get",[{"string":"b"}]],[2,"0.1.0 Ask.Get",[{"string":"c"}]]]}
+> {"answer":2,"with":{"int":"4"}}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[1,"0.1 Ask.Get",[{"string":"b"}]]]}
+> {"answer":1,"with":{"int":"3"}}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]]]}
+> {"answer":0,"with":{"int":"1"}}
+< {"suspended":true,"waiting":[[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":3,"with":{"int":"2"}}
+< {"int":"15"} 15
+> {"begin":"main","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[1,"0.1 Ask.Get",[{"string":"b"}]],[2,"0.1.0 Ask.Get",[{"string":"c"}]]]}
+> {"answer":1,"with":{"int":"3"}}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[2,"0.1.0 Ask.Get",[{"string":"c"}]]]}
+> {"answer":2,"with":{"int":"4"}}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]]]}
+> {"answer":0,"with":{"int":"1"}}
+< {"suspended":true,"waiting":[[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":3,"with":{"int":"2"}}
+< {"int":"15"} 15
+> {"begin":"main","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[1,"0.1 Ask.Get",[{"string":"b"}]],[2,"0.1.0 Ask.Get",[{"string":"c"}]]]}
+> {"answer":2,"with":{"int":"4"}}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[1,"0.1 Ask.Get",[{"string":"b"}]]]}
+> {"answer":0,"with":{"int":"1"}}
+< {"suspended":true,"waiting":[[1,"0.1 Ask.Get",[{"string":"b"}]],[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":1,"with":{"int":"3"}}
+< {"suspended":true,"waiting":[[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":3,"with":{"int":"2"}}
+< {"int":"15"} 15
+> {"begin":"main","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[1,"0.1 Ask.Get",[{"string":"b"}]],[2,"0.1.0 Ask.Get",[{"string":"c"}]]]}
+> {"answer":1,"with":{"int":"3"}}
+< {"suspended":true,"waiting":[[0,"0.0 Ask.Get",[{"string":"a1"}]],[2,"0.1.0 Ask.Get",[{"string":"c"}]]]}
+> {"answer":0,"with":{"int":"1"}}
+< {"suspended":true,"waiting":[[2,"0.1.0 Ask.Get",[{"string":"c"}]],[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":2,"with":{"int":"4"}}
+< {"suspended":true,"waiting":[[3,"0.0 Ask.Get",[{"string":"a2"}]]]}
+> {"answer":3,"with":{"int":"2"}}
+< {"int":"15"} 15
+=== tasks-9ea177a0
+parse f8b2b0fae969 28aaf89ee286
+check: verified
+  main: fn() -> ((), Int)
+signatures 2c388aee1fb5
+format 189d369ba2d4
+artifact v4 3230 381ad995bb3b
+contract 5041be9db2b5
+bindings ed2afb1da7d6 f3da9683c876 b56b0fc96f8e
+> {"begin":"main","args":[],"grant":["Log","Secret"]}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"a"}]],[1,"0.1 Secret.Read",[]]]}
+> {"answer":1,"with":{"int":"7"}}
+< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"a"}]]]}
+> {"answer":0,"with":"unit"}
+< {"tuple":["unit",{"int":"7"}]} ((), 7)
+=== tasks-c9f9c02c
+parse 036ac8189489 20476d67c38f
+check: verified
+  main: fn() -> ((), ())
+signatures 61d64bffa00d
+format same
+artifact v4 3205 159be3429115
+contract 0c2770c6f2f1
+bindings 3b1adf39ad3c e884f9555d4b f199c85ff40c
+> {"call":"main","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"b"}],"effect":"Log","op":"Ev"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Log","op":"Ev"}}
+> {"resume":"unit"}
+< {"tuple":["unit","unit"]} ((), ())
+> {"call":"main","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"b"}],"effect":"Log","op":"Ev"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== tests-03a4d463
+check: rejected
+:1:2: error[syntax]: Unexpected character ';'
+=== token-786cf65e
+check: rejected
+:1:3: error[syntax]: Unexpected character ';'
+=== typed_recovery-5ec8d41e
+parse b703e83ec08f d6841ea3d057
+check: verified
+  charge: fn(String, Int) -> Result<String, PaymentFailed>
+  place: fn(String, { qty: Int, sku: String }) -> Result<{ approver: String?, order: String, receipt: String?, status: Quote }, OutOfStock | PaymentFailed>
+signatures 768525f6ea29
+format same
+artifact v4 4902 00ddf4edcc53
+contract 4db4083b3df3
+bindings 6d529646cc74 4fda800236c4 27b63dd78625
+> {"call":"charge","args":[{"string":"ab"},{"int":"0"}],"grant":["Payments"]}
+< {"suspended":{"args":[{"string":"ab"},{"int":"0"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"err":{"error":{"name":"Declined","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":"ab"}],"name":"PaymentFailed"}}} Err(PaymentFailed(\"ab\"))
+> {"call":"charge","args":[{"string":"ab"},{"int":"0"}],"grant":["Payments"]}
+< {"suspended":{"args":[{"string":"ab"},{"int":"0"}],"effect":"Payments","op":"Charge"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"charge","args":[{"string":""},{"int":"1"}],"grant":["Payments"]}
+< {"suspended":{"args":[{"string":""},{"int":"1"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"ok":{"string":"a é\n"}}}
+< {"ok":{"string":"a é\n"}} Ok(\"a é\\n\")
+> {"call":"charge","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Payments"]}
+< {"suspended":{"args":[{"string":"a é\n"},{"int":"12"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"ok":{"string":"ab"}} Ok(\"ab\")
+=== value-52c32efb
+check: rejected
+:6:1: error[syntax]: Unexpected character '#'
+=== value-5857ed54
+check: rejected
+:17:74: error[syntax]: Unexpected character '&'
+=== value-a748d363
+check: rejected
+:5:5: error[syntax]: Unexpected character '#'

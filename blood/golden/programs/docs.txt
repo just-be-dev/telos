@@ -1,0 +1,2412 @@
+Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in the text's SHA-1.
+=== 01-complete-script-7f9ada56
+effect Catalog =
+    | Price(product: String) -> Int
+
+effect Payments =
+    | Charge(amount: Int) -> Bool
+
+fn subtotal() -> Int {
+    Catalog.Price("coffee") + Catalog.Price("muffin")
+}
+
+fn checkout(member: Bool) {
+    let total = subtotal()
+    let amount = member ? {
+        total * 90 / 100
+    } ?? {
+        total
+    }
+    Payments.Charge(amount)
+}
+
+impl cafe() for Catalog {
+    Price("coffee") => 500
+    Price("muffin") => 300
+    Price(_) => 0
+}
+
+impl wallet(balance: Int) for Payments {
+    mut remaining = balance
+    Charge(amount) => {
+        remaining >= amount ? {
+            remaining = remaining - amount
+            true
+        } ?? {
+            false
+        }
+    }
+}
+
+impl expect_charge(expected: Int) for Payments {
+    Charge(amount) => amount == expected
+}
+
+fn main() {
+    checkout(true) given { cafe(), wallet(1000) }
+}
+
+fn test_member_discount() {
+    checkout(true) given { cafe(), expect_charge(720) }
+}
+
+
+=== 02-values-blocks-types-03ef1468
+let n = loop {
+    let candidate = read_number()
+    candidate > 0 ? {
+        break candidate
+    }
+}
+
+
+=== 02-values-blocks-types-050f6ccc
+type Event<T> = Received(T) | Closed
+type Incoming = Event<String>
+type Maybe<T> = Option<T>
+
+let receive = Event<String>.Received
+let event = receive("ready")
+let closed = Incoming.Closed
+let items = [1, 2] |> List.map(Maybe<Int>.Some)
+
+
+=== 02-values-blocks-types-08f2680b
+let badge = premium ? "Pro"
+let same = "Pro" ?> premium
+let label = editing ? "Save" ?? "Edit"
+let same_label = "Save" ?> editing ?? "Edit"
+
+
+=== 02-values-blocks-types-1df2e71b
+fn port(n: Int) -> UInt16? {
+    UInt16.checked_from(n)
+}
+
+fn class(status: UInt8) -> String {
+    match status {
+        0 => "ok"
+        1..127 => "error"
+        128..255 => "signal"
+    }
+}
+
+
+=== 02-values-blocks-types-31c45513
+type Arithmetic<A> =
+    | Number(Int)
+    | Add(A, A)
+
+type Expr =
+    | ..Arithmetic<Expr>
+
+type ExtendedExpr =
+    | ..Arithmetic<ExtendedExpr>
+    | Negate(ExtendedExpr)
+
+
+=== 02-values-blocks-types-428f1049
+fn city(user: User?) -> String? {
+    let found = user?
+    let address = found.address?
+    address.city
+}
+
+
+=== 02-values-blocks-types-55b3ef77
+fn fnv1a(bytes: List<UInt8>) -> UInt32 {
+    mut hash: UInt32 = 2166136261
+    for byte in bytes {
+        let mixed = UInt32.bit_xor(hash, UInt32.from(byte))
+        hash = UInt32.wrapping_mul(mixed, 16777619)
+    }
+    hash
+}
+
+
+=== 02-values-blocks-types-5ea9716c
+fn split<k, T, R>(value: { [k]: T, ..R }) -> (String, T, { ..R }) {
+    let { [k]: head, ..tail } = value
+    (k, head, tail)
+}
+
+fn rebuild<k, T, R>(value: { [k]: T, ..R }) -> { [k]: T, ..R } {
+    let { [k]: head, ..tail } = value
+    { [k]: head, ..tail }
+}
+
+
+=== 02-values-blocks-types-64466b11
+fn count<S>(source: S) -> Int requires Iterate<S>
+fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R }
+fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R }
+fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R }
+fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A requires { Iterate<S, T>, R }
+fn each<S, T, R>(source: S, visit: fn(T) -> Unit requires R) -> Unit requires { Iterate<S, T>, R }
+fn is_empty<S>(source: S) -> Bool requires Iterate<S>
+fn first<S, T>(source: S) -> T? requires Iterate<S, T>
+fn last<S, T>(source: S) -> T? requires Iterate<S, T>
+fn sum<S>(source: S) -> Int requires Iterate<S, Int>
+fn product<S>(source: S) -> Int requires Iterate<S, Int>
+fn minimum<S>(source: S) -> Int? requires Iterate<S, Int>
+fn maximum<S>(source: S) -> Int? requires Iterate<S, Int>
+
+
+=== 02-values-blocks-types-6a27811a
+type Countdown = Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => {
+        n <= 0 ? {
+            None
+        } ?? {
+            (n, n - 1)
+        }
+    }
+}
+
+fn first_small(limit: Int) -> Int? {
+    for n in Countdown(5) {
+        n <= limit ? {
+            return Some(n)
+        }
+    }
+    None
+}
+
+
+=== 02-values-blocks-types-6e2c7aff
+fn clamp(n: Int) -> Int {
+    match {
+        n < 0 => 0
+        n > 100 => 100
+        _ => n
+    }
+}
+
+
+=== 02-values-blocks-types-75ab7467
+fn swap<A, B>((a, b): (A, B)) -> (B, A) {
+    (b, a)
+}
+
+fn translate(point: (Int, Int), delta: { dx: Int, dy: Int }) {
+    mut (x, y) = point
+    let { dx, dy } = delta
+    x += dx
+    y += dy
+    { x, y }
+}
+
+
+=== 02-values-blocks-types-7b9ef0ca
+effect Reverse<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+impl<S, T, St> Iterate<Reversed<S>, T, St> requires Reverse<S, T, St>
+
+
+=== 02-values-blocks-types-875a6fb4
+type Change = Created | Renamed(String) | Moved(Int, Int)
+
+fn change_name(change: Change) -> String {
+    match change {
+        Created => "new"
+        [k](payload) => k
+    }
+}
+
+
+=== 02-values-blocks-types-9050a644
+fn dark_columns(row: Int) -> String {
+    mut out = ""
+    for col in reversed(Range.by(row % 2..7, 2)) {
+        out = "{out}{col} "
+    }
+    out // dark_columns(1) is "7 5 3 1 "
+}
+
+fn count_scalars(text: String) -> Int {
+    mut n = 0
+    for ch in String.scalars(text) {
+        n = n + 1
+    }
+    n // count_scalars("héllo") is 5
+}
+
+
+=== 02-values-blocks-types-9401d0f8
+Click(p) as e | Move(p) as e      // alias each alternative
+(Click(p) | Move(p)) as e          // parenthesize the whole or-pattern
+
+
+=== 02-values-blocks-types-97a9646b
+fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T>
+fn map<S, T, U, R>(source: S, transform: fn(T) -> U requires R) -> List<U> requires { Iterate<S, T>, R }
+
+
+=== 02-values-blocks-types-ab514dbd
+fn describe(n: Int) -> String {
+    match n {
+        n ?> n < 0 => "negative"
+        0 => "zero"
+        1..9 => "digit"
+        10..99 | 100..999 => "small"
+        _ => "large"
+    }
+}
+
+
+=== 02-values-blocks-types-c237f39e
+let result = {
+    let start = 10
+    {
+        let first = Counter.Next
+        first + (Counter.Next)
+    } given counting_from(start)
+}
+
+
+=== 02-values-blocks-types-e18dae71
+fn log_if(enabled: Bool) -> Unit requires Console {
+    Console.Print("started") ?> enabled
+}
+
+
+=== 02-values-blocks-types-e2ef2abf
+Range.by(range: Range, step: Int) -> Stepped
+fn reversed<S>(source: S) -> Reversed<S> requires Reverse<S>
+String.scalars(text: String) -> Scalars
+
+
+=== 02-values-blocks-types-e4d4086a
+match event {
+    Click(p) as e => log(e, p)
+    (Move(_) | KeyDown(_)) as e => log(e)
+    ..rest => next(rest)
+}
+
+
+=== 02-values-blocks-types-fa3d9af5
+type MouseEvent =
+    | Click(Position)
+    | Move(Position)
+
+type KeyboardEvent =
+    | KeyDown(Key)
+    | KeyUp(Key)
+
+type InputEvent =
+    | ..MouseEvent
+    | ..KeyboardEvent
+
+type EditorEvent =
+    | ..InputEvent
+    | Save
+
+
+=== 03-direct-calls-09ef81dd
+fn add(a: Int, b: Int) -> Int {
+    a + b
+}
+
+let increment = add(1, _)
+let later = fn {
+    increment(4)
+}
+let five = later()
+
+
+=== 03-direct-calls-2f3d04e8
+fn double(n: Int) -> Int {
+    n * 2
+}
+
+let result = [1, 2, 3]
+    |> List.map(double)
+    |> List.map(add(1, _))
+// [3, 5, 7]
+
+
+=== 03-direct-calls-42510831
+let answer = id |> Directory.Find
+let user = (id |> Directory.Find)!?
+
+
+=== 03-direct-calls-4c7e7270
+fn pair() -> (Int, Int) requires Counter {
+    (Counter.Next, Counter.Next)
+}
+
+fn four() {
+    (pair(), pair())
+}
+
+let values = four() given counting_from(10)
+
+
+=== 03-direct-calls-5e0c24a2
+fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
+    mut acc = init
+    for x in xs {
+        acc = f(acc, x)
+    }
+    acc
+}
+
+let total = fold(numbers, 0) fn(sum, n) {
+    sum + n
+}
+let same = fold(numbers, 0, fn(sum, n) {
+    sum + n
+})
+
+
+=== 03-direct-calls-6fa639a6
+fn get_users() requires Database {
+    Database.Query("SELECT * FROM users")
+}
+
+fn save_users(rows) requires Database {
+    Database.Insert(rows)
+}
+
+fn migrate(source: Database, destination: Database) {
+    let rows = get_users() given source
+    save_users(rows) given destination
+}
+
+fn main() {
+    (migrate(old, new_db)
+            given postgres(old_url) as old)
+        given postgres(new_url) as new_db
+}
+
+
+=== 03-direct-calls-8a179e32
+fn defaults() {
+    given { counting_from(10), seeded_random(42) }
+}
+
+fn example() {
+    let test = given { ..defaults(), counting_from(0) }
+    (pair() given test, pair() given test)
+}
+
+
+=== 03-direct-calls-9716fd1a
+fetch() <- retry(3) given client(config)
+(fetch() given client(config)) <- retry(3)
+
+{
+    let first = Counter.Next
+    (first, Counter.Next)
+} given counting_from(10)
+
+
+=== 03-direct-calls-9ad3deee
+fn sum(n: Int, acc: Int) -> Int {
+    n == 0 ? {
+        acc
+    } ?? {
+        sum(n - 1, acc + n)
+    }
+}
+
+
+=== 03-direct-calls-a49125fb
+read() |> parse <- twice()
+twice(fn {
+    parse(read())
+})
+
+read() <- twice() |> summarize
+summarize(twice(fn {
+    read()
+}))
+
+
+=== 03-direct-calls-b50b277e
+xs |> List.map(double) // List.map(xs, double)
+xs |> List.map(fn(x) {
+    x * 2
+}) // List.map(xs, fn(x) { x * 2 })
+
+
+=== 03-direct-calls-c4fd5a4a
+let input = read()
+combine(input, suffix())
+
+
+=== 03-direct-calls-ca1a9f72
+let answer = Directory.Find(id)
+let user = Directory.Find(id)!?
+Logger.Info(user.name)
+
+
+=== 03-direct-calls-cae07ef9
+fn die_roll() -> Int {
+    Random.Int(1, 6)
+}
+
+let n = die_roll() // Draw now.
+let again = die_roll // Save the function.
+let later = fn {
+    die_roll()
+}
+let a = again() // Draw again.
+let b = later() // Draw again.
+
+
+=== 03-direct-calls-d998a2f7
+let outcome = Http.Get(url)
+    <- timeout(5.seconds)
+    <- retry(3)
+
+
+=== 03-direct-calls-fa6001bc
+x |> f(a, b) // f(x, a, b)
+x <| f(a, b) // f(a, b, x)
+x -> f(a, b) // f(fn { x }, a, b)
+x <- f(a, b) // f(a, b, fn { x })
+
+
+=== 04-scoped-calls-8a49d200
+let doubled = List.map([1, 2], fn(x) {
+    x * 2
+})
+let n = Counter.Next given counting_from(10)
+
+
+=== 04-scoped-calls-c33b891e
+let attempt = fn {
+    Http.Get(url) <- timeout(5.seconds)
+}
+let outcome = retry(3, attempt)
+
+
+=== 04-scoped-calls-edfcdddd
+let header = File.open(path, fn(file) {
+    file.ReadLine!
+})!
+validate(header)!
+
+
+=== 05a-effect-declarations-1a337c25
+fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
+    mut out = xs
+    out[i] = v
+    out
+}
+
+
+=== 05a-effect-declarations-4121217e
+effect Database = put(key: String, value: String) -> String
+effect Codec<T> =
+    | encode(value: T) -> String
+    | decode(input: String) -> T?
+
+impl Codec<Bool> {
+    encode(value) => value ? "true" ?? "false"
+    decode(input) => match input {
+        "true" => Some(true)
+        "false" => Some(false)
+        _ => None
+    }
+}
+
+impl digits() for Codec<Bool> {
+    encode(value) => value ? "1" ?? "0"
+    decode(input) => match input {
+        "1" => Some(true)
+        "0" => Some(false)
+        _ => None
+    }
+}
+
+impl preview() for Database {
+    put(key, value) => "{key}={value}"
+}
+
+fn save<T>(key: String, value: T) -> String
+    requires { db: Database, codec: Codec<T> } {
+    db.put(key, codec.encode(value))
+}
+
+fn main() {
+    (save("active", true), save("active", true) given digits()) given preview()
+}
+
+
+=== 05a-effect-declarations-6d0ed340
+fn order_demo() -> (String, List<List<Int>>) {
+    mut order = ""
+    mut grid = List.filled(2, List.filled(2, 0))
+    let mark = fn(label: String, n: Int) -> Int {
+        order = "{order}{label}"
+        n
+    }
+    grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)
+    (order, grid) // ("rcv", [[0, 0], [5, 0]])
+}
+
+
+=== 05a-effect-declarations-73873a60
+error DivisionByZero
+
+fn divide(a: Int, b: Int) -> Result<Int, DivisionByZero> {
+    b == 0 ? {
+        DivisionByZero
+    }
+    a / b
+}
+
+
+=== 05a-effect-declarations-7c965021
+let xs = load()
+[1, 2]
+
+
+=== 05a-effect-declarations-8b99ee79
+List.filled<T>(count: Int, value: T) -> List<T>
+List.get<T>(list: List<T>, index: Int) -> T?
+List.length<T>(list: List<T>) -> Int
+
+
+=== 05a-effect-declarations-8cbd7184
+fn grid_demo() -> (Int, Int, Int?) {
+    let zeros = List.filled(3, 0) // [0, 0, 0]
+    mut grid = List.filled(2, List.filled(3, 0))
+    grid[0][1] = 7
+    let row = grid[1]
+    (grid[0][1], row[1], List.get(zeros, 3)) // (7, 0, None)
+}
+
+
+=== 05a-effect-declarations-a2ef45b3
+fn draw() {
+    Random.Int(1, 6)
+}
+fn draw_typed() -> Int {
+    draw()
+}
+fn draw_checked() -> Int requires Random {
+    draw()
+}
+fn draw_inferred_result() requires Random {
+    draw()
+}
+fn double(n: Int) -> Int requires {} {
+    n * 2
+}
+
+
+=== 05a-effect-declarations-c463352b
+effect Counter = Next -> Int
+
+impl counting() for Counter {
+    mut count = 0
+    Next => {
+        count += 1
+        count
+    }
+}
+
+fn main() requires {} {
+    ({
+        let alias = a
+        (a.Next, alias.Next, b.Next)
+    } given counting as b) given counting as a
+}
+
+
+=== 05a-effect-declarations-de2ac3fd
+mut a = { x: 1 }
+let b = a
+a.x = 2
+(a.x, b.x) // (2, 1)
+
+
+=== 05a-effect-declarations-f846e8f0
+fn adder(n: Int) {
+    fn(x: Int) {
+        x + n
+    }
+}
+
+let a = adder(1)
+let b = adder(2)
+
+
+=== 05a-effect-declarations-fb0992a8
+let original = [1, 2, 3]
+mut copy = original
+copy[0] = 99
+(original[0], copy[0]) // (1, 99)
+
+mut grid = List.filled(8, List.filled(8, 0))
+grid[0][0] = 1
+(grid[0][0], grid[1][0]) // (1, 0)
+
+
+=== 05b-generic-effects-and-rows-1166fb17
+(render(42), decimal(42), configurable(42)) given hexadecimal
+
+
+=== 05b-generic-effects-and-rows-2d136daf
+impl<S, A, B, St, R> Iterate<Mapped<S, fn(A) -> B requires R>, B, St>
+    requires { Iterate<S, A, St>, ..R } { ... }
+
+
+=== 05b-generic-effects-and-rows-391061f2
+fn operation_name(request: Effect<Storage>) -> String requires {} {
+    match request {
+        [k] => k
+    }
+}
+
+
+=== 05b-generic-effects-and-rows-5572ac8f
+effect Codec<T> = encode(value: T) -> String
+
+fn perform_encoded<F>(request: Effect<F>) -> String {
+    match request {
+        [k] as selected => Codec.encode(Effect.perform(selected))
+    }
+}
+
+fn forward<G>(request: Effect<G>) -> String {
+    perform_encoded(request)
+}
+
+
+=== 05b-generic-effects-and-rows-58852dc5
+impl<T> Display<List<T>> requires Display<T> {
+    Show(items) => {
+        let parts = List.traverse(items, Display.Show)
+        "[" + String.join(parts, ", ") + "]"
+    }
+}
+
+
+=== 05b-generic-effects-and-rows-5b7a279f
+effect Database = Get(key: String) -> String | Count -> Int
+type Lookup = Effect<Database, String>
+
+fn prepare(keys: List<String>) -> List<Lookup> requires {} {
+    keys |> List.map(Lookup.Get)
+}
+
+
+=== 05b-generic-effects-and-rows-8574e8a6
+fn display_pair<A, B>(a: A, b: B) {
+    (display(a), display(b))
+}
+
+fn display_all<T>(values: List<T>) {
+    values |> List.map(display)
+}
+
+fn apply(f, value) {
+    f(value)
+}
+
+
+=== 05b-generic-effects-and-rows-861a765c
+effect Directory =
+    | Find(id: Int) -> Result<User?, DbError>
+    | Count -> Result<Int, DbError>
+
+fn lookup(id: Int) {
+    Directory.Find(id)
+}
+
+let request = Effect<Directory>.Find(next_id())
+let answer = Effect.perform(request)
+let answers = List.map(ids, Directory.Find)
+
+
+=== 05b-generic-effects-and-rows-8b055f19
+type Action<A> = Local(fn() -> A requires Read<A>)
+effect Read<T> = Get -> T
+impl number(n: Int) for Read<Int> {
+    Get => n
+}
+
+fn main() requires {} {
+    let action = Local(fn -> Int requires Read<Int> {
+        Read.Get
+    })
+    match action {
+        Local(f) => (f() given number(1), f() given number(2))
+    }
+}
+
+
+=== 05b-generic-effects-and-rows-9dba3548
+fn pair<A, B>(a: A, b: B) -> (String, String)
+    requires { Display<A>, Display<B> } {
+    (Display.Show(a), Display.Show(b))
+}
+
+
+=== 05b-generic-effects-and-rows-a9021477
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+type Countdown = Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => n <= 0 ? {
+        None
+    } ?? {
+        Some((n, n - 1))
+    }
+}
+
+fn count<S>(source: S) -> Int requires Iterate<S> {
+    mut n = 0
+    mut state = Iterate.Start(source)
+    mut going = true
+    while going {
+        match Iterate.Next(source, state) {
+            None => {
+                going = false
+            }
+            Some((_, next)) => {
+                n += 1
+                state = next
+            }
+        }
+    }
+    n
+}
+
+
+=== 05b-generic-effects-and-rows-ae71c64b
+fn empty_answer<A>(request: Effect<Directory, A>) -> A {
+    match request {
+        Directory.Find(_) => Ok(None)
+        Directory.Count => Ok(0)
+    }
+}
+
+
+=== 05b-generic-effects-and-rows-c8586756
+effect Copy<T> = copy(value: T) -> T
+impl Copy<Never> {
+    copy(value) => value
+}
+impl<k, T, R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
+    copy(value) => match value {
+        [k](payload) => U.[k](payload)
+        ..other => rest.copy(other)
+    }
+}
+
+
+=== 05b-generic-effects-and-rows-d50b472b
+let requests: List<Effect<Workspace>> = [
+    Effect<Workspace>.Read("notes"),
+    Effect<Workspace>.Write("hello")
+]
+
+
+=== 05b-generic-effects-and-rows-dd79a390
+effect Show<T> = show(value: T) -> String
+
+fn display<T>(value: T) -> String {
+    match value {
+        [k](payload) => Show.show(payload)
+    }
+}
+
+impl<k, T, R> Show<{ [k](T), ..R }> {
+    show(value) => match value {
+        [tag](payload) => Show.show(payload)
+    }
+}
+
+
+=== 05b-generic-effects-and-rows-e8e89a4a
+fn example() requires {} {
+    let show = Display<Int>.Show
+    (show(42), show(42) given hexadecimal(), show(42))
+}
+
+
+=== 05b-generic-effects-and-rows-e9f49a9f
+effect Equal<T> = equal(a: T, b: T) -> Bool
+
+impl Equal<Int> {
+    equal(a, b) => a == b
+}
+impl Equal<String> {
+    equal(a, b) => a == b
+}
+impl Equal<{}> {
+    equal(a, b) => true
+}
+
+impl<k, T, R> Equal<{ [k]: T, ..R }>
+    requires { field: Equal<T>, rest: Equal<R> } {
+    equal(a, b) => {
+        let { [k]: x, ..xs } = a
+        let { [k]: y, ..ys } = b
+        field.equal(x, y) && rest.equal(xs, ys)
+    }
+}
+
+
+=== 05b-generic-effects-and-rows-ed33f89a
+fn execute<F, A>(request: Effect<F, A>) -> A requires F {
+    Effect.perform(request)
+}
+
+type Job<F> = Request(Effect<F, String>)
+effect Model<F> = Generate -> Job<F>
+
+fn agent<F>() -> String requires { Model<F>, F } {
+    match Model.Generate {
+        Request(request) => execute(request)
+    }
+}
+
+
+=== 05b-generic-effects-and-rows-ee24e5ea
+effect Names<T> = names -> String
+impl Names<Never> {
+    names => ""
+}
+impl<k, T, R> Names<{ [k](T), ..R }> requires rest: Names<R> {
+    names => "{k},{rest.names}"
+}
+
+
+=== 06a-parameterized-handlers-2f7fe7a9
+fn make_logger(debug: Bool) {
+    debug ? {
+        impl Logger {
+            Info(message) => Console.Print(message)
+        }
+    } ?? {
+        impl Logger {
+            Info(message) => ()
+        }
+    }
+}
+
+
+=== 06a-parameterized-handlers-bd89d78e
+(({
+    let a = Reader.Read("name")
+    let b = Storage.Read("name")
+    let c = inspect(store)
+    Storage.Write("name", "Alice")
+} given cached_reader as cache)
+        given audited(raw) as store)
+    given memory_storage as raw
+
+
+=== 06b-handler-lifetimes-and-machines-87b12b1e
+fn make_reader(db: Database) {
+    fn {
+        db.Query("users")
+    }
+}
+
+fn count_only() {
+    {
+        let bundle = { count: 42, reader: make_reader(db) }
+        bundle.count
+    } given postgres(url) as db
+}
+
+
+=== 06b-handler-lifetimes-and-machines-8f0f414d
+{
+    let get_db = fn {
+        db
+    }
+    let load = fn {
+        db.Query("users")
+    }
+    let current = Effect<Database>.Query("users")
+    let cursor = Effect<Database>.Cursor("users")
+} given postgres(url) as db
+
+
+=== 06b-handler-lifetimes-and-machines-9cd584c5
+error NotAuthenticated
+
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
+    | Logout -> Unit
+
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Account)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) => {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) => NotAuthenticated
+    Authenticated(account), Authenticate(_) => Authenticated(account)
+    _, Logout => Locked
+}
+
+fn session() {
+    ATM.Authenticate("1234")!
+    let receipt = ATM.Withdraw(50)!
+    ATM.Logout
+    receipt
+}
+
+fn main() {
+    session() given { atm(), bank(connection) }
+}
+
+
+=== 06b-handler-lifetimes-and-machines-da663f45
+fn snapshot() {
+    {
+        let n = c.Next
+        fn {
+            n
+        }
+    } given counting_from(1) as c
+}
+
+fn invalid() {
+    {
+        fn {
+            c.Next
+        }
+    } given counting_from(1) as c
+}
+
+
+=== 07-continuations-4dc43637
+impl fixed(value: Int) for Counter {
+    Next => value
+}
+
+impl add_one() for Counter {
+    Next, resume => {
+        let answer = resume(10)
+        answer + 1
+    }
+}
+
+impl stop() for Counter {
+    Next, _ => 7
+}
+
+
+=== 07-continuations-539b1f5f
+fn lookup(id: Int) -> Result<User?, Unavailable> requires Users {
+    let attempt = fn {
+        scoped(fn {
+            let user = Users.Find(id)!?
+            Ok(Some(user))
+        })
+    }
+    retry(3, attempt)!
+}
+
+
+=== 07-continuations-f34cfa80
+fn first_negative(numbers) {
+    boundary(fn(exit) {
+        List.each(numbers, fn(n) {
+            n < 0 ? {
+                exit(Some(n))
+            }
+        })
+        None
+    })
+}
+
+
+=== 08-errors-0fa487e7
+let load_name = fn {
+    let user = require_user(id)!
+    user.name
+}
+let outcome = load_name()
+
+
+=== 08-errors-2ec68874
+// Equivalent to (require_user(id))!
+match (require_user(id)) {
+    Ok(value) => value
+    Err(err) => err
+}
+
+
+=== 08-errors-36db4fd7
+error NotFound(id: Int)
+error Unavailable(reason: String)
+
+effect Users =
+    | Find(id: Int) -> Result<User?, Unavailable>
+
+fn require_user(id: Int) -> Result<User, NotFound | Unavailable> requires Users {
+    Users.Find(id)! ?? NotFound(id)
+}
+
+
+=== 08-errors-52884e6f
+type Lookup = Result<User, NotFound | Unavailable>
+let outcome: Lookup = (require_user(42))
+
+match outcome {
+    Ok(user) => user.name
+    Err(NotFound(_)) => "Guest"
+    Err(Unavailable(_)) => "Offline"
+}
+
+
+=== 08-errors-5ad41e76
+error ServiceUnavailable
+
+fn translated(id: Int) -> Result<User, NotFound | ServiceUnavailable> requires Users {
+    match require_user(id) {
+        Ok(user) => user
+        Err(NotFound(_) as err) => err
+        Err(Unavailable(_) as err) => ServiceUnavailable caused_by err
+    }
+}
+
+
+=== 08-errors-8c3cfc51
+let label = match ({
+    File.open(path, fn(file) {
+        let contents = file.ReadAll!
+        let id = parse_int(contents)!
+        display_name(id)!
+    })!
+}) {
+    Ok(name) => name
+    Err(FileNotFound(_)) => "Missing file"
+    Err(_) => "Unavailable"
+}
+
+
+=== 08-errors-c393f53f
+let outcome = ({
+    let user = require_user(id)!
+    user.name
+})
+
+
+=== 08-errors-e1966007
+error Negative(n: Int)
+
+fn positive(n: Int) {
+    n < 0 ? {
+        Negative(n)
+    }
+    n == 0 ? {
+        return None
+    }
+    n
+}
+
+fn increment(n: Int?) {
+    n? + 1
+}
+
+
+=== 08-errors-f86d3a0c
+fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
+    let user = match require_user(id) {
+        Ok(user) => user
+        Err(NotFound(_)) => return "Guest"
+        Err(err) => err
+    }
+    user.name
+}
+
+
+=== 09-concurrency-0a0e9b7f
+effect Wait =
+    | Offer<A>(source: Source<A>) -> A
+    | Sleep(duration: Duration) -> Unit
+    | Choose<A>(requests: List<Effect<Wait, A>>) -> A
+    | Map<A, B>(request: Effect<Wait, A>, transform: fn(A) -> B) -> B
+
+
+=== 09-concurrency-33198b97
+Task.scope(fn(tasks) {
+    {
+        {
+            tasks.Fork(fn {
+                db.Query("SELECT 1")
+            })
+            ()
+        } given postgres(url) as db
+    }
+})!
+
+
+=== 09-concurrency-456cb9e7
+fn dashboard(id) {
+    file_logger("dashboard.log", fn {
+        Task.scope(fn {
+            let user = Task.Fork(fn {
+                fetch_user(id)
+            })
+            let posts = Task.Fork(fn {
+                fetch_posts(id)
+            })
+
+            (user.Join!, posts.Join!)
+        })!
+    })!
+}
+
+
+=== 09-concurrency-65835a55
+let count = Atomic.int(0)
+{
+    Task.scope(fn {
+        Task.Fork(fn {
+            count.increment()
+        })
+        Task.Fork(fn {
+            count.increment()
+        })
+        ()
+    })!
+}
+count.get() // 2 after successful completion
+
+
+=== 09-concurrency-6a00dd4d
+mut factor = 2
+let snapshot = factor
+fn multiply(a: Int, b: Int) -> Int requires _ {
+    a * b
+}
+Task.scope(fn(tasks) {
+    let child = tasks.Fork(fn {
+        multiply(snapshot, 10)
+    })
+    factor = 3
+    child.Join // 20
+})!
+
+
+=== 09-concurrency-77e10ebe
+effect Counter =
+    | Increment -> Unit
+    | Get -> Int
+
+impl counter(initial: Int) for Counter {
+    mut value = initial
+
+    Increment => {
+        value = value + 1
+    }
+
+    Get => value
+}
+
+fn example() {
+    actor(counter(0), fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn {
+                Counter.Increment
+            })
+            let b = Task.Fork(fn {
+                Counter.Increment
+            })
+            a.Join
+            b.Join
+            Counter.Get // 2
+        })!
+    })
+}
+
+
+=== 09-concurrency-b08363d3
+type Next =
+    | Received(String)
+    | TimedOut
+
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+
+=== 09-concurrency-b46129f3
+coordinate<A>(register: fn(Decision<A>) -> Unit requires Coordination)
+    -> A requires Scheduler
+
+
+=== 09-concurrency-e6a95444
+let short = Effect<Wait>.Sleep(seconds(1))
+let long = Effect<Wait>.Sleep(seconds(5))
+let either = Effect<Wait>.Choose([short, long])
+Effect.perform(either)
+
+
+=== 11-library-and-dsl-389a3323
+test("increment during a pending reset", fn {
+    story(Counter, fn(s) {
+        s.send(ResetLater)
+        let delay = s.pending(Effect<Clock>.Sleep(seconds(1)))
+        s.keep_pending(delay)
+        s.send(Add(1))
+        assert(s.model() == 1)
+        s.resolve(delay, ())
+        assert(s.model() == 0)
+    })
+})
+
+test("increment is wired to the button", fn {
+    scene(Counter, fn(s) {
+        s.click(button("+"))
+        s.expect(output()).text("1")
+    })
+})
+
+test("reset waits for the full second", fn {
+    test_clock(fn(clock) {
+        play(Counter, fn(app) {
+            app.click(button("+"))
+            app.click(button("Reset in 1 second"))
+            clock.advance(milliseconds(999))
+            app.expect(output()).text("1")
+            clock.advance(milliseconds(1))
+            app.expect(output()).text("0")
+        })
+    })
+})
+
+
+=== 11-library-and-dsl-3b7155fe
+fn settings() {
+    window("Settings", fn {
+        column(fn {
+            text("Preferences")
+            button("Save", fn {
+                save()
+            })
+        })
+    })
+}
+
+
+=== 11-library-and-dsl-ee4c6343
+command(Effect<Clock>.Sleep(seconds(1)), fn {
+    Reset
+})
+
+
+=== 11b-modules-0973e1e1
+// main.telos
+import counters
+import counters/local as local_counter
+
+fn main() {
+    counters.pair() given local_counter.counting_from(10)
+}
+
+
+=== 11b-modules-268c49b9
+import counters/local // local.counting_from
+import counters/local as provider // provider.counting_from
+import counters/local.{counting_from} // counting_from
+
+
+=== 11b-modules-671b010f
+import std/module.{Module, LoadError}
+
+type Plugin = {
+    name: String,
+    transform: fn(String) -> String requires {}
+}
+
+fn apply(path: String, input: String) -> Result<String, LoadError> requires Module<Plugin> {
+    let plugin: Plugin = Module.Load(path)!
+    plugin.transform(input)
+}
+
+
+=== 11b-modules-6a993220
+// counters.telos
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+=== 11b-modules-89574426
+pub error LoadError(path: String, reason: String)
+
+pub effect Module<T> =
+    | Load(path: String) -> Result<T, LoadError>
+
+
+=== 11b-modules-bb09ddea
+import std/module.{Module, LoadError}
+import counters.{Counter, pair}
+
+fn sample(path: String) -> Result<(Int, Int), LoadError> requires Module<Impl<Int, Counter>> {
+    let provider: Impl<Int, Counter> = Module.Load(path)!
+    pair() given provider(10)
+}
+
+
+=== 11b-modules-f5278a6a
+// counters/local.telos
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+
+=== 12c-acceptance-lowering-and-capture-b01b0bdc
+effect D =
+    | Read -> Int
+
+effect C =
+    | Read -> Int
+
+impl fixed_d(value: Int) for D {
+    Read => value
+}
+
+impl read_d_through_c() for C {
+    Read => D.Read
+}
+
+fn main() -> (Int, Int) {
+    (({
+        let from_clause = C.Read
+        (from_clause, D.Read)
+    } given fixed_d(2)) given read_d_through_c) given fixed_d(1)
+}
+
+
+=== 12j-acceptance-modules-c7633bb8
+impl fixture() for Module<Plugin> {
+    Load("echo") => { name: "echo", transform: fn(s) {
+        s
+    } }
+    Load(path) => LoadError(path, "missing")
+}
+
+fn check() {
+    apply("echo", "hello") given fixture()
+}
+
+
+=== README-00d18fda
+Err(TestsFailed("1 passed, 1 failed, 0 skipped, 2 total", ["lists > first item: check 2: expected 4, got 3"]))
+
+
+=== README-05c24112
+fn tree(depth: Int) -> Tree requires Draw {
+    depth == 0 || Draw.Pick(3) == 0 ? {
+        Leaf(int_in(-20, 20))
+    } ?? {
+        Node(list_of(3) {
+            tree(depth - 1)
+        })
+    }
+}
+
+
+=== README-0aed4a43
+import std/test.{TestsFailed, expect, expect_equal, require_some, run, suite, test}
+
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("lists", [
+            test("first item") {
+                let x = require_some(List.get([3, 4], 0)) // ends the case on None
+                expect_equal(x, 3)
+            },
+            test("length") {
+                expect(List.length([1, 2]) == 2, "two items")
+            },
+        ]),
+    ])
+}
+
+
+=== README-0c5ac895
+import std/json.{Object, Text, Integer}
+import std/codec.{Codec, DecodeError, decode, encode}
+
+type User = { id: Int, name: String }
+
+fn main() requires {} {
+    let wire = Object([("name", Text("Ada")), ("id", Integer(7))])
+    let user: Result<User, DecodeError> = decode(wire)
+    (user, encode({ name: "Ada", id: 7 }))
+}
+
+
+=== README-1c17b6e0
+import std/iterate
+import std/list
+
+effect Offset = get -> Int
+impl offset(n: Int) for Offset {
+    get => n
+}
+
+fn build() requires {} {
+    1..100 |> iterate.map fn(n) {
+        n + Offset.get
+    } |> iterate.take(2)
+}
+
+fn main() requires {} {
+    let view = build()
+    (list.collect(view) given offset(0), list.collect(view) given offset(10))
+    // ([1, 2], [11, 12])
+}
+
+
+=== README-1c6e752e
+import std/cli
+import std/string
+
+fn main(argv: List<String>) -> cli.Output {
+    let greet = cli.app("greet", "A greeter") {
+        cli.on("hello", "Say hello") {
+            let name = cli.argument("name", "Whom to greet") |> cli.default("world") |> cli.word()
+            let times = cli.option("times", "How often") |> cli.short("n") |> cli.default("1") |> cli.number()
+            cli.action {
+                let who = name()
+                cli.exit(0, string.repeat("Hello, {who}!\n", times()), "")
+            }
+        }
+    }
+    cli.run(cli.version(greet, "1.0.0"), argv)
+}
+
+
+=== README-25235ee3
+effect Terminal =
+    | ReadLine -> List<String>?
+    | Write(text: String) -> Unit
+
+
+=== README-2f53cc1a
+pub fn init(...) -> Model
+pub fn update(model: Model, message: Message, ...props) -> Step<Model, Event>
+pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires ui.View<M>
+
+
+=== README-30e445c3
+effect Die =
+    | Roll -> Int
+
+fn roll_dice() -> Int requires Die {
+    Die.Roll + Die.Roll
+}
+
+
+=== README-3617d862
+import std/iterate
+import std/list
+
+fn main() {
+    let squares = 1..100 |> iterate.map fn(n) {
+        n * n
+    }
+    let first_three = squares |> iterate.take(3)
+    (list.collect(first_three), iterate.sum(first_three)) // ([1, 4, 9], 14)
+}
+
+
+=== README-36bf7176
+import std/equal.{equal}
+import std/display.{Display, display}
+
+impl redacted() for Display<Int> {
+    display(n) => "hidden"
+}
+
+fn main() requires {} {
+    let a = { name: "Ada", id: 1 }
+    let b = { id: 1, name: "Ada" }
+    (equal(a, b), display(a) given redacted(), display(a))
+}
+
+
+=== README-548c3fc7
+// kind: stress            (stress or realistic)
+// entry: main             (the function to run; default main)
+// grant: Host             (an effect the host answers; repeatable)
+// expect: (5000, 2500, …) (the printed result the run must produce)
+
+
+=== README-567956dd
+roll_dice()
+
+
+=== README-6ac66ec4
+  request comments use the same markup, but were not checked).
+
+It is an unpacked Manifest V3 extension for Chromium browsers (Chrome, Edge, Brave,
+Arc; version 105 or later). Nothing is published.
+
+## Install
+
+
+
+=== README-772fac5c
+effect Die =
+    | Roll -> Int
+
+fn roll() {
+    Die.Roll
+}
+
+fn main() {
+    roll()
+}
+
+
+=== README-8177ed8e
+impl fixed_die(value: Int) for Die {
+    Roll => value
+}
+
+
+=== README-85220953
+  ui.li {
+      ui.key(domain.key_of(task))
+      ui.class(task.done ? "task done" ?? "task")
+      ui.input {
+          ui.attr("type", "checkbox")
+          ui.checked(task.done)
+          ui.on_toggle fn(done) {
+              send(ToggledDone(done))
+          }
+      }
+      ui.button {
+          ui.on_click(send(ClickedRemove))
+          ui.text("Delete")
+      }
+  }
+  
+
+=== README-960c4b0e
+   import std/list
+   effect Build<M> =
+       | Add(node: Int) -> Unit
+       | Built -> List<Int>
+   impl collecting<M>() for Build<M> {
+       mut out: List<Int> = []
+       Add(n) => {
+           out = list.append(out, n)
+       }
+       Built => out
+   }
+   fn group<M>(body: fn() -> Unit requires Build<M>) -> List<Int> {
+       {
+           body()
+           Build.Built
+       } given collecting()
+   }
+   fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
+       Build.Add(List.length(group(body)))
+   }
+   fn add<M>(n: Int) -> Unit requires Build<M> {
+       Build.Add(n)
+   }
+   fn main() -> Int {
+       let out = group(fn -> Unit requires Build<Int> {
+           {
+               Build.Add(0)
+               true ? {
+                   {
+                       add(1)
+                       add(2)
+                       add(3)
+                   } <- el()
+               }
+           } <- el()
+       })
+       List.length(out)
+   }
+   
+
+=== README-a3a70073
+import std/display.{display}
+import std/equal.{equal}
+
+type Tree<T> = Leaf(T) | Node(List<Tree<T>>)
+
+fn main() requires {} {
+    let tree = Node([Leaf(1), Node([Leaf(2)])])
+    (display(tree), equal(tree, tree))
+}
+
+
+=== README-a4238784
+fn run_agent(prompt: String, turns: Int) {
+    agent(prompt, turns, Protocol<Research>.request)
+}
+
+
+=== README-bd5486f8
+roll_dice() given fixed_die(6)
+
+
+=== README-bfb69d98
+pub effect Dom =
+    | Render(nodes: List<HostNode>) -> Unit
+    | Next -> DomEvent
+    | Perform(command: Command) -> Unit
+
+
+=== README-c3c61628
+pub effect Codec<T> =
+    | encode(value: T) -> Json
+    | decode(value: Json) -> Result<T, DecodeError>
+    | schema(depth: Int) -> Schema
+
+
+=== README-d8c10743
+import std/list
+import std/iterate.{first}
+
+fn main() {
+    let ordered = list.sort_by([3, 1, 2], fn(a: Int, b: Int) {
+        a > b
+    })
+    first(ordered) ?? 0 // 3
+}
+
+
+=== README-ded60854
+import std/list
+import std/property.{check, int_in, list_of, named}
+import std/test.{TestsFailed, expect_equal, run, suite, test}
+
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("lists", [
+            test("sorting keeps every item") {
+                check(494, 200) {
+                    let items = list_of(20) {
+                        int_in(-50, 50)
+                    } |> named("items")
+                    expect_equal(list.length(list.sort(items)), list.length(items))
+                }
+            },
+        ]),
+    ])
+}
+
+
+=== README-f8663ba0
+let n = bump("hits") given impl Store {
+    Get(key) => {
+        expect_equal(key, "hits")
+        41
+    }
+    Put(key, value) => expect_equal((key, value), ("hits", 42))
+}
+
+
+=== answer-contracts-00b339b0
+fn answer<A>(request: Effect<Directory, A>) -> A {
+    match request {
+        Directory.Find(id) => id + 1 // here A = Int
+        Directory.Count => 0
+    }
+}
+
+
+=== answer-contracts-55086ec6
+type Lookup = Effect<Directory, Int>
+let find = Lookup.Find
+let requests = ids |> List.map(find)
+
+
+=== answer-contracts-b7bd9f43
+let request = Effect<Directory>.Find(Counter.Next) // Effect<Directory, Int>
+Effect.perform(request) // performs Find now
+
+
+=== answer-contracts-bf5ab45e
+impl collect() for Counter {
+    mut seen = 0
+    Next, resume => {
+        seen = seen + 1
+        resume(seen)
+    }
+    return(result) => (seen, result)
+}
+
+
+=== answer-contracts-e7cf3d7c
+fn perform_encoded<F, A>(request: Effect<F, A>, encode: fn(A) -> String) -> String requires F {
+    encode(Effect.perform(request))
+}
+
+fn observe(request: Effect<Workspace>) -> String requires Workspace {
+    match request {
+        Workspace.Read(_) as read => perform_encoded(read, fn(text) {
+            text
+        })
+        Workspace.Write(_) as write => perform_encoded(write, fn(unit) {
+            "written"
+        })
+    }
+}
+
+
+=== development-9d4dc4c1
+and the programs the site and REPL embed (`site/source.ts`, `site/tour/lessons.ts`,
+`site/tour/choices.ts`, `functions.ts` and `patterns.ts` (checked, but not rewritten: they
+hold marks and inputs), `repl/examples.ts`), and the Telos test suites in `test/lang/` and `test/std/`. Test
+fixtures are left alone: `conformance/`, the rest of `test/`, `formal/`,
+`tree-sitter-telos/test/` and `crates/*/tests/`
+([scripts/telos-examples.ts](../scripts/telos-examples.ts) has the list).
+
+A fence may hold statements as well as declarations, as the REPL accepts. Telos that
+the formatter cannot parse yet (elided `{ ... }` bodies, bare signatures, proposed
+syntax) is fenced as ` 
+
+=== generics-and-rows-1699522e
+fn twice(f: fn(Int) -> Int requires Logger) -> Int requires Logger {
+    f(f(1))
+}
+
+
+=== generics-and-rows-96243c55
+effect Display<T> =
+    | Show(value: T) -> String
+
+impl hexadecimal() for Display<Int> {
+    Show(value) => "hex"
+}
+
+fn show<T>(value: T) -> String requires Display<T> {
+    Display.Show(value)
+}
+
+
+=== indexed-lists-2cf34fa6
+grid[0][0] = bump() // bump() does grid[1][1] = 9 through a captured cell
+
+
+=== indexed-lists-4ae4c42a
+fn cell(board: Board, square: Square) -> Piece? {
+    on_board(square) == false ? {
+        return None
+    }
+    board[square.row - 1][square.col - 1]
+}
+
+fn put(board: Board, square: Square, piece: Piece?) -> Board {
+    on_board(square) == false || (square.row + square.col) % 2 != 0 ? {
+        return board
+    }
+    mut next = board
+    next[square.row - 1][square.col - 1] = piece
+    next
+}
+
+
+=== indexed-lists-b60cc873
+mut board = List.filled(8, List.filled(8, 0)) // construct
+let piece = board[row][col] // read
+board[row][col] = 2 // write through a mut root
+List.get(board[0], 9) // read without failing: None
+
+
+=== iteration-design-01565360
+effect Iterate<Source, State, Item> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+type Countdown = Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => {
+        n <= 0 ? {
+            None
+        } ?? {
+            Some((n, n - 1))
+        }
+    }
+}
+
+
+=== iteration-design-02f20def
+// 26. Private traversal state. N1, N2, N5.
+pub type DarkSquares = | DarkSquares
+pub opaque type DarkCursor = DarkCursor(Int)
+
+impl Iterate<DarkSquares, Square, DarkCursor> {
+    Start(_) => DarkCursor(0)
+    Next(_, DarkCursor(i)) => ...
+}
+
+
+=== iteration-design-035e69c0
+// std/iterate (N1)
+pub effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+
+=== iteration-design-0c5397fe
+// 20. A structural alias. Needs modules (N5) to be observable.
+import std/iterate.{Iterate}
+
+type Board = { rows: List<List<Piece?>> }
+
+impl Iterate<Board, Square, Int> { ... }
+// board.telos:5:1: error[canonical]: This module owns neither Iterate nor the type
+// it is implemented for: Board is an alias for a record, which no module owns.
+// Declare a nominal type, for example type Board = Board(List<List<Piece?>>)
+// (spec §5.6.3)
+
+
+=== iteration-design-19032877
+fn initial_board() -> Board {
+    mut board = empty_board()
+    for square in DarkSquares {
+        square.row <= 3 ? {
+            board = put(board, square, Some(Piece(White, Man)))
+        } ?? square.row >= 6 ? {
+            board = put(board, square, Some(Piece(Black, Man)))
+        }
+    }
+    board
+}
+
+fn can_move(board: Board, player: Player, search: Search) -> Bool {
+    for square in DarkSquares {
+        can_move_from(board, player, square, search) ? {
+            return true
+        }
+    }
+    false
+}
+
+fn render(board: Board) -> Unit requires Console {
+    for row in reversed(1..8) {
+        for col in 1..8 {
+            ...
+        }
+    }
+}
+
+fn parse(line: String) -> Command {
+    mut state = Start
+    for ch in String.scalars(line) {
+        state = match (state, ch) { ... }
+    }
+    ...
+}
+
+
+=== iteration-design-1a41632f
+// N1, N2. The same program with the three-parameter stand-in and a
+// hand-written loop runs today and prints 5, 4, 3 (appendix, e-given).
+type Countdown = Countdown(Int)
+
+impl Iterate<Countdown, Int, Int> {
+    Start(Countdown(n)) => n
+    Next(_, n) => {
+        n <= 0 ? {
+            None
+        } ?? {
+            (n, n - 1)
+        }
+    }
+}
+
+fn first_small(limit: Int) -> Int? requires Console {
+    for n in Countdown(5) {
+        Console.Print("{n}")
+        n <= limit ? {
+            return Some(n)
+        }
+    }
+    None
+}
+
+
+=== iteration-design-24a1ba61
+effect Counter = Next -> Int
+
+impl counting(start: Int) for Counter {
+    mut n = start
+    Next => {
+        n += 1
+        n
+    }
+}
+
+type Saved<F> = Saved(F)
+
+fn store<R>(f: fn(Int) -> Int requires R) -> Saved<fn(Int) -> Int requires R> requires {} {
+    Saved(f)
+}
+
+fn apply<R>(Saved(f): Saved<fn(Int) -> Int requires R>) -> Int requires R {
+    f(1)
+}
+
+fn main() requires {} {
+    let saved = store(fn(i: Int) {
+        i + Counter.Next
+    })
+    (apply(saved) given counting(10), apply(saved) given counting(20))
+}
+
+
+=== iteration-design-34b437c6
+// 18. An effectful body. Today for lists; verified with a granted Console.
+effect Console =
+    | Print(text: String) -> Unit
+
+fn announce(rows: List<Int>) -> Unit requires Console {
+    for row in rows {
+        Console.Print("producing")
+    }
+}
+
+
+=== iteration-design-358fa942
+fn users_with_details() -> Mapped<List<User>, User, Details> requires Directory {
+    users |> map(fn(user) { Directory.Find(user.id) })
+}
+
+let details = users_with_details() given directory()
+for detail in details { ... }
+
+
+=== iteration-design-481a3a70
+// 7. A string. N4.
+for ch in String.scalars("héllo") { ... }   // "h", "é", "l", "l", "o"
+
+for ch in "hello" { ... }
+// file.telos:1:11: error[canonical]: String has no default traversal: it could
+// mean bytes, Unicode scalar values or grapheme clusters. Write
+// String.scalars(text) for scalar values (spec §2.2)
+
+
+=== iteration-design-482258fb
+// 27. A resource. N1, N2. File.open is the existing provisional library over bracket.
+fn count_lines(path: String) -> Result<Int, FileError> requires File {
+    File.open(path, fn(file) {
+        mut n = 0
+        for line in Lines(file) {
+            let _ = line!
+            n += 1
+        }
+        n
+    })!
+}
+
+
+=== iteration-design-55f6c38d
+// 15. Nested loops over one collection. Today for lists.
+fn pairs(xs: List<Int>) -> Int {
+    mut n = 0
+    for a in xs {
+        for b in xs {
+            n += a * b
+        }
+    }
+    n
+}
+
+
+=== iteration-design-56e7fdab
+// 17. An infinite traversal. N1, N2.
+type Naturals = | Naturals
+
+impl Iterate<Naturals, Int, Int> {
+    Start(_) => 0
+    Next(_, n) => (n, n + 1)
+}
+
+for n in Naturals {
+    n * n > limit ? {
+        break
+    }
+}
+
+
+=== iteration-design-59937dd3
+// 8. Countdown: D.10.
+
+// 9. Checkers. N1, N2.
+type DarkSquares = | DarkSquares
+
+impl Iterate<DarkSquares, Square, Int> {
+    Start(_) => 0
+    Next(_, i) => {
+        i >= 32 ? {
+            None
+        } ?? {
+            let row = i / 4 + 1
+            ({ row: row, col: first_dark(row) + (i % 4) * 2 }, i + 1)
+        }
+    }
+}
+
+
+=== iteration-design-690ac221
+// 4, 5, 6. Ranges. N3, N4.
+for row in 1..8 { ... }                     // 1, 2, ..., 8 (inclusive)
+for i in 0..List.length(xs) - 1 { ... }     // every index; no iterations for an empty list
+for row in reversed(1..8) { ... }           // 8, 7, ..., 1
+for col in Range.by(first_dark(row)..8, 2) { ... }    // every second column
+for n in 8..1 { ... }                       // no iterations: a reversed range is empty (settled)
+
+
+=== iteration-design-6adbc43d
+// 21. An ambiguous element type.
+fn main() -> Int {
+    let plugin = Module.Load("p")!     // type not determined by anything
+    for x in plugin { ... }
+}
+// main.telos:3:14: error[canonical]: Cannot tell what is being iterated: the type of
+// this expression is not known here. Annotate it (spec §2.2)
+
+
+=== iteration-design-6e0e1f53
+// 14. Several views of one collection. N1, N2.
+type Board = Board(List<List<Piece?>>)
+type OccupiedSquares = OccupiedSquares(Board)
+type Pieces = Pieces(Board)
+
+impl Iterate<Board, Square, Int> { ... }              // every square
+impl Iterate<OccupiedSquares, Square, Int> { ... }    // squares holding a piece
+impl Iterate<Pieces, Piece, Int> { ... }              // the pieces themselves
+
+for square in board { ... }
+for square in OccupiedSquares(board) { ... }
+for piece in Pieces(board) { ... }
+
+
+=== iteration-design-95c67120
+// 22. A scoped alternative. N1, N2.
+impl backwards<T>() for Iterate<List<T>, T, Int> {
+    Start(xs) => List.length(xs) - 1
+    Next(xs, i) => {
+        i < 0 ? {
+            None
+        } ?? {
+            (xs[i], i - 1)
+        }
+    }
+}
+
+fn show(xs: List<Int>) -> Unit requires Console {
+    {
+        for x in xs {
+            Console.Print("{x}")
+        }
+    } given backwards
+}
+
+
+=== iteration-design-98fafdc5
+// 19. Conflicting canonical implementations. N1.
+impl Iterate<Board, Square, Int> { ... }
+impl Iterate<Board, Piece, Int> { ... }
+// board.telos:9:1: error[canonical]: This canonical implementation of Iterate
+// overlaps an earlier one: both select on Board, and Iterate determines Item and
+// State from Source. For a second traversal, implement Iterate for a view type
+// such as Pieces(Board) (spec §5.6.3, §5.6.6)
+
+
+=== iteration-design-9e670e55
+// 10. A tree. N1, N2. The state is the stack of subtrees still to visit.
+type Tree<T> =
+    | Empty
+    | Node(Tree<T>, T, Tree<T>)
+
+type Pending<T> = Done | Visit(Tree<T>, Pending<T>) | Emit(T, Pending<T>)
+
+impl<T> Iterate<Tree<T>, T, Pending<T>> {
+    Start(tree) => Visit(tree, Done)
+    Next(source, state) => match state {
+        Done => None
+        Emit(value, rest) => (value, rest)
+        Visit(Empty, rest) => Iterate.Next(source, rest)
+        Visit(Node(left, value, right), rest) =>
+            Iterate.Next(source, Visit(left, Emit(value, Visit(right, rest))))
+    }
+}
+
+
+=== iteration-design-a63639d5
+// 24. A traversal that suspends. N1, N2.
+impl Iterate<Inbox, Message, Unit> requires Mail {
+    Start(_) => ()
+    Next(Inbox(name), _) => match Mail.Receive(name) { // a host request: suspends
+        Some(message) => (message, ())
+        None => None
+    }
+}
+
+fn drain(inbox: Inbox) -> Int { // inferred row: Mail
+    mut n = 0
+    for message in inbox {
+        n += 1
+    }
+    n
+}
+
+
+=== iteration-design-aecd62f5
+for (i, square) in OccupiedSquares(board) |> enumerate { ... }      // N7 for the binder
+
+impl<S, T, St> Iterate<Enumerate<S>, (Int, T), (Int, St)> requires Iterate<S, T, St> {
+    Start(Enumerate(inner)) => (0, Iterate.Start(inner))
+    Next(Enumerate(inner), (i, state)) => match Iterate.Next(inner, state) {
+        Some((item, next)) => ((i, item), (i + 1, next))
+        None => None
+    }
+}
+
+
+=== iteration-design-bc0aa088
+// 11, 12, 13. N1, N2.
+fn count<S>(source: S) -> Int requires Iterate<S> {
+    mut n = 0
+    for _ in source {
+        n += 1
+    }
+    n
+}
+
+fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R } {
+    for item in source {
+        wanted(item) ? {
+            return Some(item) // 16. early return from a generic traversal
+        }
+    }
+    None
+}
+
+fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A
+    requires { Iterate<S, T>, R } {
+    mut acc = initial
+    for item in source {
+        acc = step(acc, item)
+    }
+    acc
+}
+
+
+=== iteration-design-c993f7dd
+// 3. Optional items. Today; verified result 103 for [Some(1), None, Some(2)].
+fn weigh(xs: List<Int?>) -> Int {
+    mut seen = 0
+    for x in xs {
+        match x {
+            Some(v) => {
+                seen += v
+            }
+            None => {
+                seen += 100
+            }
+        }
+    }
+    seen
+}
+
+
+=== iteration-design-d1c0975d
+// 25. A lazy pipeline. N1, N2, N4.
+let wanted = users
+    |> filter(fn(user) { user.active })
+    |> map(fn(user) { user.name })
+    |> take(10)
+
+for name in wanted { ... }
+
+
+=== iteration-design-db7892e1
+// 23. A traversal that can fail. N1, N2.
+impl Iterate<Lines, Result<String, ReadError>, Unit> {
+    Start(_) => ()
+    Next(Lines(file), _) => match file.ReadLine {
+        Ok(Some(line)) => (Ok(line), ())
+        Ok(None) => None
+        Err(e) => (Err(e), ())
+    }
+}
+
+for line in Lines(file) {
+    let text = line!            // propagates the read error from the enclosing function
+    ...
+}
+
+
+=== iteration-design-e92025e5
+// 1, 2. A list and an empty list. Today.
+fn total(numbers: List<Int>) -> Int {
+    mut sum = 0
+    for n in numbers {
+        sum += n
+    }
+    sum
+}
+// total([1, 2, 3]) is 6. total([]) is 0: Start, then one Next answering None.
+
+
+=== iteration-design-eb82a51d
+// N1 (determined parameters) + N2 (for over Iterate)
+pub effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+
+=== iteration-design-f5348998
+// 10b. Today. Verified: (Some(5), None) for limits 3 and 100 on the tree 1, 5, 9.
+effect Yield<T> =
+    | Emit(value: T) -> Unit
+
+type Tree =
+    | Empty
+    | Node(Tree, Int, Tree)
+
+fn traverse(tree: Tree) -> Unit requires Yield<Int> {
+    match tree {
+        Empty => ()
+        Node(left, value, right) => {
+            traverse(left)
+            Yield.Emit(value)
+            traverse(right)
+        }
+    }
+}
+
+fn first_over(tree: Tree, limit: Int) -> Int? {
+    {
+        traverse(tree)
+        None
+    } given impl Yield<Int> {
+        Emit(v), k => {
+            v > limit ? {
+                Some(v)
+            } ?? {
+                k(())
+            }
+        }
+    }
+}
+
+
+=== member-code-sharing-33925c1d
+fn pair<A, B>(a: A, b: B) {
+    (display(a), display(b))
+}
+
+
+=== member-code-sharing-838d680c
+fn pair(f, g, a, b) {
+    (f(a), g(b))
+}
+
+
+=== module-loading-05da0e58
+import counters // binds the qualifier `counters`
+import counters/local as provider // binds `provider`
+import counters/local.{counting_from} // binds `counting_from`
+import shapes.{Shape, Circle as Round} // selective, renamed
+pub import counters/local.{counting_from} // re-export: binds and exports
+pub opaque type UserId = UserId(String) // exported type, private constructors
+
+
+=== ranges-318c5b25
+fn sum(r: Range) -> Int {
+    mut total = 0
+    for n in r { // 1, 2, 3, 4: no list is built
+        total = total + n
+    }
+    total
+}
+
+fn describe(n: Int) -> String {
+    match n {
+        -9..-1 => "negative digit"
+        0 => "zero"
+        1..9 => "digit"
+        10..99 | 100..999 => "small"
+        _ => "large"
+    }
+}
+
+
+=== rust-design-42890840
+  effect Wait =
+      | Sleep(seconds: Int) -> Unit // seconds(n) is n, for now
+      | Receive(source: String) -> String // a host-named message source
+  
+
+=== rust-design-9a86ac97
+  fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+      let message = Effect<Wait>.Map(incoming, Received)
+      let timeout = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(5)), fn(unit) {
+          TimedOut
+      })
+      Effect<Wait>.Choose([message, timeout])
+  }
+  
+
+=== rust-design-d55de336
+  actor(counter(0), fn {
+      Task.scope(fn {
+          let a = Task.Fork(fn {
+              Counter.Increment
+          })
+          let b = Task.Fork(fn {
+              Counter.Increment
+          })
+          a.Join
+          b.Join
+          Counter.Get
+      })!
+  })
+  

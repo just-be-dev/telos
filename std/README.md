@@ -235,6 +235,57 @@ Run `telos run examples/std/provider.telos` for a [scripted provider
 exchange](../examples/std/provider.telos) that installs the workspace only
 around dispatch.
 
+### `std/remote`
+
+Use an effect whose implementation runs in another program, such as a browser page and
+its server. The calling side answers each operation with a call, and the other side
+performs it with `std/protocol`. [The example](../examples/std/remote.telos) has both, joined
+in one program by a loopback.
+
+```telos
+import std/remote.{Unreachable, Wire, receive, send}
+
+effect Visits = Count(page: String) -> Int
+
+impl remote() for Visits {
+    Count(page), resume => match receive(send(Effect<Visits>.Count(page))) {
+        Ok(n) => resume(n)
+        Err(e) => Err(e)
+    }
+    return(value) => Ok(value)
+}
+
+fn banner() -> String requires Visits {
+    let n = Visits.Count("home")
+    "{n} visits so far"
+}
+
+fn main() -> Result<String, Unreachable> requires Wire {
+    banner() given remote()
+}
+```
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `Wire.Call(operation, arguments)` | `fn(String, Json) -> Result<Json, Unreachable>` | answered by the host, or by an implementation in a test |
+| `send(request)` | `fn(Effect<F>) -> Result<Json, Unreachable> requires { Wire, Outgoing<F> }` | arguments travel as an object of their names; `Outgoing<F>` is derived when every argument has a codec |
+| `receive(reply)` | `fn(Result<Json, Unreachable>) -> Result<A, Unreachable> requires Codec<A>` | an answer that does not decode is `Unreachable` too |
+
+`banner` doesn't know that `Visits` is remote. A call that fails or an answer that doesn't
+decode ends it at that request, and `remote` returns `Err(Unreachable(reason))`. An
+operation's own errors are different: they are part of its answer, so `resume` hands
+them to the caller's code. That needs the codec for `Result`, which only the Blood
+build derives so far.
+
+**The other side decides who may call what.** An entry like the example's `serve`
+performs every operation that the effect declares, for anyone who can reach it. Before
+it does, check who is calling and whether they may use that operation and those
+arguments. Keep operations that aren't for callers in another effect.
+
+In JavaScript, [`telos-js/remote`](../src/remote.ts) is the host of both sides:
+`fetchWire(url)` answers `Wire` with `fetch`, and `wireHandler` turns an entry like `serve` into a
+function from a `Request` to a `Response`.
+
 ### `std/option`
 
 Return a plain value for presence and `None` for absence. Use `x?` to return early
@@ -795,7 +846,8 @@ handles them; `telos:app` grants none.
   selective (`import std/list.{get}`) imports; functions passed as values across
   modules (`list.map(pairs, pair.swap)`).
 - Standard modules can import one another without cycles. For example,
-  `std/protocol` uses `std/codec`, `std/json` and `std/list`.
+  `std/protocol` uses `std/codec`, `std/json` and `std/list`; `std/remote` uses
+  `std/codec` and `std/json`.
 - An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
   the module is imported.
 - Private helpers such as `list.smaller` are unreachable from importers

@@ -474,8 +474,8 @@ def rewritten(rng, text):
     return text, commands
 
 
-def limits(keep):
-    """Every operation at the limits, called from the host with exact arguments."""
+def limit_calls():
+    """A program with a function for every operation, and the calls that take each to its limits."""
     near = lambda ns: sorted({n + d for n in ns for d in (-1, 0, 1)})
     points = near([0, 7, 10] + [s * 2**k for k in (7, 8, 15, 16, 29, 30, 31, 32, 59, 60, 61, 62, 63, 64) for s in (1, -1)])
     text, calls = "", []
@@ -503,6 +503,12 @@ def limits(keep):
         for f in ("shift_left", "shift_right"): add(f"{f}_{t}", [t, "Int"], t, f"{t}.{f}(a, b)", [(a, b) for a in held for b in [-2**70, -1, *range(bits + 1), 2**61, 2**64, 2**70]])
         add(f"show_{t}", [t], "String", '"{a}"', [(n,) for n in points])
         add(f"match_{t}", [t], "Int", f"match a {{ {LIMITS[t][0]}..0 => 0\n1..{LIMITS[t][1] // 2} => 1\n{LIMITS[t][1] // 2 + 1}..{LIMITS[t][1] - 1} => 2\n{LIMITS[t][1]} => 3 }}", [(n,) for n in held])
+    return text, calls
+
+
+def limits(keep):
+    """Every operation at the limits, called from the host with exact arguments."""
+    text, calls = limit_calls()
     f = os.path.join(keep, "limits.telos")
     with open(f, "w") as o: o.write(text)
     a, b = run([RUST, "compile", "--out", "-", f]), run([OUT + "/telos", "compile", "--out", "-", f])

@@ -1,0 +1,1384 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== examples/approval.telos
+parse 59e5d69a648e 3ef9ab68bc38
+check: verified
+  counting_from: counting_from(Int) for Counter
+  main: fn() -> ((Int, Int), (Int, Int))
+  pair: fn() -> (Int, Int)
+  ticket_review: fn(String) -> ((Int, Int), Bool)
+  two_pairs: fn() -> ((Int, Int), (Int, Int))
+signatures db17afcad0bc
+format same
+artifact v4 3753 47e4c79cbb1f
+contract 3a74c86144c0
+bindings 3df36c0999c1 223533a4d795 ae628d118829
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"int":"10"},{"int":"11"}]},{"tuple":[{"int":"12"},{"int":"13"}]}]} ((10, 11), (12, 13))
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"call":"two_pairs","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"call":"ticket_review","args":[{"string":"x"}],"grant":["Approval"]}
+< {"suspended":{"args":[{"string":"x"}],"effect":"Approval","op":"Wait"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ticket_review","args":[{"string":"ship it"}],"grant":["Approval"]}
+< {"suspended":{"args":[{"string":"ship it"}],"effect":"Approval","op":"Wait"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ticket_review","args":[{"string":"ship it"}],"grant":["Approval"]}
+< {"suspended":{"args":[{"string":"ship it"}],"effect":"Approval","op":"Wait"}}
+> {"resume":{"bool":true}}
+< {"tuple":[{"tuple":[{"int":"100"},{"int":"101"}]},{"bool":true}]} ((100, 101), true)
+> {"call":"ticket_review","args":[{"string":"no"}],"grant":["Approval"]}
+< {"suspended":{"args":[{"string":"no"}],"effect":"Approval","op":"Wait"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== examples/atm.telos
+parse c693c239f3eb 7dc138125f3d
+check: verified
+  atm: atm() for ATM
+  attempt: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
+  main: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
+  offline: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>))
+  session: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
+  test_bank: test_bank(String) for Bank
+  wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
+signatures 994efc1a6eaf
+format same
+artifact v4 5032 d916da220a7a
+contract e9025a9b64c6
+bindings c63378105125 1a785ad81884 b0c6aa0ac333
+> {"call":"attempt","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}}]} (Err(BankError), Err(NotAuthenticated))
+> {"call":"main","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"Bank","op":"Authenticate"}}
+> {"resume":{"ok":{"int":"100"}}}
+< {"suspended":{"args":[{"int":"100"},{"int":"50"}],"effect":"Bank","op":"Withdraw"}}
+> {"call":"main","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"Bank","op":"Authenticate"}}
+> {"resume":{"ok":{"int":"7"}}}
+< {"suspended":{"args":[{"int":"7"},{"int":"50"}],"effect":"Bank","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"7"},{"int":"50"}]}}}
+< {"ok":{"tuple":[{"int":"7"},{"int":"50"}]}} Ok((7, 50))
+> {"call":"offline","args":[]}
+< {"tuple":[{"ok":{"tuple":[{"int":"7"},{"int":"50"}]}},{"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}}]}]} (Ok((7, 50)), (Err(BankError), Err(NotAuthenticated)))
+> {"call":"session","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"call":"wrong_pin","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+=== examples/conditional-rows.telos
+parse ebfcdc41906b 11c7de485e14
+check: verified
+  callbacks: fn() -> (List<String>, (String, String))
+  display: fn('a) -> String
+  display_all: fn(List<'a>) -> List<String>
+  display_pair: fn('a, 'b) -> (String, String)
+  feed: feed() for Feed
+  impl Show#333#structEvent_0: impl Show#333#structEvent_0() for Show
+  impl Show#333#structEvent_1: impl Show#333#structEvent_1() for Show
+  impl Show#333#structStatus_0: impl Show#333#structStatus_0() for Show
+  impl Show#333#structStatus_1: impl Show#333#structStatus_1() for Show
+  impl Show#43: impl Show#43() for Show
+  impl Show#83: impl Show#83() for Show
+  main: fn() -> (String, String)
+  perform_and_show: fn(Effect<'a>) -> String
+signatures 1b48c8c01f48
+format same
+artifact v4 10594 c0eb8b6c191a
+contract e279961256e3
+bindings refused caada776db3f refused
+> {"call":"callbacks","args":[]}
+< {"tuple":[{"list":[{"string":"Count(1)"},{"string":"Message(ok)"}]},{"tuple":[{"string":"Count(2)"},{"string":"Ready(yes)"}]}]} ([\"Count(1)\", \"Message(ok)\"], (\"Count(2)\", \"Ready(yes)\"))
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"Message(hello)"},{"string":"2"}]} (\"Message(hello)\", \"2\")
+=== examples/consumers.telos
+parse 0116091e779f
+check: verified
+  affordable: fn(List<String>, Int) -> Bool
+  impl Iterate#11228: impl Iterate#11228() for Iterate
+  impl Iterate#11879: impl Iterate#11879() for Iterate
+  impl Iterate#12596: impl Iterate#12596() for Iterate
+  impl Iterate#13788: impl Iterate#13788() for Iterate
+  impl Iterate#14519: impl Iterate#14519() for Iterate
+  impl Iterate#15173: impl Iterate#15173() for Iterate
+  impl Iterate#499: impl Iterate#499() for Iterate
+  impl Iterate#926: impl Iterate#926() for Iterate
+  impl Prices#2375: impl Prices#2375() for Prices
+  main: fn() -> String
+  mean: fn('a) -> Int
+  priced: fn(String) -> Int?
+  and 32 imported 199c9ecc519f
+signatures f29b390b20a8
+format same
+artifact v4 24326 126659421fd1
+contract c410a9ccd4cf
+bindings 26bed65978ce 87baecf7a6a0 f024e185b41e
+> {"call":"affordable","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"}],"grant":["Prices"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Prices","op":"Of"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"bool":false} false
+> {"call":"affordable","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"}],"grant":["Prices"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Prices","op":"Of"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"affordable","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}],"grant":["Prices"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Prices","op":"Of"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Prices","op":"Of"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}}
+< {"bool":false} false
+> {"call":"affordable","args":[{"list":[]},{"int":"12"}],"grant":["Prices"]}
+< {"bool":true} true
+> {"call":"main","args":[]}
+< {"string":"dark=8 third-row-col=1 root=8 letters=3 mean=5 digits=54321 gap=true fits=true unknown=false"} \"dark=8 third-row-col=1 root=8 letters=3 mean=5 digits=54321 gap=true fits=true unknown=false\"
+> {"call":"priced","args":[{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"priced","args":[{"string":""}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"priced","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+=== examples/ranges.telos
+parse d48f135e6fd0 214bfee374a8
+check: verified
+  describe: fn(Int) -> String
+  first_square_over: fn(Int) -> Int
+  main: fn() -> (Range, Int, Int, Int, Bool, List<String>)
+  picked: fn() -> (Range, Int)
+  sum: fn(Range) -> Int
+  window: fn(Int, Int) -> Range
+signatures 2959e6f513bd
+format same
+artifact v4 4468 7164784b5669
+contract d0f15fab87f2
+bindings b4d153ea00c3 48ce256fa7c9 1bbc3880b5e1
+> {"call":"main","args":[]}
+< {"tuple":[{"range":{"first":"8","last":"12"}},{"int":"50"},{"int":"0"},{"int":"8"},{"bool":false},{"list":[{"string":"negative digit"},{"string":"zero"},{"string":"even digit"},{"string... 353 characters 93b6830aeddb
+> {"call":"picked","args":[],"grant":["Pick"]}
+< {"suspended":{"args":[{"range":{"first":"-2","last":"2"}}],"effect":"Pick","op":"Span"}}
+=== examples/recovery.telos
+parse b3cf5d173952 21bea358f731
+check: verified
+  find: fn(Int) -> Result<Int, NotFound | Unavailable>
+  first_found: fn(Int) -> Int
+  io: fn(Bool) -> Result<String, Denied | Missing>
+  lookup: fn(Int) -> Result<Int, Gone>
+signatures 016a1886973e
+format same
+artifact v4 4496 fd523f517575
+contract 5a0446083b1f
+bindings 7267ca580eb2 9a153e1915e8 e4e71154c37f
+> {"call":"io","args":[{"bool":true}]}
+< {"err":{"error":{"fields":[{"string":"a"}],"name":"Missing"}}} Err(Missing(\"a\"))
+> {"call":"lookup","args":[{"int":"3"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"0"}}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"lookup","args":[{"int":"3"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"1"}}
+< {"err":{"error":{"fields":[],"name":"Gone"}}} Err(Gone)
+> {"call":"lookup","args":[{"int":"30"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"30"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"0"}}
+< {"ok":{"int":"1000"}} Ok(1000)
+> {"call":"lookup","args":[{"int":"3"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"5"}}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"7"}}
+< {"ok":{"int":"12"}} Ok(12)
+> {"call":"first_found","args":[{"int":"5"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"1"}}
+< {"int":"-2"} -2
+> {"call":"first_found","args":[{"int":"5"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Users","op":"Find"}}
+> {"resume":{"int":"9"}}
+< {"int":"9"} 9
+=== examples/agent/agent.telos
+parse 31e99c5a28e6
+check: verified
+  agent: fn(String, Int, fn(String, json.Json) -> Result<Effect<'a>, codec.DecodeError>) -> Result<String, codec.DecodeError | DuplicateCall | TurnLimit>
+  impl Codec#10211: impl Codec#10211() for codec.Codec
+  impl Codec#10949: impl Codec#10949() for codec.Codec
+  impl Codec#11412: impl Codec#11412() for codec.Codec
+  impl Codec#13950: impl Codec#13950() for codec.Codec
+  impl Codec#14156: impl Codec#14156() for codec.Codec
+  impl Codec#14871: impl Codec#14871() for codec.Codec
+  impl Codec#15052#json_0.structJson: impl Codec#15052#json_0.structJson() for codec.Codec
+  impl Codec#15052#json_1.structJson: impl Codec#15052#json_1.structJson() for codec.Codec
+  impl Codec#15052#json_2.structJson: impl Codec#15052#json_2.structJson() for codec.Codec
+  impl Codec#15052#json_3.structJson: impl Codec#15052#json_3.structJson() for codec.Codec
+  impl Codec#15052#json_4.structJson: impl Codec#15052#json_4.structJson() for codec.Codec
+  impl Codec#15052#json_5.structJson: impl Codec#15052#json_5.structJson() for codec.Codec
+  impl Codec#15052#json_6.structJson: impl Codec#15052#json_6.structJson() for codec.Codec
+  impl Codec#15052#structMessage_0: impl Codec#15052#structMessage_0() for codec.Codec
+  impl Codec#15052#structMessage_1: impl Codec#15052#structMessage_1() for codec.Codec
+  impl Codec#15052#structMessage_2: impl Codec#15052#structMessage_2() for codec.Codec
+  impl Codec#15052#structResponse_0: impl Codec#15052#structResponse_0() for codec.Codec
+  impl Codec#15052#structResponse_1: impl Codec#15052#structResponse_1() for codec.Codec
+  impl Codec#15052#codec_0.structSchema: impl Codec#15052#codec_0.structSchema() for codec.Codec
+  impl Codec#15052#codec_1.structSchema: impl Codec#15052#codec_1.structSchema() for codec.Codec
+  impl Codec#15052#codec_10.structSchema: impl Codec#15052#codec_10.structSchema() for codec.Codec
+  impl Codec#15052#codec_11.structSchema: impl Codec#15052#codec_11.structSchema() for codec.Codec
+  impl Codec#15052#codec_2.structSchema: impl Codec#15052#codec_2.structSchema() for codec.Codec
+  impl Codec#15052#codec_3.structSchema: impl Codec#15052#codec_3.structSchema() for codec.Codec
+  impl Codec#15052#codec_4.structSchema: impl Codec#15052#codec_4.structSchema() for codec.Codec
+  impl Codec#15052#codec_5.structSchema: impl Codec#15052#codec_5.structSchema() for codec.Codec
+  impl Codec#15052#codec_6.structSchema: impl Codec#15052#codec_6.structSchema() for codec.Codec
+  impl Codec#15052#codec_7.structSchema: impl Codec#15052#codec_7.structSchema() for codec.Codec
+  impl Codec#15052#codec_8.structSchema: impl Codec#15052#codec_8.structSchema() for codec.Codec
+  impl Codec#15052#codec_9.structSchema: impl Codec#15052#codec_9.structSchema() for codec.Codec
+  impl Codec#8792: impl Codec#8792() for codec.Codec
+  impl Codec#8969: impl Codec#8969() for codec.Codec
+  impl Codec#9138: impl Codec#9138() for codec.Codec
+  impl Codec#9322: impl Codec#9322() for codec.Codec
+  impl Codec#9506: impl Codec#9506() for codec.Codec
+  impl Codec#9761: impl Codec#9761() for codec.Codec
+  impl Fields#13281: impl Fields#13281() for codec.Fields
+  impl Fields#13396: impl Fields#13396() for codec.Fields
+  impl Protocol#7115: impl Protocol#7115() for protocol.Protocol
+  impl Protocol#7235#codec_0.structCodec: impl Protocol#7235#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#7235#codec_1.structCodec: impl Protocol#7235#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#7235#codec_2.structCodec: impl Protocol#7235#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#7235#structModel_0: impl Protocol#7235#structModel_0() for protocol.Protocol
+  impl Protocol#7235#protocol_0.structProtocol: impl Protocol#7235#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#7235#protocol_1.structProtocol: impl Protocol#7235#protocol_1.structProtocol() for protocol.Protocol
+  and 19 imported 4efc2fd9c5ab
+signatures 720a721dd207
+format same
+artifact v4 81732 5c1391592fe0
+contract 3c801b5191ed
+=== examples/agent/calendar.telos
+parse ab24f01baaf0
+check: verified
+  impl Codec#10075: impl Codec#10075() for codec.Codec
+  impl Codec#10525: impl Codec#10525() for codec.Codec
+  impl Codec#11263: impl Codec#11263() for codec.Codec
+  impl Codec#11726: impl Codec#11726() for codec.Codec
+  impl Codec#14264: impl Codec#14264() for codec.Codec
+  impl Codec#14470: impl Codec#14470() for codec.Codec
+  impl Codec#15185: impl Codec#15185() for codec.Codec
+  impl Codec#15366#structEvent_0: impl Codec#15366#structEvent_0() for codec.Codec
+  impl Codec#15366#json_0.structJson: impl Codec#15366#json_0.structJson() for codec.Codec
+  impl Codec#15366#json_1.structJson: impl Codec#15366#json_1.structJson() for codec.Codec
+  impl Codec#15366#json_2.structJson: impl Codec#15366#json_2.structJson() for codec.Codec
+  impl Codec#15366#json_3.structJson: impl Codec#15366#json_3.structJson() for codec.Codec
+  impl Codec#15366#json_4.structJson: impl Codec#15366#json_4.structJson() for codec.Codec
+  impl Codec#15366#json_5.structJson: impl Codec#15366#json_5.structJson() for codec.Codec
+  impl Codec#15366#json_6.structJson: impl Codec#15366#json_6.structJson() for codec.Codec
+  impl Codec#15366#agent_0.structMessage: impl Codec#15366#agent_0.structMessage() for codec.Codec
+  impl Codec#15366#agent_1.structMessage: impl Codec#15366#agent_1.structMessage() for codec.Codec
+  impl Codec#15366#agent_2.structMessage: impl Codec#15366#agent_2.structMessage() for codec.Codec
+  impl Codec#15366#agent_0.structResponse: impl Codec#15366#agent_0.structResponse() for codec.Codec
+  impl Codec#15366#agent_1.structResponse: impl Codec#15366#agent_1.structResponse() for codec.Codec
+  impl Codec#15366#codec_0.structSchema: impl Codec#15366#codec_0.structSchema() for codec.Codec
+  impl Codec#15366#codec_1.structSchema: impl Codec#15366#codec_1.structSchema() for codec.Codec
+  impl Codec#15366#codec_10.structSchema: impl Codec#15366#codec_10.structSchema() for codec.Codec
+  impl Codec#15366#codec_11.structSchema: impl Codec#15366#codec_11.structSchema() for codec.Codec
+  impl Codec#15366#codec_2.structSchema: impl Codec#15366#codec_2.structSchema() for codec.Codec
+  impl Codec#15366#codec_3.structSchema: impl Codec#15366#codec_3.structSchema() for codec.Codec
+  impl Codec#15366#codec_4.structSchema: impl Codec#15366#codec_4.structSchema() for codec.Codec
+  impl Codec#15366#codec_5.structSchema: impl Codec#15366#codec_5.structSchema() for codec.Codec
+  impl Codec#15366#codec_6.structSchema: impl Codec#15366#codec_6.structSchema() for codec.Codec
+  impl Codec#15366#codec_7.structSchema: impl Codec#15366#codec_7.structSchema() for codec.Codec
+  impl Codec#15366#codec_8.structSchema: impl Codec#15366#codec_8.structSchema() for codec.Codec
+  impl Codec#15366#codec_9.structSchema: impl Codec#15366#codec_9.structSchema() for codec.Codec
+  impl Codec#9106: impl Codec#9106() for codec.Codec
+  impl Codec#9283: impl Codec#9283() for codec.Codec
+  impl Codec#9452: impl Codec#9452() for codec.Codec
+  impl Codec#9636: impl Codec#9636() for codec.Codec
+  impl Codec#9820: impl Codec#9820() for codec.Codec
+  impl Fields#13595: impl Fields#13595() for codec.Fields
+  impl Fields#13710: impl Fields#13710() for codec.Fields
+  impl Protocol#7429: impl Protocol#7429() for protocol.Protocol
+  impl Protocol#7549#structCalendar_0: impl Protocol#7549#structCalendar_0() for protocol.Protocol
+  impl Protocol#7549#structCalendar_1: impl Protocol#7549#structCalendar_1() for protocol.Protocol
+  impl Protocol#7549#structCalendar_2: impl Protocol#7549#structCalendar_2() for protocol.Protocol
+  impl Protocol#7549#codec_0.structCodec: impl Protocol#7549#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#7549#codec_1.structCodec: impl Protocol#7549#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#7549#codec_2.structCodec: impl Protocol#7549#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#7549#agent_0.structModel: impl Protocol#7549#agent_0.structModel() for protocol.Protocol
+  impl Protocol#7549#protocol_0.structProtocol: impl Protocol#7549#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#7549#protocol_1.structProtocol: impl Protocol#7549#protocol_1.structProtocol() for protocol.Protocol
+  run_agent: fn(String, Int) -> Result<String, codec.DecodeError | agent.DuplicateCall | agent.TurnLimit>
+  and 20 imported 88f7186981ba
+signatures 4f0885a6cadd
+format same
+artifact v4 102294 af52b49f0eee
+contract c448888d5d9f
+bindings 7b9fd49517e4 2891a2624ba9 79a4c64eefdc
+> {"call":"run_agent","args":[{"string":"ab"},{"int":"0"}],"grant":["Calendar","Model@agent"]}
+< {"err":{"error":{"fields":[],"name":"TurnLimit@agent"}}} Err(TurnLimit)
+> {"call":"run_agent","args":[{"string":""},{"int":"1"}],"grant":["Calendar","Model@agent"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"Message@agent","fields":[{"string":""}],"tag":"User"}}]},{"list":[{"opaque":"{ answer: SInt, arguments: SObject([]), name: \"Count\"... 565 characters d9e6c598b680
+> {"resume":{"variant":{"family":"Response@agent","tag":"Answer","fields":[{"string":"a é\n"}]}}}
+< {"ok":{"string":"a é\n"}} Ok(\"a é\\n\")
+> {"call":"run_agent","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Calendar","Model@agent"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"Message@agent","fields":[{"string":"a é\n"}],"tag":"User"}}]},{"list":[{"opaque":"{ answer: SInt, arguments: SObject([]), name: \"Co... 570 characters 212604d49e26
+> {"resume":{"variant":{"family":"Response@agent","tag":"Call","fields":[{"string":"ab"},{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}}}
+< {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
+=== examples/agent/coding.telos
+parse 31ee7b88c564
+check: verified
+  impl Codec#10088: impl Codec#10088() for codec.Codec
+  impl Codec#10272: impl Codec#10272() for codec.Codec
+  impl Codec#10456: impl Codec#10456() for codec.Codec
+  impl Codec#10711: impl Codec#10711() for codec.Codec
+  impl Codec#11161: impl Codec#11161() for codec.Codec
+  impl Codec#11899: impl Codec#11899() for codec.Codec
+  impl Codec#12362: impl Codec#12362() for codec.Codec
+  impl Codec#14900: impl Codec#14900() for codec.Codec
+  impl Codec#15106: impl Codec#15106() for codec.Codec
+  impl Codec#15821: impl Codec#15821() for codec.Codec
+  impl Codec#16002#json_0.structJson: impl Codec#16002#json_0.structJson() for codec.Codec
+  impl Codec#16002#json_1.structJson: impl Codec#16002#json_1.structJson() for codec.Codec
+  impl Codec#16002#json_2.structJson: impl Codec#16002#json_2.structJson() for codec.Codec
+  impl Codec#16002#json_3.structJson: impl Codec#16002#json_3.structJson() for codec.Codec
+  impl Codec#16002#json_4.structJson: impl Codec#16002#json_4.structJson() for codec.Codec
+  impl Codec#16002#json_5.structJson: impl Codec#16002#json_5.structJson() for codec.Codec
+  impl Codec#16002#json_6.structJson: impl Codec#16002#json_6.structJson() for codec.Codec
+  impl Codec#16002#agent_0.structMessage: impl Codec#16002#agent_0.structMessage() for codec.Codec
+  impl Codec#16002#agent_1.structMessage: impl Codec#16002#agent_1.structMessage() for codec.Codec
+  impl Codec#16002#agent_2.structMessage: impl Codec#16002#agent_2.structMessage() for codec.Codec
+  impl Codec#16002#agent_0.structResponse: impl Codec#16002#agent_0.structResponse() for codec.Codec
+  impl Codec#16002#agent_1.structResponse: impl Codec#16002#agent_1.structResponse() for codec.Codec
+  impl Codec#16002#codec_0.structSchema: impl Codec#16002#codec_0.structSchema() for codec.Codec
+  impl Codec#16002#codec_1.structSchema: impl Codec#16002#codec_1.structSchema() for codec.Codec
+  impl Codec#16002#codec_10.structSchema: impl Codec#16002#codec_10.structSchema() for codec.Codec
+  impl Codec#16002#codec_11.structSchema: impl Codec#16002#codec_11.structSchema() for codec.Codec
+  impl Codec#16002#codec_2.structSchema: impl Codec#16002#codec_2.structSchema() for codec.Codec
+  impl Codec#16002#codec_3.structSchema: impl Codec#16002#codec_3.structSchema() for codec.Codec
+  impl Codec#16002#codec_4.structSchema: impl Codec#16002#codec_4.structSchema() for codec.Codec
+  impl Codec#16002#codec_5.structSchema: impl Codec#16002#codec_5.structSchema() for codec.Codec
+  impl Codec#16002#codec_6.structSchema: impl Codec#16002#codec_6.structSchema() for codec.Codec
+  impl Codec#16002#codec_7.structSchema: impl Codec#16002#codec_7.structSchema() for codec.Codec
+  impl Codec#16002#codec_8.structSchema: impl Codec#16002#codec_8.structSchema() for codec.Codec
+  impl Codec#16002#codec_9.structSchema: impl Codec#16002#codec_9.structSchema() for codec.Codec
+  impl Codec#9742: impl Codec#9742() for codec.Codec
+  impl Codec#9919: impl Codec#9919() for codec.Codec
+  impl Fields#14231: impl Fields#14231() for codec.Fields
+  impl Fields#14346: impl Fields#14346() for codec.Fields
+  impl Protocol#8065: impl Protocol#8065() for protocol.Protocol
+  impl Protocol#8185#structApproval_0: impl Protocol#8185#structApproval_0() for protocol.Protocol
+  impl Protocol#8185#codec_0.structCodec: impl Protocol#8185#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#8185#codec_1.structCodec: impl Protocol#8185#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#8185#codec_2.structCodec: impl Protocol#8185#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#8185#structCoding_0: impl Protocol#8185#structCoding_0() for protocol.Protocol
+  impl Protocol#8185#structCoding_1: impl Protocol#8185#structCoding_1() for protocol.Protocol
+  impl Protocol#8185#structCoding_2: impl Protocol#8185#structCoding_2() for protocol.Protocol
+  impl Protocol#8185#structCoding_3: impl Protocol#8185#structCoding_3() for protocol.Protocol
+  impl Protocol#8185#agent_0.structModel: impl Protocol#8185#agent_0.structModel() for protocol.Protocol
+  impl Protocol#8185#structProcess_0: impl Protocol#8185#structProcess_0() for protocol.Protocol
+  impl Protocol#8185#protocol_0.structProtocol: impl Protocol#8185#protocol_0.structProtocol() for protocol.Protocol
+  and 7 more 87b21efdf1fb
+  and 20 imported 88f7186981ba
+signatures 6861e30b42cf
+format same
+artifact v4 119282 739abfd54d42
+contract 5a10c9bbde23
+bindings ca97c379150a 5fe459ce6851 101a86250d22
+> {"call":"run_agent","args":[{"string":"ab"},{"int":"0"}],"grant":["Approval","Model@agent","Process","Workspace"]}
+< {"err":{"error":{"fields":[],"name":"TurnLimit@agent"}}} Err(TurnLimit)
+> {"call":"run_agent","args":[{"string":""},{"int":"1"}],"grant":["Approval","Model@agent","Process","Workspace"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"Message@agent","fields":[{"string":""}],"tag":"User"}}]},{"list":[{"opaque":"{ answer: SString, arguments: SObject([(\"command\", SS... 571 characters 193d68023a43
+> {"resume":{"variant":{"family":"Response@agent","tag":"Answer","fields":[{"string":"a é\n"}]}}}
+< {"ok":{"string":"a é\n"}} Ok(\"a é\\n\")
+> {"call":"run_agent","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Approval","Model@agent","Process","Workspace"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"Message@agent","fields":[{"string":"a é\n"}],"tag":"User"}}]},{"list":[{"opaque":"{ answer: SString, arguments: SObject([(\"command\... 576 characters be6d69af8ff9
+> {"resume":{"variant":{"family":"Response@agent","tag":"Call","fields":[{"string":"ab"},{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}}}
+< {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
+=== examples/agent/research.telos
+parse c2591e155aff
+check: verified
+  impl Codec#10071: impl Codec#10071() for codec.Codec
+  impl Codec#10521: impl Codec#10521() for codec.Codec
+  impl Codec#11259: impl Codec#11259() for codec.Codec
+  impl Codec#11722: impl Codec#11722() for codec.Codec
+  impl Codec#14260: impl Codec#14260() for codec.Codec
+  impl Codec#14466: impl Codec#14466() for codec.Codec
+  impl Codec#15181: impl Codec#15181() for codec.Codec
+  impl Codec#15362#structDocument_0: impl Codec#15362#structDocument_0() for codec.Codec
+  impl Codec#15362#structDocument_1: impl Codec#15362#structDocument_1() for codec.Codec
+  impl Codec#15362#json_0.structJson: impl Codec#15362#json_0.structJson() for codec.Codec
+  impl Codec#15362#json_1.structJson: impl Codec#15362#json_1.structJson() for codec.Codec
+  impl Codec#15362#json_2.structJson: impl Codec#15362#json_2.structJson() for codec.Codec
+  impl Codec#15362#json_3.structJson: impl Codec#15362#json_3.structJson() for codec.Codec
+  impl Codec#15362#json_4.structJson: impl Codec#15362#json_4.structJson() for codec.Codec
+  impl Codec#15362#json_5.structJson: impl Codec#15362#json_5.structJson() for codec.Codec
+  impl Codec#15362#json_6.structJson: impl Codec#15362#json_6.structJson() for codec.Codec
+  impl Codec#15362#agent_0.structMessage: impl Codec#15362#agent_0.structMessage() for codec.Codec
+  impl Codec#15362#agent_1.structMessage: impl Codec#15362#agent_1.structMessage() for codec.Codec
+  impl Codec#15362#agent_2.structMessage: impl Codec#15362#agent_2.structMessage() for codec.Codec
+  impl Codec#15362#agent_0.structResponse: impl Codec#15362#agent_0.structResponse() for codec.Codec
+  impl Codec#15362#agent_1.structResponse: impl Codec#15362#agent_1.structResponse() for codec.Codec
+  impl Codec#15362#codec_0.structSchema: impl Codec#15362#codec_0.structSchema() for codec.Codec
+  impl Codec#15362#codec_1.structSchema: impl Codec#15362#codec_1.structSchema() for codec.Codec
+  impl Codec#15362#codec_10.structSchema: impl Codec#15362#codec_10.structSchema() for codec.Codec
+  impl Codec#15362#codec_11.structSchema: impl Codec#15362#codec_11.structSchema() for codec.Codec
+  impl Codec#15362#codec_2.structSchema: impl Codec#15362#codec_2.structSchema() for codec.Codec
+  impl Codec#15362#codec_3.structSchema: impl Codec#15362#codec_3.structSchema() for codec.Codec
+  impl Codec#15362#codec_4.structSchema: impl Codec#15362#codec_4.structSchema() for codec.Codec
+  impl Codec#15362#codec_5.structSchema: impl Codec#15362#codec_5.structSchema() for codec.Codec
+  impl Codec#15362#codec_6.structSchema: impl Codec#15362#codec_6.structSchema() for codec.Codec
+  impl Codec#15362#codec_7.structSchema: impl Codec#15362#codec_7.structSchema() for codec.Codec
+  impl Codec#15362#codec_8.structSchema: impl Codec#15362#codec_8.structSchema() for codec.Codec
+  impl Codec#15362#codec_9.structSchema: impl Codec#15362#codec_9.structSchema() for codec.Codec
+  impl Codec#9102: impl Codec#9102() for codec.Codec
+  impl Codec#9279: impl Codec#9279() for codec.Codec
+  impl Codec#9448: impl Codec#9448() for codec.Codec
+  impl Codec#9632: impl Codec#9632() for codec.Codec
+  impl Codec#9816: impl Codec#9816() for codec.Codec
+  impl Fields#13591: impl Fields#13591() for codec.Fields
+  impl Fields#13706: impl Fields#13706() for codec.Fields
+  impl Protocol#7425: impl Protocol#7425() for protocol.Protocol
+  impl Protocol#7545#codec_0.structCodec: impl Protocol#7545#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#7545#codec_1.structCodec: impl Protocol#7545#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#7545#codec_2.structCodec: impl Protocol#7545#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#7545#agent_0.structModel: impl Protocol#7545#agent_0.structModel() for protocol.Protocol
+  impl Protocol#7545#protocol_0.structProtocol: impl Protocol#7545#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#7545#protocol_1.structProtocol: impl Protocol#7545#protocol_1.structProtocol() for protocol.Protocol
+  impl Protocol#7545#structResearch_0: impl Protocol#7545#structResearch_0() for protocol.Protocol
+  impl Protocol#7545#structResearch_1: impl Protocol#7545#structResearch_1() for protocol.Protocol
+  run_agent: fn(String, Int) -> Result<String, codec.DecodeError | agent.DuplicateCall | agent.TurnLimit>
+  and 20 imported 88f7186981ba
+signatures 51ff7d89190b
+format same
+artifact v4 99990 4a504521981f
+contract 0e571b707801
+bindings 6661ec617a5f c0971de100e1 b260b42260b8
+> {"call":"run_agent","args":[{"string":"ab"},{"int":"0"}],"grant":["Model@agent","Research"]}
+< {"err":{"error":{"fields":[],"name":"TurnLimit@agent"}}} Err(TurnLimit)
+> {"call":"run_agent","args":[{"string":""},{"int":"1"}],"grant":["Model@agent","Research"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"Message@agent","fields":[{"string":""}],"tag":"User"}}]},{"list":[{"opaque":"{ answer: SUnion([(\"Found\", STuple([SString, SString]... 421 characters cb6fe424c3ce
+> {"resume":{"variant":{"family":"Response@agent","tag":"Answer","fields":[{"string":"a é\n"}]}}}
+< {"ok":{"string":"a é\n"}} Ok(\"a é\\n\")
+> {"call":"run_agent","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Model@agent","Research"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"Message@agent","fields":[{"string":"a é\n"}],"tag":"User"}}]},{"list":[{"opaque":"{ answer: SUnion([(\"Found\", STuple([SString, SSt... 426 characters 5f1f1877ab6c
+> {"resume":{"variant":{"family":"Response@agent","tag":"Call","fields":[{"string":"ab"},{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}}}
+< {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
+=== examples/agent/team.telos
+parse 2c5e6c0b3e4c
+check: verified
+  impl Codec#10025: impl Codec#10025() for codec.Codec
+  impl Codec#10475: impl Codec#10475() for codec.Codec
+  impl Codec#11213: impl Codec#11213() for codec.Codec
+  impl Codec#11676: impl Codec#11676() for codec.Codec
+  impl Codec#14214: impl Codec#14214() for codec.Codec
+  impl Codec#14420: impl Codec#14420() for codec.Codec
+  impl Codec#15135: impl Codec#15135() for codec.Codec
+  impl Codec#15316#json_0.structJson: impl Codec#15316#json_0.structJson() for codec.Codec
+  impl Codec#15316#json_1.structJson: impl Codec#15316#json_1.structJson() for codec.Codec
+  impl Codec#15316#json_2.structJson: impl Codec#15316#json_2.structJson() for codec.Codec
+  impl Codec#15316#json_3.structJson: impl Codec#15316#json_3.structJson() for codec.Codec
+  impl Codec#15316#json_4.structJson: impl Codec#15316#json_4.structJson() for codec.Codec
+  impl Codec#15316#json_5.structJson: impl Codec#15316#json_5.structJson() for codec.Codec
+  impl Codec#15316#json_6.structJson: impl Codec#15316#json_6.structJson() for codec.Codec
+  impl Codec#15316#agent_0.structMessage: impl Codec#15316#agent_0.structMessage() for codec.Codec
+  impl Codec#15316#agent_1.structMessage: impl Codec#15316#agent_1.structMessage() for codec.Codec
+  impl Codec#15316#agent_2.structMessage: impl Codec#15316#agent_2.structMessage() for codec.Codec
+  impl Codec#15316#agent_0.structResponse: impl Codec#15316#agent_0.structResponse() for codec.Codec
+  impl Codec#15316#agent_1.structResponse: impl Codec#15316#agent_1.structResponse() for codec.Codec
+  impl Codec#15316#codec_0.structSchema: impl Codec#15316#codec_0.structSchema() for codec.Codec
+  impl Codec#15316#codec_1.structSchema: impl Codec#15316#codec_1.structSchema() for codec.Codec
+  impl Codec#15316#codec_10.structSchema: impl Codec#15316#codec_10.structSchema() for codec.Codec
+  impl Codec#15316#codec_11.structSchema: impl Codec#15316#codec_11.structSchema() for codec.Codec
+  impl Codec#15316#codec_2.structSchema: impl Codec#15316#codec_2.structSchema() for codec.Codec
+  impl Codec#15316#codec_3.structSchema: impl Codec#15316#codec_3.structSchema() for codec.Codec
+  impl Codec#15316#codec_4.structSchema: impl Codec#15316#codec_4.structSchema() for codec.Codec
+  impl Codec#15316#codec_5.structSchema: impl Codec#15316#codec_5.structSchema() for codec.Codec
+  impl Codec#15316#codec_6.structSchema: impl Codec#15316#codec_6.structSchema() for codec.Codec
+  impl Codec#15316#codec_7.structSchema: impl Codec#15316#codec_7.structSchema() for codec.Codec
+  impl Codec#15316#codec_8.structSchema: impl Codec#15316#codec_8.structSchema() for codec.Codec
+  impl Codec#15316#codec_9.structSchema: impl Codec#15316#codec_9.structSchema() for codec.Codec
+  impl Codec#9056: impl Codec#9056() for codec.Codec
+  impl Codec#9233: impl Codec#9233() for codec.Codec
+  impl Codec#9402: impl Codec#9402() for codec.Codec
+  impl Codec#9586: impl Codec#9586() for codec.Codec
+  impl Codec#9770: impl Codec#9770() for codec.Codec
+  impl Fields#13545: impl Fields#13545() for codec.Fields
+  impl Fields#13660: impl Fields#13660() for codec.Fields
+  impl Protocol#7379: impl Protocol#7379() for protocol.Protocol
+  impl Protocol#7499#codec_0.structCodec: impl Protocol#7499#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#7499#codec_1.structCodec: impl Protocol#7499#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#7499#codec_2.structCodec: impl Protocol#7499#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#7499#structDelegation_0: impl Protocol#7499#structDelegation_0() for protocol.Protocol
+  impl Protocol#7499#structDelegation_1: impl Protocol#7499#structDelegation_1() for protocol.Protocol
+  impl Protocol#7499#agent_0.structModel: impl Protocol#7499#agent_0.structModel() for protocol.Protocol
+  impl Protocol#7499#protocol_0.structProtocol: impl Protocol#7499#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#7499#protocol_1.structProtocol: impl Protocol#7499#protocol_1.structProtocol() for protocol.Protocol
+  run_agent: fn(String, Int) -> Result<String, codec.DecodeError | agent.DuplicateCall | agent.TurnLimit>
+  and 20 imported 88f7186981ba
+signatures ca145c06dec1
+format same
+artifact v4 92379 868678f5a54e
+contract 111d6e18df47
+bindings 1f93a5e130c0 dd7a8bafbe60 e686aa899a09
+> {"call":"run_agent","args":[{"string":"ab"},{"int":"0"}],"grant":["Delegation","Model@agent"]}
+< {"err":{"error":{"fields":[],"name":"TurnLimit@agent"}}} Err(TurnLimit)
+> {"call":"run_agent","args":[{"string":""},{"int":"1"}],"grant":["Delegation","Model@agent"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"Message@agent","fields":[{"string":""}],"tag":"User"}}]},{"list":[{"opaque":"{ answer: SString, arguments: SObject([(\"question\", S... 367 characters c62112d87065
+> {"resume":{"variant":{"family":"Response@agent","tag":"Answer","fields":[{"string":"a é\n"}]}}}
+< {"ok":{"string":"a é\n"}} Ok(\"a é\\n\")
+> {"call":"run_agent","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Delegation","Model@agent"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"Message@agent","fields":[{"string":"a é\n"}],"tag":"User"}}]},{"list":[{"opaque":"{ answer: SString, arguments: SObject([(\"question... 372 characters cc9c134c4cf6
+> {"resume":{"variant":{"family":"Response@agent","tag":"Call","fields":[{"string":"ab"},{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}}}
+< {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
+=== examples/checkers/checkers.telos
+parse 1f0c8847105c 599cd4600691
+check: verified
+  abs: fn(Int) -> Int
+  apply_move: fn(List<List<Piece?>>, Player, { col: Int, row: Int }, { col: Int, row: Int }, Path) -> ((TurnState, List<List<Piece?>>), MoveResult)
+  can_move: fn(List<List<Piece?>>, Player, Search) -> Bool
+  can_move_from: fn(List<List<Piece?>>, Player, { col: Int, row: Int }, Search) -> Bool
+  cell: fn(List<List<Piece?>>, { col: Int, row: Int }) -> Piece?
+  check_path: fn(List<List<Piece?>>, Player, { col: Int, row: Int }, { col: Int, row: Int }) -> Result<Path, IllegalMove>
+  check_squares: fn({ col: Int, row: Int }, { col: Int, row: Int }) -> Result<(), IllegalMove>
+  crown_row: fn(Player) -> Int
+  empty_board: fn() -> List<List<Piece?>>
+  file: fn(String) -> Int
+  finish: fn(Reading) -> Command
+  first_dark: fn(Int) -> Int
+  game: game(Player, List<List<Piece?>>) for Game
+  help: fn() -> ()
+  may_go: fn(Piece, Int) -> Bool
+  message: fn(Outcome) -> String
+  new_board: fn() -> List<List<Piece?>>
+  on_board: fn({ col: Int, row: Int }) -> Bool
+  opponent: fn(Player) -> Player
+  owned_piece: fn(List<List<Piece?>>, Player, { col: Int, row: Int }) -> Piece?
+  parse: fn(List<String>) -> Command
+  play: fn() -> Outcome
+  play_game: fn() -> Outcome
+  prompt: fn(TurnState) -> String
+  put: fn(List<List<Piece?>>, { col: Int, row: Int }, Piece?) -> List<List<Piece?>>
+  rank: fn(String) -> Int
+  render: fn(List<List<Piece?>>) -> String
+  say: fn(String) -> ()
+  show: fn() -> ()
+  start_turn: fn(List<List<Piece?>>, Player) -> TurnState
+  starting_piece: fn(Int) -> Piece?
+  step: fn(TurnState) -> ()
+  symbol: fn(Piece?) -> String
+  unit_step: fn(Int) -> Int
+signatures 5877b6562a9b
+format same
+artifact v4 21759 f832bdc33052
+contract a4311a033ce8
+bindings 3a1f390721fe 9d58347fb43f 4fcfc6052067
+> {"call":"new_board","args":[]}
+< {"list":[{"list":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Piece","fields":[{"variant":{"family":"Player","fields":[],"tag":"White"}}],"tag":"Man"}}],"tag":"Some"}}... 7101 characters f84123c308e2
+> {"call":"start_turn","args":[{"list":[{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}}]},{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}}]},{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}}]}]},{"variant":{"family":"Player","tag":"Black","fields":[]}}]}
+< {"variant":{"family":"TurnState","fields":[{"variant":{"family":"Player","fields":[],"tag":"Black"}}],"tag":"Choosing"}} Choosing(Black)
+> {"call":"step","args":[{"variant":{"family":"TurnState","tag":"Choosing","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}],"grant":["Terminal","Game"]}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"c"},{"string":"3"},{"string":"-"},{"string":"d"},{"string":"4"}]}]}}}
+< {"suspended":{"args":[{"opaque":"{ col: 3, row: 3 }"},{"opaque":"{ col: 4, row: 4 }"}],"effect":"Game","op":"Move"}}
+> {"resume":{"err":{"error":{"name":"IllegalMove","fields":[{"string":"not on my watch"}]}}}}
+< {"suspended":{"args":[{"string":"not on my watch\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"play_game","args":[],"grant":["Game","Terminal"]}
+< {"suspended":{"args":[],"effect":"Game","op":"Snapshot"}}
+> {"resume":{"list":[{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]}]}}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    .   .   .   .  8\n7  .   .   .   .    7\n6    .   .   .   .  6\n5  .   .   .   .    5\n4    .   .   .   .  4\n3  .   .   .   ... 299 characters 5ccd2a5711d1
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Game","op":"Turn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"play","args":[],"grant":["Terminal"]}
+< {"suspended":{"args":[{"string":"Checkers: Black moves first. Type ? for help.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    b   b   b   b  6\n5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   w   w   ... 299 characters 04b0913c522c
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"?"}]}]}}}
+< {"suspended":{"args":[{"string":"Type a move as two squares, file then rank: f6-e5 (also f6 e5 or f6e5).\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Use x only for a jump, e.g. e5xc3. Enter one jump at a time.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black (b) moves down, White (w) moves up; kings (B, W) move both ways.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Jumping is mandatory. After a jump, keep jumping with the same piece while you can.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"z"},{"string":"z"}]}]}}}
+< {"suspended":{"args":[{"string":"Could not read that. Type a move like f6-e5, ? for help, or q to quit.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"b"},{"string":"6"},{"string":"-"},{"string":"a"},{"string":"5"}]}]}}}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    .   b   b   b  6\n5  b   .   .   .    5\n4    .   .   .   .  4\n3  w   w   w   ... 299 characters 38f71b1315b9
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"White to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"q"}]}]}}}
+< {"suspended":{"args":[{"string":"White quits. Black wins.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"variant":{"family":"Outcome","fields":[{"variant":{"family":"Player","fields":[],"tag":"Black"}},{"variant":{"family":"EndReason","fields":[],"tag":"Resignation"}}],"tag":"Won"}} Won(Black, Resignation)
+> {"call":"play","args":[],"grant":["Terminal"]}
+< {"suspended":{"args":[{"string":"Checkers: Black moves first. Type ? for help.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    b   b   b   b  6\n5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   w   w   ... 299 characters 04b0913c522c
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"?"}]}]}}}
+< {"suspended":{"args":[{"string":"Type a move as two squares, file then rank: f6-e5 (also f6 e5 or f6e5).\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Use x only for a jump, e.g. e5xc3. Enter one jump at a time.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black (b) moves down, White (w) moves up; kings (B, W) move both ways.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Jumping is mandatory. After a jump, keep jumping with the same piece while you can.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"z"},{"string":"z"}]}]}}}
+< {"suspended":{"args":[{"string":"Could not read that. Type a move like f6-e5, ? for help, or q to quit.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"a"},{"string":"1"},{"string":"-"},{"string":"b"},{"string":"2"}]}]}}}
+< {"suspended":{"args":[{"string":"You have no piece on that square.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"f"},{"string":"6"},{"string":"-"},{"string":"e"},{"string":"5"}]}]}}}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    b   b   .   b  6\n5  .   .   b   .    5\n4    .   .   .   .  4\n3  w   w   w   ... 299 characters 973fb1c9533f
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"White to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"c"},{"string":"3"},{"string":"-"},{"string":"d"},{"string":"4"}]}]}}}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    b   b   .   b  6\n5  .   .   b   .    5\n4    .   w   .   .  4\n3  w   .   w   ... 299 characters c276c624ed45
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"E"},{"string":"5"},{"string":"x"},{"string":"c"},{"string":"3"}]}]}}}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    b   b   .   b  6\n5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   b   w   ... 299 characters c3aaa810b682
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"White to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"q"}]}]}}}
+< {"suspended":{"args":[{"string":"White quits. Black wins.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"variant":{"family":"Outcome","fields":[{"variant":{"family":"Player","fields":[],"tag":"Black"}},{"variant":{"family":"EndReason","fields":[],"tag":"Resignation"}}],"tag":"Won"}} Won(Black, Resignation)
+> {"call":"play","args":[],"grant":["Terminal"]}
+< {"suspended":{"args":[{"string":"Checkers: Black moves first. Type ? for help.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    b   b   b   b  6\n5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   w   w   ... 299 characters 04b0913c522c
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"f"},{"string":"6"},{"string":"-"},{"string":"e"},{"string":"5"}]}]}}}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    b   b   .   b  6\n5  .   .   b   .    5\n4    .   .   .   .  4\n3  w   w   w   ... 299 characters 973fb1c9533f
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"White to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"n"},{"string":"o"},{"string":"n"},{"string":"s"},{"string":"e"},{"string":"n"},{"string":"s"},{"string":"e"}]}]}}}
+< {"suspended":{"args":[{"string":"Could not read that. Type a move like f6-e5, ? for help, or q to quit.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"White to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"c"},{"string":"3"},{"string":"-"},{"string":"c"},{"string":"4"}]}]}}}
+< {"suspended":{"args":[{"string":"Move diagonally: one square, or two to jump.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"White to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"f"},{"string":"6"},{"string":"-"},{"string":"e"},{"string":"5"}]}]}}}
+< {"suspended":{"args":[{"string":"You have no piece on that square.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"White to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"c"},{"string":"3"},{"string":"-"},{"string":"d"},{"string":"4"}]}]}}}
+< {"suspended":{"args":[{"string":"\n   a b c d e f g h\n8    b   b   b   b  8\n7  b   b   b   b    7\n6    b   b   .   b  6\n5  .   .   b   .    5\n4    .   w   .   .  4\n3  w   .   w   ... 299 characters c276c624ed45
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"g"},{"string":"7"},{"string":"-"},{"string":"f"},{"string":"6"}]}]}}}
+< {"suspended":{"args":[{"string":"A jump is available, and jumping is mandatory.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"Black to move (? help, q quit): "}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal","op":"ReadLine"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"list":[{"string":"q"}]}]}}}
+< {"suspended":{"args":[{"string":"Black quits. White wins.\n"}],"effect":"Terminal","op":"Write"}}
+> {"resume":"unit"}
+< {"variant":{"family":"Outcome","fields":[{"variant":{"family":"Player","fields":[],"tag":"White"}},{"variant":{"family":"EndReason","fields":[],"tag":"Resignation"}}],"tag":"Won"}} Won(White, Resignation)
+> {"call":"opponent","args":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}
+< {"variant":{"family":"Player","fields":[],"tag":"White"}} White
+> {"call":"parse","args":[{"list":[{"string":"c"},{"string":"3"},{"string":"-"},{"string":"d"},{"string":"4"}]}]}
+< {"variant":{"family":"Command","fields":[{"opaque":"{ col: 3, row: 3 }"},{"opaque":"{ col: 4, row: 4 }"}],"tag":"Move"}} Move({ col: 3, row: 3 }, { col: 4, row: 4 })
+> {"call":"message","args":[{"variant":{"family":"Outcome","tag":"Won","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}},{"variant":{"family":"EndReason","tag":"Resignation","fields":[]}}]}}]}
+< {"string":"Black quits. White wins."} \"Black quits. White wins.\"
+=== examples/cli/calc.telos
+parse 094332d3a995
+check: verified
+  app: fn() -> cli.Command<{ code: Int, stderr: String, stdout: String }>
+  impl Inputs#11178: impl Inputs#11178({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) for cli.Inputs
+  impl Iterate#47462: impl Iterate#47462() for Iterate
+  impl Iterate#48113: impl Iterate#48113() for Iterate
+  impl Iterate#48830: impl Iterate#48830() for Iterate
+  impl Iterate#50022: impl Iterate#50022() for Iterate
+  impl Iterate#50753: impl Iterate#50753() for Iterate
+  impl Iterate#51407: impl Iterate#51407() for Iterate
+  main: fn(List<String>) -> { code: Int, stderr: String, stdout: String }
+  pow: fn(Int, Int, Bool) -> { code: Int, stderr: String, stdout: String }
+  range: fn(Int, Int, Int, String) -> { code: Int, stderr: String, stdout: String }
+  sum: fn(List<Int>, Bool) -> { code: Int, stderr: String, stdout: String }
+  texts: fn(List<Int>) -> List<String>
+  and 136 imported 54b740bc8cc2
+signatures 1934ff75042b
+format same
+artifact v4 84136 8066dde3c60a
+contract 1ae303ac023b
+bindings refused 33bf42db4640 refused
+> {"call":"app","args":[]}
+< {"variant":{"family":"Command@std/cli","fields":[{"opaque":"{ about: \"Whole-number arithmetic on the command line\", name: \"calc\", params: [{ fallback: None, help: \"Show the working... 3885 characters 6091ecebc563
+> {"call":"main","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"opaque":"{ code: 2, stderr: \"error: unrecognized command 'ab'\\n\\nUsage: calc [OPTIONS] <COMMAND>\\n\\nFor more information, try 'calc --help'.\\n\", stdout: \"\" }"} { code: 2, std... 330 characters 83593fadaadb
+> {"call":"main","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"opaque":"{ code: 2, stderr: \"error: unrecognized command ''\\n\\nUsage: calc [OPTIONS] <COMMAND>\\n\\nFor more information, try 'calc --help'.\\n\", stdout: \"\" }"} { code: 2, stder... 326 characters 75a431241e50
+> {"call":"main","args":[{"list":[]}]}
+< {"opaque":"{ code: 2, stderr: \"error: a command is required\\n\\nUsage: calc [OPTIONS] <COMMAND>\\n\\nFor more information, try 'calc --help'.\\n\", stdout: \"\" }"} { code: 2, stderr:... 322 characters e35e73b54f69
+> {"call":"pow","args":[{"int":"3"},{"int":"0"},{"bool":true}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"3^0 = 1\\n\" }"} { code: 0, stderr: \"\", stdout: \"3^0 = 1\\n\" }
+> {"call":"pow","args":[{"int":"0"},{"int":"1"},{"bool":false}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"0\\n\" }"} { code: 0, stderr: \"\", stdout: \"0\\n\" }
+> {"call":"pow","args":[{"int":"1"},{"int":"12"},{"bool":true}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"1^12 = 1\\n\" }"} { code: 0, stderr: \"\", stdout: \"1^12 = 1\\n\" }
+> {"call":"range","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"string":"ab"}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"\\n\" }"} { code: 0, stderr: \"\", stdout: \"\\n\" }
+> {"call":"range","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"string":""}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"0\\n\" }"} { code: 0, stderr: \"\", stdout: \"0\\n\" }
+> {"call":"range","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"string":"a é\n"}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"1a é\\n4a é\\n7a é\\n10\\n\" }"} { code: 0, stderr: \"\", stdout: \"1a é\\n4a é\\n7a é\\n10\\n\" }
+> {"call":"sum","args":[{"list":[{"int":"3"},{"int":"0"}]},{"bool":false}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"3\\n\" }"} { code: 0, stderr: \"\", stdout: \"3\\n\" }
+> {"call":"sum","args":[{"list":[{"int":"0"},{"int":"1"}]},{"bool":true}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"0 + 1 = 1\\n\" }"} { code: 0, stderr: \"\", stdout: \"0 + 1 = 1\\n\" }
+> {"call":"sum","args":[{"list":[]},{"bool":false}]}
+< {"opaque":"{ code: 0, stderr: \"\", stdout: \"0\\n\" }"} { code: 0, stderr: \"\", stdout: \"0\\n\" }
+> {"call":"texts","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"list":[{"string":"3"},{"string":"0"}]} [\"3\", \"0\"]
+> {"call":"texts","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"list":[{"string":"0"},{"string":"1"}]} [\"0\", \"1\"]
+> {"call":"texts","args":[{"list":[]}]}
+< {"list":[]} []
+=== examples/modules/plugin-loading.telos
+parse c7ba8d4a8d7a
+check: verified
+  apply: fn(String, String) -> Result<String, LoadError>
+  describe: fn(Result<String, LoadError>) -> String
+  main: fn() -> (String, String, String)
+  registry: registry() for Module
+signatures e9325c91120b
+format same
+artifact v4 4340 8fdd3b982411
+contract e278e18885b2
+bindings refused 54016cd26956 refused
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"hello"},{"string":"hello!"},{"string":"cannot load absent: missing"}]} (\"hello\", \"hello!\", \"cannot load absent: missing\")
+=== examples/modules/counter/counters.telos
+parse 9fb01c0edfed c62d673811cf
+check: verified
+  pair: fn() -> (Int, Int)
+signatures 3a6bbdcdc3b0
+format same
+artifact v4 2937 c9ee5b5ba61f
+contract 5ddb27d43e94
+bindings a1673f097867 18e3bc0a1642 3159161e703f
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== examples/modules/counter/main.telos
+parse 5ec37d44a610
+check: verified
+  local.counting_from: local.counting_from(Int) for counters.Counter
+  main: fn() -> (Int, Int)
+  counters.pair: fn() -> (Int, Int)
+signatures 9ad575cececa
+format same
+artifact v4 3367 0073447fcb89
+contract 46e28c0e6d93
+bindings e4b47237e9fd ce827be949db 868084e15418
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"10"},{"int":"11"}]} (10, 11)
+=== examples/modules/counter/counters/local.telos
+parse 7dd0fdc3c820
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module counters: no file examples/modules/counter/counters/counters.telos
+format same
+=== examples/modules/shapes/geometry.telos
+parse 423d83a00233
+check: verified
+  shapes.area: fn(shapes.Shape) -> Result<Int, shapes.Negative>
+  ids.first: fn() -> ids.ShapeId
+  ids.next: fn(ids.ShapeId) -> ids.ShapeId
+  ids.number: fn(ids.ShapeId) -> Int
+  shapes.squared: fn(Int) -> Int
+signatures 800cca31166e
+format same
+artifact v4 4120 9df34d143756
+contract 3d261dab0886
+=== examples/modules/shapes/main.telos
+parse 75515bd27bae
+check: verified
+  list.append: fn(List<'a>, 'a) -> List<'a>
+  shapes.area: fn(shapes.Shape) -> Result<Int, shapes.Negative>
+  list.collect: fn('a) -> List<'b>
+  list.concat: fn(List<'a>, List<'a>) -> List<'a>
+  list.filled: fn(Int, 'a) -> List<'a>
+  ids.first: fn() -> ids.ShapeId
+  list.flatten: fn(List<List<'a>>) -> List<'a>
+  list.get: fn(List<'a>, Int) -> 'a?
+  list.length: fn(List<'a>) -> Int
+  main: fn() -> (Result<Int, shapes.Negative>, Int, Int, Int)
+  list.map: fn('a, fn('b) -> 'c) -> List<'c>
+  ids.next: fn(ids.ShapeId) -> ids.ShapeId
+  ids.number: fn(ids.ShapeId) -> Int
+  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
+  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  list.smaller: fn(Int, Int) -> Int
+  list.sort: fn(List<Int>) -> List<Int>
+  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
+  shapes.squared: fn(Int) -> Int
+  total: fn(List<shapes.Shape>) -> Result<Int, shapes.Negative>
+signatures d861a6a42612
+format same
+artifact v4 10826 df143f97c4b2
+contract b3679e0af5f6
+bindings cfa6810a45ce b40a04a960c7 f9545b334f70
+> {"call":"main","args":[]}
+< {"tuple":[{"ok":{"int":"7"}},{"int":"3"},{"int":"3"},{"int":"-2"}]} (Ok(7), 3, 3, -2)
+> {"call":"total","args":[{"list":[{"variant":{"family":"Shape@geometry/shapes","tag":"Circle","fields":[{"int":"3"}]}},{"variant":{"family":"Shape@geometry/shapes","tag":"Square","fields":[{"int":"0"}]}}]}]}
+< {"ok":{"int":"27"}} Ok(27)
+> {"call":"total","args":[{"list":[{"variant":{"family":"Shape@geometry/shapes","tag":"Square","fields":[{"int":"0"}]}},{"variant":{"family":"Shape@geometry/shapes","tag":"Circle","fields":[{"int":"1"}]}}]}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"total","args":[{"list":[]}]}
+< {"ok":{"int":"0"}} Ok(0)
+=== examples/modules/shapes/geometry/ids.telos
+parse be36b39c742a 673537fb158d
+check: verified
+  first: fn() -> ShapeId
+  next: fn(ShapeId) -> ShapeId
+  number: fn(ShapeId) -> Int
+signatures 01d742f56186
+format same
+artifact v4 3205 0922202f5f76
+contract d6fde4f6d6fa
+bindings 6bf65e7836e8 3adad98c78f1 16e188736edf
+> {"call":"first","args":[]}
+< {"variant":{"family":"ShapeId","fields":[{"int":"1"}],"tag":"ShapeId"}} ShapeId(1)
+> {"call":"next","args":[{"variant":{"family":"ShapeId","tag":"ShapeId","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"ShapeId","fields":[{"int":"4"}],"tag":"ShapeId"}} ShapeId(4)
+> {"call":"next","args":[{"variant":{"family":"ShapeId","tag":"ShapeId","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"ShapeId","fields":[{"int":"1"}],"tag":"ShapeId"}} ShapeId(1)
+> {"call":"next","args":[{"variant":{"family":"ShapeId","tag":"ShapeId","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"ShapeId","fields":[{"int":"2"}],"tag":"ShapeId"}} ShapeId(2)
+> {"call":"number","args":[{"variant":{"family":"ShapeId","tag":"ShapeId","fields":[{"int":"3"}]}}]}
+< {"int":"3"} 3
+> {"call":"number","args":[{"variant":{"family":"ShapeId","tag":"ShapeId","fields":[{"int":"0"}]}}]}
+< {"int":"0"} 0
+> {"call":"number","args":[{"variant":{"family":"ShapeId","tag":"ShapeId","fields":[{"int":"1"}]}}]}
+< {"int":"1"} 1
+=== examples/modules/shapes/geometry/shapes.telos
+parse b796f4b3c99b 736fa40b40c0
+check: verified
+  area: fn(Shape) -> Result<Int, Negative>
+  squared: fn(Int) -> Int
+signatures ec44ab5ef377
+format same
+artifact v4 3383 e2de22a5b195
+contract 3b44b86b81aa
+bindings 852ef047b302 baa1516a4806 ef8b908c744d
+> {"call":"area","args":[{"variant":{"family":"Shape","tag":"Circle","fields":[{"int":"3"}]}}]}
+< {"ok":{"int":"27"}} Ok(27)
+> {"call":"area","args":[{"variant":{"family":"Shape","tag":"Square","fields":[{"int":"0"}]}}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"area","args":[{"variant":{"family":"Shape","tag":"Circle","fields":[{"int":"1"}]}}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"squared","args":[{"int":"3"}]}
+< {"int":"9"} 9
+> {"call":"squared","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"squared","args":[{"int":"1"}]}
+< {"int":"1"} 1
+=== examples/std/checkout.telos
+parse 831670c690d1
+check: verified
+  checkout: fn(List<(String, Int)>) -> String
+  impl Iterate#5572: impl Iterate#5572() for Iterate
+  impl Iterate#6223: impl Iterate#6223() for Iterate
+  impl Iterate#6940: impl Iterate#6940() for Iterate
+  impl Iterate#8132: impl Iterate#8132() for Iterate
+  impl Iterate#8863: impl Iterate#8863() for Iterate
+  impl Iterate#9517: impl Iterate#9517() for Iterate
+  line_cost: fn((String, Int)) -> Result<Int, BadQuantity | UnknownItem>
+  main: fn() -> List<String>
+  money: fn(Int) -> String
+  shop: shop() for Catalog
+  and 70 imported 96787c65420e
+signatures e00c42a86350
+format same
+artifact v4 33588 c4df266cfbe9
+contract 309fc9c842b0
+bindings 239c5adf635b 3bd15aad2411 656b2cbb43e1
+> {"call":"checkout","args":[{"list":[{"tuple":[{"string":"ab"},{"int":"0"}]},{"tuple":[{"string":""},{"int":"1"}]}]}],"grant":["Catalog"]}
+< {"string":"cannot buy 0 of ab"} \"cannot buy 0 of ab\"
+> {"call":"checkout","args":[{"list":[{"tuple":[{"string":""},{"int":"1"}]},{"tuple":[{"string":"a é\n"},{"int":"12"}]}]}],"grant":["Catalog"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}}
+< {"string":"total 1.45; largest line 1.44"} \"total 1.45; largest line 1.44\"
+> {"call":"checkout","args":[{"list":[]}],"grant":["Catalog"]}
+< {"string":"total 0.00; largest line nothing"} \"total 0.00; largest line nothing\"
+> {"call":"line_cost","args":[{"tuple":[{"string":"ab"},{"int":"0"}]}],"grant":["Catalog"]}
+< {"err":{"error":{"fields":[{"string":"ab"},{"int":"0"}],"name":"BadQuantity"}}} Err(BadQuantity(\"ab\", 0))
+> {"call":"line_cost","args":[{"tuple":[{"string":""},{"int":"1"}]}],"grant":["Catalog"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"line_cost","args":[{"tuple":[{"string":"a é\n"},{"int":"12"}]}],"grant":["Catalog"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}}
+< {"ok":{"int":"144"}} Ok(144)
+> {"call":"main","args":[]}
+< {"list":[{"string":"total 13.20; largest line 9.50"},{"string":"total 0.00; largest line nothing"},{"string":"no such item: cake"},{"string":"cannot buy -1 of tea"}]} [\"total 13.20; la... 293 characters 3487d5db29e6
+> {"call":"money","args":[{"int":"3"}]}
+< {"string":"0.03"} \"0.03\"
+> {"call":"money","args":[{"int":"0"}]}
+< {"string":"0.00"} \"0.00\"
+> {"call":"money","args":[{"int":"1"}]}
+< {"string":"0.01"} \"0.01\"
+=== examples/std/equal-display.telos
+parse b5947597a7d9
+check: verified
+  impl Display#10033: impl Display#10033() for display.Display
+  impl Display#10086#structChange_0: impl Display#10086#structChange_0() for display.Display
+  impl Display#10086#structChange_1: impl Display#10086#structChange_1() for display.Display
+  impl Display#7695: impl Display#7695() for display.Display
+  impl Display#7741: impl Display#7741() for display.Display
+  impl Display#7789: impl Display#7789() for display.Display
+  impl Display#7834: impl Display#7834() for display.Display
+  impl Display#7881: impl Display#7881() for display.Display
+  impl Display#7932: impl Display#7932() for display.Display
+  impl Display#8145: impl Display#8145() for display.Display
+  impl Display#8431: impl Display#8431() for display.Display
+  impl Display#8684: impl Display#8684() for display.Display
+  impl Display#9681: impl Display#9681() for display.Display
+  impl Display#9730: impl Display#9730() for display.Display
+  impl Equal#1113: impl Equal#1113() for equal.Equal
+  impl Equal#1389: impl Equal#1389() for equal.Equal
+  impl Equal#1574: impl Equal#1574() for equal.Equal
+  impl Equal#1809: impl Equal#1809() for equal.Equal
+  impl Equal#1853: impl Equal#1853() for equal.Equal
+  impl Equal#2087: impl Equal#2087() for equal.Equal
+  impl Equal#2134#structChange_0: impl Equal#2134#structChange_0() for equal.Equal
+  impl Equal#2134#structChange_1: impl Equal#2134#structChange_1() for equal.Equal
+  impl Equal#695: impl Equal#695() for equal.Equal
+  impl Equal#741: impl Equal#741() for equal.Equal
+  impl Equal#789: impl Equal#789() for equal.Equal
+  impl Equal#838: impl Equal#838() for equal.Equal
+  impl Equal#885: impl Equal#885() for equal.Equal
+  impl Equal#931: impl Equal#931() for equal.Equal
+  impl Fields#9367: impl Fields#9367() for display.Fields
+  impl Fields#9411: impl Fields#9411() for display.Fields
+  main: fn() -> (Bool, String)
+  redacted: redacted() for display.Display
+  and 16 imported e8b6e06e1943
+signatures 59773901814a
+format same
+artifact v4 22443 286342842c27
+contract cf41017f74f8
+bindings 790e84835ecd 79a703f77d92 1aabfc96d84b
+> {"call":"main","args":[]}
+< {"tuple":[{"bool":false},{"string":"[Added((hidden, Ada)), Removed(hidden)]"}]} (false, \"[Added((hidden, Ada)), Removed(hidden)]\")
+=== examples/std/leaderboard.telos
+parse ce400f356459
+check: verified
+  impl Iterate#5110: impl Iterate#5110() for Iterate
+  impl Iterate#5761: impl Iterate#5761() for Iterate
+  impl Iterate#6478: impl Iterate#6478() for Iterate
+  impl Iterate#7670: impl Iterate#7670() for Iterate
+  impl Iterate#8401: impl Iterate#8401() for Iterate
+  impl Iterate#9055: impl Iterate#9055() for Iterate
+  line: fn((String, Int)) -> String
+  main: fn() -> String
+  ranked: fn(List<(String, Int)>) -> List<(String, Int)>
+  report: fn(List<(String, Int)>, Int) -> String
+  score_of: fn((String, Int)) -> Int
+  and 62 imported f3acac52b724
+signatures 8c97bbe5da8d
+format same
+artifact v4 31082 a690e9a01f1b
+contract 81500de88d7e
+bindings 78b2f4328ca7 450590414a57 49cca16c9272
+> {"call":"line","args":[{"tuple":[{"string":"ab"},{"int":"0"}]}]}
+< {"string":"ab: 0"} \"ab: 0\"
+> {"call":"line","args":[{"tuple":[{"string":""},{"int":"1"}]}]}
+< {"string":": 1"} \": 1\"
+> {"call":"line","args":[{"tuple":[{"string":"a é\n"},{"int":"12"}]}]}
+< {"string":"a é\n: 12"} \"a é\\n: 12\"
+> {"call":"main","args":[]}
+< {"string":"top: Zoë: 91\nqualified: Zoë: 91, Ana: 78, Kai: 78\nothers: Lev: 64, Mía: 12\ntotal: 323 (odd), spread: 79"} \"top: Zoë: 91\\nqualified: Zoë: 91, Ana: 78, Kai: 78\\nothers: Lev: 64, Mía: 12\\ntotal: 323 (odd), spread: 79\"
+> {"call":"ranked","args":[{"list":[{"tuple":[{"string":"ab"},{"int":"0"}]},{"tuple":[{"string":""},{"int":"1"}]}]}]}
+< {"list":[{"tuple":[{"string":""},{"int":"1"}]},{"tuple":[{"string":"ab"},{"int":"0"}]}]} [(\"\", 1), (\"ab\", 0)]
+> {"call":"ranked","args":[{"list":[{"tuple":[{"string":""},{"int":"1"}]},{"tuple":[{"string":"a é\n"},{"int":"12"}]}]}]}
+< {"list":[{"tuple":[{"string":"a é\n"},{"int":"12"}]},{"tuple":[{"string":""},{"int":"1"}]}]} [(\"a é\\n\", 12), (\"\", 1)]
+> {"call":"ranked","args":[{"list":[]}]}
+< {"list":[]} []
+> {"call":"report","args":[{"list":[{"tuple":[{"string":"ab"},{"int":"0"}]},{"tuple":[{"string":""},{"int":"1"}]}]},{"int":"0"}]}
+< {"string":"top: : 1\nqualified: : 1, ab: 0\nothers: \ntotal: 1 (odd), spread: 1"} \"top: : 1\\nqualified: : 1, ab: 0\\nothers: \\ntotal: 1 (odd), spread: 1\"
+> {"call":"report","args":[{"list":[{"tuple":[{"string":""},{"int":"1"}]},{"tuple":[{"string":"a é\n"},{"int":"12"}]}]},{"int":"1"}]}
+< {"string":"top: a é\n: 12\nqualified: a é\n: 12, : 1\nothers: \ntotal: 13 (odd), spread: 11"} \"top: a é\\n: 12\\nqualified: a é\\n: 12, : 1\\nothers: \\ntotal: 13 (odd), spread: 11\"
+> {"call":"report","args":[{"list":[]},{"int":"12"}]}
+< {"string":"top: nobody\nqualified: \nothers: \ntotal: 0 (even), spread: 0"} \"top: nobody\\nqualified: \\nothers: \\ntotal: 0 (even), spread: 0\"
+> {"call":"score_of","args":[{"tuple":[{"string":"ab"},{"int":"0"}]}]}
+< {"int":"0"} 0
+> {"call":"score_of","args":[{"tuple":[{"string":""},{"int":"1"}]}]}
+< {"int":"1"} 1
+> {"call":"score_of","args":[{"tuple":[{"string":"a é\n"},{"int":"12"}]}]}
+< {"int":"12"} 12
+=== examples/std/properties.telos
+parse 2000242419ef
+check: verified
+  adds_up: fn(fn(Int, Int) -> List<Int>) -> ()
+  impl Assert#44451: impl Assert#44451(String) for test.Assert
+  impl Assert#45467: impl Assert#45467() for test.Assert
+  impl Display#32301: impl Display#32301() for display.Display
+  impl Display#32347: impl Display#32347() for display.Display
+  impl Display#32395: impl Display#32395() for display.Display
+  impl Display#32440: impl Display#32440() for display.Display
+  impl Display#32487: impl Display#32487() for display.Display
+  impl Display#32538: impl Display#32538() for display.Display
+  impl Display#32751: impl Display#32751() for display.Display
+  impl Display#33037: impl Display#33037() for display.Display
+  impl Display#33290: impl Display#33290() for display.Display
+  impl Display#34287: impl Display#34287() for display.Display
+  impl Display#34336: impl Display#34336() for display.Display
+  impl Display#34639: impl Display#34639() for display.Display
+  impl Display#34692#property_0.structSearch: impl Display#34692#property_0.structSearch() for display.Display
+  impl Display#34692#property_1.structSearch: impl Display#34692#property_1.structSearch() for display.Display
+  impl Display#34692#property_2.structSearch: impl Display#34692#property_2.structSearch() for display.Display
+  impl Display#34692#test_0.structStatus: impl Display#34692#test_0.structStatus() for display.Display
+  impl Display#34692#test_1.structStatus: impl Display#34692#test_1.structStatus() for display.Display
+  impl Display#34692#test_2.structStatus: impl Display#34692#test_2.structStatus() for display.Display
+  impl Equal#50124: impl Equal#50124() for equal.Equal
+  impl Equal#50170: impl Equal#50170() for equal.Equal
+  impl Equal#50218: impl Equal#50218() for equal.Equal
+  impl Equal#50267: impl Equal#50267() for equal.Equal
+  impl Equal#50314: impl Equal#50314() for equal.Equal
+  impl Equal#50360: impl Equal#50360() for equal.Equal
+  impl Equal#50542: impl Equal#50542() for equal.Equal
+  impl Equal#50818: impl Equal#50818() for equal.Equal
+  impl Equal#51003: impl Equal#51003() for equal.Equal
+  impl Equal#51238: impl Equal#51238() for equal.Equal
+  impl Equal#51282: impl Equal#51282() for equal.Equal
+  impl Equal#51516: impl Equal#51516() for equal.Equal
+  impl Equal#51563#property_0.structSearch: impl Equal#51563#property_0.structSearch() for equal.Equal
+  impl Equal#51563#property_1.structSearch: impl Equal#51563#property_1.structSearch() for equal.Equal
+  impl Equal#51563#property_2.structSearch: impl Equal#51563#property_2.structSearch() for equal.Equal
+  impl Equal#51563#test_0.structStatus: impl Equal#51563#test_0.structStatus() for equal.Equal
+  impl Equal#51563#test_1.structStatus: impl Equal#51563#test_1.structStatus() for equal.Equal
+  impl Equal#51563#test_2.structStatus: impl Equal#51563#test_2.structStatus() for equal.Equal
+  impl Fields#33973: impl Fields#33973() for display.Fields
+  impl Fields#34017: impl Fields#34017() for display.Fields
+  impl Iterate#10262: impl Iterate#10262() for Iterate
+  impl Iterate#6317: impl Iterate#6317() for Iterate
+  impl Iterate#6968: impl Iterate#6968() for Iterate
+  impl Iterate#7685: impl Iterate#7685() for Iterate
+  impl Iterate#8877: impl Iterate#8877() for Iterate
+  impl Iterate#9608: impl Iterate#9608() for Iterate
+  is_fair: fn(fn(Int, Int) -> List<Int>) -> ()
+  main: fn() -> Result<String, test.TestsFailed>
+  naive: fn() -> Result<String, test.TestsFailed>
+  and 3 more 7831435e29a0
+  and 107 imported 0c057cad40d5
+signatures 80b0cd3e5bfe
+format same
+artifact v4 96478 f28086fda0c0
+contract db1d0a32a8e9
+bindings refused 7c5048cbf9ce refused
+> {"call":"main","args":[]}
+< {"ok":{"string":"3 passed, 0 failed, 0 skipped, 3 total"}} Ok(\"3 passed, 0 failed, 0 skipped, 3 total\")
+> {"call":"naive","args":[]}
+< {"err":{"error":{"fields":[{"string":"0 passed, 1 failed, 0 skipped, 1 total"},{"list":[{"string":"split > the shares add up: check 1: total = 1, people = 2: expected 1, got 0 (input 2 ... 452 characters 0ae8eb4aa9c8
+> {"call":"split","args":[{"int":"3"},{"int":"0"}]}
+< {"list":[]} []
+> {"call":"split","args":[{"int":"0"},{"int":"1"}]}
+< {"list":[{"int":"0"}]} [0]
+> {"call":"split","args":[{"int":"1"},{"int":"12"}]}
+< {"list":[{"int":"1"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"}]} [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+> {"call":"split_naively","args":[{"int":"3"},{"int":"0"}]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[745,746]}}
+> {"call":"split_naively","args":[{"int":"0"},{"int":"1"}]}
+< {"list":[{"int":"0"}]} [0]
+> {"call":"split_naively","args":[{"int":"1"},{"int":"12"}]}
+< {"list":[{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"}]} [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+=== examples/std/provider.telos
+parse 4cc1d733aa0b
+check: verified
+  exchange: fn() -> Result<String, codec.DecodeError>
+  impl Codec#2445: impl Codec#2445() for codec.Codec
+  impl Codec#2622: impl Codec#2622() for codec.Codec
+  impl Codec#2791: impl Codec#2791() for codec.Codec
+  impl Codec#2975: impl Codec#2975() for codec.Codec
+  impl Codec#3159: impl Codec#3159() for codec.Codec
+  impl Codec#3414: impl Codec#3414() for codec.Codec
+  impl Codec#3864: impl Codec#3864() for codec.Codec
+  impl Codec#4602: impl Codec#4602() for codec.Codec
+  impl Codec#5065: impl Codec#5065() for codec.Codec
+  impl Codec#7603: impl Codec#7603() for codec.Codec
+  impl Codec#7809: impl Codec#7809() for codec.Codec
+  impl Codec#8524: impl Codec#8524() for codec.Codec
+  impl Codec#8705#json_0.structJson: impl Codec#8705#json_0.structJson() for codec.Codec
+  impl Codec#8705#json_1.structJson: impl Codec#8705#json_1.structJson() for codec.Codec
+  impl Codec#8705#json_2.structJson: impl Codec#8705#json_2.structJson() for codec.Codec
+  impl Codec#8705#json_3.structJson: impl Codec#8705#json_3.structJson() for codec.Codec
+  impl Codec#8705#json_4.structJson: impl Codec#8705#json_4.structJson() for codec.Codec
+  impl Codec#8705#json_5.structJson: impl Codec#8705#json_5.structJson() for codec.Codec
+  impl Codec#8705#json_6.structJson: impl Codec#8705#json_6.structJson() for codec.Codec
+  impl Codec#8705#codec_0.structSchema: impl Codec#8705#codec_0.structSchema() for codec.Codec
+  impl Codec#8705#codec_1.structSchema: impl Codec#8705#codec_1.structSchema() for codec.Codec
+  impl Codec#8705#codec_10.structSchema: impl Codec#8705#codec_10.structSchema() for codec.Codec
+  impl Codec#8705#codec_11.structSchema: impl Codec#8705#codec_11.structSchema() for codec.Codec
+  impl Codec#8705#codec_2.structSchema: impl Codec#8705#codec_2.structSchema() for codec.Codec
+  impl Codec#8705#codec_3.structSchema: impl Codec#8705#codec_3.structSchema() for codec.Codec
+  impl Codec#8705#codec_4.structSchema: impl Codec#8705#codec_4.structSchema() for codec.Codec
+  impl Codec#8705#codec_5.structSchema: impl Codec#8705#codec_5.structSchema() for codec.Codec
+  impl Codec#8705#codec_6.structSchema: impl Codec#8705#codec_6.structSchema() for codec.Codec
+  impl Codec#8705#codec_7.structSchema: impl Codec#8705#codec_7.structSchema() for codec.Codec
+  impl Codec#8705#codec_8.structSchema: impl Codec#8705#codec_8.structSchema() for codec.Codec
+  impl Codec#8705#codec_9.structSchema: impl Codec#8705#codec_9.structSchema() for codec.Codec
+  impl Fields#6934: impl Fields#6934() for codec.Fields
+  impl Fields#7049: impl Fields#7049() for codec.Fields
+  impl Protocol#14821: impl Protocol#14821() for protocol.Protocol
+  impl Protocol#14941#codec_0.structCodec: impl Protocol#14941#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#14941#codec_1.structCodec: impl Protocol#14941#codec_1.structCodec() for protocol.Protocol
+  impl Protocol#14941#codec_2.structCodec: impl Protocol#14941#codec_2.structCodec() for protocol.Protocol
+  impl Protocol#14941#protocol_0.structProtocol: impl Protocol#14941#protocol_0.structProtocol() for protocol.Protocol
+  impl Protocol#14941#protocol_1.structProtocol: impl Protocol#14941#protocol_1.structProtocol() for protocol.Protocol
+  impl Protocol#14941#structProvider_0: impl Protocol#14941#structProvider_0() for protocol.Protocol
+  impl Protocol#14941#structProvider_1: impl Protocol#14941#structProvider_1() for protocol.Protocol
+  impl Protocol#14941#structWorkspace_0: impl Protocol#14941#structWorkspace_0() for protocol.Protocol
+  impl Protocol#14941#structWorkspace_1: impl Protocol#14941#structWorkspace_1() for protocol.Protocol
+  main: fn() -> Result<String, codec.DecodeError>
+  scripted: scripted() for Provider
+  workspace: workspace() for Workspace
+  and 19 imported 4efc2fd9c5ab
+signatures b97c8a462008
+format same
+artifact v4 80924 066bc8e0817f
+contract 1df47473ea24
+bindings refused 48874b1ca1d0 refused
+> {"call":"exchange","args":[],"grant":["Provider","Protocol@std/protocol"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+> {"resume":{"list":[]}}
+< {"suspended":{"args":[{"list":[]}],"effect":"Provider","op":"choose"}}
+> {"call":"exchange","args":[],"grant":["Provider","Protocol@std/protocol"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[]}
+< {"ok":{"string":"README.md has 42 lines"}} Ok(\"README.md has 42 lines\")
+=== examples/std/remote.telos
+parse e18bab6d95ef
+check: verified
+  answering: answering(json.Json) for remote.Wire
+  banner: fn() -> String
+  client: fn() -> Result<String, remote.Unreachable>
+  counter: counter(Int) for Visits
+  down: down() for remote.Wire
+  failures: fn() -> (Result<String, remote.Unreachable>, Result<String, remote.Unreachable>, Result<String, remote.Unreachable>)
+  impl Codec#10113#json_0.structJson: impl Codec#10113#json_0.structJson() for codec.Codec
+  impl Codec#10113#json_1.structJson: impl Codec#10113#json_1.structJson() for codec.Codec
+  impl Codec#10113#json_2.structJson: impl Codec#10113#json_2.structJson() for codec.Codec
+  impl Codec#10113#json_3.structJson: impl Codec#10113#json_3.structJson() for codec.Codec
+  impl Codec#10113#json_4.structJson: impl Codec#10113#json_4.structJson() for codec.Codec
+  impl Codec#10113#json_5.structJson: impl Codec#10113#json_5.structJson() for codec.Codec
+  impl Codec#10113#json_6.structJson: impl Codec#10113#json_6.structJson() for codec.Codec
+  impl Codec#10113#codec_0.structSchema: impl Codec#10113#codec_0.structSchema() for codec.Codec
+  impl Codec#10113#codec_1.structSchema: impl Codec#10113#codec_1.structSchema() for codec.Codec
+  impl Codec#10113#codec_10.structSchema: impl Codec#10113#codec_10.structSchema() for codec.Codec
+  impl Codec#10113#codec_11.structSchema: impl Codec#10113#codec_11.structSchema() for codec.Codec
+  impl Codec#10113#codec_2.structSchema: impl Codec#10113#codec_2.structSchema() for codec.Codec
+  impl Codec#10113#codec_3.structSchema: impl Codec#10113#codec_3.structSchema() for codec.Codec
+  impl Codec#10113#codec_4.structSchema: impl Codec#10113#codec_4.structSchema() for codec.Codec
+  impl Codec#10113#codec_5.structSchema: impl Codec#10113#codec_5.structSchema() for codec.Codec
+  impl Codec#10113#codec_6.structSchema: impl Codec#10113#codec_6.structSchema() for codec.Codec
+  impl Codec#10113#codec_7.structSchema: impl Codec#10113#codec_7.structSchema() for codec.Codec
+  impl Codec#10113#codec_8.structSchema: impl Codec#10113#codec_8.structSchema() for codec.Codec
+  impl Codec#10113#codec_9.structSchema: impl Codec#10113#codec_9.structSchema() for codec.Codec
+  impl Codec#3853: impl Codec#3853() for codec.Codec
+  impl Codec#4030: impl Codec#4030() for codec.Codec
+  impl Codec#4199: impl Codec#4199() for codec.Codec
+  impl Codec#4383: impl Codec#4383() for codec.Codec
+  impl Codec#4567: impl Codec#4567() for codec.Codec
+  impl Codec#4822: impl Codec#4822() for codec.Codec
+  impl Codec#5272: impl Codec#5272() for codec.Codec
+  impl Codec#6010: impl Codec#6010() for codec.Codec
+  impl Codec#6473: impl Codec#6473() for codec.Codec
+  impl Codec#9011: impl Codec#9011() for codec.Codec
+  impl Codec#9217: impl Codec#9217() for codec.Codec
+  impl Codec#9932: impl Codec#9932() for codec.Codec
+  impl Fields#8342: impl Fields#8342() for codec.Fields
+  impl Fields#8457: impl Fields#8457() for codec.Fields
+  impl Outgoing#17781: impl Outgoing#17781() for remote.Outgoing
+  impl Outgoing#17842#codec_0.structCodec: impl Outgoing#17842#codec_0.structCodec() for remote.Outgoing
+  impl Outgoing#17842#codec_1.structCodec: impl Outgoing#17842#codec_1.structCodec() for remote.Outgoing
+  impl Outgoing#17842#codec_2.structCodec: impl Outgoing#17842#codec_2.structCodec() for remote.Outgoing
+  impl Outgoing#17842#remote_0.structOutgoing: impl Outgoing#17842#remote_0.structOutgoing() for remote.Outgoing
+  impl Outgoing#17842#protocol_0.structProtocol: impl Outgoing#17842#protocol_0.structProtocol() for remote.Outgoing
+  impl Outgoing#17842#protocol_1.structProtocol: impl Outgoing#17842#protocol_1.structProtocol() for remote.Outgoing
+  impl Outgoing#17842#structVisits_0: impl Outgoing#17842#structVisits_0() for remote.Outgoing
+  impl Outgoing#17842#structVisits_1: impl Outgoing#17842#structVisits_1() for remote.Outgoing
+  impl Outgoing#17842#remote_0.structWire: impl Outgoing#17842#remote_0.structWire() for remote.Outgoing
+  impl Protocol#16229: impl Protocol#16229() for protocol.Protocol
+  and 14 more 234246018aaa
+  and 21 imported 5c3eb5a7c2e3
+signatures 209cc2ad586f
+format same
+artifact v4 101219 a8e2ab0e4630
+contract 5521a63cc8ce
+bindings 9cff122877d2 4f956aff9983 de87771fa0f5
+> {"call":"banner","args":[],"grant":["Visits"]}
+< {"suspended":{"args":[{"string":"home"}],"effect":"Visits","op":"Count"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"string":"home"},{"int":"2"}],"effect":"Visits","op":"Add"}}
+> {"resume":{"int":"1"}}
+< {"string":"0 visits, then 1"} \"0 visits, then 1\"
+> {"call":"banner","args":[],"grant":["Visits"]}
+< {"suspended":{"args":[{"string":"home"}],"effect":"Visits","op":"Count"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"client","args":[],"grant":["Wire@std/remote"]}
+< {"suspended":{"args":[{"string":"Count"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"page"},{"variant":{"family":"Json@std/json","fields":[{"string":"ho... 271 characters 0808b832968c
+> {"resume":{"err":{"error":{"name":"Unreachable@std/remote","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"Unreachable@std/remote"}}} Err(Unreachable(\"\"))
+> {"call":"client","args":[],"grant":["Wire@std/remote"]}
+< {"suspended":{"args":[{"string":"Count"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"page"},{"variant":{"family":"Json@std/json","fields":[{"string":"ho... 271 characters 0808b832968c
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"failures","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"no connection"}],"name":"Unreachable@std/remote"}}},{"err":{"error":{"fields":[{"string":"unexpected answer: expected integer"}],"name":"... 375 characters 2487d4d13b55
+> {"call":"main","args":[]}
+< {"ok":{"string":"40 visits, then 42"}} Ok(\"40 visits, then 42\")
+> {"call":"refused","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"unknown operation Reset"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"missing field page"}],"name":"DecodeEr... 428 characters 831fec893aa2
+> {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Visits"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation ab"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation ab\"))
+> {"call":"serve","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Visits"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
+> {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Visits"]}
+< {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
+=== examples/std/testing.telos
+parse ec4a5d73792c
+check: verified
+  impl Assert#13279: impl Assert#13279(String) for test.Assert
+  impl Assert#14295: impl Assert#14295() for test.Assert
+  impl Display#18948: impl Display#18948() for display.Display
+  impl Display#18994: impl Display#18994() for display.Display
+  impl Display#19042: impl Display#19042() for display.Display
+  impl Display#19087: impl Display#19087() for display.Display
+  impl Display#19134: impl Display#19134() for display.Display
+  impl Display#19185: impl Display#19185() for display.Display
+  impl Display#19398: impl Display#19398() for display.Display
+  impl Display#19684: impl Display#19684() for display.Display
+  impl Display#19937: impl Display#19937() for display.Display
+  impl Display#20934: impl Display#20934() for display.Display
+  impl Display#20983: impl Display#20983() for display.Display
+  impl Display#21286: impl Display#21286() for display.Display
+  impl Display#21339#test_0.structStatus: impl Display#21339#test_0.structStatus() for display.Display
+  impl Display#21339#test_1.structStatus: impl Display#21339#test_1.structStatus() for display.Display
+  impl Display#21339#test_2.structStatus: impl Display#21339#test_2.structStatus() for display.Display
+  impl Equal#21825: impl Equal#21825() for equal.Equal
+  impl Equal#21871: impl Equal#21871() for equal.Equal
+  impl Equal#21919: impl Equal#21919() for equal.Equal
+  impl Equal#21968: impl Equal#21968() for equal.Equal
+  impl Equal#22015: impl Equal#22015() for equal.Equal
+  impl Equal#22061: impl Equal#22061() for equal.Equal
+  impl Equal#22243: impl Equal#22243() for equal.Equal
+  impl Equal#22519: impl Equal#22519() for equal.Equal
+  impl Equal#22704: impl Equal#22704() for equal.Equal
+  impl Equal#22939: impl Equal#22939() for equal.Equal
+  impl Equal#22983: impl Equal#22983() for equal.Equal
+  impl Equal#23217: impl Equal#23217() for equal.Equal
+  impl Equal#23264#test_0.structStatus: impl Equal#23264#test_0.structStatus() for equal.Equal
+  impl Equal#23264#test_1.structStatus: impl Equal#23264#test_1.structStatus() for equal.Equal
+  impl Equal#23264#test_2.structStatus: impl Equal#23264#test_2.structStatus() for equal.Equal
+  impl Fields#20620: impl Fields#20620() for display.Fields
+  impl Fields#20664: impl Fields#20664() for display.Fields
+  impl Stock#1796: impl Stock#1796() for Stock
+  main: fn() -> Result<String, test.TestsFailed>
+  reorder: fn(List<String>, Int) -> List<{ item: String, quantity: Int }>
+  shelf: shelf(Int) for Stock
+  tests: fn() -> List<{ name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }>
+  and 43 imported 0b80bc78c4fb
+signatures 4bd5464788d5
+format same
+artifact v4 45058 bf3a47f40fed
+contract 47b218ba6d0c
+bindings refused c9bfc2ba37f4 refused
+> {"call":"main","args":[]}
+< {"ok":{"string":"4 passed, 0 failed, 0 skipped, 4 total"}} Ok(\"4 passed, 0 failed, 0 skipped, 4 total\")
+> {"call":"reorder","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"}],"grant":["Stock"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Stock","op":"Level"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Stock","op":"Level"}}
+> {"resume":{"int":"1"}}
+< {"list":[]} []
+> {"call":"reorder","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"}],"grant":["Stock"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Stock","op":"Level"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"reorder","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}],"grant":["Stock"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Stock","op":"Level"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Stock","op":"Level"}}
+> {"resume":{"int":"12"}}
+< {"list":[]} []
+> {"call":"reorder","args":[{"list":[]},{"int":"12"}],"grant":["Stock"]}
+< {"list":[]} []

@@ -1,0 +1,1789 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== 01-complete-script-7f9ada56
+parse a51171343c00 811d07fa966c
+check: verified
+  cafe: cafe() for Catalog
+  checkout: fn(Bool) -> Bool
+  expect_charge: expect_charge(Int) for Payments
+  main: fn() -> Bool
+  subtotal: fn() -> Int
+  test_member_discount: fn() -> Bool
+  wallet: wallet(Int) for Payments
+signatures ed11e2536668
+format same
+artifact v4 4395 024e15320aa8
+contract 9366e7fec16c
+bindings 221558a93f0a d28a7794ae17 a7b305b75779
+> {"call":"checkout","args":[{"bool":true}],"grant":["Catalog","Payments"]}
+< {"suspended":{"args":[{"string":"coffee"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"string":"muffin"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"bool":false}}
+< {"bool":false} false
+> {"call":"checkout","args":[{"bool":true}],"grant":["Catalog","Payments"]}
+< {"suspended":{"args":[{"string":"coffee"}],"effect":"Catalog","op":"Price"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"checkout","args":[{"bool":false}],"grant":["Catalog","Payments"]}
+< {"suspended":{"args":[{"string":"coffee"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"muffin"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"13"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"bool":true}}
+< {"bool":true} true
+> {"call":"checkout","args":[{"bool":true}],"grant":["Catalog","Payments"]}
+< {"suspended":{"args":[{"string":"coffee"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"string":"muffin"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[{"int":"13"}],"effect":"Payments","op":"Charge"}}
+> {"resume":{"bool":false}}
+< {"bool":false} false
+> {"call":"main","args":[]}
+< {"bool":true} true
+> {"call":"subtotal","args":[],"grant":["Catalog"]}
+< {"suspended":{"args":[{"string":"coffee"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"string":"muffin"}],"effect":"Catalog","op":"Price"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"subtotal","args":[],"grant":["Catalog"]}
+< {"suspended":{"args":[{"string":"coffee"}],"effect":"Catalog","op":"Price"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"test_member_discount","args":[]}
+< {"bool":true} true
+=== 02-values-blocks-types-03ef1468
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 02-values-blocks-types-050f6ccc
+check: rejected
+:5:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 02-values-blocks-types-08f2680b
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 02-values-blocks-types-1df2e71b
+parse ee65728ec80b c00317a62252
+check: verified
+  class: fn(UInt8) -> String
+  port: fn(Int) -> UInt16?
+signatures faeb4669bd6e
+format same
+artifact v4 3083 0c16cefae77b
+contract 41660fd94fda
+bindings 4c5048233c60 9ba52f8e2073 eba62846d7d2
+> {"call":"class","args":[{"int":"3"}]}
+< {"string":"error"} \"error\"
+> {"call":"class","args":[{"int":"0"}]}
+< {"string":"ok"} \"ok\"
+> {"call":"class","args":[{"int":"1"}]}
+< {"string":"error"} \"error\"
+> {"call":"port","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"port","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}} Some(0)
+> {"call":"port","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+=== 02-values-blocks-types-31c45513
+parse aa1a6963b6bf 999f87ddd18e
+check: verified
+signatures 0c8fc60877b1
+format same
+artifact v4 3033 0d630437a2ec
+contract 2a2653fc0e24
+=== 02-values-blocks-types-428f1049
+parse 60c663618c49 b4795e578987
+check: rejected
+:1:1: error[unknown-type]: Unknown type User
+  city: fn(?unchecked?) -> String?
+signatures 9965f4e0a424
+format same
+=== 02-values-blocks-types-55b3ef77
+parse 8576a59da5f5 83abfbbd61d0
+check: verified
+  fnv1a: fn(List<UInt8>) -> UInt32
+signatures 254dd5b24490
+format same
+artifact v4 3141 c10d48b3af8c
+contract 8da13101a2be
+bindings 7d26890e9604 ed32e9fefc1d b35c84016b12
+> {"call":"fnv1a","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"int":"930681398"} 930681398
+> {"call":"fnv1a","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"int":"276207162"} 276207162
+> {"call":"fnv1a","args":[{"list":[]}]}
+< {"int":"2166136261"} 2166136261
+=== 02-values-blocks-types-5ea9716c
+parse aec4afacbe2b 568d123202dc
+check: verified
+  rebuild: fn({ [k]: 'a, ..'b }) -> { [k]: 'a, ..'b }
+  split: fn({ [k]: 'a, ..'b }) -> (String, 'a, { ..'b})
+signatures 7d9c82c1fd49
+format same
+artifact v4 2826 3383f6cf872d
+contract efb0e473a2ba
+bindings refused d75e5d8737fb refused
+=== 02-values-blocks-types-64466b11
+check: rejected
+:2:1: error[syntax]: Expected { but found 'fn'
+=== 02-values-blocks-types-6a27811a
+parse 5376df4a6795 884fea5cfe9e
+check: verified
+  first_small: fn(Int) -> Int?
+  impl Iterate#33: impl Iterate#33() for Iterate
+signatures 64b0e6367442
+format same
+artifact v4 3564 5a31e20e1413
+contract 331dcd6a0a0d
+bindings 39aa1dc723d1 c6e59cdcd75d 57f488a192b7
+> {"call":"first_small","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"first_small","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"first_small","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+=== 02-values-blocks-types-6e2c7aff
+parse 6d8b3b1ec079 c2d11b22c885
+check: verified
+  clamp: fn(Int) -> Int
+signatures cf2f540ed524
+format same
+artifact v4 2946 9f295acdbca7
+contract 556161b173d4
+bindings 26a515e78fe6 fba7148e3d02 fd7f76188988
+> {"call":"clamp","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"clamp","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"clamp","args":[{"int":"1"}]}
+< {"int":"1"} 1
+=== 02-values-blocks-types-75ab7467
+parse f956ecba3a02 9ce0a8f8336b
+check: verified
+  swap: fn(('a, 'b)) -> ('b, 'a)
+  translate: fn((Int, Int), { dx: Int, dy: Int }) -> { x: Int, y: Int }
+signatures a59a59db3004
+format same
+artifact v4 3258 1ce4471d66bf
+contract 630a7ab4c0ad
+bindings 0b48dcf6add8 982c55ea9e93 636ca0b06ed1
+=== 02-values-blocks-types-7b9ef0ca
+check: rejected
+:6:1: error[syntax]: Expected { but found end of input
+=== 02-values-blocks-types-875a6fb4
+parse 980be35a8dc9 856cf28d67ff
+check: verified
+  change_name: fn(Change) -> String
+signatures 8f7a237a859c
+format same
+artifact v4 3317 37c74ad60b41
+contract 85c5695003d9
+bindings 08b12c8d5c60 bf1b1a6a8f41 a5e87917b2d2
+> {"call":"change_name","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}]}
+< {"string":"new"} \"new\"
+> {"call":"change_name","args":[{"variant":{"family":"Change","tag":"Renamed","fields":[{"string":""}]}}]}
+< {"string":"Renamed"} \"Renamed\"
+> {"call":"change_name","args":[{"variant":{"family":"Change","tag":"Moved","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"string":"Moved"} \"Moved\"
+=== 02-values-blocks-types-9050a644
+parse 59f7393e4c16 c45bdd076aec
+check: verified
+  count_scalars: fn(String) -> Int
+  dark_columns: fn(Int) -> String
+signatures 2610704eed6f
+format same
+artifact v4 3319 45fd90d2d785
+contract de95ca887c18
+bindings 744eb1c9ff31 2ba7623392de 9b1236bbabe3
+> {"call":"count_scalars","args":[{"string":"ab"}]}
+< {"int":"2"} 2
+> {"call":"count_scalars","args":[{"string":""}]}
+< {"int":"0"} 0
+> {"call":"count_scalars","args":[{"string":"a é\n"}]}
+< {"int":"4"} 4
+> {"call":"dark_columns","args":[{"int":"3"}]}
+< {"string":"7 5 3 1 "} \"7 5 3 1 \"
+> {"call":"dark_columns","args":[{"int":"0"}]}
+< {"string":"6 4 2 0 "} \"6 4 2 0 \"
+> {"call":"dark_columns","args":[{"int":"1"}]}
+< {"string":"7 5 3 1 "} \"7 5 3 1 \"
+=== 02-values-blocks-types-9401d0f8
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'Click'
+=== 02-values-blocks-types-97a9646b
+check: rejected
+:2:1: error[syntax]: Expected { but found 'fn'
+=== 02-values-blocks-types-ab514dbd
+parse ac31b55af075 1f231a1b9f6f
+check: verified
+  describe: fn(Int) -> String
+signatures c53599525d8b
+format same
+artifact v4 3030 5ecd49435a1b
+contract 1f7cf1241451
+bindings f4d9ed0b80eb 6ab4e97df463 a7f09f7d4d98
+> {"call":"describe","args":[{"int":"3"}]}
+< {"string":"digit"} \"digit\"
+> {"call":"describe","args":[{"int":"0"}]}
+< {"string":"zero"} \"zero\"
+> {"call":"describe","args":[{"int":"1"}]}
+< {"string":"digit"} \"digit\"
+=== 02-values-blocks-types-c237f39e
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 02-values-blocks-types-e18dae71
+parse 04e338d155cf 07df4eaa51b4
+check: rejected
+:1:43: error[requirements]: requires names Console, which is not an effect
+:2:5: error[unknown-name]: Unknown name Console
+  log_if: fn(Bool) -> ()
+signatures e8ce9d24a5ae
+format same
+=== 02-values-blocks-types-e2ef2abf
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'Range'
+=== 02-values-blocks-types-e4d4086a
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'match'
+=== 02-values-blocks-types-fa3d9af5
+parse d28e70c81741 5fdc78ccff7b
+check: rejected
+:1:1: error[unknown-type]: Unknown type Position
+:5:1: error[unknown-type]: Unknown type Key
+signatures 5e38cd6e00a9
+format same
+=== 03-direct-calls-09ef81dd
+check: rejected
+:5:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-2f3d04e8
+check: rejected
+:5:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-42510831
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-4c7e7270
+check: rejected
+:9:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-5e0c24a2
+check: rejected
+:9:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-6fa639a6
+parse eb71075c646d fb7abbd9a975
+check: rejected
+:1:25: error[requirements]: requires names Database, which is not an effect
+:2:5: error[unknown-name]: Unknown name Database
+:5:30: error[requirements]: requires names Database, which is not an effect
+:6:5: error[unknown-name]: Unknown name Database
+:9:1: error[unknown-type]: Unknown type Database
+:16:19: error[unknown-name]: Unknown name postgres
+:16:28: error[unknown-name]: Unknown name old_url
+:17:15: error[unknown-name]: Unknown name postgres
+:17:24: error[unknown-name]: Unknown name new_url
+  get_users: fn() -> Never
+  main: fn() -> Never
+  migrate: fn(?unchecked, ?unchecked) -> Never
+  save_users: fn('a) -> Never
+signatures 07aadc4940aa
+format same
+=== 03-direct-calls-8a179e32
+check: rejected
+:2:5: error[syntax]: Unexpected 'given'
+=== 03-direct-calls-9716fd1a
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'fetch'
+=== 03-direct-calls-9ad3deee
+parse 252fb0b23d7f a8e08c091c5a
+check: verified
+  sum: fn(Int, Int) -> Int
+signatures b059eff14074
+format same
+artifact v4 2970 8b2e892ef4c2
+contract 85a9295102c6
+bindings 939f0a8d2f69 a58aa5709430 736ee45d175e
+> {"call":"sum","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"6"} 6
+> {"call":"sum","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"sum","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+=== 03-direct-calls-a49125fb
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'read'
+=== 03-direct-calls-b50b277e
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'xs'
+=== 03-direct-calls-c4fd5a4a
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-ca1a9f72
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-cae07ef9
+check: rejected
+:5:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-d998a2f7
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 03-direct-calls-fa6001bc
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'x'
+=== 04-scoped-calls-8a49d200
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 04-scoped-calls-c33b891e
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 04-scoped-calls-edfcdddd
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 05a-effect-declarations-1a337c25
+parse b115295f89d0 94f1bffe1155
+check: verified
+  replaced: fn(List<'a>, Int, 'a) -> List<'a>
+signatures 1bf5ba29608e
+format same
+artifact v4 2969 2d8d56ef6099
+contract aca4289df018
+bindings d8b24e60cda0 1b32c729bbe7 97ced7734073
+=== 05a-effect-declarations-4121217e
+parse a454b3804331 2c0c0b0eafc1
+check: verified
+  digits: digits() for Codec
+  impl Codec#146: impl Codec#146() for Codec
+  main: fn() -> (String, String)
+  preview: preview() for Database
+  save: fn(String, 'a) -> String
+signatures f408a0af7193
+format same
+artifact v4 4185 5c18893bafbb
+contract ddfe75ee94df
+bindings 1723ac3f7520 de3090a3235a b25090227daf
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"active=true"},{"string":"active=1"}]} (\"active=true\", \"active=1\")
+=== 05a-effect-declarations-6d0ed340
+parse eda87a4f3505 99f00522d66e
+check: verified
+  order_demo: fn() -> (String, List<List<Int>>)
+signatures 9bb6571c2f49
+format same
+artifact v4 3278 31117515bbad
+contract 642983069fe7
+bindings 82829775ed32 8c5a88beca31 84051347e9eb
+> {"call":"order_demo","args":[]}
+< {"tuple":[{"string":"rcv"},{"list":[{"list":[{"int":"0"},{"int":"0"}]},{"list":[{"int":"5"},{"int":"0"}]}]}]} (\"rcv\", [[0, 0], [5, 0]])
+=== 05a-effect-declarations-73873a60
+parse 4bb1ef7e861a 5f551b934924
+check: verified
+  divide: fn(Int, Int) -> Result<Int, DivisionByZero>
+signatures 7c4a332b401f
+format same
+artifact v4 3015 d30400fc5144
+contract 3499c0a88081
+bindings 9cf7f58a41bf a268a61f9d39 2b306875258a
+> {"call":"divide","args":[{"int":"3"},{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"DivisionByZero"}}} Err(DivisionByZero)
+> {"call":"divide","args":[{"int":"0"},{"int":"1"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"divide","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"int":"0"}} Ok(0)
+=== 05a-effect-declarations-7c965021
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 05a-effect-declarations-8b99ee79
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'List'
+=== 05a-effect-declarations-8cbd7184
+parse 61c097ddfb2c 7cf5d1ddb1f2
+check: verified
+  grid_demo: fn() -> (Int, Int, Int?)
+signatures d393abbf6957
+format same
+artifact v4 3225 afe91afbb0df
+contract 6a9e7fc0d167
+bindings 15290dca0bb0 448e4192abc4 d1c8ea0e9d34
+> {"call":"grid_demo","args":[]}
+< {"tuple":[{"int":"7"},{"int":"0"},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (7, 0, None)
+=== 05a-effect-declarations-a2ef45b3
+parse 11883de7dbeb a2b496fde883
+check: rejected
+:2:5: error[unknown-name]: Unknown name Random
+:7:35: error[requirements]: requires names Random, which is not an effect
+:10:36: error[requirements]: requires names Random, which is not an effect
+  double: fn(Int) -> Int
+  draw: fn() -> Never
+  draw_checked: fn() -> Int
+  draw_inferred_result: fn() -> Never
+  draw_typed: fn() -> Int
+signatures 11fd63c7df70
+format same
+=== 05a-effect-declarations-c463352b
+parse 875ea68e04d8 f484e0822147
+check: verified
+  counting: counting() for Counter
+  main: fn() -> (Int, Int, Int)
+signatures 80c32ceb565f
+format same
+artifact v4 3161 fad48e29d223
+contract 3f26215ef912
+bindings 174a937a13bd 6f849ec392ea 71eeea01a393
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"},{"int":"1"}]} (1, 2, 1)
+=== 05a-effect-declarations-de2ac3fd
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'mut'
+=== 05a-effect-declarations-f846e8f0
+check: rejected
+:7:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 05a-effect-declarations-fb0992a8
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 05b-generic-effects-and-rows-1166fb17
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '('
+=== 05b-generic-effects-and-rows-2d136daf
+check: rejected
+:2:45: error[syntax]: Expected ident but found '.'
+=== 05b-generic-effects-and-rows-391061f2
+parse 12ac38958e6f 334d6ac57463
+check: rejected
+:1:35: error[unknown-type]: Expected an effect with all its type arguments
+:3:10: error[pattern]: A label arm needs a known tagged union or effect interface
+  operation_name: fn(Effect<?unchecked>) -> String
+signatures 142ee05ae2e9
+format same
+=== 05b-generic-effects-and-rows-5572ac8f
+parse fde5ed8ba2c4 5514a86963ce
+check: verified
+  forward: fn(Effect<'a>) -> String
+  perform_encoded: fn(Effect<'a>) -> String
+signatures ae93259ab05f
+format same
+artifact v4 2916 d7c367c0e1c7
+contract b93170fa793b
+=== 05b-generic-effects-and-rows-58852dc5
+parse 6ea89ab25966 f35ed71f7c79
+check: rejected
+:1:1: error[unknown-effect]: impl impl Display#0 is for unknown effect Display
+:1:35: error[requirements]: requires names Display, which is not an effect
+  impl Display#0: impl Display#0() for Display
+signatures 48cc6c8a0252
+format same
+=== 05b-generic-effects-and-rows-5b7a279f
+parse b5573a197e2d 1c01e93ecbb3
+check: verified
+  prepare: fn(List<String>) -> List<Effect<Database, String>>
+signatures e68f4a7837d6
+format same
+artifact v4 3233 d92d9e031bda
+contract 63d82298146c
+bindings refused c26c27529ba4 refused
+> {"call":"prepare","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"list":[{"opaque":"<request Database.Get(\"ab\")>"},{"opaque":"<request Database.Get(\"\")>"}]} [<request Database.Get(\"ab\")>, <request Database.Get(\"\")>]
+> {"call":"prepare","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"list":[{"opaque":"<request Database.Get(\"\")>"},{"opaque":"<request Database.Get(\"a é\\n\")>"}]} [<request Database.Get(\"\")>, <request Database.Get(\"a é\\n\")>]
+> {"call":"prepare","args":[{"list":[]}]}
+< {"list":[]} []
+=== 05b-generic-effects-and-rows-8574e8a6
+parse 553bbf21f338 dfd4d9202a8a
+check: rejected
+:2:6: error[unknown-name]: Unknown name display
+:2:18: error[unknown-name]: Unknown name display
+:6:24: error[unknown-name]: Unknown name display
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  display_all: fn(List<'a>) -> List<'b>
+  display_pair: fn('a, 'b) -> (?unchecked, ?unchecked)
+signatures 743ba2b49ad4
+format same
+=== 05b-generic-effects-and-rows-861a765c
+check: rejected
+:9:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 05b-generic-effects-and-rows-8b055f19
+parse d478a0ebbe87 f753cfb85357
+check: verified
+  main: fn() -> (Int, Int)
+  number: number(Int) for Read
+signatures ebc25c03ecdb
+format same
+artifact v4 3299 8cc9be9cc7e8
+contract 29280816f3dc
+bindings c25ac56e3000 eead2792e89b d84c25c61d30
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+=== 05b-generic-effects-and-rows-9dba3548
+parse 6ebf309c0050 4ebf1af2b578
+check: rejected
+:2:16: error[requirements]: requires names Display, which is not an effect
+:2:28: error[requirements]: requires names Display, which is not an effect
+:3:6: error[unknown-name]: Unknown name Display
+:3:23: error[unknown-name]: Unknown name Display
+  pair: fn('a, 'b) -> (String, String)
+signatures 9761579c0460
+format same
+=== 05b-generic-effects-and-rows-a9021477
+parse 09c136e84340 f785787b7ca7
+check: verified
+  count: fn('a) -> Int
+  impl Iterate#170: impl Iterate#170() for Iterate
+signatures 2017a53942e2
+format same
+artifact v4 1015 24e8934eff20
+contract f173e548e0b1
+bindings fcbdc9a9cf35 f4b3543a9152 6bd026818368
+=== 05b-generic-effects-and-rows-ae71c64b
+parse 9b7105cb352c 2ce916651dca
+check: rejected
+:1:36: error[unknown-type]: Expected an effect with all its type arguments
+:3:9: error[pattern]: Unknown effect Directory in a request pattern
+:3:30: error[type-mismatch]: empty_answer returns: expected A, found Result<'a?, Never>
+:4:9: error[pattern]: Unknown effect Directory in a request pattern
+:4:28: error[type-mismatch]: empty_answer returns: expected A, found Result<Int, Never>
+  empty_answer: fn(Effect<?unchecked, 'a>) -> 'a
+signatures 56b4ac0f4d00
+format same
+=== 05b-generic-effects-and-rows-c8586756
+parse fa4dcd690234 f34fb3ff3edf
+check: verified
+  impl Copy#37: impl Copy#37() for Copy
+signatures f74d6ca968db
+format same
+artifact v4 2958 51532071b591
+contract e26d73ec2549
+=== 05b-generic-effects-and-rows-d50b472b
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 05b-generic-effects-and-rows-dd79a390
+parse dd16bb1e36fc b032d600bc83
+check: verified
+  display: fn('a) -> String
+signatures 3146f5028526
+format same
+artifact v4 2885 95f0b4ad6908
+contract b31d158abeb9
+bindings refused 2b0f952226d3 refused
+=== 05b-generic-effects-and-rows-e8e89a4a
+parse 99b124db00f5 2d53d6228adb
+check: rejected
+:2:16: error[unknown-type]: Unknown type Display
+:2:29: error[unknown-name]: ?unchecked has no constructor Show
+:3:31: error[unknown-name]: Unknown name hexadecimal
+  example: fn() -> (?unchecked, ?unchecked, ?unchecked)
+signatures 79ab5a80654a
+format same
+=== 05b-generic-effects-and-rows-e9f49a9f
+parse 78b921ebce00 545b8dd805c8
+check: verified
+  impl Equal#140: impl Equal#140() for Equal
+  impl Equal#184: impl Equal#184() for Equal
+  impl Equal#45: impl Equal#45() for Equal
+  impl Equal#91: impl Equal#91() for Equal
+signatures 49b97ed18f3a
+format same
+artifact v4 3219 170e71352ae4
+contract f0f2b2a0410a
+=== 05b-generic-effects-and-rows-ed33f89a
+parse 353eaf7a3217 5d920750ce0e
+check: verified
+  agent: fn() -> String
+  execute: fn(Effect<'a, 'b>) -> 'b
+signatures 1779dac9e2b6
+format same
+artifact v4 3373 002440f6db6e
+contract 948a5cd6e50b
+bindings refused f9d02341b11b refused
+> {"call":"agent","args":[],"grant":["Model","F"]}
+< {"failed":{"code":"host","kind":"host","message":"Capability F is not an effect declared by the script","span":null}}
+=== 05b-generic-effects-and-rows-ee24e5ea
+parse 6914d0d6b00d 1a1ce99ae861
+check: verified
+  impl Names#34: impl Names#34() for Names
+signatures 58a73818330b
+format same
+artifact v4 2934 72b5329412a7
+contract 8086d2c25e08
+=== 06a-parameterized-handlers-2f7fe7a9
+parse 8b4e2b965ec7 7c92156d74c4
+check: rejected
+:3:9: error[unknown-effect]: impl impl Logger#52 is for unknown effect Logger
+:7:9: error[unknown-effect]: impl impl Logger#147 is for unknown effect Logger
+  impl Logger#147: impl Logger#147() for Logger
+  impl Logger#52: impl Logger#52() for Logger
+  make_logger: fn(Bool) -> impl Logger#52(…) for Logger
+signatures 2b34d7c7a8e1
+format same
+=== 06a-parameterized-handlers-bd89d78e
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '('
+=== 06b-handler-lifetimes-and-machines-87b12b1e
+parse f33545f7f427 45daf358c9b4
+check: rejected
+:1:1: error[unknown-type]: Unknown type Database
+:11:13: error[unknown-name]: Unknown name postgres
+:11:22: error[unknown-name]: Unknown name url
+  count_only: fn() -> Int
+  make_reader: fn(?unchecked) -> fn() -> Never
+signatures 5869eead7786
+format same
+=== 06b-handler-lifetimes-and-machines-8f0f414d
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
+=== 06b-handler-lifetimes-and-machines-9cd584c5
+parse 009e97bce07b 79bf12262aa9
+check: rejected
+:4:7: error[error-type-position]: The error set of a Result names declared errors; BankError is not an error
+:5:7: error[unknown-type]: Unknown type Money
+:5:7: error[unknown-type]: Unknown type Receipt
+:5:7: error[error-type-position]: The error set of a Result names declared errors; BankError is not an error
+:8:1: error[unknown-type]: Unknown type Account
+:16:23: error[unknown-name]: Unknown name Bank
+:20:23: error[unknown-name]: Unknown name Bank
+:36:30: error[unknown-name]: Unknown name bank
+:36:34: error[handler]: A provision entry must be a configured implementation or live reference, got ?unchecked
+:36:35: error[unknown-name]: Unknown name connection
+  atm: atm() for ATM
+  main: fn() -> Result<Never, NotAuthenticated>
+  session: fn() -> Result<Never, NotAuthenticated>
+signatures ab6b3b5e38e0
+format same
+=== 06b-handler-lifetimes-and-machines-da663f45
+parse 85f599ab4fa6 7cb28a08aeb1
+check: rejected
+:7:7: error[capture]: The result of this `given` retains `c` (through a closure capturing `n`, then the operation `Next`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:7:13: error[unknown-name]: Unknown name counting_from
+:15:7: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:15:13: error[unknown-name]: Unknown name counting_from
+  invalid: fn() -> fn() -> Never
+  snapshot: fn() -> fn() -> Never
+signatures b99472c2f8bd
+format same
+=== 07-continuations-4dc43637
+parse 2558dbf0dc39 57f99a81d216
+check: rejected
+:1:1: error[unknown-effect]: impl fixed is for unknown effect Counter
+:5:1: error[unknown-effect]: impl add_one is for unknown effect Counter
+:12:1: error[unknown-effect]: impl stop is for unknown effect Counter
+  add_one: add_one() for Counter
+  fixed: fixed(Int) for Counter
+  stop: stop() for Counter
+signatures 52bafbf65c4b
+format same
+=== 07-continuations-539b1f5f
+parse dad5dcf1776d e34aced41fae
+check: rejected
+:1:1: error[unknown-type]: Unknown type User
+:1:1: error[error-type-position]: The error set of a Result names declared errors; Unavailable is not an error
+:1:59: error[requirements]: requires names Users, which is not an effect
+:3:9: error[unknown-name]: Unknown name scoped
+:4:24: error[unknown-name]: Unknown name Users
+:8:5: error[unknown-name]: Unknown name retry
+  lookup: fn(Int) -> Result<?unchecked?, Never>
+signatures ad74f0e7e7b4
+format same
+=== 07-continuations-f34cfa80
+parse ec89ffc4d37e 3cd673604f50
+check: verified
+  first_negative: fn(List<Int>) -> Int?
+signatures 621e082fddca
+format same
+artifact v4 3058 4a734424764a
+contract c81cc936949e
+bindings 521ad11a25b5 0aad1f8938b7 28b83008ee86
+> {"call":"first_negative","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"first_negative","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"first_negative","args":[{"list":[]}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+=== 08-errors-0fa487e7
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 08-errors-2ec68874
+check: rejected
+:2:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'match'
+=== 08-errors-36db4fd7
+parse 400c14b643db 5bdcd0b81a1c
+check: rejected
+:5:7: error[unknown-type]: Unknown type User
+:7:1: error[unknown-type]: Unknown type User
+  require_user: fn(Int) -> Result<?unchecked, NotFound | Unavailable>
+signatures afe2adfe1ec3
+format same
+=== 08-errors-52884e6f
+check: rejected
+:2:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 08-errors-5ad41e76
+parse d8da9ff1f709 c9ef9b2656fe
+check: rejected
+:3:1: error[unknown-type]: Unknown type User
+:3:1: error[error-type-position]: The error set of a Result names declared errors; NotFound is not an error
+:3:80: error[requirements]: requires names Users, which is not an effect
+:4:11: error[unknown-name]: Unknown name require_user
+:6:13: error[pattern]: Unknown constructor NotFound in a pattern
+:7:13: error[pattern]: Unknown constructor Unavailable in a pattern
+  translated: fn(Int) -> Result<?unchecked, ServiceUnavailable>
+signatures 498cf692c5d6
+format same
+=== 08-errors-8c3cfc51
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 08-errors-c393f53f
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 08-errors-e1966007
+parse 01e9f6d75a18 8796c1f73580
+check: verified
+  increment: fn(Int?) -> Int?
+  positive: fn(Int) -> Result<Int?, Negative>
+signatures 6c4d25f47dc6
+format same
+artifact v4 3118 08178b2aa298
+contract bace79e384bc
+bindings dd9afcb55d9d 689627bf540f eb488a769fe4
+> {"call":"increment","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}} Some(4)
+> {"call":"increment","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"increment","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}} Some(2)
+> {"call":"positive","args":[{"int":"3"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}}} Ok(Some(3))
+> {"call":"positive","args":[{"int":"0"}]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"positive","args":[{"int":"1"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}}} Ok(Some(1))
+=== 08-errors-f86d3a0c
+parse c04d8e948f27 e32c4a41bc07
+check: rejected
+:1:1: error[error-type-position]: The error set of a Result names declared errors; Unavailable is not an error
+:1:66: error[requirements]: requires names Users, which is not an effect
+:2:22: error[unknown-name]: Unknown name require_user
+:4:13: error[pattern]: Unknown constructor NotFound in a pattern
+  display_name: fn(Int) -> Result<String, Never>
+signatures 3a272adb5770
+format same
+=== 09-concurrency-0a0e9b7f
+check: rejected
+:2:12: error[syntax]: Expected a new line before the next declaration
+=== 09-concurrency-33198b97
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'Task'
+=== 09-concurrency-456cb9e7
+parse 0cb7ab4e6ba6 3447d5723b24
+check: rejected
+:2:5: error[unknown-name]: Unknown name file_logger
+:5:17: error[unknown-name]: Unknown name fetch_user
+:8:17: error[unknown-name]: Unknown name fetch_posts
+  dashboard: fn('a) -> Never
+signatures 0dae07813edc
+format same
+=== 09-concurrency-65835a55
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 09-concurrency-6a00dd4d
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'mut'
+=== 09-concurrency-77e10ebe
+parse d0aace57837f 386055ce85db
+check: verified
+  counter: counter(Int) for Counter
+  example: fn() -> Int
+signatures f37814ad7dad
+format same
+artifact v4 3450 3dd2f59cfa62
+contract 55ff2635c7bc
+bindings c55ea63d4b1d 6bf9be0ede2f 253261e4d462
+> {"call":"example","args":[]}
+< {"int":"2"} 2
+=== 09-concurrency-b08363d3
+parse c1a4d86d3b46 477840c8d012
+check: verified
+  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
+signatures a79d61eed07b
+format same
+artifact v4 3419 d2f4b95a7563
+contract 0a5d2be18906
+=== 09-concurrency-b46129f3
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'coordinate'
+=== 09-concurrency-e6a95444
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== 11-library-and-dsl-389a3323
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'test'
+=== 11-library-and-dsl-3b7155fe
+parse 68a3a97297c2 e541b14b754b
+check: rejected
+:2:5: error[unknown-name]: Unknown name window
+:3:9: error[unknown-name]: Unknown name column
+:4:13: error[unknown-name]: Unknown name text
+:5:13: error[unknown-name]: Unknown name button
+:6:17: error[unknown-name]: Unknown name save
+  settings: fn() -> Never
+signatures 616dfbb8f092
+format same
+=== 11-library-and-dsl-ee4c6343
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'command'
+=== 11b-modules-0973e1e1
+parse 80b2dc69d002
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module counters: no file docs/counters.telos
+:3:8: error[unresolved-module]: cannot resolve module counters/local: no file docs/counters/local.telos
+format same
+=== 11b-modules-268c49b9
+parse aaa6af53c70a
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module counters/local: no file docs/counters/local.telos
+:2:8: error[unresolved-module]: cannot resolve module counters/local: no file docs/counters/local.telos
+:3:8: error[unresolved-module]: cannot resolve module counters/local: no file docs/counters/local.telos
+format same
+=== 11b-modules-671b010f
+parse 1283eccb5121
+check: verified
+  apply: fn(String, String) -> Result<String, LoadError>
+signatures bf00ff283b9d
+format same
+artifact v4 3387 839a310974ee
+contract 5db28d78f221
+bindings refused 890c6645c868 refused
+> {"call":"apply","args":[{"string":"ab"},{"string":""}],"grant":["Module"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load"}}
+> {"resume":{"err":{"error":{"name":"LoadError","fields":[{"string":""},{"string":"a é\n"}]}}}}
+< {"err":{"error":{"fields":[{"string":""},{"string":"a é\n"}],"name":"LoadError"}}} Err(LoadError(\"\", \"a é\\n\"))
+> {"call":"apply","args":[{"string":"ab"},{"string":""}],"grant":["Module"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"apply","args":[{"string":""},{"string":"a é\n"}],"grant":["Module"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Module","op":"Load"}}
+> {"resume":{"ok":"unit"}}
+< {"failed":{"code":"type-mismatch","kind":"runtime","message":"Cannot read .transform from ()","span":[272,281]}}
+> {"call":"apply","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["Module"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Module","op":"Load"}}
+> {"resume":{"ok":"unit"}}
+< {"failed":{"code":"type-mismatch","kind":"runtime","message":"Cannot read .transform from ()","span":[272,281]}}
+=== 11b-modules-6a993220
+parse 9fb01c0edfed ec30b5772b4b
+check: verified
+  pair: fn() -> (Int, Int)
+signatures 3a6bbdcdc3b0
+format same
+artifact v4 2925 f76ca1da06be
+contract ec132dd03677
+bindings 6470ea9807ca 05ae6c68e78a a66f666f49ed
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== 11b-modules-89574426
+parse fdab617d8f1b 02088d29f018
+check: verified
+signatures a05e630f799c
+format same
+artifact v4 2964 b27ee462dbd0
+contract 867b9a7007ad
+=== 11b-modules-bb09ddea
+parse 0b7cd4cab36b
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module counters: no file docs/counters.telos
+format same
+=== 11b-modules-f5278a6a
+parse 21a89eb70d74
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module counters: no file docs/counters.telos
+format same
+=== 12c-acceptance-lowering-and-capture-b01b0bdc
+parse 17086fc825a2 f1afb3961b00
+check: verified
+  fixed_d: fixed_d(Int) for D
+  main: fn() -> (Int, Int)
+  read_d_through_c: read_d_through_c() for C
+signatures cc8945f2c743
+format same
+artifact v4 3296 f571362b6fff
+contract 58cb6b21f4a7
+bindings 41b021add955 dbd886e5ca27 5b4c6374b276
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+=== 12j-acceptance-modules-c7633bb8
+parse ff3d8c511309 7e12cc391b03
+check: rejected
+:1:1: error[unknown-type]: Unknown type Plugin
+:1:1: error[unknown-effect]: impl fixture is for unknown effect Module
+:9:5: error[unknown-name]: Unknown name apply
+  check: fn() -> Never
+  fixture: fixture() for Module
+signatures cf8bf07a6964
+format same
+=== README-00d18fda
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'Err'
+=== README-05c24112
+parse fc08f9c45380 9fab6f0a8b17
+check: rejected
+:1:1: error[unknown-type]: Unknown type Tree
+:1:38: error[requirements]: requires names Draw, which is not an effect
+:2:19: error[unknown-name]: Unknown name Draw
+:3:9: error[unknown-name]: Unknown name Leaf
+:3:14: error[unknown-name]: Unknown name int_in
+:5:9: error[unknown-name]: Unknown name Node
+:5:14: error[unknown-name]: Unknown name list_of
+  tree: fn(Int) -> ?unchecked
+signatures a3459fe39bd1
+format same
+=== README-0aed4a43
+parse ee8f7ca2be64
+check: verified
+  impl Assert#6168: impl Assert#6168(String) for test.Assert
+  impl Assert#7184: impl Assert#7184() for test.Assert
+  impl Display#11837: impl Display#11837() for display.Display
+  impl Display#11883: impl Display#11883() for display.Display
+  impl Display#11931: impl Display#11931() for display.Display
+  impl Display#11976: impl Display#11976() for display.Display
+  impl Display#12023: impl Display#12023() for display.Display
+  impl Display#12074: impl Display#12074() for display.Display
+  impl Display#12287: impl Display#12287() for display.Display
+  impl Display#12573: impl Display#12573() for display.Display
+  impl Display#12826: impl Display#12826() for display.Display
+  impl Display#13823: impl Display#13823() for display.Display
+  impl Display#13872: impl Display#13872() for display.Display
+  impl Display#14175: impl Display#14175() for display.Display
+  impl Display#14228#test_0.structStatus: impl Display#14228#test_0.structStatus() for display.Display
+  impl Display#14228#test_1.structStatus: impl Display#14228#test_1.structStatus() for display.Display
+  impl Display#14228#test_2.structStatus: impl Display#14228#test_2.structStatus() for display.Display
+  impl Equal#14714: impl Equal#14714() for equal.Equal
+  impl Equal#14760: impl Equal#14760() for equal.Equal
+  impl Equal#14808: impl Equal#14808() for equal.Equal
+  impl Equal#14857: impl Equal#14857() for equal.Equal
+  impl Equal#14904: impl Equal#14904() for equal.Equal
+  impl Equal#14950: impl Equal#14950() for equal.Equal
+  impl Equal#15132: impl Equal#15132() for equal.Equal
+  impl Equal#15408: impl Equal#15408() for equal.Equal
+  impl Equal#15593: impl Equal#15593() for equal.Equal
+  impl Equal#15828: impl Equal#15828() for equal.Equal
+  impl Equal#15872: impl Equal#15872() for equal.Equal
+  impl Equal#16106: impl Equal#16106() for equal.Equal
+  impl Equal#16153#test_0.structStatus: impl Equal#16153#test_0.structStatus() for equal.Equal
+  impl Equal#16153#test_1.structStatus: impl Equal#16153#test_1.structStatus() for equal.Equal
+  impl Equal#16153#test_2.structStatus: impl Equal#16153#test_2.structStatus() for equal.Equal
+  impl Fields#13509: impl Fields#13509() for display.Fields
+  impl Fields#13553: impl Fields#13553() for display.Fields
+  main: fn() -> Result<String, test.TestsFailed>
+  and 43 imported 0b80bc78c4fb
+signatures 9a3a203b56ca
+format same
+artifact v4 38154 a0ec03a6bd67
+contract 5a896947bd77
+bindings f5198c82e9dc de4f6c286deb 475db11eb132
+> {"call":"main","args":[]}
+< {"ok":{"string":"2 passed, 0 failed, 0 skipped, 2 total"}} Ok(\"2 passed, 0 failed, 0 skipped, 2 total\")
+=== README-0c5ac895
+parse 4694076febaa
+check: verified
+  impl Codec#1467: impl Codec#1467() for codec.Codec
+  impl Codec#1644: impl Codec#1644() for codec.Codec
+  impl Codec#1813: impl Codec#1813() for codec.Codec
+  impl Codec#1997: impl Codec#1997() for codec.Codec
+  impl Codec#2181: impl Codec#2181() for codec.Codec
+  impl Codec#2436: impl Codec#2436() for codec.Codec
+  impl Codec#2886: impl Codec#2886() for codec.Codec
+  impl Codec#3624: impl Codec#3624() for codec.Codec
+  impl Codec#4087: impl Codec#4087() for codec.Codec
+  impl Codec#6625: impl Codec#6625() for codec.Codec
+  impl Codec#6831: impl Codec#6831() for codec.Codec
+  impl Codec#7546: impl Codec#7546() for codec.Codec
+  impl Codec#7727#json_0.structJson: impl Codec#7727#json_0.structJson() for codec.Codec
+  impl Codec#7727#json_1.structJson: impl Codec#7727#json_1.structJson() for codec.Codec
+  impl Codec#7727#json_2.structJson: impl Codec#7727#json_2.structJson() for codec.Codec
+  impl Codec#7727#json_3.structJson: impl Codec#7727#json_3.structJson() for codec.Codec
+  impl Codec#7727#json_4.structJson: impl Codec#7727#json_4.structJson() for codec.Codec
+  impl Codec#7727#json_5.structJson: impl Codec#7727#json_5.structJson() for codec.Codec
+  impl Codec#7727#json_6.structJson: impl Codec#7727#json_6.structJson() for codec.Codec
+  impl Codec#7727#codec_0.structSchema: impl Codec#7727#codec_0.structSchema() for codec.Codec
+  impl Codec#7727#codec_1.structSchema: impl Codec#7727#codec_1.structSchema() for codec.Codec
+  impl Codec#7727#codec_10.structSchema: impl Codec#7727#codec_10.structSchema() for codec.Codec
+  impl Codec#7727#codec_11.structSchema: impl Codec#7727#codec_11.structSchema() for codec.Codec
+  impl Codec#7727#codec_2.structSchema: impl Codec#7727#codec_2.structSchema() for codec.Codec
+  impl Codec#7727#codec_3.structSchema: impl Codec#7727#codec_3.structSchema() for codec.Codec
+  impl Codec#7727#codec_4.structSchema: impl Codec#7727#codec_4.structSchema() for codec.Codec
+  impl Codec#7727#codec_5.structSchema: impl Codec#7727#codec_5.structSchema() for codec.Codec
+  impl Codec#7727#codec_6.structSchema: impl Codec#7727#codec_6.structSchema() for codec.Codec
+  impl Codec#7727#codec_7.structSchema: impl Codec#7727#codec_7.structSchema() for codec.Codec
+  impl Codec#7727#codec_8.structSchema: impl Codec#7727#codec_8.structSchema() for codec.Codec
+  impl Codec#7727#codec_9.structSchema: impl Codec#7727#codec_9.structSchema() for codec.Codec
+  impl Fields#5956: impl Fields#5956() for codec.Fields
+  impl Fields#6071: impl Fields#6071() for codec.Fields
+  main: fn() -> (Result<{ id: Int, name: String }, codec.DecodeError>, json.Json)
+  and 18 imported 5ccf3cda23ab
+signatures 16cb8b6aecf5
+format same
+artifact v4 60280 b680274e6cd8
+contract 66487e90f18f
+bindings 2b11f199534c dda0f8aff652 f8d0d3cfc20c
+> {"call":"main","args":[]}
+< {"tuple":[{"ok":{"opaque":"{ id: 7, name: \"Ada\" }"}},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"id"},{"variant":{"family":"Json@std/json","fields":[{... 440 characters e328917e3a11
+=== README-1c17b6e0
+parse f555bc5dbe70
+check: verified
+  build: fn() -> iterate.Taken<iterate.Mapped<Range, fn(Int) -> Int>>
+  impl Iterate#3857: impl Iterate#3857() for Iterate
+  impl Iterate#4508: impl Iterate#4508() for Iterate
+  impl Iterate#5225: impl Iterate#5225() for Iterate
+  impl Iterate#6417: impl Iterate#6417() for Iterate
+  impl Iterate#7148: impl Iterate#7148() for Iterate
+  impl Iterate#7802: impl Iterate#7802() for Iterate
+  main: fn() -> (List<Int>, List<Int>)
+  offset: offset(Int) for Offset
+  and 32 imported 199c9ecc519f
+signatures 67e557a5d8ac
+format same
+artifact v4 20694 9d669e292a59
+contract 54bd6fce0d93
+bindings 2da55e4d0768 0f82f69509b4 49a117e77a18
+> {"call":"build","args":[]}
+< {"variant":{"family":"Taken@std/iterate","fields":[{"variant":{"family":"Mapped@std/iterate","fields":[{"range":{"first":"1","last":"100"}},{"opaque":"<closure>"}],"tag":"Mapped"}},{"int":"2"}],"tag":"Taken"}} Taken(Mapped(1..100, <closure>), 2)
+> {"call":"main","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"11"},{"int":"12"}]}]} ([1, 2], [11, 12])
+=== README-1c6e752e
+parse 679cf416afd1
+check: verified
+  impl Inputs#8629: impl Inputs#8629({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) for cli.Inputs
+  impl Iterate#44913: impl Iterate#44913() for Iterate
+  impl Iterate#45564: impl Iterate#45564() for Iterate
+  impl Iterate#46281: impl Iterate#46281() for Iterate
+  impl Iterate#47473: impl Iterate#47473() for Iterate
+  impl Iterate#48204: impl Iterate#48204() for Iterate
+  impl Iterate#48858: impl Iterate#48858() for Iterate
+  main: fn(List<String>) -> { code: Int, stderr: String, stdout: String }
+  and 136 imported 54b740bc8cc2
+signatures 8060c9f1be93
+format same
+artifact v4 80421 5e6add040d39
+contract 94e5e86371d9
+bindings 24ac896145a7 fa3d4719ef99 45981c2705be
+> {"call":"main","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"opaque":"{ code: 2, stderr: \"error: unrecognized command 'ab'\\n\\nUsage: greet [OPTIONS] <COMMAND>\\n\\nFor more information, try 'greet --help'.\\n\", stdout: \"\" }"} { code: 2, s... 334 characters 5f6f4973eaf4
+> {"call":"main","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"opaque":"{ code: 2, stderr: \"error: unrecognized command ''\\n\\nUsage: greet [OPTIONS] <COMMAND>\\n\\nFor more information, try 'greet --help'.\\n\", stdout: \"\" }"} { code: 2, std... 330 characters 8196f8f4ae4c
+> {"call":"main","args":[{"list":[]}]}
+< {"opaque":"{ code: 2, stderr: \"error: a command is required\\n\\nUsage: greet [OPTIONS] <COMMAND>\\n\\nFor more information, try 'greet --help'.\\n\", stdout: \"\" }"} { code: 2, stder... 326 characters 36162a3ce913
+=== README-25235ee3
+parse a2427d6ba7d6 394efa26618c
+check: verified
+signatures 8923cbcbf3ad
+format same
+artifact v4 2921 466511998b73
+contract a4d08aa1eea0
+=== README-2f53cc1a
+check: rejected
+:1:13: error[syntax]: Unsupported pattern '..'
+=== README-30e445c3
+parse 62a588463b2c 6b15aa5281db
+check: verified
+  roll_dice: fn() -> Int
+signatures 17268ff388a3
+format same
+artifact v4 2944 75f59b96a86a
+contract d341ddfcb15c
+bindings 1e5a0ca50b5a 6687905a406a 7c1abb523d06
+> {"call":"roll_dice","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"roll_dice","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== README-3617d862
+parse 75fab0d82fc5
+check: verified
+  impl Iterate#3726: impl Iterate#3726() for Iterate
+  impl Iterate#4377: impl Iterate#4377() for Iterate
+  impl Iterate#5094: impl Iterate#5094() for Iterate
+  impl Iterate#6286: impl Iterate#6286() for Iterate
+  impl Iterate#7017: impl Iterate#7017() for Iterate
+  impl Iterate#7671: impl Iterate#7671() for Iterate
+  main: fn() -> (List<Int>, Int)
+  and 32 imported 199c9ecc519f
+signatures bfe4776a0fc4
+format same
+artifact v4 20455 8edd125c08bf
+contract d789400cdd00
+bindings 1fabc0d01c9a 420374e29672 d279231d3d84
+> {"call":"main","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"4"},{"int":"9"}]},{"int":"14"}]} ([1, 4, 9], 14)
+=== README-36bf7176
+parse a7cea67a5d44
+check: verified
+  impl Display#7497: impl Display#7497() for display.Display
+  impl Display#7543: impl Display#7543() for display.Display
+  impl Display#7591: impl Display#7591() for display.Display
+  impl Display#7636: impl Display#7636() for display.Display
+  impl Display#7683: impl Display#7683() for display.Display
+  impl Display#7734: impl Display#7734() for display.Display
+  impl Display#7947: impl Display#7947() for display.Display
+  impl Display#8233: impl Display#8233() for display.Display
+  impl Display#8486: impl Display#8486() for display.Display
+  impl Display#9483: impl Display#9483() for display.Display
+  impl Display#9532: impl Display#9532() for display.Display
+  impl Display#9835: impl Display#9835() for display.Display
+  impl Equal#1191: impl Equal#1191() for equal.Equal
+  impl Equal#1376: impl Equal#1376() for equal.Equal
+  impl Equal#1611: impl Equal#1611() for equal.Equal
+  impl Equal#1655: impl Equal#1655() for equal.Equal
+  impl Equal#1889: impl Equal#1889() for equal.Equal
+  impl Equal#497: impl Equal#497() for equal.Equal
+  impl Equal#543: impl Equal#543() for equal.Equal
+  impl Equal#591: impl Equal#591() for equal.Equal
+  impl Equal#640: impl Equal#640() for equal.Equal
+  impl Equal#687: impl Equal#687() for equal.Equal
+  impl Equal#733: impl Equal#733() for equal.Equal
+  impl Equal#915: impl Equal#915() for equal.Equal
+  impl Fields#9169: impl Fields#9169() for display.Fields
+  impl Fields#9213: impl Fields#9213() for display.Fields
+  main: fn() -> (Bool, String, String)
+  redacted: redacted() for display.Display
+  and 16 imported e8b6e06e1943
+signatures 38350c80531e
+format same
+artifact v4 19466 5ed1f0e6aa3e
+contract 68af41b3744f
+bindings 72f2148655ea d950a67da8de da2d8974a0d0
+> {"call":"main","args":[]}
+< {"tuple":[{"bool":true},{"string":"{id: hidden, name: Ada}"},{"string":"{id: 1, name: Ada}"}]} (true, \"{id: hidden, name: Ada}\", \"{id: 1, name: Ada}\")
+=== README-548c3fc7
+parse 25d6659a6e3c f659f12805ba
+check: verified
+signatures 1abadb344b37
+format same
+artifact v4 2783 bd706de82476
+contract 9855aa96847e
+=== README-567956dd
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'roll_dice'
+=== README-6ac66ec4
+check: rejected
+:4:4: error[syntax]: Unexpected character ';'
+=== README-772fac5c
+parse 186e82091896 a69355aca36b
+check: verified
+  main: fn() -> Int
+  roll: fn() -> Int
+signatures 31202e74f5a4
+format same
+artifact v4 2930 2e50bf0eb7c7
+contract c10c556d77f2
+bindings 01108b9ea765 9b8b21bf3b54 7f5926e33a54
+> {"call":"main","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"main","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"roll","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"roll","args":[],"grant":["Die"]}
+< {"suspended":{"args":[],"effect":"Die","op":"Roll"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== README-8177ed8e
+parse 180da97960d5 b3b862a9400f
+check: rejected
+:1:1: error[unknown-effect]: impl fixed_die is for unknown effect Die
+  fixed_die: fixed_die(Int) for Die
+signatures 806015cf41e1
+format same
+=== README-85220953
+check: rejected
+:1:3: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'ui'
+=== README-960c4b0e
+parse 3469e739eb52
+check: verified
+  add: fn(Int) -> ()
+  list.append: fn(List<'a>, 'a) -> List<'a>
+  list.collect: fn('a) -> List<'b>
+  collecting: collecting() for Build
+  list.concat: fn(List<'a>, List<'a>) -> List<'a>
+  el: fn(fn() -> ()) -> ()
+  list.filled: fn(Int, 'a) -> List<'a>
+  list.flatten: fn(List<List<'a>>) -> List<'a>
+  list.get: fn(List<'a>, Int) -> 'a?
+  group: fn(fn() -> ()) -> List<Int>
+  list.length: fn(List<'a>) -> Int
+  main: fn() -> Int
+  list.map: fn('a, fn('b) -> 'c) -> List<'c>
+  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
+  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  list.smaller: fn(Int, Int) -> Int
+  list.sort: fn(List<Int>) -> List<Int>
+  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
+signatures 77a2f4f65a73
+format 2af583edc4a3
+artifact v4 10401 61d6bf26e43a
+contract 3192f1ba0397
+bindings d3c9a9330cfd 51ee4a7be88f f90107338fb5
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"add","args":[{"int":"0"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"1"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"main","args":[]}
+< {"failed":{"code":"host","kind":"host","message":"Unhandled operation Build.Add: the host does not provide Build","span":null}}
+=== README-a3a70073
+parse fbad89db2d2b
+check: verified
+  impl Display#1159: impl Display#1159() for display.Display
+  impl Display#1412: impl Display#1412() for display.Display
+  impl Display#2409: impl Display#2409() for display.Display
+  impl Display#2458: impl Display#2458() for display.Display
+  impl Display#2761: impl Display#2761() for display.Display
+  impl Display#2814#structTree_0: impl Display#2814#structTree_0() for display.Display
+  impl Display#2814#structTree_1: impl Display#2814#structTree_1() for display.Display
+  impl Display#423: impl Display#423() for display.Display
+  impl Display#469: impl Display#469() for display.Display
+  impl Display#517: impl Display#517() for display.Display
+  impl Display#562: impl Display#562() for display.Display
+  impl Display#609: impl Display#609() for display.Display
+  impl Display#660: impl Display#660() for display.Display
+  impl Display#873: impl Display#873() for display.Display
+  impl Equal#3300: impl Equal#3300() for equal.Equal
+  impl Equal#3346: impl Equal#3346() for equal.Equal
+  impl Equal#3394: impl Equal#3394() for equal.Equal
+  impl Equal#3443: impl Equal#3443() for equal.Equal
+  impl Equal#3490: impl Equal#3490() for equal.Equal
+  impl Equal#3536: impl Equal#3536() for equal.Equal
+  impl Equal#3718: impl Equal#3718() for equal.Equal
+  impl Equal#3994: impl Equal#3994() for equal.Equal
+  impl Equal#4179: impl Equal#4179() for equal.Equal
+  impl Equal#4414: impl Equal#4414() for equal.Equal
+  impl Equal#4458: impl Equal#4458() for equal.Equal
+  impl Equal#4692: impl Equal#4692() for equal.Equal
+  impl Equal#4739#structTree_0: impl Equal#4739#structTree_0() for equal.Equal
+  impl Equal#4739#structTree_1: impl Equal#4739#structTree_1() for equal.Equal
+  impl Fields#2095: impl Fields#2095() for display.Fields
+  impl Fields#2139: impl Fields#2139() for display.Fields
+  main: fn() -> (String, Bool)
+  and 16 imported e8b6e06e1943
+signatures b00c019f1a18
+format same
+artifact v4 21635 dba433051034
+contract 45e7c342044f
+bindings b1ff9d03502f c6815fd2d66d 84b3857687e3
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"Node([Leaf(1), Node([Leaf(2)])])"},{"bool":true}]} (\"Node([Leaf(1), Node([Leaf(2)])])\", true)
+=== README-a4238784
+parse 06c9dac61003 9d41ffc59643
+check: rejected
+:2:5: error[unknown-name]: Unknown name agent
+:2:26: error[unknown-type]: Unknown type Protocol
+:2:45: error[unknown-name]: ?unchecked has no constructor request
+  run_agent: fn(String, Int) -> Never
+signatures f4bf6395e22f
+format same
+=== README-bd5486f8
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'roll_dice'
+=== README-bfb69d98
+parse 7ab9d00a819f 248377813a67
+check: rejected
+:2:7: error[unknown-type]: Unknown type HostNode
+:3:7: error[unknown-type]: Unknown type DomEvent
+:4:7: error[unknown-type]: Unknown type Command
+signatures c92fdac81f91
+format same
+=== README-c3c61628
+parse 6a02a7c01cbf dd92a11082a3
+check: rejected
+:2:7: error[unknown-type]: Unknown type Json
+:3:7: error[unknown-type]: Unknown type Json
+:3:7: error[error-type-position]: The error set of a Result names declared errors; DecodeError is not an error
+:4:7: error[unknown-type]: Unknown type Schema
+signatures 8614f8709ebb
+format same
+=== README-d8c10743
+parse b2ac9699d50b
+check: verified
+  impl Iterate#10038: impl Iterate#10038() for Iterate
+  impl Iterate#11230: impl Iterate#11230() for Iterate
+  impl Iterate#11961: impl Iterate#11961() for Iterate
+  impl Iterate#12615: impl Iterate#12615() for Iterate
+  impl Iterate#8670: impl Iterate#8670() for Iterate
+  impl Iterate#9321: impl Iterate#9321() for Iterate
+  main: fn() -> Int
+  and 32 imported 199c9ecc519f
+signatures 070f2ab27cbf
+format same
+artifact v4 20152 18bbb1228eeb
+contract 1cd2571bf306
+bindings 2ccfebec13c8 e5b9f3bd73f7 ae15e28e143e
+> {"call":"main","args":[]}
+< {"int":"3"} 3
+=== README-ded60854
+parse 8ad4fcf6b148
+check: verified
+  impl Assert#33969: impl Assert#33969(String) for test.Assert
+  impl Assert#34985: impl Assert#34985() for test.Assert
+  impl Display#21819: impl Display#21819() for display.Display
+  impl Display#21865: impl Display#21865() for display.Display
+  impl Display#21913: impl Display#21913() for display.Display
+  impl Display#21958: impl Display#21958() for display.Display
+  impl Display#22005: impl Display#22005() for display.Display
+  impl Display#22056: impl Display#22056() for display.Display
+  impl Display#22269: impl Display#22269() for display.Display
+  impl Display#22555: impl Display#22555() for display.Display
+  impl Display#22808: impl Display#22808() for display.Display
+  impl Display#23805: impl Display#23805() for display.Display
+  impl Display#23854: impl Display#23854() for display.Display
+  impl Display#24157: impl Display#24157() for display.Display
+  impl Display#24210#property_0.structSearch: impl Display#24210#property_0.structSearch() for display.Display
+  impl Display#24210#property_1.structSearch: impl Display#24210#property_1.structSearch() for display.Display
+  impl Display#24210#property_2.structSearch: impl Display#24210#property_2.structSearch() for display.Display
+  impl Display#24210#test_0.structStatus: impl Display#24210#test_0.structStatus() for display.Display
+  impl Display#24210#test_1.structStatus: impl Display#24210#test_1.structStatus() for display.Display
+  impl Display#24210#test_2.structStatus: impl Display#24210#test_2.structStatus() for display.Display
+  impl Equal#39642: impl Equal#39642() for equal.Equal
+  impl Equal#39688: impl Equal#39688() for equal.Equal
+  impl Equal#39736: impl Equal#39736() for equal.Equal
+  impl Equal#39785: impl Equal#39785() for equal.Equal
+  impl Equal#39832: impl Equal#39832() for equal.Equal
+  impl Equal#39878: impl Equal#39878() for equal.Equal
+  impl Equal#40060: impl Equal#40060() for equal.Equal
+  impl Equal#40336: impl Equal#40336() for equal.Equal
+  impl Equal#40521: impl Equal#40521() for equal.Equal
+  impl Equal#40756: impl Equal#40756() for equal.Equal
+  impl Equal#40800: impl Equal#40800() for equal.Equal
+  impl Equal#41034: impl Equal#41034() for equal.Equal
+  impl Equal#41081#property_0.structSearch: impl Equal#41081#property_0.structSearch() for equal.Equal
+  impl Equal#41081#property_1.structSearch: impl Equal#41081#property_1.structSearch() for equal.Equal
+  impl Equal#41081#property_2.structSearch: impl Equal#41081#property_2.structSearch() for equal.Equal
+  impl Equal#41081#test_0.structStatus: impl Equal#41081#test_0.structStatus() for equal.Equal
+  impl Equal#41081#test_1.structStatus: impl Equal#41081#test_1.structStatus() for equal.Equal
+  impl Equal#41081#test_2.structStatus: impl Equal#41081#test_2.structStatus() for equal.Equal
+  impl Fields#23491: impl Fields#23491() for display.Fields
+  impl Fields#23535: impl Fields#23535() for display.Fields
+  main: fn() -> Result<String, test.TestsFailed>
+  and 88 imported d8e1b38018ad
+signatures c84078bc7570
+format same
+artifact v4 78570 878385aa5e2a
+contract 3db345afa387
+bindings 58aeec17c5f4 450620b8d45d 0d9f40c870f9
+> {"call":"main","args":[]}
+< {"ok":{"string":"1 passed, 0 failed, 0 skipped, 1 total"}} Ok(\"1 passed, 0 failed, 0 skipped, 1 total\")
+=== README-f8663ba0
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== answer-contracts-00b339b0
+parse 07f5755f2664 053926f23fc2
+check: rejected
+:1:30: error[unknown-type]: Expected an effect with all its type arguments
+:3:9: error[pattern]: Unknown effect Directory in a request pattern
+:3:31: error[unknown-name]: Unknown name id
+:3:31: error[type-mismatch]: answer returns: expected A, found Int
+:4:9: error[pattern]: Unknown effect Directory in a request pattern
+:4:28: error[type-mismatch]: answer returns: expected A, found Int
+  answer: fn(Effect<?unchecked, 'a>) -> 'a
+signatures 986b09dc899c
+format same
+=== answer-contracts-55086ec6
+check: rejected
+:2:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== answer-contracts-b7bd9f43
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== answer-contracts-bf5ab45e
+parse 1e00c0b52707 527f03724448
+check: rejected
+:1:1: error[unknown-effect]: impl collect is for unknown effect Counter
+  collect: collect() for Counter
+signatures dbcc4a234a8f
+format same
+=== answer-contracts-e7cf3d7c
+parse 9e8098b597af bf3463b4af35
+check: rejected
+:5:28: error[unknown-type]: Expected an effect with all its type arguments
+:5:59: error[requirements]: requires names Workspace, which is not an effect
+:7:9: error[pattern]: Unknown effect Workspace in a request pattern
+:7:53: error[ambiguous]: Cannot determine the effect argument here. Supply a typed request or declare the effect parameter in requires
+:7:54: error[unknown-name]: Unknown name read
+:10:9: error[pattern]: Unknown effect Workspace in a request pattern
+:10:55: error[ambiguous]: Cannot determine the effect argument here. Supply a typed request or declare the effect parameter in requires
+:10:56: error[unknown-name]: Unknown name write
+  observe: fn(Effect<?unchecked>) -> String
+  perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
+signatures 1250217c40a5
+format same
+=== development-9d4dc4c1
+check: rejected
+:1:43: error[syntax]: Unexpected character '`'
+=== generics-and-rows-1699522e
+parse de0448699b3f c7c95195dc34
+check: rejected
+:1:37: error[requirements]: requires names Logger, which is not an effect
+:1:61: error[requirements]: requires names Logger, which is not an effect
+  twice: fn(fn(Int) -> Int) -> Int
+signatures 7f24b91d318f
+format same
+=== generics-and-rows-96243c55
+parse c0810442572f 1561ab3265f0
+check: verified
+  hexadecimal: hexadecimal() for Display
+  show: fn('a) -> String
+signatures 915a05374b2f
+format same
+artifact v4 3115 42826ef439a7
+contract 4f1e1902dd6a
+bindings 89f50b8a5164 7ebadc8484cf 4f9acc398925
+=== indexed-lists-2cf34fa6
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'grid'
+=== indexed-lists-4ae4c42a
+parse d1ae68f53453 2394083bb3ba
+check: rejected
+:1:1: error[unknown-type]: Unknown type Board
+:1:1: error[unknown-type]: Unknown type Square
+:1:1: error[unknown-type]: Unknown type Piece
+:2:5: error[unknown-name]: Unknown name on_board
+:8:1: error[unknown-type]: Unknown type Board
+:8:1: error[unknown-type]: Unknown type Square
+:8:1: error[unknown-type]: Unknown type Piece
+:9:5: error[unknown-name]: Unknown name on_board
+  cell: fn(?unchecked, ?unchecked) -> ?unchecked?
+  put: fn(?unchecked, ?unchecked, ?unchecked?) -> ?unchecked
+signatures 5c7766e48fd7
+format same
+=== indexed-lists-b60cc873
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'mut'
+=== iteration-design-01565360
+parse 4cadaefbb7fd 91f54b7be565
+check: verified
+  impl Iterate#168: impl Iterate#168() for Iterate
+signatures 0e67de693ae4
+format same
+artifact v4 572 e8c6f28a7e34
+contract cd5b2d1aa5c2
+=== iteration-design-02f20def
+check: rejected
+:7:31: error[syntax]: Unexpected '..'
+=== iteration-design-035e69c0
+parse 1ae06311e95c fef988fc6c96
+check: verified
+signatures dc1873c2cc1c
+format same
+artifact v4 232 ab4317aaabfd
+contract 00a9c9c6a79f
+=== iteration-design-0c5397fe
+check: rejected
+:6:38: error[syntax]: Expected ident but found '.'
+=== iteration-design-19032877
+check: rejected
+:25:13: error[syntax]: Unexpected '..'
+=== iteration-design-1a41632f
+parse a7379acdb0d9 703c6e12567c
+check: rejected
+:16:45: error[requirements]: requires names Console, which is not an effect
+:18:9: error[unknown-name]: Unknown name Console
+  first_small: fn(Int) -> Int?
+  impl Iterate#173: impl Iterate#173() for Iterate
+signatures 1d1401d61e95
+format same
+=== iteration-design-24a1ba61
+parse 8d85db81ed25 b29105b0e990
+check: verified
+  apply: fn(Saved<fn(Int) -> Int>) -> Int
+  counting: counting(Int) for Counter
+  main: fn() -> (Int, Int)
+  store: fn(fn(Int) -> Int) -> Saved<fn(Int) -> Int>
+signatures 28d6f7173c46
+format same
+artifact v4 3709 3ca7167c81c1
+contract dd19c43e7d9d
+bindings 33fa1a8a19ef 1c5276973a70 b6a0e91e3e09
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"12"},{"int":"22"}]} (12, 22)
+=== iteration-design-34b437c6
+parse bcff97b345df 32489c5311e1
+check: verified
+  announce: fn(List<Int>) -> ()
+signatures 6ac8f9a9e20f
+format same
+artifact v4 3072 63051b91c0f5
+contract 4b32062732e0
+bindings f161cebceb07 1128e7aef83b 86b01735eeb1
+> {"call":"announce","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Console"]}
+< {"suspended":{"args":[{"string":"producing"}],"effect":"Console","op":"Print"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"producing"}],"effect":"Console","op":"Print"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"announce","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Console"]}
+< {"suspended":{"args":[{"string":"producing"}],"effect":"Console","op":"Print"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"announce","args":[{"list":[{"int":"0"},{"int":"1"}]}],"grant":["Console"]}
+< {"suspended":{"args":[{"string":"producing"}],"effect":"Console","op":"Print"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"producing"}],"effect":"Console","op":"Print"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"announce","args":[{"list":[]}],"grant":["Console"]}
+< "unit" ()
+=== iteration-design-358fa942
+check: rejected
+:5:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== iteration-design-481a3a70
+check: rejected
+:2:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'for'
+=== iteration-design-482258fb
+parse 2fc4a2773d35 20b23ecd834b
+check: rejected
+:3:5: error[capture]: The result of this `given` retains `#file_capability` (through the result of this callee, then an item, then the payload of `Lines`), but `#file_capability` is valid... 255 characters 2d640cb13e9e
+:5:21: error[unknown-name]: Unknown name Lines
+  #opened: #opened(Int) for OpenFile
+  count_lines: fn(String) -> Result<Int, FileNotFound | PermissionDenied>
+signatures 637f3e3e81f9
+format same
+=== iteration-design-55f6c38d
+parse a002eb6c9a90 5071194995bc
+check: verified
+  pairs: fn(List<Int>) -> Int
+signatures cdb91d1de642
+format same
+artifact v4 2997 86fd97b9b696
+contract c23769bc8e4f
+bindings 925b91baef7e 79ccbf9fefd7 7330d25b430e
+> {"call":"pairs","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"int":"9"} 9
+> {"call":"pairs","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"int":"1"} 1
+> {"call":"pairs","args":[{"list":[]}]}
+< {"int":"0"} 0
+=== iteration-design-56e7fdab
+check: rejected
+:9:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'for'
+=== iteration-design-59937dd3
+parse a88c8fa04533 4a3d9307dd77
+check: rejected
+:6:1: error[unknown-type]: Unknown type Square
+:13:31: error[unknown-name]: Unknown name first_dark
+  impl Iterate#82: impl Iterate#82() for Iterate
+signatures 4f6e0aebe651
+format same
+=== iteration-design-690ac221
+check: rejected
+:2:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'for'
+=== iteration-design-6adbc43d
+check: rejected
+:4:23: error[syntax]: Unexpected '..'
+=== iteration-design-6e0e1f53
+check: rejected
+:6:38: error[syntax]: Expected ident but found '.'
+=== iteration-design-95c67120
+parse cb5d656fc0a4 d6bef6b2a343
+check: rejected
+:13:41: error[requirements]: requires names Console, which is not an effect
+:16:13: error[unknown-name]: Unknown name Console
+:16:29: incomplete[unchecked]: This interpolated value has a generic type; that it displays is not checked
+  backwards: backwards() for Iterate
+  show: fn(List<Int>) -> ()
+signatures 0d8e4f5d1d20
+format same
+=== iteration-design-98fafdc5
+check: rejected
+:2:38: error[syntax]: Expected ident but found '.'
+=== iteration-design-9e670e55
+parse 5264ac264f81 31dd5ef67396
+check: verified
+  impl Iterate#209: impl Iterate#209() for Iterate
+signatures 2ad662f3f166
+format same
+artifact v4 3837 a8dc063a8e88
+contract d5dc43b2ea57
+=== iteration-design-a63639d5
+parse 132dda50e260 9327105e65c5
+check: rejected
+:2:1: error[unknown-type]: Unknown type Inbox
+:2:1: error[unknown-type]: Unknown type Message
+:2:45: error[requirements]: requires names Mail, which is not an effect
+:4:10: error[pattern]: Unknown constructor Inbox in a pattern
+:4:35: error[unknown-name]: Unknown name Mail
+:4:48: error[unknown-name]: Unknown name name
+:10:1: error[unknown-type]: Unknown type Inbox
+:17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on List<'a>, and Iterate determines Item, State from Source, so a key has at most on... 354 characters 0c245df5329f
+:17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Range, and Iterate determines Item, State from Source, so a key has at most one c... 351 characters b3aa75361c5d
+:17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Stepped, and Iterate determines Item, State from Source, so a key has at most one... 353 characters 90e36b5976fe
+:17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Scalars, and Iterate determines Item, State from Source, so a key has at most one... 353 characters c3f2ebc418b1
+:17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Reversed<'a>, and Iterate determines Item, State from Source, so a key has at mos... 358 characters db7d02e82cf2
+  drain: fn(?unchecked) -> Int
+  impl Iterate#42: impl Iterate#42() for Iterate
+signatures 3747a3b101af
+format same
+=== iteration-design-aecd62f5
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'for'
+=== iteration-design-bc0aa088
+parse 259ff32061b7 00dc868b621e
+check: verified
+  count: fn('a) -> Int
+  find: fn('a, fn('b) -> Bool) -> 'b?
+  fold: fn('a, 'b, fn('b, 'c) -> 'b) -> 'b
+signatures a95fc6624805
+format same
+artifact v4 3972 9d90478d6ce3
+contract 145e0c2adfc7
+bindings 9350a1d9b089 ff547f092c96 98b53c119eaf
+=== iteration-design-c993f7dd
+parse da962f24376a 722a34dfb69c
+check: verified
+  weigh: fn(List<Int?>) -> Int
+signatures c0ecc72caec6
+format same
+artifact v4 3105 8abbdd1976a5
+contract 398c7100795e
+bindings 692b3e25e09a 0251bb6d6244 237034d77525
+> {"call":"weigh","args":[{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]}]}
+< {"int":"103"} 103
+> {"call":"weigh","args":[{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}]}
+< {"int":"101"} 101
+> {"call":"weigh","args":[{"list":[]}]}
+< {"int":"0"} 0
+=== iteration-design-d1c0975d
+check: rejected
+:2:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
+=== iteration-design-db7892e1
+check: rejected
+:11:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'for'
+=== iteration-design-e92025e5
+parse cc248269d94e b1a9de779006
+check: verified
+  total: fn(List<Int>) -> Int
+signatures 5360c4edbbf6
+format same
+artifact v4 2967 a994f238fb73
+contract 0798727d3f77
+bindings ea958dcce1c3 d9f3c8844da2 358b72fc760e
+> {"call":"total","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"int":"3"} 3
+> {"call":"total","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"int":"1"} 1
+> {"call":"total","args":[{"list":[]}]}
+< {"int":"0"} 0
+=== iteration-design-eb82a51d
+parse 1ae06311e95c df4d95cf38d6
+check: verified
+signatures dc1873c2cc1c
+format same
+artifact v4 240 b089899c3a2e
+contract c57d5bd5c587
+=== iteration-design-f5348998
+parse ea0cd33c8771 864cba64aacc
+check: verified
+  first_over: fn(Tree, Int) -> Int?
+  impl Yield#519: impl Yield#519(Int) for Yield
+  traverse: fn(Tree) -> ()
+signatures 8a76dfb4ac5c
+format same
+artifact v4 3743 f07f808580f7
+contract 6be1dd48f658
+bindings 1c923fe74ba1 5fedf88334c4 cf4a3a6a9c98
+> {"call":"first_over","args":[{"variant":{"family":"Tree","tag":"Empty","fields":[]}},{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"first_over","args":[{"variant":{"family":"Tree","tag":"Empty","fields":[]}},{"int":"12"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"traverse","args":[{"variant":{"family":"Tree","tag":"Empty","fields":[]}}],"grant":["Yield"]}
+< "unit" ()
+> {"call":"traverse","args":[{"variant":{"family":"Tree","tag":"Empty","fields":[]}}],"grant":["Yield"]}
+< "unit" ()
+=== member-code-sharing-33925c1d
+parse 594caa29769d 7c020e465f83
+check: rejected
+:2:6: error[unknown-name]: Unknown name display
+:2:18: error[unknown-name]: Unknown name display
+  pair: fn('a, 'b) -> (?unchecked, ?unchecked)
+signatures 04a8eda151c6
+format same
+=== member-code-sharing-838d680c
+parse f9985a2b692f 3cbafccbfae9
+check: verified
+  pair: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
+signatures c7a805c3ebc8
+format same
+artifact v4 2887 5c2ffb60d57a
+contract 5b650d7617e4
+=== module-loading-05da0e58
+parse 8ade988ecad6
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module counters: no file docs/counters.telos
+:2:8: error[unresolved-module]: cannot resolve module counters/local: no file docs/counters/local.telos
+:3:8: error[unresolved-module]: cannot resolve module counters/local: no file docs/counters/local.telos
+:4:8: error[unresolved-module]: cannot resolve module shapes: no file docs/shapes.telos
+:5:12: error[unresolved-module]: cannot resolve module counters/local: no file docs/counters/local.telos
+format same
+=== ranges-318c5b25
+parse 3c1fdb1ca9b0 d5674a2e53ef
+check: verified
+  describe: fn(Int) -> String
+  sum: fn(Range) -> Int
+signatures 879d46863bb6
+format same
+artifact v4 3180 6aa68827b33c
+contract e3557f903e61
+bindings b85ee5c82bff 3277896a5106 38824c02cdb1
+> {"call":"describe","args":[{"int":"3"}]}
+< {"string":"digit"} \"digit\"
+> {"call":"describe","args":[{"int":"0"}]}
+< {"string":"zero"} \"zero\"
+> {"call":"describe","args":[{"int":"1"}]}
+< {"string":"digit"} \"digit\"
+> {"call":"sum","args":[{"range":{"first":"1","last":"3"}}]}
+< {"int":"6"} 6
+> {"call":"sum","args":[{"range":{"first":"1","last":"2"}}]}
+< {"int":"3"} 3
+> {"call":"sum","args":[{"range":{"first":"1","last":"1"}}]}
+< {"int":"1"} 1
+=== rust-design-42890840
+parse 1078c18eb2c5 ca179645ba36
+check: verified
+signatures 1abadb344b37
+format 3950be5d91ae
+artifact v4 2921 76a89b395598
+contract e72133af81fa
+=== rust-design-9a86ac97
+parse 4dbf98eba92a e495f682ecfb
+check: rejected
+:1:3: error[unknown-type]: Unknown type Next
+:2:48: error[unknown-name]: Unknown name Received
+:4:11: error[unknown-name]: Unknown name TimedOut
+  next: fn(Effect<Wait, String>) -> Effect<Wait, ?unchecked>
+signatures f96689f1024b
+format 9d95c00b21da
+=== rust-design-d55de336
+check: rejected
+:1:3: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'actor'

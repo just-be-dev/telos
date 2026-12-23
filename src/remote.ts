@@ -1,0 +1,206 @@
+// The host of std/remote ("telos-js/remote"): one program's requests of an effect,
+// answered by another program over HTTP.
+//
+//   // the caller: grants Wire and answers it with fetch
+//   await client.run("main", [], fetchWire("https://example.com/visits"));
+//
+//   // the other side: `serve` is the program's own entry, as in examples/std/remote.telos
+//   const handle = wireHandler((operation, args) => server.run("serve", [operation, args], hosts));
+//   export default { fetch: handle }; // a Request in, a Response out
+//
+// A call is a POST of {"operation": "Count", "arguments": {"page": "home"}}. Its answer is
+// a 2xx response with the encoded value. Anything else reaches the caller's program as
+// Unreachable, a typed error.
+//
+// `serve` performs every operation its effect declares. Decide who may call which one
+// before `wireHandler`'s argument runs it: check the session and the operation there, or
+// in front of the handler. A browser sends whatever its user makes it send.
+
+import { TelosError } from "./errors.ts";
+import { Tuple, Variant, err, errorValue, ok, type Value } from "./values.ts";
+import { formatFloat, type HostFunctions } from "./wasm/runtime.ts";
+
+const JSON_FAMILY = "Json@std/json";
+
+/** The linked name of the effect a host answers, as `capabilities` and handlers name it. */
+export const WIRE = "Wire@std/remote";
+
+const node = (tag: string, ...fields: Array<Value>): Variant =>
+  new Variant(JSON_FAMILY, tag, fields);
+
+const SPACE = /[ \t\n\r]*/y;
+// JSON refuses raw control characters in a string.
+// eslint-disable-next-line no-control-regex
+const TEXT = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
+const NUMBER = /-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/y;
+const WORDS = [
+  ["null", node("Null")],
+  ["true", node("Boolean", true)],
+  ["false", node("Boolean", false)],
+] as const;
+
+/**
+ * JSON text as a `Json` of std/json. Unlike `JSON.parse`, it keeps what a codec looks at:
+ * an integer of any size, `1.0` apart from `1`, and a repeated member. Throws a
+ * `SyntaxError`, or a `RangeError` when the text is nested too deeply.
+ */
+export function parseJson(text: string): Value {
+  let at = 0;
+  const fail = (): never => {
+    throw new SyntaxError(at < text.length ? `Unexpected text at ${at}` : "Unexpected end of JSON");
+  };
+  const take = (pattern: RegExp): RegExpExecArray | null => {
+    pattern.lastIndex = at;
+    const found = pattern.exec(text);
+    if (found !== null) at = pattern.lastIndex;
+    return found;
+  };
+  /** The next character, past any space, if it is `wanted`. */
+  const next = (wanted: string): boolean => {
+    take(SPACE);
+    if (text[at] !== wanted) return false;
+    at++;
+    return true;
+  };
+  const string = (): string => {
+    take(SPACE);
+    const found = take(TEXT);
+    return found === null ? fail() : String(JSON.parse(found[0]));
+  };
+  /** The items up to `end`, separated by commas. */
+  const items = (end: string, item: () => Value): ReadonlyArray<Value> => {
+    const out: Array<Value> = [];
+    if (next(end)) return out;
+    do out.push(item());
+    while (next(","));
+    return next(end) ? out : fail();
+  };
+  const member = (): Value => {
+    const name = string();
+    return next(":") ? new Tuple([name, value()]) : fail();
+  };
+  const value = (): Value => {
+    if (next("{")) return node("Object", items("}", member));
+    if (next("[")) return node("Array", items("]", value));
+    if (text[at] === '"') return node("Text", string());
+    for (const [word, constant] of WORDS) {
+      if (text.startsWith(word, at)) {
+        at += word.length;
+        return constant;
+      }
+    }
+    const number = take(NUMBER);
+    if (number === null) return fail();
+    if (number[1] === undefined && number[2] === undefined) {
+      return node("Integer", BigInt(number[0]));
+    }
+    const real = Number(number[0]);
+    return Number.isFinite(real) ? node("Real", real) : fail();
+  };
+  const whole = value();
+  take(SPACE);
+  return at === text.length ? whole : fail();
+}
+
+/** A `Json` of std/json as text that `parseJson` reads back as the same value. */
+export function printJson(value: Value): string {
+  if (value instanceof Variant && value.family === JSON_FAMILY) {
+    const [item] = value.fields;
+    if (value.tag === "Null") return "null";
+    if (value.tag === "Text" && typeof item === "string") return JSON.stringify(item);
+    if (value.tag === "Boolean" || value.tag === "Integer") return String(item);
+    if (value.tag === "Real" && typeof item === "number") return formatFloat(item);
+    if (value.tag === "Array" && Array.isArray(item)) return `[${item.map(printJson).join(",")}]`;
+    if (value.tag === "Object" && Array.isArray(item))
+      return `{${item.map(printMember).join(",")}}`;
+  }
+  throw new TelosError("host", "Expected a Json value of std/json");
+}
+
+const printMember = (member: Value): string => {
+  const [name, value] = member instanceof Tuple ? member.items : [];
+  if (typeof name !== "string") throw new TelosError("host", "Expected a member of a Json object");
+  return `${JSON.stringify(name)}:${printJson(value)}`;
+};
+
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+export interface FetchWireOptions {
+  /** What sends the call: `globalThis.fetch` unless given. */
+  readonly fetch?: (url: string | URL, init: RequestInit) => Promise<Response>;
+  /** For every call: headers, credentials, an abort signal. Method and body are the call's. */
+  readonly init?: RequestInit;
+}
+
+/**
+ * Answers `Wire` with a POST to `url`. Spread it beside a program's other handlers:
+ * `program.run("main", [], { ...fetchWire(url), Console })`.
+ */
+export const fetchWire = (url: string | URL, options: FetchWireOptions = {}): HostFunctions => {
+  const send = options.fetch ?? ((to, init) => globalThis.fetch(to, init));
+  const headers = new Headers(options.init?.headers);
+  headers.set("content-type", "application/json");
+  const call = async (operation: string, args: Value): Promise<Variant> => {
+    const body = `{"operation":${JSON.stringify(operation)},"arguments":${printJson(args)}}`;
+    try {
+      const response = await send(url, { ...options.init, method: "POST", headers, body });
+      const text = await response.text();
+      if (response.ok) return ok(parseJson(text));
+      // 400 is wireHandler's: the program there refused the operation or its arguments.
+      const detail = response.status === 400 ? `: ${text.slice(0, 200)}` : "";
+      return unreachable(`HTTP ${response.status}${detail}`);
+    } catch (error) {
+      return unreachable(reasonOf(error));
+    }
+  };
+  return { [WIRE]: { Call: call } };
+};
+
+const unreachable = (reason: string): Variant => err(errorValue("Unreachable@std/remote", reason));
+
+/** The operation and arguments of a call's body. */
+const readCall = (body: string): readonly [string, Value] | null => {
+  const call = parseJson(body);
+  const members = call instanceof Variant && call.tag === "Object" ? call.fields[0] : null;
+  if (!Array.isArray(members) || members.length !== 2) return null;
+  const found = new Map(members.map((m: Tuple) => [m.items[0], m.items[1]] as const));
+  const operation = found.get("operation");
+  const args = found.get("arguments");
+  if (!(operation instanceof Variant) || operation.tag !== "Text" || args === undefined)
+    return null;
+  return [String(operation.fields[0]), args];
+};
+
+const plain = (status: number, text: string): Response =>
+  new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
+
+/**
+ * Answers `fetchWire`'s calls on the other side. `serve` gets the operation's name and
+ * its arguments as a `Json`, and answers `Result<Json, DecodeError>`: `Ok` becomes a 200
+ * and `Err` a 400 with the decoder's reason. A failure of `serve` itself rejects, so the
+ * server reports it as it reports any other and the caller sees only a status.
+ */
+export const wireHandler =
+  (serve: (operation: string, args: Value, request: Request) => Promise<Value> | Value) =>
+  async (request: Request): Promise<Response> => {
+    if (request.method !== "POST") return plain(405, "Expected a POST");
+    // Another site's form can send a POST with this site's cookies, but not with this type.
+    if (!/^application\/json\b/i.test(request.headers.get("content-type") ?? "")) {
+      return plain(415, "Expected application/json");
+    }
+    let call: readonly [string, Value] | null;
+    try {
+      call = readCall(await request.text());
+    } catch (error) {
+      return plain(400, reasonOf(error));
+    }
+    if (call === null) return plain(400, "Expected an operation and its arguments");
+    const answer = await serve(call[0], call[1], request);
+    const [value] = answer instanceof Variant ? answer.fields : [];
+    if (answer instanceof Variant && answer.tag === "Ok") {
+      return new Response(printJson(value), { headers: { "content-type": "application/json" } });
+    }
+    const reason = value instanceof Variant ? value.fields[0] : undefined;
+    return plain(400, typeof reason === "string" ? reason : "The call was refused");
+  };

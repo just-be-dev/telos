@@ -1,0 +1,127 @@
+Programs written for what the others leave out (tools/golden.py): faults they did not catch, and unit tests of the Rust runtime.
+=== woken-order
+// c waits for w before b does; w's end wakes both, in the order they were made.
+effect Log =
+    | Ev(label: String) -> Unit
+fn main() requires Log {
+    Task.scope(fn {
+        let w = Task.Fork(fn {
+            Log.Ev("w")
+            7
+        })
+        let b = Task.Fork(fn {
+            Log.Ev("b waits")
+            let n = w.Join
+            Log.Ev("b")
+        })
+        let c = Task.Fork(fn {
+            let n = w.Join
+            Log.Ev("c")
+        })
+        (b.Join, c.Join)
+    })!
+}
+
+=== cancel-order
+// a, its child and b end together; they are parked in another order than they were made in.
+effect Log =
+    | Ev(label: String) -> Unit
+fn held(name: String) requires Log { bracket(fn { () }, fn(_) { Log.Ev("{name} ends") }, fn(_) { Log.Ev(name) }) }
+fn main() requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            Log.Ev("first")
+            Task.scope(fn {
+                let inner = Task.Fork(fn { held("inner") })
+                held("a")
+            })
+        })
+        let b = Task.Fork(fn { held("b") })
+        (a.Join, b.Join)
+    })!
+}
+
+=== values
+// Unit tests of telos-runtime's patterns.rs, data.rs, views.rs, lists.rs, int.rs and value.rs.
+error NotFound
+fn either(v: (Result<Int, NotFound>, Int)) {
+    match v {
+        ((Ok(x), 1) | (Ok(_), x)) as t => (x, t)
+        (_, x) => (x, v)
+    }
+}
+fn nested() {
+    mut root = { pos: { x: 1, y: 2 }, name: "a" }
+    let before = root
+    root.pos.x = 9
+    (root, before)
+}
+fn grid() {
+    let row = [0, 0]
+    mut g = [row, row]
+    let before = g
+    g[1][0] = 5
+    (g, before, row)
+}
+fn outside(i: Int, j: Int) {
+    mut g = [[0, 0], [0, 0]]
+    g[i][j] = 5
+    g
+}
+fn at(xs: List<Int>, i: Int) { xs[i] }
+fn same(i: Int) { i }
+fn far(xs: List<Int>, i: Int) {
+    let r = { items: xs }
+    mut copy = xs
+    copy[same(i)] = -copy[same(i)]
+    (xs[same(i)], List.map(xs, same)[i], r.items[same(i)], [xs, copy][1][same(i)], copy)
+}
+fn items() {
+    mut out = ""
+    for x in Range.by(1..8, 2) { out = "{out} {x}" }
+    out = "{out};"
+    for x in Range.by(1..7, 2) { out = "{out} {x}" }
+    out = "{out};"
+    for x in Range.by(1..8, 100) { out = "{out} {x}" }
+    out = "{out};"
+    for x in Range.by(5..5, 3) { out = "{out} {x}" }
+    out = "{out};"
+    for x in Range.by(8..1, 2) { out = "{out} {x}" }
+    out
+}
+fn backwards() {
+    mut out = ""
+    for x in reversed(1..4) { out = "{out} {x}" }
+    out = "{out};"
+    for x in reversed(4..1) { out = "{out} {x}" }
+    out = "{out};"
+    for x in reversed(Range.by(1..8, 3)) { out = "{out} {x}" }
+    out = "{out};"
+    for x in reversed(Range.by(-7..-1, 3)) { out = "{out} {x}" }
+    out = "{out};"
+    for x in reversed([1, 2]) { out = "{out} {x}" }
+    out
+}
+fn step(by: Int) { Range.by(1..3, by) }
+fn letters() { String.scalars("ab") }
+fn integers() {
+    let max = 9223372036854775807
+    let min = -max - 1
+    let a = 123456789012345678901234567890
+    let small = max + 1 - 1 == max
+    let signs = -min == max + 1 && -(-min) == min
+    let order = a * a > a && a > max && -a < min && -1 < 0
+    (max + 1, min - 1, a * a, [small, signs, order])
+}
+fn signs() { [7 / 2, -7 / 2, 7 / -2, -7 / -2, 7 % 2, -7 % 2, 7 % -2, -7 % -2, 6 % -3, -6 % 3] }
+fn shown() { ("a\"b\n\t\\", { name: "Ada", id: 1 }, { id: 1, name: "Ada" } == { name: "Ada", id: 1 }) }
+fn floats() { [999999999999997.25, 0.0001, 0.00003, 10000000000000000.0, -1234.5, 0.1 + 0.2, 1.0 / 3.0] }
+
+=== answers
+// Answers of the host that do not fit: the request waits on.
+error NotFound(key: String)
+effect Ask =
+    | Maybe -> Int?
+    | Try -> Result<Int, NotFound>
+    | Many -> List<(Int, String)>
+fn main() requires Ask { (Ask.Maybe, Ask.Try, Ask.Many) }

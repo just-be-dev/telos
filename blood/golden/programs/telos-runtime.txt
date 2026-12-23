@@ -1,0 +1,6344 @@
+Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in the text's SHA-1.
+=== builtins-e9b72711
+ => var.fields().first(),
+        _ => None,
+    }
+}
+
+/// The payload of `Ok(x)`, if `v` is one.
+fn ok_payload(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Variant(var) if v.is_result() && var.tag() == 
+
+=== checkers-dfb2dcae
+// Checkers (American / English draughts) for two players at one terminal.
+//
+// Only text crosses the terminal boundary. A line is a list of characters.
+// None means end of input.
+
+effect Terminal =
+    | ReadLine -> List<String>?
+    | Write(text: String) -> Unit
+
+fn say(text: String) -> Unit requires Terminal {
+    Terminal.Write("{text}\n")
+}
+
+// Black starts at the top and moves toward row 1; White moves toward row 8.
+// Files a..h are columns 1..8. Dark squares have even row + column.
+type Player = Black | White
+type Piece = Man(Player) | King(Player)
+type Square = { row: Int, col: Int }
+
+// A board is an immutable snapshot. Only the game machine can commit a move.
+// Rows and columns count from 1 here and lists index from 0, so the two
+// functions below convert at that boundary.
+type Board = List<List<Piece?>>
+
+fn empty_board() -> Board {
+    List.filled(8, List.filled(8, None))
+}
+
+fn cell(board: Board, square: Square) -> Piece? {
+    on_board(square) ? board[square.row - 1][square.col - 1] ?? None
+}
+
+fn put(board: Board, square: Square, piece: Piece?) -> Board {
+    let { row, col } = square
+    on_board(square) == false || (row + col) % 2 != 0 ? return board
+    mut next = board
+    next[row - 1][col - 1] = piece
+    next
+}
+
+// --- pure helpers ------------------------------------------------------------
+
+fn abs(n: Int) -> Int {
+    n < 0 ? 0 - n ?? n
+}
+
+fn unit_step(d: Int) -> Int {
+    d > 0 ? 1 ?? -1
+}
+
+fn opponent(player: Player) -> Player {
+    match player {
+        Black => White
+        White => Black
+    }
+}
+
+fn on_board(square: Square) -> Bool {
+    match square {
+        { row: 1..8, col: 1..8 } => true
+        _ => false
+    }
+}
+
+fn owned_piece(board: Board, player: Player, square: Square) -> Piece? {
+    match cell(board, square) {
+        Some(Man(owner) | King(owner)) as cell ?> owner == player => cell
+        _ => None
+    }
+}
+
+fn may_go(piece: Piece, dr: Int) -> Bool {
+    match piece {
+        Man(Black) => dr < 0
+        Man(White) => dr > 0
+        King(_) => true
+    }
+}
+
+fn crown_row(player: Player) -> Int {
+    match player {
+        Black => 1
+        White => 8
+    }
+}
+
+fn starting_piece(row: Int) -> Piece? {
+    match row {
+        1..3 => Man(.White)
+        6..8 => Man(.Black)
+        _ => None
+    }
+}
+
+// --- opening position ----------------------------------------------------------
+
+// Odd rows start at file a, even rows at file b.
+fn first_dark(row: Int) -> Int {
+    2 - row % 2
+}
+
+fn new_board() -> Board {
+    mut board = empty_board()
+    for row in 1..8 {
+        let piece = starting_piece(row)
+        for col in Range.by(first_dark(row)..8, 2) {
+            board = put(board, { row, col }, piece)
+        }
+    }
+    board
+}
+
+// --- searching the dark squares -----------------------------------------------
+
+type Search = AnyMove | JumpsOnly
+
+// Generate diagonal candidates, then use the same path checks as a typed move.
+fn can_move_from(board: Board, player: Player, from: Square, search: Search) -> Bool {
+    owned_piece(board, player, from) == None ? return false
+    let distances = search == .JumpsOnly ? [2] ?? [1, 2]
+    for dr in [1, -1] {
+        for dc in [1, -1] {
+            for distance in distances {
+                let to = { row: from.row + distance * dr, col: from.col + distance * dc }
+                on_board(to) == false ? continue
+                match check_path(board, player, from, to) {
+                    Ok(_) => return true
+                    Err(_) => ()
+                }
+            }
+        }
+    }
+    false
+}
+
+fn can_move(board: Board, player: Player, search: Search) -> Bool {
+    for row in 1..8 {
+        for col in Range.by(first_dark(row)..8, 2) {
+            can_move_from(board, player, { row, col }, search) ? return true
+        }
+    }
+    false
+}
+
+// --- rules for one typed move --------------------------------------------------
+
+error IllegalMove(reason: String)
+
+fn check_squares(from: Square, to: Square) -> Result<Unit, IllegalMove> {
+    on_board(from) == false || on_board(to) == false ? IllegalMove("That square is off the board.") ?? ()
+}
+
+// Both live states check the same path. Only the turn decides whether a step is allowed.
+type Path = Step | Jump(captured: Square)
+
+fn check_path(board: Board, player: Player, from: Square, to: Square) -> Result<Path, IllegalMove> {
+    let piece = owned_piece(board, player, from) ?? IllegalMove("You have no piece on that square.")
+    let dr = to.row - from.row
+    let dc = to.col - from.col
+    dr == 0 || abs(dr) != abs(dc) || abs(dr) > 2 ? {
+        IllegalMove("Move diagonally: one square, or two to jump.")
+    }
+    may_go(piece, dr) == false ? {
+        IllegalMove("Only kings move backward.")
+    }
+    cell(board, to) != None ? {
+        IllegalMove("That square is occupied.")
+    }
+    abs(dr) == 1 ? return Step
+    let captured = { row: from.row + unit_step(dr), col: from.col + unit_step(dc) }
+    owned_piece(board, opponent(player), captured) == None ? {
+        IllegalMove("You can only jump over an opponent's piece.")
+    }
+    Jump(captured)
+}
+
+type EndReason = NoLegalMoves | Resignation
+type Outcome = Won(winner: Player, reason: EndReason)
+type MoveResult = Moved | Crowned
+
+type TurnState =
+    | Choosing(player: Player)
+    | Jumping(player: Player, forced: Square)
+    | Over(outcome: Outcome)
+
+fn start_turn(board: Board, player: Player) -> TurnState {
+    can_move(board, player, .AnyMove) ? return .Choosing(player)
+    .Over(.Won(opponent(player), .NoLegalMoves))
+}
+
+// The machine's state: whose turn it is, and the board.
+type Position = (TurnState, Board)
+
+fn apply_move(board: Board, player: Player, from: Square, to: Square, path: Path) -> (Position, MoveResult) {
+    let piece = cell(board, from)
+    let crowned = piece == Some(Man(player)) && to.row == crown_row(player)
+    let cleared = put(board, from, None)
+    let landed = put(cleared, to, crowned ? Some(King(player)) ?? piece)
+    let next = match path {
+        Step => landed
+        Jump(captured) => {
+            let after = put(landed, captured, None)
+            // Crowning ends the turn even if the new king could jump again.
+            crowned == false && can_move_from(after, player, to, .JumpsOnly) ? {
+                return ((Jumping(player, to), after), Moved)
+            }
+            after
+        }
+    }
+    ((start_turn(next, opponent(player)), next), crowned ? Crowned ?? Moved)
+}
+
+// --- the turn machine (spec §6.5.1) ---------------------------------------------
+
+error GameOver
+
+effect Game =
+    | Move(from: Square, to: Square) -> Result<MoveResult, IllegalMove | GameOver>
+    | Resign -> Unit
+    | Turn -> TurnState
+    | Snapshot -> Board
+
+machine game(first: Player, opening: Board) for Game {
+    state = Position
+    initial (start_turn(opening, first), opening)
+
+    (Choosing(player), board), Move(from, to) => {
+        check_squares(from, to)!
+        let path = check_path(board, player, from, to)!
+        path == Step && can_move(board, player, .JumpsOnly) ? {
+            IllegalMove("A jump is available, and jumping is mandatory.")
+        }
+        apply_move(board, player, from, to, path)
+    }
+    (Jumping(player, forced), board), Move(from, to) => {
+        check_squares(from, to)!
+        from != forced ? {
+            IllegalMove("You must keep jumping with the piece that just jumped.")
+        }
+        match check_path(board, player, from, to)! {
+            Step => IllegalMove("You must jump again with this piece.")
+            Jump(_) as path => apply_move(board, player, from, to, path)
+        }
+    }
+    (Over(_), _), Move(_, _) => GameOver
+    (Choosing(player) | Jumping(player, _), board), Resign => {
+        (Over(Won(opponent(player), Resignation)), board)
+    }
+    (Over(_), _) as s, Resign => s
+    (turn, _) as s, Turn => (s, turn)
+    (_, board) as s, Snapshot => (s, board)
+}
+
+// --- drawing the board and prompt --------------------------------------------
+
+fn symbol(cell: Piece?) -> String {
+    match cell {
+        Some(Man(Black)) => "b"
+        Some(King(Black)) => "B"
+        Some(Man(White)) => "w"
+        Some(King(White)) => "W"
+        None => "."
+    }
+}
+
+fn render(board: Board) -> String {
+    let files = "   a b c d e f g h"
+    mut text = files
+    for row in reversed(1..8) {
+        text = "{text}\n{row} "
+        for col in 1..8 {
+            let mark = (row + col) % 2 == 0 ? symbol(cell(board, { row, col })) ?? " "
+            text = "{text} {mark}"
+        }
+        text = "{text}  {row}"
+    }
+    "{text}\n{files}"
+}
+
+fn show() -> Unit requires { Game, Terminal } {
+    let text = render(Game.Snapshot)
+    say("\n{text}")
+}
+
+fn prompt(turn: TurnState) -> String {
+    match turn {
+        Choosing(Black) => "Black to move (? help, q quit): "
+        Choosing(White) => "White to move (? help, q quit): "
+        Jumping(player, { row, col }) => {
+            let name = player == Black ? "Black" ?? "White"
+            let file = ["a", "b", "c", "d", "e", "f", "g", "h"][col - 1]
+            "{name}, jump again from {file}{row}: "
+        }
+        Over(_) => ""
+    }
+}
+
+// --- reading commands ---------------------------------------------------------
+
+type Command =
+    | Quit
+    | Help
+    | Unreadable
+    | ExpectedJump
+    | Move(Square, Square)
+
+fn file(ch: String) -> Int {
+    match ch {
+        "a" | "A" => 1
+        "b" | "B" => 2
+        "c" | "C" => 3
+        "d" | "D" => 4
+        "e" | "E" => 5
+        "f" | "F" => 6
+        "g" | "G" => 7
+        "h" | "H" => 8
+        _ => 0
+    }
+}
+
+fn rank(ch: String) -> Int {
+    match ch {
+        "1" => 1
+        "2" => 2
+        "3" => 3
+        "4" => 4
+        "5" => 5
+        "6" => 6
+        "7" => 7
+        "8" => 8
+        _ => 0
+    }
+}
+
+type Notation = EitherMove | CaptureOnly
+
+// Keep only the part of the command seen so far. In particular, "h" may
+// mean help, start "help", or name a file as in "h6-g5".
+type Reading =
+    | Start
+    | Prefix(String)
+    | FirstFile(Int)
+    | From(Square)
+    | Separated(Square, Notation)
+    | ToFile(Square, Notation, Int)
+    | Complete(Command)
+
+fn finish(state: Reading) -> Command {
+    match state {
+        Complete(command) => command
+        FirstFile(8) => Help
+        Prefix("q") => Quit
+        _ => Unreadable
+    }
+}
+
+fn parse(line: List<String>) -> Command {
+    mut state = Start
+    for ch in line {
+        let col = file(ch)
+        let row = rank(ch)
+        state = match (state, ch) {
+            (Start, " " | "\t") => Start
+            (Start, "?") => Complete(Help)
+            (Start, "q" | "Q") => Prefix("q")
+            (Prefix("q"), "u" | "U") => Prefix("qu")
+            (Prefix("qu"), "i" | "I") => Prefix("qui")
+            (Prefix("qui"), "t" | "T") => Complete(Quit)
+            (FirstFile(8), "e" | "E") => Prefix("he")
+            (Prefix("he"), "l" | "L") => Prefix("hel")
+            (Prefix("hel"), "p" | "P") => Complete(Help)
+
+            (From(_) | Separated(_, _), " " | "\t") => state
+            (_, " " | "\t") => Complete(finish(state))
+
+            (Start, _) ?> col != 0 => FirstFile(col)
+            (FirstFile(from_col), _) ?> row != 0 => From({ row, col: from_col })
+            (From(from), "-") => Separated(from, .EitherMove)
+            (From(from), "x" | "X") => Separated(from, .CaptureOnly)
+            (From(from), _) ?> col != 0 => ToFile(from, .EitherMove, col)
+            (Separated(from, notation), _) ?> col != 0 => ToFile(from, notation, col)
+            (ToFile(from, notation, dest), _) ?> row != 0 => {
+                let to = { row, col: dest }
+                let jump = abs(to.row - from.row) == 2 && abs(to.col - from.col) == 2
+                notation == .CaptureOnly && jump == false ? return ExpectedJump
+                Complete(.Move(from, to))
+            }
+            _ => return Unreadable
+        }
+    }
+    finish(state)
+}
+
+// --- game flow ----------------------------------------------------------------
+
+fn message(outcome: Outcome) -> String {
+    match outcome {
+        Won(Black, NoLegalMoves) => "White has no legal moves. Black wins!"
+        Won(White, NoLegalMoves) => "Black has no legal moves. White wins!"
+        Won(Black, Resignation) => "White quits. Black wins."
+        Won(White, Resignation) => "Black quits. White wins."
+    }
+}
+
+fn help() -> Unit requires Terminal {
+    say("Type a move as two squares, file then rank: f6-e5 (also f6 e5 or f6e5).")
+    say("Use x only for a jump, e.g. e5xc3. Enter one jump at a time.")
+    say("Black (b) moves down, White (w) moves up; kings (B, W) move both ways.")
+    say("Jumping is mandatory. After a jump, keep jumping with the same piece while you can.")
+    say("Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.")
+}
+
+fn step(turn: TurnState) -> Unit requires { Terminal, Game } {
+    Terminal.Write(prompt(turn))
+    let line = Terminal.ReadLine ?? {
+        say("")
+        return Game.Resign
+    }
+    match parse(line) {
+        Quit => Game.Resign
+        Help => help()
+        ExpectedJump => say("Use x only for a jump of two diagonal squares.")
+        Unreadable => say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
+        Move(from, to) => match Game.Move(from, to) {
+            Ok(result) => {
+                say("Crowned! That piece is now a king.") ?> result == .Crowned
+                show()
+            }
+            Err(IllegalMove(reason)) => say(reason)
+            Err(GameOver) => say("The game is over.")
+        }
+    }
+}
+
+fn play_game() -> Outcome requires { Game, Terminal } {
+    show()
+    loop {
+        match Game.Turn {
+            Over(outcome) => {
+                say(message(outcome))
+                break outcome
+            }
+            turn => step(turn)
+        }
+    }
+}
+
+fn play() -> Outcome requires Terminal {
+    say("Checkers: Black moves first. Type ? for help.")
+    play_game() given game(Black, new_board())
+}
+
+fn scenario_0() requires Terminal {
+    mut board = empty_board()
+    board = put(board, { row: 1, col: 1 }, Some(King(Black)))
+board = put(board, { row: 8, col: 8 }, Some(King(White)))
+
+    play_game() given game(Black, board)
+}
+
+fn scenario_1() requires Terminal {
+    mut board = empty_board()
+    board = put(board, { row: 2, col: 4 }, Some(Man(White)))
+board = put(board, { row: 3, col: 3 }, Some(Man(Black)))
+board = put(board, { row: 3, col: 5 }, Some(Man(Black)))
+board = put(board, { row: 4, col: 2 }, Some(Man(Black)))
+board = put(board, { row: 4, col: 6 }, Some(Man(Black)))
+
+    play_game() given game(White, board)
+}
+
+fn scenario_2() requires Terminal {
+    mut board = empty_board()
+    board = put(board, { row: 3, col: 3 }, Some(Man(Black)))
+board = put(board, { row: 2, col: 4 }, Some(Man(White)))
+
+    play_game() given game(Black, board)
+}
+
+fn scenario_3() requires Terminal {
+    mut board = empty_board()
+    board = put(board, { row: 3, col: 3 }, Some(Man(Black)))
+board = put(board, { row: 2, col: 4 }, Some(Man(White)))
+board = put(board, { row: 2, col: 6 }, Some(Man(White)))
+
+    play_game() given game(Black, board)
+}
+
+fn scenario_4() requires Terminal {
+    mut board = empty_board()
+    board = put(board, { row: 7, col: 3 }, Some(Man(Black)))
+board = put(board, { row: 6, col: 4 }, Some(Man(White)))
+board = put(board, { row: 4, col: 4 }, Some(Man(White)))
+board = put(board, { row: 2, col: 8 }, Some(Man(White)))
+
+    play_game() given game(Black, board)
+}
+
+fn scenario_5() requires Terminal {
+    mut board = empty_board()
+    board = put(board, { row: 7, col: 3 }, Some(Man(Black)))
+board = put(board, { row: 5, col: 1 }, Some(Man(Black)))
+board = put(board, { row: 6, col: 4 }, Some(Man(White)))
+board = put(board, { row: 4, col: 4 }, Some(Man(White)))
+
+    play_game() given game(Black, board)
+}
+
+
+=== cleanup-46fa083d
+
+effect Ask = | Question -> Int
+effect Log = | Ev(label: String)
+impl stop() for Ask {
+    Question, _ => {
+        Log.Ev("clause")
+        7
+    }
+}
+fn main() {
+    bracket(fn { Log.Ev("acquire") }, fn(_) { Log.Ev("release") }, fn(_) {
+        let value = Ask.Question
+        Log.Ev("unreachable")
+        value * 2
+    }) given stop()
+}
+
+
+=== cleanup-70c8c72b
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Question -> Int
+error Boom
+error Closing
+
+fn open(acq: String, rel: String, body) {
+    bracket(fn { Log.Ev(acq) }, fn(_) { Log.Ev(rel) }, body)
+}
+
+impl abort() for Ask {
+    Question, resume => 0
+}
+
+fn waiting() {
+    open("acq a", "rel a", fn(_) { open("acq b", "rel b", fn(_) { Ask.Question }) })
+}
+
+fn releasing() {
+    open("acq a", "rel a", fn(_) { 1 })
+}
+
+fn release_fails_after_failure() {
+    bracket(fn { 0 }, fn(_) { Closing }, fn(_) { Boom })
+}
+
+fn release_fails_after_success() {
+    bracket(fn { 0 }, fn(_) { Closing }, fn(_) { 7 })
+}
+
+fn nest(n: Int) {
+    n == 0 ? { Ask.Question } ?? { bracket(fn { n }, fn(_) { () }, fn(_) { nest(n - 1) }) }
+}
+
+fn deep_discard(n: Int) {
+    nest(n) given abort()
+}
+
+fn go(k: Int, on_release) {
+    k == 0 ? { Ask.Question } ?? {
+        bracket(fn { k }, fn(_) { on_release() }, fn(_) { go(k - 1, on_release) })
+    }
+}
+
+fn down(n: Int) -> Int {
+    1 + down(n + 1)
+}
+
+fn limited() {
+    open("acq a", "rel a", fn(_) { down(0) })
+}
+
+fn divides() {
+    open("acq a", "rel a", fn(_) { 1 / 0 })
+}
+
+fn release_defects_too() {
+    bracket(fn { 0 }, fn(_) { down(0) }, fn(_) { 1 / 0 })
+}
+
+impl fails() for Ask {
+    Question, resume => 1 / 0
+}
+
+fn clause_defect() {
+    open("acq a", "rel a", fn(_) { Ask.Question }) given fails()
+}
+
+fn count_releases(n: Int) {
+    mut released = 0
+    let r = go(n, fn { released = released + 1 }) given abort()
+    (r, released)
+}
+
+
+=== cleanup_typed-a4c6d506
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Question -> Int
+error Boom
+error Closing
+
+fn open(acq: String, rel: String, body) {
+    bracket(fn { Log.Ev(acq) }, fn(_) { Log.Ev(rel) }, body)
+}
+
+impl abort() for Ask {
+    Question, resume => 0
+}
+
+fn waiting() {
+    open("acq a", "rel a", fn(_) { open("acq b", "rel b", fn(_) { Ask.Question }) })
+}
+
+fn releasing() {
+    open("acq a", "rel a", fn(_) { 1 })
+}
+
+fn release_fails_after_failure() {
+    bracket(fn { 0 }, fn(_) { Closing }, fn(_) { Boom })
+}
+
+fn release_fails_after_success() {
+    bracket(fn { 0 }, fn(_) { Closing }, fn(_) { 7 })
+}
+
+fn nest(n: Int) {
+    n == 0 ? { Ask.Question } ?? { bracket(fn { n }, fn(_) { () }, fn(_) { nest(n - 1) }) }
+}
+
+fn deep_discard(n: Int) {
+    nest(n) given abort()
+}
+
+fn go(k: Int, on_release) {
+    k == 0 ? { Ask.Question } ?? {
+        bracket(fn { k }, fn(_) { on_release() }, fn(_) { go(k - 1, on_release) })
+    }
+}
+
+fn down(n: Int) -> Int {
+    1 + down(n + 1)
+}
+
+fn limited() {
+    open("acq a", "rel a", fn(_) { down(0) })
+}
+
+fn divides() {
+    open("acq a", "rel a", fn(_) { 1 / 0 })
+}
+
+fn release_defects_too() {
+    bracket(fn { 0 }, fn(_) { let _ = down(0)
+ () }, fn(_) { 1 / 0 })
+}
+
+impl fails() for Ask {
+    Question, resume => 1 / 0
+}
+
+fn clause_defect() {
+    open("acq a", "rel a", fn(_) { Ask.Question }) given fails()
+}
+
+fn count_releases(n: Int) {
+    mut released = 0
+    let r = go(n, fn { released = released + 1 }) given abort()
+    (r, released)
+}
+
+
+=== corpus-0062e08e
+
+effect Choose =
+    | Value -> Int
+
+impl add_one() for Choose {
+    Value, resume => {
+        let answer = resume(10)
+        answer + 1
+    }
+}
+
+fn main() -> Int {
+    Choose.Value * 2 given add_one
+}
+
+
+=== corpus-02800e55
+fn main() {
+  mut x = 1
+  x = 2
+  let _ = x
+  let y: Int = x
+}
+
+=== corpus-044bec4f
+fn main() { Ok(1, 2) }
+
+=== corpus-066db146
+
+effect Store =
+    | Put(entry: (Int, String)) -> (Int, (Int, String))
+
+impl store() for Store {
+    Put((id, _) as entry) => (id, entry)
+}
+
+fn main() { Store.Put((7, "x")) given store() }
+
+
+=== corpus-0799345f
+
+error Refused
+
+effect Steps =
+    | Step(ok: Bool) -> Result<Int, Refused>
+
+machine steps() for Steps {
+    state = Int
+
+    initial 0
+
+    n, Step(true) => (n + 1, n + 1)
+    _, Step(false) => Refused
+}
+
+fn main() {
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
+}
+
+
+=== corpus-07b3375c
+fn main() {
+  let _ = 5
+}
+
+=== corpus-07f3f7cd
+fn main() {
+  let make = fn(n) { fn { n } }
+  let a = make(1)
+  let b = make(2)
+  (b(), a())
+}
+
+=== corpus-0931b79d
+effect Two =
+  | A -> Int
+impl bad() for Two {
+  C => 1
+}
+fn main() { 1 }
+
+=== corpus-0c96face
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl seeded(a: Int, b: Int) for Counter {
+  let base = a * b
+  mut n = base
+  n = n + 1
+  let _ = 0
+  Next => {
+    n = n + base
+    n
+  }
+}
+fn main() { (Counter.Next, Counter.Next) given seeded(2, 3) }
+
+=== corpus-0f6dc4fd
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Stop
+fn f() { { let n = Counter.Next
+ Stop } given counting_from(0) as c }
+fn main() { f() }
+
+=== corpus-12bdb39c
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn tag(n, offset) { (n, Counter.Next + offset) }
+fn main() {
+  { let work = tag(Counter.Next, _)
+ (work(0), work(0)) } given counting_from(0)
+}
+
+=== corpus-12db0637
+
+effect Tally =
+    | Add(n: Int) -> Int
+    | Peek -> (Int, Int)
+    | Reset
+
+machine tally() for Tally {
+    state =
+        | Empty
+        | Counting(total: Int, steps: Int)
+
+    initial Empty
+
+    Empty as s {
+        Add(n) => (Counting(n, 1), n)
+        Peek => (s, (0, 0))
+    }
+    Counting(total, steps) as s {
+        Add(n) => (Counting(total + n, steps + 1), total + n)
+        Peek => (s, (total, steps))
+    }
+    _ {
+        Reset => Empty
+    }
+}
+
+fn main() {
+    {
+        let before = Tally.Peek
+        Tally.Add(2)
+        Tally.Add(5)
+        let mid = Tally.Peek
+        Tally.Reset
+        (before, mid, Tally.Peek)
+    } given tally()
+}
+
+
+=== corpus-15e02526
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl stop() for Counter {
+  Next, resume => 0
+}
+fn main() {
+  mut saved = fn { 0 }
+  let r = ({ let x = Counter.Next
+ saved = fn { inner.Next }
+ x } given stop) given counting_from(1) as inner
+  (r, saved())
+}
+
+=== corpus-186361cc
+fn fact(n) { n == 0 ? { 1 } ?? { n * fact(n - 1) } }
+fn main() { fact(30) }
+
+=== corpus-1c578520
+error Denied
+effect Gate =
+  | Open(n: Int) -> Result<Int, Denied>
+impl strict() for Gate {
+  Open(0) => Denied
+  Open(n) => n * 10
+}
+fn main() { (Gate.Open(1), Gate.Open(0)) given strict }
+
+=== corpus-1d74c8bb
+fn ok() { Ok(1) }
+fn g() { ok()! + 1 }
+fn main() { g() }
+
+=== corpus-1e1db361
+
+effect Cell =
+    | Put(key: Unit, value: Int) -> Int
+    | Get -> Unit
+
+impl cell() for Cell {
+    Put((), value) => value
+    Get => ()
+}
+
+machine unit_state() for Cell {
+    state = Unit
+
+    initial ()
+
+    () as s, Put(_, value) => (s, value)
+    () {
+        Get => ()
+    }
+}
+
+fn main() {
+    let a = match () { () => "unit" }
+    (a, Cell.Put((), 1) given cell(), Cell.Put((), 2) given unit_state(), Cell.Get given unit_state())
+}
+
+
+=== corpus-25dcde93
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() { Counter.Next given counting_from(true) }
+
+=== corpus-30158b4b
+fn f() { 1 }
+fn main() { (f, Ok, Err) }
+
+=== corpus-3067e1a0
+
+effect Dial =
+    | Turn(n: Int) -> Int
+
+machine dial() for Dial {
+    state = Int
+
+    initial 0
+
+    n, Turn(1) => (n + 1, n + 1)
+}
+
+fn main() { (Dial.Turn(1), Dial.Turn(2)) given dial() }
+
+
+=== corpus-353cad48
+fn f(a, b) { a - b }
+fn main() {
+  let g = f(_, 1)
+  let h = g(_)
+  (g, h(10))
+}
+
+=== corpus-36d931bb
+
+effect Directory =
+    | Find(id: Int) -> String
+
+impl mock_directory() for Directory {
+    Find(42) => "alice"
+    Find(_) => "nobody"
+}
+
+fn main() -> (String, String) {
+    (Directory.Find(42), Directory.Find(7)) given mock_directory
+}
+
+
+=== corpus-3b5a3c4d
+fn main() { true && 1 }
+
+=== corpus-3b9242b7
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl trace() for Counter {
+  Next, resume => {
+    let r = resume(Counter.Next)
+    (r, Counter.Next)
+  }
+}
+fn main() { ((Counter.Next, Counter.Next) given trace) given counting_from(1) }
+
+=== corpus-3d405170
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Stop
+impl failing() for Counter {
+  Next, resume => Stop
+}
+fn f() { { Counter.Next + 1 } given failing }
+fn main() { f() }
+
+=== corpus-3ded1063
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Log =
+  | Info(text: String) -> Int
+impl lengths() for Log {
+  Info(text) => Counter.Next
+}
+fn main() {
+  ({ (Log.Info("a"), Counter.Next, Log.Info("b")) } given lengths()) given counting_from(7)
+}
+
+=== corpus-43434fb8
+error E
+fn f(x) { x ? { E } ?? { 1 } }
+fn main() { (f(true), f(false)) }
+
+=== corpus-45b2a074
+error Bad(code: Int)
+fn main() { Bad(_)(3) }
+
+=== corpus-46ca1672
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() {
+  let escaped = fn { c.Next } given counting_from(0) as c
+  escaped() given counting_from(5)
+}
+
+=== corpus-48e7679d
+fn main() {
+  let x = 1
+  let y = { let x = 2
+ x + 10 }
+  (x, y)
+}
+
+=== corpus-50792480
+fn log(tag) {
+  fn(x) { (tag, x) }
+}
+fn main() {
+  mut order = ()
+  let input = { order = (order, "input")
+ 1 }
+  let r = input |> (log("stage"))
+  (r, order)
+}
+
+=== corpus-50ec6e7f
+fn main() { "a" < "b" }
+
+=== corpus-52d65ce0
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() { Counter.Next() given counting_from(0) }
+
+=== corpus-5441b968
+
+effect Store = | Read(Int) -> Int
+impl store(n) for Store { Read(x) => n + x }
+fn read() { Store.Read }
+fn main() {
+    {
+        let bound = a.Read(_)
+        let current = read()
+        (bound(1), current(1)) given store(10)
+    } given store(5) as a
+}
+fn unhandled() { read()(1) }
+
+
+=== corpus-545dcd92
+fn main() { x -> f(1) <- g }
+
+=== corpus-551d7463
+fn main() { 1 && true }
+
+=== corpus-553cdd3e
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() { Counter.Next given counting_from }
+
+=== corpus-5d829161
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn draw() { Counter.Next }
+fn later() { fn { draw() } }
+fn main() {
+  let work = later() given counting_from(1)
+  (work() given counting_from(10), work() given counting_from(20), draw() given counting_from(1))
+}
+
+=== corpus-5f574de4
+fn main() { (run() given h(1) as a) given k }
+
+=== corpus-601ddce6
+
+fn f(v) {
+    match v {
+        (_ as x, y as z) => (x, y, z)
+    }
+}
+fn main() { f((1, 2)) }
+
+
+=== corpus-60c23a49
+effect Choose =
+    | Value -> Int
+
+impl add_one() for Choose {
+    Value, resume => {
+        let answer = resume(10)
+        answer + 1
+    }
+}
+
+fn main() -> Int {
+    (Choose.Value * 2) given add_one
+}
+
+
+=== corpus-625276db
+
+effect Count =
+    | Get -> Int
+
+fn double(n) { n * 2 }
+
+machine count() for Count {
+    state = Int
+
+    initial 21
+        |> double
+
+    n {
+        Get => (n, n)
+    }
+}
+
+fn main() { Count.Get given count() }
+
+
+=== corpus-639bcf8f
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() {
+  let c = counting_from
+  let configured = c(3)
+  (Counter.Next given configured, Counter.Next given configured, configured, c, Counter)
+}
+
+=== corpus-63a098f5
+error Denied
+effect Gate =
+  | Open(n: Int) -> Int
+impl strict() for Gate {
+  Open(n) => Denied
+}
+fn main() { Gate.Open(1) given strict }
+
+=== corpus-674628ff
+fn f(a, b) { a }
+fn main() { f(_, _)(1) }
+
+=== corpus-6842ab63
+fn main() { (1 == 1, "a" != "b", (1, "x") == (1, "x"), () == (), true == false) }
+
+=== corpus-68f942f6
+error internal 
+
+=== corpus-6aa6b45a
+
+effect Grade =
+    | Of(score: Int) -> String
+
+impl grading() for Grade {
+    Of(score) => match score >= 50 {
+        true => "pass"
+        false => "fail"
+    }
+}
+
+fn main() {
+    let label = fn(r) {
+        match r {
+            Ok(v) => v
+            Err(_) => "?"
+        }
+    }
+    (Grade.Of(70), Grade.Of(10), label(Ok("x"))) given grading()
+}
+
+
+=== corpus-6b76945e
+error NotAuthenticated
+
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
+    | Logout -> Unit
+
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Account)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) => {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) => NotAuthenticated
+    Authenticated(account), Authenticate(_) => Authenticated(account)
+    _, Logout => Locked
+}
+
+fn session() {
+    ATM.Authenticate("1234")!
+    let receipt = ATM.Withdraw(50)!
+    ATM.Logout
+    receipt
+}
+
+fn main() { (session() given atm()) given bank(connection) }
+
+
+=== corpus-6cf7bb46
+fn main() {
+  let x = 1
+  let f = fn { x }
+  let x = 2
+  (f(), x)
+}
+
+=== corpus-6d4b810d
+fn main() { -9223372036854775807 - 1 - 1 }
+
+=== corpus-6d4c489a
+error E
+fn f() { Err(E) }
+fn g() { let v = f()!
+ v + 1 }
+fn main() { (f(), g()) }
+
+=== corpus-73088dbf
+fn sub(a, b) { a - b }
+fn main() { (10 |> sub(3), 3 |> sub(10, _), 10 <| sub(3), 3 <| sub(_, 10)) }
+
+=== corpus-74d9273d
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl doubled() for Counter {
+  Next => Counter.Next * 2
+}
+fn main() { ((Counter.Next, Counter.Next) given doubled()) given counting_from(5) }
+
+=== corpus-7ac1edef
+fn main() {
+  mut n = 0
+  let inc = fn { n = n + 1 }
+  inc()
+  inc()
+  n
+}
+
+=== corpus-7b0be08b
+error E
+fn h() { let e = Err(E)
+ 7 }
+fn main() { h() }
+
+=== corpus-7c7d5658
+error requirements 
+
+=== corpus-7d0028a2
+fn main() { (1, (2), ()) }
+
+=== corpus-7dcd9b1f
+
+fn f(r) {
+    match r {
+        (Ok(1) | Ok(2)) as e => (e, "small")
+        other => (other, "other")
+    }
+}
+fn main() { (f(Ok(2)), f(Ok(3))) }
+
+
+=== corpus-7fab1e06
+fn main() {
+  let x = 1
+  y
+}
+
+=== corpus-80e68f35
+fn f(a) { a }
+fn main() { f(1, 2) }
+
+=== corpus-825985ff
+fn main() { Err(Ok(1)) }
+
+=== corpus-82ce32bc
+
+effect Counter =
+    | Next -> Int
+
+impl counting(start: Int) for Counter {
+    mut n = start
+
+    Next => {
+        n = n + 1
+        n
+    }
+}
+
+fn main() {
+    let value = "outer"
+    match Ok(5) {
+        Ok(_) as value => (value, c.Next given counting(10) as c)
+        Err(_) => (Ok(0), 0)
+    }
+}
+
+
+=== corpus-8327757b
+fn main() { fn(a) { a }() }
+
+=== corpus-838960c5
+fn main() { x |> f |> g(1) |> h(_, 2) }
+
+=== corpus-87111a62
+fn even(n) { n == 0 ? { true } ?? { odd(n - 1) } }
+fn odd(n) { n == 0 ? { false } ?? { even(n - 1) } }
+fn main() { (even(10), odd(7), even(3)) }
+
+=== corpus-87a939e2
+fn main() {
+  z = 2
+}
+
+=== corpus-88f25e7a
+fn main() { fn(x) { x } }
+
+=== corpus-8bca0046
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() {
+  let r = { c } given counting_from(0) as c
+  1 given r
+}
+
+=== corpus-8cd37c10
+fn main() { (1, -2, "a\"b\n", true, (), (3, (4, 5))) }
+
+=== corpus-8de4c0ea
+fn main() {
+  mut x = 1
+  x = 2
+}
+
+=== corpus-8e11447b
+fn add(a, b) { a + b }
+fn mk() { add(100, _) }
+fn main() { 1 |> (mk()) }
+
+=== corpus-90623930
+fn main() { a ? { 1 }
+}
+
+=== corpus-91933b89
+fn main() {
+  let x = 1
+  x = 2
+}
+
+=== corpus-924087ea
+fn main() { {} }
+
+=== corpus-95f278a1
+error E
+fn ident(x) { x }
+fn main() { Err(ident(E)) }
+
+=== corpus-9600add2
+error E
+fn main() { Err(1) }
+
+=== corpus-9738527e
+fn main() { 1 + "a" }
+
+=== corpus-976db608
+fn main() { let a = 1 }
+
+=== corpus-9977e27d
+
+effect Two =
+    | A -> Int
+    | B -> Int
+
+impl only_a() for Two {
+    A => 1
+}
+
+fn main() -> Int {
+    Two.A + Two.B given only_a()
+}
+
+
+=== corpus-998befbc
+
+fn main() -> Int {
+    mut total = 1
+    let bump = fn { total = total * 3 }
+    bump()
+    bump()
+    total
+}
+
+
+=== corpus-9b437c36
+fn main() { 1 ? { 2 } }
+
+=== corpus-9e4e7c3a
+effect Log =
+  | Info(text: String) -> Int
+impl count() for Log {
+  Info(t) => 1
+}
+fn main() {
+  let info = Log.Info
+  let bound = Log.Info(_)
+  ((info("a"), bound("b"), info) given count, info, Log)
+}
+
+=== corpus-9e69a520
+fn f() { 1 }
+fn f() { 2 }
+fn main() { f() }
+
+=== corpus-9e954263
+error E(a: Int)
+fn main() { E(1, 2) }
+
+=== corpus-9ebc5551
+error E
+effect Ask =
+  | Get -> Int
+impl give() for Ask {
+  Get => E
+}
+fn main() { Ask.Get given give }
+
+=== corpus-a053907b
+fn main() { 100000000000000000000 == 100000000000000000000 }
+
+=== corpus-a10cd6e8
+fn main() { (2 * 3 + 4 - -5, 7 < 8, 8 <= 8, 9 > 10, 10 >= 11) }
+
+=== corpus-a1afb2b4
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() {
+  let start = 10
+  { let first = Counter.Next
+ first + Counter.Next } given counting_from(start)
+}
+
+=== corpus-a23ffd89
+fn pair(f, a) { (f(), a) }
+fn main() { 5 -> pair(1) }
+
+=== corpus-a2510104
+fn boom() { 1 + true }
+fn main() { (false && boom(), true || boom(), true && false, false || true) }
+
+=== corpus-a349c124
+fn adder(n) { fn(x) { x + n } }
+fn main() {
+  let add2 = adder(2)
+  let add5 = adder(5)
+  (add2(1), add5(1), adder(10)(1))
+}
+
+=== corpus-a4263bd5
+fn main() { f(1, _, x.y.Z)!(2) }
+
+=== corpus-a456b2a8
+fn main() { -true }
+
+=== corpus-a750c0f1
+fn f(a, b) { a }
+fn main() { f(_, 2)(1, 3) }
+
+=== corpus-a94c5060
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() { Counter.Next given counting_from(1, 2) }
+
+=== corpus-a99a18a1
+fn main() { a < b <= c > d >= e - f }
+
+=== corpus-a9feec2f
+fn main() { x <| f(1) <| (g(_)) }
+
+=== corpus-aaaacfff
+error Denied
+effect Gate =
+  | Open(n: Int) -> Result<Int, Denied>
+impl strict() for Gate {
+  Open(n) => Denied
+}
+fn f() { Gate.Open(1)! + 1 }
+fn main() { (f() given strict, 2) }
+
+=== corpus-aab01058
+fn main() { a ? { 1 } ?? b ? { 2 } ?? { 3 } }
+
+=== corpus-ab4100ff
+error E
+fn pick(e) { false ? { e } ?? { 2 } }
+fn main() { pick(1) }
+
+=== corpus-acb58330
+fn main() { 9223372036854775807 + 1 }
+
+=== corpus-ad6449b3
+fn main() { -(99999999999999999999 - 99999999999999999998) }
+
+=== corpus-ad7e05e9
+effect Only =
+  | Get(n: Int) -> Int
+impl ones() for Only {
+  Get(1) => 1
+}
+fn main() { (Only.Get(1), Only.Get(2)) given ones }
+
+=== corpus-aefa7bb6
+error runtime 5:5 "Unknown constructor Some in a pattern"
+
+=== corpus-b01b60cc
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl later() for Counter {
+  Next, resume => {
+    let k = resume
+    k(3) + 100
+  }
+}
+fn main() { (Counter.Next + 1) * 2 given later }
+
+=== corpus-b0f3d881
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() {
+  {
+    let a = Counter.Next
+    let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+    (a, middle, Counter.Next)
+  } given counting_from(10) as first
+}
+
+=== corpus-b21836cc
+fn compose(f, g) { fn(x) { g(f(x)) } }
+fn inc(x) { x + 1 }
+fn dbl(x) { x * 2 }
+fn main() { compose(inc, dbl)(5) }
+
+=== corpus-b9c9dcb7
+effect Counter =
+    | Next -> Int
+
+impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn pair() -> (Int, Int) {
+    (Counter.Next, Counter.Next)
+}
+
+fn two_pairs() {
+    (pair(), pair())
+}
+
+fn main() {
+    two_pairs() given counting_from(10)
+}
+
+
+=== corpus-ba9a293e
+fn f(a, b) { (a, b) }
+fn main() {
+  mut trace = 0
+  let r = { trace = trace * 10 + 1
+ 1 } <| f({ trace = trace * 10 + 2
+ 2 })
+  (r, trace)
+}
+
+=== corpus-be39022e
+fn main() {
+  match x {
+    0 | -1 => a
+    (p, _) as t => b
+    Some(y as z) | None => c
+    "s" => d
+    true => e
+    () => f
+  }
+}
+
+=== corpus-bef80ae6
+
+effect Counter =
+    | Next -> Int
+
+impl counting() for Counter {
+    mut n = 0
+
+    Next => {
+        n = n + 1
+        n
+    }
+}
+
+fn main() {
+    {
+        let picked = match Counter.Next {
+            1 => "one"
+            2 => "two"
+            _ => "many"
+        }
+        (picked, Counter.Next)
+    } given counting()
+}
+
+
+=== corpus-c19f8758
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() { Counter.Prev }
+
+=== corpus-c1f49204
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() {
+  let r = { c } given counting_from(0) as c
+  r
+}
+
+=== corpus-c3454add
+
+fn sign(n) {
+    match n {
+        0 => "zero"
+        n => n > 0 ? { "positive" } ?? { "negative" }
+    }
+}
+fn both(pair) {
+    match pair {
+        (true, true) => 2
+        (true, false) | (false, true) => 1
+        (false, false) => 0
+    }
+}
+fn unit() { match () { () => "unit" } }
+fn main() { (sign(0), sign(5), sign(-2), both((true, false)), both((false, false)), unit()) }
+
+
+=== corpus-c42cc268
+fn main() { 123456789012345678901234567890 * 98765432109876543210 }
+
+=== corpus-c4bf2239
+fn f(a, b) { a }
+fn main() { f(_) }
+
+=== corpus-c54686c0
+fn main() { (1, fn { 2 }) != (1, 2) }
+
+=== corpus-c603647e
+error host 
+
+=== corpus-c794f6c8
+fn f(a, b) { (a, b) }
+fn main() {
+  mut trace = 0
+  let r = { trace = trace * 10 + 1
+ 1 } |> f({ trace = trace * 10 + 2
+ 2 })
+  (r, trace)
+}
+
+=== corpus-c809fd86
+fn f() { 1 }
+fn main() {
+  f = 2
+}
+
+=== corpus-cabfd115
+impl lost() for Missing {
+  A => 1
+}
+fn main() { 1 }
+
+=== corpus-cd76f9c8
+fn main() {
+  mut t = 0
+  let f = { t = t * 10 + 1
+ fn(a, b) { a + b } }
+  let r = f({ t = t * 10 + 2
+ 2 }, { t = t * 10 + 3
+ 3 })
+  (r, t)
+}
+
+=== corpus-cda0d849
+fn fib(n) { n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) } }
+fn main() { fib(15) }
+
+=== corpus-cda68e3c
+fn main() { 1(2) }
+
+=== corpus-d331e879
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() {
+  {
+    let a = Counter.Next
+    let b = { Counter.Next given first } given counting_from(100)
+    (a, b, Counter.Next)
+  } given counting_from(1) as first
+}
+
+=== corpus-d38bd5ca
+fn f(a, b, c) { (a, b, c) }
+fn main() { (f(1, _, 3)(2), f(_, 2, _)(1, 3), f(1, _, _)(2, 3)) }
+
+=== corpus-d3d2daea
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl stop() for Counter {
+  Next, resume => 0
+}
+fn main() {
+  let inner = fn { Counter.Next } given counting_from(1) as c
+  ({ let n = Counter.Next
+ (n, c.Next) } given counting_from(5) as c) given stop
+}
+
+=== corpus-d5146ff8
+fn main() { -(-1) * 2 + 3 == 4 || a && b != c }
+
+=== corpus-d798aed2
+effect Log =
+  | Info(text: String) -> Int
+fn main() { (1).Info }
+
+=== corpus-dad78ad7
+error E
+fn inner() { E }
+fn outer() { let v = inner()
+ (v, 1) }
+fn main() { outer() }
+
+=== corpus-dbe25786
+fn pair(a, f) { (a, f()) }
+fn main() { 5 <- pair(1) }
+
+=== corpus-dc19f275
+
+effect Door =
+    | Flip -> Int
+
+machine door() for Door {
+    state =
+        | Shut
+        | Open(times: Int)
+
+    initial Shut
+
+    s, Flip => match s {
+        Shut => (Open(1), 1)
+        Open(n) => (Shut, n)
+    }
+}
+
+fn main() { (Door.Flip, Door.Flip) given door() }
+
+
+=== corpus-dc8575d3
+fn main() { false || 1 }
+
+=== corpus-ddbd678c
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl twice() for Counter {
+  Next, resume => {
+    let a = resume(1)
+    let b = resume(2)
+    a + b
+  }
+}
+fn main() { Counter.Next given twice() }
+
+=== corpus-de5a2f5f
+effect Directory =
+  | Find(id: Int) -> String
+impl mock() for Directory {
+  Find(42) => "alice"
+  Find(_) => "nobody"
+}
+fn main() { (Directory.Find(42), Directory.Find(7)) given mock }
+
+=== corpus-df51fbbf
+fn main() { Ok(1)!(2) }
+
+=== corpus-e04b3b64
+effect Two =
+  | A -> Int
+  | B -> Int
+impl bad() for Two {
+  A(x) => 1
+}
+fn main() { 1 }
+
+=== corpus-e25f0f7c
+fn main() {
+  1
+  - 2
+}
+
+=== corpus-e4dd2fe7
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl stop() for Counter {
+  Next, resume => 0
+}
+fn main() { { let n = Counter.Next
+ n + 100 } given stop }
+
+=== corpus-e5fe595a
+fn inc(x) { x + 1 }
+fn dbl(x) { x * 2 }
+fn main() { 3 |> inc |> dbl |> inc }
+
+=== corpus-e618a4f2
+fn main() { 1(_) }
+
+=== corpus-e7837ab8
+fn counter() {
+  mut n = 0
+  fn(bump) {
+    bump ? { n = n + 1 }
+    n
+  }
+}
+fn main() {
+  let c = counter()
+  let other = counter()
+  c(true)
+  c(true)
+  (c(false), other(false), other(true))
+}
+
+=== corpus-e7af2290
+error NotFound(name: String)
+fn find(n) { n == 0 ? { NotFound("zero") } ?? { n } }
+fn main() { (find(0), find(3)) }
+
+=== corpus-e86a4d8e
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() { 1 given 2 }
+
+=== corpus-eb64144a
+error E
+fn f() { fn { E } }
+fn main() { (f(), f()()) }
+
+=== corpus-eb90bb01
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl fixed(value: Int) for Counter {
+  Next, resume => resume(value)
+}
+fn main() { (Counter.Next, Counter.Next) given fixed(7) }
+
+=== corpus-ed2e59c3
+effect Pairs =
+  | Put(key: String, value: (Int, Int)) -> Int
+impl sums() for Pairs {
+  Put("zero", _) => 0
+  Put(k, (a, b)) => a + b
+}
+fn main() { (Pairs.Put("zero", (1, 2)), Pairs.Put("x", (3, 4))) given sums }
+
+=== corpus-ee71e578
+fn g() { 1 }
+fn main() { g()! }
+
+=== corpus-ef8724e4
+effect Choose =
+  | Value -> Int
+impl add_one() for Choose {
+  Value, resume => {
+    let answer = resume(10)
+    answer + 1
+  }
+}
+fn main() { (Choose.Value * 2 given add_one, Choose.Value + Choose.Value given add_one) }
+
+=== corpus-f0c0b458
+fn main() { Ok(_)(1) }
+
+=== corpus-f50e3719
+
+error Odd(n: Int)
+
+fn check(n) { n == 3 ? { Odd(n) } ?? { n * 2 } }
+fn twice(n) { check(n)! + check(n + 2)! }
+fn main() { (check(2), check(3), twice(2), twice(1), Err(Odd(3)) == Err(Odd(3))) }
+
+
+=== corpus-fa0d3539
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl grab() for Counter {
+  Next, resume => resume
+}
+fn main() {
+  let k = Counter.Next given grab()
+  (k, k(1))
+}
+
+=== corpus-fa0e2c1b
+fn twice(f) { f() + f() }
+fn main() {
+  mut n = 0
+  let r = { n = n + 1
+ n } -> twice
+  (r, n)
+}
+
+=== corpus-fb67d579
+fn main() { fn { 1 } == fn { 1 } }
+
+=== corpus-fbeb2fae
+effect E = | Op
+fn main() { 1 }
+
+=== corpus-fc333274
+fn main() {
+  mut t = 0
+  let step = fn(d) { t = t * 10 + d
+ d }
+  let r = (step(1), step(2) + step(3), step(4))
+  (r, t)
+}
+
+=== corpus-ffffe40d
+// grammar-only
+// Machines (spec 6.5): the prototype interpreter does not implement them yet.
+error BankError
+error NotAuthenticated
+error IllegalMove(reason: String)
+error GameOver
+error InProgress
+
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
+    | Logout -> Unit
+
+machine atm() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Account)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => {
+        let account = Bank.Authenticate(pin)!
+        Authenticated(account)
+    }
+    Authenticated(account), Withdraw(amount) => {
+        let receipt = Bank.Withdraw(account, amount)!
+        (Authenticated(account), receipt)
+    }
+    Locked, Withdraw(_) => NotAuthenticated
+    Authenticated(account), Authenticate(_) => Authenticated(account)
+    _, Logout => Locked
+}
+
+fn session() {
+    ATM.Authenticate("1234")!
+    let receipt = ATM.Withdraw(50)!
+    ATM.Logout
+    receipt
+}
+
+fn main() { (session() given atm()) given bank(connection) }
+
+effect Game =
+    | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
+    | Resign -> Unit
+    | Winner -> Result<Player, InProgress>
+
+machine game() for Game {
+    state =
+        | Choosing(player: Player)
+        | Jumping(player: Player, piece: Square)
+        | Over(winner: Player)
+
+    initial Choosing(Black)
+
+    Choosing(player), Move(from, to) => {
+        check_move(player, None, from, to)!
+        match apply_move(player, from, to) {
+            Again(at) => Jumping(player, at)
+            Ended => Choosing(opponent(player))
+        }
+    }
+    Jumping(player, piece), Move(from, to) => {
+        check_move(player, Some(piece), from, to)!
+        match apply_move(player, from, to) {
+            Again(at) => Jumping(player, at)
+            Ended => Choosing(opponent(player))
+        }
+    }
+    Over(_), Move(_, _) => GameOver
+
+    Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
+    Over(winner), Resign => Over(winner)
+
+    Over(winner), Winner => (Over(winner), winner)
+    Choosing(_) | Jumping(_, _), Winner => InProgress
+}
+
+// Setup statements between `state` and `initial`, and a requires row.
+machine ledger(limit: Int) for Account requires { Clock, Audit } {
+    state = Int
+
+    let opening = Clock.Now
+    mut checks = 0
+    (opening, limit)
+
+    initial 0
+
+    balance, Deposit(amount) => balance + amount
+    balance, Balance => (balance, balance)
+}
+
+// Inline effect: the machine declares `Toggle` itself.
+machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+// A live reference shared through `as`.
+fn shared() {
+    let a = ATM.Logout given atm() as machine_ref
+    ATM.Logout given machine_ref
+}
+
+// Grouped clauses, aliases and mixed layouts.
+machine grouped() for ATM {
+    state =
+        | Locked
+        | Authenticated(account: Account)
+
+    initial Locked
+
+    Locked, Authenticate(pin) => Authenticated(Bank.Authenticate(pin)!)
+    Authenticated(account) as s {
+        Withdraw(amount) => (s, Bank.Withdraw(account, amount)!)
+        Logout => Locked
+    }
+    (Locked | Authenticated(_)) as s, Authenticate(_) => s
+    Locked as s {
+        Withdraw(_) => NotAuthenticated
+        Logout => s
+    }
+    Over(winner) as s, Winner => (s, winner)
+    Choosing(p) | Jumping(p, _) as s, Resign => s
+}
+
+fn aliases(x) {
+    match x {
+        Some(Pair(a, b) as p) => p
+        1 | 2 as n => n
+        (1 | 2) as n => n
+        _ as other => other
+    }
+}
+
+impl handler() for ATM {
+    Withdraw(amount as a) => a
+    Logout => 1
+}
+
+effect G =
+    | Op(m: Int) -> Unit
+    | Winner -> Unit
+
+// Aliases in arguments and on `_`/parenthesised or-patterns; not on operation heads.
+machine wild() for G {
+    state = | A | B
+    initial A
+    A, Op(Money(n) as m) => A
+    A {
+        Op(_ as x) => A
+    }
+    (A | B) as e, Winner => e
+    A as e | B as e, Winner => e
+}
+
+
+=== doc-62bd171b
+fn add(a, b) { a + b }
+fn main() { 1 |> add(2) }
+
+=== effects-0bc037cf
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn repeat(n, acc) { n == 0 ? { acc } ?? { repeat(n - 1, acc + (Counter.Next given counting_from(n))) } }
+         fn main() { repeat(100000, 0) }
+
+=== effects-0ff6a0e7
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl fixed(value: Int) for Counter {
+            Next, resume => resume(value) + 0
+         }
+         fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
+         fn main() { sum(100000) given fixed(2) }
+
+=== effects-1ad8e144
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Ask =
+            | Who -> { name: String, age: Int }
+            | Any -> { name: String, ..R }
+         fn main() { (Ask.Who, Ask.Any) }
+
+=== effects-1b1426a1
+{CHURN}
+         impl churny() for Counter {{
+            Next, resume => {{
+                churn(50000)
+                resume(1)
+            }}
+         }}
+         fn main() {{
+            {{
+                let a = 5
+                let g = fn {{ a }}
+                Counter.Next + g()
+            }} given churny
+         }}
+
+=== effects-2f40f7a0
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl fixed(value: Int) for Counter {
+            Next, resume => resume(value) + 0
+         }
+         fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
+         fn main() { sum(1000000) given fixed(2) }
+
+=== effects-3a4bc59f
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
+ churn(n - 1) } }
+
+         fn main() { (Counter.Next, churn(50000), Counter.Next) given counting_from(3) }
+
+=== effects-50988128
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn main() {
+            {
+                let a = Counter.Next
+                let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+                (a, middle, Counter.Next)
+            } given counting_from(10) as first
+         }
+
+=== effects-593a1bfc
+{CHURN}
+         fn main() {{ (Counter.Next, churn(50000), Counter.Next) given counting_from(3) }}
+
+=== effects-71a7f689
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
+ churn(n - 1) } }
+
+         impl churny() for Counter {
+            Next, resume => {
+                churn(50000)
+                resume(1)
+            }
+         }
+         fn main() {
+            {
+                let a = 5
+                let g = fn { a }
+                Counter.Next + g()
+            } given churny
+         }
+
+=== effects-80d50aed
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
+         fn main() { sum(100000) given counting_from(1) }
+
+=== effects-a67c5cb8
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given counting_from(n) } }
+         fn main() { nest(100000) }
+
+=== effects-c1547ffc
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn count(n) { n == 0 ? { Counter.Next } ?? {
+            let _ = Counter.Next
+            count(n - 1)
+        } }
+        fn main() { count(10000) given counting_from(1) }
+
+=== effects-c1d9e90a
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
+ churn(n - 1) } }
+
+         effect Ask =
+            | Get -> Int
+         fn main() {
+            {
+                let a = Counter.Next
+                churn(30000)
+                let b = Ask.Get
+                churn(30000)
+                (a, b, Counter.Next)
+            } given counting_from(7)
+         }
+
+=== effects-c82a1f3a
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+effect Approval =
+    | Wait(text: String) -> Bool
+fn review(text: String) -> (Int, Bool) {
+    {
+        let n = Counter.Next
+        let ok = Approval.Wait(text)
+        ok ? { (n, true) } ?? { (0 - n, false) }
+    } given counting_from(1)
+}
+
+
+=== effects-e75c62e1
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Ask =
+            | Get -> Int
+         effect Other =
+            | Ping -> Int
+         impl pong() for Other {
+            Ping => 0
+         }
+         fn nest(n) { n == 0 ? { Ask.Get + Counter.Next } ?? { nest(n - 1) given pong() } }
+         fn main() { nest(10000) given counting_from(5) }
+
+=== effects-ebdffb66
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Ask =
+            | Get(n: Int) -> Int
+         fn main() { Ask.Get(1) + Ask.Get(2) * 10 }
+
+=== effects-ee5ad603
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+impl relay() for Counter {
+            Next => Counter.Next + 1
+         }
+         impl stop() for Counter {
+            Next, resume => 0
+         }
+         fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given relay() } }
+         fn main() { (nest(100000) given stop, nest(1000) given counting_from(0)) }
+
+=== effects-ff4fae5f
+{CHURN}
+         effect Ask =
+            | Get -> Int
+         fn main() {{
+            {{
+                let a = Counter.Next
+                churn(30000)
+                let b = Ask.Get
+                churn(30000)
+                (a, b, Counter.Next)
+            }} given counting_from(7)
+         }}
+
+=== eval-158113a5
+fn build(n, acc) { n == 0 ? { acc } ?? { build(n - 1, (n, acc)) } }
+fn main() { build(300000, ()) == build(300000, ()) }
+fn one() { build(300000, ()) }
+
+=== eval-17a01594
+fn cell(start) {
+mut n = start
+fn(write, v) {
+write ? { n = v }
+n
+}
+}
+fn churn(k) { k == 0 ? { 0 } ?? { let x = k
+ churn(x - 1) } }
+fn main() {
+let a = cell(1)
+let b = cell(2)
+a(true, 10)
+churn(50000)
+b(true, b(false, 0) + 5)
+churn(50000)
+(a(false, 0), b(false, 0))
+}
+
+=== eval-3134df9e
+
+        error Denied
+        fn down(n) { n == 0 ? { 7 } ?? { down(n - 1) } }
+        fn guarded(b) { b ? { Denied } ?? { down(1000) } }
+        fn relay(b) { guarded(b) }
+        fn main() { (relay(false), relay(true)) }
+    
+
+=== eval-3d2fd06e
+fn spin(n, acc) {
+ n == 0 ? { acc } ?? {
+ let f = fn { n }
+ spin(n - 1, acc + f())
+ }
+}
+
+=== eval-3f938db1
+fn sum(items) { mut t = 0
+ for x in items { x < 0 ? { continue }
+ t = t + x }
+ t }
+fn first_big(items) { for x in items { x > 9 ? { return Some(x) } }
+ None }
+fn count() { mut i = 0
+ while i < 100000 { i = i + 1 }
+ i }
+fn find() { loop { break 42 } }
+fn greet(name) { "hi {name}, \{ok}" }
+fn nums() { (7 / 2, -7 / 2, -7 % 2, 7 % -2, 1.5 * 2.0, 1.0 / 4.0) }
+fn zero(n) { 1 / n }
+fn fzero() { 1.0 / 0.0 }
+fn mapped() { List.map([1, 2, 3], fn(x) { x * 10 }) }
+fn early() { boundary(fn(exit) { List.each([1, 2, 3], fn(x) { x == 2 ? { exit(x) } })
+ 0 }) }
+fn big() { 100000000000000000000 / 3 }
+fn sums() { (sum([1, -5, 2, 3]), first_big([1, 12, 30]), first_big([1])) }
+
+=== eval-61fc3a57
+fn wrap(f, n) { n == 0 ? { f } ?? { wrap(fn { f() + 1 }, n - 1) } }
+fn main() { wrap(fn { 0 }, 200000)() }
+
+=== eval-62994c6c
+fn id(x) { x }
+error E
+fn bad() { E }
+
+=== eval-7d893fd4
+fn spin(n) {
+ n == 0 ? { 0 } ?? {
+ let f = fn { n }
+ spin(n - 1) + 0 * f()
+ }
+}
+
+=== eval-8e04651c
+
+        fn sum(n, acc) {
+            n > 0 ? { return sum(n - 1, acc + n) }
+            acc
+        }
+        fn even(n) { match n { 0 => true
+                               k => odd(k - 1) } }
+        fn odd(n) { n == 0 ? { false } ?? { even(n - 1) } }
+        fn bounce(f, n) { n == 0 ? { 42 } ?? { f(f, n - 1) } }
+        fn main() { (sum(10000, 0), even(10001), bounce(fn(f, n) { bounce(f, n) }, 10000)) }
+    
+
+=== eval-991cdbba
+fn main() {
+ mut total = 0
+ for f in List.map([1, 2, 3], fn(x) { fn { x * 10 } }) {
+ total = total + f()
+ }
+ total
+}
+
+=== eval-a4ccbd8b
+fn keep(n, f) { n == 0 ? { f() } ?? { keep(n - 1, fn { f() + n }) } }
+
+=== eval-bd12c50e
+fn down(n) { 1 + down(n + 1) }
+
+=== eval-c2231dab
+fn count(n) { n == 0 ? { 0 } ?? { 1 + count(n - 1) } }
+
+=== eval-c40af15e
+fn spin(n) {
+n == 0 ? { 0 } ?? {
+mut g = fn { 1 }
+g = fn { g() }
+spin(n - 1)
+}
+}
+
+=== eval-e559c6fe
+fn sq(x) { x * x }
+
+=== eval-f2f5b410
+fn fib(n) { n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) } }
+
+=== eval-f77de750
+fn even(n) { n == 0 ? { true } ?? { odd(n - 1) } }
+fn odd(n) { n == 0 ? { false } ?? { even(n - 1) } }
+fn sum(n, acc) { n == 0 ? { acc } ?? { sum(n - 1, acc + n) } }
+
+=== eval_typed-005deae2
+type Cell = { put: fn(Int) -> Unit, get: fn() -> Int }
+fn churn(k) { k == 0 ? { 0 } ?? { let x = k
+ churn(x - 1) } }
+fn main() {
+ mut m = 1
+ mut n = 2
+ let a = { put: fn(v: Int) { m = v }, get: fn { m } }
+ let b = { put: fn(v: Int) { n = v }, get: fn { n } }
+ (a.put)(10)
+ churn(50000)
+ (b.put)((b.get)() + 5)
+ churn(50000)
+ ((a.get)(), (b.get)())
+}
+
+
+=== eval_typed-4154cdd3
+
+        fn sum(n, acc) {
+            n > 0 ? { return sum(n - 1, acc + n) }
+            acc
+        }
+        fn even(n) { match n { 0 => true
+                               k => odd(k - 1) } }
+        fn odd(n) { n == 0 ? { false } ?? { even(n - 1) } }
+        type Bounce = | Bounce(fn(Int) -> Int)
+        fn bounce(f: Bounce, n: Int) -> Int { n == 0 ? { 42 } ?? { match f { Bounce(g) => g(n - 1) } } }
+        fn again(n: Int) -> Int { bounce(Bounce(again), n) }
+        fn main() { (sum(10000, 0), even(10001), again(10000)) }
+    
+
+=== eval_typed-91ade771
+type Nest = | End | Pair(Int, Nest)
+fn build(n: Int, acc: Nest) -> Nest { n == 0 ? { acc } ?? { build(n - 1, Pair(n, acc)) } }
+fn main() { build(300000, End) == build(300000, End) }
+
+
+=== eval_typed-96ca6f3b
+fn sum(items) { mut t = 0
+ for x in items { x < 0 ? { continue }
+ t = t + x }
+ t }
+fn first_big(items) { for x in items { x > 9 ? { return Some(x) } }
+ None }
+fn count() { mut i = 0
+ while i < 100000 { i = i + 1 }
+ i }
+fn find() { loop { break 42 } }
+fn greet(name: String) { "hi {name}, \{ok}" }
+fn nums() { (7 / 2, -7 / 2, -7 % 2, 7 % -2, 1.5 * 2.0, 1.0 / 4.0) }
+fn zero(n) { 1 / n }
+fn fzero() { 1.0 / 0.0 }
+fn mapped() { List.map([1, 2, 3], fn(x) { x * 10 }) }
+fn early() { boundary(fn(exit) { List.each([1, 2, 3], fn(x) { x == 2 ? { exit(x) } })
+ 0 }) }
+fn big() { 100000000000000000000 / 3 }
+fn sums() { (sum([1, -5, 2, 3]), first_big([1, 12, 30]), first_big([1])) }
+
+=== fast-3952e33a
+machine call: builtin {b:?}
+
+=== fast-47e3c5f8
+machine call: closure
+
+=== fast-84f519d3
+machine call: handle
+
+=== fast-8bb5b634
+machine call: partial
+
+=== fast-907885bb
+machine call: global closure
+
+=== fast-91814ef7
+),
+                _ => {}
+            }
+        }
+        for name in scan.names.iter().chain(&scan.lambda_names) {
+            if names.iter().any(|(n, _)| n == name) {
+                continue;
+            }
+            if let Some(l) = self.local(name) {
+                names.push((Rc::clone(&l.name), l.reg));
+            }
+        }
+        Ok(names.into_boxed_slice())
+    }
+
+    fn loop_(
+        &mut self,
+        node: NodeId,
+        kind: &LoopNode,
+        body: NodeId,
+        dst: Reg,
+    ) -> Result<(), Reject> {
+        let res = self.alloc()?;
+        let saved = (self.locals.len(), self.next);
+        match kind {
+            LoopNode::Loop => {
+                let top = self.here();
+                self.loops.push(LoopCtx {
+                    res,
+                    breaks: Vec::new(),
+                    cont: Some(top),
+                    conts: Vec::new(),
+                });
+                self.discard(body)?;
+                self.emit(Op::Jump { to: top });
+                self.end_loop(None)?;
+            }
+            // Rotated: the test once before the first iteration and then at the
+            // bottom of each, as often and in the same order as at the top.
+            LoopNode::While(cond) if self.compares(*cond) => {
+                let exit = self.cond(*cond, node)?;
+                let top = self.here();
+                self.loops.push(LoopCtx { res, breaks: Vec::new(), cont: None, conts: Vec::new() });
+                self.discard(body)?;
+                let test = self.here();
+                if let Some(l) = self.loops.last_mut() {
+                    l.cont = Some(test);
+                }
+                self.loop_test(*cond, top)?;
+                self.end_loop(Some(exit))?;
+            }
+            LoopNode::While(cond) => {
+                let top = self.here();
+                let exit = self.cond(*cond, node)?;
+                self.loops.push(LoopCtx {
+                    res,
+                    breaks: Vec::new(),
+                    cont: Some(top),
+                    conts: Vec::new(),
+                });
+                self.discard(body)?;
+                self.emit(Op::Jump { to: top });
+                self.end_loop(Some(exit))?;
+            }
+            LoopNode::For { binder, items, traversal: None } => {
+                let src = self.alloc()?;
+                self.expr(*items, src, CAP_NO)?;
+                let slot = self.alloc_n(3)?;
+                self.emit(Op::ForStart { slot, src, node });
+                let top = self.here();
+                let item = self.alloc()?;
+                let exit = self.emit(Op::ForNext { slot, dst: item, to: 0 });
+                self.loops.push(LoopCtx {
+                    res,
+                    breaks: Vec::new(),
+                    cont: Some(top),
+                    conts: Vec::new(),
+                });
+                self.binder(binder, item, node)?;
+                self.discard(body)?;
+                self.emit(Op::Jump { to: top });
+                self.end_loop(Some(exit))?;
+            }
+            LoopNode::For { binder, items, traversal: Some((start, next)) } => {
+                let source = self.alloc()?;
+                self.expr(*items, source, CAP_NO)?;
+                self.locals.push(Local {
+                    name: TRAVERSAL_SOURCE.into(),
+                    reg: source,
+                    mutable: false,
+                    may_err: false,
+                });
+                let state = self.alloc()?;
+                self.expr(*start, state, CAP_NO)?;
+                self.locals.push(Local {
+                    name: TRAVERSAL_STATE.into(),
+                    reg: state,
+                    mutable: false,
+                    may_err: false,
+                });
+                let top = self.here();
+                let answer = self.alloc()?;
+                self.expr(*next, answer, CAP_NO)?;
+                let item = self.alloc()?;
+                let exit = self.emit(Op::Stepped { src: answer, item, state, to: 0, node });
+                self.loops.push(LoopCtx {
+                    res,
+                    breaks: Vec::new(),
+                    cont: Some(top),
+                    conts: Vec::new(),
+                });
+                self.binder(binder, item, node)?;
+                self.discard(body)?;
+                self.emit(Op::Jump { to: top });
+                self.end_loop(Some(exit))?;
+            }
+        }
+        self.restore(saved);
+        self.emit(Op::Move { dst, src: res });
+        Ok(())
+    }
+
+    /// Bind a `for` binder to the item in `item`.
+    fn binder(&mut self, binder: &Pat, item: Reg, node: NodeId) -> Result<(), Reject> {
+        match binder {
+            Pat::Wild => {}
+            Pat::Bind(name) => self.locals.push(Local {
+                name: Rc::clone(name),
+                reg: item,
+                mutable: false,
+                may_err: true,
+            }),
+            pattern => {
+                let mut names = Vec::new();
+                pattern.names(&mut names);
+                let mut binds = Vec::new();
+                for n in names {
+                    let r = self.alloc()?;
+                    binds.push((Rc::clone(&n), r));
+                    self.locals.push(Local { name: n, reg: r, mutable: false, may_err: true });
+                }
+                let aux = self
+                    .aux(Aux::Bind { names: binds.into_boxed_slice(), at: PatAt::For { node } });
+                self.emit(Op::Bind { src: item, aux });
+            }
+        }
+        Ok(())
+    }
+
+    /// Close the innermost loop: the normal exit (from `exit`) yields `()`, `break`
+    /// jumps past it with its value.
+    fn end_loop(&mut self, exit: Option<usize>) -> Result<(), Reject> {
+        let l = self.loops.pop().ok_or(
+
+=== fast-e90d2579
+machine call: othe
+
+=== fast_path-00080fdb
+fn f(n) { match n {
+ x ?> x => 1
+ _ => 2
+ } }
+fn main() { f(3) }
+
+=== fast_path-007c238b
+fn main() { for x in 3 { x } }
+
+=== fast_path-02dfdc89
+fn main() { mut fs = [fn { 0 }, fn { 0 }, fn { 0 }]
+ for i in 0..2 { fs[i] = fn { i } }
+ (fs[0](), fs[1](), fs[2]()) }
+
+=== fast_path-042ddc1b
+fn c(v) { match v {
+ 1 | 2 | 3 => "small"
+ 4..9 => "medium"
+ n => "big {n}"
+ } }
+fn main() { (c(2), c(7), c(40)) }
+
+=== fast_path-06416406
+fn c(v) { match v {
+ Some(Some(x)) as whole => (x, whole)
+ Some(None) => (-1, None)
+ None => (0, None)
+ } }
+fn main() { (c(Some(Some(5))), c(Some(None)), c(None)) }
+
+=== fast_path-06f530a8
+effect Ask =
+    | Get(n: Int) -> Int
+fn pick(n: Int) -> Int requires Ask { match Ask.Get(n) {
+ x ?> x > Ask.Get(100) => x
+ x ?> x == Ask.Get(x) - 1 => -x
+ _ => Ask.Get(0)
+ } }
+fn main() -> Int requires Ask { pick(1) + pick(200) }
+
+=== fast_path-08014ad6
+effect Probe =
+    | Look(value: Int) -> Int
+impl stop_at(limit: Int) for Probe {
+    Look(value), k => value >= limit ? { value * 100 } ?? { k(value) }
+}
+fn search(n: Int) -> Int requires Probe { mut i = 0
+ while i < n { Probe.Look(i)
+ i = i + 1 }
+ -1 }
+fn main() -> (Int, Int) { (search(50) given stop_at(10), search(5) given stop_at(10)) }
+
+=== fast_path-09018ce5
+fn f(r) { r?.x ?? 0 }
+fn main() { (f(Some({ x: 4 })), f(None), f(Some({ x: Some(7) }))) }
+
+=== fast_path-09600649
+fn main() { mut i = 0
+ while i < 3 { i = i == 1 ? { "one" } ?? { i + 1 } }
+ i }
+
+=== fast_path-0b01a9ce
+fn slow(n: Int) -> Int { match n {
+ 0 => 0
+ _ => n
+ } }
+fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }
+ g() + slow(n) + f(n - 1) } }
+fn main(n: Int) -> Int { f(n) }
+
+=== fast_path-0b63ebd5
+fn f(o) { o ?? 9 }
+fn main() { (f(Some(1)), f(None)) }
+
+=== fast_path-0b71510e
+effect Log =
+    | Ev(n: Int) -> Int
+fn work(k: Int) -> Int requires Log {
+    mut t = 0
+    mut i = 0
+    while i < 4 {
+        t = t + Log.Ev(k * 10 + i) * k
+        i = i + 1
+    }
+    t
+}
+fn main() -> Int requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn { work(1) })
+        let b = Task.Fork(fn { work(2) })
+        work(3) + a.Join + b.Join
+    })
+}
+
+=== fast_path-0b9a21fe
+effect Log =
+    | Ev(n: Int) -> Int
+impl esc() for Log {
+    Ev(n), k => n > 2 ? { n } ?? { k(n) }
+}
+fn f() -> Int requires Log { mut i = 0
+ loop { i = i + 1
+ Log.Ev(i) } }
+fn main() -> Int { f() given esc() }
+
+=== fast_path-0e9fb04d
+fn main() { mut i = 0
+ while i < true { i = i + 1 }
+ i }
+
+=== fast_path-0f84ada7
+error Oops
+effect Try =
+    | Go(n: Int) -> Result<Int, Oops>
+fn check(n: Int) -> Result<Int, Oops> { n > 2 ? { Err(Oops) } ?? { Ok(n * 10) } }
+impl trying() for Try {
+    Go(n) => {
+        let v = check(n)!
+        Ok(v + 1)
+    }
+}
+fn run(n: Int) -> Result<Int, Oops> requires Try { mut t = 0
+ mut i = 0
+ while i < n { t = t + Try.Go(i)!
+ i = i + 1 }
+ Ok(t) }
+fn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given trying(), run(5) given trying()) }
+
+=== fast_path-12228f6f
+fn compose(f, g) { fn(x) { g(f(x)) } }
+fn main() { let h = compose(fn(x) { x + 1 }, fn(y) { y * 2 })
+ (h(3), h(10)) }
+
+=== fast_path-18ccc5af
+effect Log =
+    | Ev(n: Int) -> Int
+fn f(n: Int) -> Int requires Log { n == 0 ? { Log.Ev(0) } ?? { Log.Ev(n)
+ f(n - 1) } }
+fn main() -> Int requires Log { f(30) }
+
+=== fast_path-1a68267a
+fn main() { mut i = 9223372036854775805
+ mut n = 0
+ while i < 9223372036854775809 { i = i + 1
+ n = n + 1 }
+ (i, n) }
+
+=== fast_path-1aa0e921
+fn f(v) { match v {
+ Some((a, Some(b))) => a + b
+ Some((a, None)) => a
+ None => 0
+ } }
+fn main() { (f(Some((1, Some(2)))), f(Some((3, None))), f(None)) }
+
+=== fast_path-1aa33a1b
+fn g(a) { a }
+fn main() { g(1, 2, 3) }
+
+=== fast_path-1b5ee459
+fn main() { false || 3 }
+
+=== fast_path-1dcd047f
+fn f(n: Int, xs: List<Int>) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }
+ g() + f(n - 1, xs) } }
+fn main(n: Int) -> Int { f(n, [1]) }
+
+=== fast_path-217356cc
+fn main() { let a = ((((((((((((((((((((1, 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0)
+ let b = ((((((((((((((((((((1, 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0), 0)
+ (a == b, a != (0, 0), Some(a) == Some(b)) }
+
+=== fast_path-226fb940
+fn main() { let p = { x: 1 }
+ let q = { x: 0, ..p }
+ q.x }
+
+=== fast_path-22912dbb
+effect Emit =
+    | Yield(value: Int) -> Int
+impl summing() for Emit {
+    mut total = 0
+    Yield(value), k => {
+        mut j = 0
+        while j < value { total = total + j
+ j = j + 1 }
+        k(total)
+    }
+}
+fn produce(n: Int) -> Int requires Emit { mut last = 0
+ mut i = 0
+ while i < n { last = Emit.Yield(i)
+ i = i + 1 }
+ last }
+fn main() -> Int { produce(300) given summing() }
+
+=== fast_path-23eae8b4
+effect Div =
+    | By(n: Int) -> Int
+impl dividing() for Div {
+    By(n) => {
+        let q = 10 / n
+        q
+    }
+}
+fn main() -> Int { (Div.By(5) + Div.By(0)) given dividing() }
+
+=== fast_path-25cd7720
+effect Ask =
+    | Get -> Int
+fn main() -> Int requires Ask { mut t = 0
+ for i in 1..5 { t = t + Ask.Get() * i }
+ t }
+
+=== fast_path-288381fe
+fn main() { let x = 7
+ (x / 2, -x / 2, x % -3, -x % 3, x / -2) }
+
+=== fast_path-2a33082c
+fn main() { mut i = 0
+ mut t = 0
+ while i < 4 { mut j = i
+ while j > 0 { t = t + j
+ j = j - 1 }
+ i = i + 1 }
+ t }
+
+=== fast_path-2a70764c
+fn main() { let a = 3037000500
+ (a * a, a * -a, 4611686018427387904 * 2) }
+
+=== fast_path-2a99e9b9
+fn g() { 1 }
+fn main() { mut t = 0
+ for g in [fn { 3 }] { t = g() }
+ t }
+
+=== fast_path-2bac9184
+fn main() { let p = { x: 1, y: 2 }
+ let q = { ..p, x: 10, z: 3 }
+ (p.x, q.x, q.y, q.z, { a: p }.a.y) }
+
+=== fast_path-2d7b2064
+fn main() { let x = 3
+ (x + 4 * 2 - 1) / 2 % 4 }
+
+=== fast_path-2e644404
+fn main() { let x = 2.5
+ (x + 1.0, x * 2.0, x - 1.0, x < 3.0, x == 2.5) }
+
+=== fast_path-31917631
+fn f(o) { match o {
+ Some(x) => x
+ None => 0
+ } }
+fn main() { f(Some(4)) + f(None) }
+
+=== fast_path-32a090db
+fn main() { mut p = { x: 1, y: 2 }
+ let a = p.y
+ p.y = 20
+ (a, p.y, p.x) }
+
+=== fast_path-35e1bb92
+fn main() { let (a, b) = (1, 2)
+ mut xs = [a, b, 3]
+ xs[1] = 20
+ (xs, xs[2]) }
+
+=== fast_path-361bc4fb
+fn main() { mut r = { f: fn(x) { x + 1 }, n: 1 }
+ r.f = fn(x) { x * 2 }
+ r.n = r.f(5)
+ r.n }
+
+=== fast_path-37743759
+fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }
+ let h = fn { n + 1 }
+ let fs = [g, h]
+ let a = fs[0]() + h()
+ a + f(n - 1) } }
+fn main(n: Int) -> Int { f(n) }
+
+=== fast_path-392e1916
+fn main() { mut i = 0
+ while i != 3 { i = i + 1 }
+ mut j = 10
+ while j >= 3 { j = j - 2 }
+ (i, j) }
+
+=== fast_path-39bbc733
+fn main() { mut t = 0
+ for x in [Some(1), None, Some(3), Some(-1), Some(5)] {
+ match x {
+ None => { continue }
+ Some(n) ?> n < 0 => { break }
+ Some(n) => { t = t + n }
+ }
+ }
+ t }
+
+=== fast_path-3ce380e1
+fn f(n) { 1 + f(n + 1) }
+fn main() { f(0) }
+
+=== fast_path-3dcaaf33
+effect Ask =
+    | Get(n: Int) -> Int
+fn f(n: Int) -> Int requires Ask { n == 0 ? { 0 } ?? { let dead = fn { n }
+ let live = fn { n + 1 }
+ let a = dead() + Ask.Get(n)
+ a + f(n - 1) + live() } }
+fn main(n: Int) -> Int requires Ask { f(n) }
+
+=== fast_path-40ce95ef
+fn x(p) { p.x }
+fn main() { (x({ x: 1 }), x({ a: 0, x: 2 }), x({ a: 0, b: 0, x: 3, z: 9 }), x({ x: 4, y: 5 })) }
+
+=== fast_path-41e971d8
+effect Log =
+    | Ev(n: Int) -> Int
+fn body(a: Int) -> Int requires Log { mut t = a
+ for i in 1..3 { t = t + Log.Ev(i * 10) }
+ t }
+fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { Log.Ev(2) }, body) }
+
+=== fast_path-43c1b6b1
+fn main() { let x = 7
+ x % 0 }
+
+=== fast_path-4634168b
+effect Ask =
+    | Get(n: Int) -> Int
+fn main() -> Int requires Ask { let r = { a: Ask.Get(1), b: Ask.Get(2), ..{ c: Ask.Get(3) } }
+ r.a + r.b + r.c }
+
+=== fast_path-48c8f0b0
+fn main() { let big = 99999999999999999999
+ (big + 1, big - big, big < 1, big > 1, big == big, big % 7) }
+
+=== fast_path-4b2cfc14
+fn main() { let x = 7
+ x + 1.5 }
+
+=== fast_path-52836681
+effect Ask =
+    | Get(n: Int) -> Int
+effect Inner =
+    | Twice(n: Int) -> Int
+impl twice() for Inner {
+    Twice(n) => Ask.Get(n) + Ask.Get(n + 1)
+}
+fn main() -> Int requires Ask { (Inner.Twice(3) + Inner.Twice(10)) given twice() }
+
+=== fast_path-540be623
+fn main() { let n = 3
+ let sq = n * n
+ let t = (n, [n])
+ "n = {n}, sq = {sq}, t = {t}" }
+
+=== fast_path-54cc01e8
+fn f(v) { match v {
+ Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(x)))))))))))))))))))))))))))))))))))))))) => x
+ _ => 0
+ } }
+fn wrap(v, n) { n == 0 ? { v } ?? { wrap(Some(v), n - 1) } }
+fn main() { (f(wrap(1, 40)), f(wrap(1, 39)), f(Some(1))) }
+
+=== fast_path-56d3cb6d
+fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { 1 + f(n - 1) } }
+fn main(n: Int) -> Int { f(n) }
+
+=== fast_path-57bb390f
+fn loop_(n, acc) { n == 0 ? { acc } ?? { loop_(n - 1, acc + n) } }
+fn main() { loop_(100000, 0) }
+
+=== fast_path-595b3664
+fn f(n) { for x in 1..10 { match x {
+ m ?> m == n => { return m * 100 }
+ _ => {}
+ } }
+ -1 }
+fn main() { (f(4), f(20)) }
+
+=== fast_path-59ed87f8
+effect Classify =
+    | Of(n: Int) -> String
+impl classes() for Classify {
+    Of(n) => match n {
+        0 => "zero"
+        m ?> m < 0 => "negative"
+        _ => "positive"
+    }
+}
+fn main() -> (String, String, String) { (Classify.Of(0), Classify.Of(-3), Classify.Of(9)) given classes() }
+
+=== fast_path-5df16bb1
+fn get(r) { r.x }
+fn main() { get(3) }
+
+=== fast_path-5f47be50
+fn f() { for x in 1..10 { x > 3 ? { return x } }
+ 0 }
+fn main() { f() }
+
+=== fast_path-63b35068
+error Bad
+effect Parse =
+    | Item(s: Int) -> Result<Int, Bad>
+fn ok(n: Int) -> Result<Int, Bad> { n < 0 ? { Err(Bad) } ?? { Ok(n) } }
+impl parser() for Parse {
+    Item(s) => match s {
+        0 => Ok(0)
+        n => Ok(ok(n - 5)! * 2)
+    }
+}
+fn all(xs: List<Int>) -> Result<Int, Bad> requires Parse { mut t = 0
+ for x in xs { t = t + Parse.Item(x)! }
+ Ok(t) }
+fn main() -> (Result<Int, Bad>, Result<Int, Bad>) { (all([0, 6, 9]) given parser(), all([7, 2, 8]) given parser()) }
+
+=== fast_path-6571b83a
+fn main() { mut i = 0
+ while i { i = i + 1 }
+ i }
+
+=== fast_path-67bcfb0e
+fn main() { mut x = 9223372036854775800
+ mut i = 0
+ while i < 20 { x = x + 1
+ i = i + 1 }
+ (x, x - 30, x * 2) }
+
+=== fast_path-6962c562
+effect Ask =
+    | Get(n: Int) -> Int
+fn f(n: Int) -> Int requires Ask { n == 0 ? { Ask.Get(0) } ?? { let g = fn { n }
+ let a = Ask.Get(n)
+ let b = f(n - 1)
+ a + b + g() } }
+fn main(n: Int) -> Int requires Ask { f(n) }
+
+=== fast_path-699ef6bd
+effect Log =
+    | Ev(n: Int) -> Int
+fn body(a: Int) -> Int requires Log { mut t = a
+ for i in 1..3 { t = t + Log.Ev(i * 10) }
+ t / 0 }
+fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { Log.Ev(2) }, body) }
+
+=== fast_path-6bb464e1
+fn main() { let n = 3
+ mut r = { a: fn(u) { u }, b: fn(u) { n } }
+ r.b = fn(u) { 2 }
+ r.a = fn(u) { n + u }
+ (r.b(0), r.a(1)) }
+
+=== fast_path-6bfe922b
+fn f(v) { match v {
+ { x: 1, y } => y
+ { x, y: 2 } => x * 10
+ _ => -1
+ } }
+fn main() { (f({ x: 1, y: 9 }), f({ x: 4, y: 2 }), f({ x: 0, y: 0 }), f(3)) }
+
+=== fast_path-6dc4e92d
+fn main() { mut fs = [fn { 0 }, fn { 0 }]
+ mut i = 0
+ while i < 2 { let j = i
+ fs[i] = fn { j }
+ i = i + 1 }
+ (fs[0](), fs[1]()) }
+
+=== fast_path-6e998797
+fn f(o) { o ?? 9 }
+fn main() { f(1) }
+
+=== fast_path-6fbafeab
+fn ev(n: Int) -> Bool { n == 0 ? { true } ?? { od(n - 1) } }
+fn od(n: Int) -> Bool { n == 0 ? { false } ?? { ev(n - 1) } }
+fn main() -> (Bool, Bool) { (ev(30001), od(30001)) }
+
+=== fast_path-71537afd
+fn walk(n, acc) { match n {
+ 0 => acc
+ _ => walk(n - 1, acc + 1)
+ } }
+fn main() { walk(200000, 0) }
+
+=== fast_path-74f17d27
+error Oops
+fn g(n) { let x = f(n)!
+ x + 1 }
+fn f(n) { n > 0 ? { Ok(n) } ?? { Err(Oops) } }
+fn main() { (g(1), g(0)) }
+
+=== fast_path-76216675
+fn main() { (2 < 3, 2 <= 2, 3 > 4, 4 >= 5, 1 == 1, 1 != 2, "a" < "b") }
+
+=== fast_path-7a898be6
+fn main() { let m = -9223372036854775807 - 1
+ (m - 1, m * -1, m / -1, m % -1, -m) }
+
+=== fast_path-7de978a8
+error Oops
+fn f() { Oops }
+fn main() { f() }
+
+=== fast_path-7e0a8954
+fn f(n: Int) -> Int { n / 0 }
+fn g(n: Int) -> Int { 1 + f(n) }
+fn main() -> Int { g(3) }
+
+=== fast_path-7e8829ea
+fn main() { mut i = 0
+ mut t = 0
+ while i < 10 { i = i + 1
+ i % 3 == 0 ? { continue }
+ t = t + i }
+ (i, t) }
+
+=== fast_path-7ff40581
+fn id(x: Int) -> Int { x }
+fn main(n: Int) -> Int { mut t = 0
+ for i in 0..n { let g = fn { i }
+ t = t + id(g()) + id(i) }
+ t }
+
+=== fast_path-82d051fd
+error Oops
+effect Ask =
+    | Get(n: Int) -> Int
+effect Emit =
+    | Yield(value: Int) -> Result<Int, Oops>
+fn check(n: Int) -> Result<Int, Oops> { n > 40 ? { Err(Oops) } ?? { Ok(n) } }
+impl relay() for Emit {
+    Yield(value) => {
+        let h = check(Ask.Get(value))!
+        Ok(h * 2)
+    }
+}
+fn produce(n: Int) -> Result<Int, Oops> requires { Emit, Ask } { mut t = 0
+ mut i = 0
+ while i < n { t = t + Emit.Yield(i * 10)!
+ i = i + 1 }
+ Ok(t) }
+fn main() -> Result<Int, Oops> requires Ask { produce(8) given relay() }
+
+=== fast_path-834b9a9c
+fn f(v) { match v {
+ (1, x) | (x, 1) => x
+ (a, b) => a * b
+ } }
+fn main() { (f((1, 5)), f((7, 1)), f((3, 4))) }
+
+=== fast_path-86841c87
+effect Log =
+    | Ev(n: Int) -> Int
+fn g(n: Int) -> Int requires Log { mut t = 0
+ mut i = 0
+ while i < n { t = t + Log.Ev(i)
+ i = i + 1 }
+ t / 0 }
+fn main() -> Int requires Log { Task.scope(fn { let a = Task.Fork(fn { g(3) })
+ g(5) + a.Join }) }
+
+=== fast_path-874d8ed4
+error Oops
+fn f(n: Int) -> Result<Int, Oops> { n > 0 ? { Ok(n) } ?? { Oops } }
+fn g(n: Int) -> Result<Int, Oops> { let a = f(n)!
+ Ok(a + f(n - 1)!) }
+fn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (g(2), g(1)) }
+
+=== fast_path-877be69a
+fn main() { let r = { b: 2, a: 1, ..{ c: 3, a: 0 } }
+ (r, { a: 1, a: 2 }) }
+
+=== fast_path-87ede513
+effect Log =
+    | Ev(n: Int) -> Int
+fn f(n: Int) -> Int requires Log { n == 0 ? { Log.Ev(0) } ?? { f(n - 1) + Log.Ev(n) } }
+fn main() -> Int requires Log { f(30) }
+
+=== fast_path-891572b9
+effect Ask =
+    | Get(n: Int) -> Int
+fn f(n: Int) -> Int requires Ask { n == 0 ? { 0 } ?? { Ask.Get(n) + f(n - 1) } }
+fn main() -> Int requires Ask { f(5) }
+
+=== fast_path-895fe025
+fn main() { let b = 2
+ b ? { 1 } ?? { 2 } }
+
+=== fast_path-8a264d50
+fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { let g = fn { n * 2 }
+ let r = f(n - 1)
+ r + g() } }
+fn main(n: Int) -> Int { f(n) }
+
+=== fast_path-8a9874cd
+fn f(r) { r?.x }
+fn main() { f(3) }
+
+=== fast_path-90a715ba
+fn main() { mut fs = [fn { 0 }, fn { 0 }]
+ mut i = 0
+ while i < 2 { mut j = i
+ fs[i] = fn { j = j + 10
+ j }
+ i = i + 1 }
+ (fs[0](), fs[0](), fs[1]()) }
+
+=== fast_path-90bb0147
+effect Log =
+    | Ev(n: Int) -> Int
+fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { Log.Ev(2) }, fn(a) { mut t = a
+ for i in 1..3 { t = t + Log.Ev(i * 10) }
+ t }) }
+
+=== fast_path-90c4f536
+fn main() { let x = "a"
+ x < 1 }
+
+=== fast_path-9257e17c
+fn f(n) { n == 0 ? { 0 } ?? { 1 + f(n - 1) } }
+fn main() { f(1000) }
+
+=== fast_path-927a2d9d
+effect Counter =
+    | Next -> Int
+impl counting(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let v = current
+        current = current + 1
+        v
+    }
+}
+fn drain(n: Int) -> Int requires Counter { mut t = 0
+ mut i = 0
+ while i < n { t = t + Counter.Next
+ i = i + 1 }
+ t }
+fn main() -> Int { drain(100) given counting(5) }
+
+=== fast_path-92ac44c7
+fn main() { mut i = 0
+ while i < 10 { i = i + 1
+ i == 4 ? { break } }
+ i }
+
+=== fast_path-9466f121
+fn spread(v) { { a: 1, ..v } }
+fn main() { spread(5) }
+
+=== fast_path-969a5a60
+fn main() { let x = 1
+ x + true }
+
+=== fast_path-98ebb28b
+effect Log =
+    | Ev(n: Int) -> Int
+impl outer() for Log {
+    Ev(n), k => k(n * 2)
+}
+impl inner() for Log {
+    Ev(n) => n + 1000
+}
+fn f() -> Int requires Log { mut t = 0
+ for i in 1..3 { t = t + Log.Ev(i) }
+ t }
+fn main() -> Int { (f() given inner()) given outer() }
+
+=== fast_path-9ea06851
+fn main() { let p = { x: [1, 2], y: { z: 3 } }
+ mut q = p
+ q.x[1] = 20
+ q.y.z = 30
+ mut r = q
+ r.y.z = 300
+ (p, q, r) }
+
+=== fast_path-9fcf14f9
+fn main() { mut i = 0.5
+ while i < 3 { i = i + 1 }
+ i }
+
+=== fast_path-9fe14d1b
+fn main() { mut fs = [fn { 0 }, fn { 0 }, fn { 0 }]
+ mut i = 0
+ while i < 3 { let k = i * 2
+ fs[i] = fn { k }
+ i = i + 1 }
+ (fs[0](), fs[1](), fs[2]()) }
+
+=== fast_path-a01c3cd4
+type Shape =
+    | Circle(Int)
+    | Rect(Int, Int)
+fn area(s) { match s {
+ Circle(r) => 3 * r * r
+ Rect(w, h) => w * h
+ } }
+fn main() { (area(Circle(2)), area(Rect(3, 4))) }
+
+=== fast_path-a28eb1f8
+fn f(v) { match v {
+ 1..5 => "low"
+ 7 => "seven"
+ _ => "other"
+ } }
+fn g(v) { match v {
+ "s" => 1
+ _ => 0
+ } }
+fn main() { (f(3), f(7), f(9), g("s"), g("t")) }
+
+=== fast_path-a9104ee5
+fn fib(n: Int) -> Int { n < 2 ? { n } ?? { fib(n - 1) + fib(n - 2) } }
+fn main() -> Int { fib(15) }
+
+=== fast_path-ab3e7bc3
+fn main() { let xs = [1, 2]
+ xs[5] }
+
+=== fast_path-afaaea63
+effect Ask =
+    | Get(n: Int) -> Int
+fn opt(n: Int) -> Int? requires Ask { Ask.Get(n) > 3 ? { Some(n) } ?? { None } }
+fn main() -> Int requires Ask { (opt(5) ?? Ask.Get(50)) + (opt(1) ?? Ask.Get(60)) }
+
+=== fast_path-b363eea4
+fn n(p) { p.x + p.y }
+fn main() { mut t = 0
+ mut i = 0
+ while i < 5 { t = t + n({ x: i, y: 1 })
+ i = i + 1 }
+ t }
+
+=== fast_path-b424034b
+fn g(a, b) { a + b }
+fn main() { g(1) }
+
+=== fast_path-b4283232
+fn get(r) { r.missing }
+fn main() { get({ x: 1 }) }
+
+=== fast_path-b7e0ae7f
+error Oops
+fn f(n) { n > 0 ? { Ok(n) } ?? { Err(Oops) } }
+fn main() { (f(1), f(0)) }
+
+=== fast_path-be0bb0e6
+fn main() { let x = 7
+ let z = 0
+ x / z }
+
+=== fast_path-c178ce30
+fn c(v) { match v {
+ (0, _) => "zero"
+ (n, m) ?> n > m => "down"
+ (n, m) ?> n == m => "flat"
+ _ => "up"
+ } }
+fn main() { (c((0, 1)), c((3, 1)), c((2, 2)), c((1, 2))) }
+
+=== fast_path-c1cecc17
+fn main() { let p = { x: [1, 2], y: "s" }
+ (p.x, p.y, p.x[1]) }
+
+=== fast_path-c2a00dbb
+fn main() { mut t = 0
+ for x in [1, -2, 3, -4, 5] { x < 0 ? { continue }
+ t = t + x }
+ t }
+
+=== fast_path-c4931c3e
+fn main() { let a = DEEPTUP
+ let b = DEEPTUP
+ (a == b, a != (0, 0), Some(a) == Some(b)) }
+
+=== fast_path-c502c09b
+fn mk(n) { fn(x) { x + n } }
+fn main() { let f = mk(10)
+ f(5) }
+
+=== fast_path-c5e45944
+fn main() { mut ps = [(1, 2), (3, 4)]
+ mut t = 0
+ for (a, b) in ps { t = t + a * b }
+ t }
+
+=== fast_path-c6631cd7
+fn s(n: Int, a: Int) -> Int { n == 0 ? { a } ?? { s(n - 1, a + n) } }
+fn main() -> Int { s(200000, 9223372036854775000) }
+
+=== fast_path-cbd19bdb
+fn x(p) { p.x }
+fn main() { (x({ x: 1 }), x({ y: 2 })) }
+
+=== fast_path-cd4cf57d
+error Oops
+effect Try =
+    | Go(n: Int) -> Result<Int, Oops>
+impl trying() for Try {
+    Go(n) => n > 2 ? { Oops } ?? { Ok(n) }
+}
+fn run(n: Int) -> Result<Int, Oops> requires Try { mut t = 0
+ mut i = 0
+ while i < n { t = t + Try.Go(i)!
+ i = i + 1 }
+ Ok(t) }
+fn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given trying(), run(5) given trying()) }
+
+=== fast_path-cf48899a
+fn main() { let p = { a: { b: { c: 7 } } }
+ p.a.b.c }
+
+=== fast_path-d08d3c80
+effect Log =
+    | Ev(n: Int) -> Int
+impl once() for Log {
+    Ev(n), k => { let a = k(n)
+ a + k(n) }
+}
+fn f() -> Int requires Log { Log.Ev(1) + 1 }
+fn main() -> Int { f() given once() }
+
+=== fast_path-d4575af5
+fn x(p) { p.x }
+fn main() { (x({ x: 1 }), x(3)) }
+
+=== fast_path-d5b1cce7
+fn f(n) { match n {
+ x => x / 0
+ } }
+fn main() { f(3) }
+
+=== fast_path-d765c77c
+error Oops
+fn f(n: Int) -> Int { n }
+fn g() { f(Oops) }
+fn main() { g() }
+
+=== fast_path-d7ea1526
+fn first(o, p, q) { o ?? p ?? q }
+fn main() { (first(None, None, 3), first(None, Some(2), 3)) }
+
+=== fast_path-d9fea968
+fn f(n: Int) -> Int { n == 0 ? { 0 } ?? { mut t = 0
+ for i in 0..2 { let g = fn { i + n }
+ t = t + g() }
+ t + f(n - 1) } }
+fn main(n: Int) -> Int { f(n) }
+
+=== fast_path-db27a65f
+fn main() { mut s = 0
+ for i in 10..1 { s = s + i }
+ s }
+
+=== fast_path-db286740
+fn main() { mut i = 0
+ mut x = 1
+ while i < 3 { i = i + 1
+ i == 2 ? { x = "s" } }
+ x }
+
+=== fast_path-db78a875
+fn main() { mut s = ""
+ for c in "héllo" { s = "{c}{s}" }
+ s }
+
+=== fast_path-dd2cc180
+fn main() { mut xs = [[1, 2], [3, 4]]
+ let keep = xs[0]
+ xs[0][1] = 9
+ mut t = 0
+ for i in 0..100 { xs[1][0] = i
+ t = t + xs[1][0] }
+ (xs, keep, t) }
+
+=== fast_path-de5d8033
+fn main() { let x = "a"
+ x - 1 }
+
+=== fast_path-decff42b
+fn add(a, b) { a + b }
+fn main() { let inc = add(1, _)
+ (inc(2), add(_, 5)(1)) }
+
+=== fast_path-e0345cbb
+effect Log =
+    | Ev(n: Int) -> Int
+fn g(n: Int) -> Int requires Log { mut t = 0
+ mut i = 0
+ while i < n { t = t + Log.Ev(i)
+ i = i + 1 }
+ t }
+fn main() -> Int requires Log { Task.scope(fn { let a = Task.Fork(fn { g(3) })
+ g(2) + a.Join }) }
+
+=== fast_path-e08bc746
+fn main() { let fs = [Some(1), Some(2)]
+ mut out = []
+ for o in fs { match o {
+ Some(n) => { let g = fn(k) { n * k }
+ out = [g(10)] }
+ None => {}
+ } }
+ out }
+
+=== fast_path-e10cb079
+fn main() { let v = match (1, Some(2)) {
+ (a, Some(b)) => match a + b {
+ 3 => "three"
+ _ => "other"
+ }
+ _ => "none"
+ }
+ v }
+
+=== fast_path-e25796a3
+error NotFound
+error Denied
+fn f(r) { match r {
+ Err(NotFound) => 1
+ Ok(x) => x
+ } }
+fn main() { f(Err(Denied)) }
+
+=== fast_path-e590f00c
+fn g() { 1 }
+fn main() { let g = fn { 2 }
+ g() }
+
+=== fast_path-e5e7f597
+fn count(n, acc) { n == 0 ? { acc } ?? { None ?? count(n - 1, acc + 1) } }
+fn main() { count(200000, 0) }
+
+=== fast_path-e619e3dc
+fn f(v) { match v {
+ DEEPPAT => x
+ _ => 0
+ } }
+fn wrap(v, n) { n == 0 ? { v } ?? { wrap(Some(v), n - 1) } }
+fn main() { (f(wrap(1, 40)), f(wrap(1, 39)), f(Some(1))) }
+
+=== fast_path-e6de5be2
+fn c(v) { match v {
+ { kind: "pt", x, ..rest } => (x, rest)
+ { kind } => (0, { k: kind })
+ } }
+fn main() { (c({ kind: "pt", x: 3, y: 4 }), c({ kind: "other" })) }
+
+=== fast_path-e74f668e
+fn churn(n, acc) { n == 0 ? { acc } ?? { let f = fn(x) { x + n }
+ churn(n - 1, f(acc) - n + 1) } }
+fn main() { churn(30000, 0) }
+
+=== fast_path-e8876a2c
+effect Log =
+    | Ev(n: Int) -> Int
+impl esc() for Log {
+    Ev(n), k => n > 2 ? { n } ?? { k(n) }
+}
+fn f() -> Int requires Log { bracket(fn { 0 }, fn(_) { Log.Ev(100) }, fn(_) { mut i = 0
+ loop { i = i + 1
+ Log.Ev(i) } }) }
+fn main() -> Int requires Log { f() given esc() }
+
+=== fast_path-e93b70c4
+fn main() { mut n = 0
+ mut fs = [fn { 0 }, fn { 0 }]
+ for i in 0..1 { n = n + 1
+ fs[i] = fn { n } }
+ n = 100
+ (fs[0](), fs[1]()) }
+
+=== fast_path-ea769805
+fn main() { mut i = 5
+ while i < 3 { i = i + 1 }
+ i }
+
+=== fast_path-efd30265
+fn main() { mut n = 0
+ let bump = fn { n = n + 1 }
+ bump()
+ bump()
+ n }
+
+=== fast_path-f7292d80
+fn f(x) { x(1) }
+fn main() { f(3) }
+
+=== fast_path-f8964087
+fn main() { mut i = 0
+ loop { i = i + 1
+ i > 5 ? { break i * 10 } } }
+
+=== fast_path-fb8e8609
+fn main() { let p = { x: 1, y: 2 }
+ mut q = p
+ q.x = 5
+ (p.x + q.x, q.y) }
+
+=== fast_path-fc308ce5
+fn main() { 1 / 0 }
+
+=== fast_path-fcf5c0e3
+fn f(v) { match v {
+ Some(x) as whole => (x, whole)
+ None => (0, None)
+ } }
+fn main() { (f(Some(2)), f(None)) }
+
+=== fast_path-fcff32ae
+effect Log =
+    | Ev(n: Int) -> Int
+impl twice() for Log {
+    Ev(n), k => k(n) + k(n + 1)
+}
+fn f() -> Int requires Log { mut t = 0
+ for i in 1..2 { t = t + Log.Ev(i) }
+ t }
+fn main() -> Int { f() given twice() }
+
+=== fast_path-fee305c6
+fn main() { (Ok(1), Err(2), Some(3), None, Some(None) == Some(None), Ok(Some(1)) == Ok(Some(1))) }
+
+=== fast_path_typed-108ef1ad
+effect Log =
+    | Ev(n: Int) -> Int
+fn work(k: Int) -> Int requires Log {
+    mut t = 0
+    mut i = 0
+    while i < 4 {
+        t = t + Log.Ev(k * 10 + i) * k
+        i = i + 1
+    }
+    t
+}
+fn main() -> Result<Int, Never> requires Log {
+    Task.scope(fn {
+        let a = Task.Fork(fn { work(1) })
+        let b = Task.Fork(fn { work(2) })
+        work(3) + a.Join + b.Join
+    })
+}
+
+=== fast_path_typed-35c77edc
+effect Log =
+    | Ev(n: Int) -> Int
+fn g(n: Int) -> Int requires Log { mut t = 0
+ mut i = 0
+ while i < n { t = t + Log.Ev(i)
+ i = i + 1 }
+ t / 0 }
+fn main() -> Result<Int, Never> requires Log { Task.scope(fn { let a = Task.Fork(fn { g(3) })
+ g(5) + a.Join }) }
+
+=== fast_path_typed-3912d5c2
+fn main() { let n = 3
+ let sq = n * n
+ let t = (n, [n])
+ "n = {n}, sq = {sq}, t = {sq}" }
+
+=== fast_path_typed-3f71dfaf
+effect Log =
+    | Ev(n: Int) -> Int
+fn g(n: Int) -> Int requires Log { mut t = 0
+ mut i = 0
+ while i < n { t = t + Log.Ev(i)
+ i = i + 1 }
+ t }
+fn main() -> Result<Int, Never> requires Log { Task.scope(fn { let a = Task.Fork(fn { g(3) })
+ g(2) + a.Join }) }
+
+=== fast_path_typed-4fe297d4
+fn c(v) { match v {
+ { kind: "pt", x, ..rest } => (x, rest)
+ { x, .._ } => (0, { y: x })
+ } }
+fn main() { (c({ kind: "pt", x: 3, y: 4 }), c({ kind: "other", x: 1, y: 2 })) }
+
+=== fast_path_typed-58e867ce
+fn f(v) { match v {
+ { x: 1, y } => y
+ { x, y: 2 } => x * 10
+ _ => -1
+ } }
+fn main() { (f({ x: 1, y: 9 }), f({ x: 4, y: 2 }), f({ x: 0, y: 0 })) }
+
+=== fast_path_typed-70adff10
+effect Log =
+    | Ev(n: Int) -> Int
+fn body(a: Int) -> Int requires Log { mut t = a
+ for i in 1..3 { t = t + Log.Ev(i * 10) }
+ t }
+fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { let _ = Log.Ev(2)
+ () }, body) }
+
+=== fast_path_typed-768ed0c0
+effect Log =
+    | Ev(n: Int) -> Int
+impl esc() for Log {
+    Ev(n), k => n > 2 ? { n } ?? { k(n) }
+}
+fn f() -> Int requires Log { bracket(fn { 0 }, fn(_) { let _ = Log.Ev(100)
+ () }, fn(_) { mut i = 0
+ loop { i = i + 1
+ Log.Ev(i) } }) }
+fn main() -> Int requires Log { f() given esc() }
+
+=== fast_path_typed-9b2aa0f1
+effect Log =
+    | Ev(n: Int) -> Int
+impl twice() for Log {
+    Ev(n), k => 2 * k(n + 1)
+}
+fn f() -> Int requires Log { mut t = 0
+ for i in 1..2 { t = t + Log.Ev(i) }
+ t }
+fn main() -> Int { f() given twice() }
+
+=== fast_path_typed-a1e4cdbc
+effect Ask =
+    | Get -> Int
+fn main() -> Int requires Ask { mut t = 0
+ for i in 1..5 { t = t + Ask.Get * i }
+ t }
+
+=== fast_path_typed-a5df1143
+fn main() { mut s = ""
+ for c in String.scalars("héllo") { s = "{c}{s}" }
+ s }
+
+=== fast_path_typed-bb9b0ea3
+effect Log =
+    | Ev(n: Int) -> Int
+fn body(a: Int) -> Int requires Log { mut t = a
+ for i in 1..3 { t = t + Log.Ev(i * 10) }
+ t / 0 }
+fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { let _ = Log.Ev(2)
+ () }, body) }
+
+=== fast_path_typed-bc4b8271
+effect Log =
+    | Ev(n: Int) -> Int
+fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { let _ = Log.Ev(2)
+ () }, fn(a) { mut t = a
+ for i in 1..3 { t = t + Log.Ev(i * 10) }
+ t }) }
+
+=== fast_path_typed-d2076982
+effect Ask =
+    | Get(n: Int) -> Int
+fn pick(n: Int) -> Int requires Ask { let high = Ask.Get(100)
+ match Ask.Get(n) {
+ x ?> x > high => x
+ x ?> x == n - 1 => -x
+ _ => Ask.Get(0)
+ } }
+fn main() -> Int requires Ask { pick(1) + pick(200) }
+
+=== fast_path_typed-e920587f
+fn x(p) { p.x }
+fn main() { (x({ x: 1 }), x({ x: 2, y: 2 })) }
+
+=== handlers-c86115a4
+,
+                                show(error),
+                                op = decl.name
+                            ),
+                            site,
+                        ));
+                    }
+                    let capture = reinstate(m, k);
+                    m.give_checked(Value::err(error.clone()), capture);
+                    Ok(true)
+                }
+                ClauseKind::Explicit { cell, ctx, .. } => match cell.take() {
+                    Some(k) if has_cleanup(&k) => {
+                        discard(m, k, Next::Fail(error.clone()));
+                        Ok(true)
+                    }
+                    k => {
+                        drop(k);
+                        m.handlers.ctx = ctx;
+                        Ok(false)
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// The object of a member is known.
+fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic> {
+    let code = Rc::clone(&m.code);
+    let Node::Handler(HandlerNode::Member { name, construct, .. }) = code.node(node) else {
+        return Err(internal(
+
+=== machines-0bded116
+effect E =
+            | Get -> Int
+         machine m() for E {
+            state = Int
+            initial 0
+            n, Get => n
+         }
+         fn main() { E.Get given m() }
+
+=== machines-151ccd8a
+{CHECKERS}
+        fn scenario() requires Terminal {{
+            mut board = empty_board()
+            {setup}
+            play_game() given game({first}, board)
+        }}
+
+=== machines-416e0f86
+error Empty
+         effect E =
+            | Get -> Result<Int, Empty>
+         machine m() for E {
+            state = Int
+            initial 4
+            n, Get => {
+                let next = n + 1
+                (next, n)
+            }
+         }
+         fn main() { E.Get given m() }
+
+=== machines-51bd5189
+effect Echo =
+            | Ask(target: Echo) -> Int
+            | Value -> Int
+         machine echo(value: Int) for Echo {
+            state = Int
+            initial value
+            n, Ask(target) => (n, target.Value)
+            n, Value => (n, n)
+         }
+         fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
+         fn own() { Echo.Ask(me) given echo(1) as me }
+
+=== machines-66620f1a
+effect Count =
+            | Get -> Int
+         machine count() for Count {
+            state = Int
+            initial 1
+            n, Get => (n + 1, n)
+         }
+         fn main() {
+            let r = {
+                Count.Get
+                me
+            } given count() as me
+            r.Get
+         }
+
+=== machines-8a0a1a69
+error Full
+         type Done = Unit
+         type Pair<A> = (A, A)
+         effect C =
+            | Bump -> Done
+            | Try -> Result<Unit, Full>
+            | Maybe -> Unit?
+            | Read -> Pair<Int>
+         machine m() for C {
+            state = Pair<Int>
+            initial (0, 0)
+            (a, b), Bump => (a + 1, b)
+            (a, b), Try => a > 1 ? { Full } ?? { (a + 1, b + 1) }
+            (a, b), Maybe => (a, b + 10)
+            s, Read => (s, s)
+         }
+         fn main() { { C.Bump
+            let t = C.Try
+            let u = C.Try
+            let o = C.Maybe
+            (t, u, o, C.Read) } given m() }
+
+=== machines-b742ac8f
+effect Keep =
+            | Peek -> Int
+         fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
+          churn(n - 1) } }
+         fn make(k) { let base = k * 2
+          fn { base + 1 } }
+         machine keep() for Keep {
+            state = _
+            initial make(20)
+            f, Peek => (f, f())
+         }
+         fn main() { { let a = Keep.Peek
+          churn(50000)
+          (a, Keep.Peek) } given keep() }
+
+=== machines-ee163148
+effect Door =
+            | Open
+         machine door() for Door {
+            state =
+                | Shut
+                | Ajar
+            initial 5
+            _, Open => Ajar
+         }
+         fn main() { Door.Open given door() }
+
+=== machines-ee170541
+error Empty
+effect Gauge =
+    | Fill(n: Int) -> Result<Unit, Empty>
+    | Read -> Result<Int, Empty>
+    | Peek -> Int
+machine gauge() for Gauge {
+    state = Int
+    initial 0
+    n, Fill(0) => Empty
+    n, Fill(k) => n + k
+    0, Read => Empty
+    n, Read => (n, n)
+    n, Peek => (n, n)
+}
+fn main() { (Gauge.Read, Gauge.Fill(0), Gauge.Fill(3), Gauge.Read, Gauge.Peek) given gauge() }
+
+
+=== machines-efaa147e
+effect Tick =
+            | Tick -> Int
+         fn spin(n) { n == 0 ? { 0 } ?? { spin(n - 1) } }
+         machine ticks() for Tick {
+            state = Int
+            initial 0
+            n, Tick => (n + 1 + spin(200), n)
+         }
+         fn main() { (Tick.Tick, Tick.Tick, Tick.Tick) given ticks() }
+
+=== optimizer-0815393b
+fn sq(x: Int) -> Int { x * x }
+fn main() -> Int { let k = 3
+ mut t = 0
+ for i in 0..100 { t = t + sq(i) * k }
+ t }
+
+=== optimizer-0ab00cd8
+effect Log =
+    | Ev(n: Int) -> Int
+fn sq(x: Int) -> Int { x * x }
+fn main() -> Int requires Log { mut t = 0
+ for i in 0..4 { t = t + sq(Log.Ev(i)) }
+ t }
+
+=== optimizer-0db80f98
+fn main() { let r = { x: 1, y: 2 }
+ r.x + r.y }
+
+=== optimizer-12a58251
+fn main() -> Int { while true { }
+ 0 }
+
+=== optimizer-13470a17
+fn sq(x: Int) -> Int { x * x }
+fn f(n: Int) -> Int { n == 0 ? { sq(2) } ?? { 1 + f(n - 1) } }
+fn main(n: Int) -> Int { f(n) }
+
+=== optimizer-1c50a76b
+fn sq(x: Int) -> Int { x * x }
+fn main() -> Int { sq(3037000500) + sq(sq(3037000500)) }
+
+=== optimizer-1cdc593f
+fn main() { mut i = 10
+ while i < 5 { i = i + 1 }
+ i }
+
+=== optimizer-1fc937b9
+fn sum(n: Int, acc: Int) -> Int { n == 0 ? { acc } ?? { sum(n - 1, acc + n) } }
+fn main(n: Int) -> Int { sum(n, 0) }
+
+=== optimizer-24e6efdb
+fn pick(c: Bool, a: Int, b: Int) -> Int { c ? { a } ?? { b } }
+fn main() -> Int { pick(true, 1, 2) + pick(false, 10, 20) }
+
+=== optimizer-288b972a
+fn main() { let unused = (1, 2)
+ let f = fn { 1 }
+ let g = [1, unused]
+ 3 }
+
+=== optimizer-2921e45d
+fn main() { let a = 5
+ (a / 2, a % 3, -a, a < 6, a == 5, a != 5, a >= 6) }
+
+=== optimizer-3212d9fd
+fn both(a: Bool, b: Bool) -> Bool { a && b }
+fn main() -> (Bool, Bool) { (both(true, false), both(true, true)) }
+
+=== optimizer-4a3af48c
+fn main() { let x = 1
+ x && true }
+
+=== optimizer-4a825b28
+fn main() { let t = (1, 2)
+ let (a, b) = t
+ a + b }
+
+=== optimizer-5788cf48
+fn main() { let a = 6
+ let b = 7
+ a * b + (a - b) }
+
+=== optimizer-63b99df7
+fn main() { let z = 0
+ 10 / z }
+
+=== optimizer-66c51174
+effect Log =
+    | Ev(n: Int) -> Int
+fn count(n: Int, t: Int) -> Int requires Log { n == 0 ? { t } ?? { count(n - 1, t + Log.Ev(n)) } }
+fn main() -> Int requires Log { count(6, 0) }
+
+=== optimizer-6cfc2c78
+fn main() { let a = -9223372036854775807 - 1
+ (-a, a / -1) }
+
+=== optimizer-751b5b87
+fn main() { let t = true
+ let f = false
+ (t && f, t || f, f || t, f && t) }
+
+=== optimizer-7e6ca1b9
+fn main() { let xs = [1, 2, 3]
+ xs[1] }
+
+=== optimizer-7f6c47ee
+fn half(x: Int) -> Int { 10 / x }
+fn main() -> Int { half(5) + half(0) }
+
+=== optimizer-8a6cbd6f
+fn main() { let x = true
+ x + 1 }
+
+=== optimizer-8d2075b7
+fn sum(n: Int, acc: Int) -> Int { n == 0 ? { acc } ?? { sum(n - 1, acc + n) } }
+fn main() -> Int { sum(1000, 0) }
+
+=== optimizer-93165ab1
+fn main() { let z = 0
+ 10 % z }
+
+=== optimizer-96e4d67d
+fn clamp(x: Int) -> Int { x < 0 ? { 0 } ?? { x > 10 ? { 10 } ?? { x } } }
+fn main() -> (Int, Int, Int) { (clamp(-3), clamp(4), clamp(40)) }
+
+=== optimizer-9908b25e
+fn sq(x: Int) -> Int { x * x }
+fn f(n: Int) -> Int { sq(n + 1) }
+fn main() -> Int { f(3) + sq(4) }
+
+=== optimizer-9b66b7af
+fn down(n: Int) -> Int { n == 0 ? { 1 / n } ?? { down(n - 1) } }
+fn main() -> Int { down(50) }
+
+=== optimizer-a6217f30
+fn main() { mut t = 0
+ for i in 0..3 { mut r = { a: 1, b: 2 }
+ r.a = r.a + i
+ t = t * 10 + r.a }
+ t }
+
+=== optimizer-a6379149
+fn main() { let x = 1
+ x ? { 1 } ?? { 2 } }
+
+=== optimizer-ab91e42a
+fn main() { mut i = 0
+ while i < 5 { i = i + 1 }
+ i }
+
+=== optimizer-b3317693
+fn main() { let x = 3
+ x > 5 ? { 1 } ?? { 2 } }
+
+=== optimizer-ba7caa0b
+fn sq(x: Int) -> Int { x * x }
+fn main() -> Int { mut t = 0
+ for i in 0..10 { t = t + sq(i) }
+ t }
+
+=== optimizer-c1a8950d
+fn main() { let a = 9223372036854775807
+ a + 1 }
+
+=== optimizer-c34b547f
+fn main() { let n = 1000
+ mut i = 0
+ mut s = 0
+ while i < n { s = s + i * 2
+ i = i + 1 }
+ s }
+
+=== optimizer-c7eb572c
+fn main() -> Int { let t = true
+ mut i = 0
+ while t { i = i + 1 }
+ i }
+
+=== optimizer-c9a8aced
+fn main() { let a = 4611686018427387904
+ (a * 2, a * 4, 0 - a - a - a) }
+
+=== optimizer-ce528388
+fn main() { let x = 3
+ x < 5 ? { 1 } ?? { 2 } }
+
+=== optimizer-da6acf1f
+fn main() { mut t = 0
+ for i in 0..3 { mut xs = [1, 2]
+ xs[0] = xs[0] + i
+ t = t + xs[0] }
+ t }
+
+=== optimizer-e9fe0f0f
+fn spin(n: Int) -> Int { spin(n + 1) }
+fn main() -> Int { spin(0) }
+
+=== optimizer-fdf535bd
+fn main() { let r = { x: 1, x: 2 }
+ r.x }
+
+=== patterns-0a689e33
+fn main() {
+  match 1 {
+    1 => 0
+  }
+}
+
+=== patterns-0d0976d2
+error Missing
+fn find(k) { k == 1 ? { 10 } ?? k == 2 ? { Missing } ?? { 30 } }
+fn opt(k) { match k { 0 => 100
+ _ => 500 } }
+fn both(k) { 77 }
+fn unwrapped(k) { find(k)!
+ 1 }
+fn ends_in_let() { let a = 1 }
+fn empty() {}
+fn main() { (find(1), find(2), find(3), opt(0), opt(1), both(0), unwrapped(1), unwrapped(2), ends_in_let(), empty()) }
+
+=== patterns-0df0854f
+fn main() {
+  match 1 {
+    _ => match 2 { Nope => 0 }
+    2 => 0
+  }
+}
+
+=== patterns-11de471d
+fn name(s) {
+match s {
+"a" => 1
+"b" | "c" => 2
+_ => 3
+}
+}
+fn flag(b) { match b { true => "yes"
+ false => "no" } }
+fn opt(o) { match o { Some(n) => n
+ None => 0 } }
+fn main() {
+(name("a"), name("c"), name("z"), flag(false), match () { () => 9 }, opt(Some(4)), opt(None))
+}
+
+=== patterns-1b04d13a
+fn f(a, b) { a ? { 1 } ?? b ? { () } }
+fn main() { (f(true, false), f(false, true), f(false, false)) }
+
+=== patterns-2037034a
+error NotFound
+error Denied
+fn main() {
+  match Err(Denied) {
+    Err(NotFound) => 1
+    Ok(x) => x
+  }
+}
+
+=== patterns-27c856a7
+fn main() {
+  match 1 {
+    _ => 0
+    1 => 1
+  }
+}
+
+=== patterns-510544a5
+fn walk(n, acc) {
+match (n, acc) {
+(0, a) => a
+(m, a) as pair => walk(m - 1, Some((pair, a)))
+}
+}
+fn depth(t) { match t { Some((_, rest)) => 1 + depth(rest)
+ None => 0 } }
+fn main() { depth(walk(20000, None)) }
+
+=== patterns-5c22c7a6
+error NotFound(id: Int)
+fn classify(v) {
+match v {
+(0, _) => "zero"
+((n, true) | (n, false)) as pair => describe(n, pair)
+}
+}
+fn describe(n, pair) { n > 9 ? { "big" } ?? { "small" } }
+fn result(r) {
+match r {
+Ok(Ok(x) as inner) => (x, inner)
+Ok(Err(NotFound(id))) => (id, 0)
+Ok(Err(_)) => (-1, 0)
+Err(e) => (0, 0)
+}
+}
+fn main() {
+let x = 1
+let shadow = match 5 { x => x }
+(classify((0, true)), classify((10, false)), classify((3, true)), shadow, x)
+}
+
+=== patterns-5d2e97d5
+fn main() {
+  match 1 {
+    1 => 0
+    "a" => 1
+    _ => 2
+  }
+}
+
+=== patterns-8e2b0aac
+fn step(s) { (s + 1, s) }
+
+=== patterns-9b9a2170
+error Oops
+fn f() { Err(match 1 { _ => Oops }) }
+fn main() { f() }
+
+=== patterns-9df679f3
+error First
+error Second
+fn first() { First }
+fn second() { Second }
+fn both() { (first()!, second()!) }
+fn scrutinee() { match first()! { _ => 1 } }
+fn in_arm(v) { match v { 0 => Second
+ n => n } }
+fn handled() { match both() { Err(First) => "first"
+ Err(_) => "other"
+ Ok(_) => "ok" } }
+fn main() { (both(), scrutinee(), in_arm(0), in_arm(3), handled()) }
+
+=== patterns-a7ef6191
+fn main() {
+  match Ok(1) {
+    Ok(_) => 0
+  }
+}
+
+=== patterns-af3b5ed7
+fn main() {
+  match 1 {
+    Nope(x) => x
+    _ => 0
+  }
+}
+
+=== patterns-b6c57642
+error E(a: Int)
+fn main() { match 1 { E(x, y) => x
+ _ => 0 } }
+
+=== patterns-c11bee97
+fn main() {
+  let f = fn(o) { match o { Some(_) => 1 } }
+  f
+}
+
+=== patterns-c4eac578
+fn main() {
+  match Ok(1) {
+    Ok(x) | Err(_) => 0
+  }
+}
+
+=== patterns-d2fc9a99
+fn main() { match Err(Late) { Err(Late) => 1
+ Ok(_) => 0 } }
+error Late
+
+=== patterns-e0abd9ea
+fn main() {
+  match (1, 2) {
+    (x, x) => x
+  }
+}
+
+=== patterns_typed-5ba8ddd0
+type Trail = | Start | Step((Int, Trail), Trail)
+fn walk(n: Int, acc: Trail) -> Trail {
+ match (n, acc) {
+ (0, a) => a
+ (m, a) as pair => walk(m - 1, Step(pair, a))
+ }
+}
+fn depth(t: Trail) -> Int { match t { Step((_, _), rest) => 1 + depth(rest)
+ Start => 0 } }
+fn main() { depth(walk(20000, Start)) }
+
+
+=== patterns_typed-62278110
+error NotFound(id: Int)
+fn classify(v) {
+match v {
+(0, _) => "zero"
+((n, true) | (n, false)) as pair => describe(n, pair)
+}
+}
+fn describe(n: Int, pair) { n > 9 ? { "big" } ?? { "small" } }
+fn result(r: Result<Int, NotFound>?) -> (Int, Result<Int, NotFound>) {
+match r {
+Some(Ok(x) as inner) => (x, inner)
+Some(Err(NotFound(id))) => (id, Ok(0))
+None => (0, Ok(0))
+}
+}
+fn main() {
+let x = 1
+let shadow = match 5 { x => x }
+(classify((0, true)), classify((10, false)), classify((3, true)), shadow, x)
+}
+
+
+=== patterns_typed-a50327bd
+fn f(a, b) { a ? { 1 } ?? b ? { 2 } }
+fn main() { (f(true, false), f(false, true), f(false, false)) }
+
+
+=== patterns_typed-f9bdb1f3
+error Oops
+fn f() -> Result<Never, Oops> { match 1 { _ => Oops } }
+fn main() { f() }
+
+
+=== program_reuse-9bf67362
+effect Ask =
+    | Get(n: Int) -> Int
+effect Acc =
+    | Put(n: Int) -> Int
+effect Host =
+    | Ping(n: Int) -> Int
+impl adding(a: Int) for Ask {
+    Get(n) => a + n
+}
+impl keeping(a: Int) for Acc {
+    mut total = a
+    Put(n) => {
+        total = total + n
+        total
+    }
+    return(v) => (v, total)
+}
+fn mk(a: Int) { fn(b: Int) { fn(c: Int) { a + b + c } } }
+fn pad(z: Int) -> Int { let f = fn { z }
+ 0 }
+fn read_closure_a() { let mid = mk(1)
+ let p = pad(500)
+ let inner = mid(2)
+ inner(3) }
+fn read_closure_b() { let p = pad(500)
+ let q = pad(600)
+ let mid = mk(1)
+ let inner = mid(2)
+ inner(3) }
+fn asks() -> Int requires Ask { let p = pad(500)
+ Ask.Get(1) }
+fn read_clause_a() -> Int { asks() given adding(10) }
+fn asks_late() -> Int requires Ask { Ask.Get(2) }
+fn read_clause_b() -> Int { let p = pad(700)
+ asks_late() given adding(20) }
+fn padm(z: Int, w: Int) -> Int { mut m = w
+ let f = fn { z + m }
+ 0 }
+fn puts() -> Int requires Acc { let p = padm(7, 70)
+ Acc.Put(1) + Acc.Put(2) }
+fn write_clause_a() { puts() given keeping(100) }
+fn puts_late() -> Int requires Acc { Acc.Put(5) }
+fn write_clause_b() { let p = padm(9, 90)
+ puts_late() given keeping(1) }
+fn write_lambda() -> Int {
+    let p = pad(3)
+    mut n = 0
+    let bump = fn(d: Int) { n = n + d }
+    bump(2)
+    bump(5)
+    n
+}
+fn host_mixed() -> Int requires Host {
+    let mid = mk(Host.Ping(1))
+    let p = pad(500)
+    let inner = mid(Host.Ping(10))
+    let (v, total) = Acc.Put(Host.Ping(20)) given keeping(Host.Ping(30))
+    inner(3) + v * 1000 + total
+}
+effect Counter =
+    | Next -> Int
+impl tail() for Counter {
+    mut seen = 0
+    Next, resume => {
+        seen = seen + 1
+        resume(seen)
+    }
+    return(v) => (seen, v)
+}
+impl branchy() for Counter {
+    mut n = 0
+    Next, resume => {
+        n = n + 1
+        n > 2 ? { resume(n) + 1000 } ?? { resume(n) }
+    }
+}
+fn deep(n: Int) -> Int requires Counter { n == 0 ? { 0 } ?? { Counter.Next + deep(n - 1) } }
+fn resume_branchy() { deep(5) given branchy() }
+fn resume_nested() { (deep(4) given branchy()) given tail() }
+fn gc_loop() -> Int {
+    mut t = 0
+    for i in 0..200 {
+        let p = pad(i)
+        let f = mk(i)
+        let g = f(1)
+        t = t + g(2)
+    }
+    t
+}
+fn gc_clause_loop() -> Int {
+    mut t = 0
+    for i in 0..100 {
+        let p = pad(i)
+        let (v, total) = Acc.Put(i) + Acc.Put(1) given keeping(i)
+        t = t + v * 7 + total
+    }
+    t
+}
+
+
+=== ranges-335047ce
+fn main() {
+            mut n = 0
+            mut last = 0
+            for i in 9223372036854775806..9223372036854775809 { n = n + 1
+ last = i }
+            (n, last)
+        }
+
+=== ranges-527af4f0
+fn main() { (1..3 == 1..3, 1..3 == 1..4, 1..0 == 2..0) }
+
+=== ranges-72e171d7
+
+fn sum(r) {
+    mut total = 0
+    for i in r { total = total + i }
+    total
+}
+fn digits(lo, hi) {
+    mut out = 0
+    for d in lo..hi { out = out * 10 + d }
+    out
+}
+fn skip_and_stop() {
+    mut out = 0
+    for i in 1..100 {
+        i % 2 == 0 ? { continue }
+        i > 7 ? { break }
+        out = out * 10 + i
+    }
+    out
+}
+
+
+=== ranges-7489089a
+fn main() { (1..3, -3..-1, 0 - 1..1 + 1, 5..1, [0..0]) }
+
+=== ranges-a755e248
+fn main() { 99999999999999999999..100000000000000000001 }
+
+=== ranges-b449cb32
+
+fn describe(n) {
+    match n {
+        -9..-1 => "negative digit"
+        0 => "zero"
+        1..9 => "digit"
+        (10..99 | 1000..1000) as k => "small"
+        _ => "other"
+    }
+}
+fn both(p) {
+    match p {
+        (0..9, true) => 0
+        (5..20, _) => 1
+        _ => 2
+    }
+}
+
+
+=== ranges-cde7e008
+
+fn main() {
+    mut trace = 0
+    let lo = fn {
+        trace = trace * 10 + 1
+        1
+    }
+    let hi = fn {
+        trace = trace * 10 + 2
+        3
+    }
+    let r = lo()..hi()
+    mut seen = 0
+    let end = fn {
+        seen = seen + 1
+        4
+    }
+    for i in 0..end() { () }
+    (r, trace, seen)
+}
+
+=== ranges-d50f3da7
+fn main(a, b) { a..b }
+
+=== ranges-e9d59585
+fn main() {
+            mut n = 0
+            for i in 0..1000000000000 { i == 200000 ? { break }
+ n = n + 1 }
+            n
+        }
+
+=== tasks-027d6168
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
+        })
+        bracket(fn { 0 }, fn(_) { Log.Ev("root released") }, fn(_) { Log.Ev("root") })
+        a.Join
+    })
+}
+
+
+=== tasks-1710df65
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn { 1 })
+        let b = Task.Fork(fn { 2 })
+        a.Join + b.Join
+    })
+}
+
+
+=== tasks-2581b8a4
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
+        })
+        let b = Task.Fork(fn { Ask.Get("b") })
+        (a.Join, b.Join)
+    })
+}
+
+
+=== tasks-2a268d07
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+effect Store =
+    | Put(x: Int) -> Unit
+    | All -> Int
+impl store() for Store {
+    mut items = 0
+    Put(x) => {
+        Log.Ev("put")
+        items = items * 10 + x
+    }
+    All => items
+}
+
+fn main() {
+    actor(store(), fn {
+        let r = Task.scope(fn {
+            let a = Task.Fork(fn { Store.Put(1) })
+            let b = Task.Fork(fn { Boom })
+            b.Join!
+        })
+        (r, Store.All)
+    })
+}
+
+
+=== tasks-39fba767
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+effect Store =
+    | Put(x: Int) -> Unit
+    | All -> Int
+impl store() for Store {
+    mut items = 0
+    Put(x) => {
+        Log.Ev("put")
+        items = items * 10 + x
+    }
+    All => items
+}
+
+fn main() {
+    actor(store(), fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn { Store.Put(1) })
+            let b = Task.Fork(fn { Store.Put(2) })
+            a.Join
+            b.Join
+            Store.All
+        })!
+    })
+}
+
+
+=== tasks-3d84e960
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    actor(counting_from(5), fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn { Counter.Next })
+            let b = Task.Fork(fn { Counter.Next })
+            a.Join + b.Join + Counter.Next
+        })!
+    })
+}
+
+
+=== tasks-65605756
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    Task.scope(fn(tasks) {
+        let late = actor(counting_from(0), fn {
+            tasks.Fork(fn { Counter.Next })
+        })
+        late.Join
+    })
+}
+
+
+=== tasks-691fc232
+{STORE}
+fn main() {{
+    actor(store(), fn {{
+        Task.scope(fn {{
+            let a = Task.Fork(fn {{ Store.Put(1) }})
+            let b = Task.Fork(fn {{ Store.Put(2) }})
+            a.Join
+            b.Join
+            Store.All
+        }})!
+    }})
+}}
+
+
+=== tasks-936201eb
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    Task.scope(fn {
+        let b = Task.Fork(fn { Log.Ev("b") })
+        let a = Task.Fork(fn { Boom })
+        (a.Join!, b.Join)
+    })!
+}
+
+
+=== tasks-b2157f2b
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+effect Ignored =
+    | Nothing -> Unit
+fn checked(n: Int) -> Result<Int, Boom> {
+    n < 0 ? { Boom }
+    n
+}
+impl strict(n: Int) for Ignored {
+    let limit = checked(n)!
+    Nothing => ()
+}
+fn main() {
+    actor(strict(-1), fn { Log.Ev("body") })
+}
+
+
+=== tasks-b9b5190b
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+fn main() { Task.Fork(fn { 1 }) }
+
+=== tasks-c444a728
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    Task.scope(fn {
+        let b = Task.Fork(fn {
+            bracket(fn { 0 }, fn(_) { Log.Ev("released") }, fn(_) { Log.Ev("b") })
+        })
+        let a = Task.Fork(fn { Log.Ev("a")
+            Boom })
+        (a.Join!, b.Join)
+    })
+}
+
+
+=== tasks-c86624cb
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    let next = actor(counting_from(100), fn {
+        Counter.Next
+        fn { Counter.Next }
+    })
+    next() given counting_from(5)
+}
+
+
+=== tasks-d7b507d4
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    Task.scope(fn {
+        Task.Fork(fn { Ask.Get("a") })
+        7
+    })
+}
+
+
+=== tasks-db813353
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn kid() {
+    Task.scope(fn { Task.Fork(fn { Ask.Get("y") }).Join })
+}
+fn run_kid() {
+    kid() given resuming()
+}
+
+
+=== tasks-e248a4c5
+{STORE}
+fn main() {{
+    actor(store(), fn {{
+        let r = Task.scope(fn {{
+            let a = Task.Fork(fn {{ Store.Put(1) }})
+            let b = Task.Fork(fn {{ Boom }})
+            b.Join!
+        }})
+        (r, Store.All)
+    }})
+}}
+
+
+=== tasks-e34a5c17
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+effect Ignored =
+    | Nothing -> Unit
+impl guarded() for Ignored {
+    Nothing => ()
+}
+fn main() {
+    boundary(fn(out) {
+        bracket(fn { 0 }, fn(_) { Log.Ev("released") }, fn(_) {
+            actor(guarded(), fn { out(7) })
+        })
+    })
+}
+
+
+=== tasks-e5d44ebe
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn deep(n: Int) -> Int { deep(n + 1) + 1 }
+fn main() {
+    bracket(fn { 0 }, fn(_) { Log.Ev("root released") }, fn(_) {
+        Task.scope(fn {
+            let b = Task.Fork(fn {
+                bracket(fn { 0 }, fn(_) { Log.Ev("b released") }, fn(_) { Log.Ev("b") })
+            })
+            let a = Task.Fork(fn { deep(0) })
+            (a.Join, b.Join)
+        })
+    })
+}
+
+
+=== tasks-ee424efd
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    {
+        Task.scope(fn {
+            let a = Task.Fork(fn { Counter.Next })
+            let b = Task.Fork(fn { Counter.Next })
+            (a.Join, b.Join)
+        })
+    } given counting_from(10)
+}
+
+
+=== tasks-fa46ee66
+
+effect Log =
+    | Ev(label: String) -> Unit
+effect Ask =
+    | Get(label: String) -> Int
+effect Counter =
+    | Next -> Int
+impl resuming() for Ask {
+    Get(_), resume => resume(1)
+}
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+error Boom
+
+fn main() {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Ask.Get("a") })
+        let b = Task.Fork(fn { Ask.Get("b") })
+        a.Join * 10 + b.Join
+    })
+}
+
+
+=== transfers-20927552
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Approval =
+    | Wait(n: Int) -> Bool
+effect Tick =
+    | Tick -> Int
+machine ticks() for Tick {
+    state = Int
+    initial 0
+    n, Tick => (n + 1, n)
+}
+fn early(n) {
+            {
+                { Counter.Next + n > 5 ? { return Counter.Next * 1000 }
+                  Counter.Next } given counting_from(n)
+            } given counting_from(50)
+         }
+         fn outer() { ((early(1), early(9)), Counter.Next) given counting_from(7) }
+         fn found() {
+            {
+                for x in [5, 6, 7] { Counter.Next == 2 ? { return x } }
+                0
+            } given counting_from(1)
+         }
+
+=== transfers-50b90d90
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Approval =
+    | Wait(n: Int) -> Bool
+effect Tick =
+    | Tick -> Int
+machine ticks() for Tick {
+    state = Int
+    initial 0
+    n, Tick => (n + 1, n)
+}
+impl first_even() for Counter {
+            Next, resume => {
+                mut found = 0
+                for x in [1, 3, 4, 6] { x % 2 == 0 ? { found = x
+ break } }
+                resume(found)
+            }
+         }
+         impl looping() for Counter {
+            Next => {
+                mut n = 0
+                loop { n = n + 1
+ n == 3 ? { break } }
+                n
+            }
+         }
+         fn main() { ((Counter.Next + Counter.Next) given first_even(), Counter.Next given looping()) }
+
+=== transfers-78aaf3aa
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Approval =
+    | Wait(n: Int) -> Bool
+effect Tick =
+    | Tick -> Int
+machine ticks() for Tick {
+    state = Int
+    initial 0
+    n, Tick => (n + 1, n)
+}
+fn approve() -> (Int, Int) {
+            {
+                mut approved = 0
+                for x in [1, 2, 3, 4] {
+                    Approval.Wait(Counter.Next) == false ? { break }
+                    approved = approved + x
+                }
+                (approved, Counter.Next)
+            } given counting_from(1)
+         }
+         fn first() -> Int {
+            boundary(fn(exit) {
+                { List.each([7, 8, 9], fn(x) { Approval.Wait(x) ? { exit(x) } })
+                  0 } given counting_from(0)
+            })
+         }
+
+=== transfers-b2f41e3f
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Approval =
+    | Wait(n: Int) -> Bool
+effect Tick =
+    | Tick -> Int
+machine ticks() for Tick {
+    state = Int
+    initial 0
+    n, Tick => (n + 1, n)
+}
+fn late() {
+            let saved = boundary(fn(exit) { exit })
+            saved(1)
+         }
+
+=== transfers-bc6197c5
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Approval =
+    | Wait(n: Int) -> Bool
+effect Tick =
+    | Tick -> Int
+machine ticks() for Tick {
+    state = Int
+    initial 0
+    n, Tick => (n + 1, n)
+}
+fn broken() {
+            {
+                mut seen = 0
+                for x in [1, 2, 3] {
+                    seen = { Counter.Next == 2 ? { break }
+                             Counter.Next } given counting_from(1)
+                }
+                (seen, Counter.Next)
+            } given counting_from(100)
+         }
+         fn continued() {
+            {
+                mut total = 0
+                for x in [1, 2, 3] {
+                    { x == 2 ? { continue }
+                      total = total + Counter.Next } given counting_from(10 * x)
+                }
+                (total, Counter.Next)
+            } given counting_from(100)
+         }
+         fn in_while() {
+            {
+                mut i = 0
+                while true {
+                    i = i + 1
+                    { Counter.Next > 1 ? { break } } given counting_from(i)
+                }
+                (i, Counter.Next)
+            } given counting_from(100)
+         }
+
+=== transfers-e94a09f8
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Approval =
+    | Wait(n: Int) -> Bool
+effect Tick =
+    | Tick -> Int
+machine ticks() for Tick {
+    state = Int
+    initial 0
+    n, Tick => (n + 1, n)
+}
+fn main() {
+            {
+                mut last = 0
+                loop {
+                    last = Tick.Tick
+                    last == 3 ? { break }
+                }
+                (last, Tick.Tick)
+            } given ticks()
+         }
+         fn returned() -> Int {
+            {
+                for x in [1, 2, 3, 4] { Tick.Tick == 2 ? { return x * 10 } }
+                0
+            } given ticks()
+         }
+
+=== transfers-ed659fbf
+
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+effect Approval =
+    | Wait(n: Int) -> Bool
+effect Tick =
+    | Tick -> Int
+machine ticks() for Tick {
+    state = Int
+    initial 0
+    n, Tick => (n + 1, n)
+}
+impl exiting(exit) for Counter {
+            Next, resume => exit(-1)
+         }
+         fn main() {
+            {
+                let inner = boundary(fn(exit) {
+                    let n = { Counter.Next + 1000 } given exiting(exit)
+                    n + 1
+                })
+                (inner, Counter.Next)
+            } given counting_from(5)
+         }
+         fn implicit() {
+            {
+                let inner = boundary(fn(exit) {
+                    { List.each([1, 2, 3], fn(x) { Counter.Next == 11 ? { exit(x) } })
+                      0 } given counting_from(10)
+                })
+                (inner, Counter.Next)
+            } given counting_from(5)
+         }
+
+=== value-2acc7512
+);
+}
+
+/// Push `items` and `close` so that they print in order, separated by `, `.
+fn push_items<'a>(stack: &mut Vec<Piece<'a>>, items: &'a [Value], close: &'static str) {
+    stack.push(Piece::Text(close));
+    for (i, item) in items.iter().enumerate().rev() {
+        stack.push(Piece::Value(item));
+        if i > 0 {
+            stack.push(Piece::Text(
+
+=== value-5f4e9b6f
+);
+            write_json_string(out, text);
+            out.push(')');
+        }
+    }
+}
+
+/// How a float prints and displays (provisional: audit decision P9): Rust's shortest
+/// round-trip form, always with a fraction or exponent (`3.0`, `0.1`, `1e100`).
+#[must_use]
+pub fn format_float(x: f64) -> String {
+    format!(
+
+=== value-75ca17e9
+`, `()`, `(1, 2)`, `Ok(3)`, `NotFound`,
+/// `<fn name>`, `<closure>`, `<partial>`, `<constructor Ok>`.
+#[must_use]
+pub fn format_value(value: &Value) -> String {
+    let mut out = String::new();
+    let mut stack = vec![Piece::Value(value)];
+    while let Some(piece) = stack.pop() {
+        let v = match piece {
+            Piece::Text(t) => {
+                out.push_str(t);
+                continue;
+            }
+            Piece::Label(t) => {
+                out.push_str(t);
+                out.push_str(
+
+=== value-a2aaf698
+));
+        }
+    }
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&format_value(self))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_like_the_reference() {
+        let v = Value::tuple(vec![
+            Value::int(1),
+            Value::str(
+
+=== value-e25abab1
+),
+            Value::Handler(h) => out.push_str(&crate::handlers::format_value(h)),
+        }
+    }
+    out
+}
+
+fn push_range(out: &mut String, r: &IntRange) {
+    out.push_str(&r.first.to_string());
+    out.push_str(
+
+=== value-ee3ce1c9
+');
+}
+
+enum Piece<'a> {
+    Value(&'a Value),
+    Text(&'static str),
+    Label(&'a str),
+}
+
+/// A declaration's name as its module wrote it: a module graph links the names of
+/// imported modules as `name@module` (crate `telos-modules`), and values print
+/// without the suffix.
+/// A name as written: without its module (`map@std/iterate`), and without the `#`
+/// of a prelude constructor no program can write (`#reversed` prints as the call
+/// that builds it, `reversed(1..8)`).
+fn source_name(name: &str) -> &str {
+    let name = name.strip_prefix('#').unwrap_or(name);
+    name.split_once('@').map_or(name, |(written, _)| written)
+}
+
+/// The reference's `formatValue`: `42`, `
+
+=== value-f1feb656
+)`.
+fn format_view(out: &mut String, view: &View) {
+    let stepped = |out: &mut String, range: &IntRange, step: &Int| {
+        out.push_str(
+
+=== value-f6a99d9e
+)
+}
+
+/// Push `items` and a closing `)` so that they print in order, separated by `, `.
+fn push_list<'a>(stack: &mut Vec<Piece<'a>>, items: &'a [Value]) {
+    push_items(stack, items, 
+
+=== wait-22f0efca
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        Log.Ev("timeout transform")
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+fn main() { Effect.perform(Effect<Wait>.Sleep(seconds(2))) }
+
+=== wait-2d9e225b
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        Log.Ev("timeout transform")
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() {
+    Task.scope(fn {
+        let w = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("a"))) })
+        let f = Task.Fork(fn {
+            Log.Ev("fail")
+            Boom
+        })
+        (f.Join!, w.Join)
+    })!
+}
+
+
+=== wait-463bfd93
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        Log.Ev("timeout transform")
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() {
+    let a = Effect<Wait>.Map(Effect<Wait>.Receive("a"), fn(s) { 1 })
+    let b = Effect<Wait>.Map(Effect<Wait>.Receive("b"), fn(s) { 2 })
+    let inner = Effect<Wait>.Map(Effect<Wait>.Choose([a, b]), fn(n) { n * 10 })
+    let late = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(u) { 0 })
+    Effect.perform(Effect<Wait>.Choose([inner, late]))
+}
+
+
+=== wait-85b9694b
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        Log.Ev("timeout transform")
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+impl local() for Wait {
+    Sleep(_) => ()
+    Receive(_) => "local"
+}
+fn main() {
+    Effect.perform(next(Effect<Wait>.Receive("a"))) given local()
+}
+
+
+=== wait-a4b01e50
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        Log.Ev("timeout transform")
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() {
+    Task.scope(fn {
+        let w = Task.Fork(fn { Effect.perform(Effect<Wait>.Choose([])) })
+        let f = Task.Fork(fn { Boom })
+        (f.Join!, w.Join)
+    })!
+}
+
+
+=== wait-d42f07f1
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        Log.Ev("timeout transform")
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("a"))) })
+        let b = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("b"))) })
+        (a.Join, b.Join)
+    })
+}
+
+
+=== wait-d592997c
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        Log.Ev("timeout transform")
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+fn main() { Effect.perform(next(Effect<Wait>.Receive("inbox"))) }
+
+=== wait_pure-54b3c01c
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+fn main() { Effect.perform(Effect<Wait>.Sleep(seconds(2))) }
+
+=== wait_pure-7420dd04
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+impl local() for Wait {
+    Sleep(_) => ()
+    Receive(_) => "local"
+}
+fn main() {
+    Effect.perform(next(Effect<Wait>.Receive("a"))) given local()
+}
+
+
+=== wait_pure-84e9e985
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+fn main() { Effect.perform(next(Effect<Wait>.Receive("inbox"))) }
+
+=== wait_pure-99bdc572
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("a"))) })
+        let b = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("b"))) })
+        (a.Join, b.Join)
+    })
+}
+
+
+=== wait_pure-a7fa27cf
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() {
+    let a = Effect<Wait>.Map(Effect<Wait>.Receive("a"), fn(s) { 1 })
+    let b = Effect<Wait>.Map(Effect<Wait>.Receive("b"), fn(s) { 2 })
+    let inner = Effect<Wait>.Map(Effect<Wait>.Choose([a, b]), fn(n) { n * 10 })
+    let late = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(u) { 0 })
+    Effect.perform(Effect<Wait>.Choose([inner, late]))
+}
+
+
+=== wait_pure-dd5b8260
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() {
+    Task.scope(fn {
+        let w = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("a"))) })
+        let f = Task.Fork(fn {
+            Log.Ev("fail")
+            Boom
+        })
+        (f.Join!, w.Join)
+    })!
+}
+
+
+=== wait_pure-f0ce5e7a
+
+effect Log =
+    | Ev(label: String) -> Unit
+error Boom
+type Next =
+    | Received(String)
+    | TimedOut
+fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
+    let message = Effect<Wait>.Map(incoming, Received)
+    let delay = Effect<Wait>.Sleep(seconds(5))
+    let timeout = Effect<Wait>.Map(delay, fn(unit) {
+        TimedOut
+    })
+    Effect<Wait>.Choose([message, timeout])
+}
+
+fn main() {
+    Task.scope(fn {
+        let w = Task.Fork(fn { Effect.perform(Effect<Wait>.Choose([])) })
+        let f = Task.Fork(fn { Boom })
+        (f.Join!, w.Join)
+    })!
+}
+

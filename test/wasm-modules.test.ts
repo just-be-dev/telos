@@ -706,6 +706,7 @@ describe("the bundled standard library", () => {
       "std/pair",
       "std/property",
       "std/protocol",
+      "std/remote",
       "std/result",
       "std/string",
       "std/test",

@@ -57,3 +57,7 @@ jobs:
           python3 -I tools/test_repl.py
           python3 -I tools/test_watch.py
           python3 -I tools/check_standalone.py
+      - name: Recorded outputs, without Rust
+        run: |
+          blood build telos.golden.main --dev -o out/golden
+          python3 -I tools/golden.py --jobs 4

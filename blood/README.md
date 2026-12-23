@@ -50,6 +50,7 @@ What the table does not list is not ported yet.
                                                      # repl, watch   python3 -I tools/test_repl.py; python3 -I tools/test_watch.py
     blood build telos.standalone.main -o out/telos-standalone
                                                      # one file      python3 -I tools/check_standalone.py
+    blood build telos.golden.main --dev -o out/golden # everything   python3 -I tools/golden.py      (needs no Rust; golden/COVERAGE.md)
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
                                                      # integers      python3 tools/fuzz_integers.py --limits
@@ -90,7 +91,7 @@ Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77
   of them from artifacts and 482 with answers on standard input, 561 command lines, files and streams, 379 runs of the Rust tests'
   scenarios and of cleanup, 8,003 literals and 4,168 artifacts, most of them damaged: no difference but those of `differences/cli.md`.
   It starts in 1.0 ms (Rust 1.5) and is 5.1 MB (Rust 8.1 stripped).
-- `blood test`: 663 of 663.
+- `blood test`: 682 of 682.
 
 Earlier, 22 December 2026, at `58c2e1f`:
 
