@@ -1485,6 +1485,66 @@ bindings 52b65120650e d22d63891b28 4f1f56b29274
 < {"err":{"error":{"fields":[{"string":"unknown operation "}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation \"))
 > {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Visits"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
+=== examples/std/schedule.telos
+parse 9e5a07a64d86
+check: verified
+  instant: instant() for Wait
+  main: fn() -> List<Result<Int, Busy | schedule.TimedOut>>
+  price: fn(String) -> Result<Int, Busy | schedule.TimedOut>
+  prices: fn(List<String>) -> List<Result<Int, Busy | schedule.TimedOut>>
+  street: street() for Shops
+  and 35 imported 5647e65981a4
+signatures 50f5b9d430a9
+format same
+artifact v4 17973 04d1d2323de7
+contract fa9cb47deb56
+bindings bd73b39754d1 436e750058d5 92f27bca7d93
+> {"call":"main","args":[]}
+< {"list":[{"ok":{"int":"4"}},{"ok":{"int":"3"}},{"err":{"error":{"fields":[{"string":"florist"}],"name":"Busy"}}},{"ok":{"int":"6"}}]} [Ok(4), Ok(3), Err(Busy(\"florist\")), Ok(6)]
+> {"call":"price","args":[{"string":"ab"}],"grant":["Shops","Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Shops","op":"Price"}}
+> {"resume":{"err":{"error":{"name":"Busy","fields":[{"string":""}]}}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Shops","op":"Price"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"ok":{"int":"12"}} Ok(12)
+> {"call":"price","args":[{"string":"ab"}],"grant":["Shops","Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Shops","op":"Price"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"price","args":[{"string":""}],"grant":["Shops","Wait"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Shops","op":"Price"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"price","args":[{"string":"a é\n"}],"grant":["Shops","Wait"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Shops","op":"Price"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"ok":{"int":"12"}} Ok(12)
+> {"call":"prices","args":[{"list":[{"string":"ab"},{"string":""}]}],"grant":["Shops","Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Shops","op":"Price"}}
+> {"resume":{"err":{"error":{"name":"Busy","fields":[{"string":""}]}}}}
+< {"suspended":{"args":[{"string":""}],"effect":"Shops","op":"Price"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Shops","op":"Price"}}
+> {"resume":{"err":{"error":{"name":"Busy","fields":[{"string":""}]}}}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Wait","op":"Sleep"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Shops","op":"Price"}}
+> {"call":"prices","args":[{"list":[{"string":"ab"},{"string":""}]}],"grant":["Shops","Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Shops","op":"Price"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"prices","args":[{"list":[{"string":""},{"string":"a é\n"}]}],"grant":["Shops","Wait"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Shops","op":"Price"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Shops","op":"Price"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"list":[{"ok":{"int":"1"}},{"ok":{"int":"12"}}]} [Ok(1), Ok(12)]
+> {"call":"prices","args":[{"list":[]}],"grant":["Shops","Wait"]}
+< {"list":[]} []
 === examples/std/testing.telos
 parse ec4a5d73792c
 check: verified

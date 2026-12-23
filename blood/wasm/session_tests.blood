@@ -469,7 +469,7 @@ test "std lists the bundled library" {
     let s = wasm.Session.new()
     let got = answer(mut s, "std", "{}")
     assert got.starts_with("{\"ok\":{\"version\":\"0.4.0\",\"modules\":[{\"path\":\"std/cache\",\"origin\":\"std/cache.telos\",\"source\":\"")
-    for name in split("cache codec display equal int iterate json list module option pair property protocol remote result string test", " ") { expect(std.text.contains(got, "\"path\":\"std/$name\""), "std {}", got, name) }
+    for name in split("cache codec display equal int iterate json list module option pair property protocol remote result schedule string task test", " ") { expect(std.text.contains(got, "\"path\":\"std/$name\""), "std {}", got, name) }
     play(mut s, "> stats {}\n= {\"ok\":{\"programs\":0,\"executions\":0,\"graphs\":0}}")
 }
 

@@ -21,7 +21,9 @@ pub fn std_paths() -> Vec<str> {
         "std/protocol"
         "std/remote"
         "std/result"
+        "std/schedule"
         "std/string"
+        "std/task"
         "std/test"
     ]
 }
@@ -45,7 +47,9 @@ pub fn std_source(path: str) -> Option<str> {
         "std/protocol" => .Some(STD_PROTOCOL.clone())
         "std/remote" => .Some(STD_REMOTE.clone())
         "std/result" => .Some(STD_RESULT.clone())
+        "std/schedule" => .Some(STD_SCHEDULE.clone())
         "std/string" => .Some(STD_STRING.clone())
+        "std/task" => .Some(STD_TASK.clone())
         "std/test" => .Some(STD_TEST.clone())
         _ => .None
     }
@@ -3213,6 +3217,100 @@ pub fn traverse(items, f) {
 }
 "#
 
+const STD_SCHEDULE: str = r#"// When to try again, how long to wait before that, and when to give up. All waiting is done
+// with the prelude's `Wait`, so the host's clock decides, and a host that keeps a journal
+// makes each wait a durable timer.
+
+// The number of the attempt that just ended, from 1, to the seconds to wait before the next
+// one, or `None` to stop.
+pub type Schedule = fn(Int) -> Int?
+
+pub error TimedOut(seconds: Int)
+
+// The same wait every time.
+pub fn spaced(wait: Int) -> Schedule {
+    fn(attempt: Int) -> Int? {
+        wait
+    }
+}
+
+// `first`, then twice as long each time.
+pub fn exponential(first: Int) -> Schedule {
+    fn(attempt: Int) -> Int? {
+        mut wait = first
+        for _ in 2..attempt {
+            wait = wait * 2
+        }
+        wait
+    }
+}
+
+// No wait longer than `most`.
+pub fn capped(schedule: Schedule, most: Int) -> Schedule {
+    fn(attempt: Int) -> Int? {
+        let wait = schedule(attempt)?
+        wait > most ? most ?? wait
+    }
+}
+
+// At most `attempts` attempts, the first one included.
+pub fn up_to(schedule: Schedule, attempts: Int) -> Schedule {
+    fn(attempt: Int) -> Int? {
+        attempt < attempts ? schedule(attempt) ?? None
+    }
+}
+
+// Calls `body` until it gives an `Ok` or the schedule stops, and gives its last answer.
+// retry: fn(Schedule, fn() -> Result<A, E> requires R) -> Result<A, E> requires { Wait, R }
+pub fn retry(schedule: Schedule, body) {
+    mut attempt = 1
+    loop {
+        match body() {
+            Ok(value) => return Ok(value)
+            Err(e) => match schedule(attempt) {
+                None => return Err(e)
+                Some(wait) => Wait.Sleep(seconds(wait))
+            }
+        }
+        attempt += 1
+    }
+}
+
+// Calls `body` until the schedule stops, whatever it answers, and gives its last answer.
+// repeat: fn(Schedule, fn() -> A requires R) -> A requires { Wait, R }
+pub fn repeat(schedule: Schedule, body) {
+    mut attempt = 1
+    loop {
+        let answer = body()
+        match schedule(attempt) {
+            None => return answer
+            Some(wait) => Wait.Sleep(seconds(wait))
+        }
+        attempt += 1
+    }
+}
+
+// The answer of `body`, or `TimedOut` when it takes longer than `limit` seconds. `body` runs in
+// a task of its own, which is cancelled then, and what it holds is released first.
+// timeout: fn(Int, fn() -> A requires R) -> Result<A, TimedOut> requires { Wait, R }
+pub fn timeout(limit: Int, body) {
+    boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            // In a tuple, because a task that answers with an `Err` has failed.
+            let work = tasks.Fork(fn {
+                (body(), ())
+            })
+            tasks.Fork(fn {
+                Wait.Sleep(seconds(limit))
+                TimedOut(limit)
+            })
+            let (answer, _) = work.Join
+            exit(Ok(answer))
+        })
+    })
+}
+"#
+
 const STD_STRING: str = r#"// std/string: combining strings.
 //
 // Interpolation already concatenates: `"{a}{b}"`. These helpers preserve text
@@ -3249,6 +3347,63 @@ pub fn concat(parts: List<String>) -> String {
 // `count` copies of `s`. A negative count is the same defect as for `list.filled`.
 pub fn repeat(s: String, count: Int) -> String {
     concat(list.filled(count, s))
+}
+"#
+
+const STD_TASK: str = r#"// Work on many items at once, but not on all of them.
+import std/int
+import std/list
+
+// The items that wait and the answers that are there. The workers of `map` share one.
+effect Work<A, B> =
+    | Take -> (Int, A)?
+    | Done(at: Int, answer: B) -> ()
+    | Answers -> List<(Int, B)>
+
+impl work<A, B>(items: List<A>) for Work<A, B> {
+    mut taken = 0
+    mut answers: List<(Int, B)> = []
+    Take => {
+        taken += 1
+        match list.get(items, taken - 1) {
+            Some(item) => Some((taken, item))
+            None => None
+        }
+    }
+    Done(at, answer) => {
+        answers = list.append(answers, (at, answer))
+    }
+    Answers => answers
+}
+
+fn earlier<B>(a: (Int, B), b: (Int, B)) -> Bool {
+    let (x, _) = a
+    let (y, _) = b
+    x < y
+}
+
+// `transform` of each item, in the order of `items`. At most `limit` calls run at once, and at
+// least one. Each of that many tasks takes the next item when it is done with one.
+pub fn map<A, B, R>(items: List<A>, limit: Int, transform: fn(A) -> B requires R) -> List<B> requires R {
+    actor(work(items), fn {
+        Task.scope(fn(tasks) {
+            for _ in 1..int.clamp(limit, 1, list.length(items)) {
+                tasks.Fork(fn {
+                    loop {
+                        match Work<A, B>.Take {
+                            Some((at, item)) => Work<A, B>.Done(at, transform(item))
+                            None => break
+                        }
+                    }
+                })
+            }
+            ()
+        })!
+        list.map(list.sort_by(Work<A, B>.Answers, earlier), fn(pair: (Int, B)) {
+            let (_, answer) = pair
+            answer
+        })
+    })
 }
 "#
 

@@ -322,6 +322,77 @@ fn both() -> (String, String) requires Users {
 
 See [the example](../examples/std/cache.telos).
 
+### `std/schedule`
+
+When to try again, and when to give up. A `Schedule` is a function from the number of the attempt that just ended to the
+seconds to wait before the next one, or `None` to stop.
+
+```telos
+import std/schedule.{TimedOut, capped, exponential, retry, timeout, up_to}
+
+error Busy
+
+effect Weather = Today(city: String) -> Result<String, Busy>
+
+fn today(city: String) -> Result<String, Busy | TimedOut> requires { Weather, Wait } {
+    retry(exponential(1) |> capped(30) |> up_to(5)) {
+        (timeout(10) {
+            Weather.Today(city)
+        })!
+    }
+}
+```
+
+`today` gives each attempt ten seconds, waits 1, 2, 4 and 8 seconds in between, and answers with the last error after the fifth.
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `Schedule` | `fn(Int) -> Int?` | write your own as a closure |
+| `spaced(wait)` | `fn(Int) -> Schedule` | the same wait every time |
+| `exponential(first)` | `fn(Int) -> Schedule` | twice as long each time |
+| `capped(schedule, most)` | `fn(Schedule, Int) -> Schedule` | no wait longer than `most` |
+| `up_to(schedule, attempts)` | `fn(Schedule, Int) -> Schedule` | counts the first attempt too |
+| `retry(schedule, body)` | `fn(Schedule, fn() -> Result<A, E> requires R) -> Result<A, E> requires { Wait, R }` | the first `Ok`, or the last `Err` |
+| `repeat(schedule, body)` | `fn(Schedule, fn() -> A requires R) -> A requires { Wait, R }` | goes on whatever `body` answers |
+| `timeout(limit, body)` | `fn(Int, fn() -> A requires R) -> Result<A, TimedOut> requires { Wait, R }` | cancels `body` after `limit` seconds and releases what it holds first |
+
+- **Only retry what is safe to do twice.** An attempt that failed or ran out of time may still have done its work, and a host sees
+  every attempt as a new operation with an ID of its own. Reading is safe. For a charge or a mail, pass a key of your own,
+  such as `Payments.Charge(order, cents)`, so the other side can tell that it has seen this one.
+- **To retry only some errors,** match inside `body` and answer the others as data, for example `Ok(Err(e))`.
+- **`body`'s own error stays apart from `TimedOut`.** `timeout(10) { Weather.Today(city) }` is a
+  `Result<Result<String, Busy>, TimedOut>`. The `!` above joins the two, so `retry` sees both.
+- **All waiting is `Wait.Sleep`,** so the host's clock decides, and under a journal each wait survives a restart.
+- **Tests.** An implementation of `Wait` that answers `Sleep` at once lets a retry finish immediately. It also makes a deadline
+  pass immediately when `body` has to wait for anything, even for an actor.
+- **`body` runs in a task of its own** under `timeout`, so it can't use an implementation with state unless that sits
+  behind an `actor`.
+
+### `std/task`
+
+`task.map(items, limit, transform)` works on many items with at most `limit` calls at once. The answers come in the order
+of `items`.
+
+```telos
+import std/task
+
+effect Pages = Load(url: String) -> String
+
+fn load(urls: List<String>) -> List<String> requires Pages {
+    task.map(urls, 4) fn(url) {
+        Pages.Load(url)
+    }
+}
+```
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `map(items, limit, transform)` | `fn(List<A>, Int, fn(A) -> B requires R) -> List<B> requires R` | a `limit` under 1 counts as 1 |
+
+An `Err` is an answer like any other, so the rest still run: `task.map(urls, 4, fetch)` gives a `List<Result<..>>`, and
+`result.traverse` or a `match` decides what to do with the failures. `transform` runs in tasks, so an implementation with state
+has to sit behind an `actor`. See [the example](../examples/std/schedule.telos).
+
 ### `std/option`
 
 Return a plain value for presence and `None` for absence. Use `x?` to return early
@@ -917,7 +988,9 @@ handles them; `telos:app` grants none.
   modules (`list.map(pairs, pair.swap)`).
 - Standard modules can import one another without cycles. For example,
   `std/protocol` uses `std/codec`, `std/json` and `std/list`; `std/remote` uses
-  `std/codec` and `std/json`, and `std/cache` uses `std/remote`.
+  `std/codec` and `std/json`;
+  `std/cache` uses `std/remote`;
+  `std/task` uses `std/int` and `std/list`.
 - An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
   the module is imported.
 - Private helpers such as `list.smaller` are unreachable from importers

@@ -1,0 +1,102 @@
+/// std/schedule's `timeout` and std/task's `map` under a host that decides what is answered first.
+namespace embed
+
+fn linked(text: str) -> Program fails { LoadError } {
+    let texts: Map<str, str> = Map.new()
+    texts.insert("main", text.clone())
+    let l = provide { modules.Host.Memory(move texts) } { try modules.load_graph("main") }
+    let .Ok(graph) = move l else { fail LoadError.Artifact("not linked") }
+    let v = check.verify(graph.program)
+    if v.report.status != check.Status.Verified { fail LoadError.Artifact("not verified") }
+    Program.from_checked(check.compile(v.elaborated(), v.report))?
+}
+
+const QUOTE: str = """
+import std/schedule.{TimedOut, timeout}
+
+error Closed
+
+effect Carrier =
+    | Rate(route: String) -> Result<Int, Closed>
+    | Hold -> ()
+    | Release -> ()
+
+fn main() -> Result<Int, Closed | TimedOut> requires { Carrier, Wait } {
+    (timeout(300) {
+        bracket(fn { Carrier.Hold }, fn(held) { Carrier.Release }, fn(held) {
+            let there = Carrier.Rate("out")!
+            there + Carrier.Rate("back")!
+        })
+    })!
+}
+"""
+
+fn quoting() -> Execution fails { LoadError, CallError } { linked(QUOTE)?.start("main", [], ["Carrier", "Wait"], no_limits())? }
+
+test "work that ends in time withdraws its deadline" {
+    let x = quoting()?
+    assert next(mut x) == "suspended 0.0 Carrier.Hold @0"
+    assert waiting(x) == "0.0 Carrier.Hold() @0; 0.1 Wait.Sleep(300) @1"
+    assert answered(mut x, 0, .Unit) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 2, HostValue.ok(HostValue.int(40))) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 3, HostValue.ok(HostValue.int(2))) == "ok"
+    let _ = next(mut x)
+    assert waiting(x) == "0.1 Wait.Sleep(300) @1; 0.0 Carrier.Release() @4"
+    assert answered(mut x, 4, .Unit) == "ok"
+    assert next(mut x) == "done Ok(42)"
+    assert listed(x.take_withdrawn()) == "0.1 Wait.Sleep(300) @1"
+}
+
+test "a deadline that passes withdraws the request and releases what the work holds" {
+    let x = quoting()?
+    let _ = next(mut x)
+    assert answered(mut x, 0, .Unit) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 1, .Unit) == "ok"
+    assert next(mut x) == "suspended 0.0 Carrier.Release @3"
+    assert listed(x.take_withdrawn()) == "0.0 Carrier.Rate(\"out\") @2"
+    assert answered(mut x, 3, .Unit) == "ok"
+    assert next(mut x) == "done Err(TimedOut(300))"
+}
+
+test "an error of the work is not a deadline" {
+    let x = quoting()?
+    let _ = next(mut x)
+    assert answered(mut x, 0, .Unit) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 2, HostValue.err(HostValue.error("Closed", []))) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 3, .Unit) == "ok"
+    assert next(mut x) == "done Err(Closed)"
+}
+
+const FETCH: str = """
+import std/task
+
+effect Api = Get(id: Int) -> String
+
+fn main() requires Api {
+    task.map([1, 2, 3, 4], 2) fn(id) {
+        Api.Get(id)
+    }
+}
+"""
+
+test "a map keeps to its limit and gives the answers in order" {
+    let x = linked(FETCH)?.start("main", [], ["Api"], no_limits())?
+    let _ = next(mut x)
+    assert waiting(x) == "0.1 Api.Get(1) @0; 0.2 Api.Get(2) @1"
+    assert answered(mut x, 1, HostValue.string("two")) == "ok"
+    let _ = next(mut x)
+    // The second task goes on with the third item while the first one waits.
+    assert waiting(x) == "0.1 Api.Get(1) @0; 0.2 Api.Get(3) @2"
+    assert answered(mut x, 2, HostValue.string("three")) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 3, HostValue.string("four")) == "ok"
+    let _ = next(mut x)
+    assert waiting(x) == "0.1 Api.Get(1) @0"
+    assert answered(mut x, 0, HostValue.string("one")) == "ok"
+    assert next(mut x) == "done [\"one\", \"two\", \"three\", \"four\"]"
+}

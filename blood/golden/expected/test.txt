@@ -2711,6 +2711,57 @@ bindings f819276e3772 541f56b49e08 44fb38867d22
 < {"ok":{"int":"1"}} Ok(1)
 > {"call":"total","args":[{"list":[]}]}
 < {"ok":{"int":"0"}} Ok(0)
+=== test/std/schedule.telos
+parse 66455cd23584
+check: verified
+  always_busy: always_busy() for Api
+  busy_for: busy_for(Int) for Api
+  instant: instant() for Wait
+  noted: noted() for Wait
+  page: fn() -> Result<String, Busy | schedule.TimedOut>
+  test_limits: fn() -> (List<Int?>, List<Int?>)
+  test_repeat: fn() -> (Result<String, Busy>, List<Int>)
+  test_retry: fn() -> (Result<String, Busy>, List<Int>)
+  test_retry_first_time: fn() -> (Result<String, Busy>, List<Int>)
+  test_retry_gives_up: fn() -> (Result<String, Busy>, List<Int>)
+  test_retry_with_deadline: fn() -> Result<String, Busy | schedule.TimedOut>
+  test_timeout_in_time: fn() -> (Result<Int, schedule.TimedOut>, Result<Result<'a, Busy>, schedule.TimedOut>)
+  test_waits: fn() -> (List<Int?>, List<Int?>)
+  waits: fn(fn(Int) -> Int?) -> List<Int?>
+  and 20 imported d774cd0cd803
+signatures 242afcae2d98
+format same
+artifact v4 15882 b19fdccbd50a
+contract 01c4dd339d11
+bindings 82826c9b83fb 91ec2949b510 81476cd68896
+> {"call":"page","args":[],"grant":["Api","Wait"]}
+< {"suspended":{"args":[{"string":"/user"}],"effect":"Api","op":"Get"}}
+> {"resume":{"err":{"error":{"name":"Busy","fields":[{"int":"0"}]}}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"/user"}],"effect":"Api","op":"Get"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"ok":{"string":"ab"}} Ok(\"ab\")
+> {"call":"page","args":[],"grant":["Api","Wait"]}
+< {"suspended":{"args":[{"string":"/user"}],"effect":"Api","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"test_limits","args":[]}
+< {"tuple":[{"list":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"variant":{"family":"Option",... 866 characters 905fcefe42ae
+> {"call":"test_repeat","args":[]}
+< {"tuple":[{"ok":{"string":"/tick after 4"}},{"list":[{"int":"60"},{"int":"60"},{"int":"60"}]}]} (Ok(\"/tick after 4\"), [60, 60, 60])
+> {"call":"test_retry","args":[]}
+< {"tuple":[{"ok":{"string":"/user after 4"}},{"list":[{"int":"1"},{"int":"2"},{"int":"4"}]}]} (Ok(\"/user after 4\"), [1, 2, 4])
+> {"call":"test_retry_first_time","args":[]}
+< {"tuple":[{"ok":{"string":"/user after 1"}},{"list":[]}]} (Ok(\"/user after 1\"), [])
+> {"call":"test_retry_gives_up","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"3"}],"name":"Busy"}}},{"list":[{"int":"10"},{"int":"10"}]}]} (Err(Busy(3)), [10, 10])
+> {"call":"test_retry_with_deadline","args":[]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Busy"}}} Err(Busy(0))
+> {"call":"test_timeout_in_time","args":[]}
+< {"tuple":[{"ok":{"int":"7"}},{"ok":{"err":{"error":{"fields":[{"int":"1"}],"name":"Busy"}}}}]} (Ok(7), Ok(Err(Busy(1))))
+> {"call":"test_waits","args":[]}
+< {"tuple":[{"list":[{"variant":{"family":"Option","fields":[{"int":"10"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"10"}],"tag":"Some"}},{"variant":{"family":"Option... 980 characters 45834922152c
 === test/std/string.telos
 parse 6b08bcb17719
 check: verified
@@ -2738,6 +2789,25 @@ bindings 59d6a31b6e4d 34ab004a5f84 945645463f4e
 < {"tuple":[{"string":"ababab"},{"string":""},{"string":""},{"string":"🙂🙂"}]} (\"ababab\", \"\", \"\", \"🙂🙂\")
 > {"call":"test_repeat_negative","args":[]}
 < {"failed":{"code":"negative-count","kind":"runtime","message":"List.filled needs a count of at least 0, got -1","span":[2582,2583]}}
+=== test/std/task.telos
+parse 15e135d632f2
+check: verified
+  halves: halves() for Half
+  test_edges: fn() -> (List<Int>, List<Int>)
+  test_failures: fn() -> List<Result<Int, Odd>>
+  test_order: fn() -> (List<Int>, List<Int>, List<Int>)
+  and 28 imported 88622d5bb12f
+signatures 17129df06ebb
+format same
+artifact v4 14724 79e7bcc940ff
+contract 9f5e29550b43
+bindings 23d4ce24c8a2 306422fd6bf2 1b906d176fbf
+> {"call":"test_edges","args":[]}
+< {"tuple":[{"list":[]},{"list":[{"int":"1"}]}]} ([], [1])
+> {"call":"test_failures","args":[]}
+< {"list":[{"ok":{"int":"1"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"ok":{"int":"2"}}]} [Ok(1), Err(Odd(3)), Ok(2)]
+> {"call":"test_order","args":[]}
+< {"tuple":[{"list":[{"int":"30"},{"int":"10"},{"int":"20"}]},{"list":[{"int":"30"},{"int":"10"},{"int":"20"}]},{"list":[{"int":"30"},{"int":"10"},{"int":"20"}]}]} ([30, 10, 20], [30, 10, 20], [30, 10, 20])
 === test/std/test.telos
 parse 75b60d7a869b
 check: verified
@@ -3221,6 +3291,15 @@ check: rejected
   list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
 signatures 2515ed41a6cb
 format same
+=== test/std/reject/task-shared-state.telos
+parse 80eb1ad87ebc
+check: rejected
+:18:21: error[capture]: counting keeps `mut` state, but tasks forked inside this `given` perform Next and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
+  counting: counting() for Next
+  main: fn() -> List<Int>
+  and 28 imported 88622d5bb12f
+signatures 831ebf2edf52
+format same
 === test/std/reject/unhandled-map.telos
 parse dc683117f1c9
 check: rejected
@@ -3244,7 +3323,7 @@ format same
 === test/std/reject/unknown-module.telos
 parse e5066b56d561
 check: rejected
-:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 358 characters 6a5bc3891700
+:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 382 characters ab093cb679b6
 format same
 === test/std/reject/view-capture.telos
 parse 19514de4d2bd
