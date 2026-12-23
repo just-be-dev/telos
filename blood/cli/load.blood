@@ -71,6 +71,9 @@ pub fn read_stdin() -> str needs { std.sys.Stdio } fails { Unread } {
     }
 }
 
+/// The contents of the entry `file`, or of standard input.
+pub fn read(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Unread } { if file == STDIN { read_stdin()? } else { read_file(file)? } }
+
 /// Read the entry `file` (or standard input), load its graph and link it.
 pub fn load(file: str) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unread } {
     let files = watch.Files.new()
@@ -79,7 +82,7 @@ pub fn load(file: str) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unre
 
 /// `load`, adding to `files` what it read, and what it looked for and could not read.
 pub fn load_noting(file: str, mut files: watch.Files) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unread } {
-    let read = if file == STDIN { try read_stdin() } else { try read_file(file) }
+    let read = try read(file)
     if file != STDIN { if read is .Ok(t) { files.add_text(file, t) } else { files.add(file, watch.content_of(file)) } }
     load_text(file, (move read)?, mut files)?
 }
@@ -88,9 +91,7 @@ pub fn load_noting(file: str, mut files: watch.Files) -> Graph needs { std.sys.F
 pub fn load_text(file: str, move text: str, mut files: watch.Files) -> Graph needs { std.sys.Fs } fails { Unread } {
     let made = try core.Source.new("", text.clone())
     if made is .Err(e) { fail Unread { reason: "source is ${e.len} bytes; the limit is ${std.u32.MAX} bytes" } }
-    let root = parent(file)
-    let id = if file == STDIN { "main" } else { stem(file) }
-    let host = FileHost { root: move root, id: move id, name: display_name(file), text: move text }
+    let host = FileHost.of(file, text)
     let paths = host.clone()
     let linked = provide { modules.Host.Files(move host) } { try load_graph(file, paths, mut files) }
     match move linked {
@@ -162,6 +163,9 @@ pub struct FileHost {
     name: str
     text: str
 }
+
+/// The host of the entry `file` (or of standard input), whose contents are `text`.
+pub fn FileHost.of(file: str, text: str) -> FileHost { FileHost { root: parent(file), id: if file == STDIN { "main" } else { stem(file) }, name: display_name(file), text: text.clone() } }
 
 fn FileHost.path(h: FileHost, id: str) -> str { if h.root.ends_with("/") { "${h.root}$id.telos" } else { "${h.root}/$id.telos" } }
 

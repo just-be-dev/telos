@@ -38,7 +38,7 @@ fn watch_run(o: Options) needs { Answers, std.sys.Fs, std.sys.Stdio, std.sys.Env
     while true { w.turn()? }
 }
 
-fn watching(o: Options) -> Watching needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+fn watching(o: Options) -> Watching needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let w = Watching { options: o.clone(), files: watch.Files.new(), job: .None, next: .None, asked: .None, unwinding: false, input: Input.new(), looked: 0 }
     w.build()?
     telos.watch.say_watching(w.files.len())
@@ -46,9 +46,9 @@ fn watching(o: Options) -> Watching needs { std.sys.Fs, std.sys.Stdio, std.sys.E
 }
 
 /// Start the program as it is now, to run next, or say why it cannot run.
-fn Watching.build(mut w: Watching) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+fn Watching.build(mut w: Watching) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let files = watch.Files.new()
-    let begun = try begin(w.options, mut files)
+    let begun = try begin(w.options, .None, mut files)
     w.files = move files
     match move begun {
         .Ok(j) => w.next = .Some(move j)

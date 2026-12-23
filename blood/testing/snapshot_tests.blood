@@ -67,7 +67,7 @@ pub fn tests() -> List<Suite> {
 }
 """
 
-fn page(update: bool) -> (str, u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { NotRun } {
+fn page(update: bool) -> (str, u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { NotRun } {
     let snapshots = Snapshots.of("app/a.telos", update)
     let text = report("app/a.telos", run_suites("app/a.telos", PAGE, "is saved", mut snapshots)?)
     (text, snapshots.written)
@@ -76,7 +76,7 @@ fn page(update: bool) -> (str, u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.E
 const SAVED: str = "app/snapshots/a/a page.txt"
 
 test "a snapshot is written only on request, and a failure shows the changed lines" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
         let first = page(false)?
         assert first.0.ends_with("    check 1: no saved snapshot `a page`: `telos test --update` writes $SAVED\n") && first.1 == 0
         assert (try std.sys.Fs.stat(SAVED)).is_err()
@@ -98,7 +98,7 @@ test "a snapshot is written only on request, and a failure shows the changed lin
 }
 
 test "a name is a file name of its own" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
         let text = report("app/a.telos", run_suites("app/a.telos", PAGE, "", mut Snapshots.of("app/a.telos", true))?)
         assert text.contains("check 1: the snapshot `A page` is compared twice in this file")
         assert text.contains("check 2: the snapshot name `../a page` is not a file name")

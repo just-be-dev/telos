@@ -1,4 +1,4 @@
-/// `telos test [-k TEXT] [--update] [PATH...]`: find the test files below each PATH (the working directory by default) and run
+/// `telos test [-k TEXT] [--update] [--no-cache] [PATH...]`: find the test files below each PATH (the working directory by default) and run
 /// them (testing/). With `--update`, a file's `// expect-error` comments are rewritten to the errors it gives, and
 /// the snapshots it compares with are saved. Each file is loaded as `telos check FILE` loads it, so its imports are relative to its own directory.
 ///
@@ -11,6 +11,7 @@ struct Options {
     /// Part of `SUITE > CASE`.
     wanted: str
     update: bool
+    no_cache: bool = false
     paths: Vec<str>
 }
 
@@ -27,7 +28,7 @@ fn options(args: Vec<str>) -> Options fails { BadUsage } {
             if i >= args.len() || args[i].is_empty() { fail BadUsage { message: "-k needs a TEXT" } }
             o.wanted = args[i].clone()
             i += 1
-        } else if flags && a == "--update" { o.update = true } else if flags && a.starts_with("-") { fail BadUsage { message: if a == telos.load.STDIN { "test does not read standard input" } else { "unknown flag `$a` for test" } } } else { o.paths.push(a) }
+        } else if flags && a == "--update" { o.update = true } else if flags && a == "--no-cache" { o.no_cache = true } else if flags && a.starts_with("-") { fail BadUsage { message: if a == telos.load.STDIN { "test does not read standard input" } else { "unknown flag `$a` for test" } } } else { o.paths.push(a) }
     }
     if o.paths.is_empty() { o.paths.push(".") }
     o
@@ -37,7 +38,7 @@ fn options(args: Vec<str>) -> Options fails { BadUsage } {
 struct Ran { text: str, counts: Option<testing.Counts> }
 
 /// Test one file, or `.None` when it holds no tests and did not have to.
-fn test_file(f: testing.TestFile, o: Options) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+fn test_file(f: testing.TestFile, o: Options, cache: Option<telos.cache.Cache>) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let read = try telos.load.read_file(f.path)
     if read is .Err(e) { return .Some(Ran { text: "${f.path}: error[read]: ${e.reason}\n", counts: .None }) }
     let .Ok(text) = read else { return .None }
@@ -47,7 +48,7 @@ fn test_file(f: testing.TestFile, o: Options) -> Option<Ran> needs { std.sys.Fs,
         return .Some(Ran { text: "${f.path}: no tests: a test file has `pub fn tests() -> List<Suite>` or `// expect-error` comments\n", counts: .None })
     }
     let snapshots = testing.Snapshots.of(f.path, o.update)
-    match (try testing.run_suites(f.path, text, o.wanted, mut snapshots)) {
+    match (try testing.run_suites(f.path, text, o.wanted, mut snapshots, cache)) {
         .Err(e) => .Some(Ran { text: e.text.clone(), counts: .None })
         .Ok(outcomes) => {
             if outcomes.is_empty() && !o.wanted.is_empty() { return .None }
@@ -77,7 +78,7 @@ fn expected_errors(path: str, text: str, o: Options) -> Option<Ran> needs { std.
 }
 
 /// `telos test` with these arguments.
-pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } fails { std.sys.IoError } {
     let parsed = try options(args)
     if parsed is .Err(e) {
         std.sys.Stdio.eprintln("telos: ${e.message}\n$USAGE_TEXT")
@@ -93,8 +94,9 @@ pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
     let total = testing.Counts {}
     let ran: u64 = 0
     let broken: u64 = 0
+    let cache = telos.cache.open(o.no_cache)
     for f in files {
-        let .Some(r) = test_file(f, o) else { continue }
+        let .Some(r) = test_file(f, o, cache) else { continue }
         std.sys.Stdio.write_out(r.text)?
         if r.counts is .Some(c) {
             total.add(c)

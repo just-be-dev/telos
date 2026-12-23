@@ -38,6 +38,7 @@ These were built here first:
 | `telos check --watch FILE...`, `telos run --watch FILE` | checks a file, or runs it, again when it or a module it imports is saved (`watch/`, `cli/watch.blood`, `cli/exec_watch.blood`) | `tools/test_watch.py` |
 | `telos compile --standalone FILE` | writes a program as one executable file (`cli/bundle.blood`, `cli/standalone.blood`; `differences/compile.md`) | `tools/check_standalone.py` |
 | `telos inspect --host NAME=EFFECT,... FILE` | says which hosts can run each entry (`cli/hosts.blood`; `differences/inspect.md`) | `cli/hosts_tests.blood` |
+| the cache of verified programs | `check`, `run`, `compile` and `test` answer from it while nothing they read has changed (`cli/cache.blood`; `../docs/cli.md`) | `cli/cache_tests.blood`, `tools/test_cache.py` |
 | `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../std/README.md`) | `testing/` tests |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
@@ -48,6 +49,7 @@ These were built here first:
     blood build telos.main -o out/telos              # repl, watch   python3 -I tools/test_repl.py; python3 -I tools/test_watch.py
     blood build telos.standalone.main -o out/telos-standalone
                                                      # one file      python3 -I tools/check_standalone.py
+                                                     # with telos    python3 -I tools/test_cache.py [--files '../**/*.telos']
     blood build telos.golden.main --dev -o out/golden # everything   python3 -I tools/golden.py      (golden/COVERAGE.md)
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run

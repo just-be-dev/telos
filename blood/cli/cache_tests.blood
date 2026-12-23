@@ -1,0 +1,124 @@
+/// What is kept, when it counts, and what goes. tools/test_cache.py runs whole commands on real files.
+namespace telos.cache
+
+const MAIN: str = "import lib/a.{f}\nfn main() -> Int { f() }\n"
+
+fn put(name: str, text: str) needs { std.sys.Fs } { let _ = try telos.put(name, text) }
+
+fn at_home(build: str) -> Cache { Cache { dir: "cache", build: build.clone() } }
+
+fn linked(file: str) -> modules.Linked needs { std.sys.Fs, std.sys.Stdio } fails { telos.load.Unread } {
+    match move (telos.load.load(file)?) { .Linked(l) => move l, .Rejected(_) => fail telos.load.Unread { reason: "refused" } }
+}
+
+/// `app/main.telos` with an import, kept as `one`.
+fn kept() needs { std.sys.Fs, std.sys.Stdio } fails { telos.load.Unread, std.sys.IoError } {
+    std.sys.Fs.make_dir_all("cache")?
+    put("app/main.telos", MAIN)
+    put("app/lib/a.telos", "pub fn f() -> Int { 1 }\n")
+    let artifact: Vec<u8> = [1, 2, 3]
+    at_home("one").slot(.Program, "app/main.telos", MAIN).keep(linked("app/main.telos")?, "told", artifact)
+}
+
+fn has(build: str, kind: Kind, file: str, text: str) -> bool needs { std.sys.Fs, std.sys.Clock } { at_home(build).slot(kind, file, text).find().is_some() }
+
+fn still() -> bool needs { std.sys.Fs, std.sys.Clock } { has("one", .Program, "app/main.telos", MAIN) }
+
+test "an entry answers its own question only" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Clock.Fixed } {
+        kept()?
+        let k = at_home("one").slot(.Program, "app/main.telos", MAIN).find() ?? { fail std.sys.io(.NotFound, "") }
+        assert k.told == "told" && k.artifact == std.bytes.of_str("\u{1}\u{2}\u{3}")
+        assert k.ids == ["main", "lib/a"] && k.modules == ["lib/a", "main"]
+        let l = k.linked()
+        assert [f.source.name.clone() for f in l.sources.files] == ["app/main.telos", "app/lib/a.telos"]
+        assert l.sources.files[0].source.text == MAIN && l.sources.files[1].base == MAIN.len().to_u32() + 1
+        assert !has("two", .Program, "app/main.telos", MAIN) && !has("one", .Standalone, "app/main.telos", MAIN)
+        assert !has("one", .Program, "./app/main.telos", MAIN) && !has("one", .Program, "app/main.telos", "$MAIN ")
+        // The same file and text elsewhere.
+        put("b/app/main.telos", MAIN)
+        assert !has("one", .Program, "b/app/main.telos", MAIN)
+    }
+}
+
+test "an entry counts while its imports are what they were" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Clock.Fixed } {
+        kept()?
+        assert still()
+        put("app/lib/a.telos", "pub fn f() -> Int { 2 }\n")
+        assert !still()
+        put("app/lib/a.telos", "pub fn f() -> Int { 1 }\n")
+        assert still()
+        std.sys.Fs.remove("app/lib/a.telos")?
+        assert !still()
+    }
+}
+
+test "an entry that is damaged or cut short is no entry" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Clock.Fixed } {
+        kept()?
+        let path = "cache/${std.sys.Fs.list("cache")?[0].name}"
+        let whole = std.sys.Fs.read(path)?
+        for i in 0..whole.len() {
+            let bad = whole.clone()
+            bad[i] = bad[i] ^ 0x40
+            std.sys.Fs.write(path, bad)?
+            assert !still()
+            std.sys.Fs.write(path, whole[0..i].to_vec())?
+            assert !still()
+        }
+        std.sys.Fs.write(path, whole.clone())?
+        assert still()
+        // Another entry's bytes under this one's name.
+        let other = at_home("two").slot(.Check, "app/main.telos", MAIN)
+        std.sys.Fs.write(other.path, whole.clone())?
+        assert other.find().is_none()
+        // Every length and count inside may lie, if the checksum agrees.
+        for i in HEADER..HEADER + 90 {
+            let w = std.bytes.Bytes.from_vec(std.sys.Fs.read(path)?)
+            w.set(i, 0xFF)
+            let sum = std.bytes.Bytes.new()
+            sum.push_u64_le(std.hash.xxh64(w.view_of()[HEADER..], 0))
+            for k in 0..8 { w.set(8 + k, sum.byte(k)) }
+            std.sys.Fs.write("cache/lie", std.bytes.Bytes.into_vec(move w))?
+            let s = at_home("one").slot(.Program, "app/main.telos", MAIN)
+            s.path = "cache/lie"
+            let _ = s.find()
+        }
+    }
+}
+
+test "the entries used longest ago go first, and no other file goes" {
+    provide { std.sys.MemFs } {
+        let zeros = "000000000000000000000000000000000000000000000000000000000000000"
+        for i in 0..8 {
+            put("cache/$zeros$i", "12345")
+            std.sys.Fs.set_times("cache/$zeros$i", .Omit, .At { value: std.time.Timestamp { ns: (i * 5 % 8).to_i64() } })?
+        }
+        for other in ["notes.txt", "${zeros}G", "${zeros}00"] {
+            put("cache/$other", "123456789")
+            std.sys.Fs.set_times("cache/$other", .Omit, .At { value: std.time.Timestamp { ns: -1 } })?
+        }
+        trim("cache", 8, 40)?
+        assert left("cache")? == ["0", "1", "2", "3", "4", "5", "6", "7"]
+        trim("cache", 7, 1000)?
+        assert left("cache")? == ["1", "3", "6"]
+        trim("cache", 7, 12)?
+        assert left("cache")? == ["3"]
+        assert std.sys.Fs.list("cache")?.len() == 4
+    }
+}
+
+/// The last character of each entry's name in `dir`.
+fn left(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } { [e.name[63..].clone() for e in std.sys.Fs.list(dir)? if is_entry(e.name)] }
+
+test "where the folder is" {
+    provide { std.sys.Env.Test } {
+        assert folder().is_none()
+    }
+    for c in [("off", "/x", "/h", ""), ("/here", "/x", "/h", "/here"), ("", "/x", "/h", "/x/telos"), ("", "x", "/h", if std.os.target() is .MacOs { "/h/Library/Caches/telos" } else { "/h/.cache/telos" }), ("", "", "", "")] {
+        let env = std.sys.EnvMap.from([("TELOS_CACHE", c.0.clone()), ("XDG_CACHE_HOME", c.1.clone()), ("HOME", c.2.clone())])?
+        provide { std.sys.Env.Fixed(move env) } { assert (folder() ?? "") == c.3 }
+    }
+    assert parent_of("/a/b") == "/a" && parent_of("/a") == "/" && parent_of("/") == "/" && parent_of("a") == "."
+}
