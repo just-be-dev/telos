@@ -276,7 +276,7 @@ fn origins_of(located: Option<view wasm.Located>, report: check.CheckReport, mor
     if located is .Some(l) && l is .Linked(linked) {
         for d in linked.declarations {
             let role: contract.Role = match d.role { .Entry => .Entry, .Import => .Import, .Builtin => .Builtin }
-            out.push(contract.Declaration { linked: if hidden { "" } else { d.linked.clone() }, name: d.name.clone(), module: d.owner.clone(), role, visibility: d.visibility.clone() })
+            out.push(contract.Declaration { linked: if hidden { "" } else { d.linked.clone() }, name: d.name.clone(), module: d.owner.clone(), role, visibility: d.visibility })
         }
         return contract.Origins.linked(out, linked.modules)
     }
