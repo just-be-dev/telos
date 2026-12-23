@@ -42,13 +42,13 @@ fn fetch(id: Int) -> Result<Json, DecodeError> requires Posts {
     serve("Fetch", Object([("id", Integer(id))]))
 }
 
-// expect: [{ answer: SInt, arguments: SObject([]), name: "Count" }, { answer: SUnion([("Ok", SString), ("Gone", SNull), ("Missing", SInt), ("Moved", STuple([SString, SInt]))]), arguments: SObject([("id", SInt)]), name: "Fetch" }]
+// expect: [{ answer: SInt, arguments: SObject([]), name: "Count" }, { answer: SUnion([("Err", SUnion([("Gone", SNull), ("Missing", SInt), ("Moved", STuple([SString, SInt]))])), ("Ok", SString)]), arguments: SObject([("id", SInt)]), name: "Fetch" }]
 fn test_schema() requires {} {
     catalog()
 }
 
-// An error without a payload carries null, and one with several fields a tuple.
-// expect: (Ok(Object([("Ok", Text("one"))])), Ok(Object([("Gone", Null)])), Ok(Object([("Moved", Array([Text("4"), Integer(301)]))])), Ok(Object([("Missing", Integer(9))])))
+// Err marks a failure and the error is named inside it. One without a payload carries null, and one with several fields a tuple.
+// expect: (Ok(Object([("Ok", Text("one"))])), Ok(Object([("Err", Object([("Gone", Null)]))])), Ok(Object([("Err", Object([("Moved", Array([Text("4"), Integer(301)]))]))])), Ok(Object([("Err", Object([("Missing", Integer(9))]))])))
 fn test_failing_operation() requires {} {
     (fetch(1), fetch(2), fetch(3), fetch(9)) given posts()
 }
@@ -57,22 +57,33 @@ fn read(wire: Json) -> Result<Result<String, Refused>, DecodeError> {
     decode(wire)
 }
 
+fn failed(name: String, payload: Json) -> Json {
+    Object([("Err", Object([(name, payload)]))])
+}
+
 // expect: (Ok(Ok("a")), Ok(Err(Gone)), Ok(Err(Moved("b", 2))), Ok(Err(Missing(3))))
 fn test_decode() requires {} {
-    (read(Object([("Ok", Text("a"))])), read(Object([("Gone", Null)])), read(Object([("Moved", Array([Text("b"), Integer(2)]))])),
-        read(Object([("Missing", Integer(3))])))
+    (read(Object([("Ok", Text("a"))])), read(failed("Gone", Null)), read(failed("Moved", Array([Text("b"), Integer(2)]))), read(failed("Missing", Integer(3))))
 }
 
 // expect: (Err(DecodeError("unknown tag")), Err(DecodeError("unknown tag")), Err(DecodeError("expected integer")), Err(DecodeError("expected a single tagged property")))
 fn test_reject() requires {} {
-    (read(Object([("Lost", Null)])), read(Object([("DecodeError", Text("x"))])), read(Object([("Missing", Text("3"))])), read(Text("Gone")))
+    (read(failed("Lost", Null)), read(failed("DecodeError", Text("x"))), read(failed("Missing", Text("3"))), read(Text("Gone")))
+}
+
+// An error without its Err, both cases at once, two errors at once and none.
+// expect: (Err(DecodeError("unknown tag")), Err(DecodeError("expected a single tagged property")), Err(DecodeError("expected a single tagged property")), Err(DecodeError("expected a single tagged property")), Err(DecodeError("expected a single tagged property")))
+fn test_reject_unmarked() requires {} {
+    (read(Object([("Missing", Integer(3))])), read(Object([("Ok", Text("a")), ("Err", Object([("Gone", Null)]))])),
+        read(Object([("Err", Object([("Gone", Null), ("Missing", Integer(3))]))])), read(Object([("Err", Object([]))])),
+        read(Object([("Err", Text("Gone"))])))
 }
 
 fn again(value: Result<Inner, Gone>) -> Result<Result<Inner, Gone>, DecodeError> {
     decode(encode(value))
 }
 
-// expect: (Ok(Ok(Ok(1))), Ok(Ok(Err(Missing(2)))), Ok(Err(Gone)), Object([("Ok", Object([("Missing", Integer(2))]))]))
+// expect: (Ok(Ok(Ok(1))), Ok(Ok(Err(Missing(2)))), Ok(Err(Gone)), Object([("Ok", Object([("Err", Object([("Missing", Integer(2))]))]))]))
 fn test_nested() requires {} {
     let inner: Inner = Err(Missing(2))
     let whole: Result<Inner, Gone> = Ok(inner)
@@ -128,7 +139,7 @@ fn encode_any(value) {
 }
 
 // Inferred error sets, a capturing block and generic functions.
-// expect: (Object([("Missing", Integer(-1))]), Object([("Gone", Null)]), Object([("Missing", Integer(-2))]), Object([("Ok", Text("x"))]), Object([("Ok", Integer(5))]))
+// expect: (Object([("Err", Object([("Missing", Integer(-1))]))]), Object([("Err", Object([("Gone", Null)]))]), Object([("Err", Object([("Missing", Integer(-2))]))]), Object([("Ok", Text("x"))]), Object([("Ok", Integer(5))]))
 fn test_inferred() requires {} {
     let captured = ({
         let n = positive(-2)!
@@ -161,7 +172,7 @@ fn wide(n: Int) -> Result<Int, Gone | Missing> {
 }
 
 // A scoped codec replaces that result and no part of a larger one, and one for a payload applies inside.
-// expect: (Text("override"), Object([("Missing", Integer(1))]), Object([("Missing", Integer(-1))]))
+// expect: (Text("override"), Object([("Err", Object([("Missing", Integer(1))]))]), Object([("Err", Object([("Missing", Integer(-1))]))]))
 fn test_scoped() requires {} {
     (encode(narrow(1)) given always(), encode(wide(1)) given always(), encode(wide(1)) given negated())
 }
@@ -188,7 +199,7 @@ fn test_handwritten() requires {} {
 }
 
 // Every structural implementation over constructors ranges over results.
-// expect: (true, false, false, false, "Ok(1)", "Missing(-1)", "Moved((a, 2))")
+// expect: (true, false, false, false, "Ok(1)", "Err(Missing(-1))", "Err(Moved((a, 2)))")
 fn test_equal_and_display() requires {} {
     let moved: Result<Int, Refused> = Err(Moved("a", 2))
     (equal(positive(1), positive(1)), equal(positive(0), positive(1)), equal(positive(-1), positive(-2)), equal(positive(0), positive(-1)),
@@ -210,7 +221,7 @@ impl<k, T, R> Shape<{ [k](T), ..R }> requires { payload: Shape<T>, rest: Shape<R
 }
 
 // An implementation can enumerate a result without a value of it (§5.6.3).
-// expect: "Ok(Int) Missing(Int) "
+// expect: "Err(Missing(Int) ) Ok(Int) "
 fn test_enumerate() requires {} {
     Shape<Result<Int, Missing>>.shape
 }
@@ -225,7 +236,63 @@ fn describe(value: Result<Int, Refused>) -> String {
     }
 }
 
-// expect: ["Ok 1", "Gone ()", "missing", "Moved (a, 2)"]
+// The payload of Err is the failure, whose own cases are the errors.
+// expect: ["Ok 1", "Err Gone(())", "missing", "Err Moved((a, 2))"]
 fn test_label_arm() requires {} {
     [describe(Ok(1)), describe(Err(Gone)), describe(Err(Missing(1))), describe(Err(Moved("a", 2)))]
+}
+
+fn errors_of(value: Result<Int, Refused>) -> String {
+    match value {
+        Ok(_) => "fine"
+        [k](failure) => match failure {
+            [name](payload) => {
+                let text = display(payload)
+                "{k} {name} {text}"
+            }
+        }
+    }
+}
+
+// expect: ["fine", "Err Gone ()", "Err Missing 1"]
+fn test_nested_label_arms() requires {} {
+    [errors_of(Ok(1)), errors_of(Err(Gone)), errors_of(Err(Missing(1)))]
+}
+
+error Yes
+error No
+error Odd = Yes | No
+
+error Twice(first: Result<Int, Odd>, second: Result<Result<Int, Gone>, Missing>)
+
+fn twice_again(value: Result<Result<Int, Twice>, Odd>) -> Result<Result<Result<Int, Twice>, Odd>, DecodeError> {
+    decode(encode(value))
+}
+
+// Every layer has its own mark.
+// expect: (Ok(Ok(Err(Twice(Err(No), Ok(Err(Gone)))))), Object([("Err", Object([("Yes", Null)]))]))
+fn test_layers() requires {} {
+    let inner: Result<Int, Twice> = Err(Twice(Err(No), Ok(Err(Gone))))
+    let odd: Result<Result<Int, Twice>, Odd> = Err(Yes)
+    (twice_again(Ok(inner)), encode(odd))
+}
+
+// Without errors there is no Err to read.
+// expect: (Ok(Ok(1)), Err(DecodeError("unknown tag")), SUnion([("Ok", SInt)]))
+fn test_never() requires {} {
+    let good: Result<Result<Int, Never>, DecodeError> = decode(Object([("Ok", Integer(1))]))
+    let bad: Result<Result<Int, Never>, DecodeError> = decode(Object([("Err", Object([]))]))
+    (good, bad, Codec<Result<Int, Never>>.schema(3))
+}
+
+fn shown(n: Int) {
+    match positive(n) {
+        [k](x) => display(x)
+    }
+}
+
+// A failure can need an implementation that no whole result does.
+// expect: ("2", "Gone(())", "Missing(-2)")
+fn test_failure_alone() requires {} {
+    (shown(2), shown(0), shown(-2))
 }

@@ -19,13 +19,13 @@ implementation needs instead of the implementation.
 
 ## Implementations over constructors range over results (issue 59)
 
-`impl<k, T, R> Codec<{ [k](T), ..R }>` also covers `Result<A, E>`, with the cases `Ok` and each error (spec §5.6.3;
-`check/lift_results.blood`). So `std/codec`, `std/equal` and `std/display` cover results with no change to `std/`, and
+`impl<k, T, R> Codec<{ [k](T), ..R }>` also covers `Result<A, E>`, with the cases `Err` and `Ok`. The payload of `Err` is again such a
+type, with a case for each error (spec §5.6.3; `check/lift_results.blood`). As JSON that is `{"Ok": 1}` and `{"Err": {"Missing": 7}}`. So `std/codec`, `std/equal` and `std/display` cover results with no change to `std/`, and
 `std/protocol` describes operations that can fail. Rust refuses these programs, or leaves the requirement to the host.
 
 The checker asks for the error sets a program needs and then checks again, so a program that Rust accepts without such a request
 keeps its artifact byte for byte. `check/corners/member-no-closed-prerequisite-order.telos` is rejected by both, here with the errors
 inside the derived implementation.
 
-A label arm `[k](payload)` over a result has the same cases. Rust: "A label arm needs a known tagged union or effect interface".
+A label arm `[k](payload)` over a result has the same cases, `Err` and `Ok`, and one over the payload of `Err` has the errors. Rust: "A label arm needs a known tagged union or effect interface".
 A function that leaves the matched type to its callers (`fn f(value) { match value { [k](x) => ... } }`) still takes no result.

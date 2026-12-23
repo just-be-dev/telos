@@ -167,7 +167,7 @@ pub effect Codec<T> =
 | Pair or triple | Fixed-length array | `STuple(items)` |
 | Record | Object with exactly the declared fields | `SObject(fields)` |
 | Tagged union | One property named for the tag, containing its encoded payload | `SUnion(tags)` |
-| `Result` | One property, `Ok` with the value or the name of the error with its payload | `SUnion(tags)`, `Ok` first |
+| `Result` | One property: `Ok` with the value, or `Err` with the error as a tagged union | `SUnion([("Err", SUnion(errors)), ("Ok", value)])` |
 
 The current runtime supports arbitrary-precision integers and finite binary64
 floats. The decoder keeps the two numeric cases distinct. A host using JS
@@ -180,11 +180,19 @@ for absence. This keeps `None`, `Some(())` and `Some(None)` distinct.
 A nullary tag carries null, and a multi-argument tag carries a tuple.
 Unknown tags and invalid payloads return `Err(DecodeError(...))`.
 
-A result follows the rules of a tagged union whose tags are `Ok` and its errors. For
-`Result<Int, Missing | Gone>` with `error Missing(id: Int)` and `error Gone`, the values
-are `{"Ok": 1}`, `{"Missing": 7}` and `{"Gone": null}`. Results inside results stay
-apart: `Ok(Err(Gone))` is `{"Ok": {"Gone": null}}`. A tag that is not one of the declared
-errors is rejected. Two errors with the same name from different modules cannot share a
+A result is a tagged union of `Ok` and `Err`, so a failure can be told from a value
+without knowing the type. Inside `Err`, the error is a tagged union of its own. For
+`Result<Int, Missing | Gone>` with `error Missing(id: Int)` and `error Gone`:
+
+| Value | JSON |
+| --- | --- |
+| `Ok(1)` | `{"Ok": 1}` |
+| `Err(Missing(7))` | `{"Err": {"Missing": 7}}` |
+| `Err(Gone)` | `{"Err": {"Gone": null}}` |
+
+Each layer of a result in a result has its own mark: `Ok(Err(Gone))` is
+`{"Ok": {"Err": {"Gone": null}}}`. The decoder rejects an error without its `Err`, an
+object with both properties, and an error that is not declared. A `Result<A, Never>` has no `Err`. Two errors with the same name from different modules cannot share a
 result here. The same derivation gives results `std/equal` and `std/display`. It is in
 the [Blood build](../blood/README.md) so far; the Rust checker still refuses it.
 

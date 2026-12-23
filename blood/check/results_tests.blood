@@ -31,8 +31,15 @@ test "a derived implementation overlaps the program's own" {
     assert problems("${OVER_CASES}impl Show<Result<Int, Lost>> { show(r) => \"r\" }\nfn f(r: Result<Result<Int, Lost>, Lost>) -> String requires {} { Show.show(r) }\n") == "error[requirements]: f requires Show outside its declared requirements\nerror[canonical]: Show<Result<Result<Int, Lost>, Lost>> cannot be derived beside the implementation for Result<Int, Lost>, which has the same errors: the two would overlap. Implement it too, or name that one and install it with given (spec §5.6.3)"
 }
 
-test "a label arm over a result has a case for every error" {
+test "a label arm over a result has the cases Err and Ok" {
     let head = "error Gone\nerror Lost(n: Int)\n"
     assert verdict("${head}fn f(r: Result<Int, Gone | Lost>) -> String { match r { [k](p) => k } }\n") == "f: fn(Result<Int, Gone | Lost>) -> String; verified"
     assert verdict("${head}fn f(r: Result<Int, Gone | Lost>) -> String { match r { Err(e) => \"\"\n Ok(n) => \"\"\n [k](p) => k } }\n") == "t:5:3: error[unreachable]: No remaining members for this label arm; f: fn(Result<Int, Gone | Lost>) -> String; rejected"
+    // Together the errors are Err, and the payload of Err has a case for each.
+    assert verdict("${head}fn f(r: Result<Int, Gone | Lost>) -> String { match r { Err(Gone) => \"\"\n Err(Lost(_)) => \"\"\n Ok(n) => \"\"\n [k](p) => k } }\n").contains("No remaining members for this label arm")
+    assert verdict("${head}fn f(r: Result<Int, Gone | Lost>) -> String { match r { Ok(n) => \"\"\n [k](e) => match e { [name] => name } } }\n") == "f: fn(Result<Int, Gone | Lost>) -> String; verified"
+}
+
+test "a program that hides Ok or Err cannot derive for a result" {
+    assert problems("${OVER_CASES}error Err\nfn f(r: Result<Int, Lost>) -> String requires {} { Show.show(r) }\n").contains("error[canonical]: Show cannot be derived for a Result in a program whose own Err hides the case of Result.")
 }

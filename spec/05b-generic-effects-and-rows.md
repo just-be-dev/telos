@@ -194,7 +194,7 @@ The ordinary overlap rule still applies. For example, the implementation above o
 
 In an interface position, such as the argument of `Effect<F>` or the parameter of `Protocol<F>` constrained by an operation row, `{}` denotes the empty interface. In a value type position it denotes the empty record. The empty tagged union is always written `Never`.
 
-**Results.** The constructor pattern also ranges over `Result<A, E>`. Its first member is `Ok` with the payload `A`. The errors of `E` follow in ascending byte order, each under its own spelling and with its normalized payload. There is no member named `Err`. A result keeps its error set as a distinct kind (§8.1), so this makes no error an ordinary value. `U.[k](payload)` captures the error it constructs, as `Err` does. An unbound label in a match has the same cases (§2.3.3).
+**Results.** The constructor pattern also ranges over `Result<A, E>`, as over a union with the constructors `Err` and `Ok`. The payload of `Ok` is `A`. The payload of `Err` is a failure of `E`, whose members are the errors of `E`, each under its own spelling and with its normalized payload. So the two outcomes stay apart at every step, and an error is always reached through `Err`. When `E` is `Never` the only member is `Ok`. A result keeps its error set as a distinct kind (§8.1), so this makes no error an ordinary value: a failure is itself a result, one that never holds `Ok`. `U.[k](payload)` captures the error it constructs, as `Err` does. An unbound label in a match has the same cases (§2.3.3), and one over the payload of `Err` has the errors.
 
 ```telos
 error Missing(id: Int)
@@ -211,7 +211,7 @@ impl<k, T, R> Shape<{ [k](T), ..R }> requires { payload: Shape<T>, rest: Shape<R
 }
 ```
 
-`Shape<Result<Int, Missing>>` gives `"Ok(Int) Missing(Int) "`. The remaining type of a step is a result with fewer cases. It is not the result a program can write with those errors, so an installation for `Result<Int, Missing>` never answers for part of a larger result. Reject a result with two errors of the same spelling, since only the label tells them apart. An implementation written for a result with the same errors overlaps the derived one.
+`Shape<Result<Int, Missing>>` gives `"Err(Missing(Int) ) Ok(Int) "`. A failure and the remaining type of a step are parts of a result. Neither is a result the program can write, so an installation for `Result<Int, Missing>` never answers for part of a larger result. Reject a result with two errors of the same spelling, since only the label tells them apart. An implementation written for a result with the same errors overlaps the derived one. A program whose own declaration hides `Ok` or `Err` gets no derived one.
 
 Select the first spelling in ascending byte order after expanding spreads or inclusions and substituting type arguments. Bind `k` to that spelling and preserve the member's nominal identity. A pattern without a tail matches a singleton. An empty family has no such member. An optional `as U` after the closing brace binds the whole matched type for this step. The alias is fresh and is omitted from the generic parameter list. The remaining binders must be declared.
 
