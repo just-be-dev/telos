@@ -3,7 +3,7 @@
 // intentionally failing run keeps CI green) or inspects their outcomes with the
 // same assertions a user writes.
 import std/test.{Assert, Failed, Outcome, Passed, Skipped, Suite, TestsFailed,
-    expect, expect_equal, expect_err, expect_none, expect_not_equal, fail, outcomes,
+    expect, expect_equal, expect_err, expect_none, expect_not_equal, expect_snapshot, fail, outcomes,
     report, require, require_equal, require_ok, require_some, run, skip, stop, suite,
     summarize, test, within}
 
@@ -163,6 +163,17 @@ fn about_outcomes() -> Suite {
             expect_equal(skipped.checks, 0)
             expect_equal(List.length(skipped.failures), 0)
         },
+        test("a snapshot without files is a failed check, and the case goes on") {
+            let inner = outcomes([suite("files", [
+                test("page") {
+                    expect_snapshot("text", "page")
+                    expect(true, "")
+                },
+            ])])
+            let only = require_some(List.get(inner, 0))
+            expect_equal(only.checks, 2)
+            expect_equal(only.failures, [{ check: 1, message: "snapshot page is compared only by `telos test`" }])
+        },
         test("summary and report") {
             let summary = summarize(outcomes([mixed()]))
             expect_equal({ passed: summary.passed, failed: summary.failed, skipped: summary.skipped, total: summary.total },
@@ -245,7 +256,7 @@ fn effects() -> Suite {
     ])
 }
 
-// expect: Ok("8 passed, 0 failed, 0 skipped, 8 total")
+// expect: Ok("9 passed, 0 failed, 0 skipped, 9 total")
 fn self_test() -> Result<String, TestsFailed> {
     run([about_outcomes(), effects()])
 }

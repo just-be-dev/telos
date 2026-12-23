@@ -3148,8 +3148,8 @@ pub fn repeat(s: String, count: Int) -> String {
 
 const STD_TEST: str = r#"// std/test: named test cases grouped into suites, run later by `run`.
 //
-// A case is a name and a body, `fn() -> () requires Assert`, usually written as a
-// trailing closure: `test("adds") { expect_equal(1 + 1, 2) }`. Building cases and suites
+// A case is a name and a body, `fn() -> () requires { Assert, Snapshot }`, usually written
+// as a trailing closure: `test("adds") { expect_equal(1 + 1, 2) }`. Building cases and suites
 // runs nothing; `run` calls each body once, in order, under its own `Assert`
 // implementation. `expect_*` records a failure and lets the body go on; `require_*`
 // and `stop` record a failure and end the body. Every finished body is a passed or a
@@ -3175,7 +3175,12 @@ pub effect Assert =
     | Fail(message: String) -> ()
     | Stop(message: String) -> Never
 
-pub type Test = { name: String, skip: Bool, body: fn() -> () requires Assert }
+// Compares `text` with the file saved as `name` and resumes the body either way. `telos
+// test` answers it and keeps the files. `run` has no files, so there it is a failure.
+pub effect Snapshot =
+    | Compare(name: String, text: String) -> ()
+
+pub type Test = { name: String, skip: Bool, body: fn() -> () requires { Assert, Snapshot } }
 pub type Suite = { name: String, tests: List<Test> }
 
 pub type Status = Passed | Failed | Skipped
@@ -3193,12 +3198,12 @@ pub error TestsFailed(counts: String, failures: List<String>)
 // --- building --------------------------------------------------------------------
 
 // A case named `name`. `body` runs only when the case is run.
-pub fn test(name: String, body: fn() -> () requires Assert) -> Test {
+pub fn test(name: String, body: fn() -> () requires { Assert, Snapshot }) -> Test {
     { name: name, skip: false, body: body }
 }
 
 // A case that is listed but not run; it counts as skipped.
-pub fn skip(name: String, body: fn() -> () requires Assert) -> Test {
+pub fn skip(name: String, body: fn() -> () requires { Assert, Snapshot }) -> Test {
     { name: name, skip: true, body: body }
 }
 
@@ -3301,6 +3306,12 @@ pub fn expect_none<A>(o: A?) requires { show: Display<A>, Assert } {
     }
 }
 
+// `text` is what is saved as `name`; under `telos test`, a failure shows the lines that
+// changed. Each comparison in a test file has a name of its own.
+pub fn expect_snapshot(text: String, name: String) requires Snapshot {
+    Snapshot.Compare(name, text)
+}
+
 // Runs `body` with `label` in front of the message of each failure it records.
 pub fn within(label: String, body: fn() -> () requires Assert) requires Assert {
     body() given impl Assert {
@@ -3330,9 +3341,11 @@ fn finished() -> Trace {
 
 // Each `Pass` and `Fail` resumes the body and adds itself to the trace of the rest;
 // `Stop` discards the rest. Checks are numbered after the body has run, from the end.
-fn trace(body: fn() -> () requires Assert) -> Trace {
+fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
     {
-        body()
+        body() given impl Snapshot {
+            Compare(name, _) => Assert.Fail("snapshot {name} is compared only by `telos test`")
+        }
         finished()
     } given impl Assert {
         Pass, k => {
