@@ -113,6 +113,45 @@ test "a cancel during a release waits for it" {
     assert next(mut x) == "cancelled"
 }
 
+// A sibling is cancelled while its release waits, by the second line; `BODY` is its release.
+const IN_RELEASE: str = "effect Log =\n    | Ev(label: String) -> Unit\nerror Boom\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn { bracket(fn { 0 }, fn(_) {\n            BODY\n        }, fn(_) { 1 }) })\n        let b = Task.Fork(fn {\n            Log.Ev(\"b\")\n            Boom\n        })\n        ()\n    })\n}\n"
+
+test "a release that waits on the host finishes when its task is cancelled" {
+    let x = started(IN_RELEASE.replace("BODY", "Log.Ev(\"1\")\n            Log.Ev(\"2\")"), ["Log"])?
+    let _ = next(mut x)
+    assert waiting(x) == "0.0 Log.Ev(\"1\") @0; 0.1 Log.Ev(\"b\") @1"
+    // `b` fails, which cancels `a`.
+    assert answered(mut x, 1, .Unit) == "ok"
+    assert next(mut x) == "suspended 0.0 Log.Ev @0"
+    assert answered(mut x, 0, .Unit) == "ok"
+    assert next(mut x) == "suspended 0.0 Log.Ev @2"
+    assert answered(mut x, 2, .Unit) == "ok"
+    assert next(mut x) == "done Err(Boom)"
+}
+
+test "a release keeps the tasks it forks when its task is cancelled" {
+    let x = started(IN_RELEASE.replace("BODY", "Task.scope(fn {\n                let c = Task.Fork(fn { Log.Ev(\"c\") })\n                c.Join\n            })!"), ["Log"])?
+    let _ = next(mut x)
+    assert waiting(x) == "0.1 Log.Ev(\"b\") @0; 0.0.0 Log.Ev(\"c\") @1"
+    assert answered(mut x, 0, .Unit) == "ok"
+    assert next(mut x) == "suspended 0.0.0 Log.Ev @1"
+    // Nor does the host cancel them.
+    assert x.begin_cancel(Token { execution: x.id, index: 1 })? == Cancel.Deferred
+    assert next(mut x) == "suspended 0.0.0 Log.Ev @1"
+    assert answered(mut x, 1, .Unit) == "ok"
+    assert next(mut x) == "cancelled"
+}
+
+test "a cancel during a child's release cancels the whole run" {
+    let x = started(IN_RELEASE.replace("BODY", "Log.Ev(\"1\")"), ["Log"])?
+    let _ = next(mut x)
+    assert x.begin_cancel(Token { execution: x.id, index: 0 })? == Cancel.Deferred
+    assert next(mut x) == "suspended 0.0 Log.Ev @0"
+    assert listed(x.take_withdrawn()) == "0.1 Log.Ev(\"b\") @1"
+    assert answered(mut x, 0, .Unit) == "ok"
+    assert next(mut x) == "cancelled"
+}
+
 test "tokens of other executions and unissued tokens are refused" {
     let p = program(FORK)?
     let x = p.start("main", [], ["Log"], no_limits())?

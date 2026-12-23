@@ -101,13 +101,13 @@ fn forget_waits(mut m: Machine, task: u64) {
     for w in old { if w.task != task { m.sched.host.push(w) } else { m.sched.withdrawn.push(w.id) } }
 }
 
-/// Task `id`, the current one, was cancelled while it waited: withdraw its request and unwind
-/// it, unless a release is running (masking).
+/// Task `id`, the current one, was cancelled: withdraw its request and unwind it. `request_cancel`
+/// leaves out a task in a release.
 fn cancel_current(mut m: Machine, id: u64) {
     forget_waits(mut m, id)
     m.pending = false
     m.pend_args.clear()
-    if releasing(m) { m.cancel_requested = true } else { transfer(mut m, TR_CANCEL, 0, 0) }
+    transfer(mut m, TR_CANCEL, 0, 0)
 }
 
 /// Issue the host request `effect`/`op` of `task` as alternative `branch` of decision `key`.
@@ -308,19 +308,16 @@ fn answer_task(mut m: Machine, v: u64) {
     m.sched.inbox.push(HostEvent { key: w.key, task: 0, branch: w.branch, value: v })
 }
 
-/// The host cancels at the oldest request: the whole run is cancelled, from the root. `false`:
-/// its task is in a release, so the cancellation waits and the request stays outstanding.
-fn cancel_tasks(mut m: Machine) -> bool {
-    let w = m.sched.host[0]
-    let f = m.sched.tasks[w.task].fiber.k
-    while f != 0 {
-        if kind_of(m, f) == F_RELEASE {
-            m.sched.tasks[w.task].fiber.cancel_requested = true
-            return false
-        }
-        f = at(m, f, 0)
-    }
+/// The host cancels at request `w`: the whole run is cancelled, from the root. `false`: its task is
+/// in a release or was forked by one, which finishes first, so the request stays outstanding.
+fn cancel_tasks(mut m: Machine, w: HostWait) -> bool {
     m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
+    if within(m, m.sched.tasks[w.task].fiber.k, F_RELEASE) { return false }
+    let s = m.sched.tasks[w.task].scope
+    while s != NO_TASK {
+        if m.sched.scopes[s].masked { return false }
+        s = m.sched.tasks[m.sched.scopes[s].owner].scope
+    }
     true
 }
 

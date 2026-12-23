@@ -472,20 +472,11 @@ pub fn answer_request(mut m: Machine, id: u64, v: u64) {
 }
 
 /// Cancel the run at request `id` (§10); with tasks, all of them, from the root. `false`: the
-/// requesting task is in a release, so the cancellation waits for it and the request stays.
+/// request is a release's, which finishes first, so it stays.
 pub fn cancel_request(mut m: Machine, id: u64) -> bool {
     if !m.sched.forked { return cancel(mut m) }
     let .Some(w) = host_wait(m, id) else { return false }
-    let f = m.sched.tasks[w.task].fiber.k
-    while f != 0 {
-        if kind_of(m, f) == F_RELEASE {
-            m.sched.tasks[w.task].fiber.cancel_requested = true
-            return false
-        }
-        f = at(m, f, 0)
-    }
-    m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
-    true
+    cancel_tasks(mut m, w)
 }
 
 /// End the run with the defect `d`, for request `id`, which the host does not serve: its open
@@ -510,7 +501,7 @@ pub fn answer(mut m: Machine, v: u64) {
 /// Cancel the pending host request (§10). `false`: a release is running, so the cancellation
 /// waits for it and the request stays pending.
 pub fn cancel(mut m: Machine) -> bool {
-    if between_turns(m) { return cancel_tasks(mut m) }
+    if between_turns(m) { return cancel_tasks(mut m, m.sched.host[0]) }
     if releasing(m) {
         m.cancel_requested = true
         return false

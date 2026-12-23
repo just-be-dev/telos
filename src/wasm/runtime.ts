@@ -1321,8 +1321,8 @@ export class Execution {
   /**
    * Start cancelling at the suspension `token` without stepping: then `step` (with
    * a budget, if you like) until `cancelled`, answering the requests the releases
-   * make. `deferred`: a release is running, so the same request stays pending and
-   * the run unwinds once it is answered.
+   * make. `deferred`: the request is a release's, so it stays pending. The release
+   * finishes first, and the other tasks unwind meanwhile.
    */
   beginCancel(token: string): CancelStart {
     const { cancel } = this.#telos.request<{ cancel: CancelStart }>("cancel", {
