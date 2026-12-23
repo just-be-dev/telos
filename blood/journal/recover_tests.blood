@@ -1,0 +1,45 @@
+/// The order worker (cli/recover.blood). tools/parity_journal_examples.py compares the binary with Rust's.
+namespace telos.recover
+
+/// What one invocation prints, with the error or outcome it ends in. A test's process survives its abort.
+fn invoked(args: Vec<str>) -> str needs { std.sys.Fs } {
+    provide { std.sys.Stdio.Capture, std.sys.Process.Test } {
+        match (try { run(options(args)?)? }) {
+            .Ok(o) => if o is .Some(x) { std.sys.Stdio.eprintln("finished: ${shown(x)}") }
+            .Err(e) => std.sys.Stdio.eprintln("error: ${e.message}")
+        }
+        "${std.sys.Stdio.Capture.stdout_text() ?? "?"}${std.sys.Stdio.Capture.stderr_text() ?? "?"}"
+    }
+}
+
+const FINISHED: str = "finished: Ok({ approver: Some(\"ada\"), order: \"o-1\", receipt: Some(\"rcpt-order-1/0/2-30\"), status: Priced(30) })\n"
+
+test "the program is the text of crates/telos-journal/examples/order.telos" {
+    provide { std.sys.SystemFs } { assert std.sys.Fs.read_text("../crates/telos-journal/examples/order.telos")? == ORDER }
+}
+
+test "a charge the provider took is not made again" {
+    provide { std.sys.MemFs } {
+        assert invoked(["/d"]).starts_with("starting order-1 in /d/order.journal\nissued order-1/0/0 Inventory.Quote({ qty: 3, sku: \"tea\" })\n  answer Ok(Priced(30))\nissued order-1/0/1 Approval.Wait(\"o-1\", 30)\nwaiting for approval")
+        assert invoked(["/d", "--approve", "ada", "--crash-in-charge"]).ends_with("charged order-1/0/2; crashing before the receipt is journaled\nerror: cannot abort: No such process\n")
+        let charged = std.sys.Fs.read_text("/d/provider.ledger")?
+        assert charged == "order-1/0/2 rcpt-order-1/0/2-30\n"
+        let last = invoked(["/d"])
+        assert last.contains("reconciling order-1/0/2 (dispatched 1x before the worker was lost)\n  provider already has it: rcpt-order-1/0/2-30\n") && last.ends_with(FINISHED)
+        assert invoked(["/d"]) == "recovering /d/order.journal\n$FINISHED"
+        assert std.sys.Fs.read_text("/d/provider.ledger")? == charged
+    }
+}
+
+test "a ledger that cannot be read is not taken for an empty one" {
+    provide { std.sys.MemFs } {
+        let _ = invoked(["/d", "--approve", "ada", "--crash-in-charge"])
+        let damaged: Vec<u8> = [0xff]
+        std.sys.Fs.write("/d/provider.ledger", damaged)?
+        let journaled = std.sys.Fs.read("/d/order.journal")?
+        assert invoked(["/d"]).ends_with("reconciling order-1/0/2 (dispatched 1x before the worker was lost)\nerror: the ledger /d/provider.ledger is damaged\n")
+        // Nothing was dispatched, and the provider's record is as it was.
+        assert std.sys.Fs.read("/d/order.journal")? == journaled
+        assert std.sys.Fs.read("/d/provider.ledger")? == damaged
+    }
+}

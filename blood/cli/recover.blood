@@ -1,0 +1,250 @@
+/// A durable worker you can kill (port of telos-journal's examples/recover.rs): runs `order.telos` against a
+/// file journal and a pretend payment provider, so recovery can be tried by hand.
+///
+///     telos-recover DIR [--approve NAME] [--crash-in-charge] [--decline]
+///
+/// Each invocation is one worker. It opens DIR/order.journal (starting run `order-1` when that is empty,
+/// recovering otherwise), replays the history without asking any provider again, and serves pending operations
+/// until the run ends or has to wait:
+///
+/// - `Inventory.Quote` (an observation) is answered from a fixed price list.
+/// - `Approval.Wait` (a wait) is answered only when `--approve NAME` is given; otherwise the worker prints the
+///   correlation an approver must quote and exits.
+/// - `Payments.Charge` (a command) goes through DIR/provider.ledger, a stand-in provider that deduplicates by
+///   operation ID. `--crash-in-charge` aborts the worker after the provider took the charge and before the receipt
+///   is journaled; the next worker sees `MaybeDelivered` and asks the ledger for the operation ID instead of
+///   charging again. `--decline` makes the provider decline, which the program turns into `PaymentFailed`.
+namespace telos.recover
+
+struct Options { dir: str, approve: Option<str>, crash_in_charge: bool, decline: bool }
+
+/// Why the worker stopped.
+struct Stopped { message: str }
+
+fn stopped(message: str) -> Stopped { Stopped { message: message.clone() } }
+
+fn options(args: Vec<str>) -> Options fails { Stopped } {
+    let o = Options { dir: "", approve: .None, crash_in_charge: false, decline: false }
+    let named = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--approve" {
+            if i == args.len() { fail stopped("--approve needs a name") }
+            o.approve = .Some(args[i].clone())
+            i += 1
+        } else if a == "--crash-in-charge" { o.crash_in_charge = true } else if a == "--decline" { o.decline = true } else if a.starts_with("--") { fail stopped("unknown flag $a") } else if named { fail stopped("unexpected argument $a") } else {
+            o.dir = move a
+            named = true
+        }
+    }
+    if !named { fail stopped("usage: recover DIR [--approve NAME] [--crash-in-charge] [--decline]") }
+    o
+}
+
+/// The effect bindings, with the class that tells recovery what is safe to repeat.
+fn bindings() -> Vec<journal.Binding> { [journal.Binding.new("Inventory", "inventory-v1", .Observation), journal.Binding.new("Approval", "approval-v1", .Wait), journal.Binding.new("Payments", "payments-v1", .Command)] }
+
+fn say(line: str) needs { std.sys.Stdio } fails { Stopped } { std.sys.Stdio.write_out("$line\n") catch { e => fail stopped("cannot print: $e") } }
+
+fn quote(tag: str, n: i64) -> embed.HostValue { embed.HostValue.ok(.Variant { family: .Named("Quote"), tag: tag.clone(), fields: [embed.HostValue.int(n)] }) }
+
+// --- the pretend provider -----------------------------------------------------------------------------
+
+/// The ledger: one line per charge the provider took, `OP-ID RESULT`. A ledger that cannot be read is no
+/// answer about a charge.
+fn ledger(path: str) -> str needs { std.sys.Fs } fails { Stopped } {
+    if !(std.sys.Fs.exists(path) catch { e => fail stopped("cannot look for the ledger $e") }) { return "" }
+    std.sys.Fs.read_text(path) catch {
+        std.Malformed { .. } => fail stopped("the ledger $path is damaged")
+        std.sys.IoError { kind, .. } => fail stopped("cannot read the ledger $path: ${kind.message()}")
+    }
+}
+
+/// What the provider did with the charge `op`, if it ever saw it.
+fn looked_up(ledger: str, op: str) -> Option<str> {
+    for line in ledger.split("\n") { if (try line.strip_prefix("$op ")) is .Ok(result) { return .Some(result.clone()) } }
+    .None
+}
+
+/// Charge once per operation ID, which the worker sends as the idempotency key.
+fn charge(path: str, op: str, total: embed.HostValue, decline: bool) -> str needs { std.sys.Fs } fails { Stopped } {
+    let text = ledger(path)?
+    if looked_up(text, op) is .Some(earlier) { return earlier.clone() }
+    let result: str = if decline { "declined" } else { "rcpt-$op-${total.display()}" }
+    text.push("$op $result\n")
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { e => fail stopped("cannot write the ledger $e") }
+    result
+}
+
+fn charge_answer(result: str) -> embed.HostValue {
+    if result == "declined" { embed.HostValue.err(embed.HostValue.error("Declined", [embed.HostValue.string("card declined")])) } else { embed.HostValue.ok(embed.HostValue.string(result)) }
+}
+
+// --- the worker ---------------------------------------------------------------------------------------
+
+/// What to answer `op` with, or none to stop and wait.
+fn serve(mut live: journal.DurableRun, op: journal.PendingOperation, o: Options, provider: str) -> Option<embed.HostValue> needs { journal.Store, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { Stopped } {
+    match "${op.effect}.${op.operation}" {
+        "Inventory.Quote" => {
+            let sku = if op.args[0] is .Record(fields) && fields.find_index({ f => f.0 == "sku" }) is .Some(i) { fields[i].1.clone() } else { embed.HostValue.Unit }
+            .Some(match sku.display() {
+                "\"tea\"" => quote("Priced", 30)
+                "\"pot\"" => quote("Backordered", 9)
+                _ => embed.HostValue.err(embed.HostValue.error("OutOfStock", [move sku]))
+            })
+        }
+        "Approval.Wait" => {
+            if o.approve is .Some(name) { return .Some(embed.HostValue.some(embed.HostValue.string(name))) }
+            say("waiting for approval of ${op.args[0].display()} for ${op.args[1].display()}; approve with:")?
+            say("  --approve NAME   (correlation ${op.correlation.show()})")?
+            .None
+        }
+        "Payments.Charge" => .Some(pay(mut live, op, o, provider)?)
+        other => fail stopped("not in order.telos: $other")
+    }
+}
+
+fn pay(mut live: journal.DurableRun, op: journal.PendingOperation, o: Options, provider: str) -> embed.HostValue needs { journal.Store, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { Stopped } {
+    let key = op.correlation.op.show()
+    if op.delivery is .MaybeDelivered(times) {
+        // A command that may have reached the provider is never simply retried: ask the provider
+        // about this operation ID first (§10.3).
+        say("reconciling $key (dispatched ${times}x before the worker was lost)")?
+        if looked_up(ledger(provider)?, key) is .Some(result) {
+            say("  provider already has it: $result")?
+            return charge_answer(result)
+        }
+        say("  provider never saw it: dispatching again with the same key")?
+    }
+    let _ = live.begin_dispatch(op.correlation) catch { e => fail stopped(e.message()) }
+    let result = charge(provider, key, op.args[1], o.decline)?
+    if o.crash_in_charge {
+        say("charged $key; crashing before the receipt is journaled")?
+        // The process ends here and no `defer` runs, as in Rust's `abort`.
+        std.sys.Process.kill(std.sys.Process.pid().to_u64(), SIGABRT) catch { e => fail stopped("cannot abort: ${e.message()}") }
+    }
+    charge_answer(result)
+}
+
+const SIGABRT: i32 = 6
+
+/// The run's outcome, or none while it waits for an approval.
+fn run(o: Options) -> Option<journal.Outcome> needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { Stopped } {
+    if !o.dir.is_empty() { std.sys.Fs.make_dir_all(o.dir) catch { e => fail stopped("cannot make $e") } }
+    let source = core.Source.new("order.telos", ORDER.clone()) ?? { fail stopped("order.telos is too long") }
+    let p = journal.DurableProgram.load(source) catch { _ => fail stopped("order.telos does not load") }
+    let path = std.path.join(o.dir, "order.journal")
+    let ended = try { provide { journal.FileJournal(path) } { try on_journal(p, path, o) } }
+    match move ended {
+        .Ok(r) => match move r { .Ok(outcome) => move outcome, .Err(e) => fail move e }
+        .Err(e) => fail stopped(e.message())
+    }
+}
+
+fn opened(p: journal.DurableProgram, path: str) -> journal.DurableRun needs { journal.Store, std.sys.Stdio } fails { Stopped } {
+    let records = journal.Store.records() catch { e => fail stopped(e.message()) }
+    if !records.is_empty() {
+        say("recovering $path")?
+        return journal.DurableRun.recover(p, bindings()) catch { e => fail stopped(e.message()) }
+    }
+    let item = embed.HostValue.Record([("sku", embed.HostValue.string("tea")), ("qty", embed.HostValue.int(3))])
+    let id = journal.RunId.parse("order-1") ?? { fail stopped("invalid run ID") }
+    say("starting ${id.show()} in $path")?
+    journal.DurableRun.start(p, id, "place", [embed.HostValue.string("o-1"), move item], bindings()) catch { e => fail stopped(e.message()) }
+}
+
+fn on_journal(p: journal.DurableProgram, path: str, o: Options) -> Option<journal.Outcome> needs { journal.Store, journal.Repaired, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { Stopped } {
+    if journal.Repaired.cut() is .Some(n) { say("cut $n bytes of an interrupted append")? }
+    let live = opened(p, path)?
+    loop {
+        match live.status() {
+            .Finished(outcome) => return .Some(move outcome)
+            .Waiting(op) => {
+                let args = std.text.join([a.display() for a in op.args], ", ")
+                say("${if op.recovered { "recovered" } else { "issued" }} ${op.correlation.op.show()} ${op.effect}.${op.operation}($args)")?
+                let .Some(answer) = serve(mut live, op, o, std.path.join(o.dir, "provider.ledger"))? else { return .None }
+                say("  answer ${answer.display()}")?
+                let _ = live.answer(op.correlation, answer) catch { e => fail stopped(e.message()) }
+            }
+        }
+    }
+}
+
+fn shown(o: journal.Outcome) -> str {
+    match o {
+        .Done(v) => v.display()
+        .Cancelled => "Cancelled"
+        .Failed { kind, code, message } => "Failed { kind: ${journal.debug(kind)}, code: ${journal.debug(code)}, message: ${journal.debug(message)} }"
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } {
+    let parsed = try options(std.os.args())
+    if parsed is .Err(e) {
+        std.sys.Stdio.eprintln(e.message)
+        return 64
+    }
+    let .Ok(o) = parsed else { return 64 }
+    // Or Blood's own handler reports the abort as a crash of the program, with a backtrace.
+    if o.crash_in_charge { provide { std.sys.ProcSys } { let _ = std.sys.ProcSys.signal(SIGABRT, 0) } }
+    let ended = try {
+        if run(o)? is .Some(outcome) { say("finished: ${shown(outcome)}")? }
+    }
+    let .Err(e) = ended else { return 0 }
+    std.sys.Stdio.eprintln("error: ${e.message}")
+    1
+}
+
+/// crates/telos-journal/examples/order.telos, byte for byte: a journal pins the SHA-256 of this text. Blood
+/// cannot embed a file; journal/recover_tests.blood compares the two.
+const ORDER: str = r#"// A durable order: the host answers with typed payloads (a record, a tagged union,
+// Option, Result with declared errors), and a declined charge comes back as a new
+// error caused_by the provider's. Run by `recover.rs`; see the crate README.
+
+type Item = { sku: String, qty: Int }
+
+type Quote =
+    | Priced(total: Int)
+    | Backordered(days: Int)
+
+error OutOfStock(sku: String)
+error Declined(reason: String)
+error PaymentFailed(order: String)
+
+error OrderFailed = OutOfStock | PaymentFailed
+
+effect Inventory =
+    | Quote(item: Item) -> Result<Quote, OutOfStock>
+
+effect Approval =
+    | Wait(order: String, total: Int) -> Option<String>
+
+effect Payments =
+    | Charge(order: String, total: Int) -> Result<String, Declined>
+
+fn charge(order: String, total: Int) -> Result<String, PaymentFailed> requires Payments {
+    match Payments.Charge(order, total) {
+        Ok(value) => value
+        Err(Declined(_) as err) => PaymentFailed(order) caused_by err
+    }
+}
+
+fn place(order: String, item: Item)
+    -> Result<{ order: String, status: Quote, approver: String?, receipt: String? }, OrderFailed>
+    requires { Inventory, Approval, Payments }
+{
+    let quote = Inventory.Quote(item)!
+    match quote {
+        Backordered(_) => { order: order, status: quote, approver: None, receipt: None }
+        Priced(total) => match (Approval.Wait(order, total)) {
+            None => { order: order, status: quote, approver: None, receipt: None }
+            Some(who) => {
+                let receipt = charge(order, total)!
+                { order: order, status: quote, approver: Some(who), receipt: Some(receipt) }
+            }
+        }
+    }
+}
+"#
