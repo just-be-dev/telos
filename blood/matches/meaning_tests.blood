@@ -1,0 +1,22 @@
+/// `meaning` decides by a few values that stand for the rest: here against many more.
+namespace matches
+
+fn summed_up(m: Meaning) -> str { "${m.uncovered.is_some()} ${m.falls_through.is_some()} ${if m.unreachable is .Some(i) { "$i" } else { "" }}" }
+
+test "more values change nothing" (seed: u64) {
+    let r = verify.check(seed: seed * 1000, trials: 60, name: "values") { mut d =>
+        let types = drawn_types()
+        let t = types[d.pick(types.len())].clone()
+        let arms = drawn_arms(mut d, t, true)
+        d.show("match", show_match(t, arms))
+        let seen = seen_in(arms)
+        let few = meaning(arms, built(t, seen, seen.depth + 1))
+        // Constants and strings that the arms don't mention, and two constructors deeper.
+        for n: i64 in -12..13 { seen.ints.push(n) }
+        let far: Vec<i64> = [1000, HUGE - 7, HUGE + 1]
+        for n in far { seen.ints.push(n) }
+        seen.texts.push("other")
+        summed_up(meaning(arms, built(t, seen, seen.depth + 3))) == summed_up(few)
+    }
+    assert found(r) == ""
+}

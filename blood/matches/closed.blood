@@ -1,0 +1,131 @@
+/// A `match` on a parameter whose type is written out: what the checker and the runtime say of it, against
+/// what it means.
+namespace matches
+
+/// What the checker says of a program, with its line for each error, and the program ready to run if verified.
+struct Checked {
+    status: check.Status
+    errors: Vec<(str, u64)>
+    unchecked: bool
+    text: str
+    program: Option<embed.Program>
+    refused: str
+}
+
+fn checked(text: str) -> Checked {
+    let out = Checked { status: .Rejected, errors: [], unchecked: false, text: "", program: .None, refused: "" }
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return out }
+    let parsed = try syntax.parse(source)
+    if parsed is .Err(d) { out.errors.push(("syntax", 0)); out.text = d.render(source) }
+    let .Ok(written) = parsed else { return out }
+    let v = check.verify(written)
+    out.status = v.report.status
+    for d in v.report.diagnostics {
+        if d.code == "unchecked" { out.unchecked = true }
+        if d.severity is .Error {
+            out.errors.push((d.code.clone(), if d.js_location(source) is .Some(at) { at.0.to_u64() } else { 0 }))
+            out.text.push("${d.render(source)}; ")
+        }
+    }
+    if out.status is .Verified {
+        match move (try embed.Program.from_checked(check.compile(v.program, v.report))) {
+            .Ok(p) => out.program = .Some(move p)
+            .Err(e) => out.refused = e.message()
+        }
+    }
+    out
+}
+
+fn Checked.line_of(c: Checked, code: str) -> Option<u64> {
+    for e in c.errors { if e.0 == code { return .Some(e.1) } }
+    .None
+}
+
+fn host(t: Ty, v: Val) -> embed.HostValue {
+    match v {
+        .Bool(b) => .Bool(b)
+        .Int(n) => .Int(ast.IntLiteral.from_digits(n < 0, show_int(n).strip_prefix("-") ?? show_int(n)) ?? ast.IntLiteral { negative: false, digits: "0" })
+        .Text(s) => .String(s.clone())
+        .Case(name, held) => {
+            let types = parts_of(t, name)
+            let parts: Vec<embed.HostValue> = []
+            for i in 0..held.len() { parts.push(host(types[i], held[i])) }
+            match t {
+                .Tuple(_) => if parts.is_empty() { .Unit } else { .Tuple(move parts) }
+                .Option(_) => .Variant { family: .Option, tag: name.clone(), fields: move parts }
+                .Result(_, _) => .Variant { family: .Result, tag: name.clone(), fields: move parts }
+                .Errors(_) => .Variant { family: .Error, tag: name.clone(), fields: move parts }
+                _ => .Variant { family: .Named(show_type(t)), tag: name.clone(), fields: move parts }
+            }
+        }
+    }
+}
+
+/// `fn NAME`, with its first arm on its third line.
+fn function(name: str, t: Ty, arms: Vec<str>) -> str {
+    let out = "fn $name(x: ${show_type(t)}, t: Bool, f: Bool) -> Int {\n    match x {\n"
+    for a in arms { out.push("        $a\n") }
+    out.push("    }\n}\n")
+    out
+}
+
+/// The answer of `entry` for `v`.
+fn answer(p: embed.Program, entry: str, t: Ty, v: Val) -> str {
+    match (try p.call(entry, [host(t, v), .Bool(true), .Bool(false)])) { .Ok(r) => r.display(), .Err(e) => "stopped: ${e.message()}" }
+}
+
+/// What the checker says itself when it leaves a match out.
+const LEFT_OUT: str = "the checker didn't check it"
+
+/// What is wrong with how Telos treats this `match`, or "".
+fn judge(t: Ty, arms: Vec<Arm>) -> str {
+    let all = values(t, arms)
+    let want = meaning(arms, all)
+    let got = checked("$HEADER${function("m", t, ["${show_arm(arms[i])} => ${i + 1}" for i in 0..arms.len()])}")
+    if got.unchecked || got.status is .Incomplete { return LEFT_OUT.clone() }
+    for e in got.errors { if e.0 != "non-exhaustive" && e.0 != "unreachable" { return "unexpected: ${got.text}" } }
+    let verified = got.status is .Verified
+    if verified {
+        if want.falls_through is .Some(v) { return "unsound: verified, but no arm takes ${show_value(v)}" }
+        if want.uncovered is .Some(v) { return "unsound: verified, but only a guard takes ${show_value(v)}" }
+    }
+    let missing = got.line_of("non-exhaustive").is_some()
+    if missing && want.uncovered.is_none() { return "too strict: ${got.text}" }
+    if !missing { if want.uncovered is .Some(v) { return "missed: ${show_value(v)} isn't covered: ${got.text}" } }
+    // The header has six lines, and the function two before its arms.
+    let said: Option<u64> = if got.line_of("unreachable") is .Some(line) { .Some(line - 9) } else { .None }
+    if said != want.unreachable {
+        return "unreachable: the checker says ${if said is .Some(i) { "arm ${i + 1}" } else { "none" }}, the spec ${if want.unreachable is .Some(i) { "arm ${i + 1}" } else { "none" }}"
+    }
+    if verified {
+        let .Some(p) = got.program else { return "runtime: refuses the verified program: ${got.refused}" }
+        for v in all {
+            let arm = "${(chosen(arms, v) ?? 0) + 1}"
+            let ran = answer(p, "m", t, v)
+            if ran != arm { return "runtime: ${show_value(v)} runs $ran, not arm $arm" }
+        }
+    }
+    ""
+}
+
+/// Whether the runtime takes each arm, alone, for the values it should. This also runs the arms of a match
+/// that the checker refuses.
+fn judge_alone(t: Ty, arms: Vec<Arm>) -> str {
+    let text = HEADER.clone()
+    for i in 0..arms.len() {
+        // The guard keeps `_` reachable whatever the pattern is.
+        let shown = if arms[i].guard is .None { "${show_pat(arms[i].pat)} ?> t" } else { show_arm(arms[i]) }
+        text.push(function("p$i", t, ["$shown => 1", "_ => 0"]))
+    }
+    let got = checked(text)
+    if got.unchecked || got.status is .Incomplete { return LEFT_OUT.clone() }
+    let .Some(p) = got.program else { return "unexpected: ${got.text}${got.refused}" }
+    for i in 0..arms.len() {
+        for v in values(t, arms) {
+            let want = if takes(arms[i], v) { "1" } else { "0" }
+            if answer(p, "p$i", t, v) != want { return "runtime: ${show_arm(arms[i])} on ${show_value(v)} isn't $want" }
+        }
+    }
+    ""
+}

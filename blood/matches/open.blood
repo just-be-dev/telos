@@ -1,0 +1,111 @@
+/// A `match` on a result whose errors are inferred, and the callers that feed it (spec §8.1, §8.3.3): the
+/// program has to be refused when a caller can pass an error that no arm takes.
+///
+///     fn h(r) { match r { ARMS } }
+///     fn g0() -> Result<Bool, S> { V }
+///     fn main() -> List<Int> { [h(g0())] }
+///
+/// The unknown errors of `r` are one more error, `Other`, that no pattern can name.
+namespace matches
+
+/// How the value gets from a caller to the match.
+@derive(Copy, Eq)
+enum Way { Direct, Wrapper, Tuple, Lambda, Join, Nested }
+
+fn every_error() -> Vec<str> { ["A", "B", "C"] }
+
+/// Every choice of at least one error.
+fn error_sets() -> Vec<Vec<str>> { [["A"], ["B"], ["C"], ["A", "B"], ["A", "C"], ["B", "C"], ["A", "B", "C"]] }
+
+fn open_type() -> Ty { .Result([.Bool], ["A", "B", "C", "Other"]) }
+
+/// The name of the error in `Err(..)`.
+fn error_of(v: Val) -> Option<str> {
+    if v is .Case(_, held) { if held[0] is .Case(name, _) { return .Some(name.clone()) } }
+    .None
+}
+
+/// The errors a pattern names.
+fn named_errors(p: Pat, inside: bool, mut out: Vec<str>) {
+    match p {
+        .Case(name, parts) => if inside { out.push(name.clone()) } else { for q in parts { named_errors(q, name == "Err", mut out) } }
+        .Or(alts) => for q in alts { named_errors(q, inside, mut out) }
+        .As(of, _) => named_errors(of[0], inside, mut out)
+        _ => {}
+    }
+}
+
+/// The whole program; caller `i` returns `returned[i]`.
+fn open_program(way: Way, arms: Vec<Arm>, callers: Vec<Vec<str>>, returned: Vec<Val>) -> str {
+    let rows = ""
+    for i in 0..arms.len() {
+        let p = show_pat(arms[i].pat)
+        rows.push("        ${if way is .Tuple { "($p, _)" } else { p }} => ${i + 1}\n")
+    }
+    let out = HEADER.clone()
+    out.push(match way {
+        .Direct => "fn h(r) {\n    match r {\n$rows    }\n}\n"
+        .Wrapper => "fn h(r) {\n    match r {\n$rows    }\n}\nfn w(r) { h(r) }\n"
+        .Tuple => "fn h(r) {\n    match (r, true) {\n$rows    }\n}\n"
+        .Join => "fn h(r, c: Bool) {\n    let s = c ? { r } ?? { Err(A) }\n    match s {\n$rows    }\n}\n"
+        .Nested => "fn h(r) {\n    match r {\n$rows    }\n}\nfn w(r, n: Int) -> Int {\n    n == 0 ? { h(r) } ?? { w(r, n - 1) }\n}\n"
+        .Lambda => ""
+    })
+    let calls: Vec<str> = []
+    for i in 0..callers.len() {
+        out.push("fn g$i() -> Result<Bool, ${std.text.join(callers[i], " | ")}> { ${show_value(returned[i])} }\n")
+        calls.push(match way { .Wrapper => "w(g$i())", .Join => "h(g$i(), true)", .Nested => "w(g$i(), 2)", _ => "h(g$i())" })
+    }
+    let all = std.text.join(calls, ", ")
+    out.push(if way is .Lambda { "fn main() -> List<Int> {\n    let h = fn(r) {\n    match r {\n$rows    }\n    }\n    [$all]\n}\n" } else { "fn main() -> List<Int> { [$all] }\n" })
+    out
+}
+
+/// What is wrong with how Telos treats this program, or "".
+fn judge_open(way: Way, arms: Vec<Arm>, callers: Vec<Vec<str>>) -> str {
+    // At least two deep, for a value with each error.
+    let seen = seen_in(arms)
+    let all = built(open_type(), seen, std.num.max(seen.depth + 1, 2))
+    // A caller returns a value that no arm takes, or else one of its errors.
+    let returned: Vec<Val> = []
+    let hole: Option<Val> = .None
+    for errors in callers {
+        let one: Option<Val> = .None
+        for v in all {
+            let e = error_of(v)
+            let lost = chosen(arms, v).is_none()
+            if e is .Some(name) { if !errors.contains(name) { continue } }
+            if lost && hole.is_none() { hole = .Some(v.clone()) }
+            if one.is_none() && e.is_some() || lost { one = .Some(v.clone()) }
+            if lost { break }
+        }
+        if one is .Some(v) { returned.push(v.clone()) }
+    }
+    // On its own, the match has to cover `Ok`, the errors it names and, if it takes any error, all of them.
+    let own: Vec<str> = if way is .Join { ["A"] } else { [] }
+    for a in arms { named_errors(a.pat, false, mut own) }
+    let any = true
+    for v in all { if error_of(v) == Option.Some("Other") && chosen(arms, v).is_none() { any = false } }
+    let gap: Option<Val> = .None
+    for v in all {
+        let mine = if error_of(v) is .Some(name) { any || own.contains(name) } else { true }
+        if mine && chosen(arms, v).is_none() { gap = .Some(v.clone()) }
+    }
+    let shadowed = meaning(arms, all).unreachable
+
+    let text = open_program(way, arms, callers, returned)
+    let got = checked(text)
+    if got.unchecked || got.status is .Incomplete { return LEFT_OUT.clone() }
+    let refusals: Vec<str> = ["non-exhaustive", "undeclared-error", "unreachable", "type-mismatch", "pattern"]
+    for e in got.errors { if !refusals.contains(e.0) { return "unexpected: ${got.text}" } }
+    if !(got.status is .Verified) {
+        return if shadowed.is_none() && gap.is_none() && hole.is_none() { "too strict: ${got.text}" } else { "" }
+    }
+    if hole is .Some(v) { return "unsound: verified, but no arm takes ${show_value(v)}" }
+    if gap is .Some(v) { return "missed: verified, but ${show_value(v)} isn't covered" }
+    if shadowed is .Some(i) { return "missed: verified, but arm ${i + 1} is unreachable" }
+    let .Some(p) = got.program else { return "runtime: refuses the verified program: ${got.refused}" }
+    let want = "[${std.text.join(["${(chosen(arms, v) ?? 0) + 1}" for v in returned], ", ")}]"
+    let ran = match (try p.call("main", [])) { .Ok(r) => r.display(), .Err(e) => "stopped: ${e.message()}" }
+    if ran != want { "runtime: gives $ran, not $want" } else { "" }
+}

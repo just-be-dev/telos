@@ -18,6 +18,7 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `cli/compile.blood` | `telos compile` | done |
 | `cli/run.blood`, `cli/source.blood` | `telos-run`, the runner the conformance tools drive | done |
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` | done, with fixes (`differences/fmt.md`) |
+| `matches/` | the Python and Z3 in `formal/`, which are removed: a search for bugs in `match`, part of `blood test` | done ([matches/README.md](matches/README.md)) |
 | `lsp/`, `cli/lsp.blood` | telos-lsp, which is removed: the language server (`blood build telos.lsp.main -o out/telos-lsp`) | done ([lsp/README.md](lsp/README.md), `differences/lsp.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples, which are removed | done ([journal/README.md](journal/README.md)) |
 | `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done ([conformance/README.md](conformance/README.md)) |

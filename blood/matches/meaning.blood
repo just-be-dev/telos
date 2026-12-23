@@ -1,0 +1,150 @@
+/// What a `match` means, read off spec §2.3.4, §2.3.6, §2.3.7 and §8.2 and decided by trying values.
+///
+/// Patterns only compare an `Int` with constants and a `String` with literals, and look a bounded number of
+/// constructors deep. So one value from each gap between the constants, one string that no pattern names
+/// and one value past that depth stand for all the others: what holds for `values` holds for the type.
+namespace matches
+
+/// The constants in some arms, and how deep the arms look.
+struct Seen {
+    ints: Vec<i64>
+    texts: Vec<str>
+    depth: u64
+}
+
+fn look(p: Pat, depth: u64, mut seen: Seen) {
+    if depth > seen.depth { seen.depth = depth }
+    match p {
+        .Any | .Bind(_) | .Bool(_) => {}
+        .Ints(a, b) => { seen.ints.push(a); seen.ints.push(b) }
+        .Text(s) => seen.texts.push(s.clone())
+        .Case(_, parts) => for q in parts { look(q, depth + 1, mut seen) }
+        .Or(alts) => for q in alts { look(q, depth, mut seen) }
+        .As(of, _) => look(of[0], depth, mut seen)
+    }
+}
+
+fn seen_in(arms: Vec<Arm>) -> Seen {
+    let seen = Seen { ints: [], texts: ["w"], depth: 0 }
+    for a in arms {
+        look(a.pat, 0, mut seen)
+        if a.guard is .Above(k) { seen.ints.push(k) }
+    }
+    let ints: Vec<i64> = [0]
+    for n in seen.ints { ints.push(n - 1); ints.push(n); ints.push(n + 1) }
+    seen.ints = move ints
+    seen.ints.sort()
+    seen.ints.dedup()
+    seen.texts.sort()
+    seen.texts.dedup()
+    seen
+}
+
+/// Values of `t` that stand for all of them as far as `arms` can tell.
+fn values(t: Ty, arms: Vec<Arm>) -> Vec<Val> {
+    let seen = seen_in(arms)
+    built(t, seen, seen.depth + 1)
+}
+
+/// The values of `t` with these constants and strings, `depth` constructors deep.
+fn built(t: Ty, seen: Seen, depth: u64) -> Vec<Val> {
+    match t {
+        .Bool => [Val.Bool(true), Val.Bool(false)]
+        .Int => [Val.Int(n) for n in seen.ints]
+        .Text => [Val.Text(s.clone()) for s in seen.texts]
+        _ => {
+            let out: Vec<Val> = []
+            for s in shapes(t) {
+                // Past the depth, the first constructor will do, if it holds nothing.
+                if depth == 0 && !out.is_empty() { break }
+                let rows: Vec<Vec<Val>> = [[]]
+                for part in s.parts {
+                    let choices = built(part, seen, if depth == 0 { 0 } else { depth - 1 })
+                    let longer: Vec<Vec<Val>> = []
+                    for row in rows { for c in choices { let one = row.clone(); one.push(c.clone()); longer.push(move one) } }
+                    rows = move longer
+                }
+                for row in rows { out.push(.Case(s.name.clone(), row.clone())) }
+            }
+            out
+        }
+    }
+}
+
+/// What a guard can see of the names a pattern bound.
+struct Bound {
+    n: i64
+    b: bool
+}
+
+fn fits(p: Pat, v: Val, mut bound: Bound) -> bool {
+    match p {
+        .Any => true
+        .Bind(_) => {
+            if v is .Int(n) { bound.n = n }
+            if v is .Bool(b) { bound.b = b }
+            true
+        }
+        .Bool(b) => if v is .Bool(x) { x == b } else { false }
+        .Ints(first, last) => if v is .Int(n) { first <= n && n <= last } else { false }
+        .Text(s) => if v is .Text(x) { x == s } else { false }
+        .Case(name, parts) => {
+            let .Case(built_by, held) = v else { return false }
+            if built_by != name { return false }
+            for i in 0..parts.len() { if !fits(parts[i], held[i], mut bound) { return false } }
+            true
+        }
+        .Or(alts) => {
+            for q in alts { if fits(q, v, mut bound) { return true } }
+            false
+        }
+        .As(of, _) => fits(of[0], v, mut bound)
+    }
+}
+
+fn pattern_fits(p: Pat, v: Val) -> bool {
+    let bound = Bound { n: 0, b: false }
+    fits(p, v, mut bound)
+}
+
+/// Whether `v` runs this arm when no earlier arm took it.
+fn takes(a: Arm, v: Val) -> bool {
+    let bound = Bound { n: 0, b: false }
+    if !fits(a.pat, v, mut bound) { return false }
+    match a.guard { .None | .Always => true, .Never => false, .Above(k) => bound.n > k, .Bound => bound.b }
+}
+
+/// The arm that `v` runs.
+fn chosen(arms: Vec<Arm>, v: Val) -> Option<u64> {
+    for i in 0..arms.len() { if takes(arms[i], v) { return .Some(i) } }
+    .None
+}
+
+/// What the spec says of a `match` whose value is one of `all`.
+struct Meaning {
+    /// A value that only guarded arms can take: a guard never proves coverage (§2.3.4).
+    uncovered: Option<Val>
+    /// The first arm whose values earlier unguarded arms all take.
+    unreachable: Option<u64>
+    /// A value that no arm takes, guards included.
+    falls_through: Option<Val>
+}
+
+fn meaning(arms: Vec<Arm>, all: Vec<Val>) -> Meaning {
+    let out = Meaning { uncovered: .None, unreachable: .None, falls_through: .None }
+    let reached: Vec<bool> = [false for _ in 0..arms.len()]
+    for v in all {
+        let taken = false
+        for i in 0..arms.len() {
+            if taken { break }
+            if pattern_fits(arms[i].pat, v) {
+                reached[i] = true
+                if arms[i].guard is .None { taken = true }
+            }
+        }
+        if !taken && out.uncovered.is_none() { out.uncovered = .Some(v.clone()) }
+        if chosen(arms, v).is_none() && out.falls_through.is_none() { out.falls_through = .Some(v.clone()) }
+    }
+    for i in 0..arms.len() { if !reached[i] && out.unreachable.is_none() { out.unreachable = .Some(i) } }
+    out
+}

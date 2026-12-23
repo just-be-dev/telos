@@ -1,0 +1,70 @@
+/// Every `match` with a few arms over small types: `verify` walks all the lists of arms, shortest first,
+/// so the first one it reports is as short as they come.
+namespace matches
+
+/// The match that a search found, what is wrong with it, and for a random one what runs it again; or "".
+fn found<A>(p: verify.Proof<A>) -> str {
+    match p {
+        .Violated { id, detail, .. } => match (try std.text.split_once(detail, "trace: ")) { .Ok(s) => s.after.clone(), .Err(_) => id.text() }
+        .Unknown { detail, .. } => "nothing was tried: $detail"
+        _ => ""
+    }
+}
+
+/// The lists of up to `most` arms out of `pats` that start with one of `first`.
+struct Lists {
+    t: Ty
+    pats: Vec<Pat>
+    most: u64
+    first: Vec<u64>
+}
+
+@derive(Eq, Hash)
+struct Picked { arms: Vec<u64> }
+
+impl verify.Model<Picked, u64> for Lists {
+    fn init(m: Lists, mut out: Vec<Picked>) { for i in m.first { out.push(Picked { arms: [i] }) } }
+    fn actions(m: Lists, s: Picked, mut out: Vec<u64>) { if s.arms.len() < m.most { for i in 0..m.pats.len() { out.push(i) } } }
+    fn step(_m: Lists, s: Picked, i: u64) -> Option<Picked> { let arms = s.arms.clone(); arms.push(i); .Some(Picked { arms: move arms }) }
+    fn check(m: Lists, s: Picked, mut broken: Vec<verify.FailureId>) {
+        let arms = [Arm { pat: m.pats[i].clone(), guard: .None } for i in s.arms]
+        let wrong = judge(m.t, arms)
+        if wrong != "" { broken.push(verify.FailureId.invariant(show_match(m.t, arms), .Custom(wrong))) }
+    }
+}
+
+fn all_lists(t: Ty, depth: u64, most: u64) -> u64 needs { std.test.Asserts } { some_lists(t, depth, most, 1, 0) }
+
+/// A share of the lists: those whose first arm is the `at`th of every `of` patterns.
+fn some_lists(t: Ty, depth: u64, most: u64, of: u64, at: u64) -> u64 needs { std.test.Asserts } {
+    let pats = patterns(t, depth)
+    std.test.assert_eq("each pattern alone", judge_alone(t, [Arm { pat: p.clone(), guard: .None } for p in pats]), "")
+    let sp = verify.spec<Lists, Picked, u64>(Lists { t: t.clone(), pats: pats.clone(), most, first: [i for i in 0..pats.len() if i % of == at] })
+    let g = sp.try_explore(verify.ExploreOptions { name: "matches" })
+    assert found(g.verdict) == ""
+    assert g.verdict is .Proved(_)
+    g.space.states_len()
+}
+
+fn named(name: str) -> Ty { .Named(name.clone()) }
+
+test "every match on Bool" { assert all_lists(.Bool, 1, 4) == 120 }
+test "every match on Unit" { assert all_lists(.Tuple([]), 1, 3) == 14 }
+test "every match on Int" { assert all_lists(.Int, 1, 4) == 340 }
+test "every match on String" { assert all_lists(.Text, 1, 4) == 30 }
+test "every match on Color" { assert all_lists(named("Color"), 1, 4) == 340 }
+test "every match on Bool?" { assert all_lists(.Option([.Bool]), 2, 4) == 780 }
+test "every match on (Bool, Bool)" { assert all_lists(.Tuple([.Bool, .Bool]), 2, 3) == 1110 }
+test "every match on Bool??" { assert all_lists(.Option([.Option([.Bool])]), 2, 3) == 399 }
+test "every match on Result<Bool, A>" { assert all_lists(.Result([.Bool], ["A"]), 2, 4) == 1554 }
+test "every match on Result<Unit, A | B>" { assert all_lists(.Result([.Tuple([])], ["A", "B"]), 2, 3) == 819 }
+test "every match on Result<Bool, A | B>" { assert all_lists(.Result([.Bool], ["A", "B"]), 3, 3) == 1110 }
+test "every match on Nat" { assert all_lists(named("Nat"), 2, 4) == 780 }
+test "every match on Nat, deeper" { assert all_lists(named("Nat"), 3, 3) == 399 }
+// 6,174 together: a test may take 30 seconds.
+test "every match on Shape, first third" { assert some_lists(named("Shape"), 2, 3, 3, 0) == 2058 }
+test "every match on Shape, second third" { assert some_lists(named("Shape"), 2, 3, 3, 1) == 2058 }
+test "every match on Shape, last third" { assert some_lists(named("Shape"), 2, 3, 3, 2) == 2058 }
+test "every match on (Color, Bool)" { assert all_lists(.Tuple([named("Color"), .Bool]), 2, 3) == 2379 }
+test "every match on Int?" { assert all_lists(.Option([.Int]), 2, 3) == 258 }
+test "every match on (Int, Bool)" { assert all_lists(.Tuple([.Int, .Bool]), 2, 3) == 2379 }

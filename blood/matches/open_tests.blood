@@ -1,0 +1,46 @@
+/// Every `match` with a few arms on a result whose errors are inferred, for every set of errors a caller declares.
+namespace matches
+
+/// Lists of up to `most` arms that start with one of `first`, reached by `way`.
+struct OpenLists {
+    way: Way
+    pats: Vec<Pat>
+    most: u64
+    first: Vec<u64>
+}
+
+impl verify.Model<Picked, u64> for OpenLists {
+    fn init(m: OpenLists, mut out: Vec<Picked>) { for i in m.first { out.push(Picked { arms: [i] }) } }
+    fn actions(m: OpenLists, s: Picked, mut out: Vec<u64>) { if s.arms.len() < m.most { for i in 0..m.pats.len() { out.push(i) } } }
+    fn step(_m: OpenLists, s: Picked, i: u64) -> Option<Picked> { let arms = s.arms.clone(); arms.push(i); .Some(Picked { arms: move arms }) }
+    fn check(m: OpenLists, s: Picked, mut broken: Vec<verify.FailureId>) {
+        let arms = [Arm { pat: m.pats[i].clone(), guard: .None } for i in s.arms]
+        for errors in error_sets() {
+            let wrong = judge_open(m.way, arms, [errors.clone()])
+            if wrong != "" { broken.push(verify.FailureId.invariant("${std.text.join(errors, " | ")} into { ${std.text.join([show_arm(a) for a in arms], "; ")} }", .Custom(wrong))) }
+        }
+    }
+}
+
+fn all_open(way: Way, most: u64) -> u64 needs { std.test.Asserts } { some_open(way, most, 1, 0) }
+
+/// A share of the lists: those whose first arm is the `at`th of every `of` patterns.
+fn some_open(way: Way, most: u64, of: u64, at: u64) -> u64 needs { std.test.Asserts } {
+    let pats: Vec<Pat> = [.Any, .Case("Ok", [.Any]), .Case("Ok", [.Bool(true)])]
+    let errors: Vec<Pat> = [.Any, .Case("A", []), .Case("B", [.Any]), .Case("B", [.Ints(0, 0)]), .Case("C", [.Any, .Any]), .Case("C", [.Bool(true), .Any])]
+    for e in errors { pats.push(.Case("Err", [e.clone()])) }
+    let g = verify.spec<OpenLists, Picked, u64>(OpenLists { way, pats: pats.clone(), most, first: [i for i in 0..pats.len() if i % of == at] }).try_explore(verify.ExploreOptions { name: "matches" })
+    assert found(g.verdict) == ""
+    assert g.verdict is .Proved(_)
+    g.space.states_len()
+}
+
+// 819 together.
+test "inferred errors, matched directly, first third" { assert some_open(.Direct, 3, 3, 0) == 273 }
+test "inferred errors, matched directly, second third" { assert some_open(.Direct, 3, 3, 1) == 273 }
+test "inferred errors, matched directly, last third" { assert some_open(.Direct, 3, 3, 2) == 273 }
+test "inferred errors, through a function" { assert all_open(.Wrapper, 2) == 90 }
+test "inferred errors, in a tuple" { assert all_open(.Tuple, 2) == 90 }
+test "inferred errors, in a closure" { assert all_open(.Lambda, 2) == 90 }
+test "inferred errors, met by a known one" { assert all_open(.Join, 2) == 90 }
+test "inferred errors, through a recursive function" { assert all_open(.Nested, 2) == 90 }

@@ -1,0 +1,147 @@
+/// Longer matches than the lists of arms reach, drawn at random: arms that divide a type between them, then a few changes.
+namespace matches
+
+/// Patterns that together take every value of `t`.
+fn divided(mut d: std.Tape, t: Ty, depth: u64) -> Vec<Pat> {
+    if depth == 0 || d.pick(5) == 0 { return [Pat.Any] }
+    match t {
+        .Bool => [Pat.Bool(true), Pat.Bool(false)]
+        .Int => {
+            let out: Vec<Pat> = []
+            let at = d.int_span(-3, 2)
+            for _ in 0..d.uint_span(1, 3) {
+                let last = at + d.int_span(0, 3)
+                out.push(.Ints(at, last))
+                at = last + d.int_span(1, 2)
+            }
+            if d.pick(8) == 0 { out.push(.Ints(HUGE, HUGE)) }
+            out.push(.Any)
+            out
+        }
+        .Text => {
+            let out: Vec<Pat> = []
+            for s in ["a", "", "é"] { if d.bool() { out.push(.Text(s.clone())) } }
+            out.push(.Any)
+            out
+        }
+        _ => {
+            let out: Vec<Pat> = []
+            let all = shapes(t)
+            for s in all {
+                // An error set may end in a catch-all.
+                if t is .Errors(_) { if d.pick(5) == 0 { out.push(.Any); return out } }
+                // Divide one part only when there would be too many rows.
+                let one = d.pick(s.parts.len() + 1)
+                let rows: Vec<Vec<Pat>> = [[]]
+                for i in 0..s.parts.len() {
+                    let choices: Vec<Pat> = if one == s.parts.len() || one == i { divided(mut d, s.parts[i], depth - 1) } else { [Pat.Any] }
+                    if rows.len() * choices.len() > 12 { choices = [Pat.Any] }
+                    let longer: Vec<Vec<Pat>> = []
+                    for row in rows { for c in choices { let r = row.clone(); r.push(c.clone()); longer.push(move r) } }
+                    rows = move longer
+                }
+                for row in rows { out.push(.Case(s.name.clone(), row.clone())) }
+            }
+            out
+        }
+    }
+}
+
+fn has_name(p: Pat) -> bool {
+    match p {
+        .Bind(_) | .As(_, _) => true
+        .Case(_, parts) | .Or(parts) => {
+            for q in parts { if has_name(q) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+/// One change to a pattern of `t`, at some depth.
+fn changed(mut d: std.Tape, t: Ty, p: Pat) -> Pat {
+    if p is .Case(name, parts) {
+        if !parts.is_empty() && d.pick(3) > 0 {
+            let i = d.pick(parts.len())
+            let out = parts.clone()
+            out[i] = changed(mut d, parts_of(t, name)[i], parts[i])
+            return .Case(name.clone(), move out)
+        }
+    }
+    if p is .Any {
+        let choices = patterns(t, 1)
+        return choices[d.pick(choices.len())].clone()
+    }
+    if d.bool() { .Any } else { .As([p.clone()], "w") }
+}
+
+/// The pattern with its first `_` of type `Int` or `Bool` named, for a guard to use.
+fn named_part(t: Ty, p: Pat, mut found: Option<Ty>) -> Pat {
+    if found.is_some() { return p.clone() }
+    match p {
+        .Any => match t {
+            .Int => { found = .Some(.Int); .Bind("n") }
+            .Bool => { found = .Some(.Bool); .Bind("b") }
+            _ => .Any
+        }
+        .Case(name, parts) => {
+            let types = parts_of(t, name)
+            let out: Vec<Pat> = []
+            for i in 0..parts.len() { out.push(named_part(types[i], parts[i], mut found)) }
+            .Case(name.clone(), move out)
+        }
+        _ => p.clone()
+    }
+}
+
+fn without(mut arms: Vec<Arm>, i: u64) {
+    let kept: Vec<Arm> = []
+    for j in 0..arms.len() { if j != i { kept.push(arms[j].clone()) } }
+    arms = move kept
+}
+
+/// Between one and eight arms on a `t`.
+fn drawn_arms(mut d: std.Tape, t: Ty, guards: bool) -> Vec<Arm> {
+    let arms = [Arm { pat: p.clone(), guard: .None } for p in divided(mut d, t, 1 + d.pick(3))]
+    for _ in 0..d.pick(5) {
+        let i = d.pick(arms.len())
+        let j = d.pick(arms.len())
+        match d.pick(if guards { 8 } else { 6 }) {
+            0 => if arms.len() > 1 { without(mut arms, i) }
+            1 => { let a = arms[i].clone(); arms[i] = arms[j].clone(); arms[j] = move a }
+            2 => { let a = arms[i].clone(); without(mut arms, i); arms.push(move a) }
+            3 => arms.push(arms[i].clone())
+            // A name stays as it is: a guard may use it, and an arm can't have it twice.
+            4 => if !has_name(arms[i].pat) { arms[i].pat = changed(mut d, t, arms[i].pat) }
+            5 => if i != j && arms[i].guard is .None && arms[j].guard is .None && !has_name(arms[i].pat) && !has_name(arms[j].pat) {
+                let both: Vec<Pat> = []
+                for p in [arms[i].pat.clone(), arms[j].pat.clone()] { if p is .Or(alts) { for q in alts { both.push(q.clone()) } } else { both.push(p.clone()) } }
+                arms[i].pat = .Or(move both)
+                without(mut arms, j)
+            }
+            6 => if arms[i].guard is .None { arms[i].guard = if d.bool() { .Always } else { .Never } }
+            _ => if arms[i].guard is .None {
+                let found: Option<Ty> = .None
+                let p = named_part(t, arms[i].pat, mut found)
+                if found is .Some(f) { arms[i] = Arm { pat: move p, guard: if f is .Int { .Above(d.int_span(-1, 2)) } else { .Bound } } }
+            }
+        }
+    }
+    arms.truncate(8)
+    arms
+}
+
+/// The types they are drawn for.
+fn drawn_types() -> Vec<Ty> {
+    let nat: Ty = .Named("Nat")
+    let color: Ty = .Named("Color")
+    let shape_: Ty = .Named("Shape")
+    [
+        .Int, .Text, .Tuple([.Int, .Int]), .Tuple([.Bool, .Bool, .Bool]), .Tuple([color.clone(), color.clone()]), .Option([shape_.clone()])
+        .Option([.Option([color.clone()])]), .Tuple([nat.clone(), nat.clone()]), .Result([.Int], ["A", "B", "C"]), .Result([.Option([shape_.clone()])], ["A", "B"])
+        .Result([.Tuple([.Bool, .Text])], ["C"]), .Result([.Result([.Bool], ["A"])], ["B", "C"]), .Tuple([.Option([.Int]), .Result([color.clone()], ["A", "B"])])
+        .Option([.Tuple([shape_.clone(), nat.clone()])]), .Tuple([.Text, .Option([.Bool])]), .Result([nat.clone()], ["A", "C"]), shape_.clone(), nat.clone()
+    ]
+}
+
+fn drawn_errors(mut d: std.Tape) -> Vec<str> { error_sets()[d.pick(7)].clone() }

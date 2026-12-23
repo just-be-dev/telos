@@ -1,0 +1,164 @@
+/// The part of Telos that the search for `match` bugs talks about: types, values, patterns and arms, how
+/// each is written, and every pattern of a type up to a depth. Nothing here is shared with the checker or the runtime.
+namespace matches
+
+/// The declarations each program starts with (`parts_of` knows them too).
+const HEADER: str = "error A\nerror B(code: Int)\nerror C(flag: Bool, why: String)\ntype Color = | Red | Green | Blue\ntype Shape = | Dot | Circle(Int) | Pair(Bool, Color)\ntype Nat = | Z | S(Nat)\n"
+
+/// `Option` and `Result` hold one type each, in a list because a type can't hold itself.
+enum Ty {
+    Bool
+    Int
+    Text
+    Named(str)
+    /// `()` when empty.
+    Tuple(Vec<Ty>)
+    Option(Vec<Ty>)
+    Result(Vec<Ty>, Vec<str>)
+    /// What `Err` holds.
+    Errors(Vec<str>)
+}
+
+/// A way to build a value of a type: the constructor ("" for a tuple) and what it holds.
+struct Shape {
+    name: str
+    parts: Vec<Ty>
+}
+
+fn shape(name: str, move parts: Vec<Ty>) -> Shape { Shape { name: name.clone(), parts: move parts } }
+
+/// Every way to build a `t`; none for the types whose values are literals.
+fn shapes(t: Ty) -> Vec<Shape> {
+    match t {
+        .Bool | .Int | .Text => []
+        .Tuple(items) => [shape("", items.clone())]
+        .Option(inner) => [shape("None", []), shape("Some", inner.clone())]
+        .Result(ok, errors) => [shape("Ok", ok.clone()), shape("Err", [Ty.Errors(errors.clone())])]
+        .Errors(names) => [
+            match n { "B" => shape(n, [Ty.Int]), "C" => shape(n, [Ty.Bool, Ty.Text]), _ => shape(n, []) }
+            for n in names
+        ]
+        .Named(name) => match name {
+            "Color" => [shape("Red", []), shape("Green", []), shape("Blue", [])]
+            "Shape" => [shape("Dot", []), shape("Circle", [Ty.Int]), shape("Pair", [Ty.Bool, Ty.Named("Color")])]
+            _ => [shape("Z", []), shape("S", [Ty.Named("Nat")])]
+        }
+    }
+}
+
+fn parts_of(t: Ty, name: str) -> Vec<Ty> {
+    for s in shapes(t) { if s.name == name { return s.parts.clone() } }
+    []
+}
+
+fn show_type(t: Ty) -> str {
+    match t {
+        .Bool => "Bool"
+        .Int => "Int"
+        .Text => "String"
+        .Named(name) => name.clone()
+        .Tuple(items) => if items.is_empty() { "Unit" } else { "(${std.text.join([show_type(i) for i in items], ", ")})" }
+        .Option(inner) => "${show_type(inner[0])}?"
+        .Result(ok, errors) => "Result<${show_type(ok[0])}, ${std.text.join(errors, " | ")}>"
+        .Errors(names) => std.text.join(names, " | ")
+    }
+}
+
+enum Val {
+    Bool(bool)
+    Int(i64)
+    Text(str)
+    Case(str, Vec<Val>)
+}
+
+enum Pat {
+    Any
+    Bind(str)
+    Bool(bool)
+    /// The integers from the first to the second.
+    Ints(i64, i64)
+    Text(str)
+    Case(str, Vec<Pat>)
+    Or(Vec<Pat>)
+    /// One pattern, and the name for what it matches.
+    As(Vec<Pat>, str)
+}
+
+/// A guard whose meaning is plain: `t` and `f` are parameters that hold `true` and `false`.
+enum Guard {
+    None
+    Always
+    Never
+    /// The `Int` bound to `n` is above this.
+    Above(i64)
+    /// The `Bool` bound to `b`.
+    Bound
+}
+
+struct Arm {
+    pat: Pat
+    guard: Guard
+}
+
+/// Stands for 2^63, one past what 64 bits hold. No other constant comes near it.
+const HUGE: i64 = 4_000_000_000_000_000_000
+
+fn show_int(n: i64) -> str { if n >= HUGE - 1 { "922337203685477580${8 + (n - HUGE)}" } else { "$n" } }
+
+fn applied(name: str, parts: Vec<str>) -> str {
+    if parts.is_empty() && name != "" { return name.clone() }
+    "$name(${std.text.join(parts, ", ")})"
+}
+
+fn show_value(v: Val) -> str {
+    match v {
+        .Bool(b) => "$b"
+        .Int(n) => show_int(n)
+        .Text(s) => "\"$s\""
+        .Case(name, parts) => applied(name, [show_value(p) for p in parts])
+    }
+}
+
+fn show_pat(p: Pat) -> str {
+    match p {
+        .Any => "_"
+        .Bind(name) => name.clone()
+        .Bool(b) => "$b"
+        .Ints(a, b) => if a == b { show_int(a) } else { "${show_int(a)}..${show_int(b)}" }
+        .Text(s) => "\"$s\""
+        .Case(name, parts) => applied(name, [show_pat(q) for q in parts])
+        .Or(alts) => std.text.join([show_pat(q) for q in alts], " | ")
+        // `as` takes one plain pattern (spec §2.3.6).
+        .As(of, name) => if of[0] is .Or(_) || of[0] is .As(_, _) { "(${show_pat(of[0])}) as $name" } else { "${show_pat(of[0])} as $name" }
+    }
+}
+
+fn show_arm(a: Arm) -> str {
+    let guard = match a.guard { .None => "", .Always => " ?> t", .Never => " ?> f", .Above(k) => " ?> n > $k", .Bound => " ?> b" }
+    "${show_pat(a.pat)}$guard"
+}
+
+fn show_match(t: Ty, arms: Vec<Arm>) -> str { "${show_type(t)} { ${std.text.join([show_arm(a) for a in arms], "; ")} }" }
+
+/// Every pattern of `t` with at most `depth` constructors or tuples inside each other, `_` first.
+fn patterns(t: Ty, depth: u64) -> Vec<Pat> {
+    let out: Vec<Pat> = [.Any]
+    match t {
+        .Bool => { out.push(.Bool(true)); out.push(.Bool(false)) }
+        .Int => { out.push(.Ints(0, 0)); out.push(.Ints(0, 1)); out.push(.Ints(1, 3)) }
+        .Text => out.push(.Text("a"))
+        _ => if depth > 0 {
+            for s in shapes(t) {
+                let rows: Vec<Vec<Pat>> = [[]]
+                for part in s.parts {
+                    let choices = patterns(part, depth - 1)
+                    let longer: Vec<Vec<Pat>> = []
+                    for row in rows { for c in choices { let one = row.clone(); one.push(c.clone()); longer.push(move one) } }
+                    rows = move longer
+                }
+                for row in rows { out.push(.Case(s.name.clone(), row.clone())) }
+            }
+        }
+    }
+    out
+}
