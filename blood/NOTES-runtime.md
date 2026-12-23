@@ -130,8 +130,6 @@ interpreter still does.
 
 ## Known differences
 
-- Installations inside an explicit resumption that is dropped unresumed stay active, unless its
-  clause ends, which discards it. No compared program shows this.
 - differences/engine.md: a bug of Rust's not copied, and where a low `max_frames` or `max_scopes` stops a run.
 - Reading JSON input, printing opaque values in `Debug` form, lowering, and checking patterns recurse on the
   native stack with the nesting of the input. Evaluation, printing and equality do not.

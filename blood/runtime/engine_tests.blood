@@ -104,3 +104,10 @@ test "a limit on scopes holds in a loop that keeps a closure each time" {
     m.limits.max_scopes = 5000
     assert(finish(mut m, std.u64.MAX) == "Out of memory: the run exceeded its limit of 5000 scopes")
 }
+
+test "a named continuation that is dropped cleans up what an inner clause still holds" {
+    // `k` holds the bracket, and `j` the clause that holds `k`.
+    let bracket = "bracket(fn { 0 }, fn(_) { closed = closed + 1 }, fn(_) { B.Ask })"
+    let text = "effect A = Get -> Int\neffect B = Ask -> Int\nfn main() {\n mut closed = 0\n let inner = impl B { Ask, k => A.Get }\n let a = ($bracket given inner) given impl A { Get, j => 7 }\n let b = ($bracket given inner) given impl A { Get, _ => 7 }\n (a, b, closed)\n}\n"
+    assert(answer_of(text) == "(7, 7, 2)")
+}

@@ -549,7 +549,13 @@ fn reinstate(mut m: Machine, k: u64) -> bool {
     at(m, k, K_CAPTURE) != 0
 }
 
-/// Whether a frame of `k`, or of a continuation an implicit clause in it holds, is a
+/// The continuation that the clause of frame `f` still holds, or 0.
+fn still_held(m: Machine, f: u64) -> u64 {
+    let k = field(m, f, 4)
+    if field(m, f, 3) != CK_EXPLICIT { k } else if at(m, k, 0) == R_LIVE { at(m, k, 1) } else { 0 }
+}
+
+/// Whether a frame of `k`, or of a continuation a clause in it holds, is a
 /// `bracket` scope or a running release: discarding it must then run code. With `drop`, end
 /// the installations in it instead.
 fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
@@ -560,7 +566,8 @@ fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
         while f != 0 {
             let kind = kind_of(m, f)
             if kind == F_CLAUSE {
-                if field(m, f, 3) != CK_EXPLICIT { work.push(field(m, f, 4)) }
+                let inner = still_held(m, f)
+                if inner != 0 { work.push(inner) }
             } else if drop { if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } } else if kind == F_BRACKET || kind == F_RELEASE { return true }
             if f == bottom { break }
             f = at(m, f, 0)
@@ -578,7 +585,7 @@ fn within(m: Machine, top: u64, wanted: u64) -> bool {
     while f != 0 {
         let kind = kind_of(m, f)
         if kind == wanted { return true }
-        if kind == F_CLAUSE && field(m, f, 3) != CK_EXPLICIT && kont_within(m, field(m, f, 4), wanted) { return true }
+        if kind == F_CLAUSE && still_held(m, f) != 0 && kont_within(m, still_held(m, f), wanted) { return true }
         f = at(m, f, 0)
     }
     false
@@ -592,7 +599,7 @@ fn kont_within(m: Machine, k0: u64, wanted: u64) -> bool {
         while f != 0 {
             let kind = kind_of(m, f)
             if kind == wanted { return true }
-            if kind == F_CLAUSE && field(m, f, 3) != CK_EXPLICIT { work.push(field(m, f, 4)) }
+            if kind == F_CLAUSE && still_held(m, f) != 0 { work.push(still_held(m, f)) }
             if f == bottom { break }
             f = at(m, f, 0)
         }
@@ -623,7 +630,7 @@ fn take_kont(mut m: Machine, cell: u64) -> u64 {
 fn drop_top(mut m: Machine) {
     let f = m.k
     let kind = kind_of(m, f)
-    if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } else if kind == F_PROMPT { m.prompt = field(m, f, 4) } else if kind == F_CLAUSE && field(m, f, 3) != CK_EXPLICIT { let _ = walk_kont(mut m, field(m, f, 4), true) }
+    if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } else if kind == F_PROMPT { m.prompt = field(m, f, 4) } else if kind == F_CLAUSE && still_held(m, f) != 0 { let _ = walk_kont(mut m, still_held(m, f), true) }
     pop(mut m)
 }
 
