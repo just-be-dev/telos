@@ -325,7 +325,7 @@ fn step(mut m: Machine) fails { Trap } {
             if !is_option(m, v) { fail option_expected(mut m, "?", v, node) }
             if v == NONE {
                 let r = wrap_value(mut m, m.code[node + 4].to_u64(), NONE)
-                transfer(mut m, TR_RETURN, r, 0)
+                return_from(mut m, r)
             } else { m.heap[a] = at(m, v, 0) }
         }
         I_FOR => start_for(mut m, m.heap[b], a, node)?
@@ -354,9 +354,11 @@ fn step(mut m: Machine) fails { Trap } {
         I_MEMBER => select_member(mut m, m.heap[b], m.code[node + 4].to_u64(), m.code[node + 5] == 1, node)?
         I_WITH => install(mut m, node, c, m.heap[b])?
         I_LEAVE => {
-            if c == NO_LABEL { return transfer(mut m, TR_RETURN, m.heap[a], 0) }
-            leave_bodies(mut m, ins_b(w))
-            m.heap[frame_base(m) - 1] = raw(m.labels[c])
+            if c == NO_LABEL { return return_from(mut m, m.heap[a]) }
+            let to = around(m, ins_b(w))
+            m.heap[(to >> 3) + 2] = raw(m.labels[c])
+            transfer(mut m, TR_LOOP, 0, 0)
+            m.t_to = to
         }
         I_INSTALLED => installed(mut m, m.heap[a], if c == 1 { m.heap[b] } else { UNIT }, node)?
         I_INCOMING => {
@@ -448,7 +450,7 @@ fn forward(mut m: Machine, wrap: u64, v0: u64, a: u64, node: u64) fails { Trap }
         return
     }
     if wrap == WRAP_OK || wrap == WRAP_OK_SOME {
-        if c == C_ERR { return transfer(mut m, TR_RETURN, v, 0) }
+        if c == C_ERR { return return_from(mut m, v) }
         if c == C_OK {
             let inner = at(m, v, 0)
             let d = ctor_of(m, inner)
@@ -456,11 +458,11 @@ fn forward(mut m: Machine, wrap: u64, v0: u64, a: u64, node: u64) fails { Trap }
                 m.heap[a] = if wrap == WRAP_OK { inner } else { at(m, inner, 0) }
                 return
             }
-            if d == C_NONE { return transfer(mut m, TR_RETURN, v, 0) }
+            if d == C_NONE { return return_from(mut m, v) }
             v = inner
         }
     } else if wrap == WRAP_SOME {
-        if c == C_NONE { return transfer(mut m, TR_RETURN, v, 0) }
+        if c == C_NONE { return return_from(mut m, v) }
         if c == C_SOME {
             m.heap[a] = at(m, v, 0)
             return

@@ -276,19 +276,25 @@ fn enter_body(mut m: Machine, node: u64, unit: u64, creator: u64, v: u64) {
     let params = m.units[2 * unit + 1] >> 32
     let aliased = m.code[node + 5].to_u64() != NO_SYM
     let depth = if aliased { params - 1 } else { params }
-    let r = enter(mut m, unit, F_BODY, 0)
+    let r = enter(mut m, unit, F_BODY, depth)
     for i in 0..depth - 1 { m.heap[r + i] = m.heap[(creator >> 3) + 3 + i] }
     m.heap[r + depth - 1] = creator
     if aliased { m.heap[r + depth] = v }
 }
 
-/// Leave `n` enclosing `given` bodies of the unit on top of the stack, ending their
-/// installations (§7.1).
-fn leave_bodies(mut m: Machine, n: u64) {
-    for _ in 0..n {
-        pop(mut m)
-        while !is_unit(m, m.k) { let _ = abandon(mut m, kind_of(m, m.k)) }
-    }
+/// The frame `n` `given` bodies around the one on top of the stack, or around all of them (`n` 0); 0 if the top frame
+/// isn't one. Once a clause has resumed the body, frames of the clause lie between the two.
+fn around(m: Machine, n: u64) -> u64 {
+    let depth = aux_of(m, m.k)
+    if kind_of(m, m.k) != F_BODY || depth == 0 { return 0 }
+    m.heap[frame_base(m) + (if n == 0 { 0 } else { depth - n })]
+}
+
+/// Return `v` from the function that the unit on top of the stack is part of.
+fn return_from(mut m: Machine, v: u64) {
+    let to = around(m, 0)
+    transfer(mut m, TR_RETURN, v, 0)
+    m.t_to = to
 }
 
 /// Select operation `name` of `v0`: perform it if it takes no arguments.
@@ -730,7 +736,7 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
         pop(mut m)
         if k != 0 {
             if walk_kont(mut m, k, false) {
-                discard(mut m, k, NX_TRANSFER, raw(m.t_kind), m.t_val, raw(m.t_id))
+                discard(mut m, k, NX_TRANSFER, raw(m.t_kind), m.t_val, goal(m))
                 return true
             }
             if m.trace.on { trace_dropped(mut m, k) }
@@ -748,8 +754,10 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
 fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
     let f = m.k
     let error = m.val
+    let to = m.t_to
     if kind == F_REBIND { m.ctx = field(m, f, 1) } else if kind == F_PROMPT { leave_prompt(mut m, f) } else if kind == F_CLAUSE {
-        if m.trace.on { trace_raise(mut m, f, error) }
+        // An error on its way out of what the clause resumed isn't the clause's.
+        if m.trace.on { if to == 0 { trace_raise(mut m, f, error) } else { trace_passed(mut m, f) } }
         let inst = field(m, f, 1)
         let op = field(m, f, 2) >> 3
         let ck = field(m, f, 3)
@@ -761,13 +769,23 @@ fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
             let left = take_kont(mut m, k)
             if left != 0 {
                 if walk_kont(mut m, left, false) {
-                    discard(mut m, left, NX_FAIL, error, 0, 0)
+                    discard(mut m, left, NX_FAIL, error, to, 0)
                     return true
                 }
                 if m.trace.on { trace_dropped(mut m, left) }
                 let _ = walk_kont(mut m, left, true)
             }
             m.ctx = ctx
+            return false
+        }
+        if to != 0 {
+            // It isn't the clause that failed: its request is abandoned too.
+            if walk_kont(mut m, k, false) {
+                discard(mut m, k, NX_FAIL, error, to, 0)
+                return true
+            }
+            if m.trace.on { trace_dropped(mut m, k) }
+            let _ = walk_kont(mut m, k, true)
             return false
         }
         // A failed transition leaves the state cell as it was.

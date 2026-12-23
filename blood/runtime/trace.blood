@@ -201,6 +201,12 @@ fn trace_raise(mut m: Machine, f: u64, error: u64) {
     m.trace.span = field(m, f, CLAUSE_AROUND) >> 3
 }
 
+/// An error that isn't the clause's leaves the clause frame `f`.
+fn trace_passed(mut m: Machine, f: u64) {
+    trace_end(mut m, clause_span(m, f), TO_ABANDONED, "", [])
+    m.trace.span = field(m, f, CLAUSE_AROUND) >> 3
+}
+
 /// The continuation `k0` is dropped without cleanup: what was open in it ends, innermost first.
 fn trace_dropped(mut m: Machine, k0: u64) {
     let work: Vec<u64> = [k0]
