@@ -1,7 +1,7 @@
 # Telos browser REPL
 
-Run Telos in your browser. A web worker runs the Rust interpreter from
-`crates/`, compiled to WebAssembly as `artifacts/telos.wasm`. Your code
+Run Telos in your browser. A web worker runs the interpreter from
+`blood/`, compiled to WebAssembly as `artifacts/telos.wasm`. Your code
 runs locally.
 
 ```sh
@@ -52,11 +52,11 @@ changing the language:
   token decides (`effect`, `error`, `impl`, `machine` or `fn NAME` means
   definitions). The runtime's `outline` splits a definitions input into its
   declarations, so redefining one name keeps the others.
-- Every program is checked before it runs (the Rust checker): an unknown name or
+- Every program is checked before it runs (the Telos checker): an unknown name or
   a type error is a `check error` with its position, and nothing runs.
 - A definition changes the whole program, so one that breaks another (for
   example redefining an effect that an `impl` uses) is rejected as a whole.
-- Errors are the Rust runtime's and checker's.
+- Errors are the runtime's and checker's.
 - Host answers are limited to Int, String, Bool, Unit, tuples, `Ok`, `Err`.
   The runtime checks an answer against the operation's declared answer type; a
   refused answer leaves the same request open.
@@ -84,7 +84,7 @@ The deployed site sends the same policy (plus `frame-ancestors 'none'`,
 The site is static: `dist/` served by Cloudflare Workers static assets, no
 server code and no API. `alchemy.run.ts` declares one assets-only Worker whose
 build command is `bun run build` (`site/build.ts`, the same build as `mise run build:site`)
-with output `dist/`. The runner has Bun but no Cargo.
+with output `dist/`. The runner has Bun but no Blood.
 `deploy/config.ts` reads the variables the [projects.just-be.dev](https://projects.just-be.dev)
 runner sets:
 
@@ -122,7 +122,7 @@ GitHub Actions attaches `telos.wasm` and `telos.wasm.json` to published
 releases and refreshes the [wasm-main prerelease](https://github.com/just-be-dev/telos/releases/tag/wasm-main)
 on pushes to main. Pull requests only build and verify the files.
 
-Projects has Bun but no Cargo. `bun run build` reuses a verified local pair
+Projects has Bun but no Blood. `bun run build` reuses a verified local pair
 or downloads both assets from wasm-main, waiting up to five minutes for CI.
 If the source digest, size or SHA-256 doesn't match, the build fails.
 The REPL ships only `dist/repl/telos.<sha16>.wasm`.

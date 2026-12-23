@@ -1,5 +1,5 @@
 // Vitest global setup: build target/wasm/telos.wasm and the runtime-only
-// target/wasm/telos-runtime.wasm (Cargo is incremental, so up-to-date modules cost
+// target/wasm/telos-runtime.wasm (Blood is incremental, so up-to-date modules cost
 // a second each) before the Wasm suites instantiate them.
 // Set TELOS_WASM (and TELOS_RUNTIME_WASM) to prebuilt modules to skip the builds
 // and test those files instead.

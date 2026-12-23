@@ -371,7 +371,7 @@ run = "node conformance/extensions/check.ts"
 # --- WebAssembly ------------------------------------------------------------------
 
 [tasks."build:wasm"]
-description = "Build the Rust runtime as target/wasm/telos.wasm for JS hosts (prints size and SHA-256)"
+description = "Build the Telos runtime in blood/ as target/wasm/telos.wasm for JS hosts (prints size and SHA-256; needs Blood, Clang and wasm-ld, see docs/development.md)"
 run = "scripts/build-wasm.sh"
 
 [tasks."build:wasm:runtime"]
@@ -424,18 +424,14 @@ depends = ["deps"]
 run = "node scripts/wasm-artifact.ts update"
 
 [tasks."wasm:check"]
-description = "Check artifacts/telos.wasm against its manifest and the Rust sources (add --rebuild to compare a fresh build)"
+description = "Check artifacts/telos.wasm against its manifest and the Blood sources (add --rebuild to compare a fresh build)"
 depends = ["deps"]
 run = "node scripts/wasm-artifact.ts check"
 
 [tasks."wasm:bless"]
-description = "Re-record the Wasm protocol and artifact transcripts (crates/telos-wasm/tests/protocol.rs, artifact.rs) after an intended change"
-env = { TELOS_BLESS = "1" }
-run = [
-  "cargo test --locked -p telos-wasm --test protocol",
-  # artifact.jsonl is recorded by the runtime-only build; the default build only compares.
-  "cargo test --locked -p telos-wasm --no-default-features --test artifact",
-]
+description = "Re-record the answers in test/fixtures/wasm (what test/wasm.test.ts and test/wasm-runtime.test.ts expect) after an intended change"
+depends = ["deps", "build:wasm", "build:wasm:runtime"]
+run = "node scripts/wasm-bless.ts"
 
 # --- REPL and site ----------------------------------------------------------------
 

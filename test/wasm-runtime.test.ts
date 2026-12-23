@@ -2,9 +2,8 @@
 // the global setup builds it): trusted artifacts from `telos compile` run with no
 // parser or checker in the module (docs/artifacts.md).
 //
-// 1. The artifact transcript recorded from the native runtime-only build
-//    (crates/telos-wasm/tests/fixtures/artifact.jsonl: approval, ATM, values and
-//    limits, grants, refused artifacts, the deepest artifact the decoder takes) is
+// 1. The recorded artifact transcript (test/fixtures/wasm/artifact.jsonl, first made by the
+//    Rust build, re-recorded by `mise run wasm:bless`: approval, ATM, values and limits, grants, refused artifacts, the deepest artifact the decoder takes) is
 //    replayed against the runtime-only module byte for byte, and against the full
 //    module, which loads artifacts the same way.
 // 2. The JS adapter (`TelosWasm#loadArtifact`) and the Effect API (`loadArtifact`).
@@ -30,7 +29,7 @@ interface Exchange {
 }
 
 const transcript: ReadonlyArray<Exchange> = readFileSync(
-  new URL("../crates/telos-wasm/tests/fixtures/artifact.jsonl", import.meta.url),
+  new URL("./fixtures/wasm/artifact.jsonl", import.meta.url),
   "utf8",
 )
   .split("\n")
@@ -75,7 +74,7 @@ const replay = (telos: TelosWasm, skip: (e: Exchange) => boolean) => {
     const actual = telos.raw(e.op, request);
     if (actual !== e.response && mismatches.length < 5) {
       mismatches.push(
-        `line ${i + 1} ${e.op} ${e.request.slice(0, 120)}\n  native ${e.response.slice(0, 300)}\n  wasm   ${actual.slice(0, 300)}`,
+        `line ${i + 1} ${e.op} ${e.request.slice(0, 120)}\n  recorded ${e.response.slice(0, 300)}\n  wasm     ${actual.slice(0, 300)}`,
       );
     }
     replayed += 1;
@@ -109,7 +108,7 @@ describe("the runtime-only module", () => {
     assert.isBelow(runtimeBytes.length, fullBytes.length / 2);
   });
 
-  it("replays the native artifact transcript byte for byte", async () => {
+  it("replays the recorded artifact transcript byte for byte", async () => {
     const telos = await runtime();
     // `contract` is the compile side's: the module has no such export.
     const { mismatches, replayed } = replay(telos, (e) => e.op === "contract");

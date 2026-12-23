@@ -1,59 +1,72 @@
 #!/usr/bin/env bash
-# Builds the Telos runtime as a Wasm module for JS hosts: crates/telos-wasm for
-# wasm32-unknown-unknown (profile wasm-release in Cargo.toml), with the pinned toolchain and the locked
-# Cargo.lock. Writes target/wasm/telos.wasm (outside dist/, which is the public
-# site) and prints its size and SHA-256.
+# Builds the Telos runtime as a Wasm module for JS hosts, from the Blood sources in
+# blood/ (blood/tools/build-wasm.sh). Writes target/wasm/telos.wasm (outside dist/,
+# which is the public site) and prints its size and SHA-256.
 #   mise run build:wasm          (or: scripts/build-wasm.sh)
 #   mise run build:wasm:runtime  (or: scripts/build-wasm.sh runtime)
-# `runtime` builds the runtime-only module instead (telos-wasm without its default
-# `compiler` feature: loads trusted artifacts, links no parser or checker) and
-# writes target/wasm/telos-runtime.wasm. It builds in target/wasm-runtime-build, so
-# switching between the two does not rebuild either.
-# No wasm-bindgen, wasm-opt or WASI: the module imports nothing.
+# `runtime` builds the runtime-only module instead (loads trusted artifacts, links no
+# parser or checker) and writes target/wasm/telos-runtime.wasm.
+# Needs the pinned Blood, and Clang and wasm-ld 19 or newer: $CLANG_DIR (a directory
+# with `clang`) and $WASM_LD choose them, else the newest installed ones are used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-toolchain="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
-export RUSTUP_TOOLCHAIN="$toolchain"
-if ! rustup target list --toolchain "$toolchain" --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
-  rustup toolchain install "$toolchain" --profile minimal --target wasm32-unknown-unknown
-fi
-
-# Paths in panic messages would make the bytes depend on where the checkout and the
-# Cargo registry live; remap them so every checkout builds the same module. rustc
-# applies the last matching remap, so the checkout (which may sit under $HOME) comes
-# last, by its physical path (macOS /tmp is /private/tmp).
-# With the rust-src component installed, rustc names standard-library sources by
-# their path in the toolchain instead of /rustc/<commit>; map them back so the
-# module is the same with or without rust-src and wherever rustup lives.
-cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-rust_src="$(rustc --print sysroot)/lib/rustlib/src/rust"
-rustc_commit="$(rustc -vV | sed -n 's/^commit-hash: //p')"
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$rust_src=/rustc/$rustc_commit --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$PWD=/telos --remap-path-prefix=$(pwd -P)=/telos"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+# A new version can break the port: change it with .github/workflows.
+blood_version=0.0.19
 
 flavor="${1:-full}"
 case "$flavor" in
-  full)
-    features=()
-    out=target/wasm/telos.wasm
-    ;;
-  runtime)
-    features=(--no-default-features)
-    out=target/wasm/telos-runtime.wasm
-    # Cargo names the cdylib the same for both feature sets: build apart.
-    export CARGO_TARGET_DIR="$CARGO_TARGET_DIR/wasm-runtime-build"
-    ;;
+  full) name=telos.wasm ;;
+  runtime) name=telos-runtime.wasm ;;
   *)
     echo "usage: scripts/build-wasm.sh [full|runtime]" >&2
     exit 2
     ;;
 esac
 
-cargo build -p telos-wasm ${features[@]+"${features[@]}"} --profile wasm-release --locked --target wasm32-unknown-unknown
+need() {
+  echo "scripts/build-wasm.sh: $1" >&2
+  exit 1
+}
 
-mkdir -p "$(dirname "$out")"
-cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/wasm-release/telos_wasm.wasm" "$out"
+export PATH="$PATH:$HOME/.blood/bin"
+found="$(blood --version 2>/dev/null || true)"
+[[ "$found" == "blood $blood_version "* || "$found" == "blood $blood_version" ]] ||
+  need "needs Blood $blood_version, found ${found:-none}: https://github.com/anomalyco/blood#install"
+
+# The major version of a Clang or LLD, 0 when it does not run.
+major() { "$1" --version 2>/dev/null | sed -nE '1s/^[^0-9]*([0-9]+)\..*/\1/p' | grep . || echo 0; }
+
+# Homebrew keeps LLVM off PATH; Debian and Ubuntu add the version to the name.
+brew_llvm="$(ls -d /opt/homebrew/opt/llvm/bin 2>/dev/null || true)"
+brew_lld="$(ls -d /opt/homebrew/opt/lld/bin 2>/dev/null || true)"
+newest() { # newest NAME DIR: the newest NAME, NAME-<version> or DIR/NAME of version 19 or later
+  local best="" best_major=18 candidate v
+  for candidate in "$1" "$1"-{19..30} ${2:+"$2/$1"}; do
+    v="$(major "$candidate")"
+    if ((v > best_major)); then best="$candidate" best_major="$v"; fi
+  done
+  [[ -n "$best" ]] && command -v "$best"
+}
+
+if [[ -z "${CLANG_DIR:-}" ]]; then
+  clang="$(newest clang "$brew_llvm")" || need "needs Clang 19 or newer (apt install clang-20, brew install llvm)"
+  mkdir -p target/wasm/bin
+  ln -sf "$clang" target/wasm/bin/clang
+  CLANG_DIR="$PWD/target/wasm/bin"
+fi
+if [[ -z "${WASM_LD:-}" ]]; then
+  WASM_LD="$(newest wasm-ld "$brew_lld")" || need "needs wasm-ld 19 or newer (apt install lld-20, brew install lld)"
+fi
+export WASM_LD PATH="$CLANG_DIR:$PATH"
+
+# The packages of blood/package.lock, checked against its hashes; quick once they are there.
+(cd blood && blood pkg fetch >&2)
+blood/tools/build-wasm.sh "$flavor" >&2
+
+out="target/wasm/$name"
+mkdir -p target/wasm
+cp "blood/out/$name" "$out"
 bytes="$(wc -c <"$out" | tr -d ' ')"
 sha="$(shasum -a 256 "$out" | cut -d' ' -f1)"
-printf '%s  %s bytes  sha256 %s  (rustc %s)\n' "$out" "$bytes" "$sha" "$toolchain"
+printf '%s  %s bytes  sha256 %s  (blood %s)\n' "$out" "$bytes" "$sha" "$blood_version"

@@ -61,13 +61,13 @@ if you want located messages.
 
 ## Running in JavaScript: the runtime-only Wasm module
 
-`mise run build:wasm:runtime` builds `target/wasm/telos-runtime.wasm`: `telos-wasm`
-without its default `compiler` feature, so the parser, checker, module loader and
-standard library sources are not linked. It loads artifacts and runs them, nothing
+`mise run build:wasm:runtime` builds `target/wasm/telos-runtime.wasm` (`blood/wasm/abi.blood`
+alone), so the parser, checker, module loader and standard library sources are not
+linked. It loads artifacts and runs them, nothing
 else: `load_artifact`, `signature`, `call`, `start`, `step`, `complete`, `cancel`
 and the `values` and `stats` helpers. Execution, host effects, grants, limits and
-value checks are the same code as the full module (`crates/telos-wasm/src/session.rs`);
-only source loading (`session/compile.rs`) is left out. The full module loads
+value checks are the same code as the full module (`blood/wasm/session.blood`);
+only source loading (`blood/wasm/full.blood`) is left out. The full module loads
 artifacts too.
 
 ```ts
@@ -94,42 +94,38 @@ checksum, over a limit) is a `TelosWasmError` with `code: "artifact"`, kind
 `runtime`, no location; in the Effect API it is a `TelosRuntimeError`. A missing
 grant is a `TelosHostError`, as for source.
 
-**Size** (`mise run wasm:size`, same revision, rustc 1.90.0, `wasm-release` profile;
+**Size** (`mise run wasm:size`, same revision, Blood 0.0.19, Clang and LLD 20;
 the task fails if the runtime-only module is over 500 KiB compressed):
 
-| Module                           | Raw        | gzip -9   | brotli -11 |
-| -------------------------------- | ---------- | --------- | ---------- |
-| `telos.wasm` (full)              | 3393.7 KiB | 986.0 KiB | 699.7 KiB  |
-| `telos-runtime.wasm` (artifacts) | 1185.3 KiB | 375.6 KiB | 288.8 KiB  |
+| Module                           | Raw        | gzip -9    | brotli -11 |
+| -------------------------------- | ---------- | ---------- | ---------- |
+| `telos.wasm` (full)              | 3911.0 KiB | 1436.9 KiB | 959.2 KiB  |
+| `telos-runtime.wasm` (artifacts) | 1333.8 KiB | 490.1 KiB  | 358.5 KiB  |
 
-**Cost** (`mise run wasm:bench`: medians on one machine, Node 24, Apple
-silicon; a sample, not a benchmark). Loading an artifact skips parsing and checking,
-so it is about 7 to 9 times cheaper than loading the source; calls run the same
-runtime and cost the same. `WebAssembly.Module` compile and instantiation of the
-runtime-only module are about a third of the full one's.
+**Cost** (`mise run wasm:bench`: medians on one machine, Node 22, Linux
+x86-64; a sample, not a benchmark). Loading an artifact skips parsing and checking,
+so it is about 10 to 15 times cheaper than loading the source; calls run the same
+runtime and cost the same. `WebAssembly.Module` compilation of the
+runtime-only module is about a third of the full one's.
 
 | Program                          | Full, source | Full, artifact | Runtime-only, artifact |
 | -------------------------------- | ------------ | -------------- | ---------------------- |
-| `approval` load                  | 1404 µs      | 152 µs         | 185 µs                 |
-| `approval` `main()` call         | 17.5 µs      | 16.2 µs        | 16.9 µs                |
-| `ranges` load                    | 1534 µs      | 195 µs         | 205 µs                 |
-| `ranges` `first_square_over(50)` | 11.9 µs      | 11.4 µs        | 12.5 µs                |
+| `approval` load                  | 1926 µs      | 125 µs         | 180 µs                 |
+| `approval` `main()` call         | 17.9 µs      | 17.3 µs        | 17.2 µs                |
+| `ranges` load                    | 2387 µs      | 163 µs         | 176 µs                 |
+| `ranges` `first_square_over(50)` | 13.3 µs      | 13.0 µs        | 13.1 µs                |
 
 **Stack.** The decoder refuses nesting deeper than 1024 (`Limits::max_depth`), so
-the stack an artifact needs is bounded. The module keeps Rust's default 1 MiB Wasm
-stack. The deepest artifacts the decoder accepts (about 1020 nested negations,
-tuples, lists or binary operators; 340 nested blocks) load, run and drop in the
-runtime-only module with 768 KiB; at 512 KiB they trap. A trap discards the
-instance (`TelosWasmTrap`). Native hosts need the same order of stack in release
-builds; unoptimized debug builds need much more (the Rust parity test runs on a
-64 MiB thread).
+the stack an artifact needs is bounded. The deepest artifacts the decoder accepts
+(about 1020 nested negations, tuples, lists or binary operators; 340 nested blocks)
+need a little over 4 MiB, so the modules are linked with an 8 MiB Wasm stack (`blood/tools/wasm-ld.sh`).
+Overrunning it is a trap, which discards the instance (`TelosWasmTrap`).
 
-**Parity.** `crates/telos-wasm/tests/artifact.rs` records the artifact transcript
-(`tests/fixtures/artifact.jsonl`: approval, ATM, values and limits, grants,
-refused and deepest artifacts) from the native runtime-only build, checks the
-default build answers the same and that each artifact answers as its source does.
-`test/wasm-runtime.test.ts` replays it against both Wasm modules byte for byte and
-tests the JS and Effect APIs.
+**Recorded answers.** `test/fixtures/wasm/artifact.jsonl` holds an artifact transcript
+(approval, ATM, values and limits, grants, refused and deepest artifacts) that the Rust
+build first recorded. `test/wasm-runtime.test.ts` replays it against both Wasm modules
+byte for byte and tests the JS and Effect APIs; `mise run wasm:bless` records an
+intended change.
 
 ## Format and versioning
 

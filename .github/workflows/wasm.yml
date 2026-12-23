@@ -20,6 +20,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Install the pinned Blood compiler and the WebAssembly linker
+        env:
+          # As in blood.yml and scripts/build-wasm.sh: change them together.
+          BLOOD_VERSION: 0.0.19
+          BLOOD_SHA256: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+        run: |
+          set -euo pipefail
+          archive=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          (cd "$RUNNER_TEMP" && echo "$BLOOD_SHA256  $archive" | sha256sum --check)
+          home=$HOME/.blood/toolchains/v$BLOOD_VERSION
+          mkdir -p "$home"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$home"
+          echo "$home" >> "$GITHUB_PATH"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld
+          clang --version; wasm-ld --version
       - run: node scripts/wasm-artifact.ts update
       - run: node scripts/wasm-artifact.ts check --rebuild
       - name: Exercise clean and cached site builds with local release assets
@@ -32,6 +49,13 @@ jobs:
           JS
           node scripts/wasm-artifact.ts check
           node scripts/ensure-wasm.ts
+      - run: scripts/build-wasm.sh runtime
+      - run: node scripts/wasm-size.ts --no-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telos-wasm-modules
+          path: target/wasm/*.wasm
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: telos-wasm
@@ -40,8 +64,30 @@ jobs:
             artifacts/telos.wasm.json
           if-no-files-found: error
 
-  publish:
+  # The JavaScript suites on the module this commit would publish.
+  test:
     needs: build
+    runs-on: ubuntu-latest
+    env:
+      TELOS_WASM: ${{ github.workspace }}/target/wasm/telos.wasm
+      TELOS_RUNTIME_WASM: ${{ github.workspace }}/target/wasm/telos-runtime.wasm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: telos-wasm-modules
+          path: target/wasm
+      - run: npx --yes bun@1.4.3 install --frozen-lockfile --ignore-scripts
+      - run: npx vitest run
+      - run: node --test 'test/**/*.test.js'
+
+  publish:
+    needs: [build, test]
     if: github.event_name == 'release' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:

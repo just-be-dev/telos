@@ -77,8 +77,8 @@ For journals, replay and recovery, use the native `telos-journal` crate. See
 
 ## JavaScript and WebAssembly
 
-The package `telos-js` runs the Rust runtime as a WebAssembly module
-(`crates/telos-wasm`, run `mise run build:wasm` before using Node directly). The module imports
+The package `telos-js` runs the Telos runtime as a WebAssembly module
+(`blood/wasm`, run `mise run build:wasm` before using Node directly). The module imports
 nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear memory
 (ABI in [`crates/telos-wasm/README.md`](../crates/telos-wasm/README.md)).
 
@@ -92,7 +92,7 @@ nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear mem
 
 To run artifacts from `telos compile` without the compiler, use the runtime-only
 module (`mise run build:wasm:runtime`, `loadTelosRuntimeWasm()`, then
-`loadArtifact(bytes)`): about 290 KiB brotli against 700 KiB for the full module.
+`loadArtifact(bytes)`): about 360 KiB brotli against 960 KiB for the full module.
 See [Checked artifacts](artifacts.md#running-in-javascript-the-runtime-only-wasm-module).
 
 Promise API (the host answers `Approval.Wait`; `examples/run.js` is a longer version):
@@ -165,8 +165,8 @@ const program = load(source); // before initTelos: throws TelosWasmNotInitialize
 ```
 
 `mise run wasm:check` verifies that `artifacts/telos.wasm` matches its manifest and
-the Rust sources; after changing anything in the module’s Rust dependencies, run `mise run wasm:artifact`
-to refresh the ignored local files.
+the Blood sources; after changing any of them, run `mise run wasm:artifact` to
+refresh the ignored local files.
 
 `telos-js/check` also installs a `telos-check` command: `telos-check
 [--types] [--allow-incomplete] FILE.telos...` (exit 0 verified, 1

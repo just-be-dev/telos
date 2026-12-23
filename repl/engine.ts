@@ -1,5 +1,5 @@
-// The REPL engine: a persistent *session* on top of the Telos runtime, the Rust
-// runtime compiled to WebAssembly (crates/telos-wasm, through src/wasm/). There is
+// The REPL engine: a persistent *session* on top of the Telos runtime, its
+// WebAssembly module (blood/wasm, through src/wasm/). There is
 // no TypeScript interpreter here and no fallback to one: parsing, checking and
 // evaluation all happen in the module, and its errors are the REPL's errors.
 //
