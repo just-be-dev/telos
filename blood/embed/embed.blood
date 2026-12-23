@@ -54,6 +54,14 @@ pub enum LoadError {
     Runtime(core.Diagnostic)
 }
 
+pub fn LoadError.message(e: LoadError) -> str {
+    match e {
+        .Artifact(text) => text.clone()
+        .Unchecked => "only a program the checker verified can be loaded"
+        .Runtime(d) => d.message.clone()
+    }
+}
+
 /// Why a call did not produce a value.
 pub enum CallError {
     /// The host broke the entry's contract (arguments, capabilities, tokens, answers).
@@ -61,6 +69,8 @@ pub enum CallError {
     /// A defect ended the run.
     Failed(core.Diagnostic)
 }
+
+pub fn CallError.message(e: CallError) -> str { match e { .Host(d) | .Failed(d) => d.message.clone() } }
 
 /// What an entry takes and needs.
 pub struct Signature { pub params: Vec<str>, pub requirements: Vec<str> }
@@ -90,49 +100,3 @@ pub enum Cancel { Unwinding, Deferred }
 /// Bounds on a run; 0 takes the runtime's default.
 @derive(Copy)
 pub struct Limits { pub max_frames: u64, pub max_scopes: u64, pub max_list_items: u64 }
-
-/// A loaded program. Executions do not borrow it.
-pub struct Program { priv machine: rt.Machine, priv types: rt.Types, priv requirements: Map<str, Vec<str>> }
-
-/// One run of an entry.
-pub struct Execution { priv machine: rt.Machine, priv types: rt.Types, priv id: u64 }
-
-fn todo_load() -> LoadError { LoadError.Artifact("not ported: embed") }
-fn todo_call() -> CallError { CallError.Host(core.Diagnostic.error(.Host, "unported", "not ported: embed", .None)) }
-
-pub fn Program.load(_bytes: [u8]) -> Program fails { LoadError } { fail todo_load() }
-pub fn Program.from_checked(_checked: ir.CheckedProgram) -> Program fails { LoadError } { fail todo_load() }
-/// The effects a host may grant, sorted.
-pub fn Program.effects(_p: Program) -> Vec<str> { [] }
-/// The functions a host may call, in declaration order.
-pub fn Program.entries(_p: Program) -> Vec<str> { [] }
-pub fn Program.signature(_p: Program, _entry: str) -> Signature fails { CallError } { fail todo_call() }
-/// The family of the constructor `tag`, of the union `owner` if it is given.
-pub fn Program.constructor(_p: Program, _owner: Option<str>, _tag: str) -> Family fails { CallError } { fail todo_call() }
-/// Run an entry without requirements to its end.
-pub fn Program.call(_p: Program, _entry: str, _args: Vec<HostValue>) -> HostValue fails { CallError } { fail todo_call() }
-/// Prepare a run with these capabilities. Nothing has run yet.
-pub fn Program.start(_p: Program, _entry: str, _args: Vec<HostValue>, _capabilities: Vec<str>, _limits: Limits) -> Execution fails { CallError } { fail todo_call() }
-
-/// Take up to `budget` steps (`std.u64.MAX`: no bound).
-pub fn Execution.step(mut _x: Execution, _budget: u64) -> Progress fails { CallError } { fail todo_call() }
-/// Every request waiting on the host, in issue order.
-pub fn Execution.outstanding(_x: Execution) -> Vec<Outstanding> { [] }
-/// The requests issued since the last call; recording starts with the first call.
-pub fn Execution.take_issued(mut _x: Execution) -> Vec<Outstanding> { [] }
-/// The requests the runtime withdrew since the last call.
-pub fn Execution.take_withdrawn(mut _x: Execution) -> Vec<Outstanding> { [] }
-/// Answer a request. A refused answer changes nothing.
-pub fn Execution.complete(mut _x: Execution, _token: Token, _answer: HostValue) fails { CallError } { fail todo_call() }
-/// Answer several requests in one scheduler check (§9.5.2); the tokens delivered.
-pub fn Execution.complete_together(mut _x: Execution, _answers: Vec<(Token, HostValue)>) -> Vec<Token> fails { CallError } { fail todo_call() }
-/// Start cancelling; step until `Cancelled`.
-pub fn Execution.begin_cancel(mut _x: Execution, _token: Token) -> Cancel fails { CallError } { fail todo_call() }
-/// End the run without cleanup.
-pub fn Execution.abandon(mut _x: Execution) {}
-pub fn Execution.is_ended(_x: Execution) -> bool { false }
-/// The defects and errors that cleanup raised beside the result.
-pub fn Execution.secondary_causes(_x: Execution) -> Vec<HostValue> { [] }
-
-/// The value as Telos text: `(1, "a")`, `Ok(NotFound)`.
-pub fn HostValue.display(_v: HostValue) -> str { "" }
