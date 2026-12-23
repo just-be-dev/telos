@@ -162,9 +162,9 @@ fn Checker.validate_provisions(mut c: Checker) {
 
 /// Whether the types can be made equal pair by pair; nothing is bound.
 fn Checker.unifiable(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
-    let saved = c.store.save()
+    let saved = c.store.trial()
     let ok = true
     for i in 0..a.len() { if ok && (try c.store.unify(a[i], b[i])).is_err() { ok = false } }
-    c.store.restore(move saved)
+    c.store.undo(move saved)
     ok
 }

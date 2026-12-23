@@ -36,13 +36,13 @@ test "never flows anywhere" {
     assert (try s.unify(.Never, .Int)).is_err()
 }
 
-test "snapshots undo trial unification" {
+test "undoing a trial unification frees what it bound" {
     let s = Store.new()
     let a = s.fresh()
-    let saved = s.save()
-    s.unify(a, .Int)?
-    assert !s.is_var(a)
-    s.restore(move saved)
+    let saved = s.trial()
+    let done = (try s.unify(a, .Int)).is_ok()
+    assert done && !s.is_var(a)
+    s.undo(move saved)
     assert s.is_var(a)
 }
 

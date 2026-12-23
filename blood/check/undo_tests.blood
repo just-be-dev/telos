@@ -1,0 +1,87 @@
+/// Undoing a trial of the store gives back all of it: a random walk of the operations a check makes.
+namespace check
+
+fn slots(s: Store) -> str {
+    let out: str = ""
+    for i in 0..s.vars.len() {
+        let v = s.vars.at(i)
+        out.push("${if v.bound is .Some(t) { s.format(t) } else { "-" }} ${v.level} ${v.rigid ?? ""};")
+    }
+    for i in 0..s.rows.len() {
+        let r = s.rows.at(i)
+        out.push("${r.link ?? 999} ${r.names} ${r.fixed} ${r.level} ${r.comparable};")
+    }
+    for i in 0..s.reqs.slots.len() {
+        let q = s.reqs.slots.at(i)
+        out.push("${q.names} ${q.layout_parent} ${q.layout.is_some()} ${q.contract.is_some()} ${q.bound.is_some()} ${if q.bound is .Some(b) { b.clause.is_some() } else { false }} ${q.level}")
+        for e in q.out { out.push(" >${e.to} ${e.except} ${e.fork}") }
+        out.push(";")
+    }
+    out.push("${s.reqs.violations.len()} ${s.equations.len()} ${s.reqs.trail.asked.len()} ${s.reqs.trail.placed.len()} ${s.reqs.trail.resolved.len()} ${s.reqs.trail.copies.len()}")
+    out
+}
+
+/// One operation on slots picked among all there are.
+fn act(mut t: std.Tape, mut s: Store, depth: u64) {
+    let n = t.pick(29)
+    s.level = t.pick(3).to_u32()
+    if n == 0 && depth > 0 {
+        let inner = s.trial()
+        for _ in 0..t.pick(4) { act(mut t, mut s, depth - 1) }
+        if t.bool() { s.keep(move inner) } else { s.undo(move inner) }
+        return
+    }
+    let names: Vec<str> = ["A", "B", "C", "D"]
+    let some: Vec<str> = [names[t.pick(2)].clone()]
+    let fixed = t.bool()
+    let at = core.Span.new(0, 1)
+    if n == 1 { let _ = s.row(some, fixed) }
+    if n == 2 { let _ = s.fresh() }
+    if n == 3 { let _ = s.rigid("T") }
+    if n == 4 { let _ = s.req() }
+    if n == 5 { let _ = s.reqs.bounded(some, Origin { span: at, owner: "f" }, 0) }
+    if s.vars.is_empty() || s.rows.is_empty() || s.reqs.slots.is_empty() { return }
+    let v: Ty = .Var(t.pick(s.vars.len()))
+    let w: Ty = .Var(t.pick(s.vars.len()))
+    let x = t.pick(s.rows.len())
+    let y = t.pick(s.rows.len())
+    let p = t.pick(s.reqs.slots.len())
+    let q = t.pick(s.reqs.slots.len())
+    if n == 6 { let _ = try s.unify(v, w) }
+    if n == 7 { let _ = try s.flow(ty_result(v.clone(), x), ty_result(w.clone(), y)) }
+    if n == 8 { let _ = try s.join(ty_result(v.clone(), x), ty_result(w.clone(), y)) }
+    if n == 9 { let _ = try s.refine(v, .List(Box.new(w.clone()))) }
+    if n == 10 { s.release(v) }
+    if n == 11 { s.fix_row(x) }
+    if n == 12 { let _ = try s.unify_rows(x, y) }
+    if n == 13 { let _ = try s.add_to_row(x, some) }
+    if n == 14 { s.compare_row(x) }
+    if n == 15 { s.reqs.set_layout(p, []) }
+    if n == 16 { s.reqs.join_layouts(p, q) }
+    if n == 17 { s.reqs.release(p) }
+    if n == 18 { s.reqs.written_at(p, core.Span.new(2, 3)) }
+    if n == 19 { let _ = s.instantiate(Scheme { level: 0, ty: ty_fn([v.clone()], w.clone(), p) }) }
+    if n == 20 { s.reqs.set_contract(q, Contract { instances: [], parameters: [], folds: [] }) }
+    if n == 21 { s.reqs.fork_edge(p, q, .Some(at)) }
+    if n == 22 { s.reqs.add(p, some) }
+    if n == 23 { s.reqs.flow(p, q) }
+    if n == 24 { let _ = try s.flow_row(x, y) }
+    if n == 25 { s.lower_row_level(x, 0) }
+    if n == 26 { if s.rigid_of(v) is .Some(id) { let _ = try s.assume_index(id, w) } }
+    if n == 27 { s.reqs.ask(p, "A", at, .None) }
+    if n == 28 { s.reqs.resolves(p, q, some, at) }
+}
+
+test "undoing a trial of the store leaves no trace" {
+    verify.property(seed: 7, trials: 40000) { mut t =>
+        let s = Store.new()
+        for _ in 0..t.pick(5) { act(mut t, mut s, 0) }
+        let level = s.level
+        let before = slots(s)
+        let outer = s.trial()
+        for _ in 0..t.pick(6) { act(mut t, mut s, 2) }
+        s.undo(move outer)
+        s.level = level
+        slots(s) == before
+    }
+}

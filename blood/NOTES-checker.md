@@ -47,15 +47,16 @@ their evidence and their tails: `tools/parity_compile.py` compared them through 
 
 1. No references into the AST in checker state: indices into `program.decls`, or owned copies
    (type declarations, effect signatures). Coverage rows own their patterns.
-2. `Store.save`/`restore` copy variables, rows, requirement rows and equations, not the declaration
-   tables Rust shares by `Rc`.
+2. A trial (`Store.trial`) copies nothing but the equations and violations in force. Variables, rows and
+   requirement rows are in tables that note an entry before it changes (`undo/table.blood`), and `Store.undo`
+   puts those back. Rust copied the store, which was over half the time of checking a big file.
 3. `ConfigTy` and `HandlerTy` are one struct. The seven walkers over `Ty` share `parts()`.
 4. `Rc<Callable>` in the ownership pass is an index into an arena that only grows.
 5. The ownership pass's `dyn Fn(&Expr) -> bool` became the checker's store and expression types,
    which the pass takes over (`CheckedTypes`). Asking for every expression beforehand took minutes
    on `type Grow<T> = | Leaf(T) | Node(Grow<(T, T)>)`, whose instances double at each step.
 6. Trials: Rust clones the store and unifies in the copy, then again in the original. Here the
-   store is unified directly and restored from a snapshot when that fails, with the same result.
+   store is unified directly and the trial undone when that fails, with the same result.
 7. The call's test whether a parameter is ever named needs the callee's body; it is answered for
    every function before checking starts (`unused_params`).
 

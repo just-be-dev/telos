@@ -1,0 +1,46 @@
+/// A table under trials against plain copies of what it held.
+namespace undo
+
+fn entries(t: Table<Vec<u64>>) -> Vec<Vec<u64>> { [t.at(i).to_owned() for i in 0..t.len()] }
+
+/// A few random changes and trials within trials, to the table and to a plain list. False once they differ.
+fn walk(mut d: std.Tape, mut t: Table<Vec<u64>>, mut plain: Vec<Vec<u64>>, depth: u64) -> bool {
+    for _ in 0..d.pick(6) {
+        let n = d.pick(4)
+        let x = d.pick(100)
+        if n == 0 && depth > 0 {
+            let before = plain.clone()
+            let m = t.mark()
+            let same = walk(mut d, mut t, mut plain, depth - 1)
+            if d.bool() { t.keep(move m) } else {
+                t.undo(move m)
+                plain = move before
+            }
+            if !same { return false }
+        } else if n == 1 || plain.is_empty() {
+            let at = t.push([x])
+            plain.push([x])
+            if at + 1 != plain.len() { return false }
+        } else {
+            let i = d.pick(plain.len())
+            let two: Vec<u64> = [x, x]
+            if n == 2 {
+                t.edit(i) { mut e => e.push(x) }
+                plain[i].push(x)
+            } else {
+                t.edit_with(i, two.clone()) { mut e, move new => e = move new }
+                plain[i] = move two
+            }
+        }
+        if entries(t) != plain { return false }
+    }
+    true
+}
+
+test "a table that undoes and keeps trials holds what a copied list does" {
+    verify.property(seed: 3, trials: 20000) { mut d =>
+        let t: Table<Vec<u64>> = Table.new()
+        let plain: Vec<Vec<u64>> = []
+        walk(mut d, mut t, mut plain, 3) && t.was.is_empty() && t.floor == 0 && t.open == 0
+    }
+}

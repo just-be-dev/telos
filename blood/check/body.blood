@@ -406,9 +406,9 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
 
 /// Whether `actual` would flow into `expected`; the store is left as it was.
 fn Checker.would_flow(mut c: Checker, actual: Ty, expected: Ty) -> bool {
-    let saved = c.store.save()
+    let saved = c.store.trial()
     let ok = (try c.store.flow(actual, expected)).is_ok()
-    c.store.restore(move saved)
+    c.store.undo(move saved)
     ok
 }
 
@@ -424,9 +424,12 @@ fn Checker.transition(mut c: Checker, machine: str, op: OpSig, state: Ty, body: 
     if !is_normal(b) { return }
     if payload is .Unit {
         // Ordinary compatibility with the state type decides.
-        let saved = c.store.save()
-        if (try c.store.flow(body, state)).is_ok() { return }
-        c.store.restore(move saved)
+        let saved = c.store.trial()
+        if (try c.store.flow(body, state)).is_ok() {
+            c.store.keep(move saved)
+            return
+        }
+        c.store.undo(move saved)
         if b is .Tuple(items) { if items.len() == 2 && c.would_flow(items[0], state) {
             c.error(MACHINE, "$what must return the next state, not a pair; ${op.name} has no reply", at)
             return
@@ -438,10 +441,10 @@ fn Checker.transition(mut c: Checker, machine: str, op: OpSig, state: Ty, body: 
     let reply = c.store.fresh()
     let pair: Ty = .Tuple([next.clone(), reply.clone()])
     // A bare state where a pair is required: name the missing reply.
-    let saved = c.store.save()
+    let saved = c.store.trial()
     let pairs = (try c.store.unify(body, pair)).is_ok()
     if pairs { pairs = (try c.store.flow(next, state)).is_ok() }
-    c.store.restore(move saved)
+    c.store.undo(move saved)
     if !pairs && (!(b is .Tuple(_)) && !(b is .Var(_)) || c.would_flow(body, state)) {
         c.error(MACHINE, "$what must return (next state, reply), got ${c.fmt(b)}", at)
         return

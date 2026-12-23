@@ -46,12 +46,13 @@ fn Checker.complete_tail_under(mut c: Checker, tail: Tail, declared: Ty, context
     if d is .Option(item) { attempts.push(Attempt { wrap: .Some(.Some), ty: item.view().to_owned() }) }
     if attempts.len() > 1 {
         for a in attempts {
-            let saved = c.store.save()
+            let saved = c.store.trial()
             if (try c.store.flow(t, a.ty)).is_ok() {
+                c.store.keep(move saved)
                 if a.wrap is .Some(w) { c.insert(tail.span, w, target) }
                 return
             }
-            c.store.restore(move saved)
+            c.store.undo(move saved)
         }
     }
     let _ = c.flow(TYPE_MISMATCH, at, context, t, declared)

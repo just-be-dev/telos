@@ -62,10 +62,10 @@ fn Checker.literal_argument(mut c: Checker, param: Ty, ret: Ty, hint: Option<Ty>
     let .Some(h) = hint else { return .None }
     let wanted = c.store.prune(h)
     while true {
-        let saved = c.store.save()
+        let saved = c.store.trial()
         let found: Ty = .Unknown
         if (try c.store.unify(ret, wanted)).is_ok() { found = c.store.prune(param) }
-        c.store.restore(move saved)
+        c.store.undo(move saved)
         if found is .Fixed(_) { return .Some(found) }
         // The call may be the payload of a completed value.
         let inner: Ty = match wanted {

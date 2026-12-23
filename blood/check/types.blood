@@ -1,6 +1,6 @@
 /// Types, type variables, error rows and unification (port of telos-check/src/types.rs).
 /// A type is an owned tree, as in Rust; variables and rows are indices into the Store,
-/// so a trial unification is undone by restoring a copy of the Store's mutable part.
+/// so a trial unification is undone by putting back the entries it changed (undo/table.blood).
 namespace check
 
 /// The type of a traversal view (spec §2.3.8).
@@ -138,19 +138,17 @@ pub struct Equation {
     pub ty: Ty
 }
 
-/// What a trial unification can change. Rust clones the whole Store, whose declaration
-/// tables are shared by Rc; here they stay outside the copied part.
-pub struct Snapshot {
-    vars: Vec<VarSlot>
-    rows: Vec<RowSlot>
-    reqs: Reqs
-    trail: TrailMark
+/// An open trial of the store. Linear, so the compiler refuses a path that neither keeps nor undoes it.
+pub linear struct Trial {
+    vars: undo.Mark
+    rows: undo.Mark
+    reqs: ReqMark
     equations: Vec<Equation>
 }
 
 pub struct Store {
-    vars: Vec<VarSlot>
-    rows: Vec<RowSlot>
+    vars: undo.Table<VarSlot>
+    rows: undo.Table<RowSlot>
     pub reqs: Reqs
     pub level: u32
     equations: Vec<Equation>
@@ -164,20 +162,27 @@ pub struct Store {
 }
 
 pub fn Store.new() -> Store {
-    Store { vars: [], rows: [], reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new() }
+    Store { vars: undo.Table.new(), rows: undo.Table.new(), reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new() }
 }
 
-pub fn Store.save(s: Store) -> Snapshot {
-    let (reqs, trail) = s.reqs.save()
-    Snapshot { vars: s.vars.clone(), rows: s.rows.clone(), reqs, trail, equations: s.equations.clone() }
-}
+/// Try something: what follows changes the store until the trial ends.
+pub fn Store.trial(mut s: Store) -> Trial { Trial { vars: s.vars.mark(), rows: s.rows.mark(), reqs: s.reqs.mark(), equations: s.equations.clone() } }
 
-pub fn Store.restore(mut s: Store, move old: Snapshot) {
-    let Snapshot { vars, rows, reqs, trail, equations } = move old
-    s.vars = move vars
-    s.rows = move rows
-    s.reqs.restore(move reqs, trail)
+/// Back to how the store was when the trial began.
+pub fn Store.undo(mut s: Store, move t: Trial) {
+    let Trial { vars, rows, reqs, equations } = move t
+    s.vars.undo(move vars)
+    s.rows.undo(move rows)
+    s.reqs.undo(move reqs)
     s.equations = move equations
+}
+
+/// Keep what the trial changed; a trial around it can still undo it.
+pub fn Store.keep(mut s: Store, move t: Trial) {
+    let Trial { vars, rows, reqs, .. } = move t
+    s.vars.keep(move vars)
+    s.rows.keep(move rows)
+    s.reqs.keep(move reqs)
 }
 
 /// An implementation without a name a program can write.
@@ -191,8 +196,7 @@ pub fn Store.has_included(s: Store, outer: str, inner: str) -> bool {
 }
 
 fn Store.new_var(mut s: Store, level: u32, move rigid: Option<str>) -> Ty {
-    s.vars.push(VarSlot { bound: .None, level, rigid: move rigid })
-    .Var(s.vars.len() - 1)
+    .Var(s.vars.push(VarSlot { bound: .None, level, rigid: move rigid }))
 }
 
 pub fn Store.fresh(mut s: Store) -> Ty {
@@ -215,11 +219,14 @@ pub fn Store.is_never(s: Store, t: Ty) -> bool { s.prune(t) is .Never }
 pub fn Store.rigid_of(s: Store, t: Ty) -> Option<u64> { s.is_rigid(s.prune(t)) }
 
 fn Store.is_rigid(s: Store, t: Ty) -> Option<u64> {
-    if t is .Var(v) && s.vars[v].rigid.is_some() { .Some(v) } else { .None }
+    if t is .Var(v) && s.vars.at(v).rigid.is_some() { .Some(v) } else { .None }
 }
 
 /// Make a rigid variable an ordinary one, to be generalized like any variable.
-pub fn Store.release(mut s: Store, t: Ty) { if s.rigid_of(t) is .Some(v) { s.vars[v].rigid = .None } }
+pub fn Store.release(mut s: Store, t: Ty) {
+    let .Some(v) = s.rigid_of(t) else { return }
+    s.vars.edit(v) { mut x => x.rigid = .None }
+}
 
 /// Assume `id = t` until `forget` drops the assumptions made after a mark.
 pub fn Store.assume(mut s: Store, id: u64, move ty: Ty) { s.equations.push(Equation { id, ty: move ty }) }
@@ -272,7 +279,6 @@ pub fn Store.pure_fn(mut s: Store, move params: Vec<Ty>, move ret: Ty) -> Ty {
 pub fn Store.row(mut s: Store, names: Vec<str>, fixed: bool) -> u64 {
     let level = s.level
     s.rows.push(RowSlot { link: .None, names: names_of(names), fixed, level, comparable: false })
-    s.rows.len() - 1
 }
 
 pub fn Store.open_row(mut s: Store) -> u64 { s.row([], false) }
@@ -281,7 +287,7 @@ pub fn Store.open_row(mut s: Store) -> u64 { s.row([], false) }
 pub fn Store.prune(s: Store, t: Ty) -> Ty {
     match t {
         .Var(v) => {
-            if s.vars[v].bound is .Some(b) { return s.prune(b) }
+            if s.vars.at(v).bound is .Some(b) { return s.prune(b) }
             .Var(v)
         }
         .Full(payload, row) => {
@@ -299,60 +305,67 @@ pub fn Store.prune(s: Store, t: Ty) -> Ty {
 
 pub fn Store.find_row(s: Store, r: u64) -> u64 {
     let at = r
-    while s.rows[at].link is .Some(next) { at = next }
+    while s.rows.at(at).link is .Some(next) { at = next }
     at
 }
 
-pub fn Store.row_names(s: Store, r: u64) -> Vec<str> { s.rows[s.find_row(r)].names.clone() }
+pub fn Store.row_names(s: Store, r: u64) -> Vec<str> { s.rows.at(s.find_row(r)).names.clone() }
 
-pub fn Store.row_fixed(s: Store, r: u64) -> bool { s.rows[s.find_row(r)].fixed }
+pub fn Store.row_fixed(s: Store, r: u64) -> bool { s.rows.at(s.find_row(r)).fixed }
 
 /// Close an inferred error row to the errors it holds now.
 pub fn Store.fix_row(mut s: Store, r: u64) {
     let root = s.find_row(r)
-    s.rows[root].fixed = true
+    s.rows.edit(root) { mut r => r.fixed = true }
 }
 
 pub fn Store.format_row(s: Store, r: u64) -> str { row_text(s.row_names(r)) }
 
 fn Store.lower_row_level(mut s: Store, r: u64, level: u32) {
     let root = s.find_row(r)
-    if s.rows[root].level > level { s.rows[root].level = level }
+    if s.rows.at(root).level > level { s.rows.edit(root) { mut r => r.level = level } }
 }
+
+fn Store.link_row(mut s: Store, r: u64, to: u64) { s.rows.edit(r) { mut x => x.link = .Some(to) } }
+
+/// From now on the row admits only errors with comparable payloads.
+fn Store.compare_row(mut s: Store, r: u64) { s.rows.edit(r) { mut x => x.comparable = true } }
+
+fn Store.name_row(mut s: Store, r: u64, names: Vec<str>) { s.rows.edit(r) { mut x => names_extend(mut x.names, names) } }
 
 /// Equate two rows. An inferred row may grow into a fixed one.
 pub fn Store.unify_rows(mut s: Store, a: u64, b: u64) fails { Mismatch } {
     let x = s.find_row(a)
     let y = s.find_row(b)
     if x == y { return }
-    if s.rows[x].fixed && s.rows[y].fixed {
-        if s.rows[x].names != s.rows[y].names {
-            fail row_error("error sets differ: ${row_text(s.rows[x].names)} vs ${row_text(s.rows[y].names)}")
+    if s.rows.at(x).fixed && s.rows.at(y).fixed {
+        if s.rows.at(x).names != s.rows.at(y).names {
+            fail row_error("error sets differ: ${row_text(s.rows.at(x).names)} vs ${row_text(s.rows.at(y).names)}")
         }
-        s.rows[y].link = .Some(x)
-        if s.rows[y].comparable { s.rows[x].comparable = true }
+        s.link_row(y, x)
+        if s.rows.at(y).comparable { s.compare_row(x) }
         s.check_comparable_row(x)?
         return
     }
-    let keep = if s.rows[y].fixed { y } else { x }
-    let gone = if s.rows[y].fixed { x } else { y }
-    let gone_names = s.rows[gone].names.clone()
-    if s.rows[keep].fixed {
-        let extra = names_minus(gone_names, s.rows[keep].names)
+    let keep = if s.rows.at(y).fixed { y } else { x }
+    let gone = if s.rows.at(y).fixed { x } else { y }
+    let gone_names = s.rows.at(gone).names.clone()
+    if s.rows.at(keep).fixed {
+        let extra = names_minus(gone_names, s.rows.at(keep).names)
         if !extra.is_empty() { fail s.not_declared(extra, keep) }
-    } else { names_extend(mut s.rows[keep].names, gone_names) }
-    let gone_level = s.rows[gone].level
-    if gone_level < s.rows[keep].level { s.rows[keep].level = gone_level }
-    if s.rows[gone].comparable { s.rows[keep].comparable = true }
-    s.rows[gone].link = .Some(keep)
+    } else { s.name_row(keep, gone_names) }
+    let gone_level = s.rows.at(gone).level
+    s.lower_row_level(keep, gone_level)
+    if s.rows.at(gone).comparable { s.compare_row(keep) }
+    s.link_row(gone, keep)
     s.check_comparable_row(keep)?
 }
 
 /// A compared error set may hold only errors whose payloads are comparable.
 fn Store.check_comparable_row(s: Store, r: u64) fails { Mismatch } {
     let root = s.find_row(r)
-    if !s.rows[root].comparable { return }
-    for name in s.rows[root].names {
+    if !s.rows.at(root).comparable { return }
+    for name in s.rows.at(root).names {
         for field in s.error_fields(name) {
             if s.incomparable(field) is .Some(bad) {
                 fail row_error("error $name carries ${s.format(bad)} values, which cannot be compared with == or !=, and values of this error set are compared")
@@ -366,7 +379,7 @@ pub fn Store.error_fields(s: Store, name: str) -> Vec<Ty> {
 }
 
 fn Store.not_declared(s: Store, extra: Vec<str>, declared: u64) -> Mismatch {
-    row_error("${row_text(extra)} is not in the declared error set ${row_text(s.rows[declared].names)}")
+    row_error("${row_text(extra)} is not in the declared error set ${row_text(s.rows.at(declared).names)}")
 }
 
 /// Let `actual` flow into `expected`, widening allowed (§8.3.2).
@@ -374,17 +387,17 @@ pub fn Store.flow_row(mut s: Store, actual: u64, expected: u64) fails { Mismatch
     let a = s.find_row(actual)
     let e = s.find_row(expected)
     if a == e { return }
-    if s.rows[e].fixed {
+    if s.rows.at(e).fixed {
         // No value has the marker of a derived implementation (lift_results.blood).
-        let extra = names_minus(names_minus(s.rows[a].names, s.rows[e].names), [TAKEN])
+        let extra = names_minus(names_minus(s.rows.at(a).names, s.rows.at(e).names), [TAKEN])
         if !extra.is_empty() { fail s.not_declared(extra, e) }
-        if !s.rows[a].fixed { s.unify_rows(a, e)? }
+        if !s.rows.at(a).fixed { s.unify_rows(a, e)? }
         return
     }
-    if s.rows[a].fixed {
-        let names = names_minus(s.rows[a].names, [TAKEN])
-        names_extend(mut s.rows[e].names, names)
-        let level = s.rows[a].level
+    if s.rows.at(a).fixed {
+        let names = names_minus(s.rows.at(a).names, [TAKEN])
+        s.name_row(e, names)
+        let level = s.rows.at(a).level
         s.lower_row_level(e, level)
         s.check_comparable_row(e)?
         return
@@ -395,10 +408,10 @@ pub fn Store.flow_row(mut s: Store, actual: u64, expected: u64) fails { Mismatch
 /// Add failures to an inferred row, or check them against a fixed one.
 pub fn Store.add_to_row(mut s: Store, r: u64, names: Vec<str>) fails { Mismatch } {
     let root = s.find_row(r)
-    let extra = names_minus(names, s.rows[root].names)
+    let extra = names_minus(names, s.rows.at(root).names)
     if extra.is_empty() { return }
-    if s.rows[root].fixed { fail s.not_declared(extra, root) }
-    names_extend(mut s.rows[root].names, names)
+    if s.rows.at(root).fixed { fail s.not_declared(extra, root) }
+    s.name_row(root, names)
     s.check_comparable_row(root)?
 }
 
@@ -436,12 +449,12 @@ fn parts(t: Ty) -> Vec<Ty> {
 }
 
 fn Store.occurs_adjust(mut s: Store, v: u64, t: Ty) fails { Mismatch } {
-    let level = s.vars[v].level
+    let level = s.vars.at(v).level
     let p = s.prune(t)
     match p {
         .Var(w) => {
             if w == v { fail shape_error("a value would need an infinite type") }
-            if s.vars[w].level > level { s.vars[w].level = level }
+            if s.vars.at(w).level > level { s.vars.edit(w) { mut x => x.level = level } }
         }
         .Result(ok, row) => {
             s.occurs_adjust(v, ok.view())?
@@ -457,7 +470,7 @@ fn Store.bind_var(mut s: Store, v: u64, t: Ty) fails { Mismatch } {
     let p = s.prune(t)
     if p is .Var(w) && w == v { return }
     s.occurs_adjust(v, p)?
-    s.vars[v].bound = .Some(move p)
+    s.vars.edit_with(v, move p) { mut x, move ty => x.bound = .Some(move ty) }
 }
 
 fn Store.mismatch(s: Store, actual: Ty, expected: Ty) -> Mismatch {
@@ -704,15 +717,15 @@ pub fn Store.join(mut s: Store, a: Ty, b: Ty) -> Ty fails { Mismatch } {
         let rx = s.find_row(xr)
         let ry = s.find_row(yr)
         if rx == ry { return x.clone() }
-        if !s.rows[rx].fixed && !s.rows[ry].fixed {
+        if !s.rows.at(rx).fixed && !s.rows.at(ry).fixed {
             s.unify_rows(rx, ry)?
             return x.clone()
         }
-        let names = s.rows[rx].names.clone()
-        names_extend(mut names, s.rows[ry].names)
+        let names = s.rows.at(rx).names.clone()
+        names_extend(mut names, s.rows.at(ry).names)
         let merged = s.row(names, false)
-        if !s.rows[rx].fixed { s.unify_rows(rx, merged)? }
-        if !s.rows[ry].fixed { s.unify_rows(ry, merged)? }
+        if !s.rows.at(rx).fixed { s.unify_rows(rx, merged)? }
+        if !s.rows.at(ry).fixed { s.unify_rows(ry, merged)? }
         return .Result(xo.clone(), merged)
     } }
     s.unify(x, y)?
@@ -771,11 +784,11 @@ pub fn Store.instantiate_rows(mut s: Store, scheme: Scheme) -> Instantiated {
 
 fn Store.copy_error_row(mut s: Store, r: u64, level: u32, mut rmap: Map<u64, u64>) -> u64 {
     let root = s.find_row(r)
-    if s.rows[root].fixed || s.rows[root].level <= level { return root }
+    if s.rows.at(root).fixed || s.rows.at(root).level <= level { return root }
     if rmap.lookup(root) is .Some(c) { return c }
-    let names = s.rows[root].names.clone()
+    let names = s.rows.at(root).names.clone()
     let copy = s.row(names, false)
-    s.rows[copy].comparable = s.rows[root].comparable
+    if s.rows.at(root).comparable { s.compare_row(copy) }
     rmap.insert(root, copy)
     copy
 }
@@ -806,7 +819,7 @@ fn Store.copy_ty(mut s: Store, t: Ty, level: u32, mut m: Maps) -> Ty {
     let p = s.prune(t)
     match p {
         .Var(v) => {
-            if s.vars[v].level <= level { return .Var(v) }
+            if s.vars.at(v).level <= level { return .Var(v) }
             if m.tmap.lookup(v) is .Some(c) { return c.clone() }
             let copy = s.fresh()
             m.tmap.insert(v, copy.clone())
