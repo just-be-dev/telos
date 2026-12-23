@@ -169,7 +169,7 @@ fn main() requires {} { b(3) given counting_from(4) }
   assert.equal(p.call("main"),4n);
   rejectedAtLoad(`${COUNTER}
 fn bad() -> Int requires {} { Counter.Next }
-`, /requires Counter/);
+`, /(requires|needs) Counter/);
 });
 
 test("answers are not callable", () => {

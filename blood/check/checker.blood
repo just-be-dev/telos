@@ -405,7 +405,9 @@ fn named_ty(items: Vec<NamedTy>, name: str) -> Option<Ty> {
 
 fn Checker.report(mut c: Checker, code: str, severity: core.Severity, move message: str, span: core.Span, move help: Vec<core.Help> = []) {
     if !c.seen.insert("$code ${severity.as_str()} ${span.start} ${span.end} $message") { return }
-    c.diags.push(core.Diagnostic { phase: .Check, severity, code: code.clone(), message: move message, span: .Some(span), help: move help })
+    let d = core.Diagnostic { phase: .Check, severity, code: code.clone(), message: move message, span: .Some(span) }
+    d.advise(core.Advice { help: move help })
+    c.diags.push(move d)
 }
 
 fn Checker.error(mut c: Checker, code: str, move message: str, span: core.Span) { c.report(code, .Error, move message, span) }

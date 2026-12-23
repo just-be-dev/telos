@@ -139,33 +139,38 @@ fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
     // The body can ask for the effect itself and through a fork: one finding.
     if !c.seen.insert("requires ${declared.start} ${declared.end} ${v.effect} $owner") { return }
     let d = core.Diagnostic { phase: .Check, severity: .Error, code: REQUIREMENTS, message: "", span: .Some(declared) }
-    d.related = c.places(c.store.reqs.path(v.row, v.name), v.effect)
+    let a = core.Advice { related: c.places(c.store.reqs.path(v.row, v.name), v.effect) }
     d.message = if owner.starts_with("Argument ") { "$owner requires ${v.effect}, outside the requirements its parameter's callable type declares" } else { "$owner requires ${v.effect} outside its declared requirements" }
     if bounds_body(owner) {
-        if !d.related.is_empty() {
-            let first = d.related[0].span
+        if !a.related.is_empty() {
+            let first = a.related[0].span
             if declared.start <= first.start && first.end <= declared.end {
-                d.subject = .Some(declared)
+                a.subject = .Some(declared)
                 d.span = .Some(first)
             }
         }
         let .Some(who) = spoken_owner(owner) else {
+            d.advise(move a)
             c.diags.push(move d)
             return
         }
-        for k in c.clauses { if k.owner == declared && d.help.is_empty() {
+        for k in c.clauses { if k.owner == declared && a.help.is_empty() {
             d.message = "$who needs ${v.effect}$UNLISTED"
             // An implementation that requires its own effect of the type it was asked for would not end.
             if who.starts_with(UNNAMED) && asks_for(all.missing, who[UNNAMED.len()..who.len()]) { continue }
             if !all.complete {
-                d.help.push(core.Help { message: "list ${v.effect} in the signature with the type it is used at, or handle it inside ${if who == owner { owner } else { "it" }}" })
+                a.help.push(core.Help { message: "list ${v.effect} in the signature with the type it is used at, or handle it inside ${if who == owner { owner } else { "it" }}" })
                 continue
             }
             let clause = write_requires(k.reqs, all.missing)
-            d.help.push(core.Help { message: "write `$clause`, or handle ${v.effect} inside ${if who == owner { owner } else { "it" }}", edit: .Some(core.Edit { span: k.reqs.span, text: clause }) })
+            a.help.push(core.Help { message: "write `$clause`, or handle ${v.effect} inside ${if who == owner { owner } else { "it" }}", edit: .Some(core.Edit { span: k.reqs.span, text: clause }) })
         } }
     }
     // A copy of a body for one member of a type: the clause is the template's.
-    for o in c.diags { if o.message == d.message && o.span == d.span && !o.help.is_empty() { d.help = o.help.clone() } }
+    for o in c.diags { if o.message == d.message && o.span == d.span {
+        let known = o.advice().help
+        if !known.is_empty() { a.help = move known }
+    } }
+    d.advise(move a)
     c.diags.push(move d)
 }

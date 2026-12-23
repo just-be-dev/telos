@@ -52,7 +52,7 @@ fn range_of(source: core.Source, span: core.Span) -> Range {
 /// is a line of the one before it.
 fn related(w: Workspace, sources: core.SourceMap, d: core.Diagnostic) -> Vec<Related> {
     let out: Vec<Related> = []
-    for r in d.related {
+    for r in d.advice().related {
         let .Some(at) = sources.locate(r.span.start) else { continue }
         let uri = sources.files[at.file].source.name.clone()
         let message = "${sources.excerpt(r.span)} ${r.message}"
@@ -72,12 +72,13 @@ fn diagnostics(w: Workspace, sources: core.SourceMap, findings: Vec<core.Diagnos
     for d in findings {
         let span = d.span ?? core.Span.empty(0)
         if span.start > sources.files[0].source.len() { continue }
+        let help = d.advice().help
         out.push(Diagnostic {
             range: range_of(sources.files[0].source, span)
             severity: match d.severity { .Error => 1, .Warning => 2, .Incomplete => 3 }
             code: d.code.clone()
             source: "telos"
-            message: if d.help.is_empty() { d.message.clone() } else { "${d.message}\nhelp: ${d.help[0].message}" }
+            message: if help.is_empty() { d.message.clone() } else { "${d.message}\nhelp: ${help[0].message}" }
             related: related(w, sources, d)
         })
     }

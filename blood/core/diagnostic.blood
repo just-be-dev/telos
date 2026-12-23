@@ -23,6 +23,13 @@ pub struct Diagnostic {
     pub code: str
     pub message: str
     pub span: Option<Span>
+    /// Boxed: a diagnostic is the error of most recursive functions, and each of their frames has room for one.
+    advice: Option<Box<Advice>> = .None
+}
+
+/// What explains a diagnostic.
+@derive(Eq)
+pub struct Advice {
     /// What led to it, in order: the calls down to a request, say.
     pub related: Vec<Related> = []
     /// Ways out, the likeliest first. A reader is shown the first.
@@ -30,6 +37,10 @@ pub struct Diagnostic {
     /// The declaration at fault, when `span` is a place inside it. The conformance cases compare this one.
     pub subject: Option<Span> = .None
 }
+
+pub fn Diagnostic.advice(d: Diagnostic) -> Advice { if d.advice is .Some(a) { a.get() } else { Advice {} } }
+
+pub fn Diagnostic.advise(mut d: Diagnostic, move a: Advice) { d.advice = if a.related.is_empty() && a.help.is_empty() && a.subject.is_none() { .None } else { .Some(Box.new(move a)) } }
 
 /// A place that explains a diagnostic. `message` goes on from the source text there: `needs Clock`.
 @derive(Eq)
@@ -67,7 +78,10 @@ pub fn Diagnostic.js_location(d: Diagnostic, source: Source) -> Option<(u32, u32
 }
 
 /// The declaration the finding is about, or its place.
-pub fn Diagnostic.owner(d: Diagnostic) -> Option<Span> { if d.subject.is_some() { d.subject } else { d.span } }
+pub fn Diagnostic.owner(d: Diagnostic) -> Option<Span> {
+    if d.advice is .Some(a) { if a.view().subject is .Some(s) { return .Some(s) } }
+    d.span
+}
 
 /// One line; `SourceMap.explain` adds the related places and the help.
 pub fn Diagnostic.render(d: Diagnostic, source: Source) -> str {

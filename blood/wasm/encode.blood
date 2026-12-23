@@ -275,7 +275,7 @@ fn Located.write_place(l: Located, place: Place, mut out: str) {
 
 /// Append the places that led to `d`, each with the source text there, and its likeliest help.
 fn Located.write_explanation(l: Located, d: core.Diagnostic, mut out: str) {
-    let shown = if l is .Linked(x) { x.for_reader(d) } else { d.clone() }
+    let shown = if l is .Linked(x) { x.for_reader(d).advice() } else { d.advice() }
     if !shown.related.is_empty() {
         out.push(",\"related\":[")
         for i in 0..shown.related.len() {
