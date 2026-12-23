@@ -1,0 +1,219 @@
+/// Port of conformance/tests/corpus.rs, without the tests of the runner.
+namespace conformance
+
+/// Update these when the corpus grows (`node conformance/run.ts` prints the same totals).
+const CASES: u64 = 88
+const NORMATIVE_RUNS: u64 = 77
+const LEGACY_RUNS: u64 = 21
+
+test "every case decodes with the reference totals" {
+    provide { std.sys.Host } {
+        let cases = load(default_dir(), [])?
+        assert cases.len() == CASES
+        let normative: u64 = 0
+        let legacy: u64 = 0
+        let started = false
+        for c in cases { for r in c.case.runs {
+            if c.case.run_tier(r) == Tier.Normative { normative += 1 } else { legacy += 1 }
+            if r.mode == Mode.Start { started = true }
+        } }
+        assert normative == NORMATIVE_RUNS
+        assert legacy == LEGACY_RUNS
+        assert started
+        for i in 1..cases.len() { assert cases[i - 1].id < cases[i].id }
+        for area in ["aliases", "calls", "checker", "effects", "failures", "machines", "patterns"] {
+            let n: u64 = 0
+            for c in cases { if c.id.starts_with("$area/") { n += 1 } }
+            assert n > 0
+        }
+    }
+}
+
+test "every case round trips to the same json" {
+    provide { std.sys.Host } {
+        // Nothing in a case file is dropped or reshaped.
+        for file in list(default_dir())? {
+            let text = read_text(file.path)?
+            let back = decode<Case>(text)?
+            assert sorted(json_of(back)) == sorted(parse_json(text)?)
+        }
+    }
+}
+
+/// Every location in `v`.
+fn locations(mut out: Vec<Loc>, v: std.json.Value) fails { BadJson } {
+    match v {
+        .Object { keys, values } => { for i in 0..keys.len() {
+            if keys[i] == "loc" && !values[i].is_null() { out.push(FromJson.from_json_at(values[i], "$")?) }
+            locations(mut out, values[i])?
+        } }
+        .List { items } => { for i in 0..items.len() { locations(mut out, items[i])? } }
+        _ => {}
+    }
+}
+
+test "every fixture location lies in its source" {
+    provide { std.sys.Host } {
+        let count: u64 = 0
+        for c in load(default_dir(), [])? {
+            let found: Vec<Loc> = []
+            locations(mut found, json_of(c.case))?
+            for loc in found {
+                let .Some(at) = offset_of(c.source, loc) else { return std.test.fail_msg("${c.id}: ${loc.line}:${loc.col} is outside the source") }
+                assert loc_of(c.source, at) == loc
+                count += 1
+            }
+        }
+        assert count == 140
+    }
+}
+
+test "a filter selects ids by prefix, and a source is named below the corpus" {
+    provide { std.sys.Host } {
+        let cases = load(default_dir(), ["calls/pi", "aliases/"])?
+        assert cases.len() > 1
+        for c in cases {
+            assert c.id.starts_with("calls/pi") || c.id.starts_with("aliases/")
+            assert c.source.name.ends_with(".telos") && !c.source.name.starts_with(".") && !c.source.name.starts_with("/")
+        }
+        // Modules are read too.
+        let extensions = load("${default_dir()}/../extensions/cases", ["modules/"])?
+        let modules: u64 = 0
+        for c in extensions { modules += c.modules.len() }
+        assert modules > 0
+    }
+}
+
+// --- files that cannot be used ---------------------------------------------------------
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+fn load_message(dir: str) -> str needs { std.sys.Fs } { if (try load(dir, [])) is .Err(e) { e.message() } else { "loaded" } }
+
+test "errors of the corpus name the file or the case" {
+    provide { std.sys.MemFs } {
+        assert load_message("c") == "c: No such file or directory (os error 2)"
+        std.sys.Fs.make_dir_all("c/a/b.json")?
+        write("c/a/b.json/x.y.json", BASE.replace("\"t.telos\"", "\"../t.telos\", \"modules\": {\"lib\": \"lib.telos\"}"))?
+        write("c/a/notes.md", "no case")?
+        write("c/.json", "no case")?
+        let found = list("c")?
+        assert found == [CaseFile { id: "a/b.json/x.y", path: "c/a/b.json/x.y.json" }]
+        assert load_message("c") == "c/a/b.json/../t.telos: No such file or directory (os error 2)"
+        write("c/a/t.telos", "fn f() { 1 }")?
+        assert load_message("c") == "c/a/b.json/lib.telos: No such file or directory (os error 2)"
+        write("c/a/b.json/lib.telos", "")?
+        let loaded = load("c", [])?
+        assert loaded[0].source.name == "a/b.json/../t.telos"
+        assert loaded[0].modules[0].0 == "lib"
+        assert loaded[0].modules[0].1.name == "a/b.json/lib.telos"
+        write("c/a/b.json/x.y.json", "{")?
+        assert load_message("c").starts_with("a/b.json/x.y: not JSON: ")
+        std.sys.Fs.write("c/a/b.json/x.y.json", [0xFFu8])?
+        assert load_message("c") == "c/a/b.json/x.y.json: stream did not contain valid UTF-8"
+    }
+}
+
+// --- malformed cases -------------------------------------------------------------------
+
+const BASE: str = r#"{
+  "format": "telos-conformance/1", "title": "t", "source": "t.telos", "tier": "normative", "load": "ok",
+  "runs": [
+    { "name": "call", "mode": "call", "entry": "f", "args": [{ "int": "-12" }],
+      "expect": { "value": { "tuple": ["unit", { "ok": { "bool": true } }] }, "display": "x" } },
+    { "name": "start", "mode": "start", "entry": "g", "args": [], "capabilities": ["Io"],
+      "script": [
+        { "request": { "effect": "Io", "op": "read", "args": [] }, "resume": { "string": "a" } },
+        { "reuse": "resume", "answer": "unit", "expect": { "kind": "host", "loc": null, "message": "used" } }
+      ],
+      "expect": { "failure": { "kind": "runtime", "loc": { "line": 1, "col": 2 } } } }
+  ]
+}"#
+
+const FIRST_STEP: str = r#"{ "request": { "effect": "Io", "op": "read", "args": [] }, "resume": { "string": "a" } }"#
+const SECOND_STEP: str = r#"{ "reuse": "resume", "answer": "unit", "expect": { "kind": "host", "loc": null, "message": "used" } }"#
+const FIRST_EXPECT: str = r#"{ "value": { "tuple": ["unit", { "ok": { "bool": true } }] }, "display": "x" }"#
+const LAST_EXPECT: str = r#"{ "failure": { "kind": "runtime", "loc": { "line": 1, "col": 2 } } }"#
+const LAST_LOC: str = r#"{ "line": 1, "col": 2 }"#
+const ARGUMENT: str = r#"{ "int": "-12" }"#
+
+/// How the base case is refused once `old` in it reads `new`: `json: ` or `invalid: ` and why.
+fn edited(old: str, new: str) -> str {
+    if !BASE.contains(old) { return "no $old in the base case" }
+    let decoded = try Case.from_json(BASE.replace(old, new))
+    match decoded {
+        .Ok(_) => "accepted"
+        .Err(e) => if e is .Json(_) { "json: ${e.message()}" } else { "invalid: ${e.message()}" }
+    }
+}
+
+test "the base case is valid" { assert Case.from_json(BASE)?.runs.len() == 2 }
+
+test "shape errors are refused" {
+    assert (try Case.from_json("{")).ok().is_none()
+    let edits: Vec<(str, str, str)> = [
+        ("wrong format", "conformance/1", "conformance/2")
+        ("missing format", r#""format": "telos-conformance/1", "#, "")
+        ("unknown key", r#""load": "ok""#, r#""load": "ok", "extra": 1"#)
+        ("null optional key", r#""load": "ok""#, r#""load": "ok", "note": null"#)
+        ("bad tier", "normative", "maybe")
+        ("unknown run key", r#""entry": "f""#, r#""entry": "f", "skip": true"#)
+        ("bad mode", r#""mode": "call""#, r#""mode": "spawn""#)
+        ("two-key value", ARGUMENT, r#"{ "int": "1", "bool": true }"#)
+        ("bare unit typo", ARGUMENT, "\"Unit\"")
+        ("error without fields", ARGUMENT, r#"{ "error": { "name": "E" } }"#)
+        ("list not an array", ARGUMENT, r#"{ "list": {} }"#)
+        ("list of raw json", ARGUMENT, r#"{ "list": [1, 2] }"#)
+        ("value and failure", r#""display": "x""#, r#""display": "x", "failure": { "kind": "host", "loc": null }"#)
+        ("display without value", LAST_EXPECT, r#"{ "failure": { "kind": "runtime", "loc": null }, "display": "x" }"#)
+        ("cancelled false", LAST_EXPECT, r#"{ "cancelled": false }"#)
+        ("empty outcome", LAST_EXPECT, "{}")
+        ("null value outcome", FIRST_EXPECT, r#"{ "value": null }"#)
+        ("missing loc", LAST_EXPECT, r#"{ "failure": { "kind": "runtime" } }"#)
+        ("zero column", LAST_LOC, r#"{ "line": 1, "col": 0 }"#)
+        ("negative line", LAST_LOC, r#"{ "line": -1, "col": 2 }"#)
+        ("loc extra key", LAST_LOC, r#"{ "line": 1, "col": 2, "offset": 3 }"#)
+        ("bad failure kind", r#""kind": "runtime""#, r#""kind": "panic""#)
+        ("resume and cancel", r#""resume": { "string": "a" }"#, r#""resume": { "string": "a" }, "cancel": true"#)
+        ("step without request", FIRST_STEP, r#"{ "resume": "unit" }"#)
+        ("reuse without expect", SECOND_STEP, r#"{ "reuse": "resume" }"#)
+        ("bad reuse kind", r#""reuse": "resume""#, r#""reuse": "again""#)
+        ("bad severity", r#""load": "ok""#, r#""load": "ok", "check": { "status": "verified", "diagnostics": [{ "code": "c", "severity": "info", "loc": null }] }"#)
+        ("bad status", r#""load": "ok""#, r#""load": "ok", "check": { "status": "ok", "diagnostics": [] }"#)
+        ("signature extra key", r#""load": "ok""#, r#""load": "ok", "signatures": { "f": { "params": [], "requirements": [], "pure": true } }"#)
+        ("load typo", r#""load": "ok""#, r#""load": "OK""#)
+    ]
+    for (what, old, new) in edits {
+        let got = edited(old, new)
+        if !got.starts_with("json: $$") { std.test.fail_msg("$what: $got") }
+    }
+}
+
+test "numbers and other values in a wrong form are refused" {
+    for bad in ["-12", "\"012\"", "\"+1\"", "\"1.0\"", "\"\""] { assert edited(ARGUMENT, "{ \"int\": $bad }").starts_with("json: $$.runs[0].args[0].int: ") }
+    for bad in ["1.5", "\"1e400\"", "\"NaN\"", "\"inf\"", "\".5\"", "\"1.\"", "\"01.5\"", "\"+1.5\"", "\"1e\""] { assert edited(ARGUMENT, "{ \"float\": $bad }").starts_with("json: $$.runs[0].args[0].float: ") }
+    assert edited(ARGUMENT, "{ \"real\": \"1\" }").starts_with("json: $$.runs[0].args[0]: ")
+}
+
+test "rule violations are refused" {
+    let edits: Vec<(str, str, str)> = [
+        ("$$.source: the source path is empty", "\"t.telos\"", "\"\"")
+        ("$$.modules.A/b: a module path is lower-case identifiers separated by /", r#""load": "ok""#, r#""load": "ok", "modules": { "A/b": "x" }"#)
+        ("$$.modules.main: the entry is the module main", r#""load": "ok""#, r#""load": "ok", "modules": { "main": "x" }"#)
+        ("$$.modules.a: the module's file path is empty; $$.modules.b/: a module path is lower-case identifiers separated by /", r#""load": "ok""#, r#""load": "ok", "modules": { "b/": "x", "a": "" }"#)
+        ("$$.runs[0].script: a call has no script", r#""entry": "f""#, r#""entry": "f", "script": []"#)
+        ("$$.runs[0].capabilities: a call has no capabilities", r#""entry": "f""#, r#""entry": "f", "capabilities": []"#)
+        ("$$.runs[0].expect: a call completes or fails", FIRST_EXPECT, r#"{ "cancelled": true }"#)
+        ("$$.runs[0].script: a start run has a script (possibly empty)", r#""mode": "call""#, r#""mode": "start""#)
+        ("$$.runs[1].script[0]: a reuse step follows a resume or cancel step", "$FIRST_STEP,", "")
+        ("$$.runs[1].script[1].expect.kind: reusing a token is a host failure", r#""kind": "host""#, r#""kind": "runtime""#)
+        ("$$.runs[1].script[1].answer: a reused cancel takes no answer", r#""reuse": "resume""#, r#""reuse": "cancel""#)
+        ("$$.runs: a source that does not load has no runs", r#""load": "ok""#, r#""load": { "failure": { "kind": "syntax", "loc": null } }"#)
+        ("$$.runs[1].expect: a cancelled execution ends cancelled", r#""resume": { "string": "a" }"#, r#""cancel": true"#)
+        ("$$.runs[1].script[1]: no request follows a cancel; $$.runs[1].expect: a cancelled execution ends cancelled", FIRST_STEP, r#"{ "request": { "effect": "Io", "op": "read", "args": [] }, "cancel": true }, { "request": { "effect": "Io", "op": "read", "args": [] }, "cancel": true }"#)
+    ]
+    for (rules, old, new) in edits {
+        let got = edited(old, new)
+        if got != "invalid: $rules" { std.test.fail_msg("$rules: $got") }
+    }
+}

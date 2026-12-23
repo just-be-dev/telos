@@ -1,0 +1,65 @@
+namespace conformance
+
+fn failure(col: u32, message: Option<str>) -> Failure { Failure { kind: .Runtime, loc: .Some(Loc { line: 2, col }), message: message.clone() } }
+
+test "equal data has no mismatch" {
+    let f: Outcome = .Failure(failure(3, .Some("boom")))
+    assert compare("$", f, f, .Normative).is_empty()
+}
+
+test "a location mismatch names the column" {
+    let e: Outcome = .Failure(failure(3, .None))
+    let o: Outcome = .Failure(failure(4, .None))
+    assert compare("$.expect", e, o, .Normative) == [Mismatch.new("$.expect.failure.loc.col", "3", "4")]
+}
+
+test "messages are informative" {
+    let e: Outcome = .Failure(failure(3, .Some("expected")))
+    let o: Outcome = .Failure(failure(3, .Some("observed")))
+    assert compare("$", e, o, .Normative).is_empty()
+    assert compare("$", e, o, .Informative) == [Mismatch.new("$.failure.message", "\"expected\"", "\"observed\"")]
+    // An expectation without a message accepts any wording, in either mode.
+    let bare: Outcome = .Failure(failure(3, .None))
+    assert compare("$", bare, o, .Informative).is_empty()
+}
+
+test "display is informative" {
+    let e: Outcome = .Value { value: Value.int(1), display: .Some("1") }
+    let o: Outcome = .Value { value: Value.int(1), display: .None }
+    assert compare("$", e, o, .Normative).is_empty()
+    assert compare("$", e, o, .Informative).len() == 1
+}
+
+test "types and diagnostic messages are informative" {
+    let d = Diagnostic { code: "c", severity: .Error, loc: .None, message: .Some("m") }
+    let e = CheckExpect { status: .Rejected, diagnostics: [d.clone()], types: .Some([("f", "Int")]) }
+    let o = CheckExpect { status: .Rejected, diagnostics: [Diagnostic { code: "c", severity: .Error, loc: .None, message: .None }, d.clone()], types: .None }
+    assert [m.path.clone() for m in compare("$", e, o, .Normative)] == ["$.diagnostics[1]"]
+    assert [m.path.clone() for m in compare("$", e, o, .Informative)] == ["$.diagnostics[0].message", "$.diagnostics[1]", "$.types"]
+}
+
+test "different outcome kinds are reported whole" {
+    let e: Outcome = .Value { value: Value.int(1), display: .None }
+    let m = compare("$.expect", e, Outcome.Cancelled, .Normative)
+    assert m.len() == 1
+    assert m[0].path == "$.expect"
+    assert m[0].observed == r#"{"cancelled":true}"#
+    assert m[0].message() == r#"$.expect: expected {"value":{"int":"1"}}, observed {"cancelled":true}"#
+}
+
+test "different value tags are reported whole" {
+    let e: Value = .Tuple([Value.int(1), .Bool(true)])
+    let o: Value = .Tuple([Value.int(1), Value.string("true")])
+    assert compare_plain("$", e, o) == [Mismatch.new("$.tuple[1]", r#"{"bool":true}"#, r#"{"string":"true"}"#)]
+}
+
+test "missing and extra elements" {
+    let e: Vec<Value> = [Value.int(1), Value.int(2)]
+    let o: Vec<Value> = [Value.int(1)]
+    assert compare_plain("$", e, o) == [Mismatch.new("$[1]", r#"{"int":"2"}"#, "(absent)")]
+    assert compare_plain("$", o, e) == [Mismatch.new("$[1]", "(absent)", r#"{"int":"2"}"#)]
+}
+
+test "shown data has sorted keys" {
+    assert show(failure(3, .Some("m"))) == r#"{"kind":"runtime","loc":{"col":3,"line":2},"message":"m"}"#
+}

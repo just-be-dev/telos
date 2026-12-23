@@ -1,0 +1,153 @@
+/// The scenarios of cleanup/file-open (§4.2, §6.2, §7.1): `File` requests answered on real files.
+namespace conformance
+
+const LOG_FILE: str = "dashboard.log"
+/// `LOG_FILE` as the program writes it.
+const QUOTED_LOG_FILE: str = "\"dashboard.log\""
+
+fn file_evidence(i: ScenarioInput) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { Unmet } {
+    let id = i.scenario.id.clone()
+    let dir = std.r#test.TempDir.with_prefix("telos-file-open") catch { e => fail Unmet { message: "temp dir: ${e.kind.message()}" } }
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let root = dir.path()
+    if id == "outside-grant" { return .Some(outside_grant(i, root)?) }
+    let p = load_durable(i)?
+    .Some(if id == "writes-and-closes" { writes_and_closes(p, root)? } else if id == "open-fails" { open_fails(p, root)? } else if id == "cancel-closes" { cancel_closes(p, root)? } else if id == "journaled" { files_journaled(p, root)? } else { return .None })
+}
+
+fn on_disk(what: str, e: std.sys.IoError) -> Unmet { Unmet { message: "$what: ${e.kind.message()}" } }
+
+fn make_folder(path: str) needs { std.sys.Fs } fails { Unmet } { std.sys.Fs.make_dir_all(path) catch { e => fail on_disk("mkdir", e) } }
+
+/// The log file below `root`, holding `text`.
+fn write_log(root: str, text: str) needs { std.sys.Fs } fails { Unmet } { std.sys.Fs.write(std.path.join(root, LOG_FILE), std.bytes.of_str(text)) catch { e => fail on_disk("create", e) } }
+
+fn read_log(root: str) -> str needs { std.sys.Fs } fails { Unmet } {
+    let bytes = std.sys.Fs.read(std.path.join(root, LOG_FILE)) catch { e => fail on_disk("read $LOG_FILE", e) }
+    std.text.from_utf8_lossy(bytes)
+}
+
+fn answer_file(mut files: NativeFiles, r: embed.Request) -> embed.HostValue needs { std.sys.Fs } fails { Unmet } { files.answer(r) catch { e => fail Unmet { message: e.message.clone() } } }
+
+/// What a run left: its requests, its end and the handles still open.
+struct FileRun { log: Vec<str>, end: embed.Progress, open: Vec<i64> }
+
+/// Run `main` in memory on the files below `root`; `cancel` it at its first write.
+fn run_files(p: embed.Program, root: str, cancel: bool) -> FileRun needs { std.sys.Fs } fails { Unmet } {
+    let files = NativeFiles.new(root)
+    defer NativeFiles.close(move files)
+    let x = start_in_memory(p, "main", [], ["File"], no_limits())?
+    let now = run_in_memory(mut x)?
+    let cancelled = false
+    loop {
+        match move now {
+            .Suspended(o) => {
+                expect(files.log.len() < 16, "no end after ${std.text.join(files.log, ", ")}")?
+                if cancel && !cancelled && o.request.op == "Write" {
+                    cancelled = true
+                    files.log.push("<cancel at ${o.request.op}>")
+                    now = cancel_in_memory(mut x, o.token)?
+                } else {
+                    let answer = answer_file(mut files, o.request)?
+                    now = answer_in_memory(mut x, o.token, answer)?
+                }
+            }
+            end => return FileRun { log: files.log.clone(), end: move end, open: files.open_handles() }
+        }
+    }
+}
+
+fn expect_closed(open: Vec<i64>) fails { Unmet } { expect(open.is_empty(), "left open: ${std.text.join(["$h" for h in open], ", ")}")? }
+
+fn is_ok(p: embed.Progress) -> bool { p is .Done(v) && is_tagged(v, "Ok", .Result) }
+
+/// Whether the run returned `Err(tag(path))`.
+fn is_file_error(p: embed.Progress, tag: str, path: str) -> bool { p is .Done(v) && same_value(v, embed.HostValue.err(embed.HostValue.error(tag, [embed.HostValue.string(path)]))) }
+
+fn writes_and_closes(p: journal.DurableProgram, root: str) -> str needs { std.sys.Fs } fails { Unmet } {
+    write_log(root, "")?
+    let r = run_files(p.program(), root, false)?
+    let asked = std.text.join(r.log, ", ")
+    expect(r.log == ["Open($QUOTED_LOG_FILE)", "Write(1, \"one\")", "Write(1, \"two\")", "Close(1)"], "requests $asked")?
+    expect(is_ok(r.end), "main ended with ${show_progress(r.end)}")?
+    expect_closed(r.open)?
+    let content = read_log(root)?
+    expect(content == "onetwo", "$LOG_FILE holds ${std.json.encode(content)}")?
+    "requests $asked; file holds ${std.json.encode(content)}; main ended ${show_progress(r.end)}"
+}
+
+fn open_fails(p: journal.DurableProgram, root: str) -> str needs { std.sys.Fs } fails { Unmet } {
+    let r = run_files(p.program(), root, false)?
+    expect(r.log == ["Open($QUOTED_LOG_FILE)"], "requests ${std.text.join(r.log, ", ")}")?
+    expect(is_file_error(r.end, "FileNotFound", LOG_FILE), "main ended ${show_progress(r.end)}, not Err(FileNotFound($QUOTED_LOG_FILE))")?
+    expect_empty(root, "opening created the file")?
+    "only Open asked; main ended ${show_progress(r.end)}"
+}
+
+fn expect_empty(folder: str, otherwise: str) needs { std.sys.Fs } fails { Unmet } {
+    let found = std.sys.Fs.list(folder) catch { e => fail on_disk("list", e) }
+    expect(found.is_empty(), otherwise)?
+}
+
+/// The grant is `granted` below `root`, and the log file is beside it.
+fn outside_grant(i: ScenarioInput, root: str) -> str needs { std.sys.Fs } fails { Unmet } {
+    let granted = std.path.join(root, "granted")
+    make_folder(granted)?
+    write_log(root, "outside")?
+    let seen: Vec<str> = []
+    for path in ["../$LOG_FILE", std.path.join(root, LOG_FILE)] {
+        let p = load_text(i.program, i.source.replace(QUOTED_LOG_FILE, embed.HostValue.string(path).display()))?
+        let r = run_files(p.program(), granted, false)?
+        expect(r.log.len() == 1, "$path: requests ${std.text.join(r.log, ", ")}")?
+        expect(is_file_error(r.end, "PermissionDenied", path), "$path: main ended ${show_progress(r.end)}")?
+        seen.push("$path: ${show_progress(r.end)}")
+    }
+    let content = read_log(root)?
+    expect(content == "outside", "the file outside the grant changed: ${std.json.encode(content)}")?
+    expect_empty(granted, "a file appeared in the granted folder")?
+    std.text.join(seen, "; ")
+}
+
+fn cancel_closes(p: journal.DurableProgram, root: str) -> str needs { std.sys.Fs } fails { Unmet } {
+    write_log(root, "")?
+    let r = run_files(p.program(), root, true)?
+    let asked = std.text.join(r.log, ", ")
+    expect(r.log == ["Open($QUOTED_LOG_FILE)", "<cancel at Write>", "Close(1)"], "requests $asked")?
+    expect(r.end is .Cancelled, "the run ended with ${show_progress(r.end)}")?
+    expect_closed(r.open)?
+    let content = read_log(root)?
+    expect(content.is_empty(), "the cancelled write happened: ${std.json.encode(content)}")?
+    "requests $asked; run cancelled; no handle open"
+}
+
+fn files_journaled(p: journal.DurableProgram, root: str) -> str needs { std.sys.Fs } fails { Unmet } {
+    let plain_root = std.path.join(root, "memory")
+    let journal_root = std.path.join(root, "journaled")
+    for folder in [plain_root.clone(), journal_root.clone()] {
+        make_folder(folder)?
+        write_log(folder, "")?
+    }
+    let plain = run_files(p.program(), plain_root, false)?
+    let bindings: Vec<journal.Binding> = [journal.Binding.new("File", "native-files-v1", .Command)]
+    let files = NativeFiles.new(journal_root)
+    defer NativeFiles.close(move files)
+    provide { journal.MemoryStore([]) } {
+        let live = start_run(p, "fo", "main", [], bindings)?
+        let now = live.status()
+        while now is .Waiting(waiting) {
+            let op = waiting.clone()
+            expect(files.log.len() < 8, "journaled requests ${std.text.join(files.log, ", ")}")?
+            let answer = answer_file(mut files, op_request(op))?
+            now = answer_run(mut live, op, answer)?
+        }
+        expect(files.log == plain.log, "journaled ${std.text.join(files.log, ", ")} vs in memory ${std.text.join(plain.log, ", ")}")?
+        expect_closed(files.open_handles())?
+        let .Done(value) = plain.end else { fail Unmet { message: "in memory ended with ${show_progress(plain.end)}" } }
+        expect(same_status(now, .Finished(.Done(value.clone()))), "journaled ${show_status(now)} vs in memory ${value.display()}")?
+        let before = read_log(journal_root)?
+        verify_run(p, bindings, now)?
+        let after = read_log(journal_root)?
+        expect(before == "onetwo" && after == before && files.log == plain.log, "file ${std.json.encode(before)} then ${std.json.encode(after)}")?
+        "journaled = in memory (${files.log.len()} requests, ${show_status(now)}); verified; file unchanged"
+    }
+}

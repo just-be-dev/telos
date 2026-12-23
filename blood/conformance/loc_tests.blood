@@ -1,0 +1,49 @@
+namespace conformance
+
+fn src(text: str) -> core.Source fails { core.SourceTooLarge } { core.Source.new("t.telos", text.clone())? }
+
+test "ascii columns are offsets within the line" {
+    let s = src("let x = 1\n  boom()\n")?
+    assert loc_of(s, 0) == Loc { line: 1, col: 1 }
+    assert loc_of(s, 12) == Loc { line: 2, col: 3 }
+    assert offset_of(s, Loc { line: 2, col: 3 }) == .Some(12u32)
+}
+
+test "columns count scalar values, not utf-16 units or bytes" {
+    // é is 2 bytes and 1 UTF-16 unit, 😀 is 4 bytes and 2 units. Both are one scalar.
+    let s = src("x = \"é😀\" + boom\n")?
+    let at: u32 = 15
+    let position = s.position(at)
+    assert position.utf8_column == 16
+    assert position.utf16_column == 13
+    assert loc_of(s, at) == Loc { line: 1, col: 12 }
+    assert offset_of(s, Loc { line: 1, col: 12 }) == .Some(at)
+}
+
+test "carriage return and tab are one column" {
+    let s = src("a\r\n\tb")?
+    assert loc_of(s, 1) == Loc { line: 1, col: 2 }
+    assert loc_of(s, 4) == Loc { line: 2, col: 2 }
+}
+
+test "end of line and out of range" {
+    let s = src("ab\ncd")?
+    assert offset_of(s, Loc { line: 1, col: 3 }) == .Some(2u32)
+    assert offset_of(s, Loc { line: 1, col: 4 }) == .None
+    assert offset_of(s, Loc { line: 3, col: 1 }) == .None
+    assert offset_of(s, Loc { line: 0, col: 1 }) == .None
+    assert offset_of(s, Loc { line: 1, col: 0 }) == .None
+    assert offset_of(s, Loc { line: 1, col: std.u32.MAX }) == .None
+    assert loc_of(s, 99) == Loc { line: 2, col: 3 }
+    assert loc_of_span(s, core.Span { start: 4, end: 5 }) == Loc { line: 2, col: 2 }
+}
+
+test "every character boundary round trips" {
+    let text = "αβ\n😀x\r\n\t\"é\""
+    let s = src(text)?
+    for i in 0..text.len() + 1 {
+        if !text.is_char_boundary(i) { continue }
+        let offset = i.to_u32()
+        assert offset_of(s, loc_of(s, offset)) == .Some(offset)
+    }
+}

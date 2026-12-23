@@ -1,0 +1,136 @@
+/// Runs of a case through the host API (port of conformance/src/runtime.rs).
+///
+/// Values cross in fixture form and are converted exactly:
+///
+/// | Fixture | Host value |
+/// | --- | --- |
+/// | `int`, `float`, `bool`, `string`, `unit`, `tuple`, `list`, `range`, `opaque` | the same |
+/// | `ok`, `err` | `Ok`, `Err` of `Result` |
+/// | `error` | the family `Error` |
+/// | `variant` | the family `Option`, or `Named` |
+///
+/// What the runtime does not have is pending, never a failure.
+namespace conformance
+
+/// A value an entry returned, and the implementation's rendering of it.
+pub struct Returned { pub value: Value, pub display: str }
+
+/// Where an execution stands once it stops.
+pub enum State {
+    Done(Returned)
+    /// It waits on `request`, which `token` answers once.
+    Suspended { request: Request, token: embed.Token }
+}
+
+/// The contract of `entry`.
+pub fn signature(p: embed.Program, source: core.Source, entry: str) -> Signature fails { Stopped } {
+    let s = p.signature(entry) catch { e => fail stopped(source, e) }
+    Signature { params: s.params.clone(), requirements: s.requirements.clone() }
+}
+
+/// Call `entry` eagerly, without host capabilities.
+pub fn call(p: embed.Program, source: core.Source, entry: str, args: Vec<Value>) -> Returned fails { Stopped } {
+    let v = p.call(entry, [to_host(a) for a in args]) catch { e => fail stopped(source, e) }
+    returned(v)
+}
+
+/// An execution of `entry` that may use `capabilities`; `advance` runs it.
+pub fn start(p: embed.Program, source: core.Source, entry: str, args: Vec<Value>, capabilities: Vec<str>) -> embed.Execution fails { Stopped } {
+    p.start(entry, [to_host(a) for a in args], capabilities, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }) catch { e => fail stopped(source, e) }
+}
+
+/// Run `x` until it returns or waits on the host.
+pub fn advance(mut x: embed.Execution, source: core.Source) -> State fails { Stopped } {
+    match run_on(mut x, source)? {
+        .Done(v) => .Done(returned(v))
+        .Suspended(o) => .Suspended { request: Request { effect: o.request.effect.clone(), op: o.request.op.clone(), args: [to_fixture(a) for a in o.request.args] }, token: o.token }
+        _ => fail failed(.Host, "the execution was cancelled")
+    }
+}
+
+/// Answer the request `token` was issued for and run on.
+pub fn resume(mut x: embed.Execution, source: core.Source, token: embed.Token, answer: Value) -> State fails { Stopped } {
+    x.complete(token, to_host(answer)) catch { e => fail stopped(source, e) }
+    advance(mut x, source)?
+}
+
+/// Cancel `x` at the request `token` was issued for and run its cleanup. A case has no steps after a
+/// cancel, so cleanup that waits on the host fails here.
+pub fn cancel(mut x: embed.Execution, source: core.Source, token: embed.Token) fails { Stopped } {
+    let _ = x.begin_cancel(token) catch { e => fail stopped(source, e) }
+    match run_on(mut x, source)? {
+        .Cancelled => {}
+        .Suspended(o) => {
+            x.abandon()
+            fail failed(.Host, "cleanup after the cancel waits on ${o.request.effect}.${o.request.op}, which a case cannot answer")
+        }
+        _ => fail failed(.Host, "the execution returned after being cancelled")
+    }
+}
+
+fn run_on(mut x: embed.Execution, source: core.Source) -> embed.Progress fails { Stopped } {
+    loop {
+        let p = x.step(std.u64.MAX) catch { e => fail stopped(source, e) }
+        if !(p is .Paused) { return move p }
+    }
+}
+
+/// A call error as the runner judges it.
+fn stopped(source: core.Source, e: embed.CallError) -> Stopped {
+    match e {
+        .Host(d) => failed(.Host, d.message)
+        .Failed(d) => if is_missing(d) { .Pending(Pending { component: .Runtime, feature: d.message.clone() }) } else { .Failed(failure_of(source, d)) }
+    }
+}
+
+fn returned(v: embed.HostValue) -> Returned { Returned { value: to_fixture(v), display: v.display() } }
+
+/// A fixture value as a host value. Fixture values are small; this recurses.
+pub fn to_host(v: Value) -> embed.HostValue {
+    match v {
+        .Int(n) => .Int(n.to_literal())
+        .Range { first, last } => .Range { first: first.to_literal(), last: last.to_literal() }
+        .Float(x) => .Float(x.get())
+        .Bool(b) => .Bool(b)
+        .String(s) => .String(s.clone())
+        .Unit => .Unit
+        .Tuple(items) => .Tuple(all_to_host(items))
+        .List(items) => .List(all_to_host(items))
+        .Ok(x) => embed.HostValue.ok(to_host(x))
+        .Err(x) => embed.HostValue.err(to_host(x))
+        .Error { name, fields } => .Variant { family: .Error, tag: name.clone(), fields: all_to_host(fields) }
+        .Variant { family, tag, fields } => {
+            let of: embed.Family = if family == "Option" { .Option } else if family == "Result" { .Result } else if family == "error" { .Error } else { .Named(family.clone()) }
+            .Variant { family: of, tag: tag.clone(), fields: all_to_host(fields) }
+        }
+        .Opaque(text) => .Opaque(text.clone())
+    }
+}
+
+fn all_to_host(items: Vec<Value>) -> Vec<embed.HostValue> { [to_host(x) for x in items] }
+
+/// A host value in fixture form, the inverse of `to_host`. The format has no form for a record: it
+/// compares by its rendering, as opaque values do.
+pub fn to_fixture(v: embed.HostValue) -> Value {
+    match v {
+        .Unit => .Unit
+        .Bool(b) => .Bool(b)
+        .Int(n) => .Int(IntText.from_literal(n))
+        // The host API gives only finite floats; another one would stay visible.
+        .Float(x) => if FloatText.finite(x) is .Some(f) { .Float(f) } else { .Opaque(v.display()) }
+        .String(s) => .String(s.clone())
+        .Range { first, last } => .Range { first: IntText.from_literal(first), last: IntText.from_literal(last) }
+        .Tuple(items) => .Tuple(all_to_fixture(items))
+        .List(items) => .List(all_to_fixture(items))
+        .Variant { family, tag, fields } => match family {
+            .Result => if fields.len() != 1 { .Variant { family: "Result", tag: tag.clone(), fields: all_to_fixture(fields) } } else if tag == "Ok" { .Ok(to_fixture(fields[0])) } else { .Err(to_fixture(fields[0])) }
+            .Error => .Error { name: tag.clone(), fields: all_to_fixture(fields) }
+            .Option => .Variant { family: "Option", tag: tag.clone(), fields: all_to_fixture(fields) }
+            .Named(name) => .Variant { family: name.clone(), tag: tag.clone(), fields: all_to_fixture(fields) }
+        }
+        .Record(_) => .Opaque(v.display())
+        .Opaque(text) => .Opaque(text.clone())
+    }
+}
+
+fn all_to_fixture(items: Vec<embed.HostValue>) -> Vec<Value> { [to_fixture(x) for x in items] }

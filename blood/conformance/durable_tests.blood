@@ -1,0 +1,162 @@
+/// Port of the tests of conformance/tests/host.rs that run programs on `JournalHost`.
+namespace conformance
+
+/// The reports of `programs` on the host in scope, by key.
+fn host_reports(programs: Vec<str>) -> Map<str, ScenarioReport> needs { HostChecks, std.sys.Fs } fails { CorpusError } {
+    let x = Extensions.open(default_extensions_dir())?
+    let out: Map<str, ScenarioReport> = Map.new()
+    for r in run_checks(x, [(x.feature_of(p) ?? "not listed", p.clone()) for p in programs], []) { out.insert(r.key(), r.clone()) }
+    out
+}
+
+fn pending_text(program: str) -> str needs { std.sys.Fs } fails { CorpusError } { read_text(std.path.join(default_extensions_dir(), "pending/$program.telos"))? }
+
+/// `program#scenario` run on `source` instead of the corpus file.
+fn scenario_on(program: str, scenario: str, source: str) -> Observed needs { HostChecks, std.sys.Fs } {
+    let known = check_for(program) ?? HostCheck { program: program.clone(), scenarios: [] }
+    let s = known.scenarios.find({ s => s.id == scenario }) ?? Scenario { id: scenario.clone(), spec: "", expect: "", needs: [] }
+    HostChecks.run(ScenarioInput { program: program.clone(), source: source.clone(), scenario: move s, pending_dir: std.path.join(default_extensions_dir(), "pending") })
+}
+
+/// The scenario's state on the corpus program with the first `from` replaced.
+fn state_with(program: str, scenario: str, from: str, to: str) -> str needs { HostChecks, std.sys.Fs } fails { CorpusError } {
+    let source = pending_text(program)?
+    let at = source.find(from) ?? { return "$program lacks $from" }
+    let o = scenario_on(program, scenario, "${source[..at]}$to${source[at + from.len()..]}")
+    if o.detail.starts_with("load: ") { return "$program does not load with $to" }
+    "$program#$scenario ${o.state.as_str()}"
+}
+
+fn detail_of(all: Map<str, ScenarioReport>, key: str) -> str { if all.get_view(key) is .Some(r) { r.detail.clone() } else { "" } }
+
+test "every scenario of every pending program is implemented and passes" {
+    provide { std.sys.Host, JournalHost } {
+        let programs = Extensions.open(default_extensions_dir())?.pending_files.clone()
+        let all = host_reports(programs)?
+        assert programs.len() == 12 && all.len() == 33
+        for p in programs {
+            let .Some(check) = check_for(p) else { return std.test.fail_msg("$p has no host checks") }
+            for s in check.scenarios {
+                for h in s.needs { assert HostChecks.supports(h) }
+                let .Some(r) = all.get_view("$p#${s.id}") else { return std.test.fail_msg("$p#${s.id} did not run") }
+                std.test.assert_eq("$p#${s.id}: ${r.detail}", r.state.as_str(), "pass")
+            }
+        }
+        // Worker loss while waiting: the same op_id.
+        assert detail_of(all, "durability/replay#D2").contains("d2/0/1")
+        assert detail_of(all, "durability/replay#command-in-doubt").contains("NotStarted") && detail_of(all, "durability/replay#command-in-doubt").contains("MaybeDelivered(1)")
+        assert detail_of(all, "durability/worker-loss#recover-cancels").contains("wl/0/2")
+        assert detail_of(all, "cleanup/release-failure#secondary-cause").contains("Second")
+    }
+}
+
+test "a scenario nobody wrote is pending" {
+    provide { std.sys.Host, JournalHost } {
+        assert scenario_on("durability/replay", "no-such", "").detail == "JournalHost has no implementation of durability/replay#no-such"
+        for (program, scenario) in [("durability/replay", "no-such"), ("cleanup/no-such", "masked"), ("no/such", "D1")] { assert scenario_on(program, scenario, "fn main() { 1 }").state == HostState.Pending }
+    }
+}
+
+/// The worker-loss program with a `bracket` written in Telos, which a cancel does not clean up.
+const BRACKET_STAND_IN: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+fn bracket(acquire, release, body) {
+    let r = acquire()
+    body(r)
+    release(r)
+}
+
+fn main() requires Log {
+    bracket(fn { Log.Ev("acq") }, fn(r) { Log.Ev("rel") }, fn(r) { Log.Ev("use") })
+}
+"#
+
+fn lost_on(scenario: str, source: str) -> str needs { HostChecks, std.sys.Fs } { scenario_on("durability/worker-loss", scenario, source).state.as_str() }
+
+test "worker loss on a bracket written in Telos" {
+    provide { std.sys.Host, JournalHost } {
+        assert lost_on("no-cleanup-on-loss", BRACKET_STAND_IN) == "pass" && lost_on("recover-completes", BRACKET_STAND_IN) == "pass" && lost_on("recover-cancels", BRACKET_STAND_IN) == "fail"
+        // A release before the body, and a second one after recovery.
+        assert lost_on("no-cleanup-on-loss", BRACKET_STAND_IN.replace("    body(r)\n    release(r)", "    release(r)\n    body(r)")) == "fail"
+        assert lost_on("recover-completes", BRACKET_STAND_IN.replace("    release(r)\n", "    release(r)\n    release(r)\n")) == "fail"
+    }
+}
+
+/// The journal without the collector's hook.
+layer JournalOnly: HostChecks needs { std.sys.Fs, std.sys.Env } {
+    fn supports(hook: Hook) -> bool { hook == Hook.Journal }
+    fn run(input: ScenarioInput) -> Observed { match (try scenario_evidence(input)) { .Ok(e) => Observed.pass(e ?? ""), .Err(e) => Observed.fail_with(e.message) } }
+}
+
+test "a host without the collector hook leaves forced collection pending" {
+    provide { std.sys.Host, JournalOnly } {
+        let all = host_reports(["durability/collection-independence"])?
+        assert all.get_view("durability/collection-independence#baseline") is .Some(b) && b.state == HostState.Pass
+        assert all.get_view("durability/collection-independence#forced-collection") is .Some(f) && f.state == HostState.Pending && f.detail.contains("forced-collection")
+    }
+}
+
+/// The collection program with garbage in every iteration: closures over the loop's scope.
+const LOOP_GARBAGE: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+fn main() requires Log {
+    mut items = 0
+    for label in ["a", "b", "c"] {
+        let f = fn { label }
+        let g = fn { f() }
+        Log.Ev(g())
+        items += 1
+    }
+    items
+}
+"#
+
+test "forced collection does not show on a program that makes garbage" {
+    provide { std.sys.Host, JournalHost } {
+        let o = scenario_on("durability/collection-independence", "forced-collection", LOOP_GARBAGE)
+        std.test.assert_eq(o.detail, o.state.as_str(), "pass")
+        // The collector really ran.
+        let count = o.detail.split("with 0 and ")[1].split(" ")[0].clone()
+        assert std.num.parse_u64(count)? > 3
+    }
+}
+
+test "scenarios reject edited programs" {
+    let a = "fn { Log.Ev(\"a\") }"
+    let b = "fn { Log.Ev(\"b\") }"
+    let edits = [
+        // Aliases that are not aliases: (1, 1, 1).
+        ("ownership/state-counter-aliases", "discharged", "let alias = a", "let alias = b")
+        ("ownership/state-counter-aliases", "collected-and-journaled", "let alias = a", "let alias = b")
+        // Both children asking the same; a result of the wrong shape.
+        ("concurrency/scheduling-order", "fork-order", a.clone(), b.clone())
+        ("concurrency/scheduling-order", "any-answer-order", "(a.Join, b.Join)", "(a.Join, 1)")
+        ("concurrency/scheduling-order", "journaled", b, a)
+        // No failing child: nothing is withdrawn.
+        ("concurrency/fail-fast", "runtime-cancel", "fn { Boom }", "fn { 1 == 1 ? { 1 } ?? { Boom } }")
+        ("concurrency/fail-fast", "journaled", "fn { Boom }", "fn { 1 == 1 ? { 1 } ?? { Boom } }")
+        // The timer listed first.
+        ("concurrency/selective-waiting", "ready-together", "[message, timeout]", "[timeout, message]")
+        // No release.
+        ("cleanup/masked-release", "masked", "fn(_) { Log.Ev(\"rel\") }", "fn(_) { () }")
+        ("cleanup/release-failure", "secondary-cause", "fn(_) { Second }", "fn(_) { () }")
+        // Recursion that ends.
+        ("control/recursion-limit", "limit-outcome", "deep(1000000000)\n}\n\nfn guarded", "deep(10)\n}\n\nfn guarded")
+        // An error whose name only begins with `First`, which the Rust takes for it (differences/conformance-durable.md).
+        ("cleanup/release-failure", "secondary-cause", "error Second\n\nfn main() requires Log {\n    bracket(fn { Log.Ev(\"acq\") }, fn(_) { Second }, fn(_) { First }", "error FirstOfAll\nerror Second\n\nfn main() requires Log {\n    bracket(fn { Log.Ev(\"acq\") }, fn(_) { Second }, fn(_) { FirstOfAll }")
+    ]
+    provide { std.sys.Host, JournalHost } {
+        for e in edits { std.test.assert_eq(e.3, state_with(e.0, e.1, e.2, e.3)?, "${e.0}#${e.1} fail") }
+    }
+}
+
+test "a program that never stops asking fails" {
+    let endless = "effect Log =\n    | Ev(label: String) -> Unit\n\nfn main() requires Log {\n    Log.Ev(\"a\")\n    main()\n}\n"
+    provide { std.sys.Host, JournalHost } {
+        assert scenario_on("durability/collection-independence", "baseline", endless).detail == "no end after 64 requests"
+        assert scenario_on("durability/worker-loss", "no-cleanup-on-loss", endless).detail.starts_with("no Log.Ev(\"use\") after [\"a\", ")
+        assert scenario_on("cleanup/masked-release", "masked", endless).detail.starts_with("no Log.Ev(\"rel\") after ")
+    }
+}

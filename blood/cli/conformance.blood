@@ -1,0 +1,130 @@
+/// `telos-conformance`: run the conformance corpus against this implementation (port of
+/// conformance/src/{main,cli}.rs, without reference mode). conformance/README.md has the options.
+///
+/// Exit status: 0 when the corpus passes under the policy, 1 when it does not, 2 for bad arguments
+/// or a malformed corpus.
+namespace telos.conformance
+
+const PASSED: u8 = 0
+const FAILED: u8 = 1
+const UNUSABLE: u8 = 2
+
+/// What the command prints and its exit status.
+@derive(Eq)
+struct Ended { status: u8, out: str = "", err: str = "" }
+
+fn ended(passes: bool, move out: str) -> Ended { Ended { status: if passes { PASSED } else { FAILED }, out } }
+
+fn malformed(errors: Vec<conformance.CorpusError>) -> Ended { Ended { status: UNUSABLE, err: std.text.join(["malformed corpus: ${e.message()}\n" for e in errors], "") } }
+
+fn run(args: Vec<str>) -> Ended needs { std.sys.Fs, conformance.HostChecks } {
+    let parsed = try conformance.Options.parse(args)
+    match parsed {
+        .Err(e) => Ended { status: UNUSABLE, err: "${e.message}\n" }
+        .Ok(o) => match o.suite {
+            .Spec => spec(o)
+            .AsWritten => as_written(o)
+            .Extensions => extensions(o)
+        }
+    }
+}
+
+fn is_selected(filters: Vec<str>, id: str) -> bool { filters.is_empty() || filters.any { p => id.starts_with(p) } }
+
+struct Read { cases: Vec<conformance.LoadedCase>, errors: Vec<conformance.CorpusError> }
+
+/// Every case below `dir` whose id is selected, and all that cannot be read.
+fn read_cases(dir: str, filters: Vec<str>) -> Read needs { std.sys.Fs } {
+    let out = Read { cases: [], errors: [] }
+    let listed = try conformance.list(dir)
+    match move listed {
+        .Err(e) => out.errors.push(move e)
+        .Ok(files) => { for f in files {
+            if !is_selected(filters, f.id) { continue }
+            let read = try conformance.read(dir, f)
+            match move read { .Ok(c) => out.cases.push(move c), .Err(e) => out.errors.push(move e) }
+        } }
+    }
+    out
+}
+
+fn settings(o: conformance.Options) -> conformance.Settings { conformance.Settings { strictness: o.strictness, artifacts: o.artifacts } }
+
+fn as_written(o: conformance.Options) -> Ended needs { std.sys.Fs } {
+    let read = read_cases(o.cases ?? conformance.default_dir(), o.filters)
+    if !read.errors.is_empty() { return malformed(read.errors) }
+    let reports = conformance.run_all(read.cases, settings(o))
+    let summary = conformance.Summary.of(reports)
+    ended(summary.passes(o.policy), conformance.render(reports, summary, o.policy, o.quiet))
+}
+
+/// Run every case of `c`. An item whose expectation an override supplies is normative.
+fn judge(c: conformance.SpecCorpus, how: conformance.Settings) -> Vec<conformance.CaseReport> {
+    let reports = conformance.run_all(c.cases, how)
+    let items: Vec<(str, conformance.Subject)> = []
+    for r in reports { for i in r.items { items.push((r.id.clone(), i.subject.clone())) } }
+    let normative = c.overridden(items)
+    let at: u64 = 0
+    for r in mut reports { for i in mut r.items {
+        if normative[at] { i.tier = .Normative }
+        at += 1
+    } }
+    reports
+}
+
+fn spec(o: conformance.Options) -> Ended needs { std.sys.Fs } {
+    let opened = try conformance.SpecCorpus.open(o.cases ?? conformance.default_dir(), o.spec_dir ?? conformance.default_spec_dir())
+    match move opened {
+        .Err(e) => malformed([move e])
+        .Ok(all) => {
+            let c = all.select(o.filters)
+            let reports = judge(c, settings(o))
+            let summary = conformance.Summary.of(reports)
+            ended(summary.passes(o.policy), "${conformance.render_body(reports, summary, o.quiet)}${c.render_ledger(!o.quiet)}${conformance.verdict_line(summary, o.policy)}\n")
+        }
+    }
+}
+
+/// Read the extension corpus and validate the index against every case, whatever is selected.
+fn extensions(o: conformance.Options) -> Ended needs { std.sys.Fs, conformance.HostChecks } {
+    let opened = try conformance.Extensions.open(o.cases ?? conformance.default_extensions_dir())
+    match move opened {
+        .Err(e) => malformed([move e])
+        .Ok(x) => {
+            let read = read_cases(x.cases_dir(), [])
+            if !read.errors.is_empty() { return malformed(read.errors) }
+            let problems = x.validate(read.cases)
+            problems.append_move(x.validate_checks(conformance.catalogue()))
+            if !problems.is_empty() { return malformed([conformance.CorpusError.Extensions(move problems)]) }
+            if o.list_features { return Ended { status: PASSED, out: x.render_features() } }
+            let chosen = try x.select(o.features, o.polarity)
+            match move chosen {
+                .Err(e) => Ended { status: UNUSABLE, err: "${e.message()}\n" }
+                .Ok(selection) => run_extensions(o, move x, move read.cases, move selection)
+            }
+        }
+    }
+}
+
+/// Run what `o.filters` leave of `selection`. `cases`: all of them.
+fn run_extensions(o: conformance.Options, move x: conformance.Extensions, move cases: Vec<conformance.LoadedCase>, move selection: conformance.Selection) -> Ended needs { std.sys.Fs, conformance.HostChecks } {
+    selection.pending.retain { p => o.filters.is_empty() || o.filters.any { f => conformance.filter_selects_program(f, p.1.id) } }
+    cases.retain { c => selection.cases.contains(c.id) && is_selected(o.filters, c.id) }
+    let reports = conformance.run_all(cases, conformance.Settings { load_locations: .UnpinnedWhenNull, ..settings(o) })
+    let summary = conformance.Summary.of(reports)
+    let checks = conformance.run_checks(x, [(p.0.clone(), p.1.id.clone()) for p in selection.pending], o.filters)
+    let r = conformance.ExtensionRun { x, selection, reports, summary, checks }
+    if !o.json { return ended(r.passes(o.policy), r.render(o.policy, o.quiet)) }
+    let json = try r.json(o.policy)
+    match json {
+        .Ok(text) => ended(r.passes(o.policy), "$text\n")
+        .Err(e) => Ended { status: UNUSABLE, err: "cannot encode the report: ${e.format()}\n" }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let e = provide { conformance.JournalHost } { run(std.os.args()) }
+    std.sys.Stdio.write_out(e.out)?
+    if !e.err.is_empty() { std.sys.Stdio.eprintln(e.err[..e.err.len() - 1]) }
+    e.status
+}

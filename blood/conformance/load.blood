@@ -1,0 +1,197 @@
+/// From a case to a loaded program and to a checker report (port of conformance/src/check.rs,
+/// syntax.rs, modules.rs and the results of adapter.rs).
+///
+/// A program is checked when it loads (§2, §10), so a load has these outcomes:
+///
+/// - a lexical or syntax error fails it with kind `syntax`;
+/// - a graph that does not link, and a program the checker rejects, fail it with kind `runtime` at
+///   the first error (the kind both corpora use for static rejections);
+/// - a check that stays incomplete, or a construct the runtime does not have, leaves it pending;
+/// - a verified program (warnings allowed) loads.
+///
+/// The case is the module host (§11.5): an import names one of its modules or does not resolve.
+/// The entry stands first in the graph's span space, at 0, so a span in it is one of the case's
+/// source and a later one belongs to another module, which has no fixture location.
+namespace conformance
+
+/// The part of the implementation an operation belongs to.
+@derive(Copy, Eq)
+pub enum Component { Parser, Checker, Runtime }
+
+pub fn Component.as_str(c: Component) -> str { match c { .Parser => "parser", .Checker => "checker", .Runtime => "runtime" } }
+
+/// The implementation does not do something yet.
+@derive(Eq)
+pub struct Pending {
+    pub component: Component
+    /// What is missing.
+    pub feature: str
+}
+
+pub fn Pending.message(p: Pending) -> str { "${p.component.as_str()}: ${p.feature}" }
+
+/// Why an operation has no result.
+pub enum Stopped {
+    /// It cannot be judged.
+    Pending(Pending)
+    /// It failed, as the case format describes failures.
+    Failed(Failure)
+}
+
+/// The failure, unless it cannot be judged.
+pub fn Stopped.failure(s: Stopped) -> Failure fails { Pending } {
+    match s {
+        .Pending(p) => fail p.clone()
+        .Failed(f) => f.clone()
+    }
+}
+
+/// What an incomplete check leaves pending.
+pub const CHECK_INCOMPLETE: str = "semantic load: check incomplete"
+
+/// How far the static part of a load gets.
+pub enum Front {
+    /// The source does not parse.
+    Unparsed(core.Diagnostic)
+    /// The module graph has syntax, resolution or name errors.
+    Unlinked(modules.Rejected)
+    /// Checked, whatever the verdict. `graph`: linked from modules.
+    Checked { verdict: check.Verdict, graph: bool }
+}
+
+/// The host of a case's module graph.
+layer CaseModules(move entry: core.Source, move others: Vec<(str, core.Source)>): modules.Host {
+    fn resolve(importer: Option<str>, specifier: str) -> str fails { modules.Refusal } {
+        if importer.is_none() { return ENTRY_MODULE }
+        if specifier == ENTRY_MODULE { return specifier.clone() }
+        for m in others { if m.0 == specifier { return specifier.clone() } }
+        fail modules.Refusal { reason: "the case has no module $specifier" }
+    }
+    fn load(id: str) -> modules.Loaded fails { modules.Refusal } {
+        if id == ENTRY_MODULE { return modules.Loaded { origin: entry.name.clone(), text: entry.text.clone() } }
+        for m in others { if m.0 == id { return modules.Loaded { origin: m.1.name.clone(), text: m.1.text.clone() } } }
+        fail modules.Refusal { reason: "not a module of the case" }
+    }
+}
+
+/// Parse or link the case's program and check it. A case with `modules`, even with none in it, is a
+/// module graph.
+pub fn check_case(c: LoadedCase) -> Front {
+    if c.case.modules.is_none() {
+        let parsed = try syntax.parse(c.source)
+        return match move parsed {
+            .Err(d) => .Unparsed(move d)
+            .Ok(program) => .Checked { verdict: check.verify(program), graph: false }
+        }
+    }
+    let linked = provide { CaseModules(c.source.clone(), c.modules.clone()) } { try modules.load_graph(ENTRY_MODULE) }
+    match move linked {
+        .Err(r) => .Unlinked(move r)
+        .Ok(l) => .Checked { verdict: check.verify(l.program), graph: true }
+    }
+}
+
+/// Load the checked program. With `artifacts` it goes through its artifact's bytes, the way of a
+/// host without the compiler: a checked artifact runs exactly as the program loaded from source.
+pub fn Front.load(f: Front, source: core.Source, artifacts: bool) -> embed.Program fails { Stopped } {
+    match f {
+        .Unparsed(d) => fail Stopped.Failed(failure_of(source, d))
+        .Unlinked(r) => fail Stopped.Failed(rejection(source, r))
+        .Checked { verdict, .. } => {
+            admit(source, verdict.report)?
+            let checked = check.compile(verdict.elaborated(), verdict.report)
+            let loaded = try embed.Program.from_checked(checked)
+            match move loaded {
+                .Err(e) => fail refused(source, e)
+                .Ok(p) => if artifacts { through_artifact(checked)? } else { p }
+            }
+        }
+    }
+}
+
+/// Only a verified program loads.
+fn admit(source: core.Source, report: check.CheckReport) fails { Stopped } {
+    let rejected = report.status == check.Status.Rejected
+    if !rejected && report.status != check.Status.Incomplete { return }
+    let wanted = if rejected { core.Severity.Error } else { core.Severity.Incomplete }
+    let first = report.diagnostics.find { d => d.severity == wanted }
+    if rejected {
+        if first is .Some(d) { fail Stopped.Failed(Failure { kind: .Runtime, loc: located(source, d.span), message: .Some(d.message.clone()) }) }
+        fail Stopped.Failed(Failure { kind: .Runtime, loc: .None, message: .Some("Type check failed with 0 error(s)") })
+    }
+    fail Stopped.Pending(Pending { component: .Checker, feature: if first is .Some(d) { "$CHECK_INCOMPLETE (${d.message})" } else { CHECK_INCOMPLETE } })
+}
+
+fn through_artifact(checked: ir.CheckedProgram) -> embed.Program fails { Stopped } {
+    let encoded = try ir.encode(checked)
+    match encoded {
+        .Err(e) => fail failed(.Runtime, e.message())
+        .Ok(bytes) => embed.Program.load(bytes) catch { e => fail failed(.Runtime, "artifact: ${e.message()}") }
+    }
+}
+
+/// A failure without a location.
+fn failed(kind: FailureKind, message: str) -> Stopped { .Failed(Failure { kind, loc: .None, message: .Some(message.clone()) }) }
+
+/// The runtime's refusal of a program the checker admitted.
+fn refused(source: core.Source, e: embed.LoadError) -> Stopped {
+    match e {
+        .Runtime(d) => if is_missing(d) { .Pending(Pending { component: .Runtime, feature: "load: ${d.message}" }) } else { .Failed(failure_of(source, d)) }
+        .Artifact(_) | .Unchecked => failed(.Runtime, e.message())
+    }
+}
+
+/// Whether `d` reports a limit of the runtime, not a fault of the program.
+fn is_missing(d: core.Diagnostic) -> bool { d.code == "unsupported" || d.code == "unported" }
+
+/// The checker's report, as a case states it: every diagnostic, and the types without those of other
+/// modules. It is the report the load was decided by. A graph that does not link is rejected with the
+/// linker's errors.
+pub fn Front.report(f: Front, source: core.Source) -> CheckExpect fails { Pending } {
+    match f {
+        // The load is where a syntax error is judged.
+        .Unparsed(_) => fail Pending { component: .Parser, feature: "check: source does not parse" }
+        .Unlinked(r) => {
+            for d in r.diagnostics { if is_parse_error(d) { fail Pending { component: .Parser, feature: "check: a module does not parse" } } }
+            CheckExpect { status: .Rejected, diagnostics: diagnostics_of(source, r.diagnostics), types: .None }
+        }
+        .Checked { verdict, graph } => {
+            let types = [(t.name.clone(), t.ty.clone()) for t in verdict.report.types if !graph || !t.name.contains("@")]
+            let status: CheckStatus = match verdict.report.status { .Verified => .Verified, .Incomplete => .Incomplete, .Rejected => .Rejected }
+            CheckExpect { status, diagnostics: diagnostics_of(source, verdict.report.diagnostics), types: .Some(types) }
+        }
+    }
+}
+
+fn diagnostics_of(source: core.Source, found: Vec<core.Diagnostic>) -> Vec<Diagnostic> {
+    let out: Vec<Diagnostic> = []
+    for d in found {
+        let severity: Severity = match d.severity { .Error => .Error, .Warning => .Warning, .Incomplete => .Incomplete }
+        out.push(Diagnostic { code: d.code.clone(), severity, loc: located(source, d.span), message: .Some(d.message.clone()) })
+    }
+    out
+}
+
+/// Whether `d` is a parse error. The linker reports graph errors (an unresolved module, a cycle) in
+/// the syntax phase too; the case format counts them as static rejections, like name errors.
+fn is_parse_error(d: core.Diagnostic) -> bool { d.phase == core.Phase.Syntax && d.code == "syntax" }
+
+/// How a graph that does not link fails the load: with its first error.
+fn rejection(source: core.Source, r: modules.Rejected) -> Failure {
+    for d in r.diagnostics {
+        if d.severity == core.Severity.Error { return Failure { kind: if is_parse_error(d) { .Syntax } else { .Runtime }, loc: located(source, d.span), message: .Some(d.message.clone()) } }
+    }
+    Failure { kind: .Runtime, loc: .None, message: .None }
+}
+
+/// The failure `d` reports: a static rejection has the kind `runtime`.
+fn failure_of(source: core.Source, d: core.Diagnostic) -> Failure {
+    let kind: FailureKind = match d.phase { .Syntax => .Syntax, .Check | .Runtime => .Runtime, .Host => .Host }
+    Failure { kind, loc: located(source, d.span), message: .Some(d.message.clone()) }
+}
+
+/// The fixture location of `span`; none for a span of another module of the graph.
+fn located(source: core.Source, span: Option<core.Span>) -> Option<Loc> {
+    if span is .Some(s) { if s.start <= source.len() { return .Some(loc_of_span(source, s)) } }
+    .None
+}

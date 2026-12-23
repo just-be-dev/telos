@@ -1,0 +1,297 @@
+/// Running a case and judging each expectation (port of conformance/src/runner.rs).
+///
+/// A case yields one `Item` per expectation: its load, its checker report when it has one, each
+/// signature and each run. An item passes, fails with mismatches, or is pending because the
+/// implementation does not do that yet. Items carry their tier, so that `Summary` keeps legacy
+/// divergences apart from normative failures.
+namespace conformance
+
+/// How an item came out.
+@derive(Eq)
+pub enum Verdict {
+    /// Observed what the case expects.
+    Pass
+    /// Observed something else.
+    Fail(Vec<Mismatch>)
+    Pending(Pending)
+}
+
+fn verdict_of(move found: Vec<Mismatch>) -> Verdict { if found.is_empty() { .Pass } else { .Fail(move found) } }
+
+/// One expectation of a case and its verdict.
+@derive(Eq)
+pub struct Item { pub subject: Subject, pub tier: Tier, pub verdict: Verdict }
+
+/// Every item of one case: load, check, signatures, then runs, in case order.
+@derive(Eq)
+pub struct CaseReport { pub id: str, pub items: Vec<Item> }
+
+/// How an expected load failure's `loc` is compared.
+@derive(Copy, Eq)
+pub enum LoadLocations {
+    /// Exactly: `null` means "no location".
+    Pinned
+    /// An expected `null` accepts any location, while the kind is still compared, so a syntax error
+    /// never passes for a static rejection. The extension corpus leaves the location of its static
+    /// rejections to the implementation this way.
+    UnpinnedWhenNull
+}
+
+@derive(Copy)
+pub struct Settings {
+    pub strictness: Strictness = .Normative
+    pub load_locations: LoadLocations = .Pinned
+    /// Run every verified program from its artifact (`Front.load`).
+    pub artifacts: bool = false
+}
+
+/// Run every expectation of `c`.
+pub fn run_case(c: LoadedCase, settings: Settings) -> CaseReport {
+    let items: Vec<Item> = []
+    let tier = c.case.tier
+    let front = check_case(c)
+    let loaded = try front.load(c.source, settings.artifacts)
+
+    let observed: LoadOutcome = .Ok
+    // Why signatures and runs cannot be tried.
+    let blocked: Verdict = .Pass
+    if loaded is .Err(.Failed(f)) { observed = .Failure(f.clone()) }
+    if loaded is .Err(.Pending(p)) {
+        blocked = .Pending(p.clone())
+        items.push(Item { subject: .Load, tier, verdict: .Pending(p.clone()) })
+    } else {
+        if observed is .Failure(_) { blocked = .Fail([Mismatch.new("$.load", "\"ok\"", show(observed))]) }
+        items.push(Item { subject: .Load, tier, verdict: verdict_of(compare_load(c.case.load, observed, settings)) })
+    }
+
+    if c.case.check is .Some(expected) {
+        let report = try front.report(c.source)
+        let verdict: Verdict = match report {
+            .Err(p) => .Pending(p.clone())
+            .Ok(r) => verdict_of(compare("$.check", expected, r, settings.strictness))
+        }
+        items.push(Item { subject: .Check, tier, verdict })
+    }
+
+    if c.case.signatures is .Some(entries) { for (name, expected) in entries {
+        let verdict = if loaded is .Ok(p) { judge_signature(p, c.source, name, expected) } else { blocked.clone() }
+        items.push(Item { subject: .Signature(name.clone()), tier, verdict })
+    } }
+    for i in 0..c.case.runs.len() {
+        let run = c.case.runs[i]
+        let verdict = if loaded is .Ok(p) { judge_run(p, c.source, "$.runs[$i]", run, settings.strictness) } else { blocked.clone() }
+        items.push(Item { subject: .Run { index: i, name: run.name.clone() }, tier: c.case.run_tier(run), verdict })
+    }
+    CaseReport { id: c.id.clone(), items }
+}
+
+fn compare_load(expected: LoadOutcome, observed: LoadOutcome, settings: Settings) -> Vec<Mismatch> {
+    let seen = observed.clone()
+    if settings.load_locations == LoadLocations.UnpinnedWhenNull && expected is .Failure(e) && e.loc.is_none() && observed is .Failure(o) {
+        seen = .Failure(Failure { loc: .None, ..o.clone() })
+    }
+    compare("$.load", expected, seen, settings.strictness)
+}
+
+fn judge_signature(p: embed.Program, source: core.Source, name: str, expected: Signature) -> Verdict {
+    let path = "$.signatures.$name"
+    let got = try signature(p, source, name)
+    match got {
+        .Ok(s) => verdict_of(compare_plain(path, expected, s))
+        .Err(.Pending(p)) => .Pending(p.clone())
+        .Err(.Failed(f)) => {
+            let outcome: Outcome = .Failure(f.clone())
+            .Fail([Mismatch.new(path, show(expected), show(outcome))])
+        }
+    }
+}
+
+fn judge_run(p: embed.Program, source: core.Source, at: str, run: Run, strictness: Strictness) -> Verdict {
+    let found: Vec<Mismatch> = []
+    let observed = try observe(mut found, p, source, at, run, strictness)
+    match observed {
+        .Err(pending) => .Pending(pending.clone())
+        // The execution did not follow the script to its end.
+        .Ok(.None) => .Fail(move found)
+        .Ok(.Some(o)) => {
+            found.append_move(compare("$at.expect", run.expect, o, strictness))
+            verdict_of(move found)
+        }
+    }
+}
+
+/// Where an execution stands while its script plays.
+enum Phase { Running(State), Cancelled, Failed(Failure) }
+
+fn phase_of(move r: Result<State, Stopped>) -> Phase fails { Pending } {
+    match move r {
+        .Ok(s) => .Running(move s)
+        .Err(e) => .Failed(e.failure()?)
+    }
+}
+
+fn Phase.outcome(p: Phase) -> Outcome {
+    match p {
+        .Running(.Done(r)) => outcome_of(r)
+        .Running(.Suspended { request, .. }) => .Pending(request.clone())
+        .Cancelled => .Cancelled
+        .Failed(f) => .Failure(f.clone())
+    }
+}
+
+fn outcome_of(r: Returned) -> Outcome { .Value { value: r.value.clone(), display: .Some(r.display.clone()) } }
+
+/// What `run` comes to, with the mismatches of its script steps; no outcome when a step has no
+/// request to answer.
+fn observe(mut found: Vec<Mismatch>, p: embed.Program, source: core.Source, at: str, run: Run, strictness: Strictness) -> Option<Outcome> fails { Pending } {
+    if run.mode == Mode.Call {
+        let r = try call(p, source, run.entry, run.args)
+        return .Some(match r {
+            .Ok(v) => outcome_of(v)
+            .Err(e) => .Failure(e.failure()?)
+        })
+    }
+    let script: Vec<Exchange> = run.script ?? []
+    let started = try start(p, source, run.entry, run.args, run.capabilities ?? [])
+    match move started {
+        .Ok(x) => play(mut found, move x, source, at, script, strictness)?
+        .Err(e) => {
+            let outcome: Outcome = .Failure(e.failure()?)
+            if !script.is_empty() && no_request(mut found, "$at.script[0]", script[0], outcome) { return .None }
+            .Some(outcome)
+        }
+    }
+}
+
+/// Report that `step` has nothing to work on: no request, the execution having come to `outcome`, or no
+/// consumed token, which validation excludes. Whether it needed a request.
+fn no_request(mut found: Vec<Mismatch>, at: str, step: Exchange, outcome: Outcome) -> bool {
+    match step {
+        .Resume { request, .. } | .Cancel { request } => {
+            found.push(Mismatch.new("$at.request", show(request), "no request; the execution ended with ${show(outcome)}"))
+            true
+        }
+        .Reuse { .. } => {
+            found.push(Mismatch.new(at, "a consumed token", "none"))
+            false
+        }
+    }
+}
+
+/// Play the host's side of an execution.
+fn play(mut found: Vec<Mismatch>, move started: embed.Execution, source: core.Source, run_at: str, script: Vec<Exchange>, strictness: Strictness) -> Option<Outcome> fails { Pending } {
+    let x = move started
+    let phase = phase_of(try advance(mut x, source))?
+    // The token the last step consumed.
+    let used: Option<embed.Token> = .None
+    for j in 0..script.len() {
+        let at = "$run_at.script[$j]"
+        if script[j] is .Reuse { reuse, answer, expect } {
+            let .Some(token) = used else {
+                let _ = no_request(mut found, at, script[j], phase.outcome())
+                break
+            }
+            let again = try use_again(mut x, source, token, reuse, answer ?? Value.Unit)
+            match again {
+                .Ok(_) => found.push(Mismatch.new("$at.expect", show(expect), "reusing the token succeeded"))
+                .Err(e) => found.append_move(compare("$at.expect", expect, e.failure()?, strictness))
+            }
+            continue
+        }
+        let waiting: Option<embed.Token> = if phase is .Running(.Suspended { token, .. }) { .Some(token) } else { .None }
+        let .Some(token) = waiting else {
+            let _ = no_request(mut found, at, script[j], phase.outcome())
+            return .None
+        }
+        if script[j] is .Resume { request, resume: answer } {
+            if phase is .Running(.Suspended { request: got, .. }) { found.append_move(compare_plain("$at.request", request, got)) }
+            phase = phase_of(try resume(mut x, source, token, answer))?
+        } else if script[j] is .Cancel { request } {
+            if phase is .Running(.Suspended { request: got, .. }) { found.append_move(compare_plain("$at.request", request, got)) }
+            let cancelled = try cancel(mut x, source, token)
+            phase = match cancelled { .Ok(_) => .Cancelled, .Err(e) => .Failed(e.failure()?) }
+        }
+        used = .Some(token)
+    }
+    .Some(phase.outcome())
+}
+
+/// Use a consumed token once more; that must fail.
+fn use_again(mut x: embed.Execution, source: core.Source, token: embed.Token, kind: ReuseKind, answer: Value) fails { Stopped } {
+    match kind {
+        .Resume => { let _ = resume(mut x, source, token, answer)? }
+        .Cancel => cancel(mut x, source, token)?
+    }
+}
+
+// --- summaries -----------------------------------------------------------------------
+
+/// Counts of verdicts.
+@derive(Copy, Eq)
+pub struct Tally { pub passed: u64 = 0, pub failed: u64 = 0, pub pending: u64 = 0 }
+
+pub fn Tally.total(t: Tally) -> u64 { t.passed + t.failed + t.pending }
+
+pub fn Tally.add(mut t: Tally, v: Verdict) {
+    match v {
+        .Pass => t.passed += 1
+        .Fail(_) => t.failed += 1
+        .Pending(_) => t.pending += 1
+    }
+}
+
+/// How the run of a corpus should end.
+@derive(Copy, Eq)
+pub enum Policy {
+    /// Fail on normative failures only.
+    Lenient
+    /// Also fail when a normative item is pending or no case was selected.
+    Strict
+}
+
+/// Totals over a set of reports.
+@derive(Copy, Eq)
+pub struct Summary {
+    pub cases: u64 = 0
+    pub normative_runs: Tally = Tally {}
+    pub legacy_runs: Tally = Tally {}
+    /// Every item, runs included.
+    pub normative: Tally = Tally {}
+    /// Likewise. A legacy failure is a divergence: reported, never fatal.
+    pub legacy: Tally = Tally {}
+    /// Pending items by component.
+    pub pending_parser: u64 = 0
+    pub pending_checker: u64 = 0
+    pub pending_runtime: u64 = 0
+}
+
+pub fn Summary.of(reports: Vec<CaseReport>) -> Summary {
+    let s = Summary { cases: reports.len() }
+    for r in reports { for i in r.items {
+        let run = i.subject is .Run { .. }
+        match i.tier {
+            .Normative => {
+                s.normative.add(i.verdict)
+                if run { s.normative_runs.add(i.verdict) }
+            }
+            .Legacy => {
+                s.legacy.add(i.verdict)
+                if run { s.legacy_runs.add(i.verdict) }
+            }
+        }
+        if i.verdict is .Pending(p) {
+            match p.component {
+                .Parser => s.pending_parser += 1
+                .Checker => s.pending_checker += 1
+                .Runtime => s.pending_runtime += 1
+            }
+        }
+    } }
+    s
+}
+
+/// Whether the corpus passes under `policy`.
+pub fn Summary.passes(s: Summary, policy: Policy) -> bool { s.normative.failed == 0 && (policy == Policy.Lenient || s.cases > 0 && s.normative.pending == 0) }
+
+/// Run every case.
+pub fn run_all(cases: Vec<LoadedCase>, settings: Settings) -> Vec<CaseReport> { [run_case(c, settings) for c in cases] }

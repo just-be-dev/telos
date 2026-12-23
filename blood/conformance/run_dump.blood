@@ -1,0 +1,52 @@
+/// Runs the cases below a directory and prints every item, for tools/parity_conformance_run.py.
+///   telos.conformance_run.main DIR [--informative] [--unpinned] [--artifacts]
+/// A line per case, per item (subject, tier, verdict) and per mismatch; then the reports of
+/// `telos-conformance`, plain and with `--quiet --strict`. A file that is no case prints
+/// `malformed` and does not count.
+namespace telos.conformance_run
+
+fn item_line(i: conformance.Item) -> str {
+    let out = "  ${i.subject.show()}\t${i.tier.as_str()}\t"
+    match i.verdict {
+        .Pass => out.push("pass\n")
+        .Pending(p) => out.push("pending ${p.message()}\n")
+        .Fail(found) => {
+            out.push("fail\n")
+            for m in found { out.push("    ${m.message()}\n") }
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let settings = conformance.Settings {}
+    let dir: Option<str> = .None
+    let bad = false
+    for a in std.os.args() {
+        if a == "--informative" { settings.strictness = .Informative } else if a == "--unpinned" { settings.load_locations = .UnpinnedWhenNull } else if a == "--artifacts" { settings.artifacts = true } else if a.starts_with("-") || dir.is_some() { bad = true } else { dir = .Some(a.clone()) }
+    }
+    let root = dir ?? ""
+    let listed = try conformance.list(root)
+    if bad || root.is_empty() || listed.is_err() {
+        std.sys.Stdio.eprintln("usage: conformance_run DIR [--informative] [--unpinned] [--artifacts]")
+        return 2
+    }
+    let reports: Vec<conformance.CaseReport> = []
+    let .Ok(files) = listed else { return 2 }
+    for f in files {
+        // Announced first, so that a case that does not end is known.
+        std.sys.Stdio.write_out("${f.id}\n")?
+        let read = try conformance.read(root, f)
+        match read {
+            .Err(_) => std.sys.Stdio.write_out("  malformed\n")?
+            .Ok(c) => {
+                let report = conformance.run_case(c, settings)
+                std.sys.Stdio.write_out(std.text.join([item_line(i) for i in report.items], ""))?
+                reports.push(move report)
+            }
+        }
+    }
+    let summary = conformance.Summary.of(reports)
+    std.sys.Stdio.write_out("${conformance.render(reports, summary, .Lenient, false)}${conformance.render(reports, summary, .Strict, true)}")?
+    0
+}

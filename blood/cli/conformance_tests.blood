@@ -1,0 +1,284 @@
+/// Exit statuses and report sections of the command (port of conformance/tests/cli.rs), and the
+/// tests of conformance/tests/{spec,extensions,planned}.rs that run cases.
+namespace telos.conformance
+
+fn words(line: str) -> Vec<str> { [w.clone() for w in line.split(" ") if !w.is_empty()] }
+
+/// Without a host.
+fn telos(line: str) -> Ended needs { std.sys.Fs } { provide { conformance.HostChecks.None } { run(words(line)) } }
+
+/// The numbers on the line of `out` that starts with `prefix`.
+fn counts(out: str, prefix: str) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for line in out.split("\n") {
+        let rest: str = line.strip_prefix(prefix) ?? continue
+        let digits: str = ""
+        for c in "$rest ".chars() {
+            if '0' <= c && c <= '9' { digits.push_char(c) } else if !digits.is_empty() {
+                found.push(std.text.parse_u64(digits) ?? 0)
+                digits = ""
+            }
+        }
+        return found
+    }
+    found
+}
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+const CASE: str = r#"{ "format": "telos-conformance/1", "title": "t", "source": "NAME.telos", "tier": "normative", "load": "ok", "runs": [] }"#
+
+/// A corpus `dir` of one program the checker reports incomplete: `x.Get` is checked before `g`,
+/// later in the same declaration group, decides `x`'s effect.
+fn write_incomplete(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write("$dir/receiver-decided-later.telos", "effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) {\n    let n = x.Get\n    g(x)\n}\nfn g(y: A) -> Int { f(y) }\n")?
+    write("$dir/receiver-decided-later.json", CASE.replace("NAME", "receiver-decided-later"))?
+}
+
+test "effects, handlers and machines run, and what is incomplete stays pending" {
+    provide { std.sys.Host } {
+        let e = telos("--quiet machines/door-complete machines/atm")
+        assert e.status == PASSED && e.err == ""
+        let runs = counts(e.out, "runs:")
+        assert runs[0] >= 10 && runs[1] == 0 && runs[2] == 0
+    }
+    provide { std.sys.MemFs } {
+        write_incomplete("c")?
+        let e = telos("--cases c")
+        assert e.status == PASSED
+        assert counts(e.out, "pending by component:") == [0, 1, 0]
+        assert !e.out.contains("spec overrides")
+        let strict = telos("--strict --cases c")
+        assert strict.status == FAILED
+        assert strict.out.contains("pend receiver-decided-later")
+        assert strict.out.contains("pending normative load: checker: semantic load: check incomplete (Cannot tell which effect's Get this selects")
+        assert strict.out.contains("FAIL (strict")
+    }
+}
+
+test "a strict run fails when nothing is selected" {
+    provide { std.sys.Host } {
+        assert telos("--strict no-such-area/").status == FAILED
+        assert telos("no-such-area/").status == PASSED
+    }
+}
+
+test "bad arguments and malformed corpora exit 2, and every malformed case is named" {
+    provide { std.sys.MemFs } {
+        for line in ["--frobnicate", "--cases", "--feature", "--positive --negative", "--json", "--spec --extensions", "--both"] {
+            let e = telos(line)
+            assert e.status == UNUSABLE && e.out == "" && !e.err.is_empty()
+        }
+        write("c/bad.json", r#"{ "format": "telos-conformance/1" }"#)?
+        write("c/x.json", CASE.replace("NAME", "x"))?
+        let e = telos("--cases c")
+        assert e.status == UNUSABLE && e.out == ""
+        assert e.err.starts_with("malformed corpus: bad: ")
+        assert e.err.ends_with("\nmalformed corpus: c/x.telos: No such file or directory (os error 2)\n")
+        // A case that is not selected may be malformed.
+        write("c/y.json", CASE.replace("NAME", "y"))?
+        write("c/y.telos", "fn main() { 1 }\n")?
+        assert telos("--cases c y").status == PASSED
+        assert telos("--extensions --cases c") == Ended { status: UNUSABLE, err: "malformed corpus: c/index.json: No such file or directory (os error 2)\n" }
+        assert telos("--cases none").err == "malformed corpus: none: No such file or directory (os error 2)\n"
+    }
+}
+
+test "spec mode applies the reviewed overrides, without being asked to" {
+    provide { std.sys.Host } {
+        let e = telos("--strict --quiet")
+        assert e.status == PASSED
+        assert counts(e.out, "pending by component:") == [0, 0, 0]
+        assert counts(e.out, "runs:")[0] > 0
+        assert counts(e.out, "spec overrides applied:")[0] > 0
+        let moved = counts(e.out, "runs moved unchanged to split fixtures:")
+        let superseded = counts(e.out, "runs superseded by a static rejection (not executed):")
+        assert moved[0] > 0 && superseded[0] > 0
+        assert counts(e.out, "all items:")[1] == 0 && counts(e.out, "all items:")[2] == 0
+        assert e.out.ends_with("PASS\n")
+        assert telos("--spec --strict --quiet") == e
+
+        // An overridden case fails as it is written.
+        assert telos("--spec checker/missing-ok checker/unused-result-warning").status == PASSED
+        let written = telos("--cases ${conformance.default_dir()} checker/missing-ok")
+        assert written.status == FAILED && written.out.contains("FAIL (normative mismatches)")
+    }
+}
+
+test "a broken overrides file is malformed input, not a quiet pass" {
+    provide { std.sys.MemFs } {
+        write("c/x.json", CASE.replace("NAME", "x"))?
+        write("c/x.telos", "fn main() { 1 }\n")?
+        std.sys.Fs.make_dir_all("s/cases")?
+        write("s/overrides.json", r#"{"format":"telos-spec-overrides/1","overrides":[{"case":"x","basis":"load-time-typing","cite":[],"reason":"","load":"ok"}]}"#)?
+        let e = telos("--cases c --spec-dir s")
+        assert e.status == UNUSABLE && e.out == ""
+        assert e.err.starts_with("malformed corpus: x: cites no spec section")
+        assert e.err.contains("\nx: gives no reason\n")
+    }
+}
+
+test "the extension corpus runs by feature" {
+    provide { std.sys.Host } {
+        // Pending programs alone do not fail a run that is not strict.
+        let x = conformance.Extensions.open(conformance.default_extensions_dir())?
+        let e = telos("--quiet ${std.text.join(["--feature $f" for f in x.features()], " ")}")
+        assert e.status == PASSED
+        assert counts(e.out, "all items:")[1] == 0 && counts(e.out, "all items:")[2] == 0
+        assert e.out.contains("\npending programs (not cases; never pass): 12 (12 host-protocol, 0 spec-decision)\n")
+        assert e.out.contains("\n233 cases\n") && e.out.ends_with("\nPASS\n")
+
+        let negative = telos("--feature control-transfers --negative")
+        assert negative.status == PASSED
+        assert negative.out.contains("\n6 cases\n") && negative.out.contains("pending/control/")
+
+        let numerics = telos("--strict --feature numerics")
+        assert numerics.status == PASSED && numerics.out.contains("\n7 cases\n")
+
+        assert telos("--list-features").out.trim().split("\n").len() == 19
+        let unknown = telos("--feature no-such-feature")
+        assert unknown.status == UNUSABLE && unknown.err.starts_with("unknown feature no-such-feature (known: ")
+    }
+}
+
+test "a strict extension run fails while a program is pending" {
+    provide { std.sys.MemFs } {
+        // One pending program, that the catalogue does not know.
+        write("e/index.json", r#"{"format":"telos-conformance-index/1","readme":{"rev":"r","path":"p","section":"s"},"provisional":{},"bullets":[{"id":"f","readme":"","spec":[],"positive":[],"negative":[],"pending":[{"id":"ownership/unchecked","needs":"host-protocol","gap":"No host checks."}]}]}"#)?
+        write("e/pending/ownership/unchecked.telos", "fn main() { 1 }\n")?
+        std.sys.Fs.make_dir_all("e/cases")?
+        assert telos("--extensions --cases e").status == PASSED
+        let strict = telos("--strict --extensions --cases e")
+        assert strict.status == FAILED && strict.out.contains("pending programs remain")
+        let json = telos("--strict --json --extensions --cases e")
+        assert json.status == FAILED
+        let v = conformance.parse_json(json.out)?
+        assert v == conformance.parse_json(r#"{"format":"telos-conformance-extensions-report/1","verdict":"fail","cases":[],"pending_programs":[{"id":"ownership/unchecked","feature":"f","needs":"host-protocol","gap":"No host checks.","host_checked":false,"state":"pending"}],"host_checks":[]}"#)?
+        write("e/pending/other.telos", "")?
+        assert telos("--list-features --cases e") == Ended { status: UNUSABLE, err: "malformed corpus: index: other is not listed under any feature\n" }
+    }
+}
+
+test "the whole extension corpus passes strictly, its host scenarios on the journal" {
+    provide { std.sys.Host, conformance.JournalHost } {
+        let e = run(words("--extensions --strict --quiet"))
+        assert e.status == PASSED
+        assert e.out.contains("\nhost checks (scenarios of pending programs): 33 pass, 0 fail, 0 pending\n") && e.out.ends_with("\nPASS\n")
+    }
+}
+
+/// A host whose scenarios all pass, but `D4`.
+layer AllButD4: conformance.HostChecks {
+    fn supports(hook: conformance.Hook) -> bool { true }
+    fn run(input: conformance.ScenarioInput) -> conformance.Observed { if input.scenario.id == "D4" { conformance.Observed.fail_with("no") } else { conformance.Observed.pass("yes") } }
+}
+
+test "pending programs run as host checks" {
+    provide { std.sys.Host, AllButD4 } {
+        // A strict run of a program passes although it selects no case.
+        let loss = run(words("--strict --feature concurrency-cleanup-durability durability/worker-loss"))
+        assert loss.status == PASSED
+        assert loss.out.contains("\n0 cases\n") && loss.out.contains("host pass    durability/worker-loss#recover-completes: yes\n") && loss.out.contains("[host checks: pass]")
+        // One scenario by `program#scenario`.
+        let one = run(words("--strict --extensions durability/replay#D2"))
+        assert one.status == PASSED && one.out.contains("durability/replay#D2") && !one.out.contains("#D1")
+        let failed = run(words("--quiet --extensions durability/replay"))
+        assert failed.status == FAILED && failed.out.ends_with("  host fail    durability/replay#D4: no\nFAIL (host checks)\n")
+        assert run(words("--strict --extensions no/such")).status == FAILED
+    }
+}
+
+// --- judging in spec mode --------------------------------------------------------------------
+
+struct Judged { id: str, subject: conformance.Subject, item: conformance.Item }
+
+fn judged(reports: Vec<conformance.CaseReport>) -> Vec<Judged> {
+    let out: Vec<Judged> = []
+    for r in reports { for i in r.items { out.push(Judged { id: r.id.clone(), subject: i.subject.clone(), item: i.clone() }) } }
+    out
+}
+
+fn find(all: Vec<Judged>, id: str, subject: conformance.Subject) -> Option<conformance.Item> {
+    for j in all { if j.id == id && j.subject == subject { return .Some(j.item.clone()) } }
+    .None
+}
+
+test "spec mode changes only what it declares" {
+    provide { std.sys.Host } {
+        let before = judged(conformance.run_all(conformance.load(conformance.default_dir(), [])?, conformance.Settings {}))
+        let c = conformance.SpecCorpus.open(conformance.default_dir(), conformance.default_spec_dir())?
+        let after = judged(judge(c, conformance.Settings {}))
+        let declared = c.overridden([(j.id.clone(), j.subject.clone()) for j in after])
+        let changed: u64 = 0
+        let overridden: u64 = 0
+        for at in 0..after.len() {
+            let j = after[at]
+            if declared[at] {
+                overridden += 1
+                assert j.item.tier == conformance.Tier.Normative
+            }
+            let .Some(was) = find(before, j.id, j.subject) else { continue }
+            if was == j.item { continue }
+            // An override's own item is the only one to change its verdict.
+            if !declared[at] { std.test.fail_msg("${j.id} ${j.subject.show()} changed without an override") }
+            changed += 1
+        }
+        // 14 of them belong to split fixtures; each of the others changes its verdict.
+        assert overridden == 63
+        assert changed == 49
+        // What is gone was displaced, or is a signature that moved with the runs.
+        for j in before {
+            if find(after, j.id, j.subject) is .Some(_) { continue }
+            let accounted = c.displaced.any { d => d.case == j.id && (j.subject is .Signature(_) || j.subject == conformance.Subject.Run { index: d.index, name: d.name.clone() }) }
+            if !accounted { std.test.fail_msg("${j.id} ${j.subject.show()} vanished from spec mode") }
+        }
+    }
+}
+
+test "spec mode leaves no normative failure, and the rejected runs' loads are judged" {
+    provide { std.sys.Host } {
+        let c = conformance.SpecCorpus.open(conformance.default_dir(), conformance.default_spec_dir())?
+        let all = judged(judge(c, conformance.Settings {}))
+        let legacy: Vec<str> = []
+        for j in all {
+            if j.item.verdict == conformance.Verdict.Pass { continue }
+            if j.item.tier == conformance.Tier.Normative { std.test.fail_msg("${j.id} ${j.subject.show()}") }
+            legacy.push("${j.id} ${j.subject.show()}")
+        }
+        // The prototype rejects `type` declarations and match guards; the quirks of the two cases say
+        // that a conforming implementation accepts them.
+        assert legacy == ["aliases/type-alias-declaration load", "patterns/guard load"]
+        for d in c.displaced {
+            if !(d.to is .Rejected) || d.tier == conformance.Tier.Legacy { continue }
+            let .Some(i) = find(all, d.case, .Load) else { return std.test.fail_msg(d.case) }
+            assert i.verdict == conformance.Verdict.Pass
+        }
+    }
+}
+
+test "a planned case that passes has to move to the extensions" {
+    // Only a positive case can tell: a rejection passes as long as the program uses something unknown.
+    provide { std.sys.Host } {
+        let planned = conformance.Extensions.open(conformance.beside_cases("planned"))?
+        for c in conformance.load(planned.cases_dir(), [])? {
+            if c.case.load != conformance.LoadOutcome.Ok { continue }
+            let r = conformance.run_case(c, conformance.Settings { load_locations: .UnpinnedWhenNull })
+            if !r.items.any({ i => i.verdict != conformance.Verdict.Pass }) { std.test.fail_msg("${c.id} passes: see conformance/planned/README.md") }
+        }
+    }
+}
+
+test "accepting a program that the case rejects fails it" {
+    provide { std.sys.Host } {
+        for c in conformance.load("${conformance.default_extensions_dir()}/cases", ["control/"])? {
+            if !(c.case.load is .Failure(_)) { continue }
+            let accepted = c.clone()
+            accepted.source = core.Source.new(c.source.name.clone(), "fn main() { 1 }\n")?
+            let r = conformance.run_case(accepted, conformance.Settings { load_locations: .UnpinnedWhenNull })
+            assert r.items[0].verdict is .Fail(_)
+        }
+    }
+}

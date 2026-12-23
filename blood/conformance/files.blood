@@ -1,0 +1,125 @@
+/// `NativeFiles`: a native host for the `File` capability of `File.open` (syntax/library.blood), on
+/// real files (port of conformance/src/files.rs).
+///
+/// The grant is a directory: a request names a path relative to it, and any other path (absolute, or
+/// with a `..` or `.` part) is `PermissionDenied` without touching the file system. So is a path that
+/// a link leads outside. Opening never creates a file. Handles are numbered from 1 per host.
+namespace conformance
+
+/// A request this host cannot answer; the caller fails the run.
+pub struct BadFileRequest { pub message: str }
+
+/// A handle and how far it has read.
+@derive(Copy)
+struct Place { handle: i64, at: u64 }
+
+/// Real files below one granted directory. End it with `NativeFiles.close`.
+pub linear struct NativeFiles {
+    priv root: str
+    /// The open files, and in the same order the program's handles to them.
+    priv files: Vec<std.os.Fd>
+    priv places: Vec<Place>
+    priv next: i64
+    /// Every request answered, as `Op(args)`, in order.
+    pub log: Vec<str>
+}
+
+/// A host granting the files below `root`.
+pub fn NativeFiles.new(root: str) -> NativeFiles { NativeFiles { root: root.clone(), files: Vec.new_linear(), places: [], next: 1, log: [] } }
+
+/// The handles not closed yet, ascending.
+pub fn NativeFiles.open_handles(f: NativeFiles) -> Vec<i64> { [p.handle for p in f.places] }
+
+/// Close what the program left open.
+pub fn NativeFiles.close(move f: NativeFiles) needs { std.sys.Fs } {
+    let NativeFiles { files, .. } = move f
+    files.drain_with { move fd => std.sys.close_quiet(move fd) }
+}
+
+/// Perform a `File` request and give its answer. It fails for another effect, bad arguments, an
+/// unknown handle, or an I/O failure of a read, write or close.
+pub fn NativeFiles.answer(mut f: NativeFiles, r: embed.Request) -> embed.HostValue needs { std.sys.Fs } fails { BadFileRequest } {
+    let shown = "${r.op}(${std.text.join([a.display() for a in r.args], ", ")})"
+    if r.effect != "File" { fail BadFileRequest { message: "not a File request: ${r.effect}.${r.op}" } }
+    f.log.push(shown.clone())
+    if r.op == "Open" && r.args.len() == 1 && r.args[0] is .String(path) { return f.open(path) }
+    if r.args.len() > 0 && r.args[0] is .Int(h) {
+        if r.op == "ReadLine" && r.args.len() == 1 { return f.read(h, true)? }
+        if r.op == "ReadAll" && r.args.len() == 1 { return f.read(h, false)? }
+        if r.op == "Write" && r.args.len() == 2 && r.args[1] is .String(text) {
+            let i = f.find(h)?
+            append_text(f.files.view_linear()[i], text) catch { e => fail broken_io("write", e) }
+            return .Unit
+        }
+        if r.op == "Close" && r.args.len() == 1 {
+            f.close_one(h)?
+            return .Unit
+        }
+    }
+    fail BadFileRequest { message: "bad File request $shown" }
+}
+
+fn broken_io(what: str, e: std.sys.IoError) -> BadFileRequest { BadFileRequest { message: "$what: ${e.kind.message()}" } }
+
+fn NativeFiles.find(f: NativeFiles, handle: ast.IntLiteral) -> u64 fails { BadFileRequest } {
+    let n = handle.to_i64() ?? { fail BadFileRequest { message: "bad handle ${handle.show()}" } }
+    f.places.find_index { p => p.handle == n } ?? { fail BadFileRequest { message: "no open handle $n" } }
+}
+
+/// `Ok(handle)`, `Err(FileNotFound(path))` or `Err(PermissionDenied(path))`.
+fn NativeFiles.open(mut f: NativeFiles, path: str) -> embed.HostValue needs { std.sys.Fs } {
+    let opened = try open_below(f.root, path)
+    match move opened {
+        .Ok(fd) => {
+            f.files.push_linear(move fd)
+            f.places.push(Place { handle: f.next, at: 0 })
+            f.next += 1
+            embed.HostValue.ok(embed.HostValue.int(f.next - 1))
+        }
+        .Err(e) => embed.HostValue.err(embed.HostValue.error(if e.kind is .NotFound { "FileNotFound" } else { "PermissionDenied" }, [embed.HostValue.string(path)]))
+    }
+}
+
+fn open_below(root: str, path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let denied = std.sys.IoError { kind: .Denied, path: path.clone() }
+    if path.is_empty() || path.starts_with("/") { fail denied }
+    for part in std.text.split_views(path, "/") { if part == "." || part == ".." { fail denied } }
+    let full = std.path.join(root, path)
+    if !std.path.is_under_in(std.path.host_flavor(), std.sys.Fs.resolve(full)?, std.sys.Fs.resolve(root)?) { fail denied }
+    std.sys.Fs.open(full, .ReadWrite)?
+}
+
+/// `Ok` of the next line without its end, or of all the rest.
+fn NativeFiles.read(mut f: NativeFiles, handle: ast.IntLiteral, line: bool) -> embed.HostValue needs { std.sys.Fs } fails { BadFileRequest } {
+    let i = f.find(handle)?
+    let rest = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(f.files.view_linear()[i], f.places[i].at, std.sys.MAX_FILE_LEN - f.places[i].at, mut rest) catch { e => fail broken_io("read", e) }
+    let end = rest.len()
+    let kept = end
+    if line {
+        let newline = rest.view_of().find_byte(0, end, '\n')
+        if newline < end { end = newline + 1 }
+        kept = newline
+        if kept > 0 && rest.byte(kept - 1) == '\r' { kept -= 1 }
+    }
+    let text = rest.to_str_range(0, kept) catch { _ => fail BadFileRequest { message: "read: the file is not UTF-8" } }
+    f.places[i].at += end
+    embed.HostValue.ok(.String(move text))
+}
+
+/// Write `text` at the end of the file.
+fn append_text(fd: std.os.Fd, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.bytes.of_str(text)
+    let done: u64 = 0
+    while done < bytes.len() { done += std.sys.Fs.write_at(fd, std.sys.Fs.size(fd)?, bytes[done..bytes.len()])? }
+}
+
+fn NativeFiles.close_one(mut f: NativeFiles, handle: ast.IntLiteral) needs { std.sys.Fs } fails { BadFileRequest } {
+    let i = f.find(handle)?
+    let _ = f.places.try_remove(i)
+    let fd = f.files.remove(i) catch { std.NotFound {} => fail BadFileRequest { message: "no open handle ${handle.show()}" } }
+    let synced = try std.sys.Fs.sync(fd, .Stable)
+    let closed = try std.sys.Fs.close(move fd)
+    if synced is .Err(e) { fail broken_io("close", e) }
+    if closed is .Err(e) { fail broken_io("close", e) }
+}

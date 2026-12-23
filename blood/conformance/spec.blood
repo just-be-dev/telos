@@ -1,0 +1,684 @@
+/// Spec mode: the core corpus judged against the canonical spec where it is known to differ from
+/// the TypeScript reference (port of conformance/src/spec.rs).
+///
+/// The core corpus records what the reference snapshot does. In a few narrow places the spec says
+/// otherwise, all of them about what is accepted when a program loads:
+///
+/// - load-time typing (§2, §10): the spec checks a program when it loads; the reference loads
+///   ill-typed programs and fails only when the ill-typed code runs (its checker is opt-in);
+/// - completion (§8.3.2): a tail completes a `Result` destination by inserting `Ok`; the reference
+///   inserts it only in bodies that can fail;
+/// - discarded result (§8.2): an implicitly discarded `Result` is rejected; the reference only warns;
+/// - static ownership (§6.3, §6.4.2, §7): an instance that outlives its installation and a one-shot
+///   continuation used twice are rejected statically; the reference checker tracks neither, and its
+///   runtime fails when the code runs.
+///
+/// `conformance/spec/overrides.json` lists, per case, a human-authored replacement for the case's
+/// `load` and/or `check` expectation, with spec citations and a reason. It never touches signatures
+/// or runs (runtime semantics). The case files stay exactly as captured from the reference.
+///
+/// A program that mixes well-typed and ill-typed functions is rejected as a whole under the spec,
+/// which would hide every run of its well-typed part. Such a case is split, line for line, into
+/// fixtures under `conformance/spec/cases/<case>/`: `typed` (the ill-typed functions blanked out)
+/// and one program per ill-typed function. The splits are ordinary corpus cases captured from the
+/// reference, so their runs are reference observations too.
+///
+/// `Overrides.validate` guards against masking: an override must cite the spec, must change the
+/// expectation it replaces, must agree with the reference checker's own normative report where the
+/// case has one (so an override is never derived from this checker's output), may only use its
+/// basis's shape, and must account for every run and signature it displaces: moved unchanged to a
+/// split, or superseded by the static rejection.
+namespace conformance
+
+/// The overrides file's format tag.
+pub const OVERRIDES_FORMAT: str = "telos-spec-overrides/1"
+
+/// `conformance/spec`: `overrides.json` and the split fixtures in `cases/`.
+pub fn default_spec_dir() -> str needs { std.sys.Fs } { beside_cases("spec") }
+
+/// Why the spec differs from the reference for a case.
+@derive(Copy, Eq, Ord, Hash)
+pub enum Basis {
+    /// The spec rejects an ill-typed program when it loads (§2, §10).
+    LoadTimeTyping
+    /// A tail completes a `Result` destination with `Ok` (§8.3.2).
+    Completion
+    /// An implicitly discarded `Result` is rejected (§8.2).
+    DiscardedResult
+    /// A constraint nothing in its declaration group decides is genuinely ambiguous and rejected at
+    /// its source (§5 "Inference and interfaces" 3), where the reference reports it as `incomplete`.
+    Ambiguity
+    /// A failure in an implementation's setup (or a machine's `initial`) goes to the function that
+    /// installs it (§6.1.8, §6.2, §6.5 "Initialization"); the reference leaves that destination
+    /// unchecked (`incomplete`).
+    InstallationFailure
+    /// Completion is decided at the generic definition with rigid parameters (§8.3.3); the reference
+    /// leaves a generic payload's completion to run time (`incomplete`).
+    GenericCompletion
+    /// A scoped instance outliving its installation (§6.3, §6.4.2) or a one-shot continuation used
+    /// twice (§7) is rejected statically; the reference checker does not track either and its
+    /// runtime fails when the offending code runs. Only for a split fixture whose every run is such
+    /// a reference runtime failure, rejected on the line of one of them.
+    StaticOwnership
+}
+
+/// Every basis, in order.
+pub fn Basis.all() -> Vec<Basis> { [Basis.LoadTimeTyping, .Completion, .DiscardedResult, .Ambiguity, .InstallationFailure, .GenericCompletion, .StaticOwnership] }
+
+/// The kebab-case name.
+pub fn Basis.as_str(b: Basis) -> str {
+    match b {
+        .LoadTimeTyping => "load-time-typing"
+        .Completion => "completion"
+        .DiscardedResult => "discarded-result"
+        .Ambiguity => "ambiguity"
+        .InstallationFailure => "installation-failure"
+        .GenericCompletion => "generic-completion"
+        .StaticOwnership => "static-ownership"
+    }
+}
+
+/// For a basis that decides what the reference leaves `incomplete`: the text that marks the
+/// reference's incomplete diagnostics of that kind (diagnostic messages are informative, but the
+/// reference names what it could not establish only there).
+pub fn Basis.incomplete_marker(b: Basis) -> Option<str> {
+    match b {
+        .Ambiguity => .Some("Cannot tell which effect's")
+        .InstallationFailure => .Some("propagates to the function that installs it")
+        .GenericCompletion => .Some("has a generic type here")
+        .LoadTimeTyping | .Completion | .DiscardedResult | .StaticOwnership => .None
+    }
+}
+
+/// The diagnostic codes of a static ownership rejection (§6.3, §6.4.2, §7).
+pub const OWNERSHIP_CODES: [str; 2] = ["capture", "affine"]
+
+/// The diagnostic code of a static ambiguity (§5 "Inference and interfaces" 3).
+pub const AMBIGUOUS_CODE: str = "ambiguous"
+
+/// What happens to the runs and signatures of a case whose spec load fails.
+@derive(Eq)
+pub enum Disposition {
+    /// `"rejected-at-load"`: the program never loads, so its runs (runtime failures of the ill-typed
+    /// code, in the reference) cannot happen.
+    RejectedAtLoad
+    /// `{ "split": [ids] }`: they move, unchanged, to these split fixtures.
+    Split(Vec<str>)
+}
+
+/// One reviewed override. A case has at most one per basis; two overrides of a case replace
+/// different parts (one the load, the other the check).
+@derive(Eq)
+pub struct Override {
+    /// A core case id or a split id.
+    pub case: str
+    /// Why.
+    pub basis: Basis
+    /// Spec sections, each starting with `§`.
+    pub cite: Vec<str>
+    /// For the reviewer: what the reference does and why the spec differs.
+    pub reason: str
+    /// The spec's load outcome, replacing the case's.
+    pub load: Option<LoadOutcome>
+    /// The spec's checker report, replacing the case's.
+    pub check: Option<CheckExpect>
+    /// Where the runs and signatures go when the spec load fails.
+    pub runs: Option<Disposition>
+}
+
+/// `conformance/spec/overrides.json`, in case order.
+@derive(Eq)
+pub struct Overrides { pub overrides: Vec<Override> }
+
+/// Decode the overrides file's text (shape only; see `Overrides.validate`).
+pub fn Overrides.from_json(text: str) -> Overrides fails { BadJson } { decode<Overrides>(text)? }
+
+// --- validation ------------------------------------------------------------------------
+
+/// Whether two diagnostics agree in code, severity and location.
+fn same_report(a: Diagnostic, b: Diagnostic) -> bool { a.code == b.code && a.severity == b.severity && a.loc == b.loc }
+
+fn same_reports(a: Vec<Diagnostic>, b: Vec<Diagnostic>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !same_report(a[i], b[i]) { return false } }
+    true
+}
+
+/// Where `load` fails.
+fn failure_loc(load: Option<LoadOutcome>) -> Option<Loc> { if load is .Some(.Failure(f)) { f.loc } else { .None } }
+
+/// The first diagnostic of `check` with this severity.
+fn first_of(check: Option<CheckExpect>, severity: Severity) -> Option<Diagnostic> {
+    let .Some(c) = check else { return .None }
+    for d in c.diagnostics { if d.severity == severity { return .Some(d.clone()) } }
+    .None
+}
+
+fn loc_in(d: Option<Diagnostic>) -> Option<Loc> { if d is .Some(x) { x.loc } else { .None } }
+
+fn is_rejected(check: Option<CheckExpect>) -> bool { if check is .Some(c) { c.status == CheckStatus.Rejected } else { false } }
+
+/// The status a report with these diagnostics has.
+fn status_of(diagnostics: Vec<Diagnostic>) -> CheckStatus {
+    let incomplete = false
+    for d in diagnostics {
+        if d.severity == Severity.Error { return .Rejected }
+        if d.severity == Severity.Incomplete { incomplete = true }
+    }
+    if incomplete { .Incomplete } else { .Verified }
+}
+
+/// The earliest of `at`.
+fn earliest(at: Vec<Loc>) -> Option<Loc> {
+    let first: Option<Loc> = .None
+    for l in at { if first is .Some(f) { if l < f { first = .Some(l) } } else { first = .Some(l) } }
+    first
+}
+
+fn show_loc(loc: Option<Loc>) -> str { if loc is .Some(l) { "${l.line}:${l.col}" } else { "nowhere" } }
+
+/// Where the splits a case's runs move to are rejected, only those with `basis` when there is one.
+/// `by_case` has the index of each case's override: the one that replaces the load, when one does.
+fn Overrides.split_rejections(o: Overrides, by_case: Map<str, u64>, runs: Option<Disposition>, basis: Option<Basis>) -> Vec<Loc> {
+    let out: Vec<Loc> = []
+    let .Some(.Split(ids)) = runs else { return out }
+    for id in ids {
+        let .Some(i) = by_case.lookup(id) else { continue }
+        if basis is .Some(b) { if o.overrides[i].basis != b { continue } }
+        if failure_loc(o.overrides[i].load) is .Some(l) { out.push(l) }
+    }
+    out
+}
+
+/// Every rule the overrides break against the core cases and the split fixtures. Empty when they
+/// are usable.
+pub fn Overrides.validate(o: Overrides, core_cases: Vec<LoadedCase>, splits: Vec<LoadedCase>) -> Vec<str> {
+    let out: Vec<str> = []
+    let core_at: Map<str, u64> = Map.new()
+    for i in 0..core_cases.len() { core_at.put(core_cases[i].id.clone(), i) }
+    let split_at: Map<str, u64> = Map.new()
+    for i in 0..splits.len() { split_at.put(splits[i].id.clone(), i) }
+    let by_case: Map<str, u64> = Map.new()
+    // Which cases have a load, a check and a disposition so far.
+    let loads: Set<str> = Set.new()
+    let checks: Set<str> = Set.new()
+    let runs: Set<str> = Set.new()
+    for i in 0..o.overrides.len() {
+        let x = o.overrides[i]
+        let twice = x.load.is_some() && !loads.insert(x.case.clone())
+        if x.check.is_some() && !checks.insert(x.case.clone()) { twice = true }
+        if x.runs.is_some() && !runs.insert(x.case.clone()) { twice = true }
+        if twice { out.push("${x.case}: two overrides replace the same part") }
+        if x.load.is_some() || !by_case.contains(x.case) { by_case.put(x.case.clone(), i) }
+    }
+    let claimed: Set<str> = Set.new()
+    for x in o.overrides {
+        let bad: Vec<str> = []
+        let c = core_at.lookup(x.case)
+        let s = split_at.lookup(x.case)
+        if c.is_some() && s.is_some() { bad.push("is both a core case and a split") } else if c is .Some(i) {
+            o.judge(by_case, x, core_cases[i], false, mut bad)
+            displaced_runs(x, core_cases[i], splits, split_at, mut claimed, mut bad)
+        } else if s is .Some(i) {
+            o.judge(by_case, x, splits[i], true, mut bad)
+            displaced_runs(x, splits[i], splits, split_at, mut claimed, mut bad)
+        } else { bad.push("names no core case or split") }
+        for rule in bad { out.push("${x.case}: $rule") }
+    }
+    for s in splits { if !claimed.contains(s.id) { out.push("${s.id}: a split no override lists") } }
+    out
+}
+
+/// What the override `x` of `loaded` breaks, its displaced runs aside.
+fn Overrides.judge(o: Overrides, by_case: Map<str, u64>, x: Override, loaded: LoadedCase, is_split: bool, mut bad: Vec<str>) {
+    let case = loaded.case
+    let cited = !x.cite.is_empty()
+    for c in x.cite { if !c.starts_with("§") { cited = false } }
+    if !cited { bad.push("cites no spec section (each citation starts with §)") }
+    if is_blank(x.reason) { bad.push("gives no reason") }
+    if x.load.is_none() && x.check.is_none() { bad.push("replaces neither load nor check") }
+    // Messages are informative: a load that differs only there replaces nothing.
+    if x.load is .Some(l) { if Informative.restricted(l, .None) == Informative.restricted(case.load, .None) { bad.push("its load equals the reference's (a no-op override)") } }
+    if x.check is .Some(spec) { if case.check is .Some(reference) {
+        if spec.status == reference.status && same_reports(spec.diagnostics, reference.diagnostics) { bad.push("its check equals the reference's (a no-op override)") }
+    } else { bad.push("overrides a check the case does not record") } }
+    if x.load is .Some(.Failure(f)) {
+        if f.kind != FailureKind.Runtime { bad.push("a static rejection is a load failure of kind runtime") }
+        if f.loc.is_none() { bad.push("a static rejection is located") }
+    }
+    let loads = case.load == LoadOutcome.Ok
+    let rejects = x.load is .Some(.Failure(_))
+    let at = failure_loc(x.load)
+    match x.basis {
+        .LoadTimeTyping => {
+            // A reference load failure stands for its own load-time rejection (of kind runtime,
+            // outside the checker); under the spec the program is rejected where its check rejects it.
+            let relocates = if case.load is .Failure(f) { f.kind == FailureKind.Runtime && is_rejected(case.check) } else { false }
+            if !(loads || relocates) || !rejects { bad.push("load-time typing turns a reference load of ok (or a load rejection outside a rejecting check) into a failure") }
+            if x.check.is_some() { bad.push("load-time typing leaves the check report alone") }
+            o.load_time_typing(by_case, x, first_of(case.check, .Error), mut bad)
+        }
+        .StaticOwnership => {
+            // A core case's check gains the errors of its static-ownership splits, at the places
+            // they are rejected.
+            let holds = if is_split { static_ownership_split(case, x) } else {
+                let runs: Option<Disposition> = if by_case.lookup(x.case) is .Some(i) { o.overrides[i].runs.clone() } else { .None }
+                static_ownership_core(case, x, o.split_rejections(by_case, runs, .Some(.StaticOwnership)))
+            }
+            let rule: str = if is_split { OWNERSHIP_OF_SPLIT } else { OWNERSHIP_OF_CORE }
+            if !holds { bad.push(rule) }
+        }
+        .Completion => {
+            let accepted = if x.check is .Some(c) { c.status == CheckStatus.Verified && first_of(x.check, .Error).is_none() } else { false }
+            if !loads || !is_rejected(case.check) || !accepted || x.load.is_some() { bad.push("completion turns a reference rejection into a verified check, with the load left ok") }
+        }
+        .DiscardedResult => {
+            let raised = false
+            if first_of(case.check, .Warning) is .Some(w) { if first_of(x.check, .Error) is .Some(e) { raised = is_rejected(x.check) && rejects && e.code == w.code && e.loc == w.loc && at == w.loc } }
+            if !loads || !raised { bad.push("discarded result raises the reference warning to an error and rejects the load there") }
+        }
+        .Ambiguity => {
+            let ok = false
+            if case.check is .Some(r) { if x.check is .Some(c) { ok = loads && rejects && raises_ambiguity(r, c) && at == loc_in(first_of(x.check, .Error)) } }
+            if !ok { bad.push("ambiguity raises the reference's incomplete ambiguity reports to ambiguous errors, in place, and rejects the load at the first") }
+        }
+        .InstallationFailure | .GenericCompletion => {
+            let marker = x.basis.incomplete_marker() ?? ""
+            let ok = false
+            if case.check is .Some(r) { if x.check is .Some(c) { ok = x.load.is_none() && decides(r, c, marker) } }
+            if !ok { bad.push("${x.basis.as_str()} removes the reference's incomplete reports marked \"$marker\" and nothing else, with the load left alone") }
+        }
+    }
+}
+
+/// A load-time rejection sits at the reference check's `first` error or, for a case without one, at
+/// its first ill-typed split's. A split rejected for static ownership may come before that error:
+/// the program is rejected at the earlier one.
+fn Overrides.load_time_typing(o: Overrides, by_case: Map<str, u64>, x: Override, first: Option<Diagnostic>, mut bad: Vec<str>) {
+    let at = failure_loc(x.load)
+    if first is .Some(d) {
+        let places = o.split_rejections(by_case, x.runs, .Some(.StaticOwnership))
+        if d.loc is .Some(l) { places.push(l) }
+        let expected = earliest(places)
+        if at != expected {
+            let what: str = if expected == d.loc { "the reference check's first error" } else { "a static-ownership split's rejection, before the reference check's first error," }
+            bad.push("rejects at ${show_loc(at)} but $what is at ${show_loc(expected)}")
+        }
+    } else if x.runs is .Some(.Split(_)) {
+        let split = earliest(o.split_rejections(by_case, x.runs, .None))
+        if split.is_none() || at != split { bad.push("rejects at ${show_loc(at)} but its first ill-typed split is rejected at ${show_loc(split)}") }
+    } else { bad.push("no reference check (its own or a split's) supports the rejection") }
+}
+
+const OWNERSHIP_OF_CORE: str = "static ownership of a core case replaces only its check: the reference's diagnostics plus capture or affine errors where its static-ownership splits are rejected, with the types unchanged"
+
+const OWNERSHIP_OF_SPLIT: str = "static ownership applies to a split the reference loads and checks without error, whose every run is a reference runtime failure; it rejects the load on the line of one of them, with one capture or affine error there and the reference's check otherwise unchanged"
+
+fn is_ownership_error(d: Diagnostic) -> bool { d.severity == Severity.Error && (d.code == OWNERSHIP_CODES[0] || d.code == OWNERSHIP_CODES[1]) }
+
+/// A static-ownership override of a core case leaves the load and runs to the case's load-time-typing
+/// override and replaces only the check: the reference's diagnostics, in order, plus at least one
+/// capture or affine error, each where one of the case's static-ownership splits is rejected (`at`).
+fn static_ownership_core(case: Case, x: Override, at: Vec<Loc>) -> bool {
+    let .Some(reference) = case.check else { return false }
+    let .Some(spec) = x.check else { return false }
+    let kept: u64 = 0
+    for d in spec.diagnostics {
+        if kept < reference.diagnostics.len() && same_report(reference.diagnostics[kept], d) {
+            kept += 1
+            continue
+        }
+        let .Some(l) = d.loc else { return false }
+        if !is_ownership_error(d) || !at.contains(l) { return false }
+    }
+    x.load.is_none() && x.runs.is_none() && kept == reference.diagnostics.len() && kept < spec.diagnostics.len() && spec.types == reference.types && spec.status == status_of(spec.diagnostics)
+}
+
+/// A static-ownership override of a split applies when its reference load is ok and its reference
+/// check finds no error (the reference does not track ownership); every run is a located reference
+/// runtime failure, so the reference catches the violation dynamically; the spec load fails on the
+/// line of one of those failures, and the spec check is the reference's (same types) with exactly
+/// one ownership error there.
+fn static_ownership_split(case: Case, x: Override) -> bool {
+    let .Some(at) = failure_loc(x.load) else { return false }
+    let .Some(reference) = case.check else { return false }
+    let .Some(spec) = x.check else { return false }
+    let on_line = false
+    for r in case.runs {
+        let .Failure(f) = r.expect else { return false }
+        let .Some(l) = f.loc else { return false }
+        if f.kind != FailureKind.Runtime { return false }
+        if l.line == at.line { on_line = true }
+    }
+    if !on_line || case.load != LoadOutcome.Ok || first_of(case.check, .Error).is_some() || x.runs != Option.Some(Disposition.RejectedAtLoad) { return false }
+    if spec.status != CheckStatus.Rejected || spec.types != reference.types || spec.diagnostics.len() != reference.diagnostics.len() + 1 { return false }
+    let there = false
+    for d in spec.diagnostics { if is_ownership_error(d) && d.loc == Option.Some(at) { there = true } }
+    for r in reference.diagnostics {
+        let kept = spec.diagnostics.find_index { d => same_report(d, r) }
+        if kept.is_none() { return false }
+    }
+    there
+}
+
+fn is_marked(d: Diagnostic, marker: str) -> bool { if d.message is .Some(m) { d.severity == Severity.Incomplete && m.contains(marker) } else { false } }
+
+/// `spec` is `reference` with at least one incomplete report marked `marker` removed, and nothing
+/// else changed.
+fn decides(reference: CheckExpect, spec: CheckExpect, marker: str) -> bool {
+    let kept = [d.clone() for d in reference.diagnostics if !is_marked(d, marker)]
+    kept.len() < reference.diagnostics.len() && same_reports(kept, spec.diagnostics) && spec.status == status_of(spec.diagnostics)
+}
+
+/// `spec` is `reference` with at least one incomplete ambiguity report turned into an `ambiguous`
+/// error at the same place, and nothing else changed.
+fn raises_ambiguity(reference: CheckExpect, spec: CheckExpect) -> bool {
+    if reference.diagnostics.len() != spec.diagnostics.len() { return false }
+    let marker = Basis.Ambiguity.incomplete_marker() ?? ""
+    let raised = false
+    for i in 0..spec.diagnostics.len() {
+        let r = reference.diagnostics[i]
+        let s = spec.diagnostics[i]
+        if same_report(r, s) { continue }
+        if !is_marked(r, marker) || s.code != AMBIGUOUS_CODE || s.severity != Severity.Error || s.loc != r.loc { return false }
+        raised = true
+    }
+    raised && spec.status == status_of(spec.diagnostics)
+}
+
+// --- displaced runs --------------------------------------------------------------------
+
+/// What `x` breaks about the runs and signatures that a failing spec load displaces.
+fn displaced_runs(x: Override, loaded: LoadedCase, splits: Vec<LoadedCase>, split_at: Map<str, u64>, mut claimed: Set<str>, mut bad: Vec<str>) {
+    let fails = if x.load is .Some(l) { l is .Failure(_) } else { loaded.case.load is .Failure(_) }
+    let displaced = fails && (!loaded.case.runs.is_empty() || loaded.case.signatures.is_some())
+    if x.runs is .Some(r) {
+        if !displaced { bad.push("has a runs disposition but nothing is displaced") } else if r is .Split(ids) {
+            for id in ids { claimed.insert(id.clone()) }
+            check_split(loaded, ids, splits, split_at, mut bad)
+        }
+    } else if displaced { bad.push("its spec load fails, so it must say where its runs go") }
+}
+
+/// The lines of `text` without `\n` or `\r\n`.
+fn source_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let end = std.text.find_from(text, "\n", at) ?? text.len()
+        let stop = if end < text.len() && end > at && text.byte(end - 1) == '\r' { end - 1 } else { end }
+        out.push(text[at..stop].clone())
+        at = end + 1
+    }
+    out
+}
+
+/// Whether `s` holds nothing but Unicode white space.
+fn is_blank(s: str) -> bool {
+    for c in s.chars() { if !std.text.is_whitespace(c) { return false } }
+    true
+}
+
+/// The splits `ids` of `original` lie below it, only blank out lines of it, cover it together, and
+/// hold every run and signature of it unchanged.
+fn check_split(original: LoadedCase, ids: Vec<str>, splits: Vec<LoadedCase>, split_at: Map<str, u64>, mut bad: Vec<str>) {
+    let prefix = "${original.id}/"
+    let parts: Vec<u64> = []
+    for id in ids {
+        if split_at.lookup(id) is .Some(i) {
+            if id.starts_with(prefix) { parts.push(i) } else { bad.push("split $id is not below $prefix") }
+        } else { bad.push("split $id does not exist") }
+    }
+    let lines = source_lines(original.source.text)
+    let covered = Vec.filled(lines.len(), false)
+    for p in parts {
+        let part = source_lines(splits[p].source.text)
+        for i in 0..part.len() {
+            if i < lines.len() && lines[i] == part[i] { covered[i] = true } else if !is_blank(part[i]) { bad.push("split ${splits[p].id} line ${i + 1} is not the original line (only blanking is allowed)") }
+        }
+    }
+    for i in 0..lines.len() { if !covered[i] && !is_blank(lines[i]) { bad.push("line ${i + 1} is in no split") } }
+    let case = original.case
+    for i in 0..case.runs.len() {
+        let kept = false
+        for p in parts { for r in splits[p].case.runs { if r == case.runs[i] && splits[p].case.run_tier(r) == case.run_tier(r) { kept = true } } }
+        if !kept { bad.push("run $i (${case.runs[i].name}) is in no split unchanged") }
+    }
+    if case.signatures is .Some(signatures) { for s in signatures {
+        let kept = false
+        for p in parts { if splits[p].case.signatures is .Some(there) { if there.contains(s) { kept = true } } }
+        if !kept { bad.push("signature ${s.0} is in no split unchanged") }
+    } }
+}
+
+// --- the corpus of spec mode -----------------------------------------------------------
+
+/// A run that spec mode does not execute, and why.
+@derive(Eq)
+pub struct Displaced {
+    pub case: str
+    /// Its index in the case.
+    pub index: u64
+    pub name: str
+    pub tier: Tier
+    /// Where it went.
+    pub to: Displacement
+}
+
+/// Where a displaced run went.
+@derive(Eq)
+pub enum Displacement {
+    /// Unchanged into split fixtures (one of these ids).
+    Moved(Vec<str>)
+    /// Superseded by the case's static rejection.
+    Rejected
+}
+
+/// What spec mode changed in one case.
+@derive(Eq)
+pub struct Applied {
+    /// The overrides' bases, in file order.
+    pub bases: Vec<Basis>
+    /// Their citations.
+    pub cite: Vec<str>
+    /// Whether the load expectation was replaced.
+    pub load: bool
+    /// Whether the check expectation was replaced.
+    pub check: bool
+}
+
+/// The corpus as spec mode judges it.
+pub struct SpecCorpus {
+    /// Core cases then splits, sorted by id, with overrides applied.
+    pub cases: Vec<LoadedCase>
+    /// Applied overrides, sorted by case id.
+    pub applied: Vec<(str, Applied)>
+    /// Runs not executed in spec mode.
+    pub displaced: Vec<Displaced>
+}
+
+/// Read the core corpus, the splits and the overrides, validate them, and apply the overrides.
+pub fn SpecCorpus.open(core_dir: str, spec_dir: str) -> SpecCorpus needs { std.sys.Fs } fails { CorpusError } {
+    let core_cases = load(core_dir, [])?
+    let splits = load(std.path.join(spec_dir, "cases"), [])?
+    let text = read_text(std.path.join(spec_dir, "overrides.json"))?
+    let decoded = try Overrides.from_json(text)
+    match move decoded {
+        .Err(e) => fail CorpusError.Spec(["overrides.json: ${e.message()}"])
+        .Ok(overrides) => {
+            let problems = overrides.validate(core_cases, splits)
+            if !problems.is_empty() { fail CorpusError.Spec(move problems) }
+            SpecCorpus.apply(move core_cases, move splits, overrides)
+        }
+    }
+}
+
+/// Apply validated overrides: replace load and check, drop displaced runs and signatures.
+pub fn SpecCorpus.apply(move core_cases: Vec<LoadedCase>, move splits: Vec<LoadedCase>, o: Overrides) -> SpecCorpus {
+    let at: Map<str, Vec<u64>> = Map.new()
+    for i in 0..o.overrides.len() {
+        let of: Vec<u64> = at.lookup(o.overrides[i].case) ?? []
+        of.push(i)
+        at.put(o.overrides[i].case.clone(), of)
+    }
+    let applied: Vec<(str, Applied)> = []
+    let displaced: Vec<Displaced> = []
+    let cases = move core_cases
+    cases.append_move(move splits)
+    cases.sort_by { a, b => a.id.cmp(b.id) }
+    for c in mut cases {
+        let .Some(of) = at.lookup(c.id) else { continue }
+        let a = Applied { bases: [], cite: [], load: false, check: false }
+        for i in of {
+            let x = o.overrides[i]
+            if x.load is .Some(l) {
+                c.case.load = l.clone()
+                a.load = true
+            }
+            if x.check is .Some(k) {
+                c.case.check = .Some(k.clone())
+                a.check = true
+            }
+            if x.runs is .Some(d) {
+                let to: Displacement = if d is .Split(ids) { .Moved(ids.clone()) } else { .Rejected }
+                for index in 0..c.case.runs.len() { displaced.push(Displaced { case: c.id.clone(), index, name: c.case.runs[index].name.clone(), tier: c.case.run_tier(c.case.runs[index]), to: to.clone() }) }
+                c.case.runs.clear()
+                c.case.signatures = .None
+            }
+            a.bases.push(x.basis)
+            for s in x.cite { if !a.cite.contains(s) { a.cite.push(s.clone()) } }
+        }
+        applied.push((c.id.clone(), a))
+    }
+    SpecCorpus { cases, applied, displaced }
+}
+
+/// Keep the cases (and their bookkeeping) whose id starts with one of `filters` (all when there are
+/// none).
+pub fn SpecCorpus.select(move c: SpecCorpus, filters: Vec<str>) -> SpecCorpus {
+    c.cases.retain { x => is_selected(filters, x.id) }
+    c.applied.retain { x => is_selected(filters, x.0) }
+    c.displaced.retain { x => is_selected(filters, x.case) }
+    c
+}
+
+fn is_selected(filters: Vec<str>, id: str) -> bool {
+    for p in filters { if id.starts_with(p) { return true } }
+    filters.is_empty()
+}
+
+/// For each item of a report, its case's id and what it checks: whether an override supplies its
+/// expectation. Such an item is normative, the spec's expectation, whatever the tier of the
+/// reference case it replaces.
+pub fn SpecCorpus.overridden(c: SpecCorpus, items: Vec<(str, Subject)>) -> Vec<bool> {
+    let at: Map<str, u64> = Map.new()
+    for i in 0..c.applied.len() { at.put(c.applied[i].0.clone(), i) }
+    let out: Vec<bool> = []
+    for (id, subject) in items {
+        let found = at.lookup(id)
+        out.push(if found is .Some(i) { subject is .Load && c.applied[i].1.load || subject is .Check && c.applied[i].1.check } else { false })
+    }
+    out
+}
+
+/// How many runs of a tier moved to a split, or were superseded.
+fn SpecCorpus.count(c: SpecCorpus, moved: bool, tier: Tier) -> u64 {
+    let n: u64 = 0
+    for d in c.displaced { if d.tier == tier && (d.to is .Moved(_)) == moved { n += 1 } }
+    n
+}
+
+/// The spec-mode bookkeeping: overrides applied and runs displaced.
+pub fn SpecCorpus.render_ledger(c: SpecCorpus, verbose: bool) -> str {
+    let by_basis: Vec<str> = []
+    for b in Basis.all() {
+        let n: u64 = 0
+        for a in c.applied { for x in a.1.bases { if x == b { n += 1 } } }
+        if n > 0 { by_basis.push("${b.as_str()} $n") }
+    }
+    let out: str = "spec overrides applied: ${c.applied.len()} (${std.text.join(by_basis, ", ")})\n"
+    if verbose { for (id, a) in c.applied {
+        let what: str = if a.load && a.check { "load+check" } else if a.load { "load" } else { "check" }
+        out.push("  $id: $what (${std.text.join([b.as_str() for b in a.bases], ", ")}) ${std.text.join(a.cite, "; ")}\n")
+    } }
+    out.push("runs moved unchanged to split fixtures: normative ${c.count(true, .Normative)}, legacy ${c.count(true, .Legacy)}\n")
+    out.push("runs superseded by a static rejection (not executed): normative ${c.count(false, .Normative)}, legacy ${c.count(false, .Legacy)}\n")
+    for d in c.displaced { if d.to is .Rejected && (verbose || d.tier == Tier.Normative) { out.push("  ${d.case} / run ${d.index} (${d.name}) [${d.tier.as_str()}]\n") } }
+    out
+}
+
+// --- reading and writing the overrides -------------------------------------------------
+
+impl FromJson for Basis {
+    fn from_json_at(v: std.json.Value, path: str) -> Basis fails { BadJson } {
+        for b in Basis.all() { if v is .Str { value } { if value == b.as_str() { return b } } }
+        fail unexpected(v, path, std.text.join([b.as_str() for b in Basis.all()], ", "))
+    }
+}
+
+impl FromJson for Disposition {
+    fn from_json_at(v: std.json.Value, path: str) -> Disposition fails { BadJson } {
+        if v is .Str { value } { if value == "rejected-at-load" { return .RejectedAtLoad } }
+        if v.get_view("split").is_none() { fail unexpected(v, path, "\"rejected-at-load\" or {split}") }
+        only_keys(v, path, ["split"])?
+        .Split(required(v, path, "split")?)
+    }
+}
+
+impl FromJson for Override {
+    fn from_json_at(v: std.json.Value, path: str) -> Override fails { BadJson } {
+        only_keys(v, path, ["case", "basis", "cite", "reason", "load", "check", "runs"])?
+        Override {
+            case: required(v, path, "case")?
+            basis: required(v, path, "basis")?
+            cite: required(v, path, "cite")?
+            reason: required(v, path, "reason")?
+            load: given(v, path, "load")?
+            check: given(v, path, "check")?
+            runs: given(v, path, "runs")?
+        }
+    }
+}
+
+impl FromJson for Overrides {
+    fn from_json_at(v: std.json.Value, path: str) -> Overrides fails { BadJson } {
+        only_keys(v, path, ["format", "overrides"])?
+        let format: str = required(v, path, "format")?
+        if format != OVERRIDES_FORMAT { fail BadJson { path: "$path.format", reason: "format ${std.json.encode(format)}, expected \"$OVERRIDES_FORMAT\"" } }
+        Overrides { overrides: required(v, path, "overrides")? }
+    }
+}
+
+impl ToJson for Basis { fn to_json(x: Basis) -> std.json.Value { .Str { value: x.as_str() } } }
+
+impl ToJson for Disposition {
+    fn to_json(x: Disposition) -> std.json.Value {
+        let .Split(ids) = x else { return .Str { value: "rejected-at-load" } }
+        let f = Fields.new()
+        f.put("split", ids)
+        f.finish()
+    }
+}
+
+impl ToJson for Override {
+    fn to_json(x: Override) -> std.json.Value {
+        let f = Fields.new()
+        f.put("case", x.case)
+        f.put("basis", x.basis)
+        f.put("cite", x.cite)
+        f.put("reason", x.reason)
+        f.put_some("load", x.load)
+        f.put_some("check", x.check)
+        f.put_some("runs", x.runs)
+        f.finish()
+    }
+}
+
+impl ToJson for Overrides {
+    fn to_json(x: Overrides) -> std.json.Value {
+        let f = Fields.new()
+        f.put("format", OVERRIDES_FORMAT)
+        f.put("overrides", x.overrides)
+        f.finish()
+    }
+}

@@ -1,0 +1,89 @@
+/// Port of conformance/tests/{extensions,planned}.rs, without the tests that run cases.
+namespace conformance
+
+struct Opened { x: Extensions, cases: Vec<LoadedCase> }
+
+fn open_in(dir: str) -> Opened needs { std.sys.Fs } fails { CorpusError } {
+    let x = Extensions.open(dir)?
+    let cases = load(x.cases_dir(), [])?
+    Opened { x, cases }
+}
+
+test "the extension index agrees with the files" {
+    provide { std.sys.Host } {
+        let o = open_in(default_extensions_dir())?
+        assert o.x.validate(o.cases) == []
+        assert o.cases.len() == 233
+        assert o.x.index.bullets.len() == 18
+        assert o.x.pending_files.len() == 12
+        let positive: u64 = 0
+        for c in o.cases { if c.case.load == LoadOutcome.Ok { positive += 1 } }
+        assert positive == 86
+    }
+}
+
+test "the planned index agrees with the files" {
+    provide { std.sys.Host } {
+        let o = open_in(beside_cases("planned"))?
+        assert o.x.validate(o.cases) == []
+        assert o.x.index.readme.section == "Not implemented"
+    }
+}
+
+test "pending programs say what they need" {
+    provide { std.sys.Host } {
+        let all = Extensions.open(default_extensions_dir())?.select([], Polarity.Both)?
+        assert all.pending.len() == 12
+        for p in all.pending { assert p.1.needs == Need.HostProtocol && !p.1.gap.is_empty() }
+    }
+}
+
+test "features select their cases by polarity" {
+    provide { std.sys.Host } {
+        let x = Extensions.open(default_extensions_dir())?
+        let id: Vec<str> = ["control-transfers"]
+        let both = x.select(id, Polarity.Both)?
+        let negative = x.select(id, Polarity.Negative)?
+        let positive = x.select(id, Polarity.Positive)?
+        let found = false
+        for b in x.index.bullets {
+            if b.id != id[0] { continue }
+            found = true
+            assert both.cases.len() == b.positive.len() + b.negative.len()
+            for c in negative.cases { assert b.negative.contains(c) }
+            for c in positive.cases { assert b.positive.contains(c) }
+        }
+        assert found
+        assert negative.cases.len() + positive.cases.len() == both.cases.len()
+        assert x.feature_of(both.cases[0]) == Option.Some(id[0].clone())
+        assert x.feature_of("no/such").is_none()
+        let refused = try x.select(["no-such-feature"], Polarity.Both)
+        assert refused is .Err(e) && e.message().starts_with("unknown feature no-such-feature (known: load-time-checking, ")
+    }
+}
+
+test "a mislisted case is reported" {
+    provide { std.sys.Host } {
+        let o = open_in(default_extensions_dir())?
+        let moved = o.x.index.bullets[0].negative.pop()?
+        o.x.index.bullets[0].positive.push(moved.clone())
+        assert o.x.validate(o.cases) == ["index: $moved is listed positive but expects a load failure"]
+    }
+}
+
+test "pending programs are found below links and folders, and an unreadable index is named" {
+    provide { std.sys.MemFs } {
+        let missing = try Extensions.open("x")
+        assert missing is .Err(e) && e.message() == "x/index.json: No such file or directory (os error 2)"
+        std.sys.Fs.make_dir_all("x/pending/a/b.telos")?
+        std.sys.Fs.write("x/index.json", std.bytes.of_str(r#"{"format":"telos-conformance-index/2","readme":{"rev":"r","path":"p","section":"s"},"provisional":{"P2":"b","P1":"a"},"bullets":[{"id":"f","readme":"","added":null,"spec":[],"positive":[],"negative":[],"pending":[]}]}"#))?
+        for name in [".telos", "z.telos", "a/b.telos/c.d.telos", "a/notes.md"] { std.sys.Fs.write("x/pending/$name", std.bytes.of_str(""))? }
+        let x = Extensions.open("x")?
+        assert x.pending_files == ["a/b.telos/c.d", "z"]
+        assert x.index.provisional == [("P1", "a"), ("P2", "b")]
+        assert x.validate([]) == ["index.json: format must be telos-conformance-index/1", "index: feature f has no cases", "index: a/b.telos/c.d is not listed under any feature", "index: z is not listed under any feature"]
+        std.sys.Fs.write("x/index.json", std.bytes.of_str(r#"{"format":1}"#))?
+        let malformed = try Extensions.open("x")
+        assert malformed is .Err(e) && e.message() == "index.json: $.format: expected a string, found a number"
+    }
+}
