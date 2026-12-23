@@ -924,6 +924,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
     let at = w.implementation.anchor()
     let effect: Option<str> = .None
     let installed: Option<str> = .None
+    let deps: Option<u64> = .None
     let answer: Option<Ty> = .None
     let input: Option<Ty> = .None
     let configured = !(q is .Handler(_))
@@ -936,6 +937,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
             if !configured && !h.params.is_empty() {
                 c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", at)
             }
+            deps = .Some(h.deps)
             effect = .Some(h.effect.clone())
             installed = .Some(h.name.clone())
             answer = h.answer.clone()
@@ -958,7 +960,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
         let inner = c.store.req()
         c.set_req(inner)
         body = c.expr(w.body)
-        c.leave_install(outer, inner, effect, installed, at)
+        c.leave_install(outer, inner, effect, installed, deps, at)
     } else { body = c.expr(w.body) }
     if effect.is_some() { let _ = try c.site_env.withs.pop() }
     c.scope.leave()

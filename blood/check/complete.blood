@@ -177,7 +177,7 @@ fn Checker.require_row(mut c: Checker, row: u64, at: Option<core.Span>) { if c.c
 
 /// The end of an installation's body: its requirements other than what `handled`
 /// discharges flow to the enclosing row.
-fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option<str>, name: Option<str>, at: core.Span) {
+fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option<str>, name: Option<str>, deps: Option<u64>, at: core.Span) {
     c.set_req(outer)
     let except: Vec<str> = []
     if handled is .Some(h) {
@@ -185,7 +185,7 @@ fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option
         let _ = names_add(mut except, h)
         if c.store.includes.lookup(h) is .Some(all) { for e in all { let _ = names_add(mut except, e) } }
         for e in except.clone() { let _ = names_add(mut except, "$FORKED$e") }
-        if name is .Some(n) { if list_has(c.stateful, n) { c.shared_installs.push(SharedInstall { row: inner, effect: h.clone(), name: n.clone(), at }) } }
+        if name is .Some(n) { c.shared_installs.push(SharedInstall { row: inner, outer, deps, effect: h.clone(), name: n.clone(), at }) }
     }
     c.store.reqs.edge(inner, outer, except)
 }
@@ -210,12 +210,38 @@ fn Checker.touch(mut c: Checker, binding: Binding, at: core.Span) {
     }
 }
 
+/// The effect of `s`, or one it includes, that tasks forked in its body perform.
+fn Checker.shared_effect(c: Checker, s: SharedInstall) -> Option<str> {
+    let raw = c.store.reqs.raw(s.row)
+    if names_has(raw, "$FORKED${s.effect}") { return .Some(s.effect.clone()) }
+    for e in c.store.includes.lookup(s.effect) ?? [] { if names_has(raw, "$FORKED$e") { return .Some(e.clone()) } }
+    .None
+}
+
 /// Report each `given` of an implementation with `mut` state whose body forks tasks
 /// that perform its effect (§9.2).
 fn Checker.report_shared_installs(mut c: Checker) {
-    for s in std.mem.replace(mut c.shared_installs, []) {
-        if names_has(c.store.reqs.raw(s.row), "$FORKED${s.effect}") {
-            c.error(CAPTURE, "${s.name} keeps `mut` state, but tasks forked inside this `given` perform ${s.effect} and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)", s.at)
+    let installs = std.mem.replace(mut c.shared_installs, [])
+    // A clause runs on the task that performs the request, so what it requires is performed there too.
+    let changed = true
+    while changed {
+        changed = false
+        for s in installs {
+            let .Some(deps) = s.deps else { continue }
+            if c.shared_effect(s).is_none() { continue }
+            let known = c.store.reqs.raw(s.outer)
+            for e in c.store.reqs.effects(deps) {
+                if !names_has(known, e) || names_has(known, "$FORKED$e") { continue }
+                c.store.reqs.add(s.outer, ["$FORKED$e"])
+                changed = true
+            }
+        }
+    }
+    for s in installs {
+        let .Some(effect) = c.shared_effect(s) else { continue }
+        let _ = c.forked_installs.insert(s.at)
+        if list_has(c.stateful, s.name) {
+            c.error(CAPTURE, "${s.name} keeps `mut` state, but tasks forked inside this `given` perform $effect and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)", s.at)
         }
     }
 }

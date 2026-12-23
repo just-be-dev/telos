@@ -137,6 +137,8 @@ fn note_effect(mut a: Analyzer, e: ast.EffectDecl) {
 struct CheckedTypes {
     store: Store
     exprs: Map<ExprKey, Vec<Ty>>
+    /// The implementations of installations that forked tasks use.
+    forked: Set<core.Span>
 }
 
 /// Whether every value of `e` is owned data.
@@ -151,6 +153,16 @@ fn CheckedTypes.never(t: CheckedTypes, e: ast.Expr) -> bool {
     let .Some(types) = t.exprs.lookup(expr_key(e)) else { return false }
     for i in types { if t.store.is_never(i) { return true } }
     false
+}
+
+/// The declarations whose implementations `e` may be.
+fn CheckedTypes.implementations(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
+    let out: Vec<str> = []
+    if t.exprs.lookup(expr_key(e)) is .Some(types) { for i in types { match t.store.prune(i) {
+        .Config(h) | .Handler(h) => out.push(h.view().name.clone())
+        _ => {}
+    } } }
+    out
 }
 
 /// Whether `e` describes a request of the effect `name`.
@@ -175,6 +187,7 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
             }
             .Machine(m) => {
                 a.handlers.insert(m.name.name.clone(), m.effect.name.clone())
+                a.stateful.push(m.name.name.clone())
                 if m.inline_effect is .Some(e) { note_effect(mut a, e) }
             }
             .Effect(e) => note_effect(mut a, e)
@@ -1007,7 +1020,8 @@ fn handler_name(e: ast.Expr) -> str {
 
 fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
     if w.implementation.kind is .Provision(entries) { return a.with_provision(w, entries) }
-    let _ = a.expr(w.implementation)
+    let supplied = a.expr(w.implementation)
+    a.shared_with_children(w.implementation, supplied)
     let effect = a.handlers.lookup(handler_name(w.implementation))
     let outside = a.ctx()
     let id = a.fresh_id()
@@ -1015,7 +1029,7 @@ fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
     let base = a.scopes.len()
     if w.alias is .Some(alias) {
         let r = a.new_root(.Instance, alias.name, a.ctx())
-        if list_has(a.stateful, handler_name(w.implementation)) { let _ = a.stateful_instances.insert(r) }
+        if a.is_stateful(w.implementation) || a.fiber_local(supplied) is .Some(_) { let _ = a.stateful_instances.insert(r) }
         a.bind_val(alias.name, Val.root(r))
     }
     let v = a.expr(w.body)
@@ -1024,6 +1038,32 @@ fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
     let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
     a.forget_raised(reported)
     without(mut a.calls, v, reported)
+}
+
+/// Whether each installation of the implementation `e` has `mut` state of its own (§9.2).
+fn Analyzer.is_stateful(a: Analyzer, e: ast.Expr) -> bool {
+    if list_has(a.stateful, handler_name(e)) { return true }
+    for n in a.checked.implementations(e) { if list_has(a.stateful, n) { return true } }
+    false
+}
+
+/// What `v` retains that only this task may use, described: a `mut` cell, a stateful instance or
+/// an exit.
+fn Analyzer.fiber_local(a: Analyzer, v: Val) -> Option<str> {
+    for r in a.reach(v) {
+        let name = "`${a.roots[r.root].name}`${render_path(r.path)}"
+        if a.roots[r.root].kind == RootKind.Cell { return .Some("$name, a `mut` of this task") }
+        if a.stateful_instances.contains(r.root) { return .Some("$name, whose implementation keeps `mut` state of this task") }
+        if a.exit_roots.contains(r.root) { return .Some("the exit $name") }
+    }
+    .None
+}
+
+/// Report an implementation `e` that uses state of this task while forked tasks run its clauses.
+fn Analyzer.shared_with_children(mut a: Analyzer, e: ast.Expr, v: Val) {
+    // An entry of a provision list is known by its span.
+    if !a.checked.forked.contains(e.anchor()) && !a.checked.forked.contains(e.span) { return }
+    if a.fiber_local(v) is .Some(what) { a.diag(CAPTURE, "Tasks forked inside this `given` run the clauses of this implementation, which uses $what (§9.2)", e.anchor()) }
 }
 
 // Lowercase operations share syntax with record fields. Inspect the binding without
@@ -1112,6 +1152,9 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     } }
     let cv = a.expr(callee)
     let vals = a.args(args)
+    if callee.kind is .Var(n) && n == "actor" && !a.is_bound(n) && vals.len() == 2 { if vals[0] is .Some(v) { if a.fiber_local(v) is .Some(what) {
+        a.diag(CAPTURE, "An actor runs its implementation on a task of its own, so the implementation cannot use $what (§9.4.2)", callee.span)
+    } } }
     let out = a.apply(cv, cv.call, vals, args, open, "this callee")
     if callee.kind is .Var(n) && (n == "boundary" || n == "actor") && !a.is_bound(n) { return a.without_exits(out, vals) }
     out
@@ -1179,7 +1222,9 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
         } }
     }
     if known is .Some(k) && !partial {
-        for q in k.keeps { if q.index < vals.len() { if vals[q.index] is .Some(v) { let _ = a.transfer(v, q.ctx, open, "An argument kept by $who") } } }
+        for q in k.keeps { if q.index < vals.len() { if vals[q.index] is .Some(v) {
+            if q.forked { a.fork_checks(v, q.ctx, open) } else { let _ = a.transfer(v, q.ctx, open, "An argument kept by $who") }
+        } } }
         // A contract without parameter roots (an annotated callback).
         if k.params.is_empty() { return k.ret.clone() }
         return substitute(mut a.calls, k.ret, map).via("the result of $who")
@@ -1244,7 +1289,7 @@ fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Arg>, open: core
         if second.call is .Some(i) { once = !a.calls[i].multi.contains(0) }
         if once { a.consume(first, x.span, "Passing this argument") } else { a.reuse(first, x.span, if second.call.is_some() { "`List.$name`" } else { "`List.$name` (not known to use an item once)" }) }
     } }
-    if second.call is .Some(i) { for q in a.calls[i].keeps.clone() { if q.index == 0 { let _ = a.transfer(first, q.ctx, open, "An item kept by the callback of `List.$name`") } } }
+    if second.call is .Some(i) { for q in a.calls[i].keeps.clone() { if q.index == 0 { if q.forked { a.fork_checks(first, q.ctx, open) } else { let _ = a.transfer(first, q.ctx, open, "An item kept by the callback of `List.$name`") } } } }
     if name != "map" { return Val {} }
     let item = first.opaque().via("an item")
     let result = second.opaque().join(item)

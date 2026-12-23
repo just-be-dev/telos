@@ -479,7 +479,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     // it runs on ill-typed programs too.
     let found = c.diags.clone()
     let analyzed = if c.members.is_empty() { p.clone() } else { c.members.program(p) }
-    let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()) }
+    let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()) }
     for d in analyze_ownership(analyzed, move checked, c.provision_plans) { found.push(d.clone()) }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
     let diagnostics = sort_diagnostics(found)
