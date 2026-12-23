@@ -158,7 +158,7 @@ pub fn DurableProgram.version(p: DurableProgram) -> ProgramVersion { p.version.c
 pub fn DurableProgram.program(p: DurableProgram) -> view embed.Program { p.program }
 
 /// An execution of `entry(args...)`, recording its requests from the first step on.
-fn begin(p: DurableProgram, entry: str, args: Vec<embed.HostValue>, bindings: Vec<Binding>) -> embed.Execution fails { JournalError } {
+fn DurableProgram.begin(p: DurableProgram, entry: str, args: Vec<embed.HostValue>, bindings: Vec<Binding>) -> embed.Execution fails { JournalError } {
     for a in args { let _ = encode_value(a) catch { CodecError { message } => fail JournalError.NotDurable(message) } }
     let started = try p.program.start(entry, args, [b.effect.clone() for b in bindings], p.limits)
     match move started {
@@ -170,7 +170,7 @@ fn begin(p: DurableProgram, entry: str, args: Vec<embed.HostValue>, bindings: Ve
     }
 }
 
-fn sorted(bindings: Vec<Binding>) -> Vec<Binding> fails { JournalError } {
+fn sorted_bindings(bindings: Vec<Binding>) -> Vec<Binding> fails { JournalError } {
     let out = bindings.clone()
     out.sort_by { a, b => a.effect.cmp(b.effect) }
     for i in 1..out.len() { if out[i].effect == out[i - 1].effect { fail JournalError.Journal("an effect is bound twice") } }
@@ -188,9 +188,9 @@ fn check_pin(field: str, recorded: str, current: str) fails { JournalError } {
 /// Start run `run` of `entry(args...)` on an empty journal, granting the effects of `bindings`.
 /// Commits the header, then runs to the first pending operation or the end.
 pub fn DurableRun.start(p: DurableProgram, run: RunId, entry: str, args: Vec<embed.HostValue>, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } {
-    if !read_all()?.is_empty() { fail JournalError.Journal("journal of run ${run.show()} already has records; recover it instead") }
-    let bound = sorted(bindings)?
-    let x = begin(p, entry, args, bound)?
+    if !read_records()?.is_empty() { fail JournalError.Journal("journal of run ${run.show()} already has records; recover it instead") }
+    let bound = sorted_bindings(bindings)?
+    let x = p.begin(entry, args, bound)?
     let r = DurableRun.new(Header { format: FORMAT, run: run.clone(), program: p.version.clone(), entry: entry.clone(), args: args.clone(), bindings: move bound })
     r.execution.push(move x)
     r.commit(Record.Header(r.header.clone()))?
@@ -202,12 +202,12 @@ pub fn DurableRun.start(p: DurableProgram, run: RunId, entry: str, args: Vec<emb
 /// Continue the run in the journal: check the pins, then execute the program again, supplying
 /// recorded answers without dispatching anything, up to the first operation without an outcome.
 /// A finished journal gives its outcome without executing.
-pub fn DurableRun.recover(p: DurableProgram, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { open(p, bindings, false)? }
+pub fn DurableRun.recover(p: DurableProgram, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { DurableRun.open(p, bindings, false)? }
 /// Execute the whole journal again, a finished one included, and check every record and the
 /// outcome. Appends nothing, and the run refuses answers.
-pub fn DurableRun.verify(p: DurableProgram, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { open(p, bindings, true)? }
+pub fn DurableRun.verify(p: DurableProgram, bindings: Vec<Binding>) -> DurableRun needs { Store } fails { JournalError } { DurableRun.open(p, bindings, true)? }
 
-fn read_all() -> Vec<Vec<u8>> needs { Store } fails { JournalError } {
+fn read_records() -> Vec<Vec<u8>> needs { Store } fails { JournalError } {
     match move (try Store.records()) { .Ok(records) => move records, .Err(e) => fail JournalError.Store(move e) }
 }
 
@@ -215,8 +215,8 @@ fn DurableRun.new(move header: Header) -> DurableRun {
     DurableRun { header: move header, execution: [], committed: 0, seqs: Map.new(), pending: [], withdrawn: [], status: .Finished(.Cancelled), poisoned: false, read_only: false }
 }
 
-fn open(p: DurableProgram, bindings: Vec<Binding>, read_only: bool) -> DurableRun needs { Store } fails { JournalError } {
-    let h = History { records: [], bytes: read_all()?, next: 1 }
+fn DurableRun.open(p: DurableProgram, bindings: Vec<Binding>, read_only: bool) -> DurableRun needs { Store } fails { JournalError } {
+    let h = History { records: [], bytes: read_records()?, next: 1 }
     for b in h.bytes { h.records.push(Record.decode(b) catch { CodecError { message } => fail JournalError.Codec(CodecError { message }) }) }
     let first = h.records.get(0) ?? Record.Terminal(.Cancelled)
     let .Header(header) = move first else { fail JournalError.Journal("journal has no header record") }
@@ -225,25 +225,25 @@ fn open(p: DurableProgram, bindings: Vec<Binding>, read_only: bool) -> DurableRu
     check_pin("semantics", header.program.semantics, p.version.semantics)?
     check_pin("implementation", header.program.implementation, p.version.implementation)?
     check_pin("codec", "${header.program.codec}", "${p.version.codec}")?
-    let bound = sorted(bindings)?
+    let bound = sorted_bindings(bindings)?
     if bound != header.bindings { fail JournalError.Version { field: "bindings", recorded: show_bindings(header.bindings), current: show_bindings(bound) } }
     let r = DurableRun.new(move header)
     r.committed = h.records.len()
     r.read_only = read_only
     // §10.3: a terminal run returns its committed outcome without restarting.
     if !read_only && h.records[h.records.len() - 1] is .Terminal(o) {
-        whole(h, r.header.run)?
+        h.whole(r.header.run)?
         r.status = .Finished(o.clone())
         return r
     }
-    r.execution.push(begin(p, r.header.entry, r.header.args, bound)?)
+    r.execution.push(p.begin(r.header.entry, r.header.args, bound)?)
     r.advance(mut h)?
     r
 }
 
 /// Check that the finished journal `h` of run `run` has the shape every journal has: one header,
 /// one outcome, and between them records of that run. The run's events are not executed.
-fn whole(h: History, run: RunId) fails { JournalError } {
+fn History.whole(h: History, run: RunId) fails { JournalError } {
     for n in 1..h.records.len() {
         let foreign = match h.records[n] {
             .Header(_) => true
@@ -448,7 +448,7 @@ fn DurableRun.drive(mut r: DurableRun, mut h: History) -> Status needs { Store }
         let stopped = try r.run_execution()
         r.journal_effects(mut h)?
         match move stopped {
-            .Err(e) => return r.finish(mut h, failed(e))?
+            .Err(e) => return r.finish(mut h, outcome_of(e))?
             .Ok(p) => match move p {
                 .Done(v) => return r.finish(mut h, .Done(move v))?
                 .Cancelled => return r.finish(mut h, .Cancelled)?
@@ -559,7 +559,7 @@ fn DurableRun.finish(mut r: DurableRun, mut h: History, move outcome: Outcome) -
     .Finished(move outcome)
 }
 
-fn failed(e: embed.CallError) -> Outcome {
+fn outcome_of(e: embed.CallError) -> Outcome {
     match e {
         .Host(d) => .Failed { kind: "host", code: d.code.clone(), message: d.message.clone() }
         .Failed(d) => .Failed { kind: if d.code == "unsupported" { "unsupported" } else { "defect" }, code: d.code.clone(), message: d.message.clone() }
