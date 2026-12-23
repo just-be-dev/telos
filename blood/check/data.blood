@@ -21,6 +21,11 @@ fn Checker.declare_types(mut c: Checker, p: ast.Program) {
                 c.error(DUPLICATE_DECLARATION, "Duplicate type declaration $name", t.name.span)
                 continue
             }
+            // `Log.Put` could mean either, and the runtime keeps one table of names.
+            if c.decls.lookup(name) is .Some(g) && g.index != PRELUDE_DECL {
+                let kind: str = match g.kind { .Effect => "an effect", .Error => "an error", .ErrorSet => "an error set", _ => "a declaration" }
+                c.error(DUPLICATE_DECLARATION, "$name is declared as a type and as $kind; give one of them another name", t.name.span)
+            }
             c.types.insert(name, t.clone())
         }
     }
