@@ -1,0 +1,27 @@
+namespace conformance
+
+fn item(subject: Subject, tier: Tier, verdict: Verdict) -> Item { Item { subject: subject.clone(), tier, verdict: verdict.clone() } }
+
+test "the report names failures, divergences and what is pending" {
+    let wrong: Verdict = .Fail([Mismatch.new("$$.load", "\"ok\"", "1")])
+    let missing: Verdict = .Pending(Pending { component: .Runtime, feature: "actors" })
+    let reports: Vec<CaseReport> = [
+        CaseReport { id: "a/fine", items: [item(.Load, .Normative, .Pass)] }
+        CaseReport { id: "a/old", items: [item(.Load, .Legacy, wrong), item(.Run { index: 0, name: "r" }, .Normative, missing)] }
+        CaseReport { id: "b/bad", items: [item(.Signature("f"), .Normative, wrong)] }
+    ]
+    let counts = "\n3 cases\nruns:      normative 0 pass, 0 fail, 1 pending | legacy 0 pass, 0 fail, 0 pending\nall items: normative 1 pass, 1 fail, 1 pending | legacy 0 pass, 1 fail, 0 pending\npending by component: parser 0, checker 0, runtime 1\n"
+    let bad = "FAIL b/bad\n     signature f:\n       $$.load: expected \"ok\", observed 1\n"
+    let old = "\nlegacy divergences (allowed; see each case's quirk):\n  a/old / load:\n       $$.load: expected \"ok\", observed 1\n\n"
+    let s = Summary.of(reports)
+    assert render(reports, s, .Lenient, false) == "ok   a/fine\npend a/old\n     pending normative run 0 (r): runtime: actors\n$bad$old${counts}FAIL (normative mismatches)\n"
+    assert render(reports, s, .Strict, true) == "$bad$old${counts}FAIL (normative mismatches)\n"
+}
+
+test "the last line says why a run fails" {
+    let pending = Summary { cases: 1, normative: Tally { pending: 1 } }
+    assert verdict_line(pending, .Lenient) == "PASS"
+    assert verdict_line(pending, .Strict) == "FAIL (strict: normative items are pending or no case was selected)"
+    assert verdict_line(Summary {}, .Strict) == "FAIL (strict: normative items are pending or no case was selected)"
+    assert verdict_line(Summary { cases: 1 }, .Strict) == "PASS"
+}

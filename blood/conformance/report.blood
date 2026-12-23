@@ -1,0 +1,45 @@
+/// The text report of a corpus run (port of the rendering in conformance/src/cli.rs).
+namespace conformance
+
+/// The report: `render_body` and the verdict.
+pub fn render(reports: Vec<CaseReport>, summary: Summary, policy: Policy, quiet: bool) -> str { "${render_body(reports, summary, quiet)}${verdict_line(summary, policy)}\n" }
+
+/// How the run ends.
+pub fn verdict_line(s: Summary, policy: Policy) -> str {
+    if s.passes(policy) { "PASS" } else if policy == Policy.Strict && s.normative.failed == 0 { "FAIL (strict: normative items are pending or no case was selected)" } else { "FAIL (normative mismatches)" }
+}
+
+/// A line per case with its normative mismatches and what is pending, legacy divergences in their
+/// own section, then the counts. `quiet` leaves only failures, divergences and counts.
+pub fn render_body(reports: Vec<CaseReport>, summary: Summary, quiet: bool) -> str {
+    let out: str = ""
+    let divergences: str = ""
+    for r in reports {
+        let failed = r.items.any { i => i.tier == Tier.Normative && i.verdict is .Fail(_) }
+        let pending = r.items.any { i => i.verdict is .Pending(_) }
+        if !quiet || failed { out.push("${if failed { "FAIL" } else if pending { "pend" } else { "ok  " }} ${r.id}\n") }
+        for i in r.items {
+            match i.verdict {
+                .Fail(found) => if i.tier == Tier.Normative {
+                    out.push("     ${i.subject.show()}:\n")
+                    mismatches(mut out, found)
+                } else {
+                    divergences.push("  ${r.id} / ${i.subject.show()}:\n")
+                    mismatches(mut divergences, found)
+                }
+                .Pending(p) => if !quiet { out.push("     pending ${i.tier.as_str()} ${i.subject.show()}: ${p.message()}\n") }
+                .Pass => {}
+            }
+        }
+    }
+    if !divergences.is_empty() { out.push("\nlegacy divergences (allowed; see each case's quirk):\n$divergences\n") }
+    out.push("\n${summary.cases} cases\n")
+    out.push("runs:      normative ${summary.normative_runs.show()} | legacy ${summary.legacy_runs.show()}\n")
+    out.push("all items: normative ${summary.normative.show()} | legacy ${summary.legacy.show()}\n")
+    out.push("pending by component: parser ${summary.pending_parser}, checker ${summary.pending_checker}, runtime ${summary.pending_runtime}\n")
+    out
+}
+
+fn mismatches(mut out: str, found: Vec<Mismatch>) { for m in found { out.push("       ${m.message()}\n") } }
+
+pub fn Tally.show(t: Tally) -> str { "${t.passed} pass, ${t.failed} fail, ${t.pending} pending" }
