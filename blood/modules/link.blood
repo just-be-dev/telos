@@ -128,7 +128,7 @@ fn Linked.belongs_to_entry(l: Linked, h: core.Help, here: u64) -> bool {
 fn Linked.pasteable(l: Linked, text: str, here: u64, mut hidden: Vec<str>) -> str {
     let own: str = if here < l.ids.len() { l.ids[here].clone() } else { "" }
     let out: str = ""
-    for p in name_pieces(text) {
+    for p in name_pieces(text, l.modules) {
         out.push(p.before)
         if p.id.is_empty() { continue }
         if p.id == own {
@@ -152,10 +152,18 @@ pub fn Linked.source_names(l: Linked, text: str, offset: Option<u32>) -> str {
     if !text.contains("@") { return text.clone() }
     let here: u64 = 0
     if offset is .Some(o) { if l.sources.locate(o) is .Some(at) { here = at.file } }
-    spell(text, if here < l.ids.len() { l.ids[here].clone() } else { "" })
+    modules.source_names(text, if here < l.ids.len() { l.ids[here].clone() } else { "" }, l.modules)
 }
 
 fn is_name_char(c: std.text.Char) -> bool { c == std.text.Char(0x5F) || std.text.is_alphanumeric(c) }
+
+/// Whether `id` is one of `ids`, or one with the number the checker adds to the names it makes (`structJson@std/json_2`).
+fn is_module(ids: Vec<str>, id: str) -> bool {
+    if ids.contains(id) { return true }
+    let n = id.len()
+    while n > 0 && id.byte(n - 1) >= '0' && id.byte(n - 1) <= '9' { n -= 1 }
+    n > 0 && n < id.len() && id.byte(n - 1) == '_' && ids.contains(id[0..n - 1])
+}
 
 /// Plain text and the linked name `name@id` that follows it; the last piece has none.
 struct Piece {
@@ -164,7 +172,9 @@ struct Piece {
     id: str = ""
 }
 
-fn name_pieces(text: str) -> Vec<Piece> {
+/// `text` cut at its linked names, those of the modules `ids`: another `@`, as of an address in a string, is
+/// plain text (differences/cli.md).
+fn name_pieces(text: str, ids: Vec<str>) -> Vec<Piece> {
     let out: Vec<Piece> = []
     let before: str = ""
     let n = text.len()
@@ -187,13 +197,14 @@ fn name_pieces(text: str) -> Vec<Piece> {
             if !(is_name_char(d.c) || text.byte(end) == '/') { break }
             end += d.len
         }
-        if start == at || end == at + 1 {
+        let id: str = text[at + 1..end].clone()
+        if start == at || !is_module(ids, id) {
             before.push(text[from..at + 1])
             from = at + 1
             continue
         }
         before.push(text[from..start])
-        out.push(Piece { before: std.mem.take(mut before), name: text[start..at].clone(), id: text[at + 1..end].clone() })
+        out.push(Piece { before: std.mem.take(mut before), name: text[start..at].clone(), id: move id })
         from = end
     }
     before.push(text[from..n])
@@ -201,10 +212,10 @@ fn name_pieces(text: str) -> Vec<Piece> {
     out
 }
 
-/// `text` for a reader in module `here`.
-fn spell(text: str, here: str) -> str {
+/// `text` for a reader in module `here`, with the names of the modules `ids`.
+pub fn source_names(text: str, here: str, ids: Vec<str>) -> str {
     let out: str = ""
-    for p in name_pieces(text) {
+    for p in name_pieces(text, ids) {
         out.push(p.before)
         if p.id.is_empty() { continue }
         if p.id != here {

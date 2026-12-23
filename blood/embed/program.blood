@@ -79,6 +79,16 @@ fn is_library_reversed(f: ast.FnDecl) -> bool {
 /// The effects a host may grant, sorted.
 pub fn Program.effects(p: Program) -> Vec<str> { p.grantable.clone() }
 
+/// The names of the program's types, and of its errors, sorted. What an imported module declares is `name@module`.
+pub fn Program.types(p: Program) -> Vec<str> { sorted(p.types.decls) }
+pub fn Program.errors(p: Program) -> Vec<str> { sorted(p.types.errors) }
+
+fn sorted(names: Map<str, u64>) -> Vec<str> {
+    let out: Vec<str> = [k.clone() for k in names.keys()]
+    out.sort()
+    out
+}
+
 /// The functions a host may call, in declaration order.
 pub fn Program.entries(p: Program) -> Vec<str> { [f.name.clone() for f in p.functions] }
 

@@ -30,7 +30,7 @@ pub enum Graph {
 }
 
 /// The reason as Rust's `io::Error` prints it. std reports EPERM and EACCES as one kind.
-fn io_reason(e: std.sys.IoError) -> str {
+pub fn io_reason(e: std.sys.IoError) -> str {
     let code: i32 = match e.kind {
         .NotFound => 2
         .Denied => 13
@@ -38,22 +38,24 @@ fn io_reason(e: std.sys.IoError) -> str {
         .NotDir => 20
         .IsDir => 21
         .Invalid => 22
+        .NotEmpty => 39
+        .BrokenPipe => 32
         .Other { code } => code
         _ => 0
     }
     if code == 0 { e.kind.message() } else { "${e.kind.message()} (os error $code)" }
 }
 
-const NOT_UTF8: str = "stream did not contain valid UTF-8"
+pub const NOT_UTF8: str = "stream did not contain valid UTF-8"
 
-fn read_file(path: str) -> str needs { std.sys.Fs } fails { Unread } {
+pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { Unread } {
     std.sys.Fs.read_text(path) catch {
         std.sys.IoError { kind, path: p } => fail Unread { reason: io_reason(std.sys.IoError { kind, path: p.clone() }) }
         std.Malformed { .. } => fail Unread { reason: NOT_UTF8.clone() }
     }
 }
 
-fn read_stdin() -> str needs { std.sys.Stdio } fails { Unread } {
+pub fn read_stdin() -> str needs { std.sys.Stdio } fails { Unread } {
     let input = std.bytes.Bytes.new()
     loop {
         let n = try std.sys.Stdio.read_in(mut input)
@@ -79,7 +81,16 @@ pub fn load(file: str) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unre
 pub fn load_noting(file: str, mut files: watch.Files) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unread } {
     let read = if file == STDIN { try read_stdin() } else { try read_file(file) }
     if file != STDIN { files.add(file, if read is .Ok(t) { .Some(t.clone()) } else { .None }) }
-    let text = (move read)?
+    link_entry(file, (move read)?, mut files)?
+}
+
+/// `load` for an entry whose text is read already.
+pub fn load_text(file: str, move text: str) -> Graph needs { std.sys.Fs } fails { Unread } {
+    let files = watch.Files.new()
+    link_entry(file, move text, mut files)?
+}
+
+fn link_entry(file: str, move text: str, mut files: watch.Files) -> Graph needs { std.sys.Fs } fails { Unread } {
     let made = try core.Source.new("", text.clone())
     if made is .Err(e) { fail Unread { reason: "source is ${e.len} bytes; the limit is ${std.u32.MAX} bytes" } }
     let root = parent(file)

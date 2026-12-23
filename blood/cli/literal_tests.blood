@@ -1,0 +1,98 @@
+/// Literals and the names of grants (from the unit tests of telos-cli's args.rs and grants.rs).
+namespace telos.exec
+
+const DECLS: str = """
+error NotFound(key: String)
+error Empty
+error Open
+type Door = | Open | Closed
+type Conn = | Open | Shut
+type Shape = | Circle(Float) | Dot
+type More = | ..Shape | Star
+fn main() -> Int { 1 }
+"""
+
+/// The program of `files`, name and text, the entry first.
+fn program(files: Vec<(str, str)>) -> embed.Program fails { telos.front.Stop } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test } {
+        for f in files { telos.put(f.0, f.1) catch { e => fail telos.front.broken(e) } }
+        let Script { program, .. } = load(files[0].0)?
+        move program
+    }
+}
+
+/// `text` read and written again, or why it is refused.
+fn echoed(p: embed.Program, text: str) -> str { match (try literal(p, "argument 1", text)) { .Ok(v) => shown(p, v), .Err(e) => e.message.clone() } }
+
+test "what is read is written the same, and reads back as the same value" {
+    let p = program([("t.telos", DECLS)])?
+    for text in ["\"a\\\"b\\n\\t\\\\ \\{x} é\"", "100000000000000000000000.0", "0.30000000000000004", "-0.0", "-0.25", "0", "-7", "123456789012345678901234567890", "-123456789012345678901234567890"
+        "true", "false", "[]", "[1, (2, \"x\"), { a: [], b: Some(None) }]", "Door.Open", "Closed", "Star", "Dot", "Circle(-1.5)", "Err(NotFound(\"k\"))", "Ok(Empty)", "{}", "()", "{ x: 1, y: -2 }"
+        "-5..3", "7..7", "3..1", "123456789012345678901234567890..-1", "[0..0, 1..2]", "Err(Open)"] { assert echoed(p, text) == text }
+    for t in [("(5)", "5"), ("(1, \"a\", true,)", "(1, \"a\", true)"), ("[1, -2, [3.0],]", "[1, -2, [3.0]]"), ("{ y: -2, x: 1, }", "{ x: 1, y: -2 }"), ("More.Dot", "Dot"), ("Shape.Dot", "Dot"), ("Option.None", "None")
+        ("Some({ door: Conn.Open })", "Some({ door: Conn.Open })"), ("007", "7"), ("-0", "0"), ("(((1)))", "1"), ("1.50", "1.5"), ("None()", "None"), ("1 // one", "1")] { assert echoed(p, t.0) == t.1 }
+}
+
+test "floats never show an exponent" {
+    let p = program([("t.telos", DECLS)])?
+    for x in [std.f64.from_bits(1), 1e300, -1.5e-7, 123456789012345680.0, 1e16, 9007199254740993.0, 5e-324, std.f64.MAX, 1.0, 0.1] {
+        let text = float_literal(x)
+        assert !text.contains("e") && text.contains(".")
+        let v = literal(p, "x", text)?
+        assert v is .Float(y) && y.to_bits() == x.to_bits()
+    }
+    assert float_literal(1e23) == "100000000000000000000000.0" && float_literal(-1.5e-7) == "-0.00000015"
+    // Rust's debug form, which the runtime prints.
+    assert float_literal(std.f64.INFINITY) == "inf"
+}
+
+test "a malformed literal is quoted with what is wrong" {
+    let p = program([("t.telos", DECLS)])?
+    let deep: str = ""
+    for _ in 0..MAX_DEPTH + 2 { deep.push("(") }
+    let huge: str = "1"
+    for _ in 0..400 { huge.push("0") }
+    for t in [("hello", "argument 1 `hello`: `hello` is not a literal; write a String in double quotes, e.g. '\"hello\"'"), ("", "argument 1 ``: $EXPECTED"), ("if", "`if` is not a literal"), ("1 2", "unexpected `2` after the value")
+        ("(1, 2", "missing `)`"), ("(1,)", "a tuple needs at least two items"), ("Some", "Some takes one value, got 0"), ("Ok(1, 2)", "Ok takes one value, got 2"), ("None(1)", "None takes no value")
+        ("-true", "expected a number after `-`"), ("[1, 2", "missing `]`"), ("[1 2]", "expected `,` or `]`, found `2`"), ("\"a{b}\"", "a string with an interpolation is not a literal; write \\{ for a brace")
+        ("\"unterminated", "argument 1 `\"unterminated`: Unterminated string literal"), ("Open", "Open is ambiguous: write Conn.Open or Door.Open or the error Open"), ("Nope(1)", "No constructor or error named Nope"), ("Door.Shut", "No constructor Shut in Door")
+        ("Room.Open", "No union named Room"), ("Door.", "expected a constructor after `Door.`"), ("{ x: 1, x: 2 }", "field x is written twice"), ("{ x 1 }", "expected `:` after field x"), ("{ 1: 2 }", "expected a field name, found `1`")
+        ("{ x: 1", "missing `}`"), ("{ x: 1 y: 2 }", "expected `,` or `}`, found `y`"), ("1..", "expected an Int literal after `..`"), ("1..x", "expected an Int literal after `..`"), ("1..2.5", "expected an Int literal after `..`")
+        ("1.5..2", "unexpected `..` after the value"), ("1..2..3", "unexpected `..` after the value"), ("..3", "unexpected `..`: $EXPECTED"), ("@", "Unexpected character '@'"), ("m.Circle(1.0)", "No constructor or error named m.Circle"), ("m.x", "`m` is not a literal")
+        ("$huge.0", "the Float $huge.0 is out of range"), (deep, "nested more than 64 levels deep")] {
+        let message = echoed(p, t.0)
+        assert message.starts_with("argument 1 `") && message.contains(t.1)
+    }
+    let fine: str = "1"
+    for _ in 0..MAX_DEPTH - 1 { fine = "Some($fine)" }
+    assert echoed(p, fine) == fine
+}
+
+// Rust refuses it as a 1-tuple (differences/cli.md).
+test "a constructor's values may end with a comma" {
+    let p = program([("t.telos", DECLS)])?
+    assert echoed(p, "Some(1,)") == "Some(1)" && echoed(p, "Circle(1.5,)") == "Circle(1.5)" && echoed(p, "Err(NotFound(\"k\",),)") == "Err(NotFound(\"k\"))"
+    assert echoed(p, "Some(1, 2,)").contains("Some takes one value, got 2") && echoed(p, "Some(,)").contains("unexpected `,`")
+}
+
+// In Rust no literal names them (differences/cli.md).
+test "a value of an imported module's type or error is written by its name, or its module's too" {
+    let main = "import geo/shape\nimport a/lib as one\nimport b/lib as two\ntype Mine = | Dot | Box(shape.Shape)\nfn main() -> Int { 1 }\nfn use(a: one.T, b: two.T) { 1 }\n"
+    let p = program([("w/main.telos", main), ("w/geo/shape.telos", "pub type Shape = | Circle(Float) | Dot\npub error Lost(where: String)\n")
+        ("w/a/lib.telos", "pub type T = | A | B\npub error Gone\n"), ("w/b/lib.telos", "pub type T = | A | C\npub error Gone\n")])?
+    for text in ["Circle(1.0)", "Shape.Dot", "Mine.Dot", "Box(Shape.Dot)", "Err(Lost(\"x\"))", "Err(a/lib.Gone)", "Err(b/lib.Gone)", "a/lib.T.A", "b/lib.T.A", "B", "C"] { assert echoed(p, text) == text }
+    for t in [("shape.Circle(1.0)", "Circle(1.0)"), ("geo/shape.Dot", "Shape.Dot"), ("shape.Shape.Dot", "Shape.Dot"), ("geo/shape.Lost(\"x\")", "Lost(\"x\")"), ("a/lib.A", "a/lib.T.A"), ("a/lib.T.B", "B")] { assert echoed(p, t.0) == t.1 }
+    for t in [("Dot", "Dot is ambiguous: write Mine.Dot or geo/shape.Shape.Dot"), ("A", "A is ambiguous: write a/lib.T.A or b/lib.T.A"), ("T.A", "T is ambiguous: write a/lib.T.A or b/lib.T.A"), ("lib.A", "lib.A is ambiguous: write a/lib.T.A or b/lib.T.A")
+        ("Gone", "Gone is ambiguous: write a/lib.Gone or b/lib.Gone"), ("Err(Gone)", "Gone is ambiguous"), ("nope.A", "No constructor or error named nope.A"), ("lib/T.A", "is not a literal"), ("shape.Room.A", "No union named shape.Room"), ("Shape.Star", "No constructor Star in geo/shape.Shape")] { assert echoed(p, t.0).contains(t.1) }
+}
+
+fn told(declared: Vec<str>, spelling: str) -> str { match (try grant(declared, spelling)) { .Ok(name) => name.clone(), .Err(e) => e.message.clone() } }
+
+test "a grant's spelling selects one declared effect, and none implicitly" {
+    let declared: Vec<str> = ["Ask", "Module", "Ask@io", "Log@a/util", "Log@b/util", "Tick@counters/local"]
+    for t in [("Ask", "Ask"), ("Module", "Module"), ("io.Ask", "Ask@io"), ("a/util.Log", "Log@a/util"), ("counters/local.Tick", "Tick@counters/local"), ("local.Tick", "Tick@counters/local"), ("Tick@counters/local", "Tick@counters/local"), ("Ask@io", "Ask@io")] { assert told(declared, t.0) == t.1 }
+    assert told(declared, "Tick") == "Capability Tick is not an effect declared by the script; an imported effect is granted as counters/local.Tick"
+    assert told(declared, "util.Log") == "Capability util.Log is ambiguous: it could be a/util.Log or b/util.Log; write the module path"
+    for s in ["Tick@local", "Ask@main", "io.Nope", "main.Ask", "counters.Tick", "Nope", "x/util.Log", ""] { assert told(declared, s) == "Capability $s is not an effect declared by the script" }
+    assert spell("Ask") == "Ask" && spell("Tick@counters/local") == "counters/local.Tick"
+}

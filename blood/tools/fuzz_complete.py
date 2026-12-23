@@ -5,7 +5,7 @@
 
 Generates mostly well-typed programs whose functions, closures, capturing blocks, implementation
 clauses and machine transitions return through every mix of plain, optional and fallible tails,
-and compares what `telos compile` and out/compile make of them, artifact bytes included, and the
+and compares what the two `telos compile` make of them, artifact bytes included, and the
 signatures and interfaces (see parity_compile.py). A quarter of the programs also get one token
 or completion edit (fuzz_check.py's kind) by hand of the generator.
 """
@@ -150,8 +150,8 @@ class Gen:
 
 def compare(f):
     out = os.path.join(ROOT, "blood/out")
-    got = run([out + "/compile", "--out", "-", f])
-    if got[2] == 3: return "unported " + got[1].strip()[10:]
+    got = run([out + "/telos", "compile", "--out", "-", f])
+    if got[2] == 69 and "]: unported: " in got[1]: return "unported " + got[1].split("]: unported: ")[1].split("\n")[0]
     want = run([os.path.join(ROOT, "target/release/telos"), "compile", "--out", "-", f])
     if want != got: return "different"
     if "error[syntax]" in want[1]:

@@ -3,7 +3,7 @@
 
     cargo build --release --locked -p telos-cli
     (cd tools/reference/bind-ref && cargo build --release --locked)
-    blood build telos.bind.main -o out/bind && blood build telos.bind.lines.main -o out/bind-lines
+    blood build telos.main -o out/telos && blood build telos.bind.lines.main -o out/bind-lines
     python3 -I tools/parity_bind.py                       # everything below
     python3 -I tools/parity_bind.py programs [FILE...]    # each target on each .telos file, then --entry, --option, --check
     python3 -I tools/parity_bind.py directory             # what is in the way: edits, links, broken manifests, no permission
@@ -23,7 +23,7 @@ os.environ["TELOS_AS_RUST"] = "1"
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(HERE)
 RUST = [os.path.join(ROOT, "target/release/telos"), "bind"]
-BLOOD = [os.path.join(HERE, "out/bind")]
+BLOOD = [os.path.join(HERE, "out/telos"), "bind"]
 REF = os.path.join(HERE, "tools/reference/bind-ref/target/release/bind-ref")
 LINES = os.path.join(HERE, "out/bind-lines")
 TARGETS = ("outline", "typescript", "effect-ts")
