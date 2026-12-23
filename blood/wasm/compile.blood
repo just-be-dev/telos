@@ -1,0 +1,488 @@
+/// The compile side of the messages (port of telos-wasm/src/session/compile.rs): loading sources and
+/// module graphs through the checker, `check`, `outline`, the standard library and host contracts.
+/// Only the module with the compiler links this file.
+namespace wasm.compiler
+
+/// Answer `op`, whichever side has it.
+pub fn answer(mut s: wasm.Session, op: str, input: [u8]) -> str {
+    let result = try run(mut s, op, input)
+    s.answer(move result)
+}
+
+fn run(mut s: wasm.Session, op: str, input: [u8]) -> str fails { wasm.Failure } {
+    if op == "load_artifact" { return s.load_artifact(input)? }
+    let r = wasm.request(input)?
+    match op {
+        "load" => load(mut s, r)?
+        "check" => check_source(r)?
+        "outline" => outline(r)?
+        "std" => standard_library()
+        "contract" => host_contract(s, r)?
+        "graph_begin" => graph_begin(mut s, r)?
+        "graph_answer" => graph_answer(mut s, r)?
+        "graph_link" => graph_link(mut s, r)?
+        "graph_drop" => "{\"dropped\":${s.graphs.remove(wasm.handle(r, "graph")?).is_some()}}"
+        _ => s.run(op, r)?
+    }
+}
+
+fn source_of(r: wasm.Json) -> core.Source fails { wasm.Failure } {
+    let text = wasm.string_field(r, "source")?
+    let name: str = if r.get("name") is .Some(n) { if n is .String(s) { s.clone() } else { fail wasm.refused("name must be a string") } } else { "<input>" }
+    core.Source.new(move name, move text) catch { core.SourceTooLarge { len } => fail wasm.refused("source is $len bytes; the limit is ${std.u32.MAX} bytes") }
+}
+
+fn syntax_failure(move d: core.Diagnostic, move located: wasm.Located) -> wasm.Failure { wasm.Failure { reason: "syntax", limitation: false, diagnostics: [move d], deciding: 0, sources: 0, located: .Some(move located) } }
+
+fn load(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+    let source = source_of(r)?
+    let parsed = try syntax.parse(source)
+    match move parsed {
+        .Err(d) => fail syntax_failure(move d, .One(move source))
+        .Ok(program) => load_program(mut s, move program, .One(move source))?
+    }
+}
+
+/// Check `written` and keep it as a program: the answer to its load.
+fn load_program(mut s: wasm.Session, move written: ast.Program, move located: wasm.Located) -> str fails { wasm.Failure } {
+    let v = check.verify(written)
+    if v.report.status != check.Status.Verified {
+        let rejected = v.report.status == check.Status.Rejected
+        let wanted: core.Severity = if rejected { .Error } else { .Incomplete }
+        let deciding: u64 = 0
+        while deciding + 1 < v.report.diagnostics.len() && v.report.diagnostics[deciding].severity != wanted { deciding += 1 }
+        if deciding < v.report.diagnostics.len() && v.report.diagnostics[deciding].severity != wanted { deciding = 0 }
+        fail wasm.Failure { reason: if rejected { "rejected" } else { "incomplete" }, limitation: !rejected, diagnostics: v.report.diagnostics.clone(), deciding, sources: 0, located: .Some(move located) }
+    }
+    let loaded = try embed.Program.from_checked(check.compile(v.elaborated(), v.report))
+    match move loaded {
+        .Err(e) => {
+            let f = match e {
+                .Runtime(d) => wasm.runtime_failure(d)
+                _ => wasm.runtime_failure(core.Diagnostic.error(.Runtime, "internal", e.message(), .None))
+            }
+            f.located = .Some(move located)
+            fail f
+        }
+        .Ok(program) => {
+            let warnings: str = ""
+            wasm.write_diagnostics(mut warnings, v.report.diagnostics, .Some(located))
+            let functions: Vec<str> = []
+            for name in v.report.signatures.keys_view() { if v.report.signatures.get_view(name) is .Some(x) && x.kind == check.DeclKind.Function { functions.push(name.clone()) } }
+            functions.sort()
+            let sources = s.share(move located)
+            s.keep(wasm.Loaded { program: move program, sources, report: .Some(v.report.clone()) }, functions, warnings)
+        }
+    }
+}
+
+fn check_source(r: wasm.Json) -> str fails { wasm.Failure } {
+    let source = source_of(r)?
+    let status: str = "rejected"
+    let diagnostics: Vec<core.Diagnostic> = []
+    let types: str = "{"
+    match move (try syntax.parse(source)) {
+        .Err(d) => diagnostics.push(move d)
+        .Ok(program) => {
+            // As `load` does, with the library a source uses (`File.open`) linked.
+            let report = move check.verify(program).report
+            status = report.status.as_str()
+            for i in 0..report.types.len() {
+                if i > 0 { types.push(",") }
+                rt.push_json(mut types, report.types[i].name)
+                types.push(":")
+                rt.push_json(mut types, report.types[i].ty)
+            }
+            diagnostics = move report.diagnostics
+        }
+    }
+    let located: wasm.Located = .One(move source)
+    let out: str = "{\"status\":\"$status\",\"diagnostics\":"
+    wasm.write_diagnostics(mut out, diagnostics, .Some(located))
+    out.push(",\"types\":$types}}")
+    out
+}
+
+/// The bundled standard library: its version, and the modules `import std/...` loads without asking
+/// the host.
+fn standard_library() -> str {
+    let out: str = "{\"version\":\"${modules.STD_VERSION}\",\"modules\":["
+    let paths = modules.std_paths()
+    for i in 0..paths.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"path\":\"${paths[i]}\",\"origin\":\"${paths[i]}.telos\",\"source\":")
+        rt.push_json(mut out, modules.std_source(paths[i]) ?? "")
+        out.push("}")
+    }
+    out.push("]}")
+    out
+}
+
+// --- module graphs (spec §11.5; docs/module-loading.md) ------------------------------------------------
+
+fn graph_begin(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+    let entry = wasm.string_field(r, "entry")?
+    let limits = modules.Limits {}
+    if r.get("maxModules") is .Some(m) {
+        let given: Option<u64> = if m is .Number(n) { wasm.whole(n, std.u64.MAX) } else { .None }
+        limits.max_modules = given ?? { fail wasm.refused("maxModules must be a non-negative integer") }
+    }
+    let graph = modules.ModuleGraph.new(entry, limits)
+    let pending = pending_json(graph)
+    "{\"graph\":${s.graphs.add(move graph)},\"pending\":$pending}"
+}
+
+/// The place of the graph `r` names.
+fn graph_at(s: wasm.Session, r: wasm.Json) -> u64 fails { wasm.Failure } {
+    let id = wasm.handle(r, "graph")?
+    s.graphs.find(id) ?? { fail wasm.host_failure("unknown-handle", "No module graph $id; it was linked, dropped or never begun") }
+}
+
+enum Given {
+    Resolved(str)
+    Loaded { origin: str, text: str }
+    Failed(str)
+    Denied(str)
+}
+
+struct Answered { ticket: u32, given: Given }
+
+const ANSWER: str = "each answer is {ticket, module}, {ticket, origin, text}, {ticket, failed} or {ticket, denied}"
+
+/// The string at `key`; `.None` when there is no such member.
+fn text_of(item: wasm.Json, key: str) -> Option<str> fails { wasm.Failure } {
+    let .Some(v) = item.get(key) else { return .None }
+    if v is .String(s) { .Some(s.clone()) } else { fail wasm.refused(ANSWER.clone()) }
+}
+
+fn answered(item: wasm.Json) -> Answered fails { wasm.Failure } {
+    let number: Option<u64> = if item.get("ticket") is .Some(t) && t is .Number(n) { wasm.whole(n, 0xFFFF_FFFF) } else { .None }
+    let .Some(ticket) = number else { fail wasm.refused(ANSWER.clone()) }
+    let given: Vec<Given> = []
+    if text_of(item, "module")? is .Some(id) { if !id.is_empty() { given.push(.Resolved(id.clone())) } }
+    let origin = text_of(item, "origin")?
+    let text = text_of(item, "text")?
+    if origin.is_some() || text.is_some() { if origin is .Some(o) && text is .Some(t) { given.push(.Loaded { origin: o.clone(), text: t.clone() }) } else { fail wasm.refused(ANSWER.clone()) } }
+    if text_of(item, "failed")? is .Some(why) { given.push(.Failed(why.clone())) }
+    if text_of(item, "denied")? is .Some(why) { given.push(.Denied(why.clone())) }
+    if given.len() != 1 { fail wasm.refused(ANSWER.clone()) }
+    Answered { ticket: ticket.to_u32(), given: (try given.pop()).ok() ?? .Failed("") }
+}
+
+/// Whether the outstanding request `ticket` asks to resolve a specifier.
+fn asks_resolve(requests: Vec<modules.Request>, ticket: u32) -> Option<bool> {
+    for q in requests {
+        match q {
+            .Resolve { ticket: t, .. } => if t == ticket { return .Some(true) }
+            .Load { ticket: t, .. } => if t == ticket { return .Some(false) }
+        }
+    }
+    .None
+}
+
+fn bad_answer(move message: str) -> wasm.Failure { wasm.host_failure("bad-module-answer", move message) }
+
+/// Apply a batch of answers, all or none: each must name a distinct outstanding request and be the
+/// kind of answer it asks for.
+fn graph_answer(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+    let answers: Vec<Answered> = []
+    if r.get("answers") is .Some(a) && a is .Array(items) { for item in items { answers.push(answered(item)?) } } else { fail wasm.refused("answers must be an array") }
+    let i = graph_at(s, r)?
+    let requests = s.graphs.items[i].requests()
+    let seen: Set<u32> = Set.new()
+    for a in answers {
+        if seen.contains(a.ticket) { fail bad_answer("request ${a.ticket} is answered twice") }
+        seen.insert(a.ticket)
+        let .Some(resolve) = asks_resolve(requests, a.ticket) else { fail bad_answer(modules.AnswerError.UnknownTicket(a.ticket).message()) }
+        let fits = match a.given { .Resolved(_) => resolve, .Loaded { .. } => !resolve, _ => true }
+        if !fits { fail bad_answer(modules.AnswerError.WrongKind(a.ticket).message()) }
+    }
+    for a in answers { give(mut s.graphs.items[i], a) catch { e => fail bad_answer(e.message()) } }
+    "{\"pending\":${pending_json(s.graphs.items[i])}}"
+}
+
+fn give(mut g: modules.ModuleGraph, a: Answered) fails { modules.AnswerError } {
+    match a.given {
+        .Resolved(id) => g.resolved(a.ticket, id)?
+        .Loaded { origin, text } => g.loaded(a.ticket, origin.clone(), text.clone())?
+        .Failed(why) => g.failed(a.ticket, why.clone())?
+        .Denied(why) => g.denied(a.ticket, why.clone())?
+    }
+}
+
+/// Link a complete graph and load the program, as `load` does one source. The graph is consumed
+/// whatever the outcome.
+fn graph_link(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+    let _ = graph_at(s, r)?
+    let .Some(graph) = s.graphs.remove(wasm.handle(r, "graph")?) else { fail wasm.refused("") }
+    match move (try graph.link()) {
+        .Err(rejected) => {
+            let r = move rejected
+            fail wasm.Failure { reason: "module", limitation: false, diagnostics: move r.diagnostics, deciding: 0, sources: 0, located: .Some(.Sources(move r.sources)) }
+        }
+        .Ok(l) => {
+            let linked = move l
+            let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+            let ids: str = ""
+            wasm.write_strings(mut ids, linked.modules)
+            let out = load_program(mut s, move program, .Linked(move linked))?
+            "${out[0..out.len() - 1]},\"modules\":$ids}"
+        }
+    }
+}
+
+/// A graph's outstanding requests: `{ticket, kind: "resolve", importer, specifier, at?}` and
+/// `{ticket, kind: "load", module}`. `at` locates the import in the importer's own source.
+fn pending_json(g: modules.ModuleGraph) -> str {
+    let out: str = "["
+    let requests = g.requests()
+    for i in 0..requests.len() {
+        if i > 0 { out.push(",") }
+        match requests[i] {
+            .Resolve { ticket, importer, specifier, at } => {
+                out.push("{\"ticket\":$ticket,\"kind\":\"resolve\",\"importer\":")
+                if importer is .Some(m) { rt.push_json(mut out, m) } else { out.push("null") }
+                out.push(",\"specifier\":")
+                rt.push_json(mut out, specifier)
+                if at is .Some(span) && importer is .Some(m) && g.source(m) is .Some(source) {
+                    let p = source.position(span.start)
+                    out.push(",\"at\":{\"start\":${span.start},\"end\":${span.end},\"line\":${p.line},\"col\":${p.utf16_column}}")
+                }
+                out.push("}")
+            }
+            .Load { ticket, id } => {
+                out.push("{\"ticket\":$ticket,\"kind\":\"load\",\"module\":")
+                rt.push_json(mut out, id)
+                out.push("}")
+            }
+        }
+    }
+    out.push("]")
+    out
+}
+
+// --- host contracts --------------------------------------------------------------------------------------
+
+/// Names the implementation declares for every program: not the entry module's.
+fn is_builtin(name: str) -> bool { name.contains("#") || (match name { "Wait" | "Iterate" | "Reverse" | "File" | "OpenFile" | "Reversed" => true, _ => false }) }
+
+fn entry_declaration(name: str, public: str) -> contract.Declaration { contract.Declaration { linked: public.clone(), name: name.clone(), module: "main", role: .Entry, visibility: .Public { span: core.Span {} } } }
+
+/// Where the declarations of a program come from: of one source, every one but the
+/// implementation's own is the entry module's and public; `more` are such names that the report does
+/// not list. With `hidden` the checker's names find none of them.
+fn origins_of(located: Option<view wasm.Located>, report: check.CheckReport, more: Vec<str>, hidden: bool) -> contract.Origins {
+    let out: Vec<contract.Declaration> = []
+    if located is .Some(l) && l is .Linked(linked) {
+        for d in linked.declarations {
+            let role: contract.Role = match d.role { .Entry => .Entry, .Import => .Import, .Builtin => .Builtin }
+            out.push(contract.Declaration { linked: if hidden { "" } else { d.linked.clone() }, name: d.name.clone(), module: d.owner.clone(), role, visibility: d.visibility.clone() })
+        }
+        return contract.Origins.linked(out, linked.modules)
+    }
+    let names = more.clone()
+    for n in report.signatures.keys_view() { names.push(n.clone()) }
+    for n in report.interfaces.effects.keys_view() { names.push(n.clone()) }
+    for n in report.interfaces.unions.keys_view() { names.push(n.clone()) }
+    for n in report.interfaces.aliases.keys_view() { names.push(n.clone()) }
+    for n in report.interfaces.errors.keys_view() { names.push(n.clone()) }
+    for n in names { if !is_builtin(n) { out.push(entry_declaration(n, if hidden { "" } else { n })) } }
+    contract.Origins.linked(out, ["main"])
+}
+
+/// The names a contract describes without knowing where they come from: requirements that are not
+/// effects of the program, such as a row variable.
+fn unplaced(c: contract.Json) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Object(parts) = c else { return out }
+    for p in parts {
+        if p.key != "effects" && p.key != "types" && p.key != "errors" { continue }
+        let .Object(described) = p.value else { continue }
+        for d in described {
+            let .Object(fields) = d.value else { continue }
+            for f in fields { if f.key == "module" && f.value is .Str(m) && m == contract.BUILTIN_MODULE && !is_builtin(d.key) { out.push(d.key.clone()) } }
+        }
+    }
+    out
+}
+
+/// The program's host contract: every function of the entry module, or those `entries` names.
+fn host_contract(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+    let i = s.program(r)?
+    let every = if r.get("entries") is .Some(e) { e is .Null } else { true }
+    let entries: Vec<str> = if every { [] } else { wasm.strings_field(r, "entries")? ?? [] }
+    let sources = s.programs.items[i].sources
+    let .Some(report) = s.programs.items[i].report else { fail wasm.host_failure("host-call", "A program loaded from an artifact has no host contract: the artifact does not record the checker's report; read the contract from its source (telos inspect)") }
+    // `contract` takes no entries for all of them, so a contract of none is asked for by a program
+    // whose functions have no origin.
+    let hidden = !every && entries.is_empty()
+    let more: Vec<str> = []
+    loop {
+        let made = contract.contract(report, origins_of(s.located(sources), report, more, hidden), entries) catch { e => fail wasm.Failure { sources, ..wasm.host_failure("host-call", e.message()) } }
+        let found = if s.located(sources) is .Some(l) && l is .One(_) { unplaced(made) } else { [] }
+        if found.is_empty() || !more.is_empty() {
+            let out: str = "{\"contract\":"
+            write_compact(mut out, made)
+            out.push("}")
+            return out
+        }
+        more = move found
+    }
+}
+
+fn write_compact(mut out: str, j: contract.Json) {
+    match j {
+        .Null => out.push("null")
+        .Bool(b) => out.push(if b { "true" } else { "false" })
+        .Uint(n) => out.push("$n")
+        .Str(s) => rt.push_json(mut out, s)
+        .Array(items) => {
+            out.push("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                write_compact(mut out, items[i])
+            }
+            out.push("]")
+        }
+        .Object(fields) => {
+            out.push("{")
+            for i in 0..fields.len() {
+                if i > 0 { out.push(",") }
+                rt.push_json(mut out, fields[i].key)
+                out.push(":")
+                write_compact(mut out, fields[i].value)
+            }
+            out.push("}")
+        }
+    }
+}
+
+// --- outline ---------------------------------------------------------------------------------------------
+
+/// The declarations of a source as written, without checking it: what a REPL needs to split one
+/// input into definitions. A syntax error is a `syntax` failure, located like that of `load`.
+fn outline(r: wasm.Json) -> str fails { wasm.Failure } {
+    let source = source_of(r)?
+    let parsed = try syntax.parse(source)
+    match move parsed {
+        .Err(d) => fail syntax_failure(move d, .One(move source))
+        .Ok(program) => outline_json(program, source)
+    }
+}
+
+/// Whether `d` is an error declared inside a grouped set (`error G { A B }`, §8.5), which is one
+/// declaration as written and lists its members itself.
+fn in_group(p: ast.Program, d: ast.Decl) -> bool {
+    if !(d is .Error(_)) { return false }
+    let at = d.span()
+    for x in p.decls { if x is .ErrorSet(set) && set.grouped && set.span.start <= at.start && at.end <= set.span.end { return true } }
+    false
+}
+
+fn outline_json(p: ast.Program, source: core.Source) -> str {
+    let order: Vec<u64> = [i for i in 0..p.decls.len() if !in_group(p, p.decls[i])]
+    order.sort_by { a, b => p.decls[a].span().start.cmp(p.decls[b].span().start) }
+    let out: str = "{\"decls\":["
+    for k in 0..order.len() {
+        if k > 0 { out.push(",") }
+        write_decl(mut out, p, p.decls[order[k]], source)
+    }
+    out.push("]}")
+    out
+}
+
+fn write_names(mut out: str, names: Vec<ast.Ident>) {
+    if names.is_empty() { return }
+    out.push(",\"typeParams\":")
+    wasm.write_strings(mut out, [n.name.clone() for n in names])
+}
+
+/// Append `{"name":...,"arity":...}`.
+fn write_arity(mut out: str, name: str, arity: u64, first: bool) {
+    out.push(if first { "{\"name\":" } else { ",{\"name\":" })
+    rt.push_json(mut out, name)
+    out.push(",\"arity\":$arity}")
+}
+
+fn write_decl(mut out: str, p: ast.Program, d: ast.Decl, source: core.Source) {
+    let kind: str = match d { .Effect(_) => "effect", .Error(_) => "error", .ErrorSet(_) => "errorset", .Impl(_) => "impl", .Fn(_) => "fn", .Machine(_) => "machine", .Type(_) => "type" }
+    let span = d.span()
+    let start = source.position(span.start)
+    let end = source.position(span.end)
+    out.push("{\"kind\":\"$kind\",\"name\":")
+    rt.push_json(mut out, outline_name(d, source))
+    out.push(",\"span\":{\"start\":${span.start},\"end\":${span.end}},\"line\":${start.line},\"col\":${start.utf16_column},\"endLine\":${end.line},\"range\":{\"from\":${start.utf16_offset},\"to\":${end.utf16_offset}}")
+    match d {
+        .Fn(x) => write_names(mut out, x.type_params)
+        .Effect(x) => write_names(mut out, x.type_params)
+        // An implementation also says its form and the effect it implements.
+        .Impl(x) => {
+            write_names(mut out, x.type_params)
+            out.push(match x.kind { .Named => ",\"form\":\"named\"", .Canonical => ",\"form\":\"canonical\"", .Expression => ",\"form\":\"expression\"" })
+            out.push(",\"effect\":")
+            rt.push_json(mut out, x.effect.name)
+        }
+        // A union's own constructors, not those it spreads in (spec §2.3.3): what a host needs to
+        // build its values.
+        .Type(x) => {
+            write_names(mut out, x.params)
+            if x.body is .Union(alternatives) {
+                out.push(",\"ctors\":[")
+                let first = true
+                for a in alternatives { if a is .Ctor { name, fields, .. } {
+                    write_arity(mut out, name.name, fields.len(), first)
+                    first = false
+                } }
+                out.push("]")
+            }
+        }
+        .ErrorSet(x) => {
+            out.push(",\"members\":[")
+            for i in 0..x.members.len() {
+                out.push(if i > 0 { ",{\"name\":" } else { "{\"name\":" })
+                rt.push_json(mut out, x.members[i].name.name)
+                out.push(",\"spread\":${x.members[i].spread}}")
+            }
+            out.push("]")
+            if x.grouped {
+                out.push(",\"errors\":[")
+                let first = true
+                for y in p.decls { if y is .Error(e) && x.span.start <= e.span.start && e.span.end <= x.span.end {
+                    write_arity(mut out, e.name.name, e.fields.len(), first)
+                    first = false
+                } }
+                out.push("]")
+            }
+        }
+        _ => {}
+    }
+    out.push("}")
+}
+
+/// A canonical implementation (spec §5.6) has no name: its made-up one depends on its offset. It is
+/// named by the effect and the arguments as written, `impl Show<List<T>>`, wherever it moves.
+fn outline_name(d: ast.Decl, source: core.Source) -> str {
+    if d is .Impl(x) && x.kind == ast.ImplKind.Canonical {
+        if x.effect_args.is_empty() { return "impl ${x.effect.name}" }
+        let args = [collapsed(source.slice(t.span) ?? "") for t in x.effect_args]
+        return "impl ${x.effect.name}<${std.text.join(args, ", ")}>"
+    }
+    d.name().name
+}
+
+/// `text` with each run of whitespace as one space.
+fn collapsed(text: str) -> str {
+    let out: str = ""
+    let gap = false
+    let i: u64 = 0
+    while i < text.len() {
+        let c = std.text.decode_char(text, i)
+        i += c.len
+        if std.text.is_whitespace(c.c) { gap = !out.is_empty() } else {
+            if gap { out.push(" ") }
+            gap = false
+            std.text.push_char(mut out, c.c)
+        }
+    }
+    out
+}

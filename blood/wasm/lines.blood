@@ -1,0 +1,41 @@
+/// `telos.session.main`: the module's messages over standard input and output, natively, to compare
+/// with the Rust implementation (tools/fuzz_session.py). A line is an operation, a tab and the
+/// request; `load_artifact` takes `@PATH`, and `reset` starts an empty session. Each gets one line.
+namespace telos.session
+
+fn respond(mut s: wasm.Session, line: str) -> str needs { std.sys.Fs } {
+    if line == "reset" {
+        s = wasm.Session.new()
+        return "reset"
+    }
+    let tab: u64 = 0
+    while tab < line.len() && line.byte(tab) != '\t' { tab += 1 }
+    let op: str = line[0..tab].clone()
+    let request: str = if tab < line.len() { line[tab + 1..line.len()].clone() } else { "" }
+    if op == "load_artifact" && request.starts_with("@") {
+        let bytes = try std.sys.Fs.read(request[1..request.len()])
+        return if bytes is .Ok(b) { wasm.compiler.answer(mut s, op, b) } else { "cannot read $request" }
+    }
+    wasm.compiler.answer(mut s, op, request)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let s = wasm.Session.new()
+    let input = std.bytes.Bytes.new()
+    let from: u64 = 0
+    let end: u64 = 0
+    loop {
+        while end < input.len() && input.byte(end) != '\n' { end += 1 }
+        if end < input.len() {
+            let line = input.to_str_range(from, end)?
+            end += 1
+            from = end
+            let out = respond(mut s, line)
+            out.push("\n")
+            std.sys.Stdio.write_out(out)?
+            continue
+        }
+        if std.sys.Stdio.read_in(mut input)? == 0 { break }
+    }
+    0
+}
