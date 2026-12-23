@@ -31,16 +31,38 @@ export type { CheckReport, Diagnostic } from "./runtime.ts";
 /** A report's status. */
 export type CheckStatus = "verified" | "incomplete" | "rejected";
 
+const place = {
+  span: Schema.optionalKey(Schema.Struct({ start: Schema.Int, end: Schema.Int })),
+  line: Schema.optionalKey(Schema.Int),
+  col: Schema.optionalKey(Schema.Int),
+  range: Schema.optionalKey(Schema.Struct({ from: Schema.Int, to: Schema.Int })),
+};
+
 const DiagnosticSchema = Schema.Struct({
   phase: Schema.String,
   severity: Schema.String,
   code: Schema.String,
   message: Schema.String,
-  span: Schema.optionalKey(Schema.Struct({ start: Schema.Int, end: Schema.Int })),
-  line: Schema.optionalKey(Schema.Int),
-  col: Schema.optionalKey(Schema.Int),
-  range: Schema.optionalKey(Schema.Struct({ from: Schema.Int, to: Schema.Int })),
+  ...place,
   rendered: Schema.optionalKey(Schema.String),
+  related: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        ...place,
+        message: Schema.String,
+        text: Schema.optionalKey(Schema.String),
+        origin: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
+  help: Schema.optionalKey(
+    Schema.Struct({
+      message: Schema.String,
+      edit: Schema.optionalKey(
+        Schema.Struct({ ...place, text: Schema.String, origin: Schema.optionalKey(Schema.String) }),
+      ),
+    }),
+  ),
 });
 
 /** The checker rejected the script, or could not verify all of it. */

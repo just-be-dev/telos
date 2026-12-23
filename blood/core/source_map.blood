@@ -57,6 +57,58 @@ pub fn SourceMap.locate(m: SourceMap, offset: u32) -> Option<Located> {
 /// The name of the first source, the entry of a module graph.
 pub fn SourceMap.entry_name(m: SourceMap) -> str { if m.files.is_empty() { "<program>" } else { m.files[0].source.name.clone() } }
 
+/// `Source.excerpt` of the source `span` falls in.
+pub fn SourceMap.excerpt(m: SourceMap, span: Span) -> str {
+    let .Some(at) = m.locate(span.start) else { return "" }
+    m.files[at.file].source.excerpt(Span.new(at.offset, at.offset + span.len()))
+}
+
+/// `line:column` of a linked offset, after the source's name unless that is `here`.
+pub fn SourceMap.place(m: SourceMap, offset: u32, here: str) -> str {
+    let .Some(at) = m.locate(offset) else { return "" }
+    let p = m.files[at.file].source.position(at.offset)
+    let place = "${p.line}:${p.utf16_column}"
+    let name = m.files[at.file].source.name.clone()
+    if name == here { place } else { "$name:$place" }
+}
+
+/// `render`, then a line for each related place and one for the help, indented by four.
+pub fn SourceMap.explain(m: SourceMap, d: Diagnostic) -> str {
+    let out = m.render(d)
+    let here = m.entry_name()
+    if d.span is .Some(s) { if m.locate(s.start) is .Some(at) { here = m.files[at.file].source.name.clone() } }
+    out.push(details([(m.place(r.span.start, here), m.excerpt(r.span), r.message.clone()) for r in d.related], d.help))
+    out
+}
+
+/// The lines below a diagnostic's own: a place, its text and what it does for each row, then the first help.
+pub fn details(rows: Vec<(str, str, str)>, help: Vec<Help>) -> str {
+    let out: str = ""
+    let places: u64 = 0
+    let texts: u64 = 0
+    for r in rows {
+        places = std.num.max(places, width(r.0))
+        texts = std.num.max(texts, width(r.1))
+    }
+    for r in rows {
+        out.push("\n    ${r.0}${spaces(places - width(r.0))}  ${r.1}${spaces(texts - width(r.1))}  ${r.2}")
+    }
+    if !help.is_empty() { out.push("\n    help: ${help[0].message}") }
+    out
+}
+
+fn width(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() { if s.is_char_boundary(i) { n += 1 } }
+    n
+}
+
+fn spaces(n: u64) -> str {
+    let out: str = ""
+    for _ in 0..n { out.push(" ") }
+    out
+}
+
 /// `Diagnostic.render` against the source the span falls in; without a span, against the first.
 pub fn SourceMap.render(m: SourceMap, d: Diagnostic) -> str {
     let severity = d.severity.as_str()

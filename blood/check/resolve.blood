@@ -97,7 +97,9 @@ fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<as
     if parts.names is .Some(names) {
         if spreads.is_empty() {
             let level = c.store.level
-            return c.store.reqs.bounded(names, Origin { span: c.type_at(span), owner: "callable type" }, level)
+            let row = c.store.reqs.bounded(names, Origin { span: c.type_at(span), owner: "callable type" }, level)
+            if reqs is .Some(r) { c.store.reqs.written_at(row, r.span) }
+            return row
         }
         if spreads.len() == 1 && names.is_empty() { return spreads[0] }
         // `requires { Logger, ..R }`: what a callback needs beyond the listed effects
@@ -122,6 +124,10 @@ fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Id
     if parts.names is .Some(names) {
         let level = c.store.level
         row = c.store.reqs.bounded(names, Origin { span, owner: owner.clone() }, level)
+        if reqs is .Some(r) {
+            c.clauses.push(Clause { owner: span, reqs: r.clone() })
+            c.store.reqs.written_at(row, r.span)
+        }
         if !parts.spreads.is_empty() { c.rigid_rows.push(row) }
     } else { row = c.store.req() }
     for q in parts.spreads { c.store.reqs.flow(q, row) }
@@ -133,8 +139,11 @@ fn Checker.declared_row(mut c: Checker, reqs: Option<ast.Requires>, owner: str, 
     if reqs is .Some(r) { if r.effects is .Some(effects) {
         let names: Vec<str> = []
         for e in effects { let _ = names_add(mut names, e.name) }
+        c.clauses.push(Clause { owner: span, reqs: r.clone() })
         let level = c.store.level
-        return c.store.reqs.bounded(names, Origin { span, owner: owner.clone() }, level)
+        let row = c.store.reqs.bounded(names, Origin { span, owner: owner.clone() }, level)
+        c.store.reqs.written_at(row, r.span)
+        return row
     } }
     c.store.req()
 }

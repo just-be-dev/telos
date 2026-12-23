@@ -399,7 +399,7 @@ fn Checker.field(mut c: Checker, t: Ty, name: str, at: core.Span) -> Ty {
                 let _ = c.unify(RECORD, at, "", q, open_record(name, f, rest))
                 return f
             }
-            c.error(RECORD, "${c.fmt(q)} has no field $name", at)
+            c.unknown(RECORD, "${c.fmt(q)} has no field $name", at, name, [f.name.clone() for f in v.fields], .Some(at))
             .Unknown
         }
         _ => {

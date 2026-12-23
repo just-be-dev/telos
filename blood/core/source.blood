@@ -92,6 +92,23 @@ pub fn Source.slice(s: Source, span: Span) -> Option<str> {
     .Some(move part)
 }
 
+/// The longest piece of source text a diagnostic quotes, in characters.
+const EXCERPT: u64 = 48
+
+/// The first line of the text at `span`, cut short.
+pub fn Source.excerpt(s: Source, span: Span) -> str {
+    let text = s.slice(Span.new(span.start, std.num.min(span.end, s.len()))) ?? ""
+    let line = text.find("\n") ?? text.len()
+    let i: u64 = 0
+    let count: u64 = 0
+    while i < line && count < EXCERPT {
+        i += std.text.decode_char(text, i).len
+        count += 1
+    }
+    let shown = std.text.trim_end(text[0..i])
+    if i < text.len() { "$shown..." } else { shown }
+}
+
 pub fn Source.position(s: Source, at: u32) -> Position {
     let offset: u32 = if at < s.len() { at } else { s.len() }
     while !s.text.is_char_boundary(offset.to_u64()) { offset -= 1 }

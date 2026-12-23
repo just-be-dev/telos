@@ -2,6 +2,8 @@
 # Compare how `telos check` and out/check read files, resolve modules and take flags: standard output
 # and exit status on symbolic links, odd paths, unreadable files, standard input and several files.
 #   blood build telos.check.main -o out/check && bash tools/parity_cli.sh
+# Diagnostics as Rust prints them (differences/messages.md).
+export TELOS_AS_RUST=1
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 B=$HERE/out/check; R=$HERE/../target/release/telos
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT

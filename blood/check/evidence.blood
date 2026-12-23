@@ -148,6 +148,7 @@ struct ActiveLayer {
 
 struct Leftover {
     effect: str
+    args: Vec<Ty>
     row: Option<u64>
 }
 
@@ -239,7 +240,8 @@ fn Checker.value_instances(c: Checker, needs: Needs) -> Vec<Inst> {
 fn Checker.invoke_closure(mut c: Checker, needs: Needs, req: u64, span: core.Span) {
     let .Some(here) = c.current_req() else { return }
     let generic = c.generic_effects()
-    c.store.reqs.edge(req, here, generic)
+    c.store.reqs.edge_at(req, here, generic, .Some(span))
+    c.store.reqs.resolves(here, req, generic, span)
     c.sites.push(.Invoke { needs: needs.clone(), row: here, span, env: c.site_env.clone() })
 }
 
@@ -417,7 +419,7 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>) {
             for i in c.store.reqs.layout(q) ?? [] { let _ = names_add(mut typed, i.name) }
             c.store.reqs.edge(q, site.row, typed)
         }
-        for l in leftover { c.store.reqs.add(l.row ?? site.row, [l.effect.clone()]) }
+        for l in leftover { c.store.reqs.ask(l.row ?? site.row, l.effect, span, .Some(Inst { name: l.effect.clone(), args: l.args.clone() })) }
     }
     if plan.failed { return }
     c.route(env, span, mut plan)
@@ -508,10 +510,10 @@ fn Checker.passed_on(c: Checker, env: SiteEnv, effect: str) -> Option<u64> {
 }
 
 /// Send a request to dynamic evidence: it joins the row.
-fn Checker.dynamic(c: Checker, env: SiteEnv, effect: str, start: u64, goal: Goal, mut plan: SitePlan, mut leftover: Vec<Leftover>) {
+fn Checker.dynamic(c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>, start: u64, goal: Goal, mut plan: SitePlan, mut leftover: Vec<Leftover>) {
     plan.requests.push(SiteRequest { start, effect: effect.clone(), goal, destination: .None, rebind: .None })
     let row: Option<u64> = if goal is .Incoming(_) { c.passed_on(env, effect) } else { .None }
-    leftover.push(Leftover { effect: effect.clone(), row })
+    leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row })
 }
 
 /// Whether a flexible key could be several of the keys installed or declared here.
@@ -558,14 +560,14 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
                 c.unroutable("A live reference to $effect is rebound around this request; this prototype does not track which instance of a generic effect a reference provides, so it cannot route the request (spec §5.6.1)", span, mut plan)
                 return
             }
-            c.dynamic(env, effect, start, .With(i), mut plan, mut leftover)
+            c.dynamic(env, effect, args, start, .With(i), mut plan, mut leftover)
             return
         }
         // The innermost installation whose instance the request can be: arguments inference
         // left open take it. §5.6.6: by key only; the determined arguments are improved.
         if written.len() == args.len() && c.unify_args(first_of(written, k), keys) {
             let _ = c.improve(effect, args, written, "The installation around it", span)
-            c.dynamic(env, effect, start, .With(i), mut plan, mut leftover)
+            c.dynamic(env, effect, args, start, .With(i), mut plan, mut leftover)
             return
         }
     }
@@ -587,7 +589,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
             c.unroutable("This implementation needs $effect from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
             return
         }
-        c.dynamic(env, effect, start, .Incoming(d.slot), mut plan, mut leftover)
+        c.dynamic(env, effect, args, start, .Incoming(d.slot), mut plan, mut leftover)
         return
     }
     // A key that mentions a hidden member becomes the need of the owner's row.
@@ -602,12 +604,12 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
     // A specialization leaves what its template learned from members to its callers.
     if env.inferred_owner is .Some(owner) { if owner.starts_with("#members:") && c.members.rows.deferred.contains(DeferredNeed { at: span.start, effect: effect.clone() }) {
         let slot = c.residual_slot(env, effect, args, span)
-        c.dynamic(env, effect, start, .Incoming(slot), mut plan, mut leftover)
+        c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
         return
     } }
     if env.kind == BodyKind.Canonical && env.inferred_owner.is_some() {
         let slot = c.residual_slot(env, effect, args, span)
-        c.dynamic(env, effect, start, .Incoming(slot), mut plan, mut leftover)
+        c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
         return
     }
     // 4. The unique matching canonical implementation, matched one way on the keys.
@@ -621,7 +623,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         let names: Vec<str> = []
         for n in found { let _ = names_add(mut names, c.canonicals[n].name) }
         c.error(CANONICAL, "${names.len()} canonical implementations of $effect match this requirement; it is ambiguous (spec §5.6.3)", span)
-        leftover.push(Leftover { effect: effect.clone(), row: .None })
+        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
         return
     }
     c.unresolved(env, span, effect, args, depth, start, mut plan, mut leftover)
@@ -636,7 +638,7 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
     if source is .Some(at) && known {
         let shown = c.fmt(args[0])
         c.error(TYPE_MISMATCH, "for expects a source with an Iterate implementation, found $shown: no implementation of Iterate<$shown, _, _> is in scope (spec §2.2)", at)
-        leftover.push(Leftover { effect: effect.clone(), row: .None })
+        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
         return
     }
     // The traversal effects are the language's: no host provides them, so a request whose
@@ -649,7 +651,7 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
             c.traversal_misses.push(TraversalMiss { effect: effect.clone(), key: shown, message: "", at: span })
             c.error(TYPE_MISMATCH, message, span)
         } else { c.consequential.push(TraversalMiss { effect: effect.clone(), key: shown, message, at: span }) }
-        leftover.push(Leftover { effect: effect.clone(), row: .None })
+        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
         return
     }
     // A source whose type is not known, in a body whose requirements are not inferred,
@@ -668,14 +670,14 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
     // Otherwise it joins the row.
     if env.kind == BodyKind.Fn || env.kind == BodyKind.Closure && generic {
         let slot = c.residual_slot(env, effect, args, span)
-        c.dynamic(env, effect, start, .Incoming(slot), mut plan, mut leftover)
+        c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
     } else if env.kind == BodyKind.Installer && generic {
         c.unroutable("This implementation requests $shown from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
-        leftover.push(Leftover { effect: effect.clone(), row: .None })
+        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
     } else if env.kind == BodyKind.Canonical && generic && !env.written {
         c.unroutable("This canonical implementation requests $shown without declaring it as a prerequisite (spec §5.6.2)", span, mut plan)
-        leftover.push(Leftover { effect: effect.clone(), row: .None })
-    } else { c.dynamic(env, effect, start, .Incoming(0), mut plan, mut leftover) }
+        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
+    } else { c.dynamic(env, effect, args, start, .Incoming(0), mut plan, mut leftover) }
 }
 
 struct TraversalMiss {

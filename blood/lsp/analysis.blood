@@ -48,9 +48,25 @@ fn range_of(source: core.Source, span: core.Span) -> Range {
     Range { start: Position { line: start.line - 1, character: start.utf16_column - 1 }, end: Position { line: end.line - 1, character: end.utf16_column - 1 } }
 }
 
+/// The places that led to `d`, those in open documents. An editor has no text for a module of `std/`: such a place
+/// is a line of the one before it.
+fn related(w: Workspace, sources: core.SourceMap, d: core.Diagnostic) -> Vec<Related> {
+    let out: Vec<Related> = []
+    for r in d.related {
+        let .Some(at) = sources.locate(r.span.start) else { continue }
+        let uri = sources.files[at.file].source.name.clone()
+        let message = "${sources.excerpt(r.span)} ${r.message}"
+        if w.text(uri).is_some() {
+            let range = range_of(sources.files[at.file].source, core.Span.new(at.offset, at.offset + r.span.len()))
+            out.push(Related { location: Location { uri: move uri, range }, message })
+        } else if !out.is_empty() { out[out.len() - 1].message.push("\n${sources.place(r.span.start, "")}: $message") }
+    }
+    out
+}
+
 /// The findings in the entry. Other open documents publish their own, so their offsets are never
 /// placed in this one. A finding without a span belongs to the entry.
-fn diagnostics(sources: core.SourceMap, findings: Vec<core.Diagnostic>) -> Vec<Diagnostic> {
+fn diagnostics(w: Workspace, sources: core.SourceMap, findings: Vec<core.Diagnostic>) -> Vec<Diagnostic> {
     let out: Vec<Diagnostic> = []
     if sources.files.is_empty() { return out }
     for d in findings {
@@ -61,7 +77,8 @@ fn diagnostics(sources: core.SourceMap, findings: Vec<core.Diagnostic>) -> Vec<D
             severity: match d.severity { .Error => 1, .Warning => 2, .Incomplete => 3 }
             code: d.code.clone()
             source: "telos"
-            message: d.message.clone()
+            message: if d.help.is_empty() { d.message.clone() } else { "${d.message}\nhelp: ${d.help[0].message}" }
+            related: related(w, sources, d)
         })
     }
     out
@@ -74,7 +91,7 @@ pub fn analyze(w: Workspace, uri: str) -> Analysis {
     let linked = try graph.link_with_references()
     match move linked {
         .Ok(found) => a.record(w, move found)
-        .Err(e) => a.diagnostics = diagnostics(e.sources, e.diagnostics)
+        .Err(e) => a.diagnostics = diagnostics(w, e.sources, e.diagnostics)
     }
     a
 }
@@ -115,11 +132,7 @@ fn Analysis.record(mut a: Analysis, w: Workspace, move found: modules.Referenced
     let modules.Referenced { linked, references } = move found
     let entry = linked.sources.entry_name()
     let report = check.verify(linked.program).report
-    for d in report.diagnostics {
-        let shown = d.clone()
-        shown.message = linked.source_names(d.message, if d.span is .Some(s) { .Some(s.start) } else { .None })
-        a.diagnostics.append_move(diagnostics(linked.sources, [move shown]))
-    }
+    a.diagnostics = diagnostics(w, linked.sources, [linked.for_reader(d) for d in report.diagnostics])
     for r in references { a.uses.push(Use { range: range_of(linked.sources.files[0].source, r.span), name: r.linked.clone() }) }
     for d in linked.program.decls {
         if d is .Machine(m) {

@@ -4,7 +4,7 @@ namespace telos.run
 
 /// Load the contents of `file`: an artifact by its magic, otherwise a source, as `telos run`
 /// tells them apart. A refused source gives the text and the exit status of `telos compile`.
-fn open_any(file: str, bytes: [u8]) -> Session needs { std.sys.Fs, std.sys.Stdio } fails { telos.compile.Refusal } {
+fn open_any(file: str, bytes: [u8]) -> Session needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.compile.Refusal } {
     if bytes.len() >= 8 && bytes[0..8] == ir.MAGIC {
         return open(bytes) catch { rt.Refused { message } => fail telos.compile.Refusal { text: message.clone(), status: telos.front.REJECTED } }
     }

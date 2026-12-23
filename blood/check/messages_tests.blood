@@ -1,0 +1,92 @@
+/// What an error says beyond its first line: the calls that brought an effect in, and the help. The texts are what
+/// `telos check` prints; tools/check_messages.py follows the advice in every program of the repository.
+namespace check
+
+fn explained(text: str) -> str {
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return "too large" }
+    let parsed = try syntax.parse(source)
+    if parsed is .Err(d) { return d.render(source) }
+    let .Ok(program) = parsed else { return "" }
+    let sources = core.SourceMap.new()
+    let added = try sources.add(source)
+    let out: str = ""
+    for d in verify(program).report.diagnostics { out.push("${sources.explain(d)}\n") }
+    out
+}
+
+const EFFECTS: str = "effect Clock = | Now -> Int\neffect Log = | Write(text: String) -> ()\n"
+
+fn with_effects(text: str) -> str { explained("$EFFECTS$text") }
+
+test "a requirement error points at the call and shows the way to the request" {
+    assert with_effects("fn stamp(label: String) -> String requires Clock {\n    let now = Clock.Now\n    \"{label} at {now}\"\n}\nfn heading() -> String { stamp(\"report\") }\nfn report(title: String) -> String requires Log {\n    Log.Write(title)\n    heading()\n}\n") == """
+t:10:5: error[requirements]: report needs Clock, which its signature doesn't list
+    10:5  heading()        needs Clock
+    7:26  stamp("report")  needs Clock
+    4:15  Clock.Now        asks for it
+    help: write `requires { Log, Clock }`, or handle Clock inside report
+
+"""
+}
+
+test "a request in the body is its own explanation" {
+    assert with_effects("fn f() requires {} { Log.Write(\"a\") }\n") == """
+t:3:22: error[requirements]: f needs Log, which its signature doesn't list
+    3:22  Log.Write("a")  asks for it
+    help: write `requires { Log }`, or handle Log inside f
+
+"""
+}
+
+test "the clause lists every effect that is missing, and keeps the names of the others" {
+    let out = with_effects("effect Show<T> = | show(x: T) -> String\nfn f<A>(x: A, y: List<A>) -> String requires { it: Show<A> } {\n    Log.Write(it.show(x))\n    Show.show(Clock.Now)\n}\n")
+    assert out.contains("help: write `requires { it: Show<A>, Log, Clock }`")
+}
+
+test "the path ends at a clause when no body asks" {
+    assert with_effects("fn f(now: fn() -> Int requires Clock) requires {} { now() }\n").contains("    3:53  now()           needs Clock\n    3:23  requires Clock  lists it\n")
+}
+
+test "of two ways as short, the path is the one written first; a shorter one wins" {
+    let out = with_effects("fn a() { Clock.Now }\nfn b() { a() }\nfn f() requires {} { (b(), a(), Clock.Now) }\n")
+    assert out.contains("t:5:33: ") && out.contains("    5:33  Clock.Now  asks for it\n    help")
+}
+
+test "a path goes through recursion, callbacks, installations and forks" {
+    assert with_effects("fn a(n: Int) -> Int { n == 0 ? Clock.Now ?? b(n) }\nfn b(n: Int) -> Int { a(n - 1) }\nfn f() requires {} { b(1) }\n").contains("5:22  b(1)")
+    assert with_effects("fn f(xs: List<Int>) requires {} { List.each(xs, fn(x) { Log.Write(\"a\") }) }\n").contains("3:57  Log.Write(\"a\")                           asks for it")
+    let handled = with_effects("impl noisy() for Clock { Now => {\n    Log.Write(\"tick\")\n    1\n} }\nfn f() requires {} { Clock.Now given noisy() }\n")
+    assert handled.contains("t:7:38: ") && handled.contains("    7:38  noisy()            needs Log\n    4:5   Log.Write(\"tick\")  asks for it\n") && !handled.contains("needs Clock")
+    assert with_effects("fn now() { Clock.Now }\nfn f() requires {} { Task.scope(fn {\n    let t = Task.Fork(now)\n    t.Join\n}) }\n").contains("    5:23  now        needs Clock\n    3:12  Clock.Now  asks for it\n")
+}
+
+test "a closure and an implementation without a name have their own words" {
+    assert with_effects("fn f() { fn requires {} { Clock.Now } }\n").contains("This closure needs Clock, which its signature doesn't list\n    3:27  Clock.Now  asks for it\n    help: write `requires { Clock }`, or handle Clock inside it")
+    assert with_effects("effect Show<T> = | show(x: T) -> String\nimpl Show<Int> requires {} { show(x) => {\n    Log.Write(\"a\")\n    \"a\"\n} }\n").contains("This implementation of Show needs Log,")
+}
+
+test "a clause is given only when it can be written" {
+    let out = explained("effect Build<M> = | Add(m: Option<M>) -> ()\nfn f() requires {} { Build.Add(None) }\n")
+    assert out.contains("help: list Build in the signature with the type it is used at, or handle it inside f")
+}
+
+test "an unknown name, field or operation suggests a close one" {
+    assert explained("fn stamp() { 1 }\nfn f() { stmap() }\n") == "t:2:10: error[unknown-name]: Unknown name stmap\n    help: did you mean `stamp`?\n"
+    assert explained("fn f(count: Int) { coutn }\n").contains("did you mean `count`?")
+    assert explained("fn f(p: { name: String }) { p.nmae }\n").contains("did you mean `name`?")
+    assert explained("effect E = | Get -> Int | Put(n: Int) -> ()\nfn f() { E.Gte }\n").contains("did you mean `Get`?")
+    // Nothing is close, or everything is.
+    assert explained("fn stamp() { 1 }\nfn f() { zebra() }\n") == "t:2:10: error[unknown-name]: Unknown name zebra\n"
+    assert explained("fn ab() { 1 }\nfn f() { x }\n") == "t:2:10: error[unknown-name]: Unknown name x\n"
+}
+
+test "Rust's words and place are kept for the comparison" {
+    let source = core.Source.new("t", "${EFFECTS}fn f() requires {} { Log.Write(\"a\") }\nfn g() { fn requires {} { Clock.Now } }\neffect Show<T> = | show(x: T) -> String\nimpl Show<Int> requires {} { show(x) => \"{Log.Write}\" }\n")?
+    let parsed = try syntax.parse(source)
+    if parsed is .Ok(program) {
+        let lines = [as_rust(d).render(source) for d in check(program).diagnostics]
+        assert lines[0] == "t:3:1: error[requirements]: f requires Log outside its declared requirements"
+        assert lines[1] == "t:4:10: error[requirements]: closure requires Clock outside its declared requirements"
+    }
+}

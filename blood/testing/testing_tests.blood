@@ -54,7 +54,7 @@ fn write(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "every case runs by itself, whatever ended the one before" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test } {
         write(SUITES)?
         assert report("app/a.telos", run_suites("app/a.telos", SUITES, "")?).trim() == REPORT.trim()
         let chosen = run_suites("app/a.telos", SUITES, "> passes")?
@@ -63,14 +63,15 @@ test "every case runs by itself, whatever ended the one before" {
     }
 }
 
-fn why(text: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn why(text: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     write(text)?
     match (try run_suites("app/a.telos", text, "")) { .Ok(_) => "ran", .Err(e) => e.text.clone() }
 }
 
 test "a file that does not run says why" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test } {
         assert why("pub fn tests() -> Int { \"a\" }\n")? == "app/a.telos:1:23: error[type-mismatch]: tests returns: expected Int, found String\napp/a.telos: rejected\n"
+        assert why("effect Clock = | Now -> Int\nfn stamp() -> Int requires {} { Clock.Now }\npub fn tests() { stamp() }\n")? == "app/a.telos:2:33: error[requirements]: stamp needs Clock, which its signature doesn't list\n    2:33  Clock.Now  asks for it\n    help: write `requires { Clock }`, or handle Clock inside stamp\napp/a.telos: rejected\n"
         assert why("pub fn tests() { 3 }\n")?.contains("must be `pub fn tests() -> List<Suite>`")
         assert why("pub fn tests(n: Int) { n }\n")?.contains("must be `pub fn tests() -> List<Suite>`")
         assert why("import std/test.{Suite}\npub fn tests() -> List<Suite> { List.filled(1 / 0, { name: \"\", tests: [] }) }\n")?.starts_with("app/a.telos: `tests` ended in a defect\napp/a.telos:2:")

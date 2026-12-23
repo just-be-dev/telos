@@ -1,0 +1,171 @@
+/// Errors that say what to write instead: the names an unknown one can stand for, and the `requires` clause a
+/// body needs.
+namespace check
+
+/// The values a bare name can mean here: locals, declarations, constructors and the prelude. Declarations of
+/// other modules are among them; whether this one imports them is the linker's to know.
+fn Checker.values_here(c: Checker) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in c.scope.bindings { out.push(b.name.clone()) }
+    for n in c.order { out.push(n.clone()) }
+    for k in c.ctors { out.push(k.name.clone()) }
+    for n in ["Ok", "Err", "Some", "None", "actor", "boundary", "bracket", "seconds"] { out.push(n.clone()) }
+    out
+}
+
+fn op_names(sig: EffectSig) -> Vec<str> { [o.name.clone() for o in sig.ops] }
+
+// --- requires clauses -------------------------------------------------------------
+
+/// A written `requires` clause and the declaration it bounds.
+struct Clause {
+    owner: core.Span
+    reqs: ast.Requires
+}
+
+/// `q` with `more` after the effects it lists.
+fn write_requires(q: ast.Requires, more: Vec<str>) -> str {
+    let items: Vec<str> = []
+    if q.effects is .Some(effects) { for i in 0..effects.len() {
+        let name = written_type(ast.Type { kind: .Name { name: effects[i].clone(), args: if i < q.args.len() { q.args[i].clone() } else { [] } }, span: q.span })
+        let bound: Option<ast.Ident> = if i < q.bindings.len() { q.bindings[i].clone() } else { .None }
+        items.push(if bound is .Some(b) { "${b.name}: $name" } else { name })
+    } }
+    for m in more { items.push(m.clone()) }
+    for s in q.spreads { items.push("..${s.name}") }
+    if items.is_empty() { "requires {}" } else { "requires { ${std.text.join(items, ", ")} }" }
+}
+
+// --- requirement errors -------------------------------------------------------------
+
+/// A declared row that names have reached from outside its bound.
+struct Exceeded {
+    origin: Origin
+    /// What its clause has to list as well.
+    missing: Vec<str>
+    /// Whether that is all, so that the clause can be pasted.
+    complete: bool = true
+}
+
+fn asks_for(written: Vec<str>, effect: str) -> bool {
+    for w in written { if w == effect || w.starts_with("$effect<") { return true } }
+    false
+}
+
+/// How `v`'s effect is written in a clause: a generic effect with the arguments it is asked with. Empty when they
+/// cannot be written, because nothing in the body decides them.
+fn Checker.written_effect(c: Checker, v: Violation) -> Vec<str> {
+    if !c.generic_effect(v.effect) { return [v.effect.clone()] }
+    let found = [c.fmt_instance(i.name, i.args) for i in c.store.reqs.instances_asked(v.row, v.name)]
+    [f.clone() for f in found if !f.contains("'")]
+}
+
+/// Whether a clause of this owner bounds a body, rather than a type a value is passed as.
+fn bounds_body(owner: str) -> bool { owner != "callable type" && !owner.starts_with("Argument ") && !owner.starts_with("The transform ") && !owner.starts_with("row ") }
+
+/// The step of `path` as a place in the source. An operation and the call around it are one place.
+fn Checker.places(c: Checker, path: Vec<Step>, effect: str) -> Vec<core.Related> {
+    let out: Vec<core.Related> = []
+    for s in path {
+        let span = c.members.restore(c.site_extents.lookup(s.at) ?? s.at)
+        if s.kind == StepKind.Request && !out.is_empty() {
+            let above = out[out.len() - 1].span
+            if above.start == span.start && span.end <= above.end {
+                out[out.len() - 1].message = "asks for it"
+                break
+            }
+        }
+        out.push(core.Related { span, message: match s.kind { .Call => "needs $effect", .Request => "asks for it", .Clause => "lists it" } })
+    }
+    out
+}
+
+const UNLISTED: str = ", which its signature doesn't list"
+const UNNAMED: str = "This implementation of "
+
+/// How an error names the owner of a clause, when a reader wrote that name: a closure and a canonical implementation
+/// have none, and copies made for the members of a type have one of the checker's.
+fn spoken_owner(owner: str) -> Option<str> {
+    if owner == "closure" { return .Some("This closure") }
+    let parts = owner.split("#")
+    if parts.len() == 1 { return .Some(owner.clone()) }
+    if parts.len() == 2 && parts[0].starts_with("impl impl ") { .Some("$UNNAMED${parts[0][10..parts[0].len()]}") } else { .None }
+}
+
+/// `d` as Rust's checker words and places it (differences/messages.md).
+pub fn as_rust(d: core.Diagnostic) -> core.Diagnostic {
+    let out = d.clone()
+    out.span = d.owner()
+    if d.code == REQUIREMENTS && d.message.ends_with(UNLISTED) {
+        let said: str = d.message[0..d.message.len() - UNLISTED.len()].clone()
+        let at = said.find(" needs ") ?? 0
+        let who: str = said[0..at].clone()
+        // The name of an implementation without one has the offset of its `impl` keyword.
+        let start = (out.span ?? core.Span.empty(0)).start
+        let owner = if who == "This closure" { "closure" } else if who.starts_with(UNNAMED) { "impl impl ${who[UNNAMED.len()..who.len()]}#$start" } else { who }
+        out.message = "$owner requires ${said[at + 7..said.len()]} outside its declared requirements"
+    }
+    out
+}
+
+/// Report the bounds exceeded so far (§5: a declared row bounds the inferred one).
+fn Checker.report_violations(mut c: Checker) {
+    let found = c.store.reqs.take_violations()
+    let exceeded: Vec<Exceeded> = []
+    for v in found {
+        if v.name.starts_with(CELL) { continue }
+        let at = exceeded.len()
+        for i in 0..exceeded.len() { if exceeded[i].origin == v.origin { at = i } }
+        if at == exceeded.len() { exceeded.push(Exceeded { origin: v.origin.clone(), missing: [] }) }
+        let written = c.written_effect(v)
+        if written.is_empty() { exceeded[at].complete = false }
+        for e in written { if !exceeded[at].missing.contains(e) { exceeded[at].missing.push(e.clone()) } }
+    }
+    for v in found {
+        // A captured cell: report where the closure captures it (§5.2).
+        if c.cell_sites.lookup(v.name) is .Some(site) { if site.captured is .Some(at) {
+            let owner = v.origin.owner.clone()
+            let shown = if owner == "callable type" || owner == "closure" { "the $owner" } else if owner.starts_with("This ") { "this ${owner[5..owner.len()]}" } else if owner.starts_with("The ") { "the ${owner[4..owner.len()]}" } else { owner }
+            c.error(REQUIREMENTS, "This closure captures `${site.name}`, a `mut` declared outside it, so it cannot satisfy the declared requirements of $shown (§5.2)", at)
+            continue
+        } }
+        for e in exceeded { if e.origin == v.origin { c.report_violation(v, e) } }
+    }
+}
+
+fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
+    let owner = v.origin.owner.clone()
+    let declared = v.origin.span
+    // The body can ask for the effect itself and through a fork: one finding.
+    if !c.seen.insert("requires ${declared.start} ${declared.end} ${v.effect} $owner") { return }
+    let d = core.Diagnostic { phase: .Check, severity: .Error, code: REQUIREMENTS, message: "", span: .Some(declared) }
+    d.related = c.places(c.store.reqs.path(v.row, v.name), v.effect)
+    d.message = if owner.starts_with("Argument ") { "$owner requires ${v.effect}, outside the requirements its parameter's callable type declares" } else { "$owner requires ${v.effect} outside its declared requirements" }
+    if bounds_body(owner) {
+        if !d.related.is_empty() {
+            let first = d.related[0].span
+            if declared.start <= first.start && first.end <= declared.end {
+                d.subject = .Some(declared)
+                d.span = .Some(first)
+            }
+        }
+        let .Some(who) = spoken_owner(owner) else {
+            c.diags.push(move d)
+            return
+        }
+        for k in c.clauses { if k.owner == declared && d.help.is_empty() {
+            d.message = "$who needs ${v.effect}$UNLISTED"
+            // An implementation that requires its own effect of the type it was asked for would not end.
+            if who.starts_with(UNNAMED) && asks_for(all.missing, who[UNNAMED.len()..who.len()]) { continue }
+            if !all.complete {
+                d.help.push(core.Help { message: "list ${v.effect} in the signature with the type it is used at, or handle it inside ${if who == owner { owner } else { "it" }}" })
+                continue
+            }
+            let clause = write_requires(k.reqs, all.missing)
+            d.help.push(core.Help { message: "write `$clause`, or handle ${v.effect} inside ${if who == owner { owner } else { "it" }}", edit: .Some(core.Edit { span: k.reqs.span, text: clause }) })
+        } }
+    }
+    // A copy of a body for one member of a type: the clause is the template's.
+    for o in c.diags { if o.message == d.message && o.span == d.span && !o.help.is_empty() { d.help = o.help.clone() } }
+    c.diags.push(move d)
+}

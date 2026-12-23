@@ -1,0 +1,177 @@
+/// How an effect came into a row: the calls from a body down to the request that asks for it.
+///
+/// Nothing is kept for this while rows grow but the position of each call and request. The path is
+/// found afterwards, against the edges, and only for an error.
+namespace check
+
+/// One call or request on the way, at the position it was recorded with.
+@derive(Eq)
+pub struct Step {
+    pub at: core.Span
+    pub kind: StepKind
+}
+
+@derive(Copy, Eq)
+pub enum StepKind {
+    /// Runs something that needs the effect.
+    Call
+    /// The request itself.
+    Request
+    /// A `requires` clause, where no body is known to make the request.
+    Clause
+}
+
+/// A row reached with `name`, and the step that led to it.
+struct Visit {
+    row: u64
+    name: str
+    step: Option<u64>
+}
+
+/// A call into `row`, from the row the visit before it is of.
+struct Reached {
+    row: u64
+    name: str
+    at: Option<core.Span>
+}
+
+struct Taken {
+    at: core.Span
+    before: Option<u64>
+}
+
+/// An edge into a row, and the call that made it.
+struct Incoming {
+    source: u64
+    except: Vec<str>
+    fork: bool
+    at: Option<core.Span>
+}
+
+/// The edges and the trail, by row.
+struct Ways {
+    into: Vec<Vec<Incoming>>
+    asked: Vec<Vec<Asked>>
+    resolved: Vec<Vec<Resolved>>
+    /// The row each is an instance of.
+    of: Vec<Option<u64>>
+}
+
+fn Reqs.ways(r: Reqs) -> Ways {
+    let n = r.slots.len()
+    let places: Vec<Vec<Option<core.Span>>> = []
+    for s in r.slots { places.push([.None for _ in 0..s.out.len()]) }
+    for p in r.trail.placed { places[p.source][p.index] = .Some(p.at) }
+    let w = Ways { into: [[] for _ in 0..n], asked: [[] for _ in 0..n], resolved: [[] for _ in 0..n], of: [.None for _ in 0..n] }
+    // An instance is made after what it is an instance of.
+    for c in r.trail.copies {
+        w.of[c.row] = .Some(c.of)
+        for k in 0..c.edges { if places[c.row][k].is_none() { places[c.row][k] = places[c.of][k] } }
+    }
+    for q in 0..n { for k in 0..r.slots[q].out.len() {
+        let e = r.slots[q].out[k].clone()
+        w.into[e.to].push(Incoming { source: q, except: e.except.clone(), fork: e.fork, at: places[q][k] })
+    } }
+    for a in r.trail.asked { w.asked[a.row].push(a.clone()) }
+    for c in r.trail.resolved { w.resolved[c.row].push(c.clone()) }
+    w
+}
+
+/// The rows `name` came to `v.row` from, those without a position first and then in source order.
+fn Reqs.sources(r: Reqs, w: Ways, v: Visit) -> Vec<Reached> {
+    let out: Vec<Reached> = []
+    if w.of[v.row] is .Some(q) { if names_has(r.slots[q].names, v.name) { out.push(Reached { row: q, name: v.name.clone(), at: .None }) } }
+    for e in w.into[v.row] {
+        if names_has(e.except, v.name) || e.fork && !v.name.starts_with(FORKED) { continue }
+        if names_has(r.slots[e.source].names, v.name) { out.push(Reached { row: e.source, name: v.name.clone(), at: e.at }) }
+        // A fork token stands for the child's own effect.
+        if e.fork {
+            let effect = effect_of(v.name)
+            if effect != v.name && names_has(r.slots[e.source].names, effect) { out.push(Reached { row: e.source, name: move effect, at: e.at }) }
+        }
+    }
+    for c in w.resolved[v.row] { if names_has(c.names, v.name) && names_has(r.slots[c.callee].names, v.name) { out.push(Reached { row: c.callee, name: v.name.clone(), at: .Some(c.at) }) } }
+    out.sort_by { a, b => position(a.at).cmp(position(b.at)) }
+    out
+}
+
+fn position(at: Option<core.Span>) -> u64 { if at is .Some(s) { s.start.to_u64() + 1 } else { 0 } }
+
+fn steps_to(taken: Vec<Taken>, last: Option<u64>) -> Vec<Step> {
+    let out: Vec<Step> = []
+    let at = last
+    while at is .Some(i) {
+        out.push(Step { at: taken[i].at, kind: .Call })
+        at = taken[i].before
+    }
+    out.reverse()
+    out
+}
+
+/// The shortest way from `row` to a request of `name`, without the rows' own positions; of two as short, the one
+/// whose first call is written first. When no body asks for it, the way to a clause that lists it; empty when
+/// nothing recorded explains the name.
+pub fn Reqs.path(r: Reqs, row: u64, name: str) -> Vec<Step> {
+    let ways = r.ways()
+    let seen: Set<(u64, str)> = Set.new()
+    let taken: Vec<Taken> = []
+    // Visits as many steps from `row` as each other; those one step further.
+    let level: Vec<Visit> = [Visit { row, name: name.clone(), step: .None }]
+    let declared: Option<Vec<Step>> = .None
+    while !level.is_empty() {
+        let next: Vec<Visit> = []
+        let asked: Option<Step> = .None
+        let before: Option<u64> = .None
+        let i: u64 = 0
+        while i < level.len() {
+            let v = level[i].clone()
+            i += 1
+            if !seen.insert((v.row, v.name.clone())) { continue }
+            let sources = r.sources(ways, v)
+            for a in ways.asked[v.row] {
+                // A resolved call is explained by its callee.
+                let called = false
+                for s in sources { if s.at == Option.Some(a.at) { called = true } }
+                if asked.is_none() && a.name == v.name && !called {
+                    asked = .Some(Step { at: a.at, kind: .Request })
+                    before = v.step
+                }
+            }
+            for s in sources {
+                if s.at is .Some(at) {
+                    taken.push(Taken { at, before: v.step })
+                    next.push(Visit { row: s.row, name: s.name.clone(), step: .Some(taken.len() - 1) })
+                } else { level.push(Visit { row: s.row, name: s.name.clone(), step: v.step }) }
+            }
+            if declared.is_none() && v.row != row { if r.slots[v.row].bound is .Some(b) { if names_has(b.names, effect_of(v.name)) {
+                let steps = steps_to(taken, v.step)
+                steps.push(Step { at: b.clause ?? b.origin.span, kind: .Clause })
+                declared = .Some(move steps)
+            } } }
+        }
+        if asked is .Some(last) {
+            let steps = steps_to(taken, before)
+            steps.push(last)
+            return steps
+        }
+        level = move next
+    }
+    declared ?? []
+}
+
+/// The instances of the generic effect `name` that the body bounded by `row` asks for, in source order.
+pub fn Reqs.instances_asked(r: Reqs, row: u64, name: str) -> Vec<Inst> {
+    let ways = r.ways()
+    let seen: Set<u64> = Set.new()
+    let work: Vec<u64> = [row]
+    let found: Vec<Asked> = []
+    while (try work.pop()).ok() is .Some(q) {
+        if !seen.insert(q) { continue }
+        for a in ways.asked[q] { if a.name == name && a.inst.is_some() { found.push(a.clone()) } }
+        for e in ways.into[q] { if e.at.is_none() && !names_has(e.except, name) { work.push(e.source) } }
+    }
+    found.sort_by { a, b => a.at.cmp(b.at) }
+    let out: Vec<Inst> = []
+    for a in found { if a.inst is .Some(i) { if !out.contains(i) { out.push(i.clone()) } } }
+    out
+}

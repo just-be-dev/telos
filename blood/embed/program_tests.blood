@@ -404,7 +404,7 @@ test "a requirement another instance cannot answer is passed on" {
         effect Log = | Say(value: Int) -> Unit
         fn g() -> String requires Log { f(1) given strd }
         fn main() { "x" }
-        """, "g requires Display outside its declared requirements")
+        """, "g needs Display, which its signature doesn't list")
     // Inferred, the requirement joins main's row instead of being answered by `strd`.
     assert run("""
         $INSTANCES
@@ -613,7 +613,7 @@ test "stored functions preserve key checks and scoped lifetimes" {
         $READERS
         fn make() { fn -> Int { Read<Int>.Get } }
         fn main() requires {} { make()() given text() }
-        """, "main requires Read")
+        """, "main needs Read")
     rejected("""
         $READERS
         fn main() {
@@ -992,7 +992,7 @@ test "effect arguments check missing and ambiguous evidence" {
     rejected("""
         $POLYMORPHIC
         fn main() requires {} { execute(Effect<Workspace>.Read("x")) }
-        """, "requires Workspace outside its declared requirements")
+        """, "needs Workspace, which its signature doesn't list")
     rejected("""
         $POLYMORPHIC
         impl plain() for Model<Workspace> { Generate => Request(Effect<Workspace>.Read("x")) }
@@ -1078,7 +1078,7 @@ test "packing preserves the selected interface and scope" {
         $src
         impl narrow() for Reader { Read(path) => path }
         fn main() requires {} { observe(requests()[0]) given narrow() }
-        """, "requires Workspace")
+        """, "needs Workspace")
 }
 
 test "packing keeps generic keys and works through type parameters" {
@@ -1584,7 +1584,7 @@ test "conditional answers cover even unperformed cases" {
         $OPEN_REQUEST
         fn main() requires {} { execute(Effect<Store>.count) given db() }
         """
-    rejected(text.replace("impl Codec<Unit> { encode(u) => \"unit\" }", ""), "requires Codec")
+    rejected(text.replace("impl Codec<Unit> { encode(u) => \"unit\" }", ""), "needs Codec")
     rejected(text.replace("-> String { match", "-> String requires F { match"), "for each member")
     rejected(text.replace("Codec.encode(Effect.perform(request))", "Effect.perform(request) + 1"), "Answer")
 }
@@ -1792,7 +1792,7 @@ test "inferred callback rows are instantiated at each call" {
         }
         """
     assert run(text) == "(\"1\", \"hi\", \"override\", (\"3\", \"s\"), 4, [\"5\"])"
-    rejected(text.replace("apply(render,1)", "apply(render,true)"), "requires Show")
+    rejected(text.replace("apply(render,1)", "apply(render,true)"), "needs Show")
 }
 
 test "independent folds keep their own keys and argument positions" {
@@ -1841,7 +1841,7 @@ test "packed callbacks keep dispatch and per answer keys" {
         }
         """
     assert run(text) == "(\"custom\", \"unit\")"
-    rejected(text.replace(" given db()", ""), "requires Store")
+    rejected(text.replace(" given db()", ""), "needs Store")
 }
 
 test "structural prerequisites follow the same inferred callback rows" {
@@ -1863,7 +1863,7 @@ test "nested member keys depend on both families" {
         fn main() requires {} { (cross(L(3),R(true)),cross(More("x"),R(false))) }
         """
     assert run(text) == "(\"i\", \"s\")"
-    rejected(text.replace("impl Combine<String,Bool> { combine(x,y) => \"s\" }", ""), "requires Combine")
+    rejected(text.replace("impl Combine<String,Bool> { combine(x,y) => \"s\" }", ""), "needs Combine")
 }
 
 test "fixing different axes to the same family keeps both templates" {
@@ -1972,7 +1972,7 @@ test "qualified execution requires authority but construction is pure" {
         effect Fetch<T> = | get(id: Int) -> T
         fn main() requires {} { Fetch<String>.get(1) }
         """
-    rejected(source, "requires Fetch")
+    rejected(source, "needs Fetch")
     let pure = source.replace("Fetch<String>.get", "Effect<Fetch<String>>.get")
     assert rejection(pure) == ""
 }
@@ -2004,7 +2004,7 @@ test "mismatched callback evidence cannot discharge a callable key" {
             let saved = Wrap(fn(n: Int) { n + Read<Int>.get })
             Apply.apply(saved, 3) given words()
         }
-        """, "requires Read")
+        """, "needs Read")
 }
 
 test "a forwarded row must be determined by the canonical key" {

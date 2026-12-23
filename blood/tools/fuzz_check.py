@@ -18,6 +18,9 @@ import argparse, collections, os, random, re, subprocess, sys
 
 from mutate import completion_edit, corpus, mutate
 
+# Both sides print a requirement error at its declaration (differences/messages.md).
+os.environ["TELOS_AS_RUST"] = "1"
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 p = argparse.ArgumentParser()
 p.add_argument("--seed", type=int, default=1)

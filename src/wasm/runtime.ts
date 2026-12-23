@@ -348,6 +348,27 @@ export interface Diagnostic {
    * the loader gave it. `span`, `line`, `col` and `range` are within that module.
    */
   readonly origin?: string;
+  /** What led to it, in order: the calls down to a request, say. Only the module built from `blood/` has it. */
+  readonly related?: ReadonlyArray<RelatedPlace>;
+  /** What to write instead. Only the module built from `blood/` has it. */
+  readonly help?: DiagnosticHelp;
+}
+
+/** Where something is, as in `Diagnostic`. */
+export type DiagnosticPlace = Pick<Diagnostic, "span" | "line" | "col" | "range" | "origin">;
+
+/** A place that explains a diagnostic. */
+export interface RelatedPlace extends DiagnosticPlace {
+  /** Goes on from `text`: "needs Clock". */
+  readonly message: string;
+  /** The source there, cut to one short line. */
+  readonly text?: string;
+}
+
+export interface DiagnosticHelp {
+  readonly message: string;
+  /** The change it describes, when one edit makes it: `text` replaces the source at the place. */
+  readonly edit?: DiagnosticPlace & { readonly text: string };
 }
 
 type Response<A> =

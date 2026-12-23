@@ -220,8 +220,9 @@ fn local(m: core.SourceMap, span: core.Span) -> Option<Place> {
     .Some(Place { file: at.file, span: core.Span.new(at.offset, if end < at.offset { at.offset } else { end }) })
 }
 
-fn Located.locate(l: Located, d: core.Diagnostic) -> Option<Place> {
-    let .Some(span) = d.span else { return .None }
+fn Located.locate(l: Located, d: core.Diagnostic) -> Option<Place> { if d.span is .Some(span) { l.locate_span(span) } else { .None } }
+
+fn Located.locate_span(l: Located, span: core.Span) -> Option<Place> {
     match l {
         .One(_) => .Some(Place { file: 0, span })
         .Linked(x) => local(x.sources, span)
@@ -262,9 +263,46 @@ fn push_text(mut out: str, key: str, text: str) {
     rt.push_json(mut out, text)
 }
 
-/// Append `d` as JSON. With `l`, `line` and `col` are 1-based (columns in UTF-16 units), `range` is
-/// in the UTF-16 offsets an editor uses, and `rendered` is the diagnostic as a line of text. In a
-/// module graph all of these are within the module's own source, which `origin` names.
+/// Append where `place` is: `line` and `col` are 1-based (columns in UTF-16 units), `range` is in the UTF-16
+/// offsets an editor uses. In a module graph these are within the module's own source, which `origin` names.
+fn Located.write_place(l: Located, place: Place, mut out: str) {
+    let source = l.source(place.file)
+    if !(l is .One(_)) { push_text(mut out, "origin", source.name) }
+    let start = source.position(place.span.start)
+    let end = source.position(place.span.end)
+    out.push(",\"span\":{\"start\":${place.span.start},\"end\":${place.span.end}},\"line\":${start.line},\"col\":${start.utf16_column},\"range\":{\"from\":${start.utf16_offset},\"to\":${end.utf16_offset}}")
+}
+
+/// Append the places that led to `d`, each with the source text there, and its likeliest help.
+fn Located.write_explanation(l: Located, d: core.Diagnostic, mut out: str) {
+    let shown = if l is .Linked(x) { x.for_reader(d) } else { d.clone() }
+    if !shown.related.is_empty() {
+        out.push(",\"related\":[")
+        for i in 0..shown.related.len() {
+            out.push(if i > 0 { ",{\"message\":" } else { "{\"message\":" })
+            rt.push_json(mut out, shown.related[i].message)
+            if l.locate_span(shown.related[i].span) is .Some(place) {
+                push_text(mut out, "text", l.source(place.file).excerpt(place.span))
+                l.write_place(place, mut out)
+            }
+            out.push("}")
+        }
+        out.push("]")
+    }
+    if !shown.help.is_empty() {
+        out.push(",\"help\":{\"message\":")
+        rt.push_json(mut out, shown.help[0].message)
+        if shown.help[0].edit is .Some(e) { if l.locate_span(e.span) is .Some(place) {
+            out.push(",\"edit\":{\"text\":")
+            rt.push_json(mut out, e.text)
+            l.write_place(place, mut out)
+            out.push("}")
+        } }
+        out.push("}")
+    }
+}
+
+/// Append `d` as JSON: with `l`, where it is, what explains it, and `rendered`, the diagnostic as a line of text.
 pub fn write_diagnostic(mut out: str, d: core.Diagnostic, l: Option<view Located>) {
     out.push("{\"phase\":\"${d.phase.as_str()}\",\"severity\":\"${d.severity.as_str()}\"")
     push_text(mut out, "code", d.code)
@@ -273,13 +311,8 @@ pub fn write_diagnostic(mut out: str, d: core.Diagnostic, l: Option<view Located
         out.push("}")
         return
     }
-    if x.locate(d) is .Some(place) {
-        let source = x.source(place.file)
-        if !(x is .One(_)) { push_text(mut out, "origin", source.name) }
-        let start = source.position(place.span.start)
-        let end = source.position(place.span.end)
-        out.push(",\"span\":{\"start\":${place.span.start},\"end\":${place.span.end}},\"line\":${start.line},\"col\":${start.utf16_column},\"range\":{\"from\":${start.utf16_offset},\"to\":${end.utf16_offset}}")
-    }
+    if x.locate(d) is .Some(place) { x.write_place(place, mut out) }
+    x.write_explanation(d, mut out)
     push_text(mut out, "rendered", x.render(d))
     out.push("}")
 }

@@ -109,7 +109,7 @@ fn targets_text() -> str {
 }
 
 /// Load `file` through the checker gate as `inspect` does; its warnings go to standard error.
-fn load(file: str) -> telos.front.Checked needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+fn load(file: str) -> telos.front.Checked needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Stop } {
     match move telos.front.load(file) {
         .Refused(lines) => {
             let tail = "${telos.front.display_name(file)}: rejected\n"
@@ -176,7 +176,7 @@ fn bindable(checked: telos.front.Checked, c: bindgen.Contract, target: bindgen.T
 }
 
 /// The bindings, and the plan for writing them.
-fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let .Some(target) = bindgen.target_named(r.target) else {
         fail Stop { text: "telos: unknown target `${r.target}` (available: ${bindgen.target_names()})\n", status: telos.front.USAGE }
     }
@@ -203,7 +203,7 @@ fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio } fails
     }
 }
 
-fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Stop } {
     let p = planned(r)?
     if r.check {
         if p.is_current() { return "" }

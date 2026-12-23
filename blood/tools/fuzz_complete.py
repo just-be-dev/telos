@@ -14,6 +14,9 @@ import argparse, collections, os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parity_compile import REF, ROOT, run, without_prelude
 
+# Both sides print a requirement error at its declaration (differences/messages.md).
+os.environ["TELOS_AS_RUST"] = "1"
+
 PAYLOADS = {"Int": ["0", "7", "n", "n + 1", "size(\"a\")", "id(n)"], "String": ['"s"', '"a${n}"', "id(\"t\")"], "Bool": ["true", "n == 1", "flag"],
             "(Int, Bool)": ["(n, flag)", "(1, true)"], "List<Int>": ["[n]", "[1, 2]"], "Unit": ["()", "note(n)", "n", "id(n)", "(n, 1)", "opt_of(n, flag)"], "{ a: Int }": ["{ a: n }"]}
 HELPERS = """error Zero

@@ -10,6 +10,9 @@ so) or `wrong`; wrong files are grouped by how they differ.
 import argparse, collections, glob, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
+# Both sides print a requirement error at its declaration (differences/messages.md).
+os.environ["TELOS_AS_RUST"] = "1"
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 

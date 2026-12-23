@@ -164,6 +164,14 @@ pub struct Diagnostic {
     pub code: str
     pub source: str
     pub message: str
+    /// The calls that led to it. LSP has no place for help, so that is a line of `message`.
+    @std.Json(rename: "relatedInformation", omit_empty: true) pub related: Vec<Related> = []
+}
+
+@derive(Eq, std.Json)
+pub struct Related {
+    pub location: Location
+    pub message: str
 }
 
 @derive(Eq, std.Json)

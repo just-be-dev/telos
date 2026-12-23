@@ -144,6 +144,7 @@ pub struct Snapshot {
     vars: Vec<VarSlot>
     rows: Vec<RowSlot>
     reqs: Reqs
+    trail: TrailMark
     equations: Vec<Equation>
 }
 
@@ -167,14 +168,15 @@ pub fn Store.new() -> Store {
 }
 
 pub fn Store.save(s: Store) -> Snapshot {
-    Snapshot { vars: s.vars.clone(), rows: s.rows.clone(), reqs: s.reqs.clone(), equations: s.equations.clone() }
+    let (reqs, trail) = s.reqs.save()
+    Snapshot { vars: s.vars.clone(), rows: s.rows.clone(), reqs, trail, equations: s.equations.clone() }
 }
 
 pub fn Store.restore(mut s: Store, move old: Snapshot) {
-    let Snapshot { vars, rows, reqs, equations } = move old
+    let Snapshot { vars, rows, reqs, trail, equations } = move old
     s.vars = move vars
     s.rows = move rows
-    s.reqs = move reqs
+    s.reqs.restore(move reqs, trail)
     s.equations = move equations
 }
 

@@ -20,6 +20,9 @@ instead; programs the port refuses as unported are counted apart.
 import argparse, collections, glob, os, random, re, resource, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
+# Both sides print a requirement error at its declaration (differences/messages.md).
+os.environ["TELOS_AS_RUST"] = "1"
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.join(ROOT, "blood")
 IMPORT = re.compile(r"^\s*(?:pub\s+)?import\s+([\w/]+)", re.M)

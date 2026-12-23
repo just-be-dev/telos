@@ -434,13 +434,13 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
 }
 
 fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
-    // Stable, by span; every diagnostic of the checker has one.
+    // Stable, by span; every diagnostic of the checker has one. The findings about one declaration stay together.
     let out = items.clone()
     out.sort_by { a, b => span_of(a).cmp(span_of(b)) }
     out
 }
 
-fn span_of(d: core.Diagnostic) -> core.Span { d.span ?? core.Span.new(0, 0) }
+fn span_of(d: core.Diagnostic) -> core.Span { d.owner() ?? core.Span.new(0, 0) }
 
 /// One run of the checker over a desugared program (`Checker::run`).
 fn run_checker(lifted: Lifted) -> CheckerRun {
