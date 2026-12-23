@@ -170,7 +170,8 @@ fn Checker.interface_arg(mut c: Checker, t: ast.Type) -> Ty {
     if t.kind is .Name { name, args } {
         if args.is_empty() {
             if named_ty(c.decl_params, name.name) is .Some(q) { return q.clone() }
-            if named_ty(c.type_params, name.name) is .Some(q) { return q.clone() }
+            // An implementation may declare one name twice (reported elsewhere): here the first counts.
+            for q in c.type_params { if q.name == name.name { return q.ty.clone() } }
         }
         if c.is_effect(name.name) && c.effect_params(name.name) == args.len() { return .Interface(name.name.clone(), c.resolve_args(name.name, args)) }
     }

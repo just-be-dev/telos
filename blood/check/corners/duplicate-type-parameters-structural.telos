@@ -1,0 +1,7 @@
+effect Show<T> = | show(value: T) -> String
+type Event = | Foo(Int) | Bar(String)
+impl<k, T, T, R> Show<{ [k](T), ..R }> requires { a: Show<T>, b: Show<R> } { show(value) => match value {
+    [k](p) => a.show(p)
+    ..other => b.show(other)
+} }
+fn main() { Show.show(Foo(1)) }

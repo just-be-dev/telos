@@ -1,0 +1,6 @@
+effect Pair<T, T> = | first(a: T) -> T
+type Req<T, T> = Effect<Pair<T, T>, T>
+fn perform_(r: Effect<Pair<Int, Int>, Int>) requires Pair<Int, Int> { Effect.perform(r) }
+fn label<F>(r: Effect<F>) -> String { match r { [k] => k } }
+fn main() { label(Effect<Pair<Int, String>>.first(1)) }
+fn known(r: Effect<Pair<Int, Int>>) { match r { [k](a) as q => (k, a, q) } }

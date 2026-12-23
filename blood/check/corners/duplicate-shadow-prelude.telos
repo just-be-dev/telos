@@ -1,0 +1,9 @@
+effect Iterate<S -> T, St> = | Start(source: S) -> St | Next(source: S, state: St) -> (T, St)?
+effect Wait = | Sleep(n: Int) -> Unit
+type Option<T> = | Some(T) | None
+type List<T> = | Cons(T) | Nil
+error None
+error Ok(n: Int)
+fn main() { for x in [1, 2] { x }
+    (Some(1), Cons(1), Wait.Sleep(1), Effect<Wait>.Sleep(2)) }
+fn f() -> Result<Int, None | Ok> { None }

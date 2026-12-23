@@ -1,0 +1,10 @@
+effect Db = | Get -> Int | Put(n: Int) -> Unit
+effect Other = | Get -> String | Put(n: Int) -> Unit
+fn use(r: Db) -> Int { r.Get }
+fn later(r, s) {
+    let x = (r.Get, fn { s.Put })
+    use(s)
+    use(r)
+    x
+}
+fn next() { later }

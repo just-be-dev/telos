@@ -1,0 +1,8 @@
+effect Show<T> = | show(value: T) -> String
+effect Iter<S -> A> = | first(source: S) -> A
+impl Show<Int> { show(value) => "int" }
+impl<T> Show<List<T>> requires { Show<T>, Show<T> } { show(value) => Show.show(value[0]) }
+impl<T> Show<Option<T>> requires { a: Show<T>, b: Show<List<T>> } { show(value) => a.show(value ?? 1) }
+impl<S, A> Show<(S, A)> requires { Iter<S, A>, Show<A> } { show(value) => Show.show(Iter.first(value)) }
+impl<A> Iter<List<A>, A> { first(source) => source[0] }
+fn main() requires {} { (Show.show([[1]]), Show.show(([1], 2)), Show.show(([1], "s"))) }

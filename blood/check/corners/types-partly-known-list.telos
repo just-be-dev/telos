@@ -1,0 +1,8 @@
+effect Db = | Get -> Int
+effect Other = | Get -> String
+fn use(r: Db) -> Int { r.Get }
+fn later(r) {
+    let x = [r.Get]
+    use(r)
+    (x, Some(r.Get), Ok(r.Get))
+}

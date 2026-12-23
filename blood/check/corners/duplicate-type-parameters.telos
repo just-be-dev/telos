@@ -1,0 +1,8 @@
+type Box<T, T> = | Box(T)
+type Alias<T, T> = (T, T)
+fn swap<A, A>(a: A, b: A) -> A requires Show<A> { Show.show(a)
+    b }
+effect Show<T> = | show(value: T) -> String
+impl<T> Show<T> { show(value) => "x" }
+fn main() { (Box(1), swap(1, 2)) }
+fn typed(x: Box<Int, String>, y: Alias<Int, String>) { (x, y) }

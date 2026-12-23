@@ -1,0 +1,10 @@
+type A = | X(Int) | Y
+type A<T> = | X(T) | Z
+type B = Int
+type B = String
+error E = | F
+error F(n: Int)
+error F(s: String)
+fn one(a: A) -> A { match a { X(n) => X(n)
+    Y => Y } }
+fn two(b: B, e: Result<Int, F>) -> Result<B, F> { b }
