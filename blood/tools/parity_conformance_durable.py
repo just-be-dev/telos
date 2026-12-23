@@ -350,4 +350,5 @@ def main():
     sys.exit(bool(bad or left or unmoved or shipped != len(everything)))
 
 
-main()
+if __name__ == "__main__":
+    main()

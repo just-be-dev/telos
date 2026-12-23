@@ -83,7 +83,8 @@ def index_of(root):
 
 def same_evidence(rust, blood, known):
     """Rust's evidence of a passed scenario, or Blood's if it says the same in Telos text."""
-    if rust == blood or evidence(rust) != evidence(blood):
+    # `evidence` reads the lines of `durable_dump`, whose backslashes are escaped.
+    if rust == blood or evidence(rust.replace("\\", "\\\\")) != evidence(blood.replace("\\", "\\\\")):
         return rust
     known.append("evidence of a scenario in Telos text (conformance-durable.md)")
     return blood
