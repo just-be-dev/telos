@@ -303,3 +303,9 @@ test "a value holding a function prints as Telos text" {
     let p = program("fn one() { 1 }\nfn main() { (fn(x: Int) { x }, [1.5], { f: one }) }\n")?
     assert p.call("main", [])?.display() == "(<closure>, [1.5], { f: <fn one> })"
 }
+
+test "an entry that takes evidence of a function's effects cannot be called, by the host's mistake" {
+    let p = program("fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }\nerror Zero\nfn check(n: Int) -> Result<Int, Zero> { n == 0 ? { Zero } ?? { n } }\nfn main() { (through(fn { 5 }), through(fn { check(1) })) }\n")?
+    let refused = try p.call("through", [HostValue.Unit])
+    assert refused is .Err(.Host(d)) && d.code == "host-call" && d.message == "through expects 2 argument(s), got 1"
+}

@@ -2,7 +2,7 @@ namespace telos.bind
 
 fn refusal(args: Vec<str>) -> str {
     let c = try parse(args)
-    if c is .Err(e) { e.message.clone() } else { "" }
+    if c is .Err(e) { e.text[7..e.text.find("\n") ?? 7].clone() } else { "" }
 }
 
 test "flags come anywhere and take their value after a space or `=`" {

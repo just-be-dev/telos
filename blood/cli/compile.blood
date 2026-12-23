@@ -1,114 +1,112 @@
-/// `telos.compile.main FILE [--standalone] [--out PATH]`: load a program through the checker and write its
-/// checked artifact (port of crates/telos-cli/src/compile.rs and telos's `Compiled`), or with
-/// `--standalone` one executable file that runs it (cli/bundle.blood).
+/// `telos compile [--standalone] [--out PATH] FILE`: load a program through the checker and write its checked
+/// artifact (port of crates/telos-cli/src/compile.rs and telos's `Compiled`), or with `--standalone` one
+/// executable file that runs it (cli/bundle.blood).
 namespace telos.compile
 
-/// Why a checked program is not run or written: what Rust's `refused` prints, and its status.
-pub struct Refusal {
-    pub text: str
-    pub status: u8
-}
-
-/// The checked program of `c` once the runtime `m` loads it (Rust: `Program::from_parsed`).
-/// Only a verified report (warnings allowed) is admitted.
-pub fn admit(mut m: rt.Machine, c: telos.front.Checked) -> ir.CheckedProgram fails { Refusal } {
+/// The checked program of `c` once the runtime `m` loads it (Rust: `Program::from_parsed`). Only a
+/// verified report (warnings allowed) is admitted.
+pub fn admit(mut m: rt.Machine, c: telos.front.Checked) -> ir.CheckedProgram fails { telos.front.Stop } {
     let name = c.name.clone()
     if c.report.status != check.Status.Verified {
-        fail Refusal { text: "${telos.front.render(c)}$name: ${c.report.status.as_str()}\n", status: if c.report.status == check.Status.Rejected { telos.front.REJECTED } else { telos.front.INCOMPLETE } }
+        fail telos.front.Stop { text: "${telos.front.render(c)}$name: ${c.report.status.as_str()}\n", status: telos.front.verdict(c.report.status) }
     }
     let program = check.compile(c.program, c.report)
     let loaded = try rt.load(mut m, program)
     if loaded is .Err(d) {
-        if d.message.starts_with("unported: ") { fail Refusal { text: "${d.message}\n", status: telos.front.UNPORTED } }
         let unsupported = d.code == "unsupported"
         let status = if unsupported { telos.front.UNSUPPORTED } else { telos.front.INTERNAL }
-        fail Refusal { text: "${c.linked.render(d)}\n$name: ${if unsupported { "unsupported" } else { "refused by the runtime" }}\n", status }
+        fail telos.front.Stop { text: "${c.linked.render(d)}\n$name: ${if unsupported { "unsupported" } else { "refused by the runtime" }}\n", status }
     }
     program
 }
 
-pub struct BadUsage { pub message: str }
-
 /// `admit` for whatever `load` made of a file.
-pub fn from_front(mut m: rt.Machine, front: telos.front.Front) -> ir.CheckedProgram fails { Refusal } {
+pub fn from_front(mut m: rt.Machine, front: telos.front.Front) -> ir.CheckedProgram fails { telos.front.Stop } {
     match front {
-        .Refused(lines) => fail Refusal { text: lines.clone(), status: telos.front.REJECTED }
+        .Refused { lines, verdict } => fail telos.front.Stop { text: "$lines$verdict", status: telos.front.REJECTED }
         .Checked(c) => admit(mut m, c)?
     }
 }
 
 struct Options {
-    file: Option<str>
-    out: Option<str>
+    file: str
+    out: str
     standalone: bool
 }
 
-fn options(args: Vec<str>) -> Options fails { BadUsage } {
-    let o = Options { file: .None, out: .None, standalone: false }
+/// Flags may come anywhere; `--` ends them.
+fn options(args: [str]) -> Options fails { telos.front.Stop } {
+    let file: Option<str> = .None
+    let out: Option<str> = .None
+    let standalone = false
     let flags = true
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
         i += 1
-        if flags && a == "--" { flags = false } else if flags && a == "--standalone" { o.standalone = true } else if flags && (a == "--out" || a == "-o") {
-            if i >= args.len() || args[i].is_empty() { fail BadUsage { message: "--out needs a PATH" } }
-            o.out = .Some(args[i].clone())
-            i += 1
-        } else if flags && a.starts_with("--out=") {
-            if a.len() == 6 { fail BadUsage { message: "--out needs a PATH" } }
-            o.out = .Some(a[6..a.len()].clone())
-        } else if flags && a.starts_with("-") && a != "-" { fail BadUsage { message: "unknown flag `$a` for compile" } } else if o.file.is_some() { fail BadUsage { message: "compile takes one FILE" } } else { o.file = .Some(a) }
+        if flags && a == "--" { flags = false } else if flags && a == "--standalone" { standalone = true } else if flags && (a == "--out" || a == "-o" || a.starts_with("--out=")) {
+            let path: str = ""
+            if a.starts_with("--out=") { path = a[6..a.len()].clone() } else if i < args.len() {
+                path = args[i].clone()
+                i += 1
+            }
+            if path.is_empty() { fail telos.front.usage("--out needs a PATH") }
+            out = .Some(path)
+        } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for compile") } else if file.is_some() { fail telos.front.usage("compile takes one FILE") } else { file = .Some(a) }
     }
-    o
+    let .Some(file) = file else { fail telos.front.usage("compile needs a FILE") }
+    if file == telos.load.STDIN && out.is_none() { fail telos.front.usage("compile reads standard input only with --out") }
+    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { beside(file, if standalone { "" } else { ".telosc" }) }, standalone }
 }
 
 /// FILE with `extension` in place of its own (Rust: `Path::with_extension`).
 fn beside(file: str, extension: str) -> str {
     let start: u64 = 0
     for i in 0..file.len() { if file.byte(i) == '/' { start = i + 1 } }
+    // No file, so nothing to write next to it.
+    if start == file.len() || file[start..file.len()] == ".." { return file.clone() }
     let dot = file.len()
     for i in start + 1..file.len() { if file.byte(i) == '.' { dot = i } }
     "${file[0..dot]}$extension"
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
-    let parsed = try options(std.os.args())
-    if parsed is .Err(e) { return telos.front.usage(e.message) }
-    let .Ok(o) = parsed else { return telos.front.USAGE }
-    let .Some(file) = o.file else { return telos.front.usage("compile needs a FILE") }
-    if file == "-" && o.out.is_none() { return telos.front.usage("compile reads standard input only with --out") }
-    let out = if o.out is .Some(p) { p.clone() } else { beside(file, if o.standalone { "" } else { ".telosc" }) }
-    if out == file { return telos.front.usage("compile would overwrite FILE; name another --out") }
-    let front = telos.front.load(file)
+/// Whether both paths lead to one file, whatever links or spelling they take.
+fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if a == b { return true }
+    let same = try {
+        let one = std.sys.Fs.resolve(a)?
+        let two = std.sys.Fs.resolve(b)?
+        one == two || std.sys.Fs.stat(one)?.file_id() is .Some(i) && std.sys.Fs.stat(two)?.file_id() is .Some(j) && i == j
+    }
+    same is .Ok(yes) && yes
+}
+
+/// Write `path` in place, as a shell's redirection does: std's `Fs.write` renames a new file over it,
+/// which would replace a device such as /dev/null.
+fn write(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    let wrote = try std.sys.Fs.write_all(fd, bytes)
+    std.sys.Fs.close(move fd)?
+    if wrote is .Err(e) { fail e.clone() }
+}
+
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } fails { telos.front.Stop } {
+    let o = options(args)?
+    // `-` is standard output here and standard input there.
+    if o.out != telos.load.STDIN && o.file != telos.load.STDIN && same_file(o.file, o.out) { fail telos.front.usage("compile would overwrite FILE; name another --out") }
+    let front = telos.front.load(o.file)
     let m = rt.Machine.new()
-    let made = try from_front(mut m, front)
-    if made is .Err(r) {
-        telos.front.eprint(r.text)
-        return r.status
+    let program = from_front(mut m, front)?
+    if o.standalone && front is .Checked(c) && telos.bundle.refusal(c) is .Some(r) { fail r }
+    let bytes = ir.encode(program) catch {
+        e => fail telos.front.Stop { text: "${o.file}: error[internal]: ${e.message()}\n${o.file}: refused by the runtime\n", status: telos.front.INTERNAL }
     }
-    if o.standalone && front is .Checked(c) && telos.bundle.refusal(c) is .Some(r) {
-        telos.front.eprint(r.text)
-        return r.status
-    }
-    let .Ok(program) = made else { return telos.front.INTERNAL }
-    let encoded = try ir.encode(program)
-    if encoded is .Err(e) {
-        telos.front.eprint("${file}: error[internal]: ${e.message()}\n${file}: refused by the runtime\n")
-        return telos.front.INTERNAL
-    }
-    let .Ok(bytes) = encoded else { return telos.front.INTERNAL }
-    if o.standalone {
-        bytes = telos.bundle.executable(bytes, out) catch { r => {
-            telos.front.eprint(r.text)
-            return r.status
-        } }
-    }
-    if front is .Checked(c) { telos.front.eprint(telos.front.render(c)) }
-    if out == "-" { std.sys.Stdio.write_out(bytes)? } else {
-        let wrote = if o.standalone { try telos.bundle.write(out, bytes) } else { try std.sys.Fs.write(out, bytes) }
+    if o.standalone { bytes = telos.bundle.executable(bytes, o.out)? }
+    if front is .Checked(c) { telos.front.err(telos.front.render(c))? }
+    if o.out == telos.load.STDIN { telos.front.out(bytes)? } else {
+        let wrote = if o.standalone { try telos.bundle.write(o.out, bytes) } else { try write(o.out, bytes) }
         if wrote is .Err(e) {
-            telos.front.eprint("$out: error[write]: ${telos.front.reason(e.kind)}\n")
-            return telos.front.IO
+            fail telos.front.Stop { text: "${o.out}: error[write]: ${telos.load.io_reason(e)}\n", status: telos.front.IO }
         }
     }
     telos.front.OK

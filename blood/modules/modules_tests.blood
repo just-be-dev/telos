@@ -200,3 +200,9 @@ test "a member that a module lacks suggests a close one" {
         .Ok(_) => { assert false }
     }
 }
+
+// Rust takes every `@` between two words for the sign of a linked name (differences/cli.md).
+test "only the names of the program's modules are respelled" {
+    let ids: Vec<str> = ["main", "a/util", "std/json"]
+    for t in [("f@a/util", "util.f"), ("f@main and g", "f and g"), ("impl Codec#1#structJson@std/json_12", "impl Codec#1#json_12.structJson"), ("got \"joe@example.com\"", "got \"joe@example.com\""), ("x@a/utile @a/util x@", "x@a/utile @a/util x@")] { assert source_names(t.0, "main", ids) == t.1 }
+}

@@ -14,7 +14,7 @@ a directory of the case's name, laid out as the harness does.
 to three token edits in one of the files. FILE may be a directory: a module tree whose main.telos is
 the entry.
 
---check compares the two checkers (`out/check --types` and `telos check --types`) on the same programs
+--check compares the two checkers (`telos check --types`) on the same programs
 instead; programs the port refuses as unported are counted apart.
 """
 import argparse, collections, glob, os, random, re, resource, shutil, subprocess, sys, tempfile
@@ -172,7 +172,7 @@ def main():
             files.append(os.path.join(where, entries[k]))
     sides = [(run, a.reference), (run, a.binary)]
     if a.check:
-        sides = [(check, [os.path.join(ROOT, "target/release/telos"), "check"]), (check, [os.path.join(HERE, "out/check")])]
+        sides = [(check, [os.path.join(ROOT, "target/release/telos"), "check"]), (check, [os.path.join(HERE, "out/telos"), "check"])]
     with ThreadPoolExecutor(2) as pool:
         want, got = pool.map(lambda side: side[0](side[1], files), sides)
     count, codes, wrong = collections.Counter(), collections.Counter(), []

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks `telos compile --standalone` on whole files.
 
-    blood build telos.standalone.main -o out/telos-standalone && blood build telos.compile.main -o out/compile
+    blood build telos.standalone.main -o out/telos-standalone && blood build telos.main -o out/telos
     python3 -I tools/check_standalone.py [--rust ../target/release/telos]
 
 - examples/cli/calc.telos and an echo program run from one file, copied alone into an empty root with
@@ -70,13 +70,13 @@ def main():
     p.add_argument("--seed", type=int, default=1)
     o = p.parse_args()
     rng = random.Random(o.seed)
-    compile_, runtime = os.path.join(HERE, "out", "compile"), os.path.join(HERE, "out", "telos-standalone")
+    telos, runtime = os.path.join(HERE, "out", "telos"), os.path.join(HERE, "out", "telos-standalone")
     with tempfile.TemporaryDirectory() as folder:
         calc, echo, source = (os.path.join(folder, n) for n in ("calc", "echo", "echo.telos"))
         with open(source, "w") as f:
             f.write(ECHO)
-        expect("compile calc", run([compile_, "--standalone", "-o", calc, CALC]), (0, b"", b""))
-        expect("compile echo beside its source", run([compile_, "--standalone", source]), (0, b"", b""))
+        expect("compile calc", run([telos, "compile", "--standalone", "-o", calc, CALC]), (0, b"", b""))
+        expect("compile echo beside its source", run([telos, "compile", "--standalone", source]), (0, b"", b""))
 
         expect("calc", run([calc, "sum", "1", "2", "3"]), (0, b"6\n", b""))
         expect("calc by name", run(["calc", "pow", "2", "64"], env={"PATH": folder}), (0, b"18446744073709551616\n", b""))

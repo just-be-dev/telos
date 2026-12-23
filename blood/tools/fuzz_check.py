@@ -10,7 +10,7 @@ of the program or of a fixed list, delete, duplicate or swap), so most results s
 and many are ill typed. Rust and Blood must print the same text; programs the port refuses
 as unported and programs with syntax errors are counted apart.
 
-With --artifacts the two compilers are compared instead (out/compile, out/dump_report and
+With --artifacts the two compilers are compared instead (out/telos, out/dump_report and
 tools/reference/check-ref; see parity_compile.py): the artifact's bytes, standard error and
 the exit status of `telos compile`, and every field of the signatures and interfaces.
 """
@@ -44,8 +44,8 @@ def artifacts(f):
     """How the two compilers compare on one program."""
     from parity_compile import REF, run, without_prelude
     out = os.path.join(ROOT, "blood/out")
-    got = run([out + "/compile", "--out", "-", f])
-    if got[2] == 3: return "unported"
+    got = run([out + "/telos", "compile", "--out", "-", f])
+    if got[2] == 69 and "]: unported: " in got[1]: return "unported"
     if ": error[syntax]: " in got[1]: return "syntax error (not compared)"
     want = run([os.path.join(ROOT, "target/release/telos"), "compile", "--out", "-", f])
     if want != got: return "different"
@@ -71,13 +71,12 @@ for i in range(a.count):
             os.rename(f, bad[-1])
         continue
     try:
-        b = subprocess.run([os.path.join(ROOT, "blood/out/check"), "--types", f], capture_output=True, text=True, timeout=20)
+        b = subprocess.run([os.path.join(ROOT, "blood/out/telos"), "check", "--types", f], capture_output=True, text=True, timeout=20)
         r = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../target/release/telos"), "check", "--types", f], capture_output=True, text=True, timeout=20)
     except subprocess.TimeoutExpired as e:
         stats["timeout " + os.path.basename(e.cmd[0])] += 1
         os.rename(f, os.path.join(a.keep, f"timeout-{a.seed}-{i}.telos"))
         continue
-    if b.returncode == 3: stats["unported"] += 1; continue
     routed = True
     if a.elaboration and "[syntax]" not in r.stdout:
         here = os.path.dirname(os.path.abspath(__file__))

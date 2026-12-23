@@ -23,7 +23,7 @@ import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 const ROOT = join(import.meta.dirname, "..");
-const COMPILE = join(ROOT, "blood/out/compile");
+const TELOS = join(ROOT, "blood/out/telos");
 const BENCH = join(ROOT, "blood/out/telos-bench");
 /** One benchmark at a time on this machine, in any checkout; bench-lua.ts takes it too. */
 const LOCK = join(tmpdir(), "telos-bench.lock");
@@ -196,7 +196,7 @@ function measure(w: Workload, artifacts: string): Measured {
   try {
     const artifact = join(artifacts, `${w.name}.telosc`);
     const t = process.hrtime.bigint();
-    output(COMPILE, [w.file, "--out", artifact]);
+    output(TELOS, ["compile", w.file, "--out", artifact]);
     const compiled = Number(process.hrtime.bigint() - t);
     const ms = (s: number): string => String(Math.round(s * 1000));
     const { time_s, warmup_s, min_runs, max_runs } = settings;
@@ -337,7 +337,7 @@ const line = (cells: ReadonlyArray<string>): string =>
 
 // --- main ---------------------------------------------------------------------------
 
-for (const binary of [COMPILE, BENCH]) {
+for (const binary of [TELOS, BENCH]) {
   if (!existsSync(binary)) stop(`${binary} is missing: run \`mise run bench:vm\``);
 }
 const all = readdirSync(values.dir)

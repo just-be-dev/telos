@@ -78,7 +78,7 @@ Every file with a `#[test]` in the Rust workspace, and where its assertions live
 | telos-embed/src/value.rs, program.rs, execution.rs | `embed/embed_tests.blood`, `embed/values_tests.blood` |
 | telos-cli/src/format.rs | `fmt/fmt_tests.blood`; recorded |
 | telos-cli/src/bind.rs | `bind/command_tests.blood`, `bind/output_tests.blood` |
-| telos-cli/src/args.rs, grants.rs, cli.rs, compile.rs, input.rs, tests/cli.rs | elsewhere: `cli/command_tests.blood` and `cli/literal_tests.blood`, which come with the one `telos` command (#97). What `check`, `inspect`, `compile`, `fmt` and `bind` print for the fixtures is recorded |
+| telos-cli/src/args.rs, grants.rs, cli.rs, compile.rs, input.rs, tests/cli.rs | elsewhere: `cli/command_tests.blood` and `cli/literal_tests.blood`. What `check`, `inspect`, `compile`, `fmt` and `bind` print for the fixtures is recorded |
 
 ## Other pieces
 

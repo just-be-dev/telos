@@ -79,6 +79,17 @@ fn is_library_reversed(f: ast.FnDecl) -> bool {
 /// The effects a host may grant, sorted.
 pub fn Program.effects(p: Program) -> Vec<str> { p.grantable.clone() }
 
+/// The names of the program's types, and of its errors, sorted. What an imported module declares is `name@module`; what
+/// the checker adds (`Json#row1`, a type's members without the first) is left out.
+pub fn Program.types(p: Program) -> Vec<str> { sorted(p.types.decls) }
+pub fn Program.errors(p: Program) -> Vec<str> { sorted(p.types.errors) }
+
+fn sorted(names: Map<str, u64>) -> Vec<str> {
+    let out: Vec<str> = [k.clone() for k in names.keys() if !k.contains("#")]
+    out.sort()
+    out
+}
+
 /// The functions a host may call, in declaration order.
 pub fn Program.entries(p: Program) -> Vec<str> { [f.name.clone() for f in p.functions] }
 
@@ -160,7 +171,12 @@ fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limit
     m.args.clear()
     for w in words { m.args.push(w) }
     let started = try { rt.start(mut m, name)?; true } catch { rt.Trap {} => false }
-    if !started { fail defect_of(m) }
+    if !started {
+        // An entry that also takes the evidence of a function's effects is one a host cannot call.
+        let e = defect_of(m)
+        if e is .Failed(d) && d.code == "arity-mismatch" { fail host(d.message) }
+        fail e
+    }
     Execution {
         machine: move m, types: p.types.clone(), id: std.sync.next_unique_id(), granted: capabilities.clone(), pending: []
         issued: 0, fresh: [], recording: false, withdrawn: [], retired: [], cancelled: .None, causes: [], ended: false

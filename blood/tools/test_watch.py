@@ -2,7 +2,7 @@
 """`telos check --watch` on real files: what it prints after each save. When a change counts is tested in
 watch/files_tests.blood.
 
-    blood build telos.check.main -o out/check && python3 -I tools/test_watch.py [--bin out/check]
+    blood build telos.main -o out/telos && python3 -I tools/test_watch.py [--bin out/telos]
 """
 import argparse
 import os
@@ -63,13 +63,13 @@ STEPS = [
 
 def main():
     args = argparse.ArgumentParser()
-    args.add_argument("--bin", default="out/check")
+    args.add_argument("--bin", default="out/telos")
     binary = os.path.abspath(args.parse_args().bin)
     with tempfile.TemporaryDirectory() as folder:
         os.chdir(folder)
         write("util/a.telos", GOOD % 1)
         write("main.telos", "import util/a.{f}\nfn main() -> Int { f() }\n")
-        p = subprocess.Popen([binary, "--watch", "main.telos"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        p = subprocess.Popen([binary, "check", "--watch", "main.telos"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         os.set_blocking(p.stdout.fileno(), False)
         ready = selectors.DefaultSelector()
         ready.register(p.stdout, selectors.EVENT_READ)

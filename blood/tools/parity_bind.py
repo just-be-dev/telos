@@ -3,7 +3,7 @@
 
     cargo build --release --locked -p telos-cli
     (cd tools/reference/bind-ref && cargo build --release --locked)
-    blood build telos.bind.main -o out/bind && blood build telos.bind.lines.main -o out/bind-lines
+    blood build telos.main -o out/telos && blood build telos.bind.lines.main -o out/bind-lines
     python3 -I tools/parity_bind.py                       # everything below
     python3 -I tools/parity_bind.py programs [FILE...]    # each target on each .telos file, then --entry, --option, --check
     python3 -I tools/parity_bind.py directory             # what is in the way: edits, links, broken manifests, no permission
@@ -23,11 +23,13 @@ os.environ["TELOS_AS_RUST"] = "1"
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(HERE)
 RUST = [os.path.join(ROOT, "target/release/telos"), "bind"]
-BLOOD = [os.path.join(HERE, "out/bind")]
+BLOOD = [os.path.join(HERE, "out/telos"), "bind"]
 REF = os.path.join(HERE, "tools/reference/bind-ref/target/release/bind-ref")
 LINES = os.path.join(HERE, "out/bind-lines")
 TARGETS = ("outline", "typescript", "effect-ts")
 CHECKERS = os.path.join(ROOT, "examples/checkers/checkers.telos")
+sys.path.insert(0, os.path.join(HERE, "tools"))
+from parity_compile import exceptions
 INVENTORY = os.path.join(ROOT, "crates/telos-cli/tests/fixtures/inventory/main.telos")
 
 
@@ -96,7 +98,9 @@ class Pair:
 
 def programs(files):
     if not files:
-        files = sorted(f for f in glob.glob(ROOT + "/**/*.telos", recursive=True) if "/node_modules/" not in f and "/target/" not in f)
+        # On some of the programs of differences/checker.md Rust ends only when its memory does.
+        without = exceptions(os.path.join(HERE, "differences/checker.md"))
+        files = sorted(f for f in glob.glob(ROOT + "/**/*.telos", recursive=True) if "/node_modules/" not in f and "/target/" not in f and f not in without)
     files = [os.path.abspath(f) for f in files]
 
     def one(f):

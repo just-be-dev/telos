@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Differential test of the integer types (§2.3.9) on generated programs.
 
-    blood build telos.check.main -o out/check      # and telos.compile.main, telos.run.main
+    blood build telos.main -o out/telos           # and telos.run.main -o out/telos-run
     python3 tools/fuzz_integers.py [--seed N] [--count N] [--jobs N] [--keep DIR] [--wrong P]
     python3 tools/fuzz_integers.py --rewrite [--seed N] FILE...
     python3 tools/fuzz_integers.py --limits
@@ -511,7 +511,7 @@ def limits(keep):
     text, calls = limit_calls()
     f = os.path.join(keep, "limits.telos")
     with open(f, "w") as o: o.write(text)
-    a, b = run([RUST, "compile", "--out", "-", f]), run([OUT + "/compile", "--out", "-", f])
+    a, b = run([RUST, "compile", "--out", "-", f]), run([OUT + "/telos", "compile", "--out", "-", f])
     if a != b or a[2]: sys.exit(f"{f}: not compiled alike\n{a[1].decode()[:500]}")
     with open(f + "c", "wb") as o: o.write(a[0])
     (x, p), (y, q) = events(REF, f + "c", calls), events(OUT + "/telos-run", f + "c", calls)
@@ -531,9 +531,9 @@ def one(job):
     f = os.path.join(keep, f"p-{seed}-{i}.telos")
     with open(f, "w", encoding="utf-8", newline="") as o: o.write(text)
     stats, bad = collections.Counter(), []
-    a, b = run([RUST, "check", "--types", f]), run([OUT + "/check", "--types", f])
+    a, b = run([RUST, "check", "--types", f]), run([OUT + "/telos", "check", "--types", f])
     if (a[0], a[2]) != (b[0], b[2]): bad.append("check")
-    a, b = run([RUST, "compile", "--out", "-", f]), run([OUT + "/compile", "--out", "-", f])
+    a, b = run([RUST, "compile", "--out", "-", f]), run([OUT + "/telos", "compile", "--out", "-", f])
     if a != b: bad.append("compile")
     if b"error[syntax]" in a[1]: stats["programs with a syntax error"] += 1
     elif a[2]: stats["programs refused"] += 1

@@ -1,0 +1,88 @@
+/// The usage text: `telos help` prints it whole, a usage error its first lines.
+namespace telos.front
+
+pub const USAGE_TEXT: str = """
+usage: telos check [--types] [--allow-incomplete] [--watch] FILE...
+       telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+       telos compile [--standalone] [--out PATH] FILE
+       telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
+       telos fmt [--check | --write] FILE...
+       telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
+                  [--force | --check] FILE
+       telos bind --list-targets
+       telos test [-k TEXT] [--update] [PATH...]
+       telos repl [-e EXPR | --type EXPR]...
+       telos help | --version
+
+FILE is a Telos script, or - for standard input.
+
+check  Statically check each FILE without running it. Prints every diagnostic as
+       FILE:LINE:COL: SEVERITY[CODE]: MESSAGE, then FILE: verified | incomplete |
+       rejected. --types also prints each declaration's type. --watch stays and
+       checks a FILE again when it, or a module it imports, is saved.
+run    Load FILE through the checker (only a verified program runs) and call its
+       entry (default main) with the ARGs. Prints the result to stdout and
+       diagnostics to stderr. Each ARG is one Telos literal: 42, -7,
+       123456789012345678901234567890, true, "text", (), (1, "a"), -5..3,
+       Some(1), None, Ok(1), Err(NotFound("x")).
+       --grant EFFECT lets operations of EFFECT reach the host: each request is
+       printed to stdout as `? Effect.Op(ARG, ...)` and answered by one line of
+       standard input, a Telos literal like an ARG (a refused answer is reported
+       and asked again). End of input cancels the run. An effect of an imported
+       module is named with its module path: --grant io.Ask, --grant
+       counters/local.Tick (or local.Tick when no other module's path ends in
+       local); a plain name only names an effect of FILE itself.
+       FILE may also be an artifact written by compile: it runs without the
+       parser or the checker, the same way.
+compile
+       Load FILE through the checker, as run does, and write its checked
+       artifact (docs/artifacts.md) to PATH (default: FILE with the extension
+       .telosc; - for stdout). The artifact is versioned and runs, without the
+       compiler, in a runtime of the same artifact format version (telos run,
+       embed.Program.load, the Wasm module's loadArtifact).
+       --standalone writes one executable file instead, that runs FILE's main with
+       its command line; PATH is then by default FILE without its extension. main
+       takes a List<String>, returns the Output of std/cli and requires no effect.
+inspect
+       Load FILE through the checker, as run does, and print its host contract as
+       JSON (format telos.host-contract version 1, docs/host-contract.md): the
+       entries (every function of FILE, or each --entry NAME) with their
+       parameter and result types and required effects, and the effects, types
+       and errors they reach, by module. Nothing runs.
+       With --host NAME=EFFECT,... for each host and the effects it provides, print
+       where each entry can run instead, and what the other hosts lack.
+fmt    Format syntax using the bundled formatter written in Telos. Print one
+       FILE to stdout by default (including -); --check reports unformatted files
+       and exits 1, --write formats files in place. Imports need not resolve.
+       Formatting never evaluates the input program.
+bind   Load FILE as inspect does and write host bindings for its entries (every
+       function of FILE a host can call, or each --entry NAME) into DIR, with
+       the generator of TARGET (docs/telos-bind.md). DIR keeps a manifest,
+       telos-bind.json, of the files bind wrote: bind updates and removes only
+       those, and refuses to replace other files or edited ones unless --force.
+       --check writes nothing and exits 1 when DIR is not what bind would write.
+       --option passes a setting to the target; --list-targets lists targets.
+test   Find the test files in each PATH (default: the working directory) and run
+       their suites (std/test). -k runs the cases with TEXT in `SUITE > CASE`.
+       --update rewrites a file's `// expect-error` comments to the errors it gives,
+       and saves the snapshots it compares with.
+repl   Evaluate expressions and keep definitions, in the terminal. -e evaluates
+       EXPR and --type shows its type, in the order given, and then it ends.
+
+exit status:
+   0  verified (check) or a value returned (run)
+   1  a FILE was rejected or could not be read (or is a damaged artifact, or one
+      of another format version); bind --check: stale bindings; fmt --check: needs
+      formatting; inspect --host: an entry fits no host; test: a case failed
+   2  some part could not be checked (check without --allow-incomplete, run)
+   3  run, repl: the entry returned Err(...)
+   4  run, repl: a defect ended the run
+   5  run: standard input ended while a request was pending; the run was cancelled
+  64  bad usage, no such entry, arguments that do not fit, or an operation of
+      an effect that was not granted; bind: an unknown target or option
+  69  not supported by this implementation yet; bind: a target not in this
+      build, or an entry or type the target cannot bind
+  70  internal error: the runtime refused a checked program
+  73  bind: files in the way in DIR (nothing was written)
+  74  output could not be written (compile: the artifact)
+"""

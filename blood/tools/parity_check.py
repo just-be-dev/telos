@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compare `telos.check.main` with `telos check --types`, file by file.
+"""Compare the port's `telos check --types` with `telos check --types`, file by file.
 
-    blood build telos.check.main -o out/check
-    python3 tools/parity_check.py [--binary out/check] [--rust PATH] [--show N] [--except differences/checker.md] [FILE...]
+    blood build telos.main -o out/telos
+    python3 tools/parity_check.py [--binary out/telos] [--rust PATH] [--show N] [--except differences/checker.md] [FILE...]
 
 A file is `identical` (same standard output and exit status), `unported` (the port says
 so) or `wrong`; wrong files are grouped by how they differ.
@@ -60,7 +60,7 @@ def differs(want, got):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--binary", default=os.path.join(ROOT, "blood/out/check"))
+    p.add_argument("--binary", default=os.path.join(ROOT, "blood/out/telos"))
     p.add_argument("--rust", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../target/release/telos"))
     p.add_argument("--show", type=int, default=0, help="print the first N wrong files")
     p.add_argument("--except", dest="exceptions", metavar="FILE", help="leave out the programs FILE lists (differences/checker.md)")
@@ -81,7 +81,7 @@ def main():
     verdicts = collections.Counter()
     slow = [0.0, 0.0]
     shown = 0
-    both = lambda f: (run(a.rust, f, ("check", "--types")), run(a.binary, f, ("--types",)))
+    both = lambda f: (run(a.rust, f, ("check", "--types")), run(a.binary, f, ("check", "--types")))
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(both, files))
     for f, ((want, wcode, wt), (got, gcode, gt)) in zip(files, results):

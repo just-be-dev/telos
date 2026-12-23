@@ -1,0 +1,411 @@
+/// Host values as text (port of crates/telos-cli/src/args.rs): each command-line ARG, and each line that answers
+/// a request, is one Telos literal, read with the Telos lexer and converted to an `embed.HostValue` exactly (an
+/// `Int` is unbounded, a `Float` bit-exact). Nothing is evaluated: the literal is data, and `embed` decides
+/// whether it fits.
+///
+///     value  = ["-"] INT [ ".." ["-"] INT ] | ["-"] FLOAT | "true" | "false" | STRING | "(" ")"
+///            | "(" value ")" | "(" value ("," value)+ [","] ")"
+///            | "[" [ value ("," value)* [","] ] "]"
+///            | "{" [ field ("," field)* [","] ] "}"
+///            | [ module "." ] [ UPPER "." ] UPPER [ "(" [ value ("," value)* [","] ] ")" ]
+///     field  = IDENT ":" value
+///     module = IDENT ("/" IDENT)*
+///
+/// A FLOAT is read as the nearest binary64 value and must be finite; `-5..3` is a `Range` (§2.3.7). A string with
+/// an interpolation (`"{x}"`) is not a literal; `\{` is a brace. `Ok`, `Err` and `Some` take one value and `None`
+/// none. Any other constructor is an `error` or a tagged union's constructor of the program, qualified by its
+/// union when the short name is ambiguous (`DoorState.Open`). A type or error of an imported module is found by
+/// its own name if that is unambiguous, and otherwise by its module too, as grants name effects.
+///
+/// `shown` writes a value back in this grammar, so what `run` prints reads back as the same value.
+namespace telos.exec
+
+/// How deeply an argument may nest, so a hostile argument cannot overflow the stack.
+const MAX_DEPTH: u64 = 64
+
+const EXPECTED: str = "expected a Telos literal: an Int, a Float, true, false, a \"string\", (), a tuple, a [list], a { record } or a constructor such as Some(1)"
+
+/// The value `text` stands for in `program`. `what` names it in the one-line message of an error.
+fn literal(program: embed.Program, what: str, text: str) -> embed.HostValue fails { BadName } {
+    try {
+        let source = core.Source.new(what.clone(), text.clone())?
+        let p = Parser { tokens: syntax.tokenize(source)?, source: move source, pos: 0 }
+        let v = value(mut p, program, 0, false)?
+        if p.kind() != syntax.TokenKind.Eof { fail BadName { message: "unexpected `${p.text()}` after the value" } }
+        v
+    } catch {
+        core.SourceTooLarge { len } => fail BadName { message: "$what: source is $len bytes; the limit is ${std.u32.MAX} bytes" }
+        core.Diagnostic { message, .. } => fail BadName { message: "$what `$text`: $message" }
+        BadName { message } => fail BadName { message: "$what `$text`: $message" }
+    }
+}
+
+struct Parser {
+    tokens: syntax.Tokens
+    source: core.Source
+    pos: u64
+}
+
+fn bad(message: str) -> BadName { BadName { message: message.clone() } }
+
+/// `pos` never passes the `Eof` that ends every list.
+fn Parser.kind(p: Parser) -> syntax.TokenKind { p.tokens.list[p.pos].kind }
+
+fn Parser.kind_at(p: Parser, i: u64) -> syntax.TokenKind { if i < p.tokens.list.len() { p.tokens.list[i].kind } else { .Eof } }
+
+fn Parser.text(p: Parser) -> str { p.text_at(p.pos) }
+
+fn Parser.text_at(p: Parser, i: u64) -> str { p.source.slice(p.tokens.list[i].span) ?? "" }
+
+fn Parser.eat(mut p: Parser, s: syntax.Symbol) -> bool {
+    let found = p.kind() == syntax.TokenKind.Symbol(s)
+    if found { p.pos += 1 }
+    found
+}
+
+/// The integer or float literal here, negated if `negative`.
+fn Parser.int(p: Parser, negative: bool) -> ast.IntLiteral {
+    let n = p.tokens.ints[p.tokens.list[p.pos].value.to_u64()]
+    if negative { n.negated() } else { n.clone() }
+}
+
+fn Parser.float(p: Parser, negative: bool) -> embed.HostValue fails { BadName } {
+    let x = std.num.parse_f64(p.text()) ?? std.f64.INFINITY
+    if !x.is_finite() { fail bad("the Float ${p.text()} is out of range") }
+    .Float(if negative { -x } else { x })
+}
+
+/// `error`: the value stands in an `Err`, which carries an error.
+fn value(mut p: Parser, program: embed.Program, depth: u64, error: bool) -> embed.HostValue fails { BadName } {
+    if depth > MAX_DEPTH { fail bad("nested more than $MAX_DEPTH levels deep") }
+    let negative = p.eat(.Minus)
+    let kind = p.kind()
+    if kind == syntax.TokenKind.Int {
+        let first = p.int(negative)
+        p.pos += 1
+        return maybe_range(mut p, first)?
+    }
+    if kind == syntax.TokenKind.Float {
+        let x = p.float(negative)?
+        p.pos += 1
+        return x
+    }
+    if negative { fail bad("expected a number after `-`") }
+    match kind {
+        .Str => {
+            p.pos += 1
+            .String(p.tokens.texts[p.tokens.list[p.pos - 1].value.to_u64()].clone())
+        }
+        .Interp => fail bad("a string with an interpolation is not a literal; write \\{ for a brace")
+        .Keyword(k) => {
+            if k != syntax.Keyword.True && k != syntax.Keyword.False { fail not_a_literal(p) }
+            p.pos += 1
+            .Bool(k == syntax.Keyword.True)
+        }
+        .Symbol(.LParen) => {
+            p.pos += 1
+            let list = items(mut p, program, depth, .RParen, false)?
+            if list.values.len() == 1 && list.comma { fail bad("a tuple needs at least two items") }
+            if list.values.is_empty() { return .Unit }
+            if list.values.len() > 1 { return .Tuple(std.mem.take(mut list.values)) }
+            list.values.pop() ?? embed.HostValue.Unit
+        }
+        .Symbol(.LBracket) => {
+            p.pos += 1
+            let list = items(mut p, program, depth, .RBracket, false)?
+            .List(std.mem.take(mut list.values))
+        }
+        .Symbol(.LBrace) => {
+            p.pos += 1
+            .Record(record(mut p, program, depth)?)
+        }
+        .Upper => constructor(mut p, program, depth, error, "")?
+        .Ident => {
+            // The path of a module, when a constructor follows it.
+            let i = p.pos
+            let module = p.text()
+            while p.kind_at(i + 1) == syntax.TokenKind.Symbol(.Slash) && p.kind_at(i + 2) == syntax.TokenKind.Ident {
+                i += 2
+                module.push("/${p.text_at(i)}")
+            }
+            if p.kind_at(i + 1) != syntax.TokenKind.Symbol(.Dot) || p.kind_at(i + 2) != syntax.TokenKind.Upper || !is_module(program, module) { fail not_a_literal(p) }
+            p.pos = i + 2
+            constructor(mut p, program, depth, error, module)?
+        }
+        .Eof => fail bad(EXPECTED)
+        _ => fail bad("unexpected `${p.text()}`: $EXPECTED")
+    }
+}
+
+fn not_a_literal(p: Parser) -> BadName { bad("`${p.text()}` is not a literal; write a String in double quotes, e.g. '\"${p.text()}\"'") }
+
+/// Whether `module` names a module that declares a type or an error.
+fn is_module(program: embed.Program, module: str) -> bool {
+    for list in [program.types(), program.errors()] { for n in list { if parts(n) is .Some(p) && names_module(module, p.1) { return true } } }
+    false
+}
+
+/// `first`, or the range `first..last` when `..` follows (§2.3.7): both bounds are integer literals.
+fn maybe_range(mut p: Parser, first: ast.IntLiteral) -> embed.HostValue fails { BadName } {
+    if !p.eat(.DotDot) { return .Int(first.clone()) }
+    let negative = p.eat(.Minus)
+    if p.kind() != syntax.TokenKind.Int { fail bad("expected an Int literal after `..`") }
+    let last = p.int(negative)
+    p.pos += 1
+    .Range { first: first.clone(), last }
+}
+
+struct Items {
+    values: Vec<embed.HostValue>
+    /// Whether a comma ends the list.
+    comma: bool
+}
+
+/// Comma-separated values through `close`.
+fn items(mut p: Parser, program: embed.Program, depth: u64, close: syntax.Symbol, error: bool) -> Items fails { BadName } {
+    let values: Vec<embed.HostValue> = []
+    let comma = false
+    while !p.eat(close) {
+        values.push(value(mut p, program, depth + 1, error)?)
+        comma = separator(mut p, close)?
+    }
+    Items { values: move values, comma }
+}
+
+/// The comma before another item or `close`; its absence is an error unless `close` is next.
+fn separator(mut p: Parser, close: syntax.Symbol) -> bool fails { BadName } {
+    if p.eat(.Comma) { return true }
+    if p.kind() == syntax.TokenKind.Eof { fail bad("missing `${close.as_str()}`") }
+    if p.kind() != syntax.TokenKind.Symbol(close) { fail bad("expected `,` or `${close.as_str()}`, found `${p.text()}`") }
+    false
+}
+
+/// `name: value` entries through `}`, sorted by name.
+fn record(mut p: Parser, program: embed.Program, depth: u64) -> Vec<(str, embed.HostValue)> fails { BadName } {
+    let fields: Vec<(str, embed.HostValue)> = []
+    while !p.eat(.RBrace) {
+        if p.kind() == syntax.TokenKind.Eof { fail bad("missing `}`") }
+        if p.kind() != syntax.TokenKind.Ident { fail bad("expected a field name, found `${p.text()}`") }
+        let name = p.text()
+        p.pos += 1
+        if !p.eat(.Colon) { fail bad("expected `:` after field $name") }
+        let v = value(mut p, program, depth + 1, false)?
+        let at: u64 = 0
+        while at < fields.len() && fields[at].0 < name { at += 1 }
+        if at < fields.len() && fields[at].0 == name { fail bad("field $name is written twice") }
+        let _ = try fields.insert(at, (move name, move v))
+        let _ = separator(mut p, .RBrace)?
+    }
+    fields
+}
+
+/// A constructor's family, and its tag as the linked program names it.
+struct Constructor {
+    family: embed.Family
+    tag: str
+}
+
+fn constructor(mut p: Parser, program: embed.Program, depth: u64, error: bool, module: str) -> embed.HostValue fails { BadName } {
+    let union: str = ""
+    let name = p.text()
+    p.pos += 1
+    if p.eat(.Dot) {
+        if p.kind() != syntax.TokenKind.Upper { fail bad("expected a constructor after `$name.`") }
+        union = name
+        name = p.text()
+        p.pos += 1
+    }
+    let c = resolve(program, module, union, name, error)?
+    let fields: Vec<embed.HostValue> = []
+    if p.eat(.LParen) {
+        let list = items(mut p, program, depth, .RParen, c.family == embed.Family.Result && name == "Err")?
+        fields = std.mem.take(mut list.values)
+    }
+    // `embed` checks a declared constructor's field count and types.
+    if c.family == embed.Family.Result || c.family == embed.Family.Option {
+        if name == "None" { if !fields.is_empty() { fail bad("None takes no value") } } else if fields.len() != 1 { fail bad("$name takes one value, got ${fields.len()}") }
+    }
+    .Variant { family: c.family.clone(), tag: c.tag.clone(), fields: move fields }
+}
+
+/// Those of `declared` that `name` may mean: itself, or else what the imported modules call so.
+fn named(declared: Vec<str>, module: str, name: str) -> Vec<str> {
+    if !module.is_empty() { return imported(declared, module, name) }
+    if declared.contains(name) { [name.clone()] } else { [d.clone() for d in declared if written(d) == name && d != name] }
+}
+
+fn ambiguous(name: str, choices: Vec<str>) -> BadName { bad("$name is ambiguous: write ${std.text.join(choices, " or ")}") }
+
+/// The constructor `name` of `union` (empty: any) of `module` (empty: any).
+fn resolve(program: embed.Program, module: str, union: str, name: str, error: bool) -> Constructor fails { BadName } {
+    let prefix = if module.is_empty() { "" } else { "$module." }
+    if !union.is_empty() {
+        let found = named(program.types(), module, union)
+        if found.len() > 1 { fail ambiguous("$prefix$union", ["${spell(t)}.$name" for t in found]) }
+        if found.is_empty() && !module.is_empty() { fail bad("No union named $prefix$union") }
+        let owner = if found.is_empty() { union.clone() } else { found[0].clone() }
+        let family = program.constructor(.Some(owner), name) catch { e => fail bad(spelled(e.message(), program)) }
+        return Constructor { family, tag: name.clone() }
+    }
+    let errors = named(program.errors(), module, name)
+    if module.is_empty() {
+        // An `Err` carries an error, whatever a union calls so.
+        if !error || errors.is_empty() {
+            let found = try program.constructor(.None, name)
+            if found is .Ok(family) { return Constructor { family: family.clone(), tag: name.clone() } }
+            if found is .Err(e) { if errors.is_empty() || errors[0] == name { fail bad(spelled(e.message(), program)) } }
+        }
+        if errors.len() > 1 { fail ambiguous(name, [spell(x) for x in errors]) }
+        return Constructor { family: .Error, tag: errors[0].clone() }
+    }
+    let choices = [spell(x) for x in errors]
+    let unions = [t.clone() for t in program.types() if parts(t) is .Some(q) && names_module(module, q.1) && declares(program, t, name)]
+    for t in unions { choices.push("${spell(t)}.$name") }
+    if choices.len() > 1 { fail ambiguous("$prefix$name", choices) }
+    if errors.len() == 1 { return Constructor { family: .Error, tag: errors[0].clone() } }
+    if unions.len() == 1 { return Constructor { family: .Named(unions[0].clone()), tag: name.clone() } }
+    fail bad("No constructor or error named $prefix$name")
+}
+
+/// Whether the union `t` declares the constructor `name` itself, not by spreading another.
+fn declares(program: embed.Program, t: str, name: str) -> bool {
+    let found = try program.constructor(.Some(t.clone()), name)
+    found is .Ok(.Named(owner)) && owner == t
+}
+
+/// A message about constructors with the types of imported modules spelled as `resolve` reads them.
+fn spelled(message: str, program: embed.Program) -> str {
+    let out: str = message.clone()
+    for t in program.types() { if t.contains("@") {
+        out = out.replace(" $t.", " ${spell(t)}.")
+        if out.ends_with(" $t") { out = "${out[0..out.len() - t.len()]}${spell(t)}" }
+    } }
+    out
+}
+
+// --- writing ------------------------------------------------------------------------------------------------------
+
+/// What is still to print: `v`, or with a `mark` the text after its field `field`: the separator and the next field's
+/// name, or the end. `error`: `v` stands in an `Err`.
+struct Piece { v: view embed.HostValue, mark: bool, field: u64, error: bool }
+
+/// The text before part `i` of `v`, or after the last one.
+fn between(v: embed.HostValue, i: u64) -> str {
+    let comma = if i > 0 { ", " } else { "" }
+    match v {
+        .List(items) => if i < items.len() { comma } else { "]" }
+        .Tuple(items) | .Variant { fields: items, .. } => if i < items.len() { comma } else { ")" }
+        .Record(fields) => if i < fields.len() { "$comma${fields[i].0}: " } else { " }" }
+        _ => ""
+    }
+}
+
+/// `v0` as a literal that `literal` reads back: strings escaped, a `Float` with the shortest digits that round-trip
+/// and never an exponent, records with their field names, and a constructor as short as still names it. What a host
+/// cannot write back (functions) shows as the runtime renders it.
+fn shown(program: embed.Program, v0: embed.HostValue) -> str {
+    let out: str = ""
+    let work: Vec<Piece> = [Piece { v: v0, mark: false, field: 0, error: false }]
+    while (try work.pop()).ok() is .Some(p) {
+        let v = p.v
+        if p.mark {
+            out.push(between(v, p.field))
+            continue
+        }
+        let n: u64 = 0
+        let error = false
+        match v {
+            .Unit => out.push("()")
+            .Bool(b) => out.push(if b { "true" } else { "false" })
+            .Int(n) => out.push(n.show())
+            .Range { first, last } => out.push("${first.show()}..${last.show()}")
+            .Float(x) => out.push(float_literal(x))
+            .String(s) => string_literal(mut out, s)
+            .Opaque(text) => out.push(text)
+            .List(items) => {
+                out.push("[")
+                n = items.len()
+                if n == 0 { out.push("]") }
+            }
+            .Tuple(items) => {
+                out.push("(")
+                n = items.len()
+            }
+            .Record(fields) => {
+                n = fields.len()
+                out.push(if n == 0 { "{}" } else { "{ " })
+            }
+            .Variant { family, tag, fields } => {
+                out.push(constructor_name(program, family.clone(), tag.clone(), p.error))
+                n = fields.len()
+                if n > 0 { out.push("(") }
+                error = family == embed.Family.Result && tag == "Err"
+            }
+        }
+        if n == 0 { continue }
+        work.push(Piece { v: p.v, mark: true, field: n, error: false })
+        for i in 0..n {
+            let j = n - 1 - i
+            match v {
+                .List(items) | .Tuple(items) | .Variant { fields: items, .. } => work.push(Piece { v: items[j], mark: false, field: 0, error })
+                .Record(fields) => work.push(Piece { v: fields[j].1, mark: false, field: 0, error })
+                _ => {}
+            }
+            work.push(Piece { v: p.v, mark: true, field: j, error: false })
+        }
+    }
+    out
+}
+
+/// The shortest of `Open`, `DoorState.Open` and `ledger.DoorState.Open` that `resolve` takes for this constructor.
+fn constructor_name(program: embed.Program, family: embed.Family, tag: str, error: bool) -> str {
+    match family {
+        .Result | .Option => tag.clone()
+        .Error => if named(program.errors(), "", written(tag)).len() > 1 || !named(program.errors(), "", written(tag)).contains(tag) { spell(tag) } else { written(tag) }
+        .Named(union) => {
+            let short = try program.constructor(.None, tag)
+            if short is .Ok(f) && f == family { return tag.clone() }
+            let owners = named(program.types(), "", written(union))
+            "${if owners.len() == 1 && owners[0] == union { written(union) } else { spell(union) }}.$tag"
+        }
+    }
+}
+
+/// A finite `Float` as a literal: the shortest digits that round-trip, always with a point and never an exponent.
+fn float_literal(x: f64) -> str {
+    let text = rt.show_float(x)
+    let e = text.find("e") ?? { return text }
+    let sign = if text.starts_with("-") { "-" } else { "" }
+    let mantissa: str = text[sign.len()..e].clone()
+    let digits = mantissa.replace(".", "")
+    // One digit stands before the point.
+    let exponent = std.num.parse_i64(text[e + 1..text.len()]) ?? 0
+    let zeros: str = ""
+    if exponent < 0 {
+        for _ in 1..(0 - exponent).to_u64() { zeros.push("0") }
+        return "${sign}0.$zeros$digits"
+    }
+    for _ in 0..exponent.to_u64() + 1 - digits.len() { zeros.push("0") }
+    "$sign$digits$zeros.0"
+}
+
+/// `s` as a Telos string literal. Characters without an escape, other control characters too, are written as is.
+fn string_literal(mut out: str, s: str) {
+    out.push("\"")
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let escaped: str = match s.byte(i) {
+            '"' => "\\\""
+            '\\' => "\\\\"
+            '\n' => "\\n"
+            '\t' => "\\t"
+            '{' => "\\{"
+            _ => continue
+        }
+        out.push(s[from..i])
+        out.push(escaped)
+        from = i + 1
+    }
+    out.push(s[from..s.len()])
+    out.push("\"")
+}

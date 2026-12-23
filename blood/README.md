@@ -8,20 +8,33 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 |---|---|---|
 | `core/`, `ir/` | telos-core without its one-shot token table, telos-ir without `constructor_path` | done |
 | `syntax/` | telos-syntax | done |
-| `runtime/`, `cli/run.blood` | telos-runtime's tree walker, scheduler and tasks; the part of telos-embed the protocol reaches | done, without the fast VM and `fallible.rs` |
-| `modules/`, `cli/load.blood` | telos-modules, the module host and `check` of telos-cli | done (`NOTES-modules.md`) |
+| `runtime/` | telos-runtime's tree walker, scheduler and tasks; the part of telos-embed the protocol reaches | done, without the fast VM and `fallible.rs` |
+| `cli/main.blood` | telos-cli: the `telos` command (`blood build telos.main -o out/telos`), its commands below and in `cli/` | done (`differences/cli.md`; `tools/parity_cli.py`) |
+| `cli/exec.blood`, `literal.blood`, `grants.blood` | `telos run`: literals, grants, requests answered on standard input | done |
+| `modules/`, `cli/load.blood`, `cli/check.blood` | telos-modules, the module host of telos-cli, `telos check` | done (`NOTES-modules.md`) |
 | `check/` | telos-check | done |
-| `lsp/`, `cli/lsp.blood` | telos-lsp, with the Rust crates lsp-server and lsp-types | done (`differences/lsp.md`; `tools/parity_lsp.py`) |
-| `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done; new: `--host`, which hosts can run each entry (`differences/inspect.md`) |
-| `cli/compile.blood`, `cli/source.blood` | `telos compile`; running a source | done |
-| `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`blood build telos.fmt.main -o out/fmt`, `tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
+| `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done |
+| `cli/compile.blood` | `telos compile` | done |
+| `cli/run.blood`, `cli/source.blood` | `telos-run`, the runner the conformance tools drive | done |
+| `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
+| `lsp/`, `cli/lsp.blood` | telos-lsp, which is removed: the language server (`blood build telos.lsp.main -o out/telos-lsp`) | done ([lsp/README.md](lsp/README.md), `differences/lsp.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples | done ([journal/README.md](journal/README.md)) |
 | `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done but for reference mode ([conformance/README.md](conformance/README.md)) |
 | `programs/`, `cli/programs_tests.blood` | nothing: programs with features built here first, such as derived codecs for `Result` (`differences/results.md`) | |
 | `embed/` | telos-embed and the `telos` facade: load a program and run it from a host | done |
 | `wasm/`, `tools/build-wasm.sh` | telos-wasm: the module that `src/wasm/*.ts` runs, whole or without the compiler | done |
 
-A program goes from source to running without Rust: `out/telos-run FILE.telos` loads its modules, checks, compiles and runs it.
+Rust's command has none of these:
+
+| Command | What it does | Checked by |
+|---|---|---|
+| `telos check --watch FILE...` | checks a file again when it, or a module it imports, is saved (`watch/`, `cli/watch.blood`) | `tools/test_watch.py` |
+| `telos compile --standalone FILE` | writes a program as one executable file (`cli/bundle.blood`, `cli/standalone.blood`; `differences/compile.md`) | `tools/check_standalone.py` |
+| `telos inspect --host NAME=EFFECT,... FILE` | says which hosts can run each entry (`cli/hosts.blood`; `differences/inspect.md`) | `cli/hosts_tests.blood` |
+| `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../std/README.md`) | `testing/` tests |
+| `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
+
+A program goes from source to running without Rust: `out/telos run FILE.telos` loads its modules, checks, compiles and runs it.
 
 What the table does not list is not ported yet.
 
@@ -31,8 +44,12 @@ What the table does not list is not ported yet.
     blood build telos.dump.main -o out/dump          # parser        python3 -I tools/parity_syntax.py --mutants 5000
     blood build telos.artifact.main -o out/artifact  # artifacts     python3 -I tools/parity_artifact.py --mutations 3000
     blood build telos.link.main -o out/link          # modules       python3 -I tools/parity_link.py --mutations 3000
-    blood build telos.check.main -o out/check        # checker       python3 tools/parity_check.py
-    blood build telos.compile.main -o out/compile    # compiler      python3 tools/parity_compile.py
+    blood build telos.main -o out/telos              # the command   python3 -I tools/parity_cli.py
+                                                     # checker       python3 tools/parity_check.py
+                                                     # compiler      python3 tools/parity_compile.py
+                                                     # repl, watch   python3 -I tools/test_repl.py; python3 -I tools/test_watch.py
+    blood build telos.standalone.main -o out/telos-standalone
+                                                     # one file      python3 -I tools/check_standalone.py
     blood build telos.golden.main --dev -o out/golden # everything   python3 -I tools/golden.py      (needs no Rust; golden/COVERAGE.md)
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
@@ -70,7 +87,11 @@ Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77
   difference that is still open.
 - A handful of messages no program can reach, and both checkers overflow the stack or run out of memory on the same few shapes
   (`NOTES-checker.md`).
-- `blood test`: 109 of 109.
+- The `telos` command (`tools/parity_cli.py`): 5,727 runs over every entry of the repository's 498 programs under generated arguments, 1,417
+  of them from artifacts and 482 with answers on standard input, 561 command lines, files and streams, 379 runs of the Rust tests'
+  scenarios and of cleanup, 8,003 literals and 4,168 artifacts, most of them damaged: no difference but those of `differences/cli.md`.
+  It starts in 1.0 ms (Rust 1.5) and is 5.1 MB (Rust 8.1 stripped).
+- `blood test`: 686 of 686.
 
 Earlier, 22 December 2026, at `58c2e1f`:
 

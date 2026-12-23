@@ -7,7 +7,7 @@ pub const RUNTIME: str = "telos-standalone"
 
 /// Why the program `c` cannot stand alone, if it cannot: its `main` must take the arguments, return a
 /// std/cli `Output` and require nothing.
-fn refusal(c: telos.front.Checked) -> Option<telos.compile.Refusal> {
+fn refusal(c: telos.front.Checked) -> Option<telos.front.Stop> {
     let .Some(s) = c.report.signatures.lookup("main") else { return refused(c, telos.front.USAGE, "a standalone file runs main, and the program has none") }
     if s.kind != check.DeclKind.Function { return refused(c, telos.front.USAGE, "a standalone file runs main, and main is not a function") }
     let row = check.host_requirements(s)
@@ -21,7 +21,7 @@ fn refusal(c: telos.front.Checked) -> Option<telos.compile.Refusal> {
     .None
 }
 
-fn refused(c: telos.front.Checked, status: u8, why: str) -> Option<telos.compile.Refusal> { .Some(telos.compile.Refusal { text: "${c.name}: error[standalone]: $why\n", status }) }
+fn refused(c: telos.front.Checked, status: u8, why: str) -> Option<telos.front.Stop> { .Some(telos.front.Stop { text: "${c.name}: error[standalone]: $why\n", status }) }
 
 fn takes_arguments(params: Vec<check.Field>) -> bool {
     if params.len() != 1 { return false }
@@ -44,15 +44,15 @@ fn is_output(t: check.TypeTerm) -> bool {
 }
 
 /// The executable for the artifact `bytes`, to be written to `out`.
-pub fn executable(bytes: [u8], out: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { telos.compile.Refusal } {
-    let own = std.os.self_path() catch { e => fail telos.compile.Refusal { text: "telos: cannot find this command's own file: os error ${e.code}\n", status: telos.front.IO } }
+pub fn executable(bytes: [u8], out: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { telos.front.Stop } {
+    let own = std.os.self_path() catch { e => fail telos.front.Stop { text: "telos: cannot find this command's own file: os error ${e.code}\n", status: telos.front.IO } }
     let path = beside(own, RUNTIME)
-    let runtime = std.sys.Fs.read(path) catch { e => fail telos.compile.Refusal { text: "$path: error[read]: ${telos.front.reason(e.kind)}; --standalone needs this file beside telos\n", status: telos.front.IO } }
+    let runtime = std.sys.Fs.read(path) catch { e => fail telos.front.Stop { text: "$path: error[read]: ${telos.load.io_reason(e)}; --standalone needs this file beside telos\n", status: telos.front.IO } }
     let program = telos.standalone.program(bytes)
     if !telos.macho.is_macho(runtime) { return joined(runtime, program) }
     // `codesign` takes the file's name too.
     let name = if out == "-" { RUNTIME.clone() } else { file_name(out) }
-    telos.macho.join(runtime, program, name) catch { telos.macho.Unfit { why } => fail telos.compile.Refusal { text: "$path: error[standalone]: a program cannot be put into this file: $why\n", status: telos.front.INTERNAL } }
+    telos.macho.join(runtime, program, name) catch { telos.macho.Unfit { why } => fail telos.front.Stop { text: "$path: error[standalone]: a program cannot be put into this file: $why\n", status: telos.front.INTERNAL } }
 }
 
 fn joined(runtime: [u8], program: [u8]) -> Vec<u8> {
