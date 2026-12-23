@@ -92,6 +92,9 @@ def same_text(line, debug=False):
 DEBUG = re.compile(r"history has answer to \S+: .*(Variant|Range) \{ |history has answer to \S+: (List|Tuple|Record|Opaque|Float|Int|String)\(")
 
 
+UNBOUND = re.compile(r"error not-durable \w+ has no durable binding")
+
+
 class Known(Exception):
     pass
 
@@ -125,10 +128,25 @@ class Pair:
         debug = bool(DEBUG.search(b[0]))
         if a == b or [same_text(x, debug) for x in a] == [same_text(x, debug) for x in b]:
             return Reply(b)
+        if a[0] == "ok" and UNBOUND.fullmatch(b[0]) and self.ends_unhandled(Reply(a)):
+            raise Known("several ungranted requests in one step")
         name = explain(a, b, live) or not live and explain(a, b, True)
         if name:
             raise Known(name)
         raise Different(self.log[:], a, b)
+
+
+    def ends_unhandled(self, reply):
+        """Whether Blood's run fails for want of a grant, once its open scopes are released."""
+        for _ in range(50):
+            if not reply.pending:
+                break
+            self.blood.send(f"answer {reply.pending[0].id} 55")
+            reply = Reply(self.blood.receive())
+            if reply.result.startswith("error refused"):
+                self.blood.send(f"answer {reply.pending[0].id} {b'I1;'.hex()}")
+                reply = Reply(self.blood.receive())
+        return any(x.startswith("failed host host-call Unhandled operation ") for x in reply.lines)
 
 
 class Reply:
@@ -155,8 +173,6 @@ def explain(blood, rust, live):
         brief = [r for r in theirs if r[:1] == b"R" and any(r[1:].startswith(g) for g in gone)]
         if brief and not any(r in ours for r in brief):
             return "a request issued and withdrawn within one step"
-        if re.fullmatch(r"error not-durable \w+ has no durable binding", rust[0]) and any(x.startswith("failed host host-call Unhandled operation ") for x in blood):
-            return "several ungranted requests in one step"
         if any(x.startswith(("done", "cancelled", "failed")) for x in rust) and blood == [x for x in rust if not x.startswith("pending ")]:
             return "a run that ended lists pending operations"
         withdrawals = lambda rs: sorted(r for r in rs if r[:1] == b"W")
@@ -398,6 +414,26 @@ class Host:
                     self.tally["mutant verdict " + " ".join(reply.result.split(" ")[:2])] += 1
                 except Known as e:
                     self.tally[f"known: {e}"] += 1
+                except Different as e:
+                    self.reordered(e, bind, damaged)
+
+    def reordered(self, e, bind, damaged):
+        """Pass a different verdict on `damaged` if its undamaged start already has withdrawals in
+        another order."""
+        numbers = [re.match(r"error divergence replay diverged at record (\d+)", x[0]) for x in e.args[1:]]
+        if None in numbers:
+            raise e
+        log = self.pair.log
+        try:
+            retrace(self.pair, damaged[: min(int(n[1]) for n in numbers)], bind)
+        except Known as known:
+            if str(known) == "withdrawals of one step in another order":
+                self.tally[f"known: {known}"] += 1
+                self.pair.ask("journal")
+                self.pair.ask(bind)
+                return
+        self.pair.log = log
+        raise e
 
 
 def framed(content):
@@ -411,9 +447,8 @@ def framed(content):
     return out
 
 
-def retrace(pair, content, bind):
+def retrace(pair, journal, bind):
     """Raise the known difference at one of the steps of a journal the two disagree on."""
-    journal = framed(content)
     for cut in range(1, len(journal) + 1):
         pair.ask("journal " + " ".join(journal[:cut]))
         pair.ask(bind)
@@ -468,7 +503,7 @@ def workers(host, r, program, entry, directory):
             kill(side)
             seen.append((reply.lines, copy.read_bytes()))
         if [same_text(x) for x in seen[0][0]] != [same_text(x) for x in seen[1][0]] or seen[0][1] != seen[1][1]:
-            retrace(pair, content, opening[1])
+            retrace(pair, framed(content), opening[1])
             raise Different([f"{path}: {content!r}"], seen[0][0], seen[1][0])
         side, reply = worker(r.randrange(2), path, "recover")
         if not reply.pending:
@@ -480,7 +515,7 @@ def workers(host, r, program, entry, directory):
         kill(side)
         ends.append(reply.lines)
     if ends[0] != ends[1] or ends[0][0] != "ok":
-        retrace(pair, path.read_bytes(), opening[1])
+        retrace(pair, framed(path.read_bytes()), opening[1])
         raise Different([f"{path}: {path.read_bytes()!r}"], *ends)
     tally["files verified by both"] += 1
 
