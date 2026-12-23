@@ -82,7 +82,10 @@ jobs:
         with:
           name: telos-wasm-modules
           path: target/wasm
-      - run: npx --yes bun@1.4.3 install --frozen-lockfile --ignore-scripts
+      - run: npm install --global bun@1.4.3
+      - run: bun install --frozen-lockfile --ignore-scripts
+      # Two suites compile programs with the Rust command. Built here once, before they run side by side.
+      - run: cargo build --locked -p telos-cli
       - run: npx vitest run
       - run: node --test 'test/**/*.test.js'
 
