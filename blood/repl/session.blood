@@ -1,0 +1,404 @@
+/// A REPL session over the host API (port of repl/engine.ts, the browser REPL's engine).
+///
+/// Telos programs are made of declarations: there are no top-level statements and no top-level
+/// state. A session is therefore a list of definition sources, and every input loads the whole
+/// program again:
+///
+/// - Definitions (`fn`, `effect`, `type`, `import`, ...) are split into declarations. Each replaces an
+///   earlier one of its name, and the session is checked with them before it keeps them.
+/// - Anything else is an expression, or a few statements. It becomes the body of a hidden function and
+///   runs against the session's definitions. A `let` lives inside its input.
+///
+/// Unlike in the browser there are files: an import names a module of the standard library or a file
+/// under `root`, as for a script on standard input. It is read again on every input.
+namespace repl
+
+/// The hidden function an expression becomes the body of.
+const ENTRY: str = "__it"
+
+const PREFIX: str = "fn __it() { "
+
+/// The input's name in diagnostics. A definition's is its own name.
+pub const INPUT: str = "<input>"
+
+/// Runaway recursion ends well before the runtime's own limits, which take seconds to reach.
+const LIMITS: embed.Limits = embed.Limits { max_frames: 100_000, max_scopes: 200_000, max_list_items: 1_000_000 }
+
+pub struct Definition {
+    /// What a later definition replaces it by: a declaration's name, or what an import imports.
+    pub name: str
+    pub source: str
+    /// The errors a grouped set declares (`error G { A B }`, spec §8.5).
+    declares: Vec<str>
+}
+
+pub struct Session {
+    pub definitions: Vec<Definition>
+    /// The directory imports are resolved in.
+    root: str
+}
+
+pub fn Session.new(root: str) -> Session { Session { definitions: [], root: root.clone() } }
+
+/// Why an input was refused or its run failed: rendered diagnostics, one per line, and the exit
+/// status of `telos run` for them.
+pub struct Failure {
+    pub text: str
+    pub status: u8
+}
+
+/// The type of an expression.
+pub struct Typed {
+    pub ty: str
+    /// The effects it needs from the host, as the checker names them, and as a reader does.
+    pub requires_: Vec<str>
+    pub shown: Vec<str>
+}
+
+/// `String requires Ask`.
+pub fn Typed.show(t: Typed) -> str {
+    if t.shown.is_empty() { return t.ty.clone() }
+    if t.shown.len() == 1 { "${t.ty} requires ${t.shown[0]}" } else { "${t.ty} requires { ${std.text.join(t.shown, ", ")} }" }
+}
+
+/// An expression that was checked and started; nothing of it has run yet.
+pub struct Run {
+    pub execution: embed.Execution
+    pub typed: Typed
+    program: embed.Program
+    report: check.CheckReport
+    linked: modules.Linked
+    places: Vec<Place>
+}
+
+pub enum Submitted {
+    /// Blank, or only comments.
+    Empty
+    /// The names defined.
+    Defined(Vec<str>)
+    Started(Run)
+}
+
+// --- what an input is -----------------------------------------------------------------------------------
+
+/// The offset of the first character that is not in a comment or white space.
+fn first_code(text: str) -> u64 {
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == ' ' || b == '\t' || b == '\r' || b == '\n' { i += 1 } else if text[i..].starts_with("//") { while i < text.len() && text.byte(i) != '\n' { i += 1 } } else { break }
+    }
+    i
+}
+
+pub fn is_blank(input: str) -> bool { first_code(input) == input.len() }
+
+fn is_word(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' }
+
+/// The words and signs of the first line of code, enough to tell what it starts.
+fn opening(input: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = first_code(input)
+    while i < input.len() && input.byte(i) != '\n' && out.len() < 4 {
+        let start = i
+        while i < input.len() && is_word(input.byte(i)) { i += 1 }
+        if i == start {
+            i += 1
+            while !input.is_char_boundary(i) { i += 1 }
+        }
+        let word: str = input[start..i].clone()
+        if !word.trim().is_empty() { out.push(word) }
+    }
+    out
+}
+
+/// Whether `input` is definitions rather than an expression; its first words decide.
+pub fn is_definition(input: str) -> bool {
+    let w = opening(input)
+    if w.len() < 2 { return false }
+    let first = w[1].byte(0)
+    match w[0] {
+        "effect" | "error" | "type" => first >= 'A' && first <= 'Z'
+        "fn" => is_word(first) && !(first >= '0' && first <= '9')
+        "impl" => is_word(first) || first == '<'
+        "machine" | "import" | "pub" => is_word(first)
+        // A named implementation: `let counter = impl ...`.
+        "let" => w.len() == 4 && w[2] == "=" && w[3] == "impl"
+        _ => false
+    }
+}
+
+/// Whether a line editor should ask for another line: the input breaks off in the middle, or is a list
+/// of `|` alternatives that may go on. A blank line ends it either way.
+pub fn wants_more(input: str) -> bool {
+    if is_blank(input) || input.ends_with("\n") { return false }
+    let last: str = ""
+    let lines: u64 = 0
+    for l in input.split("\n") {
+        last = l.trim().clone()
+        lines += 1
+    }
+    if lines > 1 && last.starts_with("|") || last.ends_with("=") { return true }
+    let text = if is_definition(input) { input.clone() } else { "$PREFIX$input" }
+    let source = core.Source.new(INPUT.clone(), text.clone()) ?? { return false }
+    let parsed = try syntax.parse_module(source)
+    let .Err(d) = parsed else { return false }
+    // The body's own closing brace is missing, so an expression that is whole also ends too soon.
+    if !ends_early(d, source) { return false }
+    if is_definition(input) { return true }
+    let closed = core.Source.new(INPUT.clone(), "$text\n}") ?? { return false }
+    let whole = try syntax.parse_module(closed)
+    if whole is .Err(e) { e.span is .Some(at) && at.start.to_u64() > text.len() || ends_early(e, closed) } else { false }
+}
+
+/// Whether `d` is about the end of `source`, or a string that never ends.
+fn ends_early(d: core.Diagnostic, source: core.Source) -> bool {
+    if d.message.contains("end of input") { return true }
+    if d.span is .Some(at) { at.start.to_u64() >= source.text.trim_end().len() } else { false }
+}
+
+// --- the composed program ------------------------------------------------------------------------------
+
+/// Where lines of the composed source come from.
+struct Place {
+    /// The first line, 1-based, and how many.
+    start: u32
+    lines: u32
+    /// The definition they are; `.None` for the input.
+    owner: Option<str>
+    /// The line of its own text the first line is.
+    line: u32
+    /// For an expression, where it ends: the hidden function's `}` is on the line after.
+    end: Option<(u32, u32)>
+}
+
+struct Composed { text: str, places: Vec<Place> }
+
+fn lines_of(text: str) -> u32 {
+    let n: u32 = 1
+    for i in 0..text.len() { if text.byte(i) == '\n' { n += 1 } }
+    n
+}
+
+fn Composed.add(mut c: Composed, text: str, owner: Option<str>, line: u32) {
+    let start: u32 = 1
+    if !c.places.is_empty() {
+        c.text.push("\n")
+        start = c.places[c.places.len() - 1].start + c.places[c.places.len() - 1].lines
+    }
+    c.places.push(Place { start, lines: lines_of(text), owner: owner.clone(), line, end: .None })
+    c.text.push(text)
+}
+
+fn compose(definitions: Vec<Definition>) -> Composed {
+    let c = Composed { text: "", places: [] }
+    for d in definitions { c.add(d.source, .Some(d.name.clone()), 1) }
+    c
+}
+
+/// The program that runs the expression `input`.
+fn Session.program(s: Session, input: str) -> Composed {
+    let c = compose(s.definitions)
+    c.add("$PREFIX$input\n}", .None, 1)
+    let last = core.Source.new("", input.clone()) ?? { return c }
+    let end = last.position(last.len())
+    c.places[c.places.len() - 1].end = .Some((end.line, end.utf16_column))
+    c
+}
+
+/// `d` as `telos check` prints it, in the input or the definition it is about.
+fn render(places: Vec<Place>, sources: core.SourceMap, d: core.Diagnostic) -> str {
+    let what = "${d.severity.as_str()}[${d.code}]"
+    let .Some(span) = d.span else { return "$INPUT: $what: ${d.message}" }
+    let .Some(at) = sources.locate(span.start) else { return "$INPUT: $what: ${d.message}" }
+    // Another module's own text.
+    if at.file != 0 { return sources.render(d) }
+    let p = sources.files[0].source.position(at.offset)
+    for x in places {
+        if p.line < x.start || p.line >= x.start + x.lines { continue }
+        let line = p.line - x.start + x.line
+        if x.owner is .Some(name) { return "$name:$line:${p.utf16_column}: $what: ${d.message}" }
+        let .Some(end) = x.end else { return "$INPUT:$line:${p.utf16_column}: $what: ${d.message}" }
+        if line > end.0 { return "$INPUT:${end.0}:${end.1}: $what: ${if d.message == "Unexpected '}'" { "Unexpected end of input" } else { d.message }}" }
+        let before: u32 = if line == 1 { PREFIX.len().to_u32() } else { 0 }
+        return "$INPUT:$line:${if p.utf16_column > before { p.utf16_column - before } else { 1 }}: $what: ${d.message}"
+    }
+    "$INPUT: $what: ${d.message}"
+}
+
+fn hinted(message: str) -> str { if message.starts_with("Expected a declaration") { "$message (definitions and expressions go in separate inputs)" } else { message.clone() } }
+
+/// A definition cut out of an input, and the line it started on.
+struct Chunk { definition: Definition, line: u32 }
+
+/// `text` with each run of white space as one space.
+fn collapsed(text: str) -> str { std.text.join([w.clone() for w in text.replace("\n", " ").replace("\t", " ").split(" ") if !w.is_empty()], " ") }
+
+/// Whether `d` is an error declared inside a grouped set, which declares its members itself.
+fn in_group(p: ast.Program, d: ast.Decl) -> bool {
+    if !(d is .Error(_)) { return false }
+    for x in p.decls { if x is .ErrorSet(set) && set.grouped && set.span.start <= d.span().start && d.span().end <= set.span.end { return true } }
+    false
+}
+
+/// The name a later definition replaces `d` by. A canonical implementation (§5.6) has none, so it is
+/// `impl Show<List<T>>`, as written.
+fn name_of(d: ast.Decl, source: core.Source) -> str {
+    if d is .Impl(x) && x.kind == ast.ImplKind.Canonical {
+        let args = [collapsed(source.slice(t.span) ?? "") for t in x.effect_args]
+        return if args.is_empty() { "impl ${x.effect.name}" } else { "impl ${x.effect.name}<${std.text.join(args, ", ")}>" }
+    }
+    d.name().name.clone()
+}
+
+/// `std/iterate.{first}`.
+fn import_name(i: ast.Import, source: core.Source) -> str { collapsed((source.slice(i.span) ?? "").replace("import ", "").replace("pub ", "")).replace("{ ", "{").replace(" }", "}") }
+
+/// Split definitions into declarations and imports. Each starts a line (the parser wants that) and
+/// goes on to the next; the first takes the comments before it.
+fn split(source: core.Source) -> Vec<Chunk> fails { core.Diagnostic } {
+    let m = syntax.parse_module(source)?
+    let found: Vec<(u32, Definition)> = []
+    for i in m.imports { found.push((source.position(i.span.start).line, Definition { name: import_name(i, source), source: "", declares: [] })) }
+    for d in m.program.decls {
+        if in_group(m.program, d) { continue }
+        let declares: Vec<str> = []
+        if d is .ErrorSet(set) && set.grouped { for x in m.program.decls { if x is .Error(e) && set.span.start <= e.span.start && e.span.end <= set.span.end { declares.push(e.name.name.clone()) } } }
+        found.push((source.position(d.span().start).line, Definition { name: name_of(d, source), source: "", declares }))
+    }
+    found.sort_by { a, b => a.0.cmp(b.0) }
+    let out: Vec<Chunk> = []
+    for i in 0..found.len() {
+        let line: u32 = if i == 0 { 1 } else { found[i].0 }
+        let from = source.line_starts[line.to_u64() - 1].to_u64()
+        let to = if i + 1 < found.len() { source.line_starts[found[i + 1].0.to_u64() - 1].to_u64() } else { source.text.len() }
+        out.push(Chunk { definition: Definition { name: found[i].1.name.clone(), source: source.text[from..to].trim_end().clone(), declares: found[i].1.declares.clone() }, line })
+    }
+    out
+}
+
+// --- loading ---------------------------------------------------------------------------------------------
+
+/// Load and check a composed program. Only a verified one is let through, as by `telos run`.
+fn Session.check(s: Session, c: Composed) -> telos.front.Checked needs { std.sys.Fs } fails { Failure } {
+    let host = telos.load.FileHost { root: s.root.clone(), id: "main", name: INPUT.clone(), text: c.text.clone() }
+    let made = provide { modules.Host.Files(move host) } { try modules.load_graph("main") }
+    match move made {
+        .Err(r) => fail Failure { text: std.text.join([render(c.places, r.sources, d) for d in r.diagnostics], "\n"), status: telos.front.REJECTED }
+        .Ok(l) => {
+            let .Checked(k) = telos.front.checked(move l) else { fail Failure { text: "", status: telos.front.INTERNAL } }
+            if k.report.status != check.Status.Verified {
+                fail Failure { text: std.text.join([render_linked(c.places, k.linked, d) for d in k.report.diagnostics], "\n"), status: if k.report.status == check.Status.Rejected { telos.front.REJECTED } else { telos.front.INCOMPLETE } }
+            }
+            k
+        }
+    }
+}
+
+/// `render`, with the names of other modules as their readers write them.
+fn render_linked(places: Vec<Place>, l: modules.Linked, d: core.Diagnostic) -> str {
+    let shown = d.clone()
+    shown.message = l.source_names(d.message, if d.span is .Some(s) { .Some(s.start) } else { .None })
+    render(places, l.sources, shown)
+}
+
+fn program_of(places: Vec<Place>, k: telos.front.Checked) -> embed.Program fails { Failure } {
+    let checked = check.compile(k.program, k.report)
+    let m = rt.Machine.new()
+    let loaded = try rt.load(mut m, checked)
+    if loaded is .Err(d) { fail Failure { text: render_linked(places, k.linked, d), status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL } } }
+    embed.Program.of_loaded(move m, checked)
+}
+
+fn typed(k: telos.front.Checked) -> Typed {
+    let .Some(s) = k.report.signatures.get_view(ENTRY) else { return Typed { ty: "?", requires_: [], shown: [] } }
+    let shown: Vec<str> = []
+    for r in check.host_requirements(s) {
+        // An instance of a generic effect: `State<Int>`.
+        let args: Vec<str> = []
+        for i in s.instances { if i.effect == r { args = [k.linked.source_names(show_type(a), .None) for a in i.args] } }
+        let name = k.linked.source_names(r, .None)
+        shown.push(if args.is_empty() { name } else { "$name<${std.text.join(args, ", ")}>" })
+    }
+    Typed { ty: k.linked.source_names(s.result.clone() ?? "?", .None), requires_: check.host_requirements(s), shown }
+}
+
+/// Take one input: keep its definitions, or start its expression.
+pub fn Session.submit(mut s: Session, input: str) -> Submitted needs { std.sys.Fs } fails { Failure } {
+    if is_blank(input) { return .Empty }
+    if is_definition(input) { return .Defined(s.define(input)?) }
+    let c = s.program(input)
+    let k = s.check(c)?
+    let program = program_of(c.places, k)?
+    let t = typed(k)
+    let started = try program.start(ENTRY, [], t.requires_, LIMITS)
+    match move started {
+        .Err(e) => fail Failure { text: "$INPUT: error[host-call]: ${e.message()}", status: telos.front.USAGE }
+        .Ok(x) => {
+            let telos.front.Checked { linked, report, .. } = move k
+            .Started(Run { execution: move x, typed: move t, program: move program, report: move report, linked: move linked, places: c.places.clone() })
+        }
+    }
+}
+
+/// The type of the expression `input`, which does not run.
+pub fn Session.type_of(s: Session, input: str) -> Typed needs { std.sys.Fs } fails { Failure } {
+    if is_blank(input) || is_definition(input) { fail Failure { text: "$INPUT: error[syntax]: Only an expression has a type", status: telos.front.REJECTED } }
+    typed(s.check(s.program(input))?)
+}
+
+fn Session.define(mut s: Session, input: str) -> Vec<str> needs { std.sys.Fs } fails { Failure } {
+    let source = core.Source.new(INPUT.clone(), input.clone()) catch { core.SourceTooLarge { .. } => fail Failure { text: "$INPUT: error[read]: the input is too large", status: telos.front.REJECTED } }
+    let chunks = split(source) catch { d => fail Failure { text: core.Diagnostic { message: hinted(d.message), ..d.clone() }.render(source), status: telos.front.REJECTED } }
+    let names: Vec<str> = []
+    // A new group also replaces the single errors it declares.
+    let replaced: Vec<str> = []
+    for c in chunks {
+        names.push(c.definition.name.clone())
+        replaced.push(c.definition.name.clone())
+        for e in c.definition.declares { replaced.push(e.clone()) }
+    }
+    let kept = [d.clone() for d in s.definitions if !replaced.contains(d.name)]
+    let c = compose(kept)
+    for x in chunks { c.add(x.definition.source, .None, x.line) }
+    let k = s.check(c)?
+    let _ = program_of(c.places, k)?
+    for x in chunks { kept.push(x.definition.clone()) }
+    s.definitions = move kept
+    names
+}
+
+// --- a run -------------------------------------------------------------------------------------------------
+
+/// A defect of the run, or a host error, as a failure.
+pub fn Run.failure(r: Run, e: embed.CallError) -> Failure {
+    match e {
+        .Host(d) => Failure { text: render_linked(r.places, r.linked, d), status: telos.front.USAGE }
+        .Failed(d) => Failure { text: render_linked(r.places, r.linked, d), status: 4 }
+    }
+}
+
+/// `Ask.Name("x")`, an imported effect by its module.
+pub fn Run.question(r: Run, o: embed.Outstanding) -> str {
+    let args = std.text.join([a.display() for a in o.request.args], ", ")
+    "${r.linked.source_names(o.request.effect, .None)}.${o.request.op}($args)"
+}
+
+/// What the operation of `o` answers with; `.None` for one whose type depends on the request.
+pub fn Run.expects(r: Run, o: embed.Outstanding) -> Option<Expected> {
+    let .Some(e) = r.report.interfaces.effects.get_view(o.request.effect) else { return .None }
+    for op in e.operations {
+        if op.name != o.request.op || generic(op.answer) { continue }
+        return .Some(Expected { op: "${r.linked.source_names(o.request.effect, .None)}.${op.name}", ty: op.answer.clone(), written: op.written_answer.clone() })
+    }
+    .None
+}
+
+/// How to answer `o`, for a person.
+pub fn Run.hint(r: Run, o: embed.Outstanding) -> str { how_to_answer(r.expects(o), r.report.interfaces) }
+
+/// Answer `o` with `text`, read as the type it expects. A refused answer leaves the request open.
+pub fn Run.answer(mut r: Run, o: embed.Outstanding, text: str) fails { Refused } {
+    let v = read_answer(text, r.expects(o), r.report.interfaces, r.program)?
+    r.execution.complete(o.token, v) catch { e => fail Refused { message: e.message() } }
+}

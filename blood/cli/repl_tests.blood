@@ -1,0 +1,62 @@
+/// `telos repl` as a command: what goes where, and the exit statuses. tools/test_repl.py has the
+/// prompt, which needs a terminal.
+namespace telos.repl
+
+struct Ended { status: u8, out: str, err: str }
+
+/// The command with `args`, its input `typed`, and no terminal.
+fn ran(args: Vec<str>, typed: str) -> Ended needs { std.os.Libc } fails { std.sys.IoError } {
+    provide { std.sys.Stdio.Capture, std.sys.Env.Test, std.sys.MemFs } {
+        std.sys.Stdio.Capture.feed_text(typed)
+        let status = command(args)?
+        Ended { status, out: std.sys.Stdio.Capture.stdout_text() ?? "", err: std.sys.Stdio.Capture.stderr_text() ?? "" }
+    }
+}
+
+test "values go to standard output, and the first failure ends the command with its status" {
+    provide { std.os.Libc } {
+        let e = ran(["-e", "fn f(n: Int) { n * 2 }", "--eval=f(4)", "--type", "f(4)"], "")?
+        assert e.status == 0 && e.out == "8 : Int\nInt\n" && e.err == ""
+        let refused = ran(["-e", "nope", "-e", "1"], "")?
+        assert refused.status == 1 && refused.out == "" && refused.err == "<input>:1:1: error[unknown-name]: Unknown name nope\n"
+        assert ran(["-e", "error E", "-e", "Err(E)"], "")?.status == ERR_VALUE
+        assert ran(["-e", "1 / 0"], "")?.status == 4
+        assert ran(["--type", "nope"], "")?.status == 1
+    }
+}
+
+test "a pipe is one input" {
+    provide { std.os.Libc } {
+        let e = ran([], "let a = 4\na * 2\n")?
+        assert e.status == 0 && e.out == "8 : Int\n"
+        assert ran([], "1 +\n")?.err == "<input>:1:4: error[syntax]: Unexpected end of input\n"
+        assert ran([], "")?.status == 0
+    }
+}
+
+test "an effect nothing handles is answered from standard input" {
+    provide { std.os.Libc } {
+        let ask: Vec<str> = ["-e", "effect Ask = | Age -> Int", "-e", "Ask.Age + 1"]
+        let e = ran(ask, "old\n41")?
+        assert e.status == 0 && e.out == "? Ask.Age()\n42 : Int\n"
+        assert e.err == "answer refused: Ask.Age expects an Int, like 42; got `old`\n"
+        let ended = ran(ask, "")?
+        assert ended.status == CANCELLED && ended.err == "cancelled\n"
+    }
+}
+
+test "tasks ask at once, and any of their requests can be answered first" {
+    provide { std.os.Libc } {
+        let e = ran(["-e", "effect Log = | Ev(l: String) -> Int", "-e", "Task.scope(fn {\n    let a = Task.Fork(fn { Log.Ev(\"a\") })\n    let b = Task.Fork(fn { Log.Ev(\"b\") })\n    (a.Join, b.Join)\n})!"], ":2\n2\n1\n")?
+        assert e.out.starts_with("? Log.Ev(\"a\")\n? Log.Ev(\"b\")\n? Log.Ev(\"a\")\n") && e.out.contains("(1, 2)")
+    }
+}
+
+test "usage" {
+    provide { std.os.Libc } {
+        for c in [("-e", "-e needs an EXPR"), ("--fast", "unknown flag `--fast` for repl"), ("a.telos", "repl takes no FILE; write -e EXPR to evaluate an expression")] {
+            let e = ran([c.0.clone()], "")?
+            assert e.status == 64 && e.err == "telos: ${c.1}\n$USAGE_TEXT\n"
+        }
+    }
+}
