@@ -252,6 +252,7 @@ FLOATS = ["0", "-0", "-0.0", "1", "1.5", "0.1", "1e21", "1e+21", "1e-7", "123456
           "1.7976931348623157e308", "0.30000000000000004", "100000000000000000000", "1E5", "3."]
 BAD_INTS = ["", "-", "+1", "01", "-0", "1_0", " 1", "1 ", "0x1", "1.0", "1e3", "١", "é", "\x00", "e\u0301", "'\"\\"]
 BAD_FLOATS = ["", "NaN", "Infinity", "-Infinity", "inf", ".5", "+1", "1e", "1e999", "-1e999", "1.5.2", "--1", "0x1p3", "1,5", "é"]
+FIXED = [f"{sign}Int{bits}" for sign in ("", "U") for bits in (8, 16, 32, 64)]
 KINDS = ["unit", "bool", "int", "float", "string", "range", "list", "tuple", "record", "variant", "opaque", "nope", "Int", ""]
 SHAPES = {"unit": (), "bool": "v", "int": "v", "float": "v", "string": "v", "range": ("first", "last"), "list": ("items",),
           "tuple": ("items",), "record": ("fields",), "variant": ("family", "tag", "fields")}
@@ -319,6 +320,11 @@ class Values:
             if kind == "bool": return {"t": "bool", "v": r.random() < 0.5}
             if kind == "range": return self.range()
             return {"t": "unit"} if kind == "unit" else {"t": kind, "v": getattr(self, kind)()}
+        if kind == "fixed_int":
+            bits, signed = int(t["name"].lstrip("UInt")), t["name"][0] == "I"
+            low, high = (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1) if signed else (0, 2 ** bits - 1)
+            if r.random() < 0.06: return {"t": "int", "v": str(r.choice([low - 1, high + 1, -high, 7**350]))}
+            return {"t": "int", "v": str(r.choice([low, high, 0, 1, r.randint(low, high)]))}
         if kind == "tuple": return {"t": "tuple", "items": [sub(i) for i in t["items"]]}
         if kind == "list": return {"t": "list", "items": [sub(t["item"]) for _ in range(r.randint(0, 3 if depth < 3 else 0))]}
         if kind == "option":
@@ -520,7 +526,7 @@ def typed_program(label, rng):
     r = rng
 
     def ty(depth, vars=(), unions=True):
-        simple = ["Int", "Float", "Bool", "String", "Unit", "Range", "()"] + list(vars) * 3
+        simple = ["Int", "Float", "Bool", "String", "Unit", "Range", "()", r.choice(FIXED), r.choice(FIXED)] + list(vars) * 3
         if depth <= 0 or r.random() < 0.25: return r.choice(simple)
         sub = lambda: ty(depth - 1, vars, unions)
         kind = r.choice(["tuple", "list", "record", "option", "question", "result"] + (["union", "generic", "alias", "tree"] if unions else []))
