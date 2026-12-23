@@ -95,3 +95,26 @@ test "what a stored callback requires reaches every use of it" {
     assert status("${run}fn main() requires { A } { R.Run(fn { A.Get }) given once() }\n") == "verified"
     assert status("${box}fn main() requires {} { open(B(fn { A.Get })) given impl A { Get => 3 } }\n") == "verified"
 }
+
+/// What the checker says of a clause `Get, k => BODY`.
+fn clause(body: str) -> str { verdict("error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nimpl a() for A { Get, k => h(k) }\nfn h(k: fn(Int) -> Int) -> Int { $body }\nimpl setup() for A { let n = bad()!\n Get => n }\n") }
+
+test "a continuation used on a path that is left early was used" {
+    let again = "`h` may use the one-shot continuation `k` more than once"
+    // An error leaves the block after `k(1)`, and the rest of it never ends.
+    assert clause("let r = ({ let a = k(1)\n let b = bad()!\n return a + b })\n k(2)").contains(again)
+    // Its setup fails in `given`.
+    assert clause("let r = ({ let a = k(1)\n return A.Get + a given setup() })\n k(2)").contains(again)
+    assert clause("match 0 { _ ?> k(1) == 0 => 1\n _ => k(2) }").contains(again)
+    assert clause("while (k(1) == 0) { return 1 }\n k(2)").contains(again)
+    assert clause("for i in 0..1 { k(1)\n while (0 == { continue }) { () }\n return 1 }\n 2").contains(again)
+    assert clause("let r = ({ let b = bad()!\n return k(b) })\n k(2)").ends_with("; verified")
+    assert clause("match 0 { 1 => k(1)\n _ ?> 0 == 0 => k(2)\n _ => k(3) }").ends_with("; verified")
+    assert clause("while (0 == 1) { return k(1) }\n k(2)").ends_with("; verified")
+}
+
+test "a partial application keeps its restriction on reuse" {
+    assert clause("let g = k(_)\n g(1) + g(2)").contains("may use the one-shot continuation `k` more than once")
+    assert clause("let f = fn(n: Int) { k(n) }\n let g = f(_)\n g(1) + f(2)").contains("may use the one-shot continuation `k` more than once")
+    assert clause("let g = k(_)\n g(1)").ends_with("; verified")
+}
