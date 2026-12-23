@@ -17,6 +17,7 @@ many comments here name its files, because they say what the code follows. `diff
 | `cli/exec.blood`, `literal.blood`, `grants.blood` | `telos run`: literals, grants, requests answered on standard input | done |
 | `modules/`, `cli/load.blood`, `cli/check.blood` | telos-modules, the module host of telos-cli, `telos check` | done (`NOTES-modules.md`) |
 | `check/` | telos-check | done |
+| `undo/` | nothing: the table that takes back what a failed guess of the checker changed | done |
 | `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done |
 | `cli/compile.blood` | `telos compile` | done |
 | `cli/run.blood`, `cli/source.blood` | `telos-run`, the runner the conformance tools drive | done |
@@ -64,26 +65,26 @@ These were built here first:
 
 ## Results
 
-Main at `eef987d`, built with Blood 0.0.19, on 23 December 2026. Times are from a shared cloud machine: 4 cores of a 2.1 GHz Xeon,
+Main at `4767e32`, built with Blood 0.0.20, on 23 December 2026. Times are from a shared cloud machine: 4 cores of a 2.1 GHz Xeon,
 Linux x86-64.
 
-- `blood test`: 739 of 739.
+- `blood test`: 744 of 744.
 - `tools/golden.py`: 8,956 of 8,956 programs as recorded.
 - `telos-conformance`: all 73 normative runs of the core and all 470 of the extensions, and 33 of 33 host checks.
-- The `telos` command is 5.3 MB and starts in 1.4 ms.
+- The `telos` command is 5.3 MB and starts in 1.3 ms.
 
 The whole command from start to exit, median of 21 runs. `compile` does all that `check` does, then writes the artifact:
 
 | Program | `telos check` ms | `telos compile` ms |
 |---|---|---|
 | `bench/vm/dispatch.telos` | 2.4 | 3.0 |
-| `examples/atm.telos` | 3.1 | 3.7 |
-| `std/int.telos` | 3.2 | 3.8 |
-| `std/iterate.telos` | 8.4 | 9.7 |
-| `examples/checkers/checkers.telos` | 12.4 | 14.4 |
-| `std/property.telos` | 53 | 56 |
-| `std/cli.telos` | 177 | 182 |
-| `test/std/property.telos` | 235 | 244 |
+| `examples/atm.telos` | 3.1 | 3.6 |
+| `std/int.telos` | 3.1 | 3.6 |
+| `std/iterate.telos` | 5.7 | 6.7 |
+| `examples/checkers/checkers.telos` | 10.2 | 12.2 |
+| `std/property.telos` | 27 | 31 |
+| `std/cli.telos` | 62 | 66 |
+| `test/std/property.telos` | 41 | 53 |
 
 How fast programs run is in one place, [NOTES-runtime.md](NOTES-runtime.md#how-fast-it-runs), next to what Rust took:
 0.07 to 0.77 of its time. `mise run bench:vm` measures it.
@@ -92,8 +93,8 @@ The WebAssembly modules that `tools/build-wasm.sh` makes, with LLVM 20 (`mise ru
 
 | Module | Raw | gzip -9 | brotli -11 |
 |---|---|---|---|
-| everything | 2,888 KB | 1,135 KB | 787 KB |
-| runtime only | 981 KB | 387 KB | 291 KB |
+| everything | 2,887 KB | 1,137 KB | 782 KB |
+| runtime only | 978 KB | 387 KB | 291 KB |
 
 ## Compared with Rust, before it was removed
 

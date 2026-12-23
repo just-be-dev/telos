@@ -5,7 +5,7 @@ each run ends with what the spec says (§9 rules 3 and 4, §9.1). They're part o
 
     blood test tasks
 
-They use Blood's [`verify`](https://github.com/anomalyco/blood/tree/v0.0.19/pkg/verify), as the
+They use Blood's [`verify`](https://github.com/anomalyco/blood/tree/v0.0.20/pkg/verify), as the
 [search for `match` bugs](../matches/README.md) does. It goes through the answers breadth first, so the first wrong run it reports has the
 fewest. A clean run means that no bug showed in these programs. It isn't a proof about every program.
 
