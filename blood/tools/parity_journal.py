@@ -42,9 +42,8 @@ EXCEPTIONS = {
     "fixed-width integers": "load",
     # The runtime copies the whole stack after each step then (blood/NOTES-runtime.md).
     "deep recursion while always collecting": "live",
-    # Limits of blood/embed.
-    "a request issued and withdrawn within one step": "live",
-    "withdrawals of one step in another order": "live",
+    # Fixed in Blood (blood/differences/embed.md).
+    "an ungranted request cancelled in its step": "live",
 }
 
 
@@ -168,26 +167,19 @@ def explain(blood, rust, live):
     """The name in `EXCEPTIONS` of a difference, or None."""
     records = lambda lines: [bytes.fromhex(x[2:]) for x in lines if x.startswith("+ ")]
     if live:
+        # Rust fails with the text of a reused token; here the run ends with its own defect.
         ours, theirs = records(blood), records(rust)
-        gone = {r[1:] for r in theirs if r[:1] == b"W"}
-        brief = [r for r in theirs if r[:1] == b"R" and any(r[1:].startswith(g) for g in gone)]
-        if brief and not any(r in ours for r in brief):
-            return "a request issued and withdrawn within one step"
+        ends = lambda rs: bool(rs) and rs[-1][:2] == b"Zf"
+        if ends(ours) and ends(theirs) and ours[:-1] == theirs[:-1] and theirs[-1].endswith(b"token was already completed or cancelled"):
+            return "an ungranted request cancelled in its step"
         if any(x.startswith(("done", "cancelled", "failed")) for x in rust) and blood == [x for x in rust if not x.startswith("pending ")]:
             return "a run that ended lists pending operations"
-        withdrawals = lambda rs: sorted(r for r in rs if r[:1] == b"W")
-        rest = lambda rs: [r for r in rs if r[:1] != b"W"]
-        if len(withdrawals(ours)) > 1 and withdrawals(ours) == withdrawals(theirs) and rest(ours) == rest(theirs):
-            return "withdrawals of one step in another order"
         return None
     a, b = blood[0], rust[0]
     if not a.startswith("error divergence "):
         return None
     if re.search(r"re-execution produced dispatch \d+ of ", a) and re.search(r"history has dispatch \d+ of ", a):
         return "dispatch attempt out of order"
-    part = re.compile(r"(error divergence replay diverged at record \d+: history has .*, re-execution produced withdrawal of )\S+; nothing was dispatched")
-    if (x := part.fullmatch(a)) and (y := part.fullmatch(b)) and x[1] == y[1]:
-        return "withdrawals of one step in another order"
     if b.startswith("error not-durable ") and "history has terminal outcome " in a:
         return "a function where history has a value"
     if " with other arguments; nothing" in a and "history has request " in a:
@@ -414,26 +406,6 @@ class Host:
                     self.tally["mutant verdict " + " ".join(reply.result.split(" ")[:2])] += 1
                 except Known as e:
                     self.tally[f"known: {e}"] += 1
-                except Different as e:
-                    self.reordered(e, bind, damaged)
-
-    def reordered(self, e, bind, damaged):
-        """Pass a different verdict on `damaged` if its undamaged start already has withdrawals in
-        another order."""
-        numbers = [re.match(r"error divergence replay diverged at record (\d+)", x[0]) for x in e.args[1:]]
-        if None in numbers:
-            raise e
-        log = self.pair.log
-        try:
-            retrace(self.pair, damaged[: min(int(n[1]) for n in numbers)], bind)
-        except Known as known:
-            if str(known) == "withdrawals of one step in another order":
-                self.tally[f"known: {known}"] += 1
-                self.pair.ask("journal")
-                self.pair.ask(bind)
-                return
-        self.pair.log = log
-        raise e
 
 
 def framed(content):

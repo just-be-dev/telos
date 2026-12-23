@@ -239,13 +239,8 @@ test "a failing sibling withdraws, and the withdrawal is journaled" {
         let r = begun(p, "ff", log())?
         assert stands(r.status()) == "done Err(Boom)"
         let gone = r.take_withdrawn()
-        if gone.is_empty() {
-            // `embed` does not list a request issued and withdrawn within one step yet, so none is journaled.
-            assert kinds() == "HZ"
-        } else {
-            assert listed(gone) == "0.0/0 b" && kinds() == "HRWZ"
-            assert outcome(try r.answer(gone[0].correlation, .Unit)).starts_with("stale: ")
-        }
+        assert listed(gone) == "0.0/0 b" && kinds() == "HRWZ"
+        assert outcome(try r.answer(gone[0].correlation, .Unit)).starts_with("stale: ")
         assert verified(p, log()) == "done Err(Boom)"
         let again = DurableRun.recover(p, log())?
         assert stands(again.status()) == "done Err(Boom)" && again.take_withdrawn().is_empty()
