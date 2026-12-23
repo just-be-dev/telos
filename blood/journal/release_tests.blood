@@ -1,0 +1,115 @@
+/// The release worker (cli/release.blood; port of examples/release/tests.rs). Each tick opens the files anew,
+/// at a time the test gives, so the exact deadline is tested without sleeping.
+/// tools/parity_journal_examples.py does the same with processes, and kills them.
+namespace telos.release
+
+/// One invocation in /d at `time`: where the run stands, or the error.
+/// A test's process survives its exit, so the test goes on after the crash.
+fn at(p: journal.DurableProgram, time: i64, args: Vec<str>, crash: bool) -> str needs { std.sys.Fs } {
+    provide { std.sys.Clock.Test, std.sys.Stdio.Null, std.sys.Process.Test } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: time * 1_000_000_000 })
+        match (try worker(p, "/d", args, crash)) {
+            .Ok(s) => match s { .Waiting(o) => "waiting ${o.operation} ${if o.delivery is .MaybeDelivered(n) { n } else { 0 }}", .Finished(o) => o.show() }
+            .Err(e) => e.text.clone()
+        }
+    }
+}
+fn tick_at(p: journal.DurableProgram, time: i64, args: Vec<str>) -> str needs { std.sys.Fs } { at(p, time, args, false) }
+fn reply(p: journal.DurableProgram, time: i64, action: str, key: str) -> str needs { std.sys.Fs } { tick_at(p, time, [action.clone(), key.clone()]) }
+
+/// Start run `id` at 100, so its review ends at 400. The keys of the scan and of the review.
+fn started(p: journal.DurableProgram, id: str) -> (str, str) needs { std.sys.Fs } fails { journal.JournalError, journal.StoreError } {
+    let _ = tick_at(p, 100, ["start", id.clone(), "web@abc"])
+    provide { journal.FileJournal("/d/release.journal") } {
+        let pending = journal.DurableRun.recover(p, bindings())?.pending()
+        if pending.len() != 3 { fail journal.JournalError.Journal("${pending.len()} operations are pending") }
+        (key_of(pending, "Check"), key_of(pending, "Receive"))
+    }
+}
+
+fn key_of(ops: Vec<journal.PendingOperation>, name: str) -> str { std.text.join([o.correlation.show() for o in ops if o.operation == name], ",") }
+
+/// A run that ended in `outcome` says so ever after, and its journal stays as it is.
+fn stays(p: journal.DurableProgram, outcome: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let before = std.sys.Fs.read("/d/release.journal")?
+    tick_at(p, 999, ["poll"]) == outcome && tick_at(p, 999, ["verify"]) == outcome && std.sys.Fs.read("/d/release.journal")? == before
+}
+
+test "the program is the text of crates/telos-journal/examples/release.telos" {
+    provide { std.sys.SystemFs } { assert std.sys.Fs.read_text("../crates/telos-journal/examples/release.telos")? == RELEASE }
+}
+
+test "a timeout survives restarts and wins at the deadline" {
+    let p = program("release-demo-v1")?
+    provide { std.sys.MemFs } {
+        let (scan, review) = started(p, "timeout")?
+        assert tick_at(p, 399, []) == "waiting Check 1"
+        assert reply(p, 400, "approve", review) == "done Err(Expired)"
+        assert stays(p, "done Err(Expired)")?
+        assert reply(p, 401, "pass", scan) == "\"stale event\""
+        assert !std.sys.Fs.exists("/d/registry")?
+    }
+}
+
+test "a missing armed timer does not restart the clock" {
+    let p = program("release-demo-v1")?
+    provide { std.sys.MemFs } {
+        let (_, review) = started(p, "lost-timer")?
+        std.sys.Fs.remove("/d/timer")?
+        assert reply(p, 200, "approve", review) == "\"missing or invalid timer record\""
+    }
+}
+
+test "only the matching decision can advance the review" {
+    let p = program("release-demo-v1")?
+    provide { std.sys.MemFs } {
+        let (scan, review) = started(p, "review")?
+        let before = std.sys.Fs.read("/d/release.journal")?
+        let stale = journal.Correlation.parse(review)?
+        stale.input = journal.Correlation.parse(scan)?.input
+        assert reply(p, 105, "approve", stale.show()) == "\"stale event\""
+        assert reply(p, 106, "approve", scan) == "\"event does not match pending operation\""
+        assert std.sys.Fs.read("/d/release.journal")? == before
+        assert reply(p, 399, "approve", review) == "waiting Check 1"
+        assert reply(p, 400, "deny", review) == "\"stale event\""
+        // Approval already withdrew the timer. The scan may finish after its deadline.
+        assert reply(p, 500, "pass", scan) == "done Ok(\"receipt-review/0/0\")"
+        assert stays(p, "done Ok(\"receipt-review/0/0\")")?
+    }
+}
+
+test "rejected and cancelled releases withdraw the other requests" {
+    let p = program("release-demo-v1")?
+    for (action, outcome) in [("deny", "done Err(Denied)"), ("fail", "done Err(UnsafeArtifact)"), ("cancel", "cancelled")] {
+        provide { std.sys.MemFs } {
+            let (scan, review) = started(p, action)?
+            let failed = action == "fail"
+            assert reply(p, 110, action, if failed { scan } else { review }) == outcome
+            assert stays(p, outcome)?
+            assert (if failed { reply(p, 111, "approve", review) } else { reply(p, 111, "pass", scan) }) == "\"stale event\""
+            assert !std.sys.Fs.exists("/d/registry")?
+        }
+    }
+}
+
+test "a worker lost after publication reconciles" {
+    let p = program("release-demo-v1")?
+    provide { std.sys.MemFs } {
+        let (scan, review) = started(p, "publish")?
+        assert reply(p, 150, "pass", scan) == "waiting Receive 1"
+        assert at(p, 200, ["approve", review], true) == "\"the worker outlived its crash\""
+        let before = std.sys.Fs.read("/d/registry")?
+        assert tick_at(p, 500, ["verify"]) == "waiting Publish 1"
+        // An unavailable provider must not cause a fresh dispatch.
+        std.sys.Fs.rename("/d/registry", "/d/offline")?
+        assert tick_at(p, 500, []) == "\"registry unavailable, reconcile before retrying\""
+        assert !std.sys.Fs.exists("/d/registry")?
+        std.sys.Fs.rename("/d/offline", "/d/registry")?
+        assert tick_at(p, 500, []) == "done Ok(\"receipt-publish/0/0\")"
+        assert stays(p, "done Ok(\"receipt-publish/0/0\")")?
+        assert std.sys.Fs.read("/d/registry")? == before
+        let registry = journal.FileStore.open("/d/registry")?
+        assert registry.records().len() == 1
+        journal.FileStore.close(move registry)
+    }
+}
