@@ -1,0 +1,72 @@
+/// Drive the file store, for comparison with Rust (tools/reference/journal-ref/src/bin/store.rs):
+///
+/// `scan LIST` opens and closes each file named in LIST, one per line, and prints
+/// `open <bytes cut, or -> <count> x<record, hex>...` or `error <kind> <message>`.
+/// `append FILE` prints the same for FILE, then appends each line of standard input (a record in
+/// hex) and answers `ack <index>` once the append has returned, or the error.
+namespace telos.journal_store
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() == 2 && args[0] == "scan" {
+        let list = std.sys.Fs.read_text(args[1])?
+        for path in list.split("\n") { if !path.is_empty() { scan(path)? } }
+        return 0
+    }
+    if args.len() == 2 && args[0] == "append" {
+        append(args[1])?
+        return 0
+    }
+    std.sys.Stdio.eprintln("usage: scan LIST | append FILE")
+    2
+}
+
+fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
+
+fn shown(e: journal.StoreError) -> str {
+    let kind = match e { .Conflict { .. } => "Conflict", .Busy(_) => "Busy", .Corrupt(_) => "Corrupt", .Io(_) => "Io" }
+    "error $kind ${e.message()}"
+}
+
+fn opened(s: journal.FileStore) -> str {
+    let line = "open "
+    match s.repaired() { .Some(n) => line.push("$n"), .None => line.push("-") }
+    line.push(" ${s.records().len()}")
+    for r in s.records() { line.push(" x${std.enc.hex_str(r)}") }
+    line
+}
+
+fn scan(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    match move (try journal.FileStore.open(path)) {
+        .Ok(s) => {
+            let line = opened(s)
+            journal.FileStore.close(move s)
+            say(line)?
+        }
+        .Err(e) => say(shown(e))?
+    }
+}
+
+fn append(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let s = match move (try journal.FileStore.open(path)) {
+        .Ok(s) => move s
+        .Err(e) => { say(shown(e))?; return }
+    }
+    defer journal.FileStore.close(move s)
+    say(opened(s))?
+    let input = std.bytes.Bytes.new()
+    loop {
+        let nl = input.view_of().find_byte(0, input.len(), '\n')
+        if nl == input.len() {
+            if std.sys.Stdio.read_in(mut input)? == 0 { return }
+            continue
+        }
+        let record = std.enc.hex_decode_vec(input.to_str_range(0, nl)?)?
+        input.consume(nl + 1)
+        let index = s.records().len()
+        match (try s.append(index, record)) {
+            .Ok(_) => say("ack $index")?
+            .Err(e) => say(shown(e))?
+        }
+    }
+}
