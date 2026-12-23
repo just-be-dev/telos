@@ -28,6 +28,8 @@ ROOT = os.path.dirname(HERE)
 RUST = os.path.join(ROOT, "target/release/telos")
 BLOOD = os.path.join(HERE, "out/telos")
 FIXTURES = os.path.join(ROOT, "crates/telos-cli/tests/fixtures")
+sys.path.insert(0, os.path.join(HERE, "tools"))
+from parity_compile import exceptions
 SECONDS = 10
 # Both sides print a requirement error at its declaration (differences/messages.md).
 os.environ["TELOS_AS_RUST"] = "1"
@@ -486,7 +488,10 @@ def corpus():
 
 
 def entries(o, tally, tmp):
-    files = [os.path.relpath(os.path.abspath(f), ROOT) for f in o.files] or corpus()
+    files = [os.path.relpath(os.path.abspath(f), ROOT) for f in o.files]
+    if not files:
+        without = exceptions(os.path.join(HERE, "differences/checker.md"))
+        files = [f for f in corpus() if os.path.join(ROOT, f) not in without]
 
     def one(f):
         r, done = random.Random(f"{o.seed} {f}"), []
