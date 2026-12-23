@@ -1,0 +1,16 @@
+// A list of bytes and one of counts, written in place.
+// kind: stress
+// expect: 1957
+fn main() -> Int {
+    mut bytes: List<UInt8> = List.filled(256, 7)
+    mut counts: List<UInt32> = List.filled(256, 0)
+    mut i = 0
+    while i < 200000 {
+        let at = i % 256
+        let b = UInt8.wrapping_add(bytes[at], UInt8.wrapping_from(i))
+        bytes[at] = b
+        counts[Int.from(b)] = counts[Int.from(b)] + 1
+        i = i + 1
+    }
+    Int.from(counts[0]) + Int.from(counts[255])
+}

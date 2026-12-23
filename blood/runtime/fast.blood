@@ -57,6 +57,42 @@ pub struct Pace {
     (z, ((x | y) & 7) | (((x ^ y) & (x ^ z)) >> 63) == 0)
 }
 
+/// Whether `v` is small and a value of the fixed-width type of this many bits.
+@inline(always) @overflow(wrap) fn small_fits(v: u64, bits: u64, signed: bool) -> bool {
+    if v & 7 != 0 { return false }
+    let n = (v.to_i64() >> 3).to_u64()
+    if bits == 64 { return signed || n >> 63 == 0 }
+    if !signed { return n >> bits == 0 }
+    let half: u64 = 1
+    (n + (half << (bits - 1))) >> bits == 0
+}
+
+/// The integer function `f`, a `B_FIXED`, of small words with a small result, or `NOPE`:
+/// `fixed_call` then does all of it again.
+@overflow(wrap) fn small_fixed(f: u64, x: u64, y: u64) -> u64 {
+    if (x | y) & 7 != 0 { return NOPE }
+    let t = f >> 10
+    if t >= NO_WIDTH { return x }
+    let bits: u64 = 8
+    bits = bits << (t & 3)
+    let n = (x.to_i64() >> 3).to_u64()
+    let k = (y.to_i64() >> 3).to_u64()
+    let r = match f >> 6 & 15 {
+        0 => { return if small_fits(x, bits, t < 4) { x } else { NOPE } }
+        2 => n, 3 => n + k, 4 => n - k, 5 => n * k
+        10 => n & k, 11 => n | k, 12 => n ^ k, 13 => n ^ 0xFFFF_FFFF_FFFF_FFFF
+        14 => { if k >= bits { return NOPE }; n << k }
+        // `n` is a value of the type, so an unsigned one fills with zeros.
+        15 => { if k >= bits { return NOPE }; (n.to_i64() >> k.to_i64()).to_u64() }
+        _ => { return NOPE }
+    }
+    let gone = 64 - bits
+    let v = if t < 4 { ((r << gone).to_i64() >> gone.to_i64()).to_u64() } else { r << gone >> gone }
+    let w = v << 3
+    // 64 bits may be more than a small word holds, and an unsigned one has no sign to copy.
+    if (w.to_i64() >> 3).to_u64() != v || (t >= 4 && v >> 63 != 0) { NOPE } else { w }
+}
+
 /// Both factors within 31 bits, so that the product fits.
 @inline(always) @overflow(wrap) fn small_mul(x: u64, y: u64) -> (u64, bool) {
     let a = x.to_i64() >> 3
@@ -200,16 +236,13 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
                 h[a] = r.0
             }
             I_FIT => {
-                let v = h[b]
-                if v & 7 != 0 { break }
-                let bits = c & 127
-                let n = (v.to_i64() >> 3).to_u64()
-                // A small word fits 64 bits; an unsigned type takes no negative one.
-                if c < 64 { if n >> bits != 0 { break } } else if c == 64 { if n >> 63 != 0 { break } } else if bits < 64 {
-                    let one: u64 = 1
-                    if (n + (one << (bits - 1))) >> bits != 0 { break }
-                }
-                h[a] = v
+                if !small_fits(h[b], c & 127, c >= 128) { break }
+                h[a] = h[b]
+            }
+            I_FIXED => {
+                let r = small_fixed(c, h[b], if 0x2007 >> (c >> 6 & 15) & 1 == 1 { 0 } else { h[b + 1] })
+                if r == NOPE { break }
+                h[a] = r
             }
             I_LT => {
                 if (h[b] | h[fp + c]) & 7 != 0 { break }
