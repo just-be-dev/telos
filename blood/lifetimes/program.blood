@@ -1,0 +1,117 @@
+/// How a way out is written as a program.
+namespace lifetimes
+
+fn filled(text: str, parts: Vec<(str, str)>) -> str {
+    let out = text.clone()
+    for p in parts { out = std.text.replace(out, p.0, p.1) }
+    out
+}
+
+struct Writer {
+    l: Language
+    source: Source
+    /// The type and a harmless value of the scope's result.
+    r_type: str = "Int"
+    r_value: str = "7"
+}
+
+fn Writer.type_of(w: Writer, v: Value) -> str {
+    match v {
+        .Thing => w.source.ty.clone()
+        .Number(_) => "Int"
+        .Around(i, at, inner) => { let t = w.type_of(inner[0]); if t == "" { "" } else { filled(w.l.steps[i].ty, [("@t", t), ("@n", "$at")]) } }
+    }
+}
+
+fn Writer.harmless(w: Writer, v: Value) -> str {
+    match v {
+        .Thing => w.source.dummy.clone()
+        .Number(_) => "0"
+        .Around(i, at, inner) => { let d = w.harmless(inner[0]); if d == "" { "" } else { w.fill(w.l.steps[i].text, inner[0], d, at) } }
+    }
+}
+
+/// `text` for the value `v` that the expression `x` gives.
+fn Writer.fill(w: Writer, text: str, v: Value, x: str, at: u64) -> str {
+    filled(text, [("@u", w.use_(v, x)), ("@w", w.use_(v, "z")), ("@p", w.use_(v, "p")), ("@x", x.clone()), ("@d", w.harmless(v)), ("@t", w.type_of(v)), ("@n", "$at")])
+}
+
+/// An expression that takes the thing out of `v` and uses it, or reads the number.
+fn Writer.use_(w: Writer, v: Value, x: str) -> str {
+    match v {
+        .Thing => std.text.replace(w.source.used, "@x", x)
+        .Number(_) => x.clone()
+        .Around(i, at, inner) => "{\n    let y = ${w.fill(w.l.steps[i].out, inner[0], x, at)}\n    ${w.use_(inner[0], "y")}\n}"
+    }
+}
+
+/// Whether `text` needs a type or a harmless value that can't be written.
+fn Writer.lacks(w: Writer, text: str, v: Value) -> bool {
+    std.text.contains(text, "@d") && w.harmless(v) == "" || std.text.contains(text, "@t") && w.type_of(v) == ""
+}
+
+/// The program, or `.None` when the language can't say it.
+fn written(l: Language, way: Way) -> Option<str> {
+    let source = l.sources[way.source]
+    let sink = l.sinks[way.sink]
+    let w = Writer { l: l.clone(), source: source.clone() }
+    let decls = ""
+    let inside = "let v0 = ${source.leaf}\n"
+    let v = Value.Thing
+    let at: u64 = 0
+    let left = false
+    let copied = false
+    for step in way.steps {
+        let s = l.steps[step.0]
+        if w.lacks("${s.text}${s.out}${s.decl}", v) || step.1 && s.does is .Reads && source.ty == "" { return .None }
+        let t = w.type_of(v)
+        if s.joins && t.starts_with("Result") { return .None }
+        // What comes after an exit has no type to work with.
+        if source.leaves && (left || s.copies && copied) { return .None }
+        if s.copies { copied = true }
+        if s.does is .Reads && holds_thing(v) { left = true }
+        decls.push(w.fill(s.decl, v, "", at))
+        let made = if step.1 {
+            // Some forms need to know the type.
+            let known = t.starts_with("Result") || t.starts_with("Option") || std.text.contains(s.text, "bracket(") || std.text.contains(s.text, "({ @x })")
+            if known && t == "" && holds_thing(v) { return .None }
+            let more = if source.dummy == "d" { ", d" } else { "" }
+            let typed = if more == "" { "" } else { ", d: Counter" }
+            decls.push("fn f$at(x${if known { ": $t" } else { "" }}$typed) { ${w.fill(s.text, v, "x", at)} }\n")
+            "f$at(v$at$more)"
+        } else { w.fill(s.text, v, "v$at", at) }
+        v = after(l, v, step.0, at)
+        at += 1
+        inside.push("let v$at = $made\n")
+    }
+    let whole = "${sink.before}${sink.inside}${sink.after}"
+    if w.lacks(if sink.raises { "@t" } else { whole }, v) { return .None }
+    if source.clause && !sink.clause || sink.raises && source.raises == "-" { return .None }
+    if sink.result {
+        // A result that holds the exit or the continuation of its own scope has no type.
+        w.r_type = w.type_of(v)
+        w.r_value = w.harmless(v)
+        if w.r_type == "" && holds_thing(v) || w.r_value == "" || source.joins && w.r_type.starts_with("Result") { return .None }
+    }
+    if sink.raises && source.leaves { w.r_value = "Ok(7)" }
+    if sink.raises { decls.push("error Out(z: ${w.type_of(v)})\n") }
+    let x = "v$at"
+    let scope = "${source.open}$inside${sink.inside}\n${source.close}${if sink.raises { source.raises } else { "" }}"
+    let cell = std.text.contains(sink.before, "mut out")
+    let body = "${if cell { "" } else { "let o = " }}${sink.before}$scope${sink.after}\n"
+    let end = if sink.crosses && !sink.shares { w.use_(v, if cell { sink.out.clone() } else { "o" }) } else if sink.shares { "7" } else { "o" }
+    let main = "${w.fill(body, v, x, 0)}$end"
+    let text = "${decls}fn main() {\n    ({\n        $main\n    } given fixed(1) as d)${if std.text.contains(source.open, "File") { " given disk()" } else { "" }}\n}\n"
+    // Each uses only earlier ones.
+    let all = library()
+    all.reverse()
+    for d in all { if std.text.contains(text, d.0) { text = "${d.1}$text" } }
+    .Some(filled(text, [("@s", w.r_type.clone()), ("@r", w.r_value.clone())]))
+}
+
+/// The way as words.
+fn show_way(l: Language, w: Way) -> str {
+    let out = l.sources[w.source].name.clone()
+    for s in w.steps { out.push(", ${l.steps[s.0].name}${if s.1 { " (in a function)" } else { "" }}") }
+    "$out, ${l.sinks[w.sink].name}"
+}

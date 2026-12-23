@@ -1,0 +1,14 @@
+Found as: unsound: 
+diff --git a/blood/check/capture_task.blood b/blood/check/capture_task.blood
+index da2e178..700d386 100644
+--- a/blood/check/capture_task.blood
++++ b/blood/check/capture_task.blood
+@@ -79,7 +79,7 @@ fn Analyzer.fork_checks(mut a: Analyzer, v: Val, dest: Ctx, at: core.Span) {
+             a.diag(CAPTURE, "A forked task cannot use `$name`$via: its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)", at)
+         } else if a.roots[r.root].kind == RootKind.Cell {
+             a.diag(CAPTURE, "A forked task cannot use `$name`$via, a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)", at)
+-        } else if a.exit_roots.contains(r.root) {
++        } else if a.exit_roots.contains(r.root) && r.path.is_empty() {
+             a.diag(CAPTURE, "A forked task cannot call the exit `$name`$via: its `boundary` is on the parent task's stack (§7.1, §9)", at)
+         } else if a.roots[r.root].kind is .Param(i) {
+             // Whoever gives the argument answers for it.
