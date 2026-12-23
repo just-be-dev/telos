@@ -1,0 +1,58 @@
+/// Finding a project's test files.
+///
+/// A test file is an ordinary Telos file that exports its suites:
+///
+///     pub fn tests() -> List<Suite> { [suite("lists", [test("first item") { .. }])] }
+///
+/// It is told by that line, before it is parsed: a test file with a syntax error is then reported, not passed over.
+namespace testing
+
+/// A path that cannot be read.
+pub struct Unreadable { pub path: str, pub reason: str }
+
+/// The files that `paths` stand for, sorted, each once: a file for itself, a directory for every `*.telos` below it. Below a
+/// directory, names that start with `.`, `node_modules` and links to directories are passed over.
+pub fn discover(paths: Vec<str>) -> Vec<TestFile> needs { std.sys.Fs } fails { Unreadable } {
+    let found: Vec<TestFile> = []
+    for p in paths {
+        if !is_dir(p) {
+            found.push(TestFile { path: p.clone(), named: true })
+            continue
+        }
+        // `.` is left out of the names of what is below it.
+        let work: Vec<str> = [if p == "." { "" } else { p.clone() }]
+        while (try work.pop()).ok() is .Some(dir) {
+            let entries = std.sys.Fs.list(if dir.is_empty() { "." } else { dir }) catch { std.sys.IoError { kind, path } => fail Unreadable { path: dir.clone(), reason: telos.load.io_reason(std.sys.IoError { kind, path: path.clone() }) } }
+            for e in entries {
+                if e.name.starts_with(".") || e.name == "node_modules" { continue }
+                let path = if dir.is_empty() { e.name.clone() } else { std.path.join(dir, e.name) }
+                if e.kind is .Dir { work.push(path) } else if e.name.ends_with(".telos") && (e.kind is .File || !is_dir(path)) { found.push(TestFile { path, named: false }) }
+            }
+        }
+    }
+    // A file that is named and also found below a directory stays a named one.
+    found.sort_by { a, b => a.path.cmp(b.path) }
+    let out: Vec<TestFile> = []
+    for f in move found {
+        let last = out.len()
+        if last > 0 && out[last - 1].path == f.path { if f.named { out[last - 1].named = true } } else { out.push(f) }
+    }
+    out
+}
+
+/// `named`: the user named it, so it must hold tests.
+pub struct TestFile { pub path: str, pub named: bool }
+
+/// Whether `path` leads to a directory, symbolic links followed.
+fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let real = try std.sys.Fs.resolve(path)
+    let .Ok(at) = real else { return false }
+    let found = try std.sys.Fs.stat(at)
+    if found is .Ok(s) { s.kind is .Dir } else { false }
+}
+
+/// Whether the file `text` exports `tests`.
+pub fn exports_tests(text: str) -> bool {
+    for line in std.text.split_views(text, "\n") { if line.starts_with("pub fn tests(") { return true } }
+    false
+}

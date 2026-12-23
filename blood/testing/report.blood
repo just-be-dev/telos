@@ -1,0 +1,43 @@
+/// What `telos test` prints.
+namespace testing
+
+@derive(Copy)
+pub struct Counts { pub passed: u64 = 0, pub failed: u64 = 0, pub skipped: u64 = 0 }
+
+pub fn Counts.add(mut c: Counts, more: Counts) {
+    c.passed += more.passed
+    c.failed += more.failed
+    c.skipped += more.skipped
+}
+
+/// The words of std/test's own count line.
+pub fn Counts.show(c: Counts) -> str { "${c.passed} passed, ${c.failed} failed, ${c.skipped} skipped, ${c.passed + c.failed + c.skipped} total" }
+
+pub fn count(outcomes: Vec<Outcome>) -> Counts {
+    let c = Counts {}
+    for o in outcomes {
+        match o.status {
+            .Passed => c.passed += 1
+            .Failed => c.failed += 1
+            .Skipped => c.skipped += 1
+        }
+    }
+    c
+}
+
+/// The counts of one file, then its failed cases, and the passed ones that checked nothing.
+pub fn report(path: str, outcomes: Vec<Outcome>) -> str {
+    let out: str = "$path: ${count(outcomes).show()}\n"
+    for o in outcomes {
+        if o.status == Status.Failed { out.push("  FAIL ${o.suite} > ${o.name}\n") }
+        for f in o.failures {
+            let what: str = if f.check == 0 { "defect" } else { "check ${f.check}" }
+            out.push("    $what: ${indented(f.message)}\n")
+        }
+        if o.status == Status.Passed && o.checks == 0 { out.push("  warning: ${o.suite} > ${o.name} checked nothing\n") }
+    }
+    out
+}
+
+/// The later lines of a message stay below its first.
+fn indented(message: str) -> str { message.replace("\n", "\n      ") }
