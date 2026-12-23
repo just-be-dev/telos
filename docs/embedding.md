@@ -72,8 +72,8 @@ Whether a step should become a specified, portable unit is an open question
 in the spec ([§13](../spec/13-decisions-and-references.md), open
 decision 12, "logical metering").
 
-For journals, replay and recovery, use the native `telos-journal` crate. See
-[its README](../crates/telos-journal/README.md).
+For journals, replay and recovery, use the native journal in Blood. See
+[its README](../blood/journal/README.md).
 
 ## JavaScript and WebAssembly
 

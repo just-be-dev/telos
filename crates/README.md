@@ -26,7 +26,6 @@ expectations. Nothing regenerates them.
 | [`telos-bindgen-typescript`](telos-bindgen-typescript) | The `typescript` and `effect-ts` targets of `telos bind`: one `index.ts` per program on telos-js (`telos-js/bind`, `telos-js/bind/effect`) with codecs and the contract check | native |
 | [`telos-wasm`](telos-wasm) | WebAssembly module and host protocol | wasm32 |
 | [`telos-cli`](telos-cli) | The `telos` binary: `telos check`, `telos run`, `telos compile`, `telos inspect` and `telos bind` for pure entries and host requests; see its `README.md` | native only |
-| [`telos-journal`](telos-journal) | Durable host on the `telos` façade: append-only journals, `run/task/seq` operation IDs, strict replay, recovery and reconciliation (§10.1–10.5, P5); see its `README.md` | native, wasm32 (`FileStore` native only) |
 
 ## Toolchain
 
@@ -39,7 +38,7 @@ pins the same release for editors; keep the two in step.
 ```sh
 mise run check:rust                      # everything CI should run for the crates
 mise run test:rust                       # tests and doctests
-mise run test:rust -p telos-journal      # one crate; other cargo test arguments work too
+mise run test:rust -p telos-check        # one crate; other cargo test arguments work too
 mise run docs:rust --open                # API docs
 ```
 

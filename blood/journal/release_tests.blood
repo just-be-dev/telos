@@ -1,6 +1,5 @@
 /// The release worker (cli/release.blood; port of examples/release/tests.rs). Each tick opens the files anew,
 /// at a time the test gives, so the exact deadline is tested without sleeping.
-/// tools/parity_journal_examples.py does the same with processes, and kills them.
 namespace telos.release
 
 /// One invocation in /d at `time`: where the run stands, or the error.
@@ -35,8 +34,8 @@ fn stays(p: journal.DurableProgram, outcome: str) -> bool needs { std.sys.Fs } f
     tick_at(p, 999, ["poll"]) == outcome && tick_at(p, 999, ["verify"]) == outcome && std.sys.Fs.read("/d/release.journal")? == before
 }
 
-test "the program is the text of crates/telos-journal/examples/release.telos" {
-    provide { std.sys.SystemFs } { assert std.sys.Fs.read_text("../crates/telos-journal/examples/release.telos")? == RELEASE }
+test "the program is the text of examples/journal/release.telos" {
+    provide { std.sys.SystemFs } { assert std.sys.Fs.read_text("../examples/journal/release.telos")? == RELEASE }
 }
 
 test "a timeout survives restarts and wins at the deadline" {

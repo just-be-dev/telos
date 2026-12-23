@@ -1,8 +1,7 @@
 # Where the journal's file store differs from Rust on purpose
 
-`journal/file.blood` against `FileStore` of crates/telos-journal/src/store.rs. The file format is the same, and each side opens
-the other's files. The tests are in `journal/file_tests.blood`; each fails without its fix. `tools/parity_journal_store.py scan`
-predicts both sides' answers on damaged journals and lets only the entries marked (scan) differ.
+`journal/file.blood` against Rust's `FileStore`. The file format is the same, and each side opened
+the other's files. The tests are in `journal/file_tests.blood`; each fails without its fix.
 
 ## Records that a power loss could take back
 
@@ -22,7 +21,7 @@ predicts both sides' answers on damaged journals and lets only the entries marke
 - **A file deleted or replaced while it was being opened is opened again.** In Rust the new holder of the lock goes on
   appending to a file without a name. Test: "a journal deleted while it is opened is made again".
 
-## Damage taken for an interrupted append (scan)
+## Damage taken for an interrupted append
 
 Rust cuts whatever looks shorter than its header says, so a damaged length throws away every record after it. Here a tail is cut
 only if one interrupted append can have left it; anything else is `Corrupt` and stays in the file. That is, the tail begins with the
@@ -32,14 +31,14 @@ Tests: "a damaged length cuts nothing", "a header damaged past reading cuts noth
 
 As in Rust, a final frame of the right length with a wrong checksum counts as interrupted and is cut.
 
-## An interrupted append taken for damage (scan)
+## An interrupted append taken for damage
 
 After a power loss the file may be longer than what was written, and sectors land in any order; what is missing reads as zeros.
 Rust refuses such a journal from 96 zeros on, and the run cannot be recovered. Here zeros from the end of the header text to the end
 of a sector are an append that did not finish. Tests: "a tail of zeros is an interrupted append", "sectors of an append land
 in any order".
 
-## Lengths (scan)
+## Lengths
 
 - **A length near 2^64 is damage or an interrupted append.** Rust's sum overflows and it panics. Test: "a length near the
   integer limit does not overflow".

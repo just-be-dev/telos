@@ -1,8 +1,7 @@
 # The journal in Blood
 
-If a worker dies, a replacement continues the run from the journal of its host operations. This is telos-journal
-([crates/telos-journal](../../crates/telos-journal/README.md)) in Blood, over `embed/`. The journals are the same, byte for byte: a run that Rust
-started can go on here, and back.
+If a worker dies, a replacement continues the run from the journal of its host operations. This is a port of the
+Rust crate telos-journal, which it replaced, over `embed/`. The journals are the same, byte for byte: a run that the Rust started can go on here.
 
 | File | What it holds |
 |---|---|
@@ -53,12 +52,12 @@ interrupted append left (`Repaired.cut()` says how many bytes) and refuses a fil
 
 ## Try it
 
-From `blood/`:
+`mise run example:journal DIR` and `mise run example:release DIR` build and run the two workers. By hand, from `blood/`:
 
     blood build telos.recover.main -o out/telos-recover
     blood build telos.release.main -o out/telos-release
 
-**An order** ([cli/recover.blood](../cli/recover.blood), [order.telos](../../crates/telos-journal/examples/order.telos)). Each command is one worker on
+**An order** ([cli/recover.blood](../cli/recover.blood), [order.telos](../../examples/journal/order.telos)). Each command is one worker on
 `$D/order.journal`; `$D/provider.ledger` is the pretend payment provider.
 
     D=$(mktemp -d)
@@ -69,7 +68,7 @@ From `blood/`:
 
 `--decline` makes the provider decline the charge.
 
-**A release** ([cli/release.blood](../cli/release.blood), [release.telos](../../crates/telos-journal/examples/release.telos)) needs a scan and, within five
+**A release** ([cli/release.blood](../cli/release.blood), [release.telos](../../examples/journal/release.telos)) needs a scan and, within five
 minutes, a review. Each command is one worker on the files `release.journal`, `timer` and `registry` in `$D`.
 
     D=$(mktemp -d)
@@ -84,18 +83,12 @@ minutes, a review. Each command is one worker on the files `release.journal`, `t
 Other ways to go, each in a new folder: approve first; `deny $REVIEW`; `fail $SCAN`; `cancel` with either key; or `poll` after the deadline, which gives
 `Err(Expired)`. When the deadline has passed it wins over a reply that comes with the same command.
 
-Set `TELOS_BUILD_ID` to pin the runs to a build of your own. The Blood worker reads it when it starts, so set it for every command of a run; the Rust one
-has it compiled in.
+Set `TELOS_BUILD_ID` to pin the runs to a build of your own. The worker reads it when it starts, so set it for every command of a run.
 
-## Tests and comparisons with Rust
+## Tests
 
     blood test journal
+    blood build telos.journal_store.main -o out/journal-store && python3 -I tools/test_journal_file.py
 
-| Script | Compares |
-|---|---|
-| `tools/parity_journal_codec.py` | The bytes of values, records and IDs, and what is said of damaged ones |
-| `tools/parity_journal_store.py scan`, `kill` | What opening a damaged file gives; killed workers and races for the lock |
-| `tools/parity_journal.py` | Every step of random runs, recovery from every prefix, damaged histories; with `--workers`, killed workers that take turns |
-| `tools/parity_journal_examples.py` | The two examples: output, exit status and files, with Rust and Blood taking turns on one folder |
-
-Each says at its top what to build first. The differences made on purpose are in `differences/journal-*.md`.
+The script opens tens of thousands of damaged files, and kills workers in the middle of an append.
+Where it differs from the Rust on purpose is in `differences/journal-*.md`.

@@ -18,8 +18,8 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `cli/run.blood`, `cli/source.blood` | `telos-run`, the runner the conformance tools drive | done |
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
 | `lsp/`, `cli/lsp.blood` | telos-lsp, which is removed: the language server (`blood build telos.lsp.main -o out/telos-lsp`) | done ([lsp/README.md](lsp/README.md), `differences/lsp.md`) |
-| `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples | done ([journal/README.md](journal/README.md)) |
-| `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done but for reference mode ([conformance/README.md](conformance/README.md)) |
+| `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples, which are removed | done ([journal/README.md](journal/README.md)) |
+| `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done ([conformance/README.md](conformance/README.md)) |
 | `programs/`, `cli/programs_tests.blood` | nothing: programs with features built here first, such as derived codecs for `Result` (`differences/results.md`) | |
 | `embed/` | telos-embed and the `telos` facade: load a program and run it from a host | done |
 | `wasm/`, `tools/build-wasm.sh` | telos-wasm: the module that `src/wasm/*.ts` runs, whole or without the compiler | done |
@@ -55,7 +55,7 @@ What the table does not list is not ported yet.
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
                                                      # integers      python3 tools/fuzz_integers.py --limits
     blood build telos.recover.main -o out/telos-recover
-    blood build telos.release.main -o out/telos-release  # journal   python3 -I tools/parity_journal_examples.py
+    blood build telos.release.main -o out/telos-release  # journal
     blood build telos.conformance.main -o out/telos-conformance
                                                      # conformance   out/telos-conformance --strict [--extensions]
     blood build telos.session.main -o out/telos-session  # the messages of the module, natively
@@ -63,7 +63,7 @@ What the table does not list is not ported yet.
     tools/build-wasm.sh full runtime                 # the module      ... --memory 0 --bin "tools/run-wasm.mjs out/telos.wasm"
 
 The scripts compare with release builds of the Rust side: `cargo build --release -p telos-cli`, `cargo build --release -p telos-syntax
---example dump`, `cargo build --release -p telos-journal --examples`, and the small projects in `tools/reference/` (`cargo build --release` in each).
+--example dump`, and the small projects in `tools/reference/` (`cargo build --release` in each).
 WebAssembly needs Clang and wasm-ld 19 or newer. The JavaScript suites run on the module with
 `TELOS_WASM=$PWD/blood/out/telos.wasm` set, and `TELOS_RUNTIME_WASM` for the one without the compiler.
 

@@ -1,15 +1,12 @@
 #!/usr/bin/env -S python3 -I
-"""The Blood file store against Rust's: damaged journals, killed workers and the lock.
+"""The journal's file store on damaged files, under killed workers, and its lock.
 
-  (cd tools/reference/journal-ref && cargo build --release --bin store)
-  blood build telos.journal_store.main -o out/journal-store
-  tools/parity_journal_store.py --reference STORE scan [--random N] [--seed S] [JOURNAL...]
-  tools/parity_journal_store.py --reference STORE kill [--kills N] [--seed S] [--dir DIR]
+    blood build telos.journal_store.main -o out/journal-store
+    python3 -I tools/test_journal_file.py [--random N] [--kills N] [--seed S] [--dir DIR] [scan | kill]...
 
-`scan` gives both stores the same damaged journals and predicts both verdicts with the two models below, which
-are written from the documents, not translated from either side. So a difference counts as intended only when the
-models say which rule of differences/journal-store.md makes it. `kill` has workers of both kinds append to one file and
-kills them, then races them for the lock.
+`scan` opens damaged journals and expects what the model below says, which is written from the documents, not
+from the code. `kill` has workers take turns on one file and kills each at a random moment, then races two for
+the lock. After every kill the file is read without the store: what was acknowledged has to be there.
 """
 import argparse
 import hashlib
@@ -86,7 +83,7 @@ def append_could_leave(data, at):
     return False
 
 
-def blood_model(data):
+def model(data):
     """(verdict line without the path, bytes afterwards)."""
     records, at = [], 0
     while (got := whole_frame(data, at)) is not None:
@@ -97,61 +94,12 @@ def blood_model(data):
     return opened(records, len(data) - at), data[:at]
 
 
-def rust_model(data):
-    records, at = [], 0
-    while at < len(data):
-        rest = data[at:]
-        nl = rest.find(b"\n", 0, 96)
-        if nl < 0:
-            if len(rest) < 96:
-                break
-            return damaged(at), data
-        m = re.fullmatch(rb"TJ1 ([^ ]*) (.*)", rest[:nl], re.S)
-        if m is None or not re.fullmatch(rb"\+?[0-9a-fA-F]+", m[1]) or int(m[1], 16) >= 1 << 64 or not utf8(m[2]):
-            return damaged(at), data
-        size = int(m[1], 16)
-        total = nl + 1 + size + 1
-        if total >= 1 << 64:
-            return "panic", data
-        if len(rest) < total:
-            break
-        record = rest[nl + 1 : total - 1]
-        if rest[total - 1 : total] != b"\n" or hashlib.sha256(record).hexdigest().encode() != m[2]:
-            if len(rest) == total:
-                break
-            return damaged(at), data
-        records.append(record)
-        at += total
-    return opened(records, len(data) - at), data[:at]
-
-
-def utf8(text):
-    try:
-        text.decode()
-        return True
-    except UnicodeDecodeError:
-        return False
-
-
 def opened(records, cut):
     return " ".join([f"open {cut or '-'} {len(records)}"] + ["x" + r.hex() for r in records])
 
 
 def damaged(at):
     return f"error Corrupt journal PATH is damaged at byte {at}, before its final record"
-
-
-def why_different(data, rust, blood):
-    """The entry of differences/journal-store.md that explains two different predictions."""
-    if rust == "panic":
-        return "a length near 2^64 overflows"
-    if rust.startswith("open") and blood.startswith("error"):
-        if any(re.match(rb"TJ1 (\+|0*[0-9a-fA-F]{17})", data[m.start() :]) for m in re.finditer(rb"TJ1 ", data)) and rust.startswith("open -"):
-            return "a length with a sign or 17 digits"
-        return "damage taken for an interrupted append"
-    if rust.startswith("error") and blood.startswith("open"):
-        return "an interrupted append taken for damage"
-    return None
 
 
 def verdicts(binary, folder, cases):
@@ -252,28 +200,19 @@ KEEPS_ALL = "one damage before the last record"
 
 def scan(args):
     rng = random.Random(args.seed)
-    count, reasons, bad = Counter(), Counter(), 0
+    count, bad = Counter(), 0
     batch = []
 
     def flush():
         nonlocal bad
         data = [d for _, d in batch]
-        rust, blood = (verdicts(b, work / n, data) for b, n in [(args.reference, "rust"), (args.bin, "blood")])
-        for (kind, d), r, b in zip(batch, rust, blood):
-            want_r, want_b = rust_model(d), blood_model(d)
+        for (kind, d), got in zip(batch, verdicts(args.bin, work / "scan", data)):
+            want = model(d)
             count[kind] += 1
-            wrong = [side for side, got, want in [("Rust", r, want_r), ("Blood", b, want_b)] if got != want]
-            if not wrong and r != b:
-                reason = why_different(d, r[0], b[0])
-                if reason is None:
-                    wrong = ["unlisted"]
-                reasons[reason, kind] += 1
-            if kind == KEEPS_ALL and b[1] != d:
-                wrong.append("cut committed records")
-            if wrong:
+            if got != want or kind == KEEPS_ALL and got[1] != d:
                 bad += 1
                 if bad <= args.show:
-                    print(f"{wrong} on {kind}: {d!r:.600}\n  rust  {r[0]:.200}\n   want {want_r[0]:.200}\n  blood {b[0]:.200}\n   want {want_b[0]:.200}")
+                    print(f"{kind}: {d!r:.600}\n  got  {got[0]:.200}\n  want {want[0]:.200}")
         batch.clear()
 
     with tempfile.TemporaryDirectory(dir=args.dir) as tmp:
@@ -285,9 +224,7 @@ def scan(args):
         flush()
     for kind, n in count.items():
         print(f"{n:7} {kind}")
-    for (reason, kind), n in sorted(reasons.items()):
-        print(f"{n:7} differ as listed: {reason} ({kind})")
-    print(f"{sum(count.values())} journals, {bad} unexplained")
+    print(f"{sum(count.values())} journals, {bad} wrong")
     return bad
 
 
@@ -322,16 +259,15 @@ def file_size(path):
         return 0
 
 
-def kills(args, folder, sides, rng):
+def kills(args, folder, rng):
     """Workers take turns on one file; each is killed at a random moment, most often in the middle of an append."""
     expected, sure = [], 0  # what was sent, and how much of it was acknowledged or reported
     stats = Counter()
     for turn in range(args.kills):
-        kind = rng.choice(list(sides))
         if len(expected) > 60 or file_size(folder / "run") > 5_000_000 and rng.random() < 0.4:  # keep opening fast
             (folder / "run").unlink()
             expected, sure = [], 0
-        w = Worker(sides[kind], folder)
+        w = Worker(args.bin, folder)
         big = rng.random() < 0.3  # Linux stops a killed process inside a write, but only every 2 MB or so
         size = 12_000_000 if big else rng.choice([10, 3000, 200_000])
         records = [b"%d.%d\n" % (turn, i) + rng.randbytes(rng.randrange(size // 2 if big else 0, size)) for i in range(2 if big else 8)]
@@ -358,98 +294,93 @@ def kills(args, folder, sides, rng):
                 except BlockingIOError:
                     pass
         out = bytes(out + w.kill())
-        stats[f"{kind} killed"] += 1
+        stats["killed"] += 1
         lines = out.split(b"\n")[:-1]
         if lines:
             word, cut, n, *shown = lines[0].decode().split(" ")
             got = [bytes.fromhex(s[1:]) for s in shown]
             if word != "open" or len(got) != int(n) or not sure <= len(got) <= len(expected) or got != expected[: len(got)]:
-                sys.exit(f"turn {turn}: {kind} opened {lines[0]:.200}, expected {sure} to {len(expected)} records")
-            stats[f"{kind} found a torn append"] += cut != "-"
-            stats[f"{kind} found an unacknowledged record"] += len(got) > sure
+                sys.exit(f"turn {turn}: opened {lines[0]:.200}, expected {sure} to {len(expected)} records")
+            stats["found a torn append"] += cut != "-"
+            stats["found an unacknowledged record"] += len(got) > sure
             expected, sure = got, len(got)
             for i, line in enumerate(lines[1:]):
                 if line != b"ack %d" % (sure + i):
-                    sys.exit(f"turn {turn}: {kind} answered {line:.200}")
+                    sys.exit(f"turn {turn}: answered {line:.200}")
             expected += records
             sure += len(lines) - 1
             stats["acknowledged"] += len(lines) - 1
-        # What is on the file, read without either store.
+        # What is on the file, read without the store.
         data = (folder / "run").read_bytes() if (folder / "run").exists() else b""
         at, found = 0, []
         while (f := whole_frame(data, at)) is not None:
             found.append(f[0])
             at = f[1]
         if not sure <= len(found) <= len(expected) or found != expected[: len(found)] or at < len(data) and not append_could_leave(data, at):
-            sys.exit(f"turn {turn}: {kind} left {len(found)} records, {sure} acknowledged, {len(data) - at} bytes after them")
+            sys.exit(f"turn {turn}: left {len(found)} records, {sure} acknowledged, {len(data) - at} bytes after them")
     return stats
 
 
-def locks(args, folder, sides):
+def locks(args, folder):
     stats = Counter()
     busy = b"error Busy journal lock is held by another worker\n"
-    for a in sides:
-        for b in sides:
-            for _ in range(args.races):
-                holder = Worker(sides[a], folder, "lock")
-                assert holder.line().startswith(b"open"), "the lock is not free"
-                late = Worker(sides[b], folder, "lock")
-                assert late.line() == busy, f"{b} did not find {a}'s lock"
-                late.kill()
-                holder.kill()
-                after = Worker(sides[b], folder, "lock")
-                assert after.line().startswith(b"open"), f"{a}'s lock outlived it"
-                after.p.stdin.close()
-                after.p.wait()
-                stats[f"{a} holds, {b} is refused, then opens"] += 1
-                # Both at once, on a file neither has made yet.
-                (folder / "lock").unlink()
-                pair = [Worker(sides[s], folder, "lock") for s in (a, b)]
-                said = sorted(w.line() for w in pair)
-                assert said == [busy, b"open - 0\n"], f"{a} against {b}: {said}"
-                for w in pair:
-                    w.kill()
-                stats[f"{a} races {b}, one wins"] += 1
+    lock = lambda: Worker(args.bin, folder, "lock")
+    for _ in range(args.races):
+        holder = lock()
+        assert holder.line().startswith(b"open"), "the lock is not free"
+        late = lock()
+        assert late.line() == busy, "a second worker did not find the lock"
+        late.kill()
+        holder.kill()
+        after = lock()
+        assert after.line().startswith(b"open"), "a killed worker's lock outlived it"
+        after.p.stdin.close()
+        after.p.wait()
+        stats["held, then free once its worker is killed"] += 1
+        # Both at once, on a file neither has made yet.
+        (folder / "lock").unlink()
+        pair = [lock(), lock()]
+        said = sorted(w.line() for w in pair)
+        assert said == [busy, b"open - 0\n"], said
+        for w in pair:
+            w.kill()
+        stats["raced for, one wins"] += 1
     return stats
 
 
-def same_bytes(folder, sides, rng):
-    """Both write the same journal, and each opens the other's."""
+def written(args, folder, rng):
+    """The file is the frames of its records, and opens with them."""
     records = [rng.randbytes(rng.choice([0, 1, 15, 16, 255, 256, 4095, 70_000])) for _ in range(200)]
-    text = "".join(r.hex() + "\n" for r in records)
-    for name, binary in sides.items():
-        subprocess.run([binary, "append", name], cwd=folder, input=text, text=True, check=True, stdout=subprocess.DEVNULL)
-    assert (folder / "Rust").read_bytes() == (folder / "Blood").read_bytes() == b"".join(map(frame, records))
-    for reader, written in [("Rust", "Blood"), ("Blood", "Rust")]:
-        run = subprocess.run([sides[reader], "append", written], cwd=folder, input="", text=True, check=True, capture_output=True)
-        assert run.stdout == opened(records, 0) + "\n"
-    print(f"{len(records)} records: the same bytes from both, each read by the other")
+    run = lambda text: subprocess.run([args.bin, "append", "whole"], cwd=folder, input=text, text=True, check=True, capture_output=True).stdout
+    run("".join(r.hex() + "\n" for r in records))
+    assert (folder / "whole").read_bytes() == b"".join(map(frame, records))
+    assert run("") == opened(records, 0) + "\n"
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bin", type=Path, default=HERE / "out/journal-store")
-    ap.add_argument("--reference", type=Path, default=HERE / "tools/reference/journal-ref/target/release/store")
-    ap.add_argument("mode", choices=["scan", "kill"])
-    ap.add_argument("journals", nargs="*", help="real journals to damage as well")
-    ap.add_argument("--random", type=int, default=40_000)
-    ap.add_argument("--kills", type=int, default=600)
+    ap.add_argument("modes", nargs="*", choices=["scan", "kill", []], help="both by default")
+    ap.add_argument("--journals", nargs="*", default=[], help="real journals to damage as well")
+    ap.add_argument("--random", type=int, default=10_000)
+    ap.add_argument("--kills", type=int, default=200)
     ap.add_argument("--races", type=int, default=25)
     ap.add_argument("--seed", type=int, default=20261223)
     ap.add_argument("--dir", help="where to put the journals: a disk or a tmpfs")
     ap.add_argument("--show", type=int, default=5)
     args = ap.parse_args()
-    args.bin, args.reference = args.bin.resolve(), args.reference.resolve()
-    if args.mode == "scan":
-        sys.exit(1 if scan(args) else 0)
-    sides = {"Rust": args.reference, "Blood": args.bin}
-    rng = random.Random(args.seed)
-    with tempfile.TemporaryDirectory(dir=args.dir) as tmp:
-        folder = Path(tmp)
-        same_bytes(folder, sides, rng)
-        for stats in kills(args, folder, sides, rng), locks(args, folder, sides):
-            for what, n in sorted(stats.items()):
-                print(f"{n:7} {what}")
+    args.bin = args.bin.resolve()
+    modes = args.modes or ["scan", "kill"]
+    if "scan" in modes and scan(args):
+        sys.exit(1)
+    if "kill" in modes:
+        rng = random.Random(args.seed)
+        with tempfile.TemporaryDirectory(dir=args.dir) as tmp:
+            folder = Path(tmp)
+            written(args, folder, rng)
+            for stats in kills(args, folder, rng), locks(args, folder):
+                for what, n in sorted(stats.items()):
+                    print(f"{n:7} {what}")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-/// The order worker (cli/recover.blood). tools/parity_journal_examples.py compares the binary with Rust's.
+/// The order worker (cli/recover.blood).
 namespace telos.recover
 
 /// What one invocation prints, with the error or outcome it ends in. A test's process survives its abort.
@@ -14,8 +14,8 @@ fn invoked(args: Vec<str>) -> str needs { std.sys.Fs } {
 
 const FINISHED: str = "finished: Ok({ approver: Some(\"ada\"), order: \"o-1\", receipt: Some(\"rcpt-order-1/0/2-30\"), status: Priced(30) })\n"
 
-test "the program is the text of crates/telos-journal/examples/order.telos" {
-    provide { std.sys.SystemFs } { assert std.sys.Fs.read_text("../crates/telos-journal/examples/order.telos")? == ORDER }
+test "the program is the text of examples/journal/order.telos" {
+    provide { std.sys.SystemFs } { assert std.sys.Fs.read_text("../examples/journal/order.telos")? == ORDER }
 }
 
 test "a charge the provider took is not made again" {

@@ -1,6 +1,6 @@
 # Where the journal codec differs from Rust on purpose
 
-The bytes are the same, and so are the byte strings refused and the reasons, but for the quoting below: `tools/parity_journal_codec.py`.
+The bytes are the same, and so are the byte strings refused and the reasons, but for the quoting below.
 
 - **A tuple of fewer than two items does not encode.** Rust writes `P1;U`, which neither side reads back, so the journal could not be
   recovered. Here `encode_value` fails: `a tuple has two or more items, got 1`. Test: "a value a host built by hand is made canonical or refused".
