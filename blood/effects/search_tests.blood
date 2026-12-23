@@ -1,0 +1,70 @@
+/// Every program out of a few constructs, up to a size: checked, run and compared with what it means.
+namespace effects
+
+/// What a clause that binds its continuation does with it, for a body that performs the operation twice.
+const CLAUSES: Vec<Op> = [.One, .Call(.K), .Once(.K), .Twice(.K), .Never(.K), .Wrap(.K), .Run(.K), .RunHere(.K), .Call(.F), .Then, .If, .And, .Let, .Store, .Open, .Loop, .For, .While, .Guard, .Capture, .Break, .Continue, .Fail]
+/// The same in a function that the clause gives its continuation to.
+const HELPERS: Vec<Op> = [.Call(.K), .Get(.B), .Fail, .Return, .Continue, .Then, .If, .For, .While, .Guard, .Capture, .Call(.F), .Let]
+/// How a `({ })` block in a loop is left.
+const BLOCKS: Vec<Op> = [.Call(.K), .Fail, .Failing, .Return, .Continue, .Then, .If]
+/// Which implementation a request reaches.
+const ROUTES: Vec<Op> = [.Get(.A), .Get(.B), .GetC, .ReadA, .Call(.F), .Under(.F), .Run(.F), .Let, .LetOut, .Then, .Given(.Tail, .A), .Given(.Count, .A), .Given(.Tail, .B)]
+const INSTALLERS: Vec<Op> = [.One, .Get(.A), .GetC, .Call(.F), .Then, .Let, .Counting, .Reinstall, .Rebind, .Given(.Count, .A), .Given(.Tail, .A)]
+/// What is cleaned up, and when, as the body of a `given` is left early or never resumed.
+const LEAVING: Vec<Op> = [.Get(.A), .Put, .Call(.K), .Fail, .Break, .Return, .Then, .Capture, .Loop, .Bracket, .Given(.Tail, .A), .Given(.Keep, .A), .Given(.Drop, .A), .Given(.Helper, .A)]
+
+fn with_clauses(most: u64) -> Terms { Terms { before: [.Given(.Keep, .A)], ops: CLAUSES, after: [.Then, .Get(.A), .Get(.A)], most } }
+fn with_helpers(most: u64) -> Terms { Terms { before: [.Given(.Helper, .A)], ops: HELPERS, after: [.Then, .Get(.A), .Get(.A)], most } }
+/// Bodies of a `given` whose clause drops its continuation.
+fn drops(most: u64) -> Terms { Terms { before: [.Given(.Keep, .A), .Put], ops: LEAVING, after: [], most } }
+fn in_blocks(most: u64) -> Terms { Terms { before: [.Given(.Helper, .A), .For, .Capture], ops: BLOCKS, after: [.Get(.A)], most } }
+/// Bodies of a `given` whose clause waits for them, in a function and a `({ })` block of its own.
+fn waits(most: u64) -> Terms { Terms { before: [.Loop, .Capture, .Given(.Helper, .A), .Capture, .Then, .Call(.K), .Put], ops: LEAVING, after: [], most } }
+fn any(ops: Vec<Op>, most: u64) -> Terms { Terms { before: [], ops: ops.clone(), after: [], most } }
+
+/// `m` without these constructs, for the sizes that always run.
+fn Terms.without(m: Terms, ops: Vec<Op>) -> Terms { Terms { ops: [op for op in m.ops if !ops.contains(op)], ..m.clone() } }
+fn some_clauses() -> Terms { with_clauses(4).without([.Wrap(.K), .And, .While]) }
+fn some_helpers() -> Terms { with_helpers(5).without([.Let, .Call(.F)]) }
+
+/// The seeds 0 to 7 take the programs of `m` between them, and the seeds 8 to 207 those of `more`, which are larger.
+fn search(m: Terms, more: Terms, seed: u64) needs { std.test.Asserts } {
+    let share = if seed < 8 { Terms { at: seed, of: 8, ..m.clone() } } else { Terms { at: seed - 8, of: 200, ..more.clone() } }
+    let t = judge(share.all())
+    assert t.wrong == ""
+    assert t.verified > 0 || seed >= 8
+}
+
+test "clauses" (seed: u64) { search(some_clauses(), with_clauses(5), seed) }
+test "helpers" (seed: u64) { search(some_helpers(), with_helpers(6), seed) }
+test "blocks" (seed: u64) { search(in_blocks(5), in_blocks(7), seed) }
+test "routes" (seed: u64) { search(any(ROUTES, 5), any(ROUTES, 7), seed) }
+test "installers" (seed: u64) { search(any(INSTALLERS, 6), any(INSTALLERS, 7), seed) }
+test "leaving" (seed: u64) { search(any(LEAVING, 5), any(LEAVING, 6), seed) }
+test "dropped" (seed: u64) { search(drops(4), drops(6), seed) }
+test "awaited" (seed: u64) { search(waits(4), waits(6), seed) }
+
+/// How many programs of a kind there are, and that every one is in exactly one share.
+test "every program is tried" {
+    for x in [(some_clauses(), 5349u64), (some_helpers(), 2926u64), (in_blocks(5), 852u64), (any(ROUTES, 5), 5349u64), (any(INSTALLERS, 6), 2834u64), (any(LEAVING, 5), 4949u64), (drops(4), 616u64), (waits(4), 912u64)] {
+        let n: u64 = 0
+        for at in 0u64..8 { n += (Terms { at, of: 8, ..x.0.clone() }).all().len() }
+        assert n == x.1 && x.0.all().len() == n
+    }
+}
+
+fn summary(m: Terms) -> str needs { std.test.Asserts } {
+    let t = judge(m.all())
+    assert t.wrong == ""
+    t.shown()
+}
+
+/// Of the smaller programs: how many are verified, and why each other one is refused.
+test "why programs are refused" {
+    assert summary(with_clauses(3)) == "161 verified, 185 runs; 24 calls a closure over a continuation that a function returned; 4 has a part that never runs; 54 on a path that its values rule out: resumes a continuation twice; 46 puts a continuation in a `mut`; 281 resumes a continuation twice; 51 uses a continuation that it used or gave away; 74 uses an installation that isn't there"
+    assert summary(with_helpers(4)) == "360 verified, 966 runs; 2 has a part that never runs; 31 on a path that its values rule out: resumes a continuation twice; 97 resumes a continuation twice; 1 uses a continuation that it used or gave away"
+    assert summary(in_blocks(4)) == "95 verified, 164 runs; 26 on a path that its values rule out: resumes a continuation twice; 23 resumes a continuation twice"
+    assert summary(any(ROUTES, 3)) == "81 verified, 188 runs; 3 keeps an installation beyond its end; 3 uses an installation that isn't there"
+    assert summary(any(INSTALLERS, 5)) == "1160 verified, 1890 runs"
+    assert summary(any(LEAVING, 4)) == "616 verified, 760 runs"
+}

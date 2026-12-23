@@ -1,0 +1,59 @@
+/// Every program out of some constructs up to a size: `verify` walks them, shortest first.
+namespace effects
+
+/// The programs that start with `before`, have up to `most` constructs out of `ops` in what is open then, and
+/// end with `after`.
+struct Terms {
+    before: Vec<Op>
+    ops: Vec<Op>
+    after: Vec<Op>
+    most: u64
+    /// Only the share `at` of `of`, dealt out by the first three constructs.
+    at: u64 = 0
+    of: u64 = 1
+}
+
+/// How many of the open places are left to `after`.
+fn Terms.kept(m: Terms) -> u64 { if m.after.is_empty() { 0 } else { 1 } }
+
+impl verify.Model<Term, Op> for Terms {
+    fn init(m: Terms, mut out: Vec<Term>) {
+        let t = blank()
+        for op in m.before { t = t.with(op) }
+        let starts: Vec<Term> = [move t]
+        if m.of > 1 { for _ in 0u64..3 {
+            let longer: Vec<Term> = []
+            for s in starts {
+                let next: Vec<Op> = []
+                m.actions(s, mut next)
+                if next.is_empty() { longer.push(s.clone()) }
+                for op in next { longer.push(s.with(op)) }
+            }
+            starts = move longer
+        } }
+        for i in 0..starts.len() { if i % m.of == m.at { out.push(starts[i].clone()) } }
+    }
+    fn actions(m: Terms, t: Term, mut out: Vec<Op>) {
+        let left = t.open.len() - m.kept()
+        if left == 0 { return }
+        let s = t.open[t.open.len() - 1]
+        for op in m.ops { if allowed(op, s) && t.ops.len() - m.before.len() + left + parts(op, s).len() <= m.most { out.push(op) } }
+    }
+    fn step(_m: Terms, t: Term, op: Op) -> Option<Term> { .Some(t.with(op)) }
+}
+
+/// Every whole program of `m`, shortest first.
+fn Terms.all(m: Terms) -> Vec<Program> needs { std.test.Asserts } {
+    let g = verify.spec<Terms, Term, Op>(m.clone()).try_explore(verify.ExploreOptions { name: "effects" })
+    // There may be more shares than ways to start.
+    if g.space.states_len() == 0 && m.of > 1 { return [] }
+    assert g.verdict is .Proved(_)
+    let out: Vec<Program> = []
+    for i in 0..g.space.states_len() {
+        let .Some(t) = g.space.get_cloned(i) else { continue }
+        if t.open.len() > m.kept() { continue }
+        for op in m.after { t = t.with(op) }
+        out.push(program(t.ops))
+    }
+    out
+}

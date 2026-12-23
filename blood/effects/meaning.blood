@@ -1,0 +1,507 @@
+/// What a program does, read off the spec and run on an explicit stack: one frame for each thing still to be
+/// done, an installation among them. A continuation is the frames above its installation, and that one, moved
+/// off the stack (§7).
+///
+/// Which implementation a request gets follows §5.6.1 and §3.4.2: the innermost `given` around it in its own
+/// function, else what the caller of the function had there, else the host. A clause has what was there around
+/// the `given` that installed it, and a resumed body has what it had (§6.1).
+namespace effects
+
+/// What the names mean at a place. An installation is its number plus 1, and 0 the host.
+@derive(Copy)
+struct Env {
+    a: u64 = 0
+    b: u64 = 0
+    r: u64 = 0
+    /// What `k`, `f` and `c` name.
+    k: u64 = 0
+    f: u64 = 0
+    c: u64 = 0
+    /// The frames that `break` and `continue`, `return` and an error leave to.
+    round: u64 = 0
+    function: u64 = 0
+    capture: u64 = 0
+}
+
+/// Something to call.
+@derive(Copy)
+enum Value {
+    Continuation(u64)
+    /// The closure whose body is this construct, and where it was made.
+    Closure(u64, Env)
+    /// `fn(x: Int) { x }`
+    Same
+    /// `wrap(v)`
+    Wrapped(u64)
+}
+
+@derive(Copy)
+enum Impl {
+    /// Of the `given` at this place.
+    At(u64)
+    /// `counting`, whose number is in `ran`.
+    Counting
+    /// `Get => 5`, of `under` and `LetOut`.
+    Five
+    /// `Run(g) => g(1) * 3 + g(1)`, around the whole program or one `RunHere`.
+    Runner
+}
+
+@derive(Copy)
+struct Installation {
+    of: Impl
+    env: Env
+    ran: i64 = 0
+}
+
+@derive(Copy)
+enum Leave { Break, Continue, Return, Fail }
+
+@derive(Copy)
+enum Frame {
+    /// The construct whose part is being evaluated, how many parts are done, and the value of the first.
+    Part(u64, Env, u64, i64)
+    /// The installation of this number.
+    Handler(u64)
+    /// A clause owns this continuation (§7), and gives it its answer (`true`) or ends without it.
+    Owner(u64, bool)
+    Add(i64)
+    /// What a function, loop or capturing block leaves to, by its number.
+    Function(u64)
+    Capture(u64)
+    Loop(u64, u64, Env)
+    /// The rounds it began, and their sum.
+    For(u64, u64, Env, u64, i64)
+    /// The end of a `bracket`, to say when it runs.
+    Release(u64)
+    /// Call this once more, for the second half of `twice`.
+    Again(u64, Env)
+}
+
+struct Suspended {
+    frames: Vec<Frame>
+    used: bool = false
+}
+
+enum End {
+    Done(i64)
+    /// The host's answers ran out at a request.
+    Asked
+    /// What a verified program never does.
+    Defect(str)
+    /// It went on too long.
+    Endless
+}
+
+/// A value that a name holds. Another name for it has a `Held` of its own.
+@derive(Copy)
+struct Held {
+    value: Value
+    /// It is a continuation, or keeps one: moving it moves the right to resume (§7, §3.1).
+    owns: bool
+    moved: bool = false
+}
+
+/// One run, with these answers from the host to `Get`. It answers every `Put` with 0.
+struct Run {
+    /// Whether the answers say instead which way each condition goes, whatever its value, whether a `bad()!` fails and
+    /// how often a loop runs. The checker has to allow for all of that, since it doesn't know values.
+    any_way: bool
+    answers: Vec<i64>
+    given: u64 = 0
+    /// Every request that reached the host.
+    trace: Vec<str> = []
+    frames: Vec<Frame> = []
+    installed: Vec<Installation> = []
+    held: Vec<Held> = []
+    suspended: Vec<Suspended> = []
+    fresh: u64 = 0
+    /// Which constructs were evaluated.
+    reached: Vec<bool>
+    end: Option<End> = .None
+    /// Why the checker may refuse the program though this run goes well.
+    excuse: str = ""
+}
+
+/// Reasons to refuse a program whose runs all go well. The first and the last are the spec's (§7: "using it after
+/// transfer is invalid"). With the others the checker loses track of what holds the continuation, and refuses.
+const MOVED: str = "uses a continuation that it used or gave away"
+const IN_CELL: str = "puts a continuation in a `mut`"
+const RETURNED: str = "calls a closure over a continuation that a function returned"
+const IN_REQUEST: str = "gives a continuation to an operation"
+const IN_CLAUSE: str = "gives a continuation to an implementation"
+/// §6.3: "no result [...] may carry that instance beyond its lifetime".
+const OUTLIVES: str = "keeps an installation beyond its end"
+
+/// What to do next.
+@derive(Copy)
+enum Next {
+    Eval(u64, Env)
+    Give(i64)
+    Leave(Leave, u64)
+}
+
+fn Run.name(mut r: Run) -> u64 { r.fresh += 1; r.fresh }
+
+fn Run.hold(mut r: Run, value: Value, owns: bool) -> u64 { r.held.push(Held { value, owns }); r.held.len() - 1 }
+
+fn Run.excused(mut r: Run, why: str) { if r.excuse == "" { r.excuse = why.clone() } }
+
+/// Give what `h` holds to another name.
+fn Run.moves(mut r: Run, h: u64) -> u64 {
+    let v = r.held[h]
+    if v.moved { r.excused(MOVED) }
+    r.held[h].moved = v.owns
+    r.hold(v.value, v.owns)
+}
+
+/// The names as the closure or clause at `i` keeps them, for as long as it lives.
+fn Run.kept(mut r: Run, p: Program, i: u64, env: Env) -> Env {
+    let out = env
+    if p.names(i, .K) && r.held[env.k].owns { out.k = r.moves(env.k) }
+    if p.names(i, .F) && r.held[env.f].owns { out.f = r.moves(env.f) }
+    out
+}
+
+/// Whether keeping these names keeps a continuation.
+fn Run.owning(r: Run, p: Program, i: u64, env: Env) -> bool { p.names(i, .K) && r.held[env.k].owns || p.names(i, .F) && r.held[env.f].owns }
+
+/// `f` becomes a closure with the body at `i`.
+fn Run.closure(mut r: Run, p: Program, i: u64, env: Env) -> u64 {
+    let owns = r.owning(p, i, env)
+    let made = r.kept(p, i, env)
+    r.hold(.Closure(i, made), owns)
+}
+
+fn Run.stop(mut r: Run, move e: End) -> Next {
+    if r.end.is_none() { r.end = .Some(move e) }
+    .Give(0)
+}
+
+fn Run.host(mut r: Run, what: str, asks: bool) -> i64 {
+    if r.end.is_some() { return 0 }
+    if asks && !r.any_way { if r.answer() is .Some(n) { r.trace.push(what.clone()); return n } else { return 0 } }
+    r.trace.push(what.clone())
+    0
+}
+
+fn Run.answer(mut r: Run) -> Option<i64> {
+    if r.given == r.answers.len() {
+        let _ = r.stop(.Asked)
+        return .None
+    }
+    r.given += 1
+    .Some(r.answers[r.given - 1])
+}
+
+/// Which way a condition goes.
+fn Run.holds(mut r: Run, value: bool) -> bool { if r.any_way { r.answer() == Option.Some(1) } else { value } }
+
+/// Give up the frames of `c` for good, innermost first: what they own is cleaned up once.
+fn Run.discard(mut r: Run, c: u64) {
+    if r.suspended[c].used { return }
+    r.suspended[c].used = true
+    let frames = std.mem.take(mut r.suspended[c].frames)
+    frames.reverse()
+    for f in frames { r.drop_frame(f) }
+}
+
+fn Run.drop_frame(mut r: Run, f: Frame) {
+    match f {
+        .Release(i) => { let _ = r.host("H.Put(${200 + i})", false) }
+        .Owner(c, _) => r.discard(c)
+        _ => {}
+    }
+}
+
+fn Run.install(mut r: Run, of: Impl, env: Env) -> u64 {
+    r.installed.push(Installation { of, env })
+    r.frames.push(.Handler(r.installed.len()))
+    r.installed.len()
+}
+
+/// Perform the operation of installation `n`, for `Run` with the closure `given`.
+fn Run.perform(mut r: Run, p: Program, n: u64, given: u64) -> Next {
+    let at = r.frames.len()
+    loop {
+        if at == 0 { return r.stop(.Defect("uses an installation that isn't there")) }
+        at -= 1
+        if r.frames[at] is .Handler(m) && m == n { break }
+    }
+    let frames = [r.frames[i] for i in at..r.frames.len()]
+    r.frames.truncate(at)
+    r.suspended.push(Suspended { frames: move frames })
+    let c = r.suspended.len() - 1
+    let i = r.installed[n - 1]
+    let env = Env { round: 0, function: 0, capture: 0, ..i.env }
+    let .At(place) = i.of else {
+        r.frames.push(.Owner(c, true))
+        r.installed[n - 1].ran += 1
+        if i.of is .Five { return .Give(5) }
+        if i.of is .Counting { return .Give(i.ran + 1) }
+        r.frames.push(.Again(given, env))
+        return r.call(given, env)
+    }
+    let form = if p.nodes[place].op is .Given(form, _) { form } else { Form.Count }
+    let body = p.nodes[place].parts[0]
+    match form {
+        .Tail => r.frames.push(.Owner(c, true))
+        .Count => {
+            r.installed[n - 1].ran += 1
+            r.frames.push(.Owner(c, true))
+            r.frames.push(.Add(i.ran + 1))
+        }
+        .Keep | .Helper => {
+            r.frames.push(.Owner(c, false))
+            env.k = r.hold(.Continuation(c), true)
+            if form == Form.Helper {
+                env.function = r.name()
+                r.frames.push(.Function(env.function))
+            }
+        }
+        .Drop => r.discard(c)
+    }
+    .Eval(body, env)
+}
+
+fn Run.get_a(mut r: Run, p: Program, env: Env) -> Next { if env.a == 0 { .Give(r.host("A.Get()", true)) } else { r.perform(p, env.a, 0) } }
+fn Run.get_b(mut r: Run, p: Program, env: Env) -> Next { if env.b == 0 { .Give(r.host("B.Ask()", true)) } else { r.perform(p, env.b, 0) } }
+
+/// Call `v` with 1, where these implementations are the default.
+fn Run.call(mut r: Run, v: u64, env: Env) -> Next {
+    if r.held[v].moved { r.excused(MOVED) }
+    r.held[v].moved = r.held[v].owns
+    match r.held[v].value {
+        .Same => .Give(1)
+        .Wrapped(w) => r.call(w, env)
+        .Closure(body, made) => .Eval(body, Env { a: env.a, b: env.b, r: env.r, round: 0, function: 0, capture: 0, ..made })
+        .Continuation(c) => {
+            if r.suspended[c].used { return r.stop(.Defect("resumes a continuation twice")) }
+            r.resume(c)
+            .Give(1)
+        }
+    }
+}
+
+fn Run.resume(mut r: Run, c: u64) {
+    r.suspended[c].used = true
+    for f in std.mem.take(mut r.suspended[c].frames) { r.frames.push(f) }
+}
+
+fn Env.of(e: Env, n: Name) -> u64 { match n { .K => e.k, .F => e.f, .C => e.c } }
+
+fn Run.eval(mut r: Run, p: Program, i: u64, env: Env) -> Next {
+    r.reached[i] = true
+    let n = p.nodes[i].parts
+    match p.nodes[i].op {
+        .One => .Give(1)
+        .Get(e) => if e == Eff.A { r.get_a(p, env) } else { r.get_b(p, env) }
+        .ReadA => r.get_a(p, env)
+        .GetC => r.perform(p, env.c, 0)
+        .Put => .Give(r.host("H.Put($i)", false))
+        .Fail => if r.holds(true) { .Leave(.Fail, env.capture) } else { .Give(1) }
+        .Break => .Leave(.Break, env.round)
+        .Continue => .Leave(.Continue, env.round)
+        .Return => .Leave(.Return, env.function)
+        .Call(f) => r.call(env.of(f), env)
+        .Once(f) | .Twice(f) | .Never(f) | .Wrap(f) | .Under(f) | .Run(f) | .RunHere(f) => {
+            let owns = r.held[env.of(f)].owns
+            let given = r.moves(env.of(f))
+            r.pass(p, p.nodes[i].op, given, owns, env)
+        }
+        .Let => .Eval(n[1], Env { f: r.closure(p, n[0], env), ..env })
+        .Store => {
+            r.excused(IN_CELL)
+            .Eval(n[0], Env { f: r.moves(env.k), ..env })
+        }
+        .Open => .Eval(n[0], Env { f: r.moves(env.k), ..env })
+        .LetOut => {
+            // The installation has begun and ended when the closure is called.
+            if p.names(n[0], .C) { r.excused(OUTLIVES) }
+            r.installed.push(Installation { of: .Five, env })
+            .Eval(n[1], Env { f: r.closure(p, n[0], Env { c: r.installed.len(), ..env }), ..env })
+        }
+        .Loop => {
+            let inside = Env { round: r.name(), ..env }
+            r.frames.push(.Loop(inside.round, n[0], inside))
+            .Eval(n[0], inside)
+        }
+        .For => {
+            let inside = Env { round: r.name(), ..env }
+            r.next_round(inside.round, n[0], inside, 0, 0)
+        }
+        .Capture => {
+            // The checker lets a block fail at its start, also when nothing in it can.
+            if r.any_way && r.holds(true) { return .Give(7) }
+            let inside = Env { capture: r.name(), ..env }
+            r.frames.push(.Capture(inside.capture))
+            .Eval(n[0], inside)
+        }
+        .Bracket => {
+            let _ = r.host("H.Put(${100 + i})", false)
+            r.frames.push(.Release(i))
+            .Eval(n[0], env)
+        }
+        .Guard => {
+            r.frames.push(.Part(i, env, 1, 0))
+            r.call(env.k, env)
+        }
+        .If => {
+            r.frames.push(.Part(i, env, 1, 0))
+            r.get_b(p, env)
+        }
+        .Then | .And | .While | .Counting => {
+            r.frames.push(.Part(i, env, 1, 0))
+            .Eval(n[0], env)
+        }
+        .Reinstall => {
+            if r.owning(p, n[0], env) { r.excused(IN_CLAUSE) }
+            r.frames.push(.Part(i, env, 1, 0))
+            .Eval(n[1], Env { a: r.install(.At(i), env), ..env })
+        }
+        .Failing => if r.holds(true) { .Leave(.Fail, env.capture) } else { .Eval(n[0], Env { a: r.install(.Five, env), ..env }) }
+        .Rebind => .Eval(n[0], Env { a: env.c, ..env })
+        .Given(form, eff) => {
+            // A clause names the outer `k` unless it binds its own.
+            let clause = !(form is .Keep | .Helper) && r.owning(p, n[0], env)
+            if clause { r.excused(IN_CLAUSE) }
+            let made = if clause { r.kept(p, n[0], env) } else { env }
+            let around = r.install(.At(i), made)
+            .Eval(n[1], if eff == Eff.A { Env { a: around, c: around, ..env } } else { Env { b: around, ..env } })
+        }
+    }
+}
+
+/// `op` gets the function `f` with the name `h`.
+fn Run.pass(mut r: Run, p: Program, op: Op, h: u64, owns: bool, env: Env) -> Next {
+    match op {
+        .Never(_) => .Give(1)
+        .Twice(_) => {
+            r.frames.push(.Again(h, env))
+            r.call(h, env)
+        }
+        .Wrap(_) => {
+            if owns { r.excused(RETURNED) }
+            let w = r.hold(.Wrapped(h), owns)
+            r.call(w, env)
+        }
+        .Under(_) => {
+            let around = r.install(.Five, env)
+            r.call(h, Env { a: around, ..env })
+        }
+        .Run(_) | .RunHere(_) => {
+            if owns { r.excused(IN_REQUEST) }
+            if op is .RunHere(_) { return r.perform(p, r.install(.Runner, env), h) }
+            if env.r == 0 { .Give(r.host("R.Run(<closure>)", false)) } else { r.perform(p, env.r, h) }
+        }
+        _ => r.call(h, env)
+    }
+}
+
+/// `v` is the value of what the top frame waited for.
+fn Run.give(mut r: Run, p: Program, f: Frame, v: i64) -> Next {
+    match f {
+        .Handler(_) | .Function(_) | .Capture(_) | .Loop(_, _, _) => .Give(v)
+        .Add(n) => .Give(v + n)
+        .Release(_) => {
+            r.drop_frame(f)
+            .Give(v)
+        }
+        .Owner(c, true) => {
+            r.resume(c)
+            .Give(v)
+        }
+        .Owner(c, false) => {
+            r.discard(c)
+            .Give(v)
+        }
+        .Again(w, env) => {
+            r.frames.push(.Add(v * 3))
+            r.call(w, env)
+        }
+        .For(name, i, env, rounds, sum) => r.next_round(name, i, env, rounds, sum * 3 + v)
+        .Part(i, env, done, first) => {
+            let n = p.nodes[i].parts
+            match p.nodes[i].op {
+                .If | .Guard => .Eval(if r.holds(v == 0) { n[0] } else { n[1] }, env)
+                .Then => {
+                    if done == 2 { return .Give(first * 3 + v) }
+                    r.frames.push(.Part(i, env, 2, v))
+                    .Eval(n[1], env)
+                }
+                .Counting => {
+                    let around = r.install(.Counting, env)
+                    r.installed[around - 1].ran = v
+                    .Eval(n[1], Env { a: around, c: around, ..env })
+                }
+                .Reinstall => {
+                    if done == 2 { return .Give(first * 3 + v) }
+                    r.frames.push(.Part(i, env, 2, v))
+                    .Eval(n[1], Env { a: r.install(.At(i), env), ..env })
+                }
+                .And => {
+                    if done == 2 || !r.holds(v == 0) { return .Give(if v == 0 { 1 } else { 0 }) }
+                    r.frames.push(.Part(i, env, 2, v))
+                    .Eval(n[1], env)
+                }
+                _ => {
+                    // `while`: after the body comes the condition again.
+                    if done == 1 && !r.holds(v == 0) { return .Give(1) }
+                    r.frames.push(.Part(i, env, 3 - done, 0))
+                    .Eval(n[2 - done], env)
+                }
+            }
+        }
+    }
+}
+
+fn Run.next_round(mut r: Run, name: u64, i: u64, env: Env, rounds: u64, sum: i64) -> Next {
+    if rounds == 2 || !r.holds(true) { return .Give(sum) }
+    r.frames.push(.For(name, i, env, rounds + 1, sum))
+    .Eval(i, env)
+}
+
+/// Leave to the frame of this number, dropping those above it (§7.1). `.None`: it isn't this one.
+fn Run.leave(mut r: Run, f: Frame, how: Leave, to: u64) -> Option<Next> {
+    match f {
+        .Function(n) | .Capture(n) => if n == to { return .Some(.Give(if how is .Fail { 7 } else { 1 })) }
+        .Loop(n, i, env) => if n == to {
+            if how is .Break { return .Some(.Give(1)) }
+            r.frames.push(f)
+            return .Some(.Eval(i, env))
+        }
+        .For(n, i, env, rounds, sum) => if n == to {
+            return .Some(r.next_round(n, i, env, rounds, sum))
+        }
+        _ => {}
+    }
+    r.drop_frame(f)
+    .None
+}
+
+/// More steps than any program tried takes, unless it never ends.
+const STEPS: u64 = 400
+
+fn run(p: Program, any_way: bool, answers: Vec<i64>) -> Run {
+    let r = Run { any_way, answers: answers.clone(), reached: [false for _ in p.nodes] }
+    let function = r.name()
+    r.frames.push(.Function(function))
+    let next = Next.Eval(0, Env { r: if p.runs() { r.install(.Runner, Env {}) } else { 0 }, function })
+    let steps: u64 = 0
+    loop {
+        if r.end.is_some() { break }
+        steps += 1
+        if steps > STEPS { let _ = r.stop(.Endless); break }
+        if next is .Eval(i, env) { next = r.eval(p, i, env); continue }
+        let top = (try r.frames.pop()).ok()
+        match next {
+            .Give(v) => next = if top is .Some(f) { r.give(p, f, v) } else { r.stop(.Done(v)) }
+            .Leave(how, to) => {
+                let .Some(f) = top else { next = r.stop(.Defect("leaves to something that has ended")); continue }
+                if r.leave(f, how, to) is .Some(n) { next = n }
+            }
+            _ => {}
+        }
+    }
+    r
+}

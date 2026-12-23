@@ -1,0 +1,321 @@
+/// The part of Telos that the search for handler bugs talks about: which programs there are, and how each
+/// is written. Nothing here is shared with the checker or the runtime.
+namespace effects
+
+/// What the programs share. `Put` always reaches the host. A program that uses `Run` declares the effect itself, since
+/// what one closure given to `Run` requires counts for all.
+const HEADER: str = "error Bad\neffect A = Get -> Int\neffect B = Ask -> Int\neffect H = Put(n: Int) -> Int\nfn bad() -> Result<Int, Bad> { Bad }\n"
+
+/// The other declarations, each after what the programs that need it say.
+const SHARED: Vec<(str, str)> = [
+    ("read_a(", "fn read_a() -> Int requires A { A.Get }\n")
+    ("once(", "fn once(f) -> Int { f(1) }\n")
+    ("twice(", "fn twice(f) -> Int { f(1) * 3 + f(1) }\n")
+    ("never(", "fn never(f) -> Int { 1 }\n")
+    ("wrap(", "fn wrap(f: fn(Int) -> Int) { fn(x: Int) { f(x) } }\n")
+    ("counting(", "impl counting(from: Int) for A {\n mut n = from\n Get => { n += 1\n n }\n}\n")
+    ("failing(", "impl failing() for A {\n let n = bad()!\n Get => n\n}\n")
+    ("under(", "fn under(f: fn(Int) -> Int) -> Int { f(1) given impl A { Get => 5 } }\n")
+]
+
+@derive(Eq, Hash, Copy)
+enum Eff { A, B }
+
+/// The continuation `k`, the closure `f` and the installation `c`.
+@derive(Eq, Hash, Copy)
+enum Name { K, F, C }
+
+/// What a clause does with its continuation.
+@derive(Eq, Hash, Copy)
+enum Form {
+    /// `Get => e`
+    Tail
+    /// `Get => e`, adding how often it ran, from a `mut` of the implementation.
+    Count
+    /// `Get, k => e`
+    Keep
+    /// `Get, k => h(k)`, with `e` in the function `h`.
+    Helper
+    /// `Get, _ => e`
+    Drop
+}
+
+/// One construct. Its parts `a`, `b` are expressions, evaluated in that order unless it says otherwise.
+@derive(Eq, Hash, Copy)
+enum Op {
+    One
+    /// `A.Get` or `B.Ask`, and `read_a()`, which declares that it requires `A`.
+    Get(Eff)
+    ReadA
+    /// `c.Get`, for the innermost `given` of `A`, which gets the name `c`.
+    GetC
+    /// `H.Put(n)`, where `n` tells the places in a program apart.
+    Put
+    /// `bad()!`, which leaves the innermost `Capture`.
+    Fail
+    /// `a * 3 + b`
+    Then
+    /// `B.Ask == 0 ? { a } ?? { b }`
+    If
+    /// `0 == a && 0 == b`
+    And
+    /// `f(1)`, and passing `f` to one of the functions of the header, or to `R.Run`.
+    Call(Name)
+    Once(Name)
+    Twice(Name)
+    Never(Name)
+    Wrap(Name)
+    Under(Name)
+    Run(Name)
+    /// The same with an implementation of `Run` right here.
+    RunHere(Name)
+    /// `let f = fn(x: Int) { a }`, then `b`.
+    Let
+    /// `mut f = a closure`, then `f = k` and `b`.
+    Store
+    /// `let f = k(_)`, then `a`.
+    Open
+    /// `let f = { fn(x: Int) { a } } given ... as c`, then `b`: a closure that leaves an installation.
+    LetOut
+    /// A loop that `a` ends, `a` in a loop that runs twice, and `while 0 == a { b }`.
+    Loop
+    For
+    While
+    Break
+    Continue
+    /// `return 1`, in a function.
+    Return
+    /// A `match` whose first arm has the guard `0 == k(1)`: `a` if it holds and `b` if not.
+    Guard
+    /// `match ({ a }) { Ok(v) => v, Err(_) => 7 }`
+    Capture
+    /// `bracket` that says when it begins and ends, around `a`.
+    Bracket
+    /// `b given impl A { a }` or `B`: the clause comes first.
+    Given(Form, Eff)
+    /// `b given counting(a)`
+    Counting
+    /// `let i = impl A { a }`, with a `mut`, and then `b given i` twice.
+    Reinstall
+    /// `a given failing()`, whose setup fails before `a` runs.
+    Failing
+    /// `a given c`: the installation named `c` becomes the default again.
+    Rebind
+}
+
+/// What may stand at a place.
+@derive(Eq, Hash, Copy)
+struct Scope {
+    k: bool = false
+    f: bool = false
+    c: bool = false
+    /// Inside a `Capture`, so an error may be raised.
+    capture: bool = false
+    /// Inside a `Loop`, and inside that or a `For`.
+    looped: bool = false
+    again: bool = false
+    function: bool = false
+}
+
+/// The scopes of the parts of `op` in a place with scope `s`.
+fn parts(op: Op, s: Scope) -> Vec<Scope> {
+    let inner = Scope { capture: false, looped: false, again: false, function: false, ..s }
+    match op {
+        .One | .Get(_) | .ReadA | .GetC | .Put | .Fail | .Call(_) | .Once(_) | .Twice(_) | .Never(_) | .Wrap(_) | .Under(_) | .Run(_) | .RunHere(_) => []
+        .Break | .Continue | .Return => []
+        .Then | .If | .And | .Guard => [s, s]
+        .Let => [inner, Scope { f: true, ..s }]
+        .Store | .Open => [Scope { f: true, ..s }]
+        .LetOut => [Scope { c: true, ..inner }, Scope { f: true, ..s }]
+        .Loop => [Scope { looped: true, again: true, ..s }]
+        .For => [Scope { looped: false, again: true, ..s }]
+        .While => [s, Scope { looped: false, again: false, ..s }]
+        .Capture => [Scope { capture: true, ..s }]
+        // Its body is a closure.
+        .Bracket => [Scope { looped: false, again: false, function: false, ..s }]
+        .Counting => [s, Scope { c: true, ..s }]
+        .Reinstall => [inner, Scope { c: false, ..s }]
+        .Rebind | .Failing => [s]
+        .Given(form, eff) => [
+            match form { .Keep => Scope { k: true, ..inner }, .Helper => Scope { k: true, function: true }, _ => inner }
+            Scope { c: s.c || eff == Eff.A, ..s }
+        ]
+    }
+}
+
+fn Scope.has(s: Scope, n: Name) -> bool { match n { .K => s.k, .F => s.f, .C => s.c } }
+
+fn allowed(op: Op, s: Scope) -> bool {
+    match op {
+        .Call(n) | .Once(n) | .Twice(n) | .Never(n) | .Wrap(n) | .Under(n) | .Run(n) | .RunHere(n) => s.has(n)
+        .GetC | .Rebind => s.c
+        .Fail | .Failing => s.capture
+        .Break => s.looped
+        .Continue => s.again
+        .Return => s.function
+        .Guard | .Store | .Open => s.k
+        _ => true
+    }
+}
+
+/// A program in the order it is written, and the scopes of the places still open, the next one last.
+@derive(Eq, Hash)
+struct Term {
+    ops: Vec<Op>
+    open: Vec<Scope>
+}
+
+/// A program with nothing in it yet.
+fn blank() -> Term { Term { ops: [], open: [Scope { function: true }] } }
+
+fn Term.with(t: Term, op: Op) -> Term {
+    let ops = t.ops.clone()
+    let open = t.open.clone()
+    ops.push(op)
+    if (try open.pop()).ok() is .Some(s) {
+        let more = parts(op, s)
+        more.reverse()
+        for m in more { open.push(m) }
+    }
+    Term { ops: move ops, open: move open }
+}
+
+/// A construct and the places of its parts.
+struct Node {
+    op: Op
+    parts: Vec<u64>
+}
+
+struct Program { nodes: Vec<Node> }
+
+fn program(ops: Vec<Op>) -> Program {
+    let nodes = [Node { op, parts: [] } for op in ops]
+    // The parts of a construct come right after it, each whole.
+    let i = ops.len()
+    let whole: Vec<u64> = []
+    while i > 0 {
+        i -= 1
+        for _ in parts(ops[i], Scope {}) { if (try whole.pop()).ok() is .Some(p) { nodes[i].parts.push(p) } }
+        whole.push(i)
+    }
+    Program { nodes: move nodes }
+}
+
+/// Whether an error can leave the part at `i`.
+fn Program.fails(p: Program, i: u64) -> bool {
+    if p.nodes[i].op is .Fail | .Failing { return true }
+    if p.nodes[i].op is .Capture { return false }
+    for q in p.nodes[i].parts { if p.fails(q) { return true } }
+    false
+}
+
+/// Whether `op` gives its first (0) or second (1) part an `n` of its own.
+fn binds(op: Op, part: u64, n: Name) -> bool {
+    match op {
+        .Store | .Open => n == Name.F
+        .Let => part == 1 && n == Name.F
+        .LetOut => n == if part == 0 { Name.C } else { Name.F }
+        .Counting => part == 1 && n == Name.C
+        .Given(form, eff) => if part == 0 { n == Name.K && form is .Keep | .Helper } else { n == Name.C && eff == Eff.A }
+        _ => false
+    }
+}
+
+/// Whether the part at `i` uses the `n` from outside it.
+fn Program.names(p: Program, i: u64, n: Name) -> bool {
+    let op = p.nodes[i].op
+    let here = match op {
+        .Call(m) | .Once(m) | .Twice(m) | .Never(m) | .Wrap(m) | .Under(m) | .Run(m) | .RunHere(m) => m == n
+        .Guard | .Store | .Open => n == Name.K
+        .GetC | .Rebind => n == Name.C
+        _ => false
+    }
+    if here { return true }
+    let q = p.nodes[i].parts
+    for j in 0..q.len() { if !binds(op, j, n) && p.names(q[j], n) { return true } }
+    false
+}
+
+fn show_name(n: Name) -> str { match n { .K => "k", .F => "f", .C => "c" } }
+
+/// The implementation that a `given` at `i` installs. Functions it needs go to `functions`, under names with `tag`.
+fn Program.show_impl(p: Program, i: u64, form: Form, eff: Eff, tag: str, mut functions: str) -> str {
+    let e = p.show(p.nodes[i].parts[0], tag, mut functions)
+    let get = if eff == Eff.A { "Get" } else { "Ask" }
+    let clause = match form {
+        .Tail => "$get => { $e }"
+        .Count => "mut n = 0\n $get => { n += 1\n n + { $e } }"
+        .Keep => "$get, k => { $e }"
+        .Drop => "$get, _ => { $e }"
+        .Helper => {
+            functions.push("fn h${i}_$tag(k: fn(Int) -> Int) -> Int { $e }\n")
+            "$get, k => h${i}_$tag(k)"
+        }
+    }
+    "impl ${if eff == Eff.A { "A" } else { "B" }} { $clause }"
+}
+
+/// The construct at `i`, as an expression that may stand between braces or as an operand.
+fn Program.show(p: Program, i: u64, tag: str, mut functions: str) -> str {
+    let n = p.nodes[i].parts
+    let a: str = if n.len() > 0 && !(p.nodes[i].op is .Given(_, _)) { p.show(n[0], tag, mut functions) } else { "" }
+    let b: str = if n.len() > 1 { p.show(n[1], tag, mut functions) } else { "" }
+    match p.nodes[i].op {
+        .One => "1"
+        .Get(e) => if e == Eff.A { "A.Get" } else { "B.Ask" }
+        .ReadA => "read_a()"
+        .GetC => "c.Get"
+        .Put => "H.Put($i)"
+        .Fail => "bad()!"
+        .Then => "($a * 3 + $b)"
+        .If => "(B.Ask == 0 ? { $a } ?? { $b })"
+        .And => "(0 == $a && 0 == $b ? { 1 } ?? { 0 })"
+        .Call(f) => "${show_name(f)}(1)"
+        .Once(f) => "once(${show_name(f)})"
+        .Twice(f) => "twice(${show_name(f)})"
+        .Never(f) => "never(${show_name(f)})"
+        .Wrap(f) => "{ let w = wrap(${show_name(f)})\n w(1) }"
+        .Under(f) => "under(${show_name(f)})"
+        .Run(f) => "R_$tag.Run(${show_name(f)})"
+        .RunHere(f) => "(R_$tag.Run(${show_name(f)}) given run_$tag())"
+        .Let => "{ let f = fn(x: Int) { $a }\n $b }"
+        .Store => "{ mut f = fn(x: Int) { x }\n f = k\n $a }"
+        .Open => "{ let f = k(_)\n $a }"
+        .LetOut => "{ let f = { fn(x: Int) { $a } } given impl A { Get => 5 } as c\n $b }"
+        .Loop => "{ loop { let v = $a\n break v } }"
+        .For => "{ mut s = 0\n for i in 0..1 { s = s * 3 + $a }\n s }"
+        .While => "{ while (0 == $a) { let _ = $b }\n 1 }"
+        .Break => "{ break 1 }"
+        .Continue => "{ continue }"
+        .Return => "{ return 1 }"
+        .Guard => "(match 0 { _ ?> 0 == k(1) => { $a }\n _ => { $b } })"
+        .Capture => "(match ({ $a + 0 }) { Ok(v) => v${if p.fails(n[0]) { "\n Err(_) => 7" } else { "" }} })"
+        .Bracket => "bracket(fn { H.Put(${100 + i}) }, fn(_) { let _ = H.Put(${200 + i}) }, fn(_) { $a })${if p.fails(n[0]) { "!" } else { "" }}"
+        .Given(form, eff) => {
+            let with = p.show_impl(i, form, eff, tag, mut functions)
+            let alias = if eff == Eff.A && p.names(n[1], .C) { " as c" } else { "" }
+            "({ $b } given $with$alias)"
+        }
+        .Counting => "({ $b } given counting($a) as c)"
+        .Reinstall => "{ let i = impl A { mut n = 0\n Get => { n += 1\n n + { $a } } }\n (({ $b } given i) * 3 + ({ $b } given i)) }"
+        .Rebind => "({ $a } given c)"
+        .Failing => "({ $a } given failing())"
+    }
+}
+
+fn Program.runs(p: Program) -> bool {
+    for n in p.nodes { if n.op is .Run(_) | .RunHere(_) { return true } }
+    false
+}
+
+/// The function `NAME` for this program, and those it needs. `row`: its `requires` clause, or "".
+fn Program.source(p: Program, name: str, row: str) -> str {
+    let functions: str = ""
+    let body = p.show(0, name, mut functions)
+    let whole = body.clone()
+    if p.runs() {
+        functions.push("effect R_$name = Run(f: fn(Int) -> Int) -> Int\nimpl run_$name() for R_$name { Run(g) => g(1) * 3 + g(1) }\n")
+        whole = "({ $body } given run_$name())"
+    }
+    "${functions}fn $name() -> Int $row{ $whole }\n"
+}

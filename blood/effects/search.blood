@@ -1,0 +1,263 @@
+/// Whether the checker and the runtime treat a program as it is meant.
+namespace effects
+
+/// Every run of a program: one for each way the host can answer, 0 or 1, up to so many times. Or, with `any_way`, one
+/// for each way its conditions can go, until one goes wrong.
+struct Runs {
+    runs: Vec<Run>
+    /// Some run asked for more answers, or didn't end.
+    open: bool
+    /// The effects whose requests reached the host.
+    effects: Vec<str>
+    /// The first thing some run did that no verified program may.
+    defect: str
+    /// Why it may be refused all the same.
+    excuse: str
+    /// Whether some construct was never evaluated.
+    idle: bool
+}
+
+const ANSWERS: u64 = 4
+
+fn runs_of(p: Program, any_way: bool, most: u64) -> Runs {
+    let out = Runs { runs: [], open: false, effects: [], defect: "", excuse: "", idle: false }
+    let reached: Vec<bool> = [false for _ in p.nodes]
+    let left: Vec<Vec<i64>> = [[]]
+    while (try left.pop()).ok() is .Some(answers) {
+        if any_way && out.defect != "" { break }
+        let r = run(p, any_way, answers)
+        for i in 0..reached.len() { if r.reached[i] { reached[i] = true } }
+        for t in r.trace {
+            let effect: str = "${t[0..1]}"
+            if !out.effects.contains(effect) { out.effects.push(move effect) }
+        }
+        if out.excuse == "" { out.excuse = r.excuse.clone() }
+        if r.end is .Some(.Defect(d)) && out.defect == "" { out.defect = d.clone() }
+        if r.end is .Some(.Endless) { out.open = true }
+        if r.end is .Some(.Asked) {
+            if answers.len() < most {
+                for n: i64 in 0..2 { let more = answers.clone(); more.push(1 - n); left.push(move more) }
+                continue
+            }
+            out.open = true
+        }
+        out.runs.push(move r)
+    }
+    out.effects.sort()
+    out.idle = reached.contains(false)
+    out
+}
+
+/// What the runtime does with the answers of `r`, and how it ends, in the words of `wanted`.
+fn ran(p: embed.Program, name: str, row: Vec<str>, r: Run, budget: u64) -> str {
+    let out: str = ""
+    let given: u64 = 0
+    let started = try p.start(name, [], row, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })
+    if started is .Err(e) { return e.message() }
+    let .Ok(x) = started else { return "" }
+    loop {
+        let step = try x.step(budget)
+        if step is .Err(e) { return "$out${e.message()}" }
+        if step is .Ok(.Paused) { continue }
+        if step is .Ok(.Done(v)) { return "$out${v.display()}" }
+        let .Ok(.Suspended(o)) = step else { return "${out}cancelled" }
+        let asks = o.request.op == "Get" || o.request.op == "Ask"
+        if asks && given == r.answers.len() { return "${out}asked" }
+        // Its name is `R_` and the program's.
+        out.push("${if o.request.op == "Run" { "R" } else { o.request.effect.clone() }}.${o.request.op}(${std.text.join([a.display() for a in o.request.args], ", ")}) ")
+        let answer = if asks { r.answers[given] } else { 0 }
+        if asks { given += 1 }
+        if (try x.complete(o.token, embed.HostValue.int(answer))) is .Err(e) { return "$out${e.message()}" }
+    }
+}
+
+fn wanted(r: Run) -> str {
+    let out: str = ""
+    for t in r.trace { out.push("$t ") }
+    match r.end {
+        .Some(.Done(v)) => out.push("$v")
+        .Some(.Asked) => out.push("asked")
+        _ => out.push("...")
+    }
+    out
+}
+
+/// What the checker says of a text: ready to run, or refused with a code and line for each error.
+struct Checked {
+    program: Option<embed.Program> = .None
+    errors: Vec<(str, u64)> = []
+    text: str = ""
+}
+
+fn checked(text: str) -> Checked {
+    let out = Checked {}
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return out }
+    match move (try check.load(source, .RequireVerified)) {
+        .Err(e) => for d in e.diagnostics {
+            if d.severity is .Warning { continue }
+            if out.text == "" { out.text = d.render(source) }
+            if d.js_location(source) is .Some(at) { out.errors.push((d.code.clone(), at.0.to_u64())) }
+        }
+        .Ok(l) => match move (try embed.Program.from_checked(check.compile(l.program, l.report))) {
+            .Ok(p) => out.program = .Some(move p)
+            .Err(e) => out.text = e.message()
+        }
+    }
+    out
+}
+
+/// What came of some programs.
+struct Tally {
+    verified: u64 = 0
+    runs: u64 = 0
+    /// How many were refused, for each reason that the runs give.
+    refused: Map<str, u64> = Map.new()
+    /// The first program that isn't treated as it is meant, and how.
+    wrong: str = ""
+}
+
+fn Tally.fault(mut t: Tally, p: Program, what: str) { if t.wrong == "" { t.wrong = "$what\n${p.source("main", "")}" } }
+
+fn Tally.shown(t: Tally) -> str {
+    let out = "${t.verified} verified, ${t.runs} runs"
+    let whys = t.refused.keys()
+    whys.sort()
+    for w in whys { out.push("; ${t.refused.lookup(w) ?? 0} $w") }
+    out
+}
+
+/// How many programs are checked together, each as functions of its own.
+const TOGETHER: u64 = 20
+
+/// The programs of one text, the function of the program at `i` named `NAMEi`, and the line where each begins.
+struct Sheet {
+    text: str
+    starts: Vec<u64>
+}
+
+fn sheet(programs: Vec<Program>, of: Vec<u64>, name: str, rows: Vec<str>) -> Sheet {
+    let out = Sheet { text: HEADER.clone(), starts: [] }
+    let sources = [programs[of[j]].source("$name${of[j]}", if rows.is_empty() { "" } else { rows[j] }) for j in 0..of.len()]
+    for d in SHARED { for s in sources { if s.contains(d.0) { out.text.push(d.1); break } } }
+    for s in sources {
+        out.starts.push(std.text.split(out.text, "\n").len())
+        out.text.push(s)
+    }
+    out
+}
+
+/// The code of the first error in the lines of the program at `j`.
+fn Sheet.refused(s: Sheet, c: Checked, j: u64) -> Option<str> {
+    for e in c.errors { if e.1 >= s.starts[j] && (j + 1 == s.starts.len() || e.1 < s.starts[j + 1]) { return .Some(e.0.clone()) } }
+    .None
+}
+
+fn judge(programs: Vec<Program>) -> Tally {
+    let t = Tally {}
+    let from: u64 = 0
+    while from < programs.len() {
+        let to = std.num.min(from + TOGETHER, programs.len())
+        let left: Vec<u64> = [i for i in from..to]
+        from = to
+        while !left.is_empty() {
+            let s = sheet(programs, left, "p", [])
+            let got = checked(s.text)
+            if got.program is .Some(p) {
+                let slow = p.clone()
+                slow.collect_always()
+                for i in left { judge_verified(mut t, p, slow, "p$i", programs[i]) }
+                if from / TOGETHER % 4 == 1 { judge_rows(mut t, p, programs, left) }
+                break
+            }
+            // An error may hide others, so the rest is checked again.
+            let kept: Vec<u64> = []
+            for j in 0..left.len() {
+                if s.refused(got, j) is .Some(code) { judge_refused(mut t, code, programs[left[j]]) } else { kept.push(left[j]) }
+            }
+            if kept.len() == left.len() {
+                t.fault(programs[left[0]], "refused, not for a line of a program: ${got.text}")
+                break
+            }
+            left = move kept
+        }
+    }
+    t
+}
+
+/// The checker doesn't say whether it is right: `given c` in a clause, for a `c` from around the implementation.
+const NOT_DECIDED: str = "isn't decided"
+
+fn Program.rebinds(p: Program) -> bool {
+    for n in p.nodes { if n.op is .Given(_, _) | .Reinstall && p.names(n.parts[0], .C) { return true } }
+    false
+}
+
+/// Why the spec, or what the checker is known not to follow, lets it refuse `p`; or "".
+fn reason(p: Program, code: str) -> str {
+    let runs = runs_of(p, false, ANSWERS)
+    if runs.defect != "" { return runs.defect.clone() }
+    let most: u64 = ANSWERS
+    let ways = runs_of(p, true, most)
+    while ways.defect == "" && ways.excuse == "" && ways.open && most < 16 {
+        most *= 2
+        ways = runs_of(p, true, most)
+    }
+    if ways.defect != "" { return "on a path that its values rule out: ${ways.defect}" }
+    if ways.excuse != "" { return ways.excuse.clone() }
+    if code == "unchecked" && p.rebinds() { return NOT_DECIDED.clone() }
+    // No run can tell what the checker saw there.
+    if ways.idle { "has a part that never runs" } else { "" }
+}
+
+fn judge_refused(mut t: Tally, code: str, p: Program) {
+    let why = reason(p, code)
+    if why == "" { t.fault(p, "too strict: refused with $code"); return }
+    t.refused.insert(why.clone(), (t.refused.lookup(why) ?? 0) + 1)
+}
+
+/// `slow` is the same program, collecting garbage after every step.
+fn judge_verified(mut t: Tally, checked: embed.Program, slow: embed.Program, name: str, p: Program) {
+    t.verified += 1
+    let all = runs_of(p, false, ANSWERS)
+    if all.defect != "" { t.fault(p, "unsound: verified, but it ${all.defect}"); return }
+    let row = row_of(checked, name)
+    let effects: Vec<str> = ["${e[0..1]}" for e in row]
+    for e in all.effects { if !effects.contains(e) { t.fault(p, "unsound: $e isn't in its row") } }
+    let ways = runs_of(p, true, ANSWERS)
+    // What one closure given to `Run` requires counts for all.
+    if !ways.idle && !ways.open && !p.runs() { for e in effects { if !ways.effects.contains(e) { t.fault(p, "too strict: $e is in its row") } } }
+    for r in all.runs {
+        if r.end is .Some(.Endless) { continue }
+        t.runs += 1
+        let got = ran(checked, name, row, r, std.u64.MAX)
+        if got != wanted(r) { t.fault(p, "runtime: $got, not ${wanted(r)}") }
+        if t.verified % 4 != 0 { continue }
+        if ran(checked, name, row, r, 1) != got { t.fault(p, "runtime: it differs when it pauses at every step") }
+        if ran(slow, name, row, r, std.u64.MAX) != got { t.fault(p, "runtime: it differs when it collects at every step") }
+    }
+}
+
+fn row_of(p: embed.Program, name: str) -> Vec<str> { if (try p.signature(name)) is .Ok(s) { s.requirements.clone() } else { [] } }
+
+/// A `requires` clause with the inferred row is accepted, and one that leaves out an effect of it is refused.
+fn judge_rows(mut t: Tally, p: embed.Program, programs: Vec<Program>, of: Vec<u64>) {
+    let whole: Vec<str> = []
+    let short: Vec<str> = []
+    let some: Vec<u64> = []
+    for i in of {
+        let row = [e.replace("R_p", "R_q") for e in row_of(p, "p$i")]
+        whole.push("requires { ${std.text.join(row, ", ")} } ")
+        if row.is_empty() { continue }
+        let kept = [row[j].clone() for j in 0..row.len() if j != i % row.len()]
+        short.push("requires { ${std.text.join(kept, ", ")} } ")
+        some.push(i)
+    }
+    let s = sheet(programs, of, "q", whole)
+    let got = checked(s.text)
+    if got.program.is_none() { t.fault(programs[of[0]], "the row it needs isn't enough: ${got.text}") }
+    if some.is_empty() { return }
+    let s = sheet(programs, some, "q", short)
+    let got = checked(s.text)
+    for j in 0..some.len() { if s.refused(got, j) != Option.Some("requirements") { t.fault(programs[some[j]], "unsound: verified with ${short[j]}") } }
+}
