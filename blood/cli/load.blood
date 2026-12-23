@@ -71,17 +71,60 @@ fn read_stdin() -> str needs { std.sys.Stdio } fails { Unread } {
 
 /// Read the entry `file` (or standard input), load its graph and link it.
 pub fn load(file: str) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unread } {
-    let text = if file == STDIN { read_stdin()? } else { read_file(file)? }
+    let files = watch.Files.new()
+    load_noting(file, mut files)?
+}
+
+/// `load`, adding to `files` what it read, and what it looked for and could not read.
+pub fn load_noting(file: str, mut files: watch.Files) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unread } {
+    let read = if file == STDIN { try read_stdin() } else { try read_file(file) }
+    if file != STDIN { files.add(file, if read is .Ok(t) { .Some(t.clone()) } else { .None }) }
+    let text = (move read)?
     let made = try core.Source.new("", text.clone())
     if made is .Err(e) { fail Unread { reason: "source is ${e.len} bytes; the limit is ${std.u32.MAX} bytes" } }
     let root = parent(file)
     let id = if file == STDIN { "main" } else { stem(file) }
     let host = FileHost { root: move root, id: move id, name: display_name(file), text: move text }
-    let linked = provide { modules.Host.Files(move host) } { try modules.load_graph(file) }
+    let paths = host.clone()
+    let linked = provide { modules.Host.Files(move host) } { try load_graph(file, paths, mut files) }
     match move linked {
         .Ok(l) => .Linked(move l)
         .Err(r) => .Rejected(move r)
     }
+}
+
+/// `modules.load_graph`, adding to `files` what the host was asked for.
+fn load_graph(entry: str, paths: FileHost, mut files: watch.Files) -> modules.Linked needs { modules.Host, std.sys.Fs } fails { modules.Rejected } {
+    let graph = modules.ModuleGraph.new(entry, modules.Limits {})
+    while !graph.is_complete() {
+        for request in graph.requests() {
+            let answered: Result<(), modules.AnswerError> = .Ok(())
+            match request {
+                .Resolve { ticket, importer, specifier, .. } => match (try modules.Host.resolve(importer, specifier)) {
+                    .Ok(id) => answered = try graph.resolved(ticket, id)
+                    .Err(e) => {
+                        let path = paths.path(specifier)
+                        files.add(path, watch.text_of(path))
+                        answered = try graph.failed(ticket, e.reason.clone())
+                    }
+                }
+                .Load { ticket, id } => match (try modules.Host.load(id)) {
+                    .Ok(l) => {
+                        if id != paths.id { files.add(l.origin, .Some(l.text.clone())) }
+                        answered = try graph.loaded(ticket, l.origin.clone(), l.text.clone())
+                    }
+                    .Err(e) => {
+                        let path = paths.path(id)
+                        files.add(path, watch.text_of(path))
+                        answered = try graph.failed(ticket, e.reason.clone())
+                    }
+                }
+            }
+            // Each pending request is answered once.
+            assert answered.is_ok()
+        }
+    }
+    graph.link()?
 }
 
 /// `Path::parent`, with `.` for the working directory (a script named without a directory).
