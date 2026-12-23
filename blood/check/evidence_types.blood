@@ -55,17 +55,20 @@ fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
         (.Fn(xs, xr, q), .Fn(ys, yr, r)) => s.same_all(xs, ys) && s.same(xr.view(), yr.view()) && s.reqs.raw(q) == s.reqs.raw(r)
         (.Packed(i), .Packed(j)) | (.Option(i), .Option(j)) | (.List(i), .List(j)) => s.same(i.view(), j.view())
         (.Request(i, p), .Request(j, q)) => s.same(i.view(), j.view()) && s.same(p.view(), q.view())
-        (.Error(q), .Error(r)) => s.find_row(q) == s.find_row(r)
+        (.Error(q), .Error(r)) => s.same_row(q, r)
         (.Live(m), .Live(n)) | (.State(m), .State(n)) | (.Effect(m), .Effect(n)) => m == n
         (.View(m), .View(n)) => m == n
         (.Fixed(m), .Fixed(n)) => m == n
         (.Tuple(xs), .Tuple(ys)) => s.same_all(xs, ys)
         (.Interface(m, xs), .Interface(n, ys)) | (.Union(m, xs), .Union(n, ys)) => m == n && s.same_all(xs, ys)
-        (.Result(i, q), .Result(j, r)) => s.same(i.view(), j.view()) && s.find_row(q) == s.find_row(r)
+        (.Result(i, q), .Result(j, r)) => s.same(i.view(), j.view()) && s.same_row(q, r)
         (.Record(_, _), .Record(_, _)) => s.same_records(x, y)
         _ => false
     }
 }
+
+/// Whether two error sets are the same: closed ones by their members, wherever they were written.
+fn Store.same_row(s: Store, q: u64, r: u64) -> bool { s.find_row(q) == s.find_row(r) || s.row_fixed(q) && s.row_fixed(r) && s.row_names(q) == s.row_names(r) }
 
 fn Store.same_records(s: Store, x: Ty, y: Ty) -> bool {
     let .Some(a) = s.record_view(x) else { return false }
@@ -121,7 +124,7 @@ fn Store.matches(s: Store, pattern: Ty, target: Ty, mut m: Matching) -> bool {
         (.Fn(xs, x, r), .Fn(ys, y, _)) => (m.open.contains(r) || s.same(p, t)) && xs.len() == ys.len() && s.matches_all(xs, ys, mut m) && s.matches(x.view(), y.view(), mut m)
         (.Tuple(xs), .Tuple(ys)) => xs.len() == ys.len() && s.matches_all(xs, ys, mut m)
         (.Interface(a, xs), .Interface(b, ys)) | (.Union(a, xs), .Union(b, ys)) => a == b && xs.len() == ys.len() && s.matches_all(xs, ys, mut m)
-        (.Result(x, q), .Result(y, r)) => s.matches(x.view(), y.view(), mut m) && s.find_row(q) == s.find_row(r)
+        (.Result(x, q), .Result(y, r)) => s.matches(x.view(), y.view(), mut m) && s.same_row(q, r)
         _ => s.same(p, t)
     }
 }
@@ -132,10 +135,12 @@ struct Measure {
     occ: Map<u64, u64>
     path: Vec<str>
     structural: bool
+    /// Whether to count the errors of a result too.
+    results: bool
 }
 
-fn Store.measure(s: Store, t: Ty, structural: bool) -> Measure {
-    let m = Measure { size: 0, occ: Map.new(), path: [], structural }
+fn Store.measure(s: Store, t: Ty, structural: bool, results: bool) -> Measure {
+    let m = Measure { size: 0, occ: Map.new(), path: [], structural, results }
     s.measure_in(t, mut m)
     m
 }
@@ -153,6 +158,18 @@ fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
             for a in s.alternatives(name, args) {
                 m.size += 1
                 for f in a.fields { s.measure_in(f, mut m) }
+            }
+            let _ = try m.path.pop()
+        }
+        .Result(ok, row) => {
+            s.measure_in(ok.view(), mut m)
+            // The payloads of a derived implementation's errors are below it, as a union's are.
+            let at = "Result ${std.text.join(s.row_names(row), " ")}"
+            if !m.results || m.path.len() >= 64 || m.size >= 4096 || list_has(m.path, at) { return }
+            m.path.push(at)
+            for n in s.row_names(row) {
+                m.size += 1
+                for f in s.error_fields(n) { s.measure_in(f, mut m) }
             }
             let _ = try m.path.pop()
         }

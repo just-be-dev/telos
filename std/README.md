@@ -167,6 +167,7 @@ pub effect Codec<T> =
 | Pair or triple | Fixed-length array | `STuple(items)` |
 | Record | Object with exactly the declared fields | `SObject(fields)` |
 | Tagged union | One property named for the tag, containing its encoded payload | `SUnion(tags)` |
+| `Result` | One property, `Ok` with the value or the name of the error with its payload | `SUnion(tags)`, `Ok` first |
 
 The current runtime supports arbitrary-precision integers and finite binary64
 floats. The decoder keeps the two numeric cases distinct. A host using JS
@@ -178,6 +179,14 @@ and extra properties fail. An optional field is still required, with `[]`
 for absence. This keeps `None`, `Some(())` and `Some(None)` distinct.
 A nullary tag carries null, and a multi-argument tag carries a tuple.
 Unknown tags and invalid payloads return `Err(DecodeError(...))`.
+
+A result follows the rules of a tagged union whose tags are `Ok` and its errors. For
+`Result<Int, Missing | Gone>` with `error Missing(id: Int)` and `error Gone`, the values
+are `{"Ok": 1}`, `{"Missing": 7}` and `{"Gone": null}`. Results inside results stay
+apart: `Ok(Err(Gone))` is `{"Ok": {"Gone": null}}`. A tag that is not one of the declared
+errors is rejected. Two errors with the same name from different modules cannot share a
+result here. The same derivation gives results `std/equal` and `std/display`. It is in
+the [Blood build](../blood/README.md) so far; the Rust checker still refuses it.
 
 Ask a named requirement `c: Codec<T>` for `c.schema(4)` to expand four
 container levels. The limit applies only to the schema. A remaining container

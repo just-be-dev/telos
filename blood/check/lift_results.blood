@@ -1,0 +1,203 @@
+/// Structural implementations over a `Result` (spec §5.6.3): `impl<k, T, R> Codec<{ [k](T), ..R }>`
+/// also ranges over the cases of `Result<A, E>`, which are `Ok(A)` and then the errors of `E` by
+/// spelling. An error set has no declaration to specialize from, so the checker asks for the sets a
+/// program needs (`Checker.want_result`) and the pipeline checks again with their implementations.
+///
+/// A step over a result leaves `Result<A, rest | #rest>`. `#rest` stands for the cases already taken.
+/// No value has it, and no program can write it, so an installation for `Result<A, rest>` cannot
+/// answer for part of a larger result.
+namespace check
+
+/// The marker error of a result whose first cases are taken.
+const TAKEN: str = "#rest"
+
+/// An error set for which `effect` must be derived, by the names of its members.
+struct ResultNeed {
+    effect: str
+    errors: Vec<str>
+    /// The first request that needs it.
+    at: core.Span
+}
+
+/// The name of a declaration as its module spells it.
+fn spelled(linked: str) -> str { linked[0..linked.find("@") ?? linked.len()].clone() }
+
+/// `Result<A, errors>` as a family, or `.None` when a member is not declared.
+fn Family.of_result(errors: Vec<str>, decls: Vec<ast.Decl>, span: core.Span) -> Option<Family> {
+    let ok = syntax.ident("#ok", span)
+    let members: Vec<ast.OpCase> = []
+    for d in decls {
+        if d is .Error(e) { if list_has(errors, e.name.name) {
+            let params: Vec<ast.OpParam> = []
+            for f in e.fields { if f.ty is .Some(t) { params.push(ast.OpParam { name: .Some(f.name.clone()), ty: t.clone(), span: f.span }) } }
+            members.push(ast.OpCase { name: e.name.clone(), params, answer: .None, span })
+        } }
+    }
+    if members.len() != errors.len() { return .None }
+    members.sort_by { a, b => spelled(a.name.name).cmp(spelled(b.name.name)) }
+    let _ = try members.insert(0, ast.OpCase { name: syntax.ident("Ok", span), params: [ast.OpParam { name: .None, ty: named_type(ok, []), span }], answer: .None, span })
+    .Some(Family { name: syntax.ident("Result", span), params: [ok], members, effect: false, result: true })
+}
+
+/// The result without its first `i` cases.
+fn Family.result_suffix(f: Family, i: u64) -> ast.Type {
+    let span = f.name.span
+    let set: Vec<ast.Type> = []
+    for j in std.num.max(i, 1)..f.members.len() { set.push(named_type(f.members[j].name, [])) }
+    if i > 0 { set.push(named_type(syntax.ident(TAKEN, span), [])) }
+    let errors = if set.is_empty() { named_type(syntax.ident("Never", span), []) } else { ast.Type { kind: .Union(set), span } }
+    named_type(f.name, [named_type(f.params[0], []), errors])
+}
+
+/// The spelling an implementation sees as its label.
+fn Family.label(f: Family, i: u64) -> str { if f.result { spelled(f.members[i].name.name) } else { f.members[i].name.name.clone() } }
+
+/// `Ok(p)` for the first case and `Err(E(ps))` for an error.
+fn RowSite.result_pattern(x: RowSite, args: Vec<ast.Pattern>, span: core.Span) -> ast.PatternKind {
+    let case: ast.PatternKind = .Ctor { name: x.op().name.clone(), args: args.clone() }
+    if x.index == 0 { return move case }
+    .Ctor { name: syntax.ident("Err", span), args: [ast.Pattern { kind: move case, span }] }
+}
+
+/// `..rest => body` once a case is taken: only errors remain, so `Err(e)` with `rest` the smaller result.
+fn RowSite.result_remainder(x: RowSite, mut arm: ast.MatchArm, name: ast.Ident) {
+    let at = name.span
+    let rest = syntax.ident("#error", at)
+    arm.pattern.kind = .Ctor { name: syntax.ident("Err", at), args: [ast.Pattern { kind: .Bind(rest.clone()), span: at }] }
+    let value = err_of(syntax.var(rest.name, at), at)
+    let ty = x.family.result_suffix(x.index + 1)
+    if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(with_typed(name, ty, value, move g)) }
+    let body = std.mem.replace(mut arm.body, syntax.node(.Unit, at))
+    arm.body = with_typed(name, ty, value, move body)
+}
+
+fn err_of(e: ast.Expr, span: core.Span) -> ast.Expr { syntax.call(syntax.var("Err", span), syntax.one_expr(e.clone()), span, span) }
+
+/// `{ let name: ty = value; body }` at the body.
+fn with_typed(name: ast.Ident, ty: ast.Type, value: ast.Expr, move body: ast.Expr) -> ast.Expr {
+    let span = body.span
+    let stmts: Vec<ast.Stmt> = []
+    stmts.push(ast.Stmt { kind: .Let { name: name.clone(), mutable: false, ty: .Some(ty.clone()), init: value.clone() }, span: name.span })
+    stmts.push(ast.Stmt { kind: .Expr(move body), span })
+    syntax.node(.Block(ast.Block { stmts: move stmts, span }), span)
+}
+
+/// The constructed case `value` with the type of the whole family, which a result of a result needs to
+/// tell its layers apart (§8.3.2).
+fn RowSite.result_value(x: RowSite, value: ast.Expr) -> ast.Expr {
+    let at = value.span
+    let made = syntax.ident("#made", at)
+    with_typed(made, x.family.suffix(x.index), if x.index == 0 { value.clone() } else { err_of(value, at) }, syntax.var(made.name, at))
+}
+
+/// Add the implementations `needs` asks for to a lifted program. Whether there were any new ones.
+fn derive_results(mut out: Lifted, needs: Vec<ResultNeed>) -> bool {
+    let made: Vec<ast.Decl> = []
+    for need in needs {
+        for n in 0..out.templates.len() {
+            let t = out.templates[n].clone()
+            let .Some(boxed) = t.row else { continue }
+            let row = boxed.view().to_owned()
+            if t.effect.name != need.effect { continue }
+            let seen = true
+            for e in need.errors { if list_has(row.hidden, e) { seen = false } }
+            let .Some(f) = Family.of_result(need.errors, out.program.decls, t.span) else { continue }
+            if !seen { continue }
+            for i in 2..f.members.len() {
+                if f.label(i) != f.label(i - 1) { continue }
+                out.errors.push(LiftError { code: CANONICAL, message: "${need.effect} cannot be derived for a Result with two errors spelled ${f.label(i)}, since a label is all that tells its cases apart; implement it for this Result (spec §5.6.3)", at: need.at })
+                return true
+            }
+            if f.members.len() > 256 {
+                out.errors.push(LiftError { code: CANONICAL, message: "A structural row supports at most 256 members", at: t.span })
+                return true
+            }
+            let open = if t.effect_args[0].kind is .Record { rest, .. } { rest.is_some() } else { false }
+            for i in 0..f.members.len() {
+                if !open && i + 1 != f.members.len() { continue }
+                // Sets with the same last members share the implementations for them.
+                let key: str = "$n $i"
+                if i > 0 { key = "$n rest" }
+                for j in std.num.max(i, 1)..f.members.len() { key.push(" ${f.members[j].name.name}") }
+                if !out.derived.insert(key) { continue }
+                if out.derived.len() > 4096 {
+                    out.errors.push(LiftError { code: CANONICAL, message: "Too many structural row specializations", at: t.span })
+                    return true
+                }
+                if specialize_member(mut out, t, row, f, i) is .Some(d) {
+                    let next = d.clone()
+                    next.name.name = "${d.name.name}_${out.derived.len()}"
+                    made.push(.Impl(next))
+                }
+            }
+        }
+    }
+    if made.is_empty() { return false }
+    out.program.decls.append_move(move made)
+    true
+}
+
+// --- what the checker asks for ------------------------------------------------------
+
+/// The rows inside `t`.
+fn Store.error_rows(s: Store, t: Ty, mut out: Set<u64>) {
+    let p = s.prune(t)
+    match p {
+        .Result(_, r) | .Error(r) => { let _ = out.insert(s.find_row(r)) }
+        .Shape(row, _) => { if row is .Some(r) { let _ = out.insert(s.find_row(r)) } }
+        _ => {}
+    }
+    for i in parts(p) { s.error_rows(i, mut out) }
+}
+
+/// The bodies of the group are checked, so an inferred error set that no signature mentions has all its
+/// members: close it before a request for a result of a known type selects an implementation.
+fn Checker.close_result(mut c: Checker, keys: Vec<Ty>) {
+    if keys.len() != 1 || c.any_flexible(keys) { return }
+    let .Result(_, row) = c.store.prune(keys[0]) else { return }
+    if c.store.row_fixed(row) { return }
+    let generic: Set<u64> = Set.new()
+    for s in c.group_sigs { c.store.error_rows(s, mut generic) }
+    if !generic.contains(c.store.find_row(row)) { c.store.fix_row(row) }
+}
+
+/// No implementation of `effect` matches `keys`: ask for a derived one when they are one result whose
+/// errors are known. The program's own implementation for a result with these errors would overlap it.
+fn Checker.want_result(mut c: Checker, effect: str, keys: Vec<Ty>, at: core.Span) {
+    if keys.len() != 1 || !c.result_effects.contains(effect) { return }
+    let .Result(_, row) = c.store.prune(keys[0]) else { return }
+    if !c.store.row_fixed(row) { return }
+    let errors = c.store.row_names(row)
+    for k in c.canonicals {
+        if k.effect != effect || k.structural { continue }
+        let head = canonical_head(k.scheme.ty)
+        if head.is_empty() { continue }
+        let .Result(_, other) = c.store.prune(head[0]) else { continue }
+        if c.store.row_names(other) != errors { continue }
+        c.error(CANONICAL, "${c.fmt_instance(effect, keys)} cannot be derived beside the implementation for ${c.fmt(head[0])}, which has the same errors: the two would overlap. Implement it too, or name that one and install it with given (spec §5.6.3)", at)
+        return
+    }
+    for n in c.wanted_results { if n.effect == effect && n.errors == errors { return } }
+    c.wanted_results.push(ResultNeed { effect: effect.clone(), errors, at })
+}
+
+// --- label arms ---------------------------------------------------------------------
+
+/// The cases of `Result<ok, row>` that `[label](payload)` stands for (§2.3.3).
+fn Checker.result_members(c: Checker, ok: Ty, row: u64) -> MemberFamily {
+    let out = MemberFamily { cases: [], effect: .None, impossible: [] }
+    let names = c.store.row_names(row)
+    // The errors of an open set may still grow.
+    if names.is_empty() && !c.store.row_fixed(row) { return out }
+    if names_has(names, TAKEN) { out.impossible.push("Ok") } else if !c.store.is_never(ok) { out.cases.push(MemberCase { name: "Ok", arity: 1 }) }
+    for n in names { if n != TAKEN { out.cases.push(MemberCase { name: n.clone(), arity: c.store.error_fields(n).len(), error: true }) } }
+    out
+}
+
+/// The error that an arm `Err(E(...))` covers whatever its payload.
+fn covered_error(arm: ast.MatchArm) -> Option<str> {
+    if match_core(arm.pattern).kind is .Ctor { name, args } {
+        if name.name == "Err" && args.len() == 1 { return covered_member(ast.MatchArm { pattern: args[0].clone(), guard: arm.guard.clone(), body: arm.body.clone(), span: arm.span }) }
+    }
+    .None
+}

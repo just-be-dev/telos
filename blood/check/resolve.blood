@@ -214,6 +214,10 @@ fn Checker.visit_error_set(mut c: Checker, t: ast.Type, mut names: Vec<str>) {
         .Name { name, args } => {
             if args.is_empty() {
                 if name.name == "Never" { return }
+                if name.name == TAKEN {
+                    names.push(name.name.clone())
+                    return
+                }
                 if c.store.errors.contains(name.name) {
                     names.push(name.name.clone())
                     return

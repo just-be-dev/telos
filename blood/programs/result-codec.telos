@@ -1,0 +1,231 @@
+// A Result as JSON (std/codec) and operations that fail in a protocol (std/protocol).
+import std/json.{Json, Object, Array, Integer, Text, Null}
+import std/codec.{Codec, DecodeError, Schema, SInt, encode, decode}
+import std/protocol.{Protocol, Operation, perform_encoded}
+import std/equal.{equal}
+import std/display.{display}
+
+error Gone
+error Missing(id: Int)
+error Moved(to: String, code: Int)
+error Deep(inner: Result<Int, Gone>, more: List<Int>)
+error Shut
+error Refused = Gone | Missing | Moved
+
+type Inner = Result<Int, Missing>
+type Tree = Leaf | Node(Result<Tree, Gone>)
+
+effect Posts =
+    | Fetch(id: Int) -> Result<String, Refused>
+    | Count -> Int
+
+impl posts() for Posts {
+    Fetch(id) => match id {
+        1 => "one"
+        2 => Gone
+        3 => Moved("4", 301)
+        _ => Missing(id)
+    }
+    Count => 4
+}
+
+fn catalog() -> List<Operation> requires tools: Protocol<Posts> {
+    tools.catalog(3)
+}
+
+fn serve(name: String, arguments: Json) -> Result<Json, DecodeError> requires { tools: Protocol<Posts>, Posts } {
+    let request = tools.request(name, arguments)!
+    perform_encoded(request)
+}
+
+fn fetch(id: Int) -> Result<Json, DecodeError> requires Posts {
+    serve("Fetch", Object([("id", Integer(id))]))
+}
+
+// expect: [{ answer: SInt, arguments: SObject([]), name: "Count" }, { answer: SUnion([("Ok", SString), ("Gone", SNull), ("Missing", SInt), ("Moved", STuple([SString, SInt]))]), arguments: SObject([("id", SInt)]), name: "Fetch" }]
+fn test_schema() requires {} {
+    catalog()
+}
+
+// An error without a payload carries null, and one with several fields a tuple.
+// expect: (Ok(Object([("Ok", Text("one"))])), Ok(Object([("Gone", Null)])), Ok(Object([("Moved", Array([Text("4"), Integer(301)]))])), Ok(Object([("Missing", Integer(9))])))
+fn test_failing_operation() requires {} {
+    (fetch(1), fetch(2), fetch(3), fetch(9)) given posts()
+}
+
+fn read(wire: Json) -> Result<Result<String, Refused>, DecodeError> {
+    decode(wire)
+}
+
+// expect: (Ok(Ok("a")), Ok(Err(Gone)), Ok(Err(Moved("b", 2))), Ok(Err(Missing(3))))
+fn test_decode() requires {} {
+    (read(Object([("Ok", Text("a"))])), read(Object([("Gone", Null)])), read(Object([("Moved", Array([Text("b"), Integer(2)]))])),
+        read(Object([("Missing", Integer(3))])))
+}
+
+// expect: (Err(DecodeError("unknown tag")), Err(DecodeError("unknown tag")), Err(DecodeError("expected integer")), Err(DecodeError("expected a single tagged property")))
+fn test_reject() requires {} {
+    (read(Object([("Lost", Null)])), read(Object([("DecodeError", Text("x"))])), read(Object([("Missing", Text("3"))])), read(Text("Gone")))
+}
+
+fn again(value: Result<Inner, Gone>) -> Result<Result<Inner, Gone>, DecodeError> {
+    decode(encode(value))
+}
+
+// expect: (Ok(Ok(Ok(1))), Ok(Ok(Err(Missing(2)))), Ok(Err(Gone)), Object([("Ok", Object([("Missing", Integer(2))]))]))
+fn test_nested() requires {} {
+    let inner: Inner = Err(Missing(2))
+    let whole: Result<Inner, Gone> = Ok(inner)
+    (again(Ok(Ok(1))), again(whole), again(Err(Gone)), encode(whole))
+}
+
+fn own_error(value: Result<Int, DecodeError>) -> Result<Result<Int, DecodeError>, DecodeError> {
+    decode(encode(value))
+}
+
+// The decoder's own failure stays apart from a decoded one.
+// expect: (Ok(Err(DecodeError("inner"))), Ok(Ok(1)))
+fn test_decode_error_as_data() requires {} {
+    (own_error(Err(DecodeError("inner"))), own_error(Ok(1)))
+}
+
+type Row = { a: Result<Int, Refused>, b: List<Result<Bool, Gone>>, c: Result<(), Never>? }
+
+fn row_again(row: Row) -> Result<Row, DecodeError> {
+    decode(encode(row))
+}
+
+fn tree_again(tree: Tree) -> Result<Tree, DecodeError> {
+    decode(encode(tree))
+}
+
+fn deep_again(value: Result<Int, Deep>) -> Result<Result<Int, Deep>, DecodeError> {
+    decode(encode(value))
+}
+
+// expect: (Ok({ a: Err(Missing(3)), b: [Ok(true), Err(Gone)], c: Some(Ok(())) }), Ok(Node(Ok(Node(Err(Gone))))), Ok(Err(Deep(Err(Gone), [1, 2]))))
+fn test_inside_other_types() requires {} {
+    (row_again({ a: Err(Missing(3)), b: [Ok(true), Err(Gone)], c: Some(Ok(())) }), tree_again(Node(Ok(Node(Err(Gone))))),
+        deep_again(Err(Deep(Err(Gone), [1, 2]))))
+}
+
+fn positive(n: Int) {
+    n < 0 ? {
+        Missing(n)
+    }
+    n == 0 ? {
+        Gone
+    }
+    n
+}
+
+fn encode_missing<A>(value: Result<A, Missing>) -> Json requires Codec<A> {
+    encode(value)
+}
+
+fn encode_any(value) {
+    encode(value)
+}
+
+// Inferred error sets, a capturing block and generic functions.
+// expect: (Object([("Missing", Integer(-1))]), Object([("Gone", Null)]), Object([("Missing", Integer(-2))]), Object([("Ok", Text("x"))]), Object([("Ok", Integer(5))]))
+fn test_inferred() requires {} {
+    let captured = ({
+        let n = positive(-2)!
+        n + 1
+    })
+    (encode(positive(-1)), encode(positive(0)), encode(captured), encode_missing(Ok("x")), encode_any(positive(5)))
+}
+
+impl always() for Codec<Result<Int, Missing>> {
+    encode(value) => Text("override")
+    decode(wire) => DecodeError("override")
+    schema(depth) => SInt
+}
+
+impl negated() for Codec<Int> {
+    encode(n) => Integer(-n)
+    decode(wire) => match wire {
+        Integer(n) => -n
+        _ => DecodeError("expected integer")
+    }
+    schema(depth) => SInt
+}
+
+fn narrow(n: Int) -> Result<Int, Missing> {
+    Missing(n)
+}
+
+fn wide(n: Int) -> Result<Int, Gone | Missing> {
+    Missing(n)
+}
+
+// A scoped codec replaces that result and no part of a larger one, and one for a payload applies inside.
+// expect: (Text("override"), Object([("Missing", Integer(1))]), Object([("Missing", Integer(-1))]))
+fn test_scoped() requires {} {
+    (encode(narrow(1)) given always(), encode(wide(1)) given always(), encode(wide(1)) given negated())
+}
+
+impl Codec<Result<Bool, Shut>> {
+    encode(value) => match value {
+        Ok(b) => Text(b ? "yes" ?? "no")
+        Err(Shut) => Null
+    }
+    decode(wire) => match wire {
+        Null => Ok(Err(Shut))
+        Text(s) => Ok(Ok(s == "yes"))
+        _ => DecodeError("expected a word")
+    }
+    schema(depth) => SInt
+}
+
+// A handwritten implementation for one result is chosen, wherever its error set is written again.
+// expect: (Array([Text("yes"), Null]), Ok(Err(Shut)))
+fn test_handwritten() requires {} {
+    let values: List<Result<Bool, Shut>> = [Ok(true), Err(Shut)]
+    let back: Result<Result<Bool, Shut>, DecodeError> = decode(Null)
+    (encode(values), back)
+}
+
+// Every structural implementation over constructors ranges over results.
+// expect: (true, false, false, false, "Ok(1)", "Missing(-1)", "Moved((a, 2))")
+fn test_equal_and_display() requires {} {
+    let moved: Result<Int, Refused> = Err(Moved("a", 2))
+    (equal(positive(1), positive(1)), equal(positive(0), positive(1)), equal(positive(-1), positive(-2)), equal(positive(0), positive(-1)),
+        display(positive(1)), display(positive(-1)), display(moved))
+}
+
+effect Shape<T> = shape -> String
+
+impl Shape<Int> {
+    shape => "Int"
+}
+
+impl Shape<Never> {
+    shape => ""
+}
+
+impl<k, T, R> Shape<{ [k](T), ..R }> requires { payload: Shape<T>, rest: Shape<R> } {
+    shape => "{k}({payload.shape}) {rest.shape}"
+}
+
+// An implementation can enumerate a result without a value of it (§5.6.3).
+// expect: "Ok(Int) Missing(Int) "
+fn test_enumerate() requires {} {
+    Shape<Result<Int, Missing>>.shape
+}
+
+fn describe(value: Result<Int, Refused>) -> String {
+    match value {
+        Err(Missing(_)) => "missing"
+        [k](payload) => {
+            let text = display(payload)
+            "{k} {text}"
+        }
+    }
+}
+
+// expect: ["Ok 1", "Gone ()", "missing", "Moved (a, 2)"]
+fn test_label_arm() requires {} {
+    [describe(Ok(1)), describe(Err(Gone)), describe(Err(Missing(1))), describe(Err(Moved("a", 2)))]
+}

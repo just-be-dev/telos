@@ -437,11 +437,17 @@ fn Checker.key_part(c: Checker, effect: str, args: Ty) -> Vec<Ty> {
 
 /// Family suffixes retain the same type arguments; their ordering is the number of
 /// consumed members.
-fn consumes_member(head: Vec<Ty>, args: Vec<Ty>) -> bool {
+fn Checker.consumes_member(c: Checker, head: Vec<Ty>, args: Vec<Ty>) -> bool {
     if head.len() != 1 || args.len() != 1 { return false }
     match (head[0], args[0]) {
         (.Interface(from_, _), .Interface(to, _)) => to == "#empty_effect" || proper_suffix(to, from_)
         (.Union(from_, _), .Union(to, _)) => proper_suffix(to, from_)
+        // Taking `Ok` marks the rest, and taking an error shortens it (lift_results.blood).
+        (.Result(_, from_), .Result(_, to)) => {
+            let whole = c.store.row_names(from_)
+            let left = c.store.row_names(to)
+            names_has(left, TAKEN) && (!names_has(whole, TAKEN) || left.len() < whole.len()) && names_minus(left, whole).len() <= 1
+        }
         _ => false
     }
 }
@@ -459,14 +465,15 @@ fn Checker.check_decrease(mut c: Checker) {
         let all = tuple_items(c.store.instantiate(k.scheme))
         // §5.6.6: decrease is measured on keys; determined arguments are outputs.
         let head = if all.is_empty() { [] } else { c.key_part(k.effect, all[0]) }
-        let whole = c.store.measure(.Tuple(head.clone()), k.structural)
+        let derived = k.structural && head.len() == 1 && c.store.prune(head[0]) is .Result(_, _)
+        let whole = c.store.measure(.Tuple(head.clone()), k.structural, derived)
         for i in 0..k.prereqs.len() {
             // Constructor payloads are subvalues even when their type expands back to the
             // enclosing union. Resolution checks regularity at the use site.
             if k.payloads.contains(i) || !graph_reaches(graph, k.prereqs[i], k.effect) || i + 1 >= all.len() { continue }
             let args = c.key_part(k.prereqs[i], all[i + 1])
-            let part = c.store.measure(.Tuple(args.clone()), k.structural)
-            if k.structural && consumes_member(head, args) { continue }
+            let part = c.store.measure(.Tuple(args.clone()), k.structural, derived)
+            if k.structural && c.consumes_member(head, args) { continue }
             let bounded = true
             for v in part.occ.keys_view() { if (part.occ.lookup(v) ?? 0) > (whole.occ.lookup(v) ?? 0) { bounded = false } }
             let step: DecreaseStep = if bounded && part.size < whole.size { .Smaller } else if bounded && part.size == whole.size { .NoLarger } else { .Larger }

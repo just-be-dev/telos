@@ -64,6 +64,8 @@ Supply all key arguments. Trailing determined arguments may be omitted (§5.6.6)
 | 4 | Unique matching canonical implementation | Select it and recursively resolve its prerequisites in the same environment. |
 | 5 | Unresolved requirement | Include it in the inferred row or reject it if the declared row excludes it. |
 
+Two closed error sets are the same type argument when they have the same members, wherever each was written and in whatever order.
+
 An explicit identity requirement always follows its reference. Canonical resolution applies only to unqualified interface requirements. The host supplies any remaining entry requirements. No lookup inspects undeclared dependencies of callers.
 
 At a call, resolve each required implicit implementation parameter in the calling context. Within the callee, use those supplied implementations for its incoming requirements. An operation already resolved to a canonical implementation in the callee stays fixed. Explicitly captured instances retain their original identity (§6.4). A nested function has its own inferred or declared parameters. Merely constructing a function or operation description does not invoke it.
@@ -191,6 +193,25 @@ The ordinary overlap rule still applies. For example, the implementation above o
 | `{ [k](P) -> A, ..R }` | Operation | `P` is the argument record and `A` is the answer | `{}` |
 
 In an interface position, such as the argument of `Effect<F>` or the parameter of `Protocol<F>` constrained by an operation row, `{}` denotes the empty interface. In a value type position it denotes the empty record. The empty tagged union is always written `Never`.
+
+**Results.** The constructor pattern also ranges over `Result<A, E>`. Its first member is `Ok` with the payload `A`. The errors of `E` follow in ascending byte order, each under its own spelling and with its normalized payload. There is no member named `Err`. A result keeps its error set as a distinct kind (§8.1), so this makes no error an ordinary value. `U.[k](payload)` captures the error it constructs, as `Err` does. An unbound label in a match has the same cases (§2.3.3).
+
+```telos
+error Missing(id: Int)
+
+effect Shape<T> = shape -> String
+impl Shape<Int> {
+    shape => "Int"
+}
+impl Shape<Never> {
+    shape => ""
+}
+impl<k, T, R> Shape<{ [k](T), ..R }> requires { payload: Shape<T>, rest: Shape<R> } {
+    shape => "{k}({payload.shape}) {rest.shape}"
+}
+```
+
+`Shape<Result<Int, Missing>>` gives `"Ok(Int) Missing(Int) "`. The remaining type of a step is a result with fewer cases. It is not the result a program can write with those errors, so an installation for `Result<Int, Missing>` never answers for part of a larger result. Reject a result with two errors of the same spelling, since only the label tells them apart. An implementation written for a result with the same errors overlaps the derived one.
 
 Select the first spelling in ascending byte order after expanding spreads or inclusions and substituting type arguments. Bind `k` to that spelling and preserve the member's nominal identity. A pattern without a tail matches a singleton. An empty family has no such member. An optional `as U` after the closing brace binds the whole matched type for this step. The alias is fresh and is omitted from the generic parameter list. The remaining binders must be declared.
 

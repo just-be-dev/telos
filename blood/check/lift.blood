@@ -18,6 +18,9 @@ struct Lifted {
     /// The declarations of the traversal prelude linked into the program.
     library: Vec<str>
     members: MemberExpansion
+    /// The structural implementations over constructors, and what lift_results.blood made of them.
+    templates: Vec<ast.ImplDecl> = []
+    derived: Set<str>
 }
 
 /// An operation with the interface declaring it.
@@ -39,7 +42,7 @@ struct Expansion {
 
 /// Desugar `p`. Idempotent.
 fn lift(p: ast.Program) -> Lifted {
-    let out = Lifted { program: p.clone(), errors: [], includes: Map.new(), library: [], members: MemberExpansion.new() }
+    let out = Lifted { program: p.clone(), errors: [], includes: Map.new(), library: [], members: MemberExpansion.new(), derived: Set.new() }
     out.library = syntax.link_iterate(mut out.program)
     expand_inclusions(mut out)
     expand_member_rows(mut out)
