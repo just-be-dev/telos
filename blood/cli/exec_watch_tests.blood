@@ -99,7 +99,7 @@ test "a program that is refused at first, or is missing, runs once it is right" 
 }
 
 /// The artifact of `text`, saved as `a`.
-fn compiled(text: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } fails { telos.front.Stop, std.sys.IoError } {
+fn compiled(text: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop, std.sys.IoError } {
     telos.put("a.telos", text)?
     assert telos.compile.command(["--out", "new", "a.telos"])? == 0
     // The file system in memory keeps the stamps of a file that is written in place.

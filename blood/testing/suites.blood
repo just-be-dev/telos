@@ -72,21 +72,31 @@ layer modules.Host.Harness(name: str): modules.Host needs { modules.Host } {
     }
 }
 
-/// Run the cases of the test file `path`, whose contents are `text`, that `wanted` names as part of `SUITE > CASE` (all when it is
-/// empty), comparing with `snapshots`.
-pub fn run_suites(path: str, text: str, wanted: str, mut snapshots: Snapshots) -> Vec<Outcome> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { NotRun } {
-    let host = telos.load.FileHost { root: telos.load.parent(path), id: telos.load.stem(path), name: path.clone(), text: text.clone() }
-    let graph = provide { modules.Host.Files(move host), modules.Host.Harness(path) } { try modules.load_graph(HARNESS_ID) }
+/// The harness over a test file, loaded.
+struct Suites { program: embed.Program, origin: telos.cache.Origin }
+
+/// The harness over the test file `path`, whose contents are `text`, from the cache if it has it.
+fn harness(path: str, text: str, cache: Option<telos.cache.Cache>) -> Suites needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { NotRun } {
+    let slot: Option<telos.cache.Slot> = if cache is .Some(c) { .Some(c.slot(.Suites, path, text)) } else { .None }
+    if slot is .Some(s) && s.find() is .Some(k) { if (try embed.Program.load(k.artifact)).ok() is .Some(p) { return Suites { program: move p, origin: .Kept(move k) } } }
+    let graph = provide { modules.Host.Files(telos.load.FileHost.of(path, text)), modules.Host.Harness(path) } { try modules.load_graph(HARNESS_ID) }
     let .Ok(linked) = move graph else { fail refused(path) }
     let front = telos.front.checked(move linked)
     let machine = rt.Machine.new()
     let admitted = try telos.compile.from_front(mut machine, front)
     let .Ok(checked) = admitted else { fail refused(path) }
-    let .Checked(c) = front else { fail refused(path) }
-    let program = embed.Program.of_loaded(move machine, checked)
+    if slot is .Some(s) { telos.compile.keep(s, front, checked) }
+    let .Checked(c) = move front else { fail refused(path) }
+    Suites { program: embed.Program.of_loaded(move machine, checked), origin: .Linked(move c.linked) }
+}
+
+/// Run the cases of the test file `path`, whose contents are `text`, that `wanted` names as part of `SUITE > CASE` (all when it is
+/// empty), comparing with `snapshots`.
+pub fn run_suites(path: str, text: str, wanted: str, mut snapshots: Snapshots, cache: Option<telos.cache.Cache> = .None) -> Vec<Outcome> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { NotRun } {
+    let Suites { program, origin } = harness(path, text, cache)?
 
     let listed = try program.call("cases", [])
-    if listed is .Err(e) { fail NotRun { text: "$path: `tests` ended in a defect\n${defect(c, e)}\n" } }
+    if listed is .Err(e) { fail NotRun { text: "$path: `tests` ended in a defect\n${defect(origin, e)}\n" } }
     let out: Vec<Outcome> = []
     if listed is .Ok(.List(cases)) {
         for i in 0..cases.len() {
@@ -94,7 +104,7 @@ pub fn run_suites(path: str, text: str, wanted: str, mut snapshots: Snapshots) -
             let suite = text_of(parts[0])
             let name = text_of(parts[1])
             if !"$suite > $name".contains(wanted) { continue }
-            if parts[2] is .Bool(skip) && skip { out.push(Outcome { suite, name, status: .Skipped, checks: 0, failures: [] }) } else { out.push(run_case(c, program, i, suite, name, mut snapshots)) }
+            if parts[2] is .Bool(skip) && skip { out.push(Outcome { suite, name, status: .Skipped, checks: 0, failures: [] }) } else { out.push(run_case(origin, program, i, suite, name, mut snapshots)) }
         }
     }
     out
@@ -113,16 +123,16 @@ fn refused(path: str) -> NotRun needs { std.sys.Fs, std.sys.Stdio, std.sys.Env }
 }
 
 /// The defect that ended a run, at its place in the source.
-fn defect(c: telos.front.Checked, e: embed.CallError) -> str { match e { .Failed(d) | .Host(d) => c.linked.render(d) } }
+fn defect(o: telos.cache.Origin, e: embed.CallError) -> str { match e { .Failed(d) | .Host(d) => o.render(d) } }
 
 /// Run case `i` to its end, answering its requests.
-fn run_case(c: telos.front.Checked, program: embed.Program, i: u64, suite: str, name: str, mut snapshots: Snapshots) -> Outcome needs { std.sys.Fs } {
+fn run_case(origin: telos.cache.Origin, program: embed.Program, i: u64, suite: str, name: str, mut snapshots: Snapshots) -> Outcome needs { std.sys.Fs } {
     let out = Outcome { suite: suite.clone(), name: name.clone(), status: .Passed, checks: 0, failures: [] }
     let ended = try {
         let x = program.start("run_case", [embed.HostValue.int(i.to_i64())], program.signature("run_case")?.requirements, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })?
         while x.step(std.u64.MAX)? is .Suspended(o) { if !answer(mut x, o, mut out, mut snapshots)? { break } }
     }
-    if ended is .Err(e) { out.failures.push(Failure { what: "defect", message: defect(c, e) }) }
+    if ended is .Err(e) { out.failures.push(Failure { what: "defect", message: defect(origin, e) }) }
     if !out.failures.is_empty() { out.status = .Failed }
     out
 }

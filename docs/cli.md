@@ -139,6 +139,24 @@ adds no checks of its own. A value prints as the literal that reads back to it: 
 are written without an exponent (`1e23` prints `100000000000000000000000.0`) and strings
 escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 
+## The cache
+
+`check`, `run`, `compile` and `test` keep each program they verify, so that the same program
+is not parsed and checked again. The output, the messages and the exit status are the same
+either way. A program counts as the same when the text of `FILE` and of every module it
+imports is, each import still resolves to its file, `FILE` has the same path as before, and
+`telos` is the same build. Anything refused is checked every time, and `--watch` does not use
+the cache.
+
+The files are in `telos` in the user's cache folder: `$XDG_CACHE_HOME` if it is set, otherwise
+`~/Library/Caches` on a Mac and `~/.cache` elsewhere. The folder is made for its user alone and
+is ignored when another user owns it or may write to it. At about 128 MB or 4,096 programs the
+ones used longest ago go. It can be deleted at any time.
+
+`--no-cache` leaves the cache alone for one command, and `TELOS_CACHE=off` for all of them;
+`TELOS_CACHE=DIR` puts it in `DIR`. If something is wrong with the cache, the program is checked
+as if there were none, and nothing is said.
+
 ## Exit statuses
 
 | Status | Meaning                                                                                                                                                                                                                                                     |

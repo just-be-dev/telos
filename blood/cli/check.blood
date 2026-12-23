@@ -1,4 +1,4 @@
-/// `telos check [--types] [--allow-incomplete] [--watch] FILE...`: check programs without running them (port of
+/// `telos check [--types] [--allow-incomplete] [--no-cache] [--watch] FILE...`: check programs without running them (port of
 /// crates/telos-cli/src/check.rs). Diagnostics and verdicts go to standard output.
 namespace telos.check
 
@@ -6,6 +6,7 @@ struct Options {
     types: bool = false
     allow_incomplete: bool = false
     watch: bool = false
+    no_cache: bool = false
     files: Vec<str>
 }
 
@@ -15,7 +16,7 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     let flags = true
     let stdins: u64 = 0
     for a in args {
-        if flags && a == "--" { flags = false } else if flags && a == "--types" { o.types = true } else if flags && a == "--allow-incomplete" { o.allow_incomplete = true } else if flags && a == "--watch" { o.watch = true } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for check") } else {
+        if flags && a == "--" { flags = false } else if flags && a == "--types" { o.types = true } else if flags && a == "--allow-incomplete" { o.allow_incomplete = true } else if flags && a == "--watch" { o.watch = true } else if flags && a == "--no-cache" { o.no_cache = true } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for check") } else {
             if a == telos.load.STDIN { stdins += 1 }
             o.files.push(a.clone())
         }
@@ -26,45 +27,69 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     o
 }
 
-/// What one file came to, and the lines to print. A syntax or read error counts as rejected.
+/// What one file came to, and the modules it linked, if it did. A syntax or read error counts as rejected.
+struct Came { status: check.Status, linked: Option<modules.Linked> = .None }
+
+/// Check one file; `out` gets the lines to print, and `files` what was read.
 fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> check.Status needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
-    let shown = telos.front.Shown.chosen()
-    let loaded = try telos.load.load_noting(file, mut files)
+    report(file, try telos.load.load_noting(file, mut files), types, telos.front.Shown.chosen(), mut out).status
+}
+
+/// `check_file`, answered by the cache `c` if it can be.
+fn check_cached(file: str, types: bool, mut out: str, c: telos.cache.Cache) -> check.Status needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let read = try telos.load.read(file)
+    if read is .Err(e) { return report(file, .Err(telos.load.Unread { reason: e.reason.clone() }), types, .Explained, mut out).status }
+    let .Ok(text) = move read else { return .Rejected }
+    let slot = c.slot(if types { .Types } else { .Check }, file, text)
+    if slot.find() is .Some(k) {
+        out.push(k.told)
+        return .Verified
+    }
+    let files = watch.Files.new()
+    let came = report(file, try telos.load.load_text(file, move text, mut files), types, .Explained, mut out)
+    if came.status == check.Status.Verified && came.linked is .Some(l) { slot.keep(l, out, []) }
+    came.status
+}
+
+/// Check what `load` made of `file`.
+fn report(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, types: bool, shown: telos.front.Shown, mut out: str) -> Came {
     match move loaded {
         .Ok(graph) => match move graph {
-            .Linked(l) => report(move l, types, shown, mut out)
+            .Linked(l) => {
+                let linked = move l
+                let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+                let report = check.verify(program).report.clone()
+                for d in report.diagnostics { out.push("${shown.linked(linked, d)}\n") }
+                if types { for t in report.types { out.push("  ${linked.source_names(t.name, .None)}: ${linked.source_names(t.ty, .None)}\n") } }
+                out.push("${linked.sources.entry_name()}: ${report.status.as_str()}\n")
+                Came { status: report.status, linked: .Some(move linked) }
+            }
             .Rejected(r) => {
                 for d in r.diagnostics { out.push("${shown.unlinked(r.sources, d)}\n") }
                 out.push("${r.sources.entry_name()}: rejected\n")
-                .Rejected
+                Came { status: .Rejected }
             }
         }
         .Err(e) => {
             out.push("${telos.load.display_name(file)}: error[read]: ${e.reason}\n")
-            .Rejected
+            Came { status: .Rejected }
         }
     }
 }
 
-fn report(move moved: modules.Linked, types: bool, shown: telos.front.Shown, mut out: str) -> check.Status {
-    let linked = move moved
-    let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
-    let report = check.verify(program).report.clone()
-    for d in report.diagnostics { out.push("${shown.linked(linked, d)}\n") }
-    if types { for t in report.types { out.push("  ${linked.source_names(t.name, .None)}: ${linked.source_names(t.ty, .None)}\n") } }
-    out.push("${linked.sources.entry_name()}: ${report.status.as_str()}\n")
-    report.status
-}
-
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
     let o = options(args)?
     if o.watch { telos.watch.check(o.files, o.types) catch { e => fail telos.front.broken(e) } }
+    let cache = telos.cache.open(o.no_cache)
     let rejected = false
     let incomplete = false
     for file in o.files {
         let out: str = ""
-        let files = watch.Files.new()
-        match check_file(file, o.types, mut out, mut files) {
+        let status = if cache is .Some(c) { check_cached(file, o.types, mut out, c) } else {
+            let files = watch.Files.new()
+            check_file(file, o.types, mut out, mut files)
+        }
+        match status {
             .Verified => {}
             .Incomplete => incomplete = true
             .Rejected => rejected = true
