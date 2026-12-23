@@ -1,0 +1,133 @@
+/// `telos run --watch`: run again when FILE, or a module it imports, is saved (watch/files.blood says when that is).
+///
+/// The new program is loaded, checked and started before the old run is touched, so a save that does not check leaves
+/// the old one running. Otherwise the old run is cancelled and its cleanup ends first, asking for whatever it needs.
+namespace telos.exec
+
+/// Transitions between two looks at the files.
+const BUDGET: u64 = 1 << 16
+
+pub service Answers {
+    /// Whether standard input has something to read, or has ended, within `ms` milliseconds.
+    fn ready(ms: u64) -> bool;
+}
+
+pub layer Answers.Stdin: Answers needs { std.os.Libc } {
+    fn ready(ms: u64) -> bool { std.os.term_poll(0, std.os.POLLIN, ms.to_i32()) > 0 }
+}
+
+struct Watching {
+    options: Options
+    files: watch.Files
+    job: Option<Job>
+    /// What runs once `job` has been cancelled and has cleaned up.
+    next: Option<Job>
+    /// The request that was printed last.
+    asked: Option<embed.Token>
+    /// Cleaning up after a cancel.
+    unwinding: bool
+    /// Read only while a request waits, so that a program that asks nothing leaves it alone.
+    input: Input
+    /// When the files were looked at last.
+    looked: u64
+}
+
+/// Run the program, and again with every save. Ends only by a failure to print.
+fn watch_run(o: Options) needs { Answers, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    let w = watching(o)?
+    while true { w.turn()? }
+}
+
+fn watching(o: Options) -> Watching needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+    let w = Watching { options: o.clone(), files: watch.Files.new(), job: .None, next: .None, asked: .None, unwinding: false, input: Input.new(), looked: 0 }
+    w.build()?
+    telos.watch.say_watching(w.files.len())
+    w
+}
+
+/// Start the program as it is now, to run next, or say why it cannot run.
+fn Watching.build(mut w: Watching) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+    let files = watch.Files.new()
+    let begun = try begin(w.options, mut files)
+    w.files = move files
+    match move begun {
+        .Ok(j) => w.next = .Some(move j)
+        .Err(stop) => telos.front.err(stop.text)?
+    }
+}
+
+/// Take the run a little further, and start over if a file was saved.
+fn Watching.turn(mut w: Watching) needs { Answers, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    if w.job.is_none() && w.next.is_some() {
+        w.job = std.mem.take(mut w.next)
+        w.asked = .None
+        w.unwinding = false
+    }
+    if w.job.is_none() { std.sys.Clock.sleep(std.time.millis(watch.LOOK_MS.to_i64())) }
+    if w.next.is_some() && !w.unwinding { w.cancel() }
+    // A run is not cancelled while it acquires a resource: try again after every transition.
+    w.advance(if w.next.is_some() && !w.unwinding { 1 } else { BUDGET })?
+    let now = std.sys.Clock.now()
+    if now - w.looked < watch.LOOK_MS * 1_000_000 { return }
+    w.looked = now
+    if !w.files.changed() { return }
+    telos.watch.say_changed(w.files)
+    w.build()?
+}
+
+/// Cancel the run, if it can be now.
+fn Watching.cancel(mut w: Watching) {
+    let .Some(j) = std.mem.take(mut w.job) else { return }
+    let waiting = j.execution.outstanding()
+    if waiting.is_empty() {
+        w.unwinding = j.execution.interrupt() ?? false
+    } else {
+        // A release that waits on the host has its answer first.
+        w.unwinding = (j.execution.begin_cancel(waiting[0].token) ?? embed.Cancel.Deferred) is .Unwinding
+    }
+    w.job = .Some(move j)
+}
+
+/// Step the run once. If it waits on the host, ask, and listen for the answer for a moment.
+fn Watching.advance(mut w: Watching, budget: u64) needs { Answers, std.sys.Stdio } fails { telos.front.Stop } {
+    let .Some(j) = std.mem.take(mut w.job) else { return }
+    match move (try j.execution.step(budget)) {
+        .Err(e) => telos.front.err(stopped(j.script, e).text)?
+        .Ok(.Done(v)) => telos.front.out("${shown(j.script.program, v)}\n")?
+        .Ok(.Cancelled) => telos.front.err("${j.script.name}: cancelled\n")?
+        .Ok(.Paused) => w.job = .Some(move j)
+        .Ok(.Suspended(o)) => if w.listen(mut j, o)? { w.job = .Some(move j) }
+    }
+}
+
+/// `false` when no answer can come for what the cleanup asks: the run is given up.
+fn Watching.listen(mut w: Watching, mut j: Job, o: embed.Outstanding) -> bool needs { Answers, std.sys.Stdio } fails { telos.front.Stop } {
+    if !(w.asked is .Some(t) && t == o.token) {
+        ask(j.script, o)?
+        w.asked = .Some(o.token)
+    }
+    let line = w.input.held_line()
+    if line.is_none() && !w.input.ended {
+        if !Answers.ready(watch.LOOK_MS) { return true }
+        w.input.fill()?
+        line = w.input.held_line()
+    }
+    if line is .Some(l) {
+        w.asked = .None
+        let _ = accepts(j.script, mut j.execution, o, l) catch {
+            embed.CallError.Host(d) => fail stopped(j.script, .Host(d.clone()))
+            embed.CallError.Failed(d) => fail stopped(j.script, .Failed(d.clone()))
+            telos.front.Stop { text, status } => fail telos.front.Stop { text: text.clone(), status }
+        }
+        return true
+    }
+    if !w.input.ended { return true }
+    if w.unwinding {
+        telos.front.err(abandoned(o))?
+        j.execution.abandon()
+        return false
+    }
+    let _ = j.execution.begin_cancel(o.token) ?? embed.Cancel.Deferred
+    w.unwinding = true
+    true
+}

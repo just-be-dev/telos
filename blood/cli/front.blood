@@ -87,8 +87,8 @@ pub enum Front {
 
 pub fn load(file: str) -> Front needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } { front(file, try telos.load.load(file), Shown.chosen()) }
 
-/// `load` for a file whose text is read already.
-pub fn load_text(file: str, move text: str) -> Front needs { std.sys.Fs, std.sys.Env } { front(file, try telos.load.load_text(file, move text), Shown.chosen()) }
+/// `load` for a file whose text is read already, adding to `files` the imports that it reads.
+pub fn load_text(file: str, move text: str, mut files: watch.Files) -> Front needs { std.sys.Fs, std.sys.Env } { front(file, try telos.load.load_text(file, move text, mut files), Shown.chosen()) }
 
 fn front(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, shown: Shown) -> Front {
     match move loaded {

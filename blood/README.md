@@ -29,7 +29,7 @@ Rust's command has none of these:
 
 | Command | What it does | Checked by |
 |---|---|---|
-| `telos check --watch FILE...` | checks a file again when it, or a module it imports, is saved (`watch/`, `cli/watch.blood`) | `tools/test_watch.py` |
+| `telos check --watch FILE...`, `telos run --watch FILE` | checks a file, or runs it, again when it or a module it imports is saved (`watch/`, `cli/watch.blood`, `cli/exec_watch.blood`) | `tools/test_watch.py` |
 | `telos compile --standalone FILE` | writes a program as one executable file (`cli/bundle.blood`, `cli/standalone.blood`; `differences/compile.md`) | `tools/check_standalone.py` |
 | `telos inspect --host NAME=EFFECT,... FILE` | says which hosts can run each entry (`cli/hosts.blood`; `differences/inspect.md`) | `cli/hosts_tests.blood` |
 | `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../std/README.md`) | `testing/` tests |

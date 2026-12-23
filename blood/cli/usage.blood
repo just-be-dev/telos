@@ -3,7 +3,7 @@ namespace telos.front
 
 pub const USAGE_TEXT: str = """
 usage: telos check [--types] [--allow-incomplete] [--watch] FILE...
-       telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+       telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]
        telos compile [--standalone] [--out PATH] FILE
        telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
        telos fmt [--check | --write] FILE...
@@ -34,6 +34,9 @@ run    Load FILE through the checker (only a verified program runs) and call its
        local); a plain name only names an effect of FILE itself.
        FILE may also be an artifact written by compile: it runs without the
        parser or the checker, the same way.
+       --watch stays and runs again when FILE, or a module it imports, is saved. A
+       run still going is cancelled first and cleans up. A program that is refused
+       leaves it running.
 compile
        Load FILE through the checker, as run does, and write its checked
        artifact (docs/artifacts.md) to PATH (default: FILE with the extension

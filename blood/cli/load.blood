@@ -80,17 +80,12 @@ pub fn load(file: str) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unre
 /// `load`, adding to `files` what it read, and what it looked for and could not read.
 pub fn load_noting(file: str, mut files: watch.Files) -> Graph needs { std.sys.Fs, std.sys.Stdio } fails { Unread } {
     let read = if file == STDIN { try read_stdin() } else { try read_file(file) }
-    if file != STDIN { files.add(file, if read is .Ok(t) { .Some(t.clone()) } else { .None }) }
-    link_entry(file, (move read)?, mut files)?
+    if file != STDIN { if read is .Ok(t) { files.add_text(file, t) } else { files.add(file, watch.content_of(file)) } }
+    load_text(file, (move read)?, mut files)?
 }
 
-/// `load` for an entry whose text is read already.
-pub fn load_text(file: str, move text: str) -> Graph needs { std.sys.Fs } fails { Unread } {
-    let files = watch.Files.new()
-    link_entry(file, move text, mut files)?
-}
-
-fn link_entry(file: str, move text: str, mut files: watch.Files) -> Graph needs { std.sys.Fs } fails { Unread } {
+/// `load_noting` for an entry whose text is read, and noted, already.
+pub fn load_text(file: str, move text: str, mut files: watch.Files) -> Graph needs { std.sys.Fs } fails { Unread } {
     let made = try core.Source.new("", text.clone())
     if made is .Err(e) { fail Unread { reason: "source is ${e.len} bytes; the limit is ${std.u32.MAX} bytes" } }
     let root = parent(file)
@@ -115,18 +110,18 @@ fn load_graph(entry: str, paths: FileHost, mut files: watch.Files) -> modules.Li
                     .Ok(id) => answered = try graph.resolved(ticket, id)
                     .Err(e) => {
                         let path = paths.path(specifier)
-                        files.add(path, watch.text_of(path))
+                        files.add(path, watch.content_of(path))
                         answered = try graph.failed(ticket, e.reason.clone())
                     }
                 }
                 .Load { ticket, id } => match (try modules.Host.load(id)) {
                     .Ok(l) => {
-                        if id != paths.id { files.add(l.origin, .Some(l.text.clone())) }
+                        if id != paths.id { files.add_text(l.origin, l.text) }
                         answered = try graph.loaded(ticket, l.origin.clone(), l.text.clone())
                     }
                     .Err(e) => {
                         let path = paths.path(id)
-                        files.add(path, watch.text_of(path))
+                        files.add(path, watch.content_of(path))
                         answered = try graph.failed(ticket, e.reason.clone())
                     }
                 }
