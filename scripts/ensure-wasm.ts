@@ -2,7 +2,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { ARTIFACT, MANIFEST, verifiedArtifact, verify, type Manifest } from "./wasm-artifact.ts";
+import {
+  ARTIFACT,
+  MANIFEST,
+  releaseName,
+  verifiedArtifact,
+  verify,
+  type Manifest,
+} from "./wasm-artifact.ts";
 
 const release = "https://github.com/just-be-dev/telos/releases/download/wasm-main";
 
@@ -20,16 +27,18 @@ async function ensure(): Promise<void> {
     verifiedArtifact();
     return;
   } catch {
-    console.log("Looking for a matching Wasm build on GitHub Releases");
+    console.log("Looking for this commit's Wasm build on GitHub Releases");
   }
 
-  // Deploys and CI start on the same push, and CI publishes about three minutes later.
-  // Asset replacement is not atomic.
+  // Deploys and CI start on the same push, and CI publishes about four minutes later.
+  // The name holds the digest of this checkout's sources, so a commit that main has
+  // moved past still finds its own module.
+  const name = releaseName();
   const deadline = Date.now() + 10 * 60_000;
   for (;;) {
     try {
-      const manifest: Manifest = await (await download("telos.wasm.json")).json();
-      const bytes = new Uint8Array(await (await download("telos.wasm")).arrayBuffer());
+      const manifest: Manifest = await (await download(`${name}.json`)).json();
+      const bytes = new Uint8Array(await (await download(name)).arrayBuffer());
       verify(manifest, bytes);
       mkdirSync(dirname(ARTIFACT), { recursive: true });
       writeFileSync(ARTIFACT, bytes);
