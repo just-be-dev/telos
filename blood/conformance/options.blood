@@ -1,0 +1,110 @@
+/// The command line of `telos.conformance.main` (port of `Options` in conformance/src/cli.rs).
+namespace conformance
+
+/// Which cases to run, and what they are judged by.
+@derive(Copy, Eq)
+pub enum Suite {
+    /// The core corpus with the reviewed overrides and the split fixtures (`SpecCorpus`).
+    Spec
+    /// Another core corpus, judged by its case files alone.
+    AsWritten
+    /// The extension corpus (`Extensions`).
+    Extensions
+}
+
+/// Parsed command-line options.
+@derive(Eq)
+pub struct Options {
+    pub suite: Suite = .Spec
+    /// `--cases`: the corpus directory, or the extension root. Default: the shipped one.
+    pub cases: Option<str> = .None
+    /// `--spec-dir`: the directory of the overrides and splits. Default: the shipped one.
+    pub spec_dir: Option<str> = .None
+    /// `--strict`: pending normative items fail the run.
+    pub policy: Policy = .Lenient
+    /// `--informative`: also compare messages, displays and types the cases record.
+    pub strictness: Strictness = .Normative
+    /// `--artifacts`: run every verified program from its compiled artifact.
+    pub artifacts: bool = false
+    /// `--quiet`: print only failures, divergences and the summary.
+    pub quiet: bool = false
+    /// Case id prefixes; none selects every case.
+    pub filters: Vec<str>
+    /// `--feature`: extension features to select; none selects all.
+    pub features: Vec<str>
+    /// `--positive` / `--negative`: which extension cases of the features to run.
+    pub polarity: Polarity = .Both
+    /// `--list-features`: print the extension features and stop.
+    pub list_features: bool = false
+    /// `--json`: print the extension report as JSON.
+    pub json: bool = false
+}
+
+pub struct BadArguments { pub message: str }
+
+const USAGE_TEXT: str = """
+usage: telos-conformance [--strict] [--informative] [--quiet] [--artifacts] [--cases DIR]
+                         [--spec] [--spec-dir DIR]
+                         [--extensions] [--feature ID ...] [--positive | --negative]
+                         [--list-features] [--json] [ID-PREFIX ...]
+"""
+
+/// A mistake that shows how the command is used.
+fn misused(message: str) -> BadArguments { BadArguments { message: "$message\n${USAGE_TEXT.trim()}" } }
+
+/// Take the argument after the flag at `i`, or fail with "`flag` needs `what`".
+fn value_after(args: Vec<str>, mut i: u64, what: str) -> str fails { BadArguments } {
+    if i + 1 >= args.len() { fail BadArguments { message: "${args[i]} needs $what" } }
+    i += 1
+    args[i].clone()
+}
+
+/// Parse arguments (without the program's name). The core corpus runs in spec mode, `--spec` or not.
+/// Only `--cases` alone names a corpus the overrides do not know, so its cases count as written.
+pub fn Options.parse(given: Vec<str>) -> Options fails { BadArguments } {
+    let o = Options { filters: [], features: [] }
+    let spec = false
+    let extensions = false
+    // `--artifacts` counts wherever it stands, even after a flag that takes a value.
+    let args = [a.clone() for a in given if a != "--artifacts"]
+    o.artifacts = args.len() < given.len()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        match a {
+            "--strict" => o.policy = .Strict
+            "--informative" => o.strictness = .Informative
+            "--quiet" => o.quiet = true
+            "--json" => o.json = true
+            "--extensions" => extensions = true
+            "--feature" => {
+                o.features.push(value_after(args, mut i, "a feature id")?)
+                extensions = true
+            }
+            "--positive" | "--negative" => {
+                let p: Polarity = if a == "--positive" { .Positive } else { .Negative }
+                if o.polarity != Polarity.Both && o.polarity != p { fail misused("--positive and --negative exclude each other") }
+                o.polarity = p
+                extensions = true
+            }
+            "--list-features" => {
+                o.list_features = true
+                extensions = true
+            }
+            "--cases" => o.cases = .Some(value_after(args, mut i, "a directory")?)
+            "--spec" => spec = true
+            "--spec-dir" => o.spec_dir = .Some(value_after(args, mut i, "a directory")?)
+            "--both" => fail misused("--both is not supported: only spec mode exists here (--spec, the default)")
+            "-h" | "--help" => fail BadArguments { message: USAGE_TEXT.trim() }
+            _ => {
+                if a.starts_with("-") { fail misused("unknown flag $a") }
+                o.filters.push(a)
+            }
+        }
+        i += 1
+    }
+    if extensions && spec { fail misused("--spec applies to the core corpus only") }
+    if o.json && !extensions { fail misused("--json applies to the extension corpus only") }
+    o.suite = if extensions { .Extensions } else if o.cases.is_some() && !spec && o.spec_dir.is_none() { .AsWritten } else { .Spec }
+    o
+}

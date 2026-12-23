@@ -1,0 +1,43 @@
+namespace conformance
+
+fn parsed(line: str) -> Options fails { BadArguments } { Options.parse([w.clone() for w in line.split(" ") if !w.is_empty()])? }
+
+/// The first line of the refusal, and whether the usage follows.
+fn misuse(line: str) -> (str, bool) {
+    let got = try parsed(line)
+    let .Err(e) = got else { return ("", false) }
+    let lines = e.message.split("\n")
+    (lines[0].clone(), lines.len() > 1 && e.message.contains("usage: telos-conformance [--strict]"))
+}
+
+test "the options are read, prefixes anywhere among them" {
+    assert parsed("")? == Options { filters: [], features: [] }
+    assert parsed("a/ --strict --informative --quiet --artifacts b/")? == Options { policy: .Strict, strictness: .Informative, quiet: true, artifacts: true, filters: ["a/", "b/"], features: [] }
+    assert parsed("--extensions --feature one --positive --feature two --json --cases d")? == Options { suite: .Extensions, polarity: .Positive, json: true, cases: .Some("d"), filters: [], features: ["one", "two"] }
+    // The value of a flag may look like one.
+    assert parsed("--cases --strict --cases --quiet")? == Options { suite: .AsWritten, cases: .Some("--quiet"), filters: [], features: [] }
+    // --artifacts is no such value.
+    assert parsed("--spec-dir --artifacts d")? == Options { spec_dir: .Some("d"), artifacts: true, filters: [], features: [] }
+    assert Options.parse([""])?.filters == [""]
+}
+
+test "the options say which corpus runs and by what it is judged" {
+    for line in ["", "--spec", "--spec --cases d", "--spec-dir s --cases d", "a/"] { assert parsed(line)?.suite == Suite.Spec }
+    assert parsed("--cases d a/")?.suite == Suite.AsWritten
+    for line in ["--extensions", "--feature f", "--negative", "--list-features", "--extensions --cases d"] { assert parsed(line)?.suite == Suite.Extensions }
+}
+
+test "bad arguments are refused with what is wrong" {
+    for (line, message, usage) in [
+        ("--frobnicate --both", "unknown flag --frobnicate", true)
+        ("-", "unknown flag -", true)
+        ("--cases", "--cases needs a directory", false)
+        ("--spec-dir --artifacts", "--spec-dir needs a directory", false)
+        ("--feature", "--feature needs a feature id", false)
+        ("--positive --positive --negative", "--positive and --negative exclude each other", true)
+        ("--extensions --spec", "--spec applies to the core corpus only", true)
+        ("--json", "--json applies to the extension corpus only", true)
+        ("--spec --both", "--both is not supported: only spec mode exists here (--spec, the default)", true)
+    ] { assert misuse(line) == (message.clone(), usage) }
+    assert misuse("a -h --frobnicate").0.starts_with("usage: telos-conformance ")
+}
