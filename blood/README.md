@@ -17,7 +17,7 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 | `cli/compile.blood` | `telos compile` | done |
 | `cli/run.blood`, `cli/source.blood` | `telos-run`, the runner the conformance tools drive | done |
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` (`tools/parity_fmt.py`) | done, with fixes (`differences/fmt.md`) |
-| `lsp/`, `cli/lsp.blood` | telos-lsp, with the Rust crates lsp-server and lsp-types | done (`differences/lsp.md`; `tools/parity_lsp.py`) |
+| `lsp/`, `cli/lsp.blood` | telos-lsp, which is removed: the language server (`blood build telos.lsp.main -o out/telos-lsp`) | done ([lsp/README.md](lsp/README.md), `differences/lsp.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples | done ([journal/README.md](journal/README.md)) |
 | `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done but for reference mode ([conformance/README.md](conformance/README.md)) |
 | `programs/`, `cli/programs_tests.blood` | nothing: programs with features built here first, such as derived codecs for `Result` (`differences/results.md`) | |
@@ -31,7 +31,7 @@ Rust's command has none of these:
 | `telos check --watch FILE...` | checks a file again when it, or a module it imports, is saved (`watch/`, `cli/watch.blood`) | `tools/test_watch.py` |
 | `telos compile --standalone FILE` | writes a program as one executable file (`cli/bundle.blood`, `cli/standalone.blood`; `differences/compile.md`) | `tools/check_standalone.py` |
 | `telos inspect --host NAME=EFFECT,... FILE` | says which hosts can run each entry (`cli/hosts.blood`; `differences/inspect.md`) | `cli/hosts_tests.blood` |
-| `telos test [PATH...]` | runs a project's test files (`testing/`, `cli/test.blood`; `../std/README.md`) | `testing/` tests |
+| `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../std/README.md`) | `testing/` tests |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
 A program goes from source to running without Rust: `out/telos run FILE.telos` loads its modules, checks, compiles and runs it.
@@ -58,7 +58,6 @@ What the table does not list is not ported yet.
     blood build telos.release.main -o out/telos-release  # journal   python3 -I tools/parity_journal_examples.py
     blood build telos.conformance.main -o out/telos-conformance
                                                      # conformance   out/telos-conformance --strict [--extensions]
-                                                     #               python3 -I tools/parity_conformance_command.py
     blood build telos.session.main -o out/telos-session  # the messages of the module, natively
                                                      # python3 -I tools/fuzz_session.py --bin out/telos-session --against REF
     tools/build-wasm.sh full runtime                 # the module      ... --memory 0 --bin "tools/run-wasm.mjs out/telos.wasm"
@@ -91,7 +90,7 @@ Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77
   of them from artifacts and 482 with answers on standard input, 561 command lines, files and streams, 379 runs of the Rust tests'
   scenarios and of cleanup, 8,003 literals and 4,168 artifacts, most of them damaged: no difference but those of `differences/cli.md`.
   It starts in 1.0 ms (Rust 1.5) and is 5.1 MB (Rust 8.1 stripped).
-- `blood test`: 682 of 682.
+- `blood test`: 686 of 686.
 
 Earlier, 22 December 2026, at `58c2e1f`:
 
