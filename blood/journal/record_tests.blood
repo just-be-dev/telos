@@ -52,6 +52,10 @@ test "an outcome is described as Telos text" {
     assert again(f)? == "Zf6;defect8;division7;by zero" && f.describe() == "terminal outcome failed (defect division): by zero"
 }
 
+test "an answer no program can hold is described as Telos text" {
+    assert Record.decode("A1;r1;00;L2;D7ff0000000000000;VO2;Ok1;U")?.describe() == "answer to r/0/0: [inf, Ok(())]"
+}
+
 test "damaged records are refused with the reason" {
     assert record_refusal("") == "journal codec: unexpected end at byte 0"
     assert record_refusal("Q") == "journal codec: unknown record kind"

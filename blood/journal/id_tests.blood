@@ -35,6 +35,7 @@ test "a refused ID says what is wrong with it" {
     assert op_text("a/0/18446744073709551616") == "bad sequence number in \"a/0/18446744073709551616\""
     assert op_text("a/0/+1") == "bad sequence number in \"a/0/+1\""
     assert op_text("\"\\\n\u{1b}\u{0}é") == "operation ID \"\\\"\\\\\\n\\u{1b}\\0é\" is not run/task/seq"
+    assert op_text("a\u{200b}\u{85}") == "operation ID \"a\u{200b}\\u{85}\" is not run/task/seq"
     assert correlation_text("a/0/1") == "correlation \"a/0/1\" is not op@digest"
     assert correlation_text("a/0/1@AB") == "bad digest \"AB\""
 }
