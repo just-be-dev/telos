@@ -22,23 +22,10 @@ Nothing is unported. No output of `telos check` shows the completions, the route
 their evidence and their tails: `tools/parity_compile.py` compares them through the artifact's bytes, and
 `tools/parity_elaboration.py`, `tools/parity_elab.py` and `tools/parity_lift.py` separately.
 
-## Exponential summaries, in Rust too
+## Bugs of the Rust checker
 
-The ownership pass recomputes the summaries of recursive functions at most 12 times, and a returned
-tuple of two recursive calls doubles the summary each time (this program is ill-typed, its type is infinite; no accepted program of this kind was found, but only a few were tried):
-
-    fn pair() { (next(), next()) }
-    fn next() { (next(), pair()) }
-
-`telos check` runs out of memory at 2 GB on this. The port follows the same algorithm: it answers
-this one in 5 s, and also runs out of memory on a larger program of this shape.
-
-## Stack overflow, in Rust too
-
-An arm that equates a rigid parameter with itself makes type relation loop; both checkers overflow the stack:
-
-    effect C<T> = | Get -> T
-    fn c<A>(x: Effect<C<A>, A>) -> A { match x { C.Get => "a" } }
+`differences/checker.md` lists those fixed here, with a program for each; `tools/check_differences.py` checks them. The parity scripts
+leave out the corpus programs it names with `--except differences/checker.md`.
 
 ## The compiled program
 
