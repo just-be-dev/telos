@@ -1,0 +1,36 @@
+// A profile page that knows nothing about caching. `main` adds it from outside, for every
+// operation of Users.
+import std/cache.{cached, memory}
+import std/list
+
+effect Users =
+    | Name(id: Int) -> String
+    | Friends(id: Int) -> List<Int>
+
+// Answers with the names that were asked for as well.
+impl database() for Users {
+    mut asked: List<String> = []
+    Name(id), resume => {
+        asked = list.append(asked, "name {id}")
+        resume(id == 1 ? "Ada" ?? "Grace")
+    }
+    Friends(id), resume => {
+        asked = list.append(asked, "friends {id}")
+        resume(id == 1 ? [2, 3] ?? [1])
+    }
+    return(value) => (value, asked)
+}
+
+fn profile(id: Int) -> String requires Users {
+    let friends = list.length(Users.Friends(id))
+    let name = Users.Name(id)
+    "{name} has {friends} friends"
+}
+
+// The second visit asks for the same things, so it doesn't reach the database.
+// expect: (["Ada has 2 friends", "Ada has 2 friends", "Grace has 1 friends"], ["friends 1", "name 1", "friends 2", "name 2"])
+fn main() requires {} {
+    ({
+        [profile(1), profile(1), profile(2)]
+    } given cached<Users>(60)) given { database(), memory() }
+}

@@ -1032,6 +1032,90 @@ bindings 2107d44f4c04 52db79f343f6 55e7954be829
 < {"int":"0"} 0
 > {"call":"squared","args":[{"int":"1"}]}
 < {"int":"1"} 1
+=== examples/std/cache.telos
+parse 082a9e8b4e9f
+check: verified
+  database: database() for Users
+  impl Codec#10393: impl Codec#10393() for codec.Codec
+  impl Codec#10574#json_0.structJson: impl Codec#10574#json_0.structJson() for codec.Codec
+  impl Codec#10574#json_1.structJson: impl Codec#10574#json_1.structJson() for codec.Codec
+  impl Codec#10574#json_2.structJson: impl Codec#10574#json_2.structJson() for codec.Codec
+  impl Codec#10574#json_3.structJson: impl Codec#10574#json_3.structJson() for codec.Codec
+  impl Codec#10574#json_4.structJson: impl Codec#10574#json_4.structJson() for codec.Codec
+  impl Codec#10574#json_5.structJson: impl Codec#10574#json_5.structJson() for codec.Codec
+  impl Codec#10574#json_6.structJson: impl Codec#10574#json_6.structJson() for codec.Codec
+  impl Codec#10574#codec_0.structSchema: impl Codec#10574#codec_0.structSchema() for codec.Codec
+  impl Codec#10574#codec_1.structSchema: impl Codec#10574#codec_1.structSchema() for codec.Codec
+  impl Codec#10574#codec_10.structSchema: impl Codec#10574#codec_10.structSchema() for codec.Codec
+  impl Codec#10574#codec_11.structSchema: impl Codec#10574#codec_11.structSchema() for codec.Codec
+  impl Codec#10574#codec_2.structSchema: impl Codec#10574#codec_2.structSchema() for codec.Codec
+  impl Codec#10574#codec_3.structSchema: impl Codec#10574#codec_3.structSchema() for codec.Codec
+  impl Codec#10574#codec_4.structSchema: impl Codec#10574#codec_4.structSchema() for codec.Codec
+  impl Codec#10574#codec_5.structSchema: impl Codec#10574#codec_5.structSchema() for codec.Codec
+  impl Codec#10574#codec_6.structSchema: impl Codec#10574#codec_6.structSchema() for codec.Codec
+  impl Codec#10574#codec_7.structSchema: impl Codec#10574#codec_7.structSchema() for codec.Codec
+  impl Codec#10574#codec_8.structSchema: impl Codec#10574#codec_8.structSchema() for codec.Codec
+  impl Codec#10574#codec_9.structSchema: impl Codec#10574#codec_9.structSchema() for codec.Codec
+  impl Codec#4314: impl Codec#4314() for codec.Codec
+  impl Codec#4491: impl Codec#4491() for codec.Codec
+  impl Codec#4660: impl Codec#4660() for codec.Codec
+  impl Codec#4844: impl Codec#4844() for codec.Codec
+  impl Codec#5028: impl Codec#5028() for codec.Codec
+  impl Codec#5283: impl Codec#5283() for codec.Codec
+  impl Codec#5733: impl Codec#5733() for codec.Codec
+  impl Codec#6471: impl Codec#6471() for codec.Codec
+  impl Codec#6934: impl Codec#6934() for codec.Codec
+  impl Codec#9472: impl Codec#9472() for codec.Codec
+  impl Codec#9678: impl Codec#9678() for codec.Codec
+  impl Equal#16877: impl Equal#16877() for equal.Equal
+  impl Equal#16923: impl Equal#16923() for equal.Equal
+  impl Equal#16971: impl Equal#16971() for equal.Equal
+  impl Equal#17020: impl Equal#17020() for equal.Equal
+  impl Equal#17067: impl Equal#17067() for equal.Equal
+  impl Equal#17113: impl Equal#17113() for equal.Equal
+  impl Equal#17295: impl Equal#17295() for equal.Equal
+  impl Equal#17571: impl Equal#17571() for equal.Equal
+  impl Equal#17756: impl Equal#17756() for equal.Equal
+  impl Equal#17991: impl Equal#17991() for equal.Equal
+  impl Equal#18035: impl Equal#18035() for equal.Equal
+  impl Equal#18269: impl Equal#18269() for equal.Equal
+  impl Equal#18316#json_0.structJson: impl Equal#18316#json_0.structJson() for equal.Equal
+  impl Equal#18316#json_1.structJson: impl Equal#18316#json_1.structJson() for equal.Equal
+  impl Equal#18316#json_2.structJson: impl Equal#18316#json_2.structJson() for equal.Equal
+  impl Equal#18316#json_3.structJson: impl Equal#18316#json_3.structJson() for equal.Equal
+  impl Equal#18316#json_4.structJson: impl Equal#18316#json_4.structJson() for equal.Equal
+  impl Equal#18316#json_5.structJson: impl Equal#18316#json_5.structJson() for equal.Equal
+  and 28 more a994971071e3
+  and 26 imported 72df6949b054
+signatures cef9f10276c0
+format same
+artifact v4 125203 44ad2e644cba
+contract 3a3b9d4b2106
+bindings 580010baafea 09fac1100abd a00e3489245a
+> {"call":"main","args":[]}
+< {"tuple":[{"list":[{"string":"Ada has 2 friends"},{"string":"Ada has 2 friends"},{"string":"Grace has 1 friends"}]},{"list":[{"string":"friends 1"},{"string":"name 1"},{"string":"friend... 346 characters 06643cc1770e
+> {"call":"profile","args":[{"int":"3"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Users","op":"Friends"}}
+> {"resume":{"list":[{"int":"0"},{"int":"1"}]}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Users","op":"Name"}}
+> {"resume":{"string":"a é\n"}}
+< {"string":"a é\n has 2 friends"} \"a é\\n has 2 friends\"
+> {"call":"profile","args":[{"int":"3"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Users","op":"Friends"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"profile","args":[{"int":"0"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Users","op":"Friends"}}
+> {"resume":{"list":[]}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Users","op":"Name"}}
+> {"resume":{"string":"ab"}}
+< {"string":"ab has 0 friends"} \"ab has 0 friends\"
+> {"call":"profile","args":[{"int":"1"}],"grant":["Users"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Users","op":"Friends"}}
+> {"resume":{"list":[{"int":"12"},{"int":"3"}]}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Users","op":"Name"}}
+> {"resume":{"string":""}}
+< {"string":" has 2 friends"} \" has 2 friends\"
 === examples/std/checkout.telos
 parse 831670c690d1
 check: verified
@@ -1365,10 +1449,10 @@ check: verified
   impl Outgoing#17842#remote_0.structWire: impl Outgoing#17842#remote_0.structWire() for remote.Outgoing
   impl Protocol#16229: impl Protocol#16229() for protocol.Protocol
   and 14 more 234246018aaa
-  and 21 imported 5c3eb5a7c2e3
-signatures 209cc2ad586f
+  and 22 imported 3837be39fc69
+signatures ddab55785f9a
 format same
-artifact v4 101219 a8e2ab0e4630
+artifact v4 101566 3231154f74e9
 contract 5521a63cc8ce
 bindings 52b65120650e d22d63891b28 4f1f56b29274
 > {"call":"banner","args":[],"grant":["Visits"]}
