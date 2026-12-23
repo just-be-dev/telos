@@ -1,0 +1,6 @@
+effect Db = | get -> Int
+effect Log = | log(n: Int) -> Int
+effect Show<T> = | show(value: T) -> String
+impl Show<Db> { show(value) => "db" }
+fn live(d: Db, e: Db, l: Log) { (Show.show(d), Show.show(e), Show.show(l), Show.show(l)) }
+fn effects() { (Show.show(Db), Show.show(Db), Show.show(Log)) }

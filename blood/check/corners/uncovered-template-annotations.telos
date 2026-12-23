@@ -1,0 +1,24 @@
+effect Show<T> = | show(value: T) -> String
+effect Log = | log(s: String) -> Unit
+impl Show<Int> { show(value) => "i" }
+impl Show<String> { show(value) => value }
+type Event = | Foo(Int) | Bar(String)
+fn lets<T>(value: T, twice: fn(T) -> T) -> (String, T) {
+    let copy: T = twice(value)
+    let list: List<T> = [copy]
+    let f = fn(x: T, y: List<T>) -> T requires Log {
+        let z: T = x
+        Log.log("a")
+        z
+    }
+    let c = {
+        let w: T = f(value, list)
+        w
+    }
+    let text = match value { [k](p) => {
+        let s: String = Show.show(p)
+        s
+    } }
+    (text, c)
+}
+fn main() { lets(Foo(1), fn(e: Event) { e }) }

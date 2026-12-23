@@ -1,0 +1,5 @@
+effect Heads<T> = | heads(value: T) -> Int
+impl<k, T, R> Heads<List<{ [k]: T, ..R }>> { heads(value) => 1 }
+impl<k, T, R> Heads<({ [k]: T, ..R }, Int)> { heads(value) => 2 }
+fn main() { (Heads.heads([{ a: 1 }]), Heads.heads(({ a: 1 }, 1))) }
+fn inside<k, T, R>(x: List<{ [k]: T, ..R }>) { x[0][k] }

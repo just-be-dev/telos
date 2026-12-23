@@ -1,0 +1,9 @@
+effect Db = | Get -> Int | Put(n: Int) -> Int
+fn run(r: Effect<Db>) -> Effect<Db> { r }
+fn one(r: Effect<Db, Int>) -> Int { Effect.perform(r) }
+fn main() {
+    let a: Effect<Db> = .Get
+    let b: Effect<Db> = .Put(2)
+    let c: Effect<Db, Int> = .Get
+    (run(.Get), run(.Put(1)), one(.Get), one(.Put(1)), a, b, c)
+}

@@ -1,0 +1,29 @@
+fn pick<k, T, R>(r: { [k]: T, ..R }, n: Int) -> T {
+    n == 1 ? {
+        let { [k]: a, ..xs } = r
+        a
+    } ?? {
+        match (r, r) {
+            ({ [k]: a, ..xs }, _) | (_, { [k]: a, ..xs }) => a
+        }
+    }
+}
+fn chain<k, T, R>(r: { [k]: T, ..R }, n: Int) -> List<T> {
+    mut out = [r[k]]
+    n == 1 ? {
+        let { [k]: a, ..xs } = r
+        out = [a]
+    } ?? n == 2 ? {
+        let { [k]: b, ..xs } = r
+        out = [b]
+    } ?? n == 3 ? {
+        let { [k]: c, ..xs } = r
+        out = [c]
+    } ?? { () }
+    n == 4 ? {
+        let { [k]: d, ..xs } = r
+        out = [d]
+    }
+    out
+}
+fn main() { (pick({ a: 1 }, 1), chain({ b: 1, c: 2 }, 3)) }

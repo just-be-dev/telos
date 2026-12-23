@@ -1,0 +1,11 @@
+effect Db = | get(key: String) -> Int | clear -> Unit
+effect Show<T> = | show(value: T) -> String
+impl Show<Int> { show(value) => "int" }
+effect Run<F> = | run(value: Effect<F>) -> String
+impl<k, P, A, R> Run<{ [k](P) -> A, ..R } as F> {
+    run(value) => match value {
+        [tag](args) as request => Show.show(Effect.perform(request))
+    }
+}
+fn main() { (Run.run(Effect<Db>.get("a")), Run.run(Effect<Db>.clear)) }
+fn closed() requires { Db, Show<Unit> } { Run.run(Effect<Db>.get("a")) }

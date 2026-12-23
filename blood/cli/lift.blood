@@ -23,6 +23,8 @@ struct Session {
     program: ast.Program
     /// Inside the unchecked entry point (`prepare_provisions`).
     unchecked: bool
+    /// The specializations of the current file so far, which `check_rows` limits.
+    passes: u64 = 0
 }
 
 fn Session.program_line(mut s: Session, stage: str, p: ast.Program) { s.artifact_line(stage, ir.CheckedProgram.new(p.clone(), .Checked([]))) }
@@ -53,6 +55,7 @@ fn Session.lift(mut s: Session) {
     let linked = s.parsed.clone()
     let _ = syntax.link(mut linked)
     s.state = check.lift(linked)
+    s.passes = 0
     let state = s.state.clone()
     s.program_line("lift", state.program)
     s.errors(state.errors)
@@ -62,7 +65,8 @@ fn Session.lift(mut s: Session) {
 }
 
 fn Session.specialize(mut s: Session) {
-    if !s.state.errors.is_empty() { return }
+    if s.passes == check.MAX_EXPANSIONS || !s.state.errors.is_empty() { return }
+    s.passes += 1
     if !s.members.specialize_rows(mut s.state) { return }
     let state = s.state.clone()
     s.out.push_str("> again\n")
@@ -228,6 +232,7 @@ fn Session.input(mut s: Session, f: Vec<str>) {
         "< elaborate" => s.elaborate()
         "< prepare" => {
             s.unchecked = true
+            s.passes = 0
             s.plans = Map.new()
             s.state = check.lift(s.parsed)
         }

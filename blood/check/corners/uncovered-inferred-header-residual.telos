@@ -1,0 +1,10 @@
+effect Show<T> = | show(value: T) -> String
+effect Use<T> = | use_(value: T) -> String
+type Box<A> = | Full(A) | Two(A, Float) | Seq(List<A>) | Rec({ a: Int, b: A }) | Rng(Range) | Nev(List<Never>)
+effect Db = | get -> Int
+type Req = | One(Effect<Db, Int>) | Any(Effect<Db>) | Fun(fn(Int) -> Int)
+impl<k, T, R> Show<{ [k](T), ..R }> { show(value) => match value { [tag](payload) => Use.use_([payload]) } }
+fn typed(e: Box<Int>) { Show.show(e) }
+fn generic<A>(e: Box<A>) { Show.show(e) }
+fn requests(r: Req) { Show.show(r) }
+fn bound(e: Box<Int>) requires { Use<List<Int>>, Use<List<Float>> } { Show.show(e) }

@@ -1,0 +1,6 @@
+effect Db = | Get -> Int | Put(n: Int) -> Int
+fn run(r: Effect<Db>) -> Effect<Db> { r }
+fn one(r: Effect<Db, String>) { r }
+fn wrong() { (run(.None), run(.Get(1)), run(.Put), one(.Get), .Get, run(.Put("s"))) }
+fn open_<F>(r: Effect<F>) { r }
+fn other() { open_(.Get) }

@@ -1,0 +1,5 @@
+type Loop = | Again(Loop) | Stop
+effect Size<T> = | size(value: T) -> Int
+impl Size<Never> { size(value) => 0 }
+impl Size<Unit> { size(value) => 0 }
+impl<k, T, R> Size<{ [k](T), ..R } as U> requires { Size<U>, rest: Size<R> } { size(value) => 1 }

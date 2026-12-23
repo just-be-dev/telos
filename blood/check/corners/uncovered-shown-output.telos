@@ -1,0 +1,17 @@
+effect It<S -> A, B> = | first(source: S) -> (A, B)
+impl one<A>(a: A) for Use { use_(n) => {
+    let (x, y) = It.first(n)
+    let z: A = x
+    1
+} }
+effect Use = | use_(n: Int) -> Int
+fn exports() {
+    let (x, y): (Int, _) = It.first(None)
+    y
+}
+fn repeats() {
+    let (x, y) = It.first(None)
+    let same = [x, y]
+    let z = [None, x]
+    z
+}

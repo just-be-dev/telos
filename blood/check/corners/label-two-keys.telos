@@ -1,0 +1,10 @@
+effect Zip<A, B> = | zip(a: A, b: B) -> Int
+impl<k, T, R> Zip<{ [k]: T, ..R }, { [k]: T }> {
+    zip(a, b) => {
+        let { [k]: x, ..xs } = a
+        let { [k]: y } = b
+        1
+    }
+}
+fn main() requires {} { (Zip.zip({ a: 1, b: 2 }, { a: 1 }), Zip.zip({ a: 1 }, { a: 1 })) }
+fn other() requires {} { (Zip.zip({ a: 1 }, { b: 1 }), Zip.zip({ a: 1 }, { a: "s" })) }

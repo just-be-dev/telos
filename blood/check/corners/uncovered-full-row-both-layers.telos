@@ -1,0 +1,4 @@
+error Zero
+fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
+fn both(n: Int) -> Result<Int?, Zero> { n == 0 ? { Zero } ?? n == 1 ? { None } ?? { Some(n) } }
+fn main() { (through(fn { both(2) }), through(fn { both(0) })) }

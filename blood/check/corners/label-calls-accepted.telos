@@ -1,0 +1,11 @@
+fn get<k, T, R>(x: { [k]: T, ..R }) -> (String, T) { (k, x[k]) }
+fn rest<k, T, R>(x: { [k]: T, ..R }) -> { ..R } {
+    let { [k]: a, ..xs } = x
+    xs
+}
+fn only<k, T>(x: { [k]: T }) -> T { x[k] }
+fn main() {
+    let r = { c: 1, b: "s", a: true }
+    (get(r), get(rest(r)), rest(rest(r)), only({ q: 1 }), get({ q: get(r) }), List.map([r], fn(x: { a: Bool }) { get(x) }))
+}
+fn piped() { { a: 1 } |> get() }

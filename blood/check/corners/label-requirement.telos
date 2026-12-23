@@ -1,0 +1,6 @@
+effect Show<T> = | show(value: T) -> String
+fn shown<k, T, R>(x: { [k]: T, ..R }) -> String requires Show<T> { Show.show(x[k]) }
+fn inferred<k, T, R>(x: { [k]: T, ..R }) { (k, Show.show(x[k]), Show.show(x)) }
+impl ints() for Show<Int> { show(value) => "int" }
+impl recs() for Show<{ a: Int }> { show(value) => "rec" }
+fn main() { (shown({ a: 1 }), inferred({ a: 2 })) given { ints(), recs() } }

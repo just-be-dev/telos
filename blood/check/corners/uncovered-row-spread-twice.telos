@@ -1,0 +1,9 @@
+type A = | X(Int) | Y
+type B = | ..A | Z
+type C = | ..A | ..B | W
+effect Names<T> = | names -> String
+impl Names<Never> { names => "" }
+impl<k, T, R> Names<{ [k](T), ..R }> requires { rest: Names<R>, List_<List<T>> } { names => "{k}" }
+effect List_<T> = | nothing -> Int
+impl<T> List_<T> { nothing => 1 }
+fn main() { (Names<C>.names, Names<B>.names) }

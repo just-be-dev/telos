@@ -1,0 +1,13 @@
+effect Reader<T> = | read(key: String) -> T | size -> Int
+fn run<F, X>(request: Effect<F>, x: X) -> (String, X) requires F {
+    match request { [k] as selected => {
+        Effect.perform(selected)
+        (k, x)
+    } }
+}
+impl words() for Reader<String> {
+    read(key) => key
+    size => 1
+}
+fn main() { run(Effect<Reader<String>>.read("a"), 1) given words() }
+fn open_<T>(r: Effect<Reader<T>>) requires Reader<T> { run(r, true) }

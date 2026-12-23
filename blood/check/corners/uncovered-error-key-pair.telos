@@ -1,0 +1,13 @@
+error Bad(n: Int)
+error Worse
+effect Show<T> = | show(value: T) -> String
+impl<A> Show<(A, A)> { show(value) => "same" }
+impl<A> Show<List<A>> { show(value) => "list" }
+fn one(r: Result<Int, Bad>) -> String { match r {
+    Err(e) => Show.show((e, e))
+    Ok(n) => Show.show((n, n))
+} }
+fn two(r: Result<Int, Bad>, q: Result<Int, Worse>) -> String { match (r, q) {
+    (Err(e), Err(f)) => Show.show([(e, f)])
+    _ => "x"
+} }

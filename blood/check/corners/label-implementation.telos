@@ -1,0 +1,20 @@
+effect Pick<R -> T> = | pick(record: R) -> T | name -> String
+impl<k, T, R> Pick<{ [k]: T, ..R }, T> {
+    pick(record) => {
+        let { [k]: x, ..xs } = record
+        x
+    }
+    name => k
+}
+effect Count<R> = | count(record: R) -> Int
+impl Count<{}> { count(record) => 0 }
+impl<k, T, R> Count<{ [k]: T, ..R } as U> requires rest: Count<R> {
+    count({ [k]: x, ..xs }) => {
+        let whole: U = { [k]: x, ..xs }
+        1 + rest.count(xs)
+    }
+}
+fn main() requires {} { (Pick.pick({ b: 1, a: "x" }), Count.count({ b: 1, a: "x", c: 2 }), Count.count({}), Pick<{ a: Int }>.name, Pick<{ a: Int }, Int>.name) }
+fn wrong() requires {} { Pick<{ a: Int }, String>.name }
+fn open_<R>(r: { a: Int, ..R }) { Pick.pick(r) }
+fn bound<R>(r: { a: Int, ..R }) requires Count<{ a: Int, ..R }> { Count.count(r) }

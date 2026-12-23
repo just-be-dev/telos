@@ -1,0 +1,14 @@
+effect Db = | get -> Int
+fn main(start: Int) {
+    let base = { a: start, b: [1, 2] }
+    Db.get given impl Db {
+        mut n = start
+        mut r = base
+        n = start + 1
+        n += 2
+        r.a = n
+        r.b[start] = base.a
+        let (p, q) = (n, start)
+        get => n + r.a + p + q
+    }
+}

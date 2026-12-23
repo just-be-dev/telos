@@ -1,0 +1,16 @@
+type Two = | A(Int) | B(String) | C
+effect Un<T> = | un(value: T) -> Int
+impl<k, T, R> Un<{ [k](T), ..R }> requires { child: Un<T>, rest: Un<R> } {
+    un(value) => match value {
+        [k](x) => child.un(x)
+        ..other => match other {
+            B(s) => 1
+            _ => rest.un(other)
+        }
+    }
+}
+impl Un<Never> { un(value) => 0 }
+impl Un<Int> { un(value) => value }
+impl Un<String> { un(value) => 2 }
+impl Un<Unit> { un(value) => 3 }
+fn main() requires {} { Un.un(A(1)) }

@@ -1,0 +1,5 @@
+effect Base<A> = | rec(x: { a: A, b: List<A> }) -> (A, A) | call(f: fn(A) -> A requires Log) -> A | full(f: fn() -> A ..R) -> _ | res(x: Result<A, Bad | A>) -> A?
+effect Log = | log(n: Int) -> Unit
+error Bad
+effect More = | ..Base<Int>
+fn main() requires { More, Log } { (More.rec({ a: 1, b: [2] }), More.call(fn(n: Int) { n }), More.res(Ok(1))) }

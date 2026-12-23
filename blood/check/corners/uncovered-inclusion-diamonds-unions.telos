@@ -1,0 +1,7 @@
+effect Base<A> = | tup(x: Option<A>) -> A | none
+effect R7 = | ..Base<Int | String>
+effect S7 = | ..Base<Int | String>
+effect Same7 = | ..R7 | ..S7
+effect T7 = | ..Base<Int | Bool>
+effect Differ7 = | ..R7 | ..T7
+fn main() requires Same7 { Same7.none }

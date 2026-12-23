@@ -1,0 +1,9 @@
+effect Db = | get -> Int
+effect Show<T> = | show(value: T) -> String
+impl Db { get => 1 }
+fn even(n: Int) -> Int {
+    let f = fn(k: Int) { odd(k) }
+    n == 0 ? { 0 } ?? { f(n - 1) }
+}
+fn odd(n: Int) -> Int { n == 0 ? { Db.get } ?? { even(n - 1) } }
+fn main() { even(3) }

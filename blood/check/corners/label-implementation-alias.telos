@@ -1,0 +1,15 @@
+effect Same<R> = | same(record: R) -> R
+impl Same<{}> { same(record) => record }
+impl<k, T, R> Same<{ [k]: T, ..R } as U> requires { rest: Same<R> } {
+    same(record) => {
+        let { [k]: x, ..xs } = record
+        let back: { ..R } = rest.same(xs)
+        let whole: U = { [k]: x, ..back }
+        let f = fn(u) {
+            let v: U = u
+            v
+        }
+        f(whole)
+    }
+}
+fn main() requires {} { Same.same({ a: 1, b: "s" }) }

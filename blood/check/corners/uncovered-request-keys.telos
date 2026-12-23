@@ -1,0 +1,8 @@
+effect Db = | get -> Int
+effect Show<T> = | show(value: T) -> String
+effect Pair<A, B> = | pair(a: A, b: B) -> String
+impl<A> Show<Effect<Db, A>> { show(value) => "db" }
+impl<F, A> Pair<Effect<F, A>, A> requires Pair<A, A> { pair(a, b) => "x" }
+impl Pair<Int, Int> { pair(a, b) => "i" }
+fn main() requires {} { (Show.show(Effect<Db>.get), Pair.pair(Effect<Db>.get, 1)) }
+fn both(r: Effect<Db, Int>, q: Effect<Db, String>) { (Show.show(r), Show.show(q), Show.show(r)) }

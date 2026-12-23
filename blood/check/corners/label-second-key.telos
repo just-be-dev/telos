@@ -1,0 +1,4 @@
+effect Heads<A, T> = | heads(value: T) -> Int
+impl<k, T, R> Heads<Int, { [k]: T, ..R }> requires Heads<Bool, T> { heads(value) => Heads<Bool, T>.heads(value[k]) }
+impl<T> Heads<Bool, T> { heads(value) => 2 }
+fn main() { Heads<Int, { b: Int, a: String }>.heads({ a: "x", b: 1 }) }

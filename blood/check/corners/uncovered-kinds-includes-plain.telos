@@ -1,0 +1,5 @@
+effect Named<F> = | named(request: Effect<F>) -> String
+effect More<G> = | ..Named<G> | more(x: Int) -> Int
+effect Db = | get -> Int
+fn main() requires More<Db> { (More.named(Effect<Db>.get), More.more(1)) }
+fn hole<T>(x: (T, _), y: _) -> (T, _) { x }

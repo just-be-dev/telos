@@ -1,0 +1,9 @@
+effect Show<T> = | show(value: T) -> String
+effect Log = | log(n: Int) -> String
+fn two<A, B>(a: A, b: B) requires { Show<A>, Show<B>, Log } { (Show.show(a), Show.show(b)) }
+impl Show<Bool> { show(value) => "b" }
+impl logs() for Log { log(n) => {
+    two(1, true)
+    "x"
+} }
+fn declared() requires { Show<String>, Log } { two(1, 2) }

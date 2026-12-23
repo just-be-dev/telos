@@ -1,0 +1,11 @@
+effect It<S -> A> = | first(source: S) -> A
+effect Show<T> = | show(value: T) -> String
+impl Show<Int, Int> { show(value) => "a" }
+impl one() for Show<Int, String> { show(value) => "b" }
+impl two() for Show { show(value) => "c" }
+fn a(f: fn(Int) -> String requires Show<Int, Int>) requires Show<Int> { f(1) }
+fn b(x) requires { Show<Int, Int>, Show<Int> } { Show.show(x) }
+fn c(x) { (Show.show(x), Show.show(1)) given { one(), two() } }
+fn d() { a(fn(n: Int) { Show.show(n) }) }
+fn e(f: fn(Int) -> Int requires It<Int, Int, Int>) requires It<Int> { f(1) }
+fn g() { e(fn(n: Int) { It.first(n) }) }

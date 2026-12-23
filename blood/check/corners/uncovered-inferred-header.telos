@@ -1,0 +1,14 @@
+effect Show<T> = | show(value: T) -> String
+effect Use<T> = | use_(value: T) -> String
+type Pair<A> = | Pair(A, Float) | Only(Range)
+effect Db = | get -> Int
+type Event = | Foo(Float) | Bar(List<Int>) | Baz(Int?) | Qux(Pair<Int>) | Rec({ a: Int, b: String }) | Tup(Int, Bool) | Req(Effect<Db, Int>) | Pack(Effect<Db>) | Rng(Range) | Nev(List<Never>) | Nul
+impl<k, T, R> Show<{ [k](T), ..R }> { show(value) => match value { [tag](payload) => {
+    Use.use_([payload])
+    Use.use_(Some(payload))
+    Use.use_({ a: payload })
+    Use.use_(payload)
+} } }
+impl<T> Use<T> { use_(value) => "u" }
+fn main() { Show.show(Foo(1.5)) }
+fn typed(e: Event) requires {} { Show.show(e) }
