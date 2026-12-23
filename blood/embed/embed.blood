@@ -1,0 +1,138 @@
+/// The host API of Telos: load a checked program and run its entries with host values (port of
+/// telos-embed and of the `telos` facade). Everything outside `runtime/` that runs a program (the
+/// CLI, the Wasm module, the journal, the conformance runner) goes through this file.
+///
+/// The names and signatures here are the agreement between those parts. The bodies that fail with
+/// "not ported" are filled in by the embed piece; nobody else edits this folder.
+namespace embed
+
+/// The nominal family of a variant.
+@derive(Eq, Hash)
+pub enum Family {
+    /// `Ok(v)` and `Err(e)`.
+    Result
+    /// `Some(v)` and `None`.
+    Option
+    /// A value of an `error` declaration.
+    Error
+    /// A tagged union, by the name of its `type`, or a machine's states.
+    Named(str)
+}
+
+/// A value as the host sees it. An `Int` is its exact decimal text, canonical: no leading zeros, no
+/// `-0`. A record's fields are sorted by name.
+pub enum HostValue {
+    Unit
+    Bool(bool)
+    Int(ast.IntLiteral)
+    Float(f64)
+    String(str)
+    List(Vec<HostValue>)
+    Tuple(Vec<HostValue>)
+    Range { first: ast.IntLiteral, last: ast.IntLiteral }
+    Variant { family: Family, tag: str, fields: Vec<HostValue> }
+    Record(Vec<(str, HostValue)>)
+    /// A function or view: its rendering. A host cannot pass one in.
+    Opaque(str)
+}
+
+pub fn HostValue.int(n: i64) -> HostValue { HostValue.Int(ast.IntLiteral.from_digits(n < 0, "$n".strip_prefix("-") ?? "$n") ?? ast.IntLiteral { negative: false, digits: "0" }) }
+pub fn HostValue.string(s: str) -> HostValue { HostValue.String(s.clone()) }
+pub fn HostValue.ok(move v: HostValue) -> HostValue { HostValue.Variant { family: .Result, tag: "Ok", fields: [move v] } }
+pub fn HostValue.err(move v: HostValue) -> HostValue { HostValue.Variant { family: .Result, tag: "Err", fields: [move v] } }
+pub fn HostValue.some(move v: HostValue) -> HostValue { HostValue.Variant { family: .Option, tag: "Some", fields: [move v] } }
+pub fn HostValue.none() -> HostValue { HostValue.Variant { family: .Option, tag: "None", fields: [] } }
+pub fn HostValue.error(name: str, move fields: Vec<HostValue>) -> HostValue { HostValue.Variant { family: .Error, tag: name.clone(), fields: move fields } }
+
+/// Why a program was refused. Nothing of a refused program runs.
+pub enum LoadError {
+    /// Not an artifact this runtime reads: another version, damaged, malformed or over a limit.
+    Artifact(str)
+    /// The program's completions were not decided by the checker.
+    Unchecked
+    /// The runtime's own load-time checks.
+    Runtime(core.Diagnostic)
+}
+
+/// Why a call did not produce a value.
+pub enum CallError {
+    /// The host broke the entry's contract (arguments, capabilities, tokens, answers).
+    Host(core.Diagnostic)
+    /// A defect ended the run.
+    Failed(core.Diagnostic)
+}
+
+/// What an entry takes and needs.
+pub struct Signature { pub params: Vec<str>, pub requirements: Vec<str> }
+
+/// A one-shot handle to a pending request. `index` counts from 0 in its execution's issue order.
+@derive(Eq, Copy)
+pub struct Token { pub execution: u64, pub index: u64 }
+
+pub struct Request { pub effect: str, pub op: str, pub args: Vec<HostValue> }
+
+/// A request waiting on the host, and the path of the task that made it (`0`, `0.1`).
+pub struct Outstanding { pub task: str, pub token: Token, pub request: Request }
+
+/// What an execution did in one step, or where it stands after a run.
+pub enum Progress {
+    Done(HostValue)
+    /// The budget ran out.
+    Paused
+    /// The first outstanding request; repeated until it is answered or cancelled.
+    Suspended(Outstanding)
+    Cancelled
+}
+
+@derive(Eq, Copy)
+pub enum Cancel { Unwinding, Deferred }
+
+/// Bounds on a run; 0 takes the runtime's default.
+@derive(Copy)
+pub struct Limits { pub max_frames: u64, pub max_scopes: u64, pub max_list_items: u64 }
+
+/// A loaded program. Executions do not borrow it.
+pub struct Program { priv machine: rt.Machine, priv types: rt.Types, priv requirements: Map<str, Vec<str>> }
+
+/// One run of an entry.
+pub struct Execution { priv machine: rt.Machine, priv types: rt.Types, priv id: u64 }
+
+fn todo_load() -> LoadError { LoadError.Artifact("not ported: embed") }
+fn todo_call() -> CallError { CallError.Host(core.Diagnostic.error(.Host, "unported", "not ported: embed", .None)) }
+
+pub fn Program.load(_bytes: [u8]) -> Program fails { LoadError } { fail todo_load() }
+pub fn Program.from_checked(_checked: ir.CheckedProgram) -> Program fails { LoadError } { fail todo_load() }
+/// The effects a host may grant, sorted.
+pub fn Program.effects(_p: Program) -> Vec<str> { [] }
+/// The functions a host may call, in declaration order.
+pub fn Program.entries(_p: Program) -> Vec<str> { [] }
+pub fn Program.signature(_p: Program, _entry: str) -> Signature fails { CallError } { fail todo_call() }
+/// The family of the constructor `tag`, of the union `owner` if it is given.
+pub fn Program.constructor(_p: Program, _owner: Option<str>, _tag: str) -> Family fails { CallError } { fail todo_call() }
+/// Run an entry without requirements to its end.
+pub fn Program.call(_p: Program, _entry: str, _args: Vec<HostValue>) -> HostValue fails { CallError } { fail todo_call() }
+/// Prepare a run with these capabilities. Nothing has run yet.
+pub fn Program.start(_p: Program, _entry: str, _args: Vec<HostValue>, _capabilities: Vec<str>, _limits: Limits) -> Execution fails { CallError } { fail todo_call() }
+
+/// Take up to `budget` steps (`std.u64.MAX`: no bound).
+pub fn Execution.step(mut _x: Execution, _budget: u64) -> Progress fails { CallError } { fail todo_call() }
+/// Every request waiting on the host, in issue order.
+pub fn Execution.outstanding(_x: Execution) -> Vec<Outstanding> { [] }
+/// The requests issued since the last call; recording starts with the first call.
+pub fn Execution.take_issued(mut _x: Execution) -> Vec<Outstanding> { [] }
+/// The requests the runtime withdrew since the last call.
+pub fn Execution.take_withdrawn(mut _x: Execution) -> Vec<Outstanding> { [] }
+/// Answer a request. A refused answer changes nothing.
+pub fn Execution.complete(mut _x: Execution, _token: Token, _answer: HostValue) fails { CallError } { fail todo_call() }
+/// Answer several requests in one scheduler check (§9.5.2); the tokens delivered.
+pub fn Execution.complete_together(mut _x: Execution, _answers: Vec<(Token, HostValue)>) -> Vec<Token> fails { CallError } { fail todo_call() }
+/// Start cancelling; step until `Cancelled`.
+pub fn Execution.begin_cancel(mut _x: Execution, _token: Token) -> Cancel fails { CallError } { fail todo_call() }
+/// End the run without cleanup.
+pub fn Execution.abandon(mut _x: Execution) {}
+pub fn Execution.is_ended(_x: Execution) -> bool { false }
+/// The defects and errors that cleanup raised beside the result.
+pub fn Execution.secondary_causes(_x: Execution) -> Vec<HostValue> { [] }
+
+/// The value as Telos text: `(1, "a")`, `Ok(NotFound)`.
+pub fn HostValue.display(_v: HostValue) -> str { "" }
