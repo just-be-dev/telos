@@ -56,6 +56,8 @@ struct Val {
 struct Keep {
     index: u64
     ctx: Ctx
+    /// A forked task runs it (§9.2).
+    forked: bool = false
 }
 
 /// The contract of a callable (§6.4).
@@ -196,7 +198,7 @@ fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: st
     }
     out.push(";")
     write_key(calls, calls[i].ret, mut names, mut out)
-    for k in calls[i].keeps { out.push("${k.index},") }
+    for k in calls[i].keeps { out.push(if k.forked { "task ${k.index}," } else { "${k.index}," }) }
     out.push(";")
     for m in calls[i].multi { out.push("$m,") }
     out.push(";)")
