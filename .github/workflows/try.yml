@@ -53,12 +53,10 @@ jobs:
           }
           try install mise install
           try where mise exec -- bash -c 'echo "$WASI_SDK_PATH"; command -v clang wasm-ld python3 lua; python3 --version'
-          try telos mise run build:telos
-          try cli mise run build:cli
-          try github mise run editor:github:package
+          if [ -n "${{ matrix.container }}" ]; then
+            try chromium mise run deps:chromium
+            try libs bash -c 'cd editors/github && mise exec -- npx playwright-core install-deps chromium'
+            try github mise run editor:github:package
+          fi
           try ui mise run ui:e2e
-          try golden bash -c 'cd blood && mise exec -- blood build telos.golden.main --dev -o out/golden && mise exec -- python3 -I tools/golden.py --jobs 4'
-          try repl mise exec -- python3 -I blood/tools/test_repl.py --bin blood/out/telos
-          try lua mise run bench:lua:check
-          try formal mise run formal:replay
           exit 0
