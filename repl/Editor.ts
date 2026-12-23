@@ -28,6 +28,7 @@ export type EditorEvent =
   | { readonly _tag: "History"; readonly delta: -1 | 1 };
 
 const KEYWORDS = new Set([
+  "import",
   "effect",
   "machine",
   "initial",
@@ -37,6 +38,7 @@ const KEYWORDS = new Set([
   "impl",
   "for",
   "in",
+  "while",
   "fn",
   "let",
   "mut",

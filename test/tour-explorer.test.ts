@@ -5,7 +5,14 @@ import { describe, expect, it } from "vitest";
 import { ReplEngine } from "../repl/engine.ts";
 import { Evaluate, Explorer, Message } from "../site/tour/Explorer.ts";
 import { lessons } from "../site/tour/lessons.ts";
-import { initialValues, trace, type Example, type Values } from "../site/tour/trace.ts";
+import {
+  initialValues,
+  pieces,
+  trace,
+  type Example,
+  type Trace,
+  type Values,
+} from "../site/tour/trace.ts";
 import { readWasm } from "../src/wasm/node.ts";
 
 const module = new WebAssembly.Module(readWasm());
@@ -14,6 +21,14 @@ const evaluate = (example: Example, values: Values) => {
   const repl = ReplEngine.fromModule(module);
   return trace(example, values, (step) =>
     Effect.sync(() => (step.type === "submit" ? repl.submit(step.input) : repl.answer(step.text))),
+  );
+};
+
+/** One row for each time a watched expression ran, and one for each that never did. */
+const rowsOf = (example: Example, values: Values, { steps }: Trace) => {
+  const ran = new Set(steps.map(({ mark }) => mark));
+  return (
+    steps.length + pieces(example, values).filter((p) => p.mark !== null && !ran.has(p.mark)).length
   );
 };
 
@@ -34,8 +49,6 @@ describe("tour explorer", () => {
           for (const input of example.inputs) {
             for (const value of [...input.values.slice(1), input.values[0]]) {
               const before = shown();
-              const rows = s.all(Locator.tag("li")).length;
-              expect(rows).toBeGreaterThan(0);
               values = { ...values, [input.name]: value };
               s.click(
                 Locator.inside(
@@ -46,11 +59,11 @@ describe("tour explorer", () => {
               s.expectExact(Evaluate.make({ id: ++id, example, values }));
               s.expect(evaluation).toHaveAttribute("aria-busy", "true");
               expect(shown()).toEqual(before);
-              s.resolve(Evaluate, Message.Traced({ id, trace: yield* evaluate(example, values) }));
+              const traced = yield* evaluate(example, values);
+              s.resolve(Evaluate, Message.Traced({ id, trace: traced }));
               s.expect(evaluation).toHaveAttribute("aria-busy", "false");
               expect(shown()).not.toEqual(before);
-              // Every watched expression has one row, whether it ran or not.
-              expect(s.all(Locator.tag("li"))).toHaveLength(rows);
+              expect(s.all(Locator.tag("li"))).toHaveLength(rowsOf(example, values, traced));
             }
           }
         }).pipe(Effect.scoped, Effect.runPromise));

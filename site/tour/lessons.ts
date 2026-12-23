@@ -1,7 +1,10 @@
 import { conditionals } from "./choices.ts";
 import type { Section } from "./Explorer.ts";
 import { functions } from "./functions.ts";
+import { generics } from "./generics.ts";
+import { mutability } from "./mutability.ts";
 import { patterns } from "./patterns.ts";
+import { testing } from "./testing.ts";
 
 export interface Lesson {
   readonly slug: string;
@@ -159,6 +162,52 @@ fn main() {
     sections: functions,
   },
   {
+    slug: "mutability",
+    group: "Basics",
+    title: "Mutable variables",
+    intro:
+      "A name made with `let` keeps its value for good. When you need one that changes, declare it with `mut` and give it a new value with `=`.",
+    explanation:
+      "A variable belongs to the function that declares it. Callers can’t see it or tell that it is there. Changing a variable never changes a value that something else is using, which is why `menu` and `today` end up different. The sections below take this program’s uses of `mut` one at a time.",
+    challenge:
+      "Change `today.cake = 4` to `menu.cake = 4`. What does Telos say? Put it back, then call `arrive()` a third time.",
+    source: `fn total(prices: List<Int>) -> Int {
+    // Collect a result in a loop.
+    mut sum = 0
+    for price in prices {
+        sum += price
+    }
+    sum
+}
+
+fn rides(people: Int) -> Int {
+    // A parameter is fixed, so count down from a copy.
+    mut waiting = people
+    mut count = 0
+    while waiting > 0 {
+        waiting -= 4
+        count += 1
+    }
+    count
+}
+
+fn main() {
+    let menu = { tea: 3, cake: 5 }
+    // Change one field. The menu stays as it was.
+    mut today = menu
+    today.cake = 4
+    // A closure can change a variable outside it.
+    mut visits = 0
+    let arrive = fn {
+        visits += 1
+    }
+    arrive()
+    arrive()
+    { menu, today, visits, total: total([3, 5, 4]), rides: rides(10) }
+}`,
+    sections: mutability,
+  },
+  {
     slug: "patterns",
     group: "Basics",
     title: "Pattern matching",
@@ -225,6 +274,55 @@ fn width(shape: Shape) -> Int {
 fn main() {
     width(Rect(3, 4))
 }`,
+  },
+  {
+    slug: "generics",
+    group: "Basics",
+    title: "Generics",
+    intro:
+      "A generic function works with values of any type. Put a type parameter in angle brackets after the name, as in `fn twice<T>`, and use `T` where you would write a type.",
+    explanation:
+      "Each call decides what `T` is. In the first call to `twice` it is `Int`, and in the second it is `String`. You don’t say so in the call, because Telos works it out from the arguments and checks that they agree. Types can have parameters too: one `Slot<T>` serves for a seat held by a `String` and a locker held by an `Int`.",
+    challenge:
+      'Change the fallback `"nobody"` to `0`. Which two types don’t agree? Then change `swapped` to `swap(swap(("gate", 7)))`. What do you get back?',
+    source: `type Slot<T> =
+    | Free
+    | Taken(by: T)
+
+fn holder<T>(slot: Slot<T>, fallback: T) -> T {
+    match slot {
+        Free => fallback
+        Taken(by) => by
+    }
+}
+
+fn twice<T>(value: T, f: fn(T) -> T) -> T {
+    f(f(value))
+}
+
+fn swap<A, B>((a, b): (A, B)) -> (B, A) {
+    (b, a)
+}
+
+fn echo(word: String) -> String {
+    "{word} {word}"
+}
+
+fn main() {
+    {
+        // T is Int here.
+        number: twice(5) fn(n) {
+            n * 3
+        },
+        // And String here.
+        text: twice("ha", echo),
+        seat: holder(Taken("Ada"), "nobody"),
+        locker: holder(Free, 0),
+        // Two parameters can be two types.
+        swapped: swap(("gate", 7)),
+    }
+}`,
+    sections: generics,
   },
   {
     slug: "effects",
@@ -374,6 +472,45 @@ fn quote(id: Int) -> Int {
 fn main() {
     (quote(1), quote(2))
 }`,
+  },
+  {
+    slug: "testing",
+    group: "Testing",
+    title: "Writing tests",
+    intro:
+      "Tests are ordinary Telos code that uses the standard library’s `std/test`. `test` names a case and holds its checks, `suite` groups cases, and `run` runs them all.",
+    explanation:
+      "The first line imports the functions the tests use. `greeting` asks the host for a name, so each case installs `fixed` to answer instead, and the tests run without waiting for you. `run` returns `Ok` with the counts when every case passes. Otherwise it returns an `Err` with a line for each failed check. On the command line, `telos run` prints the same result and exits with an error status when a case fails.",
+    challenge:
+      "Change `stranger` to `friend` in `greeting`. Which case fails, and what did it expect? Fix the test, then add a case of your own.",
+    source: `import std/test.{expect_equal, run, suite, test}
+
+${greeter}
+
+fn greeting() -> String {
+    let name = Host.AskName
+    name == "" ? "Hello, stranger!" ?? "Hello, {name}!"
+}
+
+impl fixed(answer: String) for Host {
+    AskName => answer
+}
+
+fn main() {
+    run([
+        suite("greeting", [
+            test("uses the name") {
+                let text = greeting() given fixed("Ada")
+                expect_equal(text, "Hello, Ada!")
+            },
+            test("copes without a name") {
+                let text = greeting() given fixed("")
+                expect_equal(text, "Hello, stranger!")
+            },
+        ]),
+    ])
+}`,
+    sections: testing,
   },
 ];
 

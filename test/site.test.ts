@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { ReplEngine, isDefinition } from "../repl/engine.ts";
 import { EXAMPLES } from "../repl/examples.ts";
-import { TelosWasm } from "../src/wasm/index.ts";
+import { TelosWasm, memoryModules } from "../src/wasm/index.ts";
 import { readWasm } from "../src/wasm/node.ts";
 import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
 import { lessons, pathFor } from "../site/tour/lessons.ts";
@@ -13,6 +13,12 @@ const module = new WebAssembly.Module(readWasm());
 const telos = TelosWasm.instantiateSync(module);
 
 const expectVerified = (label: string, source: string) => {
+  if (/^import /m.test(source)) {
+    // `check` takes one source. Loading a module graph refuses what `check` would not verify.
+    const program = telos.loadModulesSync("main.telos", memoryModules({ "main.telos": source }));
+    expect(program.diagnostics, label).toEqual([]);
+    return;
+  }
   const report = telos.check(source);
   expect(
     report.status,
@@ -63,14 +69,18 @@ describe("language tour", () => {
     choices:
       '{ alert: "plenty left", perk: Some("free poster"), price: 12, queue: "almost there", seat: "come in", size: "small" }',
     functions: '{ delayed: "skipped", named: 7, partial: 8, passed: 45, piped: 7, trailing: 45 }',
+    mutability:
+      "{ menu: { cake: 5, tea: 3 }, rides: 3, today: { cake: 4, tea: 3 }, total: 12, visits: 2 }",
     patterns: '{ decision: "discuss", pack: "sunglasses", queue: "almost there" }',
     unions: "3",
+    generics: '{ locker: 0, number: 45, seat: "Ada", swapped: (7, "gate"), text: "ha ha ha ha" }',
     effects: "(42, true)",
     handlers: '"Hello, Ada!"',
     state: "((10, 11), (12, 13))",
     machines: "(true, false)",
     errors: "(Ok(40), Err(Missing))",
     recovery: "(20, 15)",
+    testing: 'Ok("2 passed, 0 failed, 0 skipped, 2 total")',
   };
   it("gives each lesson its own URL", () => {
     expect(new Set(lessons.map(pathFor)).size).toBe(lessons.length);
@@ -98,6 +108,9 @@ describe("language tour", () => {
 });
 
 describe("tour sections", () => {
+  const passed = 'Ok("1 passed, 0 failed, 0 skipped, 1 total")';
+  const failed = (...lines: ReadonlyArray<string>) =>
+    `Err(TestsFailed("0 passed, 1 failed, 0 skipped, 1 total", [${lines.map((line) => `"${line}"`).join(", ")}]))`;
   // Each lesson's forms, their inputs, the watched expressions in the order they ran (by position
   // in the source; the ones left out never ran) and the result.
   type Row = readonly [ReadonlyArray<string>, ReadonlyArray<number>, string];
@@ -188,6 +201,32 @@ describe("tour sections", () => {
         [["8"], [1, 0, 1, 0], "36"],
       ],
     },
+    mutability: {
+      "mut name = value": [
+        [["6"], [0, 1], "4"],
+        [["10"], [0, 1], "8"],
+      ],
+      "for item in list { total += item }": [
+        [["[3, 5, 4]"], [0, 0, 0, 1], "12"],
+        [["[]"], [1], "0"],
+      ],
+      "while condition { body }": [
+        [["10"], [0, 0, 0, 0, 1], "3"],
+        [["4"], [0, 0, 1], "1"],
+      ],
+      "name.field = value, name[index] = value": [
+        [["0"], [0, 1, 2], '{ items: ["coffee", "cake"], table: 5 }'],
+        [["1"], [0, 1, 2], '{ items: ["tea", "coffee"], table: 5 }'],
+      ],
+      "mut copy = original": [
+        [["[1, 2, 3]"], [0, 1, 2], "([1, 2, 3], [10, 2, 3])"],
+        [["[5]"], [0, 1, 2], "([5], [50])"],
+      ],
+      "fn { name += value }": [
+        [["0"], [0, 0, 1, 2], "(0, 2)"],
+        [["5"], [0, 0, 1, 2], "(5, 7)"],
+      ],
+    },
     patterns: {
       "match value { pattern => result }": [
         [['"amber"'], [1], '"slow down"'],
@@ -242,6 +281,68 @@ describe("tour sections", () => {
       "let pattern = value": [
         [["(6, 7)"], [0, 1], '(210, { currency: "EUR" })'],
         [["(2, 9)"], [0, 1], '(90, { currency: "EUR" })'],
+      ],
+    },
+    generics: {
+      "fn name<T>(param: T) -> T": [
+        [["(1, 2)"], [0], "2"],
+        [['("a", "b")'], [0], '"b"'],
+      ],
+      "fn name<A, B>(a: A, b: B)": [
+        [['"tea"', "3"], [0, 1], '(3, "tea")'],
+        [['"tea"', "4"], [0, 1], '(4, "tea")'],
+        [["true", "3"], [0, 1], "(3, true)"],
+        [["true", "4"], [0, 1], "(4, true)"],
+      ],
+      "fn name<A, B>(item: A, f: fn(A) -> B) -> B": [
+        [["3"], [0, 1], '(3, "ready")'],
+        [['"tea"'], [0, 1], '("tea", "ready")'],
+      ],
+      "type Name<T> = ...": [
+        [['Taken("Ada")'], [1], '"Ada"'],
+        [["Free"], [0], '"nobody"'],
+      ],
+      "fn name<T>(param: T) requires Effect<T>": [
+        [["7"], [0], '"[number 7]"'],
+        [["true"], [0], '"[on]"'],
+      ],
+    },
+    testing: {
+      "expect_equal(actual, expected)": [
+        [["4", "2"], [], passed],
+        [["4", "3"], [], failed("fare > children pay less: check 2: expected 3, got 2")],
+        [["5", "2"], [], failed("fare > children pay less: check 1: expected 5, got 4")],
+        [
+          ["5", "3"],
+          [],
+          failed(
+            "fare > children pay less: check 1: expected 5, got 4",
+            "fare > children pay less: check 2: expected 3, got 2",
+          ),
+        ],
+      ],
+      "let value = require_some(optional)": [
+        [['["Ada", "Bo"]'], [], passed],
+        [['["Bo"]'], [], failed("queue > Ada is first: check 2: expected Ada, got Bo")],
+        [["[]"], [], failed("queue > Ada is first: check 1: expected Some(..), got None")],
+      ],
+      "expect_err(result)": [
+        [["2"], [], passed],
+        [
+          ["1"],
+          [],
+          failed("price > refuses an unknown ticket: check 1: expected Err(..), got Ok(..)"),
+        ],
+      ],
+      "call given impl Effect { ... }": [
+        [["8"], [], passed],
+        [
+          ["9"],
+          [],
+          failed(
+            "invite > gives the time: check 1: expected (Ada, Come at 8), got (Ada, Come at 9)",
+          ),
+        ],
       ],
     },
   };

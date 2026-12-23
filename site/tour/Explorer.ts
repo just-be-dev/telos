@@ -126,16 +126,19 @@ const view = (h: H, example: typeof ExampleSchema.Type, model: typeof Model.Type
       .children(
         // In evaluation order: a function body can run more than once, and its source
         // often comes before the call. What never ran goes last.
-        h.ul.attr("aria-label", "What was evaluated, in order").children(
-          run?.steps.map(({ mark, value }, at) =>
-            row("ran", String(at + 1), watched[mark] ?? "", value),
-          ),
-          watched.flatMap((text, mark) =>
-            stateOf(run, mark) === "skipped"
-              ? [row("skipped", "–", text, isArm(text) ? "not chosen" : "not evaluated")]
-              : [],
-          ),
-        ),
+        // An example may watch nothing and only show its result.
+        watched.length === 0
+          ? null
+          : h.ul.attr("aria-label", "What was evaluated, in order").children(
+              run?.steps.map(({ mark, value }, at) =>
+                row("ran", String(at + 1), watched[mark] ?? "", value),
+              ),
+              watched.flatMap((text, mark) =>
+                stateOf(run, mark) === "skipped"
+                  ? [row("skipped", "–", text, isArm(text) ? "not chosen" : "not evaluated")]
+                  : [],
+              ),
+            ),
         h.div
           .class("result", run?.ok === false ? "failed" : "")
           .children(h.strong.children("Result"), h.pre.children(run?.result ?? "…")),

@@ -42,6 +42,11 @@ describe("REPL editor tokenizer", () => {
     ]);
   });
 
+  it("highlights while and import", () => {
+    expect(tokens("while ready {")).toEqual(["while:keyword", "ready:variableName", "{:"]);
+    expect(tokens("import std")).toEqual(["import:keyword", "std:variableName"]);
+  });
+
   it("keeps field access and spreads apart from ranges", () => {
     expect(tokens("game.row..game.row")).toEqual([
       "game:variableName",
