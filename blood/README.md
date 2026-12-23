@@ -17,8 +17,7 @@ it is level with `d0c11c9`, whose Rust is that of `1d77ff5`: fixed-width integer
 
 A program goes from source to running without Rust: `out/telos-run FILE.telos` loads its modules, checks, compiles and runs it.
 
-Not started: telos-journal, the bindgen crates, telos-lsp, the rest of telos-cli (`fmt`, `bind`, `run` with its options) and of
-telos-embed, the JS ABI of telos-wasm, and the runtime's fast VM.
+What the table does not list is not ported yet.
 
 ## Try it
 
@@ -46,8 +45,7 @@ Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77
   files, all 1,135 `.telos` files of the repository, among them the 598 of `check/corners`, written for the messages and branches no other
   program reaches, and 1,601 programs taken from the Rust tests and the docs. Nothing is unported.
 - `telos compile`: of 2,736 programs, 897 artifacts are identical byte for byte and 1,839 are refused with the same diagnostics.
-  The host contracts of `telos inspect` are identical on all of them. The dump of every signature and interface (`parity_compile.py
-  --interfaces`) was last compared at `e16bebd`: its Rust reference has no case for the new types yet.
+  Every signature and interface (`parity_compile.py --interfaces`) and the host contracts of `telos inspect` are identical too.
 - From source, with no Rust and no artifact file: 543 of 543 normative conformance runs and 20 of 20 signatures; no event differs from Rust,
   also from Rust-made artifacts and with a collection after every step.
 - Fixed-width integers (`tools/fuzz_integers.py`): 391,764 calls of every operation at its limits, without a difference; 52,000
