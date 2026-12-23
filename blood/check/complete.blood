@@ -225,7 +225,7 @@ fn Checker.report_violations(mut c: Checker) {
         let owner = v.origin.owner.clone()
         // A captured cell: report where the closure captures it (§5.2).
         if c.cell_sites.lookup(v.name) is .Some(site) { if site.captured is .Some(at) {
-            let shown = if owner == "callable type" || owner == "closure" { "the $owner" } else if owner.starts_with("This ") { "this ${owner[5..owner.len()]}" } else { owner }
+            let shown = if owner == "callable type" || owner == "closure" { "the $owner" } else if owner.starts_with("This ") { "this ${owner[5..owner.len()]}" } else if owner.starts_with("The ") { "the ${owner[4..owner.len()]}" } else { owner }
             c.error(REQUIREMENTS, "This closure captures `${site.name}`, a `mut` declared outside it, so it cannot satisfy the declared requirements of $shown (§5.2)", at)
             continue
         } }

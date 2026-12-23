@@ -174,9 +174,15 @@ fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ast.Arg>, at: co
     let t = c.expr(given[0])
     let _ = c.flow(TYPE_MISMATCH, first, "The request of Wait.Map", t, request)
     let mapped = c.store.fresh()
-    let expected = c.store.pure_fn([answer], mapped.clone())
+    // "its pure transform" (§9.5.1): nothing records its effects for whoever performs the request.
+    let at = given[1].anchor()
+    let level = c.store.level
+    let none = c.store.reqs.bounded([], Origin { span: at, owner: "callable type" }, level)
+    let expected = ty_fn([answer], mapped.clone(), none)
+    let before = c.store.reqs.violation_count()
     if is_lambda(given[1]) { c.lambda_hint = .Some(expected.clone()) }
     let f = c.expr(given[1])
-    let _ = c.flow(TYPE_MISMATCH, given[1].anchor(), "The transform of Wait.Map", f, expected)
+    let _ = c.flow(TYPE_MISMATCH, at, "The transform of Wait.Map", f, expected)
+    c.store.reqs.relocate_since(before, Origin { span: at, owner: "The transform of Wait.Map" })
     wait_request(c.store.prune(mapped))
 }
