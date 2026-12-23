@@ -42,6 +42,7 @@ Linking the repository's 508 files ten times: Rust 1.6-2.5 s, Blood 1.2-1.5 s, 1
 
 ## Known differences
 
+- A bare constructor that a union of another module also declares becomes `Type.Case` (`differences/checker.md`, "Cases of two modules").
 - `source_names` splits a message at letters and digits. Blood's Unicode tables and Rust 1.97's disagree on a few
   dozen code points; that shows only when one touches a linked name in a message.
 - std reports EPERM and EACCES as one kind, so a read refused with EPERM is printed as "Permission denied (os error 13)".

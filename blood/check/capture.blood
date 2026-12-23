@@ -215,10 +215,10 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
     for round in 0..most {
         // Rust stops after MAX_ROUNDS, also when a chain of more functions still has to learn
         // what the last one does with a parameter. From there on both orders take turns.
-        let late = round >= MAX_ROUNDS
+        let late = round + 1 >= MAX_ROUNDS
         let changed = false
         let names = a.fns.clone()
-        if late && round % 2 == 0 { names.reverse() }
+        if round >= MAX_ROUNDS && round % 2 == 0 { names.reverse() }
         for n in names {
             if p.decls[fns.lookup(n) ?? 0] is .Fn(f) {
                 let summary = a.fn_decl(f)
@@ -448,16 +448,13 @@ fn Analyzer.mark_multi(mut a: Analyzer, info: RootInfo, i: u64) {
     }
 }
 
-/// `v` becomes an item of a list that already holds `items`. The items of a list are not told
-/// apart later, so one that is there twice is a copy (§7).
-fn Analyzer.copied(mut a: Analyzer, items: Vec<Val>, v: Val, at: core.Span) {
+/// `v` becomes an item of a list whose other items hold the affine roots `held`. The items of a
+/// list are not told apart later, so a root that is there twice is a copy (§7).
+fn Analyzer.copied(mut a: Analyzer, mut held: Set<u64>, v: Val, at: core.Span) {
     for r in a.reach(v) {
         let info = a.roots[r.root].clone()
         let affine = match info.kind { .Continuation | .Param(_) => true, _ => false }
-        if !affine { continue }
-        let twice = false
-        for i in items { for q in a.reach(i) { if q.root == r.root { twice = true } } }
-        if !twice { continue }
+        if !affine || held.insert(r.root) { continue }
         match info.kind {
             .Continuation => a.diag(AFFINE, "This list holds the one-shot continuation `${info.name}` twice; a continuation cannot be copied (§7)", at)
             .Param(i) => a.mark_multi(info, i)
@@ -758,9 +755,10 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
         }
         .List(items) | .Provision(items) => {
             let vals: Vec<Val> = []
+            let held: Set<u64> = Set.new()
             for i in items {
                 let v = a.expr(i).opaque()
-                a.copied(vals, v, i.span)
+                a.copied(mut held, v, i.span)
                 vals.push(v)
             }
             join_vals(vals).via("an item").opaque()
