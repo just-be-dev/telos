@@ -13,5 +13,6 @@ for flavor in "${@:-full}"; do
     runtime) root=wasm.abi.runtime out=out/telos-runtime.wasm ;;
     *) echo "usage: tools/build-wasm.sh [full|runtime]..." >&2; exit 2 ;;
   esac
-  blood build "$root" --target wasm32-unknown-unknown --emit cdylib -o "$out"
+  # The smallest build. With `--opt s` programs take about 15% less time, and the module is 19% larger with brotli.
+  blood build "$root" --opt z --target wasm32-unknown-unknown --emit cdylib -o "$out"
 done
