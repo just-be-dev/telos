@@ -393,6 +393,54 @@ An `Err` is an answer like any other, so the rest still run: `task.map(urls, 4, 
 `result.traverse` or a `match` decides what to do with the failures. `transform` runs in tasks, so an implementation with state
 has to sit behind an `actor`. See [the example](../examples/std/schedule.telos).
 
+### `std/workflow`
+
+Two things that programs which run for days need again and again: taking back earlier steps when a later one fails, and waiting for
+someone only so long. A workflow is an ordinary function. A host that keeps [a journal](../blood/journal/README.md) makes
+it durable, and each request is a step.
+
+```telos
+import std/workflow.{on_failure, receive_within}
+
+error SoldOut
+error NotApproved
+
+effect Hotels =
+    | Reserve(city: String) -> Result<String, SoldOut>
+    | Release(room: String) -> ()
+
+effect Payments = Charge(room: String, cents: Int) -> String
+
+fn trip(city: String) -> Result<String, SoldOut | NotApproved> requires { Hotels, Payments, Wait } {
+    let room = Hotels.Reserve(city)!
+    on_failure(fn {
+        Hotels.Release(room)
+    }) {
+        match receive_within("approval", 86400) {
+            Some("yes") => Payments.Charge(room, 42000)
+            _ => NotApproved
+        }
+    }
+}
+```
+
+Without a yes within a day, `trip` releases the room and answers `Err(NotApproved)`.
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `on_failure(undo, rest)` | `fn(fn() -> B requires U, fn() -> Result<A, E> requires R) -> Result<A, E> requires { U, R }` | runs `undo` only when `rest` gives an `Err`, then gives that `Err` |
+| `receive_within(source, limit)` | `fn(String, Int) -> String? requires Wait` | the next message, or `None` after `limit` seconds |
+| `Generation<S, A>` | `Again(S) \| Finish(A)` | how one part of a workflow without an end can end |
+
+- **Nest `on_failure`** to undo several steps, last to first. The rest of the workflow goes inside, so a step that comes after it isn't covered.
+- **It covers errors,** not a defect or a cancelled run. To let go of something however the work ends, use `bracket`.
+- **What `undo` answers is ignored,** so the first error is the one you see. Match inside `undo` if a failed undo needs its own handling.
+- **An undo is a step like any other.** It can run twice when a worker is lost in the middle, so it should be safe to repeat.
+- **A message that comes too late** stays with the host for the next request.
+- **`receive_within` needs a real host.** It asks for `Wait.Choose`, which an implementation of `Wait` in a test can't answer.
+- **`Generation` is an agreement with the host.** A workflow that never ends would make its journal grow forever. It can answer `Again(state)`
+  instead, and the host calls the same entry with `state` and an empty journal. `telos run` only prints the value.
+
 ### `std/option`
 
 Return a plain value for presence and `None` for absence. Use `x?` to return early

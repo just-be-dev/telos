@@ -1150,3 +1150,29 @@ bindings f95038e54bb8 0c03e03e1b01 34041ce3a996
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Assert","op":"Stop"}}
 > {"call":"summarize","args":[{"list":[]}]}
 < {"opaque":"{ failed: 0, passed: 0, report: [\"0 passed, 0 failed, 0 skipped, 0 total\"], skipped: 0, total: 0 }"} { failed: 0, passed: 0, report: [\"0 passed, 0 failed, 0 skipped, 0 total\"], skipped: 0, total: 0 }
+=== std/workflow.telos
+parse 76f41d1c96c8 20c2bc815b32
+check: verified
+  on_failure: fn(fn() -> 'a, fn() -> Result<'b, Never>) -> Result<'b, Never>
+  receive_within: fn(String, Int) -> String?
+signatures de6265ed39c9
+format same
+artifact v4 4028 478a2cf2cada
+contract c67f8276f2a5
+bindings 8842954591f1 fcb7aaac0f13 dc6b6adc9e2f
+> {"call":"receive_within","args":[{"string":"ab"},{"int":"0"}],"grant":["Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Wait","op":"Receive"}}
+> {"resume":{"string":""}}
+< {"variant":{"family":"Option","fields":[{"string":""}],"tag":"Some"}} Some(\"\")
+> {"call":"receive_within","args":[{"string":"ab"},{"int":"0"}],"grant":["Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Wait","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"receive_within","args":[{"string":""},{"int":"1"}],"grant":["Wait"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Wait","op":"Receive"}}
+> {"resume":{"string":"a é\n"}}
+< {"variant":{"family":"Option","fields":[{"string":"a é\n"}],"tag":"Some"}} Some(\"a é\\n\")
+> {"call":"receive_within","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Wait"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Wait","op":"Receive"}}
+> {"resume":{"string":"ab"}}
+< {"variant":{"family":"Option","fields":[{"string":"ab"}],"tag":"Some"}} Some(\"ab\")

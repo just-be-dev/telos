@@ -1,0 +1,39 @@
+// What a program that runs for days needs beyond the language. A workflow is an ordinary function.
+// A host that keeps a journal makes it durable: each request it makes is a step, and a worker that
+// takes over runs the function again on the answers so far.
+
+// Runs `rest`. If it fails, runs `undo` and then fails the same way. Put one around everything that
+// comes after a step, and the undos run last to first.
+// on_failure: fn(fn() -> B requires U, fn() -> Result<A, E> requires R) -> Result<A, E> requires { U, R }
+pub fn on_failure(undo, rest) {
+    match rest() {
+        Ok(value) => Ok(value)
+        Err(e) => {
+            let _ = undo()
+            Err(e)
+        }
+    }
+}
+
+type Heard =
+    | Message(String)
+    | Late
+
+// The next message from `source`, or `None` when none came within `limit` seconds. A message that
+// comes too late is left for the next request.
+pub fn receive_within(source: String, limit: Int) -> String? requires Wait {
+    let message = Effect<Wait>.Receive(source) |> Effect<Wait>.Map(Message)
+    let late = Effect<Wait>.Sleep(seconds(limit)) |> Effect<Wait>.Map(fn(done) {
+        Late
+    })
+    match Effect.perform(Effect<Wait>.Choose([message, late])) {
+        Message(text) => Some(text)
+        Late => None
+    }
+}
+
+// How one part of a workflow without an end can end. `Again(state)` asks the host to call the same
+// entry with `state` and an empty journal, so no journal grows without bound.
+pub type Generation<S, A> =
+    | Again(S)
+    | Finish(A)

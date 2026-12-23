@@ -2922,6 +2922,49 @@ bindings refused 74d07af8d7ed refused
 < {"ok":{"string":"9 passed, 0 failed, 0 skipped, 9 total"}} Ok(\"9 passed, 0 failed, 0 skipped, 9 total\")
 > {"call":"statuses","args":[{"list":[]}]}
 < {"list":[]} []
+=== test/std/workflow.telos
+parse 9a9bb5d7dfb6
+check: verified
+  desk: desk(String, Bool) for Trip
+  ride: fn() -> Result<Int, Declined | SoldOut>
+  test_first_step_fails: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
+  test_last_to_first: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
+  test_nothing_to_undo: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
+  test_only_what_was_done: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
+  test_undo_fails: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
+  trip: fn() -> Result<Int, Declined | SoldOut>
+  and 15 imported 892b91c90bc1
+signatures ce46e6f046a7
+format same
+artifact v4 12459 c62b58409b57
+contract 8ea5c1787c44
+bindings 392b23b07758 0beab87d9f3a b45ccd5f6f96
+> {"call":"ride","args":[],"grant":["Trip"]}
+< {"suspended":{"args":[{"string":"taxi"}],"effect":"Trip","op":"Book"}}
+> {"resume":{"err":{"error":{"name":"SoldOut","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"SoldOut"}}} Err(SoldOut(\"\"))
+> {"call":"ride","args":[],"grant":["Trip"]}
+< {"suspended":{"args":[{"string":"taxi"}],"effect":"Trip","op":"Book"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"test_first_step_fails","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"flight"}],"name":"SoldOut"}}},{"list":[{"string":"book flight"}]}]} (Err(SoldOut(\"flight\")), [\"book flight\"])
+> {"call":"test_last_to_first","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Declined"}}},{"list":[{"string":"book flight"},{"string":"book room"},{"string":"cancel room"},{"string":"cancel flight"}]}]} (Err(Decline... 260 characters b6de29f91e15
+> {"call":"test_nothing_to_undo","args":[]}
+< {"tuple":[{"ok":{"int":"420"}},{"list":[{"string":"book flight"},{"string":"book room"}]}]} (Ok(420), [\"book flight\", \"book room\"])
+> {"call":"test_only_what_was_done","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"room"}],"name":"SoldOut"}}},{"list":[{"string":"book flight"},{"string":"book room"},{"string":"cancel flight"}]}]} (Err(SoldOut(\"room\")), [\"book flight\", \"book room\", \"cancel flight\"])
+> {"call":"test_undo_fails","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Declined"}}},{"list":[{"string":"book taxi"},{"string":"cancel taxi"}]}]} (Err(Declined), [\"book taxi\", \"cancel taxi\"])
+> {"call":"trip","args":[],"grant":["Trip"]}
+< {"suspended":{"args":[{"string":"flight"}],"effect":"Trip","op":"Book"}}
+> {"resume":{"err":{"error":{"name":"SoldOut","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"SoldOut"}}} Err(SoldOut(\"\"))
+> {"call":"trip","args":[],"grant":["Trip"]}
+< {"suspended":{"args":[{"string":"flight"}],"effect":"Trip","op":"Book"}}
+> {"cancel":true}
+< {"cancelled":true}
 === test/std/reject/absence-forward.telos
 parse cf1826d81b84 931d49d52128
 check: rejected
@@ -3323,7 +3366,7 @@ format same
 === test/std/reject/unknown-module.telos
 parse e5066b56d561
 check: rejected
-:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 382 characters ab093cb679b6
+:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 396 characters 4d81e1353ecf
 format same
 === test/std/reject/view-capture.telos
 parse 19514de4d2bd
