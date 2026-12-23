@@ -140,6 +140,9 @@ fn joined(mut m: Machine, w: Wake, site: u64) fails { Trap } {
         let e = err_value(mut m, w.value)
         return give(mut m, e)
     }
+    // Its sibling failed, which cancelled it. The owner of the scope leaves the callback with that failure.
+    let scopes = m.sched.tasks[m.sched.current].fiber.scopes.clone()
+    for s in scopes { if !m.sched.scopes[s].failures.is_empty() { return transfer(mut m, TR_SCOPE, 0, s) } }
     fail trap(mut m, "control", "Joined a task that was cancelled; it has no value (provisional)", site)
 }
 

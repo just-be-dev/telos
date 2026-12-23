@@ -137,6 +137,8 @@ fn leave(mut m: Machine) fails { Trap } {
             // Leaving a task scope cancels its children and waits for them.
             let scope = m.heap[i + 2] >> 3
             pop(mut m)
+            // The child's failure is the scope's result, whatever the callback would have given.
+            if t == TR_SCOPE && scope == m.t_id { return close_tasks(mut m, scope, NX_VALUE, UNIT, 0, 0)? }
             return close_tasks(mut m, scope, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))?
         }
         if k == F_ACTOR { return leave_actor(mut m, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))? }
