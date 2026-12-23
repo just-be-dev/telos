@@ -1,0 +1,92 @@
+/// Suites found, run and reported.
+namespace testing
+
+const SUITES: str = """
+import std/test.{Assert, Suite, expect, expect_equal, fail, require, skip, stop, suite, test}
+import lib/numbers.{one}
+
+fn cleaned_up() requires Assert {
+    bracket(fn { 1 }, fn(_) { expect(false, "released") }, fn(_) { stop("stopped") })
+}
+
+pub fn tests() -> List<Suite> {
+    [
+        suite("first", [
+            test("passes") { expect_equal(one(), 1) },
+            test("divides") {
+                expect(true, "")
+                expect_equal(1 / 0, 2)
+            },
+            test("goes on after a failure") {
+                fail("two\\nlines")
+                expect_equal(1, 2)
+                require(false, "the end")
+                fail("never")
+            },
+            skip("later") { fail("skipped") },
+            test("empty") { () },
+        ]),
+        suite("second", [test("passes") { expect(true, "") }, test("releases", cleaned_up)]),
+    ]
+}
+"""
+
+const REPORT: str = """
+app/a.telos: 3 passed, 3 failed, 1 skipped, 7 total
+  FAIL first > divides
+    defect: app/a.telos:14:32: error[division-by-zero]: Division by zero in /
+  FAIL first > goes on after a failure
+    check 1: two
+      lines
+    check 2: expected 2, got 1
+    check 3: the end
+  warning: first > empty checked nothing
+  FAIL second > releases
+    check 1: stopped
+    check 2: released
+"""
+
+/// `app/a.telos` with this text, and the module it imports.
+fn write(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("app/lib")?
+    std.sys.Fs.write("app/lib/numbers.telos", std.bytes.of_str("pub fn one() { 1 }\n"))?
+    std.sys.Fs.write("app/a.telos", std.bytes.of_str(text))?
+}
+
+test "every case runs by itself, whatever ended the one before" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        write(SUITES)?
+        assert report("app/a.telos", run_suites("app/a.telos", SUITES, "")?).trim() == REPORT.trim()
+        let chosen = run_suites("app/a.telos", SUITES, "> passes")?
+        assert count(chosen).show() == "2 passed, 0 failed, 0 skipped, 2 total"
+        assert run_suites("app/a.telos", SUITES, "nowhere")?.is_empty()
+    }
+}
+
+fn why(text: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    write(text)?
+    match (try run_suites("app/a.telos", text, "")) { .Ok(_) => "ran", .Err(e) => e.text.clone() }
+}
+
+test "a file that does not run says why" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        assert why("pub fn tests() -> Int { \"a\" }\n")? == "app/a.telos:1:23: error[type-mismatch]: tests returns: expected Int, found String\napp/a.telos: rejected\n"
+        assert why("pub fn tests() { 3 }\n")?.contains("must be `pub fn tests() -> List<Suite>`")
+        assert why("pub fn tests(n: Int) { n }\n")?.contains("must be `pub fn tests() -> List<Suite>`")
+        assert why("import std/test.{Suite}\npub fn tests() -> List<Suite> { List.filled(1 / 0, { name: \"\", tests: [] }) }\n")?.starts_with("app/a.telos: `tests` ended in a defect\napp/a.telos:2:")
+    }
+}
+
+test "test files are found by the line that exports tests" {
+    assert exports_tests(SUITES)
+    assert exports_tests("pub fn tests( oh no")
+    assert !exports_tests("// pub fn tests()\nfn tests() { 1 }\npub fn tests_of() { 1 }\n")
+}
+
+test "a directory stands for the files below it" {
+    provide { std.sys.MemFs } {
+        for dir in ["p/b", "p/.git", "p/node_modules/x"] { std.sys.Fs.make_dir_all(dir)? }
+        for file in ["p/z.telos", "p/b/a.telos", "p/b/notes.md", "p/.git/c.telos", "p/node_modules/x/d.telos"] { std.sys.Fs.write(file, std.bytes.of_str(""))? }
+        assert std.text.join(["${f.path} ${f.named}" for f in discover(["p", "p/z.telos", "gone.telos"])?], ", ") == "gone.telos true, p/b/a.telos false, p/z.telos true"
+    }
+}

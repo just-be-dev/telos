@@ -4,7 +4,7 @@
 //
 // Run with `mise run std:test bindings`.
 
-import std/test.{TestsFailed, expect_equal, run, suite, test}
+import std/test.{Suite, TestsFailed, expect_equal, run, suite, test}
 
 fn plus((a, b): (Int, Int)) {
     a + b
@@ -83,9 +83,8 @@ fn call_thunk(body: fn() -> Int) {
     body()
 }
 
-// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("bindings", [
             test("zero-argument and parameterized callbacks") {
                 let n = 3
@@ -121,5 +120,10 @@ fn main() -> Result<String, TestsFailed> {
                 expect_equal(alternatives_and_wildcards(), 2)
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("5 passed, 0 failed, 0 skipped, 5 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }

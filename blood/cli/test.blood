@@ -1,0 +1,86 @@
+/// `telos test [-k TEXT] [PATH...]`: find the test files below each PATH (the working directory by default) and run them
+/// (testing/). Each file is loaded as `telos check FILE` loads it, so its imports are relative to its own directory.
+///
+/// Exit status: 0 when every case passed, 1 when one failed, a test file was refused or no test was found.
+namespace telos.testing
+
+const USAGE_TEXT: str = "usage: telos test [-k TEXT] [PATH...]"
+
+struct Options {
+    /// Part of `SUITE > CASE`.
+    wanted: str
+    paths: Vec<str>
+}
+
+struct BadUsage { message: str }
+
+fn options(args: Vec<str>) -> Options fails { BadUsage } {
+    let o = Options { wanted: "", paths: [] }
+    let flags = true
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if flags && a == "--" { flags = false } else if flags && a == "-k" {
+            if i >= args.len() || args[i].is_empty() { fail BadUsage { message: "-k needs a TEXT" } }
+            o.wanted = args[i].clone()
+            i += 1
+        } else if flags && a.starts_with("-") { fail BadUsage { message: if a == telos.load.STDIN { "test does not read standard input" } else { "unknown flag `$a` for test" } } } else { o.paths.push(a) }
+    }
+    if o.paths.is_empty() { o.paths.push(".") }
+    o
+}
+
+/// What one file came to: the text to print, and its counts, or none when its tests did not run.
+struct Ran { text: str, counts: Option<testing.Counts> }
+
+/// Test one file, or `.None` when it holds no tests and did not have to.
+fn test_file(f: testing.TestFile, o: Options) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio } {
+    let read = try telos.load.read_file(f.path)
+    if read is .Err(e) { return .Some(Ran { text: "${f.path}: error[read]: ${e.reason}\n", counts: .None }) }
+    let .Ok(text) = read else { return .None }
+    if !testing.exports_tests(text) {
+        if !f.named { return .None }
+        return .Some(Ran { text: "${f.path}: no tests: a test file has `pub fn tests() -> List<Suite>`\n", counts: .None })
+    }
+    match (try testing.run_suites(f.path, text, o.wanted)) {
+        .Err(e) => .Some(Ran { text: e.text.clone(), counts: .None })
+        .Ok(outcomes) => {
+            if outcomes.is_empty() && !o.wanted.is_empty() { return .None }
+            .Some(Ran { text: testing.report(f.path, outcomes), counts: .Some(testing.count(outcomes)) })
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let parsed = try options(std.os.args())
+    if parsed is .Err(e) {
+        std.sys.Stdio.eprintln("telos: ${e.message}\n$USAGE_TEXT")
+        return telos.front.USAGE
+    }
+    let .Ok(o) = parsed else { return telos.front.USAGE }
+    let found = try testing.discover(o.paths)
+    if found is .Err(e) {
+        std.sys.Stdio.eprintln("${e.path}: error[read]: ${e.reason}")
+        return telos.front.IO
+    }
+    let .Ok(files) = found else { return telos.front.IO }
+    let total = testing.Counts {}
+    let ran: u64 = 0
+    let broken: u64 = 0
+    for f in files {
+        let .Some(r) = test_file(f, o) else { continue }
+        std.sys.Stdio.write_out(r.text)?
+        if r.counts is .Some(c) {
+            total.add(c)
+            ran += 1
+        } else { broken += 1 }
+    }
+    if ran + broken == 0 {
+        std.sys.Stdio.eprintln(if o.wanted.is_empty() { "telos: no tests found" } else { "telos: no test has `${o.wanted}` in its name" })
+        return telos.front.REJECTED
+    }
+    let rest: str = if broken == 0 { "" } else if broken == 1 { "; 1 file did not run" } else { "; $broken files did not run" }
+    std.sys.Stdio.write_out("${total.show()}$rest\n")?
+    if total.failed + broken == 0 { telos.front.OK } else { telos.front.REJECTED }
+}

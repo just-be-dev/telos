@@ -4,7 +4,7 @@
 //
 // Run with `mise run std:test calls`.
 
-import std/test.{TestsFailed, expect_equal, run, suite, test}
+import std/test.{Suite, TestsFailed, expect_equal, run, suite, test}
 
 effect Counter = Next -> Int
 
@@ -131,9 +131,8 @@ fn closure_pipes() {
     (piped_flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
 }
 
-// expect: Ok("8 passed, 0 failed, 0 skipped, 8 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("calls", [
             test("the row follows invoked functions, not saved functions") {
                 expect_equal(saved_then_invoked(), (1, (8, 9), 2))
@@ -165,5 +164,10 @@ fn main() -> Result<String, TestsFailed> {
                 expect_equal(ignored(), 5)
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("8 passed, 0 failed, 0 skipped, 8 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }

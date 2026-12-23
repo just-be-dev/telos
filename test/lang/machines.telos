@@ -6,7 +6,7 @@
 //
 // Run with `mise run std:test machines`.
 
-import std/test.{TestsFailed, expect, expect_equal, run, suite, test}
+import std/test.{Suite, TestsFailed, expect, expect_equal, run, suite, test}
 
 // --- committed transitions -----------------------------------------------------------
 
@@ -439,9 +439,8 @@ fn twice(n) {
     check(n)! + check(n + 2)!
 }
 
-// expect: Ok("19 passed, 0 failed, 0 skipped, 19 total")
-fn main() -> Result<String, TestsFailed> {
-    run([
+pub fn tests() -> List<Suite> {
+    [
         suite("transitions", [
             test("transitions are committed only on success: nothing is written by a failing clause") {
                 let all = (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
@@ -535,5 +534,10 @@ fn main() -> Result<String, TestsFailed> {
                 expect(Err(Odd(3)) == Err(Odd(3)), "errors compare by value")
             },
         ]),
-    ])
+    ]
+}
+
+// expect: Ok("19 passed, 0 failed, 0 skipped, 19 total")
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
 }
