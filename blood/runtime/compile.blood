@@ -101,7 +101,11 @@ fn close_unit(mut m: Machine, mut c: Compiler, params: u64, captured: u64) {
         m.bc.push(if is_jump(ins_op(w)) { w + (base << 40) } else { w })
         m.bc_node.push(c.units[i].nodes[j])
     }
-    for r in c.units[i].regions { m.regions.push(Region { start: r.start + base, end: r.end + base, dst: r.dst }) }
+    let first = m.regions.len()
+    for r in c.units[i].regions {
+        let around = if r.around == NO_REGION { NO_REGION } else { r.around + first }
+        m.regions.push(Region { start: r.start + base, end: r.end + base, dst: r.dst, around })
+    }
     for l in c.units[i].labels { m.labels[l.0] = l.1 + base }
     let u = c.units[i].unit
     m.units[2 * u] = (base << 32) | (if c.units[i].max == 0 { 1 } else { c.units[i].max })
@@ -719,7 +723,14 @@ fn expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
 fn add_region(mut c: Compiler, start: u64, dst: u64) {
     let i = c.units.len() - 1
     let end = c.units[i].code.len()
-    c.units[i].regions.push(Region { start, end, dst })
+    // The regions inside this one closed just before it.
+    let n = c.units[i].regions.len()
+    let j = n
+    while j > 0 && c.units[i].regions[j - 1].start >= start {
+        j -= 1
+        if c.units[i].regions[j].around == NO_REGION { c.units[i].regions[j].around = n }
+    }
+    c.units[i].regions.push(Region { start, end, dst, around: NO_REGION })
 }
 
 fn check(mut c: Compiler, r: u64, cap: u64, node: u64) { if cap != CAP { add(mut c, I_CHECK, r, cap, 0, node) } }

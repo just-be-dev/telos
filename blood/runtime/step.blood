@@ -8,7 +8,7 @@ fn execute(mut m: Machine) fails { Trap } {
     m.grant = 0
     // `burst` has counted this transition already.
     let p = Pace { fp: (m.k >> 3) + 3, hp: m.hp, limit, depth: m.depth, max_depth: m.limits.max_frames, fuel: m.fuel + 1, loans: raw(m.loans), val: 0, need: 0 }
-    let out = fast(mut m.heap, m.bc, m.units, m.consts, m.ctor_err, mut p)
+    let out = fast(mut m.heap, m.bc, m.units, m.consts, m.ctor_info, mut p)
     m.hp = p.hp
     m.depth = p.depth
     m.fuel = if p.fuel == 0 { 0 } else { p.fuel - 1 }
@@ -74,15 +74,13 @@ fn complete(mut m: Machine, v: u64) {
 fn catch_error(mut m: Machine) -> bool {
     let i = m.k >> 3
     let pc = (m.heap[i + 2] >> 3) - 1
-    // Inner blocks come first.
-    for r in m.regions {
-        if pc >= r.start && pc < r.end {
-            let e = err_value(mut m, m.val)
-            m.heap[i + 3 + r.dst] = e
-            m.heap[i + 2] = raw(r.end)
-            m.mode = M_RUN
-            return true
-        }
+    let r = region_at(m, pc)
+    if r != NO_REGION {
+        let e = err_value(mut m, m.val)
+        m.heap[i + 3 + m.regions[r].dst] = e
+        m.heap[i + 2] = raw(m.regions[r].end)
+        m.mode = M_RUN
+        return true
     }
     let boundary = m.heap[i] & 255 == F_FUN
     pop(mut m)
@@ -91,6 +89,20 @@ fn catch_error(mut m: Machine) -> bool {
         give(mut m, e)
     }
     boundary
+}
+
+/// The innermost region that instruction `pc` is in, or `NO_REGION`. Regions are in the order of
+/// their ends, so of those that end after `pc` the first is in it or in one around it.
+fn region_at(m: Machine, pc: u64) -> u64 {
+    let low: u64 = 0
+    let high = m.regions.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if m.regions[mid].end > pc { high = mid } else { low = mid + 1 }
+    }
+    if low == m.regions.len() { return NO_REGION }
+    while low != NO_REGION && m.regions[low].start > pc { low = m.regions[low].around }
+    low
 }
 
 /// `m.args` = the `n` registers from heap index `from`.

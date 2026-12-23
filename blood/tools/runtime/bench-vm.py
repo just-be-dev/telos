@@ -1,7 +1,8 @@
 """Time bench/vm: the Blood engine beside Rust's default one.
-usage: bench-vm.py [--runs 5] [--ours BIN] [--rust results.json] [NAME...]
-Medians of the milliseconds of `main`, load excluded, after two warm-up runs of ours. Rust's come
-from target/release/telos-bench (CPU time); `--rust` reads them from an earlier run instead."""
+usage: bench-vm.py [--runs 5] [--rounds 3] [--ours BIN] [NAME...]
+Milliseconds of `main`, load excluded. A round takes the median of `--runs` runs of Rust
+(target/release/telos-bench, CPU time) and then of ours, after two warm-up runs. The best
+round of each counts: a shared machine can run at half its speed for seconds at a time."""
 import argparse, json, statistics, subprocess, tempfile
 from pathlib import Path
 
@@ -10,32 +11,34 @@ REPO = BLOOD.parent
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--runs", type=int, default=5)
+ap.add_argument("--rounds", type=int, default=3)
 ap.add_argument("--ours", type=Path, default=BLOOD / "out/telos-bench")
-ap.add_argument("--rust", type=Path)
 ap.add_argument("names", nargs="*")
 a = ap.parse_args()
 
+def rust(t, name):
+    subprocess.run([REPO / "target/release/telos-bench", "--time", "0.01", "--warmup", "0.05", "--min-runs", str(a.runs), "--no-steps",
+                    "--out", f"{t}/rust", "--json", f"{t}/rust.json", "--only", name, REPO / "bench/vm"], check=True, capture_output=True, cwd=REPO)
+    w = json.loads(Path(t, "rust.json").read_text())["workloads"][0]
+    return w["cpu"]["median_ns"] / 1e6, w["result"]
+
+def blood(art):
+    p = subprocess.run([a.ours, art, str(a.runs + 2)], capture_output=True, text=True)
+    if p.returncode: raise SystemExit(f"{art}: {p.stderr}")
+    times, _, _, value = p.stdout.split("|", 3)
+    return statistics.median(map(float, times.split()[2:])), value.strip()
+
 slower = 0
+print("| Program | Rust ms | Blood ms | Blood / Rust |\n|---|---|---|---|")
 with tempfile.TemporaryDirectory() as t:
-    results = a.rust or Path(t) / "rust.json"
-    if not a.rust:
-        only = [x for n in a.names for x in ("--only", n)]
-        subprocess.run([REPO / "target/release/telos-bench", "--time", "0.5", "--warmup", "0.1", "--min-runs", str(a.runs), "--no-steps",
-                        "--out", t, "--json", results, *only, REPO / "bench/vm"], check=True, capture_output=True, cwd=REPO)
-    rust = {w["name"]: w for w in json.loads(results.read_text())["workloads"]}
-    print(f"{'program':16}{'Rust ms':>9}{'Blood ms':>10}{'Blood/Rust':>12}")
     for src in sorted((REPO / "bench/vm").glob("*.telos")):
-        n = src.stem
-        if n not in rust or a.names and n not in a.names: continue
-        art = Path(t) / f"{n}.telosc"
-        # The program is compiled by the Blood compiler, whose artifacts the Blood engine reads.
+        if a.names and src.stem not in a.names: continue
+        art = Path(t) / f"{src.stem}.telosc"
+        # Compiled by the Blood compiler, whose artifacts the Blood engine reads.
         subprocess.run([BLOOD / "out/compile", src, "--out", art], check=True, capture_output=True)
-        p = subprocess.run([a.ours, art, str(a.runs + 2)], capture_output=True, text=True)
-        if p.returncode: raise SystemExit(f"{n}: {p.stderr}")
-        times, _, _, value = p.stdout.split("|", 3)
-        ours = statistics.median(map(float, times.split()[2:]))
-        theirs = rust[n]["cpu"]["median_ns"] / 1e6
-        note = "" if value.strip() == rust[n]["result"][:60] else f"  RESULT {value.strip()} != {rust[n]['result']}"
+        rounds = [(rust(t, src.stem), blood(art)) for _ in range(a.rounds)]
+        (theirs, want), (ours, got) = (min(x) for x in zip(*rounds))
+        if got != want[:60]: raise SystemExit(f"{src.stem}: {got} is not {want}")
         slower += ours > theirs
-        print(f"{n:16}{theirs:9.2f}{ours:10.2f}{ours / theirs:12.2f}{note}")
+        print(f"| {src.stem} | {theirs:.2f} | {ours:.2f} | {ours / theirs:.2f} |", flush=True)
 print(f"slower than Rust: {slower}")

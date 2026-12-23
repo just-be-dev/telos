@@ -117,8 +117,8 @@ pub struct Machine {
     pub consts: Vec<u64>
     pub globals: Vec<u64>
     pub ctors: Vec<Ctor>
-    /// By constructor: 1 if its values are `error` values.
-    pub ctor_err: Vec<u8>
+    /// By constructor, for fast.blood: `error | fields << 1`, and 127 fields for more.
+    pub ctor_info: Vec<u8>
     pub effects: Vec<EffectDef>
     pub defs: Vec<HandlerDef>
     pub syms: Vec<str>
@@ -174,7 +174,7 @@ pub fn Machine.new() -> Machine {
         mode: M_STOPPED, val: 0, k: 0, depth: 0, ctx: 0, prompt: 0
         t_kind: 0, t_val: 0, t_id: 0, fuel: 0, grant: 0, tokens: 0, loans: 0
         code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], regions: [], labels: [], requests: []
-        consts: [], globals: [], ctors: [], ctor_err: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
+        consts: [], globals: [], ctors: [], ctor_info: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
         wild: 0, sym_row: 0, sym_source: 0, sym_state: 0, sym_wait: 0, sym_perform: 0
         args: [], work: [], rec: []
         to: [], to_hp: 0, pinned: 1, strs: [], str_free: [], str_mark: [], str_pinned: 0, str_bytes: 0, str_at: 4194304

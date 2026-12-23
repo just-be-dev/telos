@@ -1,0 +1,89 @@
+/// Tests of the register engine on small programs: what its compiler and its frames do that
+/// the comparisons with Rust would not name.
+namespace rt
+
+fn loaded(text: str) -> Machine {
+    let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0], utf16_len: 0 }
+    let v = check.verify(syntax.parse(source) ?? ast.Program { decls: [] })
+    let m = Machine.new()
+    let ok = v.report.status == check.Status.Verified && !v.elaborated().decls.is_empty()
+    assert(ok)
+    let program = check.compile(v.elaborated(), v.report)
+    try { load(mut m, program)? } catch { core.Diagnostic { .. } => ok = false }
+    assert(ok)
+    m
+}
+
+/// `main` run `budget` steps at a time: its value, or its defect's message.
+fn finish(mut m: Machine, budget: u64) -> str {
+    let ok = try { start(mut m, "main")?; true } catch { Trap {} => false }
+    let out = if ok { run(mut m, budget) } else { OUT_FAILED }
+    while out == OUT_PAUSED { out = run(mut m, budget) }
+    if out == OUT_DONE { show_value(m, m.val) } else if m.defect is .Some(d) { d.message.clone() } else { "stopped: $out" }
+}
+
+/// The same answer run at once, in short steps, and collecting whenever it can.
+fn answer_of(text: str) -> str {
+    let m = loaded(text)
+    let whole = finish(mut m, std.u64.MAX)
+    let n = loaded(text)
+    assert(finish(mut n, 3) == whole)
+    let c = loaded(text)
+    c.limits.collect_always = true
+    c.gc_at = 0
+    assert(finish(mut c, std.u64.MAX) == whole)
+    whole
+}
+
+const COUNTER: str = "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        current = current + 1\n        current\n    }\n}\n"
+
+test "operands keep their sign" {
+    let w = ins(I_ADD_I, 7, 9, (-3i64).to_u64())
+    assert(ins_op(w) == I_ADD_I && ins_a(w) == 7 && ins_b(w) == 9)
+    assert(small(imm_c(w)) == -3)
+    assert(small(imm_b(ins(I_IF_LT_I, 1, (-32768i64).to_u64(), 5))) == -32768)
+    assert(ins_c(ins(I_IF_LT_I, 1, 0xFFFF, 5)) == 5)
+}
+
+test "small arithmetic stops at the edge of a word" {
+    let max: u64 = 0x7FFF_FFFF_FFFF_FFF8
+    let min: u64 = 0x8000_0000_0000_0000
+    assert(!small_add(max, 8).1 && small_add(max, 0).1)
+    assert(!small_sub(min, 8).1 && !small_sub(0, min).1)
+    assert(small_mul(0x3FFF_FFFF << 3, 8).1 && !small_mul(0x4000_0000 << 3, 8).1)
+    assert(!small_add(UNIT, 8).1 && !small_mul(8, TRUE).1)
+    assert(!small_div(8, 0, false).1 && small_div(max, 16, true).0 == 8)
+}
+
+test "a loan ends when the list is kept" {
+    let text = "fn at(xs: List<Int>, i: Int) -> Int { xs[i] }\nfn row(g: List<List<Int>>) -> List<Int> { g[0] }\nfn main() {\n    mut xs = [1, 2]\n    xs[0] = 5\n    let a = at(xs, 0)\n    xs[0] = 6\n    let ys = xs\n    xs[0] = 7\n    mut g = [[1], [2]]\n    g[0][0] = 3\n    let r = row(g)\n    g[0][0] = 4\n    let f = fn { xs[1] = 9 }\n    f()\n    (a, xs, ys, g, r)\n}\n"
+    assert(answer_of(text) == "(5, [7, 9], [6, 2], [[4], [2]], [3])")
+}
+
+test "leaving a given body ends its installation" {
+    // Rust's engine leaves the caller in the context of the body: blood/differences/engine.md.
+    let text = "$COUNTER\nfn half(n: Int) -> Int? { n % 2 == 0 ? { Some(n / 2) } ?? { None } }\nfn opt(n: Int) -> Int? requires Counter {\n    let a = { let x = half(n)?\n x + Counter.Next } given counting_from(10)\n    Some(a + Counter.Next)\n}\nfn main() { (opt(4), opt(3), Counter.Next) given counting_from(100) }\n"
+    assert(answer_of(text) == "(Some(114), None, 102)")
+}
+
+test "a given body shares the variables of its function" {
+    let text = "$COUNTER\nfn main() {\n    mut n = 0\n    mut xs = [0, 0]\n    for i in 0..9 {\n        {\n            let add = fn(k: Int) { n = n + k }\n            add(Counter.Next)\n            xs[i % 2] = n\n            i == 4 ? { break }\n        } given counting_from(i)\n    }\n    (n, xs)\n}\n"
+    assert(answer_of(text) == "(15, [15, 10])")
+}
+
+test "tail calls take no frames" {
+    let m = loaded("fn even(n: Int) -> Bool { n == 0 ? { true } ?? { odd(n - 1) } }\nfn odd(n: Int) -> Bool { n == 0 ? { false } ?? { even(n - 1) } }\nfn main() { even(10001) }\n")
+    m.limits.max_frames = 10
+    assert(finish(mut m, std.u64.MAX) == "false")
+    let d = loaded("fn sum(n: Int) -> Int { n == 0 ? { 0 } ?? { n + sum(n - 1) } }\nfn main() { sum(20) }\n")
+    d.limits.max_frames = 10
+    assert(finish(mut d, std.u64.MAX) == "Recursion too deep: the run exceeded its limit of 10 frames")
+}
+
+test "the innermost block takes an error" {
+    let m = Machine.new()
+    // One inside another, then one after both, as `add_region` leaves them.
+    m.regions = [Region { start: 4, end: 6, dst: 0, around: 1 }, Region { start: 2, end: 8, dst: 1, around: NO_REGION }, Region { start: 9, end: 12, dst: 2, around: NO_REGION }]
+    assert(region_at(m, 5) == 0 && region_at(m, 3) == 1 && region_at(m, 7) == 1)
+    assert(region_at(m, 8) == NO_REGION && region_at(m, 9) == 2 && region_at(m, 12) == NO_REGION)
+}
