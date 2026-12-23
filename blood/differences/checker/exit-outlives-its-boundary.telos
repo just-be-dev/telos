@@ -1,0 +1,33 @@
+fn stored() {
+    mut leave = fn(_: Int) { () }
+    boundary(fn(exit) {
+        leave = fn(n: Int) { exit(n) }
+        1
+    })
+    leave(2)
+}
+
+fn returned() {
+    let leave = boundary(fn(exit) {
+        fn(n: Int) {
+            exit(fn(_: Int) { () })
+        }
+    })
+    leave(2)
+}
+
+// Accepted: both exits are called while their `boundary` runs.
+fn call(f) {
+    f()
+}
+fn nested(x, first) {
+    boundary(fn(outer) {
+        boundary(fn(inner) {
+            first ? { call(fn { outer(x) }) } ?? { call(fn { inner(x) }) }
+        })
+    })
+}
+
+fn main() {
+    stored()
+}

@@ -1,0 +1,7 @@
+fn main() {
+    mut n = 1
+    let request = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(_) {
+        fn { n }
+    })
+    Effect.perform(request)
+}
