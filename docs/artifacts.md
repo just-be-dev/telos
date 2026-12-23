@@ -99,21 +99,21 @@ the task fails if the runtime-only module is over 500 KiB compressed):
 
 | Module                           | Raw        | gzip -9    | brotli -11 |
 | -------------------------------- | ---------- | ---------- | ---------- |
-| `telos.wasm` (full)              | 3911.0 KiB | 1436.9 KiB | 959.2 KiB  |
-| `telos-runtime.wasm` (artifacts) | 1333.8 KiB | 490.1 KiB  | 358.5 KiB  |
+| `telos.wasm` (full)              | 2751.6 KiB | 1085.2 KiB | 747.5 KiB  |
+| `telos-runtime.wasm` (artifacts) | 957.7 KiB  | 377.8 KiB  | 284.2 KiB  |
 
 **Cost** (`mise run wasm:bench`: medians on one machine, Node 22, Linux
 x86-64; a sample, not a benchmark). Loading an artifact skips parsing and checking,
-so it is about 10 to 15 times cheaper than loading the source; calls run the same
+so it is about 10 times cheaper than loading the source; calls run the same
 runtime and cost the same. `WebAssembly.Module` compilation of the
 runtime-only module is about a third of the full one's.
 
 | Program                          | Full, source | Full, artifact | Runtime-only, artifact |
 | -------------------------------- | ------------ | -------------- | ---------------------- |
-| `approval` load                  | 1926 µs      | 125 µs         | 180 µs                 |
-| `approval` `main()` call         | 17.9 µs      | 17.3 µs        | 17.2 µs                |
-| `ranges` load                    | 2387 µs      | 163 µs         | 176 µs                 |
-| `ranges` `first_square_over(50)` | 13.3 µs      | 13.0 µs        | 13.1 µs                |
+| `approval` load                  | 2288 µs      | 196 µs         | 238 µs                 |
+| `approval` `main()` call         | 23.4 µs      | 22.0 µs        | 24.0 µs                |
+| `ranges` load                    | 2822 µs      | 251 µs         | 279 µs                 |
+| `ranges` `first_square_over(50)` | 16.8 µs      | 17.8 µs        | 17.7 µs                |
 
 **Stack.** The decoder refuses nesting deeper than 1024 (`Limits::max_depth`), so
 the stack an artifact needs is bounded. The deepest artifacts the decoder accepts

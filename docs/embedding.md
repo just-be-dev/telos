@@ -92,7 +92,7 @@ nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear mem
 
 To run artifacts from `telos compile` without the compiler, use the runtime-only
 module (`mise run build:wasm:runtime`, `loadTelosRuntimeWasm()`, then
-`loadArtifact(bytes)`): about 360 KiB brotli against 960 KiB for the full module.
+`loadArtifact(bytes)`): about 280 KiB brotli against 750 KiB for the full module.
 See [Checked artifacts](artifacts.md#running-in-javascript-the-runtime-only-wasm-module).
 
 Promise API (the host answers `Approval.Wait`; `examples/run.js` is a longer version):
