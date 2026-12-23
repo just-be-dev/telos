@@ -10,6 +10,9 @@ fails also when Rust has come to print the same.
 match Rust byte for byte.
 
 - `blood/check/corners/types-request-refining.telos` (impossible request cases)
+- `blood/check/corners/capture-description-of-wait.telos`,
+- `blood/check/corners/wait-map-transform-impure.telos`,
+- `telos-runtime-wait-00674da0.telos` (effects of a `Wait.Map` transform; the last is taken from a Rust runtime test)
 
 ## Request patterns
 
@@ -29,6 +32,20 @@ match Rust byte for byte.
 - Rust: matching an operation that answers `List<A>` against `Effect<F, A>` assumes `A = List<A>`, accepts the arm, and can overflow the stack
   as above. When the answer is not a bare parameter, Rust rejects the same case ("can never match").
 - Blood: rejects both. A catch-all `_` covers the operation, as it does for the other impossible cases.
+
+## Requirements
+
+### The transform of `Wait.Map`
+
+`wait-map-transform-with-effects`. Spec §9.5.1: "`Map` offers its underlying request, then applies its pure transform"; §5.4 (purity: an
+empty requirement row, and no ambient mutable state).
+
+- Rust: accepts any transform and forgets its requirements. `main() requires Wait` can then log, and fails at run time when the host
+  provides no `Log`.
+- Blood: the transform's row is bounded by `requires {}`, as for a parameter of type `fn(A) -> B requires {}`: an effect or a captured `mut`
+  is an error. A handler inside the transform is fine.
+- Why not add the requirements to `Effect.perform` instead: the request's type does not name them, and the transform runs after another
+  handler of the same effect may have been installed.
 
 ## Capture and affine use
 
