@@ -96,9 +96,15 @@ struct Analyzer {
     errors: Map<str, Vec<ast.Type>>
     calls: Vec<Callable> = []
     summaries: Map<str, u64>
+    /// The functions whose summaries the current body asked for.
+    asked: Set<str>
     fn_params: Map<str, Vec<u64>>
     /// For each parameter root invoked in a body, its result root.
     param_results: Map<u64, u64>
+    /// Those of them that belong to a function's parameter, not to a closure's.
+    lasting_results: Vec<u64> = []
+    /// How many roots there were before any body was analyzed: those of the functions' parameters.
+    made: u64 = 0
     roots: Vec<RootInfo> = []
     contents: Map<u64, Val>
     scopes: Vec<Entry> = []
@@ -108,7 +114,6 @@ struct Analyzer {
     loops: Vec<LoopEntry> = []
     next_id: u64 = 1
     state: Paths = Paths {}
-    report: bool = false
     found: Vec<core.Diagnostic> = []
     seen: Set<str>
     /// The plans of the provision lists, by the list's span.
@@ -143,22 +148,22 @@ struct CheckedTypes {
 
 /// Whether every value of `e` is owned data.
 fn CheckedTypes.owned(t: CheckedTypes, e: ast.Expr) -> bool {
-    let .Some(types) = t.exprs.lookup(expr_key(e)) else { return false }
-    for i in types { if !t.store.owned_data(i) { return false } }
+    let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
+    for i in types.view_of() { if !t.store.owned_data(i) { return false } }
     true
 }
 
 /// Whether `e` never completes.
 fn CheckedTypes.never(t: CheckedTypes, e: ast.Expr) -> bool {
-    let .Some(types) = t.exprs.lookup(expr_key(e)) else { return false }
-    for i in types { if t.store.is_never(i) { return true } }
+    let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
+    for i in types.view_of() { if t.store.is_never(i) { return true } }
     false
 }
 
 /// The declarations whose implementations `e` may be.
 fn CheckedTypes.implementations(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
     let out: Vec<str> = []
-    if t.exprs.lookup(expr_key(e)) is .Some(types) { for i in types { match t.store.prune(i) {
+    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { match t.store.prune(i) {
         .Config(h) | .Handler(h) => out.push(h.view().name.clone())
         _ => {}
     } } }
@@ -167,14 +172,14 @@ fn CheckedTypes.implementations(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
 
 /// Whether `e` describes a request of the effect `name`.
 fn CheckedTypes.requests(t: CheckedTypes, e: ast.Expr, name: str) -> bool {
-    let .Some(types) = t.exprs.lookup(expr_key(e)) else { return false }
-    for i in types { if t.store.prune(i) is .Request(f, _) { if t.store.prune(f.view()) is .Interface(n, _) { if n == name { return true } } } }
+    let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
+    for i in types.view_of() { if t.store.prune(i) is .Request(f, _) { if t.store.prune(f.view()) is .Interface(n, _) { if n == name { return true } } } }
     false
 }
 
 /// Run the pass over `p`, whose expressions were typed as in `checked`.
 fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
-    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
+    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
         stateful_instances: Set.new(), exit_roots: Set.new(), exits_given: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
     // The last declaration of a name wins, as in Rust's maps.
     let fns: Map<str, u64> = Map.new()
@@ -210,7 +215,10 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
             a.fn_params.insert(n.clone(), params)
         }
     }
-    let made = a.roots.len()
+    a.made = a.roots.len()
+    let last: Map<str, Analysis> = Map.new()
+    let tick: u64 = 0
+    let settled = false
     let most = 2 * MAX_ROUNDS + 2 * a.fns.len()
     for round in 0..most {
         // Until no summary changes. Rust stops after MAX_ROUNDS, also when a chain of more functions still has to
@@ -219,19 +227,37 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
         let names = a.fns.clone()
         if round >= MAX_ROUNDS && round % 2 == 0 { names.reverse() }
         for n in names {
+            // The same summaries would lead to the same result.
+            if last.get_view(n) is .Some(x) && x.is_current(last) { continue }
             if p.decls[fns.lookup(n) ?? 0] is .Fn(f) {
+                tick += 1
+                let x = Analysis { at: tick, changed: if last.get_view(n) is .Some(y) { y.changed } else { 0 }, asked: [], found: [] }
+                a.asked = Set.new()
+                a.seen = Set.new()
                 let summary = a.fn_decl(f)
+                x.asked = a.asked.items_view().to_vec()
+                x.found = std.mem.replace(mut a.found, [])
                 let old = a.summaries.lookup(n) ?? 0
-                if a.summary_key(old, made) != a.summary_key(summary, made) { changed = true }
+                if a.summary_key(old) != a.summary_key(summary) {
+                    changed = true
+                    x.changed = tick
+                }
                 a.summaries.insert(n.clone(), summary)
+                last.insert(n.clone(), move x)
             }
         }
-        if !changed { break }
+        if !changed {
+            settled = true
+            break
+        }
     }
-    a.report = true
-    for d in p.decls {
-        match d {
-            .Fn(f) => { let _ = a.fn_decl(f) }
+    a.seen = Set.new()
+    for i in 0..p.decls.len() {
+        match p.decls[i] {
+            .Fn(f) => {
+                // What its last analysis found, unless another function took its name or the summaries never settled.
+                if settled && fns.lookup(f.name.name) == Option.Some(i) && last.get_view(f.name.name) is .Some(x) { for d in x.found { a.add(d.clone()) } } else { let _ = a.fn_decl(f) }
+            }
             .Impl(i) => a.impl_decl(i)
             .Machine(m) => a.machine_decl(m)
             _ => {}
@@ -240,14 +266,25 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
     sort_diagnostics(a.found)
 }
 
+/// The last analysis of a function.
+struct Analysis {
+    /// When it was, and when its summary was last another, counted in analyses.
+    at: u64
+    changed: u64
+    asked: Vec<str>
+    found: Vec<core.Diagnostic>
+}
+
+/// Whether no summary that it asked for has changed since.
+fn Analysis.is_current(x: Analysis, all: Map<str, Analysis>) -> bool {
+    for n in x.asked { if all.get_view(n) is .Some(y) { if y.changed >= x.at { return false } } }
+    true
+}
+
 /// A text that differs when two summaries do, apart from the ids of roots that one analysis made: each
-/// makes its own. `made`: the number of roots before any body was analyzed.
-fn Analyzer.summary_key(a: Analyzer, call: u64, made: u64) -> str {
-    let names = KeyRoots { lasting: Set.new(), seen: Map.new() }
-    for r in 0..made {
-        let _ = names.lasting.insert(r)
-        if a.param_results.lookup(r) is .Some(x) { let _ = names.lasting.insert(x) }
-    }
+/// makes its own.
+fn Analyzer.summary_key(a: Analyzer, call: u64) -> str {
+    let names = KeyRoots { made: a.made, results: a.lasting_results.clone(), seen: Map.new() }
     let out = ""
     write_call_key(a.calls, call, mut names, mut out)
     out
@@ -325,8 +362,20 @@ fn Analyzer.lookup(mut a: Analyzer, name: str) -> Option<Held> {
 }
 
 fn Analyzer.diag(mut a: Analyzer, code: str, move message: str, span: core.Span) {
-    if !a.report || !a.seen.insert("${span.start} ${span.end} $message") { return }
-    a.found.push(core.Diagnostic { phase: .Check, severity: .Error, code: code.clone(), message: move message, span: .Some(span) })
+    a.add(core.Diagnostic { phase: .Check, severity: .Error, code: code.clone(), message: move message, span: .Some(span) })
+}
+
+/// Report `d`, once.
+fn Analyzer.add(mut a: Analyzer, move d: core.Diagnostic) {
+    let at = d.span ?? core.Span {}
+    if a.seen.insert("${at.start} ${at.end} ${d.message}") { a.found.push(move d) }
+}
+
+/// The summary of the function `name`.
+fn Analyzer.summary_of(mut a: Analyzer, name: str) -> Option<u64> {
+    let found = a.summaries.lookup(name)
+    if found.is_some() { let _ = a.asked.insert(name.clone()) }
+    found
 }
 
 fn render_path(path: Vec<str>) -> str { if path.is_empty() { "" } else { " (through ${std.text.join(path, ", then ")})" } }
@@ -336,6 +385,7 @@ fn render_path(path: Vec<str>) -> str { if path.is_empty() { "" } else { " (thro
 /// Every root `v` keeps reachable, also through the contents of cells it retains.
 fn Analyzer.reach(a: Analyzer, v: Val) -> Vec<RootPath> {
     let out: Vec<RootPath> = []
+    if v.roots.is_empty() { return out }
     let done: Set<u64> = Set.new()
     let work = v.roots.clone()
     while (try work.pop()).ok() is .Some(r) {
@@ -824,7 +874,8 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             let v = a.expr(m.view().scrutinee)
             let entry = a.state.clone()
             let out: Vec<PathVal> = []
-            for arm in m.view().arms {
+            let x = m.view()
+            for arm in x.arms {
                 a.state = entry.clone()
                 let base = a.scopes.len()
                 a.bind_pattern(arm.pattern, v)
@@ -929,7 +980,7 @@ fn Analyzer.var_(mut a: Analyzer, name: str) -> Val {
             }
         }
     }
-    Val { call: a.summaries.lookup(name) }
+    Val { call: a.summary_of(name) }
 }
 
 fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
@@ -1131,7 +1182,7 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     if callee.kind is .Var(n) { if !a.is_bound(n) {
         if n == "bracket" && !list_has(a.fns, "bracket") && args.len() == 3 && !has_hole(args) { return a.bracket(args, open) }
         if n == "boundary" && !list_has(a.fns, "boundary") && args.len() == 1 { if args[0] is .Expr(f) { if is_lambda(f) { a.lambda_role = .Exit } } }
-        if a.summaries.lookup(n) is .Some(summary) {
+        if a.summary_of(n) is .Some(summary) {
             let vals = a.args(args)
             return a.apply(Val {}, .Some(summary), vals, args, open, "`$n`")
         }
@@ -1246,6 +1297,7 @@ fn Analyzer.param_result(mut a: Analyzer, p: u64, i: u64) -> u64 {
     let info = a.roots[p].clone()
     let r = a.new_root(.ParamResult(i), info.name, info.ctx.clone())
     a.param_results.insert(p, r)
+    if p < a.made { a.lasting_results.push(r) }
     r
 }
 
