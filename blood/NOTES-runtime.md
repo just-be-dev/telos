@@ -48,9 +48,12 @@ collected by copying (heap.blood). Consequences:
   Reading the variable as a value ends the loan, so the next write copies. A function that only reads from a
   parameter does not end it (scope.blood, `is_lent`).
 
+## How fast it runs
+
 Milliseconds of `main` in bench/vm, measured on 23 December 2026 beside the Rust benchmark tool, which has left the
 repository since (`mise run bench:vm` times this engine alone): the best of three rounds that each
-take the median of 5 runs (4 cores of a shared cloud machine, which now and then runs at half its speed):
+take the median of 5 runs (4 cores of a shared cloud machine, which now and then runs at half its speed). Main at
+`eef987d`, built with Blood 0.0.19, takes 0 to 12% longer than these on another such machine:
 
 | Program | Rust ms | Blood ms | Blood / Rust |
 |---|---|---|---|

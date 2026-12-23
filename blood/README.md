@@ -11,7 +11,7 @@ many comments here name its files, because they say what the code follows. `diff
 |---|---|---|
 | `core/`, `ir/` | telos-core without its one-shot token table, telos-ir without `constructor_path` | done |
 | `syntax/` | telos-syntax | done |
-| `runtime/` | telos-runtime's tree walker, scheduler and tasks; the part of telos-embed the protocol reaches | done, without the fast VM and `fallible.rs` |
+| `runtime/` | telos-runtime's tree walker, fast VM, scheduler and tasks; the part of telos-embed the protocol reaches | done, as one register engine and without `fallible.rs` ([NOTES-runtime.md](NOTES-runtime.md)) |
 | `cli/main.blood` | telos-cli, which is removed: the `telos` command (`blood build telos.main -o out/telos`), its commands below and in `cli/` | done (`differences/cli.md`) |
 | `bind/`, `cli/bind.blood` | telos-bindgen and telos-bindgen-typescript, which are removed: `telos bind` | done (`differences/bind.md`) |
 | `cli/exec.blood`, `literal.blood`, `grants.blood` | `telos run`: literals, grants, requests answered on standard input | done |
@@ -62,9 +62,42 @@ These were built here first:
 `mise run build:wasm` runs `tools/build-wasm.sh` with the right Clang and wasm-ld. The JavaScript suites run on the module with
 `TELOS_WASM=$PWD/blood/out/telos.wasm` set, and `TELOS_RUNTIME_WASM` for the one without the compiler.
 
-## Results (4-core Linux x86-64)
+## Results
 
-These compared with Rust, for the last time on 23 December 2026. They found only what `differences/` lists.
+Main at `eef987d`, built with Blood 0.0.19, on 23 December 2026. Times are from a shared cloud machine: 4 cores of a 2.1 GHz Xeon,
+Linux x86-64.
+
+- `blood test`: 739 of 739.
+- `tools/golden.py`: 8,956 of 8,956 programs as recorded.
+- `telos-conformance`: all 73 normative runs of the core and all 470 of the extensions, and 33 of 33 host checks.
+- The `telos` command is 5.3 MB and starts in 1.4 ms.
+
+The whole command from start to exit, median of 21 runs. `compile` does all that `check` does, then writes the artifact:
+
+| Program | `telos check` ms | `telos compile` ms |
+|---|---|---|
+| `bench/vm/dispatch.telos` | 2.4 | 3.0 |
+| `examples/atm.telos` | 3.1 | 3.7 |
+| `std/int.telos` | 3.2 | 3.8 |
+| `std/iterate.telos` | 8.4 | 9.7 |
+| `examples/checkers/checkers.telos` | 12.4 | 14.4 |
+| `std/property.telos` | 53 | 56 |
+| `std/cli.telos` | 177 | 182 |
+| `test/std/property.telos` | 235 | 244 |
+
+How fast programs run is in one place, [NOTES-runtime.md](NOTES-runtime.md#how-fast-it-runs), next to what Rust took:
+0.07 to 0.77 of its time. `mise run bench:vm` measures it.
+
+The WebAssembly modules that `tools/build-wasm.sh` makes, with LLVM 20 (`mise run wasm:size` measures them):
+
+| Module | Raw | gzip -9 | brotli -11 |
+|---|---|---|---|
+| everything | 2,888 KB | 1,135 KB | 787 KB |
+| runtime only | 981 KB | 387 KB | 291 KB |
+
+## Compared with Rust, before it was removed
+
+These found only what `differences/` lists. The scripts are at `d20b3f1`, and nothing here can be measured again on main.
 
 Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77ff5`:
 
@@ -87,7 +120,6 @@ Checker, module linker and compiler, 23 December 2026, against the Rust at `1d77
   of them from artifacts and 482 with answers on standard input, 561 command lines, files and streams, 379 runs of the Rust tests'
   scenarios and of cleanup, 8,003 literals and 4,168 artifacts, most of them damaged: no difference but those of `differences/cli.md`.
   It starts in 1.0 ms (Rust 1.5) and is 5.1 MB (Rust 8.1 stripped).
-- `blood test`: 686 of 686.
 
 Earlier, 22 December 2026, at `58c2e1f`:
 
@@ -96,7 +128,7 @@ Earlier, 22 December 2026, at `58c2e1f`:
 - Runtime: 438 of 438 normative conformance runs from Rust-made artifacts, natively and in WebAssembly. 214 programs from Rust's own tests
   under random host answers: 225 runs, no difference (3 of them hit the 10-second limit on both sides).
 
-Checker speed, median milliseconds of one check inside a running process (`tools/bench_check.py`):
+Checker speed on 22 December 2026, median milliseconds of one check inside a running process (`tools/bench_check.py`):
 
 | Program | Rust | Blood | Blood / Rust |
 |---|---|---|---|
@@ -107,24 +139,7 @@ Checker speed, median milliseconds of one check inside a running process (`tools
 | `std/iterate.telos` | 5.56 | 4.50 | 0.81 |
 
 The whole command, process start and imports included: `test/std/property.telos` 399 ms in Rust and 222 ms in Blood, `std/cli.telos` 239 and 150,
-`examples/checkers/checkers.telos` 14.1 and 12.7. Encoding the artifact afterwards is slower in Blood (1.1 to 2 times). Blood compiles for x86-64-v3,
-the Rust build for the x86-64 baseline.
-
-Runtime speed, median of 5 runs in milliseconds:
-
-| Program | Rust tree walker | Rust default (fast VM) | Blood |
-|---|---|---|---|
-| fib | 194 | 17 | 27 |
-| 5M tail calls | 4,866 | 171 | 629 |
-| effect requests | 1,721 | 441 | 336 |
-| list building | 424 | 108 | 67 |
-| list passed to a helper between writes | 222 | 1.2 | 15 |
-| arithmetic loop | 941 | 56 | 88 |
-| closures | 217 | 36 | 29 |
-
-The Blood runtime lays values out differently (words in one slab with a copying collector), so this compares two designs as well as two languages.
-
-WebAssembly before the checker was finished, stripped (gzip): runtime 1.08 MB (398 KB) in Blood, 1.19 MB (399 KB) in Rust, which also holds the fast VM and the full JS ABI.
-With the parser and checker: 2.28 MB (834 KB) and 3.10 MB (975 KB) in Rust. Not measured again.
+`examples/checkers/checkers.telos` 14.1 and 12.7. Blood compiled for x86-64-v3, the Rust build for the
+x86-64 baseline. Reading and writing artifacts took about as long in both (`NOTES-artifact.md`).
 
 What Blood itself got in the way of, with examples: `NOTES-syntax.md`, `NOTES-artifact.md`, `NOTES-runtime.md`, `NOTES-modules.md`, `NOTES-checker.md`, `check/PLAN.md`.
