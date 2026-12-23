@@ -1,0 +1,110 @@
+namespace bindgen
+
+fn sample() -> Contract { Contract { implementation: "i", std: "s", module: "m", entries: [], effects: [], types: [], errors: [], canonical: "", fingerprint: "f" } }
+
+fn files(all: Vec<(str, str)>) -> Bindings { Bindings { files: [GeneratedFile { path: f.0.clone(), contents: f.1.clone() } for f in all] } }
+
+fn plan_of(b: Bindings) -> Plan needs { std.sys.Fs } fails { PlanError } { plan("gen", .Outline, sample(), Options { settings: [] }, b)? }
+
+/// Write `b`; what happened to each path, or the refusals.
+fn run(b: Bindings, force: bool) -> str needs { std.sys.Fs } fails { PlanError, std.sys.IoError } {
+    let p = plan_of(b)?
+    let refused = p.refused(force)
+    if refused.is_empty() { p.apply()? }
+    let out: str = if refused.is_empty() { "" } else { "refused:" }
+    for c in if refused.is_empty() { p.changes } else { refused } {
+        let what = match c.action {
+            .Create => "+"
+            .Update => "*"
+            .Unchanged => "="
+            .Remove => "-"
+            .Refuse(k) => match k { .Foreign => "foreign ", .Edited => "edited ", .EditedStale => "stale ", .Blocked => "blocked " }
+        }
+        if c.path != MANIFEST || !refused.is_empty() { out.push(" $what${c.path}") }
+    }
+    out
+}
+
+fn text(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "(none)" }
+
+test "a run creates, updates and removes its own files and leaves others alone" {
+    provide { std.sys.MemFs } {
+        assert run(files([("b.ts", "1"), ("a/x.ts", "2")]), false)? == " +a/x.ts +b.ts"
+        std.sys.write_text("gen/mine.ts", "m")?
+        assert run(files([("b.ts", "1"), ("a/x.ts", "2")]), false)? == " =a/x.ts =b.ts"
+        assert plan_of(files([("b.ts", "1"), ("a/x.ts", "2")]))?.is_current()
+        assert run(files([("b.ts", "3")]), false)? == " *b.ts -a/x.ts"
+        assert !std.sys.Fs.exists("gen/a")?
+        assert text("gen/b.ts") == "3"
+        assert text("gen/mine.ts") == "m"
+    }
+}
+
+test "an edited or foreign file stops the run unless it is forced, and an edited stale one is kept" {
+    provide { std.sys.MemFs } {
+        let _ = run(files([("a.ts", "1"), ("b.ts", "2")]), false)?
+        std.sys.write_text("gen/a.ts", "edited")?
+        std.sys.write_text("gen/b.ts", "edited")?
+        std.sys.write_text("gen/c.ts", "mine")?
+        assert run(files([("a.ts", "1"), ("c.ts", "3")]), false)? == "refused: edited a.ts foreign c.ts stale b.ts"
+        assert text("gen/a.ts") == "edited"
+        assert run(files([("a.ts", "1"), ("c.ts", "3")]), true)? == " edited a.ts foreign c.ts stale b.ts"
+        assert text("gen/a.ts") == "1"
+        assert text("gen/b.ts") == "edited"
+        assert text("gen/c.ts") == "3"
+    }
+}
+
+test "a directory, or a file where a directory belongs, is never replaced" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("gen/a.ts")?
+        std.sys.write_text("gen/d", "x")?
+        assert run(files([("a.ts", "1"), ("d/e.ts", "2")]), true)? == "refused: blocked a.ts blocked d/e.ts"
+    }
+}
+
+test "a manifest that is not one, or names a path outside the directory, is foreign" {
+    provide { std.sys.MemFs } {
+        let _ = run(files([("a.ts", "1")]), false)?
+        let good = text("gen/$MANIFEST")
+        for bad in ["{}", "[]", "x", good.replace("a.ts", "../a.ts"), good.replace("a.ts", MANIFEST), good.replace("\"version\": 1", "\"version\": 2"), good.replace("\"module\"", "\"files\": [], \"module\""), good.replace("\"std\"", "\"sdt\"")] {
+            std.sys.write_text("gen/$MANIFEST", bad)?
+            assert run(files([("a.ts", "2")]), false)? == "refused: foreign a.ts foreign $MANIFEST"
+        }
+        // A field it does not know is ignored.
+        std.sys.write_text("gen/$MANIFEST", good.replace("\"module\"", "\"more\": 1.5, \"module\""))?
+        assert run(files([("a.ts", "2")]), false)? == " *a.ts"
+    }
+}
+
+fn arm(at: u64) needs { std.sim.Disk } fails { std.sys.IoError } { let _ = std.sim.Disk.run(std.sim.SimOp.Cut { at, before: false })? }
+
+/// The first run, and the second cut after its `at`th change to the disk; whether the cut came.
+fn interrupted(at: u64) -> bool needs { std.sim.Disk } fails { PlanError, std.sys.IoError } {
+    let old = files([("a.ts", "old a"), ("b/x.ts", "old x"), ("c.ts", "same"), ("d/y.ts", "gone")])
+    let new = files([("a.ts", "new a"), ("b/x.ts", "new x"), ("c.ts", "same"), ("e/z.ts", "new z")])
+    let hit = false
+    provide { std.sys.SimFs } {
+        let _ = run(old, false)?
+        arm(at)?
+        let _ = try { run(new, false)? } catch { _ => "" }
+        if std.sim.Disk.run(std.sim.SimOp.CutState)? is .Cut { hit: h, .. } { hit = h }
+        arm(0)?
+        // Whole files only, and the next run finishes without being forced.
+        assert text("gen/a.ts") == "old a" || text("gen/a.ts") == "new a"
+        assert text("gen/b/x.ts") == "old x" || text("gen/b/x.ts") == "new x"
+        assert !run(new, false)?.starts_with("refused")
+        assert plan_of(new)?.is_current()
+        let known: Vec<str> = ["a.ts", "b", "c.ts", "e", MANIFEST]
+        // Nothing temporary is left; only the directory of a removed file can be, empty.
+        for e in std.sys.Fs.list("gen")? { assert known.contains(e.name) || e.name == "d" && std.sys.Fs.list("gen/d")?.is_empty() }
+        assert std.sys.Fs.list("gen/b")?.len() == 1
+    }
+    hit
+}
+
+test "a run stopped after any of its steps is finished by the next one" {
+    let at: u64 = 1
+    while provide { std.sim.SimDisk } { interrupted(at)? } { at += 1 }
+    assert at > 15
+}
