@@ -1,7 +1,7 @@
 # Where durable runs differ from Rust on purpose
 
-Tests are in `journal/run_tests.blood` unless another file is named. `tools/parity_journal.py` checks each difference by name.
-A journal that either side wrote is unaffected, except where an entry says so.
+Tests are in `journal/run_tests.blood`. `tools/parity_journal.py` names each difference it meets; it sends no empty batch.
+A run either side wrote without these cases continues on the other.
 
 **Damaged histories.** Rust accepts these; here they stop with a divergence at the record named.
 
