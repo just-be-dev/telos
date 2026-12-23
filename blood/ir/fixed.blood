@@ -1,0 +1,126 @@
+/// The fixed-width integer types (spec §2.3.9): their names, ranges and functions, shared by
+/// the checker, the runtime and the host side (port of telos-ir/src/fixed.rs).
+///
+/// A fixed-width value is represented like an `Int` everywhere: the type is static, so the
+/// checker records it where it decides a result (`CheckedProgram.widths`) and the runtime
+/// needs no tag on the value.
+namespace ir
+
+/// A fixed-width integer type, in the order the artifact's tags and `FixedInt.all` use.
+@derive(Copy, Eq, Hash)
+pub enum FixedInt { Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64 }
+
+/// Every type, signed first, by width.
+pub fn FixedInt.all() -> [FixedInt; 8] { [.Int8, .Int16, .Int32, .Int64, .UInt8, .UInt16, .UInt32, .UInt64] }
+
+/// The type's place in `FixedInt.all`.
+pub fn FixedInt.index(t: FixedInt) -> u64 {
+    match t { .Int8 => 0, .Int16 => 1, .Int32 => 2, .Int64 => 3, .UInt8 => 4, .UInt16 => 5, .UInt32 => 6, .UInt64 => 7 }
+}
+
+/// How the type is written.
+pub fn FixedInt.name(t: FixedInt) -> str {
+    match t {
+        .Int8 => "Int8", .Int16 => "Int16", .Int32 => "Int32", .Int64 => "Int64"
+        .UInt8 => "UInt8", .UInt16 => "UInt16", .UInt32 => "UInt32", .UInt64 => "UInt64"
+    }
+}
+
+/// The type written `name`.
+pub fn FixedInt.named(name: str) -> Option<FixedInt> {
+    for t in FixedInt.all() { if t.name() == name { return .Some(t) } }
+    .None
+}
+
+/// The width in bits.
+pub fn FixedInt.bits(t: FixedInt) -> u64 { 8 << (t.index() & 3) }
+
+/// Whether the type has negative values.
+pub fn FixedInt.signed(t: FixedInt) -> bool { t.index() < 4 }
+
+/// The least value. Every type's fits an `i64`.
+pub fn FixedInt.min(t: FixedInt) -> i64 { if t.signed() { std.i64.MIN >> (64 - t.bits()).to_i64() } else { 0 } }
+
+/// The greatest value. Every type's fits a `u64`.
+pub fn FixedInt.max(t: FixedInt) -> u64 { std.u64.MAX >> (if t.signed() { 65 - t.bits() } else { 64 - t.bits() }) }
+
+/// Whether every value of `other` is a value of `t`.
+pub fn FixedInt.contains(t: FixedInt, other: FixedInt) -> bool { t.min() <= other.min() && other.max() <= t.max() }
+
+/// The value whose low bits are those of `n`, as 64 bits of two's complement.
+pub fn FixedInt.wrap(t: FixedInt, n: u64) -> u64 {
+    let gone = 64 - t.bits()
+    // The high bits are discarded, then filled again with the sign of a signed type.
+    let high = n << gone
+    if t.signed() { (high.to_i64() >> gone.to_i64()).to_u64() } else { high >> gone }
+}
+
+/// The least and the greatest value, as literals.
+pub fn FixedInt.least(t: FixedInt) -> ast.IntLiteral {
+    if t.signed() { ast.IntLiteral { negative: true, digits: "${t.max() + 1}" } } else { ast.IntLiteral { negative: false, digits: "0" } }
+}
+pub fn FixedInt.greatest(t: FixedInt) -> ast.IntLiteral { ast.IntLiteral { negative: false, digits: "${t.max()}" } }
+
+/// Whether a literal is a value of the type.
+pub fn FixedInt.holds_literal(t: FixedInt, n: ast.IntLiteral) -> bool {
+    n.cmp(t.least()) != Ordering.Less && n.cmp(t.greatest()) != Ordering.Greater
+}
+
+/// A function of an integer type, called through its name: `UInt8.wrapping_add`.
+@derive(Copy, Eq)
+pub enum FixedOp {
+    /// `from(x)`: every value of the source type fits, which the checker decides.
+    From
+    /// `checked_from(x)`: `None` when `x` does not fit.
+    CheckedFrom
+    /// `wrapping_from(x)`: the low bits of `x`.
+    WrappingFrom
+    WrappingAdd
+    WrappingSub
+    WrappingMul
+    CheckedAdd
+    CheckedSub
+    CheckedMul
+    CheckedDiv
+    BitAnd
+    BitOr
+    BitXor
+    BitNot
+    /// `shift_left(x, count)`.
+    ShiftLeft
+    ShiftRight
+}
+
+/// Every function.
+pub fn FixedOp.all() -> [FixedOp; 16] {
+    [
+        .From, .CheckedFrom, .WrappingFrom, .WrappingAdd, .WrappingSub, .WrappingMul, .CheckedAdd, .CheckedSub
+        .CheckedMul, .CheckedDiv, .BitAnd, .BitOr, .BitXor, .BitNot, .ShiftLeft, .ShiftRight
+    ]
+}
+
+/// The function's name, after the type's.
+pub fn FixedOp.name(op: FixedOp) -> str {
+    match op {
+        .From => "from", .CheckedFrom => "checked_from", .WrappingFrom => "wrapping_from"
+        .WrappingAdd => "wrapping_add", .WrappingSub => "wrapping_sub", .WrappingMul => "wrapping_mul"
+        .CheckedAdd => "checked_add", .CheckedSub => "checked_sub", .CheckedMul => "checked_mul", .CheckedDiv => "checked_div"
+        .BitAnd => "bit_and", .BitOr => "bit_or", .BitXor => "bit_xor", .BitNot => "bit_not"
+        .ShiftLeft => "shift_left", .ShiftRight => "shift_right"
+    }
+}
+
+/// The function called `name`.
+pub fn FixedOp.named(name: str) -> Option<FixedOp> {
+    for op in FixedOp.all() { if op.name() == name { return .Some(op) } }
+    .None
+}
+
+/// Whether it converts from another integer type.
+pub fn FixedOp.converts(op: FixedOp) -> bool { op is .From | .CheckedFrom | .WrappingFrom }
+
+/// The number of arguments.
+pub fn FixedOp.arity(op: FixedOp) -> u64 { if op.converts() || op is .BitNot { 1 } else { 2 } }
+
+/// Whether the result is a `T?`.
+pub fn FixedOp.optional(op: FixedOp) -> bool { op is .CheckedFrom | .CheckedAdd | .CheckedSub | .CheckedMul | .CheckedDiv }

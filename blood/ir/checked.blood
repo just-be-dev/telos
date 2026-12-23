@@ -7,13 +7,17 @@ pub struct CheckedProgram {
     pub program: ast.Program
     pub completion: Completion
     pub rows: Rows
+    /// Where the checker found a fixed-width type that the runtime acts on (§2.3.9): an arithmetic
+    /// operator whose result must fit the type, by `Expr.anchor` (one not listed is exact `Int` or
+    /// `Float` arithmetic), and an integer literal or range pattern matched against it, by its span.
+    pub widths: Map<core.Span, FixedInt>
     /// The host-facing requirement row of each function, by name.
     pub requirements: Map<str, Vec<str>>
 }
 
-/// `program` completed as `completion`, with no full-row functions and no requirement rows.
+/// `program` completed as `completion`, with no full-row functions, fixed widths or requirement rows.
 pub fn CheckedProgram.new(move program: ast.Program, move completion: Completion) -> CheckedProgram {
-    CheckedProgram { program: move program, completion: move completion, rows: Rows.new(), requirements: Map.new<str, Vec<str>>() }
+    CheckedProgram { program: move program, completion: move completion, rows: Rows.new(), widths: Map.new<core.Span, FixedInt>(), requirements: Map.new<str, Vec<str>>() }
 }
 
 /// The requirement row of function `name`; empty for a pure or unknown function.
