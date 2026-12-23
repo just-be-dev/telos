@@ -1,0 +1,88 @@
+/// The sessions of telos-lsp's tests/protocol.rs. What the server says to damaged messages is in
+/// lsp_tests.blood.
+namespace lsp
+
+const MAIN: str = "file:///work%20tree/main.telos"
+const MATH: str = "file:///work%20tree/math.telos"
+
+fn changed(uri: str, version: i64, text: str) -> str { "{\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"$uri\",\"version\":$version},\"contentChanges\":[{\"text\":${std.json.encode(text)}}]}}" }
+
+fn closed(uri: str) -> str { "{\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":\"$uri\"}}}" }
+
+/// The answers to `messages`, one a line, without what each begins with.
+fn answers(messages: Vec<str>) -> Vec<str> needs { std.sys.Stdio, std.sys.Stdio.CaptureControl } {
+    let published = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":"
+    [(s.strip_prefix(published) ?? s.strip_prefix("{\"jsonrpc\":\"2.0\",\"id\":\"q\",") ?? s).clone() for s in session(messages)]
+}
+
+test "diagnostics carry their version, count UTF-16 and are cleared by a repair and a close" {
+    provide { std.sys.Stdio.Capture } {
+        let said = answers([
+            text_of(MAIN, "// comment\r\nfn main() { \"😀\" + missing }"), changed(MAIN, 3, "fn main() {"), changed(MAIN, 2, "fn main() { old }")
+            changed(MAIN, 4, "fn main() { 42 }"), closed(MAIN), ask("hover", MAIN, 0, 3)
+        ])
+        assert said.len() == 5
+        assert said[0].contains("\"code\":\"type-mismatch\"") && said[0].contains("\"code\":\"unknown-name\"")
+        assert said[0].contains(r#""range":{"start":{"line":1,"character":19},"end":{"line":1,"character":26}},"severity":1"#)
+        assert said[1].contains("\"version\":3") && said[1].contains("\"code\":\"syntax\"")
+        assert said[2] == "{\"uri\":\"$MAIN\",\"version\":4,\"diagnostics\":[]}}"
+        assert said[3] == "{\"uri\":\"$MAIN\",\"diagnostics\":[]}}"
+        assert said[4] == "\"result\":null}"
+    }
+}
+
+test "a warning and an incomplete check have severities of their own" {
+    provide { std.sys.Stdio.Capture } {
+        let said = answers([
+            text_of(MAIN, "effect Ask = | Get(n: Int) -> Int\nimpl x() for Ask { Get(1) => 1\n Get(2) => 2\n}")
+            changed(MAIN, 2, "effect A = | Get -> Int\neffect B = | Get -> Int\nfn f(x) { let n = x.Get\n g(x) }\nfn g(y: A) -> Int { f(y) }")
+        ])
+        assert said.len() == 2 && said[0].contains("\"severity\":2") && said[1].contains("\"severity\":3")
+    }
+}
+
+test "a name's signature and declaration follow scopes and edits" {
+    provide { std.sys.Stdio.Capture } {
+        let said = answers([
+            text_of(MAIN, "effect Die = | Roll -> Int\nfn roll() { Die.Roll }\nfn main() { roll() }\nfn local(roll: Int) { roll }\n// roll")
+            ask("hover", MAIN, 2, 13), ask("definition", MAIN, 2, 13), ask("definition", MAIN, 1, 12), ask("hover", MAIN, 3, 22)
+            ask("definition", MAIN, 4, 3), changed(MAIN, 2, "fn main() {"), ask("hover", MAIN, 2, 13)
+        ])
+        assert said[1].contains("\"value\":\"roll: fn() -> Int requires { Die }\"")
+        assert said[2].contains(r#""start":{"line":1,"character":3}"#) && said[3].contains(r#""start":{"line":0,"character":7}"#)
+        for i in [4u64, 5, 7] { assert said[i] == "\"result\":null}" }
+    }
+}
+
+test "standard and open modules are imported, and a change checks the modules that depend on it" {
+    provide { std.sys.Stdio.Capture } {
+        let said = answers([
+            text_of(MAIN, "import std/int\nfn main() { int.abs(-2) }"), ask("hover", MAIN, 1, 17), changed(MAIN, 2, "import math\nfn main() { math.add(1) }")
+            text_of(MATH, "pub fn add(n: Int) { n + 1 }"), ask("definition", MAIN, 1, 17), changed(MATH, 2, "pub fn add(n: String) { n }"), closed(MATH)
+        ])
+        assert said[1].contains("\"value\":\"abs: fn(Int) -> Int\"") && said[2].contains("\"code\":\"unresolved-module\"")
+        assert said[3] == "{\"uri\":\"$MAIN\",\"version\":2,\"diagnostics\":[]}}"
+        assert said[5].contains("\"uri\":\"$MATH\"") && said[5].contains(r#""start":{"line":0,"character":7}"#)
+        assert said[6].contains("\"code\":\"type-mismatch\"") && said[9].contains("\"code\":\"unresolved-module\"")
+    }
+}
+
+test "a request out of turn, without parameters or unknown is answered by an error" {
+    provide { std.sys.Stdio.Capture } {
+        let input = ""
+        for m in [
+            ask("hover", MAIN, 1, 2), HELLO.clone(), "{\"method\":\"initialized\",\"params\":{}}", "{\"id\":1,\"method\":\"textDocument/hover\",\"params\":{}}"
+            "{\"id\":2,\"method\":\"unknown\"}", "{\"id\":3,\"method\":\"shutdown\"}", ask("definition", MAIN, 1, 2), "{\"method\":\"exit\"}"
+        ] { input.push(framed(m)) }
+        // `play` leaves out the first answer, the refusal of a request before `initialize`.
+        let p = play(input)
+        assert p.status == 0 && p.said.len() == 5
+        assert p.said[0].contains("\"textDocumentSync\":") && p.said[0].contains("\"change\":1")
+        assert p.said[1].contains("\"code\":-32602") && p.said[2].contains("\"code\":-32601") && p.said[4].contains("\"code\":-32600")
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.CaptureControl.feed_text(framed(ask("hover", MAIN, 1, 2)))
+        let _ = try serve()
+        assert (std.sys.Stdio.CaptureControl.stdout_text() ?? "").contains("\"code\":-32002")
+    }
+}

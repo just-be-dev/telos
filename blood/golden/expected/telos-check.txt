@@ -1,0 +1,2986 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== check-0047d9d3
+parse 69db73b570b7 6263f433e79b
+check: verified
+  f: fn(Int) -> Int?
+signatures 9fde35f0f50e
+format 740f22d30e64
+artifact v4 2885 4fadcbdd065c
+contract 474235d3b80b
+bindings 494010b7c578 27beef7daf2d 3937dfa84914
+> {"call":"f","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"f","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"f","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+=== check-00c45089
+parse 614faa63284f 6f2e0efcd227
+check: rejected
+:2:11: error[arity]: g expects 2 argument(s), got 1
+  f: fn() -> Never
+  g: fn('a, 'b) -> 'a
+signatures 110686ca6e6c
+format 69484670f556
+=== check-0259e25a
+parse 26a1c4f8f493 6bbb2018aa35
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+signatures b8a5d9eccec7
+format 9f7e5193c849
+artifact v4 2987 5a97f18fecfc
+contract a264b8fe62fc
+bindings 2a761fcd9013 9e63be1c3537 648f6c789fae
+=== check-060fe7dd
+parse a257dc775947 354981441c25
+check: verified
+  f: fn() -> Result<Int, A>
+  g: fn() -> Int
+signatures 4108d74fda47
+format 2f9f29cdaf17
+artifact v4 2925 dff2eccee01c
+contract 74737dfd82e1
+bindings 5c6bc8b1bab7 66f70d4cdd1e 4cb2d790bc24
+> {"call":"f","args":[]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"g","args":[]}
+< {"int":"2"} 2
+=== check-0916dab2
+parse 5b3f9186738e 15efb42f66c9
+check: rejected
+:7:15: error[type-mismatch]: m: the Get clause must write the reply itself, not Ok(…); the answer is wrapped for it
+  m: m() for Q
+signatures 0d934c9b9fa3
+format f894bb72553f
+=== check-0945b88a
+parse 8de97cffbf47 bd0327e75bbc
+check: rejected
+:2:1: error[error-type-position]: A is an error; it can only appear in the error set of a Result (§8.1)
+  f: fn(?unchecked) -> Never
+signatures 11b7e51884b5
+format 9602db9ff84e
+=== check-0999f699
+parse 20e6a5bf41f5 75f95767c11b
+check: verified
+  f: fn(A) -> Int
+signatures 496055ee8d16
+format 3cc63ebb6d1b
+artifact v4 2869 c79684ed9cb5
+contract c137c15c8fa2
+=== check-0ab634b9
+parse 8d932269b401 80f173036179
+check: verified
+  f: fn() -> fn(Int) -> Result<Int, A>
+signatures 31cc46fdba3c
+format e19a53c53455
+artifact v4 2922 f4dc19cf075e
+contract 67977fa40e93
+bindings refused b6b2b63bb239 refused
+> {"call":"f","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== check-0f686464
+parse 9b317282c854 d3d70dd21794
+check: verified
+  aliased: fn() -> Int
+  const: const(Int) for Ask
+  live: fn(Ask) -> Int
+  run: fn() -> (Int, Int)
+  tried: fn() -> Result<Int, Nope>
+  twice: twice() for Ask
+  use: fn() -> Int
+signatures ee6aee92217f
+format 023c8d632823
+artifact v4 3795 2ff01d8de92b
+contract 1d7af9797e4e
+bindings 2801f6b3fef6 110067284758 c08330576381
+> {"call":"aliased","args":[]}
+< {"int":"4"} 4
+> {"call":"run","args":[]}
+< {"tuple":[{"int":"3"},{"int":"5"}]} (3, 5)
+> {"call":"tried","args":[]}
+< {"err":{"error":{"fields":[],"name":"Nope"}}} Err(Nope)
+> {"call":"use","args":[],"grant":["Ask"]}
+< {"suspended":{"args":[],"effect":"Ask","op":"Get"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Ask","op":"Put"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Ask","op":"Get"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"use","args":[],"grant":["Ask"]}
+< {"suspended":{"args":[],"effect":"Ask","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== check-10379b58
+parse 01cd502d50a9 3c55b00e236b
+check: rejected
+:3:8: error[type-mismatch]: Index: expected Int, found String
+  f: fn() -> Int
+signatures e5d44f11c0f3
+format 199bde2b2c6f
+=== check-105b8d2b
+parse 1cb4aef0ecf6 fa471bd02f5d
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+  run: fn(fn() -> 'a) -> 'a
+signatures db368777231c
+format f9a2a58baef6
+artifact v4 3031 8d7999a8f09a
+contract a9d92b02f72c
+bindings 391ff8d72a8f 0a1bf92df483 3494c7e19198
+=== check-106d59fd
+parse 724f99351b66 8968cdc5b5e0
+check: verified
+  even: fn(Int) -> Bool
+  main: fn() -> Bool
+  odd: fn(Int) -> Bool
+signatures 3fa2d6cce533
+format 0760f82da4fd
+artifact v4 3101 3a0b060d4778
+contract 21e57a1f0567
+bindings 0f48ad9e1ee6 9b554458a845 8f6b2c512df2
+> {"call":"even","args":[{"int":"3"}]}
+< {"bool":false} false
+> {"call":"even","args":[{"int":"0"}]}
+< {"bool":true} true
+> {"call":"even","args":[{"int":"1"}]}
+< {"bool":false} false
+> {"call":"main","args":[]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"3"}]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"0"}]}
+< {"bool":false} false
+> {"call":"odd","args":[{"int":"1"}]}
+< {"bool":true} true
+=== check-10863382
+parse f1a8f54c039b 221ccbe76b07
+check: rejected
+:1:17: error[non-exhaustive]: This match does not cover false; add an arm for it or a catch-all _
+  g: fn(Bool) -> Int
+signatures a3af898bba50
+format 577000ad7e94
+=== check-10dd9847
+parse 2ab6e98b693e 0f607fadc706
+check: verified
+  m: m() for Q
+signatures 60b463212819
+format 8cc6b2cc6640
+artifact v4 2959 d1275fcc01cb
+contract c892634c2bc7
+=== check-14779e7d
+parse 8bf91be0ab25 7bdf5bb38c0c
+check: verified
+  m: m() for Q
+signatures bb8c68a1ba16
+format e32a2bf4ba8d
+artifact v4 2966 59a9942d8f36
+contract eaf218b6b5bd
+=== check-14c9771e
+parse 6fccf4a135b9 0d03a94cbae3
+check: rejected
+:1:11: error[not-callable]: Int is not callable
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 9c02ebfa7133
+=== check-164db1b2
+parse 9754d489f8f3 80f841e8565c
+check: rejected
+:2:1: error[duplicate-declaration]: Duplicate declaration f
+  f: fn() -> Int
+signatures 22166a346bfd
+format d5a50311561e
+=== check-16c3df0d
+parse 4d17498a873d e6e3e196279c
+check: rejected
+:5:13: error[ambiguous]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
+  f: fn('a) -> Never
+signatures 7e728e1c4c76
+format af4783496ae6
+=== check-19cd1011
+parse f1954883bbc2 b7cd5b9259a7
+check: rejected
+:1:21: error[type-mismatch]: + operand: expected Int, found String
+  f: fn() -> Int
+signatures e5d44f11c0f3
+format d89ecadae8eb
+=== check-1cc9a025
+parse 6ded67d01fcb 9b3e3df8e666
+check: rejected
+:11:16: error[machine]: m: the Read clause: the next state: expected (Int, Int), found (Int, Int, Int)
+  m: m() for Q
+signatures eafef459d9e5
+format bfd6b0fd7757
+=== check-1e92f630
+parse 51cd7f95643b 4b19dc6042f7
+check: rejected
+:10:16: error[machine]: m: the Step clause must return the next state, not a pair; Step has no reply
+  m: m() for Q
+signatures eafef459d9e5
+format c13775efc18e
+=== check-20813d2a
+parse f1b442e4835e 7d5354425b85
+check: rejected
+:1:10: error[type-mismatch]: Negation: expected Int, found String
+  f: fn() -> Int
+signatures 22166a346bfd
+format b9c7ded23bec
+=== check-208dd551
+parse 9a95e1adbe54 47f1d7797953
+check: rejected
+:2:24: error[type-mismatch]: b returns: expected String, found Int
+  b: fn(Int) -> String
+  c: fn('a) -> 'a
+signatures 103c78a005b2
+format a63a14fb18bb
+=== check-237b3c86
+parse d05b13098977 10b1e95ed82e
+check: rejected
+:7:15: error[type-mismatch]: m: the Get clause must write the reply itself, not Ok(…); the answer is wrapped for it
+  m: m() for Q
+signatures 9c5d3c121c0b
+format cec50966ec95
+=== check-252c4d94
+parse 3eb0357426fa 77e02312ab59
+check: verified
+  m: m() for Q
+signatures bb4b48a86890
+format 37b0961c7f21
+artifact v4 3096 4312a45fea81
+contract fd4c273dd15c
+=== check-25af881b
+parse 2ec84c48b187 ae183b8c8422
+check: rejected
+:11:16: error[machine]: m: the Read clause must return (next state, reply), got Int
+  m: m() for Q
+signatures eafef459d9e5
+format cef0c859d258
+=== check-26fac31b
+parse dccc45556d8f 705ffac4b007
+check: rejected
+:10:16: error[machine]: m: the Read clause must return (next state, reply), got state of m
+  m: m() for T
+signatures adb05d6c9dd9
+format 22a53ccf93ac
+=== check-2725d213
+parse 1991e79a8b10 625ede2361a5
+check: verified
+  m: m() for Ask
+  main: fn() -> Result<Int, A>
+signatures f16595afe66f
+format f8babd0fc75b
+artifact v4 2986 faa519617757
+contract 1923073b6bab
+bindings d2a1608f97af dfcfe66afb6d d1fde1bf80cb
+> {"call":"main","args":[]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+=== check-290c7376
+parse 00f7e0c871da ea138478270e
+check: rejected
+:1:14: error[err-operand]: Err expects an error construction or a bound error, not a computation
+  f: fn() -> Result<'a, Never>
+signatures 0ede8a880450
+format 115122ad5413
+=== check-299cf0a0
+parse 19324415c9a6 bfee730e3923
+check: verified
+  m: m() for Q
+signatures eafef459d9e5
+format 14892899ec34
+artifact v4 3124 2a81101a9ea2
+contract 300370646a95
+=== check-30562494
+parse 6c461214d436 dd768aa5561a
+check: verified
+  f: fn(Bool) -> Int?
+signatures 95518b2352e6
+format e2ef1e7f1f58
+artifact v4 2877 26628995f3a7
+contract 6442ac90ce24
+bindings 4e7b7fec15e4 699c6f57519f ac05ebddde38
+> {"call":"f","args":[{"bool":true}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+> {"call":"f","args":[{"bool":false}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"f","args":[{"bool":true}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+=== check-308737a8
+parse 147e4b8e46a9 511e4610dcb8
+check: rejected
+:1:17: error[type-mismatch]: The conditional branches disagree: expected String, found Int
+  f: fn(Bool) -> Int
+signatures ca2b60099f30
+format 835bebaac4a4
+=== check-33818005
+parse c54a8020f845 96127e8045a5
+check: rejected
+:2:2: error[immutable-assign]: Cannot assign to immutable binding x
+  f: fn() -> ()
+signatures 86dd68f9fccf
+format 1a4088abb4aa
+=== check-338243fb
+parse 81c3a5370dd2 25d3c3382cc4
+check: rejected
+:2:2: error[type-mismatch]: Assignment to x: expected Int, found String
+  f: fn() -> ()
+signatures 86dd68f9fccf
+format 1b3c42354b95
+=== check-33bcf229
+parse 5510a9436aa4 d967bab5bc79
+check: verified
+  f: fn(Int) -> Result<Int?, A>
+signatures 80c8a7da152a
+format 76037cf3f06e
+artifact v4 2949 8048dd55b90b
+contract 0ca8fbbc5e90
+bindings 3b9581d00f21 326505e13017 339af949c843
+> {"call":"f","args":[{"int":"3"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}}} Ok(Some(3))
+> {"call":"f","args":[{"int":"0"}]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"f","args":[{"int":"1"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}}} Ok(Some(1))
+=== check-372fef07
+parse 442271c66622 a0e4037382bc
+check: rejected
+:1:12: error[type-mismatch]: Cannot compare with ==: expected String, found Int
+  f: fn() -> Bool
+signatures bc84c9a3ccc4
+format f0b1f224ae1d
+=== check-3a584b10
+parse fdbe93008bf4 31c6d8dcf258
+check: rejected
+:2:30: error[type-mismatch]: Argument 1 of N: expected Int, found String
+  f: fn() -> Result<Int, N>
+signatures d31576dfffd6
+format 6a4dbcfd5e94
+=== check-3ce169d2
+parse f7de1630bdea fc1a9f0136cb
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+  on: fn('a, fn('a) -> 'a) -> 'a
+signatures 05a86fbd901c
+format 893a911e2273
+artifact v4 3057 d1de5d078ef7
+contract 1f3aa92b299c
+bindings 9d8a4d8eeae4 ff4432151057 9d41a95b807a
+=== check-3f33ca82
+parse 6b0398ec3e73 3ab2caf4305f
+check: rejected
+:7:15: error[type-mismatch]: m: the Get clause must write the reply itself, not Some(…) or None; the answer is wrapped for it
+  m: m() for Q
+signatures 0d934c9b9fa3
+format 8cbad12683bc
+=== check-41584601
+check: rejected
+:5:27: error[syntax]: Expected : but found '}'
+=== check-47ff3265
+parse c2064d8273d7 9102d1082411
+check: rejected
+:7:24: error[handler]: k expects 1 configuration argument(s); write k(...)
+  f: fn() -> Int
+  k: k(Int) for Ask
+signatures 5eac82fb27d9
+format 55f6b44cb7e5
+=== check-4a236046
+parse fe436a87ea8c 31135ac91e8b
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+signatures b8a5d9eccec7
+format 27ab1def9826
+artifact v4 2993 50218a08c6ef
+contract 2351575a305f
+bindings 492718612472 4be206419c55 dd2a9458a810
+=== check-5096bcee
+parse 9ace7252423d 265bab93a545
+check: rejected
+:1:11: error[propagate-non-result]: ! expects a Result, got Int
+  g: fn() -> Never
+signatures b5aadc0181d7
+format 45e8d37826e4
+=== check-519b075a
+parse b19820778a2a 6d435b19f501
+check: rejected
+:1:1: error[unknown-effect]: impl x is for unknown effect Nope
+  x: x() for Nope
+signatures 4bd6fb05ddd7
+format f6dc48489c7c
+=== check-520b8094
+parse 11a21d8b6659 6f77152379a9
+check: verified
+  raise: fn(Result<'a, Never>) -> Result<'a, Never>
+signatures 9b97a3154ca7
+format 0ee0ad141a1b
+artifact v4 2900 e00e538b9cad
+contract 7f2e505a8291
+bindings 7811872a1674 a066feabcb35 43728359f92b
+=== check-5302426d
+parse 61e2bd893db2 ed78cb65231d
+check: rejected
+:10:16: error[machine]: m: the Step clause must return the next state: expected Int, found Bool (expected (Int, Int), found (Int, Bool))
+  m: m() for Q
+signatures eafef459d9e5
+format 0dbecf9941a3
+=== check-543dbd8e
+parse 75419f2cb8c7 c437e538c639
+check: rejected
+:5:9: error[type-mismatch]: The Get clause of impl x answers returns: expected Int, found String
+  x: x(String) for Ask
+signatures f893ca40ad19
+format 54ec92bdb04d
+=== check-55ff6df2
+parse 0ca2437e7751 f1872cb6456f
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+signatures b8a5d9eccec7
+format ac91d5b73f0e
+artifact v4 3007 bb352f6a9672
+contract a12bc353fd8c
+bindings 99d7ecc3ab3a a33ab2f6af5a b0a6331e4a66
+=== check-599f5d0e
+parse fc272106f738 619995c08177
+check: verified
+  m: m() for Q
+signatures f3ad20ac0207
+format 1537a3d0d3f8
+artifact v4 2913 67f003f2cc4f
+contract dba18a322044
+=== check-59cc7c0e
+parse efac933c7ec5 f0fbe7551ae3
+check: rejected
+:2:36: error[type-mismatch]: Argument 2 of apply: expected Int, found String
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  main: fn() -> Int
+signatures 57669d59532f
+format 402b41c12ff6
+=== check-5fe0a676
+parse cc2c11cfbfad 1f9df6581e23
+check: verified
+  even: fn(Int) -> Bool
+  main: fn() -> Bool
+  odd: fn(Int) -> Bool
+  on: fn(Int, fn(Int) -> Int) -> Int
+signatures 46d69ddc479a
+format f2db4c3cb04e
+artifact v4 3264 c2284e9983fe
+contract 35352b9d42ed
+bindings 7be76747f3c3 5946a74eb2f7 3f1e87677d1f
+> {"call":"even","args":[{"int":"3"}]}
+< {"bool":false} false
+> {"call":"even","args":[{"int":"0"}]}
+< {"bool":true} true
+> {"call":"even","args":[{"int":"1"}]}
+< {"bool":false} false
+> {"call":"main","args":[]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"3"}]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"0"}]}
+< {"bool":false} false
+> {"call":"odd","args":[{"int":"1"}]}
+< {"bool":true} true
+=== check-606ec9e9
+parse 3b1b440b9126 e779e52bc97f
+check: incomplete
+:6:15: incomplete[unchecked]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
+  f: fn(A) -> Int
+  g: fn(A) -> Int
+signatures 91f048c8df1f
+format 564b10934e48
+=== check-61967555
+parse 5f7ef295d9f4 722f044274b7
+check: verified
+  m: m() for Q
+signatures 0d934c9b9fa3
+format f879c83728c6
+artifact v4 2953 8a0ec4348f06
+contract 6c4df511b262
+=== check-641dd9ff
+parse ca5874793556 1d2a38dfd3db
+check: verified
+  main: fn() -> (Int, Int)
+  same: fn('a) -> 'a
+  swap: fn(('a, 'b)) -> ('b, 'a)
+  swapper: swapper() for Swap
+signatures 308df4676d76
+format 2d33fc444da4
+artifact v4 3447 3b190fc79aee
+contract b38c841f1556
+bindings d468a894baa2 6f4220a899ea ed7c20c1049e
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"2"},{"int":"1"}]} (2, 1)
+=== check-65e2ef89
+parse c59bbb521b5b 7e297fc751f4
+check: rejected
+:7:15: error[type-mismatch]: m: the Get clause must write the reply itself, not Some(…) or None; the answer is wrapped for it
+  m: m() for Q
+signatures 9d40327ae272
+format e9aa7c210cff
+=== check-67648573
+parse 09a4c413f85d f7fce53569b7
+check: verified
+  m: m() for Q
+signatures eafef459d9e5
+format f5828f3418f0
+artifact v4 3041 ce5a5200b92e
+contract b6c038028c09
+=== check-6cda66ce
+parse 734e2b5c1bf3 64cd647b76de
+check: rejected
+:10:16: error[machine]: m: the Step clause must return the next state: expected (Int, Int), found (Int, Int, Int)
+  m: m() for Q
+signatures eafef459d9e5
+format a1fcd7956bd5
+=== check-6dc48f7f
+parse 2591f571ac51 06a28e45be77
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+signatures b8a5d9eccec7
+format b441066d6163
+artifact v4 2929 84a7fc41b44a
+contract 74f3628476b4
+bindings a3321f846124 ddca6e2ca0b3 12c805073532
+=== check-73eb215f
+parse 2272b38fa65a e0ceb43a138e
+check: rejected
+:8:35: error[no-error-layer]: main fails, but its return type Int has no error layer; declare Result<Int, …> (fails with A)
+  main: fn() -> Int
+  x: x() for Ask
+signatures ea316bcbceb8
+format 89f32460d336
+=== check-746e76fb
+parse 581557f39afe 3b4b88629aa2
+check: rejected
+:1:10: error[unknown-name]: Unknown name y
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 953e331b687e
+=== check-75ec29ba
+parse 48ce2dbc563f 18eaa3c62236
+check: rejected
+:1:24: error[not-comparable]: fn(Int) -> 'a values cannot be compared with == or !=
+  f: fn(fn(Int) -> 'a, fn(Int) -> 'a) -> 'a
+signatures 174f219c3ecd
+format d0a6cddbd267
+=== check-77d4cce3
+parse aae892040e41 17243200b982
+check: verified
+  f: fn() -> Result<Int, E>
+  x: x() for Ask
+signatures 130d04e527ef
+format fa6403c42b21
+artifact v4 2985 11218ec0defd
+contract 54845ca6b21f
+bindings 94ddd06cb3b8 e2ce7f8c5624 adbc9f3f54ff
+> {"call":"f","args":[]}
+< {"failed":{"code":"frame-limit","kind":"runtime","message":"Recursion too deep: the run exceeded its limit of 2097152 frames","span":null}}
+=== check-7b2c38cf
+parse d7a7888a6542 236a69037dca
+check: rejected
+:2:2: error[unreachable]: This match arm 1 is unreachable; earlier arms match first
+  g: fn(Int) -> Int
+signatures 5c98977d03c6
+format 0107a5f8d73a
+=== check-7c902281
+parse 13713dd737be 050999b8f6e6
+check: rejected
+:4:1: error[non-exhaustive]: machine m does not handle T.Tick in state B
+  m: m() for T
+signatures adb05d6c9dd9
+format 905e40211fdf
+=== check-7ce98449
+parse 57887ed3e95a abad28f9967a
+check: rejected
+:4:25: error[no-error-layer]: The Get clause of impl x fails, but Get declares no error (fails with Nope)
+  x: x() for E
+signatures 0c3922688ddb
+format 800d3c88c850
+=== check-8045683c
+parse 4baea96a6c11 aa26e377f9a9
+check: verified
+  m: m() for Q
+signatures 40fe0a33292b
+format b480e30627d8
+artifact v4 3083 f9ececcc3569
+contract da3ff309fd14
+=== check-812ffe88
+parse 023ab13caa96 12ee2a269f28
+check: rejected
+:9:16: error[machine]: m: the Tick clause must return the next state: expected state of m, found Int
+  m: m() for T
+signatures adb05d6c9dd9
+format 4e6c2f8ef5e9
+=== check-835b6412
+parse 1a25d3164677 7be6385d6d10
+check: verified
+  m: m() for Q
+signatures 9c5d3c121c0b
+format b56def5a7176
+artifact v4 2939 2d3262a84554
+contract 7a28feccd333
+=== check-844a56a6
+parse 4d9ca02eed9d 2f5e3571ce44
+check: verified
+  m: m() for Q
+signatures 9d40327ae272
+format dc259794cd43
+artifact v4 2930 14695fd5717b
+contract fb3718f44eeb
+=== check-88b9365b
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
+=== check-893265f6
+parse 9019e8a3d4fc 8405ed47f75f
+check: verified
+  even: fn(Int) -> Bool
+  main: fn() -> Bool
+  odd: fn(Int) -> Bool
+signatures 3fa2d6cce533
+format 34230826838a
+artifact v4 3126 6da90c270989
+contract 11829a2fa776
+bindings f6564df559a8 a5f36ffe8585 5b2d1fab6b8e
+> {"call":"even","args":[{"int":"3"}]}
+< {"bool":false} false
+> {"call":"even","args":[{"int":"0"}]}
+< {"bool":true} true
+> {"call":"even","args":[{"int":"1"}]}
+< {"bool":false} false
+> {"call":"main","args":[]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"3"}]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"0"}]}
+< {"bool":false} false
+> {"call":"odd","args":[{"int":"1"}]}
+< {"bool":true} true
+=== check-89842866
+parse 5d5dc0cd028c 43cbb3bd6d13
+check: verified
+  f: fn(Int) -> Int?
+signatures 9fde35f0f50e
+format 41bfd887ae43
+artifact v4 2898 e776477e7135
+contract 005dd555143d
+bindings ae13fdfc022d 933bafe86a3e ef310ca19d4f
+> {"call":"f","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"f","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"f","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+=== check-8a45af3a
+parse 8f2fcf51d023 375e47b5155c
+check: rejected
+:2:17: error[no-error-layer]: f fails, but its return type Int has no error layer; declare Result<Int, …> (fails with Boom)
+  f: fn() -> Int
+signatures 2b78dbffa2b5
+format 07dd4903397a
+=== check-8b2d356a
+parse deba2cb07380 a7640118db2e
+check: verified
+  f: fn(Int) -> Result<Int, A>
+signatures e93f922fb624
+format 31ae95f3dbfa
+artifact v4 2969 06db1c1d73a8
+contract 908ba53d7b61
+bindings a2e2e07a9ea5 7b45313c6b3e 7fd57eed33d3
+> {"call":"f","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"f","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"f","args":[{"int":"1"}]}
+< {"ok":{"int":"10"}} Ok(10)
+=== check-8bb26d30
+parse b9f715ff2e35 8ae1cb522ab9
+check: rejected
+:1:18: error[type-mismatch]: f returns: expected String, found Int
+  f: fn() -> String
+signatures aa882f26387e
+format c7f84aada136
+=== check-8ec283e1
+parse baa9244b86a7 c23d295e8b51
+check: rejected
+:1:1: error[unknown-type]: Unknown type Foo
+  f: fn(?unchecked) -> Never
+signatures 60c0a76640ca
+format 1128c5b9904b
+=== check-937c7f8d
+parse 55d244c1ef42 d3ee31e5ece0
+check: rejected
+:1:14: error[type-mismatch]: + operand: expected Int, found String
+  f: fn() -> Int
+signatures 22166a346bfd
+format d83646e22b70
+=== check-93cceee0
+parse d8b0c149e279 27e2394eaeb3
+check: rejected
+:3:53: error[undeclared-error]: This failure: Bang is not in the declared error set Boom
+  f: fn(Bool) -> Result<Int, Boom>
+signatures 9b0388362379
+format dcbd3a9144f4
+=== check-9421cbe9
+parse b9d0e06ba91e eeba9cc0c500
+check: verified
+  f: fn() -> Result<Int, A | B>
+  g: fn() -> Result<Int, A>
+signatures 5d216f6be3e4
+format 837945986440
+artifact v4 2951 27a804f55e5d
+contract f741ec42b00f
+bindings fe346890e640 1621683c617f e22f662dd4b3
+> {"call":"f","args":[]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"g","args":[]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+=== check-94a46e9d
+parse eca67220f4d4 eb0a3217c1dc
+check: rejected
+:4:1: error[handler]: impl x has no clause for Ask.Put; performing it under this implementation fails at run time
+  x: x() for Ask
+signatures b896d78cf64a
+format 3ee7c30c2fcf
+=== check-9541b038
+parse 97eab58fa798 776b7d8ec9df
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+signatures d46cae83c379
+format c37ce3c8f151
+artifact v4 2913 7f171e58d725
+contract 7760d17eb33c
+bindings 7632bb40baa7 cfa56ce35773 ec7142cd64d8
+=== check-9692f90a
+parse 1d0fce85dffd 26b4cfe64713
+check: rejected
+:10:16: error[type-mismatch]: m: the Read clause: the reply: expected Int, found String
+  m: m() for T
+signatures adb05d6c9dd9
+format 1461e5925d50
+=== check-972fa01a
+parse 42fe9454daf0 0de6cb5677bb
+check: rejected
+:11:16: error[machine]: m: the Read clause must return (next state, reply), got (Int, Int)
+  m: m() for Q
+signatures eafef459d9e5
+format 4d61ea2af19b
+=== check-9872b344
+parse ae4201c8f398 7e07e895c992
+check: verified
+  m: m() for Q
+signatures eafef459d9e5
+format 3020e83c49a5
+artifact v4 3070 3eabc0828581
+contract 905c7b6a5e03
+=== check-9dab04eb
+parse b109f45586c3 45399cc57ffb
+check: verified
+  get: fn(List<String>) -> String?
+  grid: fn() -> Int
+signatures 06b8503313b0
+format a00eb9d625b2
+artifact v4 3117 4342541ba310
+contract e63dd1794b49
+bindings 9086f835478b dde3f79b68c3 6ba468e73fd8
+> {"call":"get","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"variant":{"family":"Option","fields":[{"string":"ab"}],"tag":"Some"}} Some(\"ab\")
+> {"call":"get","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"variant":{"family":"Option","fields":[{"string":""}],"tag":"Some"}} Some(\"\")
+> {"call":"get","args":[{"list":[]}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"grid","args":[]}
+< {"int":"1"} 1
+=== check-9f953443
+parse 46fa09c8cd07 d238e6a5faea
+check: rejected
+:3:5: error[immutable-assign]: Cannot update an element of immutable binding xs; declare it with mut (§5.3)
+  f: fn() -> Int
+signatures e5d44f11c0f3
+format ac7a5c0488c6
+=== check-a13fc673
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
+=== check-a357f1e6
+parse 3d900eca7c0f 58fc3ae79253
+check: rejected
+:3:5: error[type-mismatch]: Assignment to xs[_]: expected Int, found String
+  f: fn() -> Int
+signatures e5d44f11c0f3
+format a721b2f22eee
+=== check-a660553d
+parse feab775c0555 003e2fe76d29
+check: verified
+  f: fn(A) -> Int
+signatures 6cabbd4ec55b
+format deb5d2760883
+artifact v4 2914 c9b1959c56a9
+contract af9f4e71d174
+=== check-a6abf85c
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
+=== check-a8be3bdd
+parse 66e7a1f00428 ede3016bfb85
+check: verified
+  f: fn(Int) -> Int?
+signatures d122f1ddd038
+format 751ad9217ea2
+artifact v4 2912 4b503d2b64b8
+contract dcad1bbcc3de
+bindings cc9004f68060 b71ad3a119ba d03db6a70a5d
+> {"call":"f","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"f","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"f","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+=== check-abe02697
+parse dc5125b99386 f9bffbfd485b
+check: rejected
+:4:10: error[non-exhaustive]: This match does not cover Err(B); add an arm for it or a catch-all _
+  f: fn(Int) -> Result<Int, A | B>
+  g: fn() -> Int
+signatures 8b69c1c30b0a
+format 153e6a6e4225
+=== check-b0880f10
+parse 5e77a57d132c c124607e5e42
+check: verified
+:3:1: warning[non-exhaustive]: impl x does not handle Ask.Get(_); literal patterns leave values to fail at dispatch
+  x: x() for Ask
+signatures cb9c76ac8762
+format 04632690ed9e
+artifact v4 2927 4747759dd977
+contract 62c81715a114
+=== check-b0b9f924
+parse 33b134dae28e 62e8daafac4b
+check: verified
+  m: m() for Q
+signatures eafef459d9e5
+format 0107ab9aad63
+artifact v4 3106 25ff7d7ae1f1
+contract 3e8d2be3b332
+=== check-b1967119
+parse 9000f09932e0 2bd9678b015a
+check: rejected
+:3:13: error[unknown-operation]: No effect declares an operation Nope
+  f: fn('a) -> Never
+signatures 1ae0e659412f
+format 036646819f82
+=== check-b3f8cb9e
+parse 7a2bc96bafa6 7141a98d1c05
+check: verified
+  m: m() for Q
+signatures eafef459d9e5
+format 828e4ee2876d
+artifact v4 3119 66ee7566fc00
+contract b2fc08389321
+=== check-b7319204
+parse 88b0fe2fa674 9de644b701fa
+check: verified
+  m: m() for Q
+signatures eafef459d9e5
+format 980400a7502d
+artifact v4 3079 f8efe7507211
+contract 4e782c76e6f2
+=== check-bbd7d0a8
+parse 4900170ecd51 9bb11da5b025
+check: verified
+  even: fn(Int) -> Bool
+  main: fn() -> Bool
+  odd: fn(Int) -> Bool
+signatures 3fa2d6cce533
+format 524ced4ba7f7
+artifact v4 3159 5ee945c35e1e
+contract 7aacbadb10b7
+bindings a31d0445bd28 af5fd2e35cb2 4e2042fdb09c
+> {"call":"even","args":[{"int":"3"}]}
+< {"bool":false} false
+> {"call":"even","args":[{"int":"0"}]}
+< {"bool":true} true
+> {"call":"even","args":[{"int":"1"}]}
+< {"bool":false} false
+> {"call":"main","args":[]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"3"}]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"0"}]}
+< {"bool":false} false
+> {"call":"odd","args":[{"int":"1"}]}
+< {"bool":true} true
+=== check-bbe054c8
+parse 5b86a960fa57 6e6595901373
+check: rejected
+:1:12: error[not-comparable]: fn() -> 'a values cannot be compared with ==
+  f: fn() -> Bool
+signatures bc84c9a3ccc4
+format 6f1b28ac263d
+=== check-bcaefbb9
+parse 1cd01af3d2fc ff8ca20708dc
+check: rejected
+:1:21: error[pattern]: a is bound twice in one pattern; use a different name
+  g: fn(('a, 'b)) -> 'b
+signatures ce60749e6d64
+format 13fafe8fd935
+=== check-bf2b257e
+parse 2066251f4e51 8efcc65bf300
+check: verified
+  m: m() for Q
+signatures eafef459d9e5
+format 1b28f2a0bd65
+artifact v4 3083 0b4db93a46a6
+contract 4876b918f2d5
+=== check-bf470a61
+parse d1ba4c9b23f8 332f3f7a4d36
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+signatures b8a5d9eccec7
+format 56abfe123aec
+artifact v4 2982 435d72150a3b
+contract b1f1f14d6822
+bindings 087b8205eba0 0af1333471d0 26b3820efefb
+=== check-c043f37e
+parse 09d9bd206cc8 94c141cfacc0
+check: rejected
+:3:10: error[unused-result]: This Result<Int, A> is discarded; handle it, propagate it with !, or write let _ = ... (§8.2)
+  f: fn() -> Result<Int, A>
+  g: fn() -> Int
+signatures 4108d74fda47
+format 41b55016c3e7
+=== check-c3ce72e1
+parse 4134876f61e9 1411bb019c4c
+check: rejected
+:11:16: error[type-mismatch]: m: the Read clause: the reply: expected Int, found Bool
+  m: m() for Q
+signatures eafef459d9e5
+format 00d3ae90715b
+=== check-c62bbed2
+parse 2d44ade8c70a 38dae87f2b0a
+check: verified
+  captured: fn() -> Result<Int, A>
+  find: fn(Int) -> Result<Int, NotFound>
+  handled: fn() -> Int
+  id_of: fn() -> Int
+  pick: fn(Int) -> Result<Int, A | B>
+  propagate: fn() -> Result<Int, NotFound>
+  reraise: fn() -> Result<Int, NotFound>
+signatures 473e0f083287
+format 3992e144cfa1
+artifact v4 3888 7dded5fe5a88
+contract 6e560b96f504
+bindings f3db48e106bf 6dd35c32e609 d5a899e1c46b
+> {"call":"captured","args":[]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"find","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"find","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
+> {"call":"find","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"handled","args":[]}
+< {"int":"3"} 3
+> {"call":"id_of","args":[]}
+< {"int":"1"} 1
+> {"call":"pick","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"pick","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"pick","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"propagate","args":[]}
+< {"ok":{"int":"2"}} Ok(2)
+> {"call":"reraise","args":[]}
+< {"ok":{"int":"1"}} Ok(1)
+=== check-c731b1ae
+parse 20f8efb8f310 097911849cf9
+check: rejected
+:10:16: error[machine]: m: the Step clause must return the next state, not a pair; Step has no reply
+  m: m() for Q
+signatures 6b5169024898
+format 9836fd60b6a3
+=== check-c75ec5f7
+parse 631ce85de23f 7c0ca9d0f768
+check: verified
+  m: m() for Q
+signatures 87e1b853e5f9
+format 2cd41cfb7182
+artifact v4 2947 9676925c71c9
+contract 37611c265fc3
+=== check-c99c2ec5
+parse d5ae05d89801 4cbcf68af58d
+check: rejected
+:3:6: error[type-mismatch]: Indexing: expected List<'a>, found Int
+  f: fn() -> Int
+signatures e5d44f11c0f3
+format 628ead0b1309
+=== check-cf6cc362
+parse eded8932a678 c1e7bfd0d243
+check: verified
+  m: m() for Q
+signatures 4f82387f1b68
+format 9d8266008d96
+artifact v4 3121 548b8b63cb00
+contract 4c27461f5cb1
+=== check-d0baa7ca
+parse 5b3dcd1c4c0c 42d7ab5b514d
+check: rejected
+:1:18: error[handler]: given expects a configured implementation or live reference, got Int
+  f: fn() -> Int
+signatures 22166a346bfd
+format 92f522a6b3fb
+=== check-d3b344db
+parse 8d9c8849510a 912fd454056c
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+signatures b8a5d9eccec7
+format 9656e488ebc9
+artifact v4 2956 161fec1ca124
+contract 3db16ff2d78b
+bindings 9d337d64e372 23ba27de47eb 3a2bd460123a
+=== check-d5419283
+parse c7fcc63ff3fd 6f9b1f67f1a4
+check: verified
+  even: fn(Int) -> Bool
+  main: fn() -> Bool
+  odd: fn(Int) -> Bool
+signatures 3fa2d6cce533
+format 348c43f6a72f
+artifact v4 3072 7cc89cb7cc56
+contract 3222f581e4e5
+bindings 7d9c967f70c8 7783291ff7cf 82367826bc3f
+> {"call":"even","args":[{"int":"3"}]}
+< {"bool":false} false
+> {"call":"even","args":[{"int":"0"}]}
+< {"bool":true} true
+> {"call":"even","args":[{"int":"1"}]}
+< {"bool":false} false
+> {"call":"main","args":[]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"3"}]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"0"}]}
+< {"bool":false} false
+> {"call":"odd","args":[{"int":"1"}]}
+< {"bool":true} true
+=== check-d8364d77
+parse 5c3c9213315c d75f785a563b
+check: verified
+  f: fn(Int) -> Result<Int, A>
+signatures db46e18106ae
+format 4fbcb85e34e2
+artifact v4 2892 28b70bebdd8e
+contract 870e27890197
+bindings 434a9f9b5738 3ab0cec2da6f 4c251a492103
+> {"call":"f","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"f","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"f","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+=== check-d963e945
+parse 5988887a2273 e891b433ff61
+check: rejected
+:4:18: error[type-mismatch]: Argument 1 of operation Put: expected Int, found String
+  f: fn() -> ()
+signatures 6d410dd9ca71
+format aca15d254a94
+=== check-de11bc71
+parse 95ff4ebcb908 5822eeda81d5
+check: verified
+  m: m() for Q
+signatures bb4b48a86890
+format ae60a6d58c6b
+artifact v4 3054 9d399245f546
+contract 1cc1bb1b48eb
+=== check-de6f539f
+parse aea4dcc8090a 0cabac6b60b1
+check: rejected
+:1:10: error[type-mismatch]: conditional predicate: expected Bool, found Int
+  f: fn() -> Int
+signatures 22166a346bfd
+format 95af5f2dc9ab
+=== check-e0c02fad
+parse 01a32fc19e60 b5c2bf576daa
+check: verified
+  forever: fn(Int) -> Int
+  main: fn() -> Int
+signatures 42cbe096ac9c
+format 5ec8feb67746
+artifact v4 2957 3dcf260d99e5
+contract 23247d175858
+bindings 51be96a77e8b f0aa9d060403 276f8d8ea3e3
+=== check-e28fe4f2
+check: rejected
+:3:21: error[syntax]: Expected : but found '}'
+=== check-e319c4d1
+parse e4bae23083fc 1eb89b8e2093
+check: rejected
+:1:26: error[type-mismatch]: let x: expected String, found Int
+  f: fn() -> String
+signatures 7c626ecdaef9
+format 55769358caf9
+=== check-e60d0943
+parse 510700aef004 5676d66e3acc
+check: verified
+  add: fn(Int, Int) -> Int
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  counter: fn() -> Int
+  even: fn(Int) -> Bool
+  id: fn('a) -> 'a
+  inc: fn() -> Int
+  odd: fn(Int) -> Bool
+  pair: fn() -> (Int, String)
+  piped: fn() -> Int
+signatures d800fa75b547
+format deb9ec6540dc
+artifact v4 3610 0a6a706530fc
+contract 741b739d3037
+bindings b4a484e08f85 16f4dda9cb8a 8561c6224157
+> {"call":"add","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"add","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"add","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+> {"call":"counter","args":[]}
+< {"int":"2"} 2
+> {"call":"even","args":[{"int":"3"}]}
+< {"bool":false} false
+> {"call":"even","args":[{"int":"0"}]}
+< {"bool":true} true
+> {"call":"even","args":[{"int":"1"}]}
+< {"bool":false} false
+> {"call":"inc","args":[]}
+< {"int":"3"} 3
+> {"call":"odd","args":[{"int":"3"}]}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"0"}]}
+< {"bool":false} false
+> {"call":"odd","args":[{"int":"1"}]}
+< {"bool":true} true
+> {"call":"pair","args":[]}
+< {"tuple":[{"int":"1"},{"string":"a"}]} (1, \"a\")
+> {"call":"piped","args":[]}
+< {"int":"3"} 3
+=== check-e87a1f2f
+parse be1b1f8548a7 3c89f184e45b
+check: verified
+  adjust: adjust() for Ask
+  main: fn() -> (Int, Int)
+  stop: stop() for Ask
+signatures b2b00dd11783
+format 4cc18f18d79f
+artifact v4 3157 3c3c72263326
+contract d2ec58113648
+bindings cd1806836a94 74a5fe9bd97e 34cc79d7c89d
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"7"},{"int":"21"}]} (7, 21)
+=== check-e87cf851
+parse e0374b1034a6 c47b8447360d
+check: incomplete
+:4:25: incomplete[unchecked]: A failure in the setup of x propagates to the function that installs it; that destination is not checked
+  f: fn() -> Int
+  x: x() for Ask
+signatures fca82aa58f56
+format f97b3dd0f233
+=== check-e8e8a1bf
+parse 0cc6d063815d 15fa042aa3f4
+check: verified
+  main: fn() -> Result<Int, A>
+  x: x() for Ask
+signatures 4be828e7e7e9
+format 4d20bde82458
+artifact v4 2969 cbfcbe0d29b5
+contract 13b0e929e3c9
+bindings ea05f44d1399 9ab474ea3e70 7812f7e66098
+> {"call":"main","args":[]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+=== check-e99aa1f0
+parse 7032fdef5a72 c97726ea46bf
+check: rejected
+:7:15: error[type-mismatch]: m: the Get clause must write the reply itself, not Some(…) or None; the answer is wrapped for it
+  m: m() for Q
+signatures 0d934c9b9fa3
+format 71a8cd4cdf91
+=== check-eb27e25f
+parse ce3b59311562 d39c9582fb0c
+check: rejected
+:9:5: error[machine]: The alternatives of a pattern must bind the same names: {} vs {s}
+  m: m() for T
+signatures adb05d6c9dd9
+format a954f18ddc58
+=== check-ed97f8b6
+parse c66e7c4edd33 6cdccb16be6d
+check: rejected
+:3:22: error[pattern]: k is bound twice in one pattern; use a different name
+  bad: bad() for Ask
+signatures c70b9b8b1415
+format 3c4842f3e9cc
+=== check-ee3fbed4
+parse 681e99396e52 9df3548cdfc7
+check: verified
+  g: fn(Result<Int, A>) -> Int
+  h: fn(Result<Int, A | B>) -> Int
+signatures 6c21bdd4df6e
+format 91d6fd4df8fe
+artifact v4 3060 ce3d5bd5c2e9
+contract a306548f0627
+bindings a005f203706d f772ae27ad71 80bf0926134a
+> {"call":"g","args":[{"ok":{"int":"3"}}]}
+< {"int":"3"} 3
+> {"call":"g","args":[{"err":{"error":{"name":"A","fields":[]}}}]}
+< {"int":"0"} 0
+> {"call":"g","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"h","args":[{"ok":{"int":"3"}}]}
+< {"int":"3"} 3
+> {"call":"h","args":[{"err":{"error":{"name":"B","fields":[]}}}]}
+< {"int":"1"} 1
+> {"call":"h","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+=== check-ef656337
+parse 2f625028c066 4325a956e1a2
+check: verified
+  m: m() for Q
+signatures 6b5169024898
+format 87032be5b6d4
+artifact v4 3148 7af2b86dc70d
+contract 8445667b7b05
+=== check-f10fd017
+parse d7ce7c329c20 ff2e5b843b3e
+check: rejected
+:3:35: error[undeclared-error]: This failure: Boom is not in the declared error set Never
+  f: fn() -> Result<Int, Boom>
+  g: fn() -> Result<Int, Never>
+signatures e037ffd4ae02
+format a20f0f03457c
+=== check-f2609c02
+parse 9be93d34501f 45619794d85d
+check: rejected
+:10:16: error[machine]: m: the Step clause must return the next state, not a pair; Step has no reply
+  m: m() for Q
+signatures eafef459d9e5
+format 7079a91a8992
+=== check-f3907ac8
+parse 190f19e83d36 7a6a288828cc
+check: rejected
+:1:26: error[pattern]: Pattern "a" cannot match: expected String, found Int
+  g: fn(Int) -> Int
+signatures 5c98977d03c6
+format c6979939ede7
+=== check-f44d885f
+parse 710b8ba0e247 b1856da70ef4
+check: verified
+  counter: counter() for C
+  f: fn() -> Int
+  g: fn() -> (Int, Bool)
+  h: fn() -> Bool
+  toggle: toggle() for Toggle
+signatures 1424f3735027
+format 96c76059e975
+artifact v4 3517 a0acb4ddb0e7
+contract f1363ee6d01d
+bindings 0e74426d51e2 fd8585578133 da5a505278c2
+> {"call":"f","args":[],"grant":["C"]}
+< {"suspended":{"args":[],"effect":"C","op":"Inc"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"C","op":"Read"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"f","args":[],"grant":["C"]}
+< {"suspended":{"args":[],"effect":"C","op":"Inc"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"g","args":[]}
+< {"tuple":[{"int":"1"},{"bool":true}]} (1, true)
+> {"call":"h","args":[],"grant":["Toggle"]}
+< {"suspended":{"args":[],"effect":"Toggle","op":"Flip"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Toggle","op":"Peek"}}
+> {"resume":{"bool":true}}
+< {"bool":true} true
+> {"call":"h","args":[],"grant":["Toggle"]}
+< {"suspended":{"args":[],"effect":"Toggle","op":"Flip"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== check-f5518df8
+parse 2f98bf2be263 ef83220c02db
+check: rejected
+:10:16: error[machine]: m: the Step clause must return the next state, not a pair; Step has no reply
+  m: m() for Q
+signatures bb4b48a86890
+format d5938cf6f5b6
+=== check-f80b99d9
+parse 62d6cef8106c 1dc07d55be7a
+check: rejected
+:4:14: error[unknown-operation]: Ask has no operation Nope
+  f: fn() -> Never
+signatures 22d2ee97eca4
+format 6c76c59773c1
+=== check-fbfba97a
+parse ae36629973c5 1710bba584f6
+check: verified
+  b: fn('a) -> 'a
+  c: fn('a) -> 'a
+  const: const() for Ask
+signatures 0b6b642701bd
+format 27f4e33191b6
+artifact v4 3076 66c667e5d6f9
+contract 323342e67b55
+bindings 225fa048a6aa 9a4cef66ee1e 6a7883696852
+=== check-fec151ae
+parse a686d686722a c7c3f723ae3b
+check: rejected
+:9:5: error[pattern]: Unknown constructor Gone in a pattern
+  m: m() for T
+signatures adb05d6c9dd9
+format 5405058508ab
+=== doc-8ea4a5a0
+parse a942fb556ee9 67fc4239e5a6
+check: verified
+  div: fn(Int, Int) -> Result<Int, Zero>
+signatures e40c43bc398a
+format 5cda103837cc
+artifact v4 2959 ee96ca0f1d19
+contract 38058a94ac45
+bindings e004f81e72a4 d672b47a1b0a b22992d3044c
+> {"call":"div","args":[{"int":"3"},{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Zero"}}} Err(Zero)
+> {"call":"div","args":[{"int":"0"},{"int":"1"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"div","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"int":"1"}} Ok(1)
+=== doc-b9413f70
+parse 7353cb0fa696 2f2121e9e79d
+check: rejected
+:1:13: error[unknown-name]: Unknown name x
+  main: fn() -> Never
+signatures 57cba95cfde2
+format d21e8a647d36
+=== lib-e79714b2
+check: rejected
+:3:3: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'b'
+=== ownership-0ecf666b
+parse a46239ec9196 0cac1a7e9479
+check: rejected
+:23:13: error[capture]: An argument kept by `register` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:27:18: error[capture]: An argument of `Add` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:38:8: error[capture]: An argument kept by this callee retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  counting_from: counting_from(Int) for Counter
+  direct_op: fn() -> ()
+  ignoring: ignoring() for Registry
+  local_handler: fn() -> Int
+  register: fn(fn() -> Int) -> ()
+  setter: fn() -> Int
+  via_register: fn() -> ()
+signatures 971de7fbe92a
+format 89fff45adff0
+=== ownership-0f127ac8
+parse fde17107cdec bce5485db2ff
+check: verified
+  compare_views: fn() -> (String?, String?)
+  completed: fn() -> String?
+  memory_storage: memory_storage(String) for Storage
+  read_default: fn() -> fn(String) -> String?
+signatures ea7bd26f0e24
+format same
+artifact v4 3676 aee8b20b93b0
+contract 713793e4940e
+bindings refused 539d7da440a2 refused
+> {"call":"compare_views","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"string":"store"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"string":"other"}],"tag":"Some"}}]} (Some(\"store\"), Some(\"other\"))
+> {"call":"completed","args":[]}
+< {"variant":{"family":"Option","fields":[{"string":"store"}],"tag":"Some"}} Some(\"store\")
+> {"call":"read_default","args":[]}
+< {"opaque":"<op constructor Storage.Read>"} <op constructor Storage.Read>
+=== ownership-1941b343
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
+=== ownership-4069dc97
+parse ae6c39b762e4 2112986ded56
+check: verified
+  call_plain: fn(fn() -> Int) -> Int
+  counting_from: counting_from(Int) for Counter
+  in_match: in_match() for Counter
+  keep: fn('a) -> 'a
+  loop_once: loop_once() for Counter
+  once: fn(fn() -> 'a) -> 'a
+  plain_ok: fn() -> Int
+  projected: fn() -> Int
+  retry: fn(fn() -> Int) -> Int
+  via_once: via_once() for Counter
+signatures d40609e4d889
+format aa81f2a72b23
+artifact v4 4189 bf4294f8615b
+contract b2586d5bbe86
+bindings ce69d8657d23 d889a49c6a67 48e3e8ce4236
+> {"call":"plain_ok","args":[]}
+< {"int":"1"} 1
+> {"call":"projected","args":[]}
+< {"int":"3"} 3
+=== ownership-927a03ce
+parse d5e4110976ee 3c7138b6d460
+check: rejected
+:2:13: error[capture]: The result of `Task.scope` retains a task handle (through the result of `Join`), which is valid only inside its `Task.scope` call (§9)
+  leak: fn() -> Int
+signatures d56476b2969d
+format 6c7a27790c80
+=== ownership-98d7055f
+parse b2bac093d246 f441003267bd
+check: rejected
+:2:13: error[capture]: The result of `Task.scope` retains the task scope `tasks` (through the result of `Join`), which is valid only inside its `Task.scope` call (§9)
+  leak: fn() -> Int
+signatures d56476b2969d
+format 0d11dd2b818b
+=== ownership-ad08472d
+check: rejected
+:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
+=== ownership-b45fd82a
+parse c6658faed930 938fb054ce42
+check: verified
+  data: fn() -> (Int, String)
+  inside: fn() -> Int
+signatures cca2337f7faf
+format acc58011bfdd
+artifact v4 3247 c8378790c61b
+contract 191b6a735b3e
+bindings ef39de2cf310 3813c1fd8a0d 4c297560c973
+> {"call":"data","args":[]}
+< {"tuple":[{"int":"1"},{"string":"x"}]} (1, \"x\")
+> {"call":"inside","args":[]}
+< {"int":"1"} 1
+=== ownership-b9519868
+parse a513ab856c61 c5a4677a1bb8
+check: rejected
+:11:23: error[capture]: The result of this `given` retains `store` (through the partial application of `Read`), but `store` is valid only inside its installation `given ... as store` (§6.3)
+:15:21: error[capture]: The result of this `given` retains `store` (through the operation `Write`), but `store` is valid only inside its installation `given ... as store` (§6.3)
+:19:27: error[capture]: The result of this `given` retains `store` (through the partial application of `Write`), but `store` is valid only inside its installation `given ... as store` (§6.3)
+  leak_argument_partial: fn(String) -> fn(String) -> ()
+  leak_bound: fn() -> fn(String, String) -> ()
+  leak_partial: fn() -> fn(String) -> String?
+  memory_storage: memory_storage(String) for Storage
+signatures dacdd857e1e8
+format same
+=== ownership-cbebd30a
+parse fc2d8a460ca1 10faee080803
+check: rejected
+:17:27: error[affine]: `retry` may use the one-shot continuation `resume` more than once (§7, §6.4.2)
+:21:25: error[capture]: The result of this `given` retains `c` (through the result of `keep`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:28:7: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:34:7: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  counting_from: counting_from(Int) for Counter
+  keep: fn('a) -> 'a
+  kept: fn() -> fn() -> Int
+  loop_break: fn() -> fn() -> Int
+  match_branch: fn(Bool) -> fn() -> Int
+  retry: fn(fn() -> Int) -> Int
+  via_retry: via_retry() for Counter
+signatures 9bbd4e481fb3
+format f148326e9c40
+=== ownership-d3ca94e2
+parse 6d0e1e192072 9621f35db76a
+check: rejected
+:16:19: error[affine]: This call uses the one-shot continuation `resume`, which may already have been resumed or moved on another path (§7)
+:23:22: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
+:30:18: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
+:38:35: error[affine]: This call uses the one-shot continuation `resume`, which may already have been resumed or moved on another path (§7)
+:53:35: error[affine]: `List.map` may use the one-shot continuation `resume` more than once (§7, §6.4.2)
+:59:21: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:63:37: error[capture]: The result of this `given` retains `c` (through field `reader`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:67:12: error[capture]: The result of this `given` retains `c` (through position 1), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:73:14: error[capture]: The result of this `given` retains `c` (through the result of `ident`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:79:9: error[capture]: The value stored in `keep` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:87:9: error[capture]: The returned value retains `c`, but `c` is valid only inside its installation `given ... as c` (§6.3)
+  after_branch: after_branch(Bool) for Counter
+  alias_twice: alias_twice() for Counter
+  closure_twice: closure_twice() for Counter
+  counting_from: counting_from(Int) for Counter
+  direct: fn() -> fn() -> Int
+  escapes: escapes() for Counter
+  ident: fn('a) -> 'a
+  looped: looped() for Counter
+  mapped: mapped() for Counter
+  outer_mut: fn() -> Int
+  record: fn() -> { n: Int, reader: fn() -> Int }
+  returned_early: fn() -> Counter
+  tuple: fn() -> (Int, Counter)
+  via_call: fn() -> Counter
+signatures ef4a9c0ec90f
+format b2f5d7ea4192
+=== ownership-ed7748bf
+parse 52fd328f0ca9 94758e5e368c
+check: verified
+  alias_once: alias_once() for Counter
+  branchy: branchy(Bool) for Counter
+  closure_once: closure_once() for Counter
+  counting_from: counting_from(Int) for Counter
+  discard: discard() for Counter
+  local_closure: fn() -> Int
+  project: fn() -> Int
+  snapshot: fn() -> fn() -> Int
+signatures 5fbb23f7474e
+format dc960296a0d2
+artifact v4 4059 81456660ccb1
+contract ff261093f4b8
+bindings refused 2fec0429d463 refused
+> {"call":"local_closure","args":[]}
+< {"int":"2"} 2
+> {"call":"project","args":[]}
+< {"int":"1"} 1
+> {"call":"snapshot","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== ranges-1fd521a1
+parse e1628ab779d3 d994f8897100
+check: verified
+  evens: fn(Int) -> Int
+  main: fn() -> (Int, Int, Bool, List<Range>)
+  same: fn(Range) -> Bool
+  span: fn(Int, Int) -> Range
+  sum: fn(Range) -> Int
+signatures 629655e0255c
+format 8af1bb937948
+artifact v4 3537 a55ed5996fe6
+contract 4d5cabaf1801
+bindings 3e7cc748d62d 099f27df9bdd b5bbfe7c4a62
+> {"call":"evens","args":[{"int":"3"}]}
+< {"int":"2"} 2
+> {"call":"evens","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"evens","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"10"},{"int":"5"},{"bool":true},{"list":[{"range":{"first":"0","last":"1"}},{"range":{"first":"2","last":"3"}}]}]} (10, 5, true, [0..1, 2..3])
+> {"call":"same","args":[{"range":{"first":"1","last":"3"}}]}
+< {"bool":true} true
+> {"call":"same","args":[{"range":{"first":"1","last":"2"}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"range":{"first":"1","last":"1"}}]}
+< {"bool":false} false
+> {"call":"span","args":[{"int":"3"},{"int":"0"}]}
+< {"range":{"first":"3","last":"0"}} 3..0
+> {"call":"span","args":[{"int":"0"},{"int":"1"}]}
+< {"range":{"first":"0","last":"1"}} 0..1
+> {"call":"span","args":[{"int":"1"},{"int":"12"}]}
+< {"range":{"first":"1","last":"12"}} 1..12
+> {"call":"sum","args":[{"range":{"first":"1","last":"3"}}]}
+< {"int":"6"} 6
+> {"call":"sum","args":[{"range":{"first":"1","last":"2"}}]}
+< {"int":"3"} 3
+> {"call":"sum","args":[{"range":{"first":"1","last":"1"}}]}
+< {"int":"1"} 1
+=== ranges-29c952ac
+parse c0c35b73eecb 0cec33e8dcc9
+check: rejected
+:6:5: error[unreachable]: impl picker: this clause is unreachable; earlier clauses match first
+  main: fn() -> Int
+  picker: picker() for Pick
+signatures 8ee2bc997431
+format 0f213b252074
+=== ranges-33058172
+parse b9b0f6353a87 93f961185aa6
+check: rejected
+:1:10: error[type-mismatch]: .. bound: expected Int, found Float
+:1:15: error[type-mismatch]: .. bound: expected Int, found String
+  f: fn() -> Range
+signatures ce1e86647c14
+format 0ec46bd3a343
+=== ranges-53ef7fa2
+check: rejected
+:1:43: error[syntax]: Unexpected character ';'
+=== ranges-609482ad
+parse d8c9a8a6b6d5 c5234364acb0
+check: rejected
+:1:28: error[type-mismatch]: for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values
+  f: fn(String) -> ()
+signatures a2aa8bc8ca1a
+format c07c90d8cca5
+=== ranges-70a5afc3
+parse dc8c1d543227 eb2f95058460
+check: rejected
+:1:19: error[type-mismatch]: for expects a source with an Iterate implementation, found Int: no implementation of Iterate<Int, _, _> is in scope (spec §2.2)
+  f: fn() -> ()
+signatures c4f84a642dbc
+format ecf444d3b685
+=== ranges-741165f9
+parse 03925a8f6bae 967a78b9f5c9
+check: rejected
+:5:1: error[unreachable]: This match arm (3..12, true) is unreachable; earlier arms match first
+  f: fn((Int, Bool)) -> Int
+signatures 5850c9127cab
+format 92f3bc7ddbfe
+=== ranges-7800b444
+parse fed08152559c 98686031ff85
+check: verified
+:4:1: warning[non-exhaustive]: impl picker does not handle Pick.Choose(_); literal patterns leave values to fail at dispatch
+  main: fn() -> Int
+  picker: picker() for Pick
+signatures 8ee2bc997431
+format f91262af18c2
+artifact v4 3042 9d723b64372e
+contract abf5642ddf02
+bindings 01cea90d7e8c 5acd1c2bc86d 695023a8cea8
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== ranges-7a7c9fb9
+parse 983111e2433e 4ec565d1dda2
+check: rejected
+:3:2: error[pattern]: The range pattern 9..1 matches nothing: its start is above its end
+  f: fn(Int) -> Int
+signatures a2f99946796a
+format e9c4bd3ce981
+=== ranges-7ea36c27
+parse be1994e93f2a d49d8d721177
+check: rejected
+:4:1: error[unreachable]: This match arm 1..3 is unreachable; earlier arms match first
+  f: fn(Int) -> Int
+signatures a2f99946796a
+format 57b439885caf
+=== ranges-82d1fc82
+parse 62c2bca33f28 c62243f05919
+check: rejected
+:1:12: error[type-mismatch]: .. bound: expected Int, found Range
+  f: fn() -> Range
+signatures ce1e86647c14
+format cde8f9cb6015
+=== ranges-8f509bd9
+parse 1f863783d4e8 2cea20ca6032
+check: verified
+  f: fn(Int) -> Int
+signatures a2f99946796a
+format da58d28442e0
+artifact v4 2915 a77d79f6c658
+contract 8f7f1546b6ef
+bindings 4281294a17cb ece754f23d4a 047001e27ca3
+> {"call":"f","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"f","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"f","args":[{"int":"1"}]}
+< {"int":"1"} 1
+=== ranges-9551f9a5
+parse 6c77c371c9e5 dcda87082225
+check: rejected
+:4:1: error[unreachable]: This match arm 5 is unreachable; earlier arms match first
+  f: fn(Int) -> Int
+signatures a2f99946796a
+format 874f738a7146
+=== ranges-9d2a51e8
+parse 9717a03bf8ac 55eef1667676
+check: verified
+  describe: fn(Int) -> String
+  pair: fn((Int, Bool)) -> Int
+signatures 67c48ec5631f
+format a13e7eb04be0
+artifact v4 3252 747394a55c09
+contract bf4430d0d73b
+bindings c4f5dca638ad 74cd29bb414a 7f030f8ad8d8
+> {"call":"describe","args":[{"int":"3"}]}
+< {"string":"digit"} \"digit\"
+> {"call":"describe","args":[{"int":"0"}]}
+< {"string":"zero"} \"zero\"
+> {"call":"describe","args":[{"int":"1"}]}
+< {"string":"digit"} \"digit\"
+> {"call":"pair","args":[{"tuple":[{"int":"3"},{"bool":false}]}]}
+< {"int":"2"} 2
+> {"call":"pair","args":[{"tuple":[{"int":"0"},{"bool":true}]}]}
+< {"int":"0"} 0
+> {"call":"pair","args":[{"tuple":[{"int":"1"},{"bool":false}]}]}
+< {"int":"3"} 3
+=== ranges-9f2d1eaa
+parse b96cda2dc0db e51e05838c50
+check: rejected
+:5:1: error[unreachable]: This match arm 3..7 is unreachable; earlier arms match first
+  f: fn(Int) -> Int
+signatures a2f99946796a
+format 22fbfccc4dc8
+=== ranges-9fbf0b49
+parse ef34bb4ac384 4d1318c75176
+check: rejected
+:6:1: error[unreachable]: This match arm -3..3 is unreachable; earlier arms match first
+  f: fn(Int) -> Int
+signatures a2f99946796a
+format eb7f6776800f
+=== ranges-a2a03643
+parse 38c8766db17b 727e2b5d3e77
+check: rejected
+:1:12: error[type-mismatch]: < operand: expected Int, found Range
+  f: fn() -> Bool
+signatures bc84c9a3ccc4
+format ce3c2be47551
+=== ranges-b0c7a18f
+parse 58909d5f691e 329d979ccea4
+check: rejected
+:4:1: error[unreachable]: This match arm 3..4 is unreachable; earlier arms match first
+  f: fn(Int) -> Int
+signatures a2f99946796a
+format 89fc0a7ee4ed
+=== ranges-bb93f392
+check: rejected
+:3:1: error[syntax]: Expected ident but found '{'
+=== ranges-db28e9db
+parse e93417350206 486aa1e1b9c2
+check: rejected
+:3:2: error[pattern]: Pattern 1..3 cannot match: expected Int, found String
+  f: fn(String) -> Int
+signatures ec93d1598b50
+format be0dec19c836
+=== ranges-ea21154c
+parse 7809b68f6032 fc01f519ce19
+check: rejected
+:2:13: error[type-mismatch]: Argument 1 of f: expected List<Int>, found Range
+  f: fn(List<Int>) -> List<Int>
+  g: fn() -> List<Int>
+signatures b16d2b3c5876
+format 4986eadb3974
+=== ranges-ea7fb66d
+parse 1808755a74f2 eeac4361394b
+check: rejected
+:2:2: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
+  f: fn(Int) -> Int
+signatures a2f99946796a
+format 8381becd0d49
+=== requirements-14d155d2
+parse 490398f889b8 79f581c46531
+check: rejected
+:1:34: error[capture]: The result of this function retains a local mutable binding `count` (through an item of the mapped list, then a closure capturing `count`), which cannot escape its ... 254 characters bd9ebeb7904c
+  makers: fn() -> List<fn() -> Int>
+signatures 7649b55249d9
+format 72df6d414d78
+=== requirements-2150eccf
+check: rejected
+:1:3: error[syntax]: Unexpected character ';'
+=== requirements-262782af
+parse 893aab8cb4cc 31bbfdcb10e3
+check: rejected
+:17:1: error[requirements]: bad requires Log outside its declared requirements
+  bad: fn() -> Int
+  counting: counting(Int) for Counter
+  quiet: quiet() for Log
+signatures 27514ef14581
+format f764d3e94a2b
+=== requirements-3302973f
+parse a3e441875cc4 da0cf4d5327b
+check: verified
+  a: fn(Int) -> Int
+  b: fn(Int) -> Int
+  c: fn() -> Int
+  counting: counting(Int) for Counter
+  draw: fn() -> Int
+  later: fn() -> fn() -> Int
+  main: fn() -> (Int, Int, Int)
+  main2: fn() -> Int
+  quiet: quiet() for Log
+signatures 673e6d5682ce
+format feda5bb1b702
+artifact v4 3976 4c36d35a34b9
+contract fa32f40fe5a8
+bindings refused cd47de500810 refused
+> {"call":"a","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"a","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"a","args":[{"int":"0"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"a","args":[{"int":"1"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"b","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"b","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"b","args":[{"int":"0"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"b","args":[{"int":"1"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"c","args":[],"grant":["Log","Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"c","args":[],"grant":["Log","Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"draw","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"draw","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"later","args":[]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"10"},{"int":"20"},{"int":"1"}]} (10, 20, 1)
+> {"call":"main2","args":[]}
+< {"int":"4"} 4
+=== requirements-3b98f9b7
+parse 358566b0e501 e6b2b59931e3
+check: rejected
+:2:1: error[unknown-type]: Effect takes one or two type arguments
+  wrong_arity: fn(?unchecked) -> Never
+signatures 9731b1b79837
+format a8029ae2aade
+=== requirements-439b5992
+parse 0cf14d56c359 8310f9c326ee
+check: verified
+  counting: counting(Int) for Counter
+  even: fn(Int) -> Bool
+  loop_: fn(Int) -> Int
+  odd: fn(Int) -> Bool
+  quiet: quiet() for Log
+signatures 2b90b296eeba
+format 803ec66b269e
+artifact v4 3674 d54e9ffe03b3
+contract b3f835600e77
+bindings 1231b6dec8e6 af1b094d3d01 1eed67ebb224
+> {"call":"even","args":[{"int":"3"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"odd"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"bool":false} false
+> {"call":"even","args":[{"int":"3"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"odd"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"even","args":[{"int":"0"}],"grant":["Log"]}
+< {"bool":true} true
+> {"call":"even","args":[{"int":"1"}],"grant":["Log"]}
+< {"bool":false} false
+> {"call":"loop_","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"loop_","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"loop_","args":[{"int":"0"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"loop_","args":[{"int":"1"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"odd","args":[{"int":"3"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"odd"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"odd"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"bool":true} true
+> {"call":"odd","args":[{"int":"3"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"odd"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"odd","args":[{"int":"0"}],"grant":["Log"]}
+< {"bool":false} false
+> {"call":"odd","args":[{"int":"1"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"odd"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"bool":true} true
+=== requirements-439bb82d
+parse 877027f06997 852d9cb9bca1
+check: rejected
+:1:23: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  leak: fn() -> fn() -> Int
+signatures 8d83996933dc
+format f4296554d20a
+=== requirements-4852e453
+parse b4d7b9d459e8 4a0d60c69b63
+check: rejected
+:8:18: error[capture]: The result of this function retains a local mutable binding `n` (through the result of `view`, then the payload of `View`, then a closure capturing `n`), which cann... 268 characters ea7eb979823c
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn('a) -> View<'a, 'a>
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures c19916010ed9
+format cfe54fa6ff4c
+=== requirements-5bff32b8
+parse 4204da704b6c 3042f40cca5e
+check: verified
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn() -> List<Int>
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures ed4c37340558
+format a424fbad1e83
+artifact v4 3563 22dd126f5a3e
+contract 9bd51f018d05
+bindings refused 85a717c518a4 refused
+> {"call":"main","args":[]}
+< {"list":[{"int":"1"}]} [1]
+=== requirements-5d36ee39
+parse 92ff1c27db5f 9fb78349cb2c
+check: verified
+  callback_finishes_locally: fn() -> Int
+  local: fn() -> Int
+  snapshot: fn() -> fn() -> Int
+signatures b36ee0f330ed
+format 0ed2caa37598
+artifact v4 3178 1361c7135cbf
+contract a7276b07b301
+bindings refused 81d85fd7f413 refused
+> {"call":"callback_finishes_locally","args":[]}
+< {"int":"2"} 2
+> {"call":"local","args":[]}
+< {"int":"1"} 1
+> {"call":"snapshot","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== requirements-5f178da7
+parse 44c5a02c096d 00ba748c878b
+check: verified
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn() -> (List<Int>, Int)
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures 817ff1c0413d
+format 3c0b39b1c4dc
+artifact v4 3540 16c5c0ce3efc
+contract aab51945f34e
+bindings refused e8bf0a7807c0 refused
+> {"call":"main","args":[]}
+< {"tuple":[{"list":[{"int":"1"}]},{"int":"1"}]} ([1], 1)
+=== requirements-61138b29
+parse 56f2d94459ba be7443baeb20
+check: verified
+  chatty: chatty() for Counter
+  counted: fn() -> Int
+  counting: counting(Int) for Counter
+  logged: fn() -> Int
+  nested: fn() -> Int
+  quiet: quiet() for Log
+signatures a8b9e677a25d
+format 867ec8cad8fa
+artifact v4 3591 a7152dfab7ea
+contract 0b9ea83813d7
+bindings 6d8999f62965 7baff637b8fb 1f62631bd49f
+> {"call":"counted","args":[]}
+< {"int":"1"} 1
+> {"call":"logged","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"next"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"logged","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"next"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"nested","args":[]}
+< {"int":"1"} 1
+=== requirements-6142bec4
+parse d4ead4af7a1d e465f6d349cc
+check: verified
+  counting: counting(Int) for Counter
+  keep: fn() -> fn() -> Int
+  make: fn() -> fn() -> Int
+  quiet: quiet() for Log
+  run: fn() -> Int
+signatures 842fb1982958
+format eeed3b85a571
+artifact v4 3332 b9aa83069612
+contract 188fd74ecccf
+bindings refused c7999723ff39 refused
+> {"call":"keep","args":[]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"make","args":[]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"run","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"run","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== requirements-61f3321b
+parse 46b51ba0062f 9a1ec698b5aa
+check: verified
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn() -> List<Int>
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures ed4c37340558
+format d3f8aa77d749
+artifact v4 3571 f8372f41fe69
+contract 58d9bd944e1f
+bindings refused 0ff1d5fd3545 refused
+> {"call":"main","args":[]}
+< {"list":[{"int":"1"}]} [1]
+=== requirements-637af2bc
+parse 191122b97ad9 adb7eac9deab
+check: rejected
+:20:1: error[requirements]: machine door requires Log outside its declared requirements
+  counting: counting(Int) for Counter
+  door: door() for Door
+  quiet: quiet() for Log
+signatures fe5bf2e4726b
+format 43f95bc62a6b
+=== requirements-7e29c0c9
+parse 9856896c1df8 1e63e1919300
+check: rejected
+:1:13: error[capture]: The result of this function retains a local mutable binding `n` (through field `read`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  nested: fn() -> { read: fn() -> Int }
+signatures 1cd92ff80a2f
+format d6e891b557cf
+=== requirements-83f68270
+parse ca756e5de361 abe7f19c937f
+check: rejected
+:1:19: error[requirements]: requires names Heap, which is not an effect
+  bad: fn() -> ()
+signatures e380d40b1c12
+format b84b35d9f468
+=== requirements-8de1425c
+parse 44a3a5c0a31c 10732e79ee76
+check: verified
+  local_sum: fn() -> Int
+signatures c08e1f65247b
+format 63ac78f2d116
+artifact v4 3074 3e96bf5d90d7
+contract 098e75691ad5
+bindings 727a5ae8414e 065762685274 830afc55f493
+> {"call":"local_sum","args":[]}
+< {"int":"3"} 3
+=== requirements-9242a994
+parse b7b813b2251e a056a5a2b1b2
+check: rejected
+:1:13: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  reader: fn() -> fn() -> Int
+signatures 737abca02c49
+format bd93b5790e9d
+=== requirements-93df8e24
+parse 80ec22b693dd 9a7d6a2b402c
+check: verified
+  direct: fn(String) -> String?
+  inferred: fn() -> Effect<Database, String?>
+  perform: fn(Effect<Database, String?>) -> String?
+  request: fn(String) -> Effect<Database, String?>
+signatures 27494eb4254e
+format 549aa0bc078c
+artifact v4 3520 65c2bdde92a9
+contract cd016d196b4b
+bindings refused 511de80dc454 refused
+> {"call":"direct","args":[{"string":"ab"}],"grant":["Database"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Database","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"direct","args":[{"string":"ab"}],"grant":["Database"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Database","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"direct","args":[{"string":""}],"grant":["Database"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Database","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"variant":{"family":"Option","fields":[{"string":"a é\n"}],"tag":"Some"}} Some(\"a é\\n\")
+> {"call":"direct","args":[{"string":"a é\n"}],"grant":["Database"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Database","op":"Get"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"variant":{"family":"Option","fields":[{"string":"ab"}],"tag":"Some"}} Some(\"ab\")
+> {"call":"inferred","args":[]}
+< {"opaque":"<request Database.Get(\"test\")>"} <request Database.Get(\"test\")>
+> {"call":"request","args":[{"string":"ab"}]}
+< {"opaque":"<request Database.Get(\"ab\")>"} <request Database.Get(\"ab\")>
+> {"call":"request","args":[{"string":""}]}
+< {"opaque":"<request Database.Get(\"\")>"} <request Database.Get(\"\")>
+> {"call":"request","args":[{"string":"a é\n"}]}
+< {"opaque":"<request Database.Get(\"a é\\n\")>"} <request Database.Get(\"a é\\n\")>
+=== requirements-9767591c
+parse f778655b088b 6bbdcca821ba
+check: verified
+  caller: fn() -> Int
+  counting: counting(Int) for Counter
+  quiet: quiet() for Log
+  wide: fn() -> Int
+signatures 072930fb6b07
+format 6594b130db14
+artifact v4 3309 e81df3250c99
+contract cf3546783ab0
+bindings 38f87eb05c4d 1f4f61cfc1ff c7eeb8ef096e
+> {"call":"caller","args":[],"grant":["Counter","Log"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"caller","args":[],"grant":["Counter","Log"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"wide","args":[],"grant":["Counter","Log"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"wide","args":[],"grant":["Counter","Log"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== requirements-9897fb3d
+parse feb9493fb032 3c101b0c2b01
+check: rejected
+:8:11: error[capture]: The result of this function retains a local mutable binding `n` (through the result of `same`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn() -> fn() -> Int
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures a8afbe34eece
+format 06b4d5748e00
+=== requirements-999b31c5
+parse 4313abaaff41 37ecf236ac85
+check: verified
+  counting: counting(Int) for Counter
+  installs: fn() -> Int
+  noisy: noisy() for Counter
+  quiet: quiet() for Log
+signatures c4f586230772
+format a93021f3dd22
+artifact v4 3342 be484861a8b2
+contract 4af5b05c4bd2
+bindings 50dee89a362f ff537ad079e5 313c00d187d0
+> {"call":"installs","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"installed"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"installs","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"installed"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== requirements-a66db45c
+parse d340919412e6 bdab67b8bdd1
+check: rejected
+:2:26: error[unknown-name]: Effect has no function invoke; it has Effect.perform(request)
+  old_method: fn() -> Never
+signatures eb3950c96e05
+format 5e9a58de3983
+=== requirements-a9e9440c
+parse 05f08a9818b7 54ca74c54ea6
+check: verified
+  counting: counting(Int) for Counter
+  installs: fn() -> Int
+  quiet: quiet() for Log
+  via: fn(Counter) -> Int
+signatures c1279125c611
+format a5834d321be3
+artifact v4 3276 1e0e21331daa
+contract ff93f3d51088
+bindings e30a68a235da 1b5527993e8d d7991558f3d6
+> {"call":"installs","args":[]}
+< {"failed":{"code":"host","kind":"host","message":"Unhandled operation Counter.Next: the host does not provide Counter","span":null}}
+=== requirements-b4176d7c
+parse 2cdc2cb21085 25d5f7d420e8
+check: rejected
+:8:11: error[capture]: The result of this function retains a local mutable binding `n` (through the result of `force`, then an item, then the result of this callee, then the payload of `V... 370 characters 4a9bde53ab7c
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn() -> List<fn() -> Int>
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures 52164bc0d7ad
+format bc0613825093
+=== requirements-b6a7cabd
+parse ac269e9f5c6c 8725acd17053
+check: rejected
+:2:22: error[unknown-name]: Unknown name Op
+  old_namespace: fn() -> Never
+signatures 0db17f6e108b
+format 5f5220d9a0b5
+=== requirements-b8f1ac79
+parse 728509d8d38b 61c58d12d48c
+check: rejected
+:17:1: error[requirements]: bad requires Counter outside its declared requirements
+  bad: fn() -> Int
+  counting: counting(Int) for Counter
+  quiet: quiet() for Log
+signatures a55cb0bd0e04
+format adeeb87d9bf2
+=== requirements-c2fb82d5
+parse 2e92f90410bf 2f8eb07c986e
+check: rejected
+:8:11: error[capture]: The result of this function retains a local mutable binding `n` (through the result of `view`, then the payload of `View`, then a closure capturing `n`), which cann... 268 characters 60f0977a6595
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn() -> View<Int, Int>
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures 104695d4a40f
+format 36a68b9c1e3d
+=== requirements-c715696c
+parse 19723e5a8dba 9db204a7beef
+check: rejected
+:8:11: error[capture]: The result of this function retains a local mutable binding `n` (through position 1, then field `f`, then the result of `same`, then a closure capturing `n`), which... 273 characters a53d71d34e8f
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn() -> (Int, { f: fn() -> Int })
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures 0213ecabf7bb
+format 3ff784d6ea34
+=== requirements-cd1b9f6c
+parse 85c46f72fdab b2c02343ed4e
+check: rejected
+:2:1: error[unknown-type]: Unknown type Op
+  old_type: fn(?unchecked) -> Never
+signatures 8ff607f02c4a
+format beae511fc009
+=== requirements-d550d64b
+parse c9e7f688297f 419361d9f0a7
+check: verified
+  add: fn(Int, Int) -> Int
+  counting: counting(Int) for Counter
+  full: fn() -> Int
+  partial: fn() -> fn(Int) -> Int
+  quiet: quiet() for Log
+signatures f3698df4ade8
+format 178c8f6ed7dc
+artifact v4 3431 aa8637029836
+contract 140634bb85af
+bindings refused 3b569a948d68 refused
+> {"call":"add","args":[{"int":"3"},{"int":"0"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"add"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"int":"3"} 3
+> {"call":"add","args":[{"int":"3"},{"int":"0"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"add"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"add","args":[{"int":"0"},{"int":"1"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"add"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"add","args":[{"int":"1"},{"int":"12"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"add"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"int":"13"} 13
+> {"call":"full","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"add"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"int":"3"} 3
+> {"call":"full","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"add"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"partial","args":[]}
+< {"opaque":"<partial>"} <partial>
+=== requirements-de20783b
+parse dcf0cbba86b2 878d87d1d0c9
+check: rejected
+:17:18: error[requirements]: closure requires Counter outside its declared requirements
+  counting: counting(Int) for Counter
+  f: fn() -> Int
+  quiet: quiet() for Log
+signatures 7b7069e55deb
+format 42ccbd85d42c
+=== requirements-e1be8cc1
+check: rejected
+:1:18: error[syntax]: Unexpected character ';'
+=== requirements-e4179036
+parse c3deda9d729d 2606da5dfda4
+check: rejected
+:2:26: error[unknown-type]: Expected an effect with all its type arguments
+  wrong_order: fn(Effect<?unchecked, E>) -> Effect<?unchecked, E>
+signatures 3a76a2e1ca40
+format d27bed1709f4
+=== requirements-edfe41a7
+parse 072383a4046d 2f78df8a084c
+check: rejected
+:3:2: error[capture]: The value stored in `keep` retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  stash: fn() -> Int
+signatures 350fea3ab0a0
+format 77182e4396fc
+=== requirements-efc82c85
+parse fa736ff177f7 2e766c19d722
+check: verified
+  ping: fn() -> Int
+signatures 1e50c05a4bf4
+format 6b645739ccea
+artifact v4 2899 218cbdc85573
+contract ca359a2378ac
+bindings d1b4de0312a2 cb41521ffbd3 645834eafea2
+> {"call":"ping","args":[],"grant":["Heap"]}
+< {"suspended":{"args":[],"effect":"Heap","op":"Ping"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"ping","args":[],"grant":["Heap"]}
+< {"suspended":{"args":[],"effect":"Heap","op":"Ping"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== requirements-f0f1ec35
+check: rejected
+:1:5: error[syntax]: Unexpected character ';'
+=== requirements-f28c3beb
+parse 0eee3c2eb088 c3a7a70b14a3
+check: rejected
+:1:32: error[unknown-type]: Expected an effect with all its type arguments
+  invalid_interface: fn(Effect<?unchecked>) -> Effect<?unchecked>
+signatures 00785ddb50ed
+format bc6c8729ec77
+=== requirements-f559ead8
+check: rejected
+:1:3: error[syntax]: Unexpected character ';'
+=== requirements-f613c1f2
+check: rejected
+:1:2: error[syntax]: Unexpected character ';'
+=== requirements-f7b1f04b
+parse 0fdc6d436935 8031c5c3f2fc
+check: rejected
+:3:16: error[requirements]: This closure captures `count`, a `mut` declared outside it, so it cannot satisfy the declared requirements of Argument 1 of use_pure (§5.2)
+  reader: fn() -> Int
+  use_pure: fn(fn() -> Int) -> Int
+signatures 13ce50204bd2
+format c5314bdc574c
+=== requirements-f8b229a8
+parse da58df079d74 dbc15f5f4884
+check: verified
+  apply: fn(fn() -> 'a) -> 'a
+  counting: counting(Int) for Counter
+  logs: fn() -> ()
+  pure: fn() -> Int
+  quiet: quiet() for Log
+  twice: fn(fn() -> 'a) -> 'a
+  uses: fn() -> Int
+signatures 06b080a58eec
+format e89b1053f645
+artifact v4 3535 1a8b15765cd8
+contract 6a46c8e418cc
+bindings 7e01e5988cc4 e95ab5cbd682 38dca5b2b66f
+> {"call":"logs","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"x"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"x"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"logs","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"x"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"pure","args":[]}
+< {"int":"1"} 1
+> {"call":"uses","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"uses","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== requirements-f965b54f
+parse dc9b9bd4d262 9658b8e4d55a
+check: rejected
+:1:14: error[capture]: The result of this function retains a local mutable binding `count` (through a closure capturing `count`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  counter: fn() -> fn() -> Int
+signatures c2084e67b9b0
+format f033a3de92d8
+=== requirements-fc05950c
+parse 6e7e072a719d f95a27243433
+check: verified
+  both: fn() -> Int
+  counting: counting(Int) for Counter
+  next: fn() -> Int
+  pure: fn(Int) -> Int
+  quiet: quiet() for Log
+  say: fn(String) -> ()
+signatures 8a49fc93a48c
+format 8ca645d3ce2e
+artifact v4 3448 3b758f21187a
+contract 653cd78b8823
+bindings 2ca06c113de4 ff28727fc284 f3fb1cb018bb
+> {"call":"both","args":[],"grant":["Counter","Log"]}
+< {"suspended":{"args":[{"string":"x"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"both","args":[],"grant":["Counter","Log"]}
+< {"suspended":{"args":[{"string":"x"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"pure","args":[{"int":"3"}]}
+< {"int":"4"} 4
+> {"call":"pure","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"pure","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"say","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"say","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"say","args":[{"string":""}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"say","args":[{"string":"a é\n"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Say"}}
+> {"resume":"unit"}
+< "unit" ()
+=== requirements-ff2f1914
+parse 041d316f3f60 8d28cd484af5
+check: rejected
+:8:11: error[capture]: The result of this function retains a local mutable binding `n` (through the payload of `Err`, then the payload of `Held`, then the result of `same`, then a closure... 295 characters 6c5731c435ea
+  force: fn(View<'a, 'b>) -> List<'b>
+  main: fn() -> Result<'a, Held>
+  same: fn('a) -> 'a
+  view: fn('a, fn('a) -> 'b) -> View<'a, 'b>
+signatures c41882ddc497
+format ce1d27ec4548
+=== soundness-027b37ae
+parse 95f90f13c367 3b2c08518fe8
+check: incomplete
+:3:35: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+  main: fn() -> Bool
+  same: fn(Box<'a>) -> Bool
+signatures 3e14dee74378
+format df2d5f0c4048
+=== soundness-04464153
+parse 88698ccf6b00 5487c7f3a9ec
+check: verified
+  ga: fn(Int) -> Result<Int, A>
+  gb: fn(Int) -> Result<Int, B>
+  h: fn(Result<Int, A | B>) -> Int
+  main: fn() -> Int
+signatures dcfb85057972
+format 3d711c00342c
+artifact v4 3274 29a0f33abd46
+contract 41658c406538
+bindings 0b6a1e68d8cc 9b9d17234d86 32cc1caa031d
+> {"call":"ga","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"ga","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"ga","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"gb","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"gb","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"gb","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"h","args":[{"ok":{"int":"3"}}]}
+< {"int":"3"} 3
+> {"call":"h","args":[{"err":{"error":{"name":"B","fields":[]}}}]}
+< {"int":"2"} 2
+> {"call":"h","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"int":"3"} 3
+=== soundness-09ac698d
+parse 21ebf3020479 740a067f1e65
+check: rejected
+:14:25: error[undeclared-error]: Argument 1 of h: B is not in the declared error set A (expected Result<Int, A>, found Result<Int, B>)
+  h: fn(Result<Int, A>, Int) -> Int
+  main: fn() -> Int
+signatures 1db8287c0984
+format aef39e01a576
+=== soundness-0cdba1c5
+parse 0e1548fde3a1 6980a9364bf7
+check: rejected
+:5:22: error[type-mismatch]: + operand: expected Int, found T
+  answer: fn(Effect<Src<'a>, Int>, 'a) -> Int
+  main: fn() -> Int
+signatures 98cb8bb76dce
+format 374699a5aad5
+=== soundness-15120674
+parse d4cb8c4904ad 2a3b04978bbf
+check: verified
+  g: fn(Int) -> Result<Int, A | B>
+  h: fn(Result<'a, A>) -> Int
+  main: fn() -> Int
+signatures 1b80ac1d0ab8
+format dc443d24d845
+artifact v4 3081 f66a497c32a3
+contract 725c4cf1020a
+bindings 11c4384020b6 0b6c3bb9d089 6052ec463878
+> {"call":"g","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"g","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"g","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"h","args":[{"err":{"error":{"name":"A","fields":[]}}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"int":"2"} 2
+=== soundness-17e9b6b1
+parse 5f6b668199b8 ff3fed17dacb
+check: rejected
+:5:13: error[not-comparable]: fn() -> Int values cannot be compared with ==
+  main: fn() -> Bool
+signatures 2c60b0fb11b5
+format f84016b6a56a
+=== soundness-1d3c43ec
+parse a003d0697cf2 b33997d08938
+check: verified
+  main: fn() -> Bool
+signatures 5ff76a72e1cb
+format bf6f789dfc9d
+artifact v4 3006 6446981fbf40
+contract d28c5e08118b
+bindings d5410a050a67 e45ea0a3d5aa 037cc7ec76ba
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-39a48883
+parse 7e04abefbf64 7875b539a66e
+check: verified
+  f: fn(Result<Int, Never>, Result<Int, Never>) -> Bool
+  main: fn() -> Bool
+signatures e1e47f544aa8
+format e638a95b8118
+artifact v4 3186 d0091ca5bce9
+contract 5365c55779e3
+bindings 04dc3b69c801 5c6061146774 34b63649ac64
+> {"call":"f","args":[{"ok":{"int":"3"}},{"ok":{"int":"0"}}]}
+< {"bool":true} true
+> {"call":"f","args":[{"ok":{"int":"0"}},{"ok":{"int":"1"}}]}
+< {"bool":true} true
+> {"call":"f","args":[{"ok":{"int":"1"}},{"ok":{"int":"12"}}]}
+< {"bool":true} true
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-3d056d28
+parse 4c0b55163d56 762d6cedd9b2
+check: rejected
+:8:33: error[not-comparable]: Argument 2 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F>, found Result<Int, F>)
+  f: fn(Result<Int, Never>, Result<Int, Never>) -> Bool
+  main: fn() -> Bool
+signatures 4306a3d97690
+format a353de010f41
+=== soundness-4aa3d6f3
+parse 27f8265164cf af99f61d7772
+check: verified
+  h: fn(Result<Int, A>, Int) -> Int
+  main: fn() -> Int
+signatures 1db8287c0984
+format 9395f2dcd7f9
+artifact v4 3167 18c2a4b8515c
+contract 9026d911c983
+bindings 117edbdc6eb6 6e7b28d99af9 99d1538037df
+> {"call":"h","args":[{"ok":{"int":"3"}},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"h","args":[{"err":{"error":{"name":"A","fields":[]}}},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"h","args":[{"ok":{"int":"1"}},{"int":"12"}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"int":"2"} 2
+=== soundness-50145ca8
+parse 406ce08cb355 6bd03039ffde
+check: rejected
+:8:26: error[not-comparable]: Argument 1 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F>, found Result<Int, F>)
+  f: fn(Result<Int, Never>, Result<Int, Never>) -> Bool
+  main: fn() -> Bool
+signatures 4306a3d97690
+format 1f59cf7b8c10
+=== soundness-504e9ecd
+parse c15b9d6e9861 665577cd82d0
+check: verified
+  h: fn(Result<Int, A | B>) -> Int
+  main: fn() -> Int
+signatures e1bbb8926746
+format fdd8e987c6ca
+artifact v4 3075 b87b21ef1e48
+contract a04437e2d125
+bindings 015351468370 f3de8ce4e4a8 a32f6e0ee617
+> {"call":"h","args":[{"ok":{"int":"3"}}]}
+< {"int":"3"} 3
+> {"call":"h","args":[{"err":{"error":{"name":"B","fields":[]}}}]}
+< {"int":"2"} 2
+> {"call":"h","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"int":"2"} 2
+=== soundness-5059f153
+parse 43084dbf5fb4 0410ca8d40d8
+check: verified
+  main: fn() -> Bool
+signatures 7dca0c718251
+format 5da27313c61d
+artifact v4 2967 12435c2700bf
+contract 09b90a670f64
+bindings 81441b350d10 ff8973d526a7 3d2d609b4262
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-660dcc63
+parse 776dce1c6995 e79d4699e747
+check: rejected
+:6:7: error[not-comparable]: fn() -> Int values cannot be compared with ==
+  main: fn() -> Bool
+signatures 0838619ab5b8
+format f3710e626d04
+=== soundness-74dca507
+parse fc5e3a324c9d 570395233ab1
+check: verified
+  main: fn() -> Bool
+signatures 229cc9af94fa
+format dd70368805cf
+artifact v4 2986 887f074be0d6
+contract f34e5d4b8df3
+bindings 6ebd4bfd167f b38d862f010c 5f8dafcf8314
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-7894f9ba
+parse 6efd43851319 ff7c7d931100
+check: verified
+  main: fn() -> Bool
+signatures 93a67dbd056c
+format 14195739e48d
+artifact v4 2941 50ac88bd4f50
+contract 3166c5b0b3dc
+bindings 6337fe89d872 d3f131958f8d 5f43eca80268
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-78e2faad
+parse 5a3632d42099 77f29f405ae6
+check: verified
+  main: fn() -> String
+  name: fn(Effect<Src<'a>, Int>) -> String
+signatures 7b5cfd219838
+format 579827ec94b6
+artifact v4 3166 8bd8b895cc22
+contract c12b48167f99
+bindings 05efafd04511 c5a423964297 6ffb929ff1e7
+> {"call":"main","args":[]}
+< {"string":"get"} \"get\"
+=== soundness-7cb53591
+parse 00ba39f7bbd2 cdd7fd87636f
+check: verified
+  main: fn() -> String
+  name: fn(Effect<Src<'a>, Int>) -> String
+signatures bb649b4f93a7
+format 4c5b48d8f8b6
+artifact v4 3199 528a1533989f
+contract 00fae9a78319
+bindings 3af9e85aa489 de6a0f3d49ab 071d59619f80
+> {"call":"main","args":[]}
+< {"string":"count"} \"count\"
+=== soundness-7dfe1b61
+parse ccbbe71d3f6a 3d44ca24cf3d
+check: rejected
+:6:7: error[not-comparable]: fn() -> Int values cannot be compared with ==
+  main: fn() -> Bool
+signatures ac8aadad94fa
+format c7e8b0924758
+=== soundness-810697c4
+parse c2b983068bac 9062ec023690
+check: verified
+  main: fn() -> Bool
+signatures 2c60b0fb11b5
+format 737ea506a1c2
+artifact v4 3062 5ad1824ee45f
+contract c14b074104b9
+bindings 0ade11fcbb60 a9df1cfd9e22 9c92e6e19c2a
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-81c70be6
+parse 5dce44819d5c 3ca667c4da2d
+check: verified
+  answer: fn(Effect<Src<'a>, Int>, 'a) -> Int
+  main: fn() -> Int
+signatures 98cb8bb76dce
+format 27818be5623d
+artifact v4 3203 100e2c333e13
+contract d265e482d00b
+bindings f1eb70af62f0 619467eaba90 ccf1bbedd4ba
+> {"call":"main","args":[]}
+< {"int":"42"} 42
+=== soundness-82cb7bb8
+parse e0691612ccbe 72afe4b2f64d
+check: verified
+  main: fn() -> Bool
+signatures d682333cfdf2
+format d6663ad3f7ea
+artifact v4 2844 b8166c788c56
+contract 69a441a875e3
+bindings 7b6b091b194e c3f9208ff3b6 3d2f0eb857e0
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-94bca97d
+parse d9946e7f64a4 ece058dc725f
+check: rejected
+:5:18: error[not-comparable]: fn() -> Int values cannot be compared with ==
+  main: fn() -> Bool
+signatures 5cdc9fcabe69
+format 1cb4c59008b1
+=== soundness-96919c66
+parse b7714f935332 5667ce3da4cb
+check: verified
+  main: fn() -> Bool
+  same: fn(Result<Int, Never>) -> Bool
+signatures 5c8d36739bd3
+format 5f0711c3bf2a
+artifact v4 3156 7a80e47ffc13
+contract 932ee6c74cf6
+bindings 65e68528b536 4f08e97664d6 8daed031caab
+> {"call":"main","args":[]}
+< {"bool":true} true
+> {"call":"same","args":[{"ok":{"int":"3"}}]}
+< {"bool":true} true
+> {"call":"same","args":[{"ok":{"int":"0"}}]}
+< {"bool":true} true
+> {"call":"same","args":[{"ok":{"int":"1"}}]}
+< {"bool":true} true
+=== soundness-9759e499
+parse 60cd390d569c d1bc9adcebe4
+check: incomplete
+:2:26: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+  main: fn() -> Bool
+  same: fn('a) -> Bool
+signatures 853a689aa6a7
+format e97998a83260
+=== soundness-a27a7ebb
+parse 27e56f9011eb 45cea4ec9b43
+check: rejected
+:11:23: error[undeclared-error]: Argument 1 of h: B is not in the declared error set A (expected Result<Int, A>, found Result<Int, B>)
+  g: fn(Int) -> Result<Int, B>
+  h: fn(Result<Int, A>) -> Int
+  main: fn() -> Int
+signatures fe606c8ec091
+format 6d5d24ceebe8
+=== soundness-a599db08
+parse 0f8d8690c253 996f4e6eec53
+check: verified
+  main: fn() -> Bool
+signatures 2699908c46ad
+format 37d4036bc09c
+artifact v4 2926 b0cb94fc41a0
+contract 3cbd3963a03b
+bindings 9e1fe6b842fc 9af1eb95f997 004a133069a5
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-b4990d69
+parse 3c30bc08f3ad 2f0bf41ac3f7
+check: rejected
+:6:6: error[unknown-name]: Unknown name compared
+:6:20: error[unknown-name]: Unknown name compared
+:8:23: error[arity]: f expects 2 argument(s), got 1
+:8:25: error[unknown-name]: Unknown name args
+  f: fn(Result<Int, Never>, Result<Int, Never>) -> Bool
+  main: fn() -> Bool
+signatures 4306a3d97690
+format 0261b179a9ce
+=== soundness-b8117f14
+parse 406ea4e8f83d ce7d903c864f
+check: incomplete
+:2:21: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+  f: fn('a) -> Bool
+  main: fn() -> Bool
+signatures 196ca71a22b9
+format ca23ad65c007
+=== soundness-be9e19ea
+parse c3e376e37c4e a86d7f5480f1
+check: rejected
+:6:9: error[pattern]: Pattern Src.get can never match: expected String, found Int
+  main: fn() -> String
+  name: fn(Effect<Src<String>, Int>) -> String
+signatures 334528cf7c1b
+format 18f57b19a3a8
+=== soundness-c2d71158
+parse 9ba19eef0a78 35a8bceda1c1
+check: verified
+  main: fn() -> String
+  name: fn(Effect<Src<String>, Int>) -> String
+signatures 334528cf7c1b
+format 87b4be423d73
+artifact v4 3185 60eb049d49e5
+contract 86a4a86cd8ac
+bindings a4737682fec8 3760b49e875c 7dd521e11ace
+> {"call":"main","args":[]}
+< {"string":"count"} \"count\"
+=== soundness-c742fa12
+parse e8d742839f09 e33925af2b8e
+check: verified
+  main: fn() -> Bool
+signatures d682333cfdf2
+format 2e00a75041b9
+artifact v4 2870 99c03e1777d0
+contract c34d0608f8cb
+bindings 380f3ca1091a 3267ffae99d4 e8b4862be916
+> {"call":"main","args":[]}
+< {"bool":true} true
+=== soundness-c874a4a1
+parse b7d6bbd926d0 51b06d98f27e
+check: incomplete
+:2:27: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+  f: fn('a) -> Bool
+  main: fn() -> Bool
+signatures 196ca71a22b9
+format d753446448af
+=== soundness-ca68dc33
+parse 57ae449f5916 7d1c01ba1f6c
+check: rejected
+:2:29: error[not-comparable]: fn(Int) -> Int values cannot be compared with ==
+  main: fn() -> Bool
+signatures 694f5eede414
+format a9f7561e8a17
+=== soundness-cf3962ed
+parse 1dafa9d18d0e 69ac92004d24
+check: rejected
+:4:24: error[not-comparable]: fn() -> Int values cannot be compared with ==
+  main: fn() -> Bool
+signatures 06dd90f44a6a
+format 474c8c080fd1
+=== soundness-d8f0a24d
+parse bb4ef8602067 6e5cc260896c
+check: verified
+  g: fn(Int) -> Result<Int, A>
+  h: fn(Result<Int, A>) -> Int
+  main: fn() -> Int
+signatures 016fbb0cff42
+format 40a245b5a1c2
+artifact v4 3127 9144eaa50400
+contract 5ded1a854684
+bindings 2df4f6d64f3e 973710354de2 6345d52a1aa1
+> {"call":"g","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"g","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"g","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"h","args":[{"ok":{"int":"3"}}]}
+< {"int":"3"} 3
+> {"call":"h","args":[{"err":{"error":{"name":"A","fields":[]}}}]}
+< {"int":"1"} 1
+> {"call":"h","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"int":"3"} 3
+=== soundness-db2d3226
+parse 243d72c9cb70 cdfd1951281a
+check: incomplete
+:2:19: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+  f: fn('a) -> Bool
+  main: fn() -> Bool
+signatures 2026d126dd18
+format 4a52122d22b3
+=== soundness-e42f7f9f
+parse c67f433209cf 0755505a1b1b
+check: rejected
+:8:26: error[not-comparable]: Argument 1 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F>, found Result<Int, F>)
+  f: fn(Result<Int, Never>) -> Bool
+  main: fn() -> Bool
+signatures 27bb3767dc97
+format 5a2cc5b1b290
+=== soundness-ed0483cf
+parse b6b5353945ee 0e6c2fd89e64
+check: rejected
+:5:10: error[not-comparable]: fn() -> Int values cannot be compared with ==
+  main: fn() -> Bool
+signatures 69e327d6497b
+format 6f7e1abd4bdf
+=== soundness-eda149d6
+parse b535e41e7edc fc002158c993
+check: rejected
+:13:10: error[not-comparable]: Argument 1 of same: error E carries fn() -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, E>, found Result<Int, E>)
+  main: fn() -> Bool
+  same: fn(Result<Int, Never>) -> Bool
+signatures 5c8d36739bd3
+format 53270b843b52
+=== soundness-fb0b6b2d
+parse 56402a8e5d8f 115aff5cfc6a
+check: rejected
+:12:23: error[undeclared-error]: Argument 1 of h: B is not in the declared error set A (expected Result<Int, A>, found Result<Int, B>)
+  g: fn(Int) -> Result<Int, B>
+  h: fn(Result<Int, A>, Bool) -> Int
+  main: fn() -> Int
+signatures 0e598095783d
+format 16ba56659dbb
+=== soundness-fbbcf665
+parse cb43f482d581 9b9e22adc272
+check: rejected
+:2:13: error[unknown-name]: Unknown name compared
+  f: fn('a) -> Never
+  main: fn() -> Bool
+signatures 47a9753e57c3
+format 30ab42281bca
+=== soundness-fc9a153e
+parse 2c76c04c22e3 ea11a665f675
+check: verified
+  label: fn(Effect<Kv<'a>, Int>) -> String
+  main: fn() -> String
+signatures 1e88fcd12c11
+format 89e888a64659
+artifact v4 3499 b2e29e419d0f
+contract 8097c852df78
+bindings 321c71d6f3e9 eb4c51169175 10e22ed0e081
+> {"call":"main","args":[]}
+< {"string":"$read $put"} \"$read $put\"
+=== soundness-fea124b4
+parse 15322d30816c 62a956a117ae
+check: incomplete
+:2:21: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+  f: fn('a) -> Bool
+  main: fn() -> Bool
+signatures 196ca71a22b9
+format b7d879df9788
+=== soundness-ff7a423d
+parse aaed3c3b6642 0a745c17c311
+check: verified
+  g: fn(Int) -> Result<Int, B>
+  h: fn(Result<Int, A>) -> Int
+  main: fn() -> Int
+signatures fe606c8ec091
+format d901629c4a74
+artifact v4 3113 1e03b75f66e2
+contract ebbcf9c99de8
+bindings e47f3cda1108 63718d686609 dfc95d7873cb
+> {"call":"g","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"g","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"g","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"h","args":[{"ok":{"int":"3"}}]}
+< {"int":"3"} 3
+> {"call":"h","args":[{"err":{"error":{"name":"A","fields":[]}}}]}
+< {"int":"1"} 1
+> {"call":"h","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"int":"2"} 2
+=== src-2372b399
+parse facec3534868 840770e97fe3
+check: verified
+  div: fn(Int, Int) -> Result<Int, Zero>
+  note: fn() -> ()
+signatures 5aca92e20726
+format f742abc7a54c
+artifact v4 3088 3e0d358391c8
+contract a925948085a3
+bindings 12ce897ff0f9 9a4abbc3d4f6 52f0045761f5
+> {"call":"div","args":[{"int":"3"},{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Zero"}}} Err(Zero)
+> {"call":"div","args":[{"int":"0"},{"int":"1"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"div","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"note","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"x"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"note","args":[],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"x"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}

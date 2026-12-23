@@ -1,0 +1,3939 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== args-1c3ca8b7
+check: rejected
+:4:21: error[syntax]: Unexpected character '&'
+=== args-3cb1a557
+check: rejected
+:4:34: error[syntax]: Unexpected character '&'
+=== args-74bafd8c
+check: rejected
+:1:2: error[syntax]: Unexpected character ';'
+=== args-7d2f1b1b
+check: rejected
+:4:21: error[syntax]: Unexpected character '&'
+=== args-845fe979
+check: rejected
+:1:2: error[syntax]: Unexpected character ';'
+=== args-a6b6f0c4
+check: rejected
+:1:2: error[syntax]: Unexpected character ';'
+=== args-ae9d2c65
+check: rejected
+:1:1: error[syntax]: Unexpected character '`'
+=== args-b23d60b7
+check: rejected
+:1:1: error[syntax]: Unexpected character ';'
+=== bin-1323f62d
+parse 57d6e025170f
+check: rejected
+telos-cli/bin-1323f62d/lib/alias.telos:2:19: error[type-mismatch]: f returns: expected Int, found String
+  alias.f: fn() -> Int
+  alias.hidden: fn() -> Int
+  main: fn() -> Int
+signatures 44c210dcc2bb
+format 5148b0a6b93c
+=== bin-1cea470d
+parse 4b759277eef4 0f627557bc35
+check: rejected
+:1:20: error[unknown-name]: Unknown name nope
+  main: fn() -> Int
+signatures 9594fae59826
+format 7fd58597daa0
+=== bin-1efcced0
+parse d3232d7e17e7
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module std/extra: std/extra is not a standard module (std/ is reserved for the standard library 0.4.0: std/cli, std/codec, std/display, std/... 331 characters a5c3b3f2d58f
+format 621e8bac9687
+=== bin-215ad6b0
+parse ac5250284bc0
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module data_lib: no file telos-cli/data_lib.telos
+format ba6fb3a2e807
+=== bin-26163792
+parse b668c41eb053 8ca5842d5fe2
+check: verified
+  add: fn(Int, Int) -> Int
+signatures 5c5bd0e5c6bd
+format ea1245a8a904
+artifact v4 2879 029e5bb3d29b
+contract fcac5f69b6a9
+bindings 6baf4f5fdf67 bda7c7524707 dcfb08514e26
+> {"call":"add","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"add","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"add","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+=== bin-299f92db
+parse 1f72f5869a01 8f0acc31fd10
+check: verified
+  ask: fn(Int) -> Result<Int, Big>
+  count: fn() -> Int
+  main: fn() -> (Int, Int, Int, Int)
+  use: fn(Int) -> Int
+signatures 831949d80d12
+format 3c69f5c03272
+artifact v4 4321 56dbc85e8842
+contract ae0f3b372650
+bindings 3e60ccd27b4c 344d71509cf6 7923fa118872
+> {"call":"ask","args":[{"int":"3"}],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"ask","args":[{"int":"3"}],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Host","op":"Ask"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ask","args":[{"int":"0"}],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"1"}}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"ask","args":[{"int":"1"}],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"12"}}
+< {"err":{"error":{"fields":[{"int":"12"}],"name":"Big"}}} Err(Big(12))
+> {"call":"count","args":[],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"20"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"12"}}
+< {"int":"27"} 27
+> {"call":"count","args":[],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Host","op":"Ask"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[{"int":"7"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"call":"main","args":[],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Host","op":"Ask"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"use","args":[{"int":"3"}],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"3"}}
+< {"int":"2"} 2
+> {"call":"use","args":[{"int":"3"}],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Host","op":"Ask"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"use","args":[{"int":"0"}],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"3"}}
+< {"int":"-1"} -1
+> {"call":"use","args":[{"int":"1"}],"grant":["Host"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"6"}],"effect":"Host","op":"Ask"}}
+> {"resume":{"int":"1"}}
+< {"int":"0"} 0
+=== bin-2bf1011f
+parse 9096fcc79a44 8774f37d224e
+check: rejected
+:1:20: error[unknown-name]: Unknown name missing
+  main: fn() -> Int
+signatures 9594fae59826
+format 7d62900dddf7
+=== bin-44846453
+parse 6ab53626d31c
+check: verified
+  audit.audit: fn(String) -> ()
+  both: fn(String) -> ()
+  local: fn(String) -> ()
+signatures 6f2435f6f4e2
+format same
+artifact v4 3386 cc6136b361c1
+contract 73e0b5690cdf
+bindings 14e89e456efe ef398703e6c5 328aafc0f75e
+> {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log@audit","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"both","args":[{"string":""}],"grant":["Log","Log@audit"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":""}],"effect":"Log@audit","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"both","args":[{"string":"a é\n"}],"grant":["Log","Log@audit"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log@audit","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"local","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"local","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"local","args":[{"string":""}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"local","args":[{"string":"a é\n"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+=== bin-470ce7cc
+parse 18e9f030ee49
+check: rejected
+telos-cli/bin-470ce7cc/lib/util.telos:2:19: error[type-mismatch]: f returns: expected Int, found String
+  util.f: fn() -> Int
+  util.hidden: fn() -> Int
+  main: fn() -> Int
+signatures dee3fbfc3db4
+format 19ff70db5f7d
+=== bin-67a4da57
+parse dadef0859160
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module lib/nothing: no file telos-cli/lib/nothing.telos
+format 86ba9f0d1420
+=== bin-6ecfaeb9
+parse 9aa47b9acf1f a196b846004f
+check: incomplete
+:12:15: incomplete[unchecked]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
+  f: fn(A) -> Int
+  g: fn(A) -> Int
+  main: fn() -> Int
+signatures 93a706913317
+format 0fa2cc7bd738
+=== bin-8503cd8f
+check: rejected
+:2:1: error[syntax]: Unexpected end of input
+=== bin-9c4e01c0
+parse 1fb91382480c
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module lib/escape: no file telos-cli/lib/escape.telos
+format b2f7d0101f4e
+=== bin-e2e2b1a5
+parse 3e6187444752
+check: rejected
+:1:18: error[private-member]: hidden is private to module lib/util
+format f0f38478fb91
+=== bin-f3fecf03
+parse f9aa3eacda8e 39230dbfb4f1
+check: verified
+  branch: fn() -> Int
+  byte: fn() -> UInt8
+  count_up: fn() -> UInt8
+  divided: fn() -> Int64
+  folded: fn() -> Int8
+  in_closure: fn() -> List<UInt16>
+  inner: fn() -> UInt8
+  limits: fn() -> (UInt64, Int64, Int64, Int64?)
+  low: fn() -> Int8
+  mixed: fn() -> (UInt32, Int, UInt8)
+  negated: fn() -> Int8
+  zero: fn() -> UInt64
+signatures a9e29c1f5af0
+format 6e8245f44102
+artifact v4 4504 d252b1f5e8ca
+contract 8e2293d62cb9
+bindings a6c2235cd714 47f36b1457bc 64accb059399
+> {"call":"branch","args":[]}
+< {"failed":{"code":"integer-overflow","kind":"runtime","message":"The result -1 does not fit UInt64, which holds 0 to 18446744073709551615","span":[260,261]}}
+> {"call":"byte","args":[]}
+< {"int":"255"} 255
+> {"call":"count_up","args":[]}
+< {"failed":{"code":"integer-overflow","kind":"runtime","message":"The result 256 does not fit UInt8, which holds 0 to 255","span":[95,96]}}
+> {"call":"divided","args":[]}
+< {"failed":{"code":"integer-overflow","kind":"runtime","message":"The result 9223372036854775808 does not fit Int64, which holds -9223372036854775808 to 9223372036854775807","span":[521,522]}}
+> {"call":"folded","args":[]}
+< {"failed":{"code":"integer-overflow","kind":"runtime","message":"The result 128 does not fit Int8, which holds -128 to 127","span":[181,182]}}
+> {"call":"in_closure","args":[]}
+< {"failed":{"code":"integer-overflow","kind":"runtime","message":"The result 65536 does not fit UInt16, which holds 0 to 65535","span":[652,653]}}
+> {"call":"inner","args":[]}
+< {"failed":{"code":"integer-overflow","kind":"runtime","message":"The result 256 does not fit UInt8, which holds 0 to 255","span":[354,355]}}
+> {"call":"limits","args":[]}
+< {"tuple":[{"int":"18446744073709551615"},{"int":"-9223372036854775808"},{"int":"0"},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (18446744073709551615, -9223372036854775808, 0, None)
+> {"call":"low","args":[]}
+< {"int":"-128"} -128
+> {"call":"mixed","args":[]}
+< {"tuple":[{"int":"4294967295"},{"int":"300"},{"int":"44"}]} (4294967295, 300, 44)
+> {"call":"negated","args":[]}
+< {"failed":{"code":"integer-overflow","kind":"runtime","message":"The result 128 does not fit Int8, which holds -128 to 127","span":[436,438]}}
+> {"call":"zero","args":[]}
+< {"int":"0"} 0
+=== cli-0a61698f
+check: rejected
+:1:8: error[syntax]: Unterminated block
+=== cli-0a690cba
+parse 5ec37d44a610
+check: verified
+  local.counting_from: local.counting_from(Int) for counters.Counter
+  main: fn() -> (Int, Int)
+  counters.pair: fn() -> (Int, Int)
+signatures 9ad575cececa
+format same
+artifact v4 3367 0073447fcb89
+contract 46e28c0e6d93
+bindings e4b47237e9fd ce827be949db 868084e15418
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"10"},{"int":"11"}]} (10, 11)
+=== cli-0bdbedc4
+parse fb61e4332728
+check: verified
+  main: fn() -> (Int, Int, Result<Int, int.NegativeExponent>)
+  and 39 imported e738755a53f0
+signatures c18683aac4bf
+format same
+artifact v4 15690 ca499083ac13
+contract 0e4c508a439e
+bindings 71d62f1135c6 1b398652cded fceaaadc20b0
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"7"},{"int":"-1"},{"err":{"error":{"fields":[{"int":"-2"}],"name":"NegativeExponent@std/int"}}}]} (7, -1, Err(NegativeExponent(-2)))
+=== cli-11c1f1e6
+check: rejected
+:1:11: error[syntax]: Unterminated block
+=== cli-18ff71c4
+parse 010a0912237c
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module unknown/module: no file telos-cli/unknown/module.telos
+format same
+=== cli-1929ccc4
+parse 75515bd27bae
+check: verified
+  list.append: fn(List<'a>, 'a) -> List<'a>
+  shapes.area: fn(shapes.Shape) -> Result<Int, shapes.Negative>
+  list.collect: fn('a) -> List<'b>
+  list.concat: fn(List<'a>, List<'a>) -> List<'a>
+  list.filled: fn(Int, 'a) -> List<'a>
+  ids.first: fn() -> ids.ShapeId
+  list.flatten: fn(List<List<'a>>) -> List<'a>
+  list.get: fn(List<'a>, Int) -> 'a?
+  list.length: fn(List<'a>) -> Int
+  main: fn() -> (Result<Int, shapes.Negative>, Int, Int, Int)
+  list.map: fn('a, fn('b) -> 'c) -> List<'c>
+  ids.next: fn(ids.ShapeId) -> ids.ShapeId
+  ids.number: fn(ids.ShapeId) -> Int
+  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
+  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  list.smaller: fn(Int, Int) -> Int
+  list.sort: fn(List<Int>) -> List<Int>
+  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
+  shapes.squared: fn(Int) -> Int
+  total: fn(List<shapes.Shape>) -> Result<Int, shapes.Negative>
+signatures d861a6a42612
+format same
+artifact v4 10826 df143f97c4b2
+contract b3679e0af5f6
+bindings cfa6810a45ce b40a04a960c7 f9545b334f70
+> {"call":"main","args":[]}
+< {"tuple":[{"ok":{"int":"7"}},{"int":"3"},{"int":"3"},{"int":"-2"}]} (Ok(7), 3, 3, -2)
+=== cli-20d08c25
+parse 6619ffbf28ff 58d5fbe50e84
+check: verified
+  ask: fn() -> Int
+  main: fn() -> Int
+signatures a59b228e5912
+format same
+artifact v4 2960 a04417cf70df
+contract ea74099ae1c3
+bindings 419f51348542 b3b6b5cba75d 54bba67afad6
+> {"begin":"ask","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0 Ask.Question",[]]]}
+> {"answer":0,"with":{"int":"41"}}
+< {"int":"41"} 41
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== cli-30b9f6fc
+parse eaf623ecfb6f 2ae42ef44d5c
+check: verified
+  a: fn() -> Int
+signatures 4252178f45f8
+format same
+artifact v4 2815 b54520394b0f
+contract c3ae15cbad2c
+bindings 3d4028f95c45 7e9aae93c081 5e50fe754a38
+> {"call":"a","args":[]}
+< {"int":"1"} 1
+=== cli-3c6f63cb
+parse 6196a8b7cb39
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module unknown/module: no file telos-cli/unknown/module.telos
+format 9d2e1b7feb98
+=== cli-4d688fd1
+parse 7507c855de4b 2e45a4847fe5
+check: verified
+  add: fn(Int, Int) -> Int
+  deep: fn(Int) -> Int
+  echo: fn(String) -> String
+  find: fn(String) -> Result<Int, NotFound>
+  main: fn() -> Int
+  negate: fn(Bool) -> Bool
+  swap: fn('a, 'b) -> ('b, 'a)
+signatures 8baab06a8fa4
+format same
+artifact v4 3590 203f178c2000
+contract ac1ce0347b15
+bindings 229866757b14 42f26085aea7 7862ca1bf292
+> {"call":"deep","args":[{"int":"0"}]}
+< {"failed":{"code":"frame-limit","kind":"runtime","message":"Recursion too deep: the run exceeded its limit of 2097152 frames","span":null}}
+> {"call":"main","args":[]}
+< {"int":"42"} 42
+> {"call":"add","args":[{"int":"123456789012345678901234567890"},{"int":"-1"}]}
+< {"int":"123456789012345678901234567889"} 123456789012345678901234567889
+> {"call":"find","args":[{"string":"b"}]}
+< {"err":{"error":{"fields":[{"string":"b"}],"name":"NotFound"}}} Err(NotFound(\"b\"))
+> {"call":"find","args":[{"string":"a"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"negate","args":[{"bool":true}]}
+< {"bool":false} false
+> {"call":"echo","args":[{"string":"a \"b\""}]}
+< {"string":"a \"b\""} \"a \\\"b\\\"\"
+> {"call":"swap","args":[{"tuple":[{"int":"1"},{"string":"a"}]},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}}]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}},{"tuple":[{"int":"1"},{"string":"a"}]}]} (Some(None), (1, \"a\"))
+=== cli-53ff00f5
+parse 9a357a2ad138 6218186fc437
+check: verified
+  approved: fn(List<Int>) -> Int
+  halves: fn(List<Int>) -> List<Int>
+  mean: fn(List<Float>) -> Float
+  tally: tally() for Tally
+signatures 10e1c1493821
+format same
+artifact v4 3899 e4846426835e
+contract f670625eeed7
+bindings e3f764d5ec20 0ae722df211d 760948cfd4e6
+> {"call":"mean","args":[{"list":[{"float":"1.5"},{"float":"2.5"},{"float":"-1.0"}]}]}
+< {"float":"1.0"} 1.0
+> {"begin":"approved","args":[{"list":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"}]}],"grant":["Console"]}
+< {"suspended":true,"waiting":[[0,"0 Console.Approve",[{"string":"add 1?"}]]]}
+> {"answer":0,"with":{"bool":true}}
+< {"suspended":true,"waiting":[[1,"0 Console.Approve",[{"string":"add 2?"}]]]}
+> {"answer":1,"with":{"bool":true}}
+< {"suspended":true,"waiting":[[2,"0 Console.Approve",[{"string":"add 3?"}]]]}
+> {"answer":2,"with":{"bool":false}}
+< {"int":"3"} 3
+> {"call":"halves","args":[{"list":[{"int":"7"},{"int":"-7"},{"int":"0"}]}]}
+< {"list":[{"int":"3"},{"int":"-3"},{"int":"0"}]} [3, -3, 0]
+=== cli-5d0b02df
+parse bf669780f805 243313ca3564
+check: verified
+  main: fn(Int) -> Int
+  rounds: fn(Int, Int) -> Int
+  tally: tally() for Tally
+signatures 02a92550abcb
+format same
+artifact v4 3631 ca6d62ab3ca2
+contract bf653e7544de
+bindings f424ae65e8bf 982367a3d58f 84e9ef1a0c52
+> {"begin":"main","args":[{"int":"2"}],"grant":["Console"]}
+< {"suspended":true,"waiting":[[0,"0 Console.Read",[{"string":"number"}]]]}
+> {"answer":0,"with":{"int":"40"}}
+< {"suspended":true,"waiting":[[1,"0 Console.Read",[{"string":"number"}]]]}
+> {"stop":1}
+< {"cancelled":true}
+> {"begin":"main","args":[{"int":"2"}],"grant":["Console"]}
+< {"suspended":true,"waiting":[[0,"0 Console.Read",[{"string":"number"}]]]}
+> {"answer":0,"with":{"int":"40"}}
+< {"suspended":true,"waiting":[[1,"0 Console.Read",[{"string":"number"}]]]}
+> {"answer":1,"with":{"int":"2"}}
+< {"suspended":true,"waiting":[[2,"0 Console.Show",[{"string":"done"}]]]}
+> {"answer":2,"with":"unit"}
+< {"int":"42"} 42
+=== cli-758c8f71
+parse 7eb1a13875db 0490784d0005
+check: verified
+  x: fn() -> Int
+signatures 3784a8f8d2b0
+format 84f30d2d99a2
+artifact v4 2815 8c1c98ad9baf
+contract a352cbd7de4f
+bindings b33d28aeca32 d5f5776d85dd a8685b54eb9b
+> {"call":"x","args":[]}
+< {"int":"1"} 1
+=== cli-7c235c93
+parse 451966e82f35 29e4b049084e
+check: verified
+  a: fn() -> Int
+signatures 4252178f45f8
+format c1b881a5ae15
+artifact v4 2813 784255566991
+contract c4f94144d42b
+bindings 4ed0443169c2 472e425e849b 72f25c1e0473
+> {"call":"a","args":[]}
+< {"int":"1"} 1
+=== cli-87df692d
+parse bca3990d87e4 e9b64e9f28bb
+check: verified
+  main: fn(Int) -> Int
+signatures 7bed2cbaa9f2
+format 33b35d1f5c38
+artifact v4 2863 3233fb141e7e
+contract 1366ade39065
+bindings 486c186ef463 3df35d94ddf0 9392beca871f
+> {"call":"main","args":[{"int":"6"}]}
+< {"int":"42"} 42
+=== cli-8aec7ea1
+parse 54ede6743123 6e42e93c2a93
+check: verified
+  main: fn() -> Int
+signatures 055ddd335e68
+format 9a7493579a3d
+artifact v4 2831 89a292258914
+contract c7254ca60342
+bindings df1e5e972857 b5343bd97758 69e614f49f17
+> {"call":"main","args":[]}
+< {"int":"3"} 3
+=== cli-ac1ab551
+parse d697950c4680
+check: verified
+  impl Iterate#3538: impl Iterate#3538() for Iterate
+  impl Iterate#4189: impl Iterate#4189() for Iterate
+  impl Iterate#4906: impl Iterate#4906() for Iterate
+  impl Iterate#6098: impl Iterate#6098() for Iterate
+  impl Iterate#6829: impl Iterate#6829() for Iterate
+  impl Iterate#7483: impl Iterate#7483() for Iterate
+  main: fn() -> Int
+  and 19 imported 30c064a73015
+signatures 7560d6d0e486
+format e81cbd6d02eb
+artifact v4 14197 ea81d7c02260
+contract 8efec7554521
+bindings 4755f831a014 ee7f252eb4a9 df7b72ade762
+> {"call":"main","args":[]}
+< {"int":"6"} 6
+=== cli-b1ed2e51
+parse 4604ab16e5d9 3e18f5725d52
+check: verified
+  area: fn(Shape) -> Float
+  door: fn(Door) -> Door
+  echo: fn(String) -> String
+  leaves: fn(Tree<Int>) -> Int
+  same: fn(Float) -> Float
+  shift: fn({ x: Int, y: Int }, Int?) -> { x: Int, y: Int }
+  survey: fn() -> (Shape, { x: Int, y: Int }?, Result<Int, Down | NotFound>)
+signatures 41d5692374ef
+format same
+artifact v4 4674 2b488e66e81e
+contract 8868b6dd768b
+bindings dbf00a40f9e2 5e0bc596e9b4 4b58c480e307
+> {"begin":"survey","args":[],"grant":["Ask"]}
+< {"suspended":true,"waiting":[[0,"0 Ask.Shape",[{"string":"say \"hi\" {ok}"}]]]}
+> {"answer":0,"with":{"variant":{"family":"Shape","tag":"Rect","fields":[{"float":"2.0"},{"float":"3.0"}]}}}
+< {"suspended":true,"waiting":[[1,"0 Ask.Where",[{"opaque":"{ x: 1, y: 2 }"}]]]}
+> {"call":"echo","args":[{"string":"say \"hi\"\n\t\\ {ok}"}]}
+< {"string":"say \"hi\"\n\t\\ {ok}"} \"say \\\"hi\\\"\\n\\t\\\\ {ok}\"
+> {"call":"same","args":[{"float":"1e23"}]}
+< {"float":"1e+23"} 1e23
+> {"call":"same","args":[{"float":"-0.0"}]}
+< {"float":"-0.0"} -0.0
+> {"call":"same","args":[{"float":"1e-6"}]}
+< {"float":"1e-06"} 1e-6
+> {"call":"same","args":[{"float":"0.30000000000000004"}]}
+< {"float":"0.30000000000000004"} 0.30000000000000004
+> {"call":"area","args":[{"variant":{"family":"Shape","tag":"Circle","fields":[{"float":"2.0"}]}}]}
+< {"float":"4.0"} 4.0
+> {"call":"area","args":[{"variant":{"family":"Shape","tag":"Rect","fields":[{"float":"2.0"},{"float":"1.5"}]}}]}
+< {"float":"3.0"} 3.0
+> {"call":"door","args":[{"variant":{"family":"Door","tag":"Open","fields":[]}}]}
+< {"variant":{"family":"Door","fields":[],"tag":"Open"}} Open
+> {"call":"door","args":[{"variant":{"family":"Door","tag":"Closed","fields":[]}}]}
+< {"variant":{"family":"Door","fields":[],"tag":"Closed"}} Closed
+> {"call":"leaves","args":[{"variant":{"family":"Tree","tag":"Node","fields":[{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"1"}]}},{"variant":{"family":"Tree","tag":"Node","fields":[{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"2"}]}},{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"3"}]}}]}}]}}]}
+< {"int":"3"} 3
+=== cli-d99eda1c
+parse c9558730c5ef e056339a00b1
+check: verified
+  unwrap_or: fn(Int, Int) -> Int
+signatures e5136ac24049
+format 1c99b7ca8f39
+artifact v4 2884 0d6ea6476601
+contract 5a6f03b898b7
+bindings 8c31f446eb2f 796cdad3f38c 79305aa3d29e
+> {"call":"unwrap_or","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"99"} 99
+> {"call":"unwrap_or","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"99"} 99
+> {"call":"unwrap_or","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"99"} 99
+=== cli-e6eeb27e
+parse 9b5fd161d5ea bb7c1d64ce12
+check: verified
+  main: fn() -> Int
+  review: fn(String) -> Bool
+signatures b63947d5bd07
+format same
+artifact v4 3063 c0b7df8b6c2c
+contract d062c14722a3
+bindings d899335701f1 422f575adeb9 374c64d8c3f7
+> {"begin":"review","args":[{"string":"ok"}],"grant":["Approval"]}
+< {"suspended":true,"waiting":[[0,"0 Approval.Wait",[{"string":"ok"}]]]}
+> {"answer":0,"with":{"bool":true}}
+< {"bool":true} true
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== cli-f6f270e9
+parse 31d3c946b3f1
+check: verified
+  logged: fn() -> Int
+  main: fn() -> Int
+signatures e5e91265a880
+format same
+artifact v4 3232 cc5e09a67bcf
+contract 4429c9cb0539
+bindings 3651dc96000e 3962d2b6e408 61e5de1c5e02
+> {"begin":"main","args":[],"grant":["Ask@io"]}
+< {"suspended":true,"waiting":[[0,"0 Ask@io.Question",[]]]}
+> {"answer":0,"with":{"int":"41"}}
+< {"int":"42"} 42
+> {"begin":"logged","args":[],"grant":["Log@a/util","Log@b/util"]}
+< {"suspended":true,"waiting":[[0,"0 Log@a/util.Note",[{"int":"1"}]]]}
+> {"answer":0,"with":{"int":"1"}}
+< {"suspended":true,"waiting":[[1,"0 Log@b/util.Note",[{"int":"2"}]]]}
+> {"answer":1,"with":{"int":"2"}}
+< {"int":"2"} 2
+=== fixture-798d1a47
+parse aa7766b2f82b b7310a510c8f
+check: verified
+  open: fn(String) -> Account
+signatures e5603501231f
+format same
+artifact v4 3039 b5cfa1736fea
+contract b2d50ce77609
+bindings 999473cda107 dd5f6b70bfc3 88d7482010e6
+> {"call":"open","args":[{"string":"ab"}]}
+< {"variant":{"family":"Account","fields":[{"string":"ab"},{"int":"0"}],"tag":"Account"}} Account(\"ab\", 0)
+> {"call":"open","args":[{"string":""}]}
+< {"variant":{"family":"Account","fields":[{"string":""},{"int":"0"}],"tag":"Account"}} Account(\"\", 0)
+> {"call":"open","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"Account","fields":[{"string":"a é\n"},{"int":"0"}],"tag":"Account"}} Account(\"a é\\n\", 0)
+=== fixture-83beff87
+parse 6ba532253dc2 a5f5e52ee42b
+check: verified
+signatures 59cb1fc03258
+format same
+artifact v4 2831 ce0248ae82ab
+contract 85a2855d058c
+=== fixture-b75c6d45
+parse 3099abae73da a4e4d565bd2b
+check: verified
+  audit: fn(String) -> ()
+signatures 0beaeaf48898
+format same
+artifact v4 3003 825077076585
+contract cf643e7255d6
+bindings 3c3e66128d72 2ee76784fff2 45db81e7dff5
+> {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"audit","args":[{"string":""}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"audit","args":[{"string":"a é\n"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Write"}}
+> {"resume":"unit"}
+< "unit" ()
+=== fixture-fdd96343
+parse e9c064b0464d 4fb9961e2a09
+check: verified
+signatures 6100756671c2
+format same
+artifact v4 2842 eac975eb915f
+contract 65f13b33d073
+=== format-08c987e6
+parse 5809595d6419 f79ee30598a2
+check: rejected
+:2:2: error[unknown-name]: Unknown name expected
+  f: fn() -> Never
+signatures e4f08cc863a4
+format eb20d5687077
+=== format-57e3b0e5
+parse 036babefb5be 765a2abb6a29
+check: rejected
+:1:12: error[unknown-name]: Unknown name body
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 8be933668992
+=== format-8622423c
+check: rejected
+:4:28: error[syntax]: Unexpected character '&'
+=== src-009d7010
+parse 95731fe23d52 1c1e6dbed1b1
+check: rejected
+:5:14: error[type-mismatch]: for expects a source with an Iterate implementation, found Countdown: no implementation of Iterate<Countdown, _, _> is in scope (spec §2.2)
+  f: fn() -> Int
+signatures dca3ade3de66
+format same
+=== src-01070a0b
+parse 3ecdeb9e2352 fb7cb5d8228d
+check: verified
+  f: fn() -> fn('a) -> 'a
+signatures da2e7360fcf4
+format 965e5138c449
+artifact v4 2833 36d404b2ef33
+contract e780c8d15079
+bindings refused 4b8072ebe1be refused
+> {"call":"f","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== src-03b9910c
+parse 768c73fe9982 4a8659d721d3
+check: rejected
+:90:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  add_one: add_one() for Choose
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  counting_from: counting_from(Int) for Counter
+  escaped_reference: fn() -> Int
+  explicit_resume: fn() -> Int
+  fixed: fixed(Int) for Counter
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  mock_directory: mock_directory() for Directory
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+  stop: stop() for Counter
+signatures 00b2e859ee19
+format same
+=== src-0453c72e
+parse d140c1d1f956 a19e2f31d39f
+check: rejected
+:1:8: error[unknown-name]: Unknown name ui
+:1:18: error[unknown-name]: Unknown name ui
+:2:1: error[unknown-name]: Unknown name on
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 587eca015ac2
+=== src-052a11fb
+parse 882298172488 76a8c631144f
+check: rejected
+:3:5: error[type-mismatch]: Assignment to x: expected Int, found String
+  f: fn() -> ()
+signatures 86dd68f9fccf
+format same
+=== src-05602d39
+parse 969abb9019c4 f6289f9cc236
+check: rejected
+:2:1: error[error-type-position]: A is an error; it can only appear in the error set of a Result (§8.1)
+  f: fn(?unchecked) -> Never
+signatures 11b7e51884b5
+format same
+=== src-074e751f
+parse 9445fdc37f81 29c057bbf3bf
+check: rejected
+:2:7: error[type-mismatch]: Cannot compare with ==: expected String, found Int
+  f: fn() -> Bool
+signatures bc84c9a3ccc4
+format same
+=== src-07a25972
+parse a7ec03d4d50b 7f63d849064a
+check: verified
+:3:1: warning[non-exhaustive]: impl x does not handle Ask.Get(_); literal patterns leave values to fail at dispatch
+  x: x() for Ask
+signatures cb9c76ac8762
+format same
+artifact v4 2927 e7190a4e5f0c
+contract 6892c7965c45
+=== src-08374a29
+parse a0e2b79894c7 9948c0ca93e4
+check: rejected
+:22:29: error[type-mismatch]: let s: expected String, found Int
+  impl Iterate#171: impl Iterate#171() for Iterate
+  main: fn() -> Int
+signatures 197265d3b70f
+format 5adcf4ea4b17
+=== src-089de47e
+parse b2bdd46bf9f7 6b6e0a3de325
+check: rejected
+:20:28: error[type-mismatch]: + operand: expected Int, found Item of Iterate<S>
+  first: fn('a) -> Int
+  impl Iterate#170: impl Iterate#170() for Iterate
+  main: fn() -> Int
+signatures 15b9a371598e
+format same
+=== src-0941862d
+parse 677420db97e1 cb3463a0f0d2
+check: verified
+  door: door() for Door
+  main: fn() -> (Int, Int, Int, Int)
+  pushed: fn() -> (Int, Int, Int)
+  side: fn(All) -> Int
+  weight: fn(Answer) -> Int
+signatures 69702f1cb276
+format same
+artifact v4 4529 7483f66c3ba6
+contract 0cfce7e6f46f
+bindings 60287ada6938 0ae3c1b83a12 6899ac9dce1b
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"7"},{"int":"7"},{"int":"5"},{"int":"1"}]} (7, 7, 5, 1)
+> {"call":"pushed","args":[]}
+< {"tuple":[{"int":"0"},{"int":"1"},{"int":"2"}]} (0, 1, 2)
+> {"call":"side","args":[{"variant":{"family":"All","tag":"Left","fields":[]}}]}
+< {"failed":{"code":"host","kind":"host","message":"No constructor Left in All","span":null}}
+> {"call":"side","args":[{"variant":{"family":"All","tag":"Right","fields":[]}}]}
+< {"failed":{"code":"host","kind":"host","message":"No constructor Right in All","span":null}}
+> {"call":"side","args":[{"variant":{"family":"All","tag":"Neither","fields":[]}}]}
+< {"failed":{"code":"host","kind":"host","message":"No constructor Neither in All","span":null}}
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Text","fields":[{"string":"ab"}]}}]}
+< {"int":"1"} 1
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Number","fields":[{"int":"0"}]}}]}
+< {"int":"0"} 0
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Nothing","fields":[]}}]}
+< {"int":"0"} 0
+=== src-09c08a68
+parse e422b7809bb1 4689f3be4d79
+check: verified
+signatures 66c905ef90ac
+format same
+artifact v4 2822 b3cb7f2a9a3d
+contract 883224827170
+=== src-0da11341
+parse a9b9cd322ab4 af7771728641
+check: rejected
+:8:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Board, and Iterate determines Item, State from Source, so a key has at most one ca... 350 characters c27cad208679
+  impl Iterate#108: impl Iterate#108() for Iterate
+  impl Iterate#32: impl Iterate#32() for Iterate
+signatures 482398424dc6
+format b505a1e4d703
+=== src-0f51267f
+parse 669326d6d4ee 7e8713c0e889
+check: rejected
+:19:17: error[no-error-layer]: The Close clause of machine door fails, but Close declares no error (fails with Nope)
+  door: door() for Door
+  main: fn() -> ()
+signatures 2dbf7b4187b0
+format same
+=== src-0fd9f8dd
+parse 55ed7e2e931b 1905062066c1
+check: rejected
+:5:12: error[no-error-layer]: The Get clause of impl x fails, but Get declares no error (fails with Nope)
+  x: x() for E
+signatures 0c3922688ddb
+format same
+=== src-1016d316
+parse dc61a0e4116c 10a5a8a75ff2
+check: verified
+  counted: fn() -> (Int, Int)
+  counter: counter() for Counter
+  defaults: fn() -> (Int, Int)
+  memory: memory() for Store
+  one: one() for Fallback
+  stored: fn() -> (Int, Int, Int)
+  zero: zero() for Default
+signatures 170113fb0bb9
+format same
+artifact v4 4225 75bcf550b4e9
+contract c5f571d248da
+bindings 7361b163d842 0fbc31a0d80b 4e127403a2bb
+> {"call":"counted","args":[]}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"defaults","args":[]}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"stored","args":[]}
+< {"tuple":[{"int":"10"},{"int":"5"},{"int":"0"}]} (10, 5, 0)
+=== src-1084eaff
+parse 4402f1fc9be1 bbc79e165e3b
+check: rejected
+:5:28: error[type-mismatch]: Argument 2 of apply: expected Int, found String
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  main: fn() -> Int
+signatures 57669d59532f
+format same
+=== src-109a67ae
+parse 797d3edb6d16 1a73327e6226
+check: rejected
+:1:12: error[error-type-position]: The error set E names A, which is not a declared error
+:1:18: error[error-type-position]: The error set E names B, which is not a declared error
+signatures 1abadb344b37
+format 045650f009c5
+=== src-12b92a08
+parse 43f0465beeb4 6774a1ba31fa
+check: verified
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  count: count(Int) for Counter
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures 67aa678345bf
+format b523b33efb9a
+artifact v4 4917 cb5be78b435e
+contract 90b09cfc63b8
+bindings refused 89430ba09c48 refused
+> {"call":"closures","args":[]}
+< {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
+> {"call":"double","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"double","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"double","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"2"}]} (0, 2)
+> {"call":"flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"make","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"opaque":"<fn sub>"} <fn sub>
+> {"call":"make","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"3"}}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"12"},{"int":"3"}]}]} ((0, 1), (12, 3))
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"sub","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"sub","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"-1"} -1
+> {"call":"sub","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"-11"} -11
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
+=== src-13c9a57a
+parse 987e9d39583d e1c2d1acc432
+check: rejected
+:2:11: error[unknown-name]: Unknown name ready
+:3:5: error[unknown-name]: Unknown name factory
+:4:5: error[unknown-name]: Unknown name g
+:5:5: error[unknown-name]: Unknown name g
+  f: fn() -> ()
+signatures 86dd68f9fccf
+format same
+=== src-16e4801a
+parse eb8ef94edbf0 30bdb169e671
+check: verified
+  f: fn(Int?) -> (Int, Int?)?
+signatures bf23feb0e736
+format 50540ec9eb8d
+artifact v4 2955 9fa5ba28bfa6
+contract dbbbbc2200be
+bindings b1d4ffc9a4e2 20b0626d755a e03ae2be2848
+> {"call":"f","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Option","fields":[{"tuple":[{"int":"-1"},{"variant":{"family":"Option","fields":[{"int":"7"}],"tag":"Some"}}]}],"tag":"Some"}} Some((-1, Some(7)))
+> {"call":"f","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"f","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Option","fields":[{"tuple":[{"int":"-1"},{"variant":{"family":"Option","fields":[],"tag":"None"}}]}],"tag":"Some"}} Some((-1, None))
+=== src-1997cc3b
+parse 9fca738a8ea7 f033881a6143
+check: rejected
+:1:10: error[unknown-name]: Unknown name apply
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 5e9bfa7f8c8e
+=== src-19eb3519
+parse 6a1d0d69f70a df4c0eae174c
+check: rejected
+:2:1: error[unknown-name]: Unknown name apply
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 4be4451facd2
+=== src-1c7975f0
+parse 9923de2c4167 c4261ffccd22
+check: verified
+signatures 2e7d79b75c91
+format 3bdcdad6e7f8
+artifact v4 2828 7928683707bc
+contract f7593004b63e
+=== src-1d4a951b
+parse f0fe9442de6c
+check: verified
+  evens: evens() for Iterate
+  fixed: fn() -> String
+  fixed_range: fn() -> String
+  impl Iterate#448: impl Iterate#448() for Iterate
+  impl Iterate#5425: impl Iterate#5425() for Iterate
+  impl Iterate#6076: impl Iterate#6076() for Iterate
+  impl Iterate#6793: impl Iterate#6793() for Iterate
+  impl Iterate#7985: impl Iterate#7985() for Iterate
+  impl Iterate#8716: impl Iterate#8716() for Iterate
+  impl Iterate#9370: impl Iterate#9370() for Iterate
+  one_scalar: one_scalar() for Iterate
+  overrides: fn() -> (Int, Int, List<Int>, Int)
+  scaled: scaled(Int) for Iterate
+  sum_range: fn() -> Int
+  and 32 imported 199c9ecc519f
+signatures 362f01002fd8
+format 317a80b3e8c5
+artifact v4 22763 260f03e8c9bd
+contract ac4d4f97529d
+bindings bc4bb3d2818a 014ef201ec81 2b4e6b2d820c
+> {"call":"fixed","args":[]}
+< {"string":"3:100;2:100;1:100;"} \"3:100;2:100;1:100;\"
+> {"call":"fixed_range","args":[]}
+< {"string":"123"} \"123\"
+> {"call":"overrides","args":[]}
+< {"tuple":[{"int":"12"},{"int":"6"},{"list":[{"int":"30"},{"int":"20"},{"int":"10"}]},{"int":"1"}]} (12, 6, [30, 20, 10], 1)
+> {"call":"sum_range","args":[]}
+< {"int":"6"} 6
+=== src-209e3778
+parse ecd4ca0648c5 e65532b7c35c
+check: verified
+signatures a4ad78bb6229
+format same
+artifact v4 2809 3b76c00ace34
+contract afb989610a2e
+=== src-213360ec
+parse ba86b7ae8061 eaaff0de498c
+check: rejected
+:10:26: error[machine]: counter: the Increment clause must return the next state: expected (Int, Int), found (Int, Int, Int)
+  counter: counter() for Counter
+  main: fn() -> Int
+signatures ce030cb105ac
+format same
+=== src-23da02d6
+parse a8ad9b48fddf 0443f1808dc2
+check: rejected
+:3:7: error[type-mismatch]: Argument 1 of N: expected Int, found String
+  f: fn() -> Result<Int, N>
+signatures d31576dfffd6
+format same
+=== src-23dea6eb
+parse d536abfe5b30 387491ee24df
+check: rejected
+:2:5: error[type-mismatch]: The conditional branches disagree: expected String, found Int
+  f: fn(Bool) -> Int
+signatures ca2b60099f30
+format same
+=== src-266d403c
+parse 23dd3b9a83c6 e276028a5243
+check: rejected
+:19:17: error[machine]: door: the Close clause must return the next state, not a pair; Close has no reply
+  door: door() for Door
+  main: fn() -> ()
+signatures 2dbf7b4187b0
+format same
+=== src-29bbf1f4
+parse 62789b598043 7c5a201739ed
+check: rejected
+:7:5: error[non-exhaustive]: This match does not cover Err(B); add an arm for it or a catch-all _
+  f: fn(Int) -> Result<Int, A | B>
+  g: fn() -> Int
+signatures 8b69c1c30b0a
+format same
+=== src-2a815d41
+parse 056b4f57d796 fddcd8f4b3a6
+check: rejected
+:1:9: error[unknown-name]: Unknown name g
+  f: fn() -> Never
+signatures e4f08cc863a4
+format aae28c279823
+=== src-2b9e856c
+parse 2f22b6990d34 80400967d9b9
+check: verified
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  add_one: add_one() for Choose
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  counting_from: counting_from(Int) for Counter
+  explicit_resume: fn() -> Int
+  fixed: fixed(Int) for Counter
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  mock_directory: mock_directory() for Directory
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+  stop: stop() for Counter
+signatures a23c75b767c9
+format same
+artifact v4 5761 4573f8ff05b1
+contract 7b9092549f09
+bindings 453e2760e2d0 0dc2470b9bcc a4ac589e2ead
+> {"call":"a","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"a","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"a","args":[{"int":"0"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"a","args":[{"int":"1"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"abort_discards_rest","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"before"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"int":"0"} 0
+> {"call":"abort_discards_rest","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"before"}],"effect":"Logger","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"b","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"b","args":[{"int":"3"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"b","args":[{"int":"0"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"b","args":[{"int":"1"}],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"block_with_installation","args":[]}
+< {"int":"21"} 21
+> {"call":"c","args":[],"grant":["Logger","Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"c","args":[],"grant":["Logger","Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"clauses_in_source_order","args":[]}
+< {"tuple":[{"string":"alice"},{"string":"nobody"}]} (\"alice\", \"nobody\")
+> {"call":"explicit_resume","args":[]}
+< {"int":"21"} 21
+> {"call":"fixed_resumes_once_per_request","args":[]}
+< {"tuple":[{"int":"7"},{"int":"7"}]} (7, 7)
+> {"call":"nested_and_scoped","args":[]}
+< {"tuple":[{"int":"10"},{"tuple":[{"int":"50"},{"int":"11"},{"int":"51"}]},{"int":"12"}]} (10, (50, 11, 51), 12)
+> {"call":"rows_bound_recursion","args":[]}
+< {"int":"4"} 4
+=== src-2d3093df
+parse 4f119e54d98b 0b4d23abc9fb
+check: rejected
+:1:12: error[type-declaration]: Unknown union U
+signatures 1abadb344b37
+format same
+=== src-2ebe6dcd
+parse f9a9f8aee86e a07417c3b75b
+check: verified
+  f: fn() -> fn(Int) -> Int?
+signatures 749d9c9c4153
+format 40f7f5370caf
+artifact v4 2889 501342ab7e69
+contract 2106dd781181
+bindings refused e03b482bb8fe refused
+> {"call":"f","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== src-2fef413b
+parse aae12077af42 6dd2f294c64b
+check: verified
+  main: fn() -> Int
+signatures 7831de7cc6e5
+format b428bd4724be
+artifact v4 3075 975ddb7c51d6
+contract f19cb91fbe30
+bindings 42b8cf3f8548 04c5f11bc855 4818a65f7989
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== src-30350e67
+parse fd9ffca7c910 f243d8b261ac
+check: verified
+  f: fn() -> fn() -> Int
+signatures 80285efb060c
+format cf8398daa3eb
+artifact v4 2829 0ab541ce7731
+contract 421e9b48d2a5
+bindings refused b5364a1d4689 refused
+> {"call":"f","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== src-32304ae7
+parse 7d37e3cc0b9f df80a19a55d2
+check: rejected
+:4:1: error[duplicate-declaration]: Duplicate declaration f
+  f: fn() -> Int
+signatures 22166a346bfd
+format same
+=== src-3301361e
+parse 4e56fd2cb205 a70ce6236070
+check: rejected
+:1:13: error[type-declaration]: Unknown union U
+signatures 1abadb344b37
+format a25458d73cab
+=== src-3415b750
+parse 218030734e97 d44bf305f476
+check: rejected
+:1:15: error[unknown-name]: Unknown name g
+  f: fn() -> fn() -> Never
+signatures 779bda88f286
+format cae438261229
+=== src-35a6e547
+parse 8676e13ee58e 41f7bb77c564
+check: verified
+signatures 66c905ef90ac
+format 4f48a286365c
+artifact v4 2820 440845d4b69d
+contract dd1f6a43945d
+=== src-35c3af6e
+parse 50797a14671b e8518de3b954
+check: verified
+  add: fn(Int) -> ()
+  apply: fn(Int, fn(Int) -> Int) -> Int
+  collecting: collecting() for Build
+  control: fn() -> (Int, Int)
+  count: count(Int) for Counter
+  digits: fn(Int) -> Int
+  early: fn(Int) -> Int
+  el: fn(fn() -> ()) -> ()
+  fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
+  group: fn(fn() -> ()) -> Int
+  handled: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  next: fn() -> Int
+  ordered: fn() -> (Int, (Int, Int))
+  pair: fn(Int, Int, fn(Int, Int) -> Int) -> Int
+  skip: fn(Int, fn() -> Int) -> Int
+  twice: fn(fn() -> Int) -> (Int, Int)
+  values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
+  views: fn() -> Int
+  wrap: fn(Int, fn() -> Int) -> (Int, Int)
+signatures 8ecca468f431
+format 76aa85e6c25c
+artifact v4 7988 f7b7a2b64d15
+contract c2f44c86773e
+bindings ad3058217277 4db020b3e72d 9daa3b91cfa3
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"add","args":[{"int":"0"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"1"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"control","args":[]}
+< {"tuple":[{"int":"7"},{"int":"1"}]} (7, 1)
+> {"call":"digits","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"3"}]}
+< {"int":"7"} 7
+> {"call":"early","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"1"}]}
+< {"int":"3"} 3
+> {"call":"handled","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"0"},{"tuple":[{"int":"1"},{"int":"12"}]}]} (0, (1, 12))
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"6"},{"int":"6"},{"int":"40"},{"int":"2"},{"int":"94"},{"int":"6"},{"int":"7"}]} (6, 6, 40, 2, 94, 6, 7)
+> {"call":"views","args":[]}
+< {"int":"312"} 312
+=== src-35ebe531
+parse bf94985f7f39 c74e303e7fd4
+check: rejected
+:17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Countdown, and Iterate determines Item, State from Source, so a key has at most o... 355 characters d81a78c29871
+  impl Iterate#171: impl Iterate#171() for Iterate
+  impl Iterate#354: impl Iterate#354() for Iterate
+  main: fn() -> Int
+signatures 4bf943826c69
+format b018e57af03d
+=== src-3682c1f4
+parse 12b152f1a553 d7971309a1d5
+check: verified
+signatures f518e3bb45dc
+format 357299d2bba6
+artifact v4 2824 e6afd5f961b2
+contract da6d70cbe80b
+=== src-36ccba0d
+parse be0b80373212 f033c3150214
+check: rejected
+:3:11: error[unknown-name]: Unknown name name
+  f: fn() -> String
+signatures 7c626ecdaef9
+format ab2c4e63a4e1
+=== src-37c34ef0
+parse b648606bfc23 e8c3f6da04d7
+check: verified
+signatures 3d844f017963
+format c2613e64b0bf
+artifact v4 2847 8a0736ca5994
+contract 8241f45956b0
+=== src-389873e4
+parse 77cefc01afd3 d1ce4c683a67
+check: rejected
+:5:25: error[unknown-type]: Expected an effect with all its type arguments
+:6:29: error[unknown-type]: Expected an effect with all its type arguments
+:7:45: error[unknown-type]: F is an effect parameter and cannot be used as a value type
+:8:50: error[requirements]: F is one effect and cannot be spread as a row
+  bad: fn() -> ()
+  mixed: fn(Effect<'a, Int>, 'a) -> ()
+  partial: fn() -> ()
+  spread: fn(Effect<'a, Int>) -> ()
+signatures 179aea451bfa
+format a86384bdefe0
+=== src-38b63394
+parse 60d27f57047e a90c27ac6657
+check: verified
+signatures 89e2a4057de3
+format a6fe522f039d
+artifact v4 2867 86ad3e429ea7
+contract 1798f48244e8
+=== src-397c1b1c
+parse 6d12e5015303 691026b02153
+check: rejected
+:20:9: error[unknown-name]: Unknown variable state
+  door: door() for Door
+  main: fn() -> ()
+signatures 2dbf7b4187b0
+format same
+=== src-3c71900b
+parse 777fc01e57f0 42bf8006e1b1
+check: rejected
+:94:8: error[arity]: add expects 2 argument(s), got 1
+:98:6: error[not-callable]: Int is not callable
+:101:8: error[arity]: Invalid partial application: account for every parameter
+  add: fn(Int, Int) -> Int
+  callbacks: fn() -> Int
+  count: count(Int) for Counter
+  draw: fn() -> Int
+  invalid_partial: fn() -> Never
+  later: fn() -> fn() -> Int
+  next: fn() -> Int
+  not_callable: fn() -> Never
+  pair: fn() -> (Int, Int)
+  partial: fn() -> ((Int, Int), (Int, Int))
+  returned_closure: fn() -> (Int, Int, Int)
+  save: fn() -> fn() -> (Int, Int)
+  saved: fn() -> (Int, (Int, Int), Int)
+  shared_location: fn() -> Int
+  step: fn(String) -> ()
+  stored: fn() -> (Int, Int, Int)
+  tag: fn('a, Int) -> ('a, Int)
+  twice: fn(Int) -> Int
+  wrong_arity: fn() -> Never
+signatures 6a66d01f7f52
+format same
+=== src-3d5a582b
+parse 7681922f6afb fa62cb89cc48
+check: rejected
+:19:5: error[unknown-operation]: Door has no operation Slam
+  door: door() for Door
+  main: fn() -> Result<(), Nope>
+signatures 8e6179de3f4e
+format same
+=== src-3d9c92e3
+parse 78ead6d850fd 930780a71210
+check: verified
+signatures f8b969580ffb
+format fd8642900624
+artifact v4 2815 384065645289
+contract 8a306200d4a0
+=== src-3ed68945
+parse 8702160fdce5 dfad7c6715e6
+check: verified
+signatures a4ad78bb6229
+format b71b1460ebd1
+artifact v4 2811 ea0db48ba41a
+contract 38762737844d
+=== src-4139e5f0
+parse 9dd9e92f1251 e20f655fe195
+check: rejected
+:3:5: error[immutable-assign]: Cannot assign to immutable binding x
+  f: fn() -> ()
+signatures 86dd68f9fccf
+format same
+=== src-41727f5b
+parse ed36b72a0798 bf13acd0c7e9
+check: rejected
+:5:9: error[type-mismatch]: + operand: expected Int, found String
+:8:5: error[type-mismatch]: Negation: expected Int, found String
+:11:5: error[type-mismatch]: conditional predicate: expected Bool, found Int
+:14:13: error[type-mismatch]: && operand: expected Bool, found Int
+:17:15: error[type-mismatch]: && operand: expected Bool, found Int
+:17:26: error[type-mismatch]: || operand: expected Bool, found Int
+:20:16: error[not-comparable]: fn() -> Int values cannot be compared with ==
+:23:7: error[type-mismatch]: Cannot compare with ==: expected String, found Int
+:26:5: error[unknown-name]: Unknown name nope
+:30:5: error[immutable-assign]: Cannot assign to immutable binding x
+:34:7: error[not-callable]: Cannot select .Next from Int
+  add_string: fn() -> Int
+  and_int: fn() -> Bool
+  compare_functions: fn() -> Bool
+  compare_mixed: fn() -> Bool
+  if_int: fn() -> Int
+  immutable: fn() -> Int
+  negate_string: fn() -> Int
+  select_from_int: fn() -> Never
+  short_circuit: fn() -> (Bool, Bool)
+  unknown_name: fn() -> Never
+signatures 5d301309cb7f
+format same
+=== src-4180bdfd
+parse 2aa7cf14c5f4 468e88d8f22d
+check: rejected
+:19:5: error[pattern]: Unknown constructor Gone in a pattern
+  door: door() for Door
+  main: fn() -> Result<(), Nope>
+signatures 8e6179de3f4e
+format same
+=== src-41e3299b
+parse eafe6b8ed6a9 f6f5b0ea638b
+check: verified
+  f: fn() -> fn('a) -> 'a
+signatures da2e7360fcf4
+format same
+artifact v4 2837 68dce2d0b03e
+contract 09a3850f3a49
+bindings refused 7da0fcb84dfa refused
+> {"call":"f","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== src-41e68fa1
+parse e95c53f2e25c
+check: verified
+  composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
+  counts: fn() -> (Int, Int, Int)
+  first_two: fn(String) -> List<String>
+  impl Iterate#10433: impl Iterate#10433() for Iterate
+  impl Iterate#2621: impl Iterate#2621() for Iterate
+  impl Iterate#448: impl Iterate#448() for Iterate
+  impl Iterate#6488: impl Iterate#6488() for Iterate
+  impl Iterate#7139: impl Iterate#7139() for Iterate
+  impl Iterate#7856: impl Iterate#7856() for Iterate
+  impl Iterate#9048: impl Iterate#9048() for Iterate
+  impl Iterate#9779: impl Iterate#9779() for Iterate
+  labels: fn(List<String>) -> String
+  logged: fn(List<Int>) -> Int
+  numbered: fn(String) -> List<(Int, String)>
+  pairs: fn() -> (List<(Int, String)>, List<(Int, Int)>)
+  reuse: fn() -> (Int, Int, List<(Int, Int)>)
+  squares_of_evens: fn(Int) -> List<Int>
+  windows: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
+  and 32 imported 199c9ecc519f
+signatures dd145c0f1141
+format same
+artifact v4 29805 a06576753034
+contract 376eccaf3030
+bindings 57972a0fac72 5fee06dc5a9b 68f27efd5ce4
+> {"call":"composed","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"int":"30"}]},{"tuple":[{"int":"1"},{"int":"20"}]},{"tuple":[{"int":"2"},{"int":"10"}]}]},{"list":[{"string":"a!"},{"string":"b!"}]},{"list":[{... 329 characters 6380484105ec
+> {"call":"counts","args":[]}
+< {"tuple":[{"int":"0"},{"int":"0"},{"int":"3"}]} (0, 0, 3)
+> {"call":"first_two","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[]} []
+> {"call":"first_two","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"first_two","args":[{"string":""}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"list":[{"string":"a é\n"},{"string":"ab"}]} [\"a é\\n\", \"ab\"]
+> {"call":"first_two","args":[{"string":"a é\n"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[{"string":"ab"}]} [\"ab\"]
+> {"call":"labels","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"string":"0=ab;1=;"} \"0=ab;1=;\"
+> {"call":"labels","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"string":"0=;1=a é\n;"} \"0=;1=a é\\n;\"
+> {"call":"labels","args":[{"list":[]}]}
+< {"string":""} \"\"
+> {"call":"logged","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:3"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"3"} 3
+> {"call":"logged","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:3"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"logged","args":[{"list":[{"int":"0"},{"int":"1"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:1"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"logged","args":[{"list":[]}],"grant":["Log"]}
+< {"int":"0"} 0
+> {"call":"numbered","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[]} []
+> {"call":"numbered","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"numbered","args":[{"string":""}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"list":[{"tuple":[{"int":"1"},{"string":"a é\n"}]}]} [(1, \"a é\\n\")]
+> {"call":"numbered","args":[{"string":"a é\n"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"list":[{"tuple":[{"int":"1"},{"string":"ab"}]}]} [(1, \"ab\")]
+> {"call":"pairs","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"string":"a"}]},{"tuple":[{"int":"1"},{"string":"b"}]},{"tuple":[{"int":"2"},{"string":"c"}]}]},{"list":[{"tuple":[{"int":"1"},{"int":"2"}]},{"... 281 characters eb925c70463e
+> {"call":"reuse","args":[]}
+< {"tuple":[{"int":"3"},{"int":"9"},{"list":[{"tuple":[{"int":"0"},{"int":"0"}]},{"tuple":[{"int":"1"},{"int":"1"}]},{"tuple":[{"int":"2"},{"int":"2"}]}]}]} (3, 9, [(0, 0), (1, 1), (2, 2)])
+> {"call":"squares_of_evens","args":[{"int":"3"}]}
+< {"list":[{"int":"0"},{"int":"4"},{"int":"16"}]} [0, 4, 16]
+> {"call":"squares_of_evens","args":[{"int":"0"}]}
+< {"list":[]} []
+> {"call":"squares_of_evens","args":[{"int":"1"}]}
+< {"list":[{"int":"0"}]} [0]
+> {"call":"windows","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"3"},{"int":"4"},{"int":"5"}]},{"list":[{"int":"1"},{"int":"2"}]},{"list":[]}]} ([1, 2], [3, 4, 5], [1, 2], [])
+=== src-4269289f
+parse 488e86f50cf3
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module missing/module: no file telos-cli/missing/module.telos
+format same
+=== src-426d972a
+parse 06668e91d608 3ae935cf6c00
+check: rejected
+:1:1: error[unknown-type]: Unknown type State
+:1:18: error[unknown-name]: .Ready needs a known constructor family. Qualify it with its type
+:1:27: error[unknown-name]: .Done needs a known constructor family. Qualify it with its type
+:1:36: error[unknown-name]: .Waiting needs a known constructor family. Qualify it with its type
+:1:45: error[unknown-name]: .Ready needs a known constructor family. Qualify it with its type
+  f: fn(?unchecked) -> Never
+signatures a1ba9d629551
+format b139856ce59d
+=== src-43057272
+parse a855fe63369c 01f40c381cef
+check: verified
+  bucket: fn(Int) -> String
+  length: fn(Slice) -> Int
+  slice: fn(Int, Int) -> Slice
+  total: fn(Range) -> Int
+  window: fn(Int, Int) -> Range
+signatures 72e7f11af208
+format 53748fd09b95
+artifact v4 3759 2835ce141feb
+contract bb2f94b80ff8
+bindings e9f405ef7ff2 f887f169c418 3fe2acf68767
+> {"call":"bucket","args":[{"int":"3"}]}
+< {"string":"small"} \"small\"
+> {"call":"bucket","args":[{"int":"0"}]}
+< {"string":"zero"} \"zero\"
+> {"call":"bucket","args":[{"int":"1"}]}
+< {"string":"small"} \"small\"
+> {"call":"length","args":[{"variant":{"family":"Slice","tag":"Slice","fields":[{"range":{"first":"1","last":"3"}}]}}]}
+< {"int":"3"} 3
+> {"call":"length","args":[{"variant":{"family":"Slice","tag":"Slice","fields":[{"range":{"first":"1","last":"2"}}]}}]}
+< {"int":"2"} 2
+> {"call":"length","args":[{"variant":{"family":"Slice","tag":"Slice","fields":[{"range":{"first":"1","last":"1"}}]}}]}
+< {"int":"1"} 1
+> {"call":"slice","args":[{"int":"3"},{"int":"0"}]}
+< {"variant":{"family":"Slice","fields":[{"range":{"first":"3","last":"0"}}],"tag":"Slice"}} Slice(3..0)
+> {"call":"slice","args":[{"int":"0"},{"int":"1"}]}
+< {"variant":{"family":"Slice","fields":[{"range":{"first":"0","last":"1"}}],"tag":"Slice"}} Slice(0..1)
+> {"call":"slice","args":[{"int":"1"},{"int":"12"}]}
+< {"variant":{"family":"Slice","fields":[{"range":{"first":"1","last":"12"}}],"tag":"Slice"}} Slice(1..12)
+> {"call":"total","args":[{"range":{"first":"1","last":"3"}}]}
+< {"int":"6"} 6
+> {"call":"total","args":[{"range":{"first":"1","last":"2"}}]}
+< {"int":"3"} 3
+> {"call":"total","args":[{"range":{"first":"1","last":"1"}}]}
+< {"int":"1"} 1
+> {"call":"window","args":[{"int":"3"},{"int":"0"}]}
+< {"range":{"first":"3","last":"0"}} 3..0
+> {"call":"window","args":[{"int":"0"},{"int":"1"}]}
+< {"range":{"first":"0","last":"1"}} 0..1
+> {"call":"window","args":[{"int":"1"},{"int":"12"}]}
+< {"range":{"first":"1","last":"12"}} 1..12
+=== src-43bb7261
+parse 26fff0b8dd2b 109aabdb9123
+check: rejected
+:19:5: error[machine]: The alternatives of a pattern must bind the same names: {} vs {n}
+  door: door() for Door
+  main: fn() -> Result<(), Nope>
+signatures 8e6179de3f4e
+format same
+=== src-45924519
+parse 1251b71487a1 b56702d1ad2d
+check: rejected
+:4:20: error[type-mismatch]: The answer type is hidden. Match the operation and perform its typed alias instead
+  forged: fn(Effect<Workspace>) -> String
+signatures 81cbebafa525
+format 2faa49a4aa4d
+=== src-4710a1a0
+parse e44bc2b5b956 dba0d710f256
+check: rejected
+:2:5: error[unknown-name]: Unknown name g
+  f: fn() -> Never
+signatures e4f08cc863a4
+format same
+=== src-48dd29df
+parse 6da4b5499ba7 d87e29cf9e2d
+check: rejected
+:5:25: error[unknown-type]: Expected an effect with all its type arguments
+:8:29: error[unknown-type]: Expected an effect with all its type arguments
+:11:45: error[unknown-type]: F is an effect parameter and cannot be used as a value type
+:14:50: error[requirements]: F is one effect and cannot be spread as a row
+  bad: fn() -> ()
+  mixed: fn(Effect<'a, Int>, 'a) -> ()
+  partial: fn() -> ()
+  spread: fn(Effect<'a, Int>) -> ()
+signatures 179aea451bfa
+format same
+=== src-494beb2e
+parse 3061f5ce4be3 4fd73e37b618
+check: rejected
+:42:57: error[unknown-name]: cli is not a module imported in module src-494beb2e
+format eaa1d82a05af
+=== src-4a00b5ab
+parse 99013d1302f0 4011ec0fc39e
+check: rejected
+:101:5: error[unknown-name]: Unknown name On
+  commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
+  counting_from: counting_from(Int) for Counter
+  inline_effect: fn() -> (Bool, Bool, Bool)
+  live_reference: fn() -> (Int, Int, Int)
+  meter: meter(Int) for Meter
+  private_state: fn() -> Never
+  setup_once_per_installation: fn() -> (Int, Int, Int)
+  shared: fn() -> (Int, Int, Int)
+  steps: steps() for Steps
+  three: fn() -> (Int, Int, Int)
+  toggle: toggle() for Toggle
+signatures 88fe529f9bb1
+format same
+=== src-4d1448b5
+parse 8eb81053e5a7 d39ce844fab9
+check: verified
+signatures 3d844f017963
+format same
+artifact v4 2847 927b9bbd5bd2
+contract 9a71014d22fd
+=== src-4d32a0b2
+parse 61083a503003 3c72b94aa4cd
+check: rejected
+:95:8: error[arity]: Invalid partial application: account for every parameter
+  add: fn(Int, Int) -> Int
+  callbacks: fn() -> Int
+  count: count(Int) for Counter
+  draw: fn() -> Int
+  invalid_partial: fn() -> Never
+  later: fn() -> fn() -> Int
+  next: fn() -> Int
+  pair: fn() -> (Int, Int)
+  partial: fn() -> ((Int, Int), (Int, Int))
+  returned_closure: fn() -> (Int, Int, Int)
+  save: fn() -> fn() -> (Int, Int)
+  saved: fn() -> (Int, (Int, Int), Int)
+  shared_location: fn() -> Int
+  step: fn(String) -> ()
+  stored: fn() -> (Int, Int, Int)
+  tag: fn('a, Int) -> ('a, Int)
+  twice: fn(Int) -> Int
+signatures 09897ff02c19
+format same
+=== src-4e2ea7ba
+parse bb7fbcb529bb 0c9895026dc9
+check: verified
+  make: fn(String) -> UserId
+  name: fn(UserId) -> String
+  same: fn(UserId, UserId) -> Bool
+signatures 40ee1019dff4
+format same
+artifact v4 3198 a2a566b0628c
+contract 4765f9f17a35
+bindings 32bd6ccabb77 639ac76c8e4b da1596994e24
+> {"call":"make","args":[{"string":"ab"}]}
+< {"variant":{"family":"UserId","fields":[{"string":"ab"}],"tag":"UserId"}} UserId(\"ab\")
+> {"call":"make","args":[{"string":""}]}
+< {"variant":{"family":"UserId","fields":[{"string":""}],"tag":"UserId"}} UserId(\"\")
+> {"call":"make","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"UserId","fields":[{"string":"a é\n"}],"tag":"UserId"}} UserId(\"a é\\n\")
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
+< {"string":"ab"} \"ab\"
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}}]}
+< {"string":""} \"\"
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
+< {"bool":false} false
+=== src-51286010
+parse 01def3cae342 7e98397a31c7
+check: rejected
+:6:26: error[type-mismatch]: The installation around it for Find<Int> determines V = Bool, but this request needs V = String: Find determines V from its key, so no other implementation is tried (spec §5.6.6)
+  bad: fn() -> String
+  impl Find#40: impl Find#40() for Find
+  local: local() for Find
+signatures 4ce8f42d2cc7
+format 6b0d826a0d66
+=== src-51bf17cb
+parse c850d16fa738 04154e6d4772
+check: rejected
+:1:8: error[unknown-name]: Unknown name ui
+:1:16: error[unknown-name]: Unknown name ui
+:2:1: error[unknown-name]: Unknown name on
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 587eca015ac2
+=== src-51f33cad
+parse d1277d26cb7a da48ace1877f
+check: verified
+signatures f518e3bb45dc
+format 357299d2bba6
+artifact v4 2824 d0688245d479
+contract f666e1281c27
+=== src-5458d526
+parse ae8d4f98e725 06afc4b7a214
+check: verified
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  count: count(Int) for Counter
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures 67aa678345bf
+format same
+artifact v4 4917 3f2ad0ac92cc
+contract 3b1fdb947da8
+bindings refused d1cf9afe4f33 refused
+> {"call":"closures","args":[]}
+< {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
+> {"call":"double","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"double","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"double","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"2"}]} (0, 2)
+> {"call":"flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"make","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"opaque":"<fn sub>"} <fn sub>
+> {"call":"make","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"3"}}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"12"},{"int":"3"}]}]} ((0, 1), (12, 3))
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"sub","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"sub","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"-1"} -1
+> {"call":"sub","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"-11"} -11
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
+=== src-5785750c
+parse 797d3edb6d16 be30fca7145a
+check: rejected
+:1:13: error[error-type-position]: The error set E names A, which is not a declared error
+:1:19: error[error-type-position]: The error set E names B, which is not a declared error
+signatures 1abadb344b37
+format 045650f009c5
+=== src-5a4aed3d
+parse 35d79bf8380a 13d6c9df16c2
+check: rejected
+:2:6: error[propagate-non-result]: ! expects a Result, got Int
+  g: fn() -> Never
+signatures b5aadc0181d7
+format same
+=== src-5a6a75d1
+parse 495dbb59bc8e 398a5ee683e7
+check: rejected
+:1:1: error[unknown-effect]: machine m is for unknown effect E
+  m: m() for E
+signatures ab31f8423b94
+format same
+=== src-5b33ee1e
+parse 0a2c68c1318e ecd1bdc24ccc
+check: rejected
+:2:21: error[type-mismatch]: let x: expected String, found Int
+  f: fn() -> String
+signatures 7c626ecdaef9
+format same
+=== src-5d1ebf13
+parse 98a5477eaa29 af33983e326e
+check: rejected
+:4:1: error[requirements]: bad requires Counter outside its declared requirements
+  bad: fn() -> Int
+signatures 0d4dd0b00dae
+format same
+=== src-6122dc44
+parse 95bfa00cf5d3 d4d068295b16
+check: verified
+  add: fn(Int) -> ()
+  apply: fn(Int, fn(Int) -> Int) -> Int
+  collecting: collecting() for Build
+  control: fn() -> (Int, Int)
+  count: count(Int) for Counter
+  digits: fn(Int) -> Int
+  early: fn(Int) -> Int
+  el: fn(fn() -> ()) -> ()
+  fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
+  group: fn(fn() -> ()) -> Int
+  handled: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  next: fn() -> Int
+  ordered: fn() -> (Int, (Int, Int))
+  pair: fn(Int, Int, fn(Int, Int) -> Int) -> Int
+  skip: fn(Int, fn() -> Int) -> Int
+  twice: fn(fn() -> Int) -> (Int, Int)
+  values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
+  views: fn() -> Int
+  wrap: fn(Int, fn() -> Int) -> (Int, Int)
+signatures 8ecca468f431
+format same
+artifact v4 7986 e75d3f932f09
+contract 87c87cb2c39b
+bindings 15cc46ff19a0 e2097b5aba95 039bcf080d0e
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"add","args":[{"int":"0"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"1"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"control","args":[]}
+< {"tuple":[{"int":"7"},{"int":"1"}]} (7, 1)
+> {"call":"digits","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"3"}]}
+< {"int":"7"} 7
+> {"call":"early","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"1"}]}
+< {"int":"3"} 3
+> {"call":"handled","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"0"},{"tuple":[{"int":"1"},{"int":"12"}]}]} (0, (1, 12))
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"6"},{"int":"6"},{"int":"40"},{"int":"2"},{"int":"94"},{"int":"6"},{"int":"7"}]} (6, 6, 40, 2, 94, 6, 7)
+> {"call":"views","args":[]}
+< {"int":"312"} 312
+=== src-61551840
+parse 9c7c09f42ed0 e44e65dfd38b
+check: rejected
+:2:5: error[non-exhaustive]: This match does not cover Some(_); add an arm for it or a catch-all _
+:2:11: error[unknown-name]: Unknown name x
+:3:19: error[unknown-name]: Unknown variable going
+  f: fn() -> ()
+signatures 86dd68f9fccf
+format same
+=== src-61b0a2d6
+parse cd23fb672ee4 a8967c294ec7
+check: rejected
+:8:1: error[non-exhaustive]: machine door has no clause for Door.Close
+  door: door() for Door
+  main: fn() -> Result<(), Nope>
+signatures 8e6179de3f4e
+format same
+=== src-63ecc254
+parse 4087dcb47e35 a0ef6817598b
+check: verified
+  f: fn() -> { get: fn('a) -> 'a, name: Int }
+signatures eeb4551833f4
+format same
+artifact v4 2866 a18512bb652e
+contract 0c8d934704a5
+bindings refused 8f51ec963435 refused
+> {"call":"f","args":[]}
+< {"opaque":"{ get: <closure>, name: 1 }"} { get: <closure>, name: 1 }
+=== src-64f748a4
+parse a3a75adb2f47 a9d1d0c56ba9
+check: rejected
+:1:1: error[unknown-type]: Unknown type A
+signatures ee9eb568e241
+format ad58aa8616fe
+=== src-65be7dfb
+parse a9074398d465 eb6b82ea1f0a
+check: rejected
+:18:1: error[unknown-type]: An implementation head writes every type argument of Iterate, its determined parameters Item, State included; got 2 of 3 (spec §5.6.6)
+  impl Iterate#170: impl Iterate#170() for Iterate
+  impl Iterate#371: impl Iterate#371() for Iterate
+  main: fn() -> Int
+signatures a47f77fa834c
+format same
+=== src-6740e50f
+parse 2bba70e889a2 17f2f831f7e2
+check: rejected
+:22:29: error[type-mismatch]: let s: expected String, found Int
+  impl Iterate#170: impl Iterate#170() for Iterate
+  main: fn() -> Int
+signatures b99aeaa79b69
+format same
+=== src-6859890d
+parse c7e8ecccfbb9 ba543c8b470e
+check: rejected
+:43:7: error[arity]: make expects 0 argument(s), got 1
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  count: count(Int) for Counter
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  overfull: fn() -> Never
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures b0f3786a98a9
+format same
+=== src-6a1be3ff
+parse 797d3edb6d16 3962f4ffaee0
+check: rejected
+:1:11: error[error-type-position]: The error set E names A, which is not a declared error
+:1:17: error[error-type-position]: The error set E names B, which is not a declared error
+signatures 1abadb344b37
+format same
+=== src-6bfccd70
+parse a9ec2bd7bb69 84806068a780
+check: verified
+  dial: dial() for Dial
+  echo: echo(Int) for Echo
+  invalid_transition: fn() -> (Int, Int)
+  other: fn() -> Int
+  own: fn() -> Int
+signatures 6fdab5e5ce06
+format same
+artifact v4 3683 34de9e7be2f0
+contract e6372c7dba8d
+bindings 5a0c884fb84d 592cba12305f b2c1ff8d1d60
+> {"call":"invalid_transition","args":[]}
+< {"failed":{"code":"no-clause","kind":"runtime","message":"machine dial has no transition for <op Dial.Turn(2)> in state 1","span":[297,298]}}
+> {"call":"other","args":[]}
+< {"int":"1"} 1
+> {"call":"own","args":[]}
+< {"failed":{"code":"self-request","kind":"runtime","message":"Defect: machine echo received <op Echo.Value()> from inside its own clause","span":[488,493]}}
+=== src-6d4e5642
+parse f186b16824e7 9327f14e9c05
+check: rejected
+:8:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Board, and Iterate determines Item, State from Source, so a key has at most one ca... 350 characters c27cad208679
+  impl Iterate#107: impl Iterate#107() for Iterate
+  impl Iterate#31: impl Iterate#31() for Iterate
+signatures 3c34fd529ec0
+format same
+=== src-6d7331e0
+parse 3cedfadb5649 5d9d97bfb92f
+check: rejected
+:21:10: error[type-mismatch]: The canonical implementation for Iterate<Countdown> determines Item = Int, but this request needs Item = String: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
+  impl Iterate#170: impl Iterate#170() for Iterate
+  main: fn() -> Int
+  total: fn() -> Int
+signatures 13cb838095c9
+format same
+=== src-6d9098c5
+parse f852f8d8135b 6d5f6fcc81b5
+check: verified
+signatures 2e7d79b75c91
+format 3bdcdad6e7f8
+artifact v4 2828 0bdfc2d8a54e
+contract c40f7b58bb1b
+=== src-706bf7c4
+parse e855ef618e17 d13845fa2c5f
+check: rejected
+:2:5: error[unknown-name]: Unknown name apply
+  f: fn() -> Never
+signatures e4f08cc863a4
+format same
+=== src-70bd85dd
+parse 2482a23bbc70 ae0a9df638d4
+check: verified
+signatures a4ad78bb6229
+format b71b1460ebd1
+artifact v4 2811 14e269efcbe5
+contract 7ec24c79ef05
+=== src-71a13eb6
+parse 024d48928cba 3f284a84bfd9
+check: rejected
+:2:13: error[unknown-name]: Unknown name g
+:3:12: error[unknown-name]: Unknown name retry
+:4:5: error[unknown-name]: Unknown name h
+:5:15: error[unknown-name]: Unknown name c
+  f: fn() -> Never
+signatures e4f08cc863a4
+format same
+=== src-71c612d2
+parse 4181220b8587 8de40c44739e
+check: rejected
+:96:6: error[not-callable]: Int is not callable
+  add: fn(Int, Int) -> Int
+  callbacks: fn() -> Int
+  count: count(Int) for Counter
+  draw: fn() -> Int
+  later: fn() -> fn() -> Int
+  next: fn() -> Int
+  not_callable: fn() -> Never
+  pair: fn() -> (Int, Int)
+  partial: fn() -> ((Int, Int), (Int, Int))
+  returned_closure: fn() -> (Int, Int, Int)
+  save: fn() -> fn() -> (Int, Int)
+  saved: fn() -> (Int, (Int, Int), Int)
+  shared_location: fn() -> Int
+  step: fn(String) -> ()
+  stored: fn() -> (Int, Int, Int)
+  tag: fn('a, Int) -> ('a, Int)
+  twice: fn(Int) -> Int
+signatures a1af444240e8
+format same
+=== src-71d1c779
+parse 4998d1148565 ff8cde0bc298
+check: rejected
+:1:1: error[unknown-type]: Unknown type Foo
+  f: fn(?unchecked) -> Never
+signatures 60c0a76640ca
+format same
+=== src-734edd2f
+parse 828998967b9a dd347f3e7895
+check: verified
+signatures f8b969580ffb
+format same
+artifact v4 2817 7505a12a87b5
+contract a95d271a7033
+=== src-73644cab
+parse 7151e3b8e068 0d4bad6725d1
+check: rejected
+:4:1: error[handler]: impl x has no clause for Ask.Put; performing it under this implementation fails at run time
+  x: x() for Ask
+signatures b896d78cf64a
+format same
+=== src-7395d7db
+parse 828998967b9a 7265f8121527
+check: verified
+signatures f8b969580ffb
+format same
+artifact v4 2815 9e4f0c655ca5
+contract eef95adcebc7
+=== src-740bbc11
+parse 56cc1b412df2 f52774c093ef
+check: rejected
+:3:9: error[pattern]: Pattern "a" cannot match: expected String, found Int
+  g: fn(Int) -> Int
+signatures 5c98977d03c6
+format same
+=== src-74ae1a12
+parse abd7f242d32d 0262cfd688b1
+check: rejected
+:1:1: error[unknown-type]: Unknown type State
+:2:10: error[unknown-name]: .Ready needs a known constructor family. Qualify it with its type
+:2:19: error[unknown-name]: .Done needs a known constructor family. Qualify it with its type
+:2:28: error[unknown-name]: .Waiting needs a known constructor family. Qualify it with its type
+:2:37: error[unknown-name]: .Ready needs a known constructor family. Qualify it with its type
+  f: fn(?unchecked) -> Never
+signatures a1ba9d629551
+format same
+=== src-75fef108
+parse bcfb0d7b332a 8e44c286acbf
+check: rejected
+:1:1: error[unknown-effect]: machine m is for unknown effect E
+  m: m() for E
+signatures ab31f8423b94
+format b1c4d8b633d5
+=== src-770e45ea
+parse 5207bf95e302 040a7267674f
+check: rejected
+:5:13: error[type-mismatch]: Argument 1 of operation Put: expected Int, found String
+  f: fn() -> ()
+signatures 6d410dd9ca71
+format same
+=== src-773b031d
+parse d843671adfb1 7eec7118a268
+check: verified
+  m: m() for M
+signatures 032d21d00ada
+format same
+artifact v4 2903 82581d52dda2
+contract f9d5053c86cd
+=== src-7be0e523
+parse a24dce14ff48 6633c7b88599
+check: rejected
+:3:14: error[requirements]: requires names E, which is not an effect
+  f: fn(Int) -> Int
+  g: fn() -> Int
+signatures a0a5254d9757
+format same
+=== src-7ca06deb
+parse 9f8e94e91847 7816614a674b
+check: incomplete
+:14:15: incomplete[unchecked]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
+  f: fn(A) -> Int
+  g: fn(A) -> Int
+  main: fn() -> Int
+signatures 93a706913317
+format same
+=== src-7ca10914
+parse a44dd0e03702 965f39ea398a
+check: rejected
+:10:26: error[machine]: counter: the Increment clause must return the next state, not a pair; Increment has no reply
+  counter: counter() for Counter
+  main: fn() -> Int
+signatures ce030cb105ac
+format same
+=== src-7dd5032b
+parse 72a1d21f90ea 77d331825bff
+check: verified
+  call: fn(fn() -> 'a) -> 'a
+  callback_boundary: fn() -> (Result<Never, Missing>, Int)
+  capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
+  check: fn(Int) -> Result<Int, Odd>
+  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  find: fn(Int) -> Result<Int, Unavailable>
+  forward: fn(Bool) -> Result<Int, NotFound>
+  inside_match: fn() -> (Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>)
+  missing: fn() -> Result<Never, Missing>
+  nested: fn() -> Result<'a, Unavailable>
+  nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
+  propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
+  raise: fn(Result<'a, Never>) -> Result<'a, Never>
+  recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
+  require: fn(Int) -> Result<Int, NotFound | Unavailable>
+  stop: fn() -> Result<Int, NotFound>
+  twice: fn(Int) -> Result<Int, Odd>
+signatures 6e470ee5e7bf
+format same
+artifact v4 5428 9ebe8ce5ae46
+contract 96a268e54e61
+bindings 5fc7897ef947 522b005b58ab c733434f5a1a
+> {"call":"callback_boundary","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Missing"}}},{"int":"5"}]} (Err(Missing), 5)
+> {"call":"capture_and_raise","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}},{"ok":{"int":"3"}},{"err":{"error":{"fields"... 375 characters 1838fcf8f775
+> {"call":"check","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}} Err(Odd(3))
+> {"call":"check","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"check","args":[{"int":"1"}]}
+< {"ok":{"int":"2"}} Ok(2)
+> {"call":"classify","args":[{"ok":{"int":"3"}}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"classify","args":[{"err":{"error":{"name":"NotFound","fields":[{"int":"0"}]}}}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
+> {"call":"classify","args":[{"ok":{"int":"1"}}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"find","args":[{"int":"3"}]}
+< {"ok":{"int":"30"}} Ok(30)
+> {"call":"find","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"string":"offline"}],"name":"Unavailable"}}} Err(Unavailable(\"offline\"))
+> {"call":"find","args":[{"int":"1"}]}
+< {"ok":{"int":"10"}} Ok(10)
+> {"call":"forward","args":[{"bool":true}]}
+< {"err":{"error":{"fields":[{"int":"2"}],"name":"NotFound"}}} Err(NotFound(2))
+> {"call":"forward","args":[{"bool":false}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"forward","args":[{"bool":true}]}
+< {"err":{"error":{"fields":[{"int":"2"}],"name":"NotFound"}}} Err(NotFound(2))
+> {"call":"inside_match","args":[]}
+< {"tuple":[{"ok":{"int":"21"}},{"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"offline"}],"name":"Unavailable"}}}]} (Ok(21), Err(NotFound(1)), Err(Unavailable(\"offline\")))
+> {"call":"missing","args":[]}
+< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
+> {"call":"nested","args":[]}
+< {"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}} Err(Unavailable(\"down\"))
+> {"call":"nested_arms","args":[]}
+< {"tuple":[{"ok":{"int":"3"}},{"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"x"}],"name":"Unavailable"}}}]} (Ok(3), Err(NotFound(0)), Err(Unavailable(\"x\")))
+> {"call":"propagation","args":[]}
+< {"tuple":[{"ok":{"int":"4"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"ok":{"int":"12"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"bool":true}]} (Ok(4), Err(Odd(3)), Ok(12), Err(Odd(3)), true)
+> {"call":"recapture","args":[{"ok":{"int":"3"}}]}
+< {"tuple":[{"ok":{"int":"3"}},{"int":"3"}]} (Ok(3), 3)
+> {"call":"recapture","args":[{"err":{"error":{"name":"Missing","fields":[]}}}]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Missing"}}},{"int":"0"}]} (Err(Missing), 0)
+> {"call":"recapture","args":[{"ok":{"int":"1"}}]}
+< {"tuple":[{"ok":{"int":"1"}},{"int":"1"}]} (Ok(1), 1)
+> {"call":"require","args":[{"int":"3"}]}
+< {"ok":{"int":"31"}} Ok(31)
+> {"call":"require","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"string":"offline"}],"name":"Unavailable"}}} Err(Unavailable(\"offline\"))
+> {"call":"require","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}} Err(NotFound(1))
+> {"call":"stop","args":[]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}} Err(NotFound(1))
+> {"call":"twice","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}} Err(Odd(3))
+> {"call":"twice","args":[{"int":"0"}]}
+< {"ok":{"int":"4"}} Ok(4)
+> {"call":"twice","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}} Err(Odd(3))
+=== src-7fa2fcf3
+parse fe07355a9118 69bd06519af7
+check: verified
+signatures f8b969580ffb
+format same
+artifact v4 2817 00d29a224c95
+contract face76575a45
+=== src-81fdf35a
+parse 7a01b2141bf0 25b7bd13756b
+check: rejected
+:1:10: error[non-exhaustive]: This match does not cover Some(_); add an arm for it or a catch-all _
+:1:16: error[unknown-name]: Unknown name x
+:2:8: error[unknown-name]: Unknown variable going
+  f: fn() -> ()
+signatures 86dd68f9fccf
+format 672593c7668e
+=== src-823ba009
+parse 6adff6cd5a43 b4aa3478e340
+check: rejected
+:3:5: error[unknown-name]: Unknown name apply
+  f: fn() -> Never
+signatures e4f08cc863a4
+format same
+=== src-82830ef8
+parse 8a1db7a23c78 d6951584c9a0
+check: rejected
+:2:5: error[unknown-name]: Unknown name ui
+:2:13: error[unknown-name]: Unknown name ui
+:3:5: error[unknown-name]: Unknown name on
+  f: fn() -> Never
+signatures e4f08cc863a4
+format same
+=== src-85e2b145
+parse aca7f16e0aa6 39ee963ba882
+check: rejected
+:1:8: error[pattern]: A binding pattern must be irrefutable, but Some(x) does not match None
+  bad: fn(Int?) -> Int
+signatures d65baa8bffd7
+format same
+=== src-866b3382
+parse 4edf38320515 e61d9c981f0b
+check: rejected
+:2:5: error[unknown-name]: Unknown name a
+  f: fn() -> Int
+signatures 22166a346bfd
+format same
+=== src-8771a70e
+parse cd3bd3ad21ad bbbed5b18b16
+check: verified
+  aliases_bind_whole_and_parts: fn() -> ((Result<Int, NotFound>, Int), (Result<Int, NotFound>, Int), (Result<Int, NotFound | Unavailable>, Int))
+  clause_argument_alias: fn() -> (Int, (Int, String))
+  counting: counting(Int) for Counter
+  each_alternative: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  installation_aliases: fn() -> ((Int, Int, Int), (Int, Int, Int), Int)
+  migrate: fn(Counter, Counter) -> (Int, Int, Int)
+  or_patterns: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, (Result<Int, Never>, String), (Result<Int, Never>, String), Int)
+  payload: fn(Result<Int, Never>) -> Int
+  same_value: fn(('a, 'b)) -> ('a, 'b, 'b)
+  shadowing: fn() -> (Result<Int, Never>, Int)
+  small: fn(Result<Int, Never>) -> (Result<Int, Never>, String)
+  store: store() for Store
+  whole: fn(Result<Int, NotFound>) -> (Result<Int, NotFound>, Int)
+  wildcard_and_name_aliases: fn() -> (Int, Int, Int)
+signatures 8ca2e918d6cc
+format same
+artifact v4 5772 9522ce274b8d
+contract 116d1778e1dc
+bindings 9a9df9cdd637 c49c0fc607b4 348a639ce4d3
+> {"call":"aliases_bind_whole_and_parts","args":[]}
+< {"tuple":[{"tuple":[{"ok":{"int":"1"}},{"int":"1"}]},{"tuple":[{"err":{"error":{"fields":[{"int":"9"}],"name":"NotFound"}}},{"int":"9"}]},{"tuple":[{"err":{"error":{"fields":[{"string":... 298 characters 7a90908d06a9
+> {"call":"clause_argument_alias","args":[]}
+< {"tuple":[{"int":"7"},{"tuple":[{"int":"7"},{"string":"x"}]}]} (7, (7, \"x\"))
+> {"call":"each_alternative","args":[{"ok":{"int":"3"}}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
+> {"call":"each_alternative","args":[{"err":{"error":{"name":"NotFound","fields":[{"int":"0"}]}}}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
+> {"call":"each_alternative","args":[{"ok":{"int":"1"}}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"installation_aliases","args":[]}
+< {"tuple":[{"tuple":[{"int":"1"},{"int":"11"},{"int":"2"}]},{"tuple":[{"int":"12"},{"int":"13"},{"int":"14"}]},{"int":"3"}]} ((1, 11, 2), (12, 13, 14), 3)
+> {"call":"or_patterns","args":[]}
+< {"tuple":[{"ok":{"int":"1"}},{"err":{"error":{"fields":[{"int":"2"}],"name":"NotFound"}}},{"tuple":[{"ok":{"int":"2"}},{"string":"small"}]},{"tuple":[{"ok":{"int":"3"}},{"string":"other... 274 characters c687330d563e
+> {"call":"payload","args":[{"ok":{"int":"3"}}]}
+< {"int":"0"} 0
+> {"call":"payload","args":[{"ok":{"int":"0"}}]}
+< {"int":"0"} 0
+> {"call":"payload","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"shadowing","args":[]}
+< {"tuple":[{"ok":{"int":"5"}},{"int":"11"}]} (Ok(5), 11)
+> {"call":"small","args":[{"ok":{"int":"3"}}]}
+< {"tuple":[{"ok":{"int":"3"}},{"string":"other"}]} (Ok(3), \"other\")
+> {"call":"small","args":[{"ok":{"int":"0"}}]}
+< {"tuple":[{"ok":{"int":"0"}},{"string":"other"}]} (Ok(0), \"other\")
+> {"call":"small","args":[{"ok":{"int":"1"}}]}
+< {"tuple":[{"ok":{"int":"1"}},{"string":"small"}]} (Ok(1), \"small\")
+> {"call":"whole","args":[{"ok":{"int":"3"}}]}
+< {"tuple":[{"ok":{"int":"3"}},{"int":"3"}]} (Ok(3), 3)
+> {"call":"whole","args":[{"err":{"error":{"name":"NotFound","fields":[{"int":"0"}]}}}]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}},{"int":"0"}]} (Err(NotFound(0)), 0)
+> {"call":"whole","args":[{"ok":{"int":"1"}}]}
+< {"tuple":[{"ok":{"int":"1"}},{"int":"1"}]} (Ok(1), 1)
+> {"call":"wildcard_and_name_aliases","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"},{"int":"2"}]} (1, 2, 2)
+=== src-87cad829
+parse 8bb1761d86b5 4515f9287403
+check: rejected
+:5:12: error[type-mismatch]: The Get clause of impl x answers returns: expected Int, found String
+  x: x(String) for Ask
+signatures f893ca40ad19
+format same
+=== src-892858c5
+parse a3a75adb2f47 a9d1d0c56ba9
+check: rejected
+:1:1: error[unknown-type]: Unknown type A
+signatures ee9eb568e241
+format same
+=== src-8b6a27ef
+parse fd9be427dcad 9bacb748159c
+check: rejected
+:6:5: error[unused-result]: This Result<Int, A> is discarded; handle it, propagate it with !, or write let _ = ... (§8.2)
+  f: fn() -> Result<Int, A>
+  g: fn() -> Int
+signatures 4108d74fda47
+format same
+=== src-8f954837
+parse bc58d11edc52 2161e3a71c77
+check: rejected
+:6:8: error[undeclared-error]: This failure: Boom is not in the declared error set Never
+  f: fn() -> Result<Int, Boom>
+  g: fn() -> Result<Int, Never>
+signatures e037ffd4ae02
+format same
+=== src-8fe4d0df
+parse 530141eaee97 0818b5da70c3
+check: rejected
+:6:7: error[ambiguous]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
+  f: fn('a) -> Never
+signatures 7e728e1c4c76
+format same
+=== src-914af597
+parse 65e6a7df6b2a 6e8a0c31ea62
+check: verified
+  add: fn(Int, Int) -> Int
+  callbacks: fn() -> Int
+  count: count(Int) for Counter
+  draw: fn() -> Int
+  later: fn() -> fn() -> Int
+  next: fn() -> Int
+  pair: fn() -> (Int, Int)
+  partial: fn() -> ((Int, Int), (Int, Int))
+  returned_closure: fn() -> (Int, Int, Int)
+  save: fn() -> fn() -> (Int, Int)
+  saved: fn() -> (Int, (Int, Int), Int)
+  shared_location: fn() -> Int
+  step: fn(String) -> ()
+  stored: fn() -> (Int, Int, Int)
+  tag: fn('a, Int) -> ('a, Int)
+  twice: fn(Int) -> Int
+signatures 3f0390ee408c
+format same
+artifact v4 5149 4fdef4875367
+contract 624fa4c58fb4
+bindings refused 0ab294a5f783 refused
+> {"call":"add","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"add","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"add","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+> {"call":"callbacks","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"now"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"constructed"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"work"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"work"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"callbacks","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"now"}],"effect":"Logger","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"draw","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"draw","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"later","args":[]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"pair","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"partial","args":[]}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"0"},{"int":"2"}]}]} ((0, 1), (0, 2))
+> {"call":"returned_closure","args":[]}
+< {"tuple":[{"int":"10"},{"int":"20"},{"int":"1"}]} (10, 20, 1)
+> {"call":"save","args":[]}
+< {"opaque":"<fn pair>"} <fn pair>
+> {"call":"saved","args":[]}
+< {"tuple":[{"int":"1"},{"tuple":[{"int":"8"},{"int":"9"}]},{"int":"2"}]} (1, (8, 9), 2)
+> {"call":"shared_location","args":[]}
+< {"int":"9"} 9
+> {"call":"step","args":[{"string":"ab"}],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"step","args":[{"string":"ab"}],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Logger","op":"Info"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"step","args":[{"string":""}],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"step","args":[{"string":"a é\n"}],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"stored","args":[]}
+< {"tuple":[{"int":"5"},{"int":"5"},{"int":"6"}]} (5, 5, 6)
+> {"call":"twice","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"twice","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"twice","args":[{"int":"1"}]}
+< {"int":"2"} 2
+=== src-91d73dc0
+parse e829e7a35f67 1acc267040de
+check: rejected
+:87:9: error[err-operand]: Err expects an error construction or a bound error, not a computation
+  call: fn(fn() -> 'a) -> 'a
+  callback_boundary: fn() -> (Result<Never, Missing>, Int)
+  capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
+  check: fn(Int) -> Result<Int, Odd>
+  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  err_of_string: fn() -> Result<'a, Never>
+  find: fn(Int) -> Result<Int, Unavailable>
+  forward: fn(Bool) -> Result<Int, NotFound>
+  inside_match: fn() -> (Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>)
+  missing: fn() -> Result<Never, Missing>
+  nested: fn() -> Result<'a, Unavailable>
+  nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
+  propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
+  raise: fn(Result<'a, Never>) -> Result<'a, Never>
+  recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
+  require: fn(Int) -> Result<Int, NotFound | Unavailable>
+  stop: fn() -> Result<Int, NotFound>
+  twice: fn(Int) -> Result<Int, Odd>
+signatures 1b9a0f5981f0
+format same
+=== src-923bd2e9
+parse 9452b7239c98 17a7a487e2d3
+check: rejected
+:63:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  add_one: add_one() for Choose
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  counting_from: counting_from(Int) for Counter
+  explicit_resume: fn() -> Int
+  fixed: fixed(Int) for Counter
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  mock_directory: mock_directory() for Directory
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+  second_resume: fn() -> Int
+  stop: stop() for Counter
+  twice: twice() for Counter
+signatures c6b6d741a008
+format same
+=== src-92cd5693
+parse 36efc85a7917 6fb21c943bcf
+check: rejected
+:18:1: error[canonical]: This canonical implementation of Iterate does not determine T: Iterate determines Item, State from Source, so each type variable of a determined argument must occ... 272 characters a181f201e3c8
+  impl Iterate#171: impl Iterate#171() for Iterate
+  impl Iterate#379: impl Iterate#379() for Iterate
+  main: fn() -> Int
+signatures eb12c217ad41
+format 01b17515c44e
+=== src-92ff8ddb
+parse 2e0ee93091e9 61126297d960
+check: rejected
+:4:20: error[type-mismatch]: The answer type is hidden. Match the operation and perform its typed alias instead
+  forged: fn(Effect<Workspace>) -> String
+signatures 81cbebafa525
+format same
+=== src-94e8dca4
+parse 0a1467ddc450
+check: rejected
+:1:8: error[unresolved-module]: cannot resolve module missing/module: no file telos-cli/missing/module.telos
+format 48d7d44a67ae
+=== src-9620362c
+parse 6cc8486423f6 bd1bb1c1b657
+check: rejected
+:2:13: error[handler]: given expects a configured implementation or live reference, got Int
+  f: fn() -> Int
+signatures 22166a346bfd
+format same
+=== src-96440234
+parse e72697d03e05 6461b6a9a1cc
+check: rejected
+:3:15: error[unknown-name]: Unknown name name
+  f: fn() -> String
+signatures 7c626ecdaef9
+format same
+=== src-96f6b5b4
+parse a34d330f36e0 c65eea840307
+check: verified
+  main: fn() -> Int
+signatures 055ddd335e68
+format 9a7493579a3d
+artifact v4 2833 8d6743e36cbb
+contract 01ba1934c31b
+bindings c6c6b4db147e af564202199f ce8a312ff5c2
+> {"call":"main","args":[]}
+< {"int":"3"} 3
+=== src-984c757f
+parse 11f3dedd04c0 d0c9a2c3a554
+check: rejected
+:8:1: error[non-exhaustive]: machine door does not handle Door.Open in state Ajar(_)
+  door: door() for Door
+  main: fn() -> Result<(), Nope>
+signatures 8e6179de3f4e
+format same
+=== src-9a060f1d
+parse 364fa86f7571 117811de9a13
+check: verified
+  bucket: fn(Int) -> String
+  length: fn(Slice) -> Int
+  slice: fn(Int, Int) -> Slice
+  total: fn(Range) -> Int
+  window: fn(Int, Int) -> Range
+signatures 72e7f11af208
+format same
+artifact v4 3759 a4cb5b17655b
+contract 4a3dfb3dd40a
+bindings 983a35f97d9b 0005863314c0 eb66775cc6b5
+> {"call":"bucket","args":[{"int":"3"}]}
+< {"string":"small"} \"small\"
+> {"call":"bucket","args":[{"int":"0"}]}
+< {"string":"zero"} \"zero\"
+> {"call":"bucket","args":[{"int":"1"}]}
+< {"string":"small"} \"small\"
+> {"call":"length","args":[{"variant":{"family":"Slice","tag":"Slice","fields":[{"range":{"first":"1","last":"3"}}]}}]}
+< {"int":"3"} 3
+> {"call":"length","args":[{"variant":{"family":"Slice","tag":"Slice","fields":[{"range":{"first":"1","last":"2"}}]}}]}
+< {"int":"2"} 2
+> {"call":"length","args":[{"variant":{"family":"Slice","tag":"Slice","fields":[{"range":{"first":"1","last":"1"}}]}}]}
+< {"int":"1"} 1
+> {"call":"slice","args":[{"int":"3"},{"int":"0"}]}
+< {"variant":{"family":"Slice","fields":[{"range":{"first":"3","last":"0"}}],"tag":"Slice"}} Slice(3..0)
+> {"call":"slice","args":[{"int":"0"},{"int":"1"}]}
+< {"variant":{"family":"Slice","fields":[{"range":{"first":"0","last":"1"}}],"tag":"Slice"}} Slice(0..1)
+> {"call":"slice","args":[{"int":"1"},{"int":"12"}]}
+< {"variant":{"family":"Slice","fields":[{"range":{"first":"1","last":"12"}}],"tag":"Slice"}} Slice(1..12)
+> {"call":"total","args":[{"range":{"first":"1","last":"3"}}]}
+< {"int":"6"} 6
+> {"call":"total","args":[{"range":{"first":"1","last":"2"}}]}
+< {"int":"3"} 3
+> {"call":"total","args":[{"range":{"first":"1","last":"1"}}]}
+< {"int":"1"} 1
+> {"call":"window","args":[{"int":"3"},{"int":"0"}]}
+< {"range":{"first":"3","last":"0"}} 3..0
+> {"call":"window","args":[{"int":"0"},{"int":"1"}]}
+< {"range":{"first":"0","last":"1"}} 0..1
+> {"call":"window","args":[{"int":"1"},{"int":"12"}]}
+< {"range":{"first":"1","last":"12"}} 1..12
+=== src-9b3775e6
+parse dcffcc08b564 42be30331c41
+check: verified
+  main: fn() -> Int
+signatures b60d5f351126
+format same
+artifact v4 2878 06ebd401c4df
+contract c4cf7ed90ba5
+bindings 07857bb23d83 0019dcf4f47c 91c27093c0c3
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== src-9dc3223d
+parse e23a1b257975 50ac6a266c99
+check: rejected
+:42:57: error[unknown-name]: cli is not a module imported in module src-9dc3223d
+format eaa1d82a05af
+=== src-a006df75
+parse e6b187f97c43 2acd56ddc607
+check: rejected
+:2:10: error[requirements]: requires names E, which is not an effect
+:4:1: error[unknown-type]: Unknown type Protocol
+:4:15: error[unknown-name]: ?unchecked has no constructor request
+:4:34: error[absence]: ?. expects an option, got List<List<Int>>
+  f: fn(List<List<Int>>) -> Int
+signatures 85d83b785ee8
+format 68a67f805c1b
+=== src-a10f6dd8
+parse 19913407a45b 531f30fe3720
+check: rejected
+:10:26: error[type-mismatch]: The installation around it for Find<Int> determines V = Bool, but this request needs V = String: Find determines V from its key, so no other implementation is tried (spec §5.6.6)
+  bad: fn() -> String
+  impl Find#39: impl Find#39() for Find
+  local: local() for Find
+signatures 2048ebe0f116
+format same
+=== src-a66cdcfc
+parse 4a5b03374576 374e4aa9c619
+check: rejected
+:20:5: error[unreachable]: machine door: this Close clause is unreachable; earlier clauses match first
+  door: door() for Door
+  main: fn() -> Result<(), Nope>
+signatures 8e6179de3f4e
+format same
+=== src-a748b7ca
+parse 41fda449631d 3edf0cfc9f3a
+check: verified
+  atm: atm() for ATM
+  attempt: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
+  audited_bank: audited_bank(Int) for Bank
+  auth_failure_flow: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
+  bank_fails_in_authenticate: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
+  bank_fails_in_withdraw: fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>
+  locked_flow: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
+  main: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
+  nested_flow: fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>
+  nested_installations: fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>
+  offline: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>))
+  refused_flow: fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>
+  session: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
+  test_bank: test_bank(String) for Bank
+  withdraw_while_locked: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
+  wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
+signatures e05668d56e6d
+format same
+artifact v4 7763 ff6bfe62d7e0
+contract 5e218d390244
+bindings 5fbc049a519c f2fc298508a1 0eca78a1f303
+> {"call":"attempt","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}}]} (Err(BankError), Err(NotAuthenticated))
+> {"call":"attempt","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"auth_failure_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"ok":"unit"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}},{"ok":"unit"},{"err":{"error":{"fields":[],"name":"BankError"}}}]} (Err(BankError), Ok((1, 12)), Ok(()), Err(BankError))
+> {"call":"auth_failure_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"bank_fails_in_authenticate","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}},{"ok":"unit"},{"ok":{"tuple":[{"int":"7"},{"int":"2"}]}}]} (Err(BankError), Err(NotAuthenticated), Ok(()), Ok((7, 2)))
+> {"call":"bank_fails_in_withdraw","args":[]}
+< {"ok":{"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"tuple":[{"int":"7"},{"int":"5"}]}]}} Ok((Err(BankError), (7, 5)))
+> {"call":"locked_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"err":{"error":{"name":"NotAuthenticated","fields":[]}}}}
+< {"suspended":{"args":[],"effect":"ATM","op":"Logout"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"6"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"12"},{"int":"3"}]}}}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"7"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"0"},{"int":"1"}]}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}},{"ok":{"tuple":[{"int":"12"},{"int":"3"}]}},{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int"... 274 characters 8394f013c21c
+> {"call":"locked_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"ATM","op":"Withdraw"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"Bank","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"main","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"Bank","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"nested_flow","args":[],"grant":["ATM","Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"nested_flow","args":[],"grant":["ATM","Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"nested_installations","args":[]}
+< {"ok":{"tuple":[{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}},{"tuple":[{"int":"7"},{"int":"2"}]}]}} Ok((Err(NotAuthenticated), (7, 2)))
+> {"call":"offline","args":[]}
+< {"tuple":[{"ok":{"tuple":[{"int":"7"},{"int":"50"}]}},{"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}}]}]} (Ok((7, 50)), (Err(BankError), Err(NotAuthenticated)))
+> {"call":"refused_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"refused_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"session","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"session","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"withdraw_while_locked","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}},{"ok":"unit"},{"ok":{"tuple":[{"int":"7"},{"int":"7"}]}}]} ... 253 characters 88ea93c10021
+> {"call":"wrong_pin","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"50"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}]} (Err(BankError), Ok((1, 12)))
+> {"call":"wrong_pin","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== src-a84ef278
+parse 76fb41f85271 8cb64910ae62
+check: rejected
+:18:1: error[unknown-type]: An implementation head writes every type argument of Iterate, its determined parameters Item, State included; got 2 of 3 (spec §5.6.6)
+  impl Iterate#171: impl Iterate#171() for Iterate
+  impl Iterate#373: impl Iterate#373() for Iterate
+  main: fn() -> Int
+signatures ff6ad0248ab5
+format 9bff429d4570
+=== src-a89d88b1
+parse 5ddd49090929 66930166b4c4
+check: rejected
+:4:20: error[undeclared-error]: This failure: Bang is not in the declared error set Boom
+  f: fn(Bool) -> Result<Int, Boom>
+signatures 9b0388362379
+format same
+=== src-a901f88e
+parse 8726e11f8e1f a77cd711aa5d
+check: rejected
+:1:14: error[type-declaration]: Unknown union U
+signatures 1abadb344b37
+format a25458d73cab
+=== src-ab7153de
+parse 0f35efdd0b4e f1af9fe03575
+check: rejected
+:2:5: error[non-exhaustive]: This match does not cover false; add an arm for it or a catch-all _
+  g: fn(Bool) -> Int
+signatures a3af898bba50
+format same
+=== src-af405ad0
+parse 6ed98d8a3aa8 5233b6505526
+check: verified
+  f: fn() -> { get: fn('a) -> 'a, name: Int }
+signatures eeb4551833f4
+format 221cfd30cf11
+artifact v4 2864 879e20e9f236
+contract f17658149129
+bindings refused 39b6f2ac76a0 refused
+> {"call":"f","args":[]}
+< {"opaque":"{ get: <closure>, name: 1 }"} { get: <closure>, name: 1 }
+=== src-b05f2c10
+parse 14fc81ac9ea5
+check: verified
+  evens: evens() for Iterate
+  fixed: fn() -> String
+  fixed_range: fn() -> String
+  impl Iterate#447: impl Iterate#447() for Iterate
+  impl Iterate#5424: impl Iterate#5424() for Iterate
+  impl Iterate#6075: impl Iterate#6075() for Iterate
+  impl Iterate#6792: impl Iterate#6792() for Iterate
+  impl Iterate#7984: impl Iterate#7984() for Iterate
+  impl Iterate#8715: impl Iterate#8715() for Iterate
+  impl Iterate#9369: impl Iterate#9369() for Iterate
+  one_scalar: one_scalar() for Iterate
+  overrides: fn() -> (Int, Int, List<Int>, Int)
+  scaled: scaled(Int) for Iterate
+  sum_range: fn() -> Int
+  and 32 imported 199c9ecc519f
+signatures 3a24dbd6f3f2
+format same
+artifact v4 22763 6e7fbea1ce30
+contract 6d42e4436ff7
+bindings 72109c707bfb 3a06c6b7bd25 1efd387ed89c
+> {"call":"fixed","args":[]}
+< {"string":"3:100;2:100;1:100;"} \"3:100;2:100;1:100;\"
+> {"call":"fixed_range","args":[]}
+< {"string":"123"} \"123\"
+> {"call":"overrides","args":[]}
+< {"tuple":[{"int":"12"},{"int":"6"},{"list":[{"int":"30"},{"int":"20"},{"int":"10"}]},{"int":"1"}]} (12, 6, [30, 20, 10], 1)
+> {"call":"sum_range","args":[]}
+< {"int":"6"} 6
+=== src-b1e53a09
+parse 0ed62ff67598 32960d1e91f2
+check: verified
+  main: fn() -> Int
+signatures 055ddd335e68
+format same
+artifact v4 2835 673ac678008d
+contract 66049512994d
+bindings c91a7bd7814b 2db034ac92a7 ce1c407f55f2
+> {"call":"main","args":[]}
+< {"int":"3"} 3
+=== src-b2c14bdb
+parse 9954857b18b5 a889da56c657
+check: rejected
+:2:1: error[unknown-name]: Unknown name apply
+  f: fn() -> Never
+signatures e4f08cc863a4
+format 4be4451facd2
+=== src-b44b443c
+parse 83b584aa059a 145179624bd9
+check: rejected
+:90:17: error[not-callable]: Int is not callable
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  add_one: add_one() for Choose
+  answers_not_callable: fn() -> Never
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  counting_from: counting_from(Int) for Counter
+  explicit_resume: fn() -> Int
+  fixed: fixed(Int) for Counter
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  mock_directory: mock_directory() for Directory
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+  stop: stop() for Counter
+signatures 40e2ef3a6123
+format same
+=== src-b4ea8439
+parse dee4f76c4845 c644884f7efc
+check: rejected
+:1:10: error[unknown-name]: Unknown name a
+  f: fn() -> Int
+signatures 22166a346bfd
+format 5a7a478fd11c
+=== src-b592aa0b
+parse afca9fdac818 7b6a9567337a
+check: rejected
+:1:22: error[type-mismatch]: f returns: expected Int, found Int?
+  f: fn(Bool) -> Int
+signatures 511b3267ff26
+format same
+=== src-b8fa3284
+parse 4269ef75d229 750404ed8b13
+check: rejected
+:3:5: error[no-error-layer]: f fails, but its return type Int has no error layer; declare Result<Int, …> (fails with Boom)
+  f: fn() -> Int
+signatures 2b78dbffa2b5
+format same
+=== src-bd3f0f78
+parse 9d83ee0fb1f8 b20b8e467a18
+check: rejected
+:89:1: error[handler]: impl only_a has no clause for Two.B; performing it under this implementation fails at run time
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  add_one: add_one() for Choose
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  counting_from: counting_from(Int) for Counter
+  explicit_resume: fn() -> Int
+  fixed: fixed(Int) for Counter
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  missing_clause: fn() -> Int
+  mock_directory: mock_directory() for Directory
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  only_a: only_a() for Two
+  rows_bound_recursion: fn() -> Int
+  stop: stop() for Counter
+signatures 69f0bf3933a2
+format same
+=== src-be6dcca5
+parse 25d6659a6e3c a5220ec487c2
+check: verified
+signatures 1abadb344b37
+format e3b0c44298fc
+artifact v4 2783 bd706de82476
+contract ebc5375ece87
+=== src-bfc8cbd1
+parse fe16dc5e9028 0add3f154bfd
+check: verified
+  add: fn(Int) -> ()
+  apply: fn(Int, fn(Int) -> Int) -> Int
+  collecting: collecting() for Build
+  control: fn() -> (Int, Int)
+  count: count(Int) for Counter
+  digits: fn(Int) -> Int
+  early: fn(Int) -> Int
+  el: fn(fn() -> ()) -> ()
+  fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
+  group: fn(fn() -> ()) -> Int
+  handled: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  next: fn() -> Int
+  ordered: fn() -> (Int, (Int, Int))
+  pair: fn(Int, Int, fn(Int, Int) -> Int) -> Int
+  skip: fn(Int, fn() -> Int) -> Int
+  twice: fn(fn() -> Int) -> (Int, Int)
+  values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
+  views: fn() -> Int
+  wrap: fn(Int, fn() -> Int) -> (Int, Int)
+signatures 8ecca468f431
+format 76aa85e6c25c
+artifact v4 7988 d0ba596ad529
+contract ab29d3ec02ea
+bindings 0fc1cf149bef 0288db5d9859 578ab0b30981
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"add","args":[{"int":"0"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"1"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"control","args":[]}
+< {"tuple":[{"int":"7"},{"int":"1"}]} (7, 1)
+> {"call":"digits","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"3"}]}
+< {"int":"7"} 7
+> {"call":"early","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"1"}]}
+< {"int":"3"} 3
+> {"call":"handled","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"0"},{"tuple":[{"int":"1"},{"int":"12"}]}]} (0, (1, 12))
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"6"},{"int":"6"},{"int":"40"},{"int":"2"},{"int":"94"},{"int":"6"},{"int":"7"}]} (6, 6, 40, 2, 94, 6, 7)
+> {"call":"views","args":[]}
+< {"int":"312"} 312
+=== src-c0ce4344
+parse e5f066577d30 2d0dc019363c
+check: verified
+signatures 24e16fd6e529
+format same
+artifact v4 2807 4c77dc3dd43f
+contract 08b83dc13677
+=== src-c11460e6
+parse e3b76880baef 2cf16b2c0f6f
+check: rejected
+:2:9: error[unknown-name]: Unknown name g
+:3:4: error[unknown-name]: Unknown name retry
+:4:1: error[unknown-name]: Unknown name h
+:5:7: error[unknown-name]: Unknown name c
+  f: fn() -> Never
+signatures e4f08cc863a4
+format b1ecd077dae5
+=== src-c13c4690
+parse 7e98f28a5559 7b288c48f2cd
+check: rejected
+:17:20: error[machine]: door: the Knock clause must return (next state, reply), got state of door
+  door: door() for Door
+  main: fn() -> Int
+signatures 23d4e4643a46
+format same
+=== src-c24f39a4
+parse fe07355a9118 69bd06519af7
+check: verified
+signatures f8b969580ffb
+format 9e18e4e5b9e8
+artifact v4 2817 00d29a224c95
+contract 426558069940
+=== src-c403b8fa
+parse 6200d3ebef0c c58770bfd5a0
+check: verified
+  f: fn() -> Result<Int, A>
+signatures dad3698f1059
+format same
+artifact v4 2864 05898a6cb6c4
+contract 5ddf62d5cec0
+bindings 1490640c991d 2bef8e3dc111 26a51aa92f56
+> {"call":"f","args":[]}
+< {"ok":{"int":"1"}} Ok(1)
+=== src-c535b32e
+parse 2c6158016c2e 4c884a600823
+check: rejected
+:2:5: error[unknown-name]: Unknown name y
+  f: fn() -> Never
+signatures e4f08cc863a4
+format same
+=== src-c628b979
+parse 25d6659a6e3c 8957d406edbb
+check: verified
+signatures 1abadb344b37
+format same
+artifact v4 2783 bd706de82476
+contract 1327c9627f01
+=== src-c74abc75
+parse a52c1d464857 97f239ce1dcd
+check: rejected
+:1:18: error[type-mismatch]: f returns: expected String, found Int
+  f: fn() -> String
+signatures aa882f26387e
+format same
+=== src-c87fc497
+parse affd26b4ead1 a316bd8cfa3d
+check: verified
+  both: fn((Bool, Bool)) -> Int
+  cell: cell() for Cell
+  counting: counting() for Counter
+  greet: fn(String) -> Int
+  host_result: fn(Result<Int, Never>) -> Int
+  label: fn(Int) -> String
+  literals: fn() -> (String, String, String, Int, Int, String, Int, Int, Int)
+  lookup: fn(Int) -> Result<String, NotFound | Unavailable>
+  results: fn() -> (String, String, String)
+  scrutinee_once: fn() -> (String, Int)
+  sign: fn(Int) -> String
+  unit: fn() -> String
+  unit_patterns: fn() -> (String, Int, Int, ())
+  unit_state: unit_state() for Cell
+signatures 8e46f1764f2b
+format same
+artifact v4 5480 ddf299887bee
+contract f42f05168985
+bindings a7c51f438e8f 5cdb1ef0a423 ee8f5f23c664
+> {"call":"both","args":[{"tuple":[{"bool":true},{"bool":false}]}]}
+< {"int":"1"} 1
+> {"call":"both","args":[{"tuple":[{"bool":false},{"bool":true}]}]}
+< {"int":"1"} 1
+> {"call":"both","args":[{"tuple":[{"bool":true},{"bool":false}]}]}
+< {"int":"1"} 1
+> {"call":"greet","args":[{"string":"ab"}]}
+< {"int":"0"} 0
+> {"call":"greet","args":[{"string":""}]}
+< {"int":"0"} 0
+> {"call":"greet","args":[{"string":"a é\n"}]}
+< {"int":"0"} 0
+> {"call":"host_result","args":[{"ok":{"int":"3"}}]}
+< {"int":"4"} 4
+> {"call":"host_result","args":[{"ok":{"int":"0"}}]}
+< {"int":"1"} 1
+> {"call":"host_result","args":[{"ok":{"int":"1"}}]}
+< {"int":"2"} 2
+> {"call":"label","args":[{"int":"3"}]}
+< {"string":"Offline"} \"Offline\"
+> {"call":"label","args":[{"int":"0"}]}
+< {"string":"Offline"} \"Offline\"
+> {"call":"label","args":[{"int":"1"}]}
+< {"string":"Ada"} \"Ada\"
+> {"call":"literals","args":[]}
+< {"tuple":[{"string":"zero"},{"string":"positive"},{"string":"negative"},{"int":"1"},{"int":"0"},{"string":"unit"},{"int":"2"},{"int":"1"},{"int":"0"}]} (\"zero\", \"positive\", \"negative\", 1, 0, \"unit\", 2, 1, 0)
+> {"call":"lookup","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}} Err(Unavailable(\"down\"))
+> {"call":"lookup","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}} Err(Unavailable(\"down\"))
+> {"call":"lookup","args":[{"int":"1"}]}
+< {"ok":{"string":"Ada"}} Ok(\"Ada\")
+> {"call":"results","args":[]}
+< {"tuple":[{"string":"Ada"},{"string":"Guest"},{"string":"Offline"}]} (\"Ada\", \"Guest\", \"Offline\")
+> {"call":"scrutinee_once","args":[]}
+< {"tuple":[{"string":"one"},{"int":"2"}]} (\"one\", 2)
+> {"call":"sign","args":[{"int":"3"}]}
+< {"string":"positive"} \"positive\"
+> {"call":"sign","args":[{"int":"0"}]}
+< {"string":"zero"} \"zero\"
+> {"call":"sign","args":[{"int":"1"}]}
+< {"string":"positive"} \"positive\"
+> {"call":"unit","args":[]}
+< {"string":"unit"} \"unit\"
+> {"call":"unit_patterns","args":[]}
+< {"tuple":[{"string":"unit"},{"int":"1"},{"int":"2"},"unit"]} (\"unit\", 1, 2, ())
+=== src-c899da9b
+parse 5f718bc42e4f 97bd273c6502
+check: rejected
+:2:7: error[error-type-position]: The error set E names A, which is not a declared error
+:3:7: error[error-type-position]: The error set E names B, which is not a declared error
+signatures 1abadb344b37
+format same
+=== src-ca78e4b6
+parse 5f718bc42e4f 0ac7d6712b2b
+check: rejected
+:2:1: error[error-type-position]: The error set E names A, which is not a declared error
+:3:3: error[error-type-position]: The error set E names B, which is not a declared error
+signatures 1abadb344b37
+format b91ba337688d
+=== src-ca805502
+parse 6a9612a44bcb 4cfca687ccb1
+check: rejected
+:94:8: error[arity]: add expects 2 argument(s), got 1
+  add: fn(Int, Int) -> Int
+  callbacks: fn() -> Int
+  count: count(Int) for Counter
+  draw: fn() -> Int
+  later: fn() -> fn() -> Int
+  next: fn() -> Int
+  pair: fn() -> (Int, Int)
+  partial: fn() -> ((Int, Int), (Int, Int))
+  returned_closure: fn() -> (Int, Int, Int)
+  save: fn() -> fn() -> (Int, Int)
+  saved: fn() -> (Int, (Int, Int), Int)
+  shared_location: fn() -> Int
+  step: fn(String) -> ()
+  stored: fn() -> (Int, Int, Int)
+  tag: fn('a, Int) -> ('a, Int)
+  twice: fn(Int) -> Int
+  wrong_arity: fn() -> Never
+signatures aeae6c3973fb
+format same
+=== src-cc2aa8dc
+parse 62aaa0159385 fa767bb74327
+check: verified
+signatures 24e16fd6e529
+format 5ec092ad0e75
+artifact v4 2805 da58d9e02c3d
+contract 0afa0134245f
+=== src-ce75d1f1
+parse ff7534520210 3d6a40f9fb45
+check: verified
+signatures 66c905ef90ac
+format 4f48a286365c
+artifact v4 2820 8f3bce28271d
+contract 07f2f77f7133
+=== src-cf4ab446
+parse 2f60ae4a13a8 ff0b46931c36
+check: verified
+  counted: fn() -> (Int, Int)
+  counter: counter() for Counter
+  defaults: fn() -> (Int, Int)
+  memory: memory() for Store
+  one: one() for Fallback
+  stored: fn() -> (Int, Int, Int)
+  zero: zero() for Default
+signatures 170113fb0bb9
+format 9a42e08615dd
+artifact v4 4225 a18ec60ef4dc
+contract e0d211aefd0e
+bindings 488751997142 d6d008e40e8b 3a24a6e1299d
+> {"call":"counted","args":[]}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"defaults","args":[]}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"stored","args":[]}
+< {"tuple":[{"int":"10"},{"int":"5"},{"int":"0"}]} (10, 5, 0)
+=== src-d0b083ae
+parse 5b899a0fd726 714d28595da4
+check: verified
+signatures f8b969580ffb
+format 8a0474fc9b3d
+artifact v4 2815 7cb33082dd46
+contract d62368a5dff8
+=== src-d0badeb4
+parse a4eaa29314f8 1809af489fcf
+check: rejected
+:63:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
+:100:1: error[handler]: impl only_a has no clause for Two.B; performing it under this implementation fails at run time
+:108:17: error[not-callable]: Int is not callable
+:112:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  add_one: add_one() for Choose
+  answers_not_callable: fn() -> Never
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  counting_from: counting_from(Int) for Counter
+  escaped_reference: fn() -> Int
+  explicit_resume: fn() -> Int
+  fixed: fixed(Int) for Counter
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  missing_clause: fn() -> Int
+  mock_directory: mock_directory() for Directory
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  only_a: only_a() for Two
+  rows_bound_recursion: fn() -> Int
+  second_resume: fn() -> Int
+  stop: stop() for Counter
+  twice: twice() for Counter
+signatures f2377358baf4
+format same
+=== src-d1dda5e4
+parse 85f9f96426fa be15859610f8
+check: rejected
+:1:1: error[unknown-effect]: impl x is for unknown effect Nope
+  x: x() for Nope
+signatures 4bd6fb05ddd7
+format same
+=== src-d5005af4
+parse f852f8d8135b 6d5f6fcc81b5
+check: verified
+signatures 2e7d79b75c91
+format same
+artifact v4 2828 0bdfc2d8a54e
+contract f517849529aa
+=== src-d52c6b00
+parse 43bfa7f608a9 4ec744b015ed
+check: verified
+signatures f8b969580ffb
+format same
+artifact v4 2817 a8db276cd1b4
+contract f819da28715c
+=== src-d7943145
+parse 5f718bc42e4f fbbdd764774b
+check: rejected
+:2:3: error[error-type-position]: The error set E names A, which is not a declared error
+:3:3: error[error-type-position]: The error set E names B, which is not a declared error
+signatures 1abadb344b37
+format b91ba337688d
+=== src-d8f5b113
+parse 7944463aecca 7fabd52933d6
+check: rejected
+:20:25: error[type-mismatch]: The canonical implementation for Iterate<Countdown> determines Item = Int, but this request needs Item = String: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
+  impl Iterate#171: impl Iterate#171() for Iterate
+  main: fn() -> Int
+  total: fn() -> Int
+signatures 325bf0fe4fd4
+format b40f80f51c0d
+=== src-d91a3745
+parse 77c1affb1453 f757230ee7e9
+check: verified
+  commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
+  counting_from: counting_from(Int) for Counter
+  inline_effect: fn() -> (Bool, Bool, Bool)
+  live_reference: fn() -> (Int, Int, Int)
+  meter: meter(Int) for Meter
+  setup_once_per_installation: fn() -> (Int, Int, Int)
+  shared: fn() -> (Int, Int, Int)
+  steps: steps() for Steps
+  three: fn() -> (Int, Int, Int)
+  toggle: toggle() for Toggle
+signatures 8a8efe1ebc5c
+format same
+artifact v4 5292 88b0c5b5ec19
+contract f4cbec19d786
+bindings 1d4be0a55335 c45a09636b81 677cedf52fed
+> {"call":"commit_on_success","args":[]}
+< {"tuple":[{"ok":{"int":"1"}},{"err":{"error":{"fields":[],"name":"Refused"}}},{"err":{"error":{"fields":[],"name":"Refused"}}},{"ok":{"int":"2"}}]} (Ok(1), Err(Refused), Err(Refused), Ok(2))
+> {"call":"inline_effect","args":[]}
+< {"tuple":[{"bool":false},{"bool":true},{"bool":false}]} (false, true, false)
+> {"call":"live_reference","args":[]}
+< {"tuple":[{"int":"115"},{"int":"116"},{"int":"11"}]} (115, 116, 11)
+> {"call":"setup_once_per_installation","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"},{"int":"4"}]} (1, 2, 4)
+> {"call":"shared","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"105"},{"int":"106"},{"int":"1"}]} (105, 106, 1)
+> {"call":"shared","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"three","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"3"}}
+< {"tuple":[{"int":"0"},{"int":"1"},{"int":"3"}]} (0, 1, 3)
+> {"call":"three","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== src-da39a3ee
+parse 25d6659a6e3c a5220ec487c2
+check: verified
+signatures 1abadb344b37
+format same
+artifact v4 2783 bd706de82476
+contract 74b2ee5d2af6
+=== src-db73b71c
+parse 974bd28efb68 c5b738807f97
+check: verified
+signatures f8b969580ffb
+format 0ba51fa1d453
+artifact v4 2815 384065645289
+contract 72a28893687f
+=== src-dc19720a
+parse 01a4f73b3b81 c5b5c79b27d7
+check: rejected
+:2:14: error[requirements]: requires names E, which is not an effect
+:4:5: error[unknown-type]: Unknown type Protocol
+:4:19: error[unknown-name]: ?unchecked has no constructor request
+:4:38: error[absence]: ?. expects an option, got List<List<Int>>
+  f: fn(List<List<Int>>) -> Int
+signatures 85d83b785ee8
+format same
+=== src-dca75359
+parse 74d2eb7fed17 0e11d8972598
+check: rejected
+:5:6: error[arity]: g expects 2 argument(s), got 1
+  f: fn() -> Never
+  g: fn('a, 'b) -> 'a
+signatures 110686ca6e6c
+format same
+=== src-dd6c55f8
+parse 62aaa0159385 fa767bb74327
+check: verified
+signatures 24e16fd6e529
+format same
+artifact v4 2805 da58d9e02c3d
+contract f7fb8a9a88cf
+=== src-df641150
+parse 48e27e76f0f3 6265ef617f2d
+check: rejected
+:18:1: error[canonical]: This canonical implementation of Iterate does not determine T: Iterate determines Item, State from Source, so each type variable of a determined argument must occ... 272 characters a181f201e3c8
+  impl Iterate#170: impl Iterate#170() for Iterate
+  impl Iterate#378: impl Iterate#378() for Iterate
+  main: fn() -> Int
+signatures 5d080c62350f
+format same
+=== src-df6893bc
+parse 8431f3dea7f3 1456f3a73cb0
+check: verified
+signatures 2e7d79b75c91
+format 3bdcdad6e7f8
+artifact v4 2828 642833ec79e4
+contract d41f470b38f2
+=== src-e0338bdd
+parse afd02f75575e 589fe0e99720
+check: rejected
+:20:28: error[type-mismatch]: + operand: expected Int, found Item of Iterate<S>
+  first: fn('a) -> Int
+  impl Iterate#171: impl Iterate#171() for Iterate
+  main: fn() -> Int
+signatures 8c73b85c3278
+format b8d413da98a3
+=== src-e2903705
+parse b0c809f8339d 8e53f2914a67
+check: verified
+signatures 24e16fd6e529
+format fe72b76e42de
+artifact v4 2805 da58d9e02c3d
+contract c73ece0ad915
+=== src-e3e7f63e
+parse 78ead6d850fd 18a358a57fcc
+check: verified
+signatures f8b969580ffb
+format ffedc5dad27b
+artifact v4 2817 00d29a224c95
+contract d16aac3cdd61
+=== src-e44b89c9
+parse 37f861db4161 a67884b990c4
+check: rejected
+:5:9: error[unknown-operation]: Ask has no operation Nope
+  f: fn() -> Never
+signatures 22d2ee97eca4
+format same
+=== src-e5cf0289
+parse e7f07d0560fc c6b35f63bfd6
+check: rejected
+:9:19: error[handler]: k expects 1 configuration argument(s); write k(...)
+  f: fn() -> Int
+  k: k(Int) for Ask
+signatures 5eac82fb27d9
+format same
+=== src-e64a1d6f
+parse e71fa464a050 3d5df9b61a5d
+check: rejected
+:34:19: error[arity]: make expects 0 argument(s), got 1
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  count: count(Int) for Counter
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  overfull: fn() -> Never
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures b0f3786a98a9
+format 793f8a59c55d
+=== src-e8110726
+parse ebb7419ff027 52b9d95fa439
+check: rejected
+:5:14: error[type-mismatch]: for expects a source with an Iterate implementation, found Countdown: no implementation of Iterate<Countdown, _, _> is in scope (spec §2.2)
+  f: fn() -> Int
+signatures dca3ade3de66
+format 67393dff20b9
+=== src-e8a9c649
+parse 54ed8d0fa134 db197904ae2a
+check: verified
+  door: door() for Door
+  main: fn() -> Result<(), Nope>
+signatures 8e6179de3f4e
+format same
+artifact v4 3356 310ca0a623bd
+contract 46289095918f
+bindings efe711e06a91 07bb27fb0886 f1ab13ebf76c
+> {"call":"main","args":[]}
+< {"ok":"unit"} Ok(())
+=== src-e8ffa8af
+parse 3b3157776239 4927024eb3b8
+check: rejected
+:17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Countdown, and Iterate determines Item, State from Source, so a key has at most o... 355 characters d81a78c29871
+  impl Iterate#170: impl Iterate#170() for Iterate
+  impl Iterate#353: impl Iterate#353() for Iterate
+  main: fn() -> Int
+signatures dba49a550cd9
+format same
+=== src-e9aab248
+parse ee1a192ea9eb ba620cdb035f
+check: verified
+  m: m() for M
+signatures 032d21d00ada
+format 1f28687778bb
+artifact v4 2901 fb263c5d59a7
+contract 77035800e8d4
+=== src-ec6aab27
+parse dcb3bd864728 0b925ec77ed2
+check: rejected
+:3:9: error[unknown-name]: Unknown name g
+  f: fn() -> fn() -> Never
+signatures 779bda88f286
+format same
+=== src-f1b015bd
+parse 51a6e2dcc13f
+check: verified
+  composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
+  counts: fn() -> (Int, Int, Int)
+  first_two: fn(String) -> List<String>
+  impl Iterate#10434: impl Iterate#10434() for Iterate
+  impl Iterate#2622: impl Iterate#2622() for Iterate
+  impl Iterate#448: impl Iterate#448() for Iterate
+  impl Iterate#6489: impl Iterate#6489() for Iterate
+  impl Iterate#7140: impl Iterate#7140() for Iterate
+  impl Iterate#7857: impl Iterate#7857() for Iterate
+  impl Iterate#9049: impl Iterate#9049() for Iterate
+  impl Iterate#9780: impl Iterate#9780() for Iterate
+  labels: fn(List<String>) -> String
+  logged: fn(List<Int>) -> Int
+  numbered: fn(String) -> List<(Int, String)>
+  pairs: fn() -> (List<(Int, String)>, List<(Int, Int)>)
+  reuse: fn() -> (Int, Int, List<(Int, Int)>)
+  squares_of_evens: fn(Int) -> List<Int>
+  windows: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
+  and 32 imported 199c9ecc519f
+signatures f723c957f87b
+format 18fcffb60042
+artifact v4 29805 a85ee018ce3e
+contract 8fa5da22f8fd
+bindings 69d4642fe610 b0691752953e 10a7f3123fee
+> {"call":"composed","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"int":"30"}]},{"tuple":[{"int":"1"},{"int":"20"}]},{"tuple":[{"int":"2"},{"int":"10"}]}]},{"list":[{"string":"a!"},{"string":"b!"}]},{"list":[{... 329 characters 6380484105ec
+> {"call":"counts","args":[]}
+< {"tuple":[{"int":"0"},{"int":"0"},{"int":"3"}]} (0, 0, 3)
+> {"call":"first_two","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[]} []
+> {"call":"first_two","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"first_two","args":[{"string":""}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"list":[{"string":"a é\n"},{"string":"ab"}]} [\"a é\\n\", \"ab\"]
+> {"call":"first_two","args":[{"string":"a é\n"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[{"string":"ab"}]} [\"ab\"]
+> {"call":"labels","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"string":"0=ab;1=;"} \"0=ab;1=;\"
+> {"call":"labels","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"string":"0=;1=a é\n;"} \"0=;1=a é\\n;\"
+> {"call":"labels","args":[{"list":[]}]}
+< {"string":""} \"\"
+> {"call":"logged","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:3"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"3"} 3
+> {"call":"logged","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:3"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"logged","args":[{"list":[{"int":"0"},{"int":"1"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:1"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"logged","args":[{"list":[]}],"grant":["Log"]}
+< {"int":"0"} 0
+> {"call":"numbered","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[]} []
+> {"call":"numbered","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"numbered","args":[{"string":""}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"list":[{"tuple":[{"int":"1"},{"string":"a é\n"}]}]} [(1, \"a é\\n\")]
+> {"call":"numbered","args":[{"string":"a é\n"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"list":[{"tuple":[{"int":"1"},{"string":"ab"}]}]} [(1, \"ab\")]
+> {"call":"pairs","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"string":"a"}]},{"tuple":[{"int":"1"},{"string":"b"}]},{"tuple":[{"int":"2"},{"string":"c"}]}]},{"list":[{"tuple":[{"int":"1"},{"int":"2"}]},{"... 281 characters eb925c70463e
+> {"call":"reuse","args":[]}
+< {"tuple":[{"int":"3"},{"int":"9"},{"list":[{"tuple":[{"int":"0"},{"int":"0"}]},{"tuple":[{"int":"1"},{"int":"1"}]},{"tuple":[{"int":"2"},{"int":"2"}]}]}]} (3, 9, [(0, 0), (1, 1), (2, 2)])
+> {"call":"squares_of_evens","args":[{"int":"3"}]}
+< {"list":[{"int":"0"},{"int":"4"},{"int":"16"}]} [0, 4, 16]
+> {"call":"squares_of_evens","args":[{"int":"0"}]}
+< {"list":[]} []
+> {"call":"squares_of_evens","args":[{"int":"1"}]}
+< {"list":[{"int":"0"}]} [0]
+> {"call":"windows","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"3"},{"int":"4"},{"int":"5"}]},{"list":[{"int":"1"},{"int":"2"}]},{"list":[]}]} ([1, 2], [3, 4, 5], [1, 2], [])
+=== src-f27f5df8
+parse f9419a8260b2 647029828452
+check: rejected
+:42:61: error[unknown-name]: cli is not a module imported in module src-f27f5df8
+format same
+=== src-f2d078c1
+parse 43bfa7f608a9 1ab9b840d3ee
+check: verified
+signatures f8b969580ffb
+format same
+artifact v4 2817 8c58ad3d6606
+contract a45c991b2dc1
+=== src-f354eb83
+parse 25d6659a6e3c c8419cbcd79f
+check: verified
+signatures 1abadb344b37
+format 84844f7ebd7b
+artifact v4 2783 bd706de82476
+contract 27b917599794
+=== src-f4246699
+parse 5d5080ced18f 2ff4aa6e2701
+check: verified
+signatures 3d844f017963
+format c2613e64b0bf
+artifact v4 2847 3d117395a0e4
+contract c56147cff798
+=== src-f4c9fb50
+parse 502dbea30aca 50b45b17ad54
+check: verified
+  door: door() for Door
+  main: fn() -> (Int, Int, Int, Int)
+  pushed: fn() -> (Int, Int, Int)
+  side: fn(All) -> Int
+  weight: fn(Answer) -> Int
+signatures 69702f1cb276
+format 8bd748b20fa9
+artifact v4 4529 72dada5f5f4e
+contract 7297b1054226
+bindings b8243708ee92 9b73681185be 3d34ae4ca026
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"7"},{"int":"7"},{"int":"5"},{"int":"1"}]} (7, 7, 5, 1)
+> {"call":"pushed","args":[]}
+< {"tuple":[{"int":"0"},{"int":"1"},{"int":"2"}]} (0, 1, 2)
+> {"call":"side","args":[{"variant":{"family":"All","tag":"Left","fields":[]}}]}
+< {"failed":{"code":"host","kind":"host","message":"No constructor Left in All","span":null}}
+> {"call":"side","args":[{"variant":{"family":"All","tag":"Right","fields":[]}}]}
+< {"failed":{"code":"host","kind":"host","message":"No constructor Right in All","span":null}}
+> {"call":"side","args":[{"variant":{"family":"All","tag":"Neither","fields":[]}}]}
+< {"failed":{"code":"host","kind":"host","message":"No constructor Neither in All","span":null}}
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Text","fields":[{"string":"ab"}]}}]}
+< {"int":"1"} 1
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Number","fields":[{"int":"0"}]}}]}
+< {"int":"0"} 0
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Nothing","fields":[]}}]}
+< {"int":"0"} 0
+=== src-f4de59db
+parse f4e4e4a80e31 948664df9d66
+check: verified
+  f: fn(Int?) -> (Int, Int?)?
+signatures bf23feb0e736
+format same
+artifact v4 2955 8405b1ad7bd4
+contract 36b9114a4988
+bindings e8004a2d4f2e b5a5d8d64979 38d0a7e4dbd8
+> {"call":"f","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Option","fields":[{"tuple":[{"int":"-1"},{"variant":{"family":"Option","fields":[{"int":"7"}],"tag":"Some"}}]}],"tag":"Some"}} Some((-1, Some(7)))
+> {"call":"f","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"f","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Option","fields":[{"tuple":[{"int":"-1"},{"variant":{"family":"Option","fields":[],"tag":"None"}}]}],"tag":"Some"}} Some((-1, None))
+=== src-f5bc330a
+parse 763023efd1b0 d8817ee11e46
+check: verified
+signatures 89e2a4057de3
+format a6fe522f039d
+artifact v4 2867 b80c1d3034e3
+contract 45cf30033232
+=== src-f5e8c141
+parse c3b88e1f19f4 66486cd5b158
+check: verified
+  f: fn() -> fn() -> Int
+signatures 80285efb060c
+format same
+artifact v4 2833 c01fa908b179
+contract c6c09c8f616b
+bindings refused d69abfa9f2c0 refused
+> {"call":"f","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== src-f60a8cc4
+parse 6cf0c9087a9f c884d2b8e964
+check: rejected
+:2:5: error[unknown-name]: Unknown name missing
+  main: fn() -> Int
+signatures 9594fae59826
+format same
+=== src-f63f032d
+parse 8a9ac825e807 34eceb80039f
+check: verified
+  f: fn() -> fn(Int) -> Int?
+signatures 749d9c9c4153
+format same
+artifact v4 2889 185fe646c898
+contract 9cdc8caab51f
+bindings refused 2c48c095fc25 refused
+> {"call":"f","args":[]}
+< {"opaque":"<closure>"} <closure>
+=== src-f6a481a2
+parse 12b152f1a553 bddd7b40e57f
+check: verified
+signatures f518e3bb45dc
+format same
+artifact v4 2824 e6afd5f961b2
+contract e3e31196db91
+=== src-f7244126
+parse 117d3cd29ca3 1570a5433c9a
+check: verified
+  main: fn() -> Range
+signatures 23cbc2bc3175
+format same
+artifact v4 2942 93bdbb2751da
+contract d1503f2bb613
+bindings aad7b1a29320 4cc3916b7eba 40e67411f914
+> {"call":"main","args":[]}
+< {"range":{"first":"-3","last":"-1"}} -3..-1
+=== src-f95973da
+parse ca2e04cc012c edb569f66833
+check: verified
+  m: m() for M
+signatures 032d21d00ada
+format 1f28687778bb
+artifact v4 2901 f6976bf34f41
+contract 6bb90b1ec36a
+=== src-f9631eac
+parse 51c785a4dd73 c7173b481067
+check: rejected
+:3:10: error[requirements]: requires names E, which is not an effect
+  f: fn(Int) -> Int
+  g: fn() -> Int
+signatures a0a5254d9757
+format f3c4a2e02fc4
+=== src-fa062d58
+parse f0418293e4d4 138f5809f831
+check: verified
+  main: fn() -> Range
+signatures 23cbc2bc3175
+format fe2e8ceed233
+artifact v4 2938 e2a2384c8070
+contract 00dd24f687c0
+bindings 42ed5f8c0d58 ef3e67657bb0 dc2d22fae45b
+> {"call":"main","args":[]}
+< {"range":{"first":"-3","last":"-1"}} -3..-1
+=== src-fa0e2899
+parse e0b985bd9c03 188ae3cff3eb
+check: verified
+  make: fn(String) -> UserId
+  name: fn(UserId) -> String
+  same: fn(UserId, UserId) -> Bool
+signatures 40ee1019dff4
+format b6de0f7d0bc4
+artifact v4 3198 51062af78839
+contract 9c228a516b81
+bindings 278d51b026d1 7dd87081a58a 4f23bf4c916e
+> {"call":"make","args":[{"string":"ab"}]}
+< {"variant":{"family":"UserId","fields":[{"string":"ab"}],"tag":"UserId"}} UserId(\"ab\")
+> {"call":"make","args":[{"string":""}]}
+< {"variant":{"family":"UserId","fields":[{"string":""}],"tag":"UserId"}} UserId(\"\")
+> {"call":"make","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"UserId","fields":[{"string":"a é\n"}],"tag":"UserId"}} UserId(\"a é\\n\")
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
+< {"string":"ab"} \"ab\"
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}}]}
+< {"string":""} \"\"
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
+< {"bool":false} false
+=== src-fb6ec252
+parse aecb8818f1c5 6bf3e10e0474
+check: rejected
+:11:13: error[undeclared-error]: Argument 1 of open: Unavailable is not in the declared error set NotFound (expected Result<'a, NotFound>, found Result<'a, Unavailable>)
+  open: fn(Result<'a, NotFound>) -> String
+  unlisted_error: fn() -> String
+signatures 8826945549cd
+format same
+=== src-fe03deaf
+parse e249462360c2 6cad1c911032
+check: verified
+signatures 89e2a4057de3
+format same
+artifact v4 2867 f27e48613fa8
+contract a6c6ab203910
+=== src-fee317c5
+parse 974bd28efb68 1241df12ff86
+check: verified
+signatures f8b969580ffb
+format 8a0474fc9b3d
+artifact v4 2815 719a5cffbe79
+contract a363c6da0aed

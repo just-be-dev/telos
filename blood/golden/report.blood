@@ -1,0 +1,9 @@
+/// What tools/golden.py needs of cli/dump_report.blood: its text for a report in hand.
+namespace telos.dump_report
+
+pub fn text(report: check.CheckReport) -> str {
+    let out: str = ""
+    for n in report.signatures.keys_view() { if report.signatures.lookup(n) is .Some(s) { signature(mut out, n, s) } }
+    interfaces(mut out, report.interfaces)
+    out
+}

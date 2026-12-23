@@ -1,0 +1,54 @@
+/// Whole contracts, after telos-contract's tests/contract.rs. tools/golden.py records a digest of the
+/// contract of every program, without the versions named here.
+namespace contract
+
+fn report(text: str) -> check.CheckReport fails { core.SourceTooLarge, core.Diagnostic } { check.check(syntax.parse(core.Source.new("test.telos", text.clone())?)?) }
+
+/// The origins of a module `main` with one function.
+fn alone(name: str) -> Origins { Origins.linked([Declaration { linked: name.clone(), name: name.clone(), module: "main", role: .Entry, visibility: .Private }], ["main"]) }
+
+test "a contract names its format, its versions and what each entry takes and gives" {
+    let made = contract(report("fn add(a: Int, b: Int) -> Int { a + b }\n")?, alone("add"), [])?
+    assert made.pretty() == ADD
+}
+
+const ADD: str = r#"{
+  "contract": "telos.host-contract",
+  "version": 1,
+  "compatibility": { "implementation": "telos-rust 0.0.0", "std": "0.4.0" },
+  "module": "main",
+  "modules": [{ "id": "main", "role": "entry" }],
+  "entries": [
+    {
+      "name": "add",
+      "module": "main",
+      "visibility": "private",
+      "type": "fn(Int, Int) -> Int",
+      "type_params": [],
+      "params": [
+        { "name": "a", "type": { "kind": "int" }, "written": "Int" },
+        { "name": "b", "type": { "kind": "int" }, "written": "Int" }
+      ],
+      "result": { "kind": "int" },
+      "written_result": "Int",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    }
+  ],
+  "effects": {},
+  "types": {},
+  "errors": {}
+}
+"#
+
+test "only a verified program has a contract, of functions it has" {
+    let text = "fn main() -> Int { missing }\n"
+    assert (try contract(report(text)?, alone("main"), [])).err() is .Some(.NotVerified(s)) && s == check.Status.Rejected
+    let one = report("fn main() -> Int { 1 }\n")?
+    assert (try contract(one, alone("main"), ["other"])).err() is .Some(.UnknownEntry(n)) && n == "other"
+    assert (try contract(one, alone("main"), ["main"])).is_ok()
+}

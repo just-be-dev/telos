@@ -1,0 +1,2129 @@
+Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in the text's SHA-1.
+=== graph-01c5534d
+import users
+import std/codec.{encode}
+fn main() requires {} { encode(users.make()) }
+
+
+--- users
+pub type User = | Secret(Int)
+pub fn make() -> User { Secret(1) }
+
+=== graph-08a30664
+import shapes.{area, Shape}
+fn main() { area(Shape.Circle(2)) }
+
+--- shapes
+pub type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+pub fn area(s: Shape) -> Int {
+    match s {
+        Circle(r) => 3 * r * r
+        Square(a) => a * a
+    }
+}
+
+
+=== graph-0a863ea4
+import lib
+fn main() { lib.hidden() }
+
+--- lib
+fn hidden() { 1 }
+pub fn shown() { hidden() }
+
+
+=== graph-0edb8a38
+import std/int
+fn f() -> Result<Int, NegativeExponent> { int.pow(2, 2) }
+fn main() { f() }
+
+=== graph-1be797e1
+import std/option
+fn main() { option.unwrap_or(None, 7) }
+
+=== graph-1d3eeec6
+import opt
+import bad
+fn main() { opt.unwrap_or(None, 1) }
+
+=== graph-1ecb50d0
+pub fn unwrap_or(o: Int, d: Int) -> Int { 99 }
+
+=== graph-255f29f8
+import lib
+fn main() { 1 }
+
+--- lib
+pub fn f( { 1 }
+
+
+=== graph-2ae7f657
+import users
+fn main() { users.UserId.UserId("x") }
+
+--- users
+pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId { UserId(name) }
+
+pub fn show(id: UserId) -> String {
+    match id {
+        UserId(name) => name
+    }
+}
+
+
+=== graph-2bf41a3a
+import shapes
+fn main() { shapes.area(shapes.Circle(2)) }
+
+--- shapes
+pub type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+pub fn area(s: Shape) -> Int {
+    match s {
+        Circle(r) => 3 * r * r
+        Square(a) => a * a
+    }
+}
+
+
+=== graph-2e57f5de
+import a
+import b
+fn main() { b.next() given a.one() }
+
+--- a
+pub effect Counter =
+    | Next -> Int
+
+pub impl one() for Counter {
+    Next => 1
+}
+
+
+--- b
+pub effect Counter =
+    | Next -> Int
+
+pub fn next() -> Int requires Counter { Counter.Next }
+
+
+=== graph-2eba2a86
+import counters
+import counters/local as local_counter
+
+fn main() {
+    counters.pair() given local_counter.counting_from(10)
+}
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+--- counters/local
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+
+=== graph-31a61d51
+fn main() { 1 }
+import nowhere
+
+
+=== graph-33986511
+import std/nothing
+fn main() { 1 }
+
+=== graph-36483f24
+import lib
+fn main() { lib.f() }
+
+--- lib
+pub fn f() -> Int { "no" }
+
+
+=== graph-3f2e31dd
+import util/numbers
+import util/numbers.{TooBig}
+import util/words
+
+fn checked(n: Int) -> Result<Int, numbers.TooBig> {
+    numbers.bounded(n, 10)!
+}
+
+fn label(r: Result<Int, TooBig>) -> String {
+    match r {
+        Ok(n) => "ok {n}"
+        Err(TooBig(limit)) => "over {limit}"
+    }
+}
+
+fn main() {
+    let caught = match numbers.bounded(50, 7) {
+        Ok(value) => value
+        Err(numbers.TooBig(limit)) => limit
+    }
+    (label(checked(3)), label(checked(30)), caught, numbers.bounded(99, 1))
+}
+
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+--- util/words
+pub error TooBig(limit: Int)
+
+pub fn max(a: String, b: String) -> String {
+    "{a}{b}"
+}
+
+pub effect Log =
+    | Note(text: String) -> ()
+
+// Inferred effect row: `Log`.
+pub fn shout(text: String) {
+    Log.Note(text)
+    "{text}!"
+}
+
+
+=== graph-40b51a31
+import lib
+fn helper() { 1 }
+fn main() { lib.f() }
+
+--- lib
+pub fn f() { helper() }
+
+
+=== graph-491f2db0
+import std/option
+import std/result
+import std/iterate
+import std/pair
+import std/int.{pow, NegativeExponent}
+
+fn first() -> Int { 0 }
+
+fn root(n: Int) -> Result<Int, NegativeExponent> { pow(n, 2) }
+
+fn main() {
+    let caught = match pow(2, -1) {
+        Ok(value) => value
+        Err(NegativeExponent(e)) => e
+    }
+    (
+        option.map(iterate.first([3, 4]), fn(x: Int) { x + 1 }),
+        result.map(root(3), fn(x: Int) { x * 2 }),
+        pair.first((first(), 1)),
+        caught,
+        pow(2, -3)
+    )
+}
+
+
+=== graph-4c87db58
+import lib
+fn main() { f() }
+
+--- lib
+pub fn f() { 1 }
+
+
+=== graph-51fca3ad
+import counters.{pair}
+import counters/local.{counting_from}
+fn main() { pair() given counting_from(1) }
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+--- counters/local
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+
+=== graph-534512e4
+import std/extra
+fn main() { extra.x() }
+
+=== graph-5537b9f8
+import util/numbers
+import util/words
+fn f(n: Int) -> Result<Int, words.TooBig> { numbers.bounded(n, 1)! }
+fn main() { f(1) }
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+--- util/words
+pub error TooBig(limit: Int)
+
+pub fn max(a: String, b: String) -> String {
+    "{a}{b}"
+}
+
+pub effect Log =
+    | Note(text: String) -> ()
+
+// Inferred effect row: `Log`.
+pub fn shout(text: String) {
+    Log.Note(text)
+    "{text}!"
+}
+
+
+=== graph-55500dde
+import api.{Public}
+import std/protocol.{Protocol}
+fn catalog() requires p: Protocol<Public> { p.catalog(3) }
+fn main() requires {} { catalog() }
+
+
+--- api
+effect Private = | secret -> Int
+pub effect Public = | ..Private | hello -> Bool
+
+=== graph-55f2ca99
+import util/words.{shout, Log}
+
+impl quiet() for Log {
+    Note(_) => ()
+}
+
+// Inferred: requires Log, through `shout`.
+fn twice(text: String) {
+    shout(shout(text))
+}
+
+fn main() {
+    twice("hi") given quiet()
+}
+
+
+--- util/words
+pub error TooBig(limit: Int)
+
+pub fn max(a: String, b: String) -> String {
+    "{a}{b}"
+}
+
+pub effect Log =
+    | Note(text: String) -> ()
+
+// Inferred effect row: `Log`.
+pub fn shout(text: String) {
+    Log.Note(text)
+    "{text}!"
+}
+
+
+=== graph-5812d924
+);
+}
+
+#[test]
+fn std_module_declares_dynamic_loading() {
+    let main = 
+
+=== graph-5d3d93dd
+import users
+effect Name<T> = | name(x: T) -> String
+impl<k,T,R> Name<{ [k](T), ..R } as U> { name(x) => k }
+fn main() -> String requires {} { Name.name(users.make()) }
+
+
+--- users
+pub type User = | Secret(Int)
+pub fn make() -> User { Secret(1) }
+
+=== graph-600568d9
+import util/numbers.{double, clamp_low}
+fn main() { 1 }
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+=== graph-60bcce79
+import util/numbers
+import util/numbers.{double as twice}
+
+fn apply(f: fn(Int) -> Int, n: Int) -> Int { f(n) }
+
+fn pick(f: fn(Int, Int) -> Int) -> Int { f(3, 8) }
+
+fn main() {
+    (List.map([1, 2], numbers.double), apply(twice, 4), pick(numbers.max))
+}
+
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+=== graph-6c6264d8
+import util/words
+fn main() { words.shout("x") }
+
+--- util/words
+pub error TooBig(limit: Int)
+
+pub fn max(a: String, b: String) -> String {
+    "{a}{b}"
+}
+
+pub effect Log =
+    | Note(text: String) -> ()
+
+// Inferred effect row: `Log`.
+pub fn shout(text: String) {
+    Log.Note(text)
+    "{text}!"
+}
+
+
+=== graph-6d230f64
+import lib
+fn main() { lib.nope() }
+
+--- lib
+fn hidden() { 1 }
+pub fn shown() { hidden() }
+
+
+=== graph-71dd55cc
+import a
+fn main() { a.f() }
+
+--- a
+import b
+pub fn f() { 1 }
+
+
+--- b
+import a
+pub fn g() { 1 }
+
+
+=== graph-7abd8bad
+import util/numbers
+fn main() { match numbers.bounded(5, 1) { Err(TooBig(l)) => l } }
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+=== graph-81021958
+import a.{f}
+fn f() { 2 }
+fn main() { f() }
+
+--- a
+pub fn f() { 1 }
+
+
+=== graph-85f5659d
+pub fn x() { 1 }
+
+=== graph-89758533
+import std/module.{Module, LoadError}
+
+type Plugin = { name: String }
+
+impl fixture() for Module<Plugin> {
+    Load("echo") => { name: "echo" }
+    Load(path) => LoadError(path, "missing")
+}
+
+fn load(path: String) -> Result<Plugin, LoadError> requires Module<Plugin> {
+    Module.Load(path)
+}
+
+fn name(r: Result<Plugin, LoadError>) -> String {
+    match r {
+        Ok(p) => p.name
+        Err(LoadError(_, reason)) => reason
+    }
+}
+
+fn main() {
+    (name(load("echo") given fixture()), name(load("absent") given fixture()))
+}
+
+
+=== graph-8a2f31d8
+import lib
+fn main() { lib.shown() }
+
+--- lib
+fn hidden() { 1 }
+pub fn shown() { hidden() }
+
+
+=== graph-8b083692
+import lib.{hidden}
+fn main() { 1 }
+
+--- lib
+fn hidden() { 1 }
+pub fn shown() { hidden() }
+
+
+=== graph-8b29ab8c
+import counters
+import counters/local as provider
+fn main() { counters.pair() given provider.counting_from(1) }
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+--- counters/local
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+
+=== graph-8e98adc1
+import util/numbers
+fn clamp_low(n: Int) -> Int { n }
+fn main() { (clamp_low(-1), numbers.double(-1)) }
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+=== graph-a93a7079
+import a.*
+fn main() { 1 }
+
+=== graph-adf1cc6e
+import main
+fn main() { 1 }
+
+=== graph-b3a43bf2
+import counters
+import counters/local
+fn main() { counters.pair() given local.counting_from(1) }
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+--- counters/local
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+
+=== graph-bb42f445
+import shapes
+fn f(s: shapes.Shape) -> Int {
+    match s {
+        shapes.Circle(r) => r
+        shapes.Square(a) => a
+    }
+}
+fn main() { f(shapes.Circle(12)) }
+
+--- shapes
+pub type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+pub fn area(s: Shape) -> Int {
+    match s {
+        Circle(r) => 3 * r * r
+        Square(a) => a * a
+    }
+}
+
+
+=== graph-d146546a
+import users.{UserId}
+fn main() { UserId("x") }
+
+--- users
+pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId { UserId(name) }
+
+pub fn show(id: UserId) -> String {
+    match id {
+        UserId(name) => name
+    }
+}
+
+
+=== graph-d20a88f3
+, t.0),
+        }
+    }
+}
+
+impl std::error::Error for AnswerError {}
+
+/// Limits on what a host can make the graph hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// The most distinct modules, the entry and `std/` modules included.
+    pub max_modules: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { max_modules: 4096 }
+    }
+}
+
+/// How one `(importer, specifier)` came out.
+#[derive(Clone, Debug)]
+enum Resolution {
+    Pending,
+    Module(usize),
+    Failed { code: telos_core::Code, reason: String },
+}
+
+#[derive(Clone, Debug)]
+enum NodeState {
+    Loading,
+    Loaded {
+        source: Source,
+        /// The specifier of each import, in source order (empty after a syntax error).
+        imports: Vec<(String, Span)>,
+    },
+    Failed {
+        code: telos_core::Code,
+        reason: String,
+    },
+}
+
+#[derive(Clone, Debug)]
+struct Node {
+    id: ModuleId,
+    state: NodeState,
+}
+
+#[derive(Clone, Debug)]
+enum Pending {
+    Resolve { importer: Option<usize>, specifier: String, at: Option<Span> },
+    Load { node: usize },
+}
+
+/// A static module graph under construction: the entry and its transitive imports.
+#[derive(Clone, Debug)]
+pub struct ModuleGraph {
+    limits: Limits,
+    entry: String,
+    nodes: Vec<Node>,
+    by_id: HashMap<ModuleId, usize>,
+    resolutions: HashMap<(Option<usize>, String), Resolution>,
+    pending: BTreeMap<Ticket, Pending>,
+    next_ticket: u32,
+}
+
+impl ModuleGraph {
+    /// A graph for the entry `specifier`; its first request resolves it.
+    #[must_use]
+    pub fn new(entry: impl Into<String>) -> Self {
+        Self::with_limits(entry, Limits::default())
+    }
+
+    /// [`new`](Self::new) with explicit limits.
+    #[must_use]
+    pub fn with_limits(entry: impl Into<String>, limits: Limits) -> Self {
+        let mut graph = Self {
+            limits,
+            entry: entry.into(),
+            nodes: Vec::new(),
+            by_id: HashMap::new(),
+            resolutions: HashMap::new(),
+            pending: BTreeMap::new(),
+            next_ticket: 0,
+        };
+        let entry = graph.entry.clone();
+        graph.request_resolve(None, entry, None);
+        graph
+    }
+
+    /// The outstanding requests, oldest first. Answering one may add more.
+    #[must_use]
+    pub fn pending(&self) -> Vec<Request> {
+        self.pending.iter().map(|(t, p)| self.request(*t, p)).collect()
+    }
+
+    /// Whether every request has been answered: the graph is ready to [`link`](Self::link).
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.pending.is_empty()
+    }
+
+    /// Answer a [`Request::Resolve`] with the module's canonical id.
+    ///
+    /// # Errors
+    ///
+    /// An [`AnswerError`] if `ticket` is not an outstanding resolve.
+    pub fn resolved(&mut self, ticket: Ticket, id: ModuleId) -> Result<(), AnswerError> {
+        let Some(Pending::Resolve { .. }) = self.pending.get(&ticket) else {
+            return Err(self.refusal(ticket));
+        };
+        let Some(Pending::Resolve { importer, specifier, .. }) = self.pending.remove(&ticket)
+        else {
+            unreachable!(
+
+=== graph-d2823d3c
+import users
+fn main() { users.show(users.make("ada")) }
+
+--- users
+pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId { UserId(name) }
+
+pub fn show(id: UserId) -> String {
+    match id {
+        UserId(name) => name
+    }
+}
+
+
+=== graph-d4f6ce44
+import a/entry
+import b/entry as other
+import b/helper as same
+fn main() { (entry.go(), other.go(), same.tag()) }
+
+
+--- a/entry
+import helper
+pub fn go() { helper.tag() }
+
+
+--- b/entry
+import helper
+pub fn go() { helper.tag() }
+
+
+--- b/helper
+pub fn tag() { "b" }
+
+
+--- a/helper
+pub fn tag() { "a" }
+
+
+=== graph-d77b5090
+import shapes.{area, Circle as Round}
+fn main() { area(Round(2)) }
+
+--- shapes
+pub type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+pub fn area(s: Shape) -> Int {
+    match s {
+        Circle(r) => 3 * r * r
+        Square(a) => a * a
+    }
+}
+
+
+=== graph-dad231ea
+import counters
+import counters/local as local_counter
+
+fn main() {
+    counters.pair() given local_counter.counting_from(10)
+}
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+=== graph-ddfbe581
+import users.{UserId, make}
+fn main() {
+    match make("x") {
+        UserId.UserId(n) => n
+    }
+}
+
+--- users
+pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId { UserId(name) }
+
+pub fn show(id: UserId) -> String {
+    match id {
+        UserId(name) => name
+    }
+}
+
+
+=== graph-e075b859
+import util/numbers
+import util/words as w
+import util/numbers.{double, max as larger}
+import util/words.{max as longest, Log}
+
+fn main() {
+    (numbers.max(1, 9), larger(4, 2), w.max("ab", "c"), longest("x", "yz"), double(-3), double(5))
+}
+
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+--- util/words
+pub error TooBig(limit: Int)
+
+pub fn max(a: String, b: String) -> String {
+    "{a}{b}"
+}
+
+pub effect Log =
+    | Note(text: String) -> ()
+
+// Inferred effect row: `Log`.
+pub fn shout(text: String) {
+    Log.Note(text)
+    "{text}!"
+}
+
+
+=== graph-e18a640b
+import users
+effect Name<T> = | name(x: T) -> String
+impl<k,T,R> Name<{ [k](T), ..R } as U> { name(x) => k }
+fn main() -> String requires {} { Name.name(users.make()) }
+
+
+--- users
+pub opaque type User = | Secret(Int)
+pub fn make() -> User { Secret(1) }
+
+=== graph-e3989418
+import shapes.{Shape}
+fn main() { Circle(1) }
+
+--- shapes
+pub type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+pub fn area(s: Shape) -> Int {
+    match s {
+        Circle(r) => 3 * r * r
+        Square(a) => a * a
+    }
+}
+
+
+=== graph-e50185b0
+import util/numbers
+fn main() { numbers.clamp_low(1) }
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+=== graph-e6e5f283
+import users
+import std/codec.{encode}
+fn main() requires {} { encode(users.make()) }
+
+
+--- users
+pub opaque type User = | Secret(Int)
+pub fn make() -> User { Secret(1) }
+
+=== graph-e984783e
+fn helper() { 1 }
+fn main() { helper() + 1 }
+
+
+=== graph-eaaaa1a0
+import counters
+import facade as f
+
+fn both() -> (Int, Int) requires f.Counter {
+    (f.Counter.Next, counters.Counter.Next)
+}
+
+fn main() { both() given f.counting_from(5) }
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+--- facade
+pub import counters.{Counter}
+pub import counters/local.{counting_from}
+
+
+--- counters/local
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+
+=== graph-ed10db4a
+import a.{f}
+import b.{f}
+fn main() { f() }
+
+--- a
+pub fn f() { 1 }
+
+
+--- b
+pub fn f() { 2 }
+
+
+=== graph-eef31426
+import util/numbers
+fn main() { 1 }
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+=== graph-efda9f32
+import secrets
+import keys
+fn main() { 1 }
+
+
+=== graph-f0a96fab
+import users
+fn main() { users.make("x") }
+fn f(u: users.UserId) -> String {
+    match u {
+        users.UserId(n) => n
+    }
+}
+
+--- users
+pub opaque type UserId = | UserId(String)
+
+pub fn make(name: String) -> UserId { UserId(name) }
+
+pub fn show(id: UserId) -> String {
+    match id {
+        UserId(name) => name
+    }
+}
+
+
+=== graph-fac8dadb
+import all
+fn main() { all.counters.pair() given all.local.counting_from(3) }
+
+--- all
+pub import counters
+pub import counters/local
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+pub fn pair() {
+    (Counter.Next, Counter.Next)
+}
+
+
+--- counters/local
+import counters.{Counter}
+
+pub impl counting_from(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current += 1
+        value
+    }
+}
+
+
+=== graph-fef96052
+import util/numbers
+import util/words
+fn main() -> Int { numbers.max(1, words.max("a", "b")) }
+
+--- util/numbers
+// Private helper: callable inside, invisible outside.
+fn clamp_low(n: Int) -> Int {
+    n < 0 ? { 0 } ?? { n }
+}
+
+pub error TooBig(limit: Int)
+
+pub fn max(a: Int, b: Int) -> Int {
+    a > b ? { a } ?? { b }
+}
+
+pub fn double(n: Int) -> Int { clamp_low(n) * 2 }
+
+// Inferred error set: `TooBig`.
+pub fn bounded(n: Int, limit: Int) {
+    n > limit ? { return Err(TooBig(limit)) }
+    Ok(n)
+}
+
+
+--- util/words
+pub error TooBig(limit: Int)
+
+pub fn max(a: String, b: String) -> String {
+    "{a}{b}"
+}
+
+pub effect Log =
+    | Note(text: String) -> ()
+
+// Inferred effect row: `Log`.
+pub fn shout(text: String) {
+    Log.Note(text)
+    "{text}!"
+}
+
+
+=== iteration_host-41fb509d
+
+import std/iterate.{take}
+import std/list.{collect}
+
+effect Mail =
+    | Receive(box: String) -> String?
+
+effect Log =
+    | Ev(label: String) -> Unit
+
+error Bad(message: String)
+
+type Inbox = | Inbox(String)
+
+// Every item is a host request, made from where the loop runs.
+impl Iterate<Inbox, String, Unit> requires Mail {
+    Start(_) => ()
+    Next(Inbox(box), _) => match Mail.Receive(box) {
+        Some(message) => (message, ())
+        None => None
+    }
+}
+
+fn logged(body) {
+    bracket(fn { Log.Ev("open") }, fn(_) { Log.Ev("close") }, body)
+}
+
+fn check(message: String) -> Result<Int, Bad> {
+    message == "bad" ? { Err(Bad(message)) } ?? { Ok(1) }
+}
+
+// The body logs each item: the body waits at the host between two Next requests.
+fn drain(box: String) -> Int requires { Mail, Log } {
+    logged(fn(_) {
+        mut n = 0
+        for message in Inbox(box) {
+            Log.Ev(message)
+            n += 1
+        }
+        n
+    })
+}
+
+fn until_stop(box: String) -> Int requires { Mail, Log } {
+    logged(fn(_) {
+        mut n = 0
+        for message in Inbox(box) {
+            message == "stop" ? { break }
+            n += 1
+        }
+        n
+    })
+}
+
+fn first_long(box: String) -> String? requires { Mail, Log } {
+    logged(fn(_) {
+        for message in Inbox(box) {
+            message != "a" ? { return Some(message) }
+        }
+        None
+    })
+}
+
+fn all_good(box: String) -> Result<Int, Bad> requires { Mail, Log } {
+    logged(fn(_) {
+        mut n = 0
+        for message in Inbox(box) {
+            n += check(message)!
+        }
+        Ok(n)
+    })
+}
+
+// A view over the host source: cancelled while the view's source waits.
+fn first_two(box: String) -> List<String> requires { Mail, Log } {
+    logged(fn(_) { collect(take(Inbox(box), 2)) })
+}
+
+
+=== link-0de38e3f
+, name.name);
+            self.error(UNKNOWN_NAME, message, name.span);
+        }
+    }
+
+    /// The effect or union before `.Op` / `.Ctor` in a pattern.
+    fn qualifier_name(&mut self, name: &mut Ident) {
+        let binding = if name.name.contains('.') {
+            match self.dotted(name) {
+                Some(b) => b,
+                None => return,
+            }
+        } else if self.is_local(&name.name) || self.is_type_param(&name.name) {
+            return;
+        } else {
+            match self.binding(&name.name) {
+                Some(b) => b,
+                None => return self.free(&name.name, name.span),
+            }
+        };
+        if let Some(v) = binding.value {
+            name.name = v.linked;
+        } else if let Some(t) = binding.ty {
+            self.opaque_use(&t, &name.name, name.span);
+            name.name = t.linked;
+        } else if let Some(c) = binding.ctor {
+            name.name = c.name;
+        } else {
+            let message = format!(
+
+=== link-1ace052b
+import api
+fn main() { api.Token<Int>.Make(1) }
+
+--- api
+pub opaque type Token<T> = | Make(T)
+pub type Pair<T> = | Both(T,T)
+
+
+=== link-2b99572a
+import lib
+
+fn main() {
+    (lib.explicit_base(), lib.outer_default(), lib.qualified())
+}
+
+
+--- lib
+import kv.{Kv, Log}
+import kv as store
+
+pub impl audited(base: Kv) for Kv {
+    ..base
+
+    Write(key, value) => {
+        Log.Info(key)
+        base.Write(key, value)
+    }
+}
+
+pub impl audit_writes() for Kv {
+    ..Kv
+
+    Write(key, value) => {
+        Log.Info(key)
+        Kv.Write(key, value)
+    }
+}
+
+pub impl qualified_writes() for store.Kv {
+    ..store.Kv
+
+    Write(key, value) => {
+        store.Log.Info(key)
+        store.Kv.Write(key, value + 1)
+    }
+}
+
+impl quiet() for Log {
+    Info(message) => ()
+}
+
+pub fn explicit_base() -> Int {
+    (({
+        Kv.Write("a", 5)
+        Kv.Read("a")
+    } given audited(raw)) given store.memory() as raw) given quiet()
+}
+
+pub fn outer_default() -> Int {
+    (({
+        Kv.Write("b", 6)
+        Kv.Read("b")
+    } given audit_writes()) given store.memory()) given quiet()
+}
+
+pub fn qualified() -> Int {
+    (({
+        Kv.Write("c", 7)
+        Kv.Read("c")
+    } given qualified_writes()) given store.memory()) given quiet()
+}
+
+
+--- kv
+pub effect Kv =
+    | Read(key: String) -> Int
+    | Write(key: String, value: Int) -> Unit
+
+pub effect Log =
+    | Info(message: String) -> Unit
+
+pub impl memory() for Kv {
+    mut stored = 0
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+}
+
+
+=== link-2ef93981
+import lib
+
+fn problem() -> String {
+    lib.resolve({ item: 1 }).item
+}
+
+fn main() { problem() }
+
+
+--- lib
+pub type Box<A> = { item: A }
+
+fn finish<A>(b: Box<A>) -> Box<A> {
+    mut problem: String? = None
+    problem == None ? {
+        problem = Some("x")
+    }
+    b
+}
+
+pub fn resolve<A>(b: Box<A>) -> Box<A> {
+    mut problem: String? = None
+    while problem == None {
+        problem = Some("y")
+    }
+    finish(b)
+}
+
+
+=== link-44a7d729
+import dir.{directory}
+import lib
+
+fn main() {
+    (lib.inspect(lib.described(3)), Effect.perform(lib.described(4)) given directory())
+}
+
+
+--- dir
+pub effect Directory =
+    | Find(id: Int) -> Int
+    | Count -> Int
+
+pub impl directory() for Directory {
+    Find(id) => id * 10
+    Count => 0
+}
+
+
+--- lib
+import dir.{Directory}
+
+pub fn described(n: Int) -> Effect<Directory, Int> {
+    Effect<Directory>.Find(n)
+}
+
+pub fn inspect<A>(request: Effect<Directory, A>) -> Int {
+    match request {
+        Directory.Find(id) => id
+        Directory.Count => -1
+    }
+}
+
+
+=== link-5c425e0a
+import lib.{value, other}
+
+fn main() {
+    let a = { let value = 10
+ value }
+    let b = match (20, 1) { (value, _) => value }
+    let c = (fn(value: Int) { value })(30)
+    let { other, ..rest } = { other: 40, more: 0 }
+    mut d = 0
+    for value in [50] { d = value }
+    let e = match (60, 0) { (v, _) as value => v }
+    (a, b, c, other, d, e, value())
+}
+
+
+--- lib
+pub fn value() -> Int { 1 }
+pub fn other() -> Int { 2 }
+
+
+=== link-5c92ecfa
+import lib
+import lib.{increment as inc}
+fn shadow(inc: Int) { inc }
+fn main() { inc(lib.increment(2)) }
+
+--- lib
+pub fn increment(n: Int) { n + 1 }
+
+=== link-5ff3c21d
+import lib
+
+fn problem() -> String {{
+    {body}
+}}
+
+fn main() {{ problem() }}
+
+
+=== link-608327a3
+import counters.{Counter}
+import other
+
+fn next() -> Int requires Counter { Counter.Next }
+
+fn main() { next() given other.zero() }
+
+
+--- counters
+pub effect Counter =
+    | Next -> Int
+
+
+--- other
+pub effect Counter =
+    | Next -> Int
+
+pub impl zero() for Counter {
+    Next => 0
+}
+
+
+=== link-6d69fdf3
+);
+        }
+    }
+    graph.link()
+}
+
+#[test]
+fn linking_is_deterministic_whatever_the_answer_order() {
+    let lib =
+        
+
+=== link-83f9d3b0
+import dir
+import dir.{Directory as D, directory}
+
+fn answer<A>(request: Effect<dir.Directory, A>) -> A {
+    match request {
+        dir.Directory.Find(id) => id + 1
+        D.Count => 0
+    }
+}
+
+fn main() {
+    let qualified = Effect<dir.Directory>.Find(4)
+    let renamed = Effect<D>.Find(5)
+    (answer(qualified), answer(renamed), Effect.perform(Effect<D>.Find(2)) given directory())
+}
+
+
+--- dir
+pub effect Directory =
+    | Find(id: Int) -> Int
+    | Count -> Int
+
+pub impl directory() for Directory {
+    Find(id) => id * 10
+    Count => 0
+}
+
+
+=== link-86b74f99
+import lib
+
+fn problem() -> String {
+    lib.resolve({ item: "s" }).item
+}
+
+fn main() { problem() }
+
+
+--- lib
+pub type Box<A> = { item: A }
+
+fn finish<A>(b: Box<A>) -> Box<A> {
+    mut problem: String? = None
+    problem == None ? {
+        problem = Some("x")
+    }
+    b
+}
+
+pub fn resolve<A>(b: Box<A>) -> Box<A> {
+    mut problem: String? = None
+    while problem == None {
+        problem = Some("y")
+    }
+    finish(b)
+}
+
+
+=== link-a207e5b5
+import lib
+fn main() { lib.counted(3) }
+
+--- lib
+import kv
+import kv.{Kv, Log}
+
+fn bump(n: Int) -> Int { n + 1 }
+
+pub fn counted(start: Int) -> Int {
+    let log = impl Log {
+        Info(message) => ()
+    }
+    let doubled = impl(base: Kv) for Kv {
+        ..base
+
+        Write(key, value) => base.Write(key, bump(value * 2))
+    }
+    (({
+        Kv.Write("k", start)
+        Log.Info("wrote")
+        Kv.Read("k")
+    } given doubled(inner)) given kv.memory() as inner) given log
+}
+
+
+--- kv
+pub effect Kv =
+    | Read(key: String) -> Int
+    | Write(key: String, value: Int) -> Unit
+
+pub effect Log =
+    | Info(message: String) -> Unit
+
+pub impl memory() for Kv {
+    mut stored = 0
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+}
+
+
+=== link-a6ebeb1c
+import base.{Reader, TooBig, Negative}
+import lib
+
+impl wide() for lib.Wide {
+    Ping => 1
+    Pong => 2
+}
+
+impl reader() for Reader<Int> {
+    Ask => 41
+}
+
+fn label(r: Result<Int, lib.Wider>) -> String {
+    match r {
+        Ok(n) => "ok {n}"
+        Err(TooBig(n)) => "too big {n}"
+        Err(Negative) => "negative"
+        Err(lib.Empty) => "empty"
+    }
+}
+
+fn main() {
+    (label(lib.checked(11)), label(lib.checked(-1)), lib.asked() given reader(), lib.both() given wide())
+}
+
+
+--- base
+pub effect Reader<T> =
+    | Ask -> T
+
+pub effect Base =
+    | Ping -> Int
+
+pub error TooBig(n: Int)
+pub error Negative
+pub error Bounds = TooBig | Negative
+
+
+--- lib
+import base
+import base.{Base, Bounds}
+
+pub effect Wide =
+    | ..Base
+    | Pong -> Int
+
+pub error Wider = ..base.Bounds | Empty
+pub error Empty
+
+pub fn checked(n: Int) -> Result<Int, Wider> {
+    n > 10 ? { Err(base.TooBig(n)) } ?? n < 0 ? { Err(base.Negative) } ?? { Ok(n) }
+}
+
+pub fn asked() -> Int requires base.Reader<Int> {
+    base.Reader.Ask + 1
+}
+
+pub fn both() -> Int requires Wide {
+    Wide.Ping + Wide.Pong
+}
+
+
+=== link-be37c42e
+import switches.{Meter}
+import lib
+
+fn use_meter() -> Int requires Meter {
+    Meter.Add(2)
+    Meter.Read
+}
+
+fn main() {
+    (use_meter() given lib.doubling(), use_meter() given lib.tripling())
+}
+
+
+--- switches
+type Mode = | Off | On
+
+pub effect Meter =
+    | Add(amount: Int)
+    | Read -> Int
+
+fn offset() -> Int { 100 }
+
+// The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
+pub machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+// `state = T` and a private helper in setup.
+pub machine meter(start: Int) for Meter {
+    state = Int
+
+    let base = offset()
+
+    initial base + start
+
+    n, Add(k) => n + k
+    n, Read => (n, n)
+}
+
+pub fn mode(on: Bool) -> Mode {
+    on ? { On } ?? { Off }
+}
+
+
+--- lib
+import switches.{Meter}
+import switches as s
+
+pub machine doubling() for Meter {
+    state = | Value(n: Int)
+
+    initial Value(0)
+
+    Value(n), Add(k) => Value(n + 2 * k)
+    Value(n), Read => (Value(n), n)
+}
+
+pub machine tripling() for s.Meter {
+    state = Int
+
+    initial 0
+
+    n, Add(k) => n + 3 * k
+    n, Read => (n, n)
+}
+
+
+=== link-d017bfbf
+import lib
+fn main() { lib.counted(3) }
+
+--- lib
+import kv.{Kv, Log}
+
+fn bump(n: Int) -> Int { n + 1 }
+
+pub fn counted(start: Int) -> Int {
+    let log = impl Log {
+        Info(message) => ()
+    }
+    let doubled = impl(base: Kv) for Kv {
+        ..base
+
+        Write(key, value) => base.Write(key, bump(value * 2))
+    }
+    (({
+        Kv.Write("k", start)
+        Log.Info("wrote")
+        Kv.Read("k")
+    } given doubled(inner)) given kv.memory() as inner) given log
+}
+
+
+--- kv
+pub effect Kv =
+    | Read(key: String) -> Int
+    | Write(key: String, value: Int) -> Unit
+
+pub effect Log =
+    | Info(message: String) -> Unit
+
+pub impl memory() for Kv {
+    mut stored = 0
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+}
+
+
+=== link-d5b3db8e
+import switches
+import switches.{Toggle, Meter as M}
+
+fn flipped() -> (Bool, Bool) requires Toggle {
+    let before = Toggle.Peek
+    switches.Toggle.Flip
+    (before, Toggle.Peek)
+}
+
+fn metered() -> Int requires M {
+    M.Add(5)
+    switches.Meter.Read
+}
+
+fn main() {
+    (flipped() given switches.toggle(), metered() given switches.meter(1))
+}
+
+
+--- switches
+type Mode = | Off | On
+
+pub effect Meter =
+    | Add(amount: Int)
+    | Read -> Int
+
+fn offset() -> Int { 100 }
+
+// The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
+pub machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+// `state = T` and a private helper in setup.
+pub machine meter(start: Int) for Meter {
+    state = Int
+
+    let base = offset()
+
+    initial base + start
+
+    n, Add(k) => n + k
+    n, Read => (n, n)
+}
+
+pub fn mode(on: Bool) -> Mode {
+    on ? { On } ?? { Off }
+}
+
+
+=== link-d6b0b4cd
+import lib
+import kv
+import switches.{Meter}
+import dir
+
+fn main() { lib.read() given kv.memory() }
+
+
+--- lib
+import kv.{Nope}
+import switches.{Gone}
+pub fn read() -> Int { lost() }
+
+
+--- kv
+pub effect Kv =
+    | Read(key: String) -> Int
+    | Write(key: String, value: Int) -> Unit
+
+pub effect Log =
+    | Info(message: String) -> Unit
+
+pub impl memory() for Kv {
+    mut stored = 0
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+}
+
+
+--- switches
+type Mode = | Off | On
+
+pub effect Meter =
+    | Add(amount: Int)
+    | Read -> Int
+
+fn offset() -> Int { 100 }
+
+// The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
+pub machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+// `state = T` and a private helper in setup.
+pub machine meter(start: Int) for Meter {
+    state = Int
+
+    let base = offset()
+
+    initial base + start
+
+    n, Add(k) => n + k
+    n, Read => (n, n)
+}
+
+pub fn mode(on: Bool) -> Mode {
+    on ? { On } ?? { Off }
+}
+
+
+--- dir
+pub effect Directory =
+    | Find(id: Int) -> Int
+    | Count -> Int
+
+pub impl directory() for Directory {
+    Find(id) => id * 10
+    Count => 0
+}
+
+
+=== link-df3eed04
+import api
+type Alias = api.Token<Int>
+fn main() { Alias.Make(1) }
+
+--- api
+pub opaque type Token<T> = | Make(T)
+pub type Pair<T> = | Both(T,T)
+
+
+=== link-f8c25b97
+import api
+fn main() { api.Pair<Int>.Both(1,2) }
+
+--- api
+pub opaque type Token<T> = | Make(T)
+pub type Pair<T> = | Both(T,T)
+
+
+=== link-fb6c746e
+import lib
+import kv
+import switches.{Meter}
+import dir
+
+fn main() { lib.read() given kv.memory() }
+
+
+--- lib
+import kv.{Kv}
+import switches
+pub fn read() -> Int requires Kv { Kv.Read("x") }
+
+
+--- kv
+pub effect Kv =
+    | Read(key: String) -> Int
+    | Write(key: String, value: Int) -> Unit
+
+pub effect Log =
+    | Info(message: String) -> Unit
+
+pub impl memory() for Kv {
+    mut stored = 0
+    Read(key) => stored
+    Write(key, value) => {
+        stored = value
+    }
+}
+
+
+--- switches
+type Mode = | Off | On
+
+pub effect Meter =
+    | Add(amount: Int)
+    | Read -> Int
+
+fn offset() -> Int { 100 }
+
+// The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
+pub machine toggle() {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Off
+        | On
+
+    initial Off
+
+    Off, Flip => On
+    On, Flip => Off
+    Off, Peek => (Off, false)
+    On, Peek => (On, true)
+}
+
+// `state = T` and a private helper in setup.
+pub machine meter(start: Int) for Meter {
+    state = Int
+
+    let base = offset()
+
+    initial base + start
+
+    n, Add(k) => n + k
+    n, Read => (n, n)
+}
+
+pub fn mode(on: Bool) -> Mode {
+    on ? { On } ?? { Off }
+}
+
+
+--- dir
+pub effect Directory =
+    | Find(id: Int) -> Int
+    | Count -> Int
+
+pub impl directory() for Directory {
+    Find(id) => id * 10
+    Count => 0
+}
+
+
+=== std_lib-b0647e33
+// Dynamic loading (spec §11.6): an ordinary generic effect, answered by a
+// handler or the host. Loading a module is a request, never an import.
+pub error LoadError(path: String, reason: String)
+
+pub effect Module<T> =
+    | Load(path: String) -> Result<T, LoadError>
+
