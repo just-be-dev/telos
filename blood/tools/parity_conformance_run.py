@@ -431,7 +431,7 @@ def rendering(ours, theirs):
 
 class Comparison:
     def __init__(self, args):
-        self.args, self.bad, self.shown, self.dropped, self.renderings = args, 0, 0, 0, 0
+        self.args, self.bad, self.shown, self.endless, self.renderings, self.slow = args, 0, 0, 0, 0, []
 
     def differ(self, ours, theirs):
         if len(ours) != len(theirs):
@@ -458,13 +458,18 @@ class Comparison:
             stopped = {side: (list(r[0])[-1], r[2]) for side, r in (("blood", ours), ("rust", theirs)) if r[2] and r[0]}
             if not stopped:
                 break
-            if len(stopped) == 2 and stopped["blood"] == stopped["rust"]:
-                # A mistake made the program run forever, on both sides.
-                self.dropped += 1
-            else:
-                self.report(f"{what} {' '.join(options)}: stopped", [str(stopped.get("blood"))], [str(stopped.get("rust"))])
-            for case, _ in stopped.values():
+            same = len(stopped) == 2 and stopped["blood"] == stopped["rust"]
+            for side, (case, end) in stopped.items():
+                if end != "timeout":
+                    self.report(f"{what} {' '.join(options)} {case}: {side} stopped", [end], ["(goes on)"])
+                elif same:
+                    self.endless += 1
+                else:
+                    # A mistake made a loop endless; it stops at a limit of the runtime, which one side takes longer to reach.
+                    self.slow.append(f"{side}: {what} {' '.join(options)} {case}")
                 (directory / f"{case}.json").unlink(missing_ok=True)
+                if same:
+                    break
         for case in dict.fromkeys([*ours[0], *theirs[0]]):
             a, b = ours[0].get(case, ["(missing)"]), theirs[0].get(case, ["(missing)"])
             if self.differ(a, b):
@@ -482,6 +487,7 @@ def main():
     ap.add_argument("--seed", type=int, default=20261223)
     ap.add_argument("--timeout", type=float, default=60, help="seconds for one run over a directory")
     ap.add_argument("--show", type=int, default=10, help="how many differences to print")
+    ap.add_argument("--all", action="store_true", help="leave no case out: for a reference from before the sized integers (1d77ff5)")
     ap.add_argument("--keep", type=Path, help="write the mutants here and leave them")
     args = ap.parse_args()
     both = Comparison(args)
@@ -496,7 +502,7 @@ def main():
             gaps = Counter()
             for path in sorted((tmp / "all" / name).rglob("*.json")):
                 case = json.loads(path.read_text())
-                why = gap(path, case)
+                why = None if args.all else gap(path, case)
                 gaps[why] += 1
                 other = tmp / "gaps" / name / path.relative_to(tmp / "all" / name)
                 (path if why else other).unlink()
@@ -555,8 +561,10 @@ def main():
             print(f"mutants {' '.join(options)}: {len(ours)}, {both.bad - before} differences")
         print(f"mutants: {dict(seen)}; items {dict(items_seen)}")
         print("planted (with a mismatch or pending / all): " + ", ".join(f"{k} {caught[k]}/{kinds[k]}" for k in sorted(kinds)))
-    if both.dropped:
-        print(f"{both.dropped} mutants run forever in both")
+    if both.endless:
+        print(f"{both.endless} mutants do not end within the time limit in either")
+    for case in both.slow:
+        print(f"not compared, over the time limit in {case}")
     if both.renderings:
         print(f"{both.renderings} lines differ only in how a value holding a function is shown (differences/embed.md)")
     print(f"{both.bad} differences")

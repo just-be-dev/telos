@@ -17,9 +17,19 @@ reports are the same, byte for byte (`tools/parity_conformance_run.py`), but for
   differs too, by the message "only Int, Float, ..." that now reads "only integers, Float, ...". They fail, as opposed to being
   pending, because the checker cannot tell a type it lacks from one that does not exist. `is_unported` in runner_tests.blood
   and `gap` in the script leave them out: remove both when the types arrive.
+  The same commit types an integer literal by its place, which a mutated program without sized integers can show: `eval(Add((2), ...))` is
+  refused at another argument. So compare mutants with a reference built from the commit before it (`--all` then leaves nothing out):
+
+      git archive e16bebd | tar x -C DIR; cp -r blood/tools/reference/conformance-ref DIR/blood/tools/reference/   # cargo build --release there
+      tools/parity_conformance_run.py --all --reference .../release/run --mutants 8000
 
 ## From other parts
 
+- **A row function called by the host** fails with kind `runtime` where Rust says `host`, with the same words: `through expects 2 argument(s),
+  got 1` for `fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }`. The hidden parameter of the row is counted by the runtime when it
+  starts, which Rust reports as the host's mistake (`Program::start_with`). To be fixed in `embed/`; no shipped case calls one.
+- A loop that a mistake makes endless stops at a limit of the runtime, and the two take very different times to get there (`list.collect` of n
+  items through a user's `Iterate` is quadratic here, 6 s for 80,000; other loops are far slower in Rust). The script lists such mutants as not compared.
 - The informative `display` of a value that holds a function or view: `differences/embed.md`.
 
 ## Differences by design
