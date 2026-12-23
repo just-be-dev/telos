@@ -65,7 +65,7 @@ const decode = <S extends Schema.Constraint>(schema: S, file: CaseFile, json: un
 
 /**
  * Decode a stored case strictly against the format and check that its source
- * exists. Nothing runs: the Rust runner (`telos-conformance`) executes cases.
+ * exists. Nothing runs: the runner in blood/conformance executes cases.
  */
 export const validate = Effect.fn("Conformance.validate")(function* (file: CaseFile) {
   const stored = yield* decode(Fixture.Case, file, yield* readJson(file));

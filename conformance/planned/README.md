@@ -3,7 +3,7 @@
 Cases for behaviour the spec defines and Telos does not implement yet. They have the
 layout and conventions of [`../extensions`](../extensions/README.md), with their own
 `index.json`. `mise run conformance` and `mise run check` do not run them against
-Telos. `../tests/planned.rs` checks that they are well formed.
+Telos. `blood/conformance/extensions_tests.blood` checks that they are well formed.
 
 ```sh
 mise run conformance:planned                            # every planned case; fails until implemented
@@ -21,7 +21,7 @@ There are none at the moment.
 
 ## When a case passes
 
-`tests/planned.rs` fails when a positive case passes. Then, in the same change:
+`blood test telos.conformance` fails when a positive case passes. Then, in the same change:
 
 1. Move the case, and the negative cases that go with it, to `../extensions/cases`.
 2. List them in `../extensions/index.json`, with `added` naming the commit that

@@ -15,7 +15,6 @@ telos          -> telos-embed, telos-check, telos-runtime, telos-syntax, telos-i
 telos-cli      -> telos, telos-check, telos-syntax, telos-core (native binary)
 telos-journal  -> telos, telos-core
 telos-wasm     -> telos, telos-check, telos-runtime, telos-syntax, telos-core
-telos-conformance -> telos, telos-check, telos-syntax, telos-core, telos-journal
 JS adapter     -> telos-wasm       (TypeScript and Effect, loads the module)
 ```
 
@@ -33,7 +32,6 @@ builds for `wasm32-unknown-unknown`.
 | `telos`             | The source host API: parse and check, then run through `telos-embed`; compile to artifacts                 |
 | `telos-cli`         | `telos run` and `telos check`                                                                              |
 | `telos-journal`     | Durable execution, replay and recovery                                                                     |
-| `telos-conformance` | Portable cases and host checks                                                                             |
 | `telos-wasm`        | A wasm32 module exporting the host API over linear memory                                                  |
 | JS adapter          | TypeScript/Effect package over `telos-wasm`, same surface as `telos-js` and `telos-js/effect`              |
 

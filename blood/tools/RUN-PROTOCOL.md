@@ -2,7 +2,7 @@
 
 `telos-run FILE.telosc` loads a checked artifact, then reads newline-delimited JSON commands
 on stdin and writes newline-delimited JSON events on stdout. `tools/conformance.py` drives a
-binary with it and judges the result as `conformance/src/runner.rs` does. The Rust reference,
+binary with it and judges the result as `blood/conformance/runner.blood` does. The Rust reference,
 `tools/reference/run-ref/target/release/telos-run-ref`, speaks the same protocol: when this text
 is unclear, run a command through it.
 
@@ -64,7 +64,7 @@ every `main` builds by name.)
 
 ## Values
 
-Exactly the encoding of the case files (`conformance/src/format.rs`):
+Exactly the encoding of the case files (`blood/conformance/format.blood`):
 
 | Telos | JSON |
 |---|---|

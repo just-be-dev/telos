@@ -2,11 +2,11 @@
 
 `conformance/{durable*,files}.blood` against `conformance/src/{durable,files}.rs`. On the shipped programs all 33 scenarios pass
 on both sides with the same evidence, but for the texts below. On edited programs the states are the same, but for the stricter
-checks below; `tools/parity_conformance_durable.py` counts each time one of them decides.
+checks below.
 
 ## Checks the Rust leaves out
 
-The catalogue's text asks for these, and only Blood looks. The edits and faults of the script show most of them.
+The catalogue's text asks for these, and only Blood looks.
 
 - **Which value a run returned.** Rust searches the debug form for a name, so `FirstOfAll` is taken for `First`, `Boomerang` for
   `Boom`, `[TimedOut]` for `TimedOut` and any value holding an `Ok` for `Ok(..)`. Blood compares the value: `Err(First)` with the one
@@ -51,12 +51,3 @@ Rust's journaled comparison run never collects; Blood's collects by the default 
 Two cases of `scenarios_reject_mutated_programs` in `conformance/tests/host.rs` replace `fn { Boom }` by `fn { 1 }`. That program does not
 load (`a.Join!` then has nothing to propagate), so its scenarios fail before they check anything. The port keeps `Boom` in a branch that
 is not taken, and its test refuses an edit that does not load.
-
-## Checks
-
-    blood build telos.conformance_durable.main -o out/conformance-durable
-    (cd tools/reference/conformance-ref && cargo build --release)
-    python3 -I tools/parity_conformance_durable.py [--per-program N] [--seed S]   # edited programs, both sides
-    python3 -I tools/parity_conformance_durable.py --faults                       # faults planted in the Blood code
-
-Every scenario is failed by at least two edited programs that load, on both sides, and by at least one planted fault.

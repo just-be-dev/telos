@@ -2,9 +2,9 @@
 use std::io::{BufRead, Write};
 
 use serde_json::{Value as Json, json};
-use telos_conformance::format::Value;
-use telos_conformance::runtime::{to_fixture, to_host};
 use telos_embed::{CallError, Execution, HostValue, Program, State, Token};
+
+mod value;
 
 fn host(message: impl Into<String>) -> Json {
     json!({"failed": {"kind": "host", "code": "host", "message": message.into(), "span": null}})
@@ -22,7 +22,7 @@ fn failed(e: &CallError) -> Json {
 }
 
 fn done(v: &HostValue) -> Json {
-    json!({"done": to_fixture(v), "display": v.to_string()})
+    json!({"done": value::to_json(v), "display": v.to_string()})
 }
 
 struct Session {
@@ -40,7 +40,7 @@ impl Session {
             Ok(State::Cancelled) => json!({"cancelled": true}),
             Ok(State::Suspended(s)) => {
                 self.pending = Some(s.token);
-                let args: Vec<Value> = s.request.args.iter().map(to_fixture).collect();
+                let args: Vec<Json> = s.request.args.iter().map(value::to_json).collect();
                 json!({"suspended": {"effect": s.request.effect, "op": s.request.op, "args": args}})
             }
             Err(e) => {
@@ -53,10 +53,6 @@ impl Session {
 
     fn command(&mut self, line: &str) -> Result<Json, String> {
         let c: Json = serde_json::from_str(line).map_err(|e| e.to_string())?;
-        let value = |v: &Json| -> Result<HostValue, String> {
-            let v: Value = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
-            to_host(&v).map_err(|f| f.message.unwrap_or_default())
-        };
         if let Some(name) = c["signature"].as_str() {
             return Ok(match self.program.signature(name) {
                 Ok(s) => json!({"signature": {"params": s.params, "requirements": s.requirements}}),
@@ -65,7 +61,7 @@ impl Session {
         }
         if let Some(name) = c["call"].as_str() {
             (self.execution, self.pending, self.consumed) = (None, None, None);
-            let args = c["args"].as_array().into_iter().flatten().map(value).collect::<Result<Vec<_>, _>>()?;
+            let args = c["args"].as_array().into_iter().flatten().map(value::from_json).collect::<Result<Vec<_>, _>>()?;
             let Some(grant) = c["grant"].as_array() else {
                 return Ok(match self.program.call(name, &args) {
                     Ok(v) => done(&v),
@@ -93,7 +89,7 @@ impl Session {
         } else if c["resume"].is_null() && reuse.is_none() {
             return Err(format!("unknown command: {line}"));
         } else {
-            let answer = if c["resume"].is_null() { HostValue::Unit } else { value(&c["resume"])? };
+            let answer = if c["resume"].is_null() { HostValue::Unit } else { value::from_json(&c["resume"])? };
             x.resume(token, &answer)
         };
         if reuse.is_some() {

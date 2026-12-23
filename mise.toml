@@ -320,32 +320,43 @@ run = "cargo doc --workspace --no-deps --locked"
 
 # --- conformance ------------------------------------------------------------------
 
+[tasks."build:conformance"]
+description = "Build the conformance runner with Blood (blood/out/telos-conformance)"
+hide = true
+dir = "blood"
+run = ["blood pkg fetch", "blood build telos.conformance.main -o out/telos-conformance"]
+
 [tasks.conformance]
-description = "Strict conformance: the core corpus in spec mode and the extension corpus (must exit 0)"
+description = "Strict conformance: the core corpus and the extension corpus, from source and from compiled artifacts (must exit 0)"
+depends = ["build:conformance"]
 run = [
-  "cargo run -q --locked -p telos-conformance -- --spec --strict --quiet",
-  "cargo run -q --locked -p telos-conformance -- --extensions --strict --quiet",
+  "blood/out/telos-conformance --strict --quiet",
+  "blood/out/telos-conformance --extensions --strict --quiet",
   { task = "conformance:artifacts" },
 ]
 
 [tasks."conformance:artifacts"]
-description = "Strict conformance with every verified program loaded from its compiled artifact by the runtime alone (docs/artifacts.md)"
+description = "Strict conformance with every verified program loaded from its compiled artifact (docs/artifacts.md)"
+depends = ["build:conformance"]
 run = [
-  "cargo run -q --locked -p telos-conformance -- --artifacts --spec --strict --quiet",
-  "cargo run -q --locked -p telos-conformance -- --artifacts --extensions --strict --quiet",
+  "blood/out/telos-conformance --artifacts --strict --quiet",
+  "blood/out/telos-conformance --artifacts --extensions --strict --quiet",
 ]
 
-[tasks."conformance:rust"]
-description = "Run conformance/cases against the Rust crates; arguments go to the runner (--strict, --spec, --both, --quiet, id prefixes, ...)"
-run = "cargo run -q --locked -p telos-conformance --"
+[tasks."conformance:cases"]
+description = "Run conformance/cases; arguments go to the runner (--strict, --informative, --quiet, id prefixes, ...)"
+depends = ["build:conformance"]
+run = "blood/out/telos-conformance"
 
 [tasks."conformance:extensions"]
-description = "Run conformance/extensions against the Rust crates, e.g. `-- --feature control-transfers --negative` or `-- --list-features`"
-run = "cargo run -q --locked -p telos-conformance -- --extensions"
+description = "Run conformance/extensions, e.g. `-- --feature control-transfers --negative` or `-- --list-features`"
+depends = ["build:conformance"]
+run = "blood/out/telos-conformance --extensions"
 
 [tasks."conformance:planned"]
-description = "Run conformance/planned (specified, not implemented yet) against the Rust crates; expected to fail, not part of `check`"
-run = "cargo run -q --locked -p telos-conformance -- --cases conformance/planned --extensions"
+description = "Run conformance/planned (specified, not implemented yet); expected to fail, not part of `check`"
+depends = ["build:conformance"]
+run = "blood/out/telos-conformance --cases conformance/planned --extensions"
 
 [tasks."conformance:format"]
 description = "Check conformance/cases against the corpus format without running them (id prefixes filter; --spec, --schema regenerates case.schema.json)"

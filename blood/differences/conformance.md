@@ -1,7 +1,10 @@
 # Conformance: where Blood differs from Rust
 
-The case format, the corpus reader and the comparison (`conformance/{format,corpus,loc,compare}`). Everything else
-`tools/parity_conformance.py` compares is the same, byte for byte.
+The case format, the corpus reader and the comparison (`conformance/{format,corpus,loc,compare}`).
+
+Rust's runner is gone. Before it went, five scripts (`tools/parity_conformance*.py` at a48d0da) compared the two on the corpora and on
+thousands of damaged copies of them. What this file and the other `conformance-*.md` list is all that differed, besides the words
+of a requirement error (`messages.md`), which `--informative` compares.
 
 ## Bugs of the Rust reader, fixed
 

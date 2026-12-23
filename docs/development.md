@@ -14,7 +14,7 @@ mise run check    # before you push: everything below that CI should run
 ```
 
 Arguments after a task name go to the underlying command, so
-`mise run conformance:rust --strict` and `mise run test:rust -p telos-journal` work
+`mise run conformance:cases --strict` and `mise run test:rust -p telos-journal` work
 as written.
 
 ## Everyday
@@ -88,15 +88,14 @@ syntax) is fenced as ` ```telos nofmt (reason) `; text that is not Telos goes in
 
 | Task                     | What it does                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------- |
-| `conformance`            | Spec-mode core corpus and the extension corpus, both `--strict` (must exit 0) |
-| `conformance:rust`       | The core corpus; `--spec`, `--both`, `--strict`, `--quiet`, id prefixes...    |
+| `conformance`            | The core corpus and the extension corpus, both `--strict` (must exit 0)       |
+| `conformance:cases`      | The core corpus; `--strict`, `--quiet`, `--informative`, id prefixes...       |
 | `conformance:extensions` | The extension corpus; `--feature ID`, `--list-features`, `--negative`...      |
 | `conformance:format`     | Decode the case files without running them; `--schema` regenerates the schema |
 | `conformance:index`      | The extension corpus's structure and `index.json`; `--readme`                 |
 
-Reference mode (`mise run conformance:rust` without `--spec`) exits 1 by design; see
-[implementation status](implementation.md#conformance-modes) and the
-[conformance guide](../conformance/README.md).
+The runner is written in Blood and runs the cases on the implementation in `blood/`;
+see the [conformance guide](../conformance/README.md).
 
 ## WebAssembly
 

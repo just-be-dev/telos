@@ -162,4 +162,4 @@ specialization costs.
   reject `d.Show("s")`.
 
 The extension cases under `conformance/extensions/cases/{callables,generics,rows}`
-track this: run `telos-conformance --feature generics-rows-impls`.
+track this: run `mise run conformance:extensions --feature generics-rows-impls`.

@@ -1,7 +1,7 @@
 # The conformance runner in Blood
 
 Runs the corpora of `../../conformance` against the parser, linker, checker, compiler and runtime of this package.
-Port of the Rust crate `telos-conformance`; the case format and the authoring rules are in `../../conformance/README.md`.
+Port of the Rust crate `telos-conformance`, which it replaced; the case format and the authoring rules are in `../../conformance/README.md`.
 
     blood build telos.conformance.main -o out/telos-conformance
     out/telos-conformance --strict --quiet               # the core corpus in spec mode
@@ -34,10 +34,8 @@ Exit status: 0 when the run passes, 1 when it does not, 2 for bad arguments or a
 | `load`, `runtime`, `runner`, `compare` | loading and running a case, judging each expectation |
 | `spec`, `extensions`, `host` | the overrides, the extension index, the host scenarios |
 | `options`, `report`, `extension_report`, `../cli/conformance` | the command |
-| `dump`, `run_dump`, `index_dump` | programs the comparisons with Rust use |
 
-`blood test conformance telos.conformance` runs the tests, `tools/parity_conformance*.py` compare with Rust, and
-`differences/conformance*.md` say where the two differ.
+`blood test conformance telos.conformance` runs the tests; `differences/conformance*.md` say where it differs from the Rust.
 
 The host side of the pending programs is a layer of the service `HostChecks` (`host.blood`). The command provides
 `JournalHost` (`durable*.blood`, `files.blood`), which runs their scenarios on the journal.

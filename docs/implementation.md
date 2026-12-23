@@ -82,7 +82,7 @@ request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `5`).
 - **Pending host-protocol programs.** The portable case format
   (`telos-conformance/1`) has one outstanding request per execution and no
   exit report, so 12 extension programs are "pending" and never count as passing
-  cases. Each runs as Rust host checks instead (33 scenarios); `--extensions --strict`
+  cases. Each runs as host checks instead (33 scenarios); `--extensions --strict`
   passes only because every one of those scenarios passes, and the host checks are
   not portable to another implementation.
 - **Scoped state** is checked across aliasing, forced collection and replay (`ownership/state-counter-aliases`).
@@ -96,27 +96,12 @@ request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `5`).
 - **REPL:** re-loads the whole session each input; host answers are limited to `Int`,
   `String`, `Bool`, `Unit`, tuples, `Ok`, `Err`.
 
-## Conformance modes
+## Conformance
 
-Reference mode compares the Rust implementation with the frozen expectations in
-`conformance/cases`. [Spec mode](../conformance/spec/README.md) applies reviewed
-overrides where those expectations differ from the language specification.
-
-```sh
-mise run conformance:rust --quiet           # reference mode: exits 1, 39 cases differ
-mise run conformance:rust --spec --strict   # spec mode: reviewed overrides, exits 0
-```
-
-Why does the first command exit with 1? In the 87 reference cases, 38
-normative runs pass and 39 fail. Of the legacy runs, 1 passes and 21 fail.
-All 39 failing cases have reviewed overrides. Load-time type checking
-accounts for 33. The other six cover completion, discarded results,
-ambiguity, installation failure, static ownership and generic completion.
-See the [case breakdown](../conformance/README.md#static-rejection-at-load)
-and [reviewed overrides](../conformance/spec/overrides.json).
-
-Spec mode splits mixed cases into separate fixtures, giving 102 cases.
-All 73 normative runs and 274 normative items pass.
+`mise run conformance` runs the portable cases on the implementation in `blood/`.
+The core cases keep the expectations recorded from the snapshot at `41710c4`;
+where those differ from the language specification, the runner applies a
+[reviewed override](../conformance/spec/README.md).
 
 Telos checks the entire program at load time. An ill-typed function can
 prevent loading even if the program never calls it. An incomplete check also
@@ -133,10 +118,8 @@ Use these checks to compare the Rust implementation with [working draft 0.1](../
 | `mise run check`                               | Everything below except the feature filter, plus JS tests, lint and formatting     |
 | `mise run check:rust`                          | Rust formatting, lint, tests, docs and the Wasm build                              |
 | `mise run wasm:check --rebuild`                | Whether a fresh build matches the [release module](../crates/telos-wasm/README.md) |
-| `mise run conformance`                         | Spec cases with reviewed overrides, then extension cases, both strict              |
+| `mise run conformance`                         | Core cases with reviewed overrides, then extension cases, both strict              |
 | `mise run conformance:extensions --feature ID` | One ledger row (see `--list-features`); add `--negative` or `--positive`           |
 | `mise run conformance:index --readme`          | Whether the index quotes the original feature list at `41710c4`                    |
 
-Without `--spec`, the core runner uses the frozen expectations and
-[exits 1 by design](#conformance-modes). The [conformance guide](../conformance/README.md)
-explains how to read the results.
+The [conformance guide](../conformance/README.md) explains how to read the results.

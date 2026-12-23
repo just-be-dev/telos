@@ -1,7 +1,6 @@
 # Spec mode, the extension index and the host checks: where Blood differs from Rust
 
-`conformance/{spec,extensions,host}`. Everything else `tools/parity_conformance_index.py` compares is the same, byte for
-byte.
+`conformance/{spec,extensions,host}`.
 
 ## Bugs of the Rust validation, fixed
 
@@ -38,9 +37,3 @@ overrides break none of them.
 
 A `discarded-result` override may leave out the reference's other reports, `completion` may answer any rejecting check, and
 `rejected-at-load` does not ask that a displaced run failed in the reference. The ledger names the normative runs the last one supersedes.
-
-## Checks
-
-    blood build telos.conformance_index.main -o out/conformance_index
-    (cd tools/reference/conformance-ref && cargo build --release)
-    python3 -I tools/parity_conformance_index.py [--mutants N] [--seed S] [--rules]
