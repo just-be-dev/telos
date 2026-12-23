@@ -84,15 +84,230 @@ pub enum Record {
 
 pub fn Binding.new(effect: str, version: str, class: OperationClass) -> Binding { Binding { effect: effect.clone(), version: version.clone(), class } }
 /// `Approval@approvals-v2 (Wait)`.
-pub fn Binding.show(_b: Binding) -> str { "" }
+pub fn Binding.show(b: Binding) -> str {
+    let class = match b.class { .Observation => "Observation", .Command => "Command", .Wait => "Wait" }
+    "${b.effect}@${b.version} ($class)"
+}
 /// Whether recovery may ask again for a pending operation whatever its delivery: not a command.
 pub fn OperationClass.redeliverable(c: OperationClass) -> bool { !(c is .Command) }
-/// `finished 3`-style text is the host's business; this names an outcome in reports.
-pub fn Outcome.show(_o: Outcome) -> str { "" }
+/// `done VALUE`, `cancelled` or `failed (KIND CODE): MESSAGE`.
+pub fn Outcome.show(o: Outcome) -> str {
+    match o {
+        .Done(v) => "done ${v.display()}"
+        .Cancelled => "cancelled"
+        .Failed { kind, code, message } => "failed ($kind $code): $message"
+    }
+}
 
 /// A short description for divergence reports.
-pub fn Record.describe(_r: Record) -> str { "" }
-pub fn Record.encode(_r: Record) -> Vec<u8> fails { CodecError } { fail CodecError { message: "not ported" } }
-pub fn Record.decode(_bytes: [u8]) -> Record fails { CodecError } { fail CodecError { message: "not ported" } }
+pub fn Record.describe(r: Record) -> str {
+    match r {
+        .Header(h) => "header of run ${h.run.show()}"
+        .Request(q) => "request ${q.op.show()} ${q.effect}.${q.operation} (binding ${q.binding}, input ${q.input.show()})"
+        .Dispatched { op, attempt } => "dispatch $attempt of ${op.show()}"
+        .Answered { op, value } => "answer to ${op.show()}: ${value.display()}"
+        .Cancelled { op } => "cancellation of ${op.show()}"
+        .Withdrawn { op } => "withdrawal of ${op.show()}"
+        .Together { answers, delivered } => {
+            let to = std.text.join([a.0.show() for a in answers], ", ")
+            "answers delivered together to $to (delivered: ${std.text.join([d.show() for d in delivered], ", ")})"
+        }
+        .Terminal(o) => "terminal outcome ${o.show()}"
+    }
+}
+
 /// The input digest of a request: canonical effect, operation and arguments.
-pub fn input_digest(_effect: str, _operation: str, _args: [embed.HostValue]) -> Digest fails { CodecError } { fail CodecError { message: "not ported" } }
+pub fn input_digest(effect: str, operation: str, args: [embed.HostValue]) -> Digest fails { CodecError } {
+    let out: Vec<u8> = []
+    put_text(mut out, effect)
+    put_text(mut out, operation)
+    put_values(mut out, args)?
+    Digest.of(out)
+}
+
+// --- writing -----------------------------------------------------------------------------------------
+
+/// The record's bytes. It fails only for a value `encode_value` refuses.
+pub fn Record.encode(r: Record) -> Vec<u8> fails { CodecError } {
+    let out: Vec<u8> = []
+    match r {
+        .Header(h) => {
+            out.push_byte('H')
+            put_text(mut out, h.format)
+            put_text(mut out, h.run.show())
+            put_text(mut out, h.program.source.show())
+            put_text(mut out, h.program.semantics)
+            put_text(mut out, h.program.implementation)
+            put_natural(mut out, h.program.codec.to_u64())
+            put_text(mut out, h.entry)
+            put_values(mut out, h.args)?
+            put_natural(mut out, h.bindings.len())
+            for b in h.bindings {
+                put_text(mut out, b.effect)
+                put_text(mut out, b.version)
+                out.push_byte(match b.class { .Observation => 'o', .Command => 'c', .Wait => 'w' })
+            }
+        }
+        .Request(q) => {
+            out.push_byte('R')
+            put_op(mut out, q.op)
+            put_text(mut out, q.effect)
+            put_text(mut out, q.operation)
+            put_text(mut out, q.binding)
+            put_text(mut out, q.input.show())
+            put_values(mut out, q.args)?
+        }
+        .Dispatched { op, attempt } => {
+            out.push_byte('X')
+            put_op(mut out, op)
+            put_natural(mut out, attempt)
+        }
+        .Answered { op, value } => {
+            out.push_byte('A')
+            put_op(mut out, op)
+            put_value(mut out, value)?
+        }
+        .Cancelled { op } => {
+            out.push_byte('K')
+            put_op(mut out, op)
+        }
+        .Withdrawn { op } => {
+            out.push_byte('W')
+            put_op(mut out, op)
+        }
+        .Together { answers, delivered } => {
+            out.push_byte('T')
+            put_natural(mut out, answers.len())
+            for a in answers {
+                put_op(mut out, a.0)
+                put_value(mut out, a.1)?
+            }
+            put_natural(mut out, delivered.len())
+            for d in delivered { put_op(mut out, d) }
+        }
+        .Terminal(o) => {
+            out.push_byte('Z')
+            match o {
+                .Done(v) => {
+                    out.push_byte('d')
+                    put_value(mut out, v)?
+                }
+                .Cancelled => out.push_byte('c')
+                .Failed { kind, code, message } => {
+                    out.push_byte('f')
+                    put_text(mut out, kind)
+                    put_text(mut out, code)
+                    put_text(mut out, message)
+                }
+            }
+        }
+    }
+    out
+}
+
+fn put_values(mut out: Vec<u8>, values: [embed.HostValue]) fails { CodecError } {
+    put_natural(mut out, values.len())
+    for i in 0..values.len() { put_value(mut out, values[i])? }
+}
+
+fn put_op(mut out: Vec<u8>, o: OpId) {
+    put_text(mut out, o.run.show())
+    put_text(mut out, o.task.show())
+    put_natural(mut out, o.seq)
+}
+
+// --- reading -----------------------------------------------------------------------------------------
+
+/// The record of canonical `bytes`; trailing bytes and any other form are refused. The header's
+/// format is not checked here: another one is a version error.
+pub fn Record.decode(bytes: [u8]) -> Record fails { CodecError } {
+    let r = Reader { bytes, at: 0 }
+    let record = r.record()?
+    r.end()?
+    record
+}
+
+fn Reader.record(mut r: Reader) -> Record fails { CodecError } {
+    let kind = r.tag()?
+    if kind == 'H' { return .Header(r.journal_header()?) }
+    if kind == 'R' {
+        let op = r.op()?
+        let effect = r.text()?
+        let operation = r.text()?
+        let binding = r.text()?
+        let input = r.digest()?
+        return .Request(RequestRecord { op: move op, effect: move effect, operation: move operation, binding: move binding, input, args: r.values()? })
+    }
+    if kind == 'X' {
+        let op = r.op()?
+        return .Dispatched { op: move op, attempt: r.natural()? }
+    }
+    if kind == 'A' {
+        let op = r.op()?
+        return .Answered { op: move op, value: r.value()? }
+    }
+    if kind == 'K' { return .Cancelled { op: r.op()? } }
+    if kind == 'W' { return .Withdrawn { op: r.op()? } }
+    if kind == 'T' {
+        let answers: Vec<(OpId, embed.HostValue)> = []
+        for _ in 0..r.count()? {
+            let op = r.op()?
+            answers.push((move op, r.value()?))
+        }
+        let delivered: Vec<OpId> = []
+        for _ in 0..r.count()? { delivered.push(r.op()?) }
+        return .Together { answers: move answers, delivered: move delivered }
+    }
+    if kind == 'Z' { return .Terminal(r.outcome()?) }
+    fail CodecError { message: "journal codec: unknown record kind" }
+}
+
+fn Reader.journal_header(mut r: Reader) -> Header fails { CodecError } {
+    let format = r.text()?
+    let run = r.run_id()?
+    let source = r.digest()?
+    let semantics = r.text()?
+    let implementation = r.text()?
+    let codec = r.natural()?
+    if codec > 0xFFFF_FFFF { fail CodecError { message: "journal codec: codec version too large" } }
+    let entry = r.text()?
+    let args = r.values()?
+    let bindings: Vec<Binding> = []
+    for _ in 0..r.count()? {
+        let effect = r.text()?
+        let version = r.text()?
+        let tag = r.tag()?
+        let class: OperationClass = if tag == 'o' { .Observation } else if tag == 'c' { .Command } else if tag == 'w' { .Wait } else { fail CodecError { message: "journal codec: unknown operation class" } }
+        bindings.push(Binding { effect: move effect, version: move version, class })
+    }
+    let program = ProgramVersion { source, semantics: move semantics, implementation: move implementation, codec: codec.to_u32() }
+    Header { format: move format, run: move run, program: move program, entry: move entry, args: move args, bindings: move bindings }
+}
+
+fn Reader.outcome(mut r: Reader) -> Outcome fails { CodecError } {
+    let tag = r.tag()?
+    if tag == 'd' { return .Done(r.value()?) }
+    if tag == 'c' { return .Cancelled }
+    if tag != 'f' { fail CodecError { message: "journal codec: unknown outcome" } }
+    let kind = r.text()?
+    let code = r.text()?
+    .Failed { kind: move kind, code: move code, message: r.text()? }
+}
+
+fn Reader.values(mut r: Reader) -> Vec<embed.HostValue> fails { CodecError } {
+    let out: Vec<embed.HostValue> = []
+    for _ in 0..r.count()? { out.push(r.value()?) }
+    out
+}
+
+fn Reader.run_id(mut r: Reader) -> RunId fails { CodecError } {
+    let text = r.text()?
+    RunId.parse(text) ?? { fail CodecError { message: "journal codec: bad run ID ${debug(text)}" } }
+}
+
+fn Reader.op(mut r: Reader) -> OpId fails { CodecError } {
+    let run = r.run_id()?
+    let path = r.text()?
+    let task = try { TaskPath.parse(path)? } catch { BadId { message } => fail CodecError { message: move message } }
+    OpId { run: move run, task: move task, seq: r.natural()? }
+}
