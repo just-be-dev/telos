@@ -1,0 +1,305 @@
+/// The host API on whole programs (from telos-embed's unit tests, telos-wasm/tests/tasks.rs and
+/// telos-runtime/tests). Broad comparisons with Rust go through `telos-run`: tools/conformance.py,
+/// tools/runtime/fuzz-run.py.
+namespace embed
+
+fn program(text: str) -> Program fails { LoadError } {
+    let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0], utf16_len: 0 }
+    let v = check.verify(syntax.parse(source) ?? ast.Program { decls: [] })
+    if v.report.status != check.Status.Verified { fail LoadError.Artifact("not verified") }
+    Program.from_checked(check.compile(v.elaborated(), v.report))?
+}
+
+fn no_limits() -> Limits { Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 } }
+
+fn started(text: str, grants: Vec<str>) -> Execution fails { LoadError, CallError } { program(text)?.start("main", [], grants, no_limits())? }
+
+/// `task Effect.Op(args) @token` of each request.
+fn listed(items: Vec<Outstanding>) -> str { std.text.join(["${o.task} ${o.request.effect}.${o.request.op}${HostValue.Tuple(o.request.args.clone()).display()} @${o.token.index}" for o in items], "; ") }
+
+fn waiting(x: Execution) -> str { listed(x.outstanding()) }
+
+fn shown(p: Progress) -> str {
+    match p {
+        .Done(v) => "done ${v.display()}"
+        .Paused => "paused"
+        .Suspended(o) => "suspended ${o.task} ${o.request.effect}.${o.request.op} @${o.token.index}"
+        .Cancelled => "cancelled"
+    }
+}
+
+fn next(mut x: Execution) -> str { match (try x.step(std.u64.MAX)) { .Ok(p) => shown(p), .Err(e) => e.message() } }
+
+fn answered(mut x: Execution, index: u64, v: HostValue) -> str {
+    let t = Token { execution: x.id, index }
+    match (try x.complete(t, v)) { .Ok(_) => "ok", .Err(e) => e.message() }
+}
+
+const FORK: str = "effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn { Log.Ev(\"a\") })\n        let b = Task.Fork(fn { Log.Ev(\"b\") })\n        (a.Join, b.Join)\n    })!\n}\n"
+
+test "forked tasks wait at once and are answered in any order" {
+    let x = started(FORK, ["Log"])?
+    assert next(mut x) == "suspended 0.0 Log.Ev @0"
+    assert waiting(x) == "0.0 Log.Ev(\"a\") @0; 0.1 Log.Ev(\"b\") @1"
+    assert answered(mut x, 1, .Unit) == "ok"
+    assert next(mut x) == "suspended 0.0 Log.Ev @0"
+    assert waiting(x) == "0.0 Log.Ev(\"a\") @0"
+    assert answered(mut x, 0, .Unit) == "ok"
+    assert next(mut x) == "done ((), ())"
+    assert x.is_ended()
+    assert answered(mut x, 0, .Unit) == "This suspension token was already resumed; a token is one-shot"
+    assert next(mut x) == "This execution has already finished"
+}
+
+const SELECT: str = "type Next =\n    | Received(String)\n    | TimedOut\nfn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {\n    let message = Effect<Wait>.Map(incoming, Received)\n    let delay = Effect<Wait>.Sleep(seconds(5))\n    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })\n    Effect<Wait>.Choose([message, timeout])\n}\nfn main() requires Wait {\n    Effect.perform(next(Effect<Wait>.Receive(\"inbox\")))\n}\n"
+
+test "the first answer wins a wait and a late answer is refused" {
+    let x = started(SELECT, ["Wait"])?
+    let _ = next(mut x)
+    assert waiting(x) == "0 Wait.Receive(\"inbox\") @0; 0 Wait.Sleep(5) @1"
+    assert answered(mut x, 1, .Unit) == "ok"
+    assert listed(x.take_withdrawn()) == "0 Wait.Receive(\"inbox\") @0"
+    assert x.take_withdrawn().is_empty()
+    assert answered(mut x, 0, HostValue.string("hi")) == "This suspension token was already withdrawn by the runtime; a token is one-shot"
+    assert next(mut x) == "done TimedOut"
+}
+
+test "alternatives ready together resolve in list order, and a refused batch changes nothing" {
+    let x = started(SELECT, ["Wait"])?
+    let _ = next(mut x)
+    let a = Token { execution: x.id, index: 0 }
+    let b = Token { execution: x.id, index: 1 }
+    let bad = try x.complete_together([(b, HostValue.Unit), (a, HostValue.Unit)])
+    assert bad is .Err(e) && e.message() == "Expected String for answer to Wait.Receive, got ()"
+    let twice = try x.complete_together([(b, HostValue.Unit), (b, HostValue.Unit)])
+    assert twice is .Err(e) && e.message() == "A token appears twice in one delivery"
+    assert x.outstanding().len() == 2
+    let won = x.complete_together([(b, HostValue.Unit), (a, HostValue.string("hi"))])?
+    assert won.len() == 1 && won[0] == a
+    assert listed(x.take_withdrawn()) == "0 Wait.Sleep(5) @1"
+    assert next(mut x) == "done Received(\"hi\")"
+}
+
+const CLEANUP: str = "effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            bracket(fn { 0 }, fn(_) { Log.Ev(\"a released\") }, fn(_) { Log.Ev(\"a\") })\n        })\n        bracket(fn { 0 }, fn(_) { Log.Ev(\"root released\") }, fn(_) { Log.Ev(\"root\") })\n        a.Join\n    })\n}\n"
+
+test "cancelling one request unwinds every task and runs every release" {
+    let x = started(CLEANUP, ["Log"])?
+    let _ = next(mut x)
+    assert waiting(x) == "0 Log.Ev(\"root\") @0; 0.0 Log.Ev(\"a\") @1"
+    let t = Token { execution: x.id, index: 0 }
+    assert x.begin_cancel(t)? == Cancel.Unwinding
+    let withdrawn: Vec<Outstanding> = []
+    let released: Vec<str> = []
+    loop {
+        let p = next(mut x)
+        withdrawn.append_move(x.take_withdrawn())
+        if p == "cancelled" { break }
+        for o in x.outstanding() {
+            released.push(o.request.args[0].display())
+            assert answered(mut x, o.token.index, .Unit) == "ok"
+        }
+    }
+    released.sort()
+    assert listed(withdrawn) == "0.0 Log.Ev(\"a\") @1"
+    assert std.text.join(released, " ") == "\"a released\" \"root released\""
+    assert answered(mut x, 0, .Unit) == "This suspension token was already cancelled; a token is one-shot"
+}
+
+test "a cancel during a release waits for it" {
+    let x = started("effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    bracket(fn { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) { 1 })\n    Log.Ev(\"after\")\n}\n", ["Log"])?
+    assert next(mut x) == "suspended 0 Log.Ev @0"
+    assert x.begin_cancel(Token { execution: x.id, index: 0 })? == Cancel.Deferred
+    assert next(mut x) == "suspended 0 Log.Ev @0"
+    assert answered(mut x, 0, .Unit) == "ok"
+    assert next(mut x) == "cancelled"
+}
+
+test "tokens of other executions and unissued tokens are refused" {
+    let p = program(FORK)?
+    let x = p.start("main", [], ["Log"], no_limits())?
+    let y = p.start("main", [], ["Log"], no_limits())?
+    let _ = next(mut x)
+    let _ = next(mut y)
+    let foreign = try x.complete(Token { execution: y.id, index: 0 }, .Unit)
+    assert foreign is .Err(e) && e.message() == "This token belongs to another execution"
+    assert answered(mut x, 7, .Unit) == "This token was not issued by this execution"
+    // The other run of the same program is untouched.
+    assert answered(mut y, 0, .Unit) == "ok"
+    assert waiting(x) == "0.0 Log.Ev(\"a\") @0; 0.1 Log.Ev(\"b\") @1"
+}
+
+const FAIL_FAST: str = "effect Log =\n    | Ev(label: String) -> Unit\neffect Net =\n    | Get -> Int\nerror Boom\nfn main() requires { Log, Net } {\n    Task.scope(fn {\n        let b = Task.Fork(fn { bracket(fn { 0 }, fn(_) { Log.Ev(\"b released\") }, fn(_) { Log.Ev(\"b\") }) })\n        let c = Task.Fork(fn { WAITS })\n        let a = Task.Fork(fn { Boom })\n        (a.Join!, b.Join, c.Join)\n    })!\n}\n"
+
+test "a request issued and withdrawn within one step is reported as both" {
+    // b waits on the host and a fails in the same step: b's request is withdrawn, and its release
+    // asks the host.
+    let x = started(FAIL_FAST.replace("WAITS", "0"), ["Log", "Net"])?
+    let _ = x.take_issued()
+    assert next(mut x) == "suspended 0.0 Log.Ev @1"
+    assert listed(x.take_issued()) == "0.0 Log.Ev(\"b\") @0; 0.0 Log.Ev(\"b released\") @1"
+    assert listed(x.take_withdrawn()) == "0.0 Log.Ev(\"b\") @0"
+    assert answered(mut x, 0, .Unit) == "This suspension token was already withdrawn by the runtime; a token is one-shot"
+    assert answered(mut x, 1, .Unit) == "ok"
+    assert next(mut x) == "done Err(Boom)"
+}
+
+test "an ungranted operation ends the run even when its task is cancelled in the same step" {
+    let p = program(FAIL_FAST.replace("WAITS", "Net.Get"))?
+    for budget in [1u64, std.u64.MAX] {
+        let x = p.start("main", [], ["Log", "Net"], no_limits())?
+        x.granted = ["Log"]
+        let last = "paused"
+        while last == "paused" || last.starts_with("suspended") {
+            if last.starts_with("suspended") { assert answered(mut x, x.outstanding()[0].token.index, .Unit) == "ok" }
+            last = match (try x.step(budget)) { .Ok(s) => shown(s), .Err(e) => e.message() }
+            for o in x.take_issued() { assert o.request.effect == "Log" }
+        }
+        assert last == "Unhandled operation Net.Get: the host does not provide Net"
+    }
+}
+
+test "two tasks at operations the host does not provide end the run, unasked" {
+    let x = started("effect Log =\n    | Ev(label: String) -> Unit\neffect Net =\n    | Get -> Int\nfn main() requires { Log, Net } {\n    Task.scope(fn {\n        let a = Task.Fork(fn { bracket(fn { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) { Net.Get }) })\n        let b = Task.Fork(fn { Net.Get })\n        (a.Join, b.Join)\n    })\n}\n", ["Log", "Net"])?
+    x.granted = []
+    assert next(mut x) == "Unhandled operation Net.Get: the host does not provide Net"
+    assert x.is_ended()
+}
+
+test "issued requests are kept only for a host that asks" {
+    let x = started("effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    mut n = 0\n    while n < 200 {\n        Log.Ev(\"x\")\n        n += 1\n    }\n    n\n}\n", ["Log"])?
+    for i in 0..200 {
+        assert next(mut x) == "suspended 0 Log.Ev @$i"
+        if i == 150 { assert x.take_issued().is_empty() }
+        if i > 150 { assert x.take_issued().len() == 1 }
+        assert answered(mut x, i, .Unit) == "ok"
+    }
+    assert next(mut x) == "done 200"
+    assert x.take_issued().is_empty()
+}
+
+test "an ungranted operation ends the run after its cleanup" {
+    let x = started("effect Log =\n    | Ev(label: String) -> Unit\neffect Net =\n    | Get -> Int\nfn go() { bracket(fn { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) { Net.Get }) }\nfn main() requires { Log, Net } { go() }\n", ["Log", "Net"])?
+    x.granted = ["Log"]
+    assert next(mut x) == "suspended 0 Log.Ev @0"
+    assert answered(mut x, 0, .Unit) == "ok"
+    assert next(mut x) == "Unhandled operation Net.Get: the host does not provide Net"
+    assert x.is_ended()
+}
+
+test "a budget pauses, limits hold, and an abandoned run runs nothing" {
+    let p = program("effect Log =\n    | Ev(label: String) -> Unit\nfn deep(n: Int) -> Int { n == 0 ? { 0 } ?? { 1 + deep(n - 1) } }\nfn main() requires Log {\n    let n = deep(1000)\n    Log.Ev(\"x\")\n    n\n}\n")?
+    let x = p.start("main", [], ["Log"], no_limits())?
+    assert shown(x.step(10)?) == "paused"
+    let pauses: u64 = 0
+    while shown(x.step(10)?) == "paused" { pauses += 1 }
+    assert pauses > 50
+    x.abandon()
+    assert x.is_ended() && x.outstanding().is_empty()
+    assert next(mut x) == "This execution has already finished"
+    let y = p.start("main", [], ["Log"], Limits { max_frames: 100, max_scopes: 0, max_list_items: 0 })?
+    assert next(mut y) == "Recursion too deep: the run exceeded its limit of 100 frames"
+}
+
+const VALUES: str = "error NotFound(name: String)\nerror Gone\ntype Shape =\n    | Circle(Int)\n    | Empty\ntype Disk =\n    | Circle(Int)\ntype Wide =\n    | Square\n    | ..Shape\ntype Alias = Shape\nfn id(x) { x }\nfn shape(s: Shape) { s }\nfn result(r: Result<Int, NotFound>) { r }\nfn point(p: { x: Int, y: Int }) { p }\nfn pair(p: (Int, String)) { p }\nfn many(xs: List<Float?>) { xs }\n"
+
+fn refusal(p: Program, entry: str, v: HostValue) -> str { match (try p.call(entry, [v.clone()])) { .Ok(r) => r.display(), .Err(e) => e.message() } }
+
+test "values round trip exactly" {
+    let p = program(VALUES)?
+    let big = HostValue.Int(ast.IntLiteral { negative: true, digits: "123456789012345678901234567890" })
+    let circle = HostValue.Variant { family: .Named("Shape"), tag: "Circle", fields: [HostValue.int(2)] }
+    let all = HostValue.Tuple([move big, HostValue.string("é😀"), HostValue.ok(HostValue.some(HostValue.Unit)), HostValue.err(HostValue.error("NotFound", [HostValue.string("x")])), HostValue.none()])
+    assert refusal(p, "id", all) == "(-123456789012345678901234567890, \"é😀\", Ok(Some(())), Err(NotFound(\"x\")), None)"
+    // Fields come back in name order.
+    let record = HostValue.Record([("shape", move circle), ("name", HostValue.string("c")), ("tags", HostValue.Record([]))])
+    assert refusal(p, "id", record) == "{ name: \"c\", shape: Circle(2), tags: {} }"
+    let floats = HostValue.List([HostValue.Float(1.5), HostValue.Float(-0.0), HostValue.List([HostValue.Tuple([HostValue.int(1), HostValue.Float(2.0)])])])
+    assert refusal(p, "id", floats) == "[1.5, -0.0, [(1, 2.0)]]"
+    assert refusal(p, "id", .List([])) == "[]"
+    let far = ast.IntLiteral { negative: false, digits: "9007199254740993" }
+    assert refusal(p, "id", .Range { first: far.clone(), last: far.clone() }) == "9007199254740993..9007199254740993"
+}
+
+test "values no program can hold are refused" {
+    let p = program(VALUES)?
+    assert refusal(p, "id", .Opaque("<fn f>")) == "An opaque value cannot be passed to a Telos program: <fn f>"
+    assert refusal(p, "id", HostValue.error("Missing", [])) == "No error named Missing"
+    assert refusal(p, "id", HostValue.error("NotFound", [])) == "NotFound takes 1 field(s), got 0"
+    assert refusal(p, "id", HostValue.err(HostValue.int(1))) == "Err carries a declared error, got 1"
+    assert refusal(p, "id", .Variant { family: .Option, tag: "Ok", fields: [] }) == "No constructor Ok in Option"
+    assert refusal(p, "id", .Variant { family: .Named("Door"), tag: "Open", fields: [] }) == "No union named Door takes host values"
+    assert refusal(p, "id", .Variant { family: .Named("Shape"), tag: "Circle", fields: [] }) == "Circle takes 1 field(s), got 0"
+    assert refusal(p, "id", .List([HostValue.Float(std.f64.NAN)])) == "A Float must be finite, got NaN"
+    assert refusal(p, "id", .Int(ast.IntLiteral { negative: false, digits: "1x" })) == "An Int is written in decimal digits, got 1x"
+}
+
+test "arguments are checked against the declared types" {
+    let p = program(VALUES)?
+    assert refusal(p, "shape", .Variant { family: .Named("Disk"), tag: "Circle", fields: [HostValue.int(1)] }) == "Expected Shape for argument s of shape, got Circle(1) of Disk"
+    assert refusal(p, "result", HostValue.err(HostValue.error("Gone", []))) == "Expected an error of NotFound for argument r of result, got Gone"
+    assert refusal(p, "result", HostValue.ok(HostValue.string("a"))) == "Expected Int for argument r of result, got \"a\""
+    assert refusal(p, "point", .Record([("x", HostValue.int(1))])) == "Expected field y in argument p of point, got { x: 1 }"
+    assert refusal(p, "point", .Record([("x", HostValue.int(1)), ("y", HostValue.int(2)), ("z", HostValue.int(3))])) == "Unexpected field z in argument p of point, got { x: 1, y: 2, z: 3 }"
+    assert refusal(p, "pair", .Tuple([HostValue.int(1)])) == "Expected a 2-tuple for argument p of pair, got (1)"
+    assert refusal(p, "many", .List([HostValue.none(), HostValue.some(HostValue.int(1))])) == "Expected Float for argument xs of many, got 1"
+    let none = try p.call("pair", [])
+    assert none is .Err(e) && e.message() == "pair expects 1 argument(s), got 0"
+    let missing = try p.call("nothing", [])
+    assert missing is .Err(e) && e.message() == "No function named nothing"
+}
+
+fn family_of(p: Program, owner: Option<str>, tag: str) -> str {
+    match (try p.constructor(owner, tag)) {
+        .Ok(f) => match f { .Result => "Result", .Option => "Option", .Error => "error", .Named(n) => n.clone() }
+      , .Err(e) => e.message()
+    }
+}
+
+test "a written constructor names its family" {
+    let p = program(VALUES)?
+    assert family_of(p, .None, "Ok") == "Result"
+    assert family_of(p, .Some("Option"), "None") == "Option"
+    assert family_of(p, .None, "Gone") == "error"
+    assert family_of(p, .None, "Empty") == "Shape"
+    assert family_of(p, .None, "Circle") == "Circle is ambiguous: write Disk.Circle or Shape.Circle"
+    assert family_of(p, .Some("Wide"), "Empty") == "Shape"
+    assert family_of(p, .Some("Alias"), "Circle") == "Shape"
+    assert family_of(p, .Some("Alias"), "Nope") == "No constructor Nope in Alias"
+    assert family_of(p, .Some("Nope"), "Ok") == "No union named Nope"
+    assert family_of(p, .None, "Nope") == "No constructor or error named Nope"
+}
+
+test "an entry's contract, and what a host may grant" {
+    let p = program("effect Zed =\n    | Go -> Int\neffect Log =\n    | Ev(label: String) -> Unit\nfn main(a: Int, b) requires { Zed, Log } { Log.Ev(\"x\")\n    Zed.Go + a }\nfn pure(n: Int) { n }\n")?
+    let s = p.signature("main")?
+    assert std.text.join(s.params, " ") == "a b" && std.text.join(s.requirements, " ") == "Zed Log"
+    assert std.text.join(p.effects(), " ") == "Log Wait Zed"
+    assert std.text.join(p.entries(), " ") == "main pure"
+    let called = try p.call("main", [HostValue.int(1), HostValue.Unit])
+    assert called is .Err(e) && e.message() == "main requires host capabilities; use start() or run() to execute it"
+    let short = try p.start("main", [HostValue.int(1), HostValue.Unit], ["Log"], no_limits())
+    assert short is .Err(e) && e.message() == "main requires Zed, which the host does not provide"
+    let unknown = try p.start("pure", [HostValue.int(1)], ["Net"], no_limits())
+    assert unknown is .Err(e) && e.message() == "Capability Net is not an effect declared by the script"
+}
+
+test "a program that is no checked artifact does not load" {
+    let raw = try Program.load(std.bytes.of_str("not an artifact"))
+    assert raw is .Err(e) && e is .Artifact(_)
+    let inferred = try Program.from_checked(ir.CheckedProgram.new(ast.Program { decls: [] }, .Inferred))
+    assert inferred is .Err(e) && e is .Unchecked
+}
+
+test "deeply nested values cross without native recursion" {
+    let p = program("fn id(x) { x }\n")?
+    let v: HostValue = .Unit
+    for _ in 0..100000 { v = HostValue.Tuple([HostValue.int(1), move v]) }
+    let back = p.call("id", [move v])?
+    assert back is .Tuple(items) && items.len() == 2
+    assert back.display().len() > 500000
+}
+
+test "a value holding a function prints as Telos text" {
+    let p = program("fn one() { 1 }\nfn main() { (fn(x: Int) { x }, [1.5], { f: one }) }\n")?
+    assert p.call("main", [])?.display() == "(<closure>, [1.5], { f: <fn one> })"
+}

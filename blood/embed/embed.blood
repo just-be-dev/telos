@@ -1,0 +1,103 @@
+/// The host API of Telos: load a checked program and run its entries with host values (port of
+/// telos-embed and of the `telos` facade). Everything outside `runtime/` that runs a program (the
+/// CLI, the Wasm module, the journal, the conformance runner) goes through this file.
+///
+/// The names and signatures here are the agreement between those parts. The bodies that fail with
+/// "not ported" are filled in by the embed piece; nobody else edits this folder.
+namespace embed
+
+/// The nominal family of a variant.
+@derive(Eq, Hash)
+pub enum Family {
+    /// `Ok(v)` and `Err(e)`.
+    Result
+    /// `Some(v)` and `None`.
+    Option
+    /// A value of an `error` declaration.
+    Error
+    /// A tagged union, by the name of its `type`, or a machine's states.
+    Named(str)
+}
+
+/// A value as the host sees it. An `Int` is its exact decimal text, canonical: no leading zeros, no
+/// `-0`. A record's fields are sorted by name.
+pub enum HostValue {
+    Unit
+    Bool(bool)
+    Int(ast.IntLiteral)
+    Float(f64)
+    String(str)
+    List(Vec<HostValue>)
+    Tuple(Vec<HostValue>)
+    Range { first: ast.IntLiteral, last: ast.IntLiteral }
+    Variant { family: Family, tag: str, fields: Vec<HostValue> }
+    Record(Vec<(str, HostValue)>)
+    /// A function or view: its rendering. A host cannot pass one in.
+    Opaque(str)
+}
+
+pub fn HostValue.int(n: i64) -> HostValue { HostValue.Int(ast.IntLiteral.from_digits(n < 0, "$n".strip_prefix("-") ?? "$n") ?? ast.IntLiteral { negative: false, digits: "0" }) }
+pub fn HostValue.string(s: str) -> HostValue { HostValue.String(s.clone()) }
+pub fn HostValue.ok(move v: HostValue) -> HostValue { HostValue.Variant { family: .Result, tag: "Ok", fields: [move v] } }
+pub fn HostValue.err(move v: HostValue) -> HostValue { HostValue.Variant { family: .Result, tag: "Err", fields: [move v] } }
+pub fn HostValue.some(move v: HostValue) -> HostValue { HostValue.Variant { family: .Option, tag: "Some", fields: [move v] } }
+pub fn HostValue.none() -> HostValue { HostValue.Variant { family: .Option, tag: "None", fields: [] } }
+pub fn HostValue.error(name: str, move fields: Vec<HostValue>) -> HostValue { HostValue.Variant { family: .Error, tag: name.clone(), fields: move fields } }
+
+/// Why a program was refused. Nothing of a refused program runs.
+pub enum LoadError {
+    /// Not an artifact this runtime reads: another version, damaged, malformed or over a limit.
+    Artifact(str)
+    /// The program's completions were not decided by the checker.
+    Unchecked
+    /// The runtime's own load-time checks.
+    Runtime(core.Diagnostic)
+}
+
+pub fn LoadError.message(e: LoadError) -> str {
+    match e {
+        .Artifact(text) => text.clone()
+        .Unchecked => "only a program the checker verified can be loaded"
+        .Runtime(d) => d.message.clone()
+    }
+}
+
+/// Why a call did not produce a value.
+pub enum CallError {
+    /// The host broke the entry's contract (arguments, capabilities, tokens, answers).
+    Host(core.Diagnostic)
+    /// A defect ended the run.
+    Failed(core.Diagnostic)
+}
+
+pub fn CallError.message(e: CallError) -> str { match e { .Host(d) | .Failed(d) => d.message.clone() } }
+
+/// What an entry takes and needs.
+pub struct Signature { pub params: Vec<str>, pub requirements: Vec<str> }
+
+/// A one-shot handle to a pending request. `index` counts from 0 in its execution's issue order.
+@derive(Eq, Copy)
+pub struct Token { pub execution: u64, pub index: u64 }
+
+pub struct Request { pub effect: str, pub op: str, pub args: Vec<HostValue> }
+
+/// A request waiting on the host, and the path of the task that made it (`0`, `0.1`).
+pub struct Outstanding { pub task: str, pub token: Token, pub request: Request }
+
+/// What an execution did in one step, or where it stands after a run.
+pub enum Progress {
+    Done(HostValue)
+    /// The budget ran out.
+    Paused
+    /// The first outstanding request; repeated until it is answered or cancelled.
+    Suspended(Outstanding)
+    Cancelled
+}
+
+@derive(Eq, Copy)
+pub enum Cancel { Unwinding, Deferred }
+
+/// Bounds on a run; 0 takes the runtime's default. With `exact` 0 is a bound like any other, and
+/// `std.u64.MAX` takes the default.
+@derive(Copy)
+pub struct Limits { pub max_frames: u64, pub max_scopes: u64, pub max_list_items: u64, pub exact: bool = false }

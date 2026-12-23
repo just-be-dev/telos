@@ -1,0 +1,272 @@
+/// Host values: what they convert to in a machine, and back (port of telos-embed's value.rs).
+/// Conversion is exact and walks explicit work lists, so nesting never becomes native recursion.
+namespace embed
+
+// --- into a program -------------------------------------------------------------------------------
+
+/// A part of a value to convert, or (`close`) a container whose parts are converted.
+struct Build { v: view HostValue, close: bool }
+
+/// The word `v0` stands for in `m`, its constructors checked against the program's declarations:
+/// `Ok`, `Err` and `Some` take one field, `None` none, `Err` carries an `error` value (§8.2), and an
+/// error or union constructor must be declared with that many fields. Nothing is collected
+/// between transitions, so the words of a half-built value stay valid.
+fn word_of(mut m: rt.Machine, t: rt.Types, v0: HostValue) -> u64 fails { rt.Refused } {
+    let work: Vec<Build> = [Build { v: v0, close: false }]
+    let done: Vec<u64> = []
+    while (try work.pop()).ok() is .Some(b) {
+        if b.close {
+            close(mut m, b.v, mut done)?
+            continue
+        }
+        match b.v {
+            .Unit => done.push(rt.UNIT)
+            .Bool(x) => done.push(rt.boolean(x))
+            .Int(n) => done.push(int_of(mut m, n)?)
+            .Float(x) => {
+                if !x.is_finite() { fail rt.Refused { message: "A Float must be finite, got ${rt.show_float(x)}" } }
+                done.push(rt.float_new(mut m, x))
+            }
+            .String(s) => done.push(rt.text_value(mut m, s))
+            .Range { first, last } => {
+                let a = int_of(mut m, first)?
+                let z = int_of(mut m, last)?
+                done.push(rt.alloc2(mut m, rt.O_RANGE, 0, a, z))
+            }
+            .Tuple(items) | .List(items) => {
+                work.push(Build { v: b.v, close: true })
+                for i in 0..items.len() { work.push(Build { v: items[items.len() - 1 - i], close: false }) }
+            }
+            .Variant { family, tag, fields } => {
+                check_constructor(t, family, tag, fields.len())?
+                work.push(Build { v: b.v, close: true })
+                for i in 0..fields.len() { work.push(Build { v: fields[fields.len() - 1 - i], close: false }) }
+            }
+            .Record(fields) => {
+                work.push(Build { v: b.v, close: true })
+                for i in 0..fields.len() { work.push(Build { v: fields[fields.len() - 1 - i].1, close: false }) }
+            }
+            .Opaque(text) => fail rt.Refused { message: "An opaque value cannot be passed to a Telos program: $text" }
+        }
+    }
+    done[0]
+}
+
+/// Build the container `v` from its converted parts, the last ones of `done`.
+fn close(mut m: rt.Machine, v: HostValue, mut done: Vec<u64>) fails { rt.Refused } {
+    match v {
+        .Tuple(items) => {
+            let p = rt.alloc(mut m, rt.O_TUPLE, items.len(), 0)
+            gathered(mut m, p, 0, items.len(), mut done)
+        }
+        .List(items) => {
+            let p = rt.list_new(mut m, items.len())
+            gathered(mut m, p, 1, items.len(), mut done)
+        }
+        .Variant { family, tag, fields } => {
+            let n = fields.len()
+            if family is .Result && tag == "Err" && !rt.is_error(m, done[done.len() - 1]) {
+                fail rt.Refused { message: "Err carries a declared error, got ${rt.show_value(m, done[done.len() - 1])}" }
+            }
+            let f = family_word(mut m, family)
+            let s = rt.sym(mut m, tag)
+            let c = rt.ctor(mut m, f, s, n)
+            if n == 0 {
+                done.push(rt.imm(rt.IMM_VAR0, c))
+                return
+            }
+            let p = rt.alloc(mut m, rt.O_VARIANT, n, c)
+            gathered(mut m, p, 0, n, mut done)
+        }
+        .Record(fields) => {
+            let from = done.len() - fields.len()
+            let base = m.rec.len()
+            for i in 0..fields.len() {
+                let name = rt.sym(mut m, fields[i].0)
+                m.rec.push((name, done[from + i]))
+            }
+            done.truncate(from)
+            done.push(rt.record_new(mut m, base))
+        }
+        _ => {}
+    }
+}
+
+/// Move the last `n` words of `done` into the object `p` from word `at` on, and push `p`.
+fn gathered(mut m: rt.Machine, p: u64, at: u64, n: u64, mut done: Vec<u64>) {
+    let from = done.len() - n
+    for i in 0..n { rt.put(mut m, p, at + i, done[from + i]) }
+    done.truncate(from)
+    done.push(p)
+}
+
+fn int_of(mut m: rt.Machine, n: ast.IntLiteral) -> u64 fails { rt.Refused } {
+    let .Some(x) = ast.IntLiteral.from_digits(n.negative, n.digits) else { fail rt.Refused { message: "An Int is written in decimal digits, got ${n.show()}" } }
+    rt.int_parse(mut m, x.negative, x.digits)
+}
+
+fn family_word(mut m: rt.Machine, f: Family) -> u32 {
+    match f {
+        .Result => rt.FAM_RESULT
+        .Option => rt.FAM_OPTION
+        .Error => rt.FAM_ERROR
+        .Named(name) => rt.FAM_NAMED + rt.sym(mut m, name).to_u32()
+    }
+}
+
+/// Check that `family` has a constructor `tag` of `n` fields.
+fn check_constructor(t: rt.Types, family: Family, tag: str, n: u64) fails { rt.Refused } {
+    let arity: Option<u64> = .None
+    let of: str = ""
+    match family {
+        .Result => {
+            of = "Result"
+            if tag == "Ok" || tag == "Err" { arity = .Some(1) }
+        }
+        .Option => {
+            of = "Option"
+            if tag == "Some" { arity = .Some(1) } else if tag == "None" { arity = .Some(0) }
+        }
+        .Error => {
+            let .Some(k) = t.error_arity(tag) else { fail rt.Refused { message: "No error named $tag" } }
+            arity = .Some(k)
+        }
+        .Named(name) => {
+            of = name.clone()
+            if !t.is_union(name) { fail rt.Refused { message: "No union named $name takes host values" } }
+            arity = t.ctor_arity(name, tag)
+        }
+    }
+    let .Some(k) = arity else { fail rt.Refused { message: "No constructor $tag in $of" } }
+    if k != n { fail rt.Refused { message: "$tag takes $k field(s), got $n" } }
+}
+
+// --- out of a program ------------------------------------------------------------------------------
+
+/// A word to convert, or (`close`) one whose parts are converted.
+@derive(Copy)
+struct Read { v: u64, close: bool }
+
+/// The host form of the word `v0`. A function, a view and a value under a constructor no program
+/// can write come out as `Opaque`.
+fn value_of(m: rt.Machine, v0: u64) -> HostValue {
+    let work: Vec<Read> = [Read { v: v0, close: false }]
+    let done: Vec<HostValue> = []
+    while (try work.pop()).ok() is .Some(r) {
+        let v = r.v
+        if r.close {
+            let x = container(m, v, mut done)
+            done.push(move x)
+            continue
+        }
+        if v == rt.UNIT { done.push(.Unit) } else if v == rt.TRUE || v == rt.FALSE { done.push(.Bool(v == rt.TRUE)) } else if rt.is_int(v) { done.push(.Int(int_literal(m, v))) } else if rt.is_str(v) { done.push(.String(rt.text_of(m, v).to_owned())) } else if rt.is_opaque(m, v) { done.push(.Opaque(rt.show_value(m, v))) } else if rt.is_obj(m, v, rt.O_FLOAT) { done.push(.Float(rt.float_of(m, v))) } else if rt.is_obj(m, v, rt.O_RANGE) {
+            done.push(.Range { first: int_literal(m, rt.at(m, v, 0)), last: int_literal(m, rt.at(m, v, 1)) })
+        } else {
+            // The last part is converted first, so that `container` takes them in order.
+            work.push(Read { v, close: true })
+            for i in 0..part_count(m, v) { work.push(Read { v: part(m, v, i), close: false }) }
+        }
+    }
+    (try done.pop()).ok() ?? HostValue.Unit
+}
+
+fn part_count(m: rt.Machine, v: u64) -> u64 {
+    if rt.is_obj(m, v, rt.O_LIST) { rt.list_len(m, v) } else if rt.is_obj(m, v, rt.O_RECORD) { rt.record_len(m, v) } else { rt.field_count(m, v) }
+}
+
+fn part(m: rt.Machine, v: u64, i: u64) -> u64 {
+    if rt.is_obj(m, v, rt.O_LIST) { rt.list_item(m, v, i) } else if rt.is_obj(m, v, rt.O_RECORD) { rt.record_value(m, v, i) } else { rt.at(m, v, i) }
+}
+
+fn container(m: rt.Machine, v: u64, mut done: Vec<HostValue>) -> HostValue {
+    let n = part_count(m, v)
+    if rt.is_obj(m, v, rt.O_RECORD) {
+        let fields: Vec<(str, HostValue)> = []
+        for i in 0..n { if (try done.pop()).ok() is .Some(x) { fields.push((rt.name_of(m, rt.record_name(m, v, i)).to_owned(), move x)) } }
+        return .Record(move fields)
+    }
+    let items: Vec<HostValue> = []
+    for _ in 0..n { if (try done.pop()).ok() is .Some(x) { items.push(move x) } }
+    if rt.is_obj(m, v, rt.O_LIST) { return .List(move items) }
+    if rt.is_obj(m, v, rt.O_TUPLE) { return .Tuple(move items) }
+    let c = m.ctors[rt.ctor_of(m, v)]
+    let family: Family = if c.family == rt.FAM_RESULT { .Result } else if c.family == rt.FAM_OPTION { .Option } else if c.family == rt.FAM_ERROR { .Error } else { .Named(rt.name_of(m, (c.family - rt.FAM_NAMED).to_u64()).to_owned()) }
+    .Variant { family: move family, tag: rt.name_of(m, c.tag.to_u64()).to_owned(), fields: move items }
+}
+
+fn int_literal(m: rt.Machine, v: u64) -> ast.IntLiteral {
+    let text = rt.int_show(m, v)
+    let negative = text.starts_with("-")
+    ast.IntLiteral { negative, digits: if negative { text[1..text.len()].clone() } else { move text } }
+}
+
+// --- as text -----------------------------------------------------------------------------------------
+
+/// What is still to print: `v` (`mark` 0), field `field` of the record `v` (`mark` `:`), or the text
+/// between and after the parts of `v`.
+struct Piece { v: view HostValue, mark: u8, field: u64 }
+
+/// The value as Telos text, as the runtime prints it: `(1, "a")`, `Ok(NotFound)`. A part a host
+/// cannot build prints as its rendering.
+pub fn HostValue.display(v0: HostValue) -> str {
+    let out: str = ""
+    let work: Vec<Piece> = [Piece { v: v0, mark: 0, field: 0 }]
+    while (try work.pop()).ok() is .Some(p) {
+        let v = p.v
+        if p.mark == ':' {
+            if v is .Record(fields) {
+                out.push("${fields[p.field].0}: ")
+                work.push(Piece { v: fields[p.field].1, mark: 0, field: 0 })
+            }
+            continue
+        }
+        if p.mark != 0 {
+            out.push(if p.mark == ',' { ", " } else if p.mark == ')' { ")" } else if p.mark == ']' { "]" } else { " }" })
+            continue
+        }
+        match v {
+            .Unit => out.push("()")
+            .Bool(b) => out.push(if b { "true" } else { "false" })
+            .Int(n) => out.push(n.show())
+            .Float(x) => out.push(rt.show_float(x))
+            .String(s) => rt.push_json(mut out, s)
+            .Range { first, last } => out.push("${first.show()}..${last.show()}")
+            .Opaque(text) => out.push(text)
+            .List(items) | .Tuple(items) => {
+                let list = v is .List(_)
+                out.push(if list { "[" } else { "(" })
+                work.push(Piece { v: p.v, mark: if list { ']' } else { ')' }, field: 0 })
+                for i in 0..items.len() {
+                    let j = items.len() - 1 - i
+                    work.push(Piece { v: items[j], mark: 0, field: 0 })
+                    if j > 0 { work.push(Piece { v: p.v, mark: ',', field: 0 }) }
+                }
+            }
+            .Variant { tag, fields, .. } => {
+                out.push(rt.source_name(tag))
+                if fields.len() == 0 { continue }
+                out.push("(")
+                work.push(Piece { v: p.v, mark: ')', field: 0 })
+                for i in 0..fields.len() {
+                    let j = fields.len() - 1 - i
+                    work.push(Piece { v: fields[j], mark: 0, field: 0 })
+                    if j > 0 { work.push(Piece { v: p.v, mark: ',', field: 0 }) }
+                }
+            }
+            .Record(fields) => {
+                if fields.len() == 0 {
+                    out.push("{}")
+                    continue
+                }
+                out.push("{ ")
+                work.push(Piece { v: p.v, mark: '}', field: 0 })
+                for i in 0..fields.len() {
+                    let j = fields.len() - 1 - i
+                    work.push(Piece { v: p.v, mark: ':', field: j })
+                    if j > 0 { work.push(Piece { v: p.v, mark: ',', field: 0 }) }
+                }
+            }
+        }
+    }
+    out
+}

@@ -1,12 +1,13 @@
-/// Values crossing the host boundary: the JSON of the run protocol to words and back, and the
-/// check of host values against declared types (port of telos-embed's value.rs and conform.rs,
-/// on words instead of a `HostValue` tree).
+/// The runtime's side of the host boundary: the check of host values against declared types (port
+/// of telos-embed's conform.rs, on words instead of a `HostValue` tree), and a run's requests by
+/// id. `embed/` is the API over it.
 namespace rt
 
 /// Why a host value cannot enter a program.
 pub struct Refused { pub message: str }
 
-/// What the check needs from the program's declarations.
+/// What the check needs from the program's declarations. A copy belongs to every execution, so
+/// `program` holds the types and errors only.
 pub struct Types {
     pub program: ast.Program
     /// `type` declarations by name, as declaration indices.
@@ -17,18 +18,26 @@ pub struct Types {
     pub effects: Set<str>
 }
 
-pub fn Types.of(move p: ast.Program) -> Types {
+pub fn Types.of(whole: ast.Program) -> Types {
+    let kept: Vec<ast.Decl> = []
+    let effects: Set<str> = Set.new()
+    for d in whole.decls {
+        match d {
+            .Type(_) | .Error(_) | .ErrorSet(_) => kept.push(d.clone())
+            .Effect(e) => { let _ = effects.insert(e.name.name.clone()) }
+            .Machine(m) => { if m.inline_effect is .Some(e) { let _ = effects.insert(e.name.name.clone()) } }
+            _ => {}
+        }
+    }
+    let p = ast.Program { decls: move kept }
     let decls: Map<str, u64> = Map.new()
     let errors: Map<str, u64> = Map.new()
-    let effects: Set<str> = Set.new()
     let raw_sets: Map<str, u64> = Map.new()
     for i in 0..p.decls.len() {
         let name = p.decls[i].name().name
         match p.decls[i] {
             .Type(_) => decls.insert(move name, i)
             .Error(_) => errors.insert(move name, i)
-            .Effect(_) => { let _ = effects.insert(move name) }
-            .Machine(m) => { if m.inline_effect is .Some(e) { let _ = effects.insert(e.name.name.clone()) } }
             .ErrorSet(_) => raw_sets.insert(move name, i)
             _ => {}
         }
@@ -61,125 +70,56 @@ fn expand_set(p: ast.Program, sets: Map<str, u64>, name: str, mut visiting: Vec<
     }
 }
 
-// --- JSON to words ------------------------------------------------------------------------------
-
-fn bad(text: str) -> Refused { Refused { message: "not a protocol value: $text" } }
-
-fn int_from(mut m: Machine, v: std.json.Value) -> u64 fails { Refused } {
-    let .Some(text) = v.as_str() else { fail bad("int") }
-    let negative = text.starts_with("-")
-    let digits: str = if negative { text[1..text.len()].clone() } else { text.clone() }
-    for i in 0..digits.len() { if digits.byte(i) < '0' || digits.byte(i) > '9' { fail bad("int $text") } }
-    if digits.is_empty() { fail bad("int $text") }
-    int_parse(mut m, negative, digits)
+/// How many fields the `error` `name` takes.
+pub fn Types.error_arity(t: Types, name: str) -> Option<u64> {
+    if t.errors.get_cloned(name) is .Some(i) && t.program.decls[i] is .Error(e) { return .Some(e.fields.len()) }
+    .None
 }
 
-fn fields_from(mut m: Machine, t: Types, v: std.json.Value) -> Vec<u64> fails { Refused } {
-    let out: Vec<u64> = []
-    for i in 0..v.len() { if v.at_view(i) is .Some(x) { out.push(value_from(mut m, t, x)?) } }
+pub fn Types.is_type(t: Types, name: str) -> bool { t.decls.contains(name) }
+
+pub fn Types.is_union(t: Types, name: str) -> bool {
+    t.decls.get_cloned(name) is .Some(i) && t.program.decls[i] is .Type(d) && d.body is .Union(_)
+}
+
+/// How many fields constructor `tag` takes, which union `name` declares itself: the values of one
+/// it spreads in belong to the other union.
+pub fn Types.ctor_arity(t: Types, name: str, tag: str) -> Option<u64> {
+    if t.decls.get_cloned(name) is .Some(i) && t.program.decls[i] is .Type(d) && d.body is .Union(alts) {
+        for a in alts { if a is .Ctor { name: ctor, fields, .. } && ctor.name == tag { return .Some(fields.len()) } }
+    }
+    .None
+}
+
+/// The unions that declare constructor `tag` themselves, sorted.
+pub fn Types.unions_declaring(t: Types, tag: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for d in t.program.decls { if d is .Type(x) && t.ctor_arity(x.name.name, tag).is_some() { out.push(x.name.name.clone()) } }
+    out.sort()
     out
 }
 
-fn object_of(mut m: Machine, kind: u64, aux: u64, items: Vec<u64>, skip: u64) -> u64 {
-    let p = alloc(mut m, kind, items.len() + skip, aux)
-    if skip == 1 { put(mut m, p, 0, 0) }
-    for i in 0..items.len() { put(mut m, p, i + skip, items[i]) }
-    p
-}
-
-/// The value the protocol's JSON `v` stands for, its constructors checked against the
-/// program's declarations. Recursion follows the nesting of a host's JSON.
-pub fn value_from(mut m: Machine, t: Types, v: std.json.Value) -> u64 fails { Refused } {
-    if v.as_str() is .Some(s) {
-        if s == "unit" { return UNIT }
-        fail bad(s)
-    }
-    if v.get_view("int") is .Some(x) { return int_from(mut m, x)? }
-    if v.get_view("bool") is .Some(x) { return boolean(x.as_bool() ?? false) }
-    if v.get_view("string") is .Some(x) { return str_new(mut m, x.as_str() ?? "") }
-    if v.get_view("float") is .Some(x) {
-        let f: f64 = std.num.parse_f64(x.as_str() ?? "") ?? std.f64.NAN
-        if !f.is_finite() { fail bad("float") }
-        return float_new(mut m, f)
-    }
-    if v.get_view("tuple") is .Some(x) {
-        let items = fields_from(mut m, t, x)?
-        return object_of(mut m, O_TUPLE, 0, items, 0)
-    }
-    if v.get_view("list") is .Some(x) {
-        let items = fields_from(mut m, t, x)?
-        return object_of(mut m, O_LIST, 0, items, 1)
-    }
-    if v.get_view("range") is .Some(x) {
-        if x.get_view("first") is .Some(a) && x.get_view("last") is .Some(b) {
-            let first = int_from(mut m, a)?
-            let last = int_from(mut m, b)?
-            return alloc2(mut m, O_RANGE, 0, first, last)
-        }
-    }
-    if v.get_view("ok") is .Some(x) {
-        let inner = value_from(mut m, t, x)?
-        return ok_value(mut m, inner)
-    }
-    if v.get_view("err") is .Some(x) {
-        let inner = value_from(mut m, t, x)?
-        if !is_error(m, inner) { fail Refused { message: "Err carries a declared error, got ${show_value(m, inner)}" } }
-        return err_value(mut m, inner)
-    }
-    if v.get_view("error") is .Some(x) {
-        let name: str = if x.get_view("name") is .Some(n) { n.as_str() ?? "" } else { "" }
-        let .Some(d) = t.errors.get_cloned(name) else { fail Refused { message: "No error named $name" } }
-        let arity: u64 = if t.program.decls[d] is .Error(e) { e.fields.len() } else { 0 }
-        return variant_from(mut m, t, FAM_ERROR, name, arity, x)?
-    }
-    if v.get_view("variant") is .Some(x) {
-        let tag: str = if x.get_view("tag") is .Some(n) { n.as_str() ?? "" } else { "" }
-        let family: str = if x.get_view("family") is .Some(n) { n.as_str() ?? "" } else { "" }
-        if family == "Option" || family == "Result" {
-            let f = if family == "Option" { FAM_OPTION } else { FAM_RESULT }
-            let known = if family == "Option" { tag == "Some" || tag == "None" } else { tag == "Ok" || tag == "Err" }
-            if !known { fail Refused { message: "No constructor $tag in $family" } }
-            return variant_from(mut m, t, f, tag, if tag == "None" { 0 } else { 1 }, x)?
-        }
-        if t.decls.get_cloned(family) is .Some(i) && t.program.decls[i] is .Type(d) && d.body is .Union(alts) {
-            for a in alts {
-                if a is .Ctor { name, fields, .. } && name.name == tag {
-                    let f = FAM_NAMED + sym(mut m, family).to_u32()
-                    return variant_from(mut m, t, f, tag, fields.len(), x)?
+/// The union that declares the constructor `tag` of `union` (a union, or an alias of one).
+pub fn Types.member_of(t: Types, union: str, tag: str) -> Option<str> {
+    let work: Vec<(str, u64)> = [(union.clone(), 0)]
+    while (try work.pop()).ok() is .Some(w) {
+        if w.1 > MAX_EXPANSION { continue }
+        if t.ctor_arity(w.0, tag).is_some() { return .Some(w.0.clone()) }
+        let .Some(i) = t.decls.get_cloned(w.0) else { continue }
+        if t.program.decls[i] is .Type(d) {
+            match d.body {
+                .Alias(body) => if body.kind is .Name { name, .. } { work.push((name.name.clone(), w.1 + 1)) }
+                .Union(alts) => for a in alts {
+                    if a is .Spread(x) && x.kind is .Name { name, .. } { work.push((name.name.clone(), w.1 + 1)) }
                 }
             }
-            fail Refused { message: "No constructor $tag in $family" }
         }
-        fail Refused { message: "No union named $family takes host values" }
     }
-    if v.get_view("opaque") is .Some(x) {
-        fail Refused { message: "An opaque value cannot be passed to a Telos program: ${x.as_str() ?? ""}" }
-    }
-    fail bad(v.encode())
+    .None
 }
-
-fn variant_from(mut m: Machine, t: Types, family: u32, tag: str, arity: u64, v: std.json.Value) -> u64 fails { Refused } {
-    let n: u64 = if v.get_view("fields") is .Some(x) { x.len() } else { 0 }
-    if n != arity { fail Refused { message: "$tag takes $arity field(s), got $n" } }
-    let s = sym(mut m, tag)
-    let c = ctor(mut m, family, s, arity)
-    if n == 0 { return imm(IMM_VAR0, c) }
-    let items: Vec<u64> = if v.get_view("fields") is .Some(x) { fields_from(mut m, t, x)? } else { [] }
-    object_of(mut m, O_VARIANT, c, items, 0)
-}
-
-// --- words to JSON --------------------------------------------------------------------------------
-
-@derive(Copy)
-enum Out {
-    Value(u64)
-    Text(u8)
-}
-
-fn push_quoted(mut out: str, s: str) { push_json(mut out, s) }
 
 /// Whether the host sees `v` only as text: a function, a view, a handler value.
-fn is_opaque(m: Machine, v: u64) -> bool {
+pub fn is_opaque(m: Machine, v: u64) -> bool {
     if is_int(v) || is_str(v) { return false }
     let c = ctor_of(m, v)
     if c != NO_CTOR { return m.syms[m.ctors[c].tag.to_u64()].starts_with("#") }
@@ -188,154 +128,6 @@ fn is_opaque(m: Machine, v: u64) -> bool {
         return k != O_TUPLE && k != O_LIST && k != O_RECORD && k != O_RANGE && k != O_FLOAT
     }
     !is_imm(v, IMM_UNIT) && !is_imm(v, IMM_BOOL)
-}
-
-fn holds_opaque(m: Machine, v0: u64) -> bool {
-    let work: Vec<u64> = [v0]
-    while (try work.pop()).ok() is .Some(v) {
-        if is_opaque(m, v) { return true }
-        if is_ptr(v) && kind_of(m, v) != O_FLOAT { for i in 0..size_of_obj(m, v) { work.push(at(m, v, i)) } }
-    }
-    false
-}
-
-/// `HostValue`'s `Display`: the value as Telos prints it, or the Rust `Debug` form when it
-/// holds a part the host cannot build.
-pub fn display_host(m: Machine, v: u64) -> str {
-    if is_opaque(m, v) || !holds_opaque(m, v) { return show_value(m, v) }
-    let out: str = ""
-    debug_value(m, mut out, v)
-    out
-}
-
-fn debug_text(mut out: str, s: str) {
-    out.push("\"")
-    for c in s.chars() {
-        if c == '"' { out.push("\\\"") } else if c == '\\' { out.push("\\\\") } else if c == '\n' { out.push("\\n") } else if c == '\r' { out.push("\\r") } else if c == '\t' { out.push("\\t") } else { out.push(std.text.from_scalar(c)) }
-    }
-    out.push("\"")
-}
-
-fn debug_int(m: Machine, v: u64) -> str { if int_i64(m, v).is_some() { "Int(Small(${int_show(m, v)}))" } else { "Int(Big(${int_show(m, v)}))" } }
-
-fn debug_items(m: Machine, mut out: str, from: u64, n: u64) {
-    for i in 0..n {
-        if i > 0 { out.push(", ") }
-        debug_value(m, mut out, m.heap[from + i])
-    }
-}
-
-/// Recursion follows the value's nesting, as the derived `Debug` does.
-fn debug_value(m: Machine, mut out: str, v: u64) {
-    if v == UNIT { return out.push("Unit") }
-    if v == TRUE || v == FALSE { return out.push("Bool(${show_value(m, v)})") }
-    if is_int(v) { return out.push("Int(${debug_int(m, v)})") }
-    if is_opaque(m, v) || is_str(v) {
-        out.push(if is_str(v) { "String(" } else { "Opaque(" })
-        debug_text(mut out, if is_str(v) { text_of(m, v).to_owned() } else { show_value(m, v) })
-        return out.push(")")
-    }
-    let base = (v >> 3) + 1
-    let c = ctor_of(m, v)
-    if c != NO_CTOR {
-        let d = m.ctors[c]
-        out.push("Variant { family: ")
-        if d.family == FAM_RESULT { out.push("Result") } else if d.family == FAM_OPTION { out.push("Option") } else if d.family == FAM_ERROR { out.push("Error") } else {
-            out.push("Named(")
-            debug_text(mut out, m.syms[(d.family - FAM_NAMED).to_u64()])
-            out.push(")")
-        }
-        out.push(", tag: ")
-        debug_text(mut out, m.syms[d.tag.to_u64()])
-        out.push(", fields: [")
-        debug_items(m, mut out, base, field_count(m, v))
-        return out.push("] }")
-    }
-    let kind = kind_of(m, v)
-    if kind == O_FLOAT { return out.push("Float(${show_float(float_of(m, v))})") }
-    if kind == O_RANGE { return out.push("Range { first: ${debug_int(m, m.heap[base])}, last: ${debug_int(m, m.heap[base + 1])} }") }
-    if kind == O_RECORD {
-        out.push("Record({")
-        for i in 0..record_len(m, v) {
-            if i > 0 { out.push(", ") }
-            debug_text(mut out, m.syms[record_name(m, v, i)])
-            out.push(": ")
-            debug_value(m, mut out, record_value(m, v, i))
-        }
-        return out.push("})")
-    }
-    out.push(if kind == O_LIST { "List([" } else { "Tuple([" })
-    if kind == O_LIST { debug_items(m, mut out, base + 1, list_len(m, v)) } else { debug_items(m, mut out, base, size_of_obj(m, v)) }
-    out.push("])")
-}
-
-/// The protocol's JSON for the value `v0`.
-pub fn value_to(m: Machine, mut out: str, v0: u64) {
-    let stack: Vec<Out> = [.Value(v0)]
-    while (try stack.pop()).ok() is .Some(x) {
-        match x {
-            .Text(t) => out.push(if t == 0 { "]}" } else if t == 1 { "]}}" } else if t == 2 { "}" } else { "," })
-            .Value(v) => value_piece(m, mut out, mut stack, v)
-        }
-    }
-}
-
-fn push_all(m: Machine, mut stack: Vec<Out>, from: u64, n: u64, close: u8) {
-    stack.push(.Text(close))
-    for r in 0..n {
-        let i = n - 1 - r
-        stack.push(.Value(m.heap[from + i]))
-        if i > 0 { stack.push(.Text(3)) }
-    }
-}
-
-fn value_piece(m: Machine, mut out: str, mut stack: Vec<Out>, v: u64) {
-    if v == UNIT { return out.push("\"unit\"") }
-    if v == TRUE { return out.push("{\"bool\":true}") }
-    if v == FALSE { return out.push("{\"bool\":false}") }
-    if is_int(v) { return out.push("{\"int\":\"${int_show(m, v)}\"}") }
-    if is_str(v) {
-        out.push("{\"string\":")
-        push_quoted(mut out, text_of(m, v))
-        return out.push("}")
-    }
-    let kind = if is_ptr(v) { kind_of(m, v) } else { 0 }
-    let base = (v >> 3) + 1
-    if kind == O_FLOAT { return out.push("{\"float\":\"${show_float(float_of(m, v))}\"}") }
-    if kind == O_TUPLE {
-        out.push("{\"tuple\":[")
-        return push_all(m, mut stack, base, size_of_obj(m, v), 0)
-    }
-    if kind == O_LIST {
-        out.push("{\"list\":[")
-        return push_all(m, mut stack, base + 1, list_len(m, v), 0)
-    }
-    if kind == O_RANGE {
-        return out.push("{\"range\":{\"first\":\"${int_show(m, m.heap[base])}\",\"last\":\"${int_show(m, m.heap[base + 1])}\"}}")
-    }
-    let c = ctor_of(m, v)
-    if c == NO_CTOR || m.syms[m.ctors[c].tag.to_u64()].starts_with("#") {
-        out.push("{\"opaque\":")
-        push_quoted(mut out, display_host(m, v))
-        return out.push("}")
-    }
-    let n = field_count(m, v)
-    if c <= C_ERR && n == 1 {
-        out.push(if c == C_OK { "{\"ok\":" } else { "{\"err\":" })
-        stack.push(.Text(2))
-        stack.push(.Value(m.heap[base]))
-        return
-    }
-    let d = m.ctors[c]
-    let tag: view str = m.syms[d.tag.to_u64()]
-    if d.family == FAM_ERROR { out.push("{\"error\":{\"name\":") } else {
-        out.push("{\"variant\":{\"family\":")
-        push_quoted(mut out, if d.family == FAM_RESULT { "Result" } else if d.family == FAM_OPTION { "Option" } else { m.syms[(d.family - FAM_NAMED).to_u64()].clone() })
-        out.push(",\"tag\":")
-    }
-    push_quoted(mut out, tag)
-    out.push(",\"fields\":[")
-    push_all(m, mut stack, base, n, 1)
 }
 
 // --- conformance -------------------------------------------------------------------------------------
@@ -632,6 +424,77 @@ pub fn start(mut m: Machine, name: str) fails { Trap } {
     apply(mut m, f, 0, true)?
 }
 
+/// A request waiting on the host. `args` holds words: read them before the run goes on.
+pub struct HostRequest {
+    /// The scheduler's id, or `UNFORKED`.
+    pub id: u64
+    /// The path of the task that made it.
+    pub task: str
+    pub effect: u64
+    pub op: u64
+    pub args: Vec<u64>
+}
+
+/// The id of the one request a run without tasks waits on.
+pub const UNFORKED: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// The requests issued since the last call, in issue order: with tasks, also those withdrawn since. A
+/// run without tasks reports the request it waits on each time.
+pub fn take_issued(mut m: Machine) -> Vec<HostRequest> {
+    if m.sched.forked { return std.mem.take(mut m.sched.issued) }
+    if m.pending { [HostRequest { id: UNFORKED, task: "0", effect: m.pend_effect, op: m.pend_op, args: m.pend_args.clone() }] } else { [] }
+}
+
+/// The ids of the requests the runtime withdrew since the last call, in the order it did: their task
+/// was cancelled, or another alternative of their decision (§9.5) won.
+pub fn take_withdrawn(mut m: Machine) -> Vec<u64> { std.mem.take(mut m.sched.withdrawn) }
+
+fn host_wait(m: Machine, id: u64) -> Option<HostWait> {
+    for w in m.sched.host { if w.id == id { return .Some(w) } }
+    .None
+}
+
+/// The decision request `id` settles and its alternative's depth-first position (§9.5).
+pub fn decision_of(m: Machine, id: u64) -> Option<(u64, u64)> {
+    if host_wait(m, id) is .Some(w) { .Some((w.key, w.branch)) } else { .None }
+}
+
+/// Answer request `id` with a checked value: its task resumes at the next turn. The other
+/// alternatives of the same decision (§9.5) lose and stop waiting now.
+pub fn answer_request(mut m: Machine, id: u64, v: u64) {
+    if !m.sched.forked { return answer(mut m, v) }
+    let .Some(w) = host_wait(m, id) else { return }
+    let old = std.mem.take(mut m.sched.host)
+    for x in old { if x.key != w.key { m.sched.host.push(x) } else if x.id != id { m.sched.withdrawn.push(x.id) } }
+    m.sched.inbox.push(HostEvent { key: w.key, task: 0, branch: w.branch, value: v })
+}
+
+/// Cancel the run at request `id` (§10); with tasks, all of them, from the root. `false`: the
+/// requesting task is in a release, so the cancellation waits for it and the request stays.
+pub fn cancel_request(mut m: Machine, id: u64) -> bool {
+    if !m.sched.forked { return cancel(mut m) }
+    let .Some(w) = host_wait(m, id) else { return false }
+    let f = m.sched.tasks[w.task].fiber.k
+    while f != 0 {
+        if kind_of(m, f) == F_RELEASE {
+            m.sched.tasks[w.task].fiber.cancel_requested = true
+            return false
+        }
+        f = at(m, f, 0)
+    }
+    m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
+    true
+}
+
+/// End the run with the defect `d`, for request `id`, which the host does not serve: its open
+/// scopes release first. The request may have been withdrawn meanwhile.
+pub fn refuse_request(mut m: Machine, id: u64, move d: core.Diagnostic) {
+    if !m.sched.forked { return fail_run(mut m, move d) }
+    m.sched.host.retain { x => x.id != id }
+    m.defects.push(move d)
+    fail_tasks(mut m, m.defects.len() - 1)
+}
+
 /// Answer the pending host request with a checked value. With tasks (tasks.blood) that is the
 /// oldest one, the only one the protocol reports.
 pub fn answer(mut m: Machine, v: u64) {
@@ -663,3 +526,6 @@ pub fn fail_run(mut m: Machine, move d: core.Diagnostic) {
     m.defects.push(move d)
     transfer(mut m, TR_DEFECT, 0, m.defects.len() - 1)
 }
+
+pub fn Machine.effect_name(m: Machine, effect: u64) -> view str { m.syms[m.effects[effect].name] }
+pub fn Machine.op_name(m: Machine, effect: u64, op: u64) -> view str { m.syms[m.effects[effect].ops[op].name] }

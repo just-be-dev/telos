@@ -95,9 +95,10 @@ fn switch_task(mut m: Machine) -> bool fails { Trap } {
     true
 }
 
+/// Withdraw what task `task` still waits on the host for.
 fn forget_waits(mut m: Machine, task: u64) {
     let old = std.mem.take(mut m.sched.host)
-    for w in old { if w.task != task { m.sched.host.push(w) } }
+    for w in old { if w.task != task { m.sched.host.push(w) } else { m.sched.withdrawn.push(w.id) } }
 }
 
 /// Task `id`, the current one, was cancelled while it waited: withdraw its request and unwind
@@ -114,7 +115,9 @@ fn issue(mut m: Machine, key: u64, task: u64, branch: u64, leaf: u64, effect: u6
     let id = m.sched.next_request
     m.sched.next_request += 1
     m.sched.host.push(HostWait { id, key, task, branch, leaf })
-    m.sched.issued.push((id, effect, op))
+    let args: Vec<u64> = []
+    if leaf == 0 { args = m.pend_args.clone() } else { for i in 1..size_of_obj(m, leaf) { args.push(at(m, leaf, i)) } }
+    m.sched.issued.push(HostRequest { id, task: path_text(m, task), effect, op, args: move args })
 }
 
 /// The current task's operation reached the host: park it on a fresh decision.

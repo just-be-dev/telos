@@ -1,0 +1,236 @@
+/// Executions: stepping, host requests, one-shot tokens, answers and cancellation (port of
+/// telos-embed's execution.rs; spec §10, "Start", "Suspend", "Complete", "Cancel").
+namespace embed
+
+/// A request the host has a token for and has not settled.
+struct Waiting {
+    index: u64
+    /// The runtime's id of it.
+    id: u64
+    task: str
+    effect: u64
+    op: u64
+    request: Request
+}
+
+/// One run of an entry: data the host drives with `step`, answering each request once.
+pub struct Execution {
+    priv machine: rt.Machine
+    priv types: rt.Types
+    /// Tells this execution's tokens from another's.
+    priv id: u64
+    priv granted: Vec<str>
+    /// The requests waiting on the host, in issue order. At most one until the run forks tasks.
+    priv pending: Vec<Waiting>
+    /// How many tokens were given out.
+    priv issued: u64
+    priv fresh: Vec<Outstanding>
+    /// Whether the host reads `fresh`; until then nothing is kept for it.
+    priv recording: bool
+    priv withdrawn: Vec<Outstanding>
+    /// Tokens of withdrawn requests, to say how a reused one was consumed.
+    priv retired: Vec<u64>
+    /// The token that cancelled this execution.
+    priv cancelled: Option<u64>
+    /// The secondary causes, once the run has ended and its heap is gone.
+    priv causes: Vec<HostValue>
+    priv ended: bool
+}
+
+/// The handle to the request of issue number `index`, for a host that keeps tokens as text. One that
+/// was never issued is refused where it is used, as any unknown token is.
+pub fn Execution.token(x: Execution, index: u64) -> Token { x.token_of(index) }
+
+fn Execution.token_of(x: Execution, index: u64) -> Token { Token { execution: x.id, index } }
+
+fn Execution.show(x: Execution, w: Waiting) -> Outstanding { Outstanding { task: w.task.clone(), token: x.token_of(w.index), request: w.request.clone() } }
+
+/// Take up to `budget` steps (`std.u64.MAX`: no bound). An execution that waits on the host
+/// repeats its first request without running, unless another task can go on.
+pub fn Execution.step(mut x: Execution, budget: u64) -> Progress fails { CallError } {
+    if x.ended { fail host("This execution has already finished") }
+    loop {
+        let out = rt.run(mut x.machine, budget)
+        let over = out == rt.OUT_DONE || out == rt.OUT_CANCELLED || out == rt.OUT_FAILED
+        let refused = x.sync(over)
+        if refused is .Some(d) {
+            if !over { continue }
+            if out != rt.OUT_FAILED {
+                x.finish()
+                fail CallError.Host(d.clone())
+            }
+        }
+        match out {
+            rt.OUT_PAUSED => return .Paused
+            rt.OUT_DONE => {
+                let v = value_of(x.machine, x.machine.val)
+                x.finish()
+                return .Done(move v)
+            }
+            rt.OUT_CANCELLED => {
+                x.finish()
+                return .Cancelled
+            }
+            rt.OUT_FAILED => {
+                let e = defect_of(x.machine)
+                x.finish()
+                fail e
+            }
+            _ => {
+                if x.pending.is_empty() { fail host("Internal error: lost a pending request") }
+                return .Suspended(x.show(x.pending[0]))
+            }
+        }
+    }
+}
+
+/// Give tokens to the requests issued since the last step and retire the withdrawn ones. An
+/// operation of an effect the host did not grant ends the run as a defect, returned here; its
+/// open scopes release first, their requests returned like any other. `over`: the run has ended.
+fn Execution.sync(mut x: Execution, over: bool) -> Option<core.Diagnostic> {
+    let refused: Option<core.Diagnostic> = .None
+    if x.machine.sched.forked || x.pending.is_empty() {
+        for r in rt.take_issued(mut x.machine) {
+            let request = Request { effect: x.machine.effect_name(r.effect).to_owned(), op: x.machine.op_name(r.effect, r.op).to_owned(), args: [value_of(x.machine, a) for a in r.args] }
+            if !x.granted.contains(request.effect) {
+                let d = host_diagnostic("Unhandled operation ${request.effect}.${request.op}: the host does not provide ${request.effect}")
+                if !over { rt.refuse_request(mut x.machine, r.id, d.clone()) }
+                if refused.is_none() { refused = .Some(move d) }
+                // With tasks it has had its number, which no token shows.
+                if r.id != rt.UNFORKED { x.issued += 1 }
+                continue
+            }
+            let w = Waiting { index: x.issued, id: r.id, task: r.task.clone(), effect: r.effect, op: r.op, request: move request }
+            x.issued += 1
+            if x.recording { x.fresh.push(x.show(w)) }
+            x.pending.push(move w)
+        }
+    }
+    x.sync_withdrawn()
+    refused
+}
+
+/// Retire the requests the runtime withdrew, in the order it did.
+fn Execution.sync_withdrawn(mut x: Execution) {
+    for id in rt.take_withdrawn(mut x.machine) {
+        for i in 0..x.pending.len() {
+            if x.pending[i].id != id { continue }
+            x.retired.push(x.pending[i].index)
+            x.withdrawn.push(x.show(x.pending[i]))
+            x.drop_pending(x.pending[i].index)
+            break
+        }
+    }
+}
+
+/// The run has ended: keep its secondary causes and give its memory back.
+fn Execution.finish(mut x: Execution) {
+    x.ended = true
+    x.pending.clear()
+    x.causes = [value_of(x.machine, w) for w in x.machine.causes]
+    x.machine.heap = []
+    x.machine.to = []
+    x.machine.strs = []
+    x.machine.bigs = []
+    x.machine.causes = []
+}
+
+/// Every request waiting on the host, in issue order.
+pub fn Execution.outstanding(x: Execution) -> Vec<Outstanding> { [x.show(w) for w in x.pending] }
+
+/// The requests issued since the last call, in issue order, those withdrawn meanwhile included.
+/// Recording starts with the first call: make it before the first step.
+pub fn Execution.take_issued(mut x: Execution) -> Vec<Outstanding> {
+    x.recording = true
+    std.mem.take(mut x.fresh)
+}
+
+/// The requests the runtime withdrew since the last call: their task was cancelled, or another
+/// alternative of their `Wait` won. Their tokens are consumed.
+pub fn Execution.take_withdrawn(mut x: Execution) -> Vec<Outstanding> { std.mem.take(mut x.withdrawn) }
+
+/// The place of `token` in `pending`.
+fn Execution.find(x: Execution, token: Token) -> u64 fails { CallError } {
+    if token.execution != x.id { fail host("This token belongs to another execution") }
+    for i in 0..x.pending.len() { if x.pending[i].index == token.index { return i } }
+    if token.index >= x.issued { fail host("This token was not issued by this execution") }
+    let how: str = if x.cancelled is .Some(c) && c == token.index { "cancelled" } else if x.retired.contains(token.index) { "withdrawn by the runtime" } else { "resumed" }
+    fail host("This suspension token was already $how; a token is one-shot")
+}
+
+/// Convert `answer` to the request at `i` and check it against the operation's declared type.
+fn Execution.check_answer(mut x: Execution, i: u64, answer: HostValue) -> u64 fails { CallError } {
+    let effect = x.pending[i].request.effect.clone()
+    let what = "answer to $effect.${x.pending[i].request.op}"
+    let ty = x.machine.effects[x.pending[i].effect].ops[x.pending[i].op].answer.clone()
+    let v = word_of(mut x.machine, x.types, answer) catch { rt.Refused { message } => fail host(message) }
+    // The declarations are followed for the program's effects; the prelude `Wait` gets the runtime's
+    // own check.
+    let ok = try rt.conforms(x.machine, x.types, ty, v, what, x.types.effects.contains(effect))
+    if ok is .Err(e) { fail host(e.message) }
+    v
+}
+
+fn Execution.drop_pending(mut x: Execution, index: u64) { x.pending.retain { w => w.index != index } }
+
+/// Answer a request, without running. The answer is checked against the operation's declared
+/// type before the token is consumed: a refused answer changes nothing.
+pub fn Execution.complete(mut x: Execution, token: Token, answer: HostValue) fails { CallError } {
+    let i = x.find(token)?
+    let v = x.check_answer(i, answer)?
+    rt.answer_request(mut x.machine, x.pending[i].id, v)
+    x.drop_pending(token.index)
+    x.sync_withdrawn()
+}
+
+/// Answer several requests in one scheduler check (§9.5.2 rule 2); the tokens delivered. Among
+/// answers to alternatives of one `Wait`, the first in the choice's depth-first order wins and the
+/// others are withdrawn. Everything is checked first, so a refused batch changes nothing.
+pub fn Execution.complete_together(mut x: Execution, answers: Vec<(Token, HostValue)>) -> Vec<Token> fails { CallError } {
+    let words: Vec<u64> = []
+    let ids: Vec<u64> = []
+    for a in answers {
+        let i = x.find(a.0)?
+        words.push(x.check_answer(i, a.1)?)
+        ids.push(x.pending[i].id)
+    }
+    for i in 0..ids.len() { for j in 0..i { if ids[i] == ids[j] { fail host("A token appears twice in one delivery") } } }
+    let decisions = [rt.decision_of(x.machine, id) for id in ids]
+    let out: Vec<Token> = []
+    for i in 0..ids.len() {
+        let wins = true
+        if decisions[i] is .Some(d) {
+            for e in decisions { if e is .Some(o) && o.0 == d.0 && o.1 < d.1 { wins = false } }
+        }
+        if !wins { continue }
+        rt.answer_request(mut x.machine, ids[i], words[i])
+        x.drop_pending(answers[i].0.index)
+        out.push(answers[i].0)
+    }
+    x.sync_withdrawn()
+    out
+}
+
+/// Start cancelling at a request (§10); nothing runs yet. `Unwinding`: step until `Cancelled`,
+/// answering the requests releases make. `Deferred`: a release is running, so the request stays
+/// pending on the same token and the run unwinds once it is answered.
+pub fn Execution.begin_cancel(mut x: Execution, token: Token) -> Cancel fails { CallError } {
+    let i = x.find(token)?
+    if !rt.cancel_request(mut x.machine, x.pending[i].id) { return .Deferred }
+    x.drop_pending(token.index)
+    x.cancelled = .Some(token.index)
+    .Unwinding
+}
+
+/// End the run without cleanup, as a lost worker does (§10.4).
+pub fn Execution.abandon(mut x: Execution) {
+    if x.ended { return }
+    x.finish()
+    x.fresh.clear()
+}
+
+/// Whether the run returned, failed, was cancelled and cleaned up, or was abandoned.
+pub fn Execution.is_ended(x: Execution) -> bool { x.ended }
+
+/// The defects and errors that cleanup raised beside the result (§9.1).
+pub fn Execution.secondary_causes(x: Execution) -> Vec<HostValue> { if x.ended { x.causes.clone() } else { [value_of(x.machine, w) for w in x.machine.causes] } }
