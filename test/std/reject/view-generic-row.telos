@@ -1,4 +1,3 @@
-// expect-rejected: requirements
 import std/iterate
 import std/list
 
@@ -10,6 +9,7 @@ fn project<S, A, B, R>(xs: S, f: fn(A) -> B requires R) -> List<B> requires Iter
 }
 
 fn main() requires {} {
+    // expect-error: requirements "Read"
     project(1..3) fn(_) {
         Read<Int>.get
     }

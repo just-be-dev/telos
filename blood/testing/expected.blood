@@ -1,0 +1,171 @@
+/// Errors that a program must give, written as comments above the lines they belong to:
+///
+///     fn double(n: Int) -> Int requires {} {
+///         // expect-error: requirements "requires Clock"
+///         n * Clock.Now
+///     }
+///
+/// The comment names the error's code and, if wanted, a part of its message, from the first `"` to the last one of the line. It
+/// stands for one error on the next line of code; several comments may share a line. An error past the last line of code
+/// belongs to a comment below it. The file passes when each comment has its error and no error is left. Warnings do not count.
+///
+/// Errors are matched by line alone, so a better position within the line changes nothing, and one on another line moves the
+/// comment with `update`.
+namespace testing
+
+/// The name of the one case such a file is.
+pub const EXPECTED: str = "expected errors"
+
+const MARK: str = "// expect-error:"
+
+/// A comment. Lines count from 0; `target` is the line of code it speaks of, or the number of lines below the last.
+struct Expected { line: u64, target: u64, code: str, text: Option<str>, well_formed: bool }
+
+/// An error the checker gave. `target` is `.None` when it has no place in this file.
+struct Found { target: Option<u64>, code: str, message: str, shown: str }
+
+/// Whether `text` holds such a comment.
+pub fn expects_errors(text: str) -> bool {
+    for line in std.text.split_views(text, "\n") { if is_mark(line) { return true } }
+    false
+}
+
+fn is_mark(line: str) -> bool { line.trim().starts_with(MARK) }
+
+/// The first line of code from `line` on: neither blank nor a comment.
+fn code_line(lines: Vec<str>, line: u64) -> u64 {
+    for i in line..lines.len() {
+        let text = lines[i].trim()
+        if !text.is_empty() && !text.starts_with("//") { return i }
+    }
+    lines.len()
+}
+
+fn expected_of(lines: Vec<str>) -> Vec<Expected> {
+    let out: Vec<Expected> = []
+    for i in 0..lines.len() {
+        if !is_mark(lines[i]) { continue }
+        let line = lines[i].trim()
+        let rest = line[MARK.len()..].trim()
+        let end: u64 = 0
+        while end < rest.len() && rest.byte(end) != ' ' && rest.byte(end) != '"' { end += 1 }
+        let tail = rest[end..].trim()
+        let quoted = tail.len() >= 2 && tail.starts_with("\"") && tail.ends_with("\"")
+        out.push(Expected {
+            line: i, target: code_line(lines, i), code: rest[..end].clone(), well_formed: end > 0 && (quoted || tail.is_empty())
+            text: if quoted { .Some(tail[1..tail.len() - 1].clone()) } else { .None }
+        })
+    }
+    out
+}
+
+fn Expected.fits(e: Expected, f: Found) -> bool { e.well_formed && e.code == f.code && (if e.text is .Some(t) { f.message.contains(t) } else { true }) }
+
+/// The errors of the program `path` with the contents `text`, as `telos check` gives them.
+fn errors_of(path: str, text: str, lines: Vec<str>) -> Vec<Found> needs { std.sys.Fs } {
+    let host = telos.load.FileHost { root: telos.load.parent(path), id: telos.load.stem(path), name: path.clone(), text: text.clone() }
+    let graph = provide { modules.Host.Files(move host) } { try modules.load_graph(path) }
+    let out: Vec<Found> = []
+    match move graph {
+        .Err(r) => for d in r.diagnostics { note(mut out, r.sources, lines, d, d.message, r.sources.render(d)) }
+        .Ok(linked) => {
+            let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+            for d in check.verify(program).report.diagnostics {
+                let at: Option<u32> = if d.span is .Some(s) { .Some(s.start) } else { .None }
+                note(mut out, linked.sources, lines, d, linked.source_names(d.message, at), linked.render(d))
+            }
+        }
+    }
+    out
+}
+
+fn note(mut out: Vec<Found>, sources: core.SourceMap, lines: Vec<str>, d: core.Diagnostic, message: str, shown: str) {
+    if d.severity == core.Severity.Warning { return }
+    let target: Option<u64> = .None
+    // The first source is the program's own file.
+    if d.span is .Some(span) && sources.locate(span.start) is .Some(at) && at.file == 0 { target = .Some(code_line(lines, sources.files[0].source.position(at.offset).line.to_u64() - 1)) }
+    out.push(Found { target, code: d.code.clone(), message: message.clone(), shown: shown.clone() })
+}
+
+/// Which error each comment stands for. A comment with a text chooses first, so that one without leaves it the error it needs.
+fn pair(expected: Vec<Expected>, found: Vec<Found>) -> Vec<Option<u64>> {
+    let out: Vec<Option<u64>> = [Option.None for _ in expected]
+    let taken = [false for _ in found]
+    for with_text in [true, false] {
+        for i in 0..expected.len() {
+            if expected[i].text.is_some() != with_text { continue }
+            for j in 0..found.len() {
+                if !taken[j] && found[j].target is .Some(line) && line == expected[i].target && expected[i].fits(found[j]) {
+                    out[i] = .Some(j)
+                    taken[j] = true
+                    break
+                }
+            }
+        }
+    }
+    out
+}
+
+fn lines_of(text: str) -> Vec<str> { [line.to_owned() for line in std.text.split_views(text, "\n")] }
+
+/// Compare the comments of `text` with the errors of the program.
+pub fn check_expected(path: str, text: str) -> Outcome needs { std.sys.Fs } {
+    let lines = lines_of(text)
+    let expected = expected_of(lines)
+    let found = errors_of(path, text, lines)
+    let pairs = pair(expected, found)
+    let failures: Vec<Failure> = []
+    for i in 0..expected.len() {
+        let e = expected[i]
+        if pairs[i].is_some() { continue }
+        let where: str = if e.target < lines.len() { "line ${e.target + 1}" } else { "the end of the file" }
+        let quoted: str = if e.text is .Some(t) { " \"$t\"" } else { "" }
+        failures.push(Failure { what: "line ${e.line + 1}", message: if e.well_formed { "no error[${e.code}]$quoted at $where" } else { "write $MARK CODE, or $MARK CODE \"part of the message\"" } })
+    }
+    for j in 0..found.len() { if !pairs.contains(.Some(j)) { failures.push(Failure { what: "unexpected", message: found[j].shown.clone() }) } }
+    Outcome { suite: "", name: EXPECTED.clone(), status: if failures.is_empty() { .Passed } else { .Failed }, checks: expected.len(), failures }
+}
+
+/// `text` with the comments its errors call for. A comment that has its error stays as it is. One whose error is on another line now
+/// moves there; otherwise the new comment quotes the whole message. Errors without a place in this file are left to
+/// `check_expected`.
+pub fn update_expected(path: str, text: str) -> str needs { std.sys.Fs } {
+    let lines = lines_of(text)
+    let expected = expected_of(lines)
+    let found = errors_of(path, text, lines)
+    let pairs = pair(expected, found)
+    let moved = [p.is_some() for p in pairs]
+    // The comments to add above each line, and below the last one.
+    let added: Vec<Vec<str>> = [[] for _ in 0..lines.len() + 1]
+    for j in 0..found.len() {
+        let .Some(target) = found[j].target else { continue }
+        if pairs.contains(.Some(j)) { continue }
+        let tail: str = "${found[j].code} \"${first_line(found[j].message)}\""
+        for i in 0..expected.len() {
+            if moved[i] || !expected[i].fits(found[j]) { continue }
+            tail = lines[expected[i].line].trim()[MARK.len()..].trim()
+            moved[i] = true
+            break
+        }
+        let like: view str = if target < lines.len() { lines[target] } else { "" }
+        let indent = like.len() - std.text.trim_start_view(like).len()
+        // Above a closing bracket a comment is still inside, where `telos fmt` puts it.
+        let rest: view str = like[indent..]
+        let deeper: str = if rest.starts_with("}") || rest.starts_with(")") || rest.starts_with("]") { "    " } else { "" }
+        added[target].push("${like[..indent]}$deeper$MARK $tail${if text.contains("\r\n") { "\r" } else { "" }}")
+    }
+    // The empty piece after the last line break is no line: what goes below the last line goes before that piece.
+    let end = if lines[lines.len() - 1].is_empty() { lines.len() - 1 } else { lines.len() }
+    let out: Vec<str> = []
+    for i in 0..lines.len() {
+        if i == end { for a in added[lines.len()] { out.push(a.clone()) } }
+        for a in added[i] { out.push(a.clone()) }
+        let dropped = false
+        for k in 0..expected.len() { if expected[k].line == i && pairs[k].is_none() { dropped = true } }
+        if !dropped { out.push(lines[i].clone()) }
+    }
+    if end == lines.len() { for a in added[end] { out.push(a.clone()) } }
+    std.text.join(out, "\n")
+}
+
+fn first_line(message: str) -> str { std.text.split_views(message, "\n")[0].to_owned() }

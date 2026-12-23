@@ -6,8 +6,8 @@
 namespace testing
 
 pub struct Failure {
-    /// Which assertion of its case, from 1, passed ones counted; 0 for a defect.
-    pub check: u64
+    /// What failed: `check 2` (passed ones counted), `defect`, or the line of a comment.
+    pub what: str
     pub message: str
 }
 
@@ -21,6 +21,9 @@ pub struct Outcome {
     pub checks: u64
     pub failures: Vec<Failure>
 }
+
+/// `SUITE > CASE`, or a case of no suite by its name.
+pub fn Outcome.title(o: Outcome) -> str { if o.suite.is_empty() { o.name.clone() } else { "${o.suite} > ${o.name}" } }
 
 /// Why a file's tests did not run: whole lines for the user.
 pub struct NotRun { pub text: str }
@@ -119,7 +122,7 @@ fn run_case(c: telos.front.Checked, program: embed.Program, i: u64, suite: str, 
         let x = program.start("run_case", [embed.HostValue.int(i.to_i64())], program.signature("run_case")?.requirements, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })?
         while x.step(std.u64.MAX)? is .Suspended(o) { if !answer(mut x, o, mut out)? { break } }
     }
-    if ended is .Err(e) { out.failures.push(Failure { check: 0, message: defect(c, e) }) }
+    if ended is .Err(e) { out.failures.push(Failure { what: "defect", message: defect(c, e) }) }
     if !out.failures.is_empty() { out.status = .Failed }
     out
 }
@@ -128,7 +131,7 @@ fn run_case(c: telos.front.Checked, program: embed.Program, i: u64, suite: str, 
 /// False when nothing more of the case can run: a release itself stopped.
 fn answer(mut x: embed.Execution, o: embed.Outstanding, mut out: Outcome) -> bool fails { embed.CallError } {
     out.checks += 1
-    if o.request.op != "Pass" { out.failures.push(Failure { check: out.checks, message: text_of(o.request.args[0]) }) }
+    if o.request.op != "Pass" { out.failures.push(Failure { what: "check ${out.checks}", message: text_of(o.request.args[0]) }) }
     if o.request.op == "Stop" { return x.begin_cancel(o.token)? == embed.Cancel.Unwinding }
     x.complete(o.token, .Unit)?
     true

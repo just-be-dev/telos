@@ -14,7 +14,8 @@
 //   // expect-defect: CODE      the run ends in a defect whose diagnostic is [CODE]
 //
 // is one case. A file under test/std/reject must be rejected by the checker with every
-// code its `// expect-rejected: CODE` lines name. Every other file, the std/ modules
+// code its `// expect-error: CODE "MESSAGE"` comments name. Their lines and messages are
+// checked by `telos test` in the Blood port, not here. Every other file, the std/ modules
 // themselves included, must check as `verified` (not `incomplete`). The Wasm host must
 // load the same files, reject the same ones with the same codes, and produce the same
 // values and defects.
@@ -145,9 +146,9 @@ const testFile = (file: string, reject: boolean) =>
     const text = readFileSync(file, "utf8");
     const check = telos(["check", file]);
     if (reject) {
-      const codes = [...text.matchAll(/^\/\/ expect-rejected: (\S+)\s*$/gm)].map((m) => m[1] ?? "");
+      const codes = [...text.matchAll(/^\s*\/\/ expect-error: (\S+)/gm)].map((m) => m[1] ?? "");
       ran++;
-      if (codes.length === 0) failures.push(`${name}: no // expect-rejected: CODE line`);
+      if (codes.length === 0) failures.push(`${name}: no // expect-error: CODE comment`);
       if (check.status !== 1)
         failures.push(`${name}: expected rejection, got exit ${check.status}\n${check.out}`);
       const js = throughWasm(file, []).load;
