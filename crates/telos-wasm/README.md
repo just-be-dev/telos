@@ -15,39 +15,34 @@ cancel).
 
 ## Building
 
+`mise run build:wasm` builds the module that ships, which is the port in `blood/wasm/`.
+Its release manifest, `telos.wasm.json`, gives its size, hash and source digest.
+To build this crate instead:
+
 ```sh
-mise run build:wasm
+RUSTFLAGS="-C link-arg=--compress-relocations" \
+  cargo build -p telos-wasm --profile wasm-release --locked --target wasm32-unknown-unknown
 ```
 
-Writes `target/wasm/telos.wasm` and prints its size and SHA-256. It uses the pinned
-toolchain with the `wasm32-unknown-unknown` target (mise installs both), `--locked`,
-and the `wasm-release` profile from the workspace `Cargo.toml` (`opt-level = "s"`,
-fat LTO, one codegen unit, debug info stripped;
-a panic traps, as `wasm32-unknown-unknown` does not unwind). No `wasm-opt` or other
-post-processing.
+That writes `target/wasm32-unknown-unknown/wasm-release/telos_wasm.wasm`. The
+`wasm-release` profile in the workspace `Cargo.toml` has `opt-level = "s"`, fat LTO, one
+codegen unit and no function names. A panic traps, as `wasm32-unknown-unknown` does not
+unwind. The linker flag packs the addresses in the code, and no `wasm-opt` is needed.
 
-**Reproducible.** The script remaps the checkout, `$CARGO_HOME` and the toolchain's
-standard-library sources (present when rustup's `rust-src` is installed) out of panic
-messages, so the bytes do not depend on where the checkout or the toolchain lives.
-With rustc 1.90.0 on macOS arm64, the developer's checkout (with `rust-src`) and a
-fresh clone whose toolchain mise installed into an empty `$HOME` produced
-byte-identical modules for source digest `a87d18fc97ce…` (2,261,007 bytes, SHA-256
-`5fccce95f10162b81d0bd3ca2fd5d301f0481898340d5bab161a7b7c33ef4115`).
+**Names.** Without them a trap's stack shows `wasm-function[123]`. To see names, set
+`CARGO_PROFILE_WASM_RELEASE_STRIP=debuginfo`, build again and repeat the run.
 
-**Runtime-only build.** `mise run build:wasm:runtime` (`scripts/build-wasm.sh
-runtime`) builds the crate without its default `compiler` feature as
-`target/wasm/telos-runtime.wasm`. It has `load_artifact` and the runtime operations
-below but no `load`, `check`, `outline`, `std`, `contract` or `graph_*` exports, and
-links no parser or checker (`scripts/check-rust.sh` checks its dependency closure).
-See [docs/artifacts.md](../../docs/artifacts.md) for sizes, cost and stack use.
+**Runtime-only build.** Add `--no-default-features` to leave out the `compiler` feature. That
+module has `load_artifact` and the runtime operations below but no `load`, `check`,
+`outline`, `std`, `contract` or `graph_*` exports, and links no parser or checker
+(`scripts/check-rust.sh` checks its dependency closure).
 
-The release manifest `telos.wasm.json` gives the size, hash and source
-digest for the released module. Reproducibility across macOS and Linux hosts
-has not been verified.
+| Module | Raw | gzip -9 | brotli -11 |
+| --- | --- | --- | --- |
+| Full | 2924.1 KiB | 963.2 KiB | 678.8 KiB |
+| Runtime-only | 1116.2 KiB | 391.0 KiB | 301.9 KiB |
 
-`vitest` builds the module before the suites run (`test/support/build-wasm.ts`; a
-no-op when it is current). Set `TELOS_WASM=/path/to/telos.wasm` to test a prebuilt
-module instead.
+Set `TELOS_WASM` to the full module's path to run the JavaScript suites on it.
 
 ## Calling convention
 
@@ -213,5 +208,4 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`, 
 - **A trap loses the instance** with every program and execution in it.
 - **Memory is freed by `dispose()`** (or `using`). The adapter also registers
   programs and executions with a `FinalizationRegistry`, which is best-effort.
-- **Size**: about 1 MB uncompressed, no `wasm-opt`.
 - Handles are `u32`; an instance that loads more than 2^32 programs overflows.

@@ -22,11 +22,12 @@ dbg_macro = "warn"
 todo = "warn"
 unwrap_used = "warn"
 
-# The Wasm module for JS hosts (scripts/build-wasm.sh): small and deterministic.
+# The Rust Wasm module (crates/telos-wasm/README.md): small and deterministic.
 # A profile of its own, so native release builds keep their defaults.
 [profile.wasm-release]
 inherits = "release"
 opt-level = "s"
 lto = true
 codegen-units = 1
-strip = "debuginfo"
+# No function names either: they were a fifth of the module. A trap's stack then shows numbers.
+strip = "symbols"
