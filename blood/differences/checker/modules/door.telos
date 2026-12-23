@@ -1,0 +1,16 @@
+// Imported by `tags-of-two-modules`.
+pub type Door =
+    | Open
+    | Closed(Int)
+
+pub fn make(n: Int) {
+    n > 0 ? { Closed(n) } ?? { Open }
+}
+
+// Only the patterns say that `door` is a `Door`.
+pub fn show(door) {
+    match door {
+        Open => "open"
+        Closed(n) => "closed {n}"
+    }
+}

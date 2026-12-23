@@ -1,0 +1,29 @@
+import std/cli
+import std/codec
+import std/test.{expect_equal, run, suite, test}
+
+// `std/test` has a `Passed` too, and `std/cli` and `std/json`, which `std/codec` uses, both have `Text` and `Integer`.
+type Grade =
+    | Passed(Int)
+    | Failed
+    | Text
+
+fn points(g: Grade) -> Int {
+    match g {
+        Passed(n) => n
+        Failed => 0
+        Text => 1
+    }
+}
+
+fn main() {
+    let done = run([suite("grades", [test("points") {
+        expect_equal(points(Passed(4)), 4)
+        expect_equal(points(Failed), 0)
+    }])])
+    let back: Int = match codec.decode(codec.encode(12)) {
+        Ok(n) => n
+        Err(_) => 0
+    }
+    (done, back, points(Text))
+}

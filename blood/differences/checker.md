@@ -76,6 +76,18 @@ subject supplies a pattern's family", "Existing bare names retain their meaning"
 - Blood: patterns find the case by the matched type, in the checker, its coverage and the runtime. A missing case of such a name is shown as
   `Union.Case`.
 
+### Cases of two modules
+
+`tags-shared-with-std`, `tags-of-two-modules`. Spec §11.5: a declaration without `pub`, or not imported, is not visible; "Two distinct declarations
+with identical spelling and layout remain distinct".
+
+- Rust: linking gives a declaration of a module a name of its own but leaves the constructors of unions as they are, so one module's `Passed` makes
+  the bare `Passed` of every other module ambiguous. A program with a case `Passed` cannot import `std/test`, and `std/cli` and `std/codec` exclude
+  each other (`Text`, `Integer`).
+- Blood: the linker writes a bare constructor as `Type.Case` when a type its module cannot mean has a case of that name (`modules/rename.blood`).
+  In a pattern whose matched type is unknown, the case of the module's own union is meant.
+- Two unions of one module, or imported into one, still need `Type.Case` for a shared name.
+
 ## Requirements
 
 ### The transform of `Wait.Map`
