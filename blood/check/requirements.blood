@@ -1,0 +1,275 @@
+/// Requirement rows (port of telos-check/src/requirements.rs): monotone sets of effect
+/// names connected by inclusion edges that may exclude names.
+namespace check
+
+/// Internal prefix for a captured mutable binding, not an effect name.
+pub const CELL: str = "#cell:"
+/// The prefix of a token for an effect that forked children perform.
+pub const FORKED: str = "Forked#"
+
+/// The effect a row name stands for; local cell tokens are not effects.
+pub fn effect_of(name: str) -> str {
+    if name.starts_with(FORKED) { name[FORKED.len()..name.len()].clone() } else { name.clone() }
+}
+
+fn forked(name: str) -> Option<str> {
+    if name.starts_with(CELL) { return .None }
+    if name.starts_with(FORKED) { .Some(name.clone()) } else { .Some("$FORKED$name") }
+}
+
+/// Where a bounded row was declared.
+@derive(Eq)
+pub struct Origin {
+    pub span: core.Span
+    pub owner: str
+}
+
+/// A name that reached a bounded row outside its bound.
+@derive(Eq)
+pub struct Violation {
+    pub origin: Origin
+    pub effect: str
+    pub name: str
+}
+
+struct Edge {
+    to: u64
+    except: Vec<str>
+    fork: bool
+}
+
+/// One instance of a generic effect: `Display<Int>`.
+@derive(Eq)
+pub struct Inst {
+    pub name: str
+    pub args: Vec<Ty>
+}
+
+@derive(Eq)
+pub struct ParamInsts {
+    pub index: u64
+    pub insts: Vec<Inst>
+}
+
+@derive(Eq)
+pub struct Fold {
+    pub key: str
+    pub index: u64
+    pub family: Ty
+    pub packed: bool
+    pub reqs: Vec<Inst>
+    pub dispatch: bool
+}
+
+@derive(Eq)
+pub struct Contract {
+    pub instances: Vec<Inst>
+    pub parameters: Vec<ParamInsts>
+    pub folds: Vec<Fold>
+}
+
+struct Bound {
+    names: Vec<str>
+    origin: Origin
+}
+
+struct ReqSlot {
+    contract: Option<Contract>
+    layout_parent: u64
+    layout: Option<Vec<Inst>>
+    names: Vec<str>
+    bound: Option<Bound>
+    out: Vec<Edge>
+    level: u32
+}
+
+/// All requirement rows of a check; a row is an index.
+pub struct Reqs {
+    slots: Vec<ReqSlot>
+    violations: Vec<Violation>
+}
+
+struct AddWork {
+    row: u64
+    name: str
+}
+
+pub fn Reqs.new() -> Reqs { Reqs { slots: [], violations: [] } }
+
+fn Reqs.root(r: Reqs, q: u64) -> u64 {
+    let at = q
+    while r.slots[at].layout_parent != at { at = r.slots[at].layout_parent }
+    at
+}
+
+pub fn Reqs.layout(r: Reqs, q: u64) -> Option<Vec<Inst>> { r.slots[r.root(q)].layout.clone() }
+
+pub fn Reqs.has_layout(r: Reqs, q: u64) -> bool { r.slots[r.root(q)].layout.is_some() }
+
+pub fn Reqs.set_layout(mut r: Reqs, q: u64, move layout: Vec<Inst>) {
+    let root = r.root(q)
+    r.slots[root].layout = .Some(move layout)
+}
+
+/// Specialize a bounded callable in a union declaration without sharing its row.
+pub fn Reqs.specialize(mut r: Reqs, q: u64, level: u32, move layout: Vec<Inst>) -> u64 {
+    let bound = r.slots[q].bound.clone()
+    if bound is .Some(b) {
+        let fresh = r.bounded(b.names, b.origin, level)
+        r.set_layout(fresh, move layout)
+        fresh
+    } else { q }
+}
+
+pub fn Reqs.join_layouts(mut r: Reqs, a: u64, b: u64) {
+    let x = r.root(a)
+    let y = r.root(b)
+    if x == y { return }
+    let root = std.num.min(x, y)
+    let child = std.num.max(x, y)
+    r.slots[child].layout_parent = root
+    let other = std.mem.replace(mut r.slots[child].layout, .None)
+    let empty = if r.slots[root].layout is .Some(l) { l.is_empty() } else { true }
+    if empty && other.is_some() { r.slots[root].layout = move other }
+}
+
+pub fn Reqs.contract(r: Reqs, q: u64) -> Option<Contract> { r.slots[q].contract.clone() }
+
+pub fn Reqs.set_contract(mut r: Reqs, q: u64, move c: Contract) { r.slots[q].contract = .Some(move c) }
+
+pub fn Reqs.bounded_row(r: Reqs, q: u64) -> bool { r.slots[q].bound.is_some() }
+
+/// A fresh inferred row.
+pub fn Reqs.fresh(mut r: Reqs, level: u32) -> u64 {
+    let n = r.slots.len()
+    r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: [], bound: .None, out: [], level })
+    n
+}
+
+/// A row bounded by a written `requires` clause, which it also advertises.
+pub fn Reqs.bounded(mut r: Reqs, names: Vec<str>, origin: Origin, level: u32) -> u64 {
+    let n = r.fresh(level)
+    r.slots[n].names = names.clone()
+    r.slots[n].bound = .Some(Bound { names: names.clone(), origin: origin.clone() })
+    n
+}
+
+pub fn Reqs.release(mut r: Reqs, q: u64) { r.slots[q].bound = .None }
+
+/// The names of a row, cell tokens included.
+pub fn Reqs.raw(r: Reqs, q: u64) -> Vec<str> { r.slots[q].names.clone() }
+
+/// The real effects of a row, sorted; lexical cell tokens are omitted.
+pub fn Reqs.effects(r: Reqs, q: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in r.slots[q].names { if !n.starts_with(CELL) { let _ = names_add(mut out, effect_of(n)) } }
+    out
+}
+
+pub fn Reqs.violation_count(r: Reqs) -> u64 { r.violations.len() }
+
+/// Report the violations recorded after the first `start` against `origin` when the
+/// bound they exceeded is a callable type's.
+pub fn Reqs.relocate_since(mut r: Reqs, start: u64, origin: Origin) {
+    for i in start..r.violations.len() {
+        if r.violations[i].origin.owner == "callable type" { r.violations[i].origin = origin.clone() }
+    }
+    let kept: Vec<Violation> = []
+    for v in r.violations { if !kept.contains(v) { kept.push(v.clone()) } }
+    r.violations = move kept
+}
+
+pub fn Reqs.take_violations(mut r: Reqs) -> Vec<Violation> { std.mem.replace(mut r.violations, []) }
+
+/// Add names to a row and everything it flows into.
+pub fn Reqs.add(mut r: Reqs, q: u64, names: Vec<str>) {
+    let work: Vec<AddWork> = []
+    for n in names { work.push(AddWork { row: q, name: n.clone() }) }
+    while (try work.pop()).ok() is .Some(w) {
+        if names_has(r.slots[w.row].names, w.name) { continue }
+        let effect = effect_of(w.name)
+        let violated: Option<Violation> = .None
+        if r.slots[w.row].bound is .Some(b) && !names_has(b.names, effect) {
+            violated = .Some(Violation { origin: b.origin.clone(), effect: effect.clone(), name: w.name.clone() })
+        }
+        if violated is .Some(v) {
+            if !r.violations.contains(v) { r.violations.push(v.clone()) }
+            continue
+        }
+        let _ = names_add(mut r.slots[w.row].names, w.name)
+        for e in r.slots[w.row].out {
+            if names_has(e.except, w.name) { continue }
+            if !e.fork { work.push(AddWork { row: e.to, name: w.name.clone() }) }
+            else if forked(w.name) is .Some(n) { work.push(AddWork { row: e.to, name: n.clone() }) }
+        }
+    }
+}
+
+/// `source ⊆ to`, except the names in `except`.
+pub fn Reqs.edge(mut r: Reqs, source: u64, to: u64, except: Vec<str>) {
+    if source == to { return }
+    let names = names_minus(r.slots[source].names, except)
+    r.slots[source].out.push(Edge { to, except: except.clone(), fork: false })
+    r.add(to, names)
+}
+
+/// `source` is a forked child's row and `to` the fork site's.
+pub fn Reqs.fork_edge(mut r: Reqs, source: u64, to: u64) {
+    let names: Vec<str> = []
+    for n in r.slots[source].names { if forked(n) is .Some(f) { names.push(f.clone()) } }
+    r.slots[source].out.push(Edge { to, except: [], fork: true })
+    r.add(to, names)
+}
+
+pub fn Reqs.flow(mut r: Reqs, source: u64, to: u64) { r.edge(source, to, []) }
+
+/// Two rows hold the same names from now on.
+pub fn Reqs.equate(mut r: Reqs, a: u64, b: u64) {
+    r.flow(a, b)
+    r.flow(b, a)
+}
+
+/// Whether names added to `source` can reach `to` (ignoring exclusions and bounds).
+pub fn Reqs.reaches(r: Reqs, source: u64, to: u64) -> bool {
+    let seen: Set<u64> = Set.new()
+    let work: Vec<u64> = [source]
+    while (try work.pop()).ok() is .Some(q) {
+        if q == to { return true }
+        if seen.insert(q) { for e in r.slots[q].out { work.push(e.to) } }
+    }
+    false
+}
+
+/// Whether a handler or a fork stands between two rows for `effect`.
+pub fn Reqs.intercepted(r: Reqs, source: u64, to: u64, effect: str) -> bool {
+    let seen: Set<u64> = Set.new()
+    let work: Vec<u64> = [source]
+    while (try work.pop()).ok() is .Some(q) {
+        if !seen.insert(q) || q == to { continue }
+        for e in r.slots[q].out {
+            if (e.fork || names_has(e.except, effect)) && r.reaches(e.to, to) { return true }
+            work.push(e.to)
+        }
+    }
+    false
+}
+
+/// Copy the rows deeper than `level` reachable from `q`, with the edges between them.
+/// Bounded rows are shared.
+pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64, u64>) -> u64 {
+    if map.lookup(q) is .Some(c) { return c }
+    let shared = r.slots[q].bound.is_some() && r.slots[q].contract.is_none() && !r.has_layout(q)
+    if shared || r.slots[q].level <= level { return q }
+    let names = r.slots[q].names.clone()
+    let bound = r.slots[q].bound.clone()
+    let edges = r.slots[q].out.clone()
+    let c = r.fresh(at)
+    r.slots[c].names = move names
+    r.slots[c].bound = move bound
+    map.insert(q, c)
+    for e in edges {
+        let to = r.copy_row(e.to, level, at, mut map)
+        r.slots[c].out.push(Edge { to, except: e.except.clone(), fork: e.fork })
+    }
+    c
+}

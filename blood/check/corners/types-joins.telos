@@ -1,0 +1,23 @@
+error A
+error B
+fn r(n) { n == 1 ? { A }
+    n }
+fn a(b: Bool, x: Result<Int, A>, y: Result<String, A>) { let z = b ? { x } ?? { y }
+    z }
+fn b(b: Bool, x: Result<Int, A>, y: Result<Int, A>) { let z = b ? { x } ?? { y }
+    z! }
+fn c(b: Bool, x: Result<Int, A>, y: Result<Int, B>) { let z = b ? { x } ?? { y }
+    z! }
+fn d(b: Bool, x: Result<Int, A>) { let z = b ? { x } ?? { r(1) }
+    let w = b ? { r(1) } ?? { x }
+    (z, w) }
+fn e(b: Bool, x) { let z = b ? { x } ?? { r(1) }
+    let w = b ? { x } ?? { x }
+    (z, w) }
+fn f(b: Bool, x: { a: Int }, y: { b: Int }) { let z = b ? { x } ?? { y }
+    z }
+fn g(b: Bool, x) { let z = b ? { x.a } ?? { x.b }
+    let w = b ? { x } ?? { { a: 1, b: 2 } }
+    (z, w) }
+fn h(b: Bool) { let z = b ? { fn(x) { x } } ?? { fn(x) { 1 } }
+    z }

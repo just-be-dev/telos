@@ -1,0 +1,476 @@
+/// Functions over the members of a family their caller names (port of
+/// telos-check/src/checker/conditional.rs). A fold belongs to the callable's requirement row. Its
+/// family variable is shared with the signature, while payload and answer binders stay rigid.
+/// Lowering closes one family at a time and uses the ordinary match, coverage and evidence
+/// machinery for each concrete arm.
+namespace check
+
+/// Rewrite the program to the specializations its calls need; whether it must be checked again.
+/// Only syntax and source locations persist across passes: type variables and evidence plans
+/// belong to a single checker invocation.
+fn MemberExpansion.specialize_rows(x: MemberExpansion, mut out: Lifted) -> bool {
+    if x.rows.calls.is_empty() && x.rows.inferred.is_empty() { return false }
+    // Calls inside a concrete label arm have distinct generated spans. Materialize these arms
+    // before rewriting their callee expressions.
+    let inside = false
+    for d in x.rows.calls.values_view() { for s in d.sites { if x.generated(s) && !out.members.generated(s) { inside = true } } }
+    if inside { x.materialize(mut out.program, mut out.members) }
+    let renames: Map<core.Span, str> = Map.new()
+    for key in names_of(x.rows.calls.keys()) {
+        let .Some(t) = x.rows.calls.lookup(key) else { continue }
+        let template = find_fn(out.program.decls, t.name)
+        let .Some(d) = template else { continue }
+        let span = d.name.span
+        let arity = family_arity(out.program.decls, t.family)
+        let .Some(n) = arity else {
+            out.errors.push(LiftError { code: PATTERN, message: "Unknown member family", at: span })
+            return true
+        }
+        for s in t.sites { renames.insert(s, key.clone()) }
+        let present = false
+        let made: u64 = 0
+        for other in out.program.decls {
+            let id = other.name()
+            if id.name == key { present = true }
+            if id.name.starts_with("#members:") { made += 1 }
+        }
+        if present { continue }
+        if made >= 4096 {
+            out.errors.push(LiftError { code: PATTERN, message: "Too many member specializations", at: span })
+            return true
+        }
+        out.program.decls.push(.Fn(specialize_fn(mut out.members, d, key, t, n)))
+    }
+    for d in x.rows.deferred.items_view() { let _ = out.members.rows.deferred.insert(d.clone()) }
+    // Only the first expression of a span is the callee.
+    syntax.visit_expressions(mut out.program) { e =>
+        if e.kind is .Var(_) { if renames.remove(e.span) is .Some(key) { e.kind = .Var(key.clone()) } }
+    }
+    // A body can call another template. Wait for all its calls to specialize before freezing a
+    // prerequisite list for that body.
+    if !x.rows.calls.is_empty() { return true }
+    for name in names_of(x.rows.inferred.keys()) {
+        let reqs = x.rows.inferred.lookup(name) ?? []
+        for i in 0..out.program.decls.len() {
+            let id = out.program.decls[i].name()
+            if id.name != name { continue }
+            let next: Option<ast.ImplDecl> = .None
+            if out.program.decls[i] is .Impl(d) {
+                let copy = d.clone()
+                copy.reqs = .Some(written_needs(reqs, d.name.span))
+                next = .Some(move copy)
+            }
+            if move next is .Some(d) { out.program.decls[i] = .Impl(move d) }
+            break
+        }
+    }
+    true
+}
+
+fn written_needs(list: Vec<Need>, span: core.Span) -> ast.Requires {
+    let effects: Vec<ast.Ident> = []
+    let args: Vec<Vec<ast.Type>> = []
+    let bindings: Vec<Option<ast.Ident>> = []
+    for n in list {
+        effects.push(syntax.ident(n.effect, span))
+        args.push(n.args.clone())
+        bindings.push(.None)
+    }
+    ast.Requires { effects: .Some(effects), args, bindings, spreads: [], span }
+}
+
+fn find_fn(decls: Vec<ast.Decl>, name: str) -> Option<ast.FnDecl> {
+    for d in decls {
+        let id = d.name()
+        if id.name == name { return if d is .Fn(f) { .Some(f.clone()) } else { .None } }
+    }
+    .None
+}
+
+/// The number of type parameters of the effect or type `name`.
+fn family_arity(decls: Vec<ast.Decl>, name: str) -> Option<u64> {
+    for d in decls {
+        let id = d.name()
+        if id.name != name { continue }
+        return match d {
+            .Effect(e) => .Some(e.type_params.len())
+            .Type(t) => .Some(t.params.len())
+            _ => .None
+        }
+    }
+    .None
+}
+
+/// The template `written` with its family parameter `t.key` replaced by `t.family`, whose own
+/// `arity` parameters become parameters of the copy.
+fn specialize_fn(mut sites: MemberExpansion, written: ast.FnDecl, key: str, t: Demand, arity: u64) -> ast.FnDecl {
+    let d = written.clone()
+    let span = d.name.span
+    d.name.name = key.clone()
+    d.type_params = []
+    for p in written.type_params { if p.name != t.key { d.type_params.push(p.clone()) } }
+    let args: Vec<ast.Type> = []
+    for i in 0..arity {
+        let p = syntax.ident("#key${t.key}_$i", span)
+        args.push(named_type(p, []))
+        d.type_params.push(p)
+    }
+    let id = syntax.ident(t.family, span)
+    let map: Map<str, ast.Type> = Map.new()
+    map.insert(t.key.clone(), named_type(id, args))
+    retype_params(mut d.params, map)
+    if d.ret is .Some(r) { d.ret = .Some(substitute_type(r, map)) }
+    substitute_required(mut d.reqs, map)
+    if d.reqs is .Some(r) { if r.effects is .Some(names) {
+        let next = r.clone()
+        let effects = names.clone()
+        for i in 0..std.num.min(names.len(), next.args.len()) {
+            if names[i].name == t.key {
+                effects[i] = id.clone()
+                next.args[i] = args.clone()
+            }
+        }
+        next.effects = .Some(effects)
+        d.reqs = .Some(next)
+    } }
+    retype_lets(mut d.body.stmts, map)
+    walk_stmts(mut d.body.stmts) { e =>
+        sites.fresh_sites(mut e)
+        retype_expr(mut e, map)
+    }
+    d
+}
+
+fn retype_params(mut params: Vec<ast.Param>, map: Map<str, ast.Type>) { for p in mut params { if p.ty is .Some(t) { p.ty = .Some(substitute_type(t, map)) } } }
+
+/// Substitute in the annotations `e` itself holds.
+fn retype_expr(mut e: ast.Expr, map: Map<str, ast.Type>) {
+    retype_block(mut e, map)
+    if !(e.kind is .TypePath(_, _) | .Lambda(_)) { return }
+    e.kind = match move std.mem.replace(mut e.kind, .Unit) {
+        .TypePath(t, owner) => .TypePath(Box.new(substitute_type(t.view(), map)), move owner)
+        .Lambda(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            retype_lets(mut l.body.stmts, map)
+            retype_params(mut l.params, map)
+            if l.ret is .Some(r) { l.ret = .Some(substitute_type(r, map)) }
+            substitute_required(mut l.reqs, map)
+            held.set(move l)
+            .Lambda(move held)
+        }
+        _ => .Unit
+    }
+}
+
+/// Drop the functions over members, whose specializations replace them.
+fn MemberExpansion.remove_templates(x: MemberExpansion, mut program: ast.Program) {
+    let kept: Vec<ast.Decl> = []
+    for d in move std.mem.replace(mut program.decls, []) {
+        let id = d.name()
+        if !x.rows.has(id.name) { kept.push(move d) }
+    }
+    program.decls = move kept
+}
+
+// --- folds while checking -----------------------------------------------------------
+
+fn Checker.begin_rows(mut c: Checker, name: str, params: Vec<Ty>, row: u64) { c.members.rows.current = .Some(CurrentRow { name: name.clone(), params: params.clone(), row }) }
+
+fn Checker.end_rows(mut c: Checker, sig: Ty, span: core.Span) {
+    // Lambdas, partial applications and local aliases can learn their family from a later argument
+    // or use of the same monomorphic value.
+    for p in std.mem.replace(mut c.members.rows.pending, []) { c.solve_member_call(p.name, p.site, p.at, p.row) }
+    c.members.rows.current = .None
+    if c.has_member([sig.clone()]) { c.error(PATTERN, "A hidden member type cannot escape a label match", span) }
+}
+
+fn Checker.has_member(c: Checker, args: Vec<Ty>) -> bool { !c.hidden_keys(args).is_empty() }
+
+/// The families whose hidden member types `args` mention.
+fn Checker.hidden_keys(c: Checker, args: Vec<Ty>) -> Vec<str> {
+    let out: Vec<str> = []
+    if c.members.rows.hidden.is_empty() { return out }
+    let vars: Set<u64> = Set.new()
+    for t in args { c.store.free_vars(t, mut vars) }
+    for v in vars.items_view() { if c.members.rows.hidden.lookup(v) is .Some(k) { let _ = names_add(mut out, k) } }
+    out
+}
+
+/// The rigid variable a matched type is, or packs.
+fn Checker.open_family(c: Checker, ty: Ty) -> Option<u64> {
+    let t = c.store.prune(ty)
+    if t is .Packed(f) { c.store.rigid_of(f.view()) } else { c.store.rigid_of(t) }
+}
+
+fn Checker.is_packed(c: Checker, ty: Ty) -> bool { c.store.prune(ty) is .Packed(_) }
+
+/// Add the family `v`, a type parameter of the current function, to the folds of its row; returns
+/// the parameter's name.
+fn Checker.register_row(mut c: Checker, v: u64, packed: bool, span: core.Span) -> Option<str> {
+    let .Some(current) = c.members.rows.current.clone() else { return .None }
+    let key: Option<str> = .None
+    for t in c.type_params { if t.ty is .Var(w) { if w == v && key.is_none() { key = .Some(t.name.clone()) } } }
+    let .Some(k) = key else { return .None }
+    let index: Option<u64> = .None
+    for i in 0..current.params.len() {
+        let vars: Set<u64> = Set.new()
+        c.store.free_vars(current.params[i], mut vars)
+        if vars.contains(v) && index.is_none() { index = .Some(i) }
+    }
+    let .Some(at) = index else { return .None }
+    c.members.rows.templates.insert(current.name.clone(), current.row)
+    let contract = c.store.reqs.contract(current.row) ?? Contract { instances: [], parameters: [], folds: [] }
+    for f in contract.folds {
+        if f.key == k {
+            if f.packed != packed {
+                c.error(PATTERN, "Inconsistent member family", span)
+                return .None
+            }
+            return .Some(k)
+        }
+    }
+    contract.folds.push(Fold { key: k.clone(), index: at, family: .Var(v), packed, reqs: [], dispatch: false })
+    c.store.reqs.set_contract(current.row, contract)
+    .Some(k)
+}
+
+/// Whether `m` has label arms over a family only the caller knows. Such a match is not expanded and
+/// its coverage is by arm.
+fn Checker.open_row(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span) -> bool {
+    if !has_label_arm(m) { return false }
+    let .Some(v) = c.open_family(ty) else { return false }
+    if c.register_row(v, c.is_packed(ty), span).is_none() { return false }
+    let covered = false
+    for a in m.arms {
+        if covered { c.error(UNREACHABLE, "Unreachable label arm", a.span) }
+        if label_arm(a).is_none() && !(a.pattern.kind is .Wild | .Bind(_)) { c.error(PATTERN, "An open family needs a label or catch-all pattern", a.span) }
+        if a.guard.is_none() { covered = true }
+    }
+    if !covered { c.error(NON_EXHAUSTIVE, "An open family needs an unguarded arm", span) }
+    true
+}
+
+fn Checker.hidden_member(mut c: Checker, name: str, key: str) -> Ty {
+    let t = c.store.member_binder(name)
+    if t is .Var(v) { c.members.rows.hidden.insert(v, key.clone()) }
+    t
+}
+
+/// Bind the names of a label arm over the open family `ty`; whether it is one.
+fn Checker.bind_member(mut c: Checker, a: ast.MatchArm, ty: Ty) -> bool {
+    let .Some(l) = label_arm(a) else { return false }
+    if !distinct_names(a, l) { c.error(PATTERN, "Label, payload and alias need distinct names", l.key.span) }
+    let .Some(v) = c.open_family(ty) else { return false }
+    let .Some(key) = c.register_row(v, c.is_packed(ty), a.span) else { return false }
+    c.scope.define(l.key.label() ?? "", .Str)
+    if l.payload is .Some(p) {
+        let payload = c.hidden_member("Payload", key)
+        c.scope.define(p.name, payload)
+    }
+    if a.pattern.kind is .Alias { name, .. } {
+        let whole = c.store.prune(ty)
+        if whole.clone() is .Packed(f) {
+            let answer = c.hidden_member("Answer", key)
+            whole = .Request(Box.new(f.view().to_owned()), Box.new(answer))
+        }
+        c.scope.define(name.name, whole)
+    }
+    true
+}
+
+/// A need inside a label arm of `owner` that mentions hidden member types. A nested match may
+/// mention binders from both arms in one instance, which every participating fold keeps.
+fn Checker.member_need(mut c: Checker, owner: str, effect: str, args: Vec<Ty>, span: core.Span) { for key in c.hidden_keys(args) { c.row_need(owner, key, effect, .Some(args.clone()), span) } }
+
+/// Add an instance to the fold `key` of `owner`, or without `args` its dispatch on the family itself.
+fn Checker.row_need(mut c: Checker, owner: str, key: str, effect: str, args: Option<Vec<Ty>>, span: core.Span) {
+    let .Some(q) = c.members.rows.templates.lookup(owner) else { return }
+    let .Some(contract) = c.store.reqs.contract(q) else { return }
+    let at: Option<u64> = .None
+    for i in 0..contract.folds.len() { if contract.folds[i].key == key && at.is_none() { at = .Some(i) } }
+    let .Some(i) = at else { return }
+    if args is .Some(given) {
+        let repeated = false
+        for n in contract.folds[i].reqs { if n.name == effect && same_args(c.store, n.args, given) { repeated = true } }
+        if !repeated { contract.folds[i].reqs.push(Inst { name: effect.clone(), args: given.clone() }) }
+    } else { contract.folds[i].dispatch = true }
+    c.store.reqs.set_contract(q, contract)
+    let _ = c.members.rows.deferred.insert(DeferredNeed { at: span.start, effect: effect.clone() })
+}
+
+/// Solve independent folds after argument unification. Only lowering needs a concrete body. A
+/// still-open fold travels to the caller's row.
+fn Checker.row_call(mut c: Checker, name: str, span: core.Span, at: core.Span, q: u64) {
+    if !c.members.rows.has(name) { return }
+    if c.members.rows.current.is_some() { c.members.rows.pending.push(PendingRow { name: name.clone(), site: span, at, row: q }) } else { c.solve_member_call(name, span, at, q) }
+}
+
+fn Checker.solve_member_call(mut c: Checker, name: str, span: core.Span, at: core.Span, q: u64) {
+    let .Some(contract) = c.store.reqs.contract(q) else { return }
+    let specialized = false
+    for f in contract.folds {
+        let actual = c.store.prune(f.family)
+        let family: Option<str> = match actual {
+            .Interface(n, _) if f.packed => .Some(n.clone())
+            .Union(n, _) if !f.packed => .Some(n.clone())
+            _ => .None
+        }
+        if c.store.rigid_of(actual) is .Some(v) {
+            let .Some(key) = c.register_row(v, f.packed, span) else {
+                c.error(PATTERN, "The member family must be determined by a parameter", span)
+                continue
+            }
+            let .Some(current) = c.members.rows.current.clone() else { continue }
+            let dispatch = f.dispatch
+            for d in c.site_env.declared { if d.name == "$PARAM_SLOT$key" { dispatch = false } }
+            if c.site_env.written && (dispatch || !f.reqs.is_empty()) { c.error(AMBIGUOUS, "A conditional requirement cannot be discharged by this bound", at) }
+            if dispatch { c.row_need(current.name, key, key, .None, at) }
+            for n in f.reqs { c.row_need(current.name, key, n.name, .Some(n.args.clone()), at) }
+            continue
+        }
+        let .Some(n) = family else {
+            c.error(PATTERN, if f.packed { "Expected a known effect interface" } else { "Expected a tagged union for this label match" }, span)
+            continue
+        }
+        // Specialize one axis per pass. The resulting body can still be polymorphic in its other
+        // families and in all family keys.
+        if specialized { continue }
+        specialized = true
+        let id = "#members:$name:${f.key}:$n"
+        let demand = c.members.rows.calls.lookup(id) ?? Demand { name: name.clone(), family: n, key: f.key.clone(), sites: [] }
+        demand.sites.push(span)
+        c.members.rows.calls.insert(id, demand)
+    }
+}
+
+/// The function over members that `e` names.
+fn Checker.member_function(c: Checker, e: ast.Expr) -> Option<str> {
+    if e.kind is .Var(n) { if !c.scope.has(n) && c.members.rows.has(n) { return .Some(n.clone()) } }
+    .None
+}
+
+fn is_function(t: Option<Ty>) -> bool { t is .Some(.Fn(_, _, _)) }
+
+fn same_args(s: Store, a: Vec<Ty>, b: Vec<Ty>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !same_ty(s, a[i], b[i]) { return false } }
+    true
+}
+
+/// Structural equality of two types as they stand (`canonical::same`).
+fn same_ty(s: Store, a: Ty, b: Ty) -> bool {
+    let x = s.prune(a)
+    let y = s.prune(b)
+    match x {
+        .Fn(ps, r, q) => if y is .Fn(os, t, w) { same_args(s, ps, os) && same_ty(s, r.view(), t.view()) && s.reqs.raw(q) == s.reqs.raw(w) } else { false }
+        .Packed(f) => if y is .Packed(g) { same_ty(s, f.view(), g.view()) } else { false }
+        .Request(f, t) => if y is .Request(g, u) { same_ty(s, f.view(), g.view()) && same_ty(s, t.view(), u.view()) } else { false }
+        .Error(r) => if y is .Error(q) { s.find_row(r) == s.find_row(q) } else { false }
+        .Option(t) => if y is .Option(u) { same_ty(s, t.view(), u.view()) } else { false }
+        .List(t) => if y is .List(u) { same_ty(s, t.view(), u.view()) } else { false }
+        .Tuple(ts) => if y is .Tuple(us) { same_args(s, ts, us) } else { false }
+        .Interface(n, ts) => if y is .Interface(m, us) { n == m && same_args(s, ts, us) } else { false }
+        .Union(n, ts) => if y is .Union(m, us) { n == m && same_args(s, ts, us) } else { false }
+        .Result(t, r) => if y is .Result(u, q) { same_ty(s, t.view(), u.view()) && s.find_row(r) == s.find_row(q) } else { false }
+        .Record(_, _) => {
+            let .Some(v) = s.record_view(x) else { return false }
+            let .Some(w) = s.record_view(y) else { return false }
+            if v.fields.len() != w.fields.len() { return false }
+            for i in 0..v.fields.len() { if v.fields[i].name != w.fields[i].name || !same_ty(s, v.fields[i].ty, w.fields[i].ty) { return false } }
+            match v.rest {
+                .Some(t) => if w.rest is .Some(u) { same_ty(s, t, u) } else { false }
+                .None => w.rest.is_none()
+            }
+        }
+        .Unknown | .Handler(_) | .Config(_) | .Full(_, _) | .Shape(_, _) => false
+        // Variables, scalars and names.
+        _ => x == y
+    }
+}
+
+// --- prerequisites in the syntax of a header ------------------------------------------
+
+/// Reify only types expressible in the specialized header. The next pass checks coverage, key
+/// improvement and decrease exactly as for a written prerequisite. Never guess a name for an
+/// inference variable.
+fn Checker.header_type(c: Checker, t: Ty, params: Vec<NamedTy>, span: core.Span) -> Option<ast.Type> {
+    let q = c.store.prune(t)
+    match q {
+        .Int => .Some(header_name("Int", [], span))
+        .Float => .Some(header_name("Float", [], span))
+        .Str => .Some(header_name("String", [], span))
+        .Bool => .Some(header_name("Bool", [], span))
+        .Unit => .Some(header_name("Unit", [], span))
+        .Never => .Some(header_name("Never", [], span))
+        .Range => .Some(header_name("Range", [], span))
+        .Var(v) => {
+            for p in params { if p.ty is .Var(w) { if w == v { return .Some(header_name(p.name, [], span)) } } }
+            .None
+        }
+        .Tuple(items) => {
+            let .Some(types) = c.header_types(items, params, span) else { return .None }
+            .Some(ast.Type { kind: .Tuple(types), span })
+        }
+        .Record(fields, rest) => {
+            if rest.is_some() { return .None }
+            let out: Vec<ast.FieldType> = []
+            for f in fields {
+                let .Some(ty) = c.header_type(f.ty, params, span) else { return .None }
+                out.push(ast.FieldType { name: syntax.ident(f.name, span), ty })
+            }
+            .Some(ast.Type { kind: .Record { fields: out, rest: .None }, span })
+        }
+        .Union(n, args) | .Interface(n, args) => c.header_applied(n, args, params, span)
+        .List(x) => c.header_applied("List", [x.view().to_owned()], params, span)
+        .Option(x) => c.header_applied("Option", [x.view().to_owned()], params, span)
+        .Packed(x) => c.header_applied("Effect", [x.view().to_owned()], params, span)
+        .Request(f, a) => c.header_applied("Effect", [f.view().to_owned(), a.view().to_owned()], params, span)
+        _ => .None
+    }
+}
+
+fn header_name(name: str, args: Vec<ast.Type>, span: core.Span) -> ast.Type { named_type(syntax.ident(name, span), args) }
+
+fn Checker.header_applied(c: Checker, name: str, args: Vec<Ty>, params: Vec<NamedTy>, span: core.Span) -> Option<ast.Type> {
+    let .Some(types) = c.header_types(args, params, span) else { return .None }
+    .Some(header_name(name, types, span))
+}
+
+fn Checker.header_types(c: Checker, items: Vec<Ty>, params: Vec<NamedTy>, span: core.Span) -> Option<Vec<ast.Type>> {
+    let out: Vec<ast.Type> = []
+    for t in items {
+        let .Some(x) = c.header_type(t, params, span) else { return .None }
+        out.push(x)
+    }
+    .Some(out)
+}
+
+/// Record the inferred prerequisites of the implementation `d`.
+/// They use the same residual slots (including key equality and improvement) as an inferred
+/// function; syntax is reified only at the lowering boundary.
+fn Checker.export_prerequisites(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
+    let name = d.name.name
+    let .Some(exports) = c.inferred_exports.remove(name) else { return }
+    let h = handler_of(sig)
+    for e in exports {
+        let contract = c.store.reqs.contract(h.deps) ?? Contract { instances: [], parameters: [], folds: [] }
+        contract.instances.push(e.inst.clone())
+        c.store.reqs.set_contract(h.deps, contract)
+        if !c.reify_prerequisite(name, e.inst.name, e.inst.args, d.span) {
+            c.error(CANONICAL, "Cannot infer a closed prerequisite for ${e.inst.name}. Write its requirement explicitly", e.at)
+        }
+    }
+}
+
+fn Checker.reify_prerequisite(mut c: Checker, name: str, effect: str, args: Vec<Ty>, declared: core.Span) -> bool {
+    let found: Option<Vec<NamedTy>> = .None
+    for f in c.fn_type_params { if f.name == name { found = .Some(f.types.clone()) } }
+    let .Some(params) = found else { return false }
+    let .Some(types) = c.header_types(args, params, declared) else { return false }
+    let list = c.members.rows.inferred.lookup(name) ?? []
+    let next = Need { effect: effect.clone(), args: types }
+    if !list.contains(next) { list.push(next) }
+    c.members.rows.inferred.insert(name.clone(), list)
+    true
+}

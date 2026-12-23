@@ -1,0 +1,11 @@
+effect D = | d -> Int
+effect C = | ..D | c -> Int
+effect B = | ..C | b -> Int
+effect A = | a -> Int
+impl B {
+    d => 0
+    c => 1
+    b => 2
+}
+impl A requires { D, C, B } { a => D.d + C.c + B.b }
+fn main() requires { D, C } { A.a }

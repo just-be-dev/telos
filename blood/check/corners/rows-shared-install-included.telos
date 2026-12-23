@@ -1,0 +1,11 @@
+effect Read = | Get -> Int
+effect Store = | ..Read | Put(n: Int) -> Unit
+impl cell(n: Int) for Store {
+    mut k = n
+    Get => k
+    Put(m) => { k = m }
+}
+fn a() { Task.scope(fn { Task.Fork(fn { Read.Get }).Join }) given cell(1) }
+fn b() { Task.scope(fn { Task.Fork(fn { Store.Put(1) }).Join }) given cell(1) }
+fn c() -> Result<Int, Never> requires {} { Task.scope(fn { Task.Fork(fn { Read.Get }).Join }) given cell(1) }
+fn d() { Read.Get given cell(1) }

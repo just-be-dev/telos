@@ -1,0 +1,24 @@
+effect Base<A> = | tup(x: A) -> A | none
+effect L1 = | ..Base<(Int, String)>
+effect R1 = | ..Base<(Int, String)>
+effect Same1 = | ..L1 | ..R1 | a -> Int
+effect L2 = | ..Base<{ a: Int, b: String }>
+effect R2 = | ..Base<{ a: Int, b: String }>
+effect Same2 = | ..L2 | ..R2
+effect R3 = | ..Base<{ a: Int, c: String }>
+effect Differ3 = | ..L2 | ..R3
+effect R4 = | ..Base<(Int, Int)>
+effect Differ4 = | ..L1 | ..R4
+effect R5 = | ..Base<fn(Int) -> Int>
+effect S5 = | ..Base<fn(Int) -> Int>
+effect Differ5 = | ..R5 | ..S5
+effect R6 = | ..Base<Int?>
+effect S6 = | ..Base<Option<Int>>
+effect Same6 = | ..R6 | ..S6
+effect R7 = | ..Base<Int | String>
+effect S7 = | ..Base<Int | String>
+effect Same7 = | ..R7 | ..S7
+effect R8 = | ..Base<_>
+effect S8 = | ..Base<_>
+effect Differ8 = | ..R8 | ..S8
+fn main() requires { Same1, Same2 } { (Same1.tup((1, "s")), Same2.tup({ a: 1, b: "s" }), Same1.none) }

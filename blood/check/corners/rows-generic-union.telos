@@ -1,0 +1,14 @@
+type Box<A, B> = | Full(A, B) | Empty | Rest(List<B>)
+effect Show<T> = | show(value: T) -> String
+impl Show<Never> { show(value) => "" }
+impl<k, T, R> Show<{ [k](T), ..R }> requires { Show<T>, Show<R> } {
+    show(value) => match value {
+        [k](x) => Show<T>.show(x)
+        ..other => Show<R>.show(other)
+    }
+}
+impl Show<Int> { show(value) => "i" }
+impl Show<Unit> { show(value) => "u" }
+impl<A, B> Show<(A, B)> requires { Show<A>, Show<B> } { show(value) => Show.show(value.first) }
+impl<A> Show<List<A>> requires Show<A> { show(value) => Show.show(value[0]) }
+fn main() requires {} { Show.show(Full(1, 2)) }

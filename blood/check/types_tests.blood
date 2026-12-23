@@ -1,0 +1,76 @@
+/// The unit tests of telos-check/src/types.rs.
+namespace check
+
+test "unify binds and formats" {
+    let s = Store.new()
+    let a = s.fresh()
+    let f = s.pure_fn([a.clone()], a.clone())
+    assert s.format(f) == "fn('a) -> 'a"
+    s.unify(a, .Int)?
+    assert s.format(f) == "fn(Int) -> Int"
+}
+
+test "occurs check" {
+    let s = Store.new()
+    let a = s.fresh()
+    let r = try s.unify(a, ty_option(a.clone()))
+    if r is .Err(m) { assert m.message.contains("infinite") } else { assert false }
+}
+
+test "rows widen on flow but not past a declared set" {
+    let s = Store.new()
+    let inferred = s.row(["A"], false)
+    let declared = s.row(["A", "B"], true)
+    s.flow(ty_result(.Int, inferred), ty_result(.Int, declared))?
+    let wide = s.row(["C"], true)
+    let r = try s.flow(.Error(wide), .Error(declared))
+    if r is .Err(m) {
+        assert m.row
+        assert m.message == "C is not in the declared error set A | B"
+    } else { assert false }
+}
+
+test "never flows anywhere" {
+    let s = Store.new()
+    s.flow(.Never, .Int)?
+    assert (try s.unify(.Never, .Int)).is_err()
+}
+
+test "snapshots undo trial unification" {
+    let s = Store.new()
+    let a = s.fresh()
+    let saved = s.save()
+    s.unify(a, .Int)?
+    assert !s.is_var(a)
+    s.restore(move saved)
+    assert s.is_var(a)
+}
+
+test "instantiate copies generalized variables only" {
+    let s = Store.new()
+    s.level = 1
+    let a = s.fresh()
+    s.level = 0
+    let kept = s.fresh()
+    let req = s.req()
+    let t = s.instantiate(Scheme { level: 0, ty: ty_fn([a.clone()], kept.clone(), req) })
+    if t is .Fn(params, ret, _) {
+        assert params[0] != a
+        assert s.is_var(params[0])
+        assert ret.view() == kept
+    } else { assert false }
+}
+
+// Not in the Rust crate: rows of records and unions widening, whose Rust coverage is
+// only through whole programs.
+test "records relate through open remainders" {
+    let s = Store.new()
+    let rest = s.fresh()
+    let open: Ty = .Record([FieldTy { name: "a", ty: .Int }], .Some(Box.new(rest.clone())))
+    let closed: Ty = .Record([FieldTy { name: "a", ty: .Int }, FieldTy { name: "b", ty: .Str }], .None)
+    s.flow(closed, open)?
+    assert s.format(open) == "{ a: Int, b: String }"
+    let small: Ty = .Record([FieldTy { name: "a", ty: .Int }], .None)
+    let r = try s.flow(small, closed)
+    if r is .Err(m) { assert m.message == "field b is missing (expected { a: Int, b: String }, found { a: Int })" } else { assert false }
+}

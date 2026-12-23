@@ -1,0 +1,7 @@
+error A
+error B(n: Int)
+error Both = A | ..A | B | Rest | ..Rest | Nope | ..Nope
+error Rest = ..Both | A
+type T = X | Y
+error Odd = T | ..T
+fn f() -> Result<Int, Both | Rest> { B(1) }

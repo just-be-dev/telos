@@ -1,0 +1,3 @@
+effect Db = | Get -> Int
+fn execute<F, A>(value: F, request: Effect<F, A>) -> A requires F { Effect.perform(request) }
+fn run() { execute(true, Effect<Db>.Get) }

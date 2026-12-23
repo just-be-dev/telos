@@ -1,0 +1,5 @@
+effect Log = | Info(m: String) -> Unit
+fn main() {
+    let a = Effect<Wait>.Map(Effect<Log>.Info("x"), fn(x) { x })
+    Effect<Wait>.Choose([Effect<Log>.Info("x")])
+}

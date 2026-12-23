@@ -1,0 +1,59 @@
+/// Parse Telos sources and print their trees: the protocol of crates/telos-syntax/examples/dump.rs.
+///
+/// Reads sources from standard input, separated by NUL bytes. For each one it prints `ok <n>` and
+/// the `n` lines of its dump, or `error <line>:<col> <JSON message>`.
+namespace telos.dump
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {}
+    let n = input.len()
+    if n > 0 && input.byte(n - 1) == 0 { n -= 1 }
+    if n == 0 { return }
+    let out = std.bytes.Bytes.new()
+    let start: u64 = 0
+    for i in 0..n + 1 {
+        if i == n || input.byte(i) == 0 {
+            report(input.to_str_range(start, i)?, mut out)
+            start = i + 1
+            if out.len() > 65536 {
+                std.sys.Stdio.write_out(out.view_of())?
+                out.clear()
+            }
+        }
+    }
+    std.sys.Stdio.write_out(out.view_of())?
+}
+
+fn report(move text: str, mut out: std.bytes.Bytes) {
+    let made = try core.Source.new("source", move text)
+    let .Ok(source) = made else {
+        out.push_str("error - \"source too large\"\n")
+        return
+    }
+    let parsed = try syntax.parse(source)
+    match parsed {
+        .Ok(program) => {
+            let tree = syntax.dump(program, source)
+            // One line per declaration, and nothing in a line breaks it.
+            out.push_str("ok ")
+            out.push_u64(program.decls.len())
+            out.push_str("\n")
+            if !tree.is_empty() {
+                out.push_str(tree)
+                out.push_str("\n")
+            }
+        }
+        .Err(d) => {
+            out.push_str("error ")
+            if d.js_location(source) is .Some(at) {
+                out.push_u64(at.0.to_u64())
+                out.push_str(":")
+                out.push_u64(at.1.to_u64())
+            } else { out.push_str("-") }
+            out.push_str(" ")
+            out.push_str(syntax.json_string(d.message))
+            out.push_str("\n")
+        }
+    }
+}

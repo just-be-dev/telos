@@ -1,0 +1,35 @@
+fn id(x) { x }
+fn two(a: Int, b: String) { a }
+fn a() { two(1) }
+fn b() { two(1, "a", 2) }
+fn c() { two("a", 1) }
+fn d() { two(_, "a")(1) }
+fn e() { two(_)(1) }
+fn f() { two(_, _) }
+fn g() { 1(2) }
+fn h() { "x"() }
+fn i() { (return id)(1) }
+fn j() { id(return 1) + zzz(1) }
+fn k(f) { (f(1), f("a")) }
+fn l(f) { (f(1), f()) }
+fn m(r: { f: fn(Int) -> Int }) { r.f(1) + r.f("x") + r.g(1) }
+fn n() { id(id)(id)(1) }
+fn o(f: fn(Int) -> fn(Int) -> Int) { f(1)(2) + f(1, 2) }
+fn p() { id(1) |> two("a") }
+fn q() { 1 |> two(_, "a") }
+fn r() { let f = two(1, _)
+    f("a") + f(2) }
+fn s(x: Int) { x() }
+effect E = | Op(Int, Int) -> Int | Z -> Int
+fn t() { (E.Op(1), E.Op(1, "a"), E.Op(_, 1), E.Op, E.Z, E.Z()) }
+fn u() { [1, 2] |> List.map(E.Op(_, 1)) }
+fn v() { let f = E.Op(1, _)
+    f(2) given one() }
+fn w() { E.Op(1, _)(2) given one() }
+impl one() for E { Op(a, b) => a
+    Z => 1 }
+fn x() { one(_) }
+impl part(n: Int, m: Int) for E { Op(a, b) => a
+    Z => 1 }
+fn y() { E.Z given part(_, 1)(2) }
+fn z() { E.Z given part(1) }

@@ -1,0 +1,23 @@
+effect Reader<T> = | read(path: String) -> T | close -> Unit
+effect Store = | ..Reader<Int> | write(path: String, Int) -> Bool | swap((Int, Int)) -> (Int, Int)
+effect Rebuild<F> = | rebuild(value: Effect<F>) -> Effect<F> | arity -> List<String>
+impl Rebuild<{}> {
+    rebuild(value) => value
+    arity => []
+}
+impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F> requires { rest: Rebuild<R> } {
+    rebuild(value) => match value {
+        [k](args) => {
+            let again: P = args
+            Effect<F>.[k](again)
+        }
+        ..other => rest.rebuild(other)
+    }
+    arity => {
+        let build = Effect<F>.[k]
+        rest.arity
+    }
+}
+fn run(r: Effect<Store>) -> Effect<Store> requires {} { Rebuild.rebuild(r) }
+fn main() requires {} { (run(Effect<Store>.read("a")), run(Effect<Store>.close), run(Effect<Store>.write("p", 1)), run(Effect<Store>.swap((1, 2))), Rebuild<Store>.arity) }
+fn part(r: Effect<Reader<Int>>) requires {} { Rebuild.rebuild(r) }

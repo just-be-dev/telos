@@ -1,0 +1,10 @@
+effect Door = | Open -> Unit | Knock -> Int
+machine door() for Door {
+    state = Int
+    initial "a"
+    0, Open => 1
+    n, Open => n + 1
+    3, Knock => (3, 3)
+    n, Knock => n
+}
+fn main() { Door.Open given door() }

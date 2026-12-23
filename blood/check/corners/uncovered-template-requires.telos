@@ -1,0 +1,19 @@
+effect Codec<T> = | encode(value: T) -> String
+effect Named<F> = | named(request: Effect<F>) -> String
+effect Db = | get(key: String) -> Int | clear -> Unit
+fn run<F>(request: Effect<F>) -> String requires { F, Named<F> } {
+    let g = fn(r: Effect<F>) -> String requires Named<F> { Named.named(r) }
+    match request {
+        [k] as selected => {
+            Effect.perform(selected)
+            "{k}"
+        }
+    }
+}
+impl db() for Db {
+    get(key) => 1
+    clear => ()
+}
+impl names() for Named<Db> { named(request) => "db" }
+fn main() { run(Effect<Db>.get("a")) given { db(), names() } }
+fn left() { run(Effect<Db>.clear) }

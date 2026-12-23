@@ -1,0 +1,18 @@
+error Bad(n: Int)
+error Worse
+effect Show<T> = | show(value: T) -> String
+fn two(r: Result<Int, Bad>) requires Show<Int> { match r {
+    Err(e) => {
+        Show.show(e)
+        Show.show(e)
+    }
+    Ok(n) => Show.show(n)
+} }
+fn three(r: Result<Int, Bad>) { match r {
+    Err(e) => {
+        let f = fn { (Show.show(e), Show.show(e)) }
+        f()
+        "x"
+    }
+    Ok(n) => Show.show(n)
+} }

@@ -1,0 +1,67 @@
+/// The syntactic roles the parser gives tokens for source-preserving tools (the `LayoutRole` of
+/// crates/telos-syntax/src/layout.rs).
+namespace syntax
+
+/// Syntactic role of a token whose spelling alone is ambiguous.
+@derive(Copy, Eq)
+pub enum LayoutRole {
+    Plain
+    GenericOpen
+    GenericClose
+    BlockOpen
+    BlockClose
+    ImportOpen
+    ImportClose
+    /// A module path separator.
+    Tight
+    ConstructorDot
+    Prefix
+    Range
+    /// Postfix forwarding.
+    Postfix
+    /// A conditional operator or the first character of a multi-token infix operator.
+    Infix
+    /// Second character of a multi-token operator.
+    Joined
+    /// Bar before a later alternative.
+    Variant
+    /// Bar before the first alternative, which may be left out on the line of the `=`.
+    VariantFirst
+    /// Bar before the only alternative, without which it would be a type.
+    VariantOnly
+    /// First token of a first alternative written without its bar.
+    VariantName
+    CallOpen
+    /// Redundant delimiter of an empty argument list before a trailing closure.
+    ClosureParen
+    IndexOpen
+    Comment
+}
+
+/// Telos constructor of the corresponding Role, used at the host boundary.
+pub fn LayoutRole.constructor(r: LayoutRole) -> str {
+    match r {
+        .Plain => "Plain"
+        .GenericOpen => "GenericOpen"
+        .GenericClose => "GenericClose"
+        .BlockOpen => "BlockOpen"
+        .BlockClose => "BlockClose"
+        .ImportOpen => "ImportOpen"
+        .ImportClose => "ImportClose"
+        .Tight => "PathSeparator"
+        .ConstructorDot => "ConstructorDot"
+        .Prefix => "PrefixMinus"
+        .Range => "RangeOp"
+        .Postfix => "PostfixForward"
+        .Infix => "Infix"
+        .Joined => "Joined"
+        .Variant => "Variant"
+        .VariantFirst => "VariantFirst"
+        .VariantOnly => "VariantOnly"
+        .VariantName => "VariantName"
+        .CallOpen => "CallOpen"
+        .ClosureParen => "ClosureParen"
+        .IndexOpen => "IndexOpen"
+        .Comment => "Comment"
+    }
+}

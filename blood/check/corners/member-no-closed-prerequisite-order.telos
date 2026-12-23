@@ -1,0 +1,12 @@
+effect Show<T> = | show(value: T) -> String
+impl<k, T, R> Show<{ [k](T), ..R }> {
+    show(value) => match value {
+        [tag](payload) => {
+            Show.show(payload)
+            Show.show(Ok(1))
+            Show.show({ f: fn { 1 } })
+        }
+    }
+}
+type Event = | Foo(Int) | Bar(String)
+fn main() { Show.show(Foo(1)) }

@@ -1,0 +1,6 @@
+fn main() {
+    let a = Effect<Wait>.Choose([Effect<Wait>.Sleep(1)])
+    Effect.perform(a)
+    Wait.Choose([a])
+    Wait.Map(a, fn(x) { x })
+}

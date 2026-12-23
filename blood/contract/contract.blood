@@ -1,0 +1,441 @@
+/// Host contracts: what a host needs to know to call a checked program, as a versioned JSON
+/// document (port of telos-contract/src/lib.rs; the format is docs/host-contract.md).
+namespace contract
+
+pub const CONTRACT: str = "telos.host-contract"
+pub const VERSION: u64 = 1
+
+/// The implementation the document names: this port answers for the Rust version it was ported
+/// from, so that documents compare byte for byte.
+const IMPLEMENTATION: str = "telos-rust 0.0.0"
+const STD_VERSION: str = "0.4.0"
+
+/// The module named for declarations the implementation provides rather than a module of the
+/// program.
+pub const BUILTIN_MODULE: str = "telos"
+
+/// What a module is to the program.
+@derive(Copy, Eq)
+pub enum Role { Entry, Import, Builtin }
+
+fn Role.name(r: Role) -> str { match r { .Entry => "entry", .Import => "import", .Builtin => "builtin" } }
+
+fn Role.rank(r: Role) -> u64 { match r { .Entry => 0, .Import => 1, .Builtin => 2 } }
+
+fn visibility_name(v: ast.Visibility) -> str { match v { .Private => "private", .Public { .. } => "public", .Opaque { .. } => "opaque" } }
+
+/// Where one declaration of the linked program comes from (Rust: `telos_modules::Declaration`).
+pub struct Declaration {
+    /// The name the checker knows it by.
+    pub linked: str
+    /// The name its module gives it.
+    pub name: str
+    pub module: str
+    pub role: Role
+    pub visibility: ast.Visibility
+}
+
+pub struct ModuleRole {
+    pub id: str
+    pub role: Role
+}
+
+/// The origins of a program's declarations, by the name the checker knows them by.
+pub struct Origins {
+    entry: str
+    modules: Vec<ModuleRole>
+    by_name: Map<str, Declaration>
+}
+
+/// The origins of a linked module graph: every module's declarations and the modules' ids in
+/// dependency order. A name that is not listed is the implementation's.
+pub fn Origins.linked(declarations: Vec<Declaration>, ids: Vec<str>) -> Origins {
+    let by_name: Map<str, Declaration> = Map.new()
+    let entry: str = ""
+    for d in declarations {
+        if d.role == Role.Entry { entry = d.module.clone() }
+        by_name.insert(d.linked.clone(), d.clone())
+    }
+    let modules: Vec<ModuleRole> = []
+    for id in ids {
+        let role: Role = .Import
+        let found = false
+        for d in declarations { if !found && d.module == id {
+            role = d.role
+            found = true
+        } }
+        let seen = false
+        for m in modules { if m.id == id { seen = true } }
+        if !seen { modules.push(ModuleRole { id: id.clone(), role }) }
+    }
+    // The entry module comes last in dependency order; list it first.
+    modules.sort_by { a, b => a.role.rank().cmp(b.role.rank()) }
+    if entry.is_empty() { entry = if !modules.is_empty() && modules[0].role == Role.Entry { modules[0].id.clone() } else { "main" } }
+    let listed = false
+    for m in modules { if m.id == entry { listed = true } }
+    if !listed {
+        let all: Vec<ModuleRole> = [ModuleRole { id: entry.clone(), role: .Entry }]
+        for m in modules { all.push(m.clone()) }
+        modules = move all
+    }
+    Origins { entry, modules, by_name }
+}
+
+fn Origins.of(o: Origins, name: str) -> Declaration {
+    if o.by_name.lookup(name) is .Some(d) { return d }
+    Declaration { linked: name.clone(), name: name.clone(), module: BUILTIN_MODULE, role: .Builtin, visibility: .Public { span: core.Span {} } }
+}
+
+pub enum ContractError {
+    NotVerified(check.Status)
+    /// A requested entry is not a function of the entry module.
+    UnknownEntry(str)
+}
+
+pub fn ContractError.message(e: ContractError) -> str {
+    match e {
+        .NotVerified(s) => "the program is ${s.as_str()}; only a verified program has a host contract"
+        .UnknownEntry(name) => "no function $name in the entry module"
+    }
+}
+
+/// The host contract of the program `report` describes: the functions `entries` names (every
+/// function of the entry module when none) and everything they reach.
+pub fn contract(report: check.CheckReport, origins: Origins, entries: Vec<str>) -> Json fails { ContractError } {
+    if report.status != check.Status.Verified { fail ContractError.NotVerified(report.status) }
+    let selected: Vec<str> = []
+    if entries.is_empty() { for n in report.signatures.keys_view() { if is_entry(report, origins, n) { selected.push(n.clone()) } } }
+    for n in entries {
+        if !is_entry(report, origins, n) { fail ContractError.UnknownEntry(n.clone()) }
+        if !check.list_has(selected, n) { selected.push(n.clone()) }
+    }
+    let r = Reach { effects: [], types: [], errors: [], work: [] }
+    let shown: Vec<Json> = []
+    for n in selected { if report.signatures.lookup(n) is .Some(s) {
+        r.signature(report.interfaces, s)
+        shown.push(entry_json(n, s, origins))
+    } }
+    r.close(report.interfaces, origins)
+    let modules: Vec<Json> = []
+    for m in origins.modules { modules.push(.Object([field("id", .Str(m.id.clone())), field("role", .Str(m.role.name()))])) }
+    let effects: Vec<JsonField> = []
+    for n in r.effects { effects.push(field(n, effect_json(n, report.interfaces, origins))) }
+    let types: Vec<JsonField> = []
+    for n in r.types { if type_json(n, report.interfaces, origins) is .Some(t) { types.push(field(n, t.clone())) } }
+    let errors: Vec<JsonField> = []
+    for n in r.errors { errors.push(field(n, error_json(n, report.interfaces, origins))) }
+    .Object([
+        field("contract", .Str(CONTRACT.clone()))
+        field("version", .Uint(VERSION))
+        field("compatibility", .Object([field("implementation", .Str(IMPLEMENTATION.clone())), field("std", .Str(STD_VERSION.clone()))]))
+        field("module", .Str(origins.entry.clone()))
+        field("modules", .Array(modules))
+        field("entries", .Array(shown))
+        field("effects", .Object(effects))
+        field("types", .Object(types))
+        field("errors", .Object(errors))
+    ])
+}
+
+fn is_entry(report: check.CheckReport, origins: Origins, name: str) -> bool {
+    if report.signatures.lookup(name) is .Some(s) { s.kind == check.DeclKind.Function && origins.of(name).role == Role.Entry } else { false }
+}
+
+@derive(Copy, Eq)
+enum RefKind { Effect, Type, Error }
+
+struct Ref {
+    kind: RefKind
+    name: str
+}
+
+/// The declarations reachable from the selected entries, each kind sorted by name.
+struct Reach {
+    effects: Vec<str>
+    types: Vec<str>
+    errors: Vec<str>
+    work: Vec<Ref>
+}
+
+fn Reach.add(mut r: Reach, kind: RefKind, name: str) {
+    let new = match kind {
+        .Effect => check.names_add(mut r.effects, name)
+        .Type => check.names_add(mut r.types, name)
+        .Error => check.names_add(mut r.errors, name)
+    }
+    if new { r.work.push(Ref { kind, name: name.clone() }) }
+}
+
+fn Reach.signature(mut r: Reach, all: check.Interfaces, s: check.Signature) {
+    r.fields(all, s.fields)
+    if s.result_type is .Some(t) { r.term(t) }
+    if s.written_result is .Some(w) { r.written(all, w) }
+    for e in check.host_requirements(s) { r.add(.Effect, e) }
+    for i in s.instances {
+        r.add(.Effect, i.effect)
+        r.terms(i.args)
+    }
+}
+
+fn Reach.fields(mut r: Reach, all: check.Interfaces, items: Vec<check.Field>) {
+    for f in items {
+        r.term(f.ty)
+        if f.written is .Some(w) { r.written(all, w) }
+    }
+}
+
+fn is_word(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '@' || c == '/' || c >= 0x80 }
+
+/// Aliases are expanded in checked types; a written annotation still names them.
+fn Reach.written(mut r: Reach, all: check.Interfaces, text: str) {
+    let from: u64 = 0
+    for i in 0..text.len() + 1 {
+        if i < text.len() && is_word(text.byte(i)) { continue }
+        let word: str = text[from..i].clone()
+        if all.aliases.contains(word) { r.add(.Type, word) }
+        from = i + 1
+    }
+}
+
+fn Reach.terms(mut r: Reach, items: Vec<check.TypeTerm>) { for i in items { r.term(i) } }
+
+fn Reach.term(mut r: Reach, t: check.TypeTerm) {
+    match t {
+        .Union(name, args) => {
+            r.add(.Type, name)
+            r.terms(args)
+        }
+        .Result(ok, errors) => {
+            r.term(ok.view())
+            for e in errors { r.add(.Error, e) }
+        }
+        .Error(errors) => { for e in errors { r.add(.Error, e) } }
+        .Tuple(items) => r.terms(items)
+        .List(i) | .Option(i) => r.term(i.view())
+        .Record { fields, rest } => {
+            for f in fields { r.term(f.ty) }
+            if rest is .Some(x) { r.term(x.view()) }
+        }
+        .Fn { params, result, requires_ } => {
+            r.terms(params)
+            r.term(result.view())
+            for e in requires_ { r.add(.Effect, e) }
+        }
+        .Capability(e) => r.add(.Effect, e)
+        _ => {}
+    }
+}
+
+/// Follow every reached declaration to what it names.
+fn Reach.close(mut r: Reach, all: check.Interfaces, origins: Origins) {
+    while (try r.work.pop()).ok() is .Some(next) {
+        match next.kind {
+            .Effect => { if all.effects.lookup(next.name) is .Some(e) {
+                for op in e.operations {
+                    r.fields(all, op.params)
+                    r.term(op.answer)
+                    if op.written_answer is .Some(w) { r.written(all, w) }
+                }
+                for i in e.includes { r.add(.Effect, i) }
+            } }
+            .Type => {
+                if all.unions.lookup(next.name) is .Some(u) {
+                    if hidden(next.name, origins) { continue }
+                    for alt in u.alternatives { r.fields(all, alt.fields) }
+                } else if all.aliases.lookup(next.name) is .Some(a) { r.term(a.target) }
+            }
+            .Error => { if all.errors.lookup(next.name) is .Some(e) { r.fields(all, e.fields) } }
+        }
+    }
+}
+
+/// An opaque type of another module: a host sees the type, not its constructors.
+fn hidden(name: str, origins: Origins) -> bool {
+    let o = origins.of(name)
+    o.visibility is .Opaque { .. } && o.role != Role.Entry
+}
+
+fn opt_json(s: Option<str>) -> Json { if s is .Some(x) { .Str(x.clone()) } else { .Null } }
+
+fn origin_fields(name: str, origins: Origins) -> Vec<JsonField> {
+    let o = origins.of(name)
+    [field("name", .Str(o.name.clone())), field("module", .Str(o.module.clone())), field("visibility", .Str(visibility_name(o.visibility)))]
+}
+
+fn entry_json(name: str, s: check.Signature, origins: Origins) -> Json {
+    let needed = check.host_requirements(s)
+    let instances: Vec<Json> = []
+    for i in s.instances { instances.push(.Object([field("effect", .Str(i.effect.clone())), field("args", terms_json(i.args))])) }
+    let callbacks: Vec<Json> = []
+    for i in s.callback_params { callbacks.push(.Uint(i)) }
+    let result: Json = .Null
+    if s.result_type is .Some(t) { result = term_json(t) }
+    let out = origin_fields(name, origins)
+    out.push(field("type", .Str(s.ty.clone())))
+    out.push(field("type_params", json_strings(s.type_vars)))
+    out.push(field("params", fields_json(s.fields)))
+    out.push(field("result", result))
+    out.push(field("written_result", opt_json(s.written_result)))
+    out.push(field("requires", json_strings(needed)))
+    out.push(field("row", .Str(if s.declared.is_some() { "declared" } else { "inferred" })))
+    out.push(field("instances", .Array(instances)))
+    out.push(field("callback_params", .Array(callbacks)))
+    out.push(field("start", .Str(if needed.is_empty() { "call" } else { "start" })))
+    out.push(field("unsupported", json_strings(unsupported(s))))
+    .Object(out)
+}
+
+/// Why a host cannot call `s` with host values.
+fn unsupported(s: check.Signature) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..s.fields.len() {
+        let label = s.fields[i].name ?? "#${i + 1}"
+        if not_host_input(s.fields[i].ty) is .Some(what) { out.push("parameter $label: $what has no host value") }
+    }
+    if s.result_type is .Some(t) { if has_unknown(t) { out.push("result: the type is not established") } }
+    out
+}
+
+fn first_not_host(items: Vec<check.TypeTerm>) -> Option<str> {
+    for i in items { if not_host_input(i) is .Some(what) { return .Some(what.clone()) } }
+    .None
+}
+
+fn not_host_input(t: check.TypeTerm) -> Option<str> {
+    match t {
+        .Fn { .. } => .Some("a function")
+        .Capability(e) => .Some("the capability $e")
+        .Internal { kind, .. } => .Some("a $kind")
+        .View(v) => .Some("the view $v")
+        .Unknown => .Some("a type that is not established")
+        .Tuple(items) | .Union(_, items) => first_not_host(items)
+        .List(i) | .Option(i) | .Result(i, _) => not_host_input(i.view())
+        .Record { fields, .. } => {
+            for f in fields { if not_host_input(f.ty) is .Some(what) { return .Some(what.clone()) } }
+            .None
+        }
+        _ => .None
+    }
+}
+
+fn any_unknown(items: Vec<check.TypeTerm>) -> bool {
+    for i in items { if has_unknown(i) { return true } }
+    false
+}
+
+fn has_unknown(t: check.TypeTerm) -> bool {
+    match t {
+        .Unknown => true
+        .Tuple(items) | .Union(_, items) => any_unknown(items)
+        .List(i) | .Option(i) | .Result(i, _) => has_unknown(i.view())
+        .Record { fields, rest } => {
+            for f in fields { if has_unknown(f.ty) { return true } }
+            if rest is .Some(r) { has_unknown(r.view()) } else { false }
+        }
+        .Fn { params, result, .. } => any_unknown(params) || has_unknown(result.view())
+        _ => false
+    }
+}
+
+fn fields_json(items: Vec<check.Field>) -> Json {
+    let out: Vec<Json> = []
+    for f in items { out.push(.Object([field("name", opt_json(f.name)), field("type", term_json(f.ty)), field("written", opt_json(f.written))])) }
+    .Array(out)
+}
+
+fn terms_json(items: Vec<check.TypeTerm>) -> Json {
+    let out: Vec<Json> = []
+    for i in items { out.push(term_json(i)) }
+    .Array(out)
+}
+
+/// `{"kind": k}` with the fields of that kind.
+fn of_kind(kind: str, move more: Vec<JsonField>) -> Json {
+    let out: Vec<JsonField> = [field("kind", .Str(kind.clone()))]
+    out.append_move(move more)
+    .Object(out)
+}
+
+/// A checked type as JSON. Declared unions, errors and effects are named by their key in the
+/// contract's `types`, `errors` and `effects`.
+fn term_json(t: check.TypeTerm) -> Json {
+    match t {
+        .Int => of_kind("int", [])
+        .Float => of_kind("float", [])
+        .String => of_kind("string", [])
+        .Bool => of_kind("bool", [])
+        .Unit => of_kind("unit", [])
+        .Never => of_kind("never", [])
+        .Range => of_kind("range", [])
+        .View(v) => of_kind("view", [field("name", .Str(v.clone()))])
+        .Tuple(items) => of_kind("tuple", [field("items", terms_json(items))])
+        .List(i) => of_kind("list", [field("item", term_json(i.view()))])
+        .Option(i) => of_kind("option", [field("item", term_json(i.view()))])
+        .Result(ok, errors) => of_kind("result", [field("ok", term_json(ok.view())), field("errors", json_strings(errors))])
+        .Error(errors) => of_kind("error", [field("errors", json_strings(errors))])
+        .Record { fields, rest } => {
+            let shown: Vec<Json> = []
+            for f in fields { shown.push(.Object([field("name", .Str(f.name.clone())), field("type", term_json(f.ty))])) }
+            let tail: Json = .Null
+            if rest is .Some(r) { tail = term_json(r.view()) }
+            of_kind("record", [field("fields", .Array(shown)), field("rest", tail)])
+        }
+        .Union(name, args) => of_kind("named", [field("ref", .Str(name.clone())), field("args", terms_json(args))])
+        .Var(v) => of_kind("var", [field("name", .Str(v.clone()))])
+        .Fn { params, result, requires_ } => of_kind("function", [field("params", terms_json(params)), field("result", term_json(result.view())), field("requires", json_strings(requires_))])
+        .Capability(e) => of_kind("capability", [field("effect", .Str(e.clone()))])
+        .Internal { kind, text } => of_kind("internal", [field("of", .Str(kind.clone())), field("text", .Str(text.clone()))])
+        .Unknown => of_kind("unknown", [])
+    }
+}
+
+fn effect_json(name: str, all: check.Interfaces, origins: Origins) -> Json {
+    let out = origin_fields(name, origins)
+    let .Some(e) = all.effects.lookup(name) else {
+        out.push(field("declared", .Bool(false)))
+        return .Object(out)
+    }
+    let operations: Vec<Json> = []
+    for op in e.operations {
+        operations.push(.Object([
+            field("name", .Str(op.name.clone()))
+            field("params", fields_json(op.params))
+            field("answer", term_json(op.answer))
+            field("written_answer", opt_json(op.written_answer))
+        ]))
+    }
+    out.push(field("type_params", json_strings(e.type_params)))
+    out.push(field("keys", .Uint(e.keys)))
+    out.push(field("includes", json_strings(e.includes)))
+    out.push(field("operations", .Array(operations)))
+    .Object(out)
+}
+
+fn type_json(name: str, all: check.Interfaces, origins: Origins) -> Option<Json> {
+    let out = origin_fields(name, origins)
+    if all.unions.lookup(name) is .Some(u) {
+        out.push(field("kind", .Str("union")))
+        out.push(field("type_params", json_strings(u.type_params)))
+        if hidden(name, origins) {
+            out.push(field("alternatives", .Null))
+            return .Some(.Object(out))
+        }
+        let alternatives: Vec<Json> = []
+        for a in u.alternatives { alternatives.push(.Object([field("name", .Str(a.name.clone())), field("owner", .Str(a.owner.clone())), field("fields", fields_json(a.fields))])) }
+        out.push(field("alternatives", .Array(alternatives)))
+        return .Some(.Object(out))
+    }
+    let .Some(a) = all.aliases.lookup(name) else { return .None }
+    out.push(field("kind", .Str("alias")))
+    out.push(field("type_params", json_strings(a.type_params)))
+    out.push(field("target", term_json(a.target)))
+    .Some(.Object(out))
+}
+
+fn error_json(name: str, all: check.Interfaces, origins: Origins) -> Json {
+    let out = origin_fields(name, origins)
+    let payload: Json = .Array([])
+    if all.errors.lookup(name) is .Some(e) { payload = fields_json(e.fields) }
+    out.push(field("fields", payload))
+    .Object(out)
+}

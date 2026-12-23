@@ -1,0 +1,747 @@
+/// A one-line-per-declaration S-expression rendering of a program (port of
+/// crates/telos-syntax/src/dump.rs, whose documentation describes the format).
+namespace syntax
+
+/// Render `program`, parsed from `source`, one declaration per line.
+pub fn dump(program: ast.Program, source: core.Source) -> str {
+    let d = Printer { source, out: std.text.Builder.new() }
+    for i in 0..program.decls.len() {
+        if i > 0 { d.w("\n") }
+        d.decl(program.decls[i])
+    }
+    let Printer { out, .. } = move d
+    out.finish()
+}
+
+/// `value` as a JSON string, escaped as JavaScript's `JSON.stringify` escapes it.
+pub fn json_string(value: str) -> str {
+    let out = std.text.Builder.new()
+    push_json(mut out, value)
+    out.finish()
+}
+
+fn push_json(mut out: std.text.Builder, value: str) {
+    out.push_str("\"")
+    let run: u64 = 0
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if b >= 0x20 && b != '"' && b != '\\' { continue }
+        out.push_str(value[run..i])
+        run = i + 1
+        match b {
+            '"' => out.push_str("\\\"")
+            '\\' => out.push_str("\\\\")
+            '\n' => out.push_str("\\n")
+            '\r' => out.push_str("\\r")
+            '\t' => out.push_str("\\t")
+            8 => out.push_str("\\b")
+            12 => out.push_str("\\f")
+            _ => {
+                out.push_str("\\u")
+                out.push_hex(b.to_u64(), 4, .Lower)
+            }
+        }
+    }
+    out.push_str(value[run..value.len()])
+    out.push_str("\"")
+}
+
+struct Printer {
+    source: view core.Source
+    out: std.text.Builder
+}
+
+fn Printer.w(mut d: Printer, text: str) { d.out.push_str(text) }
+
+fn Printer.at(mut d: Printer, span: core.Span) {
+    let p = d.source.position(span.start)
+    d.w(" @")
+    d.out.push_u64(p.line.to_u64())
+    d.w(":")
+    d.out.push_u64(p.utf16_column.to_u64())
+}
+
+/// `(head @line:col`.
+fn Printer.head(mut d: Printer, head: str, span: core.Span) {
+    d.w(head)
+    d.at(span)
+}
+
+/// `(head name @line:col`.
+fn Printer.named(mut d: Printer, head: str, name: str, span: core.Span) {
+    d.w(head)
+    d.w(name)
+    d.at(span)
+}
+
+fn Printer.decl(mut d: Printer, decl: ast.Decl) {
+    match decl {
+        .Effect(x) => d.effect(x)
+        .Error(x) => {
+            d.named("(error ", x.name.name, x.span)
+            d.w(" ")
+            d.params(x.fields)
+            d.w(")")
+        }
+        .Impl(x) => d.impl_decl(x)
+        .Fn(x) => {
+            d.named("(fn ", x.name.name, x.span)
+            d.w(" ")
+            d.params(x.params)
+            d.w(" ")
+            d.opt_ty(x.ret)
+            d.w(" ")
+            d.reqs(x.reqs)
+            d.w(" ")
+            d.block(x.body)
+            d.w(")")
+        }
+        .Machine(x) => d.machine(x)
+        .Type(x) => d.type_decl(x)
+        .ErrorSet(x) => {
+            d.named(if x.grouped { "(errorgroup " } else { "(errorset " }, x.name.name, x.span)
+            for m in x.members {
+                d.w(if m.spread { " .." } else { " " })
+                d.w(m.name.name)
+            }
+            d.w(")")
+        }
+    }
+}
+
+fn Printer.arms(mut d: Printer, arms: Vec<ast.MatchArm>) {
+    for arm in arms {
+        d.head(" (arm", arm.span)
+        d.w(" ")
+        d.pattern(arm.pattern)
+        if arm.guard is .Some(guard) {
+            d.w(" (if ")
+            d.expr(guard)
+            d.w(")")
+        }
+        d.w(" ")
+        d.expr(arm.body)
+        d.w(")")
+    }
+}
+
+/// ` (init stmt ...)`, or another head.
+fn Printer.stmts(mut d: Printer, head: str, stmts: Vec<ast.Stmt>) {
+    d.w(head)
+    for s in stmts {
+        d.w(" ")
+        d.stmt(s)
+    }
+    d.w(")")
+}
+
+fn Printer.patterns(mut d: Printer, items: Vec<ast.Pattern>) {
+    for x in items {
+        d.w(" ")
+        d.pattern(x)
+    }
+    d.w(")")
+}
+
+fn Printer.exprs(mut d: Printer, items: Vec<ast.Expr>) {
+    for x in items {
+        d.w(" ")
+        d.expr(x)
+    }
+    d.w(")")
+}
+
+fn Printer.types(mut d: Printer, items: Vec<ast.Type>) {
+    for x in items {
+        d.w(" ")
+        d.ty(x)
+    }
+    d.w(")")
+}
+
+fn Printer.impl_decl(mut d: Printer, x: ast.ImplDecl) {
+    if x.kind == ast.ImplKind.Named { d.named("(impl ", x.name.name, x.span) } else { d.named("(impl impl ", x.effect.name, x.span) }
+    d.w(" ")
+    d.params(x.params)
+    d.w(" ")
+    d.w(x.effect.name)
+    if x.spreads.len() > 0 {
+        d.w(" (spreads")
+        for s in x.spreads {
+            d.w(" ")
+            d.w(s.name)
+        }
+        d.w(")")
+    }
+    d.stmts(" (init", x.init)
+    for c in x.clauses {
+        d.named(" (clause ", c.op.name, c.span)
+        d.w(" (pats")
+        d.patterns(c.patterns)
+        d.w(" ")
+        if c.resume is .Some(r) { d.w(r.name) } else { d.w("-") }
+        d.w(" ")
+        d.expr(c.body)
+        d.w(")")
+    }
+    if x.completion is .Some(c) {
+        d.head(" (completion", c.span)
+        d.w(" ")
+        d.pattern(c.pattern)
+        d.w(" ")
+        d.expr(c.body)
+        d.w(")")
+    }
+    d.w(")")
+}
+
+/// ` (name Type)` of a constructor or operation parameter.
+fn Printer.op_param(mut d: Printer, x: ast.OpParam) {
+    d.w(" (")
+    if x.name is .Some(n) { d.w(n.name) } else { d.w("_") }
+    d.w(" ")
+    d.ty(x.ty)
+    d.w(")")
+}
+
+fn Printer.type_decl(mut d: Printer, x: ast.TypeDecl) {
+    d.named("(type ", x.name.name, x.span)
+    d.w(" (tparams")
+    for t in x.params {
+        d.w(" ")
+        d.w(t.name)
+    }
+    d.w(") ")
+    match x.body {
+        .Alias(ty) => d.ty(ty)
+        .Union(alts) => {
+            d.w("(union")
+            for alt in alts {
+                match alt {
+                    .Ctor { name, fields, span } => {
+                        d.named(" (alt ", name.name, span)
+                        for f in fields { d.op_param(f) }
+                        d.w(")")
+                    }
+                    .Spread(ty) => {
+                        d.w(" (spread ")
+                        d.ty(ty)
+                        d.w(")")
+                    }
+                }
+            }
+            d.w(")")
+        }
+    }
+    d.w(")")
+}
+
+fn Printer.rest(mut d: Printer, rest: Option<ast.Ident>) {
+    if rest is .Some(id) {
+        d.w(" ..")
+        d.w(id.name)
+    }
+    d.w(")")
+}
+
+fn Printer.effect(mut d: Printer, x: ast.EffectDecl) {
+    d.named("(effect ", x.name.name, x.span)
+    for case in x.cases {
+        d.named(" (op ", case.name.name, case.span)
+        d.w(" (params")
+        for q in case.params { d.op_param(q) }
+        d.w(") ")
+        if case.answer is .Some(answer) { d.ty(answer) } else { d.w("Unit") }
+        d.w(")")
+    }
+    d.w(")")
+}
+
+fn Printer.machine(mut d: Printer, x: ast.MachineDecl) {
+    d.named("(machine ", x.name.name, x.span)
+    d.w(" ")
+    d.params(x.params)
+    d.w(" ")
+    d.w(x.effect.name)
+    d.w(" ")
+    if x.inline_effect is .Some(e) { d.effect(e) } else { d.w("-") }
+    d.w(" ")
+    d.reqs(x.reqs)
+    match x.state {
+        .Cases(cases) => {
+            d.w(" (states")
+            for case in cases {
+                d.named(" (state ", case.name.name, case.span)
+                d.w(" ")
+                d.params(case.fields)
+                d.w(")")
+            }
+            d.w(") -")
+        }
+        .Type(ty) => {
+            d.w(" - ")
+            d.ty(ty)
+        }
+    }
+    d.stmts(" (init", x.init)
+    d.w(" ")
+    d.expr(x.initial)
+    for c in x.clauses {
+        d.head(" (mclause", c.span)
+        d.w(" ")
+        d.pattern(c.state)
+        d.w(" ")
+        d.w(c.op.name)
+        d.w(" (pats")
+        d.patterns(c.patterns)
+        d.w(" ")
+        d.expr(c.body)
+        d.w(if c.group.is_some() { " grouped)" } else { " paired)" })
+    }
+    d.w(")")
+}
+
+fn Printer.params(mut d: Printer, params: Vec<ast.Param>) {
+    d.w("(params")
+    for x in params {
+        d.w(" (")
+        d.w(x.name.name)
+        d.w(" ")
+        d.opt_ty(x.ty)
+        d.w(")")
+    }
+    d.w(")")
+}
+
+/// `requires _` prints as no `requires`, as the reference reads it.
+fn Printer.reqs(mut d: Printer, reqs: Option<ast.Requires>) {
+    if reqs is .Some(r) {
+        if r.effects is .Some(effects) {
+            d.w("(requires")
+            for e in effects {
+                d.w(" ")
+                d.w(e.name)
+            }
+            d.w(")")
+            return
+        }
+    }
+    d.w("-")
+}
+
+fn Printer.opt_ty(mut d: Printer, ty: Option<ast.Type>) { if ty is .Some(t) { d.ty(t) } else { d.w("-") } }
+
+fn Printer.ty(mut d: Printer, ty: ast.Type) {
+    match ty.kind {
+        .Name { name, args } => {
+            if args.len() == 0 { d.w(name.name) } else {
+                d.w("(")
+                d.w(name.name)
+                d.types(args)
+            }
+        }
+        .Tuple(items) => {
+            d.w("(tuple")
+            d.types(items)
+        }
+        .Hole => d.w("_")
+        .Union(items) => {
+            d.w("(union")
+            d.types(items)
+        }
+        .Record { fields, rest } => {
+            d.w("(record")
+            for f in fields {
+                d.w(" (")
+                d.w(f.name.name)
+                d.w(" ")
+                d.ty(f.ty)
+                d.w(")")
+            }
+            d.rest(rest)
+        }
+        .Spread(name) => {
+            d.w("..")
+            d.w(name.name)
+        }
+        .Fn { params, ret, reqs } => {
+            d.w("(fn(params")
+            d.types(params)
+            d.w(" ")
+            if ret is .Some(t) { d.ty(t.view()) } else { d.w("-") }
+            d.w(" ")
+            d.reqs(reqs)
+            d.w(")")
+        }
+        .Full { payload, rows } => {
+            d.w("(full")
+            d.ty(payload.view())
+            for row in rows {
+                d.w(" ..")
+                d.w(row.name)
+            }
+            d.w(")")
+        }
+    }
+}
+
+fn Printer.int(mut d: Printer, value: ast.IntLiteral) {
+    if value.negative { d.w("-") }
+    d.w(value.digits)
+}
+
+fn Printer.pattern(mut d: Printer, pattern: ast.Pattern) {
+    let at = pattern.anchor()
+    match pattern.kind {
+        .Wild => d.w("_")
+        .Bind(name) => {
+            d.w("(bind ")
+            d.w(name.name)
+            d.w(")")
+        }
+        .Lit(literal) => {
+            d.w("(lit ")
+            match literal {
+                .Int(value) => d.int(value)
+                .Str(value) => push_json(mut d.out, value)
+                .Bool(value) => d.w(if value { "true" } else { "false" })
+            }
+            d.w(")")
+        }
+        .Range { start, end } => {
+            d.w("(range ")
+            d.int(start)
+            d.w(" ")
+            d.int(end)
+            d.w(")")
+        }
+        .Tuple(items) => {
+            d.w("(ptuple")
+            d.patterns(items)
+        }
+        .Ctor { name, args } => {
+            d.named("(ctor ", name.name, at)
+            d.patterns(args)
+        }
+        .Request { effect, op, args } => {
+            d.w("(request ")
+            d.w(effect.name)
+            d.named(".", op.name, at)
+            d.patterns(args)
+        }
+        .Alias { pattern: inner, name, .. } => {
+            d.head("(alias", at)
+            d.w(" ")
+            d.w(name.name)
+            d.w(" ")
+            d.pattern(inner.view())
+            d.w(")")
+        }
+        .Or(alternatives) => {
+            d.head("(or", at)
+            d.patterns(alternatives)
+        }
+        .Record { fields, rest } => {
+            d.w("(precord")
+            for f in fields {
+                d.w(" (")
+                d.w(f.name.name)
+                d.w(" ")
+                if f.pattern is .Some(inner) { d.pattern(inner) } else { d.w("-") }
+                d.w(")")
+            }
+            d.rest(rest)
+        }
+    }
+}
+
+fn Printer.block(mut d: Printer, block: ast.Block) {
+    d.head("(block", block.span)
+    d.stmts("", block.stmts)
+}
+
+fn Printer.if_expr(mut d: Printer, e: ast.If) {
+    d.head("(if", e.span)
+    d.w(" ")
+    d.expr(e.cond)
+    d.w(" ")
+    d.block(e.then)
+    d.w(" ")
+    if e.otherwise is .Some(other) {
+        match other {
+            .Block(block) => d.block(block)
+            .If(inner) => d.if_expr(inner.view())
+        }
+    } else { d.w("-") }
+    d.w(")")
+}
+
+/// `(head @l:c operand)`.
+fn Printer.one(mut d: Printer, head: str, at: core.Span, operand: ast.Expr) {
+    d.head(head, at)
+    d.w(" ")
+    d.expr(operand)
+    d.w(")")
+}
+
+/// `(head @l:c a b)`.
+fn Printer.two(mut d: Printer, head: str, at: core.Span, a: ast.Expr, b: ast.Expr) {
+    d.head(head, at)
+    d.w(" ")
+    d.expr(a)
+    d.w(" ")
+    d.expr(b)
+    d.w(")")
+}
+
+/// `(head @l:c)`.
+fn Printer.leaf(mut d: Printer, head: str, at: core.Span) {
+    d.head(head, at)
+    d.w(")")
+}
+
+fn Printer.transfer(mut d: Printer, head: str, at: core.Span, value: Option<Box<ast.Expr>>) {
+    d.head(head, at)
+    d.w(" ")
+    if value is .Some(v) { d.expr(v.view()) } else { d.w("-") }
+    d.w(")")
+}
+
+fn Printer.loop_expr(mut d: Printer, l: ast.Loop, at: core.Span) {
+    match l.kind {
+        .Loop => d.head("(loop", at)
+        .While(cond) => {
+            d.head("(while", at)
+            d.w(" ")
+            d.expr(cond)
+        }
+        .For { binder, items, .. } => {
+            d.w("(for ")
+            match binder.kind {
+                .Bind(name) => d.w(name.name)
+                .Wild => d.w("_")
+                _ => d.pattern(binder)
+            }
+            d.at(at)
+            d.w(" ")
+            d.expr(items)
+        }
+    }
+    d.w(" ")
+    d.block(l.body)
+    d.w(")")
+}
+
+fn Printer.expr(mut d: Printer, e: ast.Expr) {
+    let at = e.anchor()
+    match e.kind {
+        .Int(value) => {
+            d.w("(int ")
+            d.int(value)
+            d.leaf("", at)
+        }
+        .Str(value) => {
+            d.w("(str ")
+            push_json(mut d.out, value)
+            d.leaf("", at)
+        }
+        .Float(text) => {
+            d.w("(float ")
+            d.leaf(text, at)
+        }
+        .Interp(parts) => {
+            d.head("(interp", at)
+            for part in parts {
+                d.w(" ")
+                match part {
+                    .Text(text) => push_json(mut d.out, text)
+                    .Expr(inner) => d.expr(inner)
+                }
+            }
+            d.w(")")
+        }
+        .List(items) => {
+            d.head("(list", at)
+            d.exprs(items)
+        }
+        .Loop(l) => d.loop_expr(l.view(), at)
+        .Break(value) => d.transfer("(break", at, value)
+        .Return(value) => d.transfer("(return", at, value)
+        .Incoming { effect, .. } => {
+            d.w("(incoming ")
+            d.w(effect.name)
+            d.w(")")
+        }
+        .Evidence(effect) => {
+            d.head("(evidence", at)
+            d.w(" ")
+            d.w(effect)
+            d.w(")")
+        }
+        .TypePath(t, _) => {
+            d.w("(type-path ")
+            d.ty(t.view())
+            d.w(")")
+        }
+        .Request(operand, _) => d.one("(request", at, operand.view())
+        .Continue => d.leaf("(continue", at)
+        .Bool(value) => d.leaf(if value { "(bool true" } else { "(bool false" }, at)
+        .Unit => d.leaf("(unit", at)
+        .Tuple(items) => {
+            d.head("(tuple", at)
+            d.exprs(items)
+        }
+        .Var(name) => {
+            d.w("(var ")
+            d.leaf(name, at)
+        }
+        .Block(block) => d.block(block)
+        .Lambda(boxed) => {
+            let l = boxed.view()
+            d.head("(lambda", at)
+            d.w(" ")
+            d.params(l.params)
+            d.w(" ")
+            d.opt_ty(l.ret)
+            d.w(" ")
+            d.reqs(l.reqs)
+            d.w(" ")
+            d.block(l.body)
+            d.w(")")
+        }
+        .If(inner) => d.if_expr(inner.view())
+        .Negate(operand) => d.one("(neg", at, operand.view())
+        .Binary { op, left, right, .. } => {
+            d.w("(binary ")
+            d.two(op.as_str(), at, left.view(), right.view())
+        }
+        .Member { object, name } => {
+            d.w("(member ")
+            d.one(name.name, at, object.view())
+        }
+        .Propagate { operand, .. } => d.one("(prop", at, operand.view())
+        .Index { object, index, .. } => d.two("(index", at, object.view(), index.view())
+        .Forward { operand, .. } => d.one("(forward", at, operand.view())
+        .Call { callee, args, .. } => {
+            d.head("(call", at)
+            d.w(" ")
+            d.expr(callee.view())
+            for arg in args {
+                d.w(" ")
+                match arg {
+                    .Expr(a) => d.expr(a)
+                    .Hole(_) => d.w("_")
+                }
+            }
+            d.w(")")
+        }
+        .Impl(decl) => d.impl_decl(decl.view())
+        .Provision(items) => {
+            d.head("(provision", at)
+            d.exprs(items)
+        }
+        .With(boxed) => {
+            let x = boxed.view()
+            d.head("(given", at)
+            d.w(" ")
+            d.expr(x.body)
+            d.w(" ")
+            d.expr(x.implementation)
+            d.w(" ")
+            if x.alias is .Some(a) { d.w(a.name) } else { d.w("-") }
+            d.w(")")
+        }
+        .Match(boxed) => {
+            let m = boxed.view()
+            d.head("(match", at)
+            d.w(" ")
+            d.expr(m.scrutinee)
+            d.arms(m.arms)
+            d.w(")")
+        }
+        .Capture(block) => {
+            d.head("(capture", at)
+            d.w(" ")
+            d.block(block)
+            d.w(")")
+        }
+        .CausedBy { error, cause, .. } => d.two("(caused_by", at, error.view(), cause.view())
+        .Record(entries) => {
+            d.head("(record", at)
+            for entry in entries {
+                match entry {
+                    .Field { name, value } => {
+                        d.w(" (")
+                        d.w(name.name)
+                        d.w(" ")
+                        d.expr(value)
+                    }
+                    .Spread(value) => {
+                        d.w(" (.. ")
+                        d.expr(value)
+                    }
+                }
+                d.w(")")
+            }
+            d.w(")")
+        }
+        .Absent { operand, .. } => d.one("(absent", at, operand.view())
+        .OptionalMember { object, name, .. } => {
+            d.w("(optmember ")
+            d.one(name.name, at, object.view())
+        }
+        .Coalesce { value, fallback, .. } => d.two("(coalesce", at, value.view(), fallback.view())
+    }
+}
+
+fn Printer.stmt(mut d: Printer, stmt: ast.Stmt) {
+    match stmt.kind {
+        .Let { name, mutable, ty, init } => {
+            d.named(if mutable { "(let-mut " } else { "(let " }, name.name, stmt.span)
+            d.w(" ")
+            d.opt_ty(ty)
+            d.w(" ")
+            d.expr(init)
+        }
+        .Assign { name, value } => {
+            d.named("(assign ", name.name, stmt.span)
+            d.w(" ")
+            d.expr(value)
+        }
+        .LetPattern { pattern, init } => {
+            d.head("(let-pattern", stmt.span)
+            d.w(" ")
+            d.pattern(pattern)
+            d.w(" ")
+            d.expr(init)
+        }
+        .SetField { root, path, value } => {
+            d.w("(set ")
+            d.w(root.name)
+            for selector in path {
+                match selector {
+                    .Field(name) => {
+                        d.w(".")
+                        d.w(name.name)
+                    }
+                    .Index { .. } => d.w("[_]")
+                }
+            }
+            d.at(stmt.span)
+            for selector in path {
+                if selector is .Index { index, .. } {
+                    d.w(" ")
+                    d.expr(index)
+                }
+            }
+            d.w(" ")
+            d.expr(value)
+        }
+        .Expr(e) => {
+            d.head("(expr", stmt.span)
+            d.w(" ")
+            d.expr(e)
+        }
+    }
+    d.w(")")
+}

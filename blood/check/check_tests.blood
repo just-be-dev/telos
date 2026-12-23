@@ -1,0 +1,55 @@
+/// Whole programs through the parser and the checker. The expected texts are what
+/// `telos check --types` prints for the same programs; the broad comparison is
+/// tools/parity_check.py.
+namespace check
+
+fn verdict(text: str) -> str {
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return "too large" }
+    let parsed = try syntax.parse(source)
+    if parsed is .Err(d) { return d.render(source) }
+    let .Ok(program) = parsed else { return "" }
+    let r = check(program)
+    let out: str = ""
+    for d in r.diagnostics { out.push("${d.render(source)}; ") }
+    for t in r.types { out.push("${t.name}: ${t.ty}; ") }
+    out.push(r.status.as_str())
+    out
+}
+
+test "generalizes and infers error rows" {
+    assert verdict("error Odd(n: Int)\nfn id(x) { x }\nfn f(n) { n == 3 ? { Odd(n) } ?? { id(n) * 2 } }\nfn g(n) { f(n)! + 1 }\n") == "f: fn(Int) -> Result<Int, Odd>; g: fn(Int) -> Result<Int, Odd>; id: fn('a) -> 'a; verified"
+}
+
+test "locates a mismatch and keeps the declared type" {
+    assert verdict("fn f(r: Range) -> List<Int> {\n    r\n}\n") == "t:1:29: error[type-mismatch]: f returns: expected List<Int>, found Range; f: fn(Range) -> List<Int>; rejected"
+}
+
+test "a missing case is named" {
+    assert verdict("type T = | A(Int) | B\nfn f(t: T) -> Int { match t { A(n) => n } }\n") == "t:2:21: error[non-exhaustive]: This match does not cover B; add an arm for it or a catch-all _; f: fn(T) -> Int; rejected"
+}
+
+test "a closure over a cell may not escape" {
+    assert verdict("fn f() { mut n = 0\n fn { n } }\n") == "t:1:8: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation; f: fn() -> fn() -> Int; rejected"
+}
+
+
+fn refusal(text: str, policy: LoadPolicy) -> str {
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return "too large" }
+    let loaded = try load(source, policy)
+    match loaded {
+        .Ok(l) => "loaded ${l.report.status.as_str()}"
+        .Err(e) => "${e.causes().len()} | ${e.message()} | ${e.render(source)}"
+    }
+}
+
+test "the load gate sums up why it refused a program" {
+    let wrong = "fn f() -> Int { x }\nfn g() -> Int { \"a\" }\n"
+    assert refusal(wrong, .AllowIncomplete) == "2 | Type check failed with 2 error(s); first: Unknown name x | t:1:17: error[unknown-name]: Unknown name x\nt:2:15: error[type-mismatch]: g returns: expected Int, found String"
+    let open = "fn eq(a, b) { a == b }\n"
+    let cause = "Comparison of a value whose type is generic here; that it is comparable is not checked"
+    assert refusal(open, .RequireVerified) == "1 | Type check incomplete: 1 part(s) not checked; first: $cause | t:1:17: incomplete[unchecked]: $cause"
+    assert refusal(open, .AllowIncomplete) == "loaded incomplete"
+    assert refusal("fn f( {\n", .RequireVerified) == "1 | Type check failed with 1 error(s); first: Expected ident but found end of input | t:2:1: error[syntax]: Expected ident but found end of input"
+}

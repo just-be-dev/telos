@@ -1,0 +1,17 @@
+type L<T> = | Nil | Cons(T, L<T>)
+type W<T> = | One(T) | Deep(W<(T, T)>)
+fn a(x: L<Int>) { match x {
+    Nil => 1
+    Cons(1, _) => 2
+    Cons(_, Cons(_, Nil)) => 3 } }
+fn b(x: L<L<Bool>>) { match x {
+    Nil => 1
+    Cons(Nil, _) => 2
+    Cons(Cons(true, _), Nil) => 3 } }
+fn c(x: L<Int>, y: L<Int>) { match (x, y) {
+    (Nil, Nil) => 1
+    (Cons(_, _), Cons(_, _)) => 2 } }
+fn d(x: W<Bool>) { match x {
+    One(true) => 1
+    Deep(One((true, _))) => 2
+    Deep(Deep(_)) => 3 } }

@@ -1,0 +1,91 @@
+/// The unit tests of crates/telos-syntax/src/lexer.rs.
+namespace syntax
+
+fn lexed(text: str) -> Tokens fails { core.SourceTooLarge, core.Diagnostic } { tokenize(core.Source.new("t", text.clone())?)? }
+
+fn kinds(text: str) -> Vec<TokenKind> fails { core.SourceTooLarge, core.Diagnostic } {
+    let out: Vec<TokenKind> = []
+    for t in lexed(text)?.list { out.push(t.kind) }
+    out
+}
+
+fn assert_lex_error(text: str, message: str, line: u32, column: u32) fails { core.SourceTooLarge } {
+    let source = core.Source.new("t", text.clone())?
+    let result = try tokenize(source)
+    match result {
+        .Ok(_) => { assert false }
+        .Err(d) => {
+            assert d.message == message
+            assert d.code == "syntax"
+            assert d.js_location(source) == Option.Some((line, column))
+        }
+    }
+}
+
+test "longest symbol wins" {
+    let got = kinds("|> <| <- -> => == != <= >= && || .. - < > | = _")?
+    let want: Vec<Symbol> = [.PipeRight, .PipeLeft, .ArrowLeft, .Arrow, .FatArrow, .EqEq, .NotEq, .LtEq, .GtEq, .AndAnd, .OrOr, .DotDot, .Minus, .Lt, .Gt, .Bar, .Eq, .Underscore]
+    assert got.len() == want.len() + 1
+    for i in 0..want.len() { assert got[i] == TokenKind.Symbol(want[i]) }
+    assert got[want.len()] == TokenKind.Eof
+}
+
+test "words keywords and contextual names" {
+    let want: Vec<TokenKind> = [.Keyword(.Effect), .Ident, .Upper, .Ident, .Symbol(.Underscore), .Ident, .Eof]
+    assert kinds("effect machine Int _x _ error")? == want
+}
+
+test "integers are normalized and unbounded" {
+    let got = lexed("007 123456789012345678901234567890")?
+    assert got.ints[0].show() == "7"
+    assert got.ints[0].to_i64() == Option.Some(7)
+    assert got.ints[1].show() == "123456789012345678901234567890"
+    assert got.ints[1].to_i64().is_none()
+    assert got.ints[1].negated().show() == "-123456789012345678901234567890"
+}
+
+test "strings decode escapes" {
+    assert lexed("\"a\\n\\t\\\"\\\\é\"")?.texts[0] == "a\n\t\"\\é"
+    assert lexed("\"\\{}\"")?.texts[0] == "{}"
+}
+
+test "floats and interpolation" {
+    assert kinds("1.50 2.")?[0] == TokenKind.Float
+    let want: Vec<TokenKind> = [.Int, .Symbol(.Dot), .Ident, .Eof]
+    assert kinds("2.x")? == want
+    let got = lexed("\"a {n}-{user.name}\\{n}é\"")?
+    let shown: Vec<str> = []
+    for p in got.interps[0] {
+        match p {
+            .Text(t) => shown.push("text $t")
+            .Path(names) => {
+                let line = "path"
+                for x in names { line.push(" ${x.name}@${x.span.start}-${x.span.end}") }
+                shown.push(move line)
+            }
+        }
+    }
+    let expected: Vec<str> = ["text a ", "path n@4-5", "text -", "path user@8-12 name@13-17", "text {n}é"]
+    assert shown == expected
+}
+
+test "newline flags and comments" {
+    let flags: Vec<bool> = []
+    for t in lexed("a // c\n  b c\n")?.list { flags.push(t.newline_before) }
+    let want: Vec<bool> = [true, true, false, true]
+    assert flags == want
+}
+
+test "lexical errors point at the token" {
+    assert_lex_error("  \"abc\n\"", "Unterminated string literal", 1, 3)?
+    assert_lex_error("\"abc", "Unterminated string literal", 1, 1)?
+    assert_lex_error("é \"{x}\"", "Unexpected character 'é'", 1, 1)?
+    let interp = "Interpolation takes a name or a field path, as in {name} or {user.name}; write \\{ for a literal brace"
+    assert_lex_error("x \"a{x + 1}\"", interp, 1, 5)?
+    assert_lex_error("x \"{ x}\"", interp, 1, 4)?
+    assert_lex_error("x \"{X}\"", interp, 1, 4)?
+    assert_lex_error("x \"{loop}\"", interp, 1, 4)?
+    assert_lex_error("\"\\q\"", "Unknown escape \\q", 1, 1)?
+    assert_lex_error("\"\\", "Unknown escape \\", 1, 1)?
+    assert_lex_error("\"中\" #", "Unexpected character '#'", 1, 5)?
+}

@@ -1,0 +1,20 @@
+effect Q<T> = | Ask(T) -> T | List -> List<T> | Pair -> (T, Int)
+fn a<A, B>(x: Effect<Q<A>, B>, y: Effect<Q<A>, List<B>>) { match x {
+    Q.List => match y {
+    Q.Ask(v) => 1
+    Q.List => 2
+    _ => 3 }
+    _ => 4 } }
+fn b<A, B>(x: Effect<Q<A>, B>, y: Effect<Q<B>, List<A>>) { match x {
+    Q.List => match y {
+    Q.Ask(v) => v
+    Q.List => []
+    _ => [] }
+    _ => [] } }
+fn c<A, B>(x: Effect<Q<A>, (B, Int)>, y: Effect<Q<B>, (A, Int)>) { match x {
+    Q.Ask(v) => match y {
+    Q.Ask(w) => 1
+    Q.Pair => 2 }
+    Q.Pair => match y {
+    Q.Pair => 1
+    Q.Ask(w) => 2 } } }

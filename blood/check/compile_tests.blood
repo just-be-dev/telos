@@ -1,0 +1,51 @@
+/// The checked program and the interfaces of whole programs. The broad comparisons with Rust
+/// are tools/parity_compile.py, fuzz_check.py --artifacts and fuzz_complete.py.
+namespace check
+
+fn tree_of(text: str) -> Verdict {
+    let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0], utf16_len: 0 }
+    verify(syntax.parse(source) ?? ast.Program { decls: [] })
+}
+
+fn shown_insertions(t: Verdict, text: str) -> str {
+    let out: str = ""
+    for i in t.report.elaboration.insertions {
+        let wrap = match i.wrap { .Ok => "Ok", .Some => "Some", .OkSome => "OkSome", .Discard => "Discard" }
+        let target = match i.target { .Value => "", .Reply => " reply", .Absence => " absence" }
+        out.push("${text[i.span.start.to_u64()..i.span.end.to_u64()]}: $wrap$target; ")
+    }
+    out
+}
+
+test "completions name each tail once, in source order" {
+    let text = "error Zero\nfn f(n: Int) -> Result<Int?, Zero> {\n  n == 0 ? { Zero } ?? { n == 1 ? { None } ?? { n } }\n}\nfn g(n) { f(n)!? }\nfn h() -> Unit { 4 }\n"
+    let t = tree_of(text)
+    assert t.report.status == Status.Verified
+    assert shown_insertions(t, text) == "None: Ok; n: OkSome; f(n)!?: Ok absence; f(n)!?: OkSome; 4: Discard; "
+}
+
+test "a written row keeps its order, an inferred one is sorted" {
+    let t = tree_of("effect Counter =\n    | Next -> Int\neffect Log =\n    | Info(m: String) -> Unit\nfn draw() { Log.Info(\"x\")\n Counter.Next }\nfn both() requires { Log, Counter } { draw() }\nfn pure(n: Int) { n + 1 }\n")
+    let p = compile(t.program, t.report)
+    assert std.text.join(p.requirements_of("both"), " ") == "Log Counter"
+    assert std.text.join(p.requirements_of("draw"), " ") == "Counter Log"
+    assert p.requirements_of("pure").is_empty()
+}
+
+test "a signature names its variables across parameters and result" {
+    let t = tree_of("fn apply(f, x) { f(x) }\n")
+    let .Some(s) = t.report.signatures.lookup("apply") else {
+        assert false
+        return
+    }
+    assert std.text.join(s.type_vars, " ") == "'a 'b"
+    assert s.callback_params == [0]
+    assert s.ty == "fn(fn('a) -> 'b, 'a) -> 'b"
+}
+
+test "a contextual constructor is written with its owner" {
+    let t = tree_of("type Size = | Small | Large(n: Int)\nfn f() -> Size { .Large(1) }\n")
+    let found = false
+    syntax.visit_expressions(mut t.program) { e => if e.kind is .TypePath(_, owner) { if owner == "Size" { found = true } } }
+    assert found
+}

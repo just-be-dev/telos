@@ -1,0 +1,38 @@
+effect Show<T> = | show(value: T) -> String
+impl Show<Int> { show(value) => "int" }
+fn walk<k, T, R>(record: { [k]: T, ..R }, n: Int) -> List<T> {
+    let { [k]: a, ..rest } = record
+    let nested = fn(r: Int) {
+        let { [k]: b, ..others } = record
+        b
+    }
+    mut out = [a, nested(1), record[k]]
+    if_(n, k)
+    n == 1 ? {
+        let { [k]: c, ..more } = record
+        out = [c]
+    } ?? n == 2 ? {
+        let ({ [k]: d, ..more }, e) = (record, 1)
+        out = [d]
+    } ?? {
+        let { [k]: { x: f, ..deep }, ..more } = { [k]: { x: a }, ..rest }
+        out = [f]
+    }
+    while n == 3 {
+        let { [k]: g, ..more } = record
+        out = [g]
+    }
+    for { [k]: h, ..more } in [record] { out = [h] }
+    match (record, n) {
+        ({ [k]: i, ..more }, 1) => { out = [i] }
+        ({ [k]: i, ..more } as whole, _) => { out = [i, whole[k]] }
+    }
+    match Some(record) {
+        Some({ [k]: j, ..more }) => { out = [j] }
+        None => ()
+    }
+    let again = { [k]: a, ..rest }
+    out
+}
+fn if_(n: Int, s: String) { () }
+fn main() { (walk({ b: 1, a: 2 }, 1), walk({ z: "s" }, 2)) }

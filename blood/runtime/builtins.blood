@@ -1,0 +1,299 @@
+/// Prelude functions the runtime implements (port of builtins.rs): `List.each`,
+/// `boundary`, `bracket` and the rest. Each runs its callbacks through ordinary frames.
+///
+/// `bracket(acquire, release, use)` is the cleanup primitive: after a successful acquire,
+/// release runs exactly once on every exit of `use`, innermost first. A release is masked:
+/// cancellation requested while one runs waits until it completes.
+namespace rt
+
+// A builtin is `imm(IMM_BUILTIN, kind | id << 6)`; only `B_EXIT` and tasks use the id.
+pub const B_LIST_EACH: u64 = 1
+pub const B_LIST_MAP: u64 = 2
+pub const B_LIST_FILLED: u64 = 3
+pub const B_LIST_GET: u64 = 4
+pub const B_LIST_LENGTH: u64 = 5
+pub const B_RANGE_BY: u64 = 6
+pub const B_SCALARS: u64 = 7
+pub const B_ITER_START: u64 = 8
+pub const B_ITER_STEP: u64 = 9
+pub const B_REV_START: u64 = 10
+pub const B_REV_STEP: u64 = 11
+pub const B_BOUNDARY: u64 = 12
+pub const B_EFFECT_PERFORM: u64 = 13
+/// Invoke through an abstract interface parameter.
+pub const B_PERFORM: u64 = 14
+pub const B_BRACKET: u64 = 15
+/// The exit function of the `boundary` frame with this id.
+pub const B_EXIT: u64 = 16
+/// `error caused_by cause` (§8.5): yields `error`.
+pub const B_CAUSED_BY: u64 = 17
+pub const B_TASK_SCOPE: u64 = 18
+pub const B_TASK_FORK: u64 = 19
+pub const B_ACTOR: u64 = 20
+pub const B_SECONDS: u64 = 21
+/// The handle of the forked task with this id.
+pub const B_TASK_HANDLE: u64 = 22
+/// The argument of a `Task.scope` callback: the scope with this id.
+pub const B_TASK_SCOPE_VALUE: u64 = 23
+
+pub fn builtin_name(b: u64) -> str {
+    match b {
+        B_LIST_EACH => "List.each", B_LIST_MAP => "List.map", B_LIST_FILLED => "List.filled"
+        B_LIST_GET => "List.get", B_LIST_LENGTH => "List.length", B_RANGE_BY => "Range.by"
+        B_SCALARS => "String.scalars", B_ITER_START => "iterate_start", B_ITER_STEP => "iterate_step"
+        B_REV_START => "reverse_start", B_REV_STEP => "reverse_step", B_BOUNDARY => "boundary"
+        B_EFFECT_PERFORM | B_PERFORM => "Effect.perform", B_BRACKET => "bracket", B_EXIT => "exit"
+        B_CAUSED_BY => "caused_by", B_TASK_SCOPE => "Task.scope", B_TASK_FORK => "Task.Fork"
+        B_ACTOR => "actor", B_SECONDS => "seconds", B_TASK_HANDLE => "task", B_TASK_SCOPE_VALUE => "task scope", _ => "?"
+    }
+}
+
+pub fn builtin_arity(b: u64) -> u64 {
+    match b {
+        B_LIST_EACH | B_LIST_MAP | B_LIST_FILLED | B_LIST_GET | B_RANGE_BY | B_ITER_STEP | B_REV_STEP | B_CAUSED_BY | B_ACTOR => 2
+        B_BRACKET => 3
+        B_TASK_HANDLE | B_TASK_SCOPE_VALUE => 0
+        _ => 1
+    }
+}
+
+// How a run continues once a release or a discard has finished (`Next`), with its fields.
+pub const NX_VALUE: u64 = 0    // value: the bracket's result
+pub const NX_GIVE: u64 = 1     // value, capture, ctx
+pub const NX_EVAL: u64 = 2     // node, env, ctx
+pub const NX_TRANSFER: u64 = 3 // transfer kind, value, id
+pub const NX_FAIL: u64 = 4     // error
+
+/// Continue with a `Next`.
+pub fn proceed(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) {
+    match kind {
+        NX_VALUE => give(mut m, a)
+        NX_GIVE => {
+            m.ctx = c
+            give_checked(mut m, a, b != 0)
+        }
+        NX_EVAL => {
+            m.ctx = c
+            eval_next(mut m, a >> 3, b, false)
+        }
+        NX_TRANSFER => transfer(mut m, a >> 3, b, c >> 3)
+        _ => fail_with(mut m, a)
+    }
+}
+
+/// Call the builtin `f` with `m.args`.
+fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap } {
+    let b = (f >> 8) & 63
+    let want = builtin_arity(b)
+    if m.args.len() != want {
+        fail trap(mut m, "arity-mismatch", "${builtin_name(b)} expects $want argument(s), got ${m.args.len()}", site)
+    }
+    if b == B_TASK_HANDLE || b == B_TASK_SCOPE_VALUE { fail trap(mut m, "not-callable", "${builtin_name(b)} is not callable", site) }
+    let a = m.args[0]
+    match b {
+        B_LIST_EACH | B_LIST_MAP => {
+            if !is_obj(m, a, O_LIST) { fail trap(mut m, "type-mismatch", "${builtin_name(b)} expects a List, got ${show_value(m, a)}", site) }
+            let g = m.args[1]
+            let out: u64 = 0
+            if b == B_LIST_MAP {
+                let n = list_len(m, a)
+                out = list_new(mut m, n)
+                for j in 0..n { m.heap[(out >> 3) + 2 + j] = UNIT }
+            }
+            push4(mut m, F_EACH, 0, g, a, 0, out)
+            each(mut m, g, a, 0, out)?
+        }
+        B_LIST_FILLED => list_filled(mut m, site)?
+        B_LIST_GET => {
+            let i = m.args[1]
+            if !is_obj(m, a, O_LIST) || !is_int(i) {
+                fail trap(mut m, "type-mismatch", "List.get expects a List and an Int, got ${show_value(m, a)} and ${show_value(m, i)}", site)
+            }
+            let n = list_len(m, a)
+            let p = position(m, i, n)
+            if p == n { return give(mut m, NONE) }
+            let s = some_value(mut m, list_item(m, a, p))
+            give(mut m, s)
+        }
+        B_LIST_LENGTH => {
+            if !is_obj(m, a, O_LIST) { fail trap(mut m, "type-mismatch", "List.length expects a List, got ${show_value(m, a)}", site) }
+            give(mut m, raw(list_len(m, a)))
+        }
+        B_RANGE_BY => range_by(mut m, site)?
+        B_SCALARS => {
+            if !is_str(a) { fail trap(mut m, "type-mismatch", "String.scalars expects a String, got ${show_value(m, a)}", site) }
+            let v = alloc1(mut m, O_SCALARS, 0, a)
+            give(mut m, v)
+        }
+        B_ITER_START => traversal_start(mut m, site)?
+        B_ITER_STEP => traversal_step(mut m, site)?
+        B_REV_START => reverse_start(mut m, site)?
+        B_REV_STEP => reverse_step(mut m, site)?
+        B_BOUNDARY => {
+            m.boundaries += 1
+            let id = m.boundaries
+            push1(mut m, F_BOUNDARY, 0, raw(id))
+            m.args[0] = imm(IMM_BUILTIN, B_EXIT | (id << 6))
+            apply(mut m, a, site, false)?
+        }
+        B_EFFECT_PERFORM => perform(mut m, a, site, capture, NO_SYM)?
+        B_PERFORM => perform(mut m, a, site, capture, m.sym_perform)?
+        B_BRACKET => {
+            push2(mut m, F_ACQUIRE, 0, m.args[1], m.args[2])
+            m.args.clear()
+            apply(mut m, a, site, true)?
+        }
+        B_EXIT => transfer(mut m, TR_EXIT, a, f >> 14)
+        B_CAUSED_BY => give_checked(mut m, a, capture)
+        B_SECONDS => {
+            if !is_int(a) { fail trap(mut m, "type-mismatch", "seconds expects an Int, got ${show_value(m, a)}", site) }
+            give(mut m, a)
+        }
+        B_TASK_SCOPE => task_scope(mut m, a, site)?
+        B_TASK_FORK => task_fork(mut m, f >> 14, a, site)?
+        B_ACTOR => start_actor(mut m, a, m.args[1], site)?
+        _ => fail internal(mut m, "an unknown builtin")
+    }
+}
+
+/// Something this port does not run yet: reported to the harness as `unsupported`.
+pub fn unported(mut m: Machine, what: str, site: u64) -> Trap { trap(mut m, "unported", "unported: $what", site) }
+
+/// Call `f` on item `next` of `list`, or complete. The `F_EACH` frame is on top.
+fn each(mut m: Machine, f: u64, list: u64, next: u64, out: u64) fails { Trap } {
+    if next >= list_len(m, list) {
+        pop(mut m)
+        return give(mut m, if out == 0 { UNIT } else { out })
+    }
+    set_field(mut m, m.k, 3, raw(next + 1))
+    m.args.clear()
+    m.args.push(list_item(m, list, next))
+    apply(mut m, f, 0, false)?
+}
+
+/// Leave the `F_BRACKET` frame on top with a `Next`: run the release first.
+fn leave_bracket(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) fails { Trap } {
+    let release = field(m, m.k, 1)
+    let resource = field(m, m.k, 2)
+    let wrap = field(m, m.k, 3)
+    pop(mut m)
+    push5(mut m, F_RELEASE, 0, wrap, raw(kind), a, b, c)
+    m.args.clear()
+    m.args.push(resource)
+    apply(mut m, release, 0, true)?
+}
+
+/// Continue the builtin frame on top of the stack with `m.val`.
+fn resume_builtin(mut m: Machine, kind: u64, node: u64) fails { Trap } {
+    let i = (m.k >> 3) + 2
+    let v = m.val
+    match kind {
+        F_EACH => {
+            let f = m.heap[i]
+            let list = m.heap[i + 1]
+            let next = m.heap[i + 2] >> 3
+            let out = m.heap[i + 3]
+            if out != 0 { m.heap[(out >> 3) + 1 + next] = v }
+            each(mut m, f, list, next, out)?
+        }
+        F_BOUNDARY => pop(mut m)
+        F_ACQUIRE => {
+            let release = m.heap[i]
+            let body = m.heap[i + 1]
+            pop(mut m)
+            // A failed acquire runs neither use nor release.
+            let c = ctor_of(m, v)
+            if c == C_ERR { return }
+            let resource = if c == C_OK { at(m, v, 0) } else { v }
+            push3(mut m, F_BRACKET, 0, release, resource, raw(if c == C_OK { 1 } else { 0 }))
+            m.args.clear()
+            m.args.push(resource)
+            apply(mut m, body, 0, true)?
+        }
+        F_BRACKET => leave_bracket(mut m, NX_VALUE, v, 0, 0)?
+        F_RELEASE => released(mut m, v)
+        F_UNWOUND => {
+            let a = m.heap[i]
+            let b = m.heap[i + 1]
+            let c = m.heap[i + 2]
+            let d = m.heap[i + 3]
+            pop(mut m)
+            proceed(mut m, a >> 3, b, c, d)
+        }
+        F_ACTOR_CALL => {
+            let capture = m.heap[i] != 0
+            pop(mut m)
+            give_checked(mut m, v, capture)
+        }
+        F_WAIT_MAP => {
+            let f = m.heap[i]
+            pop(mut m)
+            m.args.clear()
+            m.args.push(v)
+            apply(mut m, f, 0, true)?
+        }
+        F_TASK_START => {
+            let f = m.heap[i]
+            pop(mut m)
+            m.args.clear()
+            apply(mut m, f, 0, true)?
+        }
+        F_TASK_BASE => {
+            pop(mut m)
+            exit_task(mut m, v)?
+        }
+        F_TASK_SCOPE => {
+            let scope = m.heap[i] >> 3
+            let closing = m.heap[i + 1] != 0
+            let kind = m.heap[i + 2] >> 3
+            let a = m.heap[i + 3]
+            let b = m.heap[i + 4]
+            let c = m.heap[i + 5]
+            pop(mut m)
+            if closing { close_tasks(mut m, scope, kind, a, b, c)? } else { close_tasks(mut m, scope, NX_VALUE, v, 0, 0)? }
+        }
+        F_ACTOR => leave_actor(mut m, NX_VALUE, v, 0, 0)?
+        F_ACTOR_START => {
+            let config = m.heap[i]
+            let service = m.heap[i + 1] >> 3
+            pop(mut m)
+            install_actor(mut m, service, config)?
+        }
+        F_ACTOR_REPLY => {
+            let to = m.heap[i] >> 3
+            let service = m.heap[i + 1] >> 3
+            pop(mut m)
+            if to != 0 { reply(mut m, to, v) }
+            serve(mut m, service)?
+        }
+        F_ACTOR_SERVE => fail internal(mut m, "an actor's service loop received a value")
+        F_WAIT => fail internal(mut m, "a Wait decision received a value")
+        _ => fail internal(mut m, "an unknown frame $kind")
+    }
+}
+
+/// The release of the `F_RELEASE` frame on top completed with `v`.
+fn released(mut m: Machine, v: u64) {
+    let i = (m.k >> 3) + 2
+    let wrap = m.heap[i] != 0
+    let kind = m.heap[i + 1] >> 3
+    let a = m.heap[i + 2]
+    let b = m.heap[i + 3]
+    let c = m.heap[i + 4]
+    pop(mut m)
+    let failed = ctor_of(m, v) == C_ERR
+    if kind == NX_VALUE {
+        // The use's failure stays primary; the release's is secondary.
+        if failed && ctor_of(m, a) == C_ERR { m.causes.push(at(m, v, 0)) } else if failed { a = v } else if (wrap || is_result(m, v)) && !is_result(m, a) {
+            a = ok_value(mut m, a)
+        }
+    } else if failed { m.causes.push(at(m, v, 0)) }
+    // A cancellation that waited for this release starts now, unless the run is unwinding
+    // for a defect, which stays its outcome.
+    let defect = kind == NX_TRANSFER && a == raw(TR_DEFECT)
+    if m.cancel_requested && !defect && !releasing(m) {
+        m.cancel_requested = false
+        return transfer(mut m, TR_CANCEL, 0, 0)
+    }
+    proceed(mut m, kind, a, b, c)
+}

@@ -1,0 +1,10 @@
+machine door(limit: Int) {
+    effect = | Open | Knock(n: Int) -> Int
+    state = | Shut | Ajar(times: Int)
+    let top = limit + 1
+    initial Ajar(top)
+    Shut, Open => Ajar(limit)
+    Ajar(n), Open => Ajar(n + top)
+    s, Knock(k) => (s, k)
+}
+fn main() { Door.Knock(1) given door(2) }

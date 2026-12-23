@@ -1,0 +1,24 @@
+fn main() {
+    mut n = 1
+    mut f = fn { n }
+    f = fn { 2 }
+    let g = f
+    let h = fn { f }
+    let r = [f, g, h()]
+    r[0]() + g()
+}
+fn grown() {
+    mut fs = [fn { 1 }]
+    for i in 0..3 {
+        mut m = i
+        fs = [fn { m }]
+    }
+    fs
+}
+fn shared() {
+    mut a = [fn { 1 }]
+    mut b = [fn { 2 }]
+    a = b
+    b = a
+    fn { a }
+}

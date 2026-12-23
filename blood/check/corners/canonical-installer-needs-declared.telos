@@ -1,0 +1,4 @@
+effect Display<T> = | Show(value: T) -> String
+effect Log = | log(n: Int) -> String
+impl logs() for Log requires Display<Int> { log(n) => Display.Show(n) }
+fn main() { Log.log(1) given logs() }

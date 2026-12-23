@@ -1,0 +1,21 @@
+type T = | A(Int) | B
+fn a(x: T) { match x {
+    A(n) ?> n > 1 => 1
+    B => 2 } }
+fn b(x: T) { match x {
+    A(_) ?> true => 1
+    B ?> true => 2 } }
+fn c(x: T) { match x {
+    A(_) => 1
+    A(1) ?> true => 2
+    B => 2 } }
+fn d(x: Int) { match x {
+    _ ?> false => 1
+    _ => 2
+    _ ?> true => 3 } }
+error E
+error F
+fn e(x: Result<Int, E | F>) { match x {
+    Err(E) ?> true => 1
+    Err(e) => e
+    Ok(n) => n } }

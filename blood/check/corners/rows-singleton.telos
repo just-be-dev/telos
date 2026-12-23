@@ -1,0 +1,6 @@
+type One = | Only(Int)
+type Two = | A(Int) | B(String)
+effect Un<T> = | un(value: T) -> Int
+impl<k, T> Un<{ [k](T) }> { un(value) => match value { [k](x) => 1 } }
+fn main() { (Un.un(Only(1)), Un.un(A(1))) }
+fn never(x: Never) { Un.un(x) }

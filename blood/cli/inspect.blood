@@ -1,0 +1,63 @@
+/// `telos.inspect.main [--entry NAME]... FILE`: the host contract of a program as JSON (port of
+/// crates/telos-cli/src/inspect.rs). Only a verified program has one, and nothing runs.
+namespace telos.inspect
+
+struct Options {
+    file: Option<str>
+    entries: Vec<str>
+}
+
+fn options(args: Vec<str>) -> Options fails { telos.compile.BadUsage } {
+    let o = Options { file: .None, entries: [] }
+    let flags = true
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if flags && a == "--" { flags = false } else if flags && a == "--entry" {
+            if i >= args.len() || args[i].is_empty() { fail telos.compile.BadUsage { message: "--entry needs a NAME" } }
+            o.entries.push(args[i].clone())
+            i += 1
+        } else if flags && a.starts_with("--entry=") {
+            if a.len() == 8 { fail telos.compile.BadUsage { message: "--entry needs a NAME" } }
+            o.entries.push(a[8..a.len()].clone())
+        } else if flags && a.starts_with("-") && a != "-" {
+            fail telos.compile.BadUsage { message: "unknown flag `$a` for inspect" }
+        } else if o.file.is_some() { fail telos.compile.BadUsage { message: "inspect takes one FILE" } } else { o.file = .Some(a) }
+    }
+    o
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let parsed = try options(std.os.args())
+    if parsed is .Err(e) { return telos.front.usage(e.message) }
+    let .Ok(o) = parsed else { return telos.front.USAGE }
+    let .Some(file) = o.file else { return telos.front.usage("inspect needs a FILE") }
+    let front = telos.front.load(file)
+    if front is .Refused(lines) {
+        // Unlike `compile`, inspect does not repeat the status of a program it could not link.
+        let shown: str = lines.clone()
+        let tail = "${telos.front.display_name(file)}: rejected\n"
+        if shown.ends_with(tail) { shown = shown[0..shown.len() - tail.len()].clone() }
+        telos.front.eprint(shown)
+        return telos.front.REJECTED
+    }
+    let .Checked(c) = front else { return telos.front.INTERNAL }
+    telos.front.eprint(telos.front.render(c))
+    if c.report.status != check.Status.Verified {
+        telos.front.eprint("${c.name}: ${c.report.status.as_str()}\n")
+        return if c.report.status == check.Status.Incomplete { telos.front.INCOMPLETE } else { telos.front.REJECTED }
+    }
+    let made = try contract.contract(c.report, c.origins, o.entries)
+    if made is .Err(e) {
+        if e is .UnknownEntry(_) {
+            telos.front.eprint("${c.name}: error[host-call]: ${e.message()}\n")
+            return telos.front.USAGE
+        }
+        telos.front.eprint("${c.name}: ${e.message()}\n")
+        return telos.front.REJECTED
+    }
+    let .Ok(json) = made else { return telos.front.INTERNAL }
+    std.sys.Stdio.write_out(json.pretty())?
+    telos.front.OK
+}

@@ -1,0 +1,60 @@
+type T = | A(Int) | B
+error E(n: Int)
+fn a(x: Int) { match x {
+    _ => 1
+    1 => 1 } }
+fn b(x: Int) { match x {
+    n => 1
+    -4..7 => 1 } }
+fn c(x: String) { match x {
+    n => 1
+    "a\"b" => 1 } }
+fn d(x: T) { match x {
+    A(_) => 1
+    A(1) | A(2) => 1
+    B => 3 } }
+fn e(x: T) { match x {
+    A(_) => 1
+    B => 3
+    w => 1 } }
+fn f(x: (Int, T)) { match x {
+    (_, A(_)) => 1
+    (1, B) => 3
+    (_, _) => 1
+    (1, (A(3) | B) as z) as q => 2 } }
+fn g(x: { a: Int, b: Int }) { match x {
+    { a, ..r } => 1
+    { a: 1, b: _ } => 3 } }
+fn h(x: Int?) { match x {
+    Some(_) => 1
+    None => 1
+    Some(Some) => 2 } }
+fn i(x: Int?) { match x {
+    Some(_) | None => 1
+    None | Some(_) => 2 } }
+fn j(x: Result<Int, E>) { match x {
+    Ok(_) | Err(E(_)) => 1
+    Err(E(1 | 2) as f) => 2 } }
+fn k(x: Bool) { match x {
+    true => 1
+    false => 2
+    true => 3
+    false => 4 } }
+fn l(x: ()) { match x {
+    () => 1
+    () => 2 } }
+effect R = | Read(String) -> Int | Size -> Int
+fn m(x: Effect<R>) { match x {
+    R.Read(_) => 1
+    R.Read("x") => 2
+    R.Size => 3
+    R.Size as t => 3 } }
+fn n(x: Int) { match x {
+    1..5 => 1
+    6..9 => 2
+    2..8 => 3
+    _ => 4 } }
+fn o(x: Int) { match x {
+    1 | 1 => 1
+    1 => 2
+    _ => 4 } }

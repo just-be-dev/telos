@@ -1,0 +1,6 @@
+effect Display<T> = | Show(value: T) -> String | Any -> T
+effect Db = | get -> Int
+fn two<A, B>(a: A, b: B) requires { x: Display<A>, y: Display<B>, db: Db } { (x.Show(a), y.Show(b), x.Any, db.get) }
+fn swapped<A, B>(a: A, b: B) requires { Display<A>, y: Display<B> } { (y.Show(a), y.Show(b), Display.Show(a)) }
+fn same<A>(a: A) requires { x: Display<A>, y: Display<Int> } { (x.Show(a), y.Show(1)) }
+fn main() requires { Display<Int>, Display<String>, Db } { (two(1, "s"), swapped(1, 2), same(1)) }

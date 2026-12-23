@@ -1,0 +1,12 @@
+fn main() {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn {
+            mut n = 1
+            let b = tasks.Fork(fn { n })
+            b
+        })
+        a.Join.Join
+        let c = tasks.Fork(fn { a })
+        c.Join
+    })
+}

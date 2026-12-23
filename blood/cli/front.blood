@@ -1,0 +1,114 @@
+/// What the commands that load a program share: read a file with its module graph (cli/load.blood)
+/// and check it.
+namespace telos.front
+
+/// Rust's exit statuses (crates/telos-cli/src/exit.rs), and 3 for what the runtime does not support.
+pub const OK: u8 = 0
+pub const REJECTED: u8 = 1
+pub const INCOMPLETE: u8 = 2
+pub const UNPORTED: u8 = 3
+pub const USAGE: u8 = 64
+pub const UNSUPPORTED: u8 = 69
+pub const INTERNAL: u8 = 70
+pub const IO: u8 = 74
+
+const USAGE_TEXT: str = """
+usage: telos check [--types] [--allow-incomplete] FILE...
+       telos run [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+       telos compile [--out PATH] FILE
+       telos inspect [--entry NAME]... FILE
+Run `telos help` for more.
+"""
+
+/// A source that was parsed and checked, whatever the verdict.
+pub struct Checked {
+    /// The entry's name in diagnostics.
+    pub name: str
+    pub linked: modules.Linked
+    /// The checked tree, elaborated for the runtime.
+    pub program: ast.Program
+    /// The module of each declaration as written, for host contracts.
+    pub origins: contract.Origins
+    pub report: check.CheckReport
+}
+
+pub enum Front {
+    /// Refused before checking: the lines Rust prints.
+    Refused(str)
+    Checked(Checked)
+}
+
+/// The name diagnostics use for `file` (`-` is standard input).
+pub fn display_name(file: str) -> str { if file == "-" { "<stdin>" } else { file.clone() } }
+
+/// The reason of a failed read or write, as Rust's `std::io::Error` prints it.
+pub fn reason(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "No such file or directory (os error 2)"
+        .Denied => "Permission denied (os error 13)"
+        .Exists => "File exists (os error 17)"
+        .NotDir => "Not a directory (os error 20)"
+        .IsDir => "Is a directory (os error 21)"
+        .Invalid => "Invalid argument (os error 22)"
+        .NotEmpty => "Directory not empty (os error 39)"
+        .BrokenPipe => "Broken pipe (os error 32)"
+        .Other { code } => "os error $code"
+        _ => "input/output error"
+    }
+}
+
+pub fn load(file: str) -> Front needs { std.sys.Fs, std.sys.Stdio } {
+    let name = display_name(file)
+    let loaded = try telos.load.load(file)
+    let graph: Option<telos.load.Graph> = .None
+    match move loaded {
+        .Ok(g) => graph = .Some(move g)
+        .Err(e) => return .Refused("$name: error[read]: ${e.reason}\n")
+    }
+    match move graph {
+        .Some(.Linked(l)) => checked(move l)
+        .Some(.Rejected(r)) => {
+            let lines: str = ""
+            for d in r.diagnostics { lines.push("${r.sources.render(d)}\n") }
+            .Refused("$lines${r.sources.entry_name()}: rejected\n")
+        }
+        .None => .Refused("")
+    }
+}
+
+fn checked(move moved: modules.Linked) -> Front {
+    let linked = move moved
+    let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+    let v = check.verify(program)
+    let tree = if v.report.status == check.Status.Rejected { ast.Program { decls: [] } } else { v.elaborated() }
+    .Checked(Checked { name: linked.sources.entry_name(), origins: origins_of(linked), program: move tree, report: v.report.clone(), linked: move linked })
+}
+
+/// The declarations of a linked graph, as host contracts name them.
+fn origins_of(l: modules.Linked) -> contract.Origins {
+    let out: Vec<contract.Declaration> = []
+    for d in l.declarations {
+        let role: contract.Role = match d.role { .Entry => .Entry, .Import => .Import, .Builtin => .Builtin }
+        out.push(contract.Declaration { linked: d.linked.clone(), name: d.name.clone(), module: d.owner.clone(), role, visibility: d.visibility.clone() })
+    }
+    contract.Origins.linked(out, l.modules)
+}
+
+/// Every diagnostic of `c`, rendered, one per line.
+pub fn render(c: Checked) -> str {
+    let out: str = ""
+    for d in c.report.diagnostics {
+        out.push(c.linked.render(d))
+        out.push("\n")
+    }
+    out
+}
+
+/// A usage error, as Rust's `cli::usage` prints it.
+pub fn usage(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("telos: $message\n${USAGE_TEXT.trim()}")
+    USAGE
+}
+
+/// Write whole lines to standard error.
+pub fn eprint(text: str) needs { std.sys.Stdio } { if !text.is_empty() { std.sys.Stdio.eprintln(text[0..text.len() - 1]) } }

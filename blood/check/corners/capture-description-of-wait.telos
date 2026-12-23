@@ -1,0 +1,10 @@
+fn main() {
+    mut n = 1
+    let s = Effect<Wait>.Sleep(1)
+    Effect<Wait>.Map(s, fn(u) { n })
+}
+fn choose() {
+    mut n = 1
+    let s = Effect<Wait>.Sleep(1)
+    Effect<Wait>.Choose([Effect<Wait>.Map(s, fn(u) { n }), Effect<Wait>.Map(s, fn(u) { 1 })])
+}

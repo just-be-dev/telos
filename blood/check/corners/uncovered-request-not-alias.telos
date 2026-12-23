@@ -1,0 +1,19 @@
+effect Db = | get(key: String) -> Int | clear -> Unit
+type Event = | Foo(Int)
+effect Rebuild<F> = | rebuild(value: Effect<F>) -> Effect<F>
+impl Rebuild<{}> { rebuild(value) => value }
+impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F> requires rest: Rebuild<R> {
+    rebuild(value) => match value {
+        [k](args) => {
+            let a = Effect<Db>.[k](args)
+            let b = F.[k](args)
+            let c = Effect<F, Int>.[k](args)
+            let d = Effect.[k](args)
+            let e = [k](args)
+            let f = [k, k](args)
+            Effect<F>.[k](args)
+        }
+        ..other => rest.rebuild(other)
+    }
+}
+fn main() { Rebuild.rebuild(Effect<Db>.clear) }

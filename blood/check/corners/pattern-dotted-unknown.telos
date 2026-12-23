@@ -1,0 +1,47 @@
+type T = | A(Int) | B
+fn a(x) { match x {
+    .A(n) => n
+    .B => 0 } }
+fn b(x) { let .A(n) = x
+n }
+fn c(x: T) { match x {
+    .A(n) => n
+    .B => 0 } }
+fn d(x: T?) { match x {
+    .Some(.A(n)) => n
+    .Some(.B) => 1
+    .None => 0 } }
+fn e() { match zzz {
+    .A(n) => n
+    .B => 0 } }
+fn f(x: Result<T, Never>) { match x {
+    .Ok(.A(n)) => n
+    .Ok(.B) => 1 } }
+fn g(x: Int) { match x {
+    .A(n) => n
+    .Q => 1 } }
+fn h(x) { match x {
+    Some(.A(n)) => n
+    _ => 1 } }
+fn i(x) { match x {
+    (.A(n), .B) => n
+    (_, _) => 1 } }
+fn j(x: List<T>) { for .A(n) in x { n } }
+fn k(x: T) { match x {
+    .A => 1
+    .A(1, 2) => 2
+    .Zed => 1 } }
+fn l(x) { match x {
+    .Some(n) => n
+    .None => 1 } }
+fn m(x) { x == Some(B)
+match x {
+    .Some(.A(n)) => n
+    _ => 1 } }
+error E
+fn n(x: Result<Int, E>) { match x {
+    .Ok(n) => n
+    .Err(.E) => 1 } }
+fn o(x) { match x {
+    .Zed => 1
+    _ => 2 } }

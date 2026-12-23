@@ -1,0 +1,6 @@
+effect Show<T> = | show(value: T) -> String
+impl<k, T, R> Show<{ [k](T), ..R }> {
+    show(value) => Show.show(fn(x: Int) { x + 1 })
+}
+type Event = | Foo(Int)
+fn main() { Show.show(Foo(1)) }

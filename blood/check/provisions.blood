@@ -1,0 +1,77 @@
+/// Direct provision lists, elaborated into ordinary installations after the checker has selected the
+/// surviving entries and their dependency order (port of telos-check/src/provisions.rs). Every
+/// operand is bound before anything is installed: overwritten entries are evaluated too, but only
+/// survivors get setup and cleanup.
+namespace check
+
+/// What a list installs (Rust's `Plans` is `Map<core.Span, Plan>`, by the span of the list): its
+/// surviving entries, outermost first, and the effects it provides.
+struct Plan {
+    order: Vec<u64>
+    effects: Vec<str>
+}
+
+/// An entry that survives: its index, its effect and the requirement row of its implementation.
+struct PlanEntry {
+    index: u64
+    effect: str
+    deps: Option<u64>
+}
+
+/// A plan to examine again once inference has finished.
+struct DeferredPlan {
+    at: core.Span
+    entries: Vec<PlanEntry>
+    order: Vec<u64>
+}
+
+fn provision_name(span: core.Span, index: u64) -> str { "#provision${span.start}_$index" }
+
+/// The body of `w` inside the installations of `order`.
+fn provision_body(w: ast.With, entries: Vec<ast.Expr>, order: Vec<u64>, handled: core.Span) -> ast.Expr {
+    let list = w.implementation.span
+    let body = w.body.clone()
+    let k = order.len()
+    while k > 0 {
+        k -= 1
+        let at = entries[order[k]].span
+        let span = core.Span.new(body.span.start, list.end)
+        let with = ast.With { body: move body, implementation: syntax.var(provision_name(list, order[k]), at), alias: .None, with_span: at, only: .None }
+        body = syntax.node(.With(Box.new(move with)), span)
+    }
+    if !order.is_empty() { body.span = handled }
+    body
+}
+
+fn lower_provisions(mut program: ast.Program, plans: Map<core.Span, Plan>) {
+    if plans.is_empty() { return }
+    syntax.visit_expressions(mut program) { e =>
+        let next: Option<ast.Expr> = .None
+        if e.kind is .With(w) { next = lowered_list(w.view(), plans, e.span) }
+        if move next is .Some(x) { e = move x }
+    }
+}
+
+fn lowered_list(w: ast.With, plans: Map<core.Span, Plan>, span: core.Span) -> Option<ast.Expr> {
+    let list = w.implementation.span
+    if w.implementation.kind is .Provision(entries) {
+        let .Some(plan) = plans.lookup(list) else { return .None }
+        if entries.is_empty() { return .Some(w.body.clone()) }
+        let stmts: Vec<ast.Stmt> = []
+        for i in 0..entries.len() {
+            let at = entries[i].span
+            stmts.push(syntax.let_stmt(syntax.ident(provision_name(list, i), at), false, entries[i].clone(), at))
+        }
+        let body = provision_body(w, entries, plan.order, span)
+        let at = body.span
+        stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
+        return .Some(syntax.node(.Block(ast.Block { stmts, span }), span))
+    }
+    .None
+}
+
+fn has_provisions(mut program: ast.Program) -> bool {
+    let found = false
+    syntax.visit_expressions(mut program) { e => if e.kind is .Provision(_) { found = true } }
+    found
+}

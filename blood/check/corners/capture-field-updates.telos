@@ -1,0 +1,19 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn main() {
+    mut r = { f: fn { 1 }, xs: [fn { 2 }], n: 1 }
+    ({
+        r.f = fn { c.Next }
+        r.xs[c.Next] = fn { c.Next }
+        r.n = c.Next
+        r.n
+    }) given from(1) as c
+}
+impl keep() for Counter {
+    Next, k => {
+        mut r = { f: fn(n) { n } }
+        r.f = k
+        r.f = k
+        r.f(1)
+    }
+}

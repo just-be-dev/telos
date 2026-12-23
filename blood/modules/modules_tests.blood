@@ -1,0 +1,159 @@
+/// The graph and the linker over modules in memory, after the tests of telos-modules (tests/graph.rs,
+/// tests/link.rs). tools/parity_link.py compares whole linked programs with Rust.
+namespace modules
+
+struct Text { id: str, text: str }
+
+/// Link `list` from the module `main`: "" when it links, else every diagnostic on its line.
+fn outcome(list: Vec<Text>) -> str {
+    match linking(list) {
+        .Ok(_) => ""
+        .Err(r) => {
+            let out: Vec<str> = []
+            for d in r.diagnostics { out.push(r.sources.render(d)) }
+            std.text.join(out, "\n")
+        }
+    }
+}
+
+fn linking(list: Vec<Text>) -> Result<Linked, Rejected> {
+    let texts: Map<str, str> = Map.new()
+    for t in list { texts.insert(t.id.clone(), t.text.clone()) }
+    provide { Host.Memory(move texts) } { try load_graph("main") }
+}
+
+fn expect_linked(list: Vec<Text>) -> Linked {
+    let made = linking(list)
+    if move made is .Ok(l) { return l }
+    assert false
+    Linked { program: ast.Program { decls: [] }, sources: core.SourceMap.new(), modules: [], declarations: [], ids: [] }
+}
+
+const LIB: str = """
+pub type Mode = | Off | On
+pub opaque type Id = | MkId(n: Int)
+type Hid = | H
+pub type Al = Hid
+pub effect E = | Op(n: Int) -> Int
+pub fn f() -> Int { 1 }
+fn g() -> Int { 2 }
+"""
+
+fn with_lib(main: str) -> str { outcome([Text { id: "main", text: "import lib\n$main\n" }, Text { id: "lib", text: LIB }]) }
+
+test "declarations are renamed after their module, dependencies first" {
+    let l = expect_linked([Text { id: "main", text: "import a/lib\nimport a/lib.{f as h}\nfn main() { (lib.f(), h()) }\n" }, Text { id: "a/lib", text: "pub fn f() { g() }\nfn g() { 1 }\n" }])
+    let names: Vec<str> = []
+    for d in l.declarations { names.push(d.linked.clone()) }
+    assert std.text.join(names, " ") == "f@a/lib g@a/lib main"
+    assert std.text.join(l.modules, " ") == "a/lib main"
+    let shown = syntax.dump(l.program, l.sources.files[0].source)
+    assert shown.contains("f@a/lib") && shown.contains("g@a/lib") && !shown.contains("lib.f")
+}
+
+test "linked names read as their modules spell them" {
+    let l = expect_linked([Text { id: "main", text: "import a/lib\nfn main() { lib.f() }\n" }, Text { id: "a/lib", text: "pub fn f() { 1 }\n" }])
+    let inside = l.sources.files[1].base
+    assert l.source_names("f@a/lib, f and x@ @y é@a/lib", .None) == "lib.f, f and x@ @y lib.é"
+    assert l.source_names("f@a/lib and main@main", .Some(inside)) == "f and main.main"
+    let d = core.Diagnostic.error(.Check, "arity", "f@a/lib expects", .Some(core.Span.new(inside + 7, inside + 8)))
+    assert l.render(d) == "a/lib.telos:1:8: error[arity]: f expects"
+}
+
+test "names are resolved in their own module" {
+    assert with_lib("fn main() { lib.f() }") == ""
+    assert with_lib("fn main() { lib.g() }") == "main.telos:2:17: error[private-member]: g is private to module lib"
+    assert with_lib("fn main() { lib.x }") == "main.telos:2:17: error[unknown-member]: module lib has no member x"
+    assert with_lib("fn main() { f() }") == "main.telos:2:13: error[unknown-name]: f is not declared or imported in module main (it is declared in lib)"
+    assert with_lib("fn main() { lib }") == "main.telos:2:13: error[unknown-name]: lib is a module, not a value: name one of its members"
+    assert with_lib("fn main(x: no.T) { x }") == "main.telos:2:12: error[unknown-name]: no is not a module imported in module main"
+    assert with_lib("fn main(x: lib.On) { x }") == "main.telos:2:12: error[unknown-name]: lib.On is not an effect, error or type"
+    assert with_lib("fn main(x) { match x { lib.Mode => 1 } }") == "main.telos:2:24: error[unknown-name]: lib.Mode is a type, not a constructor"
+    // A local hides the module.
+    assert with_lib("fn main() {\n    let lib = 1\n    lib.f\n}") == ""
+}
+
+test "opaque types are constructed and matched only at home" {
+    assert with_lib("fn main() { lib.Id.MkId(1) }") == "main.telos:2:13: error[opaque-type]: Id@lib is opaque: only module lib constructs or matches it"
+    assert with_lib("fn main(x) { match x { lib.Id => 1 } }") == "main.telos:2:24: error[opaque-type]: lib.Id is opaque: only module lib constructs or matches it"
+    assert with_lib("fn main() { lib.Al.H }") == "main.telos:2:13: error[opaque-type]: Hid@lib is opaque or private outside its defining module"
+    assert outcome([Text { id: "main", text: "pub opaque type T = Int" }]) == "main.telos:1:17: error[opaque-type]: T cannot be opaque: only a union type with constructors can be opaque in this implementation"
+}
+
+test "a name bound twice, a cycle and unloadable modules are reported" {
+    assert outcome([Text { id: "main", text: "import a\nfn a() { 1 }" }, Text { id: "a", text: "" }]) == "main.telos:1:8: error[duplicate-binding]: a is bound twice in this module"
+    assert outcome([Text { id: "main", text: "import a" }, Text { id: "a", text: "import b/c" }, Text { id: "b/c", text: "import a" }]) == "b/c.telos:1:8: error[import-cycle]: import cycle: a -> b/c -> a"
+    assert outcome([Text { id: "main", text: "import nope\nimport bad" }, Text { id: "bad", text: "fn (" }]) == "bad.telos:1:4: error[syntax]: Expected ident but found '('\nmain.telos:1:8: error[unresolved-module]: cannot resolve module nope: not found"
+    let missing = "import std/nope"
+    assert outcome([Text { id: "main", text: missing }]).starts_with("main.telos:1:8: error[unresolved-module]: cannot resolve module std/nope: std/nope is not a standard module (std/ is reserved for the standard library $STD_VERSION: std/cli, ")
+    assert outcome([]) == "<program>: error[unresolved-module]: cannot resolve the entry module main: not found"
+}
+
+test "std/module keeps plain names, the library modules do not" {
+    let l = expect_linked([Text { id: "main", text: "import std/module.{LoadError}\nimport std/pair\n" }])
+    assert l.declarations[0].linked == "LoadError" && l.declarations[0].role == Role.Builtin
+    let last = l.declarations.len() - 1
+    assert l.declarations[last].linked.ends_with("@std/pair") && l.declarations[last].role == Role.Import
+}
+
+test "answers arrive in any order, once each" {
+    let g = ModuleGraph.new("main", Limits {})
+    g.resolved(0, "main")?
+    g.loaded(1, "main.telos", "import a\nimport b\nfn main() { a.f() + b.f() }")?
+    assert g.requests().len() == 2
+    assert (try g.loaded(2, "a", "")).err() == Option.Some(AnswerError.WrongKind(2))
+    g.resolved(3, "b")?
+    g.resolved(2, "a")?
+    assert (try g.resolved(2, "a")).err() == Option.Some(AnswerError.UnknownTicket(2))
+    let early = g.requests()
+    assert early == [Request.Load { ticket: 4, id: "b" }, Request.Load { ticket: 5, id: "a" }]
+    g.loaded(4, "b.telos", "pub fn f() { 1 }")?
+    g.loaded(5, "a.telos", "pub fn f() { 2 }")?
+    assert g.is_complete() && g.source("a").is_some()
+    let linked = try g.link()
+    assert linked.is_ok()
+    if linked is .Ok(l) { assert std.text.join(l.ids, " ") == "main a b" }
+}
+
+test "a denial and an incomplete graph are reported" {
+    let g = ModuleGraph.new("main", Limits {})
+    g.resolved(0, "main")?
+    g.loaded(1, "main.telos", "import a")?
+    assert rejection(g.clone()) == "<program>: error[module-load-failed]: the module graph is incomplete: 1 requests unanswered"
+    g.denied(2, "no access")?
+    assert rejection(g) == "main.telos:1:8: error[module-denied]: cannot resolve module a: no access"
+}
+
+fn rejection(g: ModuleGraph) -> str {
+    let linked = try g.clone().link()
+    if linked is .Err(r) { r.sources.render(r.diagnostics[0]) } else { "" }
+}
+
+test "the graph is bounded" {
+    let texts: Map<str, str> = Map.new()
+    texts.insert("main", "import a\nimport b")
+    texts.insert("a", "")
+    texts.insert("b", "")
+    let linked = provide { Host.Memory(move texts) } { try load_graph_with("main", Limits { max_modules: 2 }) }
+    assert linked is .Err(_)
+    if linked is .Err(r) { assert r.sources.render(r.diagnostics[0]) == "main.telos:2:8: error[too-many-modules]: cannot resolve module b: the graph has more than 2 modules" }
+}
+
+test "the embedded standard library is the text of std/" {
+    provide { std.sys.Host } {
+        let copied: u64 = 0
+        for path in std_paths() {
+            if path == STD_LANGUAGE { continue }
+            let file = std.sys.Fs.read_text("../$path.telos")?
+            // Stale? Run python3 tools/gen_std_sources.py.
+            assert std_source(path) == Option.Some(file)
+            copied += 1
+        }
+        let files: u64 = 0
+        for e in std.sys.Fs.list("../std")? { if e.name.ends_with(".telos") { files += 1 } }
+        assert copied == files
+        let rust = std.sys.Fs.read_text("../crates/telos-modules/src/std_lib.rs")?
+        assert rust.contains("pub const VERSION: &str = \"$STD_VERSION\";")
+        assert rust.replace("\\u{a7}", "§").contains(std_source(STD_LANGUAGE) ?? "missing")
+    }
+}

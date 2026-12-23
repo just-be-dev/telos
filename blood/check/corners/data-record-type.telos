@@ -1,0 +1,6 @@
+type A = { a: Int, a: String }
+type B<R> = { a: Int, ..R }
+type C = { a: Int, ..Q }
+fn f(a: A, b: B<{ c: Int }>, c: C) { (a, b, c, b.c, c.z) }
+fn g<R, R>(x: { a: Int, ..R }, y: R) { (x, y) }
+fn h<R>(x: { ..R }, y: R) -> { ..R } { y }

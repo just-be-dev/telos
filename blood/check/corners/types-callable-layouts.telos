@@ -1,0 +1,19 @@
+effect Read<T> = | Get -> T
+effect Kv<K, V> = | Look(K) -> V
+type Fn1 = fn() -> Int requires Read<Int>
+fn a(f: List<Fn1>) -> List<fn() -> Int requires { Read<Int>, Read<String> }> { f }
+fn b(f: List<Fn1>) -> List<fn() -> Int requires Read<String>> { f }
+fn c(f: List<Fn1>) -> List<Fn1> { f }
+fn d<T>(f: List<fn() -> T requires Read<T>>) -> List<fn() -> T requires Read<T>> { f }
+fn e(f: List<fn() -> Int requires Read<Int>>) { d(f) }
+fn g(f: List<fn() -> Int requires Read<String>>) { d(f) }
+fn h(f: List<fn() -> Int requires { Read<Int>, Kv<Int, Int> }>) -> List<fn() -> Int requires { Kv<Int, Int>, Read<Int> }> { f }
+type W<T> = | W1(fn() -> T requires Read<T>) | W2(T)
+fn i(w: W<Int>) { match w {
+    W1(f) => f()
+    W2(n) => n } }
+fn j(w: W<Int>) { match w {
+    W1(f) => [f]
+    W2(n) => [] } }
+fn k() { (W1(fn { Read.Get }), W2(1)) }
+fn l(x: W<Int>, y: W<String>) { [x, y] }

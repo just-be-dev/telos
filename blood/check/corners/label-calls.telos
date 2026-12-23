@@ -1,0 +1,16 @@
+fn get<k, T, R>(x: { [k]: T, ..R }) -> (String, T) { (k, x[k]) }
+fn rest<k, T, R>(x: { [k]: T, ..R }) -> { ..R } {
+    let { [k]: a, ..xs } = x
+    xs
+}
+fn only<k, T>(x: { [k]: T }) -> T { x[k] }
+fn unlabelled(x: { a: Int, b: Int }) { get(x) }
+fn open_(x) { get({ a: x, ..x }) }
+fn main() {
+    let r = { c: 1, b: "s", a: true }
+    (get(r), get(rest(r)), rest(rest(r)), only({ q: 1 }), only(r), get({}), get(rest(rest(rest(r)))))
+}
+fn value() { get }
+fn mapped() { List.map([{ a: 1 }], get) }
+fn piped() { { a: 1 } |> get }
+fn partial_() { get(_)({ a: 1 }) }

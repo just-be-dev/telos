@@ -1,0 +1,129 @@
+/// Exact, unbounded `Int` (port of int.rs). A value that fits 61 bits is the word itself;
+/// a larger one is a `std.bigint.BigInt` in the machine's slab. The representation is
+/// canonical, so two small words are equal exactly when the integers are.
+namespace rt
+
+const SMALL_MAX: i64 = 1152921504606846975
+const SMALL_MIN: i64 = -1152921504606846976
+
+pub fn is_small(w: u64) -> bool { w & 7 == 0 }
+pub fn is_int(w: u64) -> bool { w & 7 == 0 || w & 7 == TAG_BIG }
+/// The value of a small word.
+pub fn small(w: u64) -> i64 { w.to_i64() >> 3 }
+
+pub fn int_word(mut m: Machine, n: i64) -> u64 {
+    if n >= SMALL_MIN && n <= SMALL_MAX { return (n << 3).to_u64() }
+    big_new(mut m, std.bigint.BigInt.from_i64(n))
+}
+
+fn from_big(mut m: Machine, move b: std.bigint.BigInt) -> u64 {
+    if b.bit_len() <= 61 {
+        let n: i64 = b.to_i64_wrapping()
+        if n >= SMALL_MIN && n <= SMALL_MAX { return (n << 3).to_u64() }
+    }
+    big_new(mut m, move b)
+}
+
+fn to_big(m: Machine, w: u64) -> std.bigint.BigInt {
+    if w & 7 == 0 { std.bigint.BigInt.from_i64(small(w)) } else { m.bigs[w >> 3].clone() }
+}
+
+/// The value as an `i64`, if it fits one.
+pub fn int_i64(m: Machine, w: u64) -> Option<i64> {
+    if w & 7 == 0 { return .Some(small(w)) }
+    (try m.bigs[w >> 3].to_i64_checked()).ok()
+}
+
+/// Decimal digits, as the lexer or a host gives them.
+pub fn int_parse(mut m: Machine, negative: bool, digits: str) -> u64 {
+    if digits.len() <= 18 {
+        let n: i64 = std.num.parse_i64(digits) ?? 0
+        return int_word(mut m, if negative { -n } else { n })
+    }
+    let b = std.bigint.BigInt.parse(digits) ?? std.bigint.BigInt.zero()
+    if negative { from_big(mut m, b.neg()) } else { from_big(mut m, move b) }
+}
+
+pub fn int_neg(mut m: Machine, a: u64) -> u64 {
+    if a & 7 == 0 && a != (SMALL_MIN << 3).to_u64() { return (0 - small(a) * 8).to_u64() }
+    let b = to_big(m, a).neg()
+    from_big(mut m, move b)
+}
+
+pub fn int_is_negative(m: Machine, a: u64) -> bool {
+    if a & 7 == 0 { a.to_i64() < 0 } else { m.bigs[a >> 3].is_neg() }
+}
+
+pub fn int_add(mut m: Machine, a: u64, b: u64) -> u64 {
+    if (a | b) & 7 == 0 {
+        let r = a.wrapping_add(b)
+        if ((a ^ r) & (b ^ r)) >> 63 == 0 { return r }
+    }
+    let x = to_big(m, a)
+    let y = to_big(m, b)
+    from_big(mut m, x.add(y))
+}
+
+pub fn int_sub(mut m: Machine, a: u64, b: u64) -> u64 {
+    if (a | b) & 7 == 0 {
+        let r = a.wrapping_sub(b)
+        if ((a ^ b) & (a ^ r)) >> 63 == 0 { return r }
+    }
+    let x = to_big(m, a)
+    let y = to_big(m, b)
+    from_big(mut m, x.sub(y))
+}
+
+fn half(n: i64) -> bool { n >= -1073741824 && n <= 1073741823 }
+
+pub fn int_mul(mut m: Machine, a: u64, b: u64) -> u64 {
+    if (a | b) & 7 == 0 {
+        let x = small(a)
+        let y = small(b)
+        if half(x) && half(y) { return ((x * y) << 3).to_u64() }
+        if (try x.checked_mul(y)).ok() is .Some(n) { return int_word(mut m, n) }
+    }
+    let x = to_big(m, a)
+    let y = to_big(m, b)
+    from_big(mut m, x.mul(y))
+}
+
+/// `a / b` truncating toward zero; `b` is not zero.
+pub fn int_div(mut m: Machine, a: u64, b: u64) -> u64 {
+    if (a | b) & 7 == 0 { return int_word(mut m, small(a) / small(b)) }
+    let x = to_big(m, a)
+    let y = to_big(m, b)
+    let q = x.div(y) ?? std.bigint.BigInt.zero()
+    from_big(mut m, move q)
+}
+
+/// `a % b` with the sign of `a`; `b` is not zero.
+pub fn int_rem(mut m: Machine, a: u64, b: u64) -> u64 {
+    if (a | b) & 7 == 0 { return int_word(mut m, small(a) % small(b)) }
+    let x = to_big(m, a)
+    let y = to_big(m, b)
+    let r = x.rem(y) ?? std.bigint.BigInt.zero()
+    from_big(mut m, move r)
+}
+
+pub fn int_cmp(m: Machine, a: u64, b: u64) -> Ordering {
+    if (a | b) & 7 == 0 { return a.to_i64().cmp(b.to_i64()) }
+    if a & 7 == 0 { return if m.bigs[b >> 3].is_neg() { .Greater } else { .Less } }
+    if b & 7 == 0 { return if m.bigs[a >> 3].is_neg() { .Less } else { .Greater } }
+    m.bigs[a >> 3].cmp(m.bigs[b >> 3])
+}
+
+pub fn int_lt(m: Machine, a: u64, b: u64) -> bool {
+    if (a | b) & 7 == 0 { return a.to_i64() < b.to_i64() }
+    int_cmp(m, a, b) is .Less
+}
+
+pub fn int_eq(m: Machine, a: u64, b: u64) -> bool {
+    if a == b { return true }
+    if a & 7 == 0 || b & 7 == 0 { return false }
+    m.bigs[a >> 3] == m.bigs[b >> 3]
+}
+
+pub fn int_show(m: Machine, w: u64) -> str {
+    if w & 7 == 0 { "${small(w)}" } else { m.bigs[w >> 3].to_str() }
+}

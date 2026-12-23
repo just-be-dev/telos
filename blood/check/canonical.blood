@@ -1,0 +1,572 @@
+/// Implementation selection (spec §5.6.1-§5.6.3; port of the declarations half of
+/// telos-check/src/checker/canonical.rs): canonical implementations, coherence, and the
+/// matching and improvement of requests. The decision of each site is in evidence.blood.
+namespace check
+
+/// A backstop on the depth of a prerequisite chain. Termination itself follows from the
+/// structural rule checked on the declarations (`check_decrease`).
+const MAX_DEPTH: u64 = 64
+
+/// A canonical implementation: `impl<Ts> Effect<Args> requires Prereqs { ... }`.
+struct Canonical {
+    structural: bool
+    payloads: Vec<u64>
+    /// Its (made-up) declaration name, which the runtime installs.
+    name: str
+    effect: str
+    /// `Tuple([Tuple(head args), Tuple(args of prerequisite 1), ...])`, generalized over
+    /// the implementation's type parameters.
+    scheme: Scheme
+    /// The effects of its prerequisites, in order.
+    prereqs: Vec<str>
+    /// Whole callable rows in the key, instantiated afresh with the head.
+    row_prereqs: Vec<u64>
+    /// The number of arguments of its head.
+    arity: u64
+    span: core.Span
+}
+
+// --- signatures of effects --------------------------------------------------------
+
+/// An effect's signature for one use, with its type arguments.
+struct EffectUse {
+    sig: EffectSig
+    args: Vec<Ty>
+}
+
+/// The number of key parameters of `effect` (spec §5.6.6), or `.None` for an unknown one.
+fn Checker.key_count(c: Checker, effect: str) -> Option<u64> { if c.effects.get_view(effect) is .Some(s) { .Some(s.keys) } else { .None } }
+
+/// The number of key arguments of `effect` among `len`: all of them for an effect without
+/// determined parameters.
+fn Checker.keys_of(c: Checker, effect: str, len: u64) -> u64 { std.num.min(c.key_count(effect) ?? len, len) }
+
+/// The names of the parameters of `effect` from `start` on, before `end`.
+fn Checker.param_names(c: Checker, effect: str) -> Vec<str> { if c.effects.get_view(effect) is .Some(s) { s.param_names.clone() } else { [] } }
+
+fn names_from(names: Vec<str>, at: u64) -> str { std.text.join(names.slice(std.num.min(at, names.len()), names.len()), ", ") }
+
+fn names_to(names: Vec<str>, at: u64) -> str { std.text.join(names.slice(0, std.num.min(at, names.len())), ", ") }
+
+/// The names of the determined parameters of `effect`.
+fn Checker.determined_names(c: Checker, effect: str) -> Vec<str> {
+    if c.effects.get_view(effect) is .Some(s) { s.param_names.slice(std.num.min(s.keys, s.param_names.len()), s.param_names.len()) } else { [] }
+}
+
+/// Whether requirements of `effect` are tracked per site: it has canonical
+/// implementations, or type parameters.
+fn Checker.tracked_effect(c: Checker, effect: str) -> bool { c.canonical_effects.contains(effect) || c.generic_effect(effect) }
+
+/// Whether `effect` has type parameters.
+fn Checker.generic_effect(c: Checker, effect: str) -> bool {
+    if effect.starts_with(PARAM_SLOT) { return true }
+    if c.effects.get_view(effect) is .Some(s) { s.generic.is_some() } else { false }
+}
+
+/// The names of the generic effects, sorted.
+fn Checker.generic_effects(c: Checker) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in c.effects.keys_view() { if c.generic_effect(n) { let _ = names_add(mut out, n) } }
+    out
+}
+
+/// The signature of `effect` for one use: a generic effect's parameters are instantiated
+/// fresh, and returned with it.
+fn Checker.effect_use(mut c: Checker, effect: str) -> Option<EffectUse> {
+    let .Some(found) = c.effects.lookup(effect) else { return .None }
+    let .Some(scheme) = found.generic else { return .Some(EffectUse { sig: found.clone(), args: [] }) }
+    let sig = found.clone()
+    let all = tuple_items(c.store.instantiate(scheme))
+    let args = if all.is_empty() { [] } else { tuple_items(all[0]) }
+    for i in 0..sig.ops.len() {
+        sig.ops[i].params = if 2 * i + 1 < all.len() { tuple_items(all[2 * i + 1]) } else { [] }
+        sig.ops[i].answer = if 2 * i + 2 < all.len() { all[2 * i + 2].clone() } else { .Unknown }
+    }
+    .Some(EffectUse { sig, args })
+}
+
+/// The signature of `effect` for a request or clause of the declaration being checked: a
+/// generic effect is instantiated with the arguments the declaration wrote for it (spec
+/// §5.6), or fresh ones. `.None` for an unknown effect.
+fn Checker.effect_here(mut c: Checker, effect: str, at: core.Span) -> Option<EffectUse> {
+    let .Some(made) = c.effect_use(effect) else { return .None }
+    let used = made.clone()
+    let written: Option<Vec<Ty>> = .None
+    // Entries that write the same instance (a closure's and its enclosing declaration's,
+    // say) are one key. An operation with several possible keys gets fresh arguments.
+    let several = false
+    for e in c.effect_args_here {
+        if e.name != effect { continue }
+        if written is .Some(w) { if !c.store.same_all(w, e.args) { several = true } } else { written = .Some(e.args.clone()) }
+    }
+    if !several { if written is .Some(w) { if w.len() == used.args.len() {
+        for i in 0..w.len() { let _ = c.unify(TYPE_MISMATCH, at, "", used.args[i], w[i]) }
+    } } }
+    .Some(used)
+}
+
+/// The signature of `effect` with the written arguments `selected`.
+fn Checker.selected_signature(mut c: Checker, effect: str, selected: Vec<Ty>, at: core.Span) -> Option<EffectUse> {
+    let .Some(made) = c.effect_use(effect) else { return .None }
+    let used = made.clone()
+    for i in 0..std.num.min(used.args.len(), selected.len()) { let _ = c.unify(TYPE_MISMATCH, at, "Selected operation", used.args[i], selected[i]) }
+    .Some(used)
+}
+
+// --- requirements -----------------------------------------------------------------
+
+fn effects_of(reqs: Option<ast.Requires>) -> Option<Vec<ast.Ident>> { if reqs is .Some(r) { r.effects.clone() } else { .None } }
+
+/// The instances a `requires` clause writes. Declaration order is kept within each
+/// interface; repeated equal keys have already been merged.
+fn requirements(reqs: Option<ast.Requires>, written: Vec<Inst>) -> Vec<Inst> {
+    let out: Vec<Inst> = []
+    let seen: Set<str> = Set.new()
+    for e in effects_of(reqs) ?? [] {
+        if !seen.insert(e.name.clone()) { continue }
+        let slot = "$PARAM_SLOT${e.name}"
+        let param: Option<Inst> = .None
+        for w in written { if param.is_none() && w.name == slot { param = .Some(w.clone()) } }
+        if param is .Some(w) {
+            out.push(w.clone())
+            continue
+        }
+        let before = out.len()
+        for w in written { if w.name == e.name { out.push(w.clone()) } }
+        if before == out.len() { out.push(Inst { name: e.name.clone(), args: [] }) }
+    }
+    out
+}
+
+fn Checker.keep_tracked(c: Checker, insts: Vec<Inst>) -> Vec<Inst> {
+    let out: Vec<Inst> = []
+    for i in insts { if c.tracked_effect(i.name) { out.push(i.clone()) } }
+    out
+}
+
+/// The generic requirements of `needs`, as a value carries them.
+fn Checker.generic_needs(c: Checker, needs: Vec<Inst>) -> Vec<Inst> {
+    let out: Vec<Inst> = []
+    for i in needs { if c.generic_effect(i.name) { out.push(i.clone()) } }
+    out
+}
+
+/// An instance as written: trailing determined arguments that are unknown or stand for an
+/// omitted argument, and occur in no other argument, are left out (§5.6.6).
+fn Checker.fmt_instance(c: Checker, effect: str, args: Vec<Ty>) -> str {
+    let k = c.keys_of(effect, args.len())
+    let end = args.len()
+    while end > k {
+        let .Var(v) = c.store.prune(args[end - 1]) else { break }
+        let omitted = c.store.rigid_of(.Var(v)).is_none() || c.omitted_vars.contains(v)
+        if !omitted || c.store.collect_all(first_of(args, end - 1)).contains(v) { break }
+        end -= 1
+    }
+    if end == 0 { return effect.clone() }
+    "$effect<${std.text.join(c.store.format_many(first_of(args, end)), ", ")}>"
+}
+
+/// Whether `t` mentions an inference variable (a written type parameter is rigid and does
+/// not count).
+fn Checker.any_flexible(c: Checker, items: Vec<Ty>) -> bool {
+    let vars = c.store.collect_all(items)
+    for v in vars.items_view() { if c.store.rigid_of(.Var(v)).is_none() { return true } }
+    false
+}
+
+/// Whether `t` is known: no inference variable and no unknown part.
+fn Checker.known_type(c: Checker, t: Ty) -> bool {
+    let vars: Set<u64> = Set.new()
+    c.store.free_vars(t, mut vars)
+    vars.is_empty() && !c.store.has_unknown(t)
+}
+
+/// Unify the pairs if all of them can be; otherwise change nothing.
+fn Checker.try_unify_all(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
+    if a.len() != b.len() { return false }
+    c.try_unify_first(a, b, a.len())
+}
+
+/// `try_unify_all` over the first `n` pairs.
+fn Checker.try_unify_first(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
+    let saved = c.store.save()
+    for i in 0..std.num.min(n, std.num.min(a.len(), b.len())) {
+        if (try c.store.unify(a[i], b[i])).is_err() {
+            c.store.restore(move saved)
+            return false
+        }
+    }
+    true
+}
+
+/// Whether the first `n` pairs can be unified; the store is left as it was.
+fn Checker.could_unify(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
+    let saved = c.store.save()
+    let ok = c.try_unify_first(a, b, n)
+    c.store.restore(move saved)
+    ok
+}
+
+/// Whether two instances' arguments can be the same; if so, make them so.
+fn Checker.unify_args(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
+    if a.len() != b.len() { return false }
+    c.store.same_all(a, b) || c.try_unify_all(a, b)
+}
+
+// --- declarations -----------------------------------------------------------------
+
+/// Collect the canonical implementations and reject overlapping heads (§5.6.3).
+fn Checker.collect_canonicals(mut c: Checker, p: ast.Program) {
+    for d in p.decls { if d is .Impl(i) { if i.kind == ast.ImplKind.Canonical { c.collect_canonical(i) } } }
+    for i in 0..c.canonicals.len() { for j in 0..i { if c.canonicals[i].effect == c.canonicals[j].effect { c.check_overlap(i, j) } } }
+    c.check_decrease()
+}
+
+fn Checker.row_named(c: Checker, name: str) -> Option<u64> {
+    for r in c.row_params { if r.name == name { return .Some(r.row) } }
+    .None
+}
+
+fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
+    c.check_canonical_form(d)
+    let effect = d.effect.name.clone()
+    if !c.effects.contains(effect) { return }
+    c.store.level = 1
+    let scope: Vec<NamedTy> = []
+    for q in d.type_params { scope.push(NamedTy { name: q.name.clone(), ty: c.store.fresh() }) }
+    c.type_params = move scope
+    c.row_params = []
+    let outer = c.type_site
+    c.type_site = .Some(d.span)
+    let head = c.effect_args(effect, d.effect_args, d.effect.span, .Forbid)
+    c.type_site = outer
+    // A prerequisite can forward a row only if the key determines it. A determined output
+    // or a mixed row cannot supply that row.
+    let key_rows: Vec<u64> = []
+    for key in first_of(head, c.keys_of(effect, head.len())) { c.store.req_rows(key, mut key_rows) }
+    let row_prereqs: Vec<u64> = []
+    let parts_: Vec<Ty> = [.Tuple(head.clone())]
+    let prereqs: Vec<str> = []
+    let payloads: Vec<u64> = []
+    if d.reqs is .Some(r) {
+        let named: Vec<ast.Ident> = []
+        for id in r.spreads { named.push(id.clone()) }
+        let effects = r.effects ?? []
+        for id in effects { named.push(id.clone()) }
+        for id in named {
+            let row = c.row_named(id.name)
+            if row is .Some(q) && key_rows.contains(q) {
+                if !row_prereqs.contains(q) {
+                    row_prereqs.push(q)
+                    c.store.reqs.release(q)
+                }
+            } else if r.spreads.contains(id) || row.is_some() {
+                c.error(CANONICAL, "A forwarded requirement row must be the whole row of a callable in the implementation key", id.span)
+            }
+        }
+        for i in 0..effects.len() {
+            let e = effects[i]
+            if c.row_named(e.name).is_some() { continue }
+            let given: Vec<ast.Type> = if i < r.args.len() { r.args[i].clone() } else { [] }
+            c.type_site = .Some(d.span)
+            let args = c.effect_args(e.name, given, e.span, .Fresh)
+            c.type_site = outer
+            // Keep the canonical scheme in the same slot order as its body.
+            let k = c.keys_of(e.name, args.len())
+            let earlier: Option<Vec<Ty>> = .None
+            for j in 0..prereqs.len() {
+                if earlier.is_some() || prereqs[j] != e.name { continue }
+                let a = tuple_items(parts_[j + 1])
+                if a.len() == args.len() && c.store.same_first(a, args, k) { earlier = .Some(a) }
+            }
+            if earlier is .Some(a) {
+                let _ = c.improve(e.name, args, a, "An earlier prerequisite", e.span)
+                continue
+            }
+            if d.row is .Some(w) { if w.view().payload_requirements.contains(i) { payloads.push(prereqs.len()) } }
+            parts_.push(.Tuple(args))
+            prereqs.push(e.name.clone())
+        }
+    }
+    c.check_coverage(d, head, prereqs, parts_)
+    c.row_params = []
+    c.type_params = []
+    c.store.level = 0
+    let ty: Ty = .Tuple(parts_)
+    c.canonicals.push(Canonical { structural: d.row.is_some(), payloads, name: d.name.name.clone(), effect: effect.clone(), scheme: Scheme { level: 0, ty }, prereqs, row_prereqs, arity: head.len(), span: d.span })
+    let _ = c.canonical_effects.insert(effect)
+}
+
+fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
+    let effect = c.canonicals[i].effect.clone()
+    let saved = c.store.save()
+    let left = c.canonicals[i].scheme.clone()
+    let right = c.canonicals[j].scheme.clone()
+    let a = canonical_head(c.store.instantiate(left))
+    let b = canonical_head(c.store.instantiate(right))
+    // §5.6.6: heads overlap when their keys can match the same request, whatever their
+    // determined arguments.
+    let k = c.keys_of(effect, a.len())
+    let overlap = a.len() == b.len()
+    if overlap {
+        for n in 0..k {
+            if !overlap { continue }
+            let x: Vec<Ty> = [a[n].clone()]
+            let y: Vec<Ty> = [b[n].clone()]
+            let _ = c.store.select_label(mut x, y)
+            let _ = c.store.select_label(mut y, x)
+            overlap = (try c.store.unify(x[0], y[0])).is_ok()
+        }
+    }
+    let shown = if overlap { std.text.join(c.store.format_many(first_of(a, k)), ", ") } else { "" }
+    c.store.restore(move saved)
+    if !overlap { return }
+    let span = c.canonicals[i].span
+    if k < a.len() {
+        let names = c.param_names(effect)
+        c.error(CANONICAL, "This canonical implementation of $effect overlaps an earlier one: both select on $shown, and $effect determines ${names_from(names, k)} from ${names_to(names, k)}, so a key has at most one canonical implementation whatever its determined arguments. For a second one, implement $effect for a wrapper type or as a named implementation (spec §5.6.3, §5.6.6)", span)
+    } else {
+        c.error(CANONICAL, "This canonical implementation of $effect overlaps an earlier one: both can match the same request (spec §5.6.3)", span)
+    }
+}
+
+/// The head arguments of an instantiated canonical scheme.
+fn canonical_head(t: Ty) -> Vec<Ty> {
+    let all = tuple_items(t)
+    if all.is_empty() { [] } else { tuple_items(all[0]) }
+}
+
+/// Coverage (§5.6.6): in the head of a canonical implementation of an effect with
+/// determined parameters, each type variable of a determined argument occurs in a key
+/// argument, or is a determined argument of a prerequisite whose key arguments are
+/// covered. `all` holds the head's tuple and then each prerequisite's.
+fn Checker.check_coverage(mut c: Checker, d: ast.ImplDecl, head: Vec<Ty>, prereqs: Vec<str>, all: Vec<Ty>) {
+    let effect = d.effect.name.clone()
+    let k = c.keys_of(effect, head.len())
+    if k >= head.len() { return }
+    let covered = c.store.collect_all(first_of(head, k))
+    let grew = true
+    while grew {
+        grew = false
+        for i in 0..prereqs.len() {
+            let args = tuple_items(all[i + 1])
+            let pk = c.keys_of(prereqs[i], args.len())
+            if !is_subset(c.store.collect_all(first_of(args, pk)), covered) { continue }
+            let out = c.store.collect_all(rest_of(args, pk))
+            for v in out.items_view() { if covered.insert(v) { grew = true } }
+        }
+    }
+    let determined = c.store.collect_all(rest_of(head, k))
+    let loose: Vec<str> = []
+    for t in c.type_params {
+        if c.store.prune(t.ty) is .Var(v) { if determined.contains(v) && !covered.contains(v) {
+            if loose.is_empty() || loose[loose.len() - 1] != t.name { loose.push(t.name.clone()) }
+        } }
+    }
+    if loose.is_empty() { return }
+    let names = c.param_names(effect)
+    let keys: Vec<str> = []
+    for t in first_of(head, k) { keys.push(c.fmt(t)) }
+    c.error(CANONICAL, "This canonical implementation of $effect does not determine ${std.text.join(loose, ", ")}: $effect determines ${names_from(names, k)} from ${names_to(names, k)}, so each type variable of a determined argument must occur in the key ${std.text.join(keys, ", ")} or be determined by a prerequisite whose key does (spec §5.6.6)", d.span)
+}
+
+/// A canonical implementation has no installation state, prompt or resumption of its own,
+/// and constructing it runs no user code (§5.6.2): reject setup statements, explicit
+/// continuation binders and a completion clause.
+fn Checker.check_canonical_form(mut c: Checker, d: ast.ImplDecl) {
+    let effect = d.effect.name.clone()
+    for i in c.keys_of(effect, d.effect_args.len())..d.effect_args.len() {
+        let t = d.effect_args[i]
+        let label = false
+        if t.kind is .Record { fields, .. } { for f in fields { if f.name.name.starts_with("[") { label = true } } }
+        if label { c.error(CANONICAL, "A field label must be selected by an implementation key", t.span) }
+    }
+    for s in d.init {
+        let mutable_ = false
+        if s.kind is .Let { mutable, init, .. } {
+            // Incoming receivers and a statically selected spelling are bindings, not user
+            // setup code.
+            let bound = init.kind is .Incoming { .. }
+            for q in d.type_params { if q.span == s.span { bound = true } }
+            if bound { continue }
+            mutable_ = mutable
+        }
+        c.error(CANONICAL, if mutable_ {
+            "A canonical implementation of $effect cannot keep mutable state; it has no installation state of its own (spec §5.6.2)"
+        } else { "A canonical implementation of $effect cannot run setup code; constructing its evidence runs no user initialization code (spec §5.6.2)" }, s.span)
+    }
+    for k in d.clauses {
+        if k.resume is .Some(r) {
+            c.error(CANONICAL, "The ${k.op.name} clause of a canonical implementation of $effect cannot bind its continuation; a canonical implementation has no prompt or resumption of its own and answers like an ordinary function (spec §5.6.2)", r.span)
+        }
+    }
+    if d.completion is .Some(k) { c.error(CANONICAL, "A canonical implementation of $effect cannot have a completion clause; it has no prompt of its own (spec §5.6.2)", k.span) }
+}
+
+@derive(Copy, Eq)
+enum DecreaseStep { Smaller, NoLarger, Larger }
+
+struct Decrease {
+    effect: str
+    prereq: str
+    step: DecreaseStep
+    at: core.Span
+}
+
+fn graph_add(mut g: Map<str, Vec<str>>, from_: str, to: str) {
+    let next = g.lookup(from_) ?? []
+    if !list_has(next, to) { next.push(to.clone()) }
+    g.insert(from_.clone(), next)
+}
+
+fn graph_reaches(g: Map<str, Vec<str>>, from_: str, to: str) -> bool {
+    let seen: Set<str> = Set.new()
+    let work: Vec<str> = [from_.clone()]
+    while (try work.pop()).ok() is .Some(e) {
+        if e == to { return true }
+        if seen.insert(e.clone()) { for n in g.lookup(e) ?? [] { work.push(n.clone()) } }
+    }
+    false
+}
+
+/// The key arguments of `Tuple(args)` of `effect`.
+fn Checker.key_part(c: Checker, effect: str, args: Ty) -> Vec<Ty> {
+    let items = tuple_items(args)
+    first_of(items, c.keys_of(effect, items.len()))
+}
+
+/// Family suffixes retain the same type arguments; their ordering is the number of
+/// consumed members.
+fn consumes_member(head: Vec<Ty>, args: Vec<Ty>) -> bool {
+    if head.len() != 1 || args.len() != 1 { return false }
+    match (head[0], args[0]) {
+        (.Interface(from_, _), .Interface(to, _)) => to == "#empty_effect" || proper_suffix(to, from_)
+        (.Union(from_, _), .Union(to, _)) => proper_suffix(to, from_)
+        _ => false
+    }
+}
+
+/// Structural decrease along recursive prerequisite paths (§5.6.3): a prerequisite whose
+/// effect can lead back to the implementation's own must be no larger than the head on
+/// their keys (the Paterson measure), and every such cycle must take a smaller step.
+fn Checker.check_decrease(mut c: Checker) {
+    let graph: Map<str, Vec<str>> = Map.new()
+    for k in c.canonicals { for q in k.prereqs { graph_add(mut graph, k.effect, q) } }
+    let steps: Vec<Decrease> = []
+    for n in 0..c.canonicals.len() {
+        let k = c.canonicals[n].clone()
+        let saved = c.store.save()
+        let all = tuple_items(c.store.instantiate(k.scheme))
+        // §5.6.6: decrease is measured on keys; determined arguments are outputs.
+        let head = if all.is_empty() { [] } else { c.key_part(k.effect, all[0]) }
+        let whole = c.store.measure(.Tuple(head.clone()), k.structural)
+        for i in 0..k.prereqs.len() {
+            // Constructor payloads are subvalues even when their type expands back to the
+            // enclosing union. Resolution checks regularity at the use site.
+            if k.payloads.contains(i) || !graph_reaches(graph, k.prereqs[i], k.effect) || i + 1 >= all.len() { continue }
+            let args = c.key_part(k.prereqs[i], all[i + 1])
+            let part = c.store.measure(.Tuple(args.clone()), k.structural)
+            if k.structural && consumes_member(head, args) { continue }
+            let bounded = true
+            for v in part.occ.keys_view() { if (part.occ.lookup(v) ?? 0) > (whole.occ.lookup(v) ?? 0) { bounded = false } }
+            let step: DecreaseStep = if bounded && part.size < whole.size { .Smaller } else if bounded && part.size == whole.size { .NoLarger } else { .Larger }
+            steps.push(Decrease { effect: k.effect.clone(), prereq: k.prereqs[i].clone(), step, at: k.span })
+        }
+        c.store.restore(move saved)
+    }
+    // The cycles of no-larger steps alone.
+    let flat: Map<str, Vec<str>> = Map.new()
+    for s in steps { if s.step == DecreaseStep.NoLarger { graph_add(mut flat, s.effect, s.prereq) } }
+    for s in steps {
+        if s.step == DecreaseStep.Larger || s.step == DecreaseStep.NoLarger && graph_reaches(flat, s.prereq, s.effect) {
+            c.error(CANONICAL, "Resolving ${s.effect} through this canonical implementation does not terminate in general: its prerequisite ${s.prereq} can lead back to ${s.effect} but is not structurally smaller than the head (spec §5.6.3)", s.at)
+        }
+    }
+}
+
+// --- matching and improvement -----------------------------------------------------
+
+/// Whether canonical implementation `i` of `effect` matches the key arguments `keys` one
+/// way: only its own type variables bind (§5.6.3).
+fn Checker.canonical_matches(mut c: Checker, i: u64, effect: str, keys: Vec<Ty>) -> bool {
+    if c.canonicals[i].effect != effect { return false }
+    let saved = c.store.save()
+    let k = c.canonicals[i].clone()
+    let made = c.store.instantiate_rows(k.scheme)
+    let open: Vec<u64> = []
+    for q in k.row_prereqs { if made.rows.lookup(q) is .Some(r) { open.push(r) } }
+    let vars = c.store.collect_all(tuple_items(made.ty))
+    let head = canonical_head(made.ty)
+    let m = Matching { vars, open, subst: Map.new() }
+    let ok = head.len() >= keys.len() && c.store.matches_all(head, keys, mut m)
+    c.store.restore(move saved)
+    ok
+}
+
+/// The canonical implementations that match `keys`.
+fn Checker.canonicals_for(mut c: Checker, effect: str, keys: Vec<Ty>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..c.canonicals.len() { if c.canonical_matches(i, effect, keys) { out.push(i) } }
+    out
+}
+
+/// The declared requirement of `effect` whose key is the request's, and its slot.
+fn Checker.declared_key(c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>, k: u64) -> Option<DeclaredKey> {
+    let slot: u64 = 0
+    for e in env.declared {
+        if e.name != effect { continue }
+        if e.args.len() == args.len() && c.store.same_first(e.args, args, k) { return .Some(DeclaredKey { slot, args: e.args.clone() }) }
+        slot += 1
+    }
+    .None
+}
+
+struct DeclaredKey {
+    slot: u64
+    args: Vec<Ty>
+}
+
+/// Whether an installation of `provider` answers requests of `effect`.
+fn Checker.offers(c: Checker, provider: str, effect: str) -> bool { provider == effect || c.store.has_included(provider, effect) }
+
+/// Improve a request's determined arguments where it is recorded, when its evidence is
+/// already certain (§5.6.6): its keys contain no inference variable and no `given` of the
+/// body offers the effect, so what matches them now is what is chosen at the end of the
+/// group. Anything less certain, or a conflict, is left to that decision.
+fn Checker.improve_now(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>, depth: u64) {
+    let k = c.keys_of(effect, args.len())
+    if k >= args.len() || depth > MAX_DEPTH { return }
+    let keys = first_of(args, k)
+    if c.any_flexible(keys) { return }
+    for w in env.withs { if c.offers(w.effect, effect) { return } }
+    if c.declared_key(env, effect, args, k) is .Some(d) {
+        let _ = c.try_unify_all(rest_of(d.args, k), rest_of(args, k))
+        return
+    }
+    let found = c.canonicals_for(effect, keys)
+    if found.len() != 1 { return }
+    let only = c.canonicals[found[0]].clone()
+    let all = tuple_items(c.store.instantiate(only.scheme))
+    let head = if all.is_empty() { [] } else { tuple_items(all[0]) }
+    let _ = c.store.select_label(mut head, keys)
+    if head.len() != args.len() || !c.try_unify_all(first_of(head, k), keys) || !c.try_unify_all(rest_of(head, k), rest_of(args, k)) { return }
+    for i in 0..only.prereqs.len() { if i + 1 < all.len() { c.improve_now(env, only.prereqs[i], tuple_items(all[i + 1]), depth + 1) } }
+}
+
+/// Improvement (§5.6.6): unify the determined arguments of a request of `effect<request>`
+/// with those of the evidence selected for it by key. A mismatch is a type error at the
+/// request; no other evidence is tried. `evidence` says what supplied them.
+fn Checker.improve(mut c: Checker, effect: str, request: Vec<Ty>, supplied: Vec<Ty>, evidence: str, span: core.Span) -> bool {
+    let k = c.keys_of(effect, request.len())
+    if request.len() != supplied.len() { return true }
+    let names = c.determined_names(effect)
+    for i in k..request.len() {
+        if c.try_unify_all([request[i].clone()], [supplied[i].clone()]) { continue }
+        let name = if i - k < names.len() { names[i - k].clone() } else { "" }
+        let shown = c.store.format_many([supplied[i].clone(), request[i].clone()])
+        let key = c.fmt_instance(effect, first_of(request, k))
+        c.error(TYPE_MISMATCH, "$evidence for $key determines $name = ${shown[0]}, but this request needs $name = ${shown[1]}: $effect determines ${std.text.join(names, ", ")} from its key, so no other implementation is tried (spec §5.6.6)", span)
+        return false
+    }
+    true
+}

@@ -1,0 +1,208 @@
+/// Questions about types that implementation selection asks (port of the free functions of
+/// telos-check/src/checker/canonical.rs): identity, one-way matching, size, field labels.
+namespace check
+
+/// Prefix for an abstract requirement's private slot. Its one tracked argument is the
+/// interface variable shared with the function signature.
+const PARAM_SLOT: str = "#param:"
+
+/// The effect a slot name stands for, without `PARAM_SLOT`.
+fn without_slot(name: str) -> str { if name.starts_with(PARAM_SLOT) { name[PARAM_SLOT.len()..name.len()].clone() } else { name.clone() } }
+
+fn tuple_items(t: Ty) -> Vec<Ty> { if t is .Tuple(items) { items.clone() } else { [] } }
+
+/// The first `n` of `items`.
+fn first_of(items: Vec<Ty>, n: u64) -> Vec<Ty> { items.slice(0, std.num.min(n, items.len())) }
+
+fn rest_of(items: Vec<Ty>, n: u64) -> Vec<Ty> { items.slice(std.num.min(n, items.len()), items.len()) }
+
+/// The variables of `t`, without those of handlers and full rows.
+fn Store.collect_vars(s: Store, t: Ty, mut out: Set<u64>) {
+    let p = s.prune(t)
+    match p {
+        .Var(v) => { let _ = out.insert(v) }
+        .Handler(_) | .Config(_) | .Full(_, _) => {}
+        _ => { for i in parts(p) { s.collect_vars(i, mut out) } }
+    }
+}
+
+fn Store.collect_all(s: Store, items: Vec<Ty>) -> Set<u64> {
+    let out: Set<u64> = Set.new()
+    for i in items { s.collect_vars(i, mut out) }
+    out
+}
+
+fn is_subset(a: Set<u64>, b: Set<u64>) -> bool {
+    for v in a.items_view() { if !b.contains(v) { return false } }
+    true
+}
+
+/// Whether the first `n` types of `a` and `b` are the same now.
+fn Store.same_first(s: Store, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
+    for i in 0..std.num.min(n, std.num.min(a.len(), b.len())) { if !s.same(a[i], b[i]) { return false } }
+    true
+}
+
+fn Store.same_all(s: Store, a: Vec<Ty>, b: Vec<Ty>) -> bool { a.len() == b.len() && s.same_first(a, b, a.len()) }
+
+/// Whether `a` and `b` are the same type now (variables by identity).
+fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
+    let x = s.prune(a)
+    let y = s.prune(b)
+    match (x, y) {
+        (.Var(v), .Var(w)) => v == w
+        (.Int, .Int) | (.Float, .Float) | (.Str, .Str) | (.Bool, .Bool) | (.Unit, .Unit) | (.Range, .Range) | (.Never, .Never) => true
+        (.Fn(xs, xr, q), .Fn(ys, yr, r)) => s.same_all(xs, ys) && s.same(xr.view(), yr.view()) && s.reqs.raw(q) == s.reqs.raw(r)
+        (.Packed(i), .Packed(j)) | (.Option(i), .Option(j)) | (.List(i), .List(j)) => s.same(i.view(), j.view())
+        (.Request(i, p), .Request(j, q)) => s.same(i.view(), j.view()) && s.same(p.view(), q.view())
+        (.Error(q), .Error(r)) => s.find_row(q) == s.find_row(r)
+        (.Live(m), .Live(n)) | (.State(m), .State(n)) | (.Effect(m), .Effect(n)) => m == n
+        (.View(m), .View(n)) => m == n
+        (.Tuple(xs), .Tuple(ys)) => s.same_all(xs, ys)
+        (.Interface(m, xs), .Interface(n, ys)) | (.Union(m, xs), .Union(n, ys)) => m == n && s.same_all(xs, ys)
+        (.Result(i, q), .Result(j, r)) => s.same(i.view(), j.view()) && s.find_row(q) == s.find_row(r)
+        (.Record(_, _), .Record(_, _)) => s.same_records(x, y)
+        _ => false
+    }
+}
+
+fn Store.same_records(s: Store, x: Ty, y: Ty) -> bool {
+    let .Some(a) = s.record_view(x) else { return false }
+    let .Some(b) = s.record_view(y) else { return false }
+    if a.fields.len() != b.fields.len() { return false }
+    for i in 0..a.fields.len() { if a.fields[i].name != b.fields[i].name || !s.same(a.fields[i].ty, b.fields[i].ty) { return false } }
+    if a.rest is .Some(p) { if b.rest is .Some(q) { return s.same(p, q) } }
+    a.rest.is_none() && b.rest.is_none()
+}
+
+/// One-way matching state: only the head's own variables (`vars`) bind.
+struct Matching {
+    vars: Set<u64>
+    /// Callable rows of the head that accept any row.
+    open: Vec<u64>
+    subst: Map<u64, Ty>
+}
+
+fn Store.matches_all(s: Store, ps: Vec<Ty>, ts: Vec<Ty>, mut m: Matching) -> bool {
+    for i in 0..std.num.min(ps.len(), ts.len()) { if !s.matches(ps[i], ts[i], mut m) { return false } }
+    true
+}
+
+/// Match an implementation head against a requested type; the request's variables are
+/// fixed (§5.6.3).
+fn Store.matches(s: Store, pattern: Ty, target: Ty, mut m: Matching) -> bool {
+    let p = s.prune(pattern)
+    let t = s.prune(target)
+    if p is .Var(v) && m.vars.contains(v) {
+        if m.subst.lookup(v) is .Some(bound) { return s.same(bound, t) }
+        m.subst.insert(v, t)
+        return true
+    }
+    match (p, t) {
+        (.Record(_, _), .Record(_, _)) => {
+            let .Some(want) = s.record_view(p) else { return false }
+            let .Some(have) = s.record_view(t) else { return false }
+            if have.rest.is_some() { return s.same(p, t) }
+            let actual = have.fields.clone()
+            for f in want.fields {
+                let at = actual.len()
+                if f.name.starts_with("[") { at = 0 } else { for i in 0..actual.len() { if actual[i].name == f.name { at = i } } }
+                if at >= actual.len() { return false }
+                let value = actual[at].ty.clone()
+                let left: Vec<FieldTy> = []
+                for i in 0..actual.len() { if i != at { left.push(actual[i].clone()) } }
+                actual = move left
+                if !s.matches(f.ty, value, mut m) { return false }
+            }
+            if want.rest is .Some(r) { s.matches(r, .Record(actual, .None), mut m) } else { actual.is_empty() }
+        }
+        (.Option(x), .Option(y)) | (.List(x), .List(y)) => s.matches(x.view(), y.view(), mut m)
+        (.Fn(xs, x, r), .Fn(ys, y, _)) => (m.open.contains(r) || s.same(p, t)) && xs.len() == ys.len() && s.matches_all(xs, ys, mut m) && s.matches(x.view(), y.view(), mut m)
+        (.Tuple(xs), .Tuple(ys)) => xs.len() == ys.len() && s.matches_all(xs, ys, mut m)
+        (.Interface(a, xs), .Interface(b, ys)) | (.Union(a, xs), .Union(b, ys)) => a == b && xs.len() == ys.len() && s.matches_all(xs, ys, mut m)
+        (.Result(x, q), .Result(y, r)) => s.matches(x.view(), y.view(), mut m) && s.find_row(q) == s.find_row(r)
+        _ => s.same(p, t)
+    }
+}
+
+/// The size of a type (constructors and variables) and how often each variable occurs.
+struct Measure {
+    size: u64
+    occ: Map<u64, u64>
+    path: Vec<str>
+    structural: bool
+}
+
+fn Store.measure(s: Store, t: Ty, structural: bool) -> Measure {
+    let m = Measure { size: 0, occ: Map.new(), path: [], structural }
+    s.measure_in(t, mut m)
+    m
+}
+
+fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
+    m.size += 1
+    let p = s.prune(t)
+    match p {
+        .Var(v) => {
+            let n = m.occ.lookup(v) ?? 0
+            m.occ.insert(v, n + 1)
+        }
+        .Union(name, args) if m.structural && m.path.len() < 64 && m.size < 4096 && !list_has(m.path, name) => {
+            m.path.push(name.clone())
+            for a in s.alternatives(name, args) {
+                m.size += 1
+                for f in a.fields { s.measure_in(f, mut m) }
+            }
+            let _ = try m.path.pop()
+        }
+        .Handler(_) | .Config(_) | .Full(_, _) => {}
+        _ => { for i in parts(p) { s.measure_in(i, mut m) } }
+    }
+}
+
+// --- field labels -----------------------------------------------------------------
+
+fn has_label(t: Ty) -> bool {
+    if t is .Record(fields, _) { for f in fields { if f.name.starts_with("[") { return true } } }
+    false
+}
+
+fn any_label(ts: Vec<Ty>) -> bool {
+    for t in ts { if has_label(t) { return true } }
+    false
+}
+
+/// `t` with its label parameter replaced by the selected field.
+fn replace_label(t: Ty, field: str) -> Ty {
+    match t {
+        .Record(fields, rest) => {
+            let at = fields.len()
+            for i in 0..fields.len() { if at == fields.len() && fields[i].name.starts_with("[") { at = i } }
+            if at == fields.len() { return t.clone() }
+            let out: Vec<FieldTy> = []
+            for i in 0..fields.len() { if i != at { out.push(fields[i].clone()) } }
+            let _ = field_set(mut out, field, fields[at].ty.clone())
+            .Record(out, rest.clone())
+        }
+        .Tuple(ts) => {
+            let out: Vec<Ty> = []
+            for i in ts { out.push(replace_label(i, field)) }
+            .Tuple(out)
+        }
+        .List(i) => ty_list(replace_label(i.view(), field))
+        .Option(i) => ty_option(replace_label(i.view(), field))
+        .Result(i, row) => ty_result(replace_label(i.view(), field), row)
+        _ => t.clone()
+    }
+}
+
+/// Resolve the label from a closed input before ordinary record unification.
+fn Store.select_label(s: Store, mut patterns: Vec<Ty>, actual: Vec<Ty>) -> Option<str> {
+    let field: Option<str> = .None
+    for i in 0..std.num.min(patterns.len(), actual.len()) {
+        if field.is_some() || !has_label(patterns[i]) { continue }
+        if s.record_view(actual[i]) is .Some(v) { if v.rest.is_none() && !v.fields.is_empty() { field = .Some(v.fields[0].name.clone()) } }
+    }
+    if field is .Some(f) { for i in 0..patterns.len() { patterns[i] = replace_label(patterns[i], f) } }
+    field
+}

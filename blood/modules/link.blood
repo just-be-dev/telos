@@ -1,0 +1,506 @@
+/// Linking a module graph into one `ast.Program` (port of telos-modules/src/link.rs, spec §11.5).
+///
+/// Every name is resolved in its own module: locals first, then the module's declarations and
+/// imports. Each top-level declaration of an ordinary module gets the linked name `name@module-id`;
+/// the entry module and `std/module` keep plain names, so a host still calls `main` and handles
+/// `Module`. `@` cannot occur in source names, so linked names never collide. An alias or re-export
+/// maps to the same linked name, which preserves identity. Linking renames and checks visibility;
+/// it evaluates nothing.
+///
+/// Union constructors, operations, fields and machine states keep their names: they are found
+/// through their type, effect or machine, whose linked name differs. rename.blood holds the walk.
+///
+/// Rust's `reference` observer (used by editors) is not ported.
+namespace modules
+
+/// One parsed module, as the graph hands it over.
+struct Parsed {
+    id: str
+    tree: ast.Module
+    /// The module each import names (a position in the module list).
+    imports: Vec<Option<u64>>
+    entry: bool
+    /// `std/module`: its declarations keep plain names.
+    builtin: bool
+}
+
+/// A linked program and the sources its spans point into.
+pub struct Linked {
+    /// Every module's declarations, dependencies first, with linked names.
+    pub program: ast.Program
+    /// The modules' sources, the entry at base 0.
+    pub sources: core.SourceMap
+    /// The modules' ids, in the order of their declarations in `program`.
+    pub modules: Vec<str>
+    /// Where each top-level declaration comes from, in the order of `program`. A machine's inline
+    /// effect is listed (before the machine) with the machine's visibility.
+    pub declarations: Vec<Declaration>
+    /// The module of each source, in the order of `sources`.
+    pub ids: Vec<str>
+}
+
+/// One top-level declaration of a linked program.
+pub struct Declaration {
+    /// Its name in the linked program.
+    pub linked: str
+    /// The name its module declares.
+    pub name: str
+    /// The module that declares it.
+    pub owner: str
+    pub role: Role
+    pub visibility: ast.Visibility
+}
+
+/// What a module is to the graph.
+@derive(Copy, Eq)
+pub enum Role {
+    /// The module the host loaded: its declarations are the program's entries.
+    Entry
+    /// A module the entry imports, directly or not.
+    Import
+    /// `std/module`.
+    Builtin
+}
+
+/// A graph that did not link: its diagnostics and the sources they point into.
+pub struct Rejected {
+    /// The errors, in graph order.
+    pub diagnostics: Vec<core.Diagnostic>
+    /// The sources laid out so far.
+    pub sources: core.SourceMap
+}
+
+/// Render a diagnostic of the linked program (the checker's or the runtime's) in the module it points
+/// into, with linked names written as their modules spell them: `f` inside its own module, `util.f`
+/// (the id's last segment) elsewhere.
+pub fn Linked.render(l: Linked, d: core.Diagnostic) -> str {
+    let at: Option<u32> = if d.span is .Some(s) { .Some(s.start) } else { .None }
+    let shown = d.clone()
+    shown.message = l.source_names(d.message, at)
+    l.sources.render(shown)
+}
+
+/// `text` with each linked name `name@id` written for a reader in the module at `offset` (the entry
+/// without one).
+pub fn Linked.source_names(l: Linked, text: str, offset: Option<u32>) -> str {
+    if !text.contains("@") { return text.clone() }
+    let here: u64 = 0
+    if offset is .Some(o) { if l.sources.locate(o) is .Some(at) { here = at.file } }
+    spell(text, if here < l.ids.len() { l.ids[here].clone() } else { "" })
+}
+
+fn is_name_char(c: std.text.Char) -> bool { c == std.text.Char(0x5F) || std.text.is_alphanumeric(c) }
+
+/// `text` for a reader in module `here`.
+fn spell(text: str, here: str) -> str {
+    let out: str = ""
+    let n = text.len()
+    let from: u64 = 0
+    while from < n {
+        let at = from
+        while at < n && text.byte(at) != '@' { at += 1 }
+        if at == n { break }
+        // The name before the sign, and the module id after it.
+        let start = at
+        while start > from {
+            let i = start - 1
+            while !text.is_char_boundary(i) { i -= 1 }
+            if !is_name_char(std.text.decode_char(text, i).c) { break }
+            start = i
+        }
+        let end = at + 1
+        while end < n {
+            let d = std.text.decode_char(text, end)
+            if !(is_name_char(d.c) || text.byte(end) == '/') { break }
+            end += d.len
+        }
+        if start == at || end == at + 1 {
+            out.push(text[from..at + 1])
+            from = at + 1
+            continue
+        }
+        let id: str = text[at + 1..end].clone()
+        out.push(text[from..start])
+        if id != here {
+            out.push(last_segment(id))
+            out.push(".")
+        }
+        out.push(text[start..at])
+        from = end
+    }
+    out.push(text[from..n])
+    out
+}
+
+fn last_segment(id: str) -> str {
+    let i = id.len()
+    while i > 0 && id.byte(i - 1) != '/' { i -= 1 }
+    id[i..].clone()
+}
+
+// --- the tree's helpers ---------------------------------------------------------------
+
+/// The path as written, segments joined by `/`: the specifier a host resolves.
+pub fn ast.Import.specifier(i: ast.Import) -> str {
+    let out: str = ""
+    for k in 0..i.path.len() {
+        if k > 0 { out.push("/") }
+        out.push(i.path[k].name)
+    }
+    out
+}
+
+pub fn ast.Import.path_span(i: ast.Import) -> core.Span {
+    if i.path.is_empty() { return i.span }
+    i.path[0].span.cover(i.path[i.path.len() - 1].span)
+}
+
+/// Whether other modules can name the declaration.
+pub fn ast.Visibility.is_public(v: ast.Visibility) -> bool { !(v is .Private) }
+
+fn is_opaque(v: ast.Visibility) -> bool { v is .Opaque { .. } }
+
+fn is_canonical(d: ast.Decl) -> bool { if d is .Impl(i) { i.kind == ast.ImplKind.Canonical } else { false } }
+
+// --- bindings -------------------------------------------------------------------------
+
+/// A type declaration.
+@derive(Eq)
+struct TypeDef {
+    linked: str
+    owner: u64
+    /// `pub opaque`: only `owner` constructs or matches it.
+    opaque: bool
+}
+
+/// A union constructor: unrenamed, found through its type.
+@derive(Eq)
+struct Ctor {
+    name: str
+    ty: str
+}
+
+/// What one name means in one module, per namespace.
+@derive(Eq)
+struct Binding {
+    /// The linked name of a function, installer, machine, effect, error or error set.
+    value: Option<str> = .None
+    ty: Option<TypeDef> = .None
+    ctor: Option<Ctor> = .None
+    /// A qualifier: the module it names.
+    qualifier: Option<u64> = .None
+}
+
+/// The module this name can only mean, if it names nothing else.
+fn Binding.only_module(b: Binding) -> Option<u64> { if b.value.is_none() && b.ty.is_none() && b.ctor.is_none() { b.qualifier } else { .None } }
+
+struct Names {
+    scope: Map<str, Binding>
+    exports: Map<str, Binding>
+}
+
+fn error(code: str, move message: str, at: core.Span) -> core.Diagnostic { core.Diagnostic.error(.Check, code.clone(), move message, .Some(at)) }
+
+/// Merge `new` into the binding of `name` in `table`; report a namespace bound twice to different
+/// things. Constructors may share a name (`Door.Open`, `Valve.Open`): they keep their plain names, and
+/// the checker resolves them through their types.
+fn bind(mut table: Map<str, Binding>, name: ast.Ident, new: Binding, mut out: Vec<core.Diagnostic>) {
+    let .Some(old) = table.lookup(name.name) else {
+        table.insert(name.name.clone(), new.clone())
+        return
+    }
+    let clash = (old.value.is_some() && new.value.is_some() && old.value != new.value) ||
+        (old.ty.is_some() && new.ty.is_some() && old.ty != new.ty) ||
+        (old.qualifier.is_some() && new.qualifier.is_some() && old.qualifier != new.qualifier) ||
+        (old.qualifier.is_some() && new.value.is_some()) || (old.value.is_some() && new.qualifier.is_some())
+    if clash {
+        out.push(error(DUPLICATE_BINDING, "${name.name} is bound twice in this module", name.span))
+        return
+    }
+    if old.value.is_none() { old.value = new.value.clone() }
+    if old.ty.is_none() { old.ty = new.ty.clone() }
+    if old.ctor.is_none() { old.ctor = new.ctor.clone() }
+    if old.qualifier.is_none() { old.qualifier = new.qualifier }
+    table.insert(name.name.clone(), move old)
+}
+
+/// The names of the module being tabulated, with what the diagnostics need.
+struct Tabulator {
+    me: u64
+    table: Names
+    /// Plain names that only their own module may use: the entry's and `std/module`'s declarations
+    /// and every module's constructors.
+    plain: Map<str, Vec<u64>>
+    out: Vec<core.Diagnostic>
+}
+
+fn Tabulator.mark(mut t: Tabulator, name: str) {
+    let owners = t.plain.lookup(name) ?? []
+    owners.push(t.me)
+    t.plain.insert(name.clone(), move owners)
+}
+
+fn Tabulator.add(mut t: Tabulator, name: ast.Ident, b: Binding, exported: bool) {
+    if exported { bind(mut t.table.exports, name, b, mut t.out) }
+    bind(mut t.table.scope, name, b, mut t.out)
+}
+
+fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
+    t.mark(name.name)
+    t.add(name, Binding { value: .Some(renamed(m, name.name)) }, vis.is_public())
+}
+
+fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibility) {
+    let opaque = is_opaque(vis)
+    if opaque && !(d.body is .Union(_)) {
+        t.out.push(error(OPAQUE_TYPE, "${d.name.name} cannot be opaque: only a union type with constructors can be opaque in this implementation", d.name.span))
+    }
+    let linked = renamed(m, d.name.name)
+    t.mark(d.name.name)
+    t.add(d.name, Binding { ty: .Some(TypeDef { linked: linked.clone(), owner: t.me, opaque }) }, vis.is_public())
+    if d.body is .Union(alternatives) {
+        for a in alternatives {
+            if a is .Ctor { name, .. } {
+                t.mark(name.name)
+                t.add(name, Binding { ctor: .Some(Ctor { name: name.name.clone(), ty: linked.clone() }) }, vis.is_public() && !opaque)
+            }
+        }
+    }
+}
+
+fn renamed(m: Parsed, name: str) -> str { if m.entry || m.builtin { name.clone() } else { "$name@${m.id}" } }
+
+/// The public member `name` of module `m`, or a diagnostic.
+fn public_member(names: Vec<Names>, ids: Vec<str>, m: u64, name: str, at: core.Span, mut out: Vec<core.Diagnostic>) -> Option<Binding> {
+    if names[m].exports.lookup(name) is .Some(b) { return .Some(b) }
+    if names[m].scope.contains(name) { out.push(error(PRIVATE_MEMBER, "$name is private to module ${ids[m]}", at)) } else { out.push(error(UNKNOWN_MEMBER, "module ${ids[m]} has no member $name", at)) }
+    .None
+}
+
+/// Link `list` (entry first, then in source layout order).
+fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked fails { Rejected } {
+    let mods = move list
+    let order = postorder(mods)
+    let ids: Vec<str> = []
+    let names: Vec<Names> = []
+    for m in mods {
+        ids.push(m.id.clone())
+        names.push(Names { scope: Map.new(), exports: Map.new() })
+    }
+    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), out: [] }
+    for m in order {
+        t.me = m
+        for i in 0..mods[m].tree.program.decls.len() {
+            let vis = mods[m].tree.visibility[i]
+            match mods[m].tree.program.decls[i] {
+                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.value(mods[m], d.name, vis) } }
+                .Type(d) => t.type_(mods[m], d, vis)
+                .Machine(d) => {
+                    if d.inline_effect is .Some(e) { t.value(mods[m], e.name, vis) }
+                    t.value(mods[m], d.name, vis)
+                }
+                .Effect(d) => t.value(mods[m], d.name, vis)
+                .Error(d) => t.value(mods[m], d.name, vis)
+                .ErrorSet(d) => t.value(mods[m], d.name, vis)
+                .Fn(d) => t.value(mods[m], d.name, vis)
+            }
+        }
+        for k in 0..mods[m].imports.len() {
+            let .Some(target) = mods[m].imports[k] else { continue }
+            let i = mods[m].tree.imports[k].clone()
+            let public = i.public.is_some()
+            if i.items is .Some(items) {
+                for item in items {
+                    if public_member(names, ids, target, item.name.name, item.name.span, mut t.out) is .Some(b) { t.add(item.alias ?? item.name.clone(), b, public) }
+                }
+            } else { t.add(i.alias ?? i.path[i.path.len() - 1].clone(), Binding { qualifier: .Some(target) }, public) }
+        }
+        names[m] = std.mem.replace(mut t.table, Names { scope: Map.new(), exports: Map.new() })
+    }
+    let Tabulator { plain, out, .. } = move t
+    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, locals: [], frames: [], type_params: [], out: move out }
+    let decls: Vec<ast.Decl> = []
+    let declarations: Vec<Declaration> = []
+    // The first declaration of each linked name, and every alias so far.
+    let by_linked: Map<str, u64> = Map.new()
+    let aliases: Map<str, ast.TypeDecl> = Map.new()
+    for m in order {
+        let role: Role = if mods[m].entry { .Entry } else if mods[m].builtin { .Builtin } else { .Import }
+        for i in 0..mods[m].tree.program.decls.len() {
+            let vis = mods[m].tree.visibility[i]
+            let own: Vec<str> = []
+            if mods[m].tree.program.decls[i] is .Machine(d) { if d.inline_effect is .Some(e) { own.push(e.name.name.clone()) } }
+            let id = mods[m].tree.program.decls[i].name()
+            own.push(id.name.clone())
+            for name in own {
+                // Canonical names already contain a graph-wide source offset.
+                let linked = if is_canonical(mods[m].tree.program.decls[i]) { name.clone() } else { renamed(mods[m], name) }
+                if !by_linked.contains(linked) { by_linked.insert(linked.clone(), declarations.len()) }
+                declarations.push(Declaration { linked: move linked, name: name.clone(), owner: mods[m].id.clone(), role, visibility: vis })
+            }
+        }
+        r.me = m
+        r.rename_decls = !(mods[m].entry || mods[m].builtin)
+        let program = ast.Program { decls: std.mem.take(mut mods[m].tree.program.decls) }
+        for d in mut program.decls { r.decl(mut d) }
+        // An exported effect exposes every included operation. Do not let a private interface become
+        // public through a structural catalog.
+        for i in 0..program.decls.len() {
+            if !mods[m].tree.visibility[i].is_public() { continue }
+            if program.decls[i] is .Effect(e) {
+                for inc in e.includes {
+                    let .Some(p) = by_linked.lookup(inc.name.name) else { continue }
+                    if !declarations[p].visibility.is_public() {
+                        r.out.push(error(PRIVATE_MEMBER, "Public effect ${e.name.name} includes private effect ${declarations[p].name}", inc.span))
+                    }
+                }
+            }
+        }
+        for d in program.decls { if d is .Type(t) { if t.body is .Alias(_) { aliases.insert(t.name.name.clone(), t.clone()) } } }
+        hidden_paths(mut program, mods[m].id, declarations, aliases, mut r.out)
+        let ast.Program { decls: own } = move program
+        decls.append_move(move own)
+    }
+    let Renamer { out: found, ids: all, .. } = move r
+    if !found.is_empty() { fail Rejected { diagnostics: move found, sources: move sources } }
+    for i in 0..decls.len() { hide_representations(mut decls[i], declarations, by_linked) }
+    let modules: Vec<str> = []
+    for m in order { modules.push(all[m].clone()) }
+    Linked { program: ast.Program { decls: move decls }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all }
+}
+
+/// A path can cross several transparent aliases before reaching an opaque or private declaration.
+/// Check each hop after renaming.
+fn hidden_paths(mut program: ast.Program, own: str, declarations: Vec<Declaration>, aliases: Map<str, ast.TypeDecl>, mut out: Vec<core.Diagnostic>) {
+    let hidden: Set<str> = Set.new()
+    for d in declarations { if d.owner != own && (!d.visibility.is_public() || is_opaque(d.visibility)) { let _ = hidden.insert(d.linked.clone()) } }
+    if hidden.len() == 0 { return }
+    syntax.visit_expressions(mut program) { e =>
+        if e.kind is .Member { object, .. } {
+            let at = object.view().span
+            for name in type_path(object.view(), aliases) {
+                if hidden.contains(name) { out.push(error(OPAQUE_TYPE, "$name is opaque or private outside its defining module", at)) }
+            }
+        }
+    }
+}
+
+/// The names a type path, or a variable that names an alias, stands for.
+fn type_path(object: ast.Expr, aliases: Map<str, ast.TypeDecl>) -> Vec<str> {
+    match object.kind {
+        .TypePath(t, _) => if t.view().kind is .Name { name, args } { alias_chain(name.name, args, aliases) } else { [] }
+        .Var(n) => if aliases.contains(n) { alias_chain(n, [], aliases) } else { [] }
+        _ => []
+    }
+}
+
+struct AliasFrame {
+    params: Vec<ast.Ident>
+    actual: Vec<ast.Type>
+}
+
+/// Every name `head<args>` goes through, following aliases (the names Rust's `ast::constructor_path`
+/// visits; its result is not needed here).
+fn alias_chain(head: str, args: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>) -> Vec<str> {
+    let visited: Vec<str> = []
+    let name = head.clone()
+    let actual = args.clone()
+    let frames: Vec<AliasFrame> = []
+    let request = false
+    loop {
+        if frames.len() > 0 {
+            let top = frames.len() - 1
+            let index = frames[top].params.len()
+            for i in 0..frames[top].params.len() { if frames[top].params[i].name == name && index == frames[top].params.len() { index = i } }
+            if index < frames[top].params.len() {
+                if index >= frames[top].actual.len() { return visited }
+                let given = frames[top].actual[index].clone()
+                let .Name { name: n, args: a } = given.kind else { return visited }
+                name = n.name.clone()
+                actual = a.clone()
+                frames.truncate(top)
+                continue
+            }
+        }
+        visited.push(name.clone())
+        if request { return visited }
+        if name == "Effect" {
+            if actual.is_empty() { return visited }
+            let first = actual[0].clone()
+            let .Name { name: n, args: a } = first.kind else { return visited }
+            request = true
+            name = n.name.clone()
+            actual = a.clone()
+            continue
+        }
+        let .Some(d) = aliases.lookup(name) else { return visited }
+        if frames.len() >= aliases.len() || d.params.len() != actual.len() { return visited }
+        let .Alias(t) = d.body else { return visited }
+        let .Name { name: n, args: a } = t.kind else { return visited }
+        frames.push(AliasFrame { params: d.params.clone(), actual: actual.clone() })
+        name = n.name.clone()
+        actual = a.clone()
+    }
+    visited
+}
+
+/// Structural matching must respect the same abstraction boundary as spelling an imported
+/// constructor: keep the names a template's module cannot see.
+fn hide_representations(mut decl: ast.Decl, declarations: Vec<Declaration>, by_linked: Map<str, u64>) {
+    let add: Vec<str> = []
+    if decl is .Impl(i) {
+        if i.row.is_none() { return }
+        let .Some(at) = by_linked.lookup(i.name.name) else { return }
+        for d in declarations {
+            // The entry can instantiate imported defaults on its own local families. Imported
+            // representations stay hidden.
+            if d.owner != declarations[at].owner && ((!d.visibility.is_public() && d.role != Role.Entry) || is_opaque(d.visibility)) { add.push(d.linked.clone()) }
+        }
+    }
+    if add.is_empty() { return }
+    let empty: ast.Decl = .ErrorSet(ast.ErrorSetDecl { name: ast.Ident { name: "", span: core.Span {} }, members: [], grouped: false, span: core.Span {} })
+    if move std.mem.replace(mut decl, move empty) is .Impl(taken) {
+        let d = move taken
+        if move std.mem.take(mut d.row) is .Some(boxed) {
+            let held = move boxed
+            let row = held.take()
+            for h in row.hidden { add.push(h.clone()) }
+            add.sort()
+            let sorted: Vec<str> = []
+            for h in add { if sorted.is_empty() || sorted[sorted.len() - 1] != h { sorted.push(h.clone()) } }
+            row.hidden = move sorted
+            held.set(move row)
+            d.row = .Some(move held)
+        }
+        decl = .Impl(move d)
+    }
+}
+
+/// The modules in dependency order: each after everything it imports.
+fn postorder(mods: Vec<Parsed>) -> Vec<u64> {
+    let done: Vec<bool> = []
+    for _ in mods { done.push(false) }
+    let order: Vec<u64> = []
+    for root in 0..mods.len() {
+        if done[root] { continue }
+        let stack: Vec<Visit> = [Visit { node: root, next: 0 }]
+        done[root] = true
+        while stack.len() > 0 {
+            let top = stack.len() - 1
+            let at = stack[top]
+            if at.next < mods[at.node].imports.len() {
+                stack[top].next = at.next + 1
+                if mods[at.node].imports[at.next] is .Some(t) {
+                    if !done[t] {
+                        done[t] = true
+                        stack.push(Visit { node: t, next: 0 })
+                    }
+                }
+            } else {
+                order.push(at.node)
+                stack.truncate(top)
+            }
+        }
+    }
+    order
+}

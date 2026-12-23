@@ -1,0 +1,43 @@
+effect Counter = | Next -> Int
+impl a() for Counter {
+    Next, k => {
+        for i in 0..2 { k(i) }
+        1
+    }
+}
+impl b() for Counter {
+    Next, k => {
+        mut n = 0
+        while n < 1 {
+            n = n + k(1)
+            break
+        }
+        n
+    }
+}
+impl c() for Counter {
+    Next, k => loop {
+        break k(1)
+    }
+}
+impl d() for Counter {
+    Next, k => {
+        mut n = 0
+        loop {
+            n = n + 1
+            n > 1 ? { break k(1) } ?? { () }
+            n > 2 ? {
+                k(2)
+                continue
+            } ?? { () }
+        }
+    }
+}
+impl e() for Counter {
+    Next, k => {
+        mut n = 0
+        while k(1) > 2 { n = n + 1 }
+        n
+    }
+}
+fn main() { Counter.Next given a() }

@@ -1,0 +1,19 @@
+/// Provisional prelude declarations the checker and the runtime add when a program does not declare
+/// the name itself (port of crates/telos-ir/src/prelude.rs). The Rust crate builds the `Wait`
+/// declaration by hand so that its runtime needs no parser; here it is parsed from `WAIT`.
+namespace syntax
+
+/// The source text of the prelude `Wait` effect.
+pub const WAIT: str = "effect Wait =\n    | Sleep(seconds: Int) -> Unit\n    | Receive(source: String) -> String\n"
+
+/// Private evidence slot and intrinsic for performing a request through an abstract effect parameter.
+pub const PERFORM_SLOT: str = "#perform"
+
+/// The combinators of `Wait` the prelude provides outside its declaration.
+pub fn wait_combinators() -> Vec<str> { ["Choose", "Map"] }
+
+/// The prelude `Wait` effect: the declaration `WAIT` parses to, spans into it.
+pub fn wait() -> ast.EffectDecl {
+    for d in move parse_fixed("prelude", WAIT, 0) { if move d is .Effect(e) { return e } }
+    ast.EffectDecl { name: ident("Wait", core.Span {}), type_params: [], keys: 0, cases: [], includes: [], span: core.Span {} }
+}

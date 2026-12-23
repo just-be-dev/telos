@@ -1,0 +1,30 @@
+effect Show<T> = show(value: T) -> String
+impl Show<Int> { show(n) => "{n}" }
+impl Show<String> { show(n) => n }
+type Event = | Count(Int) | Message(String)
+fn display<T>(value: T) -> String { match value {
+    [k](payload) => { let t = Show.show(payload)
+    "{k}{t}" } } }
+fn a() { let f = display
+    f(Count(1)) }
+fn b() { let f = display
+    (f(Count(1)), f(Message("x"))) }
+fn c() { let f: fn(Event) -> String = display
+    f(Count(1)) }
+fn d() { mut f = display
+    f(Count(1)) }
+fn e() { [display] }
+fn f(g: fn(Event) -> String requires Show<Int>) { g(Count(1)) }
+fn h() { f(display) }
+fn i(g: fn(Event) -> String requires { Show<Int>, Show<String> }) { g(Count(1)) }
+fn j() { i(display) }
+fn k() { display(_) }
+fn l() { let g = display(_)
+    g(Count(1)) }
+fn m() { [Count(1)] |> List.map(display) }
+fn n(x) { display(x) }
+fn o() { display(1) }
+fn p() { let f = display
+    1 }
+fn q() { let f = { display }
+    f(Count(1)) }

@@ -1,0 +1,7 @@
+fn main() {
+    let r = Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn { 1 })
+        (a, tasks, fn { a.Join }, fn { tasks.Fork(fn { 2 }) })
+    })
+    r
+}

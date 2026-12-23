@@ -1,0 +1,5 @@
+effect Counter = | Next -> Int
+effect Sink = | Put(n: Int) -> Int
+impl keep() for Counter {
+    Next, Sink => Effect.perform(Effect<Sink>.Put(1))
+}

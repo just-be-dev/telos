@@ -1,0 +1,388 @@
+/// Checked artifacts: a `CheckedProgram` as bytes (port of telos-ir/src/artifact.rs, format
+/// version 3; the layout is documented there and in docs/artifacts.md). The per-node codecs
+/// are in artifact_nodes.blood.
+namespace ir
+
+pub const MAGIC: [u8; 8] = b"\x89TELOS\r\n"
+
+/// The format version this package writes and the only one it reads.
+pub const FORMAT_VERSION: u32 = 3
+
+/// The length of the header before the payload.
+pub const HEADER_LEN: u64 = 24
+
+pub const DEFAULT_MAX_DEPTH: u32 = 1024
+
+/// Bounds on what `decode_with` accepts.
+@derive(Copy, Eq)
+pub struct Limits {
+    /// The largest artifact, header included, in bytes.
+    pub max_bytes: u64 = 67108864
+    /// The deepest nesting of expressions, blocks, statements, patterns and types.
+    pub max_depth: u32 = 1024
+}
+
+@derive(Eq)
+pub enum EncodeError {
+    /// The program's completions were not decided by the checker.
+    Unchecked
+    /// The payload does not fit the format's `u32` length.
+    TooLarge(u64)
+}
+
+pub fn EncodeError.message(e: EncodeError) -> str {
+    match e {
+        .Unchecked => "only a program the checker verified can be compiled to an artifact"
+        .TooLarge(len) => "the artifact payload ($len bytes) is too large"
+    }
+}
+
+@derive(Eq)
+pub enum ArtifactError {
+    NotAnArtifact
+    Version { found: u32, supported: u32 }
+    TooLarge { len: u64, limit: u64 }
+    Truncated
+    Checksum
+    /// `offset` is the payload offset where reading failed.
+    Malformed { offset: u64, reason: str }
+    TooDeep(u32)
+}
+
+pub fn ArtifactError.message(e: ArtifactError) -> str {
+    match e {
+        .NotAnArtifact => "not a Telos artifact"
+        .Version { found, supported } => "artifact format version $found is not supported (this runtime reads version $supported); recompile it from source"
+        .TooLarge { len, limit } => "the artifact ($len bytes) exceeds the limit of $limit bytes"
+        .Truncated => "the artifact is truncated"
+        .Checksum => "the artifact's checksum does not match: it is damaged"
+        .Malformed { offset, reason } => "malformed artifact at payload offset $offset: $reason"
+        .TooDeep(limit) => "the artifact nests deeper than $limit"
+    }
+}
+
+/// The artifact of `program`.
+pub fn encode(program: CheckedProgram) -> Vec<u8> fails { EncodeError } {
+    let .Checked(insertions) = program.completion else { fail EncodeError.Unchecked }
+    let w = std.bytes.Bytes.new()
+    program.program.put(mut w)
+    insertions.put(mut w)
+    program.rows.functions.put(mut w)
+    Codec.put(program.rows.evidence, mut w)
+    program.rows.tails.put(mut w)
+    Codec.put(program.requirements, mut w)
+    let len = w.len()
+    if len > 0xFFFF_FFFF { fail EncodeError.TooLarge(len) }
+    let out = std.bytes.Bytes.with_capacity(HEADER_LEN + len)
+    out.push_bytes(MAGIC)
+    out.push_u32_le(FORMAT_VERSION)
+    out.push_u32_le(len.to_u32())
+    out.push_u64_le(std.hash.fnv1a(w))
+    out.push_bytes(w)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn le(bytes: [u8], at: u64, width: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..width { n = n | (bytes[at + i].to_u64() << (8 * i)) }
+    n
+}
+
+/// Whether the shorter of `bytes` and the magic is a prefix of the other.
+fn agrees_with_magic(bytes: [u8]) -> bool {
+    let n = if bytes.len() < 8 { bytes.len() } else { 8 }
+    for i in 0..n { if bytes[i] != MAGIC[i] { return false } }
+    true
+}
+
+/// The format version `bytes` declare, if they start with an artifact header.
+pub fn version(bytes: [u8]) -> Option<u32> {
+    if bytes.len() < 12 || !agrees_with_magic(bytes) { return .None }
+    .Some(le(bytes, 8, 4).to_u32())
+}
+
+/// The checked program in artifact `bytes`, within the default limits.
+pub fn decode(bytes: [u8]) -> CheckedProgram fails { ArtifactError } { decode_with(bytes, Limits {})? }
+
+pub fn decode_with(bytes: [u8], limits: Limits) -> CheckedProgram fails { ArtifactError } {
+    let n = bytes.len()
+    if n > limits.max_bytes { fail ArtifactError.TooLarge { len: n, limit: limits.max_bytes } }
+    if !agrees_with_magic(bytes) { fail ArtifactError.NotAnArtifact }
+    let .Some(found) = version(bytes) else { fail ArtifactError.Truncated }
+    if found != FORMAT_VERSION { fail ArtifactError.Version { found, supported: FORMAT_VERSION } }
+    if n < HEADER_LEN { fail ArtifactError.Truncated }
+    let len = le(bytes, 12, 4)
+    let sum = le(bytes, 16, 8)
+    let declared = HEADER_LEN + len
+    if declared > limits.max_bytes { fail ArtifactError.TooLarge { len: declared, limit: limits.max_bytes } }
+    if n < declared { fail ArtifactError.Truncated }
+    if n > declared { fail ArtifactError.Malformed { offset: len, reason: "bytes after the payload" } }
+    if std.hash.fnv1a(bytes[HEADER_LEN..]) != sum { fail ArtifactError.Checksum }
+    decode_payload(bytes[HEADER_LEN..], limits.max_depth)?
+}
+
+/// The checked program in `src`, a payload without its header (no checksum).
+pub fn decode_payload(src: [u8], max_depth: u32) -> CheckedProgram fails { ArtifactError } {
+    let r = Reader { pos: 0, depth: 0, max_depth }
+    let program: ast.Program = Codec.get(src, mut r)?
+    let insertions: Vec<Insertion> = Codec.get(src, mut r)?
+    let functions: Set<str> = Codec.get(src, mut r)?
+    let evidence: Map<core.Span, RowArg> = Codec.get(src, mut r)?
+    let tails: Set<core.Span> = Codec.get(src, mut r)?
+    let requirements: Map<str, Vec<str>> = Codec.get(src, mut r)?
+    if r.pos != src.len() { fail r.malformed("bytes after the checked program") }
+    CheckedProgram {
+        program: move program
+        completion: .Checked(move insertions)
+        rows: Rows { functions: move functions, evidence: move evidence, tails: move tails }
+        requirements: move requirements
+    }
+}
+
+// --- the codec ---------------------------------------------------------------------
+
+/// Rust's `Reader` also holds the bytes. Here they travel beside it as `src`: 0.0.19 refuses
+/// `Codec.get(mut r)` on a local that holds a slice (see NOTES-artifact.md).
+@derive(Copy)
+pub struct Reader {
+    pos: u64
+    depth: u32
+    max_depth: u32
+}
+
+fn put_uint(mut w: std.bytes.Bytes, n: u64) {
+    let rest = n
+    while rest >= 0x80 {
+        w.push_byte(((rest & 0x7f) | 0x80).to_u8())
+        rest = rest >> 7
+    }
+    w.push_byte(rest.to_u8())
+}
+
+fn Reader.malformed(r: Reader, move reason: str) -> ArtifactError {
+    ArtifactError.Malformed { offset: r.pos, reason: move reason }
+}
+
+fn Reader.byte(mut r: Reader, src: [u8]) -> u8 fails { ArtifactError } {
+    if r.pos >= src.len() { fail ArtifactError.Truncated }
+    let b = src[r.pos]
+    r.pos += 1
+    b
+}
+
+fn Reader.uint(mut r: Reader, src: [u8]) -> u64 fails { ArtifactError } {
+    let n: u64 = 0
+    let shift: u64 = 0
+    while shift < 64 {
+        let b = r.byte(src)?
+        let bits = (b & 0x7f).to_u64()
+        if shift == 63 && bits > 1 { fail r.malformed("integer out of range") }
+        n = n | (bits << shift)
+        if b & 0x80 == 0 {
+            if b == 0 && shift > 0 { fail r.malformed("integer not in shortest form") }
+            return n
+        }
+        shift += 7
+    }
+    fail r.malformed("integer out of range")
+}
+
+/// A count of elements that each take at least one byte: never more than the bytes left.
+fn Reader.count(mut r: Reader, src: [u8]) -> u64 fails { ArtifactError } {
+    let n = r.uint(src)?
+    if n > src.len() - r.pos { fail ArtifactError.Truncated }
+    n
+}
+
+fn Reader.tag(mut r: Reader, src: [u8], variants: u64) -> u64 fails { ArtifactError } {
+    let tag = r.uint(src)?
+    if tag >= variants { fail r.malformed("unknown tag") }
+    tag
+}
+
+/// One level deeper, refusing to pass the depth limit; `leave` undoes it.
+fn Reader.enter(mut r: Reader) fails { ArtifactError } {
+    if r.depth >= r.max_depth { fail ArtifactError.TooDeep(r.max_depth) }
+    r.depth += 1
+}
+
+fn Reader.leave(mut r: Reader) { r.depth -= 1 }
+
+/// A value the artifact format can write and read back.
+pub trait Codec {
+    fn put(x: Self, mut w: std.bytes.Bytes);
+    fn get(src: [u8], mut r: Reader) -> Self fails { ArtifactError };
+}
+
+impl Codec for u32 {
+    fn put(x: u32, mut w: std.bytes.Bytes) { put_uint(mut w, x.to_u64()) }
+    fn get(src: [u8], mut r: Reader) -> u32 fails { ArtifactError } {
+        let n = r.uint(src)?
+        if n > 0xFFFF_FFFF { fail r.malformed("integer out of range") }
+        n.to_u32()
+    }
+}
+
+/// A Rust `usize`.
+impl Codec for u64 {
+    fn put(x: u64, mut w: std.bytes.Bytes) { put_uint(mut w, x) }
+    fn get(src: [u8], mut r: Reader) -> u64 fails { ArtifactError } { r.uint(src)? }
+}
+
+impl Codec for bool {
+    fn put(x: bool, mut w: std.bytes.Bytes) { w.push_byte(if x { 1 } else { 0 }) }
+    fn get(src: [u8], mut r: Reader) -> bool fails { ArtifactError } {
+        match r.byte(src)? {
+            0 => false
+            1 => true
+            _ => fail r.malformed("not a boolean")
+        }
+    }
+}
+
+impl Codec for str {
+    fn put(x: str, mut w: std.bytes.Bytes) {
+        put_uint(mut w, x.len())
+        w.push_str(x)
+    }
+    fn get(src: [u8], mut r: Reader) -> str fails { ArtifactError } {
+        let len = r.count(src)?
+        let text = std.text.from_utf8_slice(src[r.pos..r.pos + len]) catch {
+            std.Malformed { .. } => fail r.malformed("string is not UTF-8")
+        }
+        r.pos += len
+        move text
+    }
+}
+
+impl Codec for core.Span {
+    fn put(x: core.Span, mut w: std.bytes.Bytes) {
+        put_uint(mut w, x.start.to_u64())
+        put_uint(mut w, (x.end - x.start).to_u64())
+    }
+    fn get(src: [u8], mut r: Reader) -> core.Span fails { ArtifactError } {
+        let start: u32 = Codec.get(src, mut r)?
+        let len: u32 = Codec.get(src, mut r)?
+        let end = start.to_u64() + len.to_u64()
+        if end > 0xFFFF_FFFF { fail r.malformed("span out of range") }
+        core.Span { start, end: end.to_u32() }
+    }
+}
+
+impl Codec for ast.IntLiteral {
+    fn put(x: ast.IntLiteral, mut w: std.bytes.Bytes) {
+        x.negative.put(mut w)
+        x.digits.put(mut w)
+    }
+    fn get(src: [u8], mut r: Reader) -> ast.IntLiteral fails { ArtifactError } {
+        let negative: bool = Codec.get(src, mut r)?
+        let digits: str = Codec.get(src, mut r)?
+        if ast.IntLiteral.from_digits(negative, digits) is .Some(i) {
+            if i.negative == negative && i.digits == digits {
+                return ast.IntLiteral { negative, digits: move digits }
+            }
+        }
+        fail r.malformed("integer literal not in normal form")
+    }
+}
+
+impl<T: Codec> Codec for Box<T> {
+    fn put(x: Self, mut w: std.bytes.Bytes) { Codec.put(x.slot[0], mut w) }
+    fn get(src: [u8], mut r: Reader) -> Box<T> fails { ArtifactError } { Box.new(Codec.get(src, mut r)?) }
+}
+
+impl<T: Codec> Codec for Option<T> {
+    fn put(x: Self, mut w: std.bytes.Bytes) {
+        match x {
+            .None => w.push_byte(0)
+            .Some(v) => {
+                w.push_byte(1)
+                Codec.put(v, mut w)
+            }
+        }
+    }
+    fn get(src: [u8], mut r: Reader) -> Option<T> fails { ArtifactError } {
+        match r.byte(src)? {
+            0 => .None
+            1 => .Some(Codec.get(src, mut r)?)
+            _ => fail r.malformed("unknown tag")
+        }
+    }
+}
+
+impl<T: Codec> Codec for Vec<T> {
+    fn put(x: Self, mut w: std.bytes.Bytes) {
+        put_uint(mut w, x.len())
+        for item in x { Codec.put(item, mut w) }
+    }
+    fn get(src: [u8], mut r: Reader) -> Vec<T> fails { ArtifactError } {
+        let n = r.count(src)?
+        // No `with_capacity(n)`: an element may be far larger than its first byte.
+        let v = Vec.new<T>()
+        for _ in 0..n { v.push(Codec.get(src, mut r)?) }
+        move v
+    }
+}
+
+impl<A: Codec, B: Codec> Codec for (A, B) {
+    fn put(x: Self, mut w: std.bytes.Bytes) {
+        Codec.put(x.0, mut w)
+        Codec.put(x.1, mut w)
+    }
+    fn get(src: [u8], mut r: Reader) -> (A, B) fails { ArtifactError } {
+        let a: A = Codec.get(src, mut r)?
+        let b: B = Codec.get(src, mut r)?
+        (move a, move b)
+    }
+}
+
+/// Sorted elements, strictly ascending: one encoding per set.
+fn put_sorted<T: Codec + std.Ord>(move items: Vec<T>, mut w: std.bytes.Bytes) {
+    items.sort()
+    Codec.put(items, mut w)
+}
+
+fn get_sorted<T: Codec + std.Ord>(src: [u8], mut r: Reader) -> Vec<T> fails { ArtifactError } {
+    let items: Vec<T> = Codec.get(src, mut r)?
+    for i in 1..items.len() {
+        if items[i - 1].cmp(items[i]) != .Less { fail r.malformed("set or map not strictly ascending") }
+    }
+    move items
+}
+
+impl<T: Codec + std.Ord + std.Eq + std.Hash + std.Clone> Codec for Set<T> {
+    fn put(x: Self, mut w: std.bytes.Bytes) { put_sorted(x.items(), mut w) }
+    fn get(src: [u8], mut r: Reader) -> Set<T> fails { ArtifactError } {
+        let out = Set.new<T>()
+        for item in move get_sorted<T>(src, mut r)? { out.insert(move item) }
+        move out
+    }
+}
+
+/// `Codec.put` on a borrowed payload: 0.0.19 resolves the trait call at `view T`, not `T`.
+fn put_view<T: Codec>(x: T, mut w: std.bytes.Bytes) { Codec.put(x, mut w) }
+
+/// A map as its entries sorted by key, keys strictly ascending.
+impl<K: Codec + std.Ord + std.Eq + std.Hash + std.Clone, V: Codec + std.Clone> Codec for Map<K, V> {
+    fn put(x: Self, mut w: std.bytes.Bytes) {
+        let keys = x.keys()
+        keys.sort()
+        put_uint(mut w, keys.len())
+        for k in keys {
+            Codec.put(k, mut w)
+            if x.get_view(k) is .Some(v) { put_view<V>(v, mut w) }
+        }
+    }
+    fn get(src: [u8], mut r: Reader) -> Map<K, V> fails { ArtifactError } {
+        let entries: Vec<(K, V)> = Codec.get(src, mut r)?
+        for i in 1..entries.len() {
+            if entries[i - 1].0.cmp(entries[i].0) != .Less { fail r.malformed("set or map not strictly ascending") }
+        }
+        let out = Map.new<K, V>()
+        for entry in move entries {
+            let (k, v) = move entry
+            out.insert(move k, move v)
+        }
+        move out
+    }
+}

@@ -1,0 +1,15 @@
+type A = | X(Int) | Y
+type B = | X(Int) | Z
+type C = | ..A | ..B
+type D = | Y | Y
+type E = | Y | ..A
+type F = | Q(Int) | Q(String)
+type G = | Q(Int) | Q(Int)
+fn f(c: C) { match c {
+    X(n) => n
+    Y => 0
+    Z => 1 } }
+fn g(d: D) { match d {
+    Y => 0 } }
+fn h(d: F) { match d {
+    Q(n) => n } }

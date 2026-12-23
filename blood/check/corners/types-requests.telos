@@ -1,0 +1,25 @@
+effect A = | Get -> Int | Put(Int) -> Unit
+effect B = | Bet -> Int
+effect Cell<T> = | Get -> T
+fn a(x: Effect<A>, y: Effect<B>) { [x, y] }
+fn b(x: Effect<A, Int>, y: Effect<A, String>) { [x, y] }
+fn c(x: Effect<A, Int>, y: Effect<B, Int>) { [x, y] }
+fn d(x: Effect<A, Int>) -> Effect<A> { x }
+fn e(x: Effect<A>) -> Effect<A, Int> { x }
+fn f(x: Effect<A, Int>) -> Effect<B> { x }
+fn g(x: Effect<Cell<Int>>, y: Effect<Cell<String>>) { [x, y] }
+fn h(x: Effect<Cell<Int>, Int>) -> Effect<Cell<String>> { x }
+fn i(x) { [x, Effect<A>.Get]
+    [x, x] == [x] }
+fn j(x) { x == Effect<Cell<_>>.Get }
+fn k(x) { [x, (x, Effect<A>.Get)] }
+fn l<F>(x: Effect<F>, y: Effect<F, Int>) { [x, y]
+    [y, x] }
+fn m(x: Effect<A>) { x == x }
+type J<F> = | Job(Effect<F>, Effect<F, Int>) | No
+fn n(x: J<A>) { match x {
+    Job(p, q) => (p, q)
+    No => (Effect<A>.Get, Effect<A>.Get) } }
+fn o(x: J<A>) { x == x }
+fn p(x: J<A>, y: J<B>) { [x, y] }
+fn q() { Job(Effect<A>.Get, Effect<B>.Bet) }

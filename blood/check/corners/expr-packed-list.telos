@@ -1,0 +1,17 @@
+effect E = | Op(Int) -> Int | No -> Int
+effect Cell<T> = | Get -> T | Put(T) -> Unit
+fn a() { let xs: List<Effect<E>> = [fn(x) { x }, .No]
+xs }
+fn b(f: fn() -> Int requires Cell<Int>) { let xs: List<Effect<E>> = [f, f]
+xs }
+fn c(f: fn() -> Int requires Cell<Int>) { let xs: List<Effect<E>> = [f]
+xs[0] }
+fn d() { let xs: List<Effect<E>> = [fn { Cell.Get }]
+let ys: List<Effect<E>> = [d, Cell.Put]
+(xs, ys) }
+fn e() { let xs: List<Effect<E>> = [Effect<E>.No, .Op(1), Effect<E>.Op(2)]
+mut ys: List<Effect<E>> = [Effect<E>.No, .Op(1)]
+ys = [.No]
+(xs, ys) }
+fn g() { let xs: List<Effect<Cell<Int>>> = [.Get, .Put(1), .Put("x"), Effect<Cell<String>>.Get]
+xs }

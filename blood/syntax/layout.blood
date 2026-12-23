@@ -1,0 +1,150 @@
+/// Lossless token input for source tooling (port of crates/telos-syntax/src/layout.rs; the roles are
+/// in layout_role.blood).
+namespace syntax
+
+/// An original source token (including comments), with its preceding trivia. Strings and
+/// interpolations are opaque source slices, not decoded literals.
+@derive(Eq)
+pub struct LayoutToken {
+    /// Original spelling, including escapes and comments.
+    pub text: str
+    pub role: LayoutRole
+    /// Number of LF line breaks between this token and the preceding token.
+    pub breaks: u64
+    /// Whether there was no whitespace between the tokens.
+    pub adjacent: bool
+}
+
+/// Parse a module and recover the exact token and comment spellings in order. Imports do not need to
+/// resolve for formatting.
+pub fn layout_tokens(source: core.Source) -> Vec<LayoutToken> fails { core.Diagnostic } {
+    let laid = parse_layout(source)?
+    lossless(source, laid.tokens.list, laid.roles)
+}
+
+fn lossless(source: core.Source, tokens: Vec<Token>, roles: Vec<LayoutRole>) -> Vec<LayoutToken> {
+    let text: view str = source.text
+    let out: Vec<LayoutToken> = []
+    let previous: u64 = 0
+    for i in 0..tokens.len() {
+        let start = tokens[i].span.start.to_u64()
+        let end = tokens[i].span.end.to_u64()
+        // Lexer trivia consists exclusively of whitespace and // comments.
+        let scan = previous
+        while scan + 1 < start {
+            if text.byte(scan) != '/' || text.byte(scan + 1) != '/' {
+                scan += 1
+                continue
+            }
+            let comment_end = scan
+            while comment_end < start && text.byte(comment_end) != '\n' { comment_end += 1 }
+            let spelling_end = if text.byte(comment_end - 1) == '\r' { comment_end - 1 } else { comment_end }
+            push_token(mut out, text, previous, scan, spelling_end, .Comment)
+            previous = spelling_end
+            scan = comment_end
+        }
+        if tokens[i].kind != TokenKind.Eof {
+            push_token(mut out, text, previous, start, end, roles[i])
+            previous = end
+        }
+    }
+    out
+}
+
+fn push_token(mut out: Vec<LayoutToken>, text: str, previous: u64, start: u64, end: u64, role: LayoutRole) {
+    let breaks: u64 = 0
+    for i in previous..start { if text.byte(i) == '\n' { breaks += 1 } }
+    out.push(LayoutToken { text: text[start..end].clone(), role, breaks, adjacent: previous == start })
+}
+
+/// Verify a rewrite of whitespace, optional closure parentheses and the optional bar before a first
+/// alternative. All other lexemes and comments must survive verbatim. Reparses with the candidate's
+/// newline flags and the original spans, then compares the entire tree.
+pub fn preserves(original: core.Source, candidate: core.Source) -> bool {
+    let parsed = try parse_layout(original)
+    let reparsed = try parse_layout(candidate)
+    if move parsed is .Ok(before) { if reparsed is .Ok(after) { return preserves_laid(original, candidate, move before, after) } }
+    false
+}
+
+/// `preserves(text, candidate)` for the edited text of `original`.
+fn preserves_text(original: core.Source, move text: str, candidate: core.Source) -> bool {
+    let made = try core.Source.new(original.name.clone(), move text)
+    if made is .Ok(edited) { preserves(edited, candidate) } else { false }
+}
+
+fn preserves_laid(original: core.Source, candidate: core.Source, move before: Laid, after: Laid) -> bool {
+    let count = before.roles.len()
+    let same_roles = before.roles == after.roles
+    // Normalize only parser-designated empty argument lists. Reparse the shortened text so call
+    // anchors and all following offsets match before applying the ordinary full-tree and trivia checks.
+    if !same_roles && before.roles.contains(.ClosureParen) {
+        let text: str = ""
+        let start: u64 = 0
+        for i in 1..count {
+            if before.roles[i - 1] == LayoutRole.ClosureParen && before.roles[i] == LayoutRole.ClosureParen {
+                text.push(original.text[start..before.tokens.list[i - 1].span.start.to_u64()])
+                start = before.tokens.list[i].span.end.to_u64()
+            }
+        }
+        text.push(original.text[start..original.text.len()])
+        return preserves_text(original, move text, candidate)
+    }
+    // Give the original's first alternatives the bars the candidate's have. Where dropping or adding
+    // one changes the meaning, the edited text no longer parses or its tree differs.
+    if with_bars_of(original, before.tokens.list, before.roles, after.roles) is .Some(text) { return preserves_text(original, move text, candidate) }
+    // Compare roles with the real whitespace before replaying the original spans. In particular,
+    // `x?>0` and `x? > 0` both compare after propagation, whereas `x ?> 0` is a reversed conditional.
+    if !same_roles { return false }
+    let original_pieces = lossless(original, before.tokens.list, before.roles)
+    let candidate_pieces = lossless(candidate, after.tokens.list, after.roles)
+    if original_pieces.len() != candidate_pieces.len() || before.tokens.list.len() != after.tokens.list.len() { return false }
+    for i in 0..original_pieces.len() { if original_pieces[i].text != candidate_pieces[i].text { return false } }
+    // Optional access and propagation followed by a field read have the same layout roles. Preserve
+    // adjacency for that pair explicitly.
+    for i in 1..count {
+        let a = before.tokens.list[i - 1]
+        let b = before.tokens.list[i]
+        let touching = after.tokens.list[i - 1].span.end == after.tokens.list[i].span.start
+        if a.kind == TokenKind.Symbol(.Question) && b.kind == TokenKind.Symbol(.Dot) && (a.span.end == b.span.start) != touching { return false }
+    }
+    // Check tokens separately from trivia so a comment cannot be substituted for a token or vice
+    // versa, even if their spelling matched.
+    for i in 0..count {
+        let a = before.tokens.list[i].span
+        let b = after.tokens.list[i].span
+        if original.text[a.start.to_u64()..a.end.to_u64()] != candidate.text[b.start.to_u64()..b.end.to_u64()] { return false }
+        before.tokens.list[i].newline_before = after.tokens.list[i].newline_before
+    }
+    let Laid { tree, tokens, .. } = move before
+    let replayed = try reparse(original, move tokens)
+    if replayed is .Ok(again) { again == tree } else { false }
+}
+
+fn is_first(role: LayoutRole) -> bool { role == LayoutRole.VariantFirst || role == LayoutRole.VariantName }
+
+/// The original with a bar before exactly those first alternatives that have one in the candidate, or
+/// `.None` when they already agree (or cannot be paired up).
+fn with_bars_of(original: core.Source, tokens: Vec<Token>, roles: Vec<LayoutRole>, candidate: Vec<LayoutRole>) -> Option<str> {
+    let wanted: Vec<LayoutRole> = []
+    for role in candidate { if is_first(role) { wanted.push(role) } }
+    let found: Vec<u64> = []
+    for i in 0..tokens.len() { if is_first(roles[i]) { found.push(i) } }
+    if found.len() != wanted.len() { return .None }
+    let agree = true
+    for i in 0..found.len() { if roles[found[i]] != wanted[i] { agree = false } }
+    if agree { return .None }
+    let text: str = ""
+    let copied: u64 = 0
+    for i in 0..found.len() {
+        if roles[found[i]] == wanted[i] { continue }
+        let span = tokens[found[i]].span
+        text.push(original.text[copied..span.start.to_u64()])
+        if wanted[i] == LayoutRole.VariantFirst {
+            text.push("| ")
+            copied = span.start.to_u64()
+        } else { copied = span.end.to_u64() }
+    }
+    text.push(original.text[copied..original.text.len()])
+    .Some(move text)
+}

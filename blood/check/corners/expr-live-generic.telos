@@ -1,0 +1,19 @@
+effect Cell<T> = | Get -> T | Put(T) -> Unit
+effect Plain = | Get -> Int
+impl cell(v: Int) for Cell<Int> { Get => v
+    Put(x) => () }
+fn a(c: Cell<Int>) { c.Get }
+fn b(c: Cell<Int>) { c.Put("x") }
+fn c() { (c.Get given cell(1) as c) }
+fn d() { ({ c.Put("x")
+    c.Put } given cell(1) as c) }
+fn e(c: Plain) { c.Get }
+fn f(c) { c.Get }
+fn g(c) { c.Put(1) }
+fn h() { ({ let d = c
+    d.Get } given cell(1) as c) }
+fn i(cs: List<Cell<Int>>) { cs[0].Get }
+fn j() requires { c: Cell<Int> } { c.Get }
+fn k() requires { c: Cell<Int>, d: Cell<String> } { (c.Get, d.Get) }
+fn l() { ({ given_twice(c) } given cell(1) as c) }
+fn given_twice(c: Cell<Int>) { c.Get }

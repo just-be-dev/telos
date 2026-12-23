@@ -1,0 +1,17 @@
+type Tree<T> = | Leaf(T) | Node(List<Tree<T>>) | Pair(Tree<T>, Tree<T>)
+type Grow<T> = | End(T) | More(Grow<(T, T)>)
+effect Size<T> = | size(value: T) -> Int
+impl Size<Never> { size(value) => 0 }
+impl Size<Int> { size(value) => 1 }
+impl<T> Size<List<T>> requires Size<T> { size(value) => Size.size(value[0]) }
+impl<A, B> Size<(A, B)> requires { Size<A>, Size<B> } { size((a, b)) => Size.size(a) + Size.size(b) }
+impl<k, T, R> Size<{ [k](T), ..R }> requires { child: Size<T>, rest: Size<R> } {
+    size(value) => match value {
+        [k](x) => child.size(x)
+        ..other => rest.size(other)
+    }
+}
+fn main() requires {} { Size.size(Node([Leaf(1), Pair(Leaf(1), Leaf(2))])) }
+fn leaf() requires {} { Size.size(Leaf("s")) }
+fn generic<T>(t: Tree<T>) requires Size<T> { Size.size(t) }
+fn grow() requires {} { Size.size(More(End((1, 2)))) }

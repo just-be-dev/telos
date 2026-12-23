@@ -1,0 +1,9 @@
+fn a(f) { f()* }
+fn b() { a(fn { 1 })* }
+fn call<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
+fn c() { call }
+fn d() { [call] }
+fn e() { let f = call
+f(fn { 1 }) }
+fn f() { call(call) }
+fn g() { call(_) }

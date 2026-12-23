@@ -1,0 +1,5 @@
+effect Reader<T> = | read -> T
+effect Store = | ..Reader<Int> | write(n: Int) -> Unit
+effect Store = | ..Reader<String> | clear -> Unit
+effect Both = | ..Store | ..Reader<Int>
+fn main() requires { Both, Store } { (Both.read, Store.read, Both.write(1), Both.clear) }

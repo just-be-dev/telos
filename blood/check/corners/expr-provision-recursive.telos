@@ -1,0 +1,6 @@
+effect E = | Op -> Int
+effect F = | Of -> Int
+impl e() for E { Op => 1 }
+impl f(n: Int) for F { Of => low(n) }
+fn top(n) { (E.Op, F.Of) given { f(n), e() } }
+fn low(n) { n == 0 ? { E.Op } ?? { List.length([top(n - 1)]) } }

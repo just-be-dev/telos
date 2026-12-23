@@ -1,0 +1,178 @@
+/// Infer interface positions across declaration signatures before resolving types (port
+/// of telos-check/src/checker/kinds.rs). A type parameter is a slot `Owner#index`.
+namespace check
+
+struct KindLink {
+    slot: str
+    /// The argument position the use fills; empty for a plain value.
+    target: str
+    at: core.Span
+}
+
+struct KindUse {
+    slot: str
+    at: core.Span
+}
+
+struct KindScan {
+    owner: str
+    params: Vec<ast.Ident>
+    links: Vec<KindLink>
+    rows: Vec<KindUse>
+    bare: Vec<KindUse>
+}
+
+fn slot_key(owner: str, index: u64) -> str { "$owner#$index" }
+
+fn KindScan.slot(s: KindScan, name: str) -> Option<str> {
+    for i in 0..s.params.len() { if s.params[i].name == name { return .Some(slot_key(s.owner, i)) } }
+    .None
+}
+
+fn KindScan.args(mut s: KindScan, name: str, args: Vec<ast.Type>) { for i in 0..args.len() { s.type_(args[i], slot_key(name, i)) } }
+
+fn KindScan.values(mut s: KindScan, items: Vec<ast.Type>) { for t in items { s.type_(t, "") } }
+
+fn KindScan.row(mut s: KindScan, id: ast.Ident) { if s.slot(id.name) is .Some(k) { s.rows.push(KindUse { slot: k.clone(), at: id.span }) } }
+
+fn KindScan.reqs(mut s: KindScan, reqs: Option<ast.Requires>) {
+    if reqs is .Some(r) {
+        for id in r.spreads { s.row(id) }
+        if r.effects is .Some(names) {
+            for i in 0..names.len() {
+                if s.slot(names[i].name) is .Some(k) { s.bare.push(KindUse { slot: k.clone(), at: names[i].span }) }
+                if i < r.args.len() { s.args(names[i].name, r.args[i]) }
+            }
+        }
+    }
+}
+
+fn KindScan.type_(mut s: KindScan, t: ast.Type, position: str) {
+    match t.kind {
+        .Name { name, args } => {
+            if s.slot(name.name) is .Some(k) { s.links.push(KindLink { slot: k.clone(), target: position.clone(), at: name.span }) }
+            s.args(name.name, args)
+        }
+        .Tuple(items) | .Union(items) => s.values(items)
+        .Record { fields, rest } => {
+            for f in fields { s.type_(f.ty, "") }
+            if rest is .Some(r) { s.row(r) }
+        }
+        .Fn { params, ret, reqs } => {
+            s.values(params)
+            if ret is .Some(r) { s.type_(r.view(), "") }
+            s.reqs(reqs)
+        }
+        .Full { payload, rows } => {
+            s.type_(payload.view(), "")
+            for r in rows { s.row(r) }
+        }
+        .Spread(r) => s.row(r)
+        .Hole => {}
+    }
+}
+
+fn KindScan.params_(mut s: KindScan, params: Vec<ast.Param>) { for p in params { if p.ty is .Some(t) { s.type_(t, "") } } }
+
+fn KindScan.decl(mut s: KindScan, d: ast.Decl) {
+    match d {
+        .Fn(x) => {
+            s.params_(x.params)
+            if x.ret is .Some(t) { s.type_(t, "") }
+            s.reqs(x.reqs)
+        }
+        .Impl(x) => {
+            s.args(x.effect.name, x.effect_args)
+            s.params_(x.params)
+            s.reqs(x.reqs)
+        }
+        .Effect(x) => {
+            for k in x.cases {
+                for p in k.params { s.type_(p.ty, "") }
+                if k.answer is .Some(t) { s.type_(t, "") }
+            }
+            for i in x.includes { s.args(i.name.name, i.args) }
+        }
+        .Type(x) => match x.body {
+            .Alias(t) => s.type_(t, "")
+            .Union(alternatives) => {
+                for a in alternatives {
+                    match a {
+                        .Ctor { fields, .. } => { for f in fields { s.type_(f.ty, "") } }
+                        .Spread(t) => s.type_(t, "")
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn type_params_of(d: ast.Decl) -> Vec<ast.Ident> {
+    match d {
+        .Fn(x) => x.type_params.clone()
+        .Impl(x) => x.type_params.clone()
+        .Effect(x) => x.type_params.clone()
+        .Type(x) => x.params.clone()
+        _ => []
+    }
+}
+
+fn Checker.infer_kinds(mut c: Checker, p: ast.Program) {
+    let s = KindScan { owner: "", params: [], links: [], rows: [], bare: [] }
+    let names: Map<str, str> = Map.new()
+    let spans: Map<str, core.Span> = Map.new()
+    for d in p.decls {
+        let params = type_params_of(d)
+        if params.is_empty() { continue }
+        s.owner = d.name().name.clone()
+        for i in 0..params.len() {
+            names.insert(slot_key(s.owner, i), params[i].name.clone())
+            spans.insert(slot_key(s.owner, i), params[i].span)
+        }
+        s.params = params
+        s.decl(d)
+    }
+    // Follow reverse edges, including cyclic and forward references.
+    let interfaces: Set<str> = Set.new()
+    let work: Vec<str> = ["Effect#0"]
+    for d in p.decls { if d is .Impl(i) { if i.row is .Some(r) { if r.view().member is .Operation(_) { work.push(slot_key(i.effect.name, 0)) } } } }
+    while (try work.pop()).ok() is .Some(key) {
+        if interfaces.insert(key.clone()) { for l in s.links { if l.target == key { work.push(l.slot.clone()) } } }
+    }
+    let values: Set<str> = Set.new()
+    for l in s.links {
+        if interfaces.contains(l.target) { continue }
+        let _ = values.insert(l.slot.clone())
+        if interfaces.contains(l.slot) { c.error(UNKNOWN_TYPE, "${names.lookup(l.slot) ?? ""} is an effect parameter and cannot be used as a value type", l.at) }
+    }
+    for u in s.rows { if interfaces.contains(u.slot) { c.error(REQUIREMENTS, "${names.lookup(u.slot) ?? ""} is one effect and cannot be spread as a row", u.at) } }
+    let used = s.rows.clone()
+    for u in s.bare { used.push(u.clone()) }
+    for u in used { if values.contains(u.slot) { c.error(REQUIREMENTS, "${names.lookup(u.slot) ?? ""} is a value type and cannot be used as a requirement", u.at) } }
+    for k in interfaces.items_view() { if spans.lookup(k) is .Some(at) { let _ = c.kind_params.insert(at) } }
+    c.interfaces = move interfaces
+}
+
+/// The type arguments written after `name`, each resolved at its position's kind.
+fn Checker.resolve_args(mut c: Checker, name: str, args: Vec<ast.Type>) -> Vec<Ty> {
+    let out: Vec<Ty> = []
+    for i in 0..args.len() { out.push(if c.interfaces.contains(slot_key(name, i)) { c.interface_arg(args[i]) } else { c.resolve(args[i]) }) }
+    out
+}
+
+/// An argument at an effect position: an effect with all its type arguments.
+fn Checker.interface_arg(mut c: Checker, t: ast.Type) -> Ty {
+    // The expected interface kind disambiguates {} from an empty record.
+    if t.kind is .Record { fields, rest } { if fields.is_empty() && rest.is_none() { return .Interface("#empty_effect", []) } }
+    if t.kind is .Name { name, args } {
+        if args.is_empty() {
+            if named_ty(c.decl_params, name.name) is .Some(q) { return q.clone() }
+            // An implementation may declare one name twice (reported elsewhere): here the first counts.
+            for q in c.type_params { if q.name == name.name { return q.ty.clone() } }
+        }
+        if c.is_effect(name.name) && c.effect_params(name.name) == args.len() { return .Interface(name.name.clone(), c.resolve_args(name.name, args)) }
+    }
+    c.error(UNKNOWN_TYPE, "Expected an effect with all its type arguments", t.span)
+    .Unknown
+}

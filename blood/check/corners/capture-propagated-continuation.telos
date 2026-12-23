@@ -1,0 +1,20 @@
+error Bad
+effect Counter = | Next -> Int
+fn may(f: fn(Int) -> Int) { f(1) > 2 ? { Bad } ?? { f } }
+fn wrap(f: fn(Int) -> Int) -> Result<fn(Int) -> Int, Bad> { f }
+impl keep() for Counter {
+    Next, k => {
+        let j = wrap(k)!
+        j(1)
+    }
+}
+impl more() for Counter {
+    Next, k => {
+        let j = Ok(k)
+        j!
+        let i = Some(k)
+        i?
+        1
+    }
+}
+fn main() { Counter.Next given keep() }

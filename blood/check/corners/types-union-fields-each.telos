@@ -1,0 +1,27 @@
+error Bad
+effect Cell<T> = | Get -> T
+type T<X, R> = | A(Result<X, Bad>) | B({ a: X, ..R }) | C(Effect<Cell<X>>) | D(Effect<Cell<X>, X>) | F(fn(X) -> X?) | G((X, X))
+fn a(x: T<Int, String>) { match x {
+    A(Ok(n)) => n
+    A(Err(Bad)) => 1
+    B(r) => r.a
+    C(r) => 1
+    D(r) => 2
+    F(f) => f(1) ?? 2
+    G((p, q)) => p + q } }
+fn b(x: T<Int, { b: Int }>) { match x {
+    B({ a, b }) => a + b
+    B(r) => r.c
+    A(Err(_)) => 3
+    C(Cell.Get) => 1
+    D(Cell.Get) => 2
+    _ => 4 } }
+fn c() { [A(Ok(1)), B({ a: 1, b: 2 }), C(Effect<Cell<Int>>.Get), D(Effect<Cell<Int>>.Get), F(fn(x) { None }), G((1, 2))] }
+fn d() { [A(Ok(1)), G(("a", 2))] }
+fn e(x) { match x {
+    A(n) => n!
+    F(f) => f(1)?
+    _ => 2 } }
+type G2<X> = | H(X) | I
+fn f<R>(x: G2<{ a: Int, ..R }>, y: G2<{ a: Int, b: Int }>) { (x == x, y == y) }
+fn g(x: T<Int, String>) { x == x }

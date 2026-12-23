@@ -1,0 +1,25 @@
+effect Db = | get -> Int
+fn main() {
+    mut n = 1
+    let m = 2
+    let f = impl Db { get => n + m }
+    Db.get given f
+}
+fn assigned() {
+    mut n = 1
+    Db.get given impl Db {
+        get => {
+            n = 2
+            1
+        }
+    }
+}
+fn shadowed() {
+    mut n = 1
+    let g = {
+        let n = 2
+        impl Db { get => n }
+    }
+    n += 1
+    Db.get given g
+}

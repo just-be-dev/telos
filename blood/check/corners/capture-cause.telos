@@ -1,0 +1,10 @@
+error Low(f: fn() -> Int)
+error High
+fn wrap(f: fn() -> Int) -> Result<Int, High> { High caused_by Low(f) }
+fn both(f: fn() -> Int) { High caused_by Low(f) }
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn main() { High caused_by Low(fn { c.Next }) given from(1) as c }
+fn block() { ({ High caused_by Low(fn { c.Next }) }) given from(1) as c }
+fn outer() { wrap(fn { c.Next }) given from(1) as c }
+fn other() { both(fn { c.Next }) given from(1) as c }

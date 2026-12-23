@@ -1,0 +1,12 @@
+effect Log = | Info(m: String) -> Unit
+effect Net = | Get(m: String) -> Unit
+fn run(f: fn(Int) -> Unit requires Net, g: fn() -> Unit requires {}) {
+    f(1)
+    g()
+}
+fn send(n: Int) {
+    Log.Info("a")
+    Net.Get("a")
+}
+fn quiet() { send(1) }
+fn main() { run(send, quiet) }

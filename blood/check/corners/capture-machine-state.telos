@@ -1,0 +1,14 @@
+effect Door = | Open -> Unit | Look -> fn() -> Int
+machine door(p: Int) for Door {
+    state = | A(f: fn() -> Int) | B
+    mut top = p
+    initial A(fn { top })
+    A(f), Open => A(fn { top })
+    B, Open => {
+        mut m = 1
+        A(fn { m })
+    }
+    A(f), Look => (B, f)
+    B, Look => (B, fn { top })
+}
+fn main() { Door.Open given door(1) }

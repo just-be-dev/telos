@@ -1,0 +1,7 @@
+effect E<S -> A> = | ask(source: S) -> A
+effect Log = | log(n: Int) -> Unit
+effect Show<T> = | show(value: T) -> String
+impl<A, R> E<fn() -> A requires { Log, ..R }, A> requires { Log, ..R } { ask(source) => source() }
+impl<A, R> E<List<fn() -> A requires R>, A> requires R { ask(source) => source[0]() }
+impl<A, R> E<Int, fn() -> A requires R> requires R { ask(source) => fn { source } }
+impl<A, R, Q> E<fn(Int) -> A requires R, A> requires { ..R, ..Q, R, ..Nope } { ask(source) => source(1) }

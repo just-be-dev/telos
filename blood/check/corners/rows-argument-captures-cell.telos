@@ -1,0 +1,9 @@
+fn run(f: fn() -> Unit requires {}) { f() }
+fn main() {
+    mut n = 1
+    run(fn { n = 2 })
+    let go = fn(f: fn() -> Unit requires {}) { f() }
+    go(fn { n = n + 1 })
+    [go][0](fn { n = 4 })
+    ()
+}

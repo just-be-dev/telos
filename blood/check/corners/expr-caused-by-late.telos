@@ -1,0 +1,11 @@
+error A
+error B
+fn a(x) { x caused_by ({ [Err(x), Err(A)]
+    B }) }
+fn b(x) { x caused_by { let y = [Err(x)]
+    B } }
+fn c(x) { x caused_by (match Err(x) {
+    Err(e) => e
+    Ok(_) => B }) }
+fn d(x) { x caused_by [x == 1] }
+fn e(x, y) { x caused_by (x == y ? { y } ?? { x }) }

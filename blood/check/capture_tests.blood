@@ -1,0 +1,63 @@
+/// The unit tests of telos-check/src/capture/{value,affine}.rs.
+namespace check
+
+fn at_(n: u32) -> core.Span { core.Span.new(n, n + 1) }
+
+fn reached(root: u64, path: str) -> Val { Val { roots: [RootPath { root, path: [path.clone()] }] } }
+
+test "projecting a known field drops the other fields' roots" {
+    let parts: Vec<Part> = []
+    part_set(mut parts, "reader", reached(1, "captures db"), false)
+    part_set(mut parts, "count", Val {}, false)
+    let bundle = Val.composite(parts, "field ", "")
+    assert bundle.project("count", "field count").roots.is_empty()
+    assert bundle.roots.len() == 1
+    assert shown(bundle.roots[0].path) == "field reader captures db"
+}
+
+test "a join keeps both roots and drops a disagreeing shape" {
+    let a = reached(1, "a")
+    let b = Val.composite([Part { name: "x", val: reached(2, "b") }], "", "")
+    let j = a.join(b)
+    assert j.roots.len() == 2 && j.roots[0].root == 1 && j.roots[1].root == 2
+    assert j.parts.is_none()
+    // Unknown shape: a projection keeps every root.
+    assert j.project("x", "field x").roots.len() == 2
+}
+
+test "substitution replaces parameters by arguments" {
+    let calls: Vec<Callable> = []
+    let out = substitute(mut calls, reached(7, "returns x"), [Argument { root: 7, val: reached(3, "c") }])
+    assert out.roots[0].root == 3
+    assert shown(out.roots[0].path) == "returns x c"
+}
+
+test "a second use on one path conflicts" {
+    let s = Paths {}
+    assert s.consume(0, at_(1)) == Conflict.None
+    assert s.consume(0, at_(2)) == Conflict.Twice(at_(1))
+}
+
+test "exclusive branches may each use once" {
+    let a = Paths {}
+    let b = Paths {}
+    let _ = a.consume(0, at_(1))
+    let _ = b.consume(0, at_(2))
+    let j = a.join(b)
+    assert j.uses[0].always && j.uses[0].at == at_(1)
+    assert j.consume(0, at_(3)) == Conflict.Twice(at_(1))
+}
+
+test "a use after a join with a live path is a possible reuse" {
+    let a = Paths {}
+    let _ = a.consume(0, at_(1))
+    let j = a.join(Paths {})
+    assert j.consume(0, at_(5)) == Conflict.Possibly(at_(1))
+}
+
+test "diverged branches do not join" {
+    let a = Paths {}
+    let _ = a.consume(0, at_(1))
+    let j = (Paths { diverged: true }).join(a)
+    assert j.uses[0].always && j.uses[0].at == at_(1)
+}

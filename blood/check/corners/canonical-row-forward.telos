@@ -1,0 +1,9 @@
+effect E<S -> A> = | ask(source: S) -> A
+effect Log = | log(n: Int) -> Int
+effect Show<T> = | show(value: T) -> String
+impl<A, R> E<fn() -> A requires R, A> requires R { ask(source) => source() }
+fn call<S>(source: S) requires E<S> { E.ask(source) }
+fn main() requires { Log, Show<Int> } {
+    (call(fn { Log.log(1) }), call(fn { Show.show(1) }), E.ask(fn { Show.show(Log.log(2)) }), E.ask(fn { 1 }))
+}
+fn inferred(n) { (call(fn { Show.show(n) }), E.ask(fn { Log.log(n) })) }

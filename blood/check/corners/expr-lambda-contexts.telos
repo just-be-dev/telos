@@ -1,0 +1,27 @@
+fn app(f: fn(Int) -> Int) { f(1) }
+fn unit(f: fn(Int) -> ()) { f(1) }
+fn two(f: fn(Int, String) -> Bool) { f(1, "") }
+fn a() { app(fn(x) { x + 1 }) }
+fn b() { app(fn(x: String) { 1 }) }
+fn c() { app(fn(x) -> String { "" }) }
+fn d() { unit(fn(x) { x }) }
+fn e() { unit(fn(x) -> Int { x }) }
+fn f() { two(fn(x) { true }) }
+fn g() { two(fn(a, b) { a == b }) }
+fn h() { unit(fn(_) { return 1 }) }
+fn i() { app(fn(x) { return "x"
+    x }) }
+fn j() { List.map([{ a: 1, b: 2 }], fn(r) { r.a + r.b }) }
+fn k() { List.each([{ a: 1 }], fn(r) { r.z }) }
+fn l(xs) { List.map(xs, fn(r) { r.a }) }
+fn m() { List.map(zzz, fn(r) { r.a }) }
+fn n() { let g = fn(x) { x }
+    (g(1), g("x")) }
+fn o() { let g: fn(Int) -> Int = fn(x) { x }
+    g("x") }
+fn p() { fn(x, x2) { x } }
+fn q() { fn(x: Int) -> Int? { x > 1 ? { return None }
+    x } }
+fn r() { app(fn(x) { ({ 1 }) }) }
+fn s() { app({ let k = 1
+    fn(x) { x + k } }) }

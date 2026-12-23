@@ -1,0 +1,24 @@
+effect Counter = | Next -> Int
+effect Sink = | Two(f: fn(Int) -> Int, n: Int) -> Unit
+fn once(f: fn(Int) -> Int, n: Int) { f(n) }
+impl a() for Counter {
+    Next, k => {
+        let p = once(k, _)
+        p(1)
+    }
+}
+impl b() for Counter {
+    Next, k => {
+        let p = Sink.Two(k, _)
+        p(1)
+        2
+    }
+}
+impl c() for Counter {
+    Next, k => {
+        let p = Sink.Two(k, _)
+        [p]
+        3
+    }
+}
+fn main() { Counter.Next given a() }

@@ -1,0 +1,12 @@
+type Other = | Red | Green(n: Int)
+effect Door = | Open -> Unit | Shut -> Unit
+machine door() for Door {
+    state = | A | B(n: Int)
+    initial A
+    Red, Open => A
+    A | Green(_), Open => A
+    Some(_), Open => A
+    Other.Red, Open => A
+    _, Shut => A
+}
+fn main() { Door.Open given door() }

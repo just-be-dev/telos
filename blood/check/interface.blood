@@ -1,0 +1,216 @@
+/// The checked interfaces of a program as data (port of telos-check/src/interface.rs): the
+/// signature of each declaration, and the operations, unions and errors those types name. A
+/// host contract is built from these without re-checking anything.
+///
+/// A `TypeTerm` is the checker's type after inference with variables named: a written type
+/// parameter keeps its name, an inferred one is `'a`, `'b`, ... in order of appearance.
+namespace check
+
+@derive(Eq)
+pub enum TypeTerm {
+    Int
+    Float
+    String
+    Bool
+    Unit
+    Never
+    Range
+    /// A traversal view: `Stepped` or `Scalars`.
+    View(str)
+    Tuple(Vec<TypeTerm>)
+    List(Box<TypeTerm>)
+    Option(Box<TypeTerm>)
+    /// The payload and the error names, sorted.
+    Result(Box<TypeTerm>, Vec<str>)
+    /// A reified error value of one of these errors.
+    Error(Vec<str>)
+    /// Fields sorted by name, and the remainder `..r` of an open record.
+    Record { fields: Vec<TermField>, rest: Option<Box<TypeTerm>> }
+    /// A declared tagged union applied to arguments.
+    Union(str, Vec<TypeTerm>)
+    Var(str)
+    /// A function value and the effects a call requires, sorted.
+    Fn { params: Vec<TypeTerm>, result: Box<TypeTerm>, requires_: Vec<str> }
+    /// An effect used as a value, or a live installation of it.
+    Capability(str)
+    /// A type that only exists inside Telos: `handler`, `configuration`, `state`, `request` or
+    /// `row`, and how it prints.
+    Internal { kind: str, text: str }
+    /// Not established by the checker.
+    Unknown
+}
+
+@derive(Eq)
+pub struct TermField {
+    pub name: str
+    pub ty: TypeTerm
+}
+
+/// Add the variables `t` mentions to `out`, in order of first appearance.
+pub fn TypeTerm.variables(t: TypeTerm, mut out: Vec<str>) {
+    match t {
+        .Var(v) => { if !list_has(out, v) { out.push(v.clone()) } }
+        .Tuple(items) | .Union(_, items) => { for i in items { i.variables(mut out) } }
+        .List(item) | .Option(item) | .Result(item, _) => item.view().variables(mut out)
+        .Record { fields, rest } => {
+            for f in fields { f.ty.variables(mut out) }
+            if rest is .Some(r) { r.view().variables(mut out) }
+        }
+        .Fn { params, result, .. } => {
+            for p in params { p.variables(mut out) }
+            result.view().variables(mut out)
+        }
+        _ => {}
+    }
+}
+
+/// A parameter or payload field: its name (when written), its type and its written annotation.
+@derive(Eq)
+pub struct Field {
+    pub name: Option<str>
+    pub ty: TypeTerm
+    pub written: Option<str>
+}
+
+@derive(Eq)
+pub struct Operation {
+    pub name: str
+    pub params: Vec<Field>
+    /// The answer a handler resumes with.
+    pub answer: TypeTerm
+    pub written_answer: Option<str>
+}
+
+/// An effect declaration (or a machine's inline effect), inclusions expanded.
+@derive(Eq)
+pub struct EffectInterface {
+    pub type_params: Vec<str>
+    /// How many leading parameters are keys (§5.6.6).
+    pub keys: u64
+    pub operations: Vec<Operation>
+    /// The interfaces it includes, transitively (§5.6.5).
+    pub includes: Vec<str>
+}
+
+/// One alternative of a tagged union.
+@derive(Eq)
+pub struct AlternativeInterface {
+    /// The union that declares the constructor.
+    pub owner: str
+    pub name: str
+    pub fields: Vec<Field>
+}
+
+/// A tagged union with its spreads expanded.
+@derive(Eq)
+pub struct UnionInterface {
+    pub type_params: Vec<str>
+    pub alternatives: Vec<AlternativeInterface>
+}
+
+/// A transparent alias: `type Name<T> = ...`.
+@derive(Eq)
+pub struct AliasInterface {
+    pub type_params: Vec<str>
+    pub target: TypeTerm
+}
+
+@derive(Eq)
+pub struct ErrorInterface { pub fields: Vec<Field> }
+
+/// The instance of a generic effect a declaration requires, variables named as in its signature.
+@derive(Eq)
+pub struct Instance {
+    pub effect: str
+    pub args: Vec<TypeTerm>
+}
+
+/// The declarations types refer to, by linked name; every map is filled in sorted order.
+@derive(Eq)
+pub struct Interfaces {
+    pub effects: Map<str, EffectInterface>
+    pub unions: Map<str, UnionInterface>
+    pub aliases: Map<str, AliasInterface>
+    pub errors: Map<str, ErrorInterface>
+}
+
+pub fn Interfaces.new() -> Interfaces { Interfaces { effects: Map.new(), unions: Map.new(), aliases: Map.new(), errors: Map.new() } }
+
+/// An annotation as its author wrote it, normalized (`Int?` prints as `Option<Int>`, spacing
+/// is canonical).
+pub fn written_type(t: ast.Type) -> str {
+    let out: str = ""
+    write_type(t, mut out)
+    out
+}
+
+fn write_types(items: Vec<ast.Type>, sep: str, mut out: str) {
+    for i in 0..items.len() {
+        if i > 0 { out.push(sep) }
+        write_type(items[i], mut out)
+    }
+}
+
+fn write_type(t: ast.Type, mut out: str) {
+    match t.kind {
+        .Name { name, args } => {
+            out.push(name.name)
+            if !args.is_empty() {
+                out.push("<")
+                write_types(args, ", ", mut out)
+                out.push(">")
+            }
+        }
+        .Tuple(items) => {
+            out.push("(")
+            write_types(items, ", ", mut out)
+            out.push(")")
+        }
+        .Hole => out.push("_")
+        .Union(items) => write_types(items, " | ", mut out)
+        .Record { fields, rest } => {
+            out.push("{")
+            for i in 0..fields.len() {
+                out.push(if i == 0 { " " } else { ", " })
+                out.push(fields[i].name.name)
+                out.push(": ")
+                write_type(fields[i].ty, mut out)
+            }
+            if rest is .Some(r) {
+                out.push(if fields.is_empty() { " .." } else { ", .." })
+                out.push(r.name)
+            }
+            out.push(if fields.is_empty() && rest.is_none() { "}" } else { " }" })
+        }
+        .Fn { params, ret, reqs } => {
+            out.push("fn(")
+            write_types(params, ", ", mut out)
+            out.push(")")
+            if ret is .Some(r) {
+                out.push(" -> ")
+                write_type(r.view(), mut out)
+            }
+            if reqs is .Some(q) { if q.effects is .Some(effects) {
+                out.push(" requires ")
+                let names: Vec<str> = []
+                for e in effects { names.push(e.name.clone()) }
+                if names.is_empty() { out.push("{}") } else if names.len() == 1 { out.push(names[0]) } else {
+                    out.push("{ ")
+                    out.push(std.text.join(names, ", "))
+                    out.push(" }")
+                }
+            } }
+        }
+        .Spread(name) => {
+            out.push("..")
+            out.push(name.name)
+        }
+        .Full { payload, rows } => {
+            write_type(payload.view(), mut out)
+            for r in rows {
+                out.push(" ..")
+                out.push(r.name)
+            }
+        }
+    }
+}

@@ -1,0 +1,10 @@
+error Bad
+effect Door = | Open -> Unit? | Shut -> Result<Unit?, Bad> | Lock -> Result<Unit, Bad>
+machine door() for Door {
+    state = | A
+    initial A
+    _, Open => A
+    _, Shut => (A, ())
+    _, Lock => Bad
+}
+fn main() { Door.Open given door() }

@@ -1,0 +1,48 @@
+error E(n: Int)
+error F
+error G
+fn a(x: Result<Int, E>) { match x {
+    Err(F) => 1
+    Err(E(_)) => 2
+    Ok(_) => 3 } }
+fn b(x: Result<Int, E>) { match x {
+    F => 1
+    E(1) => 2
+    _ => 3 } }
+fn c(x) { match x {
+    F => 1
+    E(1) => 2 } }
+fn d(x) { match x {
+    Err(F) => 1
+    Err(E(_)) => 2
+    Ok(_) => 3 } }
+fn e() { d(Err(G)) }
+fn f(x: Result<Int, E | F>) { match x {
+    Err(F as f) => Err(f)
+    Err(E(_) as e) => Err(e)
+    Ok(n) => Ok(n) } }
+fn g(x: Result<Int, E | F>) { match x {
+    Err((F | E(_)) as f) => Err(f)
+    Err(y) => Err(y)
+    Ok(n) => Ok(n) } }
+fn h(x: Result<Result<Int, E>, F>) { match x {
+    Ok(Ok(n)) => n
+    Ok(Err(E(n))) => n
+    Err(F) => 1 } }
+fn i(x: (Result<Int, E>, Result<Int, F>)) { match x {
+    (Err(E(_)), _) => 1
+    (_, Err(F)) => 2
+    (Ok(_), Ok(_)) => 3 } }
+fn j(x: Result<Int, E>?) { match x {
+    Some(Err(E(1))) => 1
+    None => 2
+    Some(Ok(_)) => 3 } }
+fn k(x: List<Result<Int, E>>) { match x {
+    E(1) => 1
+    _ => 3 } }
+fn l(x: Result<Int, E>) { match x {
+    Err(e as f) as g => (e, f, g)
+    _ => 1 } }
+fn m(x: { a: Result<Int, E> }) { match x {
+    { a: Err(E(_)) } => 1
+    { a: Ok(_) } => 2 } }

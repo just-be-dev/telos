@@ -1,0 +1,19 @@
+error Bad
+effect Door = | A -> Result<Result<Int, Bad>, Bad> | B -> Int?? | C -> Result<Int??, Bad> | D -> Result<Int, Bad>?
+machine door() for Door {
+    state = | S
+    initial S
+    _, A => (S, Ok(1))
+    _, B => (S, Some(1))
+    _, C => (S, Some(1))
+    _, D => (S, Ok(1))
+}
+machine plain() for Door {
+    state = | S
+    initial S
+    _, A => (S, 1)
+    _, B => (S, 1)
+    _, C => (S, 1)
+    _, D => (S, 1)
+}
+fn main() { Door.A given door() }

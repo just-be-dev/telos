@@ -1,0 +1,748 @@
+/// Lowering the checked tree to node records and building a program's globals
+/// (port of lower.rs and of the loading half of data.rs).
+namespace rt
+
+/// What a pattern needs to know about a constructor it names.
+@derive(Copy, Eq)
+pub struct CtorInfo {
+    pub family: u32
+    pub arity: u32
+    /// Whether it belongs to a tagged union (`type`, §2.3.3).
+    pub union: bool
+}
+
+@derive(Copy)
+pub struct Named {
+    pub name: u32
+    pub info: CtorInfo
+}
+
+/// Where the checker recorded an insertion.
+@derive(Copy, Eq, Hash)
+pub struct Tail {
+    pub span: core.Span
+    pub target: u64
+}
+
+/// Lowers expressions into the machine's code.
+pub struct Lowerer {
+    /// The checker's insertions, as wrap codes.
+    pub completions: Map<Tail, u8>
+    pub rows: ir.Rows
+    /// The constructors patterns can name, innermost last.
+    pub ctors: Vec<Named>
+    /// The first load-time error found while lowering.
+    pub error: Option<core.Diagnostic>
+    /// Every union's alternatives, spreads expanded, for `Union.Ctor`.
+    pub unions: Map<u32, Vec<Named>>
+    /// The program's effects, by name.
+    pub effects: Map<u32, u32>
+}
+
+pub const T_VALUE: u64 = 0
+pub const T_REPLY: u64 = 1
+pub const T_ABSENCE: u64 = 2
+/// `Option<Target>`: not in return position.
+pub const T_NONE: u64 = 3
+
+pub fn load_error(code: str, move message: str, span: core.Span) -> core.Diagnostic {
+    core.Diagnostic.error(.Runtime, code.clone(), move message, .Some(span))
+}
+
+fn target_code(t: ir.Target) -> u64 {
+    match t { .Value => T_VALUE, .Reply => T_REPLY, .Absence => T_ABSENCE }
+}
+
+/// Lower the checked program `p` into `m` and build its globals.
+pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
+    let completions: Map<Tail, u8> = Map.new()
+    if p.completion is .Checked(insertions) {
+        for i in insertions {
+            completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8())
+        }
+    } else {
+        fail core.Diagnostic.error(.Runtime, "unsupported", "unported: a program without checked completions (fallible.rs)", .None)
+    }
+    let program = p.program
+    check_duplicates(program)?
+    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new() }
+    prelude(mut m, mut lw)
+    let all = union_ctors(mut m, program)
+    for c in all {
+        let n: u64 = 0
+        for d in all { if d.name == c.name { n += 1 } }
+        if n == 1 { m.globals[c.name.to_u64()] = ctor_value(mut m, c.name.to_u64(), c.info) }
+    }
+    for c in all { lw.ctors.push(c) }
+    for decl in program.decls {
+        if decl is .Error(e) {
+            let name = sym(mut m, e.name.name).to_u32()
+            lw.ctors.retain { c => c.name != name }
+            lw.ctors.push(Named { name, info: CtorInfo { family: FAM_ERROR, arity: e.fields.len().to_u32(), union: false } })
+        }
+    }
+    load_effects(mut m, mut lw, program)
+    load_unions(mut m, mut lw, program)
+    for decl in program.decls {
+        match decl {
+            .Fn(f) => {
+                let full = lw.rows.functions.contains(f.name.name)
+                let name = sym(mut m, f.name.name)
+                let fun = lower_function(mut m, mut lw, f.params, f.body, name, full)
+                m.globals[name] = imm(IMM_FN, fun)
+            }
+            .Error(e) => {
+                let name = sym(mut m, e.name.name)
+                let c = ctor(mut m, FAM_ERROR, name, e.fields.len())
+                m.globals[name] = imm(IMM_CTOR, c)
+            }
+            .Type(_) | .ErrorSet(_) => {}
+            .Effect(e) => declare_effect(mut m, lw, e.name.name)
+            .Machine(d) => {
+                if d.inline_effect is .Some(e) { declare_effect(mut m, lw, e.name.name) }
+                let def = machine_def(mut m, mut lw, d)?
+                let name = sym(mut m, d.name.name)
+                m.globals[name] = imm(IMM_HANDLER, def)
+            }
+            .Impl(d) => {
+                let def = impl_def(mut m, mut lw, d)?
+                let name = sym(mut m, d.name.name)
+                m.globals[name] = imm(IMM_HANDLER, def)
+            }
+        }
+        take_error(mut lw)?
+    }
+    if m.code.len() >= 0x100_0000 {
+        fail core.Diagnostic.error(.Runtime, "unsupported", "unported: a program of more than 2^24 code words", .None)
+    }
+    m.pinned = m.hp
+    m.str_pinned = m.strs.len()
+    m.big_pinned = m.bigs.len()
+}
+
+fn check_duplicates(p: ast.Program) fails { core.Diagnostic } {
+    let names: Set<str> = Set.new()
+    for decl in p.decls {
+        if decl is .Machine(d) && d.inline_effect is .Some(e) { declare_name(mut names, e.name.name, e.span)? }
+        declare_name(mut names, decl.name().name, decl.span())?
+    }
+}
+
+fn declare_name(mut names: Set<str>, name: str, span: core.Span) fails { core.Diagnostic } {
+    if !names.insert(name.clone()) { fail load_error("duplicate-declaration", "Duplicate declaration $name", span) }
+}
+
+fn prelude(mut m: Machine, mut lw: Lowerer) {
+    for t in ["Ok", "Err", "Some"] {
+        let s = sym(mut m, t)
+        let family: u32 = if t == "Some" { FAM_OPTION } else { FAM_RESULT }
+        let c = ctor(mut m, family, s, 1)
+        m.globals[s] = imm(IMM_CTOR, c)
+        lw.ctors.push(Named { name: s.to_u32(), info: CtorInfo { family, arity: 1, union: false } })
+    }
+    let none = sym(mut m, "None")
+    let _ = ctor(mut m, FAM_OPTION, none, 0)
+    m.globals[none] = NONE
+    lw.ctors.push(Named { name: none.to_u32(), info: CtorInfo { family: FAM_OPTION, arity: 0, union: false } })
+    global_builtin(mut m, "boundary", B_BOUNDARY)
+    global_builtin(mut m, "bracket", B_BRACKET)
+    global_builtin(mut m, "actor", B_ACTOR)
+    global_builtin(mut m, "seconds", B_SECONDS)
+    global_builtin(mut m, "#iterate_start", B_ITER_START)
+    global_builtin(mut m, "#iterate_step", B_ITER_STEP)
+    global_builtin(mut m, "#reverse_start", B_REV_START)
+    global_builtin(mut m, "#reverse_step", B_REV_STEP)
+    m.sym_row = sym(mut m, "%row")
+    m.sym_source = sym(mut m, "#source")
+    m.sym_state = sym(mut m, "#state")
+    m.sym_wait = sym(mut m, "Wait")
+    m.sym_perform = sym(mut m, "#perform")
+}
+
+fn global_builtin(mut m: Machine, name: str, b: u64) {
+    let s = sym(mut m, name)
+    m.globals[s] = imm(IMM_BUILTIN, b)
+}
+
+pub fn ctor_value(mut m: Machine, name: u64, info: CtorInfo) -> u64 {
+    let c = ctor(mut m, info.family, name, info.arity.to_u64())
+    if info.arity == 0 { imm(IMM_VAR0, c) } else { imm(IMM_CTOR, c) }
+}
+
+/// Whether `t` restates a built-in union (`type Option<T> = | Some(T) | None`).
+fn restates_builtin(t: ast.TypeDecl) -> bool { t.name.name == "Option" || t.name.name == "Result" }
+
+/// The constructors every union declares, each under its declaring union.
+fn union_ctors(mut m: Machine, p: ast.Program) -> Vec<Named> {
+    let out: Vec<Named> = []
+    for decl in p.decls {
+        if decl is .Type(t) && !restates_builtin(t) && t.body is .Union(alts) {
+            let family = FAM_NAMED + sym(mut m, t.name.name).to_u32()
+            for alt in alts {
+                if alt is .Ctor { name, fields, .. } {
+                    let s = sym(mut m, name.name).to_u32()
+                    out.push(Named { name: s, info: CtorInfo { family, arity: fields.len().to_u32(), union: true } })
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every union's alternatives, spreads expanded: what `Union.Ctor` can name.
+fn load_unions(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
+    let decls: Map<str, u64> = Map.new()
+    for i in 0..p.decls.len() {
+        if p.decls[i] is .Type(t) && !restates_builtin(t) && t.body is .Union(_) { decls.insert(t.name.name.clone(), i) }
+    }
+    for i in 0..p.decls.len() {
+        let root = p.decls[i].name()
+        if decls.get_cloned(root.name) is .Some(j) && j == i {
+            let alts: Vec<Named> = []
+            let visiting: Vec<str> = [root.name.clone()]
+            let work: Vec<u64> = [i]
+            while (try work.pop()).ok() is .Some(at) {
+                union_alternatives(mut m, p, decls, at, mut alts, mut visiting, mut work)
+            }
+            lw.unions.insert(sym(mut m, root.name).to_u32(), move alts)
+        }
+    }
+}
+
+fn union_alternatives(mut m: Machine, p: ast.Program, decls: Map<str, u64>, at: u64, mut alts: Vec<Named>, mut visiting: Vec<str>, mut work: Vec<u64>) {
+    if p.decls[at] is .Type(d) && d.body is .Union(items) {
+        let family = FAM_NAMED + sym(mut m, d.name.name).to_u32()
+        for r in 0..items.len() {
+            match items[items.len() - 1 - r] {
+                .Ctor { name, fields, .. } => {
+                    let s = sym(mut m, name.name).to_u32()
+                    alts.push(Named { name: s, info: CtorInfo { family, arity: fields.len().to_u32(), union: true } })
+                }
+                .Spread(ty) => {
+                    if ty.kind is .Name { name: inner, .. } && decls.get_cloned(inner.name) is .Some(target) && !visiting.contains(inner.name) {
+                        visiting.push(inner.name.clone())
+                        work.push(target)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --- the lowerer -----------------------------------------------------------------------------
+
+/// The constructor a pattern names, innermost scope first.
+pub fn find_ctor(lw: Lowerer, name: u64) -> Option<CtorInfo> {
+    let i = lw.ctors.len()
+    while i > 0 {
+        i -= 1
+        if lw.ctors[i].name == name { return .Some(lw.ctors[i].info) }
+    }
+    .None
+}
+
+/// Whether a short constructor name means constructors of several unions.
+pub fn is_ambiguous(lw: Lowerer, name: u64) -> bool {
+    let n: u64 = 0
+    for c in lw.ctors { if c.name == name && c.info.union { n += 1 } }
+    n > 1
+}
+
+fn union_ctor(lw: Lowerer, owner: u64, name: u64) -> Option<CtorInfo> {
+    if lw.unions.get_view(owner.to_u32()) is .Some(alts) {
+        for i in 0..alts.len() { if alts[i].name == name { return .Some(alts[i].info) } }
+    }
+    .None
+}
+
+pub fn find_effect(lw: Lowerer, name: u64) -> Option<u64> {
+    if lw.effects.get_cloned(name.to_u32()) is .Some(e) { .Some(e.to_u64()) } else { .None }
+}
+
+/// Record a load-time error; the first one recorded fails the load.
+pub fn reject(mut lw: Lowerer, move error: core.Diagnostic) {
+    if lw.error is .None { lw.error = .Some(move error) }
+}
+
+pub fn take_error(mut lw: Lowerer) fails { core.Diagnostic } {
+    if std.mem.take(mut lw.error) is .Some(e) { fail e.clone() }
+}
+
+pub fn completion_at(lw: Lowerer, span: core.Span, target: u64) -> u64 {
+    if lw.completions.get_cloned(Tail { span, target }) is .Some(w) { w.to_u64() } else { WRAP_NONE }
+}
+
+/// Lower a function or lambda; `name` is `NO_SYM` for a lambda. Returns its record.
+fn lower_function(mut m: Machine, mut lw: Lowerer, params: Vec<ast.Param>, body: ast.Block, name: u64, full: bool) -> u64 {
+    let id = lower_stmts(mut m, mut lw, body.stmts, body.span, T_VALUE, params.len() > 0 || full)
+    let fun = m.code.len()
+    operand(mut m, params.len() + (if full { 1 } else { 0 }))
+    operand(mut m, name)
+    operand(mut m, id)
+    let syms: Vec<u64> = []
+    for p in params { syms.push(sym(mut m, p.name.name)) }
+    operands(mut m, syms)
+    if full { operand(mut m, m.sym_row) }
+    fun
+}
+
+/// Lower a block: nothing in its position is completed.
+pub fn lower_block(mut m: Machine, mut lw: Lowerer, b: ast.Block) -> u64 {
+    lower_stmts(mut m, mut lw, b.stmts, b.span, T_NONE, false)
+}
+
+/// Lower statements; a `target` other than `T_NONE` puts the block in return position.
+/// `owned`: the block starts in a scope of its own (a function body with parameters).
+pub fn lower_stmts(mut m: Machine, mut lw: Lowerer, stmts: Vec<ast.Stmt>, span: core.Span, target: u64, owned: bool) -> u64 {
+    let ids: Vec<u64> = []
+    let open = owned
+    let n = stmts.len()
+    for i in 0..n {
+        if i + 1 == n && target != T_NONE && stmts[i].kind is .Expr(e) {
+            let v = tail_expr(mut m, mut lw, e, target)
+            ids.push(emit1(mut m, S_EXPR, stmts[i].span, v))
+        } else { ids.push(lower_stmt(mut m, mut lw, stmts[i], mut open)) }
+    }
+    let id = emit(mut m, N_BLOCK, span)
+    operand(mut m, n)
+    operands(mut m, ids)
+    if target == T_NONE { return id }
+    // A final `let` or assignment, or no statement at all, completes with `()`.
+    if n == 0 { return complete_tail(mut m, lw, id, span, target) }
+    if stmts[n - 1].kind is .Expr(_) { return id }
+    complete_tail(mut m, lw, id, stmts[n - 1].span, target)
+}
+
+fn lower_stmt(mut m: Machine, mut lw: Lowerer, s: ast.Stmt, mut open: bool) -> u64 {
+    match s.kind {
+        .Let { name, mutable, init, .. } => {
+            let v = lower_expr(mut m, mut lw, init)
+            let first = !open
+            let x: u64 = NO_SYM
+            if name.name != "_" {
+                x = sym(mut m, name.name)
+                open = true
+            }
+            let id = emit3(mut m, S_LET, s.span, v, x, if mutable { 1 } else { 0 })
+            operand(mut m, if first { 1 } else { 0 })
+            id
+        }
+        .Assign { name, value } => {
+            let v = lower_expr(mut m, mut lw, value)
+            let x = sym(mut m, name.name)
+            emit2(mut m, S_ASSIGN, s.span, v, x)
+        }
+        .Expr(e) => {
+            let v = lower_expr(mut m, mut lw, e)
+            emit1(mut m, S_EXPR, s.span, v)
+        }
+        .LetPattern { pattern, init } => {
+            let p = checked_pattern(mut m, mut lw, pattern)
+            let v = lower_expr(mut m, mut lw, init)
+            let first = !open
+            if binds_names(pattern) { open = true }
+            emit3(mut m, S_PATTERN, s.span, v, p, if first { 1 } else { 0 })
+        }
+        .SetField { root, path, value } => {
+            // Index operands are lowered (and run) before the value (§5.3.1).
+            let steps: Vec<u64> = []
+            for step in path {
+                match step {
+                    .Field(name) => {
+                        steps.push(0)
+                        steps.push(sym(mut m, name.name))
+                        steps.push(0)
+                        steps.push(0)
+                    }
+                    .Index { index, open: at } => {
+                        steps.push(1)
+                        steps.push(lower_expr(mut m, mut lw, index))
+                        steps.push(at.start.to_u64())
+                        steps.push(at.end.to_u64())
+                    }
+                }
+            }
+            let v = lower_expr(mut m, mut lw, value)
+            let x = sym(mut m, root.name)
+            let id = emit3(mut m, S_PLACE, s.span, v, x, path.len())
+            operands(mut m, steps)
+            id
+        }
+    }
+}
+
+/// A pattern lowered and its binders checked; the wildcard when that is rejected.
+fn checked_pattern(mut m: Machine, mut lw: Lowerer, p: ast.Pattern) -> u64 {
+    try {
+        let id = lower_pattern(mut m, lw, p)?
+        check_binders([p.clone()], p.span)?
+        id
+    } catch {
+        core.Diagnostic { phase, severity, code, message, span } => {
+            reject(mut lw, core.Diagnostic { phase, severity, code: code.clone(), message: message.clone(), span })
+            m.wild
+        }
+    }
+}
+
+/// Lower an expression in return position for `target` (§8.3.2): blocks and the arms of
+/// an `if` with `else` and of a `match` pass the position on.
+pub fn tail_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr, target: u64) -> u64 {
+    match e.kind {
+        .Block(b) => lower_stmts(mut m, mut lw, b.stmts, b.span, target, false)
+        .If(i) if i.view().otherwise.is_some() => lower_if(mut m, mut lw, i.view(), target)
+        .Match(x) => lower_match(mut m, mut lw, x.view(), e.anchor(), target)
+        _ => completed(mut m, mut lw, e, target)
+    }
+}
+
+/// Lower `e` and complete its value as the checker decided for the tail `e`.
+pub fn completed(mut m: Machine, mut lw: Lowerer, e: ast.Expr, target: u64) -> u64 {
+    let id = lower_expr(mut m, mut lw, e)
+    complete_tail(mut m, lw, id, e.span, target)
+}
+
+fn complete_tail(mut m: Machine, lw: Lowerer, inner: u64, span: core.Span, target: u64) -> u64 {
+    let here = core.Span { start: m.code[inner + 1], end: m.code[inner + 2] }
+    if target == T_VALUE && lw.rows.tails.contains(span) { return emit1(mut m, N_ROW, here, inner) }
+    let wrap = completion_at(lw, span, target)
+    if wrap == WRAP_NONE { return inner }
+    emit3(mut m, N_COMPLETE, here, inner, wrap, if target == T_REPLY { 1 } else { 0 })
+}
+
+fn lower_if(mut m: Machine, mut lw: Lowerer, i: ast.If, tail: u64) -> u64 {
+    let cond = lower_expr(mut m, mut lw, i.cond)
+    let yes = lower_stmts(mut m, mut lw, i.then.stmts, i.then.span, tail, false)
+    match i.otherwise {
+        .None => {
+            // Without a fallback the selected value gains exactly one layer.
+            let some = emit3(mut m, N_COMPLETE, i.then.span, yes, WRAP_SOME, 0)
+            let absent = emit_const(mut m, NONE, i.span)
+            emit3(mut m, N_IF, i.span, cond, some, absent)
+        }
+        .Some(other) => {
+            let no: u64 = match other {
+                .Block(b) => lower_stmts(mut m, mut lw, b.stmts, b.span, tail, false)
+                .If(inner) => {
+                    if tail != T_NONE && inner.view().otherwise.is_none() {
+                        let id = lower_if(mut m, mut lw, inner.view(), T_NONE)
+                        complete_tail(mut m, lw, id, inner.view().span, tail)
+                    } else { lower_if(mut m, mut lw, inner.view(), tail) }
+                }
+            }
+            emit3(mut m, N_IF, i.span, cond, yes, no)
+        }
+    }
+}
+
+fn lower_all(mut m: Machine, mut lw: Lowerer, es: Vec<ast.Expr>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for e in es { out.push(lower_expr(mut m, mut lw, e)) }
+    out
+}
+
+fn emit_list(mut m: Machine, op: u32, span: core.Span, ids: Vec<u64>) -> u64 {
+    let id = emit1(mut m, op, span, ids.len())
+    operands(mut m, ids)
+    id
+}
+
+fn unsupported(mut m: Machine, mut lw: Lowerer, message: str, span: core.Span) -> u64 {
+    reject(mut lw, load_error("unsupported", message.clone(), span))
+    emit_const(mut m, UNIT, span)
+}
+
+/// Lower an expression. Recursion is bounded by the parser's nesting limit.
+pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
+    let span = e.anchor()
+    match e.kind {
+        .Int(n) => {
+            let v = int_parse(mut m, n.negative, n.digits)
+            emit_const(mut m, v, span)
+        }
+        .Str(s) => {
+            let v = text_value(mut m, s)
+            emit_const(mut m, v, span)
+        }
+        .Bool(b) => emit_const(mut m, boolean(b), span)
+        .Unit => emit_const(mut m, UNIT, span)
+        .TypePath(_, n) => {
+            let s = sym(mut m, n)
+            if find_effect(lw, s).is_some() { emit1(mut m, N_VAR, span, s) } else { emit_const(mut m, UNIT, span) }
+        }
+        .Tuple(items) => {
+            let ids = lower_all(mut m, mut lw, items)
+            emit_list(mut m, N_TUPLE, span, ids)
+        }
+        .List(items) => {
+            let ids = lower_all(mut m, mut lw, items)
+            emit_list(mut m, N_LIST, span, ids)
+        }
+        .Var(name) => {
+            if name == "#perform" { return emit_const(mut m, imm(IMM_BUILTIN, B_PERFORM), span) }
+            let s = sym(mut m, name)
+            emit1(mut m, N_VAR, span, s)
+        }
+        .Block(b) => lower_block(mut m, mut lw, b)
+        .Lambda(l) => {
+            let f = l.view()
+            let fun = lower_function(mut m, mut lw, f.params, f.body, NO_SYM, false)
+            emit1(mut m, N_LAMBDA, span, fun)
+        }
+        .If(i) => lower_if(mut m, mut lw, i.view(), T_NONE)
+        .Negate(x) => {
+            let v = lower_expr(mut m, mut lw, x.view())
+            emit1(mut m, N_NEGATE, span, v)
+        }
+        .Binary { op, left, right, .. } => {
+            let a = lower_expr(mut m, mut lw, left.view())
+            let b = lower_expr(mut m, mut lw, right.view())
+            emit3(mut m, N_BINARY, span, binary_code(op), a, b)
+        }
+        .Index { object, index, .. } => {
+            let a = lower_expr(mut m, mut lw, object.view())
+            let b = lower_expr(mut m, mut lw, index.view())
+            let lends: u64 = if is_simple(m, b) { 1 } else { 0 }
+            emit3(mut m, N_INDEX, span, a, b, lends)
+        }
+        .Propagate { operand: x, .. } => {
+            let v = lower_expr(mut m, mut lw, x.view())
+            emit1(mut m, N_PROPAGATE, span, v)
+        }
+        .Forward { operand: x, .. } => {
+            let v = lower_expr(mut m, mut lw, x.view())
+            emit1(mut m, N_FORWARD, span, v)
+        }
+        .Call { callee, args, .. } => lower_call(mut m, mut lw, callee.view(), args, span)
+        .Member { object, name } => lower_member(mut m, mut lw, object.view(), name, span)
+        .Record(entries) => {
+            let ids: Vec<u64> = []
+            for x in entries {
+                match x {
+                    .Field { name, value } => {
+                        ids.push(sym(mut m, name.name))
+                        ids.push(lower_expr(mut m, mut lw, value))
+                    }
+                    .Spread(v) => {
+                        ids.push(NO_SYM)
+                        ids.push(lower_expr(mut m, mut lw, v))
+                    }
+                }
+            }
+            let id = emit1(mut m, N_RECORD, span, entries.len())
+            operands(mut m, ids)
+            id
+        }
+        .Absent { operand: x, .. } => {
+            let wrap = completion_at(lw, e.span, T_ABSENCE)
+            let v = lower_expr(mut m, mut lw, x.view())
+            emit2(mut m, N_ABSENT, span, v, wrap)
+        }
+        .OptionalMember { object, name, .. } => {
+            let v = lower_expr(mut m, mut lw, object.view())
+            let s = sym(mut m, name.name)
+            emit2(mut m, N_OPT_FIELD, span, v, s)
+        }
+        .Coalesce { value, fallback, .. } => {
+            let a = lower_expr(mut m, mut lw, value.view())
+            let b = lower_expr(mut m, mut lw, fallback.view())
+            emit2(mut m, N_COALESCE, span, a, b)
+        }
+        .With(w) => lower_with(mut m, mut lw, w.view(), span)
+        .Provision(_) => unsupported(mut m, mut lw, "Provision list needs a checked installation plan", span)
+        .Request(x, _) => lower_request(mut m, mut lw, x.view(), span)
+        .Incoming { effect, slot } => lower_incoming(mut m, lw, effect.name, slot, span)
+        .Evidence(effect) => {
+            let s = sym(mut m, effect)
+            emit1(mut m, N_EVIDENCE, span, s)
+        }
+        .Impl(_) => unsupported(mut m, mut lw, "An implementation expression must be lifted by the checker before load", span)
+        .Match(x) => lower_match(mut m, mut lw, x.view(), span, T_NONE)
+        .Capture(b) => {
+            // The parentheses make the block a completion boundary of its own.
+            let body = lower_stmts(mut m, mut lw, b.stmts, b.span, T_VALUE, false)
+            emit1(mut m, N_CAPTURE, span, body)
+        }
+        .CausedBy { error, cause, .. } => {
+            // The cause is diagnostic only (§8.5): evaluated, then dropped.
+            let callee = emit_const(mut m, imm(IMM_BUILTIN, B_CAUSED_BY), span)
+            let a = lower_expr(mut m, mut lw, error.view())
+            let b = lower_expr(mut m, mut lw, cause.view())
+            let id = emit3(mut m, N_CALL, span, callee, 2, 0)
+            operand(mut m, a)
+            operand(mut m, b)
+            id
+        }
+        .Float(text) => {
+            let x: f64 = std.num.parse_f64(text.replace("_", "")) ?? std.f64.NAN
+            if x.is_finite() {
+                let v = float_new(mut m, x)
+                emit_const(mut m, v, span)
+            } else { unsupported(mut m, mut lw, "The float literal $text is out of range", span) }
+        }
+        .Interp(parts) => {
+            let ids: Vec<u64> = []
+            let exprs: u64 = 0
+            for p in parts {
+                match p {
+                    .Text(t) => {
+                        let v = text_value(mut m, t)
+                        ids.push(0)
+                        ids.push(constant(mut m, v))
+                    }
+                    .Expr(x) => {
+                        ids.push(1)
+                        ids.push(lower_expr(mut m, mut lw, x))
+                        exprs += 1
+                    }
+                }
+            }
+            let id = emit2(mut m, N_INTERP, span, parts.len(), exprs)
+            operands(mut m, ids)
+            id
+        }
+        .Loop(l) => lower_loop(mut m, mut lw, l.view(), span)
+        .Break(value) => {
+            let v: u64 = if value is .Some(x) { lower_expr(mut m, mut lw, x.view()) } else { 0 }
+            emit1(mut m, N_BREAK, span, v)
+        }
+        .Continue => emit(mut m, N_CONTINUE, span)
+        .Return(value) => {
+            // The returned value is a tail of the function (§8.3.2).
+            let v: u64 = if value is .Some(x) { completed(mut m, mut lw, x.view(), T_VALUE) } else if completion_at(lw, e.span, T_VALUE) != WRAP_NONE {
+                let unit = emit_const(mut m, UNIT, span)
+                complete_tail(mut m, lw, unit, e.span, T_VALUE)
+            } else { 0 }
+            emit1(mut m, N_RETURN, span, v)
+        }
+    }
+}
+
+fn binary_code(op: ast.BinaryOp) -> u64 {
+    match op {
+        .Or => OP_OR, .And => OP_AND, .Eq => OP_EQ, .NotEq => OP_NOT_EQ
+        .Lt => OP_LT, .LtEq => OP_LT_EQ, .Gt => OP_GT, .GtEq => OP_GT_EQ
+        .Add => OP_ADD, .Sub => OP_SUB, .Mul => OP_MUL, .Div => OP_DIV
+        .Rem => OP_REM, .Range => OP_RANGE
+    }
+}
+
+fn lower_call(mut m: Machine, mut lw: Lowerer, callee: ast.Expr, args: Vec<ast.Arg>, span: core.Span) -> u64 {
+    let f = lower_expr(mut m, mut lw, callee)
+    let ids: Vec<u64> = []
+    let simple = true
+    for a in args {
+        match a {
+            .Expr(x) => {
+                let id = lower_expr(mut m, mut lw, x)
+                if !is_simple(m, id) { simple = false }
+                ids.push(id)
+            }
+            .Hole(_) => {
+                simple = false
+                ids.push(0)
+            }
+        }
+    }
+    // A full-row callee takes the row's evidence last (§5.8.1).
+    if lw.rows.evidence.get_cloned(span) is .Some(row) {
+        ids.push(match row {
+            .Known(w) => {
+                let code: u64 = if w is .Some(x) { wrap_code(x) } else { WRAP_NONE }
+                emit_const(mut m, raw(code), span)
+            }
+            .Inherited => emit1(mut m, N_VAR, span, m.sym_row)
+        })
+    }
+    let lends: u64 = 0
+    if simple && m.code[f] == N_CONST {
+        let c = m.consts[arg(m, f, 0)]
+        if c == imm(IMM_BUILTIN, B_LIST_LENGTH) || c == imm(IMM_BUILTIN, B_LIST_GET) { lends = 1 }
+    }
+    let id = emit3(mut m, N_CALL, span, f, ids.len(), lends)
+    operands(mut m, ids)
+    id
+}
+
+/// `List.each`, `Range.by`, `String.scalars`, `Effect.perform`, `Task.scope`, ...
+fn library_member(mut m: Machine, lw: Lowerer, owner: str, name: str) -> Option<u64> {
+    if owner == "List" {
+        if name == "each" { return .Some(B_LIST_EACH) }
+        if name == "map" { return .Some(B_LIST_MAP) }
+        if name == "filled" { return .Some(B_LIST_FILLED) }
+        if name == "get" { return .Some(B_LIST_GET) }
+        if name == "length" { return .Some(B_LIST_LENGTH) }
+    }
+    if owner == "Range" && name == "by" { return .Some(B_RANGE_BY) }
+    if owner == "String" && name == "scalars" { return .Some(B_SCALARS) }
+    if owner == "Effect" && name == "perform" && find_effect(lw, sym(mut m, "Effect")).is_none() { return .Some(B_EFFECT_PERFORM) }
+    if owner == "Task" && find_effect(lw, sym(mut m, "Task")).is_none() {
+        if name == "scope" { return .Some(B_TASK_SCOPE) }
+        if name == "Fork" { return .Some(B_TASK_FORK) }
+    }
+    .None
+}
+
+fn lower_member(mut m: Machine, mut lw: Lowerer, object: ast.Expr, name: ast.Ident, span: core.Span) -> u64 {
+    if object.kind is .Var(owner) && library_member(mut m, lw, owner, name.name) is .Some(b) {
+        return emit_const(mut m, imm(IMM_BUILTIN, b), span)
+    }
+    let field = sym(mut m, name.name)
+    if object.kind is .TypePath(_, owner) && (owner == "Option" || owner == "Result") {
+        let info = CtorInfo { family: if owner == "Option" { FAM_OPTION } else { FAM_RESULT }, arity: if name.name == "None" { 0 } else { 1 }, union: false }
+        let v = ctor_value(mut m, field, info)
+        return emit_const(mut m, v, span)
+    }
+    let owner: str = match object.kind { .Var(o) => o.clone(), .TypePath(_, o) => o.clone(), _ => "" }
+    if owner != "" {
+        let s = sym(mut m, owner)
+        if union_ctor(lw, s, field) is .Some(info) {
+            let v = ctor_value(mut m, field, info)
+            return emit_const(mut m, v, span)
+        }
+    }
+    let v = lower_expr(mut m, mut lw, object)
+    // Lowercase names can also be record fields. Dispatch those by receiver.
+    if starts_upper(name.name) { return emit3(mut m, N_MEMBER, span, v, field, 0) }
+    emit2(mut m, N_FIELD, span, v, field)
+}
+
+fn starts_upper(name: str) -> bool {
+    if name.is_empty() { return false }
+    let b = name.byte(0)
+    if b < 128 { return b >= 'A' && b <= 'Z' }
+    for c in name.chars() { return std.text.lower_char(c) != c }
+    false
+}
+
+fn lower_loop(mut m: Machine, mut lw: Lowerer, l: ast.Loop, span: core.Span) -> u64 {
+    let kind = LOOP_LOOP
+    let first: u64 = 0
+    let pattern: u64 = 0
+    let start: u64 = 0
+    let next: u64 = 0
+    let owned = false
+    match l.kind {
+        .Loop => {}
+        .While(cond) => {
+            kind = LOOP_WHILE
+            first = lower_expr(mut m, mut lw, cond)
+        }
+        .For { binder, items, traversal } => {
+            kind = LOOP_FOR
+            pattern = checked_pattern(mut m, mut lw, binder)
+            owned = binds_names(binder)
+            first = lower_expr(mut m, mut lw, items)
+            if traversal is .Some(t) {
+                start = lower_expr(mut m, mut lw, t.view().start)
+                next = lower_expr(mut m, mut lw, t.view().next)
+            }
+        }
+    }
+    let body = lower_stmts(mut m, mut lw, l.body.stmts, l.body.span, T_NONE, owned)
+    let id = emit3(mut m, N_LOOP, span, body, kind, first)
+    operand(mut m, pattern)
+    operand(mut m, start)
+    operand(mut m, next)
+    id
+}

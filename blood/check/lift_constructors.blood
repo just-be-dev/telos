@@ -1,0 +1,185 @@
+/// Constructor namespaces, resolved after module linking and member row specialization (port of
+/// telos-check/src/lift/constructors.rs). The written type is kept for checking, even when the
+/// runtime uses an alias's target.
+namespace check
+
+/// What a constructor path selects: a union, or `Effect` with the interface of a request.
+struct ConstructorPath {
+    owner: str
+    interface: Option<str>
+}
+
+struct PathFrame {
+    params: Vec<ast.Ident>
+    actual: Vec<ast.Type>
+}
+
+/// Follow just the head of a constructor path (`ast::constructor_path`). Each alias contributes a
+/// frame mapping its parameters to the arguments in the caller's scope; payload types are not
+/// evaluated. Every name passed on the way is added to `passed`.
+fn constructor_path(head: str, given: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>, mut passed: Vec<str>) -> Option<ConstructorPath> {
+    let name = head.clone()
+    let args = given.clone()
+    let frames: Vec<PathFrame> = []
+    let request = false
+    while true {
+        let bound: Option<u64> = .None
+        if !frames.is_empty() {
+            let top = frames[frames.len() - 1].params.view_of()
+            for i in 0..top.len() { if top[i].name == name && bound.is_none() { bound = .Some(i) } }
+        }
+        let next: ast.TypeKind = .Hole
+        if bound is .Some(i) {
+            let .Ok(frame) = (try frames.pop()) else { return .None }
+            if i >= frame.actual.len() { return .None }
+            next = frame.actual[i].kind.clone()
+        } else {
+            passed.push(name.clone())
+            if request { return .Some(ConstructorPath { owner: "Effect", interface: .Some(name) }) }
+            if name == "Effect" {
+                if args.is_empty() { return .None }
+                request = true
+                next = args[0].kind.clone()
+            } else {
+                let .Some(d) = aliases.get_view(name) else { return .Some(ConstructorPath { owner: name, interface: .None }) }
+                if frames.len() >= aliases.len() || d.params.len() != args.len() { return .None }
+                if d.body is .Alias(t) { next = t.kind.clone() }
+                frames.push(PathFrame { params: d.params.clone(), actual: args.clone() })
+            }
+        }
+        if next is .Name { name: n, args: a } {
+            name = n.name.clone()
+            args = a.clone()
+        } else { return .None }
+    }
+    .None
+}
+
+struct ConstructorPaths {
+    aliases: Map<str, ast.TypeDecl>
+    /// The number of parameters of each operation, by effect.
+    arity: Map<str, Map<str, u64>>
+}
+
+fn ConstructorPaths.new(decls: Vec<ast.Decl>) -> ConstructorPaths {
+    let x = ConstructorPaths { aliases: Map.new(), arity: Map.new() }
+    for d in decls {
+        if d is .Type(t) { if t.body is .Alias(_) { x.aliases.insert(t.name.name.clone(), t.clone()) } }
+        if d is .Effect(e) {
+            let ops: Map<str, u64> = Map.new()
+            for k in e.cases { ops.insert(k.name.name.clone(), k.params.len()) }
+            x.arity.insert(e.name.name.clone(), move ops)
+        }
+    }
+    if !x.arity.contains("Wait") {
+        let ops: Map<str, u64> = Map.new()
+        ops.insert("Map", 2)
+        ops.insert("Choose", 1)
+        ops.insert("Sleep", 1)
+        ops.insert("Receive", 1)
+        x.arity.insert("Wait", move ops)
+    }
+    x
+}
+
+/// Lower direct applications before references, so only first-class uses allocate a closure. The
+/// unchecked runtime shares this elaboration with checked loads.
+fn expand_constructors(mut program: ast.Program, mut errors: Vec<LiftError>) {
+    let paths = ConstructorPaths.new(program.decls)
+    syntax.visit_expressions(mut program) { e => if e.kind is .Call { .. } { paths.select(mut e, mut errors) } }
+    syntax.visit_expressions(mut program) { e => if e.kind is .Member { .. } { paths.select(mut e, mut errors) } }
+}
+
+/// `path.Name`: the written path and what it names.
+struct Selection {
+    path: ast.Type
+    name: str
+    at: core.Span
+}
+
+fn ConstructorPaths.selection(x: ConstructorPaths, member: ast.Expr) -> Option<Selection> {
+    if member.kind is .Member { object, name } {
+        let at = object.view().span
+        if object.view().kind is .TypePath(t, owner) { if owner.is_empty() { return .Some(Selection { path: t.view().to_owned(), name: name.name.clone(), at }) } }
+        if object.view().kind is .Var(n) {
+            let alias: str = n.clone()
+            if x.aliases.contains(n) { return .Some(Selection { path: named_type(syntax.ident(alias, at), []), name: name.name.clone(), at }) }
+        }
+    }
+    .None
+}
+
+/// Replace the object of the member expression `member`.
+fn retarget(mut member: ast.Expr, move kind: ast.ExprKind) {
+    if move std.mem.replace(mut member.kind, .Unit) is .Member { object, name } {
+        let held = move object
+        let o = held.take()
+        o.kind = move kind
+        held.set(move o)
+        member.kind = .Member { object: move held, name: move name }
+    }
+}
+
+/// `retarget` on an expression or, when it is a call, on its callee.
+fn retarget_callee(mut e: ast.Expr, move target: ast.ExprKind) {
+    if !(e.kind is .Call { .. }) {
+        retarget(mut e, move target)
+        return
+    }
+    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } {
+        let held = move callee
+        let c = held.take()
+        retarget(mut c, move target)
+        held.set(move c)
+        e.kind = .Call { callee: move held, args: move args, open }
+    }
+}
+
+fn ConstructorPaths.select(x: ConstructorPaths, mut e: ast.Expr, mut errors: Vec<LiftError>) {
+    let span = e.span
+    let called = e.kind is .Call { .. }
+    let found: Option<Selection> = match e.kind {
+        .Call { callee, .. } => x.selection(callee.view())
+        _ => x.selection(e)
+    }
+    let .Some(s) = found else { return }
+    let selected: Option<ConstructorPath> = .None
+    if s.path.kind is .Name { name, args } {
+        let passed: Vec<str> = []
+        selected = constructor_path(name.name, args, x.aliases, mut passed)
+    } else { return }
+    let .Some(p) = selected else {
+        errors.push(LiftError { code: UNKNOWN_TYPE, message: "Expected a constructor namespace with all type arguments", at: s.at })
+        return
+    }
+    let .Some(interface) = p.interface else {
+        retarget_callee(mut e, .TypePath(Box.new(s.path.clone()), p.owner.clone()))
+        return
+    }
+    let arity: u64 = 0
+    if x.arity.get_view(interface) is .Some(ops) { arity = ops.lookup(s.name) ?? 0 }
+    retarget_callee(mut e, .Var(interface.clone()))
+    let operand = syntax.node(std.mem.replace(mut e.kind, .Unit), span)
+    let path: Option<Box<ast.Type>> = .Some(Box.new(s.path.clone()))
+    if called || arity == 0 {
+        e.kind = .Request(Box.new(move operand), move path)
+        return
+    }
+    // Payload selections used as values are pure functions. Direct construction and nullary
+    // selections need neither a closure nor an installation.
+    let params: Vec<ast.Param> = []
+    let args: Vec<ast.Expr> = []
+    for i in 0..arity {
+        params.push(ast.Param { name: syntax.ident("#argument$i", span), ty: .None, span })
+        args.push(syntax.var("#argument$i", span))
+    }
+    let request = syntax.node(.Request(Box.new(syntax.call(move operand, move args, span, span)), move path), span)
+    e.kind = .Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: block_of(move request, span) }))
+}
+
+/// A block of one expression.
+fn block_of(move e: ast.Expr, span: core.Span) -> ast.Block {
+    let stmts: Vec<ast.Stmt> = []
+    stmts.push(ast.Stmt { kind: .Expr(move e), span })
+    ast.Block { stmts: move stmts, span }
+}

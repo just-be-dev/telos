@@ -1,0 +1,41 @@
+error A
+error B
+error C(n: Int)
+fn r(n) { n == 1 ? { A }
+n == 2 ? { B }
+n == 3 ? { C(1) }
+n }
+fn a(n) { match r(n) {
+    Ok(x) => x
+    Err(A) => 0
+    Err(e) => e } }
+fn b(n) { match r(n) {
+    Ok(x) => x
+    Err(A | B as f) => f
+    Err(C(_) as g) => g } }
+fn c(n) { match r(n) {
+    Ok(x) => x
+    Err(A) ?> n > 1 => 0
+    Err(e) => e } }
+fn d(n) { match r(n) {
+    Err(C(1)) => 1
+    Err(e) => e
+    Ok(x) => x } }
+fn e(n) { match r(n) {
+    Err(C(_, _)) => 1
+    Err(e) => e
+    Ok(x) => x } }
+fn f(n) { match r(n) {
+    Err(A) => 1
+    Err(e) as w => e
+    Ok(x) => x } }
+fn g(n) { match r(n) {
+    Err(A) => 1
+    (Err(e as h) as w) => h
+    Ok(x) => x } }
+fn h(n) { match ({ n == 1 ? { A }
+    n == 2 ? { B }
+    h(n - 1)! }) {
+    Err(A) => 1
+    Err(e) => e
+    Ok(x) => x } }

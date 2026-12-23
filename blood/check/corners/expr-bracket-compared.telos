@@ -1,0 +1,34 @@
+error A
+error C(f: fn(Int) -> Int)
+fn s(n) { n == 1 ? { A }
+    n }
+fn a(q: fn() -> Result<Int, C>) { bracket(q, fn(x) { () }, fn(x) { let r = s(x)
+    r == r
+    r }) }
+fn b(q: fn() -> Result<Int, C>, u) { bracket(q, fn(x) { () }, fn(x) { let r = Err(A)
+    r == Ok(x)
+    r }) }
+fn c(q: fn(Int) -> Result<(), C>) { bracket(fn { 1 }, q, fn(x) { let r = s(x)
+    r == r
+    r }) }
+fn d(b: Bool, x: Result<Int, C>) { let r = s(1)
+    r == r
+    let z = b ? { x } ?? { r }
+    let w = b ? { r } ?? { x }
+    z }
+fn e(b: Bool) { let r = s(1)
+    r == r
+    let q = ({ C(fn(x) { x })
+    1 })
+    let z = b ? { q } ?? { r }
+    z }
+fn f(p: fn(Result<Int, C>) -> Int) { let r = ({ 1 })
+    r == r
+    p(r) }
+fn g(p: fn(Result<Int, C>) -> Int) { let r = Ok(1)
+    r == r
+    p(r) }
+fn h(p: Result<Int, C>) { let r = Ok(1)
+    r == r
+    [r, p]
+    [[r], [p]] }

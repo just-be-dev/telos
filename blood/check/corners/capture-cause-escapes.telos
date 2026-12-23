@@ -1,0 +1,14 @@
+error Low(f: fn() -> Int)
+error High
+fn main() -> Result<Int, High> {
+    mut n = 1
+    High caused_by Low(fn { n })
+}
+fn other() {
+    mut n = 1
+    return High caused_by Low(fn { n })
+}
+fn block() {
+    mut n = 1
+    ({ High caused_by Low(fn { n }) })
+}

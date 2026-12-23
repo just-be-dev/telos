@@ -1,0 +1,28 @@
+effect Sink = | Put(f: fn() -> Int) -> Int | Get -> fn() -> Int
+effect Counter = | Next -> Int
+impl sink() for Sink {
+    Put(f) => f()
+    Get => fn { 1 }
+}
+impl from(n: Int) for Counter { Next => n }
+fn inside() {
+    ({
+        mut n = 1
+        s.Put(fn { n })
+        s.Put(fn { s.Put(fn { n }) })
+        Sink.Put(fn { n })
+    }) given sink() as s
+}
+fn outlives() {
+    ({
+        let r = ({ s.Put(fn { c.Next }) }) given from(1) as c
+        r
+    }) given sink() as s
+}
+fn default_() {
+    ({
+        ({ Sink.Put(fn { c.Next }) }) given from(1) as c
+    }) given sink()
+}
+fn far() { Sink.Put(fn { c.Next }) given from(1) as c }
+fn within() { ({ Sink.Put(fn { c.Next }) }) given { sink(), from(1) } }

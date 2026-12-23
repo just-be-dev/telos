@@ -1,0 +1,3 @@
+effect Display<T> = | Show(value: T) -> String
+fn apply(f: fn(Int) -> String requires { Display<Int>, Display<Bool> }, x: Int) requires { Display<Int>, Display<Bool> } { f(x) }
+fn main() { (apply(fn(x: Int) { Display.Show("s") }, 1), apply(fn(x: Int) { Display.Show(true) }, 1)) }

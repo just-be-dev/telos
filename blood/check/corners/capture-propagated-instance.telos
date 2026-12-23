@@ -1,0 +1,12 @@
+effect Counter = | Next -> Int
+error Low(f: fn() -> Int)
+fn may(f: fn() -> Int) -> Result<Int, Low> { Low(f) }
+impl from(n: Int) for Counter { Next => n }
+fn main() { may(fn { c.Next })! given from(1) as c }
+fn other() {
+    {
+        let r = may(fn { c.Next })
+        r!
+        3
+    } given from(1) as c
+}

@@ -1,0 +1,10 @@
+error Bad
+fn may(n: Int) -> Result<Int, Bad> { Bad }
+effect Count = | Next -> Int
+impl one(p: Int?) for Count {
+    let a = may(1)!
+    let b = p?
+    Next => a
+}
+fn main() -> Int { Count.Next given one(None) }
+fn other() { Count.Next given one(None) }

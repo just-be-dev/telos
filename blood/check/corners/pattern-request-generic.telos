@@ -1,0 +1,19 @@
+effect C<T> = | Get -> T | Put(T) -> Unit
+fn a(x: Effect<C<Int>>) { match x {
+    C.Get => 1
+    C.Put("x") => 2 } }
+fn b<T>(x: Effect<C<T>, Int>) { match x {
+    C.Get => 1 } }
+fn c<T, A>(x: Effect<C<T>, A>, t: T) -> A { match x {
+    C.Get => t
+    C.Put(_) => () } }
+fn d(x) { match x {
+    C.Get => 1
+    C.Put(1) => 2
+    C.Put(n) => n } }
+fn e(x: Effect<C<Int>, String>) { match x {
+    C.Get => 1
+    _ => 2 } }
+fn f(x: List<Effect<C<Int>>>) { match x[0] {
+    C.Put(n) as p => (n, p)
+    C.Get as g => (1, g) } }

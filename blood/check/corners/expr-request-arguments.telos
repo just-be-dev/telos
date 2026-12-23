@@ -1,0 +1,19 @@
+effect Reader = | Read(String) -> Int | Size -> Int | Two(Int, Int) -> Unit
+fn a() { Effect<Reader>.Read() }
+fn b() { Effect<Reader>.Two(1) }
+fn c() { Effect<Reader>.Two() }
+fn d() { Effect<Reader>.Two(1, 2, 3) }
+fn e() { Effect<Reader>.Size(1) }
+fn f() { Effect<Reader>.Size() }
+fn g() { Effect<Reader>.Read }
+fn h() { (Effect<Reader>.Two)(1, "x") }
+fn i() { Effect<Reader>.Read(_) }
+fn j() { Effect<Reader>.Two(1, _) }
+fn k() { Effect<Reader>.Read(1) }
+fn l() { Effect<Reader>.Nope }
+fn m() { Effect<Reader>.Nope(1, 2) }
+fn n() -> Effect<Reader> { .Two(1) }
+fn o() -> Effect<Reader> { .Read }
+fn p() -> Effect<Reader, String> { .Read("x") }
+fn q() -> List<Effect<Reader>> { [.Size, .Read("x"), .Nope, .Size(1)] }
+fn r() -> Effect<Reader>? { Some(.Size) }

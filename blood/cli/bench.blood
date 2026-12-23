@@ -1,0 +1,50 @@
+/// `telos.bench.main FILE.telosc RUNS`: milliseconds of each run of `main`, load excluded.
+namespace telos.bench
+
+fn ms(ns: u64) -> str {
+    let us = ns / 1000
+    let frac = us % 1000
+    "${us / 1000}.${if frac < 10 { "00" } else if frac < 100 { "0" } else { "" }}$frac"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let t0 = std.perf.now_ns()
+    let bytes = std.sys.Fs.read(args[0])?
+    let m = rt.Machine.new()
+    let program = try { ir.decode(bytes)? } catch { e => {
+        std.sys.Stdio.eprintln(e.message())
+        return 1
+    } }
+    let problem: str = ""
+    try { rt.load(mut m, program)? } catch { core.Diagnostic { message, .. } => problem = message.clone() }
+    if problem != "" {
+        std.sys.Stdio.eprintln(problem)
+        return 1
+    }
+    // `TELOS_COLLECT=never`: what a run costs without its collections.
+    if std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "never" {
+        m.gc_at = std.u64.MAX
+        m.str_at = std.u64.MAX
+    }
+    let load = std.perf.now_ns() - t0
+    let line: str = ""
+    let last: str = ""
+    for _ in 0..std.num.parse_u64(args[1])? {
+        rt.reset(mut m)
+        let t = std.perf.now_ns()
+        m.args.clear()
+        let ok = try { rt.start(mut m, "main")?; true } catch { rt.Trap {} => false }
+        let out = if ok { rt.run(mut m, std.u64.MAX) } else { rt.OUT_FAILED }
+        line.push(ms(std.perf.now_ns() - t))
+        line.push(" ")
+        last = if out == rt.OUT_DONE { rt.show_value(m, m.val) } else if m.defect is .Some(d) { d.message.clone() } else { "stopped: $out" }
+    }
+    let status = std.sys.Fs.read_text("/proc/self/status")?
+    let hwm: str = ""
+    for l in status.lines() { if l.starts_with("VmHWM") { hwm = l[6..l.len()].trim().replace(" kB", "") } }
+    let cut = last.floor_char_boundary(if last.len() < 60 { last.len() } else { 60 })
+    std.sys.Stdio.write_out("$line| $hwm | ${ms(load)} | ${last[0..cut]}\n")?
+    std.sys.Stdio.eprintln("collections ${m.collections}, heap words ${m.heap.len()}")
+    0
+}

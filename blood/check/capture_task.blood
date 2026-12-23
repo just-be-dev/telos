@@ -1,0 +1,128 @@
+/// Tasks, request descriptions and provision lists in the ownership pass (the parts of
+/// telos-check/src/capture/walk.rs for spec §5.9, §6.1.8, §9).
+namespace check
+
+/// The name of the root of a `Fork` result in diagnostics.
+const TASK_HANDLE: str = "a task handle"
+
+/// What the first parameter of a prelude callback is: a `boundary` exit or a `Task.scope`
+/// scope.
+@derive(Copy, Eq)
+enum Role { None, Exit, Scope }
+
+/// Whether `object.Fork` forks a task: `Task.Fork`, or `tasks.Fork` on the parameter of a
+/// `Task.scope` callback.
+fn Analyzer.is_task_scope(mut a: Analyzer, object: ast.Expr) -> bool {
+    let .Var(n) = object.kind else { return false }
+    if n == "Task" && !a.is_bound(n) { return !list_has(a.fns, "Task") && !list_has(a.effects, "Task") }
+    if a.lookup(n) is .Some(h) { if h is .Value(v) { for r in v.roots { if a.scope_roots.contains(r.root) { return true } } } }
+    false
+}
+
+/// `Task.scope(f)`: children forked inside live until the call completes. The scope and the
+/// handles of its children are valid only inside the call: it is a `given` of no effect for
+/// the lifetime checks.
+fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> Val {
+    let outside = a.ctx()
+    if args.len() == 1 { if args[0] is .Expr(f) { if f.kind is .Lambda(l) { if l.view().params.len() == 1 { a.lambda_role = .Scope } } } }
+    let id = a.fresh_id()
+    a.withs.push(WithEntry { id, effect: .None })
+    a.task_scopes.push(a.ctx())
+    let vals = a.args(args)
+    let _ = try a.task_scopes.pop()
+    let _ = try a.withs.pop()
+    let out = Val {}
+    for v in vals { if v is .Some(x) { if x.call is .Some(i) { out = out.join(a.calls[i].ret) } } }
+    let reported = a.transfer(out, outside, callee.span, "The result of `Task.scope`")
+    without(mut a.calls, out, reported).opaque()
+}
+
+/// `Task.Fork(f)` or `tasks.Fork(f)`: the child runs on another task until its scope closes
+/// (§9). It may not capture a `mut` of its parent (§9.2) or a `boundary` exit (§7.1); what it
+/// retains must outlive the scope (§9 rule 3, §6.3).
+fn Analyzer.fork(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
+    let n = a.task_scopes.len()
+    let dest = if n == 0 { Ctx { frames: [], withs: [] } } else { a.task_scopes[n - 1].clone() }
+    // The child body belongs to no enclosing scope of this task.
+    let scopes = std.mem.replace(mut a.task_scopes, [])
+    let vals = a.args(args)
+    a.task_scopes = move scopes
+    let result = Val {}
+    if !vals.is_empty() { if vals[0] is .Some(v) { result = a.invoked(v) } }
+    for i in 0..vals.len() {
+        let .Some(v) = vals[i] else { continue }
+        let .Expr(x) = args[i] else { continue }
+        for r in a.reach(v) {
+            let name = a.roots[r.root].name.clone()
+            let via = render_path(r.path)
+            if a.stateful_instances.contains(r.root) {
+                a.diag(CAPTURE, "A forked task cannot use `$name`$via: its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)", x.span)
+            } else if a.roots[r.root].kind == RootKind.Cell {
+                a.diag(CAPTURE, "A forked task cannot use `$name`$via, a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)", x.span)
+            } else if a.exit_roots.contains(r.root) {
+                a.diag(CAPTURE, "A forked task cannot call the exit `$name`$via: its `boundary` is on the parent task's stack (§7.1, §9)", x.span)
+            }
+        }
+        a.consume(v, x.span, "Forking this callback")
+        let _ = a.transfer(v, dest, x.span, "The callback of `Fork`")
+    }
+    // The handle is valid inside the scope; joining it gives the child's result.
+    let r = a.new_root(.Handle, TASK_HANDLE, dest)
+    a.join_results.insert(r, result)
+    Val.root(r)
+}
+
+/// `handle.Join`: the child's result, not the handle. `.None` when `receiver` holds no handle.
+fn Analyzer.joined_child(a: Analyzer, receiver: Val) -> Option<Val> {
+    let handles = false
+    let results: Vec<Val> = []
+    for r in receiver.roots {
+        if a.roots[r.root].kind == RootKind.Handle {
+            handles = true
+            if a.join_results.lookup(r.root) is .Some(v) { results.push(v.clone()) }
+        }
+    }
+    if handles { .Some(join_vals(results).via("the result of `Join`")) } else { .None }
+}
+
+/// `Effect<F>.Op(args)`: a description retains its receiver and its arguments.
+fn Analyzer.request(mut a: Analyzer, x: ast.Expr) -> Val {
+    if x.kind is .Call { callee, args, .. } { return a.described(callee.view(), args) }
+    a.described(x, [])
+}
+
+fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> Val {
+    let v = Val {}
+    if callee.kind is .Member { object, .. } { v = a.receiver(object.view()).via("the description's receiver") }
+    for x in args { if x is .Expr(e) { v = v.join(a.expr(e).via("a described argument")) } }
+    v.opaque()
+}
+
+/// `Effect.perform(request)`: performing a description consumes it; the answer is owned.
+fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
+    for x in args {
+        if x is .Expr(e) {
+            let v = a.expr(e)
+            a.consume(v, e.span, "Invoking this description")
+        }
+    }
+    Val {}
+}
+
+/// `body given { entries }`: the surviving entries are installed in dependency order, as the
+/// checker planned; without a plan, as written.
+fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>) -> Val {
+    for e in entries { let _ = a.expr(e) }
+    let outside = a.ctx()
+    let base = a.withs.len()
+    let effects: Vec<Option<str>> = []
+    if a.plans.lookup(w.implementation.span) is .Some(plan) { for e in plan.effects { effects.push(.Some(e.clone())) } } else { for e in entries { effects.push(a.handlers.lookup(handler_name(e))) } }
+    for effect in effects {
+        let id = a.fresh_id()
+        a.withs.push(WithEntry { id, effect: effect.clone() })
+    }
+    let v = a.expr(w.body)
+    a.withs.truncate(base)
+    let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
+    without(mut a.calls, v, reported)
+}

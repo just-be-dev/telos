@@ -1,0 +1,9 @@
+effect A<T> = | a(value: T) -> Int
+effect B<T> = | b(value: T) -> Int
+effect C<T> = | c(value: T) -> Int
+impl<T> A<List<T>> requires B<List<T>> { a(value) => B.b(value) }
+impl<T> B<List<T>> requires A<List<T>> { b(value) => A.a(value) }
+impl<T> A<Option<T>> requires A<List<Option<T>>> { a(value) => 1 }
+impl<T> A<(T, Int)> requires { A<(T, T)>, C<T> } { a(value) => 1 }
+impl<T> C<List<T>> requires B<(T, T, T)> { c(value) => 1 }
+impl<T> C<Option<T>> requires C<T> { c(value) => 1 }

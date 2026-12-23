@@ -1,0 +1,15 @@
+error Zero
+fn work<R>(f: fn() -> Int ..R) -> Int ..R { f()* }
+fn a<R>(f: fn() -> Int ..R) { f()* }
+fn b<R>(f: fn() -> Int ..R) -> Int { f()* }
+fn c<R>(f: fn() -> Int ..R) -> Int ..R { let g = fn { f()* }
+g() }
+fn d<R>(f: fn() -> Int ..R) -> Int ..R { List.map([1], fn(x) { f()* })
+1 }
+fn e<R, S>(f: fn() -> Int ..R, g: fn() -> Int ..S) -> Int ..R { g()* }
+fn g<R>(x: Int) -> Int ..R { x* }
+fn h(x: Result<Int, Zero>) { x* }
+fn i<R>(f: fn() -> Int ..R) -> Int ..R { zzz* }
+fn j<R>(f: fn() -> Int ..R) -> Int ..R { (return 1)* }
+fn k(x) { x* }
+fn l<R>(f: fn() -> Int ..R) -> Int ..R { ({ f()* }) }

@@ -1,0 +1,16 @@
+effect Reader = | Read(String) -> Int | Size -> Int
+fn a(r: Effect<Reader>) { Effect.perform(r) }
+fn b() { Effect.perform() }
+fn c() { Effect.perform(1, 2) }
+fn d() { Effect.perform(_) }
+fn e(x) { Effect.perform(x) }
+fn f() { Effect.perform(1) }
+fn g() { Effect.perform(Reader.Size) }
+fn h() { Effect.perform(Reader.Read) }
+fn i() { Effect.perform(return 1) }
+fn j() { Effect.perform(zzz) }
+fn k() { Effect.perform(Effect<Reader>.Size) + Effect.perform(Effect<Reader>.Read("x")) }
+fn l() { Effect.perform([1]) }
+fn m() { Effect.perform(Reader) }
+fn n<F, A>(r: Effect<F, A>) { Effect.perform(r) }
+fn o() { Effect<Reader>.Size |> Effect.perform }

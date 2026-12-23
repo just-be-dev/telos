@@ -1,0 +1,5 @@
+error Low(f: fn(Int) -> Int)
+error High
+effect Counter = | Next -> Int
+impl keep() for Counter { Next, k => High caused_by Low(k) }
+fn main() { Counter.Next given keep() }

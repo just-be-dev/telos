@@ -1,0 +1,17 @@
+effect E = | Op -> Int
+effect F = | Of -> Int
+impl one() for E { Op => 1 }
+impl two(n: Int) for E { Op => n }
+fn a(h) { E.Op given h }
+fn b(h: E) { E.Op given h }
+fn c() { E.Op given two }
+fn d() { E.Op given one }
+fn e() { E.Op given 1 }
+fn f() { E.Op given zzz }
+fn g(h: Impl<E>) { E.Op given h }
+fn h(h) { (c.Op given h as c) }
+fn i() { E.Op given (return 1) }
+fn j() { E.Op given E }
+fn k(h) { (E.Op given h) + (F.Of given h) }
+fn l() { (c.Of given one() as c) }
+fn m() { E.Op given one(1) }

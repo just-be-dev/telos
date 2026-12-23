@@ -1,0 +1,12 @@
+effect Door = | Open -> Unit
+machine door() for Door {
+    state = | A(n: Int) | B
+    initial A
+    _, Open => B
+}
+machine wide() for Door {
+    state = | A(n: Int) | B
+    initial (B, 1)
+    _, Open => B
+}
+fn main() { Door.Open given door() }

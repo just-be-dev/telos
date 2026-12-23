@@ -1,0 +1,659 @@
+/// The checker's state, its diagnostics and the table of declarations (port of the first
+/// half of telos-check/src/checker/mod.rs).
+///
+/// Rust keeps `&'p` references into the program in these tables. A Blood struct can hold
+/// a `view`, but then every `mut c` call with a node of that program is refused
+/// (LenderKilled), so the tables hold indices into `program.decls` or owned copies, and
+/// the program is passed beside the checker where a declaration's body is needed.
+namespace check
+
+// --- scopes ------------------------------------------------------------------------
+
+struct Binding {
+    ty: Ty
+    mutable: bool
+    /// The internal cell token of a `mut` binding.
+    cell: Option<str>
+    /// The closure nesting depth of the binding.
+    depth: u64
+    /// For a function value whose generic requirements are followed to its calls: the
+    /// instances it needs (spec §5.6.1).
+    needs: Option<Needs> = .None
+    /// For a `given ... as` alias of a generic effect: the instance's type arguments.
+    instance: Option<Vec<Ty>> = .None
+}
+
+struct Bound2 {
+    name: str
+    binding: Binding
+}
+
+/// Lexical scopes as one stack of bindings with the start of each frame.
+struct Scope {
+    bindings: Vec<Bound2>
+    frames: Vec<u64>
+    /// The closure nesting depth here: 0 in a declaration's body.
+    depth: u64
+}
+
+fn Scope.root() -> Scope { Scope { bindings: [], frames: [0], depth: 0 } }
+
+fn Scope.lookup(s: Scope, name: str) -> Option<Binding> {
+    let i = s.bindings.len()
+    while i > 0 {
+        i -= 1
+        if s.bindings[i].name == name { return .Some(s.bindings[i].binding.clone()) }
+    }
+    .None
+}
+
+fn Scope.has(s: Scope, name: str) -> bool {
+    for b in s.bindings { if b.name == name { return true } }
+    false
+}
+
+fn Scope.bind(mut s: Scope, name: str, move binding: Binding) {
+    if name != "_" { s.bindings.push(Bound2 { name: name.clone(), binding: move binding }) }
+}
+
+fn Scope.define(mut s: Scope, name: str, move ty: Ty) {
+    let depth = s.depth
+    s.bind(name, Binding { ty: move ty, mutable: false, cell: .None, depth })
+}
+
+fn Scope.enter(mut s: Scope) { s.frames.push(s.bindings.len()) }
+
+fn Scope.leave(mut s: Scope) { if (try s.frames.pop()).ok() is .Some(at) { s.bindings.truncate(at) } }
+
+// --- constructors ------------------------------------------------------------------
+
+/// The structural family a constructor belongs to, for coverage.
+@derive(Eq)
+struct CtorInfo {
+    family: str
+    arity: u64
+}
+
+const RESULT_FAMILY: str = "Result"
+const OPTION_FAMILY: str = "Option"
+const ERROR_FAMILY: str = "error"
+
+enum CtorKind {
+    Ok
+    Err
+    Some
+    None
+    Error(str)
+    Union { owner: str, name: str }
+    State { fields: Vec<Ty>, state: Ty }
+    Request { effect: str, op: str }
+}
+
+struct CtorSig {
+    name: str
+    info: CtorInfo
+    kind: CtorKind
+}
+
+fn find_ctor(ctors: Vec<CtorSig>, name: str) -> Option<CtorSig> {
+    for c in ctors { if c.name == name { return .Some(c.clone()) } }
+    .None
+}
+
+fn without_ctor(ctors: Vec<CtorSig>, name: str) -> Vec<CtorSig> {
+    let out: Vec<CtorSig> = []
+    for c in ctors { if c.name != name { out.push(c.clone()) } }
+    out
+}
+
+// --- boundaries -------------------------------------------------------------------
+
+/// A branching expression in return position that a tail passes through.
+@derive(Copy, Eq)
+struct TailSite {
+    key: core.Span
+    /// Where a disagreement between its branches is reported.
+    at: core.Span
+    /// An `if`, else a `match` arm.
+    is_if: bool
+}
+
+/// A normally completing tail of a completion destination (§8.3.2).
+struct Tail {
+    span: core.Span
+    ty: Ty
+    equations: Vec<Equation>
+    /// The tail `if`s and `match` arms it is a branch of, outermost first.
+    sites: Vec<TailSite>
+}
+
+/// Where `expr?` sends absence (§2.3.1).
+@derive(Copy, Eq)
+enum Absence { Infer, Unavailable, Option, ResultOption }
+
+/// Where a failure goes: the nearest capturing block, function, closure or returning
+/// operation clause (§8.1).
+struct Boundary {
+    expected: Option<Ty> = .None
+    row: u64
+    fallible: bool = false
+    /// Set when failing here is an error: the destination has no error layer.
+    no_layer: Option<str> = .None
+    /// Set when the destination is only known at run time.
+    dynamic: Option<str> = .None
+    reported_dynamic: bool = false
+    absence: Absence = .Unavailable
+    absence_sites: Vec<core.Span> = []
+    tails: Vec<Tail> = []
+    /// A `return` here completes the body like a tail.
+    returns: bool = false
+    /// A capturing block (§8.4).
+    capture: bool = false
+}
+
+// --- signatures -------------------------------------------------------------------
+
+struct OpSig {
+    name: str
+    params: Vec<Ty>
+    answer: Ty
+}
+
+struct EffectSig {
+    name: str
+    ops: Vec<OpSig>
+    /// The number of type parameters (`effect Display<T>`, spec §5.6).
+    arity: u64
+    /// How many of them are keys (spec §5.6.6): the rest are determined by them.
+    keys: u64
+    param_names: Vec<str>
+    /// For a generic effect: its parameters and operation signatures, generalized
+    /// together, to instantiate per use.
+    generic: Option<Scheme>
+}
+
+fn EffectSig.op(e: EffectSig, name: str) -> Option<OpSig> {
+    for o in e.ops { if o.name == name { return .Some(o.clone()) } }
+    .None
+}
+
+@derive(Copy, Eq)
+enum GlobalKind { Effect, Error, ErrorSet, Fn, Impl, Machine }
+
+/// A declaration that names a global: its index in `program.decls`.
+@derive(Copy, Eq)
+struct Global {
+    kind: GlobalKind
+    index: u64
+}
+
+struct NamedTy {
+    name: str
+    ty: Ty
+}
+
+struct NamedRow {
+    name: str
+    row: u64
+}
+
+/// A decision taken while a type variable was undetermined, re-examined when its
+/// declaration group is generalized.
+struct Deferred {
+    ty: Ty
+    message: str
+    at: core.Span
+}
+
+struct DeferredRow {
+    row: u64
+    names: Vec<str>
+    message: str
+    at: core.Span
+}
+
+struct DeferredCompare {
+    ty: Ty
+    at: core.Span
+}
+
+struct LoopCtx {
+    carries_value: bool
+    ty: Ty
+}
+
+/// A `mut` cell, for diagnostics about closures capturing it (§5.2).
+struct CellSite {
+    name: str
+    captured: Option<core.Span>
+}
+
+/// The requirement state of one body being checked.
+struct ReqFrame {
+    body: u64
+    sig: u64
+    owned: Vec<str>
+}
+
+struct SharedInstall {
+    row: u64
+    effect: str
+    name: str
+    at: core.Span
+}
+
+struct Checker {
+    store: Store
+    in_alternatives: u32 = 0
+    type_params: Vec<NamedTy> = []
+    fn_type_params: Vec<NamedTys> = []
+    row_params: Vec<NamedRow> = []
+    rigid_rows: Vec<u64> = []
+    diags: Vec<core.Diagnostic> = []
+    seen: Set<str>
+    decls: Map<str, Global>
+    /// Declaration order of `decls`.
+    order: Vec<str> = []
+    effects: Map<str, EffectSig>
+    globals: Map<str, Scheme>
+    base: Vec<CtorSig> = []
+    ctors: Vec<CtorSig> = []
+    scope: Scope
+    boundaries: Vec<Boundary> = []
+    deferred_compare: Vec<DeferredCompare> = []
+    deferred_generic: Vec<Deferred> = []
+    deferred_receivers: Vec<Deferred> = []
+    setup_fails: Map<str, u64>
+    deferred_rows: Vec<DeferredRow> = []
+    insertions: Vec<Insertion> = []
+    error_sets: Map<str, Vec<str>>
+    req_frames: Vec<ReqFrame> = []
+    cells: u64 = 0
+    shared_installs: Vec<SharedInstall> = []
+    cell_sites: Map<str, CellSite>
+    type_site: Option<core.Span> = .None
+    tail_sites: Vec<TailSite> = []
+    types: Map<str, ast.TypeDecl>
+    decl_params: Vec<NamedTy> = []
+    expanding: Vec<str> = []
+    loops: Vec<LoopCtx> = []
+    context: Option<Ty> = .None
+    lambda_hint: Option<Ty> = .None
+    /// The `Task.scope` callbacks around the expression being checked, innermost last: the
+    /// error rows of the children forked into each (§9.1).
+    task_scopes: Vec<Vec<u64>> = []
+    /// The functions declared `-> B ..R` (spec §5.8.1): their calls pass the row's completion
+    /// projection to the runtime as evidence, so only a direct call can use them.
+    full_rows: Vec<str> = []
+    /// The full row variable of the function whose body is being checked, if any.
+    current_full: Option<Ty> = .None
+    /// The callee being checked may be a full-row function.
+    direct_callee: bool = false
+    deferred_evidence: Vec<DeferredEvidence> = []
+    evidence: Vec<RowEvidence> = []
+    row_tails: Vec<core.Span> = []
+    /// The interface a structural step is written for (`impl ... for F as { .. }`).
+    selected_effect: Option<Inst> = .None
+    /// The `impl`s whose setup declares a `mut`.
+    stateful: Vec<str> = []
+    /// The types every expression was checked at, for the ownership pass.
+    expr_types: Map<ExprKey, Vec<Ty>>
+    members: MemberExpansion
+    provision_plans: Map<core.Span, Plan>
+    provision_checks: Vec<DeferredPlan> = []
+    /// Per list with several surviving entries of one generic effect: their keys.
+    provision_keys: Vec<Vec<KeyedEntry>> = []
+    // --- implementation selection (canonical.blood, evidence.blood) ---
+    /// The effect parameters among the written type parameters (kinds.blood).
+    kind_params: Set<core.Span>
+    /// The slots `Owner#index` that take an effect.
+    interfaces: Set<str>
+    effect_vars: Set<u64>
+    /// The number of type parameters of each declared effect.
+    effect_arity: Map<str, u64>
+    /// While a declaration's signature is resolved: omitted determined arguments of its
+    /// requirements are abstract (spec §5.6.6).
+    omit_rigid: bool = false
+    omitted_rigid: Vec<Ty> = []
+    /// Every variable made for an omitted determined argument, for diagnostics.
+    omitted_vars: Set<u64>
+    /// The type arguments each declaration writes for generic effects.
+    decl_effect_args: Map<str, Vec<Inst>>
+    /// Those of the declaration or closure being checked.
+    effect_args_here: Vec<Inst> = []
+    canonicals: Vec<Canonical> = []
+    canonical_effects: Set<str>
+    /// The requirement sites of the group and the uses of function values that carry
+    /// generic requirements, decided at its end in the order they were checked.
+    sites: Vec<Pending> = []
+    /// For each closure of the group: the generic requirements it leaves to its callers.
+    closures: Vec<Vec<Export>> = []
+    /// The expression being checked is consumed where its function value's generic
+    /// requirements are followed.
+    consuming: bool = false
+    /// The generic requirements of the function value just checked.
+    value_needs: Option<ValueNeeds> = .None
+    /// For each parameter of the signature or closure just resolved whose type is a
+    /// callable with generic requirements: their instances.
+    param_needs_here: Vec<Option<Vec<Inst>>> = []
+    decl_param_needs: Map<str, Vec<ParamInsts>>
+    callee_param_needs: Vec<ParamInsts> = []
+    site_env: SiteEnv
+    labels: Vec<LabelUse> = []
+    canonical_wraps: Vec<CanonicalWrap> = []
+    /// Requirements an inferred declaration leaves unresolved.
+    inferred_exports: Map<str, Vec<Export>>
+    /// Per `for` loop over evidence, its anchor and the span of its source expression.
+    traversal_sources: Map<core.Span, core.Span>
+    /// While a group is checked: the tracked requirements its members write.
+    group_tracked: Map<str, Vec<Inst>>
+    /// While a group is checked: for each member whose row is inferred, the member whose
+    /// `inferred_exports` it shares.
+    group_alias: Map<str, str>
+    group_calls: Vec<GroupCall> = []
+    /// The callee of the call being checked is an operation selection.
+    op_callee: bool = false
+    /// The callee of the call being checked is a name.
+    want_callee_args: bool = false
+    /// The ambient request an operation callee makes, for the call to record.
+    pending_ambient: Option<Inst> = .None
+    /// The tracked requirements of a named callee, instantiated with it.
+    callee_req_args: Option<Vec<Inst>> = .None
+    traversal_misses: Vec<TraversalMiss> = []
+    /// The source text a request anchor stands for.
+    site_extents: Map<core.Span, core.Span>
+    consequential: Vec<TraversalMiss> = []
+    /// The prelude declarations the lift linked: checked like the program's, but their
+    /// types are not the program's to report.
+    library: Set<str>
+    /// For each function, its parameters without an annotation that its body never names.
+    unused_params: Map<str, Vec<bool>>
+}
+
+struct NamedTys {
+    name: str
+    types: Vec<NamedTy>
+}
+
+fn Checker.new() -> Checker {
+    Checker {
+        store: Store.new(), seen: Set.new(), decls: Map.new(), effects: Map.new(), globals: Map.new(), scope: Scope.root()
+        setup_fails: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
+        kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
+        canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
+        traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new()
+        unused_params: Map.new()
+        members: MemberExpansion.new(), provision_plans: Map.new()
+    }
+}
+
+/// The type named `name`, searching from the end.
+fn named_ty(items: Vec<NamedTy>, name: str) -> Option<Ty> {
+    let i = items.len()
+    while i > 0 {
+        i -= 1
+        if items[i].name == name { return .Some(items[i].ty.clone()) }
+    }
+    .None
+}
+
+// --- diagnostics ------------------------------------------------------------------
+
+fn Checker.report(mut c: Checker, code: str, severity: core.Severity, move message: str, span: core.Span) {
+    if !c.seen.insert("$code ${severity.as_str()} ${span.start} ${span.end} $message") { return }
+    c.diags.push(core.Diagnostic { phase: .Check, severity, code: code.clone(), message: move message, span: .Some(span) })
+}
+
+fn Checker.error(mut c: Checker, code: str, move message: str, span: core.Span) { c.report(code, .Error, move message, span) }
+
+fn Checker.incomplete(mut c: Checker, move message: str, span: core.Span) { c.report(UNCHECKED, .Incomplete, move message, span) }
+
+/// Turn a failed constraint into a diagnostic at `span`.
+fn Checker.check(mut c: Checker, code: str, span: core.Span, context: str, r: Result<(), Mismatch>) -> bool {
+    if r is .Err(m) {
+        let shown = if m.row && code == TYPE_MISMATCH && m.message.contains("declared error set") { UNDECLARED_ERROR } else if m.row && m.message.contains("values of this error set are compared") { NOT_COMPARABLE } else { code.clone() }
+        c.error(shown, if context.is_empty() { m.message.clone() } else { "$context: ${m.message}" }, span)
+        return false
+    }
+    true
+}
+
+/// `check` for a join, whose success carries a type.
+fn Checker.joined(mut c: Checker, code: str, span: core.Span, context: str, a: Ty, b: Ty) -> Option<Ty> {
+    let r = try c.store.join(a, b)
+    match r {
+        .Ok(t) => .Some(t.clone())
+        .Err(m) => {
+            let _ = c.check(code, span, context, .Err(m.clone()))
+            .None
+        }
+    }
+}
+
+fn Checker.flow(mut c: Checker, code: str, span: core.Span, context: str, actual: Ty, expected: Ty) -> bool {
+    let r = try c.store.flow(actual, expected)
+    c.check(code, span, context, r)
+}
+
+fn Checker.unify(mut c: Checker, code: str, span: core.Span, context: str, a: Ty, b: Ty) -> bool {
+    let r = try c.store.unify(a, b)
+    c.check(code, span, context, r)
+}
+
+fn Checker.fmt(c: Checker, t: Ty) -> str { c.store.format(t) }
+
+fn Checker.is_effect(c: Checker, name: str) -> bool {
+    if c.decls.lookup(name) is .Some(g) { g.kind == GlobalKind.Effect } else { false }
+}
+
+// --- declarations -----------------------------------------------------------------
+
+fn Checker.add_global(mut c: Checker, name: ast.Ident, span: core.Span, kind: GlobalKind, index: u64) {
+    if c.decls.contains(name.name) {
+        c.error(DUPLICATE_DECLARATION, "Duplicate declaration ${name.name}", span)
+        return
+    }
+    c.decls.insert(name.name.clone(), Global { kind, index })
+    c.order.push(name.name.clone())
+}
+
+/// The names of the globals of one kind, in declaration order.
+fn Checker.of_kind(c: Checker, kind: GlobalKind) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in c.order { if c.decls.lookup(n) is .Some(g) && g.kind == kind { out.push(n.clone()) } }
+    out
+}
+
+fn Checker.index_of(c: Checker, name: str) -> u64 { if c.decls.lookup(name) is .Some(g) { g.index } else { 0 } }
+
+/// The effect declaration behind an effect global (a machine may declare one inline).
+fn effect_decl(p: ast.Program, index: u64) -> Option<ast.EffectDecl> {
+    if index == PRELUDE_DECL { return .Some(syntax.wait()) }
+    match p.decls[index] {
+        .Effect(e) => .Some(e.clone())
+        .Machine(m) => m.inline_effect.clone()
+        _ => .None
+    }
+}
+
+fn error_decl(p: ast.Program, index: u64) -> Option<ast.ErrorDecl> {
+    match p.decls[index] {
+        .Error(e) => .Some(e.clone())
+        _ => .None
+    }
+}
+
+fn Checker.declare(mut c: Checker, p: ast.Program) {
+    for i in 0..p.decls.len() {
+        match p.decls[i] {
+            .Effect(d) => c.add_global(d.name, d.span, .Effect, i)
+            .Error(d) => c.add_global(d.name, d.span, .Error, i)
+            .ErrorSet(d) => c.add_global(d.name, d.span, .ErrorSet, i)
+            .Fn(d) => c.add_global(d.name, d.span, .Fn, i)
+            .Impl(d) => {
+                for s in d.init { if s.kind is .Let { mutable, .. } && mutable && !list_has(c.stateful, d.name.name) { c.stateful.push(d.name.name.clone()) } }
+                c.add_global(d.name, d.span, .Impl, i)
+            }
+            // Types live in their own namespace.
+            .Type(_) => {}
+            .Machine(d) => {
+                if d.inline_effect is .Some(e) { c.add_global(e.name, e.span, .Effect, i) }
+                c.add_global(d.name, d.span, .Machine, i)
+            }
+        }
+    }
+    // The provisional prelude `Wait` effect (§9.5), unless the program names its own.
+    if !c.decls.contains(WAIT_EFFECT) {
+        c.decls.insert("Wait", Global { kind: .Effect, index: PRELUDE_DECL })
+        c.order.push("Wait")
+    }
+    for n in c.of_kind(.Effect) { if effect_decl(p, c.index_of(n)) is .Some(d) { c.effect_arity.insert(n.clone(), d.type_params.len()) } }
+    let errors = c.of_kind(.Error)
+    for n in errors { c.store.errors.insert(n.clone(), []) }
+    // Aliases and union fields may name Result errors, including named sets.
+    c.declare_error_sets(p)
+    c.declare_types(p)
+    for n in errors {
+        let .Some(d) = error_decl(p, c.index_of(n)) else { continue }
+        let fields: Vec<Ty> = []
+        for f in d.fields {
+            if f.ty is .Some(t) { fields.push(c.resolve_at(d.span, t)) } else {
+                c.error(UNKNOWN_TYPE, "Field ${f.name.name} of error $n needs a type", f.span)
+                fields.push(.Unknown)
+            }
+        }
+        c.store.errors.insert(n.clone(), fields)
+    }
+    for n in c.of_kind(.Effect) {
+        let .Some(d) = effect_decl(p, c.index_of(n)) else { continue }
+        // A generic effect's operations are resolved with its parameters as variables of
+        // level 1, then generalized together.
+        let is_generic = !d.type_params.is_empty()
+        let scope: Vec<NamedTy> = []
+        if is_generic {
+            c.store.level = 1
+            for q in d.type_params {
+                if named_ty(scope, q.name).is_some() {
+                    c.error(DUPLICATE_DECLARATION, "${d.name.name} declares type parameter ${q.name} twice", q.span)
+                    continue
+                }
+                scope.push(NamedTy { name: q.name.clone(), ty: c.store.fresh() })
+            }
+            c.decl_params = scope.clone()
+        }
+        let ops: Vec<OpSig> = []
+        for k in d.cases {
+            let twice = false
+            for o in ops { if o.name == k.name.name { twice = true } }
+            if twice {
+                c.error(DUPLICATE_DECLARATION, "${d.name.name} declares ${k.name.name} twice", k.span)
+                continue
+            }
+            let params: Vec<Ty> = []
+            for q in k.params { params.push(c.resolve_at(k.span, q.ty)) }
+            let answer: Ty = .Unit
+            if k.answer is .Some(t) { answer = c.resolve_at(k.span, t) }
+            ops.push(OpSig { name: k.name.name.clone(), params, answer })
+        }
+        let generic: Option<Scheme> = .None
+        if is_generic {
+            c.decl_params = []
+            c.store.level = 0
+            let params: Vec<Ty> = []
+            for q in scope { params.push(q.ty.clone()) }
+            let all: Vec<Ty> = [.Tuple(params)]
+            for o in ops {
+                all.push(.Tuple(o.params.clone()))
+                all.push(o.answer.clone())
+            }
+            generic = .Some(Scheme { level: 0, ty: .Tuple(all) })
+        }
+        let param_names: Vec<str> = []
+        for q in d.type_params { param_names.push(q.name.clone()) }
+        let arity = d.type_params.len()
+        c.effects.insert(n.clone(), EffectSig { name: n.clone(), ops, arity, keys: std.num.min(d.keys, arity), param_names, generic })
+    }
+    c.base.push(CtorSig { name: "Ok", info: CtorInfo { family: RESULT_FAMILY, arity: 1 }, kind: .Ok })
+    c.base.push(CtorSig { name: "Err", info: CtorInfo { family: RESULT_FAMILY, arity: 1 }, kind: .Err })
+    c.base.push(CtorSig { name: "Some", info: CtorInfo { family: OPTION_FAMILY, arity: 1 }, kind: .Some })
+    c.base.push(CtorSig { name: "None", info: CtorInfo { family: OPTION_FAMILY, arity: 0 }, kind: .None })
+    for n in errors {
+        let kept = without_ctor(c.base, n)
+        c.base = move kept
+        let arity = c.store.error_fields(n).len()
+        c.base.push(CtorSig { name: n.clone(), info: CtorInfo { family: ERROR_FAMILY, arity }, kind: .Error(n.clone()) })
+    }
+    c.declare_ctors(p)
+    // Request patterns: one constructor per operation, so a match on `Effect<F, A>` is
+    // exhaustive when it names every operation of F.
+    for n in names_of(c.effects.keys()) {
+        if c.effects.lookup(n) is .Some(e) {
+            for o in e.ops {
+                c.base.push(CtorSig { name: "$n.${o.name}", info: CtorInfo { family: request_family(n), arity: o.params.len() }, kind: .Request { effect: n.clone(), op: o.name.clone() } })
+            }
+        }
+    }
+    c.ctors = c.base.clone()
+}
+
+/// `requires` names effects.
+fn Checker.check_requires(mut c: Checker, p: ast.Program) {
+    for d in p.decls {
+        match d {
+            .Fn(f) => c.check_required(f.reqs, f.type_params)
+            .Machine(m) => c.check_required(m.reqs, [])
+            _ => {}
+        }
+    }
+}
+
+fn Checker.check_required(mut c: Checker, reqs: Option<ast.Requires>, params: Vec<ast.Ident>) {
+    if reqs is .Some(r) { if r.effects is .Some(names) {
+        for n in names {
+            let known = c.is_effect(n.name)
+            for q in params { if q.name == n.name { known = true } }
+            if !known { c.error(REQUIREMENTS, "requires names ${n.name}, which is not an effect", n.span) }
+        }
+    } }
+}
+
+// --- error sets -------------------------------------------------------------------
+
+/// Expand each named error set (§8.5) into its member errors.
+fn Checker.declare_error_sets(mut c: Checker, p: ast.Program) {
+    for n in c.of_kind(.ErrorSet) {
+        let out: Vec<str> = []
+        let visiting: Vec<str> = [n.clone()]
+        c.expand_error_set(p, c.index_of(n), mut visiting, mut out)
+        c.error_sets.insert(n.clone(), out)
+    }
+}
+
+fn Checker.expand_error_set(mut c: Checker, p: ast.Program, index: u64, mut visiting: Vec<str>, mut out: Vec<str>) {
+    if p.decls[index] is .ErrorSet(set) {
+        for m in set.members {
+            let name = m.name.name.clone()
+            let kind: Option<GlobalKind> = .None
+            if c.decls.lookup(name) is .Some(g) { kind = .Some(g.kind) }
+            let is_error = kind == Option.Some(GlobalKind.Error)
+            let is_set = kind == Option.Some(GlobalKind.ErrorSet)
+            if is_error && !m.spread {
+                if !list_has(out, name) { out.push(name) }
+            } else if is_set && m.spread {
+                if list_has(visiting, name) {
+                    c.error(ERROR_TYPE_POSITION, "The error set $name expands itself", m.name.span)
+                    continue
+                }
+                visiting.push(name.clone())
+                c.expand_error_set(p, c.index_of(name), mut visiting, mut out)
+                let _ = try visiting.pop()
+            } else if is_set {
+                c.error(ERROR_TYPE_POSITION, "$name is an error set; expand it with ..$name", m.name.span)
+            } else if is_error {
+                c.error(ERROR_TYPE_POSITION, "$name is an error, not a set; write it without ..", m.name.span)
+            } else {
+                c.error(ERROR_TYPE_POSITION, "The error set ${set.name.name} names $name, which is not a declared error", m.name.span)
+            }
+        }
+    }
+}

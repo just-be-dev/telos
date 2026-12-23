@@ -1,0 +1,22 @@
+effect Cell<T> = | Get -> T
+effect Plain = | Go -> Int
+fn run(f: fn() -> Int requires Cell<Int>) -> Int requires Cell<Int> { f() }
+fn both(f: fn() -> Int requires { Cell<Int>, Cell<String> }) -> Int requires { Cell<Int>, Cell<String> } { f() }
+fn get() -> Int requires Cell<Int> { Cell.Get }
+fn a(g) { run(g) }
+fn b(g: fn() -> Int) { run(g) }
+fn c() { run(get) }
+fn d() { run(fn { 1 }) }
+fn e() { run(1) }
+fn f() { both(get) }
+fn h(g: fn() -> Int requires Cell<Int>) { both(g) }
+fn i(g: fn() -> Int requires { Cell<String>, Cell<Int> }) { both(g) }
+fn j() { run(return 1) }
+fn thunk(f) { fn { f() } }
+fn keep(f) { f()
+    f }
+fn k() { thunk(get) }
+fn l() { keep(get) }
+fn m() { keep(fn { Plain.Go }) }
+fn n(f, x) { f(x) }
+fn o() { n(fn(g) { g() }, get) + n(run, get) }

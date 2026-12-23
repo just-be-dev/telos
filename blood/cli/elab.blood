@@ -1,0 +1,44 @@
+/// The completions and full-row evidence the Blood checker decides, printed as
+/// tools/reference/elab-ref prints Rust's.
+namespace telos.elab
+
+fn wrap(w: check.Wrap) -> str {
+    match w { .Discard => "Discard", .Ok => "Ok", .Some => "Some", .OkSome => "OkSome" }
+}
+
+fn at(s: core.Span) -> str { "${s.start}..${s.end}" }
+
+fn shown(e: check.Elaboration) -> str {
+    let out = ""
+    for i in e.insertions {
+        let target = match i.target { .Value => "Value", .Reply => "Reply", .Absence => "Absence" }
+        out.push("insert ${at(i.span)} ${wrap(i.wrap)} $target\n")
+    }
+    for f in e.row_functions { out.push("row $f\n") }
+    for r in e.evidence {
+        let shape = match r.shape {
+            .Known(w) => if w is .Some(x) { wrap(x) } else { "None" }
+            .Inherited => "Inherited"
+        }
+        out.push("evidence ${at(r.span)} $shape\n")
+    }
+    for s in e.row_tails { out.push("tail ${at(s)}\n") }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    for name in std.os.args() {
+        std.sys.Stdio.write_out("== $name\n")?
+        let read: Option<str> = try std.sys.Fs.read_text(name)
+        let .Some(text) = read else { continue }
+        let made = try core.Source.new(name.clone(), text)
+        let .Ok(source) = made else { continue }
+        let parsed = try syntax.parse(source)
+        let .Ok(tree) = parsed else { continue }
+        let program = tree.clone()
+        let _ = syntax.link(mut program)
+        let report = check.check(program)
+        std.sys.Stdio.write_out(shown(report.elaboration))?
+    }
+    0
+}

@@ -1,0 +1,196 @@
+/// The result of checking (port of telos-check/src/report.rs).
+namespace check
+
+@derive(Copy, Eq)
+pub enum Status { Verified, Incomplete, Rejected }
+
+pub fn Status.of(diagnostics: Vec<core.Diagnostic>) -> Status {
+    let incomplete = false
+    for d in diagnostics {
+        if d.severity == core.Severity.Error { return .Rejected }
+        if d.severity == core.Severity.Incomplete { incomplete = true }
+    }
+    if incomplete { .Incomplete } else { .Verified }
+}
+
+pub fn Status.as_str(s: Status) -> str {
+    match s { .Verified => "verified", .Incomplete => "incomplete", .Rejected => "rejected" }
+}
+
+/// The constructors added around a completing value (§8.3.2).
+@derive(Copy, Eq)
+pub enum Wrap { Discard, Ok, Some, OkSome }
+
+/// Which part of the value at an insertion's span is wrapped.
+@derive(Copy, Eq)
+pub enum Target { Value, Reply, Absence }
+
+@derive(Copy, Eq)
+pub struct Insertion {
+    pub span: core.Span
+    pub wrap: Wrap
+    pub target: Target
+}
+
+/// The completion projection a call passes for the full row of its callee (§5.8.1).
+@derive(Copy, Eq)
+pub enum RowShape {
+    Known(Option<Wrap>)
+    /// The row of the calling function itself, forwarded.
+    Inherited
+}
+
+/// The evidence a call of a full-row function passes, by the call's anchor.
+@derive(Copy, Eq)
+pub struct RowEvidence {
+    pub span: core.Span
+    pub shape: RowShape
+}
+
+/// Where a rebound evidence comes from.
+@derive(Eq)
+pub enum EvidenceSource {
+    /// The installation of `effect` by the `given` with this anchor.
+    With { at: core.Span, effect: str }
+    /// The implementation of `effect` supplied when the body starting here was entered.
+    Incoming { at: core.Span, effect: str }
+}
+
+/// One entry of an adapter: an incoming slot and the slot the function value expects.
+@derive(Eq)
+pub struct SlotPair {
+    pub incoming: str
+    pub expected: str
+}
+
+/// One installation the checker adds around a routed requirement (§5.6.1).
+@derive(Eq)
+pub enum EvidenceLayer {
+    /// A fresh installation of the canonical implementation with this declaration name.
+    Canonical(str)
+    /// Adapt a function value to a callable parameter's evidence layout.
+    Adapter { arity: u64, mapping: Vec<SlotPair> }
+    /// Capture a canonical installation once for all slots that share its key.
+    Bind { name: str, alias: str }
+    /// Tie a prerequisite to an enclosing canonical request once installed.
+    Recursive { alias: str, slot: str }
+    /// Supply a captured canonical installation to one implicit parameter.
+    Forward { alias: str, slot: str }
+    /// Rebind `effect` to evidence that a nearer installation would hide.
+    Rebind { source: EvidenceSource, effect: str }
+}
+
+/// A call or request whose evidence the checker routes: it runs inside `layers`, the
+/// first innermost.
+@derive(Eq)
+pub struct CanonicalWrap {
+    pub span: core.Span
+    pub layers: Vec<EvidenceLayer>
+}
+
+/// A concrete field selection for a canonical implementation or a direct call.
+@derive(Eq)
+pub struct LabelUse {
+    pub owner: str
+    pub field: str
+    pub call: Option<core.Span>
+}
+
+
+/// What checking decided about the program beyond accepting it.
+pub struct Elaboration {
+    /// Completions, sorted by span.
+    pub insertions: Vec<Insertion>
+    /// Functions declared `-> B ..R`.
+    pub row_functions: Vec<str>
+    pub evidence: Vec<RowEvidence>
+    pub row_tails: Vec<core.Span>
+    pub canonical: Vec<CanonicalWrap>
+    pub labels: Vec<LabelUse>
+}
+
+pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [] } }
+
+/// Put every decision in the order Rust reports it: by span or name, stably, with equal
+/// neighbours merged where Rust merges them.
+pub fn Elaboration.sort(mut e: Elaboration) {
+    e.insertions.sort_by { a, b => a.span.cmp(b.span) }
+    e.insertions = without_repeats(e.insertions)
+    e.row_functions.sort()
+    e.evidence.sort_by { a, b => a.span.cmp(b.span) }
+    e.evidence = without_repeats(e.evidence)
+    e.row_tails.sort()
+    e.row_tails = without_repeats(e.row_tails)
+    e.canonical.sort_by { a, b => a.span.cmp(b.span) }
+}
+
+fn without_repeats<T: std.Eq + std.Clone>(items: Vec<T>) -> Vec<T> {
+    let out: Vec<T> = []
+    for i in 0..items.len() { if i == 0 || !items[i].eq(items[i - 1]) { out.push(items[i].clone()) } }
+    out
+}
+
+/// `declaration: type`, sorted by name.
+@derive(Eq)
+pub struct DeclType {
+    pub name: str
+    pub ty: str
+}
+
+/// What a top-level declaration is.
+@derive(Copy, Eq)
+pub enum DeclKind { Function, Implementation, Machine }
+
+/// A family whose members must be known at a direct call (§5.6.3).
+@derive(Eq)
+pub struct MemberRow {
+    /// Index of the parameter carrying the family.
+    pub parameter: u64
+    /// True for packed requests, false for tagged unions.
+    pub packed: bool
+    /// Per-member instances with rigid Payload and Answer placeholders.
+    pub instances: Vec<str>
+}
+
+/// The checked interface of a top-level declaration: what a loader needs to call or install it
+/// without re-checking its body (§5 "Inference and interfaces", item 4).
+@derive(Eq)
+pub struct Signature {
+    pub kind: DeclKind
+    /// The type, as in `CheckReport.types`.
+    pub ty: str
+    pub params: Vec<str>
+    /// The result type of a function; none for handlers.
+    pub result: Option<str>
+    /// The effect an implementation or machine handles.
+    pub effect: Option<str>
+    /// The requirement row, sorted.
+    pub requires_: Vec<str>
+    pub member_row: Option<MemberRow>
+    /// All independent member folds in first-use order.
+    pub member_rows: Vec<MemberRow>
+    /// The written `requires` bound, if any.
+    pub declared: Option<Vec<str>>
+    /// The parameters whose callbacks' requirements become requirements of a call.
+    pub callback_params: Vec<u64>
+    /// The parameters as data; variables are named consistently across `fields`,
+    /// `result_type` and `instances`.
+    pub fields: Vec<Field>
+    pub result_type: Option<TypeTerm>
+    pub written_result: Option<str>
+    /// The type variables of the signature, in order of appearance.
+    pub type_vars: Vec<str>
+    /// The instances of generic effects in the requirement row, in row order.
+    pub instances: Vec<Instance>
+}
+
+pub struct CheckReport {
+    pub status: Status
+    pub diagnostics: Vec<core.Diagnostic>
+    pub types: Vec<DeclType>
+    /// The interface of each declaration in `types`, in the same (sorted) order.
+    pub signatures: Map<str, Signature>
+    pub elaboration: Elaboration
+    /// The effects, unions, aliases and errors as data, for host contracts.
+    pub interfaces: Interfaces
+}

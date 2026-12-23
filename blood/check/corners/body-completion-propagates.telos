@@ -1,0 +1,8 @@
+error Bad
+fn may(n: Int) -> Result<Int, Bad> { Bad }
+effect Count = | Next -> Int
+impl done() for Count {
+    Next => 1
+    return(x) => may(may(x)!)!
+}
+fn main() { Count.Next given done() }

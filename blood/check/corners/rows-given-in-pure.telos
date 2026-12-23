@@ -1,0 +1,4 @@
+effect Log = | Info(m: String) -> Unit
+effect Net = | Get(m: String) -> Unit
+impl log() for Log { Info(m) => Net.Get(m) }
+fn main() -> Unit requires {} { Log.Info("a") given log() }

@@ -1,0 +1,4 @@
+effect It<S -> A> = | first(source: S) -> A
+effect Out<S -> A, B> = | out(source: S) -> (A, B)
+impl<T, A> Out<List<T>, A, T> requires { It<T, Int>, It<T, A> } { out(source) => (1, source[0]) }
+impl<T, A> Out<Option<T>, T, A> requires { It<T, A>, It<T, List<A>> } { out(source) => out(source) }

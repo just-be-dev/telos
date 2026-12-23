@@ -1,0 +1,12 @@
+effect Counter =
+    | Next -> Int
+impl counting_from(start: Int) for Counter {
+    mut current = start
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+fn sum(n: Int, acc: Int) { n == 0 ? { acc } ?? { sum(n - 1, acc + Counter.Next) } }
+fn main() { sum(1000000, 0) given counting_from(1) }

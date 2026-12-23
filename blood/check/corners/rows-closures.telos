@@ -1,0 +1,15 @@
+type Event = | Foo(Int) | Bar(String)
+effect Copy<T> = | copy(value: T) -> T
+impl Copy<Never> { copy(value) => value }
+impl<k, T, R> Copy<{ [k](T), ..R } as U> requires { rest: Copy<R> } {
+    copy(value) => {
+        let f = fn(v: T) -> U {
+            let w: U = U.[k](v)
+            w
+        }
+        match value {
+            [k](p) => f(p)
+            ..other => rest.copy(other)
+        }
+    }
+}

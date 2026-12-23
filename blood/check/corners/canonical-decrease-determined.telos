@@ -1,0 +1,6 @@
+effect It<S -> A> = | a(value: S) -> A
+effect Back<S -> A> = | b(value: S) -> A
+type Rev<S> = | Rev(S)
+impl<S, A> It<Rev<S>, A> requires Back<S, A> { a(value) => 1 }
+impl<S, A> Back<Rev<S>, A> requires It<S, List<List<A>>> { b(value) => 1 }
+impl<A> It<List<A>, A> requires It<List<A>, A> { a(value) => value[0] }

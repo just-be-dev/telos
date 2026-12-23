@@ -1,0 +1,12 @@
+fn f(p: { a: Int }) { p }
+fn g(p: { a: Int, b: Int, c: Int }) { f(p) }
+fn h() { f({ a: 1, z: 2, b: 3 }) }
+fn i() { f({ b: 1 }) }
+fn j() { f({}) }
+fn k(p: { a: Int, b: Int }) -> { a: Int } { p }
+fn l(p: { a: { x: Int, y: Int } }) -> { a: { x: Int } } { p }
+fn m<R>(p: { a: Int, ..R }) -> { a: Int } { p }
+fn n<R>(p: { a: Int }, r: R) -> { a: Int, ..R } { p }
+fn o<R>(p: { a: Int, ..R }, q: { a: Int, b: Int, ..R }) { p == q }
+fn p<R>(p: { a: Int, b: Int, ..R }, q: { a: Int, ..R }) { p == q }
+fn q(p: List<{ a: Int, b: Int }>) -> List<{ a: Int }> { p }

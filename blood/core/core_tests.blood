@@ -1,0 +1,80 @@
+/// The unit tests of telos-core's source.rs and diagnostic.rs.
+namespace core
+
+fn src(text: str) -> Source fails { SourceTooLarge } { Source.new("t.telos", text.clone())? }
+
+fn check_pos(s: Source, offset: u32, line: u32, c8: u32, c16: u32, o16: u32) {
+    let p = s.position(offset)
+    assert p.line == line
+    assert p.utf8_column == c8
+    assert p.utf16_column == c16
+    assert p.utf16_offset == o16
+}
+
+test "ascii lines and columns" {
+    let s = src("ab\ncd")?
+    check_pos(s, 0, 1, 1, 1, 0)
+    check_pos(s, 2, 1, 3, 3, 2)
+    check_pos(s, 3, 2, 1, 1, 3)
+    check_pos(s, 5, 2, 3, 3, 5)
+    assert s.line_count() == 2
+}
+
+test "empty source and trailing newline" {
+    check_pos(src("")?, 0, 1, 1, 1, 0)
+    let s = src("a\n")?
+    assert s.line_count() == 2
+    check_pos(s, 2, 2, 1, 1, 2)
+}
+
+test "multibyte columns differ by unit" {
+    let s = src("é😀中x\n😀y")?
+    assert s.text.find("x")? == 9
+    check_pos(s, 9, 1, 10, 5, 4)
+    check_pos(s, s.text.find("y")?.to_u32(), 2, 5, 3, 8)
+}
+
+test "carriage return and tab are single columns" {
+    let s = src("a\r\n\tb")?
+    check_pos(s, 1, 1, 2, 2, 1)
+    check_pos(s, 4, 2, 2, 2, 4)
+}
+
+test "position is total" {
+    let s = src("é")?
+    assert s.position(1).offset == 0
+    assert s.position(99).offset == 2
+}
+
+test "utf16 offsets round trip" {
+    let s = src("a😀\nb é")?
+    for i in 0..s.text.len() + 1 {
+        if s.text.is_char_boundary(i) {
+            let p = s.position(i.to_u32())
+            assert s.offset_from_utf16(p.utf16_offset) == Option.Some(p.offset)
+        }
+    }
+    assert s.offset_from_utf16(2).is_none()
+    assert s.offset_from_utf16(s.utf16_len + 1).is_none()
+    assert s.utf16_len == 7
+}
+
+test "spans" {
+    let s = src("let x = 1")?
+    let x = Span.new(4, 5)
+    assert (s.slice(x) ?? "") == "x"
+    assert x.cover(Span.new(8, 9)) == Span.new(4, 9)
+    assert Span.empty(3).is_empty()
+    assert s.slice(Span.new(4, 99)).is_none()
+}
+
+test "renders like the typescript reference" {
+    let source = Source.new("main.telos", "let s = \"😀\"\nlet t = nope")?
+    let at = source.text.find("nope")?.to_u32()
+    let d = Diagnostic.error(.Check, "unknown-name", "Unknown name nope", .Some(Span.new(at, at + 4)))
+    assert d.render(source) == "main.telos:2:9: error[unknown-name]: Unknown name nope"
+    let first = Diagnostic.error(.Check, "unknown-name", "x", .Some(Span.empty(13)))
+    assert first.render(source) == "main.telos:1:12: error[unknown-name]: x"
+    let bare = Diagnostic { phase: .Host, severity: .Warning, code: "unknown-name", message: "m", span: .None }
+    assert bare.render(source) == "main.telos: warning[unknown-name]: m"
+}

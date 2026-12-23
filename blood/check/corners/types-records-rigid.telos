@@ -1,0 +1,25 @@
+fn a<R>(x: { a: Int, ..R }, y) { x == { ..y }
+    y.a }
+fn b<R>(x: { a: Int, ..R }, y) { { ..y } == x
+    y.b == 1
+    y }
+fn c<R>(x: { a: Int, ..R }, y) { y.b == 1
+    [y, x] }
+fn d<R>(x: { a: Int, ..R }, y) { y.a == 1
+    [y, x] }
+fn e<R>(x: { a: Int, ..R }, y) { y.a == 1
+    [x, y] }
+fn f<R, S>(x: { a: Int, ..R }, y: { a: Int, ..S }) { [x, y] }
+fn g(x, y) { x.a + y.b
+    [x, y] }
+fn h(x) { x.a
+    let z = [x, { a: 1, b: 2 }]
+    x.c }
+fn i<R>(x: R, y: { a: Int, ..R }) { { ..x, a: 1 } }
+fn j(x, y) { [x, { a: 1, ..y }]
+    [y, { b: 1 }]
+    x.b }
+fn k(x) { x.a
+    [x, { a: x, b: 1 }] }
+fn l(x: { a: Int, b: String }) { let { a, ..r } = x
+    r == { b: 1 } }

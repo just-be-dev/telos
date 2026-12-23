@@ -1,0 +1,17 @@
+fn main() {
+    mut f = fn { 1 }
+    mut g = fn { 2 }
+    f = fn { g() }
+    g = fn { f() }
+    fn { g() }
+}
+fn own() {
+    mut f = fn(n: Int) { n }
+    f = fn(n: Int) { n > 1 ? { f(n - 1) } ?? { 1 } }
+    f(3)
+}
+fn away() {
+    mut f = fn(n: Int) { n }
+    f = fn(n: Int) { n > 1 ? { f(n - 1) } ?? { 1 } }
+    f
+}

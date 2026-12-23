@@ -1,0 +1,446 @@
+/// `match` and patterns (port of patterns.rs): resolving patterns at load, and the matcher
+/// that `match`, operation clauses and machine transitions share.
+namespace rt
+
+/// Resolve `p`'s constructors and emit its record.
+pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails { core.Diagnostic } {
+    match p.kind {
+        .Wild => m.wild
+        .Bind(name) => {
+            let s = sym(mut m, name.name)
+            pattern_record(mut m, P_BIND, [s])
+        }
+        .Lit(lit) => {
+            let v: u64 = match lit {
+                .Int(n) => int_parse(mut m, n.negative, n.digits)
+                .Str(s) => text_value(mut m, s)
+                .Bool(b) => boolean(b)
+            }
+            let c = constant(mut m, v)
+            pattern_record(mut m, P_LIT, [c])
+        }
+        .Range { start, end } => {
+            let a = int_parse(mut m, start.negative, start.digits)
+            let b = int_parse(mut m, end.negative, end.digits)
+            let ca = constant(mut m, a)
+            let cb = constant(mut m, b)
+            pattern_record(mut m, P_RANGE, [ca, cb])
+        }
+        .Tuple(items) => {
+            if items.is_empty() { return pattern_record(mut m, P_UNIT, []) }
+            let ids = lower_patterns(mut m, lw, items)?
+            pattern_list(mut m, P_TUPLE, [], ids)
+        }
+        .Alias { pattern, name, .. } => {
+            let inner = lower_pattern(mut m, lw, pattern.view())?
+            let s = sym(mut m, name.name)
+            pattern_record(mut m, P_ALIAS, [inner, s])
+        }
+        .Or(alts) => {
+            let ids = lower_patterns(mut m, lw, alts)?
+            pattern_list(mut m, P_OR, [], ids)
+        }
+        .Ctor { name, args } => {
+            let s = sym(mut m, name.name)
+            let .Some(info) = find_ctor(lw, s) else { fail load_error("pattern", "Unknown constructor ${name.name} in a pattern", p.span) }
+            if info.arity != args.len() {
+                fail load_error("pattern", "${name.name} has ${info.arity} field(s) but the pattern gives ${args.len()}", p.span)
+            }
+            let ids = lower_patterns(mut m, lw, args)?
+            // A short name two unions declare is resolved by the matched type.
+            if is_ambiguous(lw, s) { return pattern_list(mut m, P_TAG, [s], ids) }
+            let c = ctor(mut m, info.family, s, info.arity.to_u64())
+            pattern_list(mut m, P_CTOR, [c], ids)
+        }
+        .Record { fields, rest } => {
+            let ids: Vec<u64> = []
+            for f in fields {
+                let s = sym(mut m, f.name.name)
+                ids.push(s)
+                if f.pattern is .Some(q) { ids.push(lower_pattern(mut m, lw, q)?) } else { ids.push(pattern_record(mut m, P_BIND, [s])) }
+            }
+            let r: u64 = NO_SYM
+            if rest is .Some(x) && x.name != "_" { r = sym(mut m, x.name) }
+            let id = pattern_record(mut m, P_RECORD, [fields.len(), r])
+            operands(mut m, ids)
+            id
+        }
+        .Request { effect, op, args } => {
+            let e = sym(mut m, effect.name)
+            if find_effect(lw, e).is_none() { fail load_error("pattern", "Unknown effect ${effect.name} in a request pattern", p.span) }
+            let tag: str = "${effect.name}.${op.name}"
+            let t = sym(mut m, tag)
+            let .Some(info) = find_ctor(lw, t) else { fail load_error("pattern", "${effect.name} has no operation ${op.name}", p.span) }
+            if info.arity != args.len() {
+                fail load_error("pattern", "$tag takes ${info.arity} argument(s) but the pattern gives ${args.len()}", p.span)
+            }
+            let ids = lower_patterns(mut m, lw, args)?
+            let family = sym(mut m, row_family(effect.name))
+            let o = sym(mut m, op.name)
+            pattern_list(mut m, P_REQUEST, [family, o], ids)
+        }
+    }
+}
+
+pub fn lower_patterns(mut m: Machine, lw: Lowerer, ps: Vec<ast.Pattern>) -> Vec<u64> fails { core.Diagnostic } {
+    let out: Vec<u64> = []
+    for p in ps { out.push(lower_pattern(mut m, lw, p)?) }
+    out
+}
+
+fn pattern_record(mut m: Machine, op: u32, ws: Vec<u64>) -> u64 {
+    let id = m.code.len()
+    m.code.push(op)
+    operands(mut m, ws)
+    id
+}
+
+fn pattern_list(mut m: Machine, op: u32, head: Vec<u64>, ids: Vec<u64>) -> u64 {
+    let id = pattern_record(mut m, op, head)
+    operand(mut m, ids.len())
+    operands(mut m, ids)
+    id
+}
+
+/// `Name#rowN` without its row suffix (`ast::row_family`).
+pub fn row_family(name: str) -> str {
+    let i: u64 = std.text.rfind(name, "#row") ?? name.len()
+    if i == name.len() { return name.clone() }
+    let n: str = name[i + 4..name.len()].clone()
+    if (try std.num.parse_u64(n)).ok() is .None { return name.clone() }
+    name[0..i].clone()
+}
+
+/// Whether the pattern binds any name.
+pub fn binds_names(p: ast.Pattern) -> bool {
+    match p.kind {
+        .Wild | .Lit(_) | .Range { .. } => false
+        .Bind(_) | .Alias { .. } => true
+        .Tuple(items) => any_binds(items)
+        .Ctor { args, .. } => any_binds(args)
+        .Request { args, .. } => any_binds(args)
+        .Or(alts) => any_binds(alts)
+        .Record { fields, rest } => {
+            for f in fields { if f.pattern is .Some(q) { if binds_names(q) { return true } } else { return true } }
+            rest is .Some(_)
+        }
+    }
+}
+
+fn any_binds(ps: Vec<ast.Pattern>) -> bool {
+    for p in ps { if binds_names(p) { return true } }
+    false
+}
+
+// --- load-time checks ---------------------------------------------------------------------------
+
+/// The names one alternative of `p` binds, in order.
+fn binders(p: ast.Pattern, at: core.Span, mut out: Vec<str>) fails { core.Diagnostic } {
+    match p.kind {
+        .Wild | .Lit(_) | .Range { .. } => {}
+        .Bind(name) => out.push(name.name.clone())
+        .Alias { pattern, name, .. } => {
+            binders(pattern.view(), at, mut out)?
+            out.push(name.name.clone())
+        }
+        .Tuple(items) => all_binders(items, at, mut out)?
+        .Ctor { args, .. } => all_binders(args, at, mut out)?
+        .Request { args, .. } => all_binders(args, at, mut out)?
+        .Record { fields, rest } => {
+            for f in fields {
+                if f.pattern is .Some(q) { binders(q, at, mut out)? } else { out.push(f.name.name.clone()) }
+            }
+            if rest is .Some(r) && r.name != "_" { out.push(r.name.clone()) }
+        }
+        .Or(alts) => {
+            let first: str = ""
+            for i in 0..alts.len() {
+                let names: Vec<str> = []
+                binders(alts[i], at, mut names)?
+                reject_duplicates(names, at)?
+                let key = names_key(names)
+                if i == 0 {
+                    for n in names { out.push(n.clone()) }
+                    first = move key
+                } else if key != first {
+                    fail load_error("pattern", "The alternatives of a pattern must bind the same names: {$first} vs {$key}", p.span)
+                }
+            }
+        }
+    }
+}
+
+fn all_binders(ps: Vec<ast.Pattern>, at: core.Span, mut out: Vec<str>) fails { core.Diagnostic } {
+    for p in ps { binders(p, at, mut out)? }
+}
+
+fn names_key(names: Vec<str>) -> str {
+    let sorted = names.clone()
+    sorted.sort()
+    std.text.join(sorted, ", ")
+}
+
+fn reject_duplicates(names: Vec<str>, at: core.Span) fails { core.Diagnostic } {
+    for i in 0..names.len() {
+        for j in 0..i {
+            if names[i] == names[j] { fail load_error("pattern", "${names[i]} is bound twice in one pattern; use a different name", at) }
+        }
+    }
+}
+
+/// Check the patterns of one arm or clause taken as a whole; returns the bound names.
+pub fn check_binders(ps: Vec<ast.Pattern>, at: core.Span) -> Vec<str> fails { core.Diagnostic } {
+    let names: Vec<str> = []
+    all_binders(ps, at, mut names)?
+    reject_duplicates(names, at)?
+    names
+}
+
+/// Lower `match scrutinee { arms }`, the expression at `span`.
+pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span, tail: u64) -> u64 {
+    let pats: Vec<u64> = []
+    for a in x.arms {
+        let failed = false
+        try {
+            pats.push(lower_pattern(mut m, lw, a.pattern)?)
+            let _ = check_binders([a.pattern.clone()], a.span)?
+        } catch {
+            core.Diagnostic { phase, severity, code, message, span: at } => {
+                reject(mut lw, core.Diagnostic { phase, severity, code: code.clone(), message: message.clone(), span: at })
+                failed = true
+            }
+        }
+        if failed {
+            let _ = lower_expr(mut m, mut lw, x.scrutinee)
+            return emit_const(mut m, UNIT, span)
+        }
+    }
+    try { check_match(m, lw, x, span)? } catch {
+        core.Diagnostic { phase, severity, code, message, span: at } => reject(mut lw, core.Diagnostic { phase, severity, code: code.clone(), message: message.clone(), span: at })
+    }
+    let scrutinee = lower_expr(mut m, mut lw, x.scrutinee)
+    let ids: Vec<u64> = []
+    for i in 0..x.arms.len() {
+        ids.push(pats[i])
+        ids.push(if x.arms[i].guard is .Some(g) { lower_expr(mut m, mut lw, g) } else { 0 })
+        ids.push(if tail == T_NONE { lower_expr(mut m, mut lw, x.arms[i].body) } else { tail_expr(mut m, mut lw, x.arms[i].body, tail) })
+    }
+    let id = emit2(mut m, N_MATCH, span, scrutinee, x.arms.len())
+    operands(mut m, ids)
+    id
+}
+
+// --- matching -----------------------------------------------------------------------------------
+
+/// How deep `match_direct` follows a pattern before leaving it to the work lists.
+const DIRECT_DEPTH: u64 = 32
+const NO_MATCH: u64 = 0
+const MATCHED: u64 = 1
+const UNDECIDED: u64 = 2
+
+/// One pair of a pattern and the value it must match, and the choice points of `match_choices`.
+@derive(Copy)
+pub struct Work {
+    pub pattern: u64
+    pub value: u64
+}
+
+/// Match `value` against `pattern`, appending the bindings to `m.binds`; on failure they are
+/// left as they were.
+pub fn match_pattern(mut m: Machine, pattern: u64, value: u64) -> bool {
+    let mark = m.binds.len()
+    let r = match_direct(mut m, pattern, value, DIRECT_DEPTH)
+    if r == MATCHED { return true }
+    m.binds.truncate(mark)
+    if r == NO_MATCH { return false }
+    match_choices(mut m, pattern, value)
+}
+
+fn push_bind(mut m: Machine, s: u64, v: u64) { m.binds.push((s, v)) }
+
+/// Match `v` against `p` recursing at most `depth` levels; `UNDECIDED` for a pattern with
+/// alternatives or nested deeper than that.
+fn match_direct(mut m: Machine, p: u64, v: u64, depth: u64) -> u64 {
+    if depth == 0 { return UNDECIDED }
+    let op = m.code[p]
+    if op == P_WILD { return MATCHED }
+    let a = m.code[p + 1].to_u64()
+    if op == P_BIND {
+        push_bind(mut m, a, v)
+        return MATCHED
+    }
+    if op == P_OR { return UNDECIDED }
+    if op == P_ALIAS {
+        push_bind(mut m, m.code[p + 2].to_u64(), v)
+        return match_direct(mut m, a, v, depth - 1)
+    }
+    let shape = match_shape(mut m, p, op, v)
+    if shape.n == NO_SHAPE { return NO_MATCH }
+    for i in 0..shape.n {
+        let r = match_direct(mut m, m.code[shape.pats + i * shape.step].to_u64(), child(m, shape, i), depth - 1)
+        if r != MATCHED { return r }
+    }
+    MATCHED
+}
+
+/// The parts of a value a pattern goes on to match: `n` subpatterns, one every `step` code
+/// words from `pats`, against the words of the object at `base`; `fields` when each stands
+/// for a record field named just before it.
+@derive(Copy)
+struct Shape {
+    n: u64
+    pats: u64
+    step: u64
+    base: u64
+    fields: bool
+}
+
+const NO_SHAPE: u64 = 0xFFFF_FFFF
+const FAILED: Shape = Shape { n: NO_SHAPE, pats: 0, step: 1, base: 0, fields: false }
+const DONE: Shape = Shape { n: 0, pats: 0, step: 1, base: 0, fields: false }
+
+fn child(m: Machine, s: Shape, i: u64) -> u64 {
+    if s.fields {
+        let name = m.code[s.pats + 2 * i - 1].to_u64()
+        return record_value(m, s.base, record_find(m, s.base, name))
+    }
+    m.heap[s.base + i]
+}
+
+/// Test everything about `v` that the pattern `p` (not a name or alternatives) says itself.
+fn match_shape(mut m: Machine, p: u64, op: u32, v: u64) -> Shape {
+    let a = m.code[p + 1].to_u64()
+    if op == P_CTOR {
+        if ctor_of(m, v) != a { return FAILED }
+        let n = m.code[p + 2].to_u64()
+        if field_count(m, v) != n { return FAILED }
+        return Shape { n, pats: p + 3, step: 1, base: (v >> 3) + 1, fields: false }
+    }
+    if op == P_LIT {
+        let c = m.consts[a]
+        if c & 7 == 0 { return if c == v { DONE } else { FAILED } }
+        return if values_equal(mut m, c, v) { DONE } else { FAILED }
+    }
+    if op == P_TUPLE {
+        if !is_obj(m, v, O_TUPLE) || size_of_obj(m, v) != a { return FAILED }
+        return Shape { n: a, pats: p + 2, step: 1, base: (v >> 3) + 1, fields: false }
+    }
+    if op == P_UNIT { return if v == UNIT { DONE } else { FAILED } }
+    if op == P_RANGE {
+        if !is_int(v) { return FAILED }
+        let lo = m.consts[a]
+        let hi = m.consts[m.code[p + 2].to_u64()]
+        return if int_lt(m, v, lo) || int_lt(m, hi, v) { FAILED } else { DONE }
+    }
+    if op == P_TAG {
+        let c = ctor_of(m, v)
+        let n = m.code[p + 2].to_u64()
+        if c == NO_CTOR || m.ctors[c].tag != a || field_count(m, v) != n { return FAILED }
+        return Shape { n, pats: p + 3, step: 1, base: (v >> 3) + 1, fields: false }
+    }
+    if op == P_REQUEST {
+        if !is_obj(m, v, O_REQUEST) { return FAILED }
+        let e = aux_of(m, v)
+        let o = at(m, v, 0) >> 3
+        let n = m.code[p + 3].to_u64()
+        if m.effects[e].name != a || m.effects[e].ops[o].name != m.code[p + 2] || size_of_obj(m, v) != n + 1 { return FAILED }
+        return Shape { n, pats: p + 4, step: 1, base: (v >> 3) + 2, fields: false }
+    }
+    // P_RECORD
+    if !is_obj(m, v, O_RECORD) { return FAILED }
+    let have = record_len(m, v)
+    for i in 0..a { if record_find(m, v, m.code[p + 3 + 2 * i].to_u64()) == have { return FAILED } }
+    let rest = m.code[p + 2].to_u64()
+    if rest != NO_SYM {
+        let base = m.rec.len()
+        for j in 0..have {
+            let name = record_name(m, v, j)
+            let named = false
+            for i in 0..a { if m.code[p + 3 + 2 * i] == name { named = true } }
+            if !named { m.rec.push((name, record_value(m, v, j))) }
+        }
+        let others = record_new(mut m, base)
+        push_bind(mut m, rest, others)
+    }
+    Shape { n: a, pats: p + 4, step: 2, base: v, fields: true }
+}
+
+/// `match_pattern` with work lists: patterns with alternatives, or nested deeply.
+fn match_choices(mut m: Machine, pattern: u64, value: u64) -> bool {
+    let mark = m.binds.len()
+    // Each choice point: the work left when it was taken and the bindings made so far.
+    let choices: Vec<(Vec<Work>, u64)> = [([Work { pattern, value }], mark)]
+    while (try choices.pop()).ok() is .Some(c) {
+        m.binds.truncate(c.1)
+        let work: Vec<Work> = c.0.clone()
+        let ok = true
+        while ok && (try work.pop()).ok() is .Some(w) {
+            ok = choice_step(mut m, w, mut work, mut choices)
+        }
+        if ok { return true }
+    }
+    m.binds.truncate(mark)
+    false
+}
+
+fn choice_step(mut m: Machine, w: Work, mut work: Vec<Work>, mut choices: Vec<(Vec<Work>, u64)>) -> bool {
+    let p = w.pattern
+    let op = m.code[p]
+    if op == P_WILD { return true }
+    let a = m.code[p + 1].to_u64()
+    if op == P_BIND {
+        push_bind(mut m, a, w.value)
+        return true
+    }
+    if op == P_ALIAS {
+        push_bind(mut m, m.code[p + 2].to_u64(), w.value)
+        work.push(Work { pattern: a, value: w.value })
+        return true
+    }
+    if op == P_OR {
+        if a == 0 { return false }
+        for r in 0..a - 1 {
+            let other = work.clone()
+            other.push(Work { pattern: m.code[p + 1 + a - r].to_u64(), value: w.value })
+            choices.push((move other, m.binds.len()))
+        }
+        work.push(Work { pattern: m.code[p + 2].to_u64(), value: w.value })
+        return true
+    }
+    let shape = match_shape(mut m, p, op, w.value)
+    if shape.n == NO_SHAPE { return false }
+    for r in 0..shape.n {
+        let i = shape.n - 1 - r
+        work.push(Work { pattern: m.code[shape.pats + i * shape.step].to_u64(), value: child(m, shape, i) })
+    }
+    true
+}
+
+/// Put the names in `m.binds` in a new scope under `env` and clear them.
+pub fn bind_scope(mut m: Machine, env: u64) -> u64 {
+    let out = env
+    for i in 0..m.binds.len() { out = bind(mut m, out, m.binds[i].0, m.binds[i].1, i == 0) }
+    m.binds.clear()
+    out
+}
+
+/// Try the arms of `node` from `from` on `value`: the first whose pattern matches and whose
+/// guard holds runs, with its bindings in a new scope.
+pub fn select(mut m: Machine, node: u64, env: u64, value: u64, from: u64) fails { Trap } {
+    let n = arg(m, node, 1)
+    let i = from
+    while i < n {
+        let at_arm = node + 5 + 3 * i
+        if match_pattern(mut m, m.code[at_arm].to_u64(), value) {
+            let scope = bind_scope(mut m, env)
+            let guard = m.code[at_arm + 1].to_u64()
+            if guard != 0 {
+                push4(mut m, F_GUARD, node, env, raw(i), value, scope)
+                eval_next(mut m, guard, scope, false)
+            } else { eval_next(mut m, m.code[at_arm + 2].to_u64(), scope, false) }
+            return
+        }
+        i += 1
+    }
+    fail trap(mut m, "non-exhaustive", "Defect: no match arm covers ${show_value(m, value)}", node)
+}

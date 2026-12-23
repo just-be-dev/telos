@@ -1,0 +1,19 @@
+fn f(p) { let { a, b: (x, y), ..rest } = p
+(a, x, y, rest) }
+fn g(p: { a: Int }) { let { a, z } = p
+a }
+fn h(p: Int) { let { a } = p
+a }
+fn i(p) { match p {
+    { a: 1, ..r } => r
+    { b: 2, ..r } => r
+    r => r } }
+fn j(p: { a: Int, b: Int }) { let { a, ..r } = p
+r.a }
+fn k(p: { a: Int }) { let { a, ..a } = p
+a }
+fn l(p: { a: Int }) { let { ..r } = p
+r }
+fn m(p: { a: Int }) { let { ..r, } = p
+let {} = p
+r }

@@ -1,0 +1,15 @@
+effect It<S -> A, B> = | first(source: S) -> (A, B)
+fn rigid<A>(a: A) requires It<Int, Int, Int> {
+    let x: (Int, A) = It.first("s")
+    x
+}
+fn repeated<A>(a: A) requires It<Int, Int, Int> {
+    let (x, y) = It.first([a])
+    let same = [x, y]
+    x
+}
+fn partly() requires It<Int, Int, Int> {
+    let (x, y) = It.first("s")
+    let z: Int = x
+    y
+}

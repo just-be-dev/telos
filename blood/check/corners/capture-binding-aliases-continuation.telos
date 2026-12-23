@@ -1,0 +1,41 @@
+effect Counter = | Next -> Int
+impl a() for Counter {
+    Next, k => {
+        let r = { f: k, g: k }
+        let (t, _) = (k, 1)
+        r.f(1)
+        t(1)
+    }
+}
+impl b() for Counter {
+    Next, k => {
+        let xs = [k]
+        xs[0](1) + xs[0](2)
+    }
+}
+impl c() for Counter {
+    Next, k => {
+        let f = fn(n) { k(n) }
+        let g = fn { f(2) }
+        g()
+        f(1)
+    }
+}
+impl d() for Counter {
+    Next, k => {
+        let o = Some(k)
+        match o {
+            Some(j) => j(1)
+            None => k(2)
+        }
+        k(1)
+    }
+}
+impl e() for Counter {
+    Next, k => {
+        let f: (fn(Int) -> Int)? = Some(k)
+        let g = f ?? k
+        g(1) + g(2)
+    }
+}
+fn main() { Counter.Next given a() }

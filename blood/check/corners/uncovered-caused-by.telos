@@ -1,0 +1,12 @@
+error Outer
+error Inner
+effect Show<T> = | show(value: T) -> String
+impl Show<Int> { show(value) => "i" }
+fn fails() -> Result<Int, Inner> { Inner }
+fn main() -> Result<Int, Outer> {
+    let text = Show.show([1, 2][0])
+    match fails() {
+        Ok(n) => n
+        Err(e) => Outer caused_by e
+    }
+}

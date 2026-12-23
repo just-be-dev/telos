@@ -1,0 +1,12 @@
+error Bad
+fn may() -> Result<Int, Bad> { Ok(1) }
+fn main() {
+    let f = fn -> Unit { may() }
+    let g = fn(a: Int) -> Unit {
+        match a {
+            1 => may()
+            _ => 4
+        }
+    }
+    f()
+}

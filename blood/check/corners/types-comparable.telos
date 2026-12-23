@@ -1,0 +1,13 @@
+type T = | A(fn(Int) -> Int) | B
+type N<X> = | L | M(N<List<X>>, X)
+error Fails(f: fn(Int) -> Int)
+fn a(x: T) { x == B }
+fn b(x: N<Int>) { x == x }
+fn c(x: N<fn() -> Int>) { x == x }
+fn e(x: Result<Int, Fails>) { x == x }
+fn f(x: (Int, { a: T })) { x != x }
+fn g(x: Stepped) { x == x }
+fn h<X>(x: N<X>) { x == x }
+fn i(x) { x == x }
+fn j() { i(fn { 1 }) }
+fn k(x: { a: Int }?) { x == None }

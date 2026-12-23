@@ -1,0 +1,7 @@
+effect Sink = | Put(n: Int) -> Int | Nil -> Unit
+impl sink() for Sink {
+    Put(n) => n
+    Nil => ()
+}
+fn main() { Effect<s>.Put(1) given sink() as s }
+fn nil() { Effect<s>.Nil given sink() as s }

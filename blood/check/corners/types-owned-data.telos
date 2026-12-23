@@ -1,0 +1,46 @@
+type T = | A(Int, List<String>) | B(T) | N
+type G<X> = | H(X) | I
+type Big<X> = | J(Big<X?>) | K(X)
+type Rec<X> = | Rn | Rc({ a: X, r: Rec<{ v: X }> })
+error E(t: T)
+error F(f: fn() -> Int)
+fn a(x: T) { mut c = x
+    fn { c } }
+fn b(x: Result<Int, E>) { mut c = 1
+    let y = x
+    c = 2
+    y }
+fn d() { mut c = 0
+    let r: Result<T, E> = Ok(A(c, []))
+    r }
+fn e() { mut c = 0
+    let f = fn { c = c + 1
+    Err(E(N)) }
+    f() }
+fn g() { mut c = 0
+    let f = fn { c = c + 1
+    ({ a: c, b: (1.5, "x", true, (), 1..2) }, H(c), K(1)) }
+    f() }
+fn h() { mut c = 0
+    let f = fn { c }
+    let r: Result<Int, E> = ({ f() })
+    r }
+fn i() { mut c = 0
+    let r: Result<Int, F> = Err(F(fn { c }))
+    r }
+fn j(x: Big<Int>) { x == x }
+fn k(x: Rec<Int>) { x == x }
+fn l<X>(x: Rec<X>, y: Big<X>, z: G<{ a: X }>) { (x == x, y == y, z == z) }
+fn m(x: G<(Int, Int?)>, y: G<Result<Int, E>>) { (x == x, y == y) }
+fn n(x: G<Effect<Missing>>) { x == x }
+fn o(x: G<Result<Int, F>>) { x == x }
+fn p(x: Result<Int, E>, y) { match x {
+    Err(e) => e == e
+    _ => true } }
+fn q(x) { match x {
+    Err(e) => e == e
+    Ok(_) => true } }
+fn r() { q(Err(F(fn { 1 }))) }
+fn s(x) { H(x) == H(x)
+    H((x, 1)) == I
+    { a: x } == { a: x } }

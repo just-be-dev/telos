@@ -1,0 +1,803 @@
+/// The linker's walk: every name of one module's declarations replaced by its linked name (the
+/// `Renamer` of telos-modules/src/link.rs).
+///
+/// Rust renames in place. A Blood `match` arm binds an enum's payload read-only, so each node's kind is
+/// moved out, its parts edited, and the kind built again, as in syntax/visit.blood. The order of the
+/// calls is Rust's: it is the order of the diagnostics.
+namespace modules
+
+struct Renamer {
+    me: u64
+    rename_decls: bool
+    names: Vec<Names>
+    ids: Vec<str>
+    plain: Map<str, Vec<u64>>
+    /// The local names of every open frame, and where each frame starts.
+    locals: Vec<str>
+    frames: Vec<u64>
+    type_params: Vec<Vec<str>>
+    out: Vec<core.Diagnostic>
+}
+
+/// What `q.x.y` names.
+enum Path {
+    /// Not a module path (a local, a value's field, any other expression).
+    Not
+    /// A path whose error is reported.
+    Failed
+    Found(Binding)
+}
+
+fn Renamer.report(mut r: Renamer, code: str, move message: str, at: core.Span) { r.out.push(error(code, move message, at)) }
+
+fn Renamer.id(r: Renamer) -> str { r.ids[r.me].clone() }
+
+// --- scopes ---
+
+fn Renamer.push(mut r: Renamer) { r.frames.push(r.locals.len()) }
+
+fn Renamer.pop(mut r: Renamer) {
+    let top = r.frames.len() - 1
+    r.locals.truncate(r.frames[top])
+    r.frames.truncate(top)
+}
+
+fn Renamer.local(mut r: Renamer, name: str) { if r.frames.len() > 0 { r.locals.push(name.clone()) } }
+
+fn Renamer.is_local(r: Renamer, name: str) -> bool {
+    let i = r.locals.len()
+    while i > 0 {
+        i -= 1
+        if r.locals[i] == name { return true }
+    }
+    false
+}
+
+fn Renamer.is_type_param(r: Renamer, name: str) -> bool {
+    for frame in r.type_params { for p in frame { if p == name { return true } } }
+    false
+}
+
+fn Renamer.push_types(mut r: Renamer, params: Vec<ast.Ident>, alias: Option<str>) {
+    let frame: Vec<str> = []
+    for p in params { frame.push(p.name.clone()) }
+    if alias is .Some(a) { frame.push(a.clone()) }
+    r.type_params.push(move frame)
+}
+
+fn Renamer.pop_types(mut r: Renamer) { r.type_params.truncate(r.type_params.len() - 1) }
+
+fn Renamer.binding(r: Renamer, name: str) -> Option<Binding> { r.names[r.me].scope.lookup(name) }
+
+fn Renamer.member(mut r: Renamer, m: u64, name: str, at: core.Span) -> Option<Binding> { public_member(r.names, r.ids, m, name, at, mut r.out) }
+
+/// A name neither local nor bound here: fine unless another module declares it (then it needs an
+/// import); otherwise the checker reports it or finds it in the prelude.
+fn Renamer.free(mut r: Renamer, name: str, at: core.Span) {
+    let owner: u64 = 0
+    if r.plain.get_view(name) is .Some(owners) {
+        if owners.contains(r.me) { return }
+        owner = owners[0]
+    } else { return }
+    r.report(UNKNOWN_NAME, "$name is not declared or imported in module ${r.id()} (it is declared in ${r.ids[owner]})", at)
+}
+
+fn Renamer.rename_decl(r: Renamer, mut name: ast.Ident) { if r.rename_decls { name.name = "${name.name}@${r.id()}" } }
+
+/// The opaque type `t` is used to construct or match outside its module.
+fn Renamer.opaque_use(mut r: Renamer, t: TypeDef, name: str, at: core.Span) -> bool {
+    if !t.opaque || t.owner == r.me { return false }
+    r.report(OPAQUE_TYPE, "$name is opaque: only module ${r.ids[t.owner]} constructs or matches it", at)
+    true
+}
+
+/// `q.r.Name` as the parser spells a qualified name in types and patterns.
+fn Renamer.dotted(mut r: Renamer, name: ast.Ident) -> Option<Binding> {
+    let segments = name.name.split(".")
+    let first = segments[0].clone()
+    let at = name.span
+    let found: Option<Binding> = if r.is_local(first) { .None } else { r.binding(first) }
+    let .Some(b) = found else {
+        r.report(UNKNOWN_NAME, "$first is not a module imported in module ${r.id()}", at)
+        return .None
+    }
+    let binding = b.clone()
+    for i in 1..segments.len() {
+        let .Some(m) = binding.only_module() else {
+            r.report(UNKNOWN_NAME, "$first is not a module", at)
+            return .None
+        }
+        let .Some(next) = r.member(m, segments[i], at) else { return .None }
+        binding = next.clone()
+    }
+    .Some(move binding)
+}
+
+// --- declarations ---
+
+fn Renamer.decl(mut r: Renamer, mut d: ast.Decl) {
+    let empty: ast.Decl = .ErrorSet(ast.ErrorSetDecl { name: ast.Ident { name: "", span: core.Span {} }, members: [], grouped: false, span: core.Span {} })
+    d = match move std.mem.replace(mut d, move empty) {
+        .Fn(moved) => {
+            let x = move moved
+            r.rename_decl(mut x.name)
+            r.fn_decl(mut x)
+            .Fn(move x)
+        }
+        .Impl(moved) => {
+            let x = move moved
+            if x.kind != ast.ImplKind.Canonical { r.rename_decl(mut x.name) }
+            r.impl_decl(mut x)
+            .Impl(move x)
+        }
+        .Effect(moved) => {
+            let x = move moved
+            r.rename_decl(mut x.name)
+            r.effect_decl(mut x)
+            .Effect(move x)
+        }
+        .Error(moved) => {
+            let x = move moved
+            r.rename_decl(mut x.name)
+            r.push()
+            r.params(mut x.fields)
+            r.pop()
+            .Error(move x)
+        }
+        .ErrorSet(moved) => {
+            let x = move moved
+            r.rename_decl(mut x.name)
+            for m in mut x.members { r.value_name(mut m.name) }
+            .ErrorSet(move x)
+        }
+        .Type(moved) => {
+            let x = move moved
+            r.rename_decl(mut x.name)
+            r.push_types(x.params, .None)
+            x.body = r.type_body(std.mem.replace(mut x.body, .Union([])))
+            r.pop_types()
+            .Type(move x)
+        }
+        .Machine(moved) => {
+            let x = move moved
+            r.rename_decl(mut x.name)
+            r.machine(mut x)
+            .Machine(move x)
+        }
+    }
+}
+
+fn Renamer.type_body(mut r: Renamer, move body: ast.TypeBody) -> ast.TypeBody {
+    match move body {
+        .Alias(t) => .Alias(r.typed(move t))
+        .Union(alternatives) => {
+            let out: Vec<ast.Alternative> = []
+            for a in move alternatives {
+                match move a {
+                    .Ctor { name, fields, span } => {
+                        let list = move fields
+                        for f in mut list { r.ty(mut f.ty) }
+                        out.push(.Ctor { name: move name, fields: move list, span })
+                    }
+                    .Spread(t) => out.push(.Spread(r.typed(move t)))
+                }
+            }
+            .Union(move out)
+        }
+    }
+}
+
+fn Renamer.fn_decl(mut r: Renamer, mut d: ast.FnDecl) {
+    r.push_types(d.type_params, .None)
+    r.push()
+    r.params(mut d.params)
+    r.opt_ty(mut d.ret)
+    r.requirements(mut d.reqs)
+    r.block(mut d.body)
+    r.pop()
+    r.pop_types()
+}
+
+fn Renamer.effect_decl(mut r: Renamer, mut d: ast.EffectDecl) {
+    r.push_types(d.type_params, .None)
+    for c in mut d.cases {
+        for p in mut c.params { r.ty(mut p.ty) }
+        r.opt_ty(mut c.answer)
+    }
+    for i in mut d.includes {
+        r.value_name(mut i.name)
+        r.types(mut i.args)
+    }
+    r.pop_types()
+}
+
+fn row_alias(row: ast.RowPattern) -> Option<str> { if row.alias is .Some(a) { .Some(a.name.clone()) } else { .None } }
+
+fn Renamer.impl_decl(mut r: Renamer, mut d: ast.ImplDecl) {
+    let alias: Option<str> = .None
+    if d.row is .Some(row) { alias = row_alias(row.view()) }
+    r.push_types(d.type_params, alias)
+    r.value_name(mut d.effect)
+    r.types(mut d.effect_args)
+    r.push()
+    if alias is .Some(a) { r.local(a) }
+    r.params(mut d.params)
+    r.requirements(mut d.reqs)
+    // `..base` spreads a parameter or a local; `..Effect` an effect, possibly imported or qualified
+    // (§6.1.2).
+    for s in mut d.spreads { if s.name.contains(".") || !r.is_local(s.name) { r.value_name(mut s) } }
+    r.stmts(mut d.init)
+    for c in mut d.clauses {
+        r.push()
+        r.patterns(mut c.patterns)
+        let resume = c.resume.clone()
+        if resume is .Some(k) { r.local(k.name) }
+        r.expr(mut c.body)
+        r.pop()
+    }
+    if move std.mem.take(mut d.completion) is .Some(moved) {
+        let c = move moved
+        r.push()
+        r.pattern(mut c.pattern)
+        r.expr(mut c.body)
+        r.pop()
+        d.completion = .Some(move c)
+    }
+    r.pop()
+    r.pop_types()
+}
+
+fn Renamer.machine(mut r: Renamer, mut d: ast.MachineDecl) {
+    if move std.mem.take(mut d.inline_effect) is .Some(moved) {
+        let e = move moved
+        r.rename_decl(mut e.name)
+        r.effect_decl(mut e)
+        d.inline_effect = .Some(move e)
+    }
+    r.value_name(mut d.effect)
+    r.push()
+    r.params(mut d.params)
+    r.requirements(mut d.reqs)
+    d.state = match move std.mem.replace(mut d.state, .Cases([])) {
+        .Cases(moved) => {
+            let cases = move moved
+            for c in mut cases {
+                r.local(c.name.name)
+                for f in mut c.fields { r.opt_ty(mut f.ty) }
+            }
+            .Cases(move cases)
+        }
+        .Type(t) => .Type(r.typed(move t))
+    }
+    r.stmts(mut d.init)
+    r.expr(mut d.initial)
+    for c in mut d.clauses {
+        r.push()
+        r.pattern(mut c.state)
+        r.patterns(mut c.patterns)
+        r.expr(mut c.body)
+        r.pop()
+    }
+    r.pop()
+}
+
+/// Bind parameters in the current frame after resolving their types.
+fn Renamer.params(mut r: Renamer, mut params: Vec<ast.Param>) {
+    for p in mut params { r.opt_ty(mut p.ty) }
+    for p in params { r.local(p.name.name) }
+}
+
+fn Renamer.requirements(mut r: Renamer, mut reqs: Option<ast.Requires>) {
+    if reqs.is_none() { return }
+    if move std.mem.take(mut reqs) is .Some(moved) {
+        let q = move moved
+        if move std.mem.take(mut q.effects) is .Some(taken) {
+            let effects = move taken
+            for e in mut effects { r.value_name(mut e) }
+            q.effects = .Some(move effects)
+        }
+        for args in mut q.args { r.types(mut args) }
+        reqs = .Some(move q)
+    }
+}
+
+/// An effect, error or error-set name (also written in type position).
+fn Renamer.value_name(mut r: Renamer, mut name: ast.Ident) {
+    if name.name.contains(".") {
+        let .Some(b) = r.dotted(name) else { return }
+        if b.value is .Some(v) { name.name = v.clone() } else if b.ty is .Some(t) { name.name = t.linked.clone() } else { r.report(UNKNOWN_NAME, "${name.name} is not an effect, error or type", name.span) }
+        return
+    }
+    if r.is_type_param(name.name) { return }
+    if r.binding(name.name) is .Some(b) {
+        if b.value is .Some(v) {
+            name.name = v.clone()
+            return
+        }
+        if b.ty is .Some(t) {
+            name.name = t.linked.clone()
+            return
+        }
+        if b.only_module().is_some() {
+            r.report(UNKNOWN_NAME, "${name.name} is a module, not an effect or type", name.span)
+            return
+        }
+    }
+    r.free(name.name, name.span)
+}
+
+// --- types ---
+
+fn Renamer.types(mut r: Renamer, mut items: Vec<ast.Type>) { for t in mut items { r.ty(mut t) } }
+
+fn Renamer.typed(mut r: Renamer, move t: ast.Type) -> ast.Type {
+    let x = move t
+    r.ty(mut x)
+    x
+}
+
+fn Renamer.opt_ty(mut r: Renamer, mut t: Option<ast.Type>) {
+    if t.is_none() { return }
+    if move std.mem.take(mut t) is .Some(x) { t = .Some(r.typed(move x)) }
+}
+
+fn Renamer.type_box(mut r: Renamer, move b: Box<ast.Type>) -> Box<ast.Type> {
+    let held = move b
+    held.set(r.typed(held.take()))
+    held
+}
+
+fn Renamer.ty(mut r: Renamer, mut t: ast.Type) {
+    t.kind = match move std.mem.replace(mut t.kind, .Hole) {
+        .Name { name, args } => {
+            let list = move args
+            let n = move name
+            r.types(mut list)
+            r.value_name(mut n)
+            .Name { name: move n, args: move list }
+        }
+        .Tuple(items) => {
+            let list = move items
+            r.types(mut list)
+            .Tuple(move list)
+        }
+        .Union(items) => {
+            let list = move items
+            r.types(mut list)
+            .Union(move list)
+        }
+        .Hole => .Hole
+        .Record { fields, rest } => {
+            let list = move fields
+            for f in mut list { r.ty(mut f.ty) }
+            .Record { fields: move list, rest: move rest }
+        }
+        .Fn { params, ret, reqs } => {
+            let list = move params
+            r.types(mut list)
+            let answer: Option<Box<ast.Type>> = .None
+            if move ret is .Some(b) { answer = .Some(r.type_box(move b)) }
+            let q = move reqs
+            r.requirements(mut q)
+            .Fn { params: move list, ret: move answer, reqs: move q }
+        }
+        // A row variable unless the module binds the name (an error set).
+        .Spread(name) => {
+            let n = move name
+            if n.name.contains(".") || (!r.is_type_param(n.name) && r.binding(n.name).is_some()) { r.value_name(mut n) }
+            .Spread(move n)
+        }
+        .Full { payload, rows } => .Full { payload: r.type_box(move payload), rows: move rows }
+    }
+}
+
+// --- patterns ---
+
+fn Renamer.patterns(mut r: Renamer, mut items: Vec<ast.Pattern>) { for p in mut items { r.pattern(mut p) } }
+
+fn Renamer.pattern(mut r: Renamer, mut p: ast.Pattern) {
+    p.kind = match move std.mem.replace(mut p.kind, .Wild) {
+        .Wild => .Wild
+        .Lit(l) => .Lit(move l)
+        .Range { start, end } => .Range { start: move start, end: move end }
+        .Bind(name) => {
+            let n = name.name.clone()
+            while n.starts_with("..") { n = n[2..].clone() }
+            r.local(n)
+            .Bind(move name)
+        }
+        .Tuple(items) => {
+            let list = move items
+            r.patterns(mut list)
+            .Tuple(move list)
+        }
+        .Or(items) => {
+            let list = move items
+            r.patterns(mut list)
+            .Or(move list)
+        }
+        .Ctor { name, args } => {
+            let n = move name
+            if n.label() is .Some(k) { r.local(k) } else { r.ctor_name(mut n) }
+            let list = move args
+            r.patterns(mut list)
+            .Ctor { name: move n, args: move list }
+        }
+        .Request { effect, op, args } => {
+            let n = move effect
+            r.qualifier_name(mut n)
+            let list = move args
+            r.patterns(mut list)
+            .Request { effect: move n, op: move op, args: move list }
+        }
+        .Alias { pattern, name, as_span } => {
+            let held = move pattern
+            let inner = held.take()
+            r.pattern(mut inner)
+            held.set(move inner)
+            r.local(name.name)
+            .Alias { pattern: move held, name: move name, as_span }
+        }
+        .Record { fields, rest } => {
+            let list = move fields
+            for f in mut list {
+                if move std.mem.take(mut f.pattern) is .Some(taken) {
+                    let inner = move taken
+                    r.pattern(mut inner)
+                    f.pattern = .Some(move inner)
+                } else { r.local(f.name.name) }
+            }
+            if rest is .Some(n) { r.local(n.name) }
+            .Record { fields: move list, rest: move rest }
+        }
+    }
+}
+
+/// What a constructor or a qualifier in a pattern means; `.None` when it stays as written (an error is
+/// reported if there is one).
+fn Renamer.pattern_binding(mut r: Renamer, name: ast.Ident, params: bool) -> Option<Binding> {
+    if name.name.contains(".") { return r.dotted(name) }
+    if r.is_local(name.name) || (params && r.is_type_param(name.name)) { return .None }
+    let found = r.binding(name.name)
+    if found.is_none() { r.free(name.name, name.span) }
+    found
+}
+
+/// A constructor or error in a pattern.
+fn Renamer.ctor_name(mut r: Renamer, mut name: ast.Ident) {
+    let .Some(b) = r.pattern_binding(name, false) else { return }
+    if b.ctor is .Some(c) { name.name = c.name.clone() } else if b.value is .Some(v) { name.name = v.clone() } else if b.ty is .Some(t) {
+        if !r.opaque_use(t, name.name, name.span) { r.report(UNKNOWN_NAME, "${name.name} is a type, not a constructor", name.span) }
+    } else { r.report(UNKNOWN_NAME, "${name.name} is a module, not a constructor", name.span) }
+}
+
+/// The effect or union before `.Op` / `.Ctor` in a pattern.
+fn Renamer.qualifier_name(mut r: Renamer, mut name: ast.Ident) {
+    let .Some(b) = r.pattern_binding(name, true) else { return }
+    if b.value is .Some(v) { name.name = v.clone() } else if b.ty is .Some(t) {
+        let _ = r.opaque_use(t, name.name, name.span)
+        name.name = t.linked.clone()
+    } else if b.ctor is .Some(c) { name.name = c.name.clone() } else { r.report(UNKNOWN_NAME, "${name.name} is a module: name one of its members", name.span) }
+}
+
+// --- statements and expressions ---
+
+fn Renamer.block(mut r: Renamer, mut b: ast.Block) {
+    r.push()
+    r.stmts(mut b.stmts)
+    r.pop()
+}
+
+fn Renamer.in_block(mut r: Renamer, move b: ast.Block) -> ast.Block {
+    let x = move b
+    r.block(mut x)
+    x
+}
+
+fn Renamer.in_expr(mut r: Renamer, move e: ast.Expr) -> ast.Expr {
+    let x = move e
+    r.expr(mut x)
+    x
+}
+
+fn Renamer.in_box(mut r: Renamer, move b: Box<ast.Expr>) -> Box<ast.Expr> {
+    let held = move b
+    let e = held.take()
+    r.expr(mut e)
+    held.set(move e)
+    held
+}
+
+fn Renamer.in_opt_box(mut r: Renamer, move b: Option<Box<ast.Expr>>) -> Option<Box<ast.Expr>> {
+    match move b {
+        .Some(x) => .Some(r.in_box(move x))
+        .None => .None
+    }
+}
+
+fn Renamer.in_exprs(mut r: Renamer, move items: Vec<ast.Expr>) -> Vec<ast.Expr> {
+    let list = move items
+    for e in mut list { r.expr(mut e) }
+    list
+}
+
+fn unit_at(span: core.Span) -> ast.Expr { ast.Expr { kind: .Unit, span } }
+
+fn Renamer.stmts(mut r: Renamer, mut stmts: Vec<ast.Stmt>) {
+    for s in mut stmts {
+        s.kind = match move std.mem.replace(mut s.kind, .Expr(unit_at(s.span))) {
+            .Let { name, mutable, ty, init } => {
+                let t = move ty
+                r.opt_ty(mut t)
+                let e = r.in_expr(move init)
+                r.local(name.name)
+                .Let { name: move name, mutable, ty: move t, init: move e }
+            }
+            .Assign { name, value } => .Assign { name: move name, value: r.in_expr(move value) }
+            .Expr(e) => .Expr(r.in_expr(move e))
+            .LetPattern { pattern, init } => {
+                let e = r.in_expr(move init)
+                let p = move pattern
+                r.pattern(mut p)
+                .LetPattern { pattern: move p, init: move e }
+            }
+            .SetField { root, path, value } => {
+                let out: Vec<ast.Selector> = []
+                for selector in move path {
+                    match move selector {
+                        .Field(name) => out.push(.Field(move name))
+                        .Index { index, open } => out.push(.Index { index: r.in_expr(move index), open })
+                    }
+                }
+                .SetField { root: move root, path: move out, value: r.in_expr(move value) }
+            }
+        }
+    }
+}
+
+fn Renamer.arms(mut r: Renamer, mut arms: Vec<ast.MatchArm>) {
+    for a in mut arms {
+        r.push()
+        r.pattern(mut a.pattern)
+        if move std.mem.take(mut a.guard) is .Some(g) { a.guard = .Some(r.in_expr(move g)) }
+        r.expr(mut a.body)
+        r.pop()
+    }
+}
+
+/// What `e` names if it is a path of module qualifiers.
+fn Renamer.path(mut r: Renamer, e: ast.Expr) -> Path {
+    match e.kind {
+        .Var(n) => {
+            if r.is_local(n) { return .Not }
+            if r.binding(n) is .Some(b) { .Found(b) } else { .Not }
+        }
+        .Member { object, name } => match r.path(object.view()) {
+            .Not => .Not
+            .Failed => .Failed
+            .Found(b) => {
+                let .Some(m) = b.only_module() else { return .Not }
+                if r.member(m, name.name, name.span) is .Some(found) { .Found(found) } else { .Failed }
+            }
+        }
+        _ => .Not
+    }
+}
+
+/// `e` (a variable or a member path) names `b`: rewrite it as a variable.
+fn Renamer.as_value(mut r: Renamer, mut e: ast.Expr, b: Binding, written: str) {
+    if b.value is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) { e.kind = .Var(c.name.clone()) } else if b.ty is .Some(t) {
+        if !r.opaque_use(t, written, e.span) { e.kind = .Var(t.linked.clone()) }
+    } else { r.report(UNKNOWN_NAME, "$written is a module, not a value: name one of its members", e.span) }
+}
+
+fn Renamer.variable(mut r: Renamer, mut e: ast.Expr, name: str) {
+    if r.is_local(name) { return }
+    if r.binding(name) is .Some(b) { r.as_value(mut e, b, name) } else { r.free(name, e.span) }
+}
+
+/// `object.name`, where `object` may be a path of module qualifiers.
+fn Renamer.member_expr(mut r: Renamer, mut e: ast.Expr) {
+    let found: Path = .Not
+    let name = ast.Ident { name: "", span: core.Span {} }
+    let at = core.Span {}
+    if e.kind is .Member { object, name: n } {
+        found = r.path(object.view())
+        name = n.clone()
+        at = object.view().span
+    }
+    match found {
+        .Failed => {}
+        .Not => {
+            if move std.mem.replace(mut e.kind, .Unit) is .Member { object, name: n } { e.kind = .Member { object: r.in_box(move object), name: move n } }
+        }
+        .Found(b) => {
+            if b.only_module() is .Some(m) {
+                if r.member(m, name.name, name.span) is .Some(inner) { r.as_value(mut e, inner, name.name) }
+                return
+            }
+            // `Effect.Op`, `Union.Ctor`, `Error.field`: rename the qualifier.
+            let linked: str = ""
+            if b.value is .Some(v) { linked = v.clone() } else if b.ty is .Some(t) {
+                let _ = r.opaque_use(t, t.linked, at)
+                linked = t.linked.clone()
+            } else if b.ctor is .Some(c) { linked = c.name.clone() }
+            e.kind = .Member { object: Box.new(ast.Expr { kind: .Var(move linked), span: at }), name: move name }
+        }
+    }
+}
+
+fn Renamer.expr(mut r: Renamer, mut e: ast.Expr) {
+    match e.kind {
+        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Evidence(_) | .Continue => return
+        _ => {}
+    }
+    if e.kind is .Var(n) {
+        let name = n.clone()
+        r.variable(mut e, name)
+        return
+    }
+    if e.kind is .Member { .. } {
+        r.member_expr(mut e)
+        return
+    }
+    e.kind = match move std.mem.replace(mut e.kind, .Unit) {
+        .TypePath(t, member) => .TypePath(r.type_box(move t), move member)
+        .Incoming { effect, slot } => {
+            let n = move effect
+            r.value_name(mut n)
+            .Incoming { effect: move n, slot }
+        }
+        .Interp(parts) => {
+            let out: Vec<ast.InterpPart> = []
+            for part in move parts {
+                match move part {
+                    .Text(t) => out.push(.Text(move t))
+                    .Expr(x) => out.push(.Expr(r.in_expr(move x)))
+                }
+            }
+            .Interp(move out)
+        }
+        .List(items) => .List(r.in_exprs(move items))
+        .Tuple(items) => .Tuple(r.in_exprs(move items))
+        .Provision(items) => .Provision(r.in_exprs(move items))
+        .Block(b) => .Block(r.in_block(move b))
+        .Capture(b) => .Capture(r.in_block(move b))
+        .Lambda(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            r.push()
+            r.params(mut l.params)
+            r.opt_ty(mut l.ret)
+            r.requirements(mut l.reqs)
+            r.block(mut l.body)
+            r.pop()
+            held.set(move l)
+            .Lambda(move held)
+        }
+        .If(boxed) => .If(r.if_box(move boxed))
+        .Negate(x) => .Negate(r.in_box(move x))
+        .Request(x, t) => .Request(r.in_box(move x), move t)
+        .Propagate { operand, bang } => .Propagate { operand: r.in_box(move operand), bang }
+        .Forward { operand, star } => .Forward { operand: r.in_box(move operand), star }
+        .Absent { operand, question } => .Absent { operand: r.in_box(move operand), question }
+        .OptionalMember { object, name, question } => .OptionalMember { object: r.in_box(move object), name: move name, question }
+        .Binary { op, op_span, left, right } => {
+            let a = r.in_box(move left)
+            let b = r.in_box(move right)
+            .Binary { op, op_span, left: move a, right: move b }
+        }
+        .CausedBy { error, cause, keyword } => {
+            let a = r.in_box(move error)
+            let b = r.in_box(move cause)
+            .CausedBy { error: move a, cause: move b, keyword }
+        }
+        .Call { callee, args, open } => {
+            let target = r.in_box(move callee)
+            let out: Vec<ast.Arg> = []
+            for a in move args {
+                match move a {
+                    .Expr(x) => out.push(.Expr(r.in_expr(move x)))
+                    .Hole(span) => out.push(.Hole(span))
+                }
+            }
+            .Call { callee: move target, args: move out, open }
+        }
+        .Index { object, index, open } => {
+            let a = r.in_box(move object)
+            let b = r.in_box(move index)
+            .Index { object: move a, index: move b, open }
+        }
+        .With(boxed) => {
+            let held = move boxed
+            let w = held.take()
+            r.expr(mut w.implementation)
+            r.push()
+            if w.alias is .Some(a) { r.local(a.name) }
+            r.expr(mut w.body)
+            r.pop()
+            held.set(move w)
+            .With(move held)
+        }
+        .Impl(boxed) => {
+            let held = move boxed
+            let d = held.take()
+            r.impl_decl(mut d)
+            held.set(move d)
+            .Impl(move held)
+        }
+        .Match(boxed) => {
+            let held = move boxed
+            let m = held.take()
+            r.expr(mut m.scrutinee)
+            r.arms(mut m.arms)
+            held.set(move m)
+            .Match(move held)
+        }
+        .Record(entries) => {
+            let out: Vec<ast.RecordEntry> = []
+            for entry in move entries {
+                match move entry {
+                    .Field { name, value } => out.push(.Field { name: move name, value: r.in_expr(move value) })
+                    .Spread(value) => out.push(.Spread(r.in_expr(move value)))
+                }
+            }
+            .Record(move out)
+        }
+        .Coalesce { value, fallback, op_span } => {
+            let a = r.in_box(move value)
+            let b = r.in_box(move fallback)
+            .Coalesce { value: move a, fallback: move b, op_span }
+        }
+        .Loop(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            r.push()
+            l.kind = r.loop_kind(std.mem.replace(mut l.kind, .Loop))
+            r.block(mut l.body)
+            r.pop()
+            held.set(move l)
+            .Loop(move held)
+        }
+        .Break(v) => .Break(r.in_opt_box(move v))
+        .Return(v) => .Return(r.in_opt_box(move v))
+        // Done above.
+        .Member { object, name } => .Member { object: move object, name: move name }
+        .Int(x) => .Int(move x)
+        .Float(x) => .Float(move x)
+        .Str(x) => .Str(move x)
+        .Bool(x) => .Bool(x)
+        .Var(x) => .Var(move x)
+        .Evidence(x) => .Evidence(move x)
+        .Unit => .Unit
+        .Continue => .Continue
+    }
+}
+
+fn Renamer.loop_kind(mut r: Renamer, move kind: ast.LoopKind) -> ast.LoopKind {
+    match move kind {
+        .Loop => .Loop
+        .While(c) => .While(r.in_expr(move c))
+        .For { binder, items, traversal } => {
+            let walked = r.in_expr(move items)
+            let p = move binder
+            r.pattern(mut p)
+            .For { binder: move p, items: move walked, traversal: move traversal }
+        }
+    }
+}
+
+fn Renamer.if_box(mut r: Renamer, move b: Box<ast.If>) -> Box<ast.If> {
+    let held = move b
+    let i = held.take()
+    r.expr(mut i.cond)
+    r.block(mut i.then)
+    if move std.mem.take(mut i.otherwise) is .Some(other) {
+        i.otherwise = match move other {
+            .Block(x) => .Some(.Block(r.in_block(move x)))
+            .If(x) => .Some(.If(r.if_box(move x)))
+        }
+    }
+    held.set(move i)
+    held
+}

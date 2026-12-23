@@ -1,0 +1,5 @@
+effect Display<T, T> = | Show(value: T) -> String
+effect Iter<S -> S> = | first(source: S) -> S
+impl Display<Int, Int> { Show(value) => "a" }
+fn show(x: Int) requires Display<Int, String> { Display.Show(x) }
+fn first(x: Int) requires Iter<Int> { Iter.first(x) }

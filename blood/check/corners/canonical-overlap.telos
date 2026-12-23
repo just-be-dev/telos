@@ -1,0 +1,13 @@
+effect Show<T> = | show(value: T) -> String
+effect Iter<S -> A, B> = | first(source: S) -> (A, B)
+impl<A, B> Show<(A, B)> { show(value) => "a" }
+impl<A> Show<(A, A)> { show(value) => "b" }
+impl<A> Show<(Int, A)> { show(value) => "c" }
+impl<k, T, R> Show<{ [k]: T, ..R }> { show(value) => "d" }
+impl Show<{}> { show(value) => "e" }
+impl Show<{ a: Int }> { show(value) => "f" }
+impl<A, B> Show<{ a: A, b: B }> { show(value) => "g" }
+impl<A> Iter<List<A>, A, Int> { first(source) => (source[0], 1) }
+impl Iter<List<Int>, Int, Int> { first(source) => (source[0], 1) }
+impl<S, A> Iter<fn(S) -> A, A, S> { first(source) => source }
+impl<S, A> Iter<fn(Int) -> A, A, Int> { first(source) => source }

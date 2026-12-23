@@ -1,0 +1,31 @@
+fn a(x: Int) { let y = match x {
+    1 => 1
+    2 => "a"
+    3 => true
+    _ => 4 }
+    y }
+fn b(x: Int) { match x {
+    1 => 1
+    2 => "a"
+    _ => 4 } }
+error E
+error F
+fn r(n) { n == 1 ? { E }
+    n }
+fn s(n) { n == 1 ? { F }
+    n }
+fn c(x: Int) { let y = match x {
+    1 => r(1)
+    2 => s(1)
+    3 => return 4
+    _ => 4 }
+    y }
+fn d(x: Int, p: Result<Int, E>, q: Result<Int, F>) { let y = match x {
+    1 => p
+    2 => q
+    3 => r(3)
+    _ => ({ 1 }) }
+    y }
+fn e(b: Bool, p: Result<Int, E>, q: Result<String, F>) { let y = b ? { p } ?? { q }
+    let z = b ? { p } ?? { s(1) }
+    (y, z) }

@@ -1,0 +1,37 @@
+error E
+fn a(x: Result<Int, Never>) { match x {
+    Ok(n) => n } }
+fn b(x: Result<Never, E>) { match x {
+    Err(E) => 1 } }
+fn c(x: Result<Never, E>) { match x {
+    Ok(_) => 1
+    Err(_) => 2 } }
+fn d(x: Result<Int, Never>?) { match x {
+    Some(Ok(n)) => n
+    None => 1 } }
+fn e(x: Result<Result<Int, Never>, Never>) { match x {
+    Ok(Ok(n)) => n } }
+fn f(x: Result<Result<Int, E>, Never>) { match x {
+    Ok(Ok(n)) => n } }
+fn g(x: (Result<Int, Never>, Result<Int, E>)) { match x {
+    (Ok(n), Ok(m)) => n } }
+fn h(x: { a: Result<Int, Never> }) { match x {
+    { a: Ok(n) } => n } }
+fn i(x: List<Result<Int, Never>>) { for Ok(n) in x { n } }
+fn j(x: Result<Int, Never>) { let Ok(n) = x
+n }
+fn k(x: Result<Never, E>) { let Err(E) = x
+1 }
+fn l(x: Result<Int, Never>) { match x {
+    Ok(1) => 1 } }
+fn m(x: Result<Result<Never, E>, E>) { match x {
+    Err(e) => 1
+    Ok(Err(e)) => 2 } }
+type Box<T> = | Full(T)
+fn n(x: Box<Result<Int, Never>>) { match x {
+    Full(Ok(n)) => n } }
+fn o(x: Result<Int, Never>) { match x {
+    Ok(n) as w => w } }
+fn p(x: Result<Int, Never>) { match x {
+    Ok(1) | Ok(2) => 1
+    Ok(_) => 2 } }

@@ -1,0 +1,198 @@
+/// Scoped actors (port of actors.rs; spec §9.4): `actor(implementation, f)`.
+///
+/// It forks an owner task into a private scope of the installing task. The owner installs the
+/// implementation and serves calls one at a time; once it is ready the installing task runs
+/// `f` with a forwarding capability innermost in its handler context, whose requests go to the
+/// owner's mailbox. When `f` returns, the owner stops after the calls already queued; leaving
+/// `f` early cancels it.
+///
+/// A service is three mailboxes made together, named by the first: the calls, the stop signal
+/// and the owner's ready signal.
+namespace rt
+
+// The phases of an `F_ACTOR` frame, with its last words.
+const PH_STARTING: u64 = 0  // config, f
+const PH_RUNNING: u64 = 8   // the forwarding capability
+const PH_CLOSING: u64 = 16  // next...
+
+fn push_actor(mut m: Machine, scope: u64, owner: u64, service: u64, phase: u64, a: u64, b: u64, c: u64, d: u64) {
+    let i = push(mut m, F_ACTOR, 0, 8)
+    m.heap[i] = raw(scope)
+    m.heap[i + 1] = raw(owner)
+    m.heap[i + 2] = raw(service)
+    m.heap[i + 3] = phase
+    m.heap[i + 4] = a
+    m.heap[i + 5] = b
+    m.heap[i + 6] = c
+    m.heap[i + 7] = d
+}
+
+/// The definition `config` configures, or `NO_SYM`.
+fn config_def(m: Machine, config: u64) -> u64 {
+    if is_obj(m, config, O_CONFIG) { return aux_of(m, config) }
+    if is_imm(config, IMM_HANDLER) && m.defs[config >> 8].params.is_empty() { config >> 8 } else { NO_SYM }
+}
+
+/// `actor(config, f)`.
+fn start_actor(mut m: Machine, config: u64, f: u64, site: u64) fails { Trap } {
+    let def = config_def(m, config)
+    if def == NO_SYM { fail trap(mut m, "type-mismatch", "actor expects a configured implementation, got ${show_value(m, config)}", site) }
+    let explicit = !m.defs[def].machine && m.defs[def].done_pattern != 0
+    if !m.defs[def].machine { for i in 0..m.defs[def].clauses.len() { if m.defs[def].clauses[i].resume != NO_SYM { explicit = true } } }
+    if explicit {
+        fail trap(mut m, "unsupported", "actor runs implementations whose clauses return their answers; ${describe_def(m, def)} has a an explicit continuation or completion clause (§9.4.2, provisional)", site)
+    }
+    ensure_tasks(mut m)?
+    let id = current_task(mut m)?
+    let scope = open_scope(mut m)?
+    let service = open_mailbox(mut m)
+    let _ = open_mailbox(mut m)
+    let _ = open_mailbox(mut m)
+    let fiber = forked_fiber(mut m, F_ACTOR_START, config, raw(service))
+    let owner = fork_into(mut m, scope, move fiber)?
+    // Wait for the owner's ready signal, or its exit if setup fails.
+    let t = coordinate(mut m)?
+    offer_receive(m, mut t, service + 2, 0)
+    offer_join(m, mut t, owner, 1)
+    let w = commit(mut m, move t)
+    push_actor(mut m, scope, owner, service, PH_STARTING, config, f, 0, 0)
+    continue_wait(mut m, id, w)?
+}
+
+/// A decision of the current task was committed with an actor frame on top.
+fn continue_wait(mut m: Machine, id: u64, w: Wake) fails { Trap } {
+    if w.kind == W_NONE { return park_registers(mut m, id) }
+    if w.kind == W_CANCELLED { return cancel_current(mut m, id) }
+    wake_actor(mut m, w)?
+}
+
+/// The waiting actor frame on top of the stack resumes with `w`.
+fn wake_actor(mut m: Machine, w: Wake) fails { Trap } {
+    let f = m.k
+    if kind_of(m, f) == F_ACTOR_SERVE {
+        let service = field(m, f, 1) >> 3
+        pop(mut m)
+        // The stop signal: the service loop ends and the installation with it.
+        if w.branch != 0 { return give(mut m, UNIT) }
+        // Run the clause for the accepted call.
+        push2(mut m, F_ACTOR_REPLY, 0, raw(w.aux), raw(service))
+        return perform(mut m, w.value, 0, true, NO_SYM)?
+    }
+    let scope = field(m, f, 1) >> 3
+    let owner = field(m, f, 2) >> 3
+    let service = field(m, f, 3) >> 3
+    let config = field(m, f, 5)
+    let body = field(m, f, 6)
+    pop(mut m)
+    if w.kind == W_RECEIVED {
+        // Ready: run `f` under the forwarding capability.
+        let proxy = alloc(mut m, O_INST, I_WORDS, config_def(m, config))
+        put(mut m, proxy, I_ENV, 0)
+        put(mut m, proxy, I_OUTER, m.ctx)
+        put(mut m, proxy, I_ACTIVE, raw(1))
+        put(mut m, proxy, I_STATE, UNIT)
+        put(mut m, proxy, I_FORWARD, raw(service + 1))
+        push_actor(mut m, scope, owner, service, PH_RUNNING, proxy, 0, 0, 0)
+        let outer = m.ctx
+        push1(mut m, F_REBIND, 0, outer)
+        m.ctx = alloc_link(mut m, proxy, 0, outer)
+        m.args.clear()
+        return apply(mut m, body, 0, true)?
+    }
+    // The owner exited before it was ready: its setup failed.
+    let failures: Vec<u64> = []
+    if !close_scope(mut m, scope, mut failures)? { fail internal(mut m, "an actor's scope outlived its owner") }
+    for i in 1..failures.len() { m.causes.push(failures[i]) }
+    if w.aux == EX_FAILURE { return fail_with(mut m, w.value) }
+    if w.aux == EX_CANCELLED { return transfer(mut m, TR_CANCEL, 0, 0) }
+    fail internal(mut m, "an actor's owner ended before it was ready")
+}
+
+/// Install `config` on an actor's owner: setup, then the service loop (`enter_body`).
+fn install_actor(mut m: Machine, service: u64, config: u64) fails { Trap } {
+    let def = config_def(m, config)
+    let scope: u64 = 0
+    if is_ptr(config) { for i in 0..size_of_obj(m, config) { scope = bind(mut m, scope, m.defs[def].params[i], at(m, config, i), i == 0) } }
+    push2(mut m, F_SETUP, 0, raw(service), raw(def))
+    run_block(mut m, m.defs[def].setup, 0, scope)?
+}
+
+/// On the owner: the installation is active. Signal the wrapper and serve.
+fn actor_ready(mut m: Machine, service: u64) fails { Trap } {
+    signal(mut m, service + 2)?
+    serve(mut m, service)?
+}
+
+fn signal(mut m: Machine, mailbox: u64) fails { Trap } {
+    let t = coordinate(mut m)?
+    if !m.sched.mailboxes[mailbox].open { fail misuse(mut m, "MailboxClosed") }
+    stage_submit(m, mut t, mailbox, UNIT, false)
+    let _ = publish(mut m, move t, false)
+}
+
+/// On the owner: wait for the next call, or the stop signal once no call is queued.
+fn serve(mut m: Machine, service: u64) fails { Trap } {
+    let id = current_task(mut m)?
+    let t = coordinate(mut m)?
+    offer_receive(m, mut t, service, 0)
+    offer_receive(m, mut t, service + 1, 1)
+    let w = commit(mut m, move t)
+    push1(mut m, F_ACTOR_SERVE, 0, raw(service))
+    continue_wait(mut m, id, w)?
+}
+
+/// On a caller: submit the request in `m.args` to the actor and wait for its reply.
+fn call_actor(mut m: Machine, calls: u64, effect: u64, op: u64, site: u64, capture: bool) fails { Trap } {
+    let n = m.args.len()
+    let r = alloc(mut m, O_REQUEST, n + 1, effect)
+    put(mut m, r, 0, raw(op))
+    for i in 0..n { put(mut m, r, i + 1, m.args[i]) }
+    let id = current_task(mut m)?
+    let t = coordinate(mut m)?
+    if !m.sched.mailboxes[calls].open { fail trap(mut m, "inactive-installation", "The actor has shut down", site) }
+    stage_submit(m, mut t, calls, r, true)
+    let w = commit(mut m, move t)
+    push1(mut m, F_ACTOR_CALL, 0, raw(if capture { 1 } else { 0 }))
+    if w.kind == W_NONE { return park_registers(mut m, id) }
+    if w.kind == W_CANCELLED { return cancel_current(mut m, id) }
+    fail internal(mut m, "an actor call settled before its reply")
+}
+
+/// The `F_ACTOR` frame on top is left with a `Next`: `f` returned (stop the loop after the
+/// queued calls) or something left early (cancel the owner); then wait for the owner.
+fn leave_actor(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) fails { Trap } {
+    let f = m.k
+    let scope = field(m, f, 1) >> 3
+    let owner = field(m, f, 2) >> 3
+    let service = field(m, f, 3) >> 3
+    let phase = field(m, f, 4)
+    let x = field(m, f, 5)
+    let y = field(m, f, 6)
+    let z = field(m, f, 7)
+    let u = field(m, f, 8)
+    pop(mut m)
+    let early = kind != NX_VALUE
+    // The owner exited: continue where the wrapper was going.
+    if phase == PH_CLOSING && !early { return close_actor(mut m, scope, owner, service, x >> 3, y, z, u)? }
+    if phase == PH_RUNNING { put(mut m, x, I_ACTIVE, 0) }
+    if early { cancel_scope(mut m, scope) } else { signal(mut m, service + 1)? }
+    // Stop admission. A queued call here comes from a task that is itself being cancelled.
+    let queued = close_mailbox(mut m, service)
+    for key in queued {
+        request_cancel(mut m, key >> 32)
+        flush(mut m)
+    }
+    close_actor(mut m, scope, owner, service, kind, a, b, c)?
+}
+
+/// Wait for the owner, then continue with the `Next`.
+fn close_actor(mut m: Machine, scope: u64, owner: u64, service: u64, kind: u64, a: u64, b: u64, c: u64) fails { Trap } {
+    let id = current_task(mut m)?
+    let failures: Vec<u64> = []
+    if !close_scope(mut m, scope, mut failures)? {
+        push_actor(mut m, scope, owner, service, PH_CLOSING, raw(kind), a, b, c)
+        return park_registers(mut m, id)
+    }
+    for e in failures { m.causes.push(e) }
+    proceed(mut m, kind, a, b, c)
+}

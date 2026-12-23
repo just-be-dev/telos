@@ -1,0 +1,9 @@
+effect Db = | Put(r: { a: Int, b: String }) -> Int | Get -> Int
+fn put<k, T, R>(x: { [k]: T, ..R }, q: Effect<Db, Int>) -> String {
+    match q {
+        Db.Put({ [k]: v, ..rest }) => k
+        Db.Get => k
+    }
+}
+fn main() { put({ a: 1 }, Effect<Db>.Get) }
+fn other() { put({ b: 1 }, Effect<Db>.Get) }

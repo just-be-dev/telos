@@ -1,0 +1,29 @@
+effect Counter = | Next -> Int
+impl a() for Counter {
+    Next, k => {
+        return k(1)
+        k(2)
+    }
+}
+impl b() for Counter {
+    Next, k => loop {
+        k(1)
+        break 3
+        k(2)
+    }
+}
+impl c() for Counter {
+    Next, k => {
+        1 > 2 ? { return 3 } ?? { return k(4) }
+        k(2)
+    }
+}
+impl d() for Counter {
+    Next, k => {
+        for i in 0..3 {
+            i > 1 ? { continue } ?? { break }
+            k(2)
+        }
+        k(3)
+    }
+}

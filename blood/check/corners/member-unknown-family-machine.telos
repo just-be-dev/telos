@@ -1,0 +1,8 @@
+fn label<F>(request: Effect<F>) -> String { match request { [k] => k } }
+machine door() {
+    effect = Open -> Int
+    state = Int
+    initial 0
+    n, Open => (n, n)
+}
+fn main() { label(Effect<Door>.Open) }

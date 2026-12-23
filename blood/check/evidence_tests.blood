@@ -1,0 +1,48 @@
+/// Evidence selection over whole programs. The expected texts are what the Rust checker
+/// reports and decides (tools/reference/elaboration) for the same programs; the broad
+/// comparison is tools/parity_elaboration.py.
+namespace check
+
+/// The routed evidence of a program, or its diagnostics.
+fn routed(text: str) -> str {
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return "too large" }
+    let parsed = try syntax.parse(source)
+    let .Ok(program) = parsed else { return "syntax" }
+    let r = check(program)
+    let out: Vec<str> = []
+    for d in r.diagnostics { out.push(d.message.clone()) }
+    for w in r.elaboration.canonical { for l in w.layers {
+        out.push(match l {
+            .Canonical(n) => "canonical $n"
+            .Adapter { arity, mapping } => "adapter $arity ${mapping.len()}"
+            .Bind { name, .. } => "bind $name"
+            .Recursive { slot, .. } => "recursive $slot"
+            .Forward { slot, .. } => "forward $slot"
+            .Rebind { source, effect } => match source { .With { effect: e, .. } => "with $e as $effect", .Incoming { effect: e, .. } => "incoming $e as $effect" }
+        })
+    } }
+    std.text.join(out, "; ")
+}
+
+const SHOW: str = "effect Show<T> = | Show(x: T) -> String\nimpl Show<Int> { Show(n) => \"{n}\" }\nimpl<T> Show<List<T>> requires Show<T> { Show(x) => \"l\" }\nimpl quiet() for Show<Int> { Show(n) => \"\" }\nimpl loud() for Show<Bool> { Show(n) => \"!\" }\n"
+
+test "a request installs the canonical implementation and its prerequisites" {
+    assert routed("${SHOW}fn main() { Show.Show([1]) }\n") == "canonical impl Show#76; canonical impl Show#40"
+}
+
+test "a nearer installation of another instance is bypassed" {
+    assert routed("${SHOW}fn main() { (Show.Show(1) given loud) given quiet }\n") == "with Show as Show"
+}
+
+test "a loop over a list takes the standard traversal" {
+    assert routed("fn main() { for x in [1] { let _ = x } }\n") == "canonical impl Iterate#std/List"
+}
+
+test "a callee gets one slot for each key it requires" {
+    assert routed("${SHOW}fn two(a: Int, b: Bool) requires { Show<Int>, Show<Bool> } { Show.Show(b) }\nfn main() { two(1, true) given loud }\n") == "incoming Show#slot1 as Show; forward Show; with Show as Show#slot1; bind impl Show#40"
+}
+
+test "overlapping heads are rejected" {
+    assert routed("${SHOW}impl Show<List<Int>> { Show(x) => \"\" }\n") == "This canonical implementation of Show overlaps an earlier one: both can match the same request (spec §5.6.3)"
+}

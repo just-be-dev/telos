@@ -1,0 +1,256 @@
+/// Desugaring before checking (port of telos-check/src/lift.rs): the traversal prelude, interface
+/// inclusion (spec §5.6.5), member rows (lift_rows.blood), constructor paths
+/// (lift_constructors.blood), implementation expressions (lift_expressions.blood) and spreads
+/// (§6.1.2). The rewrites that need the checker's evidence are in install.blood.
+namespace check
+
+struct LiftError {
+    code: str
+    message: str
+    at: core.Span
+}
+
+struct Lifted {
+    program: ast.Program
+    errors: Vec<LiftError>
+    /// Each effect's transitively included interfaces, in expansion order.
+    includes: Map<str, Vec<str>>
+    /// The declarations of the traversal prelude linked into the program.
+    library: Vec<str>
+    members: MemberExpansion
+}
+
+/// An operation with the interface declaring it.
+struct OpOrigin {
+    op: ast.OpCase
+    origin: str
+}
+
+struct Expanded {
+    ops: Vec<OpOrigin>
+    included: Vec<str>
+}
+
+struct Expansion {
+    effects: Map<str, ast.EffectDecl>
+    done: Map<str, Option<Expanded>>
+    errors: Vec<LiftError>
+}
+
+/// Desugar `p`. Idempotent.
+fn lift(p: ast.Program) -> Lifted {
+    let out = Lifted { program: p.clone(), errors: [], includes: Map.new(), library: [], members: MemberExpansion.new() }
+    out.library = syntax.link_iterate(mut out.program)
+    expand_inclusions(mut out)
+    expand_member_rows(mut out)
+    expand_constructors(mut out.program, mut out.errors)
+    lift_expressions(mut out)
+    expand_spreads(mut out)
+    out
+}
+
+fn expand_inclusions(mut out: Lifted) {
+    let x = Expansion { effects: Map.new(), done: Map.new(), errors: [] }
+    for d in out.program.decls { if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) } }
+    // Source order, so a cycle is reported from its first declaration.
+    for d in out.program.decls {
+        if d is .Effect(e) {
+            let path: Vec<str> = []
+            let _ = x.expand(e.name.name, mut path)
+        }
+    }
+    for i in 0..out.program.decls.len() {
+        let next: Option<ast.EffectDecl> = .None
+        if out.program.decls[i] is .Effect(e) {
+            let ready: Option<Expanded> = .None
+            if !e.includes.is_empty() { ready = x.done.lookup(e.name.name) ?? .None }
+            if ready is .Some(r) {
+                let decl = e.clone()
+                decl.cases = []
+                for o in r.ops { decl.cases.push(o.op.clone()) }
+                out.includes.insert(e.name.name.clone(), r.included.clone())
+                next = .Some(move decl)
+            }
+        }
+        if move next is .Some(decl) { out.program.decls[i] = .Effect(move decl) }
+    }
+    out.errors.append_move(std.mem.replace(mut x.errors, []))
+}
+
+fn same_types(a: Vec<ast.Type>, b: Vec<ast.Type>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !same_type(a[i], b[i]) { return false } }
+    true
+}
+
+/// Equality of annotations but for their spans.
+fn same_type(a: ast.Type, b: ast.Type) -> bool {
+    if a.kind is .Name { name, args } { if b.kind is .Name { name: other, args: others } { return name.name == other.name && same_types(args, others) } }
+    if a.kind is .Tuple(xs) { if b.kind is .Tuple(ys) { return same_types(xs, ys) } }
+    if a.kind is .Union(xs) { if b.kind is .Union(ys) { return same_types(xs, ys) } }
+    if a.kind is .Record { fields, rest } { if b.kind is .Record { fields: others, rest: other } {
+        let tails = match rest {
+            .Some(x) => if other is .Some(y) { x.name == y.name } else { false }
+            .None => other.is_none()
+        }
+        if !tails || fields.len() != others.len() { return false }
+        for i in 0..fields.len() { if fields[i].name.name != others[i].name.name || !same_type(fields[i].ty, others[i].ty) { return false } }
+        return true
+    } }
+    // Unresolved holes and computation rows stay distinct.
+    a == b
+}
+
+/// Whether two paths reach the same operation. Both must start at the same declaration;
+/// substituted arguments can be written at different include sites, so their spans need not agree.
+fn same_operation(a: ast.OpCase, b: ast.OpCase) -> bool {
+    if a.name != b.name || a.params.len() != b.params.len() { return false }
+    for i in 0..a.params.len() { if a.params[i].name != b.params[i].name || !same_type(a.params[i].ty, b.params[i].ty) { return false } }
+    match a.answer {
+        .Some(x) => if b.answer is .Some(y) { same_type(x, y) } else { false }
+        .None => b.answer.is_none()
+    }
+}
+
+fn substitute_types(items: Vec<ast.Type>, map: Map<str, ast.Type>) -> Vec<ast.Type> {
+    let out: Vec<ast.Type> = []
+    for t in items { out.push(substitute_type(t, map)) }
+    out
+}
+
+/// `t` with the names of `map` replaced.
+fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
+    if map.is_empty() { return t.clone() }
+    let kind: ast.TypeKind = match t.kind {
+        .Name { name, args } => {
+            if args.is_empty() { return map.lookup(name.name) ?? t.clone() }
+            .Name { name: name.clone(), args: substitute_types(args, map) }
+        }
+        .Tuple(items) => .Tuple(substitute_types(items, map))
+        .Union(items) => .Union(substitute_types(items, map))
+        .Record { fields, rest } => {
+            let out: Vec<ast.FieldType> = []
+            for f in fields { out.push(ast.FieldType { name: f.name.clone(), ty: substitute_type(f.ty, map) }) }
+            .Record { fields: move out, rest: rest.clone() }
+        }
+        .Fn { params, ret, reqs } => {
+            let result: Option<Box<ast.Type>> = .None
+            if ret is .Some(r) { result = .Some(Box.new(substitute_type(r.view(), map))) }
+            .Fn { params: substitute_types(params, map), ret: move result, reqs: reqs.clone() }
+        }
+        .Full { payload, rows } => .Full { payload: Box.new(substitute_type(payload.view(), map)), rows: rows.clone() }
+        .Hole | .Spread(_) => t.kind.clone()
+    }
+    ast.Type { kind: move kind, span: t.span }
+}
+
+fn Expansion.fail_(mut x: Expansion, code: str, move message: str, at: core.Span) { x.errors.push(LiftError { code: code.clone(), message: move message, at }) }
+
+fn Expansion.expand(mut x: Expansion, name: str, mut path: Vec<str>) -> Option<Expanded> {
+    if x.done.lookup(name) is .Some(d) { return d }
+    let .Some(decl) = x.effects.lookup(name) else { return .None }
+    path.push(name.clone())
+    let ops: Vec<OpOrigin> = []
+    for k in decl.cases { ops.push(OpOrigin { op: k.clone(), origin: name.clone() }) }
+    let included: Vec<str> = []
+    let failed = false
+    for inc in decl.includes {
+        let target = inc.name.name.clone()
+        let at = path.len()
+        for i in 0..path.len() { if path[i] == target && at == path.len() { at = i } }
+        if at < path.len() {
+            let cycle: Vec<str> = []
+            for i in at..path.len() { cycle.push(path[i].clone()) }
+            x.fail_(INCLUSION, "Interface inclusion is cyclic: ${std.text.join(cycle, " -> ")} -> $target (spec §5.6.5)", inc.span)
+            failed = true
+            continue
+        }
+        let .Some(inner) = x.effects.lookup(target) else {
+            x.fail_(UNKNOWN_EFFECT, "$name includes unknown effect $target", inc.name.span)
+            failed = true
+            continue
+        }
+        if inner.type_params.len() != inc.args.len() {
+            x.fail_(UNKNOWN_TYPE, "$target takes ${inner.type_params.len()} type argument(s) but ..$target gives ${inc.args.len()}", inc.span)
+            failed = true
+            continue
+        }
+        let .Some(e) = x.expand(target, mut path) else {
+            failed = true
+            continue
+        }
+        let map: Map<str, ast.Type> = Map.new()
+        for i in 0..inner.type_params.len() { map.insert(inner.type_params[i].name.clone(), inc.args[i].clone()) }
+        for o in e.ops {
+            let case = o.op.clone()
+            for q in mut case.params { q.ty = substitute_type(q.ty, map) }
+            if o.op.answer is .Some(t) { case.answer = .Some(substitute_type(t, map)) }
+            let op = case.name.name.clone()
+            let other: Option<u64> = .None
+            for i in 0..ops.len() { if ops[i].op.name.name == op && other.is_none() { other = .Some(i) } }
+            if other is .Some(i) {
+                // A diamond is the same nominal operation along two paths.
+                if ops[i].origin != o.origin || !same_operation(ops[i].op, case) {
+                    x.fail_(INCLUSION, "$name has two operations named $op (${ops[i].origin}.$op and ${o.origin}.$op); qualified clauses are not supported by this implementation", inc.span)
+                    failed = true
+                }
+            } else { ops.push(OpOrigin { op: move case, origin: o.origin.clone() }) }
+        }
+        if !list_has(included, target) { included.push(target) }
+        for n in e.included { if !list_has(included, n) { included.push(n.clone()) } }
+    }
+    let _ = try path.pop()
+    let result: Option<Expanded> = if failed { .None } else { .Some(Expanded { ops, included }) }
+    x.done.insert(name.clone(), result.clone())
+    result
+}
+
+fn expand_spreads(mut out: Lifted) {
+    let effects: Map<str, Vec<ast.OpCase>> = Map.new()
+    for d in out.program.decls { if d is .Effect(e) { effects.insert(e.name.name.clone(), e.cases.clone()) } }
+    for i in 0..out.program.decls.len() {
+        let next: Option<ast.ImplDecl> = .None
+        if out.program.decls[i] is .Impl(d) { if !d.spreads.is_empty() && effects.contains(d.effect.name) { next = .Some(d.clone()) } }
+        let .Some(d) = next else { continue }
+        let spreads = std.mem.replace(mut d.spreads, [])
+        let unknown: Option<ast.Ident> = .None
+        for s in spreads {
+            let known = !starts_lowercase(s.name)
+            for q in d.params { if q.name.name == s.name { known = true } }
+            // Only the first lowercase spread is looked at, as in Rust.
+            if starts_lowercase(s.name) {
+                if !known { unknown = .Some(s.clone()) }
+                break
+            }
+        }
+        if unknown is .Some(s) {
+            out.errors.push(LiftError { code: UNKNOWN_NAME, message: "..${s.name} spreads ${s.name}, which is not a parameter of ${d.display_name()}", at: s.span })
+        } else if spreads.len() > 1 {
+            out.errors.push(LiftError { code: HANDLER, message: "${d.display_name()} spreads more than one source; only one spread is supported by this implementation", at: spreads[1].span })
+        } else {
+            for op in effects.lookup(d.effect.name) ?? [] {
+                let written = false
+                for k in d.clauses { if k.op.name == op.name.name { written = true } }
+                if !written { d.clauses.push(forwarding_clause(spreads[0], op.name, op.params.len())) }
+            }
+        }
+        out.program.decls[i] = .Impl(d)
+    }
+}
+
+fn starts_lowercase(name: str) -> bool { !name.is_empty() && name.byte(0) >= 'a' && name.byte(0) <= 'z' }
+
+/// `Op(#0, ...) => source.Op(#0, ...)`, at the spread.
+fn forwarding_clause(source: ast.Ident, op: ast.Ident, arity: u64) -> ast.Clause {
+    let at = source.span
+    let id = ast.Ident { name: op.name.clone(), span: at }
+    let patterns: Vec<ast.Pattern> = []
+    let args: Vec<ast.Arg> = []
+    for i in 0..arity {
+        patterns.push(ast.Pattern { kind: .Bind(ast.Ident { name: "#spread$i", span: at }), span: at })
+        args.push(.Expr(ast.Expr { kind: .Var("#spread$i"), span: at }))
+    }
+    let body = ast.Expr { kind: .Member { object: Box.new(ast.Expr { kind: .Var(source.name.clone()), span: at }), name: id.clone() }, span: at }
+    if arity > 0 { body = ast.Expr { kind: .Call { callee: Box.new(body), args, open: at }, span: at } }
+    ast.Clause { op: id, patterns, resume: .None, body, span: at }
+}

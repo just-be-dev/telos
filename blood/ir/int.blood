@@ -1,0 +1,77 @@
+/// Integer literals (port of telos-ir/src/int.rs).
+namespace ast
+
+@derive(Eq, Hash)
+pub struct IntLiteral {
+    pub negative: bool
+    pub digits: str
+}
+
+/// `.None` when `digits` is empty or holds anything but ASCII digits.
+pub fn IntLiteral.from_digits(negative: bool, digits: str) -> Option<IntLiteral> {
+    let n = digits.len()
+    if n == 0 { return .None }
+    let zeros: u64 = 0
+    let leading = true
+    for i in 0..n {
+        let b = digits.byte(i)
+        if b < '0' || b > '9' { return .None }
+        if leading && b == '0' { zeros += 1 } else { leading = false }
+    }
+    let kept: str = if zeros == n { "0" } else { digits[zeros..n].clone() }
+    let is_zero = zeros == n
+    .Some(IntLiteral { negative: negative && !is_zero, digits: move kept })
+}
+
+pub fn IntLiteral.negated(x: IntLiteral) -> IntLiteral {
+    IntLiteral { negative: !x.negative && x.digits != "0", digits: x.digits.clone() }
+}
+
+fn step(digits: str, up: bool) -> str {
+    let out: Vec<u8> = std.bytes.of_str(digits)
+    let i = out.len()
+    let full: u8 = if up { '9' } else { '0' }
+    let roll: u8 = if up { '0' } else { '9' }
+    let carry = true
+    while carry && i > 0 {
+        i -= 1
+        if out[i] == full { out[i] = roll } else {
+            if up { out[i] += 1 } else { out[i] -= 1 }
+            carry = false
+        }
+    }
+    let text: str = std.text.from_utf8(out) ?? ""
+    if carry && up { "1$text" } else { move text }
+}
+
+pub fn IntLiteral.succ(x: IntLiteral) -> IntLiteral {
+    if x.negative { x.negated().pred().negated() } else { IntLiteral { negative: false, digits: step(x.digits, true) } }
+}
+
+pub fn IntLiteral.pred(x: IntLiteral) -> IntLiteral {
+    if x.negative || x.digits == "0" { return IntLiteral { negative: true, digits: step(x.digits, true) } }
+    IntLiteral.from_digits(false, step(x.digits, false)) ?? IntLiteral { negative: false, digits: "0" }
+}
+
+pub fn IntLiteral.to_i64(x: IntLiteral) -> Option<i64> {
+    let text = x.show()
+    (try std.num.parse_i64(text)).ok()
+}
+
+pub fn IntLiteral.show(x: IntLiteral) -> str {
+    if x.negative { "-${x.digits}" } else { x.digits.clone() }
+}
+
+fn magnitude(a: IntLiteral, b: IntLiteral) -> Ordering {
+    if a.digits.len() != b.digits.len() { return a.digits.len().cmp(b.digits.len()) }
+    a.digits.cmp(b.digits)
+}
+
+impl std.Ord for IntLiteral {
+    fn unordered(a: IntLiteral) -> bool { false }
+    fn cmp(a: IntLiteral, b: IntLiteral) -> Ordering {
+        if !a.negative && !b.negative { return magnitude(a, b) }
+        if a.negative && b.negative { return magnitude(b, a) }
+        if a.negative { .Less } else { .Greater }
+    }
+}

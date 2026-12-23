@@ -1,0 +1,47 @@
+/// Diagnostics shared by every phase (port of telos-core/src/diagnostic.rs).
+/// `code` is a kebab-case string; the Rust crate checks that at compile time.
+namespace core
+
+@derive(Copy, Eq)
+pub enum Severity { Error, Warning, Incomplete }
+
+pub fn Severity.as_str(s: Severity) -> str {
+    match s { .Error => "error", .Warning => "warning", .Incomplete => "incomplete" }
+}
+
+@derive(Copy, Eq)
+pub enum Phase { Syntax, Check, Runtime, Host }
+
+pub fn Phase.as_str(p: Phase) -> str {
+    match p { .Syntax => "syntax", .Check => "check", .Runtime => "runtime", .Host => "host" }
+}
+
+@derive(Eq)
+pub struct Diagnostic {
+    pub phase: Phase
+    pub severity: Severity
+    pub code: str
+    pub message: str
+    pub span: Option<Span>
+}
+
+pub fn Diagnostic.error(phase: Phase, move code: str, move message: str, span: Option<Span>) -> Diagnostic {
+    Diagnostic { phase, severity: .Error, code: move code, message: move message, span }
+}
+
+/// 1-based line and UTF-16 column.
+pub fn Diagnostic.js_location(d: Diagnostic, source: Source) -> Option<(u32, u32)> {
+    if d.span is .Some(span) {
+        let p = source.position(span.start)
+        .Some((p.line, p.utf16_column))
+    } else { .None }
+}
+
+pub fn Diagnostic.render(d: Diagnostic, source: Source) -> str {
+    let severity = d.severity.as_str()
+    if d.js_location(source) is .Some(at) {
+        "${source.name}:${at.0}:${at.1}: $severity[${d.code}]: ${d.message}"
+    } else {
+        "${source.name}: $severity[${d.code}]: ${d.message}"
+    }
+}

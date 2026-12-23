@@ -1,0 +1,14 @@
+type Rec<X> = | Rn | Rc(Rec<X>, List<X>)
+type Two<X, Y> = | Tn | Tc(Two<Y, X>) | Tv(X)
+error E
+fn a(x: Rec<fn(Int) -> Int>) { x == x }
+fn b(x) { [x, Rn]
+    x == Rc(Rn, [fn(y) { y }]) }
+fn c(x: Two<Int, fn() -> Int>) { x == x }
+fn d(x, y) { [x, Tc(y)]
+    x == x }
+fn e(x: Two<Result<Int, E>, { a: Int }>) { x == x }
+fn f<R>(x: Two<{ a: Int, ..R }, (R, Int?)>) { x == x }
+fn g(x) { let Tv(v) = x
+    v.a == 1
+    x == x }

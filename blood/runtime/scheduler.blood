@@ -1,0 +1,556 @@
+/// Deterministic scheduling for structured concurrency (port of scheduler/mod.rs and
+/// path.rs; spec §9.3-§9.5).
+///
+/// The scheduler decides from logical state and ordered host input alone which task runs
+/// next. The ready queue is FIFO; tasks woken by one event join it in creation order. Every
+/// wait is one decision named by a key, `task << 32 | generation`, which goes stale when the
+/// decision settles, is cancelled or the task waits again.
+///
+/// The Rust is generic over fibers and values; here they are the machine's. Its `Transition`
+/// borrows the scheduler while it stages changes; here it is a value the caller commits.
+namespace rt
+
+pub const NO_TASK: u64 = 0xFFFF_FFFF
+
+const TS_READY: u64 = 0
+const TS_RUNNING: u64 = 1
+const TS_PARKED: u64 = 2
+/// Exited; its exit stays observable until its scope closes.
+const TS_DONE: u64 = 3
+/// Reclaimed with its scope.
+const TS_GONE: u64 = 4
+
+const CN_NONE: u64 = 0
+const CN_REQUESTED: u64 = 1
+const CN_DELIVERED: u64 = 2
+
+// How a task ended (`Exit`).
+const EX_NONE: u64 = 0
+const EX_SUCCESS: u64 = 1
+const EX_FAILURE: u64 = 2
+const EX_CANCELLED: u64 = 3
+
+// What a parked task resumes with (`Resume`).
+const W_NONE: u64 = 0
+const W_VALUE: u64 = 1     // branch, value
+const W_RECEIVED: u64 = 2  // branch, value; aux: the reply address or 0
+const W_JOINED: u64 = 3    // branch, value; aux: the exit
+const W_SETTLED: u64 = 4
+const W_CANCELLED: u64 = 5
+
+@derive(Copy)
+pub struct Wake {
+    pub kind: u64
+    pub branch: u64
+    pub value: u64
+    pub aux: u64
+}
+
+fn wake_of(kind: u64) -> Wake { Wake { kind, branch: 0, value: UNIT, aux: 0 } }
+
+/// The registers of a task that is not running (`Fiber`). `scopes` holds the task's open
+/// `Task.scope`s, innermost last.
+pub struct Fiber {
+    pub k: u64
+    pub depth: u64
+    pub ctx: u64
+    pub prompt: u64
+    pub mode: u64
+    pub pending: bool
+    pub effect: u64
+    pub op: u64
+    pub capture: bool
+    pub args: Vec<u64>
+    pub cancel_requested: bool
+    pub scopes: Vec<u64>
+}
+
+fn idle_fiber() -> Fiber {
+    Fiber { k: 0, depth: 0, ctx: 0, prompt: 0, mode: M_STOPPED, pending: false, effect: 0, op: 0, capture: false, args: [], cancel_requested: false, scopes: [] }
+}
+
+struct Task {
+    /// The fork indices from the root down; the root is `0`, its second child `0.1`.
+    path: Vec<u32>
+    /// The scope this task was forked into, or `NO_TASK` for the root.
+    scope: u64
+    fiber: Fiber
+    state: u64
+    generation: u64
+    forks: u32
+    /// Open scopes this task owns, innermost last, actors' included.
+    scopes: Vec<u64>
+    cancel: u64
+    resume: Wake
+    exit: u64
+    exit_value: u64
+    /// Decisions observing this task's exit, with their branches.
+    joiners: Vec<(u64, u64)>
+}
+
+struct TaskScope {
+    owner: u64
+    children: Vec<u64>
+    live: u64
+    closing: u64
+    /// The children's errors in exit order.
+    failures: Vec<u64>
+    open: bool
+}
+
+@derive(Copy)
+struct Submission {
+    value: u64
+    reply_to: u64
+}
+
+struct Mailbox {
+    open: bool
+    submissions: Vec<Submission>
+    receivers: Vec<(u64, u64)>
+}
+
+/// A host event for the next turn boundary: an answer, or (`key` 0) a cancellation of `task`.
+@derive(Copy)
+struct HostEvent {
+    key: u64
+    task: u64
+    branch: u64
+    value: u64
+}
+
+/// A host request a parked task waits on.
+@derive(Copy)
+pub struct HostWait {
+    /// Unique within the run, in issue order.
+    pub id: u64
+    pub key: u64
+    pub task: u64
+    /// The alternative of the task's decision this request settles (§9.5).
+    pub branch: u64
+    /// A `Wait` leaf's description; 0: the task's suspended operation.
+    pub leaf: u64
+}
+
+/// The tasks of a run, once it forked.
+pub struct Sched {
+    pub forked: bool
+    tasks: Vec<Task>
+    scopes: Vec<TaskScope>
+    mailboxes: Vec<Mailbox>
+    ready: Vec<u64>
+    ready_at: u64
+    current: u64
+    woken: Vec<u64>
+    inbox: Vec<HostEvent>
+    /// Outstanding host requests, in issue order.
+    pub host: Vec<HostWait>
+    next_request: u64
+    /// Requests issued since the host last looked, `(id, effect, operation)`; withdrawn ones
+    /// too.
+    pub issued: Vec<(u64, u64, u64)>
+    /// The first defect of a task, an index into `defects`, once the run is failing.
+    failing: Option<u64>
+}
+
+fn Sched.new() -> Sched {
+    Sched {
+        forked: false, tasks: [], scopes: [], mailboxes: [], ready: [], ready_at: 0, current: NO_TASK, woken: [], inbox: []
+        host: [], next_request: 0, issued: [], failing: .None
+    }
+}
+
+/// A misuse of the scheduler: a runtime defect, never a script outcome.
+@cold fn misuse(mut m: Machine, what: str) -> Trap { internal(mut m, "scheduler: $what") }
+
+// --- tasks and turns --------------------------------------------------------------------------
+
+fn spawn(mut m: Machine, move path: Vec<u32>, scope: u64, move fiber: Fiber) -> u64 {
+    let id = m.sched.tasks.len()
+    m.sched.tasks.push(Task {
+        path: move path, scope, fiber: move fiber, state: TS_READY, generation: 0, forks: 0, scopes: [], cancel: CN_NONE
+        resume: wake_of(W_NONE), exit: EX_NONE, exit_value: UNIT, joiners: []
+    })
+    m.sched.ready.push(id)
+    id
+}
+
+/// A task's path as text (`0.1.0`).
+fn path_text(m: Machine, id: u64) -> str {
+    let out: str = "0"
+    for i in m.sched.tasks[id].path { out.push(".$i") }
+    out
+}
+
+fn current_task(mut m: Machine) -> u64 fails { Trap } {
+    if m.sched.current == NO_TASK { fail misuse(mut m, "NoCurrentTask") }
+    m.sched.current
+}
+
+fn take_ready(mut m: Machine) -> u64 {
+    let i = m.sched.ready_at
+    if i >= m.sched.ready.len() { return NO_TASK }
+    let id = m.sched.ready[i]
+    i += 1
+    // Give the consumed front back once it is most of the queue.
+    if i * 2 > m.sched.ready.len() {
+        let n = m.sched.ready.len() - i
+        for j in 0..n { m.sched.ready[j] = m.sched.ready[i + j] }
+        m.sched.ready.truncate(n)
+        i = 0
+    }
+    m.sched.ready_at = i
+    id
+}
+
+/// The turn boundary: deliver posted host events in posting order, then make the front of the
+/// ready queue current. `NO_TASK`: nothing is runnable.
+fn next_turn(mut m: Machine) -> u64 fails { Trap } {
+    if m.sched.current != NO_TASK { fail misuse(mut m, "TurnInProgress") }
+    let i: u64 = 0
+    while i < m.sched.inbox.len() {
+        let e = m.sched.inbox[i]
+        i += 1
+        if e.key == 0 { request_cancel(mut m, e.task) } else { let _ = settle(mut m, e.key, Wake { kind: W_VALUE, branch: e.branch, value: e.value, aux: 0 }) }
+        flush(mut m)
+    }
+    m.sched.inbox.clear()
+    let id = take_ready(mut m)
+    if id != NO_TASK {
+        m.sched.tasks[id].state = TS_RUNNING
+        m.sched.current = id
+    }
+    id
+}
+
+fn take_resume(mut m: Machine, id: u64) -> Wake {
+    let w = m.sched.tasks[id].resume
+    m.sched.tasks[id].resume = wake_of(W_NONE)
+    w
+}
+
+/// Whether `key`'s decision is still pending.
+fn is_pending(m: Machine, key: u64) -> bool {
+    let t = key >> 32
+    t < m.sched.tasks.len() && m.sched.tasks[t].state == TS_PARKED && m.sched.tasks[t].generation == key & 0xFFFF_FFFF
+}
+
+/// Settle a parked decision now and append its task in this event's wake order. `false`: the
+/// key is stale.
+fn settle(mut m: Machine, key: u64, w: Wake) -> bool {
+    if !is_pending(m, key) { return false }
+    let t = key >> 32
+    m.sched.tasks[t].state = TS_READY
+    m.sched.tasks[t].resume = w
+    m.sched.woken.push(t)
+    true
+}
+
+/// Append the tasks woken by one event in creation order (§9.3 tie rule).
+fn flush(mut m: Machine) {
+    if m.sched.woken.is_empty() { return }
+    m.sched.woken.sort()
+    let last = NO_TASK
+    for i in 0..m.sched.woken.len() {
+        let t = m.sched.woken[i]
+        if t != last { m.sched.ready.push(t) }
+        last = t
+    }
+    m.sched.woken.clear()
+}
+
+/// Answer an accepted submission in one nonblocking transition; a stale address drops it.
+fn reply(mut m: Machine, to: u64, value: u64) {
+    if settle(mut m, to, Wake { kind: W_VALUE, branch: 0, value, aux: 0 }) { flush(mut m) }
+}
+
+// --- cancellation -----------------------------------------------------------------------------
+
+/// Request cancellation of `root` and its descendants. A parked task's decision is withdrawn;
+/// a ready or running one observes it at its next turn or wait.
+fn request_cancel(mut m: Machine, root: u64) {
+    let work: Vec<u64> = [root]
+    while (try work.pop()).ok() is .Some(id) {
+        let state = m.sched.tasks[id].state
+        if state >= TS_DONE || m.sched.tasks[id].cancel != CN_NONE { continue }
+        m.sched.tasks[id].cancel = CN_REQUESTED
+        if state == TS_PARKED {
+            m.sched.tasks[id].cancel = CN_DELIVERED
+            m.sched.tasks[id].generation = next_generation(m, id)
+            m.sched.tasks[id].state = TS_READY
+            m.sched.tasks[id].resume = wake_of(W_CANCELLED)
+            m.sched.woken.push(id)
+        }
+        for i in 0..m.sched.tasks[id].scopes.len() {
+            let s = m.sched.tasks[id].scopes[i]
+            let n = m.sched.scopes[s].children.len()
+            for j in 0..n { work.push(m.sched.scopes[s].children[n - 1 - j]) }
+        }
+    }
+}
+
+fn next_generation(m: Machine, id: u64) -> u64 { (m.sched.tasks[id].generation + 1) & 0xFFFF_FFFF }
+
+fn cancel_scope(mut m: Machine, scope: u64) {
+    for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i]) }
+    flush(mut m)
+}
+
+/// Deliver a pending cancellation request to a running task, once.
+fn take_cancellation(mut m: Machine, id: u64) -> bool {
+    if m.sched.tasks[id].cancel != CN_REQUESTED { return false }
+    m.sched.tasks[id].cancel = CN_DELIVERED
+    true
+}
+
+// --- scopes -------------------------------------------------------------------------------------
+
+fn open_scope(mut m: Machine) -> u64 fails { Trap } {
+    let owner = current_task(mut m)?
+    let id = m.sched.scopes.len()
+    m.sched.scopes.push(TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true })
+    m.sched.tasks[owner].scopes.push(id)
+    id
+}
+
+/// Fork a child into `scope` and append it to the ready queue; the current task keeps running.
+fn fork_into(mut m: Machine, scope: u64, move fiber: Fiber) -> u64 fails { Trap } {
+    let owner = current_task(mut m)?
+    if !m.sched.scopes[scope].open { fail misuse(mut m, "Unknown") }
+    if m.sched.scopes[scope].owner != owner { fail misuse(mut m, "NotScopeOwner") }
+    let path = m.sched.tasks[owner].path.clone()
+    path.push(m.sched.tasks[owner].forks)
+    m.sched.tasks[owner].forks += 1
+    let id = spawn(mut m, move path, scope, move fiber)
+    m.sched.scopes[scope].children.push(id)
+    m.sched.scopes[scope].live += 1
+    id
+}
+
+/// Close the current task's innermost scope. `false`: children are still live and the owner is
+/// parked until the last one exits. Otherwise the scope is gone, its children are reclaimed
+/// and `failures` holds what they failed with.
+fn close_scope(mut m: Machine, scope: u64, mut failures: Vec<u64>) -> bool fails { Trap } {
+    let owner = current_task(mut m)?
+    if !m.sched.scopes[scope].open { fail misuse(mut m, "Unknown") }
+    if m.sched.scopes[scope].owner != owner { fail misuse(mut m, "NotScopeOwner") }
+    let n = m.sched.tasks[owner].scopes.len()
+    if n == 0 || m.sched.tasks[owner].scopes[n - 1] != scope { fail misuse(mut m, "NotInnermostScope") }
+    if m.sched.scopes[scope].live > 0 {
+        let key = park(mut m, owner)
+        m.sched.scopes[scope].closing = key
+        return false
+    }
+    failures.clear()
+    for i in 0..m.sched.scopes[scope].failures.len() { failures.push(m.sched.scopes[scope].failures[i]) }
+    for i in 0..m.sched.scopes[scope].children.len() {
+        let c = m.sched.scopes[scope].children[i]
+        m.sched.tasks[c].state = TS_GONE
+        m.sched.tasks[c].path = []
+        m.sched.tasks[c].exit = EX_NONE
+        m.sched.tasks[c].exit_value = UNIT
+        m.sched.tasks[c].resume = wake_of(W_NONE)
+    }
+    m.sched.scopes[scope] = TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: false }
+    m.sched.tasks[owner].scopes.truncate(n - 1)
+    true
+}
+
+fn park(mut m: Machine, id: u64) -> u64 {
+    let g = next_generation(m, id)
+    m.sched.tasks[id].generation = g
+    m.sched.tasks[id].state = TS_PARKED
+    m.sched.current = NO_TASK
+    (id << 32) | g
+}
+
+/// End the current task. Wakes its observers and, in its scope, records a failure, cancels
+/// live siblings on failure (§9 rule 4) and wakes a closing owner once no child is live.
+fn exit_current(mut m: Machine, exit: u64, value: u64) fails { Trap } {
+    let id = current_task(mut m)?
+    if m.sched.tasks[id].scopes.len() > 0 { fail misuse(mut m, "ScopeStillOpen") }
+    m.sched.tasks[id].state = TS_DONE
+    m.sched.tasks[id].fiber = idle_fiber()
+    m.sched.tasks[id].exit = exit
+    m.sched.tasks[id].exit_value = value
+    let joiners = std.mem.take(mut m.sched.tasks[id].joiners)
+    m.sched.current = NO_TASK
+    // A joiner that moved on is stale.
+    for j in joiners { let _ = settle(mut m, j.0, Wake { kind: W_JOINED, branch: j.1, value, aux: exit }) }
+    let scope = m.sched.tasks[id].scope
+    if scope != NO_TASK {
+        m.sched.scopes[scope].live -= 1
+        let closing: u64 = 0
+        if m.sched.scopes[scope].live == 0 {
+            closing = m.sched.scopes[scope].closing
+            m.sched.scopes[scope].closing = 0
+        }
+        if exit == EX_FAILURE {
+            m.sched.scopes[scope].failures.push(value)
+            for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i]) }
+        }
+        if closing != 0 { let _ = settle(mut m, closing, wake_of(W_SETTLED)) }
+    }
+    flush(mut m)
+}
+
+// --- mailboxes ------------------------------------------------------------------------------------
+
+fn open_mailbox(mut m: Machine) -> u64 {
+    m.sched.mailboxes.push(Mailbox { open: true, submissions: [], receivers: [] })
+    m.sched.mailboxes.len() - 1
+}
+
+/// Stop admission and drop the queued submissions; returns the reply addresses still waited on.
+fn close_mailbox(mut m: Machine, id: u64) -> Vec<u64> {
+    m.sched.mailboxes[id].open = false
+    let queued = std.mem.take(mut m.sched.mailboxes[id].submissions)
+    let out: Vec<u64> = []
+    for s in queued { if s.reply_to != 0 && is_pending(m, s.reply_to) { out.push(s.reply_to) } }
+    out
+}
+
+// --- coordinate -----------------------------------------------------------------------------------
+
+/// One serialized transition of the current task (§9.5.3): it stages settlements and the
+/// registrations of the task's fresh decision, and `commit` publishes them together. Offer a
+/// choice's leaves in order: once one settles the decision, later ones do nothing.
+struct Transition {
+    me: u64
+    own: Wake
+    settlements: Vec<(u64, Wake)>
+    /// Consumed entries of committed queues, `(mailbox, index)`.
+    taken: Vec<(u64, u64)>
+    taken_receivers: Vec<(u64, u64)>
+    submissions: Vec<(u64, Submission)>
+    receivers: Vec<(u64, u64)>
+    joins: Vec<(u64, u64)>
+}
+
+fn coordinate(mut m: Machine) -> Transition fails { Trap } {
+    let id = current_task(mut m)?
+    Transition {
+        me: (id << 32) | next_generation(m, id), own: wake_of(W_NONE)
+        settlements: [], taken: [], taken_receivers: [], submissions: [], receivers: [], joins: []
+    }
+}
+
+/// Whether `key` is still pending, counting settlements staged so far.
+fn still_pending(m: Machine, t: Transition, key: u64) -> bool {
+    if key == t.me { return t.own.kind == W_NONE }
+    if !is_pending(m, key) { return false }
+    for s in t.settlements { if s.0 == key { return false } }
+    true
+}
+
+fn has_pair(v: Vec<(u64, u64)>, a: u64, b: u64) -> bool {
+    for x in v { if x.0 == a && x.1 == b { return true } }
+    false
+}
+
+/// Offer a receive from mailbox `mb` as alternative `branch`.
+fn offer_receive(m: Machine, mut t: Transition, mb: u64, branch: u64) {
+    if t.own.kind != W_NONE { return }
+    for i in 0..m.sched.mailboxes[mb].submissions.len() {
+        let s = m.sched.mailboxes[mb].submissions[i]
+        if has_pair(t.taken, mb, i) || (s.reply_to != 0 && (s.reply_to == t.me || !still_pending(m, t, s.reply_to))) { continue }
+        t.taken.push((mb, i))
+        t.own = Wake { kind: W_RECEIVED, branch, value: s.value, aux: s.reply_to }
+        return
+    }
+    t.receivers.push((mb, branch))
+}
+
+/// Submit `value` to mailbox `mb`: hand it to the oldest pending receiver, or queue it. With
+/// `reply` the current decision is its reply address.
+fn stage_submit(m: Machine, mut t: Transition, mb: u64, value: u64, reply: bool) {
+    let reply_to: u64 = if reply { t.me } else { 0 }
+    for i in 0..m.sched.mailboxes[mb].receivers.len() {
+        let r = m.sched.mailboxes[mb].receivers[i]
+        if has_pair(t.taken_receivers, mb, i) || r.0 == t.me || !still_pending(m, t, r.0) { continue }
+        t.taken_receivers.push((mb, i))
+        t.settlements.push((r.0, Wake { kind: W_RECEIVED, branch: r.1, value, aux: reply_to }))
+        return
+    }
+    t.submissions.push((mb, Submission { value, reply_to }))
+}
+
+/// Offer observation of `task`'s exit as alternative `branch`. The caller has checked that the
+/// task was not reclaimed.
+fn offer_join(m: Machine, mut t: Transition, task: u64, branch: u64) {
+    if t.own.kind != W_NONE { return }
+    if m.sched.tasks[task].exit != EX_NONE {
+        t.own = Wake { kind: W_JOINED, branch, value: m.sched.tasks[task].exit_value, aux: m.sched.tasks[task].exit }
+        return
+    }
+    t.joins.push((task, branch))
+}
+
+/// Publish the transition. `W_NONE`: the task is parked on `me`. A pending cancellation request
+/// withdraws the whole transition instead.
+fn commit(mut m: Machine, move t: Transition) -> Wake {
+    if t.own.kind == W_NONE && take_cancellation(mut m, t.me >> 32) { return wake_of(W_CANCELLED) }
+    publish(mut m, move t, true)
+}
+
+/// Publish; without `wait` the task keeps running and its registrations are dropped.
+fn publish(mut m: Machine, move t: Transition, wait: bool) -> Wake {
+    // Highest index first, so that indices stay valid.
+    t.taken.sort()
+    for i in 0..t.taken.len() {
+        let p = t.taken[t.taken.len() - 1 - i]
+        let _ = (try m.sched.mailboxes[p.0].submissions.remove(p.1)).ok()
+    }
+    t.taken_receivers.sort()
+    for i in 0..t.taken_receivers.len() {
+        let p = t.taken_receivers[t.taken_receivers.len() - 1 - i]
+        let _ = (try m.sched.mailboxes[p.0].receivers.remove(p.1)).ok()
+    }
+    let parks = wait && t.own.kind == W_NONE
+    for s in t.submissions { if s.1.reply_to == 0 || parks { m.sched.mailboxes[s.0].submissions.push(s.1) } }
+    for s in t.settlements { let _ = settle(mut m, s.0, s.1) }
+    if parks {
+        for r in t.receivers { m.sched.mailboxes[r.0].receivers.push((t.me, r.1)) }
+        for j in t.joins { m.sched.tasks[j.0].joiners.push((t.me, j.1)) }
+    }
+    let id = t.me >> 32
+    m.sched.tasks[id].generation = t.me & 0xFFFF_FFFF
+    if parks {
+        m.sched.tasks[id].state = TS_PARKED
+        m.sched.current = NO_TASK
+    }
+    // Drop withdrawn registrations so queues hold only live entries.
+    for mb in 0..m.sched.mailboxes.len() {
+        let rs = std.mem.take(mut m.sched.mailboxes[mb].receivers)
+        for r in rs { if is_pending(m, r.0) { m.sched.mailboxes[mb].receivers.push(r) } }
+        let ss = std.mem.take(mut m.sched.mailboxes[mb].submissions)
+        for s in ss { if s.reply_to == 0 || is_pending(m, s.reply_to) { m.sched.mailboxes[mb].submissions.push(s) } }
+    }
+    flush(mut m)
+    t.own
+}
+
+// --- collection -----------------------------------------------------------------------------------
+
+/// Move everything the scheduler keeps alive (heap.blood).
+fn move_tasks(mut m: Machine) {
+    for i in 0..m.sched.tasks.len() {
+        if m.sched.tasks[i].state == TS_GONE { continue }
+        m.sched.tasks[i].fiber.k = move_word(mut m, m.sched.tasks[i].fiber.k)
+        m.sched.tasks[i].fiber.ctx = move_word(mut m, m.sched.tasks[i].fiber.ctx)
+        m.sched.tasks[i].fiber.prompt = move_word(mut m, m.sched.tasks[i].fiber.prompt)
+        for j in 0..m.sched.tasks[i].fiber.args.len() { m.sched.tasks[i].fiber.args[j] = move_word(mut m, m.sched.tasks[i].fiber.args[j]) }
+        m.sched.tasks[i].resume.value = move_word(mut m, m.sched.tasks[i].resume.value)
+        m.sched.tasks[i].exit_value = move_word(mut m, m.sched.tasks[i].exit_value)
+    }
+    for i in 0..m.sched.scopes.len() {
+        for j in 0..m.sched.scopes[i].failures.len() { m.sched.scopes[i].failures[j] = move_word(mut m, m.sched.scopes[i].failures[j]) }
+    }
+    for i in 0..m.sched.mailboxes.len() {
+        for j in 0..m.sched.mailboxes[i].submissions.len() {
+            m.sched.mailboxes[i].submissions[j].value = move_word(mut m, m.sched.mailboxes[i].submissions[j].value)
+        }
+    }
+    for i in 0..m.sched.inbox.len() { m.sched.inbox[i].value = move_word(mut m, m.sched.inbox[i].value) }
+    for i in 0..m.sched.host.len() { m.sched.host[i].leaf = move_word(mut m, m.sched.host[i].leaf) }
+}

@@ -1,0 +1,11 @@
+effect Kitchen = | Fork(f: fn() -> Int) -> Int
+fn a() { Kitchen.Fork(fn { 1 }) }
+fn b() {
+    Task.scope(fn(tasks) {
+        mut t = tasks
+        t.Fork(fn { 1 }).Join
+    })
+}
+fn c() { nope.Fork(fn { 1 }) }
+fn d(x) { x.Fork(fn { 1 }) }
+fn e() { ({ 1 }).Fork(fn { 1 }) }

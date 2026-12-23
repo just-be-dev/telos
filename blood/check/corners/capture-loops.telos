@@ -1,0 +1,33 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn first() {
+    ({
+        for f in [fn { c.Next }] { f() }
+        loop { break fn { c.Next } }
+    }) given from(1) as c
+}
+fn second() {
+    loop {
+        let r = ({ break fn { c.Next } }) given from(1) as c
+    }
+}
+fn third(n: Int) {
+    mut kept = [fn { 1 }]
+    ({
+        for (i, f) in [(1, fn { c.Next })] {
+            i > 1 ? { continue } ?? { () }
+            kept = [f]
+        }
+    }) given from(1) as c
+    kept
+}
+fn fourth(n: Int) {
+    mut i = 0
+    while i < 3 {
+        mut m = i
+        let f = fn { m }
+        i = i + f()
+        i > 2 ? { break } ?? { () }
+    }
+    i
+}

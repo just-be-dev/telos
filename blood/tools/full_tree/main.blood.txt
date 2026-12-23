@@ -1,0 +1,76 @@
+/// The Blood side of tools/parity_tree.py: the same questions in the same order as main.rs, trees in
+/// `std.Show` form and strings as JSON.
+namespace telos.fulltree
+
+fn refused(d: core.Diagnostic) -> str {
+    let span = if d.span is .Some(s) { "Some Span ${s.start} ${s.end}" } else { "None" }
+    "refused ${d.phase.as_str()} ${d.code} ${syntax.json_string(d.message)} $span"
+}
+
+fn line(mut out: std.bytes.Bytes, name: str, text: str) {
+    out.push_str(name)
+    out.push_str("\t")
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        // Show does not quote strings: keep one answer on one line.
+        if b == '\n' { out.push_str("\\n") } else { out.push_byte(b) }
+    }
+    out.push_str("\n")
+}
+
+fn answer(text: str, previous: Option<str>, mut out: std.bytes.Bytes) fails { core.SourceTooLarge } {
+    let source = core.Source.new("t", text.clone())?
+    let module = try syntax.parse_module_with(source, syntax.ParseOptions { base: 7 })
+    match module {
+        .Ok(m) => line(mut out, "module", std.text.show(m))
+        .Err(d) => line(mut out, "module", refused(d))
+    }
+    let shallow = try syntax.parse_module_with(source, syntax.ParseOptions { max_depth: 4 })
+    match shallow {
+        .Ok(m) => line(mut out, "shallow", "ok ${m.program.decls.len()}")
+        .Err(d) => line(mut out, "shallow", refused(d))
+    }
+    let laid = try syntax.layout_tokens(source)
+    match laid {
+        .Ok(ts) => {
+            let shown: str = ""
+            for t in ts { shown.push("${syntax.json_string(t.text)}/${t.role.constructor()}/${t.breaks}/${t.adjacent} ") }
+            line(mut out, "layout", shown)
+        }
+        .Err(d) => line(mut out, "layout", refused(d))
+    }
+    let parsed = try syntax.parse(source)
+    if move parsed is .Ok(program) {
+        let p = move program
+        let file = syntax.link(mut p)
+        let added = syntax.link_iterate(mut p)
+        line(mut out, "linked", "$file ${std.text.show(added)} ${std.text.show(p)}")
+    } else { line(mut out, "linked", "-") }
+    let kept = false
+    if previous is .Some(before) {
+        let original = core.Source.new("t", before.clone())?
+        kept = syntax.preserves(original, source)
+    }
+    line(mut out, "preserves", "$kept")
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, core.SourceTooLarge } {
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {}
+    let out = std.bytes.Bytes.new()
+    line(mut out, "wait", std.text.show(syntax.wait()))
+    line(mut out, "file", std.text.show(syntax.declarations()))
+    line(mut out, "iterate", std.text.show(syntax.iterate_declarations(1000)))
+    let previous: Option<str> = .None
+    let start: u64 = 0
+    for i in 0..input.len() + 1 {
+        if i == input.len() || input.byte(i) == 0 {
+            let text = input.to_str_range(start, i)?
+            answer(text, previous, mut out)?
+            previous = .Some(move text)
+            start = i + 1
+            std.sys.Stdio.write_out(out.view_of())?
+            out.clear()
+        }
+    }
+}

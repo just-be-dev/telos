@@ -1,0 +1,23 @@
+namespace contract
+
+test "pretty is indented and escaped" {
+    let j: Json = .Object([field("a", .Array([.Uint(1), .Str("x\"\n")])), field("b", .Object([])), field("c", .Null)])
+    assert j.pretty() == "{ \"a\": [1, \"x\\\"\\n\"], \"b\": {}, \"c\": null }\n"
+    let many: Vec<Json> = []
+    for i in 0..40 { many.push(.Uint(i)) }
+    let long: Json = .Array(many)
+    assert long.pretty().starts_with("[\n  0,\n  1,")
+}
+
+test "the entry module is listed first and unknown names are built in" {
+    let at = core.Span {}
+    let names: Vec<Declaration> = [
+        Declaration { linked: "f@lib", name: "f", module: "lib", role: .Import, visibility: .Public { span: at } }
+        Declaration { linked: "main", name: "main", module: "app", role: .Entry, visibility: .Private }
+    ]
+    let o = Origins.linked(names, ["lib", "app"])
+    assert o.entry == "app"
+    assert o.modules[0].id == "app"
+    assert o.of("f@lib").name == "f"
+    assert o.of("Wait").module == BUILTIN_MODULE
+}

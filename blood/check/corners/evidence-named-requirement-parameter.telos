@@ -1,0 +1,4 @@
+effect Db = | get -> Int
+fn named<F, A>(request: Effect<F, A>) -> A requires { f: F, db: Db } { Effect.perform(request) }
+fn row<R>(f: fn() -> Int requires R) -> Int requires { r: R, Db } { f() }
+fn unknown() requires { n: Nope } { n.get }

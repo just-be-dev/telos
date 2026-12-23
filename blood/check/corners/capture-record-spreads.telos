@@ -1,0 +1,27 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+fn a() {
+    ({
+        let r = { f: fn { c.Next }, n: 1 }
+        { ..r, n: 2 }.n
+    }) given from(1) as c
+}
+fn b() {
+    ({
+        let r = { f: fn { c.Next }, n: 1 }
+        { f: fn { 1 }, ..r }
+    }) given from(1) as c
+}
+fn d() {
+    ({
+        let r = [{ f: fn { c.Next }, n: 1 }][0]
+        { ..r, f: fn { 1 } }
+    }) given from(1) as c
+}
+fn e() {
+    ({
+        let r = [{ f: fn { c.Next }, n: 1 }][0]
+        let s = { ..r, f: fn { 1 } }
+        s.n
+    }) given from(1) as c
+}

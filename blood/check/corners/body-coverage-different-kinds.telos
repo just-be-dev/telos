@@ -1,0 +1,22 @@
+effect Put = | Put(a: Missing) -> Int
+impl a() for Put {
+    Put(3) => 1
+    Put("a") => 2
+    Put(_) => 1
+}
+impl b() for Put {
+    Put((1, 2)) => 1
+    Put({ a: 1 }) => 2
+}
+impl c() for Put {
+    Put({ a: 1 }) => 1
+    Put({ b: 1 }) => 1
+    Put({ a, b }) => 1
+}
+impl d() for Put {
+    Put(Some(_)) => 1
+    Put(Ok(_)) => 1
+    Put(true) => 1
+    Put(()) => 1
+}
+fn main() { Put.Put(1) given a() }

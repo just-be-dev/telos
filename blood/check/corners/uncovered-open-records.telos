@@ -1,0 +1,3 @@
+effect Show<T> = | show(value: T) -> String
+fn open_<R>(a: { x: Int, ..R }, b: { x: Int }) requires { Show<{ x: Int, ..R }>, Show<{ x: Int }> } { (Show.show(a), Show.show(b)) }
+fn inferred<R>(a: { x: Int, ..R }, b: { x: Int }) { (Show.show(a), Show.show(b), Show.show(a)) }

@@ -1,0 +1,55 @@
+effect Counter = | Next -> Int
+impl from(n: Int) for Counter { Next => n }
+type Box = | Box(f: fn() -> Int) | Empty
+fn tuple() {
+    ({
+        let (a, b) = (fn { c.Next }, 2)
+        b
+    } given from(1) as c, {
+        let (a, b) = (fn { c.Next }, 2)
+        a
+    } given from(1) as c)
+}
+fn record() {
+    ({
+        let { a, b: g, ..r } = { a: 1, b: fn { c.Next }, d: 3 }
+        (a, g, r)
+    }) given from(1) as c
+}
+fn rest() {
+    ({
+        let { a, ..r } = { a: 1, b: fn { c.Next }, d: 3 }
+        r.d
+    }) given from(1) as c
+}
+fn alias() {
+    ({
+        match (1, fn { c.Next }) {
+            (n, _) as p => p
+        }
+    }) given from(1) as c
+}
+fn alternatives() {
+    ({
+        match (1, fn { c.Next }) {
+            (1, f) | (2, f) => f
+            (_, f) => fn { 3 }
+        }
+    }) given from(1) as c
+}
+fn payload() {
+    ({
+        match Box(fn { c.Next }) {
+            Box(f) => f
+            Empty => fn { 1 }
+        }
+    }) given from(1) as c
+}
+fn option() {
+    ({
+        match Some((1, fn { c.Next })) {
+            Some((n, f)) => n
+            None => 1
+        }
+    }) given from(1) as c
+}

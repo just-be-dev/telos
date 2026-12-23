@@ -1,0 +1,7 @@
+error Bad
+effect Count = | Next -> Int
+impl stop() for Count {
+    Next, k => 1 < 2 ? { Bad } ?? { k(1) }
+}
+impl drop() for Count { Next, _ => Bad }
+fn main() { Count.Next given stop() }

@@ -1,0 +1,14 @@
+effect C = | c -> Int
+effect B = | ..C | b -> Int
+effect A = | a -> Int
+impl B {
+    c => 1
+    b => 2
+}
+impl A requires { B, C } { a => B.b + C.c }
+effect Host = | run -> Int
+impl host() for Host requires C {
+    let x = A.a
+    run => x
+}
+fn main() requires C { (A.a, Host.run given host()) }

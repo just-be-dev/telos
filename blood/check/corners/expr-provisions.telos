@@ -1,0 +1,34 @@
+effect E = | Op -> Int
+effect F = | Of -> Int
+effect G = | ..E | More -> Int
+effect H = | ..G | Most -> Int
+effect Cell<T> = | Get -> T
+impl e() for E { Op => 1 }
+impl e2(n: Int) for E { Op => n }
+impl f() for F { Of => E.Op }
+impl eg() for E { Op => F.Of }
+impl g() for G { Op => 1
+    More => 2 }
+impl h() for H { Op => 1
+    More => 2
+    Most => 3 }
+impl c<T>(v: T) for Cell<T> { Get => v }
+fn a() { (E.Op, F.Of) given { f(), e() } }
+fn b() { (E.Op, F.Of) given { f(), eg() } }
+fn c1() { G.More given { g(), e() } }
+fn d() { G.More given { e(), g() } }
+fn e1() { H.Most given { h(), e() } }
+fn f1() { H.Most given { g(), h() } }
+fn g1() { E.Op given { e(), e2(2) } }
+fn h1() { E.Op given { e2, 3, zzz, e() } }
+fn i(x) { E.Op given { x, e() } }
+fn j(x: E) { E.Op given { x, e() } }
+fn k() { E.Op given {} }
+fn l() { E.Op given { return 1 } }
+fn m() { Cell.Get given { c(1), c("x") } }
+fn n() -> Int requires Cell<Int> { Cell.Get }
+fn o() { n() given { c(1), c("x"), c(2) } }
+fn p(x) { n() given { c(1), c(x) } }
+fn q(x) { x + (n() given { c(1), c(x) }) }
+fn r(y: Cell<Int>) { n() given { c(1), y } }
+fn s() { E.Op given { e } }

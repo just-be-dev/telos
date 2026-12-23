@@ -1,0 +1,408 @@
+/// Tokens and the lexer (port of crates/telos-syntax/src/lexer.rs).
+///
+/// `tokenize` answers `Tokens`: a flat vector of small `Copy` tokens, and tables that hold the
+/// decoded values of literals. A Rust `TokenKind::Str(text)` is `TokenKind.Str` here, with `value`
+/// the index of its text in `Tokens.texts`, so that peeking and consuming a token never clones.
+namespace syntax
+
+/// The code of every lexical and syntax error but one.
+pub const SYNTAX: str = "syntax"
+
+/// Nesting deeper than `ParseOptions.max_depth`.
+pub const NESTING_TOO_DEEP: str = "nesting-too-deep"
+
+const BAD_INTERPOLATION: str = "Interpolation takes a name or a field path, as in {name} or {user.name}; write \\{ for a literal brace"
+
+/// A reserved word.
+@derive(Copy, Eq)
+pub enum Keyword {
+    Effect
+    Impl
+    For
+    Fn
+    Let
+    Mut
+    Requires
+    As
+    Match
+    Given
+    True
+    False
+    Return
+    Break
+    Continue
+    Loop
+    While
+    In
+}
+
+pub fn Keyword.as_str(k: Keyword) -> str {
+    match k {
+        .Effect => "effect"
+        .Impl => "impl"
+        .For => "for"
+        .Fn => "fn"
+        .Let => "let"
+        .Mut => "mut"
+        .Requires => "requires"
+        .As => "as"
+        .Match => "match"
+        .Given => "given"
+        .True => "true"
+        .False => "false"
+        .Return => "return"
+        .Break => "break"
+        .Continue => "continue"
+        .Loop => "loop"
+        .While => "while"
+        .In => "in"
+    }
+}
+
+/// The keyword spelled `word`, if any.
+pub fn Keyword.from_word(word: str) -> Option<Keyword> {
+    match word {
+        "effect" => .Some(.Effect)
+        "impl" => .Some(.Impl)
+        "for" => .Some(.For)
+        "fn" => .Some(.Fn)
+        "let" => .Some(.Let)
+        "mut" => .Some(.Mut)
+        "requires" => .Some(.Requires)
+        "as" => .Some(.As)
+        "match" => .Some(.Match)
+        "given" => .Some(.Given)
+        "true" => .Some(.True)
+        "false" => .Some(.False)
+        "return" => .Some(.Return)
+        "break" => .Some(.Break)
+        "continue" => .Some(.Continue)
+        "loop" => .Some(.Loop)
+        "while" => .Some(.While)
+        "in" => .Some(.In)
+        _ => .None
+    }
+}
+
+/// A punctuation token. The lexer takes the longest match, so `->` is one token.
+@derive(Copy, Eq)
+pub enum Symbol {
+    PipeRight
+    PipeLeft
+    Arrow
+    ArrowLeft
+    FatArrow
+    EqEq
+    NotEq
+    LtEq
+    GtEq
+    AndAnd
+    OrOr
+    DotDot
+    LParen
+    RParen
+    LBrace
+    RBrace
+    LBracket
+    RBracket
+    Lt
+    Gt
+    Comma
+    Dot
+    Colon
+    Eq
+    Bar
+    Plus
+    Minus
+    Star
+    Slash
+    Percent
+    Bang
+    Question
+    Underscore
+}
+
+pub fn Symbol.as_str(s: Symbol) -> str {
+    match s {
+        .PipeRight => "|>"
+        .PipeLeft => "<|"
+        .Arrow => "->"
+        .ArrowLeft => "<-"
+        .FatArrow => "=>"
+        .EqEq => "=="
+        .NotEq => "!="
+        .LtEq => "<="
+        .GtEq => ">="
+        .AndAnd => "&&"
+        .OrOr => "||"
+        .DotDot => ".."
+        .LParen => "("
+        .RParen => ")"
+        .LBrace => "{"
+        .RBrace => "}"
+        .LBracket => "["
+        .RBracket => "]"
+        .Lt => "<"
+        .Gt => ">"
+        .Comma => ","
+        .Dot => "."
+        .Colon => ":"
+        .Eq => "="
+        .Bar => "|"
+        .Plus => "+"
+        .Minus => "-"
+        .Star => "*"
+        .Slash => "/"
+        .Percent => "%"
+        .Bang => "!"
+        .Question => "?"
+        .Underscore => "_"
+    }
+}
+
+@derive(Copy, Eq)
+pub enum TokenKind {
+    /// A name starting with a lower-case letter or `_`.
+    Ident
+    /// A name starting with an upper-case letter.
+    Upper
+    Keyword(Keyword)
+    Symbol(Symbol)
+    /// `Tokens.ints[value]`.
+    Int
+    /// The token's own source text: ASCII digits around one `.`.
+    Float
+    /// `Tokens.texts[value]`, escapes decoded.
+    Str
+    /// `Tokens.interps[value]`.
+    Interp
+    Eof
+}
+
+/// One token. Identifier text is the source slice of `span`.
+@derive(Copy, Eq)
+pub struct Token {
+    pub kind: TokenKind
+    pub span: core.Span
+    /// Whether a line break separates it from the previous token (true for the first).
+    pub newline_before: bool
+    /// Index of the literal's value in the table its kind names.
+    pub value: u32 = 0
+}
+
+@derive(Eq)
+pub struct PathName {
+    pub name: str
+    pub span: core.Span
+}
+
+/// A piece of an interpolated string literal.
+@derive(Eq)
+pub enum InterpPiece {
+    Text(str)
+    /// `{name}` or `{name.field...}`: each name with its span, the variable first.
+    Path(Vec<PathName>)
+}
+
+pub struct Tokens {
+    pub list: Vec<Token>
+    pub ints: Vec<ast.IntLiteral>
+    pub texts: Vec<str>
+    pub interps: Vec<Vec<InterpPiece>>
+}
+
+pub fn syntax_error(move message: str, span: core.Span) -> core.Diagnostic {
+    core.Diagnostic.error(.Syntax, SYNTAX.clone(), move message, .Some(span))
+}
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+fn is_lower(b: u8) -> bool { b >= 'a' && b <= 'z' }
+
+fn is_upper(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+
+fn is_word_byte(b: u8) -> bool { is_lower(b) || is_upper(b) || is_digit(b) || b == '_' }
+
+/// The byte at `i`, or 0 past the end (no token starts with or contains a NUL).
+fn byte_or_nul(text: str, i: u64) -> u8 { if i < text.len() { text.byte(i) } else { 0 } }
+
+fn at(start: u64, end: u64) -> core.Span { core.Span { start: start.to_u32(), end: end.to_u32() } }
+
+/// The longest symbol at `i`, whose first byte is `b`.
+fn symbol_at(text: str, i: u64, b: u8) -> Option<Symbol> {
+    let next = byte_or_nul(text, i + 1)
+    match b {
+        '|' => .Some(if next == '>' { .PipeRight } else if next == '|' { .OrOr } else { .Bar })
+        '<' => .Some(if next == '|' { .PipeLeft } else if next == '-' { .ArrowLeft } else if next == '=' { .LtEq } else { .Lt })
+        '-' => .Some(if next == '>' { .Arrow } else { .Minus })
+        '=' => .Some(if next == '>' { .FatArrow } else if next == '=' { .EqEq } else { .Eq })
+        '!' => .Some(if next == '=' { .NotEq } else { .Bang })
+        '>' => .Some(if next == '=' { .GtEq } else { .Gt })
+        '&' => if next == '&' { .Some(.AndAnd) } else { .None }
+        '.' => .Some(if next == '.' { .DotDot } else { .Dot })
+        '(' => .Some(.LParen)
+        ')' => .Some(.RParen)
+        '{' => .Some(.LBrace)
+        '}' => .Some(.RBrace)
+        '[' => .Some(.LBracket)
+        ']' => .Some(.RBracket)
+        ',' => .Some(.Comma)
+        ':' => .Some(.Colon)
+        '+' => .Some(.Plus)
+        '*' => .Some(.Star)
+        '/' => .Some(.Slash)
+        '%' => .Some(.Percent)
+        '?' => .Some(.Question)
+        '_' => .Some(.Underscore)
+        _ => .None
+    }
+}
+
+fn Symbol.width(s: Symbol) -> u64 {
+    match s {
+        .PipeRight | .PipeLeft | .Arrow | .ArrowLeft | .FatArrow | .EqEq | .NotEq | .LtEq | .GtEq | .AndAnd | .OrOr | .DotDot => 2
+        _ => 1
+    }
+}
+
+/// The offset after the character that starts at `i`.
+fn char_end(text: str, i: u64) -> u64 {
+    let j = i + 1
+    while !text.is_char_boundary(j) { j += 1 }
+    j
+}
+
+/// Split `source` into tokens, ending with `.Eof`. Fails with the first lexical error.
+pub fn tokenize(source: core.Source) -> Tokens fails { core.Diagnostic } {
+    let text: view str = source.text
+    let n = text.len()
+    let out = Tokens { list: [], ints: [], texts: [], interps: [] }
+    let i: u64 = 0
+    let newline = true
+    while i < n {
+        let b = text.byte(i)
+        if b == '\n' {
+            newline = true
+            i += 1
+            continue
+        }
+        if b == ' ' || b == '\t' || b == '\r' {
+            i += 1
+            continue
+        }
+        if b == '/' && byte_or_nul(text, i + 1) == '/' {
+            while i < n && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        let start = i
+        let kind: TokenKind = .Eof
+        let value: u64 = 0
+        if is_digit(b) {
+            while i < n && is_digit(text.byte(i)) { i += 1 }
+            if byte_or_nul(text, i) == '.' && is_digit(byte_or_nul(text, i + 1)) {
+                i += 1
+                while i < n && is_digit(text.byte(i)) { i += 1 }
+                kind = .Float
+            } else {
+                let .Some(literal) = ast.IntLiteral.from_digits(false, text[start..i]) else { fail syntax_error("Bad integer", at(start, i)) }
+                kind = .Int
+                value = out.ints.len()
+                out.ints.push(move literal)
+            }
+        } else if is_lower(b) || is_upper(b) || (b == '_' && is_word_byte(byte_or_nul(text, i + 1))) {
+            while i < n && is_word_byte(text.byte(i)) { i += 1 }
+            kind = if is_upper(b) { .Upper } else if Keyword.from_word(text[start..i]) is .Some(k) { .Keyword(k) } else { .Ident }
+        } else if b == '"' {
+            let read = string(text, start)?
+            i = read.end
+            if read.pieces.len() == 0 {
+                kind = .Str
+                value = out.texts.len()
+                out.texts.push(move read.text)
+            } else {
+                kind = .Interp
+                value = out.interps.len()
+                out.interps.push(move read.pieces)
+            }
+        } else if symbol_at(text, i, b) is .Some(symbol) {
+            i += symbol.width()
+            kind = .Symbol(symbol)
+        } else {
+            let end = char_end(text, i)
+            fail syntax_error("Unexpected character '${text[i..end]}'", at(i, end))
+        }
+        out.list.push(Token { kind, span: at(start, i), newline_before: newline, value: value.to_u32() })
+        newline = false
+    }
+    out.list.push(Token { kind: .Eof, span: at(n, n), newline_before: true })
+    out
+}
+
+struct StringToken {
+    /// The whole literal when `pieces` is empty.
+    text: str
+    pieces: Vec<InterpPiece>
+    end: u64
+}
+
+/// The string literal whose `"` is at `start`. A `{` starts an interpolation: a name or a field
+/// path without spaces, closed by `}`; `\{` is a literal brace.
+fn string(text: str, start: u64) -> StringToken fails { core.Diagnostic } {
+    let n = text.len()
+    let pieces: Vec<InterpPiece> = []
+    let value: str = ""
+    let here = start + 1
+    // The plain characters from `run` to `here` are not in `value` yet.
+    let run = here
+    while here < n {
+        let c = text.byte(here)
+        if c == '"' {
+            value.push(text[run..here])
+            if pieces.len() > 0 && !value.is_empty() { pieces.push(.Text(std.mem.take(mut value))) }
+            return StringToken { text: move value, pieces: move pieces, end: here + 1 }
+        }
+        if c == '\n' { fail syntax_error("Unterminated string literal", at(start, here)) }
+        if c == '{' {
+            value.push(text[run..here])
+            let path: Vec<PathName> = []
+            let j = here + 1
+            loop {
+                let name_start = j
+                let first = byte_or_nul(text, j)
+                let lower = is_lower(first) || first == '_'
+                while j < n && is_word_byte(text.byte(j)) { j += 1 }
+                let word: str = text[name_start..j].clone()
+                if !lower || word == "_" || Keyword.from_word(word).is_some() { fail syntax_error(BAD_INTERPOLATION.clone(), at(here, here + 1)) }
+                path.push(PathName { name: move word, span: at(name_start, j) })
+                let after = byte_or_nul(text, j)
+                if after == '}' { break }
+                if after != '.' { fail syntax_error(BAD_INTERPOLATION.clone(), at(here, here + 1)) }
+                j += 1
+            }
+            if !value.is_empty() { pieces.push(.Text(std.mem.take(mut value))) }
+            pieces.push(.Path(move path))
+            here = j + 1
+            run = here
+            continue
+        }
+        if c == '\\' {
+            value.push(text[run..here])
+            match byte_or_nul(text, here + 1) {
+                'n' => value.push("\n")
+                't' => value.push("\t")
+                '"' => value.push("\"")
+                '\\' => value.push("\\")
+                '{' => value.push("{")
+                _ => {
+                    let shown: str = if here + 1 < n { text[here + 1..char_end(text, here + 1)].clone() } else { "" }
+                    fail syntax_error("Unknown escape \\$shown", at(start, here))
+                }
+            }
+            here += 2
+            run = here
+            continue
+        }
+        here += 1
+    }
+    fail syntax_error("Unterminated string literal", at(start, n))
+}

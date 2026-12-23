@@ -1,0 +1,28 @@
+type Event = | Foo(Int, String) | Bar(String) | Baz | Tup((Int, Int))
+effect Copy<T> = | copy(value: T) -> T | names -> String | twice(a: T, b: T) -> (T, T)
+impl Copy<Never> {
+    copy(value) => value
+    names => ""
+    twice(a, b) => (a, b)
+}
+impl<k, T, R> Copy<{ [k](T), ..R } as U> requires { rest: Copy<R> } {
+    copy(value) => match value {
+        [k](payload) ?> k == "Foo" => {
+            let p: T = payload
+            let w: U = U.[k](p)
+            w
+        }
+        [k](payload) as whole => {
+            let make = U.[k]
+            let list: List<U> = [whole, make(payload), [k](payload)]
+            list[0]
+        }
+        ..other => rest.copy(other)
+    }
+    names => { "{k}"
+        rest.names }
+    twice(a, b) => match (a, b) {
+        (x, y) => (x, y)
+    }
+}
+fn main() requires {} { (Copy.copy(Foo(1, "s")), Copy.copy(Baz), Copy.copy(Tup((1, 2))), Copy<Event>.names, Copy.twice(Bar("a"), Baz)) }

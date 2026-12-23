@@ -1,0 +1,16 @@
+effect Ask = | Get -> Int
+error Bad
+fn run<A, R>(f: fn() -> A ..R) -> A ..R { f()* }
+fn plain<A, R>(f: fn() -> A ..R, a: Int) -> A ..R {
+    let x = f()*
+    a > 1 ? { x } ?? { return x }
+}
+fn wrong<A, R>(f: fn() -> A ..R) -> Int ..R {
+    f()*
+}
+fn branch<R>(f: fn() -> Int ..R, a: Int) -> Int ..R {
+    a > 1 ? { "s" } ?? { f()* }
+}
+fn a() { run(fn { Bad }) }
+fn b() { run(fn { 1 < 2 ? { Bad } ?? { 1 } })! }
+fn c() { run(fn { 1 }) }

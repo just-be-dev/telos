@@ -1,0 +1,6 @@
+effect Codec<T> = | encode(value: T) -> String
+fn perform_encoded<F>(request: Effect<F>) -> String { match request { [k] as selected => Codec.encode(Effect.perform(selected)) } }
+fn main() {
+    let f = perform_encoded
+    1
+}

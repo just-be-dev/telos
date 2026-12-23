@@ -1,0 +1,15 @@
+error Bad(n: Int)
+error Worse
+effect Show<T> = | show(value: T) -> String
+impl<T> Show<Result<T, Bad>> requires Show<T> { show(value) => "r" }
+impl Show<Int> { show(value) => "i" }
+fn one(r: Result<Int, Bad>, s: Result<Int, Worse>, t: Result<Int, Never>) { (Show.show(r), Show.show(s), Show.show(t)) }
+fn two(r: Result<Int, Bad>) { match r {
+    Err(e) => { Show.show(Err(e))
+        Show.show(Err(e)) }
+    Ok(n) => "ok"
+} }
+fn caught(r: Result<Int, Bad>) -> String { match r {
+    Err(Bad(n) as e) => "x"
+    Ok(n) => Show.show(n)
+} }

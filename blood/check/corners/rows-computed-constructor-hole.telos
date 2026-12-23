@@ -1,0 +1,4 @@
+type Event = | Foo(Int, Int) | Bar(String) | Baz
+effect Gen<T> = | gen -> T
+impl<k, T, R> Gen<{ [k](T), ..R } as U> requires one: Gen<T> { gen => U.[k](_)(one.gen) }
+fn main() { 1 }

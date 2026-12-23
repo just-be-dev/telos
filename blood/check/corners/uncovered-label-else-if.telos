@@ -1,0 +1,18 @@
+fn chain<k, T, R>(r: { [k]: T, ..R }, n: Int) -> T {
+    match {
+        n == 1 => {
+            let { [k]: a, ..xs } = r
+            a
+        }
+        n == 2 => {
+            let { [k]: b, ..xs } = r
+            b
+        }
+        n == 3 => r[k]
+        _ => {
+            let { [k]: c, ..xs } = r
+            c
+        }
+    }
+}
+fn main() { (chain({ a: 1 }, 1), chain({ b: "s", c: 2 }, 3)) }

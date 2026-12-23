@@ -1,0 +1,36 @@
+type Color = | Red | Blue(Int)
+type Shape = | Dot(Color) | Pair(Color, Color)
+fn paint(c: Color) -> Color { c }
+fn a() { paint(.Red) }
+fn b() { paint(.Blue(1)) }
+fn c() { [1, 2] |> List.map(.Blue) }
+fn d() -> List<Color> { List.map([1, 2], .Blue) }
+fn e() -> List<Color> { [1, 2] |> List.map(.Blue) }
+fn f() -> List<Shape> { List.map([Red, Blue(2)], .Dot) }
+fn g() { Pair(.Red, .Blue(1)) }
+fn h() -> Shape { .Pair(.Red, .Blue(1)) }
+fn i() -> Shape { .Pair(.Red) }
+fn j(x: Color) { (x == .Red, .Red == x, x != .Blue(1), .Red == .Red) }
+fn k(b: Bool) -> Color { b ? { .Red } ?? { .Blue(1) } }
+fn l(b: Bool) -> Color? { b ? { .Red } }
+fn m(x: Int) -> Color { match x {
+    1 => .Red
+    _ => .Blue(x) } }
+fn n() -> Color { let y = 1
+    .Blue(y) }
+fn o() -> (Color, Int) { (.Red, 1) }
+fn p() -> Color? { .Some(.Red) }
+fn q() -> { c: Color } { { c: .Red } }
+fn r() { let x: Color = .Red
+mut y = Red
+y = .Blue(1)
+(x, y) }
+fn s() { paint(_)(.Red) }
+fn t() { List.filled(2, .Red) }
+fn u() -> List<Color> { [.Red, .Blue(1)] }
+fn v() { (fn(x: Color) { x })(.Red) }
+fn w() { (fn(k) -> Color { .Red })(1) }
+error E
+fn x() -> Result<Color, E> { .Ok(.Red) }
+fn y() -> Result<Color, E> { ({ .Red }) }
+fn z() -> Result<Color, E> { ({ .Ok(.Red) }) }

@@ -1,0 +1,175 @@
+/// From a parsed program to a checked or a loaded one (port of telos-check/src/lib.rs and gate.rs).
+namespace check
+
+/// What one run of the checker leaves for the rewrites after it.
+struct CheckerRun {
+    report: CheckReport
+    plans: Map<core.Span, Plan>
+    members: MemberExpansion
+}
+
+/// A desugared program checked to a fixed point.
+struct CheckedRows {
+    program: ast.Program
+    run: CheckerRun
+}
+
+/// A program and its report.
+pub struct Verdict {
+    pub program: ast.Program
+    pub report: CheckReport
+}
+
+/// The program the runtime runs: the checked tree with the evidence and labels installed.
+pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
+    let program = v.program.clone()
+    install_canonical(mut program, v.report.elaboration.canonical)
+    specialize_labels(mut program, v.report.elaboration.labels)
+    program
+}
+
+/// Link the library a parsed program uses (`File.open`), desugar and check it, whatever the verdict.
+/// The library comes first, so its lowering (`File.open` to `bracket`) is lifted and checked like
+/// the program's own code; the runtime loads the desugared program the report describes.
+pub fn verify(written: ast.Program) -> Verdict {
+    let linked = written.clone()
+    let _ = syntax.link(mut linked)
+    check_lifted(lift(linked))
+}
+
+pub const MAX_EXPANSIONS: u64 = 64
+
+/// The normal case is one pass. Specialization can uncover another direct call, so check to a fixed
+/// point before lowering any evidence.
+fn check_rows(move lifted: Lifted) -> CheckedRows {
+    let out = move lifted
+    let depth: u64 = 0
+    while true {
+        let run = run_checker(out)
+        if depth == MAX_EXPANSIONS {
+            run.report.status = .Rejected
+            let first = out.program.decls[0].name()
+            run.report.diagnostics.push(check_error(LiftError { code: PATTERN, message: "Member expansion exceeded its depth limit", at: first.span }))
+        } else if out.errors.is_empty() && run.members.specialize_rows(mut out) {
+            if out.errors.is_empty() {
+                depth += 1
+                continue
+            }
+            for e in out.errors { run.report.diagnostics.push(check_error(e)) }
+            run.report.status = .Rejected
+        }
+        return CheckedRows { program: out.program.clone(), run: move run }
+    }
+    CheckedRows { program: out.program.clone(), run: run_checker(out) }
+}
+
+fn check_error(e: LiftError) -> core.Diagnostic { core.Diagnostic { phase: .Check, severity: .Error, code: e.code.clone(), message: e.message.clone(), span: .Some(e.at) } }
+
+/// Check a desugared program; returns it, its member arms and provision lists lowered, with its report.
+fn check_lifted(move lifted: Lifted) -> Verdict {
+    let checked = check_rows(move lifted)
+    let program = checked.program.clone()
+    checked.run.members.remove_templates(mut program)
+    checked.run.members.apply(mut program)
+    lower_provisions(mut program, checked.run.plans)
+    Verdict { program: move program, report: checked.run.report.clone() }
+}
+
+/// Check a parsed program.
+pub fn check(written: ast.Program) -> CheckReport {
+    check_lifted(lift(written)).report.clone()
+}
+
+/// Which reports the gate of `load` accepts.
+@derive(Copy, Eq)
+pub enum LoadPolicy {
+    /// Only `Verified`.
+    RequireVerified
+    /// Also `Incomplete`: no errors, but parts the checker did not establish.
+    AllowIncomplete
+}
+
+pub fn LoadPolicy.admits(p: LoadPolicy, status: Status) -> bool {
+    match status {
+        .Verified => true
+        .Incomplete => p == LoadPolicy.AllowIncomplete
+        .Rejected => false
+    }
+}
+
+/// A program that passed the gate, elaborated for the runtime, with the report that admitted it.
+pub struct Loaded {
+    pub program: ast.Program
+    pub report: CheckReport
+}
+
+/// Why the gate refused a program.
+pub struct LoadError {
+    pub status: Status
+    /// Every diagnostic: the syntax error alone, or the whole check report.
+    pub diagnostics: Vec<core.Diagnostic>
+}
+
+/// The diagnostics that caused the refusal: errors when rejected, incompletes otherwise.
+pub fn LoadError.causes(e: LoadError) -> Vec<core.Diagnostic> {
+    let wanted = if e.status == Status.Rejected { core.Severity.Error } else { core.Severity.Incomplete }
+    let out: Vec<core.Diagnostic> = []
+    for d in e.diagnostics { if d.severity == wanted { out.push(d.clone()) } }
+    out
+}
+
+/// The summary line, such as `Type check failed with 2 error(s); first: Unknown name x`.
+pub fn LoadError.message(e: LoadError) -> str {
+    let causes = e.causes()
+    let first = if causes.is_empty() { "" } else { "; first: ${causes[0].message}" }
+    if e.status == Status.Rejected { "Type check failed with ${causes.len()} error(s)$first" } else { "Type check incomplete: ${causes.len()} part(s) not checked$first" }
+}
+
+/// Every cause with its position, one per line.
+pub fn LoadError.render(e: LoadError, source: core.Source) -> str {
+    let lines: Vec<str> = []
+    for d in e.causes() { lines.push(d.render(source)) }
+    std.text.join(lines, "\n")
+}
+
+/// Admit a parsed program: link the library it uses (`File.open`), check it and apply the policy.
+/// The admitted program is the linked, lifted one, with the checker's evidence installed.
+pub fn admit(written: ast.Program, policy: LoadPolicy) -> Loaded fails { LoadError } {
+    let v = verify(written)
+    if !policy.admits(v.report.status) { fail LoadError { status: v.report.status, diagnostics: v.report.diagnostics.clone() } }
+    Loaded { program: v.elaborated(), report: v.report.clone() }
+}
+
+/// Parse, check and admit a source text.
+pub fn load(source: core.Source, policy: LoadPolicy) -> Loaded fails { LoadError } {
+    let parsed = try syntax.parse(source)
+    match parsed {
+        .Ok(p) => admit(p, policy)?
+        .Err(d) => { fail LoadError { status: .Rejected, diagnostics: [d.clone()] } }
+    }
+}
+
+/// Elaborate provision lists, members and constructor paths for the unchecked runtime entry point,
+/// which leaves everything else untouched; provision ordering itself needs types and requirements.
+/// A program without lists or label arms is not checked. Fails with the first error when a list has
+/// no statically valid installation plan.
+pub fn prepare_provisions(written: ast.Program) -> ast.Program fails { LoadError } {
+    let result = written.clone()
+    if has_provisions(mut result) || members_present(mut result) {
+        let checked = check_rows(lift(result))
+        let expanded = false
+        for d in checked.program.decls {
+            let id = d.name()
+            if id.name.starts_with("#members:") { expanded = true }
+        }
+        if expanded { result = checked.program.clone() }
+        checked.run.members.remove_templates(mut result)
+        for d in checked.run.report.diagnostics { if d.severity == core.Severity.Error { fail LoadError { status: .Rejected, diagnostics: [d.clone()] } } }
+        checked.run.members.apply(mut result)
+        lower_provisions(mut result, checked.run.plans)
+    }
+    let errors: Vec<LiftError> = []
+    expand_constructors(mut result, mut errors)
+    if !errors.is_empty() { fail LoadError { status: .Rejected, diagnostics: [check_error(errors[0])] } }
+    result
+}

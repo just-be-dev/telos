@@ -1,0 +1,969 @@
+/// Statements and expressions (part of the port of crates/telos-syntax/src/parser.rs).
+namespace syntax
+
+// --- records and absence (spec §2.3.1, §2.3.2, §5.3) --------------------------------
+
+/// `{ name: ...` or `{ ..`: a record expression rather than a block.
+fn Parser.at_record(p: Parser) -> bool {
+    p.is_sym(.LBrace) && (p.is_sym_at(.DotDot, 1) || (p.is_sym_at(.LBracket, 1) && p.is_sym_at(.RBracket, 3) && p.is_sym_at(.Colon, 4)) || (p.peek_at(1).kind == TokenKind.Ident && (p.is_sym_at(.Colon, 2) || p.is_sym_at(.Comma, 2))))
+}
+
+/// `{ name: e, ..r }`, entries in source order.
+fn Parser.record_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let saved = p.set_header(.Open)
+    p.enter()?
+    let start = p.next().span.start
+    let entries: Vec<ast.RecordEntry> = []
+    while !p.is_sym(.RBrace) {
+        if p.is_sym(.DotDot) {
+            let _ = p.next()
+            entries.push(.Spread(p.expression()?))
+        } else {
+            let name = p.field_label()?
+            let value = if name.label().is_none() && (p.is_sym(.Comma) || p.is_sym(.RBrace)) { variable(name) } else {
+                let _ = p.expect_sym(.Colon)?
+                p.expression()?
+            }
+            entries.push(.Field { name: move name, value: move value })
+        }
+        p.comma_unless(.RBrace)?
+    }
+    let _ = p.expect_sym(.RBrace)?
+    p.depth -= 1
+    p.header = saved
+    ast.Expr { kind: .Record(move entries), span: p.span_from(start) }
+}
+
+/// `name` followed by `.field` and same-line `[index]` selectors, then `=`, at the start of a
+/// statement: a place update (§5.3, §5.3.1).
+fn Parser.at_field_update(p: Parser) -> bool {
+    if !p.is_ident() { return false }
+    let i: u64 = 1
+    loop {
+        if p.is_sym_at(.Dot, i) && p.peek_at(i + 1).kind == TokenKind.Ident {
+            i += 2
+        } else if p.is_sym_at(.LBracket, i) && !p.peek_at(i).newline_before {
+            // Skip to the matching `]`.
+            let depth: u64 = 0
+            loop {
+                let kind = p.peek_at(i).kind
+                if kind == TokenKind.Eof { return false }
+                if kind == TokenKind.Symbol(.LBracket) { depth += 1 } else if kind == TokenKind.Symbol(.RBracket) {
+                    depth -= 1
+                    if depth == 0 { break }
+                }
+                i += 1
+            }
+            i += 1
+        } else { break }
+    }
+    i > 1 && p.is_sym_at(.Eq, i)
+}
+
+fn Parser.field_update(mut p: Parser) -> ast.Stmt fails { core.Diagnostic } {
+    let start = p.start()
+    let root = p.expect_ident()?
+    let path: Vec<ast.Selector> = []
+    loop {
+        if p.is_sym(.Dot) {
+            let _ = p.next()
+            path.push(.Field(p.expect_ident()?))
+        } else if p.is_sym(.LBracket) {
+            p.enter()?
+            let open = p.peek().span
+            let index = p.index_brackets()?
+            p.depth -= 1
+            path.push(.Index { index: move index, open })
+        } else { break }
+    }
+    let _ = p.expect_sym(.Eq)?
+    let value = p.expression()?
+    ast.Stmt { kind: .SetField { root: move root, path: move path, value: move value }, span: p.span_from(start) }
+}
+
+/// `[ expression ]` of an index (§5.3.1): exactly one expression; line breaks are allowed inside.
+fn Parser.index_brackets(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let _ = p.expect_as(.LBracket, .IndexOpen)?
+    let index = p.header_expression(.Open)?
+    if p.is_sym(.Comma) { fail p.error_here("An index takes exactly one expression: write `grid[r][c]`, not `grid[r, c]`") }
+    let _ = p.expect_sym(.RBracket)?
+    index
+}
+
+/// Two `?` with nothing between them: the `??` operator.
+fn Parser.at_coalesce(p: Parser) -> bool {
+    if !p.is_sym(.Question) { return false }
+    let a = p.peek()
+    let b = p.peek_at(1)
+    b.kind == TokenKind.Symbol(.Question) && a.span.end == b.span.start && !a.newline_before
+}
+
+/// The two construction operators share a non-associative precedence between ordinary binary
+/// expressions and right-associative fallback.
+fn Parser.at_conditional(p: Parser) -> bool { p.is_sym(.Question) && !p.peek().newline_before && p.prev_end < p.start() && !p.at_coalesce() }
+
+fn Parser.at_reverse_conditional(p: Parser, offset: u64) -> bool {
+    p.is_sym_at(.Question, offset) && p.is_sym_at(.Gt, offset + 1) && p.peek_at(offset).span.end == p.peek_at(offset + 1).span.start
+}
+
+fn Parser.conditional_operator(mut p: Parser) -> bool fails { core.Diagnostic } {
+    let reverse = p.at_reverse_conditional(0)
+    let q = p.next_as(.Infix).span
+    if reverse { let _ = p.next_as(.Joined) } else if p.start() == q.end { fail syntax_error("Separate both sides of infix `?` with whitespace", q) }
+    if p.start() == p.prev_end || p.is_eof() { fail p.error_here("Expected whitespace and an operand after the conditional operator") }
+    reverse
+}
+
+fn Parser.conditional_tail(mut p: Parser, start: u32, move left: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    p.enter()?
+    let reverse = p.conditional_operator()?
+    let right = p.binary(0)?
+    if p.at_conditional() { fail p.error_here("Parenthesize nested `?` or `?>` expressions") }
+    // Fuse a directly paired fallback into a branch. Both arms then retain tail calls and the
+    // enclosing return conversions.
+    let otherwise: Option<ast.Else> = .None
+    if p.at_coalesce() {
+        let _ = p.fallback_operator()?
+        otherwise = .Some(.Block(branch(p.selection()?)))
+    }
+    let span = p.span_from(start)
+    p.depth -= 1
+    if reverse { std.mem.swap(mut left, mut right) }
+    ast.Expr { kind: .If(Box.new(ast.If { cond: move left, then: branch(move right), otherwise: move otherwise, span })), span }
+}
+
+/// `expr` alone in a block; a block expression is that block.
+fn branch(move expr: ast.Expr) -> ast.Block {
+    let span = expr.span
+    if expr.kind is .Block(_) {
+        let ast.Expr { kind, .. } = move expr
+        if move kind is .Block(block) { return block }
+        return ast.Block { stmts: [], span }
+    }
+    only_statement(move expr)
+}
+
+fn only_statement(move expr: ast.Expr) -> ast.Block {
+    let span = expr.span
+    let stmts: Vec<ast.Stmt> = []
+    stmts.push(ast.Stmt { kind: .Expr(move expr), span })
+    ast.Block { stmts: move stmts, span }
+}
+
+fn Parser.fallback_operator(mut p: Parser) -> core.Span fails { core.Diagnostic } {
+    let left = p.prev_end
+    let first = p.next_as(.Infix).span
+    let last = p.next_as(.Joined).span
+    let span = core.Span { start: first.start, end: last.end }
+    if first.start == left || last.end == p.start() { fail syntax_error("Separate both sides of `??` with whitespace", span) }
+    span
+}
+
+fn Parser.selection(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let start = p.start()
+    let left = p.binary(0)?
+    if !p.is_sym(.Question) { return left }
+    if p.at_conditional() { return p.conditional_tail(start, move left)? }
+    if p.at_coalesce() { return p.coalesce_tail(start, move left)? }
+    left
+}
+
+fn Parser.coalesce_tail(mut p: Parser, start: u32, move left: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    p.enter()?
+    let op_span = p.fallback_operator()?
+    let fallback = p.selection()?
+    p.depth -= 1
+    ast.Expr { kind: .Coalesce { value: Box.new(move left), fallback: Box.new(move fallback), op_span }, span: p.span_from(start) }
+}
+
+// --- statements and blocks -----------------------------------------------------------
+
+pub fn Parser.block(mut p: Parser) -> ast.Block fails { core.Diagnostic } {
+    p.enter()?
+    let open = p.expect_as(.LBrace, .BlockOpen)?
+    let saved = p.set_header(.Open)
+    let stmts: Vec<ast.Stmt> = []
+    while !p.is_sym(.RBrace) {
+        if p.is_eof() { fail p.error_here("Unterminated block") }
+        p.statement(mut stmts)?
+        p.expect_new_line()?
+    }
+    p.header = saved
+    let _ = p.expect_as(.RBrace, .BlockClose)?
+    p.depth -= 1
+    ast.Block { stmts: move stmts, span: p.span_from(open.start) }
+}
+
+pub fn Parser.statement(mut p: Parser, mut out: Vec<ast.Stmt>) fails { core.Diagnostic } {
+    if p.is_kw(.Let) || p.is_kw(.Mut) { p.let_statement(mut out)? } else { out.push(p.non_binding_statement()?) }
+}
+
+fn Parser.non_binding_statement(mut p: Parser) -> ast.Stmt fails { core.Diagnostic } {
+    if p.is_ident() {
+        if p.is_sym_at(.Eq, 1) { return p.assignment()? }
+        if p.at_field_update() { return p.field_update()? }
+        if p.compound_operator() is .Some(op) { return p.compound_assignment(op)? }
+    }
+    let start = p.start()
+    let expr = p.expression()?
+    ast.Stmt { kind: .Expr(move expr), span: p.span_from(start) }
+}
+
+fn Parser.let_statement(mut p: Parser, mut out: Vec<ast.Stmt>) fails { core.Diagnostic } {
+    let start = p.start()
+    let mutable = p.next().kind == TokenKind.Keyword(.Mut)
+    let pattern = p.binding_pattern()?
+    let ty = p.optional_annotation()?
+    let _ = p.expect_sym(.Eq)?
+    let init = p.expression()?
+    let span = p.span_from(start)
+    let pattern_span = pattern.span
+    let simple: Option<ast.Ident> = match pattern.kind {
+        .Bind(name) => .Some(name.clone())
+        .Wild if !mutable => .Some(ident("_", pattern_span))
+        _ => .None
+    }
+    if move simple is .Some(name) {
+        out.push(ast.Stmt { kind: .Let { name: move name, mutable, ty: move ty, init: move init }, span })
+        return
+    }
+    // An annotation constrains the whole initializer, before destructuring.
+    if ty.is_some() {
+        let name = ident("#binding$start", pattern_span)
+        let read = variable(name)
+        out.push(ast.Stmt { kind: .Let { name: move name, mutable: false, ty: move ty, init: move init }, span })
+        init = move read
+    }
+    let cells: Vec<ast.Stmt> = []
+    if mutable {
+        let names: Vec<ast.Ident> = []
+        binding_names(pattern, mut names)
+        if names.len() == 0 { fail syntax_error("mut requires a name", pattern_span) }
+        // Create an independent cell for each name after the single match.
+        for name in names { cells.push(let_stmt(name, true, variable(name), name.span)) }
+    }
+    out.push(ast.Stmt { kind: .LetPattern { pattern: move pattern, init: move init }, span })
+    out.append_move(move cells)
+}
+
+fn Parser.assignment(mut p: Parser) -> ast.Stmt fails { core.Diagnostic } {
+    let start = p.start()
+    let name = p.expect_ident()?
+    let _ = p.next()
+    let value = p.expression()?
+    ast.Stmt { kind: .Assign { name: move name, value: move value }, span: p.span_from(start) }
+}
+
+/// The operator of `x op= e`: `op` and `=` written together after a name.
+fn Parser.compound_operator(p: Parser) -> Option<ast.BinaryOp> {
+    let op = p.peek_at(1)
+    let eq = p.peek_at(2)
+    if op.newline_before || eq.kind != TokenKind.Symbol(.Eq) || op.span.end != eq.span.start { return .None }
+    match op.kind {
+        .Symbol(.Plus) => .Some(.Add)
+        .Symbol(.Minus) => .Some(.Sub)
+        .Symbol(.Star) => .Some(.Mul)
+        .Symbol(.Slash) => .Some(.Div)
+        .Symbol(.Percent) => .Some(.Rem)
+        _ => .None
+    }
+}
+
+/// `x op= e`, which is `x = x op e`.
+fn Parser.compound_assignment(mut p: Parser, op: ast.BinaryOp) -> ast.Stmt fails { core.Diagnostic } {
+    let start = p.start()
+    let name = p.expect_ident()?
+    let op_start = p.next().span.start
+    let op_span = core.Span { start: op_start, end: p.next_as(.Joined).span.end }
+    let right = p.expression()?
+    let left = ast.Expr { kind: .Var(name.name.clone()), span: op_span }
+    let span = p.span_from(start)
+    let value = ast.Expr { kind: .Binary { op, op_span, left: Box.new(move left), right: Box.new(move right) }, span }
+    ast.Stmt { kind: .Assign { name: move name, value: move value }, span }
+}
+
+// --- expressions ----------------------------------------------------------------------
+
+pub fn Parser.expression(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    p.enter()?
+    let start = p.start()
+    let left = p.selection()?
+    if p.pipe_operator().is_some() || p.is_kw(.Given) { left = p.expression_tail(start, move left)? }
+    p.depth -= 1
+    left
+}
+
+/// The pipes and `given`s after the first operand of an expression.
+fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    let wraps: u32 = 0
+    let left = move first
+    while p.pipe_operator() is .Some(op) {
+        p.enter()?
+        wraps += 1
+        let op_span = p.next().span
+        let stage = p.binary(0)?
+        left = p.lower_pipe(op, op_span, move left, move stage)?
+    }
+    if p.is_kw(.Given) {
+        p.enter()?
+        wraps += 1
+        let with_span = p.next().span
+        let braced = p.is_sym(.LBrace)
+        let implementation = if braced { p.provision_list()? } else { p.postfix()? }
+        let alias: Option<ast.Ident> = .None
+        if !braced && p.is_kw(.As) {
+            let _ = p.next()
+            alias = .Some(p.expect_ident()?)
+        }
+        let installed = ast.With { body: move left, implementation: move implementation, alias: move alias, with_span, only: .None }
+        left = ast.Expr { kind: .With(Box.new(move installed)), span: p.span_from(start) }
+        if p.is_kw(.Given) { fail p.error_here("Use given { a, b } to combine implementations, or parentheses for nested installations") }
+    }
+    p.depth -= wraps
+    left
+}
+
+/// The braced form of a single provision, including an empty or trailing-comma list.
+fn Parser.provision_list(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    p.enter()?
+    let start = p.expect_sym(.LBrace)?.start
+    let items: Vec<ast.Expr> = []
+    while !p.is_sym(.RBrace) {
+        if p.is_sym(.DotDot) { fail p.error_here("Reusable provision spreads are not implemented yet") }
+        // Each surviving entry can become one nested installation in the elaborated tree. Keep that
+        // worst case within the depth limit.
+        p.enter()?
+        items.push(p.expression()?)
+        if !p.is_sym(.Comma) { break }
+        let _ = p.next()
+    }
+    let _ = p.expect_sym(.RBrace)?
+    p.depth -= items.len().to_u32() + 1
+    ast.Expr { kind: .Provision(move items), span: p.span_from(start) }
+}
+
+fn Parser.pipe_operator(p: Parser) -> Option<Symbol> {
+    match p.peek().kind {
+        .Symbol(.PipeRight) => .Some(.PipeRight)
+        .Symbol(.PipeLeft) => .Some(.PipeLeft)
+        .Symbol(.Arrow) => .Some(.Arrow)
+        .Symbol(.ArrowLeft) => .Some(.ArrowLeft)
+        _ => .None
+    }
+}
+
+/// Lower `left op stage` to a call before evaluation.
+fn Parser.lower_pipe(p: Parser, op: Symbol, at: core.Span, move left: ast.Expr, move stage: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    let delayed = op == Symbol.Arrow || op == Symbol.ArrowLeft
+    let first = op == Symbol.PipeRight || op == Symbol.Arrow
+    let grouped = p.grouped.contains(stage.span)
+    if !first && p.trailing.contains(stage.span) && !grouped {
+        fail syntax_error("A trailing closure is its call's last argument, so a `<|` or `<-` stage cannot add one after it: pass the closure inside the parentheses", at)
+    }
+    let ast.Expr { kind: stage_kind, span: stage_span } = move stage
+    let args: Vec<ast.Arg> = []
+    let callee: Option<Box<ast.Expr>> = .None
+    if stage_kind is .Call { .. } && !grouped {
+        if move stage_kind is .Call { callee: inner, args: given_args, .. } {
+            callee = .Some(move inner)
+            args = move given_args
+        }
+    } else { callee = .Some(Box.new(ast.Expr { kind: move stage_kind, span: stage_span })) }
+    let hole: Option<u64> = .None
+    let holes: u64 = 0
+    for i in 0..args.len() {
+        if args[i] is .Hole(_) {
+            if holes == 0 { hole = .Some(i) }
+            holes += 1
+        }
+    }
+    if holes > 0 && delayed { fail syntax_error("Closure pipe stages cannot have immediate holes", at) }
+    if holes > 1 { fail syntax_error("A value pipe can fill only one hole", at) }
+    let input: ast.Expr = ast.Expr { kind: .Var(ast.PIPE_INPUT.clone()), span: at }
+    let stmts: Vec<ast.Stmt> = []
+    if delayed {
+        stmts.push(ast.Stmt { kind: .Expr(move left), span: at })
+        let body = ast.Block { stmts: std.mem.take(mut stmts), span: at }
+        input = ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span: at }
+    } else {
+        let name = ident(ast.PIPE_INPUT, at)
+        stmts.push(let_stmt(name, false, move left, at))
+    }
+    if hole is .Some(i) { args[i] = .Expr(move input) } else if first {
+        let shifted: Vec<ast.Arg> = Vec.with_capacity(args.len() + 1)
+        shifted.push(.Expr(move input))
+        shifted.append_move(move args)
+        args = move shifted
+    } else { args.push(.Expr(move input)) }
+    let .Some(target) = callee else { fail syntax_error("unreachable: a pipe stage without a callee", at) }
+    let invoke = ast.Expr { kind: .Call { callee: move target, args: move args, open: at }, span: at }
+    if delayed { return invoke }
+    stmts.push(ast.Stmt { kind: .Expr(move invoke), span: at })
+    ast.Expr { kind: .Block(ast.Block { stmts: move stmts, span: at }), span: at }
+}
+
+fn Parser.binary_operator(p: Parser) -> Option<ast.BinaryOp> {
+    let token = p.peek()
+    if token.newline_before { return .None }
+    let .Symbol(symbol) = token.kind else { return .None }
+    match symbol {
+        .OrOr => .Some(.Or)
+        .AndAnd => .Some(.And)
+        .EqEq => .Some(.Eq)
+        .NotEq => .Some(.NotEq)
+        .Lt => .Some(.Lt)
+        .LtEq => .Some(.LtEq)
+        .Gt => .Some(.Gt)
+        .GtEq => .Some(.GtEq)
+        .Plus => .Some(.Add)
+        .Minus => .Some(.Sub)
+        .Star => .Some(.Mul)
+        .Slash => .Some(.Div)
+        .Percent => .Some(.Rem)
+        .DotDot => .Some(.Range)
+        _ => .None
+    }
+}
+
+fn Parser.binary(mut p: Parser, min_precedence: u8) -> ast.Expr fails { core.Diagnostic } {
+    let start = p.start()
+    let left = p.unary()?
+    if p.binary_operator() is .Some(op) { if op.precedence() > min_precedence { return p.binary_tail(start, min_precedence, move left)? } }
+    left
+}
+
+/// The operators after the first operand of `binary`.
+fn Parser.binary_tail(mut p: Parser, start: u32, min_precedence: u8, move first: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    let wraps: u32 = 0
+    let left = move first
+    while p.binary_operator() is .Some(op) {
+        if op.precedence() <= min_precedence { break }
+        p.enter()?
+        wraps += 1
+        let range = op == ast.BinaryOp.Range
+        let op_span = p.next_as(if range { .Range } else { .Plain }).span
+        // A complete type qualifier was consumed by atom(). Do not reinterpret a malformed path
+        // like Effect<c>.Next as comparisons.
+        if op == ast.BinaryOp.Gt && p.is_sym(.Dot) && p.start() == op_span.end { fail p.error_here("Expected a type qualifier before the dot") }
+        let right = p.binary(op.precedence())?
+        left = ast.Expr { kind: .Binary { op, op_span, left: Box.new(move left), right: Box.new(move right) }, span: p.span_from(start) }
+        // `..` does not associate (spec §2.3.7).
+        if range && p.binary_operator() == Option.Some(ast.BinaryOp.Range) { fail p.error_here("Ranges do not chain: write a..b, not a..b..c") }
+    }
+    p.depth -= wraps
+    left
+}
+
+/// Prefix `-`s, counted rather than parsed recursively.
+fn Parser.unary(mut p: Parser) -> ast.Expr fails { core.Diagnostic } { if p.is_sym(.Minus) { p.negation()? } else { p.postfix()? } }
+
+fn Parser.negation(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let starts: Vec<u32> = []
+    while p.is_sym(.Minus) {
+        p.enter()?
+        starts.push(p.next_as(.Prefix).span.start)
+    }
+    let operand = p.postfix()?
+    while (try starts.pop()).ok() is .Some(start) {
+        p.depth -= 1
+        operand = ast.Expr { kind: .Negate(Box.new(move operand)), span: p.span_from(start) }
+    }
+    operand
+}
+
+/// A primary expression and what follows it. (Rust splits off the common case in `postfix`.)
+fn Parser.postfix(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let start = p.start()
+    let expr = p.primary()?
+    let token = p.peek()
+    if token.newline_before { return expr }
+    let more = match token.kind {
+        .Symbol(.Dot) | .Symbol(.LParen) | .Symbol(.LBracket) | .Symbol(.Bang) | .Symbol(.Question) => true
+        .Symbol(.LBrace) | .Keyword(.Fn) => p.at_trailing_closure()
+        .Symbol(.Star) => p.at_forward()
+        .Ident => p.at_catch() || p.is_word("caused_by")
+        _ => false
+    }
+    if more { p.postfix_tail(start, move expr)? } else { expr }
+}
+
+/// Member accesses, calls and `!`s after a primary expression.
+fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    let wraps: u32 = 0
+    let expr = move first
+    loop {
+        let token = p.peek()
+        if token.newline_before { break }
+        if p.at_catch() { fail p.removed_catch(expr) }
+        let span = token.span
+        if p.is_word("caused_by") {
+            let keyword = p.next().span
+            p.enter()?
+            let cause = p.postfix()?
+            wraps += 1
+            expr = ast.Expr { kind: .CausedBy { error: Box.new(move expr), cause: Box.new(move cause), keyword }, span: p.span_from(start) }
+            continue
+        }
+        if p.at_trailing_closure() && p.named_callee(expr) {
+            p.enter()?
+            let args: Vec<ast.Arg> = []
+            args.push(.Expr(p.trailing_closure()?))
+            let whole = p.span_from(start)
+            let _ = p.trailing.insert(whole)
+            wraps += 1
+            expr = ast.Expr { kind: .Call { callee: Box.new(move expr), args: move args, open: span }, span: whole }
+            continue
+        }
+        let .Symbol(symbol) = token.kind else { break }
+        if symbol == Symbol.Dot {
+            p.enter()?
+            let _ = p.next()
+            let name = if p.is_sym(.LBracket) && p.label.is_some() { p.field_label()? } else { p.member_name()? }
+            expr = ast.Expr { kind: .Member { object: Box.new(move expr), name: move name }, span: p.span_from(start) }
+        } else if symbol == Symbol.LParen {
+            p.enter()?
+            let open = p.pos
+            let named = p.named_callee(expr)
+            let args = p.call_args()?
+            if p.at_trailing_closure() {
+                // Preserve comments between the delimiters and keep the second call explicit in
+                // expressions like factory()() {}.
+                if named && args.len() == 0 && p.roles.len() > 0 && p.blank_between(span.end, p.prev_end - 1) {
+                    for i in open..p.pos { p.roles[i] = .ClosureParen }
+                }
+                args.push(.Expr(p.trailing_closure()?))
+                let whole = p.span_from(start)
+                let _ = p.trailing.insert(whole)
+            }
+            expr = ast.Expr { kind: .Call { callee: Box.new(move expr), args: move args, open: span }, span: p.span_from(start) }
+        } else if symbol == Symbol.LBracket {
+            p.enter()?
+            let index = p.index_brackets()?
+            let labelled: Option<ast.Ident> = .None
+            if index.kind is .Var(n) {
+                if p.label is .Some(id) { if id.name == n { labelled = .Some(ast.Ident { name: "[$n]", span: index.span }) } }
+            }
+            let whole = p.span_from(start)
+            if move labelled is .Some(name) {
+                expr = ast.Expr { kind: .Member { object: Box.new(move expr), name: move name }, span: whole }
+            } else { expr = ast.Expr { kind: .Index { object: Box.new(move expr), index: Box.new(move index), open: span }, span: whole } }
+        } else if symbol == Symbol.Bang {
+            p.enter()?
+            let _ = p.next()
+            expr = ast.Expr { kind: .Propagate { operand: Box.new(move expr), bang: span }, span: p.span_from(start) }
+        } else if symbol == Symbol.Star && p.at_forward() {
+            p.enter()?
+            let _ = p.next_as(.Postfix)
+            expr = ast.Expr { kind: .Forward { operand: Box.new(move expr), star: span }, span: p.span_from(start) }
+        } else if symbol == Symbol.Question && span.start == p.prev_end {
+            let after = p.peek_at(1)
+            let adjacent = after.span.start == span.end
+            if adjacent && after.kind == TokenKind.Symbol(.Question) { break }
+            if after.kind == TokenKind.Symbol(.LBracket) && !after.newline_before {
+                fail syntax_error("There is no optional indexing: write `(xs?)[i]` to propagate absence, or use `List.get(xs, i)`", after.span)
+            }
+            p.enter()?
+            let _ = p.next()
+            if adjacent && after.kind == TokenKind.Symbol(.Dot) {
+                let _ = p.next()
+                let name = p.member_name()?
+                expr = ast.Expr { kind: .OptionalMember { object: Box.new(move expr), name: move name, question: span }, span: p.span_from(start) }
+            } else { expr = ast.Expr { kind: .Absent { operand: Box.new(move expr), question: span }, span: p.span_from(start) } }
+        } else { break }
+        wraps += 1
+    }
+    p.depth -= wraps
+    expr
+}
+
+/// Whether the source from `start` to `end` is only white space.
+fn Parser.blank_between(p: Parser, start: u32, end: u32) -> bool {
+    for i in start - p.base..end - p.base {
+        let b = p.source.text.byte(i.to_u64())
+        if b != ' ' && b != '\t' && b != '\r' && b != '\n' { return false }
+    }
+    true
+}
+
+/// A `*` is postfix generic propagation (spec §5.8.2) unless a right operand can begin on the same
+/// line, which makes it multiplication.
+fn Parser.at_forward(p: Parser) -> bool {
+    if !p.is_sym(.Star) { return false }
+    let after = p.peek_at(1)
+    if after.newline_before { return true }
+    match after.kind {
+        .Symbol(.LParen) | .Symbol(.LBracket) | .Symbol(.LBrace) | .Symbol(.Minus) => false
+        .Symbol(_) | .Eof => true
+        _ => false
+    }
+}
+
+fn Parser.named_callee(p: Parser, expr: ast.Expr) -> bool { (expr.kind is .Var(_) | .Member { .. }) && expr.span.end == p.prev_end }
+
+/// A `{` on the line of a name, member or call's `)`, outside the header of a `while`, `for` or
+/// `match`: a trailing closure (spec §3.1.1).
+fn Parser.at_trailing_closure(p: Parser) -> bool { p.header == Header.Open && (p.is_sym(.LBrace) || p.is_kw(.Fn)) && !p.peek().newline_before }
+
+/// Only a top-level arrow starts the body. Arrows inside a match, a record or another closure
+/// belong to that nested expression.
+fn Parser.has_top_level_arrow(p: Parser) -> bool {
+    let depth: u64 = 0
+    for i in p.pos + 1..p.tokens.list.len() {
+        match p.tokens.list[i].kind {
+            .Symbol(.FatArrow) if depth == 0 => return true
+            .Symbol(.LParen) | .Symbol(.LBrace) | .Symbol(.LBracket) => depth += 1
+            .Symbol(.RParen) | .Symbol(.RBrace) | .Symbol(.RBracket) => {
+                if depth == 0 { return false }
+                depth -= 1
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// A bare block is shorthand for a zero-argument lambda.
+fn Parser.trailing_closure(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    if !p.is_kw(.Fn) && p.at_record() {
+        fail p.error_here("A block after a call starts a trailing closure, not a record: pass the record inside the parentheses")
+    }
+    let closure = if p.is_kw(.Fn) { p.lambda()? } else { p.zero_arg_lambda()? }
+    if p.at_trailing_closure() { fail p.error_here("A call takes one trailing closure: pass the others inside the parentheses") }
+    closure
+}
+
+fn Parser.zero_arg_lambda(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let body = p.block()?
+    let span = body.span
+    ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span }
+}
+
+pub fn Parser.member_name(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
+    if !p.is_ident() && !p.is_upper_at(0) { fail p.expected("a member name") }
+    let token = p.next()
+    p.ident_of(token)
+}
+
+fn Parser.call_args(mut p: Parser) -> Vec<ast.Arg> fails { core.Diagnostic } {
+    let args: Vec<ast.Arg> = []
+    let saved = p.list_open()?
+    while p.list_more() {
+        if p.is_sym(.Underscore) { args.push(.Hole(p.next().span)) } else { args.push(.Expr(p.expression()?)) }
+        p.list_comma()?
+    }
+    p.list_close(saved)?
+    args
+}
+
+fn Parser.contextual_primary(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let start = p.next_as(.ConstructorDot).span.start
+    let name = p.expect_upper()?
+    ast.Expr { kind: .Var(".${name.name}"), span: p.span_from(start) }
+}
+
+fn Parser.primary(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    match p.peek().kind {
+        .Symbol(.Dot) => p.contextual_primary()?
+        .Symbol(.LParen) => p.parenthesized()?
+        .Symbol(.LBrace) => if p.at_record() { p.record_expr()? } else { p.block_expr()? }
+        .Keyword(.Match) => p.match_expr()?
+        .Keyword(.Fn) => p.lambda()?
+        .Keyword(.Impl) => {
+            let decl = p.impl_expr()?
+            let span = decl.span
+            ast.Expr { kind: .Impl(Box.new(move decl)), span }
+        }
+        .Keyword(.Loop) | .Keyword(.While) | .Keyword(.For) | .Keyword(.Break) | .Keyword(.Return) => p.control()?
+        .Symbol(.LBracket) => p.list()?
+        _ => p.atom()?
+    }
+}
+
+/// `loop`, `while`, `for`, `break` and `return`.
+fn Parser.control(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    p.enter()?
+    let token = p.next()
+    let start = token.span.start
+    let kind: ast.ExprKind = .Continue
+    if token.kind == TokenKind.Keyword(.Break) || token.kind == TokenKind.Keyword(.Return) {
+        let value: Option<Box<ast.Expr>> = .None
+        if p.starts_transfer_value() { value = .Some(Box.new(p.expression()?)) }
+        kind = if token.kind == TokenKind.Keyword(.Break) { .Break(move value) } else { .Return(move value) }
+    } else if token.kind == TokenKind.Keyword(.Loop) {
+        let body = p.block()?
+        kind = .Loop(Box.new(ast.Loop { kind: .Loop, body: move body }))
+    } else if token.kind == TokenKind.Keyword(.While) {
+        let cond = p.header_expression(.Block)?
+        let body = p.block()?
+        kind = .Loop(Box.new(ast.Loop { kind: .While(move cond), body: move body }))
+    } else {
+        // The binder is a pattern; the checker requires it to be irrefutable (spec §2.2).
+        let binder = p.pattern()?
+        let _ = p.expect_kw(.In)?
+        let items = p.header_expression(.Block)?
+        let body = p.block()?
+        kind = .Loop(Box.new(ast.Loop { kind: .For { binder: move binder, items: move items, traversal: .None }, body: move body }))
+    }
+    p.depth -= 1
+    ast.Expr { kind: move kind, span: p.span_from(start) }
+}
+
+/// Whether a value follows `break` or `return`: it must start on the keyword's line, and a closing
+/// bracket or a comma ends a bare transfer.
+fn Parser.starts_transfer_value(p: Parser) -> bool {
+    let token = p.peek()
+    if token.newline_before { return false }
+    match token.kind {
+        .Eof | .Symbol(.RBrace) | .Symbol(.RParen) | .Symbol(.RBracket) | .Symbol(.Comma) => false
+        _ => true
+    }
+}
+
+/// `[a, b, ...]`.
+fn Parser.list(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    p.enter()?
+    let start = p.expect_sym(.LBracket)?.start
+    let items: Vec<ast.Expr> = []
+    while !p.is_sym(.RBracket) {
+        items.push(p.header_expression(.Open)?)
+        if !p.is_sym(.Comma) { break }
+        let _ = p.next()
+    }
+    let _ = p.expect_sym(.RBracket)?
+    p.depth -= 1
+    ast.Expr { kind: .List(move items), span: p.span_from(start) }
+}
+
+/// A type qualifier `Name<Args>.`, or `.None` with the parser where it was. As in Rust, `prev_end`,
+/// `label` and token roles keep what the attempt left in them.
+fn Parser.type_path(mut p: Parser) -> Option<ast.Expr> {
+    let pos = p.pos
+    let depth = p.depth
+    let header = p.header
+    let attempt = try p.named_type()
+    if move attempt is .Ok(ty) {
+        let applied = if ty.kind is .Name { args, .. } { args.len() > 0 } else { false }
+        if applied && p.is_sym(.Dot) {
+            let span = ty.span
+            return .Some(ast.Expr { span, kind: .TypePath(Box.new(move ty), "") })
+        }
+    }
+    p.pos = pos
+    p.depth = depth
+    p.header = header
+    .None
+}
+
+/// A literal or a name.
+fn Parser.atom(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    // Only commit to a type qualifier after seeing the closing > and a dot. In particular, A < B is
+    // still a comparison.
+    if (p.is_upper_at(0) && p.is_sym_at(.Lt, 1)) || p.at_qualified() {
+        if p.type_path() is .Some(path) { return path }
+    }
+    let token = p.peek()
+    let kind: ast.ExprKind = match token.kind {
+        .Int => .Int(p.int_value(token))
+        .Float => .Float(p.text(token))
+        .Str => .Str(p.str_value(token))
+        .Interp => .Interp(interp_parts(p.tokens.interps[token.value.to_u64()]))
+        .Keyword(.Continue) => .Continue
+        .Ident | .Upper => .Var(p.text(token))
+        .Keyword(.True) => .Bool(true)
+        .Keyword(.False) => .Bool(false)
+        _ => fail p.error_here("Unexpected ${p.describe(token)}")
+    }
+    let _ = p.next()
+    ast.Expr { kind: move kind, span: token.span }
+}
+
+fn Parser.block_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let block = p.block()?
+    let span = block.span
+    ast.Expr { kind: .Block(move block), span }
+}
+
+fn Parser.parenthesized(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let saved = p.set_header(.Open)
+    let e = p.parenthesized_inner()?
+    p.header = saved
+    e
+}
+
+fn Parser.parenthesized_inner(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let open = p.expect_sym(.LParen)?
+    if p.is_sym(.RParen) {
+        let _ = p.next()
+        return ast.Expr { kind: .Unit, span: p.span_from(open.start) }
+    }
+    let braced = p.is_sym(.LBrace)
+    let inner_start = p.start()
+    let first = p.expression()?
+    if p.is_sym(.RParen) {
+        let _ = p.next()
+        if first.kind is .Block(_) && braced && inner_start == first.span.start {
+            // `({ ... })`, exactly a block in grouping parentheses, captures its failures (§8.4).
+            return ast.Expr { kind: .Capture(branch(move first)), span: p.span_from(open.start) }
+        }
+        if first.kind is .Call { .. } { let _ = p.grouped.insert(first.span) }
+        return first
+    }
+    let items: Vec<ast.Expr> = []
+    items.push(move first)
+    while p.is_sym(.Comma) {
+        let _ = p.next()
+        items.push(p.expression()?)
+    }
+    let _ = p.expect_sym(.RParen)?
+    ast.Expr { kind: .Tuple(move items), span: p.span_from(open.start) }
+}
+
+struct PredicateCase {
+    cond: ast.Expr
+    then: ast.Block
+}
+
+/// Pattern guards must be pure. Predicates may perform effects, so lower them to ordinary if/else
+/// branches with the original source spans.
+fn Parser.predicate_match(mut p: Parser, start: u32) -> ast.Expr fails { core.Diagnostic } {
+    let _ = p.expect_as(.LBrace, .BlockOpen)?
+    let cases: Vec<PredicateCase> = []
+    let depth = p.depth
+    while !p.is_sym(.Underscore) {
+        if p.is_sym(.RBrace) || p.is_eof() { fail p.error_here("A subjectless match needs a final `_ => ...` arm") }
+        // Charge the synthetic else-if nodes against the parser depth limit.
+        p.enter()?
+        let cond = p.expression()?
+        let _ = p.expect_sym(.FatArrow)?
+        let body = p.expression()?
+        cases.push(PredicateCase { cond: move cond, then: only_statement(move body) })
+        p.expect_new_line()?
+    }
+    if cases.len() == 0 { fail p.error_here("Expected a condition before the fallback arm") }
+    let _ = p.next()
+    let _ = p.expect_sym(.FatArrow)?
+    let fallback = only_statement(p.expression()?)
+    if !p.is_sym(.RBrace) { fail p.error_here("The fallback arm must be last") }
+    let _ = p.expect_as(.RBrace, .BlockClose)?
+    p.depth = depth
+    let otherwise: ast.Else = .Block(move fallback)
+    let whole = p.span_from(start)
+    while (try cases.pop()).ok() is .Some(case) {
+        let PredicateCase { cond, then } = move case
+        let span = if cases.len() == 0 { whole } else { p.span_from(cond.span.start) }
+        otherwise = .If(Box.new(ast.If { cond: move cond, then: move then, otherwise: .Some(move otherwise), span }))
+    }
+    if move otherwise is .If(root) { return ast.Expr { kind: .If(move root), span: whole } }
+    fail syntax_error("unreachable: a subjectless match without cases", whole)
+}
+
+/// `match scrutinee { pattern => body ... }`, one arm per line.
+fn Parser.match_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    p.enter()?
+    let start = p.expect_kw(.Match)?.start
+    // A block or record can still be the subject of a pattern match.
+    if p.is_sym(.LBrace) && p.has_top_level_arrow() {
+        let saved = p.set_header(.Open)
+        let lowered = p.predicate_match(start)?
+        p.header = saved
+        p.depth -= 1
+        return lowered
+    }
+    let scrutinee = p.header_expression(.Match)?
+    let saved = p.set_header(.Open)
+    let arms = p.arm_list()?
+    p.header = saved
+    p.depth -= 1
+    ast.Expr { kind: .Match(Box.new(ast.Match { scrutinee: move scrutinee, arms: move arms, selected_row: .None, impossible_operations: [] })), span: p.span_from(start) }
+}
+
+/// `catch {` on the line of an operand: the recovery form `match` replaced. `catch` is an ordinary
+/// name anywhere else.
+fn Parser.at_catch(p: Parser) -> bool { p.is_sym_at(.LBrace, 1) && p.is_word("catch") && !p.peek().newline_before }
+
+/// The diagnostic for `operand catch { ... }`: the equivalent `match` (§8.4).
+fn Parser.removed_catch(p: Parser, operand: ast.Expr) -> core.Diagnostic {
+    let subject = if operand.kind is .Block(_) | .Capture(_) { "({ ... })" } else { "result" }
+    p.error_here("catch is not part of Telos: match the result instead, `match $subject { Ok(value) => value, Err(pattern) => ... }` with one arm per line")
+}
+
+/// Only an entire match arm may introduce a member label. It is local to this arm, independent of
+/// any record label parameters.
+fn Parser.member_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+    let start = p.next().span.start
+    let label = p.expect_ident()?
+    let _ = p.expect_sym(.RBracket)?
+    let name = ast.Ident { name: "[${label.name}]", span: label.span }
+    let args: Vec<ast.Pattern> = []
+    if p.at_same_line_paren() {
+        let _ = p.next_as(.CallOpen)
+        let arg = p.expect_ident()?
+        let span = arg.span
+        args.push(ast.Pattern { span, kind: .Bind(move arg) })
+        let _ = p.expect_sym(.RParen)?
+    }
+    let pattern = ast.Pattern { kind: .Ctor { name: move name, args: move args }, span: p.span_from(start) }
+    if p.is_kw(.As) { p.alias_pattern(start, move pattern)? } else { pattern }
+}
+
+/// `{ pattern [?> guard] => body ... }`, one arm per line: the arms of a `match`.
+fn Parser.arm_list(mut p: Parser) -> Vec<ast.MatchArm> fails { core.Diagnostic } {
+    let open = p.expect_as(.LBrace, .BlockOpen)?
+    if p.is_sym(.RBrace) { fail syntax_error("A match needs at least one arm", open) }
+    let arms: Vec<ast.MatchArm> = []
+    while !p.is_sym(.RBrace) {
+        if p.is_eof() { fail p.error_here("Unterminated match") }
+        let arm_start = p.start()
+        let pattern = if p.is_sym(.DotDot) && p.label.is_some() {
+            let _ = p.next()
+            let id = p.expect_ident()?
+            ast.Pattern { span: id.span, kind: .Bind(ident("..${id.name}", id.span)) }
+        } else if p.is_sym(.LBracket) { p.member_pattern()? } else { p.pattern()? }
+        let guard: Option<ast.Expr> = .None
+        if p.at_conditional() && p.at_reverse_conditional(0) {
+            let _ = p.conditional_operator()?
+            guard = .Some(p.expression()?)
+        }
+        let _ = p.expect_sym(.FatArrow)?
+        let body = p.expression()?
+        arms.push(ast.MatchArm { pattern: move pattern, guard: move guard, body: move body, span: p.span_from(arm_start) })
+        p.expect_new_line()?
+    }
+    let _ = p.expect_as(.RBrace, .BlockClose)?
+    arms
+}
+
+fn Parser.lambda(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let start = p.expect_kw(.Fn)?.start
+    let params = Parameters.empty()
+    if p.is_sym(.LParen) {
+        if p.is_sym_at(.RParen, 1) { fail p.error_here("Expected a parameter pattern") }
+        params = p.binding_params()?
+    }
+    let ret = p.return_type()?
+    let reqs = p.requirements()?
+    let body = p.block()?
+    let installed = Parameters.install(move params, reqs, mut body.stmts)?
+    bind_requirements(reqs, installed, mut body.stmts)?
+    ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: move installed, ret: move ret, reqs: move reqs, body: move body })), span: p.span_from(start) }
+}
+
+/// The parts of an interpolated string: each path becomes a variable read and member accesses on it.
+fn interp_parts(pieces: Vec<InterpPiece>) -> Vec<ast.InterpPart> {
+    let parts: Vec<ast.InterpPart> = []
+    for piece in pieces {
+        match piece {
+            .Text(text) => parts.push(.Text(text.clone()))
+            .Path(names) => {
+                let first = names[0].span
+                let expr = ast.Expr { kind: .Var(names[0].name.clone()), span: first }
+                for i in 1..names.len() {
+                    let at_name = names[i].span
+                    expr = ast.Expr { kind: .Member { object: Box.new(move expr), name: ident(names[i].name, at_name) }, span: core.Span { start: first.start, end: at_name.end } }
+                }
+                parts.push(.Expr(move expr))
+            }
+        }
+    }
+    parts
+}

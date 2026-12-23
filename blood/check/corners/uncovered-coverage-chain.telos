@@ -1,0 +1,5 @@
+effect Back<S -> A> = | back(source: S) -> A
+effect It<S -> A> = | first(source: S) -> A
+effect Mid<S -> A, B> = | mid(source: S) -> (A, B)
+impl<S, A, B> It<List<S>, A> requires { Back<B, A>, Mid<S, B, Int> } { first(source) => first(source) }
+impl<S, A, B> It<Option<S>, A> requires Back<B, A> { first(source) => first(source) }

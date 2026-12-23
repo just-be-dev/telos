@@ -1,0 +1,6 @@
+fn keys<k, T, R>(x: { [k]: T, ..R }) -> String { keys(x) }
+fn keyed<k, T, R>(x: { [k]: T, ..R }) -> String {
+    let { [k]: a, ..xs } = x
+    keyed(xs)
+}
+fn main() { (keys({ a: 1 }), keyed({ a: 1 })) }

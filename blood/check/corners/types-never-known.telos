@@ -1,0 +1,9 @@
+effect Db = | Get -> Int
+effect Other = | Get -> String
+fn use(r: Db) -> Int { r.Get }
+fn later(r, s) {
+    let x = r.Get
+    let y = s.Get
+    use(s)
+    (x, y)
+}

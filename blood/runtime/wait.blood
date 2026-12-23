@@ -1,0 +1,84 @@
+/// Selective waiting (port of wait.rs; spec §9.5): `Effect.perform` of a prelude `Wait.Choose`
+/// or `Wait.Map` description is one decision of the invoking task. The tree is flattened
+/// depth-first into its primitive leaves, each with the transforms above it; every leaf becomes
+/// an outstanding host request, the first answer settles the decision and its transforms run
+/// in the waiting task, innermost first.
+namespace rt
+
+const WAIT_SLEEP: u64 = 0
+const WAIT_CHOOSE: u64 = 2
+const WAIT_MAP: u64 = 3
+
+struct WaitBranch {
+    leaf: u64
+    /// Innermost first.
+    transforms: Vec<u64>
+}
+
+fn flatten(mut m: Machine, root: u64, site: u64) -> Vec<WaitBranch> fails { Trap } {
+    let out: Vec<WaitBranch> = []
+    // Nodes with the transforms above them, outermost first.
+    let work: Vec<WaitBranch> = [WaitBranch { leaf: root, transforms: [] }]
+    while (try work.pop()).ok() is .Some(w) {
+        let node = w.leaf
+        if !is_obj(m, node, O_REQUEST) || !m.effects[aux_of(m, node)].prelude_wait {
+            fail trap(mut m, "type-mismatch", "A Wait choice holds ${show_value(m, node)}, which is not a Wait request", site)
+        }
+        let op = at(m, node, 0) >> 3
+        if op == WAIT_CHOOSE {
+            let list = at(m, node, 1)
+            if !is_obj(m, list, O_LIST) { fail trap(mut m, "type-mismatch", "Wait.Choose expects a list of Wait requests", site) }
+            let n = list_len(m, list)
+            for i in 0..n { work.push(WaitBranch { leaf: list_item(m, list, n - 1 - i), transforms: w.transforms.clone() }) }
+        } else if op == WAIT_MAP {
+            let inner = w.transforms.clone()
+            inner.push(at(m, node, 2))
+            work.push(WaitBranch { leaf: at(m, node, 1), transforms: move inner })
+        } else {
+            if op == WAIT_SLEEP && !(is_int(at(m, node, 1)) && !int_is_negative(m, at(m, node, 1))) {
+                fail trap(mut m, "type-mismatch", "Wait.Sleep expects a non-negative number of seconds", site)
+            }
+            let transforms = w.transforms.clone()
+            transforms.reverse()
+            out.push(WaitBranch { leaf: node, transforms: move transforms })
+        }
+    }
+    out
+}
+
+/// `Effect.perform(request)` of a `Wait.Choose` or `Wait.Map` description.
+fn invoke_wait(mut m: Machine, request: u64, site: u64) fails { Trap } {
+    if link_installation(m, resolve_link(m, m.sym_wait)) != 0 {
+        fail trap(mut m, "control", "Wait.Choose and Wait.Map are served by the host's provider; an installed Wait implementation cannot serve them (provisional, §9.5.2)", site)
+    }
+    let branches = flatten(mut m, request, site)?
+    ensure_tasks(mut m)?
+    let id = current_task(mut m)?
+    let t = coordinate(mut m)?
+    let key = t.me
+    // Cancelled before it could wait: nothing is registered.
+    if commit(mut m, move t).kind != W_NONE { return cancel_current(mut m, id) }
+    let n = branches.len()
+    let chains: Vec<u64> = []
+    for i in 0..n {
+        let leaf = branches[i].leaf
+        issue(mut m, key, id, i, leaf, aux_of(m, leaf), at(m, leaf, 0) >> 3)
+        let len = branches[i].transforms.len()
+        let c = alloc(mut m, O_TUPLE, len, 0)
+        for j in 0..len { put(mut m, c, j, branches[i].transforms[j]) }
+        chains.push(c)
+    }
+    let i = push(mut m, F_WAIT, 0, n)
+    for j in 0..n { m.heap[i + j] = chains[j] }
+    park_registers(mut m, id)
+}
+
+/// Alternative `branch` won with `value`: run its transforms, innermost first.
+fn wake_wait(mut m: Machine, branch: u64, value: u64) fails { Trap } {
+    if branch + 1 >= size_of_obj(m, m.k) { fail misuse(mut m, "bad branch") }
+    let chain = field(m, m.k, branch + 1)
+    pop(mut m)
+    let n = size_of_obj(m, chain)
+    for i in 0..n { push1(mut m, F_WAIT_MAP, 0, at(m, chain, n - 1 - i)) }
+    give(mut m, value)
+}

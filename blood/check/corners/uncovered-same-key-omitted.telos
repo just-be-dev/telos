@@ -1,0 +1,5 @@
+effect It<S -> A> = | first(source: S) -> A
+fn a<S>(s: S) -> Int requires { It<S>, It<S, Int> } { It.first(s) }
+fn b<S>(s: S) -> Int requires { It<S, Int>, It<S> } { It.first(s) }
+fn c<S>(s: S) requires { It<S, Int>, It<S, String> } { It.first(s) }
+fn d<S>(s: S, f: fn(S) -> Int requires { It<S>, It<S, Int> }) requires It<S, Int> { f(s) }

@@ -1,0 +1,492 @@
+/// Declaration groups (port of the rest of telos-check/src/checker/mod.rs): signatures,
+/// dependency order, generalization, and the report.
+namespace check
+
+/// The walk that finds the global names a declaration's bodies mention, leaving out names
+/// a local binding certainly shadows.
+struct Mentions {
+    out: Vec<str>
+    bound: Vec<str>
+}
+
+fn Mentions.bind(mut m: Mentions, name: str) { if name != "_" { m.bound.push(name.clone()) } }
+
+fn Mentions.params(mut m: Mentions, params: Vec<ast.Param>) { for p in params { m.bind(p.name.name) } }
+
+fn Mentions.patterns(mut m: Mentions, items: Vec<ast.Pattern>) { for p in items { m.pattern(p) } }
+
+fn Mentions.pattern(mut m: Mentions, p: ast.Pattern) {
+    match p.kind {
+        .Wild | .Lit(_) | .Range { .. } => {}
+        .Bind(name) => m.bind(name.name)
+        .Alias { pattern, name, .. } => {
+            m.pattern(pattern.view())
+            m.bind(name.name)
+        }
+        .Tuple(items) | .Or(items) | .Ctor { args: items, .. } | .Request { args: items, .. } => m.patterns(items)
+        .Record { fields, rest } => {
+            for f in fields { if f.pattern is .Some(q) { m.pattern(q) } else { m.bind(f.name.name) } }
+            if rest is .Some(r) { m.bind(r.name) }
+        }
+    }
+}
+
+/// A block: its bindings end with it.
+fn Mentions.stmts(mut m: Mentions, stmts: Vec<ast.Stmt>) {
+    let depth = m.bound.len()
+    m.stmts_open(stmts)
+    m.bound.truncate(depth)
+}
+
+/// Statements whose bindings stay in scope after them (a setup).
+fn Mentions.stmts_open(mut m: Mentions, stmts: Vec<ast.Stmt>) {
+    for s in stmts {
+        match s.kind {
+            // The initializer is checked before the name is bound.
+            .Let { name, init, .. } => {
+                m.expr(init)
+                m.bind(name.name)
+            }
+            .LetPattern { pattern, init } => {
+                m.expr(init)
+                m.pattern(pattern)
+            }
+            .Assign { value, .. } => m.expr(value)
+            .SetField { path, value, .. } => {
+                for x in path { if x is .Index { index, .. } { m.expr(index) } }
+                m.expr(value)
+            }
+            .Expr(e) => m.expr(e)
+        }
+    }
+}
+
+fn Mentions.exprs(mut m: Mentions, items: Vec<ast.Expr>) { for i in items { m.expr(i) } }
+
+fn Mentions.if_(mut m: Mentions, i: ast.If) {
+    m.expr(i.cond)
+    m.stmts(i.then.stmts)
+    if i.otherwise is .Some(o) {
+        match o {
+            .Block(b) => m.stmts(b.stmts)
+            .If(inner) => m.if_(inner.view())
+        }
+    }
+}
+
+fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
+    let depth = m.bound.len()
+    match e.kind {
+        .Var(name) => { if !list_has(m.bound, name) { let _ = names_add(mut m.out, name) } }
+        .Tuple(items) | .Provision(items) | .List(items) => m.exprs(items)
+        .Block(b) | .Capture(b) => m.stmts(b.stmts)
+        .Lambda(l) => {
+            m.params(l.view().params)
+            m.stmts(l.view().body.stmts)
+        }
+        .If(i) => m.if_(i.view())
+        .Negate(x) => m.expr(x.view())
+        .Propagate { operand, .. } | .Forward { operand, .. } | .Absent { operand, .. } => m.expr(operand.view())
+        .Binary { left, right, .. } => {
+            m.expr(left.view())
+            m.expr(right.view())
+        }
+        .Index { object, index, .. } => {
+            m.expr(object.view())
+            m.expr(index.view())
+        }
+        .Member { object, .. } | .OptionalMember { object, .. } => m.expr(object.view())
+        .Request(object, _) => m.expr(object.view())
+        .Call { callee, args, .. } => {
+            m.expr(callee.view())
+            for a in args { if a is .Expr(x) { m.expr(x) } }
+        }
+        .With(w) => {
+            m.expr(w.view().implementation)
+            // `as alias` names the installation inside the handled body.
+            if w.view().alias is .Some(a) { m.bind(a.name) }
+            m.expr(w.view().body)
+        }
+        .Match(x) => {
+            m.expr(x.view().scrutinee)
+            for arm in x.view().arms {
+                m.pattern(arm.pattern)
+                if arm.guard is .Some(g) { m.expr(g) }
+                m.expr(arm.body)
+                m.bound.truncate(depth)
+            }
+        }
+        .CausedBy { error, cause, .. } => {
+            m.expr(error.view())
+            m.expr(cause.view())
+        }
+        .Record(entries) => {
+            for x in entries {
+                match x {
+                    .Field { value, .. } => m.expr(value)
+                    .Spread(v) => m.expr(v)
+                }
+            }
+        }
+        .Coalesce { value, fallback, .. } => {
+            m.expr(value.view())
+            m.expr(fallback.view())
+        }
+        .Interp(parts) => { for x in parts { if x is .Expr(v) { m.expr(v) } } }
+        .Loop(l) => {
+            match l.view().kind {
+                .Loop => {}
+                .While(cond) => m.expr(cond)
+                .For { binder, items, .. } => {
+                    m.expr(items)
+                    m.pattern(binder)
+                }
+            }
+            m.stmts(l.view().body.stmts)
+        }
+        .Break(value) | .Return(value) => { if value is .Some(v) { m.expr(v.view()) } }
+        _ => {}
+    }
+    m.bound.truncate(depth)
+}
+
+/// Global names a declaration's bodies mention.
+fn mentions(d: ast.Decl) -> Vec<str> {
+    let m = Mentions { out: [], bound: [] }
+    match d {
+        .Fn(f) => {
+            m.params(f.params)
+            m.stmts(f.body.stmts)
+        }
+        .Impl(i) => {
+            // Parameters and setup bindings are in scope in every clause.
+            m.params(i.params)
+            m.stmts_open(i.init)
+            let depth = m.bound.len()
+            for k in i.clauses {
+                m.patterns(k.patterns)
+                if k.resume is .Some(r) { m.bind(r.name) }
+                m.expr(k.body)
+                m.bound.truncate(depth)
+            }
+        }
+        .Machine(x) => {
+            m.params(x.params)
+            m.stmts_open(x.init)
+            m.expr(x.initial)
+            let depth = m.bound.len()
+            for k in x.clauses {
+                m.pattern(k.state)
+                m.patterns(k.patterns)
+                m.expr(k.body)
+                m.bound.truncate(depth)
+            }
+        }
+        _ => {}
+    }
+    m.out.clone()
+}
+
+struct Tarjan {
+    index: Vec<Option<u64>>
+    low: Vec<u64>
+    stack: Vec<u64>
+    on_stack: Vec<bool>
+    next: u64
+    out: Vec<Vec<u64>>
+}
+
+fn visit_node(mut s: Tarjan, edges: Vec<Vec<u64>>, v: u64) {
+    let mine = s.next
+    s.index[v] = .Some(mine)
+    s.low[v] = mine
+    s.next += 1
+    s.stack.push(v)
+    s.on_stack[v] = true
+    for w in edges[v] {
+        if s.index[w] is .Some(iw) {
+            if s.on_stack[w] && iw < s.low[v] { s.low[v] = iw }
+        } else {
+            visit_node(mut s, edges, w)
+            if s.low[w] < s.low[v] { s.low[v] = s.low[w] }
+        }
+    }
+    if s.low[v] == mine {
+        let group: Vec<u64> = []
+        while (try s.stack.pop()).ok() is .Some(w) {
+            s.on_stack[w] = false
+            group.push(w)
+            if w == v { break }
+        }
+        group.sort()
+        s.out.push(group)
+    }
+}
+
+/// Tarjan's algorithm: groups in dependency order (a group after every group it uses).
+fn strongly_connected(edges: Vec<Vec<u64>>) -> Vec<Vec<u64>> {
+    let s = Tarjan { index: [], low: [], stack: [], on_stack: [], next: 0, out: [] }
+    for _ in edges {
+        s.index.push(.None)
+        s.low.push(0)
+        s.on_stack.push(false)
+    }
+    for v in 0..edges.len() { if s.index[v].is_none() { visit_node(mut s, edges, v) } }
+    s.out.clone()
+}
+
+/// Check functions and handlers in dependency order, generalizing each group.
+fn Checker.check_groups(mut c: Checker, p: ast.Program) {
+    let nodes: Vec<Global> = []
+    let index: Map<str, u64> = Map.new()
+    for n in c.order {
+        if c.decls.lookup(n) is .Some(g) {
+            if g.kind == GlobalKind.Fn || g.kind == GlobalKind.Impl || g.kind == GlobalKind.Machine {
+                index.insert(n.clone(), nodes.len())
+                nodes.push(g)
+            }
+        }
+    }
+    let edges: Vec<Vec<u64>> = []
+    for g in nodes {
+        let targets: Vec<u64> = []
+        let named = mentions(p.decls[g.index])
+        for n in named { if index.lookup(n) is .Some(i) { targets.push(i) } }
+        if p.decls[g.index] is .Fn(d) {
+            let unused: Vec<bool> = []
+            for q in d.params { unused.push(q.ty.is_none() && !list_has(named, q.name.name)) }
+            c.unused_params.insert(d.name.name.clone(), unused)
+        }
+        targets.sort()
+        edges.push(targets)
+    }
+    for group in strongly_connected(edges) {
+        let members: Vec<u64> = []
+        for i in group { members.push(nodes[i].index) }
+        c.check_group(p, members)
+    }
+}
+
+fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
+    c.store.level = 1
+    c.deferred_compare = []
+    c.deferred_generic = []
+    c.deferred_receivers = []
+    c.deferred_rows = []
+    c.closures = []
+    let sigs: Vec<Ty> = []
+    for i in group {
+        let sig = c.signature_of(p.decls[i])
+        c.globals.insert(p.decls[i].name().name.clone(), Scheme.mono(sig.clone()))
+        sigs.push(sig)
+    }
+    c.group_requirements(p, group)
+    for k in 0..group.len() {
+        match p.decls[group[k]] {
+            .Fn(d) => c.check_fn(d, sigs[k])
+            .Impl(d) => c.check_impl(d, sigs[k])
+            .Machine(d) => c.check_machine(d, sigs[k])
+            _ => {}
+        }
+    }
+    // The group's type parameters: what its signatures mention, generalized next.
+    let generic: Set<u64> = Set.new()
+    for s in sigs { c.store.free_vars(s, mut generic) }
+    for d in std.mem.replace(mut c.deferred_compare, []) {
+        if c.store.incomparable(d.ty) is .Some(bad) {
+            c.error(NOT_COMPARABLE, "${c.fmt(bad)} values cannot be compared with == or !=", d.at)
+            continue
+        }
+        c.store.require_comparable(d.ty)
+        if c.store.is_var(d.ty) || c.store.compares_var(d.ty, generic) {
+            c.incomplete("Comparison of a value whose type is generic here; that it is comparable is not checked", d.at)
+        }
+    }
+    c.decide_sites()
+    c.route_group_calls()
+    for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) { c.export_prerequisites(d, sigs[k]) } }
+    c.check_deferred()
+    c.report_violations()
+    c.report_shared_installs()
+    c.decide_evidence()
+    // Type parameters are rigid only inside their declaration; generalized after.
+    for f in std.mem.replace(mut c.fn_type_params, []) { for t in f.types { c.store.release(t.ty) } }
+    for t in std.mem.replace(mut c.omitted_rigid, []) { c.store.release(t) }
+    for r in std.mem.replace(mut c.rigid_rows, []) { c.store.reqs.release(r) }
+    c.store.level = 0
+    c.group_tracked = Map.new()
+    for k in 0..group.len() {
+        if p.decls[group[k]] is .Fn(d) { c.export_requirements(d, sigs[k]) }
+        c.globals.insert(p.decls[group[k]].name().name.clone(), Scheme { level: 0, ty: sigs[k].clone() })
+    }
+    for shared in c.group_alias.values() { let _ = c.inferred_exports.remove(shared) }
+    c.group_alias = Map.new()
+}
+
+/// What the members of the group write in their `requires` clauses, and the layout the
+/// others share.
+fn Checker.group_requirements(mut c: Checker, p: ast.Program, group: Vec<u64>) {
+    c.group_tracked = Map.new()
+    c.group_alias = Map.new()
+    c.group_calls = []
+    let shared = ""
+    for i in group {
+        if p.decls[i] is .Fn(d) {
+            let name = d.name.name.clone()
+            if effects_of(d.reqs).is_none() {
+                if shared.is_empty() { shared = name.clone() }
+                c.group_alias.insert(name, shared.clone())
+            } else {
+                let tracked = c.keep_tracked(requirements(d.reqs, c.decl_effect_args.lookup(name) ?? []))
+                if !tracked.is_empty() { c.group_tracked.insert(name, tracked) }
+            }
+        }
+    }
+}
+
+/// Re-examine, before the group is generalized, the decisions taken while a type or
+/// failure set was still open.
+fn Checker.check_deferred(mut c: Checker) {
+    for d in std.mem.replace(mut c.deferred_generic, []) { if !c.store.is_var(d.ty) { c.incomplete(d.message.clone(), d.at) } }
+    for d in std.mem.replace(mut c.deferred_receivers, []) {
+        if c.store.is_var(d.ty) { c.error(AMBIGUOUS, d.message.clone(), d.at) } else { c.incomplete(d.message.clone(), d.at) }
+    }
+    for d in std.mem.replace(mut c.deferred_rows, []) { if c.store.row_names(d.row) != d.names { c.incomplete(d.message.clone(), d.at) } }
+}
+
+fn Checker.signature_of(mut c: Checker, d: ast.Decl) -> Ty {
+    let outer = c.type_site
+    c.type_site = .Some(d.span())
+    c.omit_rigid = true
+    let sig = c.signature_at(d)
+    c.omit_rigid = false
+    c.type_site = outer
+    c.type_params = []
+    c.row_params = []
+    c.decl_effect_args.insert(d.name().name.clone(), std.mem.replace(mut c.effect_args_here, []))
+    sig
+}
+
+fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ast.Ident>) {
+    let written: Vec<NamedTy> = []
+    for q in params {
+        if named_ty(written, q.name).is_some() {
+            c.error(DUPLICATE_DECLARATION, "$name declares type parameter ${q.name} twice", q.span)
+            continue
+        }
+        let t = c.store.rigid(q.name)
+        if c.kind_params.contains(q.span) { if t is .Var(v) { let _ = c.effect_vars.insert(v) } }
+        written.push(NamedTy { name: q.name.clone(), ty: t })
+    }
+    c.fn_type_params.push(NamedTys { name: name.clone(), types: written.clone() })
+    c.type_params = written
+    c.row_params = []
+    c.effect_args_here = []
+}
+
+fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
+    let sig: Ty = .Unknown
+    match d {
+        .Fn(f) => {
+            c.type_param_scope(f.name.name, f.type_params)
+            let params = c.param_types(f.params)
+            let needs: Vec<ParamInsts> = []
+            for k in 0..c.param_needs_here.len() { if c.param_needs_here[k].clone() is .Some(insts) { needs.push(ParamInsts { index: k, insts: insts.clone() }) } }
+            c.param_needs_here = []
+            if !needs.is_empty() { c.decl_param_needs.insert(f.name.name.clone(), needs) }
+            let ret = if f.ret is .Some(t) { c.resolve(t) } else { c.store.fresh() }
+            c.note_full_row(f.name.name, ret)
+            let full: Vec<ast.Ident> = if f.ret is .Some(t) { full_rows_of(t) } else { [] }
+            let req = c.decl_row(f.reqs, full, f.name.name, f.span)
+            sig = ty_fn(params, ret, req)
+        }
+        .Impl(i) => {
+            let name = i.name.name.clone()
+            c.type_param_scope(name, i.type_params)
+            let args = c.effect_args(i.effect.name, i.effect_args, i.effect.span, .Forbid)
+            c.effect_args_here.push(Inst { name: i.effect.name.clone(), args })
+            let params = c.param_types(i.params)
+            c.param_needs_here = []
+            c.setup_fails.insert(name.clone(), c.store.open_row())
+            let resumes = false
+            for k in i.clauses { if k.resume.is_some() { resumes = true } }
+            // A completion clause gives the installation its own answer type.
+            let answer: Option<Ty> = .None
+            let input: Option<Ty> = .None
+            if resumes || i.completion.is_some() { answer = .Some(c.store.fresh()) }
+            if i.completion.is_some() { input = .Some(c.store.fresh()) }
+            let deps = c.decl_row(i.reqs, [], "impl $name", i.span)
+            // The header's own arguments are first.
+            sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, deps }))
+        }
+        .Machine(m) => {
+            let name = m.name.name.clone()
+            c.type_param_scope(name, [])
+            let params = c.param_types(m.params)
+            c.param_needs_here = []
+            c.setup_fails.insert(name.clone(), c.store.open_row())
+            let deps = c.declared_row(m.reqs, "machine $name", m.span)
+            sig = .Handler(Box.new(HandlerTy { name, effect: m.effect.name.clone(), args: [], params, answer: .None, input: .None, deps }))
+        }
+        _ => {}
+    }
+    sig
+}
+
+fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
+    // Stable, by span; every diagnostic of the checker has one.
+    let out = items.clone()
+    out.sort_by { a, b => span_of(a).cmp(span_of(b)) }
+    out
+}
+
+fn span_of(d: core.Diagnostic) -> core.Span { d.span ?? core.Span.new(0, 0) }
+
+/// One run of the checker over a desugared program (`Checker::run`).
+fn run_checker(lifted: Lifted) -> CheckerRun {
+    let c = Checker.new()
+    c.members = lifted.members.clone()
+    for n in lifted.library { let _ = c.library.insert(n.clone()) }
+    for e in lifted.errors { c.error(e.code, e.message.clone(), e.at) }
+    c.store.includes = lifted.includes.clone()
+    let p = lifted.program.clone()
+    c.infer_kinds(p)
+    c.declare(p)
+    c.check_requires(p)
+    c.collect_canonicals(p)
+    c.check_groups(p)
+    c.validate_provisions()
+    c.report_consequential()
+    let types: Vec<DeclType> = []
+    let signatures: Map<str, Signature> = Map.new()
+    let has_error = Status.of(c.diags) == Status.Rejected
+    for n in c.order.clone() {
+        // The prelude's declarations are the library's, not the program's.
+        if n.starts_with("#members:") || c.library.contains(n) || n.starts_with(syntax.STANDARD_ITERATE) { continue }
+        let .Some(g) = c.decls.lookup(n) else { continue }
+        let .Some(scheme) = c.globals.lookup(n) else { continue }
+        if c.store.has_unknown(scheme.ty) && !has_error { c.incomplete("The type of $n is only partly known", p.decls[g.index].span()) }
+        types.push(DeclType { name: n.clone(), ty: c.fmt(scheme.ty) })
+    }
+    types.sort_by { a, b => a.name.cmp(b.name) }
+    for t in types {
+        let .Some(g) = c.decls.lookup(t.name) else { continue }
+        let .Some(scheme) = c.globals.lookup(t.name) else { continue }
+        signatures.insert(t.name.clone(), c.signature_data(p.decls[g.index], scheme.ty))
+    }
+    let interfaces = c.export_interfaces(p)
+    // The ownership pass walks the tree and asks for types only to rule an escape out, so
+    // it runs on ill-typed programs too.
+    let found = c.diags.clone()
+    let analyzed = if c.members.is_empty() { p.clone() } else { c.members.program(p) }
+    let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()) }
+    for d in analyze_ownership(analyzed, move checked, c.provision_plans) { found.push(d.clone()) }
+    for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
+    let diagnostics = sort_diagnostics(found)
+    let elaboration = c.elaboration()
+    elaboration.canonical = c.canonical_wraps.clone()
+    elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
+    elaboration.labels = c.labels.clone()
+    elaboration.sort()
+    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone() }
+}

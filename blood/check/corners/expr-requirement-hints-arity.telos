@@ -1,0 +1,9 @@
+effect Kv<K, V> = | Look(K) -> V
+effect Cell<T> = | Get -> T
+type Color = | Red | Blue(Int)
+fn look<K, V>(k: K, v: V) -> V requires Kv<K, V> { Kv.Look(k) }
+fn a() requires Kv<Int> { look(1, .Red) }
+fn b() requires Kv<Int, Color> { look(1, .Red) }
+fn c() requires { Kv<Int, Color>, Kv<Int, Int> } { look(1, .Red) }
+fn d() requires { Kv<Int, Color>, Kv<Int, Color> } { look(1, .Red) }
+fn e() requires { Kv<Color, Color>, Kv<Int, Color> } { look(.Red, .Red) }

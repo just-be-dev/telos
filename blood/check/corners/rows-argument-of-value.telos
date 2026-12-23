@@ -1,0 +1,7 @@
+effect Log = | Info(m: String) -> Unit
+fn main() {
+    let run = fn(f: fn() -> Unit requires {}) { f() }
+    run(fn { Log.Info("a") })
+    ({ go: run }).go(fn { Log.Info("a") })
+    [run][0](fn { Log.Info("b") })
+}

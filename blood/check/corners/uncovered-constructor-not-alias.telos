@@ -1,0 +1,17 @@
+type Event = | Foo(Int) | Bar(String)
+effect Copy<T> = | copy(value: T) -> T
+effect Db = | get(key: String) -> Int
+impl Copy<Never> { copy(value) => value }
+impl<k, T, R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
+    copy(value) => match value {
+        [k](x) => {
+            let a = Event.[k]
+            let b = Event.[k](x)
+            let c = Effect<U>.[k](x)
+            let d = Effect<Db>.[k]
+            U.[k](x)
+        }
+        ..other => rest.copy(other)
+    }
+}
+fn main() { Copy.copy(Foo(1)) }

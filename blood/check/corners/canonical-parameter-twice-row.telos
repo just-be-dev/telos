@@ -1,0 +1,3 @@
+effect E<S -> A> = | ask(source: S) -> A
+impl<A, R, R> E<fn() -> A requires R, A> requires { ..R } { ask(source) => source() }
+impl<A, A> E<List<A>, A> { ask(source) => source[0] }

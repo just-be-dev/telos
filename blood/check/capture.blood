@@ -1,0 +1,1153 @@
+/// The capture, lifetime and affine-use walk over one program (§5.2, §6.3-6.4, §7): port
+/// of telos-check/src/capture/walk.rs. Tasks, request descriptions and provision lists are in
+/// capture_task.blood.
+///
+/// Rust hands the pass a closure over the checker (`owned_data`); Blood closures cannot be
+/// stored, so the pass takes over the checker's store and expression types.
+namespace check
+
+/// How many times summaries of mutually recursive functions are recomputed.
+const MAX_ROUNDS: u64 = 12
+
+/// Identifies an expression: its span and its kind, since an expression can cover exactly
+/// the text of one it wraps.
+@derive(Copy, Eq, Hash)
+struct ExprKey {
+    start: u32
+    end: u32
+    kind: u32
+}
+
+fn expr_key(e: ast.Expr) -> ExprKey {
+    let kind: u32 = match e.kind {
+        .Int(_) => 0, .Float(_) => 1, .Str(_) => 2, .Interp(_) => 3, .List(_) => 4, .Bool(_) => 5, .Unit => 6, .Tuple(_) => 7
+        .Var(_) => 8, .Block(_) => 9, .Lambda(_) => 10, .If(_) => 11, .Negate(_) => 12, .Binary { .. } => 13, .Member { .. } => 14
+        .Capture(_) => 15, .CausedBy { .. } => 16, .Propagate { .. } => 17, .Forward { .. } => 18, .Call { .. } => 19, .Index { .. } => 20
+        .With(_) => 21, .Provision(_) => 22, .Impl(_) => 23, .Match(_) => 24, .Record(_) => 25, .Absent { .. } => 26
+        .OptionalMember { .. } => 27, .Coalesce { .. } => 28, .Loop(_) => 29, .Break(_) => 30, .Continue => 31, .Return(_) => 32
+        .TypePath(_, _) => 33, .Request(_, _) => 34, .Evidence(_) => 35, .Incoming { .. } => 36
+    }
+    ExprKey { start: e.span.start, end: e.span.end, kind }
+}
+
+enum Held {
+    /// An immutable value.
+    Value(Val)
+    /// A `mut` location; reading it yields its contents.
+    Cell(u64)
+}
+
+struct Entry {
+    name: str
+    held: Held
+    /// Index of the frame that bound it.
+    frame: u64
+}
+
+/// One body being analyzed.
+struct Frame {
+    id: u64
+    params: Vec<u64> = []
+    keeps: Vec<Keep> = []
+    multi: Vec<u64> = []
+    /// Values leaving through `return`, `!`, `?` and `*`.
+    rets: Vec<Val> = []
+    with_base: u64
+    /// Roots of bindings from enclosing frames that the body uses.
+    captures: Vec<RootPath> = []
+}
+
+struct WithEntry {
+    id: u64
+    effect: Option<str>
+}
+
+struct PathVal {
+    state: Paths
+    val: Val
+}
+
+struct LoopEntry {
+    frame: u64
+    ctx: Ctx
+    breaks: Vec<PathVal>
+    continues: Vec<Paths>
+}
+
+struct Analyzer {
+    fns: Vec<str> = []
+    /// `impl` and `machine` names, with the effect they handle.
+    handlers: Map<str, str>
+    /// `impl` names whose setup declares a `mut` (§9.2).
+    stateful: Vec<str> = []
+    /// Instance roots of stateful implementations (`given counting_from(1) as c`).
+    stateful_instances: Set<u64>
+    nullary_ops: Vec<str> = []
+    effects: Vec<str> = []
+    types: Map<str, ast.TypeBody>
+    errors: Map<str, Vec<ast.Type>>
+    calls: Vec<Callable> = []
+    summaries: Map<str, u64>
+    fn_params: Map<str, Vec<u64>>
+    /// For each parameter root invoked in a body, its result root.
+    param_results: Map<u64, u64>
+    roots: Vec<RootInfo> = []
+    contents: Map<u64, Val>
+    scopes: Vec<Entry> = []
+    frames: Vec<Frame> = []
+    withs: Vec<WithEntry> = []
+    checked: CheckedTypes
+    loops: Vec<LoopEntry> = []
+    next_id: u64 = 1
+    state: Paths = Paths {}
+    report: bool = false
+    found: Vec<core.Diagnostic> = []
+    seen: Set<str>
+    /// The plans of the provision lists, by the list's span.
+    plans: Map<core.Span, Plan>
+    /// What the first parameter of the lambda about to be walked is.
+    lambda_role: Role = .None
+    /// Parameter roots that are `boundary` exits.
+    exit_roots: Set<u64>
+    /// Roots of `Task.scope` scopes.
+    scope_roots: Set<u64>
+    /// The contexts of the `Task.scope` calls around the code, innermost last.
+    task_scopes: Vec<Ctx> = []
+    /// What joining each task handle gives.
+    join_results: Map<u64, Val>
+}
+
+fn note_effect(mut a: Analyzer, e: ast.EffectDecl) {
+    a.effects.push(e.name.name.clone())
+    for k in e.cases { if k.params.is_empty() { a.nullary_ops.push(k.name.name.clone()) } }
+}
+
+/// The types every expression was checked at. The pass asks only for the few values that
+/// hold a cell, and an answer can be costly for a type that contains ever larger ones.
+struct CheckedTypes {
+    store: Store
+    exprs: Map<ExprKey, Vec<Ty>>
+}
+
+/// Whether every value of `e` is owned data.
+fn CheckedTypes.owned(t: CheckedTypes, e: ast.Expr) -> bool {
+    let .Some(types) = t.exprs.lookup(expr_key(e)) else { return false }
+    for i in types { if !t.store.owned_data(i) { return false } }
+    true
+}
+
+/// Run the pass over `p`, whose expressions were typed as in `checked`.
+fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
+    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
+        stateful_instances: Set.new(), exit_roots: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
+    // The last declaration of a name wins, as in Rust's maps.
+    let fns: Map<str, u64> = Map.new()
+    for i in 0..p.decls.len() {
+        match p.decls[i] {
+            .Fn(f) => fns.insert(f.name.name.clone(), i)
+            .Impl(x) => {
+                a.handlers.insert(x.name.name.clone(), x.effect.name.clone())
+                for s in x.init { if s.kind is .Let { mutable, .. } && mutable { a.stateful.push(x.name.name.clone()) } }
+            }
+            .Machine(m) => {
+                a.handlers.insert(m.name.name.clone(), m.effect.name.clone())
+                if m.inline_effect is .Some(e) { note_effect(mut a, e) }
+            }
+            .Effect(e) => note_effect(mut a, e)
+            .Type(t) => a.types.insert(t.name.name.clone(), t.body.clone())
+            .Error(e) => {
+                let fields: Vec<ast.Type> = []
+                for f in e.fields { if f.ty is .Some(t) { fields.push(t.clone()) } }
+                a.errors.insert(e.name.name.clone(), fields)
+            }
+            .ErrorSet(_) => {}
+        }
+    }
+    a.fns = names_of(fns.keys())
+    for n in a.fns.clone() {
+        if p.decls[fns.lookup(n) ?? 0] is .Fn(f) {
+            let params: Vec<u64> = []
+            for i in 0..f.params.len() { params.push(a.new_root(.Param(i), f.params[i].name.name, Ctx { frames: [], withs: [] })) }
+            let k = add_call(mut a.calls, Callable { params: params.clone() })
+            a.summaries.insert(n.clone(), k)
+            a.fn_params.insert(n.clone(), params)
+        }
+    }
+    for _ in 0..MAX_ROUNDS {
+        let changed = false
+        for n in a.fns.clone() {
+            if p.decls[fns.lookup(n) ?? 0] is .Fn(f) {
+                let summary = a.fn_decl(f)
+                let before = ""
+                let now = ""
+                write_call_key(a.calls, a.summaries.lookup(n) ?? 0, mut before)
+                write_call_key(a.calls, summary, mut now)
+                if before != now { changed = true }
+                a.summaries.insert(n.clone(), summary)
+            }
+        }
+        if !changed { break }
+    }
+    a.report = true
+    for d in p.decls {
+        match d {
+            .Fn(f) => { let _ = a.fn_decl(f) }
+            .Impl(i) => a.impl_decl(i)
+            .Machine(m) => a.machine_decl(m)
+            _ => {}
+        }
+    }
+    sort_diagnostics(a.found)
+}
+
+// --- roots, frames and scopes -----------------------------------------------------
+
+fn Analyzer.fresh_id(mut a: Analyzer) -> u64 {
+    a.next_id += 1
+    a.next_id
+}
+
+fn Analyzer.new_root(mut a: Analyzer, kind: RootKind, name: str, move ctx: Ctx) -> u64 {
+    a.roots.push(RootInfo { kind, name: name.clone(), ctx: move ctx })
+    a.roots.len() - 1
+}
+
+/// The context `frames` frames and `withs` installations deep.
+fn Analyzer.ctx_at(a: Analyzer, frames: u64, withs: u64) -> Ctx {
+    let out = Ctx { frames: [], withs: [] }
+    for i in 0..frames { out.frames.push(a.frames[i].id) }
+    for i in 0..withs { out.withs.push(a.withs[i].id) }
+    out
+}
+
+fn Analyzer.ctx(a: Analyzer) -> Ctx { a.ctx_at(a.frames.len(), a.withs.len()) }
+
+/// The context just outside the innermost frame.
+fn Analyzer.outside_frame(a: Analyzer) -> Ctx {
+    let n = a.frames.len()
+    if n == 0 { return Ctx { frames: [], withs: [] } }
+    a.ctx_at(n - 1, a.frames[n - 1].with_base)
+}
+
+fn Analyzer.push_frame(mut a: Analyzer) -> u64 {
+    let id = a.fresh_id()
+    a.frames.push(Frame { id, with_base: a.withs.len() })
+    a.frames.len() - 1
+}
+
+fn Analyzer.here(a: Analyzer) -> u64 { if a.frames.is_empty() { 0 } else { a.frames.len() - 1 } }
+
+fn Analyzer.bind(mut a: Analyzer, name: str, move held: Held) {
+    if name == "_" { return }
+    let frame = a.here()
+    a.scopes.push(Entry { name: name.clone(), held: move held, frame })
+}
+
+fn Analyzer.bind_val(mut a: Analyzer, name: str, v: Val) { a.bind(name, .Value(v.clone())) }
+
+fn Analyzer.is_bound(a: Analyzer, name: str) -> bool {
+    for e in a.scopes { if e.name == name { return true } }
+    false
+}
+
+fn Analyzer.lookup(mut a: Analyzer, name: str) -> Option<Held> {
+    let i = a.scopes.len()
+    while i > 0 {
+        i -= 1
+        if a.scopes[i].name != name { continue }
+        let held = a.scopes[i].held.clone()
+        let frame = a.scopes[i].frame
+        if frame < a.here() {
+            // Every frame between the binding and here captures it (§6.4).
+            let roots: Vec<RootPath> = []
+            match held {
+                .Cell(r) => roots.push(RootPath { root: r, path: [] })
+                .Value(v) => { roots = v.roots.clone() }
+            }
+            for k in frame + 1..a.frames.len() { for r in roots { root_add(mut a.frames[k].captures, r.root, step("a closure capturing `$name`", r.path)) } }
+        }
+        return .Some(held)
+    }
+    .None
+}
+
+fn Analyzer.diag(mut a: Analyzer, code: str, move message: str, span: core.Span) {
+    if !a.report || !a.seen.insert("${span.start} ${span.end} $message") { return }
+    a.found.push(core.Diagnostic { phase: .Check, severity: .Error, code: code.clone(), message: move message, span: .Some(span) })
+}
+
+fn render_path(path: Vec<str>) -> str { if path.is_empty() { "" } else { " (through ${std.text.join(path, ", then ")})" } }
+
+// --- transfers --------------------------------------------------------------------
+
+/// Every root `v` keeps reachable, also through the contents of cells it retains.
+fn Analyzer.reach(a: Analyzer, v: Val) -> Vec<RootPath> {
+    let out: Vec<RootPath> = []
+    let done: Set<u64> = Set.new()
+    let work = v.roots.clone()
+    while (try work.pop()).ok() is .Some(r) {
+        if !done.insert(r.root) { continue }
+        root_add(mut out, r.root, r.path)
+        if a.contents.lookup(r.root) is .Some(held) {
+            for q in held.roots {
+                let joined = r.path.clone()
+                joined.push("the value held by `${a.roots[r.root].name}`")
+                for x in q.path { joined.push(x.clone()) }
+                work.push(RootPath { root: q.root, path: joined })
+            }
+        }
+    }
+    out
+}
+
+fn Analyzer.frame_index(a: Analyzer, id: u64) -> Option<u64> {
+    let i = a.frames.len()
+    while i > 0 {
+        i -= 1
+        if a.frames[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+/// `v` moves where it must stay valid throughout `dest` (§6.4.2). `what` names the
+/// destination. Returns the roots reported.
+fn Analyzer.transfer(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: str) -> Vec<u64> {
+    let reported: Vec<u64> = []
+    for r in a.reach(v) {
+        let info = a.roots[r.root].clone()
+        if !info.outlived_by(dest) { continue }
+        let via = render_path(r.path)
+        let name = info.name.clone()
+        match info.kind {
+            .Incoming => {
+                reported.push(r.root)
+                a.diag(CAPTURE, "$what retains the incoming requirement $name beyond this call", site)
+            }
+            .Handle => {
+                reported.push(r.root)
+                let held = if name == TASK_HANDLE { "$TASK_HANDLE$via, which" } else { "the task scope `$name`$via, which" }
+                a.diag(CAPTURE, "$what retains $held is valid only inside its `Task.scope` call (§9)", site)
+            }
+            .Instance => {
+                reported.push(r.root)
+                a.diag(CAPTURE, "$what retains `$name`$via, but `$name` is valid only inside its installation `given ... as $name` (§6.3)", site)
+            }
+            .Continuation => {
+                reported.push(r.root)
+                a.diag(AFFINE, "$what retains the continuation `$name`$via beyond its clause; a continuation may only be resumed or discarded there (§7)", site)
+            }
+            .Cell => {
+                reported.push(r.root)
+                a.diag(CAPTURE, "$what retains a local mutable binding `$name`$via, which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation", site)
+            }
+            .Param(i) => { if a.frame_index(info.frame()) is .Some(f) { a.frames[f].keeps.push(Keep { index: i, ctx: dest.clone() }) } }
+            // Checked at each call, where it stands for a real result.
+            .ParamResult(_) => {}
+        }
+    }
+    reported
+}
+
+/// A frame's result leaves it: a parameter in it is not kept but returned.
+fn Analyzer.transfer_result(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: str) -> Vec<u64> {
+    let n = a.frames.len()
+    let keeps: u64 = if n == 0 { 0 } else { a.frames[n - 1].keeps.len() }
+    let reported = a.transfer(v, dest, site, what)
+    if n > 0 { a.frames[n - 1].keeps.truncate(keeps) }
+    reported
+}
+
+/// Consume the affine roots `v` reaches at `at` (§7).
+fn Analyzer.consume(mut a: Analyzer, v: Val, at: core.Span, how: str) {
+    for r in a.reach(v) {
+        let info = a.roots[r.root].clone()
+        let name = info.name.clone()
+        match info.kind {
+            .Continuation => match a.state.consume(r.root, at) {
+                .Twice(_) => a.diag(AFFINE, "$how uses the one-shot continuation `$name` again: it was already resumed or moved on this path (§7)", at)
+                .Possibly(_) => a.diag(AFFINE, "$how uses the one-shot continuation `$name`, which may already have been resumed or moved on another path (§7)", at)
+                .None => {}
+            }
+            .Param(i) => { if a.state.consume(r.root, at) != Conflict.None { a.mark_multi(info, i) } }
+            _ => {}
+        }
+    }
+}
+
+fn Analyzer.mark_multi(mut a: Analyzer, info: RootInfo, i: u64) {
+    if a.frame_index(info.frame()) is .Some(f) {
+        if !a.frames[f].multi.contains(i) {
+            a.frames[f].multi.push(i)
+            a.frames[f].multi.sort()
+        }
+    }
+}
+
+/// `v` goes to a callee that may use it more than once.
+fn Analyzer.reuse(mut a: Analyzer, v: Val, at: core.Span, callee: str) {
+    for r in a.reach(v) {
+        let info = a.roots[r.root].clone()
+        match info.kind {
+            .Continuation => a.diag(AFFINE, "$callee may use the one-shot continuation `${info.name}` more than once (§7, §6.4.2)", at)
+            .Param(i) => a.mark_multi(info, i)
+            _ => {}
+        }
+    }
+}
+
+// --- declarations -----------------------------------------------------------------
+
+fn Analyzer.fn_decl(mut a: Analyzer, f: ast.FnDecl) -> u64 {
+    let saved = std.mem.replace(mut a.state, Paths {})
+    let fi = a.push_frame()
+    let params = a.fn_params.lookup(f.name.name) ?? []
+    a.frames[fi].params = params.clone()
+    // Parameter roots are made before their frame: they live in this one.
+    let ctx = a.ctx()
+    for r in params { a.roots[r].ctx = ctx.clone() }
+    let base = a.scopes.len()
+    for i in 0..std.num.min(params.len(), f.params.len()) {
+        let v = a.param_val(f.params[i], params[i])
+        a.bind_val(f.params[i].name.name, v)
+    }
+    let body = a.block(f.body)
+    let summary = a.finish_frame(body, f.body.span, "The result of this function")
+    a.scopes.truncate(base)
+    a.state = move saved
+    summary
+}
+
+/// A parameter: its root, and when its declared type is a callback whose result is plain
+/// data, a contract saying invocations retain nothing.
+fn Analyzer.param_val(mut a: Analyzer, p: ast.Param, r: u64) -> Val {
+    let v = Val.root(r)
+    if p.ty is .Some(t) { if t.kind is .Fn { params, ret, .. } {
+        let plain = if ret is .Some(x) { a.plain(x.view(), 0) } else { true }
+        if plain {
+            let multi: Vec<u64> = []
+            for i in 0..params.len() { multi.push(i) }
+            v.call = .Some(add_call(mut a.calls, Callable { multi }))
+        }
+    } }
+    v
+}
+
+/// End the innermost frame whose body produced `body`: check what leaves it and
+/// summarize it.
+fn Analyzer.finish_frame(mut a: Analyzer, result: Val, span: core.Span, what: str) -> u64 {
+    let dest = a.outside_frame()
+    let reported = a.transfer_result(result, dest, span, what)
+    let body = without(mut a.calls, result, reported)
+    let .Some(frame) = (try a.frames.pop()).ok() else { return 0 }
+    let vals: Vec<Val> = []
+    if !a.state.diverged { vals.push(body) }
+    for r in frame.rets { vals.push(r.clone()) }
+    let ret = join_vals(vals)
+    ret.roots = a.reach(ret)
+    add_call(mut a.calls, Callable { params: frame.params.clone(), ret, keeps: frame.keeps.clone(), multi: frame.multi.clone() })
+}
+
+fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
+    a.state = Paths {}
+    let fi = a.push_frame()
+    let base = a.scopes.len()
+    a.handler_params(fi, i.params)
+    for s in i.init { let _ = a.stmt(s) }
+    let answers = a.outside_frame()
+    for k in i.clauses {
+        let saved = std.mem.replace(mut a.state, Paths {})
+        let _ = a.push_frame()
+        let cbase = a.scopes.len()
+        for p in k.patterns { a.bind_pattern(p, Val {}) }
+        if k.resume is .Some(r) && r.name != "_" {
+            let root = a.new_root(.Continuation, r.name, a.ctx())
+            a.bind_val(r.name, Val.root(root))
+        }
+        let v = a.expr(k.body)
+        let _ = a.transfer(v, answers, k.body.span, "The answer of this clause")
+        let rets = std.mem.replace(mut a.frames[a.frames.len() - 1].rets, [])
+        for r in rets { let _ = a.transfer(r, answers, k.body.span, "The answer of this clause") }
+        let _ = try a.frames.pop()
+        a.scopes.truncate(cbase)
+        a.state = move saved
+    }
+    if i.completion is .Some(k) {
+        let _ = a.push_frame()
+        let cbase = a.scopes.len()
+        a.bind_pattern(k.pattern, Val {})
+        let v = a.expr(k.body)
+        let _ = a.transfer(v, answers, k.body.span, "The answer of the completion clause")
+        let _ = try a.frames.pop()
+        a.scopes.truncate(cbase)
+    }
+    let _ = try a.frames.pop()
+    a.scopes.truncate(base)
+}
+
+fn Analyzer.machine_decl(mut a: Analyzer, m: ast.MachineDecl) {
+    a.state = Paths {}
+    let fi = a.push_frame()
+    let base = a.scopes.len()
+    a.handler_params(fi, m.params)
+    for s in m.init { let _ = a.stmt(s) }
+    let answers = a.outside_frame()
+    let v = a.expr(m.initial)
+    let _ = a.transfer(v, answers, m.initial.span, "The initial state")
+    for k in m.clauses {
+        let saved = std.mem.replace(mut a.state, Paths {})
+        let _ = a.push_frame()
+        let cbase = a.scopes.len()
+        a.bind_pattern(k.state, Val {})
+        for p in k.patterns { a.bind_pattern(p, Val {}) }
+        let v = a.expr(k.body)
+        let _ = a.transfer(v, answers, k.body.span, "The result of this clause")
+        let _ = try a.frames.pop()
+        a.scopes.truncate(cbase)
+        a.state = move saved
+    }
+    let _ = try a.frames.pop()
+    a.scopes.truncate(base)
+}
+
+fn Analyzer.handler_params(mut a: Analyzer, fi: u64, params: Vec<ast.Param>) {
+    for n in 0..params.len() {
+        let r = a.new_root(.Param(n), params[n].name.name, a.ctx())
+        a.frames[fi].params.push(r)
+        let v = a.param_val(params[n], r)
+        a.bind_val(params[n].name.name, v)
+    }
+}
+
+// --- statements and blocks --------------------------------------------------------
+
+fn Analyzer.block(mut a: Analyzer, b: ast.Block) -> Val {
+    let base = a.scopes.len()
+    let last = Val {}
+    for i in 0..b.stmts.len() {
+        let v = a.stmt(b.stmts[i])
+        if i + 1 == b.stmts.len() { last = move v }
+    }
+    a.scopes.truncate(base)
+    last
+}
+
+/// A statement; an expression statement yields its value.
+fn Analyzer.stmt(mut a: Analyzer, s: ast.Stmt) -> Val {
+    match s.kind {
+        .Let { name, mutable, init, .. } => {
+            let v = a.expr(init)
+            if mutable {
+                let r = a.new_root(.Cell, name.name, a.ctx())
+                a.contents.insert(r, v)
+                a.bind(name.name, .Cell(r))
+            } else { a.bind_val(name.name, v) }
+        }
+        .LetPattern { pattern, init } => {
+            let v = a.expr(init)
+            a.bind_pattern(pattern, v)
+        }
+        .Assign { name, value } => {
+            let v = a.expr(value)
+            a.store(name.name, v, s.span)
+        }
+        .SetField { root, path, value } => {
+            for x in path { if x is .Index { index, .. } { let _ = a.expr(index) } }
+            let v = a.expr(value)
+            // A field update does not replace the entire cell.
+            a.store(root.name, v.opaque(), s.span)
+        }
+        .Expr(e) => { return a.expr(e) }
+    }
+    Val {}
+}
+
+/// A write to the cell `name` (§6.4.1 "Mutation").
+fn Analyzer.store(mut a: Analyzer, name: str, v: Val, at: core.Span) {
+    let found = a.lookup(name)
+    if found is .Some(h) { if h is .Cell(r) {
+        a.consume(v, at, "This assignment")
+        let _ = a.transfer(v, a.roots[r].ctx.clone(), at, "The value stored in `$name`")
+        let old = a.contents.lookup(r) ?? Val {}
+        a.contents.insert(r, old.join(v))
+    } }
+}
+
+fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {
+    match p.kind {
+        .Wild | .Lit(_) | .Range { .. } => {}
+        .Bind(name) => a.bind_val(name.name, v)
+        .Tuple(items) => { for i in 0..items.len() { a.bind_pattern(items[i], v.project("$i", "position $i")) } }
+        .Record { fields, rest } => {
+            for f in fields {
+                let part = v.project(f.name.name, "field `${f.name.name}`")
+                if f.pattern is .Some(q) { a.bind_pattern(q, part) } else { a.bind_val(f.name.name, part) }
+            }
+            if rest is .Some(r) { a.bind_val(r.name, v) }
+        }
+        .Ctor { name, args } => {
+            let payload = v.opaque().via("the payload of `${name.name}`")
+            for q in args { a.bind_pattern(q, payload) }
+        }
+        .Request { args, .. } => { for q in args { a.bind_pattern(q, Val {}) } }
+        .Alias { pattern, name, .. } => {
+            a.bind_pattern(pattern.view(), v)
+            a.bind_val(name.name, v)
+        }
+        .Or(alts) => { if !alts.is_empty() { a.bind_pattern(alts[0], v.opaque()) } }
+    }
+}
+
+// --- expressions ------------------------------------------------------------------
+
+/// The value of `e`; the checked type settles that owned data retains no `mut` cell.
+fn Analyzer.expr(mut a: Analyzer, e: ast.Expr) -> Val {
+    let v = a.expr_val(e)
+    let cells: Vec<u64> = []
+    for r in v.roots { if a.roots[r.root].kind == RootKind.Cell { cells.push(r.root) } }
+    if !cells.is_empty() && a.checked.owned(e) { return without(mut a.calls, v, cells) }
+    v
+}
+
+fn Analyzer.branch(mut a: Analyzer, before: Paths) { a.state = before.join(a.state) }
+
+fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
+    match e.kind {
+        .Interp(parts) => {
+            for x in parts { if x is .Expr(v) { let _ = a.expr(v) } }
+            Val {}
+        }
+        .List(items) | .Provision(items) => {
+            let vals: Vec<Val> = []
+            for i in items { vals.push(a.expr(i).opaque()) }
+            join_vals(vals).via("an item").opaque()
+        }
+        .Tuple(items) => {
+            let parts: Vec<Part> = []
+            for i in 0..items.len() {
+                let v = a.expr(items[i])
+                part_set(mut parts, "$i", v, false)
+            }
+            Val.composite(parts, "position ", "")
+        }
+        .Record(entries) => a.record(entries)
+        .Var(name) => a.var_(name)
+        .Block(b) => a.block(b)
+        .Lambda(l) => a.lambda(l.view(), e.span)
+        .If(i) => a.if_(i.view())
+        .Negate(x) => {
+            let _ = a.expr(x.view())
+            Val {}
+        }
+        .Binary { op, left, right, .. } => {
+            let _ = a.expr(left.view())
+            let before = a.state.clone()
+            let _ = a.expr(right.view())
+            if op == ast.BinaryOp.And || op == ast.BinaryOp.Or { a.branch(before) }
+            Val {}
+        }
+        .Member { object, name } => a.member(object.view(), name.name)
+        // A failure can leave the block from any point, with its state then.
+        .Capture(b) => {
+            let before = a.state.clone()
+            let v = a.block(b)
+            a.branch(before)
+            v.opaque()
+        }
+        .CausedBy { error, cause, .. } => {
+            let x = a.expr(error.view())
+            let y = a.expr(cause.view()).via("a diagnostic cause")
+            x.join(y).opaque()
+        }
+        .Propagate { operand, bang } => {
+            let v = a.expr(operand.view())
+            a.leave_frame(v, bang, "The error propagated here")
+            v
+        }
+        .Forward { operand, star } => {
+            let v = a.expr(operand.view())
+            a.leave_frame(v, star, "The error propagated here")
+            v
+        }
+        .Request(x, _) => a.request(x.view())
+        .Incoming { effect, .. } => Val.root(a.new_root(.Incoming, effect.name, a.ctx()))
+        .Absent { operand, .. } => a.expr(operand.view())
+        .Call { callee, args, open } => a.call(callee.view(), args, open)
+        // An element carries what its list carries (lists are opaque).
+        .Index { object, index, .. } => {
+            let v = a.expr(object.view())
+            let _ = a.expr(index.view())
+            v.opaque()
+        }
+        .With(w) => a.with_(w.view())
+        .Match(m) => {
+            let v = a.expr(m.view().scrutinee)
+            let entry = a.state.clone()
+            let out: Vec<PathVal> = []
+            for arm in m.view().arms {
+                a.state = entry.clone()
+                let base = a.scopes.len()
+                a.bind_pattern(arm.pattern, v)
+                if arm.guard is .Some(g) { let _ = a.expr(g) }
+                let r = a.expr(arm.body)
+                a.scopes.truncate(base)
+                out.push(PathVal { state: a.state.clone(), val: r })
+            }
+            a.join_paths(out)
+        }
+        .OptionalMember { object, name, .. } => a.expr(object.view()).project(name.name, "field `${name.name}`")
+        .Coalesce { value, fallback, .. } => {
+            let v = a.expr(value.view())
+            let before = a.state.clone()
+            let f = a.expr(fallback.view())
+            a.branch(before)
+            v.opaque().join(f)
+        }
+        .Loop(l) => a.loop_(l.view())
+        .Break(value) => {
+            let v = Val {}
+            if value is .Some(x) { v = a.expr(x.view()) }
+            let n = a.loops.len()
+            if n > 0 && a.loops[n - 1].frame + 1 == a.frames.len() {
+                let _ = a.transfer(v, a.loops[n - 1].ctx.clone(), e.span, "The `break` value")
+                a.loops[n - 1].breaks.push(PathVal { state: a.state.clone(), val: v })
+            }
+            a.state = Paths { diverged: true }
+            Val {}
+        }
+        .Continue => {
+            let n = a.loops.len()
+            if n > 0 { a.loops[n - 1].continues.push(a.state.clone()) }
+            a.state = Paths { diverged: true }
+            Val {}
+        }
+        .Return(value) => {
+            let v = Val {}
+            if value is .Some(x) { v = a.expr(x.view()) }
+            a.leave_frame(v, e.span, "The returned value")
+            a.state = Paths { diverged: true }
+            Val {}
+        }
+        _ => Val {}
+    }
+}
+
+/// `v` leaves the innermost frame early (`return`, `!`, `?`, `*`).
+fn Analyzer.leave_frame(mut a: Analyzer, v: Val, at: core.Span, what: str) {
+    let dest = a.outside_frame()
+    a.consume(v, at, what)
+    let reported = a.transfer_result(v, dest, at, what)
+    let kept = without(mut a.calls, v, reported)
+    let n = a.frames.len()
+    if n > 0 { a.frames[n - 1].rets.push(kept) }
+}
+
+/// Join branch results; the state continues from every reaching branch.
+fn Analyzer.join_paths(mut a: Analyzer, out: Vec<PathVal>) -> Val {
+    let state = Paths {}
+    let vals: Vec<Val> = []
+    for i in 0..out.len() {
+        if !out[i].state.diverged { vals.push(out[i].val.clone()) }
+        state = if i == 0 { out[i].state.clone() } else { state.join(out[i].state) }
+    }
+    a.state = move state
+    join_vals(vals)
+}
+
+fn Analyzer.record(mut a: Analyzer, entries: Vec<ast.RecordEntry>) -> Val {
+    let parts: Vec<Part> = []
+    let opaque: Option<Val> = .None
+    for entry in entries {
+        match entry {
+            .Field { name, value } => {
+                let v = a.expr(value)
+                part_set(mut parts, name.name, v, false)
+            }
+            .Spread(x) => {
+                let v = a.expr(x)
+                if v.parts is .Some(ps) { for q in ps { part_set(mut parts, q.name, q.val, true) } } else {
+                    let o = v.opaque().via("a spread record")
+                    opaque = .Some(if opaque is .Some(b) { b.join(o) } else { o })
+                }
+            }
+        }
+    }
+    let v = Val.composite(parts, "field `", "`")
+    if opaque is .Some(o) { v.opaque().join(o) } else { v }
+}
+
+fn Analyzer.var_(mut a: Analyzer, name: str) -> Val {
+    if a.lookup(name) is .Some(h) {
+        return match h {
+            .Value(v) => v.clone()
+            .Cell(r) => {
+                let held = a.contents.lookup(r) ?? Val {}
+                // A nested frame can execute after a later write to the cell. It cannot
+                // rely on the callable contract seen at creation.
+                let n = a.frames.len()
+                if n > 0 && a.frames[n - 1].id != a.roots[r].frame() { held.opaque() } else { held }
+            }
+        }
+    }
+    Val { call: a.summaries.lookup(name) }
+}
+
+fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
+    let saved = std.mem.replace(mut a.state, Paths {})
+    let role = std.mem.replace(mut a.lambda_role, .None)
+    let fi = a.push_frame()
+    let base = a.scopes.len()
+    for n in 0..l.params.len() {
+        let name = l.params[n].name.name.clone()
+        let r = a.new_root(.Param(n), name, a.ctx())
+        if role == Role.Exit && n == 0 { let _ = a.exit_roots.insert(r) }
+        a.frames[fi].params.push(r)
+        if role == Role.Scope && n == 0 {
+            // The scope lives in the `Task.scope` call, outside this frame.
+            let h = a.new_root(.Handle, name, a.outside_frame())
+            let _ = a.scope_roots.insert(h)
+            a.bind_val(name, Val.root(h))
+        } else {
+            let v = a.param_val(l.params[n], r)
+            a.bind_val(name, v)
+        }
+    }
+    let loops = std.mem.replace(mut a.loops, [])
+    let body = a.block(l.body)
+    a.loops = move loops
+    let captures = a.frames[fi].captures.clone()
+    let call = a.finish_frame(body, span, "The result of this closure")
+    a.scopes.truncate(base)
+    a.state = move saved
+    Val { roots: captures, call: .Some(call) }
+}
+
+fn Analyzer.if_(mut a: Analyzer, i: ast.If) -> Val {
+    let _ = a.expr(i.cond)
+    let entry = a.state.clone()
+    let then = a.block(i.then)
+    let out: Vec<PathVal> = [PathVal { state: a.state.clone(), val: then }]
+    a.state = entry.clone()
+    let other = Val {}
+    if i.otherwise is .Some(o) {
+        match o {
+            .Block(b) => { other = a.block(b) }
+            .If(nested) => { other = a.if_(nested.view()) }
+        }
+    }
+    out.push(PathVal { state: a.state.clone(), val: other })
+    a.join_paths(out)
+}
+
+fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
+    let base = a.scopes.len()
+    let item = Val {}
+    if l.kind is .For { items, .. } { item = a.expr(items).opaque().via("an item") }
+    let start = a.state.clone()
+    a.loops.push(LoopEntry { frame: a.here(), ctx: a.ctx(), breaks: [], continues: [] })
+    // Two passes: the second starts from every state that can begin an iteration, so a use
+    // in one iteration conflicts with a use in the next.
+    for _ in 0u64..2 {
+        a.state = start.clone()
+        if l.kind is .While(cond) { let _ = a.expr(cond) }
+        if l.kind is .For { binder, .. } { a.bind_pattern(binder, item) }
+        let _ = a.block(l.body)
+        a.scopes.truncate(base)
+        let next = start.join(a.state)
+        for k in a.loops[a.loops.len() - 1].continues { next = next.join(k) }
+        start = move next
+    }
+    let out: Vec<PathVal> = []
+    if (try a.loops.pop()).ok() is .Some(done) { out = done.breaks.clone() }
+    if l.kind is .Loop { if out.is_empty() { out.push(PathVal { state: Paths { diverged: true }, val: Val {} }) } } else { out.push(PathVal { state: start, val: Val {} }) }
+    a.join_paths(out)
+}
+
+/// The declaration an implementation expression names: `counting_from(1)` or `log`.
+fn handler_name(e: ast.Expr) -> str {
+    match e.kind {
+        .Var(n) => n.clone()
+        .Call { callee, .. } => handler_name(callee.view())
+        _ => ""
+    }
+}
+
+fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
+    if w.implementation.kind is .Provision(entries) { return a.with_provision(w, entries) }
+    let _ = a.expr(w.implementation)
+    let effect = a.handlers.lookup(handler_name(w.implementation))
+    let outside = a.ctx()
+    let id = a.fresh_id()
+    a.withs.push(WithEntry { id, effect })
+    let base = a.scopes.len()
+    if w.alias is .Some(alias) {
+        let r = a.new_root(.Instance, alias.name, a.ctx())
+        if list_has(a.stateful, handler_name(w.implementation)) { let _ = a.stateful_instances.insert(r) }
+        a.bind_val(alias.name, Val.root(r))
+    }
+    let v = a.expr(w.body)
+    a.scopes.truncate(base)
+    let _ = try a.withs.pop()
+    let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
+    without(mut a.calls, v, reported)
+}
+
+// Lowercase operations share syntax with record fields. Inspect the binding without
+// recording a capture until the receiver is evaluated.
+fn Analyzer.operation_receiver(a: Analyzer, object: ast.Expr) -> bool {
+    let .Var(n) = object.kind else { return false }
+    let i = a.scopes.len()
+    while i > 0 {
+        i -= 1
+        if a.scopes[i].name != n { continue }
+        if a.scopes[i].held is .Value(v) { for r in v.roots { if (a.roots[r.root].kind == RootKind.Instance || a.roots[r.root].kind == RootKind.Incoming) && r.path.is_empty() { return true } } }
+        return false
+    }
+    list_has(a.effects, n)
+}
+
+fn Analyzer.member(mut a: Analyzer, object: ast.Expr, name: str) -> Val {
+    if starts_uppercase(name) || a.operation_receiver(object) {
+        // `c.Next`, `Counter.Next`: invoked when nullary, else a first-class operation
+        // retaining its receiver (§6.1.3).
+        let receiver = a.receiver(object)
+        if list_has(a.nullary_ops, name) { return Val {} }
+        if name == "Join" { if a.joined_child(receiver) is .Some(v) { return v.clone() } }
+        let op = receiver.via("the operation `$name`")
+        op.call = .Some(add_call(mut a.calls, Callable {}))
+        return op
+    }
+    a.expr(object).project(name, "field `$name`")
+}
+
+/// The value of an operation receiver: a local instance, or nothing for an effect, type or
+/// prelude name.
+fn Analyzer.receiver(mut a: Analyzer, object: ast.Expr) -> Val {
+    if object.kind is .Var(n) { if !a.is_bound(n) { return Val {} } }
+    a.expr(object)
+}
+
+// --- calls ------------------------------------------------------------------------
+
+fn Analyzer.args(mut a: Analyzer, args: Vec<ast.Arg>) -> Vec<Option<Val>> {
+    let out: Vec<Option<Val>> = []
+    for x in args { if x is .Expr(e) { out.push(.Some(a.expr(e))) } else { out.push(.None) } }
+    out
+}
+
+fn Analyzer.construct(mut a: Analyzer, name: str, args: Vec<ast.Arg>) -> Val {
+    let parts: Vec<Val> = []
+    for v in a.args(args) { if v is .Some(x) { parts.push(x.via("the payload of `$name`")) } }
+    join_vals(parts).opaque()
+}
+
+fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span) -> Val {
+    // Prelude `Task`, `List` and `Effect`, operations, qualified constructors.
+    if callee.kind is .Member { object, name } {
+        let object = object.view()
+        if name.name == "Fork" { if a.is_task_scope(object) { return a.fork(args) } }
+        if object.kind is .Var(n) { if !a.is_bound(n) {
+            if n == "Task" && !list_has(a.fns, "Task") && name.name == "scope" { return a.task_scope(callee, args) }
+            if n == "List" && !list_has(a.fns, "List") { return a.list_call(name.name, args) }
+            // Traversal views (§2.3.8) hold only their source's data.
+            if n == "Range" || n == "String" {
+                let _ = a.args(args)
+                return Val {}
+            }
+            if n == "Effect" && name.name == "perform" { return a.perform(args) }
+            if a.types.contains(n) { return a.construct(name.name, args) }
+        } }
+        if starts_uppercase(name.name) || a.operation_receiver(object) { return a.operation(object, name.name, args) }
+    }
+    if callee.kind is .Var(n) { if !a.is_bound(n) {
+        if n == "bracket" && !list_has(a.fns, "bracket") && args.len() == 3 && !has_hole(args) { return a.bracket(args, open) }
+        if n == "boundary" && !list_has(a.fns, "boundary") && args.len() == 1 { if args[0] is .Expr(f) { if is_lambda(f) { a.lambda_role = .Exit } } }
+        if a.summaries.lookup(n) is .Some(summary) {
+            let vals = a.args(args)
+            return a.apply(Val {}, .Some(summary), vals, args, open, "`$n`")
+        }
+        // Configuring an implementation or constructing data retains the arguments.
+        if a.handlers.contains(n) || starts_uppercase(n) { return a.construct(n, args) }
+    } }
+    let cv = a.expr(callee)
+    let vals = a.args(args)
+    a.apply(cv, cv.call, vals, args, open, "this callee")
+}
+
+fn has_hole(args: Vec<ast.Arg>) -> bool {
+    for x in args { if x is .Hole(_) { return true } }
+    false
+}
+
+/// Acquisition, use and release execute locally. The bracket returns their completion, not
+/// the callbacks themselves.
+fn Analyzer.bracket(mut a: Analyzer, args: Vec<ast.Arg>, open: core.Span) -> Val {
+    let vals = a.args(args)
+    let acquire = vals[0].clone() ?? Val {}
+    let release = vals[1].clone() ?? Val {}
+    let body = vals[2].clone() ?? Val {}
+    let acquired = a.apply(acquire, acquire.call, [], [], open, "bracket acquire")
+    let supplied: Vec<Option<Val>> = [.Some(acquired.clone())]
+    let result = a.apply(body, body.call, supplied, [args[0].clone()], open, "bracket body")
+    let cleanup = a.apply(release, release.call, supplied, [args[0].clone()], open, "bracket release")
+    result.join(cleanup).join(acquired).opaque()
+}
+
+/// Call a value with a contract (a known function or closure) or without one.
+fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Option<Val>>, args: Vec<ast.Arg>, open: core.Span, who: str) -> Val {
+    // Calling consumes what the callee owns (a closure over a continuation, §7).
+    a.consume(cv, open, "This call")
+    let partial = false
+    for v in vals { if v.is_none() { partial = true } }
+    let known: Option<Callable> = .None
+    if contract is .Some(i) { known = .Some(a.calls[i].clone()) }
+    let map: Vec<Argument> = []
+    for i in 0..std.num.min(vals.len(), args.len()) {
+        let .Some(v) = vals[i] else { continue }
+        let at = match args[i] { .Expr(x) => x.span, .Hole(s) => s }
+        let once = false
+        if known is .Some(k) { once = !partial && !k.multi.contains(i) && (k.params.is_empty() || i < k.params.len()) }
+        if once { a.consume(v, at, "Passing this argument") } else { a.reuse(v, at, if known.is_some() && !partial { who.clone() } else { "$who (not known to use it once)" }) }
+        if known is .Some(k) { if i < k.params.len() {
+            map.push(Argument { root: k.params[i], val: v.clone() })
+            if a.param_results.lookup(k.params[i]) is .Some(res) { map.push(Argument { root: res, val: a.invoked(v) }) }
+        } }
+    }
+    if known is .Some(k) && !partial {
+        for q in k.keeps { if q.index < vals.len() { if vals[q.index] is .Some(v) { let _ = a.transfer(v, q.ctx, open, "An argument kept by $who") } } }
+        // A contract without parameter roots (an annotated callback).
+        if k.params.is_empty() { return k.ret.clone() }
+        return substitute(mut a.calls, k.ret, map).via("the result of $who")
+    }
+    // Unknown: the result may retain the callee and every argument. A resumed continuation
+    // is consumed. Calling a parameter returns what invoking the argument returns.
+    let out = Val {}
+    for r in cv.roots {
+        match a.roots[r.root].kind {
+            .Continuation => {}
+            .Param(i) => {
+                let res = a.param_result(r.root, i)
+                root_add(mut out.roots, res, [])
+            }
+            _ => root_add(mut out.roots, r.root, r.path)
+        }
+    }
+    for v in vals { if v is .Some(x) { out = out.join(x.opaque()) } }
+    out.via("the result of $who")
+}
+
+/// The root standing for what invoking parameter root `p` returns.
+fn Analyzer.param_result(mut a: Analyzer, p: u64, i: u64) -> u64 {
+    if a.param_results.lookup(p) is .Some(r) { return r }
+    let info = a.roots[p].clone()
+    let r = a.new_root(.ParamResult(i), info.name, info.ctx.clone())
+    a.param_results.insert(p, r)
+    r
+}
+
+/// What invoking a value returns, as far as known.
+fn Analyzer.invoked(a: Analyzer, v: Val) -> Val {
+    if v.call is .Some(i) { return a.calls[i].ret.clone() }
+    let out = Val {}
+    for r in v.roots { if a.roots[r.root].kind != RootKind.Continuation { out.roots.push(r.clone()) } }
+    out
+}
+
+fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Arg>) -> Val {
+    let vals = a.args(args)
+    let items = if vals.len() > 0 { vals[0].clone() ?? Val {} } else { Val {} }
+    let f = if vals.len() > 1 { vals[1].clone() ?? Val {} } else { Val {} }
+    // The callback runs once per item.
+    if args.len() > 1 { if args[1] is .Expr(x) { a.reuse(f, x.span, "`List.$name`") } }
+    if name != "map" { return Val {} }
+    let item = items.opaque().via("an item")
+    let result = f.opaque().join(item)
+    if f.call is .Some(i) {
+        let k = a.calls[i].clone()
+        result = if k.params.is_empty() { k.ret.clone() } else { substitute(mut a.calls, k.ret, [Argument { root: k.params[0], val: item }]) }
+    }
+    result.via("an item of the mapped list").opaque()
+}
+
+/// `receiver.Op(args)`: arguments move to the handler, which may retain them while it is
+/// installed (§6.4.2). The answer is owned.
+fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.Arg>) -> Val {
+    let receiver = a.receiver(object)
+    let dest = a.handler_ctx(object, receiver)
+    // A placeholder makes this a partial application (§3.1): a closure retaining the
+    // receiver and the supplied arguments, not a request.
+    let partial = has_hole(args)
+    let label = "the partial application of `$op`"
+    let out = if partial { receiver.via(label).opaque() } else { Val {} }
+    for x in args {
+        if x is .Expr(e) {
+            let v = a.expr(e)
+            if partial {
+                a.reuse(v, e.span, label)
+                out = out.join(v.opaque().via(label))
+            } else {
+                a.consume(v, e.span, "Passing this operation argument")
+                let _ = a.transfer(v, dest, e.span, "An argument of `$op`")
+            }
+        }
+    }
+    // Completing it is the request, whose answer is owned.
+    if partial { out.call = .Some(add_call(mut a.calls, Callable {})) }
+    out
+}
+
+/// The context a handler for this receiver lives in.
+fn Analyzer.handler_ctx(a: Analyzer, object: ast.Expr, receiver: Val) -> Ctx {
+    // The instance's state lives as long as its installation.
+    for r in receiver.roots { if a.roots[r.root].kind == RootKind.Instance { return a.roots[r.root].ctx.clone() } }
+    if object.kind is .Var(effect) {
+        let base: u64 = if a.frames.is_empty() { 0 } else { a.frames[a.frames.len() - 1].with_base }
+        let i = a.withs.len()
+        while i > base {
+            i -= 1
+            if a.withs[i].effect == Option.Some(effect.clone()) { return a.ctx_at(a.frames.len(), i + 1) }
+        }
+    }
+    Ctx { frames: [], withs: [] }
+}
+
+// --- plain data -------------------------------------------------------------------
+
+fn Analyzer.all_plain(a: Analyzer, items: Vec<ast.Type>, depth: u64) -> bool {
+    for t in items { if !a.plain(t, depth) { return false } }
+    true
+}
+
+/// Whether every value of `t` is owned data that cannot retain a tracked root.
+fn Analyzer.plain(a: Analyzer, t: ast.Type, depth: u64) -> bool {
+    if depth > 16 { return false }
+    match t.kind {
+        .Tuple(items) | .Union(items) => a.all_plain(items, depth + 1)
+        .Record { fields, rest } => {
+            for f in fields { if !a.plain(f.ty, depth + 1) { return false } }
+            rest.is_none()
+        }
+        .Name { name, args } => {
+            let n = name.name.clone()
+            if n == "Float" || is_builtin_type(n) { return true }
+            if n == "List" || n == "Option" || n == "Result" { return a.all_plain(args, depth + 1) }
+            if a.errors.lookup(n) is .Some(fields) { return a.all_plain(fields, depth + 1) }
+            if !args.is_empty() { return false }
+            if a.types.lookup(n) is .Some(body) {
+                return match body {
+                    .Alias(x) => a.plain(x, depth + 1)
+                    .Union(alternatives) => {
+                        for k in alternatives {
+                            match k {
+                                .Ctor { fields, .. } => { for f in fields { if !a.plain(f.ty, depth + 1) { return false } } }
+                                .Spread(x) => { if !a.plain(x, depth + 1) { return false } }
+                            }
+                        }
+                        true
+                    }
+                }
+            }
+            false
+        }
+        _ => false
+    }
+}

@@ -1,0 +1,7 @@
+effect Show<T> = | show(value: T) -> String
+type Event<T, T> = | Foo(T) | Bar(T)
+fn display<F, F>(value: F) -> String { match value { [k](p) => Show.show(p) } }
+fn label<T>(value: T) -> String { match value { [k](p) => k } }
+impl Show<Never> { show(value) => "" }
+impl<k, T, R> Show<{ [k](T), ..R }> { show(value) => k }
+fn main() { (label(Foo(1)), display(Foo(1)), Show.show(Foo(1))) }

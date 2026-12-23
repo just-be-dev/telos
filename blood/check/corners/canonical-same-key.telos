@@ -1,0 +1,4 @@
+effect Iter<S -> A> = | first(source: S) -> A
+impl Iter<Int, Int> { first(source) => source }
+fn two<A, B>(a: A, b: B) -> (Int, String) requires { Iter<A, Int>, Iter<B, String> } { (Iter.first(a), Iter.first(b)) }
+fn main() { two(1, 2) }
