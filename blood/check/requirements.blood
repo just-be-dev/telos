@@ -25,17 +25,65 @@ pub struct Origin {
 }
 
 /// A name that reached a bounded row outside its bound.
-@derive(Eq)
 pub struct Violation {
     pub origin: Origin
     pub effect: str
     pub name: str
+    /// The bounded row, where `Reqs.path` starts.
+    pub row: u64
 }
+
+/// Whether two violations are one finding. Instances of a row share its bound.
+fn Violation.same(a: Violation, b: Violation) -> bool { a.name == b.name && a.origin == b.origin }
 
 struct Edge {
     to: u64
     except: Vec<str>
     fork: bool
+}
+
+/// What explains the names of rows: where requests and calls are written. Only `Reqs.path` reads it. It grows and is
+/// cut back, and is no part of a snapshot, so that trying two types costs no more for it.
+struct Trail {
+    asked: Vec<Asked> = []
+    placed: Vec<Placed> = []
+    resolved: Vec<Resolved> = []
+    copies: Vec<Copied> = []
+}
+
+/// How long a trail was.
+@derive(Copy)
+pub struct TrailMark { asked: u64, placed: u64, resolved: u64, copies: u64 }
+
+/// The call or installation that made an edge: the one at `index` among those out of `source`.
+struct Placed {
+    source: u64
+    index: u64
+    at: core.Span
+}
+
+/// Row `row` is an instance of `of`, whose first `edges` edges it has.
+struct Copied {
+    row: u64
+    of: u64
+    edges: u64
+}
+
+/// A request written in the body that `row` belongs to.
+struct Asked {
+    row: u64
+    name: str
+    at: core.Span
+    /// The instance of a generic effect.
+    inst: Option<Inst>
+}
+
+/// A call whose requirements were resolved one by one, so no edge carries them (evidence.blood).
+struct Resolved {
+    row: u64
+    callee: u64
+    names: Vec<str>
+    at: core.Span
 }
 
 /// One instance of a generic effect: `Display<Int>`.
@@ -71,6 +119,8 @@ pub struct Contract {
 struct Bound {
     names: Vec<str>
     origin: Origin
+    /// The `requires` clause, when one is written.
+    clause: Option<core.Span> = .None
 }
 
 struct ReqSlot {
@@ -87,6 +137,7 @@ struct ReqSlot {
 pub struct Reqs {
     slots: Vec<ReqSlot>
     violations: Vec<Violation>
+    trail: Trail
 }
 
 struct AddWork {
@@ -94,7 +145,24 @@ struct AddWork {
     name: str
 }
 
-pub fn Reqs.new() -> Reqs { Reqs { slots: [], violations: [] } }
+pub fn Reqs.new() -> Reqs { Reqs { slots: [], violations: [], trail: Trail {} } }
+
+/// The rows as they are, without the trail, and where that ends.
+pub fn Reqs.save(r: Reqs) -> (Reqs, TrailMark) {
+    let t = r.trail
+    (Reqs { slots: r.slots.clone(), violations: r.violations.clone(), trail: Trail {} }, TrailMark { asked: t.asked.len(), placed: t.placed.len(), resolved: t.resolved.len(), copies: t.copies.len() })
+}
+
+/// Back to what `save` gave.
+pub fn Reqs.restore(mut r: Reqs, move old: Reqs, mark: TrailMark) {
+    let trail = std.mem.replace(mut r.trail, Trail {})
+    trail.asked.truncate(mark.asked)
+    trail.placed.truncate(mark.placed)
+    trail.resolved.truncate(mark.resolved)
+    trail.copies.truncate(mark.copies)
+    r = move old
+    r.trail = move trail
+}
 
 fn Reqs.root(r: Reqs, q: u64) -> u64 {
     let at = q
@@ -154,6 +222,17 @@ pub fn Reqs.bounded(mut r: Reqs, names: Vec<str>, origin: Origin, level: u32) ->
     n
 }
 
+/// Say where the bound of `q` is written.
+pub fn Reqs.written_at(mut r: Reqs, q: u64, clause: core.Span) {
+    let bound = std.mem.take(mut r.slots[q].bound)
+    if bound.is_some() {
+        r.slots[q].bound = match move bound {
+            .Some(b) => .Some(Bound { clause: .Some(clause), ..b })
+            .None => .None
+        }
+    }
+}
+
 pub fn Reqs.release(mut r: Reqs, q: u64) { r.slots[q].bound = .None }
 
 /// The names of a row, cell tokens included.
@@ -166,6 +245,11 @@ pub fn Reqs.effects(r: Reqs, q: u64) -> Vec<str> {
     out
 }
 
+fn violation_known(all: Vec<Violation>, v: Violation) -> bool {
+    for o in all { if o.same(v) { return true } }
+    false
+}
+
 pub fn Reqs.violation_count(r: Reqs) -> u64 { r.violations.len() }
 
 /// Report the violations recorded after the first `start` against `origin` when the
@@ -175,7 +259,7 @@ pub fn Reqs.relocate_since(mut r: Reqs, start: u64, origin: Origin) {
         if r.violations[i].origin.owner == "callable type" { r.violations[i].origin = origin.clone() }
     }
     let kept: Vec<Violation> = []
-    for v in r.violations { if !kept.contains(v) { kept.push(v.clone()) } }
+    for v in r.violations { if !violation_known(kept, v) { kept.push(v.clone()) } }
     r.violations = move kept
 }
 
@@ -190,10 +274,10 @@ pub fn Reqs.add(mut r: Reqs, q: u64, names: Vec<str>) {
         let effect = effect_of(w.name)
         let violated: Option<Violation> = .None
         if r.slots[w.row].bound is .Some(b) && !names_has(b.names, effect) {
-            violated = .Some(Violation { origin: b.origin.clone(), effect: effect.clone(), name: w.name.clone() })
+            violated = .Some(Violation { origin: b.origin.clone(), effect: effect.clone(), name: w.name.clone(), row: w.row })
         }
         if violated is .Some(v) {
-            if !r.violations.contains(v) { r.violations.push(v.clone()) }
+            if !violation_known(r.violations, v) { r.violations.push(v.clone()) }
             continue
         }
         let _ = names_add(mut r.slots[w.row].names, w.name)
@@ -205,18 +289,44 @@ pub fn Reqs.add(mut r: Reqs, q: u64, names: Vec<str>) {
     }
 }
 
+/// Add `name` to a row because of the request written at `at`.
+pub fn Reqs.ask(mut r: Reqs, q: u64, name: str, at: core.Span, inst: Option<Inst>) {
+    r.trail.asked.push(Asked { row: q, name: name.clone(), at, inst: inst.clone() })
+    r.add(q, [name.clone()])
+}
+
+/// Note that the call at `at` in the body of `q` runs `callee`, whose `names` join `q` by other means.
+pub fn Reqs.resolves(mut r: Reqs, q: u64, callee: u64, names: Vec<str>, at: core.Span) { r.trail.resolved.push(Resolved { row: q, callee, names: names.clone(), at }) }
+
 /// `source ⊆ to`, except the names in `except`.
-pub fn Reqs.edge(mut r: Reqs, source: u64, to: u64, except: Vec<str>) {
+pub fn Reqs.edge(mut r: Reqs, source: u64, to: u64, except: Vec<str>) { r.edge_at(source, to, except, .None) }
+
+/// `edge` for the call or installation at `at`.
+pub fn Reqs.edge_at(mut r: Reqs, source: u64, to: u64, except: Vec<str>, at: Option<core.Span>) {
     if source == to { return }
     let names = names_minus(r.slots[source].names, except)
+    if at is .Some(span) { r.trail.placed.push(Placed { source, index: r.slots[source].out.len(), at: span }) }
     r.slots[source].out.push(Edge { to, except: except.clone(), fork: false })
     r.add(to, names)
 }
 
+/// Give the last edge between two rows its position, when relating two types made it.
+pub fn Reqs.place(mut r: Reqs, source: u64, to: u64, at: core.Span) {
+    let i = r.slots[source].out.len()
+    while i > 0 {
+        i -= 1
+        if r.slots[source].out[i].to == to {
+            r.trail.placed.push(Placed { source, index: i, at })
+            return
+        }
+    }
+}
+
 /// `source` is a forked child's row and `to` the fork site's.
-pub fn Reqs.fork_edge(mut r: Reqs, source: u64, to: u64) {
+pub fn Reqs.fork_edge(mut r: Reqs, source: u64, to: u64, at: Option<core.Span>) {
     let names: Vec<str> = []
     for n in r.slots[source].names { if forked(n) is .Some(f) { names.push(f.clone()) } }
+    if at is .Some(span) { r.trail.placed.push(Placed { source, index: r.slots[source].out.len(), at: span }) }
     r.slots[source].out.push(Edge { to, except: [], fork: true })
     r.add(to, names)
 }
@@ -266,6 +376,7 @@ pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64,
     let c = r.fresh(at)
     r.slots[c].names = move names
     r.slots[c].bound = move bound
+    r.trail.copies.push(Copied { row: c, of: q, edges: edges.len() })
     map.insert(q, c)
     for e in edges {
         let to = r.copy_row(e.to, level, at, mut map)

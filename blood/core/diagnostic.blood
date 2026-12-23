@@ -23,6 +23,35 @@ pub struct Diagnostic {
     pub code: str
     pub message: str
     pub span: Option<Span>
+    /// What led to it, in order: the calls down to a request, say.
+    pub related: Vec<Related> = []
+    /// Ways out, the likeliest first. A reader is shown the first.
+    pub help: Vec<Help> = []
+    /// The declaration at fault, when `span` is a place inside it. The conformance cases compare this one.
+    pub subject: Option<Span> = .None
+}
+
+/// A place that explains a diagnostic. `message` goes on from the source text there: `needs Clock`.
+@derive(Eq)
+pub struct Related {
+    pub span: Span
+    pub message: str
+}
+
+/// A way out of a diagnostic.
+@derive(Eq)
+pub struct Help {
+    pub message: str
+    /// The change `message` describes, when one edit makes it.
+    pub edit: Option<Edit> = .None
+    /// A guess: worth nothing when it names what the module at hand does not see.
+    pub guess: bool = false
+}
+
+@derive(Eq)
+pub struct Edit {
+    pub span: Span
+    pub text: str
 }
 
 pub fn Diagnostic.error(phase: Phase, move code: str, move message: str, span: Option<Span>) -> Diagnostic {
@@ -37,6 +66,10 @@ pub fn Diagnostic.js_location(d: Diagnostic, source: Source) -> Option<(u32, u32
     } else { .None }
 }
 
+/// The declaration the finding is about, or its place.
+pub fn Diagnostic.owner(d: Diagnostic) -> Option<Span> { if d.subject.is_some() { d.subject } else { d.span } }
+
+/// One line; `SourceMap.explain` adds the related places and the help.
 pub fn Diagnostic.render(d: Diagnostic, source: Source) -> str {
     let severity = d.severity.as_str()
     if d.js_location(source) is .Some(at) {

@@ -24,6 +24,7 @@ export {
   type Cancelled,
   type CheckReport,
   type Diagnostic,
+  type DiagnosticHelp,
   type Done,
   type HostFunctions,
   type HostRequest,

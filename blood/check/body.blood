@@ -101,9 +101,10 @@ fn Checker.effect_sig(mut c: Checker, kind: str, name: str, effect: str, span: c
     .None
 }
 
-fn Checker.clause_op(mut c: Checker, effect: EffectSig, op: str, patterns: u64, span: core.Span) -> Option<OpSig> {
+fn Checker.clause_op(mut c: Checker, effect: EffectSig, name: ast.Ident, patterns: u64, span: core.Span) -> Option<OpSig> {
+    let op = name.name.clone()
     let .Some(sig) = effect.op(op) else {
-        c.error(UNKNOWN_OPERATION, "${effect.name} has no operation $op", span)
+        c.unknown(UNKNOWN_OPERATION, "${effect.name} has no operation $op", span, op, op_names(effect), .Some(name.span))
         return .None
     }
     if patterns != sig.params.len() {
@@ -192,7 +193,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
     let by_op: Vec<OpRows> = []
     for i in 0..d.clauses.len() {
         let clause = d.clauses[i]
-        let .Some(op) = c.clause_op(effect, clause.op.name, clause.patterns.len(), clause.span) else { continue }
+        let .Some(op) = c.clause_op(effect, clause.op, clause.patterns.len(), clause.span) else { continue }
         c.scope.enter()
         // Incoming evidence of a clause is captured where its body starts.
         c.site_env.entry = .Some(clause.body.span)
@@ -324,7 +325,7 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
     let structural_ok = true
     let known: Vec<bool> = []
     for clause in d.clauses {
-        let found = c.clause_op(effect, clause.op.name, clause.patterns.len(), clause.span)
+        let found = c.clause_op(effect, clause.op, clause.patterns.len(), clause.span)
         known.push(found.is_some())
         let .Some(op) = found else {
             structural_ok = false

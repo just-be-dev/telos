@@ -30,6 +30,8 @@ pub struct Checked {
     /// The module of each declaration as written, for host contracts.
     pub origins: contract.Origins
     pub report: check.CheckReport
+    /// How `render` prints the diagnostics.
+    shown: Shown
 }
 
 pub enum Front {
@@ -57,7 +59,24 @@ pub fn reason(kind: std.sys.IoKind) -> str {
     }
 }
 
-pub fn load(file: str) -> Front needs { std.sys.Fs, std.sys.Stdio } {
+/// How a command prints diagnostics.
+@derive(Copy, Eq)
+pub enum Shown {
+    /// With the places that led to them and the help.
+    Explained
+    /// As Rust does, one line for each and a requirement error at its declaration: what the parity scripts ask for
+    /// with `TELOS_AS_RUST=1`, to compare the rest byte for byte (differences/messages.md).
+    AsRust
+}
+
+pub fn Shown.chosen() -> Shown needs { std.sys.Env } { if std.sys.Env.var("TELOS_AS_RUST") is .Some(_) { .AsRust } else { .Explained } }
+
+pub fn Shown.linked(s: Shown, l: modules.Linked, d: core.Diagnostic) -> str { match s { .Explained => l.explain(d), .AsRust => l.render(check.as_rust(d)) } }
+
+pub fn Shown.unlinked(s: Shown, m: core.SourceMap, d: core.Diagnostic) -> str { match s { .Explained => m.explain(d), .AsRust => m.render(d) } }
+
+pub fn load(file: str) -> Front needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let shown = Shown.chosen()
     let name = display_name(file)
     let loaded = try telos.load.load(file)
     let graph: Option<telos.load.Graph> = .None
@@ -66,22 +85,22 @@ pub fn load(file: str) -> Front needs { std.sys.Fs, std.sys.Stdio } {
         .Err(e) => return .Refused("$name: error[read]: ${e.reason}\n")
     }
     match move graph {
-        .Some(.Linked(l)) => checked(move l)
+        .Some(.Linked(l)) => checked(move l, shown)
         .Some(.Rejected(r)) => {
             let lines: str = ""
-            for d in r.diagnostics { lines.push("${r.sources.render(d)}\n") }
+            for d in r.diagnostics { lines.push("${shown.unlinked(r.sources, d)}\n") }
             .Refused("$lines${r.sources.entry_name()}: rejected\n")
         }
         .None => .Refused("")
     }
 }
 
-fn checked(move moved: modules.Linked) -> Front {
+fn checked(move moved: modules.Linked, shown: Shown = .Explained) -> Front {
     let linked = move moved
     let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
     let v = check.verify(program)
     let tree = if v.report.status == check.Status.Rejected { ast.Program { decls: [] } } else { v.elaborated() }
-    .Checked(Checked { name: linked.sources.entry_name(), origins: origins_of(linked), program: move tree, report: v.report.clone(), linked: move linked })
+    .Checked(Checked { shown, name: linked.sources.entry_name(), origins: origins_of(linked), program: move tree, report: v.report.clone(), linked: move linked })
 }
 
 /// The declarations of a linked graph, as host contracts name them.
@@ -94,11 +113,11 @@ fn origins_of(l: modules.Linked) -> contract.Origins {
     contract.Origins.linked(out, l.modules)
 }
 
-/// Every diagnostic of `c`, rendered, one per line.
+/// Every diagnostic of `c`, explained, each from a line of its own.
 pub fn render(c: Checked) -> str {
     let out: str = ""
     for d in c.report.diagnostics {
-        out.push(c.linked.render(d))
+        out.push(c.shown.linked(c.linked, d))
         out.push("\n")
     }
     out

@@ -270,6 +270,8 @@ struct Checker {
     widths: Map<core.Span, ir.FixedInt>
     error_sets: Map<str, Vec<str>>
     req_frames: Vec<ReqFrame> = []
+    /// The `requires` clauses that bound a body, for the help of their errors.
+    clauses: Vec<Clause> = []
     cells: u64 = 0
     shared_installs: Vec<SharedInstall> = []
     cell_sites: Map<str, CellSite>
@@ -401,12 +403,15 @@ fn named_ty(items: Vec<NamedTy>, name: str) -> Option<Ty> {
 
 // --- diagnostics ------------------------------------------------------------------
 
-fn Checker.report(mut c: Checker, code: str, severity: core.Severity, move message: str, span: core.Span) {
+fn Checker.report(mut c: Checker, code: str, severity: core.Severity, move message: str, span: core.Span, move help: Vec<core.Help> = []) {
     if !c.seen.insert("$code ${severity.as_str()} ${span.start} ${span.end} $message") { return }
-    c.diags.push(core.Diagnostic { phase: .Check, severity, code: code.clone(), message: move message, span: .Some(span) })
+    c.diags.push(core.Diagnostic { phase: .Check, severity, code: code.clone(), message: move message, span: .Some(span), help: move help })
 }
 
 fn Checker.error(mut c: Checker, code: str, move message: str, span: core.Span) { c.report(code, .Error, move message, span) }
+
+/// An error at the unknown `name`, which `candidates` may have a close match for.
+fn Checker.unknown(mut c: Checker, code: str, move message: str, span: core.Span, name: str, candidates: Vec<str>, at: Option<core.Span>) { c.report(code, .Error, move message, span, core.did_you_mean(name, candidates, at)) }
 
 fn Checker.incomplete(mut c: Checker, move message: str, span: core.Span) { c.report(UNCHECKED, .Incomplete, move message, span) }
 

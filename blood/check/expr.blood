@@ -560,7 +560,7 @@ fn Checker.prelude_value(mut c: Checker, name: str, span: core.Span) -> Ty {
         return ty_fn([body], t.clone(), req)
     }
     if c.union_ctor(name, span) is .Some(t) { return t.clone() }
-    c.error(UNKNOWN_NAME, "Unknown name $name", span)
+    c.unknown(UNKNOWN_NAME, "Unknown name $name", span, name, c.values_here(), .Some(span))
     .Unknown
 }
 
@@ -828,7 +828,7 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         args = u.args.clone()
     }
     let .Some(sig) = op else {
-        c.error(UNKNOWN_OPERATION, "$effect has no operation $name", at)
+        c.unknown(UNKNOWN_OPERATION, "$effect has no operation $name", at, name, if found is .Some(u) { op_names(u.sig) } else { [] }, .Some(at))
         return .Unknown
     }
     if !(o is .Effect(_)) && c.generic_effect(effect) { c.referenced_instance(object, effect, name, args, at) }
@@ -840,14 +840,14 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
     // arguments (§5.6.1), decided at the end of the group.
     let tracked = ambient && c.tracked_effect(effect)
     if sig.params.is_empty() {
-        if tracked { c.require_at(effect, args, at) } else if ambient { c.require(effect) }
+        if tracked { c.require_at(effect, args, at) } else if ambient { c.require(effect, core.Span.cover(object.span, at)) }
         return sig.answer.clone()
     }
     let req = c.store.req()
     if tracked && op_callee { c.pending_ambient = .Some(Inst { name: effect, args }) } else if ambient {
         // The request's instance goes with the value.
         if c.generic_effect(effect) { c.value_needs = .Some(ValueNeeds { needs: .Fixed([Inst { name: effect.clone(), args }]), span: at }) }
-        c.store.reqs.add(req, [effect.clone()])
+        c.store.reqs.ask(req, effect, core.Span.cover(object.span, at), .None)
     }
     ty_fn(sig.params.clone(), sig.answer.clone(), req)
 }
@@ -931,7 +931,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
     match q {
         .Config(b) | .Handler(b) => {
             let h = b.view()
-            c.require_row(h.deps)
+            c.require_row(h.deps, .Some(w.implementation.span))
             c.install_fails(h.name, at)
             if !configured && !h.params.is_empty() {
                 c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", at)

@@ -157,3 +157,31 @@ test "the embedded standard library is the text of std/" {
         assert rust.replace("\\u{a7}", "§").contains(std_source(STD_LANGUAGE) ?? "missing")
     }
 }
+
+fn told(l: Linked, at: u64, text: str, guess: bool) -> Vec<core.Help> {
+    let d = core.Diagnostic.error(.Check, "arity", "x", .Some(core.Span.empty(at.to_u32())))
+    d.help.push(core.Help { message: text.clone(), edit: .Some(core.Edit { span: core.Span.empty(0), text: text.clone() }), guess })
+    l.for_reader(d).help
+}
+
+test "help names things as the module writes them" {
+    let l = expect_linked([Text { id: "main", text: "import a/lib\nimport a/lib.{E as F}\nimport a/far\nfn main() { far.g() }\n" }, Text { id: "a/lib", text: "pub effect E = | Go -> Int\neffect P = | Go -> Int\npub fn f() { 1 }\n" }, Text { id: "a/far", text: "import a/lib\npub fn g() { 1 }\n" }])
+    let at = l.sources.files[0].source.text.find("far.g()") ?? 0
+    assert told(l, at, "E@a/lib", false)[0].message == "F"
+    assert told(l, at, "f@a/lib", true)[0].message == "lib.f"
+    // The entry's own names are no other module's.
+    assert told(l, at, "main", true)[0].message == "main"
+    assert told(l, l.sources.files[1].base.to_u64(), "main", true).is_empty()
+    // Private there: no guess, and no edit.
+    assert told(l, at, "P@a/lib", true).is_empty()
+    let sealed = told(l, at, "write P@a/lib", false)
+    assert sealed[0].message == "P is private to a/lib: handle it there, or leave out the `requires` clause here" && sealed[0].edit.is_none()
+}
+
+test "a member that a module lacks suggests a close one" {
+    assert with_lib("fn main() { lib.ff() }") == "main.telos:2:17: error[unknown-member]: module lib has no member ff"
+    match linking([Text { id: "main", text: "import lib\nfn main() { lib.stmap() }\n" }, Text { id: "lib", text: "pub fn stamp() { 1 }\n" }]) {
+        .Err(r) => { assert r.sources.explain(r.diagnostics[0]) == "main.telos:2:17: error[unknown-member]: module lib has no member stmap\n    help: did you mean `stamp`?" }
+        .Ok(_) => { assert false }
+    }
+}

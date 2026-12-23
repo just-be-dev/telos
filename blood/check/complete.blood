@@ -169,10 +169,11 @@ fn Checker.current_req(c: Checker) -> Option<u64> {
 
 fn Checker.set_req(mut c: Checker, row: u64) { c.req_frames[c.req_frames.len() - 1].body = row }
 
-fn Checker.require(mut c: Checker, effect: str) { if c.current_req() is .Some(r) { c.store.reqs.add(r, [effect.clone()]) } }
+/// The request written at `at` requires `effect`.
+fn Checker.require(mut c: Checker, effect: str, at: core.Span) { if c.current_req() is .Some(r) { c.store.reqs.ask(r, effect, at, .None) } }
 
-/// The body here requires everything `row` requires (a call).
-fn Checker.require_row(mut c: Checker, row: u64) { if c.current_req() is .Some(r) { c.store.reqs.flow(row, r) } }
+/// The body here requires everything `row` requires: the call or installation at `at`, or a callback written in place.
+fn Checker.require_row(mut c: Checker, row: u64, at: Option<core.Span>) { if c.current_req() is .Some(r) { c.store.reqs.edge_at(row, r, [], at) } }
 
 /// The end of an installation's body: its requirements other than what `handled`
 /// discharges flow to the enclosing row.
@@ -205,7 +206,7 @@ fn Checker.define_cell(mut c: Checker, name: str, ty: Ty) {
 fn Checker.touch(mut c: Checker, binding: Binding, at: core.Span) {
     if binding.cell is .Some(token) && binding.depth < c.scope.depth {
         if c.cell_sites.lookup(token) is .Some(site) && site.captured.is_none() { c.cell_sites.insert(token.clone(), CellSite { name: site.name.clone(), captured: .Some(at) }) }
-        c.require(token)
+        c.require(token, at)
     }
 }
 
@@ -216,21 +217,5 @@ fn Checker.report_shared_installs(mut c: Checker) {
         if names_has(c.store.reqs.raw(s.row), "$FORKED${s.effect}") {
             c.error(CAPTURE, "${s.name} keeps `mut` state, but tasks forked inside this `given` perform ${s.effect} and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)", s.at)
         }
-    }
-}
-
-/// Report the bounds exceeded so far (§5: a declared row bounds the inferred one).
-fn Checker.report_violations(mut c: Checker) {
-    for v in c.store.reqs.take_violations() {
-        let owner = v.origin.owner.clone()
-        // A captured cell: report where the closure captures it (§5.2).
-        if c.cell_sites.lookup(v.name) is .Some(site) { if site.captured is .Some(at) {
-            let shown = if owner == "callable type" || owner == "closure" { "the $owner" } else if owner.starts_with("This ") { "this ${owner[5..owner.len()]}" } else { owner }
-            c.error(REQUIREMENTS, "This closure captures `${site.name}`, a `mut` declared outside it, so it cannot satisfy the declared requirements of $shown (§5.2)", at)
-            continue
-        } }
-        if owner.starts_with("Argument ") {
-            c.error(REQUIREMENTS, "$owner requires ${v.effect}, outside the requirements its parameter's callable type declares", v.origin.span)
-        } else { c.error(REQUIREMENTS, "$owner requires ${v.effect} outside its declared requirements", v.origin.span) }
     }
 }

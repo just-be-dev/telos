@@ -37,6 +37,8 @@ pub struct Linked {
     pub declarations: Vec<Declaration>
     /// The module of each source, in the order of `sources`.
     pub ids: Vec<str>
+    /// What each of these modules declares and imports.
+    names: Vec<Names> = []
 }
 
 /// One top-level declaration of a linked program.
@@ -80,6 +82,65 @@ pub fn Linked.render(l: Linked, d: core.Diagnostic) -> str {
     l.sources.render(shown)
 }
 
+/// `render` with the places that led to the diagnostic and its help.
+pub fn Linked.explain(l: Linked, d: core.Diagnostic) -> str { l.sources.explain(l.for_reader(d)) }
+
+/// `d` in the words of the module it points into. The help names things as that module writes them, so that it
+/// can be pasted there; a guess that names what the module does not see is dropped, and so is advice to write a
+/// name that is private elsewhere.
+pub fn Linked.for_reader(l: Linked, d: core.Diagnostic) -> core.Diagnostic {
+    let at: Option<u32> = if d.span is .Some(s) { .Some(s.start) } else { .None }
+    let out = d.clone()
+    out.message = l.source_names(d.message, at)
+    out.related = [core.Related { span: r.span, message: l.source_names(r.message, at) } for r in d.related]
+    let here: u64 = 0
+    if at is .Some(o) { if l.sources.locate(o) is .Some(place) { here = place.file } }
+    out.help = []
+    for h in d.help {
+        let hidden: Vec<str> = []
+        let message = l.pasteable(h.message, here, mut hidden)
+        if h.guess && (!hidden.is_empty() || l.belongs_to_entry(h, here)) { continue }
+        let sealed = false
+        for n in hidden { for x in l.declarations { if x.linked == n && !sealed {
+            sealed = !x.visibility.is_public()
+            if sealed { message = "${x.name} is private to ${x.owner}: handle it there, or leave out the `requires` clause here" } else { message.push(" (import ${x.owner} first)") }
+        } } }
+        let ignored: Vec<str> = []
+        let edit: Option<core.Edit> = if sealed { .None } else if h.edit is .Some(e) { .Some(core.Edit { span: e.span, text: l.pasteable(e.text, here, mut ignored) }) } else { .None }
+        out.help.push(core.Help { message: move message, edit: move edit, guess: h.guess })
+    }
+    out
+}
+
+/// Whether the name a guess suggests is the entry's own, which has no sign of that and which no other module sees.
+fn Linked.belongs_to_entry(l: Linked, h: core.Help, here: u64) -> bool {
+    let .Some(e) = h.edit else { return false }
+    for d in l.declarations { if d.role == Role.Entry && d.linked == e.text { return here >= l.ids.len() || d.owner != l.ids[here] } }
+    false
+}
+
+/// `text` with each linked name as module `here` can write it. `hidden` gets those it cannot write.
+fn Linked.pasteable(l: Linked, text: str, here: u64, mut hidden: Vec<str>) -> str {
+    let own: str = if here < l.ids.len() { l.ids[here].clone() } else { "" }
+    let out: str = ""
+    for p in name_pieces(text) {
+        out.push(p.before)
+        if p.id.is_empty() { continue }
+        if p.id == own {
+            out.push(p.name)
+            continue
+        }
+        if here < l.names.len() { if l.names[here].spelling(l.names, "${p.name}@${p.id}") is .Some(written) {
+            out.push(written)
+            continue
+        } }
+        let linked = "${p.name}@${p.id}"
+        if !hidden.contains(linked) { hidden.push(move linked) }
+        out.push("${last_segment(p.id)}.${p.name}")
+    }
+    out
+}
+
 /// `text` with each linked name `name@id` written for a reader in the module at `offset` (the entry
 /// without one).
 pub fn Linked.source_names(l: Linked, text: str, offset: Option<u32>) -> str {
@@ -91,9 +152,16 @@ pub fn Linked.source_names(l: Linked, text: str, offset: Option<u32>) -> str {
 
 fn is_name_char(c: std.text.Char) -> bool { c == std.text.Char(0x5F) || std.text.is_alphanumeric(c) }
 
-/// `text` for a reader in module `here`.
-fn spell(text: str, here: str) -> str {
-    let out: str = ""
+/// Plain text and the linked name `name@id` that follows it; the last piece has none.
+struct Piece {
+    before: str
+    name: str = ""
+    id: str = ""
+}
+
+fn name_pieces(text: str) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let before: str = ""
     let n = text.len()
     let from: u64 = 0
     while from < n {
@@ -115,20 +183,31 @@ fn spell(text: str, here: str) -> str {
             end += d.len
         }
         if start == at || end == at + 1 {
-            out.push(text[from..at + 1])
+            before.push(text[from..at + 1])
             from = at + 1
             continue
         }
-        let id: str = text[at + 1..end].clone()
-        out.push(text[from..start])
-        if id != here {
-            out.push(last_segment(id))
-            out.push(".")
-        }
-        out.push(text[start..at])
+        before.push(text[from..start])
+        out.push(Piece { before: std.mem.take(mut before), name: text[start..at].clone(), id: text[at + 1..end].clone() })
         from = end
     }
-    out.push(text[from..n])
+    before.push(text[from..n])
+    out.push(Piece { before: move before })
+    out
+}
+
+/// `text` for a reader in module `here`.
+fn spell(text: str, here: str) -> str {
+    let out: str = ""
+    for p in name_pieces(text) {
+        out.push(p.before)
+        if p.id.is_empty() { continue }
+        if p.id != here {
+            out.push(last_segment(p.id))
+            out.push(".")
+        }
+        out.push(p.name)
+    }
     out
 }
 
@@ -197,6 +276,24 @@ fn Binding.only_module(b: Binding) -> Option<u64> { if b.value.is_none() && b.ty
 struct Names {
     scope: Map<str, Binding>
     exports: Map<str, Binding>
+}
+
+fn Binding.names(b: Binding, linked: str) -> bool {
+    if b.value is .Some(v) { if v == linked { return true } }
+    if b.ty is .Some(t) { t.linked == linked } else { false }
+}
+
+/// How the module writes `linked`: a name of its own or imported, or one behind an imported module's.
+fn Names.spelling(n: Names, all: Vec<Names>, linked: str) -> Option<str> {
+    let found: Vec<str> = []
+    for name in n.scope.keys() {
+        let .Some(b) = n.scope.get_view(name) else { continue }
+        if b.names(linked) { found.push(name.clone()) } else if b.qualifier is .Some(m) {
+            for item in all[m].exports.keys() { if all[m].exports.get_view(item) is .Some(x) { if x.names(linked) { found.push("$name.$item") } } }
+        }
+    }
+    found.sort_by { a, b => if a.len() == b.len() { a.cmp(b) } else { a.len().cmp(b.len()) } }
+    if found.is_empty() { .None } else { .Some(found[0].clone()) }
 }
 
 fn error(code: str, move message: str, at: core.Span) -> core.Diagnostic { core.Diagnostic.error(.Check, code.clone(), move message, .Some(at)) }
@@ -273,7 +370,12 @@ fn renamed(m: Parsed, name: str) -> str { if m.entry || m.builtin { name.clone()
 /// The public member `name` of module `m`, or a diagnostic.
 fn public_member(names: Vec<Names>, ids: Vec<str>, m: u64, name: str, at: core.Span, mut out: Vec<core.Diagnostic>) -> Option<Binding> {
     if names[m].exports.lookup(name) is .Some(b) { return .Some(b) }
-    if names[m].scope.contains(name) { out.push(error(PRIVATE_MEMBER, "$name is private to module ${ids[m]}", at)) } else { out.push(error(UNKNOWN_MEMBER, "module ${ids[m]} has no member $name", at)) }
+    if names[m].scope.contains(name) { out.push(error(PRIVATE_MEMBER, "$name is private to module ${ids[m]}", at)) } else {
+        let d = error(UNKNOWN_MEMBER, "module ${ids[m]} has no member $name", at)
+        // `at` is the whole path in types and patterns, so only a name written alone can be replaced.
+        d.help = core.did_you_mean(name, names[m].exports.keys(), if at.len().to_u64() == name.len() { .Some(at) } else { .None })
+        out.push(move d)
+    }
     .None
 }
 
@@ -361,12 +463,12 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
         let ast.Program { decls: own } = move program
         decls.append_move(move own)
     }
-    let Renamer { out: found, ids: all, .. } = move r
+    let Renamer { out: found, ids: all, names, .. } = move r
     if !found.is_empty() { fail Rejected { diagnostics: move found, sources: move sources } }
     for i in 0..decls.len() { hide_representations(mut decls[i], declarations, by_linked) }
     let modules: Vec<str> = []
     for m in order { modules.push(all[m].clone()) }
-    Linked { program: ast.Program { decls: move decls }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all }
+    Linked { program: ast.Program { decls: move decls }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
 }
 
 /// A path can cross several transparent aliases before reaching an opaque or private declaration.

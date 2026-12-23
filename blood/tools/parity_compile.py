@@ -22,6 +22,9 @@ Without files: conformance, examples, test/lang, test/std, std, bench and /tmp/e
 import argparse, collections, difflib, glob, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
+# Both sides print a requirement error at its declaration (differences/messages.md).
+os.environ["TELOS_AS_RUST"] = "1"
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 REF = os.path.join(HERE, "reference/check-ref/target/release/check-ref")

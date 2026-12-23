@@ -199,6 +199,24 @@ test "the load gates locate their diagnostics" {
     """)
 }
 
+test "a requirement error carries the way to the request and an edit" {
+    play(mut wasm.Session.new(), """
+    > check {"source":"effect Clock =\\n    | Now -> Int\\nfn b() { Clock.Now }\\nfn a() requires {} { b() }"}
+    . ok.diagnostics.0.line 4
+    . ok.diagnostics.0.col 22
+    . ok.diagnostics.0.related.0.message needs Clock
+    . ok.diagnostics.0.related.0.text b()
+    . ok.diagnostics.0.related.1.message asks for it
+    . ok.diagnostics.0.related.1.line 3
+    . ok.diagnostics.0.related.1.col 10
+    . ok.diagnostics.0.help.edit.text requires { Clock }
+    . ok.diagnostics.0.help.edit.range {"from":60,"to":71}
+    > check {"source":"fn main() -> Int { true }"}
+    . ok.diagnostics.0.related (absent)
+    . ok.diagnostics.0.help (absent)
+    """)
+}
+
 test "error sets misused are located by the checker, a misplaced guard by the parser" {
     play(mut wasm.Session.new(), """
     > load {"source":"error A\\nerror S = A\\nfn f() -> Result<Int, S> {\\n    S\\n}"}

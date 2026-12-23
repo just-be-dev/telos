@@ -34,7 +34,8 @@ fn parse(args: Vec<str>) -> Options fails { Usage } {
     o
 }
 
-fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> Outcome needs { std.sys.Fs, std.sys.Stdio } {
+fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let shown = telos.front.Shown.chosen()
     let loaded = try telos.load.load_noting(file, mut files)
     let graph: Option<telos.load.Graph> = .None
     match move loaded {
@@ -45,9 +46,9 @@ fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> O
         }
     }
     match move graph {
-        .Some(.Linked(l)) => report(move l, types, mut out)
+        .Some(.Linked(l)) => report(move l, types, shown, mut out)
         .Some(.Rejected(r)) => {
-            for d in r.diagnostics { out.push("${r.sources.render(d)}\n") }
+            for d in r.diagnostics { out.push("${shown.unlinked(r.sources, d)}\n") }
             out.push("${r.sources.entry_name()}: rejected\n")
             .Rejected
         }
@@ -55,11 +56,11 @@ fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> O
     }
 }
 
-fn report(move moved: modules.Linked, types: bool, mut out: str) -> Outcome {
+fn report(move moved: modules.Linked, types: bool, shown: telos.front.Shown, mut out: str) -> Outcome {
     let linked = move moved
     let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
     let report = check.verify(program).report.clone()
-    for d in report.diagnostics { out.push("${linked.render(d)}\n") }
+    for d in report.diagnostics { out.push("${shown.linked(linked, d)}\n") }
     if types { for t in report.types { out.push("  ${linked.source_names(t.name, .None)}: ${linked.source_names(t.ty, .None)}\n") } }
     out.push("${linked.sources.entry_name()}: ${report.status.as_str()}\n")
     match report.status { .Verified => .Verified, .Incomplete => .Incomplete, .Rejected => .Rejected }

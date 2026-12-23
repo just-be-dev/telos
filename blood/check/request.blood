@@ -61,7 +61,7 @@ fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast
         keys = u.args.clone()
     }
     let .Some(sig) = op else {
-        c.error(UNKNOWN_OPERATION, "$effect has no operation $name", at)
+        c.unknown(UNKNOWN_OPERATION, "$effect has no operation $name", at, name, if used is .Some(u) { op_names(u.sig) } else { [] }, .Some(at))
         return .Unknown
     }
     let n = sig.params.len()
@@ -139,7 +139,7 @@ fn Checker.request_pattern(mut c: Checker, p: ast.Pattern, alias: Option<str>, t
         return false
     }
     let .Some(sig) = used.sig.op(op) else {
-        c.error(PATTERN, "$effect has no operation $op", p.span)
+        c.unknown(PATTERN, "$effect has no operation $op", p.span, op, op_names(used.sig), .Some(op_id.span))
         return false
     }
     if sig.params.len() != args.len() {

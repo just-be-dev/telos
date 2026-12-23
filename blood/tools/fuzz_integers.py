@@ -23,6 +23,9 @@ artifact. A difference is kept in DIR with the program that shows it.
 import argparse, collections, json, os, random, re, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor
 
+# Both sides print a requirement error at its declaration (differences/messages.md).
+os.environ["TELOS_AS_RUST"] = "1"
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 RUST = os.path.join(ROOT, "target/release/telos")

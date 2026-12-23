@@ -35,7 +35,7 @@ fn options(args: Vec<str>) -> Options fails { BadUsage } {
 struct Ran { text: str, counts: Option<testing.Counts> }
 
 /// Test one file, or `.None` when it holds no tests and did not have to.
-fn test_file(f: testing.TestFile, o: Options) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio } {
+fn test_file(f: testing.TestFile, o: Options) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let read = try telos.load.read_file(f.path)
     if read is .Err(e) { return .Some(Ran { text: "${f.path}: error[read]: ${e.reason}\n", counts: .None }) }
     let .Ok(text) = read else { return .None }

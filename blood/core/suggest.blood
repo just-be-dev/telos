@@ -1,0 +1,68 @@
+/// Names close to one that nothing declares.
+namespace core
+
+/// How many close names a diagnostic keeps: a reader drops those its module does not see.
+const GUESSES: u64 = 4
+
+struct Close {
+    name: str
+    distance: u64
+}
+
+/// The name a linked name `name@id` stands for in its own module.
+fn plain_name(linked: str) -> str { linked[0..linked.find("@") ?? linked.len()].clone() }
+
+/// Insertions, removals, replacements and swaps of neighbours that turn `a` into `b`.
+fn edit_distance(a: str, b: str) -> u64 {
+    let n = b.len()
+    let before: Vec<u64> = []
+    let above: Vec<u64> = [j for j in 0..n + 1]
+    for i in 1..a.len() + 1 {
+        let row: Vec<u64> = [i]
+        for j in 1..n + 1 {
+            let same = a.byte(i - 1) == b.byte(j - 1)
+            let best = std.num.min(std.num.min(above[j], row[j - 1]) + 1, above[j - 1] + (if same { 0 } else { 1 }))
+            if i > 1 && j > 1 && a.byte(i - 1) == b.byte(j - 2) && a.byte(i - 2) == b.byte(j - 1) { best = std.num.min(best, before[j - 2] + 1) }
+            row.push(best)
+        }
+        before = move above
+        above = move row
+    }
+    above[n]
+}
+
+/// The names of `candidates` close enough to `name` to be what was meant, the closest first. A third of the
+/// letters can differ, but not all of them.
+fn close_names(name: str, candidates: Vec<str>) -> Vec<str> {
+    let limit = std.num.max(name.len(), 3) / 3
+    let found: Vec<Close> = []
+    let seen: Set<str> = Set.new()
+    for c in candidates {
+        let plain = plain_name(c)
+        if plain == name || !is_word(plain) || !seen.insert(c.clone()) { continue }
+        if plain.len() > name.len() + limit || name.len() > plain.len() + limit { continue }
+        let distance = if lower(plain) == lower(name) { 0 } else { edit_distance(name, plain) }
+        if distance <= limit && distance < std.num.min(name.len(), plain.len()) { found.push(Close { name: c.clone(), distance }) }
+    }
+    found.sort_by { a, b => if a.distance == b.distance { a.name.cmp(b.name) } else { a.distance.cmp(b.distance) } }
+    [found[i].name.clone() for i in 0..std.num.min(found.len(), GUESSES)]
+}
+
+/// Names the checker makes start with a sign.
+fn is_word(name: str) -> bool { !name.is_empty() && (name.byte(0) == '_' || name.byte(0) >= 0x80 || std.text.is_alphanumeric(std.text.decode_char(name, 0).c)) }
+
+/// "did you mean" for the unknown `name` written at `at`.
+pub fn did_you_mean(name: str, candidates: Vec<str>, at: Option<Span>) -> Vec<Help> {
+    [Help { message: "did you mean `$c`?", edit: if at is .Some(span) { .Some(Edit { span, text: c.clone() }) } else { .None }, guess: true } for c in close_names(name, candidates)]
+}
+
+fn lower(s: str) -> str {
+    let out: str = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let c = std.text.decode_char(s, i)
+        if s.byte(i) >= 'A' && s.byte(i) <= 'Z' { out.push_byte(s.byte(i) + 32) } else { out.push(s[i..i + c.len]) }
+        i += c.len
+    }
+    out
+}

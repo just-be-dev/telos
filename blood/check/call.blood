@@ -214,7 +214,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         let needs = c.generic_needs(tracked ?? [])
         if ambient is .Some(a) {
             if c.generic_effect(a.name) { needs.push(a.clone()) }
-            c.store.reqs.add(row, [a.name.clone()])
+            c.store.reqs.ask(row, a.name, at, .Some(a.clone()))
         }
         if closure is .Some(k) { c.value_needs = .Some(ValueNeeds { needs: k.clone(), span: at }) } else if !needs.is_empty() { c.value_needs = .Some(ValueNeeds { needs: .Fixed(needs), span: at }) }
         return ty_fn(rest, ret, row)
@@ -236,16 +236,18 @@ fn Checker.call_requires(mut c: Checker, named: Option<str>, req: u64, tracked: 
     for i in tracked { let _ = names_add(mut except, without_slot(i.name)) }
     let .Some(here) = c.current_req() else { return }
     if !callbacks.is_empty() {
-        c.store.reqs.edge(req, here, except)
+        c.store.reqs.edge_at(req, here, except, .Some(at))
+        c.store.reqs.resolves(here, req, except, at)
         c.sites.push(.Callbacks { values: callbacks.clone(), callee: req, direct: tracked.clone(), row: here, span: at, env: c.site_env.clone() })
         return
     }
     if tracked.is_empty() {
         if named is .Some(n) { if c.group_alias.contains(n) { c.group_calls.push(GroupCall { callee: n.clone(), env: c.site_env.clone(), span: at, row: here }) } }
-        c.require_row(req)
+        c.require_row(req, .Some(at))
         return
     }
-    c.store.reqs.edge(req, here, except)
+    c.store.reqs.edge_at(req, here, except, .Some(at))
+    c.store.reqs.resolves(here, req, except, at)
     for i in tracked { c.require_at(i.name, i.args, at) }
 }
 
@@ -404,6 +406,7 @@ fn Checker.bracket_part(mut c: Checker, x: ast.Expr, params: Vec<Ty>, req: u64, 
     if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
     let t = c.expr(x)
     let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, t, expected)
+    if !is_lambda(x) { if c.store.prune(t) is .Fn(_, _, q) { c.store.reqs.place(q, req, x.span) } }
     c.store.prune(ret)
 }
 
@@ -434,7 +437,7 @@ fn Checker.bracket(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     }
     if is_normal(released) { let _ = c.flow(TYPE_MISMATCH, parts[1].anchor(), "The release of bracket", released, .Unit) }
     let out = c.bracket_part(parts[2], [resource], req, "The use of bracket")
-    c.require_row(req)
+    c.require_row(req, .None)
     for row in fails_ {
         let wrapped = c.store.prune(out)
         if !is_result(wrapped) { wrapped = ty_result(wrapped, c.store.open_row()) }

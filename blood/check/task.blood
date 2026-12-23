@@ -40,7 +40,7 @@ fn Checker.task_callback(mut c: Checker, x: ast.Expr, params: Vec<Ty>, context: 
     if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
     let t = c.expr(x)
     let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, t, expected)
-    c.require_row(req)
+    c.require_row(req, if is_lambda(x) { .None } else { .Some(x.span) })
     Callback { req, ret: c.store.prune(ret) }
 }
 
@@ -85,7 +85,7 @@ fn Checker.task_fork(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     if c.task_scopes.is_empty() { c.error(CONTROL, "Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)", at) }
     let done = c.task_callback(f, [], "The callback of Fork")
     // The child's effects also reach the fork site as fork tokens (§9.2).
-    if c.current_req() is .Some(site) { c.store.reqs.fork_edge(done.req, site) }
+    if c.current_req() is .Some(site) { c.store.reqs.fork_edge(done.req, site, if is_lambda(f) { .None } else { .Some(f.span) }) }
     let n = c.task_scopes.len()
     if done.ret is .Result(_, row) { if n > 0 { c.task_scopes[n - 1].push(row) } }
     .Union(TASK, [done.ret.clone()])
@@ -121,7 +121,7 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     match q {
         .Config(b) | .Handler(b) => {
             let h = b.view()
-            c.require_row(h.deps)
+            c.require_row(h.deps, .Some(config.span))
             c.install_fails(h.name, cat)
             if !h.params.is_empty() { c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", cat) }
             effect = .Some(h.effect.clone())

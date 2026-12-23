@@ -86,6 +86,16 @@ test "errors are located in the input, or in the definition they are about" {
     }
 }
 
+test "a missing effect is explained in the input and in the definitions it comes from" {
+    provide { std.sys.MemFs } {
+        let s = Session.new(".")
+        let _ = value(mut s, "effect Clock = | Now -> Int")
+        let _ = value(mut s, "fn stamp() {\n    Clock.Now\n}")
+        assert value(mut s, "fn report() -> Int requires {} {\n    stamp()\n}") == "<input>:2:5: error[requirements]: report needs Clock, which its signature doesn't list\n    <input>:2:5  stamp()    needs Clock\n    stamp:2:5    Clock.Now  asks for it\n    help: write `requires { Clock }`, or handle Clock inside report"
+        assert value(mut s, "stmp()") == "<input>:1:1: error[unknown-name]: Unknown name stmp\n    help: did you mean `stamp`?"
+    }
+}
+
 test "imports name the standard library and files beside the session" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("app/util")?

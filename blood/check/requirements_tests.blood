@@ -31,7 +31,7 @@ test "a forking edge turns effects into fork tokens" {
     let child = r.fresh(1)
     let site = r.fresh(1)
     let outer = r.fresh(1)
-    r.fork_edge(child, site)
+    r.fork_edge(child, site, .None)
     r.edge(site, outer, ["Forked#Log"])
     r.add(child, ["Counter", "Log", "${CELL}1"])
     assert shown(r.raw(site)) == "Forked#Counter Forked#Log"

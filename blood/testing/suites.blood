@@ -71,7 +71,7 @@ layer modules.Host.Harness(name: str): modules.Host needs { modules.Host } {
 
 /// Run the cases of the test file `path`, whose contents are `text`, that `wanted` names as part of `SUITE > CASE` (all when it is
 /// empty).
-pub fn run_suites(path: str, text: str, wanted: str) -> Vec<Outcome> needs { std.sys.Fs, std.sys.Stdio } fails { NotRun } {
+pub fn run_suites(path: str, text: str, wanted: str) -> Vec<Outcome> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { NotRun } {
     let host = telos.load.FileHost { root: telos.load.parent(path), id: telos.load.stem(path), name: path.clone(), text: text.clone() }
     let graph = provide { modules.Host.Files(move host), modules.Host.Harness(path) } { try modules.load_graph(HARNESS_ID) }
     let .Ok(linked) = move graph else { fail refused(path) }
@@ -101,7 +101,7 @@ fn text_of(v: embed.HostValue) -> str { if v is .String(s) { s.clone() } else { 
 
 /// The harness was refused. The file is loaded alone for the reasons, in the words of `telos check`; if it is fine alone, its
 /// `tests` is not what the harness calls.
-fn refused(path: str) -> NotRun needs { std.sys.Fs, std.sys.Stdio } {
+fn refused(path: str) -> NotRun needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let front = telos.front.load(path)
     let m = rt.Machine.new()
     let alone = try telos.compile.from_front(mut m, front)

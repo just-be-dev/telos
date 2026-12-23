@@ -206,24 +206,43 @@ fn Session.program(s: Session, input: str) -> Composed {
     c
 }
 
-/// `d` as `telos check` prints it, in the input or the definition it is about.
-fn render(places: Vec<Place>, sources: core.SourceMap, d: core.Diagnostic) -> str {
-    let what = "${d.severity.as_str()}[${d.code}]"
-    let .Some(span) = d.span else { return "$INPUT: $what: ${d.message}" }
-    let .Some(at) = sources.locate(span.start) else { return "$INPUT: $what: ${d.message}" }
+/// Where a composed offset is, as a reader finds it: `<input>:1:5`, or a definition's name and its own line.
+/// `.None` for the hidden function's own end, which is the end of the input.
+fn place_of(places: Vec<Place>, sources: core.SourceMap, offset: u32) -> Option<str> {
+    let .Some(at) = sources.locate(offset) else { return .Some(INPUT.clone()) }
     // Another module's own text.
-    if at.file != 0 { return sources.render(d) }
+    if at.file != 0 { return .Some(sources.place(offset, "")) }
     let p = sources.files[0].source.position(at.offset)
     for x in places {
         if p.line < x.start || p.line >= x.start + x.lines { continue }
         let line = p.line - x.start + x.line
-        if x.owner is .Some(name) { return "$name:$line:${p.utf16_column}: $what: ${d.message}" }
-        let .Some(end) = x.end else { return "$INPUT:$line:${p.utf16_column}: $what: ${d.message}" }
-        if line > end.0 { return "$INPUT:${end.0}:${end.1}: $what: ${if d.message == "Unexpected '}'" { "Unexpected end of input" } else { d.message }}" }
+        if x.owner is .Some(name) { return .Some("$name:$line:${p.utf16_column}") }
+        let .Some(end) = x.end else { return .Some("$INPUT:$line:${p.utf16_column}") }
+        if line > end.0 { return .None }
         let before: u32 = if line == 1 { PREFIX.len().to_u32() } else { 0 }
-        return "$INPUT:$line:${if p.utf16_column > before { p.utf16_column - before } else { 1 }}: $what: ${d.message}"
+        return .Some("$INPUT:$line:${if p.utf16_column > before { p.utf16_column - before } else { 1 }}")
     }
-    "$INPUT: $what: ${d.message}"
+    .Some(INPUT.clone())
+}
+
+fn end_of(places: Vec<Place>) -> str {
+    for x in places { if x.end is .Some(end) { return "$INPUT:${end.0}:${end.1}" } }
+    INPUT.clone()
+}
+
+/// `d` as `telos check` prints it, in the input or the definition it is about.
+fn render(places: Vec<Place>, sources: core.SourceMap, d: core.Diagnostic) -> str {
+    let what = "${d.severity.as_str()}[${d.code}]"
+    let at = INPUT.clone()
+    let message = d.message.clone()
+    if d.span is .Some(s) {
+        if place_of(places, sources, s.start) is .Some(p) { at = p } else {
+            at = end_of(places)
+            if message == "Unexpected '}'" { message = "Unexpected end of input" }
+        }
+    }
+    let rows: Vec<(str, str, str)> = [(place_of(places, sources, r.span.start) ?? end_of(places), sources.excerpt(r.span), r.message.clone()) for r in d.related]
+    "$at: $what: $message${core.details(rows, d.help)}"
 }
 
 fn hinted(message: str) -> str { if message.starts_with("Expected a declaration") { "$message (definitions and expressions go in separate inputs)" } else { message.clone() } }
@@ -296,11 +315,7 @@ fn Session.check(s: Session, c: Composed) -> telos.front.Checked needs { std.sys
 }
 
 /// `render`, with the names of other modules as their readers write them.
-fn render_linked(places: Vec<Place>, l: modules.Linked, d: core.Diagnostic) -> str {
-    let shown = d.clone()
-    shown.message = l.source_names(d.message, if d.span is .Some(s) { .Some(s.start) } else { .None })
-    render(places, l.sources, shown)
-}
+fn render_linked(places: Vec<Place>, l: modules.Linked, d: core.Diagnostic) -> str { render(places, l.sources, l.for_reader(d)) }
 
 fn program_of(places: Vec<Place>, k: telos.front.Checked) -> embed.Program fails { Failure } {
     let checked = check.compile(k.program, k.report)

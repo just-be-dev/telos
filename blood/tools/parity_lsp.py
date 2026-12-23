@@ -9,6 +9,9 @@ server does with them, and `sanctioned` below admits the names Rust does not res
 """
 import argparse, collections, json, pathlib, random, re, subprocess, sys, time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from messages import same  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 WIDTHS = re.compile(r"\bU?Int(8|16|32|64)\b")
@@ -118,7 +121,7 @@ class Run:
         unresolved = []
         for x, y in zip(r, b):
             self.hits += x.get("id") in asked and bool(x.get("result"))
-            if x == y:
+            if same(y, x):
                 continue
             if x.get("id") in asked and x["id"] == y.get("id") and x.get("result", 0) is None and y.get("result"):
                 unresolved.append((*asked[x["id"]], y["result"]))

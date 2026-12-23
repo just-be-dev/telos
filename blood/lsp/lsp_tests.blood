@@ -115,3 +115,11 @@ test "a local hides a declaration, and a path is named by its last part" {
     provide { std.sys.Stdio.Capture } { assert hovered(text, 3, 15).contains(r#""value":"abs: fn(Int) -> Int"},"range":{"start":{"line":3,"character":15}"#) }
     provide { std.sys.Stdio.Capture } { assert hovered(text, 3, 25).contains(r#""start":{"line":3,"character":25}"#) }
 }
+
+test "a requirement error carries the calls that led to it, across documents" {
+    provide { std.sys.Stdio.Capture } {
+        let said = session([text_of("file:///w/b.telos", "pub effect Clock = | Now -> Int\npub fn now() { Clock.Now }"), text_of(A, "import b\nfn f() requires {} { b.now() }")])
+        assert said[1].contains(r#""message":"f needs b.Clock, which its signature doesn't list\nhelp: write `requires { b.Clock }`, or handle b.Clock inside f""#)
+        assert said[1].contains(r#""relatedInformation":[{"location":{"uri":"file:///w/a.telos","range":{"start":{"line":1,"character":21},"end":{"line":1,"character":28}}},"message":"b.now() needs b.Clock"},{"location":{"uri":"file:///w/b.telos","range":{"start":{"line":1,"character":15},"end":{"line":1,"character":24}}},"message":"Clock.Now asks for it"}]"#)
+    }
+}
