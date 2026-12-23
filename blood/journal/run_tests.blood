@@ -299,3 +299,16 @@ test "a result with no durable form is refused, or diverges from any history" {
         assert verified(p, []) == "divergence at 1: replay diverged at record 1: history has terminal outcome done 1, re-execution produced terminal outcome done <closure>; nothing was dispatched"
     }
 }
+
+test "a defect in the first expression is the run's outcome" {
+    let p = durable("fn main(xs: List<Int>) -> Int { xs[2] }\nfn replaced(xs: List<Int>, i: Int, x: Int) -> List<Int> {\n    mut copy = xs\n    copy[i] = x\n    copy\n}\n")?
+    let entries: Vec<str> = ["main", "replaced"]
+    for entry in entries {
+        provide { MemoryStore([]) } {
+            let args: Vec<embed.HostValue> = if entry == "main" { [.List([])] } else { [.List([]), int(2), int(0)] }
+            let r = DurableRun.start(p, run_named("r")?, entry, args, [])?
+            assert stands(r.status()) == "defect: Index 2 is out of range for a list of length 0"
+            assert kinds() == "HZ" && verified(p, []) == stands(r.status())
+        }
+    }
+}

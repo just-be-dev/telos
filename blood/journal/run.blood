@@ -157,15 +157,19 @@ pub fn DurableProgram.collect_always(move p: DurableProgram) -> DurableProgram {
 pub fn DurableProgram.version(p: DurableProgram) -> ProgramVersion { p.version.clone() }
 pub fn DurableProgram.program(p: DurableProgram) -> view embed.Program { p.program }
 
-/// An execution of `entry(args...)`, recording its requests from the first step on.
-fn DurableProgram.begin(p: DurableProgram, entry: str, args: Vec<embed.HostValue>, bindings: Vec<Binding>) -> embed.Execution fails { JournalError } {
+/// An execution of `entry(args...)`, recording its requests from the first step on; or the defect
+/// that ended it already (`embed` evaluates simple operands at once), which is an outcome of the run.
+fn DurableProgram.begin(p: DurableProgram, entry: str, args: Vec<embed.HostValue>, bindings: Vec<Binding>) -> Result<embed.Execution, embed.CallError> fails { JournalError } {
     for a in args { let _ = encode_value(a) catch { CodecError { message } => fail JournalError.NotDurable(message) } }
     let started = try p.program.start(entry, args, [b.effect.clone() for b in bindings], p.limits)
     match move started {
-        .Err(e) => fail JournalError.Start(move e)
+        .Err(e) => {
+            if e is .Host(_) { fail JournalError.Start(move e) }
+            .Err(move e)
+        }
         .Ok(x) => {
             let _ = x.take_issued()
-            move x
+            .Ok(move x)
         }
     }
 }
@@ -192,10 +196,9 @@ pub fn DurableRun.start(p: DurableProgram, run: RunId, entry: str, args: Vec<emb
     let bound = sorted_bindings(bindings)?
     let x = p.begin(entry, args, bound)?
     let r = DurableRun.new(Header { format: FORMAT, run: run.clone(), program: p.version.clone(), entry: entry.clone(), args: args.clone(), bindings: move bound })
-    r.execution.push(move x)
     r.commit(Record.Header(r.header.clone()))?
     let h = History.none()
-    r.advance(mut h)?
+    r.launch(mut h, move x)?
     r
 }
 
@@ -236,8 +239,7 @@ fn DurableRun.open(p: DurableProgram, bindings: Vec<Binding>, read_only: bool) -
         r.status = .Finished(o.clone())
         return r
     }
-    r.execution.push(p.begin(r.header.entry, r.header.args, bound)?)
-    r.advance(mut h)?
+    r.launch(mut h, p.begin(r.header.entry, r.header.args, bound)?)?
     r
 }
 
@@ -425,6 +427,17 @@ fn DurableRun.go_on(mut r: DurableRun) -> Status needs { Store } fails { Journal
     let h = History.none()
     r.advance(mut h)?
     r.status()
+}
+
+/// Run what `DurableProgram.begin` gave.
+fn DurableRun.launch(mut r: DurableRun, mut h: History, move started: Result<embed.Execution, embed.CallError>) needs { Store } fails { JournalError } {
+    match move started {
+        .Ok(x) => {
+            r.execution.push(move x)
+            r.advance(mut h)?
+        }
+        .Err(e) => r.status = r.finish(mut h, outcome_of(e))?
+    }
 }
 
 /// Run to the next operation without a recorded outcome or to the end, consuming `h` strictly.
