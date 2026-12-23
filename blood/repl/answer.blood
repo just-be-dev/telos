@@ -1,0 +1,552 @@
+/// The answer to a host request, as a person types it (port of repl/answer.ts). It is a small data
+/// parser and not the language: nothing is evaluated.
+///
+/// Where the operation's answer type is known, the text is read as that type:
+///
+/// - `String`: the text itself (`Ada Lovelace`, `42`), or a quoted literal, escapes and all. Inside a
+///   list, tuple, record or constructor too (`[Ada, Grace]`).
+/// - `Int`: a whole number. `Float`: any number, so `3` is `3.0`.
+/// - Tuples, lists, records, `Option`, `Result` and unions as Telos writes them, each part read as its
+///   own type.
+///
+/// Without a known type (`State<T>.Get`) it is read as a literal, and one bare word that names no
+/// constructor is a `String`.
+namespace repl
+
+/// What an operation answers with.
+pub struct Expected {
+    /// `Host.AskName`.
+    pub op: str
+    pub ty: check.TypeTerm
+    pub written: Option<str>
+}
+
+/// Why an answer was not taken, and how to write it instead.
+pub struct Refused { pub message: str }
+
+/// Nesting is bounded so that no answer overflows the native stack.
+const MAX_DEPTH: u64 = 64
+
+/// Whether `t` is known only once the request is made.
+fn generic(t: check.TypeTerm) -> bool {
+    match t {
+        .Var(_) | .Unknown | .Internal { .. } | .Fn { .. } => true
+        .Tuple(items) | .Union(_, items) => {
+            for i in items { if generic(i) { return true } }
+            false
+        }
+        .List(i) | .Option(i) | .Result(i, _) => generic(i.view())
+        .Record { fields, .. } => {
+            for f in fields { if generic(f.ty) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+fn show_types(items: Vec<check.TypeTerm>) -> str { std.text.join([show_type(i) for i in items], ", ") }
+
+/// A type as Telos writes it.
+pub fn show_type(t: check.TypeTerm) -> str {
+    match t {
+        .Int => "Int"
+        .Fixed(f) => f.name()
+        .Float => "Float"
+        .String => "String"
+        .Bool => "Bool"
+        .Unit => "()"
+        .Never => "Never"
+        .Range => "Range"
+        .Unknown => "_"
+        .View(name) | .Var(name) | .Capability(name) => name.clone()
+        .Tuple(items) => "(${show_types(items)})"
+        .List(i) => "List<${show_type(i.view())}>"
+        .Option(i) => "Option<${show_type(i.view())}>"
+        .Result(ok, errors) => "Result<${show_type(ok.view())}, ${if errors.is_empty() { "_" } else { std.text.join(errors, " | ") }}>"
+        .Error(errors) => std.text.join(errors, " | ")
+        .Record { fields, rest } => {
+            let parts = ["${f.name}: ${show_type(f.ty)}" for f in fields]
+            if rest.is_some() { parts.push("..") }
+            if parts.is_empty() { "{}" } else { "{ ${std.text.join(parts, ", ")} }" }
+        }
+        .Union(name, args) => if args.is_empty() { name.clone() } else { "$name<${show_types(args)}>" }
+        .Fn { params, result, .. } => "(${show_types(params)}) -> ${show_type(result.view())}"
+        .Internal { text, .. } => text.clone()
+    }
+}
+
+/// `t` without the aliases it is written by.
+fn unaliased(t: check.TypeTerm, all: check.Interfaces) -> check.TypeTerm {
+    let at = t.clone()
+    // An alias cannot name itself; the bound only keeps a mistake from hanging.
+    for _ in 0..MAX_DEPTH {
+        let next: Option<check.TypeTerm> = .None
+        if at is .Union(name, _) { if all.aliases.get_view(name) is .Some(a) { if a.type_params.is_empty() { next = .Some(a.target.clone()) } } }
+        let .Some(n) = move next else { break }
+        at = move n
+    }
+    at
+}
+
+fn examples(items: Vec<check.TypeTerm>, all: check.Interfaces, depth: u64) -> Option<str> {
+    let out: Vec<str> = []
+    for i in items { out.push(example(i, all, depth)?) }
+    .Some(std.text.join(out, ", "))
+}
+
+/// An answer of type `t0` as a person would type it; `.None` where there is none to give.
+fn example(t0: check.TypeTerm, all: check.Interfaces, depth: u64) -> Option<str> {
+    if depth > 4 { return .None }
+    let t = unaliased(t0, all)
+    match t {
+        .Int | .Fixed(_) => .Some("42")
+        .Float => .Some("3.14")
+        .String => .Some(if depth > 0 { "\"Ada\"" } else { "Ada" })
+        .Bool => .Some("true")
+        .Unit => .Some("()")
+        .Range => .Some("1..10")
+        .Tuple(items) => .Some("(${examples(items, all, depth + 1)?})")
+        .List(i) => .Some("[${example(i.view(), all, depth + 1) ?? ""}]")
+        .Option(i) => .Some(if example(i.view(), all, depth + 1) is .Some(x) { "Some($x)" } else { "None" })
+        .Result(ok, _) => .Some("Ok(${example(ok.view(), all, depth + 1)?})")
+        .Error(errors) => if errors.is_empty() { .None } else { .Some(errors[0].clone()) }
+        .Record { fields, .. } => {
+            let out: Vec<str> = []
+            for f in fields { out.push("${f.name}: ${example(f.ty, all, depth + 1)?}") }
+            .Some("{ ${std.text.join(out, ", ")} }")
+        }
+        .Union(name, _) => {
+            let .Some(u) = all.unions.get_view(name) else { return .None }
+            // The constructor with the fewest fields that has an example.
+            let best: Option<(u64, str)> = .None
+            for a in u.alternatives {
+                if best is .Some(b) { if b.0 <= a.fields.len() { continue } }
+                if examples([f.ty.clone() for f in a.fields], all, depth + 1) is .Some(x) { best = .Some((a.fields.len(), if a.fields.is_empty() { a.name.clone() } else { "${a.name}($x)" })) }
+            }
+            if best is .Some(b) { .Some(b.1.clone()) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+fn Expected.shown(e: Expected) -> str { if e.written is .Some(w) { w.clone() } else { show_type(e.ty) } }
+
+/// What to tell a person about the answer: `Expects String. Type plain text, like Ada. ...`.
+pub fn how_to_answer(e: Option<Expected>, all: check.Interfaces) -> str {
+    let any = "Type a Telos value: plain text is a String, 42 an Int, 1.5 a Float, true a Bool."
+    let .Some(x) = e else { return any }
+    let .Some(like) = example(x.ty, all, 0) else { return "Expects ${x.shown()}. $any" }
+    let how = match unaliased(x.ty, all) {
+        .String => "Type plain text, like Ada. Quotes are optional."
+        .Int | .Fixed(_) => "Type a whole number, like 42."
+        .Float => "Type a number, like 3.14 or 2."
+        .Bool => "Type true or false."
+        .Unit => "Type () to continue."
+        _ => "Write it as a Telos value, like $like."
+    }
+    "Expects ${x.shown()}. $how"
+}
+
+struct Reader {
+    text: str
+    at: u64
+    /// How many structures it is inside.
+    depth: u64
+    all: view check.Interfaces
+    program: view embed.Program
+    expected: Option<Expected>
+}
+
+/// Read `text` as an answer to an operation that expects `expected`.
+pub fn read_answer(text: str, expected: Option<Expected>, all: check.Interfaces, program: embed.Program) -> embed.HostValue fails { Refused } {
+    let trimmed: str = text.trim().clone()
+    let top: Option<check.TypeTerm> = if expected is .Some(e) { .Some(unaliased(e.ty, all)) } else { .None }
+    let is_text = top is .Some(t) && t == check.TypeTerm.String
+    if is_text && !trimmed.starts_with("\"") {
+        if trimmed.is_empty() { fail Refused { message: "${if expected is .Some(e) { e.op.clone() } else { "" }} expects a String; type some text, or \"\" for an empty one" } }
+        return .String(trimmed)
+    }
+    let r = Reader { text: trimmed.clone(), at: 0, depth: 0, all, program, expected: expected.clone() }
+    let v = if top is .Some(t) { r.typed(t, true)? } else { r.literal()? }
+    r.space()
+    if r.at < r.text.len() {
+        if is_text { fail r.refuse("Unexpected text after the closing quote; to answer the text as typed, leave out the quotes") }
+        if top.is_none() && v is .String(_) && !trimmed.starts_with("\"") { fail r.refuse("Unexpected trailing text; to answer the text as typed, put it in quotes") }
+        fail r.refuse("Unexpected trailing text")
+    }
+    v
+}
+
+fn article(name: str) -> str { if name.starts_with("A") || name.starts_with("E") || name.starts_with("I") || name.starts_with("O") || name.starts_with("U") { "an $name" } else { "a $name" } }
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+fn Reader.peek(r: Reader) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0 } }
+
+fn Reader.space(mut r: Reader) { while r.at < r.text.len() && (r.peek() == ' ' || r.peek() == '\t') { r.at += 1 } }
+
+fn Reader.refuse(r: Reader, what: str) -> Refused { Refused { message: if r.text.len() > 1 { "$what at position ${r.at + 1} of the answer" } else { what.clone() } } }
+
+fn Reader.eat(mut r: Reader, b: u8) -> bool {
+    r.space()
+    if r.peek() != b { return false }
+    r.at += 1
+    true
+}
+
+/// The number at the reader's place: `-5`, `1.5`, `2.5e-7`; blank if there is none.
+fn Reader.number(r: Reader) -> str {
+    let i = r.at
+    let byte = r.text.clone()
+    byte.push("   ")
+    let digits: u64 = 0
+    if byte.byte(i) == '-' { i += 1 }
+    while is_digit(byte.byte(i)) {
+        i += 1
+        digits += 1
+    }
+    if digits == 0 { return "" }
+    if byte.byte(i) == '.' && is_digit(byte.byte(i + 1)) {
+        i += 1
+        while is_digit(byte.byte(i)) { i += 1 }
+    }
+    if byte.byte(i) == 'e' || byte.byte(i) == 'E' {
+        let j = i + 1
+        if byte.byte(j) == '-' || byte.byte(j) == '+' { j += 1 }
+        if is_digit(byte.byte(j)) {
+            while is_digit(byte.byte(j)) { j += 1 }
+            i = j
+        }
+    }
+    byte[r.at..i].clone()
+}
+
+fn is_whole(number: str) -> bool { !number.is_empty() && !number.contains(".") && !number.contains("e") && !number.contains("E") }
+
+/// The name at the reader's place, or blank.
+fn Reader.name(r: Reader) -> str {
+    let i = r.at
+    if is_digit(r.peek()) { return "" }
+    while i < r.text.len() && is_word(r.text.byte(i)) { i += 1 }
+    r.text[r.at..i].clone()
+}
+
+/// What comes next, for a message.
+fn Reader.next(r: Reader) -> str {
+    let c = r.peek()
+    if c == 0 { return "nothing" }
+    if c == '"' { return "the String ${r.text[r.at..]}" }
+    if c == '(' { return "a tuple" }
+    if c == '[' { return "a list" }
+    if c == '{' { return "a record" }
+    let number = r.number()
+    if is_whole(number) { return "the Int $number" }
+    if !number.is_empty() { return "the Float $number" }
+    let i = r.at
+    while i < r.text.len() && !" ,()[]{}".contains(r.text[i..i + 1]) {
+        i += 1
+        while !r.text.is_char_boundary(i) { i += 1 }
+    }
+    let word: str = r.text[r.at..if i == r.at { i + 1 } else { i }].clone()
+    if word == "true" || word == "false" { "the Bool $word" } else { "`$word`" }
+}
+
+/// The answer, or a part of it, is not of type `t`.
+fn Reader.mismatch(r: Reader, t: check.TypeTerm, top: bool, found: str) -> Refused {
+    let like: str = if example(t, r.all, if top { 0 } else { 1 }) is .Some(x) { ", like $x" } else { "" }
+    if top && r.expected is .Some(e) { return Refused { message: "${e.op} expects ${article(e.shown())}$like; $found" } }
+    r.refuse("Expected ${article(show_type(t))}$like, $found")
+}
+
+fn Reader.enter(mut r: Reader) fails { Refused } {
+    r.depth += 1
+    if r.depth > MAX_DEPTH { fail r.refuse("Nested more than $MAX_DEPTH levels deep") }
+}
+
+/// After an item: whether another one follows; otherwise takes `close`.
+fn Reader.more(mut r: Reader, close: u8) -> bool fails { Refused } {
+    if r.eat(',') {
+        r.space()
+        if r.peek() != close { return true }
+    }
+    if !r.eat(close) {
+        let sign: str = if close == ')' { ")" } else if close == ']' { "]" } else { "}" }
+        fail r.refuse("Expected '$sign'")
+    }
+    r.depth -= 1
+    false
+}
+
+/// Items up to `close`, after the opening sign; item `i` has type `types[i]`, or `every`.
+fn Reader.items(mut r: Reader, close: u8, types: Vec<check.TypeTerm>, every: Option<check.TypeTerm>) -> Vec<embed.HostValue> fails { Refused } {
+    r.enter()?
+    let out: Vec<embed.HostValue> = []
+    if r.eat(close) {
+        r.depth -= 1
+        return out
+    }
+    loop {
+        let i = out.len()
+        r.space()
+        if every is .Some(t) { out.push(r.typed(t, false)?) } else if i < types.len() { out.push(r.typed(types[i], false)?) } else { out.push(r.literal()?) }
+        if !r.more(close)? { return out }
+    }
+}
+
+/// `(x)` after `Some`, `Ok` or `Err`.
+fn Reader.wrapped(mut r: Reader, t: Option<check.TypeTerm>) -> embed.HostValue fails { Refused } {
+    if !r.eat('(') { fail r.refuse("Expected '('") }
+    r.enter()?
+    r.space()
+    let v = if t is .Some(x) { r.typed(x, false)? } else { r.literal()? }
+    if !r.eat(')') { fail r.refuse("Expected ')'") }
+    r.depth -= 1
+    v
+}
+
+fn Reader.quoted(mut r: Reader) -> str fails { Refused } {
+    let out: str = ""
+    r.at += 1
+    loop {
+        if r.at >= r.text.len() { fail r.refuse("Unterminated string; end it with \"") }
+        let c = std.text.decode_char(r.text, r.at)
+        let b = r.peek()
+        r.at += c.len
+        if b == '"' { return out }
+        if b != '\\' {
+            std.text.push_char(mut out, c.c)
+            continue
+        }
+        match r.peek() {
+            'n' => out.push("\n")
+            't' => out.push("\t")
+            '"' => out.push("\"")
+            '\\' => out.push("\\")
+            '{' => out.push("{")
+            _ => fail r.refuse("Unknown escape; use \\n, \\t, \\\", \\\\ or \\{")
+        }
+        r.at += 1
+    }
+}
+
+/// A whole number as an `Int`, or the start of a range `-5..3`.
+fn Reader.int(mut r: Reader, number: str) -> embed.HostValue fails { Refused } {
+    r.at += number.len()
+    let first = literal_of(number)
+    if !r.text[r.at..].starts_with("..") { return .Int(first) }
+    r.at += 2
+    let last = r.number()
+    if !is_whole(last) || r.text[r.at + last.len()..].starts_with(".") { fail r.refuse("Expected an Int literal after '..'") }
+    r.at += last.len()
+    .Range { first, last: literal_of(last) }
+}
+
+fn literal_of(number: str) -> ast.IntLiteral {
+    let negative = number.starts_with("-")
+    ast.IntLiteral.from_digits(negative, if negative { number[1..] } else { number }) ?? ast.IntLiteral { negative: false, digits: "0" }
+}
+
+fn Reader.float(mut r: Reader, number: str) -> embed.HostValue fails { Refused } {
+    let x = std.num.parse_f64(number) ?? std.f64.INFINITY
+    if !x.is_finite() { fail r.refuse("$number is too large for a Float") }
+    r.at += number.len()
+    .Float(x)
+}
+
+/// A value of type `t0`; `top`: it is the whole answer.
+fn Reader.typed(mut r: Reader, t0: check.TypeTerm, top: bool) -> embed.HostValue fails { Refused } {
+    r.space()
+    let t = unaliased(t0, r.all)
+    if r.peek() == 0 { fail r.refuse("Expected a value") }
+    let found = "got ${r.next()}"
+    let number = r.number()
+    match t {
+        .String => {
+            if r.peek() == '"' { return .String(r.quoted()?) }
+            let start = r.at
+            while r.at < r.text.len() && !",()[]{}\"".contains(r.text[r.at..r.at + 1]) {
+                r.at += 1
+                while !r.text.is_char_boundary(r.at) { r.at += 1 }
+            }
+            let bare: str = r.text[start..r.at].trim().clone()
+            if bare.is_empty() { fail r.refuse("Expected a String, like \"Ada\"") }
+            .String(bare)
+        }
+        .Int | .Fixed(_) => {
+            if number.is_empty() { fail r.mismatch(t, top, found) }
+            if !is_whole(number) { fail r.mismatch(t, top, "$number is a Float") }
+            r.at += number.len()
+            .Int(literal_of(number))
+        }
+        .Float => if number.is_empty() { fail r.mismatch(t, top, found) } else { r.float(number)? }
+        .Bool => match r.name() { "true" | "false" => r.literal()?, _ => fail r.mismatch(t, top, found) }
+        .Unit => {
+            let start = r.at
+            if r.eat('(') && r.eat(')') { return .Unit }
+            r.at = start
+            fail r.mismatch(t, top, found)
+        }
+        .Tuple(types) => {
+            let start = r.at
+            if !r.eat('(') { fail r.mismatch(t, top, found) }
+            let parts = r.items(')', types, .None)?
+            if parts.len() != types.len() {
+                r.at = start
+                fail r.mismatch(t, top, "got ${parts.len()} item${if parts.len() == 1 { "" } else { "s" }}")
+            }
+            .Tuple(parts)
+        }
+        .List(i) => {
+            if !r.eat('[') { fail r.mismatch(t, top, found) }
+            .List(r.items(']', [], .Some(i.view().to_owned()))?)
+        }
+        .Record { fields, rest } => if r.peek() == '{' { r.record(fields, rest.is_some(), show_type(t))? } else { fail r.mismatch(t, top, found) }
+        .Option(i) => match r.name() {
+            "Some" => {
+                r.at += 4
+                embed.HostValue.some(r.wrapped(.Some(i.view().to_owned()))?)
+            }
+            "None" => {
+                r.at += 4
+                embed.HostValue.none()
+            }
+            _ => fail r.mismatch(t, top, found)
+        }
+        .Result(ok, _) => match r.name() {
+            "Ok" => {
+                r.at += 2
+                embed.HostValue.ok(r.wrapped(.Some(ok.view().to_owned()))?)
+            }
+            "Err" => {
+                r.at += 3
+                embed.HostValue.err(r.wrapped(.None)?)
+            }
+            _ => fail r.mismatch(t, top, found)
+        }
+        .Union(name, _) => if r.all.unions.get_view(name) is .Some(u) {
+            let alternatives = u.alternatives.clone()
+            r.member(t, alternatives, top)?
+        } else { r.literal()? }
+        _ => r.literal()?
+    }
+}
+
+/// `{ x: 1, y: 2 }`. With `typed`, only the fields of `fields`, and all of them unless `open`.
+fn Reader.record(mut r: Reader, fields: Vec<check.TermField>, open: bool, typed: str) -> embed.HostValue fails { Refused } {
+    let _ = r.eat('{')
+    r.enter()?
+    let out: Vec<(str, embed.HostValue)> = []
+    if r.eat('}') { r.depth -= 1 } else {
+        loop {
+            r.space()
+            let name = r.name()
+            if name.is_empty() { fail r.refuse("Expected a field name") }
+            let ty: Option<check.TypeTerm> = .None
+            for f in fields { if f.name == name { ty = .Some(f.ty.clone()) } }
+            if ty.is_none() && !typed.is_empty() && !open { fail r.refuse("No field $name; $typed has ${std.text.join([f.name.clone() for f in fields], ", ")}") }
+            for o in out { if o.0 == name { fail r.refuse("A record cannot repeat field $name") } }
+            r.at += name.len()
+            if !r.eat(':') { fail r.refuse("Expected ':' after field $name") }
+            r.space()
+            let v = if ty is .Some(t) { r.typed(t, false)? } else { r.literal()? }
+            out.push((name, move v))
+            if !r.more('}')? { break }
+        }
+    }
+    let missing: Vec<str> = []
+    for f in fields {
+        let found = false
+        for o in out { if o.0 == f.name { found = true } }
+        if !found { missing.push(f.name.clone()) }
+    }
+    if !missing.is_empty() { fail r.refuse("Missing field${if missing.len() > 1 { "s" } else { "" }} ${std.text.join(missing, ", ")}") }
+    out.sort_by { a, b => a.0.cmp(b.0) }
+    .Record(out)
+}
+
+/// The name before a dot in `Union.Ctor`, or blank.
+fn Reader.qualifier(r: Reader, name: str) -> str { if r.text[r.at + name.len()..].starts_with(".") && !r.text[r.at + name.len()..].starts_with("..") { name.clone() } else { "" } }
+
+/// One of a declared union's constructors.
+fn Reader.member(mut r: Reader, t: check.TypeTerm, alternatives: Vec<check.AlternativeInterface>, top: bool) -> embed.HostValue fails { Refused } {
+    let name = r.name()
+    if name.is_empty() { fail r.mismatch(t, top, "got ${r.next()}") }
+    let start = r.at
+    let owner = r.qualifier(name)
+    if !owner.is_empty() {
+        r.at += owner.len() + 1
+        name = r.name()
+    }
+    for a in alternatives {
+        if a.name != name || !owner.is_empty() && a.owner != owner { continue }
+        r.at += name.len()
+        r.space()
+        let fields: Vec<embed.HostValue> = []
+        if r.eat('(') { fields = r.items(')', [f.ty.clone() for f in a.fields], .None)? }
+        if fields.len() != a.fields.len() { fail r.refuse("${a.name} takes ${a.fields.len()} field${if a.fields.len() == 1 { "" } else { "s" }}, got ${fields.len()}") }
+        return .Variant { family: .Named(a.owner.clone()), tag: a.name.clone(), fields }
+    }
+    r.at = start
+    fail r.mismatch(t, top, "$name is not one of its constructors (${std.text.join([a.name.clone() for a in alternatives], ", ")})")
+}
+
+/// A value of no particular type.
+fn Reader.literal(mut r: Reader) -> embed.HostValue fails { Refused } {
+    r.space()
+    let c = r.peek()
+    if c == 0 { fail r.refuse("Expected a value") }
+    if c == '"' { return .String(r.quoted()?) }
+    if r.eat('(') {
+        let parts = r.items(')', [], .None)?
+        if parts.is_empty() { return .Unit }
+        return if parts.len() == 1 { parts[0].clone() } else { .Tuple(parts) }
+    }
+    if r.eat('[') { return .List(r.items(']', [], .None)?) }
+    if c == '{' { return r.record([], false, "")? }
+    let number = r.number()
+    if is_whole(number) { return r.int(number)? }
+    if !number.is_empty() { return r.float(number)? }
+    let name = r.name()
+    if name.is_empty() { fail r.refuse("Unexpected ${r.next()}") }
+    let start = r.at
+    match name {
+        "true" | "false" => {
+            r.at += name.len()
+            return .Bool(name == "true")
+        }
+        "Ok" | "Err" | "Some" => {
+            r.at += name.len()
+            let v = r.wrapped(.None)?
+            return if name == "Ok" { embed.HostValue.ok(move v) } else if name == "Err" { embed.HostValue.err(move v) } else { embed.HostValue.some(move v) }
+        }
+        "None" => {
+            r.at += name.len()
+            return embed.HostValue.none()
+        }
+        _ => {}
+    }
+    let owner: Option<str> = .None
+    if !r.qualifier(name).is_empty() {
+        owner = .Some(name.clone())
+        r.at += name.len() + 1
+        name = r.name()
+    }
+    let family = try r.program.constructor(owner, name)
+    match move family {
+        .Ok(f) => {
+            r.at += name.len()
+            r.space()
+            let fields: Vec<embed.HostValue> = []
+            if r.eat('(') { fields = r.items(')', [], .None)? }
+            .Variant { family: move f, tag: name, fields }
+        }
+        .Err(e) => {
+            r.at = start + name.len()
+            r.space()
+            // One bare word that names nothing is a String; inside a structure it needs quotes.
+            if owner.is_none() && r.depth == 0 && r.peek() != '(' && e.message().starts_with("No ") { return .String(name) }
+            r.at = start
+            fail r.refuse(e.message())
+        }
+    }
+}

@@ -1,0 +1,219 @@
+/// One edited line of a terminal in raw mode: what the keys do to it, and how it is drawn. It reads and
+/// writes nothing itself.
+namespace repl
+
+pub enum Event {
+    Line(str)
+    /// Ctrl-C.
+    Interrupt
+    /// Ctrl-D on an empty line, or the end of input.
+    End
+}
+
+pub struct Editor {
+    text: str
+    /// The offset of the cursor in `text`.
+    cursor: u64
+    history: Vec<str>
+    /// The entry shown; `history.len()` is the line being written, kept in `draft` meanwhile.
+    entry: u64
+    draft: str
+    /// Keys read and not handled yet.
+    pub keys: std.bytes.Bytes
+}
+
+pub fn Editor.new() -> Editor { Editor { text: "", cursor: 0, history: [], entry: 0, draft: "", keys: std.bytes.Bytes.new() } }
+
+/// Take the first `n` keys.
+fn Editor.drop_keys(mut e: Editor, n: u64) {
+    let rest = std.bytes.Bytes.new()
+    for i in n..e.keys.len() { rest.push_byte(e.keys.byte(i)) }
+    e.keys = move rest
+}
+
+/// What was read, for a caller that has no terminal: up to a line feed, or `.None` without one.
+pub fn Editor.take_line(mut e: Editor) -> Option<str> {
+    for i in 0..e.keys.len() {
+        if e.keys.byte(i) != '\n' { continue }
+        let line: str = std.text.from_utf8_lossy(e.keys.view_range(0, i))
+        e.drop_keys(i + 1)
+        return .Some(line.strip_suffix("\r") ?? line)
+    }
+    .None
+}
+
+/// Everything read and not taken.
+pub fn Editor.take_rest(mut e: Editor) -> str {
+    let text: str = std.text.from_utf8_lossy(e.keys.view_of())
+    e.keys = std.bytes.Bytes.new()
+    text
+}
+
+/// Whether Ctrl-C was among the keys typed while nobody asked; it and those before it are dropped.
+pub fn Editor.interrupted(mut e: Editor) -> bool {
+    for i in 0..e.keys.len() {
+        if e.keys.byte(i) != 3 { continue }
+        e.drop_keys(i + 1)
+        return true
+    }
+    false
+}
+
+fn Editor.left(e: Editor) -> u64 {
+    if e.cursor == 0 { return 0 }
+    let i = e.cursor - 1
+    while !e.text.is_char_boundary(i) { i -= 1 }
+    i
+}
+
+fn Editor.right(e: Editor) -> u64 {
+    if e.cursor == e.text.len() { return e.cursor }
+    let i = e.cursor + 1
+    while !e.text.is_char_boundary(i) { i += 1 }
+    i
+}
+
+/// The start of the word before the cursor.
+fn Editor.word(e: Editor) -> u64 {
+    let i = e.cursor
+    while i > 0 && e.text.byte(i - 1) == ' ' { i -= 1 }
+    while i > 0 && e.text.byte(i - 1) != ' ' { i -= 1 }
+    i
+}
+
+/// Replace `from..to` by `with` and leave the cursor after it.
+fn Editor.replace(mut e: Editor, from: u64, to: u64, with: str) {
+    let after: str = e.text[to..].clone()
+    e.text = "${e.text[..from]}$with$after"
+    e.cursor = from + with.len()
+}
+
+/// Show entry `i` of the history, or the line being written.
+fn Editor.show(mut e: Editor, i: u64) {
+    if e.entry == e.history.len() { e.draft = e.text.clone() }
+    e.entry = i
+    e.text = if i == e.history.len() { e.draft.clone() } else { e.history[i].clone() }
+    e.cursor = e.text.len()
+}
+
+fn Editor.take(mut e: Editor) -> str {
+    let line = std.mem.take(mut e.text)
+    if !line.trim().is_empty() && !(!e.history.is_empty() && e.history[e.history.len() - 1] == line) { e.history.push(line.clone()) }
+    e.cursor = 0
+    e.entry = e.history.len()
+    e.draft = ""
+    line
+}
+
+/// The length of the key at the front of `keys`, or 0 while only a part of it is there.
+fn key_length(keys: std.bytes.Bytes) -> u64 {
+    let b = keys.byte(0)
+    if b == 27 {
+        if keys.len() < 2 { return 0 }
+        if keys.byte(1) != '[' && keys.byte(1) != 'O' { return 2 }
+        let i: u64 = 2
+        while i < keys.len() {
+            if keys.byte(i) >= 0x40 { return i + 1 }
+            i += 1
+        }
+        return 0
+    }
+    let n: u64 = if b >= 0xF8 { 1 } else if b >= 0xF0 { 4 } else if b >= 0xE0 { 3 } else if b >= 0xC0 { 2 } else { 1 }
+    if n <= keys.len() { n } else { 0 }
+}
+
+/// Handle the keys that were read, up to one that ends the line.
+pub fn Editor.next(mut e: Editor) -> Option<Event> {
+    while e.keys.len() > 0 {
+        let n = key_length(e.keys)
+        if n == 0 { return .None }
+        let b = e.keys.byte(0)
+        let last = e.keys.byte(n - 1)
+        let key: str = if b >= 0x20 && b != 0x7F { e.keys.to_str_range(0, n) ?? "" } else { "" }
+        let code = if b == 27 { escape(e.keys.byte(1), e.keys.byte(if n > 2 { 2 } else { 1 }), last) } else { b }
+        e.drop_keys(n)
+        match code {
+            '\r' | '\n' => return .Some(.Line(e.take()))
+            CTRL_C => {
+                e.text = ""
+                let _ = e.take()
+                return .Some(.Interrupt)
+            }
+            CTRL_D | DELETE => {
+                if code == CTRL_D && e.text.is_empty() { return .Some(.End) }
+                let to = e.right()
+                e.replace(e.cursor, to, "")
+            }
+            0x7F | 8 => {
+                let from = e.left()
+                e.replace(from, e.cursor, "")
+            }
+            CTRL_A => e.cursor = 0
+            CTRL_B => e.cursor = e.left()
+            CTRL_E => e.cursor = e.text.len()
+            CTRL_F => e.cursor = e.right()
+            CTRL_K => {
+                let to = e.text.len()
+                e.replace(e.cursor, to, "")
+            }
+            CTRL_U => e.replace(0, e.cursor, "")
+            CTRL_W => {
+                let from = e.word()
+                e.replace(from, e.cursor, "")
+            }
+            CTRL_P => { if e.entry > 0 { e.show(e.entry - 1) } }
+            CTRL_N => { if e.entry < e.history.len() { e.show(e.entry + 1) } }
+            '\t' => e.replace(e.cursor, e.cursor, "    ")
+            _ => e.replace(e.cursor, e.cursor, key)
+        }
+    }
+    .None
+}
+
+const CTRL_A: u8 = 1
+const CTRL_B: u8 = 2
+const CTRL_C: u8 = 3
+const CTRL_D: u8 = 4
+const CTRL_E: u8 = 5
+const CTRL_F: u8 = 6
+const CTRL_K: u8 = 11
+const CTRL_N: u8 = 14
+const CTRL_P: u8 = 16
+const CTRL_U: u8 = 21
+const CTRL_W: u8 = 23
+/// What the Delete key counts as; a terminal sends this byte for Ctrl-\\.
+const DELETE: u8 = 28
+
+/// The control key that does what the escape sequence of an arrow, Home, End or Delete does. Others do
+/// nothing.
+fn escape(kind: u8, first: u8, last: u8) -> u8 {
+    if kind != '[' && kind != 'O' { return 0 }
+    match last {
+        'A' => CTRL_P
+        'B' => CTRL_N
+        'C' => CTRL_F
+        'D' => CTRL_B
+        'H' => CTRL_A
+        'F' => CTRL_E
+        '~' => match first { '1' | '7' => CTRL_A, '4' | '8' => CTRL_E, '3' => DELETE, _ => 0 }
+        _ => 0
+    }
+}
+
+/// What redraws the line after `prompt` on a terminal `width` columns wide. A longer line is shown in
+/// part, around the cursor.
+pub fn Editor.draw(e: Editor, prompt: str, width: u64) -> str {
+    let taken = std.text.str_width(prompt) + 1
+    let room: u64 = if width > taken + 8 { width - taken } else { 8 }
+    let from: u64 = 0
+    while std.text.str_width(e.text[from..e.cursor]) > room {
+        from += 1
+        while !e.text.is_char_boundary(from) { from += 1 }
+    }
+    let to = e.text.len()
+    while std.text.str_width(e.text[from..to]) > room {
+        to -= 1
+        while !e.text.is_char_boundary(to) { to -= 1 }
+    }
+    "\r$prompt${e.text[from..to]}\x1b[K\r\x1b[${std.text.str_width(prompt) + std.text.str_width(e.text[from..e.cursor])}C"
+}
