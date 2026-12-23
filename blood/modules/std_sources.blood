@@ -19,6 +19,7 @@ pub fn std_paths() -> Vec<str> {
         "std/module"
         "std/option"
         "std/pair"
+        "std/property"
         "std/protocol"
         "std/result"
         "std/string"
@@ -40,6 +41,7 @@ pub fn std_source(path: str) -> Option<str> {
         "std/module" => .Some(STD_MODULE.clone())
         "std/option" => .Some(STD_OPTION.clone())
         "std/pair" => .Some(STD_PAIR.clone())
+        "std/property" => .Some(STD_PROPERTY.clone())
         "std/protocol" => .Some(STD_PROTOCOL.clone())
         "std/result" => .Some(STD_RESULT.clone())
         "std/string" => .Some(STD_STRING.clone())
@@ -2506,6 +2508,445 @@ pub fn map_second<A, B, C, R>((a, b): (A, B), f: fn(B) -> C requires R) -> (A, C
 pub fn map_both<A, B, C, D, R>((a, b): (A, B), f: fn(A) -> C requires R, g: fn(B) -> D requires R) -> (C, D) requires R {
     let c = f(a)
     (c, g(b))
+}
+"#
+
+const STD_PROPERTY: str = r#"// std/property: property tests. A body draws its own inputs, `check` runs it on many
+// of them, and a failure is shrunk to a small one before it is reported.
+//
+// Drawing a value is an effect: `Draw.Pick(bound)` answers an integer from 0 up to
+// `bound - 1`, and every generator here (`int_in`, `list_of`, ...) is an ordinary
+// function built on it. The answers of one run, in order, are its tape. The same tape
+// always gives the same run, so a tape is all it takes to repeat a failure, and
+// shrinking is ordinary code that edits a tape and runs the body again. There are no
+// generator values to combine and no shrinker to write for a type of your own.
+//
+// Smaller tapes mean simpler inputs. A tape is smaller when it is shorter, or as long
+// and lower at the first difference. Generators keep to that rule: 0 is the simplest
+// answer, and a list asks before each item whether there is one, so that cutting a
+// piece out of the tape drops items.
+//
+// Everything is deterministic: the seed is an argument. A defect in a body (division
+// by zero, a failed index) ends the whole run like any defect and is not shrunk. See
+// std/README.md.
+
+import std/display.{Display, display}
+import std/int.{clamp, min, mod_floor}
+import std/list.{append, concat}
+import std/string
+import std/test.{Assert, expect, fail}
+
+// The requests a body makes for its inputs. `check`, `search` and `replay` answer them.
+// `Pick` answers an integer from 0 up to `bound - 1`; a bound below 1 fails the
+// property. `Note` adds a line that describes the inputs. `Discard` gives up on them.
+pub effect Draw =
+    | Pick(bound: Int) -> Int
+    | Note(text: String) -> ()
+    | Discard -> Never
+
+// A failing input: which one it was (1-based), the shrunk failure's message, the
+// lines noted about its input, the tape that repeats it, how many times it got
+// simpler, and whether shrinking finished (false: it ran out of runs, so a simpler
+// failure may exist).
+pub type Falsified =
+    { case: Int, message: String, inputs: List<String>, tape: List<Int>, shrinks: Int, finished: Bool }
+
+// What a search found. `Held` is a statement about `cases` inputs, no more.
+// `Inconclusive` means that too many inputs were discarded to try as many as asked.
+pub type Search =
+    | Held(cases: Int)
+    | Counterexample(found: Falsified)
+    | Inconclusive(tried: Int, discarded: Int)
+
+// --- generators ------------------------------------------------------------------
+
+// An integer from `low` to `high`, both included. The simplest is the one nearest 0,
+// a positive one before its opposite. An empty range fails the property.
+pub fn int_in(low: Int, high: Int) -> Int requires Draw {
+    low >= 0 || high < low ? {
+        low + Draw.Pick(high - low + 1)
+    } ?? high <= 0 ? {
+        high - Draw.Pick(high - low + 1)
+    } ?? Draw.Pick(2) == 0 ? {
+        // The sign is a draw of its own, so lowering the size moves straight toward 0.
+        Draw.Pick(high + 1)
+    } ?? {
+        -1 - Draw.Pick(0 - low)
+    }
+}
+
+// `false` or `true`; `false` is simpler.
+pub fn bool() -> Bool requires Draw {
+    Draw.Pick(2) == 1
+}
+
+// One of `choices`, the earliest being the simplest. An empty list fails the property.
+pub fn one_of<A>(choices: List<A>) -> A requires Draw {
+    choices[Draw.Pick(List.length(choices))]
+}
+
+// `None`, which is simpler, or a value from `item`, three times in four.
+pub fn option_of<A, R>(item: fn() -> A requires R) -> A? requires { Draw, R } {
+    Draw.Pick(4) == 0 ? {
+        None
+    } ?? {
+        Some(item())
+    }
+}
+
+// Up to `max` values from `item`, about half as many on average; shorter is simpler.
+pub fn list_of<A, R>(max: Int, item: fn() -> A requires R) -> List<A> requires { Draw, R } {
+    mut items: List<A> = []
+    while List.length(items) < max && Draw.Pick(max / 2 + 2) > 0 {
+        items = append(items, item())
+    }
+    items
+}
+
+// A string of up to `max` scalars: letters, a digit, white space, punctuation, and
+// text beyond ASCII.
+pub fn text(max: Int) -> String requires Draw {
+    string.concat(list_of(max) {
+        one_of(["a", "b", "c", "z", "A", "0", " ", "\n", "-", ",", "\"", "é", "日", "🙂"])
+    })
+}
+
+// Goes on only if `ok`: otherwise the inputs drawn so far don't count and others are
+// tried. Prefer a generator that draws only what fits.
+pub fn assume(ok: Bool) requires Draw {
+    ok ? () ?? Draw.Discard
+}
+
+// `value`, noted for the report of a failure as `label = value`.
+pub fn named<A>(value: A, label: String) -> A requires { show: Display<A>, Draw } {
+    let shown = show.display(value)
+    Draw.Note("{label} = {shown}")
+    value
+}
+
+// --- checking a property ---------------------------------------------------------
+
+// Runs `body` on `cases` inputs drawn from `seed`, starting with the simplest one, and
+// records one check: passed if none failed an assertion, and otherwise the failure of
+// a shrunk input, with the tape that `replay` takes. Too many discarded inputs are a
+// failure too, because nothing was shown.
+pub fn check(seed: Int, cases: Int, body: fn() -> () requires { Draw, Assert }) requires Assert {
+    match search(seed, cases, body) {
+        Held(_) => Assert.Pass
+        Counterexample(found) => {
+            let shrunk = found.finished ? "shrunk" ?? "partly shrunk"
+            let tape = display(found.tape)
+            let failure = described(found.inputs, found.message)
+            fail("{failure} (input {found.case} of seed {seed}, {shrunk}; replay({tape}))")
+        }
+        Inconclusive(tried, discarded) => {
+            fail("inconclusive: {tried} of {cases} inputs tried, {discarded} discarded")
+        }
+    }
+}
+
+// Runs `body` once on the input that `tape` records, and records one check. To keep a
+// failure as a regression test, give this the tape that `check` reported. It fails if
+// the body no longer draws what the tape holds, since it then tests another input.
+pub fn replay(tape: List<Int>, body: fn() -> () requires { Draw, Assert }) requires Assert {
+    let run = run_from(Source.Tape(tape, 0), body)
+    let fits = run.fits && List.length(run.tape) == List.length(tape)
+    match run.verdict {
+        Broke(message) => fail(described(run.notes, message))
+        Gave_up => fail(described(run.notes, "the input was discarded"))
+        Survived => expect(fits, "the tape does not fit what the property draws: run the search again")
+    }
+}
+
+// What `check` does, as data.
+pub fn search(seed: Int, cases: Int, body: fn() -> () requires { Draw, Assert }) -> Search {
+    mut source = seeded(seed)
+    mut tried = 0
+    mut discarded = 0
+    while tried < cases && discarded <= 10 * cases {
+        // An empty tape answers 0 throughout.
+        let run = tried + discarded == 0 ? run_from(Source.Tape([], 0), body) ?? run_from(source, body)
+        match run.rest {
+            Random(_) => {
+                source = run.rest
+            }
+            Tape(_, _) => ()
+        }
+        match run.verdict {
+            Survived => {
+                tried += 1
+            }
+            Gave_up => {
+                discarded += 1
+            }
+            Broke(_) => return counterexample(tried + discarded + 1, shrink(run, body))
+        }
+    }
+    tried > 0 && tried == cases ? Search.Held(tried) ?? Search.Inconclusive(tried, discarded)
+}
+
+fn counterexample(case: Int, end: Shrink) -> Search {
+    let message = match end.best.verdict {
+        Broke(text) => text
+        _ => ""
+    }
+    Search.Counterexample({
+        case: case,
+        message: message,
+        inputs: end.best.notes,
+        tape: end.best.tape,
+        shrinks: end.shrinks,
+        finished: end.runs_left > 0,
+    })
+}
+
+fn described(inputs: List<String>, message: String) -> String {
+    let shown = string.join(inputs, ", ")
+    shown == "" ? message ?? "{shown}: {message}"
+}
+
+// --- one run ---------------------------------------------------------------------
+
+type Verdict = Survived | Broke(message: String) | Gave_up
+
+// Where the answers come from: a generator's state, or a tape and the place on it.
+type Source = Random(state: Int) | Tape(recorded: List<Int>, at: Int)
+
+// What one run did. `tape` holds the answers it was given, `rest` its source afterwards
+// and `fits` whether every answer was the one its tape recorded.
+type Run = { verdict: Verdict, tape: List<Int>, notes: List<String>, rest: Source, fits: Bool }
+
+// The first failed assertion ends the run.
+impl judging() for Assert {
+    Pass => ()
+    Fail(message), _ => Verdict.Broke(message)
+    Stop(message), _ => Verdict.Broke(message)
+    return(_) => Verdict.Survived
+}
+
+impl drawing(from: Source) for Draw {
+    mut source = from
+    // The first `used` items; doubled when full, so a long run stays linear.
+    mut buffer = [0]
+    mut used = 0
+    mut notes: List<String> = []
+    mut fits = true
+
+    Pick(bound), resume => {
+        bound < 1 ? {
+            let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
+            { verdict: verdict, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+        } ?? {
+            let answer = next(source, bound)
+            source = answer.rest
+            used == List.length(buffer) ? {
+                buffer = concat(buffer, buffer)
+            }
+            buffer[used] = answer.value
+            used += 1
+            fits = fits && answer.fits
+            resume(answer.value)
+        }
+    }
+    Note(line) => {
+        notes = append(notes, line)
+    }
+    Discard, _ => {
+        { verdict: Verdict.Gave_up, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+    }
+    return(verdict) => { verdict: verdict, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+}
+
+fn run_from(source: Source, body: fn() -> () requires { Draw, Assert }) -> Run {
+    {
+        body() given judging()
+    } given drawing(source)
+}
+
+fn front(items: List<Int>, count: Int) -> List<Int> {
+    mut kept = List.filled(count, 0)
+    for i in 0..count - 1 {
+        kept[i] = items[i]
+    }
+    kept
+}
+
+// The answer below `bound` that `source` gives next. A tape that has run out gives 0,
+// and an entry outside the range the nearest answer in it.
+fn next(source: Source, bound: Int) -> { value: Int, rest: Source, fits: Bool } {
+    match source {
+        Tape(recorded, at) => match List.get(recorded, at) {
+            None => { value: 0, rest: source, fits: false }
+            Some(entry) => {
+                let value = clamp(entry, 0, bound - 1)
+                { value: value, rest: Source.Tape(recorded, at + 1), fits: value == entry }
+            }
+        }
+        Random(state) => {
+            // One draw in four from a long range stays near its simple end, where
+            // equal, adjacent and zero values are.
+            let coin = step(state)
+            let limit = bound > 16 && coin % 4 == 0 ? 8 ?? bound
+            mut current = step(coin)
+            mut value = current - 1
+            mut range = modulus() - 1
+            // More digits until the remainder below is close enough to even.
+            while range < limit * 1024 {
+                current = step(current)
+                value = value * (modulus() - 1) + current - 1
+                range = range * (modulus() - 1)
+            }
+            { value: value % limit, rest: Source.Random(current), fits: true }
+        }
+    }
+}
+
+// A Lehmer generator: states run through 1 up to `modulus() - 1` before one repeats.
+fn step(state: Int) -> Int {
+    state * 48271 % modulus()
+}
+
+fn modulus() -> Int {
+    2147483647
+}
+
+// Any integer as a state.
+fn seeded(seed: Int) -> Source {
+    Source.Random(mod_floor(seed, modulus() - 1) + 1)
+}
+
+// --- shrinking -------------------------------------------------------------------
+
+// The simplest failing run so far, how many times it was replaced and how many more
+// runs shrinking may spend.
+type Shrink = { best: Run, shrinks: Int, runs_left: Int }
+
+// Edits the tape of the failing `run` until no edit below gives a simpler failure.
+// Each accepted tape is smaller than the last, so this ends. Any failure counts, so
+// the message may change on the way.
+fn shrink(run: Run, body: fn() -> () requires { Draw, Assert }) -> Shrink {
+    mut s = { best: run, shrinks: 0, runs_left: 2000 }
+    mut before = -1
+    while s.shrinks > before && s.runs_left > 0 {
+        before = s.shrinks
+        s = cut(s, body)
+        s = lower(s, body)
+        s = lower_pairs(s, body)
+    }
+    s
+}
+
+// Runs `tape`, and keeps the run if it fails and is simpler than the best so far.
+fn attempt(s: Shrink, tape: List<Int>, body: fn() -> () requires { Draw, Assert }) -> Shrink {
+    s.runs_left == 0 || simpler(tape, s.best.tape) == false ? s ?? {
+        let run = run_from(Source.Tape(tape, 0), body)
+        let broke = match run.verdict {
+            Broke(_) => true
+            _ => false
+        }
+        // The tape of the run can differ from `tape`: it holds what the body took.
+        broke && simpler(run.tape, s.best.tape) ? {
+            { best: run, shrinks: s.shrinks + 1, runs_left: s.runs_left - 1 }
+        } ?? {
+            { best: s.best, shrinks: s.shrinks, runs_left: s.runs_left - 1 }
+        }
+    }
+}
+
+// Whether `a` is the smaller tape: shorter, or as long and lower where they first differ.
+fn simpler(a: List<Int>, b: List<Int>) -> Bool {
+    let n = List.length(a)
+    n != List.length(b) ? n < List.length(b) ?? {
+        for i in 0..n - 1 {
+            a[i] != b[i] ? {
+                return a[i] < b[i]
+            }
+        }
+        false
+    }
+}
+
+// Takes pieces out, long ones first and from the end.
+fn cut(start: Shrink, body: fn() -> () requires { Draw, Assert }) -> Shrink {
+    mut s = start
+    for size in [8, 4, 2, 1] {
+        mut at = List.length(s.best.tape) - size
+        while at >= 0 {
+            let next = attempt(s, without(s.best.tape, at, size), body)
+            at = next.shrinks > s.shrinks ? min(at, List.length(next.best.tape) - size) ?? at - 1
+            s = next
+        }
+    }
+    s
+}
+
+fn without(tape: List<Int>, at: Int, size: Int) -> List<Int> {
+    mut kept = front(tape, List.length(tape) - size)
+    for i in at..List.length(kept) - 1 {
+        kept[i] = tape[i + size]
+    }
+    kept
+}
+
+// Lowers each entry on its own.
+fn lower(start: Shrink, body: fn() -> () requires { Draw, Assert }) -> Shrink {
+    mut s = start
+    mut i = 0
+    while i < List.length(s.best.tape) {
+        s = descend(s, i, i, 0, body)
+        i += 1
+    }
+    s
+}
+
+// Lowers two entries by the same amount, for failures that need them equal or a fixed
+// distance apart, and moves an amount from one to a later one, for a fixed sum.
+fn lower_pairs(start: Shrink, body: fn() -> () requires { Draw, Assert }) -> Shrink {
+    mut s = start
+    mut i = 0
+    while i < List.length(s.best.tape) {
+        mut j = i + 1
+        while j < List.length(s.best.tape) {
+            s = descend(s, i, j, -1, body)
+            i < List.length(s.best.tape) && j < List.length(s.best.tape) ? {
+                s = descend(s, i, j, 1, body)
+            }
+            j += 1
+        }
+        i += 1
+    }
+    s
+}
+
+// Lowers entry `i` by as much as still fails, found by halving, and changes entry `j`
+// by `way` times as much.
+fn descend(start: Shrink, i: Int, j: Int, way: Int, body: fn() -> () requires { Draw, Assert }) -> Shrink {
+    let tape = start.best.tape
+    let most = way < 0 ? min(tape[i], tape[j]) ?? tape[i]
+    let moved = fn(amount: Int) {
+        mut edited = tape
+        edited[j] = tape[j] + way * amount
+        edited[i] = tape[i] - amount
+        edited
+    }
+    most == 0 ? {
+        return start
+    }
+    mut s = attempt(start, moved(most), body)
+    mut low = 0
+    mut high = s.shrinks > start.shrinks ? 0 ?? most
+    // Lowering by `low` fails still and lowering by `high` does not.
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        let next = attempt(s, moved(middle), body)
+        next.shrinks > s.shrinks ? {
+            low = middle
+        } ?? {
+            high = middle
+        }
+        s = next
+    }
+    s
 }
 "#
 

@@ -4,9 +4,9 @@ Blood 0.0.19 on Linux x86-64, clang-20. Commands run in `blood/`.
 
 ## Results
 
-    blood test check                                         # 23 tests
+    blood test check                                         # unit tests
     blood build telos.check.main -o out/check
-    python3 tools/parity_check.py                            # the 340 conformance and example files
+    python3 tools/parity_check.py                            # the conformance and example files
     python3 tools/extract_programs.py /tmp/extracted         # 1,594 programs from Rust tests and Markdown
     python3 tools/parity_check.py /tmp/extracted/*.telos
     python3 tools/parity_check.py check/corners/*.telos      # programs for messages and branches nothing else reaches
@@ -15,14 +15,11 @@ Blood 0.0.19 on Linux x86-64, clang-20. Commands run in `blood/`.
 Parity means byte-identical standard output (diagnostics with positions and text, every
 declaration's type, the status) and the same exit status.
 
-## What is unported
+## What the parity numbers cover
 
-`check.gate` finds these before checking and prints `unported: <construct>` (exit 3); the few that
-need more are found while checking and discard the report. Imports, module-qualified names and the
-visibility rules belong to telos-modules. Signatures and host interfaces are not produced. No output
-of `telos check` shows the completions, the routed evidence, the row functions, their evidence and
-their tails: `tools/parity_elaboration.py`, `tools/parity_elab.py` and `tools/parity_lift.py`
-compare those with Rust separately.
+Nothing is unported. No output of `telos check` shows the completions, the routed evidence, the row functions,
+their evidence and their tails: `tools/parity_compile.py` compares them through the artifact's bytes, and
+`tools/parity_elaboration.py`, `tools/parity_elab.py` and `tools/parity_lift.py` separately.
 
 ## Exponential summaries, in Rust too
 
@@ -34,13 +31,6 @@ tuple of two recursive calls doubles the summary each time (this program is ill-
 
 `telos check` runs out of memory at 2 GB on this. The port follows the same algorithm: it answers
 this one in 5 s, and also runs out of memory on a larger program of this shape.
-need a type are found while checking and discard the report: generic effects, canonical
-implementations, the traversal prelude (`Iterate`, `Reverse`, `reversed`), `for` over a source
-whose type is open or is no list, range or view, request descriptions and patterns (`Effect<..>`),
-`Effect.perform`, `Task`, `actor`, `Wait`, `File.open`, provision lists, implementation
-expressions, `Impl<..>`, type-qualified members and constructors through an alias, record label
-parameters, member rows, full rows (`-> B ..R`, `*`), named requirements. Imports, module-qualified
-names and the visibility rules belong to telos-modules.
 
 ## Stack overflow, in Rust too
 
@@ -61,10 +51,7 @@ An arm that equates a rigid parameter with itself makes type relation loop; both
     python3 tools/fuzz_complete.py --count 1500      # programs generated for completions (§8.3.2)
     python3 -I tools/conformance.py --source --bin out/telos-run                     # runs, from source
 
-The interfaces of the prelude (`Iterate`, `Reverse`, `Wait`, `Reversed`), which Rust lists for every
-program, are left out of `--interfaces` for a file only while the port does not list them.
-A `for` whose source never returns (`for x in [return 1]`) keeps its `Iterate` requests in Rust's
-tree; the port checks it and refuses to compile it. `tools/bench_check.py` times both checkers.
+`tools/bench_check.py` times both checkers.
 
 ## Redesigns
 
@@ -125,8 +112,6 @@ the Blood checker decides everything itself and the programs `admit` and `prepar
 - Rust edits nodes through `&mut`. Here a pass takes a node's kind out with `std.mem.replace`, edits the payload and puts a kind back.
 - Two post-order walks exist, as in Rust, and their orders differ (`check/visit.blood`): passes number what they make in visiting order, so the
   order shows in the result.
-- The prelude is linked into every program, but `run_checker` takes it out again while generic effects are not ported, and `Checker.builtin_loop`
-  records the evidence Rust finds for a loop over a list, a range or a view.
 
 More limits, each with a repro that was run:
 

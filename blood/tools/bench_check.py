@@ -10,9 +10,8 @@ time of each run; the first tenth of the runs is dropped, and the table shows me
 microseconds over all rounds, the two sides taking turns. Both must reach the same verdict and
 artifact length. Without files: three programs of the corpus and generated ones of growing size.
 
-Read with two things in mind. Rust checks its traversal prelude (nine generic declarations) with
-every program: on a small program that is most of its time, and the port does the same work only
-once it types the prelude. And a busy machine makes every number worthless: the script says so.
+Both sides check their traversal prelude (nine generic declarations) with every program: on a small
+program that is most of the time. A busy machine makes every number worthless: the script says so.
 """
 import argparse, os, statistics, subprocess, sys
 
