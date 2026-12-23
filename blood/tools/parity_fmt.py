@@ -117,7 +117,8 @@ def damage(rng, text):
 
 def call(command, cwd, **options):
     r = subprocess.run(command, cwd=cwd, capture_output=True, timeout=600, **options)
-    return r.returncode, r.stdout, r.stderr
+    # The port's usage text lists the commands it has.
+    return r.returncode, r.stdout, r.stderr.split(b"\nusage: ")[0] if r.returncode == 64 else r.stderr
 
 
 def survey(binary, folder, names):
