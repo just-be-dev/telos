@@ -1,5 +1,6 @@
 /// `telos test [-k TEXT] [--update] [PATH...]`: find the test files below each PATH (the working directory by default) and run
-/// them (testing/). With `--update`, a file's `// expect-error` comments are rewritten to the errors it gives. Each file is loaded as `telos check FILE` loads it, so its imports are relative to its own directory.
+/// them (testing/). With `--update`, a file's `// expect-error` comments are rewritten to the errors it gives, and
+/// the snapshots it compares with are saved. Each file is loaded as `telos check FILE` loads it, so its imports are relative to its own directory.
 ///
 /// Exit status: 0 when every case passed, 1 when one failed, a test file was refused or no test was found.
 namespace telos.testing
@@ -45,11 +46,13 @@ fn test_file(f: testing.TestFile, o: Options) -> Option<Ran> needs { std.sys.Fs,
         if !f.named { return .None }
         return .Some(Ran { text: "${f.path}: no tests: a test file has `pub fn tests() -> List<Suite>` or `// expect-error` comments\n", counts: .None })
     }
-    match (try testing.run_suites(f.path, text, o.wanted)) {
+    let snapshots = testing.Snapshots.of(f.path, o.update)
+    match (try testing.run_suites(f.path, text, o.wanted, mut snapshots)) {
         .Err(e) => .Some(Ran { text: e.text.clone(), counts: .None })
         .Ok(outcomes) => {
             if outcomes.is_empty() && !o.wanted.is_empty() { return .None }
-            .Some(Ran { text: testing.report(f.path, outcomes), counts: .Some(testing.count(outcomes)) })
+            let saved: str = if snapshots.written == 0 { "" } else if snapshots.written == 1 { "  saved 1 snapshot\n" } else { "  saved ${snapshots.written} snapshots\n" }
+            .Some(Ran { text: "${testing.report(f.path, outcomes)}$saved", counts: .Some(testing.count(outcomes)) })
         }
     }
 }

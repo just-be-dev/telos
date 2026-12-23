@@ -574,7 +574,7 @@ the part that matters. See [the rejected programs of the standard library](../te
 
 | Function | Type | Notes |
 | --- | --- | --- |
-| `test(name, body)` | `fn(String, fn() -> () requires Assert) -> Test` | |
+| `test(name, body)` | `fn(String, fn() -> () requires { Assert, Snapshot }) -> Test` | a body that requires less is fine |
 | `skip(name, body)` | same | listed and counted as skipped; `body` never runs |
 | `suite(name, tests)` | `fn(String, List<Test>) -> Suite` | |
 | `run(suites)` | `fn(List<Suite>) -> Result<String, TestsFailed>` | every case once, in order |
@@ -609,6 +609,40 @@ Equality and display come from `std/equal` and `std/display`, so a scoped
 implementation changes them for one assertion (`expect_equal(a, b) given parity()`).
 A type with no implementation (functions, tuples of four or more) is rejected by
 the checker; compare a record or its fields instead.
+
+**Snapshots.** `expect_snapshot(text, name)` compares a long text with a saved file instead of an expected value in the
+code. It requires `Snapshot`, a second effect that a case may use and `telos test` answers:
+
+```telos
+import std/test.{Suite, expect_snapshot, suite, test}
+
+fn receipt(total: Int) -> String {
+    "Thank you\nTotal: {total}\n"
+}
+
+pub fn tests() -> List<Suite> {
+    [suite("receipts", [
+        test("prints the total") {
+            expect_snapshot(receipt(42), "receipt")
+        },
+    ])]
+}
+```
+
+For the test file `app/prices.telos`, the text is `app/snapshots/prices/receipt.txt`. `telos test --update` saves what is
+missing or differs, and nothing else writes there. Without it, a missing file is a failure, and a text that differs shows only the
+lines that changed, saved (`-`) and new (`+`):
+
+```text
+prices.telos: 0 passed, 1 failed, 0 skipped, 1 total
+  FAIL receipts > prints the total
+    check 1: the snapshot `receipt` differs from snapshots/prices/receipt.txt
+      - 2  Total: 41
+      + 2  Total: 42
+```
+
+A name is a plain file name, used once in a test file. `run` has no files: under it a snapshot is a failed check that says so,
+and suites without snapshots need nothing new.
 
 **Effects.** Code under test keeps its requirements, and the case discharges them
 with ordinary handlers: install a fake (`reorder(items, 10) given shelf(3)`) or an

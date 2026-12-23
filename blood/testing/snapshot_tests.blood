@@ -1,0 +1,108 @@
+/// Snapshots, and the lines a failure shows.
+namespace testing
+
+struct Dice { state: u64 }
+
+fn Dice.roll(mut d: Dice, n: u64) -> u64 {
+    d.state = std.hash.mix64(d.state.wrapping_add(0x9e3779b97f4a7c15))
+    d.state % n
+}
+
+/// The length of the longest common subsequence, by the table.
+fn common(a: Vec<str>, b: Vec<str>) -> u64 {
+    let best: Vec<u64> = [0 for _ in 0..(a.len() + 1) * (b.len() + 1)]
+    let w = b.len() + 1
+    for i in 0..a.len() {
+        for j in 0..b.len() {
+            let up = best[i * w + j + 1]
+            let left = best[(i + 1) * w + j]
+            best[(i + 1) * w + j + 1] = if a[i] == b[j] { best[i * w + j] + 1 } else if up > left { up } else { left }
+        }
+    }
+    best[best.len() - 1]
+}
+
+test "the lines kept are equal, in order and as many as can be" (seed: u64) {
+    let d = Dice { state: seed }
+    for _ in 0..300 {
+        let old = std.text.join(["${d.roll(4)}" for _ in 0..d.roll(12)], "\n")
+        let new = std.text.join(["${d.roll(4)}" for _ in 0..d.roll(12)], "\n")
+        let a = lines_of(old)
+        let b = lines_of(new)
+        let kept = matches(std.text.split_views(old, "\n"), std.text.split_views(new, "\n"))
+        assert kept.len() == common(a, b)
+        for i in 0..kept.len() {
+            assert a[kept[i].0] == b[kept[i].1]
+            if i > 0 { assert kept[i - 1].0 < kept[i].0 && kept[i - 1].1 < kept[i].1 }
+        }
+    }
+}
+
+test "only the changed lines are shown" {
+    assert changes("a\nb\n", "a\nb\n") == ""
+    assert changes("a\nb\nc\nd\n", "a\nB\nc\nd\ne\n") == "- 2  b\n+ 2  B\n+ 5  e"
+    assert changes("", "x") == "- 1  \n+ 1  x"
+    assert changes("a\n", "a") == "only the line break at the end is gone"
+    assert changes("a", "a\n") == "only a line break at the end is new"
+    let old = std.text.join(["old $i" for i in 0..3000], "\n")
+    let new = std.text.join(["new $i" for i in 0..3000], "\n")
+    let shown = changes("same\n$old\nlast", "same\n$new\nlast")
+    assert shown.starts_with("-    2  old 0\n-    3  old 1\n") && shown.ends_with("\nand 5960 more changed lines")
+}
+
+const PAGE: str = """
+import std/test.{Suite, expect, expect_snapshot, suite, test}
+
+pub fn tests() -> List<Suite> {
+    [suite("page", [
+        test("is saved") {
+            expect_snapshot("one\\ntwo\\n", "a page")
+            expect(true, "goes on")
+        },
+        test("bad names") {
+            expect_snapshot("", "A page")
+            expect_snapshot("", "../a page")
+        },
+    ])]
+}
+"""
+
+fn page(update: bool) -> (str, u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { NotRun } {
+    let snapshots = Snapshots.of("app/a.telos", update)
+    let text = report("app/a.telos", run_suites("app/a.telos", PAGE, "is saved", mut snapshots)?)
+    (text, snapshots.written)
+}
+
+const SAVED: str = "app/snapshots/a/a page.txt"
+
+test "a snapshot is written only on request, and a failure shows the changed lines" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test } {
+        let first = page(false)?
+        assert first.0.ends_with("    check 1: no saved snapshot `a page`: `telos test --update` writes $SAVED\n") && first.1 == 0
+        assert (try std.sys.Fs.stat(SAVED)).is_err()
+
+        let saved = page(true)?
+        assert saved.0 == "app/a.telos: 1 passed, 0 failed, 0 skipped, 1 total\n" && saved.1 == 1
+        assert std.sys.Fs.read_text(SAVED)? == "one\ntwo\n"
+        assert page(false)?.0 == saved.0
+        // Nothing to write the second time.
+        assert page(true)?.1 == 0
+
+        std.sys.Fs.write(SAVED, std.bytes.of_str("one\n2\n"))?
+        assert page(false)?.0.ends_with("    check 1: the snapshot `a page` differs from $SAVED\n      - 2  2\n      + 2  two\n")
+        assert std.sys.Fs.read_text(SAVED)? == "one\n2\n"
+        std.sys.Fs.write(SAVED, [0xFF])?
+        assert page(false)?.0.contains("$SAVED: stream did not contain valid UTF-8")
+        assert page(true)?.1 == 1
+    }
+}
+
+test "a name is a file name of its own" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test } {
+        let text = report("app/a.telos", run_suites("app/a.telos", PAGE, "", mut Snapshots.of("app/a.telos", true))?)
+        assert text.contains("check 1: the snapshot `A page` is compared twice in this file")
+        assert text.contains("check 2: the snapshot name `../a page` is not a file name")
+    }
+    for name in ["", ".x", "a/b", "a\\b", " a", "a\n", "é"] { assert !is_plain(name) }
+    for name in ["a", "first page", "v1.2_b-c"] { assert is_plain(name) }
+}
