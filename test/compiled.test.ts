@@ -1,0 +1,220 @@
+// Programs compiled to JavaScript through "telos-js/compiled": what `telos compile --js` writes
+// behind the same `Program`, next to the same source on the Wasm module.
+// That compiled programs do what the runtime does is blood/tools/check_js.py's to check.
+
+import { assert, describe, it } from "@effect/vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import { afterAll } from "vitest";
+import { compiled } from "telos-js/compiled";
+import {
+  RecordValue,
+  TelosWasm,
+  TelosWasmError,
+  Tuple,
+  UNIT,
+  Variant,
+  formatValue,
+  some,
+  type Program,
+  type TracedSpan,
+} from "telos-js/wasm";
+import * as Telos from "telos-js/wasm/effect";
+import { readWasm } from "telos-js/wasm/node";
+
+const SOURCE = `
+error Closed(shop: String)
+
+type Door = Open | Ajar(Int)
+
+effect Prices =
+    | Of(item: String) -> Result<Int, Closed>
+
+effect Store =
+    | Read(key: String) -> Int
+    | Log(text: String) -> Unit
+
+impl Cached for Prices {
+    Of(item) => {
+        let price = Store.Read(item)
+        price < 0 ? { Closed(item) } ?? { price }
+    }
+}
+
+fn main() -> Result<Int, Closed> requires Store {
+    ({
+        let tea = Prices.Of("tea")!
+        let milk = Prices.Of("milk")!
+        Ok(tea + milk)
+    }) given Cached
+}
+
+fn both() -> Int requires Store {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Store.Read("a") })
+        let b = Task.Fork(fn { Store.Read("b") })
+        a.Join * 10 + b.Join
+    })!
+}
+
+machine Lamp {
+    effect = Press -> Int
+    state = Int
+    initial 0
+    n, Press => (n + 1, n)
+}
+
+fn lamps() {
+    let shared = actor(Lamp, fn { Lamp.Press })
+    let own = { Lamp.Press } given Lamp
+    (shared, own)
+}
+
+fn held() requires Store {
+    bracket(fn { 1 }, fn(_) { Store.Log("released") }, fn(n) { Store.Read("held") + n })
+}
+
+fn shapes(n: Int, x: Float, door: Door, at: { x: Int, y: Int }, name: String?) {
+    (n * 2, x, door, { ..at, x: at.y }, [name], 1..n)
+}
+
+fn half(n: Int) -> Int {
+    10 / n
+}
+
+fn spin() {
+    while true {
+    }
+}
+`;
+
+const TELOS = fileURLToPath(new URL("../blood/out/telos", import.meta.url));
+const folder = mkdtempSync(join(tmpdir(), "telos-compiled-"));
+afterAll(() => rmSync(folder, { recursive: true }));
+
+const compile = async (name: string, ...flags: Array<string>): Promise<Program> => {
+  const source = join(folder, "app.telos");
+  const out = join(folder, name);
+  writeFileSync(source, SOURCE);
+  execFileSync(TELOS, ["compile", "--js", ...flags, "--out", out, source]);
+  return compiled(await import(pathToFileURL(out).href));
+};
+const program = await compile("app.mjs");
+const reference = (await TelosWasm.instantiate(readWasm(process.env["TELOS_WASM"]))).load(SOURCE);
+
+/** What `f` gives, or how it fails, of the compiled program; it has to be what the module says. */
+const same = (f: (p: Program) => unknown): unknown => {
+  const attempt = (p: Program) => {
+    try {
+      return f(p);
+    } catch (error) {
+      if (!(error instanceof TelosWasmError)) throw error;
+      return { kind: error.kind, code: error.code, reason: error.reason, loc: error.loc };
+    }
+  };
+  const got = attempt(program);
+  assert.deepStrictEqual(got, attempt(reference));
+  return got;
+};
+
+const reads = (milk: bigint, logged: Array<unknown> = []) => ({
+  Store: {
+    Read: async (key: unknown) => (key === "tea" || key === "a" ? 3n : milk),
+    Log: (text: unknown) => {
+      logged.push(text);
+      return UNIT;
+    },
+  },
+});
+
+describe("a compiled program", () => {
+  it("describes itself as the module does", () => {
+    same((p) => [p.effects, p.functions, p.signature("main"), p.signature("shapes")]);
+    assert.throws(() => program.contract(), /contract/);
+  });
+
+  it("takes and gives the host's values", () => {
+    const door = new Variant("Door", "Ajar", [2n]);
+    const at = new RecordValue({ x: 1n, y: 2n });
+    const v = same((p) => p.call("shapes", 2n ** 60n, 1.5, door, at, some("a")));
+    assert.instanceOf(v, Tuple);
+    const text = `(${2n ** 61n}, 1.5, Ajar(2), { x: 2, y: 2 }, [Some("a")], 1..${2n ** 60n})`;
+    assert.strictEqual(formatValue(v), text);
+    same((p) => p.call("shapes", 1n, 2n, door, at, some("a")));
+    same((p) => p.call("shapes", 1n));
+    same((p) => p.call("missing"));
+    same((p) => p.call("main"));
+  });
+
+  it("says where a defect is", () => {
+    const failed = same((p) => p.call("half", 0n));
+    assert.deepInclude(failed, { kind: "runtime", code: "division-by-zero" });
+    assert.nestedProperty(failed, "loc.line");
+  });
+
+  it("asks the host, one task beside the other", async () => {
+    for (const p of [program, reference]) {
+      assert.strictEqual(formatValue(await p.run("main", [], reads(2n))), "Ok(5)");
+      assert.strictEqual(formatValue(await p.run("main", [], reads(-1n))), 'Err(Closed("milk"))');
+      assert.strictEqual(await p.run("both", [], reads(4n)), 34n);
+    }
+  });
+
+  it("tells a tracer the same", async () => {
+    const told = async (p: Program) => {
+      const lines: Array<unknown> = [];
+      p.traceWith({
+        values: true,
+        start: (span: TracedSpan, parent: number | undefined) => {
+          lines.push([span, parent]);
+          return span.id;
+        },
+        end: (id, end) => lines.push([id, end]),
+      });
+      await p.run("main", [], reads(-1n));
+      await p.run("both", [], reads(4n));
+      await p.run("lamps", [], {});
+      p.traceWith(undefined);
+      return lines;
+    };
+    const lines = await told(program);
+    assert.isAbove(lines.length, 10);
+    assert.deepStrictEqual(lines, await told(reference));
+  });
+
+  it("runs as an Effect, and releases when that is interrupted", async () => {
+    const logged: Array<unknown> = [];
+    const store = {
+      Log: (text: unknown) => Effect.sync(() => logged.push(text)).pipe(Effect.as(UNIT)),
+    };
+    const { answer, exit } = await Effect.runPromise(
+      Effect.gen(function* () {
+        const handlers = { Store: { ...store, Read: () => Effect.succeed(2n) } };
+        const answer = yield* Telos.run(program, "main", [], handlers);
+        const waiting = { Store: { ...store, Read: () => Effect.never } };
+        const fiber = yield* Effect.forkChild(Telos.run(program, "held", [], waiting));
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(fiber);
+        return { answer, exit: yield* Fiber.await(fiber) };
+      }),
+    );
+    assert.strictEqual(formatValue(answer), "Ok(4)");
+    assert.isTrue(Exit.isFailure(exit));
+    assert.deepStrictEqual(logged, ["released"]);
+  });
+
+  it("pauses when its steps are used up, if it counts them", async () => {
+    const metered = await compile("metered.mjs", "--metered");
+    const run = metered.open("spin", []);
+    assert.deepStrictEqual(run.step(1000), { status: "paused" });
+    assert.deepStrictEqual(run.step(1000n), { status: "paused" });
+    run.dispose();
+    assert.throws(() => program.open("spin", []).step(1000), /--metered/);
+  });
+});

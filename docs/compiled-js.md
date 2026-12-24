@@ -49,6 +49,28 @@ against the types in the program, as in the runtime.
 A defect or a broken contract throws a `TelosFailure`, with a `kind`, a `code` and in `failure` the diagnostics. If it was
 compiled from source they name the file, the line and the column.
 
+## With `telos-js`
+
+`telos-js/compiled` wraps the module in the same `Program` that `load` gives, so a host doesn't have to know which it has.
+It loads no WebAssembly.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as module from "./app.js";
+import { compiled } from "telos-js/compiled";
+import * as Telos from "telos-js/wasm/effect";
+
+const program = compiled(module);
+await program.run("main", [], { Ask: { Name: () => "Ada", Age: () => 36n } });
+
+// Or with the Effect API.
+Telos.run(program, "main", [], {
+  Ask: { Name: () => Effect.succeed("Ada"), Age: () => Effect.succeed(36n) },
+});
+```
+
+`start`, `open` and [tracing](tracing.md) work too. `contract()` is refused, because that needs the checker.
+
 ## Step budgets
 
 A compiled program runs until it's done or waits for the host. To run it a few steps at a time, compile it with
@@ -115,3 +137,5 @@ event with the recording: answers, requests, messages and places. Then it does t
 types at its limits, for every construct on values of every type, right or wrong, and for 400 made-up programs that grow
 lists other parts of the program hold too. A host can pass a value of the wrong type, and a compiled program has to refuse
 it where the runtime does.
+
+`test/compiled.test.ts` runs the same program both ways through `telos-js`, with promises, Effect and a tracer.

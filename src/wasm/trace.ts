@@ -9,7 +9,7 @@
 //   });
 
 import type { Value } from "../values.ts";
-import { decodeValue, type JsonValue } from "./runtime.ts";
+import type { Decode, JsonValue } from "./runtime.ts";
 
 /** The run of an entry: the root of its trace. */
 export interface TracedRun {
@@ -110,8 +110,11 @@ export class RunTrace {
   /** Started and not ended, by id: the run first, then in order of their start. */
   readonly #open = new Map<number, unknown>();
 
-  constructor(tracer: Tracer, entry: string) {
+  readonly #decode: Decode;
+
+  constructor(tracer: Tracer, entry: string, decode: Decode) {
     this.#tracer = tracer;
+    this.#decode = decode;
     this.#start({ kind: "run", id: 0, name: entry, task: "0" }, undefined);
   }
 
@@ -123,12 +126,15 @@ export class RunTrace {
     for (const e of events ?? []) {
       if ("start" in e) {
         // An actor may still work on a call whose caller was cancelled: that goes under the run.
-        this.#start(spanOf(e), this.#open.get(this.#open.has(e.parent) ? e.parent : 0));
+        this.#start(
+          spanOf(this.#decode, e),
+          this.#open.get(this.#open.has(e.parent) ? e.parent : 0),
+        );
       } else {
         this.#end(e.end, {
           outcome: e.outcome,
           ...(e.error === undefined ? {} : { error: e.error }),
-          ...(e.value === undefined ? {} : { value: decodeValue(e.value) }),
+          ...(e.value === undefined ? {} : { value: this.#decode(e.value) }),
         });
       }
     }
@@ -157,7 +163,7 @@ export class RunTrace {
   }
 }
 
-function spanOf(e: Extract<JsonTraceEvent, { start: number }>): TracedSpan {
+function spanOf(decode: Decode, e: Extract<JsonTraceEvent, { start: number }>): TracedSpan {
   const { start: id, task } = e;
   if (e.effect === undefined || e.op === undefined) {
     const name = e.actor === undefined ? `task ${task}` : `actor ${e.actor}`;
@@ -171,6 +177,6 @@ function spanOf(e: Extract<JsonTraceEvent, { start: number }>): TracedSpan {
     effect: e.effect,
     op: e.op,
     by: e.by ?? "host",
-    ...(e.args === undefined ? {} : { args: Object.freeze(e.args.map(decodeValue)) }),
+    ...(e.args === undefined ? {} : { args: Object.freeze(e.args.map((v) => decode(v))) }),
   };
 }
