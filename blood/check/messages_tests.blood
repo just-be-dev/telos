@@ -66,6 +66,25 @@ test "a closure and an implementation without a name have their own words" {
     assert with_effects("effect Show<T> = | show(x: T) -> String\nimpl Show<Int> requires {} { show(x) => {\n    Log.Write(\"a\")\n    \"a\"\n} }\n").contains("This implementation of Show needs Log,")
 }
 
+test "an implementation without a name says all that it needs" {
+    let greet = with_effects("effect Greet = | Hi -> String\nimpl Greet { Hi => {\n    Log.Write(\"a\")\n    \"a\"\n} }\n")
+    assert greet == """
+t:5:5: error[requirements]: This implementation of Greet needs Log, which its signature doesn't list
+    5:5  Log.Write("a")  asks for it
+    help: write `requires { Log }`, or handle Log inside it
+
+"""
+    // It can need its own effect for another type.
+    assert with_effects("effect Show<T> = | Show(x: T) -> String\nimpl<T> Show<List<T>> { Show(xs) => {\n    let _ = Show<T>.Show(xs[0])\n    \"\"\n} }\n") == """
+t:5:13: error[requirements]: This implementation of Show needs Show<T>, which its signature doesn't list
+    5:13  Show<T>.Show(xs[0])  asks for it
+    help: write `requires { Show<T> }`, or handle Show inside it
+
+"""
+    // One with a name is installed where its needs show, so it infers them.
+    assert with_effects("effect Greet = | Hi -> String\nimpl Loud for Greet { Hi => {\n    Log.Write(\"a\")\n    \"a\"\n} }\n") == ""
+}
+
 test "a clause is given only when it can be written" {
     let out = explained("effect Build<M> = | Add(m: Option<M>) -> ()\nfn f() requires {} { Build.Add(None) }\n")
     assert out.contains("help: list Build in the signature with the type it is used at, or handle it inside f")

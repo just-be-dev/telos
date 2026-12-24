@@ -17,10 +17,12 @@ fn op_names(sig: EffectSig) -> Vec<str> { [o.name.clone() for o in sig.ops] }
 
 // --- requires clauses -------------------------------------------------------------
 
-/// A written `requires` clause and the declaration it bounds.
+/// A `requires` clause and the declaration it bounds. One that isn't written has an empty span where it can be, or at 0.
 struct Clause {
     owner: core.Span
     reqs: ast.Requires
+    /// The effect of an implementation, as its header has it.
+    answers: str = ""
 }
 
 /// `q` with `more` after the effects it lists.
@@ -45,11 +47,6 @@ struct Exceeded {
     missing: Vec<str>
     /// Whether that is all, so that the clause can be pasted.
     complete: bool = true
-}
-
-fn asks_for(written: Vec<str>, effect: str) -> bool {
-    for w in written { if w == effect || w.starts_with("$effect<") { return true } }
-    false
 }
 
 /// How `v`'s effect is written in a clause: a generic effect with the arguments it is asked with. Empty when they
@@ -103,7 +100,8 @@ pub fn as_rust(d: core.Diagnostic) -> core.Diagnostic {
         // The name of an implementation without one has the offset of its `impl` keyword.
         let start = (out.span ?? core.Span.empty(0)).start
         let owner = if who == "This closure" { "closure" } else if who.starts_with(UNNAMED) { "impl impl ${who[UNNAMED.len()..who.len()]}#$start" } else { who }
-        out.message = "$owner requires ${said[at + 7..said.len()]} outside its declared requirements"
+        let effect = said[at + 7..said.len()]
+        out.message = "$owner requires ${effect[0..effect.find("<") ?? effect.len()]} outside its declared requirements"
     }
     out
 }
@@ -156,14 +154,20 @@ fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
         }
         for k in c.clauses { if k.owner == declared && a.help.is_empty() {
             d.message = "$who needs ${v.effect}$UNLISTED"
-            // An implementation that requires its own effect of the type it was asked for would not end.
-            if who.starts_with(UNNAMED) && asks_for(all.missing, who[UNNAMED.len()..who.len()]) { continue }
+            if who.starts_with(UNNAMED) {
+                // One that requires its own effect of the type it was asked for would not end.
+                if all.missing.contains(k.answers) || !all.complete && who.ends_with(" ${v.effect}") { continue }
+                // Its own effect for another type.
+                for m in all.missing { if m.starts_with("${v.effect}<") && who.ends_with(" ${v.effect}") { d.message = "$who needs $m$UNLISTED" } }
+            }
             if !all.complete {
                 a.help.push(core.Help { message: "list ${v.effect} in the signature with the type it is used at, or handle it inside ${if who == owner { owner } else { "it" }}" })
                 continue
             }
             let clause = write_requires(k.reqs, all.missing)
-            a.help.push(core.Help { message: "write `$clause`, or handle ${v.effect} inside ${if who == owner { owner } else { "it" }}", edit: .Some(core.Edit { span: k.reqs.span, text: clause }) })
+            let at = k.reqs.span
+            let edit: Option<core.Edit> = if at.start < at.end { .Some(core.Edit { span: at, text: clause.clone() }) } else if at.end > 0 { .Some(core.Edit { span: at, text: " $clause" }) } else { .None }
+            a.help.push(core.Help { message: "write `$clause`, or handle ${v.effect} inside ${if who == owner { owner } else { "it" }}", edit })
         } }
     }
     // A copy of a body for one member of a type: the clause is the template's.

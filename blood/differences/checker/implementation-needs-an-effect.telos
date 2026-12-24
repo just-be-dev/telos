@@ -1,0 +1,40 @@
+effect Log = Say(text: String) -> ()
+effect Read<T> = Get -> T
+effect Greet = Hi -> String
+effect Show<T> = Show(a: T) -> String
+
+impl Quiet for Log {
+    Say(_) => ()
+}
+impl Zero for Read<Int> {
+    Get => 0
+}
+
+fn logs() {
+    Log.Say("x")
+}
+
+// The header has to say what the implementation needs.
+impl Greet {
+    Hi => {
+        Log.Say("x")
+        "hi"
+    }
+}
+impl Show<Int> {
+    Show(a) => {
+        logs()
+        "{a}"
+    }
+}
+impl<T> Show<List<T>> requires { Log } {
+    Show(_) => {
+        Log.Say("list")
+        let n: Int = Read.Get
+        "{n}"
+    }
+}
+
+fn main() {
+    (Greet.Hi, Show.Show(1)) given Quiet
+}

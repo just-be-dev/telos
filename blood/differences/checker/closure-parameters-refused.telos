@@ -1,0 +1,24 @@
+fn twice<T>(value: T, f: fn(T) -> T) -> T {
+    f(f(value))
+}
+fn first<T>(f: fn(T) -> String, value: T) -> String {
+    f(value)
+}
+
+// A list doesn't display, whichever side says that it is one.
+fn known_before() {
+    twice([1], fn(s) { "{s}" })
+}
+fn known_after() {
+    first(fn(s) { "{s}" }, [1])
+}
+
+// Nothing says what `s` is.
+fn unknown() {
+    fn(s) { "{s}" }
+}
+
+// The result isn't the parameter's type.
+fn another_result() {
+    twice("ha", fn(s) { 1 })
+}

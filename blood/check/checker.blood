@@ -197,6 +197,12 @@ struct NamedRow {
     row: u64
 }
 
+/// An interpolated value.
+struct Shown {
+    ty: Ty
+    at: core.Span
+}
+
 /// A decision taken while a type variable was undetermined, re-examined when its
 /// declaration group is generalized.
 struct Deferred {
@@ -266,6 +272,8 @@ struct Checker {
     boundaries: Vec<Boundary> = []
     deferred_compare: Vec<DeferredCompare> = []
     deferred_generic: Vec<Deferred> = []
+    /// Interpolated values whose type wasn't known where they are.
+    deferred_shown: Vec<Shown> = []
     deferred_receivers: Vec<Deferred> = []
     setup_fails: Map<str, u64>
     deferred_rows: Vec<DeferredRow> = []
@@ -291,6 +299,8 @@ struct Checker {
     loops: Vec<LoopCtx> = []
     context: Option<Ty> = .None
     lambda_hint: Option<Ty> = .None
+    /// The instance of a generic effect that the call around the next closure answers inside it, as `actor` does.
+    lambda_served: Option<Inst> = .None
     /// The `Task.scope` callbacks around the expression being checked, innermost last: the
     /// error rows of the children forked into each (§9.1).
     task_scopes: Vec<Vec<u64>> = []

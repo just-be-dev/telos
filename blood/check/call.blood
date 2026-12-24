@@ -95,7 +95,10 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             continue
         }
         let want: Option<Ty> = .None
-        if expected is .Some(ps) { want = .Some(ps[i].clone()) }
+        if expected is .Some(ps) {
+            want = .Some(ps[i].clone())
+            if is_lambda(x) && !any_label(ps) { c.share_types(args, given, ps) }
+        }
         c.context = want.clone()
         if captures_error {
             given.push(.Some(ArgTy { ty: c.expr_in(x, true), at: x.anchor() }))
@@ -284,6 +287,17 @@ fn Checker.forwarded_row(c: Checker, f: Ty, i: u64) -> Option<u64> {
     c.store.req_rows(ret.view(), mut result)
     for r in result { if c.store.reqs.reaches(q, r) { return .None } }
     .Some(q)
+}
+
+/// Decide the parameters' types by the arguments before a closure, which then knows those that it shares with them:
+/// `twice(1.5, fn(x) { x + x })`. Only for plain values, and not for a result, which may fail in fewer ways than its
+/// parameter says. Whatever doesn't fit is left to the call's own check.
+fn Checker.share_types(mut c: Checker, args: Vec<ast.Arg>, given: Vec<Option<ArgTy>>, params: Vec<Ty>) {
+    for i in 0..given.len() {
+        let .Some(g) = given[i] else { continue }
+        if is_literal_arg(args[i]) || c.never(g.ty) || !c.store.owned_data(g.ty) || is_result(c.store.prune(g.ty)) { continue }
+        let _ = c.try_unify_all([params[i].clone()], [g.ty.clone()])
+    }
 }
 
 /// The callee with its label parameter fixed by a closed record argument.

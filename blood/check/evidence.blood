@@ -48,6 +48,8 @@ struct SiteEnv {
     entry: Option<core.Span> = .None
     /// The closure whose body this is.
     closure: Option<u64> = .None
+    /// The instance of a generic effect that the call around the closure answers inside it, as `actor` does.
+    served: Option<Inst> = .None
 }
 
 /// The generic requirements a function value carries to its calls.
@@ -595,6 +597,13 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
             return
         }
     }
+    // The instance that the call around this closure answers inside it: arguments inference left open take it.
+    if env.served is .Some(s) { if s.name == effect && s.args.len() == args.len() && c.unify_args(first_of(s.args, k), keys) {
+        let _ = c.improve(effect, args, s.args, "The actor around it", span)
+        let slot = c.residual_slot(env, effect, args, span)
+        c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
+        return
+    } }
     // 3. A declared incoming requirement, by key (§5.6.6).
     let declared = c.declared_key(env, effect, args, k)
     // A flexible key takes the one declared key it can be.
@@ -699,9 +708,6 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
         c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
     } else if env.kind == BodyKind.Installer && generic {
         c.unroutable("This implementation requests $shown from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
-        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
-    } else if env.kind == BodyKind.Canonical && generic && !env.written {
-        c.unroutable("This canonical implementation requests $shown without declaring it as a prerequisite (spec §5.6.2)", span, mut plan)
         leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
     } else { c.dynamic(env, effect, args, start, .Incoming(0), mut plan, mut leftover) }
 }

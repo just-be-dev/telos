@@ -40,6 +40,52 @@ check: rejected
   snapshot: fn() -> Int
 signatures 3ca1eea753c4
 format same
+=== blood/differences/checker/closure-parameters-refused.telos
+parse 23ee61dc7cc2 cfaf92f6767b
+check: rejected
+:10:16: error[type-mismatch]: Argument 2 of twice: expected List<Int>, found String (expected fn(List<Int>) -> List<Int>, found fn(List<Int>) -> String)
+:10:26: error[type-mismatch]: Cannot interpolate List<Int>; only integers, Float, String and Bool display
+:13:21: error[type-mismatch]: Cannot interpolate List<Int>; only integers, Float, String and Bool display
+:18:15: incomplete[unchecked]: This interpolated value has a generic type; that it displays is not checked
+:23:17: error[type-mismatch]: Argument 2 of twice: expected String, found Int (expected fn(String) -> String, found fn(String) -> Int)
+  another_result: fn() -> String
+  first: fn(fn('a) -> String, 'a) -> String
+  known_after: fn() -> String
+  known_before: fn() -> List<Int>
+  twice: fn('a, fn('a) -> 'a) -> 'a
+  unknown: fn() -> fn('a) -> String
+signatures a8503efceade
+format same
+=== blood/differences/checker/closure-parameters.telos
+parse 925c75d996a3 37503b29e4ab
+check: verified
+  by_a_later_argument: fn() -> String
+  by_a_later_use: fn() -> String
+  chain: fn('a, fn('a) -> 'b, fn('b) -> 'c) -> 'c
+  field: fn({ name: String, value: Int }) -> { name: String, value: Int }
+  first: fn(fn('a) -> String, 'a) -> String
+  from_a_closure: fn() -> String
+  main: fn() -> (String, Int, { name: String, value: Int }, String, String, String)
+  number: fn() -> Int
+  text: fn() -> String
+  twice: fn('a, fn('a) -> 'a) -> 'a
+signatures d4e5b3eab8ce
+format same
+artifact v5 4376 f86bebb34796
+contract 8999fbc0415a
+bindings 6b8cdb9b289b 6276d25f6b39 9415429b0a3d
+> {"call":"by_a_later_argument","args":[]}
+< {"string":"4"} \"4\"
+> {"call":"by_a_later_use","args":[]}
+< {"string":"5"} \"5\"
+> {"call":"from_a_closure","args":[]}
+< {"string":"2 and 3"} \"2 and 3\"
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"hahahaha"},{"int":"81"},{"opaque":"{ name: \"a\", value: 3 }"},{"string":"2 and 3"},{"string":"4"},{"string":"5"}]} (\"hahahaha\", 81, { name: \"a\", value: 3 }, \"2 and 3\", \"4\", \"5\")
+> {"call":"number","args":[]}
+< {"int":"81"} 81
+> {"call":"text","args":[]}
+< {"string":"hahahaha"} \"hahahaha\"
 === blood/differences/checker/continuation-copied.telos
 parse 48588308c4d6 464ef88ca857
 check: rejected
@@ -91,6 +137,33 @@ check: rejected
   stored: fn() -> ()
 signatures 52a607c5aa7c
 format same
+=== blood/differences/checker/generic-actor-refused.telos
+parse bae91e770278 3de808931afe
+check: rejected
+:11:10: error[canonical]: The callback of this actor requests another instance of Pile than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
+  PileOf: PileOf(List<'a>) for Pile
+  another_pile: fn('a) -> Int
+signatures 4c1c48e194e3
+format same
+=== blood/differences/checker/generic-actor.telos
+parse 118c6ea7c098 00d44ab15e5a
+check: verified
+  PileOf: PileOf(List<'a>) for Pile
+  Quiet: Quiet for Log
+  another_effect: fn('a) -> Int
+  counts: fn('a) -> Int
+  from_a_nearer_one: fn('a) -> Int
+  in_a_task: fn('a) -> Result<Int, Never>
+  main: fn() -> (Int, Int, Int, Result<Int, Never>, Int, Int)
+  only_counts: fn('a) -> Int
+  says_the_type: fn('a) -> Int
+signatures 7c9af9194069
+format same
+artifact v5 5259 0443eb92f40f
+contract 13897dd04c49
+bindings 035f0c84990e c68a01e59acc 755d8658bfb7
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"2"},{"int":"2"},{"int":"2"},{"ok":{"int":"2"}},{"int":"1"},{"int":"5"}]} (2, 2, 2, Ok(2), 1, 5)
 === blood/differences/checker/generic-effect-in-a-callback.telos
 parse 187ee77750da 48391c2d22f4
 check: rejected
@@ -124,6 +197,90 @@ bindings 3449afda35cc a828167b5acd 34a3b1ffe6dc
 < {"tuple":["unit","unit"]} ((), ())
 > {"call":"swapped","args":[],"grant":["Store"]}
 < {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== blood/differences/checker/implementation-assigns-outside.telos
+parse 45a0f8c96243 2b90fefce845
+check: rejected
+:6:30: error[handler]: impl Mail captures the mutable binding sent; an implementation expression may capture only immutable bindings in this implementation
+  impl Mail#143: impl Mail#143(Int) for Mail
+  main: fn() -> Int
+signatures 7dc194db3ad1
+format same
+=== blood/differences/checker/implementation-has-what-it-needs.telos
+parse 8b8438b51bd2 04672bf5d515
+check: verified
+  Mild: Mild for Log
+  impl Greet#241: impl Greet#241 for Greet
+  impl Log#104: impl Log#104 for Log
+  impl Show#308: impl Show#308 for Show
+  impl Show#397: impl Show#397 for Show
+  impl Show#561: impl Show#561 for Show
+  main: fn() -> (String, String, String)
+signatures a430a089fdc8
+format same
+artifact v5 4181 669c9e6fdcd2
+contract d987c00247ae
+bindings d9739a9f6d16 73f9429d0947 15f1756eff2f
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"hi"},{"string":"1 2"},{"string":"yes"}]} (\"hi\", \"1 2\", \"yes\")
+=== blood/differences/checker/implementation-needs-an-effect.telos
+parse 084d90efa7a9 ceb6d71a5944
+check: rejected
+:18:1: error[requirements]: impl impl Greet#300 requires Log outside its declared requirements
+:24:1: error[requirements]: impl impl Show#367 requires Log outside its declared requirements
+:30:1: error[requirements]: impl impl Show#438 requires Read outside its declared requirements
+  Quiet: Quiet for Log
+  Zero: Zero for Read
+  impl Greet#300: impl Greet#300 for Greet
+  impl Show#367: impl Show#367 for Show
+  impl Show#438: impl Show#438 for Show
+  logs: fn() -> ()
+  main: fn() -> (String, String)
+signatures 8bd2a682f63d
+format same
+=== blood/differences/checker/implementation-uses-an-installation.telos
+parse 5823bc8e2442 19d027282082
+check: verified
+  Fixed: Fixed(Int) for Counter
+  Tick: Tick for Counter
+  asks_it: fn() -> Int
+  by_another_name: fn() -> Int
+  impl Counter#748: impl Counter#748 for Counter
+  impl Other#349: impl Other#349(Counter) for Other
+  impl Other#450: impl Other#450(Counter) for Other
+  impl Other#581: impl Other#581(Counter) for Other
+  impl Other#700: impl Other#700(Counter) for Other
+  impl Other#844: impl Other#844(Counter) for Other
+  impl Other#884: impl Other#884(Counter) for Other
+  installs_a_machine: fn() -> Int
+  installs_an_expression: fn() -> Int
+  installs_it: fn() -> Int
+  main: fn() -> (Int, Int, Int, Int, Int)
+  use: fn() -> Int
+signatures 2c20e84a942f
+format same
+artifact v5 5200 35c9f0cb75d8
+contract c03154c20782
+bindings 52c70ca2b5ae 5b5def47fab9 1444ede1db17
+> {"call":"asks_it","args":[]}
+< {"int":"3"} 3
+> {"call":"by_another_name","args":[]}
+< {"int":"4"} 4
+> {"call":"installs_a_machine","args":[]}
+< {"int":"1"} 1
+> {"call":"installs_an_expression","args":[]}
+< {"int":"9"} 9
+> {"call":"installs_it","args":[]}
+< {"int":"3"} 3
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"3"},{"int":"3"},{"int":"1"},{"int":"9"},{"int":"4"}]} (3, 3, 1, 9, 4)
+> {"call":"use","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"use","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/index-equal-to-itself.telos

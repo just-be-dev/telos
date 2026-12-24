@@ -1,0 +1,8 @@
+effect Mail = Send(to: String) -> Unit
+
+// The one mistake is the capture of `sent`.
+fn main() {
+    mut sent = 0
+    { Mail.Send("a") } given impl Mail { Send(_) => { sent = sent + 1 } }
+    sent
+}

@@ -1,0 +1,38 @@
+effect Counter = Next -> Int
+effect Other = Ask -> Int
+
+impl Fixed(n: Int) for Counter {
+    Next => n
+}
+machine Tick for Counter {
+    state = Int
+    initial 0
+    n, Next => (n + 1, n)
+}
+
+fn use() -> Int requires Counter {
+    Counter.Next
+}
+
+// The implementation of `Other` takes `c` from around it.
+fn asks_it() -> Int {
+    { Other.Ask given impl Other { Ask => c.Next } } given Fixed(3) as c
+}
+fn installs_it() -> Int {
+    { Other.Ask given impl Other { Ask => { use() given c } } } given Fixed(3) as c
+}
+fn installs_a_machine() -> Int {
+    { Other.Ask + Other.Ask given impl Other { Ask => { use() given c } } } given Tick as c
+}
+fn installs_an_expression() -> Int {
+    { Other.Ask given impl Other { Ask => { use() given c } } } given impl Counter { Next => 9 } as c
+}
+fn by_another_name() -> Int {
+    {
+        { Other.Ask given impl Other { Ask => { { Other.Ask given impl Other { Ask => { use() given d } } } given c as d } } }
+    } given Fixed(4) as c
+}
+
+fn main() {
+    (asks_it(), installs_it(), installs_a_machine(), installs_an_expression(), by_another_name())
+}

@@ -229,6 +229,38 @@ field borrows a resource").
 - Blood: resolves those requests where the call is, like those of any closure that is called. A request in an actor's callback for another instance
   than the actor's is refused, and so is one in `bracket` that a nearer installation hides, since the evidence can't be routed there yet.
 
+### What an implementation without a name needs
+
+`implementation-needs-an-effect`, `implementation-has-what-it-needs`. Spec §5.6.2 ("The header declares what the implementation needs").
+
+- Rust: says nothing when `impl Greet { ... }` performs `Log` and its header doesn't list it. The program that uses `Greet` doesn't show that it
+  needs `Log`, and stops when nobody answers. Only a missing generic effect is an error.
+- Blood: refuses the implementation at the request, and says which clause to write. An implementation with a name still infers its needs, since the
+  `given` that installs it shows them.
+
+### Requests that don't say which actor
+
+`generic-actor`, `generic-actor-refused`. Spec §5.6.1 (arguments that inference leaves open), §9.4.2.
+
+- Rust: verifies `actor(PileOf([x]), fn { Pile.Count })` in a function with a type parameter, and the run stops because nobody answers `Count`.
+- Blood: the request goes to the actor when its type can be the actor's, as it does under a `given`.
+
+### Closures after the values they are for
+
+`closure-parameters`, `closure-parameters-refused`. The spec has no rule on the order of inference.
+
+- Rust: checks `twice("ha", fn(s) { "{s}{s}" })` with nothing known of `s`, and reports `incomplete` since it can't tell that `s` displays.
+- Blood: plain values before a closure decide the types that they share with it. When a type is known only later, the interpolation is
+  looked at again at the end of the group.
+
+### Implementation expressions and what is around them
+
+`implementation-uses-an-installation`, `implementation-assigns-outside`. Spec §6.1.5 (implementation expressions), §12.17 ("Capture lexical inputs").
+
+- Rust: can't use a `c` from around the implementation in its clauses. `c.Next` is an error and `work() given c` is `incomplete`. When a clause assigns a `mut` from
+  around it, a second error says that the implementation is `()`.
+- Blood: `c` keeps its effect inside the clauses, unless the effect has type parameters. The `mut` gives one error.
+
 ## Declarations
 
 ### A type with the name of an effect or an error

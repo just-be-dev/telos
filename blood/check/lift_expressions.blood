@@ -8,6 +8,8 @@ namespace check
 struct LocalName {
     name: str
     mutable: bool
+    /// The effect of a live reference, where the program says it by name.
+    live: Option<str> = .None
 }
 
 struct Lifter {
@@ -21,6 +23,8 @@ struct Lifter {
     mentions: Vec<Set<str>>
     lifted: Vec<ast.ImplDecl>
     errors: Vec<LiftError>
+    /// The effect of each implementation and machine, and each effect under its own name. Generic ones aren't here.
+    effects: Map<str, str>
 }
 
 /// `Iterate.<op>(args)` at the `for` keyword.
@@ -42,10 +46,26 @@ fn traversal_requests(keyword: core.Span) -> ast.Traversal {
     }
 }
 
+/// What `Lifter.effects` holds.
+fn plain_effects(decls: Vec<ast.Decl>) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for d in decls { if d is .Effect(e) { if e.type_params.is_empty() { out.insert(e.name.name.clone(), e.name.name.clone()) } } }
+    for d in decls {
+        let found: Option<(str, str)> = match d {
+            .Impl(i) => .Some((i.name.name.clone(), i.effect.name.clone()))
+            .Machine(m) => .Some((m.name.name.clone(), m.effect.name.clone()))
+            _ => .None
+        }
+        if found is .Some(f) { if out.lookup(f.1) == Option.Some(f.1.clone()) { out.insert(f.0, f.1) } }
+    }
+    out
+}
+
 fn lift_expressions(mut out: Lifted) {
     let decls = std.mem.replace(mut out.program.decls, [])
+    let effects = plain_effects(decls)
     for decl in move decls {
-        let w = Lifter { type_params: [], scope: [], outside: [], mentions: [], lifted: [], errors: [] }
+        let w = Lifter { type_params: [], scope: [], outside: [], mentions: [], lifted: [], errors: [], effects: effects.clone() }
         let next: ast.Decl = match move decl {
             .Fn(moved) => {
                 let d = move moved
@@ -94,7 +114,38 @@ fn Lifter.mention(mut w: Lifter, name: str) {
     if n > 0 { let _ = w.mentions[n - 1].insert(name.clone()) }
 }
 
-fn Lifter.params(mut w: Lifter, params: Vec<ast.Param>) { for p in params { w.bind(p.name.name, false) } }
+fn Lifter.params(mut w: Lifter, params: Vec<ast.Param>) {
+    for p in params {
+        let live: Option<str> = .None
+        if p.ty is .Some(t) { if t.kind is .Name { name, args } { if args.is_empty() { live = w.interface(name.name) } } }
+        w.scope.push(LocalName { name: p.name.name.clone(), mutable: false, live })
+    }
+}
+
+/// `name` when it is an effect without parameters.
+fn Lifter.interface(w: Lifter, name: str) -> Option<str> { if w.effects.lookup(name) == Option.Some(name.clone()) { .Some(name.clone()) } else { .None } }
+
+/// The effect that `given e as c` gives `c`, when `e` names what it installs.
+fn Lifter.installs(w: Lifter, e: ast.Expr) -> Option<str> {
+    match e.kind {
+        .Impl(d) => w.interface(d.view().effect.name)
+        .Call { callee, .. } => if callee.view().kind is .Var(n) { if w.local(n).is_some() { .None } else { w.effects.lookup(n) } } else { .None }
+        .Var(n) => if w.local(n) is .Some(v) { v.live.clone() } else { w.effects.lookup(n) }
+        _ => .None
+    }
+}
+
+/// The innermost binding of `name` here.
+fn Lifter.local(w: Lifter, name: str) -> Option<LocalName> {
+    for names in [w.scope.clone(), w.outside.clone()] {
+        let i = names.len()
+        while i > 0 {
+            i -= 1
+            if names[i].name == name { return .Some(names[i].clone()) }
+        }
+    }
+    .None
+}
 
 fn Lifter.pattern(mut w: Lifter, p: ast.Pattern) {
     match p.kind {
@@ -316,9 +367,10 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
         .With(boxed) => {
             let held = move boxed
             let x = held.take()
+            let live: Option<str> = if x.alias.is_some() { w.installs(x.implementation) } else { .None }
             w.expr(mut x.implementation)
             let mark = w.scope.len()
-            if x.alias is .Some(a) { w.bind(a.name, false) }
+            if x.alias is .Some(a) { w.scope.push(LocalName { name: a.name.clone(), mutable: false, live }) }
             w.expr(mut x.body)
             w.scope.truncate(mark)
             held.set(move x)
@@ -422,7 +474,11 @@ fn Lifter.lift_impl(mut w: Lifter, move written: ast.ImplDecl, at: core.Span) ->
     for v in captures {
         if v.mutable {
             w.errors.push(LiftError { code: HANDLER, message: "$shown captures the mutable binding ${v.name}; an implementation expression may capture only immutable bindings in this implementation", at })
-            return .Unit
+            // The rest is checked as if it had a copy, so that this is the only error.
+            let copy: ast.StmtKind = .Let { name: syntax.ident(v.name, at), mutable: true, ty: .None, init: syntax.var(v.name, at) }
+            let init: Vec<ast.Stmt> = [ast.Stmt { kind: move copy, span: at }]
+            init.append_move(std.mem.replace(mut decl.init, []))
+            decl.init = move init
         }
     }
     let callee: ast.ExprKind = .Var(decl.name.name.clone())
@@ -439,7 +495,9 @@ fn Lifter.lift_impl(mut w: Lifter, move written: ast.ImplDecl, at: core.Span) ->
     // `impl E { ... }`: a configuration, made with the captured bindings.
     let args: Vec<ast.Arg> = []
     for v in captures {
-        decl.params.push(ast.Param { name: syntax.ident(v.name, at), ty: .None, span: at })
+        // The clauses are checked before the code around them, so a reference has to say its effect.
+        let ty: Option<ast.Type> = if v.live is .Some(e) { .Some(named_type(syntax.ident(e, at), [])) } else { .None }
+        decl.params.push(ast.Param { name: syntax.ident(v.name, at), ty, span: at })
         args.push(.Expr(syntax.var(v.name, at)))
     }
     decl.type_params = w.type_params.clone()
