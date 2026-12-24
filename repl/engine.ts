@@ -542,7 +542,11 @@ export class ReplEngine {
       };
     let value: Value;
     try {
-      const definitions = this.#defs.map((d) => d.source).join("\n");
+      // `outline` reads one source, so an import in it is an error.
+      const definitions = this.#defs
+        .filter((d) => !isImport(d))
+        .map((d) => d.source)
+        .join("\n");
       const asked = pending.execution.outstanding().find((o) => o.token === pending.token);
       const expected =
         asked && pending.expectations.get(`${asked.request.effect}.${asked.request.op}`);
