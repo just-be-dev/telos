@@ -1,0 +1,14 @@
+Found as: blood failure: assert failed in telos:rt.no shortcut takes a word
+diff --git a/blood/runtime/fast.blood b/blood/runtime/fast.blood
+index ecb344e..e3887c1 100644
+--- a/blood/runtime/fast.blood
++++ b/blood/runtime/fast.blood
+@@ -52,7 +52,7 @@ pub struct Pace {
+ 
+ @inline(always) @overflow(wrap) fn small_add(x: u64, y: u64) -> (u64, bool) {
+     let z = x + y
+-    (z, ((x | y) & 7) | (((x ^ z) & (y ^ z)) >> 63) == 0)
++    (z, (x & 7) | (((x ^ z) & (y ^ z)) >> 63) == 0)
+ }
+ 
+ @inline(always) @overflow(wrap) fn small_sub(x: u64, y: u64) -> (u64, bool) {

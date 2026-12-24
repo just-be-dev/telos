@@ -427,6 +427,223 @@ bindings 7a2fac38612d d5205e6db5cc 35a7f7ab8287
 < {"int":"1"} 1
 > {"call":"sum_to","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"13"} 13
+=== blood/engines/instructions.telos
+parse 30a38c64b388 41ba088c9894
+check: verified
+  absent: fn(Int?) -> Int?
+  add: fn(Int, Int) -> Int
+  asks: fn() -> Int
+  boxes: fn(Int) -> (List<Int>, List<Int>)
+  calls: fn(fn(Int, Int) -> Int, Int) -> Int
+  captured: fn(fn(Int) -> Result<Int, Bad | Worse>, Int) -> (Result<Int, Bad | Worse>, Result<Int, Bad | Worse>)
+  compared: fn(Int, Int) -> (Bool, Bool, Bool, Bool, Bool, Bool)
+  count: fn(Int, Int) -> Int
+  counting: counting(Int) for Count
+  fixed: fn(UInt8, UInt8, Int64, Int64, Int32, UInt64, Int) -> (UInt8, Int64, Int32, UInt64, UInt8, UInt8, Int64, Int64, UInt64, Int32, Int64, UInt8, Int8, UInt64, Int64, UInt8, Int32, UInt64, Int64, UInt8?, Int, Int64)
+  given_body: fn(List<Int>) -> (Int, List<Int>, List<Int>)
+  grid_given: fn(List<Int>) -> List<Int>
+  impl Ask#5583: impl Ask#5583() for Ask
+  jumps: fn(Int, Int) -> Int
+  last: fn(fn(Int, Int) -> Int, Int) -> Int
+  less: fn(Int, Bool) -> Bool
+  lists: fn(List<Int>, Int) -> (Int, Int, Int?, List<Int>, List<Int>, List<List<Int>>)
+  logic: fn(Bool, Bool) -> Int
+  made: fn(Int, Int) -> (Shape, Shape, Int?, List<Int>, fn(Int) -> Shape, Shape?)
+  main: fn() -> ((Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Range), Int, Int, (List<Int>, List<Int>), (Int, Int, Int?, List<Int>, List<Int>, List<List<Int>>), Int, ({ x: Int,... 307 characters 61b9eac76894
+  may: fn(Int) -> Result<Int, Bad | Worse>
+  numbers: fn(Int, Int) -> (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Range)
+  or_else: fn(Int?) -> Int
+  passes: fn(Int) -> Result<Int, Bad | Worse>
+  records: fn({ x: Int, y: String }, { x: Int, y: String }?) -> ({ x: Int, y: String }, String, { y: String }, Int?, String)
+  renamed: fn(Int) -> Result<Int, Bad | Worse>
+  rows: fn(Int) -> Result<Int, Bad | Worse>
+  second: fn() -> (Result<Int, Bad | Worse>, Result<Int, Bad | Worse>, Result<Int, Bad | Worse>, Int, Int, Int?, Int, Int, Int, Int, (Int, List<Int>, List<Int>), Result<Int?, Bad>, (Result<Int, Bad | Worse>, Result<Int, Bad | Worse>), Int)
+  shapes: fn(Shape) -> Int
+  sums: fn(List<Int>, String) -> Int
+  takes: fn(Int) -> Int
+  texts: fn(String, Int?) -> Int
+  third: fn() -> (Int, Int, Result<Int, Bad | Worse>, Result<Int, Bad | Worse>, Result<Int, Bad | Worse>, List<Int>, (Bool, Bool, Bool, Bool, Bool, Bool), Bool, (UInt8, Int64, Int32, UInt... 323 characters fe185547b714
+  through: fn(fn() -> 'a ..'b) -> 'a ..'b
+  total: fn('a) -> Int
+  unchanged: fn(fn() -> 'a ..'b) -> 'a ..'b
+  whiles: fn(Int) -> Int
+  wide: fn(Int) -> List<Int>
+  wrapped: fn(Int) -> Result<Int?, Bad>
+signatures 5eab7e300e34
+format a0747bee2cab
+artifact v4 14614 c0893c61b087
+contract b69055c34797
+bindings refused a51d1eeda3d8 refused
+> {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}} Some(4)
+> {"call":"absent","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}} Some(2)
+> {"call":"add","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"add","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"add","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+> {"call":"asks","args":[],"grant":["Ask"]}
+< {"suspended":{"args":[],"effect":"Ask","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"int":"1"} 1
+> {"call":"asks","args":[],"grant":["Ask"]}
+< {"suspended":{"args":[],"effect":"Ask","op":"Ask"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"boxes","args":[{"int":"3"}]}
+< {"tuple":[{"list":[{"int":"4"}]},{"list":[{"int":"3"},{"int":"4"}]}]} ([4], [3, 4])
+> {"call":"boxes","args":[{"int":"0"}]}
+< {"tuple":[{"list":[{"int":"1"}]},{"list":[{"int":"3"},{"int":"4"}]}]} ([1], [3, 4])
+> {"call":"boxes","args":[{"int":"1"}]}
+< {"tuple":[{"list":[{"int":"2"}]},{"list":[{"int":"3"},{"int":"4"}]}]} ([2], [3, 4])
+> {"call":"compared","args":[{"int":"3"},{"int":"0"}]}
+< {"tuple":[{"bool":false},{"bool":false},{"bool":true},{"bool":true},{"bool":false},{"bool":true}]} (false, false, true, true, false, true)
+> {"call":"compared","args":[{"int":"0"},{"int":"1"}]}
+< {"tuple":[{"bool":true},{"bool":true},{"bool":false},{"bool":false},{"bool":false},{"bool":true}]} (true, true, false, false, false, true)
+> {"call":"compared","args":[{"int":"1"},{"int":"12"}]}
+< {"tuple":[{"bool":true},{"bool":true},{"bool":false},{"bool":false},{"bool":false},{"bool":true}]} (true, true, false, false, false, true)
+> {"call":"count","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"count","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"count","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+> {"call":"fixed","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"},{"int":"1"}]}
+< {"tuple":[{"int":"3"},{"int":"12"},{"int":"0"},{"int":"0"},{"int":"3"},{"int":"0"},{"int":"12"},{"int":"13"},{"int":"0"},{"int":"0"},{"int":"13"},{"int":"252"},{"int":"1"},{"int":"1"},{... 422 characters 3b85963543eb
+> {"call":"fixed","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"failed":{"code":"invalid-shift","kind":"runtime","message":"UInt8.shift_left by 12: a count is 0 to 7","span":[1368,1369]}}
+> {"call":"fixed","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"tuple":[{"int":"13"},{"int":"0"},{"int":"0"},{"int":"24"},{"int":"13"},{"int":"12"},{"int":"0"},{"int":"3"},{"int":"0"},{"int":"0"},{"int":"3"},{"int":"254"},{"int":"3"},{"int":"3"},{... 428 characters 179029e6dde5
+> {"call":"given_body","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"tuple":[{"int":"5"},{"list":[{"int":"5"},{"int":"5"}]},{"list":[{"int":"5"},{"int":"5"}]}]} (5, [5, 5], [5, 5])
+> {"call":"given_body","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"tuple":[{"int":"5"},{"list":[{"int":"5"},{"int":"5"}]},{"list":[{"int":"5"},{"int":"5"}]}]} (5, [5, 5], [5, 5])
+> {"call":"given_body","args":[{"list":[]}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[3889,3890]}}
+> {"call":"grid_given","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"list":[{"int":"3"},{"int":"1"}]} [3, 1]
+> {"call":"grid_given","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"list":[{"int":"0"},{"int":"1"}]} [0, 1]
+> {"call":"grid_given","args":[{"list":[]}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 1 is out of range for a list of length 0","span":[4955,4956]}}
+> {"call":"jumps","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"4"} 4
+> {"call":"jumps","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"7"} 7
+> {"call":"jumps","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"5"} 5
+> {"call":"less","args":[{"int":"3"},{"bool":false}]}
+< {"bool":false} false
+> {"call":"less","args":[{"int":"0"},{"bool":true}]}
+< {"bool":true} true
+> {"call":"less","args":[{"int":"1"},{"bool":false}]}
+< {"bool":true} true
+> {"call":"lists","args":[{"list":[{"int":"3"},{"int":"0"}]},{"int":"0"}]}
+< {"tuple":[{"int":"3"},{"int":"2"},{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}},{"list":[{"int":"3"},{"int":"0"}]},{"list":[{"int":"1"},{"int":"0"}]},{"list":[{"li... 291 characters 196dd8e057b0
+> {"call":"lists","args":[{"list":[{"int":"0"},{"int":"1"}]},{"int":"1"}]}
+< {"tuple":[{"int":"1"},{"int":"2"},{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"list":[{"int":"0"},{"int":"3"}]},{"list":[{"int":"0"},{"int":"1"}]},{"list":[{"li... 291 characters b3f1699d81ba
+> {"call":"lists","args":[{"list":[]},{"int":"12"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 12 is out of range for a list of length 0","span":[1814,1815]}}
+> {"call":"logic","args":[{"bool":true},{"bool":false}]}
+< {"int":"2"} 2
+> {"call":"logic","args":[{"bool":false},{"bool":true}]}
+< {"int":"1"} 1
+> {"call":"logic","args":[{"bool":true},{"bool":false}]}
+< {"int":"2"} 2
+> {"call":"made","args":[{"int":"3"},{"int":"0"}]}
+< {"tuple":[{"variant":{"family":"Shape","fields":[{"int":"3"},{"int":"0"}],"tag":"Box"}},{"variant":{"family":"Shape","fields":[],"tag":"Dot"}},{"variant":{"family":"Option","fields":[{"... 439 characters e751b3b215e9
+> {"call":"made","args":[{"int":"0"},{"int":"1"}]}
+< {"tuple":[{"variant":{"family":"Shape","fields":[{"int":"0"},{"int":"1"}],"tag":"Box"}},{"variant":{"family":"Shape","fields":[],"tag":"Dot"}},{"variant":{"family":"Option","fields":[{"... 439 characters f0ee82ddb8a1
+> {"call":"made","args":[{"int":"1"},{"int":"12"}]}
+< {"tuple":[{"variant":{"family":"Shape","fields":[{"int":"1"},{"int":"12"}],"tag":"Box"}},{"variant":{"family":"Shape","fields":[],"tag":"Dot"}},{"variant":{"family":"Option","fields":[{... 443 characters d12ade702a25
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"int":"22"},{"int":"12"},{"int":"85"},{"int":"3"},{"int":"2"},{"int":"18"},{"int":"-999983"},{"int":"51"},{"int":"2"},{"int":"1"},{"int":"-17"},{"range":{"first":"1... 1424 characters b767e1b77d39
+> {"call":"may","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"Bad"}}} Err(Bad)
+> {"call":"may","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"may","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"Worse"}}} Err(Worse(1))
+> {"call":"numbers","args":[{"int":"3"},{"int":"0"}]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[437,438]}}
+> {"call":"numbers","args":[{"int":"0"},{"int":"1"}]}
+< {"tuple":[{"int":"1"},{"int":"-1"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"1"},{"int":"-1000000"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"range":{"first":"0","last":"1"}}]} (1, -1, 0, 0, 0, 1, -1000000, 0, 0, 0, 0, 0..1)
+> {"call":"numbers","args":[{"int":"1"},{"int":"12"}]}
+< {"tuple":[{"int":"13"},{"int":"-11"},{"int":"12"},{"int":"0"},{"int":"1"},{"int":"2"},{"int":"-999999"},{"int":"3"},{"int":"0"},{"int":"1"},{"int":"-1"},{"range":{"first":"1","last":"12"}}]} (13, -11, 12, 0, 1, 2, -999999, 3, 0, 1, -1, 1..12)
+> {"call":"or_else","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
+< {"int":"3"} 3
+> {"call":"or_else","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"int":"4"} 4
+> {"call":"or_else","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"int":"1"} 1
+> {"call":"passes","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"Bad"}}} Err(Bad)
+> {"call":"passes","args":[{"int":"0"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"passes","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"Worse"}}} Err(Worse(1))
+> {"call":"renamed","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"Bad"}}} Err(Bad)
+> {"call":"renamed","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"renamed","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"Worse"}}} Err(Worse(1))
+> {"call":"rows","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"Bad"}}} Err(Bad)
+> {"call":"rows","args":[{"int":"0"}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"rows","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"1"}],"name":"Worse"}}} Err(Worse(1))
+> {"call":"second","args":[]}
+< {"tuple":[{"ok":{"int":"1"}},{"ok":{"int":"0"}},{"err":{"error":{"fields":[{"int":"1"}],"name":"Worse"}}},{"int":"1"},{"int":"1"},{"variant":{"family":"Option","fields":[{"int":"2"}],"t... 716 characters ef9fa12d3a47
+> {"call":"shapes","args":[{"variant":{"family":"Shape","tag":"Dot","fields":[]}}]}
+< {"int":"0"} 0
+> {"call":"shapes","args":[{"variant":{"family":"Shape","tag":"Box","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"int":"0"} 0
+> {"call":"shapes","args":[{"variant":{"family":"Shape","tag":"Dot","fields":[]}}]}
+< {"int":"0"} 0
+> {"call":"sums","args":[{"list":[{"int":"3"},{"int":"0"}]},{"string":""}]}
+< {"int":"9"} 9
+> {"call":"sums","args":[{"list":[{"int":"0"},{"int":"1"}]},{"string":"a é\n"}]}
+< {"int":"8"} 8
+> {"call":"sums","args":[{"list":[]},{"string":"ab"}]}
+< {"int":"7"} 7
+> {"call":"takes","args":[{"int":"3"}]}
+< {"int":"-1"} -1
+> {"call":"takes","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"takes","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"texts","args":[{"string":"ab"},{"variant":{"family":"Option","tag":"None","fields":[]}}]}
+< {"int":"3"} 3
+> {"call":"texts","args":[{"string":""},{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}]}
+< {"int":"3"} 3
+> {"call":"texts","args":[{"string":"a é\n"},{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}]}
+< {"int":"3"} 3
+> {"call":"third","args":[]}
+< {"tuple":[{"int":"3"},{"int":"6"},{"ok":{"int":"0"}},{"err":{"error":{"fields":[],"name":"Bad"}}},{"err":{"error":{"fields":[{"int":"1"}],"name":"Worse"}}},{"list":[{"int":"1"},{"int":"... 873 characters 0f35326c04c7
+> {"call":"whiles","args":[{"int":"3"}]}
+< {"int":"9"} 9
+> {"call":"whiles","args":[{"int":"0"}]}
+< {"int":"9"} 9
+> {"call":"whiles","args":[{"int":"1"}]}
+< {"int":"9"} 9
+> {"call":"wide","args":[{"int":"3"}]}
+< {"list":[{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"3"},{"int":"... 1033 characters 1d2beaff5b1c
+> {"call":"wide","args":[{"int":"0"}]}
+< {"list":[{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"... 1033 characters a73dd75ea005
+> {"call":"wide","args":[{"int":"1"}]}
+< {"list":[{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"1"},{"int":"... 1033 characters 0d7aeb822602
+> {"call":"wrapped","args":[{"int":"3"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}}} Ok(Some(3))
+> {"call":"wrapped","args":[{"int":"0"}]}
+< {"ok":{"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}}} Ok(Some(0))
+> {"call":"wrapped","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Bad"}}} Err(Bad)
 === blood/golden/pinned/v4.telos
 parse d8da39f03d02 9bfdae4004d1
 check: verified

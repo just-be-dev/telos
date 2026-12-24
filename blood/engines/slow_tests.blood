@@ -1,0 +1,63 @@
+/// Whole programs without the loop: slow.blood does the same as the others, so it is a fair judge of single instructions.
+namespace rt
+
+fn begin(mut m: Machine, entry: str) { try { start(mut m, entry)? } catch { Trap {} => {} } }
+
+/// What differs in the runs of `entry`, or "". The host answers 1 to everything.
+fn compare_runs(m: Machine, entry: str, mut done: u64, mut ran: Vec<bool>) -> str {
+    let (p, q) = (m.clone(), m.clone())
+    begin(mut p, entry)
+    begin(mut q, entry)
+    for _ in 0..40 {
+        let x = run(mut p, 20_000)
+        let y = run_slow(mut q, 20_000, mut ran)
+        if x == OUT_PAUSED || y == OUT_PAUSED { return "" }
+        let d = apart(p, x, q, y)
+        if d != "" { return "$entry: $d" }
+        if x != OUT_SUSPENDED {
+            done += 1
+            return ""
+        }
+        answer(mut p, raw(1))
+        answer(mut q, raw(1))
+    }
+    ""
+}
+
+/// Run every function without parameters of the programs in `dir` in both engines; what differs.
+fn compare_files(dir: str, mut done: u64, mut ran: Vec<bool>) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let bad: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? {
+        if !e.name.ends_with(".telos") { continue }
+        let made = Machine.new()
+        let program = telos.compile.from_front(mut made, telos.front.load("$dir/${e.name}")) catch { _ => {
+            bad.push("${e.name} is refused")
+            continue
+        } }
+        let m = Machine.new()
+        try { load(mut m, program)? } catch { core.Diagnostic { .. } => continue }
+        for d in program.program.decls {
+            let .Fn(f) = d else { continue }
+            if !f.params.is_empty() { continue }
+            let d = compare_runs(m, f.name.name, mut done, mut ran)
+            if d != "" { bad.push("${e.name} $d") }
+        }
+    }
+    bad
+}
+
+test "without the loop, programs do the same in as many steps" { provide { std.sys.Host } {
+    let done: u64 = 0
+    let ran: Vec<bool> = Vec.filled(256, false)
+    for dir in ["programs", "../examples", "engines"] {
+        assert std.text.join(compare_files(dir, mut done, mut ran)?, "\n") == ""
+    }
+    // A list too long for registers.
+    let items = std.text.join([(if i % 2 == 0 { "a" } else { "$i" }) for i in 0..300], ", ")
+    assert compare_runs(loaded("fn long(a: Int) { [$items] }\nfn main() { long(7) }\n"), "main", mut done, mut ran) == ""
+    let never: Vec<str> = []
+    for op in 0u64..256 { if !ran[op] && op_name(op) != "?" { never.push(op_name(op)) } }
+    // Of these a verified program has only the first two, and none of these programs comes to them.
+    assert std.text.join(never, " ") == "call_capture no_match no_clause no_completion unknown immutable no_row"
+    assert done >= 60
+} }

@@ -1,0 +1,14 @@
+Found as: ; state 
+diff --git a/blood/jit/facts.blood b/blood/jit/facts.blood
+index 95a634b..6290195 100644
+--- a/blood/jit/facts.blood
++++ b/blood/jit/facts.blood
+@@ -51,7 +51,7 @@ pub fn join(m: Machine, a: Fact, b: Fact) -> Fact {
+     if a.kind == K_NONE { return b }
+     if a.small() && b.small() { return fact(K_SMALL) }
+     if a.boolean() && b.boolean() { return fact(K_BOOL) }
+-    fact(if a.fine(m) && b.fine(m) { K_FINE } else { K_ANY })
++    fact(if a.fine(m) || b.fine(m) { K_FINE } else { K_ANY })
+ }
+ 
+ /// Whether the word `w` is what `f` says.

@@ -85,8 +85,8 @@ test "machine code does what the interpreter does with a continuation that isn't
     } }
 }
 
-/// Where machine code did something else than the interpreter: two `error` values compared (reading one is what fails), and a
-/// pattern with a field past the sixth.
+/// Where machine code did something else than the interpreter: two `error` values compared (reading one is what fails), a pattern
+/// with a field past the sixth, and the steps of a jump on texts.
 const APART: str = "
 error Bad
 error Worse
@@ -120,14 +120,25 @@ fn fields() -> Int {
     for i in 1..90 { n += far({ a: i, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 }) }
     n
 }
+fn texts(s: String, t: String) -> Int {
+    mut n = 0
+    mut now = t
+    while s == now {
+        n += 1
+        s == t ? { }
+        n > 90 ? { now = \"\" }
+    }
+    n
+}
+fn text() -> Int { texts(\"a\", \"a\") }
 "
 
-test "machine code does what the interpreter does with errors and wide records" (seed: u64) {
+test "machine code does what the interpreter does with errors, wide records and texts" (seed: u64) {
     let source = core.Source.new("apart", APART.clone())?
     let l = check.load(source, .RequireVerified)?
     let counts: Map<str, u64> = Map.new()
     provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
         assert std.text.join(check_program(check.compile(l.program, l.report), "", [7, 2000, seed], mut counts), "\n") == ""
     } }
-    assert (counts.lookup("done") ?? 0) >= 2
+    assert (counts.lookup("done") ?? 0) >= 3
 }

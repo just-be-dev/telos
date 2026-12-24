@@ -1,0 +1,105 @@
+/// The small-integer shortcuts against exact.blood.
+namespace rt
+
+fn word_of(n: i64) -> u64 { (n * 8).to_u64() }
+
+fn taken(r: (u64, bool)) -> Option<u64> { if r.1 { .Some(r.0) } else { .None } }
+
+/// What is wrong with the shortcuts of the operators for these two, or "". `counts`: how often each took them.
+fn judge_operators(x: i64, y: i64, mut counts: Vec<u64>) -> str {
+    let (a, b) = (word_of(x), word_of(y))
+    let sum = small_add(a, b)
+    if taken(sum) != small_word(x + y) { return "$x + $y" }
+    let less = small_sub(a, b)
+    if taken(less) != small_word(x - y) { return "$x - $y" }
+    let times = small_mul(a, b)
+    if times.1 && small_product(x, y) != .Some(times.0) { return "$x * $y" }
+    let q = small_div(a, b, false)
+    let r = small_div(a, b, true)
+    if q.1 != r.1 || (q.1 && (y == 0 || (q.0 | r.0) % 8 != 0 || !is_quotient(x, y, q.0.to_i64() / 8, r.0.to_i64() / 8))) { return "$x / $y" }
+    if lt(a, b) != (x < y) || (a == b) != (x == y) { return "$x < $y" }
+    for i in 0..4 { if [sum.1, less.1, times.1, q.1][i] { counts[i] += 1 } }
+    ""
+}
+
+test "the operators' shortcuts are exact at every edge" {
+    let counts: Vec<u64> = [0, 0, 0, 0]
+    let all = edges()
+    for x in all { for y in all { assert judge_operators(x, y, mut counts) == "" } }
+    counts.push(all.len())
+    assert counts == [340466, 340466, 81795, 85556, 586]
+}
+
+test "the operators' shortcuts are exact for random integers" (seed: u64) {
+    let d = std.tape.fresh(seed)
+    let counts: Vec<u64> = [0, 0, 0, 0]
+    for _ in 0..50000 {
+        // Of every length.
+        let x = d.draw<u64>().to_i64() >> (3 + d.pick(60)).to_i64()
+        let y = d.draw<u64>().to_i64() >> (3 + d.pick(60)).to_i64()
+        assert judge_operators(x, y, mut counts) == ""
+    }
+    for n in counts { assert n > 1000 }
+}
+
+test "no shortcut takes a word that is no small integer" {
+    let n: u64 = 0
+    for tag in 1u64..8 {
+        for x in edges() {
+            for y in [0i64, 1, -1, 5, TOP - 1, -TOP] {
+                let (a, b) = (word_of(x) | tag, word_of(y))
+                for p in [(a, b), (b, a), (a, a)] {
+                    assert !small_add(p.0, p.1).1 && !small_sub(p.0, p.1).1 && !small_mul(p.0, p.1).1 && !small_div(p.0, p.1, false).1 && !small_div(p.0, p.1, true).1
+                    for t in 0u64..8 { for f in 0u64..16 { assert small_fixed(B_FIXED | f << 6 | t << 10, p.0, p.1) == NOPE } }
+                }
+                for bits in [8u64, 16, 32, 64] { assert !small_fits(a, bits, true) && !small_fits(a, bits, false) }
+                n += 1
+            }
+        }
+    }
+    assert n == 24612
+}
+
+/// What is wrong with the shortcut of function `f` for these, or "".
+fn judge_fixed(f: ir.FixedOp, t: u64, x: i64, y: i64, mut taken: u64) -> str {
+    let bits = power(3 + t % 4)
+    let got = small_fixed(B_FIXED | f.index() << 6 | t << 10, word_of(x), word_of(y))
+    if got != NOPE { taken += 1 }
+    let fine = match exact_fixed(f, bits, t < 4, x, y) { .Word(w) => got == w, .Defect | .Big | .Optional => got == NOPE }
+    if fine { "" } else { "${f.name()} of type $t: $x, $y gives $got" }
+}
+
+/// The functions of two integers, the second of the type too, that have a shortcut.
+const TWO: [ir.FixedOp; 6] = [.WrappingAdd, .WrappingSub, .WrappingMul, .BitAnd, .BitOr, .BitXor]
+
+test "the functions of Int8 and UInt8 are exact for all their values" {
+    let taken: u64 = 0
+    for t in [0u64, 4] {
+        let from: i64 = if t == 0 { -128 } else { 0 }
+        for x in from..from + 256 {
+            for y in from..from + 256 { for f in TWO { assert judge_fixed(f, t, x, y, mut taken) == "" } }
+            for k in -3i64..70 { for f in [ir.FixedOp.ShiftLeft, .ShiftRight] { assert judge_fixed(f, t, x, k, mut taken) == "" } }
+            assert judge_fixed(.BitNot, t, x, 0, mut taken) == ""
+        }
+    }
+    assert taken == 795136
+}
+
+test "the functions of every type are exact at every edge" {
+    let taken: u64 = 0
+    let all = edges()
+    for t in 0u64..8 {
+        let own = [n for n in all if in_type(n, power(3 + t % 4), t < 4)]
+        for x in own {
+            for y in own { for f in TWO { assert judge_fixed(f, t, x, y, mut taken) == "" } }
+            for k in -3i64..70 { for f in [ir.FixedOp.ShiftLeft, .ShiftRight] { assert judge_fixed(f, t, x, k, mut taken) == "" } }
+            assert judge_fixed(.BitNot, t, x, 0, mut taken) == ""
+        }
+        // A conversion takes any integer.
+        for x in all {
+            assert small_fits(word_of(x), power(3 + t % 4), t < 4) == in_type(x, power(3 + t % 4), t < 4)
+            for f in [ir.FixedOp.From, .WrappingFrom, .CheckedFrom] { assert judge_fixed(f, t, x, 0, mut taken) == "" }
+        }
+    }
+    assert taken == 3457604
+}

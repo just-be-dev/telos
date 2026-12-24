@@ -1,0 +1,119 @@
+/// Every small program: the lists of up to three instructions out of `letters`, whose jumps go to each of them, so that there are
+/// straight lines, branches and loops. What machine code learnt from one instruction it uses in the next, which the cases of
+/// states.blood don't try.
+///
+/// A program works on registers 0 to 2, with 3 for an edit token and from 5 the state of a loop.
+namespace rt
+
+/// An instruction; `jumps`: `c` is still to be the place it jumps to.
+@derive(Copy)
+struct Letter { word: u64, node: u64, jumps: bool }
+
+fn operator_node(mut m: Machine, op: u64) -> u64 {
+    let at_ = m.code.len()
+    for k in [N_BINARY, 0, 0, op.to_u32(), 0, 0] { m.code.push(k) }
+    at_
+}
+
+fn letters(mut b: Bench) -> Vec<Letter> {
+    let out: Vec<Letter> = []
+    let node = b.ask.1
+    let add = b.words[12] >> 8
+    let consts = b.m.consts.len()
+    for w in [NONE, b.words[0], b.words[7]] { b.m.consts.push(w) }
+    for w in [
+        ins(I_INT, 0, 1, 0), ins(I_INT, 1, 0, 0), ins(I_CONST, 0, 0, consts), ins(I_CONST, 1, 0, consts + 1), ins(I_CONST, 2, 0, consts + 2)
+        ins(I_MOVE, 1, 0, 0), ins(I_MOVE_CHECKED, 0, 1, 0), ins(I_CHECK, 0, NO_CAP, 0), ins(I_NEGATE, 0, 0, 0)
+        ins(I_FIXED, 0, 0, fixed_builtin(.Some(.Int8), .WrappingMul)), ins(I_FIXED, 0, 0, fixed_builtin(.Some(.UInt64), .ShiftLeft)), ins(I_FIXED, 1, 0, fixed_builtin(.Some(.UInt8), .WrappingFrom))
+        ins(I_WRAP, 0, 1, C_SOME), ins(I_WRAP, 1, 0, C_OK), ins(I_TUPLE, 2, 0, 2), ins(I_LIST, 2, 0, 2), ins(I_GET, 0, 2, 1), ins(I_INDEX, 1, 2, 0), ins(I_LENGTH, 0, 2, 0)
+        ins(I_UNWRAP, 0, 1, 0), ins(I_ABSENT, 1, 0, 0), ins(I_FAIL, 0, 0, 0), ins(I_KEEP, 0, 3, 0), ins(I_KEEP, 1, 0, 3)
+        ins(I_IS_CTOR, 0, 0, C_SOME), ins(I_IS_CTOR, 0, 0, C_NONE), ins(I_IS_TUPLE, 2, 0, 2), ins(I_IS_INT, 0, 1, 0), ins(I_IS_CONST, 1, 0, consts + 1)
+        ins(I_CALL, 1, 0, add), ins(I_TAIL, 1, 0, add), ins(I_RETURN, 0, 0, 0), ins(I_RETURN_CHECKED, 1, 0, 0)
+    ] { out.push(Letter { word: w, node, jumps: false }) }
+    for x in [(I_ADD, OP_ADD, 1u64), (I_SUB, OP_SUB, 1), (I_MUL, OP_MUL, 1), (I_DIV, OP_DIV, 1), (I_REM, OP_REM, 1), (I_ADD_I, OP_ADD, 1), (I_SUB_I, OP_SUB, 1), (I_MUL_I, OP_MUL, 0xFF_FFFF), (I_DIV_I, OP_DIV, 2)] {
+        out.push(Letter { word: ins(x.0, 0, 0, x.2), node: operator_node(mut b.m, x.1), jumps: false })
+    }
+    for x in [(I_LT, OP_LT), (I_EQ, OP_EQ), (I_NE, OP_NOT_EQ)] { out.push(Letter { word: ins(x.0, 2, 0, 1), node: operator_node(mut b.m, x.1), jumps: false }) }
+    let fit = b.m.code.len()
+    for k in [N_FIT, 0, 0, 4, 0] { b.m.code.push(k) }
+    out.push(Letter { word: ins(I_FIT, 1, 0, 8), node: fit, jumps: false })
+    // A node says how `value` is replaced: `b` is in the binding of registers 2 and 3.
+    let place = b.m.code.len()
+    for k in [S_PLACE, 0, 0, 0, 0, 1, 1, 0, 0, 0] { b.m.code.push(k) }
+    out.push(Letter { word: ins(I_PLACE, 2, 0, 4), node: place, jumps: false })
+    for w in [ins(I_JUMP, 0, 0, 0), ins(I_IF, 2, 0, 0), ins(I_UNLESS, 0, 0, 0), ins(I_COALESCE, 0, 1, 0), ins(I_NEXT, 5, 0, 0)] { out.push(Letter { word: w, node, jumps: true }) }
+    for x in [(I_IF_LT, OP_LT, 1u64), (I_IF_EQ, OP_EQ, 1), (I_IF_GE_I, OP_GT_EQ, 0), (I_IF_NE_I, OP_NOT_EQ, 1)] { out.push(Letter { word: ins(x.0, 0, x.2, 0), node: operator_node(mut b.m, x.1), jumps: true }) }
+    out
+}
+
+/// The letters with each place that they can jump to in a program of `n`.
+fn aimed(all: Vec<Letter>, n: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in 0..all.len() { for t in 0..(if all[i].jumps { n + 1 } else { 1 }) { out.push((i, t)) } }
+    out
+}
+
+/// All programs of `n` instructions whose number is `at_` modulo `of`: which letters, and where each jumps to.
+fn programs(all: Vec<Letter>, n: u64, at_: u64, of: u64) -> Vec<Vec<(u64, u64)>> {
+    let words = aimed(all, n)
+    let total: u64 = 1
+    for _ in 0..n { total = total * words.len() }
+    let out: Vec<Vec<(u64, u64)>> = []
+    let i = at_
+    while i < total {
+        let left = i
+        let p: Vec<(u64, u64)> = []
+        for _ in 0..n {
+            p.push(words[left % words.len()])
+            left = left / words.len()
+        }
+        out.push(move p)
+        i += of
+    }
+    out
+}
+
+/// Its unit: the program, then a request to the host, and one more, since a test may skip an instruction.
+fn write_program(mut b: Bench, all: Vec<Letter>, p: Vec<(u64, u64)>, direct: bool) -> u64 {
+    let start = b.m.bc.len()
+    let u = add_unit(mut b.m, 12, if direct { 4 } else { 12 })
+    for x in p {
+        let l = all[x.0]
+        add_word(mut b.m, if l.jumps { l.word | (start + x.1) << 40 } else { l.word }, l.node)
+    }
+    end_unit(mut b, 2, 11)
+    if direct {
+        // Machine code calls it with its arguments in the processor's registers.
+        let caller = add_unit(mut b.m, 12, 12)
+        add_word(mut b.m, ins(I_CALL, 9, 0, u), b.ask.1)
+        end_unit(mut b, 1, 11)
+        return caller
+    }
+    u
+}
+
+/// What registers 0 and 1 start as.
+const STARTS: [u64; 12] = [0, 1, 3, 14, 15, 9, 22, 23, 27, 16, 34, 35]
+/// And registers 2 and 3.
+const LASTS: [(u64, u64); 4] = [(44, 0), (42, 2), (26, 1), (22, 0)]
+const STATES: u64 = 12 * 12 * 4
+
+fn stand_program(mut m: Machine, b: Bench, unit: u64, s: u64) {
+    let _ = clear(mut m, b)
+    let last = LASTS[s / 144]
+    let xs = [value(mut m, b, STARTS[s % 12]), value(mut m, b, STARTS[s / 12 % 12]), value(mut m, b, last.0), raw(STAMPS[last.1])]
+    let list = value(mut m, b, 44)
+    let loops = if s / 144 % 2 == 0 { [list, raw(1), UNIT] } else { [raw(1), raw(2), raw(1)] }
+    let f = push(mut m, F_FUN, MODE_PROPAGATE, 13)
+    m.heap[f] = raw(unit_entry(m, unit))
+    for r in 0..12 { m.heap[f + 1 + r] = if r < 4 { xs[r] } else if r > 4 && r < 8 { loops[r - 5] } else { 0 } }
+}
+
+fn show_program(all: Vec<Letter>, p: Vec<(u64, u64)>, s: u64) -> str {
+    let out = ""
+    for x in p {
+        let w = all[x.0].word
+        out.push("${op_name(ins_op(w))} a=${ins_a(w)} b=${ins_b(w)} c=${if all[x.0].jumps { x.1 } else { ins_c(w) }}; ")
+    }
+    "${out}state $s"
+}

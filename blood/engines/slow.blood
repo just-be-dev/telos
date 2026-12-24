@@ -1,0 +1,179 @@
+/// A third engine, without `fast`: `step` one instruction at a time, and here what only `fast` runs, written from the comments of
+/// runtime/bytecode.blood with the machine's own frames and allocation. It counts steps as they do.
+namespace rt
+
+/// Whether the token on `v`, a list or a record or `Some` of one, still counts.
+fn still_counts(m: Machine, v: u64) -> bool {
+    let of = if ctor_of(m, v) == C_SOME { at(m, v, 0) } else { v }
+    (is_obj(m, of, O_LIST) || is_obj(m, of, O_RECORD)) && at(m, of, 0) >> 3 > m.loans
+}
+
+fn built(mut m: Machine, kind: u64, aux: u64, lead: bool, from: u64, n: u64) -> u64 {
+    let skip: u64 = if lead { 1 } else { 0 }
+    let p = alloc(mut m, kind, n + skip, aux)
+    if lead { put(mut m, p, 0, 0) }
+    for i in 0..n { put(mut m, p, skip + i, m.heap[from + i]) }
+    p
+}
+
+/// Run the instruction where the frame on top is, if it is one that `step` lacks or has only in part, and say how many steps it
+/// counts; `.None`: it is for `step`.
+fn run_written(mut m: Machine) -> Option<u64> fails { Trap } {
+    let f = frame_base(m)
+    let pc = m.heap[f - 1] >> 3
+    let w = m.bc[pc]
+    let (a, b, c) = (f + ins_a(w), f + ins_b(w), ins_c(w))
+    let to = pc + 1
+    // The object, box or frame in register b.
+    let held = m.heap[if ins_b(w) < unit_regs(m, unit_at(m, pc)) { b } else { f }]
+    match ins_op(w) {
+        I_CONST => m.heap[a] = m.consts[c]
+        I_INT => {
+            let n = (ins_b(w) + c * 65536).to_i64()
+            m.heap[a] = ((if n >= 549755813888 { n - 1099511627776 } else { n }) * 8).to_u64()
+        }
+        I_MOVE => m.heap[a] = held
+        I_MOVE_OUT => {
+            m.heap[a] = held
+            m.heap[b + 1] = 0
+        }
+        I_MOVE_CHECKED => {
+            if is_error(m, held) { return .None }
+            m.heap[a] = held
+        }
+        I_CHECK => if is_error(m, m.heap[a]) { return .None }
+        I_BOX => m.heap[a] = alloc2(mut m, O_BOX, 0, held, 0)
+        I_UNBOX => {
+            m.heap[a] = at(m, held, 0)
+            put(mut m, held, 1, 0)
+        }
+        I_UNBOX_LENT => m.heap[a] = at(m, held, 0)
+        I_SET_BOX => {
+            put(mut m, m.heap[a], 0, held)
+            put(mut m, m.heap[a], 1, 0)
+        }
+        // A frame's registers come after its link and its `pc`.
+        I_OUTER => {
+            m.heap[a] = at(m, held, 2 + c % 65536)
+            if c >= 65536 { put(mut m, held, 3 + c % 65536, 0) }
+        }
+        I_SET_OUTER => {
+            put(mut m, held, 2 + c % 65536, m.heap[a])
+            if c >= 65536 { put(mut m, held, 3 + c % 65536, 0) }
+        }
+        I_KEEP => if still_counts(m, m.heap[a]) { match c % 4 {
+            0 => m.heap[b] = 0
+            1 => put(mut m, held, 1, 0)
+            2 => put(mut m, held, 2 + c / 4, 0)
+            _ => return .None
+        } }
+        I_JUMP => to = c
+        I_IF | I_UNLESS => {
+            let v = m.heap[a]
+            if v != TRUE && v != FALSE { return .None }
+            if (v == TRUE) == (ins_op(w) == I_IF) { to = c }
+        }
+        I_BOOL => if m.heap[a] != TRUE && m.heap[a] != FALSE { return .None }
+        I_COALESCE => {
+            if !is_option(m, held) { return .None }
+            if ctor_of(m, held) == C_SOME {
+                m.heap[a] = at(m, held, 0)
+                to = c
+            }
+        }
+        I_NEXT => {
+            if m.heap[a + 2] != UNIT { return .None }
+            let i = m.heap[a + 1] >> 3
+            if i < list_len(m, m.heap[a]) {
+                m.heap[b] = list_item(m, m.heap[a], i)
+                m.heap[a + 1] = raw(i + 1)
+            } else {
+                // The list may go.
+                m.heap[a] = 0
+                to = c
+            }
+        }
+        I_TUPLE => m.heap[a] = built(mut m, O_TUPLE, 0, false, b, c)
+        I_LIST => m.heap[a] = built(mut m, O_LIST, 0, true, b, c)
+        I_WRAP => m.heap[a] = built(mut m, O_VARIANT, c, false, b, 1)
+        I_CLOSURE => m.heap[a] = built(mut m, O_CLOSURE, c, false, b, m.units[2 * c + 1] & 0xFFFF_FFFF)
+        I_PART => m.heap[a] = at(m, held, c)
+        I_UNWRAP => {
+            if ctor_of(m, held) != C_OK { return .None }
+            m.heap[a] = at(m, held, 0)
+        }
+        I_ABSENT => {
+            if ctor_of(m, held) != C_SOME { return .None }
+            m.heap[a] = at(m, held, 0)
+        }
+        I_IS_CTOR => if ctor_of(m, m.heap[a]) == c { to += 1 }
+        I_IS_TUPLE => if is_obj(m, m.heap[a], O_TUPLE) && size_of_obj(m, m.heap[a]) == c { to += 1 }
+        I_IS_INT => {
+            let n = (ins_b(w) + c * 65536).to_i64()
+            if is_small(m.heap[a]) && small(m.heap[a]) == (if n >= 549755813888 { n - 1099511627776 } else { n }) { to += 1 }
+        }
+        I_CALL | I_CALL_CAPTURE => {
+            if m.depth >= m.limits.max_frames { fail frame_limit(mut m) }
+            m.heap[f - 1] = raw(pc + 1)
+            take_args(mut m, b, m.units[2 * c + 1] >> 32)
+            let r = enter(mut m, c, F_FUN, if ins_op(w) == I_CALL { MODE_PROPAGATE } else { MODE_CAPTURE })
+            fill_frame(mut m, r, 0)
+            return .Some(1)
+        }
+        I_RETURN | I_RETURN_CHECKED => {
+            let v = m.heap[a]
+            if ins_op(w) == I_RETURN_CHECKED && is_error(m, v) { return .None }
+            pop(mut m)
+            give(mut m, v)
+            if m.k == 0 || !is_unit(m, m.k) { return .Some(1) }
+            deliver(mut m, v)
+            return .Some(0)
+        }
+        _ => return .None
+    }
+    m.heap[f - 1] = raw(to)
+    .Some(if to <= pc { 1 } else { 0 })
+}
+
+/// `run`, in this engine; `ran` gets the instructions it ran. After `OUT_PAUSED` it may stand elsewhere than the others.
+fn run_slow(mut m: Machine, budget: u64, mut ran: Vec<bool>) -> u64 {
+    let left = budget
+    while left > 0 {
+        if m.mode != M_RUN {
+            let out = run(mut m, 1)
+            left -= 1
+            m.fuel = left
+            if out != OUT_PAUSED { return out }
+            continue
+        }
+        let fine = try {
+            let f = frame_base(m)
+            let pc = m.heap[f - 1] >> 3
+            ran[ins_op(m.bc[pc])] = true
+            if run_written(mut m)? is .Some(n) { left -= n } else {
+                let quiet = is_quiet(m, f, pc)
+                let k = m.k
+                step(mut m)?
+                if !quiet || !goes_on(mut m, k, pc, mut left)? { left -= 1 }
+            }
+            if m.pending && m.sched.forked { suspend_task(mut m)? }
+            if m.depth > m.limits.max_frames { fail frame_limit(mut m) }
+            if wants_collection(m) { collect_within_limit(mut m)? }
+            true
+        } catch { Trap {} => false }
+        m.fuel = left
+        if !fine {
+            // As `run_with` does.
+            if !unwinds_defect(m) {
+                keep_primary(mut m)
+                return OUT_FAILED
+            }
+            if std.mem.take(mut m.defect) is .Some(d) {
+                m.defects.push(d.clone())
+                transfer(mut m, TR_DEFECT, 0, m.defects.len() - 1)
+            }
+        }
+        if m.pending { return OUT_SUSPENDED }
+    }
+    OUT_PAUSED
+}

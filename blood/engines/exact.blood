@@ -1,0 +1,96 @@
+/// What spec §2.3.9 says of integers, for the shortcuts of runtime/fast.blood: `Int` is exact, `/` truncates toward zero and `%`
+/// has the sign of the dividend; a function of a fixed-width type gives the value of the type with the result's low bits.
+///
+/// Two small integers have 61 bits each. So sums fit an `i64`, whose operators here trap rather than wrap, and only
+/// products need `std.bigint`.
+namespace rt
+
+const TOP: i64 = 1152921504606846976
+
+/// The word of `n` if it is a small one.
+fn small_word(n: i64) -> Option<u64> { if n < -TOP || n >= TOP { .None } else { .Some((n * 8).to_u64()) } }
+
+fn product(x: i64, y: i64) -> std.bigint.BigInt { std.bigint.BigInt.from_i64(x).mul(std.bigint.BigInt.from_i64(y)) }
+
+/// The word of the product if it is a small one.
+fn small_product(x: i64, y: i64) -> Option<u64> { if (try product(x, y).to_i64_checked()).ok() is .Some(n) { small_word(n) } else { .None } }
+
+/// Whether `q` and `r` are what `/` and `%` give for `x` and `y`.
+fn is_quotient(x: i64, y: i64, q: i64, r: i64) -> bool {
+    if product(q, y).add(std.bigint.BigInt.from_i64(r)) != std.bigint.BigInt.from_i64(x) { return false }
+    r.abs() < y.abs() && (r == 0 || (r < 0) == (x < 0))
+}
+
+/// 2^k.
+fn power(k: u64) -> u64 { let n: u64 = 1; for _ in 0..k { n = n * 2 }; n }
+
+/// The word of the value of the type whose remainder by 2^bits is that of `low`, if it is a small one.
+fn wrapped_word(low: u64, bits: u64, signed: bool) -> Option<u64> {
+    let n = if bits < 64 { low % power(bits) } else { low }
+    if signed && n >= power(bits - 1) {
+        // n - 2^bits, as -(2^bits - 1 - n) - 1.
+        let less = if bits < 64 { power(bits) - 1 - n } else { std.u64.MAX - n }
+        return small_word(-less.to_i64() - 1)
+    }
+    if n >= TOP.to_u64() { .None } else { small_word(n.to_i64()) }
+}
+
+fn in_type(n: i64, bits: u64, signed: bool) -> bool {
+    if signed { bits == 64 || (n >= -power(bits - 1).to_i64() && n < power(bits - 1).to_i64()) } else { n >= 0 && (bits == 64 || n < power(bits).to_i64()) }
+}
+
+/// `n` divided by 2^k, rounded down.
+fn floor_half(n: i64, k: u64) -> i64 {
+    let r = n
+    for _ in 0..k { r = (r - (if r % 2 == 0 { 0 } else { 1 })) / 2 }
+    r
+}
+
+/// The number whose bits, of the lowest `n`, are `of` those of `x` and `y` in two's complement: their remainders by 2^64.
+fn bitwise(x: i64, y: i64, n: u64, of: (u64, u64) -> bool) -> u64 {
+    let (p, q) = (x.to_u64(), y.to_u64())
+    let (out, bit) = (0u64, 1u64)
+    for i in 0..n {
+        if of(p % 2, q % 2) { out += bit }
+        p = p / 2
+        q = q / 2
+        if i < 63 { bit = bit * 2 }
+    }
+    out
+}
+
+/// What a function of a fixed-width type gives for values of it.
+enum Said { Word(u64), Defect, Big, Optional }
+
+fn exact_fixed(f: ir.FixedOp, bits: u64, signed: bool, x: i64, y: i64) -> Said {
+    let low: u64 = match f {
+        .From => return if !in_type(x, bits, signed) { .Defect } else if small_word(x) is .Some(w) { .Word(w) } else { .Big }
+        .WrappingFrom => x.to_u64()
+        // The remainder by 2^64 of a negative number is its two's complement form.
+        .WrappingAdd => (x + y).to_u64()
+        .WrappingSub => (x - y).to_u64()
+        .WrappingMul => product(x, y).to_u64_wrapping()
+        .BitAnd => bitwise(x, y, bits) { (p: u64, q: u64) -> bool => p + q == 2 }
+        .BitOr => bitwise(x, y, bits) { (p: u64, q: u64) -> bool => p + q > 0 }
+        .BitXor => bitwise(x, y, bits) { (p: u64, q: u64) -> bool => p != q }
+        .BitNot => bitwise(x, y, bits) { (p: u64, _q: u64) -> bool => p == 0 }
+        .ShiftLeft | .ShiftRight => {
+            if y < 0 || y >= bits.to_i64() { return .Defect }
+            if f is .ShiftRight { floor_half(x, y.to_u64()).to_u64() } else { std.bigint.BigInt.from_i64(x).mul(std.bigint.BigInt.from_u64(power(y.to_u64()))).to_u64_wrapping() }
+        }
+        _ => return .Optional
+    }
+    if wrapped_word(low, bits, signed) is .Some(w) { .Word(w) } else { .Big }
+}
+
+/// Every edge: next to 0, and to each power of two up to the largest small integer, on both sides of 0.
+fn edges() -> Vec<i64> {
+    let out: Vec<i64> = []
+    for k in 0..61 {
+        let n = power(k).to_i64()
+        for d in [-2i64, -1, 0, 1, 2] { for e in [n + d, -n - d] { if e >= -TOP && e < TOP { out.push(e) } } }
+    }
+    out.sort()
+    out.dedup()
+    out
+}

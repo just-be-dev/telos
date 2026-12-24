@@ -1,0 +1,496 @@
+/// One instruction at a time, with registers of every kind, for the three engines to run.
+///
+/// Each instruction of instructions.telos becomes a unit of its own that ends in a request to the host: one request where the
+/// instruction goes on, one where it skips the next, one where it jumps to, and one in the unit below, which it may return to.
+/// After a request comes an instruction that may read every register, so machine code keeps them all.
+namespace rt
+
+/// What a register has to hold for the instruction to make sense: the compiler sees to it, no engine checks. `Root`: mostly a
+/// list or a record, for a place statement; so does the flag of a box and of a frame.
+enum Role { Any, Token, Box(bool), Frame(u64, bool), Row, Loop, Sized(u64), Record, Typed(u64), New, Root, Index, Callee }
+
+/// `states`: how many states to try; `whole`: that is all of them, else as many drawn ones.
+struct Case { word: u64, unit: u64, reads: Vec<(u64, Role)>, states: u64, whole: bool }
+
+struct Bench {
+    /// As a program is after loading, with the units of the cases.
+    m: Machine
+    /// Where the program's own code ends.
+    end: u64
+    cases: Vec<Case>
+    /// Texts and big integers, which no run changes.
+    words: Vec<u64>
+    names: (u64, u64)
+    /// The constructors `Worse` and `Box`, and a unit that captures.
+    worse: u64
+    shape: u64
+    closure: u64
+    /// A request to the host, and its node.
+    ask: (u64, u64)
+    /// The unit below, which has `LOWER_REGS` registers.
+    below: u64
+}
+
+const LOWER_REGS: u64 = 40
+const LOANS: u64 = 5
+const TOKENS: u64 = 9
+/// None, one that no longer counts, two that do.
+const STAMPS: [u64; 4] = [0, 3, 7, 8]
+const INTS: [i64; 16] = [0, 1, 2, -1, 3, 7, 8, 200, 255, 256, -128, -7, 2147483648, 1073741824, 1152921504606846975, -1152921504606846976]
+const VALUES: u64 = 59
+const ROOTS: u64 = 12
+/// A function, constructors, builtins, a closure, a partial call and what is none.
+const CALLEES: [u64; 9] = [28, 29, 30, 31, 32, 55, 58, 0, 23]
+
+/// Value `i` of a program, made anew if it is an object.
+fn value(mut m: Machine, b: Bench, i: u64) -> u64 {
+    if i < 16 { return (INTS[i] * 8).to_u64() }
+    if i < 34 { return b.words[i - 16] }
+    let one = raw(1)
+    let two = raw(2)
+    let text = b.words[0]
+    let stamp = raw(STAMPS[i % 4])
+    match i {
+        34 => some_value(mut m, one)
+        35 => ok_value(mut m, two)
+        36 => err_value(mut m, b.words[7])
+        37 => alloc1(mut m, O_VARIANT, b.worse, one)
+        38 => alloc2(mut m, O_VARIANT, b.shape, two, one)
+        39 => pair(mut m, one, two)
+        40 => {
+            let s = some_value(mut m, one)
+            pair(mut m, text, s)
+        }
+        41 => list_new(mut m, 0)
+        42 | 43 | 44 | 45 => listed(mut m, [one, two, text], stamp)
+        46 | 47 | 48 | 49 => {
+            let l = listed(mut m, [one, two], raw(STAMPS[2]))
+            let k = listed(mut m, [l, l], stamp)
+            if i == 46 { some_value(mut m, k) } else { k }
+        }
+        50 | 51 => {
+            m.rec.push((b.names.0, two))
+            m.rec.push((b.names.1, text))
+            let r = record_new(mut m, m.rec.len() - 2)
+            put(mut m, r, 0, stamp)
+            r
+        }
+        52 => float_new(mut m, 1.5)
+        53 => alloc2(mut m, O_RANGE, 0, one, b.words[3])
+        54 => alloc3(mut m, O_STEPPED, 0, one, raw(9), two)
+        55 => {
+            let n = m.units[2 * b.closure + 1] & 0xFFFF_FFFF
+            let p = alloc(mut m, O_CLOSURE, n, b.closure)
+            for j in 0..n { put(mut m, p, j, one) }
+            p
+        }
+        56 => {
+            let s = some_value(mut m, one)
+            some_value(mut m, s)
+        }
+        57 => {
+            let p = pair(mut m, two, one)
+            some_value(mut m, p)
+        }
+        _ => {
+            let p = alloc(mut m, O_PARTIAL, 4, 0)
+            for j in 0..4 { put(mut m, p, j, [b.words[12], one, HOLE, two][j]) }
+            p
+        }
+    }
+}
+
+fn listed(mut m: Machine, xs: Vec<u64>, stamp: u64) -> u64 {
+    let l = list_new(mut m, xs.len())
+    put(mut m, l, 0, stamp)
+    for i in 0..xs.len() { put(mut m, l, 1 + i, xs[i]) }
+    l
+}
+
+fn choices(r: Role) -> u64 {
+    match r {
+        .Any | .Sized(_) | .Typed(_) => VALUES
+        .Root => ROOTS
+        .Box(root) | .Frame(_, root) => 4 * (if root { ROOTS } else { VALUES })
+        .Token | .Row => 4
+        .Loop => 120
+        .Index => 8
+        .Callee => 9
+        .Record => 2
+        .New => 1
+    }
+}
+
+/// Put choice `i` for a register of this role at heap word `to`; `below`: the frame of the unit below.
+fn fill_register(mut m: Machine, b: Bench, r: Role, i: u64, to: u64, below: u64) {
+    match r {
+        .Any => m.heap[to] = value(mut m, b, i)
+        .Typed(t) => {
+            let v = value(mut m, b, i)
+            m.heap[to] = if !is_small(v) || in_type(small(v), power(3 + t % 4), t < 4) { v } else { raw(1) }
+        }
+        .Token => m.heap[to] = raw(STAMPS[i])
+        .Row => m.heap[to] = raw(i)
+        .Root => m.heap[to] = value(mut m, b, if i == 0 { 0 } else { 40 + i })
+        .Index => m.heap[to] = value(mut m, b, [0u64, 1, 2, 4, 3, 19, 5, 7][i])
+        .Callee => m.heap[to] = value(mut m, b, CALLEES[i])
+        .Box(root) => {
+            let v = value(mut m, b, if root && i / 4 > 0 { 40 + i / 4 } else { i / 4 })
+            m.heap[to] = alloc2(mut m, O_BOX, 0, v, raw(STAMPS[i % 4]))
+        }
+        .Frame(at_, root) => {
+            let v = value(mut m, b, if root && i / 4 > 0 { 40 + i / 4 } else { i / 4 })
+            m.heap[(below >> 3) + 3 + at_] = v
+            m.heap[(below >> 3) + 4 + at_] = raw(STAMPS[i % 4])
+            m.heap[to] = below
+        }
+        .Sized(n) => {
+            let v = value(mut m, b, i)
+            if !is_ptr(v) || is_obj(m, v, O_FLOAT) || size_of_obj(m, v) <= n { v = built(mut m, O_TUPLE, 0, false, to - 1, n + 1) }
+            m.heap[to] = v
+        }
+        .Record => m.heap[to] = value(mut m, b, 50 + i)
+        .New => m.heap[to] = listed(mut m, [UNIT, UNIT, UNIT], 0)
+        .Loop => {
+            let (x, y) = (i % 6, i / 6 % 5)
+            let state = match i / 30 {
+                0 => (value(mut m, b, 41 + x % 5), raw(y % 4), UNIT)
+                1 => (b.words[x % 3], raw(y), TRUE)
+                2 => ((INTS[[0u64, 1, 3, 4, 14, 15][x]] * 8).to_u64(), [raw(0), raw(1), raw(3), value(mut m, b, 14), b.words[3]][y], [raw(1), raw(2), 0u64.wrapping_sub(8)][i % 3])
+                _ => ([raw(0), b.words[3], b.words[4]][x % 3], [raw(3), b.words[3], b.words[4], b.words[5], value(mut m, b, 14)][y], [raw(1), 0u64.wrapping_sub(8), b.words[3]][i / 7 % 3])
+            }
+            for j in 0..3 { m.heap[to + j] = [state.0, state.1, state.2][j] }
+        }
+    }
+}
+
+/// The registers that the instruction reads.
+fn roles(w: u64, e: Effects) -> Vec<(u64, Role)> {
+    let (a, b, c) = (ins_a(w), ins_b(w), ins_c(w))
+    match ins_op(w) {
+        I_UNBOX | I_UNBOX_LENT => [(b, .Box(false))]
+        I_SET_BOX => [(a, .Box(false)), (b, .Any)]
+        I_OUTER => [(b, .Frame(c % 65536, false))]
+        I_SET_OUTER => [(a, .Any), (b, .Frame(c % 65536, false))]
+        I_KEEP => [(a, .Any), (b, if c == 0 { .Token } else if c == 1 { .Box(false) } else if c == 3 { .Any } else { .Frame(c / 4, false) })]
+        I_PLACE => {
+            let out: Vec<(u64, Role)> = if c % 4 == 0 { [(a, .Root), (a + 1, .Token)] } else { [(a, if c % 4 == 1 { .Box(true) } else { .Frame(c / 8, true) })] }
+            // The indices, then the value.
+            for r in e.reads { if r >= b && r != a && r != a + 1 { out.push((r, if e.reads.contains(r + 1) { .Index } else { .Any })) } }
+            out
+        }
+        I_NEXT => [(a, .Loop)]
+        I_ROW | I_FORWARD => [(b, .Any), (c, .Row)]
+        I_PART => [(b, .Sized(c))]
+        I_REST => [(b, .Record)]
+        // The checker gives the values of the type to its functions, but for a conversion and the count of a shift.
+        I_FIXED if c >> 6 % 16 > 2 => [(r, if c >> 10 < 8 && (r == b || c >> 6 % 16 < 14) { Role.Typed(c >> 10) } else { .Any }) for r in e.reads]
+        I_CALL_VALUE | I_CALL_VALUE_CAPTURE | I_TAIL_VALUE => [(r, if r == b { Role.Callee } else { .Any }) for r in e.reads]
+        I_INDEX | I_GET => [(b, .Any), (c, .Index)]
+        I_SET_ITEM => [(a, .New), (b, .Any)]
+        _ => [(r, Role.Any) for r in e.reads]
+    }
+}
+
+fn packed_register(used: Vec<u64>, r: u64) -> u64 {
+    let (to, last) = (0u64, 0u64)
+    for u in used {
+        to += if u - last > 3 { 3 } else { u - last }
+        last = u
+        if u == r { return to }
+    }
+    r
+}
+
+/// The instruction with smaller register numbers in the same order, as near to each other as before or three apart.
+fn packed(w: u64, e: Effects) -> u64 {
+    let used: Vec<u64> = []
+    for r in e.reads { used.push(r) }
+    for r in e.writes { used.push(r) }
+    for r in e.first { used.push(r) }
+    used.sort()
+    used.dedup()
+    let op = ins_op(w)
+    let b_is_word = op == I_INT || op == I_IS_INT || (op >= I_IF_LT_I && op <= I_IF_NE_I)
+    let c_is_register = (op >= I_ADD && op <= I_REM) || (op >= I_LT && op <= I_BINARY) || op == I_INDEX || op == I_GET || op == I_ROW || op == I_FORWARD
+    ins(op, packed_register(used, ins_a(w)), if b_is_word { ins_b(w) } else { packed_register(used, ins_b(w)) }, if c_is_register { packed_register(used, ins_c(w)) } else { ins_c(w) })
+}
+
+/// Make the unit of an instruction, in a `(...)` block or not.
+fn add_case(mut b: Bench, w: u64, node: u64, e: Effects, block: bool, most: u64) {
+    let reads = roles(w, e)
+    let regs: u64 = 12
+    for x in reads { if x.0 + 4 > regs { regs = x.0 + 4 } }
+    for x in e.writes { if x + 3 > regs { regs = x + 3 } }
+    for x in e.first { if x + 3 > regs { regs = x + 3 } }
+    let start = b.m.bc.len()
+    let word = if e.next.len() > 1 && is_jump(ins_op(w)) || ins_op(w) == I_JUMP { w & 0xFF_FFFF_FFFF | (start + 7) << 40 } else { w }
+    let u = add_unit(mut b.m, regs, regs)
+    add_word(mut b.m, word, node)
+    add_word(mut b.m, ins(I_JUMP, 0, 0, start + 3), node)
+    add_word(mut b.m, ins(I_JUMP, 0, 0, start + 5), node)
+    for _ in 0..3 { end_unit(mut b, 1, regs - 1) }
+    if block { b.m.regions.push(Region { start, end: start + 7, dst: regs - 2, around: NO_REGION }) }
+    let states: u64 = 1
+    for x in reads { if states <= most { states = states * choices(x.1) } }
+    b.cases.push(Case { word, unit: u, reads: move reads, states: if states > most { most } else { states }, whole: states <= most })
+}
+
+/// A unit whose code comes next.
+fn add_unit(mut m: Machine, regs: u64, params: u64) -> u64 {
+    // Any function will do for what a unit says of itself.
+    let u = new_unit(mut m, m.unit_fun[0].to_u64())
+    m.units[2 * u] = m.bc.len() << 32 | regs
+    m.units[2 * u + 1] = params << 32
+    u
+}
+
+fn add_word(mut m: Machine, w: u64, node: u64) {
+    m.bc.push(w)
+    m.bc_node.push(node.to_u32())
+}
+
+/// An empty machine but for the unit below, which waits for a call; its frame.
+fn clear(mut m: Machine, b: Bench) -> u64 {
+    // What machine code gave up on, it tries again.
+    recall(mut m)
+    m.hp = m.pinned
+    m.mode = M_RUN
+    m.val = 0
+    m.k = 0
+    m.depth = 0
+    m.ctx = 0
+    m.prompt = 0
+    m.t_to = 0
+    m.grant = 0
+    m.tokens = TOKENS
+    m.loans = LOANS
+    m.pending = false
+    m.pend_args.clear()
+    m.defect = .None
+    m.defects.clear()
+    let low = push(mut m, F_FUN, MODE_CAPTURE, LOWER_REGS + 1)
+    m.heap[low] = raw(unit_entry(m, b.below) + 1)
+    for r in 0..LOWER_REGS { m.heap[low + 1 + r] = raw(2000 + r) }
+    m.k
+}
+
+/// Let `m` stand before case `c` in state `s`.
+fn stand(mut m: Machine, b: Bench, c: Case, s: u64) {
+    let below = clear(mut m, b)
+    // The arguments first, somewhere else: an object may not be newer than the frame.
+    let regs = unit_regs(m, c.unit)
+    let t = (alloc(mut m, O_TUPLE, regs + 1, 0) >> 3) + 2
+    for r in 0..regs { m.heap[t + r] = raw(1000 + r) }
+    let i = s
+    for x in c.reads {
+        let n = choices(x.1)
+        fill_register(mut m, b, x.1, (if c.whole { i } else { scatter(s * 64 + x.0) }) % n, t + x.0, below)
+        i = i / n
+    }
+    let f = push(mut m, F_FUN, s % 3, regs + 1)
+    m.heap[f] = raw(unit_entry(m, c.unit))
+    for r in 0..regs { m.heap[f + 1 + r] = m.heap[t + r] }
+    // Another object may come after the frame.
+    if s / 3 % 2 == 1 { let _ = some_value(mut m, 0) }
+}
+
+@overflow(wrap) fn scatter(n: u64) -> u64 {
+    let x = (n + 1) * 0x9E37_79B9_7F4A_7C15
+    x = (x ^ x >> 30) * 0xBF58_476D_1CE4_E5B9
+    x ^ x >> 27
+}
+
+/// The states of a case that part `at_` of `of` tries. Eight parts have all of a small case.
+fn Case.part(c: Case, at_: u64, of: u64) -> Vec<u64> {
+    let of = if c.states <= 600 { 8 } else { of }
+    [s for s in at_ % of..c.states if s % of == at_ % of]
+}
+
+fn told(m: Machine) -> str {
+    let .Some(d) = m.defect else { return "" }
+    "${d.code} ${d.message} ${if d.span is .Some(s) { s.start } else { 0 }}"
+}
+
+/// How two machines differ that ran the same and stopped with `p` and `q`, or "".
+fn apart(a: Machine, p: u64, b: Machine, q: u64) -> str {
+    if p != q { return "stopped with $p and $q; ${told(a)} / ${told(b)}" }
+    if p == OUT_FAILED { return if told(a) == told(b) { "" } else { "${told(a)} / ${told(b)}" } }
+    difference(a, b) ?? ""
+}
+
+fn show_case(m: Machine, c: Case, s: u64) -> str {
+    let out = "${op_name(ins_op(c.word))} a=${ins_a(c.word)} b=${ins_b(c.word)} c=${ins_c(c.word)}, state $s:"
+    let f = frame_base(m)
+    for x in c.reads { out.push(" r${x.0}=${show_word(m, m.heap[f + x.0])}") }
+    out
+}
+
+fn show_word(m: Machine, w: u64) -> str {
+    if is_ptr(w) && (kind_of(m, w) == O_BOX || kind_of(m, w) >= F_FUN) { "box or frame" } else { "${show_value(m, w)}" }
+}
+
+/// The constructor of this name.
+fn ctor_named(mut m: Machine, name: str) -> u64 {
+    let s = sym(mut m, name)
+    for i in 0..m.ctors.len() { if m.ctors[i].tag.to_u64() == s { return i } }
+    NO_CTOR
+}
+
+/// Instructions that need more around them than registers, or that a verified program has not.
+fn needs_more(op: u64) -> bool {
+    match op {
+        I_PERFORM | I_MEMBER | I_WITH | I_LEAVE | I_INSTALLED | I_CLAUSE | I_RESUMPTION | I_NO_CLAUSE | I_NO_COMPLETION | I_UNKNOWN | I_IMMUTABLE | I_NO_ROW => true
+        _ => false
+    }
+}
+
+fn near(x: u64, y: u64) -> u64 { if x + 2 < y { 0 } else if x > y + 7 { 10 } else { x + 3 - y } }
+
+/// The loaded program `m` with the values and the unit that every case needs.
+fn prepared(move m: Machine) -> Bench {
+    let words: Vec<u64> = [str_new(mut m, "a"), str_new(mut m, "aba"), str_new(mut m, "longer than a word"), int_parse(mut m, false, "1152921504606846976"), int_parse(mut m, true, "1152921504606846977"), int_parse(mut m, false, "18446744073709551616")]
+    let shape = ctor_named(mut m, "Box")
+    let worse = ctor_named(mut m, "Worse")
+    for w in [TRUE, imm(IMM_VAR0, ctor_named(mut m, "Bad")), imm(IMM_VAR0, ctor_named(mut m, "Dot")), FALSE, UNIT, NONE, function(mut m, "add"), imm(IMM_CTOR, shape), imm(IMM_BUILTIN, B_LIST_LENGTH), imm(IMM_BUILTIN, B_LIST_GET), imm(IMM_BUILTIN, fixed_builtin(.Some(.UInt8), .WrappingAdd)), str_new(mut m, "b")] { words.push(w) }
+    // Nothing here is ever collected.
+    m.str_pinned = m.strs.len()
+    m.big_pinned = m.bigs.len()
+    m.gc_at = std.u32.MAX.to_u64()
+    let names = (sym(mut m, "x"), sym(mut m, "y"))
+    let ask: (u64, u64) = (0, 0)
+    let closure: u64 = 0
+    for pc in 1..m.bc.len() {
+        let w = m.bc[pc]
+        if ins_op(w) == I_PERFORM && m.syms[m.effects[m.requests[ins_c(w)].effect].name] == "Ask" { ask = (ins_c(w), m.bc_node[pc].to_u64()) }
+        if ins_op(w) == I_CLOSURE { closure = ins_c(w) }
+    }
+    let end = m.bc.len()
+    let below = add_unit(mut m, LOWER_REGS, LOWER_REGS)
+    add_word(mut m, ins(I_CALL_CAPTURE, LOWER_REGS - 2, 0, 0), ask.1)
+    let b = Bench { m: move m, end, cases: [], words: move words, names, worse, shape, closure, ask, below }
+    end_unit(mut b, 1, LOWER_REGS - 1)
+    b
+}
+
+fn function(mut m: Machine, name: str) -> u64 {
+    let s = sym(mut m, name)
+    m.globals[s]
+}
+
+/// `n` requests, whose answers go to register `r`, and something that may read every register.
+fn end_unit(mut b: Bench, n: u64, r: u64) {
+    for _ in 0..n { add_word(mut b.m, ins(I_PERFORM, r, 0, b.ask.0), b.ask.1) }
+    add_word(mut b.m, ins(I_NO_ROW, 0, 0, 0), b.ask.1)
+}
+
+/// Whether what the instruction does depends on its node.
+fn reads_node(op: u64) -> bool {
+    match op { I_BINARY | I_FIT | I_RECORD | I_TEXT | I_PARTIAL | I_PLACE | I_OPT_FIELD => true, _ => false }
+}
+
+/// A case for each instruction of the program that differs from the others in more than the numbers of its registers, and for
+/// arithmetic more immediates and every type; each with at most `most` states.
+fn add_cases(mut b: Bench, most: u64) {
+    let all: Vec<(u64, u64, Effects)> = []
+    let seen: Map<str, bool> = Map.new()
+    for pc in 1..b.end {
+        let was = b.m.bc[pc]
+        let op = ins_op(was)
+        if needs_more(op) { continue }
+        // Large frames stay with the interpreter.
+        let w = packed(was, effects_at(b.m, pc))
+        b.m.bc[pc] = w
+        let e = effects_at(b.m, pc)
+        b.m.bc[pc] = was
+        let node = b.m.bc_node[pc].to_u64()
+        let (a, x, c) = (ins_a(w), ins_b(w), ins_c(w))
+        let key = "$op ${near(a, x)} ${if e.reads.contains(c) || is_jump(op) { near(a, c) * 100 + near(x, c) } else { 10000 + c }} ${if reads_node(op) { node } else { 0 }}"
+        if seen.contains(key) { continue }
+        seen.insert(key, true)
+        let others: Vec<(u64, u64)> = [(w, node)]
+        let but_c = w & 0xFF_FFFF_FFFF
+        if op >= I_ADD_I && op <= I_REM_I { for k in [0u64, 1, 0xFF_FFFF, 0xFF_FFF9, 0x7F_FFFF, 0x80_0000] { others.push((but_c | k << 40, node)) } }
+        if op == I_CALL { others.push((w & ~255u64 | I_CALL_CAPTURE, node)) }
+        if op == I_CALL_VALUE { others.push((w & ~255u64 | I_CALL_VALUE_CAPTURE, node)) }
+        if op == I_RETURN { others.push((w & ~255u64 | I_RETURN_CHECKED, node)) }
+        if op == I_FIXED && c == fixed_builtin(.Some(.UInt8), .WrappingAdd) {
+            for f in 0u64..16 { for t in 0u64..9 { if t < 8 || f == 0 { others.push((but_c | (B_FIXED | f << 6 | t << 10) << 40, node)) } } }
+        }
+        if op == I_FIT && c == 8 {
+            for t in 0u64..8 {
+                let fit = b.m.code.len()
+                for k in [N_FIT, b.m.code[node + 1], b.m.code[node + 2], t.to_u32(), 0] { b.m.code.push(k) }
+                others.push((but_c | (8 << t % 4 | (if t < 4 { 128 } else { 0 })) << 40, fit))
+            }
+        }
+        for o in others { all.push((o.0, o.1, e.clone())) }
+    }
+    for x in all { for block in [false, true] { add_case(mut b, x.0, x.1, x.2, block, most) } }
+}
+
+// --- fast alone ----------------------------------------------------------------------------------------------------------
+
+/// No instruction, so both engines stop at it.
+const STOP: u64 = 200
+
+/// The code with nothing in it but the instructions of the cases, and the call that the unit below waits for.
+fn only_cases(b: Bench) -> Vec<u64> {
+    let code: Vec<u64> = Vec.filled(b.m.bc.len(), STOP)
+    for c in b.cases { code[unit_entry(b.m, c.unit)] = c.word }
+    code[unit_entry(b.m, b.below)] = b.m.bc[unit_entry(b.m, b.below)]
+    code
+}
+
+/// `fast` on the instruction where `m` stands: why it stopped, and what it said.
+fn go_fast(mut m: Machine, code: Vec<u64>, limit: u64, max_depth: u64, fuel: u64) -> (u64, Pace) {
+    let p = Pace { fp: frame_base(m), hp: m.hp, limit, depth: m.depth, max_depth, fuel, loans: raw(m.loans), val: 0, need: 0 }
+    let out = fast(mut m.heap, code, m.units, m.consts, m.ctor_info, mut p)
+    (out, p)
+}
+
+/// Whether `m`, where `fast` ran and said `p`, is still what `was` is.
+fn untouched(m: Machine, p: Pace, was: Machine) -> bool {
+    if p.fp != frame_base(was) || p.hp != was.hp || p.depth != was.depth { return false }
+    for i in 0..was.hp { if m.heap[i] != was.heap[i] { return false } }
+    true
+}
+
+/// Whether `step` doesn't know the instruction where `m` stands.
+fn step_lacks(mut m: Machine) -> bool {
+    try { step(mut m)? } catch { Trap {} => {} }
+    told(m).contains("an unknown instruction")
+}
+
+/// What is wrong with how `fast` treats state `s` of a case, or "". It may leave the instruction to `step`, or ask for room, for a
+/// step or for a frame, but then with nothing of it done, and with the room it asked for it has to go on. `took`: it ran it.
+fn judge_fast(mut m: Machine, mut was: Machine, b: Bench, code: Vec<u64>, c: Case, s: u64, mut took: bool) -> str {
+    stand(mut was, b, c, s)
+    stand(mut m, b, c, s)
+    let start = unit_entry(m, c.unit)
+    let room = m.heap.len()
+    let (out, p) = go_fast(mut m, code, room, 9, 9)
+    took = !(out == X_SLOW && p.fp == frame_base(was) && m.heap[p.fp - 1] >> 3 == start)
+    if !took {
+        if !untouched(m, p, was) || p.fuel != 9 { return "left to step, but not as it was" }
+        return if for_fast(ins_op(c.word)) { "left to step, which lacks it" } else { "" }
+    }
+    if out != X_SLOW && out != X_RETURN { return "stopped with $out" }
+    stand(mut was, b, c, s)
+    // `step` goes through no list, and trusts that it is never asked.
+    if ins_op(c.word) != I_NEXT && step_lacks(mut was) != for_fast(ins_op(c.word)) { return "for_fast is wrong about it" }
+    stand(mut was, b, c, s)
+    stand(mut m, b, c, s)
+    let (out, p) = go_fast(mut m, code, room, 9, 0)
+    if out == X_FUEL && p.need == 0 && !untouched(m, p, was) { return "waits for a step, but not as it was" }
+    stand(mut m, b, c, s)
+    let (out, p) = go_fast(mut m, code, room, was.depth, 9)
+    if out == X_DEPTH && !untouched(m, p, was) { return "waits for a frame, but not as it was" }
+    stand(mut m, b, c, s)
+    let (out, p) = go_fast(mut m, code, was.hp, 9, 9)
+    if out != X_HEAP { return "" }
+    if !untouched(m, p, was) || p.need == 0 { return "waits for room, but not as it was" }
+    stand(mut m, b, c, s)
+    let (out, q) = go_fast(mut m, code, was.hp + p.need, 9, 9)
+    if out == X_HEAP || q.hp > was.hp + p.need { "needs more room than it said" } else { "" }
+}
