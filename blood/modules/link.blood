@@ -160,12 +160,25 @@ pub fn Linked.source_names(l: Linked, text: str, offset: Option<u32>) -> str {
 
 fn is_name_char(c: std.text.Char) -> bool { c == std.text.Char(0x5F) || std.text.is_alphanumeric(c) }
 
-/// Whether `id` is one of `ids`, or one with the number the checker adds to the names it makes (`structJson@std/json_2`).
-fn is_module(ids: Vec<str>, id: str) -> bool {
-    if ids.contains(id) { return true }
-    let n = id.len()
-    while n > 0 && id.byte(n - 1) >= '0' && id.byte(n - 1) <= '9' { n -= 1 }
-    n > 0 && n < id.len() && id.byte(n - 1) == '_' && ids.contains(id[0..n - 1])
+/// Where the module id that starts at `from` ends, or `from` when none of `ids` does. An id is whatever the host calls the
+/// module, a URL as well as a path. The longest one counts, with the number that the checker adds to the names it makes
+/// (`structJson@std/json_2`).
+fn module_end(text: str, from: u64, ids: Vec<str>) -> u64 {
+    let best = from
+    for id in ids {
+        if id.is_empty() || !text[from..].starts_with(id) { continue }
+        let end = from + id.len()
+        let n = end
+        if n < text.len() && text.byte(n) == '_' {
+            n += 1
+            while n < text.len() && text.byte(n) >= '0' && text.byte(n) <= '9' { n += 1 }
+            if n > end + 1 { end = n }
+        }
+        // `a/util` is no part of `a/utility` or `a/util/more`.
+        if end < text.len() && (text.byte(end) == '/' || is_name_char(std.text.decode_char(text, end).c)) { continue }
+        if end > best { best = end }
+    }
+    best
 }
 
 /// Plain text and the linked name `name@id` that follows it; the last piece has none.
@@ -194,14 +207,9 @@ fn name_pieces(text: str, ids: Vec<str>) -> Vec<Piece> {
             if !is_name_char(std.text.decode_char(text, i).c) { break }
             start = i
         }
-        let end = at + 1
-        while end < n {
-            let d = std.text.decode_char(text, end)
-            if !(is_name_char(d.c) || text.byte(end) == '/') { break }
-            end += d.len
-        }
+        let end = module_end(text, at + 1, ids)
         let id: str = text[at + 1..end].clone()
-        if start == at || !is_module(ids, id) {
+        if start == at || id.is_empty() {
             before.push(text[from..at + 1])
             from = at + 1
             continue

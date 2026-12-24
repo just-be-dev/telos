@@ -299,5 +299,14 @@ test "a member that a module lacks suggests a close one" {
 // Rust takes every `@` between two words for the sign of a linked name (differences/cli.md).
 test "only the names of the program's modules are respelled" {
     let ids: Vec<str> = ["main", "a/util", "std/json"]
-    for t in [("f@a/util", "util.f"), ("f@main and g", "f and g"), ("impl Codec#1#structJson@std/json_12", "impl Codec#1#json_12.structJson"), ("got \"joe@example.com\"", "got \"joe@example.com\""), ("x@a/utile @a/util x@", "x@a/utile @a/util x@")] { assert source_names(t.0, "main", ids) == t.1 }
+    for t in [("f@a/util", "util.f"), ("f@main and g", "f and g"), ("impl Codec#1#structJson@std/json_12", "impl Codec#1#json_12.structJson"), ("got \"joe@example.com\"", "got \"joe@example.com\""), ("x@a/utile @a/util x@", "x@a/utile @a/util x@"), ("x@a/util/more, x@a/util.", "x@a/util/more, util.x.")] { assert source_names(t.0, "main", ids) == t.1 }
+}
+
+test "a module's id can be anything the host calls it" {
+    let ids: Vec<str> = ["main", "https://example.com/geo.telos", "https://esm.sh/geo@1.2/mod.telos", "my shapes/geo", "https://example.com/geo"]
+    for t in [
+        ("expected Shape@https://example.com/geo.telos, found Int", "expected geo.telos.Shape, found Int")
+        ("got f@https://esm.sh/geo@1.2/mod.telos", "got mod.telos.f")
+        ("Shape@my shapes/geo or Shape@https://example.com/geo", "geo.Shape or geo.Shape")
+    ] { assert source_names(t.0, "main", ids) == t.1 }
 }
