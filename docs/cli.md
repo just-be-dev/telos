@@ -111,7 +111,8 @@ entry can run instead, and what the other hosts lack.
 **`test`** finds the test files in each `PATH` (default: the working directory) and runs
 their [`std/test`](../std/README.md) suites. `-k TEXT` runs the cases with `TEXT` in
 `SUITE > CASE`, and `--update` rewrites a file's `// expect-error` comments to the errors
-it gives. **`repl`** evaluates expressions and keeps definitions, in the terminal; `-e`
+it gives. A test file is a main file, so an `impl Clock` without a name in it is the `Clock` of all its cases,
+also in the modules it imports. **`repl`** evaluates expressions and keeps definitions, in the terminal; `-e`
 evaluates one expression and `--type` shows its type.
 
 **Host requests.** `--grant EFFECT` (repeatable, or `--grant=EFFECT`) grants the host

@@ -29,6 +29,10 @@ fn check() {
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
 | Reverse imports of overlapping canonical implementations | Reject both orders under §5.6. |
 | Import a module with a canonical implementation whose effect and type both belong to other modules | Reject the declaration (§5.6.3), also behind another import. A named one is accepted. |
+| Declare a canonical `Clock` in the main file beside the one in `clock` | The main file's answers in every module, also inside a function that declares `requires {}`. Compiled programs and recorded runs keep it. |
+| Declare a canonical `Show<Int>` in the main file beside the one in `show` | Reject the main file's. |
+| Require `Host` in that `Clock` when an imported function that uses `Clock` declares `requires {}` | Reject it at the main file's declaration. |
+| Import a module that replaces `Clock` | Reject the import's implementation. Run as the main file, the module is accepted. |
 | Call `count([1, 2])` without importing `std/iterate`, then with `import std/iterate.{count}` | Reject the first as an unknown name. Return `2` for the second. |
 | `for (i, x) in enumerate(take(Naturals, 2))` with `std/iterate` imported and an infinite user source `Naturals` | Visit `(0, 0)` and `(1, 1)`; request no item of `Naturals` past the second. |
 | Pass a function that requires `Counter` to `std/iterate`'s `map` | Store the function without requiring `Counter`. Require `Counter` at traversal, and reject a pure consumer that supplies no handler. |

@@ -68,7 +68,7 @@ Two closed error sets are the same type argument when they have the same members
 
 An explicit identity requirement always follows its reference. Canonical resolution applies only to unqualified interface requirements. The host supplies any remaining entry requirements. No lookup inspects undeclared dependencies of callers.
 
-At a call, resolve each required implicit implementation parameter in the calling context. Within the callee, use those supplied implementations for its incoming requirements. An operation already resolved to a canonical implementation in the callee stays fixed. Explicitly captured instances retain their original identity (§6.4). A nested function has its own inferred or declared parameters. Merely constructing a function or operation description does not invoke it.
+At a call, resolve each required implicit implementation parameter in the calling context. Within the callee, use those supplied implementations for its incoming requirements. An operation already resolved to a canonical implementation in the callee stays fixed: no `given` around the call changes it. The main file can choose another implementation for the whole program (§5.6.3). Explicitly captured instances retain their original identity (§6.4). A nested function has its own inferred or declared parameters. Merely constructing a function or operation description does not invoke it.
 
 Constructing `Effect<Storage>.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
 
@@ -132,7 +132,10 @@ A selected implementation replaces the original requirement with the union of it
 An inferred function body with an unresolved `Display<T>` requirement exports it with the generic signature. At each call, substitute actual types into the exported requirements and resolve them at that call site. Never reopen choices inside the body. The inference holes of §5 permit inference in their respective positions. Only written requirements reserve specific incoming slots. A type annotation that makes an inferred request concrete can change the inferred row.
 
 - Permit multiple named alternatives. Importing one never installs it.
-- Require the canonical implementation's module to own the effect or the outer nominal type of its target. Expand transparent aliases before checking ownership and overlap.
+- Require the canonical implementation's module to own the effect or the outer nominal type of its target. Expand transparent aliases before checking ownership and overlap. The main file is exempt, since nothing imports it.
+- Let the main file (§11.5) replace the canonical implementation of an effect without type parameters by declaring its own. The replacement answers in every module of the program, as though the effect's module declared it. Two in the main file still overlap.
+- Never replace the canonical implementation for a type, in the main file either. Modules rely on agreeing about it, for example on how a stored value is encoded.
+- Reject a replacement whose requirements exceed a row that an imported module declares around a request it answers. Report it at the replacement.
 - Reject canonical heads that can match the same concrete request, even if their prerequisites differ. Import order and relative specificity give no priority.
 - Require structural decrease along recursive prerequisite paths, with the constructor payload rule below. Reject unguarded cycles and ambiguous matches. A missing prerequisite remains a residual requirement. Never backtrack to a different implementation or silently restore the original requirement.
 - Preserve selected evidence and exported requirements across separate compilation. Check coherence when combining modules. A new implementation that changes inferred public behavior on recompilation is a potential breaking change.

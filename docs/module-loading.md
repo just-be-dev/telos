@@ -98,6 +98,10 @@ linker turns the module graph into one program.
   and the checker's coherence rules then apply to the whole program. The linker refuses one
   in an imported module that declares neither its effect nor the type it is for (§5.6.3), so
   what a program selects never depends on an unrelated import.
+- The main file is the entry module, or under `telos test` the test file, which the command
+  has an entry of its own import (`TEST_ENTRY`). Its canonical implementation of an effect
+  without type parameters takes the place of the imported one before checking (§5.6.3), so
+  the checker, artifacts and compiled JavaScript know only that one.
 
 ### Names and visibility (§11.5)
 

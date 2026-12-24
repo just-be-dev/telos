@@ -141,13 +141,28 @@ fn between(text: str) -> str {
 test "a canonical implementation belongs to its effect's module or its type's" {
     assert between("type Mine = Mine(Int)\nimpl show.Show<Mine> { Show(m) => \"\" }") == ""
     assert between("impl Named for show.Show<card.Card> { Show(m) => \"\" }") == ""
-    assert between("impl show.Clock { Now => 1 }") == "deck.telos:3:1: error[canonical]: A canonical implementation of Clock belongs in module show, which declares Clock. Give this one a name and install it with given (spec §5.6.3)"
+    assert between("impl show.Clock { Now => 1 }") == "deck.telos:3:1: error[canonical]: A canonical implementation of Clock belongs in module show, which declares Clock, or in the main file. Give this one a name and install it with given (spec §5.6.3)"
     assert between("impl show.Show<card.Card> { Show(m) => \"\" }").contains("belongs in module show, which declares Show, or module card, which declares Card.")
     // Neither what holds a type of the module nor an alias of another's makes it the module's own.
     assert between("type Mine = Mine(Int)\nimpl show.Show<List<Mine>> { Show(m) => \"\" }").contains("belongs in module show, which declares Show.")
     assert between("type Mine = card.Card\nimpl show.Show<Mine> { Show(m) => \"\" }").contains("or module card, which declares Card.")
     // The entry may add one.
     assert outcome([Text { id: "main", text: "import show\nimpl show.Clock { Now => 1 }\n" }, Text { id: "show", text: SHOW }]) == ""
+}
+
+test "the main file's default for an effect replaces the imported one, in every module" {
+    let all: Vec<Text> = [Text { id: "main", text: "import b\nimport a\nimpl a.Clock { Now => 2 }\nimpl a.Show<Int> { Show(n) => \"\" }\n" }, Text { id: "b", text: "import a\npub fn f() { a.Clock.Now }\n" }, Text { id: "a", text: "pub effect Clock =\n    | Now -> Int\npub effect Show<T> =\n    | Show(value: T) -> String\nimpl Clock { Now => 1 }\nimpl Show<Int> { Show(n) => \"\" }\n" }]
+    let l = expect_linked(all)
+    let clocks: Vec<str> = []
+    let shows: u64 = 0
+    for d in l.program.decls { if d is .Impl(i) { if i.effect.name == "Clock@a" { clocks.push(i.name.name.clone()) } else { shows += 1 } } }
+    // The checker refuses the second implementation for a type.
+    assert clocks.len() == 1 && shows == 2
+    let owner: str = ""
+    for d in l.declarations { if d.linked == clocks[0] { owner = d.owner.clone() } }
+    assert owner == "main"
+    assert l.declarations.len() == l.program.decls.len()
+    assert l.program.main == Option.Some(core.Span.new(0, all[0].text.len().to_u32()))
 }
 
 test "std/module keeps plain names, the library modules do not" {

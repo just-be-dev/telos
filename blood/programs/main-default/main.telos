@@ -1,0 +1,20 @@
+// The main file's default for an effect replaces the imported one in every module (§5.6.3).
+import clock.{Clock}
+import report
+
+impl Clock {
+    Now => 12
+}
+
+impl Noon for Clock {
+    Now => 13
+}
+
+fn main() {
+    report.all()
+}
+
+// `given` reaches what asks for it, as with any default.
+fn around() {
+    (report.listed() given Noon, report.inferred() given Noon)
+}

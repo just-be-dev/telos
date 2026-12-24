@@ -656,12 +656,43 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     let reached = reached_modules(mods, order)
     for i in 0..decls.len() { hide_representations(mut decls[i], declarations, by_linked, reached) }
     let sealed = sealed_names(decls, declarations, by_linked, sources, all)
+    replace_defaults(mut decls, mut declarations, mods[main].id)
     let modules: Vec<str> = []
     for m in order { modules.push(all[m].clone()) }
-    Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
+    let home = text_of(sources, main)
+    Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed, main: home }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
 }
 
-/// The module of the file that runs: the entry, or the test file that `telos test` has its own entry import.
+/// The text of the module at `m`, as spans have it.
+fn text_of(sources: core.SourceMap, m: u64) -> Option<core.Span> {
+    if m >= sources.files.len() { return .None }
+    let base = sources.files[m].base
+    .Some(core.Span.new(base, base + sources.files[m].source.len()))
+}
+
+/// The canonical implementations of module `main` replace the imported ones for the same effect, in every module
+/// (§5.6.3). An effect with type parameters is left to the checker, which refuses two that overlap.
+fn replace_defaults(mut decls: Vec<ast.Decl>, mut declarations: Vec<Declaration>, main: str) {
+    let own: Set<str> = Set.new()
+    for d in declarations { if d.owner == main { let _ = own.insert(d.linked.clone()) } }
+    // One that no module declares, such as Iterate, is not among them.
+    let plain: Set<str> = Set.new()
+    let replaced: Set<str> = Set.new()
+    for d in decls {
+        if d is .Effect(e) && e.type_params.is_empty() { let _ = plain.insert(e.name.name.clone()) }
+        if d is .Machine(m) { if m.inline_effect is .Some(e) { if e.type_params.is_empty() { let _ = plain.insert(e.name.name.clone()) } } }
+        if d is .Impl(i) { if i.kind == ast.ImplKind.Canonical && own.contains(i.name.name) { let _ = replaced.insert(i.effect.name.clone()) } }
+    }
+    let gone: Set<str> = Set.new()
+    for d in decls { if d is .Impl(i) {
+        if i.kind == ast.ImplKind.Canonical && replaced.contains(i.effect.name) && plain.contains(i.effect.name) && !own.contains(i.name.name) { let _ = gone.insert(i.name.name.clone()) }
+    } }
+    if gone.len() == 0 { return }
+    decls = [d.clone() for d in decls if !gone.contains(d.name().name)]
+    declarations = [d.clone() for d in declarations if !gone.contains(d.linked)]
+}
+
+/// The module of the main file: the entry, or the test file that `telos test` has its own entry import.
 fn main_module(mods: Vec<Parsed>) -> u64 {
     for m in 0..mods.len() {
         if !mods[m].entry { continue }
@@ -672,7 +703,7 @@ fn main_module(mods: Vec<Parsed>) -> u64 {
 }
 
 /// A canonical implementation belongs to the module of its effect or of the type it is for (spec §5.6.3), seen through
-/// aliases. An import then never changes what another module selects. The file that runs is free to add one: nothing imports it.
+/// aliases. An import then never changes what another module selects. The main file is free to add one: nothing imports it.
 fn check_owner(d: ast.ImplDecl, own: str, declarations: Vec<Declaration>, by_linked: Map<str, u64>, aliases: Map<str, ast.TypeDecl>, mut out: Vec<core.Diagnostic>) {
     if d.kind != ast.ImplKind.Canonical { return }
     // An effect no module declares is the checker's to report.
@@ -686,7 +717,7 @@ fn check_owner(d: ast.ImplDecl, own: str, declarations: Vec<Declaration>, by_lin
             if declarations[t].owner != declarations[e].owner { places.push(", or module ${declarations[t].owner}, which declares ${declarations[t].name}") }
         }
     } }
-    out.push(error(CANONICAL, "A canonical implementation of ${declarations[e].name}${if d.effect_args.is_empty() { "" } else { " for this type" }} belongs in $places. Give this one a name and install it with given (spec §5.6.3)", d.span))
+    out.push(error(CANONICAL, "A canonical implementation of ${declarations[e].name}${if d.effect_args.is_empty() { "" } else { " for this type" }} belongs in $places${if d.effect_args.is_empty() { ", or in the main file" } else { "" }}. Give this one a name and install it with given (spec §5.6.3)", d.span))
 }
 
 /// A path can cross several transparent aliases before reaching an opaque or private declaration.

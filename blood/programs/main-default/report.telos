@@ -1,0 +1,33 @@
+// Uses Clock in every way that main.telos's default has to reach. Run by itself, all of it is 1000.
+import clock.{Clock}
+
+pub fn inferred() {
+    Clock.Now
+}
+
+pub fn pure() -> Int requires {} {
+    Clock.Now
+}
+
+pub fn listed() -> Int requires Clock {
+    Clock.Now
+}
+
+pub fn stored() {
+    fn {
+        Clock.Now
+    }
+}
+
+pub fn forked() {
+    Task.scope(fn {
+        Task.Fork(fn {
+            Clock.Now
+        }).Join
+    })
+}
+
+pub fn all() {
+    let later = stored()
+    (inferred(), pure(), listed(), later(), forked())
+}

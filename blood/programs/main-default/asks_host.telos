@@ -1,0 +1,14 @@
+// A default that asks the host, for a module that lets it.
+import clock.{Clock}
+import open
+
+effect Host =
+    | Time -> Int
+
+impl Clock requires Host {
+    Now => Host.Time
+}
+
+fn main() {
+    open.stamp()
+}

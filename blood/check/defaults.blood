@@ -1,0 +1,56 @@
+/// The main file's defaults (spec §5.6.3): its unnamed implementations, which also answer the requests of the modules it
+/// imports. What is wrong with one is said where it is written, not in the module that uses it.
+namespace check
+
+/// Whether `span` is in the main file. A copy made for one member of a type is where its template is.
+fn Checker.in_main(c: Checker, span: core.Span) -> bool {
+    let at = c.members.restore(span)
+    if c.main is .Some(m) { m.start <= at.start && at.start < m.end } else { false }
+}
+
+/// Report the overlap of implementations `i` and `j` for `shown` at the one of the main file, if the other is imported.
+/// Requests then go to the imported one, so that one mistake is one error.
+fn Checker.refuse_default(mut c: Checker, i: u64, j: u64, shown: str) -> bool {
+    let (a, b) = (c.in_main(c.canonicals[i].span), c.in_main(c.canonicals[j].span))
+    if a == b || shown.is_empty() { return false }
+    let own = if a { i } else { j }
+    if !c.refused_defaults.insert(c.canonicals[own].name.clone()) { return true }
+    let effect = c.canonicals[own].effect.clone()
+    c.error(CANONICAL, "$effect already has a default for $shown. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)", c.canonicals[own].span)
+    true
+}
+
+/// The main file's default that answers the request at `at`, if one does.
+fn Checker.main_default(c: Checker, at: core.Span) -> Option<u64> {
+    for w in c.canonical_wraps { if w.span == at { for l in w.layers {
+        let name = match l { .Canonical(n) => n.clone(), .Bind { name, .. } => name.clone(), _ => continue }
+        for i in 0..c.canonicals.len() { if c.canonicals[i].name == name && c.in_main(c.canonicals[i].span) { return .Some(i) } }
+    } } }
+    .None
+}
+
+/// Whether an imported module's clause is exceeded only because a default of the main file needs `v`'s effect. The module
+/// is right by itself, so the default is reported, once, with every place that does not allow what it needs.
+fn Checker.blame_default(mut c: Checker, v: Violation) -> bool {
+    if c.main.is_none() || c.in_main(v.origin.span) { return false }
+    let path = c.store.reqs.path(v.row, v.name)
+    if path.is_empty() { return false }
+    let at = path[path.len() - 1].at
+    let .Some(i) = c.main_default(at) else { return false }
+    let effect = c.canonicals[i].effect.clone()
+    let span = c.canonicals[i].span
+    let message = "This default for $effect needs ${v.effect}, which an imported module that uses $effect doesn't allow (spec §5.6.3)"
+    let owner = v.origin.owner.clone()
+    let who = if bounds_body(owner) { spoken_owner(owner) ?? "the code around it" } else { "the function type it is passed as" }
+    let place = core.Related { span: c.members.restore(c.site_extents.lookup(at) ?? at), message: "gets this default, and ${if who == "This closure" { "the closure around it" } else { who }} doesn't list ${v.effect}" }
+    for d in mut c.diags { if d.message == message && d.span == Option.Some(span) {
+        let a = d.advice()
+        if !a.related.contains(place) { a.related.push(place) }
+        d.advise(move a)
+        return true
+    } }
+    let d = core.Diagnostic { phase: .Check, severity: .Error, code: REQUIREMENTS, message, span: .Some(span) }
+    d.advise(core.Advice { related: [place], help: [core.Help { message: "handle ${v.effect} inside this default, or give it a name and install it with given where ${v.effect} is allowed" }] })
+    c.diags.push(move d)
+    true
+}

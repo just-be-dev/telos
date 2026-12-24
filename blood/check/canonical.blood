@@ -317,6 +317,7 @@ fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
     let shown = if overlap { std.text.join(c.store.format_many(first_of(a, k)), ", ") } else { "" }
     c.store.undo(move saved)
     if !overlap { return }
+    if c.refuse_default(i, j, shown) { return }
     let span = c.canonicals[i].span
     if k < a.len() {
         let names = c.param_names(effect)
