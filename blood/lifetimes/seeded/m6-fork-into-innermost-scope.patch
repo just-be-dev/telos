@@ -1,0 +1,14 @@
+Found as: unsound: 
+diff --git a/blood/check/capture_task.blood b/blood/check/capture_task.blood
+index da2e178..ca41f74 100644
+--- a/blood/check/capture_task.blood
++++ b/blood/check/capture_task.blood
+@@ -47,7 +47,7 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
+     let dest = if n == 0 { Ctx { frames: [], withs: [] } } else { a.task_scopes[n - 1].clone() }
+     // A scope that has a name may be one further out.
+     if object.kind is .Var(name) { if a.lookup(name) is .Some(h) { if h is .Value(v) {
+-        for r in v.roots { if a.scope_roots.contains(r.root) && a.roots[r.root].ctx.withs.len() < dest.withs.len() { dest = a.roots[r.root].ctx.clone() } }
++        for r in v.roots { if a.scope_roots.contains(r.root) && a.roots[r.root].ctx.withs.len() > dest.withs.len() { dest = a.roots[r.root].ctx.clone() } }
+     } } }
+     // The child body belongs to no enclosing scope of this task.
+     let scopes = std.mem.replace(mut a.task_scopes, [])

@@ -1,0 +1,144 @@
+namespace lifetimes
+
+struct Checked {
+    codes: Vec<str>
+    text: str
+    program: Option<embed.Program>
+}
+
+/// What the checker says of a program, and the program ready to run if it's verified.
+fn checked(text: str) -> Checked {
+    let out = Checked { codes: [], text: "", program: .None }
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return out }
+    let parsed = try syntax.parse(source)
+    if parsed is .Err(d) { out.codes.push("syntax"); out.text = d.render(source) }
+    let .Ok(program) = parsed else { return out }
+    let v = check.verify(program)
+    for d in v.report.diagnostics { if d.severity is .Error | .Incomplete { out.codes.push(d.code.clone()); out.text.push("${d.render(source)}; ") } }
+    if v.report.status is .Verified {
+        match move (try embed.Program.from_checked(check.compile(v.elaborated(), v.report))) { .Ok(p) => out.program = .Some(move p), .Err(e) => out.text = e.message() }
+    }
+    out
+}
+
+/// What is wrong with how Telos treats this way out, or "".
+fn judge(l: Language, w: Way) -> str {
+    let .Some(text) = written(l, w) else { return "" }
+    if known(l, w) { return "" }
+    let want = meaning(l, w)
+    let got = checked(text)
+    for code in got.codes { if code != "capture" && code != "affine" { return "unexpected: ${got.text}\n$text" } }
+    let ran = "refused"
+    if got.program is .Some(p) { ran = match (try p.call("main", [])) { .Ok(r) => r.display(), .Err(e) => "stopped: ${e.message()}" } }
+    if want.refuse != "" { return if ran == "refused" { "" } else { "unsound: verified, but ${want.refuse}: $ran" } }
+    if ran == "refused" { return if may_refuse(l, w) { "" } else { "strict: ${got.text}" } }
+    if ran != "${want.gives}" { return "runtime: gives $ran, not ${want.gives}\n$text" }
+    ""
+}
+
+/// The ways out of one scope with up to one step, by half of the sinks.
+struct Ways {
+    l: Language
+    source: u64
+    half: u64
+}
+
+impl verify.Model<Way, (u64, bool)> for Ways {
+    fn init(m: Ways, mut out: Vec<Way>) { for k in 0..m.l.sinks.len() { if k % 2 == m.half { out.push(Way { source: m.source, steps: [], sink: k }) } } }
+    fn actions(m: Ways, s: Way, mut out: Vec<(u64, bool)>) { if s.steps.is_empty() { for i in 0..m.l.steps.len() { out.push((i, false)) } } }
+    fn step(_m: Ways, s: Way, a: (u64, bool)) -> Option<Way> { let steps = s.steps.clone(); steps.push(a); .Some(Way { steps: move steps, ..s.clone() }) }
+    fn check(m: Ways, s: Way, mut broken: Vec<verify.FailureId>) {
+        let wrong = judge(m.l, s)
+        if wrong != "" { broken.push(verify.FailureId.invariant(show_way(m.l, s), .Custom(wrong))) }
+    }
+}
+
+fn found<A>(p: verify.Proof<A>) -> str {
+    match p {
+        .Violated { id, detail, .. } => match (try std.text.split_once(detail, "trace: ")) { .Ok(s) => s.after.clone(), .Err(_) => id.text() }
+        .Unknown { detail, .. } => "nothing was tried: $detail"
+        _ => ""
+    }
+}
+
+/// Every way with up to one step out of the scope named `source`, by every other sink from `half` on. `counts`: how many have to be refused, have to run, may do
+/// either, and are left out: they can't be written, or are known.
+fn every(source: str, half: u64, counts: str) needs { std.test.Asserts } {
+    let l = language()
+    let at = l.sources.len()
+    for i in 0..l.sources.len() { if l.sources[i].name == source { at = i } }
+    let g = verify.spec<Ways, Way, (u64, bool)>(Ways { l: l.clone(), source: at, half }).try_explore(verify.ExploreOptions { name: "lifetimes" })
+    assert found(g.verdict) == ""
+    assert g.verdict is .Proved(_)
+    assert g.space.states_len() == (l.sinks.len() + 1 - half) / 2 * (1 + l.steps.len())
+    let refused: u64 = 0
+    let run: u64 = 0
+    let either: u64 = 0
+    let left_out: u64 = 0
+    for k in 0..l.sinks.len() { for n in 0..l.steps.len() + 1 {
+        if k % 2 != half { continue }
+        let w = Way { source: at, steps: if n == 0 { [] } else { [(n - 1, false)] }, sink: k }
+        if written(l, w).is_none() || known(l, w) { left_out += 1 } else if meaning(l, w).refuse != "" { refused += 1 } else if may_refuse(l, w) { either += 1 } else { run += 1 }
+    } }
+    assert "$refused $run $either $left_out" == counts
+}
+
+/// How many ways with two steps each seed tries.
+const SHARE: u64 = 100
+
+test "ways out with two steps" (seed: u64) {
+    let l = language()
+    // Each step written in place or in a function of its own.
+    let kinds = 2 * l.steps.len()
+    let all = l.sources.len() * l.sinks.len() * kinds * kinds
+    let written_: u64 = 0
+    for n in 0..SHARE {
+        // A large prime spreads the ways of a seed over all of them, and the seeds together try each way once.
+        let i = (seed * SHARE + n) % all * 1_000_003 % all
+        let sink = i % l.sinks.len()
+        i = i / l.sinks.len()
+        let source = i % l.sources.len()
+        i = i / l.sources.len()
+        let w = Way { source, steps: [(i % kinds / 2, i % 2 == 1), (i / kinds / 2, i / kinds % 2 == 1)], sink }
+        if written(l, w).is_some() { written_ += 1 }
+        let wrong = judge(l, w)
+        assert (if wrong == "" { "" } else { "${show_way(l, w)}: $wrong" }) == ""
+    }
+    assert written_ > SHARE / 2
+}
+
+test "every way out: a number" { every("a number", 0, "0 432 0 0") }
+test "every way out, the other half: a number" { every("a number", 1, "0 384 0 0") }
+test "every way out: an installation" { every("an installation", 0, "344 81 7 0") }
+test "every way out, the other half: an installation" { every("an installation", 1, "344 40 0 0") }
+test "every way out: an installation itself" { every("an installation itself", 0, "344 81 7 0") }
+test "every way out, the other half: an installation itself" { every("an installation itself", 1, "344 40 0 0") }
+test "every way out: an operation" { every("an operation", 0, "344 81 7 0") }
+test "every way out, the other half: an operation" { every("an operation", 1, "344 40 0 0") }
+test "every way out: an installation with state" { every("an installation with state", 0, "346 80 6 0") }
+test "every way out, the other half: an installation with state" { every("an installation with state", 1, "344 40 0 0") }
+test "every way out: the default installation" { every("the default installation", 0, "43 389 0 0") }
+test "every way out, the other half: the default installation" { every("the default installation", 1, "0 384 0 0") }
+test "every way out: an actor" { every("an actor", 0, "0 382 0 50") }
+test "every way out, the other half: an actor" { every("an actor", 1, "0 334 0 50") }
+test "every way out: an exit" { every("an exit", 0, "346 40 46 0") }
+test "every way out, the other half: an exit" { every("an exit", 1, "344 24 16 0") }
+test "every way out: an exit itself" { every("an exit itself", 0, "22 32 24 354") }
+test "every way out, the other half: an exit itself" { every("an exit itself", 1, "0 21 7 356") }
+test "every way out: a continuation" { every("a continuation", 0, "2 16 30 384") }
+test "every way out, the other half: a continuation" { every("a continuation", 1, "43 3 2 336") }
+test "every way out: a continuation itself" { every("a continuation itself", 0, "2 14 25 391") }
+test "every way out, the other half: a continuation itself" { every("a continuation itself", 1, "0 3 1 380") }
+test "every way out: a task" { every("a task", 0, "342 81 7 2") }
+test "every way out, the other half: a task" { every("a task", 1, "342 40 0 2") }
+test "every way out: a task itself" { every("a task itself", 0, "21 56 1 354") }
+test "every way out, the other half: a task itself" { every("a task itself", 1, "0 32 0 352") }
+test "every way out: a task scope" { every("a task scope", 0, "342 81 7 2") }
+test "every way out, the other half: a task scope" { every("a task scope", 1, "342 40 0 2") }
+test "every way out: a file" { every("a file", 0, "342 81 7 2") }
+test "every way out, the other half: a file" { every("a file", 1, "299 35 0 50") }
+test "every way out: a mut" { every("a mut", 0, "346 80 6 0") }
+test "every way out, the other half: a mut" { every("a mut", 1, "344 40 0 0") }
+test "every way out: a handler's mut" { every("a handler's mut", 0, "2 40 6 384") }
+test "every way out, the other half: a handler's mut" { every("a handler's mut", 1, "43 5 0 336") }

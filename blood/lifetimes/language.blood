@@ -1,0 +1,278 @@
+/// The programs that the search for escapes tries: a scope with something that only works inside it, a few steps
+/// that wrap that thing or pass it around, and a way out of the scope. Nothing here is shared with the checker.
+///
+/// In the texts `@x` is the value so far, `@d` a harmless value of the same type, `@t` its type (written out only
+/// where the language needs it), `@r` a harmless result of the scope, `@s` the type of that result, `@n` the place of
+/// the step in the way, and `@u`, `@w` and `@p` use `@x`, `z` and `p`.
+namespace lifetimes
+
+/// Declarations, each with the text that needs it.
+fn library() -> Vec<(str, str)> { [
+    ("Counter", r#"effect Counter = | Next -> Int | Add(n: Int) -> Int
+"#)
+    ("fixed(", r#"impl fixed(n: Int) for Counter {
+    Next => n
+    Add(m) => n + m
+}
+"#)
+    ("own(", r#"impl own(n: Int) for Counter {
+    mut held = n
+    Next => held
+    Add(m) => held + m
+}
+"#)
+    ("Ask.Now", r#"effect Ask = | Now -> Int
+"#)
+    ("i.Give", r#"effect Giver<A> = | Give -> A
+"#)
+    ("Store", r#"effect Store<A> = | Put(z: A) -> Unit | Get -> A
+"#)
+    ("store(", r#"impl store<A>(first: A) for Store<A> {
+    mut held = first
+    Put(z) => { held = z }
+    Get => held
+}
+"#)
+    ("holder(", r#"impl holder<A>(z: A) for Store<A> {
+    Put(y) => ()
+    Get => z
+}
+"#)
+    ("lend(", r#"effect Lend<A> = | Lent(z: A) -> A | Two(n: Int, z: A) -> Unit
+impl lend<A>(first: A) for Lend<A> {
+    mut last = first
+    Lent(z) => {
+        let old = last
+        last = z
+        old
+    }
+    Two(n, z) => { last = z }
+}
+"#)
+    ("Full(", r#"type Box<A> = | Full(A) | Empty
+"#)
+    ("id(", r#"fn id(z) { z }
+"#)
+    ("first(", r#"fn first(p) {
+    let (a, b) = p
+    a
+}
+"#)
+    ("second(", r#"fn second(p) {
+    let (a, b) = p
+    b
+}
+"#)
+    ("pick(", r#"fn pick(a, b) { a }
+"#)
+    ("again(", r#"fn again(z, n) { n > 0 ? { again(z, n - 1) } ?? { z } }
+"#)
+    ("call(", r#"fn call(f, z) { f(z) }
+"#)
+    ("run(", r#"fn run(f, z) {
+    f(z)
+    ()
+}
+"#)
+    ("make(", r#"fn make(z) { fn { z } }
+"#)
+    ("put(", r#"fn put(z) { Store.Put(z) }
+"#)
+    ("File.open", r#"impl disk() for File {
+    Open(path) => Ok(1)
+    ReadLine(handle) => Ok("")
+    ReadAll(handle) => Ok("")
+    Write(handle, text) => ()
+    Close(handle) => ()
+}
+"#)
+] }
+
+/// A scope and the thing in it. `leaf` is that thing, `used` turns it into the number 7.
+struct Source {
+    name: str
+    open: str
+    close: str
+    leaf: str
+    used: str
+    /// Its type, and a value of it that works anywhere and gives 0; "" if none can be written.
+    ty: str = "fn() -> Int"
+    dummy: str = "fn { 0 }"
+    /// Whether it stops working when the scope ends (§6.3).
+    scoped: bool = true
+    /// Whether only the task that made it may use it (§7.1, §9, §9.2).
+    local: bool = false
+    /// Whether it may be used only once (§7).
+    once: bool = false
+    /// Whether using it leaves the scope at once (§7.1).
+    leaves: bool = false
+    /// Whether using it sends an argument somewhere. The checker then expects that any function near it may do so.
+    sends: bool = false
+    /// Whether it is resolved where it is used, not where it was made (§5.6.1).
+    late: bool = false
+    /// What passes on an error raised inside the scope (§8.3), or "-" if none is tried.
+    raises: str = ""
+    /// Whether it is a clause of a handler. A clause can't raise an error or `return`, and one written in place can't
+    /// use a `mut` around it, so only some ways out exist there.
+    clause: bool = false
+    /// Whether a `Result` that the scope gives joins the scope's own (§8.3.1).
+    joins: bool = false
+}
+
+fn sources() -> Vec<Source> {
+    let given = "{\n"
+    let clause = "({\n    let z = Ask.Now\n    @r\n} given impl Ask {\n    Now, k => {\n"
+    let tasks = "Task.scope(fn(tasks) {\n    let h = tasks.Fork(fn { 7 })\n"
+    [
+        Source { name: "a number", open: "{\n    let n = c.Next\n", close: "} given fixed(7) as c", leaf: "fn { n }", used: "@x()", scoped: false }
+        Source { name: "an installation", open: "$given", close: "} given fixed(7) as c", leaf: "fn { c.Next }", used: "@x()" }
+        Source { name: "an installation itself", open: "$given", close: "} given fixed(7) as c", leaf: "c", used: "{\n    let i: Counter = @x\n    i.Next\n}", ty: "Counter", dummy: "d" }
+        Source { name: "an operation", open: "$given", close: "} given fixed(7) as c", leaf: "c.Add", used: "@x(0)", ty: "fn(Int) -> Int", dummy: "fn(n: Int) { 0 }", sends: true }
+        Source { name: "an installation with state", open: "$given", close: "} given own(7) as c", leaf: "fn { c.Next }", used: "@x()", local: true }
+        Source { name: "the default installation", open: "$given", close: "} given fixed(7)", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true }
+        Source { name: "an actor", open: "actor(fixed(7), fn {\n", close: "})", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true, raises: "-", joins: true }
+        Source { name: "an exit", open: "boundary(fn(exit) {\n", close: "})", leaf: "fn {\n    exit(@r)\n    7\n}", used: "@x()", local: true, leaves: true, sends: true, raises: "!" }
+        Source { name: "an exit itself", open: "boundary(fn(exit) {\n", close: "})", leaf: "exit", used: "{\n    @x(@r)\n    7\n}", ty: "", dummy: "", local: true, leaves: true, sends: true, raises: "-" }
+        Source { name: "a continuation", open: "$clause", close: "    }\n})", leaf: "fn {\n    let z = k(1)\n    7\n}", used: "@x()", once: true, clause: true }
+        Source { name: "a continuation itself", open: "$clause", close: "    }\n})", leaf: "k", used: "{\n    let z = @x(1)\n    7\n}", ty: "", dummy: "fn(n: Int) { @r }", once: true, clause: true }
+        Source { name: "a task", open: "$tasks", close: "})!", leaf: "fn { h.Join }", used: "@x()", joins: true }
+        Source { name: "a task itself", open: "$tasks", close: "})!", leaf: "h", used: "{\n    let i = @x\n    i.Join\n}", ty: "", dummy: "", joins: true }
+        Source { name: "a task scope", open: "$tasks", close: "})!", leaf: "fn {\n    tasks.Fork(fn { 1 })\n    7\n}", used: "@x()", joins: true }
+        Source { name: "a file", open: "match File.open(\"a\", fn(file) {\n", close: "}) {\n    Ok(z) => z\n    Err(_) => @r\n}", leaf: "fn {\n    match file.ReadAll {\n        Ok(_) => 7\n        Err(_) => 8\n    }\n}", used: "@x()", raises: "-", joins: true }
+        Source { name: "a mut", open: "(fn {\n    mut m = 7\n", close: "})()", leaf: "fn { m }", used: "@x()", local: true, raises: "!" }
+        Source { name: "a handler's mut", open: "({ i.Give } given impl Giver<@s> {\n    mut m = 7\n    Give => {\n", close: "    }\n} as i)", leaf: "fn { m }", used: "@x()", local: true, clause: true }
+    ]
+}
+
+/// What a step does with the value, by the spec.
+@derive(Copy, Eq)
+enum Does {
+    /// The new value holds the old one; `out` takes it out again (§6.4.1, transitivity).
+    Holds
+    /// The new value is the old one (§6.4.1, generic calls, alternatives and mutation).
+    Same
+    /// A number that was beside it (§6.4.1, projection).
+    Beside
+    /// It is used now, and the number stays (§6.3).
+    Reads
+}
+
+struct Step {
+    name: str
+    text: str
+    does: Does = .Same
+    out: str = ""
+    /// The type of the new value.
+    ty: str = "@t"
+    /// Whether it goes to another task (§9.2, §9.4.2).
+    shares: bool = false
+    /// Whether it is copied (§7).
+    copies: bool = false
+    /// Whether a handler could give it back. The checker then takes it to outlive the handler (§6.4.2, "reject the transfer").
+    kept: bool = false
+    /// Whether it goes through a call or a cell, where the checker loses who may still use a continuation or an exit.
+    moves: bool = false
+    /// Whether a `Result` joins the one that the step makes (§8.4, §9.1), so that it isn't what the step says.
+    joins: bool = false
+    /// A declaration it needs.
+    decl: str = ""
+}
+
+fn steps() -> Vec<Step> {
+    let all = [
+        Step { name: "in a closure", moves: true, text: "fn { @x }", does: .Holds, out: "@x()", ty: "fn() -> @t" }
+        Step { name: "in a tuple", moves: true, text: "(1, @x)", does: .Holds, out: "second(@x)", ty: "(Int, @t)" }
+        Step { name: "in a record", text: "{ a: @x, n: 1 }", does: .Holds, out: "@x.a", ty: "{ a: @t, n: Int }" }
+        Step { name: "in a list", text: "[@x]", does: .Holds, out: "@x[0]", ty: "List<@t>" }
+        Step { name: "in Some", text: "Some(@x)", does: .Holds, out: "match @x {\n    Some(z) => z\n    None => @d\n}", ty: "Option<@t>" }
+        Step { name: "in a case", text: "Full(@x)", does: .Holds, out: "match @x {\n    Full(z) => z\n    Empty => @d\n}", ty: "Box<@t>" }
+        Step { name: "in Ok", joins: true, text: "({ @x })", does: .Holds, out: "match @x {\n    Ok(z) => z\n    Err(_) => @d\n}", ty: "Result<@t, Never>" }
+        Step { name: "in an error", text: "({\n    1 > 0 ?> Low@n(@x)\n    1\n})", does: .Holds, out: "match @x {\n    Err(Low@n(z)) => z\n    Ok(_) => @d\n}", ty: "Result<Int, Low@n>", decl: "error Low@n(z: @t)\n" }
+        Step { name: "in a description", text: "Effect<Store<@t>>.Put(@x)", does: .Holds, out: "match @x {\n    Store.Put(z) => z\n    _ => @d\n}", ty: "Effect<Store<@t>, Unit>" }
+        Step { name: "in a partial application", moves: true, text: "pick(@x, _)", does: .Holds, out: "@x(1)", ty: "fn(Int) -> @t" }
+        Step { name: "in a closure made by a function", moves: true, text: "make(@x)", does: .Holds, out: "@x()", ty: "fn() -> @t" }
+        Step { name: "in two places", moves: true, text: "(@x, @x)", does: .Holds, out: "{\n    let (p, q) = @x\n    let y = @p\n    q\n}", ty: "(@t, @t)", copies: true }
+        Step { name: "through a function", moves: true, text: "id(@x)" }
+        Step { name: "out of a pair", moves: true, text: "first((@x, 1))" }
+        Step { name: "beside it in a pair", moves: true, text: "second((@x, 5))", does: .Beside }
+        Step { name: "out of a record", text: "{ a: @x, n: 1 }.a" }
+        Step { name: "beside it in a record", text: "{ a: @x, n: 5 }.n", does: .Beside }
+        Step { name: "beside it in a pattern", text: "{\n    let (p, q) = (@x, 5)\n    q\n}", does: .Beside }
+        Step { name: "out of a pattern", text: "match Full(@x) {\n    Full(z) => z\n    Empty => @d\n}" }
+        Step { name: "in the first branch", text: "1 > 0 ? { @x } ?? { @d }" }
+        Step { name: "in the other branch", text: "1 < 0 ? { @d } ?? { @x }" }
+        Step { name: "out of a loop", text: "loop { break @x }" }
+        Step { name: "through each item", moves: true, text: "{\n    mut o = @d\n    for z in [@x] { o = z }\n    o\n}" }
+        Step { name: "through recursion", moves: true, text: "again(@x, 2)" }
+        Step { name: "through a callback", moves: true, text: "call(fn(z) { z }, @x)" }
+        Step { name: "kept by a callback", moves: true, text: "{\n    mut o = @d\n    run(fn(z) { o = z }, @x)\n    o\n}" }
+        Step { name: "kept by the callback of each", moves: true, text: "{\n    mut o = @d\n    List.each([@x], fn(z) { o = z })\n    o\n}" }
+        Step { name: "through map", moves: true, text: "List.map([@x], fn(z) { z })[0]" }
+        Step { name: "through filled", moves: true, text: "List.filled(2, @x)[1]", copies: true }
+        Step { name: "through a cell", moves: true, text: "{\n    mut o = @d\n    o = @x\n    o\n}" }
+        Step { name: "through a cell read by an earlier closure", moves: true, text: "{\n    mut o = @d\n    let g = fn { o }\n    o = @x\n    g()\n}" }
+        Step { name: "through an item in place", moves: true, text: "{\n    mut o = [@d]\n    o[0] = @x\n    o[0]\n}" }
+        Step { name: "through a field in place", moves: true, text: "{\n    mut o = { a: @d, n: 1 }\n    o.a = @x\n    o.a\n}" }
+        Step { name: "through a handler's argument", kept: true, text: "({ i.Get } given holder(@x) as i)" }
+        Step { name: "through a default handler's argument", kept: true, text: "(Store<@t>.Get given holder(@x))" }
+        Step { name: "through a handler written in place", kept: true, text: "({ i.Get } given impl Store<@t> {\n    Put(z) => ()\n    Get => @x\n} as i)" }
+        Step { name: "through a handler's state", kept: true, text: "({\n    i.Put(@x)\n    i.Get\n} given store(@d) as i)" }
+        Step { name: "through a default handler's state", kept: true, text: "({\n    Store<@t>.Put(@x)\n    Store<@t>.Get\n} given store(@d))" }
+        Step { name: "through an operation with an answer", kept: true, text: "({\n    let z = i.Lent(@x)\n    i.Lent(@d)\n} given lend(@d) as i)" }
+        Step { name: "joined from a task", joins: true, moves: true, text: "Task.scope(fn(all) {\n    let t = all.Fork(fn { @x })\n    t.Join\n})!", shares: true }
+        Step { name: "through an actor", kept: true, text: "actor(kept@n(@x), fn { Kept@n.Now })", shares: true, decl: "effect Kept@n = | Now -> @t\nimpl kept@n(z: @t) for Kept@n { Now => z }\n" }
+        Step { name: "through a bracket", moves: true, text: "bracket(fn { @x }, fn(z) { () }, fn(z) { z })" }
+        Step { name: "through an exit", moves: true, text: "boundary(fn(leave) { leave(@x) })" }
+        Step { name: "returned", moves: true, text: "(fn { return @x })()" }
+        Step { name: "propagated", moves: true, text: "match ((fn {\n    let z = Ok(@x)\n    Ok(z!)\n})()) {\n    Ok(z) => z\n    Err(_) => @d\n}" }
+        Step { name: "read", text: "{\n    let n = @u\n    fn { n }()\n}", does: .Reads }
+        Step { name: "read by a function", moves: true, text: "call(fn(z: @t) { @w }, @x)", does: .Reads }
+    ]
+    let out: Vec<Step> = []
+    for s in all {
+        if s.does is .Beside | .Reads { out.push(Step { ty: "Int", ..s.clone() }) } else { out.push(s.clone()) }
+    }
+    out
+}
+
+/// A way out of the scope. The program is `before`, the scope with `inside` at its end, then `after`,
+/// where `@o` is what came out.
+struct Sink {
+    name: str
+    inside: str
+    before: str = ""
+    after: str = ""
+    out: str = "@o"
+    /// Whether the value itself gets out.
+    crosses: bool = true
+    /// Whether the scope's result is the value; else it's a number.
+    result: bool = false
+    /// Whether a task runs what gets out (§9).
+    shares: bool = false
+    raises: bool = false
+    /// Whether a clause can do it.
+    clause: bool = false
+}
+
+fn sinks() -> Vec<Sink> {
+    let shelf = "} given store(@d)"
+    [
+        Sink { name: "nowhere", inside: "@u", crosses: false, clause: true }
+        Sink { name: "as the result", inside: "@x", result: true, clause: true }
+        Sink { name: "by return", before: "(fn {\n", inside: "return @x", after: "\n})()", result: true }
+        Sink { name: "as an error", before: "match ({\n", inside: "1 > 0 ?> Out(@x)\n7", after: "\n}) {\n    Err(Out(z)) => z\n    Ok(_) => @d\n}", raises: true }
+        Sink { name: "into a cell", before: "mut out = @d\nlet z = ", inside: "out = @x\n7", out: "out" }
+        Sink { name: "into an item", before: "mut out = [@d]\nlet z = ", inside: "out[0] = @x\n7", out: "out[0]" }
+        Sink { name: "into a cell by a callback", before: "mut out = @d\nlet z = ", inside: "run(fn(z) { out = z }, @x)\n7", out: "out" }
+        Sink { name: "into a cell by an earlier closure", before: "mut out = @d\nlet z = ", inside: "mut late = @d\nlet save = fn { out = late }\nlate = @x\nsave()\n7", out: "out" }
+        Sink { name: "to a handler", before: "{\n    let z = ", inside: "Store.Put(@x)\n7", after: "\n    Store.Get\n$shelf" }
+        Sink { name: "to a handler with a name", before: "{\n    let z = ", inside: "o.Put(@x)\n7", after: "\n    o.Get\n$shelf as o" }
+        Sink { name: "to a handler by a description", before: "{\n    let z = ", inside: "Effect.perform(Effect<Store<@t>>.Put(@x))\n7", after: "\n    Store.Get\n$shelf" }
+        Sink { name: "to a handler by an operation value", before: "{\n    let z = ", inside: "let p = Store<@t>.Put\np(@x)\n7", after: "\n    Store.Get\n$shelf" }
+        Sink { name: "to a handler by a partial application", before: "{\n    let z = ", inside: "let p = Lend.Two(1, _)\np(@x)\n7", after: "\n    Lend.Lent(@d)\n} given lend(@d)" }
+        Sink { name: "to a handler by a function", before: "{\n    let z = ", inside: "put(@x)\n7", after: "\n    Store.Get\n$shelf" }
+        Sink { name: "through an exit", before: "boundary(fn(away) {\n    let z = ", inside: "away(@x)\n7", after: "\n    @d\n})" }
+        Sink { name: "through an exit by a function", before: "boundary(fn(away) {\n    let z = ", inside: "call(away, @x)\n7", after: "\n    @d\n})" }
+        Sink { name: "into a task", before: "Task.scope(fn(all) {\n    let z = ", inside: "all.Fork(fn { @u })\n7", after: "\n    7\n})!", shares: true }
+    ]
+}

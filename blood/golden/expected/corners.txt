@@ -1341,7 +1341,6 @@ check: rejected
 :10:60: error[capture]: The result of this `given` retains `c` (through the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :11:60: error[capture]: The result of this `given` retains `c` (through the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :12:59: error[capture]: The result of this `given` retains `c` (through the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:13:63: error[capture]: The result of this `given` retains `c` (through the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :14:58: error[capture]: The result of this `given` retains `c` (through the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :17:72: error[capture]: The result of this `given` retains `c` (through the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :18:78: error[capture]: The result of this `given` retains `c` (through the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -1398,7 +1397,6 @@ check: rejected
 :23:68: error[capture]: The result of this `given` retains `c` (through the result of bracket body, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :26:23: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :26:24: error[type-mismatch]: The result of bracket's acquire must be known here (a resource, or a Result when acquiring can fail); annotate it
-:29:16: error[affine]: The answer of this clause retains the continuation `k` beyond its clause; a continuation may only be resumed or discarded there (§7)
 :29:24: error[affine]: Passing this argument uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :32:25: error[affine]: this callee (not known to use it once) may use the one-shot continuation `k` more than once (§7, §6.4.2)
   a: fn() -> fn() -> Int
@@ -1473,7 +1471,7 @@ format cd6b07ef48ce
 === blood/check/corners/capture-cause-of-bound-error.telos
 parse d0ef35f40fbd fc85e4756596
 check: rejected
-:10:7: error[capture]: The result of this `given` retains `c` (through the payload of `Ok`, then the result of `may`, then the payload of `Low`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:9:24: error[capture]: The error raised here retains `c` (through a diagnostic cause, then the payload of `Err`, then the result of `may`, then the payload of `Low`, then a closure captur... 266 characters d436aa979c03
   from: from(Int) for Counter
   main: fn() -> Result<Int, High>
   may: fn(fn() -> Int) -> Result<Int, Low>
@@ -1595,6 +1593,7 @@ check: rejected
 :11:12: incomplete[unchecked]: A failure in the completion clause of a propagates to the function that installs it; that destination is not checked
 :11:12: error[capture]: The error raised here retains a local mutable binding `n` (through the payload of `Bad`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :11:12: error[capture]: The error raised here retains a local mutable binding `m` (through the payload of `Bad`, then a closure capturing `m`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+:19:19: error[capture]: The result of this clause retains a local mutable binding `n` (through the payload of `A`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :20:20: error[control]: return outside a function
   a: a() for Counter
   b: b() for B
@@ -1662,7 +1661,9 @@ parse aa04ff8f7a5a ee4ce2d9e910
 check: rejected
 :6:22: error[affine]: `once` (not known to use it once) may use the one-shot continuation `k` more than once (§7, §6.4.2)
 :12:26: error[affine]: the partial application of `Two` may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:12:26: error[affine]: An argument of `Two` retains the continuation `k` beyond its clause; a continuation may only be resumed or discarded there (§7)
 :19:26: error[affine]: the partial application of `Two` may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:19:26: error[affine]: An argument of `Two` retains the continuation `k` beyond its clause; a continuation may only be resumed or discarded there (§7)
   a: a() for Counter
   b: b() for Counter
   c: c() for Counter
@@ -1700,10 +1701,10 @@ format a6bc0003326a
 === blood/check/corners/capture-description-continuation.telos
 parse 48cd61a30e75 5bd6094e3c3c
 check: rejected
-:6:24: error[affine]: The implementation that answers this description may use the one-shot continuation `k` more than once (§7, §6.4.2)
-:7:24: error[affine]: The implementation that answers this description may use the one-shot continuation `k` more than once (§7, §6.4.2)
-:14:24: error[affine]: The implementation that answers this description may use the one-shot continuation `k` more than once (§7, §6.4.2)
-:18:31: error[affine]: The implementation that answers this description may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:6:24: error[affine]: An argument of the performed request retains the continuation `k` (through a described argument) beyond its clause; a continuation may only be resumed or discarded there (§7)
+:7:24: error[affine]: An argument of the performed request retains the continuation `k` (through a described argument) beyond its clause; a continuation may only be resumed or discarded there (§7)
+:14:24: error[affine]: An argument of the performed request retains the continuation `k` (through a described argument) beyond its clause; a continuation may only be resumed or discarded there (§7)
+:18:31: error[affine]: An argument of the performed request retains the continuation `k` (through a described argument) beyond its clause; a continuation may only be resumed or discarded there (§7)
   keep: keep() for Counter
   main: fn() -> Int
   other: other() for Counter
@@ -1805,7 +1806,6 @@ parse 98f3353f762b da3daa004a24
 check: rejected
 :6:9: error[capture]: The value stored in `r` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :7:9: error[capture]: The value stored in `r` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:10:8: error[capture]: The result of this `given` retains `c` (through field `n`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :16:9: error[affine]: This assignment uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :17:12: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
   from: from(Int) for Counter
@@ -1889,11 +1889,15 @@ signatures a5404d23e6be
 format same
 === blood/check/corners/capture-fork-nested-scopes.telos
 parse 8a1f1d786c34 0085505f29ae
-check: rejected
-:3:20: error[capture]: The result of `Task.scope` retains a task handle, which is valid only inside its `Task.scope` call (§9)
+check: verified
   main: fn() -> Result<Int, Never>
 signatures 58581ba550f5
 format same
+artifact v4 3118 b58c69c9cd89
+contract 8062b65ad743
+bindings 02cc2f4170b8 43f5b4a5bb8a 05dbb015e0d3
+> {"call":"main","args":[]}
+< {"ok":{"int":"1"}} Ok(1)
 === blood/check/corners/capture-fork-on-other-receivers.telos
 parse 14027518203c 4b01a803e932
 check: rejected
@@ -1928,7 +1932,7 @@ format same
 parse c3f3bda5834c d2eed2d6e39c
 check: rejected
 :6:8: error[capture]: The result of this `given` retains `c` (through field `a`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:18:8: error[capture]: The result of this `given` retains `c` (through position 0, then the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:18:8: error[capture]: The result of this `given` retains `c` (through position 1, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
   call: fn(Int) -> Result<(Int, fn() -> Int), Never>
   from: from(Int) for Counter
   main: fn(Int) -> Result<{ a: fn() -> Int, b: Int }, Never>
@@ -1958,7 +1962,6 @@ format a0e66e4245cd
 parse 5fb4933a62cd 129d3c5c817a
 check: rejected
 :11:13: error[capture]: The result of this closure retains the incoming requirement Database beyond this call
-:20:12: error[capture]: The answer of this clause retains the incoming requirement Database beyond this call
   a: fn() -> Int
   b: fn() -> fn() -> Int
   keep: keep() for Database
@@ -1972,7 +1975,6 @@ check: rejected
 :4:30: error[capture]: The result of this function retains the incoming requirement Database beyond this call
 :5:30: error[capture]: The result of this function retains the incoming requirement Database beyond this call
 :6:30: error[capture]: The result of this function retains the incoming requirement Database beyond this call
-:7:40: error[capture]: The result of this function retains the incoming requirement Database beyond this call
 :10:14: error[capture]: An argument of `Put` retains the incoming requirement Database beyond this call
 :13:32: error[capture]: The returned value retains the incoming requirement Database beyond this call
 :15:13: error[capture]: An argument of `Put` retains the incoming requirement Database beyond this call
@@ -2166,8 +2168,11 @@ format 53acb53bba5a
 === blood/check/corners/capture-operation-values-called.telos
 parse 3590200b7abf f8f9f26faaba
 check: rejected
+:24:10: error[affine]: An argument kept by this callee retains the continuation `k` beyond its clause; a continuation may only be resumed or discarded there (§7)
 :24:21: error[affine]: this callee may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:25:10: error[affine]: An argument kept by this callee retains the continuation `k` (through a closure capturing `k`) beyond its clause; a continuation may only be resumed or discarded there (§7)
 :25:11: error[affine]: this callee may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:27:10: error[affine]: An argument kept by this callee retains the continuation `k` beyond its clause; a continuation may only be resumed or discarded there (§7)
 :27:11: error[affine]: this callee may use the one-shot continuation `k` more than once (§7, §6.4.2)
   a: fn() -> Result<Int, Never>
   b: fn() -> Result<Int, Never>
@@ -2179,10 +2184,8 @@ format eebe9aee3ee5
 === blood/check/corners/capture-optional-members.telos
 parse 4f3272ef829d 4b95185c6891
 check: rejected
-:7:8: error[capture]: The result of this `given` retains `c` (through field `n`, then the payload of `Some`, then field `f`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :13:8: error[capture]: The result of this `given` retains `c` (through field `f`, then the payload of `Some`, then field `f`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :16:5: error[absence]: This result needs an optional success type because `?` can exit with None. Use `!` to propagate the error and return the payload.
-:20:8: error[capture]: The result of this `given` retains `c` (through the result of this callee, then the payload of `Some`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
   a: fn(Bool) -> Result<Int?, Never>
   d: fn(Bool) -> Result<fn() -> Int, Never>
   e: fn(Bool) -> Result<Int, Never>
@@ -2253,7 +2256,6 @@ check: rejected
 :30:8: error[capture]: The result of this `given` retains `c` (through position 1, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :38:8: error[capture]: The result of this `given` retains `c` (through position 1, then position 1, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :46:8: error[capture]: The result of this `given` retains `c` (through the payload of `Box`, then the payload of `Box`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:54:8: error[capture]: The result of this `given` retains `c` (through position 0, then the payload of `Some`, then the payload of `Some`, then position 1, then a closure capturing `c`), ... 256 characters 8d4940b5698b
   alias: fn() -> Result<(Int, fn() -> Int), Never>
   alternatives: fn() -> Result<fn() -> Int, Never>
   from: from(Int) for Counter
@@ -2293,7 +2295,6 @@ format 845e584184c9
 parse d16d7afd2e4f 7e69493b9be5
 check: rejected
 :5:31: error[capture]: The error propagated here retains `c` (through the result of `may`, then the payload of `Low`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:5:33: error[capture]: The result of this `given` retains `c` (through the result of `may`, then the payload of `Low`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :9:10: error[capture]: The error propagated here retains `c` (through the result of `may`, then the payload of `Low`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
   from: from(Int) for Counter
   main: fn() -> Result<Int, Low>
@@ -2363,7 +2364,7 @@ format same
 parse 71c9e1e96450 282f35cf8872
 check: rejected
 :8:8: error[capture]: The result of this `given` retains `c` (through an error raised in the block, then the payload of `Low`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:11:58: error[capture]: The result of this `given` retains `c` (through the payload of `Low`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:11:31: error[capture]: The error raised here retains `c` (through the payload of `Low`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
   a: fn() -> Result<Int, Low>
   b: fn() -> Result<Int, Low>
   from: from(Int) for Counter
@@ -2374,7 +2375,6 @@ parse b9028ab23436 8e93d1de152b
 check: rejected
 :12:26: error[record]: A spread cannot overwrite the explicit field f (§2.3.2)
 :19:8: error[capture]: The result of this `given` retains `c` (through a spread record, then an item, then field `f`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:26:8: error[capture]: The result of this `given` retains `c` (through field `n`, then a spread record, then an item, then field `f`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
   a: fn() -> Result<Int, Never>
   b: fn() -> Result<{ f: fn() -> Int, n: Int }, Never>
   d: fn() -> Result<{ f: fn() -> Int, n: Int }, Never>
@@ -2385,7 +2385,7 @@ format 95654569275a
 === blood/check/corners/capture-recursive-summaries.telos
 parse 1bd637feef0b 80a203d00dfd
 check: rejected
-:14:8: error[capture]: The result of this `given` retains `c` (through position 0, then position 1, then the result of `chain`, then position 0, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:14:8: error[capture]: The result of this `given` retains `c` (through position 1, then the result of `even`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :16:44: error[capture]: The result of this `given` retains `c` (through the result of `chain`, then position 0, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :17:42: error[capture]: The result of this `given` retains `c` (through the result of `wrap`, then a closure capturing `f`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :18:63: error[capture]: The result of this `given` retains `c` (through the result of `apply`, then the result of this callee, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -2408,6 +2408,7 @@ format 8ce7fcf4d170
 parse 27fb5adfaaa3 ae49e5ca9f7e
 check: rejected
 :10:8: error[capture]: The result of this `given` retains `c` (through the payload of `Sink.Put`, then a described argument, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:22:39: error[capture]: An argument of the performed request retains `c` (through a described argument, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
   a: fn() -> Result<fn() -> Int, Never>
   b: fn(Effect<Sink>) -> Int
   d: fn() -> Result<Int, Never>

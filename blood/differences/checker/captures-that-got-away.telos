@@ -1,0 +1,132 @@
+effect Counter = | Next -> Int
+effect Store = | Put(f: fn() -> Int) -> Unit | Get -> fn() -> Int
+
+impl fixed(n: Int) for Counter { Next => n }
+
+impl store() for Store {
+    mut held = fn { 0 }
+    Put(f) => { held = f }
+    Get => held
+}
+
+impl holder(f: fn() -> Int) for Store {
+    Put(g) => ()
+    Get => f
+}
+
+impl passes_on() for Store {
+    Put(f) => Store.Put(f)
+    Get => fn { 0 }
+}
+
+fn apply(f, x) {
+    f(x)
+    ()
+}
+
+// A handler gives back what it got.
+fn from_the_state_of_a_handler() {
+    {
+        {
+            s.Put(fn { c.Next })
+            s.Get
+        } given store() as s
+    } given fixed(1) as c
+}
+
+fn from_the_argument_of_a_handler() {
+    { h.Get given holder(fn { c.Next }) as h } given fixed(1) as c
+}
+
+// A handler hands it to another one, further out.
+fn through_a_clause() {
+    {
+        { { Store.Put(fn { c.Next }) } given passes_on() } given fixed(1) as c
+        (Store.Get)()
+    } given store()
+}
+
+// Requests that aren't written as a call of the operation.
+fn by_a_description() {
+    {
+        { Effect.perform(Effect<Store>.Put(fn { c.Next })) } given fixed(1) as c
+        (Store.Get)()
+    } given store()
+}
+
+fn by_an_operation_value() {
+    {
+        {
+            let put = Store.Put
+            put(fn { c.Next })
+        } given fixed(1) as c
+        (Store.Get)()
+    } given store()
+}
+
+// A function gives a callback something, and the callback keeps it.
+fn by_a_callback() {
+    mut out = fn { 0 }
+    { apply(fn(x) { out = x }, fn { c.Next }) } given fixed(1) as c
+    out()
+}
+
+fn by_a_callback_into_a_task() {
+    mut n = 1
+    Task.scope(fn(tasks) {
+        apply(fn(f) {
+            tasks.Fork(f)
+            ()
+        }, fn { n })
+        n = 2
+    })!
+}
+
+fn by_an_exit_given_away() {
+    boundary(fn(exit) {
+        { apply(exit, fn { c.Next }) } given fixed(1) as c
+        fn { 0 }
+    })()
+}
+
+// A closure reads a cell after something else was stored in it.
+fn from_a_cell_read_later() {
+    let f = {
+        mut cell = fn { 0 }
+        let get = fn { cell }
+        cell = fn { c.Next }
+        get()
+    } given fixed(1) as c
+    f()
+}
+
+// A task uses the installation that is the default where it is forked, or a scope inside the one it lives in.
+fn by_a_default_of_a_task() {
+    Task.scope(fn(tasks) {
+        {
+            tasks.Fork(fn { Counter.Next })
+            ()
+        } given fixed(1)
+    })!
+}
+
+fn by_a_task_of_an_outer_scope() {
+    Task.scope(fn(outer) {
+        Task.scope(fn(inner) {
+            let a = inner.Fork(fn { 1 })
+            outer.Fork(fn { a.Join })
+            ()
+        })!
+    })!
+}
+
+// Accepted: the handler is inside, or keeps nothing.
+fn inside() {
+    {
+        {
+            s.Put(fn { 1 })
+            apply(fn(x) { s.Put(x) }, fn { 2 })
+            (s.Get)() + c.Next
+        } given store() as s
+    } given fixed(1) as c
+}

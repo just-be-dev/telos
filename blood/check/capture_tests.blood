@@ -61,3 +61,87 @@ test "diverged branches do not join" {
     let j = (Paths { diverged: true }).join(a)
     assert j.uses[0].always && j.uses[0].at == at_(1)
 }
+
+/// The lines of the capture errors in `body`, which follows two effects with a few implementations.
+fn escapes(body: str) -> str {
+    let text = "effect Counter = | Next -> Int\nimpl fixed(n: Int) for Counter { Next => n }\neffect Store = | Put(f: fn() -> Int) -> Unit | Get -> fn() -> Int\nimpl store() for Store {\n mut held = fn { 0 }\n Put(f) => { held = f }\n Get => held\n}\nimpl holder(f: fn() -> Int) for Store { Put(g) => ()\n Get => f\n}\nimpl passes_on() for Store { Put(f) => Store.Put(f)\n Get => fn { 0 }\n}\nfn apply(f, x) { f(x)\n ()\n}\nfn main() {\n$body\n}\n"
+    let made = try core.Source.new("t", text)
+    let .Ok(source) = made else { return "too large" }
+    let parsed = try syntax.parse(source)
+    if parsed is .Err(d) { return d.render(source) }
+    let .Ok(program) = parsed else { return "" }
+    let out: Vec<str> = []
+    for d in check(program).diagnostics { out.push(if d.code == CAPTURE { "${(if d.js_location(source) is .Some(at) { at.0.to_u64() } else { 0 }) - 18}" } else { d.render(source) }) }
+    std.text.join(out, " ")
+}
+
+test "a handler can give its arguments back" {
+    assert escapes("{ { s.Put(fn { c.Next })\n s.Get } given store() as s } given fixed(1) as c") == "1"
+    assert escapes("{ h.Get given holder(fn { c.Next }) as h } given fixed(1) as c") == "1"
+    assert escapes("{ { s.Put(fn { 1 })\n s.Get } given store() as s } given fixed(1) as c") == ""
+}
+
+test "a handler can pass its arguments on" {
+    assert escapes("{\n { { Store.Put(fn { c.Next }) } given passes_on() } given fixed(1) as c\n Store.Get } given store()") == "2"
+    assert escapes("{\n { { Store.Put(fn { c.Next }) } given passes_on() } given store()\n 1 } given fixed(1) as c") == "2"
+}
+
+test "requests by a description or a value of the operation" {
+    assert escapes("{\n { Effect.perform(Effect<Store>.Put(fn { c.Next })) } given fixed(1) as c\n Store.Get } given store()") == "2"
+    assert escapes("{\n { let put = Store.Put\n put(fn { c.Next }) } given fixed(1) as c\n Store.Get } given store()") == "3"
+}
+
+test "a callback that keeps what a function gives it" {
+    assert escapes("mut out = fn { 0 }\n{ apply(fn(x) { out = x }, fn { c.Next }) } given fixed(1) as c\nout()") == "2"
+    assert escapes("mut out = fn { 0 }\n{ apply(fn(x) { let y = x }, fn { c.Next }) } given fixed(1) as c\nout()") == ""
+    assert escapes("mut n = 1\nTask.scope(fn(tasks) {\n apply(fn(f) { tasks.Fork(f)\n () }, fn { n })\n})!") == "3"
+}
+
+test "a closure reads what a cell holds when it runs" {
+    assert escapes("{ mut o = fn { 0 }\n let get = fn { o }\n o = fn { c.Next }\n get()\n} given fixed(1) as c") == "5"
+}
+
+test "a task uses the installations that are the defaults where it's forked" {
+    assert escapes("Task.scope(fn(tasks) {\n { tasks.Fork(fn { Counter.Next })\n () } given fixed(1)\n})!") == "2"
+    assert escapes("{ Task.scope(fn(tasks) { tasks.Fork(fn { Counter.Next })\n () })! } given fixed(1)") == ""
+    assert escapes("Task.scope(fn(tasks) {\n let go = fn { tasks.Fork(fn { Counter.Next })\n () }\n { go() } given fixed(1)\n})!") == "4"
+}
+
+test "a number retains nothing" {
+    assert escapes("{ [fn { c.Next }][0]() } given fixed(1) as c") == ""
+}
+
+fn messages(text: str) -> Vec<str> {
+    let made = try core.Source.new("t", text.clone())
+    let .Ok(source) = made else { return [] }
+    let parsed = try syntax.parse(source)
+    let .Ok(program) = parsed else { return [] }
+    [d.message.clone() for d in check(program).diagnostics]
+}
+
+test "an implementation can pass on what it's configured with" {
+    let rest = "}\neffect Ask = | It -> Int\neffect Run = | It2(f: fn() -> Int) -> Int\nimpl asks(f: fn() -> Int) for Ask { It => Run.It2(f) }\nimpl runs() for Run { It2(f) => f()"
+    assert escapes("{\n { Ask.It given asks(fn { c.Next }) } given fixed(1) as c\n} given runs()\n$rest") == "2"
+    assert escapes("{\n { Ask.It given asks(fn { 1 }) } given fixed(1) as c\n} given runs()\n$rest") == ""
+}
+
+test "the order of the declarations changes nothing" {
+    // `give` first hears nothing of `later`, and `outer` nothing of `inner`.
+    let decls = ["fn give(f, x) {\n f()(later(x))\n ()\n}", "fn later(x) { x }", "effect Keep = | Put(f: fn() -> Int) -> Unit"
+        "impl outer(g: fn(fn() -> Int) -> Unit) for Keep { Put(f) => { Keep.Put(f) given inner(g) } }"
+        "impl inner(g: fn(fn() -> Int) -> Unit) for Keep { Put(f) => give(fn { g }, f) }"
+        "effect Counter = | Next -> Int", "impl fixed(n: Int) for Counter { Next => n }"
+        "fn main() {\n mut out = fn { 0 }\n { give(fn { fn(x) { out = x } }, fn { c.Next }) } given fixed(1) as c\n { Keep.Put(fn { d.Next }) given outer(fn(x) { out = x }) } given fixed(2) as d\n out()\n}"]
+    let want: Vec<str> = []
+    for turn in 0..2 * decls.len() {
+        let text = ""
+        for i in 0..decls.len() {
+            let at = (i + turn) % decls.len()
+            text.push("${decls[if turn < decls.len() { at } else { decls.len() - 1 - at }]}\n")
+        }
+        let found = messages(text)
+        found.sort()
+        if turn == 0 { want = found.clone() }
+        assert found.len() == 2 && found == want
+    }
+}

@@ -493,7 +493,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     // The ownership pass walks the tree and asks for types only to rule an escape out, so
     // it runs on ill-typed programs too.
     let found = c.diags.clone()
-    let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()) }
+    let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()), plain_exprs: Map.new(), plain_unions: Map.new() }
     let owned = if c.members.is_empty() { analyze_ownership(p, move checked, c.provision_plans) } else { analyze_ownership(c.members.program(p), move checked, c.provision_plans) }
     for d in owned { found.push(d.clone()) }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }

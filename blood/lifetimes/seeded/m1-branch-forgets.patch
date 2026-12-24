@@ -1,0 +1,14 @@
+Found as: unsound: 
+diff --git a/blood/check/capture_value.blood b/blood/check/capture_value.blood
+index c9df1b4..087649d 100644
+--- a/blood/check/capture_value.blood
++++ b/blood/check/capture_value.blood
+@@ -194,7 +194,7 @@ fn Val.composite(parts: Vec<Part>, prefix: str, suffix: str) -> Val {
+ /// The union of two possible values. Only a contract shared by both is kept.
+ fn Val.join(a: Val, b: Val) -> Val {
+     let roots = a.roots.clone()
+-    for r in b.roots { root_add(mut roots, r.root, r.path) }
++    if a.parts.is_some() { for r in b.roots { root_add(mut roots, r.root, r.path) } }
+     let parts: Option<Vec<Part>> = .None
+     if a.parts is .Some(xs) { if b.parts is .Some(ys) {
+         let same = xs.len() == ys.len()

@@ -32,15 +32,17 @@ struct Callback {
     ret: Ty
 }
 
-/// Check the callback `x` against `fn(params) -> ret` requiring the row given back.
-fn Checker.task_callback(mut c: Checker, x: ast.Expr, params: Vec<Ty>, context: str) -> Callback {
+/// Check the callback `x`, which the call at `at` runs, against `fn(params) -> ret` requiring the row given back. `within`:
+/// the installation that the call makes around it.
+fn Checker.task_callback(mut c: Checker, x: ast.Expr, params: Vec<Ty>, context: str, at: core.Span, within: Option<WithFrame>) -> Callback {
     let req = c.store.req()
     let ret = c.store.fresh()
     let expected = ty_fn(params.clone(), ret.clone(), req)
     if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
-    let t = c.expr(x)
-    let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, t, expected)
-    c.require_row(req, if is_lambda(x) { .None } else { .Some(x.span) })
+    let got = c.consumed(x)
+    let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, got.ty, expected)
+    let from_: Option<core.Span> = if is_lambda(x) { .None } else { .Some(x.span) }
+    if got.needs is .Some(v) { c.runs_callback(v.needs, req, from_, at, within, true) } else { c.require_row(req, from_) }
     Callback { req, ret: c.store.prune(ret) }
 }
 
@@ -62,7 +64,7 @@ fn Checker.task_scope(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     let params: Vec<Ty> = []
     if body.kind is .Lambda(l) { if l.view().params.len() == 1 { params.push(.Union(TASK_SCOPE, [])) } }
     c.task_scopes.push([])
-    let done = c.task_callback(body, params, "The callback of Task.scope")
+    let done = c.task_callback(body, params, "The callback of Task.scope", at, .None)
     let children = (try c.task_scopes.pop()).ok() ?? []
     let out = done.ret.clone()
     if !is_result(out) {
@@ -83,7 +85,7 @@ fn Checker.task_fork(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     if !c.one_callback(args, "Fork", at) { return .Unknown }
     let .Expr(f) = args[0] else { return .Unknown }
     if c.task_scopes.is_empty() { c.error(CONTROL, "Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)", at) }
-    let done = c.task_callback(f, [], "The callback of Fork")
+    let done = c.task_callback(f, [], "The callback of Fork", at, .None)
     // The child's effects also reach the fork site as fork tokens (§9.2).
     if c.current_req() is .Some(site) { c.store.reqs.fork_edge(done.req, site, if is_lambda(f) { .None } else { .Some(f.span) }) }
     let n = c.task_scopes.len()
@@ -118,6 +120,7 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     let q = c.store.prune(t)
     let cat = config.anchor()
     let effect: Option<str> = .None
+    let within: Option<WithFrame> = .None
     match q {
         .Config(b) | .Handler(b) => {
             let h = b.view()
@@ -125,6 +128,7 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
             c.install_fails(h.name, cat)
             if !h.params.is_empty() { c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", cat) }
             effect = .Some(h.effect.clone())
+            within = .Some(WithFrame { anchor: at, effect: h.effect.clone(), args: .Some(h.args.clone()), outer: c.current_req(), inside: true })
             if h.answer.is_some() || h.input.is_some() {
                 c.error(HANDLER, "actor runs implementations whose clauses return their answers; ${h.name} has an explicit continuation or completion clause (§9.4.2)", cat)
             }
@@ -132,10 +136,10 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
         .Never | .Unknown => {}
         _ => c.error(HANDLER, "actor expects a configured implementation, got ${c.fmt(q)}", cat)
     }
-    let .Some(outer) = c.current_req() else { return c.task_callback(body, [], "The callback of actor").ret.clone() }
+    let .Some(outer) = c.current_req() else { return c.task_callback(body, [], "The callback of actor", at, within).ret.clone() }
     let inner = c.store.req()
     c.set_req(inner)
-    let done = c.task_callback(body, [], "The callback of actor")
+    let done = c.task_callback(body, [], "The callback of actor", at, within)
     c.leave_install(outer, inner, effect, .None, .None, cat)
     done.ret.clone()
 }

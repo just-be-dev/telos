@@ -134,3 +134,16 @@ test "an implementation doesn't capture what it binds itself" {
     assert verdict("${head}fn f(m: Int) { A.Get given impl A { Get => B.Get given impl B { Get => m } } }\n").ends_with("; verified")
     assert verdict("${head}fn f() { A.Get given impl A {\n mut n = 0\n Get => { n += 1\n B.Get given impl B { Get => n } } } }\n").contains("impl B captures the mutable binding n")
 }
+
+test "a callback of the language gets the instance it requests" {
+    let effect = "effect Store<A> = | Get -> A\nimpl holder<A>(z: A) for Store<A> { Get => z }\n"
+    let other = "requests another instance of Store than the actor's"
+    assert status("${effect}fn main() -> String { actor(holder(\"a\"), fn { Store.Get }) }\n") == "verified"
+    assert status("${effect}fn main() -> Int { actor(holder(\"a\"), fn { Store.Get }) + 1 }\n").contains(other)
+    assert status("${effect}fn main() -> Int { actor(holder(\"a\"), fn { Task.scope(fn(t) { t.Fork(fn { Store.Get + 1 }).Join })! }) }\n").contains(other)
+    let main = "${effect}fn main() -> Int requires {}"
+    assert status("$main { (Task.scope(fn(t) { Store.Get })! given holder(\"a\")) + 1 }\n").contains("main needs Store")
+    assert status("$main { (Task.scope(fn(t) { t.Fork(fn { Store.Get }).Join })! given holder(\"a\")) + 1 }\n").contains("main needs Store")
+    assert status("$main { bracket(fn { 1 }, fn(x) { () }, fn(x) { x + Store.Get }) given holder(1) }\n") == "verified"
+    assert status("$main { bracket(fn { 1 }, fn(x) { () }, fn(x) { x + Store.Get }) given holder(\"a\") }\n").contains("cannot rebind here")
+}

@@ -36,15 +36,19 @@ fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, op
     let out = Val {}
     for v in vals { if v is .Some(x) { if x.call is .Some(i) { out = out.join(a.calls[i].ret) } } }
     let reported = a.transfer(out, outside, callee.span, "The result of `Task.scope`")
-    without(mut a.calls, out, reported).opaque()
+    a.reported(out, reported).opaque()
 }
 
 /// `Task.Fork(f)` or `tasks.Fork(f)`: the child runs on another task until its scope closes
 /// (§9). It may not capture a `mut` of its parent (§9.2) or a `boundary` exit (§7.1); what it
 /// retains must outlive the scope (§9 rule 3, §6.3).
-fn Analyzer.fork(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
     let n = a.task_scopes.len()
     let dest = if n == 0 { Ctx { frames: [], withs: [] } } else { a.task_scopes[n - 1].clone() }
+    // A scope that has a name may be one further out.
+    if object.kind is .Var(name) { if a.lookup(name) is .Some(h) { if h is .Value(v) {
+        for r in v.roots { if a.scope_roots.contains(r.root) && a.roots[r.root].ctx.withs.len() < dest.withs.len() { dest = a.roots[r.root].ctx.clone() } }
+    } } }
     // The child body belongs to no enclosing scope of this task.
     let scopes = std.mem.replace(mut a.task_scopes, [])
     let vals = a.args(args)
@@ -58,6 +62,8 @@ fn Analyzer.fork(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
         a.consume(v, x.span, "Forking this callback")
         let _ = a.transfer(v, dest, x.span, "The callback of `Fork`")
     }
+    // The child uses the installations that are the defaults here (§9).
+    for x in args { if x is .Expr(f) { for e in a.checked.performs(f) { a.fork_uses(Place { ctx: dest.clone(), forked: true, effect: .Some(e.clone()) }, f.span) } } }
     // The handle is valid inside the scope; joining it gives the child's result.
     let r = a.new_root(.Handle, TASK_HANDLE, dest)
     a.join_results.insert(r, result)
@@ -79,7 +85,7 @@ fn Analyzer.fork_checks(mut a: Analyzer, v: Val, dest: Ctx, at: core.Span) {
             // Whoever gives the argument answers for it.
             let frame = a.roots[r.root].frame()
             if a.frame_index(frame) is .Some(f) {
-                let keep = Keep { index: i, ctx: dest.clone(), forked: true }
+                let keep = Keep { index: i, at: Place { ctx: dest.clone(), forked: true } }
                 if !a.frames[f].keeps.contains(keep) { a.frames[f].keeps.push(move keep) }
             }
         }
@@ -141,10 +147,15 @@ fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
     for x in args {
         if x is .Expr(e) {
             let v = a.expr(e)
-            // A wait calls its transforms once.
-            let wait = !list_has(a.effects, WAIT_EFFECT) && a.checked.requests(e, WAIT_EFFECT)
-            if wait { a.consume(v, e.span, "Invoking this description") } else { a.reuse(v, e.span, "The implementation that answers this description") }
-            if wait { out = out.join(a.invoked(v).via("the answer of this wait")) }
+            let effect = a.checked.request_effect(e)
+            let own = list_has(a.effects, WAIT_EFFECT)
+            // A wait calls its transforms once, and answers in this task. The handler of another request gets its arguments.
+            if effect == WAIT_EFFECT && !own { a.consume(v, e.span, "Invoking this description") } else {
+                let before = a.escaped.len()
+                a.send(v, if effect == "" { anywhere() } else { Place { effect: .Some(effect), ..anywhere() } }, e.span, "An argument of the performed request")
+                a.reuse(a.still_inside(v, before), e.span, "The implementation that answers this description")
+            }
+            if !own && a.checked.requests(e, WAIT_EFFECT) { out = out.join(a.invoked(v).via("the answer of this wait")) }
         }
     }
     out
@@ -153,22 +164,22 @@ fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
 /// `body given { entries }`: the surviving entries are installed in dependency order, as the
 /// checker planned; without a plan, as written.
 fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>) -> Val {
+    let vals: Vec<Val> = []
     for e in entries {
         let v = a.expr(e)
         a.shared_with_children(e, v)
+        vals.push(v)
     }
     a.fails()
     let outside = a.ctx()
     let base = a.withs.len()
-    let effects: Vec<Option<str>> = []
-    if a.plans.lookup(w.implementation.span) is .Some(plan) { for e in plan.effects { effects.push(.Some(e.clone())) } } else { for e in entries { effects.push(a.handlers.lookup(handler_name(e))) } }
-    for effect in effects {
-        let id = a.fresh_id()
-        a.withs.push(WithEntry { id, effect: effect.clone() })
-    }
+    if a.plans.lookup(w.implementation.span) is .Some(plan) {
+        for i in 0..plan.order.len() { let _ = a.install(entries[plan.order[i]], vals[plan.order[i]], .Some(plan.effects[i].clone())) }
+    } else { for i in 0..entries.len() { let _ = a.install(entries[i], vals[i], .None) } }
+    let before = a.errors_raised()
     let v = a.expr(w.body)
     a.withs.truncate(base)
     let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
-    a.forget_raised(reported)
-    without(mut a.calls, v, reported)
+    a.raised_out_of(before, outside, reported)
+    a.reported(v, reported)
 }

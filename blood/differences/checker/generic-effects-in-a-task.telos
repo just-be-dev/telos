@@ -1,0 +1,13 @@
+effect Store<A> = | Get -> A
+impl holder<A>(z: A) for Store<A> { Get => z }
+
+// Each request goes to its own store.
+fn swapped<A, B>() -> (B, A) requires { Store<A>, Store<B> } {
+    Task.scope(fn(tasks) { tasks.Fork(fn { (Store<B>.Get, Store<A>.Get) }).Join })!
+}
+
+fn main() -> (String, Int, Int) {
+    let (text, n): (String, Int) = (swapped() given holder("text")) given holder(4)
+    let one = actor(holder(1), fn { Task.scope(fn(tasks) { tasks.Fork(fn { Store.Get }).Join })! })
+    (text, n + 1, one)
+}

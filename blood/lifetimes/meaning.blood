@@ -1,0 +1,108 @@
+/// What becomes of a value that goes through some steps and out of a scope, read off spec §5.2, §6.3, §6.4, §7 and §9.
+namespace lifetimes
+
+/// A value, as far as it matters here: what it holds, and nothing of how it got that.
+enum Value {
+    /// The source's thing.
+    Thing
+    Number(i64)
+    /// What a step made around another value: the step, and which one of the way it is.
+    Around(u64, u64, Vec<Value>)
+}
+
+@derive(Eq, Hash)
+struct Way {
+    source: u64
+    /// The steps, and whether each is written in a function of its own.
+    steps: Vec<(u64, bool)>
+    sink: u64
+}
+
+struct Language {
+    sources: Vec<Source>
+    steps: Vec<Step>
+    sinks: Vec<Sink>
+}
+
+fn language() -> Language { Language { sources: sources(), steps: steps(), sinks: sinks() } }
+
+/// "The reachable roots of a composite include those of every retained component" (§6.4.1).
+fn holds_thing(v: Value) -> bool {
+    match v {
+        .Thing => true
+        .Number(_) => false
+        .Around(_, _, inner) => holds_thing(inner[0])
+    }
+}
+
+/// The value after one step.
+fn after(l: Language, v: Value, i: u64, at: u64) -> Value {
+    match l.steps[i].does {
+        .Holds => .Around(i, at, [v.clone()])
+        .Same => v.clone()
+        .Beside => .Number(5)
+        .Reads => .Number(number_of(v, 7))
+    }
+}
+
+/// The number that using `v` gives, when the thing gives `thing`.
+fn number_of(v: Value, thing: i64) -> i64 {
+    match v { .Thing => thing, .Number(n) => n, .Around(_, _, inner) => number_of(inner[0], thing) }
+}
+
+struct Meaning {
+    /// Why no checker may accept the program, or "".
+    refuse: str
+    /// What the program gives otherwise.
+    gives: i64
+}
+
+/// "Copying it, resuming it twice or using it after transfer is invalid" (§7). The checker finds a copy in a tuple when it's
+/// used, so a program that drops the copies may do either.
+const TWICE: str = "its copies are used"
+
+fn meaning(l: Language, w: Way) -> Meaning {
+    let source = l.sources[w.source]
+    let sink = l.sinks[w.sink]
+    let v = Value.Thing
+    let left = false
+    let copied = false
+    for step in w.steps {
+        let s = l.steps[step.0]
+        if holds_thing(v) {
+            // "Reject access from a child, including read-only access through a closure" (§9.2); "targets are fiber-local" (§7.1).
+            if s.shares && source.local { return Meaning { refuse: "another task gets it", gives: 0 } }
+            if s.copies && source.once { copied = true }
+            if s.does is .Reads && copied { return Meaning { refuse: TWICE.clone(), gives: 0 } }
+            if s.does is .Reads && source.leaves { left = true }
+        }
+        v = after(l, v, step.0, 0)
+    }
+    // "Every reachable borrowed root must outlive the destination" (§6.4.2). A task also uses the installations that are the
+    // defaults where it's forked, and "a short-lived default required by a child causes rejection" (§9).
+    let used = holds_thing(v)
+    if used && copied { return Meaning { refuse: TWICE.clone(), gives: 0 } }
+    if used && !left && sink.crosses && (source.scoped || source.late && sink.shares) { return Meaning { refuse: "it gets out", gives: 0 } }
+    // After an exit was used, nothing gets out but the scope's harmless result.
+    if left { return Meaning { refuse: "", gives: if sink.crosses && !sink.shares { 0 } else { 7 } } }
+    // What is resolved where it is used finds the outer installation, which gives 1.
+    let thing: i64 = if source.late && sink.crosses { 1 } else { 7 }
+    Meaning { refuse: "", gives: if sink.shares { 7 } else { number_of(v, thing) } }
+}
+
+/// Whether the checker may refuse a program that is fine: "reject code when safe use cannot be established" (§6.3). This says when
+/// that happens today, as closely as it can be said in a line for each reason.
+fn may_refuse(l: Language, w: Way) -> bool {
+    let source = l.sources[w.source]
+    let v = Value.Thing
+    for step in w.steps {
+        let s = l.steps[step.0]
+        if holds_thing(v) && (s.kept && source.scoped || (s.moves || step.1) && (source.once || source.leaves || source.sends && w.steps.len() > 1)) { return true }
+        v = after(l, v, step.0, 0)
+    }
+    false
+}
+
+/// Known, and not checked yet (docs/concurrency.md, "Capability scope"): a task forked into a scope around an actor may use the
+/// actor after it stopped.
+fn known(l: Language, w: Way) -> bool { l.sources[w.source].name == "an actor" && l.sinks[w.sink].shares }

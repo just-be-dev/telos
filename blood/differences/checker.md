@@ -201,6 +201,34 @@ illegal"), §12.23.
 - Blood: also at a callback that a local function or the callback of `List.map` or `List.each` forks, at the values an implementation was
   configured with when forked tasks run its clauses, and at those of an implementation given to `actor`.
 
+### Captures that got away
+
+`captures-that-got-away`. Spec §6.4 ("Unknown contracts cannot justify an escape"), §6.4.1 (generic calls, mutation), §6.4.2 ("returns, stores,
+callback retention, error paths, operation arguments"), §9 ("a short-lived default required by a child causes rejection"). Found by
+[the search in lifetimes/](../lifetimes/README.md).
+
+- Rust: verifies each of these, and most then stop at run time, for example with "Installation is no longer active".
+- Blood: refuses them. A contract now also says what a function gives to its callbacks, and each clause of an implementation has one. A handler that
+  could give an argument back is taken to outlive everything. What a closure read from a cell includes what is stored there later. Requests by
+  a description, an operation value or a partial application are checked like direct ones.
+
+### Numbers that leave
+
+`numbers-leave`. Spec §6.3 (owned data may outlive the installation), §6.4.1 ("Projecting an owned field can yield an empty set even when another
+field borrows a resource").
+
+- Rust: refuses a number that came out of a list or a generic function together with a capture, because it follows values and not their types.
+- Blood: a value whose type is plain data, with no function, reference or error inside, retains nothing.
+
+### Requests of a generic effect in callbacks of the language
+
+`generic-effect-in-a-callback`, `generic-effects-in-a-task`. Spec §5.6.1 (a requirement is identified by its instantiated effect type), §9.4.2.
+
+- Rust: forgets which instance the callback of `Task.scope`, `Fork`, `bracket` or `actor` requests. It verifies the first program, whose answers
+  have the wrong type, and mixes up the two stores of the second one.
+- Blood: resolves those requests where the call is, like those of any closure that is called. A request in an actor's callback for another instance
+  than the actor's is refused, and so is one in `bracket` that a nearer installation hides, since the evidence can't be routed there yet.
+
 ## Declarations
 
 ### A type with the name of an effect or an error

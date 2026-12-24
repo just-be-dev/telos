@@ -24,6 +24,7 @@ many comments here name its files, because they say what the code follows. `diff
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` | done, with fixes (`differences/fmt.md`) |
 | `matches/` | the Python and Z3 in `formal/`, which are removed: a search for bugs in `match`, part of `blood test` | done ([matches/README.md](matches/README.md)) |
 | `tasks/` | nothing: a search for bugs in `Task.scope`, part of `blood test` | done ([tasks/README.md](tasks/README.md)) |
+| `lifetimes/` | nothing: a search for things that outlive their scope, part of `blood test` | done ([lifetimes/README.md](lifetimes/README.md)) |
 | `lsp/`, `cli/lsp.blood` | telos-lsp, which is removed: the language server (`blood build telos.lsp.main -o out/telos-lsp`) | done ([lsp/README.md](lsp/README.md), `differences/lsp.md`) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | telos-journal and its examples, which are removed | done ([journal/README.md](journal/README.md)) |
 | `conformance/`, `cli/conformance.blood` | the conformance runner, `telos-conformance` | done ([conformance/README.md](conformance/README.md)) |

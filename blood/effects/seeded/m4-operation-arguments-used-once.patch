@@ -1,13 +1,13 @@
 Found as: unsound: verified, but it 
 diff --git a/blood/check/capture.blood b/blood/check/capture.blood
-index e422d3b..fdb1ede 100644
+index 9181ade..af0a78d 100644
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -1381,7 +1381,6 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
-                 let reported = a.transfer(v, dest, e.span, "An argument of `$op`")
-                 // A clause may use its arguments any number of times.
-                 let kept = without(mut a.calls, v, reported)
--                a.reuse(kept, e.span, "The implementation of `$op`")
-             }
-         }
-     }
+@@ -1920,7 +1920,6 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
+         let before = a.escaped.len()
+         for to in handlers { a.send(v, Place { op: op.clone(), arg: i, ..to.clone() }, e.span, "An argument of `$op`") }
+         // A clause may use its arguments any number of times.
+-        a.reuse(a.still_inside(v, before), e.span, "The implementation of `$op`")
+     } }
+     a.answer(handlers, op)
+ }
