@@ -125,3 +125,139 @@ effect Ask =
     | Try -> Result<Int, NotFound>
     | Many -> List<(Int, String)>
 fn main() requires Ask { (Ask.Maybe, Ask.Try, Ask.Many) }
+
+=== bracket-cancel
+// A cancellation at an acquire waits for it, and then the resource is released. An acquire whose request failed just ends.
+effect Net =
+    | Ask(what: String) -> Unit
+effect Pool =
+    | Open(what: String) -> Unit
+    | Close(what: String) -> Unit
+error Boom
+impl Shared for Pool {
+    mut open = 0
+    Open(what) => {
+        Net.Ask(what)
+        open = open + 1
+    }
+    Close(what) => {
+        Net.Ask(what)
+        open = open - 1
+    }
+}
+fn two_steps() {
+    bracket(fn {
+        Net.Ask("one")
+        Net.Ask("two")
+    }, fn(_) { Net.Ask("close") }, fn(_) { Net.Ask("use") })
+}
+fn siblings() {
+    Task.scope(fn {
+        let a = Task.Fork(fn {
+            bracket(fn { Net.Ask("open a") }, fn(_) { Net.Ask("close a") }, fn(_) { Net.Ask("use a") })
+        })
+        let b = Task.Fork(fn {
+            Net.Ask("b")
+            Boom
+        })
+        ()
+    })
+}
+fn joins() {
+    Task.scope(fn {
+        let a = Task.Fork(fn { Net.Ask("a") })
+        let c = Task.Fork(fn {
+            bracket(fn {
+                Task.scope(fn {
+                    let d = Task.Fork(fn { Net.Ask("d") })
+                    d.Join
+                    a.Join
+                })
+            }, fn(_) { Net.Ask("close") }, fn(_) { Net.Ask("use") })
+        })
+        ()
+    })
+}
+fn pooled() {
+    actor(Shared, fn {
+        bracket(fn { Pool.Open("open 1") }, fn(_) { Pool.Close("close 1") }, fn(_) {
+            bracket(fn { Pool.Open("open 2") }, fn(_) { Pool.Close("close 2") }, fn(_) { Net.Ask("use") })
+        })
+    })
+}
+fn quit(exit: fn(Unit) -> Never) -> Unit { exit(()) }
+fn leaves() {
+    boundary(fn(exit) {
+        bracket(fn { () }, fn(_) {
+            Net.Ask("release")
+            quit(exit)
+        }, fn(_) { () })
+    })
+    boundary(fn(exit) {
+        bracket(fn {
+            Net.Ask("acquire")
+            quit(exit)
+        }, fn(_) { Net.Ask("close") }, fn(_) { () })
+    })
+    Net.Ask("after")
+}
+
+=== bracket-delegate
+// An acquire that waits for a delegated task, whose resolver another task has, when that task is cancelled or fails.
+effect Net =
+    | Ask(what: String) -> Unit
+error Boom
+fn beside() requires Net {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        Task.Fork(fn {
+            Net.Ask("make")
+            let _ = resolve(())
+        })
+        Task.Fork(fn {
+            bracket(fn { answer.Join }, fn(_) { Net.Ask("close") }, fn(_) { Net.Ask("use") })
+        })
+        Task.Fork(fn {
+            Net.Ask("b")
+            Boom
+        })
+        ()
+    })
+}
+fn own() requires Net {
+    bracket(fn {
+        Task.scope(fn {
+            let (answer, resolve) = Task.Delegate
+            Task.Fork(fn {
+                Net.Ask("make")
+                let _ = resolve(())
+            })
+            answer.Join!
+        })!
+    }, fn(_) { Net.Ask("close") }, fn(_) { Net.Ask("use") })
+}
+fn sent() requires Net {
+    Task.scope(fn {
+        let (box, put) = Task.Delegate
+        Task.Fork(fn {
+            bracket(fn {
+                Task.scope(fn {
+                    let (answer, resolve) = Task.Delegate
+                    let _ = put(resolve)
+                    let _ = answer.Join
+                    Net.Ask("own")
+                })
+            }, fn(_) { Net.Ask("close") }, fn(_) { Net.Ask("use") })
+        })
+        Task.Fork(fn {
+            match box.Join {
+                Ok(resolve) => {
+                    Net.Ask("make")
+                    let _ = resolve(())
+                }
+                Err(_) => ()
+            }
+        })
+        ()
+    })
+}

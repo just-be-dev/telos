@@ -77,7 +77,7 @@ test "a pure entry returns, fails, or is called wrongly" {
     }
 }
 
-const HOST: str = "effect Console = | Read(prompt: String) -> Int | Show(text: String) -> Unit\nfn main() -> Int requires Console {\n    let n = Console.Read(\"n\")\n    Console.Show(\"{n}\")\n    n\n}\nfn held() -> Int requires Console { bracket(fn { 1 }, fn(_) { Console.Show(\"bye\") }, fn(_) { Console.Read(\"n\") }) }\n"
+const HOST: str = "effect Console = | Read(prompt: String) -> Int | Show(text: String) -> Unit\nfn main() -> Int requires Console {\n    let n = Console.Read(\"n\")\n    Console.Show(\"{n}\")\n    n\n}\nfn held() -> Int requires Console { bracket(fn { 1 }, fn(_) { Console.Show(\"bye\") }, fn(_) { Console.Read(\"n\") }) }\nfn both() -> Int requires Console { bracket(fn { 1 }, fn(_) { Console.Show(\"bye\") }, fn(_) { bracket(fn { Console.Read(\"n\") }, fn(_) { Console.Show(\"never\") }, fn(n) { n }) }) }\n"
 
 fn host(args: Vec<str>, input: str) -> Played needs { std.os.Libc } { play([("h.telos", HOST)], args, input) }
 
@@ -88,6 +88,9 @@ test "requests are answered line by line until the input ends" {
         assert r.err == "telos: answer refused: Expected Int for answer to Console.Read, got \"x\"\ntelos: answer refused: answer `nope`: `nope` is not a literal; write a String in double quotes, e.g. '\"nope\"'\n"
         let ended = host(["run", "--grant=Console", "h.telos"], "4\n")
         assert ended.status == 5 && ended.err == "h.telos: cancelled: standard input ended while a request was pending\n"
+        // An acquire that has no answer ends without a resource, and cleanup goes on as far as it can.
+        let acquiring = host(["run", "--grant=Console", "--entry=both", "h.telos"], "")
+        assert acquiring.status == 5 && acquiring.out == "? Console.Read(\"n\")\n? Console.Show(\"bye\")\n"
         assert host(["run", "h.telos"], "").err == "h.telos: error[host-call]: main requires Console, which the host does not provide\n"
     }
 }

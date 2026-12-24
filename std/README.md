@@ -354,7 +354,7 @@ fn today(city: String) -> Result<String, Busy | TimedOut> requires { Weather, Wa
 | `up_to(schedule, attempts)` | `fn(Schedule, Int) -> Schedule` | counts the first attempt too |
 | `retry(schedule, body)` | `fn(Schedule, fn() -> Result<A, E> requires R) -> Result<A, E> requires { Wait, R }` | the first `Ok`, or the last `Err` |
 | `repeat(schedule, body)` | `fn(Schedule, fn() -> A requires R) -> A requires { Wait, R }` | goes on whatever `body` answers |
-| `timeout(limit, body)` | `fn(Int, fn() -> A requires R) -> Result<A, TimedOut> requires { Wait, R }` | cancels `body` after `limit` seconds and releases what it holds first |
+| `timeout(limit, body)` | `fn(Int, fn() -> A requires R) -> Result<A, TimedOut> requires { Wait, R }` | cancels `body` after `limit` seconds and releases what it holds first; waits for a `bracket` that is still acquiring |
 
 - **Only retry what is safe to do twice.** An attempt that failed or ran out of time may still have done its work, and a host sees
   every attempt as a new operation with an ID of its own. Reading is safe. For a charge or a mail, pass a key of your own,

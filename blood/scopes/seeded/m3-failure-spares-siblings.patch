@@ -1,13 +1,13 @@
 Found as: scopes and its code disagree on 
 diff --git a/blood/runtime/scheduler.blood b/blood/runtime/scheduler.blood
-index 9ba040c..f510391 100644
+index c804c7f..d96c537 100644
 --- a/blood/runtime/scheduler.blood
 +++ b/blood/runtime/scheduler.blood
-@@ -396,7 +396,6 @@ fn exit_current(mut m: Machine, exit: u64, value: u64) fails { Trap } {
+@@ -407,7 +407,6 @@ fn exit_current(mut m: Machine, exit: u64, value: u64) fails { Trap } {
          }
          if exit == EX_FAILURE {
              m.sched.scopes[scope].failures.push(value)
--            for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i]) }
+-            for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i], false) }
          }
          if closing != 0 { let _ = settle(mut m, closing, wake_of(W_SETTLED)) }
      }

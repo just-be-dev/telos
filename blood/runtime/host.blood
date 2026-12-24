@@ -475,17 +475,19 @@ pub fn answer_request(mut m: Machine, id: u64, v: u64) {
 }
 
 /// Cancel the run at request `id` (§10); with tasks, all of them, from the root. `false`: the
-/// request is a release's, which finishes first, so it stays.
-pub fn cancel_request(mut m: Machine, id: u64) -> bool {
-    if !m.sched.forked { return cancel(mut m) }
+/// request is an acquire's or a release's, which finishes first, so it stays. `failed`: the host won't
+/// answer the request, so an acquire that made it ends there.
+pub fn cancel_request(mut m: Machine, id: u64, failed: bool) -> bool {
+    if !m.sched.forked { return cancel(mut m, failed) }
     let .Some(w) = host_wait(m, id) else { return false }
-    cancel_tasks(mut m, w)
+    cancel_tasks(mut m, w, failed)
 }
 
 /// End the run with the defect `d`, for request `id`, which the host does not serve: its open
 /// scopes release first. The request may have been withdrawn meanwhile.
 pub fn refuse_request(mut m: Machine, id: u64, move d: core.Diagnostic) {
     if !m.sched.forked { return fail_run(mut m, move d) }
+    if host_wait(m, id) is .Some(w) { let _ = give_up(mut m, w.task) }
     m.sched.host.retain { x => x.id != id }
     m.defects.push(move d)
     fail_tasks(mut m, m.defects.len() - 1)
@@ -502,11 +504,11 @@ pub fn answer(mut m: Machine, v: u64) {
     give_checked(mut m, v, capture)
 }
 
-/// Cancel the pending host request (§10). `false`: a release is running, so the cancellation
-/// waits for it and the request stays pending.
-pub fn cancel(mut m: Machine) -> bool {
-    if between_turns(m) { return cancel_tasks(mut m, m.sched.host[0]) }
-    if releasing(m) {
+/// Cancel the pending host request (§10). `false`: an acquire or a release is running, so the cancellation
+/// waits for it and the request stays pending. `failed`: an acquire doesn't count.
+pub fn cancel(mut m: Machine, failed: bool) -> bool {
+    if between_turns(m) { return cancel_tasks(mut m, m.sched.host[0], failed) }
+    if if failed { within(m, m.k, F_RELEASE) } else { masking(m) } {
         m.cancel_requested = true
         return false
     }
@@ -518,21 +520,21 @@ pub fn cancel(mut m: Machine) -> bool {
 }
 
 /// Cancel a run that has not reached the host, between two transitions: its cleanup runs, as from
-/// `cancel_request`. `false`: not here, because a `bracket` is acquiring and nothing would release what it
-/// has so far, the run is unwinding already, or a release waits on the host. Go on and try again.
+/// `cancel_request`. `false`: not here, because the run is unwinding already, or an acquire or a release waits on
+/// the host. Go on and try again.
 pub fn interrupt(mut m: Machine) -> bool {
-    for w in m.sched.host { if within(m, m.sched.tasks[w.task].fiber.k, F_RELEASE) { return false } }
+    for w in m.sched.host { if masks(m, m.sched.tasks[w.task].fiber.k) { return false } }
     if between_turns(m) {
         m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
         return true
     }
-    if m.mode != M_RUN && m.mode != M_RETURN || within(m, m.k, F_ACQUIRE) { return false }
+    if m.mode != M_RUN && m.mode != M_RETURN { return false }
     if m.sched.forked {
-        request_cancel(mut m, 0)
+        request_cancel(mut m, 0, false)
         flush(mut m)
         let id = m.sched.current
         if take_cancellation(mut m, id) { cancel_current(mut m, id) }
-    } else if releasing(m) { m.cancel_requested = true } else { transfer(mut m, TR_CANCEL, 0, 0) }
+    } else if masking(m) { m.cancel_requested = true } else { transfer(mut m, TR_CANCEL, 0, 0) }
     true
 }
 

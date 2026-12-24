@@ -135,7 +135,10 @@ fn unwind(mut m: Machine) fails { Trap } {
             pop(mut m)
             let e = err_value(mut m, m.val)
             return exit_task(mut m, e)?
-        } else { pop(mut m) }
+        } else {
+            pop(mut m)
+            if (k == F_ACQUIRE || k == F_RELEASE) && end_mask(mut m) { return }
+        }
     }
     fail internal(mut m, "an expected error escaped its function")
 }
@@ -204,6 +207,12 @@ fn leave(mut m: Machine) fails { Trap } {
                 if t == TR_DEFECT { defect_cause(mut m, m.t_id) }
                 transfer(mut m, a, b, c)
             } else if nk == NX_TRANSFER && a == TR_CANCEL && t != TR_DEFECT { transfer(mut m, TR_CANCEL, 0, 0) }
+            if m.t_kind != TR_DEFECT { let _ = end_mask(mut m) }
+            continue
+        }
+        if k == F_ACQUIRE {
+            pop(mut m)
+            if t != TR_DEFECT { let _ = end_mask(mut m) }
             continue
         }
         if k == F_FUN && t == TR_RETURN && m.t_to == 0 { return complete(mut m, m.t_val) }

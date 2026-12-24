@@ -140,25 +140,25 @@ A life is one run of the real code; a harm is one with an append that goes wrong
 |---|---|---|---|---|---|---|---|---|
 | `report`: the program of §10.1, with an observation, a wait, a command and two declared errors | 1 | 2 | 1 | 2 | 1,723 | 240 | 750 | 59 |
 | `retry`: the same request twice, then an error | 1 | 2 | 1 | 2 | 818 | 115 | 340 | 34 |
-| `bracket`: a release that asks the host and can't be cancelled | 1 | 2 | 1 | 2 | 5,220 | 799 | 2,246 | 138 |
+| `bracket`: an acquire and a release that ask the host and can't be cancelled | 1 | 2 | 1 | 2 | 6,980 | 1,063 | 2,978 | 190 |
 | `choice`: two alternatives of one `Wait` | 1 | 2 | 1 | 2 | 1,357 | 152 | 640 | 59 |
 | `race`: two tasks, one of which can fail | 1 | 2 | 1 | 2 | 8,171 | 1,084 | 3,692 | 262 |
-| `release`: a failing task cancels one inside a `bracket` | 1 | 1 | 1 | 2 | 17,071 | 5,593 | 1,636 | 818 |
-| `report`, `retry`, `bracket`, `choice` | 1 | 1 | 2 | 2 | 12,962 | 3,786 | 1,418 | 709 |
+| `release`: a failing task cancels one inside a `bracket` | 1 | 1 | 1 | 2 | 23,434 | 7,685 | 2,300 | 1,150 |
+| `report`, `retry`, `bracket`, `choice` | 1 | 1 | 2 | 2 | 15,697 | 4,611 | 1,710 | 855 |
 | `retry` | 2 | 1 | 1 | 1 | 30,625 | 115 | 680 | 34 |
 | `report` | 2 | 0 | 1 | 1 | 20,706 | 240 | 750 | 59 |
 | `choice` | 2 | 0 | 1 | 1 | 16,218 | 152 | 640 | 59 |
-| `bracket` | 2 | 0 | 0 | 1 | 5,872 | 97 | 286 | 24 |
+| `bracket` | 2 | 0 | 0 | 1 | 6,434 | 110 | 322 | 27 |
 | `race` | 2 | 0 | 0 | 1 | 20,654 | 212 | 734 | 62 |
-| `release` | 2 | 0 | 0 | 1 | 47,266 | 439 | 1,390 | 88 |
+| `release` | 2 | 0 | 0 | 1 | 54,564 | 543 | 1,664 | 106 |
 
 The model alone is also tried for `report` with two workers, one loss, one dispatch and one cancellation: 93,313 states.
 
 A worker that falls behind can be replaced as often as it's fenced; only losses are limited. Every rule of the six tables is used.
 
-**Deeper.** All six programs with two workers, one loss, one dispatch and one cancellation have 3,610,493 states. A seed takes one of the 320
-journals that a run can finish with and tries every way there. Each state is on the way to one of them, so seeds 0 to 319 are all of it.
-`blood test` runs the first eight, the shortest. All 320 passed on 23 December 2026, in about ten minutes on three cores.
+**Deeper.** All six programs with two workers, one loss, one dispatch and one cancellation have 3,941,514 states. A seed takes one of the 342
+journals that a run can finish with and tries every way there. Each state is on the way to one of them, so seeds 0 to 341 are all of it.
+`blood test` runs the first eight, the shortest. All 342 passed on 24 December 2026, in about ten minutes on three cores.
 
 **The lock** (`lock_tests.blood`). Two `FileStore`s on one file in memory open, append, append at a wrong place, close and die in every order,
 while the file is deleted or replaced: all 20,217 sequences of up to 6 steps. Then up to 3 such steps go between any two file operations of an

@@ -328,6 +328,24 @@ describe("REPL engine", () => {
     expect(repl.hasPendingRequest()).toBe(false);
   });
 
+  it("cancelling at an acquire's request ends the acquire, and an outer resource is released", async () => {
+    const repl = newEngine();
+    await repl.submit(
+      [
+        "effect Log =",
+        "    | Ev(label: String) -> Unit",
+        "fn held(name: String, use: fn() -> Unit requires Log) -> Unit requires Log {",
+        '    bracket(fn { Log.Ev("+{name}") }, fn(_) { Log.Ev("-{name}") }, fn(_) { use() })',
+        "}",
+        'fn go() -> Unit requires Log { held("a", fn { held("b", fn { Log.Ev("use") }) }) }',
+      ].join("\n"),
+    );
+    expect(await repl.submit("go()")).toMatchObject({ type: "request", args: ['"+a"'] });
+    expect(repl.answer("()")).toMatchObject({ type: "request", args: ['"+b"'] });
+    expect(repl.cancel()).toMatchObject({ type: "request", args: ['"-a"'] });
+    expect(repl.answer("()")).toEqual({ type: "cancelled" });
+  });
+
   it("frees every run it starts, answered, cancelled or abandoned", async () => {
     const telos = TelosWasm.instantiateSync(COMPILER);
     const repl = new ReplEngine(() => telos, evaluate);

@@ -14,7 +14,6 @@ import { Tuple, UNIT, Variant, type Value } from "../values.ts";
 import {
   RangeValue,
   RecordValue,
-  type Execution,
   type HostRequest,
   type Limits,
   type Program,
@@ -648,9 +647,10 @@ export function checkContract(program: Program, expected: unknown): void {
 /** What an operation's implementation is told besides its payload. */
 export interface OperationContext {
   /**
-   * Aborted when the run no longer wants answers: the caller's signal fired or
-   * another request failed, and the run is being cancelled. A cleanup request (one
-   * a release makes while the run unwinds) gets a signal of its own.
+   * Aborted when the run no longer wants this answer: the caller's signal fired or
+   * another request failed, and the run is being cancelled. It doesn't abort while an
+   * acquire or a release needs the answer: an acquire that began is finished, and
+   * then released.
    */
   readonly signal: AbortSignal;
 }
@@ -669,8 +669,8 @@ export type Dispatch = (request: HostRequest, context: OperationContext) => Valu
 /**
  * Run `entry(...args)` to its answer, answering each request with `dispatch`
  * (keyed by effect: the capabilities granted). A failure of `dispatch`, or
- * `options.signal` aborting, cancels the run: its cleanup runs (the requests its
- * releases make answered by `dispatch` too) and the call rejects with the failure
+ * `options.signal` aborting, cancels the run: acquires that began finish, its cleanup
+ * runs (its requests answered by `dispatch` too) and the call rejects with the failure
  * or the signal's reason. The execution is freed however the run ends.
  */
 export async function runEntry(
@@ -682,45 +682,14 @@ export async function runEntry(
 ): Promise<Value> {
   const { signal } = options;
   signal?.throwIfAborted();
-  const execution: Execution = program.open(entry, args, {
+  const execution = program.open(entry, args, {
     capabilities: Object.keys(dispatch),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
   });
-  const running = new AbortController();
-  const aborted = new Promise<never>((_, reject) => {
-    running.signal.addEventListener("abort", () => reject(running.signal.reason), { once: true });
-  });
-  // Nobody may be waiting on `aborted` when it rejects.
-  aborted.catch(() => undefined);
-  const onAbort = (): void => running.abort(signal?.reason);
-  signal?.addEventListener("abort", onAbort, { once: true });
-  const answerWith =
-    (context: OperationContext, race: boolean) =>
-    (request: HostRequest): Promise<Value> => {
-      const answer = dispatchOf(dispatch, request);
-      const answered = Promise.resolve().then(() => answer(request, context));
-      return race ? Promise.race([answered, aborted]) : answered;
-    };
-  try {
-    const step = await execution.drive(answerWith({ signal: running.signal }, true));
-    if (step.status === "cancelled") throw new TelosError("host", "The run was cancelled");
-    return step.value;
-  } catch (error) {
-    running.abort(error);
-    const pending = execution.pending();
-    if (pending !== null) {
-      const cleanup = { signal: new AbortController().signal };
-      try {
-        await execution.drive(answerWith(cleanup, false), execution.cancel(pending.token));
-      } catch {
-        // The cleanup failed too: disposing abandons what is left (§10.4).
-      }
-    }
-    throw error;
-  } finally {
-    signal?.removeEventListener("abort", onAbort);
-    execution.dispose();
-  }
+  return execution.serve(
+    (request, wanted) => dispatchOf(dispatch, request)(request, { signal: wanted }),
+    signal,
+  );
 }
 
 function dispatchOf(dispatch: Readonly<Record<string, Dispatch>>, request: HostRequest): Dispatch {

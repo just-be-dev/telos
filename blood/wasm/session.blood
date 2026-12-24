@@ -389,11 +389,13 @@ fn Session.complete_together(mut s: Session, r: Json) -> str fails { Failure } {
 }
 
 /// Start a cancellation without stepping (spec §10, "Cancel"): the host then steps the run until
-/// `cancelled`, answering what its releases ask, so a budget bounds cleanup as it bounds the run.
+/// `cancelled`, answering what it still asks, so a budget bounds cleanup as it bounds the run. `failed`: the
+/// host can't answer that request.
 fn Session.cancel(mut s: Session, r: Json) -> str fails { Failure } {
     let i = s.live(r)?
     let token = s.token(i, string_field(r, "token")?)?
-    let how = s.executions.items[i].execution.begin_cancel(token) catch { e => fail call_failure(e, s.executions.items[i].sources) }
+    let failed = flag_field(r, "failed")?
+    let how = try { if failed { s.executions.items[i].execution.give_up(token)? } else { s.executions.items[i].execution.begin_cancel(token)? } } catch { e => fail call_failure(e, s.executions.items[i].sources) }
     let out: str = if how is .Unwinding { "{\"cancel\":\"unwinding\"" } else { "{\"cancel\":\"deferred\"" }
     push_events(mut out, s.executions.items[i].execution.take_events())
     out.push("}")
@@ -440,6 +442,12 @@ fn push_withdrawn(mut out: str, id: u32, items: Vec<embed.Outstanding>) {
 }
 
 pub fn string_field(r: Json, key: str) -> str fails { Failure } { if r.get(key) is .Some(v) && v is .String(s) { s.clone() } else { fail refused("$key must be a string") } }
+
+/// An optional boolean, false when it is absent.
+fn flag_field(r: Json, key: str) -> bool fails { Failure } {
+    let .Some(v) = r.get(key) else { return false }
+    if v is .Bool(b) { b } else { fail refused("$key must be a boolean") }
+}
 
 /// The strings of an optional array.
 pub fn strings_field(r: Json, key: str) -> Option<Vec<str>> fails { Failure } {

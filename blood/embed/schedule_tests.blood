@@ -61,6 +61,18 @@ test "a deadline that passes withdraws the request and releases what the work ho
     assert next(mut x) == "done Err(TimedOut(300))"
 }
 
+test "a deadline that passes during an acquire waits for it, and what it acquired is released" {
+    let x = quoting()?
+    let _ = next(mut x)
+    assert answered(mut x, 1, .Unit) == "ok"
+    assert next(mut x) == "suspended 0.0 Carrier.Hold @0"
+    assert waiting(x) == "0.0 Carrier.Hold() @0"
+    assert answered(mut x, 0, .Unit) == "ok"
+    assert next(mut x) == "suspended 0.0 Carrier.Release @2"
+    assert answered(mut x, 2, .Unit) == "ok"
+    assert next(mut x) == "done Err(TimedOut(300))"
+}
+
 test "an error of the work is not a deadline" {
     let x = quoting()?
     let _ = next(mut x)

@@ -181,6 +181,11 @@ fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { s
             .Paused => {}
             .Suspended(o) => {
                 if answer(s, mut x, o, mut input)? { continue }
+                // Nothing can answer it any more, so an acquire that waits on it ends without a resource.
+                if x.give_up(o.token)? is .Unwinding {
+                    cancelled = true
+                    continue
+                }
                 if cancelled {
                     // Cleanup waits on the host and nothing can answer it: say so instead of dropping the other releases
                     // silently.
@@ -188,9 +193,8 @@ fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { s
                     x.abandon()
                     return .None
                 }
-                // The cleanup is stepped, and answered, like any work.
+                // The other tasks can still unwind.
                 cancelled = true
-                let _ = x.begin_cancel(o.token)?
             }
         }
     }

@@ -265,7 +265,6 @@ A rendezvous needs one transition containing **both** settlements and the value 
 
 **Open.** Bound the cost of large choices, waiter cleanup and fan-out without exposing a half-published transition. The model assumes successful memory allocation and uses logical notification signals. It does not establish production memory safety, full task supervision, parallel correctness or safe user-defined registration. The representation of sources remains internal.
 
-
 ### 9.6 Delegated tasks
 
 **Proposed.** `Task.Delegate` makes a task without a body in the enclosing scope, and `tasks.Delegate` in a named one. Whoever has its resolver finishes it. This is what tasks need to wait for each other: a queue, a limit or an actor that answers later.
@@ -291,6 +290,30 @@ Task.scope(fn {
 So the side that ends first decides: a scope that ends before the answer gives the resolver `Cancelled`, and a resolver that is gone before the answer gives the scope `Abandoned`. Two tasks that each wait for the other to resolve something are a deadlock, not abandoned.
 
 The value given to a resolver may not depend on any scope (§6.4), since nothing tells which scope waits for it.
+
+### 9.7 Acquiring and releasing
+
+**Proposed.** `bracket(acquire, release, use)` holds a resource for the duration of `use`. It runs `acquire`, passes its answer to `use`, and passes the same answer to `release` when `use` ends, however it ends. Its result is that of `use`.
+
+```telos
+bracket(fn { Pool.Take }, fn(connection) { Pool.Return(connection) }, fn(connection) {
+    Db.Query(connection, "SELECT 1")
+})
+```
+
+**A started acquire always finishes, and then releases.** Only the acquire knows whether it holds something already, so a cancellation waits for it.
+
+1. A cancellation that comes before `acquire` starts prevents it. One that comes while it runs waits until it ends. This holds however many steps the acquire takes, for the tasks it forks and for the actor calls it makes.
+2. If `acquire` answers while a cancellation waits, skip `use`, run `release` once with the answer and unwind as cancelled. The outcome is the same whether the answer comes before the cancellation, after it or in the same check (§9.3).
+3. An `acquire` that ends in any other way, with a failure, a defect or an early exit, has nothing to release. A waiting cancellation goes on from there. It is never lost.
+4. A cancellation waits for a running `release` in the same way, also when the release acquires something itself.
+5. Everything else that is cancelled unwinds meanwhile. If an acquire joins a task that is cancelled with it, no answer can come, so the acquire ends as cancelled. That goes for a delegated task (§9.6) of a cancelled scope too. One of the acquire's own scope whose resolver went with a cancelled task gives `Abandoned`, and the acquire goes on with that.
+
+These rules hold for every cancellation: by the host, by the failure of a sibling (§9.1), or by a deadline.
+
+**The host.** An acquire often waits for the host. After a cancellation its request stays pending, and the host still has to answer it. A host that can't, because its own work failed, says so. The acquire then ends there with nothing to release. The host has to undo its own part. A release can't be given up this way. It needs an answer, or the host abandons the run without cleanup (§10.4).
+
+**Cost.** A cancellation takes as long as the acquires that are under way. That goes for deadlines and failing siblings too: a scope isn't left before a slow acquire of one of its children ends. Keep an acquire short, and do slow work that holds nothing in `use` or before `bracket`. A host that wants a limit puts it on the request.
 
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [8. Expected errors and failure](08-errors.md) · Next: [10. Embedding contract (10–10.6)](10a-embedding-contract.md)

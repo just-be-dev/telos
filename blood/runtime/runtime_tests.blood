@@ -113,7 +113,7 @@ test "a queued call is withdrawn when its caller is cancelled" {
     let t = coordinate(mut m)?
     stage_submit(m, mut t, mb, raw(1), true)
     assert(commit(mut m, move t).kind == W_NONE)
-    request_cancel(mut m, 1)
+    request_cancel(mut m, 1, false)
     flush(mut m)
     assert(next_turn(mut m)? == 2)
     let r = coordinate(mut m)?

@@ -925,9 +925,10 @@ export interface Cancelled {
 
 /**
  * A one-shot token for a suspended execution: resume or cancel it once. Cancelling
- * runs the run's cleanup; when a release asks the host something, `cancel` answers
- * that request's suspension instead of `Cancelled`: resume it (or cancel it, which
- * gives up on the remaining cleanup: the run is abandoned) to continue.
+ * runs the run's cleanup; when a release, or an acquire that began, asks the host
+ * something, `cancel` answers that request's suspension instead of `Cancelled`: resume
+ * it (or cancel it, which gives up on the remaining cleanup: the run is abandoned) to
+ * continue.
  */
 export interface Suspended {
   readonly status: "suspended";
@@ -1097,8 +1098,10 @@ export class Program {
    * task was cancelled, or another alternative of its `Wait` won) is not answered;
    * its handler's late result is dropped. A throw or rejection from a handler
    * cancels the run and is rethrown unchanged once its cleanup ran, the requests
-   * its releases make answered by the same handlers. If one of those throws too,
-   * the rest of the cleanup is abandoned (§10.4) and the first error is rethrown.
+   * its releases make answered by the same handlers. An acquire that began is
+   * finished first, so that it can be released (§9.7). If the handler of a release
+   * throws too, the rest of the cleanup is abandoned (§10.4) and the first error is
+   * rethrown.
    */
   async run(
     name: string,
@@ -1106,7 +1109,7 @@ export class Program {
     handlers: HostFunctions = {},
   ): Promise<Value> {
     const execution = this.open(name, args, { capabilities: Object.keys(handlers) });
-    const answer = async ({ effect, op, args: opArgs }: HostRequest): Promise<unknown> => {
+    return execution.serve(({ effect, op, args: opArgs }) => {
       const fn = handlers[effect]?.[op];
       if (typeof fn !== "function") {
         throw new TelosError(
@@ -1114,28 +1117,8 @@ export class Program {
           `Host provides ${effect} but has no function for ${effect}.${op}`,
         );
       }
-      const result: unknown = await fn(...opArgs);
-      return result;
-    };
-    try {
-      const step = await execution.drive(answer);
-      if (step.status === "cancelled") {
-        throw new TelosError("host", "The run was cancelled");
-      }
-      return step.value;
-    } catch (error) {
-      const pending = execution.pending();
-      if (pending !== null) {
-        try {
-          await execution.drive(answer, execution.cancel(pending.token));
-        } catch {
-          // The cleanup failed too: dispose abandons what is left.
-        }
-      }
-      throw error;
-    } finally {
-      execution.dispose();
-    }
+      return fn(...opArgs);
+    });
   }
 
   /** Free the program in the module. Executions already started keep running. */
@@ -1169,7 +1152,7 @@ export interface Outstanding {
 
 /**
  * What one `step` reached. `cancelled`: a cancellation's cleanup completed and the
- * run is over (`suspended` during cleanup is a request a release makes).
+ * run is over (`suspended` during cleanup is a request an acquire or a release makes).
  * `suspended` names one outstanding request; once the run forked tasks there may
  * be more (`Execution#outstanding`). `withdrawn`: requests the runtime withdrew
  * during the step (their task was cancelled, or another alternative of their
@@ -1182,7 +1165,7 @@ export type Step = (
   | ({ readonly status: "suspended" } & Outstanding)
 ) & { readonly withdrawn?: ReadonlyArray<Outstanding> };
 
-/** How `beginCancel` started: unwinding, or deferred at a release's request (§10). */
+/** How `beginCancel` started: unwinding, or deferred at an acquire's or a release's request (§10). */
 export type CancelStart = "unwinding" | "deferred";
 
 interface JsonOutstanding {
@@ -1277,6 +1260,31 @@ export function withWithdrawn(
 export interface TogetherAnswer {
   readonly token: string;
   readonly answer: unknown;
+}
+
+type Settled =
+  | { readonly token: string; readonly ok: true; readonly value: unknown }
+  | { readonly token: string; readonly ok: false; readonly error: unknown };
+
+/** The requests whose answers are being made, which can outlive a cancellation of the run. */
+class Answering {
+  readonly asked = new Map<string, AbortController>();
+  readonly settled: Array<Settled> = [];
+  /** Requests that won't have an answer. */
+  readonly failed: Array<string> = [];
+  /** Set while the driver waits. */
+  wake: (() => void) | null = null;
+  /** Why the run is being cancelled. */
+  stopped: { readonly error: unknown } | null = null;
+
+  /** Forget the requests that `gone` holds for. */
+  drop(gone: (token: string) => boolean): void {
+    for (const [token, controller] of this.asked) {
+      if (!gone(token)) continue;
+      this.asked.delete(token);
+      if (this.stopped !== null) controller.abort(this.stopped.error);
+    }
+  }
 }
 
 /**
@@ -1421,74 +1429,168 @@ export class Execution {
    * suspended (cancel it, or `dispose`). `from`: a step already taken (the
    * suspension a `cancel` returned, say).
    */
-  async drive(
+  drive(
     answer: (request: HostRequest) => unknown,
     from?: Exclude<Step, { status: "paused" }>,
   ): Promise<Exclude<Step, { status: "paused" | "suspended" }>> {
-    type Settled =
-      | { token: string; ok: true; value: unknown }
-      | { token: string; ok: false; error: unknown };
-    const inFlight = new Set<string>();
-    const settled: Array<Settled> = [];
-    let wake: (() => void) | null = null;
+    return this.#answer(answer, new Answering(), from);
+  }
+
+  /**
+   * @internal `drive` to the run's value, and free the execution. When `answer`
+   * rejects or `signal` aborts, the run is cancelled, and that is thrown once the
+   * cleanup ran. Calls of `answer` go on while the run needs them: an acquire that
+   * began is finished, then released (§9.7). The signal of a call aborts when the
+   * cancelled run doesn't need it.
+   */
+  async serve(
+    answer: (request: HostRequest, signal: AbortSignal) => unknown,
+    signal?: AbortSignal,
+  ): Promise<Value> {
+    const answering = new Answering();
+    const onAbort = (): void => answering.wake?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let thrown: { readonly error: unknown } | null = null;
+    try {
+      for (;;) {
+        try {
+          const stop = thrown === null ? signal : undefined;
+          const step = await this.#answer(answer, answering, undefined, stop);
+          if (thrown !== null) throw thrown.error;
+          if (step.status === "done") return step.value;
+          throw new TelosError("host", "The run was cancelled");
+        } catch (error) {
+          const again = thrown !== null;
+          thrown ??= { error };
+          answering.stopped = thrown;
+          if (!this.cancelAfter(answering.failed, again)) throw thrown.error;
+        }
+      }
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      this.dispose();
+      answering.drop(() => true);
+    }
+  }
+
+  /**
+   * @internal Something went wrong while the run's requests were answered: cancel it.
+   * `failed`: the requests that won't have an answer. `again`: it was being cancelled
+   * already. False: nothing is left to do, or a release can't go on.
+   */
+  cancelAfter(failed: Array<string>, again: boolean): boolean {
+    const pending = this.pending();
+    if (pending === null) return false;
+    const open = new Set(this.outstanding().map((o) => o.token));
+    const ended = failed.splice(0).filter((token) => open.has(token));
+    if (ended.length === 0) {
+      if (again) return false;
+      this.beginCancel(pending.token);
+      return true;
+    }
+    const starts = ended.map((token) => this.beginCancel(token, { failed: true }));
+    return !(again && starts.includes("deferred"));
+  }
+
+  /**
+   * @internal Deliver answers that arrived together. If one doesn't fit its operation,
+   * that is thrown, its request goes to `failed`, and the others are delivered.
+   */
+  deliver(answers: ReadonlyArray<TogetherAnswer>, failed: Array<string>): void {
+    try {
+      const [only] = answers;
+      if (answers.length === 1 && only !== undefined) this.complete(only.token, only.answer);
+      else if (answers.length > 1) this.completeTogether(answers);
+    } catch (error) {
+      // A refused batch changes nothing.
+      for (const a of answers) {
+        try {
+          this.complete(a.token, a.answer);
+        } catch {
+          failed.push(a.token);
+        }
+      }
+      throw error;
+    }
+  }
+
+  async #answer(
+    answer: (request: HostRequest, signal: AbortSignal) => unknown,
+    answering: Answering,
+    from?: Exclude<Step, { status: "paused" }>,
+    stop?: AbortSignal,
+  ): Promise<Exclude<Step, { status: "paused" | "suspended" }>> {
+    const { asked, settled, failed } = answering;
     let step = from ?? this.run();
     for (;;) {
-      for (const w of step.withdrawn ?? []) inFlight.delete(w.token);
       if (step.status !== "suspended") return step;
-      for (const { token, request, span } of this.outstanding()) {
-        if (inFlight.has(token)) continue;
-        inFlight.add(token);
+      const requests = this.outstanding();
+      const open = new Set(requests.map((r) => r.token));
+      answering.drop((token) => !open.has(token));
+      for (const { token, request, span } of requests) {
+        if (asked.has(token)) continue;
+        const controller = new AbortController();
+        asked.set(token, controller);
         const done = (s: Settled): void => {
           settled.push(s);
-          wake?.();
+          answering.wake?.();
         };
         Promise.resolve()
-          .then(() => this.within(span, () => answer(request)))
+          .then(() => this.within(span, () => answer(request, controller.signal)))
           .then(
             (value) => done({ token, ok: true, value }),
             (error: unknown) => done({ token, ok: false, error }),
           );
       }
-      if (settled.length === 0) {
+      if (settled.length === 0 && stop?.aborted !== true) {
         await new Promise<void>((resolve) => {
-          wake = resolve;
+          answering.wake = resolve;
         });
-        wake = null;
+        answering.wake = null;
       }
+      if (stop?.aborted === true) throw stop.reason;
       // Everything that settled while waiting is delivered together; a request
       // withdrawn meanwhile is skipped.
-      const batch = settled.splice(0).filter((s) => inFlight.has(s.token));
-      const failed = batch.find((s) => !s.ok);
-      if (failed !== undefined && !failed.ok) throw failed.error;
+      const batch = settled.splice(0).filter((s) => asked.has(s.token));
       const answers = batch.flatMap((s) => (s.ok ? [{ token: s.token, answer: s.value }] : []));
-      for (const a of answers) inFlight.delete(a.token);
-      let withdrawn: ReadonlyArray<Outstanding> = [];
-      if (answers.length === 1 && answers[0] !== undefined) {
-        withdrawn = this.complete(answers[0].token, answers[0].answer);
-      } else if (answers.length > 1) {
-        withdrawn = this.completeTogether(answers).withdrawn;
+      const errors = batch.flatMap((s) => (s.ok ? [] : [s]));
+      const [first] = errors;
+      if (first !== undefined) {
+        // The answers wait: the run may need them after its cancellation.
+        settled.push(...batch.filter((s) => s.ok));
+        for (const { token } of errors) {
+          asked.delete(token);
+          failed.push(token);
+        }
+        throw first.error;
       }
-      step = withWithdrawn(withdrawn, this.run());
+      for (const a of answers) asked.delete(a.token);
+      this.deliver(answers, failed);
+      step = this.run();
     }
   }
 
   /**
    * Start cancelling at the suspension `token` without stepping: then `step` (with
-   * a budget, if you like) until `cancelled`, answering the requests the releases
-   * make. `deferred`: the request is a release's, or an actor's that may still serve
-   * one, so it stays pending. The other tasks unwind meanwhile.
+   * a budget, if you like) until `cancelled`, answering the requests that still
+   * arrive. `deferred`: an acquire or a release needs the answer, or an actor that may
+   * still serve one, so the request stays pending: an acquire that began finishes and
+   * is then released (§9.7). The other tasks unwind meanwhile. `failed`: this request
+   * can't be answered, so an acquire that made it ends there.
    */
-  beginCancel(token: string): CancelStart {
+  beginCancel(token: string, options: { readonly failed?: boolean } = {}): CancelStart {
     const { cancel } = this.#request<{ cancel: CancelStart }>("cancel", {
       execution: this.#handle,
       token,
+      ...(options.failed === true ? { failed: true } : {}),
     });
     return cancel;
   }
 
   /**
    * Cancel at the suspension `token` and run the cleanup (every open scope releases
-   * once, innermost first): `cancelled`, or the request a release waits on.
+   * once, innermost first): `cancelled`, or the request an acquire that began or a
+   * release waits on.
    */
   cancel(token: string): Exclude<Step, { status: "paused" | "done" }> {
     this.beginCancel(token);
@@ -1580,7 +1682,7 @@ export class Execution {
       const pending = this.pending();
       if (pending !== null) {
         try {
-          this.beginCancel(pending.token);
+          this.beginCancel(pending.token, { failed: true });
           let step = this.step();
           while (step.status === "paused") step = this.step();
         } catch {

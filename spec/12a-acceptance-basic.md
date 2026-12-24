@@ -59,6 +59,10 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Match two distinct error declarations with identical fields | Dispatch by nominal identity. |
 | Run `display_name` for a missing user | Return `"Guest"`. An unavailable service still propagates `Unavailable`. |
 | Cancel a computation inside a fallible function | Propagate cancellation without constructing `Err`. |
+| Cancel a run while an acquire waits for its answer (§9.7), then answer | Skip the use. Release once, then end as cancelled. |
+| Answer an acquire and let its sibling fail, in either order or together | Release once. The scope gives the sibling's failure. |
+| Cancel at the second request of an acquire | Finish the acquire, then release. |
+| Cancel an acquire or a release that then leaves through an outer exit | End as cancelled. Skip what follows the target of the exit. |
 | Bind `let r = (require_user(id))` for a missing user | Store `Err(NotFound(id))` and continue. |
 | Evaluate `(require_user(id))!` for the same input | Skip subsequent work and preserve the occurrence. |
 | Return a matching result directly from a fallible function | No duplicate `Ok` wrapper. |

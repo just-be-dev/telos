@@ -574,8 +574,8 @@ fn still_held(m: Machine, f: u64) -> u64 {
 }
 
 /// Whether a frame of `k`, or of a continuation a clause in it holds, is a
-/// `bracket` scope or a running release: discarding it must then run code. With `drop`, end
-/// the installations in it instead.
+/// `bracket` scope or a running release: discarding it must then run code. So must an acquire that a
+/// cancellation waits for. With `drop`, end the installations in it instead.
 fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
     let work: Vec<u64> = [k0]
     while (try work.pop()).ok() is .Some(k) {
@@ -586,7 +586,7 @@ fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
             if kind == F_CLAUSE {
                 let inner = still_held(m, f)
                 if inner != 0 { work.push(inner) }
-            } else if drop { if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } } else if kind == F_BRACKET || kind == F_RELEASE { return true }
+            } else if drop { if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } } else if kind == F_BRACKET || kind == F_RELEASE || (kind == F_ACQUIRE && m.cancel_requested) { return true }
             if f == bottom { break }
             f = at(m, f, 0)
         }
@@ -594,35 +594,53 @@ fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
     false
 }
 
-/// Whether a release is running, on the stack or in a continuation a clause on it holds.
-fn releasing(m: Machine) -> bool { within(m, m.k, F_RELEASE) }
+/// Whether a cancellation of the task whose stack ends in frame `top` has to wait (§9.7): a `bracket` on the stack, or in a
+/// continuation a clause on it holds, has begun to acquire and not finished, or releases.
+fn masks(m: Machine, top: u64) -> bool { within(m, top, F_RELEASE) || within(m, top, F_ACQUIRE) }
+
+/// The same, for the running code.
+fn masking(m: Machine) -> bool { masks(m, m.k) }
+
+/// An acquire or a release has just ended. If a cancellation waited for it, and for no other one, it starts now: `true`.
+fn end_mask(mut m: Machine) -> bool {
+    if !m.cancel_requested || masking(m) { return false }
+    m.cancel_requested = false
+    transfer(mut m, TR_CANCEL, 0, 0)
+    true
+}
 
 /// Whether the stack below frame `top`, or a continuation a clause on it holds, has a frame `wanted`.
-fn within(m: Machine, top: u64, wanted: u64) -> bool {
+fn within(m: Machine, top: u64, wanted: u64) -> bool { find_frame(m, top, wanted) != 0 }
+
+/// The first such frame, or 0.
+fn find_frame(m: Machine, top: u64, wanted: u64) -> u64 {
     let f = top
     while f != 0 {
         let kind = kind_of(m, f)
-        if kind == wanted { return true }
-        if kind == F_CLAUSE && still_held(m, f) != 0 && kont_within(m, still_held(m, f), wanted) { return true }
+        if kind == wanted { return f }
+        if kind == F_CLAUSE && still_held(m, f) != 0 {
+            let inner = find_in_kont(m, still_held(m, f), wanted)
+            if inner != 0 { return inner }
+        }
         f = at(m, f, 0)
     }
-    false
+    0
 }
 
-fn kont_within(m: Machine, k0: u64, wanted: u64) -> bool {
+fn find_in_kont(m: Machine, k0: u64, wanted: u64) -> u64 {
     let work: Vec<u64> = [k0]
     while (try work.pop()).ok() is .Some(k) {
         let bottom = at(m, k, K_BOTTOM)
         let f = at(m, k, K_TOP)
         while f != 0 {
             let kind = kind_of(m, f)
-            if kind == wanted { return true }
+            if kind == wanted { return f }
             if kind == F_CLAUSE && still_held(m, f) != 0 { work.push(still_held(m, f)) }
             if f == bottom { break }
             f = at(m, f, 0)
         }
     }
-    false
+    0
 }
 
 /// Discard `k` running its cleanup: put it back on the stack above a marker and unwind it to
