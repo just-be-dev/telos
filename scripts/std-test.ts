@@ -112,6 +112,13 @@ const wasmError = (e: unknown): WasmOutcome => {
   return { kind: "error", codes, message: e.message };
 };
 
+/**
+ * `expected` as `formatValue` prints it. `telos run` prints a literal that reads back, with a
+ * string's braces as `\{`, and the runtime writes strings as JSON does.
+ */
+const inJavaScript = (expected: string): string =>
+  expected.replace(/\\(.)/g, (escape, c) => (c === "{" ? c : escape));
+
 /** Load `file` through the Wasm module; run each entry, or report the rejection. */
 const throughWasm = (file: string, entries: ReadonlyArray<string>) => {
   let program: ReturnType<TelosWasm["loadModulesSync"]>;
@@ -185,9 +192,10 @@ const testFile = (file: string, reject: boolean) =>
             `${name} ${c.entry}: expected ${c.expected}\n     got (exit ${run.status}) ${run.out}`,
           );
         }
-        if (js.load === null && (inWasm?.kind !== "value" || inWasm.text !== c.expected)) {
+        const inJs = inJavaScript(c.expected);
+        if (js.load === null && (inWasm?.kind !== "value" || inWasm.text !== inJs)) {
           failures.push(
-            `${name} ${c.entry}: Wasm: expected ${c.expected}\n     got ${JSON.stringify(inWasm)}`,
+            `${name} ${c.entry}: Wasm: expected ${inJs}\n     got ${JSON.stringify(inWasm)}`,
           );
         }
       } else {
