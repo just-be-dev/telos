@@ -368,6 +368,52 @@ fn today(city: String) -> Result<String, Busy | TimedOut> requires { Weather, Wa
 - **`body` runs in a task of its own** under `timeout`, so it can't use an implementation with state unless that sits
   behind an `actor`.
 
+### `std/sync`
+
+Tasks that wait for each other: a queue, a limit on how many do something at once, and a promise that is kept once. Each
+is an implementation that runs as an [actor](../spec/09-concurrency.md).
+
+```telos
+import std/sync.{Fifo, Queue}
+
+fn main() {
+    actor(Fifo, fn {
+        Task.scope(fn(tasks) {
+            let sum = tasks.Fork(fn {
+                Queue<Int>.Take + Queue<Int>.Take
+            })
+            Queue<Int>.Put(40)
+            Queue<Int>.Put(2)
+            sum.Join // 42
+        })
+    })
+}
+```
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `Fifo` | an implementation of `Queue<A>` | keeps any number of items |
+| `Queue<A>.Put(item)` | `fn(A) -> ()` | never waits |
+| `Queue<A>.Take` | `fn() -> A` | the oldest item, once there is one. The task that asked first is served first |
+| `OneValue` | an implementation of `Promise<A>` | |
+| `Promise<A>.Give(value)` | `fn(A) -> Bool` | `false`, and nothing changes, when it was given before |
+| `Promise<A>.Read` | `fn() -> A` | the value, once there is one. Every reader gets it |
+| `AtMost(most)` | an implementation of `Limit` | a `most` under 1 counts as 1 |
+| `within(body)` | `fn(fn() -> A requires R) -> A requires { Limit, R }` | runs `body` once fewer than `most` others run, in the order they asked |
+
+- **Install them with `actor`, outside the `Task.scope`** whose tasks use them. `given Fifo` is a checker error.
+- **A task that is cancelled while it waits** loses its turn, and the next one gets the item. An item is lost only when the
+  task that just got it is cancelled before it goes on.
+- **Use `Queue` and `Promise` in the function that forks,** as above. The checker can't pass an effect with a type parameter on
+  through a function that runs its callback in a task or a `bracket` yet, so what you give to `within`, `timeout` or `task.map`
+  can't take from a queue.
+- **`within` gives its place back** when `body` fails or its task is cancelled. `within` inside `within` takes two places,
+  so under `AtMost(1)` it waits for itself.
+- **There is no way to close a queue.** Put a value that says so, such as `None` in a `Queue<Job?>`, once for each task that takes.
+- **When every task waits and nothing else can happen,** the program ends with a defect that names the operation.
+
+See [the example](../examples/std/sync.telos).
+
 ### `std/task`
 
 `task.map(items, limit, transform)` works on many items with at most `limit` calls at once. The answers come in the order

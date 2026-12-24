@@ -2789,6 +2789,121 @@ bindings 59d6a31b6e4d 34ab004a5f84 945645463f4e
 < {"tuple":[{"string":"ababab"},{"string":""},{"string":""},{"string":"🙂🙂"}]} (\"ababab\", \"\", \"\", \"🙂🙂\")
 > {"call":"test_repeat_negative","args":[]}
 < {"failed":{"code":"negative-count","kind":"runtime","message":"List.filled needs a count of at least 0, got -1","span":[2582,2583]}}
+=== test/std/sync.telos
+parse d991f12fe4a3
+check: verified
+  cancelled: fn(Int) -> Result<(), Stopped>
+  marks: marks for Marks
+  stop: fn() -> Result<(), Stopped>
+  test_a_cancelled_taker: fn() -> (Result<(), Stopped>, Int)
+  test_errors_as_items: fn() -> Result<List<Result<Int, Empty>>, Never>
+  test_items_wait: fn() -> (List<Int>, Int)
+  test_limit: fn() -> Result<List<String>, Never>
+  test_places_come_back: fn() -> (Result<(), Stopped>, Int, Result<(), Stopped>, Int)
+  test_promise: fn() -> (Result<List<Int>, Never>, Int, Bool)
+  test_takers_wait: fn() -> Result<(Int, Int, Int), Never>
+  turn: fn() -> ()
+  visit: fn(Int) -> ()
+  and 9 imported 400cab7388e8
+signatures d7faf66546d7
+format same
+artifact v5 13840 6be42246d2ab
+contract 6dec853ea4ce
+bindings 88d4b9290e71 7e97834acbd6 febc66a4b2e6
+> {"call":"cancelled","args":[{"int":"3"}],"grant":["Limit@std/sync","Marks"]}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[{"string":""},{"string":"a é\n"}]}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Limit@std/sync","op":"Enter"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Limit@std/sync","op":"Enter"}}
+> {"call":"cancelled","args":[{"int":"3"}],"grant":["Limit@std/sync","Marks"]}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"cancelled","args":[{"int":"0"}],"grant":["Limit@std/sync","Marks"]}
+< {"err":{"error":{"fields":[],"name":"Stopped"}}} Err(Stopped)
+> {"call":"cancelled","args":[{"int":"1"}],"grant":["Limit@std/sync","Marks"]}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[{"string":"ab"},{"string":""}]}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"Limit@std/sync","op":"Leave"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Limit@std/sync","op":"Leave"}}
+> {"call":"stop","args":[]}
+< {"err":{"error":{"fields":[],"name":"Stopped"}}} Err(Stopped)
+> {"call":"test_a_cancelled_taker","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Stopped"}}},{"int":"7"}]} (Err(Stopped), 7)
+> {"call":"test_errors_as_items","args":[]}
+< {"ok":{"list":[{"ok":{"int":"1"}},{"err":{"error":{"fields":[],"name":"Empty"}}}]}} Ok([Ok(1), Err(Empty)])
+> {"call":"test_items_wait","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"},{"int":"3"}]},{"int":"4"}]} ([1, 2, 3], 4)
+> {"call":"test_limit","args":[]}
+< {"ok":{"list":[{"string":"in 1"},{"string":"in 2"},{"string":"out 1"},{"string":"out 2"},{"string":"in 3"},{"string":"in 4"},{"string":"out 3"},{"string":"out 4"}]}} Ok([\"in 1\", \"in ... 256 characters baf178e4a171
+> {"call":"test_places_come_back","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Stopped"}}},{"int":"1"},{"err":{"error":{"fields":[],"name":"Stopped"}}},{"int":"2"}]} (Err(Stopped), 1, Err(Stopped), 2)
+> {"call":"test_promise","args":[]}
+< {"tuple":[{"ok":{"list":[{"int":"5"},{"int":"5"}]}},{"int":"5"},{"bool":false}]} (Ok([5, 5]), 5, false)
+> {"call":"test_takers_wait","args":[]}
+< {"ok":{"tuple":[{"int":"10"},{"int":"20"},{"int":"30"}]}} Ok((10, 20, 30))
+> {"call":"turn","args":[],"grant":["Marks"]}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[{"string":""},{"string":"a é\n"}]}}
+< "unit" ()
+> {"call":"turn","args":[],"grant":["Marks"]}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"visit","args":[{"int":"3"}],"grant":["Limit@std/sync","Marks"]}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Limit@std/sync","op":"Enter"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"in 3"}],"effect":"Marks","op":"Mark"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[{"string":""},{"string":"a é\n"}]}}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[]}}
+< {"suspended":{"args":[{"string":"out 3"}],"effect":"Marks","op":"Mark"}}
+> {"call":"visit","args":[{"int":"3"}],"grant":["Limit@std/sync","Marks"]}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"visit","args":[{"int":"0"}],"grant":["Limit@std/sync","Marks"]}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Limit@std/sync","op":"Enter"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"in 0"}],"effect":"Marks","op":"Mark"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[]}}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[{"string":"ab"},{"string":""}]}}
+< {"suspended":{"args":[{"string":"out 0"}],"effect":"Marks","op":"Mark"}}
+> {"call":"visit","args":[{"int":"1"}],"grant":["Limit@std/sync","Marks"]}
+< {"suspended":{"args":[],"effect":"Limit@std/sync","op":"Ticket"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"Limit@std/sync","op":"Enter"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"in 1"}],"effect":"Marks","op":"Mark"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[{"string":"ab"},{"string":""}]}}
+< {"suspended":{"args":[],"effect":"Marks","op":"All"}}
+> {"resume":{"list":[{"string":""},{"string":"a é\n"}]}}
+< {"suspended":{"args":[{"string":"out 1"}],"effect":"Marks","op":"Mark"}}
 === test/std/task.telos
 parse 08875386fd98
 check: verified
@@ -3380,7 +3495,7 @@ format same
 === test/std/reject/unknown-module.telos
 parse 0bbf988ad594
 check: rejected
-:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 396 characters 4d81e1353ecf
+:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 406 characters bfc7845f7ee8
 format same
 === test/std/reject/view-capture.telos
 parse 4cfd9757ba56

@@ -987,6 +987,31 @@ bindings dc8aae0e4fff 56727376d59c 0851b88fb39b
 < {"string":""} \"\"
 > {"call":"repeat","args":[{"string":"a é\n"},{"int":"12"}]}
 < {"string":"a é\na é\na é\na é\na é\na é\na é\na é\na é\na é\na é\na é\n"} \"a é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\n\"
+=== std/sync.telos
+parse 5af65902a4df 85413ddafee7
+check: verified
+  AtMost: AtMost(Int) for Limit, only in an actor
+  Fifo: Fifo for Queue, only in an actor
+  OneValue: OneValue for Promise, only in an actor
+  join: fn({ back: Stack<'a>, front: Stack<'a> }, 'a) -> { back: Stack<'a>, front: Stack<'a> }
+  next: fn({ back: Stack<'a>, front: Stack<'a> }) -> ('a, { back: Stack<'a>, front: Stack<'a> })?
+  nobody: fn() -> { back: Stack<'a>, front: Stack<'a> }
+  turned: fn(Stack<'a>) -> Stack<'a>
+  within: fn(fn() -> 'a) -> 'a
+  without: fn(List<Int>, Int) -> List<Int>
+signatures 9341c615e30a
+format same
+artifact v5 7735 531f5abd8204
+contract b9422a019ec8
+bindings 0999de86e7f1 b7920f16885c 2a3636a50a84
+> {"call":"nobody","args":[]}
+< {"opaque":"{ back: Bottom, front: Bottom }"} { back: Bottom, front: Bottom }
+> {"call":"without","args":[{"list":[{"int":"3"},{"int":"0"}]},{"int":"0"}]}
+< {"list":[{"int":"3"}]} [3]
+> {"call":"without","args":[{"list":[{"int":"0"},{"int":"1"}]},{"int":"1"}]}
+< {"list":[{"int":"0"}]} [0]
+> {"call":"without","args":[{"list":[]},{"int":"12"}]}
+< {"list":[]} []
 === std/task.telos
 parse 6317faf2a695
 check: verified

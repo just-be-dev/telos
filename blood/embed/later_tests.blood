@@ -1,0 +1,85 @@
+/// std/sync, whose actors answer later (§9.4.3), under a host that decides what is answered first.
+namespace embed
+
+const PICKUP: str = """
+import std/sync.{Fifo, Queue}
+
+effect Shop =
+    | Order(n: Int) -> String
+
+error TimedOut
+
+// std/schedule's `timeout` can't pass on an effect with a type parameter.
+fn wait_for_one() -> Result<String, TimedOut> requires { Queue<String>, Wait } {
+    boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            let work = tasks.Fork(fn { Queue<String>.Take })
+            tasks.Fork(fn {
+                Wait.Sleep(10)
+                TimedOut
+            })
+            exit(Ok(work.Join))
+        })
+    })
+}
+
+fn main() requires { Shop, Wait } {
+    actor(Fifo, fn {
+        Task.scope(fn(tasks) {
+            let ann = tasks.Fork(fn { Some(wait_for_one()) })
+            let bo = tasks.Fork(fn {
+                let _ = Shop.Order(0)
+                Queue<String>.Take
+            })
+            Queue<String>.Put(Shop.Order(1))
+            Queue<String>.Put(Shop.Order(2))
+            (ann.Join, bo.Join)
+        })
+    })
+}
+"""
+
+/// Ann waits for the queue, then Bo.
+fn both_wait() -> Execution fails { LoadError, CallError } {
+    let x = linked(PICKUP)?.start("main", [], ["Shop", "Wait"], no_limits())?
+    let _ = next(mut x)
+    let _ = answered(mut x, 1, HostValue.string(""))
+    let _ = next(mut x)
+    move x
+}
+
+test "a task whose deadline passes gives its place in the queue to the next one" {
+    let x = both_wait()?
+    assert waiting(x) == "0 Shop.Order(1) @0; 0.1.1 Wait.Sleep(10) @2"
+    assert answered(mut x, 2, .Unit) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 0, HostValue.string("tea")) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 3, HostValue.string("cake")) == "ok"
+    assert next(mut x) == "done Ok((Some(Err(TimedOut)), \"tea\"))"
+}
+
+test "an item that comes first withdraws the deadline" {
+    let x = both_wait()?
+    assert answered(mut x, 0, HostValue.string("tea")) == "ok"
+    let _ = next(mut x)
+    assert listed(x.take_withdrawn()) == "0.1.1 Wait.Sleep(10) @2"
+    assert answered(mut x, 3, HostValue.string("cake")) == "ok"
+    assert next(mut x) == "done Ok((Some(Ok(\"tea\")), \"cake\"))"
+}
+
+test "an item and a deadline in the same turn go to the one that waited" {
+    let x = both_wait()?
+    assert answered(mut x, 2, .Unit) == "ok"
+    assert answered(mut x, 0, HostValue.string("tea")) == "ok"
+    let _ = next(mut x)
+    assert answered(mut x, 3, HostValue.string("cake")) == "ok"
+    assert next(mut x) == "done Ok((Some(Err(TimedOut)), \"tea\"))"
+}
+
+test "the host's cancellation ends the tasks that wait for an answer" {
+    let x = both_wait()?
+    assert x.begin_cancel(x.outstanding()[0].token)? == Cancel.Unwinding
+    assert next(mut x) == "cancelled"
+    assert x.outstanding().is_empty()
+}

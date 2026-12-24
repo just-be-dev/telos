@@ -1545,6 +1545,55 @@ bindings bd73b39754d1 436e750058d5 92f27bca7d93
 < {"list":[{"ok":{"int":"1"}},{"ok":{"int":"12"}}]} [Ok(1), Ok(12)]
 > {"call":"prices","args":[{"list":[]}],"grant":["Shops","Wait"]}
 < {"list":[]} []
+=== examples/std/sync.telos
+parse 1022bd8cf40b
+check: verified
+  sync.AtMost: sync.AtMost(Int) for sync.Limit, only in an actor
+  sync.Fifo: sync.Fifo for sync.Queue, only in an actor
+  sync.OneValue: sync.OneValue for sync.Promise, only in an actor
+  Stone: Stone for Oven
+  baker: fn() -> List<String>
+  sync.join: fn({ back: sync.Stack<'a>, front: sync.Stack<'a> }, 'a) -> { back: sync.Stack<'a>, front: sync.Stack<'a> }
+  main: fn() -> Result<(List<String>, List<String>), Never>
+  sync.next: fn({ back: sync.Stack<'a>, front: sync.Stack<'a> }) -> ('a, { back: sync.Stack<'a>, front: sync.Stack<'a> })?
+  sync.nobody: fn() -> { back: sync.Stack<'a>, front: sync.Stack<'a> }
+  shop: fn() -> Result<(List<String>, List<String>), Never>
+  sync.turned: fn(sync.Stack<'a>) -> sync.Stack<'a>
+  sync.within: fn(fn() -> 'a) -> 'a
+  sync.without: fn(List<Int>, Int) -> List<Int>
+signatures fb53558c7854
+format same
+artifact v5 10262 6e8c56a9b46c
+contract cf7e6969fe87
+bindings a3528da94a6d 6268360facf9 cbf8d8a5e397
+> {"call":"baker","args":[],"grant":["Queue@std/sync","Promise@std/sync","Limit@std/sync","Oven"]}
+< {"suspended":{"args":[],"effect":"Promise@std/sync","op":"Read"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Queue@std/sync","op":"Take"}}
+> {"resume":"unit"}
+< {"failed":{"code":"type-mismatch","kind":"runtime","message":"?? expects an option, got ()","span":[573,575]}}
+> {"call":"baker","args":[],"grant":["Queue@std/sync","Promise@std/sync","Limit@std/sync","Oven"]}
+< {"suspended":{"args":[],"effect":"Promise@std/sync","op":"Read"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[]}
+< {"ok":{"tuple":[{"list":[{"string":"carrot from tray 1"},{"string":"plum from tray 3"}]},{"list":[{"string":"lemon from tray 2"}]}]}} Ok(([\"carrot from tray 1\", \"plum from tray 3\"], [\"lemon from tray 2\"]))
+> {"call":"shop","args":[],"grant":["Queue@std/sync","Promise@std/sync","Limit@std/sync","Oven"]}
+< {"suspended":{"args":[{"variant":{"family":"Option","fields":[{"string":"carrot"}],"tag":"Some"}}],"effect":"Queue@std/sync","op":"Put"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Promise@std/sync","op":"Read"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Promise@std/sync","op":"Read"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Option","fields":[{"string":"lemon"}],"tag":"Some"}}],"effect":"Queue@std/sync","op":"Put"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Queue@std/sync","op":"Take"}}
+> {"resume":"unit"}
+< {"failed":{"code":"type-mismatch","kind":"runtime","message":"?? expects an option, got ()","span":[573,575]}}
+> {"call":"shop","args":[],"grant":["Queue@std/sync","Promise@std/sync","Limit@std/sync","Oven"]}
+< {"suspended":{"args":[{"variant":{"family":"Option","fields":[{"string":"carrot"}],"tag":"Some"}}],"effect":"Queue@std/sync","op":"Put"}}
+> {"cancel":true}
+< {"cancelled":true}
 === examples/std/testing.telos
 parse 6856a9f9a029
 check: verified

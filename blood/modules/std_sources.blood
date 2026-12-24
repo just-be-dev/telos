@@ -23,6 +23,7 @@ pub fn std_paths() -> Vec<str> {
         "std/result"
         "std/schedule"
         "std/string"
+        "std/sync"
         "std/task"
         "std/test"
         "std/workflow"
@@ -50,6 +51,7 @@ pub fn std_source(path: str) -> Option<str> {
         "std/result" => .Some(STD_RESULT.clone())
         "std/schedule" => .Some(STD_SCHEDULE.clone())
         "std/string" => .Some(STD_STRING.clone())
+        "std/sync" => .Some(STD_SYNC.clone())
         "std/task" => .Some(STD_TASK.clone())
         "std/test" => .Some(STD_TEST.clone())
         "std/workflow" => .Some(STD_WORKFLOW.clone())
@@ -3190,6 +3192,170 @@ pub fn concat(parts: List<String>) -> String {
 // `count` copies of `s`. A negative count is the same defect as for `list.filled`.
 pub fn repeat(s: String, count: Int) -> String {
     concat(list.filled(count, s))
+}
+"#
+
+const STD_SYNC: str = r#"// Tasks that wait for each other: queues, limits and promises. Each is an actor that keeps the
+// reply of a caller it can't answer yet, and answers it in the call that makes that possible
+// (spec §9.4.3). Install one with `actor`, outside the `Task.scope` whose tasks share it.
+
+// First in, first out. What is added goes on `back`, and `front` is `back` turned round.
+type Stack<T> =
+    | Bottom
+    | Over(T, Stack<T>)
+type Line<T> = { front: Stack<T>, back: Stack<T> }
+
+fn nobody<A>() -> Line<A> {
+    { front: Bottom, back: Bottom }
+}
+
+fn join<A>(line: Line<A>, last: A) -> Line<A> {
+    { front: line.front, back: Over(last, line.back) }
+}
+
+fn turned<A>(stack: Stack<A>) -> Stack<A> {
+    mut rest = stack
+    mut out: Stack<A> = Bottom
+    loop {
+        match rest {
+            Bottom => break
+            Over(top, below) => {
+                out = Over(top, out)
+                rest = below
+            }
+        }
+    }
+    out
+}
+
+// The first of `line` and those after it.
+fn next<A>(line: Line<A>) -> (A, Line<A>)? {
+    match line.front {
+        Over(first, rest) => Some((first, { front: rest, back: line.back }))
+        Bottom => match turned(line.back) {
+            Over(first, rest) => Some((first, { front: rest, back: Bottom }))
+            Bottom => None
+        }
+    }
+}
+
+pub effect Queue<A> =
+    | Put(item: A) -> ()
+    | Take -> A
+
+// Items in the order they were put, for the tasks that take them in the order they asked. `Put`
+// never waits. An item is lost only when the task that gets it is cancelled in the same turn.
+pub impl Fifo<A> for Queue<A> {
+    mut items: Line<A> = nobody()
+    mut takers: Line<fn(A) -> Bool> = nobody()
+    Put(item) => {
+        mut taken = false
+        while taken == false {
+            match next(takers) {
+                Some((reply, others)) => {
+                    takers = others
+                    // `false` when that task has been cancelled.
+                    taken = reply(item)
+                }
+                None => break
+            }
+        }
+        taken ? () ?? { items = join(items, item) }
+    }
+    Take, reply => match next(items) {
+        Some((item, others)) => {
+            items = others
+            reply(item)
+        }
+        None => {
+            takers = join(takers, reply)
+        }
+    }
+}
+
+pub effect Promise<A> =
+    | Give(value: A) -> Bool
+    | Read -> A
+
+// One value for every task that reads it. `Read` waits for it. Only the first `Give` counts, and
+// answers `true`.
+pub impl OneValue<A> for Promise<A> {
+    mut kept: A? = None
+    mut readers: List<fn(A) -> Bool> = []
+    Give(value) => match kept {
+        Some(_) => false
+        None => {
+            kept = Some(value)
+            for reply in readers {
+                reply(value)
+            }
+            readers = []
+            true
+        }
+    }
+    Read, reply => match kept {
+        Some(value) => reply(value)
+        None => {
+            readers = [..readers, reply]
+        }
+    }
+}
+
+// `within` asks for a ticket first and then waits with it, so that a task that is cancelled while
+// it waits, or just as its turn comes, gives its place back.
+pub effect Limit =
+    | Ticket -> Int
+    | Enter(ticket: Int) -> ()
+    | Leave(ticket: Int) -> ()
+
+// At most `most` calls of `within` at once, and at least one, in the order they came.
+pub impl AtMost(most: Int) for Limit {
+    mut tickets = 0
+    mut inside: List<Int> = []
+    mut waiting: List<(Int, fn(()) -> Bool)> = []
+    Ticket => {
+        tickets += 1
+        tickets
+    }
+    Enter(ticket), reply => List.length(inside) < most || List.length(inside) == 0 ? {
+        inside = [..inside, ticket]
+        reply(())
+    } ?? {
+        waiting = [..waiting, (ticket, reply)]
+    }
+    Leave(ticket) => {
+        inside = without(inside, ticket)
+        let all = waiting
+        waiting = []
+        for (other, reply) in all {
+            let free = List.length(inside) < most || List.length(inside) == 0
+            other == ticket ? () ?? (free && reply(())) ? {
+                inside = [..inside, other]
+            } ?? {
+                waiting = [..waiting, (other, reply)]
+            }
+        }
+    }
+}
+
+fn without(tickets: List<Int>, one: Int) -> List<Int> {
+    mut out: List<Int> = []
+    for t in tickets {
+        t == one ? () ?? { out = [..out, t] }
+    }
+    out
+}
+
+// The answer of `body`, which runs once the limit lets it.
+pub fn within<A, R>(body: fn() -> A requires R) -> A requires { Limit, R } {
+    bracket(fn {
+        Limit.Ticket
+    }, fn(ticket) {
+        Limit.Leave(ticket)
+    }, fn(ticket) {
+        Limit.Enter(ticket)
+        body()
+    })
 }
 "#
 

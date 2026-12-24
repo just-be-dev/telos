@@ -1,0 +1,156 @@
+import std/sync.{AtMost, Fifo, Limit, OneValue, Promise, Queue, within}
+
+error Empty
+error Stopped
+
+effect Log = Say(text: String) -> ()
+effect Marks =
+    | Mark(text: String) -> ()
+    | All -> List<String>
+
+impl marks() for Marks {
+    mut all: List<String> = []
+    Mark(text) => {
+        all = [..all, text]
+    }
+    All => all
+}
+
+// Lets the other tasks run.
+fn turn() requires Marks {
+    let _ = Marks.All
+}
+
+// expect: ([1, 2, 3], 4)
+fn test_items_wait() {
+    actor(Fifo, fn {
+        for n in 1..4 {
+            Queue<Int>.Put(n)
+        }
+        let first = [Queue<Int>.Take, Queue<Int>.Take, Queue<Int>.Take]
+        (first, Queue<Int>.Take)
+    })
+}
+
+// The tasks that ask first are served first, also after items had waited.
+// expect: Ok((10, 20, 30))
+fn test_takers_wait() {
+    actor(Fifo, fn {
+        Task.scope(fn(tasks) {
+            let a = tasks.Fork(fn { Queue<Int>.Take })
+            let b = tasks.Fork(fn { Queue<Int>.Take })
+            tasks.Fork(fn {
+                for n in [10, 20, 30] {
+                    Queue<Int>.Put(n)
+                }
+            })
+            (a.Join, b.Join, Queue<Int>.Take)
+        })
+    })
+}
+
+// The task that waited for the first item failed, so the item goes to the next one.
+// expect: (Err(Stopped), 7)
+fn test_a_cancelled_taker() {
+    actor(marks(), fn {
+        actor(Fifo, fn {
+            let stopped = Task.scope(fn(tasks) {
+                tasks.Fork(fn { Queue<Int>.Take })
+                tasks.Fork(fn {
+                    turn()
+                    turn()
+                    stop()
+                })
+                ()
+            })
+            Queue<Int>.Put(7)
+            (stopped, Queue<Int>.Take)
+        })
+    })
+}
+
+fn stop() -> Result<(), Stopped> {
+    Stopped
+}
+
+// A failure is an answer like any other, and the task that takes it goes on.
+// expect: Ok([Ok(1), Err(Empty)])
+fn test_errors_as_items() {
+    actor(Fifo, fn {
+        Task.scope(fn(tasks) {
+            let a = tasks.Fork(fn {
+                [Queue<Result<Int, Empty>>.Take, Queue<Result<Int, Empty>>.Take]
+            })
+            Queue<Result<Int, Empty>>.Put(Ok(1))
+            Queue<Result<Int, Empty>>.Put(Err(Empty))
+            a.Join
+        })
+    })
+}
+
+// expect: Ok(["in 1", "in 2", "out 1", "out 2", "in 3", "in 4", "out 3", "out 4"])
+fn test_limit() {
+    actor(marks(), fn {
+        actor(AtMost(2), fn {
+            Task.scope(fn(tasks) {
+                let all = List.map([1, 2, 3, 4], fn(n) {
+                    tasks.Fork(fn { visit(n) })
+                })
+                for t in all { t.Join }
+                Marks.All
+            })
+        })
+    })
+}
+
+fn visit(n: Int) -> () requires { Limit, Marks } {
+    within(fn {
+        Marks.Mark("in {n}")
+        turn()
+        turn()
+        Marks.Mark("out {n}")
+    })
+}
+
+// A place comes back whether the task that had it, or waited for it, was cancelled.
+// expect: (Err(Stopped), 1, Err(Stopped), 2)
+fn test_places_come_back() {
+    actor(marks(), fn {
+        actor(AtMost(1), fn {
+            let first = cancelled(1)
+            let one = within(fn { 1 })
+            let second = cancelled(9)
+            (first, one, second, within(fn { 2 }))
+        })
+    })
+}
+
+fn cancelled(after: Int) requires { Limit, Marks } {
+    Task.scope(fn(tasks) {
+        for _ in 1..3 {
+            tasks.Fork(fn {
+                within(fn {
+                    for _ in 1..5 { turn() }
+                })
+            })
+        }
+        tasks.Fork(fn {
+            for _ in 1..after { turn() }
+            stop()
+        })
+        ()
+    })
+}
+
+// expect: (Ok([5, 5]), 5, false)
+fn test_promise() {
+    actor(OneValue, fn {
+        let both = Task.scope(fn(tasks) {
+            let a = tasks.Fork(fn { Promise<Int>.Read })
+            let b = tasks.Fork(fn { Promise<Int>.Read })
+            let _ = Promise<Int>.Give(5)
+            [a.Join, b.Join]
+        })
+        (both, Promise<Int>.Read, Promise<Int>.Give(6))
+    })
+}

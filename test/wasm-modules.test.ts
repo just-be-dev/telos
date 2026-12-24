@@ -711,6 +711,7 @@ describe("the bundled standard library", () => {
       "std/result",
       "std/schedule",
       "std/string",
+      "std/sync",
       "std/task",
       "std/test",
       "std/workflow",

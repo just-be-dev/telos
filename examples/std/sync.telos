@@ -1,0 +1,51 @@
+// Two bakers fill orders from one queue. The oven holds one tray, and nobody bakes before it is hot.
+import std/sync.{AtMost, Fifo, Limit, OneValue, Promise, Queue, within}
+
+effect Oven = Bake(cake: String) -> String
+
+impl Stone for Oven {
+    mut trays = 0
+    Bake(cake) => {
+        trays += 1
+        "{cake} from tray {trays}"
+    }
+}
+
+fn baker() -> List<String> requires { Queue<String?>, Promise<Int>, Limit, Oven } {
+    let _ = Promise<Int>.Read
+    mut done: List<String> = []
+    loop {
+        // `None` closes the shop.
+        let cake = Queue<String?>.Take ?? break
+        let baked = within(fn {
+            Oven.Bake(cake)
+        })
+        done = [..done, baked]
+    }
+    done
+}
+
+// expect: Ok((["carrot from tray 1", "plum from tray 3"], ["lemon from tray 2"]))
+fn main() requires {} {
+    actor(Fifo, fn {
+        actor(OneValue, fn {
+            actor(AtMost(1), fn {
+                actor(Stone, shop)
+            })
+        })
+    })
+}
+
+fn shop() requires { Queue<String?>, Promise<Int>, Limit, Oven } {
+    Task.scope(fn(tasks) {
+        let ann = tasks.Fork(baker)
+        let bo = tasks.Fork(baker)
+        for cake in ["carrot", "lemon", "plum"] {
+            Queue<String?>.Put(Some(cake))
+        }
+        let _ = Promise<Int>.Give(220)
+        Queue<String?>.Put(None)
+        Queue<String?>.Put(None)
+        (ann.Join, bo.Join)
+    })
+}
