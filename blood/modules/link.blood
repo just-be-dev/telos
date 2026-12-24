@@ -605,6 +605,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     }
     let Tabulator { plain, cases, taken, taken_types, moved, out, .. } = move t
     let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move cases, taken: move taken, taken_types: move taken_types, moved: move moved, locals: [], frames: [], type_params: [], out: move out }
+    let main = main_module(mods)
     let decls: Vec<ast.Decl> = []
     let declarations: Vec<Declaration> = []
     // The first declaration of each linked name, and every alias so far.
@@ -646,6 +647,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         }
         for d in program.decls { if d is .Type(t) { if t.body is .Alias(_) { aliases.insert(t.name.name.clone(), t.clone()) } } }
         hidden_paths(mut program, mods[m].id, declarations, aliases, mut r.out)
+        if m != main { for d in program.decls { if d is .Impl(i) { check_owner(i, mods[m].id, declarations, by_linked, aliases, mut r.out) } } }
         let ast.Program { decls: own } = move program
         decls.append_move(move own)
     }
@@ -657,6 +659,34 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     let modules: Vec<str> = []
     for m in order { modules.push(all[m].clone()) }
     Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
+}
+
+/// The module of the file that runs: the entry, or the test file that `telos test` has its own entry import.
+fn main_module(mods: Vec<Parsed>) -> u64 {
+    for m in 0..mods.len() {
+        if !mods[m].entry { continue }
+        if mods[m].id == TEST_ENTRY { for i in mods[m].imports { if i is .Some(t) && !mods[t].id.starts_with("std/") { return t } } }
+        return m
+    }
+    0
+}
+
+/// A canonical implementation belongs to the module of its effect or of the type it is for (spec §5.6.3), seen through
+/// aliases. An import then never changes what another module selects. The file that runs is free to add one: nothing imports it.
+fn check_owner(d: ast.ImplDecl, own: str, declarations: Vec<Declaration>, by_linked: Map<str, u64>, aliases: Map<str, ast.TypeDecl>, mut out: Vec<core.Diagnostic>) {
+    if d.kind != ast.ImplKind.Canonical { return }
+    // An effect no module declares is the checker's to report.
+    let .Some(e) = by_linked.lookup(d.effect.name) else { return }
+    if declarations[e].owner == own { return }
+    let places = "module ${declarations[e].owner}, which declares ${declarations[e].name}"
+    if d.effect_args.len() > 0 { if d.effect_args[0].kind is .Name { name, args } {
+        let chain = alias_chain(name.name, args, aliases)
+        if by_linked.lookup(chain[chain.len() - 1]) is .Some(t) {
+            if declarations[t].owner == own { return }
+            if declarations[t].owner != declarations[e].owner { places.push(", or module ${declarations[t].owner}, which declares ${declarations[t].name}") }
+        }
+    } }
+    out.push(error(CANONICAL, "A canonical implementation of ${declarations[e].name}${if d.effect_args.is_empty() { "" } else { " for this type" }} belongs in $places. Give this one a name and install it with given (spec §5.6.3)", d.span))
 }
 
 /// A path can cross several transparent aliases before reaching an opaque or private declaration.

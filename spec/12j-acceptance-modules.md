@@ -28,6 +28,7 @@ fn check() {
 | Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
 | Reverse imports of overlapping canonical implementations | Reject both orders under §5.6. |
+| Import a module with a canonical implementation whose effect and type both belong to other modules | Reject the declaration (§5.6.3), also behind another import. A named one is accepted. |
 | Call `count([1, 2])` without importing `std/iterate`, then with `import std/iterate.{count}` | Reject the first as an unknown name. Return `2` for the second. |
 | `for (i, x) in enumerate(take(Naturals, 2))` with `std/iterate` imported and an infinite user source `Naturals` | Visit `(0, 0)` and `(1, 1)`; request no item of `Naturals` past the second. |
 | Pass a function that requires `Counter` to `std/iterate`'s `map` | Store the function without requiring `Counter`. Require `Counter` at traversal, and reject a pure consumer that supplies no handler. |

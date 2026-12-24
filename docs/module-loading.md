@@ -95,7 +95,9 @@ linker turns the module graph into one program.
   (§11.5: one installation satisfies requests through both paths).
 - Importing executes nothing: a module is declarations only, and the link is a
   rename. Canonical (unnamed) implementations join §5.6 selection across the graph,
-  and the checker's coherence rules then apply to the whole program.
+  and the checker's coherence rules then apply to the whole program. The linker refuses one
+  in an imported module that declares neither its effect nor the type it is for (§5.6.3), so
+  what a program selects never depends on an unrelated import.
 
 ### Names and visibility (§11.5)
 

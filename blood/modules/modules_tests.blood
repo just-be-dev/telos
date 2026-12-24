@@ -118,6 +118,38 @@ test "a name bound twice, a cycle and unloadable modules are reported" {
     assert outcome([]) == "<program>: error[unresolved-module]: cannot resolve the entry module main: not found"
 }
 
+const SHOW: str = """
+pub effect Show<T> =
+    | Show(value: T) -> String
+pub effect Clock =
+    | Now -> Int
+impl Show<Int> { Show(n) => "" }
+"""
+
+const CARD: str = """
+import show.{Show}
+pub type Card = Card(Int)
+type Same = Card
+impl Show<Same> { Show(c) => "" }
+"""
+
+/// What linking says about `text` in a module between the entry and these two.
+fn between(text: str) -> str {
+    outcome([Text { id: "main", text: "import deck\nfn main() { 1 }\n" }, Text { id: "deck", text: "import show\nimport card\n$text\n" }, Text { id: "show", text: SHOW }, Text { id: "card", text: CARD }])
+}
+
+test "a canonical implementation belongs to its effect's module or its type's" {
+    assert between("type Mine = Mine(Int)\nimpl show.Show<Mine> { Show(m) => \"\" }") == ""
+    assert between("impl Named for show.Show<card.Card> { Show(m) => \"\" }") == ""
+    assert between("impl show.Clock { Now => 1 }") == "deck.telos:3:1: error[canonical]: A canonical implementation of Clock belongs in module show, which declares Clock. Give this one a name and install it with given (spec §5.6.3)"
+    assert between("impl show.Show<card.Card> { Show(m) => \"\" }").contains("belongs in module show, which declares Show, or module card, which declares Card.")
+    // Neither what holds a type of the module nor an alias of another's makes it the module's own.
+    assert between("type Mine = Mine(Int)\nimpl show.Show<List<Mine>> { Show(m) => \"\" }").contains("belongs in module show, which declares Show.")
+    assert between("type Mine = card.Card\nimpl show.Show<Mine> { Show(m) => \"\" }").contains("or module card, which declares Card.")
+    // The entry may add one.
+    assert outcome([Text { id: "main", text: "import show\nimpl show.Clock { Now => 1 }\n" }, Text { id: "show", text: SHOW }]) == ""
+}
+
 test "std/module keeps plain names, the library modules do not" {
     let l = expect_linked([Text { id: "main", text: "import std/module.{LoadError}\nimport std/pair\n" }])
     assert l.declarations[0].linked == "LoadError" && l.declarations[0].role == Role.Builtin
