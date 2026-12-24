@@ -44,7 +44,10 @@ test "machine code does what the interpreter does, step by step, on programs wit
 
 /// Clauses that use their continuation other than by calling it last.
 const CONTINUATIONS: str = "
+error Bad
 effect Ask = Ask -> Int
+fn bad() -> Result<Int, Bad> { Bad }
+fn helped(k: fn(Int) -> Int) -> Int { k(1) + 6 }
 fn once(f) -> Int { f(1) }
 fn never(f) -> Int { 2 }
 fn passed() -> Int { ({ Ask.Ask * 3 + Ask.Ask } given impl Ask { Ask, k => 3 + once(k) }) }
@@ -64,6 +67,12 @@ fn closure() -> Int {
             f(1) + 1
         }
     })
+}
+fn failed() -> Int {
+    match ({ ({ Ask.Ask + bad()! } given impl Ask { Ask, k => helped(k) }) + 0 }) {
+        Ok(v) => v
+        Err(_) => 7
+    }
 }
 "
 
