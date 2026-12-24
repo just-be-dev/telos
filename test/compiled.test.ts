@@ -76,6 +76,19 @@ fn lamps() {
     (shared, own)
 }
 
+effect Clock =
+    | Time(n: Int) -> Int
+    | Timer(n: Int) -> Int
+
+impl Stored for Clock {
+    Time(n) => Store.Read("a") + n
+    Timer(n) => Store.Read("b") * n
+}
+
+fn clocks() requires Store {
+    ({ (Clock.Time(1), Clock.Timer(2)) }) given Stored
+}
+
 fn held() requires Store {
     bracket(fn { 1 }, fn(_) { Store.Log("released") }, fn(n) { Store.Read("held") + n })
 }
@@ -163,6 +176,12 @@ describe("a compiled program", () => {
       assert.strictEqual(formatValue(await p.run("main", [], reads(2n))), "Ok(5)");
       assert.strictEqual(formatValue(await p.run("main", [], reads(-1n))), 'Err(Closed("milk"))');
       assert.strictEqual(await p.run("both", [], reads(4n)), 34n);
+    }
+  });
+
+  it("tells an operation from one whose name has an r more", async () => {
+    for (const p of [program, reference]) {
+      assert.strictEqual(formatValue(await p.run("clocks", [], reads(4n))), "Ok((4, 8))");
     }
   });
 

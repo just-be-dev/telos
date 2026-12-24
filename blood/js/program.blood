@@ -390,7 +390,8 @@ fn clauses_of(m: rt.Machine, mut c: Compiler, d: u64, op: u64, env: Vec<Local>, 
     let effect = m.defs[d].effect
     let arity = m.effects[effect].ops[op].arity
     if !m.defs[d].clauses.any({ x => x.op == op }) { return "$$missing" }
-    let name = "${ident(m.syms[m.defs[d].name])}$$${d}_${ident(m.syms[m.effects[effect].ops[op].name])}"
+    // Ends in `$` because the function that goes on from a frame has an `r` more: `Time` is not `Timer` then.
+    let name = "${ident(m.syms[m.defs[d].name])}$$${d}_${ident(m.syms[m.effects[effect].ops[op].name])}$$"
     for resumed in [false, true] {
         c.units.push(new_unit(name, true, resumed))
         let at = c.units.len() - 1
