@@ -15,6 +15,7 @@ The normative text is spec §5.3.1
 with the place grammar in §5.3, evaluation order in §2.3 and §2.4, acceptance
 rows in §12 ([`spec/12a-acceptance-basic.md`](../spec/12a-acceptance-basic.md))
 and decision 20 in §13. This page explains why the spec says what it says.
+[Spread and patterns](#putting-lists-together-and-taking-them-apart) have a section of their own.
 
 ## Why
 
@@ -117,8 +118,47 @@ default; `limits.maxListItems` through the Wasm protocol, 10^6 in the REPL)
 and ends the run with `list-limit` at the call's `(`, so a host never aborts
 on a failed allocation. The cap is an execution limit like the frame limit: it
 is host configuration, not language semantics, and a program cannot observe
-or catch it. Only `List.filled` is checked, because it is the one operation
-that builds a list much larger than its inputs.
+or catch it. `List.filled` is checked because it builds a list much
+larger than its inputs, and a literal with a spread because repeating
+`xs = [..xs, ..xs]` does.
+
+## Putting lists together and taking them apart
+
+```telos
+let more = [first, ..items, last] // any number of spreads, anywhere
+items = [..items, x] // adds to the list in place when nothing else holds it
+
+match items {
+    [] => "empty"
+    [only] => "one: {only}"
+    [first, .., last] => "{first} to {last}"
+}
+```
+
+The rules are in spec §2.3.10
+([`spec/02-values-blocks-types.md`](../spec/02-values-blocks-types.md#2310-list-spread-and-patterns)).
+
+| Question                    | Decision                                                                                                                | Why                                                                                                                                                           |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spelling                    | `..` in both directions.                                                                                                | Records already use it for the same two things (§2.3.2).                                                                                                      |
+| What spreads?               | Only a `List<T>`.                                                                                                       | Which items another source has is a question for its `Iterate` evidence, which may ask for effects. A literal asks for nothing. `list.collect(1..n)` says it. |
+| How many `..` in a pattern? | One.                                                                                                                    | With two, where the second starts isn't known.                                                                                                                |
+| Where may `..` stand?       | First, last or between.                                                                                                 | Lists are indexed, so the last items are as near as the first.                                                                                                |
+| `let [a, b] = xs`           | Rejected: it doesn't match every list.                                                                                  | A binding must succeed (§2.1), and a list's type doesn't know its length.                                                                                     |
+| `[k]` as a whole arm        | A list of one item when the value is a list or another arm is a list pattern, and else the constructor label of §2.3.3. | Both read naturally where they're used, and the two never apply to one value.                                                                                 |
+
+**Adding is cheap.** `xs = [..xs, x]` means a new list, and costs one item. When
+the binding holds the only reference, the new items go after the old ones. When
+there is no room there, the list moves and gets as much room again, so building a
+list of `n` items copies fewer than `3 n`. It works for several items, for more
+spreads after the first, and for a place such as `state.items`. When something else
+holds the list, it's copied, and the other holder never sees a change.
+[`blood/growing`](../blood/growing/README.md) checks both.
+
+**Taking one off the front is not.** `[first, ..rest]` makes a list of the rest. A
+function that calls itself with `rest` copies all of them for every item, so use
+`for` where the list can be long. Sharing the rest would keep the whole list alive
+for its last item, and would need a second kind of list.
 
 ## Tests
 
@@ -138,6 +178,8 @@ evaluation order and the late root read, a failed nested write observed by a
 `Bool` index, a `String` count, writes through `let` roots and parameters, an element
 type mismatch, `f()[0] = v`, `(xs)[0] = v`, `xs?[0]` and `grid[1, 0]`.
 
+Those for spread and patterns are the `list-spread` feature (`cases/data/list-*`).
+
 ## References
 
 - OCaml [`Array`](https://ocaml.org/manual/5.2/api/Array.html) (zero-based,
@@ -151,4 +193,8 @@ type mismatch, `f()[0] = v`, `(xs)[0] = v`, `xs?[0]` and `grid[1, 0]`.
   value semantics with copy-on-write, nested `a[i][j] = v`.
 - Python [assignment statements](https://docs.python.org/3/reference/simple_stmts.html#assignment-statements):
   evaluation order for subscription targets.
+- JavaScript [spread syntax](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax),
+  Rust [slice patterns](https://doc.rust-lang.org/reference/patterns.html#slice-patterns)
+  (one `..`, at any place) and Gleam's
+  [list patterns](https://tour.gleam.run/flow-control/list-patterns/) (`[first, ..rest]`).
 - Dart [`List.filled`](https://api.dart.dev/stable/dart-core/List/List.filled.html).

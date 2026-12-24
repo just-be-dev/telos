@@ -1,5 +1,5 @@
 // The Mutable variables lesson's examples: assignment, loops, updates to part of a value
-// and closures over a variable (spec §2.1, §2.2, §5.1 to §5.3.1).
+// and closures over a variable (spec §2.1, §2.2, §2.3.10, §5.1 to §5.3.1).
 import type { Section } from "./Explorer.ts";
 
 export const mutability: ReadonlyArray<Section> = [
@@ -52,6 +52,19 @@ while ‹waiting > 0› {
 order.table = ‹order.table + 1›
 order.items[$at] = ‹"coffee"›
 ‹order›`,
+    },
+  },
+  {
+    form: "list = [..list, item]",
+    title: "Add to a list",
+    text: "`..` inside a list literal puts in all the items of another list. Use it as often as you like, anywhere in the literal. Assigning `[..guests, name]` back to `guests` adds one item at the end, and takes no longer when the list is long.",
+    example: {
+      inputs: [{ name: "late", values: ['["Cy", "Di"]', "[]"] }],
+      code: `let late: List<String> = $late
+mut guests = ["Ada"]
+guests = ‹[..guests, "Bo"]›
+guests = ‹["host", ..guests, ..late]›
+‹guests›`,
     },
   },
   {

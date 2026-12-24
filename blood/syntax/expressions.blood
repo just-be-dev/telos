@@ -719,13 +719,17 @@ fn Parser.starts_transfer_value(p: Parser) -> bool {
     }
 }
 
-/// `[a, b, ...]`.
+/// `[a, ..xs, b]`.
 fn Parser.list(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     p.enter()?
     let start = p.expect_sym(.LBracket)?.start
     let items: Vec<ast.Expr> = []
     while !p.is_sym(.RBracket) {
-        items.push(p.header_expression(.Open)?)
+        if p.is_sym(.DotDot) {
+            let from = p.next().span.start
+            let list = p.header_expression(.Open)?
+            items.push(ast.Expr { kind: .Spread(Box.new(move list)), span: p.span_from(from) })
+        } else { items.push(p.header_expression(.Open)?) }
         if !p.is_sym(.Comma) { break }
         let _ = p.next()
     }
@@ -925,6 +929,42 @@ fn Parser.removed_catch(p: Parser, operand: ast.Expr) -> core.Diagnostic {
     p.error_here("catch is not part of Telos: match the result instead, `match $subject { Ok(value) => value, Err(pattern) => ... }` with one arm per line")
 }
 
+/// Whether the arm starts with `[k]` as a member label: it is all of the pattern but a payload and an alias. A list pattern of
+/// one name looks the same, and `label_or_item` and the checker tell the two apart.
+fn Parser.at_member_pattern(p: Parser) -> bool {
+    if !p.is_sym(.LBracket) || p.peek_at(1).kind != TokenKind.Ident || !p.is_sym_at(.RBracket, 2) { return false }
+    !p.is_sym_at(.Bar, 3)
+}
+
+/// `pattern`, a member label without a payload, as the list pattern `[k]`; `.None` for any other.
+pub fn label_or_item(pattern: ast.Pattern) -> Option<ast.Pattern> {
+    match pattern.kind {
+        .Alias { pattern: inner, name, as_span } => {
+            let .Some(p) = label_or_item(inner.view()) else { return .None }
+            .Some(ast.Pattern { kind: .Alias { pattern: Box.new(p), name: name.clone(), as_span }, span: pattern.span })
+        }
+        .Ctor { name, args } if args.is_empty() => {
+            let .Some(k) = name.label() else { return .None }
+            let item = ast.Pattern { kind: .Bind(ident(k, name.span)), span: name.span }
+            .Some(ast.Pattern { kind: .List { before: [item], rest: .None, after: [] }, span: pattern.span })
+        }
+        _ => .None
+    }
+}
+
+/// Whether only a list can match `p`.
+fn is_list_pattern(p: ast.Pattern) -> bool {
+    match p.kind {
+        .List { .. } => true
+        .Alias { pattern, .. } => is_list_pattern(pattern.view())
+        .Or(alts) => {
+            for a in alts { if is_list_pattern(a) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
 /// Only an entire match arm may introduce a member label. It is local to this arm, independent of
 /// any record label parameters.
 fn Parser.member_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
@@ -956,7 +996,7 @@ fn Parser.arm_list(mut p: Parser) -> Vec<ast.MatchArm> fails { core.Diagnostic }
             let _ = p.next()
             let id = p.expect_ident()?
             ast.Pattern { span: id.span, kind: .Bind(ident("..${id.name}", id.span)) }
-        } else if p.is_sym(.LBracket) { p.member_pattern()? } else { p.pattern()? }
+        } else if p.at_member_pattern() { p.member_pattern()? } else { p.pattern()? }
         let guard: Option<ast.Expr> = .None
         if p.at_conditional() && p.at_reverse_conditional(0) {
             let _ = p.conditional_operator()?
@@ -968,6 +1008,9 @@ fn Parser.arm_list(mut p: Parser) -> Vec<ast.MatchArm> fails { core.Diagnostic }
         p.expect_new_line()?
     }
     let _ = p.expect_as(.RBrace, .BlockClose)?
+    let lists = false
+    for a in arms { if is_list_pattern(a.pattern) { lists = true } }
+    if lists { for i in 0..arms.len() { if label_or_item(arms[i].pattern) is .Some(q) { arms[i].pattern = q } } }
     arms
 }
 

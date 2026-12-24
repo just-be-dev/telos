@@ -470,6 +470,37 @@ fn emit_list(mut m: Machine, op: u32, span: core.Span, ids: Vec<u64>) -> u64 {
     id
 }
 
+/// More parts than this are gathered in lists of their own first, so that one instruction reads them all from registers.
+const MOST_PARTS: u64 = 256
+
+/// The list of `parts`, each `(1, node)` for a spread or `(0, node)` for an item.
+fn emit_items(mut m: Machine, span: core.Span, move parts: Vec<(u64, u64)>) -> u64 {
+    let spreads = false
+    for p in parts { if p.0 == 1 { spreads = true } }
+    if !spreads {
+        let ids: Vec<u64> = []
+        for p in parts { ids.push(p.1) }
+        return emit_list(mut m, N_LIST, span, ids)
+    }
+    while parts.len() > MOST_PARTS {
+        // The first stays as it is: it may be the list that grows (compile.blood).
+        let fewer: Vec<(u64, u64)> = [parts[0]]
+        let i: u64 = 1
+        while i < parts.len() {
+            let some: Vec<(u64, u64)> = []
+            while i < parts.len() && some.len() < MOST_PARTS {
+                some.push(parts[i])
+                i += 1
+            }
+            fewer.push((1, emit_items(mut m, span, move some)))
+        }
+        parts = move fewer
+    }
+    let id = emit1(mut m, N_JOIN, span, parts.len())
+    for p in parts { operands(mut m, [p.0, p.1]) }
+    id
+}
+
 fn unsupported(mut m: Machine, mut lw: Lowerer, message: str, span: core.Span) -> u64 {
     reject(mut lw, load_error("unsupported", message.clone(), span))
     emit_const(mut m, UNIT, span)
@@ -498,9 +529,12 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             emit_list(mut m, N_TUPLE, span, ids)
         }
         .List(items) => {
-            let ids = lower_all(mut m, mut lw, items)
-            emit_list(mut m, N_LIST, span, ids)
+            let parts: Vec<(u64, u64)> = []
+            for x in items { parts.push(if x.kind is .Spread(s) { (1, lower_expr(mut m, mut lw, s.view())) } else { (0, lower_expr(mut m, mut lw, x)) }) }
+            emit_items(mut m, span, move parts)
         }
+        // Only among the items of a list.
+        .Spread(x) => lower_expr(mut m, mut lw, x.view())
         .Var(name) => {
             if name == "#perform" { return emit_const(mut m, imm(IMM_BUILTIN, B_PERFORM), span) }
             let s = sym(mut m, name)

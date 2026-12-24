@@ -1,0 +1,65 @@
+/// Lists taken apart and put together (spec §2.3.10): what the checker says of them. That covered and unreachable are right for every
+/// small `match` on a list is checked in `matches`.
+namespace check
+
+/// The first error of a program, or "" for none.
+fn list_error(text: str) -> str {
+    let shown = verdict(text)
+    if shown.contains("error[") { shown[(shown.find("error[") ?? 0)..].clone() } else { "" }
+}
+
+fn arms(t: str, body: str) -> str { list_error("fn f(xs: $t) -> Int {\n  match xs {\n$body\n  }\n}\n") }
+
+test "a spread takes a list of the literal's items" {
+    assert list_error("fn f(xs: List<Int>, ys: List<Int>) -> List<Int> { [0, ..xs, ..ys, 1, ..xs] }\n") == ""
+    assert list_error("fn f(xs, x) { [..xs, x] }\nfn g() -> List<String> { f([], \"a\") }\n") == ""
+    assert list_error("fn f(n: Int) -> List<Int> { [..1..n, 4] }\n").starts_with("error[type-mismatch]: Only a List can be spread into a list, got Range; make a list of it first, with std/list's collect")
+    assert list_error("fn f(o: Int?) -> List<Int> { [..o] }\n").starts_with("error[type-mismatch]: Only a List can be spread into a list, got Int?; a spread takes a list, and an item goes in without ..")
+    assert list_error("fn f(xs: List<Int>) -> List<Int> { [..xs, \"a\"] }\n").starts_with("error[type-mismatch]: List item: expected Int, found String")
+    assert list_error("fn f(xs: List<Int>) -> List<String> { [\"a\", ..xs] }\n").contains("expected String, found Int")
+    // A union's item joins the others.
+    assert list_error("type T = A | B(Int)\nfn f(xs: List<T>) -> List<T> { [..xs, .A, .B(1)] }\n") == ""
+}
+
+test "a missing length is named" {
+    assert arms("List<Int>", "    [_, ..] => 1").starts_with("error[non-exhaustive]: This match does not cover []; add")
+    assert arms("List<Int>", "    [] => 0\n    [_] => 1").starts_with("error[non-exhaustive]: This match does not cover [_, _, ..]; add")
+    assert arms("List<Int>", "    [] => 0\n    [_, _, ..] => 1").starts_with("error[non-exhaustive]: This match does not cover [_]; add")
+    assert arms("List<Bool>", "    [] => 0\n    [true, ..] => 1\n    [.., false] => 2").starts_with("error[non-exhaustive]: This match does not cover [false, .., true]; add")
+    assert arms("List<Int>?", "    None => 0\n    Some([]) => 1").starts_with("error[non-exhaustive]: This match does not cover Some([_, ..]); add")
+    assert arms("List<List<Int>>", "    [] => 0\n    [[], ..] => 1").contains("[[_, ..], ..]")
+}
+
+test "lengths that others cover are unreachable" {
+    assert arms("List<Int>", "    [] => 0\n    [_, ..] => 1\n    _ => 2").starts_with("error[unreachable]: This match arm _ is unreachable")
+    assert arms("List<Int>", "    [..xs] => 0\n    [] => 1").starts_with("error[unreachable]: This match arm [] is unreachable")
+    assert arms("List<Int>", "    [] | [_] => 0\n    [_, ..] => 1\n    [a, b] => 2").starts_with("error[unreachable]: This match arm [a, b] is unreachable")
+    // A guard and an item that can fail cover nothing.
+    assert arms("List<Int>", "    [n] ?> n > 0 => 0\n    [0] => 1\n    [_] => 2\n    [] | [_, _, ..] => 3") == ""
+}
+
+test "names in a list pattern" {
+    assert arms("List<Int>", "    [first, ..rest] => first + List.length(rest)\n    [] => 0") == ""
+    assert arms("List<(Int, String)>", "    [(n, _) as pair, .., (m, _)] => n + m + List.length([pair])\n    _ => 0") == ""
+    assert arms("List<Int>", "    [a, ..a] => 1\n    _ => 2").starts_with("error[pattern]: a is bound twice in one pattern")
+    assert arms("List<Int>", "    [a] | [a, _] => a\n    _ => 2") == ""
+    assert arms("List<Int>", "    [a, ..r] | [a] => a\n    _ => 2").starts_with("error[pattern]:")
+    assert arms("Int", "    [a, b] => 1\n    _ => 2").starts_with("error[pattern]: Pattern [a, b] cannot match: expected List<'a>, found Int")
+}
+
+test "a binding takes only a pattern for every list" {
+    assert list_error("fn f(xs: List<Int>) -> Int {\n  let [..ys] = xs\n  List.length(ys)\n}\n") == ""
+    assert list_error("fn f(xs: List<Int>) -> Int {\n  let [a, ..] = xs\n  a\n}\n").starts_with("error[pattern]: A binding pattern must be irrefutable, but [a, ..] does not match []")
+    assert list_error("fn f([a, b]: List<Int>) -> Int { a + b }\n").starts_with("error[pattern]: A binding pattern must be irrefutable, but [a, b] does not match []")
+    assert list_error("fn f(xs: List<List<Int>>) {\n  for [a] in xs { let _ = a }\n}\n").starts_with("error[pattern]: A for loop pattern must be irrefutable, but [a] does not match []")
+}
+
+test "a name in brackets is a label or a list of one item" {
+    let types = "type C = | A | B(Int)\n"
+    assert list_error("${types}fn f(c: C) -> String {\n  match c {\n    [k] => k\n  }\n}\n") == ""
+    assert arms("List<Int>", "    [k] => k\n    _ => 0") == ""
+    // Another arm tells it before the type is known, and a label inside of it stays one.
+    assert list_error("${types}fn f(xs, c: C) {\n  match xs {\n    [] => \"\"\n    [x] => match c {\n      [k] => x > 0 ? k ?? \"\"\n    }\n    _ => \"more\"\n  }\n}\n") == ""
+    assert list_error("${types}fn f(xs: List<C>) -> String {\n  match xs {\n    [k] => match k {\n      [l](p) => l\n    }\n    _ => \"\"\n  }\n}\n") == ""
+    assert list_error("fn f(xs) {\n  match xs {\n    [x] => x\n    _ => 0\n  }\n}\n").starts_with("error[pattern]: A label arm needs a known tagged union or effect interface, and a pattern for a list of one item a value whose type is known: write that type")
+}

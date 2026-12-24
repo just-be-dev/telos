@@ -29,7 +29,7 @@ fn trace(p: Program, entry: str) -> str {
 }
 
 // The program behind the pinned artifact. It touches each part of the format.
-const PINNED: str = "golden/pinned/v4.telos"
+const PINNED: str = "golden/pinned/v5.telos"
 
 test "an artifact runs as its source and re-encodes identically" {
     let texts: Vec<str> = [FORK, SELECT, CLEANUP, FAIL_FAST.replace("WAITS", "Net.Get"), VALUES, DATA, DECLARED, GENERIC_EFFECT, GENERIC_IMPL, FULL_ROWS, ROW_VARIABLES, POLYMORPHIC, PACKED]
@@ -63,7 +63,7 @@ test "an artifact runs as its source and re-encodes identically" {
     }
 }
 
-test "Rust's pinned artifact of format version 4 is what this compiles, and runs" {
+test "the pinned artifact of format version 5 is what this compiles, and runs" {
     provide { std.sys.Host } {
         let pinned = std.sys.Fs.read("${PINNED}c")?
         assert artifact_of(std.sys.Fs.read_text(PINNED)?)? == pinned

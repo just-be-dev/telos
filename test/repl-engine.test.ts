@@ -724,6 +724,8 @@ describe("starter examples", () => {
       { type: "value", text: "([1, 2, 3], [99, 2, 3], None)" },
       { type: "defined", names: ["replaced"] },
       { type: "value", text: '["a", "B", "c"]' },
+      { type: "defined", names: ["without_ends"] },
+      { type: "value", text: '["b", "c", "d", "a", "b"]' },
     ]);
     const ranges = EXAMPLES.find((e) => e.id === "ranges")?.steps ?? [];
     const repl = newEngine();

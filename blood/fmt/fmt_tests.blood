@@ -57,6 +57,12 @@ test "a call with only a closure loses its parentheses" {
     assert formatted("fn f(){ g( // retain\n) {} }")?.contains("// retain")
 }
 
+test "list spreads and patterns" {
+    becomes("fn f(a:List<Int>,b:List<Int>){let z=[1,.. a,..b]\nmatch z{[]=>1\n[x,.. rest,y] ?> x > y=>2\n[ _ ,.. ]|[..]=>3}}", "fn f(a: List<Int>, b: List<Int>) {\n    let z = [1, ..a, ..b]\n    match z {\n        [] => 1\n        [x, ..rest, y] ?> x > y => 2\n        [_, ..] | [..] => 3\n    }\n}\n")?
+    let keep = "fn f(xs) {\n    [\n        ..xs // all of them\n        ,\n        ..Range.by(1..3, 1)\n    ]\n}\n"
+    assert formatted(keep)?.contains("..xs // all of them")
+}
+
 test "a block written on one line stays there" {
     let cases = [
         ("apply(fn(n){n+1}, 1)", "    apply(fn(n) { n + 1 }, 1)\n")

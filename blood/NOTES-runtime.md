@@ -50,6 +50,8 @@ collected by copying (heap.blood). Consequences:
 - **`Rc::make_mut`** (in-place `xs[i] = v`) becomes a token shared by a `mut` variable and the list it last wrote.
   Reading the variable as a value ends the loan, so the next write copies. A function that only reads from a
   parameter does not end it (scope.blood, `is_lent`).
+  `xs = [..xs, x]` uses the same tokens to put the new items after the old ones, in room that a list gets when it moves
+  (data.blood, "Growing").
 
 ## How fast it runs
 

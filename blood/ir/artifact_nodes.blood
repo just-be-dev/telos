@@ -742,10 +742,16 @@ impl Codec for ast.PatternKind {
                 Codec.put(fields, mut out)
                 Codec.put(rest, mut out)
             }
+            .List { before, rest, after } => {
+                put_uint(mut out, 10)
+                Codec.put(before, mut out)
+                Codec.put(rest, mut out)
+                Codec.put(after, mut out)
+            }
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.PatternKind fails { ArtifactError } {
-        match r.tag(src, 10)? {
+        match r.tag(src, 11)? {
             0 => .Wild
             1 => .Bind(Codec.get(src, mut r)?)
             2 => .Lit(Codec.get(src, mut r)?)
@@ -755,7 +761,8 @@ impl Codec for ast.PatternKind {
             6 => .Request { effect: Codec.get(src, mut r)?, op: Codec.get(src, mut r)?, args: Codec.get(src, mut r)? }
             7 => .Alias { pattern: Codec.get(src, mut r)?, name: Codec.get(src, mut r)?, as_span: Codec.get(src, mut r)? }
             8 => .Or(Codec.get(src, mut r)?)
-            _ => .Record { fields: Codec.get(src, mut r)?, rest: Codec.get(src, mut r)? }
+            9 => .Record { fields: Codec.get(src, mut r)?, rest: Codec.get(src, mut r)? }
+            _ => .List { before: Codec.get(src, mut r)?, rest: Codec.get(src, mut r)?, after: Codec.get(src, mut r)? }
         }
     }
 }
@@ -1006,10 +1013,14 @@ impl Codec for ast.ExprKind {
                 Codec.put(effect, mut out)
                 Codec.put(slot, mut out)
             }
+            .Spread(e) => {
+                put_uint(mut out, 37)
+                Codec.put(e, mut out)
+            }
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.ExprKind fails { ArtifactError } {
-        match r.tag(src, 37)? {
+        match r.tag(src, 38)? {
             0 => .Int(Codec.get(src, mut r)?)
             1 => .Float(Codec.get(src, mut r)?)
             2 => .Str(Codec.get(src, mut r)?)
@@ -1046,7 +1057,8 @@ impl Codec for ast.ExprKind {
             33 => .TypePath(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
             34 => .Request(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
             35 => .Evidence(Codec.get(src, mut r)?)
-            _ => .Incoming { effect: Codec.get(src, mut r)?, slot: Codec.get(src, mut r)? }
+            36 => .Incoming { effect: Codec.get(src, mut r)?, slot: Codec.get(src, mut r)? }
+            _ => .Spread(Codec.get(src, mut r)?)
         }
     }
 }

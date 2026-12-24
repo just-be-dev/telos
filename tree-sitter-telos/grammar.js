@@ -95,6 +95,8 @@ module.exports = grammar({
     // the parser sees whether `=` follows (spec 5.3.1).
     [$._place_member, $._indexable_expression],
     [$._place_index, $._indexable_expression],
+    // `[k]` at the start of a match arm: a member label, or a list pattern if more follows.
+    [$._pattern, $.member_pattern],
     // `while ready() {` / `for x in xs() {` / `match find() {`: the `{` after a
     // header call starts the body, not a trailing closure (spec 3.1.1). Both
     // readings are explored; the trailing one has lower dynamic precedence.
@@ -446,6 +448,7 @@ module.exports = grammar({
 
     _non_name_pattern: ($) => choice(
       $.record_pattern,
+      $.list_pattern,
       $.wildcard_pattern,
       $.integer,
       $.negative_integer,
@@ -611,6 +614,16 @@ module.exports = grammar({
       seq($.identifier, optional(seq(':', $._pattern))),
       seq($.field_label, ':', $._pattern),
     )), optional(','))), '}'),
+
+    // []   [a, b]   [first, ..rest]   [a, .., z] (spec 2.3.10). `[k]` alone as a match arm is a
+    // member_pattern: only the type of the matched value tells the two apart.
+    list_pattern: ($) => seq(
+      '[',
+      optional(seq(commaSep1(choice($._pattern, $.rest_pattern)), optional(','))),
+      ']',
+    ),
+
+    rest_pattern: ($) => prec.right(seq('..', optional(field('name', choice($.identifier, $.wildcard_pattern))))),
 
     // A lone identifier is a block. Its comma commits to a record.
     record_expression: ($) => seq('{', choice(
@@ -818,7 +831,9 @@ module.exports = grammar({
       ')',
     ),
 
-    list_expression: ($) => seq('[', commaSep($._expression), optional(','), ']'),
+    // [first, ..xs, last]: a spread gives the items of another list (spec 2.3.10).
+    list_expression: ($) => seq('[', commaSep(choice($._expression, $.spread)), optional(','), ']'),
+    spread: ($) => seq('..', field('list', $._expression)),
 
     match_expression: ($) => seq(
       'match',
@@ -832,11 +847,11 @@ module.exports = grammar({
     predicate_arm: ($) => seq(field('condition', $._expression), '=>', field('value', $._expression)),
     fallback_arm: ($) => prec(1, seq('_', '=>', field('value', $._expression))),
 
-    member_pattern: ($) => seq(
+    member_pattern: ($) => prec.dynamic(1, seq(
       '[', field('label', $.identifier), ']',
       optional(seq('(', field('payload', $.identifier), ')')),
       optional(seq('as', field('alias', $.identifier))),
-    ),
+    )),
 
     match_arm: ($) => seq(
       field('pattern', choice($._pattern, $.member_pattern, seq('..', $.identifier))),

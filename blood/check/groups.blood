@@ -28,6 +28,11 @@ fn Mentions.pattern(mut m: Mentions, p: ast.Pattern) {
             for f in fields { if f.pattern is .Some(q) { m.pattern(q) } else { m.bind(f.name.name) } }
             if rest is .Some(r) { m.bind(r.name) }
         }
+        .List { before, rest, after } => {
+            m.patterns(before)
+            if rest is .Some(r) { m.bind(r.name) }
+            m.patterns(after)
+        }
     }
 }
 
@@ -85,7 +90,7 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
             m.stmts(l.view().body.stmts)
         }
         .If(i) => m.if_(i.view())
-        .Negate(x) => m.expr(x.view())
+        .Negate(x) | .Spread(x) => m.expr(x.view())
         .Propagate { operand, .. } | .Forward { operand, .. } | .Absent { operand, .. } => m.expr(operand.view())
         .Binary { left, right, .. } => {
             m.expr(left.view())

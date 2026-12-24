@@ -205,6 +205,11 @@ fn binding_names(p: ast.Pattern, mut out: Vec<ast.Ident>) {
             }
             if rest is .Some(id) { if id.name != "_" { out.push(id.clone()) } }
         }
+        .List { before, rest, after } => {
+            for x in before { binding_names(x, mut out) }
+            if rest is .Some(id) { if id.name != "_" { out.push(id.clone()) } }
+            for x in after { binding_names(x, mut out) }
+        }
         // The checker verifies that every alternative binds the same names.
         .Or(alts) => { if alts.len() > 0 { binding_names(alts[0], mut out) } }
         .Wild | .Lit(_) | .Range { .. } => {}

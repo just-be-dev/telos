@@ -612,6 +612,12 @@ fn expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
         }
         N_VAR => name(mut m, mut c, node, dst, cap)
         N_TUPLE | N_LIST => items(mut m, mut c, node, dst)
+        N_JOIN => {
+            let ids = join_parts(m, node)
+            let first = regs(mut c, ids.len())
+            run_into(mut m, mut c, ids, first, NO_CAP)
+            add(mut c, I_JOIN, dst, first, ids.len(), node)
+        }
         N_BLOCK => {
             let n = m.code[a].to_u64()
             let valued = false
@@ -773,6 +779,12 @@ fn items(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
     add(mut c, if list { I_LIST } else { I_TUPLE }, dst, first, n, node)
 }
 
+fn join_parts(m: Machine, node: u64) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for i in 0..m.code[node + 3].to_u64() { ids.push(m.code[node + 5 + 2 * i].to_u64()) }
+    ids
+}
+
 /// A closure over copies of the values its body uses, `mut` bindings by their boxes.
 fn lambda(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
     let u = m.code[node + 3].to_u64()
@@ -928,6 +940,7 @@ fn statement(mut m: Machine, mut c: Compiler, s: u64) {
         }
         S_ASSIGN => {
             if target(mut m, mut c, s) is .Some(f) {
+                if grows(m, s) { return growth(mut m, mut c, s, f, k) }
                 let direct = f.up == 0 && !f.l.boxed && (m.code[e] == N_CONST || m.code[e] == N_CALL || m.code[e] == N_FIT || (m.code[e] == N_BINARY && m.code[e + 3].to_u64() > OP_AND))
                 let r = if direct { f.l.reg } else { reg(mut c) }
                 expr(mut m, mut c, e, r, NO_CAP)
@@ -936,19 +949,55 @@ fn statement(mut m: Machine, mut c: Compiler, s: u64) {
         }
         _ => {
             if target(mut m, mut c, s) is .Some(f) {
+                if grows(m, s) { return growth(mut m, mut c, s, f, k) }
                 let n = place_operands(m, s)
                 let first = regs(mut c, n)
                 for i in 0..n { expr(mut m, mut c, place_operand(m, s, i), first + i, NO_CAP) }
-                let l = f.l
                 let one: u64 = if m.code[s + 5] == 1 && m.code[s + 6] == 1 { 4 } else { 0 }
-                if f.up == 0 { add(mut c, I_PLACE, l.reg, first, one | (if l.boxed { 1 } else { 0 }), s) } else if l.boxed {
-                    let r = reg(mut c)
-                    add(mut c, I_OUTER, r, frame_reg(c, f.up), l.reg, s)
-                    add(mut c, I_PLACE, r, first, one | 1, s)
-                } else { add(mut c, I_PLACE, frame_reg(c, f.up), first, 2 | (l.reg << 3), s) }
+                let r = root_of(mut c, f, s)
+                add(mut c, I_PLACE, r.0, first, r.1 | (if r.1 & 3 == 2 { 0 } else { one }), s)
             }
         }
     }
+    restore(mut c, k)
+}
+
+/// The operands `a` and `c` by which I_PLACE finds binding `f`.
+fn root_of(mut c: Compiler, f: Found, s: u64) -> (u64, u64) {
+    if f.up == 0 { return (f.l.reg, if f.l.boxed { 1 } else { 0 }) }
+    if !f.l.boxed { return (frame_reg(c, f.up), 2 | (f.l.reg << 3)) }
+    let r = reg(mut c)
+    add(mut c, I_OUTER, r, frame_reg(c, f.up), f.l.reg, s)
+    (r, 1)
+}
+
+/// Statement `s`, `place = [..place, more...]` in binding `f`. The place is read first and only lent, so the binding keeps
+/// its edit token; if another part of the list may change the binding, I_HOLD makes such a change leave the read list alone.
+fn growth(mut m: Machine, mut c: Compiler, s: u64, f: Found, k: Mark) {
+    let ids = join_parts(m, m.code[s + 3].to_u64())
+    let place = ids[0]
+    let later: Vec<u64> = []
+    for i in 1..ids.len() { later.push(ids[i]) }
+    let holds = !stays(m, f.l, later)
+    let n = if m.code[s] == S_PLACE { place_operands(m, s) - 1 } else { 0 }
+    let root = root_of(mut c, f, s)
+    let first = regs(mut c, n + (if holds { 3 } else { 0 }) + ids.len())
+    for i in 0..n { expr(mut m, mut c, place_operand(m, s, i), first + i, NO_CAP) }
+    let at_ = first + n
+    if holds {
+        add(mut c, I_HOLD, root.0, at_, root.1, s)
+        at_ += 3
+    }
+    match m.code[place] {
+        N_INDEX => { let _ = read_index(mut m, mut c, place, at_, []) }
+        N_FIELD => { let _ = read_field(mut m, mut c, place, at_, []) }
+        _ => load_local(mut m, mut c, f, at_, true, place)
+    }
+    run_into(mut m, mut c, later, at_ + 1, NO_CAP)
+    // How many items it adds, where only the machine's own words are needed for that (fast.blood).
+    let items = if n > 0 || m.code[s] == S_PLACE || root.1 & 3 == 2 { 0 } else { later.len() }
+    for i in 1..ids.len() { if m.code[m.code[s + 3].to_u64() + 4 + 2 * i] == 1 { items = 0 } }
+    add(mut c, I_GROW, root.0, first, root.1 | (if holds { 4 } else { 0 }) | (items << 3), s)
     restore(mut c, k)
 }
 
@@ -1231,6 +1280,27 @@ fn match_whole(mut m: Machine, mut c: Compiler, p: u64, src: u64, node: u64, mut
             for i in 0..m.code[p + 2].to_u64() { match_part(mut m, mut c, m.code[p + 3 + i].to_u64(), src, i, node, mut missed) }
         }
         P_OR => match_any(mut m, mut c, p, src, node, mut missed)
+        P_LIST => {
+            let n = m.code[a].to_u64()
+            let after = m.code[a + 1].to_u64()
+            let rest = m.code[a + 2].to_u64()
+            add(mut c, I_IS_LIST, src, 0, ((n + after) << 1) | (if rest == NO_REST { 1 } else { 0 }), node)
+            missed.push(jump(mut c, node))
+            // Word 0 of a list is its edit token.
+            for i in 0..n { match_part(mut m, mut c, m.code[p + 4 + i].to_u64(), src, i + 1, node, mut missed) }
+            for i in 0..after {
+                let sub = m.code[p + 4 + n + i].to_u64()
+                if m.code[sub] == P_WILD { continue }
+                let r = reg(mut c)
+                add(mut c, I_ITEM, r, src, after - i, node)
+                match_whole(mut m, mut c, sub, r, node, mut missed)
+            }
+            if rest < NO_REST {
+                let r = reg(mut c)
+                add(mut c, I_SLICE, r, src, p, node)
+                bind_reg(mut c, rest, r, node)
+            }
+        }
         _ => {
             add(mut c, I_IS_SHAPE, src, 0, p, node)
             missed.push(jump(mut c, node))

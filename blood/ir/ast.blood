@@ -91,6 +91,13 @@ pub enum PatternKind {
         fields: Vec<FieldPattern>
         rest: Option<Ident>
     }
+    /// `[before, ..rest, after]` (spec §2.3.10). `rest` is `_` where `..` binds nothing; without it the list has
+    /// just these items.
+    List {
+        before: Vec<Pattern>
+        rest: Option<Ident>
+        after: Vec<Pattern>
+    }
 }
 
 @derive(Eq)
@@ -260,6 +267,8 @@ pub enum ExprKind {
         effect: Ident
         slot: u64
     }
+    /// `..xs`, only among the items of a `List`: the items of another list (spec §2.3.10).
+    Spread(Box<Expr>)
 }
 
 @derive(Eq)

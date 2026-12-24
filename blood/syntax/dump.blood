@@ -452,6 +452,18 @@ fn Printer.pattern(mut d: Printer, pattern: ast.Pattern) {
             }
             d.rest(rest)
         }
+        .List { before, rest, after } => {
+            d.w("(plist")
+            for x in before {
+                d.w(" ")
+                d.pattern(x)
+            }
+            if rest is .Some(id) {
+                d.w(" ..")
+                d.w(id.name)
+            }
+            d.patterns(after)
+        }
     }
 }
 
@@ -563,6 +575,11 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         .List(items) => {
             d.head("(list", at)
             d.exprs(items)
+        }
+        .Spread(x) => {
+            d.w("(spread ")
+            d.expr(x.view())
+            d.w(")")
         }
         .Loop(l) => d.loop_expr(l.view(), at)
         .Break(value) => d.transfer("(break", at, value)

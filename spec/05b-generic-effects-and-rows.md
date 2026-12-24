@@ -577,7 +577,7 @@ fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B ..R)
     mut results = []
     for item in items {
         let value = f(item)*
-        results = List.append(results, value)
+        results = [..results, value]
     }
     results
 }

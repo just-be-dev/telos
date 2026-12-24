@@ -67,6 +67,70 @@ struct Head {
     arity: u64
     /// For an integer literal or range pattern, the integers it matches (spec §2.3.7).
     ints: Option<IntInterval>
+    /// For a list pattern, the lengths it matches (spec §2.3.10).
+    lengths: Option<Lengths> = .None
+}
+
+/// The lists of `before + after` items, or with `more` of at least that many. The fields of such a case are
+/// its first `before` items, then its last `after`.
+@derive(Copy, Eq)
+struct Lengths {
+    before: u64
+    after: u64
+    more: bool
+}
+
+const LIST_FAMILY: str = "List"
+
+fn list_head(x: Lengths) -> Head {
+    let n = x.before + x.after
+    Head { family: LIST_FAMILY, key: if x.more { "${x.before}..${x.after}" } else { "$n" }, label: "[…]", arity: n, ints: .None, lengths: .Some(x) }
+}
+
+/// Whether a list pattern of `row` matches every list of the case `h`.
+fn lengths_cover(row: Lengths, h: Lengths) -> bool {
+    if row.more { row.before + row.after <= h.before + h.after && (!h.more || row.before <= h.before && row.after <= h.after) } else { !h.more && row.before + row.after == h.before + h.after }
+}
+
+/// The cases `heads` tell lists apart by: each length up to the longest they look at, then all longer lists.
+/// `within`: only those a pattern of these lengths matches.
+fn list_cases(heads: Vec<Head>, within: Option<Lengths>) -> Vec<Lengths> {
+    let before: u64 = 0
+    let after: u64 = 0
+    let exact: u64 = 0
+    for h in heads {
+        let .Some(x) = h.lengths else { continue }
+        if x.more {
+            before = std.num.max(before, x.before)
+            after = std.num.max(after, x.after)
+        } else { exact = std.num.max(exact, x.before + x.after + 1) }
+    }
+    // One item more than any pattern without `..` has.
+    if before + after < exact { before = exact - after }
+    let out: Vec<Lengths> = []
+    for n in 0..before + after { out.push(Lengths { before: n, after: 0, more: false }) }
+    out.push(Lengths { before, after, more: true })
+    if within is .Some(w) { out.retain { x => lengths_cover(w, x) } }
+    out
+}
+
+/// The fields of the case `h` that a pattern of the lengths `row` with the fields `args` asks for.
+fn list_args(row: Lengths, args: Vec<Norm>, h: Lengths) -> Vec<Norm> {
+    let out: Vec<Norm> = []
+    let n = h.before + h.after
+    for i in 0..n { out.push(if i < row.before { args[i].clone() } else if i >= n - row.after { args[i + row.before + row.after - n].clone() } else { .Wild }) }
+    out
+}
+
+/// For a list pattern that the `heads` of a column split, the or-pattern of its cases.
+fn split_list(h: Head, args: Vec<Norm>, heads: Vec<Head>) -> Option<Norm> {
+    let .Some(whole) = h.lengths else { return .None }
+    if !whole.more { return .None }
+    let cases = list_cases(heads, .Some(whole))
+    if cases.len() == 1 && cases[0] == whole { return .None }
+    let out: Vec<Norm> = []
+    for x in cases { out.push(.Ctor(list_head(x), list_args(whole, args, x))) }
+    .Some(.Or(out))
 }
 
 fn plain_head(family: str, key: str, arity: u64) -> Head { Head { family: family.clone(), key: key.clone(), label: key.clone(), arity, ints: .None } }
@@ -80,6 +144,7 @@ fn int_head(family: str, i: IntInterval) -> Head {
 /// Whether a row headed by `row` matches every value of the case `h`.
 fn head_covers(row: Head, h: Head) -> bool {
     if row.ints is .Some(a) { if h.ints is .Some(x) { return int_le(a.first, x.first) && int_le(x.last, a.last) } }
+    if row.lengths is .Some(a) { if h.lengths is .Some(x) { return lengths_cover(a, x) } }
     row.key == h.key
 }
 
@@ -153,6 +218,14 @@ fn format_pattern(p: ast.Pattern) -> str {
             let inner = std.text.join(parts, ", ")
             "{ $inner }"
         }
+        .List { before, rest, after } => {
+            let parts: Vec<str> = []
+            for i in before { parts.push(format_pattern(i)) }
+            if rest is .Some(r) { parts.push(if r.name == "_" { ".." } else { "..${r.name}" }) }
+            for i in after { parts.push(format_pattern(i)) }
+            let inner = std.text.join(parts, ", ")
+            "[$inner]"
+        }
         .Request { effect, op, args } => if args.is_empty() { "${effect.name}.${op.name}" } else { "${effect.name}.${op.name}(${format_patterns(args, ", ")})" }
         .Ctor { name, args } => if args.is_empty() { name.name.clone() } else { "${name.name}(${format_patterns(args, ", ")})" }
     }
@@ -201,6 +274,12 @@ fn normalize(ctors: Vec<NamedInfo>, widths: Map<core.Span, ir.FixedInt>, p: ast.
             .Ctor(head, normalize_all(ctors, widths, items))
         }
         .Record { fields, .. } => normalize_record(ctors, widths, fields)
+        .List { before, rest, after } => {
+            if rest.is_some() && before.is_empty() && after.is_empty() { return .Wild }
+            let args = normalize_all(ctors, widths, before)
+            for i in after { args.push(normalize(ctors, widths, i)) }
+            .Ctor(list_head(if rest.is_some() { Lengths { before: before.len(), after: after.len(), more: true } } else { Lengths { before: before.len(), after: 0, more: false } }), args)
+        }
         .Ctor { name, args } => ctor_norm(ctors, widths, name.name, args)
         .Request { effect, op, args } => ctor_norm(ctors, widths, "${effect.name}.${op.name}", args)
     }
@@ -235,6 +314,7 @@ fn signature(ctors: Vec<NamedInfo>, family: str, mode: CoverMode, written: Vec<H
         return if written.is_empty() { .None } else { .Some([written[0].clone()]) }
     }
     if family == "Unit" || family.starts_with("tuple/") { return .Some(if written.is_empty() { [] } else { [written[0].clone()] }) }
+    if family == LIST_FAMILY { return .Some([list_head(x) for x in list_cases(written, .None)]) }
     if !written.is_empty() && written[0].ints.is_some() {
         let fixed = ir.FixedInt.named(family)
         if mode.literals_complete || fixed.is_some() {
@@ -311,6 +391,7 @@ fn specialize(rows: Vec<Vec<Norm>>, h: Head) -> Vec<Vec<Norm>> {
             .Ctor(head, args) => {
                 if head_covers(head, h) {
                     let one = args.clone()
+                    if head.lengths is .Some(a) { if h.lengths is .Some(x) { one = list_args(a, args, x) } }
                     after(row, mut one)
                     out.push(one)
                 }
@@ -365,6 +446,12 @@ fn useful(ctors: Vec<NamedInfo>, rows: Vec<Vec<Norm>>, q: Vec<Norm>, mode: Cover
     if q[0] is .Ctor(h, args) {
         if split_ints(h, heads) is .Some(split) {
             // An `Int` case the rows cover only in part: try each piece (spec §2.3.7).
+            let one: Vec<Norm> = [split.clone()]
+            after(q, mut one)
+            return useful(ctors, rows, one, mode)?
+        }
+        if split_list(h, args, heads) is .Some(split) {
+            // A list pattern the rows cover only at some lengths: try each length (spec §2.3.10).
             let one: Vec<Norm> = [split.clone()]
             after(q, mut one)
             return useful(ctors, rows, one, mode)?
@@ -424,6 +511,7 @@ fn format_norm(p: Norm) -> str {
         .Or(alts) => format_norms(alts, " | ")
         .Ctor(h, args) => {
             if h.family.starts_with("tuple/") { return "(${format_norms(args, ", ")})" }
+            if h.lengths is .Some(x) { return format_list(x, args) }
             if h.family == RECORD_FAMILY {
                 let names = h.label.split(",")
                 let parts: Vec<str> = []
@@ -434,6 +522,22 @@ fn format_norm(p: Norm) -> str {
             if h.arity == 0 { h.label.clone() } else { "${h.label}(${format_norms(args, ", ")})" }
         }
     }
+}
+
+/// A case of a list: `[]`, `[_, 1]`, `[_, ..]`.
+fn format_list(x: Lengths, args: Vec<Norm>) -> str {
+    let parts: Vec<str> = []
+    let before = x.before
+    let plain = true
+    for i in x.before..args.len() { if !(args[i] is .Wild) { plain = false } }
+    // Items at the end that can be anything are as well said before the `..`.
+    if plain { before = args.len() }
+    for i in 0..args.len() {
+        if i == before && x.more { parts.push("..") }
+        parts.push(format_norm(args[i]))
+    }
+    if before == args.len() && x.more { parts.push("..") }
+    "[${std.text.join(parts, ", ")}]"
 }
 
 /// The outcome of `analyze`: rows no value can reach, and one uncovered value vector.
@@ -541,6 +645,7 @@ fn names_ctor(ps: Vec<ast.Pattern>, ctor: str) -> bool {
                 for f in fields { if f.pattern is .Some(q) { inner.push(q.clone()) } }
                 names_ctor(inner, ctor)
             }
+            .List { before, after, .. } => names_ctor(before, ctor) || names_ctor(after, ctor)
             _ => false
         }
         if found { return true }

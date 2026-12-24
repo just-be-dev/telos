@@ -85,6 +85,15 @@ fn Checker.pattern_into(mut c: Checker, p: ast.Pattern, ty: Ty, mut bound: Vec<N
             ok
         }
         .Record { fields, rest } => c.record_pattern(p, fields, rest, ty, mut bound)
+        .List { before, rest, after } => {
+            let item = c.store.fresh()
+            if !c.expect(p, ty, ty_list(item.clone())) { return false }
+            let ok = true
+            for q in before { if !c.pattern_into(q, item, mut bound) { ok = false } }
+            if rest is .Some(r) { if r.name != "_" { bound.push(NamedTy { name: r.name.clone(), ty: ty_list(item.clone()) }) } }
+            for q in after { if !c.pattern_into(q, item, mut bound) { ok = false } }
+            ok
+        }
         .Ctor { name, args } => c.ctor_pattern(p, name, args, ty, mut bound)
     }
 }
@@ -220,6 +229,11 @@ fn binders(p: ast.Pattern, mut out: Vec<str>) fails { Mixed } {
             for f in fields { if f.pattern is .Some(q) { binders(q, mut out)? } else { out.push(f.name.name.clone()) } }
             if rest is .Some(r) && r.name != "_" { out.push(r.name.clone()) }
         }
+        .List { before, rest, after } => {
+            for q in before { binders(q, mut out)? }
+            if rest is .Some(r) && r.name != "_" { out.push(r.name.clone()) }
+            for q in after { binders(q, mut out)? }
+        }
         .Or(alts) => {
             let sets: Vec<Vec<str>> = []
             for a in alts {
@@ -312,6 +326,7 @@ fn is_total(p: ast.Pattern) -> bool {
             for f in fields { if f.pattern is .Some(q) && !is_total(q) { return false } }
             true
         }
+        .List { before, rest, after } => rest.is_some() && before.is_empty() && after.is_empty()
         _ => false
     }
 }
@@ -325,6 +340,7 @@ fn pattern_names(p: ast.Pattern, ctor: str) -> bool {
             for f in fields { if f.pattern is .Some(q) { if pattern_names(q, ctor) { return true } } }
             false
         }
+        .List { before, after, .. } => patterns_name(before, ctor) || patterns_name(after, ctor)
         _ => false
     }
 }
@@ -446,6 +462,7 @@ fn Checker.names_error(c: Checker, p: ast.Pattern) -> bool {
             for f in fields { if f.pattern is .Some(q) { if c.names_error(q) { return true } } }
             false
         }
+        .List { before, after, .. } => c.any_names_error(before) || c.any_names_error(after)
         _ => false
     }
 }
@@ -464,7 +481,7 @@ fn Checker.collect_rows(c: Checker, t: Ty, mut rows: Vec<u64>) {
         }
         .Error(row) => rows.push(c.store.find_row(row))
         .Tuple(items) => { for i in items { c.collect_rows(i, mut rows) } }
-        .Option(i) => c.collect_rows(i.view(), mut rows)
+        .Option(i) | .List(i) => c.collect_rows(i.view(), mut rows)
         _ => {}
     }
 }

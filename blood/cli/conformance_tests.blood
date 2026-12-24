@@ -129,7 +129,7 @@ test "the extension corpus runs by feature" {
         assert e.status == PASSED
         assert counts(e.out, "all items:")[1] == 0 && counts(e.out, "all items:")[2] == 0
         assert e.out.contains("\npending programs (not cases; never pass): 12 (12 host-protocol, 0 spec-decision)\n")
-        assert e.out.contains("\n233 cases\n") && e.out.ends_with("\nPASS\n")
+        assert e.out.contains("\n245 cases\n") && e.out.ends_with("\nPASS\n")
 
         let negative = telos("--feature control-transfers --negative")
         assert negative.status == PASSED
@@ -138,7 +138,7 @@ test "the extension corpus runs by feature" {
         let numerics = telos("--strict --feature numerics")
         assert numerics.status == PASSED && numerics.out.contains("\n7 cases\n")
 
-        assert telos("--list-features").out.trim().split("\n").len() == 19
+        assert telos("--list-features").out.trim().split("\n").len() == 20
         let unknown = telos("--feature no-such-feature")
         assert unknown.status == UNUSABLE && unknown.err.starts_with("unknown feature no-such-feature (known: ")
     }

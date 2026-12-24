@@ -43,7 +43,7 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
     let e = Effects { reads: [], writes: [], all: false, next: [pc + 1], first: [] }
     match op {
         I_CONST | I_INT | I_ITEMS | I_INCOMING | I_EVIDENCE => e.writes.push(a)
-        I_MOVE | I_MOVE_CHECKED | I_BOX | I_UNBOX | I_UNBOX_LENT | I_OUTER | I_FIT | I_NEGATE | I_WRAP | I_FIELD | I_OPT_FIELD | I_LENGTH | I_COMPLETE | I_UNWRAP | I_ABSENT | I_MEMBER | I_PART | I_REST => {
+        I_MOVE | I_MOVE_CHECKED | I_BOX | I_UNBOX | I_UNBOX_LENT | I_OUTER | I_FIT | I_NEGATE | I_WRAP | I_FIELD | I_OPT_FIELD | I_LENGTH | I_COMPLETE | I_UNWRAP | I_ABSENT | I_MEMBER | I_PART | I_ITEM | I_SLICE | I_REST => {
             e.reads.push(b)
             e.writes.push(a)
         }
@@ -97,7 +97,7 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
             e.next.push(c)
             e.first = [b, b + 1]
         }
-        I_TUPLE | I_LIST => {
+        I_TUPLE | I_LIST | I_JOIN => {
             run_of(mut e.reads, b, c)
             e.writes.push(a)
         }
@@ -126,6 +126,19 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
             if c & 3 == 0 { e.reads.push(a + 1) }
             run_of(mut e.reads, b, place_operands(m, node))
         }
+        I_GROW => {
+            e.reads.push(a)
+            if c & 3 == 0 { e.reads.push(a + 1) }
+            run_of(mut e.reads, b, growth_operands(m, node, c & 4 != 0))
+        }
+        I_HOLD => {
+            e.reads.push(a)
+            if c & 3 == 0 {
+                e.reads.push(a + 1)
+                e.writes.push(a + 1)
+            }
+            run_of(mut e.writes, b, 3)
+        }
         I_FOR => {
             e.reads.push(b)
             e.writes = [a, a + 1, a + 2]
@@ -146,7 +159,7 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
             run_of(mut e.reads, b, m.requests[c].args)
             e.writes.push(a)
         }
-        I_IS_CTOR | I_IS_TUPLE | I_IS_INT | I_IS_CONST | I_IS_SHAPE => {
+        I_IS_CTOR | I_IS_TUPLE | I_IS_INT | I_IS_CONST | I_IS_SHAPE | I_IS_LIST => {
             e.reads.push(a)
             e.next = [pc + 2, pc + 1]
         }
@@ -203,7 +216,7 @@ fn add_uses(m: Machine, u: u64, start: u64, end: u64, mut o: Outer) {
                 o.writes.push(c & 0xFFFF)
                 if c >> 16 != 0 { o.writes.push((c & 0xFFFF) + 1) }
             }
-            I_PLACE => if c & 3 == 2 && ins_a(w) == o.around {
+            I_PLACE | I_GROW | I_HOLD => if c & 3 == 2 && ins_a(w) == o.around {
                 for r in [c >> 3, (c >> 3) + 1] {
                     o.reads.push(r)
                     o.writes.push(r)

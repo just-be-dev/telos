@@ -61,6 +61,9 @@ pub const O_REQUEST: u64 = 16
 pub const O_RESUME: u64 = 17
 pub const O_KONT: u64 = 18
 pub const O_RECCELL: u64 = 19
+/// Room to grow for the list just before it, whose words these become (`commit_growth`). Nothing points here. A collection
+/// takes half of it along with the list (`keep_room`).
+pub const O_SPARE: u64 = 20
 /// Where a collection moved an object: the header's `aux:size` bits hold the address.
 const O_MOVED: u64 = 31
 
@@ -184,6 +187,7 @@ fn move_word(mut m: Machine, w: u64) -> u64 {
         let to = m.to_hp
         for j in 0..n { m.to[to + j] = m.heap[i + j] }
         m.to_hp = to + n
+        if h & 255 == O_LIST && i + n < m.hp && m.heap[i + n] & 255 == O_SPARE { keep_room(mut m, i + n) }
         let moved = (to << 3) | TAG_PTR
         m.heap[i] = O_MOVED | (moved << 8)
         if h & 255 == O_BOX || h & 255 == O_CLOSURE { m.live_scopes += 1 }
@@ -191,6 +195,15 @@ fn move_word(mut m: Machine, w: u64) -> u64 {
     }
     if tag == TAG_STR { m.str_mark[w >> 3] = 1 } else if tag == TAG_BIG { m.big_mark[w >> 3] = 1 }
     w
+}
+
+/// Half of the room at heap index `from` goes along with the list before it. With none left, a long list that still grows would
+/// move for its next item, and moving it would bring on the next collection. A list that is finished loses its room this way too.
+fn keep_room(mut m: Machine, from: u64) {
+    let kept = (((m.heap[from] >> 8) & 0xFFFF_FFFF) + 1) / 2
+    if kept == 0 { return }
+    m.to[m.to_hp] = header(O_SPARE, kept - 1, 0)
+    m.to_hp += kept
 }
 
 fn mark_vec(mut v: Vec<u8>, n: u64) {
@@ -225,7 +238,7 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
     while scan < m.to_hp {
         let h = m.to[scan]
         let n = (h >> 8) & 0xFFFF_FFFF
-        if h & 255 != O_FLOAT {
+        if h & 255 != O_FLOAT && h & 255 != O_SPARE {
             for j in scan + 1..scan + 1 + n {
                 let w = m.to[j]
                 let tag = w & 7

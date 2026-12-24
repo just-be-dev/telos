@@ -115,6 +115,11 @@ fn Lifter.pattern(mut w: Lifter, p: ast.Pattern) {
             for f in fields { if f.pattern is .Some(q) { w.pattern(q) } else { w.bind(f.name.name, false) } }
             if rest is .Some(r) { w.bind(r.name, false) }
         }
+        .List { before, rest, after } => {
+            for i in before { w.pattern(i) }
+            if rest is .Some(r) { w.bind(r.name, false) }
+            for i in after { w.pattern(i) }
+        }
     }
 }
 
@@ -274,6 +279,7 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
             .If(move held)
         }
         .Negate(x) => .Negate(w.boxed(move x))
+        .Spread(x) => .Spread(w.boxed(move x))
         .Member { object, name } => .Member { object: w.boxed(move object), name: move name }
         .Propagate { operand, bang } => .Propagate { operand: w.boxed(move operand), bang }
         .Forward { operand, star } => .Forward { operand: w.boxed(move operand), star }

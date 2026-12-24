@@ -40,6 +40,9 @@ test "expressions, statements and comments" {
         assert value(mut s, "1 + 2 * 3") == "7 : Int"
         assert value(mut s, "let a = 4\nlet b = 5\n(a * b, a == b)") == "(20, false) : (Int, Bool)"
         assert value(mut s, "  // only a comment\n") == "empty"
+        assert value(mut s, "let xs = [1, 2]\n[0, ..xs, ..xs]") == "[0, 1, 2, 1, 2] : List<Int>"
+        assert value(mut s, "// a comment first\nfn without_ends(xs: List<String>) -> List<String> {\n    match xs {\n        [_, ..between, _] => between\n        _ => []\n    }\n}") == "defined without_ends"
+        assert value(mut s, "let word = [\"a\", \"b\", \"c\"]\nwithout_ends([..word, \"d\", ..word])") == "[\"b\", \"c\", \"d\", \"a\", \"b\"] : List<String>"
         // A binding lives inside its input.
         assert value(mut s, "a") == "<input>:1:1: error[unknown-name]: Unknown name a"
     }

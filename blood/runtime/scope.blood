@@ -136,6 +136,12 @@ pub fn pattern_names(m: Machine, p: u64, mut out: Vec<u64>) {
             step = 2
             if m.code[p + 2].to_u64() != NO_SYM { add_name(mut out, m.code[p + 2].to_u64()) }
         }
+        P_LIST => {
+            n = m.code[p + 1].to_u64() + m.code[p + 2].to_u64()
+            sub = p + 4
+            let rest = m.code[p + 3].to_u64()
+            if rest != NO_SYM && rest != NO_REST { add_name(mut out, rest) }
+        }
         _ => {}
     }
     for i in 0..n { pattern_names(m, m.code[sub + i * step].to_u64(), mut out) }
@@ -169,7 +175,7 @@ pub fn walk_statements(m: Machine, mut n: Names, id: u64) {
         let e = m.code[s + 3].to_u64()
         match op {
             S_ASSIGN => {
-                use_name(mut n, m.code[s + 4].to_u64(), USE_KEPT)
+                use_name(mut n, m.code[s + 4].to_u64(), if grows(m, s) { USE_PLACE } else { USE_KEPT })
                 walk(m, mut n, e)
             }
             S_PLACE => {
@@ -183,6 +189,31 @@ pub fn walk_statements(m: Machine, mut n: Names, id: u64) {
         }
         if op == S_PATTERN { bind_pattern(m, mut n, m.code[s + 4].to_u64()) }
     }
+}
+
+/// Whether statement `s` is `place = [..place, more...]`: it can add to the list that the place holds. Its indices are
+/// names and constants, so that reading the place again for the value finds the same one.
+pub fn grows(m: Machine, s: u64) -> bool {
+    let e = m.code[s + 3].to_u64()
+    if m.code[e] != N_JOIN || m.code[e + 4] != 1 { return false }
+    let x = m.code[e + 5].to_u64()
+    if m.code[s] == S_PLACE {
+        let j = m.code[s + 5].to_u64()
+        while j > 0 {
+            j -= 1
+            let step = s + 6 + 4 * j
+            if m.code[x] != (if m.code[step] == 0 { N_FIELD } else { N_INDEX }) { return false }
+            if m.code[step] == 0 { if m.code[x + 4] != m.code[step + 1] { return false } } else if !same_index(m, m.code[step + 1].to_u64(), m.code[x + 4].to_u64()) { return false }
+            x = m.code[x + 3].to_u64()
+        }
+    }
+    m.code[x] == N_VAR && m.code[x + 3] == m.code[s + 4]
+}
+
+fn same_index(m: Machine, a: u64, b: u64) -> bool {
+    if m.code[a] != m.code[b] { return false }
+    if m.code[a] == N_VAR { return m.code[a + 3] == m.code[b + 3] }
+    m.code[a] == N_CONST && m.consts[m.code[a + 3].to_u64()] == m.consts[m.code[b + 3].to_u64()]
 }
 
 pub fn walk(m: Machine, mut n: Names, id: u64) {
@@ -225,6 +256,7 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
         }
         N_FIT => walk(m, mut n, m.code[a + 1].to_u64())
         N_RECORD => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 2 + 2 * i].to_u64()) }
+        N_JOIN => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 2 + 2 * i].to_u64()) }
         N_INDEX => for i in 0..2 { walk_as(m, mut n, m.code[a + i].to_u64(), USE_READ) }
         N_FIELD => walk_as(m, mut n, m.code[a].to_u64(), USE_READ)
         N_COALESCE => for i in 0..2 { walk(m, mut n, m.code[a + i].to_u64()) }
@@ -277,17 +309,37 @@ pub fn may_assign(m: Machine, id: u64) -> bool {
     if id == 0 { return false }
     let a = id + 3
     match m.code[id] {
-        N_VAR | N_CONST | N_LAMBDA | N_EVIDENCE | N_INCOMING | N_INSTALLED => false
-        N_NEGATE | N_FIELD | N_OPT_FIELD | N_MEMBER | N_PROPAGATE | N_FORWARD | N_ROW | N_COMPLETE | N_ABSENT => may_assign(m, m.code[a].to_u64())
+        N_VAR | N_CONST | N_LAMBDA | N_EVIDENCE | N_INCOMING | N_INSTALLED | N_CONTINUE => false
         N_FIT => may_assign(m, m.code[a + 1].to_u64())
-        N_BINARY => may_assign(m, m.code[a + 1].to_u64()) || may_assign(m, m.code[a + 2].to_u64())
-        N_INDEX | N_COALESCE => may_assign(m, m.code[a].to_u64()) || may_assign(m, m.code[a + 1].to_u64())
-        N_CALL => {
-            if may_assign(m, m.code[a].to_u64()) { return true }
-            for i in 0..m.code[a + 1].to_u64() { if may_assign(m, m.code[a + 3 + i].to_u64()) { return true } }
+        N_BINARY => any_assigns(m, a + 1, 2, 1)
+        N_INDEX | N_COALESCE | N_WITH => any_assigns(m, a, 2, 1)
+        N_IF => any_assigns(m, a, 3, 1)
+        N_CALL => may_assign(m, m.code[a].to_u64()) || any_assigns(m, a + 3, m.code[a + 1].to_u64(), 1)
+        N_TUPLE | N_LIST => any_assigns(m, a + 1, m.code[a].to_u64(), 1)
+        N_RECORD | N_JOIN => any_assigns(m, a + 2, m.code[a].to_u64(), 2)
+        N_INTERP => {
+            for i in 0..m.code[a].to_u64() { if m.code[a + 2 + 2 * i] == 1 && may_assign(m, m.code[a + 3 + 2 * i].to_u64()) { return true } }
             false
         }
-        // Everything else can hold a block.
-        _ => true
+        N_MATCH => {
+            let n = m.code[a + 1].to_u64()
+            may_assign(m, m.code[a].to_u64()) || any_assigns(m, a + 3, n, 3) || any_assigns(m, a + 4, n, 3)
+        }
+        N_LOOP => may_assign(m, m.code[a].to_u64()) || may_assign(m, m.code[a + 2].to_u64()) || any_assigns(m, a + 4, 2, 1)
+        N_BLOCK => {
+            for i in 0..m.code[a].to_u64() {
+                let s = m.code[a + 1 + i].to_u64()
+                if m.code[s] == S_ASSIGN || m.code[s] == S_PLACE || may_assign(m, m.code[s + 3].to_u64()) { return true }
+            }
+            false
+        }
+        // One operand: the rest of the unary nodes.
+        _ => may_assign(m, m.code[a].to_u64())
     }
+}
+
+/// Whether one of the `n` nodes named by every `step`th word from `from` on may.
+fn any_assigns(m: Machine, from: u64, n: u64, step: u64) -> bool {
+    for i in 0..n { if may_assign(m, m.code[from + i * step].to_u64()) { return true } }
+    false
 }

@@ -322,13 +322,25 @@ fn covered_member(arm: ast.MatchArm) -> Option<str> {
 /// `m` with its label arms expanded over the members of `ty`, or `.None` without label arms.
 fn Checker.expand_members(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span) -> Option<ast.Match> {
     if !has_label_arm(m) { return .None }
+    if c.store.prune(ty) is .List(_) {
+        // `[x]` is the pattern of a list with one item here.
+        let lists = m.clone()
+        for i in 0..lists.arms.len() { if syntax.label_or_item(lists.arms[i].pattern) is .Some(p) { lists.arms[i].pattern = p } }
+        if !has_label_arm(lists) {
+            c.members.arms.insert(span, lists.clone())
+            return .Some(lists)
+        }
+    }
     let family = c.member_family(ty)
     let arms: Vec<ast.MatchArm> = []
     let covered: Vec<str> = []
     let first = true
     for arm in m.arms {
         let .Some(l) = label_arm(arm) else { continue }
-        if family.cases.is_empty() && first { c.error(PATTERN, "A label arm needs a known tagged union or effect interface", l.key.span) }
+        if family.cases.is_empty() && first {
+            let list = if c.store.prune(ty) is .Var(_) { ", and a pattern for a list of one item a value whose type is known: write that type" } else { "" }
+            c.error(PATTERN, "A label arm needs a known tagged union or effect interface$list", l.key.span)
+        }
         first = false
     }
     for arm in m.arms {

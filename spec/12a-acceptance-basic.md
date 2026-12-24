@@ -34,6 +34,16 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Write `grid[1][9] = mark("v", 5)` on a 2×2 grid | `mark` runs once, then a defect at the second `[`. Cleanup observes `grid` unchanged. |
 | Parse `xs` and `[0]` on consecutive lines | Two statements: a variable, then a list literal. |
 | Parse `xs?[0]` or `grid[1, 2]` | Reject. Suggest `(xs?)[0]` or `grid[1][2]`. |
+| Evaluate `[0, ..[1, 2], 9, ..[]]` (§2.3.10) | Obtain `[0, 1, 2, 9]`. Each part runs once, from left to right. |
+| Evaluate `[..xs, change(), ..xs]` where `change` assigns to `xs` | The first spread has the old items, the second the new ones. |
+| Spread a `Range`, an `Int?` or a `List<String>` into a `List<Int>` | Reject the type mismatch. Say that only a list spreads for the first two. |
+| Match `[]`, `[7]`, `[0, 5]` and `[1, 2, 3]` with the arms `[]`, `[0, ..]`, `[_]`, `[a, .., z]` | Take the first, third, second and fourth arm. |
+| Match `[1, 2, 3]` with `[first, ..rest]`, and `[1]` with it | Bind `rest` to `[2, 3]` and to `[]`. |
+| Match a list with only `[]` and `[_, _, ..]` | Reject. Name the missing `[_]`. |
+| Add `[a, b]` after `[] \| [_]` and `[_, ..]` | Reject the unreachable arm. |
+| Write `let [first, ..rest] = xs`, or two `..` in one list pattern | Reject. |
+| Evaluate `xs = [..xs, 3]` after `let before = xs` | `before` has the old items. |
+| Evaluate `xs = [..xs, bad()!]` where `bad` fails | `xs` has the old items. |
 | Read a parent variable via a promoted closure in a child | Reject the fiber-local capture. |
 | Run the snapshot and atomic examples in §9.2 | Obtain `20` and `2` respectively on success. |
 | Check `require_user` against `-> Result<User, _> requires _` | Infer `NotFound` and `Unavailable` as alternatives and require `Users`. |

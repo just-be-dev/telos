@@ -682,6 +682,10 @@ fn Seeker.pattern(mut s: Seeker, p: ast.Pattern) {
         }
         .Alias { pattern, .. } => s.pattern(pattern.view())
         .Record { fields, .. } => for f in fields { if f.pattern is .Some(x) { s.pattern(x) } }
+        .List { before, after, .. } => {
+            for x in before { s.pattern(x) }
+            for x in after { s.pattern(x) }
+        }
     }
 }
 
@@ -718,6 +722,7 @@ fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
         .OptionalMember { object, .. } => s.expr(object.view())
         .Interp(parts) => for part in parts { if part is .Expr(x) { s.expr(x) } }
         .List(items) => s.exprs(items)
+        .Spread(x) => s.expr(x.view())
         .Tuple(items) => s.exprs(items)
         .Provision(items) => s.exprs(items)
         .Block(b) => s.stmts(b.stmts)

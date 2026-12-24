@@ -44,7 +44,7 @@ Every file with a `#[test]` in the Rust workspace, which is gone (`crates/` at `
 | telos/tests/binding_patterns.rs, conditional.rs, contextual.rs, predicate_match.rs, provisions.rs, recovery.rs | recorded; `embed/program_tests.blood` |
 | telos/tests/callable_soundness.rs, generics_rows.rs, tail_calls.rs | recorded; `embed/program_tests.blood`, `embed/execution_tests.blood` |
 | telos/tests/data_values.rs, declared_types.rs | recorded; `embed/values_tests.blood` |
-| telos/tests/artifacts.rs | `embed/execution_tests.blood`; the pinned bytes of version 4: `golden/pinned_tests.blood` with `golden/pinned/v4.telosc` |
+| telos/tests/artifacts.rs | `embed/execution_tests.blood`; the pinned bytes of the format version: `golden/pinned_tests.blood` with `golden/pinned/v5.telosc` |
 
 ## Runtime
 

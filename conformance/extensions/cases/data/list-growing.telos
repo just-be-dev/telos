@@ -1,0 +1,61 @@
+// §2.3.10 Growing. `xs = [..xs, x]` is an assignment of a new value. That it
+// may reuse the old one's storage is never seen.
+fn shared() -> (List<Int>, List<Int>, List<Int>) {
+    mut xs = [1]
+    xs = [..xs, 2]
+    let before = xs
+    xs = [..xs, 3]
+    mut other = before
+    other = [..other, 4]
+    (before, xs, other)
+}
+
+fn in_a_record() -> (List<Int>, List<Int>) {
+    mut state = { items: [1], n: 0 }
+    let old = state
+    state.items = [..state.items, 2]
+    state.items = [..state.items, 3, 4]
+    (old.items, state.items)
+}
+
+fn in_a_list() -> List<List<Int>> {
+    mut rows = [[1], [2]]
+    rows = [..rows, rows[0]]
+    rows[0] = [..rows[0], 9]
+    rows
+}
+
+fn changed_by_an_item() -> List<Int> {
+    mut xs = [1, 2]
+    let last = fn -> Int {
+        xs = [..xs, 5]
+        xs[0] = 6
+        3
+    }
+    xs = [..xs, last()]
+    xs
+}
+
+fn stops(n: Int) -> List<Int> {
+    mut xs = [0]
+    for i in 1..n {
+        xs = [
+            ..xs,
+            i,
+            i == 3 ? {
+                break
+            } ?? {
+                -i
+            },
+        ]
+    }
+    xs
+}
+
+fn many(n: Int) -> (Int, Int, Int) {
+    mut xs: List<Int> = []
+    for i in 1..n {
+        xs = [..xs, i]
+    }
+    (List.length(xs), xs[0], xs[n - 1])
+}

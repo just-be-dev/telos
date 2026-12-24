@@ -330,6 +330,8 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .Forward { operand, .. } => c.forward_(operand.view(), e.anchor())
         // Checked by `with_`.
         .Provision(_) => .Unknown
+        // Checked by `list_`: the parser writes one only among the items of a list.
+        .Spread(_) => .Unknown
         // `lift` replaced every implementation expression before checking.
         .Impl(d) => {
             c.error(HANDLER, "This implementation expression could not be lifted to a declaration", d.view().span)
@@ -364,12 +366,32 @@ fn Checker.interp(mut c: Checker, parts: Vec<ast.InterpPart>) -> Ty {
 fn Checker.list_(mut c: Checker, items: Vec<ast.Expr>, item: Ty, expected: Option<Ty>) -> Ty {
     let never = false
     for i in items {
+        if i.kind is .Spread(x) {
+            if c.never(c.spread_items(x.view(), item, expected)) { never = true }
+            continue
+        }
         c.context = .Some(expected.clone() ?? item.clone())
         let t = c.expr(i)
         if c.never(t) { never = true }
         let _ = c.flow(TYPE_MISMATCH, i.anchor(), "List item", t, item)
     }
     if never { .Never } else { ty_list(item.clone()) }
+}
+
+/// `..x` among the items of a list, which are of type `item` (spec §2.3.10).
+fn Checker.spread_items(mut c: Checker, x: ast.Expr, item: Ty, expected: Option<Ty>) -> Ty {
+    c.context = .Some(ty_list(expected.clone() ?? item.clone()))
+    let t = c.expr(x)
+    let q = c.store.prune(t)
+    if q is .List(_) | .Var(_) | .Never | .Unknown { let _ = c.flow(TYPE_MISMATCH, x.anchor(), "List spread", t, ty_list(item.clone())) } else {
+        let hint = match q {
+            .Range | .View(_) => "; make a list of it first, with std/list's collect"
+            .Option(i) => if c.store.prune(i.view()) is .List(_) { "; say what an absent list is, as in ..(xs ?? [])" } else { "; a spread takes a list, and an item goes in without .." }
+            _ => "; a spread takes a list, and an item goes in without .."
+        }
+        c.error(TYPE_MISMATCH, "Only a List can be spread into a list, got ${c.fmt(t)}$hint", x.anchor())
+    }
+    t
 }
 
 /// `loop`, `while` or `for` (§2.2). A `loop` has the type of its breaks (`Never` without

@@ -367,6 +367,12 @@ fn Checker.told_apart(c: Checker, p: ast.Pattern, ty: Ty, clashes: Vec<str>) -> 
             out.kind = .Or(c.all_told_apart(alts, same, clashes))
         }
         .Alias { pattern, name, as_span } => { out.kind = .Alias { pattern: Box.new(c.told_apart(pattern.view(), t, clashes)), name: name.clone(), as_span } }
+        .List { before, rest, after } => {
+            if t is .List(item) {
+                let types: Vec<Ty> = Vec.filled(std.num.max(before.len(), after.len()), item.view().to_owned())
+                out.kind = .List { before: c.all_told_apart(before, types, clashes), rest: rest.clone(), after: c.all_told_apart(after, types, clashes) }
+            }
+        }
         .Record { fields, rest } => {
             let new = fields.clone()
             if t is .Record(types, _) { for f in mut new { for x in types { if x.name == f.name.name { if f.pattern is .Some(q) { f.pattern = .Some(c.told_apart(q, x.ty, clashes)) } } } } }
