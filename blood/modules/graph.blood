@@ -832,6 +832,9 @@ pub service Host {
     fn load(id: str) -> Loaded fails { Refusal };
 }
 
+/// The id of the entry that `telos test` writes over a test file, which no import can spell.
+pub const TEST_ENTRY: str = "telos test"
+
 /// Build the graph of `entry` by asking the host, then link it.
 pub fn load_graph(entry: str) -> Linked needs { Host } fails { Rejected } { load_graph_with(entry, Limits {})? }
 

@@ -69,6 +69,15 @@ fn why(text: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys
     match (provide { rt.Code.None } { try run_suites("app/a.telos", text, "", mut Snapshots.of("app/a.telos", false)) }) { .Ok(_) => "ran", .Err(e) => e.text.clone() }
 }
 
+test "a test file can add a default, like any file that runs" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
+        let text = "import std/test.{Suite, expect_equal, suite, test}\nimport lib/clock.{Clock}\nimpl Clock { Now => 5 }\npub fn tests() -> List<Suite> {\n    [suite(\"clock\", [test(\"now\") { expect_equal(Clock.Now, 5) }])]\n}\n"
+        std.sys.Fs.make_dir_all("app/lib")?
+        std.sys.Fs.write("app/lib/clock.telos", std.bytes.of_str("pub effect Clock =\n    | Now -> Int\n"))?
+        assert why(text)? == "ran"
+    }
+}
+
 test "a file that does not run says why" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
         assert why("pub fn tests() -> Int { \"a\" }\n")? == "app/a.telos:1:23: error[type-mismatch]: tests returns: expected Int, found String\napp/a.telos: rejected\n"
