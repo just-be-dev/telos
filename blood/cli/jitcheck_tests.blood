@@ -75,3 +75,26 @@ test "machine code does what the interpreter does with a continuation that isn't
         assert std.text.join(check_program(check.compile(l.program, l.report), "", [60, 20, seed], mut counts), "\n") == ""
     } }
 }
+
+/// Where machine code did something else than the interpreter: a pattern with a field past the sixth.
+const APART: str = "
+fn far(r: { a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int }) -> Int {
+    let { a, h, .._ } = r
+    a * 10 + h
+}
+fn fields() -> Int {
+    mut n = 0
+    for i in 1..90 { n += far({ a: i, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 }) }
+    n
+}
+"
+
+test "machine code does what the interpreter does with wide records" (seed: u64) {
+    let source = core.Source.new("apart", APART.clone())?
+    let l = check.load(source, .RequireVerified)?
+    let counts: Map<str, u64> = Map.new()
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+        assert std.text.join(check_program(check.compile(l.program, l.report), "", [7, 2000, seed], mut counts), "\n") == ""
+    } }
+    assert (counts.lookup("done") ?? 0) >= 1
+}
