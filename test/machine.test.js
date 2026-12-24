@@ -490,7 +490,7 @@ test("machine syntax errors: name, given resume, mixed forms", () => {
   throwsTelos(
     () => load(`effect E =\n    | A\nmachine m for E {}`),
     "syntax",
-    /starts with a capital letter/,
+    /Expected `state =`/,
   );
   throwsTelos(
     () => load(machineWith(DOOR.replace("_, Close => Shut", "_, Close, resume => Shut"))),

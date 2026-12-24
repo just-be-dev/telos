@@ -58,7 +58,9 @@
 | Use a factory taking one configuration argument as `make_logger(debug, fn { ... })` | Diagnose the extra callback argument. Never automatically call the returned installer. |
 | Declare `impl MockDirectory for Directory` and use it as `given MockDirectory` or `given MockDirectory()` | Accept both with the same meaning. |
 | Evaluate `roll() given SeededRandom` | Reject. The seed is missing. |
-| Declare `impl counting for Counter` | Reject, and say to write `Counting`. |
+| Declare `impl counting() for Counter` and use it as `given counting()` | Accept. A formatter writes `impl Counting for Counter` and `given Counting`. |
+| Declare `impl counter() for Counter` and use it as `given counter()` | Accept. A formatter keeps the name, because `Counter` is the effect. |
+| Import a module that declares `pub impl Counting for Counter` and write `given counters.counting()`, or the other way round | Accept both as the same implementation. |
 | Declare `impl Counter for Counter` | Reject the second declaration of `Counter`. |
 | Declare `impl Counting { … }` without an effect named `Counting` | Reject. Suggest `impl Counting for Effect`. |
 | Evaluate `Visits.Count given { Logged<Visits>, Printed }` | Read `Logged<Visits>` as an implementation without parameters, not as comparisons. |

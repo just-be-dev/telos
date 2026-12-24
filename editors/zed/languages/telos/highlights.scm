@@ -22,7 +22,7 @@
 
 ; impl CountingFrom(start: Int) for Counter { ... }
 (impl_declaration
-  name: (type_identifier) @function.definition)
+  name: [(type_identifier) (identifier)] @function.definition)
 
 (impl_declaration
   effect: (type_identifier) @type)
@@ -56,7 +56,7 @@
 
 ; machine Atm for ATM { state = ... initial ... Locked, Op(x) => ... }
 (machine_declaration
-  name: (type_identifier) @function.definition)
+  name: [(type_identifier) (identifier)] @function.definition)
 
 (machine_declaration
   effect: (_) @type)
@@ -169,11 +169,11 @@
 
 ; Logged<Visits>   counters.Logged<Visits>(1): the effect an implementation answers
 (effect_choice
-  implementation: (type_identifier) @function)
+  implementation: [(type_identifier) (identifier)] @function)
 
 (effect_choice
   implementation: (member_expression
-    member: (type_identifier) @function))
+    member: [(type_identifier) (identifier)] @function))
 
 (effect_choice
   effect: (type_identifier) @type)

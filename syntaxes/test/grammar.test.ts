@@ -168,6 +168,7 @@ layer(textMateLayer)("tokens", (it) => {
       ["    [k] => 1", "=>", "keyword.operator.arrow.fat"],
       ["let n = f() given Logged<Visits>", "Logged", "entity.name.function.call"],
       ["let n = f() given Logged<Visits>", "Visits", "entity.name.type"],
+      ["let n = f() given logged<Visits>()", "logged", "entity.name.function.call"],
       ["let n = Logged<Reader<String>>(1)", "Logged", "entity.name.function.call"],
       ["let b = count < Limit", "<", "keyword.operator.comparison"],
     ]),
@@ -200,6 +201,8 @@ layer(textMateLayer)("tokens", (it) => {
       ["impl Of<T>(x: T) for Log { }", "Of", "entity.name.function.impl"],
       ["impl Show<Int> { }", "Show", "entity.name.type"],
       ["machine Atm for ATM {", "ATM", "entity.name.type"],
+      ["impl console() for Log { Write(t) => 1 }", "console", "entity.name.function.impl"],
+      ["machine atm() for ATM {", "atm", "entity.name.function.machine"],
       ["machine Atm for ATM {", "Atm", "entity.name.function.machine"],
       [
         "machine M for T {\n    state = | Idle | Busy(n: Int)\n}",

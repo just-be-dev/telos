@@ -41,11 +41,12 @@ pub fn parse_with(source: core.Source, options: ParseOptions) -> ast.Program fai
 }
 
 /// A machine that declares its effect inline shares its name with it, which the linker tells apart in a module
-/// graph (modules/link.blood): `Door` before `.Op` and in types is the effect, and on its own the machine.
+/// graph (modules/link.blood): `Door` before `.Op` and in types is the effect, and on its own the machine. A machine
+/// `door` has a name of its own.
 fn tell_machines_apart(mut program: ast.Program) {
     let shared: Set<str> = Set.new()
     for i in 0..program.decls.len() {
-        let told: Option<ast.MachineDecl> = if program.decls[i] is .Machine(m) && m.inline_effect.is_some() { .Some(m.clone()) } else { .None }
+        let told: Option<ast.MachineDecl> = if program.decls[i] is .Machine(m) && m.shares_name() { .Some(m.clone()) } else { .None }
         let .Some(named) = move told else { continue }
         shared.insert(named.name.name.clone())
         named.name.name = core.beside_effect(named.name.name)
@@ -184,15 +185,10 @@ pub struct Parser {
 
 // --- shared helpers -----------------------------------------------------------
 
-/// `counting_from` as `CountingFrom`.
-fn capitalized(name: str) -> str {
-    let out: str = ""
-    for word in name.split("_") {
-        if word.is_empty() { continue }
-        out.push(std.text.from_scalar(std.text.ascii_upper(word.byte(0)).to_u32()))
-        out.push(word[1..])
-    }
-    out
+/// The name of the effect that a machine declares inline: the machine's own, with a capital.
+fn effect_name(machine: str) -> str {
+    let first = std.text.from_scalar(std.text.ascii_upper(machine.byte(0)).to_u32())
+    "$first${machine[1..]}"
 }
 
 /// The bracketed name of `[k]`, or `.None` for an ordinary field name.
@@ -794,24 +790,25 @@ fn Parser.alternative(mut p: Parser) -> ast.Alternative fails { core.Diagnostic 
 
 // --- machines (spec §6.5) ----------------------------------------------------------
 
-/// The name of a machine or an implementation: a capital, as for an effect, a type or an error.
+/// The name of a machine or an implementation. It has a capital, as for an effect, a type or an error; the older
+/// spelling `counting_from` for `CountingFrom` is read too, and rewritten by `telos fmt` (modules/respell.blood).
 fn Parser.installer_name(mut p: Parser, kind: str) -> ast.Ident fails { core.Diagnostic } {
-    let name = if p.is_ident() { capitalized(p.text(p.peek())) } else { "" }
-    if name.is_empty() {
-        if p.is_upper_at(0) { return p.expect_upper()? }
-        fail p.error_here("$kind needs a name, found ${p.found()}")
-    }
-    let d = p.error_here("$kind has a name that starts with a capital letter")
-    d.advise(core.Advice { help: [core.Help { message: "write `$name`", edit: .Some(core.Edit { span: p.peek().span, text: name.clone() }) }] })
-    fail d
+    if p.is_ident() { return p.expect_ident()? }
+    if p.is_upper_at(0) { return p.expect_upper()? }
+    fail p.error_here("$kind needs a name, found ${p.found()}")
 }
 
+/// Whether the machine and the effect that it declares inline have one name. In the older spelling the machine
+/// `door` declares the effect `Door`.
+pub fn ast.MachineDecl.shares_name(d: ast.MachineDecl) -> bool { if d.inline_effect is .Some(e) { e.name.name == d.name.name } else { false } }
+
 /// The parameters of a machine or a named implementation. Without any, the parentheses can be left out.
-fn Parser.installer_params(mut p: Parser) -> Parameters fails { core.Diagnostic } {
+fn Parser.installer_params(mut p: Parser, name: ast.Ident) -> Parameters fails { core.Diagnostic } {
     if !p.is_sym(.LParen) { return Parameters.empty() }
     let open = p.pos
     let params = p.binding_params()?
-    if params.params.is_empty() { p.mark_empty(open) }
+    // A name that the formatter could not respell keeps its parentheses, as where it is installed.
+    if params.params.is_empty() && is_upper(name.name.byte(0)) { p.mark_empty(open) }
     params
 }
 
@@ -825,7 +822,7 @@ pub fn Parser.mark_empty(mut p: Parser, open: u64) {
 fn Parser.machine_decl(mut p: Parser) -> ast.MachineDecl fails { core.Diagnostic } {
     let start = p.next().span
     let name = p.installer_name("A machine")?
-    let params = p.installer_params()?
+    let params = p.installer_params(name)?
     let declared: Option<ast.Ident> = .None
     let reqs: Option<ast.Requires> = .None
     if p.is_kw(.For) {
@@ -840,7 +837,7 @@ fn Parser.machine_decl(mut p: Parser) -> ast.MachineDecl fails { core.Diagnostic
         if declared is .Some(e) {
             fail syntax_error("machine ${name.name} implements ${e.name}; drop `for ${e.name}` or the inline `effect =`", keyword)
         }
-        let inline_name = ast.Ident { name: name.name.clone(), span: keyword }
+        let inline_name = ast.Ident { name: effect_name(name.name), span: keyword }
         let _ = p.expect_sym(.Eq)?
         let none: Vec<ast.Include> = []
         let cases = p.op_cases(inline_name.name, false, mut none)?
@@ -1082,7 +1079,7 @@ fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
     if p.names_impl() {
         let name = p.installer_name("An implementation")?
         let type_params = p.type_params()?
-        let params = p.installer_params()?
+        let params = p.installer_params(name)?
         let _ = p.expect_kw(.For)?
         let effect = p.expect_upper_path()?
         let effect_args = p.type_args()?

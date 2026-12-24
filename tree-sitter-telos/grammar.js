@@ -67,6 +67,9 @@ const binaryTable = (operand, table) => choice(...table.map(([p, op]) => prec.le
 ))));
 const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 
+// The name of an implementation or a machine. Older programs write `counting_from` for `CountingFrom`.
+const installerName = ($) => choice($.type_identifier, $.identifier);
+
 module.exports = grammar({
   name: 'telos',
 
@@ -295,7 +298,7 @@ module.exports = grammar({
       'impl',
       optional(field('type_parameters', $.type_parameters)),
       optional(seq(
-        field('name', $.type_identifier),
+        field('name', installerName($)),
         optional(field('type_parameters', $.type_parameters)),
         optional(field('parameters', $.parameters)),
         'for',
@@ -359,7 +362,7 @@ module.exports = grammar({
     // machine Counter { effect = | ... state = ... initial ... clauses }
     machine_declaration: ($) => seq(
       'machine',
-      field('name', $.type_identifier),
+      field('name', installerName($)),
       optional(field('parameters', $.parameters)),
       choice(
         seq(
@@ -937,7 +940,7 @@ module.exports = grammar({
     // effect parameter names the effect it answers (spec 5.6.8). Only a whole
     // `<...>` with nothing after it to compare is one, so `A < B` stays a comparison.
     effect_choice: ($) => seq(
-      field('implementation', choice($.type_identifier, $.member_expression)),
+      field('implementation', choice(installerName($), $.member_expression)),
       $._chosen_effect,
     ),
     _chosen_effect: ($) => seq('<', field('effect', $._effect_type), '>'),
@@ -1078,7 +1081,7 @@ module.exports = grammar({
     )),
 
     _operand_effect_choice: ($) => seq(
-      field('implementation', choice($.type_identifier, alias($._operand_member, $.member_expression))),
+      field('implementation', choice(installerName($), alias($._operand_member, $.member_expression))),
       $._chosen_effect,
     ),
     _operand_effect_choice_call: ($) => prec.dynamic(1, prec(PREC.call, seq(

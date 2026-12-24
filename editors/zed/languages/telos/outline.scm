@@ -11,7 +11,7 @@
 
 (impl_declaration
   "impl" @context
-  name: (type_identifier) @name
+  name: [(type_identifier) (identifier)] @name
   parameters: (parameters)? @context.extra
   "for" @context
   effect: (type_identifier) @name
@@ -42,7 +42,7 @@
 ; machine Atm for ATM { ... }
 (machine_declaration
   "machine" @context
-  name: (type_identifier) @name
+  name: [(type_identifier) (identifier)] @name
   parameters: (parameters)? @context.extra
   body: (machine_body
     .
@@ -52,7 +52,7 @@
 ; machine Counter { effect = ... }
 (machine_declaration
   "machine" @context
-  name: (type_identifier) @name
+  name: [(type_identifier) (identifier)] @name
   parameters: (parameters)? @context.extra
   body: (inline_machine_body
     .

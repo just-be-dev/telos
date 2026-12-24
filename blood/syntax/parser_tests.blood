@@ -139,15 +139,18 @@ test "machines and implementations have a capital, and parentheses only for para
         }
     }
     assert seen == ["One 0", "Two 0", "Of 1", "Any 0", "canonical 0", "M 0", "machine D 0"]
-    for t in [("impl counting_from(n: Int) for A { Get => n }", "An implementation", 6u32, "CountingFrom"), ("impl one for A { Get => 1 }", "An implementation", 6, "One"), ("machine door for A { state = Int\n initial 0\n n, Get => n }", "A machine", 9, "Door")] {
-        assert_rejected(t.0, "${t.1} has a name that starts with a capital letter", 1, t.2)?
-        let failed = try parse(src(t.0)?)
-        if failed is .Err(d) {
-            assert d.advice().help[0].message == "write `${t.3}`"
-            assert d.advice().help[0].edit is .Some(e) && e.text == t.3
-        }
-    }
     assert_rejected("machine for A { }", "A machine needs a name, found 'for'", 1, 9)?
+}
+
+// Programs from before the names had capitals.
+test "machines and implementations in lower case parse as they did" {
+    assert dumped("impl one() for A { Get => 1 }")? == dumped("impl One() for A { Get => 1 }")?.replace("One", "one")
+    let program = parse(src("impl one() for A { Get => 1 }\nmachine front_door(n: Int) { effect = Open -> Int\n state = Int\n initial n\n n, Open => (n, n) }\nfn f() { Front_door.Open given { one(), front_door(2) } }")?)?
+    assert program.decls[0] is .Impl(i) && i.name.name == "one"
+    assert program.decls[1] is .Machine(m) && m.name.name == "front_door" && m.inline_effect is .Some(e) && e.name.name == "Front_door"
+    // The names of its effect and of the machine are two, so neither is hidden.
+    let text = dumped("machine door() { effect = Open -> Int\n state = Int\n initial 0\n n, Open => (n, n) }\nfn f() { Door.Open given door() }")?
+    assert text.contains("Door") && text.contains("door")
 }
 
 test "an implementation for an effect parameter names its effect without parentheses where nothing compares" {

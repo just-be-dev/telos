@@ -336,7 +336,7 @@
       "name": "meta.impl.telos",
       "patterns": [
         {
-          "match": "\\b[A-Z][A-Za-z0-9_]*(?=\\s*(?:<[^<>()]*>)?\\s*(?:\\(|for\\b))",
+          "match": "\\b(?:[A-Z][A-Za-z0-9_]*|(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))(?=\\s*(?:<[^<>()]*>)?\\s*(?:\\(|for\\b))",
           "name": "entity.name.function.impl.telos"
         },
         {
@@ -346,7 +346,7 @@
     },
     "machine-head": {
       "comment": "machine is contextual: an item keyword at the start of a line, before a name.",
-      "begin": "(?:^|(?<=\\bpub\\s))\\s*(machine)\\s+([A-Z][A-Za-z0-9_]*)",
+      "begin": "(?:^|(?<=\\bpub\\s))\\s*(machine)\\s+([A-Z][A-Za-z0-9_]*|(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))",
       "beginCaptures": {
         "1": {
           "name": "storage.type.machine.telos"
@@ -821,7 +821,7 @@
       "patterns": [
         {
           "comment": "Logged<Visits>(1): an implementation called with the effect it answers. A name can hold one level of <...> inside, as in Logged<Reader<String>>(1).",
-          "match": "\\b[A-Z][A-Za-z0-9_]*(?=<(?:(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)\\.)*[A-Z][A-Za-z0-9_]*(?:<[^<>()]*>)?>\\()",
+          "match": "\\b(?:[A-Z][A-Za-z0-9_]*|(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))(?=<(?:(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)\\.)*[A-Z][A-Za-z0-9_]*(?:<[^<>()]*>)?>\\()",
           "name": "entity.name.function.call.telos"
         },
         {

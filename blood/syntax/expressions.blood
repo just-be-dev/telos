@@ -335,9 +335,12 @@ fn Parser.supplied(mut p: Parser, move e: ast.Expr) -> ast.Expr {
 /// Whether `e` can only name a declaration with a capital: `Name`, `Name<Effect>`, or `module.Name`.
 fn Parser.names_installer(p: Parser, e: ast.Expr) -> bool {
     match e.kind {
-        .Var(name) => name.byte(0) >= 'A' && name.byte(0) <= 'Z'
-        .TypePath(_, owner) => owner == VALUE_PATH
-        .Member { object, name } => if object.view().kind is .Var(module) { p.modules.contains(module) && name.name.byte(0) >= 'A' && name.name.byte(0) <= 'Z' } else { false }
+        .Var(name) => is_upper(name.byte(0))
+        .TypePath(t, owner) => if t.view().kind is .Name { name, .. } && owner == VALUE_PATH {
+            let path = name.name.split(".")
+            is_upper(path[path.len() - 1].byte(0))
+        } else { false }
+        .Member { object, name } => if object.view().kind is .Var(module) { p.modules.contains(module) && is_upper(name.name.byte(0)) } else { false }
         _ => false
     }
 }

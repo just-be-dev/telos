@@ -76,7 +76,8 @@ These cases are provisional (§6.5 is **Proposed**).
 | Call the machine's own operation from inside a clause | Reject when visible. Otherwise report a defect before the nested clause runs. |
 | Declare `machine` at module level without a name, or with a canonical form | Reject. |
 | Declare `machine Atm for ATM` or `machine Atm() for ATM` | Accept both as the same machine. A formatter writes the first. |
-| Declare `machine atm for ATM` | Reject, and say to write `Atm`. |
+| Declare `machine atm() for ATM` and use it as `given atm()` | Accept. A formatter writes `machine Atm for ATM` and `given Atm`. |
+| Declare `machine door() { effect = Open -> Unit … }` and evaluate `Door.Open given door()` | Accept. A formatter writes `machine Door { … }` and `given Door`. |
 | Evaluate `(session() given Atm, session() given Atm)` | Each installation starts at `Locked`, as with `Atm()`. |
 | Declare `machine Door { effect = Open -> Unit … }` and evaluate `Door.Open given Door` | Perform the operation of the effect `Door` and answer it with the machine `Door`. |
 | Supply an inline machine with parameters by its name alone | Reject. The name of the effect is no implementation of it. |

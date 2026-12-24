@@ -106,3 +106,22 @@ fn session_at() -> Int {
     session() given machines.Atm
 //                           ^ function
 }
+
+impl counting_from(start: Int) for Counter {
+//   ^ function.definition
+    Next => start
+}
+
+machine front_door() {
+//      ^ function.definition
+    effect = Open -> Int
+    state = Int
+    initial 0
+    n, Open => (n + 1, n)
+}
+
+fn older() -> Int {
+    Counter.Next given traced<Visits>()
+//                     ^ function
+//                            ^ type
+}

@@ -209,7 +209,7 @@ export const grammar = {
       name: "meta.impl.telos",
       patterns: [
         {
-          match: R`\b${UP}(?=\s*(?:<[^<>()]*>)?\s*(?:\(|for\b))`,
+          match: R`\b(?:${UP}|${NAME})(?=\s*(?:<[^<>()]*>)?\s*(?:\(|for\b))`,
           name: "entity.name.function.impl.telos",
         },
         { include: "#head" },
@@ -218,7 +218,7 @@ export const grammar = {
 
     "machine-head": {
       comment: "machine is contextual: an item keyword at the start of a line, before a name.",
-      begin: R`(?:^|(?<=\bpub\s))\s*(machine)\s+(${UP})`,
+      begin: R`(?:^|(?<=\bpub\s))\s*(machine)\s+(${UP}|${NAME})`,
       beginCaptures: {
         1: { name: "storage.type.machine.telos" },
         2: { name: "entity.name.function.machine.telos" },
@@ -484,7 +484,7 @@ export const grammar = {
         {
           comment:
             "Logged<Visits>(1): an implementation called with the effect it answers. A name can hold one level of <...> inside, as in Logged<Reader<String>>(1).",
-          match: R`\b${UP}(?=<(?:${NAME}\.)*${UP}(?:<[^<>()]*>)?>\()`,
+          match: R`\b(?:${UP}|${NAME})(?=<(?:${NAME}\.)*${UP}(?:<[^<>()]*>)?>\()`,
           name: "entity.name.function.call.telos",
         },
         {

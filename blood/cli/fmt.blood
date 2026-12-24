@@ -55,6 +55,33 @@ fn read(file: str) -> core.Source needs { std.sys.Fs, std.sys.Stdio } fails { te
     }
 }
 
+/// The modules that `source` imports, for the names that it takes from them. The root that their paths start from is
+/// the folder of the program's entry, which is not known here: `file`'s own, or one above it. A path that leads to
+/// two different files is left out.
+fn neighbours(file: str, source: core.Source) -> Vec<modules.Neighbour> needs { std.sys.Fs } {
+    let out: Vec<modules.Neighbour> = []
+    let paths = modules.imports_of(source)
+    if paths.is_empty() { return out }
+    let found = try std.sys.Fs.resolve(if file == telos.load.STDIN { "." } else { file })
+    let .Ok(here) = found else { return out }
+    let roots: Vec<str> = []
+    let end = here.len()
+    if file == telos.load.STDIN && here != "/" { roots.push("$here/") }
+    while end > 0 {
+        end -= 1
+        if here.byte(end) == '/' { roots.push(here[..end + 1].clone()) }
+    }
+    for specifier in paths {
+        let texts: Vec<str> = []
+        for root in roots {
+            let text = try telos.load.read_file("$root$specifier.telos")
+            if text is .Ok(t) { if !texts.contains(t) { texts.push(t.clone()) } }
+        }
+        if texts.len() == 1 { out.push(modules.Neighbour { specifier: specifier.clone(), text: texts[0].clone() }) }
+    }
+    out
+}
+
 /// Every FILE in turn, then the changes. The status.
 fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
     let changes: Vec<Change> = []
@@ -70,7 +97,7 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front
             }
         }
         let .Some(original) = move source else { continue }
-        let done = try fmt.format(original)
+        let done = try fmt.format(original, neighbours(file, original))
         match move done {
             .Ok(formatted) => {
                 if o.mode == Mode.Print { telos.front.out(formatted.text)? } else if original.text != formatted.text {

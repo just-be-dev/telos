@@ -84,6 +84,24 @@ test "machines and implementations are imported like other names" {
     assert with_installers("import lib\nfn main() { lib.Ask.Get given lib.Hidden }") == "main.telos:2:35: error[private-member]: Hidden is private to module lib"
 }
 
+const OLDER: str = "pub effect Ask = | Get -> Int\npub impl one() for Ask { Get => 1 }\nimpl hidden() for Ask { Get => 2 }\npub machine door() {\n effect = Open -> Int\n state = Int\n initial 0\n n, Open => (n + 1, n)\n}\npub fn made() { one() }\n"
+
+fn with_older(main: str) -> str { outcome([Text { id: "main", text: "$main\n" }, Text { id: "lib", text: OLDER }]) }
+
+test "machines and implementations are found under either spelling of their name" {
+    // A program and a module from before the names had capitals, together and with a newer one.
+    for main in ["import lib\nfn main() { (lib.Ask.Get + lib.Door.Open) given { lib.one(), lib.door() } }", "import lib.{Ask, one, door as gate, Door}\nfn main() { (Ask.Get + Door.Open) given { one(), gate() } }"] {
+        assert with_older(main) == ""
+        assert with_installers(main) == ""
+    }
+    for main in ["import lib\nfn main() { (lib.Ask.Get + lib.Door.Open) given { lib.One, lib.Door } }", "import lib.{Ask, One, Door as Gate}\nfn main() { (Ask.Get + Gate.Open) given { One, Gate } }"] { assert with_older(main) == "" }
+    assert with_installers("import std/cache\nfn main() { cache.memory() }") == ""
+    // Only behind an import, and only theirs.
+    assert outcome([Text { id: "main", text: "effect E = Go\nimpl One for E { Go => () }\nfn main() { E.Go given one() }" }]) == ""
+    assert with_older("import lib\nfn main() { lib.Made() }") == "main.telos:2:17: error[unknown-member]: module lib has no member Made"
+    assert with_older("import lib\nfn main() { lib.Hidden }") == "main.telos:2:17: error[unknown-member]: module lib has no member Hidden"
+}
+
 test "opaque types are constructed and matched only at home" {
     assert with_lib("fn main() { lib.Id.MkId(1) }") == "main.telos:2:13: error[opaque-type]: Id@lib is opaque: only module lib constructs or matches it"
     assert with_lib("fn main(x) { match x { lib.Id => 1 } }") == "main.telos:2:24: error[opaque-type]: lib.Id is opaque: only module lib constructs or matches it"

@@ -63,7 +63,18 @@ stdout. `--write` replaces changed files in place; `--check` writes nothing and
 exits 1 if any file needs formatting. Both flags accept multiple files. Syntax
 errors and formatter safety refusals are reported on stderr; no files are
 written if any input cannot be parsed or safely formatted. Imports need not
-resolve. See [the formatter guide](../tools/README.md) for the style.
+resolve.
+
+`fmt` also gives implementations and machines their capital names. In a program
+that still has `impl counting_from(n: Int) for Counter`, it writes
+`CountingFrom` at the declaration, in `given` and everywhere else the name is
+used, and drops empty parentheses. A name from another module changes too when
+`fmt` can read that module: it looks for `a/b.telos` in the file's folder and in
+those above it. Files can be formatted one at a time and in any order, since
+either spelling works behind an import. A name stays as it is where the capital
+one is taken, as in `impl counter() for Counter`.
+
+See [the formatter guide](../tools/README.md) for the style.
 
 ```sh
 telos fmt main.telos
