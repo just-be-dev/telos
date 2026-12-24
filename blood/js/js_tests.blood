@@ -1,0 +1,56 @@
+/// What the compiler writes. That compiled programs do what the runtime does is checked by running them:
+/// tools/check_js.py.
+namespace js
+
+/// The module for `text`, without the runtime in front of the program.
+fn written(text: str, o: Options) -> str {
+    let source = core.Source.new("a.telos", text.clone()) catch { _ => return "too large" }
+    let loaded = check.load(source, .RequireVerified) catch { e => return e.render(source) }
+    let program = check.compile(loaded.program, loaded.report)
+    let m = rt.Machine.new()
+    rt.load(mut m, program) catch { d => return d.message.clone() }
+    let out = compile(m, program, o) catch { d => return "refused: ${d.message}" }
+    assert out.starts_with(RUNTIME)
+    out[RUNTIME.len()..out.len()].clone()
+}
+
+test "a function whose calls can't wait is a plain function" {
+    let out = written("fn main(n: Int) { n }\n", Options {})
+    assert out.contains("($$d, $$s, n) {\nif (typeof n === \"object\" && $$isErr(n)) return $$Err(n);\nreturn n;\n}")
+}
+
+test "names of JavaScript are not names of the program" {
+    let out = written("fn main(arguments: Int) {\n    let new = arguments\n    new\n}\n", Options {})
+    assert out.contains("($$d, $$s, arguments_) {\nlet new_;") && out.contains("return new_;")
+}
+
+test "every entry is exported, unless its name means something else of a module" {
+    let out = written("fn then() { 1 }\nfn display() { 1 }\nfn new() { 1 }\nfn area(w: Int) { w }\n", Options {})
+    assert out.contains(" as area };") && !out.contains(" as then };") && !out.contains(" as display };")
+    // All can be called by name.
+    for name in ["then", "display", "new", "area"] { assert out.contains("\"$name\": { f: ") }
+}
+
+test "only the functions that are asked for, and what they call" {
+    let text = "fn a() { b() }\nfn b() { 1 }\nfn c() { 2 }\n"
+    let out = written(text, Options { entries: ["a"] })
+    assert out.contains("\"a\": { f: ") && !out.contains("\"b\": { f: ") && !out.contains("return 2;")
+    assert written(text, Options { entries: ["d"] }) == "refused: No function named d"
+}
+
+test "steps are counted only where that is asked for" {
+    let text = "fn main() {\n    mut n = 0\n    while n < 3 {\n        n = n + 1\n    }\n    n\n}\n"
+    assert !written(text, Options {}).contains("$$tick") && written(text, Options { metered: true }).contains("$$tick")
+}
+
+test "a place names its file, line and column if the source is known" {
+    let text = "fn main(n: Int) {\n    1 / n\n}\n"
+    let sources = core.SourceMap { files: [core.PlacedSource { base: 0, source: core.Source.new("a.telos", text.clone())? }] }
+    assert written(text, Options {}).contains("$$sites([24,25])")
+    assert written(text, Options { sources: .Some(sources) }).contains("$$sites([0,24,25,2,7], [\"a.telos\"])")
+}
+
+test "a list that a program adds to grows in place, also in a loop" {
+    let out = written("fn main() {\n    mut xs: List<Int> = []\n    for i in 0..9 { xs = [..xs, i, 1] }\n    xs\n}\n", Options {})
+    assert out.contains("xs.a.push(i, 1);")
+}
