@@ -1,0 +1,16 @@
+effect Count = Next -> Int
+impl Own for Count {
+    mut n = 0
+    Next => {
+        n += 1
+        n
+    }
+}
+fn with_count<A, U>(use: fn() -> A requires { Count, U }) -> A requires U {
+    { use() } given Own
+}
+fn main() {
+    with_count(fn {
+        Task.scope(fn { Task.Fork(fn { Count.Next }).Join })
+    })
+}

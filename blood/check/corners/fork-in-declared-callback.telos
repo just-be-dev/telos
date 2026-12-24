@@ -1,0 +1,52 @@
+// A callback's type says what its caller provides. That covers the tasks that the callback forks, too.
+effect Log =
+    | Say(message: Int) -> ()
+
+effect Mail<M> =
+    | Send(message: M) -> ()
+    | Sent -> List<M>
+
+impl Quiet for Log {
+    Say(_) => ()
+}
+
+impl Box<M> for Mail<M> {
+    mut all: List<M> = []
+    Send(message) => {
+        all = [..all, message]
+    }
+    Sent => all
+}
+
+fn with_log<A, U>(use: fn() -> A requires { Log, U }) -> A requires U {
+    {
+        use()
+    } given Quiet
+}
+
+fn with_mail<M, A, U>(first: M, use: fn() -> A requires { Mail<M>, U }) -> A requires U {
+    actor(Box, fn {
+        Mail.Send(first)
+        use()
+    })
+}
+
+fn main() {
+    let logged = with_log(fn {
+        Task.scope(fn {
+            Task.Fork(fn {
+                Log.Say(2)
+                3
+            }).Join
+        })
+    })
+    let sent = with_mail(1, fn {
+        Task.scope(fn {
+            Task.Fork(fn {
+                Mail<Int>.Send(2)
+            }).Join
+            Mail<Int>.Sent
+        })
+    })
+    (logged, sent)
+}
