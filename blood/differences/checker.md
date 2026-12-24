@@ -229,6 +229,15 @@ field borrows a resource").
 - Blood: resolves those requests where the call is, like those of any closure that is called. A request in an actor's callback for another instance
   than the actor's is refused, and so is one in `bracket` that a nearer installation hides, since the evidence can't be routed there yet.
 
+### What an implementation without a name needs
+
+`implementation-needs-an-effect`, `implementation-has-what-it-needs`. Spec §5.6.2 ("The header declares what the implementation needs").
+
+- Rust: says nothing when `impl Greet { ... }` performs `Log` and its header doesn't list it. The program that uses `Greet` doesn't show that it
+  needs `Log`, and stops when nobody answers. Only a missing generic effect is an error.
+- Blood: refuses the implementation at the request, and says which clause to write. An implementation with a name still infers its needs, since the
+  `given` that installs it shows them.
+
 ## Declarations
 
 ### A type with the name of an effect or an error

@@ -1,0 +1,39 @@
+effect Log = Say(text: String) -> ()
+effect Greet = Hi -> String
+effect Show<T> = Show(a: T) -> String
+
+impl Log {
+    Say(_) => ()
+}
+impl Mild for Log {
+    Say(_) => ()
+}
+
+// `Log` has an implementation without a name, which answers here.
+impl Greet {
+    Hi => {
+        Log.Say("x")
+        "hi"
+    }
+}
+impl Show<Int> {
+    Show(a) => "{a}"
+}
+// The header says it, or the clause handles it.
+impl<T> Show<(T, Int)> requires { it: Show<T>, Log } {
+    Show((a, n)) => {
+        Log.Say("a pair")
+        let first = it.Show(a)
+        "{first} {n}"
+    }
+}
+impl Show<Bool> {
+    Show(b) => {
+        { Log.Say("b") } given Mild
+        b ? "yes" ?? "no"
+    }
+}
+
+fn main() {
+    (Greet.Hi, Show.Show((1, 2)), Show.Show(true))
+}

@@ -700,9 +700,6 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
     } else if env.kind == BodyKind.Installer && generic {
         c.unroutable("This implementation requests $shown from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
         leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
-    } else if env.kind == BodyKind.Canonical && generic && !env.written {
-        c.unroutable("This canonical implementation requests $shown without declaring it as a prerequisite (spec §5.6.2)", span, mut plan)
-        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
     } else { c.dynamic(env, effect, args, start, .Incoming(0), mut plan, mut leftover) }
 }
 
