@@ -111,7 +111,7 @@ struct TaskScope {
     /// The children's errors in exit order.
     failures: Vec<u64>
     open: bool
-    /// A cancellation of its owner leaves these children alone for now. They belong to a release, or are
+    /// A cancellation of its owner leaves these children alone for now. They belong to an acquire or a release, or are
     /// an actor's owner, which serves the cleanup of the actor's callers and stops when control leaves it.
     masked: bool
 }
@@ -128,7 +128,8 @@ struct Mailbox {
     receivers: Vec<(u64, u64)>
 }
 
-/// A host event for the next turn boundary: an answer, or (`key` 0) a cancellation of `task`.
+/// A host event for the next turn boundary: an answer, or (`key` 0) a cancellation of `task`, which with
+/// `branch` 1 doesn't wait for its acquire.
 @derive(Copy)
 struct HostEvent {
     key: u64
@@ -240,7 +241,7 @@ fn next_turn(mut m: Machine) -> u64 fails { Trap } {
     while i < m.sched.inbox.len() {
         let e = m.sched.inbox[i]
         i += 1
-        if e.key == 0 { request_cancel(mut m, e.task) } else { let _ = settle(mut m, e.key, Wake { kind: W_VALUE, branch: e.branch, value: e.value, aux: 0 }) }
+        if e.key == 0 { request_cancel(mut m, e.task, e.branch == 1) } else { let _ = settle(mut m, e.key, Wake { kind: W_VALUE, branch: e.branch, value: e.value, aux: 0 }) }
         flush(mut m)
     }
     m.sched.inbox.clear()
@@ -296,16 +297,17 @@ fn reply(mut m: Machine, to: u64, value: u64) {
 // --- cancellation -----------------------------------------------------------------------------
 
 /// Request cancellation of `root` and its descendants. A parked task's decision is withdrawn;
-/// a ready or running one observes it at its next turn or wait. A task in a release goes on, still
-/// parked if it was, and unwinds once the release is over (`released`).
-fn request_cancel(mut m: Machine, root: u64) {
+/// a ready or running one observes it at its next turn or wait. A task that acquires or releases goes on,
+/// still parked if it was, and unwinds once that is over (`end_mask`). `now`: `root` doesn't.
+fn request_cancel(mut m: Machine, root: u64, now: bool) {
     let work: Vec<u64> = [root]
     while (try work.pop()).ok() is .Some(id) {
         let state = m.sched.tasks[id].state
+        let at_once = now && id == root
         if state == TS_DELEGATED { let _ = resolve_task(mut m, id, EX_CANCELLED, UNIT) }
-        if state >= TS_DONE || m.sched.tasks[id].cancel != CN_NONE { continue }
+        if state >= TS_DONE || (m.sched.tasks[id].cancel != CN_NONE && !at_once) { continue }
         m.sched.tasks[id].cancel = CN_REQUESTED
-        if within(m, if id == m.sched.current { m.k } else { m.sched.tasks[id].fiber.k }, F_RELEASE) {
+        if !at_once && masks(m, stack_of(m, id)) {
             m.sched.tasks[id].cancel = CN_DELIVERED
             if id == m.sched.current { m.cancel_requested = true } else { m.sched.tasks[id].fiber.cancel_requested = true }
         } else if state == TS_PARKED {
@@ -324,10 +326,13 @@ fn request_cancel(mut m: Machine, root: u64) {
     }
 }
 
+/// The top frame of task `id`.
+fn stack_of(m: Machine, id: u64) -> u64 { if id == m.sched.current { m.k } else { m.sched.tasks[id].fiber.k } }
+
 fn next_generation(m: Machine, id: u64) -> u64 { (m.sched.tasks[id].generation + 1) & 0xFFFF_FFFF }
 
 fn cancel_scope(mut m: Machine, scope: u64) {
-    for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i]) }
+    for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i], false) }
     flush(mut m)
 }
 
@@ -343,7 +348,7 @@ fn take_cancellation(mut m: Machine, id: u64) -> bool {
 fn open_scope(mut m: Machine, masked: bool) -> u64 fails { Trap } {
     let owner = current_task(mut m)?
     let id = m.sched.scopes.len()
-    m.sched.scopes.push(TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masked || releasing(m) })
+    m.sched.scopes.push(TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masked || masking(m) })
     m.sched.tasks[owner].scopes.push(id)
     id
 }
@@ -435,7 +440,7 @@ fn exit_current(mut m: Machine, exit: u64, value: u64) fails { Trap } {
         }
         if exit == EX_FAILURE {
             m.sched.scopes[scope].failures.push(value)
-            for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i]) }
+            for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i], false) }
         }
         if closing != 0 { let _ = settle(mut m, closing, wake_of(W_SETTLED)) }
     }

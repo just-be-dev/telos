@@ -27,13 +27,14 @@ fn numbers_of(steps: Vec<Do>, calls: bool) -> Vec<u64> {
     out
 }
 
-/// Where each request was made, was last heard of, and was taken back; 0: never. Places count from 1.
-struct Places { asked: Vec<u64>, last: Vec<u64>, gone: Vec<bool>, waits: Vec<bool>, twice: bool, cancel: u64 }
+/// Where each request was made, was last heard of, and was taken back; 0: never. Places count from 1. `busy`: the run was cancelled
+/// between two steps, not at a request.
+struct Places { asked: Vec<u64>, last: Vec<u64>, answered: Vec<bool>, gone: Vec<bool>, waits: Vec<bool>, twice: bool, cancel: u64, busy: bool }
 
 fn places(s: Seen, count: u64) -> Places {
     let z: Vec<u64> = [0 for _ in 0..=count]
     let f: Vec<bool> = [false for _ in 0..=count]
-    let p = Places { asked: z.clone(), last: z.clone(), gone: f.clone(), waits: f.clone(), twice: false, cancel: 0 }
+    let p = Places { asked: z.clone(), last: z.clone(), answered: f.clone(), gone: f.clone(), waits: f.clone(), twice: false, cancel: 0, busy: false }
     for i in 0..s.trace.len() {
         match s.trace[i] {
             .Asked { n, .. } => {
@@ -41,8 +42,14 @@ fn places(s: Seen, count: u64) -> Places {
                 p.asked[n] = i + 1
                 p.last[n] = i + 1
             }
-            .Answered(n) => p.last[n] = i + 1
-            .Cancelled { .. } => if p.cancel == 0 { p.cancel = i + 1 }
+            .Answered(n) => {
+                p.last[n] = i + 1
+                p.answered[n] = true
+            }
+            .Cancelled { n, .. } => {
+                if p.cancel == 0 { p.cancel = i + 1 }
+                if n == 0 { p.busy = true }
+            }
             .Gone(n) => p.gone[n] = true
         }
     }
@@ -50,15 +57,18 @@ fn places(s: Seen, count: u64) -> Places {
     p
 }
 
-struct Laws { program: Program, at: Places, over: bool, broken: str }
+struct Laws { program: Program, at: Places, over: bool, gave_up: bool, broken: str }
 
 /// Nothing of `later` is asked before everything of `earlier` is over.
 fn Laws.after(mut l: Laws, earlier: Vec<u64>, later: Vec<u64>, what: str) {
     for y in later { if l.at.asked[y] != 0 { for x in earlier { if l.at.waits[x] || l.at.last[x] > l.at.asked[y] { l.broken = "$y is asked before $x is over: $what" } } } }
 }
 
-/// `in_release`: some release makes these steps, and `own`: the task that runs them does it in its own.
-fn Laws.walk(mut l: Laws, steps: Vec<Do>, in_release: bool, own: bool) {
+/// The request that these steps make first, or last, if they begin or end with one; else 0.
+fn outermost(steps: Vec<Do>, last: bool) -> u64 { if steps.is_empty() { 0 } else { match steps[if last { steps.len() - 1 } else { 0 }] { .Ask(n) | .Log(n) => n, _ => 0 } } }
+
+/// `finishes`: some acquire or release makes these steps, and `own`: the task that runs them does it in its own.
+fn Laws.walk(mut l: Laws, steps: Vec<Do>, finishes: bool, own: bool) {
     // A step begins after the one before is over. A scope is over when its children are (§9 rule 3), a fork when it is joined.
     let earlier: Vec<u64> = []
     for s in steps {
@@ -71,22 +81,27 @@ fn Laws.walk(mut l: Laws, steps: Vec<Do>, in_release: bool, own: bool) {
         }
         match s {
             .Ask(n) | .Log(n) => {
-                if l.at.cancel != 0 && l.at.asked[n] > l.at.cancel && !in_release { l.broken = "$n is asked after the run was cancelled" }
-                if l.at.gone[n] && own { l.broken = "$n, a release's, was taken back" }
+                if l.at.cancel != 0 && l.at.asked[n] > l.at.cancel && !finishes { l.broken = "$n is asked after the run was cancelled" }
+                if l.at.gone[n] && own { l.broken = "$n, an acquire's or a release's, was taken back" }
             }
-            .Fork(_, b) => l.walk(b, in_release, false)
-            .Scope(b) | .Boundary(b) | .Serve(b) => l.walk(b, in_release, own)
+            .Fork(_, b) => l.walk(b, finishes, false)
+            .Scope(b) | .Boundary(b) | .Serve(b) => l.walk(b, finishes, own)
             .Bracket { acquire, release, body } => {
                 // Released once, after the use: so in reverse order (§7, §9 rule 5).
                 let held = numbers_of(body, true)
                 l.after(numbers_of(acquire, false), held, "the acquire")
                 l.after(numbers_of(body, false), numbers_of(release, true), "the use")
                 let r: u64 = if release.is_empty() { 0 } else { match release[0] { .Ask(n) | .Log(n) | .Call(n) => n, _ => 0 } }
+                // Also when a cancel came in between (§9.7).
+                let done = outermost(acquire, true)
+                if l.over && r != 0 && l.at.asked[r] == 0 && done != 0 && l.at.answered[done] { l.broken = "$r is never asked, though $done was answered: what was acquired isn't released" }
+                let first = outermost(acquire, false)
+                if first != 0 && !finishes && l.at.cancel != 0 && !l.at.busy && l.at.asked[first] > l.at.cancel { l.broken = "$first begins an acquire after the run was cancelled" }
                 if l.over && r != 0 && l.at.asked[r] == 0 {
                     for n in held { if l.at.asked[n] != 0 { l.broken = "$r is never asked: nothing was released" } }
                 }
-                l.walk(acquire, in_release, own)
-                l.walk(body, in_release, own)
+                l.walk(acquire, true, own || !l.gave_up)
+                l.walk(body, finishes, own)
                 l.walk(release, true, true)
             }
             _ => {}
@@ -99,7 +114,7 @@ fn broken_law(p: Program, s: Seen) -> str {
     let over = s.end != ""
     if over && !s.waits.is_empty() { return "a request outlives the run" }
     if !over && s.waits.is_empty() { return "nothing can go on" }
-    let l = Laws { program: p.clone(), at: places(s, numbers_of(p.steps, true).len()), over, broken: "" }
+    let l = Laws { program: p.clone(), at: places(s, numbers_of(p.steps, true).len()), over, gave_up: s.did.any({ a => a is .GiveUp(_) }), broken: "" }
     if l.at.twice { return "a step runs twice" }
     if over && (l.at.cancel != 0) != (s.end == "cancelled") { return "ends ${s.end} though ${if l.at.cancel == 0 { "not " } else { "" }}cancelled" }
     l.walk(p.steps, false, false)

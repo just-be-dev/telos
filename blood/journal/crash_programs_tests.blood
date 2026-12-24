@@ -41,7 +41,8 @@ fn retry_book() -> Book {
     ])
 }
 
-/// A `bracket`: its release asks the host, and can't be cancelled.
+/// A `bracket`: its acquire and its release ask the host, and can't be cancelled (§9.7). After a cancelled
+/// acquire the release has the number that the use would have had.
 fn bracket_book() -> Book {
     Book.new("bracket", "${ASK_LOG}fn main() -> Result<Int, Boom> requires { Ask, Log } {\n    bracket(fn { Log.Ev(\"get\") }, fn(_) { Log.Ev(\"free\") }, fn(_) { Ask.Get(\"use\")! })\n}\n", [
         "get 0/0 Log.Ev(\"get\")"
@@ -50,7 +51,11 @@ fn bracket_book() -> Book {
     ], [
         "new | | ?get | getting"
         "getting | get:() | ?use | using"
-        "getting | x:get | =cancelled | over"
+        "getting | x:get | waits | stopping"
+        "stopping | get:() | ?use Log.Ev(\"free\") | undoing"
+        "stopping | x:get | waits | stopping"
+        "undoing | use:() | =cancelled | over"
+        "undoing | x:use | waits | undoing"
         "using | use:Ok(1) | ?free | freeing"
         "using | use:Err(Boom) | ?free | failing"
         "using | x:use | ?free | cancelling"
@@ -95,7 +100,7 @@ fn race_book() -> Book {
     ])
 }
 
-/// A failing task cancels one inside a `bracket`, whose release then asks the host.
+/// A failing task cancels one inside a `bracket`, which finishes its acquire, and whose release then asks the host.
 fn release_book() -> Book {
     Book.new("release", "${ASK_LOG}fn main() -> Result<Int, Boom> requires { Ask, Log } {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            bracket(fn { Log.Ev(\"get\") }, fn(_) { Log.Ev(\"free\") }, fn(_) { Log.Ev(\"use\") })\n        })\n        let b = Task.Fork(fn { Ask.Get(\"b\")! })\n        let n = b.Join!\n        a.Join\n        n\n    })!\n}\n", [
         "get 0.0/0 Log.Ev(\"get\")"
@@ -106,15 +111,23 @@ fn release_book() -> Book {
         "new | | ?get; ?b | get b"
         "get b | get:() | ?use | use b"
         "get b | b:Ok(1) | | get"
-        "get b | b:Err(Boom) | -get; =Err(Boom) | over"
-        "get b | x:get | -b; =cancelled | over"
-        "get b | x:b | -get; =cancelled | over"
+        "get b | b:Err(Boom) | | failing get"
+        "get b | x:get | waits; -b | stopping"
+        "get b | x:b | | stopping"
         "use b | b:Ok(1) | | use"
         "use b | b:Err(Boom) | ?free; -use | failing"
         "use b | x:use | ?free; -b | cancelling"
         "use b | x:b | ?free; -use | cancelling"
         "get | get:() | ?use | use"
-        "get | x:get | =cancelled | over"
+        "get | x:get | waits | stopping"
+        "failing get | get:() | ?use Log.Ev(\"free\") | failing undo"
+        "failing get | x:get | waits | stopping"
+        "failing undo | use:() | =Err(Boom) | over"
+        "failing undo | x:use | waits | undoing"
+        "stopping | get:() | ?use Log.Ev(\"free\") | undoing"
+        "stopping | x:get | waits | stopping"
+        "undoing | use:() | =cancelled | over"
+        "undoing | x:use | waits | undoing"
         "use | use:() | ?free | free"
         "use | x:use | ?free | cancelling"
         "free | free:() | =Ok(1) | over"

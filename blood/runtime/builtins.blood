@@ -227,9 +227,14 @@ fn resume_builtin(mut m: Machine, kind: u64, node: u64) fails { Trap } {
             pop(mut m)
             // A failed acquire runs neither use nor release.
             let c = ctor_of(m, v)
-            if c == C_ERR { return }
+            if c == C_ERR {
+                let _ = end_mask(mut m)
+                return
+            }
             let resource = if c == C_OK { at(m, v, 0) } else { v }
             push3(mut m, F_BRACKET, 0, release, resource, raw(if c == C_OK { 1 } else { 0 }))
+            // A cancellation that waited skips the use, and releases what was acquired.
+            if end_mask(mut m) { return }
             m.args.clear()
             m.args.push(resource)
             apply(mut m, body, 0, true)?
@@ -312,12 +317,8 @@ fn released(mut m: Machine, v: u64) {
             a = ok_value(mut m, a)
         }
     } else if failed { m.causes.push(at(m, v, 0)) }
-    // A cancellation that waited for this release starts now, unless the run is unwinding
-    // for a defect, which stays its outcome.
+    // The run may be unwinding for a defect, which stays its outcome.
     let defect = kind == NX_TRANSFER && a == raw(TR_DEFECT)
-    if m.cancel_requested && !defect && !releasing(m) {
-        m.cancel_requested = false
-        return transfer(mut m, TR_CANCEL, 0, 0)
-    }
+    if !defect && end_mask(mut m) { return }
     proceed(mut m, kind, a, b, c)
 }

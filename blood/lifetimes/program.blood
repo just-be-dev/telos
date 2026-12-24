@@ -87,6 +87,7 @@ fn written(l: Language, way: Way) -> Option<str> {
     let whole = "${sink.before}${sink.inside}${sink.after}"
     if w.lacks(if sink.raises { "@t" } else { whole }, v) { return .None }
     if source.clause && !sink.clause || sink.raises && source.raises == "-" { return .None }
+    if sink.joins && w.type_of(v).starts_with("Result") { return .None }
     if sink.result {
         // A result that holds the exit or the continuation of its own scope has no type.
         w.r_type = w.type_of(v)

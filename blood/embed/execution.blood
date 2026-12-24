@@ -229,11 +229,18 @@ pub fn Execution.complete_together(mut x: Execution, answers: Vec<(Token, HostVa
 }
 
 /// Start cancelling at a request (§10); nothing runs yet. `Unwinding`: step until `Cancelled`,
-/// answering the requests releases make. `Deferred`: the request is a release's, or an actor's that may
-/// still serve one, so it stays pending on the same token. The other tasks unwind meanwhile.
-pub fn Execution.begin_cancel(mut x: Execution, token: Token) -> Cancel fails { CallError } {
+/// answering the requests that arrive. `Deferred`: an acquire or a release needs the answer, or an actor that may still
+/// serve one, so the request stays pending on the same token. An acquire that began finishes, and then what it
+/// acquired is released. The other tasks unwind meanwhile.
+pub fn Execution.begin_cancel(mut x: Execution, token: Token) -> Cancel fails { CallError } { x.stop_at(token, false)? }
+
+/// `begin_cancel` for a request that will never have an answer, because the host tried and failed: an acquire that made it
+/// ends there, with nothing to release.
+pub fn Execution.give_up(mut x: Execution, token: Token) -> Cancel fails { CallError } { x.stop_at(token, true)? }
+
+fn Execution.stop_at(mut x: Execution, token: Token, failed: bool) -> Cancel fails { CallError } {
     let i = x.find(token)?
-    if !rt.cancel_request(mut x.machine, x.pending[i].id) { return .Deferred }
+    if !rt.cancel_request(mut x.machine, x.pending[i].id, failed) { return .Deferred }
     x.drop_pending(token.index)
     x.cancelled = .Some(token.index)
     .Unwinding

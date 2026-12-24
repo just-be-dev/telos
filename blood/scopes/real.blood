@@ -17,10 +17,14 @@ fn replay(p: Program, did: Vec<Act>) -> Run {
 impl verify.Model<Seen, Act> for Host {
     fn init(m: Host, mut out: Vec<Seen>) { out.push(begin(m.p).seen.clone()) }
     fn actions(m: Host, s: Seen, mut out: Vec<Act>) {
+        // A second cancel changes nothing, and giving up is a cancel where no acquire needs the answer. Only `pairs` tries those.
+        let now = replay(m.p, s.did)
+        let cancels: u64 = 0
+        for x in s.trace { if x is .Cancelled { .. } { cancels += 1 } }
         for n in s.waits {
             out.push(.Answer(n))
-            // A release's request stays after a cancel: once is enough.
-            if !s.trace.contains(Note.Cancelled { n, waits: true }) { out.push(.Cancel(n)) }
+            if cancels < (if m.pairs { 2 } else { 1 }) && !s.trace.contains(Note.Cancelled { n, waits: true }) { out.push(.Cancel(n)) }
+            if (m.pairs || now.an_acquire_needs(n)) && !s.did.any({ a => a is .GiveUp(_) }) { out.push(.GiveUp(n)) }
         }
         if m.pairs && !s.did.any({ a => !(a is .Answer(_)) }) { for x in s.waits { for y in s.waits { if x != y {
             out.push(.AnswerCancel(x, y))
@@ -46,7 +50,7 @@ impl verify.Model<Seen, Act> for Host {
     }
 }
 
-fn first(a: Act) -> u64 { match a { .Answer(n) | .Cancel(n) | .AnswerCancel(n, _) | .AnswerBoth(n, _) | .CancelAnswer(n, _) => n } }
+fn first(a: Act) -> u64 { match a { .Answer(n) | .Cancel(n) | .GiveUp(n) | .AnswerCancel(n, _) | .AnswerBoth(n, _) | .CancelAnswer(n, _) => n } }
 
 impl verify.Named<Act> for Host { fn action_name(_m: Host, a: Act) -> str { show_act(a) } }
 
@@ -54,6 +58,7 @@ fn show_act(a: Act) -> str {
     match a {
         .Answer(n) => "answer $n"
         .Cancel(n) => "cancel at $n"
+        .GiveUp(n) => "give up at $n"
         .AnswerCancel(x, y) => "answer $x with cancel at $y"
         .CancelAnswer(x, y) => "cancel at $x with answer $y"
         .AnswerBoth(x, y) => "answer $x with $y"
@@ -87,9 +92,10 @@ impl verify.Sut<Seen, Act> for Real {
     fn apply(mut x: Real, a: Act) fails { verify.Refused } {
         match a {
             .Answer(n) => x.answer(n)?
-            .Cancel(n) => x.cancel(n)?
-            .AnswerCancel(n, m) => { x.answer(n)?; x.cancel(m)? }
-            .CancelAnswer(n, m) => { x.cancel(n)?; x.answer(m)? }
+            .Cancel(n) => x.cancel(n, false)?
+            .GiveUp(n) => x.cancel(n, true)?
+            .AnswerCancel(n, m) => { x.answer(n)?; x.cancel(m, false)? }
+            .CancelAnswer(n, m) => { x.cancel(n, false)?; x.answer(m)? }
             .AnswerBoth(n, m) => {
                 let one = x.tokens.lookup(n) ?? embed.Token { execution: 0, index: 0 }
                 let two = x.tokens.lookup(m) ?? one
@@ -109,9 +115,9 @@ fn Real.answer(mut x: Real, n: u64) fails { verify.Refused } {
     x.seen.trace.push(.Answered(n))
 }
 
-fn Real.cancel(mut x: Real, n: u64) fails { verify.Refused } {
+fn Real.cancel(mut x: Real, n: u64, given_up: bool) fails { verify.Refused } {
     let .Some(t) = x.tokens.lookup(n) else { fail verify.Refused {} }
-    let .Ok(how) = (try x.run[0].begin_cancel(t)) else { fail verify.Refused {} }
+    let .Ok(how) = (if given_up { try x.run[0].give_up(t) } else { try x.run[0].begin_cancel(t) }) else { fail verify.Refused {} }
     x.seen.trace.push(.Cancelled { n, waits: how is .Deferred })
 }
 

@@ -3346,7 +3346,8 @@ pub fn repeat(schedule: Schedule, body) {
 }
 
 // The answer of `body`, or `TimedOut` when it takes longer than `limit` seconds. `body` runs in
-// a task of its own, which is cancelled then, and what it holds is released first.
+// a task of its own, which is cancelled then, and what it holds is released first. A `bracket`
+// in it that has begun to acquire finishes that, so a slow acquire can take longer than `limit`.
 // timeout: fn(Int, fn() -> A requires R) -> Result<A, TimedOut> requires { Wait, R }
 pub fn timeout(limit: Int, body) {
     boundary(fn(exit) {

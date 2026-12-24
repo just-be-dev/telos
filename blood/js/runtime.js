@@ -1448,6 +1448,7 @@ function unwind() {
       pop();
       // An actor's setup failed on its owner task: the owner's exit.
       if (f.kind === TASK_BASE) return exitTask($Err(M.val));
+      if ((f.kind === ACQUIRE || f.kind === RELEASE) && endMask()) return;
     }
   }
   throw internal("an expected error escaped its function");
@@ -1515,6 +1516,12 @@ function leave() {
         transfer(n.a, n.b, n.c);
       } else if (n.kind === NX_TRANSFER && n.a === TR_CANCEL && t !== TR_DEFECT)
         transfer(TR_CANCEL, $U, 0);
+      if (M.t_kind !== TR_DEFECT) endMask();
+      continue;
+    }
+    if (f.kind === ACQUIRE) {
+      pop();
+      if (t !== TR_DEFECT) endMask();
       continue;
     }
     if (f.kind === FUN && t === TR_RETURN && M.t_to === null) {
@@ -1866,10 +1873,15 @@ function resumeBuiltin(f) {
     case ACQUIRE: {
       pop();
       // A failed acquire runs neither use nor release.
-      if (isVariantOf(v, C_ERR)) return;
+      if (isVariantOf(v, C_ERR)) {
+        endMask();
+        return;
+      }
       const wrap = isVariantOf(v, C_OK);
       const resource = wrap ? v._0 : v;
       push({ kind: BRACKET, release: f.release, resource, wrap });
+      // A cancellation that waited skips the use, and releases what was acquired.
+      if (endMask()) return;
       return call(f.body, [resource], -1, true);
     }
     case BRACKET:
@@ -1919,11 +1931,8 @@ function released(f, v) {
     else if (failed) n.a = v;
     else if ((f.wrap || isResult(v)) && !isResult(n.a)) n.a = $Ok(n.a);
   } else if (failed) M.causes.push(v._0);
-  // A cancellation that waited for this release starts now, unless the run is unwinding for a defect.
-  if (M.cancel_requested && !(n.kind === NX_TRANSFER && n.a === TR_DEFECT) && !releasing()) {
-    M.cancel_requested = false;
-    return transfer(TR_CANCEL, $U, 0);
-  }
+  // The run may be unwinding for a defect, which stays its outcome.
+  if (!(n.kind === NX_TRANSFER && n.a === TR_DEFECT) && endMask()) return;
   proceed(n);
 }
 
@@ -2625,9 +2634,11 @@ function* framesOf(k0) {
     }
   }
 }
-/** Whether discarding `k` must run code. */
+/** Whether discarding `k` must run code. So it must when a cancellation waits for an acquire in it. */
 function needsCleanup(k) {
-  for (const f of framesOf(k)) if (f.kind === BRACKET || f.kind === RELEASE) return true;
+  for (const f of framesOf(k))
+    if (f.kind === BRACKET || f.kind === RELEASE || (f.kind === ACQUIRE && M.cancel_requested))
+      return true;
   return false;
 }
 /** End the installations in `k`. */
@@ -2635,17 +2646,32 @@ function dropKont(k) {
   for (const f of framesOf(k)) if (f.kind === OWNER) f.inst.active = false;
 }
 /** Whether the stack below frame `top`, or a continuation a clause on it holds, has a frame `wanted`. */
-function within(top, wanted) {
+const within = (top, wanted) => findFrame(top, wanted) !== null;
+/** The first such frame, or null. */
+function findFrame(top, wanted) {
   for (let f = top; f !== null; f = f.b) {
-    if (f.kind === wanted) return true;
+    if (f.kind === wanted) return f;
     if (f.kind === CLAUSE && stillHeld(f) !== null) {
-      for (const g of framesOf(stillHeld(f))) if (g.kind === wanted) return true;
+      for (const g of framesOf(stillHeld(f))) if (g.kind === wanted) return g;
     }
   }
-  return false;
+  return null;
 }
-/** Whether a release is running. */
-const releasing = () => within(M.k, RELEASE);
+/**
+ * Whether a cancellation of the task whose stack ends in frame `top` has to wait: a `bracket` in it has begun to
+ * acquire and not finished, or releases.
+ */
+const masks = (top) => within(top, RELEASE) || within(top, ACQUIRE);
+
+/**
+ * An acquire or a release has just ended. If a cancellation waited for it, and for no other one, it starts now: true.
+ */
+function endMask() {
+  if (!M.cancel_requested || masks(M.k)) return false;
+  M.cancel_requested = false;
+  transfer(TR_CANCEL, $U, 0);
+  return true;
+}
 
 /** Discard `k` running its cleanup, then go on with `next`. */
 function discard(k, next) {
@@ -2962,7 +2988,7 @@ function nextTurn() {
   const s = M.sched;
   if (s.current !== null) throw misuse("TurnInProgress");
   for (const e of s.inbox) {
-    if (e.decision === null) requestCancel(s.root);
+    if (e.decision === null) requestCancel(e.task ?? s.root, e.task !== undefined);
     else settleWait(e.decision, { kind: W_VALUE, branch: e.branch, value: e.value });
     flush();
   }
@@ -2997,19 +3023,19 @@ function flush() {
 
 /**
  * Cancel `root` and what it forked. A waiting task stops waiting; a ready or running one sees it when it next runs
- * or waits; one in a release goes on until that is over.
+ * or waits; one that acquires or releases goes on until that is over. `now`: `root` doesn't.
  */
-function requestCancel(root) {
+function requestCancel(root, now = false) {
   const work = [root];
   while (work.length > 0) {
     const task = work.pop();
+    const atOnce = now && task === root;
     if (task.state === TS_DELEGATED) resolveTask(task, EX_CANCELLED, $U);
-    if (task.state >= TS_DONE || task.cancel !== CN_NONE) continue;
+    if (task.state >= TS_DONE || (task.cancel !== CN_NONE && !atOnce)) continue;
     task.cancel = CN_REQUESTED;
-    const running = task === M.sched.current;
-    if (within(running ? M.k : task.fiber.k, RELEASE)) {
+    if (!atOnce && masks(stackOf(task))) {
       task.cancel = CN_DELIVERED;
-      if (running) M.cancel_requested = true;
+      if (task === M.sched.current) M.cancel_requested = true;
       else task.fiber.cancel_requested = true;
     } else if (task.state === TS_PARKED) {
       task.cancel = CN_DELIVERED;
@@ -3024,6 +3050,8 @@ function requestCancel(root) {
     }
   }
 }
+/** The top frame of `task`. */
+const stackOf = (task) => (task === M.sched.current ? M.k : task.fiber.k);
 function cancelScope(scope) {
   for (const c of scope.children) requestCancel(c);
   flush();
@@ -3037,7 +3065,7 @@ function takeCancellation(task) {
 
 /**
  * A scope of tasks that the current one owns. `masked`: cancelling the owner leaves its children alone for now,
- * because they belong to a release or are an actor's owner.
+ * because they belong to an acquire or a release or are an actor's owner.
  */
 function openScope(masked) {
   const owner = currentTask();
@@ -3048,7 +3076,7 @@ function openScope(masked) {
     closing: null,
     failures: [],
     open: true,
-    masked: masked || releasing(),
+    masked: masked || masks(M.k),
   };
   owner.scopes.push(scope);
   return scope;
@@ -3451,9 +3479,19 @@ function suspendTask() {
 function joined(w, site) {
   if (w.exit === EX_SUCCESS) return give(w.value);
   if (w.exit === EX_FAILURE) return give($Err(w.value));
+  // An acquire can't finish without the value. Whoever cancelled that task has asked this one to stop too.
+  if (M.cancel_requested && !within(M.k, RELEASE)) {
+    M.cancel_requested = false;
+    return transfer(TR_CANCEL, $U, 0);
+  }
   // Its sibling failed, which cancelled it. The owner of the scope leaves the callback with that failure.
   for (const s of M.sched.current.forking)
     if (s.failures.length > 0) return transfer(TR_SCOPE, $U, s);
+  // The host gave up on that task, and both belong to an acquire (§9.7): this one can't go on either.
+  if (!within(M.k, RELEASE)) {
+    M.sched.current.cancel = CN_DELIVERED;
+    return transfer(TR_CANCEL, $U, 0);
+  }
   throw trap("control", "Joined a task that was cancelled; it has no value (provisional)", site);
 }
 
@@ -4654,10 +4692,13 @@ class Live {
     this.syncEvents();
     return delivered;
   }
-  /** Start to cancel at a request: `unwinding`, or `deferred` when a release waits for it. */
-  cancel(token) {
+  /**
+   * Start to cancel at a request: `unwinding`, or `deferred` when an acquire or a release waits for it. `failed`: the
+   * request won't be answered, so an acquire ends there.
+   */
+  cancel(token, failed = false) {
     const w = this.find(token);
-    const unwinding = inRun(this.run, () => cancelRequest(w.id));
+    const unwinding = inRun(this.run, () => cancelRequest(w.id, failed));
     this.syncEvents();
     if (!unwinding) return "deferred";
     this.drop(w);
@@ -4688,10 +4729,13 @@ function answerRequest(id, v) {
   s.host = s.host.filter((x) => x.decision !== w.decision);
   s.inbox.push({ decision: w.decision, branch: w.branch, value: v });
 }
-/** Cancel the run at request `id`. False: the request stays, for a release or an actor that may still serve one. */
-function cancelRequest(id) {
+/**
+ * Cancel the run at request `id`. False: the request stays, for an acquire, a release or an actor that may still serve
+ * one. `failed`: the host won't answer it, so an acquire that needs the answer ends here.
+ */
+function cancelRequest(id, failed) {
   if (M.sched === null) {
-    if (releasing()) {
+    if (failed ? within(M.k, RELEASE) : masks(M.k)) {
       M.cancel_requested = true;
       return false;
     }
@@ -4702,29 +4746,61 @@ function cancelRequest(id) {
   }
   const w = M.sched.host.find((x) => x.id === id);
   if (w === undefined) return false;
-  M.sched.inbox.push({ decision: null });
   const { task } = w.decision;
-  if (within(task.fiber.k, RELEASE)) return false;
+  const ends = failed && giveUp(task);
+  M.sched.inbox.push({ decision: null });
+  if (ends) return true;
+  if (masks(task.fiber.k)) return false;
   for (let { scope } = task; scope !== null; { scope } = scope.owner)
     if (scope.masked) return false;
   return true;
 }
+/**
+ * `asker` won't get the answer it waits for. Stop it now, also in an acquire. If it runs a call for an actor, that is
+ * the caller, and the actor goes on. A release keeps waiting. True: `asker` itself stops. False also where no acquire
+ * needs the answer, so that an ordinary cancellation is enough.
+ */
+function giveUp(asker) {
+  let stops = asker;
+  let t = asker;
+  let acquires = false;
+  for (;;) {
+    const top = stackOf(t);
+    if (within(top, RELEASE)) return false;
+    if (within(top, ACQUIRE)) acquires = true;
+    const call = findFrame(top, ACTOR_REPLY);
+    if (call !== null) {
+      if (call.to === null || !pending(call.to)) return false;
+      t = call.to.task;
+      stops = t;
+    } else if (t.scope === null) break;
+    else {
+      const { scope } = t;
+      t = scope.owner;
+      // It waits for an actor to start.
+      const { k } = t.fiber;
+      if (t.state === TS_PARKED && k.kind === ACTOR && k.scope === scope) stops = t;
+    }
+  }
+  if (!acquires) return false;
+  M.sched.inbox.push({ decision: null, task: stops });
+  return stops === asker;
+}
 /** Cancel a run that is busy, between two steps. False: not here, so go on and try again. */
 function interrupt() {
   const cancelled = { decision: null };
-  if (M.sched !== null && M.sched.host.some((w) => within(w.decision.task.fiber.k, RELEASE)))
-    return false;
+  if (M.sched !== null && M.sched.host.some((w) => masks(w.decision.task.fiber.k))) return false;
   if (betweenTurns()) {
     M.sched.inbox.push(cancelled);
     return true;
   }
-  if ((M.mode !== RUN && M.mode !== RETURN) || within(M.k, ACQUIRE)) return false;
+  if (M.mode !== RUN && M.mode !== RETURN) return false;
   if (M.sched !== null) {
     const task = M.sched.current;
     requestCancel(M.sched.root);
     flush();
     if (takeCancellation(task)) cancelCurrent(task);
-  } else if (releasing()) M.cancel_requested = true;
+  } else if (masks(M.k)) M.cancel_requested = true;
   else transfer(TR_CANCEL, $U, 0);
   return true;
 }
@@ -4732,6 +4808,8 @@ function interrupt() {
 function refuseRequest(id, d) {
   M.defects.push(d);
   if (M.sched !== null) {
+    const w = M.sched.host.find((x) => x.id === id);
+    if (w !== undefined) giveUp(w.decision.task);
     M.sched.host = M.sched.host.filter((x) => x.id !== id);
     return failTasks(M.defects.length - 1);
   }
@@ -4846,7 +4924,7 @@ class Program {
       }
       case "cancel": {
         const x = live();
-        return { cancel: x.cancel(r.token), ...x.news() };
+        return { cancel: x.cancel(r.token, r.failed === true), ...x.news() };
       }
       case "abandon":
         return { abandoned: live().abandon() };
@@ -4865,7 +4943,8 @@ class Program {
 
   /**
    * Run an entry to its end, answering each request with `handlers[Effect][Op](...args)`, which may be async. A handler
-   * that throws cancels the run, whose cleanup goes on with the same handlers, and is what `run` throws.
+   * that throws cancels the run, whose cleanup goes on with the same handlers, and is what `run` throws. Handlers that
+   * still run keep their request if the run needs it: an acquire that began is finished, and released.
    */
   async run(name, args = [], handlers = {}) {
     const id = this.start(name, args, { capabilities: Object.keys(handlers) });
@@ -4892,6 +4971,25 @@ class Program {
           (error) => arrive({ token, error, failed: true }),
         );
     };
+    /** Cancel the run at requests that won't have an answer. */
+    const stop = (failed) => {
+      for (const y of failed) {
+        // Nothing else can end a release, so a second failure gives up on the cleanup. An acquire just ends.
+        if (x.cancel(y.token, true) === "deferred" && thrown !== null) throw thrown.error;
+        thrown ??= y;
+      }
+    };
+    /** Deliver answers together; those that don't fit are returned. */
+    const deliver = (answers) => {
+      const give = (some) => x.completeTogether(some.map((y) => ({ token: y.token, answer: y.v })));
+      try {
+        if (answers.length > 0) give(answers);
+        return [];
+      } catch (error) {
+        if (answers.length === 1) return [{ token: answers[0].token, error }];
+        return answers.flatMap((y) => deliver([y]));
+      }
+    };
     try {
       for (;;) {
         const s = x.step();
@@ -4904,15 +5002,9 @@ class Program {
         wake = null;
         const batch = settled.filter((y) => asked.delete(y.token));
         settled = [];
-        const bad = batch.find((y) => y.failed);
-        if (bad !== undefined) {
-          // A second failure gives up on the cleanup.
-          if (thrown !== null) throw thrown.error;
-          thrown = bad;
-          x.cancel(`${id}:${x.waiting[0].index}`);
-          asked.clear();
-        } else if (batch.length > 0)
-          x.completeTogether(batch.map((y) => ({ token: y.token, answer: y.v })));
+        stop(batch.filter((y) => y.failed));
+        // Whoever was cancelled just now drops its answer.
+        stop(deliver(batch.filter((y) => !y.failed)));
       }
     } catch (error) {
       throw thrown === null ? error : thrown.error;

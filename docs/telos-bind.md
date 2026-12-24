@@ -179,7 +179,8 @@ fit, a service failed outside its typed errors).
 
 **Effects.** `typescript`: an interface per effect (generic ones keep their parameters),
 one method per operation taking the payload and an `OperationContext` whose `signal`
-aborts when the run is cancelled; it returns the answer or a `Promise` of it.
+aborts when the run is cancelled and doesn't need the answer any more; it returns the answer
+or a `Promise` of it.
 `effect-ts`: a `Context.Service` per effect an entry requires, its members `Effect`s
 (an operation without parameters is an `Effect` value); an operation answering
 `Result<A, E>` is an `Effect<A, E>`, its failure the `Err`. A generic effect's service
@@ -192,7 +193,10 @@ that use one effect at two instances: bind them into separate directories with
 **Cancellation and cleanup.** Aborting `options.signal` (`typescript`) or interrupting
 the fiber (`effect-ts`) cancels the run: the script's releases (`bracket`) run, and the
 requests they make are answered by the same handlers, with a fresh signal; the call then
-rejects with the signal's reason. A handler that throws or fails cancels the run the same
+rejects with the signal's reason. An acquire that has begun finishes first
+([§9.7](../spec/09-concurrency.md#97-acquiring-and-releasing)): the signal of its handler isn't
+aborted, or its fiber isn't interrupted, and what it answers is released. So a slow acquire
+delays the end of a cancelled run. A handler that throws or fails cancels the run the same
 way and its error is the run's. The execution is freed however the run ends.
 
 **The contract check.** `bind(program)` (`effect-ts`: the `bind` Effect, or `layer`

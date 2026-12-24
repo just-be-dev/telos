@@ -1,0 +1,24 @@
+$ check
+callback-results-that-get-away.telos:37:20: error[capture]: The result of a callback, which `respond` keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+callback-results-that-get-away.telos:49:19: error[capture]: The result of a callback, which `shelve` keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+callback-results-that-get-away.telos:59:13: error[capture]: The result of a callback, which this callee keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+callback-results-that-get-away.telos:68:13: error[capture]: The result of a callback, which this callee keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+callback-results-that-get-away.telos:77:59: error[capture]: The result of a callback, which `Making` keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+callback-results-that-get-away.telos:103:18: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Counting: Counting for Counter
+  Fixed: Fixed(Int) for Counter
+  Held: Held for Shelf
+  Making: Making(fn() -> fn() -> Int) for Shelf
+  as_an_answer: fn() -> Int
+  by_an_implementation: fn() -> Int
+  in_a_task: fn(fn() -> fn() -> Int) -> Int
+  into_a_cell: fn() -> Int
+  one_level_deeper: fn() -> Int
+  respond: fn(Resolver<'a>, fn() -> 'a) -> ()
+  shelve: fn(fn() -> fn() -> Int) -> ()
+  state_for_a_task: fn() -> Int
+  to_a_handler: fn() -> Int
+callback-results-that-get-away.telos: rejected
+[exit 1]

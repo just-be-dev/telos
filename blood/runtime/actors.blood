@@ -179,7 +179,7 @@ fn leave_actor(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) fails { Trap }
     // Stop admission. A queued call here comes from a task that is itself being cancelled.
     let queued = close_mailbox(mut m, service)
     for key in queued {
-        request_cancel(mut m, key >> 32)
+        request_cancel(mut m, key >> 32, false)
         flush(mut m)
     }
     close_actor(mut m, scope, owner, service, kind, a, b, c)?

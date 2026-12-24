@@ -116,6 +116,8 @@ struct Place {
 @derive(Eq)
 struct Keep {
     index: u64
+    /// Not the argument is put there but what calling it returns.
+    result: bool = false
     at: Place
 }
 
@@ -338,7 +340,7 @@ fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: st
     out.push(";")
     write_key(calls, calls[i].ret, mut names, mut out)
     for k in calls[i].keeps {
-        out.push("${k.index}")
+        out.push(if k.result { "result of ${k.index}" } else { "${k.index}" })
         write_place_key(k.at, mut names, mut out)
     }
     for g in calls[i].gives {
@@ -515,7 +517,7 @@ fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
         k.gives = [Give { index: g.index, val: substitute(mut calls, g.val, map) } for g in k.gives]
         k.forks = placed(k.forks, map)
         let keeps: Vec<Keep> = []
-        for q in k.keeps { for at in placed([q.at.clone()], map) { keeps.push(Keep { index: q.index, at: at.clone() }) } }
+        for q in k.keeps { for at in placed([q.at.clone()], map) { keeps.push(Keep { at: at.clone(), ..q.clone() }) } }
         k.keeps = move keeps
         out.call = .Some(add_call(mut calls, move k))
     }

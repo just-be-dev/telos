@@ -76,7 +76,9 @@ fn hosted(mut s: Session, c: std.json.Value) -> str needs { rt.Code } fails { Ba
     let note: str = ""
     let refused: Option<str> = .None
     if c.get_view("stop") is .Some(_) {
-        match (try x.begin_cancel(x.token(number(c, "stop")))) {
+        let token = x.token(number(c, "stop"))
+        let failed = c.get_view("failed") is .Some(f) && (f.as_bool() ?? false)
+        match (if failed { try x.give_up(token) } else { try x.begin_cancel(token) }) {
             .Ok(.Deferred) => note = ",\"deferred\":true"
             .Ok(.Unwinding) => {}
             .Err(e) => refused = .Some(unwilling(e))

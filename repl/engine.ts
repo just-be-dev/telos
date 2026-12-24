@@ -603,27 +603,29 @@ export class ReplEngine {
   }
 
   /**
-   * Cancel the waiting run: it unwinds and its cleanup runs. A release that asks
-   * the host comes back as a request (answer it to go on); cancelling that one
+   * Cancel the waiting run instead of answering it: it unwinds and its cleanup runs. An
+   * acquire that waits on that answer ends without a resource (§9.7). An acquire or a release
+   * that asks the host comes back as a request (answer it to go on); cancelling a release's
    * abandons the rest of the cleanup (§10.4).
    */
   cancel(): Outcome {
     const pending = this.#pending;
     this.#pending = null;
     if (pending === null) return { type: "cancelled" };
-    if (pending.cleanup) {
-      pending.execution.abandon();
-      return { type: "cancelled" };
-    }
-    return this.#guard(pending.segments, () =>
-      this.#settle(
+    return this.#guard(pending.segments, () => {
+      const start = pending.execution.beginCancel(pending.token, { failed: true });
+      if (pending.cleanup && start === "deferred") {
+        pending.execution.abandon();
+        return { type: "cancelled" };
+      }
+      return this.#settle(
         pending.execution,
-        pending.execution.cancel(pending.token),
+        pending.execution.run(),
         pending.segments,
         pending.expectations,
         true,
-      ),
-    );
+      );
+    });
   }
 }
 

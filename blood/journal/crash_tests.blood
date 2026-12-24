@@ -474,11 +474,11 @@ test "one worker lost twice: calls, a wait, a command, errors, a release, a choi
     let l = limits(1, 2, 1, 2)
     assert all_of(report_book(), l)? == "1723 states, 240 lives, 750 harms, 59 journals"
     assert all_of(retry_book(), l)? == "818 states, 115 lives, 340 harms, 34 journals"
-    assert all_of(bracket_book(), l)? == "5220 states, 799 lives, 2246 harms, 138 journals"
+    assert all_of(bracket_book(), l)? == "6980 states, 1063 lives, 2978 harms, 190 journals"
     assert all_of(choice_book(), l)? == "1357 states, 152 lives, 640 harms, 59 journals"
 }
 test "one worker lost twice: two tasks, one of which fails" { assert all_of(race_book(), limits(1, 2, 1, 2))? == "8171 states, 1084 lives, 3692 harms, 262 journals" }
-test "one worker lost once: a failing task and another's release" { assert all_of(release_book(), limits(1, 1, 1, 2))? == "17071 states, 5593 lives, 1636 harms, 818 journals" }
+test "one worker lost once: a failing task and another's release" { assert all_of(release_book(), limits(1, 1, 1, 2))? == "23434 states, 7685 lives, 2300 harms, 1150 journals" }
 
 test "one worker lost once, with two dispatches" {
     let l = limits(1, 1, 2, 2)
@@ -486,27 +486,27 @@ test "one worker lost once, with two dispatches" {
     assert all_of(retry_book(), l)? == "862 states, 236 lives, 122 harms, 61 journals"
     assert all_of(choice_book(), l)? == "1817 states, 392 lives, 270 harms, 135 journals"
 }
-test "one worker lost once, with two dispatches: a release" { assert all_of(bracket_book(), limits(1, 1, 2, 2))? == "8189 states, 2572 lives, 776 harms, 388 journals" }
+test "one worker lost once, with two dispatches: a release" { assert all_of(bracket_book(), limits(1, 1, 2, 2))? == "10924 states, 3397 lives, 1068 harms, 534 journals" }
 
 // --- two workers on one journal ---------------------------------------------------------------------
 
 test "two workers, one of them lost" { assert all_of(retry_book(), limits(2, 1, 1, 1))? == "30625 states, 115 lives, 680 harms, 34 journals" }
 test "two workers on the report" { assert all_of(report_book(), limits(2, 0, 1, 1))? == "20706 states, 240 lives, 750 harms, 59 journals" }
 test "two workers on a release and a choice" {
-    assert all_of(bracket_book(), limits(2, 0, 0, 1))? == "5872 states, 97 lives, 286 harms, 24 journals"
+    assert all_of(bracket_book(), limits(2, 0, 0, 1))? == "6434 states, 110 lives, 322 harms, 27 journals"
     assert all_of(choice_book(), limits(2, 0, 1, 1))? == "16218 states, 152 lives, 640 harms, 59 journals"
 }
 test "two workers on tasks" { assert all_of(race_book(), limits(2, 0, 0, 1))? == "20654 states, 212 lives, 734 harms, 62 journals" }
-test "two workers on tasks with a release" { assert all_of(release_book(), limits(2, 0, 0, 1))? == "47266 states, 439 lives, 1390 harms, 88 journals" }
+test "two workers on tasks with a release" { assert all_of(release_book(), limits(2, 0, 0, 1))? == "54564 states, 543 lives, 1664 harms, 106 journals" }
 
-/// Two workers, one loss, a dispatch and a cancellation, for every program: a seed takes one of the 320 finished
+/// Two workers, one loss, a dispatch and a cancellation, for every program: a seed takes one of the 342 finished
 /// journals and tries every way to get there. All of them together are the whole space.
 test "two workers on the way to one finished journal" (seed: u64) {
     let l = limits(2, 1, 1, 1)
     let books = [report_book(), retry_book(), bracket_book(), choice_book(), race_book(), release_book()]
     let all: Vec<(u64, u64, Vec<u8>)> = []
     for i in 0..books.len() { for log in books[i].finished(l) { all.push((log.len(), i, log.clone())) } }
-    assert all.len() == 320
+    assert all.len() == 342
     // The shortest first.
     all.sort_by { a, b => a.0.cmp(b.0) }
     let (_, i, log) = all[seed % all.len()].clone()

@@ -224,6 +224,16 @@ fn CheckedTypes.plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
     out
 }
 
+/// Whether `e` is a function whose results are plain data.
+fn CheckedTypes.returns_plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
+    let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
+    for i in types.view_of() { match t.store.prune(i) {
+        .Fn(_, out, _) => { if !plain_type(t.store, out.view(), 0, mut t.plain_unions) { return false } }
+        _ => { return false }
+    } }
+    !types.is_empty()
+}
+
 /// `unions`: what is known of the unions without arguments. Eight levels are enough for the types that programs have.
 fn plain_type(s: Store, t: Ty, depth: u64, mut unions: Map<str, bool>) -> bool {
     if depth > 8 { return false }
@@ -691,17 +701,27 @@ fn Analyzer.transfer(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: 
                 reported.push(r.root)
                 a.diag(CAPTURE, "$what retains the exit `$name`$via, which is valid only inside its `boundary` (§7.1)", site)
             }
-            .Param(i) => { if a.frame_index(info.frame()) is .Some(f) {
-                let keep = Keep { index: i, at: Place { ctx: dest.clone(), cell: a.storing } }
-                if !a.frames[f].keeps.contains(keep) { a.frames[f].keeps.push(move keep) }
-            } }
-            // Checked at each call, where it stands for a real result.
-            .ParamResult(_) | .Held(_) => {}
+            // Checked at each call, where it stands for a real argument or a real result.
+            .Param(_) | .ParamResult(_) => { if a.frame_index(info.frame()) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), cell: a.storing }) } }
+            .Held(_) => {}
         }
     }
     for r in reported { a.escaped.push(r) }
     reported
 }
+
+/// The function of frame `f` puts what its parameter root `r` stands for at `at`: the argument, or what calling it returned.
+fn Analyzer.keep(mut a: Analyzer, f: u64, r: u64, at: Place) {
+    let keep = match a.roots[r].kind {
+        .Param(index) => Keep { index, at: at.clone() }
+        .ParamResult(index) => Keep { index, result: true, at: at.clone() }
+        _ => { return }
+    }
+    if !a.frames[f].keeps.contains(keep) { a.frames[f].keeps.push(move keep) }
+}
+
+/// Whether the root `r` is a parameter or stands for what calling one returns.
+fn Analyzer.of_param(a: Analyzer, r: u64) -> bool { match a.roots[r].kind { .Param(_) | .ParamResult(_) => true, _ => false } }
 
 /// `v` without the roots that were `found` escaping, which need no second report, nor what its cells hold later.
 fn Analyzer.reported(mut a: Analyzer, v: Val, found: Vec<u64>) -> Val {
@@ -772,11 +792,10 @@ fn Analyzer.request_arg(mut a: Analyzer, installed: Option<u64>, to: Place, v: V
         let body = a.body_frame()
         for r in a.reach(v) {
             let own = !a.frames.is_empty() && a.roots[r.root].frame() == a.frames[body].id
-            if to.effect.is_some() && own { if a.roots[r.root].kind is .Param(index) { if !a.exit_roots.contains(r.root) {
-                let keep = Keep { index, at: to.clone() }
-                if !a.frames[body].keeps.contains(keep) { a.frames[body].keeps.push(move keep) }
+            if to.effect.is_some() && own && a.of_param(r.root) && !a.exit_roots.contains(r.root) {
+                a.keep(body, r.root, to)
                 continue
-            } } }
+            }
             rest.roots.push(r.clone())
         }
         let _ = a.transfer(rest, to.ctx, site, what)
@@ -790,7 +809,7 @@ fn Analyzer.request_arg(mut a: Analyzer, installed: Option<u64>, to: Place, v: V
     let hidden = a.hidden
     a.hidden = a.withs.len() - home
     for k in known {
-        for q in k.keeps { if q.index == to.arg { a.send(v, q.at, site, what) } }
+        for q in k.keeps { if q.index == to.arg { a.send(if q.result { a.outcome(v) } else { v.clone() }, q.at, site, what) } }
         for g in k.gives { if g.index == to.arg { a.feed(v, g.val, site, "this operation") } }
     }
     a.hidden = hidden
@@ -830,11 +849,10 @@ fn Analyzer.call_held(mut a: Analyzer, c: u64, v: Val, site: core.Span, who: str
         let rest = Val { puts: v.puts.clone() }
         for r in v.roots {
             // A parameter of the closure that calls it: whoever calls that closure gives it.
-            if a.live_param(r.root) { if a.roots[r.root].kind is .Param(index) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > home {
-                let keep = Keep { index, at: Place { called: .Some(c), ..anywhere() } }
-                if !a.frames[own].keeps.contains(keep) { a.frames[own].keeps.push(move keep) }
+            if a.live_param(r.root) && a.of_param(r.root) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > home {
+                a.keep(own, r.root, Place { called: .Some(c), ..anywhere() })
                 continue
-            } } }
+            } }
             rest.roots.push(r.clone())
         }
         if rest.roots.is_empty() && rest.puts.is_empty() { return }
@@ -866,9 +884,8 @@ fn Analyzer.give(mut a: Analyzer, f: u64, v: Val, site: core.Span) {
     for r in a.reach(v) {
         if a.roots[r.root].kind is .Held(c) { a.bound(c, place, "What a callback is given") }
         // A parameter of a closure inside: whoever calls that closure gives it.
-        if a.roots[r.root].kind is .Param(i) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > at {
-            let keep = Keep { index: i, at: place.clone() }
-            if !a.frames[own].keeps.contains(keep) { a.frames[own].keeps.push(move keep) }
+        if a.of_param(r.root) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > at {
+            a.keep(own, r.root, place)
             continue
         } }
         rest.roots.push(r.clone())
@@ -1008,7 +1025,7 @@ fn Analyzer.left(mut a: Analyzer, i: u64, known: Vec<u64>) -> u64 {
     k.forks = left_places(a.lasting(k.forks), inner)
     let keeps: Vec<Keep> = []
     for q in k.keeps { for at in left_places([q.at.clone()], inner) {
-        let one = Keep { index: q.index, at: at.clone() }
+        let one = Keep { at: at.clone(), ..q.clone() }
         if !keeps.contains(one) { keeps.push(move one) }
     } }
     k.keeps = move keeps
@@ -1852,7 +1869,7 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
             let vals = a.args(args)
             let parts: Vec<Part> = []
             for i in 0..vals.len() { if vals[i] is .Some(v) { part_set(mut parts, "$i", v.via("the payload of `$n`"), false) } }
-            for k in a.clauses_of(n, "") { a.follow(a.calls[k].clone(), vals, [], open, "`$n`") }
+            for k in a.clauses_of(n, "") { a.follow(a.calls[k].clone(), vals, a.outcomes(vals, args), [], open, "`$n`") }
             let v = Val { parts: .Some(parts.clone()), ..join_vals([q.val.clone() for q in parts]).opaque() }
             v.puts.retain { p => p.name == "" }
             v.puts = places(v.puts, a.implementation(n))
@@ -1983,7 +2000,7 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
         for i in 1..all.len() { if !(served && i == 2) { for to in a.tasks_of(all[i]) { a.fork_uses(to, open) } } }
     }
     if known is .Some(k) && !partial {
-        a.follow(k, vals, map, open, who)
+        a.follow(k, vals, a.outcomes(vals, args), map, open, who)
         // A contract without parameter roots (an annotated callback).
         if k.params.is_empty() { return k.ret.clone() }
         return substitute(mut a.calls, k.ret, map).via("the result of $who")
@@ -2006,9 +2023,12 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
     out.via("the result of $who")
 }
 
-/// A call of a function with the contract `k` puts its arguments where that says. `map`: what the parameters stand for.
-fn Analyzer.follow(mut a: Analyzer, k: Callable, vals: Vec<Option<Val>>, map: Vec<Argument>, at: core.Span, who: str) {
-    for q in k.keeps { if q.index < vals.len() { if vals[q.index] is .Some(v) { a.send(v, q.at, at, "An argument kept by $who") } } }
+/// A call of a function with the contract `k` puts its arguments where that says. `results`: what calling each of them returns.
+/// `map`: what the parameters stand for.
+fn Analyzer.follow(mut a: Analyzer, k: Callable, vals: Vec<Option<Val>>, results: Vec<Val>, map: Vec<Argument>, at: core.Span, who: str) {
+    for q in k.keeps { if q.index < vals.len() {
+        if q.result { a.send(results[q.index], q.at, at, "The result of a callback, which $who keeps,") } else if vals[q.index] is .Some(v) { a.send(v, q.at, at, "An argument kept by $who") }
+    } }
     let given = map.clone()
     if map.is_empty() { for i in 0..std.num.min(k.params.len(), vals.len()) { if vals[i] is .Some(v) {
         given.push(a.argument(k.params[i], v))
@@ -2019,7 +2039,7 @@ fn Analyzer.follow(mut a: Analyzer, k: Callable, vals: Vec<Option<Val>>, map: Ve
     // Whoever gets to keep an argument may call it while this lasts.
     for i in 0..std.num.min(k.params.len(), vals.len()) { if vals[i] is .Some(x) {
         let kept = false
-        for q in k.keeps { if q.index == i && !q.at.shares { kept = true } }
+        for q in k.keeps { if q.index == i && !q.result && !q.at.shares { kept = true } }
         for to in k.forks { if to.callback == Option.Some(k.params[i]) { kept = false } }
         if kept { for to in a.tasks_of(x) { if to.effect.is_some() && !to.ctx.withs.is_empty() { a.fork_uses(to, at) } } }
     } }
@@ -2040,6 +2060,26 @@ fn Analyzer.invoked(a: Analyzer, v: Val) -> Val {
     if v.call is .Some(i) { return a.calls[i].ret.clone() }
     let out = Val { puts: v.puts.clone() }
     for r in v.roots { if a.roots[r.root].kind != RootKind.Continuation { out.roots.push(r.clone()) } }
+    out
+}
+
+/// What calling the argument `v` returns, for a function that keeps that. Of a parameter it's known at each call, and an
+/// exit returns nothing.
+fn Analyzer.outcome(mut a: Analyzer, v: Val) -> Val {
+    let out = a.invoked(v)
+    if v.call.is_some() { return out }
+    out.roots.retain { r => !(r.path.is_empty() && a.exit_roots.contains(r.root)) }
+    for r in mut out.roots { if r.path.is_empty() { if a.roots[r.root].kind is .Param(i) { r.root = a.param_result(r.root, i) } } }
+    out
+}
+
+/// What calling each of the arguments returns. It's plain data when its type says so, also when nothing else is known of it.
+fn Analyzer.outcomes(mut a: Analyzer, vals: Vec<Option<Val>>, args: Vec<ast.Arg>) -> Vec<Val> {
+    let out: Vec<Val> = []
+    for i in 0..vals.len() {
+        let plain = if i < args.len() && args[i] is .Expr(x) { a.checked.returns_plain(x) } else { false }
+        out.push(if vals[i] is .Some(v) && !plain { a.outcome(v) } else { Val {} })
+    }
     out
 }
 
@@ -2072,8 +2112,8 @@ fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Arg>, open: core
     let known: Option<u64> = .None
     if second.call is .Some(i) { if !a.calls[i].declared { known = .Some(i) } }
     if known is .Some(i) {
-        for q in a.calls[i].keeps.clone() { if q.index == 0 { a.send(first, q.at, open, "An item kept by the callback of `List.$name`") } }
-        a.follow(Callable { params: a.calls[i].params.clone(), gives: a.calls[i].gives.clone(), forks: a.calls[i].forks.clone() }, [.Some(first.opaque())], [], open, "the callback of `List.$name`")
+        for q in a.calls[i].keeps.clone() { if q.index == 0 { a.send(if q.result { a.outcome(first) } else { first.clone() }, q.at, open, "An item kept by the callback of `List.$name`") } }
+        a.follow(Callable { params: a.calls[i].params.clone(), gives: a.calls[i].gives.clone(), forks: a.calls[i].forks.clone() }, [.Some(first.opaque())], [], [], open, "the callback of `List.$name`")
     } else {
         a.feed(second, first, open, "`List.$name`")
         for to in a.tasks_of(second) { a.fork_uses(to, open) }

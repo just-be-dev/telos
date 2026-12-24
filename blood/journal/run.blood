@@ -346,8 +346,8 @@ pub fn DurableRun.answer_together(mut r: DurableRun, answers: Vec<(Correlation, 
 }
 
 /// Cancel the run at a pending operation: commit the cancellation, then unwind. Requests its
-/// cleanup makes are journaled and answered like any other. While a release runs the
-/// cancellation waits: the operation stays pending and the run unwinds once it is answered.
+/// cleanup makes are journaled and answered like any other. While an acquire or a release runs the
+/// cancellation waits (§9.7): the operation stays pending and the run unwinds once it is answered.
 pub fn DurableRun.cancel(mut r: DurableRun, c: Correlation) -> Status needs { Store } fails { JournalError } {
     r.check_writable()?
     let i = r.pending_index(c)?
@@ -397,7 +397,7 @@ fn DurableRun.take_delivered(mut r: DurableRun, tokens: Vec<embed.Token>) -> Vec
     out
 }
 
-/// Start cancelling at pending operation `i`; it stays pending only while a release masks that.
+/// Start cancelling at pending operation `i`; it stays pending only while an acquire or a release needs its answer.
 fn DurableRun.cancel_at(mut r: DurableRun, i: u64) fails { JournalError } {
     match (try r.execution[0].begin_cancel(r.pending[i].token)) {
         .Ok(c) => if c == embed.Cancel.Unwinding { r.drop_pending(i) }

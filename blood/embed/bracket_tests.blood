@@ -1,0 +1,208 @@
+/// `bracket` when a cancellation meets its acquire (§9.7): once the acquire began it finishes, and what it acquired is released.
+namespace embed
+
+/// Runs `main` with these acts of the host and tells what it saw: `+x` answers the request `x`, `!x` cancels the run at it, `?x` too
+/// because `x` failed, and acts with `&` between them come together.
+fn acted(text: str, acts: str) -> str fails { LoadError, CallError } {
+    let x = started(text, if text.contains("effect Other") { ["Net", "Other"] } else { ["Net"] })?
+    x.granted = ["Net"]
+    let out: str = next_asked(mut x)
+    for turn in acts.split(" ") {
+        for act in turn.split("&") {
+            let label = "\"${act[1..act.len()]}\""
+            let how: str = "none"
+            for o in x.outstanding() { if o.request.args[0].display() == label {
+                how = if act.starts_with("+") { match (try x.complete(o.token, .Unit)) { .Ok(_) => "", .Err(e) => e.message() } } else { match if act.starts_with("?") { x.give_up(o.token)? } else { x.begin_cancel(o.token)? } { .Unwinding => "stops", .Deferred => "waits" } }
+            } }
+            out.push(" $act${if how == "" { "" } else { "($how)" }}")
+        }
+        out.push(" -> ${next_asked(mut x)}")
+    }
+    out
+}
+
+fn next_asked(mut x: Execution) -> str {
+    let p = next(mut x)
+    if !p.starts_with("suspended") { return p }
+    let asked = [o.request.args[0].display().replace("\"", "") for o in x.outstanding()]
+    std.text.join(asked, ",")
+}
+
+const NET: str = """
+    effect Net = | Ask(label: String) -> Unit
+    error Boom
+    effect Pool =
+        | Open(label: String) -> Unit
+        | Close(label: String) -> Unit
+    impl Shared for Pool {
+        mut open = 0
+        Open(label) => {
+            Net.Ask(label)
+            open = open + 1
+        }
+        Close(label) => {
+            Net.Ask(label)
+            open = open - 1
+        }
+    }
+    fn hold(name: String) requires Net {
+        bracket(fn { Net.Ask("open.{name}") }, fn(_) { Net.Ask("close.{name}") }, fn(_) { Net.Ask("use.{name}") })
+    }
+    fn quit(exit: fn(Unit) -> Never) -> Unit {
+        exit(())
+    }
+    fn fails() -> Result<Unit, Boom> requires Net {
+        Net.Ask("b")
+        Boom
+    }
+
+    """
+
+/// What each of `cases`, acts and what the host has to see, does otherwise.
+fn wrong(body: str, cases: Vec<(str, str)>) -> str {
+    let out: str = "\n"
+    for (acts, wanted) in cases {
+        let got = acted("$NET$body", acts) catch { LoadError.Artifact(e) => "refused: $e", _ => "it doesn't start" }
+        if got != wanted { out.push("$acts: $got\n") }
+    }
+    if out == "\n" { "" } else { out }
+}
+
+test "a cancel waits for the acquire, then releases without the use" {
+    assert wrong("fn main() requires Net { hold(\"a\") }", [
+        ("!open.a", "open.a !open.a(waits) -> open.a")
+        ("!open.a +open.a +close.a", "open.a !open.a(waits) -> open.a +open.a -> close.a +close.a -> cancelled")
+        ("+open.a !use.a", "open.a +open.a -> use.a !use.a(stops) -> close.a")
+        ("+open.a +use.a !close.a +close.a", "open.a +open.a -> use.a +use.a -> close.a !close.a(waits) -> close.a +close.a -> cancelled")
+        ("?open.a", "open.a ?open.a(stops) -> cancelled")
+    ]) == ""
+}
+
+test "an acquire of two steps doesn't lose the first" {
+    let body = "fn main() requires Net { bracket(fn {\n Net.Ask(\"one\")\n Net.Ask(\"two\") }, fn(_) { Net.Ask(\"close\") }, fn(_) { Net.Ask(\"use\") }) }"
+    assert wrong(body, [
+        ("+one !two +two +close", "one +one -> two !two(waits) -> two +two -> close +close -> cancelled")
+        ("!one +one +two +close", "one !one(waits) -> one +one -> two +two -> close +close -> cancelled")
+        ("+one ?two", "one +one -> two ?two(stops) -> cancelled")
+    ]) == ""
+}
+
+test "an answer and a cancel arrive together" {
+    let body = "fn main() requires Net { Task.scope(fn {\n let a = Task.Fork(fn { hold(\"a\") })\n let b = Task.Fork(fn { fails() })\n () }) }"
+    assert wrong(body, [
+        ("+open.a&+b +close.a", "open.a,b +open.a +b -> close.a +close.a -> done Err(Boom)")
+        ("+b&+open.a +close.a", "open.a,b +b +open.a -> close.a +close.a -> done Err(Boom)")
+        ("+open.a&!b +close.a", "open.a,b +open.a !b(stops) -> close.a +close.a -> cancelled")
+        ("!b&+open.a +close.a", "open.a,b !b(stops) +open.a -> close.a +close.a -> cancelled")
+        ("!open.a&+open.a +close.a", "open.a,b !open.a(waits) +open.a -> close.a +close.a -> cancelled")
+        ("+b +open.a +close.a", "open.a,b +b -> open.a +open.a -> close.a +close.a -> done Err(Boom)")
+        ("+b ?open.a", "open.a,b +b -> open.a ?open.a(stops) -> cancelled")
+        ("?b +open.a +close.a", "open.a,b ?b(stops) -> open.a +open.a -> close.a +close.a -> cancelled")
+        ("?open.a", "open.a,b ?open.a(stops) -> cancelled")
+    ]) == ""
+}
+
+test "brackets in an acquire, a use and a release" {
+    let inside = "fn main() requires Net { bracket(fn { hold(\"in\") }, fn(_) { Net.Ask(\"close\") }, fn(_) { Net.Ask(\"use\") }) }"
+    assert wrong(inside, [
+        ("!open.in +open.in +use.in +close.in +close", "open.in !open.in(waits) -> open.in +open.in -> use.in +use.in -> close.in +close.in -> close +close -> cancelled")
+        ("+open.in !use.in +use.in +close.in +close", "open.in +open.in -> use.in !use.in(waits) -> use.in +use.in -> close.in +close.in -> close +close -> cancelled")
+        ("+open.in ?use.in +close.in", "open.in +open.in -> use.in ?use.in(stops) -> close.in +close.in -> cancelled")
+        ("+open.in +use.in ?close.in +close.in +close", "open.in +open.in -> use.in +use.in -> close.in ?close.in(waits) -> close.in +close.in -> close +close -> cancelled")
+    ]) == ""
+    let within = "fn main() requires Net { bracket(fn { Net.Ask(\"open\") }, fn(_) { Net.Ask(\"close\") }, fn(_) { hold(\"in\") }) }"
+    assert wrong(within, [
+        ("+open !open.in +open.in +close.in +close", "open +open -> open.in !open.in(waits) -> open.in +open.in -> close.in +close.in -> close +close -> cancelled")
+        ("+open ?open.in +close", "open +open -> open.in ?open.in(stops) -> close +close -> cancelled")
+    ]) == ""
+    let after = "fn main() requires Net { bracket(fn { Net.Ask(\"open\") }, fn(_) { hold(\"in\") }, fn(_) { Net.Ask(\"use\") }) }"
+    assert wrong(after, [
+        ("!open +open +open.in +use.in +close.in", "open !open(waits) -> open +open -> open.in +open.in -> use.in +use.in -> close.in +close.in -> cancelled")
+        ("+open +use !open.in +open.in +use.in +close.in", "open +open -> use +use -> open.in !open.in(waits) -> open.in +open.in -> use.in +use.in -> close.in +close.in -> cancelled")
+        ("+open +use ?open.in +open.in +use.in +close.in", "open +open -> use +use -> open.in ?open.in(waits) -> open.in +open.in -> use.in +use.in -> close.in +close.in -> cancelled")
+    ]) == ""
+}
+
+test "an acquire that fails has nothing to release" {
+    let body = "fn main() requires Net { bracket(fn { fails() }, fn(_) { Net.Ask(\"close\") }, fn(_) { Net.Ask(\"use\") }) }"
+    assert wrong(body, [("+b", "b +b -> done Err(Boom)"), ("!b +b", "b !b(waits) -> b +b -> cancelled"), ("?b", "b ?b(stops) -> cancelled")]) == ""
+}
+
+test "leaving an acquire or a release early doesn't lose the cancel" {
+    let body = "fn main() requires Net {\n boundary(fn(exit) { bracket(fn { ACQUIRE }, fn(_) { RELEASE }, fn(_) { () }) })\n Net.Ask(\"after\") }"
+    let leaves = "Net.Ask(\"now\")\n quit(exit)"
+    assert wrong(body.replace("ACQUIRE", leaves).replace("RELEASE", "Net.Ask(\"close\")"), [("+now", "now +now -> after"), ("!now +now", "now !now(waits) -> now +now -> cancelled")]) == ""
+    assert wrong(body.replace("ACQUIRE", "()").replace("RELEASE", leaves), [("+now", "now +now -> after"), ("!now +now", "now !now(waits) -> now +now -> cancelled")]) == ""
+    // Here a handler drops the rest of the acquire.
+    let dropped = """
+        effect Quit = | Now -> Unit
+        impl Quits for Quit {
+            Now, _ => ()
+        }
+        fn main() requires Net {
+            { bracket(fn {
+                Net.Ask("now")
+                Quit.Now
+            }, fn(_) { Net.Ask("close") }, fn(_) { () }) } given Quits
+            Net.Ask("after")
+        }
+        """
+    assert wrong(dropped, [("+now", "now +now -> after"), ("!now +now", "now !now(waits) -> now +now -> cancelled")]) == ""
+}
+
+test "tasks of an acquire" {
+    let forks = "fn main() requires Net { bracket(fn { Task.scope(fn {\n let a = Task.Fork(fn { Net.Ask(\"a\") })\n let b = Task.Fork(fn { Net.Ask(\"b\") })\n a.Join\n b.Join }) }, fn(_) { Net.Ask(\"close\") }, fn(_) { Net.Ask(\"use\") }) }"
+    assert wrong(forks, [
+        ("!a +a +b +close", "a,b !a(waits) -> a,b +a -> b +b -> close +close -> cancelled")
+        ("+a !b +b +close", "a,b +a -> b !b(waits) -> b +b -> close +close -> cancelled")
+        ("?a", "a,b ?a(stops) -> cancelled")
+    ]) == ""
+    // The host gives up on one that another one waits for.
+    let chained = forks.replace("Net.Ask(\"b\")", "a.Join\n Net.Ask(\"b\")")
+    assert wrong(chained, [("?a", "a ?a(stops) -> cancelled"), ("+a ?b", "a +a -> b ?b(stops) -> cancelled")]) == ""
+    // This one waits for a task that is cancelled with it, so it can't finish.
+    let joins = "fn main() requires Net { Task.scope(fn {\n let a = Task.Fork(fn { Net.Ask(\"a\") })\n let c = Task.Fork(fn { bracket(fn { a.Join }, fn(_) { Net.Ask(\"close\") }, fn(_) { Net.Ask(\"use\") }) })\n let b = Task.Fork(fn { fails() })\n () }) }"
+    assert wrong(joins, [("+b", "a,b +b -> done Err(Boom)"), ("!a", "a,b !a(stops) -> cancelled"), ("+a&+b +close", "a,b +a +b -> close +close -> done Err(Boom)"), ("+a !use +close", "a,b +a -> b,use !use(stops) -> close +close -> cancelled")]) == ""
+}
+
+test "an actor acquires" {
+    let body = "fn main() requires Net { actor(Shared, fn { bracket(fn { Pool.Open(\"open.a\") }, fn(_) { Pool.Close(\"close.a\") }, fn(_) { bracket(fn { Pool.Open(\"open.b\") }, fn(_) { Pool.Close(\"close.b\") }, fn(_) { Net.Ask(\"use\") }) }) }) }"
+    assert wrong(body, [
+        ("!open.a +open.a +close.a", "open.a !open.a(waits) -> open.a +open.a -> close.a +close.a -> cancelled")
+        ("+open.a !open.b +open.b +close.b +close.a", "open.a +open.a -> open.b !open.b(waits) -> open.b +open.b -> close.b +close.b -> close.a +close.a -> cancelled")
+        ("+open.a ?open.b +open.b +close.a", "open.a +open.a -> open.b ?open.b(waits) -> open.b +open.b -> close.a +close.a -> cancelled")
+        ("?open.a", "open.a ?open.a(waits) -> cancelled")
+    ]) == ""
+}
+
+test "an acquire that asks for what the host doesn't provide" {
+    let body = "effect Other = | Go -> Unit\n fn main() requires { Net, Other } { Task.scope(fn {\n let a = Task.Fork(fn { hold(\"a\") })\n let b = Task.Fork(fn { bracket(fn { Net.Ask(\"b\") }, fn(_) { Net.Ask(\"close.b\") }, fn(_) { PLACE }) })\n () }) }"
+    let steps = "Net.Ask(\"now\")\n Other.Go"
+    assert wrong(body.replace("PLACE", steps), [("+b +now +close.b +open.a +close.a", "open.a,b +b -> open.a,now +now -> open.a,close.b +close.b -> open.a +open.a -> close.a +close.a -> Unhandled operation Other.Go: the host does not provide Other")]) == ""
+    assert wrong(body.replace("PLACE", "bracket(fn { $steps }, fn(_) { Net.Ask(\"close\") }, fn(_) { () })"), [("+b +now +close.b +open.a +close.a", "open.a,b +b -> open.a,now +now -> open.a,close.b +close.b -> open.a +open.a -> close.a +close.a -> Unhandled operation Other.Go: the host does not provide Other")]) == ""
+}
+
+test "an acquire that waits for a delegated task" {
+    let inner = "bracket(fn { ACQUIRE }, fn(_) { Net.Ask(\"close\") }, fn(_) { Net.Ask(\"use\") })"
+    // The resolver is with another child of the scope that made the task.
+    let beside = "fn main() requires Net { Task.scope(fn {\n let (answer, resolve) = Task.Delegate\n Task.Fork(fn {\n Net.Ask(\"make\")\n let _ = resolve(()) })\n Task.Fork(fn { $inner })\n Task.Fork(fn { fails() })\n () }) }"
+    assert wrong(beside.replace("ACQUIRE", "answer.Join"), [
+        ("!make", "make,b !make(stops) -> cancelled")
+        ("+b", "make,b +b -> done Err(Boom)")
+        ("+make +use +close +b", "make,b +make -> b,use +use -> b,close +close -> b +b -> done Err(Boom)")
+        ("+make !use +close", "make,b +make -> b,use !use(stops) -> close +close -> cancelled")
+        ("+make&+b +close", "make,b +make +b -> close +close -> done Err(Boom)")
+        ("+b&+make", "make,b +b +make -> done Err(Boom)")
+        ("+make&!b", "make,b +make !b(stops) -> cancelled")
+    ]) == ""
+}
+
+test "an acquire that makes a delegated task" {
+    let own = "fn main() -> Result<Unit, Abandoned> requires Net { bracket(fn { Task.scope(fn {\n let (answer, resolve) = Task.Delegate\n Task.Fork(fn {\n Net.Ask(\"make\")\n let _ = resolve(()) })\n answer.Join! })! }, fn(_) { Net.Ask(\"close\") }, fn(_) { Net.Ask(\"use\") }) }"
+    assert wrong(own, [("!make +make +close", "make !make(waits) -> make +make -> close +close -> cancelled"), ("+make !use +close", "make +make -> use !use(stops) -> close +close -> cancelled"), ("?make", "make ?make(stops) -> cancelled")]) == ""
+    // Another task has the resolver, and is cancelled with this one.
+    let sent = "fn main() requires Net { Task.scope(fn {\n let (box, put) = Task.Delegate\n Task.Fork(fn { bracket(fn { Task.scope(fn {\n let (answer, resolve) = Task.Delegate\n let _ = put(resolve)\n answer.Join }) }, fn(_) { Net.Ask(\"close\") }, fn(_) { Net.Ask(\"use\") }) })\n Task.Fork(fn { match box.Join {\n Ok(resolve) => {\n Net.Ask(\"make\")\n let _ = resolve(()) }\n Err(_) => () } })\n Task.Fork(fn { Net.Ask(\"b\") })\n () }) }"
+    assert wrong(sent, [("!make", "make,b !make(stops) -> cancelled"), ("?make", "make,b ?make(stops) -> cancelled"), ("+make&!b", "make,b +make !b(stops) -> cancelled"), ("!b&+make", "make,b !b(stops) +make -> cancelled"), ("+make +use +close +b", "make,b +make -> b,use +use -> b,close +close -> b +b -> done Ok(())")]) == ""
+    // `Abandoned` fails the acquire, unless it makes do without the answer.
+    assert wrong(sent.replace("let _ = put(resolve)\n answer.Join", "let _ = put(resolve)\n let _ = answer.Join\n Net.Ask(\"own\")"), [("!make +own +close", "make,b !make(stops) -> own +own -> close +close -> cancelled"), ("!b +own +close", "make,b !b(stops) -> own +own -> close +close -> cancelled")]) == ""
+}

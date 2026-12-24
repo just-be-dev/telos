@@ -18,6 +18,9 @@ fn holding(e: u64) -> Vec<Vec<Do>> {
         [hold([.Log(0)], [.Ask(0), .Fail(e)], [.Ask(0)])]
         // An acquire that waits.
         [hold([.Ask(0)], [.Log(0)], [.Ask(0)])]
+        // One that fails, and one that takes two steps.
+        [hold([.Ask(0), .Fail(e)], [.Log(0)], [])]
+        [hold([.Ask(0), .Ask(0)], [.Log(0)], [])]
         // Two resources.
         [hold([.Log(0)], [.Log(0)], [hold([.Log(0)], [.Ask(0)], [.Ask(0)])])]
     ]
@@ -133,12 +136,56 @@ fn served() -> Vec<Vec<Do>> {
     out
 }
 
-/// Part `i` of `of` of `twos`, `nested`, `around` and `served`.
+/// Everything an acquire can do, in a child beside another one, in an actor's caller, in a use and in a release.
+fn acquiring() -> Vec<Vec<Do>> {
+    let bodies: Vec<Vec<Do>> = [
+        [.Ask(0)]
+        [.Ask(0), .Ask(0)]
+        [.Ask(0), .Fail(1)]
+        // It needs the other child.
+        [.Join(0)]
+        [.Look(0), .Ask(0)]
+        // It leaves the `boundary` around it.
+        [.Ask(0), .Leave]
+        [hold([.Ask(0)], [.Ask(0)], [.Ask(0)])]
+        // It has tasks.
+        [scoped([[.Ask(0)]], [.Join(0)])]
+        [scoped([[.Ask(0)], [.Ask(0), .Fail(1)]], [])]
+        [scoped([[.Ask(0)], [.Look(0), .Ask(0)]], [])]
+        [scoped([[.Ask(0)]], [.Ask(0), .Leave])]
+        [.Serve([.Call(0)])]
+        [.Call(0)]
+        [.Call(0), .Ask(0)]
+    ]
+    let others: Vec<Vec<Do>> = [[.Ask(0)], [.Ask(0), .Fail(2)], [.Call(0)]]
+    let out: Vec<Vec<Do>> = []
+    for a in bodies {
+        let needs = a[0] is .Join(_) | .Look(_)
+        let user = hold(a, [.Log(0)], [.Log(0)])
+        for other in others {
+            out.push([.Serve([scoped([other.clone(), [.Boundary([user.clone()])]], [])]), .Log(0)])
+            out.push([.Serve([scoped([other.clone(), [.Boundary([hold([.Log(0)], [.Call(0)], [user.clone()])])]], [.Ask(0), .Leave])]), .Log(0)])
+        }
+        if needs { continue }
+        out.push([.Serve([.Boundary([hold([.Log(0)], [user.clone(), .Log(0)], [.Ask(0)]), .Log(0)])]), .Log(0)])
+        out.push([.Serve([.Boundary([hold([user.clone()], [.Ask(0)], [.Ask(0)]), .Log(0)])]), .Log(0)])
+    }
+    // The same for a release that leaves.
+    let releases: Vec<Vec<Do>> = [[.Ask(0), .Leave], [.Leave]]
+    for r in releases { for b in plain(1) {
+        out.push([.Boundary([hold([.Log(0)], r, b)]), .Log(0)])
+        out.push([scoped([[.Boundary([hold([.Log(0)], r, b), .Log(0)]), .Ask(0)], [.Ask(0), .Fail(2)]], []), .Log(0)])
+    } }
+    out
+}
+
+/// Part `i` of `of` of `twos`, `nested`, `around`, `served` and `acquiring`.
 fn part(i: u64, of: u64) -> Vec<Vec<Do>> {
     let all = twos()
     all.append_move(nested())
     all.append_move(around())
     all.append_move(served())
+    all.append_move(acquiring())
     // The factor spreads the large programs over the parts.
     [all[j].clone() for j in 0..all.len() if j * 1009 % all.len() % of == i]
 }
@@ -168,7 +215,7 @@ fn Draw.steps(mut d: Draw, mut t: std.Tape, deep: u64, forks: u64, leaves: bool)
                 out.push(if leaves && t.bool() { Do.Leave } else { Do.Fail(t.pick(4)) })
                 return out
             }
-            5 | 6 => out.push(hold(d.steps(mut t, 0, 0, false), d.steps(mut t, deep - 1, 0, false), d.steps(mut t, deep - 1, forks, leaves)))
+            5 | 6 => out.push(hold(d.steps(mut t, deep - 1, 0, leaves), d.steps(mut t, deep - 1, 0, leaves), d.steps(mut t, deep - 1, forks, leaves)))
             7 => out.push(.Serve(d.steps(mut t, deep - 1, 0, false)))
             _ => {
                 let kids: Vec<Vec<Do>> = []

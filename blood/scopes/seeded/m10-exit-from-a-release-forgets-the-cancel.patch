@@ -1,0 +1,13 @@
+Found as: ends ok though cancelled, interrupted after 
+diff --git a/blood/runtime/machine.blood b/blood/runtime/machine.blood
+index cac5939..2868d37 100644
+--- a/blood/runtime/machine.blood
++++ b/blood/runtime/machine.blood
+@@ -207,7 +207,6 @@ fn leave(mut m: Machine) fails { Trap } {
+                 if t == TR_DEFECT { defect_cause(mut m, m.t_id) }
+                 transfer(mut m, a, b, c)
+             } else if nk == NX_TRANSFER && a == TR_CANCEL && t != TR_DEFECT { transfer(mut m, TR_CANCEL, 0, 0) }
+-            if m.t_kind != TR_DEFECT { let _ = end_mask(mut m) }
+             continue
+         }
+         if k == F_ACQUIRE {

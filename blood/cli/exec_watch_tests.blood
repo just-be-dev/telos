@@ -59,6 +59,30 @@ test "a save cancels a run that waits for an answer" {
     }
 }
 
+/// A run that acquires what the host gives, and is then busy.
+const ACQUIRING: str = "${LOG}fn main() requires { Log, Ask } { bracket(fn { Ask.Name }, fn(n) { Log.Ev(n) }, fn(_) { spin() }) }\n"
+
+test "a save cancels a run that acquires something once that has its answer" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let seen = printed(ACQUIRING, granting(), [("p", "${LOG}fn main() { 7 }\n"), ("in", "\"x\"\n"), ("in", "()\n")])?
+        assert seen == "? Ask.Name()\n? Log.Ev(\"x\")\n7\n|$WATCHING$CHANGED$CANCELLED"
+    }
+}
+
+test "the end of input cancels a run that acquires something" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let next: Vec<(str, str)> = [("end", ""), ("p", "${LOG}fn main() { 7 }\n")]
+        assert printed(ACQUIRING, granting(), next)? == "? Ask.Name()\n7\n|$WATCHING$CANCELLED$CHANGED"
+    }
+}
+
+test "input that ends after a save cancels a run that acquires something" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
+        let next: Vec<(str, str)> = [("p", "${LOG}fn main() { 7 }\n"), ("end", "")]
+        assert printed(ACQUIRING, granting(), next)? == "? Ask.Name()\n7\n|$WATCHING$CHANGED$CANCELLED"
+    }
+}
+
 test "a refused program leaves the old run alone" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
         let steps: Vec<(str, str)> = [("p", "fn main() { 1 + true }\n"), ("in", "\"x\"\n()\n")]
@@ -76,8 +100,7 @@ test "a save during the cleanup is what runs next" {
 
 test "what the host gave a run is released" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, std.sys.Stdio.Capture, Answers.Test } {
-        let text = "${LOG}fn main() requires { Log, Ask } { bracket(fn { Ask.Name }, fn(n) { Log.Ev(n) }, fn(_) { spin() }) }\n"
-        let seen = printed(text, granting(), [("in", "\"x\"\n"), ("p", "${LOG}fn main() { 7 }\n"), ("in", "()\n")])?
+        let seen = printed(ACQUIRING, granting(), [("in", "\"x\"\n"), ("p", "${LOG}fn main() { 7 }\n"), ("in", "()\n")])?
         assert seen == "? Ask.Name()\n? Log.Ev(\"x\")\n7\n|$WATCHING$CHANGED$CANCELLED"
     }
 }
