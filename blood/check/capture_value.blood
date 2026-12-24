@@ -84,6 +84,8 @@ struct Place {
     exit: bool = false
     /// The cell that holds it then.
     cell: Option<u64> = .None
+    /// The cell whose contents are called with it.
+    called: Option<u64> = .None
     /// The callback, by its parameter root, that it is given to.
     callback: Option<u64> = .None
     /// The effect whose handler gets it, as argument `arg` of `op`, or that a task forked into `ctx` performs, or into a scope
@@ -174,6 +176,7 @@ fn left_places(all: Vec<Place>, known: Vec<u64>) -> Vec<Place> {
     let out: Vec<Place> = []
     for p in all {
         if p.callback is .Some(f) { if !known.contains(f) { continue } }
+        if p.called.is_some() { continue }
         let q = Place { ctx: Ctx { frames: [], withs: [] }, cell: .None, instance: .None, at: .None, ..p.clone() }
         if p.effect.is_none() { q = Place { op: "", arg: 0, ..move q } }
         place_add(mut out, q)

@@ -93,6 +93,13 @@ struct ReadBy {
     what: str
 }
 
+/// The function in a cell is called with `val`.
+struct CalledWith {
+    val: Val
+    at: core.Span
+    who: str
+}
+
 struct LoopEntry {
     frame: u64
     ctx: Ctx
@@ -135,6 +142,9 @@ struct Analyzer {
     /// The root of what each cell holds, and where a closure that read the cell takes that.
     held: Map<u64, u64>
     bounds: Map<u64, Vec<ReadBy>>
+    /// What functions that are read from a cell in a closure are called with, and the cells for which that is looked at now.
+    called: Map<u64, Vec<CalledWith>>
+    calling: Vec<u64> = []
     /// The installation of each instance root.
     installed: Map<u64, u64>
     scopes: Vec<Entry> = []
@@ -323,7 +333,7 @@ fn CheckedTypes.requests(t: CheckedTypes, e: ast.Expr, name: str) -> bool {
 /// Run the pass over `p`, whose expressions were typed as in `checked`.
 fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
     let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
-        gone: Map.new(), op_params: Map.new(), clauses: Map.new(), held: Map.new(), bounds: Map.new(), installed: Map.new()
+        gone: Map.new(), op_params: Map.new(), clauses: Map.new(), held: Map.new(), bounds: Map.new(), called: Map.new(), installed: Map.new()
         stateful_instances: Set.new(), exit_roots: Set.new(), exits_given: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
     // The last declaration of a name wins, as in Rust's maps.
     let units: Map<str, u64> = Map.new()
@@ -716,6 +726,7 @@ fn Analyzer.send(mut a: Analyzer, v: Val, to: Place, site: core.Span, what: str)
         return
     }
     if to.callback is .Some(f) { a.give(f, v, site); return }
+    if to.called is .Some(c) { a.call_held(c, v, site, "this callee"); return }
     if to.cell is .Some(c) { a.fill(c, v, site, what); return }
     if to.forked { if to.effect.is_none() { a.fork_checks(v, to.ctx, site) }; return }
     if to.effect.is_some() || to.instance.is_some() { a.request_arg(a.reached(to), to, v, site, what) } else { let _ = a.transfer(v, to.ctx, site, what) }
@@ -795,8 +806,34 @@ fn Analyzer.feed(mut a: Analyzer, target: Val, v: Val, site: core.Span, who: str
             // An argument that a handler kept from another request: nothing is known of it here.
             if a.frame_index(a.roots[r.root].frame()).is_some() { a.give(r.root, v, site) } else if a.handler != 0 { let _ = a.transfer(v, anywhere().ctx, site, what) }
         }
+        .Held(c) => a.call_held(c, v, site, who)
         _ => {}
     } }
+}
+
+/// Whatever the cell `c` holds, also later, may be called with `v`.
+fn Analyzer.call_held(mut a: Analyzer, c: u64, v: Val, site: core.Span, who: str) {
+    if a.frame_index(a.roots[c].frame()) is .Some(home) {
+        let rest = Val { puts: v.puts.clone() }
+        for r in v.roots {
+            // A parameter of the closure that calls it: whoever calls that closure gives it.
+            if a.live_param(r.root) { if a.roots[r.root].kind is .Param(index) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > home {
+                let keep = Keep { index, at: Place { called: .Some(c), ..anywhere() } }
+                if !a.frames[own].keeps.contains(keep) { a.frames[own].keeps.push(move keep) }
+                continue
+            } } }
+            rest.roots.push(r.clone())
+        }
+        if rest.roots.is_empty() && rest.puts.is_empty() { return }
+        let all = a.called.lookup(c) ?? []
+        for w in all { if w.val.puts == rest.puts && w.at == site && [r.root for r in w.val.roots] == [r.root for r in rest.roots] { return } }
+        all.push(CalledWith { val: rest.clone(), at: site, who: who.clone() })
+        a.called.insert(c, all)
+        if a.calling.contains(c) { return }
+        a.calling.push(c)
+        a.feed(a.contents.lookup(c) ?? Val {}, rest, site, who)
+        let _ = try a.calling.pop()
+    }
 }
 
 /// What someone outside its body can tell of a root: a lasting one, or its kind and name.
@@ -1250,6 +1287,10 @@ fn Analyzer.fill(mut a: Analyzer, c: u64, v: Val, at: core.Span, what: str) {
     let old = a.contents.lookup(c) ?? Val {}
     a.contents.insert(c, old.join(without(mut a.calls, v, args)))
     for b in a.bounds.lookup(c) ?? [] { a.send(v, b.at, at, b.what) }
+    if a.calling.contains(c) { return }
+    a.calling.push(c)
+    for w in a.called.lookup(c) ?? [] { a.feed(v, w.val, w.at, w.who) }
+    let _ = try a.calling.pop()
 }
 
 fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {

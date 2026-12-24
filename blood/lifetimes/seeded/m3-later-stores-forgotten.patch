@@ -1,13 +1,11 @@
 Found as: unsound: 
-diff --git a/blood/check/capture.blood b/blood/check/capture.blood
-index 9181ade..8db6155 100644
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -1175,7 +1175,6 @@ fn Analyzer.fill(mut a: Analyzer, c: u64, v: Val, at: core.Span, what: str) {
+@@ -1286,7 +1286,6 @@
      for q in v.roots { if a.roots[q.root].kind is .Param(_) { if a.frame_index(a.roots[q.root].frame()) is .Some(own) && own > (a.frame_index(home) ?? own) && home != a.handler { args.push(q.root) } } }
      let old = a.contents.lookup(c) ?? Val {}
      a.contents.insert(c, old.join(without(mut a.calls, v, args)))
 -    for b in a.bounds.lookup(c) ?? [] { a.send(v, b.at, at, b.what) }
- }
- 
- fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {
+     if a.calling.contains(c) { return }
+     a.calling.push(c)
+     for w in a.called.lookup(c) ?? [] { a.feed(v, w.val, w.at, w.who) }
