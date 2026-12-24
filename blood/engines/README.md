@@ -39,7 +39,7 @@ errors, functions, and what has the wrong type.
 | operators, both operands next to 0 or a power of two | 343,396 pairs |
 | functions of `Int8` and `UInt8` | all values: 131,072 pairs, and 73 counts for a shift |
 | functions of the other types | the same edges, all counts from -3 to 69 |
-| each instruction | 1,048 cases, STATES states |
+| each instruction | 1,048 cases, 1,735,354 states |
 | each program of one or two instructions, out of 56 with their jumps | 11,992, from 20 to 80 states of 576 |
 | each program of three | 1,143,574, from 20 states |
 | programs of 4 to 9 instructions | 4,000 random ones |
@@ -50,7 +50,7 @@ errors, functions, and what has the wrong type.
     BLOOD_TEST_TIMEOUT_MS=600000 blood test engines -k "three instructions" --seeds 0:1024 --release
     BLOOD_TEST_TIMEOUT_MS=600000 blood test engines -k "longer programs" --seeds 0:2000 --release
 
-These passed on 24 December 2026, in T1, 5 and T3 minutes.
+These passed on 24 December 2026, in about 1, 5 and 7 minutes.
 
 Only the row of `Int8` and `UInt8` covers all inputs. For 64 bits this is a search, not a proof: Blood 0.0.20 has no prover for all inputs of a function.
 
