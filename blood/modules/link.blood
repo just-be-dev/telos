@@ -579,7 +579,9 @@ fn public_member(names: Vec<Names>, ids: Vec<str>, m: u64, name: str, at: core.S
     if names[m].scope.contains(name) { out.push(error(PRIVATE_MEMBER, "$name is private to module ${ids[m]}", at)) } else {
         let d = error(UNKNOWN_MEMBER, "module ${ids[m]} has no member $name", at)
         // `at` is the whole path in types and patterns, so only a name written alone can be replaced.
-        d.advise(core.Advice { help: core.did_you_mean(name, names[m].exports.keys(), if at.len().to_u64() == name.len() { .Some(at) } else { .None }) })
+        let help = core.did_you_mean(name, if ids[m] == STD { std_members() } else { names[m].exports.keys() }, if at.len().to_u64() == name.len() { .Some(at) } else { .None })
+        if ids[m] == STD { if std_homes(name) is .Some(homes) { help = [core.Help { message: "$name is in $homes" }] } }
+        d.advise(core.Advice { help: move help })
         out.push(move d)
     }
     .None
@@ -708,7 +710,8 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     let opaque = sealed_names(decls, declarations, by_linked, sources, all, true)
     replace_defaults(mut decls, mut declarations, mods[main].id)
     let modules: Vec<str> = []
-    for m in order { modules.push(all[m].clone()) }
+    // The library declares nothing: its members are here by their own ids.
+    for m in order { if mods[m].entry || all[m] != STD { modules.push(all[m].clone()) } }
     let home = text_of(sources, main)
     Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed, opaque: move opaque, main: home }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
 }

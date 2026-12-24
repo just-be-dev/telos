@@ -25,6 +25,7 @@ fn check() {
 | Call the static counter example twice | Each call returns `(10, 11)`. No setup occurs at import. |
 | Re-export `Counter` and import it under another qualifier | One installation satisfies requests through both paths. |
 | Import a private member, collide two local names, form a cycle or use a wildcard | Reject during static checking. |
+| `import std`, then `std.list.map` and `std.json.Json` | The same functions and types as through `import std/list` and `import std/json`. No other standard module is loaded. |
 | Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
 | Reverse imports of overlapping canonical implementations | Reject both orders under §5.6. |

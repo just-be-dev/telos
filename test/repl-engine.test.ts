@@ -107,6 +107,14 @@ describe("REPL engine", () => {
     expect(text(repl.answer("Ajar(2)"))).toBe("Ajar(2)");
   });
 
+  it("loads what each input names of the whole library", async () => {
+    const repl = newEngine();
+    await repl.submit("import std");
+    expect(text(await repl.submit("std.list.length([1, 2])"))).toBe("2");
+    await repl.submit("fn top(xs: List<Int>) -> Int? { std.iterate.first(std.list.sort(xs)) }");
+    expect(text(await repl.submit("top([3, 1, 2])"))).toBe("Some(1)");
+  });
+
   it("refuses imports it cannot load and keeps the session", async () => {
     const repl = newEngine();
     const missing = errorOf(await repl.submit("import std/nothing"));

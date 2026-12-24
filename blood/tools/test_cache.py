@@ -123,6 +123,8 @@ write("rejected.telos", "import lib/a.{f}\nfn main() -> String { f() }\n")
 write("syntax.telos", "fn main( {\n")
 write("missing.telos", "import lib/none.{f}\nfn main() -> Int { f() }\n")
 write("bytes.telos", b"fn main() { \"\xff\" }\n")
+write("whole.telos", "import std\nfn main() { std.list.length([1, 2]) }\n")
+write("std.telos", "import std\nfn main() { std.list.length([1, 2, 3]) }\n")
 write("app.telos", """import std/cli.{Output}
 fn main(args: List<String>) -> Output { { code: 3, stdout: "out", stderr: "err" } }
 """)
@@ -153,6 +155,8 @@ same("an answer, after a refused one", ["run", "--entry", "asks", "--grant", "Lo
 same("the end of input", ["run", "--entry", "asks", "--grant", "Log", "main.telos"], "")
 same("standard input", ["run", "-"], "import lib/a.{f}\nfn main() -> Int { f() }\n")
 same("check of standard input", ["check", "-"], "import lib/a.{f}\nfn main() -> Int { f() }\n")
+same("the library in one import", ["run", "whole.telos"])
+same("a program with the name of the library", ["run", "std.telos"], kept=False)
 same("compile", ["compile", "--out", "o.telosc", "main.telos"])
 same("compile with warnings", ["compile", "--out", "o.telosc", "warns.telos"])
 same("compile to standard output", ["compile", "-o", "-", "main.telos"])

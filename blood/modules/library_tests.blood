@@ -1,0 +1,94 @@
+/// `import std`, the library as one module (spec §11.5), over modules in memory.
+namespace modules
+
+/// The modules of the program `texts`, its own left out, or what is wrong with it.
+fn loaded(texts: Vec<Text>) -> str {
+    let own = [t.id.clone() for t in texts]
+    match linking(texts) {
+        .Ok(l) => std.text.join([m.clone() for m in l.modules if !own.contains(m)], " ")
+        .Err(r) => std.text.join([r.sources.explain(d) for d in r.diagnostics], "\n")
+    }
+}
+
+fn main_with(text: str) -> Vec<Text> { [Text { id: "main", text: text.clone() }] }
+
+test "importing the library loads the modules that the file names" {
+    let maps = "fn main() { std.list.map([1], fn(x: Int) { x }) }\n"
+    let alone = loaded(main_with("import std/list\n${maps.replace("std.", "")}"))
+    assert alone.contains("std/list") && !alone.contains("std/json")
+    assert loaded(main_with("import std\n$maps")) == alone
+    assert loaded(main_with("import std as s\n${maps.replace("std.", "s.")}")) == alone
+    assert loaded(main_with("import std.{list}\n${maps.replace("std.", "")}")) == alone
+    assert loaded(main_with("import std.{list as l}\n${maps.replace("std.list", "l")}")) == alone
+    // None, where nothing is named, or something else has the name.
+    for text in ["import std\nfn main() { 1 }\n", "import std\nfn main(x: { std: Int }) { x.std }\n", "// std.list\nimport std\nfn main() { \"std.list\" }\n"] { assert loaded(main_with(text)) == "" }
+}
+
+test "the library's names work wherever a module's do" {
+    let text = """
+import std
+fn whole(j: std.json.Json) -> Int? {
+    match j {
+        std.json.Integer(n) => Some(n)
+        _ => None
+    }
+}
+fn shown(x: Int) requires std.display.Display<Int> { std.display.Display<Int>.display(x) }
+fn kept() { std.cache.cached }
+fn main() { [1] |> std.iterate.first }
+"""
+    assert loaded(main_with(text)).contains("std/json")
+}
+
+test "two files name different parts of the library" {
+    let list: Vec<Text> = [
+        Text { id: "main", text: "import a\nimport std\nfn main() { (a.f(), std.string.join([], \"\")) }\n" }
+        Text { id: "a", text: "import std\npub fn f() { std.int.max(1, 2) }\n" }
+    ]
+    let all = loaded(list)
+    assert all.contains("std/int") && all.contains("std/string") && !all.contains("std/json")
+}
+
+test "a file that re-exports the library gives all of it" {
+    let list: Vec<Text> = [
+        Text { id: "main", text: "import base\nfn main() { base.std.int.max(1, 2) }\n" }
+        Text { id: "base", text: "pub import std\n" }
+    ]
+    assert loaded(list).split(" ").len() == std_paths().len()
+}
+
+test "what the library does not have" {
+    assert loaded(main_with("import std\nfn main() { std.lst.map() }\n")) == "main.telos:2:17: error[unknown-member]: module std has no member lst\n    help: did you mean `list`?"
+    assert loaded(main_with("import std.{map}\n")) == "main.telos:1:13: error[unknown-member]: module std has no member map\n    help: map is in std/iterate, std/list, std/option, std/result and std/task"
+    assert loaded(main_with("import std.{nothing_like_it}\n")) == "main.telos:1:13: error[unknown-member]: module std has no member nothing_like_it"
+    assert loaded(main_with("import std\nfn main() { std.list }\n")) == "main.telos:2:13: error[unknown-name]: list is a module, not a value: name one of its members"
+}
+
+test "a host is never asked for the library and cannot stand in for it" {
+    let graph = ModuleGraph.new("main", Limits {})
+    graph.resolved(0, "main")?
+    graph.loaded(1, "main.telos", "import std\nimport other\nfn main() { std.int.max(1, 2) }")?
+    let asked = graph.requests()
+    assert asked.len() == 1
+    assert asked[0] is .Resolve { specifier: "other", .. }
+    graph.resolved(2, "std")?
+    match (try graph.link()) {
+        .Err(r) => { assert r.diagnostics[0].message.starts_with("cannot resolve module other: std is not a standard module (std") }
+        .Ok(_) => { assert false }
+    }
+    // The program's own file may have that name: it is the entry, which nothing imports by it.
+    let named = ModuleGraph.new("std", Limits {})
+    named.resolved(0, "std")?
+    named.loaded(1, "std.telos", "import std\nfn main() { std.int.max(1, 2) }")?
+    assert (try named.link()).is_ok()
+}
+
+test "the library counts as a module of the graph" {
+    let graph = ModuleGraph.new("main", Limits { max_modules: 1 })
+    graph.resolved(0, "main")?
+    graph.loaded(1, "main.telos", "import std\nfn main() { 1 }")?
+    match (try graph.link()) {
+        .Err(r) => { assert r.sources.render(r.diagnostics[0]) == "main.telos:1:8: error[too-many-modules]: cannot resolve module std: the graph has more than 1 modules" }
+        .Ok(_) => { assert false }
+    }
+}

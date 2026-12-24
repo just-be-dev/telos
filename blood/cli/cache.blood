@@ -192,6 +192,8 @@ fn imported(h: telos.load.FileHost, id: str) -> str needs { std.sys.Fs } fails {
 
 /// Keep the program `l`, which was verified: what was printed about it, and its artifact.
 pub fn Slot.keep(s: Slot, l: modules.Linked, told: str, artifact: [u8]) needs { std.sys.Fs } {
+    // The entry has the library's name, and `linked` could not tell them apart.
+    if s.host.id == modules.STD { return }
     let w = std.bytes.Bytes.with_capacity(artifact.len() + told.len() + 1024)
     w.push_str(MAGIC)
     w.push_u64_le(0)
@@ -218,7 +220,7 @@ pub fn Slot.keep(s: Slot, l: modules.Linked, told: str, artifact: [u8]) needs { 
 }
 
 /// Whether the module `id` comes with `telos`.
-fn built_in(id: str) -> bool { id.starts_with("std/") || id == testing.HARNESS_ID }
+fn built_in(id: str) -> bool { modules.std_text(id).is_some() || id == testing.HARNESS_ID }
 
 fn put_str(mut w: std.bytes.Bytes, s: str) {
     w.push_u32_le(s.len().to_u32())
@@ -271,7 +273,7 @@ fn trim(dir: str, files: u64, bytes: u64) needs { std.sys.Fs } fails { std.sys.I
 pub fn Kept.linked(k: Kept) -> modules.Linked {
     let sources = core.SourceMap.new()
     for id in k.ids {
-        let (name, text): (str, str) = if id == k.host.id { (k.host.name.clone(), k.host.text.clone()) } else if id == testing.HARNESS_ID { (id.clone(), testing.HARNESS.clone()) } else if modules.std_source(id) is .Some(t) { ("$id.telos", t.clone()) } else { (k.host.path(id), k.texts.lookup(id) ?? "") }
+        let (name, text): (str, str) = if id == k.host.id { (k.host.name.clone(), k.host.text.clone()) } else if id == testing.HARNESS_ID { (id.clone(), testing.HARNESS.clone()) } else if modules.std_text(id) is .Some(t) { ("$id.telos", t.clone()) } else { (k.host.path(id), k.texts.lookup(id) ?? "") }
         if move (try core.Source.new(move name, move text)) is .Ok(s) { let _ = try sources.add(move s) }
     }
     modules.Linked { program: ast.Program { decls: [] }, sources: move sources, modules: k.modules.clone(), declarations: [], ids: k.ids.clone() }

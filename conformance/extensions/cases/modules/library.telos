@@ -1,0 +1,18 @@
+// The library is one module, with the standard modules as its members.
+import std
+import names
+
+fn at_least(j: std.json.Json, low: Int) -> Bool {
+    match j {
+        std.json.Integer(n) => n >= low
+        _ => false
+    }
+}
+
+fn main() {
+    let list = [3, 1, 2]
+    let doubled = std.list.map(list, fn(n: Int) {
+        n * 2
+    })
+    (doubled |> std.iterate.first, at_least(std.json.Integer(4), 3), names.joined(["a", "b"]))
+}

@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Standard modules are reached through one import of the library",
+  "source": "library.telos",
+  "modules": {
+    "names": "library/names.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "12.29"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "functions, types and cases of several modules",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            { "variant": { "family": "Option", "tag": "Some", "fields": [{ "int": "6" }] } },
+            { "bool": true },
+            { "string": "a+b" }
+          ]
+        }
+      }
+    }
+  ]
+}
