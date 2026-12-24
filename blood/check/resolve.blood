@@ -107,7 +107,12 @@ fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<as
         let r = c.store.req()
         c.store.reqs.add(r, names)
         for q in spreads { c.store.reqs.flow(q, r) }
-        if spreads.len() == 1 { c.store.reqs.edge(r, spreads[0], names) }
+        // Also when a task that the callback forks performs them: whoever calls the callback provides them around it.
+        if spreads.len() == 1 {
+            let listed = names.clone()
+            for n in names { let _ = names_add(mut listed, "$FORKED$n") }
+            c.store.reqs.edge(r, spreads[0], listed)
+        }
         return r
     }
     let plain = if reqs is .Some(r) { r.effects.is_some() } else { true }

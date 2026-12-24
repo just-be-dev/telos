@@ -1874,6 +1874,15 @@ check: rejected
   main: fn() -> Result<(Task<Int>, TaskScope, fn() -> Int, fn() -> Task<Int>), Never>
 signatures 27e46b9ed87e
 format same
+=== blood/check/corners/capture-fork-in-declared-callback-stateful.telos
+parse d7de0884d400 5727a423f06b
+check: rejected
+:13:15: error[capture]: Forked tasks would share the `mut` state of `Own` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+  Own: Own for Count
+  main: fn() -> Result<Int, Never>
+  with_count: fn(fn() -> 'a) -> 'a
+signatures b22dd976ec3f
+format same
 === blood/check/corners/capture-fork-in-loop.telos
 parse 199d385e3002 76f1395415ad
 check: rejected
@@ -5387,6 +5396,21 @@ check: rejected
   q: fn() -> Int
 signatures 714f9961048d
 format f66ab102afc5
+=== blood/check/corners/fork-in-declared-callback.telos
+parse fafb1b589b9f 0ba1ebfde225
+check: verified
+  Box: Box for Mail
+  Quiet: Quiet for Log
+  main: fn() -> (Result<Int, Never>, Result<List<Int>, Never>)
+  with_log: fn(fn() -> 'a) -> 'a
+  with_mail: fn('a, fn() -> 'b) -> 'b
+signatures 029e5149c8b3
+format same
+artifact v5 4198 b5414a86a9f0
+contract 46c0fca028bc
+bindings 67cc28071401 ec3dc30a8c5a dd2ca7119fe3
+> {"call":"main","args":[]}
+< {"tuple":[{"ok":{"int":"3"}},{"ok":{"list":[{"int":"1"},{"int":"2"}]}}]} (Ok(3), Ok([1, 2]))
 === blood/check/corners/full-row-other-row-closure.telos
 parse 13bcf5ee1d77 dcdac04ac4de
 check: verified
