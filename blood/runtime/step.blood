@@ -31,13 +31,13 @@ fn execute(mut m: Machine) needs { Code } fails { Trap } {
                 if is_quiet(m, p.fp, pc) {
                     let k = m.k
                     step(mut m)?
-                    if goes_on(mut m, k, pc)? {
+                    if goes_on(mut m, k, pc, mut p.fuel)? {
                         fuel = p.fuel
                         continue
                     }
                 } else { step(mut m)? }
             }
-            X_DONE => if goes_on(mut m, m.k, p.need)? {
+            X_DONE => if goes_on(mut m, m.k, p.need, mut p.fuel)? {
                 fuel = p.fuel
                 continue
             }
@@ -88,13 +88,16 @@ fn is_plain(f: u64) -> bool {
 }
 
 /// After such an instruction at `pc` of frame `k`: whether the unit goes straight on. A jump back
-/// counts.
-@inline(always) fn goes_on(mut m: Machine, k: u64, pc: u64) -> bool fails { Trap } {
+/// counts, and as in `fast` the unit pauses only at one that it has no step for.
+@inline(always) fn goes_on(mut m: Machine, k: u64, pc: u64, mut fuel: u64) -> bool fails { Trap } {
     if m.mode == M_RETURN && m.k == k { deliver(mut m, m.val) }
     if m.mode != M_RUN { return false }
     let on = m.heap[(k >> 3) + 2] >> 3
     if wants_collection(m) { collect_within_limit(mut m)? }
-    on > pc
+    if on > pc { return true }
+    if fuel == 0 { return false }
+    fuel -= 1
+    true
 }
 
 /// Let the next instruction use `need` words of the heap.

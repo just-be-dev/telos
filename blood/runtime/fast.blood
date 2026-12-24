@@ -647,8 +647,8 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
         }
         pc += 1
         if to != 0 {
-            // A jump back is where a loop pauses for its host.
-            if to <= pc {
+            // A jump back is where a loop pauses for its host. `pc` is past the jump.
+            if to < pc {
                 if fuel == 0 {
                     pc = to
                     p.need = 1

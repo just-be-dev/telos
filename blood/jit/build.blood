@@ -296,11 +296,11 @@ fn Builder.flow(mut b: Builder, m: Machine, pc: u64) {
     }
 }
 
-/// Whether going to `pc` from the instruction at `b.pc` counts as a step: a jump that is not over an
-/// instruction or more. A test of a pattern is no jump.
+/// Whether going to `pc` from the instruction at `b.pc` counts as a step: a jump that does not go on. A test
+/// of a pattern is no jump.
 fn Builder.counts(b: Builder, m: Machine, pc: u64) -> bool {
     let op = ins_op(m.bc[b.pc])
-    pc <= b.pc + 1 && (op < I_IS_CTOR || op > I_IS_SHAPE)
+    pc <= b.pc && (op < I_IS_CTOR || op > I_IS_SHAPE)
 }
 
 /// Go to `pc` from the instruction at `b.pc`.
