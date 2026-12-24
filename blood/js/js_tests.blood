@@ -70,3 +70,11 @@ test "a list that a program adds to grows in place, also in a loop" {
     let out = written("fn main() {\n    mut xs: List<Int> = []\n    for i in 0..9 { xs = [..xs, i, 1] }\n    xs\n}\n", Options {})
     assert out.contains("xs.a.push(i, 1);")
 }
+
+test "an operation's functions have names of their own" {
+    let text = "effect Ask =\n    | It -> Int\neffect Clock =\n    | Time -> Int\n    | Timer -> Int\nimpl Asked for Clock {\n    Time => Ask.It + 1\n    Timer => Ask.It * 2\n}\nfn main() requires Ask { ({ Clock.Time + Clock.Timer }) given Asked }\n"
+    let out = written(text, Options {})
+    let names: Set<str> = Set.new()
+    for part in out.split("\nfunction ") { assert names.insert(part.split("(")[0].clone()) }
+    assert names.contains("Asked$$0_Time$$r") && names.contains("Asked$$0_Timer$$")
+}
