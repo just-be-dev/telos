@@ -41,3 +41,37 @@ test "machine code does what the interpreter does, step by step, on the examples
 test "machine code does what the interpreter does, step by step, on programs with every effect" {
     provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert agrees("programs", 12, 60)? == "" } }
 }
+
+/// Clauses that use their continuation other than by calling it last.
+const CONTINUATIONS: str = "
+effect Ask = Ask -> Int
+fn once(f) -> Int { f(1) }
+fn never(f) -> Int { 2 }
+fn passed() -> Int { ({ Ask.Ask * 3 + Ask.Ask } given impl Ask { Ask, k => 3 + once(k) }) }
+fn dropped() -> Int { ({ Ask.Ask * 3 + Ask.Ask } given impl Ask { Ask, k => 3 + never(k) }) }
+fn partial() -> Int {
+    ({ Ask.Ask * 3 + Ask.Ask } given impl Ask {
+        Ask, k => {
+            let f = k(_)
+            f(1)
+        }
+    })
+}
+fn closure() -> Int {
+    ({ Ask.Ask * 3 + Ask.Ask } given impl Ask {
+        Ask, k => {
+            let f = fn(x: Int) { k(x) }
+            f(1) + 1
+        }
+    })
+}
+"
+
+test "machine code does what the interpreter does with a continuation that isn't called at once" (seed: u64) {
+    let source = core.Source.new("continuations", CONTINUATIONS.clone())?
+    let l = check.load(source, .RequireVerified)?
+    let counts: Map<str, u64> = Map.new()
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+        assert std.text.join(check_program(check.compile(l.program, l.report), "", [60, 20, seed], mut counts), "\n") == ""
+    } }
+}

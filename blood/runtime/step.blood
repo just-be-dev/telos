@@ -59,6 +59,15 @@ fn execute(mut m: Machine) needs { Code } fails { Trap } {
     }
 }
 
+/// Whether only `fast` runs an instruction: it never leaves one of these to `step`, but machine code may stop there.
+pub fn for_fast(op: u64) -> bool {
+    match op {
+        I_MOVE | I_MOVE_OUT | I_CONST | I_INT | I_BOX | I_UNBOX | I_UNBOX_LENT | I_SET_BOX | I_OUTER | I_SET_OUTER | I_WRAP | I_PART => true
+        I_TUPLE | I_LIST | I_CLOSURE | I_JUMP | I_CALL | I_CALL_CAPTURE | I_IS_CTOR | I_IS_INT | I_IS_TUPLE => true
+        _ => false
+    }
+}
+
 /// Whether calling `f` calls nothing else.
 fn is_plain(f: u64) -> bool {
     if is_imm(f, IMM_CTOR) { return true }

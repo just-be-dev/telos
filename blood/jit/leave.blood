@@ -143,15 +143,19 @@ fn step_aside(mut m: Machine, x: Way) -> u64 {
         m.ctx = ctx
         m.prompt = prompt
         if !filled { return A_NO }
-    } else if !stays_aside(op) { return A_NO }
+    } else if !stays_aside(op) || for_fast(op) { return A_NO }
     let sp = (m.jit.state[S_SP] - m.jit.stack_at) / 8
     let r0 = m.jit.scratch + 3
     let size = unit_regs(m, x.unit.to_u64())
     for r in 0..size { m.heap[r0 + r] = 0 }
+    let resumes = false
     for i in x.from.to_u64()..x.to.to_u64() {
         let h = m.jit.homes[i]
         m.heap[r0 + h.reg.to_u64()] = home_value(m, h, sp)
+        if m.heap[r0 + h.reg.to_u64()] == RESUME_WORD { resumes = true }
     }
+    // An instruction that reads the clause's resumption needs a real one.
+    if resumes { for r in effects_at(m, pc).reads { if m.heap[r0 + r] == RESUME_WORD { return A_NO } } }
     if x.kind == Z_PERFORM {
         let go = m.jit.entries[(m.jit.resume_at[pc] - 1).to_u64()]
         if go.taken != x.taken || !load_homes(mut m, go, r0, sp) { return A_NO }
@@ -321,6 +325,7 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
         return X_GO
     }
     match kind {
+        Z_STEP if for_fast(ins_op(m.bc[m.jit.exits[id].pc.to_u64()])) => X_RETRY
         Z_STEP | Z_PERFORM => X_SLOW
         Z_ANSWER => {
             p.fp = m.k >> 3
