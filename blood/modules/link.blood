@@ -310,14 +310,34 @@ fn Binding.names(b: Binding, linked: str) -> bool {
     if b.ty is .Some(t) { t.linked == linked } else { false }
 }
 
-/// How the module writes `linked`: a name of its own or imported, or one behind an imported module's.
+/// A module that a program can name, and how it is written.
+struct Reached {
+    path: str
+    module: u64
+}
+
+/// How the module writes `linked`: a name of its own or imported, or one behind an imported module's, which may
+/// itself be behind the name of a module that re-exports it (`facade.base.Counter`).
 fn Names.spelling(n: Names, all: Vec<Names>, linked: str) -> Option<str> {
     let found: Vec<str> = []
+    let level: Vec<Reached> = []
     for name in n.scope.keys() {
         let .Some(b) = n.scope.get_view(name) else { continue }
-        if b.names(linked) { found.push(name.clone()) } else if b.qualifier is .Some(m) {
-            for item in all[m].exports.keys() { if all[m].exports.get_view(item) is .Some(x) { if x.names(linked) { found.push("$name.$item") } } }
+        if b.names(linked) { found.push(name.clone()) } else if b.qualifier is .Some(m) { level.push(Reached { path: name.clone(), module: m }) }
+    }
+    let seen: Set<u64> = Set.new()
+    while !level.is_empty() {
+        let next: Vec<Reached> = []
+        for r in level {
+            for item in all[r.module].exports.keys() {
+                let .Some(b) = all[r.module].exports.get_view(item) else { continue }
+                if b.names(linked) { found.push("${r.path}.$item") } else if b.qualifier is .Some(m) { next.push(Reached { path: "${r.path}.$item", module: m }) }
+            }
         }
+        // The nearest names are enough, and a module can be behind many paths.
+        if !found.is_empty() { break }
+        for r in level { let _ = seen.insert(r.module) }
+        level = [r.clone() for r in next if !seen.contains(r.module)]
     }
     found.sort_by { a, b => if a.len() == b.len() { a.cmp(b) } else { a.len().cmp(b.len()) } }
     if found.is_empty() { .None } else { .Some(found[0].clone()) }
