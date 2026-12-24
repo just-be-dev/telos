@@ -67,7 +67,7 @@ Every file with a `#[test]` in the Rust workspace, which is gone (`crates/` at `
 
 | File | Where |
 |---|---|
-| telos-modules/src/std_lib.rs | recorded (`std/`), `modules/modules_tests.blood` |
+| telos-modules/src/std_lib.rs | recorded (`lib/std/`), `modules/modules_tests.blood` |
 | telos-modules/tests/graph.rs, link.rs | recorded; `modules/modules_tests.blood`, `modules/graph_tests.blood` (importers with their own names, order of the answers, `std/` never asked, denials) |
 | telos-modules/tests/iteration_host.rs | recorded with its answers and cancellations |
 | telos-contract/src/json.rs, tests/contract.rs | `contract/contract_tests.blood`, `contract/document_tests.blood`; recorded |

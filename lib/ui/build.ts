@@ -1,14 +1,14 @@
 // Bundles the task list demo into dist/ui. Run with: mise run ui:build
 //
-// The Telos modules (ui/telos/) are embedded in the bundle as source text; the
+// The Telos modules (lib/ui/telos/) are embedded in the bundle as source text; the
 // runtime is the generated artifacts/telos.wasm, checked fresh against the Blood
 // sources and copied in as telos.<sha>.wasm, as the REPL does.
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { verifiedArtifact } from "../scripts/wasm-artifact.ts";
+import { verifiedArtifact } from "../../scripts/wasm-artifact.ts";
 import { MODULES, fileOf } from "./host/modules.ts";
 
 const here = new URL(".", import.meta.url).pathname;
-export const out = new URL("../dist/ui/", import.meta.url).pathname;
+export const out = new URL("../../dist/ui/", import.meta.url).pathname;
 
 export async function build(): Promise<string> {
   const { bytes, manifest } = verifiedArtifact();

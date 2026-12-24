@@ -1,7 +1,7 @@
 # Telos UI prototype
 
-A small UI library written in Telos (`ui/telos/ui.telos`) and a task list demo
-built with it (`ui/telos/tasks.telos` and `ui/telos/tasks/`). Components, state,
+A small UI library written in Telos (`lib/ui/telos/ui.telos`) and a task list demo
+built with it (`lib/ui/telos/tasks.telos` and `lib/ui/telos/tasks/`). Components, state,
 event handlers and messages are all Telos. The host (TypeScript with Effect) draws
 trees and reports DOM events. Nothing else crosses the boundary.
 
@@ -13,7 +13,7 @@ mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
 mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=path to override)
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
-blood/out/telos check ui/telos/tasks.telos   # check the whole module graph
+blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 ```
 
 ## Layout
@@ -116,7 +116,7 @@ event, dispatch it to a message, update, repeat.
 The task list above keeps child models in its root. A second example,
 [`independent.telos`](telos/independent.telos), uses the same views and host
 protocol with a different ownership model. Try the headless test above or run
-`blood/out/telos check ui/telos/independent.telos`. The browser still serves
+`blood/out/telos check lib/ui/telos/independent.telos`. The browser still serves
 the task list.
 
 The root installs an ordinary `component.MemoryRegistry` implementation with
@@ -196,7 +196,7 @@ Focus is managed from `update` with `ui.focus(id)`:
 - Delete moves it to the new-task field.
 
 Everything works from the keyboard: Enter submits, Escape cancels, and Tab order is
-document order. `test/ui-tasks.test.ts` checks the labels, and `ui/e2e.ts` checks
+document order. `test/ui-tasks.test.ts` checks the labels, and `lib/ui/e2e.ts` checks
 focus with real key events.
 
 Not covered: no automated axe-style audit, no live announcement of filter results,

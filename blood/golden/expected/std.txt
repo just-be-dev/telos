@@ -1,5 +1,5 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
-=== std/cache.telos
+=== lib/std/cache.telos
 parse fd40e6453097
 check: verified
   Memory: Memory for Cache
@@ -85,8 +85,8 @@ bindings 41342bde402a b6d9a58aeed0 0b55caef669f
 < {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Codec@std/codec","op":"decode"}}
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
-=== std/cli.telos
-parse 641dd9745c71
+=== lib/std/cli.telos
+parse 3a533e18692f
 check: verified
   CollectingCommands: CollectingCommands for Commands
   CollectingParams: CollectingParams for Parameters
@@ -283,7 +283,7 @@ bindings refused f59f2d48972e refused
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"value_after","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}]}
 < {"variant":{"family":"Option","fields":[{"string":"a é\n"}],"tag":"Some"}} Some(\"a é\\n\")
-=== std/codec.telos
+=== lib/std/codec.telos
 parse 60f3754e81a3
 check: verified
   decode: fn(json.Json) -> Result<'a, DecodeError>
@@ -359,7 +359,7 @@ bindings ee3399416f4d 1a97107c70b2 270086ec67b4
 < {"err":{"error":{"fields":[{"string":"missing field "}],"name":"DecodeError"}}} Err(DecodeError(\"missing field \"))
 > {"call":"take_field","args":[{"string":"a é\n"},{"list":[{"tuple":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Text","fields":[{"string":""}]}}]},{"tuple":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}]}]}
 < {"err":{"error":{"fields":[{"string":"missing field a é\n"}],"name":"DecodeError"}}} Err(DecodeError(\"missing field a é\\n\"))
-=== std/display.telos
+=== lib/std/display.telos
 parse 4680b0bd8614 d5089ebb8674
 check: verified
   display: fn('a) -> String
@@ -398,7 +398,7 @@ bindings b339bd15a2a4 a25e00f8b6c9 c0c1898f2c26
 < {"string":": a é\n, ab"} \": a é\\n, ab\"
 > {"call":"join_field","args":[{"string":"a é\n"},{"string":"ab"},{"string":""}]}
 < {"string":"a é\n: ab"} \"a é\\n: ab\"
-=== std/equal.telos
+=== lib/std/equal.telos
 parse 9def265b78c4 b91f9651587e
 check: verified
   equal: fn('a, 'a) -> Bool
@@ -429,7 +429,7 @@ format same
 artifact v5 7700 0d6fa4847acb
 contract be1a7c44c0e3
 bindings 6f7f6ca534b2 e7084b0731be c590f03c4b09
-=== std/inbox.telos
+=== lib/std/inbox.telos
 parse a2c33aa10472 4e7ab063babb
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
@@ -453,7 +453,7 @@ bindings refused 0931f429c83b refused
 < {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Mail","op":"Receive"}}
 > {"cancel":true}
 < {"cancelled":true}
-=== std/int.telos
+=== lib/std/int.telos
 parse d822106c3797 895deb3fd136
 check: verified
   abs: fn(Int) -> Int
@@ -545,7 +545,7 @@ bindings 9499e3c71f06 6e8100a2c7db f8378049abb7
 < {"int":"0"} 0
 > {"call":"sign","args":[{"int":"1"}]}
 < {"int":"1"} 1
-=== std/iterate.telos
+=== lib/std/iterate.telos
 parse be8db1ab75d4 31039427e693
 check: verified
   all: fn('a, fn('b) -> Bool) -> Bool
@@ -578,14 +578,14 @@ format same
 artifact v5 13340 8bb8ea296c3f
 contract 365121073740
 bindings refused 5c9a06bc0332 742fa7840209
-=== std/json.telos
+=== lib/std/json.telos
 parse 689f80b6b309 e0fee623ae80
 check: verified
 signatures 8c5f05fdb4f6
 format same
 artifact v5 3075 68aa67cf2e21
 contract 7e7f44aeacca
-=== std/list.telos
+=== lib/std/list.telos
 parse 5c5fbcdedd99 e587ea494a7b
 check: verified
   append: fn(List<'a>, 'a) -> List<'a>
@@ -624,7 +624,7 @@ bindings ed6987ecce05 240160fe4640 d34bfbc282f5
 < {"list":[{"int":"0"},{"int":"1"}]} [0, 1]
 > {"call":"sort","args":[{"list":[]}]}
 < {"list":[]} []
-=== std/option.telos
+=== lib/std/option.telos
 parse a48a41042d35 2792b1f3e7db
 check: verified
   and_then: fn('a?, fn('a) -> 'b?) -> 'b?
@@ -656,7 +656,7 @@ bindings 4a160be0444e bdcbf6373f31 80946abf87ba
 < {"list":[]} []
 > {"call":"values","args":[{"list":[]}]}
 < {"list":[]} []
-=== std/pair.telos
+=== lib/std/pair.telos
 parse b56f8c8e62d1 df28f9cdd6b0
 check: verified
   first: fn(('a, 'b)) -> 'a
@@ -670,8 +670,8 @@ format same
 artifact v5 4142 1cbef5a6426b
 contract 3ea91ee7bb3a
 bindings daab45b01170 975df2703dfc caa157370296
-=== std/property.telos
-parse e619ce876bd2
+=== lib/std/property.telos
+parse 9c214a3836e6
 check: verified
   DrawingFrom: DrawingFrom(Source) for Draw
   Judging: Judging for test.Assert
@@ -824,7 +824,7 @@ bindings f7dcf27555cc 97e9d56a9b95 a9cb8260b745
 < {"failed":{"code":"negative-count","kind":"runtime","message":"List.filled needs a count of at least 0, got -10","span":[9536,9537]}}
 > {"call":"without","args":[{"list":[]},{"int":"12"},{"int":"3"}]}
 < {"failed":{"code":"negative-count","kind":"runtime","message":"List.filled needs a count of at least 0, got -3","span":[9536,9537]}}
-=== std/protocol.telos
+=== lib/std/protocol.telos
 parse 2d1c67e4ad73
 check: verified
   impl Codec#2256: impl Codec#2256 for codec.Codec
@@ -872,7 +872,7 @@ signatures c4d462ab9248
 format same
 artifact v5 61394 910bb399a576
 contract 6724ecc79c6c
-=== std/remote.telos
+=== lib/std/remote.telos
 parse 9432330e3697
 check: verified
   described: fn(Effect<'a>) -> (String, json.Json)
@@ -937,7 +937,7 @@ bindings bbb1d71eb091 de4011240cfa 4b3acc86d36c
 < {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Codec@std/codec","op":"decode"}}
 > {"resume":{"ok":"unit"}}
 < {"ok":"unit"} Ok(())
-=== std/result.telos
+=== lib/std/result.telos
 parse 13dcd404241e 718c08a2c8a6
 check: verified
   and_then: fn(Result<'a, Never>, fn('a) -> Result<'b, Never>) -> Result<'b, Never>
@@ -953,7 +953,7 @@ format same
 artifact v5 4106 1ec0b08f80de
 contract 72fe31cbecf8
 bindings 737279c3498e 140acfeeed01 843def051b84
-=== std/schedule.telos
+=== lib/std/schedule.telos
 parse 4a76dea7105f 750655d8b54e
 check: verified
   capped: fn(fn(Int) -> Int?, Int) -> fn(Int) -> Int?
@@ -980,7 +980,7 @@ bindings refused 9075487c2217 refused
 < {"opaque":"<closure>"} <closure>
 > {"call":"spaced","args":[{"int":"1"}]}
 < {"opaque":"<closure>"} <closure>
-=== std/string.telos
+=== lib/std/string.telos
 parse bddc68b54956
 check: verified
   list.append: fn(List<'a>, 'a) -> List<'a>
@@ -1029,7 +1029,7 @@ bindings dc8aae0e4fff 56727376d59c 0851b88fb39b
 < {"string":""} \"\"
 > {"call":"repeat","args":[{"string":"a é\n"},{"int":"12"}]}
 < {"string":"a é\na é\na é\na é\na é\na é\na é\na é\na é\na é\na é\na é\n"} \"a é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\n\"
-=== std/task.telos
+=== lib/std/task.telos
 parse 6317faf2a695
 check: verified
   Queue: Queue(List<'a>) for Work
@@ -1041,8 +1041,8 @@ format same
 artifact v5 11767 ff2b3d81cb94
 contract 6b6f81ac7b04
 bindings a7cf52313aca f95498a8459c b4969831193d
-=== std/test.telos
-parse d669cf9c3474
+=== lib/std/test.telos
+parse 7124d1569c76
 check: verified
   count_line: fn(Int, Int, Int, Int) -> String
   differs: fn(String, String) -> String
@@ -1189,7 +1189,7 @@ bindings dcb67339e3f9 3a155d79b2e6 d2d3582bfe94
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Assert","op":"Stop"}}
 > {"call":"summarize","args":[{"list":[]}]}
 < {"opaque":"{ failed: 0, passed: 0, report: [\"0 passed, 0 failed, 0 skipped, 0 total\"], skipped: 0, total: 0 }"} { failed: 0, passed: 0, report: [\"0 passed, 0 failed, 0 skipped, 0 total\"], skipped: 0, total: 0 }
-=== std/workflow.telos
+=== lib/std/workflow.telos
 parse 76f41d1c96c8 ad1d93ece1bf
 check: verified
   on_failure: fn(fn() -> 'a, fn() -> Result<'b, Never>) -> Result<'b, Never>

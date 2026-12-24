@@ -1,15 +1,15 @@
 // The browser entry of the task list demo: fetch and check the runtime, link the
 // Telos modules the build embedded, and answer `Dom` with the Renderer. This file
-// and ./renderer.ts are the only browser code; the app itself is ui/telos/.
+// and ./renderer.ts are the only browser code; the app itself is lib/ui/telos/.
 import { Effect, Layer, Queue, Schema } from "effect";
-import * as Telos from "../../src/wasm/effect.ts";
-import { memoryModules } from "../../src/wasm/index.ts";
+import * as Telos from "../../../src/wasm/effect.ts";
+import { memoryModules } from "../../../src/wasm/index.ts";
 import { ENTRY } from "./modules.ts";
 import { mount } from "./mount.ts";
 import type { DomEvent } from "./protocol.ts";
 import { Renderer } from "./renderer.ts";
 
-/** Set by ui/build.ts. */
+/** Set by lib/ui/build.ts. */
 declare const TELOS_WASM_FILE: string;
 declare const TELOS_WASM_SHA256: string;
 declare const TELOS_UI_SOURCES: Record<string, string>;

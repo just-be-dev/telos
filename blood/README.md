@@ -42,7 +42,7 @@ These were built here first:
 | `telos compile --js FILE` | writes a program as a JavaScript module (`js/`, `../docs/compiled-js.md`) | `js/js_tests.blood`, `tools/check_js.py` |
 | `telos inspect --host NAME=EFFECT,... FILE` | says which hosts can run each entry (`cli/hosts.blood`; `differences/inspect.md`) | `cli/hosts_tests.blood` |
 | the cache of verified programs | `check`, `run`, `compile` and `test` answer from it while nothing they read has changed (`cli/cache.blood`; `../docs/cli.md`) | `cli/cache_tests.blood`, `tools/test_cache.py` |
-| `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../std/README.md`) | `testing/` tests |
+| `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../lib/std/README.md`) | `testing/` tests |
 | `telos workflow` | runs programs that last longer than a process, on the journal (`cli/workflow.blood`; `../docs/cli.md`) | `cli/workflow_tests.blood` |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
@@ -91,11 +91,11 @@ The whole command from start to exit, median of 21 runs. `compile` does all that
 |---|---|---|
 | `bench/vm/dispatch.telos` | 2.4 | 3.0 |
 | `examples/atm.telos` | 3.1 | 3.6 |
-| `std/int.telos` | 3.1 | 3.6 |
-| `std/iterate.telos` | 5.7 | 6.7 |
+| `lib/std/int.telos` | 3.1 | 3.6 |
+| `lib/std/iterate.telos` | 5.7 | 6.7 |
 | `examples/checkers/checkers.telos` | 10.2 | 12.2 |
-| `std/property.telos` | 27 | 31 |
-| `std/cli.telos` | 62 | 66 |
+| `lib/std/property.telos` | 27 | 31 |
+| `lib/std/cli.telos` | 62 | 66 |
 | `test/std/property.telos` | 41 | 53 |
 
 How fast programs run is in one place, [NOTES-runtime.md](NOTES-runtime.md#how-fast-it-runs), next to what Rust took:
@@ -147,11 +147,11 @@ Checker speed on 22 December 2026, median milliseconds of one check inside a run
 |---|---|---|---|
 | `bench/vm/dispatch.telos` | 0.62 | 0.50 | 0.82 |
 | `examples/atm.telos` | 1.13 | 0.90 | 0.79 |
-| `std/int.telos` | 1.00 | 0.93 | 0.93 |
+| `lib/std/int.telos` | 1.00 | 0.93 | 0.93 |
 | `examples/recovery.telos` | 0.96 | 0.83 | 0.87 |
-| `std/iterate.telos` | 5.56 | 4.50 | 0.81 |
+| `lib/std/iterate.telos` | 5.56 | 4.50 | 0.81 |
 
-The whole command, process start and imports included: `test/std/property.telos` 399 ms in Rust and 222 ms in Blood, `std/cli.telos` 239 and 150,
+The whole command, process start and imports included: `test/std/property.telos` 399 ms in Rust and 222 ms in Blood, `lib/std/cli.telos` 239 and 150,
 `examples/checkers/checkers.telos` 14.1 and 12.7. Blood compiled for x86-64-v3, the Rust build for the
 x86-64 baseline. Reading and writing artifacts took about as long in both (`NOTES-artifact.md`).
 

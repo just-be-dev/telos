@@ -241,18 +241,18 @@ test "the graph is bounded" {
     if linked is .Err(r) { assert r.sources.render(r.diagnostics[0]) == "main.telos:2:8: error[too-many-modules]: cannot resolve module b: the graph has more than 2 modules" }
 }
 
-test "the embedded standard library is the text of std/" {
+test "the embedded standard library is the text of lib/std/" {
     provide { std.sys.Host } {
         let copied: u64 = 0
         for path in std_paths() {
             if path == STD_LANGUAGE { continue }
-            let file = std.sys.Fs.read_text("../$path.telos")?
+            let file = std.sys.Fs.read_text("../lib/$path.telos")?
             // Stale? Run python3 tools/gen_std_sources.py.
             assert std_source(path) == Option.Some(file)
             copied += 1
         }
         let files: u64 = 0
-        for e in std.sys.Fs.list("../std")? { if e.name.ends_with(".telos") { files += 1 } }
+        for e in std.sys.Fs.list("../lib/std")? { if e.name.ends_with(".telos") { files += 1 } }
         assert copied == files
     }
 }

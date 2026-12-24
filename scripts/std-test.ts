@@ -1,10 +1,10 @@
-// Checks and runs the standard library (std/) through the real module loader, in both
+// Checks and runs the standard library (lib/std/) through the real module loader, in both
 // hosts: the native CLI (blood/out/telos) and the JS/Wasm API (src/wasm, the module
 // readWasm() picks: $TELOS_WASM, target/wasm/telos.wasm or artifacts/telos.wasm). Both
 // answer `import std/...` from the sources built into blood/modules; nothing here
 // supplies them.
 //
-//   node scripts/std-test.ts                 std/, test/std, test/lang and examples/std
+//   node scripts/std-test.ts                 lib/std, test/std, test/lang and examples/std
 //   node scripts/std-test.ts option list     only files whose name contains a filter
 //
 // A test file is an ordinary Telos program. Each zero-argument function preceded by
@@ -15,7 +15,7 @@
 //
 // is one case. A file under test/std/reject must be rejected by the checker with every
 // code its `// expect-error: CODE "MESSAGE"` comments name. Their lines and messages are
-// checked by `telos test` in the Blood port, not here. Every other file, the std/ modules
+// checked by `telos test` in the Blood port, not here. Every other file, the lib/std modules
 // themselves included, must check as `verified` (not `incomplete`). The Wasm host must
 // load the same files, reject the same ones with the same codes, and produce the same
 // values and defects.
@@ -210,7 +210,7 @@ const program = Effect.gen(function* () {
   const filters = process.argv.slice(2);
   const keep = (f: string) => filters.length === 0 || filters.some((p) => basename(f).includes(p));
   const plan = [
-    ...files("std").map((f) => ({ f, reject: false })),
+    ...files("lib/std").map((f) => ({ f, reject: false })),
     ...files("test/std").map((f) => ({ f, reject: false })),
     ...files("test/lang").map((f) => ({ f, reject: false })),
     ...files("examples/std").map((f) => ({ f, reject: false })),

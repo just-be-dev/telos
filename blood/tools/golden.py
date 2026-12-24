@@ -82,7 +82,7 @@ def save(path, title, programs):
 
 def group_of(path):
     """The group of a program of the repository."""
-    top = path.split("/")[0]
+    top = path.removeprefix("lib/").split("/")[0]
     if path.startswith("blood/check/corners/"): return "corners"
     if path.startswith("blood/differences/"): return "differences"
     return top if top in ("conformance", "examples", "std", "test") else "other"

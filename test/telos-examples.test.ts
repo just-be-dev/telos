@@ -120,7 +120,7 @@ describe("isFixture", () => {
   it("skips the test corpora", () => {
     expect(isFixture("conformance/cases/a.telos")).toBe(true);
     expect(isFixture("examples/atm.telos")).toBe(false);
-    expect(isFixture("std/list.telos")).toBe(false);
+    expect(isFixture("lib/std/list.telos")).toBe(false);
     expect(isFixture("test/fixtures/bind/shapes/shapes.telos")).toBe(true);
   });
 
