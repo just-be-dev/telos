@@ -2,6 +2,7 @@
 // compiled in the Wasm module, and run as JavaScript.
 import { describe, expect, it } from "vitest";
 import {
+  LONGEST_TEXT,
   ReplEngine,
   constructorsOf,
   hintFor,
@@ -182,6 +183,21 @@ describe("REPL engine", () => {
       /^Recursion too deep: the run exceeded its limit of 100000 frames/,
     );
     expect(text(await repl.submit("1"))).toBe("1");
+  });
+
+  it("shows the start of a value that is too long for the page", async () => {
+    const repl = newEngine();
+    const long = `mut s = "ab"\nfor _ in 1..20 { s = "{s}{s}" }\n`;
+    const more = `… (${2 ** 21 + 2 - LONGEST_TEXT} more characters)`;
+    const start = `"${"ab".repeat(LONGEST_TEXT)}`.slice(0, LONGEST_TEXT);
+    expect(await repl.submit(`${long}s`)).toEqual({ type: "value", text: start + more });
+    await repl.submit("effect Log =\n    | Say(text: String) -> Unit");
+    expect(await repl.submit(`${long}Log.Say(s)`)).toMatchObject({
+      type: "request",
+      args: [start + more],
+    });
+    // The value itself is whole.
+    expect(await repl.submit(`${long}s == "{s}"`)).toEqual({ type: "value", text: "true" });
   });
 
   it("restores and resets sessions", async () => {
