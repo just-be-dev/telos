@@ -1,0 +1,58 @@
+// `==`, `<` and "{..}" use a type's own Equal, Order and Display.
+//   telos run examples/own-operators.telos
+
+import std/equal.{Equal}
+import std/order.{Order, compare}
+import std/display.{Display}
+import std/list
+
+type Money = Money(cents: Int, note: String)
+
+// The note is for people to read, so it takes no part in comparing.
+impl Equal<Money> {
+    equal(a, b) => cents(a) == cents(b)
+}
+
+impl Order<Money> {
+    compare(a, b) => compare(cents(a), cents(b))
+}
+
+impl Display<Money> {
+    display(m) => {
+        let dollars = cents(m) / 100
+        let tens = cents(m) % 100 / 10
+        let ones = cents(m) % 10
+        "${dollars}.{tens}{ones}"
+    }
+}
+
+fn cents(m: Money) -> Int {
+    match m {
+        Money(c, _) => c
+    }
+}
+
+// A generic function says it compares, and callers with a type of their own
+// need nothing more.
+fn contains<T>(xs: List<T>, x: T) -> Bool requires Equal<T> {
+    for y in xs {
+        x == y ? {
+            return true
+        }
+    }
+    false
+}
+
+fn main() {
+    let lunch = Money(1250, "lunch")
+    let refund = Money(1250, "refund")
+    let tea = Money(300, "tea")
+    let paid = [lunch, tea]
+    let sorted = list.sort(paid)
+    (
+        "Paid {paid}, in order {sorted}",
+        [lunch == refund, { price: lunch } == { price: refund }, contains(paid, refund)],
+        tea < lunch,
+        "pear" < "plum"
+    )
+}

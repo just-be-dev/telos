@@ -350,6 +350,8 @@ fn Checker.interp(mut c: Checker, parts: Vec<ast.InterpPart>) -> Ty {
             let t = c.expr(e)
             let q = c.store.prune(t)
             match q {
+                // A `given` for text covers the numbers in it too.
+                .Int | .Fixed(_) | .Float | .Str | .Bool if c.text_is_given() && !is_rewritten(e) => c.want_operator(e.anchor())
                 .Int | .Fixed(_) | .Float | .Str | .Bool | .Unknown => {}
                 .Never => { never = true }
                 .Var(_) => c.operator_sites.push(OperatorSite { effect: DISPLAY.clone(), ty: q, at: e.anchor() })

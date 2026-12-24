@@ -72,6 +72,15 @@ fn Checker.decide_operators(mut c: Checker) {
     }
 }
 
+/// Whether `e` is a request that an operator became in an earlier round.
+fn is_rewritten(e: ast.Expr) -> bool { if e.kind is .Call { callee, .. } { is_operator_request(callee.view()) } else { false } }
+
+/// Whether a `given` around this expression supplies a `Display`.
+fn Checker.text_is_given(c: Checker) -> bool {
+    for w in c.site_env.withs { if w.effect == DISPLAY { return true } }
+    false
+}
+
 fn not_shown(shown: str) -> str { "Cannot interpolate $shown; only integers, Float, String and Bool display" }
 
 /// Whether comparing a `t` runs an implementation the program wrote, or one a caller supplies.

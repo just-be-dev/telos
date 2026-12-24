@@ -683,7 +683,6 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
     // PROTOTYPE: the operators' effects are the language's too, so no host answers them.
     if (effect == EQUAL || effect == ORDER || effect == DISPLAY) && known {
         c.error(CANONICAL, missing_operator(effect, c.fmt(args[0])), span)
-        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
         return
     }
     // A source whose type is not known, in a body whose requirements are not inferred,
