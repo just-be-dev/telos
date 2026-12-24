@@ -21,6 +21,10 @@ fn library() -> Vec<(str, str)> { [
     Add(m) => held + m
 }
 "#)
+    ("around(", r#"fn around(f) { f() given own(7) }
+"#)
+    ("serve(", r#"fn serve(f) { actor(fixed(7), f) }
+"#)
     ("Ask.Now", r#"effect Ask = | Now -> Int
 "#)
     ("i.Give", r#"effect Giver<A> = | Give -> A
@@ -132,6 +136,9 @@ fn sources() -> Vec<Source> {
         Source { name: "an operation", open: "$given", close: "} given Fixed(7) as c", leaf: "c.Add", used: "@x(0)", ty: "fn(Int) -> Int", dummy: "fn(n: Int) { 0 }", sends: true }
         Source { name: "an installation with state", open: "$given", close: "} given Own(7) as c", leaf: "fn { c.Next }", used: "@x()", local: true }
         Source { name: "the default installation", open: "$given", close: "} given Fixed(7)", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true }
+        Source { name: "the default installation with state", open: "$given", close: "} given Own(7)", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true, local: true }
+        Source { name: "an installation by a function", open: "around(fn {\n", close: "})", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true, local: true, raises: "!" }
+        Source { name: "an actor by a function", open: "serve(fn {\n", close: "})", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true, raises: "-", joins: true }
         Source { name: "an actor", open: "actor(Fixed(7), fn {\n", close: "})", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true, raises: "-", joins: true }
         Source { name: "an exit", open: "boundary(fn(exit) {\n", close: "})", leaf: "fn {\n    exit(@r)\n    7\n}", used: "@x()", local: true, leaves: true, sends: true, raises: "!" }
         Source { name: "an exit itself", open: "boundary(fn(exit) {\n", close: "})", leaf: "exit", used: "{\n    @x(@r)\n    7\n}", ty: "", dummy: "", local: true, leaves: true, sends: true, raises: "-" }
@@ -228,6 +235,7 @@ fn steps() -> Vec<Step> {
         Step { name: "returned", moves: true, text: "(fn { return @x })()" }
         Step { name: "propagated", moves: true, text: "match ((fn {\n    let z = Ok(@x)\n    Ok(z!)\n})()) {\n    Ok(z) => z\n    Err(_) => @d\n}" }
         Step { name: "read", text: "{\n    let n = @u\n    fn { n }()\n}", does: .Reads }
+        Step { name: "read by a task", moves: true, text: "Task.scope(fn(all) { all.Fork(fn { @u }).Join })!", does: .Reads, shares: true }
         Step { name: "read by a function", moves: true, text: "call(fn(z: @t) { @w }, @x)", does: .Reads }
     ]
     let out: Vec<Step> = []

@@ -32,7 +32,10 @@ fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, op
     let _ = try a.task_scopes.pop()
     let _ = try a.withs.pop()
     // The call runs the callback, which uses up what it owns.
-    for v in vals { if v is .Some(x) { a.consume(x, open, "This call") } }
+    for v in vals { if v is .Some(x) {
+        a.consume(x, open, "This call")
+        for to in a.tasks_of(x) { a.fork_uses(to, open) }
+    } }
     let out = Val {}
     for v in vals { if v is .Some(x) { if x.call is .Some(i) { out = out.join(a.calls[i].ret) } } }
     let reported = a.transfer(out, outside, callee.span, "The result of `Task.scope`")
@@ -59,6 +62,7 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
         let .Some(v) = vals[i] else { continue }
         let .Expr(x) = args[i] else { continue }
         a.fork_checks(v, dest, x.span)
+        for to in a.tasks_of(v) { if to.callback.is_some() || to.forked && !to.ctx.withs.is_empty() { if called_in(to, Place { ctx: dest.clone(), runs: true, ..anywhere() }) is .Some(w) { a.fork_uses(w, x.span) } } }
         a.consume(v, x.span, "Forking this callback")
         let _ = a.transfer(v, dest, x.span, "The callback of `Fork`")
     }
@@ -70,6 +74,124 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
     Val.root(r)
 }
 
+/// What the implementation `name` is as a value.
+fn Analyzer.implementation(a: Analyzer, name: str) -> Vec<Place> {
+    if a.handlers.contains(name) { [Place { name: name.clone(), state: list_has(a.stateful, name), ..anywhere() }] } else { [] }
+}
+
+/// `v` with what the type of `e` tells of the tasks that calling it makes.
+fn Analyzer.with_tasks(mut a: Analyzer, move v: Val, e: ast.Expr) -> Val {
+    if v.call.is_none() && v.roots.is_empty() && v.puts.is_empty() { return v }
+    let all = a.checked.tasks(e)
+    if all.is_empty() { return v }
+    // Of a parameter that is known where it's given, and an instance does nothing when it's used.
+    for r in v.roots { if r.path.is_empty() { return v } }
+    if v.call is .Some(i) && !a.calls[i].declared {
+        let k = a.calls[i].clone()
+        k.forks = places(k.forks, all)
+        v.call = .Some(add_call(mut a.calls, move k))
+    }
+    v.puts = places(v.puts, all)
+    v
+}
+
+fn Analyzer.live_param(a: Analyzer, r: u64) -> bool {
+    match a.roots[r].kind { .Param(_) | .ParamResult(_) => !a.exit_roots.contains(r) && a.frame_index(a.roots[r].frame()).is_some(), _ => false }
+}
+
+/// The tasks that calling `v` forks, and what it performs itself. What it may call of a parameter is told by the parameter.
+fn Analyzer.tasks_of(a: Analyzer, v: Val) -> Vec<Place> {
+    if v.call is .Some(i) && !a.calls[i].declared { return a.calls[i].forks.clone() }
+    let out: Vec<Place> = []
+    for p in v.puts { if p.tasks() { place_add(mut out, p) } }
+    for r in v.roots { if a.live_param(r.root) { place_add(mut out, Place { forked: true, callback: .Some(r.root), ..anywhere() }) } }
+    out
+}
+
+fn Analyzer.argument(a: Analyzer, root: u64, val: Val) -> Argument { Argument { root, val: val.clone(), tasks: a.tasks_of(val) } }
+
+/// The installations that are the defaults here (§5.6.1), innermost first, for a task whose scope is at `ctx`.
+fn Analyzer.layers_here(a: Analyzer, ctx: Ctx) -> Vec<Layer> {
+    let base: u64 = if a.frames.is_empty() { 0 } else { a.frames[a.body_frame()].with_base }
+    let out: Vec<Layer> = []
+    let i = a.withs.len() - a.hidden
+    while i > base {
+        i -= 1
+        if a.withs[i].layer.effect == "" { continue }
+        out.push(Layer { short: !ctx.withs.is_empty() && !ctx.withs.contains(a.withs[i].id), ..a.withs[i].layer.clone() })
+    }
+    out
+}
+
+/// Whether the scope that opened last at `ctx` is still open and around the innermost body.
+fn Analyzer.around_body(a: Analyzer, ctx: Ctx) -> bool {
+    let n = a.frames.len()
+    if n == 0 || ctx.withs.is_empty() { return false }
+    for i in 0..a.frames[n - 1].with_base { if a.withs[i].id == ctx.withs[ctx.withs.len() - 1] { return true } }
+    false
+}
+
+/// A call here makes the task `to` (`Place.tasks`). It uses the installation that is the default for its effect where it is forked, or where
+/// the callback that forks it is called (§5.6.1). That one has to outlive its scope (§9), and can't have state of this task (§9.2).
+fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
+    if !to.forked { return }
+    let all = to.under.clone()
+    // The innermost body doesn't tell what is around it. Whoever calls it finds out.
+    for l in a.layers_here(to.ctx) { if !all.contains(l) { all.push(l.clone()) } }
+    let rest = Place { ctx: if a.around_body(to.ctx) { to.ctx.clone() } else { anywhere().ctx }, ..to.clone() }
+    let n = a.frames.len()
+    if to.callback is .Some(f) {
+        if n > 0 && a.live_param(f) { place_add(mut a.frames[n - 1].forks, Place { under: move all, ..move rest }) }
+        return
+    }
+    let work: Vec<str> = if to.effect is .Some(e) { [e.clone()] } else { [] }
+    for i in 0..all.len() {
+        let next: Vec<str> = []
+        for e in work {
+            let l = all[i].clone()
+            if l.effect != e && !list_has(a.checked.store.includes.lookup(l.effect) ?? [], e) { next.push(e.clone()); continue }
+            if l.inside && to.runs { continue }
+            a.used_by_task(l, e, to.at, site)
+            // A clause runs in the task that asks, and outside its installation (§6.1).
+            if !l.short && !l.actor { for d in l.needs { next.push(d.clone()) } }
+        }
+        work = names_of(next)
+    }
+    if n > 0 { for e in work { place_add(mut a.frames[n - 1].forks, Place { effect: .Some(e.clone()), under: [], ..rest.clone() }) } }
+}
+
+/// A forked task uses the installation `l` as its default for `e`. `at`: where it is forked, when that is in sight.
+fn Analyzer.used_by_task(mut a: Analyzer, l: Layer, e: str, at: Option<core.Span>, site: core.Span) {
+    if l.short {
+        a.diag(CAPTURE, if l.actor { "A task forked here uses the actor that serves $e, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`" } else { "A task forked here uses the installation of $e that is the default here, but its `Task.scope` ends after that `given` (§9); open a scope inside the `given`" }, if l.actor { at ?? site } else { site })
+        return
+    }
+    if l.actor || l.told { return }
+    let known: Vec<Place> = if l.name == "" { [] } else { [Place { name: l.name.clone(), state: l.state, ..anywhere() }] }
+    a.shared(Val { roots: [RootPath { root: r, path: [] } for r in l.holds], puts: move known }, site)
+}
+
+/// Forked tasks use the implementation `v` (§9.2).
+fn Analyzer.shared(mut a: Analyzer, v: Val, site: core.Span) {
+    let known = false
+    for p in v.puts {
+        if p.name != "" { known = true }
+        if p.state {
+            a.diag(CAPTURE, "Forked tasks would share the `mut` state of `${p.name}` here; install it inside each task or serve it with an actor (§9.2, §9.4)", site)
+            return
+        }
+    }
+    if a.fiber_local(v) is .Some(what) { a.diag(CAPTURE, "Forked tasks run the clauses of an implementation here that uses $what (§9.2)", site); return }
+    // Whoever gives the argument answers for it, as an implementation or as something that one was configured with.
+    for r in v.roots {
+        if !a.live_param(r.root) { continue }
+        let index = match a.roots[r.root].kind { .Param(i) | .ParamResult(i) => i, _ => { continue } }
+        let .Some(f) = a.frame_index(a.roots[r.root].frame()) else { continue }
+        let keep = Keep { index, at: Place { shares: !known, forked: known, ..anywhere() } }
+        if !a.frames[f].keeps.contains(keep) { a.frames[f].keeps.push(move keep) }
+    }
+}
+
 /// A task forked for `dest` runs `v`: it may not use what belongs to its parent.
 fn Analyzer.fork_checks(mut a: Analyzer, v: Val, dest: Ctx, at: core.Span) {
     for r in a.reach(v) {
@@ -79,6 +201,8 @@ fn Analyzer.fork_checks(mut a: Analyzer, v: Val, dest: Ctx, at: core.Span) {
             a.diag(CAPTURE, "A forked task cannot use `$name`$via: its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)", at)
         } else if a.roots[r.root].kind == RootKind.Cell {
             a.diag(CAPTURE, "A forked task cannot use `$name`$via, a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)", at)
+        } else if a.instance(r.root) is .Some(i) {
+            a.shared(a.withs[i].config, at)
         } else if a.exit_roots.contains(r.root) {
             a.diag(CAPTURE, "A forked task cannot call the exit `$name`$via: its `boundary` is on the parent task's stack (§7.1, §9)", at)
         } else if a.roots[r.root].kind is .Param(i) {
@@ -127,7 +251,7 @@ fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> 
         let ret = answer.join(a.invoked(given[1]).opaque())
         if given[1].call is .Some(i) {
             let k = a.calls[i].clone()
-            ret = if k.params.is_empty() { k.ret.clone() } else { substitute(mut a.calls, k.ret, [Argument { root: k.params[0], val: answer }]) }
+            ret = if k.params.is_empty() { k.ret.clone() } else { substitute(mut a.calls, k.ret, [a.argument(k.params[0], answer)]) }
         }
         out.call = .Some(add_call(mut a.calls, Callable { ret }))
     } } }

@@ -16,14 +16,14 @@ Each program is a way out: a source, some steps and a sink (`language.blood`).
 
 | Part | Which |
 |---|---|
-| 17 sources | an installation in a closure, by itself, as an operation (`c.Add`), with `mut` state, or as the default; an actor; an exit; a continuation; a task handle; a task scope; a file; a `mut`; a `mut` of a handler; and a number |
-| 47 steps | 12 that wrap it (closure, tuple, record, list, `Some`, a case, `Ok`, an error, a description, a partial application), 3 that take a number beside it, 2 that use it, and 30 that pass it on: functions, branches, loops, recursion, callbacks, cells, updates in place, handlers, a task, an actor, a bracket, an exit |
+| 20 sources | an installation in a closure, by itself, as an operation (`c.Add`), with `mut` state, or as the default, also with state; an actor; an installation or an actor that a function has around its callback; an exit; a continuation; a task handle; a task scope; a file; a `mut`; a `mut` of a handler; and a number |
+| 48 steps | 12 that wrap it (closure, tuple, record, list, `Some`, a case, `Ok`, an error, a description, a partial application), 3 that take a number beside it, 3 that use it, one of them in a task, and 30 that pass it on: functions, branches, loops, recursion, callbacks, cells, updates in place, handlers, a task, an actor, a bracket, an exit |
 | 18 sinks | nowhere, the result, `return`, an error, a cell or an item outside (directly, by a callback, by a callback that is given itself or by a closure made earlier), a handler outside (by a call, a name, a description, an operation value, a partial application or a function), an exit (directly or by a function) and a task of a scope outside |
 
 | Test | Ways |
 |---|---|
-| `every way out` | all with no step or one: 14,688, of which 3,971 can't be written, 6,751 have to be refused, 3,751 have to run and 215 may do either. `Proved` means proved for exactly these programs |
-| `ways out with two steps` | a share of the 2,703,816 with two steps, each written in place or in a function of its own: 800 by default. 27,039 seeds try them all, in about 3.5 hours on one core. On 23 December 2026 the seeds from 8 to 2,389 (238,000 ways) found nothing |
+| `every way out` | all with no step or one: 17,640, of which 4,093 can't be written or are the known case below, 6,989 have to be refused, 6,339 have to run and 219 may do either. `Proved` means proved for exactly these programs |
+| `ways out with two steps` | a share of the 3,317,760 with two steps, each written in place or in a function of its own: 800 by default. 33,178 seeds try them all, in about 3.5 hours on one core. On 24 December 2026 the seeds from 8 to 1,007 (100,000 ways) found nothing, as did 238,000 ways the day before, with fewer sources, steps and sinks |
 
 ## How it decides
 
@@ -46,6 +46,8 @@ The spec lets it refuse what it can't establish (§6.3). `may_refuse` says when 
 
 ## Not covered
 
+- A task that forks into a scope that its parent opened, by its name (`tasks.Fork` in a task of another scope or of the same one). The checker verifies
+  it, and the runtime stops at the fork. The spec doesn't say which is right, and `known` leaves it out.
 - A continuation given to a task. The checker accepts a child that resumes its parent's continuation once, and it runs. §9 says that a child
   "cannot resume through its parent's control target", which may mean that this should be refused.
 - A copy of a continuation that is never used, such as `(k, k)`. §7 calls the copy invalid. The checker reports a second use.

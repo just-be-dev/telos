@@ -71,7 +71,8 @@ fn meaning(l: Language, w: Way) -> Meaning {
         let s = l.steps[step.0]
         if holds_thing(v) {
             // "Reject access from a child, including read-only access through a closure" (§9.2); "targets are fiber-local" (§7.1).
-            if s.shares && source.local { return Meaning { refuse: "another task gets it", gives: 0 } }
+            // What is found where it's used is only used by a task that calls it (§5.6.1).
+            if s.shares && source.local && (!source.late || s.does is .Reads) { return Meaning { refuse: "another task gets it", gives: 0 } }
             if s.copies && source.once { copied = true }
             if s.does is .Reads && copied { return Meaning { refuse: TWICE.clone(), gives: 0 } }
             if s.does is .Reads && source.leaves { left = true }
@@ -100,5 +101,12 @@ fn may_refuse(l: Language, w: Way) -> bool {
         if holds_thing(v) && (s.kept && source.scoped || (s.moves || step.1) && (source.once || source.leaves || source.sends && w.steps.len() > 1)) { return true }
         v = after(l, v, step.0, 0)
     }
+    false
+}
+
+/// Not settled by the spec: a task that forks into a scope that its parent opened. The checker verifies it, and the runtime stops at the fork.
+fn known(l: Language, w: Way) -> bool {
+    if l.sources[w.source].name != "a task scope" { return false }
+    for step in w.steps { let s = l.steps[step.0]; if s.shares && s.does is .Reads { return true } }
     false
 }
