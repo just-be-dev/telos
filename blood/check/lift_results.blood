@@ -18,6 +18,8 @@ const TAKEN: str = "#rest"
 struct ResultNeed {
     effect: str
     errors: Vec<str>
+    /// Those that are private to another module than the request's.
+    foreign: Vec<str>
     /// Whether a failure alone needs it, as the payload of a label arm does.
     failure: bool
     /// The first request that needs it.
@@ -161,6 +163,7 @@ fn derive_results(mut out: Lifted, needs: Vec<ResultNeed>) -> bool {
             if t.effect.name != need.effect { continue }
             let seen = true
             for e in need.errors { if list_has(row.hidden, e) { seen = false } }
+            for s in out.program.sealed { if list_has(need.foreign, s.name) && (t.span.start < s.home.start || t.span.start > s.home.end) { seen = false } }
             let .Some(failure) = Family.of_failure(need.errors, out.program.decls, t.span) else { continue }
             if !seen { continue }
             for d in out.program.decls {
@@ -258,8 +261,10 @@ fn Checker.want_result(mut c: Checker, effect: str, keys: Vec<Ty>, at: core.Span
         c.error(CANONICAL, "${c.fmt_instance(effect, keys)} cannot be derived beside the implementation for ${c.fmt(head[0])}, which has the same errors: the two would overlap. Implement it too, or name that one and install it with given (spec §5.6.3)", at)
         return
     }
-    for n in c.wanted_results { if n.effect == effect && n.errors == errors && n.failure == failure { return } }
-    c.wanted_results.push(ResultNeed { effect: effect.clone(), errors, failure, at })
+    let here = c.members.restore(at).start
+    let foreign = [e.clone() for e in errors if c.sealed_from(e, here)]
+    for n in c.wanted_results { if n.effect == effect && n.errors == errors && n.failure == failure && n.foreign == foreign { return } }
+    c.wanted_results.push(ResultNeed { effect: effect.clone(), errors, foreign, failure, at })
 }
 
 // --- label arms ---------------------------------------------------------------------

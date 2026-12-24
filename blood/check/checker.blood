@@ -308,6 +308,8 @@ struct Checker {
     shared_installs: Vec<SharedInstall> = []
     /// What the linker says of names in patterns that more than one declaration has, by their place.
     shared: Map<core.Span, ast.SharedCase>
+    /// The text of the module of each private type, error and effect that is imported.
+    sealed: Map<str, core.Span>
     /// The implementations of installations that forked tasks use.
     forked_installs: Set<core.Span>
     cell_sites: Map<str, CellSite>
@@ -430,7 +432,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new()
-        members: MemberExpansion.new(), shared: Map.new(), provision_plans: Map.new(), forked_installs: Set.new()
+        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }
 }
 

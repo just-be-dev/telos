@@ -548,6 +548,17 @@ pub struct Program {
     /// What the linker knows of the names in patterns that more than one declaration has. Not in artifacts:
     /// the checker writes its choice into the pattern.
     pub shared: Vec<SharedCase> = []
+    /// The private types, errors and effects of imported modules. Not in artifacts, which are checked already.
+    pub sealed: Vec<Sealed> = []
+}
+
+/// A declaration that only its own module names.
+@derive(Eq)
+pub struct Sealed {
+    /// Its linked name.
+    pub name: str
+    /// The text of its module.
+    pub home: core.Span
 }
 
 /// A constructor in a pattern whose plain name other declarations have too, so that only its module says what

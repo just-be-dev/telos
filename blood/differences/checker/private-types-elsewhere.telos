@@ -1,0 +1,32 @@
+import modules/ledger
+import std/display.{Display}
+import std/equal.{Equal}
+
+fn same<T>(a: T, b: T) -> Bool requires { eq: Equal<T> } {
+    eq.equal(a, b)
+}
+
+// These have got hold of values of private types of `modules/ledger`, which compares them itself.
+fn a_step() requires {} {
+    same(ledger.step(), ledger.step())
+}
+
+fn steps() requires {} {
+    same([ledger.step()], [])
+}
+
+fn an_error() requires {} {
+    same(ledger.busy(), Ok(1))
+}
+
+fn a_step_in_an_entry() requires {} {
+    same(ledger.entry(), ledger.entry())
+}
+
+fn a_step_to_show() requires {} {
+    Display.display(ledger.step())
+}
+
+fn by_the_module() requires {} {
+    ledger.compares()
+}

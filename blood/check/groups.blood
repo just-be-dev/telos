@@ -479,6 +479,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     c.store.includes = lifted.includes.clone()
     let p = lifted.program
     for s in p.shared { c.shared.insert(s.at, s.clone()) }
+    for s in p.sealed { c.sealed.insert(s.name.clone(), s.home) }
     c.infer_kinds(p)
     c.declare(p)
     c.check_requires(p)

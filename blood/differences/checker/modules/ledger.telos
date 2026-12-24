@@ -1,0 +1,70 @@
+import std/display.{Display}
+import std/equal.{Equal}
+import std/remote
+
+// All of these but `Entry` are private.
+error Busy(n: Int)
+
+type Step =
+    | Pay(Int)
+    | Both(List<Step>)
+
+type Held<T> =
+    | Held(T)
+    | Nothing
+
+pub type Entry = Entry(Step)
+
+effect Till =
+    | Take(step: Step) -> Int
+    | Empty -> Step
+
+fn same<T>(a: T, b: T) -> Bool requires { eq: Equal<T> } {
+    eq.equal(a, b)
+}
+
+fn labelled<T>(value: T) -> String {
+    match value {
+        [k](payload) => {
+            let text = Display.display(payload)
+            "{k} {text}"
+        }
+    }
+}
+
+fn result(n: Int) -> Result<Int, Busy> {
+    n > 0 ? { Ok(n) } ?? { Busy(n) }
+}
+
+// A module compares, shows and sends what is its own, wherever it is used.
+pub fn compares() requires {} {
+    (
+        same(result(0), Err(Busy(0))),
+        same(result(1), Err(Busy(1))),
+        same([Both([Pay(1)])], [Both([Pay(2)])]),
+        same(Held(Pay(1)), Held(Pay(1))),
+        same(Entry(Pay(1)), Entry(Pay(1)))
+    )
+}
+
+pub fn shows() requires {} {
+    let (name, arguments) = remote.described(Effect<Till>.Take(Both([Pay(3)])))
+    (Display.display(Both([Pay(1)])), labelled(Held(Pay(2))), name, same(arguments, arguments))
+}
+
+pub fn step() {
+    Pay(1)
+}
+
+pub fn entry() {
+    Entry(Pay(1))
+}
+
+pub fn busy() {
+    result(0)
+}
+
+// Its closures carry the comparison with them.
+pub fn is_first() {
+    fn(s) { same(s, step()) }
+}
