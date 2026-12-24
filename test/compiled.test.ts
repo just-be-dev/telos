@@ -76,6 +76,50 @@ fn lamps() {
     (shared, own)
 }
 
+effect Gate =
+    | Pass -> Int
+    | Open(n: Int) -> ()
+    | Look -> ()
+
+impl Entrance for Gate {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Pass, reply => {
+        waiting = [..waiting, reply]
+    }
+    Open(n) => {
+        for reply in waiting {
+            reply(n)
+        }
+    }
+    Look => ()
+}
+
+fn waited() {
+    actor(Entrance, fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn { Gate.Pass })
+            Gate.Open(1)
+            Gate.Open(2)
+            a.Join
+        })
+    })
+}
+
+// The actor is over before anybody answered.
+fn left() {
+    Task.scope(fn(tasks) {
+        actor(Entrance, fn {
+            tasks.Fork(fn { Gate.Pass })
+            Gate.Look
+            Gate.Look
+        })
+    })
+}
+
+fn stuck() {
+    actor(Entrance, fn { Gate.Pass })
+}
+
 fn held() requires Store {
     bracket(fn { 1 }, fn(_) { Store.Log("released") }, fn(n) { Store.Read("held") + n })
 }
@@ -166,6 +210,18 @@ describe("a compiled program", () => {
     }
   });
 
+  it("answers a call later, and says when nobody does", () => {
+    assert.strictEqual(formatValue(same((p) => p.call("waited"))), "Ok(2)");
+    assert.deepInclude(
+      same((p) => p.call("left")),
+      { code: "inactive-installation" },
+    );
+    assert.deepInclude(
+      same((p) => p.call("stuck")),
+      { code: "control" },
+    );
+  });
+
   it("tells a tracer the same", async () => {
     const told = async (p: Program) => {
       const lines: Array<unknown> = [];
@@ -180,6 +236,8 @@ describe("a compiled program", () => {
       await p.run("main", [], reads(-1n));
       await p.run("both", [], reads(4n));
       await p.run("lamps", [], {});
+      await p.run("waited", [], {});
+      await p.run("left", [], {}).catch(() => undefined);
       p.traceWith(undefined);
       return lines;
     };

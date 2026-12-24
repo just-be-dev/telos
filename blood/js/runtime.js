@@ -1361,9 +1361,10 @@ function burst() {
         if (!betweenTurns()) throw internal("the run has ended");
         if (!switchTask()) {
           if (M.sched.host.length > 0) return SUSPENDED;
+          const call = unanswered(M.sched.root);
           const dead = trap(
             "control",
-            "Deadlock: every task waits, and none waits on the host",
+            `Deadlock: every task waits, and none waits on the host${call === null ? "" : `; a call of ${callName(call.k)} has no answer yet`}`,
             -1,
           );
           // Even a release waits.
@@ -1565,6 +1566,7 @@ const $b = {
   scope: new Builtin("scope", "Task.scope", 1),
   fork: new Builtin("fork", "Task.Fork", 1, -1),
   actor: new Builtin("actor", "actor", 2),
+  reply: new Builtin("reply", "reply", 2),
   seconds: new Builtin("seconds", "seconds", 1),
 };
 /** The function `op` of an integer type, as a value. */
@@ -1754,6 +1756,8 @@ function builtin(d, f, args, site, capture) {
       return wait(() => taskFork(f.id, a, site));
     case "actor":
       return wait(() => startActor(a, b, site));
+    case "reply":
+      return reply(a, b);
   }
   throw internal("an unknown builtin");
 }
@@ -1875,9 +1879,8 @@ function resumeBuiltin(f) {
       return runSetup(f.config);
     case ACTOR_REPLY:
       pop();
-      if (f.to !== null) {
-        if (settleWait(f.to, { kind: W_VALUE, branch: 0, value: v })) flush();
-      }
+      // A clause that names its reply has taken the decision.
+      if (f.to !== null) reply(f.to, v);
       return serve(f.service);
   }
   throw internal(`a frame of kind ${f.kind} received a value`);
@@ -1933,8 +1936,6 @@ class Def {
     this.canonical = d.canonical ?? false;
     /** The operations whose clauses all leave their continuation alone. */
     this.direct = d.direct;
-    /** Whether a clause names its continuation. */
-    this.explicit = d.explicit ?? false;
   }
 }
 const $def = (d) => new Def(d);
@@ -2411,7 +2412,7 @@ function openClause(inst, prompt, op, args, site, capture) {
   return f;
 }
 
-/** The matched clause names its continuation: the resumption. */
+/** The matched clause names its continuation: the resumption, or the caller's reply when an actor runs it. */
 function $resumption(f) {
   if (f.k.bottom === null) {
     throw trap(
@@ -2420,6 +2421,7 @@ function $resumption(f) {
       f.site,
     );
   }
+  if (f.k.top.kind === ACTOR_REPLY) return takeReply(f.k.top);
   f.explicit = true;
   return (f.k = new Resume(LIVE, f.k, f.span));
 }
@@ -2857,6 +2859,7 @@ const W_RECEIVED = 2; // branch, value, and `from`: the decision that waits for 
 const W_JOINED = 3; // branch, value, exit
 const W_SETTLED = 4;
 const W_CANCELLED = 5;
+const W_STOPPED = 6; // the actor that kept its reply is over
 
 class Task {
   constructor(id, path, scope) {
@@ -3082,7 +3085,8 @@ function exitCurrent(exit, value) {
 }
 
 function openMailbox() {
-  const mb = { open: true, submissions: [], receivers: [] };
+  // `kept`: the decisions of accepted calls whose clause named the reply (§9.4.3), settled ones too until there are `most`.
+  const mb = { open: true, submissions: [], receivers: [], kept: [], most: 16 };
   M.sched.mailboxes.add(mb);
   return mb;
 }
@@ -3251,6 +3255,8 @@ function switchTask() {
     case W_SETTLED:
       give($U);
       break;
+    case W_STOPPED:
+      throw unanswerable();
     default:
       cancelCurrent(task);
   }
@@ -3494,13 +3500,12 @@ function startActor(config, f, site) {
       `actor expects a configured implementation, got ${show(config)}`,
       site,
     );
-  if (!def.machine && (def.done !== null || def.explicit)) {
+  if (!def.machine && def.done !== null)
     throw trap(
       "unsupported",
-      `actor runs implementations whose clauses return their answers; ${describeDef(def)} has a an explicit continuation or completion clause (§9.4.2, provisional)`,
+      `${describeDef(def)} has a completion clause, so an actor cannot run it (§9.4.2)`,
       site,
     );
-  }
   ensureTasks();
   const task = currentTask();
   const scope = openScope(true);
@@ -3585,10 +3590,73 @@ function callActor(calls, effect, op, args, site, capture) {
   if (!calls.open) throw trap("inactive-installation", "The actor has shut down", site);
   stageSubmit(t, calls, new Request(effect, op, args), true);
   const w = commit(t);
-  push({ kind: ACTOR_CALL, capture });
+  push({ kind: ACTOR_CALL, capture, effect, op, site });
   if (w === null) return parkRegisters(task);
   if (w.kind === W_CANCELLED) return cancelCurrent(task);
   throw internal("an actor call settled before its reply");
+}
+
+/** Answer an accepted call. Whether its caller still waited. */
+function reply(decision, value) {
+  const waited = settleWait(decision, { kind: W_VALUE, branch: 0, value });
+  if (waited) flush();
+  return waited;
+}
+/**
+ * The clause for the call of the service loop's frame `f` answers it with a function (§9.4.3): from here on the
+ * decision is the function's, and the end of the clause answers nobody.
+ */
+function takeReply(f) {
+  const { calls } = f.service;
+  if (calls.kept.length >= calls.most) {
+    calls.kept = calls.kept.filter(pending);
+    calls.most = 16 + 2 * calls.kept.length;
+  }
+  calls.kept.push(f.to);
+  const to = f.to;
+  f.to = null;
+  return new $Partial($b.reply, 1, [to, $HOLE]);
+}
+/**
+ * The actor is over, so nobody is left who could answer the calls whose reply it kept. They come from tasks that were
+ * forked into a scope around it. Those end with it when it fails or is left early. Otherwise they get the defect of a
+ * call that comes too late, and so does a release, which isn't cancelled.
+ */
+function abandonCalls(calls, early) {
+  const { kept } = calls;
+  calls.kept = [];
+  for (const d of kept) {
+    if (early && pending(d)) requestCancel(d.task);
+    settleWait(d, { kind: W_STOPPED });
+    flush();
+  }
+}
+const callName = (f) => `${f.effect.name}.${f.effect.ops[f.op].name}`;
+/** The actor that kept the reply to the current task's call has stopped. */
+function unanswerable() {
+  if (M.trace !== null) traceUnasked(TO_DEFECT, "inactive-installation");
+  const { effect, op, site } = M.k;
+  return trap(
+    "inactive-installation",
+    `The actor serving ${effect.name} has stopped without an answer to ${effect.ops[op].name}; its capability cannot be used outside the actor's callback`,
+    site,
+  );
+}
+/** The first task, of `root` and what it forked, that waits for an actor's reply: its fiber, or null. */
+function unanswered(root) {
+  let first = null;
+  const work = [root];
+  while (work.length > 0) {
+    const task = work.pop();
+    if (
+      task.state === TS_PARKED &&
+      task.fiber.k?.kind === ACTOR_CALL &&
+      (first === null || task.id < first.id)
+    )
+      first = task;
+    for (const scope of task.scopes) work.push(...scope.children);
+  }
+  return first === null ? null : first.fiber;
 }
 
 /** The `ACTOR` frame on top is left: stop the service after the queued calls, or cancel it, and wait for the owner. */
@@ -3616,6 +3684,7 @@ function closeActor(scope, service, next) {
     return parkRegisters(task);
   }
   for (const mb of [service.calls, service.stop, service.ready]) M.sched.mailboxes.delete(mb);
+  abandonCalls(service.calls, next.kind !== NX_VALUE || isVariantOf(next.a, C_ERR));
   M.causes.push(...failures);
   proceed(next);
 }

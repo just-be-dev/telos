@@ -1180,9 +1180,10 @@ default:
 if (!betweenTurns()) throw internal("the run has ended");
 if (!switchTask()) {
 if (M.sched.host.length > 0) return SUSPENDED;
+const call = unanswered(M.sched.root);
 const dead = trap(
 "control",
-"Deadlock: every task waits, and none waits on the host",
+`Deadlock: every task waits, and none waits on the host${call === null ? "" : `; a call of ${callName(call.k)} has no answer yet`}`,
 -1,
 );
 if (M.sched.root.cancel !== CN_NONE) throw dead;
@@ -1365,6 +1366,7 @@ caused_by: new Builtin("caused_by", "caused_by", 2),
 scope: new Builtin("scope", "Task.scope", 1),
 fork: new Builtin("fork", "Task.Fork", 1, -1),
 actor: new Builtin("actor", "actor", 2),
+reply: new Builtin("reply", "reply", 2),
 seconds: new Builtin("seconds", "seconds", 1),
 };
 function $fixedFn(type, op, n) {
@@ -1540,6 +1542,8 @@ case "fork":
 return wait(() => taskFork(f.id, a, site));
 case "actor":
 return wait(() => startActor(a, b, site));
+case "reply":
+return reply(a, b);
 }
 throw internal("an unknown builtin");
 }
@@ -1652,9 +1656,7 @@ push({ kind: SETUP, site: -1, body: null, service: f.service, def: configDef(f.c
 return runSetup(f.config);
 case ACTOR_REPLY:
 pop();
-if (f.to !== null) {
-if (settleWait(f.to, { kind: W_VALUE, branch: 0, value: v })) flush();
-}
+if (f.to !== null) reply(f.to, v);
 return serve(f.service);
 }
 throw internal(`a frame of kind ${f.kind} received a value`);
@@ -1698,7 +1700,6 @@ this.machine = d.machine ?? false;
 this.states = d.states ?? null;
 this.canonical = d.canonical ?? false;
 this.direct = d.direct;
-this.explicit = d.explicit ?? false;
 }
 }
 const $def = (d) => new Def(d);
@@ -2121,6 +2122,7 @@ throw trap(
 f.site,
 );
 }
+if (f.k.top.kind === ACTOR_REPLY) return takeReply(f.k.top);
 f.explicit = true;
 return (f.k = new Resume(LIVE, f.k, f.span));
 }
@@ -2495,6 +2497,7 @@ const W_RECEIVED = 2;
 const W_JOINED = 3;
 const W_SETTLED = 4;
 const W_CANCELLED = 5;
+const W_STOPPED = 6;
 class Task {
 constructor(id, path, scope) {
 this.id = id;
@@ -2687,7 +2690,7 @@ if (closing !== null) settleWait(closing, { kind: W_SETTLED });
 flush();
 }
 function openMailbox() {
-const mb = { open: true, submissions: [], receivers: [] };
+const mb = { open: true, submissions: [], receivers: [], kept: [], most: 16 };
 M.sched.mailboxes.add(mb);
 return mb;
 }
@@ -2835,6 +2838,8 @@ break;
 case W_SETTLED:
 give($U);
 break;
+case W_STOPPED:
+throw unanswerable();
 default:
 cancelCurrent(task);
 }
@@ -3038,13 +3043,12 @@ throw trap(
 `actor expects a configured implementation, got ${show(config)}`,
 site,
 );
-if (!def.machine && (def.done !== null || def.explicit)) {
+if (!def.machine && def.done !== null)
 throw trap(
 "unsupported",
-`actor runs implementations whose clauses return their answers; ${describeDef(def)} has a an explicit continuation or completion clause (§9.4.2, provisional)`,
+`${describeDef(def)} has a completion clause, so an actor cannot run it (§9.4.2)`,
 site,
 );
-}
 ensureTasks();
 const task = currentTask();
 const scope = openScope(true);
@@ -3121,10 +3125,60 @@ const t = coordinate();
 if (!calls.open) throw trap("inactive-installation", "The actor has shut down", site);
 stageSubmit(t, calls, new Request(effect, op, args), true);
 const w = commit(t);
-push({ kind: ACTOR_CALL, capture });
+push({ kind: ACTOR_CALL, capture, effect, op, site });
 if (w === null) return parkRegisters(task);
 if (w.kind === W_CANCELLED) return cancelCurrent(task);
 throw internal("an actor call settled before its reply");
+}
+function reply(decision, value) {
+const waited = settleWait(decision, { kind: W_VALUE, branch: 0, value });
+if (waited) flush();
+return waited;
+}
+function takeReply(f) {
+const { calls } = f.service;
+if (calls.kept.length >= calls.most) {
+calls.kept = calls.kept.filter(pending);
+calls.most = 16 + 2 * calls.kept.length;
+}
+calls.kept.push(f.to);
+const to = f.to;
+f.to = null;
+return new $Partial($b.reply, 1, [to, $HOLE]);
+}
+function abandonCalls(calls, early) {
+const { kept } = calls;
+calls.kept = [];
+for (const d of kept) {
+if (early && pending(d)) requestCancel(d.task);
+settleWait(d, { kind: W_STOPPED });
+flush();
+}
+}
+const callName = (f) => `${f.effect.name}.${f.effect.ops[f.op].name}`;
+function unanswerable() {
+if (M.trace !== null) traceUnasked(TO_DEFECT, "inactive-installation");
+const { effect, op, site } = M.k;
+return trap(
+"inactive-installation",
+`The actor serving ${effect.name} has stopped without an answer to ${effect.ops[op].name}; its capability cannot be used outside the actor's callback`,
+site,
+);
+}
+function unanswered(root) {
+let first = null;
+const work = [root];
+while (work.length > 0) {
+const task = work.pop();
+if (
+task.state === TS_PARKED &&
+task.fiber.k?.kind === ACTOR_CALL &&
+(first === null || task.id < first.id)
+)
+first = task;
+for (const scope of task.scopes) work.push(...scope.children);
+}
+return first === null ? null : first.fiber;
 }
 function leaveActor(next) {
 const f = pop();
@@ -3148,6 +3202,7 @@ push({ kind: ACTOR, scope, service, phase: PH_CLOSING, def: null, f: null, proxy
 return parkRegisters(task);
 }
 for (const mb of [service.calls, service.stop, service.ready]) M.sched.mailboxes.delete(mb);
+abandonCalls(service.calls, next.kind !== NX_VALUE || isVariantOf(next.a, C_ERR));
 M.causes.push(...failures);
 proceed(next);
 }

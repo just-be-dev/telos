@@ -348,8 +348,6 @@ fn define(m: rt.Machine, mut c: Compiler, d: u64) {
         clauses.push(clauses_of(m, mut c, d, op, env, used))
         direct.push("${!m.defs[d].clauses.any({ x => x.op == op && x.resume != rt.NO_SYM })}")
     }
-    let explicit = false
-    for x in m.defs[d].clauses { if x.resume != rt.NO_SYM { explicit = true } }
     let more: str = ""
     if m.defs[d].done_pattern != 0 {
         completion(m, mut c, d, env, used[m.defs[d].clauses.len()])
@@ -358,7 +356,6 @@ fn define(m: rt.Machine, mut c: Compiler, d: u64) {
     if machine { more.push(", machine: true") }
     if m.defs[d].has_states { more.push(", states: ${quoted(m.syms[(m.defs[d].family - rt.FAM_NAMED).to_u64()])}") }
     if m.defs[d].canonical { more.push(", canonical: true") }
-    if explicit { more.push(", explicit: true") }
     let effect = effect_ref(m, mut c, m.defs[d].effect)
     c.heads.push("const D$$$d = $$def({ name: ${quoted(m.syms[m.defs[d].name])}, effect: $effect, params: ${m.defs[d].params.len()}, setup: ${name}$$${d}_setup, clauses: [${std.text.join(clauses, ", ")}], direct: [${std.text.join(direct, ", ")}]$more });\n")
 }
