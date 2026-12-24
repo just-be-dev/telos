@@ -1,0 +1,11 @@
+Found as: unsound: 
+--- a/blood/check/capture.blood
++++ b/blood/check/capture.blood
+@@ -1770,7 +1770,6 @@
+ fn Analyzer.served(mut a: Analyzer, e: ast.Expr, f: Val, at: core.Span) -> Val {
+     let known = a.checked.handled(e)
+     a.withs.push(WithEntry { id: a.fresh_id(), effect: known, home: a.withs.len(), actor: true })
+-    for to in f.puts { if to.forked { a.fork_uses(to, at) } }
+     let _ = try a.withs.pop()
+     let out = f.clone()
+     out.puts.retain { p => !p.forked }

@@ -212,6 +212,16 @@ callback retention, error paths, operation arguments"), §9 ("a short-lived defa
   could give an argument back is taken to outlive everything. What a closure read from a cell includes what is stored there later. Requests by
   a description, an operation value or a partial application are checked like direct ones.
 
+### Tasks that outlive an actor
+
+`task-outlives-actor`. Spec §9.4.2 ("The forwarding capability remains scoped under §9"), §12.23 ("Fork into a scope that outlives the actor": "Reject
+capture of the scoped forwarding capability").
+
+- Rust: verifies `actor(counting(1), fn { tasks.Fork(fn { Counter.Next }) })` with the scope `tasks` around the actor. The task stops with "The actor
+  serving Counter has stopped" when it runs late enough.
+- Blood: refuses a task that uses the actor when its scope is around the actor, as it does for a `given`. How the tasks take turns decides nothing, so
+  this also goes for one that is joined inside.
+
 ### Callbacks that are given themselves
 
 `callbacks-given-themselves`. Spec §6.4.2 ("callback retention"), §6.4 ("Unknown contracts cannot justify an escape"), §6.4.1 (generic calls).

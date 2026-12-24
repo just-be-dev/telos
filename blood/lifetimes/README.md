@@ -22,7 +22,7 @@ Each program is a way out: a source, some steps and a sink (`language.blood`).
 
 | Test | Ways |
 |---|---|
-| `every way out` | all with no step or one: 14,688, of which 4,019 can't be written or are the known case below, 6,708 have to be refused, 3,746 have to run and 215 may do either. `Proved` means proved for exactly these programs |
+| `every way out` | all with no step or one: 14,688, of which 3,971 can't be written, 6,751 have to be refused, 3,751 have to run and 215 may do either. `Proved` means proved for exactly these programs |
 | `ways out with two steps` | a share of the 2,703,816 with two steps, each written in place or in a function of its own: 800 by default. 27,039 seeds try them all, in about 3.5 hours on one core. On 23 December 2026 the seeds from 8 to 2,389 (238,000 ways) found nothing |
 
 ## How it decides
@@ -46,7 +46,6 @@ The spec lets it refuse what it can't establish (§6.3). `may_refuse` says when 
 
 ## Not covered
 
-- An actor that a task of a scope outside still uses (`docs/concurrency.md`, "Capability scope"). That is known, and `known` leaves it out.
 - A continuation given to a task. The checker accepts a child that resumes its parent's continuation once, and it runs. §9 says that a child
   "cannot resume through its parent's control target", which may mean that this should be refused.
 - A copy of a continuation that is never used, such as `(k, k)`. §7 calls the copy invalid. The checker reports a second use.

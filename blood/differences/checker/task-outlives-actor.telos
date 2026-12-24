@@ -1,0 +1,75 @@
+effect Counter = Next -> Int
+effect Log = Put(text: String) -> Unit
+effect Both = ..Counter | Reset -> Unit
+
+impl Counting(n: Int) for Counter {
+    mut k = n
+    Next => {
+        k = k + 1
+        k
+    }
+}
+impl Resetting for Both {
+    mut k = 0
+    Next => k
+    Reset => { k = 0 }
+}
+impl Quiet for Log {
+    Put(_) => ()
+}
+
+fn joined_after_it() {
+    Task.scope(fn(tasks) {
+        let h = actor(Counting(1), fn { tasks.Fork(fn { Counter.Next }) })
+        h.Join
+    })!
+}
+fn never_joined() {
+    Task.scope(fn(tasks) {
+        actor(Counting(1), fn {
+            tasks.Fork(fn { Counter.Next })
+            ()
+        })
+    })!
+}
+fn joined_inside() {
+    Task.scope(fn(tasks) { actor(Counting(1), fn { tasks.Fork(fn { Counter.Next }).Join }) })!
+}
+fn an_interface_that_it_includes() {
+    Task.scope(fn(tasks) { actor(Resetting(), fn { tasks.Fork(fn { Counter.Next }).Join }) })!
+}
+fn by_a_callback_with_a_name() {
+    Task.scope(fn(tasks) {
+        let work = fn { tasks.Fork(fn { Counter.Next }).Join }
+        actor(Counting(1), work)
+    })!
+}
+fn an_actor_from_outside(source: Impl<Int, Counter>) {
+    Task.scope(fn(tasks) { actor(source(1), fn { tasks.Fork(fn { Counter.Next }).Join }) })!
+}
+
+// Accepted: the scope is inside, the task has another one, or it doesn't use the actor.
+fn a_scope_inside() {
+    actor(Counting(1), fn { Task.scope(fn(tasks) { tasks.Fork(fn { Counter.Next }).Join })! })
+}
+fn an_implementation_of_its_own() {
+    Task.scope(fn(tasks) {
+        actor(Counting(1), fn { tasks.Fork(fn { Counter.Next given Counting(5) }).Join + Counter.Next })
+    })!
+}
+fn another_effect() {
+    Task.scope(fn(tasks) {
+        actor(Counting(1), fn {
+            tasks.Fork(fn { Log.Put("a") })
+            Counter.Next
+        })
+    })! given Quiet
+}
+fn a_number_from_it() {
+    Task.scope(fn(tasks) {
+        actor(Counting(1), fn {
+            let n = Counter.Next
+            tasks.Fork(fn { n }).Join
+        })
+    })!
+}

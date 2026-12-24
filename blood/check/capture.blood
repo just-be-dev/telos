@@ -78,6 +78,8 @@ struct WithEntry {
     config: Val = Val {}
     /// Where this handler was first installed, as an index: `given c as d` installs it once more.
     home: u64 = 0
+    /// Whether an actor serves it (§9.4).
+    actor: bool = false
 }
 
 struct PathVal {
@@ -260,6 +262,15 @@ fn CheckedTypes.implementations(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
         _ => {}
     } } }
     out
+}
+
+/// The effect that the implementation `e` handles.
+fn CheckedTypes.handled(t: CheckedTypes, e: ast.Expr) -> Option<str> {
+    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { match t.store.prune(i) {
+        .Config(h) | .Handler(h) => { return .Some(h.view().effect.clone()) }
+        _ => {}
+    } } }
+    .None
 }
 
 /// The effects that calling `e` performs.
@@ -795,7 +806,10 @@ fn Analyzer.give(mut a: Analyzer, f: u64, v: Val, site: core.Span) {
 fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
     let .Some(e) = to.effect else { return }
     if a.installation(e) is .Some(i) {
-        if !to.ctx.withs.contains(a.withs[i].id) { a.diag(CAPTURE, "A task forked here uses the installation of $e that is the default here, but its `Task.scope` ends after that `given` (§9); open a scope inside the `given`", site) }
+        if to.ctx.withs.contains(a.withs[i].id) { return }
+        if a.withs[i].actor {
+            a.diag(CAPTURE, "A task forked here uses the actor that serves $e, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`", to.at ?? site)
+        } else { a.diag(CAPTURE, "A task forked here uses the installation of $e that is the default here, but its `Task.scope` ends after that `given` (§9); open a scope inside the `given`", site) }
         return
     }
     let n = a.frames.len()
@@ -1754,8 +1768,20 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     if callee.kind is .Var(n) && n == "actor" && !a.is_bound(n) && vals.len() == 2 { if vals[0] is .Some(v) { if a.fiber_local(v) is .Some(what) {
         a.diag(CAPTURE, "An actor runs its implementation on a task of its own, so the implementation cannot use $what (§9.4.2)", callee.span)
     } } }
+    if callee.kind is .Var(n) && n == "actor" && !a.is_bound(n) && vals.len() == 2 { if args[0] is .Expr(x) { if vals[1] is .Some(f) { vals[1] = .Some(a.served(x, f, callee.span)) } } }
     let out = a.apply(cv, cv.call, vals, args, open, "this callee")
     if callee.kind is .Var(n) && (n == "boundary" || n == "actor") && !a.is_bound(n) { return a.without_exits(out, vals) }
+    out
+}
+
+/// `actor(e, f)` runs `f` while the actor serves (§9.4.1). Returns `f` without the tasks that it forks, which are checked here.
+fn Analyzer.served(mut a: Analyzer, e: ast.Expr, f: Val, at: core.Span) -> Val {
+    let known = a.checked.handled(e)
+    a.withs.push(WithEntry { id: a.fresh_id(), effect: known, home: a.withs.len(), actor: true })
+    for to in f.puts { if to.forked { a.fork_uses(to, at) } }
+    let _ = try a.withs.pop()
+    let out = f.clone()
+    out.puts.retain { p => !p.forked }
     out
 }
 

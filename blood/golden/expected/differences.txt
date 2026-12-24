@@ -500,6 +500,30 @@ bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 < {"int":"0"} 0
 > {"call":"points","args":[{"variant":{"family":"Grade","tag":"Text","fields":[]}}]}
 < {"int":"1"} 1
+=== blood/differences/checker/task-outlives-actor.telos
+parse 0c4209e91976 1cb74677d63d
+check: rejected
+:21:52: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:28:24: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:34:63: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:37:63: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:41:36: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:46:61: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+  a_number_from_it: fn() -> Int
+  a_scope_inside: fn() -> Int
+  an_actor_from_outside: fn(Impl<Int, Counter>) -> Int
+  an_implementation_of_its_own: fn() -> Int
+  an_interface_that_it_includes: fn() -> Int
+  another_effect: fn() -> Int
+  by_a_callback_with_a_name: fn() -> Int
+  counting: counting(Int) for Counter
+  joined_after_it: fn() -> Int
+  joined_inside: fn() -> Int
+  never_joined: fn() -> ()
+  quiet: quiet() for Log
+  resetting: resetting() for Both
+signatures 3b9e79a29112
+format d55f13ffee3b
 === blood/differences/checker/task-shares-cell.telos
 parse 9a83bed7a45b 5d586ba63408
 check: rejected

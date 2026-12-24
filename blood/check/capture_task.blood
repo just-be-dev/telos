@@ -63,7 +63,7 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
         let _ = a.transfer(v, dest, x.span, "The callback of `Fork`")
     }
     // The child uses the installations that are the defaults here (§9).
-    for x in args { if x is .Expr(f) { for e in a.checked.performs(f) { a.fork_uses(Place { ctx: dest.clone(), forked: true, effect: .Some(e.clone()) }, f.span) } } }
+    for x in args { if x is .Expr(f) { for e in a.checked.performs(f) { a.fork_uses(Place { ctx: dest.clone(), forked: true, effect: .Some(e.clone()), at: .Some(f.span) }, f.span) } } }
     // The handle is valid inside the scope; joining it gives the child's result.
     let r = a.new_root(.Handle, TASK_HANDLE, dest)
     a.join_results.insert(r, result)

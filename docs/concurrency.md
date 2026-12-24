@@ -55,14 +55,15 @@ actor(counter(0), fn {
 Capability scope (§9.4.2 "The forwarding capability remains scoped"): the
 forwarding capability has no name, so it can only escape by inheritance. A task
 forked from `f` into an outer scope (`tasks.Fork` on an enclosing scope) inherits
-it and may outlive the wrapper; once the actor stopped, its first use is a defect
+it and may outlive the wrapper, so the checker refuses such a task when it uses
+the actor's effect, also when it's joined inside `f`. Open a scope inside `f` for
+it. The runtime has a check of its own: a use of a stopped actor is a defect
 (`inactive-installation`, "The actor serving E has stopped ...") raised at the
 call, before any request reaches the host. A closure or `Effect<F>` returned from
 `f` is not an escape: a nested function resolves its requirements where it is
 invoked (§5.6.1), so it uses the caller's installation (or the host, if the
-caller's checked row says so), never the stopped actor. Not checked statically
-yet: rejecting the outer-scope fork at load time needs the child's requirement
-row in the capture analysis. `actor` is a reserved prelude name, not a value.
+caller's checked row says so), never the stopped actor. `actor` is a reserved
+prelude name, not a value.
 
 ## Selective waiting
 

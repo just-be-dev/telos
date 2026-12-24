@@ -1,0 +1,33 @@
+effect Counter =
+    | Increment -> Unit
+    | Get -> Int
+
+impl CounterImpl(initial: Int) for Counter {
+    mut value = initial
+    Increment => {
+        value = value + 1
+    }
+    Get => value
+}
+
+fn joined_after_the_actor() {
+    Task.scope(fn(tasks) {
+        let late = actor(CounterImpl(0), fn {
+            tasks.Fork(fn {
+                Counter.Increment
+                Counter.Get
+            })
+        })
+        late.Join
+    })
+}
+
+// The scope decides, not where the task is joined.
+fn joined_inside() {
+    Task.scope(fn(tasks) {
+        actor(CounterImpl(0), fn {
+            let child = tasks.Fork(fn { Counter.Get })
+            child.Join
+        })
+    })
+}
