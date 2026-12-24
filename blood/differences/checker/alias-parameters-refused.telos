@@ -1,0 +1,27 @@
+type Two<A, B> = { a: A, b: B }
+type Box<A> = { a: A }
+
+effect Store<T> =
+    | Put(T)
+
+effect Base<X, Y> =
+    | Run(f: fn(X) -> Y requires Store<X>)
+
+effect Swapping<Y, X> =
+    | ..Base<Y, X>
+
+fn kept<A, B>(x: A, y: B) -> Two<B, A> {
+    { a: x, b: y }
+}
+
+fn flat<A>(x: A) -> Box<Box<A>> {
+    { a: x }
+}
+
+fn go(x: Int) -> String requires Store<String> {
+    "a"
+}
+
+fn main() {
+    Swapping<Int, String>.Run(go)
+}

@@ -195,11 +195,14 @@ fn Checker.resolve_declared(mut c: Checker, d: ast.TypeDecl, args: Vec<ast.Type>
             }
             let scope: Vec<NamedTy> = []
             for i in 0..types.len() { scope.push(NamedTy { name: d.params[i].name.clone(), ty: types[i].clone() }) }
+            // The body sees the alias's parameters and none of the function that names it, which may be spelled alike.
             let saved = std.mem.replace(mut c.decl_params, move scope)
+            let outer = std.mem.replace(mut c.type_params, [])
             c.expanding.push(name)
             let t = c.resolve(body)
             let _ = try c.expanding.pop()
             c.decl_params = move saved
+            c.type_params = move outer
             t
         }
     }

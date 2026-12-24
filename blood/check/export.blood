@@ -300,6 +300,8 @@ fn Checker.export_interfaces(mut c: Checker, p: ast.Program) -> Interfaces {
         let params: Vec<NamedTy> = []
         for q in d.params { params.push(NamedTy { name: q.name.clone(), ty: c.store.rigid(q.name) }) }
         let saved = std.mem.replace(mut c.decl_params, move params)
+        // Those of the function checked last.
+        c.type_params = []
         c.expanding.push(name.clone())
         let ty = c.resolve_at(d.span, body)
         let _ = try c.expanding.pop()

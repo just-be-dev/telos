@@ -1,0 +1,10 @@
+$ check
+alias-parameters-refused.telos:13:40: error[type-mismatch]: kept returns: expected B, found A (expected { a: B, b: A }, found { a: A, b: B })
+alias-parameters-refused.telos:17:33: error[type-mismatch]: flat returns: expected { a: A }, found A (expected { a: { a: A } }, found { a: A })
+alias-parameters-refused.telos:26:31: error[canonical]: This function value needs Store<String>, but its destination declares Store<Int> (spec §5.6.1)
+  flat: fn('a) -> { a: { a: 'a } }
+  go: fn(Int) -> String
+  kept: fn('a, 'b) -> { a: 'b, b: 'a }
+  main: fn() -> ()
+alias-parameters-refused.telos: rejected
+[exit 1]

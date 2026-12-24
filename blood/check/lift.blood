@@ -140,7 +140,9 @@ fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
         .Fn { params, ret, reqs } => {
             let result: Option<Box<ast.Type>> = .None
             if ret is .Some(r) { result = .Some(Box.new(substitute_type(r.view(), map))) }
-            .Fn { params: substitute_types(params, map), ret: move result, reqs: reqs.clone() }
+            let required = reqs.clone()
+            substitute_required(mut required, map)
+            .Fn { params: substitute_types(params, map), ret: move result, reqs: move required }
         }
         .Full { payload, rows } => .Full { payload: Box.new(substitute_type(payload.view(), map)), rows: rows.clone() }
         .Hole | .Spread(_) => t.kind.clone()

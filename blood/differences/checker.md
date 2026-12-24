@@ -324,6 +324,16 @@ field borrows a resource").
 
 ## Declarations
 
+### Parameters of an alias spelled like those of the function that names it
+
+`alias-parameters`, `alias-parameters-refused`. Spec §2.3.3: "Resolve transparent aliases, substitute type arguments".
+
+- Rust: looks a name in an alias's body up among the type parameters of the function first. With `type Pair<A> = { first: A, all: List<A> }`,
+  `Pair<B>` in `fn two<A, B>` is `{ first: A, .. }`, and `Box<Box<A>>` loses a layer. Right programs are refused.
+- Blood: the body of an alias sees the alias's parameters only.
+- The requirement of a function type in an operation that comes with `..Base<Y, X>` kept the names of `Base`'s parameters. It is
+  substituted too: `fn(X) -> Y requires Store<X>` becomes `fn(Y) -> X requires Store<Y>`.
+
 ### A type with the name of an effect or an error
 
 `type-with-an-effects-name`. The spec does not say whether they can share a name.
