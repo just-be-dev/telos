@@ -127,6 +127,8 @@ struct Analyzer {
     /// How many roots there were before any body was analyzed: those of the parameters of functions and clauses.
     made: u64 = 0
     roots: Vec<RootInfo> = []
+    /// One root for all of a name and kind whose body was left.
+    gone: Map<str, u64>
     contents: Map<u64, Val>
     /// The root of what each cell holds, and where a closure that read the cell takes that.
     held: Map<u64, u64>
@@ -289,7 +291,7 @@ fn CheckedTypes.requests(t: CheckedTypes, e: ast.Expr, name: str) -> bool {
 /// Run the pass over `p`, whose expressions were typed as in `checked`.
 fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
     let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
-        op_params: Map.new(), clauses: Map.new(), held: Map.new(), bounds: Map.new(), installed: Map.new()
+        gone: Map.new(), op_params: Map.new(), clauses: Map.new(), held: Map.new(), bounds: Map.new(), installed: Map.new()
         stateful_instances: Set.new(), exit_roots: Set.new(), exits_given: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
     // The last declaration of a name wins, as in Rust's maps.
     let units: Map<str, u64> = Map.new()
@@ -667,6 +669,13 @@ fn Analyzer.bound(mut a: Analyzer, c: u64, at: Place, what: str) {
 
 /// A call puts `v` at `to`.
 fn Analyzer.send(mut a: Analyzer, v: Val, to: Place, site: core.Span, what: str) {
+    if to.gets is .Some(r) { a.feed(v, Val.root(r), site, "this callee"); return }
+    if to.itself {
+        let target = v.clone()
+        target.puts.retain { p => !p.itself }
+        a.feed(target, v, site, "this callee")
+        return
+    }
     if to.callback is .Some(f) { a.give(f, v, site); return }
     if to.cell is .Some(c) { a.fill(c, v, site, what); return }
     if to.forked { if to.effect.is_none() { a.fork_checks(v, to.ctx, site) }; return }
@@ -766,7 +775,6 @@ fn Analyzer.give(mut a: Analyzer, f: u64, v: Val, site: core.Span) {
     let place = Place { callback: .Some(f), ..anywhere() }
     let rest = Val { puts: v.puts.clone() }
     for r in a.reach(v) {
-        if r.root == f { continue }
         if a.roots[r.root].kind is .Held(c) { a.bound(c, place, "What a callback is given") }
         // A parameter of a closure inside: whoever calls that closure gives it.
         if a.roots[r.root].kind is .Param(i) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > at {
@@ -888,6 +896,20 @@ fn Analyzer.lives_here(mut a: Analyzer, params: Vec<u64>) {
     }
 }
 
+/// Where calling the contract `i` may put things, and what it gives to a callback, whoever calls it. `held`: what a closure with this
+/// contract retains, which it may give away anyhow, as it may each argument to another.
+fn Analyzer.puts_of(a: Analyzer, i: u64, held: Vec<RootPath>) -> Vec<Place> {
+    let k = a.calls[i].clone()
+    let out = k.puts()
+    for g in k.gives { for r in g.val.roots {
+        if g.index < k.params.len() && r.root == k.params[g.index] { place_add(mut out, Place { itself: true, ..anywhere() }); continue }
+        let known = match a.roots[r.root].kind { .Param(_) | .ParamResult(_) => true, _ => false }
+        for h in held { if h.root == r.root { known = true } }
+        if !known { place_add(mut out, Place { gets: .Some(r.root), ..anywhere() }) }
+    } }
+    out
+}
+
 /// The contract `i` once the body and everything around it was left, for whoever calls it later. The frames, installations and
 /// cells it names are gone, so a place in one is like any other that outlives everything, and a callback's parameter that nobody
 /// can stand for anything any more is no place. Otherwise the contract of a recursive function would grow with every analysis.
@@ -913,7 +935,13 @@ fn Analyzer.left(mut a: Analyzer, i: u64, known: Vec<u64>) -> u64 {
 }
 
 fn Analyzer.left_val(mut a: Analyzer, v: Val, known: Vec<u64>) -> Val {
-    let out = Val { roots: v.roots.clone(), puts: left_places(v.puts, known) }
+    let puts = v.puts.clone()
+    // Each analysis makes roots of its own.
+    for n in 0..puts.len() { if puts[n].gets is .Some(r) {
+        let name = a.told(r)
+        if a.gone.lookup(name) is .Some(first) { puts[n].gets = .Some(first) } else { a.gone.insert(name, r) }
+    } }
+    let out = Val { roots: v.roots.clone(), puts: left_places(puts, known) }
     if v.parts is .Some(parts) { out.parts = .Some([Part { name: p.name.clone(), val: a.left_val(p.val, known) } for p in parts]) }
     if v.call is .Some(i) { out.call = .Some(a.left(i, known)) }
     out
@@ -1455,7 +1483,7 @@ fn Analyzer.var_(mut a: Analyzer, name: str) -> Val {
         }
     }
     let call = a.summary_of(name)
-    Val { call, puts: if call is .Some(i) { a.calls[i].puts() } else { [] } }
+    Val { call, puts: if call is .Some(i) { a.puts_of(i, []) } else { [] } }
 }
 
 fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
@@ -1488,7 +1516,7 @@ fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
     let call = a.finish_frame(body, span, "The result of this closure")
     a.scopes.truncate(base)
     a.state = move saved
-    Val { roots: captures, call: .Some(call), puts: places(puts, a.calls[call].puts()) }
+    Val { roots: captures, call: .Some(call), puts: places(puts, a.puts_of(call, captures)) }
 }
 
 fn Analyzer.if_(mut a: Analyzer, i: ast.If) -> Val {
@@ -1702,7 +1730,9 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
         if n == "boundary" && !list_has(a.fns, "boundary") && args.len() == 1 { if args[0] is .Expr(f) { if is_lambda(f) { a.lambda_role = .Exit } } }
         if a.summary_of(n) is .Some(summary) {
             let vals = a.args(args)
-            return a.apply(Val {}, .Some(summary), vals, args, open, "`$n`")
+            // Of a partial application only this is known later.
+            let callee = Val { puts: if has_hole(args) { a.puts_of(summary, []) } else { [] } }
+            return a.apply(callee, .Some(summary), vals, args, open, "`$n`")
         }
         // Configuring an implementation or constructing data retains the arguments; clauses can run
         // again and again.
@@ -1796,19 +1826,21 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
             if a.param_results.lookup(k.params[i]) is .Some(res) { map.push(Argument { root: res, val: a.invoked(v) }) }
         } }
     }
+    let all: Vec<Val> = [cv.clone()]
+    for v in vals { if v is .Some(x) { all.push(x.clone()) } }
+    // Unknown, also when the declared type of a callback tells what its result retains: any callback among these may be given any of
+    // the others, and what a callback gives back.
+    let untold = partial
+    if known is .Some(k) { if k.params.is_empty() && k.keeps.is_empty() { untold = true } } else { untold = true }
+    // An exit calls nothing, and what it is given was checked above.
+    for r in cv.roots { if a.exit_roots.contains(r.root) && r.path.is_empty() { untold = false } }
+    if untold { for i in 0..all.len() { for j in 0..all.len() { if i != j { a.feed(all[i], all[j], open, who) } else if i > 0 && !all[i].puts.is_empty() { a.feed(all[i], a.invoked(all[i]), open, who) } } } }
     if known is .Some(k) && !partial {
         a.follow(k, vals, map, open, who)
         // A contract without parameter roots (an annotated callback).
         if k.params.is_empty() { return k.ret.clone() }
         return substitute(mut a.calls, k.ret, map).via("the result of $who")
     }
-    // Unknown: any callback among these may be given any of the others, and what a callback gives back.
-    let all: Vec<Val> = [cv.clone()]
-    for v in vals { if v is .Some(x) { all.push(x.clone()) } }
-    // An exit calls nothing, and what it is given was checked above.
-    let exit = false
-    for r in cv.roots { if a.exit_roots.contains(r.root) && r.path.is_empty() { exit = true } }
-    if !exit { for i in 0..all.len() { for j in 0..all.len() { if i != j { a.feed(all[i], all[j], open, who) } else if i > 0 && !all[i].puts.is_empty() { a.feed(all[i], a.invoked(all[i]), open, who) } } } }
     for v in all { for to in v.puts { if to.forked { a.fork_uses(to, open) } } }
     // The result may retain the callee and every argument. A resumed continuation
     // is consumed. Calling a parameter returns what invoking the argument returns.

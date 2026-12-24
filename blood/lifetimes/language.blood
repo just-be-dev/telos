@@ -74,6 +74,8 @@ impl FixedLend<A>(first: A) for Lend<A> {
     ()
 }
 "#)
+    ("selfish(", r#"fn selfish(k) { k(fn { k(fn { 0 }) }) }
+"#)
     ("make(", r#"fn make(z) { fn { z } }
 "#)
     ("put(", r#"fn put(z) { Store.Put(z) }
@@ -245,6 +247,8 @@ struct Sink {
     out: str = "@o"
     /// Whether the value itself gets out.
     crosses: bool = true
+    /// Whether a function gets out that uses the value when it's called, not the value.
+    uses: bool = false
     /// Whether the scope's result is the value; else it's a number.
     result: bool = false
     /// Whether a task runs what gets out (§9).
@@ -274,5 +278,6 @@ fn sinks() -> Vec<Sink> {
         Sink { name: "through an exit", before: "boundary(fn(away) {\n    let z = ", inside: "away(@x)\n7", after: "\n    @d\n})" }
         Sink { name: "through an exit by a function", before: "boundary(fn(away) {\n    let z = ", inside: "call(away, @x)\n7", after: "\n    @d\n})" }
         Sink { name: "into a task", before: "Task.scope(fn(all) {\n    let z = ", inside: "all.Fork(fn { @u })\n7", after: "\n    7\n})!", shares: true }
+        Sink { name: "into a cell in a callback given itself", before: "mut out = fn {\n    let z = @d\n    @w\n}\nlet z = ", inside: "selfish(fn(g) {\n    out = g\n    @u\n})\n7", out: "out()", uses: true }
     ]
 }

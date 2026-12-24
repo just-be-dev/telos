@@ -99,7 +99,7 @@ fn written(l: Language, way: Way) -> Option<str> {
     let scope = "${source.open}$inside${sink.inside}\n${source.close}${if sink.raises { source.raises } else { "" }}"
     let cell = std.text.contains(sink.before, "mut out")
     let body = "${if cell { "" } else { "let o = " }}${sink.before}$scope${sink.after}\n"
-    let end = if sink.crosses && !sink.shares { w.use_(v, if cell { sink.out.clone() } else { "o" }) } else if sink.shares { "7" } else { "o" }
+    let end = if sink.uses { sink.out.clone() } else if sink.crosses && !sink.shares { w.use_(v, if cell { sink.out.clone() } else { "o" }) } else if sink.shares { "7" } else { "o" }
     let main = "${w.fill(body, v, x, 0)}$end"
     let text = "${decls}fn main() {\n    ({\n        $main\n    } given Fixed(1) as d)${if std.text.contains(source.open, "File") { " given Disk" } else { "" }}\n}\n"
     // Each uses only earlier ones.

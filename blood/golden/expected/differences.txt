@@ -1,4 +1,35 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== blood/differences/checker/callbacks-given-themselves.telos
+parse 26e00e9cc5fa e40e5cdf0913
+check: rejected
+:19:16: error[capture]: What `selfish` gives a callback, which keeps it, retains `c` (through a closure capturing `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:29:18: error[capture]: What `passes_on` gives a callback, which keeps it, retains `c` (through a closure capturing `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:39:14: error[capture]: What `again` gives a callback, which keeps it, retains `c` (through a closure capturing `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:49:22: error[capture]: What `from_a_record` gives a callback, which keeps it, retains `c` (through a closure capturing `r`, then field `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:60:11: error[capture]: What `helper` gives a callback, which keeps it, retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+:72:10: error[capture]: What this callee gives a callback, which keeps it, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:81:16: error[capture]: What this callee gives a callback, which keeps it, retains a local mutable binding `n`, which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+:89:9: error[capture]: What this callee gives a callback, which keeps it, retains a local mutable binding `n`, which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  again: fn(fn(fn() -> Int) -> Int, Int) -> Int
+  by_a_declared_callback: fn() -> Int
+  by_a_partial_application: fn() -> Int
+  by_an_item: fn() -> Int
+  by_another_function: fn() -> Int
+  call: fn(fn('a) -> 'b, 'a) -> 'b
+  calls_it: fn() -> Int
+  fixed: fixed(Int) for Counter
+  from_a_record: fn({ k: fn(fn() -> Int) -> Int, ..'a }) -> Int
+  helper: fn(fn(fn() -> Int) -> Int) -> Int
+  holds_nothing: fn() -> Int
+  itself: fn() -> Int
+  itself_by_recursion: fn() -> Int
+  itself_by_two_functions: fn() -> Int
+  itself_from_a_record: fn() -> Int
+  keeps_it_inside: fn() -> Int
+  passes_on: fn(fn(fn() -> Int) -> Int) -> Int
+  selfish: fn(fn(fn() -> Int) -> Int) -> Int
+signatures 1e327f87a1e6
+format 3e950874663b
 === blood/differences/checker/captures-that-got-away.telos
 parse f1241d15dd8f f5f6a911c87f
 check: rejected

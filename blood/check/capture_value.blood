@@ -72,6 +72,9 @@ struct Place {
     effect: Option<str> = .None
     /// The same, for the handler that this instance root names.
     instance: Option<u64> = .None
+    /// No place: a callback given to it gets this root, or itself.
+    gets: Option<u64> = .None
+    itself: bool = false
     op: str = ""
     arg: u64 = 0
 }
@@ -134,7 +137,7 @@ fn left_places(all: Vec<Place>, known: Vec<u64>) -> Vec<Place> {
     let out: Vec<Place> = []
     for p in all {
         if p.callback is .Some(f) { if !known.contains(f) { continue } }
-        let q = Place { ctx: Ctx { frames: [], withs: [] }, forked: p.forked, exit: p.exit, callback: p.callback }
+        let q = Place { ctx: Ctx { frames: [], withs: [] }, forked: p.forked, exit: p.exit, callback: p.callback, gets: p.gets, itself: p.itself }
         if p.effect is .Some(e) { q = Place { effect: .Some(e.clone()), op: p.op.clone(), arg: p.arg, ..move q } }
         place_add(mut out, q)
     }
@@ -274,6 +277,8 @@ fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
     out.push(if p.forked { " forked" } else if p.exit { " exit" } else { " to" })
     if p.callback is .Some(f) { out.push(" "); names.write(f, mut out) }
     if p.effect is .Some(e) { out.push(" $e.${p.op}.${p.arg}") }
+    if p.gets is .Some(r) { out.push(" gets "); names.write(r, mut out) }
+    if p.itself { out.push(" itself") }
     out.push(",")
 }
 

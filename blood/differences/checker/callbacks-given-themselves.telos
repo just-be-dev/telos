@@ -1,0 +1,136 @@
+effect Counter = Next -> Int
+
+impl Fixed(n: Int) for Counter {
+    Next => n
+}
+
+fn selfish(k: fn(fn() -> Int) -> Int) -> Int {
+    k(fn { k(fn { 1 }) })
+}
+fn passes_on(k) {
+    selfish(k)
+}
+fn again(k, n) {
+    n == 0 ? k(fn { 1 }) ?? k(fn { again(k, n - 1) })
+}
+fn from_a_record(r) {
+    (r.k)(fn { (r.k)(fn { 1 }) })
+}
+fn helper(f: fn(fn() -> Int) -> Int) -> Int {
+    mut n = 1
+    f(fn { n })
+}
+fn call(h, f) {
+    h(f)
+}
+
+// A callback is given a closure over itself, and keeps it.
+fn itself() {
+    mut out = fn { 0 }
+    {
+        selfish(fn(f) {
+            out = f
+            c.Next
+        })
+    } given Fixed(1) as c
+    out()
+}
+fn itself_by_two_functions() {
+    mut out = fn { 0 }
+    {
+        passes_on(fn(f) {
+            out = f
+            c.Next
+        })
+    } given Fixed(1) as c
+    out()
+}
+fn itself_by_recursion() {
+    mut out = fn { 0 }
+    {
+        again(fn(f) {
+            out = f
+            c.Next
+        }, 2)
+    } given Fixed(1) as c
+    out()
+}
+fn itself_from_a_record() {
+    mut out = fn { 0 }
+    {
+        from_a_record({ k: fn(f) {
+            out = f
+            c.Next
+        } })
+    } given Fixed(1) as c
+    out()
+}
+
+// The declared type of a callback says what its result holds, and nothing of what it does with its argument.
+fn by_a_declared_callback() {
+    mut out = fn { 0 }
+    helper(fn(f) {
+        out = f
+        1
+    })
+    out()
+}
+
+// What a function gives its callback is known too where the function is a value.
+fn by_a_partial_application() {
+    mut out = fn { 0 }
+    {
+        let s = selfish(_)
+        s(fn(f) {
+            out = f
+            c.Next
+        })
+    } given Fixed(1) as c
+    out()
+}
+fn by_an_item() {
+    mut out = fn { 0 }
+    [helper][0](fn(f) {
+        out = f
+        1
+    })
+    out()
+}
+fn by_another_function() {
+    mut out = fn { 0 }
+    call(helper, fn(f) {
+        out = f
+        1
+    })
+    out()
+}
+
+// Accepted: the callback only calls it, keeps it inside, or gives nothing away.
+fn calls_it() {
+    mut out = 0
+    {
+        selfish(fn(f) {
+            out = 1 > 2 ? f() ?? 3
+            c.Next
+        })
+    } given Fixed(1) as c
+    out
+}
+fn keeps_it_inside() {
+    {
+        mut out = fn { 0 }
+        [selfish][0](fn(f) {
+            out = f
+            c.Next
+        })
+        1 > 2 ? out() ?? 3
+    } given Fixed(1) as c
+}
+fn holds_nothing() {
+    mut out = fn { 0 }
+    passes_on(fn(f) {
+        out = f
+        7
+    })
+    out()
+}

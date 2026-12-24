@@ -212,6 +212,16 @@ callback retention, error paths, operation arguments"), §9 ("a short-lived defa
   could give an argument back is taken to outlive everything. What a closure read from a cell includes what is stored there later. Requests by
   a description, an operation value or a partial application are checked like direct ones.
 
+### Callbacks that are given themselves
+
+`callbacks-given-themselves`. Spec §6.4.2 ("callback retention"), §6.4 ("Unknown contracts cannot justify an escape"), §6.4.1 (generic calls).
+
+- Rust: verifies `selfish(k) { k(fn { k(fn { 1 }) }) }` with a callback that keeps what it is given, and so a closure over itself with all it
+  captures. The run ends in "Installation is no longer active".
+- Blood: the contract of a function also says when a callback is given itself. It says what a callback is given when the callback's type
+  is declared, such as `fn(fn() -> Int) -> Int`. That type only tells that the result holds nothing. What a function gives its callbacks stays known when it
+  is an item, an argument or a partial application.
+
 ### Numbers that leave
 
 `numbers-leave`. Spec §6.3 (owned data may outlive the installation), §6.4.1 ("Projecting an owned field can yield an empty set even when another
@@ -274,8 +284,6 @@ field borrows a resource").
 
 ## Known bugs that are still there, in Rust too
 
-- A function gives its callback a closure over its own `mut`, and the callback stores it: `fn helper(f) { mut n = 1; f(fn { n }); 2 }` with
-  `helper(fn(read) { saved = read })`. Spec §5.2, §6.4.2. A summary would have to say what a function passes to its parameters.
 - A function installs a stateful implementation around a callback that forks tasks: `fn around(f) { f() given CountingFrom(1) }`. Spec §9.2. The
   requirement row of `f` is only known at the call of `around`, where the installation is no longer seen.
 - An implementation received as a parameter (`source: Impl<Counter>`) may have state, which its type does not say; forked tasks may share it.
