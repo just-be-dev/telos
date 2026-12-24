@@ -1,0 +1,440 @@
+/// What a program of language.blood does, from the spec: which alternative of a request wins and what it answers (§9.5.1, §9.5.2), the
+/// order of turns (§9.3), and how tasks fail, stop and clean up (§9 rules 3 to 5, §9.1, §7).
+namespace waits
+
+/// What the host can see of a run. Requests are numbered as they're made, like the tokens.
+@derive(Eq, Hash)
+enum Note {
+    Asked { n: u64, by: str, what: str }
+    /// The requests that were delivered, of those that the host answered at once.
+    Answered(Vec<u64>)
+    /// The host cancels the run at request `n`; `NOWHERE`: at none. `stays`: a release made that request.
+    Cancelled { n: u64, stays: bool }
+    /// The runtime took request `n` back.
+    Gone(u64)
+    /// Something that has to be refused was accepted. Only real.blood writes this.
+    Accepted(str)
+}
+
+const NOWHERE: u64 = 0xFFFF
+
+/// One thing the host does.
+@derive(Eq, Hash)
+enum Event {
+    /// Answers to requests that became ready together (§9.5.2 rule 2), in the order the host lists them.
+    Answer(Vec<u64>)
+    Cancel(u64)
+    /// Cancel a run in which no request waits.
+    Interrupt
+}
+
+@derive(Eq, Hash)
+struct Seen {
+    /// What the host did, which decides the rest: some events, then it lets the run go on.
+    did: Vec<Vec<Event>>
+    trace: Vec<Note>
+    /// The requests waiting on the host, in the order they were made.
+    waits: Vec<u64>
+    end: str
+    /// Failures that aren't the result.
+    causes: Vec<str>
+}
+
+fn nothing_seen() -> Seen { Seen { did: [], trace: [], waits: [], end: "", causes: [] } }
+
+// --- requests ---------------------------------------------------------------------------------------
+
+enum Val { Plain(str), Ok(str), Err(u64), Defect }
+
+/// The leaves of a request in depth-first list order, as the host sees them.
+fn leaves(p: Program, r: Req) -> Vec<str> {
+    match r {
+        .Sleep(n) => ["Wait.Sleep($n)"]
+        .Receive(n) => ["Wait.Receive(\"s$n\")"]
+        .Same(i) => leaves(p, p.reqs[i])
+        .Map(_, x) => leaves(p, x.view())
+        .Choose(rs) => { let out: Vec<str> = []; for x in rs { out.append_move(leaves(p, x)) }; out }
+    }
+}
+
+/// The message that the host gives to request `n`.
+fn message(n: u64) -> str { "m$n" }
+
+/// The answer of `r` when its leaf `leaf` wins, with the message `said`: only the transforms above that leaf run, the inner ones first.
+fn value(p: Program, r: Req, leaf: u64, said: str) -> Val {
+    match r {
+        .Sleep(_) => .Plain("()")
+        .Receive(_) => .Plain(said.clone())
+        .Same(i) => value(p, p.reqs[i], leaf, said)
+        .Choose(rs) => {
+            let i = leaf
+            for x in rs {
+                let n = leaves(p, x).len()
+                if i < n { return value(p, x, i, said) }
+                i -= n
+            }
+            .Defect
+        }
+        .Map(how, x) => {
+            let v = value(p, x.view(), leaf, said)
+            if v is .Defect { return v }
+            match how {
+                .Tag(n) => .Plain("t$n(${match v { .Plain(s) => s, .Ok(s) => "ok $s", .Err(e) => "E$e", .Defect => "" }})")
+                .Give(n) => .Ok("t$n(${match v { .Plain(s) => s, _ => "res" }})")
+                .Fail(e) => .Err(e)
+                .Trap => .Defect
+            }
+        }
+    }
+}
+
+// --- tasks ------------------------------------------------------------------------------------------
+
+/// The steps of a task in one line. `Take` begins the use of a resource whose release starts at the given place, `Free` ends the use,
+/// and `Freed` ends the release.
+@derive(Copy)
+enum Op { Perform(u64), Join(u64), Fail(u64), Take(u64), Free, Freed }
+
+fn flat(steps: Vec<Do>, mut out: Vec<Op>) {
+    for s in steps {
+        match s {
+            .Perform(i) => out.push(.Perform(i))
+            .Join(i) => out.push(.Join(i))
+            .Fail(e) => out.push(.Fail(e))
+            .Hold { release, body } => {
+                let at = out.len()
+                out.push(.Free)
+                flat(body, mut out)
+                out[at] = .Take(out.len() + 1)
+                out.push(.Free)
+                flat(release, mut out)
+                out.push(.Freed)
+            }
+        }
+    }
+}
+
+/// Where control goes: on, or out of the task.
+@derive(Eq, Copy)
+enum Way {
+    On
+    Fail(u64)
+    /// To the end of the scope, whose child failed.
+    End
+    Cancel
+    Defect
+}
+
+@derive(Eq, Copy)
+enum Place {
+    Ready
+    Host
+    Joining(u64)
+    /// The root waits for its children.
+    Closing
+    Over(Way)
+}
+
+struct Task {
+    path: str
+    ops: Vec<Op>
+    at: u64
+    place: Place
+    /// The answer that it goes on with.
+    got: Option<Val>
+    way: Way
+    /// Where the release of what it holds starts.
+    holds: Option<u64>
+    releasing: bool
+    /// Where control goes after a release, or after the scope.
+    then: Way
+    /// It was asked to stop, and hasn't begun to.
+    stop: bool
+    stopping: bool
+}
+
+/// The decision that a request belongs to (§9.5.2 rule 1): its task, its first request and how many it has. `req`: the description;
+/// `NOWHERE`: this is `Net.Got`.
+@derive(Copy)
+struct Decision { task: u64, first: u64, count: u64, req: u64 }
+
+struct Run {
+    p: Program
+    tasks: Vec<Task>
+    ready: Vec<u64>
+    /// Of each request.
+    of: Vec<Decision>
+    seen: Seen
+    gone: Vec<u64>
+    failures: Vec<u64>
+    causes: Vec<str>
+    /// What broke, the first one first.
+    defects: Vec<str>
+    /// A defect has to stop the run before the next turn.
+    doomed: bool
+    /// The root has left the scope.
+    closed: bool
+}
+
+fn begin(p: Program) -> Run {
+    let r = Run { p: p.clone(), tasks: [], ready: [], of: [], seen: nothing_seen(), gone: [], failures: [], causes: [], defects: [], doomed: false, closed: p.kids.is_empty() }
+    r.new_task("0", p.root)
+    // A fork is made before the root goes on, and runs after its turn (§9.3).
+    for i in 0..p.kids.len() { r.new_task("0.$i", p.kids[i]) }
+    r.settle()
+    r
+}
+
+fn Run.new_task(mut r: Run, path: str, steps: Vec<Do>) {
+    let ops: Vec<Op> = []
+    flat(steps, mut ops)
+    r.ready.push(r.tasks.len())
+    r.tasks.push(Task { path: path.clone(), ops: move ops, at: 0, place: .Ready, got: .None, way: .On, holds: .None, releasing: false, then: .On, stop: false, stopping: false })
+}
+
+/// Tasks that one event wakes go on in the order they were made (§9.3).
+fn Run.wake(mut r: Run, move woken: Vec<u64>) {
+    woken.sort()
+    for t in woken {
+        r.tasks[t].place = .Ready
+        r.ready.push(t)
+    }
+}
+
+/// Ask task `t` to stop, and the root's children with it (§9). One in a release finishes that first.
+fn Run.stop(mut r: Run, t: u64, mut woken: Vec<u64>) {
+    if !(r.tasks[t].place is .Over(_)) && !r.tasks[t].stop && !r.tasks[t].stopping {
+        r.tasks[t].stop = true
+        if !r.tasks[t].releasing {
+            // The whole decision is withdrawn (§9.5.2 rule 5).
+            if r.tasks[t].place == Place.Host { for n in r.seen.waits { if r.of[n].task == t { r.gone.push(n) } } }
+            if r.tasks[t].place != Place.Ready { woken.push(t) }
+        }
+    }
+    if t == 0 { for i in 1..r.tasks.len() { r.stop(i, mut woken) } }
+}
+
+fn Run.stop_all(mut r: Run) {
+    let woken: Vec<u64> = []
+    r.stop(0, mut woken)
+    r.wake(move woken)
+}
+
+fn Run.ask(mut r: Run, t: u64, req: u64, whats: Vec<str>) {
+    let first = r.of.len()
+    for w in whats {
+        r.seen.trace.push(.Asked { n: r.of.len(), by: r.tasks[t].path.clone(), what: w.clone() })
+        r.seen.waits.push(r.of.len())
+        r.of.push(Decision { task: t, first, count: whats.len(), req })
+    }
+    r.tasks[t].place = .Host
+}
+
+/// Request `n` wins its decision: at once, the others are `lost` and can't be answered any more (§9.5.2 rule 4).
+fn Run.commit(mut r: Run, n: u64, mut lost: Vec<u64>) {
+    let d = r.of[n]
+    for m in d.first..d.first + d.count { if m != n && r.seen.waits.contains(m) { lost.push(m) } }
+    r.seen.waits.retain { m => m < d.first || m >= d.first + d.count }
+    // A task that was cancelled before has no decision left to settle.
+    if r.tasks[d.task].place != Place.Host { return }
+    r.tasks[d.task].got = if d.req == NOWHERE { .None } else { .Some(value(r.p, r.p.reqs[d.req], n - d.first, message(n))) }
+    r.wake([d.task])
+}
+
+/// Run every task that can run. The host answers `Net.Got` whenever none can.
+fn Run.settle(mut r: Run) {
+    loop {
+        while r.doomed || !r.ready.is_empty() {
+            if r.doomed { r.doomed = false; r.stop_all() } else {
+                let t = r.ready[0]
+                let _ = (try r.ready.remove(0)).ok()
+                r.turn(t)
+            }
+        }
+        r.gone.sort()
+        for n in std.mem.take(mut r.gone) {
+            if r.seen.waits.contains(n) { r.seen.trace.push(.Gone(n)) }
+            r.seen.waits.retain { w => w != n }
+        }
+        if r.seen.end != "" { return }
+        let told = [n for n in r.seen.waits if r.of[n].req == NOWHERE]
+        for n in told { r.commit(n, mut []); r.seen.trace.push(.Answered([n])) }
+        if !told.is_empty() { continue }
+        if !r.seen.waits.is_empty() { return }
+        // OPEN: an empty choice "waits until cancelled" (§9.5.1), but a run in which nothing else can happen ends with a defect.
+        r.defects.push("stall")
+        if r.tasks[0].stop || r.tasks[0].stopping { r.end(.Defect) } else { r.doomed = true }
+    }
+}
+
+/// Task `t` runs until it waits or ends.
+fn Run.turn(mut r: Run, t: u64) {
+    if r.tasks[t].stop && !r.tasks[t].releasing {
+        r.stops(t)
+    } else {
+        match std.mem.replace(mut r.tasks[t].got, .None) {
+            .None => {}
+            .Some(.Plain(s)) | .Some(.Ok(s)) => return r.ask(t, NOWHERE, ["Net.Got(\"$s\")"])
+            .Some(.Err(e)) => r.tasks[t].way = .Fail(e)
+            // It can't reopen the choice (§9.5.1).
+            .Some(.Defect) => { r.tasks[t].way = .Defect; r.defects.push("index") }
+        }
+    }
+    loop {
+        if r.tasks[t].way != Way.On {
+            if r.tasks[t].releasing { r.released(t) } else if r.tasks[t].holds is .Some(at) {
+                r.tasks[t].at = at
+                r.release(t)
+            } else { return r.over(t) }
+            continue
+        }
+        if r.tasks[t].at == r.tasks[t].ops.len() { return r.over(t) }
+        let op = r.tasks[t].ops[r.tasks[t].at]
+        r.tasks[t].at += 1
+        match op {
+            .Perform(i) => return r.ask(t, i, leaves(r.p, r.p.reqs[i]))
+            .Fail(e) => r.tasks[t].way = .Fail(e)
+            .Take(at) => r.tasks[t].holds = .Some(at)
+            .Free => r.release(t)
+            .Freed => r.released(t)
+            .Join(i) => {
+                let .Over(way) = r.tasks[i + 1].place else {
+                    // Look again once it is over.
+                    r.tasks[t].at -= 1
+                    r.tasks[t].place = .Joining(i + 1)
+                    return
+                }
+                // It was cancelled because a sibling failed, and that is the outcome of the scope.
+                r.tasks[t].way = if way == Way.Cancel { Way.End } else { way }
+            }
+        }
+    }
+}
+
+fn Run.stops(mut r: Run, t: u64) {
+    r.tasks[t].stop = false
+    r.tasks[t].stopping = true
+    // Whatever won, the task doesn't get it any more (§9.5.2 rule 5).
+    r.tasks[t].got = .None
+    if r.tasks[t].way != Way.Defect { r.tasks[t].way = .Cancel }
+}
+
+fn Run.release(mut r: Run, t: u64) {
+    r.tasks[t].holds = .None
+    r.tasks[t].releasing = true
+    r.tasks[t].then = r.tasks[t].way
+    r.tasks[t].way = .On
+}
+
+/// Control leaves a release, going on or not. What it was leaving for stays the outcome, unless something broke.
+fn Run.released(mut r: Run, t: u64) {
+    let then = r.tasks[t].then
+    let way = r.tasks[t].way
+    r.tasks[t].releasing = false
+    r.tasks[t].then = .On
+    if then != Way.On && way != Way.Defect {
+        if way is .Fail(e) { r.causes.push("E$e") }
+        r.tasks[t].way = then
+    }
+    if r.tasks[t].stop { r.stops(t) }
+}
+
+/// Task `t` has nothing left to do.
+fn Run.over(mut r: Run, t: u64) {
+    if t == 0 { return r.close() }
+    let way = r.tasks[t].way
+    r.tasks[t].place = .Over(way)
+    let woken: Vec<u64> = []
+    for x in 0..r.tasks.len() { if r.tasks[x].place == Place.Joining(t) { woken.push(x) } }
+    if way is .Fail(e) {
+        // Its failure cancels its siblings (§9 rule 4).
+        r.failures.push(e)
+        for x in 1..r.tasks.len() { r.stop(x, mut woken) }
+    }
+    if way == Way.Defect { r.doomed = true }
+    if r.kids_over() && r.tasks[0].place == Place.Closing { woken.push(0) }
+    r.wake(move woken)
+}
+
+fn Run.kids_over(r: Run) -> bool {
+    for i in 1..r.tasks.len() { if !(r.tasks[i].place is .Over(_)) { return false } }
+    true
+}
+
+/// The root leaves the scope once every child is over (§9 rule 3), and cancels them first if this is no normal exit.
+fn Run.close(mut r: Run) {
+    if r.closed { return r.end(r.tasks[0].way) }
+    let way = r.tasks[0].way
+    r.tasks[0].at = r.tasks[0].ops.len()
+    if way != Way.On {
+        r.tasks[0].then = if way == Way.End { Way.On } else { way }
+        r.tasks[0].way = .On
+        let woken: Vec<u64> = []
+        for i in 1..r.tasks.len() { r.stop(i, mut woken) }
+        r.wake(move woken)
+    }
+    if !r.kids_over() { r.tasks[0].place = .Closing; return }
+    r.closed = true
+    // A failed child fails the scope, though nobody joined it, or though a wait for it lost (§9.1, §9.5.2).
+    way = r.tasks[0].then
+    for e in r.failures.clone() { if way == Way.On { way = .Fail(e) } else { r.causes.push("E$e") } }
+    if way == Way.On { r.ask(0, NOWHERE, ["Net.Got(\"over\")"]) } else { r.end(way) }
+}
+
+fn Run.end(mut r: Run, way: Way) {
+    r.seen.end = if !r.defects.is_empty() { r.defects[0].clone() } else { match way { .Fail(e) => "E$e", .Cancel => "cancelled", _ => "ok" } }
+    for i in 1..r.defects.len() { r.causes.push(r.defects[i].clone()) }
+    r.seen.causes = std.mem.take(mut r.causes)
+}
+
+// --- the host ---------------------------------------------------------------------------------------
+
+/// The host does `e`. `false`: it can't.
+fn Run.event(mut r: Run, e: Event) -> bool {
+    match e {
+        .Answer(ns) => {
+            for n in ns { if !r.seen.waits.contains(n) { return false } }
+            // Of one decision the first leaf wins, in whatever order the host lists them.
+            let won: Vec<u64> = []
+            for n in ns { if !ns.any({ m => m < n && r.of[m].first == r.of[n].first }) { won.push(n) } }
+            let lost: Vec<u64> = []
+            for n in won { r.commit(n, mut lost) }
+            lost.sort()
+            for m in lost { r.seen.trace.push(.Gone(m)) }
+            r.seen.trace.push(.Answered(move won))
+        }
+        .Cancel(n) => {
+            if !r.seen.waits.contains(n) { return false }
+            let stays = r.tasks[r.of[n].task].releasing
+            if !stays { r.seen.waits.retain { w => w != n } }
+            r.seen.trace.push(.Cancelled { n, stays })
+            r.stop_all()
+        }
+        .Interrupt => {
+            if !r.seen.waits.is_empty() || r.seen.end != "" { return false }
+            r.seen.trace.push(.Cancelled { n: NOWHERE, stays: false })
+            r.stop_all()
+        }
+    }
+    true
+}
+
+/// Whether the host can do `b` right after `a`, which it can do now.
+fn Run.can(r: Run, a: Event, b: Event) -> bool {
+    let next: u64 = match b { .Answer(ns) => ns[0], .Cancel(n) => n, .Interrupt => NOWHERE }
+    match a {
+        .Answer(ns) => {
+            let rest = [w for w in r.seen.waits if r.of[w].first != r.of[ns[0]].first]
+            if next == NOWHERE { rest.is_empty() } else { rest.contains(next) }
+        }
+        .Cancel(n) => next != NOWHERE && (next != n || r.tasks[r.of[n].task].releasing) && a != b
+        .Interrupt => false
+    }
+}
+
+fn Run.act(mut r: Run, es: Vec<Event>) -> bool {
+    for e in es { if !r.event(e) { return false } }
+    r.seen.did.push(es.clone())
+    r.settle()
+    true
+}

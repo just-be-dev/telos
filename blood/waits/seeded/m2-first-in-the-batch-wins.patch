@@ -1,0 +1,14 @@
+Found as: waits and its code disagree on 
+diff --git a/blood/embed/execution.blood b/blood/embed/execution.blood
+index d4427b2..f80aa08 100644
+--- a/blood/embed/execution.blood
++++ b/blood/embed/execution.blood
+@@ -217,7 +217,7 @@ pub fn Execution.complete_together(mut x: Execution, answers: Vec<(Token, HostVa
+     for i in 0..ids.len() {
+         let wins = true
+         if decisions[i] is .Some(d) {
+-            for e in decisions { if e is .Some(o) && o.0 == d.0 && o.1 < d.1 { wins = false } }
++            for j in 0..i { if decisions[j] is .Some(o) && o.0 == d.0 { wins = false } }
+         }
+         if !wins { continue }
+         rt.answer_request(mut x.machine, ids[i], words[i])

@@ -1,0 +1,52 @@
+/// The runtime against meaning.blood, for whole families of programs and every order of what the host does.
+namespace waits
+
+/// Every order for `p`. With more tasks the host does less at a time, so that the search ends.
+fn Tally.all_orders(mut t: Tally, p: Program) {
+    if t.wrong == "" { t.every_run(Host { p: p.clone(), batch: if p.kids.len() > 1 { 1 } else { 3 - p.kids.len() }, pairs: p.kids.len() < 2 }) }
+}
+
+test "every small request, in every order" {
+    let t = Tally {}
+    for size in 1..=4 { for r in requests(size, true) { t.all_orders(once(r)) } }
+    assert t.wrong == ""
+    assert (t.programs, t.states, t.lost) == (395, 1571, 348)
+    assert (t.ok, t.failed, t.cancelled, t.broken) == (248, 42, 776, 223)
+}
+
+test "a choice of two types is refused" {
+    let n: u64 = 0
+    for size in 1..=5 { for r in requests(size, false) {
+        let got = matches.checked(written(once(r)))
+        assert got.status is .Rejected && got.errors.all({ e => e.0 == check.TYPE_MISMATCH })
+        n += 1
+    } }
+    assert n == 656
+}
+
+test "several requests and tasks, in every order" (seed: u64) {
+    let t = Tally {}
+    for p in part(seed % PARTS) { t.all_orders(p) }
+    assert t.wrong == ""
+    assert t.programs >= 19 && t.ok > 0 && t.cancelled > 0 && t.lost > 0
+}
+
+test "random programs, one order each" (seed: u64) {
+    let r = verify.check(seed: seed, trials: 100, name: "programs") { mut d =>
+        let p = drawn(mut d)
+        let t = Tally {}
+        t.some_run(Host { p: move p, batch: 3, pairs: true }, mut d)
+        d.show("wrong", t.wrong)
+        t.wrong == ""
+    }
+    assert matches.found(r) == ""
+}
+
+test "interrupted anywhere" (seed: u64) {
+    let t = Tally {}
+    for p in part(seed % PARTS) { if t.wrong == "" { t.every_interrupt(p) } }
+    let d = std.tape.fresh(seed)
+    for _ in 0..10 { if t.wrong == "" { t.every_interrupt(drawn(mut d)) } }
+    assert t.wrong == ""
+    assert t.programs >= 29 && t.cancelled > 0
+}

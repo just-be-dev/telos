@@ -1,0 +1,14 @@
+Found as: waits and its code disagree on 
+diff --git a/blood/runtime/host.blood b/blood/runtime/host.blood
+index fdc462a..568ea91 100644
+--- a/blood/runtime/host.blood
++++ b/blood/runtime/host.blood
+@@ -470,7 +470,7 @@ pub fn answer_request(mut m: Machine, id: u64, v: u64) {
+     if !m.sched.forked { return answer(mut m, v) }
+     let .Some(w) = host_wait(m, id) else { return }
+     let old = std.mem.take(mut m.sched.host)
+-    for x in old { if x.key != w.key { m.sched.host.push(x) } else if x.id != id { m.sched.withdrawn.push(x.id) } }
++    for x in old { if x.id != id { m.sched.host.push(x) } }
+     m.sched.inbox.push(HostEvent { key: w.key, task: 0, branch: w.branch, value: v })
+ }
+ 

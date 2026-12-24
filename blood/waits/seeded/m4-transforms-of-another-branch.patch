@@ -1,0 +1,13 @@
+Found as: waits and its code disagree on 
+diff --git a/blood/runtime/wait.blood b/blood/runtime/wait.blood
+index c198364..83e3d6a 100644
+--- a/blood/runtime/wait.blood
++++ b/blood/runtime/wait.blood
+@@ -30,6 +30,7 @@ fn flatten(mut m: Machine, root: u64, site: u64) -> Vec<WaitBranch> fails { Trap
+             if !is_obj(m, list, O_LIST) { fail trap(mut m, "type-mismatch", "Wait.Choose expects a list of Wait requests", site) }
+             let n = list_len(m, list)
+             for i in 0..n { work.push(WaitBranch { leaf: list_item(m, list, n - 1 - i), transforms: w.transforms.clone() }) }
++            if n > 1 && work.len() > n { work[work.len() - 1].transforms = work[work.len() - 1 - n].transforms.clone() }
+         } else if op == WAIT_MAP {
+             let inner = w.transforms.clone()
+             inner.push(at(m, node, 2))

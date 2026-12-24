@@ -1,0 +1,13 @@
+Found as: interrupted after 
+diff --git a/blood/runtime/scheduler.blood b/blood/runtime/scheduler.blood
+index 7cafa60..98569ac 100644
+--- a/blood/runtime/scheduler.blood
++++ b/blood/runtime/scheduler.blood
+@@ -555,7 +555,6 @@ fn move_tasks(mut m: Machine) {
+         m.sched.tasks[i].fiber.ctx = move_word(mut m, m.sched.tasks[i].fiber.ctx)
+         m.sched.tasks[i].fiber.prompt = move_word(mut m, m.sched.tasks[i].fiber.prompt)
+         for j in 0..m.sched.tasks[i].fiber.args.len() { m.sched.tasks[i].fiber.args[j] = move_word(mut m, m.sched.tasks[i].fiber.args[j]) }
+-        m.sched.tasks[i].resume.value = move_word(mut m, m.sched.tasks[i].resume.value)
+         m.sched.tasks[i].exit_value = move_word(mut m, m.sched.tasks[i].exit_value)
+     }
+     for i in 0..m.sched.scopes.len() {
