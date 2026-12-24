@@ -1,0 +1,14 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/scheduler.blood b/blood/runtime/scheduler.blood
+index b92eb65..a1c9d2c 100644
+--- a/blood/runtime/scheduler.blood
++++ b/blood/runtime/scheduler.blood
+@@ -276,7 +276,7 @@ fn flush(mut m: Machine) {
+ fn reply(mut m: Machine, to: u64, value: u64) -> bool {
+     let waits = settle(mut m, to, Wake { kind: W_VALUE, branch: 0, value, aux: 0 })
+     if waits { flush(mut m) }
+-    waits
++    true
+ }
+ 
+ // --- cancellation -----------------------------------------------------------------------------

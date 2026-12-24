@@ -133,6 +133,51 @@ fn served() -> Vec<Vec<Do>> {
     out
 }
 
+/// Children, or the body itself, that wait for an actor's answer or give it.
+fn kept() -> Vec<Vec<Do>> {
+    let out: Vec<Vec<Do>> = []
+    let bodies: Vec<Vec<Do>> = [
+        [.Keep, .Ask(0)]
+        [.Keep, .Keep, .Log(0)]
+        [.Give(0)]
+        [.Give(0), .Fail(1)]
+        [.Ask(0), .Give(0)]
+        [.Ask(0), .Fail(1)]
+        [hold([.Keep], [.Log(0)], [.Ask(0)])]
+        [hold([.Log(0)], [.Log(0)], [.Keep])]
+        // The old reply isn't for the call that the release makes.
+        [hold([.Log(0)], [.Keep, .Log(0)], [.Keep])]
+        [hold([.Log(0)], [.Give(0)], [.Keep])]
+    ]
+    let afters: Vec<Vec<Do>> = [[], [.Ask(0)], [.Ask(0), .Fail(2)]]
+    let ends: Vec<Vec<Do>> = [[], [.Give(0)], [.Ask(0), .Give(0), .Give(0)], [.Ask(0), .Leave], [.Look(0), .Give(0)]]
+    for x in bodies {
+        out.push([.Serve(x.clone()), .Log(0)])
+        for tail in ends { out.push([.Serve([scoped([x.clone()], tail), .Log(0)]), .Log(0)]) }
+        for y in bodies { for tail in ends { out.push([.Serve([scoped([x.clone(), y.clone()], tail), .Log(0)]), .Log(0)]) } }
+        // The task belongs to a scope around the actor, which it can outlive.
+        for tail in ends { for after in afters {
+            let body: Vec<Do> = [.Fork(0, x.clone()), .Ask(0)]
+            for d in tail { body.push(d.clone()) }
+            let steps: Vec<Do> = [.Serve(move body)]
+            for d in after { steps.push(d.clone()) }
+            out.push([.Boundary([.Scope(move steps)]), .Log(0)])
+        } }
+    }
+    out
+}
+
+/// Three children at once: here a task can be cancelled in the turn that follows its answer.
+fn crowds() -> Vec<Vec<Do>> {
+    let bodies: Vec<Vec<Do>> = [[.Keep, .Log(0)], [.Give(0)], [.Give(0), .Fail(1)], [.Call(0), .Fail(1)], [hold([.Log(0)], [.Give(0)], [.Keep])]]
+    let ends: Vec<Vec<Do>> = [[], [.Give(0)], [.Leave]]
+    let out: Vec<Vec<Do>> = []
+    for x in bodies { for y in bodies { for z in bodies { for tail in ends {
+        out.push([.Serve([scoped([x.clone(), y.clone(), z.clone()], tail), .Log(0)]), .Log(0)])
+    } } } }
+    out
+}
+
 /// Part `i` of `of` of `twos`, `nested`, `around` and `served`.
 fn part(i: u64, of: u64) -> Vec<Vec<Do>> {
     let all = twos()
@@ -160,7 +205,7 @@ fn Draw.steps(mut d: Draw, mut t: std.Tape, deep: u64, forks: u64, leaves: bool)
         match t.pick(if deep == 0 { 5 } else { 10 }) {
             0 | 1 => if d.asks < 4 {
                 d.asks += 1
-                out.push(if t.pick(3) == 0 { Do.Call(0) } else { Do.Ask(0) })
+                out.push(match t.pick(6) { 0 | 1 => Do.Call(0), 2 => Do.Keep, 3 => Do.Give(0), _ => Do.Ask(0) })
             } else { out.push(.Log(0)) }
             2 => out.push(.Log(0))
             3 => if forks > 0 { out.push(if t.bool() { Do.Join(t.pick(forks)) } else { Do.Look(t.pick(forks)) }) }

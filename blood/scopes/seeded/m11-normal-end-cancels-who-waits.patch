@@ -1,0 +1,14 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/actors.blood b/blood/runtime/actors.blood
+index e45d1e1..60e1830 100644
+--- a/blood/runtime/actors.blood
++++ b/blood/runtime/actors.blood
+@@ -258,7 +258,7 @@ fn close_actor(mut m: Machine, scope: u64, owner: u64, service: u64, kind: u64,
+         push_actor(mut m, scope, owner, service, PH_CLOSING, raw(kind), a, b, c)
+         return park_registers(mut m, id)
+     }
+-    abandon_calls(mut m, service, kind != NX_VALUE || ctor_of(m, a) == C_ERR)
++    abandon_calls(mut m, service, true)
+     for e in failures { m.causes.push(e) }
+     proceed(mut m, kind, a, b, c)
+ }

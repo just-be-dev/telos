@@ -28,6 +28,20 @@ test "a scope inside a child's resource, in every order" {
     assert (t.ok, t.failed, t.cancelled) == (0, 170, 323)
 }
 
+test "calls that an actor answers later, in every order" {
+    let t = runs(kept(), true)
+    assert t.wrong == ""
+    assert (t.programs, t.states) == (710, 4274)
+    assert (t.ok, t.failed, t.cancelled) == (583, 845, 1832)
+}
+
+test "three tasks and an actor that answers later, in every order" {
+    let t = runs(crowds(), true)
+    assert t.wrong == ""
+    assert (t.programs, t.states) == (375, 721)
+    assert (t.ok, t.failed, t.cancelled) == (131, 244, 146)
+}
+
 /// How many seeds it takes to run every program. As many more seeds run them again with two events at a time.
 const PARTS: u64 = 512
 
@@ -52,6 +66,15 @@ test "one child, interrupted anywhere" {
     for p in ones() { if t.wrong == "" { t.every_interrupt(p) } }
     assert t.wrong == ""
     assert (t.programs, t.states) == (88, 3210)
+}
+
+test "calls that an actor answers later, interrupted anywhere" (seed: u64) {
+    let t = Tally {}
+    let all = kept()
+    all.append_move(crowds())
+    for i in 0..all.len() { if i % 32 == seed % 32 && t.wrong == "" { t.every_interrupt(all[i]) } }
+    assert t.wrong == ""
+    assert t.programs >= 33 && t.ok + t.failed > 0 && t.cancelled > 0
 }
 
 test "interrupted anywhere" (seed: u64) {

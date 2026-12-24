@@ -142,7 +142,7 @@ fn Real.step(mut x: Real, budget: u64) -> bool {
         .Ok(.Done(v)) => x.seen.end = v.display().replace("\"", "")
         .Ok(.Cancelled) => x.seen.end = "cancelled"
         .Ok(.Paused) => return false
-        .Err(e) => x.seen.end = "a defect: ${e.message()}"
+        .Err(e) => x.seen.end = "a defect: ${match e { .Host(d) | .Failed(d) => "${d.code}: ${d.message}" }}"
     }
     if x.seen.end != "" { x.seen.causes = [c.display() for c in x.run[0].secondary_causes()] }
     true

@@ -1,0 +1,14 @@
+Found as: unsound: 
+diff --git a/blood/check/capture.blood b/blood/check/capture.blood
+index 03e8c4d..9a69777 100644
+--- a/blood/check/capture.blood
++++ b/blood/check/capture.blood
+@@ -773,7 +773,7 @@ fn Analyzer.give(mut a: Analyzer, f: u64, v: Val, site: core.Span, itself: bool)
+     let place = Place { callback: .Some(f), ..anywhere() }
+     let rest = Val { puts: v.puts.clone() }
+     for r in a.reach(v) {
+-        if r.root == f && !itself { continue }
++        if r.root == f { continue }
+         if a.roots[r.root].kind is .Held(c) { a.bound(c, place, "What a callback is given") }
+         // A parameter of a closure inside: whoever calls that closure gives it.
+         if a.roots[r.root].kind is .Param(i) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > at {

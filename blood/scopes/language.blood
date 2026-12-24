@@ -23,6 +23,11 @@ enum Do {
     Serve(Vec<Do>)
     /// Call that operation of the nearest `Serve`.
     Call(u64)
+    /// Call another one, which keeps the reply (§9.4.3).
+    Keep
+    /// Call a third, which answers the first `Keep` that still waits, and ask `n` when there was one, or else `n + 1`. The host answers
+    /// that as soon as no task can run.
+    Give(u64)
     Bracket { acquire: Vec<Do>, release: Vec<Do>, body: Vec<Do> }
 }
 
@@ -37,6 +42,7 @@ fn numbered(mut n: Numbers, steps: Vec<Do>, mut here: Vec<u64>) -> Vec<Do> {
             .Ask(_) => { n.next += 1; Do.Ask(n.next - 1) }
             .Log(_) => { n.next += 1; Do.Log(n.next - 1) }
             .Call(_) => { n.next += 1; Do.Call(n.next - 1) }
+            .Give(_) => { n.next += 2; Do.Give(n.next - 2) }
             .Serve(body) => Do.Serve(numbered(mut n, body, mut here))
             .Fork(_, body) => {
                 let b = numbered(mut n, body, mut here)
@@ -97,7 +103,8 @@ fn forks_fail(p: Program, steps: Vec<Do>) -> bool {
     false
 }
 
-const HEADER: str = "effect Net =\n    | Ask(id: Int) -> Unit\n    | Log(id: Int) -> Unit\nerror E0\nerror E1\nerror E2\nerror E3\neffect Desk =\n    | Put(id: Int) -> Unit\nimpl Drawer for Desk {\n    mut served = 0\n    Put(id) => {\n        served = served + 1\n        Net.Ask(id)\n    }\n}\n"
+/// `Give` asks every reply that `Keep` ever got, so also the used ones and those of tasks that are gone.
+const HEADER: str = "effect Net =\n    | Ask(id: Int) -> Unit\n    | Log(id: Int) -> Unit\nerror E0\nerror E1\nerror E2\nerror E3\ntype Kept =\n    | Nobody\n    | Then(Kept, fn(Unit) -> Bool)\neffect Desk =\n    | Put(id: Int) -> Unit\n    | Keep -> Unit\n    | Give -> Bool\nimpl Drawer for Desk {\n    mut served = 0\n    mut kept = Nobody\n    Put(id) => {\n        served = served + 1\n        Net.Ask(id)\n    }\n    Keep, reply => { kept = Then(kept, reply) }\n    Give => given_to(kept)\n}\nfn given_to(kept: Kept) -> Bool {\n    match kept {\n        Nobody => false\n        Then(earlier, reply) => given_to(earlier) || reply(()) && reply(()) == false\n    }\n}\n"
 
 fn written(p: Program) -> str {
     let out = HEADER.clone()
@@ -116,6 +123,8 @@ fn lines(p: Program, steps: Vec<Do>, pad: str, exit: str) -> str {
             .Ask(n) => "Net.Ask($n)"
             .Log(n) => "Net.Log($n)"
             .Call(n) => "Desk.Put($n)"
+            .Keep => "Desk.Keep"
+            .Give(n) => "Net.Log(Desk.Give ? $n ?? ${n + 1})"
             .Serve(b) => "${callback(p, "actor(Drawer, fn", b, pad, exit, "()")})${if can_fail(p, b) { "!" } else { "" }}"
             .Fail(e) => "E$e"
             .Leave => "exit($exit)"

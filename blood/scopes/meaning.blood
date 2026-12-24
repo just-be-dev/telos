@@ -48,6 +48,9 @@ enum Way {
     /// To the end of a scope, whose child failed.
     End(u64)
     Cancel
+    /// By a defect, which ends the run: a call that was kept has no answer, or it came after the end of the actor.
+    Lost
+    Late
 }
 
 /// The steps of a callback, the next one, and what happens when control leaves them.
@@ -94,11 +97,17 @@ struct Task {
     /// The actor that its calls go to, and the one that it owns; `NOWHERE`: none.
     desk: u64
     owns: u64
+    /// How many calls it made, and what the last `Give` said.
+    calls: u64
+    told: Option<bool>
+    /// The actor that kept its call is over, and it goes on with that defect.
+    lost: bool
 }
 
 /// An actor (§9.4): one task, its owner, runs the calls one at a time in the order they came.
-/// `serves`: who waits for the reply to the call that it took, and `next`: that call, until it runs.
-struct Actor { owner: u64, scope: u64, calls: Vec<(u64, u64)>, serves: Option<u64>, next: Option<u64>, leaves: bool }
+/// `serves`: who waits for the reply to the call that it took, and `next`: that call, until it runs. `kept`: the calls whose reply it
+/// keeps, each a task and which of its calls that was.
+struct Actor { owner: u64, scope: u64, calls: Vec<(u64, Do)>, serves: Option<u64>, next: Option<Do>, leaves: bool, over: bool, kept: Vec<(u64, u64)> }
 
 struct Scope { owner: u64, children: Vec<u64>, failures: Vec<u64>, masked: bool }
 
@@ -112,12 +121,17 @@ struct Run {
     seen: Seen
     gone: Vec<u64>
     causes: Vec<str>
+    /// The defect that ends the run, once there is one.
+    dies: str
 }
 
 const NOWHERE: u64 = 0xFFFF
+const DEAD: str = "control: Deadlock: every task waits, and none waits on the host"
+const LOST: str = "inactive-installation: The actor serving Desk has stopped without an answer to Keep; its capability cannot be used outside the actor's callback"
+const LATE: str = "inactive-installation: The actor serving Desk has stopped; its capability cannot be used outside the actor's callback"
 
 fn begin(p: Program) -> Run {
-    let r = Run { tasks: [], scopes: [], actors: [], of_fork: Map.new(), ready: [], seen: nothing_seen(), gone: [], causes: [] }
+    let r = Run { tasks: [], scopes: [], actors: [], of_fork: Map.new(), ready: [], seen: nothing_seen(), gone: [], causes: [], dies: "" }
     r.new_task("0", NOWHERE, p.steps)
     r.settle()
     r
@@ -125,7 +139,7 @@ fn begin(p: Program) -> Run {
 
 fn Run.new_task(mut r: Run, path: str, scope: u64, steps: Vec<Do>) {
     r.ready.push(r.tasks.len())
-    r.tasks.push(Task { path: path.clone(), scope, forks: 0, frames: [Frame { kind: .Task, steps: steps.clone(), at: 0 }], way: .On, place: .Ready, stop: false, stopping: false, desk: NOWHERE, owns: NOWHERE })
+    r.tasks.push(Task { path: path.clone(), scope, forks: 0, frames: [Frame { kind: .Task, steps: steps.clone(), at: 0 }], way: .On, place: .Ready, stop: false, stopping: false, desk: NOWHERE, owns: NOWHERE, calls: 0, told: .None, lost: false })
 }
 
 /// Cleanup isn't interrupted: a task in a release finishes it first.
@@ -162,7 +176,7 @@ fn Run.stop(mut r: Run, t: u64, mut woken: Vec<u64>) {
         if r.tasks[t].place is .Host(n) { r.gone.push(n) }
         // A call that the owner hasn't taken is withdrawn. One that it has goes on without its caller (§9.4.2).
         if r.tasks[t].place is .Calling(a) {
-            r.actors[a].calls = [c for c in r.actors[a].calls if c.0 != t]
+            r.actors[a].calls = [c.clone() for c in r.actors[a].calls if c.0 != t]
             if r.actors[a].serves == Option.Some(t) { r.actors[a].serves = .None }
         }
         if !(r.tasks[t].place is .Ready) && !woken.contains(t) { woken.push(t) }
@@ -187,20 +201,41 @@ fn Run.settle(mut r: Run) {
         if r.seen.end != "" { return }
         let logs: Vec<u64> = []
         for t in r.tasks { if t.place is .Host(n) && t.waits_on_log() { logs.push(n) } }
-        if logs.is_empty() { return }
+        if logs.is_empty() {
+            if !r.seen.waits.is_empty() { return }
+            // Nobody is left who could go on (§9.4.2). Everything held is released first, unless a release waits too.
+            let dead = "$DEAD; a call of Desk.Keep has no answer yet"
+            if r.dies != "" {
+                r.causes.push("\"$dead\"")
+                return r.ends("a defect: ${r.dies}")
+            }
+            if r.tasks[0].stop || r.tasks[0].stopping { return r.ends("a defect: $dead") }
+            r.dies = move dead
+            r.cancel_all()
+            continue
+        }
         for n in r.seen.waits.clone() { if logs.contains(n) { r.answer(n); r.seen.trace.push(.Answered(n)) } }
     }
+}
+
+fn Run.ends(mut r: Run, how: str) {
+    r.seen.end = how.clone()
+    r.seen.causes = r.causes.clone()
 }
 
 fn Task.waits_on_log(t: Task) -> bool {
     if t.owns != NOWHERE { return false }
     let last = t.frames.len() - 1
-    t.frames[last].steps[t.frames[last].at - 1] is .Log(_)
+    t.frames[last].steps[t.frames[last].at - 1] is .Log(_) | .Give(_)
 }
 
 /// Task `t` runs until it waits or ends.
 fn Run.turn(mut r: Run, t: u64) {
-    if r.tasks[t].stop && !r.in_release(t) { r.begin_stopping(t) }
+    if r.tasks[t].stop && !r.in_release(t) {
+        r.tasks[t].lost = false
+        r.begin_stopping(t)
+    }
+    if std.mem.take(mut r.tasks[t].lost) { r.tasks[t].way = .Lost }
     if r.tasks[t].owns != NOWHERE && r.tasks[t].way == Way.On && !r.serve(t, r.tasks[t].owns) { return }
     loop {
         if r.tasks[t].frames.is_empty() { return r.over(t) }
@@ -225,6 +260,10 @@ fn Run.turn(mut r: Run, t: u64) {
                 let way = r.tasks[t].way
                 r.actors[a].leaves = true
                 if finishes_calls(way) { r.call_owner(a) }
+                // Calls that nobody has taken come from tasks around the actor. They get no answer.
+                let woken: Vec<u64> = []
+                for c in std.mem.take(mut r.actors[a].calls) { r.stop(c.0, mut woken) }
+                r.wake(move woken)
                 if !r.close(t, r.actors[a].scope, way, !finishes_calls(way)) { return }
             }
             // Woken by its last child, or cancelled while it waited.
@@ -237,9 +276,10 @@ fn Run.turn(mut r: Run, t: u64) {
                 r.enter(t, .Release(then), release)
             }
             .Release(then) => {
-                // The first failure stays the outcome.
-                if then != Way.On {
+                // The first failure stays the outcome, unless the second is a defect.
+                if then != Way.On && (defect(then).is_some() || defect(r.tasks[t].way).is_none()) {
                     if r.tasks[t].way is .Fail(e) { r.causes.push("E$e") }
+                    if defect(r.tasks[t].way) is .Some(why) { r.causes.push("\"$why\"") }
                     r.tasks[t].way = then
                 }
                 if r.tasks[t].stop && !r.in_release(t) { r.begin_stopping(t) }
@@ -292,7 +332,7 @@ fn Run.does(mut r: Run, t: u64, s: Do) -> bool {
         .Serve(b) => {
             // The owner has a scope of its own. A cancellation of this task gets there once the body is left.
             let a = r.actors.len()
-            r.actors.push(Actor { owner: r.tasks.len(), scope: r.scopes.len(), calls: [], serves: .None, next: .None, leaves: false })
+            r.actors.push(Actor { owner: r.tasks.len(), scope: r.scopes.len(), calls: [], serves: .None, next: .None, leaves: false, over: false, kept: [] })
             r.scopes.push(Scope { owner: t, children: [r.tasks.len()], failures: [], masked: true })
             r.new_child(t, r.scopes.len() - 1, [])
             r.tasks[r.tasks.len() - 1].owns = a
@@ -300,15 +340,29 @@ fn Run.does(mut r: Run, t: u64, s: Do) -> bool {
             r.tasks[t].place = .Starting(a)
             return false
         }
-        .Call(n) => {
+        .Call(_) | .Keep | .Give(_) => {
             let a = r.desk_of(t)
+            if s is .Give(n) {
+                if std.mem.take(mut r.tasks[t].told) is .Some(given) {
+                    r.ask(t, if given { n } else { n + 1 })
+                    return false
+                }
+                // Go on here once the actor has said whether it answered somebody.
+                let last = r.tasks[t].frames.len() - 1
+                r.tasks[t].frames[last].at -= 1
+            }
+            if r.actors[a].leaves {
+                r.tasks[t].way = .Late
+                return true
+            }
+            r.tasks[t].calls += 1
             r.tasks[t].place = .Calling(a)
             // An owner that waits for a call takes it at once.
             if r.tasks[r.actors[a].owner].place == Place.Idle {
                 r.actors[a].serves = .Some(t)
-                r.actors[a].next = .Some(n)
+                r.actors[a].next = .Some(s.clone())
                 r.call_owner(a)
-            } else { r.actors[a].calls.push((t, n)) }
+            } else { r.actors[a].calls.push((t, s.clone())) }
             return false
         }
         .Bracket { acquire, release, body } => r.enter(t, .Acquire { release: release.clone(), body: body.clone() }, acquire)
@@ -334,22 +388,66 @@ fn Run.call_owner(mut r: Run, a: u64) { if r.tasks[r.actors[a].owner].place == P
 
 /// The owner's turn: reply, then take the next call. `true`: the actor is over.
 fn Run.serve(mut r: Run, t: u64, a: u64) -> bool {
-    if r.actors[a].next is .Some(n) {
-        r.actors[a].next = .None
-        r.ask(t, n)
-        return false
+    if std.mem.take(mut r.actors[a].next) is .Some(call) { if r.clause(t, a, call) { return false } }
+    loop {
+        for x in 0..r.tasks.len() { if r.tasks[x].place == Place.Starting(a) || r.actors[a].serves == Option.Some(x) && r.tasks[x].place == Place.Calling(a) { r.wake([x]) } }
+        r.actors[a].serves = .None
+        if r.actors[a].calls.is_empty() {
+            r.tasks[t].place = .Idle
+            return r.actors[a].leaves
+        }
+        let (caller, call) = r.actors[a].calls[0].clone()
+        let _ = (try r.actors[a].calls.remove(0)).ok()
+        r.actors[a].serves = .Some(caller)
+        if r.clause(t, a, call) { return false }
     }
-    for x in 0..r.tasks.len() { if r.tasks[x].place == Place.Starting(a) || r.actors[a].serves == Option.Some(x) && r.tasks[x].place == Place.Calling(a) { r.wake([x]) } }
-    r.actors[a].serves = .None
-    if r.actors[a].calls.is_empty() {
-        r.tasks[t].place = .Idle
-        return r.actors[a].leaves
+}
+
+/// The clause of `call`. `true`: it waits on the host.
+fn Run.clause(mut r: Run, t: u64, a: u64, call: Do) -> bool {
+    match call {
+        .Call(n) => { r.ask(t, n); return true }
+        .Keep => {
+            if r.actors[a].serves is .Some(x) { r.actors[a].kept.push((x, r.tasks[x].calls)) }
+            r.actors[a].serves = .None
+        }
+        _ => {
+            // The first that still waits for the call that was kept gets the answer.
+            let given = false
+            for i in 0..r.actors[a].kept.len() {
+                if !given && r.waits_for(a, i) {
+                    given = true
+                    r.wake([r.actors[a].kept[i].0])
+                }
+            }
+            if r.actors[a].serves is .Some(x) { r.tasks[x].told = .Some(given) }
+        }
     }
-    let (caller, n) = r.actors[a].calls[0]
-    let _ = (try r.actors[a].calls.remove(0)).ok()
-    r.actors[a].serves = .Some(caller)
-    r.ask(t, n)
     false
+}
+
+/// Whether the caller that `kept[i]` of actor `a` stands for still waits for that call.
+fn Run.waits_for(r: Run, a: u64, i: u64) -> bool {
+    let (x, call) = r.actors[a].kept[i]
+    r.tasks[x].place == Place.Calling(a) && r.tasks[x].calls == call
+}
+
+/// Actor `a` is over (§9.4.3): who still waits for it is cancelled with a body that failed or was left. After a normal end that is a defect,
+/// and so it is in a release.
+fn Run.abandon(mut r: Run, a: u64, early: bool) {
+    for i in 0..r.actors[a].kept.len() {
+        if !r.waits_for(a, i) { continue }
+        let x = r.actors[a].kept[i].0
+        if early {
+            let woken: Vec<u64> = []
+            r.stop(x, mut woken)
+            r.wake(move woken)
+        }
+        if r.waits_for(a, i) {
+            r.tasks[x].lost = true
+            r.wake([x])
+        }
+    }
 }
 
 fn Run.ask(mut r: Run, t: u64, n: u64) {
@@ -383,6 +481,7 @@ fn Run.close(mut r: Run, t: u64, s: u64, way: Way, cancels: bool) -> bool {
         return false
     } }
     r.scopes[s].owner = NOWHERE
+    for a in 0..r.actors.len() { if r.actors[a].scope == s { r.abandon(a, way != Way.On) } }
     // A failed child fails the scope, though nobody joined it (§9.1).
     r.tasks[t].way = way
     for e in r.scopes[s].failures.clone() { if r.tasks[t].way == Way.On { r.tasks[t].way = .Fail(e) } else { r.causes.push("E$e") } }
@@ -393,10 +492,9 @@ fn Run.close(mut r: Run, t: u64, s: u64, way: Way, cancels: bool) -> bool {
 fn Run.over(mut r: Run, t: u64) {
     let way = r.tasks[t].way
     let s = r.tasks[t].scope
+    if defect(way) is .Some(why) { r.breaks(why) }
     if s == NOWHERE {
-        r.seen.end = if way is .Fail(e) { "E$e" } else if way == Way.Cancel { "cancelled" } else { "ok" }
-        r.seen.causes = r.causes.clone()
-        return
+        return r.ends(if r.dies != "" { "a defect: ${r.dies}" } else if way is .Fail(e) { "E$e" } else if way == Way.Cancel { "cancelled" } else { "ok" })
     }
     r.tasks[t].place = .Over(way)
     let woken: Vec<u64> = []
@@ -410,6 +508,14 @@ fn Run.over(mut r: Run, t: u64) {
     for c in r.scopes[s].children { if !(r.tasks[c].place is .Over(_)) { left = true } }
     if !left { for x in 0..r.tasks.len() { if r.tasks[x].place == Place.Closing(s) && !woken.contains(x) { woken.push(x) } } }
     r.wake(move woken)
+}
+
+fn defect(way: Way) -> Option<str> { match way { .Lost => .Some(LOST), .Late => .Some(LATE), _ => .None } }
+
+/// A task ends with a defect. The first one ends the run, which is cancelled for it.
+fn Run.breaks(mut r: Run, why: str) {
+    if r.dies == "" { r.dies = why.clone() } else { r.causes.push("\"$why\"") }
+    r.cancel_all()
 }
 
 fn Run.cancel_all(mut r: Run) {

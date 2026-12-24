@@ -4,7 +4,7 @@ These tests ask the checker about thousands of small programs in which something
 around and then taken out of it. A program that lets it out must be refused, and a program that is verified must run and give the
 right number. They run with the rest of `blood test`, or alone:
 
-    blood test lifetimes                                # everything here, under 20 seconds on 4 idle cores
+    blood test lifetimes                                # everything here, about 20 seconds on 4 idle cores
     blood test lifetimes -k "two steps" --seeds 8:1500  # 150,000 more with two steps, 12 minutes
     python3 -I tools/seeded_bugs.py lifetimes           # that it finds the bugs in seeded/, about a minute each
 
@@ -16,14 +16,14 @@ Each program is a way out: a source, some steps and a sink (`language.blood`).
 
 | Part | Which |
 |---|---|
-| 17 sources | an installation in a closure, by itself, as an operation (`c.Add`), with `mut` state, or as the default; an actor; an exit; a continuation; a task handle; a task scope; a file; a `mut`; a `mut` of a handler; and a number |
+| 19 sources | an installation in a closure, by itself, as an operation (`c.Add`), with `mut` state, or as the default; an actor; an exit; a continuation; a task handle; a task scope; a file; a `mut`; a `mut` of a handler; the reply that a clause of an actor names (§9.4.3); and a number |
 | 47 steps | 12 that wrap it (closure, tuple, record, list, `Some`, a case, `Ok`, an error, a description, a partial application), 3 that take a number beside it, 2 that use it, and 30 that pass it on: functions, branches, loops, recursion, callbacks, cells, updates in place, handlers, a task, an actor, a bracket, an exit |
 | 17 sinks | nowhere, the result, `return`, an error, a cell or an item outside (directly, by a callback or by a closure made earlier), a handler outside (by a call, a name, a description, an operation value, a partial application or a function), an exit (directly or by a function) and a task of a scope outside |
 
 | Test | Ways |
 |---|---|
-| `every way out` | all with no step or one: 13,872, of which 3,787 can't be written or are the known case below, 6,321 have to be refused, 3,552 have to run and 212 may do either. `Proved` means proved for exactly these programs |
-| `ways out with two steps` | a share of the 2,553,604 with two steps, each written in place or in a function of its own: 800 by default. 25,537 seeds try them all, in about 3.5 hours on one core. On 23 December 2026 the seeds from 8 to 2,389 (238,000 ways) found nothing |
+| `every way out` | all with no step or one: 15,504, of which 5,269 can't be written or are the known case below, 6,365 have to be refused, 3,590 have to run and 280 may do either. `Proved` means proved for exactly these programs |
+| `ways out with two steps` | a share of the 2,854,028 with two steps, each written in place or in a function of its own: 800 by default. 28,541 seeds try them all, in about 4 hours on one core. On 23 December 2026 the seeds from 8 to 2,389 (238,000 ways) found nothing. The reply came a day later and moved the ways to other seeds. Nearly all of its 35,344 ways with two steps were tried then, by themselves, and found nothing |
 
 ## How it decides
 
@@ -42,11 +42,12 @@ The spec lets it refuse what it can't establish (§6.3). `may_refuse` says when 
 - A handler that can give an argument back, from its state or its configuration, is taken to outlive everything. So nothing scoped can go
   through it, even when it stays inside.
 - A continuation can be used once more only by the code that has it. After a call, a cell or a closure the checker counts it as used.
-- An exit, or an operation as a value, near another function: the checker expects that either may call the other with anything it holds.
+- An exit, a reply or an operation as a value, near another function: the checker expects that either may call the other with anything it holds.
 
 ## Not covered
 
 - An actor that a task of a scope outside still uses (`docs/concurrency.md`, "Capability scope"). That is known, and `known` leaves it out.
+- A reply that goes to an effect outside the actor. `conformance/extensions/cases/concurrency/reply-escapes` has one.
 - A continuation given to a task. The checker accepts a child that resumes its parent's continuation once, and it runs. §9 says that a child
   "cannot resume through its parent's control target", which may mean that this should be refused.
 - A copy of a continuation that is never used, such as `(k, k)`. §7 calls the copy invalid. The checker reports a second use.

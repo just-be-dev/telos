@@ -14,7 +14,9 @@ of one flat scope.
 ## What is checked
 
 The programs are straight lines of steps (`language.blood`): ask the host, fail, fork, join, open a scope or a `boundary`, leave it with
-`exit`, hold a resource with `bracket`, start an actor, call it.
+`exit`, hold a resource with `bracket`, start an actor, call it. One of its operations
+keeps the reply. Another one offers an answer to every reply that it ever got, the used and abandoned ones too, until one says that
+somebody still waited. It asks that reply a second time, which has to say no.
 
 After each act of the host, the real run has to show what `meaning.blood` predicts from §7 to §9.4: which task asks what and in which order, what waits,
 what is taken back, how the run ends, and which failures it reports beside the result. The host can:
@@ -28,6 +30,7 @@ what is taken back, how the run ends, and which failures it reports beside the r
 
 - No step runs twice, a request never outlives its scope, and a run that isn't over waits for the host.
 - What was acquired is released, once, after its use, and so in reverse order.
+- When nothing fails or leaves early, every call whose reply was kept has got one answer.
 - After a cancel only releases ask anything, none of them is cut short, and the run ends as cancelled.
 
 The laws are also checked on runs in the smallest steps that are interrupted after each step.
@@ -43,15 +46,18 @@ The laws are also checked on runs in the smallest steps that are interrupted aft
 | a child that opens a scope of its own, beside another child | 792 | 481,176 | 46,201 |
 | a scope inside a resource, a release or another scope | 352 | 134,429 | 22,842 |
 | children that call an actor | 348 | 54,978 | 25,129 |
+| one or two tasks, some of a scope around the actor, that keep replies or use them | 710 | 4,274 | 52,948 |
+| three such tasks at once | 375 | 721 | 30,772 |
 
-`blood test` runs the first three rows whole, and a 512th part of the last four for each of its 8 seeds, without two acts at a time (341,275
-runs in all parts). Seeds 0 to 511 cover those four rows, and 512 to 1023 run them again with two acts at a time:
+`blood test` runs the first three rows and the last two whole, and a 512th part of the four between them for each of its 8 seeds, without two acts
+at a time (341,275 runs in all parts). Seeds 0 to 511 cover those four rows, and 512 to 1023 run them again with two acts at a time:
 
     BLOOD_TEST_TIMEOUT_MS=600000 blood test scopes -k "cleanup, nested" --seeds 0:1024 --release
     blood test scopes -k "interrupted anywhere" --seeds 0:512 --release
+    blood test scopes -k "later, interrupted" --seeds 0:32 --release
     BLOOD_TEST_TIMEOUT_MS=600000 blood test scopes -k "random programs" --seeds 0:1600 --release
 
-These passed on 23 December 2026, in 11, 1 and 2 minutes of one core. The last one draws 8,000 random programs of up to 16 steps, four of
+These passed on 24 December 2026, in 11, 2, 1 and 2 minutes of one core. The last one draws 8,000 random programs of up to 16 steps, four of
 which ask, and tries every order for each. `blood test` draws 40.
 
 ## Not tried
@@ -59,7 +65,7 @@ which ask, and tries every order for each. `blood test` draws 40.
 - `Wait` and its choices (§9.5), which [`waits/`](../waits/README.md) tries, and an actor that calls another one.
 - Loops, values, and state other than the actor's.
 - Joining in a release a task that was forked outside it.
-- An actor whose setup or clause fails.
+- An actor whose setup or clause fails, and a reply in a clause that asks or holds something.
 
 ## Found
 

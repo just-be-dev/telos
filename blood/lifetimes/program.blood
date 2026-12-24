@@ -65,7 +65,8 @@ fn written(l: Language, way: Way) -> Option<str> {
         let s = l.steps[step.0]
         if w.lacks("${s.text}${s.out}${s.decl}", v) || step.1 && s.does is .Reads && source.ty == "" { return .None }
         let t = w.type_of(v)
-        if s.joins && t.starts_with("Result") { return .None }
+        let result = if v is .Around(i, _, _) { l.steps[i].ty.starts_with("Result") } else { false }
+        if s.joins && result { return .None }
         // What comes after an exit has no type to work with.
         if source.leaves && (left || s.copies && copied) { return .None }
         if s.copies { copied = true }
@@ -88,10 +89,10 @@ fn written(l: Language, way: Way) -> Option<str> {
     if w.lacks(if sink.raises { "@t" } else { whole }, v) { return .None }
     if source.clause && !sink.clause || sink.raises && source.raises == "-" { return .None }
     if sink.result {
-        // A result that holds the exit or the continuation of its own scope has no type.
+        // A result that holds the exit, the continuation or the reply of its own scope has no type.
         w.r_type = w.type_of(v)
         w.r_value = w.harmless(v)
-        if w.r_type == "" && holds_thing(v) || w.r_value == "" || source.joins && w.r_type.starts_with("Result") { return .None }
+        if (w.r_type == "" || std.text.contains(w.r_type, "@s")) && holds_thing(v) || w.r_value == "" || source.joins && w.r_type.starts_with("Result") { return .None }
     }
     if sink.raises && source.leaves { w.r_value = "Ok(7)" }
     if sink.raises { decls.push("error Out(z: ${w.type_of(v)})\n") }

@@ -23,7 +23,7 @@ fn library() -> Vec<(str, str)> { [
 "#)
     ("Ask.Now", r#"effect Ask = | Now -> Int
 "#)
-    ("i.Give", r#"effect Giver<A> = | Give -> A
+    ("Giver<", r#"effect Giver<A> = | Give -> A
 "#)
     ("Store", r#"effect Store<A> = | Put(z: A) -> Unit | Get -> A
 "#)
@@ -108,6 +108,8 @@ struct Source {
     leaves: bool = false
     /// Whether using it sends an argument somewhere. The checker then expects that any function near it may do so.
     sends: bool = false
+    /// Whether what it is given leaves the scope, though it goes on. The checker takes any function near it to be given to it.
+    answers: bool = false
     /// Whether it is resolved where it is used, not where it was made (§5.6.1).
     late: bool = false
     /// What passes on an error raised inside the scope (§8.3), or "-" if none is tried.
@@ -122,6 +124,11 @@ struct Source {
 fn sources() -> Vec<Source> {
     let given = "{\n"
     let clause = "({\n    let z = Ask.Now\n    @r\n} given impl Ask {\n    Now, k => {\n"
+    let kept = "actor(impl Giver<@s> {\n    mut kept: List<fn(@s) -> Bool> = []\n    Give, reply => {\n        kept = [reply]\n"
+    let ends = "        }\n        reply(z)\n    }\n}, fn { Giver.Give })"
+    // Someone else calls it, with what may hold it.
+    let passed = "        let go = fn(reply) {\n        let own: fn(@s) -> Bool = reply\n        let z = {\n"
+    let gone = "        }\n        reply(z)\n        }\n        go(reply)\n    }\n}, fn { Giver.Give })"
     let tasks = "Task.scope(fn(tasks) {\n    let h = tasks.Fork(fn { 7 })\n"
     [
         Source { name: "a number", open: "{\n    let n = c.Next\n", close: "} given Fixed(7) as c", leaf: "fn { n }", used: "@x()", scoped: false }
@@ -141,6 +148,9 @@ fn sources() -> Vec<Source> {
         Source { name: "a file", open: "match File.open(\"a\", fn(file) {\n", close: "}) {\n    Ok(z) => z\n    Err(_) => @r\n}", leaf: "fn {\n    match file.ReadAll {\n        Ok(_) => 7\n        Err(_) => 8\n    }\n}", used: "@x()", raises: "-", joins: true }
         Source { name: "a mut", open: "(fn {\n    mut m = 7\n", close: "})()", leaf: "fn { m }", used: "@x()", local: true, raises: "!" }
         Source { name: "a handler's mut", open: "({ i.Give } given impl Giver<@s> {\n    mut m = 7\n    Give => {\n", close: "    }\n} as i)", leaf: "fn { m }", used: "@x()", local: true, clause: true }
+        // Using it would answer the call, so these only mention it.
+        Source { name: "a reply", open: "$kept        let z = {\n", close: "$ends", leaf: "fn {\n    let q = reply\n    7\n}", used: "@x()", answers: true, clause: true }
+        Source { name: "a reply itself", open: "$kept$passed", close: "$gone", leaf: "reply", used: "{\n    let q = @x\n    7\n}", ty: "fn(@s) -> Bool", dummy: "fn(z: @s) { false }", answers: true, clause: true }
     ]
 }
 

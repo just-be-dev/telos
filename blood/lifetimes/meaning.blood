@@ -97,7 +97,7 @@ fn may_refuse(l: Language, w: Way) -> bool {
     let v = Value.Thing
     for step in w.steps {
         let s = l.steps[step.0]
-        if holds_thing(v) && (s.kept && source.scoped || (s.moves || step.1) && (source.once || source.leaves || source.sends && w.steps.len() > 1)) { return true }
+        if holds_thing(v) && (s.kept && source.scoped || (s.moves || step.1) && (source.once || source.leaves || source.answers || source.sends && w.steps.len() > 1)) { return true }
         v = after(l, v, step.0, 0)
     }
     false

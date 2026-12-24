@@ -9,6 +9,7 @@ fn numbers(steps: Vec<Do>, calls: bool, mut out: Vec<u64>) {
         match s {
             .Ask(n) | .Log(n) => out.push(n)
             .Call(n) => if calls { out.push(n) }
+            .Give(n) => { out.push(n); out.push(n + 1) }
             .Fork(_, b) | .Scope(b) | .Boundary(b) => numbers(b, calls, mut out)
             .Serve(b) => numbers(b, true, mut out)
             .Bracket { acquire, release, body } => {
@@ -19,6 +20,19 @@ fn numbers(steps: Vec<Do>, calls: bool, mut out: Vec<u64>) {
             _ => {}
         }
     }
+}
+
+/// Without the tasks that belong to a scope around the steps, which goes on when these are over.
+fn closed(steps: Vec<Do>) -> Vec<Do> {
+    let out: Vec<Do> = []
+    for s in steps {
+        match s {
+            .Fork(_, _) => {}
+            .Serve(b) => out.push(.Serve(closed(b)))
+            _ => out.push(s.clone())
+        }
+    }
+    out
 }
 
 fn numbers_of(steps: Vec<Do>, calls: bool) -> Vec<u64> {
@@ -50,11 +64,17 @@ fn places(s: Seen, count: u64) -> Places {
     p
 }
 
-struct Laws { program: Program, at: Places, over: bool, broken: str }
+/// `kept` and `given`: how many calls were kept, and how many of them a `Give` says it answered. `straight`: nothing fails or leaves early.
+struct Laws { program: Program, at: Places, over: bool, broken: str, kept: u64 = 0, given: u64 = 0, straight: bool = true }
 
 /// Nothing of `later` is asked before everything of `earlier` is over.
 fn Laws.after(mut l: Laws, earlier: Vec<u64>, later: Vec<u64>, what: str) {
     for y in later { if l.at.asked[y] != 0 { for x in earlier { if l.at.waits[x] || l.at.last[x] > l.at.asked[y] { l.broken = "$y is asked before $x is over: $what" } } } }
+}
+
+fn Laws.one(mut l: Laws, n: u64, in_release: bool, own: bool) {
+    if l.at.cancel != 0 && l.at.asked[n] > l.at.cancel && !in_release { l.broken = "$n is asked after the run was cancelled" }
+    if l.at.gone[n] && own { l.broken = "$n, a release's, was taken back" }
 }
 
 /// `in_release`: some release makes these steps, and `own`: the task that runs them does it in its own.
@@ -67,13 +87,18 @@ fn Laws.walk(mut l: Laws, steps: Vec<Do>, in_release: bool, own: bool) {
             .Join(i) | .Look(i) => numbers(l.program.forks[i], false, mut earlier)
             .Fork(_, _) => {}
             .Call(n) => earlier.push(n)
-            _ => numbers([s.clone()], false, mut earlier)
+            _ => numbers(closed([s.clone()]), false, mut earlier)
         }
         match s {
-            .Ask(n) | .Log(n) => {
-                if l.at.cancel != 0 && l.at.asked[n] > l.at.cancel && !in_release { l.broken = "$n is asked after the run was cancelled" }
-                if l.at.gone[n] && own { l.broken = "$n, a release's, was taken back" }
+            .Ask(n) | .Log(n) => l.one(n, in_release, own)
+            .Give(n) => {
+                l.one(n, in_release, own)
+                l.one(n + 1, in_release, own)
+                if l.at.asked[n] != 0 && l.at.asked[n + 1] != 0 { l.broken = "$n and ${n + 1} are both asked" }
+                l.given += if l.at.asked[n] != 0 { 1 } else { 0 }
             }
+            .Keep => l.kept += 1
+            .Fail(_) | .Leave => l.straight = false
             .Fork(_, b) => l.walk(b, in_release, false)
             .Scope(b) | .Boundary(b) | .Serve(b) => l.walk(b, in_release, own)
             .Bracket { acquire, release, body } => {
@@ -94,6 +119,20 @@ fn Laws.walk(mut l: Laws, steps: Vec<Do>, in_release: bool, own: bool) {
     }
 }
 
+/// Whether some call keeps a reply or uses one.
+fn keeps(steps: Vec<Do>) -> bool {
+    for s in steps {
+        let does = match s {
+            .Keep | .Give(_) => true
+            .Fork(_, b) | .Scope(b) | .Boundary(b) | .Serve(b) => keeps(b)
+            .Bracket { acquire, release, body } => keeps(acquire) || keeps(release) || keeps(body)
+            _ => false
+        }
+        if does { return true }
+    }
+    false
+}
+
 /// The law that a run breaks, or "".
 fn broken_law(p: Program, s: Seen) -> str {
     let over = s.end != ""
@@ -101,7 +140,10 @@ fn broken_law(p: Program, s: Seen) -> str {
     if !over && s.waits.is_empty() { return "nothing can go on" }
     let l = Laws { program: p.clone(), at: places(s, numbers_of(p.steps, true).len()), over, broken: "" }
     if l.at.twice { return "a step runs twice" }
+    // §9.4.3: nothing is left that could answer, or the actor is over. Only programs with such calls end so.
+    if [DEAD, LOST, LATE].any({ d => s.end.starts_with("a defect: $d") }) && keeps(p.steps) { return "" }
     if over && (l.at.cancel != 0) != (s.end == "cancelled") { return "ends ${s.end} though ${if l.at.cancel == 0 { "not " } else { "" }}cancelled" }
     l.walk(p.steps, false, false)
+    if s.end == "ok" && l.straight && l.kept != l.given { return "${l.given} calls were answered later, not ${l.kept}" }
     l.broken
 }
