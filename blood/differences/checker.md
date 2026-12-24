@@ -102,6 +102,17 @@ pattern's family").
 - Blood: the linker writes the case as `Type.Case` in expressions. For patterns it tells the checker which case and which error a name can mean
   in its module (`Program.shared`): the matched type decides, as in one file.
 
+### Private types in structural implementations
+
+`private-types-at-home`, `private-types-elsewhere`. Spec §5.6.3 ("A module can request a structural implementation for a type, error or effect that is
+private to it, whether the module is run itself or imported").
+
+- Rust: `Equal` for a module's private type or error is derived when the module is the entry, and refused in that same module when another one imports
+  it. A test of a module that compares a `Result` with one of its errors then fails to compile.
+- Blood: the linker says which declarations are private to which module (`Program.sealed`), and the module of a request decides. Others that hold such a
+  value are refused as before, also for one inside a list or a public type.
+- `pub opaque` types are as before: no other module's structural implementation takes them apart.
+
 ### Prelude names that another module declares
 
 `prelude-hidden-elsewhere`. Spec §11.5, as above.

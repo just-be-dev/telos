@@ -648,7 +648,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
     // 4. The unique matching canonical implementation, matched one way on the keys.
     if c.canonical_effects.contains(effect) { c.close_result(keys) }
     let found: Vec<u64> = []
-    for n in c.canonicals_for(effect, keys) { if c.canonicals[n].arity == args.len() { found.push(n) } }
+    for n in c.canonicals_for(effect, keys) { if c.canonicals[n].arity == args.len() && !c.sealed_off(n, keys, span) { found.push(n) } }
     if found.len() == 1 {
         c.select_canonical(env, span, effect, args, depth, start, found[0], mut plan, mut leftover)
         return
@@ -662,6 +662,34 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
     }
     c.want_result(effect, keys, span)
     c.unresolved(env, span, effect, args, depth, start, mut plan, mut leftover)
+}
+
+/// Whether `n` was derived for something private to another module than the one at `span`. A module derives for what it
+/// declares, wherever it's imported, and nobody else does (§5.6.3).
+fn Checker.sealed_off(c: Checker, n: u64, keys: Vec<Ty>, span: core.Span) -> bool {
+    if c.sealed.is_empty() || !c.canonicals[n].structural { return false }
+    let made = c.canonicals[n].span.start
+    for t in keys { for name in c.store.families(t) { if c.sealed_from(name, made) && c.sealed_from(name, c.members.restore(span).start) { return true } } }
+    false
+}
+
+/// Whether `name` is private to another module than the one whose text `at` is in.
+fn Checker.sealed_from(c: Checker, name: str, at: u32) -> bool {
+    let whole: str = name[0..name.find("#") ?? name.len()].clone()
+    if c.sealed.lookup(whole) is .Some(home) { at < home.start || at > home.end } else { false }
+}
+
+/// The declarations that a structural implementation for `t` takes apart.
+fn Store.families(s: Store, t: Ty) -> Vec<str> {
+    match s.prune(t) {
+        .Union(name, _) => [name.clone()]
+        .Result(_, row) | .Error(row) => s.row_names(row)
+        .Request(target, _) | .Packed(target) => match s.prune(target.view()) {
+            .Interface(name, _) | .Effect(name) => [name.clone()]
+            _ => []
+        }
+        _ => []
+    }
 }
 
 /// Step 5: no evidence answers the request here.

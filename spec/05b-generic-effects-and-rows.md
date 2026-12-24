@@ -260,7 +260,7 @@ impl<k, P, A, R> Rebuild<{ [k](P) -> A, ..R } as F>
 }
 ```
 
-Specialization respects module visibility and opaque declarations. Constructing a description grants no dispatch authority (§5.9). Structural heads obey the usual overlap and termination checks. The prototype specializes canonical heads with one type argument and limits expansion to 256 members per family and approximately 4,096 generated declarations per program.
+Specialization respects module visibility and opaque declarations. A module can request a structural implementation for a type, error or effect that is private to it, whether the module is run itself or imported. Another module cannot, even when it holds such a value: only the private declaration's own module decides what is compared, shown or encoded. It can offer that as a function. Constructing a description grants no dispatch authority (§5.9). Structural heads obey the usual overlap and termination checks. The prototype specializes canonical heads with one type argument and limits expansion to 256 members per family and approximately 4,096 generated declarations per program.
 
 **Conditional requirements over members.** A label arm can range over the members of a type parameter. Check its body with a fresh rigid payload type. For a packed request, an alias also introduces a fresh rigid answer type. Neither type may escape the arm. An unguarded label or catch-all must cover the remaining members.
 

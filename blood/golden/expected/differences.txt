@@ -600,6 +600,130 @@ bindings 660dfec1c17a cbcd824e196a cc1dfc588ac8
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"main","args":[]}
 < {"tuple":[{"ok":{"int":"3"}},{"int":"1"},{"int":"120"},{"int":"0"}]} (Ok(3), 1, 120, 0)
+=== blood/differences/checker/private-types-at-home.telos
+parse 8019952332b0
+check: verified
+  impl Codec#12823: impl Codec#12823 for codec.Codec
+  impl Codec#13000: impl Codec#13000 for codec.Codec
+  impl Codec#13169: impl Codec#13169 for codec.Codec
+  impl Codec#13353: impl Codec#13353 for codec.Codec
+  impl Codec#13537: impl Codec#13537 for codec.Codec
+  impl Codec#13792: impl Codec#13792 for codec.Codec
+  impl Codec#14191: impl Codec#14191 for codec.Codec
+  impl Codec#14713: impl Codec#14713 for codec.Codec
+  impl Codec#15148: impl Codec#15148 for codec.Codec
+  impl Codec#17505: impl Codec#17505 for codec.Codec
+  impl Codec#17711: impl Codec#17711 for codec.Codec
+  impl Codec#18406: impl Codec#18406 for codec.Codec
+  impl Codec#18587#ledger_0.structEntry: impl Codec#18587#ledger_0.structEntry for codec.Codec
+  impl Codec#18587#ledger_0.structHeld: impl Codec#18587#ledger_0.structHeld for codec.Codec
+  impl Codec#18587#ledger_1.structHeld: impl Codec#18587#ledger_1.structHeld for codec.Codec
+  impl Codec#18587#json_0.structJson: impl Codec#18587#json_0.structJson for codec.Codec
+  impl Codec#18587#json_1.structJson: impl Codec#18587#json_1.structJson for codec.Codec
+  impl Codec#18587#json_2.structJson: impl Codec#18587#json_2.structJson for codec.Codec
+  impl Codec#18587#json_3.structJson: impl Codec#18587#json_3.structJson for codec.Codec
+  impl Codec#18587#json_4.structJson: impl Codec#18587#json_4.structJson for codec.Codec
+  impl Codec#18587#json_5.structJson: impl Codec#18587#json_5.structJson for codec.Codec
+  impl Codec#18587#json_6.structJson: impl Codec#18587#json_6.structJson for codec.Codec
+  impl Codec#18587#codec_0.structSchema: impl Codec#18587#codec_0.structSchema for codec.Codec
+  impl Codec#18587#codec_1.structSchema: impl Codec#18587#codec_1.structSchema for codec.Codec
+  impl Codec#18587#codec_10.structSchema: impl Codec#18587#codec_10.structSchema for codec.Codec
+  impl Codec#18587#codec_11.structSchema: impl Codec#18587#codec_11.structSchema for codec.Codec
+  impl Codec#18587#codec_2.structSchema: impl Codec#18587#codec_2.structSchema for codec.Codec
+  impl Codec#18587#codec_3.structSchema: impl Codec#18587#codec_3.structSchema for codec.Codec
+  impl Codec#18587#codec_4.structSchema: impl Codec#18587#codec_4.structSchema for codec.Codec
+  impl Codec#18587#codec_5.structSchema: impl Codec#18587#codec_5.structSchema for codec.Codec
+  impl Codec#18587#codec_6.structSchema: impl Codec#18587#codec_6.structSchema for codec.Codec
+  impl Codec#18587#codec_7.structSchema: impl Codec#18587#codec_7.structSchema for codec.Codec
+  impl Codec#18587#codec_8.structSchema: impl Codec#18587#codec_8.structSchema for codec.Codec
+  impl Codec#18587#codec_9.structSchema: impl Codec#18587#codec_9.structSchema for codec.Codec
+  impl Codec#18587#ledger_0.structStep: impl Codec#18587#ledger_0.structStep for codec.Codec
+  impl Codec#18587#ledger_1.structStep: impl Codec#18587#ledger_1.structStep for codec.Codec
+  impl Display#1753: impl Display#1753 for display.Display
+  impl Display#1799: impl Display#1799 for display.Display
+  impl Display#1847: impl Display#1847 for display.Display
+  impl Display#1892: impl Display#1892 for display.Display
+  impl Display#1939: impl Display#1939 for display.Display
+  impl Display#1990: impl Display#1990 for display.Display
+  impl Display#2203: impl Display#2203 for display.Display
+  impl Display#2489: impl Display#2489 for display.Display
+  impl Display#2742: impl Display#2742 for display.Display
+  impl Display#3739: impl Display#3739 for display.Display
+  impl Display#3788: impl Display#3788 for display.Display
+  impl Display#4091: impl Display#4091 for display.Display
+  impl Display#4144#ledger_0.structEntry: impl Display#4144#ledger_0.structEntry for display.Display
+  impl Display#4144#ledger_0.structHeld: impl Display#4144#ledger_0.structHeld for display.Display
+  and 76 more cbe053b986b1
+  and 33 imported ed4baaf9bf51
+signatures 0599e57a5b3f
+format same
+artifact v5 198026 1694fb1aa0eb
+contract 221ebc31db55
+bindings 65fd2b367bd9 cb6e1c933e1e 20546ddef8cd
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":true},{"bool":true}]},{"tuple":[{"string":"Both([Pay(1)])"},{"string":"Held Pay(2)"},{"string":"Take"},{"bool":tr... 304 characters 585428c1f453
+=== blood/differences/checker/private-types-elsewhere.telos
+parse 9c7da5cc0bb3
+check: rejected
+:10:1: error[requirements]: a_step requires equal.Equal outside its declared requirements
+:14:1: error[requirements]: steps requires equal.Equal outside its declared requirements
+:18:1: error[requirements]: an_error requires equal.Equal outside its declared requirements
+:22:1: error[requirements]: a_step_in_an_entry requires equal.Equal outside its declared requirements
+:26:1: error[requirements]: a_step_to_show requires display.Display outside its declared requirements
+  a_step: fn() -> Bool
+  a_step_in_an_entry: fn() -> Bool
+  a_step_to_show: fn() -> String
+  an_error: fn() -> Bool
+  by_the_module: fn() -> (Bool, Bool, Bool, Bool, Bool)
+  impl Codec#13340: impl Codec#13340 for codec.Codec
+  impl Codec#13517: impl Codec#13517 for codec.Codec
+  impl Codec#13686: impl Codec#13686 for codec.Codec
+  impl Codec#13870: impl Codec#13870 for codec.Codec
+  impl Codec#14054: impl Codec#14054 for codec.Codec
+  impl Codec#14309: impl Codec#14309 for codec.Codec
+  impl Codec#14708: impl Codec#14708 for codec.Codec
+  impl Codec#15230: impl Codec#15230 for codec.Codec
+  impl Codec#15665: impl Codec#15665 for codec.Codec
+  impl Codec#18022: impl Codec#18022 for codec.Codec
+  impl Codec#18228: impl Codec#18228 for codec.Codec
+  impl Codec#18923: impl Codec#18923 for codec.Codec
+  impl Codec#19104#ledger_0.structEntry: impl Codec#19104#ledger_0.structEntry for codec.Codec
+  impl Codec#19104#ledger_0.structHeld: impl Codec#19104#ledger_0.structHeld for codec.Codec
+  impl Codec#19104#ledger_1.structHeld: impl Codec#19104#ledger_1.structHeld for codec.Codec
+  impl Codec#19104#json_0.structJson: impl Codec#19104#json_0.structJson for codec.Codec
+  impl Codec#19104#json_1.structJson: impl Codec#19104#json_1.structJson for codec.Codec
+  impl Codec#19104#json_2.structJson: impl Codec#19104#json_2.structJson for codec.Codec
+  impl Codec#19104#json_3.structJson: impl Codec#19104#json_3.structJson for codec.Codec
+  impl Codec#19104#json_4.structJson: impl Codec#19104#json_4.structJson for codec.Codec
+  impl Codec#19104#json_5.structJson: impl Codec#19104#json_5.structJson for codec.Codec
+  impl Codec#19104#json_6.structJson: impl Codec#19104#json_6.structJson for codec.Codec
+  impl Codec#19104#codec_0.structSchema: impl Codec#19104#codec_0.structSchema for codec.Codec
+  impl Codec#19104#codec_1.structSchema: impl Codec#19104#codec_1.structSchema for codec.Codec
+  impl Codec#19104#codec_10.structSchema: impl Codec#19104#codec_10.structSchema for codec.Codec
+  impl Codec#19104#codec_11.structSchema: impl Codec#19104#codec_11.structSchema for codec.Codec
+  impl Codec#19104#codec_2.structSchema: impl Codec#19104#codec_2.structSchema for codec.Codec
+  impl Codec#19104#codec_3.structSchema: impl Codec#19104#codec_3.structSchema for codec.Codec
+  impl Codec#19104#codec_4.structSchema: impl Codec#19104#codec_4.structSchema for codec.Codec
+  impl Codec#19104#codec_5.structSchema: impl Codec#19104#codec_5.structSchema for codec.Codec
+  impl Codec#19104#codec_6.structSchema: impl Codec#19104#codec_6.structSchema for codec.Codec
+  impl Codec#19104#codec_7.structSchema: impl Codec#19104#codec_7.structSchema for codec.Codec
+  impl Codec#19104#codec_8.structSchema: impl Codec#19104#codec_8.structSchema for codec.Codec
+  impl Codec#19104#codec_9.structSchema: impl Codec#19104#codec_9.structSchema for codec.Codec
+  impl Codec#19104#ledger_0.structStep: impl Codec#19104#ledger_0.structStep for codec.Codec
+  impl Codec#19104#ledger_1.structStep: impl Codec#19104#ledger_1.structStep for codec.Codec
+  impl Display#2270: impl Display#2270 for display.Display
+  impl Display#2316: impl Display#2316 for display.Display
+  impl Display#2364: impl Display#2364 for display.Display
+  impl Display#2409: impl Display#2409 for display.Display
+  impl Display#2456: impl Display#2456 for display.Display
+  impl Display#2507: impl Display#2507 for display.Display
+  impl Display#2720: impl Display#2720 for display.Display
+  impl Display#3006: impl Display#3006 for display.Display
+  impl Display#3259: impl Display#3259 for display.Display
+  and 82 more 67b589dbcaa1
+  and 33 imported ed4baaf9bf51
+signatures d904c61cf03f
+format same
 === blood/differences/checker/request-pattern-keeps-captures.telos
 parse 85a1da2238fc 276b8a2ec62b
 check: rejected
@@ -724,7 +848,7 @@ check: verified
   and 172 imported 754498b66c73
 signatures 964eb9cc73f6
 format same
-artifact v5 525314 60d3cf5c4e92
+artifact v5 514908 ab9492ee9696
 contract 81d53969b132
 bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 > {"call":"main","args":[]}
@@ -1028,6 +1152,84 @@ bindings 6eb5de315550 0ada14989d4b 3e4be74a5397
 < {"string":"closed 0"} \"closed 0\"
 > {"call":"show","args":[{"variant":{"family":"Door","tag":"Open","fields":[]}}]}
 < {"string":"open"} \"open\"
+=== blood/differences/checker/modules/ledger.telos
+parse 81846f49943a
+check: verified
+  busy: fn() -> Result<Int, Busy>
+  compares: fn() -> (Bool, Bool, Bool, Bool, Bool)
+  entry: fn() -> Entry
+  impl Codec#12683: impl Codec#12683 for codec.Codec
+  impl Codec#12860: impl Codec#12860 for codec.Codec
+  impl Codec#13029: impl Codec#13029 for codec.Codec
+  impl Codec#13213: impl Codec#13213 for codec.Codec
+  impl Codec#13397: impl Codec#13397 for codec.Codec
+  impl Codec#13652: impl Codec#13652 for codec.Codec
+  impl Codec#14051: impl Codec#14051 for codec.Codec
+  impl Codec#14573: impl Codec#14573 for codec.Codec
+  impl Codec#15008: impl Codec#15008 for codec.Codec
+  impl Codec#17365: impl Codec#17365 for codec.Codec
+  impl Codec#17571: impl Codec#17571 for codec.Codec
+  impl Codec#18266: impl Codec#18266 for codec.Codec
+  impl Codec#18447#structEntry_0: impl Codec#18447#structEntry_0 for codec.Codec
+  impl Codec#18447#structHeld_0: impl Codec#18447#structHeld_0 for codec.Codec
+  impl Codec#18447#structHeld_1: impl Codec#18447#structHeld_1 for codec.Codec
+  impl Codec#18447#json_0.structJson: impl Codec#18447#json_0.structJson for codec.Codec
+  impl Codec#18447#json_1.structJson: impl Codec#18447#json_1.structJson for codec.Codec
+  impl Codec#18447#json_2.structJson: impl Codec#18447#json_2.structJson for codec.Codec
+  impl Codec#18447#json_3.structJson: impl Codec#18447#json_3.structJson for codec.Codec
+  impl Codec#18447#json_4.structJson: impl Codec#18447#json_4.structJson for codec.Codec
+  impl Codec#18447#json_5.structJson: impl Codec#18447#json_5.structJson for codec.Codec
+  impl Codec#18447#json_6.structJson: impl Codec#18447#json_6.structJson for codec.Codec
+  impl Codec#18447#codec_0.structSchema: impl Codec#18447#codec_0.structSchema for codec.Codec
+  impl Codec#18447#codec_1.structSchema: impl Codec#18447#codec_1.structSchema for codec.Codec
+  impl Codec#18447#codec_10.structSchema: impl Codec#18447#codec_10.structSchema for codec.Codec
+  impl Codec#18447#codec_11.structSchema: impl Codec#18447#codec_11.structSchema for codec.Codec
+  impl Codec#18447#codec_2.structSchema: impl Codec#18447#codec_2.structSchema for codec.Codec
+  impl Codec#18447#codec_3.structSchema: impl Codec#18447#codec_3.structSchema for codec.Codec
+  impl Codec#18447#codec_4.structSchema: impl Codec#18447#codec_4.structSchema for codec.Codec
+  impl Codec#18447#codec_5.structSchema: impl Codec#18447#codec_5.structSchema for codec.Codec
+  impl Codec#18447#codec_6.structSchema: impl Codec#18447#codec_6.structSchema for codec.Codec
+  impl Codec#18447#codec_7.structSchema: impl Codec#18447#codec_7.structSchema for codec.Codec
+  impl Codec#18447#codec_8.structSchema: impl Codec#18447#codec_8.structSchema for codec.Codec
+  impl Codec#18447#codec_9.structSchema: impl Codec#18447#codec_9.structSchema for codec.Codec
+  impl Codec#18447#structStep_0: impl Codec#18447#structStep_0 for codec.Codec
+  impl Codec#18447#structStep_1: impl Codec#18447#structStep_1 for codec.Codec
+  impl Display#1613: impl Display#1613 for display.Display
+  impl Display#1659: impl Display#1659 for display.Display
+  impl Display#1707: impl Display#1707 for display.Display
+  impl Display#1752: impl Display#1752 for display.Display
+  impl Display#1799: impl Display#1799 for display.Display
+  impl Display#1850: impl Display#1850 for display.Display
+  impl Display#2063: impl Display#2063 for display.Display
+  impl Display#2349: impl Display#2349 for display.Display
+  impl Display#2602: impl Display#2602 for display.Display
+  impl Display#3599: impl Display#3599 for display.Display
+  impl Display#3648: impl Display#3648 for display.Display
+  and 84 more b72f22a36c17
+  and 24 imported 10b1907b9dbe
+signatures 212320199ba9
+format same
+artifact v5 195082 e2582f522010
+contract 58f2e6570e7d
+bindings refused ef8ce8c1050a refused
+> {"call":"busy","args":[]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Busy"}}} Err(Busy(0))
+> {"call":"compares","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":true},{"bool":true}]} (true, false, false, true, true)
+> {"call":"entry","args":[]}
+< {"variant":{"family":"Entry","fields":[{"variant":{"family":"Step","fields":[{"int":"1"}],"tag":"Pay"}}],"tag":"Entry"}} Entry(Pay(1))
+> {"call":"is_first","args":[]}
+< {"opaque":"<closure>"} <closure>
+> {"call":"result","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"result","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Busy"}}} Err(Busy(0))
+> {"call":"result","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"shows","args":[]}
+< {"tuple":[{"string":"Both([Pay(1)])"},{"string":"Held Pay(2)"},{"string":"Take"},{"bool":true}]} (\"Both([Pay(1)])\", \"Held Pay(2)\", \"Take\", true)
+> {"call":"step","args":[]}
+< {"variant":{"family":"Step","fields":[{"int":"1"}],"tag":"Pay"}} Pay(1)
 === blood/differences/checker/modules/slot.telos
 parse 1cfd5f4785b9 bc2694650123
 check: verified

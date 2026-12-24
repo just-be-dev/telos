@@ -596,10 +596,12 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     }
     let Renamer { out: found, ids: all, names, shared, .. } = move r
     errors.append_move(move found)
-    for i in 0..decls.len() { hide_representations(mut decls[i], declarations, by_linked) }
+    let reached = reached_modules(mods, order)
+    for i in 0..decls.len() { hide_representations(mut decls[i], declarations, by_linked, reached) }
+    let sealed = sealed_names(decls, declarations, by_linked, sources, all)
     let modules: Vec<str> = []
     for m in order { modules.push(all[m].clone()) }
-    Linked { program: ast.Program { decls: move decls, shared: move shared }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
+    Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
 }
 
 /// A path can cross several transparent aliases before reaching an opaque or private declaration.
@@ -677,17 +679,53 @@ fn alias_chain(head: str, args: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>) 
     visited
 }
 
+/// What a structural implementation of another module may be specialized for, but only for requests of the module
+/// that declares it. The entry's own are no secret to what it imports, since the entry is what gives them out.
+fn sealed_names(decls: Vec<ast.Decl>, declarations: Vec<Declaration>, by_linked: Map<str, u64>, sources: core.SourceMap, ids: Vec<str>) -> Vec<ast.Sealed> {
+    let homes: Map<str, core.Span> = Map.new()
+    for i in 0..std.num.min(ids.len(), sources.files.len()) {
+        let base = sources.files[i].base
+        homes.insert(ids[i].clone(), core.Span.new(base, base + sources.files[i].source.len()))
+    }
+    let out: Vec<ast.Sealed> = []
+    for d in decls {
+        if !(d is .Type(_) | .Error(_) | .Effect(_)) { continue }
+        let name = d.name().name.clone()
+        let .Some(at) = by_linked.lookup(name) else { continue }
+        if declarations[at].visibility.is_public() || declarations[at].role == Role.Entry { continue }
+        if homes.lookup(declarations[at].owner) is .Some(home) { out.push(ast.Sealed { name: move name, home }) }
+    }
+    out
+}
+
+/// The modules that each module imports, and those that they import.
+fn reached_modules(mods: Vec<Parsed>, order: Vec<u64>) -> Map<str, Set<str>> {
+    let out: Map<str, Set<str>> = Map.new()
+    for m in order {
+        let found: Set<str> = Set.new()
+        for i in mods[m].imports {
+            let .Some(target) = i else { continue }
+            let _ = found.insert(mods[target].id.clone())
+            if out.lookup(mods[target].id) is .Some(more) { for id in more.items_view() { let _ = found.insert(id.clone()) } }
+        }
+        out.insert(mods[m].id.clone(), found)
+    }
+    out
+}
+
 /// Structural matching must respect the same abstraction boundary as spelling an imported
-/// constructor: keep the names a template's module cannot see.
-fn hide_representations(mut decl: ast.Decl, declarations: Vec<Declaration>, by_linked: Map<str, u64>) {
+/// constructor: keep the names a template's module cannot see. Private ones are in `sealed_names`.
+fn hide_representations(mut decl: ast.Decl, declarations: Vec<Declaration>, by_linked: Map<str, u64>, reached: Map<str, Set<str>>) {
     let add: Vec<str> = []
     if decl is .Impl(i) {
         if i.row.is_none() { return }
         let .Some(at) = by_linked.lookup(i.name.name) else { return }
         for d in declarations {
-            // The entry can instantiate imported defaults on its own local families. Imported
-            // representations stay hidden.
-            if d.owner != declarations[at].owner && ((!d.visibility.is_public() && d.role != Role.Entry) || is_opaque(d.visibility)) { add.push(d.linked.clone()) }
+            let from = declarations[at].owner.clone()
+            if d.owner == from { continue }
+            // A module that doesn't reach the template has no use for it.
+            let private = !d.visibility.is_public() && d.role != Role.Entry && !(reached.lookup(d.owner) ?? Set.new()).contains(from)
+            if private || is_opaque(d.visibility) { add.push(d.linked.clone()) }
         }
     }
     if add.is_empty() { return }
