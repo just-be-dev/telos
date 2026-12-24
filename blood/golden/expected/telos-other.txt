@@ -33,10 +33,10 @@ parse 10ca76b7db34
 check: rejected
 :6:17: error[canonical]: 2 canonical implementations of lib.Counter match this requirement; it is ambiguous (spec §5.6.3)
 telos-other/check-7cf06850/other.telos:3:1: error[canonical]: This canonical implementation of lib.Counter overlaps an earlier one: both can match the same request (spec §5.6.3)
-  impl Counter#183: impl Counter#183() for lib.Counter
-  impl Counter#237: impl Counter#237() for lib.Counter
+  impl Counter#183: impl Counter#183 for lib.Counter
+  impl Counter#237: impl Counter#237 for lib.Counter
   main: fn() -> Int
-signatures e143b5f171bc
+signatures 78f8e0dd9bb5
 format same
 === check-81d892be
 parse 81153733b4f8
@@ -44,14 +44,14 @@ check: rejected
 :6:9: error[opaque-type]: ids.UserId is opaque: only module ids constructs or matches it
 format same
 === check-92ad5b32
-parse bcf7bd450ae1
+parse c27ed4d0908f
 check: rejected
 :9:1: error[requirements]: main requires counters.Counter outside its declared requirements
+  other.Zero: other.Zero for other.Counter
   main: fn() -> Int
   next: fn() -> Int
-  other.zero: other.zero() for other.Counter
-signatures 570a95c4b49d
-format same
+signatures b9bc07b3d49c
+format b56c19e3ca16
 === check-b20fd968
 parse 2cf4d2414c8f
 check: rejected
@@ -62,10 +62,10 @@ parse 152f713cb4ac
 check: rejected
 :6:17: error[canonical]: 2 canonical implementations of lib.Counter match this requirement; it is ambiguous (spec §5.6.3)
 telos-other/check-ea0c7b49/other.telos:3:1: error[canonical]: This canonical implementation of lib.Counter overlaps an earlier one: both can match the same request (spec §5.6.3)
-  impl Counter#158: impl Counter#158() for lib.Counter
-  impl Counter#230: impl Counter#230() for lib.Counter
+  impl Counter#158: impl Counter#158 for lib.Counter
+  impl Counter#230: impl Counter#230 for lib.Counter
   main: fn() -> Int
-signatures b1ac51209959
+signatures 94d3502cf1e3
 format same
 === check-ebe5fa69
 parse a292362b02ae
@@ -289,13 +289,13 @@ bindings 38704a6c8d4b 73a2ec047bc8 6d6e7d7c3050
 > {"answer":2,"with":"unit"}
 < {"int":"3"} 3
 === host-29c2d5c2
-parse c9cd8bd1ffbb e8702982bb3d
+parse 64d9f7e05523 5790d9708aed
 check: verified
-  counter: counter() for Counter
+  CounterImpl: CounterImpl for Counter
   main: fn() -> (Int, Int, Int)
-signatures 6c73103a7326
+signatures 9f70a737af73
 format same
-artifact v5 3172 811cc6f30fac
+artifact v5 3188 411ef5592ef7
 contract 9596057d8e84
 bindings 8e85f360d0ed ece149336297 20128b7547a6
 > {"call":"main","args":[]}
@@ -333,15 +333,15 @@ check: rejected
 signatures 284c3ed80666
 format same
 === host-78fa5f11
-parse 6002fc27ba65 5d692d2d0172
+parse aa5cf25deac4 64891d83cb61
 check: verified
   #opened: #opened(Int) for OpenFile
+  ToFile: ToFile(OpenFile) for Logger
   file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
   main: fn() -> Result<(), FileNotFound | PermissionDenied>
-  to_file: to_file(OpenFile) for Logger
-signatures ec5849ff6d16
+signatures 84aea2cab65e
 format same
-artifact v5 4811 da6d1a379fb8
+artifact v5 4808 547ec18389f0
 contract e2c61de4ccb6
 bindings 89a6ac0e658c 7697f676c507 9b5548e48944
 > {"begin":"main","args":[],"grant":["File"]}
@@ -415,15 +415,15 @@ bindings 1fb49528bff6 b385ab9b2ab2 82c5e6a45ab2
 > {"answer":3,"with":"unit"}
 < "unit" ()
 === host-a40ee7cf
-parse 592668777adb f6bb23c2b59f
+parse 44ab22e9f68c bcc948a252bc
 check: verified
   #opened: #opened(Int) for OpenFile
+  ToFile: ToFile(OpenFile) for Logger
   file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
   main: fn() -> Result<(), FileNotFound | PermissionDenied>
-  to_file: to_file(OpenFile) for Logger
-signatures ec5849ff6d16
+signatures 84aea2cab65e
 format same
-artifact v5 4784 499eb9c7cca2
+artifact v5 4781 0c9fc3e7b18b
 contract a85c79532cf9
 bindings 408226e1119c f7247cd6f740 85c02e10bb1e
 > {"begin":"main","args":[],"grant":["File"]}
@@ -508,9 +508,9 @@ check: rejected
 === iteration-d618639f
 parse 7bc89b6d45d1 f935ad5f4390
 check: verified
-  impl Iterate#84: impl Iterate#84() for Iterate
+  impl Iterate#84: impl Iterate#84 for Iterate
   joined: fn(String) -> String
-signatures a3df5a96f5a3
+signatures bcfdfbf7e50c
 format 0d22a354e94f
 artifact v5 3684 3a070d7dc47f
 contract 4782cf353bfb
@@ -560,7 +560,7 @@ check: rejected
 :3:1: error[syntax]: Unexpected character '#'
 === lib-b7d1bc78
 check: rejected
-:2:13: error[syntax]: Expected : but found '}'
+:2:11: error[syntax]: Expected a member name but found '{'
 === lib-e037721f
 check: rejected
 :3:15: error[syntax]: Unexpected character '&'
@@ -956,13 +956,13 @@ check: rejected
 signatures 299c63b387e3
 format 271bc2d5ef92
 === src-0efa0158
-parse e4adb1b0d0f0 ffbf1f3102ec
+parse 91a58f2b9cf9 6993fa07d776
 check: verified
-:2:1: warning[non-exhaustive]: impl x does not handle Ask.Get(_); literal patterns leave values to fail at dispatch
-  x: x() for Ask
-signatures cb9c76ac8762
-format 37559381ea1a
-artifact v5 2925 c178ca538d1c
+:2:1: warning[non-exhaustive]: impl X does not handle Ask.Get(_); literal patterns leave values to fail at dispatch
+  X: X for Ask
+signatures aefcc19a907b
+format 6605bd636636
+artifact v5 2925 f87619cc34d9
 contract 86ba69e91c44
 === src-11b2787a
 parse 356db70e8c15
@@ -993,14 +993,14 @@ check: rejected
 :1:8: error[unresolved-module]: cannot resolve module math: no file telos-other/math.telos
 format 418d7bfe2cfe
 === src-1bbbcd8e
-parse 00cbcb820c4b
+parse 093e8a6c6cd1
 check: verified
-  local.counting_from: local.counting_from(Int) for counters.Counter
+  local.CountingFrom: local.CountingFrom(Int) for counters.Counter
   main: fn() -> (Int, Int)
   counters.pair: fn() -> (Int, Int)
-signatures 9ad575cececa
+signatures fd345a564468
 format same
-artifact v5 3367 5c61a75a6f51
+artifact v5 3364 3a2f58a8573a
 contract 46e28c0e6d93
 bindings 115d6540969e dec67427a40b ea0470ca0a85
 > {"call":"main","args":[]}
@@ -1014,8 +1014,9 @@ check: incomplete
 signatures 91f048c8df1f
 format 18ba940cfc91
 === src-28da35ed
-parse a8cc606f3bb1
+parse b170d0b2d88e
 check: verified
+  Widening: Widening for spans.Pick
   spans.bucket: fn(Int) -> String
   buckets: fn() -> (String, String, String, String)
   spans.length: fn(spans.Slice) -> Int
@@ -1026,11 +1027,10 @@ check: verified
   spans.total: fn(Range) -> Int
   values: fn() -> (Range, Range, Bool, Bool)
   widened: fn() -> Range
-  widening: widening() for spans.Pick
   spans.window: fn(Int, Int) -> Range
-signatures 180928fa5981
-format same
-artifact v5 5400 1265996b8173
+signatures 6b50a97bfcc5
+format 4f6ea6397d7f
+artifact v5 5392 9b8af49612e8
 contract 290dc568954c
 bindings 88d6923c7dfd 31e482f7d20f b90b279fb09c
 > {"call":"sums","args":[]}
@@ -1156,15 +1156,15 @@ bindings 4cca7bdb4249 d594f61fee9d 362381c55408
 > {"answer":38,"with":"unit"}
 < {"suspended":true,"waiting":[[39,"0 Log.Ev",[{"string":"x"}]]]}
 === src-46958414
-parse bbe145ed069f a81e8245879b
+parse 176da65b4299 6511e7ea01f9
 check: verified
   #opened: #opened(Int) for OpenFile
+  ToFile: ToFile(OpenFile) for Logger
   file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
   main: fn() -> Result<(), FileNotFound | PermissionDenied>
-  to_file: to_file(OpenFile) for Logger
-signatures ec5849ff6d16
+signatures 84aea2cab65e
 format same
-artifact v5 4811 67ba4a93a6c9
+artifact v5 4808 d7880e781e4d
 contract 228ace09eb93
 bindings 0dd45e6532af 92197a3f368c a8747cf0a403
 > {"begin":"main","args":[],"grant":["File"]}
@@ -1172,15 +1172,15 @@ bindings 0dd45e6532af 92197a3f368c a8747cf0a403
 > {"answer":0,"with":{"err":{"error":{"name":"PermissionDenied","fields":[{"string":"/tmp/telos-file-open-6176-2/dashboard.log"}]}}}}
 < {"err":{"error":{"fields":[{"string":"/tmp/telos-file-open-6176-2/dashboard.log"}],"name":"PermissionDenied"}}} Err(PermissionDenied(\"/tmp/telos-file-open-6176-2/dashboard.log\"))
 === src-64916f14
-parse 4cff47abace4
+parse ca031b2b7187
 check: verified
+  Hundred: Hundred for other.Counter
+  counters.One: counters.One for counters.Counter
   both: fn() -> (Int, Int)
-  hundred: hundred() for other.Counter
   main: fn() -> (Int, Int)
-  counters.one: counters.one() for counters.Counter
-signatures 4a787b6e96dc
-format same
-artifact v5 3489 3b8425ee7c61
+signatures 6c53bff3262a
+format b561713bb926
+artifact v5 3473 dceb91c5f6e2
 contract bb9ccdff237f
 bindings 952634fdf381 c08911053ea9 626edb6b4a7f
 > {"call":"main","args":[]}
@@ -1208,13 +1208,13 @@ format 6a3f748d1c42
 check: rejected
 :1:12: error[syntax]: Unterminated block
 === src-89b4e615
-parse c6b22aeced35
+parse d2c5127693b8
 check: verified
+  Ones: Ones for counters.Counter
   main: fn() -> (Int, Int, Int, Int)
-  ones: ones() for counters.Counter
-signatures 911ea14bcc3d
-format same
-artifact v5 3183 9701615e57df
+signatures b4b080c568e3
+format 5600ddd4374b
+artifact v5 3175 003ba8e701ea
 contract c900d72b634a
 bindings 21bc50a12bde fc7ff9436433 e558e6e6e8b9
 > {"call":"main","args":[]}
@@ -1231,19 +1231,19 @@ bindings a3b77e13ebe0 f2ec5ce19e1a e82b16482c95
 > {"call":"f","args":[]}
 < {"int":"1"} 1
 === src-9beffe0e
-parse e79583b20b15
+parse f87515afe14d
 check: verified
-  switches.cell: switches.cell() for switches.Store
+  switches.Cell: switches.Cell for switches.Store
+  switches.Doubling: switches.Doubling(switches.Store) for switches.Store
+  switches.Toggle: switches.Toggle for switches.Toggle
   switches.described: fn() -> Int
   switches.doubled: fn() -> Int
-  switches.doubling: switches.doubling(switches.Store) for switches.Store
   flipped: fn() -> (Bool, Bool)
   main: fn() -> ((Bool, Bool), Int, Int)
   switches.stored: fn(Effect<switches.Store, 'a>) -> Int
-  switches.toggle: switches.toggle() for switches.Toggle
-signatures 6adb5821c0b4
-format same
-artifact v5 4655 43901b00be11
+signatures c8d1aab8d560
+format 46c696486528
+artifact v5 4663 79b6069e7bb2
 contract 3787c4298fdf
 bindings 440b14ac3cbd 071d96c8fc21 4663423d2d89
 > {"call":"main","args":[]}
@@ -1291,15 +1291,15 @@ bindings 44415bf33f41 e9537b8af865 ffaad7afdd56
 > {"cancel":true}
 < {"cancelled":true}
 === src-cd9dcf47
-parse 59fdf497a31c a042c8284061
+parse e48347e7d871 fa504e083392
 check: verified
   #opened: #opened(Int) for OpenFile
+  ToFile: ToFile(OpenFile) for Logger
   file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
   main: fn() -> Result<(), FileNotFound | PermissionDenied>
-  to_file: to_file(OpenFile) for Logger
-signatures ec5849ff6d16
+signatures 84aea2cab65e
 format same
-artifact v5 4811 f2200b304aa8
+artifact v5 4808 5a44537c11c2
 contract 86d43a4cae33
 bindings b61fe739bd11 91ab9ead2005 24cb934abe8f
 > {"begin":"main","args":[],"grant":["File"]}
@@ -1384,13 +1384,13 @@ bindings 9e39f1eee2d4 92e02c4b6d04 40846aa9b9bd
 > {"call":"add","args":[{"string":"a é\n"}]}
 < {"string":"a é\n"} \"a é\\n\"
 === tasks-0eed25ce
-parse d10e2f68474e 940a6672db8a
+parse db139ec9516d e953b124c95c
 check: verified
+  StoreImpl: StoreImpl for Store
   main: fn() -> Int
-  store: store() for Store
-signatures c11be0c981a2
-format 29b28f2e4b7a
-artifact v5 3577 7ef76f9c6bac
+signatures 89765596a50e
+format cfb289fa636d
+artifact v5 3589 92278970cf9b
 contract 1503ec2d18e3
 bindings 989b160d2ee7 31a901a1bfdb 00a5fc70c9a9
 > {"begin":"main","args":[],"grant":["Log"]}

@@ -24,22 +24,22 @@ fn test_variants() requires {} {
     list.map([Data(1), Move(2, "hi"), End], display)
 }
 
-impl hide() for Display<Int> {
+impl Hide for Display<Int> {
     display(n) => "x"
 }
 
 // expect: (true, "1")
 fn test_scoped() requires {} {
-    ((display({ x: [1, 2] }) given hide()) == "\{x: [x, x]}", display(1))
+    ((display({ x: [1, 2] }) given Hide) == "\{x: [x, x]}", display(1))
 }
 
-impl event_name() for Display<Event<Int>> {
+impl EventName for Display<Event<Int>> {
     display(value) => "event"
 }
 
 // expect: ("[event]", "Data(1)")
 fn test_replace_union_display() requires {} {
-    (display([Data(1)]) given event_name(), display(Data(1)))
+    (display([Data(1)]) given EventName, display(Data(1)))
 }
 
 // An unrelated union with an unsupported payload must not block the import.

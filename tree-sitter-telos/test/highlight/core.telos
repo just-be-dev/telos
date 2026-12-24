@@ -32,7 +32,7 @@ error GameOver
 error IllegalMove(reason: String)
 //                ^ property
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
 // <- keyword
 //   ^ function.definition
 //                 ^ variable.parameter
@@ -76,7 +76,7 @@ fn draw(f: fn() -> Int requires Clock) -> Int requires { Random, Logger } {
     let text = "a\n"
 //             ^ string
 //               ^ string.escape
-    let r = counting_from(10)
+    let r = increased_by(10)
 //          ^ function
 //                        ^ number
     let g = add(1, _)
@@ -116,7 +116,7 @@ fn flows() requires {} {
     }
 }
 
-machine atm() for ATM {
+machine Atm for ATM {
 // <- keyword
 //      ^ function.definition
 //                ^ type
@@ -142,7 +142,7 @@ machine atm() for ATM {
 effect Pad =
     | Go -> Int
 
-machine padded() for Pad {
+machine Padded for Pad {
     state = | Idle | Busy(n: Int)
     initial Idle
     Busy(n) as s {
@@ -179,7 +179,7 @@ fn grid_demo() -> (Int, Int, Int?) {
 //                            ^ function.method
 }
 
-pub import counters/local.{counting_from as start}
+pub import counters/local.{CountingFrom as Start}
 // <- keyword
 //  ^ keyword
 //                       ^ punctuation.delimiter
@@ -216,7 +216,7 @@ fn ranges(lo: Int, hi: Int) -> Int {
     }
 }
 
-impl reading() for Reader {
+impl Reading for Reader {
 //             ^ keyword
     Read => 1
 }

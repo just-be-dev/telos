@@ -16,7 +16,7 @@ effect Ask =
 effect Tally =
     | Add(n: Int) -> Int
 
-machine tally() for Tally {
+machine Adder for Tally {
     state = Int
     initial 0
     n, Add(k) => (n + k, n + k)
@@ -54,7 +54,7 @@ fn person() -> { name: String, age: Int } {
 
 fn main() -> Int requires Ask {
     let n = Ask.Question
-    let counted = Tally.Add(n) given tally()
+    let counted = Tally.Add(n) given Adder
     let ranged = total([1, 2, 3]) + area(counted) - 6 - counted * counted
     ranged + n * n + 0 * person().age
 }

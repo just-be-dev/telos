@@ -20,13 +20,13 @@ fn checkout(member: Bool) {
     Payments.Charge(amount)
 }
 
-impl cafe() for Catalog {
+impl Cafe for Catalog {
     Price("coffee") => 500
     Price("muffin") => 300
     Price(_) => 0
 }
 
-impl wallet(balance: Int) for Payments {
+impl Wallet(balance: Int) for Payments {
     mut remaining = balance
     Charge(amount) => {
         remaining >= amount ? {
@@ -38,16 +38,16 @@ impl wallet(balance: Int) for Payments {
     }
 }
 
-impl expect_charge(expected: Int) for Payments {
+impl ExpectCharge(expected: Int) for Payments {
     Charge(amount) => amount == expected
 }
 
 fn main() {
-    checkout(true) given { cafe(), wallet(1000) }
+    checkout(true) given { Cafe(), Wallet(1000) }
 }
 
 fn test_member_discount() {
-    checkout(true) given { cafe(), expect_charge(720) }
+    checkout(true) given { Cafe(), ExpectCharge(720) }
 }
 
 
@@ -517,7 +517,7 @@ impl Codec<Bool> {
     }
 }
 
-impl digits() for Codec<Bool> {
+impl Digits for Codec<Bool> {
     encode(value) => value ? "1" ?? "0"
     decode(input) => match input {
         "1" => Some(true)
@@ -526,7 +526,7 @@ impl digits() for Codec<Bool> {
     }
 }
 
-impl preview() for Database {
+impl Preview for Database {
     put(key, value) => "{key}={value}"
 }
 
@@ -536,7 +536,7 @@ fn save<T>(key: String, value: T) -> String
 }
 
 fn main() {
-    (save("active", true), save("active", true) given digits()) given preview()
+    (save("active", true), save("active", true) given Digits()) given Preview()
 }
 
 
@@ -606,7 +606,7 @@ fn double(n: Int) -> Int requires {} {
 === 05a-effect-declarations-c463352b
 effect Counter = Next -> Int
 
-impl counting() for Counter {
+impl Counting for Counter {
     mut count = 0
     Next => {
         count += 1
@@ -618,7 +618,7 @@ fn main() requires {} {
     ({
         let alias = a
         (a.Next, alias.Next, b.Next)
-    } given counting as b) given counting as a
+    } given Counting as b) given Counting as a
 }
 
 
@@ -731,7 +731,7 @@ let answers = List.map(ids, Directory.Find)
 === 05b-generic-effects-and-rows-8b055f19
 type Action<A> = Local(fn() -> A requires Read<A>)
 effect Read<T> = Get -> T
-impl number(n: Int) for Read<Int> {
+impl Number(n: Int) for Read<Int> {
     Get => n
 }
 
@@ -740,7 +740,7 @@ fn main() requires {} {
         Read.Get
     })
     match action {
-        Local(f) => (f() given number(1), f() given number(2))
+        Local(f) => (f() given Number(1), f() given Number(2))
     }
 }
 
@@ -948,7 +948,7 @@ effect ATM =
     | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -976,7 +976,7 @@ fn session() {
 }
 
 fn main() {
-    session() given { atm(), bank(connection) }
+    session() given { Atm(), bank(connection) }
 }
 
 
@@ -1000,18 +1000,18 @@ fn invalid() {
 
 
 === 07-continuations-4dc43637
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next => value
 }
 
-impl add_one() for Counter {
+impl AddOne for Counter {
     Next, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, _ => 7
 }
 
@@ -1216,7 +1216,7 @@ effect Counter =
     | Increment -> Unit
     | Get -> Int
 
-impl counter(initial: Int) for Counter {
+impl CounterImpl(initial: Int) for Counter {
     mut value = initial
 
     Increment => {
@@ -1227,7 +1227,7 @@ impl counter(initial: Int) for Counter {
 }
 
 fn example() {
-    actor(counter(0), fn {
+    actor(CounterImpl(0), fn {
         Task.scope(fn {
             let a = Task.Fork(fn {
                 Counter.Increment
@@ -1384,7 +1384,7 @@ fn sample(path: String) -> Result<(Int, Int), LoadError> requires Module<Impl<In
 // counters/local.telos
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -1402,11 +1402,11 @@ effect D =
 effect C =
     | Read -> Int
 
-impl fixed_d(value: Int) for D {
+impl FixedD(value: Int) for D {
     Read => value
 }
 
-impl read_d_through_c() for C {
+impl ReadDThroughC for C {
     Read => D.Read
 }
 
@@ -1414,12 +1414,12 @@ fn main() -> (Int, Int) {
     (({
         let from_clause = C.Read
         (from_clause, D.Read)
-    } given fixed_d(2)) given read_d_through_c) given fixed_d(1)
+    } given FixedD(2)) given ReadDThroughC) given FixedD(1)
 }
 
 
 === 12j-acceptance-modules-c7633bb8
-impl fixture() for Module<Plugin> {
+impl Fixture for Module<Plugin> {
     Load("echo") => { name: "echo", transform: fn(s) {
         s
     } }
@@ -1427,7 +1427,7 @@ impl fixture() for Module<Plugin> {
 }
 
 fn check() {
-    apply("echo", "hello") given fixture()
+    apply("echo", "hello") given Fixture()
 }
 
 
@@ -1483,7 +1483,7 @@ import std/iterate
 import std/list
 
 effect Offset = get -> Int
-impl offset(n: Int) for Offset {
+impl OffsetImpl(n: Int) for Offset {
     get => n
 }
 
@@ -1495,7 +1495,7 @@ fn build() requires {} {
 
 fn main() requires {} {
     let view = build()
-    (list.collect(view) given offset(0), list.collect(view) given offset(10))
+    (list.collect(view) given OffsetImpl(0), list.collect(view) given OffsetImpl(10))
     // ([1, 2], [11, 12])
 }
 
@@ -1557,14 +1557,14 @@ fn main() {
 import std/equal.{equal}
 import std/display.{Display, display}
 
-impl redacted() for Display<Int> {
+impl Redacted for Display<Int> {
     display(n) => "hidden"
 }
 
 fn main() requires {} {
     let a = { name: "Ada", id: 1 }
     let b = { id: 1, name: "Ada" }
-    (equal(a, b), display(a) given redacted(), display(a))
+    (equal(a, b), display(a) given Redacted(), display(a))
 }
 
 
@@ -1603,7 +1603,7 @@ fn main() {
 
 
 === README-8177ed8e
-impl fixed_die(value: Int) for Die {
+impl FixedDie(value: Int) for Die {
     Roll => value
 }
 
@@ -1631,7 +1631,7 @@ impl fixed_die(value: Int) for Die {
    effect Build<M> =
        | Add(node: Int) -> Unit
        | Built -> List<Int>
-   impl collecting<M>() for Build<M> {
+   impl Collecting<M> for Build<M> {
        mut out: List<Int> = []
        Add(n) => {
            out = list.append(out, n)
@@ -1642,7 +1642,7 @@ impl fixed_die(value: Int) for Die {
        {
            body()
            Build.Built
-       } given collecting()
+       } given Collecting()
    }
    fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
        Build.Add(List.length(group(body)))
@@ -1767,7 +1767,7 @@ Effect.perform(request) // performs Find now
 
 
 === answer-contracts-bf5ab45e
-impl collect() for Counter {
+impl Collect for Counter {
     mut seen = 0
     Next, resume => {
         seen = seen + 1
@@ -1816,7 +1816,7 @@ fn twice(f: fn(Int) -> Int requires Logger) -> Int requires Logger {
 effect Display<T> =
     | Show(value: T) -> String
 
-impl hexadecimal() for Display<Int> {
+impl Hexadecimal for Display<Int> {
     Show(value) => "hex"
 }
 
@@ -1973,7 +1973,7 @@ fn first_small(limit: Int) -> Int? requires Console {
 === iteration-design-24a1ba61
 effect Counter = Next -> Int
 
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut n = start
     Next => {
         n += 1
@@ -1995,7 +1995,7 @@ fn main() requires {} {
     let saved = store(fn(i: Int) {
         i + Counter.Next
     })
-    (apply(saved) given counting(10), apply(saved) given counting(20))
+    (apply(saved) given Counting(10), apply(saved) given Counting(20))
 }
 
 
@@ -2128,7 +2128,7 @@ for piece in Pieces(board) { ... }
 
 === iteration-design-95c67120
 // 22. A scoped alternative. N1, N2.
-impl backwards<T>() for Iterate<List<T>, T, Int> {
+impl Backwards<T> for Iterate<List<T>, T, Int> {
     Start(xs) => List.length(xs) - 1
     Next(xs, i) => {
         i < 0 ? {
@@ -2144,7 +2144,7 @@ fn show(xs: List<Int>) -> Unit requires Console {
         for x in xs {
             Console.Print("{x}")
         }
-    } given backwards
+    } given Backwards
 }
 
 

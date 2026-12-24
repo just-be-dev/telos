@@ -9,13 +9,13 @@
 effect Logger =
     | Info(message: String) -> Unit
 
-impl to_file(file: OpenFile) for Logger {
+impl ToFile(file: OpenFile) for Logger {
     Info(message) => file.Write(message)
 }
 
 fn file_logger(path: String, body) {
     File.open(path, fn(file) {
-        body() given to_file(file)
+        body() given ToFile(file)
     })!
 }
 

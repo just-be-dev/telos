@@ -469,7 +469,7 @@ fn outline_name(d: ast.Decl, source: core.Source) -> str {
         let args = [collapsed(source.slice(t.span) ?? "") for t in x.effect_args]
         return "impl ${x.effect.name}<${std.text.join(args, ", ")}>"
     }
-    d.name().name
+    core.written_name(d.name().name)
 }
 
 /// `text` with each run of whitespace as one space.

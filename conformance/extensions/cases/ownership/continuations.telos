@@ -1,7 +1,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -10,20 +10,20 @@ impl counting_from(start: Int) for Counter {
     }
 }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
 
-impl abort() for Counter {
+impl Abort for Counter {
     Next, resume => 0
 }
 
 fn resumed() {
-    (Counter.Next, Counter.Next) given fixed(4)
+    (Counter.Next, Counter.Next) given Fixed(4)
 }
 
 fn discarded() {
-    (Counter.Next + 100) given abort()
+    (Counter.Next + 100) given Abort
 }

@@ -7,8 +7,8 @@ impl B {
 }
 impl A requires { B, C } { a => B.b + C.c }
 effect Host = | run -> Int
-impl host() for Host requires C {
+impl HostImpl for Host requires C {
     let x = A.a
     run => x
 }
-fn main() requires C { (A.a, Host.run given host()) }
+fn main() requires C { (A.a, Host.run given HostImpl()) }

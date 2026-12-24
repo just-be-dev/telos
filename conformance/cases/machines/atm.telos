@@ -1,6 +1,6 @@
 // The ATM machine from spec §6.5 in the prototype's subset: receipts are
 // (account, amount) tuples and accounts are Ints. `Bank` is an ordinary
-// effect: `test_bank` implements it in Telos, or the host answers it.
+// effect: `TestBank` implements it in Telos, or the host answers it.
 
 error BankError
 error NotAuthenticated
@@ -14,7 +14,7 @@ effect ATM =
     | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Int)
@@ -42,7 +42,7 @@ fn session() {
 }
 
 // Requires Bank: the machine needs it and discharges ATM.
-fn main() { session() given atm() }
+fn main() { session() given Atm }
 
 // A wrong PIN leaves the machine Locked, so the withdrawal is refused.
 fn wrong_pin() {
@@ -51,19 +51,19 @@ fn wrong_pin() {
     (first, second)
 }
 
-fn attempt() { wrong_pin() given atm() }
+fn attempt() { wrong_pin() given Atm }
 
-impl test_bank(pin: String) for Bank {
+impl TestBank(pin: String) for Bank {
     Authenticate(provided) => provided == pin ? { 7 } ?? { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }
 
-fn offline() { (session() given atm(), attempt()) given test_bank("1234") }
+fn offline() { (session() given Atm, attempt()) given TestBank("1234") }
 
 // --- conformance additions ---------------------------------------------------
 
 // A bank that counts its calls and refuses withdrawals above a limit.
-impl audited_bank(limit: Int) for Bank {
+impl AuditedBank(limit: Int) for Bank {
     mut calls = 0
 
     Authenticate(pin) => {
@@ -84,7 +84,7 @@ fn locked_flow() {
     let d = ATM.Withdraw(7)
     (a, b, c, d)
 }
-fn withdraw_while_locked() { locked_flow() given { atm(), test_bank("1234") } }
+fn withdraw_while_locked() { locked_flow() given { Atm, TestBank("1234") } }
 
 fn auth_failure_flow() {
     let a = ATM.Authenticate("0000")
@@ -92,7 +92,7 @@ fn auth_failure_flow() {
     let c = ATM.Authenticate("1234")
     (a, b, c, ATM.Withdraw(2))
 }
-fn bank_fails_in_authenticate() { auth_failure_flow() given { atm(), test_bank("1234") } }
+fn bank_fails_in_authenticate() { auth_failure_flow() given { Atm, TestBank("1234") } }
 
 fn refused_flow() {
     ATM.Authenticate("1234")!
@@ -100,12 +100,12 @@ fn refused_flow() {
     let paid = ATM.Withdraw(5)!
     (refused, paid)
 }
-fn bank_fails_in_withdraw() { refused_flow() given { atm(), audited_bank(100) } }
+fn bank_fails_in_withdraw() { refused_flow() given { Atm, AuditedBank(100) } }
 
 fn nested_flow() {
     ATM.Authenticate("1234")!
-    let inner = ATM.Withdraw(1) given atm()
+    let inner = ATM.Withdraw(1) given Atm
     let outer = ATM.Withdraw(2)!
     (inner, outer)
 }
-fn nested_installations() { nested_flow() given { atm(), test_bank("1234") } }
+fn nested_installations() { nested_flow() given { Atm, TestBank("1234") } }

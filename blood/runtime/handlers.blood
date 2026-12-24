@@ -230,7 +230,7 @@ fn installed(mut m: Machine, env: u64, state: u64, initial: u64) fails { Trap } 
     let def = field(m, m.k, 2) >> 3
     pop(mut m)
     if m.defs[def].machine && !is_state(m, def, state) {
-        fail trap(mut m, "type-mismatch", "machine ${m.syms[m.defs[def].name]}: initial must be one of its states, got ${show_value(m, state)}", initial)
+        fail trap(mut m, "type-mismatch", "${core.the_machine(m.syms[m.defs[def].name])}: initial must be one of its states, got ${show_value(m, state)}", initial)
     }
     let inst = alloc(mut m, O_INST, IN_WORDS, def)
     put(mut m, inst, IN_ENV, env)
@@ -405,8 +405,8 @@ fn in_own_clause(m: Machine, inst: u64) -> bool {
 }
 
 fn describe_def(m: Machine, def: u64) -> str {
-    let name: view str = m.syms[m.defs[def].name]
-    if m.defs[def].machine { "machine $name" } else { "impl $name" }
+    let name: str = m.syms[m.defs[def].name].clone()
+    if m.defs[def].machine { core.the_machine(name) } else { "impl $name" }
 }
 
 /// Suspend the top of the stack for a request to `inst`, whose prompt is `prompt`; 0: in place.
@@ -479,7 +479,7 @@ fn no_clause(mut m: Machine, op: u64) -> Trap {
     take_args(mut m, frame_base(m), m.effects[effect].ops[op].arity)
     let name: str = m.syms[m.defs[def].name].clone()
     if m.defs[def].machine {
-        return trap(mut m, "no-clause", "machine $name has no transition for ${describe_request(m, effect, op)} in state ${show_value(m, at(m, inst, IN_STATE))}", site)
+        return trap(mut m, "no-clause", "${core.the_machine(name)} has no transition for ${describe_request(m, effect, op)} in state ${show_value(m, at(m, inst, IN_STATE))}", site)
     }
     if !saw { return trap(mut m, "no-clause", "impl $name has no clause for ${m.syms[m.effects[effect].name]}.${m.syms[m.effects[effect].ops[op].name]}", site) }
     trap(mut m, "no-clause", "No clause of impl $name matched ${describe_request(m, effect, op)}", site)

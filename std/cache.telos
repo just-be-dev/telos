@@ -27,7 +27,7 @@ fn is_err(answer: Json) -> Bool {
 
 // Answers each request to F with the kept answer. Without one it asks the outer implementation
 // of F and keeps what it says for `seconds`. An `Err` is passed on and not kept.
-pub impl cached<F>(seconds: Int) for F requires { Cache, F } {
+pub impl Cached<F>(seconds: Int) for F requires { Cache, F } {
     [k](args) => {
         let (name, arguments) = described(Effect<F>.[k](args))
         kept(name, arguments) ?? {
@@ -42,7 +42,7 @@ pub impl cached<F>(seconds: Int) for F requires { Cache, F } {
 type Entry = { operation: String, arguments: Json, answer: Json }
 
 // Keeps every answer until the handled code ends. It has no clock, so `seconds` is ignored.
-pub impl memory() for Cache {
+pub impl Memory for Cache {
     mut entries: List<Entry> = []
     Lookup(operation, arguments) => {
         mut found: Json? = None

@@ -1,5 +1,5 @@
 effect Counter = | Next -> Int
-impl fixed(n: Int) for Counter { Next => n }
+impl Fixed(n: Int) for Counter { Next => n }
 
 fn second(p) {
     let (a, b) = p
@@ -7,7 +7,7 @@ fn second(p) {
 }
 
 // All accepted: a number retains nothing, wherever it comes from.
-fn from_a_list() { { [fn { c.Next }][0]() } given fixed(1) as c }
-fn beside_a_closure() { { second((fn { c.Next }, 2)) } given fixed(1) as c }
-fn from_a_callback(f: fn() -> fn() -> Int) { { [fn { c.Next }, f()][0]() } given fixed(3) as c }
+fn from_a_list() { { [fn { c.Next }][0]() } given Fixed(1) as c }
+fn beside_a_closure() { { second((fn { c.Next }, 2)) } given Fixed(1) as c }
+fn from_a_callback(f: fn() -> fn() -> Int) { { [fn { c.Next }, f()][0]() } given Fixed(3) as c }
 fn main() { (from_a_list(), beside_a_closure(), from_a_callback(fn { fn { 0 } })) }

@@ -69,7 +69,7 @@ test "an equation between a parameter and itself is not assumed" {
 
 test "summaries of recursive functions settle" {
     assert verdict("fn pair() { (next(), next()) }\nfn next() { (next(), pair()) }\n").contains("infinite type")
-    let text = "effect Counter = | Next -> Int\nfn f15(k: fn(Int) -> Int) { k(1) + k(2) }\nimpl a() for Counter { Next, k => f01(k) }\n"
+    let text = "effect Counter = | Next -> Int\nfn f15(k: fn(Int) -> Int) { k(1) + k(2) }\nimpl FixedA() for Counter { Next, k => f01(k) }\n"
     for i in 1u64..15 { text.push("fn f${if i < 10 { "0" } else { "" }}$i(k: fn(Int) -> Int) { f${if i < 9 { "0" } else { "" }}${i + 1}(k) }\n") }
     assert verdict(text).contains("may use the one-shot continuation `k` more than once")
 }
@@ -78,6 +78,26 @@ test "a cell does not leave through an exit or an error" {
     assert verdict("fn f() { boundary(fn(exit) {\n mut n = 1\n n > 0 ? { exit(fn { n }) }\n fn { 2 } }) }\n").contains("The value given to the exit `exit` retains")
     assert verdict("error Low(read: fn() -> Int)\nfn f() {\n mut n = 1\n n > 0 ? { Low(fn { n }) }\n 3 }\n").contains("The error raised here retains")
     assert status("fn f() { boundary(fn(exit) {\n mut n = 1\n n > 0 ? { exit(n) }\n 2 }) }\n") == "verified"
+}
+
+test "a machine shares its name with its inline effect, and with no other declaration" {
+    let door = "machine Door {\n effect = Open -> Int\n state = Int\n initial 0\n n, Open => (n + 1, n)\n}\n"
+    assert verdict("${door}fn f() { Door.Open given Door }\nfn g(d: Door) -> Int requires Door { d.Open + Door.Open }\n").ends_with("; verified")
+    assert verdict("${door}fn Same() { 1 }\n").contains("error[syntax]")
+    assert explained("$door$door") == "t:7:1: error[duplicate-declaration]: Duplicate declaration Door\n"
+    assert explained("${door}effect Door = Other\n").contains("t:7:1: error[duplicate-declaration]: Duplicate declaration Door")
+    let ask = "effect Ask = Get -> Int\n"
+    assert explained("${ask}impl Ask for Ask { Get => 1 }\n").contains("Duplicate declaration Ask\n    help: Ask is the effect; the implementation needs a name of its own")
+    assert explained("${ask}machine Ask for Ask { state = Int\n initial 0\n n, Get => (n, n) }\n").contains("Duplicate declaration Ask\n    help: Ask is the effect; the machine needs a name of its own")
+    assert explained("${ask}impl One { Get => 1 }\n").contains("to call an implementation One, say which effect it answers: `impl One for Effect`")
+}
+
+test "a named implementation is installed by its name, or called with what it takes" {
+    let ask = "effect Ask = Get -> Int\nimpl One for Ask { Get => 1 }\nimpl Of(n: Int) for Ask { Get => n }\n"
+    assert verdict("${ask}fn f() { (Ask.Get given One, Ask.Get given One(), Ask.Get given Of(2)) }\n") == "Of: Of(Int) for Ask; One: One for Ask; f: fn() -> (Int, Int, Int); verified"
+    assert !status("${ask}fn f() { Ask.Get given Of }\n").contains("verified")
+    // A case of a union that has the name of an implementation is still reached by its type or a dot.
+    assert status("${ask}type T = | One | Two\nfn f() -> T { .One }\nfn g(t: T) { match t { .One => Ask.Get given One\n Two => 2 } }\n") == "verified"
 }
 
 test "a union may name its cases like the prelude and like another union" {
@@ -90,21 +110,21 @@ test "what a stored callback requires reaches every use of it" {
     let a = "effect A = Get -> Int\n"
     let box = "${a}type Box = B(fn() -> Int)\nfn open(b: Box) -> Int { match b { B(f) => f() } }\n"
     assert verdict("${box}fn main() requires {} { open(B(fn { A.Get })) }\n").contains("main needs A, which its signature doesn't list")
-    let run = "${a}effect R = Run(f: fn() -> Int) -> Int\nimpl once() for R { Run(f) => f() }\n"
-    assert verdict("${run}fn main() requires {} { R.Run(fn { A.Get }) given once() }\n").contains("main needs A, which its signature doesn't list")
-    assert status("${run}fn main() requires { A } { R.Run(fn { A.Get }) given once() }\n") == "verified"
+    let run = "${a}effect R = Run(f: fn() -> Int) -> Int\nimpl Once() for R { Run(f) => f() }\n"
+    assert verdict("${run}fn main() requires {} { R.Run(fn { A.Get }) given Once() }\n").contains("main needs A, which its signature doesn't list")
+    assert status("${run}fn main() requires { A } { R.Run(fn { A.Get }) given Once() }\n") == "verified"
     assert status("${box}fn main() requires {} { open(B(fn { A.Get })) given impl A { Get => 3 } }\n") == "verified"
 }
 
 /// What the checker says of a clause `Get, k => BODY`.
-fn clause(body: str) -> str { verdict("error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nimpl a() for A { Get, k => h(k) }\nfn h(k: fn(Int) -> Int) -> Int { $body }\nimpl setup() for A { let n = bad()!\n Get => n }\n") }
+fn clause(body: str) -> str { verdict("error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nimpl FixedA() for A { Get, k => h(k) }\nfn h(k: fn(Int) -> Int) -> Int { $body }\nimpl Setup() for A { let n = bad()!\n Get => n }\n") }
 
 test "a continuation used on a path that is left early was used" {
     let again = "`h` may use the one-shot continuation `k` more than once"
     // An error leaves the block after `k(1)`, and the rest of it never ends.
     assert clause("let r = ({ let a = k(1)\n let b = bad()!\n return a + b })\n k(2)").contains(again)
     // Its setup fails in `given`.
-    assert clause("let r = ({ let a = k(1)\n return A.Get + a given setup() })\n k(2)").contains(again)
+    assert clause("let r = ({ let a = k(1)\n return A.Get + a given Setup() })\n k(2)").contains(again)
     assert clause("match 0 { _ ?> k(1) == 0 => 1\n _ => k(2) }").contains(again)
     assert clause("while (k(1) == 0) { return 1 }\n k(2)").contains(again)
     assert clause("for i in 0..1 { k(1)\n while (0 == { continue }) { () }\n return 1 }\n 2").contains(again)
@@ -120,9 +140,9 @@ test "a partial application keeps its restriction on reuse" {
 }
 
 test "an operation may use its arguments more than once" {
-    let text = "effect A = Get -> Int\neffect R = Run(f: fn() -> Int) -> Int\nimpl twice() for R { Run(f) => f() + f() }\n"
+    let text = "effect A = Get -> Int\neffect R = Run(f: fn() -> Int) -> Int\nimpl Twice() for R { Run(f) => f() + f() }\n"
     let ways: Vec<str> = ["R.Run(fn { k(1) })", "Effect.perform(Effect<R>.Run(fn { k(1) }))", "{ let run = R.Run\n run(fn { k(1) }) }", "{ let run = R.Run(_)\n run(fn { k(1) }) }"]
-    for w in ways { assert verdict("${text}impl a() for A { Get, k => { $w } given twice() }\nfn main() { A.Get given a() }\n").contains("may use the one-shot continuation `k` more than once") }
+    for w in ways { assert verdict("${text}impl FixedA for A { Get, k => { $w } given Twice() }\nfn main() { A.Get given FixedA }\n").contains("may use the one-shot continuation `k` more than once") }
 }
 
 test "an implementation doesn't capture what it binds itself" {
@@ -136,14 +156,14 @@ test "an implementation doesn't capture what it binds itself" {
 }
 
 test "a callback of the language gets the instance it requests" {
-    let effect = "effect Store<A> = | Get -> A\nimpl holder<A>(z: A) for Store<A> { Get => z }\n"
+    let effect = "effect Store<A> = | Get -> A\nimpl Holder<A>(z: A) for Store<A> { Get => z }\n"
     let other = "requests another instance of Store than the actor's"
-    assert status("${effect}fn main() -> String { actor(holder(\"a\"), fn { Store.Get }) }\n") == "verified"
-    assert status("${effect}fn main() -> Int { actor(holder(\"a\"), fn { Store.Get }) + 1 }\n").contains(other)
-    assert status("${effect}fn main() -> Int { actor(holder(\"a\"), fn { Task.scope(fn(t) { t.Fork(fn { Store.Get + 1 }).Join })! }) }\n").contains(other)
+    assert status("${effect}fn main() -> String { actor(Holder(\"a\"), fn { Store.Get }) }\n") == "verified"
+    assert status("${effect}fn main() -> Int { actor(Holder(\"a\"), fn { Store.Get }) + 1 }\n").contains(other)
+    assert status("${effect}fn main() -> Int { actor(Holder(\"a\"), fn { Task.scope(fn(t) { t.Fork(fn { Store.Get + 1 }).Join })! }) }\n").contains(other)
     let main = "${effect}fn main() -> Int requires {}"
-    assert status("$main { (Task.scope(fn(t) { Store.Get })! given holder(\"a\")) + 1 }\n").contains("main needs Store")
-    assert status("$main { (Task.scope(fn(t) { t.Fork(fn { Store.Get }).Join })! given holder(\"a\")) + 1 }\n").contains("main needs Store")
-    assert status("$main { bracket(fn { 1 }, fn(x) { () }, fn(x) { x + Store.Get }) given holder(1) }\n") == "verified"
-    assert status("$main { bracket(fn { 1 }, fn(x) { () }, fn(x) { x + Store.Get }) given holder(\"a\") }\n").contains("cannot rebind here")
+    assert status("$main { (Task.scope(fn(t) { Store.Get })! given Holder(\"a\")) + 1 }\n").contains("main needs Store")
+    assert status("$main { (Task.scope(fn(t) { t.Fork(fn { Store.Get }).Join })! given Holder(\"a\")) + 1 }\n").contains("main needs Store")
+    assert status("$main { bracket(fn { 1 }, fn(x) { () }, fn(x) { x + Store.Get }) given Holder(1) }\n") == "verified"
+    assert status("$main { bracket(fn { 1 }, fn(x) { () }, fn(x) { x + Store.Get }) given Holder(\"a\") }\n").contains("cannot rebind here")
 }

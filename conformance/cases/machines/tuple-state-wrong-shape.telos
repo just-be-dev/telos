@@ -4,11 +4,11 @@ effect Counter =
     | Increment -> Unit
     | Read -> Int
 
-machine counter() for Counter {
+machine CounterMachine for Counter {
     state = (Int, Int)
     initial (0, 0)
     (a, b), Increment => (a + 1, b, 0)
     (a, b), Read => ((a, b), a)
 }
 
-fn main() -> Int { Counter.Read given counter() }
+fn main() -> Int { Counter.Read given CounterMachine }

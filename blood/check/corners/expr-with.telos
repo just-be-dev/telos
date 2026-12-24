@@ -1,33 +1,33 @@
 effect E = | Op -> Int
 effect Cell<T> = | Get -> T
-impl one() for E { Op => 1 }
-impl slow() for E { mut x = 1
+impl One for E { Op => 1 }
+impl Slow for E { mut x = 1
     Op => { x = x + 1
     x } }
 error Bad
-impl fails(n: Int) for E { let y = check(n)!
+impl Fails(n: Int) for E { let y = check(n)!
     Op => y }
 fn check(n: Int) -> Result<Int, Bad> { n == 1 ? { Bad }
     n }
-impl cell<T>(v: T) for Cell<T> { Get => v }
-fn a() { E.Op given fails(1) }
-fn b() -> Int { E.Op given fails(1) }
-fn c() { ({ E.Op given fails(1) }) }
-fn d() { E.Op given { fails(1), one() } }
-fn e() { (c.Op, c) given one() }
-fn f() { (c.Op + E.Op given one() as c) }
-fn g() { (c.Get given cell(1) as c) + 1 }
-fn h() { (c given one() as c) }
-fn i() { (E.Op given (c given one() as c)) }
-fn j() { fn { E.Op } given one() }
-fn k() { let f = (fn { E.Op } given slow())
+impl CellImpl<T>(v: T) for Cell<T> { Get => v }
+fn a() { E.Op given Fails(1) }
+fn b() -> Int { E.Op given Fails(1) }
+fn c() { ({ E.Op given Fails(1) }) }
+fn d() { E.Op given { Fails(1), One() } }
+fn e() { (c.Op, c) given One() }
+fn f() { (c.Op + E.Op given One() as c) }
+fn g() { (c.Get given CellImpl(1) as c) + 1 }
+fn h() { (c given One() as c) }
+fn i() { (E.Op given (c given One() as c)) }
+fn j() { fn { E.Op } given One() }
+fn k() { let f = (fn { E.Op } given Slow())
     f() }
-fn l(c) { ((E.Op given c) given one() as c) }
+fn l(c) { ((E.Op given c) given One() as c) }
 fn m() { ({ mut y = 1
     y = E.Op
-    y } given one()) }
-fn n() { Cell.Get given cell("x") }
-fn o() { (Cell.Get + 1 given cell("x")) }
-fn p() { E.Op given one }
-fn q() { given_ret() given one() }
+    y } given One()) }
+fn n() { Cell.Get given CellImpl("x") }
+fn o() { (Cell.Get + 1 given CellImpl("x")) }
+fn p() { E.Op given One }
+fn q() { given_ret() given One() }
 fn given_ret() { return E.Op }

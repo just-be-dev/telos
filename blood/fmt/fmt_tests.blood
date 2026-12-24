@@ -4,7 +4,7 @@ namespace fmt
 
 fn src(text: str) -> core.Source fails { core.SourceTooLarge } { core.Source.new("fixture.telos", text.clone())? }
 
-fn formatted(text: str) -> str fails { core.SourceTooLarge, Problem } { format(src(text)?)?.text.clone() }
+fn formatted(text: str) -> str fails { core.SourceTooLarge, Problem } { format(src(text)?, [])?.text.clone() }
 
 /// The tree of `text` without its positions (`@LINE:COLUMN`), which formatting moves.
 fn tree(text: str) -> str fails { core.SourceTooLarge, core.Diagnostic } {
@@ -77,6 +77,90 @@ test "a block written on one line stays there" {
     for c in cases { becomes("fn f() { ${c.0} }", "fn f() {\n${c.1}}\n")? }
 }
 
+test "empty parentheses go where a machine or an implementation is declared and installed" {
+    let cases = [
+        ("impl One() for A { Get => 1 }", "impl One for A {\n    Get => 1\n}\n")
+        ("impl Of(n:Int) for A { Get => n }", "impl Of(n: Int) for A {\n    Get => n\n}\n")
+        ("impl Of<T>( ) for B<T> { Get => 1 }", "impl Of<T> for B<T> {\n    Get => 1\n}\n")
+        ("machine M( ) for A {\nstate = Int\ninitial 0\nn, Get => (n, n)\n}", "machine M for A {\n    state = Int\n    initial 0\n    n, Get => (n, n)\n}\n")
+        ("fn f() { a() given One() }", "fn f() {\n    a() given One\n}\n")
+        ("fn f() { a() given One() as o }", "fn f() {\n    a() given One as o\n}\n")
+        ("fn f() { a() given { One(), Of(2) } }", "fn f() {\n    a() given { One, Of(2) }\n}\n")
+        ("fn f() { a() given Pass<Clock>() }", "fn f() {\n    a() given Pass<Clock>\n}\n")
+        // These may be functions.
+        ("fn f() { a() given made() }", "fn f() {\n    a() given made()\n}\n")
+        ("fn f() { a() given x.Made() }", "fn f() {\n    a() given x.Made()\n}\n")
+    ]
+    for c in cases { becomes(c.0, c.1)? }
+    // In a module graph `lib.One` can only be a declaration.
+    becomes("import lib\nfn f() { a() given lib.One() }", "import lib\nfn f() {\n    a() given lib.One\n}\n")?
+    assert formatted("impl One(\n// why\n) for A { Get => 1 }")?.contains("// why")
+    assert formatted("fn f() { a() given One(\n// why\n) }")?.contains("// why")
+}
+
+/// Formatting `text`, whose names are in the older spelling, gives `expected`, which stays as it is.
+fn respells(text: str, expected: str) fails { core.SourceTooLarge, core.Diagnostic, Problem } {
+    assert formatted(text)? == expected
+    becomes(expected, expected)?
+}
+
+test "machines and implementations in lower case get their capital wherever they are named" {
+    respells("impl counting_from(n: Int) for A { Get => n }\nfn f() { let c = counting_from(1)\n actor(counting_from(2), g)\n a() given counting_from(3) }", "impl CountingFrom(n: Int) for A {\n    Get => n\n}\nfn f() {\n    let c = CountingFrom(1)\n    actor(CountingFrom(2), g)\n    a() given CountingFrom(3)\n}\n")?
+    respells("impl one() for A { Get => 1 }\nfn f() { a() given one() }\nfn g() { a() given { one(), b } }\nfn h() { a() given one() as o }", "impl One for A {\n    Get => 1\n}\nfn f() {\n    a() given One\n}\nfn g() {\n    a() given { One, b }\n}\nfn h() {\n    a() given One as o\n}\n")?
+    respells("impl pass<F>() for F { [k](x) => 1 }\nfn f() { a() given pass<Clock>() }", "impl Pass<F> for F {\n    [k](x) => 1\n}\nfn f() {\n    a() given Pass<Clock>\n}\n")?
+    // The machine takes the name of its inline effect.
+    respells("machine door() {\neffect = Open -> Int\nstate = Int\ninitial 0\nn, Open => (n, n)\n}\nfn f() { Door.Open given door() }", "machine Door {\n    effect = Open -> Int\n    state = Int\n    initial 0\n    n, Open => (n, n)\n}\nfn f() {\n    Door.Open given Door\n}\n")?
+}
+
+test "a name that is not the machine's or the implementation's keeps its spelling" {
+    let one = "impl One for A {\n    Get => 1\n}\n"
+    // A parameter, a field and a `let`.
+    respells("impl one() for A { Get => 1 }\nfn f(one) { a() given one }", "${one}fn f(one) {\n    a() given one\n}\n")?
+    respells("impl one() for A { Get => 1 }\nfn f(x) { let one = x.one\n { one: one } }", "${one}fn f(x) {\n    let one = x.one\n    { one: one }\n}\n")?
+    respells("let fixed = impl A { Get => 1 }", "let fixed = impl A {\n    Get => 1\n}\n")?
+    // In comments and strings it is text.
+    respells("// one\nimpl one() for A { Get => 1 }\nfn f() { \"one()\" }", "// one\n${one}fn f() {\n    \"one()\"\n}\n")?
+}
+
+test "a name stays in lower case where its capital is taken" {
+    let kept = [
+        // By its own effect, by an effect or a type elsewhere, by the language, and by each other.
+        "impl counter() for Counter {\n    Next => 1\n}\nfn f() {\n    Counter.Next given counter()\n}\n"
+        "effect Ask = Get -> Int\nimpl ask() for A {\n    Get => 1\n}\nfn f() {\n    a() given ask()\n}\n"
+        "type Door = Open\nmachine door() for A {\n    state = Int\n    initial 0\n    n, Get => (n, n)\n}\n"
+        "impl list() for A {\n    Get => 1\n}\n"
+        "impl a_b() for A {\n    Get => 1\n}\nimpl aB() for A {\n    Get => 1\n}\n"
+    ]
+    for text in kept { becomes(text, text)? }
+}
+
+const NEIGHBOUR: str = "pub effect Ask = Get -> Int\npub impl one() for Ask { Get => 1 }\npub impl ask() for Ask { Get => 2 }\npub machine door() {\n effect = Open -> Int\n state = Int\n initial 0\n n, Open => (n, n)\n}\npub fn made() { one() }"
+
+test "names from another module are those it will have" {
+    let cases = [
+        ("import lib\nfn f() { lib.Ask.Get given lib.one() }", "import lib\nfn f() {\n    lib.Ask.Get given lib.One\n}\n")
+        ("import lib\nfn f() { lib.Door.Open given { lib.door(), lib.ask(), lib.made() } }", "import lib\nfn f() {\n    lib.Door.Open given { lib.Door, lib.ask(), lib.made() }\n}\n")
+        ("import lib.{one, made}\nfn f() { a() given one()\n a() given made() }", "import lib.{One, made}\nfn f() {\n    a() given One\n    a() given made()\n}\n")
+        ("import lib.{one as uno, ask as other}\nfn f() { a() given { uno(), other() } }", "import lib.{One as Uno, ask as other}\nfn f() {\n    a() given { Uno, other() }\n}\n")
+        // The two become one name.
+        ("import lib.{door, Door}\nfn f() { Door.Open given door() }", "import lib.{Door}\nfn f() {\n    Door.Open given Door\n}\n")
+        ("import lib.{Door, door}\nfn f() { Door.Open given door() }", "import lib.{Door}\nfn f() {\n    Door.Open given Door\n}\n")
+        // The capital means something else here.
+        ("import lib.{one}\ntype One = X\nfn f() { a() given one() }", "import lib.{one}\ntype One = X\nfn f() {\n    a() given one()\n}\n")
+        ("import std/cache\nimport std/cache.{memory}\nfn f() { a() given { memory(), cache.cached<Users>(60) } }", "import std/cache\nimport std/cache.{Memory}\nfn f() {\n    a() given { Memory, cache.Cached<Users>(60) }\n}\n")
+    ]
+    for c in cases {
+        // Whether or not the other module is formatted already.
+        for text in [NEIGHBOUR.clone(), formatted(NEIGHBOUR)?] {
+            let lib = modules.Neighbour { specifier: "lib", text: text.clone() }
+            assert format(src(c.0)?, [lib])?.text == c.1
+        }
+    }
+    // A module that is not known, and might have a function of that name.
+    let text = "import lib\nimport lib.{one}\nfn f() {\n    a() given { one(), lib.one() }\n}\n"
+    becomes(text, text)?
+}
+
 test "the bar before a first alternative" {
     let cases = [
         ("type T = | A(Int) | B", "type T = A(Int) | B\n")
@@ -96,7 +180,7 @@ test "the bar before a first alternative" {
         ("effect E = Go\n| Stop", "effect E =\n    | Go\n    | Stop\n")
         ("error E = | A | ..B", "error E = A | ..B\n")
         ("error E =\nA\n| B", "error E =\n    | A\n    | B\n")
-        ("machine m() {\neffect = | Go\nstate = | On | Off(n: Int)\ninitial On\n_, Go => On\n}", "machine m() {\n    effect = Go\n    state = On | Off(n: Int)\n    initial On\n    _, Go => On\n}\n")
+        ("machine M {\neffect = | Go\nstate = | On | Off(n: Int)\ninitial On\n_, Go => On\n}", "machine M {\n    effect = Go\n    state = On | Off(n: Int)\n    initial On\n    _, Go => On\n}\n")
     ]
     for c in cases { becomes(c.0, c.1)? }
     // Dropping this bar would leave the name on a line of its own.
@@ -213,7 +297,7 @@ test "layout, one case at a time" {
         ("fn f(x:List<List<Int>>) -> Int\nrequires E< Int >{\nlet y={a: [1,2],b: x [0]}\nProtocol<Int>.request(\"a\") ?? x?.a\n}", "fn f(x: List<List<Int>>) -> Int\n    requires E<Int> {\n    let y = { a: [1, 2], b: x[0] }\n    Protocol<Int>.request(\"a\") ?? x?.a\n}\n")
         (" // heading\r\nfn f(){// inside\r\n\"// \\{x} {name}\"  // café\r\n}\r\n\r\n// tail", "// heading\nfn f() { // inside\n    \"// \\{x} {name}\" // café\n}\n\n// tail\n")
         ("fn f(x: Int)\n-> Int\nrequires E\n{\nx\n}\nfn g()\n-> Int {\n1\n}", "fn f(x: Int)\n    -> Int\n    requires E\n{\n    x\n}\nfn g()\n    -> Int {\n    1\n}\n")
-        ("machine m() for E {\nstate =\n| A\n| B(n: Int)\ninitial A\nA, Go => B(1)\n}", "machine m() for E {\n    state =\n        | A\n        | B(n: Int)\n    initial A\n    A, Go => B(1)\n}\n")
+        ("machine M for E {\nstate =\n| A\n| B(n: Int)\ninitial A\nA, Go => B(1)\n}", "machine M for E {\n    state =\n        | A\n        | B(n: Int)\n    initial A\n    A, Go => B(1)\n}\n")
         ("fn f() {\nlet a = g()\n<- retry(3)\nh()\ngiven c()\n}", "fn f() {\n    let a = g()\n        <- retry(3)\n    h()\n        given c()\n}\n")
         ("  \r\n\t", "")
         (" // only comment", "// only comment\n")
@@ -241,7 +325,7 @@ test "a closure right after dropped parentheses" {
 }
 
 test "no result for a source that does not parse" {
-    match (try format(src("fn f( {\n")?)) {
+    match (try format(src("fn f( {\n")?, [])) {
         .Err(.Syntax(d)) => { assert d.code == "syntax" }
         _ => { assert false }
     }

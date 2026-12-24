@@ -6,17 +6,17 @@ type Rec = { a: Int, b: Holds }
 error Low(n: Int)
 error High(f: fn() -> Int)
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
-fn a(f: fn(fn() -> Int) -> Alias) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn b(f: fn(fn() -> Int) -> Holds) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn d(f: fn(fn() -> Int) -> Deep) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn e(f: fn(fn() -> Int) -> Gen<Int>) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn g(f: fn(fn() -> Int) -> Rec) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn h(f: fn(fn() -> Int) -> List<Int?>) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn i(f: fn(fn() -> Int) -> Result<Int, Low>) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn j(f: fn(fn() -> Int) -> Result<Int, High>) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn k(f: fn(fn() -> Int) -> Result<Int, Low | High>) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn l(f: fn(fn() -> Int) -> { a: Int, b: Float }) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn m(f: fn(fn() -> Int) -> Unit) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn n<T>(f: fn(fn() -> Int) -> T) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn o(f: fn(fn() -> Int) -> Range) { ({ f(fn { c.Next }) }) given from(1) as c }
+impl From(n: Int) for Counter { Next => n }
+fn a(f: fn(fn() -> Int) -> Alias) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn b(f: fn(fn() -> Int) -> Holds) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn d(f: fn(fn() -> Int) -> Deep) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn e(f: fn(fn() -> Int) -> Gen<Int>) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn g(f: fn(fn() -> Int) -> Rec) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn h(f: fn(fn() -> Int) -> List<Int?>) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn i(f: fn(fn() -> Int) -> Result<Int, Low>) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn j(f: fn(fn() -> Int) -> Result<Int, High>) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn k(f: fn(fn() -> Int) -> Result<Int, Low | High>) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn l(f: fn(fn() -> Int) -> { a: Int, b: Float }) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn m(f: fn(fn() -> Int) -> Unit) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn n<T>(f: fn(fn() -> Int) -> T) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn o(f: fn(fn() -> Int) -> Range) { ({ f(fn { c.Next }) }) given From(1) as c }

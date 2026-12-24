@@ -14,7 +14,7 @@ error Missing
 error Busy
 error Trouble = | Missing | Busy
 
-machine door() {
+machine Door {
     effect = Push -> Int
     state = Closed | Open(times: Int)
     initial Closed
@@ -49,5 +49,5 @@ fn main() -> (Int, Int, Int, Int) {
 }
 
 fn pushed() -> (Int, Int, Int) {
-    (Door.Push, Door.Push, Door.Push) given door()
+    (Door.Push, Door.Push, Door.Push) given Door
 }

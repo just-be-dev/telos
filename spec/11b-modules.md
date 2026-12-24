@@ -31,7 +31,7 @@ pub fn pair() {
 // counters/local.telos
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -48,7 +48,7 @@ import counters
 import counters/local as local_counter
 
 fn main() {
-    counters.pair() given local_counter.counting_from(10)
+    counters.pair() given local_counter.CountingFrom(10)
 }
 ```
 
@@ -63,13 +63,13 @@ binds only the listed public names. The following alternatives each bring the sa
 installer into reach.
 
 ```telos
-import counters/local // local.counting_from
-import counters/local as provider // provider.counting_from
-import counters/local.{counting_from} // counting_from
+import counters/local // local.CountingFrom
+import counters/local as provider // provider.CountingFrom
+import counters/local.{CountingFrom} // CountingFrom
 ```
 
 Declarations and imports are private by default. Prefix a declaration with `pub` to
-export it. A re-export such as `pub import counters/local.{counting_from}` also binds
+export it. A re-export such as `pub import counters/local.{CountingFrom}` also binds
 the name locally. A public qualified import exports its qualifier. Reject wildcard
 imports, missing or private members and conflicting bindings. A directory grants no
 special access to its descendants. A host may designate a private entry function such
@@ -144,7 +144,7 @@ types or canonical candidates into its caller.
 
 **Proposed.** For a record contract, project the requested fields from public value
 exports by name. Ignore additional exports. For a direct installer contract, use
-the public value named `install`. A record can select other names or several installers.
+the public value named `Install`. A record can select other names or several installers.
 
 ```telos
 import std/module.{Module, LoadError}
@@ -156,8 +156,8 @@ fn sample(path: String) -> Result<(Int, Int), LoadError> requires Module<Impl<In
 }
 ```
 
-A module can satisfy this request with `pub impl install(start: Int) for Counter`
-using the body of `counting_from` above. Loading yields the installer. Only `given`
+A module can satisfy this request with `pub impl Install(start: Int) for Counter`
+using the body of `CountingFrom` above. Loading yields the installer. Only `given`
 runs setup. If setup or a clause needs `Logger`, the requested contract must allow
 it, for example `Impl<Int, Counter requires Logger>`. Installing that value leaves
 `Logger` outstanding unless supplied locally.

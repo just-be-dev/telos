@@ -24,12 +24,12 @@ effect E = | Op(Int, Int) -> Int | Z -> Int
 fn t() { (E.Op(1), E.Op(1, "a"), E.Op(_, 1), E.Op, E.Z, E.Z()) }
 fn u() { [1, 2] |> List.map(E.Op(_, 1)) }
 fn v() { let f = E.Op(1, _)
-    f(2) given one() }
-fn w() { E.Op(1, _)(2) given one() }
-impl one() for E { Op(a, b) => a
+    f(2) given One() }
+fn w() { E.Op(1, _)(2) given One() }
+impl One for E { Op(a, b) => a
     Z => 1 }
-fn x() { one(_) }
-impl part(n: Int, m: Int) for E { Op(a, b) => a
+fn x() { One(_) }
+impl Part(n: Int, m: Int) for E { Op(a, b) => a
     Z => 1 }
-fn y() { E.Z given part(_, 1)(2) }
-fn z() { E.Z given part(1) }
+fn y() { E.Z given Part(_, 1)(2) }
+fn z() { E.Z given Part(1) }

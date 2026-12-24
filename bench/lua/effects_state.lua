@@ -17,7 +17,7 @@ local function drain(count)
     return total
 end
 
--- `body(...) given counting_from(start)`.
+-- `body(...) given CountingFrom(start)`.
 local function counting_from(start, body, ...)
     local current = start
     local co = create(body)

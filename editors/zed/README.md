@@ -103,6 +103,7 @@ fixture checks on a module built from that checkout.
 | effect name in `effect Counter =` | `@type.definition` |
 | operation in `\| Next -> Int`, in a clause `Next =>`, impl and fn names | `@function.definition` |
 | `Counter.Next` | `@type` + `@function` |
+| the implementation in `given Atm`, `given { Atm, TestBank("1234") }` and `Logged<Visits>` | `@function` |
 | continuation binder in `Next, k =>` | `@variable.special` |
 | parameters | `@variable.parameter` |
 | `Int`, `String`, `Bool`, `Unit`, `Option`, `Result`, `Never`, `List`, `_` in types | `@type.builtin` |
@@ -146,7 +147,7 @@ fixture checks on a module built from that checkout.
   clashes with `x.field`, `| ..Interface` or `requires ..R`, and `1..3` lexes
   as two integers around `..`.
 - `given` takes a primary operand (identifier, selection, call, parenthesized
-  expression), or a braced provision list such as `given { a(), b() }`. A second
+  expression), or a braced provision list such as `given { Atm, FixedBank(1) }`. A second
   unparenthesized `given` is invalid; use explicit parentheses for nesting.
 - The Zed extension provides syntax support only. The separate
   [Telos language server](../../blood/lsp/README.md) has a Neovim setup.

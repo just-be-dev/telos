@@ -32,7 +32,7 @@ fn parcel(p: Parcel) -> Int {
     }
 }
 
-machine scale() {
+machine Scale {
     effect =
         | Put(size: Size) -> Int
     state =
@@ -45,6 +45,6 @@ machine scale() {
 }
 
 fn main() {
-    let put = (Scale.Put(.Medium) + Scale.Put(.Small) + Scale.Put(.Medium)) given scale()
+    let put = (Scale.Put(.Medium) + Scale.Put(.Small) + Scale.Put(.Medium)) given Scale()
     (size(.Medium), weight(.Medium(7)), parcel(.Small(.Medium, .Medium(5))), parcel(.Small(.Small, .Bold)), put)
 }

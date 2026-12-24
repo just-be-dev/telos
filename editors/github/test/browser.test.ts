@@ -243,7 +243,11 @@ describe.skipIf(LIVE)("fixtures from github.com", () => {
     const lines = await settled(page);
     const blob = lines.filter((l) => l.stream === "blob");
     expect(blob.length).toBeGreaterThan(50);
-    const want = expected(readFileSync(join(root, "../../examples/atm.telos"), "utf8").replace(/\n$/, "").split("\n"));
+    // The page is of an older commit than this one, so the text is the page's own.
+    const text = await page.evaluate(
+      () => document.querySelector<HTMLTextAreaElement>("#read-only-cursor-text-area")?.value ?? "",
+    );
+    const want = expected(text.replace(/\n$/, "").split("\n"));
     for (const l of blob) expect(l.spans, l.key).toEqual(want[Number(l.key.slice(2)) - 1]);
     expect(await page.evaluate(() => document.body.innerHTML)).toBe(await bodyOf(page, fixture("blob")));
     await page.close();

@@ -1,7 +1,7 @@
 // Value pipes (|>, <|) and closure pipes (->, <-), spec §3 and acceptance 12.26.
 
 effect Counter = | Next -> Int
-impl count(n) for Counter {
+impl Count(n) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -42,5 +42,5 @@ fn flow() { next() |> double <- twice() }
 fn nested() { next() -> twice -> twice }
 fn ignored() requires {} { next() -> skip(5) }
 fn closures() {
-    (flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
+    (flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
 }

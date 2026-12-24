@@ -12,7 +12,7 @@ import std/test.{Suite, TestsFailed, expect, expect_equal, run, suite, test}
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -27,7 +27,7 @@ effect Logger =
 
 // Answers Logger and returns the messages with the value: the body must end in
 // `(value, [])`, and each message is put in front as the request returns.
-impl recorder() for Logger {
+impl Recorder for Logger {
     Info(message), resume => {
         let (value, rest) = resume(())
         (value, prepend(rest, message))
@@ -42,7 +42,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } given counting_from(start)
+        } given CountingFrom(start)
     }
     result
 }
@@ -50,9 +50,9 @@ fn block_with_installation() -> Int {
 fn nested_installations() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 
 // --- resumption (§7) -----------------------------------------------------------------
@@ -60,20 +60,20 @@ fn nested_installations() -> (Int, (Int, Int, Int), Int) {
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, resume => {
         0
     }
@@ -85,7 +85,7 @@ fn discarded() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } given stop
+    } given Stop
 }
 
 // --- direct calls and delayed work ---------------------------------------------------
@@ -113,7 +113,7 @@ fn partial() {
     {
         let work = tag(Counter.Next, _)
         (work(0), work(0))
-    } given counting_from(0)
+    } given CountingFrom(0)
 }
 
 fn draw() -> Int requires Counter {
@@ -127,15 +127,15 @@ fn later() requires {} {
 }
 
 fn invocation_default() {
-    let work = later() given counting_from(1)
-    (work() given counting_from(10), work() given counting_from(20), draw() given counting_from(1))
+    let work = later() given CountingFrom(1)
+    (work() given CountingFrom(10), work() given CountingFrom(20), draw() given CountingFrom(1))
 }
 
 fn stored_answer() {
     {
         let once = Counter.Next
         (once, once, Counter.Next)
-    } given counting_from(5)
+    } given CountingFrom(5)
 }
 
 fn shared_location() -> Int {
@@ -153,13 +153,13 @@ fn shared_location() -> Int {
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 
 fn sample() requires c: Counter {
-    (c.Next, Counter.Next, c.Next) given counting_from(10)
+    (c.Next, Counter.Next, c.Next) given CountingFrom(10)
 }
 
 // --- labels and structural rows ------------------------------------------------------
@@ -242,15 +242,15 @@ pub fn tests() -> List<Suite> {
         ]),
         suite("resumption", [
             test("§7 explicit resume returns to the handler") {
-                expect_equal(Choose.Value * 2 given add_one, 21)
+                expect_equal(Choose.Value * 2 given AddOne, 21)
             },
             test("§7 fixed(value) resumes once per request") {
-                expect_equal((Counter.Next, Counter.Next) given fixed(7), (7, 7))
+                expect_equal((Counter.Next, Counter.Next) given Fixed(7), (7, 7))
             },
             test("a clause that does not resume discards the rest of the body") {
                 let (value, log) = {
                     (discarded(), [])
-                } given recorder
+                } given Recorder
                 expect_equal(log, ["before"])
                 expect_equal(value, 0)
             },
@@ -259,7 +259,7 @@ pub fn tests() -> List<Suite> {
             test("a call runs now; a callback can repeat it") {
                 let (value, log) = {
                     (flow(), [])
-                } given recorder
+                } given Recorder
                 expect_equal(log, ["now", "constructed", "work", "work"])
                 expect_equal(value, 1)
             },
@@ -275,10 +275,10 @@ pub fn tests() -> List<Suite> {
         ]),
         suite("clauses and requirements", [
             test("clauses match arguments in source order") {
-                expect_equal((Directory.Find(42), Directory.Find(7)) given mock_directory, ("alice", "nobody"))
+                expect_equal((Directory.Find(42), Directory.Find(7)) given MockDirectory, ("alice", "nobody"))
             },
             test("a named requirement retains its caller's instance under a nested given") {
-                expect_equal(sample() given counting_from(1), (1, 10, 2))
+                expect_equal(sample() given CountingFrom(1), (1, 10, 2))
             },
         ]),
         suite("labels", [

@@ -1,9 +1,9 @@
 effect Door = | Open -> Unit
-machine door() for Door {
+machine DoorMachine for Door {
     state = | A | B
     initial A
     _, Open => A
     B, Open => A
     A { Open => B }
 }
-fn main() { Door.Open given door() }
+fn main() { Door.Open given DoorMachine() }

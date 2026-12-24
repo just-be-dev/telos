@@ -7,7 +7,7 @@ effect Dom = Show(text: String) -> ()
 effect Clock = Now -> Int
 effect Visits = Count -> Int
 effect Browser = ..Dom | ..Clock
-machine counter() {
+machine Counter {
     effect = Tick -> Int
     state = Int
     initial 0
@@ -27,7 +27,7 @@ fn browser() requires Browser { Browser.Now }
 fn cart_() { cart.add() }
 fn both() { cart.add() + other.add() }
 fn tick() { Counter.Tick }
-fn inside() { Counter.Tick given counter() }
+fn inside() { Counter.Tick given Counter }
 fn twice(f: fn() -> Int) { f() + f() }
 """
 

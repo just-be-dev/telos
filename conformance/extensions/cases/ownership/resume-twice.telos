@@ -1,7 +1,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -10,12 +10,12 @@ impl counting_from(start: Int) for Counter {
     }
 }
 
-impl twice() for Counter {
+impl Twice for Counter {
     Next, resume => {
         resume(1) + resume(2)
     }
 }
 
 fn main() {
-    Counter.Next given twice()
+    Counter.Next given Twice
 }

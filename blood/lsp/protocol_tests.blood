@@ -34,7 +34,7 @@ test "diagnostics carry their version, count UTF-16 and are cleared by a repair 
 test "a warning and an incomplete check have severities of their own" {
     provide { std.sys.Stdio.Capture } {
         let said = answers([
-            text_of(MAIN, "effect Ask = | Get(n: Int) -> Int\nimpl x() for Ask { Get(1) => 1\n Get(2) => 2\n}")
+            text_of(MAIN, "effect Ask = | Get(n: Int) -> Int\nimpl X() for Ask { Get(1) => 1\n Get(2) => 2\n}")
             changed(MAIN, 2, "effect A = | Get -> Int\neffect B = | Get -> Int\nfn f(x) { let n = x.Get\n g(x) }\nfn g(y: A) -> Int { f(y) }")
         ])
         assert said.len() == 2 && said[0].contains("\"severity\":2") && said[1].contains("\"severity\":3")

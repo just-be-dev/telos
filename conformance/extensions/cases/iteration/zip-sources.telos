@@ -11,7 +11,7 @@ impl Iterate<Countdown, Int, Int> {
     Next(_, n) => n <= 0 ? { None } ?? { Some((n, n - 1)) }
 }
 
-impl evens() for Iterate<Range, Int, Int> {
+impl Evens for Iterate<Range, Int, Int> {
     Start(_) => 0
     Next(_, n) => n > 4 ? { None } ?? { Some((n, n + 2)) }
 }
@@ -37,5 +37,5 @@ fn scalars() -> List<(String, Int)> {
 }
 
 fn given_second() -> List<(String, Int)> {
-    collect(zip(["a", "b", "c", "d"], 1..100)) given evens()
+    collect(zip(["a", "b", "c", "d"], 1..100)) given Evens
 }

@@ -1,6 +1,6 @@
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -9,4 +9,4 @@ impl counting_from(start: Int) for Counter {
     }
 }
 fn sum(n: Int, acc: Int) { n == 0 ? { acc } ?? { sum(n - 1, acc + Counter.Next) } }
-fn main() { sum(1000000, 0) given counting_from(1) }
+fn main() { sum(1000000, 0) given CountingFrom(1) }

@@ -4,7 +4,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -21,5 +21,5 @@ fn review(text: String) -> (Int, Bool) requires Approval {
         let n = Counter.Next
         let ok = Approval.Wait(text)
         ok ? { (n, true) } ?? { (0 - n, false) }
-    } given counting_from(1)
+    } given CountingFrom(1)
 }

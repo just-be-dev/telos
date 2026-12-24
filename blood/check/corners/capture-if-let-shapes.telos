@@ -1,19 +1,19 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
+impl From(n: Int) for Counter { Next => n }
 fn main(n: Int) {
     ({
         n > 1 ? { { a: fn { c.Next }, b: 1 } } ?? { { a: fn { 1 }, b: 2 } }
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn part(n: Int) {
     ({
         let r = n > 1 ? { { a: fn { c.Next }, b: 1 } } ?? { { a: fn { 1 }, b: 2 } }
         r.b
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn call(n: Int) {
     ({
         let f = n > 1 ? { fn { c.Next } } ?? { fn { 1 } }
         (f(), n > 2 ? { f } ?? { fn { 3 } })
-    }) given from(1) as c
+    }) given From(1) as c
 }

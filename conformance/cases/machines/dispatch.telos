@@ -3,7 +3,7 @@
 effect Dial =
     | Turn(n: Int) -> Int
 
-machine dial() for Dial {
+machine DialMachine for Dial {
     state = Int
 
     initial 0
@@ -12,13 +12,13 @@ machine dial() for Dial {
 }
 
 // A request without a matching clause is an invalid transition.
-fn invalid_transition() { (Dial.Turn(1), Dial.Turn(2)) given dial() }
+fn invalid_transition() { (Dial.Turn(1), Dial.Turn(2)) given DialMachine }
 
 effect Echo =
     | Ask(target: Echo) -> Int
     | Value -> Int
 
-machine echo(value: Int) for Echo {
+machine EchoMachine(value: Int) for Echo {
     state = Int
 
     initial value
@@ -27,5 +27,5 @@ machine echo(value: Int) for Echo {
     n, Value => (n, n)
 }
 
-fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
-fn own() { Echo.Ask(me) given echo(1) as me }
+fn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }
+fn own() { Echo.Ask(me) given EchoMachine(1) as me }

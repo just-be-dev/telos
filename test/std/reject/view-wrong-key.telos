@@ -2,7 +2,7 @@ import std/iterate
 import std/list
 
 effect Read<T> = get -> T
-impl string() for Read<String> {
+impl FixedString for Read<String> {
     get => "hello"
 }
 
@@ -11,5 +11,5 @@ fn main() requires {} {
         Read<Int>.get
     }
     // expect-error: requirements "Read"
-    list.collect(view) given string()
+    list.collect(view) given FixedString
 }

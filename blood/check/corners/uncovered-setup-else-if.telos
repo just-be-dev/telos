@@ -1,10 +1,10 @@
 effect Show<T> = | show(value: T) -> String
 impl Show<Int> { show(value) => "i" }
-impl strs() for Show<Int> { show(value) => "s" }
+impl Strs for Show<Int> { show(value) => "s" }
 fn main(n: Int) requires Show<Int> {
     match {
         n == 1 => Show.show(n)
-        n == 2 => Show.show(n) given strs()
-        _ => { Show.show(n + 1) } given strs()
+        n == 2 => Show.show(n) given Strs()
+        _ => { Show.show(n + 1) } given Strs()
     }
 }

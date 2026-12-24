@@ -7,7 +7,7 @@ unsupported forms before the program runs.
 ## Completion clause (provisional spelling, §13.1)
 
 ```telos
-impl collect() for Counter {
+impl Collect for Counter {
     mut seen = 0
     Next, resume => {
         seen = seen + 1

@@ -2,13 +2,13 @@ effect Show<T> = | Show(T, Int) -> String | Name -> T
 effect Plain = | Go(Int, Int) -> Int
 impl Show<Int> { Show(a, b) => ""
     Name => 1 }
-impl strings() for Show<String> { Show(a, b) => a
+impl Strings for Show<String> { Show(a, b) => a
     Name => "" }
 fn a() { let f = Show.Show(_, 1)
     f(2) }
 fn b() { let f = Show.Show(_, 1)
     f("x") }
-fn c() { (Show.Show("a", _)(1), 1) given strings() }
+fn c() { (Show.Show("a", _)(1), 1) given Strings() }
 fn d() { let f = Plain.Go(_, 1)
     f(2) }
 fn e() { let g = fn(a, b) { Show.Show(a, b) }

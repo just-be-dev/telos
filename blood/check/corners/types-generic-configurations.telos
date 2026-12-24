@@ -1,11 +1,11 @@
 effect Cell<T> = | Get -> T
 effect E = | Op -> Int
-impl c<T>(v: T) for Cell<T> { Get => v }
-impl wrap<T>(v: T) for E { Op => 1
+impl C<T>(v: T) for Cell<T> { Get => v }
+impl Wrap<T>(v: T) for E { Op => 1
     return(x) => (v, x) }
-fn mk(v) { c(v) }
-fn mw(v) { wrap(v) }
-fn mk2(v) { (c(v), c) }
+fn mk(v) { C(v) }
+fn mw(v) { Wrap(v) }
+fn mk2(v) { (C(v), C) }
 fn a() { (Cell.Get given mk(1), Cell.Get given mk("x")) }
 fn b() { (E.Op given mw(1), E.Op given mw("x")) }
 fn d() { mk2(1) }

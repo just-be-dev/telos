@@ -1,7 +1,7 @@
 effect Find<K -> V> = | get(key: K) -> V
 impl Find<Int, String> { get(key) => "yes" }
-impl local() for Find<Int, Bool> { get(key) => false }
+impl Local for Find<Int, Bool> { get(key) => false }
 
 fn bad() {
-    Find<Int, String>.get(1) given local()
+    Find<Int, String>.get(1) given Local
 }

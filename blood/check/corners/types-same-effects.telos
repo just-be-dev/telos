@@ -1,19 +1,19 @@
 effect E = | Op -> Int
 effect F = | ..E | Of -> Int
 effect Cell<T> = | Get -> T
-impl ans() for E { Op, resume => (1, 2) }
-impl one() for E { Op => 1 }
-impl done(n: Int) for E { Op => 1
+impl Ans for E { Op, resume => (1, 2) }
+impl One for E { Op => 1 }
+impl Done(n: Int) for E { Op => 1
     return(x) => [x] }
 fn a() { [E, E] }
 fn b(x: E) { [x, x, E] }
 fn c(x: E, y: F) { [x, y] }
 fn d(x: E, y: F) { [y, x] }
 fn e() { [E, F] }
-fn f() { [ans, ans] }
-fn g() { [done, done] }
-fn h() { [ans(), one()] }
-fn i(x: Impl<Int, E>) { [done, x] }
+fn f() { [Ans, Ans] }
+fn g() { [Done, Done] }
+fn h() { [Ans(), One()] }
+fn i(x: Impl<Int, E>) { [Done, x] }
 fn j(x: F) -> E { x }
 fn k(x: E) -> F { x }
 fn l() { E == E }

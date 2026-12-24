@@ -280,6 +280,11 @@ struct Ctor {
 struct Binding {
     /// The linked name of a function, installer, machine, effect, error or error set.
     value: Option<str> = .None
+    /// The linked name of the machine that declares the effect `value` inline and shares its name: what the name
+    /// means on its own, where the effect is meant before `.Op` and in types.
+    machine: Option<str> = .None
+    /// Whether `value`, or `machine` where there is one, is an implementation or a machine.
+    installer: bool = false
     ty: Option<TypeDef> = .None
     ctor: Option<Ctor> = .None
     /// Several constructors in scope have this name; `ctor` is the first.
@@ -298,6 +303,7 @@ struct Names {
 
 fn Binding.names(b: Binding, linked: str) -> bool {
     if b.value is .Some(v) { if v == linked { return true } }
+    if b.machine is .Some(m) { if m == linked { return true } }
     if b.ty is .Some(t) { t.linked == linked } else { false }
 }
 
@@ -332,7 +338,11 @@ fn bind(mut table: Map<str, Binding>, name: ast.Ident, new: Binding, mut out: Ve
         out.push(error(DUPLICATE_BINDING, "${name.name} is bound twice in this module", name.span))
         return
     }
-    if old.value.is_none() { old.value = new.value.clone() }
+    if old.value.is_none() {
+        old.value = new.value.clone()
+        old.machine = new.machine.clone()
+        old.installer = new.installer
+    }
     if old.ty.is_none() { old.ty = new.ty.clone() }
     if old.ctor.is_none() { old.ctor = new.ctor.clone() } else if new.ctor.is_some() && old.ctor != new.ctor { old.several = true }
     if new.several { old.several = true }
@@ -368,6 +378,31 @@ fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibi
     t.add(name, Binding { value: .Some(renamed(m, name.name)) }, vis.is_public())
 }
 
+fn Tabulator.installer(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
+    t.mark(name.name)
+    t.add(name, Binding { value: .Some(renamed(m, name.name)), installer: true }, vis.is_public())
+}
+
+/// A machine, with the effect that it declares inline.
+fn Tabulator.machine(mut t: Tabulator, m: Parsed, d: ast.MachineDecl, vis: ast.Visibility) {
+    let .Some(e) = d.inline_effect else {
+        t.installer(m, d.name, vis)
+        return
+    }
+    let both = Binding { value: .Some(renamed(m, e.name.name)), machine: .Some(renamed(m, machine_name(d))), installer: true }
+    t.mark(e.name.name)
+    if d.shares_name() {
+        t.add(d.name, both, vis.is_public())
+        return
+    }
+    // The older `machine door`. Another module may say `Door` for the machine too, which has that name once this
+    // module is formatted.
+    let effect = ast.Ident { name: e.name.name.clone(), span: e.name.span }
+    if vis.is_public() { bind(mut t.table.exports, effect, both, mut t.out) }
+    bind(mut t.table.scope, effect, Binding { value: both.value.clone() }, mut t.out)
+    t.installer(m, d.name, vis)
+}
+
 fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibility) {
     let opaque = is_opaque(vis)
     if opaque && !(d.body is .Union(_)) {
@@ -389,11 +424,52 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
     }
 }
 
+/// The name of a machine among the linked ones, before its module's: its own, or `machine Name` beside the effect
+/// that it declares inline under the same name.
+pub fn machine_name(d: ast.MachineDecl) -> str { if d.shares_name() { core.beside_effect(d.name.name) } else { d.name.name.clone() } }
+
 fn renamed(m: Parsed, name: str) -> str { if m.entry || m.builtin { name.clone() } else { "$name@${m.id}" } }
+
+/// `counting_from` as `CountingFrom`: the name of an implementation or a machine, which older programs write the
+/// first way. Empty when it has no letter to start with.
+pub fn capitalized(name: str) -> str {
+    let out: str = ""
+    for word in name.split("_") {
+        if word.is_empty() { continue }
+        out.push(std.text.from_scalar(std.text.ascii_upper(word.byte(0)).to_u32()))
+        out.push(word[1..])
+    }
+    if out.is_empty() || !is_capital(out) { "" } else { out }
+}
+
+fn is_capital(name: str) -> bool { name.byte(0) >= 'A' && name.byte(0) <= 'Z' }
+
+/// The one implementation or machine of `table` whose name is `name` spelled the older way, or the newer: modules
+/// can be formatted one at a time, and the names of std changed before those of the programs that use it.
+fn other_spelling(table: Map<str, Binding>, name: str) -> Option<Binding> {
+    if name.is_empty() { return .None }
+    if !is_capital(name) {
+        let .Some(b) = table.lookup(capitalized(name)) else { return .None }
+        return if b.installer { .Some(b.alone()) } else { .None }
+    }
+    let found: Option<Binding> = .None
+    for k in table.keys() {
+        if is_capital(k) || capitalized(k) != name { continue }
+        let .Some(b) = table.lookup(k) else { continue }
+        if !b.installer { continue }
+        if found.is_some() { return .None }
+        found = .Some(b.alone())
+    }
+    found
+}
+
+/// The implementation or machine only, without the effect of its name.
+fn Binding.alone(b: Binding) -> Binding { Binding { value: if b.machine.is_some() { b.machine.clone() } else { b.value.clone() }, installer: true } }
 
 /// The public member `name` of module `m`, or a diagnostic.
 fn public_member(names: Vec<Names>, ids: Vec<str>, m: u64, name: str, at: core.Span, mut out: Vec<core.Diagnostic>) -> Option<Binding> {
     if names[m].exports.lookup(name) is .Some(b) { return .Some(b) }
+    if !names[m].scope.contains(name) { if other_spelling(names[m].exports, name) is .Some(b) { return .Some(b) } }
     if names[m].scope.contains(name) { out.push(error(PRIVATE_MEMBER, "$name is private to module ${ids[m]}", at)) } else {
         let d = error(UNKNOWN_MEMBER, "module ${ids[m]} has no member $name", at)
         // `at` is the whole path in types and patterns, so only a name written alone can be replaced.
@@ -405,6 +481,17 @@ fn public_member(names: Vec<Names>, ids: Vec<str>, m: u64, name: str, at: core.S
 
 /// Link `list` (entry first, then in source layout order).
 fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked fails { Rejected } {
+    let found: Vec<core.Diagnostic> = []
+    let linked = link_what_can(move list, move sources, mut found)
+    if !found.is_empty() {
+        let Linked { sources: laid, .. } = move linked
+        fail Rejected { diagnostics: move found, sources: move laid }
+    }
+    linked
+}
+
+/// `link_modules`, which leaves a name that does not resolve as it is and reports it in `errors`.
+fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut errors: Vec<core.Diagnostic>) -> Linked {
     let mods = move list
     let order = postorder(mods)
     let ids: Vec<str> = []
@@ -419,12 +506,9 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
         for i in 0..mods[m].tree.program.decls.len() {
             let vis = mods[m].tree.visibility[i]
             match mods[m].tree.program.decls[i] {
-                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.value(mods[m], d.name, vis) } }
+                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.installer(mods[m], d.name, vis) } }
                 .Type(d) => t.type_(mods[m], d, vis)
-                .Machine(d) => {
-                    if d.inline_effect is .Some(e) { t.value(mods[m], e.name, vis) }
-                    t.value(mods[m], d.name, vis)
-                }
+                .Machine(d) => t.machine(mods[m], d, vis)
                 .Effect(d) => t.value(mods[m], d.name, vis)
                 .Error(d) => t.value(mods[m], d.name, vis)
                 .ErrorSet(d) => t.value(mods[m], d.name, vis)
@@ -455,9 +539,11 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
         for i in 0..mods[m].tree.program.decls.len() {
             let vis = mods[m].tree.visibility[i]
             let own: Vec<str> = []
-            if mods[m].tree.program.decls[i] is .Machine(d) { if d.inline_effect is .Some(e) { own.push(e.name.name.clone()) } }
             let id = mods[m].tree.program.decls[i].name()
-            own.push(id.name.clone())
+            if mods[m].tree.program.decls[i] is .Machine(d) {
+                if d.inline_effect is .Some(e) { own.push(e.name.name.clone()) }
+                own.push(machine_name(d))
+            } else { own.push(id.name.clone()) }
             for name in own {
                 // Canonical names already contain a graph-wide source offset.
                 let linked = if is_canonical(mods[m].tree.program.decls[i]) { name.clone() } else { renamed(mods[m], name) }
@@ -488,7 +574,7 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
         decls.append_move(move own)
     }
     let Renamer { out: found, ids: all, names, .. } = move r
-    if !found.is_empty() { fail Rejected { diagnostics: move found, sources: move sources } }
+    errors.append_move(move found)
     for i in 0..decls.len() { hide_representations(mut decls[i], declarations, by_linked) }
     let modules: Vec<str> = []
     for m in order { modules.push(all[m].clone()) }

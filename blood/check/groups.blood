@@ -444,7 +444,7 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             let params = c.param_types(m.params)
             c.param_needs_here = []
             c.setup_fails.insert(name.clone(), c.store.open_row())
-            let deps = c.declared_row(m.reqs, "machine $name", m.span)
+            let deps = c.declared_row(m.reqs, core.the_machine(name), m.span)
             sig = .Handler(Box.new(HandlerTy { name, effect: m.effect.name.clone(), args: [], params, answer: .None, input: .None, deps }))
         }
         _ => {}
@@ -488,12 +488,15 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         if c.store.has_unknown(scheme.ty) && !has_error { c.incomplete("The type of $n is only partly known", p.decls[g.index].span()) }
         types.push(DeclType { name: n.clone(), ty: c.fmt(scheme.ty) })
     }
+    // Hosts list the signatures in this order.
     types.sort_by { a, b => a.name.cmp(b.name) }
-    for t in types {
+    for t in mut types {
         let .Some(g) = c.decls.lookup(t.name) else { continue }
         let .Some(scheme) = c.globals.lookup(t.name) else { continue }
         signatures.insert(t.name.clone(), c.signature_data(p.decls[g.index], scheme.ty))
+        t.name = core.written_name(t.name)
     }
+    types.sort_by { a, b => a.name.cmp(b.name) }
     let interfaces = c.export_interfaces(p)
     // The ownership pass walks the tree and asks for types only to rule an escape out, so
     // it runs on ill-typed programs too.

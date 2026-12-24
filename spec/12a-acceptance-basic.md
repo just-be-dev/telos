@@ -76,7 +76,7 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Bind `let r = ({ require_user(id)!.name })` for a missing user | Store `Err(NotFound(id))` and continue. |
 | Evaluate `({ 1 })` | `Ok(1)` of type `Result<Int, Never>`. |
 | Evaluate `({ require_user(id) })` | Forward the result with one result layer. |
-| Compare `f({ load()! })`, `({ load()! }, 1)` and `({ load()! } given files())` | None captures. Each failure propagates to the surrounding boundary. |
+| Compare `f({ load()! })`, `({ load()! }, 1)` and `({ load()! } given Files)` | None captures. Each failure propagates to the surrounding boundary. |
 | Evaluate `(NotFound(1))` or `match { load()! } { ... }` | The parentheses or header block capture nothing. The failure propagates. |
 | Raise in a recovery arm | The failure leaves the match and is not matched by its arms. |
 | Parse `load() catch { ... }` | Reject. Suggest a `match` on the result. |
@@ -85,9 +85,9 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Translate `Unavailable` with `ServiceUnavailable caused_by err` under §8.5’s proposal | Raise only a fresh `ServiceUnavailable` with the original occurrence as diagnostic cause. |
 | Drop a failed child handle | The owning scope still accounts for failure. |
 | Invoke `main` from §1 twice | Both calls return `((10, 11), (12, 13))`. |
-| Under `counting_from(1)`, call `Next`, run `pair` under `counting_from(8)`, then call outer `Next` | Values are `1`, `(8, 9)`, `2`. |
-| Bind `let f = pair` and evaluate `f() given counting_from(5)` | Return `(5, 6)`. |
-| Evaluate `roll() given seeded_random(42)` | Supply `Random` and retain `Logger`. |
+| Under `CountingFrom(1)`, call `Next`, run `pair` under `CountingFrom(8)`, then call outer `Next` | Values are `1`, `(8, 9)`, `2`. |
+| Bind `let f = pair` and evaluate `f() given CountingFrom(5)` | Return `(5, 6)`. |
+| Evaluate `roll() given SeededRandom(42)` | Supply `Random` and retain `Logger`. |
 | Declare `effect Default<T> = Value -> T` (§5) | Accept. Identical to `effect Default<T> = \| Value -> T`. |
 | Declare `effect E =` with `A -> Int` on the next line (§5) | Reject the syntax. A case on its own line starts with `\|`. |
 | Declare `effect E = A B`, `effect E = \| \| A`, `effect E = A \| \| B` or `effect E = A \|` | Reject the syntax. Only the first `\|` is optional. |
@@ -107,7 +107,7 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Fork inside a shorter-lived database installation as in §9 | Reject the capture. |
 | Pass an effect owning a one-shot continuation to a retry combinator | Reject the potentially repeated use. |
 | Evaluate `(Counter.Next * 2)` with the three installers of §7 | Obtain `20`, `21` and `7` respectively. |
-| Rename `resume` to `k` consistently in `add_one` | Preserve the result. A local function named `resume` in an ordinary clause has no special meaning. |
+| Rename `resume` to `k` consistently in `AddOne` | Preserve the result. A local function named `resume` in an ordinary clause has no special meaning. |
 | Compare `Find(_), k` and `Find(_), _` for a unary operation | Each covers every argument. Reject the second as unreachable if both appear in that order. |
 | Write `Find(id), id => id` | Reject the duplicate binding. |
 | Use `Next, k => k(10)` in a body returning a string | Accept. The argument is an integer and the clause answer is a string. Reject `Next, _ => 10` in that context. |

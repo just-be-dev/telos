@@ -8,19 +8,19 @@ effect Ask =
 effect Greet =
     | Hello(id: Int) -> String
 
-impl polite() for Greet {
+impl Polite for Greet {
     Hello(id) => {
         let name = Ask.Name(id)
         "Dear {name}"
     }
 }
 
-fn main() -> String requires Ask { Greet.Hello(3) given polite() }
+fn main() -> String requires Ask { Greet.Hello(3) given Polite }
 """
 
 test "a traced run tells of each operation, and pauses to do so" {
     let s = wasm.Session.new()
-    let hello = "{\"start\":1,\"parent\":0,\"task\":\"0\",\"effect\":\"Greet\",\"op\":\"Hello\",\"by\":\"impl polite\"}"
+    let hello = "{\"start\":1,\"parent\":0,\"task\":\"0\",\"effect\":\"Greet\",\"op\":\"Hello\",\"by\":\"impl Polite\"}"
     let name = "{\"start\":2,\"parent\":1,\"task\":\"0\",\"effect\":\"Ask\",\"op\":\"Name\",\"by\":\"host\"}"
     let ada = "{\"t\":\"string\",\"v\":\"Ada\"}"
     play(mut s, """

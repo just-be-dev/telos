@@ -14,7 +14,7 @@ effect Tally =
     | Read -> Int
     | Whole -> Pair<Int>
 
-machine tally() for Tally {
+machine TallyMachine for Tally {
     state = Pair<Int>
     initial (0, 0)
     (a, b), Bump => (a + 1, b)
@@ -30,7 +30,7 @@ effect Walk =
     | Step(dx: Int, dy: Int) -> Unit
     | Where -> ((Int, Int), Int)
 
-machine walk() for Walk {
+machine WalkMachine for Walk {
     state = ((Int, Int), Int)
     initial ((0, 0), 0)
     ((x, y), n), Step(dx, dy) => ((x + dx, y + dy), n + 1)
@@ -41,7 +41,7 @@ effect Acc =
     | Push(n: Int) -> Unit
     | Snapshot -> (Int, Bool, Int)
 
-machine acc() for Acc {
+machine AccMachine for Acc {
     state = (Int, Bool, Int)
     initial (0, false, 0)
     (sum, _, count), Push(n) => (sum + n, true, count + 1)
@@ -67,7 +67,7 @@ fn tally_run() -> (Result<Unit, Full>, Result<Unit, Full>, Bool, Bool, Int, Pair
             Err(_) => false
         }
         (first, second, maybe, both, Tally.Read, Tally.Whole)
-    } given tally()
+    } given TallyMachine
 }
 
 fn walk_run() -> ((Int, Int), Int) {
@@ -75,7 +75,7 @@ fn walk_run() -> ((Int, Int), Int) {
         Walk.Step(1, 2)
         Walk.Step(3, 4)
         Walk.Where
-    } given walk()
+    } given WalkMachine
 }
 
 fn acc_run() -> (Int, Bool, Int) {
@@ -83,5 +83,5 @@ fn acc_run() -> (Int, Bool, Int) {
         Acc.Push(2)
         Acc.Push(3)
         Acc.Snapshot
-    } given acc()
+    } given AccMachine
 }

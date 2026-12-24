@@ -14,13 +14,13 @@ fn checkout(member: Bool) {
     Payments.Charge(amount)
 }
 
-impl cafe() for Catalog {
+impl Cafe for Catalog {
     Price("coffee") => 500
     Price("muffin") => 300
     Price(_) => 0
 }
 
-impl wallet(balance: Int) for Payments {
+impl Wallet(balance: Int) for Payments {
     mut remaining = balance
     Charge(amount) => {
         remaining >= amount ? {
@@ -32,14 +32,14 @@ impl wallet(balance: Int) for Payments {
     }
 }
 
-impl expect_charge(expected: Int) for Payments {
+impl ExpectCharge(expected: Int) for Payments {
     Charge(amount) => amount == expected
 }
 
 fn main() {
-    checkout(true) given { cafe(), wallet(1000) }
+    checkout(true) given { Cafe, Wallet(1000) }
 }
 
 fn test_member_discount() {
-    checkout(true) given { cafe(), expect_charge(720) }
+    checkout(true) given { Cafe, ExpectCharge(720) }
 }

@@ -1,0 +1,299 @@
+/// Older programs write the name of an implementation or a machine in lower case, `counting_from` for
+/// `CountingFrom`. The linker reads both (link.blood); this file rewrites the older one, for `telos fmt`.
+///
+/// Files are formatted one at a time, so a new name follows from the text of the module that declares it alone: it is
+/// the same whichever file it is written in. The linker finds either spelling behind an import, so a program works
+/// whichever of its files are formatted.
+namespace modules
+
+/// A module that a source imports.
+pub struct Neighbour {
+    /// The path as the import writes it.
+    pub specifier: str
+    pub text: str
+}
+
+struct Respelling {
+    from: str
+    to: str
+}
+
+/// What respelling needs to know of an imported module.
+struct Known {
+    specifier: str
+    tree: ast.Module
+    /// Its implementations and machines, by the linker's names.
+    installers: Vec<str>
+    /// Those of them that it renames when it is formatted.
+    renamed: Vec<Respelling>
+}
+
+/// A name of the formatted source that means a declaration.
+struct Meaning {
+    span: core.Span
+    /// The module, by the path that the import writes; empty for the source itself.
+    owner: str
+    /// The declaration, by the linker's name.
+    name: str
+}
+
+const OWN: str = ""
+
+/// Names with a meaning in every program: an implementation or a machine that takes one hides it.
+const RESERVED: [str; 35] = [
+    "String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars", "Int", "Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "Byte"
+    "Float", "List", "Map", "Set", "Option", "Some", "None", "Result", "Ok", "Err", "Effect", "Module", "File", "OpenFile", "FileError", "Wait"
+    "Choose", "Iterate", "Reverse", "Reversed"
+]
+
+fn is_reserved(name: str) -> bool {
+    for r in RESERVED { if r == name { return true } }
+    false
+}
+
+fn find(all: Vec<Respelling>, from: str) -> Option<str> {
+    for r in all { if r.from == from { return .Some(r.to.clone()) } }
+    .None
+}
+
+/// The paths of the modules that `source` imports, but for the standard ones.
+pub fn imports_of(source: core.Source) -> Vec<str> {
+    let out: Vec<str> = []
+    let parsed = try syntax.parse_module(source)
+    let .Ok(m) = parsed else { return out }
+    for i in m.imports {
+        let specifier = i.specifier()
+        if !std_reserved(specifier) && !out.contains(specifier) { out.push(move specifier) }
+    }
+    out
+}
+
+/// The text of `source` with its machines and implementations, and those that it imports from `neighbours` and the
+/// standard modules, under their newer names; `.None` when there is nothing to change. A name keeps its spelling
+/// where the newer one is taken, as in `impl counter() for Counter`, and where its module is not known.
+pub fn respell(source: core.Source, neighbours: Vec<Neighbour>) -> Option<str> {
+    let parsed = try syntax.parse_module(source)
+    let .Ok(tree) = parsed else { return .None }
+    let taken = capitals(source)
+    let own = respellings(source.text, tree, taken)
+    let modules = known(tree, neighbours)
+    let edits: Vec<core.Edit> = []
+    for d in tree.program.decls {
+        let id = declared(d)
+        if find(own, id.name) is .Some(to) { edits.push(core.Edit { span: id.span, text: move to }) }
+    }
+    // What the source calls each installer that it imports by name, before and after.
+    let local: Vec<Respelling> = []
+    for r in own { taken.insert(r.to.clone()) }
+    for i in tree.imports {
+        let .Some(items) = i.items else { continue }
+        let specifier = i.specifier()
+        for m in modules { if m.specifier == specifier { respell_items(source.text, m, items, mut taken, mut local, mut edits) } }
+    }
+    let before = meanings(source, tree, modules)
+    for r in before {
+        let at = last_word(source.text, r.span)
+        let written = at.of(source.text)
+        let behind_path = at.start > 0 && source.text.byte(at.start.to_u64() - 1) == '.'
+        let to = if r.owner == OWN { find(own, r.name) } else if behind_path { newest(modules, r) } else { find(local, written) }
+        if to is .Some(t) { if t != written { edits.push(core.Edit { span: at, text: t.clone() }) } }
+    }
+    if edits.is_empty() { return .None }
+    let text = edited(source.text, move edits)
+    // Every name still means what it meant, or the source stays as it was.
+    let made = try core.Source.new(source.name.clone(), text.clone())
+    let .Ok(changed) = made else { return .None }
+    let reparsed = try syntax.parse_module(changed)
+    let .Ok(again) = reparsed else { return .None }
+    let after = meanings(changed, again, modules)
+    if after.len() != before.len() { return .None }
+    for i in 0..before.len() {
+        let name = if before[i].owner == OWN { find(own, core.written_name(before[i].name)) ?? core.written_name(before[i].name) } else { core.written_name(before[i].name) }
+        if after[i].owner != before[i].owner || core.written_name(after[i].name) != name { return .None }
+    }
+    .Some(move text)
+}
+
+/// The name of an implementation or a machine as its declaration writes it.
+fn declared(d: ast.Decl) -> ast.Ident {
+    match d {
+        .Impl(i) => i.name.clone()
+        .Machine(m) => m.name.clone()
+        _ => ast.Ident { name: "", span: core.Span {} }
+    }
+}
+
+/// The names that a module's own implementations and machines get. `taken` are the capitals that it uses.
+fn respellings(text: str, tree: ast.Module, taken: Set<str>) -> Vec<Respelling> {
+    let out: Vec<Respelling> = []
+    for d in tree.program.decls {
+        let id = declared(d)
+        // A canonical implementation has no name of its own, and one in a `let` is named like any value.
+        if id.name.is_empty() || !(id.name.byte(0) == '_' || id.name.byte(0) >= 'a' && id.name.byte(0) <= 'z') { continue }
+        if d is .Impl(i) { if i.kind == ast.ImplKind.Canonical || text[i.span.start.to_u64()..].starts_with("let") { continue } }
+        let to = capitalized(id.name)
+        let inline = false
+        if d is .Machine(m) && m.inline_effect is .Some(e) {
+            to = e.name.name.clone()
+            inline = true
+        }
+        if to.is_empty() || !is_capital(to) || is_reserved(to) || !inline && taken.contains(to) { continue }
+        out.push(Respelling { from: id.name.clone(), to: move to })
+    }
+    // Of two that would get one name, neither does.
+    let single: Vec<Respelling> = []
+    for r in out {
+        let same: u64 = 0
+        for o in out { if o.to == r.to { same += 1 } }
+        if same == 1 { single.push(Respelling { from: r.from.clone(), to: r.to.clone() }) }
+    }
+    single
+}
+
+/// The imported modules whose text is known.
+fn known(tree: ast.Module, neighbours: Vec<Neighbour>) -> Vec<Known> {
+    let out: Vec<Known> = []
+    for i in tree.imports {
+        let specifier = i.specifier()
+        let done = false
+        for k in out { if k.specifier == specifier { done = true } }
+        if done { continue }
+        let text = std_source(specifier)
+        for n in neighbours { if n.specifier == specifier { text = .Some(n.text.clone()) } }
+        let .Some(t) = text else { continue }
+        let made = try core.Source.new(specifier.clone(), move t)
+        let .Ok(source) = made else { continue }
+        let parsed = try syntax.parse_module(source)
+        let .Ok(m) = move parsed else { continue }
+        let installers: Vec<str> = []
+        for d in m.program.decls {
+            if d is .Machine(x) { installers.push(machine_name(x)) }
+            if d is .Impl(x) { if x.kind != ast.ImplKind.Canonical { installers.push(x.name.name.clone()) } }
+        }
+        let renamed = respellings(source.text, m, capitals(source))
+        out.push(Known { specifier: move specifier, tree: move m, installers: move installers, renamed: move renamed })
+    }
+    out
+}
+
+/// What the module calls its installer `name`, one of the linker's names, once it is formatted.
+fn Known.newest(k: Known, name: str) -> Option<str> { if k.installers.contains(name) { .Some(find(k.renamed, name) ?? core.written_name(name)) } else { .None } }
+
+/// `newest` for a name as a program writes it.
+fn Known.either(k: Known, name: str) -> Option<str> {
+    if k.newest(name) is .Some(to) { return .Some(to.clone()) }
+    k.newest(core.beside_effect(name))
+}
+
+fn newest(modules: Vec<Known>, r: Meaning) -> Option<str> {
+    for k in modules { if k.specifier == r.owner { return k.newest(r.name) } }
+    .None
+}
+
+/// The items of `import m.{...}` that are installers, and what the source calls them.
+fn respell_items(text: str, m: Known, items: Vec<ast.ImportItem>, mut taken: Set<str>, mut local: Vec<Respelling>, mut edits: Vec<core.Edit>) {
+    for i in 0..items.len() {
+        let name = items[i].name.name.clone()
+        let capital = capitalized(name)
+        let to = m.either(name)
+        if to.is_none() && !is_capital(name) { to = m.either(capital) }
+        let .Some(target) = move to else { continue }
+        if target == name { continue }
+        if items[i].alias is .Some(alias) {
+            // The two are spelled alike.
+            let own = capitalized(alias.name)
+            if own.is_empty() || is_reserved(own) || !taken.insert(own.clone()) { continue }
+            edits.push(core.Edit { span: items[i].name.span, text: move target })
+            edits.push(core.Edit { span: alias.span, text: own.clone() })
+            local.push(Respelling { from: alias.name.clone(), to: move own })
+            continue
+        }
+        if taken.insert(target.clone()) {
+            edits.push(core.Edit { span: items[i].name.span, text: target.clone() })
+            local.push(Respelling { from: move name, to: move target })
+            continue
+        }
+        // `{door, Door}` imports a machine and its inline effect, which are now one name.
+        let both = false
+        for other in items { if other.name.name == target && other.alias.is_none() { both = true } }
+        if !both || !m.shares(target) { continue }
+        let span = if i + 1 < items.len() { core.Span { start: items[i].name.span.start, end: items[i + 1].name.span.start } } else { core.Span { start: item_end(items[i - 1]), end: items[i].name.span.end } }
+        if span.of(text).replace(name, "").replace(",", "").trim() != "" { continue }
+        edits.push(core.Edit { span, text: "" })
+        local.push(Respelling { from: move name, to: move target })
+    }
+}
+
+/// Whether a formatted `name` is a machine and the effect that it declares inline.
+fn Known.shares(k: Known, name: str) -> bool {
+    for d in k.tree.program.decls { if d is .Machine(m) { if m.inline_effect is .Some(e) { if e.name.name == name { return true } } } }
+    false
+}
+
+fn item_end(i: ast.ImportItem) -> u32 { if i.alias is .Some(a) { a.span.end } else { i.name.span.end } }
+
+/// The names in `source` that mean a declaration of its own or of `modules`. Those of other modules are left out.
+fn meanings(source: core.Source, tree: ast.Module, modules: Vec<Known>) -> Vec<Meaning> {
+    let targets: Vec<Option<u64>> = []
+    for i in tree.imports {
+        let target: Option<u64> = .None
+        for k in 0..modules.len() { if modules[k].specifier == i.specifier() { target = .Some(k + 1) } }
+        targets.push(target)
+    }
+    let count = tree.program.decls.len()
+    let list: Vec<Parsed> = [Parsed { id: OWN.clone(), tree: tree.clone(), imports: move targets, entry: true, builtin: false }]
+    for k in modules { list.push(Parsed { id: k.specifier.clone(), tree: k.tree.clone(), imports: [Option<u64>.None for _ in k.tree.imports], entry: false, builtin: false }) }
+    let marks: Map<str, str> = Map.new()
+    let outlines = outline(list, mut marks)
+    let marked: Map<str, str> = Map.new()
+    for k in marks.keys() { marked.insert(k.clone(), k.clone()) }
+    // An import that is not known leaves names without a meaning.
+    let unresolved: Vec<core.Diagnostic> = []
+    let linked = link_what_can(move outlines, core.SourceMap.new(), mut unresolved)
+    let seeker = Seeker { text: source.text.clone(), marks: move marked, out: [] }
+    for i in linked.program.decls.len() - count..linked.program.decls.len() { seeker.decl(linked.program.decls[i]) }
+    let out: Vec<Meaning> = []
+    for r in seeker.out {
+        let at = r.linked.find("@") ?? 0
+        out.push(Meaning { span: r.span, owner: r.linked[at + 1..].clone(), name: r.linked[..at].clone() })
+    }
+    out
+}
+
+/// Every name with a capital in `source`, but for those behind a path.
+fn capitals(source: core.Source) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let lexed = try syntax.tokenize(source)
+    let .Ok(tokens) = lexed else { return out }
+    for i in 0..tokens.list.len() {
+        if tokens.list[i].kind != syntax.TokenKind.Upper { continue }
+        if i > 0 && tokens.list[i - 1].kind == syntax.TokenKind.Symbol(.Dot) { continue }
+        out.insert(tokens.list[i].span.of(source.text))
+    }
+    out
+}
+
+fn core.Span.of(s: core.Span, text: str) -> str { text[s.start.to_u64()..s.end.to_u64()].clone() }
+
+/// The last name of the path at `span`.
+fn last_word(text: str, span: core.Span) -> core.Span {
+    let start = span.end.to_u64()
+    while start > span.start.to_u64() && is_word_byte(text.byte(start - 1)) { start -= 1 }
+    core.Span { start: start.to_u32(), end: span.end }
+}
+
+/// `text` with the edits made, each once.
+fn edited(text: str, move edits: Vec<core.Edit>) -> str {
+    let all = move edits
+    all.sort_by { a, b => a.span.start.cmp(b.span.start) }
+    let out = std.text.Builder.new()
+    let at: u64 = 0
+    for e in all {
+        if e.span.start.to_u64() < at { continue }
+        out.push_str(text[at..e.span.start.to_u64()])
+        out.push_str(e.text)
+        at = e.span.end.to_u64()
+    }
+    out.push_str(text[at..])
+    out.finish()
+}

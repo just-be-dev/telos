@@ -7,7 +7,7 @@ import { load, UNIT } from "telos-js";
 
 const counter = `
 effect Counter = | Next -> Int
-impl count(n) for Counter {
+impl Count(n) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -25,7 +25,7 @@ fn save() -> _ requires _ { pair }
 fn draw() -> (Int, Int) { save()() }
 fn main() {
     let f = save()
-    (next(), f() given count(8), next()) given count(1)
+    (next(), f() given Count(8), next()) given Count(1)
 }
 `);
   assert.deepEqual(p.signature("save").requirements, []);
@@ -40,8 +40,8 @@ fn migrate(source: Counter, dest: Counter) {
 }
 fn main() {
     ((migrate(a, b), migrate(b, b), next())
-      given count(1) as a)
-      given count(10) as b
+      given Count(1) as a)
+      given Count(10) as b
 }
 `);
   assert.deepEqual(p.signature("migrate").requirements, []);
@@ -51,14 +51,14 @@ test("host prerequisites include configuration, setup and clauses, even before t
   const p = load(`${counter}
 effect Log = | Write(Int) -> Unit
 effect Seed = | Get -> Int
-impl logged(n) for Counter {
+impl Logged(n) for Counter {
     let seed = Seed.Get
     Next => {
         Log.Write(n)
         seed
     }
 }
-fn flow() { next() given logged(next()) }
+fn flow() { next() given Logged(next()) }
 `);
   // A requirement row is a set: compare its members, not the order they are listed in.
   assert.deepEqual([...p.signature("flow").requirements].sort(), ["Counter", "Log", "Seed"]);
@@ -75,14 +75,14 @@ fn flow() { next() given logged(next()) }
 test("payload selections and partial applications retain only explicit receivers", () => {
   const p = load(`
 effect Store = | Read(Int) -> Int
-impl store(n) for Store { Read(x) => n + x }
+impl StoreImpl(n) for Store { Read(x) => n + x }
 fn read() { Store.Read }
 fn main() {
     {
         let bound = a.Read(_)
         let current = read()
-        (bound(1), current(1)) given store(10)
-    } given store(5) as a
+        (bound(1), current(1)) given StoreImpl(10)
+    } given StoreImpl(5) as a
 }
 fn unhandled() { read()(1) }
 `);
@@ -129,7 +129,7 @@ fn flow() { next() |> double <- twice() }
 fn nested() { next() -> twice -> twice }
 fn ignored() requires {} { next() -> skip(5) }
 fn main() {
-    (flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
+    (flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
 }
 `);
   assert.deepEqual(p.signature("flow").requirements, ["Counter"]);

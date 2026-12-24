@@ -518,10 +518,16 @@ fn outline(list: Vec<Parsed>, mut marks: Map<str, str>) -> Vec<Parsed> {
             let whole = false
             match m.tree.program.decls[i] {
                 .Type(_) => whole = true
-                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { names.push(d.name.clone()) } }
+                // Only these two have names with another spelling (link.blood), and a machine shares the binding of its
+                // inline effect.
+                .Impl(d) => {
+                    whole = d.kind != ast.ImplKind.Canonical
+                    if whole { names.push(d.name.clone()) }
+                }
                 .Machine(d) => {
+                    whole = true
                     if d.inline_effect is .Some(e) { names.push(e.name.clone()) }
-                    names.push(d.name.clone())
+                    names.push(ast.Ident { name: machine_name(d), span: d.name.span })
                 }
                 _ => names.push(m.tree.program.decls[i].name())
             }

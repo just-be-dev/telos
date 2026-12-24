@@ -45,7 +45,7 @@ Task.scope(fn(tasks) {
                 db.Query("SELECT 1")
             })
             ()
-        } given postgres(url) as db
+        } given Postgres(url) as db
     }
 })!
 ```
@@ -118,7 +118,7 @@ effect Counter =
     | Increment -> Unit
     | Get -> Int
 
-impl counter(initial: Int) for Counter {
+impl CountingFrom(initial: Int) for Counter {
     mut value = initial
 
     Increment => {
@@ -129,7 +129,7 @@ impl counter(initial: Int) for Counter {
 }
 
 fn example() {
-    actor(counter(0), fn {
+    actor(CountingFrom(0), fn {
         Task.scope(fn {
             let a = Task.Fork(fn {
                 Counter.Increment
@@ -145,7 +145,7 @@ fn example() {
 }
 ```
 
-The actor wrapper takes a configured implementation and an ordinary callback. The owner manages the installation for the callback’s lifetime. Each actor has its own identity and state. Using `expr given counter(0)` directly keeps state fiber-local.
+The actor wrapper takes a configured implementation and an ordinary callback. The owner manages the installation for the callback’s lifetime. Each actor has its own identity and state. Using `expr given CountingFrom(0)` directly keeps state fiber-local.
 
 Install the actor **outside** the task scope that shares it. The inner scope joins its children before the actor shuts down. Joining both children before reading ensures both increments have finished. A read before those joins could run first. To overlap work, fork a computation and keep its task handle. Forking schedules a caller and does not guarantee that its request has arrived.
 

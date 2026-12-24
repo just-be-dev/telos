@@ -64,6 +64,20 @@ test "definitions stay, and replace those of their name" {
     }
 }
 
+test "a machine and its inline effect are one definition" {
+    provide { std.sys.MemFs } {
+        let s = Session.new(".")
+        let door = "machine Door {\n    effect = Open -> Int\n    state = Int\n    initial 0\n    n, Open => (n + STEP, n)\n}"
+        assert value(mut s, door.replace("STEP", "1")) == "defined Door"
+        assert value(mut s, "(Door.Open, Door.Open) given Door") == "(0, 1) : (Int, Int)"
+        assert value(mut s, door.replace("STEP", "5")) == "defined Door"
+        assert value(mut s, "(Door.Open, Door.Open) given Door") == "(0, 5) : (Int, Int)"
+        assert value(mut s, "effect Ask = Get -> Int") == "defined Ask"
+        assert value(mut s, "impl Two for Ask { Get => 2 }") == "defined Two"
+        assert value(mut s, "Ask.Get given Two") == "2 : Int"
+    }
+}
+
 test "a refused definition leaves the session as it was" {
     provide { std.sys.MemFs } {
         let s = Session.new(".")

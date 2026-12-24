@@ -59,7 +59,7 @@
 | Install a reader inside an audited store | Follow the selections in §6.1.2 even after inlining. |
 | Resolve a canonical reader with only a canonical storage implementation available | Leave the reader requirement unresolved. |
 | Omit a required clause without a spread | Reject the incomplete implementation. |
-| Install `audit_writes()` with no outer storage | Keep the outer storage requirement. Never recursively forward to the new installation. |
+| Install `AuditWrites` with no outer storage | Keep the outer storage requirement. Never recursively forward to the new installation. |
 | Discard a continuation reached through a spread | Run intervening cleanup once without an extra forwarding resumption. |
 | Transfer a forwarding capability backed by fiber-local state to a child | Reject the transfer. Forwarding preserves dependencies. |
 

@@ -95,9 +95,12 @@ fn Checker.push_setup_boundary(mut c: Checker, name: str) {
     c.boundaries.push(Boundary { row })
 }
 
-fn Checker.effect_sig(mut c: Checker, kind: str, name: str, effect: str, span: core.Span) -> Option<EffectSig> {
+/// `shown` is the implementation or machine; `lone` one that names nothing but `effect`.
+fn Checker.effect_sig(mut c: Checker, shown: str, lone: bool, effect: str, span: core.Span) -> Option<EffectSig> {
     if c.effect_here(effect, span) is .Some(u) { return .Some(u.sig.clone()) }
-    c.error(UNKNOWN_EFFECT, "$kind $name is for unknown effect $effect", span)
+    let help: Vec<core.Help> = []
+    if lone { help.push(core.Help { message: "to call an implementation $effect, say which effect it answers: `impl $effect for Effect`" }) }
+    c.report(UNKNOWN_EFFECT, .Error, "$shown is for unknown effect $effect", span, move help)
     .None
 }
 
@@ -135,7 +138,7 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     // Clause patterns use the head even when the prerequisites have the same interface.
     let all = c.effect_args_here.clone()
     c.effect_args_here.truncate(1)
-    let effect = c.effect_sig("impl", name, d.effect.name, d.span)
+    let effect = c.effect_sig(if d.kind == ast.ImplKind.Named { "impl $name" } else { d.display_name() }, d.kind == ast.ImplKind.Canonical && d.type_params.is_empty() && d.effect_args.is_empty(), d.effect.name, d.span)
     // The header's own arguments are first; in the clauses a request of the same effect
     // goes to the prerequisite (the clauses run outside the installation).
     let prereqs = all.slice(std.num.min(1, all.len()), all.len())
@@ -296,11 +299,11 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
             let fields = c.param_types(k.fields)
             c.param_needs_here = []
             c.type_site = outer
-            for f in k.fields { if f.ty.is_none() { c.error(UNKNOWN_TYPE, "State ${k.name.name} of machine $name: every field needs a type", k.span) } }
+            for f in k.fields { if f.ty.is_none() { c.error(UNKNOWN_TYPE, "State ${k.name.name} of ${core.the_machine(name)}: every field needs a type", k.span) } }
             let value = c.ctor_value(CtorType { fields: fields.clone(), result: state.clone() })
             c.scope.define(k.name.name, value)
             ctors = without_ctor(ctors, k.name.name)
-            let info = CtorInfo { family: "machine $name", arity: fields.len() }
+            let info = CtorInfo { family: core.the_machine(name), arity: fields.len() }
             ctors.push(CtorSig { name: k.name.name.clone(), info, kind: .State { fields, state: state.clone() } })
             states.push(k.name.name.clone())
         }
@@ -310,8 +313,8 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
     c.context = c.literal_context(state)
     let initial = c.expr(d.initial)
     let _ = c.pop_boundary()
-    let _ = c.flow(MACHINE, d.initial.anchor(), "machine $name: initial", initial, state)
-    if c.effect_sig("machine", name, d.effect.name, d.span) is .Some(e) { c.machine_clauses(d, e, state, states) }
+    let _ = c.flow(MACHINE, d.initial.anchor(), "${core.the_machine(name)}: initial", initial, state)
+    if c.effect_sig(core.the_machine(name), false, d.effect.name, d.span) is .Some(e) { c.machine_clauses(d, e, state, states) }
     // Replies are declared operation answers; the state stays inside the machine.
     c.pop_req_frame()
     c.ctors = move saved_ctors
@@ -321,7 +324,7 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
 
 fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig, state: Ty, states: Vec<str>) {
     let name = d.name.name.clone()
-    let place = "machine $name"
+    let place = core.the_machine(name)
     let structural_ok = true
     let known: Vec<bool> = []
     for clause in d.clauses {

@@ -19,7 +19,7 @@ effect Posts =
     | Fetch(id: Int) -> Result<String, Refused>
     | Count -> Int
 
-impl posts() for Posts {
+impl FixedPosts for Posts {
     Fetch(id) => match id {
         1 => "one"
         2 => Gone
@@ -50,7 +50,7 @@ fn test_schema() requires {} {
 // Err marks a failure and the error is named inside it. One without a payload carries null, and one with several fields a tuple.
 // expect: (Ok(Object([("Ok", Text("one"))])), Ok(Object([("Err", Object([("Gone", Null)]))])), Ok(Object([("Err", Object([("Moved", Array([Text("4"), Integer(301)]))]))])), Ok(Object([("Err", Object([("Missing", Integer(9))]))])))
 fn test_failing_operation() requires {} {
-    (fetch(1), fetch(2), fetch(3), fetch(9)) given posts()
+    (fetch(1), fetch(2), fetch(3), fetch(9)) given FixedPosts
 }
 
 fn read(wire: Json) -> Result<Result<String, Refused>, DecodeError> {
@@ -148,13 +148,13 @@ fn test_inferred() requires {} {
     (encode(positive(-1)), encode(positive(0)), encode(captured), encode_missing(Ok("x")), encode_any(positive(5)))
 }
 
-impl always() for Codec<Result<Int, Missing>> {
+impl Always for Codec<Result<Int, Missing>> {
     encode(value) => Text("override")
     decode(wire) => DecodeError("override")
     schema(depth) => SInt
 }
 
-impl negated() for Codec<Int> {
+impl Negated for Codec<Int> {
     encode(n) => Integer(-n)
     decode(wire) => match wire {
         Integer(n) => -n
@@ -174,7 +174,7 @@ fn wide(n: Int) -> Result<Int, Gone | Missing> {
 // A scoped codec replaces that result and no part of a larger one, and one for a payload applies inside.
 // expect: (Text("override"), Object([("Err", Object([("Missing", Integer(1))]))]), Object([("Err", Object([("Missing", Integer(-1))]))]))
 fn test_scoped() requires {} {
-    (encode(narrow(1)) given always(), encode(wide(1)) given always(), encode(wide(1)) given negated())
+    (encode(narrow(1)) given Always, encode(wide(1)) given Always, encode(wide(1)) given Negated)
 }
 
 impl Codec<Result<Bool, Shut>> {

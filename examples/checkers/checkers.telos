@@ -220,7 +220,7 @@ effect Game =
     | Turn -> TurnState
     | Snapshot -> Board
 
-machine game(first: Player, opening: Board) for Game {
+machine Checkers(first: Player, opening: Board) for Game {
     state = Position
     initial (start_turn(opening, first), opening)
 
@@ -447,5 +447,5 @@ fn play_game() -> Outcome requires { Game, Terminal } {
 
 fn play() -> Outcome requires Terminal {
     say("Checkers: Black moves first. Type ? for help.")
-    play_game() given game(Black, new_board())
+    play_game() given Checkers(Black, new_board())
 }

@@ -4,11 +4,11 @@
 // What runs today: `std/module` (supplied by the language, not the host) declares
 // the generic effect `Module<T>` and its error `LoadError`. The caller names the
 // contract it expects (`Plugin`), the checker types the request against it, and a
-// scoped Telos implementation (`registry` below) answers it.
+// scoped Telos implementation (`Registry` below) answers it.
 //
 // What is proposed, not implemented: a host that answers `Module<T>.Load` by
 // fetching code, checking it against `T` and pinning it for replay. No host does
-// this yet, so without `given registry()` `run` stops with `main requires Module`.
+// this yet, so without `given Registry` `run` stops with `main requires Module`.
 // Static imports (§11.5, the other examples in this directory) never use this
 // effect: they are resolved by the host before the program is checked.
 import std/module.{Module, LoadError}
@@ -26,7 +26,7 @@ fn apply(path: String, input: String) -> Result<String, LoadError> requires Modu
 }
 
 // A fixture that knows two plugins and refuses every other path.
-impl registry() for Module<Plugin> {
+impl Registry for Module<Plugin> {
     Load("echo") => { name: "echo", transform: fn(s) {
         s
     } }
@@ -45,8 +45,8 @@ fn describe(result: Result<String, LoadError>) -> String {
 
 fn main() {
     (
-        describe(apply("echo", "hello") given registry()),
-        describe(apply("shout", "hello") given registry()),
-        describe(apply("absent", "hello") given registry())
+        describe(apply("echo", "hello") given Registry),
+        describe(apply("shout", "hello") given Registry),
+        describe(apply("absent", "hello") given Registry)
     )
 }

@@ -1,21 +1,21 @@
 effect Counter =
     | Next -> Int
 
-impl scope() for Counter {
+impl Scope for Counter {
     Next, k => {
         let first = Task.scope(fn { k(1) })!
         first + k(2)
     }
 }
 
-impl mapped() for Counter {
+impl Mapped for Counter {
     Next, k => {
         let first = List.map([k], fn(resume) { resume(1) })
         first[0] + k(2)
     }
 }
 
-impl each() for Counter {
+impl Each for Counter {
     Next, k => {
         List.each([k], fn(resume) {
             resume(1)
@@ -25,7 +25,7 @@ impl each() for Counter {
     }
 }
 
-impl got() for Counter {
+impl Got for Counter {
     Next, k => {
         let first = match List.get([k], 0) {
             Some(resume) => resume(1)
@@ -36,10 +36,10 @@ impl got() for Counter {
 }
 
 // Accepted: one use on every path.
-impl once() for Counter {
+impl Once for Counter {
     Next, k => List.map([k], fn(resume) { resume(1) })[0] + 1
 }
 
 fn main() {
-    Counter.Next given scope()
+    Counter.Next given Scope()
 }

@@ -46,7 +46,7 @@ changing the language:
   hidden function) and runs it from scratch. Cost grows with the session size.
 - So **only definitions persist.** There is no top-level `let`: a binding lives
   inside one input. Handler and machine state (`mut`, machine states) live inside
-  one evaluation too; `counting_from(10)` starts at 10 every time. There is no
+  one evaluation too; `CountingFrom(10)` starts at 10 every time. There is no
   `it`/`_` for the previous result.
 - An input is either all definitions or an expression, not both. The first
   token decides (`effect`, `error`, `impl`, `machine` or `fn NAME` means

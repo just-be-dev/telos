@@ -38,7 +38,7 @@ fn probe() {
         let axis = [1, 2, 3, 4, 5, 6, 7, 8]
         let rows = List.map(axis, fn(r) { List.map(axis, fn(c) { cell(snapshot, { row: r, col: c }) }) })
         (answer, rows)
-    } given game(${player}, board)
+    } given Checkers(${player}, board)
 }
 `);
   const result = await fixture.run("probe", [], terminal ? { Terminal: terminal } : {})

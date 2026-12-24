@@ -1,6 +1,6 @@
 effect Log = | Info(m: String) -> Unit
 effect Door = | Open -> Unit
-machine door() for Door requires {} {
+machine DoorMachine for Door requires {} {
     state = | A
     initial A
     _, Open => {
@@ -8,4 +8,4 @@ machine door() for Door requires {} {
         A
     }
 }
-fn main() { Door.Open given door() }
+fn main() { Door.Open given DoorMachine() }

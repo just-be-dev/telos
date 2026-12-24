@@ -456,7 +456,7 @@ effect ATM =
     | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Int)
@@ -484,7 +484,7 @@ fn session() {
 }
 
 // Requires Bank: the machine needs it and discharges ATM.
-fn main() { session() given atm() }
+fn main() { session() given Atm() }
 
 // A wrong PIN leaves the machine Locked, so the withdrawal is refused.
 fn wrong_pin() {
@@ -493,14 +493,14 @@ fn wrong_pin() {
     (first, second)
 }
 
-fn attempt() { wrong_pin() given atm() }
+fn attempt() { wrong_pin() given Atm() }
 
-impl test_bank(pin: String) for Bank {
+impl TestBank(pin: String) for Bank {
     Authenticate(provided) => provided == pin ? { 7 } ?? { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }
 
-fn offline() { (session() given atm(), attempt()) given test_bank("1234") }
+fn offline() { (session() given Atm(), attempt()) given TestBank("1234") }
 
 
 === protocol-bc7cfa75
@@ -522,7 +522,7 @@ fn main() requires Log {
 === protocol-bf402a3a
 effect E =
     | Op
-impl h() for E {
+impl H for E {
     Op ?> true => ()
 }
 
@@ -554,7 +554,7 @@ pub fn f() -> Int {
 === protocol-d83405a7
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -776,7 +776,7 @@ fn f() { 1 }
 === session-d15eea80
 effect E =
     | A
-impl h() for E {
+impl H for E {
     A ?> true => ()
 }
 

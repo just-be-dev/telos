@@ -1,6 +1,6 @@
 error Bad
 effect Door = | Open -> Result<Int, Bad> | Look -> Int? | Both -> Result<Int?, Bad> | Plain -> Int
-machine door() for Door {
+machine DoorMachine for Door {
     state = | A
     initial A
     _, Open => (A, None)
@@ -8,4 +8,4 @@ machine door() for Door {
     _, Both => (A, Some(1))
     _, Plain => (A, Some(1))
 }
-fn main() { Door.Open given door() }
+fn main() { Door.Open given DoorMachine() }

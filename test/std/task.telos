@@ -4,7 +4,7 @@ error Odd(n: Int)
 
 effect Half = of(n: Int) -> Result<Int, Odd>
 
-impl halves() for Half {
+impl Halves for Half {
     of(n) => n % 2 == 0 ? n / 2 ?? Odd(n)
 }
 
@@ -33,5 +33,5 @@ fn test_edges() {
 fn test_failures() {
     task.map([2, 3, 4], 2) fn(n) {
         Half.of(n)
-    } given halves()
+    } given Halves
 }

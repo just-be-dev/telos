@@ -52,7 +52,7 @@ fn test_invalid_tags() requires {} {
         event(Object([("Move", Array([]))])), event(Object([("Count", Integer(1)), ("Stop", Null)])))
 }
 
-impl yes_no() for Codec<Bool> {
+impl YesNo for Codec<Bool> {
     encode(b) => b ? {
         Text("yes")
     } ?? {
@@ -68,7 +68,7 @@ impl yes_no() for Codec<Bool> {
 
 // expect: ((Object([("flags", Array([Text("yes"), Text("no")]))]), Ok({ flags: [true, false] }), SObject([("flags", SList(SStringEnum(["yes", "no"])))])), Boolean(true))
 fn test_scoped_codec() requires {} {
-    (inspect({ flags: [true, false] }) given yes_no(), encode(true))
+    (inspect({ flags: [true, false] }) given YesNo, encode(true))
 }
 
 type Tree<T> = Leaf(T) | Branch(List<Tree<T>>)

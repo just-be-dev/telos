@@ -130,7 +130,7 @@ error Missing(id: Int)
 effect Posts =
     | Fetch(id: Int) -> Result<String, Missing>
 
-impl remote() for Posts {
+impl Remote for Posts {
     Fetch(id), resume => match receive(send(Effect<Posts>.Fetch(id))) {
         Ok(answer) => resume(answer)
         Err(e) => Err(e)
@@ -151,7 +151,7 @@ fn title(id: Int) -> String requires Posts {
 }
 
 fn client() -> Result<(String, String), Unreachable> requires Wire {
-    (title(1), title(2)) given remote()
+    (title(1), title(2)) given Remote
 }
 `;
 

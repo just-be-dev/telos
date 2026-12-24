@@ -50,14 +50,14 @@ Supported today:
 - `import std/module.{Module, LoadError}` brings in the generic effect `Module<T>` and
   its error. `std/module` is supplied by the language, not the host.
 - The caller asks for a `Plugin` record; the expected type selects `Module<Plugin>`.
-- A scoped Telos implementation (`given registry()`) answers with plugins or a
+- A scoped Telos implementation (`given Registry`) answers with plugins or a
   `LoadError`. The checker holds it to the contract: an answer that lacks
   `transform` is rejected with a `type-mismatch`.
 - With no implementation installed, `run` exits with status 64 and reports that
   `main requires Module`.
 
 Proposed, not implemented: a host-backed `Module<T>` that fetches a module, checks
-it against `T` and records it for replay. The `registry` fixture matches on the path;
+it against `T` and records it for replay. The `Registry` fixture matches on the path;
 no code is fetched, compiled or pinned. See
 [Dynamic loading is separate work](../../docs/module-loading.md#dynamic-loading-is-separate-work).
 

@@ -306,7 +306,7 @@ import counters
 import counters/local as local_counter
 
 fn main() {
-    counters.pair() given local_counter.counting_from(10)
+    counters.pair() given local_counter.CountingFrom(10)
 }
 
 
@@ -324,7 +324,7 @@ pub fn pair() {
 // A local counter: one installer for `counters.Counter`.
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -497,7 +497,7 @@ effect Console =
 effect Tally =
     | Add(n: Int) -> Int
 
-machine tally() for Tally {
+machine TallyMachine for Tally {
     state = Int
     initial 0
     n, Add(k) => (n + k, n + k)
@@ -529,7 +529,7 @@ fn approved(items: List<Int>) -> Int {
             total = Tally.Add(n)
         }
         total
-    } given tally()
+    } given TallyMachine()
 }
 
 
@@ -544,7 +544,7 @@ effect Console =
 effect Tally =
     | Add(n: Int) -> Int
 
-machine tally() for Tally {
+machine TallyMachine for Tally {
     state = Int
     initial 0
     n, Add(k) => (n + k, n + k)
@@ -560,7 +560,7 @@ fn rounds(left: Int, total: Int) -> Int {
 }
 
 fn main(count: Int) -> Int {
-    let total = rounds(count, 0) given tally()
+    let total = rounds(count, 0) given TallyMachine()
     Console.Show("done")
     total
 }
@@ -762,7 +762,7 @@ fn f() { fn(n) { n
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -781,7 +781,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } given counting_from(start)
+        } given CountingFrom(start)
     }
     result
 }
@@ -789,34 +789,34 @@ fn block_with_installation() -> Int {
 fn nested_and_scoped() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 fn explicit_resume() -> Int {
-    Choose.Value * 2 given add_one
+    Choose.Value * 2 given AddOne
 }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
 fn fixed_resumes_once_per_request() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given fixed(7)
+    (Counter.Next, Counter.Next) given Fixed(7)
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, resume => {
         0
     }
@@ -827,18 +827,18 @@ fn abort_discards_rest() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } given stop
+    } given Stop
 }
 
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 fn clauses_in_source_order() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
+    (Directory.Find(42), Directory.Find(7)) given MockDirectory
 }
 
 effect Two =
@@ -846,8 +846,8 @@ effect Two =
     | B -> Int
 
 fn escaped_reference() -> Int {
-    let escaped = fn { c.Next } given counting_from(0) as c
-    escaped() given counting_from(5)
+    let escaped = fn { c.Next } given CountingFrom(0) as c
+    escaped() given CountingFrom(5)
 }
 
 fn a(n) {
@@ -860,7 +860,7 @@ fn c() requires { Logger, Counter } {
     b(3)
 }
 fn rows_bound_recursion() requires {} {
-    b(3) given counting_from(4)
+    b(3) given CountingFrom(4)
 }
 
 
@@ -892,7 +892,7 @@ fn f() {
 === src-07a25972
 effect Ask =
     | Get(n: Int) -> Int
-impl x() for Ask {
+impl X for Ask {
     Get(1) => 1
     Get(2) => 2
 }
@@ -973,7 +973,7 @@ error Missing
 error Busy
 error Trouble = Missing | Busy
 
-machine door() {
+machine Door {
     effect = Push -> Int
     state = Closed | Open(times: Int)
     initial Closed
@@ -1008,7 +1008,7 @@ fn main() -> (Int, Int, Int, Int) {
 }
 
 fn pushed() -> (Int, Int, Int) {
-    (Door.Push, Door.Push, Door.Push) given door()
+    (Door.Push, Door.Push, Door.Push) given Door()
 }
 
 
@@ -1040,7 +1040,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -1054,7 +1054,7 @@ machine door() for Door {
     _, Close => Nope
 }
 fn main() {
-    Door.Close given door()
+    Door.Close given DoorMachine()
 }
 
 
@@ -1062,7 +1062,7 @@ fn main() {
 error Nope
 effect E =
     | Get -> Int
-impl x() for E {
+impl X for E {
     Get => Nope
 }
 
@@ -1081,15 +1081,15 @@ effect Reader =
 
 effect Store = ..Reader | Clear -> Unit
 
-impl zero() for Default<Int> {
+impl Zero for Default<Int> {
     Value => 0
 }
 
-impl one() for Fallback<Int> {
+impl One for Fallback<Int> {
     Value => 1
 }
 
-impl memory() for Store {
+impl Memory for Store {
     mut stored = 5
     Read(key) => stored * 2
     Size => stored
@@ -1098,7 +1098,7 @@ impl memory() for Store {
     }
 }
 
-machine counter() {
+machine Counter {
     effect = Next -> Int
     state = Int
     initial 0
@@ -1106,7 +1106,7 @@ machine counter() {
 }
 
 fn defaults() -> (Int, Int) {
-    (Default.Value given zero(), Fallback.Value given one())
+    (Default.Value given Zero(), Fallback.Value given One())
 }
 
 fn stored() -> (Int, Int, Int) {
@@ -1115,11 +1115,11 @@ fn stored() -> (Int, Int, Int) {
         let size = Reader.Size
         Store.Clear
         (before, size, Reader.Size)
-    } given memory()
+    } given Memory()
 }
 
 fn counted() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given counter()
+    (Counter.Next, Counter.Next) given Counter()
 }
 
 
@@ -1139,7 +1139,7 @@ error E =  A | ..B
 // Value pipes (|>, <|) and closure pipes (->, <-), spec §3 and acceptance 12.26.
 
 effect Counter =  Next -> Int
-impl count(n) for Counter {
+impl Count(n) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -1180,7 +1180,7 @@ fn flow() { next() |> double <- twice() }
 fn nested() { next() -> twice -> twice }
 fn ignored() requires {} { next() -> skip(5) }
 fn closures() {
-    (flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
+    (flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
 }
 
 
@@ -1223,17 +1223,17 @@ impl Iterate<Countdown, Int, Int> {
     Next(_, n) => n <= 0 ? { None } ?? { Some((n, n - 1)) }
 }
 
-impl evens() for Iterate<Range, Int, Int> {
+impl Evens for Iterate<Range, Int, Int> {
     Start(_) => 0
     Next(_, n) => n > 6 ? { None } ?? { Some((n, n + 2)) }
 }
 
-impl scaled(k: Int) for Iterate<Countdown, Int, Int> {
+impl Scaled(k: Int) for Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => n <= 0 ? { None } ?? { Some((n * k, n - 1)) }
 }
 
-impl one_scalar() for Iterate<Scalars, String, Int> {
+impl OneScalar for Iterate<Scalars, String, Int> {
     Start(_) => 0
     Next(_, i) => i > 0 ? { None } ?? { Some(("!", 1)) }
 }
@@ -1255,17 +1255,17 @@ fn overrides() -> (Int, Int, List<Int>, Int) {
             t += n
         }
         t
-    } given evens()
-    let callee = sum_range() given evens()
-    let user = collect(Countdown(3)) given scaled(10)
-    let scalars = count(String.scalars("abc")) given one_scalar()
+    } given Evens()
+    let callee = sum_range() given Evens()
+    let user = collect(Countdown(3)) given Scaled(10)
+    let scalars = count(String.scalars("abc")) given OneScalar()
     (loop_total, callee, user, scalars)
 }
 
 fn fixed() -> String {
     mut out = ""
     for n in Countdown(3) {
-        let inner = { fold(Countdown(1), 0, fn(a: Int, b: Int) { a + b }) } given scaled(100)
+        let inner = { fold(Countdown(1), 0, fn(a: Int, b: Int) { a + b }) } given Scaled(100)
         out = "{out}{n}:{inner};"
     }
     out
@@ -1274,7 +1274,7 @@ fn fixed() -> String {
 fn fixed_range() -> String {
     mut out = ""
     for n in 1..3 {
-        out = { "{out}{n}" } given evens()
+        out = { "{out}{n}" } given Evens()
     }
     out
 }
@@ -1291,7 +1291,7 @@ effect Counter =
     | Increment -> Unit
     | Read -> Int
 
-machine counter() for Counter {
+machine CounterMachine for Counter {
     state = (Int, Int)
     initial (0, 0)
     (a, b), Increment => (a + 1, b, 0)
@@ -1299,7 +1299,7 @@ machine counter() for Counter {
 }
 
 fn main() -> Int {
-    Counter.Read given counter()
+    Counter.Read given CounterMachine()
 }
 
 
@@ -1324,7 +1324,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -1338,7 +1338,7 @@ machine door() for Door {
     _, Close => (Shut, 1)
 }
 fn main() {
-    Door.Close given door()
+    Door.Close given DoorMachine()
 }
 
 
@@ -1366,7 +1366,7 @@ fn f(){ g( // retain
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -1385,7 +1385,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } given counting_from(start)
+        } given CountingFrom(start)
     }
     result
 }
@@ -1393,34 +1393,34 @@ fn block_with_installation() -> Int {
 fn nested_and_scoped() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 fn explicit_resume() -> Int {
-    Choose.Value * 2 given add_one
+    Choose.Value * 2 given AddOne
 }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
 fn fixed_resumes_once_per_request() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given fixed(7)
+    (Counter.Next, Counter.Next) given Fixed(7)
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, resume => {
         0
     }
@@ -1431,18 +1431,18 @@ fn abort_discards_rest() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } given stop
+    } given Stop
 }
 
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 fn clauses_in_source_order() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
+    (Directory.Find(42), Directory.Find(7)) given MockDirectory
 }
 
 effect Two =
@@ -1459,7 +1459,7 @@ fn c() requires { Logger, Counter } {
     b(3)
 }
 fn rows_bound_recursion() requires {} {
-    b(3) given counting_from(4)
+    b(3) given CountingFrom(4)
 }
 
 
@@ -1508,7 +1508,7 @@ effect E = | Go
 // Trailing closures (spec §3.1.1): `f(a) fn(x) { body }` is `f(a, fn(x) { body })`.
 
 effect Counter = | Next -> Int
-impl count(n: Int) for Counter {
+impl Count(n: Int) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -1560,14 +1560,14 @@ fn ordered() -> (Int, (Int, Int)) { (next(), wrap(next()) { next() }) }
 fn ignored() -> Int { skip(5) { next() } }
 
 // An implementation supplied around the call reaches the body each time it runs.
-fn handled() -> (Int, Int) { twice { next() } given count(1) }
+fn handled() -> (Int, Int) { twice { next() } given Count(1) }
 
 // Nested trailing closures under a generic effect, inside a conditional and `for`.
 // A group records each node as a decimal digit; an element adds its child count.
 effect Build<M> =
     | Add(node: Int) -> Unit
     | Built -> Int
-impl collecting<M>() for Build<M> {
+impl Collecting<M> for Build<M> {
     mut out = 0
     Add(n) => { out = out * 10 + n }
     Built => out
@@ -1576,7 +1576,7 @@ fn group<M>(body: fn() -> Unit requires Build<M>) -> Int {
     {
         body()
         Build.Built
-    } given collecting()
+    } given Collecting()
 }
 fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
     Build.Add(digits(group(body)))
@@ -1660,7 +1660,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -1677,7 +1677,7 @@ machine door() for Door {
     }
 }
 fn main() {
-    Door.Close given door()
+    Door.Close given DoorMachine()
 }
 
 
@@ -1687,7 +1687,7 @@ fn main() {
 effect Counter =
     | Next -> Int
 
-impl count(start: Int) for Counter {
+impl Count(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1727,7 +1727,7 @@ fn partial() {
     {
         let work = tag(Counter.Next, _)
         (work(0), work(0))
-    } given count(0)
+    } given Count(0)
 }
 
 // A returned closure uses the default at its invocation site.
@@ -1738,8 +1738,8 @@ fn later() requires {} {
     fn { draw() }
 }
 fn returned_closure() {
-    let work = later() given count(1)
-    (work() given count(10), work() given count(20), draw() given count(1))
+    let work = later() given Count(1)
+    (work() given Count(10), work() given Count(20), draw() given Count(1))
 }
 
 // A stored answer never repeats the operation.
@@ -1747,7 +1747,7 @@ fn stored() {
     {
         let once = Counter.Next
         (once, once, Counter.Next)
-    } given count(5)
+    } given Count(5)
 }
 
 // Closures share a mutable location.
@@ -1765,7 +1765,7 @@ fn save() -> _ requires _ {
 }
 fn saved() {
     let f = save()
-    (next(), f() given count(8), next()) given count(1)
+    (next(), f() given Count(8), next()) given Count(1)
 }
 
 fn twice(n) {
@@ -1794,7 +1794,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -1808,7 +1808,7 @@ machine door() for Door {
     _, Slam => Shut
 }
 fn main() {
-    Door.Open given door()
+    Door.Open given DoorMachine()
 }
 
 
@@ -1872,7 +1872,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -1886,7 +1886,7 @@ machine door() for Door {
     Gone, Close => Shut
 }
 fn main() {
-    Door.Open given door()
+    Door.Open given DoorMachine()
 }
 
 
@@ -2066,7 +2066,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -2080,7 +2080,7 @@ machine door() for Door {
     Shut | Ajar(n), Close => Shut
 }
 fn main() {
-    Door.Open given door()
+    Door.Open given DoorMachine()
 }
 
 
@@ -2174,7 +2174,7 @@ cli.print(who)
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2188,7 +2188,7 @@ effect Meter =
     | Read -> Int
 
 // `state = T` keeps an existing type; setup and initial run once, outside.
-machine meter(offset: Int) for Meter {
+machine MeterMachine(offset: Int) for Meter {
     state = Int
 
     let base = Counter.Next
@@ -2205,20 +2205,20 @@ fn shared() {
         let shared = Meter.Read given m
         Meter.Add(1) given m
         (shared, Meter.Read, Counter.Next)
-    } given meter(100) as m
+    } given MeterMachine(100) as m
 }
 fn live_reference() {
-    shared() given counting_from(10)
+    shared() given CountingFrom(10)
 }
 
 fn three() {
-    let a = Meter.Read given meter(0)
-    let b = Meter.Read given meter(0)
-    let c = { Counter.Next } given meter(0)
+    let a = Meter.Read given MeterMachine(0)
+    let b = Meter.Read given MeterMachine(0)
+    let c = { Counter.Next } given MeterMachine(0)
     (a, b, c)
 }
 fn setup_once_per_installation() {
-    three() given counting_from(1)
+    three() given CountingFrom(1)
 }
 
 error Refused
@@ -2226,7 +2226,7 @@ error Refused
 effect Steps =
     | Step(ok: Bool) -> Result<Int, Refused>
 
-machine steps() for Steps {
+machine StepsMachine for Steps {
     state = Int
 
     initial 0
@@ -2236,11 +2236,11 @@ machine steps() for Steps {
 }
 
 fn commit_on_success() {
-    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given StepsMachine()
 }
 
 // The inline form declares the effect named after the machine.
-machine toggle() {
+machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -2264,7 +2264,7 @@ fn inline_effect() {
         let after = Toggle.Peek
         Toggle.Flip
         (before, after, Toggle.Peek)
-    } given toggle()
+    } given Toggle()
 }
 
 fn private_state() {
@@ -2282,7 +2282,7 @@ effect E = Go(Int) -> Int | Stop
 effect Counter =
     | Next -> Int
 
-impl count(start: Int) for Counter {
+impl Count(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2322,7 +2322,7 @@ fn partial() {
     {
         let work = tag(Counter.Next, _)
         (work(0), work(0))
-    } given count(0)
+    } given Count(0)
 }
 
 // A returned closure uses the default at its invocation site.
@@ -2333,8 +2333,8 @@ fn later() requires {} {
     fn { draw() }
 }
 fn returned_closure() {
-    let work = later() given count(1)
-    (work() given count(10), work() given count(20), draw() given count(1))
+    let work = later() given Count(1)
+    (work() given Count(10), work() given Count(20), draw() given Count(1))
 }
 
 // A stored answer never repeats the operation.
@@ -2342,7 +2342,7 @@ fn stored() {
     {
         let once = Counter.Next
         (once, once, Counter.Next)
-    } given count(5)
+    } given Count(5)
 }
 
 // Closures share a mutable location.
@@ -2360,7 +2360,7 @@ fn save() -> _ requires _ {
 }
 fn saved() {
     let f = save()
-    (next(), f() given count(8), next()) given count(1)
+    (next(), f() given Count(8), next()) given Count(1)
 }
 
 fn twice(n) {
@@ -2396,10 +2396,10 @@ pub fn same(a: UserId, b: UserId) -> Bool {
 === src-51286010
 effect Find<K -> V> =  get(key: K) -> V
 impl Find<Int, String> { get(key) => "yes" }
-impl local() for Find<Int, Bool> { get(key) => false }
+impl Local for Find<Int, Bool> { get(key) => false }
 
 fn bad() {
-    Find<Int, String>.get(1) given local()
+    Find<Int, String>.get(1) given Local()
 }
 
 
@@ -2414,7 +2414,7 @@ pub opaque type T<X> =A(X)
 // Value pipes (|>, <|) and closure pipes (->, <-), spec §3 and acceptance 12.26.
 
 effect Counter = Next -> Int
-impl count(n) for Counter {
+impl Count(n) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -2474,7 +2474,7 @@ fn ignored() requires {} {
     next() -> skip(5)
 }
 fn closures() {
-    (flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
+    (flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
 }
 
 
@@ -2488,7 +2488,7 @@ fn g() {
 
 
 === src-5a6a75d1
-machine m() for E {
+machine M for E {
     state =
         | A
         | B(n: Int)
@@ -2517,7 +2517,7 @@ fn bad() -> Int requires {} {
 // Trailing closures (spec §3.1.1): `f(a) fn(x) { body }` is `f(a, fn(x) { body })`.
 
 effect Counter = Next -> Int
-impl count(n: Int) for Counter {
+impl Count(n: Int) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -2588,7 +2588,7 @@ fn ignored() -> Int {
 
 // An implementation supplied around the call reaches the body each time it runs.
 fn handled() -> (Int, Int) {
-    twice { next() } given count(1)
+    twice { next() } given Count(1)
 }
 
 // Nested trailing closures under a generic effect, inside a conditional and `for`.
@@ -2596,7 +2596,7 @@ fn handled() -> (Int, Int) {
 effect Build<M> =
     | Add(node: Int) -> Unit
     | Built -> Int
-impl collecting<M>() for Build<M> {
+impl Collecting<M> for Build<M> {
     mut out = 0
     Add(n) => { out = out * 10 + n }
     Built => out
@@ -2605,7 +2605,7 @@ fn group<M>(body: fn() -> Unit requires Build<M>) -> Int {
     {
         body()
         Build.Built
-    } given collecting()
+    } given Collecting()
 }
 fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
     Build.Add(digits(group(body)))
@@ -2652,7 +2652,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -2666,7 +2666,7 @@ machine door() for Door {
 
 }
 fn main() {
-    Door.Open given door()
+    Door.Open given DoorMachine()
 }
 
 
@@ -2739,7 +2739,7 @@ fn main() -> Int {
 // Value pipes (|>, <|) and closure pipes (->, <-), spec §3 and acceptance 12.26.
 
 effect Counter = Next -> Int
-impl count(n) for Counter {
+impl Count(n) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -2804,7 +2804,7 @@ fn ignored() requires {} {
     next() -> skip(5)
 }
 fn closures() {
-    (flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
+    (flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
 }
 
 
@@ -2818,7 +2818,7 @@ error E = A | ..B
 effect Dial =
     | Turn(n: Int) -> Int
 
-machine dial() for Dial {
+machine DialMachine for Dial {
     state = Int
 
     initial 0
@@ -2828,14 +2828,14 @@ machine dial() for Dial {
 
 // A request without a matching clause is an invalid transition.
 fn invalid_transition() {
-    (Dial.Turn(1), Dial.Turn(2)) given dial()
+    (Dial.Turn(1), Dial.Turn(2)) given DialMachine()
 }
 
 effect Echo =
     | Ask(target: Echo) -> Int
     | Value -> Int
 
-machine echo(value: Int) for Echo {
+machine EchoMachine(value: Int) for Echo {
     state = Int
 
     initial value
@@ -2845,10 +2845,10 @@ machine echo(value: Int) for Echo {
 }
 
 fn other() {
-    (Echo.Ask(outer) given echo(2)) given echo(1) as outer
+    (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer
 }
 fn own() {
-    Echo.Ask(me) given echo(1) as me
+    Echo.Ask(me) given EchoMachine(1) as me
 }
 
 
@@ -2918,7 +2918,7 @@ fn f() {
 effect Counter =
     | Next -> Int
 
-impl count(start: Int) for Counter {
+impl Count(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2958,7 +2958,7 @@ fn partial() {
     {
         let work = tag(Counter.Next, _)
         (work(0), work(0))
-    } given count(0)
+    } given Count(0)
 }
 
 // A returned closure uses the default at its invocation site.
@@ -2969,8 +2969,8 @@ fn later() requires {} {
     fn { draw() }
 }
 fn returned_closure() {
-    let work = later() given count(1)
-    (work() given count(10), work() given count(20), draw() given count(1))
+    let work = later() given Count(1)
+    (work() given Count(10), work() given Count(20), draw() given Count(1))
 }
 
 // A stored answer never repeats the operation.
@@ -2978,7 +2978,7 @@ fn stored() {
     {
         let once = Counter.Next
         (once, once, Counter.Next)
-    } given count(5)
+    } given Count(5)
 }
 
 // Closures share a mutable location.
@@ -2996,7 +2996,7 @@ fn save() -> _ requires _ {
 }
 fn saved() {
     let f = save()
-    (next(), f() given count(8), next()) given count(1)
+    (next(), f() given Count(8), next()) given Count(1)
 }
 
 fn twice(n) {
@@ -3027,7 +3027,7 @@ type T = // why
 effect Ask =
     | Get -> Int
     | Put(n: Int) -> Unit
-impl x() for Ask {
+impl X for Ask {
     Get => 1
 }
 
@@ -3053,7 +3053,7 @@ fn f(x: State) {
 
 
 === src-75fef108
-machine m() for E {
+machine M for E {
 state =
 | A
 | B(n: Int)
@@ -3071,7 +3071,7 @@ fn f() {
 
 
 === src-773b031d
-machine m() {
+machine M {
     effect = Go
     state = On | Off(n: Int)
     initial On
@@ -3121,7 +3121,7 @@ effect Counter =
     | Increment -> Unit
     | Read -> Int
 
-machine counter() for Counter {
+machine CounterMachine for Counter {
     state = (Int, Int)
     initial (0, 0)
     (a, b), Increment => ((a + 1, b), ())
@@ -3129,7 +3129,7 @@ machine counter() for Counter {
 }
 
 fn main() -> Int {
-    Counter.Read given counter()
+    Counter.Read given CounterMachine()
 }
 
 
@@ -3311,7 +3311,7 @@ fn wildcard_and_name_aliases() {
 effect Counter =
     | Next -> Int
 
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut n = start
     Next => {
         n = n + 1
@@ -3323,7 +3323,7 @@ impl counting(start: Int) for Counter {
 fn shadowing() {
     let value = "outer"
     match Ok(5) {
-        Ok(_) as value => (value, c.Next given counting(10) as c)
+        Ok(_) as value => (value, c.Next given Counting(10) as c)
         Err(_) => (Ok(0), 0)
     }
 }
@@ -3331,11 +3331,11 @@ fn shadowing() {
 effect Store =
     | Put(entry: (Int, String)) -> (Int, (Int, String))
 
-impl store() for Store {
+impl StoreImpl for Store {
     Put((id, _) as entry) => (id, entry)
 }
 fn clause_argument_alias() {
-    Store.Put((7, "x")) given store()
+    Store.Put((7, "x")) given StoreImpl()
 }
 
 // Two parameters may name distinct installations or alias one.
@@ -3344,8 +3344,8 @@ fn migrate(source: Counter, dest: Counter) {
 }
 fn installation_aliases() {
     ((migrate(a, b), migrate(b, b), Counter.Next)
-            given counting(0) as a)
-        given counting(10) as b
+            given Counting(0) as a)
+        given Counting(10) as b
 }
 
 
@@ -3353,7 +3353,7 @@ fn installation_aliases() {
 effect Ask =
     | Get -> Int
     | Put(n: Int) -> Unit
-impl x(n: String) for Ask {
+impl X(n: String) for Ask {
     Get => n
     Put(_) => ()
 }
@@ -3400,7 +3400,7 @@ fn f(x) {
 effect Counter =
     | Next -> Int
 
-impl count(start: Int) for Counter {
+impl Count(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -3440,7 +3440,7 @@ fn partial() {
     {
         let work = tag(Counter.Next, _)
         (work(0), work(0))
-    } given count(0)
+    } given Count(0)
 }
 
 // A returned closure uses the default at its invocation site.
@@ -3451,8 +3451,8 @@ fn later() requires {} {
     fn { draw() }
 }
 fn returned_closure() {
-    let work = later() given count(1)
-    (work() given count(10), work() given count(20), draw() given count(1))
+    let work = later() given Count(1)
+    (work() given Count(10), work() given Count(20), draw() given Count(1))
 }
 
 // A stored answer never repeats the operation.
@@ -3460,7 +3460,7 @@ fn stored() {
     {
         let once = Counter.Next
         (once, once, Counter.Next)
-    } given count(5)
+    } given Count(5)
 }
 
 // Closures share a mutable location.
@@ -3478,7 +3478,7 @@ fn save() -> _ requires _ {
 }
 fn saved() {
     let f = save()
-    (next(), f() given count(8), next()) given count(1)
+    (next(), f() given Count(8), next()) given Count(1)
 }
 
 fn twice(n) {
@@ -3586,7 +3586,7 @@ fn err_of_string() {
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -3605,7 +3605,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } given counting_from(start)
+        } given CountingFrom(start)
     }
     result
 }
@@ -3613,34 +3613,34 @@ fn block_with_installation() -> Int {
 fn nested_and_scoped() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 fn explicit_resume() -> Int {
-    Choose.Value * 2 given add_one
+    Choose.Value * 2 given AddOne
 }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
 fn fixed_resumes_once_per_request() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given fixed(7)
+    (Counter.Next, Counter.Next) given Fixed(7)
 }
 
-impl twice() for Counter {
+impl Twice for Counter {
     Next, resume => {
         let a = resume(1)
         let b = resume(2)
@@ -3648,10 +3648,10 @@ impl twice() for Counter {
     }
 }
 fn second_resume() -> Int {
-    Counter.Next given twice()
+    Counter.Next given Twice()
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, resume => {
         0
     }
@@ -3662,18 +3662,18 @@ fn abort_discards_rest() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } given stop
+    } given Stop
 }
 
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 fn clauses_in_source_order() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
+    (Directory.Find(42), Directory.Find(7)) given MockDirectory
 }
 
 effect Two =
@@ -3690,7 +3690,7 @@ fn c() requires { Logger, Counter } {
     b(3)
 }
 fn rows_bound_recursion() requires {} {
-    b(3) given counting_from(4)
+    b(3) given CountingFrom(4)
 }
 
 
@@ -3762,7 +3762,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -3775,7 +3775,7 @@ machine door() for Door {
     _, Close => Shut
 }
 fn main() {
-    Door.Open given door()
+    Door.Open given DoorMachine()
 }
 
 
@@ -3897,12 +3897,12 @@ effect Find<K -> V> = get(key: K) -> V
 impl Find<Int, String> {
     get(key) => "yes"
 }
-impl local() for Find<Int, Bool> {
+impl Local for Find<Int, Bool> {
     get(key) => false
 }
 
 fn bad() {
-    Find<Int, String>.get(1) given local()
+    Find<Int, String>.get(1) given Local()
 }
 
 
@@ -3914,7 +3914,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -3929,7 +3929,7 @@ machine door() for Door {
     Shut, Close => Shut
 }
 fn main() {
-    Door.Open given door()
+    Door.Open given DoorMachine()
 }
 
 
@@ -3950,7 +3950,7 @@ effect ATM =
     | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Int)
@@ -3979,7 +3979,7 @@ fn session() {
 
 // Requires Bank: the machine needs it and discharges ATM.
 fn main() {
-    session() given atm()
+    session() given Atm()
 }
 
 // A wrong PIN leaves the machine Locked, so the withdrawal is refused.
@@ -3990,22 +3990,22 @@ fn wrong_pin() {
 }
 
 fn attempt() {
-    wrong_pin() given atm()
+    wrong_pin() given Atm()
 }
 
-impl test_bank(pin: String) for Bank {
+impl TestBank(pin: String) for Bank {
     Authenticate(provided) => provided == pin ? { 7 } ?? { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }
 
 fn offline() {
-    (session() given atm(), attempt()) given test_bank("1234")
+    (session() given Atm(), attempt()) given TestBank("1234")
 }
 
 // --- conformance additions ---------------------------------------------------
 
 // A bank that counts its calls and refuses withdrawals above a limit.
-impl audited_bank(limit: Int) for Bank {
+impl AuditedBank(limit: Int) for Bank {
     mut calls = 0
 
     Authenticate(pin) => {
@@ -4027,7 +4027,7 @@ fn locked_flow() {
     (a, b, c, d)
 }
 fn withdraw_while_locked() {
-    locked_flow() given { atm(), test_bank("1234") }
+    locked_flow() given { Atm(), TestBank("1234") }
 }
 
 fn auth_failure_flow() {
@@ -4037,7 +4037,7 @@ fn auth_failure_flow() {
     (a, b, c, ATM.Withdraw(2))
 }
 fn bank_fails_in_authenticate() {
-    auth_failure_flow() given { atm(), test_bank("1234") }
+    auth_failure_flow() given { Atm(), TestBank("1234") }
 }
 
 fn refused_flow() {
@@ -4047,17 +4047,17 @@ fn refused_flow() {
     (refused, paid)
 }
 fn bank_fails_in_withdraw() {
-    refused_flow() given { atm(), audited_bank(100) }
+    refused_flow() given { Atm(), AuditedBank(100) }
 }
 
 fn nested_flow() {
     ATM.Authenticate("1234")!
-    let inner = ATM.Withdraw(1) given atm()
+    let inner = ATM.Withdraw(1) given Atm()
     let outer = ATM.Withdraw(2)!
     (inner, outer)
 }
 fn nested_installations() {
-    nested_flow() given { atm(), test_bank("1234") }
+    nested_flow() given { Atm(), TestBank("1234") }
 }
 
 
@@ -4122,17 +4122,17 @@ impl Iterate<Countdown, Int, Int> {
     Next(_, n) => n <= 0 ? { None } ?? { Some((n, n - 1)) }
 }
 
-impl evens() for Iterate<Range, Int, Int> {
+impl Evens for Iterate<Range, Int, Int> {
     Start(_) => 0
     Next(_, n) => n > 6 ? { None } ?? { Some((n, n + 2)) }
 }
 
-impl scaled(k: Int) for Iterate<Countdown, Int, Int> {
+impl Scaled(k: Int) for Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => n <= 0 ? { None } ?? { Some((n * k, n - 1)) }
 }
 
-impl one_scalar() for Iterate<Scalars, String, Int> {
+impl OneScalar for Iterate<Scalars, String, Int> {
     Start(_) => 0
     Next(_, i) => i > 0 ? { None } ?? { Some(("!", 1)) }
 }
@@ -4154,17 +4154,17 @@ fn overrides() -> (Int, Int, List<Int>, Int) {
             t += n
         }
         t
-    } given evens()
-    let callee = sum_range() given evens()
-    let user = collect(Countdown(3)) given scaled(10)
-    let scalars = count(String.scalars("abc")) given one_scalar()
+    } given Evens()
+    let callee = sum_range() given Evens()
+    let user = collect(Countdown(3)) given Scaled(10)
+    let scalars = count(String.scalars("abc")) given OneScalar()
     (loop_total, callee, user, scalars)
 }
 
 fn fixed() -> String {
     mut out = ""
     for n in Countdown(3) {
-        let inner = { fold(Countdown(1), 0, fn(a: Int, b: Int) { a + b }) } given scaled(100)
+        let inner = { fold(Countdown(1), 0, fn(a: Int, b: Int) { a + b }) } given Scaled(100)
         out = "{out}{n}:{inner};"
     }
     out
@@ -4173,7 +4173,7 @@ fn fixed() -> String {
 fn fixed_range() -> String {
     mut out = ""
     for n in 1..3 {
-        out = { "{out}{n}" } given evens()
+        out = { "{out}{n}" } given Evens()
     }
     out
 }
@@ -4195,7 +4195,7 @@ apply fn(x){x+g()}}
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -4214,7 +4214,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } given counting_from(start)
+        } given CountingFrom(start)
     }
     result
 }
@@ -4222,34 +4222,34 @@ fn block_with_installation() -> Int {
 fn nested_and_scoped() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 fn explicit_resume() -> Int {
-    Choose.Value * 2 given add_one
+    Choose.Value * 2 given AddOne
 }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
 fn fixed_resumes_once_per_request() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given fixed(7)
+    (Counter.Next, Counter.Next) given Fixed(7)
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, resume => {
         0
     }
@@ -4260,18 +4260,18 @@ fn abort_discards_rest() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } given stop
+    } given Stop
 }
 
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 fn clauses_in_source_order() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
+    (Directory.Find(42), Directory.Find(7)) given MockDirectory
 }
 
 effect Two =
@@ -4279,7 +4279,7 @@ effect Two =
     | B -> Int
 
 fn answers_not_callable() {
-    Counter.Next() given counting_from(0)
+    Counter.Next() given CountingFrom(0)
 }
 
 fn a(n) {
@@ -4292,7 +4292,7 @@ fn c() requires { Logger, Counter } {
     b(3)
 }
 fn rows_bound_recursion() requires {} {
-    b(3) given counting_from(4)
+    b(3) given CountingFrom(4)
 }
 
 
@@ -4319,7 +4319,7 @@ fn f() -> Int {
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -4338,7 +4338,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } given counting_from(start)
+        } given CountingFrom(start)
     }
     result
 }
@@ -4346,34 +4346,34 @@ fn block_with_installation() -> Int {
 fn nested_and_scoped() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 fn explicit_resume() -> Int {
-    Choose.Value * 2 given add_one
+    Choose.Value * 2 given AddOne
 }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
 fn fixed_resumes_once_per_request() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given fixed(7)
+    (Counter.Next, Counter.Next) given Fixed(7)
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, resume => {
         0
     }
@@ -4384,29 +4384,29 @@ fn abort_discards_rest() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } given stop
+    } given Stop
 }
 
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 fn clauses_in_source_order() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
+    (Directory.Find(42), Directory.Find(7)) given MockDirectory
 }
 
 effect Two =
     | A -> Int
     | B -> Int
 
-impl only_a() for Two {
+impl OnlyA for Two {
     A => 1
 }
 fn missing_clause() -> Int {
-    Two.A + Two.B given only_a()
+    Two.A + Two.B given OnlyA()
 }
 
 fn a(n) {
@@ -4419,7 +4419,7 @@ fn c() requires { Logger, Counter } {
     b(3)
 }
 fn rows_bound_recursion() requires {} {
-    b(3) given counting_from(4)
+    b(3) given CountingFrom(4)
 }
 
 
@@ -4429,7 +4429,7 @@ fn rows_bound_recursion() requires {} {
 // Trailing closures (spec §3.1.1): `f(a) fn(x) { body }` is `f(a, fn(x) { body })`.
 
 effect Counter =  Next -> Int
-impl count(n: Int) for Counter {
+impl Count(n: Int) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -4481,14 +4481,14 @@ fn ordered() -> (Int, (Int, Int)) { (next(), wrap(next()) { next() }) }
 fn ignored() -> Int { skip(5) { next() } }
 
 // An implementation supplied around the call reaches the body each time it runs.
-fn handled() -> (Int, Int) { twice { next() } given count(1) }
+fn handled() -> (Int, Int) { twice { next() } given Count(1) }
 
 // Nested trailing closures under a generic effect, inside a conditional and `for`.
 // A group records each node as a decimal digit; an element adds its child count.
 effect Build<M> =
     | Add(node: Int) -> Unit
     | Built -> Int
-impl collecting<M>() for Build<M> {
+impl Collecting<M> for Build<M> {
     mut out = 0
     Add(n) => { out = out * 10 + n }
     Built => out
@@ -4497,7 +4497,7 @@ fn group<M>(body: fn() -> Unit requires Build<M>) -> Int {
     {
         body()
         Build.Built
-    } given collecting()
+    } given Collecting()
 }
 fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
     Build.Add(digits(group(body)))
@@ -4545,7 +4545,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -4559,7 +4559,7 @@ machine door() for Door {
     _, Close => Shut
 }
 fn main() {
-    Door.Knock given door()
+    Door.Knock given DoorMachine()
 }
 
 
@@ -4641,7 +4641,7 @@ fn results() {
 effect Counter =
     | Next -> Int
 
-impl counting() for Counter {
+impl Counting for Counter {
     mut n = 0
     Next => {
         n = n + 1
@@ -4656,7 +4656,7 @@ fn scrutinee_once() {
             _ => "many"
         }
         (picked, Counter.Next)
-    } given counting()
+    } given Counting()
 }
 
 // A host value matches like a script value.
@@ -4672,12 +4672,12 @@ effect Cell =
     | Put(key: Unit, value: Int) -> Int
     | Get -> Unit
 
-impl cell() for Cell {
+impl CellImpl for Cell {
     Put((), value) => value
     Get => ()
 }
 
-machine unit_state() for Cell {
+machine UnitState for Cell {
     state = Unit
 
     initial ()
@@ -4689,7 +4689,7 @@ machine unit_state() for Cell {
 }
 fn unit_patterns() {
     let a = match () { () => "unit" }
-    (a, Cell.Put((), 1) given cell(), Cell.Put((), 2) given unit_state(), Cell.Get given unit_state())
+    (a, Cell.Put((), 1) given CellImpl(), Cell.Put((), 2) given UnitState(), Cell.Get given UnitState())
 }
 
 
@@ -4710,7 +4710,7 @@ A
 effect Counter =
     | Next -> Int
 
-impl count(start: Int) for Counter {
+impl Count(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -4750,7 +4750,7 @@ fn partial() {
     {
         let work = tag(Counter.Next, _)
         (work(0), work(0))
-    } given count(0)
+    } given Count(0)
 }
 
 // A returned closure uses the default at its invocation site.
@@ -4761,8 +4761,8 @@ fn later() requires {} {
     fn { draw() }
 }
 fn returned_closure() {
-    let work = later() given count(1)
-    (work() given count(10), work() given count(20), draw() given count(1))
+    let work = later() given Count(1)
+    (work() given Count(10), work() given Count(20), draw() given Count(1))
 }
 
 // A stored answer never repeats the operation.
@@ -4770,7 +4770,7 @@ fn stored() {
     {
         let once = Counter.Next
         (once, once, Counter.Next)
-    } given count(5)
+    } given Count(5)
 }
 
 // Closures share a mutable location.
@@ -4788,7 +4788,7 @@ fn save() -> _ requires _ {
 }
 fn saved() {
     let f = save()
-    (next(), f() given count(8), next()) given count(1)
+    (next(), f() given Count(8), next()) given Count(1)
 }
 
 fn twice(n) {
@@ -4822,15 +4822,15 @@ effect Reader = | Read(key: String) -> Int
 
 effect Store = ..Reader | Clear -> Unit
 
-impl zero() for Default<Int> {
+impl Zero for Default<Int> {
     Value => 0
 }
 
-impl one() for Fallback<Int> {
+impl One for Fallback<Int> {
     Value => 1
 }
 
-impl memory() for Store {
+impl Memory for Store {
     mut stored = 5
     Read(key) => stored * 2
     Size => stored
@@ -4839,7 +4839,7 @@ impl memory() for Store {
     }
 }
 
-machine counter() {
+machine Counter {
     effect = Next -> Int
     state = Int
     initial 0
@@ -4847,7 +4847,7 @@ machine counter() {
 }
 
 fn defaults() -> (Int, Int) {
-    (Default.Value given zero(), Fallback.Value given one())
+    (Default.Value given Zero(), Fallback.Value given One())
 }
 
 fn stored() -> (Int, Int, Int) {
@@ -4856,11 +4856,11 @@ fn stored() -> (Int, Int, Int) {
         let size = Reader.Size
         Store.Clear
         (before, size, Reader.Size)
-    } given memory()
+    } given Memory()
 }
 
 fn counted() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given counter()
+    (Counter.Next, Counter.Next) given Counter()
 }
 
 
@@ -4874,7 +4874,7 @@ type T = A // a
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -4893,7 +4893,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } given counting_from(start)
+        } given CountingFrom(start)
     }
     result
 }
@@ -4901,34 +4901,34 @@ fn block_with_installation() -> Int {
 fn nested_and_scoped() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 fn explicit_resume() -> Int {
-    Choose.Value * 2 given add_one
+    Choose.Value * 2 given AddOne
 }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
 fn fixed_resumes_once_per_request() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given fixed(7)
+    (Counter.Next, Counter.Next) given Fixed(7)
 }
 
-impl twice() for Counter {
+impl Twice for Counter {
     Next, resume => {
         let a = resume(1)
         let b = resume(2)
@@ -4936,10 +4936,10 @@ impl twice() for Counter {
     }
 }
 fn second_resume() -> Int {
-    Counter.Next given twice()
+    Counter.Next given Twice()
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, resume => {
         0
     }
@@ -4950,38 +4950,38 @@ fn abort_discards_rest() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } given stop
+    } given Stop
 }
 
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 fn clauses_in_source_order() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
+    (Directory.Find(42), Directory.Find(7)) given MockDirectory
 }
 
 effect Two =
     | A -> Int
     | B -> Int
 
-impl only_a() for Two {
+impl OnlyA for Two {
     A => 1
 }
 fn missing_clause() -> Int {
-    Two.A + Two.B given only_a()
+    Two.A + Two.B given OnlyA()
 }
 
 fn answers_not_callable() {
-    Counter.Next() given counting_from(0)
+    Counter.Next() given CountingFrom(0)
 }
 
 fn escaped_reference() -> Int {
-    let escaped = fn { c.Next } given counting_from(0) as c
-    escaped() given counting_from(5)
+    let escaped = fn { c.Next } given CountingFrom(0) as c
+    escaped() given CountingFrom(5)
 }
 
 fn a(n) {
@@ -4994,12 +4994,12 @@ fn c() requires { Logger, Counter } {
     b(3)
 }
 fn rows_bound_recursion() requires {} {
-    b(3) given counting_from(4)
+    b(3) given CountingFrom(4)
 }
 
 
 === src-d1dda5e4
-impl x() for Nope {
+impl X for Nope {
     Get => 1
 }
 
@@ -5049,7 +5049,7 @@ fn main() -> Int { total() }
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5063,7 +5063,7 @@ effect Meter =
     | Read -> Int
 
 // `state = T` keeps an existing type; setup and initial run once, outside.
-machine meter(offset: Int) for Meter {
+machine MeterMachine(offset: Int) for Meter {
     state = Int
 
     let base = Counter.Next
@@ -5080,20 +5080,20 @@ fn shared() {
         let shared = Meter.Read given m
         Meter.Add(1) given m
         (shared, Meter.Read, Counter.Next)
-    } given meter(100) as m
+    } given MeterMachine(100) as m
 }
 fn live_reference() {
-    shared() given counting_from(10)
+    shared() given CountingFrom(10)
 }
 
 fn three() {
-    let a = Meter.Read given meter(0)
-    let b = Meter.Read given meter(0)
-    let c = { Counter.Next } given meter(0)
+    let a = Meter.Read given MeterMachine(0)
+    let b = Meter.Read given MeterMachine(0)
+    let c = { Counter.Next } given MeterMachine(0)
     (a, b, c)
 }
 fn setup_once_per_installation() {
-    three() given counting_from(1)
+    three() given CountingFrom(1)
 }
 
 error Refused
@@ -5101,7 +5101,7 @@ error Refused
 effect Steps =
     | Step(ok: Bool) -> Result<Int, Refused>
 
-machine steps() for Steps {
+machine StepsMachine for Steps {
     state = Int
 
     initial 0
@@ -5111,11 +5111,11 @@ machine steps() for Steps {
 }
 
 fn commit_on_success() {
-    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given StepsMachine()
 }
 
 // The inline form declares the effect named after the machine.
-machine toggle() {
+machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -5139,7 +5139,7 @@ fn inline_effect() {
         let after = Toggle.Peek
         Toggle.Flip
         (before, after, Toggle.Peek)
-    } given toggle()
+    } given Toggle()
 }
 
 
@@ -5248,12 +5248,12 @@ fn f() {
 effect Ask =
     | Get -> Int
     | Put(n: Int) -> Unit
-impl k(n: Int) for Ask {
+impl K(n: Int) for Ask {
     Get => n
     Put(_) => ()
 }
 fn f() {
-    Ask.Get given k
+    Ask.Get given K
 }
 
 
@@ -5261,7 +5261,7 @@ fn f() {
 // Value pipes (|>, <|) and closure pipes (->, <-), spec §3 and acceptance 12.26.
 
 effect Counter =  Next -> Int
-impl count(n) for Counter {
+impl Count(n) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -5302,7 +5302,7 @@ fn flow() { next() |> double <- twice() }
 fn nested() { next() -> twice -> twice }
 fn ignored() requires {} { next() -> skip(5) }
 fn closures() {
-    (flow() given count(2), (next() given count(2)) -> twice, next() <- wrap(next()) given count(1))
+    (flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
 }
 
 
@@ -5326,7 +5326,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -5340,7 +5340,7 @@ machine door() for Door {
     _, Close => Shut
 }
 fn main() {
-    Door.Open given door()
+    Door.Open given DoorMachine()
 }
 
 
@@ -5371,7 +5371,7 @@ fn main() -> Int {
 
 
 === src-e9aab248
-machine m() {
+machine M {
 effect =  Go
 state =  On | Off(n: Int)
 initial On
@@ -5567,7 +5567,7 @@ error Missing
 error Busy
 error Trouble =  Missing | Busy
 
-machine door() {
+machine Door {
     effect = Push -> Int
     state = Closed | Open(times: Int)
     initial Closed
@@ -5602,7 +5602,7 @@ fn main() -> (Int, Int, Int, Int) {
 }
 
 fn pushed() -> (Int, Int, Int) {
-    (Door.Push, Door.Push, Door.Push) given door()
+    (Door.Push, Door.Push, Door.Push) given Door()
 }
 
 
@@ -5651,7 +5651,7 @@ fn main() {
 
 
 === src-f95973da
-machine m() {
+machine M {
 effect = | Go
 state = | On | Off(n: Int)
 initial On

@@ -1,5 +1,5 @@
 effect Store<A> = | Get -> A
-impl holder<A>(z: A) for Store<A> { Get => z }
+impl Holder<A>(z: A) for Store<A> { Get => z }
 
 // Each request goes to its own store.
 fn swapped<A, B>() -> (B, A) requires { Store<A>, Store<B> } {
@@ -7,7 +7,7 @@ fn swapped<A, B>() -> (B, A) requires { Store<A>, Store<B> } {
 }
 
 fn main() -> (String, Int, Int) {
-    let (text, n): (String, Int) = (swapped() given holder("text")) given holder(4)
-    let one = actor(holder(1), fn { Task.scope(fn(tasks) { tasks.Fork(fn { Store.Get }).Join })! })
+    let (text, n): (String, Int) = (swapped() given Holder("text")) given Holder(4)
+    let one = actor(Holder(1), fn { Task.scope(fn(tasks) { tasks.Fork(fn { Store.Get }).Join })! })
     (text, n + 1, one)
 }

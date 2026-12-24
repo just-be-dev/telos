@@ -5,7 +5,7 @@ import std/option
 effect Counter =
     | Next -> Int
 
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -46,7 +46,7 @@ fn test_fallback_evaluation() {
         })
         let present = Some(5) ?? Counter.Next
         (eager, other, lazy, present, Counter.Next)
-    } given counting(10)
+    } given Counting(10)
 }
 
 // The fallback runs only for None: one Counter request, not two.
@@ -54,15 +54,15 @@ fn test_fallback_evaluation() {
 fn test_unwrap_or_else_runs_only_for_none() {
     let present = option.unwrap_or_else(Some(5), fn {
         Counter.Next
-    }) given counting(10)
+    }) given Counting(10)
     let absent = option.unwrap_or_else(None, fn {
         Counter.Next
-    }) given counting(10)
+    }) given Counting(10)
     let after = {
         option.unwrap_or_else(None, fn {
             Counter.Next
         })
-    } given counting(11)
+    } given Counting(11)
     (present, absent, after)
 }
 
@@ -92,7 +92,7 @@ fn test_map_callback_effect() {
             n + Counter.Next
         })
         (a, b, Counter.Next)
-    } given counting(100)
+    } given Counting(100)
 }
 
 // A failing callback's whole answer is the payload; nothing propagates.
@@ -138,7 +138,7 @@ fn test_or_else_lazy() {
             Some(Counter.Next)
         })
         (kept, filled, Counter.Next)
-    } given counting(0)
+    } given Counting(0)
 }
 
 // expect: (Some(2), None, None)
@@ -195,5 +195,5 @@ fn test_traverse_stops_early() {
             }
         })
         (r, Counter.Next)
-    } given counting(0)
+    } given Counting(0)
 }

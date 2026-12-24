@@ -1,13 +1,13 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
+impl From(n: Int) for Counter { Next => n }
 fn two(f, g) { (f, g) }
-fn a() { ({ two() }) given from(1) as c }
-fn b() { ({ two(fn { c.Next }) }) given from(1) as c }
-fn d() { ({ two(fn { c.Next }, 1, c) }) given from(1) as c }
-fn e() { ({ (fn { c.Next })(1, c) }) given from(1) as c }
-impl keep() for Counter { Next, k => two(k) }
-impl more() for Counter { Next, k => (fn { 1 })(k, k) }
-impl list() for Counter { Next, k => {
+fn a() { ({ two() }) given From(1) as c }
+fn b() { ({ two(fn { c.Next }) }) given From(1) as c }
+fn d() { ({ two(fn { c.Next }, 1, c) }) given From(1) as c }
+fn e() { ({ (fn { c.Next })(1, c) }) given From(1) as c }
+impl Keep for Counter { Next, k => two(k) }
+impl More for Counter { Next, k => (fn { 1 })(k, k) }
+impl ListImpl for Counter { Next, k => {
     List.map()
     List.map(k)
     bracket(k)

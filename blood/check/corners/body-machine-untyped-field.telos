@@ -1,5 +1,5 @@
 effect Door = | Open -> Unit
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times)
@@ -9,4 +9,4 @@ machine door() for Door {
     Shut, Open => Wide(1, "a", 3)
     Wide(a, b, c), Open => Ajar(a)
 }
-fn main() { Door.Open given door() }
+fn main() { Door.Open given DoorMachine() }

@@ -57,7 +57,7 @@ fn run_agent(prompt: String, turns: Int) {
    A tool call on that turn runs, then the loop returns `TurnLimit`.
 
 In the coding demo, `Coding` includes `Workspace` and `Shell`. A request through
-`Coding` needs that full interface. The scoped `supervised()` implementation
+`Coding` needs that full interface. The scoped `Supervised` implementation
 forwards workspace methods and checks `Approval.Ask` before invoking
 `Process.Run`. The provider sees neither capability. The host restricts file
 names to basenames and executes only `ls` or `pwd` directly, even after approval.

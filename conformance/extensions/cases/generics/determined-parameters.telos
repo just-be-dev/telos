@@ -35,7 +35,7 @@ impl<S, T, St> Iterate<Backwards<S>, T, St> requires Backward<S, T, St> {
     Next(Backwards(s), st) => Backward.Prev(s, st)
 }
 
-impl evens() for Iterate<Countdown, Int, Int> {
+impl Evens for Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n * 2
     Next(_, n) => n <= 0 ? { None } ?? { Some((n, n - 2)) }
 }
@@ -101,7 +101,7 @@ fn all() {
         sum(Backwards([1, 2, 3])),
         first(["a", "b"]),
         forward([1, 2, 3]),
-        { sum(Countdown(3)) } given evens,
+        { sum(Countdown(3)) } given Evens,
         opening(Countdown(7)),
         first(Backwards([true, false]))
     )

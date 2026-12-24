@@ -1,5 +1,5 @@
-/// Implementations for an effect parameter (spec §5.6.8): `impl remote<F>() for F { [k](args), resume => ... }`.
-/// Each `remote<Counter>(...)` becomes a use of a copy for `Counter`, with one ordinary clause for each operation.
+/// Implementations for an effect parameter (spec §5.6.8): `impl Remote<F> for F { [k](args), resume => ... }`.
+/// Each `Remote<Counter>` becomes a use of a copy for `Counter`, with one ordinary clause for each operation.
 /// From there the copy is checked and compiled as if it had been written out.
 namespace check
 
@@ -109,27 +109,21 @@ fn type_title(t: ast.Type) -> str {
     "_"
 }
 
-/// Point a use `name<Effect>(...)` at the copy for that effect.
+/// Point a use `Name<Effect>` at the copy for that effect.
 fn EffectChoices.choose(mut x: EffectChoices, mut e: ast.Expr, generics: Vec<ast.Ident>, mut sites: MemberExpansion) {
     let unnamed: Option<ast.Ident> = .None
     if e.kind is .Impl(d) { if answers_any_effect(d.view()) { unnamed = .Some(d.view().effect.clone()) } }
     if unnamed is .Some(f) {
-        x.fail_(HANDLER, "An implementation for the effect parameter ${f.name} needs a name, to be used as name<Counter>()", f.span)
-        e.kind = .TypePath(Box.new(named_type(syntax.ident("impl", f.span), [])), "")
+        x.fail_(HANDLER, "An implementation for the effect parameter ${f.name} needs a name, to be used as Name<Counter>", f.span)
+        e.kind = .TypePath(Box.new(named_type(syntax.ident("impl", f.span), [])), syntax.VALUE_PATH.clone())
         return
     }
     let written: Option<ast.Type> = .None
-    if e.kind is .Call { callee, .. } {
-        if callee.view().kind is .TypePath(t, owner) { if owner.is_empty() { written = .Some(t.view().to_owned()) } }
-    }
+    if e.kind is .TypePath(t, owner) { if owner == syntax.VALUE_PATH { written = .Some(t.view().to_owned()) } }
     let .Some(t) = written else { return }
     // The checker takes a use refused here as it is.
     let .Some(name) = x.copy_for(t, generics, mut sites) else { return }
-    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } {
-        let held = move callee
-        held.set(syntax.var(name, t.span))
-        e.kind = .Call { callee: move held, args: move args, open }
-    }
+    e = syntax.var(name, e.span)
 }
 
 /// The name of the copy a use selects.

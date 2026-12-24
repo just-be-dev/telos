@@ -1,7 +1,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -14,14 +14,14 @@ effect Directory =
     | Find(id: Int) -> Int
     | Count -> Int
 
-impl directory() for Directory {
+impl DirectoryImpl for Directory {
     Find(id) => id * 10
     Count => 0
 }
 
 fn invoked_twice() {
     let request = Effect<Counter>.Next
-    (Effect.perform(request), Effect.perform(request)) given counting_from(5)
+    (Effect.perform(request), Effect.perform(request)) given CountingFrom(5)
 }
 
 // Arguments are evaluated once, when the description is built.
@@ -29,7 +29,7 @@ fn arguments_once() {
     {
         let request = Effect<Directory>.Find(Counter.Next)
         (Effect.perform(request), Effect.perform(request), Counter.Next)
-    } given { counting_from(1), directory() }
+    } given { CountingFrom(1), DirectoryImpl }
 }
 
 fn answer<A>(request: Effect<Directory, A>) -> A {

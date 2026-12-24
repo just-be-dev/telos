@@ -18,7 +18,7 @@ effect Site =
     | ..Visits
     | Move(String, by: Int) -> String
 
-impl site() for Site {
+impl FixedSite for Site {
     mut n = 40
     Record(page) => {
         n = n + 1
@@ -29,7 +29,7 @@ impl site() for Site {
     Move(page, by) => "{page}+{by}"
 }
 
-impl lines() for Log {
+impl Lines for Log {
     mut text = ""
     say(line), resume => {
         text = "{text}{line};"
@@ -39,7 +39,7 @@ impl lines() for Log {
 }
 
 // Counts and names every request, then passes it on.
-impl logged<F>(name: String) for F requires { Log, F } {
+impl Logged<F>(name: String) for F requires { Log, F } {
     mut calls = 0
     [k](args), resume => {
         calls = calls + 1
@@ -50,7 +50,7 @@ impl logged<F>(name: String) for F requires { Log, F } {
 }
 
 // Every answer comes over Wire.
-impl remote<F>() for F requires Wire {
+impl Remote<F> for F requires Wire {
     [k](args), resume => match receive(send(Effect<F>.[k](args))) {
         Ok(answer) => resume(answer)
         Err(why) => Err(why)
@@ -59,26 +59,26 @@ impl remote<F>() for F requires Wire {
 }
 
 // A handler over any effect can install another one.
-impl twice<F>() for F requires { Log, F } {
+impl Twice<F> for F requires { Log, F } {
     [k](args) => {
-        let (answer, _) = Effect.perform(Effect<F>.[k](args)) given logged<F>("inner")
+        let (answer, _) = Effect.perform(Effect<F>.[k](args)) given Logged<F>("inner")
         answer
     }
 }
 
 // Without a binding, a clause ignores the arguments.
-impl fixed<F>(value) for F {
+impl Fixed<F>(value) for F {
     [k] => value
 }
 
-impl loopback() for Wire requires Site {
+impl Loopback for Wire requires Site {
     Call(operation, arguments) => match Protocol<Site>.request(operation, arguments) {
         Ok(request) => Ok(perform_encoded(request))
         Err(_) => Unreachable("no {operation}")
     }
 }
 
-impl offline() for Wire {
+impl Offline for Wire {
     Call(operation, arguments) => Unreachable("offline")
 }
 
@@ -89,33 +89,33 @@ fn visit() -> (Int, Int, Result<String, Missing>, Result<String, Missing>) requi
 // expect: (((41, "a+3"), 2), "s1 Record;s2 Move;")
 fn test_logged() {
     let work = fn { (Site.Record("home"), Site.Move("a", 3)) }
-    ((work() given logged<Site>("s")) given site()) given lines()
+    ((work() given Logged<Site>("s")) given FixedSite) given Lines
 }
 
 // expect: Ok((41, 41, Ok("home"), Err(Missing(2))))
 fn test_remote() {
-    ((visit() given remote<Site>()) given loopback()) given site()
+    ((visit() given Remote<Site>) given Loopback) given FixedSite
 }
 
 // expect: Err(Unreachable("offline"))
 fn test_remote_unreachable() {
-    (visit() given remote<Site>()) given offline()
+    (visit() given Remote<Site>) given Offline
 }
 
 // expect: (40, "inner1 Count;")
 fn test_nested() {
-    ((Site.Count given twice<Site>()) given site()) given lines()
+    ((Site.Count given Twice<Site>) given FixedSite) given Lines
 }
 
 // Each use names its own effect, and an effect takes its arguments.
 // expect: (("text", 7), 8)
 fn test_effects() {
-    let text = fixed<Reader<String>>("text")
-    let pair = (Reader.read given text, Reader.read given fixed<Reader<Int>>(7))
-    (pair, { Visits.Count + 1 } given { fixed_count() })
+    let text = Fixed<Reader<String>>("text")
+    let pair = (Reader.read given text, Reader.read given Fixed<Reader<Int>>(7))
+    (pair, { Visits.Count + 1 } given { FixedCount })
 }
 
-impl fixed_count() for Visits {
+impl FixedCount for Visits {
     Record(page) => 0
     Count => 7
     Find(id) => Missing(id)

@@ -76,14 +76,14 @@ the requirements of each field, element or payload.
 import std/equal.{equal}
 import std/display.{Display, display}
 
-impl redacted() for Display<Int> {
+impl Redacted for Display<Int> {
     display(n) => "hidden"
 }
 
 fn main() requires {} {
     let a = { name: "Ada", id: 1 }
     let b = { id: 1, name: "Ada" }
-    (equal(a, b), display(a) given redacted(), display(a))
+    (equal(a, b), display(a) given Redacted, display(a))
 }
 ```
 
@@ -246,7 +246,7 @@ import std/remote.{Unreachable, Wire, receive, send}
 
 effect Visits = Count(page: String) -> Int
 
-impl remote() for Visits {
+impl Remote for Visits {
     Count(page), resume => match receive(send(Effect<Visits>.Count(page))) {
         Ok(n) => resume(n)
         Err(e) => Err(e)
@@ -260,7 +260,7 @@ fn banner() -> String requires Visits {
 }
 
 fn main() -> Result<String, Unreachable> requires Wire {
-    banner() given remote()
+    banner() given Remote
 }
 ```
 
@@ -288,7 +288,7 @@ function from a `Request` to a `Response`.
 
 ### `std/cache`
 
-`cached` keeps the answers of an effect, so asking the same thing twice does the work once.
+`Cached` keeps the answers of an effect, so asking the same thing twice does the work once.
 
 ```telos
 import std/cache.{cached, memory}
@@ -298,7 +298,7 @@ effect Users = Name(id: Int) -> String
 fn both() -> (String, String) requires Users {
     {
         (Users.Name(1), Users.Name(1))
-    } given { cached<Users>(60), memory() }
+    } given { Cached<Users>(60), Memory }
 }
 ```
 
@@ -306,7 +306,7 @@ fn both() -> (String, String) requires Users {
 
 | Name | Type | Notes |
 | --- | --- | --- |
-| `cached<F>(seconds)` | an implementation of `F` that requires `{ Cache, F }` | asks the outer `F` only for what isn't kept |
+| `Cached<F>(seconds)` | an implementation of `F` that requires `{ Cache, F }` | asks the outer `F` only for what isn't kept |
 | `memory()` | an implementation of `Cache` | keeps everything until the handled code ends, and ignores `seconds` |
 | `Cache.Lookup(operation, arguments)` | `fn(String, Json) -> Json?` | `None` when nothing is kept, or it is too old |
 | `Cache.Store(operation, arguments, answer, seconds)` | `fn(String, Json, Json, Int) -> ()` | |
@@ -318,7 +318,7 @@ fn both() -> (String, String) requires Users {
 - **A host decides what is too old.** It answers `Lookup` with `None` once the `seconds` are up. When one store serves
   several effects or users, it should keep them apart itself: a request doesn't name its effect.
 - **Tasks.** Two tasks that ask at the same time both do the work. `memory()` has state, so tasks share it with
-  `actor(memory(), fn { .. })` in place of `given memory()`.
+  `actor(Memory, fn { .. })` in place of `given Memory`.
 
 See [the example](../examples/std/cache.telos).
 
@@ -616,7 +616,7 @@ import std/iterate
 import std/list
 
 effect Offset = get -> Int
-impl offset(n: Int) for Offset {
+impl Offset(n: Int) for Offset {
     get => n
 }
 
@@ -628,7 +628,7 @@ fn build() requires {} {
 
 fn main() requires {} {
     let view = build()
-    (list.collect(view) given offset(0), list.collect(view) given offset(10))
+    (list.collect(view) given Offset(0), list.collect(view) given Offset(10))
     // ([1, 2], [11, 12])
 }
 ```
@@ -761,7 +761,7 @@ records a failure and lets the case go on; `require_*` and `stop` also end it.
 | `within(label) { ... }` | prefixes `label: ` to the failures `body` records |
 
 Equality and display come from `std/equal` and `std/display`, so a scoped
-implementation changes them for one assertion (`expect_equal(a, b) given parity()`).
+implementation changes them for one assertion (`expect_equal(a, b) given Parity`).
 A type with no implementation (functions, tuples of four or more) is rejected by
 the checker; compare a record or its fields instead.
 
@@ -800,7 +800,7 @@ A name is a plain file name, used once in a test file. `run` has no files: under
 and suites without snapshots need nothing new.
 
 **Effects.** Code under test keeps its requirements, and the case discharges them
-with ordinary handlers: install a fake (`reorder(items, 10) given shelf(3)`) or an
+with ordinary handlers: install a fake (`reorder(items, 10) given Shelf(3)`) or an
 inline mock. A mock's clauses can assert, because a clause runs outside its own
 installation, where the runner's `Assert` is:
 

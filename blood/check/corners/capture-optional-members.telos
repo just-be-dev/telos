@@ -1,21 +1,21 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
+impl From(n: Int) for Counter { Next => n }
 fn a(b: Bool) {
     ({
         let r = b ? { Some({ f: fn { c.Next }, n: 1 }) } ?? { None }
         r?.n
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn d(b: Bool) {
     ({
         let r = b ? { Some({ f: fn { c.Next }, n: 1 }) } ?? { None }
         r?.f ?? fn { 1 }
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn e(b: Bool) {
     ({
         let r = Some(fn { c.Next })
         let f = r?
         f()
-    }) given from(1) as c
+    }) given From(1) as c
 }

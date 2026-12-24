@@ -233,7 +233,7 @@ effect Game =
     | Turn -> TurnState
     | Snapshot -> Board
 
-machine game(first: Player, opening: Board) for Game {
+machine GameMachine(first: Player, opening: Board) for Game {
     state = Position
     initial (start_turn(opening, first), opening)
 
@@ -460,7 +460,7 @@ fn play_game() -> Outcome requires { Game, Terminal } {
 
 fn play() -> Outcome requires Terminal {
     say("Checkers: Black moves first. Type ? for help.")
-    play_game() given game(Black, new_board())
+    play_game() given GameMachine(Black, new_board())
 }
 
 fn scenario_0() requires Terminal {
@@ -468,7 +468,7 @@ fn scenario_0() requires Terminal {
     board = put(board, { row: 1, col: 1 }, Some(King(Black)))
 board = put(board, { row: 8, col: 8 }, Some(King(White)))
 
-    play_game() given game(Black, board)
+    play_game() given GameMachine(Black, board)
 }
 
 fn scenario_1() requires Terminal {
@@ -479,7 +479,7 @@ board = put(board, { row: 3, col: 5 }, Some(Man(Black)))
 board = put(board, { row: 4, col: 2 }, Some(Man(Black)))
 board = put(board, { row: 4, col: 6 }, Some(Man(Black)))
 
-    play_game() given game(White, board)
+    play_game() given GameMachine(White, board)
 }
 
 fn scenario_2() requires Terminal {
@@ -487,7 +487,7 @@ fn scenario_2() requires Terminal {
     board = put(board, { row: 3, col: 3 }, Some(Man(Black)))
 board = put(board, { row: 2, col: 4 }, Some(Man(White)))
 
-    play_game() given game(Black, board)
+    play_game() given GameMachine(Black, board)
 }
 
 fn scenario_3() requires Terminal {
@@ -496,7 +496,7 @@ fn scenario_3() requires Terminal {
 board = put(board, { row: 2, col: 4 }, Some(Man(White)))
 board = put(board, { row: 2, col: 6 }, Some(Man(White)))
 
-    play_game() given game(Black, board)
+    play_game() given GameMachine(Black, board)
 }
 
 fn scenario_4() requires Terminal {
@@ -506,7 +506,7 @@ board = put(board, { row: 6, col: 4 }, Some(Man(White)))
 board = put(board, { row: 4, col: 4 }, Some(Man(White)))
 board = put(board, { row: 2, col: 8 }, Some(Man(White)))
 
-    play_game() given game(Black, board)
+    play_game() given GameMachine(Black, board)
 }
 
 fn scenario_5() requires Terminal {
@@ -516,7 +516,7 @@ board = put(board, { row: 5, col: 1 }, Some(Man(Black)))
 board = put(board, { row: 6, col: 4 }, Some(Man(White)))
 board = put(board, { row: 4, col: 4 }, Some(Man(White)))
 
-    play_game() given game(Black, board)
+    play_game() given GameMachine(Black, board)
 }
 
 
@@ -524,7 +524,7 @@ board = put(board, { row: 4, col: 4 }, Some(Man(White)))
 
 effect Ask = | Question -> Int
 effect Log = | Ev(label: String)
-impl stop() for Ask {
+impl Stop for Ask {
     Question, _ => {
         Log.Ev("clause")
         7
@@ -535,7 +535,7 @@ fn main() {
         let value = Ask.Question
         Log.Ev("unreachable")
         value * 2
-    }) given stop()
+    }) given Stop()
 }
 
 
@@ -552,7 +552,7 @@ fn open(acq: String, rel: String, body) {
     bracket(fn { Log.Ev(acq) }, fn(_) { Log.Ev(rel) }, body)
 }
 
-impl abort() for Ask {
+impl Abort for Ask {
     Question, resume => 0
 }
 
@@ -577,7 +577,7 @@ fn nest(n: Int) {
 }
 
 fn deep_discard(n: Int) {
-    nest(n) given abort()
+    nest(n) given Abort()
 }
 
 fn go(k: Int, on_release) {
@@ -602,17 +602,17 @@ fn release_defects_too() {
     bracket(fn { 0 }, fn(_) { down(0) }, fn(_) { 1 / 0 })
 }
 
-impl fails() for Ask {
+impl Fails for Ask {
     Question, resume => 1 / 0
 }
 
 fn clause_defect() {
-    open("acq a", "rel a", fn(_) { Ask.Question }) given fails()
+    open("acq a", "rel a", fn(_) { Ask.Question }) given Fails()
 }
 
 fn count_releases(n: Int) {
     mut released = 0
-    let r = go(n, fn { released = released + 1 }) given abort()
+    let r = go(n, fn { released = released + 1 }) given Abort()
     (r, released)
 }
 
@@ -630,7 +630,7 @@ fn open(acq: String, rel: String, body) {
     bracket(fn { Log.Ev(acq) }, fn(_) { Log.Ev(rel) }, body)
 }
 
-impl abort() for Ask {
+impl Abort for Ask {
     Question, resume => 0
 }
 
@@ -655,7 +655,7 @@ fn nest(n: Int) {
 }
 
 fn deep_discard(n: Int) {
-    nest(n) given abort()
+    nest(n) given Abort()
 }
 
 fn go(k: Int, on_release) {
@@ -681,17 +681,17 @@ fn release_defects_too() {
  () }, fn(_) { 1 / 0 })
 }
 
-impl fails() for Ask {
+impl Fails for Ask {
     Question, resume => 1 / 0
 }
 
 fn clause_defect() {
-    open("acq a", "rel a", fn(_) { Ask.Question }) given fails()
+    open("acq a", "rel a", fn(_) { Ask.Question }) given Fails()
 }
 
 fn count_releases(n: Int) {
     mut released = 0
-    let r = go(n, fn { released = released + 1 }) given abort()
+    let r = go(n, fn { released = released + 1 }) given Abort()
     (r, released)
 }
 
@@ -701,7 +701,7 @@ fn count_releases(n: Int) {
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
@@ -709,7 +709,7 @@ impl add_one() for Choose {
 }
 
 fn main() -> Int {
-    Choose.Value * 2 given add_one
+    Choose.Value * 2 given AddOne
 }
 
 
@@ -729,11 +729,11 @@ fn main() { Ok(1, 2) }
 effect Store =
     | Put(entry: (Int, String)) -> (Int, (Int, String))
 
-impl store() for Store {
+impl StoreImpl for Store {
     Put((id, _) as entry) => (id, entry)
 }
 
-fn main() { Store.Put((7, "x")) given store() }
+fn main() { Store.Put((7, "x")) given StoreImpl() }
 
 
 === corpus-0799345f
@@ -743,7 +743,7 @@ error Refused
 effect Steps =
     | Step(ok: Bool) -> Result<Int, Refused>
 
-machine steps() for Steps {
+machine StepsMachine for Steps {
     state = Int
 
     initial 0
@@ -753,7 +753,7 @@ machine steps() for Steps {
 }
 
 fn main() {
-    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given StepsMachine()
 }
 
 
@@ -773,7 +773,7 @@ fn main() {
 === corpus-0931b79d
 effect Two =
   | A -> Int
-impl bad() for Two {
+impl Bad for Two {
   C => 1
 }
 fn main() { 1 }
@@ -781,7 +781,7 @@ fn main() { 1 }
 === corpus-0c96face
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -789,7 +789,7 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl seeded(a: Int, b: Int) for Counter {
+impl Seeded(a: Int, b: Int) for Counter {
   let base = a * b
   mut n = base
   n = n + 1
@@ -799,12 +799,12 @@ impl seeded(a: Int, b: Int) for Counter {
     n
   }
 }
-fn main() { (Counter.Next, Counter.Next) given seeded(2, 3) }
+fn main() { (Counter.Next, Counter.Next) given Seeded(2, 3) }
 
 === corpus-0f6dc4fd
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -814,13 +814,13 @@ impl counting_from(start: Int) for Counter {
 }
 error Stop
 fn f() { { let n = Counter.Next
- Stop } given counting_from(0) as c }
+ Stop } given CountingFrom(0) as c }
 fn main() { f() }
 
 === corpus-12bdb39c
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -831,7 +831,7 @@ impl counting_from(start: Int) for Counter {
 fn tag(n, offset) { (n, Counter.Next + offset) }
 fn main() {
   { let work = tag(Counter.Next, _)
- (work(0), work(0)) } given counting_from(0)
+ (work(0), work(0)) } given CountingFrom(0)
 }
 
 === corpus-12db0637
@@ -841,7 +841,7 @@ effect Tally =
     | Peek -> (Int, Int)
     | Reset
 
-machine tally() for Tally {
+machine TallyMachine for Tally {
     state =
         | Empty
         | Counting(total: Int, steps: Int)
@@ -869,14 +869,14 @@ fn main() {
         let mid = Tally.Peek
         Tally.Reset
         (before, mid, Tally.Peek)
-    } given tally()
+    } given TallyMachine()
 }
 
 
 === corpus-15e02526
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -884,14 +884,14 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl stop() for Counter {
+impl Stop for Counter {
   Next, resume => 0
 }
 fn main() {
   mut saved = fn { 0 }
   let r = ({ let x = Counter.Next
  saved = fn { inner.Next }
- x } given stop) given counting_from(1) as inner
+ x } given Stop) given CountingFrom(1) as inner
   (r, saved())
 }
 
@@ -903,11 +903,11 @@ fn main() { fact(30) }
 error Denied
 effect Gate =
   | Open(n: Int) -> Result<Int, Denied>
-impl strict() for Gate {
+impl Strict for Gate {
   Open(0) => Denied
   Open(n) => n * 10
 }
-fn main() { (Gate.Open(1), Gate.Open(0)) given strict }
+fn main() { (Gate.Open(1), Gate.Open(0)) given Strict }
 
 === corpus-1d74c8bb
 fn ok() { Ok(1) }
@@ -920,12 +920,12 @@ effect Cell =
     | Put(key: Unit, value: Int) -> Int
     | Get -> Unit
 
-impl cell() for Cell {
+impl CellImpl for Cell {
     Put((), value) => value
     Get => ()
 }
 
-machine unit_state() for Cell {
+machine UnitState for Cell {
     state = Unit
 
     initial ()
@@ -938,14 +938,14 @@ machine unit_state() for Cell {
 
 fn main() {
     let a = match () { () => "unit" }
-    (a, Cell.Put((), 1) given cell(), Cell.Put((), 2) given unit_state(), Cell.Get given unit_state())
+    (a, Cell.Put((), 1) given CellImpl(), Cell.Put((), 2) given UnitState(), Cell.Get given UnitState())
 }
 
 
 === corpus-25dcde93
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -953,7 +953,7 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-fn main() { Counter.Next given counting_from(true) }
+fn main() { Counter.Next given CountingFrom(true) }
 
 === corpus-30158b4b
 fn f() { 1 }
@@ -964,7 +964,7 @@ fn main() { (f, Ok, Err) }
 effect Dial =
     | Turn(n: Int) -> Int
 
-machine dial() for Dial {
+machine DialMachine for Dial {
     state = Int
 
     initial 0
@@ -972,7 +972,7 @@ machine dial() for Dial {
     n, Turn(1) => (n + 1, n + 1)
 }
 
-fn main() { (Dial.Turn(1), Dial.Turn(2)) given dial() }
+fn main() { (Dial.Turn(1), Dial.Turn(2)) given DialMachine() }
 
 
 === corpus-353cad48
@@ -988,13 +988,13 @@ fn main() {
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 
 fn main() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
+    (Directory.Find(42), Directory.Find(7)) given MockDirectory
 }
 
 
@@ -1004,7 +1004,7 @@ fn main() { true && 1 }
 === corpus-3b9242b7
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1012,18 +1012,18 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl trace() for Counter {
+impl Trace for Counter {
   Next, resume => {
     let r = resume(Counter.Next)
     (r, Counter.Next)
   }
 }
-fn main() { ((Counter.Next, Counter.Next) given trace) given counting_from(1) }
+fn main() { ((Counter.Next, Counter.Next) given Trace) given CountingFrom(1) }
 
 === corpus-3d405170
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1032,16 +1032,16 @@ impl counting_from(start: Int) for Counter {
     }
 }
 error Stop
-impl failing() for Counter {
+impl Failing for Counter {
   Next, resume => Stop
 }
-fn f() { { Counter.Next + 1 } given failing }
+fn f() { { Counter.Next + 1 } given Failing }
 fn main() { f() }
 
 === corpus-3ded1063
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1051,11 +1051,11 @@ impl counting_from(start: Int) for Counter {
 }
 effect Log =
   | Info(text: String) -> Int
-impl lengths() for Log {
+impl Lengths for Log {
   Info(text) => Counter.Next
 }
 fn main() {
-  ({ (Log.Info("a"), Counter.Next, Log.Info("b")) } given lengths()) given counting_from(7)
+  ({ (Log.Info("a"), Counter.Next, Log.Info("b")) } given Lengths()) given CountingFrom(7)
 }
 
 === corpus-43434fb8
@@ -1070,7 +1070,7 @@ fn main() { Bad(_)(3) }
 === corpus-46ca1672
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1079,8 +1079,8 @@ impl counting_from(start: Int) for Counter {
     }
 }
 fn main() {
-  let escaped = fn { c.Next } given counting_from(0) as c
-  escaped() given counting_from(5)
+  let escaped = fn { c.Next } given CountingFrom(0) as c
+  escaped() given CountingFrom(5)
 }
 
 === corpus-48e7679d
@@ -1109,7 +1109,7 @@ fn main() { "a" < "b" }
 === corpus-52d65ce0
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1117,19 +1117,19 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-fn main() { Counter.Next() given counting_from(0) }
+fn main() { Counter.Next() given CountingFrom(0) }
 
 === corpus-5441b968
 
 effect Store = | Read(Int) -> Int
-impl store(n) for Store { Read(x) => n + x }
+impl StoreImpl(n) for Store { Read(x) => n + x }
 fn read() { Store.Read }
 fn main() {
     {
         let bound = a.Read(_)
         let current = read()
-        (bound(1), current(1)) given store(10)
-    } given store(5) as a
+        (bound(1), current(1)) given StoreImpl(10)
+    } given StoreImpl(5) as a
 }
 fn unhandled() { read()(1) }
 
@@ -1143,7 +1143,7 @@ fn main() { 1 && true }
 === corpus-553cdd3e
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1151,12 +1151,12 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-fn main() { Counter.Next given counting_from }
+fn main() { Counter.Next given CountingFrom }
 
 === corpus-5d829161
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1167,8 +1167,8 @@ impl counting_from(start: Int) for Counter {
 fn draw() { Counter.Next }
 fn later() { fn { draw() } }
 fn main() {
-  let work = later() given counting_from(1)
-  (work() given counting_from(10), work() given counting_from(20), draw() given counting_from(1))
+  let work = later() given CountingFrom(1)
+  (work() given CountingFrom(10), work() given CountingFrom(20), draw() given CountingFrom(1))
 }
 
 === corpus-5f574de4
@@ -1188,7 +1188,7 @@ fn main() { f((1, 2)) }
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
@@ -1196,7 +1196,7 @@ impl add_one() for Choose {
 }
 
 fn main() -> Int {
-    (Choose.Value * 2) given add_one
+    (Choose.Value * 2) given AddOne
 }
 
 
@@ -1207,7 +1207,7 @@ effect Count =
 
 fn double(n) { n * 2 }
 
-machine count() for Count {
+machine CountMachine for Count {
     state = Int
 
     initial 21
@@ -1218,13 +1218,13 @@ machine count() for Count {
     }
 }
 
-fn main() { Count.Get given count() }
+fn main() { Count.Get given CountMachine() }
 
 
 === corpus-639bcf8f
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1233,7 +1233,7 @@ impl counting_from(start: Int) for Counter {
     }
 }
 fn main() {
-  let c = counting_from
+  let c = CountingFrom
   let configured = c(3)
   (Counter.Next given configured, Counter.Next given configured, configured, c, Counter)
 }
@@ -1242,10 +1242,10 @@ fn main() {
 error Denied
 effect Gate =
   | Open(n: Int) -> Int
-impl strict() for Gate {
+impl Strict for Gate {
   Open(n) => Denied
 }
-fn main() { Gate.Open(1) given strict }
+fn main() { Gate.Open(1) given Strict }
 
 === corpus-674628ff
 fn f(a, b) { a }
@@ -1262,7 +1262,7 @@ error internal
 effect Grade =
     | Of(score: Int) -> String
 
-impl grading() for Grade {
+impl Grading for Grade {
     Of(score) => match score >= 50 {
         true => "pass"
         false => "fail"
@@ -1276,7 +1276,7 @@ fn main() {
             Err(_) => "?"
         }
     }
-    (Grade.Of(70), Grade.Of(10), label(Ok("x"))) given grading()
+    (Grade.Of(70), Grade.Of(10), label(Ok("x"))) given Grading()
 }
 
 
@@ -1288,7 +1288,7 @@ effect ATM =
     | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -1315,7 +1315,7 @@ fn session() {
     receipt
 }
 
-fn main() { (session() given atm()) given bank(connection) }
+fn main() { (session() given Atm()) given bank(connection) }
 
 
 === corpus-6cf7bb46
@@ -1343,7 +1343,7 @@ fn main() { (10 |> sub(3), 3 |> sub(10, _), 10 <| sub(3), 3 <| sub(_, 10)) }
 === corpus-74d9273d
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1351,10 +1351,10 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl doubled() for Counter {
+impl Doubled for Counter {
   Next => Counter.Next * 2
 }
-fn main() { ((Counter.Next, Counter.Next) given doubled()) given counting_from(5) }
+fn main() { ((Counter.Next, Counter.Next) given Doubled()) given CountingFrom(5) }
 
 === corpus-7ac1edef
 fn main() {
@@ -1406,7 +1406,7 @@ fn main() { Err(Ok(1)) }
 effect Counter =
     | Next -> Int
 
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut n = start
 
     Next => {
@@ -1418,7 +1418,7 @@ impl counting(start: Int) for Counter {
 fn main() {
     let value = "outer"
     match Ok(5) {
-        Ok(_) as value => (value, c.Next given counting(10) as c)
+        Ok(_) as value => (value, c.Next given Counting(10) as c)
         Err(_) => (Ok(0), 0)
     }
 }
@@ -1446,7 +1446,7 @@ fn main() { fn(x) { x } }
 === corpus-8bca0046
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1455,7 +1455,7 @@ impl counting_from(start: Int) for Counter {
     }
 }
 fn main() {
-  let r = { c } given counting_from(0) as c
+  let r = { c } given CountingFrom(0) as c
   1 given r
 }
 
@@ -1507,12 +1507,12 @@ effect Two =
     | A -> Int
     | B -> Int
 
-impl only_a() for Two {
+impl OnlyA for Two {
     A => 1
 }
 
 fn main() -> Int {
-    Two.A + Two.B given only_a()
+    Two.A + Two.B given OnlyA()
 }
 
 
@@ -1533,13 +1533,13 @@ fn main() { 1 ? { 2 } }
 === corpus-9e4e7c3a
 effect Log =
   | Info(text: String) -> Int
-impl count() for Log {
+impl Count for Log {
   Info(t) => 1
 }
 fn main() {
   let info = Log.Info
   let bound = Log.Info(_)
-  ((info("a"), bound("b"), info) given count, info, Log)
+  ((info("a"), bound("b"), info) given Count, info, Log)
 }
 
 === corpus-9e69a520
@@ -1555,10 +1555,10 @@ fn main() { E(1, 2) }
 error E
 effect Ask =
   | Get -> Int
-impl give() for Ask {
+impl Give for Ask {
   Get => E
 }
-fn main() { Ask.Get given give }
+fn main() { Ask.Get given Give }
 
 === corpus-a053907b
 fn main() { 100000000000000000000 == 100000000000000000000 }
@@ -1569,7 +1569,7 @@ fn main() { (2 * 3 + 4 - -5, 7 < 8, 8 <= 8, 9 > 10, 10 >= 11) }
 === corpus-a1afb2b4
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1580,7 +1580,7 @@ impl counting_from(start: Int) for Counter {
 fn main() {
   let start = 10
   { let first = Counter.Next
- first + Counter.Next } given counting_from(start)
+ first + Counter.Next } given CountingFrom(start)
 }
 
 === corpus-a23ffd89
@@ -1612,7 +1612,7 @@ fn main() { f(_, 2)(1, 3) }
 === corpus-a94c5060
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1620,7 +1620,7 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-fn main() { Counter.Next given counting_from(1, 2) }
+fn main() { Counter.Next given CountingFrom(1, 2) }
 
 === corpus-a99a18a1
 fn main() { a < b <= c > d >= e - f }
@@ -1632,11 +1632,11 @@ fn main() { x <| f(1) <| (g(_)) }
 error Denied
 effect Gate =
   | Open(n: Int) -> Result<Int, Denied>
-impl strict() for Gate {
+impl Strict for Gate {
   Open(n) => Denied
 }
 fn f() { Gate.Open(1)! + 1 }
-fn main() { (f() given strict, 2) }
+fn main() { (f() given Strict, 2) }
 
 === corpus-aab01058
 fn main() { a ? { 1 } ?? b ? { 2 } ?? { 3 } }
@@ -1655,10 +1655,10 @@ fn main() { -(99999999999999999999 - 99999999999999999998) }
 === corpus-ad7e05e9
 effect Only =
   | Get(n: Int) -> Int
-impl ones() for Only {
+impl Ones for Only {
   Get(1) => 1
 }
-fn main() { (Only.Get(1), Only.Get(2)) given ones }
+fn main() { (Only.Get(1), Only.Get(2)) given Ones }
 
 === corpus-aefa7bb6
 error runtime 5:5 "Unknown constructor Some in a pattern"
@@ -1666,7 +1666,7 @@ error runtime 5:5 "Unknown constructor Some in a pattern"
 === corpus-b01b60cc
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1674,18 +1674,18 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl later() for Counter {
+impl Later for Counter {
   Next, resume => {
     let k = resume
     k(3) + 100
   }
 }
-fn main() { (Counter.Next + 1) * 2 given later }
+fn main() { (Counter.Next + 1) * 2 given Later }
 
 === corpus-b0f3d881
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1696,9 +1696,9 @@ impl counting_from(start: Int) for Counter {
 fn main() {
   {
     let a = Counter.Next
-    let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+    let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
     (a, middle, Counter.Next)
-  } given counting_from(10) as first
+  } given CountingFrom(10) as first
 }
 
 === corpus-b21836cc
@@ -1711,7 +1711,7 @@ fn main() { compose(inc, dbl)(5) }
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -1730,7 +1730,7 @@ fn two_pairs() {
 }
 
 fn main() {
-    two_pairs() given counting_from(10)
+    two_pairs() given CountingFrom(10)
 }
 
 
@@ -1761,7 +1761,7 @@ fn main() {
 effect Counter =
     | Next -> Int
 
-impl counting() for Counter {
+impl Counting for Counter {
     mut n = 0
 
     Next => {
@@ -1778,14 +1778,14 @@ fn main() {
             _ => "many"
         }
         (picked, Counter.Next)
-    } given counting()
+    } given Counting()
 }
 
 
 === corpus-c19f8758
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1798,7 +1798,7 @@ fn main() { Counter.Prev }
 === corpus-c1f49204
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1807,7 +1807,7 @@ impl counting_from(start: Int) for Counter {
     }
 }
 fn main() {
-  let r = { c } given counting_from(0) as c
+  let r = { c } given CountingFrom(0) as c
   r
 }
 
@@ -1860,7 +1860,7 @@ fn main() {
 }
 
 === corpus-cabfd115
-impl lost() for Missing {
+impl Lost for Missing {
   A => 1
 }
 fn main() { 1 }
@@ -1886,7 +1886,7 @@ fn main() { 1(2) }
 === corpus-d331e879
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1897,9 +1897,9 @@ impl counting_from(start: Int) for Counter {
 fn main() {
   {
     let a = Counter.Next
-    let b = { Counter.Next given first } given counting_from(100)
+    let b = { Counter.Next given first } given CountingFrom(100)
     (a, b, Counter.Next)
-  } given counting_from(1) as first
+  } given CountingFrom(1) as first
 }
 
 === corpus-d38bd5ca
@@ -1909,7 +1909,7 @@ fn main() { (f(1, _, 3)(2), f(_, 2, _)(1, 3), f(1, _, _)(2, 3)) }
 === corpus-d3d2daea
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1917,13 +1917,13 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl stop() for Counter {
+impl Stop for Counter {
   Next, resume => 0
 }
 fn main() {
-  let inner = fn { Counter.Next } given counting_from(1) as c
+  let inner = fn { Counter.Next } given CountingFrom(1) as c
   ({ let n = Counter.Next
- (n, c.Next) } given counting_from(5) as c) given stop
+ (n, c.Next) } given CountingFrom(5) as c) given Stop
 }
 
 === corpus-d5146ff8
@@ -1950,7 +1950,7 @@ fn main() { 5 <- pair(1) }
 effect Door =
     | Flip -> Int
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Open(times: Int)
@@ -1963,7 +1963,7 @@ machine door() for Door {
     }
 }
 
-fn main() { (Door.Flip, Door.Flip) given door() }
+fn main() { (Door.Flip, Door.Flip) given DoorMachine() }
 
 
 === corpus-dc8575d3
@@ -1972,7 +1972,7 @@ fn main() { false || 1 }
 === corpus-ddbd678c
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -1980,23 +1980,23 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl twice() for Counter {
+impl Twice for Counter {
   Next, resume => {
     let a = resume(1)
     let b = resume(2)
     a + b
   }
 }
-fn main() { Counter.Next given twice() }
+fn main() { Counter.Next given Twice() }
 
 === corpus-de5a2f5f
 effect Directory =
   | Find(id: Int) -> String
-impl mock() for Directory {
+impl Mock for Directory {
   Find(42) => "alice"
   Find(_) => "nobody"
 }
-fn main() { (Directory.Find(42), Directory.Find(7)) given mock }
+fn main() { (Directory.Find(42), Directory.Find(7)) given Mock }
 
 === corpus-df51fbbf
 fn main() { Ok(1)!(2) }
@@ -2005,7 +2005,7 @@ fn main() { Ok(1)!(2) }
 effect Two =
   | A -> Int
   | B -> Int
-impl bad() for Two {
+impl Bad for Two {
   A(x) => 1
 }
 fn main() { 1 }
@@ -2019,7 +2019,7 @@ fn main() {
 === corpus-e4dd2fe7
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2027,11 +2027,11 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl stop() for Counter {
+impl Stop for Counter {
   Next, resume => 0
 }
 fn main() { { let n = Counter.Next
- n + 100 } given stop }
+ n + 100 } given Stop }
 
 === corpus-e5fe595a
 fn inc(x) { x + 1 }
@@ -2065,7 +2065,7 @@ fn main() { (find(0), find(3)) }
 === corpus-e86a4d8e
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2083,7 +2083,7 @@ fn main() { (f(), f()()) }
 === corpus-eb90bb01
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2091,19 +2091,19 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
   Next, resume => resume(value)
 }
-fn main() { (Counter.Next, Counter.Next) given fixed(7) }
+fn main() { (Counter.Next, Counter.Next) given Fixed(7) }
 
 === corpus-ed2e59c3
 effect Pairs =
   | Put(key: String, value: (Int, Int)) -> Int
-impl sums() for Pairs {
+impl Sums for Pairs {
   Put("zero", _) => 0
   Put(k, (a, b)) => a + b
 }
-fn main() { (Pairs.Put("zero", (1, 2)), Pairs.Put("x", (3, 4))) given sums }
+fn main() { (Pairs.Put("zero", (1, 2)), Pairs.Put("x", (3, 4))) given Sums }
 
 === corpus-ee71e578
 fn g() { 1 }
@@ -2112,13 +2112,13 @@ fn main() { g()! }
 === corpus-ef8724e4
 effect Choose =
   | Value -> Int
-impl add_one() for Choose {
+impl AddOne for Choose {
   Value, resume => {
     let answer = resume(10)
     answer + 1
   }
 }
-fn main() { (Choose.Value * 2 given add_one, Choose.Value + Choose.Value given add_one) }
+fn main() { (Choose.Value * 2 given AddOne, Choose.Value + Choose.Value given AddOne) }
 
 === corpus-f0c0b458
 fn main() { Ok(_)(1) }
@@ -2135,7 +2135,7 @@ fn main() { (check(2), check(3), twice(2), twice(1), Err(Odd(3)) == Err(Odd(3)))
 === corpus-fa0d3539
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2143,11 +2143,11 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl grab() for Counter {
+impl Grab for Counter {
   Next, resume => resume
 }
 fn main() {
-  let k = Counter.Next given grab()
+  let k = Counter.Next given Grab()
   (k, k(1))
 }
 
@@ -2190,7 +2190,7 @@ effect ATM =
     | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -2217,14 +2217,14 @@ fn session() {
     receipt
 }
 
-fn main() { (session() given atm()) given bank(connection) }
+fn main() { (session() given Atm()) given bank(connection) }
 
 effect Game =
     | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
     | Resign -> Unit
     | Winner -> Result<Player, InProgress>
 
-machine game() for Game {
+machine GameMachine for Game {
     state =
         | Choosing(player: Player)
         | Jumping(player: Player, piece: Square)
@@ -2256,7 +2256,7 @@ machine game() for Game {
 }
 
 // Setup statements between `state` and `initial`, and a requires row.
-machine ledger(limit: Int) for Account requires { Clock, Audit } {
+machine Ledger(limit: Int) for Account requires { Clock, Audit } {
     state = Int
 
     let opening = Clock.Now
@@ -2270,7 +2270,7 @@ machine ledger(limit: Int) for Account requires { Clock, Audit } {
 }
 
 // Inline effect: the machine declares `Toggle` itself.
-machine toggle() {
+machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -2289,12 +2289,12 @@ machine toggle() {
 
 // A live reference shared through `as`.
 fn shared() {
-    let a = ATM.Logout given atm() as machine_ref
+    let a = ATM.Logout given Atm() as machine_ref
     ATM.Logout given machine_ref
 }
 
 // Grouped clauses, aliases and mixed layouts.
-machine grouped() for ATM {
+machine Grouped for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -2324,7 +2324,7 @@ fn aliases(x) {
     }
 }
 
-impl handler() for ATM {
+impl Handler for ATM {
     Withdraw(amount as a) => a
     Logout => 1
 }
@@ -2334,7 +2334,7 @@ effect G =
     | Winner -> Unit
 
 // Aliases in arguments and on `_`/parenthesised or-patterns; not on operation heads.
-machine wild() for G {
+machine Wild for G {
     state = | A | B
     initial A
     A, Op(Money(n) as m) => A
@@ -2354,7 +2354,7 @@ fn main() { 1 |> add(2) }
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2362,14 +2362,14 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-fn repeat(n, acc) { n == 0 ? { acc } ?? { repeat(n - 1, acc + (Counter.Next given counting_from(n))) } }
+fn repeat(n, acc) { n == 0 ? { acc } ?? { repeat(n - 1, acc + (Counter.Next given CountingFrom(n))) } }
          fn main() { repeat(100000, 0) }
 
 === effects-0ff6a0e7
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2377,17 +2377,17 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
             Next, resume => resume(value) + 0
          }
          fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
-         fn main() { sum(100000) given fixed(2) }
+         fn main() { sum(100000) given Fixed(2) }
 
 === effects-1ad8e144
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2402,7 +2402,7 @@ effect Ask =
 
 === effects-1b1426a1
 {CHURN}
-         impl churny() for Counter {{
+         impl Churny for Counter {{
             Next, resume => {{
                 churn(50000)
                 resume(1)
@@ -2413,14 +2413,14 @@ effect Ask =
                 let a = 5
                 let g = fn {{ a }}
                 Counter.Next + g()
-            }} given churny
+            }} given Churny
          }}
 
 === effects-2f40f7a0
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2428,17 +2428,17 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
             Next, resume => resume(value) + 0
          }
          fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
-         fn main() { sum(1000000) given fixed(2) }
+         fn main() { sum(1000000) given Fixed(2) }
 
 === effects-3a4bc59f
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2450,13 +2450,13 @@ impl counting_from(start: Int) for Counter {
 fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
  churn(n - 1) } }
 
-         fn main() { (Counter.Next, churn(50000), Counter.Next) given counting_from(3) }
+         fn main() { (Counter.Next, churn(50000), Counter.Next) given CountingFrom(3) }
 
 === effects-50988128
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2467,9 +2467,9 @@ impl counting_from(start: Int) for Counter {
 fn main() {
             {
                 let a = Counter.Next
-                let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+                let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
                 (a, middle, Counter.Next)
-            } given counting_from(10) as first
+            } given CountingFrom(10) as first
          }
 
 === effects-593a1bfc
@@ -2480,7 +2480,7 @@ fn main() {
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2492,7 +2492,7 @@ impl counting_from(start: Int) for Counter {
 fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
  churn(n - 1) } }
 
-         impl churny() for Counter {
+         impl Churny for Counter {
             Next, resume => {
                 churn(50000)
                 resume(1)
@@ -2503,14 +2503,14 @@ fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
                 let a = 5
                 let g = fn { a }
                 Counter.Next + g()
-            } given churny
+            } given Churny
          }
 
 === effects-80d50aed
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2519,13 +2519,13 @@ impl counting_from(start: Int) for Counter {
     }
 }
 fn sum(n) { n == 0 ? { 0 } ?? { Counter.Next + sum(n - 1) } }
-         fn main() { sum(100000) given counting_from(1) }
+         fn main() { sum(100000) given CountingFrom(1) }
 
 === effects-a67c5cb8
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2533,14 +2533,14 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given counting_from(n) } }
+fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given CountingFrom(n) } }
          fn main() { nest(100000) }
 
 === effects-c1547ffc
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2552,13 +2552,13 @@ fn count(n) { n == 0 ? { Counter.Next } ?? {
             let _ = Counter.Next
             count(n - 1)
         } }
-        fn main() { count(10000) given counting_from(1) }
+        fn main() { count(10000) given CountingFrom(1) }
 
 === effects-c1d9e90a
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2579,14 +2579,14 @@ fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
                 let b = Ask.Get
                 churn(30000)
                 (a, b, Counter.Next)
-            } given counting_from(7)
+            } given CountingFrom(7)
          }
 
 === effects-c82a1f3a
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2602,7 +2602,7 @@ fn review(text: String) -> (Int, Bool) {
         let n = Counter.Next
         let ok = Approval.Wait(text)
         ok ? { (n, true) } ?? { (0 - n, false) }
-    } given counting_from(1)
+    } given CountingFrom(1)
 }
 
 
@@ -2610,7 +2610,7 @@ fn review(text: String) -> (Int, Bool) {
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2622,17 +2622,17 @@ effect Ask =
             | Get -> Int
          effect Other =
             | Ping -> Int
-         impl pong() for Other {
+         impl Pong for Other {
             Ping => 0
          }
-         fn nest(n) { n == 0 ? { Ask.Get + Counter.Next } ?? { nest(n - 1) given pong() } }
-         fn main() { nest(10000) given counting_from(5) }
+         fn nest(n) { n == 0 ? { Ask.Get + Counter.Next } ?? { nest(n - 1) given Pong() } }
+         fn main() { nest(10000) given CountingFrom(5) }
 
 === effects-ebdffb66
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2648,7 +2648,7 @@ effect Ask =
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -2656,14 +2656,14 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl relay() for Counter {
+impl Relay for Counter {
             Next => Counter.Next + 1
          }
-         impl stop() for Counter {
+         impl Stop for Counter {
             Next, resume => 0
          }
-         fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given relay() } }
-         fn main() { (nest(100000) given stop, nest(1000) given counting_from(0)) }
+         fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given Relay() } }
+         fn main() { (nest(100000) given Stop, nest(1000) given CountingFrom(0)) }
 
 === effects-ff4fae5f
 {CHURN}
@@ -3086,14 +3086,14 @@ fn main() -> Int requires Ask { pick(1) + pick(200) }
 === fast_path-08014ad6
 effect Probe =
     | Look(value: Int) -> Int
-impl stop_at(limit: Int) for Probe {
+impl StopAt(limit: Int) for Probe {
     Look(value), k => value >= limit ? { value * 100 } ?? { k(value) }
 }
 fn search(n: Int) -> Int requires Probe { mut i = 0
  while i < n { Probe.Look(i)
  i = i + 1 }
  -1 }
-fn main() -> (Int, Int) { (search(50) given stop_at(10), search(5) given stop_at(10)) }
+fn main() -> (Int, Int) { (search(50) given StopAt(10), search(5) given StopAt(10)) }
 
 === fast_path-09018ce5
 fn f(r) { r?.x ?? 0 }
@@ -3140,13 +3140,13 @@ fn main() -> Int requires Log {
 === fast_path-0b9a21fe
 effect Log =
     | Ev(n: Int) -> Int
-impl esc() for Log {
+impl Esc for Log {
     Ev(n), k => n > 2 ? { n } ?? { k(n) }
 }
 fn f() -> Int requires Log { mut i = 0
  loop { i = i + 1
  Log.Ev(i) } }
-fn main() -> Int { f() given esc() }
+fn main() -> Int { f() given Esc() }
 
 === fast_path-0e9fb04d
 fn main() { mut i = 0
@@ -3158,7 +3158,7 @@ error Oops
 effect Try =
     | Go(n: Int) -> Result<Int, Oops>
 fn check(n: Int) -> Result<Int, Oops> { n > 2 ? { Err(Oops) } ?? { Ok(n * 10) } }
-impl trying() for Try {
+impl Trying for Try {
     Go(n) => {
         let v = check(n)!
         Ok(v + 1)
@@ -3169,7 +3169,7 @@ fn run(n: Int) -> Result<Int, Oops> requires Try { mut t = 0
  while i < n { t = t + Try.Go(i)!
  i = i + 1 }
  Ok(t) }
-fn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given trying(), run(5) given trying()) }
+fn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given Trying(), run(5) given Trying()) }
 
 === fast_path-12228f6f
 fn compose(f, g) { fn(x) { g(f(x)) } }
@@ -3223,7 +3223,7 @@ fn main() { let p = { x: 1 }
 === fast_path-22912dbb
 effect Emit =
     | Yield(value: Int) -> Int
-impl summing() for Emit {
+impl Summing for Emit {
     mut total = 0
     Yield(value), k => {
         mut j = 0
@@ -3237,18 +3237,18 @@ fn produce(n: Int) -> Int requires Emit { mut last = 0
  while i < n { last = Emit.Yield(i)
  i = i + 1 }
  last }
-fn main() -> Int { produce(300) given summing() }
+fn main() -> Int { produce(300) given Summing() }
 
 === fast_path-23eae8b4
 effect Div =
     | By(n: Int) -> Int
-impl dividing() for Div {
+impl Dividing for Div {
     By(n) => {
         let q = 10 / n
         q
     }
 }
-fn main() -> Int { (Div.By(5) + Div.By(0)) given dividing() }
+fn main() -> Int { (Div.By(5) + Div.By(0)) given Dividing() }
 
 === fast_path-25cd7720
 effect Ask =
@@ -3392,10 +3392,10 @@ effect Ask =
     | Get(n: Int) -> Int
 effect Inner =
     | Twice(n: Int) -> Int
-impl twice() for Inner {
+impl TwiceImpl for Inner {
     Twice(n) => Ask.Get(n) + Ask.Get(n + 1)
 }
-fn main() -> Int requires Ask { (Inner.Twice(3) + Inner.Twice(10)) given twice() }
+fn main() -> Int requires Ask { (Inner.Twice(3) + Inner.Twice(10)) given TwiceImpl() }
 
 === fast_path-540be623
 fn main() { let n = 3
@@ -3430,14 +3430,14 @@ fn main() { (f(4), f(20)) }
 === fast_path-59ed87f8
 effect Classify =
     | Of(n: Int) -> String
-impl classes() for Classify {
+impl Classes for Classify {
     Of(n) => match n {
         0 => "zero"
         m ?> m < 0 => "negative"
         _ => "positive"
     }
 }
-fn main() -> (String, String, String) { (Classify.Of(0), Classify.Of(-3), Classify.Of(9)) given classes() }
+fn main() -> (String, String, String) { (Classify.Of(0), Classify.Of(-3), Classify.Of(9)) given Classes() }
 
 === fast_path-5df16bb1
 fn get(r) { r.x }
@@ -3453,7 +3453,7 @@ error Bad
 effect Parse =
     | Item(s: Int) -> Result<Int, Bad>
 fn ok(n: Int) -> Result<Int, Bad> { n < 0 ? { Err(Bad) } ?? { Ok(n) } }
-impl parser() for Parse {
+impl Parser for Parse {
     Item(s) => match s {
         0 => Ok(0)
         n => Ok(ok(n - 5)! * 2)
@@ -3462,7 +3462,7 @@ impl parser() for Parse {
 fn all(xs: List<Int>) -> Result<Int, Bad> requires Parse { mut t = 0
  for x in xs { t = t + Parse.Item(x)! }
  Ok(t) }
-fn main() -> (Result<Int, Bad>, Result<Int, Bad>) { (all([0, 6, 9]) given parser(), all([7, 2, 8]) given parser()) }
+fn main() -> (Result<Int, Bad>, Result<Int, Bad>) { (all([0, 6, 9]) given Parser(), all([7, 2, 8]) given Parser()) }
 
 === fast_path-6571b83a
 fn main() { mut i = 0
@@ -3578,7 +3578,7 @@ effect Ask =
 effect Emit =
     | Yield(value: Int) -> Result<Int, Oops>
 fn check(n: Int) -> Result<Int, Oops> { n > 40 ? { Err(Oops) } ?? { Ok(n) } }
-impl relay() for Emit {
+impl Relay for Emit {
     Yield(value) => {
         let h = check(Ask.Get(value))!
         Ok(h * 2)
@@ -3589,7 +3589,7 @@ fn produce(n: Int) -> Result<Int, Oops> requires { Emit, Ask } { mut t = 0
  while i < n { t = t + Emit.Yield(i * 10)!
  i = i + 1 }
  Ok(t) }
-fn main() -> Result<Int, Oops> requires Ask { produce(8) given relay() }
+fn main() -> Result<Int, Oops> requires Ask { produce(8) given Relay() }
 
 === fast_path-834b9a9c
 fn f(v) { match v {
@@ -3673,7 +3673,7 @@ fn main() { f(1000) }
 === fast_path-927a2d9d
 effect Counter =
     | Next -> Int
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut current = start
     Next => {
         let v = current
@@ -3686,7 +3686,7 @@ fn drain(n: Int) -> Int requires Counter { mut t = 0
  while i < n { t = t + Counter.Next
  i = i + 1 }
  t }
-fn main() -> Int { drain(100) given counting(5) }
+fn main() -> Int { drain(100) given Counting(5) }
 
 === fast_path-92ac44c7
 fn main() { mut i = 0
@@ -3705,16 +3705,16 @@ fn main() { let x = 1
 === fast_path-98ebb28b
 effect Log =
     | Ev(n: Int) -> Int
-impl outer() for Log {
+impl Outer for Log {
     Ev(n), k => k(n * 2)
 }
-impl inner() for Log {
+impl Inner for Log {
     Ev(n) => n + 1000
 }
 fn f() -> Int requires Log { mut t = 0
  for i in 1..3 { t = t + Log.Ev(i) }
  t }
-fn main() -> Int { (f() given inner()) given outer() }
+fn main() -> Int { (f() given Inner()) given Outer() }
 
 === fast_path-9ea06851
 fn main() { let p = { x: [1, 2], y: { z: 3 } }
@@ -3847,7 +3847,7 @@ fn main() { (x({ x: 1 }), x({ y: 2 })) }
 error Oops
 effect Try =
     | Go(n: Int) -> Result<Int, Oops>
-impl trying() for Try {
+impl Trying for Try {
     Go(n) => n > 2 ? { Oops } ?? { Ok(n) }
 }
 fn run(n: Int) -> Result<Int, Oops> requires Try { mut t = 0
@@ -3855,7 +3855,7 @@ fn run(n: Int) -> Result<Int, Oops> requires Try { mut t = 0
  while i < n { t = t + Try.Go(i)!
  i = i + 1 }
  Ok(t) }
-fn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given trying(), run(5) given trying()) }
+fn main() -> (Result<Int, Oops>, Result<Int, Oops>) { (run(3) given Trying(), run(5) given Trying()) }
 
 === fast_path-cf48899a
 fn main() { let p = { a: { b: { c: 7 } } }
@@ -3864,12 +3864,12 @@ fn main() { let p = { a: { b: { c: 7 } } }
 === fast_path-d08d3c80
 effect Log =
     | Ev(n: Int) -> Int
-impl once() for Log {
+impl Once for Log {
     Ev(n), k => { let a = k(n)
  a + k(n) }
 }
 fn f() -> Int requires Log { Log.Ev(1) + 1 }
-fn main() -> Int { f() given once() }
+fn main() -> Int { f() given Once() }
 
 === fast_path-d4575af5
 fn x(p) { p.x }
@@ -4005,13 +4005,13 @@ fn main() { churn(30000, 0) }
 === fast_path-e8876a2c
 effect Log =
     | Ev(n: Int) -> Int
-impl esc() for Log {
+impl Esc for Log {
     Ev(n), k => n > 2 ? { n } ?? { k(n) }
 }
 fn f() -> Int requires Log { bracket(fn { 0 }, fn(_) { Log.Ev(100) }, fn(_) { mut i = 0
  loop { i = i + 1
  Log.Ev(i) } }) }
-fn main() -> Int requires Log { f() given esc() }
+fn main() -> Int requires Log { f() given Esc() }
 
 === fast_path-e93b70c4
 fn main() { mut n = 0
@@ -4061,13 +4061,13 @@ fn main() { (f(Some(2)), f(None)) }
 === fast_path-fcff32ae
 effect Log =
     | Ev(n: Int) -> Int
-impl twice() for Log {
+impl Twice for Log {
     Ev(n), k => k(n) + k(n + 1)
 }
 fn f() -> Int requires Log { mut t = 0
  for i in 1..2 { t = t + Log.Ev(i) }
  t }
-fn main() -> Int { f() given twice() }
+fn main() -> Int { f() given Twice() }
 
 === fast_path-fee305c6
 fn main() { (Ok(1), Err(2), Some(3), None, Some(None) == Some(None), Ok(Some(1)) == Ok(Some(1))) }
@@ -4147,25 +4147,25 @@ fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { let _ = Log.Ev
 === fast_path_typed-768ed0c0
 effect Log =
     | Ev(n: Int) -> Int
-impl esc() for Log {
+impl Esc for Log {
     Ev(n), k => n > 2 ? { n } ?? { k(n) }
 }
 fn f() -> Int requires Log { bracket(fn { 0 }, fn(_) { let _ = Log.Ev(100)
  () }, fn(_) { mut i = 0
  loop { i = i + 1
  Log.Ev(i) } }) }
-fn main() -> Int requires Log { f() given esc() }
+fn main() -> Int requires Log { f() given Esc() }
 
 === fast_path_typed-9b2aa0f1
 effect Log =
     | Ev(n: Int) -> Int
-impl twice() for Log {
+impl Twice for Log {
     Ev(n), k => 2 * k(n + 1)
 }
 fn f() -> Int requires Log { mut t = 0
  for i in 1..2 { t = t + Log.Ev(i) }
  t }
-fn main() -> Int { f() given twice() }
+fn main() -> Int { f() given Twice() }
 
 === fast_path_typed-a1e4cdbc
 effect Ask =
@@ -4248,12 +4248,12 @@ fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic
 === machines-0bded116
 effect E =
             | Get -> Int
-         machine m() for E {
+         machine M for E {
             state = Int
             initial 0
             n, Get => n
          }
-         fn main() { E.Get given m() }
+         fn main() { E.Get given M() }
 
 === machines-151ccd8a
 {CHECKERS}
@@ -4267,7 +4267,7 @@ effect E =
 error Empty
          effect E =
             | Get -> Result<Int, Empty>
-         machine m() for E {
+         machine M for E {
             state = Int
             initial 4
             n, Get => {
@@ -4275,25 +4275,25 @@ error Empty
                 (next, n)
             }
          }
-         fn main() { E.Get given m() }
+         fn main() { E.Get given M() }
 
 === machines-51bd5189
 effect Echo =
             | Ask(target: Echo) -> Int
             | Value -> Int
-         machine echo(value: Int) for Echo {
+         machine EchoMachine(value: Int) for Echo {
             state = Int
             initial value
             n, Ask(target) => (n, target.Value)
             n, Value => (n, n)
          }
-         fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
-         fn own() { Echo.Ask(me) given echo(1) as me }
+         fn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }
+         fn own() { Echo.Ask(me) given EchoMachine(1) as me }
 
 === machines-66620f1a
 effect Count =
             | Get -> Int
-         machine count() for Count {
+         machine CountMachine for Count {
             state = Int
             initial 1
             n, Get => (n + 1, n)
@@ -4302,7 +4302,7 @@ effect Count =
             let r = {
                 Count.Get
                 me
-            } given count() as me
+            } given CountMachine() as me
             r.Get
          }
 
@@ -4315,7 +4315,7 @@ error Full
             | Try -> Result<Unit, Full>
             | Maybe -> Unit?
             | Read -> Pair<Int>
-         machine m() for C {
+         machine M for C {
             state = Pair<Int>
             initial (0, 0)
             (a, b), Bump => (a + 1, b)
@@ -4327,7 +4327,7 @@ error Full
             let t = C.Try
             let u = C.Try
             let o = C.Maybe
-            (t, u, o, C.Read) } given m() }
+            (t, u, o, C.Read) } given M() }
 
 === machines-b742ac8f
 effect Keep =
@@ -4336,26 +4336,26 @@ effect Keep =
           churn(n - 1) } }
          fn make(k) { let base = k * 2
           fn { base + 1 } }
-         machine keep() for Keep {
+         machine KeepMachine for Keep {
             state = _
             initial make(20)
             f, Peek => (f, f())
          }
          fn main() { { let a = Keep.Peek
           churn(50000)
-          (a, Keep.Peek) } given keep() }
+          (a, Keep.Peek) } given KeepMachine() }
 
 === machines-ee163148
 effect Door =
             | Open
-         machine door() for Door {
+         machine DoorMachine for Door {
             state =
                 | Shut
                 | Ajar
             initial 5
             _, Open => Ajar
          }
-         fn main() { Door.Open given door() }
+         fn main() { Door.Open given DoorMachine() }
 
 === machines-ee170541
 error Empty
@@ -4363,7 +4363,7 @@ effect Gauge =
     | Fill(n: Int) -> Result<Unit, Empty>
     | Read -> Result<Int, Empty>
     | Peek -> Int
-machine gauge() for Gauge {
+machine GaugeMachine for Gauge {
     state = Int
     initial 0
     n, Fill(0) => Empty
@@ -4372,19 +4372,19 @@ machine gauge() for Gauge {
     n, Read => (n, n)
     n, Peek => (n, n)
 }
-fn main() { (Gauge.Read, Gauge.Fill(0), Gauge.Fill(3), Gauge.Read, Gauge.Peek) given gauge() }
+fn main() { (Gauge.Read, Gauge.Fill(0), Gauge.Fill(3), Gauge.Read, Gauge.Peek) given GaugeMachine() }
 
 
 === machines-efaa147e
 effect Tick =
             | Tick -> Int
          fn spin(n) { n == 0 ? { 0 } ?? { spin(n - 1) } }
-         machine ticks() for Tick {
+         machine Ticks for Tick {
             state = Int
             initial 0
             n, Tick => (n + 1 + spin(200), n)
          }
-         fn main() { (Tick.Tick, Tick.Tick, Tick.Tick) given ticks() }
+         fn main() { (Tick.Tick, Tick.Tick, Tick.Tick) given Ticks() }
 
 === optimizer-0815393b
 fn sq(x: Int) -> Int { x * x }
@@ -4807,10 +4807,10 @@ effect Acc =
     | Put(n: Int) -> Int
 effect Host =
     | Ping(n: Int) -> Int
-impl adding(a: Int) for Ask {
+impl Adding(a: Int) for Ask {
     Get(n) => a + n
 }
-impl keeping(a: Int) for Acc {
+impl Keeping(a: Int) for Acc {
     mut total = a
     Put(n) => {
         total = total + n
@@ -4832,19 +4832,19 @@ fn read_closure_b() { let p = pad(500)
  inner(3) }
 fn asks() -> Int requires Ask { let p = pad(500)
  Ask.Get(1) }
-fn read_clause_a() -> Int { asks() given adding(10) }
+fn read_clause_a() -> Int { asks() given Adding(10) }
 fn asks_late() -> Int requires Ask { Ask.Get(2) }
 fn read_clause_b() -> Int { let p = pad(700)
- asks_late() given adding(20) }
+ asks_late() given Adding(20) }
 fn padm(z: Int, w: Int) -> Int { mut m = w
  let f = fn { z + m }
  0 }
 fn puts() -> Int requires Acc { let p = padm(7, 70)
  Acc.Put(1) + Acc.Put(2) }
-fn write_clause_a() { puts() given keeping(100) }
+fn write_clause_a() { puts() given Keeping(100) }
 fn puts_late() -> Int requires Acc { Acc.Put(5) }
 fn write_clause_b() { let p = padm(9, 90)
- puts_late() given keeping(1) }
+ puts_late() given Keeping(1) }
 fn write_lambda() -> Int {
     let p = pad(3)
     mut n = 0
@@ -4857,12 +4857,12 @@ fn host_mixed() -> Int requires Host {
     let mid = mk(Host.Ping(1))
     let p = pad(500)
     let inner = mid(Host.Ping(10))
-    let (v, total) = Acc.Put(Host.Ping(20)) given keeping(Host.Ping(30))
+    let (v, total) = Acc.Put(Host.Ping(20)) given Keeping(Host.Ping(30))
     inner(3) + v * 1000 + total
 }
 effect Counter =
     | Next -> Int
-impl tail() for Counter {
+impl Tail for Counter {
     mut seen = 0
     Next, resume => {
         seen = seen + 1
@@ -4870,7 +4870,7 @@ impl tail() for Counter {
     }
     return(v) => (seen, v)
 }
-impl branchy() for Counter {
+impl Branchy for Counter {
     mut n = 0
     Next, resume => {
         n = n + 1
@@ -4878,8 +4878,8 @@ impl branchy() for Counter {
     }
 }
 fn deep(n: Int) -> Int requires Counter { n == 0 ? { 0 } ?? { Counter.Next + deep(n - 1) } }
-fn resume_branchy() { deep(5) given branchy() }
-fn resume_nested() { (deep(4) given branchy()) given tail() }
+fn resume_branchy() { deep(5) given Branchy() }
+fn resume_nested() { (deep(4) given Branchy()) given Tail() }
 fn gc_loop() -> Int {
     mut t = 0
     for i in 0..200 {
@@ -4894,7 +4894,7 @@ fn gc_clause_loop() -> Int {
     mut t = 0
     for i in 0..100 {
         let p = pad(i)
-        let (v, total) = Acc.Put(i) + Acc.Put(1) given keeping(i)
+        let (v, total) = Acc.Put(i) + Acc.Put(1) given Keeping(i)
         t = t + v * 7 + total
     }
     t
@@ -5003,10 +5003,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5035,10 +5035,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5065,10 +5065,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5097,10 +5097,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5113,7 +5113,7 @@ error Boom
 effect Store =
     | Put(x: Int) -> Unit
     | All -> Int
-impl store() for Store {
+impl StoreImpl for Store {
     mut items = 0
     Put(x) => {
         Log.Ev("put")
@@ -5123,7 +5123,7 @@ impl store() for Store {
 }
 
 fn main() {
-    actor(store(), fn {
+    actor(StoreImpl(), fn {
         let r = Task.scope(fn {
             let a = Task.Fork(fn { Store.Put(1) })
             let b = Task.Fork(fn { Boom })
@@ -5142,10 +5142,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5158,7 +5158,7 @@ error Boom
 effect Store =
     | Put(x: Int) -> Unit
     | All -> Int
-impl store() for Store {
+impl StoreImpl for Store {
     mut items = 0
     Put(x) => {
         Log.Ev("put")
@@ -5168,7 +5168,7 @@ impl store() for Store {
 }
 
 fn main() {
-    actor(store(), fn {
+    actor(StoreImpl(), fn {
         Task.scope(fn {
             let a = Task.Fork(fn { Store.Put(1) })
             let b = Task.Fork(fn { Store.Put(2) })
@@ -5188,10 +5188,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5202,7 +5202,7 @@ impl counting_from(start: Int) for Counter {
 error Boom
 
 fn main() {
-    actor(counting_from(5), fn {
+    actor(CountingFrom(5), fn {
         Task.scope(fn {
             let a = Task.Fork(fn { Counter.Next })
             let b = Task.Fork(fn { Counter.Next })
@@ -5220,10 +5220,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5235,7 +5235,7 @@ error Boom
 
 fn main() {
     Task.scope(fn(tasks) {
-        let late = actor(counting_from(0), fn {
+        let late = actor(CountingFrom(0), fn {
             tasks.Fork(fn { Counter.Next })
         })
         late.Join
@@ -5266,10 +5266,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5296,10 +5296,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5315,12 +5315,12 @@ fn checked(n: Int) -> Result<Int, Boom> {
     n < 0 ? { Boom }
     n
 }
-impl strict(n: Int) for Ignored {
+impl Strict(n: Int) for Ignored {
     let limit = checked(n)!
     Nothing => ()
 }
 fn main() {
-    actor(strict(-1), fn { Log.Ev("body") })
+    actor(Strict(-1), fn { Log.Ev("body") })
 }
 
 
@@ -5332,10 +5332,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5354,10 +5354,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5387,10 +5387,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5401,11 +5401,11 @@ impl counting_from(start: Int) for Counter {
 error Boom
 
 fn main() {
-    let next = actor(counting_from(100), fn {
+    let next = actor(CountingFrom(100), fn {
         Counter.Next
         fn { Counter.Next }
     })
-    next() given counting_from(5)
+    next() given CountingFrom(5)
 }
 
 
@@ -5417,10 +5417,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5446,10 +5446,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5463,7 +5463,7 @@ fn kid() {
     Task.scope(fn { Task.Fork(fn { Ask.Get("y") }).Join })
 }
 fn run_kid() {
-    kid() given resuming()
+    kid() given Resuming()
 }
 
 
@@ -5489,10 +5489,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5504,13 +5504,13 @@ error Boom
 
 effect Ignored =
     | Nothing -> Unit
-impl guarded() for Ignored {
+impl Guarded for Ignored {
     Nothing => ()
 }
 fn main() {
     boundary(fn(out) {
         bracket(fn { 0 }, fn(_) { Log.Ev("released") }, fn(_) {
-            actor(guarded(), fn { out(7) })
+            actor(Guarded(), fn { out(7) })
         })
     })
 }
@@ -5524,10 +5524,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5559,10 +5559,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5579,7 +5579,7 @@ fn main() {
             let b = Task.Fork(fn { Counter.Next })
             (a.Join, b.Join)
         })
-    } given counting_from(10)
+    } given CountingFrom(10)
 }
 
 
@@ -5591,10 +5591,10 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl resuming() for Ask {
+impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5617,7 +5617,7 @@ fn main() {
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5629,7 +5629,7 @@ effect Approval =
     | Wait(n: Int) -> Bool
 effect Tick =
     | Tick -> Int
-machine ticks() for Tick {
+machine Ticks for Tick {
     state = Int
     initial 0
     n, Tick => (n + 1, n)
@@ -5637,22 +5637,22 @@ machine ticks() for Tick {
 fn early(n) {
             {
                 { Counter.Next + n > 5 ? { return Counter.Next * 1000 }
-                  Counter.Next } given counting_from(n)
-            } given counting_from(50)
+                  Counter.Next } given CountingFrom(n)
+            } given CountingFrom(50)
          }
-         fn outer() { ((early(1), early(9)), Counter.Next) given counting_from(7) }
+         fn outer() { ((early(1), early(9)), Counter.Next) given CountingFrom(7) }
          fn found() {
             {
                 for x in [5, 6, 7] { Counter.Next == 2 ? { return x } }
                 0
-            } given counting_from(1)
+            } given CountingFrom(1)
          }
 
 === transfers-50b90d90
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5664,12 +5664,12 @@ effect Approval =
     | Wait(n: Int) -> Bool
 effect Tick =
     | Tick -> Int
-machine ticks() for Tick {
+machine Ticks for Tick {
     state = Int
     initial 0
     n, Tick => (n + 1, n)
 }
-impl first_even() for Counter {
+impl FirstEven for Counter {
             Next, resume => {
                 mut found = 0
                 for x in [1, 3, 4, 6] { x % 2 == 0 ? { found = x
@@ -5677,7 +5677,7 @@ impl first_even() for Counter {
                 resume(found)
             }
          }
-         impl looping() for Counter {
+         impl Looping for Counter {
             Next => {
                 mut n = 0
                 loop { n = n + 1
@@ -5685,13 +5685,13 @@ impl first_even() for Counter {
                 n
             }
          }
-         fn main() { ((Counter.Next + Counter.Next) given first_even(), Counter.Next given looping()) }
+         fn main() { ((Counter.Next + Counter.Next) given FirstEven(), Counter.Next given Looping()) }
 
 === transfers-78aaf3aa
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5703,7 +5703,7 @@ effect Approval =
     | Wait(n: Int) -> Bool
 effect Tick =
     | Tick -> Int
-machine ticks() for Tick {
+machine Ticks for Tick {
     state = Int
     initial 0
     n, Tick => (n + 1, n)
@@ -5716,12 +5716,12 @@ fn approve() -> (Int, Int) {
                     approved = approved + x
                 }
                 (approved, Counter.Next)
-            } given counting_from(1)
+            } given CountingFrom(1)
          }
          fn first() -> Int {
             boundary(fn(exit) {
                 { List.each([7, 8, 9], fn(x) { Approval.Wait(x) ? { exit(x) } })
-                  0 } given counting_from(0)
+                  0 } given CountingFrom(0)
             })
          }
 
@@ -5729,7 +5729,7 @@ fn approve() -> (Int, Int) {
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5741,7 +5741,7 @@ effect Approval =
     | Wait(n: Int) -> Bool
 effect Tick =
     | Tick -> Int
-machine ticks() for Tick {
+machine Ticks for Tick {
     state = Int
     initial 0
     n, Tick => (n + 1, n)
@@ -5755,7 +5755,7 @@ fn late() {
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5767,7 +5767,7 @@ effect Approval =
     | Wait(n: Int) -> Bool
 effect Tick =
     | Tick -> Int
-machine ticks() for Tick {
+machine Ticks for Tick {
     state = Int
     initial 0
     n, Tick => (n + 1, n)
@@ -5777,37 +5777,37 @@ fn broken() {
                 mut seen = 0
                 for x in [1, 2, 3] {
                     seen = { Counter.Next == 2 ? { break }
-                             Counter.Next } given counting_from(1)
+                             Counter.Next } given CountingFrom(1)
                 }
                 (seen, Counter.Next)
-            } given counting_from(100)
+            } given CountingFrom(100)
          }
          fn continued() {
             {
                 mut total = 0
                 for x in [1, 2, 3] {
                     { x == 2 ? { continue }
-                      total = total + Counter.Next } given counting_from(10 * x)
+                      total = total + Counter.Next } given CountingFrom(10 * x)
                 }
                 (total, Counter.Next)
-            } given counting_from(100)
+            } given CountingFrom(100)
          }
          fn in_while() {
             {
                 mut i = 0
                 while true {
                     i = i + 1
-                    { Counter.Next > 1 ? { break } } given counting_from(i)
+                    { Counter.Next > 1 ? { break } } given CountingFrom(i)
                 }
                 (i, Counter.Next)
-            } given counting_from(100)
+            } given CountingFrom(100)
          }
 
 === transfers-e94a09f8
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5819,7 +5819,7 @@ effect Approval =
     | Wait(n: Int) -> Bool
 effect Tick =
     | Tick -> Int
-machine ticks() for Tick {
+machine Ticks for Tick {
     state = Int
     initial 0
     n, Tick => (n + 1, n)
@@ -5832,20 +5832,20 @@ fn main() {
                     last == 3 ? { break }
                 }
                 (last, Tick.Tick)
-            } given ticks()
+            } given Ticks()
          }
          fn returned() -> Int {
             {
                 for x in [1, 2, 3, 4] { Tick.Tick == 2 ? { return x * 10 } }
                 0
-            } given ticks()
+            } given Ticks()
          }
 
 === transfers-ed659fbf
 
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -5857,31 +5857,31 @@ effect Approval =
     | Wait(n: Int) -> Bool
 effect Tick =
     | Tick -> Int
-machine ticks() for Tick {
+machine Ticks for Tick {
     state = Int
     initial 0
     n, Tick => (n + 1, n)
 }
-impl exiting(exit) for Counter {
+impl Exiting(exit) for Counter {
             Next, resume => exit(-1)
          }
          fn main() {
             {
                 let inner = boundary(fn(exit) {
-                    let n = { Counter.Next + 1000 } given exiting(exit)
+                    let n = { Counter.Next + 1000 } given Exiting(exit)
                     n + 1
                 })
                 (inner, Counter.Next)
-            } given counting_from(5)
+            } given CountingFrom(5)
          }
          fn implicit() {
             {
                 let inner = boundary(fn(exit) {
                     { List.each([1, 2, 3], fn(x) { Counter.Next == 11 ? { exit(x) } })
-                      0 } given counting_from(10)
+                      0 } given CountingFrom(10)
                 })
                 (inner, Counter.Next)
-            } given counting_from(5)
+            } given CountingFrom(5)
          }
 
 === value-2acc7512
@@ -6092,12 +6092,12 @@ fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
     Effect<Wait>.Choose([message, timeout])
 }
 
-impl local() for Wait {
+impl Local for Wait {
     Sleep(_) => ()
     Receive(_) => "local"
 }
 fn main() {
-    Effect.perform(next(Effect<Wait>.Receive("a"))) given local()
+    Effect.perform(next(Effect<Wait>.Receive("a"))) given Local()
 }
 
 
@@ -6209,12 +6209,12 @@ fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
     Effect<Wait>.Choose([message, timeout])
 }
 
-impl local() for Wait {
+impl Local for Wait {
     Sleep(_) => ()
     Receive(_) => "local"
 }
 fn main() {
-    Effect.perform(next(Effect<Wait>.Receive("a"))) given local()
+    Effect.perform(next(Effect<Wait>.Receive("a"))) given Local()
 }
 
 

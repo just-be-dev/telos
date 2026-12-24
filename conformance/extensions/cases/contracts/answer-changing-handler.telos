@@ -6,7 +6,7 @@ effect Counter =
     | Next -> Int
 
 // Resumes: the answer pairs the request count with the body's result.
-impl collect() for Counter {
+impl Collect for Counter {
     mut seen = 0
     Next, resume => {
         seen = seen + 1
@@ -19,7 +19,7 @@ effect Ask =
     | Question(n: Int) -> Int
 
 // Discards: an answer of the installation's type, the continuation dropped.
-impl refuse(limit: Int) for Ask {
+impl Refuse(limit: Int) for Ask {
     Question(n), resume => {
         n > limit ? { None } ?? { resume(n * 2) }
     }
@@ -27,7 +27,7 @@ impl refuse(limit: Int) for Ask {
 }
 
 // Transforms: the clause rewrites the answer resume returns.
-impl doubling() for Counter {
+impl Doubling for Counter {
     Next, resume => {
         let rest = resume(1)
         rest * 10
@@ -36,37 +36,37 @@ impl doubling() for Counter {
 }
 
 fn main() {
-    (Counter.Next + Counter.Next) given collect()
+    (Counter.Next + Counter.Next) given Collect
 }
 
 fn refused() {
-    (Ask.Question(1) + Ask.Question(5)) given refuse(3)
+    (Ask.Question(1) + Ask.Question(5)) given Refuse(3)
 }
 
 fn accepted() {
-    (Ask.Question(1) + Ask.Question(2)) given refuse(3)
+    (Ask.Question(1) + Ask.Question(2)) given Refuse(3)
 }
 
 fn transformed() {
-    Counter.Next given doubling()
+    Counter.Next given Doubling
 }
 
 // Without a completion clause the answer is the handled expression's value.
 fn identity() {
-    Counter.Next given counting()
+    Counter.Next given Counting
 }
 
-impl counting() for Counter {
+impl Counting for Counter {
     Next => 7
 }
 
 // The completion clause runs outside the installation: its Next reaches the
 // enclosing handler, not collect's own clause.
-impl tagging() for Counter {
+impl Tagging for Counter {
     Next => 1
     return(v) => (v, Counter.Next)
 }
 
 fn outside() {
-    (Counter.Next given tagging()) given counting()
+    (Counter.Next given Tagging) given Counting
 }

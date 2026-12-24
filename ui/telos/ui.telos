@@ -75,7 +75,7 @@ pub effect View<M> =
 // Answers the statements of one element's body by collecting them. A repeated
 // attribute replaces the earlier one, so a body can override a default
 // (`ui.attr("type", "submit")` in a `ui.button()`).
-impl building<M>(tag: String) for View<M> {
+impl Building<M>(tag: String) for View<M> {
     mut element: Element<M> = { tag: tag, key: "", attrs: [], props: [], handlers: [], children: [] }
 
     Child(node) => {
@@ -106,7 +106,7 @@ fn collect<M>(tag: String, body: fn() -> Unit requires View<M>) -> Element<M> {
     {
         body()
         View.Built
-    } given building(tag)
+    } given Building(tag)
 }
 
 // Run a view and take what it drew, as one node. Attributes and handlers given

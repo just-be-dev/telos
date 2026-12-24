@@ -56,8 +56,8 @@ test "of two ways as short, the path is the one written first; a shorter one win
 test "a path goes through recursion, callbacks, installations and forks" {
     assert with_effects("fn a(n: Int) -> Int { n == 0 ? Clock.Now ?? b(n) }\nfn b(n: Int) -> Int { a(n - 1) }\nfn f() requires {} { b(1) }\n").contains("5:22  b(1)")
     assert with_effects("fn f(xs: List<Int>) requires {} { List.each(xs, fn(x) { Log.Write(\"a\") }) }\n").contains("3:57  Log.Write(\"a\")                           asks for it")
-    let handled = with_effects("impl noisy() for Clock { Now => {\n    Log.Write(\"tick\")\n    1\n} }\nfn f() requires {} { Clock.Now given noisy() }\n")
-    assert handled.contains("t:7:38: ") && handled.contains("    7:38  noisy()            needs Log\n    4:5   Log.Write(\"tick\")  asks for it\n") && !handled.contains("needs Clock")
+    let handled = with_effects("impl Noisy for Clock { Now => {\n    Log.Write(\"tick\")\n    1\n} }\nfn f() requires {} { Clock.Now given Noisy }\n")
+    assert handled.contains("t:7:38: ") && handled.contains("    7:38  Noisy              needs Log\n    4:5   Log.Write(\"tick\")  asks for it\n") && !handled.contains("needs Clock")
     assert with_effects("fn now() { Clock.Now }\nfn f() requires {} { Task.scope(fn {\n    let t = Task.Fork(now)\n    t.Join\n}) }\n").contains("    5:23  now        needs Clock\n    3:12  Clock.Now  asks for it\n")
 }
 

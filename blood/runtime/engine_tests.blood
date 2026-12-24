@@ -35,7 +35,7 @@ fn answer_of(text: str) -> str {
     whole
 }
 
-const COUNTER: str = "effect Counter =\n    | Next -> Int\nimpl counting_from(start: Int) for Counter {\n    mut current = start\n    Next => {\n        current = current + 1\n        current\n    }\n}\n"
+const COUNTER: str = "effect Counter =\n    | Next -> Int\nimpl CountingFrom(start: Int) for Counter {\n    mut current = start\n    Next => {\n        current = current + 1\n        current\n    }\n}\n"
 
 test "operands keep their sign" {
     let w = ins(I_ADD_I, 7, 9, (-3i64).to_u64())
@@ -62,12 +62,12 @@ test "a loan ends when the list is kept" {
 
 test "leaving a given body ends its installation" {
     // Rust's engine leaves the caller in the context of the body: blood/differences/engine.md.
-    let text = "$COUNTER\nfn half(n: Int) -> Int? { n % 2 == 0 ? { Some(n / 2) } ?? { None } }\nfn opt(n: Int) -> Int? requires Counter {\n    let a = { let x = half(n)?\n x + Counter.Next } given counting_from(10)\n    Some(a + Counter.Next)\n}\nfn main() { (opt(4), opt(3), Counter.Next) given counting_from(100) }\n"
+    let text = "$COUNTER\nfn half(n: Int) -> Int? { n % 2 == 0 ? { Some(n / 2) } ?? { None } }\nfn opt(n: Int) -> Int? requires Counter {\n    let a = { let x = half(n)?\n x + Counter.Next } given CountingFrom(10)\n    Some(a + Counter.Next)\n}\nfn main() { (opt(4), opt(3), Counter.Next) given CountingFrom(100) }\n"
     assert(answer_of(text) == "(Some(114), None, 102)")
 }
 
 test "a given body shares the variables of its function" {
-    let text = "$COUNTER\nfn main() {\n    mut n = 0\n    mut xs = [0, 0]\n    for i in 0..9 {\n        {\n            let add = fn(k: Int) { n = n + k }\n            add(Counter.Next)\n            xs[i % 2] = n\n            i == 4 ? { break }\n        } given counting_from(i)\n    }\n    (n, xs)\n}\n"
+    let text = "$COUNTER\nfn main() {\n    mut n = 0\n    mut xs = [0, 0]\n    for i in 0..9 {\n        {\n            let add = fn(k: Int) { n = n + k }\n            add(Counter.Next)\n            xs[i % 2] = n\n            i == 4 ? { break }\n        } given CountingFrom(i)\n    }\n    (n, xs)\n}\n"
     assert(answer_of(text) == "(15, [15, 10])")
 }
 
@@ -114,8 +114,8 @@ test "a named continuation that is dropped cleans up what an inner clause still 
 
 test "what leaves a given body skips the clause that resumed it" {
     // `h` waits for the body, and is no target of what the body does.
-    let head = "error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nfn h(k: fn(Int) -> Int) { k(1) + 0 }\nimpl helped() for A { Get, k => h(k) }\nimpl caught() for A { Get, k => match ({ k(1) + 0 }) { Ok(n) => n } }\n"
-    for i in ["helped", "caught"] {
+    let head = "error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nfn h(k: fn(Int) -> Int) { k(1) + 0 }\nimpl Helped() for A { Get, k => h(k) }\nimpl Caught() for A { Get, k => match ({ k(1) + 0 }) { Ok(n) => n } }\n"
+    for i in ["Helped", "Caught"] {
         let text = "${head}fn fails() -> Int { match ({ ({ A.Get + bad()! } given $i) + 1 }) { Ok(n) => n\n Err(_) => 7 } }\nfn returns() -> Int { ({ A.Get + { return 5 } } given $i) + 100 }\nfn none(n: Int?) -> Int? { Some(({ A.Get + n? } given $i) + 100) }\nfn breaks() -> Int { loop { let n = ({ A.Get + { break 5 } } given $i)\n break n + 100 } }\nfn goes_on() -> Int {\n mut n = 0\n loop {\n n += 1\n n > 3 ? { break n }\n let _ = ({ A.Get + { continue } } given $i)\n }\n}\nfn main() { (fails(), returns(), none(None), breaks(), goes_on()) }\n"
         assert(answer_of(text) == "(7, 5, None, 5, 4)")
     }

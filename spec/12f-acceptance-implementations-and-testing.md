@@ -7,7 +7,7 @@
 | Case | Required outcome |
 | --- | --- |
 | Run `example()` in §3.4.4 | Return `((0, 1), (0, 1))`. Initialize only the winning counter on each use. |
-| Compare `Counter.Next given { counting_from(1), counting_from(8) }` with the nested form in §3.4.4 | Return `8` for the list and `1` for the chain. |
+| Compare `Counter.Next given { CountingFrom(1), CountingFrom(8) }` with the nested form in §3.4.4 | Return `8` for the list and `1` for the chain. |
 | Spread a provision before and after an entry with the same key | The final occurrence wins in either order. Preserve the original provision. |
 | Replace an installer whose argument logs during construction | Keep the log. Skip the replaced installer's setup and cleanup. |
 | Replace a required client after spreading two consumers and the client | Both consumers share the replacement. Initialize it first and release it last. |
@@ -23,21 +23,21 @@
 | Check `given source = db` | Reject caller-side labels. |
 | Check `requires { db: Database, codec: Codec<T> }` | Resolve both effect interfaces. Reject a record type in either position. |
 | Select `codec.encode(value)` and `record.encode(value)` | Dispatch the operation on the live codec and call the function field on the record. |
-| Evaluate `(Counter.Next, pair() given c, Counter.Next) given counting_from(10) as c` | Return `(10, (11, 12), 13)` with one initialization. |
-| Evaluate `((Counter.Next, Counter.Next given outer, Counter.Next) given counting_from(50)) given counting_from(10) as outer` | Return `(50, 10, 51)`. Restore the nearer default after rebinding. |
+| Evaluate `(Counter.Next, pair() given c, Counter.Next) given CountingFrom(10) as c` | Return `(10, (11, 12), 13)` with one initialization. |
+| Evaluate `((Counter.Next, Counter.Next given outer, Counter.Next) given CountingFrom(50)) given CountingFrom(10) as outer` | Return `(50, 10, 51)`. Restore the nearer default after rebinding. |
 | Rebind a projected reader and request its hidden writer | Leave the writer requirement unsatisfied absent another provider. |
 | Rebind a forwarding instance under a different outer default | Keep the original forwarding destination and clause environment. |
 | Leave a rebinding by failure caught inside the owner | Restore the previous default. The owner remains usable and cleans up once at its own exit. |
 | Export a rebound reference past its original owner | Reject the escape. |
 | Use an explicit counter under `requires {}` | Track the counter use even though no implicit parameter is requested. |
-| Reuse `let rng = seeded_random(42)` in two separate `given` expressions | Evaluate configuration once. Initialize two fresh instances. |
-| Evaluate `(Counter.Next given counting_from(1)) given counting_from(8)` | Initialize 8 first, then 1. Return 1 and release the inner installation first. |
-| Evaluate `(Counter.Next given counting_from(Counter.Next)) given counting_from(8)` | The outer instance supplies the configuration argument once. The inner counter returns 8. |
-| Evaluate `checkout(true) given cafe()` at a closed entry with no host providers | Report the remaining `Payments` parameter. |
-| Evaluate `fetch() <- retry(3) given client(config)` across three attempts | Use one client for all three attempts. |
+| Reuse `let rng = SeededRandom(42)` in two separate `given` expressions | Evaluate configuration once. Initialize two fresh instances. |
+| Evaluate `(Counter.Next given CountingFrom(1)) given CountingFrom(8)` | Initialize 8 first, then 1. Return 1 and release the inner installation first. |
+| Evaluate `(Counter.Next given CountingFrom(Counter.Next)) given CountingFrom(8)` | The outer instance supplies the configuration argument once. The inner counter returns 8. |
+| Evaluate `checkout(true) given Cafe` at a closed entry with no host providers | Report the remaining `Payments` parameter. |
+| Evaluate `fetch() <- retry(3) given Client(config)` across three attempts | Use one client for all three attempts. |
 | Return from a block on the left of `given` | Exit the enclosing function after cleanup. Do not continue after the handled expression. |
-| Evaluate `pair given counting_from(1)` and call the returned function elsewhere | Calling the function still requires a counter. |
-| Evaluate `pair() <- counting_from(1)` | Reject the extra closure argument. Closure pipes do not supply implementations. |
+| Evaluate `pair given CountingFrom(1)` and call the returned function elsewhere | Calling the function still requires a counter. |
+| Evaluate `pair() <- CountingFrom(1)` | Reject the extra closure argument. Closure pipes do not supply implementations. |
 | Return a projected reader from a caller-owned store | Keep the original lifetime and restrict access to reader operations. |
 | Return a method of an expired decorator over a live base | Reject the escape even if that method forwards directly. |
 | Retain an installer that captures a scoped base beyond its lifetime | Reject it before any possible use of the stale evidence. |
@@ -56,6 +56,14 @@
 | Compare `given` expressions with and without an explicit receiver | Both select the same default and preserve the answer. |
 | Put an implementation expression in a module-level initializer | Do not register a canonical implementation. |
 | Use a factory taking one configuration argument as `make_logger(debug, fn { ... })` | Diagnose the extra callback argument. Never automatically call the returned installer. |
+| Declare `impl MockDirectory for Directory` and use it as `given MockDirectory` or `given MockDirectory()` | Accept both with the same meaning. |
+| Evaluate `roll() given SeededRandom` | Reject. The seed is missing. |
+| Declare `impl counting() for Counter` and use it as `given counting()` | Accept. A formatter writes `impl Counting for Counter` and `given Counting`. |
+| Declare `impl counter() for Counter` and use it as `given counter()` | Accept. A formatter keeps the name, because `Counter` is the effect. |
+| Import a module that declares `pub impl Counting for Counter` and write `given counters.counting()`, or the other way round | Accept both as the same implementation. |
+| Declare `impl Counter for Counter` | Reject the second declaration of `Counter`. |
+| Declare `impl Counting { … }` without an effect named `Counting` | Reject. Suggest `impl Counting for Effect`. |
+| Evaluate `Visits.Count given { Logged<Visits>, Printed }` | Read `Logged<Visits>` as an implementation without parameters, not as comparisons. |
 
 ### 12.18 Parameterized implementation expressions
 

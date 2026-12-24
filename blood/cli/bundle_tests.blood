@@ -31,7 +31,7 @@ test "a main that takes the arguments and returns an Output stands alone" {
     assert why("fn main(argv) { $OUTPUT }\n") == ""
     assert why("import std/cli\nfn main(argv: List<String>) -> cli.Output { cli.print(\"x\") }\n") == ""
     // An effect that main handles is no requirement.
-    assert why("import util/io\nimport util/io.{Log}\nimpl quiet() for Log { Put(x) => () }\nfn main(argv: List<String>) {\n    io.log(1) given quiet()\n    $OUTPUT\n}\n") == ""
+    assert why("import util/io\nimport util/io.{Log}\nimpl Quiet() for Log { Put(x) => () }\nfn main(argv: List<String>) {\n    io.log(1) given Quiet()\n    $OUTPUT\n}\n") == ""
 }
 
 test "a main that requires effects is refused by their names" {

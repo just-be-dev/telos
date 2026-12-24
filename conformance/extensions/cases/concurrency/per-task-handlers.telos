@@ -4,7 +4,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -13,14 +13,14 @@ impl counting_from(start: Int) for Counter {
     }
 }
 
-impl fixed() for Counter {
+impl Fixed for Counter {
     Next => 7
 }
 
 fn own() -> Int {
     Task.scope(fn(tasks) {
-        let a = tasks.Fork(fn { Counter.Next given counting_from(0) })
-        let b = tasks.Fork(fn { Counter.Next given counting_from(10) })
+        let a = tasks.Fork(fn { Counter.Next given CountingFrom(0) })
+        let b = tasks.Fork(fn { Counter.Next given CountingFrom(10) })
         a.Join + b.Join
     })!
 }
@@ -33,7 +33,7 @@ fn parent_only() -> Int {
             let a = tasks.Fork(fn { 100 })
             a.Join + x + y
         })!
-    } given counting_from(1)
+    } given CountingFrom(1)
 }
 
 fn stateless() -> Int {
@@ -41,5 +41,5 @@ fn stateless() -> Int {
         let a = tasks.Fork(fn { Counter.Next })
         let b = tasks.Fork(fn { Counter.Next })
         a.Join + b.Join
-    })! given fixed()
+    })! given Fixed
 }

@@ -3,7 +3,7 @@ import std/task
 
 effect Next = number -> Int
 
-impl counting() for Next {
+impl Counting for Next {
     mut n = 0
     number => {
         n += 1
@@ -14,6 +14,6 @@ impl counting() for Next {
 fn main() -> List<Int> {
     task.map([1, 2], 2) fn(n) {
         Next.number
-        // expect-error: capture "counting keeps `mut` state, but tasks forked inside this `given`"
-    } given counting()
+        // expect-error: capture "Counting keeps `mut` state, but tasks forked inside this `given`"
+    } given Counting
 }

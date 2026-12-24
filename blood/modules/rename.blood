@@ -161,6 +161,7 @@ fn Renamer.decl(mut r: Renamer, mut d: ast.Decl) {
         }
         .Machine(moved) => {
             let x = move moved
+            x.name.name = machine_name(x)
             r.rename_decl(mut x.name)
             r.machine(mut x)
             .Machine(move x)
@@ -595,7 +596,8 @@ fn Renamer.path(mut r: Renamer, e: ast.Expr) -> Path {
 
 /// `e` (a variable or a member path) names `b`: rewrite it as a variable.
 fn Renamer.as_value(mut r: Renamer, mut e: ast.Expr, b: Binding, written: str) {
-    if b.value is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) {
+    let alone = if b.machine.is_some() { b.machine.clone() } else { b.value.clone() }
+    if alone is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) {
         // The prelude's names stay its own (§2.3.3).
         let prelude = c.name == "Ok" || c.name == "Err" || c.name == "Some" || c.name == "None"
         let shared = (r.cases.lookup(c.name) ?? []).len() > 1 && !prelude

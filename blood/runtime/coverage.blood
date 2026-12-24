@@ -681,19 +681,19 @@ fn check_transitions(m: Machine, lw: Lowerer, d: ast.MachineDecl, effect: u64, c
             rows.push(move row)
             at.push(i)
         }
-        if at.is_empty() { fail load_error("no-clause", "machine ${d.name.name} has no clause for $owner.$name", d.span) }
+        if at.is_empty() { fail load_error("no-clause", "${core.the_machine(d.name.name)} has no clause for $owner.$name", d.span) }
         if any_clash(m, lw, rows) { continue }
         let result = analyzed(rows, [], ctors, lw.widths, true, d.clauses[at[0]].span)?
         if result.unreachable.len() > 0 {
             let i = at[result.unreachable[0]]
-            fail load_error("unreachable", "machine ${d.name.name}: this ${describe_transition(d.clauses[i])} is unreachable; earlier clauses match first", d.clauses[i].span)
+            fail load_error("unreachable", "${core.the_machine(d.name.name)}: this ${describe_transition(d.clauses[i])} is unreachable; earlier clauses match first", d.clauses[i].span)
         }
         if result.missing is .Some(w) {
             let state: str = if w.is_empty() { "_" } else { w[0].clone() }
             let args: Vec<str> = []
             for i in 1..w.len() { args.push(w[i].clone()) }
             let request: str = if args.is_empty() { "$owner.$name" } else { "$owner.$name(${std.text.join(args, ", ")})" }
-            fail load_error("non-exhaustive", "machine ${d.name.name} does not handle $request in state $state", d.span)
+            fail load_error("non-exhaustive", "${core.the_machine(d.name.name)} does not handle $request in state $state", d.span)
         }
     }
 }

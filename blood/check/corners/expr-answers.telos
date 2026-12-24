@@ -1,19 +1,19 @@
 effect Counter = | Next -> Int
-impl collect() for Counter { Next, resume => (0, 0) }
-impl all() for Counter { Next, resume => resume(1) }
-impl done() for Counter { Next, resume => 1
+impl Collect for Counter { Next, resume => (0, 0) }
+impl All for Counter { Next, resume => resume(1) }
+impl Done for Counter { Next, resume => 1
     return(x) => x }
-impl some() for Counter { Next, resume => None
+impl SomeImpl for Counter { Next, resume => None
     return(x) => Some(x) }
-fn a() { Counter.Next given collect() }
-fn b() { (Counter.Next, Counter.Next) given collect() }
-fn c() { Counter.Next given all() }
-fn d() { "x" given done() }
-fn e() { "x" given some() }
-fn f() { ({ return 1 }) given collect() }
-fn g() { Counter.Next + "x" given collect() }
-fn h() { (return 1) given done() }
+fn a() { Counter.Next given Collect() }
+fn b() { (Counter.Next, Counter.Next) given Collect() }
+fn c() { Counter.Next given All() }
+fn d() { "x" given Done() }
+fn e() { "x" given SomeImpl() }
+fn f() { ({ return 1 }) given Collect() }
+fn g() { Counter.Next + "x" given Collect() }
+fn h() { (return 1) given Done() }
 error E
-fn i(r: Result<Int, E>) { r given collect() }
-fn j() { Counter.Next given { collect() } }
-fn k() { Counter.Next given { done(), collect() } }
+fn i(r: Result<Int, E>) { r given Collect() }
+fn j() { Counter.Next given { Collect() } }
+fn k() { Counter.Next given { Done(), Collect() } }

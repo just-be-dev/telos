@@ -7,7 +7,7 @@ effect Trace =
     | Seen -> String
     | Add(text: String) -> Unit
 
-impl tracing() for Trace {
+impl Tracing for Trace {
     mut seen = ""
 
     Seen => seen
@@ -48,7 +48,7 @@ fn test_map_both_order() {
             b + 1
         })
         (r, Trace.Seen)
-    } given tracing()
+    } given Tracing
 }
 
 // Passed as a function value.

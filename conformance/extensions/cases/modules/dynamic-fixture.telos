@@ -12,15 +12,15 @@ fn apply(path: String, input: String) -> Result<String, LoadError> requires Modu
     plugin.transform(input)
 }
 
-impl fixture() for Module<Plugin> {
+impl Fixture for Module<Plugin> {
     Load("echo") => { name: "echo", transform: fn(s) { s } }
     Load(path) => LoadError(path, "missing")
 }
 
 fn check() {
-    apply("echo", "hello") given fixture()
+    apply("echo", "hello") given Fixture
 }
 
 fn absent() {
-    apply("absent", "hello") given fixture()
+    apply("absent", "hello") given Fixture
 }

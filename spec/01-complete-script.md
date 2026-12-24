@@ -8,7 +8,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -27,7 +27,7 @@ fn two_pairs() {
 }
 
 fn main() {
-    two_pairs() given counting_from(10)
+    two_pairs() given CountingFrom(10)
 }
 ```
 
@@ -39,7 +39,7 @@ fn main() {
 | `two_pairs` | `fn() -> ((Int, Int), (Int, Int)) requires Counter` |
 | `main` | `fn() -> ((Int, Int), (Int, Int)) requires {}` |
 
-Each call of `pair` gets the same implicit `Counter` implementation from `two_pairs`. The expression `two_pairs() given counting_from(10)` supplies that implementation for both calls. An earlier binding `let value = two_pairs()` would need its own counter at the binding site.
+Each call of `pair` gets the same implicit `Counter` implementation from `two_pairs`. The expression `two_pairs() given CountingFrom(10)` supplies that implementation for both calls. An earlier binding `let value = two_pairs()` would need its own counter at the binding site.
 
 ### 1.1 Checkout with interchangeable implementations
 
@@ -66,13 +66,13 @@ fn checkout(member: Bool) {
     Payments.Charge(amount)
 }
 
-impl cafe() for Catalog {
+impl Cafe for Catalog {
     Price("coffee") => 500
     Price("muffin") => 300
     Price(_) => 0
 }
 
-impl wallet(balance: Int) for Payments {
+impl Wallet(balance: Int) for Payments {
     mut remaining = balance
     Charge(amount) => {
         remaining >= amount ? {
@@ -84,16 +84,16 @@ impl wallet(balance: Int) for Payments {
     }
 }
 
-impl expect_charge(expected: Int) for Payments {
+impl ExpectCharge(expected: Int) for Payments {
     Charge(amount) => amount == expected
 }
 
 fn main() {
-    checkout(true) given { cafe(), wallet(1000) }
+    checkout(true) given { Cafe, Wallet(1000) }
 }
 
 fn test_member_discount() {
-    checkout(true) given { cafe(), expect_charge(720) }
+    checkout(true) given { Cafe, ExpectCharge(720) }
 }
 ```
 

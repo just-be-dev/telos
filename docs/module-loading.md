@@ -78,7 +78,7 @@ linker turns the module graph into one program.
   renders a span as `origin:line:col` of the right module.
 - Every name is resolved per module (locals, then declarations and imports of the
   module) and every top-level declaration of a non-entry module gets a **stable
-  linked name** `Name@module-id` (`Counter@counters`, `counting_from@counters/local`).
+  linked name** `Name@module-id` (`Counter@counters`, `CountingFrom@counters/local`).
   `@` cannot occur in source names, so nothing collides; the entry module and
   `std/module` keep their plain names, so hosts call `main`, grant `Console` and handle
   `Module` as before. An effect declared in another module reaches the host under its
@@ -101,9 +101,9 @@ linker turns the module graph into one program.
 ```telos
 import counters // binds the qualifier `counters`
 import counters/local as provider // binds `provider`
-import counters/local.{counting_from} // binds `counting_from`
+import counters/local.{CountingFrom} // binds `CountingFrom`
 import shapes.{Shape, Circle as Round} // selective, renamed
-pub import counters/local.{counting_from} // re-export: binds and exports
+pub import counters/local.{CountingFrom} // re-export: binds and exports
 pub opaque type UserId = UserId(String) // exported type, private constructors
 ```
 

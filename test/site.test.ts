@@ -45,13 +45,13 @@ describe("landing example", () => {
 
   it("answers differently with another handler value", () => {
     const repl = ReplEngine.fromModule(module);
-    repl.submit(edited("fixed_stock(1)", "fixed_stock(12)"));
+    repl.submit(edited("FixedStock(1)", "FixedStock(12)"));
     expect(repl.submit("main()")).toEqual({ type: "value", text: '"tea: 12 left"' });
   });
 
   it("asks the host when the handler is deleted", () => {
     const repl = ReplEngine.fromModule(module);
-    repl.submit(edited(" given fixed_stock(1)", ""));
+    repl.submit(edited(" given FixedStock(1)", ""));
     expect(repl.submit("main()")).toMatchObject({ type: "request", effect: "Shop", op: "Stock" });
     expect(repl.answer("12")).toEqual({ type: "value", text: '"tea: 12 left"' });
   });

@@ -4,7 +4,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -18,5 +18,5 @@ fn shared() -> Int {
         let a = tasks.Fork(fn { Counter.Next })
         let b = tasks.Fork(fn { Counter.Next })
         a.Join + b.Join
-    })! given counting_from(0)
+    })! given CountingFrom(0)
 }

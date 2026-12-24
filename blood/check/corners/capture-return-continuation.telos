@@ -1,5 +1,5 @@
 effect Counter = | Next -> Int
-impl keep() for Counter { Next, k => k }
-impl wrap() for Counter { Next, k => fn { k(1) } }
-impl pair() for Counter { Next, k => (1, { a: k }) }
-fn main() { Counter.Next given keep() }
+impl Keep for Counter { Next, k => k }
+impl Wrap for Counter { Next, k => fn { k(1) } }
+impl Pair for Counter { Next, k => (1, { a: k }) }
+fn main() { Counter.Next given Keep() }

@@ -244,6 +244,6 @@ field borrows a resource").
 
 - A function gives its callback a closure over its own `mut`, and the callback stores it: `fn helper(f) { mut n = 1; f(fn { n }); 2 }` with
   `helper(fn(read) { saved = read })`. Spec §5.2, §6.4.2. A summary would have to say what a function passes to its parameters.
-- A function installs a stateful implementation around a callback that forks tasks: `fn around(f) { f() given counting_from(1) }`. Spec §9.2. The
+- A function installs a stateful implementation around a callback that forks tasks: `fn around(f) { f() given CountingFrom(1) }`. Spec §9.2. The
   requirement row of `f` is only known at the call of `around`, where the installation is no longer seen.
 - An implementation received as a parameter (`source: Impl<Counter>`) may have state, which its type does not say; forked tasks may share it.

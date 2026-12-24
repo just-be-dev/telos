@@ -1,5 +1,5 @@
 effect Door = | Open -> Unit
-machine door() for Door {
+machine DoorMachine for Door {
     state = | A(f: fn() -> Int)
     initial A(fn { 1 })
     _, Open => {
@@ -8,4 +8,4 @@ machine door() for Door {
         m > 1 ? { r } ?? { A(fn { 3 }) }
     }
 }
-fn main() { Door.Open given door() }
+fn main() { Door.Open given DoorMachine() }

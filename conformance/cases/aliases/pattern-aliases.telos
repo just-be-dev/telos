@@ -48,7 +48,7 @@ fn wildcard_and_name_aliases() { same_value((1, 2)) }
 effect Counter =
     | Next -> Int
 
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut n = start
     Next => {
         n = n + 1
@@ -60,7 +60,7 @@ impl counting(start: Int) for Counter {
 fn shadowing() {
     let value = "outer"
     match Ok(5) {
-        Ok(_) as value => (value, c.Next given counting(10) as c)
+        Ok(_) as value => (value, c.Next given Counting(10) as c)
         Err(_) => (Ok(0), 0)
     }
 }
@@ -68,10 +68,10 @@ fn shadowing() {
 effect Store =
     | Put(entry: (Int, String)) -> (Int, (Int, String))
 
-impl store() for Store {
+impl StoreImpl for Store {
     Put((id, _) as entry) => (id, entry)
 }
-fn clause_argument_alias() { Store.Put((7, "x")) given store() }
+fn clause_argument_alias() { Store.Put((7, "x")) given StoreImpl }
 
 // Two parameters may name distinct installations or alias one.
 fn migrate(source: Counter, dest: Counter) {
@@ -79,6 +79,6 @@ fn migrate(source: Counter, dest: Counter) {
 }
 fn installation_aliases() {
     ((migrate(a, b), migrate(b, b), Counter.Next)
-      given counting(0) as a)
-      given counting(10) as b
+      given Counting(0) as a)
+      given Counting(10) as b
 }

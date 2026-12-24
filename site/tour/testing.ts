@@ -72,7 +72,7 @@ run([
   {
     form: "call given impl Effect { ... }",
     title: "Check what the code asks for",
-    text: "`fixed` in the program above only gives an answer. A handler can also check the arguments it receives. This one is written in place, with no name, and no mail is sent. A test body has to handle every effect its code uses. Leave the handler out and Telos rejects the program, so a test can’t reach the real thing by accident.",
+    text: "`Fixed` in the program above only gives an answer. A handler can also check the arguments it receives. This one is written in place, with no name, and no mail is sent. A test body has to handle every effect its code uses. Leave the handler out and Telos rejects the program, so a test can’t reach the real thing by accident.",
     example: {
       inputs: [{ name: "hour", values: ["8", "9"] }],
       code: `import std/test.{expect_equal, run, suite, test}

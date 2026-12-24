@@ -22,8 +22,8 @@ Tests: `check/integers_tests.blood`, `cli/run_tests.blood`.
 ## An effect named like a library type is taken for it
 
     effect Int8 = from(x: Int) -> Int
-    impl h() for Int8 { from(x) => x + 100 }
-    fn main() -> Int { Int8.from(1) given h() }
+    impl H for Int8 { from(x) => x + 100 }
+    fn main() -> Int { Int8.from(1) given H }
 
 Rust: `1`, because the runtime turns `Int8.from` into the conversion, although the checker resolved it to the effect. `List.length`,
 `Range.by` and `String.scalars` have the same fault; `Effect` and `Task` are handled. The ownership pass also takes a request of
@@ -34,7 +34,7 @@ Tests: `cli/run_tests.blood`, `check/integers_tests.blood`.
 
 ## Host answers to an effect written in a machine are not checked against their type
 
-    machine reg() {
+    machine Reg {
         effect = Get -> UInt8
         ...
     }

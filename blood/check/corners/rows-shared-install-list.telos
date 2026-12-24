@@ -1,13 +1,13 @@
 effect Counter = | Next -> Int
 effect Other = | Two -> Int
-impl from(n: Int) for Counter {
+impl From(n: Int) for Counter {
     mut k = n
     Next => k
 }
-impl other() for Other { Two => Counter.Next }
-fn a() { Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) given { from(1), other() } }
-fn b() { (Task.scope(fn { Task.Fork(fn { Other.Two }).Join }) given other()) given from(1) }
-fn c() { Task.scope(fn { Task.Fork(fn { Other.Two }).Join }) given { from(1), other() } }
-fn d() { actor(from(1), fn { Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) }) }
-fn e(f) { f() given from(1) }
+impl OtherImpl for Other { Two => Counter.Next }
+fn a() { Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) given { From(1), OtherImpl() } }
+fn b() { (Task.scope(fn { Task.Fork(fn { Other.Two }).Join }) given OtherImpl()) given From(1) }
+fn c() { Task.scope(fn { Task.Fork(fn { Other.Two }).Join }) given { From(1), OtherImpl() } }
+fn d() { actor(From(1), fn { Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) }) }
+fn e(f) { f() given From(1) }
 fn g() { e(fn { Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) }) }

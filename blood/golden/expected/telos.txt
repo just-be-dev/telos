@@ -87,8 +87,9 @@ bindings 06bbf9adb6da c761a70b0c98 d8de2c942a0f
 > {"call":"reversed","args":[{"list":[]}]}
 < {"int":"0"} 0
 === artifacts-e96d9bd9
-parse d8da39f03d02 1e2a4651b809
+parse 76a7384b928f d918c413a2d1
 check: verified
+  Adder: Adder for Tally
   area: fn(Int) -> Int
   checksum: fn(List<UInt8>) -> UInt32
   count: fn(String) -> Int
@@ -97,11 +98,10 @@ check: verified
   level: fn(UInt8) -> UInt8
   main: fn() -> Int
   person: fn() -> { age: Int, name: String }
-  tally: tally() for Tally
   total: fn(List<Int>) -> Int
-signatures 1bd2dbe2f612
-format 9bd426ec7d09
-artifact v5 5171 0a29a9a2591a
+signatures 2a1a2bf96dff
+format e34ebb8267fa
+artifact v5 5163 0bda5a41a84d
 contract 3ca9fd2d58c3
 bindings bd9b48d3bf2f b129afd011cf 45749edfb178
 > {"call":"discard","args":[{"bool":true}]}
@@ -210,12 +210,12 @@ check: rejected
 signatures 86dd68f9fccf
 format 2fc4b7cbfed4
 === binding_patterns-c2e89c7f
-parse bf95a2ae1df8 0aa002bb26ef
+parse 85aba134b737 df6928e5e442
 check: rejected
-:2:8: error[pattern]: A binding pattern must be irrefutable, but Some(x) does not match None
-  e: e(Int?) for E
-signatures 29a9f086f910
-format d4ec5d9cb053
+:2:12: error[pattern]: A binding pattern must be irrefutable, but Some(x) does not match None
+  EImpl: EImpl(Int?) for E
+signatures 9cdf6e13c303
+format 5718f3ed50c7
 === binding_patterns-d80c1d08
 check: rejected
 :1:9: error[syntax]: x is bound twice in the parameters
@@ -226,263 +226,263 @@ check: rejected
 check: rejected
 :3:42: error[syntax]: Expected a new line but found '=>'
 === callable_soundness-17e54241
-parse 54cac570d67d b7373b92b042
+parse 264819213fb6 ee6749a48194
 check: rejected
 :9:30: error[affine]: this callee (not known to use it once) may use the one-shot continuation `k` more than once (§7, §6.4.2)
-  handler: handler() for Choose
+  Handler: Handler for Choose
   main: fn() -> Int
   once: fn(fn() -> 'a) -> 'a
   twice: fn(fn() -> Int) -> Int
-signatures 605e22652e8b
-format 0fa7a05feac0
+signatures 3e16d820a27c
+format 1f69d6907c2b
 === callable_soundness-2d03c4a5
-parse 3f9388b37294 1837785e8dd2
+parse 9ac668a93b5f dda36051eaec
 check: rejected
 :13:13: error[affine]: this callee (not known to use it once) may use the one-shot continuation `k` more than once (§7, §6.4.2)
+  Handler: Handler for Choose
   first: fn(fn() -> 'a) -> 'a
-  handler: handler() for Choose
   main: fn() -> Int
   second: fn(fn() -> Int) -> Int
   select: fn() -> fn(fn() -> 'a) -> 'a
-signatures 029c8945ace9
-format 063ca6a44aa9
+signatures 969676554577
+format 56acd4b5eb27
 === callable_soundness-3e696eca
 check: rejected
 :10:10: error[syntax]: Expected a new line but found ','
 === callable_soundness-47845869
-parse a95a14a3334b 70520c700545
+parse 2352863774bd f5372c9ec08e
 check: rejected
 :13:41: error[capture]: The result of this `given` retains `reader` (through the result of this callee, then a closure capturing `reader`), but `reader` is valid only inside its installation `given ... as reader` (§6.3)
+  Number: Number for Read
   first: fn('a) -> fn() -> Int
   main: fn() -> Int
-  number: number() for Read
   second: fn('a) -> 'a
   select: fn() -> fn('a) -> fn() -> Int
-signatures 613f0fb7ec80
-format a0101c145266
+signatures 05a6f384e28a
+format cedaf3fe397f
 === callable_soundness-48d23b61
-parse cf2f861264dd 3f650596daef
+parse c42ff76b045d af22cd5efacb
 check: rejected
 :12:41: error[capture]: The result of this `given` retains `reader` (through the result of this callee, then a closure capturing `reader`), but `reader` is valid only inside its installation `given ... as reader` (§6.3)
+  Number: Number for Read
   first: fn('a) -> fn() -> Int
   main: fn() -> Int
-  number: number() for Read
   second: fn('a) -> 'a
   select: fn() -> fn('a) -> fn() -> Int
-signatures 613f0fb7ec80
-format f04c1c6e2a28
+signatures 05a6f384e28a
+format 0f67ca6e6141
 === callable_soundness-4b5f7f95
-parse 64ed1451105e f2eb9bd2ec20
+parse a708a1506ada 849a2625f56b
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format f2f97bc34419
-artifact v5 3712 b437e4f781f2
+signatures 484e3ad39d83
+format 57c1af31d238
+artifact v5 3703 08e4b16236ea
 contract 1fdd0995d362
 bindings refused f6f2a34f6224 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"42"},{"int":"9"}]} (42, 9)
 === callable_soundness-4f7678f1
-parse d7459a2362ed 1b8228a1b998
+parse 308e5f69f68e fb4e97685e0d
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format d67583a4d22c
-artifact v5 3701 6e4b2b820617
+signatures 484e3ad39d83
+format 3583ade4b210
+artifact v5 3692 ca584fc324b1
 contract 48cfc4bb0763
 bindings refused f25be0b6a83b refused
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"42"},{"int":"9"}]} (42, 9)
 === callable_soundness-50b18515
-parse 0bc0b5b9e957 fbc9662b8c28
+parse 19aed46c9ba7 603ff0064952
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format 251fa44e183c
-artifact v5 3748 d7bdbe7ae266
+signatures 484e3ad39d83
+format ce6a37415e3e
+artifact v5 3739 db1f39438946
 contract 0a28ae38c328
 bindings refused 7a42354995f6 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"42"},{"int":"9"}]} (42, 9)
 === callable_soundness-5c4d81e7
-parse 1b4594c2f420 b8299a994518
+parse c051b5c47aca 13192e131c7d
 check: rejected
 :11:1: error[requirements]: main requires Read outside its declared requirements
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format 824031466e1e
+signatures 484e3ad39d83
+format b71e74570b54
 === callable_soundness-7ffdfd42
-parse debd02be3753 500af2fbd678
+parse f18ee93c926b 9feabfa8ce7d
 check: rejected
 :11:1: error[requirements]: main requires Read outside its declared requirements
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format 55dcd5527ad8
+signatures 484e3ad39d83
+format e249a1fbd95a
 === callable_soundness-872f9462
-parse 0a0b7f231fc8 315fc43c3029
+parse 8cf23cacb450 02357522138a
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format a5e898f8cded
-artifact v5 3683 959e442e7410
+signatures 484e3ad39d83
+format 4f4ecdd46799
+artifact v5 3674 dfce00a1f5d1
 contract ca60e3fa6700
 bindings refused 5b348cf1aa8a refused
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"42"},{"int":"9"}]} (42, 9)
 === callable_soundness-8bf1783a
-parse 6ceb2124b08c e7fc98de0c23
+parse f941f6ae1114 a6c07633ea73
 check: rejected
 :11:1: error[requirements]: main requires Read outside its declared requirements
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format 00b069ca8889
+signatures 484e3ad39d83
+format 28a393d26e96
 === callable_soundness-8bf6ef5b
-parse 755dd9f8d9d5 c87cbf1038e4
+parse 59683980624e 8f7749b89be0
 check: verified
+  Handler: Handler for Choose
   first: fn(fn() -> 'a) -> 'a
-  handler: handler() for Choose
   main: fn() -> Int
   second: fn(fn() -> Int) -> Int
   select: fn() -> fn(fn() -> 'a) -> 'a
-signatures 029c8945ace9
-format 2972b61aa000
-artifact v5 3344 8bcb2bf6a677
+signatures 969676554577
+format 9b3a28880b3c
+artifact v5 3344 5a655d8a9054
 contract 0ce413aef02f
 bindings refused bed8afad37d8 refused
 > {"call":"main","args":[]}
 < {"int":"10"} 10
 === callable_soundness-9437630a
-parse c0a11dd8e24a 7bde3c500f20
+parse 6d7b05f0d4d9 63922aa42d07
 check: verified
+  Handler: Handler for Choose
   first: fn(fn() -> 'a) -> 'a
-  handler: handler() for Choose
   main: fn() -> Int
   second: fn(fn() -> Int) -> Int
   select: fn() -> fn(fn() -> 'a) -> 'a
-signatures 029c8945ace9
-format d68ce2633db1
-artifact v5 3313 3fb940b9d4da
+signatures 969676554577
+format 3923a30a92e5
+artifact v5 3313 d68bf8860c97
 contract 3d965cdbe98b
 bindings refused 58bf4ea3536b refused
 > {"call":"main","args":[]}
 < {"int":"10"} 10
 === callable_soundness-a37fbb89
-parse 225cd421aa1d 562944ba2e99
+parse 0ba79e30c033 d1bd221e7183
 check: verified
+  Handler: Handler for Choose
   first: fn(fn() -> 'a) -> 'a
-  handler: handler() for Choose
   main: fn() -> Int
   second: fn(fn() -> Int) -> Int
   select: fn() -> fn(fn() -> 'a) -> 'a
-signatures 029c8945ace9
-format d5534e3288d0
-artifact v5 3325 89b5d96f14c3
+signatures 969676554577
+format 74d6df9b752b
+artifact v5 3325 d0296d24a436
 contract 69a734094a0b
 bindings refused 32ef45ce0cf5 refused
 > {"call":"main","args":[]}
 < {"int":"10"} 10
 === callable_soundness-ae7807ff
-parse b544e3c0e912 d17e66ff6f30
+parse f2bf8724a433 55f8e5dce2b2
 check: verified
+  Number: Number for Read
   first: fn('a) -> fn() -> Int
   main: fn() -> Int
-  number: number() for Read
   second: fn('a) -> 'a
   select: fn() -> fn('a) -> fn() -> Int
-signatures 613f0fb7ec80
-format fe6c93de7f3a
-artifact v5 3320 b81df077b03e
+signatures 05a6f384e28a
+format 6e376ded1480
+artifact v5 3312 c777062f19d6
 contract 0ea266b8cc56
 bindings refused 0fbf06712058 refused
 > {"call":"main","args":[]}
 < {"int":"0"} 0
 === callable_soundness-b69ba822
-parse d3fce65840a5 d1f583ae8987
+parse 9bfe322c4833 3ed01e4d6d65
 check: verified
-  handler: handler() for Choose
+  Handler: Handler for Choose
   main: fn() -> Int
   once: fn(fn() -> 'a) -> 'a
   twice: fn(fn() -> Int) -> Int
-signatures 605e22652e8b
-format 9ca407174980
-artifact v5 3290 86ccc1117b93
+signatures 3e16d820a27c
+format 9fd4e82f43d8
+artifact v5 3289 acdf67bbaa32
 contract 74cacac6d77e
 bindings d5959ffccb92 1706c085e46b 64b8e558790c
 > {"call":"main","args":[]}
 < {"int":"10"} 10
 === callable_soundness-c0024633
-parse 5307c8591f2d 9bbeeaca87cc
+parse a3246742eae9 a71f9f3cff83
 check: verified
+  Number: Number for Read
   first: fn('a) -> fn() -> Int
   main: fn() -> Int
-  number: number() for Read
   second: fn('a) -> 'a
   select: fn() -> fn('a) -> fn() -> Int
-signatures 613f0fb7ec80
-format 8d143aba1c38
-artifact v5 3333 0bb6e313defb
+signatures 05a6f384e28a
+format 26dc3a41acdd
+artifact v5 3325 bffaf2f2e16a
 contract 399521094f9a
 bindings refused 19e51e7a7304 refused
 > {"call":"main","args":[]}
 < {"int":"0"} 0
 === callable_soundness-c86394c9
 check: rejected
-:3:36: error[syntax]: Expected a new line but found '=>'
+:3:34: error[syntax]: Expected a new line but found '=>'
 === callable_soundness-c869906d
-parse 0ea867e37da4 94eaa83f2382
+parse 6b9d788a07d1 7619910af5c5
 check: rejected
 :11:1: error[requirements]: main requires Read outside its declared requirements
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format c1a45b57f6f2
+signatures 484e3ad39d83
+format 417d95deffde
 === callable_soundness-cb5c55a7
-parse a28caf8c2aec 456360dcf241
+parse 7f5b8fb8b71e af6ca773459a
 check: verified
+  Number: Number for Read
   first: fn('a) -> fn() -> Int
   main: fn() -> Int
-  number: number() for Read
   second: fn('a) -> 'a
   select: fn() -> fn('a) -> fn() -> Int
-signatures 613f0fb7ec80
-format eb3da20de0e6
-artifact v5 3352 c7ce8bda172e
+signatures 05a6f384e28a
+format df6828dc6d03
+artifact v5 3344 a258b1cde923
 contract fd3c5bbf8ba0
 bindings refused fd635a6fd232 refused
 > {"call":"main","args":[]}
 < {"int":"0"} 0
 === callable_soundness-d9afa380
-parse 6651dd8d1732 e0422d6f132f
+parse 4dc1af4084cd 1f13cf9d65f6
 check: verified
-  add_one: add_one() for Choose
+  AddOne: AddOne for Choose
   down: fn(Int) -> Int
   main: fn() -> Int
-signatures ebec216848d2
-format 794c4e774240
-artifact v5 3292 3a17dd25a428
+signatures 89830312525e
+format 88133330b594
+artifact v5 3288 8010f2cac46b
 contract 42dba0c4083a
 bindings ff66b0d49d12 c44b92f1bbee f9de94441148
 > {"call":"main","args":[]}
@@ -493,68 +493,68 @@ bindings ff66b0d49d12 c44b92f1bbee f9de94441148
 check: rejected
 :6:10: error[syntax]: Expected a new line but found ','
 === callable_soundness-dc2f303f
-parse 1289c5707c6b d784d1b7d3d7
+parse da893f65f16d 7624e817cf32
 check: rejected
 :7:73: error[type-mismatch]: make returns: expected fn() -> Int?, found fn() -> Int (expected Result<fn() -> Int?, Bad>, found Result<fn() -> Int, Never>)
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format b429027384bf
+signatures 484e3ad39d83
+format 92916270c917
 === callable_soundness-dddff264
-parse e4acd3018bb0 88ae8b2be57b
+parse 82185bd294ce 5c1053bf6364
 check: rejected
 :12:13: error[affine]: this callee (not known to use it once) may use the one-shot continuation `k` more than once (§7, §6.4.2)
+  Handler: Handler for Choose
   first: fn(fn() -> 'a) -> 'a
-  handler: handler() for Choose
   main: fn() -> Int
   second: fn(fn() -> Int) -> Int
   select: fn() -> fn(fn() -> 'a) -> 'a
-signatures 029c8945ace9
-format 7e03bc124018
+signatures 969676554577
+format 8a6d459dd850
 === callable_soundness-de26e0a4
-parse c1c60b76476a 6b324f82ab46
+parse 07a9b982cacf 74d4db47a9fc
 check: rejected
 :9:9: error[unknown-name]: fn() -> Int? has no constructor Missing
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format 741d617eb827
+signatures 484e3ad39d83
+format c68764859c2a
 === callable_soundness-def6055f
-parse 410ace8dcf43 fb5b89ee3366
+parse 07cd36619c0b 8311c3f23e71
 check: rejected
 :12:13: error[affine]: this callee (not known to use it once) may use the one-shot continuation `k` more than once (§7, §6.4.2)
+  Handler: Handler for Choose
   first: fn(fn() -> 'a) -> 'a
-  handler: handler() for Choose
   main: fn() -> Int
   second: fn(fn() -> Int) -> Int
   select: fn() -> fn(fn() -> 'a) -> 'a
-signatures 029c8945ace9
-format 64a710268ae8
+signatures 969676554577
+format c27ff62060ab
 === callable_soundness-e0dc0694
-parse 09995087478d 2687e62f3ca7
+parse b7a632b5ed80 5a22c7817031
 check: rejected
 :12:41: error[capture]: The result of this `given` retains `reader` (through the result of this callee, then a closure capturing `reader`), but `reader` is valid only inside its installation `given ... as reader` (§6.3)
+  Number: Number for Read
   first: fn('a) -> fn() -> Int
   main: fn() -> Int
-  number: number() for Read
   second: fn('a) -> 'a
   select: fn() -> fn('a) -> fn() -> Int
-signatures 613f0fb7ec80
-format 02d56cbd02cd
+signatures 05a6f384e28a
+format b23a0bc91fea
 === callable_soundness-ed8f278c
-parse 6ba13bf8d9f3 290f487db6af
+parse 6bce828058ce ae7b95e302f6
 check: rejected
 :9:9: error[type-mismatch]: Argument 1 of .Ok: expected fn() -> Int?, found fn() -> Int
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> Result<fn() -> Int?, Bad>
-  number: number(Int) for Read
-  text: text() for Read
-signatures 6169ab3e5a56
-format 044df6da3c18
+signatures 484e3ad39d83
+format d288479d74e4
 === conditional-03baa78d
 check: rejected
 :1:27: error[syntax]: Expected whitespace and an operand after the conditional operator
@@ -899,32 +899,32 @@ bindings b6c919d278c9 693a04e3744b 60c9ace1c655
 > {"answer":0,"with":{"range":{"first":"-1","last":"1"}}}
 < {"range":{"first":"-1","last":"1"}} -1..1
 === generics_rows-04fa2a20
-parse 3e53ea0256fd cf8a1f37b0e5
+parse b7365af74055 d15e72d90a3b
 check: rejected
 :29:15: error[pattern]: Expected a tagged union for this label match
+  Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
-  alt: alt() for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
-  impl Show#45: impl Show#45() for Show
-  impl Show#81: impl Show#81() for Show
+  impl Show#45: impl Show#45 for Show
+  impl Show#81: impl Show#81 for Show
   main: fn() -> (List<String>, List<String>, (String, String), List<String>, String)
   pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
-signatures 688d822884b2
-format 0b7c6bca655a
+signatures 431f8e229c17
+format 4b590da5bc0f
 === generics_rows-052376c4
-parse a98d57280977 e03a6032f0f1
+parse 483fa578fac8 3fc2dda387e1
 check: verified
-  impl Apply#206: impl Apply#206() for Apply
+  Numbers: Numbers for Read
+  Words: Words for Read
+  impl Apply#202: impl Apply#202 for Apply
   main: fn() -> (Int, (String, Int), Bool)
-  numbers: numbers() for Read
-  words: words() for Read
-signatures c03770adb3c2
-format 00a5d2cdb2cb
-artifact v5 4211 13807fe12795
+signatures a0d091acacb9
+format cb51fad1a146
+artifact v5 4195 28da0924ec7c
 contract 8a53f7e30863
 bindings 64db9b69b317 e0d42de4eb1a 11862bffcb87
 > {"call":"main","args":[]}
@@ -943,98 +943,98 @@ check: rejected
 signatures 195bed64e222
 format b0178b9bc91d
 === generics_rows-08357d8a
-parse f23aa5279ed0 c6024e136475
+parse 3b08a78334b4 c9f7745b1743
 check: rejected
 :17:1: error[requirements]: main requires Codec outside its declared requirements
-  custom: custom() for Codec
-  db: db() for Store
+  Custom: Custom for Codec
+  Db: Db for Store
   encode: fn(Effect<'a>) -> String
   execute: fn(Effect<'a>) -> String
-  impl Codec#191: impl Codec#191() for Codec
+  impl Codec#189: impl Codec#189 for Codec
   main: fn() -> String
-signatures 8b158bd5eb60
-format fd0d38f8cf45
+signatures c541e18ed4c1
+format 0e21ebdf1925
 === generics_rows-0a298115
-parse a89cae36236c f8d158afb0df
+parse 34ba708c1193 9a3c09ab5bec
 check: verified
+  Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
-  alt: alt() for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
-  impl Show#45: impl Show#45() for Show
-  impl Show#704#structEvent_0: impl Show#704#structEvent_0() for Show
-  impl Show#704#structEvent_1: impl Show#704#structEvent_1() for Show
-  impl Show#704#structOther_0: impl Show#704#structOther_0() for Show
-  impl Show#704#structOther_1: impl Show#704#structOther_1() for Show
-  impl Show#81: impl Show#81() for Show
+  impl Show#45: impl Show#45 for Show
+  impl Show#702#structEvent_0: impl Show#702#structEvent_0 for Show
+  impl Show#702#structEvent_1: impl Show#702#structEvent_1 for Show
+  impl Show#702#structOther_0: impl Show#702#structOther_0 for Show
+  impl Show#702#structOther_1: impl Show#702#structOther_1 for Show
+  impl Show#81: impl Show#81 for Show
   main: fn() -> (String, String)
   pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
-signatures 1bb17e76aa3d
-format aaad0a5a576f
-artifact v5 9464 68de2617905c
+signatures ee720c75daa0
+format f7a7ba0f6e07
+artifact v5 9456 0af33a34491a
 contract 477658de49af
 bindings 59414d388e8c 4708693bc4c5 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"Count(override)"},{"string":"End(ok)"}]} (\"Count(override)\", \"End(ok)\")
 === generics_rows-0c2c20af
-parse 5b6023eb14de f63aa101125d
+parse 47ffcf957260 d0a7d1fafcdf
 check: verified
+  Intd: Intd for Display
+  Intd2: Intd2 for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   apply: fn(fn(Int) -> String, Int) -> (String, String)
   applys: fn(fn(String) -> String, String) -> String
   forward: fn(fn(Int) -> String) -> (String, String)
-  intd: intd() for Display
-  intd2: intd2() for Display
   main: fn() -> ((String, String), (String, String), String, (String, String))
-  optd: optd() for Display
   show: fn('a) -> String
-  strd: strd() for Display
-signatures 8c4ceef1c69f
-format d96bfa05135b
-artifact v5 4519 b2e5df407d9d
+signatures c603db670acf
+format 425caafe3b60
+artifact v5 4518 33e78a836dba
 contract 51456e0c4385
 bindings aeb7787b5543 e907f7314e60 4b70d3368ed3
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"int"},{"string":"int2"}]},{"tuple":[{"string":"int"},{"string":"int2"}]},{"string":"str"},{"tuple":[{"string":"int"},{"string":"int2"}]}]} ((\"int\", \"int2\"), (\"int\", \"int2\"), \"str\", (\"int\", \"int2\"))
 === generics_rows-0f392e72
-parse 5e63cd39e82a bb09198fb9c8
+parse 5a3af374fde7 a9e4213d94e5
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn(Int) -> Action
-  number: number(Int) for Read
-  text: text() for Read
-signatures 9412b0d343a6
-format e132e52ffdd3
-artifact v5 3581 84fcef2b4361
+signatures 1a13d6c373fb
+format 6f80ff959c76
+artifact v5 3572 d70d1b81d62b
 contract 03c5b81d4b1e
 bindings refused 5a58b6f12d39 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"11"},{"int":"12"}]} (11, 12)
 === generics_rows-0fa17404
-parse 595279788005 8f257f788e1b
+parse b0474882dfe7 80959172c0de
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn() -> String
-  intd: intd() for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 30addb0687f2
-format 3e9cde376a10
-artifact v5 3427 ac1cb5f61c2d
+signatures ce5e3c3b4e49
+format 2df8f49d756d
+artifact v5 3426 d310fc3a97a3
 contract 4843cef3c564
 bindings 6e178d2d2738 4a3fd366add6 9b4b87e34a45
 > {"call":"main","args":[]}
 < {"string":"int"} \"int\"
 === generics_rows-0fe396d8
-parse b8ce0677cbfb 06671be9e2c2
+parse 78b216a5b4e0 26420f0c5e80
 check: verified
+  StoreImpl: StoreImpl for Store
   main: fn() -> List<Int>
-  store: store() for Store
-signatures a07e0f0ce8d4
-format 642f1a0ff6d0
-artifact v5 3366 84a5ba6a011d
+signatures d313e6e65a26
+format cb3690ac0c39
+artifact v5 3370 df9eb695bf97
 contract 25a53157d7e4
 bindings 9fb668e64df1 dd6c0ea918cb 78c7950a665c
 > {"call":"main","args":[]}
@@ -1052,16 +1052,16 @@ bindings 6e25181b0dcf 4d45a56d778e 0eb78ea0d77c
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"0"},{"int":"3"},{"int":"4"}]} (0, 3, 4)
 === generics_rows-11d5905d
-parse 2f494dd99ec3 5ffe2462aa94
+parse 742a7c1a83a8 418fb09b2a28
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   invoke: fn(Action<'a>) -> 'a
   main: fn() -> (String, Int)
   make: fn('a) -> Action<'a>
-  number: number(Int) for Read
-  text: text() for Read
-signatures b310cd60dfd0
-format f769ac467944
-artifact v5 3829 d98ea31d97f2
+signatures 6023b0c44840
+format 478ec3ad0873
+artifact v5 3820 78333647a9a4
 contract f5ff378a9d2b
 bindings refused 9ab43999fded refused
 > {"call":"main","args":[]}
@@ -1075,16 +1075,16 @@ check: rejected
 === generics_rows-1640a9be
 parse c72df18a9e93 ad5f8011cfb0
 check: verified
-  impl Names#143: impl Names#143() for Names
-  impl Names#174: impl Names#174() for Names
-  impl Protocol#274: impl Protocol#274() for Protocol
-  impl Protocol#309#structNames_0: impl Protocol#309#structNames_0() for Protocol
-  impl Protocol#309#structProtocol_0: impl Protocol#309#structProtocol_0() for Protocol
-  impl Protocol#309#structStore_0: impl Protocol#309#structStore_0() for Protocol
-  impl Protocol#309#structStore_1: impl Protocol#309#structStore_1() for Protocol
+  impl Names#143: impl Names#143 for Names
+  impl Names#174: impl Names#174 for Names
+  impl Protocol#274: impl Protocol#274 for Protocol
+  impl Protocol#309#structNames_0: impl Protocol#309#structNames_0 for Protocol
+  impl Protocol#309#structProtocol_0: impl Protocol#309#structProtocol_0 for Protocol
+  impl Protocol#309#structStore_0: impl Protocol#309#structStore_0 for Protocol
+  impl Protocol#309#structStore_1: impl Protocol#309#structStore_1 for Protocol
   main: fn() -> String
   schema: fn() -> String
-signatures b01aa96fe8b3
+signatures ac928b876154
 format 36ca8170aec3
 artifact v5 5922 dd0db5ddde0c
 contract ea2c2395de08
@@ -1103,15 +1103,15 @@ format 31c486ee8d43
 === generics_rows-17b35813
 parse 6232181e2cf9 76bc00120227
 check: verified
-  impl Inspect#236#structInspect_0: impl Inspect#236#structInspect_0() for Inspect
-  impl Inspect#236#structShow_0: impl Inspect#236#structShow_0() for Inspect
-  impl Inspect#236#structSource_0: impl Inspect#236#structSource_0() for Inspect
-  impl Inspect#236#structSource_1: impl Inspect#236#structSource_1() for Inspect
-  impl Show#165: impl Show#165() for Show
-  impl Show#201: impl Show#201() for Show
+  impl Inspect#236#structInspect_0: impl Inspect#236#structInspect_0 for Inspect
+  impl Inspect#236#structShow_0: impl Inspect#236#structShow_0 for Inspect
+  impl Inspect#236#structSource_0: impl Inspect#236#structSource_0 for Inspect
+  impl Inspect#236#structSource_1: impl Inspect#236#structSource_1 for Inspect
+  impl Show#165: impl Show#165 for Show
+  impl Show#201: impl Show#201 for Show
   inspect: fn(Effect<Source>) -> String
   main: fn() -> (String, String)
-signatures 5e2721758405
+signatures 01eb17eaf391
 format c7c1c250fcbb
 artifact v5 6354 781a64893326
 contract 4ba345d6f24e
@@ -1119,33 +1119,33 @@ bindings c34dca92b7e4 c7e98c387c7c 74d161b9745a
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"1"},{"string":"key"}]} (\"1\", \"key\")
 === generics_rows-18825c1f
-parse 90938620e773 08f359556276
+parse b4943de9fe3b e1d7636c85d1
 check: rejected
 :7:32: error[unknown-operation]: Show has no operation missing
+  Strings: Strings for Show
   both: fn() -> (String, ?unchecked, List<String>)
-  impl Show#41: impl Show#41() for Show
+  impl Show#41: impl Show#41 for Show
   main: fn() -> (String, ?unchecked, List<String>)
   render: fn('a) -> String
-  strings: strings() for Show
-signatures cfbbdd00a6f2
-format ecd90a94a752
+signatures 71707e9fd975
+format 5833d03bd769
 === generics_rows-18ac6389
-parse 944b96accf37 abf16e5408f8
+parse cf6a9d6f17c8 a60e0c407f67
 check: verified
+  Local: Local for Reader
+  ModelImpl: ModelImpl for Model
+  Number: Number for Reader
+  Project: Project for Coding
+  Word: Word for Reader
   agent: fn() -> String
   composed: fn() -> String
   distinct: fn() -> (Int, String)
   execute: fn(Effect<'a, 'b>) -> 'b
-  local: local() for Reader
   main: fn() -> (String, String, String)
-  model: model() for Model
-  number: number() for Reader
   pair: fn(Effect<'a, 'b>, Effect<'c, 'd>) -> ('b, 'd)
-  project: project() for Coding
-  word: word() for Reader
-signatures c13a20fa3cee
-format 485609dd2c96
-artifact v5 5910 8a8f7dca7ad5
+signatures 01981caab438
+format 931a2b002460
+artifact v5 5874 12553c66765e
 contract 0da6465cd809
 bindings refused eea2f100b467 refused
 > {"call":"main","args":[]}
@@ -1175,29 +1175,29 @@ bindings 868b94015f75 e90e7d73dd05 d391134e8e38
 > {"call":"main","args":[]}
 < {"tuple":[{"list":[{"string":"a"},{"string":"b"}]},{"variant":{"family":"Box","fields":[{"int":"3"}],"tag":"Item"}},{"ok":{"int":"1"}},{"err":{"error":{"fields":[],"name":"Missing"}}}]} ([\"a\", \"b\"], Item(3), Ok(1), Err(Missing))
 === generics_rows-1dc3fbbf
-parse 2720cb68f058 ecb9d1883928
+parse 8000bdd1632d 230e860deda4
 check: rejected
 :18:1: error[requirements]: main requires Store outside its declared requirements
+  Custom: Custom for Codec
+  Db: Db for Store
   apply: fn(fn('a) -> 'b, 'a) -> 'b
-  custom: custom() for Codec
-  db: db() for Store
   encode: fn(Effect<'a>) -> String
   execute: fn(Effect<'a>) -> String
-  impl Codec#191: impl Codec#191() for Codec
-  impl Codec#230: impl Codec#230() for Codec
+  impl Codec#189: impl Codec#189 for Codec
+  impl Codec#228: impl Codec#228 for Codec
   main: fn() -> (String, String)
-signatures 1de170d26df0
-format bab14a269aa2
+signatures 1fb1d2db9d4f
+format 6c54499cbddf
 === generics_rows-1df25a16
-parse 14232e99f99f b11ab4211951
+parse 1174cd8c625d 786ee67e805a
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, String)
   make: fn('a) -> fn() -> 'a
-  number: number(Int) for Read
-  text: text() for Read
-signatures 07b5ecaa2a72
-format 6ddd016f2370
-artifact v5 3537 dba33dffea89
+signatures ba0ff35373c0
+format dbe9e508f52a
+artifact v5 3529 8d528b016322
 contract 3e1f20299595
 bindings refused 5bb42c880e30 refused
 > {"call":"main","args":[]}
@@ -1216,44 +1216,44 @@ check: rejected
 signatures 612f1ed3441a
 format 369e405bce08
 === generics_rows-20c893dc
-parse 32a5d153f2fd a83fef5d431a
+parse edb16ba59b2b 4c0e38cf5343
 check: verified
-  impl Pair#274: impl Pair#274() for Pair
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
+  impl Pair#268: impl Pair#268 for Pair
   main: fn() -> (String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 0c96f72d9f5b
-format 5513d2b58068
-artifact v5 3892 a51245488e6a
+signatures eb53745d9aef
+format 0cdf29b3d595
+artifact v5 3891 947529f2c49e
 contract 14acd2a5f5a6
 bindings 5e7a443a7380 8955a9436471 ad52d3498fc8
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"int"},{"string":"str"}]} (\"int\", \"str\")
 === generics_rows-20d1c8cb
-parse 6aa06022eada cc725da3008e
+parse 29eca2468375 d3d1f2f6c87d
 check: rejected
 :35:1: error[requirements]: main requires Workspace outside its declared requirements
-  approved: approved() for Workspace
+  Approved: Approved for Workspace
+  Narrow: Narrow for Reader
   example: fn() -> (String, String)
   main: fn() -> String
-  narrow: narrow() for Reader
   observe: fn(Effect<Workspace>) -> String
   perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
   requests: fn() -> List<Effect<Workspace>>
-signatures 2b35d7c94ef1
-format 1b777ac1c263
+signatures 17d71336ff2c
+format 9946df96d464
 === generics_rows-23d8de48
-parse 7852b3fe274e 567f09084b30
+parse 6ad1a9c98d47 cae90d6cfa0c
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> String
   mk: fn() -> fn(Int) -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 0007995ac514
-format 8b52ef8e1e2a
-artifact v5 3382 223d776c0543
+signatures 9bdd6691020a
+format 73efd25a913b
+artifact v5 3381 5b8c3a2ed03c
 contract a9951a9a354c
 bindings refused 99ad6813b320 refused
 > {"call":"main","args":[]}
@@ -1261,13 +1261,13 @@ bindings refused 99ad6813b320 refused
 === generics_rows-25bce407
 parse ae2d1817429c c7eb7651ec0a
 check: verified
-  impl Show#113: impl Show#113() for Show
-  impl Show#149: impl Show#149() for Show
-  impl Show#184#structEvent_0: impl Show#184#structEvent_0() for Show
-  impl Show#184#structEvent_1: impl Show#184#structEvent_1() for Show
-  impl Show#78: impl Show#78() for Show
+  impl Show#113: impl Show#113 for Show
+  impl Show#149: impl Show#149 for Show
+  impl Show#184#structEvent_0: impl Show#184#structEvent_0 for Show
+  impl Show#184#structEvent_1: impl Show#184#structEvent_1 for Show
+  impl Show#78: impl Show#78 for Show
   main: fn() -> (String, String)
-signatures 640b18bae307
+signatures cc8575d508b4
 format e6d2b4d3bc2f
 artifact v5 5356 378b0fdff3fc
 contract 48baec338705
@@ -1278,19 +1278,19 @@ bindings bdf62d954ead 9745ab47dfc4 201afcdebcd2
 parse 3b06edea26e2 0c7b8b41c9fa
 check: rejected
 :4:1: error[canonical]: This canonical implementation of Size overlaps an earlier one: both can match the same request (spec §5.6.3)
-  impl Size#36: impl Size#36() for Size
-  impl Size#75: impl Size#75() for Size
-signatures 93fdc8f50c6c
+  impl Size#36: impl Size#36 for Size
+  impl Size#75: impl Size#75 for Size
+signatures af6c0eb7edf5
 format acc99c5f6d54
 === generics_rows-286baccd
 parse 1422b30dd73d 3860159a1ff4
 check: verified
-  impl Copy#122#structEvent_0: impl Copy#122#structEvent_0() for Copy
-  impl Copy#122#structEvent_1: impl Copy#122#structEvent_1() for Copy
-  impl Copy#122#structEvent_2: impl Copy#122#structEvent_2() for Copy
-  impl Copy#88: impl Copy#88() for Copy
+  impl Copy#122#structEvent_0: impl Copy#122#structEvent_0 for Copy
+  impl Copy#122#structEvent_1: impl Copy#122#structEvent_1 for Copy
+  impl Copy#122#structEvent_2: impl Copy#122#structEvent_2 for Copy
+  impl Copy#88: impl Copy#88 for Copy
   main: fn() -> (Event, Event, Event)
-signatures f1e7f5193adf
+signatures 1fe47e868691
 format 8d2f2a3544ca
 artifact v5 5715 644e460f2ecc
 contract 419af946ca49
@@ -1298,22 +1298,22 @@ bindings cb100ab084fc 852e29c8da1c 50ab2b544ce4
 > {"call":"main","args":[]}
 < {"tuple":[{"variant":{"family":"Event","fields":[],"tag":"Alpha"}},{"variant":{"family":"Event","fields":[{"int":"1"},{"string":"abc"}],"tag":"Jump"}},{"variant":{"family":"Event","fiel... 258 characters f8da00baff91
 === generics_rows-28b9b44f
-parse 516c7001f416 0a0c79e90eb3
+parse 1e87de251844 2b452058083e
 check: verified
+  ModelImpl: ModelImpl for Model
+  Number: Number for Reader
+  Project: Project for Coding
+  Reading: Reading for Model
+  Word: Word for Reader
   agent: fn() -> String
   composed: fn() -> String
   distinct: fn() -> (Int, String)
   execute: fn(Effect<'a, 'b>) -> 'b
   main: fn() -> String
-  model: model() for Model
-  number: number() for Reader
   pair: fn(Effect<'a, 'b>, Effect<'c, 'd>) -> ('b, 'd)
-  project: project() for Coding
-  reading: reading() for Model
-  word: word() for Reader
-signatures 709e8e0de500
-format 3af9b368dbb6
-artifact v5 5879 9057bd0cc8e9
+signatures ecbf50a8a827
+format 0e4a15db2c6b
+artifact v5 5843 e90d9cd711a0
 contract 7ddec7878118
 bindings refused 850073cd012f refused
 > {"call":"main","args":[]}
@@ -1323,39 +1323,39 @@ parse bbb35fe61f6f 36f5c8c0e631
 check: rejected
 :6:1: error[canonical]: Resolving Size through this canonical implementation does not terminate in general: its prerequisite Size can lead back to Size but is not structurally smaller than the head (spec §5.6.3)
 :12:34: error[canonical]: Resolving Size through canonical implementations does not terminate within 64 prerequisites (spec §5.6.3)
-  impl Size#109: impl Size#109() for Size
-  impl Size#143#structCount_0: impl Size#143#structCount_0() for Size
-  impl Size#143#structCount_1: impl Size#143#structCount_1() for Size
-  impl Size#76: impl Size#76() for Size
+  impl Size#109: impl Size#109 for Size
+  impl Size#143#structCount_0: impl Size#143#structCount_0 for Size
+  impl Size#143#structCount_1: impl Size#143#structCount_1 for Size
+  impl Size#76: impl Size#76 for Size
   main: fn() -> Int
-signatures fcbf451898ce
+signatures bcd1a5116a62
 format ebd8fca99c3f
 === generics_rows-2a09fb89
-parse eead5880c601 a9dec247e053
+parse 14cb4a95fa7b 5cc15229ae46
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   apply: fn(fn() -> (Int, String)) -> (Int, String)
   main: fn() -> (Int, String)
   make: fn() -> fn() -> (Int, String)
-  number: number(Int) for Read
-  text: text() for Read
-signatures d0a9bb675b2a
-format 62c861641202
-artifact v5 4263 70a01ee215de
+signatures 20f3f54e080e
+format aea529d497d7
+artifact v5 4255 16fb8fc3b0eb
 contract 076d726fe69a
 bindings refused 292221f3baac refused
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"5"},{"string":"hello"}]} (5, \"hello\")
 === generics_rows-2adb2c50
-parse b681508a244c 533f010f0ea4
+parse 6000291c0f9a 616ecdb958c8
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
   two: fn(Int, Int) -> String
-signatures 13f4e122efed
-format 8196c5d8505b
-artifact v5 3409 ddc12816b339
+signatures 801099ce1ba6
+format 0460169bfa19
+artifact v5 3408 bc04d93c7c63
 contract d3b9c2d27c2a
 bindings dfbe569c6d61 135ea45f6de8 c4cc4de846fd
 > {"call":"main","args":[]}
@@ -1392,17 +1392,17 @@ bindings eec567abda50 6cba273b2d7a 442af225fc76
 > {"call":"main","args":[]}
 < {"int":"2"} 2
 === generics_rows-3038c830
-parse 3b3aac282972 ed541a830760
+parse 9f18f14c3d24 10f57598b99e
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures f30cfcc28fec
-format 57f608bf35ed
-artifact v5 4111 3d171bcbfc58
+signatures 6b38a1c05b2d
+format c9a844e81f2b
+artifact v5 4110 7b18d4d11e12
 contract 523ed34b094c
 bindings refused f2f928a353ba 9ac359610054
 > {"call":"main","args":[]}
@@ -1411,40 +1411,40 @@ bindings refused f2f928a353ba 9ac359610054
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-31fc3f8f
-parse 587ac0ec22a7 d75f6eef7957
+parse 35a9b432b8be 55f51203b02c
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Sequence: Sequence for Display
+  Strd: Strd for Display
   main: fn() -> ((String, String), (String, String))
-  optd: optd() for Display
   pair: fn('a, 'b) -> (String, String)
-  sequence: sequence() for Display
-  strd: strd() for Display
-signatures 60b374ec7b47
-format ad10b6c8d4a1
-artifact v5 4056 97ca130a7825
+signatures 290cf823f1b2
+format af601ea27791
+artifact v5 4047 97db1a18c71c
 contract b954b0620d45
 bindings 92e7ce98d570 21d5fff1241d 248abc637a0d
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"call 1"},{"string":"call 2"}]},{"tuple":[{"string":"str"},{"string":"call 3"}]}]} ((\"call 1\", \"call 2\"), (\"str\", \"call 3\"))
 === generics_rows-325b558c
-parse c4962863b47d 0f19d960b5d1
+parse a73f3165b565 ca1f0fe91000
 check: rejected
 :24:1: error[requirements]: g requires Display outside its declared requirements
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn('a) -> String
   g: fn() -> String
-  intd: intd() for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 9f165c983e01
-format e3f9de7e0f09
+signatures 7c38aed23544
+format c17e10520164
 === generics_rows-3332c245
 parse 509c2fc8c27b 0c5085321a11
 check: verified
-  impl Debug#102: impl Debug#102() for Debug
-  impl Display#148: impl Display#148() for Display
+  impl Debug#102: impl Debug#102 for Debug
+  impl Display#148: impl Display#148 for Display
   main: fn() -> String
-signatures b3e9700c8698
+signatures d917ab6cc108
 format 1b5a65afb568
 artifact v5 3435 46d105b15560
 contract 9ac3b2f0ab62
@@ -1452,14 +1452,14 @@ bindings 3a4933bacf03 a87e8919d025 07a4f029ab1f
 > {"call":"main","args":[]}
 < {"string":"dbg"} \"dbg\"
 === generics_rows-3415f8f6
-parse 4d2a0d75da92 0185a5f7f5bb
+parse 2df806c21fc7 acff98c1fd63
 check: verified
-  count: count() for Counter
-  log: log() for Logger
+  Count: Count for Counter
+  LogImpl: LogImpl for Logger
   main: fn() -> (Int, Int, Int)
-signatures a89718be0bae
-format 47fd32653e04
-artifact v5 3469 e5eeb5bce382
+signatures 4cc1f13db3ad
+format 44f1ea542a57
+artifact v5 3463 2c2dc51bb11a
 contract 3dad27f853f3
 bindings c95f4ddb10e0 afb876b2c93d 4c55b7b889fb
 > {"call":"main","args":[]}
@@ -1470,10 +1470,10 @@ check: rejected
 === generics_rows-36b08b3d
 parse fc96f53c7e9e 73c587e71737
 check: verified
-  impl Copy#74#structMessage_0: impl Copy#74#structMessage_0() for Copy
-  impl Copy#74#structMessage_1: impl Copy#74#structMessage_1() for Copy
+  impl Copy#74#structMessage_0: impl Copy#74#structMessage_0 for Copy
+  impl Copy#74#structMessage_1: impl Copy#74#structMessage_1 for Copy
   main: fn() -> Message
-signatures f3b914b3d88b
+signatures 745c35b3c4e9
 format c02053674a79
 artifact v5 3921 bbad68a8d3db
 contract 841471f4d0da
@@ -1483,12 +1483,12 @@ bindings 3ddbef8890aa 400ae2de4e1a de6f445fed2a
 === generics_rows-37a20999
 parse 4972b0de14a2 5ccaa4ff7a32
 check: verified
-  impl Copy#122#structEvent_0: impl Copy#122#structEvent_0() for Copy
-  impl Copy#122#structEvent_1: impl Copy#122#structEvent_1() for Copy
-  impl Copy#122#structEvent_2: impl Copy#122#structEvent_2() for Copy
-  impl Copy#88: impl Copy#88() for Copy
+  impl Copy#122#structEvent_0: impl Copy#122#structEvent_0 for Copy
+  impl Copy#122#structEvent_1: impl Copy#122#structEvent_1 for Copy
+  impl Copy#122#structEvent_2: impl Copy#122#structEvent_2 for Copy
+  impl Copy#88: impl Copy#88 for Copy
   main: fn() -> (Event, Event, Event)
-signatures f1e7f5193adf
+signatures 1fe47e868691
 format d02129e20642
 artifact v5 6203 3018bb71d174
 contract 32f39f7b18d4
@@ -1512,12 +1512,12 @@ format 83e13f2373d7
 === generics_rows-3943b617
 parse 3e0ddffdc6ed 77b969f3cb27
 check: verified
-  impl Codec#168: impl Codec#168() for Codec
-  impl Codec#301: impl Codec#301() for Codec
-  impl Codec#497: impl Codec#497() for Codec
+  impl Codec#168: impl Codec#168 for Codec
+  impl Codec#301: impl Codec#301 for Codec
+  impl Codec#497: impl Codec#497 for Codec
   main: fn() -> Result<{ b: { n: Int }, z: Int }, Invalid>
   roundtrip: fn('a) -> Result<'a, Invalid>
-signatures 063288acc20a
+signatures ced42cd7f344
 format 5557304ecddc
 artifact v5 6865 e2446657ff49
 contract b1e13e799078
@@ -1525,40 +1525,40 @@ bindings 8a6df8680cf1 6b6302b40389 45ef4d766f75
 > {"call":"main","args":[]}
 < {"ok":{"opaque":"{ b: { n: 4 }, z: 7 }"}} Ok({ b: { n: 4 }, z: 7 })
 === generics_rows-3a277a2e
-parse 1110ae553c3b 23b10bf8d48f
+parse 9f40fa1241fc fa26fae3a460
 check: rejected
 :7:37: error[type-mismatch]: Argument 1 of operation show: expected Int, found String
+  Strings: Strings for Show
   both: fn() -> (String, String, List<String>)
-  impl Show#41: impl Show#41() for Show
+  impl Show#41: impl Show#41 for Show
   main: fn() -> (String, String, List<String>)
   render: fn('a) -> String
-  strings: strings() for Show
-signatures d9dced822eba
-format b960a824dbf9
+signatures f5f7a82bd9b9
+format c02cbd8372fd
 === generics_rows-3b78b1c6
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-3d800142
-parse 7bd50eb783fd 2a9418c6c830
+parse c22184b5dfc2 2e049677fdde
 check: verified
-  db: db() for Store
+  Db: Db for Store
   main: fn() -> (String, String)
   perform: fn(Effect<Store>) -> String
-signatures 7d7863535c6a
-format 6a08b4ba3fea
-artifact v5 3716 2db52762ad02
+signatures 64d84d827403
+format 9d25c3f79c52
+artifact v5 3706 2af92df23b83
 contract c52727cff0f9
 bindings 65a8f95eee67 572a3740384f 4dd0d5f076cb
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"read"},{"string":"reset"}]} (\"read\", \"reset\")
 === generics_rows-3f6d185d
-parse 93c1dd2e3cd7 84fcc51e7acc
+parse b0f8b141a357 46de3a9c973c
 check: verified
+  Plus: Plus for Display
   main: fn() -> (String, String, String)
-  plus: plus() for Display
-signatures 1681cc46b403
-format cf6c4c013357
-artifact v5 3196 97dfbaa96193
+signatures dd2676d24d65
+format db78b832aa42
+artifact v5 3195 86eedc9ba071
 contract 4d594f207e0b
 bindings 5c4282bd18c8 2e9e6ef2a0f0 884621f9b8d4
 > {"call":"main","args":[]}
@@ -1570,23 +1570,23 @@ check: rejected
 check: rejected
 :3:14: error[syntax]: Expected upper but found 'effect'
 === generics_rows-41302b4d
-parse 5d9008784559 76a751457161
+parse 828e20c66c82 5ca25c4ebb24
 check: verified
+  Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
-  alt: alt() for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
   flip: fn('a, 'b) -> (String, String)
-  impl Show#45: impl Show#45() for Show
-  impl Show#81: impl Show#81() for Show
+  impl Show#45: impl Show#45 for Show
+  impl Show#81: impl Show#81 for Show
   main: fn() -> ((String, String), (String, String), (String, String))
   pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
-signatures 01445501230f
-format ea3d0db68226
-artifact v5 7292 49f685bb06b8
+signatures 9dd281a18b87
+format bd27738bf3d7
+artifact v5 7284 5f800a05008d
 contract b0e1ff5f71e9
 bindings 880c35661aae b82d8159c7a0 refused
 > {"call":"main","args":[]}
@@ -1598,80 +1598,80 @@ check: rejected
 parse 0764cc39045a c5b87b9117ec
 check: rejected
 :3:14: error[unknown-type]: Expected an effect with all its type arguments
-  impl Catalog#55: impl Catalog#55() for Catalog
+  impl Catalog#55: impl Catalog#55 for Catalog
   main: fn() -> Int
-signatures c5fd1a33c752
+signatures 9c887307b7db
 format 5afe45559d0e
 === generics_rows-43fd22c7
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-44a3cc0b
-parse d449030e94d5 34545bfb55a2
+parse 230bab9d8a57 e1556df2e6ad
 check: verified
-  impl Display#234: impl Display#234() for Display
-  impl Display#283: impl Display#283() for Display
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
+  impl Display#228: impl Display#228 for Display
+  impl Display#277: impl Display#277 for Display
   main: fn() -> ((String, String), (String, String), (String, String))
-  optd: optd() for Display
   pair: fn('a, 'b) -> (String, String)
-  strd: strd() for Display
-signatures 297d55251407
-format 19d39c7a00c2
-artifact v5 4399 83f1791a7e17
+signatures 89aeff2832ae
+format e67db60a6163
+artifact v5 4398 770783197ad4
 contract 2a9114018a97
 bindings 337734ca7118 28e7bbd50672 1820bc1a5306
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"canonical"},{"string":"text"}]},{"tuple":[{"string":"canonical"},{"string":"str"}]},{"tuple":[{"string":"str"},{"string":"int"}]}]} ((\"canonical\", \"text\"), (\"canonical\", \"str\"), (\"str\", \"int\"))
 === generics_rows-465c157f
-parse 5d5fe6232d27 3832c7dbc3cb
+parse 6e6e1839037a dea5471e5b83
 check: verified
+  Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
-  alt: alt() for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
-  impl Show#45: impl Show#45() for Show
-  impl Show#81: impl Show#81() for Show
+  impl Show#45: impl Show#45 for Show
+  impl Show#81: impl Show#81 for Show
   main: fn() -> (List<String>, List<String>, (String, String), List<String>, String)
   pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
-signatures 688d822884b2
-format 455d92ef7540
-artifact v5 8505 c98c829518e4
+signatures 431f8e229c17
+format 2b1861c3c67d
+artifact v5 8497 f19ed27ab58b
 contract a12d8f43270f
 bindings 5627179167b2 bc7381287b6b refused
 > {"call":"main","args":[]}
 < {"tuple":[{"list":[{"string":"Count(override)"},{"string":"Message(a)"}]},{"list":[{"string":"Count(2)"}]},{"tuple":[{"string":"Count(3)"},{"string":"End(z)"}]},{"list":[{"string":"Star... 333 characters 4b8ba3131a47
 === generics_rows-468be90f
-parse fbfeb87ad645 b76bfe77e556
+parse 026e25045da6 ca2b372e9e8a
 check: verified
-  boold: boold() for Display
+  Boold: Boold for Display
+  Intd: Intd for Display
+  Intd2: Intd2 for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
-  intd2: intd2() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 789761855cbc
-format 841b0517b778
-artifact v5 5006 0c3519d642f5
+signatures 76073e36da42
+format 7e9e9e6d341a
+artifact v5 5005 bb3bb9b0fa72
 contract ff7c37d37ff2
 bindings refused a8c286c51b87 f23998cbbb9a
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"bool/int"},{"string":"bool/str"},{"string":"int"},{"string":"str"}]} (\"bool/int\", \"bool/str\", \"int\", \"str\")
 === generics_rows-48551464
-parse cc2d25b42a87 3ab004f66e02
+parse d92e6ea29d6f d4c42e63c540
 check: verified
-  hexadecimal: hexadecimal() for Display
-  impl Display#101: impl Display#101() for Display
-  impl Display#53: impl Display#53() for Display
+  Hexadecimal: Hexadecimal for Display
+  impl Display#101: impl Display#101 for Display
+  impl Display#53: impl Display#53 for Display
   main: fn() -> (String, String, String, String)
   show: fn('a) -> String
-signatures 1d381ea15f59
-format 10481d9f60f3
-artifact v5 3865 fa850d34e616
+signatures 4a8cc585d277
+format d4315de1ba97
+artifact v5 3865 58829caeb58d
 contract 768008e93adc
 bindings dcf7dbb04289 ad4c2b26b602 8a8ee36b9edb
 > {"call":"main","args":[]}
@@ -1711,47 +1711,47 @@ bindings refused f1010799f8b3 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"age"},{"int":"32"},{"opaque":"{ name: \"Justin\" }"}]},{"tuple":[{"string":"z"},{"bool":true},{"opaque":"{}"}]},{"opaque":"{ age: 32, name: \"Justin\" }"}... 277 characters af67aba3a9d9
 === generics_rows-4ff522bc
-parse 4a47f3fe20d7 934229e3485f
+parse 09e14ce6e6ad af4797353ed0
 check: rejected
 :26:23: error[canonical]: The callback crosses a handler or fork for Show. Declare its instance on the callback parameter
+  Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
-  alt: alt() for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
-  impl Show#45: impl Show#45() for Show
-  impl Show#81: impl Show#81() for Show
+  impl Show#45: impl Show#45 for Show
+  impl Show#81: impl Show#81 for Show
   installed: fn(fn('a) -> 'b, 'a) -> 'b
   main: fn() -> String
   pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
-signatures a3dba63c8d4c
-format cbd994081d21
+signatures 93bb3981ccea
+format c8039f22b62e
 === generics_rows-509d8940
-parse 92fff32c2cda fe47f5de2e40
+parse ec3137808a85 e03d0c5ae057
 check: verified
+  Optional: Optional for Display
   main: fn() -> (String, String)
   none_int: fn() -> Int?
-  optional: optional() for Display
-signatures 9196dc51d1fd
-format 8464fa62ec7c
-artifact v5 3284 49848a893d7e
+signatures 501a17e2c0c5
+format f1ce5479aa24
+artifact v5 3284 9c4c487efdc5
 contract 4467add6d006
 bindings b71ea4179a0b b46b506907fd b9b2957d8de2
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"some"},{"string":"none"}]} (\"some\", \"none\")
 === generics_rows-51bd7d82
-parse 9e7c45fa9321 763eade42add
+parse 0f279ebff275 fd5400fa560d
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn('a) -> String
-  intd: intd() for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 40fe9b72f6c7
-format 15e34e0b18df
-artifact v5 3406 1d23f02f2a5a
+signatures e9eb30415685
+format 1346714a8bdd
+artifact v5 3405 190518f44861
 contract 823fa7d97406
 bindings refused 6d1a14ea3205 ccdf6563f347
 > {"call":"main","args":[],"grant":["Display"]}
@@ -1763,85 +1763,85 @@ bindings refused 6d1a14ea3205 ccdf6563f347
 > {"cancel":true}
 < {"cancelled":true}
 === generics_rows-51cf2c6e
-parse 23ef3b23a563 217a42606c7f
+parse d01523cbf2dd 877246398459
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> String
-  optd: optd() for Display
   shown: fn() -> String
-  strd: strd() for Display
-signatures 9bfea4a204d3
-format dd34f21cebd2
-artifact v5 3346 1783083cbc42
+signatures 5e05ab2c9010
+format 72591ae05378
+artifact v5 3345 9302fc12f074
 contract 1075dc6a3592
 bindings b7f686aff928 c3341dba327b 041b2ca7fd1b
 > {"call":"main","args":[]}
 < {"string":"int"} \"int\"
 === generics_rows-5278ee92
-parse 51e5563744c1 088592b6d86b
+parse 9d43e10fa426 1c49b31fb622
 check: verified
-  hexadecimal: hexadecimal() for Display
+  Hexadecimal: Hexadecimal for Display
+  Quoted: Quoted for Display
   main: fn() -> (String, String)
-  quoted: quoted() for Display
   render: fn('a) -> String
-signatures e41fb1a33dd2
-format 615e24ba0f16
-artifact v5 3360 c61f75b7c65c
+signatures 286f318f2788
+format 6f2dbb3e37c0
+artifact v5 3360 769dd78abdc9
 contract 63cdde81a492
 bindings c83960bf0d54 aa42acb376fd 21a815abff6c
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"hex"},{"string":"'a'"}]} (\"hex\", \"'a'\")
 === generics_rows-548873f2
-parse 194681bd5942 8b50df733846
+parse b02573cb9ad8 e44e5928b8e2
 check: verified
+  Number: Number for Reader
   get: fn(Effect<Reader>) -> Int
   main: fn() -> Int
-  number: number() for Reader
-signatures 2393dc1f505d
-format a4ed11be0acf
-artifact v5 3221 0a83126fef2d
+signatures a1c39c45ee1f
+format a6c70c09c466
+artifact v5 3213 5177d20d0fc6
 contract af6a747c1ad0
 bindings 4707d8db23de ae60fb9f47fc b23094219b4b
 > {"call":"main","args":[]}
 < {"int":"42"} 42
 === generics_rows-55617168
-parse 7cc20dc797da 285f757bed5c
+parse b330d04b21de 6ebd5299b273
 check: verified
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> (Int, Int)
   make: fn() -> List<fn() -> Int>
-  number: number(Int) for Read
-  text: text() for Read
-signatures a78d7e7aae98
-format 96fdab6de6f0
-artifact v5 3592 bd1b6fe025d9
+signatures 6e9007c3b302
+format e40578e6de79
+artifact v5 3576 280ce274618a
 contract df396cc7a975
 bindings refused d0fa87a149d7 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"7"},{"int":"9"}]} (7, 9)
 === generics_rows-56f7ab1c
-parse 0fbcde2b9505 002cd1c52f0e
+parse d6c4c735e5c4 efd080fbad21
 check: rejected
 :34:50: error[type-mismatch]: widen returns: expected Reader, found Workspace (expected Effect<Reader>, found Effect<Workspace>)
-  approved: approved() for Workspace
+  Approved: Approved for Workspace
   main: fn() -> (String, String)
   observe: fn(Effect<Workspace>) -> String
   perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
   requests: fn() -> List<Effect<Workspace>>
   widen: fn(Effect<Workspace>) -> Effect<Reader>
-signatures f6831f7fd6dc
-format 59d6beae1064
+signatures c716be78705e
+format 6666a99d0aae
 === generics_rows-5a09e54f
-parse ebde362d8716 c6d12b56e099
+parse 7697c7ef94e0 c486f425bfed
 check: verified
-  impl Show#114: impl Show#114() for Show
-  impl Show#204#structEvent_0: impl Show#204#structEvent_0() for Show
-  impl Show#204#structEvent_1: impl Show#204#structEvent_1() for Show
-  impl Show#78: impl Show#78() for Show
+  Special: Special for Show
+  impl Show#114: impl Show#114 for Show
+  impl Show#202#structEvent_0: impl Show#202#structEvent_0 for Show
+  impl Show#202#structEvent_1: impl Show#202#structEvent_1 for Show
+  impl Show#78: impl Show#78 for Show
   main: fn() -> (String, String, String)
-  special: special() for Show
-signatures 1bc39a6a2cfa
-format b200eef18e61
-artifact v5 5393 d323f1ad6343
+signatures 411335097a47
+format 2a7c1c25af4f
+artifact v5 5385 21d6e62e9d59
 contract 221e78f8a7c3
 bindings 14a4644ac63e 4b412545a4f9 27affaa2b1c7
 > {"call":"main","args":[]}
@@ -1857,14 +1857,14 @@ check: rejected
 signatures f1469e53d757
 format 62f5e8aff57c
 === generics_rows-5f9fc492
-parse 3db35b7b87ce df4eafa8d3a9
+parse 9f3975e1c73f 3883f579d0e9
 check: rejected
 :6:41: error[handler]: Two entries of this provision install Default with keys that are not known to differ; annotate the entries' types so that each installs a distinct instance (spec §5.6.1)
-  constant: constant('a) for Default
-  five: five() for Default
+  Constant: Constant('a) for Default
+  Five: Five for Default
   pick: fn('a) -> Int
-signatures f008de2c1452
-format 48367ad1354d
+signatures 8093f40035e7
+format bcd7f9e664ff
 === generics_rows-614c60fa
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
@@ -1876,14 +1876,14 @@ check: rejected
 signatures 59e5023f4558
 format 33e2c2587dca
 === generics_rows-63219f17
-parse 24fe70f1d44c c247c92160b5
+parse 154126799d86 a2d45a7e62a8
 check: verified
+  DbImpl: DbImpl for Db
   build: fn(fn(String) -> 'a) -> 'a
-  db: db() for Db
   main: fn() -> (Item<Int>, Item<Int>, Int?, Int?, Int, Int)
-signatures 39a720fd78a1
-format 3087dc4c5a7f
-artifact v5 3890 23126196e6cc
+signatures fe3e34cee9d1
+format f6682682fec9
+artifact v5 3894 b3150064db71
 contract 426b073506a1
 bindings 13d978d7ca54 c3e144c6d92f 64e9014c90e2
 > {"call":"main","args":[]}
@@ -1909,22 +1909,22 @@ parse f325289b65a7 c9d1b86dbf1a
 check: rejected
 :5:20: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
 :7:11: error[pattern]: A remainder needs an unguarded selected member first
-  impl Copy#74#structMessage_0: impl Copy#74#structMessage_0() for Copy
-  impl Copy#74#structMessage_1: impl Copy#74#structMessage_1() for Copy
+  impl Copy#74#structMessage_0: impl Copy#74#structMessage_0 for Copy
+  impl Copy#74#structMessage_1: impl Copy#74#structMessage_1 for Copy
   main: fn() -> Message
-signatures f3b914b3d88b
+signatures 745c35b3c4e9
 format ac12f48598e6
 === generics_rows-6858ed27
-parse 191924117fa5 eef9e6a787f3
+parse f66ff35508f1 a7b048c61142
 check: verified
-  five: five() for Default
+  Five: Five for Default
+  Word: Word for Default
   main: fn() -> (Int, String)
   mixed: fn() -> String
   outer: fn() -> Int
-  word: word() for Default
-signatures c11ab6cdbaf7
-format 04e835b2ef84
-artifact v5 3920 abb09a3fca63
+signatures 09d13174046b
+format 0453002cf2ac
+artifact v5 3903 642986629d29
 contract f5ae854bbfa1
 bindings refused 7377023759a4 99f351cd4851
 > {"call":"main","args":[]}
@@ -1945,16 +1945,16 @@ parse bc4812db8f9c d07b551a4d25
 check: verified
   build: fn(String) -> Effect<Store>?
   check: fn(String) -> String
-  impl Build#329: impl Build#329() for Build
-  impl Build#368#structBuild_0: impl Build#368#structBuild_0() for Build
-  impl Build#368#structGen_0: impl Build#368#structGen_0() for Build
-  impl Build#368#structStore_0: impl Build#368#structStore_0() for Build
-  impl Build#368#structStore_1: impl Build#368#structStore_1() for Build
-  impl Gen#101: impl Gen#101() for Gen
-  impl Gen#200: impl Gen#200() for Gen
+  impl Build#329: impl Build#329 for Build
+  impl Build#368#structBuild_0: impl Build#368#structBuild_0 for Build
+  impl Build#368#structGen_0: impl Build#368#structGen_0 for Build
+  impl Build#368#structStore_0: impl Build#368#structStore_0 for Build
+  impl Build#368#structStore_1: impl Build#368#structStore_1 for Build
+  impl Gen#101: impl Gen#101 for Gen
+  impl Gen#200: impl Gen#200 for Gen
   main: fn() -> (String, String, String)
   none: fn() -> { }
-signatures a3dda505f5da
+signatures 513054e74e0c
 format a4aca6eaabc2
 artifact v5 7052 db590527bf26
 contract 6ddba9daa14e
@@ -1962,19 +1962,19 @@ bindings refused 8974ef49fe79 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"cleared"},{"string":"ok=42"},{"string":"unknown"}]} (\"cleared\", \"ok=42\", \"unknown\")
 === generics_rows-69d5a31c
-parse 0fe12b088fb4 077b2ba1d0de
+parse 9592ec477f7d 4dff83b8949f
 check: verified
+  Custom: Custom for Codec
+  Db: Db for Store
   apply: fn(fn('a) -> 'b, 'a) -> 'b
-  custom: custom() for Codec
-  db: db() for Store
   encode: fn(Effect<'a>) -> String
   execute: fn(Effect<'a>) -> String
-  impl Codec#191: impl Codec#191() for Codec
-  impl Codec#230: impl Codec#230() for Codec
+  impl Codec#189: impl Codec#189 for Codec
+  impl Codec#228: impl Codec#228 for Codec
   main: fn() -> (String, String)
-signatures 1de170d26df0
-format b60d03466992
-artifact v5 5836 1696dc82a45f
+signatures 1fb1d2db9d4f
+format 0d1fbd19b397
+artifact v5 5819 104985bbf74d
 contract fac75f064792
 bindings df579cc72d85 c91f19ba26e7 f2b74ad6bc0a
 > {"call":"main","args":[]}
@@ -1986,33 +1986,33 @@ check: rejected
 :6:19: error[pattern]: A computed constructor takes one payload
 :6:22: error[not-callable]: List<String> is not callable
 :6:22: error[not-callable]: List<String> is not callable
-  impl Copy#74#structMessage_0: impl Copy#74#structMessage_0() for Copy
-  impl Copy#74#structMessage_1: impl Copy#74#structMessage_1() for Copy
+  impl Copy#74#structMessage_0: impl Copy#74#structMessage_0 for Copy
+  impl Copy#74#structMessage_1: impl Copy#74#structMessage_1 for Copy
   main: fn() -> Message
-signatures f3b914b3d88b
+signatures 745c35b3c4e9
 format 8588b8fd4ede
 === generics_rows-6afa5b86
-parse b8ce0677cbfb c16fbc92464a
+parse 78b216a5b4e0 13a375754d34
 check: rejected
 :5:27: error[inclusion]: Store has two operations named read (Reader.read and Reader.read); qualified clauses are not supported by this implementation
-:6:26: error[unknown-operation]: Store has no operation read
+:6:28: error[unknown-operation]: Store has no operation read
 :7:31: error[unknown-operation]: Store has no operation read
+  StoreImpl: StoreImpl for Store
   main: fn() -> Never
-  store: store() for Store
-signatures 59b77f740b13
-format ee02022cbed0
+signatures 21a0c77e3fb9
+format 7a8ec2e2492a
 === generics_rows-6b81cc9b
-parse 17e0995b91f8 7577f82972da
+parse 21fd5bf65942 56b16bc13025
 check: rejected
 :34:48: error[pattern]: Request pattern: expected Reader, found Workspace
-  approved: approved() for Workspace
+  Approved: Approved for Workspace
   different: fn(Effect<Workspace>) -> Int
   main: fn() -> (String, String)
   observe: fn(Effect<Workspace>) -> String
   perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
   requests: fn() -> List<Effect<Workspace>>
-signatures 3da619c2f122
-format 16fcdd495036
+signatures fe8b92aa3cac
+format 55d59acdc7d6
 === generics_rows-6bf99217
 check: rejected
 :4:37: error[syntax]: A whole-row alias must be fresh
@@ -2033,84 +2033,84 @@ bindings 526b0f7f7862 cb2afca5adbb 50111b08bae5
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"A"},{"string":"B"}]} (\"A\", \"B\")
 === generics_rows-73903dde
-parse 211e9561d13f 6e5007f10aaf
+parse 2f28286be9d1 036768d83aab
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   apply: fn(fn(Int, String) -> String) -> String
-  intd: intd() for Display
   main: fn() -> (String, String)
   only_text: fn(Int, String) -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures e5eacc02cb78
-format 10e94c1097e4
-artifact v5 4616 059cfb2c97ea
+signatures f289dff36bbf
+format ddc56ed41108
+artifact v5 4615 3ee2ebc8f612
 contract 524cbbee29d7
 bindings a6dd85f52112 7394aba3e5d7 cd110280d80d
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"str"},{"string":"str"}]} (\"str\", \"str\")
 === generics_rows-7550ba42
-parse b9f22110454d 4af56a6800a9
+parse 3231439292fa c2a0551356e1
 check: verified
+  Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
-  alt: alt() for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
   ignore: fn('a, 'b) -> 'b
-  impl Show#45: impl Show#45() for Show
-  impl Show#81: impl Show#81() for Show
+  impl Show#45: impl Show#45 for Show
+  impl Show#81: impl Show#81 for Show
   main: fn() -> (String, String, String, (String, String), Int, List<String>)
   pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
   via: fn('a) -> String
-signatures 73390fb4770e
-format e5473460aa18
-artifact v5 5915 de120c2e2b32
+signatures 7b24044b5649
+format fac68ce138d7
+artifact v5 5907 032fa75fe415
 contract 3128c1ba4849
 bindings 5940ed478bc3 8626d1997933 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"1"},{"string":"hi"},{"string":"override"},{"tuple":[{"string":"3"},{"string":"s"}]},{"int":"4"},{"list":[{"string":"5"}]}]} (\"1\", \"hi\", \"override\", (\"3\", \"s\"), 4, [\"5\"])
 === generics_rows-76e2d774
-parse 4fe6215ab325 783ccbbb6a90
+parse c5ce3ea35457 5c0ce05feaff
 check: rejected
 :34:48: error[type-mismatch]: The answer type is hidden. Match the operation and perform its typed alias instead
-  approved: approved() for Workspace
+  Approved: Approved for Workspace
   leak: fn(Effect<Workspace>) -> Never
   main: fn() -> (String, String)
   observe: fn(Effect<Workspace>) -> String
   perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
   requests: fn() -> List<Effect<Workspace>>
-signatures e47760f2cfd9
-format 67b3662a077c
+signatures 532ad7292bbd
+format 7281310ba8e0
 === generics_rows-77bf93f1
-parse 44e4f68b1b1b 0ebd1ddddafb
+parse f89cae6e5d77 c56abf233eb4
 check: rejected
 :17:67: error[canonical]: No declared key matches Display<Bool> (spec §5.6.1)
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   bad: fn() -> String
-  intd: intd() for Display
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 5f6a1118b220
-format ca741b021593
+signatures 624729a39de1
+format a4bd39a32021
 === generics_rows-786d2d16
-parse 258b6fec267c 6364be419090
+parse 00bccb1cefee eb45973e7215
 check: verified
+  Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
-  alt: alt() for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
-  impl Show#45: impl Show#45() for Show
-  impl Show#81: impl Show#81() for Show
+  impl Show#45: impl Show#45 for Show
+  impl Show#81: impl Show#81 for Show
   main: fn() -> ((String, String), (String, String))
   mixed: fn('a) -> ((String, String), (String, String))
   pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
-signatures 6d2dc7b30be1
-format ebc177d17f32
-artifact v5 6854 adae43dddeca
+signatures 4ac39c353482
+format 8174848a1e14
+artifact v5 6854 6fef714c05e4
 contract aa18d6542bdb
 bindings 5aaec0d85c05 914af1685ce1 refused
 > {"call":"main","args":[]}
@@ -2132,83 +2132,83 @@ check: rejected
 signatures 59e5023f4558
 format c5782f096b7e
 === generics_rows-79865ade
-parse 175efdf395b6 a9ace7a265bb
+parse 44ea239394ed 576d66b82089
 check: rejected
 :48:1: error[requirements]: main requires Workspace outside its declared requirements
+  ModelImpl: ModelImpl for Model
+  Number: Number for Reader
+  Project: Project for Coding
+  Word: Word for Reader
   agent: fn() -> String
   composed: fn() -> String
   distinct: fn() -> (Int, String)
   execute: fn(Effect<'a, 'b>) -> 'b
   main: fn() -> String
-  model: model() for Model
-  number: number() for Reader
   pair: fn(Effect<'a, 'b>, Effect<'c, 'd>) -> ('b, 'd)
-  project: project() for Coding
-  word: word() for Reader
-signatures 52e90af34274
-format 2a895982b70e
+signatures f826d1649829
+format cca82e908120
 === generics_rows-79d4cc4a
-parse f42324afb257 87495602fac4
+parse 48ae13e52f76 277ab4efc02d
 check: rejected
 :7:48: error[canonical]: This function value needs Read<Int>, but its destination declares Read<String> (spec §5.6.1)
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> Int
-  number: number(Int) for Read
-  text: text() for Read
-signatures d1c35d8352e0
-format 0fbc204251fa
+signatures 59ce3454b0c1
+format da7dad128a85
 === generics_rows-7b2c26c0
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-7b838b15
-parse d3c41994c92f df6d82c95add
+parse 4e63b2aa1535 7dda8301a51f
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 416caef97c28
-format 53849aa4fbc6
-artifact v5 4346 68bfb5266c7f
+signatures e1ffd9c3ac92
+format 74a18fe6458e
+artifact v5 4345 d3689a1b916d
 contract 8265bb96adf9
 bindings refused 14a576536462 7a3f1001fd20
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"int"},{"string":"str"},{"string":"int"},{"string":"str"}]} (\"int\", \"str\", \"int\", \"str\")
 === generics_rows-7bdab318
-parse fdfbcb31947f 1be21b12d497
+parse 40cfa23cd99d b60c0b0c73b3
 check: rejected
 :12:17: error[type-mismatch]: Argument 1 of this function: expected Int, found String
+  Plus: Plus for Display
   main: fn() -> String
-  plus: plus() for Display
-signatures 8e033c88d51e
-format d69c34f62d0b
+signatures 8e092b43ad28
+format 840e00e7ea63
 === generics_rows-7d8c1e27
-parse cdca10778ccf 9002d7e2b4cb
+parse 38f0d4eb3ffe 401166fb2e04
 check: verified
+  Num: Num for Reader
+  Word: Word for Reader
   main: fn() -> (Int, String)
-  num: num() for Reader
   pair: fn() -> (Int, String)
-  word: word() for Reader
-signatures b5e9180607e1
-format 2b65e3e2b882
-artifact v5 3502 b8271151bbfe
+signatures 003c3b27519a
+format 46d38c3dfc6a
+artifact v5 3486 ed12a9ddd09e
 contract 986f6511dc08
 bindings refused 21b92da450cf 67670d7a9e9d
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"42"},{"string":"hi"}]} (42, \"hi\")
 === generics_rows-7ee1907c
-parse fc53272213a3 fad784d20706
+parse acd10331219d d1d8107c320e
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   inferred: fn() -> String
-  intd: intd() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
   shown: fn() -> String
-  strd: strd() for Display
-signatures e4dfc485b220
-format e31e37c5306f
-artifact v5 3909 39d32b37bee0
+signatures cca7cab7b178
+format b2ce69e13902
+artifact v5 3908 3daf64cc17d1
 contract 4a676a6d178e
 bindings 565ace548436 a89bbf444885 aa3cfb41c93f
 > {"call":"main","args":[]}
@@ -2217,63 +2217,63 @@ bindings 565ace548436 a89bbf444885 aa3cfb41c93f
 parse 881aa6304e25 dfb4b3ebb891
 check: rejected
 :9:1: error[canonical]: This canonical implementation of Display overlaps an earlier one: both can match the same request (spec §5.6.3)
-  impl Display#102: impl Display#102() for Display
-  impl Display#53: impl Display#53() for Display
-signatures f36a3d30ebf1
+  impl Display#102: impl Display#102 for Display
+  impl Display#53: impl Display#53 for Display
+signatures e76f777647ee
 format 68c547c42794
 === generics_rows-81d3c4b9
-parse 80d0e7ff2641 18ff45871cdd
+parse edb3975e35dd 52d945b9829a
 check: verified
+  Special: Special for Show
   display: fn('a) -> String
-  impl Show#115: impl Show#115() for Show
-  impl Show#79: impl Show#79() for Show
+  impl Show#115: impl Show#115 for Show
+  impl Show#79: impl Show#79 for Show
   main: fn() -> (String, String, String)
-  special: special() for Show
-signatures 0aa06598fc3e
-format 1249c8248469
-artifact v5 4549 096b225603b5
+signatures 3306c83665a9
+format c0d8cc3ad1fd
+artifact v5 4541 f2b8c25a2da4
 contract fe5e81bd4e80
 bindings refused dc5fcb961518 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"2"},{"string":"hey"},{"string":"override"}]} (\"2\", \"hey\", \"override\")
 === generics_rows-8268445f
-parse b5b076f4d761 f71bf38d595c
+parse 06af5ce57170 79ac0c149e5a
 check: verified
-  boold: boold() for Display
+  Boold: Boold for Display
+  Intd: Intd for Display
+  Intd2: Intd2 for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
-  intd2: intd2() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 789761855cbc
-format 305c169906a1
-artifact v5 4924 dee6966d9add
+signatures 76073e36da42
+format 5ca60f480aea
+artifact v5 4923 262945d62d8f
 contract ff24ff0d554a
 bindings refused 746058003ad1 42d01118907e
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"strintint"},{"string":"strintstr"},{"string":"int"},{"string":"str"}]} (\"strintint\", \"strintstr\", \"int\", \"str\")
 === generics_rows-84132ba7
-parse dab0914d6939 82e74dfd420a
+parse 2b081283bc72 f215360f905b
 check: rejected
 :8:14: error[pattern]: Expected a tagged union for this label match
+  Special: Special for Show
   display: fn('a) -> String
-  impl Show#115: impl Show#115() for Show
-  impl Show#79: impl Show#79() for Show
+  impl Show#115: impl Show#115 for Show
+  impl Show#79: impl Show#79 for Show
   main: fn() -> (String, String, String)
-  special: special() for Show
-signatures 0aa06598fc3e
-format 7ea8433313ed
+signatures 3306c83665a9
+format 4f65f53a3329
 === generics_rows-8526b287
 parse 6c3c4912d4e5 a68b5a30cc69
 check: verified
-  impl Copy#122#structEvent_0: impl Copy#122#structEvent_0() for Copy
-  impl Copy#122#structEvent_1: impl Copy#122#structEvent_1() for Copy
-  impl Copy#122#structEvent_2: impl Copy#122#structEvent_2() for Copy
-  impl Copy#88: impl Copy#88() for Copy
+  impl Copy#122#structEvent_0: impl Copy#122#structEvent_0 for Copy
+  impl Copy#122#structEvent_1: impl Copy#122#structEvent_1 for Copy
+  impl Copy#122#structEvent_2: impl Copy#122#structEvent_2 for Copy
+  impl Copy#88: impl Copy#88 for Copy
   main: fn() -> (Event, Event, Event)
-signatures f1e7f5193adf
+signatures 1fe47e868691
 format 2f72c9beada8
 artifact v5 5715 4efd4f5dba5f
 contract da5cb12e0a95
@@ -2284,30 +2284,30 @@ bindings 7654ab1f07db 59bb875248f2 eaf7ca1afe0a
 check: rejected
 :2:6: error[syntax]: Unexpected character ';'
 === generics_rows-8642ddcf
-parse ded1047e2026 3ce083270e66
+parse fe06393b6cf2 485659023fac
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures a2717a117649
-format 70630069599d
-artifact v5 4459 dcd922b1d81b
+signatures c7be18db96e7
+format 672a717623dd
+artifact v5 4458 3cb18541bc41
 contract 4c705c46194a
 bindings refused afd5b8494b96 fa6fa240391e
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"int"},{"string":"str"},{"string":"int"},{"string":"str"}]} (\"int\", \"str\", \"int\", \"str\")
 === generics_rows-86ed9a24
-parse 16f12d70c71c 238cd03b2701
+parse 6723ccc87a5c 1644658d06c7
 check: verified
-  db: db() for DB
+  Db: Db for DB
   dispatch: fn(Effect<DB, 'a>) -> 'a
   main: fn() -> (Int, ())
-signatures 20deb7d91e9b
-format bb026ea42870
-artifact v5 3619 36289983ba48
+signatures 39559bd65057
+format 22e813f74fd4
+artifact v5 3611 abaf5c45ddfe
 contract 64474fd3c327
 bindings 90ab0b08fff8 276c3fb44c93 c526320a4b63
 > {"call":"main","args":[]}
@@ -2326,31 +2326,31 @@ check: rejected
 signatures f1469e53d757
 format 7df5d41ff9fd
 === generics_rows-8ba0e3b7
-parse 3e465f227b37 f560a6ce145a
+parse 0e56e4ff8545 85b1a200aa40
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 0c954a0a6eab
-format 3a9aa3e7ada2
-artifact v5 3381 c74a5685aa9d
+signatures a9f856cfedd9
+format 895ecf753f0e
+artifact v5 3380 2a13667373bf
 contract cbebcc7b5cc6
 bindings 794f7c4f66ae 64490eaa2ddb 07a8382e23b5
 > {"call":"main","args":[]}
 < {"string":"int"} \"int\"
 === generics_rows-8e4bdcd8
-parse 2ab27cfd8b26 e4863e1fabac
+parse fbe9336f8dab 9ec34bda98a7
 check: rejected
 :36:66: error[type-mismatch]: Argument 2 of perform_encoded: expected String, found Int (expected fn(String) -> String, found fn(Int) -> String)
-  approved: approved() for Workspace
+  Approved: Approved for Workspace
   main: fn() -> (String, String)
   observe: fn(Effect<Workspace>) -> String
   perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
   requests: fn() -> List<Effect<Workspace>>
   wrong: fn(Effect<Workspace>) -> String
-signatures 764755d6a0a1
-format 88a359d9295b
+signatures 4dd878429913
+format db48d89e6b0b
 === generics_rows-912ec513
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
@@ -2364,13 +2364,13 @@ format 6e449c94d8e2
 === generics_rows-931ab1be
 parse 6043accef15d 7b7fd2b88b3a
 check: verified
-  impl Display#138: impl Display#138() for Display
-  impl Display#194: impl Display#194() for Display
-  impl Display#51: impl Display#51() for Display
-  impl Display#93: impl Display#93() for Display
+  impl Display#138: impl Display#138 for Display
+  impl Display#194: impl Display#194 for Display
+  impl Display#51: impl Display#51 for Display
+  impl Display#93: impl Display#93 for Display
   inspect: fn(Event) -> (String, String)
   main: fn() -> ((String, String), (String, String), (String, String), (String, String))
-signatures 291614e28ba9
+signatures 853eb232305a
 format 925f6f5c61cc
 artifact v5 4733 e1884ca3df95
 contract a8a67e0e61fd
@@ -2378,12 +2378,12 @@ bindings a249b19245e2 be2981c0bf83 621111c4478a
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"Start"},{"string":"unit"}]},{"tuple":[{"string":"Stop"},{"string":"int"}]},{"tuple":[{"string":"Move"},{"string":"pair"}]},{"tuple":[{"string":"Text"},{"s... 292 characters 74f1c20c1c14
 === generics_rows-93f9422e
-parse c1e1f1f7df69 0812880c9f5d
+parse 2ef0ed03ca8c 574de7cd07f0
 check: rejected
-:3:48: error[type-mismatch]: The Show clause of impl wrong answers returns: expected String, found Int
-  wrong: wrong() for Display
-signatures 6734e5d23299
-format d19ddfee7750
+:3:46: error[type-mismatch]: The Show clause of impl Wrong answers returns: expected String, found Int
+  Wrong: Wrong for Display
+signatures f7aa75389d56
+format 77ff1b29acd3
 === generics_rows-941614de
 parse b3a62f9e72f7 1aa9872c2572
 check: rejected
@@ -2399,15 +2399,15 @@ check: rejected
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-95842bfd
-parse f71524dd92d5 77ca04bc6a83
+parse cbcc62c04e4d 074d90fb1c02
 check: verified
-  impl Display#53: impl Display#53() for Display
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  impl Display#53: impl Display#53 for Display
   main: fn() -> (String, String)
-  optd: optd() for Display
-signatures 1dc3239c2d49
-format c3e563aacd0f
-artifact v5 3661 95f36a238cfd
+signatures ce31c385701d
+format e563cf180724
+artifact v5 3661 624b469dcf45
 contract 693174619767
 bindings 5d63e1f7ad4a a667310b6397 cf91aea1e7a9
 > {"call":"main","args":[]}
@@ -2436,16 +2436,16 @@ bindings 2ec863389ba6 1aa1e21bc7b5 9c990a00926a
 > {"call":"main","args":[]}
 < {"tuple":[{"ok":{"int":"3"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"ok":{"list":[{"int":"3"}]}},{"err":{"error":{"fields":[],"name":"Zero"}}},{"variant":{"family":"O... 380 characters 585bc84c84d5
 === generics_rows-985b9713
-parse 5fa99662645b 8eecddf226b1
+parse 972e4aeb9ee1 872a70c3d426
 check: verified
+  Strings: Strings for Show
   both: fn() -> (String, String, List<String>)
-  impl Show#41: impl Show#41() for Show
+  impl Show#41: impl Show#41 for Show
   main: fn() -> (String, String, List<String>)
   render: fn('a) -> String
-  strings: strings() for Show
-signatures d9dced822eba
-format 6a9c751def70
-artifact v5 3851 880cb93dcd79
+signatures f5f7a82bd9b9
+format c5457fb6fe41
+artifact v5 3842 9dba06fb1ade
 contract 97688ea76c5b
 bindings refused 22f6fa549b8b 9169f708c5fb
 > {"call":"main","args":[]}
@@ -2454,96 +2454,96 @@ bindings refused 22f6fa549b8b 9169f708c5fb
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-9b296b23
-parse 24e37594c2a0 6391f3f473ef
+parse 6cc306257507 f19e3b58a0da
 check: verified
-  boold: boold() for Display
+  Boold: Boold for Display
+  Intd: Intd for Display
+  Intd2: Intd2 for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
-  intd2: intd2() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 789761855cbc
-format 9ab42124adfd
-artifact v5 4759 2c8d9a97b2ae
+signatures 76073e36da42
+format d7881f3c2d21
+artifact v5 4758 b5ab4821f384
 contract 2eafbd517e23
 bindings refused 9fb62a66f9ef b9678e9bf1e4
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"INT"},{"string":"str"},{"string":"int"},{"string":"str"}]} (\"INT\", \"str\", \"int\", \"str\")
 === generics_rows-9d7d4287
-parse 076c55603ea0 349add9387e9
+parse 5390adaba203 f3345024f6d9
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   apply: fn(fn(Int, String) -> (String, String)) -> (String, String)
-  intd: intd() for Display
   main: fn() -> ((String, String), (String, String))
-  optd: optd() for Display
   reverse: fn(Int, String) -> (String, String)
-  strd: strd() for Display
-signatures d3ad567bcb5c
-format b8f383a1bfbf
-artifact v5 4984 8de2a85a3504
+signatures 00be35f64ce9
+format f503c391daf6
+artifact v5 4983 36236e311381
 contract e9a99f3ab8c4
 bindings refused 5caaba79ab1a be81693523d2
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"str"},{"string":"int"}]},{"tuple":[{"string":"str"},{"string":"int"}]}]} ((\"str\", \"int\"), (\"str\", \"int\"))
 === generics_rows-9e42b82c
-parse c3bdf921eff8 1b37b02b77f5
+parse 8373409bba7e 3d901f546204
 check: rejected
 :13:63: error[handler]: Two entries of this provision install Default<Int>, which is known only after the provision is checked, so the earlier one is not known to be overwritten; annotate the entries' types or remove one of them (spec §5.6.1)
-  constant: constant('a) for Default
+  Constant: Constant('a) for Default
+  Sequence: Sequence for Default
   main: fn() -> Int
-  sequence: sequence() for Default
-signatures 17c134d50109
-format 307f43e6500b
+signatures 71207924344c
+format 082fa23da91f
 === generics_rows-9e8e734c
 parse fe63f96cd0a5 451cdf09b0a2
 check: rejected
 :10:1: error[requirements]: main requires Combine outside its declared requirements
   cross: fn('a, 'b) -> String
-  impl Combine#111: impl Combine#111() for Combine
+  impl Combine#111: impl Combine#111 for Combine
   main: fn() -> (String, String)
-signatures b3c3e89cb851
+signatures a80ca74f546a
 format d99f73fb37fa
 === generics_rows-9f335091
-parse 91e1af455a5c 5ef741a8b5e9
+parse 0dac4631f7f6 8335237f1035
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
   two: fn(Int, Int) -> String
-signatures 13f4e122efed
-format 68cf0bcab11b
-artifact v5 3428 119847c259f7
+signatures 801099ce1ba6
+format a242efa67bc6
+artifact v5 3427 4c0d0b10d7ec
 contract 1751107b3399
 bindings 5a504279b2e8 85a8cc35f651 730d5e328e5d
 > {"call":"main","args":[]}
 < {"string":"int"} \"int\"
 === generics_rows-a0fca4d9
-parse ac2e999932a3 435cb2cf3a24
+parse 97ad12dfa3ac af8d8937240a
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 2d31aa081fe5
-format c91e4dc28fa4
-artifact v5 3291 90e140241592
+signatures 185c5876374e
+format 172b8fb69eb4
+artifact v5 3290 98c9d15d1aba
 contract 33342591f98d
 bindings 5ab28865948c ce1e3f9396e9 54c613bb450a
 > {"call":"main","args":[]}
 < {"string":"int"} \"int\"
 === generics_rows-a2da57d6
-parse 5155dbc18906 b2022d3b3ad1
+parse 989e81afc89b 6f148f4f7b76
 check: verified
-  five: five() for Default
+  Five: Five for Default
+  Maybe: Maybe for Default
   main: fn() -> (Int, Bool)
-  maybe: maybe() for Default
   pick: fn() -> (Int, Bool)
-signatures e3b39ef21cd0
-format a935e85dc959
-artifact v5 3717 54453a8c5906
+signatures d82616061822
+format 03c730be381d
+artifact v5 3700 eb1b869262e4
 contract f84264cacf38
 bindings refused f52494064850 b76706650ee0
 > {"call":"main","args":[]}
@@ -2570,62 +2570,62 @@ bindings e5af0bcd7dc4 0afae1dc87b0 7e46973e9ee9
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"read"},{"string":"reset"},{"string":"x"}]} (\"read\", \"reset\", \"x\")
 === generics_rows-a700a4ea
-parse 03c23d1738ac a4232fdec39b
+parse d26866c35787 57b8d4bce88a
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn() -> String
-  intd: intd() for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 30addb0687f2
-format a5e15acff137
-artifact v5 3399 1470e0d27809
+signatures ce5e3c3b4e49
+format 75abeacecf84
+artifact v5 3398 906574f309c9
 contract 178be86686cb
 bindings 7a6acadf855c 97077ea89295 f86402d61d8b
 > {"call":"main","args":[]}
 < {"string":"int"} \"int\"
 === generics_rows-a77fe315
-parse 696e0f80db1b 39863c691949
+parse cb2a64418062 a4e8e7216952
 check: verified
-  boold: boold() for Display
+  Boold: Boold for Display
+  Intd: Intd for Display
+  Intd2: Intd2 for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
-  intd2: intd2() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 789761855cbc
-format 496e0696ad4f
-artifact v5 4820 6cd200f7ca9b
+signatures 76073e36da42
+format f321d12f5442
+artifact v5 4819 7544cad31e99
 contract 186f10160be1
 bindings refused 484c62bf1293 c2609767ea3c
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"int"},{"string":"str"},{"string":"int"},{"string":"str"}]} (\"int\", \"str\", \"int\", \"str\")
 === generics_rows-a7bb4712
-parse 9036a9f71450 6756d8a9a09e
+parse c984ee24ef11 15d47b40bee9
 check: rejected
 :20:27: error[canonical]: This closure calls g, which is in the recursion group being checked and whose requirements are inferred; it needs Display<Int>, which the closure neither require... 388 characters 0588d3c91159
 :20:27: error[canonical]: This closure calls g, which is in the recursion group being checked and whose requirements are inferred; it needs Display<String>, which the closure neither requ... 391 characters 8a268804fb0a
-  boold: boold() for Display
+  Boold: Boold for Display
+  Intd: Intd for Display
+  Intd2: Intd2 for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
-  intd2: intd2() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 789761855cbc
-format 9efe802bf8ce
+signatures 76073e36da42
+format 6b28595b9053
 === generics_rows-a7c030e1
 parse de2586281163 934cbae28011
 check: rejected
 :6:23: error[type-mismatch]: let #row_payload: expected (), found Int
 :6:23: error[type-mismatch]: let #row_payload: expected String, found Int
-  impl Copy#74#structMessage_0: impl Copy#74#structMessage_0() for Copy
-  impl Copy#74#structMessage_1: impl Copy#74#structMessage_1() for Copy
+  impl Copy#74#structMessage_0: impl Copy#74#structMessage_0 for Copy
+  impl Copy#74#structMessage_1: impl Copy#74#structMessage_1 for Copy
   main: fn() -> Message
-signatures f3b914b3d88b
+signatures 745c35b3c4e9
 format b54636610ac9
 === generics_rows-a7d48d9d
 parse 69a5b927da64 d5e7999e26e7
@@ -2641,14 +2641,14 @@ check: rejected
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-a9bc6379
-parse 123ef90cce52 98feac28a5d4
+parse 3d628b077517 f2ca73579a95
 check: rejected
 :5:1: error[requirements]: perform requires Store outside its declared requirements
-  db: db() for Store
+  Db: Db for Store
   main: fn() -> (String, String)
   perform: fn(Effect<Store>) -> String
-signatures ae38c0778d38
-format 47949f9b9f4f
+signatures 526c2fa822c8
+format 8bf06cf4f9e3
 === generics_rows-aaadf756
 parse b781216c6b21 128264dedb1c
 check: verified
@@ -2662,20 +2662,20 @@ bindings refused 02d3ba7dfdea refused
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"1"},{"string":"hi"}]} (1, \"hi\")
 === generics_rows-ab31d3f1
-parse 9589d92db7fe 253ceacc1bed
+parse 3028317363f5 0167c158e1ac
 check: verified
-  impl Inspect#238#structInspect_0: impl Inspect#238#structInspect_0() for Inspect
-  impl Inspect#238#structShow_0: impl Inspect#238#structShow_0() for Inspect
-  impl Inspect#238#structSource_0: impl Inspect#238#structSource_0() for Inspect
-  impl Inspect#238#structSource_1: impl Inspect#238#structSource_1() for Inspect
-  impl Show#165: impl Show#165() for Show
-  impl Show#203: impl Show#203() for Show
+  SourceImpl: SourceImpl for Source
+  impl Inspect#238#structInspect_0: impl Inspect#238#structInspect_0 for Inspect
+  impl Inspect#238#structShow_0: impl Inspect#238#structShow_0 for Inspect
+  impl Inspect#238#structSource_0: impl Inspect#238#structSource_0 for Inspect
+  impl Inspect#238#structSource_1: impl Inspect#238#structSource_1 for Inspect
+  impl Show#165: impl Show#165 for Show
+  impl Show#203: impl Show#203 for Show
   inspect: fn(Effect<Source>) -> String
   main: fn() -> (String, String)
-  source: source() for Source
-signatures ee65af7ce53f
-format 77e5ae481d77
-artifact v5 7053 2dc62f3434bf
+signatures 51fc99e7862f
+format 5fa4a69d6746
+artifact v5 7057 06be375e0c39
 contract c13b380f90da
 bindings 01ccba2407f4 9dedca36bc28 42f6c522f050
 > {"call":"main","args":[]}
@@ -2683,12 +2683,12 @@ bindings 01ccba2407f4 9dedca36bc28 42f6c522f050
 === generics_rows-abea0ea4
 parse 3d9de347ecd6 c6f478ae8933
 check: verified
-  impl Part#133: impl Part#133() for Part
-  impl Part#94: impl Part#94() for Part
-  impl Render#173: impl Render#173() for Render
-  impl Render#239: impl Render#239() for Render
+  impl Part#133: impl Part#133 for Part
+  impl Part#94: impl Part#94 for Part
+  impl Render#173: impl Render#173 for Render
+  impl Render#239: impl Render#239 for Render
   main: fn() -> String
-signatures 1c04f6ed36cc
+signatures 3fc8c9f94a24
 format 5babd0aeb513
 artifact v5 4209 b07204c08226
 contract 95629527d49a
@@ -2696,29 +2696,29 @@ bindings cc09f73a52db 32557c4614db e4640e3e4a03
 > {"call":"main","args":[]}
 < {"string":"number text"} \"number text\"
 === generics_rows-ad936f2d
-parse 0560a06568e2 1b1d94b01031
+parse a96a24b4f93b 280a4907a493
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 2d31aa081fe5
-format ca5ec38443be
-artifact v5 3287 8f3df0e14665
+signatures 185c5876374e
+format 11a82b786b87
+artifact v5 3286 cac8c39b1e92
 contract b73f8a9a9fe4
 bindings f83491cc31c7 0a9618895ce4 492916326cf5
 > {"call":"main","args":[]}
 < {"string":"int"} \"int\"
 === generics_rows-ae4b8ec8
-parse 1d0731faa6c1 d6379da8a7bc
+parse 9264c08bfff6 3bdab8d270bb
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> (String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 8994230192bf
-format d793796630e8
-artifact v5 3576 cb9d2775abc5
+signatures 4f8dfeb8a87b
+format 7e7bd3c8e2e8
+artifact v5 3575 e2e0a321445f
 contract ebeafd88446e
 bindings feb5f1dd8c04 75a446580b93 7728ae2a9fbc
 > {"call":"main","args":[]}
@@ -2727,16 +2727,16 @@ bindings feb5f1dd8c04 75a446580b93 7728ae2a9fbc
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-aea3be8f
-parse 135fb6f29922 a073ee736000
+parse 174e3b9cd753 fa24f9ecdd07
 check: verified
-  impl Read#123: impl Read#123() for Read
+  Number: Number(Int) for Read
+  Text: Text for Read
+  impl Read#121: impl Read#121 for Read
   main: fn() -> (Int, Int, Int)
   make: fn() -> fn() -> Int
-  number: number(Int) for Read
-  text: text() for Read
-signatures 291228c40dd7
-format 5fbc7c746c07
-artifact v5 3440 26b440437f8e
+signatures 92cd86556358
+format cc86c29cc7e0
+artifact v5 3439 33e81fc73224
 contract d35e6ff4c43c
 bindings refused e93efff47c95 refused
 > {"call":"main","args":[]}
@@ -2751,12 +2751,12 @@ format d6f876b24acd
 === generics_rows-b210536f
 parse 9e52171ee1e4 9711f390c193
 check: verified
-  impl Display#131: impl Display#131() for Display
-  impl Display#169: impl Display#169() for Display
-  impl Display#48: impl Display#48() for Display
-  impl Display#90: impl Display#90() for Display
+  impl Display#131: impl Display#131 for Display
+  impl Display#169: impl Display#169 for Display
+  impl Display#48: impl Display#48 for Display
+  impl Display#90: impl Display#90 for Display
   main: fn() -> String
-signatures 3e3aedbea357
+signatures fb33717428ce
 format 5c900fb19b2d
 artifact v5 6829 3f724b934825
 contract 21cf96e23d3e
@@ -2768,9 +2768,9 @@ parse 17d107c56fe1 9d5bf4c608da
 check: rejected
 :8:1: error[canonical]: Resolving Display through this canonical implementation does not terminate in general: its prerequisite Debug can lead back to Display but is not structurally smaller than the head (spec §5.6.3)
 :12:1: error[canonical]: Resolving Debug through this canonical implementation does not terminate in general: its prerequisite Display can lead back to Debug but is not structurally smaller than the head (spec §5.6.3)
-  impl Debug#171: impl Debug#171() for Debug
-  impl Display#102: impl Display#102() for Display
-signatures f6cc4d6d5d79
+  impl Debug#171: impl Debug#171 for Debug
+  impl Display#102: impl Display#102 for Display
+signatures d6b2c51306bd
 format d93bc9ebf978
 === generics_rows-b38de3d3
 parse 79621a3ab531 b8709a8a8cd3
@@ -2787,12 +2787,12 @@ bindings refused f5dced6b62e1 0f47a6cb295b
 === generics_rows-b3d5fd89
 parse 6b8b6dc57e81 9495e06ce0b1
 check: verified
-  impl Size#109: impl Size#109() for Size
-  impl Size#143#structCount_0: impl Size#143#structCount_0() for Size
-  impl Size#143#structCount_1: impl Size#143#structCount_1() for Size
-  impl Size#76: impl Size#76() for Size
+  impl Size#109: impl Size#109 for Size
+  impl Size#143#structCount_0: impl Size#143#structCount_0 for Size
+  impl Size#143#structCount_1: impl Size#143#structCount_1 for Size
+  impl Size#76: impl Size#76 for Size
   main: fn() -> Int
-signatures 8787ef5df354
+signatures 6386bb543ade
 format 037c85f8dc51
 artifact v5 4711 b29ddc5f144c
 contract 3a15a1c1cfb6
@@ -2803,60 +2803,60 @@ bindings 93b8ecfd2b7e fdb0bf371806 d650315222ef
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-b58eb30b
-parse f00a48e4f12a 0686f086480a
+parse c12568b22716 da3cf5050cb4
 check: verified
+  Nums: Nums for Store
+  Strings: Strings for Store
   main: fn() -> (Int, String)
-  nums: nums() for Store
-  strings: strings() for Store
-signatures e1dfb7f1b860
-format e52b45538bcb
-artifact v5 3662 1ed071e6f15a
+signatures 45e1b0fca06c
+format ef5f500bb61f
+artifact v5 3646 be76ae6c7fcf
 contract 48adde4c8250
 bindings 7edf067524b0 5967821336f0 3db6096810fe
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"1"},{"string":"ok"}]} (1, \"ok\")
 === generics_rows-b5e3d54b
-parse ba2eff74b3e3 63be1df3831f
+parse 6bbb7cfc764f 0b3838e3bbd9
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> (String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 8994230192bf
-format 2d4e06c3481f
-artifact v5 3397 6cb6cce64831
+signatures 4f8dfeb8a87b
+format 588e8910c07b
+artifact v5 3396 5429128ac9e8
 contract ff48243293b3
 bindings 04267d5ec614 eb8e1d792191 66a83339d943
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"int"},{"string":"str"}]} (\"int\", \"str\")
 === generics_rows-b6181846
-parse 9f79ad60c675 f755c753f6a3
+parse 8547ef051ad2 dd9342b1e65e
 check: verified
+  Hexadecimal: Hexadecimal for Display
   fixed: fn() -> String
-  hexadecimal: hexadecimal() for Display
-  impl Display#101: impl Display#101() for Display
-  impl Display#53: impl Display#53() for Display
+  impl Display#101: impl Display#101 for Display
+  impl Display#53: impl Display#53 for Display
   main: fn() -> String
-signatures 6335b0d0cd88
-format 7ccca4bb3724
-artifact v5 3517 e5aae9b2bb9d
+signatures e5e8a458dee1
+format 8605966af6f9
+artifact v5 3517 6a56216d0040
 contract cbc5b47ad791
 bindings bcc2f2819972 4647b2988494 d0caf97d5c98
 > {"call":"main","args":[]}
 < {"string":"int"} \"int\"
 === generics_rows-b7bcf720
-parse 4d7226abbd32 3eae06d34c7c
+parse 71da50d93c69 b24b70f5c1a6
 check: verified
-  custom: custom() for Codec
-  db: db() for Store
+  Custom: Custom for Codec
+  Db: Db for Store
   encode: fn(Effect<'a>) -> String
   execute: fn(Effect<'a>) -> String
-  impl Codec#191: impl Codec#191() for Codec
-  impl Codec#230: impl Codec#230() for Codec
+  impl Codec#189: impl Codec#189 for Codec
+  impl Codec#228: impl Codec#228 for Codec
   main: fn() -> (String, String, String)
-signatures 7b8185faaf12
-format ac94fe2d1240
-artifact v5 5541 c84b2775bb69
+signatures f8c4ba6ae953
+format 536c1f224cd1
+artifact v5 5524 8bd85bf33c32
 contract 6b9ecc645651
 bindings 9f8a91421979 c24e0596ff28 f6c43ab152a1
 > {"call":"main","args":[]}
@@ -2870,21 +2870,21 @@ check: rejected
 signatures a5774e9d1331
 format b1535748a6a3
 === generics_rows-b90d95f7
-parse 637bbb6bd46e feb4dd465344
+parse b4c3ba2c5d6b d489831c08b4
 check: verified
+  ModelImpl: ModelImpl for Model
+  Number: Number for Reader
+  Project: Project for Coding
+  Word: Word for Reader
   agent: fn() -> String
   composed: fn() -> String
   distinct: fn() -> (Int, String)
   execute: fn(Effect<'a, 'b>) -> 'b
   main: fn() -> String
-  model: model() for Model
-  number: number() for Reader
   pair: fn(Effect<'a, 'b>, Effect<'c, 'd>) -> ('b, 'd)
-  project: project() for Coding
-  word: word() for Reader
-signatures b016b34b3453
-format 601d24923127
-artifact v5 5650 635a39d742a3
+signatures eb652784c9bc
+format 54d161dea78f
+artifact v5 5622 d1a88d7bafc4
 contract b06b359a5623
 bindings refused d3122921bcba refused
 > {"call":"main","args":[]}
@@ -2893,16 +2893,16 @@ bindings refused d3122921bcba refused
 check: rejected
 :2:6: error[syntax]: Unexpected character ';'
 === generics_rows-b93f2d61
-parse 26f116027ceb 4b06f118a86f
+parse 160e1310d7b2 96d5104cca09
 check: verified
-  digits: digits() for Codec
-  impl Codec#147: impl Codec#147() for Codec
+  Digits: Digits for Codec
+  Preview: Preview for Database
+  impl Codec#147: impl Codec#147 for Codec
   main: fn() -> (String, String)
-  preview: preview() for Database
   save: fn(String, 'a) -> String
-signatures cae1431a7202
-format fde2f1f4c472
-artifact v5 4185 314fbba749c8
+signatures 10cdcab89dd3
+format 39d347f3b083
+artifact v5 4169 6fc1e2bd6e8d
 contract f8ae9d0fd0d7
 bindings 5cb0ba173c88 adb9c6d41e8e 313381b89a39
 > {"call":"main","args":[]}
@@ -2918,21 +2918,21 @@ format 0b5a7d1738a1
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-bb6455a5
-parse 57cff17964f2 26e8b61abad1
+parse 2c5c4eb1bf6a d9cad03027b0
 check: rejected
 :12:14: error[type-mismatch]: Argument 1 of operation Show: expected Int, found String
+  Plus: Plus for Display
   main: fn() -> String
-  plus: plus() for Display
-signatures 8e033c88d51e
-format b22c304244b0
+signatures 8e092b43ad28
+format 81fb44db2dd1
 === generics_rows-bca8c394
 parse 674e528b67d7 932f8a82888f
 check: verified
   cross: fn('a, 'b) -> String
-  impl Combine#111: impl Combine#111() for Combine
-  impl Combine#158: impl Combine#158() for Combine
+  impl Combine#111: impl Combine#111 for Combine
+  impl Combine#158: impl Combine#158 for Combine
   main: fn() -> (String, String)
-signatures f5d08e4763d8
+signatures c63e6cf7b0dc
 format cbb061148089
 artifact v5 4772 c3e3a6cd628c
 contract a2d0b8c90ee7
@@ -2946,28 +2946,28 @@ check: rejected
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-c0e326e5
-parse 250bb94fc464 d36c5e0d8672
+parse d484bcf516f5 9b2ced2be6f4
 check: rejected
 :13:45: error[canonical]: This label arm requires Codec for each member outside the declared requirements
-  custom: custom() for Codec
-  db: db() for Store
+  Custom: Custom for Codec
+  Db: Db for Store
   encode: fn(Effect<'a>) -> String
   execute: fn(Effect<'a>) -> String
-  impl Codec#191: impl Codec#191() for Codec
-  impl Codec#230: impl Codec#230() for Codec
+  impl Codec#189: impl Codec#189 for Codec
+  impl Codec#228: impl Codec#228 for Codec
   main: fn() -> String
-signatures 604e6b8a5995
-format d38f0c3e172d
+signatures 302f868e4738
+format 2eca4e79bbc3
 === generics_rows-c288ee70
 parse 32351b70478a fd62935a312f
 check: verified
-  impl Names#124#structEvent_0: impl Names#124#structEvent_0() for Names
-  impl Names#124#structEvent_1: impl Names#124#structEvent_1() for Names
-  impl Names#124#structEvent_2: impl Names#124#structEvent_2() for Names
-  impl Names#90: impl Names#90() for Names
+  impl Names#124#structEvent_0: impl Names#124#structEvent_0 for Names
+  impl Names#124#structEvent_1: impl Names#124#structEvent_1 for Names
+  impl Names#124#structEvent_2: impl Names#124#structEvent_2 for Names
+  impl Names#90: impl Names#90 for Names
   main: fn() -> String
   names: fn('a) -> String
-signatures ea38a04fa371
+signatures cee5e5be89a7
 format 207967ea8b07
 artifact v5 4300 f8722c7cbbd4
 contract 8366db833df3
@@ -2984,13 +2984,13 @@ check: rejected
 parse f98b8ede1ea4 60ad8f5bb652
 check: verified
   copy: fn(Effect<Store>) -> Effect<Store>
-  impl Copy#143: impl Copy#143() for Copy
-  impl Copy#174#structCopy_0: impl Copy#174#structCopy_0() for Copy
-  impl Copy#174#structReader_0: impl Copy#174#structReader_0() for Copy
-  impl Copy#174#structStore_0: impl Copy#174#structStore_0() for Copy
-  impl Copy#174#structStore_1: impl Copy#174#structStore_1() for Copy
+  impl Copy#143: impl Copy#143 for Copy
+  impl Copy#174#structCopy_0: impl Copy#174#structCopy_0 for Copy
+  impl Copy#174#structReader_0: impl Copy#174#structReader_0 for Copy
+  impl Copy#174#structStore_0: impl Copy#174#structStore_0 for Copy
+  impl Copy#174#structStore_1: impl Copy#174#structStore_1 for Copy
   main: fn() -> String
-signatures 446c0fe7e904
+signatures a27da28cb7fb
 format d7bca9548898
 artifact v5 6672 d27cffce71d2
 contract 4707ca5918c7
@@ -3001,24 +3001,24 @@ bindings c749f60b4a48 6f3df9d29849 c989cdd0bead
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-c9b27267
-parse 591d0c578aec 7adcef491975
+parse d01dba3a686e 640f0f38c355
 check: rejected
 :27:1: error[requirements]: main requires Show outside its declared requirements
+  Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
-  alt: alt() for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
   ignore: fn('a, 'b) -> 'b
-  impl Show#45: impl Show#45() for Show
-  impl Show#81: impl Show#81() for Show
+  impl Show#45: impl Show#45 for Show
+  impl Show#81: impl Show#81 for Show
   main: fn() -> (String, String, String, (String, String), Int, List<String>)
   pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
   via: fn('a) -> String
-signatures 73390fb4770e
-format 2723aff206f2
+signatures 7b24044b5649
+format 149ebdfa0003
 === generics_rows-c9f3cc45
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
@@ -3026,14 +3026,14 @@ check: rejected
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-cb4c9685
-parse ac59504ce4cf 6e22b3d81412
+parse fde383d60795 ca2d6b142364
 check: rejected
 :8:45: error[type-mismatch]: let answer: expected Int, found ()
-  db: db() for Store
+  Db: Db for Store
   main: fn() -> (String, String)
   perform: fn(Effect<Store>) -> String
-signatures 7d7863535c6a
-format 0b1479033a66
+signatures 64d84d827403
+format aedb39dd4f0a
 === generics_rows-ccb71ec0
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
@@ -3041,13 +3041,13 @@ check: rejected
 check: rejected
 :1:15: error[syntax]: A label must be determined by a function input or canonical implementation head
 === generics_rows-cdb4cec8
-parse 0188ed59c70a 211b37ef8988
+parse e96a11910cf7 2fddf2f2cbeb
 check: rejected
 :13:4: error[type-mismatch]: Argument 1 of f: expected Int, found String
+  Plus: Plus for Display
   main: fn() -> String
-  plus: plus() for Display
-signatures 8e033c88d51e
-format baef378684c1
+signatures 8e092b43ad28
+format 89b15f93534b
 === generics_rows-ce202576
 parse aa9e8efc5b08 409d30e3e38b
 check: rejected
@@ -3056,43 +3056,43 @@ check: rejected
 signatures 9bdc65797a61
 format 606c7cc83fdf
 === generics_rows-ce6f0e83
-parse d4ecbcb9530b 3b4d0f29d5e7
+parse e5f234fec918 a3e6a7901700
 check: verified
-  approved: approved() for Workspace
-  denied: denied() for Workspace
+  Approved: Approved for Workspace
+  Denied: Denied for Workspace
   example: fn() -> (String, String)
   main: fn() -> (String, String, String)
   observe: fn(Effect<Workspace>) -> String
   perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
   requests: fn() -> List<Effect<Workspace>>
-signatures 841cfacc140a
-format de1dde3949b2
-artifact v5 4855 e8b42b040286
+signatures cd0d421b7f03
+format 5de53bfb91f0
+artifact v5 4831 3cfa9eecea87
 contract 7184542ac82a
 bindings refused 09c5d01a9636 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"read notes"},{"string":"denied"},{"string":"read notes"}]} (\"read notes\", \"denied\", \"read notes\")
 === generics_rows-ce903075
-parse f0e9ba3fc75e a561a00b08d3
+parse fb70dc8f7644 ad2a0d95ea51
 check: rejected
 :34:61: error[type-mismatch]: forge returns: expected Effect<Workspace, String>, found Effect<Workspace>
-  approved: approved() for Workspace
+  Approved: Approved for Workspace
   forge: fn(Effect<Workspace>) -> Effect<Workspace, String>
   main: fn() -> (String, String)
   observe: fn(Effect<Workspace>) -> String
   perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
   requests: fn() -> List<Effect<Workspace>>
-signatures 3036fe8cac6f
-format d0b09ff4d015
+signatures 262a62afacaf
+format da03fdaaf2e4
 === generics_rows-cfd61d5a
-parse dada2130c79a 74d726cc3cc0
+parse e3b0f183ab0d defe1bfc259b
 check: verified
-  impl Display#53: impl Display#53() for Display
-  intd: intd() for Display
+  Intd: Intd for Display
+  impl Display#53: impl Display#53 for Display
   main: fn() -> String
-signatures 496d0689af08
-format 89b17fa96e6e
-artifact v5 3260 ef1cb247f025
+signatures 1ae91594c7f9
+format a2a9d0eeb80f
+artifact v5 3260 0d9c37c1e4f6
 contract 1fcb0773dd86
 bindings 55f6bd280cc9 76ab16a597b1 65ed2b96dada
 > {"call":"main","args":[]}
@@ -3103,17 +3103,17 @@ check: rejected
 === generics_rows-d1a075ad
 parse 882691222794 59e3188c24d0
 check: verified
-  impl Kind#35: impl Kind#35() for Kind
-  impl Kind#68: impl Kind#68() for Kind
-  impl Protocol#233: impl Protocol#233() for Protocol
-  impl Protocol#268#structKind_0: impl Protocol#268#structKind_0() for Protocol
-  impl Protocol#268#structProtocol_0: impl Protocol#268#structProtocol_0() for Protocol
-  impl Protocol#268#structReader_0: impl Protocol#268#structReader_0() for Protocol
-  impl Protocol#268#structStore_0: impl Protocol#268#structStore_0() for Protocol
-  impl Protocol#268#structStore_1: impl Protocol#268#structStore_1() for Protocol
+  impl Kind#35: impl Kind#35 for Kind
+  impl Kind#68: impl Kind#68 for Kind
+  impl Protocol#233: impl Protocol#233 for Protocol
+  impl Protocol#268#structKind_0: impl Protocol#268#structKind_0 for Protocol
+  impl Protocol#268#structProtocol_0: impl Protocol#268#structProtocol_0 for Protocol
+  impl Protocol#268#structReader_0: impl Protocol#268#structReader_0 for Protocol
+  impl Protocol#268#structStore_0: impl Protocol#268#structStore_0 for Protocol
+  impl Protocol#268#structStore_1: impl Protocol#268#structStore_1 for Protocol
   main: fn() -> String
   schema: fn() -> String
-signatures 91cb45e70ade
+signatures c6822b931abc
 format a0e24c8f0966
 artifact v5 5947 15156378993d
 contract 5a955ca07b2f
@@ -3132,21 +3132,21 @@ bindings c70018e9ac70 e9303dd14add 58b8e1f0b8d9
 > {"call":"main","args":[]}
 < {"tuple":[{"variant":{"family":"Tree","fields":[{"list":[{"variant":{"family":"Tree","fields":[{"int":"1"}],"tag":"Leaf"}}]}],"tag":"Node"}},{"variant":{"family":"Tree","fields":[{"list... 317 characters 99245e024911
 === generics_rows-d37932c1
-parse 0d661aa8a301 16a2beea0aca
+parse 2a1bee07f7ff bbe336ca03db
 check: rejected
 :11:1: error[requirements]: main requires Read outside its declared requirements
-  impl Apply#206: impl Apply#206() for Apply
+  Numbers: Numbers for Read
+  Words: Words for Read
+  impl Apply#202: impl Apply#202 for Apply
   main: fn() -> Int
-  numbers: numbers() for Read
-  words: words() for Read
-signatures 02dcefcdd7a5
-format 7ec8f7952d15
+signatures 2d55101e323f
+format aafce0f370ac
 === generics_rows-d47eb0b7
 parse ca89afa4bf7b b6351d0a1ca8
 check: rejected
 :3:31: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
-  impl Run#39: impl Run#39() for Run
-signatures aeedf98a099e
+  impl Run#39: impl Run#39 for Run
+signatures d2e733396c9b
 format 5ab06dace34d
 === generics_rows-d62ef4f4
 parse d9619f4feb01 8defbc5537f0
@@ -3156,29 +3156,29 @@ check: rejected
 signatures 8a3350a8936f
 format 78e9ea49aee2
 === generics_rows-d8d8b87d
-parse bf9f566d93aa 365da4254710
+parse 4c1475486c1b 1824b0405ba6
 check: rejected
 :6:35: error[capture]: The result of this `given` retains `reader` (through a closure capturing `reader`), but `reader` is valid only inside its installation `given ... as reader` (§6.3)
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> Int
   make: fn() -> fn() -> Int
-  number: number(Int) for Read
-  text: text() for Read
-signatures 4418915aefac
-format bc44d17626e2
+signatures 1185f3e84e7d
+format d6a0b2f4b94e
 === generics_rows-d9372602
-parse fbfeb87ad645 478cb100495e
+parse 026e25045da6 6dcd3e46a6a1
 check: verified
-  boold: boold() for Display
+  Boold: Boold for Display
+  Intd: Intd for Display
+  Intd2: Intd2 for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int) -> String
   g: fn(Int) -> String
-  intd: intd() for Display
-  intd2: intd2() for Display
   main: fn() -> (String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 789761855cbc
-format 1c1bdbac4861
-artifact v5 5006 ba83743d1333
+signatures 76073e36da42
+format b65d14539d6b
+artifact v5 5005 03b3964914ca
 contract 4bc8916c1b82
 bindings refused 5eea8836efdc dd8a3d864d03
 > {"call":"main","args":[]}
@@ -3191,63 +3191,63 @@ check: rejected
 signatures efb2fcf454c9
 format 287f4fdc56e9
 === generics_rows-dac89ee4
-parse 70ce234f3ab1 d6181628d41e
+parse d27cc0571ad8 15ca7e97bc1d
 check: rejected
 :7:1: error[canonical]: Resolving Show through this canonical implementation does not terminate in general: its prerequisite Show can lead back to Show but is not structurally smaller than the head (spec §5.6.3)
 :8:23: error[canonical]: Resolving Show through canonical implementations does not terminate within 64 prerequisites (spec §5.6.3)
 :8:41: error[canonical]: Resolving Show through canonical implementations does not terminate within 64 prerequisites (spec §5.6.3)
 :8:63: error[canonical]: Resolving Show through canonical implementations does not terminate within 64 prerequisites (spec §5.6.3)
-  impl Show#114: impl Show#114() for Show
-  impl Show#204#structEvent_0: impl Show#204#structEvent_0() for Show
-  impl Show#204#structEvent_1: impl Show#204#structEvent_1() for Show
-  impl Show#78: impl Show#78() for Show
+  Special: Special for Show
+  impl Show#114: impl Show#114 for Show
+  impl Show#202#structEvent_0: impl Show#202#structEvent_0 for Show
+  impl Show#202#structEvent_1: impl Show#202#structEvent_1 for Show
+  impl Show#78: impl Show#78 for Show
   main: fn() -> (String, String, String)
-  special: special() for Show
-signatures 21d62654725d
-format 7e20f6bfadc2
+signatures 31e82f049130
+format d37f5f6805e7
 === generics_rows-dba5add0
-parse 33c1dc869396 2a3f4c4d8831
+parse 73bf459ad902 e5d00aab1e82
 check: rejected
 :34:36: error[non-exhaustive]: This match does not cover Workspace.Write(_); add an arm for it or a catch-all _
-  approved: approved() for Workspace
+  Approved: Approved for Workspace
   main: fn() -> (String, String)
   observe: fn(Effect<Workspace>) -> String
   partial: fn(Effect<Workspace>) -> Int
   perform_encoded: fn(Effect<'a, 'b>, fn('b) -> String) -> String
   requests: fn() -> List<Effect<Workspace>>
-signatures c81ccd095aff
-format ebf502481481
+signatures 5dbea148d567
+format cd254ff0d910
 === generics_rows-dc6dd4e8
-parse 3354a0c87c78 88e3bb49f864
+parse a4adf985b388 7e9ecee21a7f
 check: verified
-  fake: fake() for Store
+  Fake: Fake for Store
+  Real: Real for Store
   main: fn() -> (String, String, String)
   read: fn() -> (String, String, String)
-  real: real() for Store
-signatures 7d3f727e8b4c
-format eeedaf540852
-artifact v5 3406 9cd92a424a90
+signatures 50365a3de7c9
+format 35c477786646
+artifact v5 3390 8d0d1398f397
 contract 4d84b0ae83d0
 bindings c7a15a005a90 02e600c8aa08 792e28273c60
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"real x"},{"string":"fake y"},{"string":"field z"}]} (\"real x\", \"fake y\", \"field z\")
 === generics_rows-dcc2615a
-parse e46e28ac0a01 1a46cc77e69e
+parse bb416fdc1af4 b3657f183de1
 check: rejected
 :51:18: error[ambiguous]: Several keys of Model match this request. Annotate the argument or result type to select one (spec §5.6.1)
+  ModelImpl: ModelImpl for Model
+  Number: Number for Reader
+  Plain: Plain for Model
+  Project: Project for Coding
+  Word: Word for Reader
   agent: fn() -> String
   composed: fn() -> String
   distinct: fn() -> (Int, String)
   execute: fn(Effect<'a, 'b>) -> 'b
   main: fn() -> String
-  model: model() for Model
-  number: number() for Reader
   pair: fn(Effect<'a, 'b>, Effect<'c, 'd>) -> ('b, 'd)
-  plain: plain() for Model
-  project: project() for Coding
-  word: word() for Reader
-signatures 35520cac5859
-format 5fc3aa116cc6
+signatures a84ee3aa220a
+format fb51a9a49d9e
 === generics_rows-ddf2522c
 parse d67b8dd6b902 adaa099b7eb3
 check: rejected
@@ -3257,32 +3257,32 @@ check: rejected
 signatures e0acc72a496c
 format c1d935a9e1b4
 === generics_rows-debc6329
-parse 5ef1b4a7c559 ad3b5342fc3e
+parse 21c7e1607b10 11e7cf621565
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   inferred: fn('a, 'b) -> (String, String)
-  intd: intd() for Display
   main: fn() -> ((String, String), (String, String), (String, String), (String, String))
-  optd: optd() for Display
   pair: fn('a, 'b) -> (String, String)
-  strd: strd() for Display
   swap: fn('a, 'b) -> (String, String)
-signatures 5776fc97a614
-format cba96537f4d3
-artifact v5 4522 01ed27aea4e8
+signatures a6594cddcfd6
+format 0d1d546b7279
+artifact v5 4521 07c3073dbf4b
 contract 252455f465a4
 bindings 468682075adf def4efa9385a da419edf8dc7
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"int"},{"string":"str"}]},{"tuple":[{"string":"str"},{"string":"int"}]},{"tuple":[{"string":"int"},{"string":"int"}]},{"tuple":[{"string":"str"},{"string":... 278 characters 1bcce3b9fedb
 === generics_rows-df5e7539
-parse 5b2c2cf96d4e 1690bf776d3d
+parse b17ef38ed1bd 46a04f1821d5
 check: verified
+  Number: Number for Reader
   get: fn(Effect<Reader<Int>>) -> Int
   main: fn() -> Int
-  number: number() for Reader
   pack: fn(Effect<'a, 'b>) -> Effect<'a>
-signatures 940ef56db56e
-format 0f60da792350
-artifact v5 3553 594e9ad9b500
+signatures 99b42ef5a7f2
+format 2cb8db86837a
+artifact v5 3545 6221e32ff23a
 contract c53e56e8a9e4
 bindings c13a2a35ccb5 d29b69a7fdd0 7e83817d12c9
 > {"call":"main","args":[]}
@@ -3295,33 +3295,33 @@ parse cb82c3dc0395 96995789ca59
 check: rejected
 :5:1: error[canonical]: Resolving Display through this canonical implementation does not terminate in general: its prerequisite Display can lead back to Display but is not structurally smaller than the head (spec §5.6.3)
 :10:17: error[canonical]: Resolving Display through canonical implementations does not terminate within 64 prerequisites (spec §5.6.3)
-  impl Display#53: impl Display#53() for Display
+  impl Display#53: impl Display#53 for Display
   main: fn() -> String
-signatures c45a7d13bc32
+signatures 3ab66e45edb7
 format 77a453e95cc6
 === generics_rows-e248c282
-parse 29101ff642ca f92211f0920e
+parse 60a1f10abd3b 43825eae9198
 check: incomplete
 :11:24: incomplete[unchecked]: This reference to the generic effect Display does not say which instance it is; this prototype checks Show through a reference only on the alias a `with ... as` binds
+  Plus: Plus for Display
   main: fn() -> String
-  plus: plus() for Display
   show_through: fn(Display) -> String
-signatures c968033f9058
-format 0a8fe0f1dd54
+signatures 283afb4f0531
+format e9d641a8fc83
 === generics_rows-e33c4edb
 check: rejected
 :1:32: error[syntax]: Expected label [k], found [j]
 === generics_rows-e5e50669
-parse 86cb14325fcb bb423489fc79
+parse 1a8133c1eba6 c33d54695a6c
 check: rejected
 :7:22: error[unknown-type]: Show takes 1 type argument(s), got 2
+  Strings: Strings for Show
   both: fn() -> (String, String, List<String>)
-  impl Show#41: impl Show#41() for Show
+  impl Show#41: impl Show#41 for Show
   main: fn() -> (String, String, List<String>)
   render: fn('a) -> String
-  strings: strings() for Show
-signatures d9dced822eba
-format a58b907ac84a
+signatures f5f7a82bd9b9
+format 5ef03a1f7a99
 === generics_rows-e7681b7d
 check: rejected
 :1:2: error[syntax]: Unexpected character ';'
@@ -3329,26 +3329,26 @@ check: rejected
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-e9423417
-parse 4454c5d14957 890473be4c1b
+parse a28d71cd3664 e1b222282f86
 check: rejected
 :5:27: error[inclusion]: Store has two operations named read (Reader.read and Right.read); qualified clauses are not supported by this implementation
-:6:26: error[unknown-operation]: Store has no operation read
+:6:28: error[unknown-operation]: Store has no operation read
 :7:31: error[unknown-operation]: Store has no operation read
+  StoreImpl: StoreImpl for Store
   main: fn() -> Never
-  store: store() for Store
-signatures 7d28f19169f1
-format 231c9d387f92
+signatures b9c1187dc5f6
+format 73fac3c99a78
 === generics_rows-e9730fe7
-parse 07e5e128ca38 9f5c10425de2
+parse 56d24269291d 74280292b7c8
 check: verified
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   f: fn(Int, String) -> String
-  intd: intd() for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 7dcfc52a814b
-format 9a0a7d4c877e
-artifact v5 3556 d67a7459334e
+signatures 70ca372025ff
+format 7c7e4e004a0b
+artifact v5 3555 95f8045d2aee
 contract 3f3deea93e9f
 bindings refused c0bef6d36b05 642a1067a3d9
 > {"call":"main","args":[]}
@@ -3359,12 +3359,12 @@ check: rejected
 === generics_rows-ea416a5f
 parse 47ef11f2acad b4dfcc664689
 check: verified
-  impl Equal#130: impl Equal#130() for Equal
-  impl Equal#168: impl Equal#168() for Equal
-  impl Equal#45: impl Equal#45() for Equal
-  impl Equal#86: impl Equal#86() for Equal
+  impl Equal#130: impl Equal#130 for Equal
+  impl Equal#168: impl Equal#168 for Equal
+  impl Equal#45: impl Equal#45 for Equal
+  impl Equal#86: impl Equal#86 for Equal
   main: fn() -> (Bool, Bool)
-signatures 3bbdb647fe80
+signatures d89bb4b23028
 format f0e4a52f59ce
 artifact v5 5271 81de53122815
 contract 56c81c3e8c29
@@ -3372,7 +3372,7 @@ bindings a1624dfa943d 1826d72a09de 382ca44763e8
 > {"call":"main","args":[]}
 < {"tuple":[{"bool":true},{"bool":false}]} (true, false)
 === generics_rows-eb020f88
-parse f8c67cc4fd84 ef0d8e4328b6
+parse 75973f978ced b370ee233c48
 check: rejected
 :13:33: error[type-mismatch]: encode returns: expected String, found Int
 :13:33: error[type-mismatch]: #members:encode:F:Store returns: expected String, found Int
@@ -3380,21 +3380,21 @@ check: rejected
 :13:33: error[type-mismatch]: #members:encode:F:Store returns: expected String, found Int
 :13:47: error[type-mismatch]: + operand: expected Int, found Answer
 :13:47: error[type-mismatch]: + operand: expected Int, found ()
-  custom: custom() for Codec
-  db: db() for Store
+  Custom: Custom for Codec
+  Db: Db for Store
   encode: fn(Effect<'a>) -> String
   execute: fn(Effect<'a>) -> String
-  impl Codec#191: impl Codec#191() for Codec
-  impl Codec#230: impl Codec#230() for Codec
+  impl Codec#189: impl Codec#189 for Codec
+  impl Codec#228: impl Codec#228 for Codec
   main: fn() -> String
-signatures 5cb73e48bffe
-format 6b764a2a00ea
+signatures 4380dd3784ce
+format 5ae54ec4fc95
 === generics_rows-ec76d0c5
 parse c6c5eac05be3 fdc8688eb447
 check: verified
-  impl Catalog#55: impl Catalog#55() for Catalog
+  impl Catalog#55: impl Catalog#55 for Catalog
   main: fn() -> Int
-signatures 6dcf1b301048
+signatures b77c5bd338bf
 format d36212586af4
 artifact v5 3017 df40716a7fc2
 contract 0f4637e78e0c
@@ -3423,13 +3423,13 @@ format 7bec505c69ac
 parse 9134dedc888b bb7776982fc4
 check: verified
   copy: fn(Effect<Store>) -> Effect<Store>
-  impl Copy#143: impl Copy#143() for Copy
-  impl Copy#174#structCopy_0: impl Copy#174#structCopy_0() for Copy
-  impl Copy#174#structReader_0: impl Copy#174#structReader_0() for Copy
-  impl Copy#174#structStore_0: impl Copy#174#structStore_0() for Copy
-  impl Copy#174#structStore_1: impl Copy#174#structStore_1() for Copy
+  impl Copy#143: impl Copy#143 for Copy
+  impl Copy#174#structCopy_0: impl Copy#174#structCopy_0 for Copy
+  impl Copy#174#structReader_0: impl Copy#174#structReader_0 for Copy
+  impl Copy#174#structStore_0: impl Copy#174#structStore_0 for Copy
+  impl Copy#174#structStore_1: impl Copy#174#structStore_1 for Copy
   main: fn() -> String
-signatures 446c0fe7e904
+signatures a27da28cb7fb
 format 5b8f7abf3665
 artifact v5 6002 359fdd55f4cf
 contract ab5d6acedbdf
@@ -3458,51 +3458,51 @@ bindings refused 59c323913f09 refused
 > {"call":"main","args":[]}
 < {"opaque":"<request Fetch.get(1)>"} <request Fetch.get(1)>
 === generics_rows-f347255c
-parse 2992aa556f33 1adc17e3d104
+parse 1dd23c6b14e9 a500ed17c53b
 check: incomplete
 :14:11: incomplete[unchecked]: This reference to the generic effect Display does not say which instance it is; this prototype checks Show through a reference only on the alias a `with ... as` binds
+  Plus: Plus for Display
   main: fn() -> String
-  plus: plus() for Display
-signatures 8e033c88d51e
-format 273296cbf844
+signatures 8e092b43ad28
+format e02298cd4f6d
 === generics_rows-f74599ac
-parse 5e3ce6879082 9fb9316a76ba
+parse d5b3b19a9ffe 3666ce759f94
 check: verified
+  CountingFrom: CountingFrom(Int) for Counter
+  Quiet: Quiet for Logger
   check: fn(Int) -> Result<Int, Zero>
-  counting_from: counting_from(Int) for Counter
   logged: fn(fn() -> 'a ..'b, String) -> 'a ..'b
   main: fn() -> (Result<Int, Zero>, Int)
-  quiet: quiet() for Logger
   with_log: fn(fn() -> Int) -> Int
-signatures c02e3e5f1d14
-format 2a2580150c13
-artifact v5 4074 3976a23dcf5c
+signatures f3abf44a0b73
+format c33620245703
+artifact v5 4071 7b3209ef509f
 contract 007d8496e516
 bindings 923aec72cc7e 0005126fcb69 78b2edda9609
 > {"call":"main","args":[]}
 < {"tuple":[{"err":{"error":{"fields":[],"name":"Zero"}}},{"int":"4"}]} (Err(Zero), 4)
 === generics_rows-f7cbc207
-parse 84ff2270c56f 0dbd791fc2a0
+parse 23f59e0793eb 6cbbf72e5b1d
 check: rejected
 :20:12: error[canonical]: This function value needs Display<String>, but its destination declares Display<Int> (spec §5.6.1)
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   apply: fn(fn(Int) -> String, Int) -> String
-  intd: intd() for Display
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 26d52545ee0f
-format c79d36d2880f
+signatures 1fbc6534a5fb
+format 90b6d2d338e3
 === generics_rows-f9164b61
-parse 113bce7fee71 4a1fb8ef9257
+parse 4dc44bfe3744 6fdc676511b2
 check: verified
-  intd: intd() for Display
+  Intd: Intd for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   keep: fn(fn(Int) -> String) -> fn(Int) -> String
   main: fn() -> String
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 711d3eaf90d9
-format 1c2b9e1a7124
-artifact v5 3471 fd7c37c28693
+signatures adaabe6d8909
+format 1c3c32b741d5
+artifact v5 3470 30f35b8068c0
 contract 4bbf97843088
 bindings 5440bd9fc2cd 2975972200b1 04a439ac720a
 > {"call":"main","args":[]}
@@ -3513,11 +3513,11 @@ check: rejected
 === generics_rows-fb13cb1d
 parse 9b0ce0c308fa 1a85887ca31c
 check: verified
-  impl Show#108: impl Show#108() for Show
-  impl Show#144: impl Show#144() for Show
+  impl Show#108: impl Show#108 for Show
+  impl Show#144: impl Show#144 for Show
   inspect: fn(Effect<'a>) -> String
   main: fn() -> (String, String)
-signatures a215152c44b8
+signatures caa683c1e030
 format 216aaff6cd4c
 artifact v5 4103 8021d10013de
 contract 1cc5fc30ed46
@@ -3532,15 +3532,15 @@ check: rejected
 signatures 267718010765
 format 2b0b6e6c8b26
 === generics_rows-fd83f002
-parse 80607a3cf68c d08e1699f1f4
+parse d37217fc47a3 939722114e2f
 check: rejected
 :7:1: error[requirements]: main requires Read outside its declared requirements
+  Number: Number(Int) for Read
+  Text: Text for Read
   main: fn() -> Int
   make: fn() -> fn() -> Int
-  number: number(Int) for Read
-  text: text() for Read
-signatures 1a205d73ee85
-format 11e96d0e5cf5
+signatures f850042227b4
+format 23a49a525237
 === generics_rows-fd8de899
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
@@ -3548,41 +3548,41 @@ check: rejected
 check: rejected
 :1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === generics_rows-feda3f03
-parse eec018acb802 10078e9f6e72
+parse e84db918a553 659147a7755a
 check: verified
-  intd: intd() for Display
-  intd2: intd2() for Display
+  Intd: Intd for Display
+  Intd2: Intd2 for Display
+  Optd: Optd for Display
+  Strd: Strd for Display
   main: fn() -> (String, String, String, String, String)
-  optd: optd() for Display
-  strd: strd() for Display
-signatures 3283c1d14054
-format c70e15ce4ad8
-artifact v5 3944 171224721b9f
+signatures a40747518d4f
+format cb5b40628d8e
+artifact v5 3943 5fcd9258857b
 contract ceacd4ff4874
 bindings e3bbe12a1aac bb7fb203afa5 d476d9893e62
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"int"},{"string":"str"},{"string":"opt"},{"string":"int2"},{"string":"int2"}]} (\"int\", \"str\", \"opt\", \"int2\", \"int2\")
 === generics_rows-ffe328f5
-parse 5df67a50f880 67af05437b1b
+parse 710a792fd106 7a5815d39810
 check: rejected
 :15:41: error[type-mismatch]: Argument 1 of get: expected Int, found String (expected Reader<Int>, found Reader<String>)
+  Number: Number for Reader
   bad: fn(Effect<Reader<String>>) -> Int
   get: fn(Effect<Reader<Int>>) -> Int
   main: fn() -> Int
-  number: number() for Reader
   pack: fn(Effect<'a, 'b>) -> Effect<'a>
-signatures 5936237d175c
-format 4638944ddb7a
+signatures 4178bccabf04
+format b43ff247b80f
 === member_sharing-0c48ce6f
-parse b8a7f59b6032 a121534b2e79
+parse 13cdcfeccd3f d32dcc5a2b4f
 check: verified
+  Special: Special for Show
   display: fn('a) -> String
-  impl Show#40: impl Show#40() for Show
-  impl Show#76: impl Show#76() for Show
-  special: special() for Show
-signatures 3242c7347fe5
-format 18e74f6d4b5e
-artifact v5 3142 cbb802ca1ea3
+  impl Show#40: impl Show#40 for Show
+  impl Show#76: impl Show#76 for Show
+signatures 818c4d84f3e2
+format 343183d02c7d
+artifact v5 3142 c37faeafee80
 contract bc71ed949994
 bindings refused 88dd9ad3ef7a refused
 === member_sharing-3cda6555
@@ -3623,14 +3623,14 @@ check: rejected
 check: rejected
 :1:33: error[syntax]: Expected { but found '}'
 === provisions-8aff2468
-parse c5bc057e39ff f4668298e961
+parse f08497d8b7c7 0273b5649cf4
 check: rejected
 :6:25: error[handler]: Cyclic implementation dependencies in provision
-  a: a() for A
-  b: b() for B
+  AImpl: AImpl for A
+  BImpl: BImpl for B
   main: fn() -> Int
-signatures 3f0eefb8e353
-format 3fa22698c4b2
+signatures fc408eedb576
+format 47e9da894287
 === recovery-47aadf5d
 parse 0f8aa0bd1efb 29d6813e98ac
 check: rejected

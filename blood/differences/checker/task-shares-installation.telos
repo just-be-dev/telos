@@ -8,49 +8,49 @@ effect Store =
 effect Log =
     | Put -> Int
 
-machine steps() for Counter {
+machine Steps for Counter {
     state = Int
     initial 0
     n, Next => (n + 1, n)
 }
-impl memory(start: Int) for Store {
+impl Memory(start: Int) for Store {
     mut value = start
     Read => value
     Write(n) => {
         value = n
     }
 }
-impl counted() for Log {
+impl Counted for Log {
     Put => Counter.Next
 }
 
 fn machine_state() {
     (Task.scope(fn {
         Task.Fork(fn { Counter.Next }).Join
-    })!) given steps()
+    })!) given Steps()
 }
 
 fn machine_instance() {
     (Task.scope(fn {
         Task.Fork(fn { c.Next }).Join
-    })!) given steps() as c
+    })!) given Steps() as c
 }
 
 fn included_interface() {
     (Task.scope(fn {
         Task.Fork(fn { Reader.Read }).Join
-    })!) given memory(1)
+    })!) given Memory(1)
 }
 
 // The clause of `counted` runs in the child and changes the parent's machine.
 fn through_a_clause() {
     (Task.scope(fn {
         Task.Fork(fn { Log.Put }).Join
-    })!) given { counted(), steps() }
+    })!) given { Counted(), Steps() }
 }
 
 fn bound_configuration() {
-    let configured = memory(1)
+    let configured = Memory(1)
     (Task.scope(fn {
         Task.Fork(fn { m.Read }).Join
     })!) given configured as m
@@ -59,11 +59,11 @@ fn bound_configuration() {
 // Accepted: the child has its own, or an actor owns it.
 fn own() {
     Task.scope(fn {
-        Task.Fork(fn { Log.Put given { counted(), steps() } }).Join
+        Task.Fork(fn { Log.Put given { Counted(), Steps() } }).Join
     })!
 }
 fn owned_by_an_actor() {
-    actor(steps(), fn {
+    actor(Steps(), fn {
         Task.scope(fn {
             Task.Fork(fn { Counter.Next }).Join
         })!

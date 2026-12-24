@@ -1,7 +1,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -24,7 +24,7 @@ fn take() -> Int requires Counter {
 }
 
 fn taken() {
-    take() given counting_from(5)
+    take() given CountingFrom(5)
 }
 
 // return NotFound(1) fails before returning, so the capturing block has it as `Err`.

@@ -79,10 +79,13 @@ fn event_of(m: rt.Machine, e: rt.TraceEvent) -> TraceEvent {
         return .End(SpanEnd { span: e.span, outcome: outcome_named(e.outcome), error: move error, value: (try values.pop()).ok() })
     }
     if e.kind == rt.TE_TASK {
-        let actor: Option<str> = if e.actor { .Some(m.syms[m.defs[e.by - 1].name].clone()) } else { .None }
+        let actor: Option<str> = if e.actor { .Some(core.written_name(m.syms[m.defs[e.by - 1].name])) } else { .None }
         return .Start(SpanStart { span: e.span, parent: e.parent, task: e.task.clone(), what: .Task { actor: move actor }, args: .None })
     }
-    let by: str = if e.by == rt.BY_HOST { "host" } else { "${if e.actor { "actor" } else if m.defs[e.by - 1].machine { "machine" } else { "impl" }} ${m.syms[m.defs[e.by - 1].name]}" }
+    let by: str = if e.by == rt.BY_HOST { "host" } else {
+        let name = core.written_name(m.syms[m.defs[e.by - 1].name])
+        "${if e.actor { "actor" } else if m.defs[e.by - 1].machine { "machine" } else { "impl" }} $name"
+    }
     let what = Traced.Operation { effect: m.effect_name(e.effect).to_owned(), op: m.op_name(e.effect, e.op).to_owned(), by: move by }
     .Start(SpanStart { span: e.span, parent: e.parent, task: e.task.clone(), what: move what, args: if m.trace.values { .Some(move values) } else { .None } })
 }

@@ -281,9 +281,9 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .Negate(x) => c.negate(x.view(), hint, e)
         .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e, hint)
         .Member { object, name } => c.member(object.view(), name.name, e.anchor())
-        .TypePath(t, _) => {
-            // lift_any_effect.blood reported why `name<Effect>` has no copy.
-            if t.view().kind is .Name { name, .. } { if starts_lowercase(name.name) { return .Unknown } }
+        .TypePath(_, owner) => {
+            // lift_any_effect.blood reported why `Name<Effect>` has no copy.
+            if owner == syntax.VALUE_PATH { return .Unknown }
             c.error(UNKNOWN_TYPE, "A type path must select a constructor", e.span)
             .Unknown
         }
@@ -585,7 +585,7 @@ fn Checker.prelude_value(mut c: Checker, name: str, span: core.Span) -> Ty {
     }
     if c.union_ctor(name, span) is .Some(t) { return t.clone() }
     if c.members.any_effect.contains(name) {
-        c.error(HANDLER, "$name can answer any effect: name the one it answers here, as in $name<Counter>()", span)
+        c.error(HANDLER, "$name can answer any effect: name the one it answers here, as in $name<Counter>", span)
         return .Unknown
     }
     c.unknown(UNKNOWN_NAME, "Unknown name $name", span, name, c.values_here(), .Some(span))
@@ -963,7 +963,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
             c.require_row(h.deps, .Some(w.implementation.span))
             c.install_fails(h.name, at)
             if !configured && !h.params.is_empty() {
-                c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", at)
+                c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", at)
             }
             deps = .Some(h.deps)
             effect = .Some(h.effect.clone())

@@ -34,7 +34,7 @@ fn snapshot() {
         fn {
             n
         }
-    } given counting_from(1) as c
+    } given CountingFrom(1) as c
 }
 
 fn invalid() {
@@ -42,7 +42,7 @@ fn invalid() {
         fn {
             c.Next
         }
-    } given counting_from(1) as c
+    } given CountingFrom(1) as c
 }
 ```
 
@@ -83,7 +83,7 @@ For a function, infer these facts independently and retain them in the checked i
     }
     let current = Effect<Database>.Query("users")
     let cursor = Effect<Database>.Cursor("users")
-} given postgres(url) as db
+} given Postgres(url) as db
 ```
 
 For these examples assume rows and errors are owned and a cursor borrows its connection. The installation bound to `db` is explicit. Write `D` for the default database chosen at each invocation.
@@ -115,7 +115,7 @@ fn count_only() {
     {
         let bundle = { count: 42, reader: make_reader(db) }
         bundle.count
-    } given postgres(url) as db
+    } given Postgres(url) as db
 }
 ```
 
@@ -136,8 +136,8 @@ Run these checks before erasing capability identities. Capture tracking bounds r
 **Proposed.** A `machine` is a named implementation whose clauses are selected by the instance's current state as well as by the operation. It adds no handler kind, event system, message protocol or concurrency model. Installation, lookup, lifetime and `requires` follow §§3.4 and 6.1 unchanged. A machine installer has the contract `Impl<…, E>` for the effect `E` it implements (§6.1.8).
 
 ```ebnf
-machine_decl     = "machine" identifier parameters "for" effect_interface "{" machine_body "}"
-                 | "machine" identifier parameters "{" inline_effect machine_body "}"
+machine_decl     = "machine" Constructor [ parameters ] "for" effect_interface "{" machine_body "}"
+                 | "machine" Constructor [ parameters ] "{" inline_effect machine_body "}"
 inline_effect    = "effect" "=" [ "|" ] operation_case { "|" operation_case }
 machine_body     = state_decl { statement } initial_decl machine_item { machine_item }
 machine_item     = machine_clause | clause_group
@@ -152,7 +152,7 @@ group_clause     = operation_pattern "=>" ( expression | block )
 
 `state_pattern` is an ordinary pattern (§2.3), so it may carry an alias: `Authenticated(account) as s`. `as` binds tighter than `|` (§2.3.6). Write `A as s | B as s` or `(A | B) as s`.
 
-`operation_case` and `operation_pattern` are the forms of §§5 and 6. As in §5, the first `|` of `inline_effect` may be left out only when the first case is on the line of `effect =`. `machine atm() for ATM { … }` implements the existing effect `ATM`. The inline form declares the effect in place. It is sugar for a separate `effect` declaration whose name is the machine name with an upper-case first letter, so `machine atm()` declares `Atm`. Use the external form to choose another name. A machine has no canonical form: reject a machine without a name or a parameter list.
+`operation_case` and `operation_pattern` are the forms of §§5 and 6. As in §5, the first `|` of `inline_effect` may be left out only when the first case is on the line of `effect =`. `machine Atm for ATM { … }` implements the existing effect `ATM`. The name follows §6: it starts with a capital letter, and a machine without parameters has no parentheses. The inline form declares the effect in place, under the machine's own name. It is sugar for a separate `effect` declaration, with one difference: the two share the name. `machine Door { effect = Open -> Unit … }` declares the effect `Door` and the machine that implements it, so `Door.Open given Door` performs `Open` and answers it. `Door` means the effect before `.` and wherever a type or an effect is expected, and the machine anywhere else in an expression. An import, an alias or `pub` applies to both. Use the external form to give the effect a name of its own. In the older spelling (§6), `machine door() { effect = Open -> Unit … }` declares the machine `door` and the effect `Door`, which are two names; another module can write `Door` for both. A machine has no canonical form: reject a machine without a name.
 
 **State.** `state = A | B(x: T)` declares a nominal tagged union (§2.3.3) private to the machine. Its constructors are visible only in `initial` and in clause patterns and bodies. Callers can neither name nor observe the state. The first `|` is optional as in a type declaration (§2.3.3): a single name is a type unless a `|` precedes it. `state = T` instead uses an existing type, whose constructors keep their ordinary visibility. A machine has exactly one state value per instance.
 
@@ -165,7 +165,7 @@ group_clause     = operation_pattern "=>" ( expression | block )
 The head's bindings, including an alias, are visible in every group clause body together with that clause's operation bindings. They form one scope per expanded clause, so a name used by the head and an operation pattern is a duplicate and is rejected (§2.3.6). The alias is the whole state value matched, typed as the narrowed state case. A head with alternatives follows the alternative rule above: each alternative binds the same names, and an alias must cover every alternative.
 
 ```telos
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -219,7 +219,7 @@ effect ATM =
     | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -247,7 +247,7 @@ fn session() {
 }
 
 fn main() {
-    session() given { atm(), bank(connection) }
+    session() given { Atm, Bank(connection) }
 }
 ```
 
@@ -267,7 +267,7 @@ effect Game =
     | Resign -> Unit
     | Winner -> Result<Player, InProgress>
 
-machine game() for Game {
+machine Checkers for Game {
     state =
         | Choosing(player: Player)
         | Jumping(player: Player, piece: Square)
@@ -299,7 +299,7 @@ machine game() for Game {
 }
 ```
 
-`check_move` returns `Result<Unit, IllegalMove>` and `apply_move` returns `Outcome` and needs `Board`, so `game()` requires `Board`. An illegal move fails and leaves the player to move. A failure after `apply_move` has written the `Board` would keep those writes and leave the state unchanged, which is why `check_move` runs first. A helper outside the machine cannot name its private state type, so transitions are written inline or return a tuple that the clause maps. 
+`check_move` returns `Result<Unit, IllegalMove>` and `apply_move` returns `Outcome` and needs `Board`, so `Checkers` requires `Board`. An illegal move fails and leaves the player to move. A failure after `apply_move` has written the `Board` would keep those writes and leave the state unchanged, which is why `check_move` runs first. A helper outside the machine cannot name its private state type, so transitions are written inline or return a tuple that the clause maps. 
 
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [6. Parameterized handlers (6, 6.1)](06a-parameterized-handlers.md) · Next: [7. One-shot continuations](07-continuations.md)

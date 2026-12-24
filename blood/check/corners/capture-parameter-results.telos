@@ -1,5 +1,5 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
+impl From(n: Int) for Counter { Next => n }
 fn call(f) { f() }
 fn twice(f) { (f(), f()) }
 fn curried(f) { f()() }
@@ -7,9 +7,9 @@ fn result(f) {
     let r = f(1)
     fn { r }
 }
-fn main() { call(fn { fn { c.Next } }) given from(1) as c }
-fn b() { twice(fn { fn { c.Next } }) given from(1) as c }
-fn d() { curried(fn { fn { fn { c.Next } } }) given from(1) as c }
-fn e() { result(fn(n) { fn { c.Next } }) given from(1) as c }
-fn g() { call(fn { c.Next }) given from(1) as c }
+fn main() { call(fn { fn { c.Next } }) given From(1) as c }
+fn b() { twice(fn { fn { c.Next } }) given From(1) as c }
+fn d() { curried(fn { fn { fn { c.Next } } }) given From(1) as c }
+fn e() { result(fn(n) { fn { c.Next } }) given From(1) as c }
+fn g() { call(fn { c.Next }) given From(1) as c }
 fn h() { call(call) }

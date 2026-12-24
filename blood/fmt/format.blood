@@ -10,10 +10,21 @@ pub enum Problem {
     Internal(str)
 }
 
-/// The formatted `source`, under its name. The result is checked to have the same tokens, comments and tree.
-pub fn format(source: core.Source) -> core.Source fails { Problem } {
+/// The formatted `source`, under its name. The result is checked to have the same tokens, comments and tree, but for
+/// the names of machines and implementations in their older spelling (modules/respell.blood): `neighbours` are the
+/// modules that the source imports, as far as they are known.
+pub fn format(source: core.Source, neighbours: Vec<modules.Neighbour>) -> core.Source fails { Problem } {
+    if modules.respell(source, neighbours) is .Some(text) {
+        let respelled = try arranged(named(source, text)?)
+        if move respelled is .Ok(done) { return done }
+    }
+    arranged(source)?
+}
+
+/// `source` with its layout alone changed.
+fn arranged(source: core.Source) -> core.Source fails { Problem } {
     let tokens = tokens_of(source)?
-    for i in 0..tokens.len() { if ends_with_return(tokens[i]) || joins_words(tokens, i) { return format(named(source, prepared(source.text, tokens))?)? } }
+    for i in 0..tokens.len() { if ends_with_return(tokens[i]) || joins_words(tokens, i) { return arranged(named(source, prepared(source.text, tokens))?)? } }
     let candidate = named(source, layout(tokens))?
     if !syntax.preserves(source, candidate) { fail Problem.Internal("formatting would change syntax or comments; refused") }
     candidate

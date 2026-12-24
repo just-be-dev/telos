@@ -136,7 +136,7 @@ fn check_duplicates(p: ast.Program) fails { core.Diagnostic } {
 }
 
 fn declare_name(mut names: Set<str>, name: str, span: core.Span) fails { core.Diagnostic } {
-    if !names.insert(name.clone()) { fail load_error("duplicate-declaration", "Duplicate declaration $name", span) }
+    if !names.insert(name.clone()) { fail load_error("duplicate-declaration", "Duplicate declaration ${core.written_name(name)}", span) }
 }
 
 fn prelude(mut m: Machine, mut lw: Lowerer) {

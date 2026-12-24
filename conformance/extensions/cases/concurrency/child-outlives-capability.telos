@@ -1,7 +1,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => current
 }
@@ -11,6 +11,6 @@ fn bad() {
         {
             tasks.Fork(fn { c.Next })
             ()
-        } given counting_from(1) as c
+        } given CountingFrom(1) as c
     })!
 }

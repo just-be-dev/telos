@@ -50,12 +50,12 @@ const mathSource = `import agent.{agent}
 import std/protocol.{Protocol}
 
 effect Math = Double(Int) -> Int | Positive(value: Int) -> Bool
-impl local() for Math {
+impl Local for Math {
     Double(x) => x + x
     Positive(value) => value > 0
 }
 fn run_agent(prompt: String, turns: Int) {
-    agent(prompt, turns, Protocol<Math>.request) given local()
+    agent(prompt, turns, Protocol<Math>.request) given Local
 }`;
 
 test("a Telos-only tool with positional input needs no JS dispatcher", async () => {
@@ -309,12 +309,12 @@ import std/protocol.{Protocol}
 
 effect Numbers = Count -> Int
 effect Words = Greet -> String
-impl numbers() for Numbers { Count => 42 }
-impl words() for Words { Greet => "hello" }
+impl FixedNumbers for Numbers { Count => 42 }
+impl FixedWords for Words { Greet => "hello" }
 
 fn run_agent(prompt: String, turns: Int) {
-    let text = (agent(prompt, turns, Protocol<Words>.request) given words())!
-    agent(text, turns, Protocol<Numbers>.request) given numbers()
+    let text = (agent(prompt, turns, Protocol<Words>.request) given FixedWords)!
+    agent(text, turns, Protocol<Numbers>.request) given FixedNumbers
 }`);
   const call =
     (name) =>

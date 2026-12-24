@@ -12,7 +12,7 @@ error Unavailable(reason: String)
 effect Counter =
     | Next -> Int
 
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut n = start
 
     Next => {
@@ -74,7 +74,7 @@ fn scrutinee_once() {
             _ => "many"
         }
         (picked, Counter.Next)
-    } given counting(0)
+    } given Counting(0)
 }
 
 fn find(id) {
@@ -123,7 +123,7 @@ fn forward(flag) {
 effect Grade =
     | Of(score: Int) -> String
 
-impl grading() for Grade {
+impl Grading for Grade {
     Of(score) => match score >= 50 {
         true => "pass"
         false => "fail"
@@ -137,7 +137,7 @@ fn in_closures_and_clauses() {
             Err(_) => "?"
         }
     }
-    (Grade.Of(70), Grade.Of(10), label(Ok("x"))) given grading()
+    (Grade.Of(70), Grade.Of(10), label(Ok("x"))) given Grading
 }
 
 fn guarded(x: Int) -> Int {
@@ -187,7 +187,7 @@ fn wildcard_alias(v) {
 fn shadowing_alias() {
     let value = "outer"
     match Ok(5) {
-        Ok(_) as value => (value, c.Next given counting(10) as c)
+        Ok(_) as value => (value, c.Next given Counting(10) as c)
         Err(_) => (Ok(0), 0)
     }
 }
@@ -195,7 +195,7 @@ fn shadowing_alias() {
 effect Store =
     | Put(entry: (Int, String)) -> (Int, (Int, String))
 
-impl store() for Store {
+impl FixedStore for Store {
     Put((id, _) as entry) => (id, entry)
 }
 
@@ -204,12 +204,12 @@ effect Cell =
     | Put(key: Unit, value: Int) -> Int
     | Get -> Unit
 
-impl cell() for Cell {
+impl FixedCell for Cell {
     Put((), value) => value
     Get => ()
 }
 
-machine unit_state() for Cell {
+machine UnitState for Cell {
     state = Unit
 
     initial ()
@@ -281,7 +281,7 @@ pub fn tests() -> List<Suite> {
                 expect(shadowing_alias() == (Ok(5), 11), "expected (Ok(5), 11)")
             },
             test("impl clauses accept aliases on argument components") {
-                expect_equal(Store.Put((7, "x")) given store(), (7, (7, "x")))
+                expect_equal(Store.Put((7, "x")) given FixedStore, (7, (7, "x")))
             },
         ]),
         suite("unit pattern", [
@@ -290,8 +290,8 @@ pub fn tests() -> List<Suite> {
                     () => "unit"
                 }
                 expect_equal(a, "unit")
-                expect_equal((Cell.Put((), 1) given cell(), Cell.Put((), 2) given unit_state()), (1, 2))
-                expect_equal(Cell.Get given unit_state(), ())
+                expect_equal((Cell.Put((), 1) given FixedCell, Cell.Put((), 2) given UnitState), (1, 2))
+                expect_equal(Cell.Get given UnitState, ())
             },
         ]),
     ]

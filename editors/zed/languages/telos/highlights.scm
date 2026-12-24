@@ -20,9 +20,9 @@
 (operation_declaration
   name: [(type_identifier) (identifier)] @function.definition)
 
-; impl counting_from(start: Int) for Counter { ... }
+; impl CountingFrom(start: Int) for Counter { ... }
 (impl_declaration
-  name: (identifier) @function.definition)
+  name: [(type_identifier) (identifier)] @function.definition)
 
 (impl_declaration
   effect: (type_identifier) @type)
@@ -54,9 +54,9 @@
 (error_set_member
   name: (type_identifier) @type)
 
-; machine atm() for ATM { state = ... initial ... Locked, Op(x) => ... }
+; machine Atm for ATM { state = ... initial ... Locked, Op(x) => ... }
 (machine_declaration
-  name: (identifier) @function.definition)
+  name: [(type_identifier) (identifier)] @function.definition)
 
 (machine_declaration
   effect: (_) @type)
@@ -137,24 +137,43 @@
 (contextual_constructor
   name: (type_identifier) @constructor)
 
-; two_pairs() given counting_from(10) as counter
+; two_pairs() given CountingFrom(10) as counter    session() given Atm    f() given counters.Fixed
 (given_expression
   alias: (identifier) @variable.definition)
 
 (given_expression
-  implementation: (identifier) @function)
+  implementation: [(type_identifier) (identifier)] @function)
+
+(given_expression
+  implementation: (member_expression
+    object: (identifier)
+    member: (type_identifier) @function))
 
 (given_expression
   implementation: (call_expression
-    function: (identifier) @function))
+    function: [(type_identifier) (identifier)] @function))
 
-; logged<Visits>()   counters.logged<Visits>(): the effect an implementation answers
+(given_expression
+  implementation: (call_expression
+    function: (member_expression
+      object: (identifier)
+      member: (type_identifier) @function)))
+
+; given { Atm, TestBank("1234") }
+(provision_list
+  (type_identifier) @function)
+
+(provision_list
+  (call_expression
+    function: (type_identifier) @function))
+
+; Logged<Visits>   counters.Logged<Visits>(1): the effect an implementation answers
 (effect_choice
-  implementation: (identifier) @function)
+  implementation: [(type_identifier) (identifier)] @function)
 
 (effect_choice
   implementation: (member_expression
-    member: (identifier) @function.method))
+    member: [(type_identifier) (identifier)] @function))
 
 (effect_choice
   effect: (type_identifier) @type)

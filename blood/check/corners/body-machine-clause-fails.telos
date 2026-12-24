@@ -1,7 +1,7 @@
 error Bad
 effect Door = | Open -> Unit | Look -> Int?
 fn may() -> Result<Int, Bad> { Bad }
-machine door() for Door {
+machine DoorMachine for Door {
     state = | A(n: Int)
     initial A(may()!)
     _, Open => Bad
@@ -11,6 +11,6 @@ machine door() for Door {
     }
 }
 fn main() -> Int {
-    Door.Open given door()
+    Door.Open given DoorMachine()
     1
 }

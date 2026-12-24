@@ -10,15 +10,15 @@ effect Reader = Read(key: String) -> Int
 
 effect Store = ..Reader | Clear -> Unit
 
-impl zero() for Default<Int> {
+impl Zero for Default<Int> {
     Value => 0
 }
 
-impl one() for Fallback<Int> {
+impl One for Fallback<Int> {
     Value => 1
 }
 
-impl memory() for Store {
+impl Memory for Store {
     mut stored = 5
     Read(key) => stored * 2
     Size => stored
@@ -27,7 +27,7 @@ impl memory() for Store {
     }
 }
 
-machine counter() {
+machine Counter {
     effect = Next -> Int
     state = Int
     initial 0
@@ -35,7 +35,7 @@ machine counter() {
 }
 
 fn defaults() -> (Int, Int) {
-    (Default.Value given zero(), Fallback.Value given one())
+    (Default.Value given Zero, Fallback.Value given One)
 }
 
 fn stored() -> (Int, Int, Int) {
@@ -44,9 +44,9 @@ fn stored() -> (Int, Int, Int) {
         let size = Reader.Size
         Store.Clear
         (before, size, Reader.Size)
-    } given memory()
+    } given Memory
 }
 
 fn counted() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given counter()
+    (Counter.Next, Counter.Next) given Counter
 }

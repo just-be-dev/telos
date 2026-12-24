@@ -4,7 +4,7 @@ effect Counter =
     | Increment -> Unit
     | Read -> Int
 
-machine counter() for Counter {
+machine CounterMachine for Counter {
     state = (Int, Int)
     initial (0, 0)
     (a, b), Increment => (a + 1, b)
@@ -15,5 +15,5 @@ fn main() -> Int {
     {
         Counter.Increment
         Counter.Read
-    } given counter()
+    } given CounterMachine
 }

@@ -2,15 +2,15 @@
 
 Program: `programs/every-effect.telos`. Tests: `check/any_effect_tests.blood`, `syntax/any_effect_tests.blood`. Spec: §5.6.8.
 
-    impl logged<F>() for F requires { Log, F } {
+    impl Logged<F> for F requires { Log, F } {
         [k](args) => {
             Log.say(k)
             Effect.perform(Effect<F>.[k](args))
         }
     }
-    fn f() { Visits.Count given logged<Visits>() }
+    fn f() { Visits.Count given Logged<Visits> }
 
-Rust refused both parts: the clause with a syntax error, since `[k]` starts a list, and the use as a comparison of `logged` with `Visits`.
+Rust refused both parts: the clause with a syntax error, since `[k]` starts a list, and the use as a comparison of `Logged` with `Visits`.
 
 `std/cache` uses the form. `std/remote` has `send` and `receive` and no `remote<F>()`. It could not while Rust still checked `std/`;
 nothing stops it now.

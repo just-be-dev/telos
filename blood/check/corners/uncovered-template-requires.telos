@@ -10,10 +10,10 @@ fn run<F>(request: Effect<F>) -> String requires { F, Named<F> } {
         }
     }
 }
-impl db() for Db {
+impl DbImpl for Db {
     get(key) => 1
     clear => ()
 }
-impl names() for Named<Db> { named(request) => "db" }
-fn main() { run(Effect<Db>.get("a")) given { db(), names() } }
+impl Names for Named<Db> { named(request) => "db" }
+fn main() { run(Effect<Db>.get("a")) given { DbImpl(), Names() } }
 fn left() { run(Effect<Db>.clear) }

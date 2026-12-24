@@ -201,14 +201,15 @@ export const grammar = {
     },
 
     "impl-head": {
-      comment: "impl<T> name(params) for Effect requires E, or impl Effect, up to the body's {.",
+      comment:
+        "impl<T> Name(params) for Effect requires E, impl Name for Effect, or impl Effect, up to the body's {.",
       begin: R`\b(impl)\b`,
       beginCaptures: { 1: { name: "storage.type.impl.telos" } },
       end: R`(?=[{}])|${TOP}`,
       name: "meta.impl.telos",
       patterns: [
         {
-          match: R`\b(${NAME})(?=\s*(?:<[^<>()]*>)?\s*\()`,
+          match: R`\b(?:${UP}|${NAME})(?=\s*(?:<[^<>()]*>)?\s*(?:\(|for\b))`,
           name: "entity.name.function.impl.telos",
         },
         { include: "#head" },
@@ -217,7 +218,7 @@ export const grammar = {
 
     "machine-head": {
       comment: "machine is contextual: an item keyword at the start of a line, before a name.",
-      begin: R`(?:^|(?<=\bpub\s))\s*(machine)\s+(${NAME})`,
+      begin: R`(?:^|(?<=\bpub\s))\s*(machine)\s+(${UP}|${NAME})`,
       beginCaptures: {
         1: { name: "storage.type.machine.telos" },
         2: { name: "entity.name.function.machine.telos" },
@@ -325,6 +326,16 @@ export const grammar = {
             1: { name: "keyword.control.loop.for.telos" },
             2: { name: "variable.other.definition.telos" },
             3: { name: "keyword.control.loop.in.telos" },
+          },
+        },
+        {
+          comment:
+            "e given Name, e given counters.Name(1), e given Name<Effect>: the implementation. A list in braces is code like any other.",
+          match: R`\b(given)\s+((?:${NAME}\.)*)(${UP})\b(?!\.)`,
+          captures: {
+            1: { name: "keyword.other.given.telos" },
+            2: { patterns: [{ include: "#names" }, { include: "#punctuation" }] },
+            3: { name: "entity.name.function.call.telos" },
           },
         },
         {
@@ -471,6 +482,12 @@ export const grammar = {
     names: {
       patterns: [
         {
+          comment:
+            "Logged<Visits>(1): an implementation called with the effect it answers. A name can hold one level of <...> inside, as in Logged<Reader<String>>(1).",
+          match: R`\b(?:${UP}|${NAME})(?=<(?:${NAME}\.)*${UP}(?:<[^<>()]*>)?>\()`,
+          name: "entity.name.function.call.telos",
+        },
+        {
           comment: "Counter.Next, Approval.Wait(text): an effect and one of its operations.",
           match: R`\b(${UP})(\.)(${UP})\b`,
           captures: {
@@ -502,12 +519,6 @@ export const grammar = {
         {
           comment: "A call: the argument list opens on the callee's line, directly after it.",
           match: R`\b${NAME}(?=\()`,
-          name: "entity.name.function.call.telos",
-        },
-        {
-          comment:
-            "logged<Visits>(): an implementation called with the effect it answers. A name can hold one level of <...> inside, as in logged<Reader<String>>().",
-          match: R`\b${NAME}(?=<(?:${NAME}\.)*${UP}(?:<[^<>()]*>)?>\()`,
           name: "entity.name.function.call.telos",
         },
         {

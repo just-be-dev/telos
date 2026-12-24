@@ -59,7 +59,7 @@ fn tree(source: core.Source) -> std.bytes.Bytes {
 
 /// The formatted text, or what stops the formatter.
 fn formatted(source: core.Source) -> str {
-    match (try fmt.format(source)) {
+    match (try fmt.format(source, [])) {
         .Ok(done) => done.text.clone()
         .Err(.Syntax(d)) => "${d.render(source)}\n"
         .Err(.Internal(reason)) => "${source.name}: error[formatter]: $reason\n"

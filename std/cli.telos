@@ -209,7 +209,7 @@ pub effect Parameters =
     | Add(param: Param) -> Unit
     | All -> List<Param>
 
-impl collecting_params() for Parameters {
+impl CollectingParams for Parameters {
     mut params: List<Param> = []
     Add(p) => {
         params = [..params, p]
@@ -221,7 +221,7 @@ pub effect Commands =
     | Add(child: Command<Output>) -> Unit
     | All -> List<Command<Output>>
 
-impl collecting_commands() for Commands {
+impl CollectingCommands for Commands {
     mut children: List<Command<Output>> = []
     Add(child) => {
         children = [..children, child]
@@ -233,7 +233,7 @@ pub fn app(name: String, about: String, body: fn() -> Unit requires { Parameters
     {
         body()
         group(name, about, Parameters.All, Commands.All)
-    } given { collecting_params(), collecting_commands() }
+    } given { CollectingParams, CollectingCommands }
 }
 
 pub fn branch(name: String, about: String, body: fn() -> Unit requires { Parameters, Commands }) requires Commands {
@@ -246,7 +246,7 @@ pub fn leaf(name: String, about: String, body: fn() -> Handler requires Paramete
     {
         let handler = body()
         command(name, about, Parameters.All, handler)
-    } given collecting_params()
+    } given CollectingParams
 }
 
 pub fn on(name: String, about: String, body: fn() -> Handler requires Parameters) requires Commands {

@@ -9,7 +9,7 @@ effect Storage =
     | ..Writer
     | Delete(key: String) -> Unit
 
-impl memory() for Storage {
+impl Memory for Storage {
     mut stored = 1
     Read(key) => stored
     Write(key, value) => {
@@ -40,5 +40,5 @@ fn views() {
         let view = as_reader(store)
         Storage.Delete("name")
         (a, b, view.Read("name"))
-    } given memory() as store
+    } given Memory as store
 }

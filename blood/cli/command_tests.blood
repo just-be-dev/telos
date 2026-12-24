@@ -126,6 +126,13 @@ fn told(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.
     "$status ${std.sys.Stdio.CaptureControl.stderr_text() ?? ""}"
 }
 
+/// `told`, with what the command printed.
+fn printed(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.os.Libc } {
+    let before = (std.sys.Stdio.CaptureControl.stdout_text() ?? "").len()
+    let result = told(args)
+    "$result${(std.sys.Stdio.CaptureControl.stdout_text() ?? "")[before..]}"
+}
+
 // In Rust an artifact shows linked names, and an address in a string loses its `@` (differences/cli.md).
 test "an artifact's messages name things as its source's do" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
@@ -155,5 +162,29 @@ test "compile reads standard input and writes standard output" {
         std.sys.Stdio.CaptureControl.feed_text("fn main() { 1 }\n")
         assert provide { rt.Code.None } { run(argv(["compile", "-", "-o", "-"])) } == 0
         assert std.sys.Stdio.CaptureControl.stdout_bytes()[0..8] == ir.MAGIC
+    }
+}
+
+test "fmt gives an implementation its new name in each file on its own" {
+    let lib = "pub effect Ask = Get -> Int\npub impl one_of(n: Int) for Ask {\n    Get => n\n}\n"
+    let main = "import shared/ask\nfn main() {\n    ask.Ask.Get given ask.one_of(4)\n}\n"
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("w/shared/ask.telos", lib)?
+        put("w/app.telos", main)?
+        put("w/tools/deep/app.telos", main)?
+        assert printed(["run", "w/app.telos"]) == "0 4\n"
+        // The program first, then the module: it works at every step.
+        assert printed(["fmt", "w/app.telos"]) == "0 ${main.replace("one_of", "OneOf")}"
+        put("w/app.telos", main.replace("one_of", "OneOf"))?
+        assert printed(["run", "w/app.telos"]) == "0 4\n"
+        assert printed(["fmt", "w/shared/ask.telos"]) == "0 ${lib.replace("one_of", "OneOf")}"
+        put("w/shared/ask.telos", lib.replace("one_of", "OneOf"))?
+        assert printed(["run", "w/app.telos"]) == "0 4\n"
+        assert told(["fmt", "--check", "w/app.telos", "w/shared/ask.telos"]) == "0 "
+        // The program's folder is above the file's own.
+        assert printed(["fmt", "w/tools/deep/app.telos"]) == "0 ${main.replace("one_of", "OneOf")}"
+        // Two folders have the module, and it is not known which one the program means.
+        put("w/tools/shared/ask.telos", "pub fn one_of(n) { n }\n")?
+        assert told(["fmt", "--check", "w/tools/deep/app.telos"]) == "0 "
     }
 }

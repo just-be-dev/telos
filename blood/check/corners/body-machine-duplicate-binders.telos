@@ -1,8 +1,8 @@
 effect Door = | Open(n: Int) -> Unit
-machine door() for Door {
+machine DoorMachine for Door {
     state = | A(n: Int) | B(m: Int)
     initial A(1)
     A(n), Open(n) => A(n)
     A(n) | B(m), Open(_) => A(1)
 }
-fn main() { Door.Open(1) given door() }
+fn main() { Door.Open(1) given DoorMachine() }

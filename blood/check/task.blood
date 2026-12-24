@@ -126,7 +126,7 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
             let h = b.view()
             c.require_row(h.deps, .Some(config.span))
             c.install_fails(h.name, cat)
-            if !h.params.is_empty() { c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", cat) }
+            if !h.params.is_empty() { c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", cat) }
             effect = .Some(h.effect.clone())
             within = .Some(WithFrame { anchor: at, effect: h.effect.clone(), args: .Some(h.args.clone()), outer: c.current_req(), inside: true })
             if h.answer.is_some() || h.input.is_some() {

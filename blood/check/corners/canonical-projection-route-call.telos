@@ -1,5 +1,5 @@
 effect Display<T> = | Show(value: T) -> String
 effect All = | ..Display<Int>
-impl all() for All { Show(value) => "all" }
+impl AllImpl for All { Show(value) => "all" }
 fn show(n: Int) requires Display<Int> { Display.Show(n) }
-fn main() { (show(1), Display.Show("s")) given all() }
+fn main() { (show(1), Display.Show("s")) given AllImpl() }

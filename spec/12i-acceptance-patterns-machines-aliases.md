@@ -10,7 +10,7 @@
 | Evaluate `List.map(ids, Directory.Find)` | Perform one lookup per ID in order. |
 | Execute `let user = Directory.Find(next_id())!?` | Evaluate the ID once, execute once, propagate failure then absence. |
 | Bind `let answer = lookup(42)` | Perform one lookup immediately. Reading the answer never repeats it. |
-| Install `mock_directory()` and execute `Directory.Find(42)` and `Directory.Find(7)` | Use the literal arm first, then the fallback for 7. Initialize once. |
+| Install `MockDirectory` and execute `Directory.Find(42)` and `Directory.Find(7)` | Use the literal arm first, then the fallback for 7. Initialize once. |
 | Place `Find(_)` before `Find(42)` | Reject the unreachable literal arm. |
 | Override only `Find(42)` on a forwarded interface | Reject incomplete coverage of `Find`. Other operations may still forward. |
 | Repeat a nullary clause or omit its only route | Reject the unreachable clause or missing route respectively. |
@@ -46,7 +46,7 @@ These cases are provisional (§6.5 is **Proposed**).
 | Use `Err(NotAuthenticated)` as that clause’s transition | Reject the result value where a state and reply are required. |
 | `Bank.Authenticate` fails inside the `Locked, Authenticate` clause | The caller gets the bank error. The state stays `Locked`. |
 | `Bank.Withdraw` fails inside the `Authenticated` clause | The caller gets the error. The state is unchanged. No bank effect already performed is undone. |
-| Install `atm()` twice with `given`, once nested in the other | Each installation starts at `Locked` with its own state. |
+| Install `Atm` twice with `given`, once nested in the other | Each installation starts at `Locked` with its own state. |
 | Pass a live reference (`as a`, then `given a`) | The instance and its state are shared. No initialization runs again. |
 | Check `initial` and setup | Evaluated once per installation, in the outer environment, before the first request. |
 | Omit the clause for one `(state, operation)` pair | Reject the incomplete coverage. |
@@ -75,13 +75,19 @@ These cases are provisional (§6.5 is **Proposed**).
 | A group head `_ { Logout => Locked }` | Accept. It is `_, Logout => Locked`. |
 | Call the machine's own operation from inside a clause | Reject when visible. Otherwise report a defect before the nested clause runs. |
 | Declare `machine` at module level without a name, or with a canonical form | Reject. |
+| Declare `machine Atm for ATM` or `machine Atm() for ATM` | Accept both as the same machine. A formatter writes the first. |
+| Declare `machine atm() for ATM` and use it as `given atm()` | Accept. A formatter writes `machine Atm for ATM` and `given Atm`. |
+| Declare `machine door() { effect = Open -> Unit … }` and evaluate `Door.Open given door()` | Accept. A formatter writes `machine Door { … }` and `given Door`. |
+| Evaluate `(session() given Atm, session() given Atm)` | Each installation starts at `Locked`, as with `Atm()`. |
+| Declare `machine Door { effect = Open -> Unit … }` and evaluate `Door.Open given Door` | Perform the operation of the effect `Door` and answer it with the machine `Door`. |
+| Supply an inline machine with parameters by its name alone | Reject. The name of the effect is no implementation of it. |
 | Mix inline `effect =` with `for E` | Reject. |
 | Use different binder names in the alternatives of `P1 \| P2, Op` | Reject. |
 | Call a state constructor from outside the machine | Reject unless the machine uses `state = T` for an existing `T`. |
 | Run the `Game` machine in §6.5.1 for an illegal first move | `Err(IllegalMove)` and the state stays `Choosing(Black)`. |
 | Complete a jump that can continue | `Jumping(player, at)`. The next `Move` must come from that piece. |
 | `Winner` before and after `Resign` | `Err(InProgress)`, then `Ok` with the opponent of the resigner. |
-| Supply `Board` outside `game()` and omit it elsewhere | Accept. The machine requires `Board` and discharges `Game`. |
+| Supply `Board` outside `Checkers` and omit it elsewhere | Accept. The machine requires `Board` and discharges `Game`. |
 
 ### 12.28 Alias patterns
 
