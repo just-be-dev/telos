@@ -1,14 +1,15 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { ReplEngine, isDefinition } from "../repl/engine.ts";
+import { isDefinition, type Outcome } from "../repl/engine.ts";
 import { EXAMPLES } from "../repl/examples.ts";
 import { TelosWasm, memoryModules } from "../src/wasm/index.ts";
 import { readWasm } from "../src/wasm/node.ts";
 import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
 import { lessons, pathFor } from "../site/tour/lessons.ts";
 import { initialValues, sourceOf, trace, type Example, type Values } from "../site/tour/trace.ts";
+import { newEngine } from "./support/compiler.ts";
 
-// The page runs the Telos runtime (Wasm); the static checks use its checker too.
+// The page runs what the compiler writes; the static checks use the checker of the full module.
 const module = new WebAssembly.Module(readWasm());
 const telos = TelosWasm.instantiateSync(module);
 
@@ -27,10 +28,10 @@ const expectVerified = (label: string, source: string) => {
 };
 
 describe("landing example", () => {
-  it("prints what the page says it prints", () => {
-    const repl = ReplEngine.fromModule(module);
-    expect(repl.submit(LANDING_SOURCE).type).toBe("defined");
-    expect(repl.submit("main()")).toEqual({ type: "value", text: LANDING_RESULT });
+  it("prints what the page says it prints", async () => {
+    const repl = newEngine();
+    expect((await repl.submit(LANDING_SOURCE)).type).toBe("defined");
+    expect(await repl.submit("main()")).toEqual({ type: "value", text: LANDING_RESULT });
   });
 
   it("passes the static checker", () => {
@@ -43,16 +44,20 @@ describe("landing example", () => {
     return LANDING_SOURCE.replace(from, to);
   };
 
-  it("answers differently with another handler value", () => {
-    const repl = ReplEngine.fromModule(module);
-    repl.submit(edited("FixedStock(1)", "FixedStock(12)"));
-    expect(repl.submit("main()")).toEqual({ type: "value", text: '"tea: 12 left"' });
+  it("answers differently with another handler value", async () => {
+    const repl = newEngine();
+    await repl.submit(edited("FixedStock(1)", "FixedStock(12)"));
+    expect(await repl.submit("main()")).toEqual({ type: "value", text: '"tea: 12 left"' });
   });
 
-  it("asks the host when the handler is deleted", () => {
-    const repl = ReplEngine.fromModule(module);
-    repl.submit(edited(" given FixedStock(1)", ""));
-    expect(repl.submit("main()")).toMatchObject({ type: "request", effect: "Shop", op: "Stock" });
+  it("asks the host when the handler is deleted", async () => {
+    const repl = newEngine();
+    await repl.submit(edited(" given FixedStock(1)", ""));
+    expect(await repl.submit("main()")).toMatchObject({
+      type: "request",
+      effect: "Shop",
+      op: "Stock",
+    });
     expect(repl.answer("12")).toEqual({ type: "value", text: '"tea: 12 left"' });
   });
 
@@ -86,12 +91,12 @@ describe("language tour", () => {
     expect(new Set(lessons.map(pathFor)).size).toBe(lessons.length);
   });
   for (const { slug, source } of lessons) {
-    it(`runs ${slug || "the opening lesson"} in a fresh interpreter`, () => {
-      const repl = ReplEngine.fromModule(module);
-      let out = repl.submit(source);
+    it(`runs ${slug || "the opening lesson"} in a fresh interpreter`, async () => {
+      const repl = newEngine();
+      let out = await repl.submit(source);
       if (out.type === "defined") {
         expectVerified(slug, source);
-        out = repl.submit("main()");
+        out = await repl.submit("main()");
       }
       if (slug === "" || slug === "effects") {
         expect(out).toMatchObject({
@@ -368,12 +373,11 @@ describe("tour sections", () => {
     );
 
   /** What the source the reader sees gives, without any probes. */
-  const plain = (source: string) => {
-    const repl = ReplEngine.fromModule(module);
-    return source
-      .split("\n\n")
-      .map((input) => repl.submit(input))
-      .at(-1);
+  const plain = async (source: string): Promise<Outcome> => {
+    const repl = newEngine();
+    let last: Outcome = { type: "empty" };
+    for (const input of source.split("\n\n")) last = await repl.submit(input);
+    return last;
   };
 
   it("covers every section, starting from the first inputs", () => {
@@ -388,10 +392,10 @@ describe("tour sections", () => {
   });
 
   // The page's sections share one session, so these do too.
-  const shared = ReplEngine.fromModule(module);
+  const shared = newEngine();
   const run = (example: Example, values: Values) =>
     trace(example, values, (step) =>
-      Effect.sync(() =>
+      Effect.promise(async () =>
         step.type === "submit" ? shared.submit(step.input) : shared.answer(step.text),
       ),
     );
@@ -401,7 +405,10 @@ describe("tour sections", () => {
       const rows = [];
       for (const values of combinations(example)) {
         const traced = await Effect.runPromise(run(example, values));
-        expect(plain(sourceOf(example, values))).toEqual({ type: "value", text: traced.result });
+        expect(await plain(sourceOf(example, values))).toEqual({
+          type: "value",
+          text: traced.result,
+        });
         rows.push([Object.values(values), traced.steps.map(({ mark }) => mark), traced.result]);
       }
       expect(rows).toEqual(expected[slug]?.[form]);

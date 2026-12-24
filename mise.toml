@@ -424,8 +424,12 @@ run = "scripts/build-wasm.sh"
 description = "Build the runtime-only Wasm module (loads trusted artifacts; no parser or checker) as target/wasm/telos-runtime.wasm (prints size and SHA-256)"
 run = "scripts/build-wasm.sh runtime"
 
+[tasks."build:wasm:compiler"]
+description = "Build the Wasm module that compiles to JavaScript (docs/compiled-js.md; no interpreter) as target/wasm/telos-compiler.wasm, which the site ships (prints size and SHA-256)"
+run = "scripts/build-wasm.sh compiler"
+
 [tasks."wasm:size"]
-description = "Build both Wasm modules and print their raw, gzip and brotli sizes; fails if the runtime-only module is over 500 KiB compressed"
+description = "Build the Wasm modules and print their raw, gzip and brotli sizes; fails if the runtime-only module is over 500 KiB compressed"
 depends = ["deps"]
 run = "node scripts/wasm-size.ts"
 
@@ -465,12 +469,18 @@ depends = ["deps", "build:telos"]
 run = "node scripts/wasm-bench.ts"
 
 [tasks."wasm:artifact"]
-description = "Build the local Wasm module and release manifest in artifacts/"
+description = "Build the local Wasm modules and their release manifests in artifacts/ (`full` or `compiler`: only that one)"
 depends = ["deps"]
 run = "node scripts/wasm-artifact.ts update"
 
+[tasks."wasm:artifact:compiler"]
+description = "The same, only for the module that the site ships"
+hide = true
+depends = ["deps"]
+run = "node scripts/wasm-artifact.ts update compiler"
+
 [tasks."wasm:check"]
-description = "Check artifacts/telos.wasm against its manifest and the Blood sources (add --rebuild to compare a fresh build)"
+description = "Check artifacts/telos.wasm and artifacts/telos-compiler.wasm against their manifests and the Blood sources (add --rebuild to compare a fresh build)"
 depends = ["deps"]
 run = "node scripts/wasm-artifact.ts check"
 
@@ -484,13 +494,13 @@ run = "node scripts/wasm-bless.ts"
 [tasks.repl]
 alias = "dev"
 description = "Serve the browser REPL on http://127.0.0.1:4173/ (PORT=... to change)"
-depends = ["deps", "wasm:artifact"]
+depends = ["deps", "wasm:artifact:compiler"]
 raw = true
 run = "bun repl/serve.ts"
 
 [tasks."repl:build"]
 description = "Bundle the browser REPL into dist/repl"
-depends = ["deps", "wasm:artifact"]
+depends = ["deps", "wasm:artifact:compiler"]
 run = "bun repl/build.ts"
 
 [tasks."ui:build"]
@@ -513,12 +523,12 @@ run = [
 
 [tasks."build:site"]
 description = "Build the static site into dist/ (landing page + REPL; local Wasm build)"
-depends = ["deps", "wasm:artifact"]
+depends = ["deps", "wasm:artifact:compiler"]
 run = "bun site/build.ts"
 
 [tasks."site:preview"]
 description = "Serve the deployed Worker locally (alchemy dev, workerd on :1337, local state; deploys nothing)"
-depends = ["deps", "wasm:artifact"]
+depends = ["deps", "wasm:artifact:compiler"]
 raw = true
 run = "alchemy dev --stage check --no-input"
 

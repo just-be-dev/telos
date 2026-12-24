@@ -1,5 +1,5 @@
-// The REPL engine over the real runtime: the Wasm module the global setup
-// builds (or TELOS_WASM), instantiated as the browser worker does.
+// The REPL engine as the browser's worker has it (support/compiler.ts): programs are checked and
+// compiled in the Wasm module, and run as JavaScript.
 import { describe, expect, it } from "vitest";
 import {
   ReplEngine,
@@ -21,10 +21,7 @@ import {
   formatValue,
   ok,
 } from "../src/wasm/index.ts";
-import { readWasm } from "../src/wasm/node.ts";
-
-const module = new WebAssembly.Module(readWasm(process.env["TELOS_WASM"]));
-const newEngine = (): ReplEngine => ReplEngine.fromModule(module);
+import { COMPILER, evaluate, newEngine } from "./support/compiler.ts";
 
 const text = (o: Outcome): string => {
   if (o.type === "value") return o.text;
@@ -38,117 +35,122 @@ const errorOf = (o: Outcome) => {
 };
 
 describe("REPL engine", () => {
-  it("evaluates bare expressions and multi-statement inputs", () => {
+  it("evaluates bare expressions and multi-statement inputs", async () => {
     const repl = newEngine();
-    expect(text(repl.submit("1 + 2 * 3"))).toBe("7");
-    expect(text(repl.submit("let a = 4\nlet b = 5\n(a * b, a == b)"))).toBe("(20, false)");
-    expect(repl.submit("  // only a comment\n").type).toBe("empty");
+    expect(text(await repl.submit("1 + 2 * 3"))).toBe("7");
+    expect(text(await repl.submit("let a = 4\nlet b = 5\n(a * b, a == b)"))).toBe("(20, false)");
+    expect((await repl.submit("  // only a comment\n")).type).toBe("empty");
   });
 
-  it("keeps definitions across inputs and lets them be redefined", () => {
+  it("keeps definitions across inputs and lets them be redefined", async () => {
     const repl = newEngine();
-    expect(repl.submit("fn double(n) { n * 2 }")).toEqual({ type: "defined", names: ["double"] });
-    expect(text(repl.submit("double(21)"))).toBe("42");
-    repl.submit("fn double(n) { n * 3 }");
-    expect(text(repl.submit("double(21)"))).toBe("63");
+    expect(await repl.submit("fn double(n) { n * 2 }")).toEqual({
+      type: "defined",
+      names: ["double"],
+    });
+    expect(text(await repl.submit("double(21)"))).toBe("42");
+    await repl.submit("fn double(n) { n * 3 }");
+    expect(text(await repl.submit("double(21)"))).toBe("63");
     expect(repl.definitions().map((d) => d.name)).toEqual(["double"]);
   });
 
-  it("imports the standard library", () => {
+  it("imports the standard library", async () => {
     const repl = newEngine();
     expect(
-      repl.submit("import std/list.{sort}\nimport std/iterate.{first}\nimport std/option"),
+      await repl.submit("import std/list.{sort}\nimport std/iterate.{first}\nimport std/option"),
     ).toEqual({
       type: "defined",
       names: ["std/list.{sort}", "std/iterate.{first}", "std/option"],
     });
-    expect(text(repl.submit("option.unwrap_or(first(sort([3, 1, 2])), 0)"))).toBe("1");
+    expect(text(await repl.submit("option.unwrap_or(first(sort([3, 1, 2])), 0)"))).toBe("1");
     // Imports and declarations in one input; a program's own `map` beside option.map.
     expect(
-      repl.submit(
+      await repl.submit(
         "import std/int.{pow, NegativeExponent}\nfn map(n: Int) -> Result<Int, NegativeExponent> { pow(n, 2) }",
       ),
     ).toEqual({ type: "defined", names: ["std/int.{pow, NegativeExponent}", "map"] });
-    expect(text(repl.submit("(map(3), option.map(Some(2), fn(x: Int) { x + 1 }))"))).toBe(
+    expect(text(await repl.submit("(map(3), option.map(Some(2), fn(x: Int) { x + 1 }))"))).toBe(
       "(Ok(9), Some(3))",
     );
-    expect(text(repl.submit("pow(2, -1)"))).toBe("Err(NegativeExponent(-1))");
+    expect(text(await repl.submit("pow(2, -1)"))).toBe("Err(NegativeExponent(-1))");
     // The same import again replaces itself.
-    expect(repl.submit("import std/option").type).toBe("defined");
+    expect((await repl.submit("import std/option")).type).toBe("defined");
     expect(repl.definitions().filter((d) => d.kind === "import")).toHaveLength(4);
     // An expression's error is located in the input, not in the composed session.
-    const e = errorOf(repl.submit("option.unwrap_or(1, 2)"));
+    const e = errorOf(await repl.submit("option.unwrap_or(1, 2)"));
     expect(e.kind).toBe("check");
     expect(e.line).toBe(1);
   });
 
-  it("takes an answer in a session with imports, one of its own constructors too", () => {
+  it("takes an answer in a session with imports, one of its own constructors too", async () => {
     const repl = newEngine();
-    repl.submit("import std/list.{sort}");
-    repl.submit(
+    await repl.submit("import std/list.{sort}");
+    await repl.submit(
       "type Door =\n    | Open\n    | Ajar(Int)\neffect Ask<T> =\n    | Numbers -> List<Int>\n    | Any -> T",
     );
-    expect(repl.submit("let xs = Ask<Door>.Numbers\nsort(xs)").type).toBe("request");
+    expect((await repl.submit("let xs = Ask<Door>.Numbers\nsort(xs)")).type).toBe("request");
     expect(text(repl.answer("[3, 1, 2]"))).toBe("[1, 2, 3]");
-    expect(repl.submit("Ask<Door>.Any").type).toBe("request");
+    expect((await repl.submit("Ask<Door>.Any")).type).toBe("request");
     expect(text(repl.answer("Ajar(2)"))).toBe("Ajar(2)");
   });
 
-  it("refuses imports it cannot load and keeps the session", () => {
+  it("refuses imports it cannot load and keeps the session", async () => {
     const repl = newEngine();
-    const missing = errorOf(repl.submit("import std/nothing"));
+    const missing = errorOf(await repl.submit("import std/nothing"));
     expect(missing.message).toContain("std/nothing is not a standard module");
     expect(missing.line).toBe(1);
-    const file = errorOf(repl.submit("import util/strings"));
+    const file = errorOf(await repl.submit("import util/strings"));
     expect(file.message).toContain("the REPL imports only the standard library");
     expect(repl.definitions()).toEqual([]);
-    expect(text(repl.submit("1 + 1"))).toBe("2");
+    expect(text(await repl.submit("1 + 1"))).toBe("2");
   });
 
-  it("splits several declarations in one input", () => {
+  it("splits several declarations in one input", async () => {
     const repl = newEngine();
-    const o = repl.submit("// helpers\nfn a() { 1 }\n\nfn b() { a() + 1 }");
+    const o = await repl.submit("// helpers\nfn a() { 1 }\n\nfn b() { a() + 1 }");
     expect(o).toEqual({ type: "defined", names: ["a", "b"] });
-    expect(text(repl.submit("b()"))).toBe("2");
+    expect(text(await repl.submit("b()"))).toBe("2");
   });
 
-  it("does not forget bindings it never promised to keep", () => {
+  it("does not forget bindings it never promised to keep", async () => {
     const repl = newEngine();
-    repl.submit("let x = 1\nx");
-    expect(errorOf(repl.submit("x")).message).toMatch(/Unknown name x/);
+    await repl.submit("let x = 1\nx");
+    expect(errorOf(await repl.submit("x")).message).toMatch(/Unknown name x/);
   });
 
-  it("rejects an invalid definition and leaves the session unchanged", () => {
+  it("rejects an invalid definition and leaves the session unchanged", async () => {
     const repl = newEngine();
-    repl.submit("fn ok_fn() { 1 }");
-    const e = errorOf(repl.submit("fn bad() { 1 +\n}"));
+    await repl.submit("fn ok_fn() { 1 }");
+    const e = errorOf(await repl.submit("fn bad() { 1 +\n}"));
     expect(e.kind).toBe("syntax");
     expect(e.line).toBe(2);
     expect(repl.definitions().map((d) => d.name)).toEqual(["ok_fn"]);
-    expect(text(repl.submit("ok_fn()"))).toBe("1");
+    expect(text(await repl.submit("ok_fn()"))).toBe("1");
   });
 
-  it("reports positions relative to the input, on the first line too", () => {
+  it("reports positions relative to the input, on the first line too", async () => {
     const repl = newEngine();
-    expect(errorOf(repl.submit("1 +"))).toMatchObject({
+    expect(errorOf(await repl.submit("1 +"))).toMatchObject({
       kind: "syntax",
       message: "Unexpected end of input",
       line: 1,
       col: 4,
     });
     // The checker finds an unknown name before anything runs.
-    const e = errorOf(repl.submit("let a = 1\nlet b = nope\nb"));
+    const e = errorOf(await repl.submit("let a = 1\nlet b = nope\nb"));
     expect(e).toMatchObject({ kind: "check", message: "Unknown name nope", line: 2, col: 9 });
-    expect(errorOf(repl.submit("nope + 1"))).toMatchObject({ line: 1, col: 1 });
+    expect(errorOf(await repl.submit("nope + 1"))).toMatchObject({ line: 1, col: 1 });
   });
 
-  it("attributes runtime errors inside earlier definitions to them", () => {
+  it("attributes runtime errors inside earlier definitions to them", async () => {
     const repl = newEngine();
     // (A type error such as `1 + (1, 2)` no longer gets this far: the checker
     // refuses the definition.) No clause of `Ones` matches Get(2) at run time.
-    repl.submit("effect Only =\n  | Get(n: Int) -> Int\nimpl Ones for Only {\n  Get(1) => 1\n}");
-    repl.submit("fn boom() {\n    Only.Get(2) given Ones\n}");
-    const e = errorOf(repl.submit("boom()"));
+    await repl.submit(
+      "effect Only =\n  | Get(n: Int) -> Int\nimpl Ones for Only {\n  Get(1) => 1\n}",
+    );
+    await repl.submit("fn boom() {\n    Only.Get(2) given Ones\n}");
+    const e = errorOf(await repl.submit("boom()"));
     expect(e).toMatchObject({
       kind: "runtime",
       message: "No clause of impl Ones matched <op Only.Get(2)>",
@@ -158,46 +160,46 @@ describe("REPL engine", () => {
     });
   });
 
-  it("refuses an ill-typed definition with the checker's location", () => {
+  it("refuses an ill-typed definition with the checker's location", async () => {
     const repl = newEngine();
-    repl.submit("fn ok_fn() { 1 }");
-    const e = errorOf(repl.submit("fn boom() {\n    1 + (1, 2)\n}"));
+    await repl.submit("fn ok_fn() { 1 }");
+    const e = errorOf(await repl.submit("fn boom() {\n    1 + (1, 2)\n}"));
     expect(e).toMatchObject({ kind: "check", line: 2, col: 9 });
     expect(e.message).toMatch(/expected Int/);
     expect(repl.definitions().map((d) => d.name)).toEqual(["ok_fn"]);
   });
 
-  it("explains mixed definitions and expressions", () => {
+  it("explains mixed definitions and expressions", async () => {
     const repl = newEngine();
-    const e = errorOf(repl.submit("fn f() { 1 }\nf()"));
+    const e = errorOf(await repl.submit("fn f() { 1 }\nf()"));
     expect(e.hint).toMatch(/separate inputs/);
   });
 
-  it("turns runaway recursion into an error instead of crashing", () => {
+  it("turns runaway recursion into an error instead of crashing", async () => {
     const repl = newEngine();
-    repl.submit("fn spin(n: Int) -> Int { 1 + spin(n + 1) }");
-    expect(errorOf(repl.submit("spin(0)")).message).toMatch(
+    await repl.submit("fn spin(n: Int) -> Int { 1 + spin(n + 1) }");
+    expect(errorOf(await repl.submit("spin(0)")).message).toMatch(
       /^Recursion too deep: the run exceeded its limit of 100000 frames/,
     );
-    expect(text(repl.submit("1"))).toBe("1");
+    expect(text(await repl.submit("1"))).toBe("1");
   });
 
-  it("restores and resets sessions", () => {
+  it("restores and resets sessions", async () => {
     const a = newEngine();
-    a.submit("fn one() { 1 }");
+    await a.submit("fn one() { 1 }");
     const b = newEngine();
     b.restore(a.definitions());
-    expect(text(b.submit("one()"))).toBe("1");
+    expect(text(await b.submit("one()"))).toBe("1");
     b.reset();
-    expect(errorOf(b.submit("one()")).message).toMatch(/Unknown name one/);
+    expect(errorOf(await b.submit("one()")).message).toMatch(/Unknown name one/);
   });
 
-  it("asks the host to answer unhandled effects, then continues", () => {
+  it("asks the host to answer unhandled effects, then continues", async () => {
     const repl = newEngine();
-    repl.submit(
+    await repl.submit(
       'effect Approval =\n    | Wait(text: String) -> Bool\nfn review(t: String) { Approval.Wait(t) ? { (t, "yes") } ?? { (t, "no") } }',
     );
-    const ask = repl.submit('review("v1")');
+    const ask = await repl.submit('review("v1")');
     expect(ask).toEqual({
       type: "request",
       effect: "Approval",
@@ -220,73 +222,75 @@ describe("REPL engine", () => {
   });
 
   // Provisional: audit decisions P2, P6, P7, P9 (loops, List, interpolation, Float).
-  it("evaluates Float, Int / and %, interpolation, loops and lists", () => {
+  it("evaluates Float, Int / and %, interpolation, loops and lists", async () => {
     const repl = newEngine();
-    expect(text(repl.submit("1.5 * 2.0"))).toBe("3.0");
-    expect(text(repl.submit("0.1 + 0.2"))).toBe("0.30000000000000004");
-    expect(text(repl.submit("7 / 2"))).toBe("3");
-    expect(text(repl.submit("7 % 3"))).toBe("1");
-    expect(text(repl.submit("100000000000000000000 / 3"))).toBe("33333333333333333333");
+    expect(text(await repl.submit("1.5 * 2.0"))).toBe("3.0");
+    expect(text(await repl.submit("0.1 + 0.2"))).toBe("0.30000000000000004");
+    expect(text(await repl.submit("7 / 2"))).toBe("3");
+    expect(text(await repl.submit("7 % 3"))).toBe("1");
+    expect(text(await repl.submit("100000000000000000000 / 3"))).toBe("33333333333333333333");
     expect(
-      text(repl.submit('let n = 3\nlet h = 1.5\nlet big = n > 2\n"n = {n}, half = {h}, {big}"')),
+      text(
+        await repl.submit('let n = 3\nlet h = 1.5\nlet big = n > 2\n"n = {n}, half = {h}, {big}"'),
+      ),
     ).toBe('"n = 3, half = 1.5, true"');
     // Only Int, Float, String and Bool display; names and field paths only.
-    expect(errorOf(repl.submit('let p = (1, 2.0)\n"{p}"'))).toMatchObject({
+    expect(errorOf(await repl.submit('let p = (1, 2.0)\n"{p}"'))).toMatchObject({
       kind: "check",
       line: 2,
     });
-    expect(errorOf(repl.submit('let n = 1\n"x {n + 1}"'))).toMatchObject({
+    expect(errorOf(await repl.submit('let n = 1\n"x {n + 1}"'))).toMatchObject({
       kind: "syntax",
       line: 2,
     });
-    expect(text(repl.submit("[1, 2, 3]"))).toBe("[1, 2, 3]");
-    expect(text(repl.submit("List.map([1.0, 2.5], fn(x) { x * 2.0 })"))).toBe("[2.0, 5.0]");
-    repl.submit(
+    expect(text(await repl.submit("[1, 2, 3]"))).toBe("[1, 2, 3]");
+    expect(text(await repl.submit("List.map([1.0, 2.5], fn(x) { x * 2.0 })"))).toBe("[2.0, 5.0]");
+    await repl.submit(
       "fn total(items: List<Int>) -> Int {\n    mut t = 0\n    for n in items {\n        n > 3 ? {\n            break\n        }\n        t = t + n\n    }\n    t\n}",
     );
-    expect(text(repl.submit("total([1, 2, 3, 4, 5])"))).toBe("6");
-    repl.submit(
+    expect(text(await repl.submit("total([1, 2, 3, 4, 5])"))).toBe("6");
+    await repl.submit(
       "fn countdown(n: Int) -> Int {\n    mut i = n\n    mut steps = 0\n    while i > 0 {\n        i = i - 1\n        steps = steps + 1\n    }\n    steps\n}",
     );
-    expect(text(repl.submit("countdown(1000)"))).toBe("1000");
+    expect(text(await repl.submit("countdown(1000)"))).toBe("1000");
     // Int and Float do not mix; the checker says so before anything runs.
-    expect(errorOf(repl.submit("1 + 1.5")).kind).toBe("check");
+    expect(errorOf(await repl.submit("1 + 1.5")).kind).toBe("check");
     // Division by zero is a runtime error located in the input.
-    const zero = errorOf(repl.submit("let z = 0\n10 / z"));
+    const zero = errorOf(await repl.submit("let z = 0\n10 / z"));
     expect(zero).toMatchObject({ kind: "runtime", line: 2 });
   });
 
-  it("answers Float and List requests, typed", () => {
+  it("answers Float and List requests, typed", async () => {
     const repl = newEngine();
-    repl.submit(
+    await repl.submit(
       "effect Sensor =\n    | Read -> Float\n    | Batch -> List<Int>\nfn twice() -> Float { Sensor.Read * 2.0 }\nfn sum() -> Int {\n    mut t = 0\n    for n in Sensor.Batch {\n        t = t + n\n    }\n    t\n}",
     );
-    expect(repl.submit("twice()")).toMatchObject({ type: "request", op: "Read" });
+    expect(await repl.submit("twice()")).toMatchObject({ type: "request", op: "Read" });
     // A whole number answers a Float.
     expect(text(repl.answer("2"))).toBe("4.0");
-    expect(repl.submit("twice()")).toMatchObject({ type: "request", op: "Read" });
+    expect(await repl.submit("twice()")).toMatchObject({ type: "request", op: "Read" });
     expect(errorOf(repl.answer("fast")).message).toBe(
       "Sensor.Read expects a Float, like 3.14; got `fast`",
     );
     expect(text(repl.answer("2.25"))).toBe("4.5");
-    expect(repl.submit("sum()")).toMatchObject({ type: "request", op: "Batch" });
+    expect(await repl.submit("sum()")).toMatchObject({ type: "request", op: "Batch" });
     expect(errorOf(repl.answer("[1, 2.0]")).message).toBe(
       "Expected an Int, like 42, 2.0 is a Float at position 5 of the answer",
     );
     expect(text(repl.answer("[1, 2, 100000000000000000000]"))).toBe("100000000000000000003");
   });
 
-  it("can cancel a pending request", () => {
+  it("can cancel a pending request", async () => {
     const repl = newEngine();
-    repl.submit("effect Ask =\n    | Name -> String\nfn go() { Ask.Name }");
-    expect(repl.submit("go()").type).toBe("request");
+    await repl.submit("effect Ask =\n    | Name -> String\nfn go() { Ask.Name }");
+    expect((await repl.submit("go()")).type).toBe("request");
     expect(repl.cancel()).toEqual({ type: "cancelled" });
     expect(repl.hasPendingRequest()).toBe(false);
   });
 
-  it("cancelling runs the cleanup; a release that asks comes back as a request", () => {
+  it("cancelling runs the cleanup; a release that asks comes back as a request", async () => {
     const repl = newEngine();
-    repl.submit(
+    await repl.submit(
       [
         "effect Log =",
         "    | Ev(label: String) -> Unit",
@@ -297,51 +301,51 @@ describe("REPL engine", () => {
         "}",
       ].join("\n"),
     );
-    expect(repl.submit("go()")).toMatchObject({ type: "request", op: "Name" });
+    expect(await repl.submit("go()")).toMatchObject({ type: "request", op: "Name" });
     expect(repl.cancel()).toMatchObject({ type: "request", op: "Ev", args: ['"rel"'] });
     expect(repl.answer("()")).toEqual({ type: "cancelled" });
     expect(repl.hasPendingRequest()).toBe(false);
     // Cancelling the release's request abandons the rest of the cleanup.
-    repl.submit("go()");
+    await repl.submit("go()");
     repl.cancel();
     expect(repl.cancel()).toEqual({ type: "cancelled" });
     expect(repl.hasPendingRequest()).toBe(false);
   });
 
-  it("frees every run it starts, answered, cancelled or abandoned", () => {
-    const telos = TelosWasm.instantiateSync(module);
-    const repl = new ReplEngine(() => telos);
-    repl.submit("effect Ask =\n    | Name -> String\nfn go() { Ask.Name }");
-    repl.submit("go()");
+  it("frees every run it starts, answered, cancelled or abandoned", async () => {
+    const telos = TelosWasm.instantiateSync(COMPILER);
+    const repl = new ReplEngine(() => telos, evaluate);
+    await repl.submit("effect Ask =\n    | Name -> String\nfn go() { Ask.Name }");
+    await repl.submit("go()");
     repl.answer('"a"');
-    repl.submit("go()");
+    await repl.submit("go()");
     repl.cancel();
-    repl.submit("go()");
-    repl.submit("1 + 1"); // abandons the waiting run
-    repl.submit("go()");
+    await repl.submit("go()");
+    await repl.submit("1 + 1"); // abandons the waiting run
+    await repl.submit("go()");
     repl.reset();
     expect(telos.stats()).toEqual({ programs: 0, executions: 0, graphs: 0 });
   });
 
-  it("starts a fresh instance after a trap and keeps the definitions", () => {
+  it("starts a fresh instance after a trap and keeps the definitions", async () => {
     const instances: Array<TelosWasm> = [];
     const repl = new ReplEngine(() => {
-      const telos = TelosWasm.instantiateSync(module);
+      const telos = TelosWasm.instantiateSync(COMPILER);
       instances.push(telos);
       return telos;
-    });
-    repl.submit("fn one() { 1 }");
+    }, evaluate);
+    await repl.submit("fn one() { 1 }");
     // A trap is a runtime bug or exhausted memory; stand one in for the first instance.
     const [first] = instances;
     if (first === undefined) throw new Error("no instance");
     first.load = () => {
       throw new TelosWasmTrap(new WebAssembly.RuntimeError("unreachable"));
     };
-    const e = errorOf(repl.submit("one()"));
+    const e = errorOf(await repl.submit("one()"));
     expect(e.kind).toBe("internal");
     expect(e.message).toMatch(/trapped and was restarted; definitions are kept/);
     expect(instances).toHaveLength(2);
-    expect(text(repl.submit("one()"))).toBe("1");
+    expect(text(await repl.submit("one()"))).toBe("1");
   });
 });
 
@@ -385,7 +389,7 @@ describe("answers", () => {
   });
 
   it("writes records, Option and declared constructors with their nominal identity", () => {
-    const telos = TelosWasm.instantiateSync(module);
+    const telos = TelosWasm.instantiateSync(COMPILER);
     const ctors = constructorsOf(
       telos,
       [
@@ -415,9 +419,9 @@ describe("answers", () => {
     expect(parseAnswer("None")).toEqual(new Variant("Option", "None", []));
   });
 
-  it("reads plain language as the operation's answer type", () => {
+  it("reads plain language as the operation's answer type", async () => {
     const repl = newEngine();
-    repl.submit(
+    await repl.submit(
       [
         "type Shape =\n    | Circle(r: Float)\n    | Blank",
         "type Name = String",
@@ -426,33 +430,33 @@ describe("answers", () => {
         "effect Box<T> =\n    | Get -> T",
       ].join("\n"),
     );
-    const ask = (input: string, answer: string): Outcome => {
-      const o = repl.submit(input);
+    const ask = async (input: string, answer: string): Promise<Outcome> => {
+      const o = await repl.submit(input);
       if (o.type !== "request") throw new Error(`expected a request, got ${o.type}`);
       return repl.answer(answer);
     };
     // The tour's Host.AskName: plain text, numbers and Bool-looking text are Strings.
-    expect(repl.submit("Host.AskName")).toMatchObject({
+    expect(await repl.submit("Host.AskName")).toMatchObject({
       expects: { type: "String", example: "Ada", help: expect.stringMatching(/plain text/) },
     });
     expect(text(repl.answer("test"))).toBe('"test"');
-    expect(text(ask("Host.AskName", "  Ada Lovelace "))).toBe('"Ada Lovelace"');
-    expect(text(ask("Host.AskName", "42"))).toBe('"42"');
-    expect(text(ask("Host.AskName", "false"))).toBe('"false"');
-    expect(text(ask("Host.Alias", "007"))).toBe('"007"');
+    expect(text(await ask("Host.AskName", "  Ada Lovelace "))).toBe('"Ada Lovelace"');
+    expect(text(await ask("Host.AskName", "42"))).toBe('"42"');
+    expect(text(await ask("Host.AskName", "false"))).toBe('"false"');
+    expect(text(await ask("Host.Alias", "007"))).toBe('"007"');
     // An explicit literal keeps its meaning: quotes and escapes are read.
-    expect(text(ask("Host.AskName", '"Ada"'))).toBe('"Ada"');
-    expect(text(ask("Host.AskName", '"say \\"hi\\"\\n"'))).toBe('"say \\"hi\\"\\n"');
-    expect(repl.submit("Host.AskName").type).toBe("request");
+    expect(text(await ask("Host.AskName", '"Ada"'))).toBe('"Ada"');
+    expect(text(await ask("Host.AskName", '"say \\"hi\\"\\n"'))).toBe('"say \\"hi\\"\\n"');
+    expect((await repl.submit("Host.AskName")).type).toBe("request");
     expect(errorOf(repl.answer('"open')).message).toMatch(/Unterminated string/);
     expect(errorOf(repl.answer('"a" b')).message).toMatch(/leave out the quotes/);
     expect(errorOf(repl.answer("  ")).message).toMatch(/expects a String.*""/);
     expect(text(repl.answer('""'))).toBe('""');
     // Numbers keep their type: an Int is exact, a whole number answers a Float.
-    expect(text(ask("Host.Age", "123456789012345678901234567890"))).toBe(
+    expect(text(await ask("Host.Age", "123456789012345678901234567890"))).toBe(
       "123456789012345678901234567890",
     );
-    expect(repl.submit("Host.Age").type).toBe("request");
+    expect((await repl.submit("Host.Age")).type).toBe("request");
     expect(errorOf(repl.answer("test")).message).toBe(
       "Host.Age expects an Int, like 42; got `test`",
     );
@@ -463,36 +467,36 @@ describe("answers", () => {
       /expects an Int, like 42; got the String "42"/,
     );
     expect(text(repl.answer("-7"))).toBe("-7");
-    expect(text(ask("Host.Flag", "false"))).toBe("false");
+    expect(text(await ask("Host.Flag", "false"))).toBe("false");
     // Structures: each part read as its type, a String part bare or quoted.
-    expect(text(ask("Host.Pt", "{ x: 1, y: 2.5 }"))).toBe("{ x: 1.0, y: 2.5 }");
-    expect(text(ask("Host.Names", '[Ada, Grace Hopper, "a, b"]'))).toBe(
+    expect(text(await ask("Host.Pt", "{ x: 1, y: 2.5 }"))).toBe("{ x: 1.0, y: 2.5 }");
+    expect(text(await ask("Host.Names", '[Ada, Grace Hopper, "a, b"]'))).toBe(
       '["Ada", "Grace Hopper", "a, b"]',
     );
-    expect(text(ask("Host.Pair", "(Ada, 36)"))).toBe('("Ada", 36)');
-    expect(text(ask("Host.Pick", "Some(Circle(2))"))).toBe("Some(Circle(2.0))");
-    expect(text(ask("Host.Pick", "None"))).toBe("None");
-    expect(text(ask("Host.Try", "Ok(3)"))).toBe("Ok(3)");
-    expect(text(ask("Host.Try", "Err(Missing)"))).toBe("Err(Missing)");
-    expect(repl.submit("Host.Pt").type).toBe("request");
+    expect(text(await ask("Host.Pair", "(Ada, 36)"))).toBe('("Ada", 36)');
+    expect(text(await ask("Host.Pick", "Some(Circle(2))"))).toBe("Some(Circle(2.0))");
+    expect(text(await ask("Host.Pick", "None"))).toBe("None");
+    expect(text(await ask("Host.Try", "Ok(3)"))).toBe("Ok(3)");
+    expect(text(await ask("Host.Try", "Err(Missing)"))).toBe("Err(Missing)");
+    expect((await repl.submit("Host.Pt")).type).toBe("request");
     expect(errorOf(repl.answer("{ x: 1 }")).message).toMatch(/Missing field y/);
     expect(errorOf(repl.answer("{ x: 1, y: 2, z: 3 }")).message).toMatch(/No field z/);
     expect(errorOf(repl.answer("(1, 2)")).message).toMatch(
       /expects a \{ x: Float, y: Float \}, like \{ x: 3\.14, y: 3\.14 \}; got a tuple/,
     );
     expect(text(repl.answer("{ y: 0, x: 1 }"))).toBe("{ x: 1.0, y: 0.0 }");
-    expect(repl.submit("Host.Pair").type).toBe("request");
+    expect((await repl.submit("Host.Pair")).type).toBe("request");
     expect(errorOf(repl.answer("(Ada)")).message).toMatch(/got 1 item/);
     expect(errorOf(repl.answer("(Ada, x)")).message).toMatch(/Expected an Int, like 42, got `x`/);
     expect(repl.cancel().type).toBe("cancelled");
     // A generic answer type is unknown: a literal, a lone bare word a String.
-    expect(repl.submit("Box.Get")).not.toHaveProperty("expects");
+    expect(await repl.submit("Box.Get")).not.toHaveProperty("expects");
     expect(text(repl.answer("test"))).toBe('"test"');
-    expect(text(ask("Box.Get", "42"))).toBe("42");
-    expect(text(ask("Box.Get", "false"))).toBe("false");
-    expect(text(ask("Box.Get", "1.5"))).toBe("1.5");
-    expect(text(ask("Box.Get", "Circle(1.0)"))).toBe("Circle(1.0)");
-    expect(repl.submit("Box.Get").type).toBe("request");
+    expect(text(await ask("Box.Get", "42"))).toBe("42");
+    expect(text(await ask("Box.Get", "false"))).toBe("false");
+    expect(text(await ask("Box.Get", "1.5"))).toBe("1.5");
+    expect(text(await ask("Box.Get", "Circle(1.0)"))).toBe("Circle(1.0)");
+    expect((await repl.submit("Box.Get")).type).toBe("request");
     expect(errorOf(repl.answer("hello world")).message).toMatch(
       /to answer the text "hello world", put it in quotes/,
     );
@@ -529,7 +533,7 @@ describe("answers", () => {
   });
 
   it("error sets: a group's errors answer as constructors, a named set does not", () => {
-    const telos = TelosWasm.instantiateSync(module);
+    const telos = TelosWasm.instantiateSync(COMPILER);
     const ctors = constructorsOf(
       telos,
       "error Io {\n    Missing(path: String)\n    Denied\n}\nerror Lookup = ..Io | Gone\nerror Gone",
@@ -540,31 +544,33 @@ describe("answers", () => {
     expect(() => parseAnswer("Err(Lookup)", ctors)).toThrow(/Cannot write Lookup/);
   });
 
-  it("error sets, recovery, guards and caused_by across inputs", () => {
+  it("error sets, recovery, guards and caused_by across inputs", async () => {
     const repl = newEngine();
-    expect(repl.submit("error Io {\n    Missing(path: String)\n    Denied\n}")).toEqual({
+    expect(await repl.submit("error Io {\n    Missing(path: String)\n    Denied\n}")).toEqual({
       type: "defined",
       names: ["Io"],
     });
     expect(repl.definitions()).toMatchObject([
       { name: "Io", kind: "errorset", declares: ["Missing", "Denied"] },
     ]);
-    repl.submit("error Gone\nerror Lookup = ..Io | Gone");
-    repl.submit(
+    await repl.submit("error Gone\nerror Lookup = ..Io | Gone");
+    await repl.submit(
       'fn open(n: Int) -> Result<Int, Lookup> {\n    match n {\n        0 => Missing("x")\n        1 => Denied\n        2 => Gone\n        _ => n\n    }\n}',
     );
-    repl.submit(
+    await repl.submit(
       'fn safe(n: Int) -> Result<Int, Gone> {\n    match ({\n        let v = open(n)!\n        v * 10\n    }) {\n        Ok(v) => v\n        Err(Missing(p)) ?> p == "x" => -1\n        Err(Missing(_)) => -2\n        Err(Denied as e) => Gone caused_by e\n        Err(e) => e\n    }\n}',
     );
-    expect(text(repl.submit("safe(4)"))).toBe("Ok(40)");
-    expect(text(repl.submit("safe(0)"))).toBe("Ok(-1)");
-    expect(text(repl.submit("safe(1)"))).toBe("Err(Gone)");
-    expect(text(repl.submit("safe(2)"))).toBe("Err(Gone)");
-    expect(text(repl.submit("match open(3) {\n    Ok(v) => v\n    Err(_) => 0\n}"))).toBe("3");
-    expect(errorOf(repl.submit("Lookup")).message).toMatch(/named error set/);
+    expect(text(await repl.submit("safe(4)"))).toBe("Ok(40)");
+    expect(text(await repl.submit("safe(0)"))).toBe("Ok(-1)");
+    expect(text(await repl.submit("safe(1)"))).toBe("Err(Gone)");
+    expect(text(await repl.submit("safe(2)"))).toBe("Err(Gone)");
+    expect(text(await repl.submit("match open(3) {\n    Ok(v) => v\n    Err(_) => 0\n}"))).toBe(
+      "3",
+    );
+    expect(errorOf(await repl.submit("Lookup")).message).toMatch(/named error set/);
     // Redefining one error the group declares is a conflict the checker reports,
     // and the session keeps the group.
-    expect(errorOf(repl.submit("error Denied(why: String)")).kind).toBe("check");
+    expect(errorOf(await repl.submit("error Denied(why: String)")).kind).toBe("check");
     expect(repl.definitions().map((d) => d.name)).toContain("Io");
   });
 });
@@ -581,40 +587,42 @@ describe("classification", () => {
 });
 
 describe("REPL engine: indexed lists", () => {
-  it("reads elements, with selectors and postfix operators chaining left to right", () => {
+  it("reads elements, with selectors and postfix operators chaining left to right", async () => {
     const repl = newEngine();
-    expect(text(repl.submit("let grid = [[1, 2], [3, 4]]\ngrid[1][0]"))).toBe("3");
-    expect(text(repl.submit("let fs = [fn(x: Int) -> Int { x + 1 }]\nfs[0](41)"))).toBe("42");
-    expect(text(repl.submit("let r = { rows: [[1, 2]] }\nr.rows[0][1]"))).toBe("2");
-    expect(text(repl.submit("-[1, 2][0]"))).toBe("-1");
-    expect(text(repl.submit("List.filled(2, List.filled(3, 0))"))).toBe("[[0, 0, 0], [0, 0, 0]]");
-    expect(text(repl.submit("(List.filled(0, 1), [7][0])"))).toBe("([], 7)");
-    expect(text(repl.submit("([1, 2] |> List.get(1), List.get([1], -1), List.get([1], 1))"))).toBe(
-      "(Some(2), None, None)",
+    expect(text(await repl.submit("let grid = [[1, 2], [3, 4]]\ngrid[1][0]"))).toBe("3");
+    expect(text(await repl.submit("let fs = [fn(x: Int) -> Int { x + 1 }]\nfs[0](41)"))).toBe("42");
+    expect(text(await repl.submit("let r = { rows: [[1, 2]] }\nr.rows[0][1]"))).toBe("2");
+    expect(text(await repl.submit("-[1, 2][0]"))).toBe("-1");
+    expect(text(await repl.submit("List.filled(2, List.filled(3, 0))"))).toBe(
+      "[[0, 0, 0], [0, 0, 0]]",
     );
+    expect(text(await repl.submit("(List.filled(0, 1), [7][0])"))).toBe("([], 7)");
+    expect(
+      text(await repl.submit("([1, 2] |> List.get(1), List.get([1], -1), List.get([1], 1))")),
+    ).toBe("(Some(2), None, None)");
   });
 
-  it("reads a [ that starts a line as a list literal", () => {
+  it("reads a [ that starts a line as a list literal", async () => {
     const repl = newEngine();
-    expect(text(repl.submit("let xs = [1, 2]\nxs\n[0]"))).toBe("[0]");
-    expect(text(repl.submit("let xs = [1, 2]\nlet y = xs[1]\n[y]"))).toBe("[2]");
-    expect(text(repl.submit("let xs = [1, 2]\nxs[\n    1\n]"))).toBe("2");
+    expect(text(await repl.submit("let xs = [1, 2]\nxs\n[0]"))).toBe("[0]");
+    expect(text(await repl.submit("let xs = [1, 2]\nlet y = xs[1]\n[y]"))).toBe("[2]");
+    expect(text(await repl.submit("let xs = [1, 2]\nxs[\n    1\n]"))).toBe("2");
   });
 
-  it("updates places through mut bindings without touching copies", () => {
+  it("updates places through mut bindings without touching copies", async () => {
     const repl = newEngine();
-    expect(text(repl.submit("let a = [1, 2]\nmut b = a\nb[0] = 9\n(a, b)"))).toBe(
+    expect(text(await repl.submit("let a = [1, 2]\nmut b = a\nb[0] = 9\n(a, b)"))).toBe(
       "([1, 2], [9, 2])",
     );
     expect(
-      text(repl.submit("mut grid = List.filled(2, List.filled(2, 0))\ngrid[0][0] = 1\ngrid")),
+      text(await repl.submit("mut grid = List.filled(2, List.filled(2, 0))\ngrid[0][0] = 1\ngrid")),
     ).toBe("[[1, 0], [0, 0]]");
-    expect(text(repl.submit("mut g = { rows: [[1, 2]] }\ng.rows[0][1] = 5\ng.rows"))).toBe(
+    expect(text(await repl.submit("mut g = { rows: [[1, 2]] }\ng.rows[0][1] = 5\ng.rows"))).toBe(
       "[[1, 5]]",
     );
-    expect(text(repl.submit('mut people = [{ name: "a" }]\npeople[0].name = "b"\npeople'))).toBe(
-      '[{ name: "b" }]',
-    );
+    expect(
+      text(await repl.submit('mut people = [{ name: "a" }]\npeople[0].name = "b"\npeople')),
+    ).toBe('[{ name: "b" }]');
     const order = [
       'mut order = ""',
       "mut grid = List.filled(2, List.filled(2, 0))",
@@ -625,39 +633,39 @@ describe("REPL engine: indexed lists", () => {
       'grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)',
       "(order, grid)",
     ].join("\n");
-    expect(text(repl.submit(order))).toBe('("rcv", [[0, 0], [5, 0]])');
+    expect(text(await repl.submit(order))).toBe('("rcv", [[0, 0], [5, 0]])');
   });
 
-  it("reports out-of-range indices and negative counts at the input's [ and (", () => {
+  it("reports out-of-range indices and negative counts at the input's [ and (", async () => {
     const repl = newEngine();
-    expect(errorOf(repl.submit("[10, 20, 30][3]"))).toMatchObject({
+    expect(errorOf(await repl.submit("[10, 20, 30][3]"))).toMatchObject({
       kind: "runtime",
       line: 1,
       col: 13,
     });
-    expect(errorOf(repl.submit("let xs = [1]\nxs[-1]"))).toMatchObject({
+    expect(errorOf(await repl.submit("let xs = [1]\nxs[-1]"))).toMatchObject({
       kind: "runtime",
       line: 2,
       col: 3,
     });
     expect(
-      errorOf(repl.submit("mut grid = List.filled(2, List.filled(2, 0))\ngrid[0][2] = 1")),
+      errorOf(await repl.submit("mut grid = List.filled(2, List.filled(2, 0))\ngrid[0][2] = 1")),
     ).toMatchObject({ kind: "runtime", line: 2, col: 8 });
-    expect(errorOf(repl.submit("List.filled(-1, 0)"))).toMatchObject({
+    expect(errorOf(await repl.submit("List.filled(-1, 0)"))).toMatchObject({
       kind: "runtime",
       line: 1,
       col: 12,
     });
     // REPL_LIMITS caps one list well below the runtime's default.
-    expect(errorOf(repl.submit("List.filled(1000001, 0)"))).toMatchObject({
+    expect(errorOf(await repl.submit("List.filled(1000001, 0)"))).toMatchObject({
       kind: "runtime",
       line: 1,
       col: 12,
     });
-    expect(text(repl.submit("List.filled(1000000, 0)[999999]"))).toBe("0");
+    expect(text(await repl.submit("List.filled(1000000, 0)[999999]"))).toBe("0");
     // Inside an earlier definition: attributed to it.
-    repl.submit("fn at(xs: List<Int>, i: Int) -> Int {\n    xs[i]\n}");
-    expect(errorOf(repl.submit("at([1], 1)"))).toMatchObject({
+    await repl.submit("fn at(xs: List<Int>, i: Int) -> Int {\n    xs[i]\n}");
+    expect(errorOf(await repl.submit("at([1], 1)"))).toMatchObject({
       kind: "runtime",
       inDefinition: "at",
       line: 2,
@@ -665,31 +673,38 @@ describe("REPL engine: indexed lists", () => {
     });
   });
 
-  it("rejects bad indexing before anything runs", () => {
+  it("rejects bad indexing before anything runs", async () => {
     const repl = newEngine();
-    expect(errorOf(repl.submit('"abc"[0]'))).toMatchObject({ kind: "check", line: 1, col: 6 });
-    expect(errorOf(repl.submit("[1][true]"))).toMatchObject({ kind: "check", line: 1 });
-    expect(errorOf(repl.submit("List.filled(true, 0)"))).toMatchObject({ kind: "check", line: 1 });
-    const immutable = errorOf(repl.submit("let xs = [1]\nxs[0] = 2"));
+    expect(errorOf(await repl.submit('"abc"[0]'))).toMatchObject({
+      kind: "check",
+      line: 1,
+      col: 6,
+    });
+    expect(errorOf(await repl.submit("[1][true]"))).toMatchObject({ kind: "check", line: 1 });
+    expect(errorOf(await repl.submit("List.filled(true, 0)"))).toMatchObject({
+      kind: "check",
+      line: 1,
+    });
+    const immutable = errorOf(await repl.submit("let xs = [1]\nxs[0] = 2"));
     expect(immutable).toMatchObject({ kind: "check", line: 2 });
     expect(immutable.message).toMatch(/mut/);
-    expect(errorOf(repl.submit('mut xs = [1]\nxs[0] = "a"'))).toMatchObject({
+    expect(errorOf(await repl.submit('mut xs = [1]\nxs[0] = "a"'))).toMatchObject({
       kind: "check",
       line: 2,
     });
   });
 
-  it("rejects optional indexing, two indices and targets that are not places", () => {
+  it("rejects optional indexing, two indices and targets that are not places", async () => {
     const repl = newEngine();
-    expect(errorOf(repl.submit("let xs = Some([1])\nxs?[0]"))).toMatchObject({
+    expect(errorOf(await repl.submit("let xs = Some([1])\nxs?[0]"))).toMatchObject({
       kind: "syntax",
       line: 2,
     });
-    expect(errorOf(repl.submit("let g = [[1]]\ng[0, 0]"))).toMatchObject({
+    expect(errorOf(await repl.submit("let g = [[1]]\ng[0, 0]"))).toMatchObject({
       kind: "syntax",
       line: 2,
     });
-    expect(errorOf(repl.submit("[1][0] = 2"))).toMatchObject({ kind: "syntax", line: 1 });
+    expect(errorOf(await repl.submit("[1][0] = 2"))).toMatchObject({ kind: "syntax", line: 1 });
   });
 });
 
@@ -704,10 +719,10 @@ describe("starter examples", () => {
   const skipped = new Set(["slow"]);
 
   for (const example of EXAMPLES.filter((e) => !skipped.has(e.id))) {
-    it(`runs every step of "${example.title}"`, () => {
+    it(`runs every step of "${example.title}"`, async () => {
       const repl = newEngine();
       for (const step of example.steps) {
-        let o = repl.submit(step);
+        let o = await repl.submit(step);
         if (o.type === "request") o = repl.answer(answers[example.id] ?? "()");
         if (expectedErrors.has(example.id)) expect(o.type).toBe("error");
         else expect(o.type, `${example.id}: ${step}`).not.toBe("error");
@@ -715,23 +730,24 @@ describe("starter examples", () => {
     });
   }
 
-  it("evaluates the showcase answers", () => {
-    const run = (id: string): Array<Outcome> => {
+  it("evaluates the showcase answers", async () => {
+    const run = async (id: string, answer = "true"): Promise<Array<Outcome>> => {
       const repl = newEngine();
-      const steps = EXAMPLES.find((e) => e.id === id)?.steps ?? [];
-      return steps.map((s) => {
-        const o = repl.submit(s);
-        return o.type === "request" ? repl.answer("true") : o;
-      });
+      const outcomes: Array<Outcome> = [];
+      for (const s of EXAMPLES.find((e) => e.id === id)?.steps ?? []) {
+        const o = await repl.submit(s);
+        outcomes.push(o.type === "request" ? repl.answer(answer) : o);
+      }
+      return outcomes;
     };
-    expect(run("match").at(-1)).toEqual({
+    expect((await run("match")).at(-1)).toEqual({
       type: "value",
       text: '("zero", "positive", "negative", 1, 0)',
     });
-    expect(run("effects").at(-2)).toEqual({ type: "value", text: "(10, 11)" });
-    expect(run("machine").at(-3)).toEqual({ type: "value", text: "Ok((7, 50))" });
-    expect(run("host").at(-1)).toEqual({ type: "value", text: '("v1.2", "shipped")' });
-    expect(run("lists")).toEqual([
+    expect((await run("effects")).at(-2)).toEqual({ type: "value", text: "(10, 11)" });
+    expect((await run("machine")).at(-3)).toEqual({ type: "value", text: "Ok((7, 50))" });
+    expect((await run("host")).at(-1)).toEqual({ type: "value", text: '("v1.2", "shipped")' });
+    expect(await run("lists")).toEqual([
       { type: "value", text: "(7, 0, None)" },
       { type: "value", text: "([1, 2, 3], [99, 2, 3], None)" },
       { type: "defined", names: ["replaced"] },
@@ -739,30 +755,25 @@ describe("starter examples", () => {
       { type: "defined", names: ["without_ends"] },
       { type: "value", text: '["b", "c", "d", "a", "b"]' },
     ]);
-    const ranges = EXAMPLES.find((e) => e.id === "ranges")?.steps ?? [];
-    const repl = newEngine();
-    expect(
-      ranges.map((s) => {
-        const o = repl.submit(s);
-        return o.type === "request" ? repl.answer("-2..5") : o;
-      }),
-    ).toEqual([
+    expect(await run("ranges", "-2..5")).toEqual([
       { type: "value", text: "(55, 0..0, 3..1, false)" },
       { type: "defined", names: ["size"] },
       { type: "value", text: '("negative digit", "zero", "digit", "small", "large")' },
       { type: "defined", names: ["Pick", "sum"] },
       { type: "value", text: "(-2..5, 12)" },
     ]);
-    expect(run("recovery").slice(-2)).toEqual([
+    expect((await run("recovery")).slice(-2)).toEqual([
       { type: "value", text: "(Ok(40), Ok(-1), Err(Gone), Err(Gone))" },
       { type: "value", text: "3" },
     ]);
   });
 
-  it("records and unions: values print with field names, answers name a union's constructor", () => {
+  it("records and unions: values print with field names, answers name a union's constructor", async () => {
     const repl = newEngine();
-    const steps = EXAMPLES.find((e) => e.id === "data")?.steps ?? [];
-    const outcomes = steps.map((s) => repl.submit(s));
+    const outcomes: Array<Outcome> = [];
+    for (const s of EXAMPLES.find((e) => e.id === "data")?.steps ?? []) {
+      outcomes.push(await repl.submit(s));
+    }
     expect(outcomes.filter((o) => o.type === "value").map(text)).toEqual([
       '(12, "rect", "blank")',
       '{ langs: ["Telos", "Rust"], name: "Grace" }',
@@ -784,21 +795,21 @@ describe("starter examples", () => {
       text: "{ area: 12, shape: Rect(3, 4) }",
     });
     // Records and Option as answers, nested.
-    repl.submit(
+    await repl.submit(
       [
         "effect Ask =",
         "    | Who -> { name: String, tags: List<String> }",
         "    | Hint -> Int??",
       ].join("\n"),
     );
-    expect(repl.submit("(Ask.Who, Ask.Hint)").type).toBe("request");
+    expect((await repl.submit("(Ask.Who, Ask.Hint)")).type).toBe("request");
     expect(repl.answer('{ tags: ["a"], name: "Ada" }').type).toBe("request");
     expect(repl.answer("Some(None)")).toEqual({
       type: "value",
       text: '({ name: "Ada", tags: ["a"] }, Some(None))',
     });
     // A record answer missing a field is refused and the run keeps waiting.
-    expect(repl.submit("Ask.Who").type).toBe("request");
+    expect((await repl.submit("Ask.Who")).type).toBe("request");
     expect(errorOf(repl.answer('{ name: "Ada" }')).kind).toBe("host");
     expect(repl.answer('{ name: "Bo", tags: [] }')).toEqual({
       type: "value",
@@ -809,30 +820,30 @@ describe("starter examples", () => {
 
 // Inclusive Int ranges `a..b` (spec §2.3.7).
 describe("REPL engine: inclusive ranges", () => {
-  const sum = (iterable: string): string =>
-    text(newEngine().submit(`mut t = 0\nfor n in ${iterable} {\n    t = t + n\n}\nt`));
+  const sum = async (iterable: string): Promise<string> =>
+    text(await newEngine().submit(`mut t = 0\nfor n in ${iterable} {\n    t = t + n\n}\nt`));
 
-  it("loops over both bounds, with arithmetic binding tighter than ..", () => {
-    expect(sum("1..3")).toBe("6");
-    expect(sum("-2..-1")).toBe("-3");
-    expect(sum("1 + 1..2 * 2")).toBe("9");
-    expect(sum("3..1")).toBe("0");
+  it("loops over both bounds, with arithmetic binding tighter than ..", async () => {
+    expect(await sum("1..3")).toBe("6");
+    expect(await sum("-2..-1")).toBe("-3");
+    expect(await sum("1 + 1..2 * 2")).toBe("9");
+    expect(await sum("3..1")).toBe("0");
   });
 
-  it("matches integer literal range patterns, negative bounds included", () => {
+  it("matches integer literal range patterns, negative bounds included", async () => {
     const repl = newEngine();
-    repl.submit(
+    await repl.submit(
       'fn size(n: Int) -> String {\n    match n {\n        -9..-1 => "negative"\n        0 => "zero"\n        1..9 => "digit"\n        _ => "large"\n    }\n}',
     );
-    expect(text(repl.submit("(size(-3), size(0), size(9), size(10))"))).toBe(
+    expect(text(await repl.submit("(size(-3), size(0), size(9), size(10))"))).toBe(
       '("negative", "zero", "digit", "large")',
     );
   });
 
-  it("rejects chained ranges and ..=", () => {
+  it("rejects chained ranges and ..=", async () => {
     const repl = newEngine();
-    expect(errorOf(repl.submit("1..2..3"))).toMatchObject({ kind: "syntax", line: 1 });
-    expect(errorOf(repl.submit("1..=3"))).toMatchObject({ kind: "syntax", line: 1 });
+    expect(errorOf(await repl.submit("1..2..3"))).toMatchObject({ kind: "syntax", line: 1 });
+    expect(errorOf(await repl.submit("1..=3"))).toMatchObject({ kind: "syntax", line: 1 });
   });
 });
 
@@ -846,10 +857,10 @@ describe("REPL engine: tasks", () => {
     "})!",
   ].join("\n");
 
-  it("asks for one request with its task, lists the others, and takes them in any order", () => {
+  it("asks for one request with its task, lists the others, and takes them in any order", async () => {
     const repl = newEngine();
-    repl.submit(LOG);
-    expect(repl.submit(forkTwo)).toEqual({
+    await repl.submit(LOG);
+    expect(await repl.submit(forkTwo)).toEqual({
       type: "request",
       effect: "Log",
       op: "Ev",
@@ -876,9 +887,9 @@ describe("REPL engine: tasks", () => {
     expect(text(repl.answer("()"))).toBe("((), ())");
   });
 
-  it("a Wait: the chosen alternative wins and the other is reported withdrawn", () => {
+  it("a Wait: the chosen alternative wins and the other is reported withdrawn", async () => {
     const repl = newEngine();
-    repl.submit(
+    await repl.submit(
       [
         "type Next =",
         "    | Received(String)",
@@ -890,7 +901,7 @@ describe("REPL engine: tasks", () => {
         "}",
       ].join("\n"),
     );
-    const ask = repl.submit('Effect.perform(next(Effect<Wait>.Receive("inbox")))');
+    const ask = await repl.submit('Effect.perform(next(Effect<Wait>.Receive("inbox")))');
     expect(ask).toMatchObject({ op: "Receive", task: "0", waiting: [{ op: "Sleep" }] });
     expect(repl.choose(0)).toMatchObject({ op: "Sleep", waiting: [{ op: "Receive" }] });
     expect(repl.answer("()")).toEqual({
@@ -900,12 +911,12 @@ describe("REPL engine: tasks", () => {
     });
   });
 
-  it("a failing task withdraws its sibling's request; cancel withdraws the others", () => {
-    const telos = TelosWasm.instantiateSync(module);
-    const repl = new ReplEngine(() => telos);
-    repl.submit(`${LOG}\nerror Boom`);
+  it("a failing task withdraws its sibling's request; cancel withdraws the others", async () => {
+    const telos = TelosWasm.instantiateSync(COMPILER);
+    const repl = new ReplEngine(() => telos, evaluate);
+    await repl.submit(`${LOG}\nerror Boom`);
     expect(
-      repl.submit(
+      await repl.submit(
         [
           "Task.scope(fn {",
           '    let b = Task.Fork(fn { Log.Ev("b") })',
@@ -919,7 +930,7 @@ describe("REPL engine: tasks", () => {
       text: "Err(Boom)",
       withdrawn: [{ task: "0.0", effect: "Log", op: "Ev", args: ['"b"'] }],
     });
-    expect(repl.submit(forkTwo)).toMatchObject({ task: "0.0" });
+    expect(await repl.submit(forkTwo)).toMatchObject({ task: "0.0" });
     expect(repl.cancel()).toEqual({
       type: "cancelled",
       withdrawn: [{ task: "0.1", effect: "Log", op: "Ev", args: ['"b"'] }],

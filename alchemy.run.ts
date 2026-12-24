@@ -25,7 +25,7 @@ export default Alchemy.Stack(
       outdir: "dist",
       compatibility: { date: "2026-10-04" },
       // Headers come from dist/_headers (source: repl/_headers). The build checks
-      // the generated artifacts/telos.wasm is current: the runner has no Blood.
+      // the generated artifacts/telos-compiler.wasm is current: the runner has no Blood.
       ...placement,
     });
     return { url: site.url };

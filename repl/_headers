@@ -5,9 +5,9 @@
 # for the local server and the tests).
 #
 # The page may not fetch or compile anything. A dedicated worker enforces the CSP
-# of its own script response, so only worker.js gets what the Telos runtime needs:
-# connect-src 'self' to fetch telos.<sha>.wasm beside it, and 'wasm-unsafe-eval' to
-# compile it. Never 'unsafe-eval'.
+# of its own script response, so only worker.js gets what running Telos needs:
+# connect-src 'self' to fetch telos-compiler.<sha>.wasm beside it, 'wasm-unsafe-eval' to
+# compile it, and blob: to import the JavaScript that it writes. Never 'unsafe-eval'.
 /*
   Content-Security-Policy: default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
@@ -19,7 +19,7 @@
 
 /repl/worker.js
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 # The module's name carries its hash, so it never changes under a URL.
 /repl/*.wasm

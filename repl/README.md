@@ -1,8 +1,9 @@
 # Telos browser REPL
 
-Run Telos in your browser. A web worker runs the interpreter from
-`blood/`, compiled to WebAssembly as `artifacts/telos.wasm`. Your code
-runs locally.
+Run Telos in your browser. A web worker checks your code and
+[compiles it to JavaScript](../docs/compiled-js.md#in-a-browser) with the compiler from
+`blood/`, which is WebAssembly (`artifacts/telos-compiler.wasm`), and runs that. Your code
+stays on your machine.
 
 ```sh
 mise run repl            # also: mise run dev
@@ -37,13 +38,14 @@ mise run repl            # also: mise run dev
 
 ## How a session works (and its limits)
 
-The interpreter takes whole programs: declarations only, no top-level
+The compiler takes whole programs: declarations only, no top-level
 statements, no top-level state. The REPL builds a session on top of that without
 changing the language:
 
 - The session is a list of definition sources. **Every input re-loads the whole
   program** (all definitions, plus your expression wrapped as the body of a
-  hidden function) and runs it from scratch. Cost grows with the session size.
+  hidden function), compiles what the expression uses and runs it from scratch. Cost
+  grows with the session size.
 - So **only definitions persist.** There is no top-level `let`: a binding lives
   inside one input. Handler and machine state (`mut`, machine states) live inside
   one evaluation too; `CountingFrom(10)` starts at 10 every time. There is no
@@ -67,13 +69,13 @@ changing the language:
 
 ## Safety
 
-Nothing uses `eval` or `new Function`. Input is passed to the Telos runtime in
-the worker; the server serves only fixed static files and never receives input.
+Nothing uses `eval` or `new Function`. Input is passed to the Telos compiler in
+the worker, and the JavaScript that it writes is imported there from a blob; the server serves only fixed static files and never receives input.
 Output is inserted with `textContent` (no `innerHTML`), and the page and server
 send a Content-Security-Policy that allows only same-origin scripts and workers
 and no network connections. Only `worker.js` gets more: `connect-src 'self'` to
-fetch `telos.<sha>.wasm` beside it and `'wasm-unsafe-eval'` to compile it (never
-`'unsafe-eval'`). The worker checks the module's SHA-256 against the one it was
+fetch `telos-compiler.<sha>.wasm` beside it, `'wasm-unsafe-eval'` to compile it, and `blob:`
+scripts for what it writes (never `'unsafe-eval'`). The worker checks the module's SHA-256 against the one it was
 built with before compiling it.
 The deployed site sends the same policy (plus `frame-ancestors 'none'`,
 `nosniff`, and a few isolation headers) from `repl/_headers`; see
@@ -118,10 +120,10 @@ and sets the worker's. `repl/headers.ts` applies the file the same way for
 
 ### The Wasm module
 
-GitHub Actions attaches `telos.wasm` and `telos.wasm.json` to published
+GitHub Actions attaches `telos.wasm` and `telos-compiler.wasm`, each with a `.json`, to published
 releases and refreshes the [wasm-main prerelease](https://github.com/just-be-dev/telos/releases/tag/wasm-main)
-on pushes to main. There each build also keeps a name of its own, `telos.<digest>.wasm`
-and `.json`, after the digest of the sources it was built from. Pull requests build and
+on pushes to main. There each build also keeps names of its own, `telos.<digest>.wasm`,
+`telos-compiler.<digest>.wasm` and `.json`, after the digest of the sources it was built from. Pull requests build and
 verify the files, and build the site with them the way a deploy does.
 
 Projects has Bun but no Blood. `bun run build` reuses a verified local pair
@@ -129,7 +131,7 @@ or downloads the pair with this checkout's digest from wasm-main, so a commit th
 has moved past can still be deployed. It waits up to ten minutes for CI, which
 publishes the pair once the JavaScript suites pass on it. If the source
 digest, size or SHA-256 doesn't match, the build fails.
-The REPL ships only `dist/repl/telos.<sha16>.wasm`.
+The site uses the compiler's, and ships it as `dist/repl/telos-compiler.<sha16>.wasm`.
 
 For local edits use `mise run build:site` or `mise run repl`. Both build
 from source. `mise run wasm:artifact` generates the ignored files separately
@@ -138,7 +140,7 @@ and `mise run wasm:check --rebuild` compares them with a fresh build.
 ## Layout
 
 ```
-engine.ts    session logic over the Wasm runtime: classify input, re-load, run,
+engine.ts    session logic over the compiler: classify input, re-load, compile, run,
              answers, error positions (no DOM; test/repl-engine.test.ts)
 worker.ts    web worker: fetches, verifies and compiles the module, runs the engine
 headers.ts   _headers as Cloudflare applies it (for serve.ts and the tests)

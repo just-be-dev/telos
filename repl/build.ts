@@ -1,8 +1,8 @@
 // Bundles the REPL for the browser into dist/repl. Run with: bun repl/build.ts
 //
-// The runtime is the generated module, artifacts/telos.wasm, checked fresh
+// The compiler is the generated module, artifacts/telos-compiler.wasm, checked fresh
 // against the Blood sources first (scripts/wasm-artifact.ts; the Projects runner has
-// no Blood). It is copied in by name, as telos.<sha>.wasm, and the worker is built
+// no Blood). It is copied in by name, as telos-compiler.<sha>.wasm, and the worker is built
 // with that name and SHA-256: nothing else from artifacts/ or target/wasm/ is published.
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { verifiedArtifact } from "../scripts/wasm-artifact.ts";
@@ -11,8 +11,8 @@ const here = new URL(".", import.meta.url).pathname;
 const out = new URL("../dist/repl/", import.meta.url).pathname;
 
 export async function build(): Promise<string> {
-  const { bytes, manifest } = verifiedArtifact();
-  const wasmFile = `telos.${manifest.sha256.slice(0, 16)}.wasm`;
+  const { bytes, manifest } = verifiedArtifact("compiler");
+  const wasmFile = `telos-compiler.${manifest.sha256.slice(0, 16)}.wasm`;
   await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
   const result = await Bun.build({

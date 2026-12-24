@@ -12,18 +12,26 @@ pub fn answer(mut s: wasm.Session, op: str, input: [u8]) -> str {
 fn run(mut s: wasm.Session, op: str, input: [u8]) -> str fails { wasm.Failure } {
     if op == "load_artifact" { return s.load_artifact(input)? }
     let r = wasm.request(input)?
-    match op {
-        "load" => load(mut s, r)?
+    if compile_side(mut s, op, r, false)? is .Some(out) { return out }
+    s.run(op, r)?
+}
+
+/// Answer one of the compile side's operations; `.None` for another. With `keep` a program keeps its
+/// checked form, which `wasm.javascript` writes.
+pub fn compile_side(mut s: wasm.Session, op: str, r: wasm.Json, keep: bool) -> Option<str> fails { wasm.Failure } {
+    let out: str = match op {
+        "load" => load(mut s, r, keep)?
         "check" => check_source(r)?
         "outline" => outline(r)?
         "std" => standard_library()
         "contract" => host_contract(s, r)?
         "graph_begin" => graph_begin(mut s, r)?
         "graph_answer" => graph_answer(mut s, r)?
-        "graph_link" => graph_link(mut s, r)?
+        "graph_link" => graph_link(mut s, r, keep)?
         "graph_drop" => "{\"dropped\":${s.graphs.remove(wasm.handle(r, "graph")?).is_some()}}"
-        _ => s.run(op, r)?
+        _ => return .None
     }
+    .Some(out)
 }
 
 fn source_of(r: wasm.Json) -> core.Source fails { wasm.Failure } {
@@ -34,17 +42,17 @@ fn source_of(r: wasm.Json) -> core.Source fails { wasm.Failure } {
 
 fn syntax_failure(move d: core.Diagnostic, move located: wasm.Located) -> wasm.Failure { wasm.Failure { reason: "syntax", limitation: false, diagnostics: [move d], deciding: 0, sources: 0, located: .Some(move located) } }
 
-fn load(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+fn load(mut s: wasm.Session, r: wasm.Json, keep: bool) -> str fails { wasm.Failure } {
     let source = source_of(r)?
     let parsed = try syntax.parse(source)
     match move parsed {
         .Err(d) => fail syntax_failure(move d, .One(move source))
-        .Ok(program) => load_program(mut s, move program, .One(move source))?
+        .Ok(program) => load_program(mut s, move program, .One(move source), keep)?
     }
 }
 
 /// Check `written` and keep it as a program: the answer to its load.
-fn load_program(mut s: wasm.Session, move written: ast.Program, move located: wasm.Located) -> str fails { wasm.Failure } {
+fn load_program(mut s: wasm.Session, move written: ast.Program, move located: wasm.Located, keep: bool) -> str fails { wasm.Failure } {
     let v = check.verify(written)
     if v.report.status != check.Status.Verified {
         let rejected = v.report.status == check.Status.Rejected
@@ -54,7 +62,8 @@ fn load_program(mut s: wasm.Session, move written: ast.Program, move located: wa
         if deciding < v.report.diagnostics.len() && v.report.diagnostics[deciding].severity != wanted { deciding = 0 }
         fail wasm.Failure { reason: if rejected { "rejected" } else { "incomplete" }, limitation: !rejected, diagnostics: v.report.diagnostics.clone(), deciding, sources: 0, located: .Some(move located) }
     }
-    let loaded = try embed.Program.from_checked(check.compile(v.elaborated(), v.report))
+    let checked = check.compile(v.elaborated(), v.report)
+    let loaded = try embed.Program.from_checked(checked)
     match move loaded {
         .Err(e) => {
             let f = match e {
@@ -71,7 +80,7 @@ fn load_program(mut s: wasm.Session, move written: ast.Program, move located: wa
             for name in v.report.signatures.keys_view() { if v.report.signatures.get_view(name) is .Some(x) && x.kind == check.DeclKind.Function { functions.push(name.clone()) } }
             functions.sort()
             let sources = s.share(move located)
-            s.keep(wasm.Loaded { program: move program, sources, report: .Some(v.report.clone()) }, functions, warnings)
+            s.keep(wasm.Loaded { program: move program, sources, report: .Some(v.report.clone()), checked: if keep { .Some(move checked) } else { .None } }, functions, warnings)
         }
     }
 }
@@ -212,7 +221,7 @@ fn give(mut g: modules.ModuleGraph, a: Answered) fails { modules.AnswerError } {
 
 /// Link a complete graph and load the program, as `load` does one source. The graph is consumed
 /// whatever the outcome.
-fn graph_link(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+fn graph_link(mut s: wasm.Session, r: wasm.Json, keep: bool) -> str fails { wasm.Failure } {
     let _ = graph_at(s, r)?
     let .Some(graph) = s.graphs.remove(wasm.handle(r, "graph")?) else { fail wasm.refused("") }
     match move (try graph.link()) {
@@ -225,7 +234,7 @@ fn graph_link(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
             let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
             let ids: str = ""
             wasm.write_strings(mut ids, linked.modules)
-            let out = load_program(mut s, move program, .Linked(move linked))?
+            let out = load_program(mut s, move program, .Linked(move linked), keep)?
             "${out[0..out.len() - 1]},\"modules\":$ids}"
         }
     }

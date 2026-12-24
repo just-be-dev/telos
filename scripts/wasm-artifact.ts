@@ -1,4 +1,5 @@
-// Build a release asset locally or verify it without Blood on the Projects runner.
+// Build the release assets locally or verify them without Blood on the Projects runner: `full`,
+// telos.wasm, and `compiler`, telos-compiler.wasm, which the site ships.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -7,9 +8,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
-export const ARTIFACT = join(ROOT, "artifacts", "telos.wasm");
-export const MANIFEST = join(ROOT, "artifacts", "telos.wasm.json");
-const BUILT = join(ROOT, "target", "wasm", "telos.wasm");
+
+/** Which module: scripts/build-wasm.sh says what each has. */
+export type Flavor = "full" | "compiler";
+const FILES = { full: "telos.wasm", compiler: "telos-compiler.wasm" } as const;
+const FLAVORS = ["full", "compiler"] as const;
+
+export const artifactPath = (flavor: Flavor): string => join(ROOT, "artifacts", FILES[flavor]);
+export const manifestPath = (flavor: Flavor): string => `${artifactPath(flavor)}.json`;
+const builtPath = (flavor: Flavor): string => join(ROOT, "target", "wasm", FILES[flavor]);
 
 /** What a build reads besides the Blood modules. */
 const INPUTS = [
@@ -70,10 +77,8 @@ export function sourceDigest(): { digest: string; files: number } {
 }
 
 /** The module's name on the wasm-main release: one for each state of the sources. */
-export const releaseName = (digest: string = sourceDigest().digest): string =>
-  `telos.${digest.slice(0, 16)}.wasm`;
-
-export const readManifest = (): Manifest => JSON.parse(readFileSync(MANIFEST, "utf8"));
+export const releaseName = (flavor: Flavor, digest: string = sourceDigest().digest): string =>
+  FILES[flavor].replace(".wasm", `.${digest.slice(0, 16)}.wasm`);
 
 const REBUILD = "mise run wasm:artifact";
 
@@ -81,11 +86,15 @@ const REBUILD = "mise run wasm:artifact";
  * The artifact's bytes after checking them against the manifest and the manifest
  * against the sources. Throws, naming the fix, when either is out of date.
  */
-export function verifiedArtifact(): { bytes: Uint8Array; manifest: Manifest } {
-  if (!existsSync(ARTIFACT) || !existsSync(MANIFEST)) {
-    throw new Error(`artifacts/telos.wasm or its manifest is missing: run ${REBUILD}`);
+export function verifiedArtifact(flavor: Flavor = "full"): {
+  bytes: Uint8Array;
+  manifest: Manifest;
+} {
+  const [artifact, manifest] = [artifactPath(flavor), manifestPath(flavor)];
+  if (!existsSync(artifact) || !existsSync(manifest)) {
+    throw new Error(`artifacts/${FILES[flavor]} or its manifest is missing: run ${REBUILD}`);
   }
-  return verify(readManifest(), readFileSync(ARTIFACT));
+  return verify(JSON.parse(readFileSync(manifest, "utf8")), readFileSync(artifact));
 }
 
 export function verify(
@@ -95,13 +104,13 @@ export function verify(
   const actual = sha256(bytes);
   if (actual !== manifest.sha256 || bytes.length !== manifest.bytes) {
     throw new Error(
-      `artifacts/telos.wasm (sha256 ${actual}) is not the module its manifest records (${manifest.sha256}): run ${REBUILD}`,
+      `artifacts/${manifest.file} (sha256 ${actual}) is not the module its manifest records (${manifest.sha256}): run ${REBUILD}`,
     );
   }
   const { digest } = sourceDigest();
   if (digest !== manifest.sources.digest) {
     throw new Error(
-      `artifacts/telos.wasm is stale: the Blood sources changed since it was built (${manifest.sources.digest.slice(0, 12)} -> ${digest.slice(0, 12)}). Run ${REBUILD}`,
+      `artifacts/${manifest.file} is stale: the Blood sources changed since it was built (${manifest.sources.digest.slice(0, 12)} -> ${digest.slice(0, 12)}). Run ${REBUILD}`,
     );
   }
   return { bytes, manifest };
@@ -115,18 +124,18 @@ const BLOOD_ENV = {
   PATH: `${process.env["PATH"] ?? ""}:${homedir()}/.blood/bin`,
 };
 
-function build(): Uint8Array {
-  execFileSync(join(ROOT, "scripts", "build-wasm.sh"), {
+function build(flavor: Flavor): Uint8Array {
+  execFileSync(join(ROOT, "scripts", "build-wasm.sh"), [flavor], {
     cwd: ROOT,
     stdio: ["ignore", "inherit", "inherit"],
   });
-  return readFileSync(BUILT);
+  return readFileSync(builtPath(flavor));
 }
 
-export function update(): Manifest {
-  const bytes = build();
+export function update(flavor: Flavor): Manifest {
+  const bytes = build(flavor);
   const manifest: Manifest = {
-    file: "telos.wasm",
+    file: FILES[flavor],
     bytes: bytes.length,
     sha256: sha256(bytes),
     compiler:
@@ -136,30 +145,39 @@ export function update(): Manifest {
     sources: sourceDigest(),
   };
   mkdirSync(join(ROOT, "artifacts"), { recursive: true });
-  writeFileSync(ARTIFACT, bytes);
-  writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
+  writeFileSync(artifactPath(flavor), bytes);
+  writeFileSync(manifestPath(flavor), `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
 }
 
 if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [command, flag] = process.argv.slice(2);
+  const [command, ...rest] = process.argv.slice(2);
+  // Both modules, unless one is named.
+  const named = FLAVORS.filter((flavor) => rest.includes(flavor));
+  const flavors = named.length === 0 ? FLAVORS : named;
   try {
     if (command === "update") {
-      const m = update();
-      console.log(`artifacts/telos.wasm  ${m.bytes} bytes  sha256 ${m.sha256}`);
-    } else if (command === "check") {
-      const { manifest } = verifiedArtifact();
-      if (flag === "--rebuild") {
-        const fresh = sha256(build());
-        if (fresh !== manifest.sha256) {
-          throw new Error(
-            `a fresh build (sha256 ${fresh}) differs from artifacts/telos.wasm (${manifest.sha256}) although the sources match. Blood's output depends on the directory it builds in, so compare only builds of one checkout (${manifest.host} built the artifact)`,
-          );
-        }
+      for (const flavor of flavors) {
+        const m = update(flavor);
+        console.log(`artifacts/${m.file}  ${m.bytes} bytes  sha256 ${m.sha256}`);
       }
-      console.log(`artifacts/telos.wasm is current (sha256 ${manifest.sha256})`);
+    } else if (command === "check") {
+      for (const flavor of flavors) {
+        const { manifest } = verifiedArtifact(flavor);
+        if (rest.includes("--rebuild")) {
+          const fresh = sha256(build(flavor));
+          if (fresh !== manifest.sha256) {
+            throw new Error(
+              `a fresh build (sha256 ${fresh}) differs from artifacts/${manifest.file} (${manifest.sha256}) although the sources match. Blood's output depends on the directory it builds in, so compare only builds of one checkout (${manifest.host} built the artifact)`,
+            );
+          }
+        }
+        console.log(`artifacts/${manifest.file} is current (sha256 ${manifest.sha256})`);
+      }
     } else {
-      console.error("usage: mise run wasm:artifact | mise run wasm:check [--rebuild]");
+      console.error(
+        "usage: mise run wasm:artifact [full|compiler] | mise run wasm:check [--rebuild] [full|compiler]",
+      );
       process.exitCode = 2;
     }
   } catch (error) {

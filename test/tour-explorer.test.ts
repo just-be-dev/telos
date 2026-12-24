@@ -2,7 +2,6 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { ReplEngine } from "../repl/engine.ts";
 import { Evaluate, Explorer, Message } from "../site/tour/Explorer.ts";
 import { lessons } from "../site/tour/lessons.ts";
 import {
@@ -13,14 +12,14 @@ import {
   type Trace,
   type Values,
 } from "../site/tour/trace.ts";
-import { readWasm } from "../src/wasm/node.ts";
-
-const module = new WebAssembly.Module(readWasm());
+import { newEngine } from "./support/compiler.ts";
 
 const evaluate = (example: Example, values: Values) => {
-  const repl = ReplEngine.fromModule(module);
+  const repl = newEngine();
   return trace(example, values, (step) =>
-    Effect.sync(() => (step.type === "submit" ? repl.submit(step.input) : repl.answer(step.text))),
+    Effect.promise(async () =>
+      step.type === "submit" ? repl.submit(step.input) : repl.answer(step.text),
+    ),
   );
 };
 

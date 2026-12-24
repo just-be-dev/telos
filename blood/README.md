@@ -31,7 +31,7 @@ many comments here name its files, because they say what the code follows. `diff
 | `programs/`, `cli/programs_tests.blood` | nothing: programs with features built here first, such as derived codecs for `Result` (`differences/results.md`) and the implementation for any effect (`differences/any-effect.md`) | |
 | `jit/`, `cli/native.blood`, `cli/jitcheck.blood` | nothing: machine code for x86-64 and arm64, made while a program runs | done ([jit/README.md](jit/README.md)) |
 | `embed/` | telos-embed and the `telos` facade: load a program and run it from a host | done |
-| `wasm/`, `tools/build-wasm.sh` | telos-wasm: the module that `src/wasm/*.ts` runs, whole or without the compiler | done |
+| `wasm/`, `tools/build-wasm.sh` | telos-wasm: the module that `src/wasm/*.ts` runs, whole, without the compiler, or only the compiler (to JavaScript) | done |
 
 These were built here first:
 
@@ -66,11 +66,12 @@ What the tests prove about all this, and what they only search, is in [PROVEN.md
                                                      # conformance   out/telos-conformance --strict [--extensions]
     blood build telos.session.main -o out/telos-session  # the messages of the module, natively
                                                      # python3 -I tools/fuzz_session.py --bin out/telos-session --against OTHER
-    tools/build-wasm.sh full runtime                 # the module      ... --memory 0 --bin "tools/run-wasm.mjs out/telos.wasm"
+    tools/build-wasm.sh full runtime compiler        # the modules     ... --memory 0 --bin "tools/run-wasm.mjs out/telos.wasm"
 
 `OTHER` is another build of the same program, such as one from before a change.
 `mise run build:wasm` runs `tools/build-wasm.sh` with the right Clang and wasm-ld. The JavaScript suites run on the module with
-`TELOS_WASM=$PWD/blood/out/telos.wasm` set, and `TELOS_RUNTIME_WASM` for the one without the compiler.
+`TELOS_WASM=$PWD/blood/out/telos.wasm` set, `TELOS_RUNTIME_WASM` for the one without the compiler, and
+`TELOS_COMPILER_WASM` for the one that is only the compiler.
 
 ## Results
 
