@@ -1,0 +1,551 @@
+/// `given`s, evidence and requests, in the low form.
+///
+/// Who answers a request, and what the evidence of an interface is, depends on the handler context, a
+/// list of links in the heap (handlers.blood). Machine code walks it as `resolve_link` does. What it must
+/// know of an implementation it looks up in a row: a table with a word for each definition.
+namespace rt
+
+/// What the words of a row say, by definition or, for `ROW_BEFORE`, by symbol.
+@derive(Copy, Eq)
+pub struct RowKey { pub kind: u8, pub name: u64, pub op: u64 }
+
+/// 1 if installations of it answer for the effect named `name`.
+pub const ROW_PROVIDES: u8 = 0
+/// 1 if it is canonical.
+pub const ROW_CANONICAL: u8 = 1
+/// 1 if it implements effect number `name`.
+pub const ROW_EFFECT: u8 = 2
+/// Who answers operation `op` of effect number `name`: 0, nobody; 1, a clause that machine code cannot
+/// call; else the clause's unit plus one, doubled, plus 1 if it is canonical.
+pub const ROW_ANSWERS: u8 = 3
+/// Whether a field comes before the one named `name` in a record: 1, it does; 2, it does not; 0, this is no
+/// field that the program writes.
+pub const ROW_BEFORE: u8 = 4
+
+fn row_size(m: Machine, r: RowKey) -> u64 { if r.kind == ROW_BEFORE { m.syms.len() } else { m.defs.len() } }
+
+fn row_words(m: Machine, r: RowKey) -> Vec<u64> {
+    if r.kind != ROW_BEFORE { return [row_word(m, r, d) for d in 0..m.defs.len()] }
+    let out = Vec.filled(m.syms.len(), 0)
+    for pc in 1..m.bc.len() {
+        if ins_op(m.bc[pc]) != I_RECORD { continue }
+        let node = m.bc_node[pc].to_u64()
+        for i in 0..m.code[node + 3].to_u64() {
+            let s = m.code[node + 4 + 2 * i].to_u64()
+            if s != NO_SYM && out[s] == 0 { out[s] = if before(m, s, r.name) { 1 } else { 2 } }
+        }
+    }
+    out
+}
+
+/// Word `d` of row `r`.
+fn row_word(m: Machine, r: RowKey, d: u64) -> u64 {
+    let own = m.defs[d].effect
+    match r.kind {
+        ROW_PROVIDES => if provides(m, own, r.name) { 1 } else { 0 }
+        ROW_CANONICAL => if m.defs[d].canonical { 1 } else { 0 }
+        ROW_EFFECT => if own == r.name { 1 } else { 0 }
+        _ => {
+            if !provides(m, own, m.effects[r.name].name) { return 0 }
+            let op = own_op(m, d, r.name, r.op)
+            if m.defs[d].machine || op >= m.defs[d].units.len() || !is_direct(m, m.defs[d].units[op]) { return 1 }
+            for c in m.defs[d].clauses { if c.op == op && c.resume != NO_SYM { return 1 } }
+            ((m.defs[d].units[op] + 1) << 1) | (if m.defs[d].canonical { 1 } else { 0 })
+        }
+    }
+}
+
+/// Operation `op` of `effect` as definition `d` numbers it (`dispatch`).
+fn own_op(m: Machine, d: u64, effect: u64, op: u64) -> u64 {
+    let own = m.defs[d].effect
+    if own != effect && m.effects[own].name != m.effects[effect].name && find_op(m, own, m.effects[effect].ops[op].name) is .Some(o) { o } else { op }
+}
+
+/// Where row `r` starts among the rows.
+fn Builder.row(mut b: Builder, m: Machine, kind: u8, name: u64, op: u64) -> u64 {
+    let r = RowKey { kind, name, op }
+    let at_: u64 = 0
+    for q in m.jit.row_keys {
+        if q == r { return at_ }
+        at_ += row_size(m, q)
+    }
+    for q in b.u.rows {
+        if q == r { return at_ }
+        at_ += row_size(m, q)
+    }
+    b.u.rows.push(r)
+    at_
+}
+
+/// Word `k` + the definition of installation `inst`.
+fn Builder.look_up(mut b: Builder, inst: u32, k: u64) -> u32 {
+    let h = b.load(inst, 0)
+    let def = b.with_k(L_SHR, h, 40)
+    b.with_k(L_ROW, def, k)
+}
+
+/// The link that `resolve_link` finds from context `ctx` for the effect named `name`, or 0.
+fn Builder.resolve(mut b: Builder, m: Machine, ctx: u32, name: u64) -> u32 {
+    let row = b.row(m, ROW_PROVIDES, name, 0)
+    let l = b.fresh()
+    let more = b.new_label()
+    let next = b.new_label()
+    let named = b.new_label()
+    let done = b.new_label()
+    b.put(Low { op: L_MOVE, d: l, x: ctx })
+    b.place(more)
+    b.branch(l, EQ, 0, done)
+    let only = b.load(l, 1 + L_ONLY)
+    b.branch(only, NE, 0, named)
+    let inst = b.load(l, 1 + L_INST)
+    b.branch(inst, EQ, 0, next)
+    let yes = b.look_up(inst, row)
+    b.branch(yes, NE, 0, done)
+    b.place(next)
+    let up = b.load(l, 1 + L_PARENT)
+    b.put(Low { op: L_MOVE, d: l, x: up })
+    b.jump(more)
+    b.place(named)
+    b.branch(only, NE, raw(name + 1), next)
+    b.place(done)
+    l
+}
+
+/// The evidence of `name` in context `ctx` (`capture_evidence`), or `none`.
+fn Builder.evidence(mut b: Builder, m: Machine, ctx: u32, name: u64, none: u64) -> u32 {
+    let l = b.resolve(m, ctx, name)
+    let d = b.fresh()
+    let own = b.new_label()
+    let done = b.new_label()
+    b.put(Low { op: L_CONST, d, k: none })
+    b.branch(l, EQ, 0, done)
+    let rec = b.load(l, 1 + L_REC)
+    b.branch(rec, EQ, 0, own)
+    b.put(Low { op: L_LOAD, d, x: l, k: 8 * (1 + L_CELL) })
+    b.jump(done)
+    b.place(own)
+    let inst = b.load(l, 1 + L_INST)
+    b.branch(inst, EQ, 0, done)
+    b.put(Low { op: L_MOVE, d, x: inst })
+    b.place(done)
+    d
+}
+
+// --- requests -------------------------------------------------------------------------------
+
+/// A request with the `n` arguments from register `x`, whose answer goes to register `a`: to whoever
+/// answers it here, or to the installation `to`. `last`: the clause or body ends in it.
+fn Builder.request(mut b: Builder, m: Machine, a: u64, x: u64, n: u64, c: Cell, to: u32, last: bool = false) -> bool {
+    if n + 2 > MAX_ARGS || m.effects[c.effect].host_only {
+        b.step_out()
+        return false
+    }
+    let i = b.u.cells.len()
+    if !b.dry { b.u.cells.push(c) }
+    let at_ = b.cells_at + CELL_WORDS * i
+    let id = m.jit.cells.len() + i
+    let t = b.new_exit(if to == NO_V { Z_PERFORM } else { Z_STEP }, b.pc, id)
+    let ctx = b.state(S_CTX)
+    let prompt = b.state(S_PROMPT)
+    let key = if to == NO_V { ctx } else { to }
+    let inst = b.fresh()
+    let outer = b.fresh()
+    let below = b.fresh()
+    let unit = b.fresh()
+    let miss = b.new_label()
+    let go = b.new_label()
+    let was = b.state(at_ + CELL_CTX)
+    b.put(Low { op: L_BRANCH, cond: NE, x: key, y: was, t: miss })
+    let was2 = b.state(at_ + CELL_PROMPT)
+    b.put(Low { op: L_BRANCH, cond: NE, x: prompt, y: was2, t: miss })
+    b.put(Low { op: L_STATE, d: inst, k: at_ + CELL_INST })
+    b.put(Low { op: L_STATE, d: outer, k: at_ + CELL_OUTER })
+    b.put(Low { op: L_STATE, d: below, k: at_ + CELL_BELOW })
+    b.put(Low { op: L_STATE, d: unit, k: at_ + CELL_UNIT })
+    let active = b.load(inst, 1 + IN_ACTIVE)
+    b.branch(active, NE, 0, go)
+    b.place(miss)
+    b.answerer(m, c, to, key, prompt, t, inst, outer, below, unit)
+    for w in [(CELL_CTX, key), (CELL_PROMPT, prompt), (CELL_INST, inst), (CELL_OUTER, outer), (CELL_BELOW, below), (CELL_UNIT, unit)] { b.put(Low { op: L_SET_STATE, x: w.1, k: at_ + w.0 }) }
+    b.place(go)
+    // The step that makes the request, and the pause that could follow it.
+    // Both are there before either is taken, since the exit gives nothing back.
+    b.put(Low { op: L_SPEND, k: (8 << 8) | SPEND_0, t })
+    b.put(Low { op: L_ROOM, k: 2, t })
+    b.put(Low { op: L_SPEND, k: SPEND_0 + 1, t })
+    b.put(Low { op: L_SET_STATE, x: outer, k: S_CTX })
+    b.put(Low { op: L_SET_STATE, x: below, k: S_PROMPT })
+    let env = b.load(inst, 1 + IN_ENV)
+    let own = b.load(inst, 1 + IN_STATE)
+    let d = b.fresh()
+    if !b.dry {
+        let args: Vec<u32> = []
+        for j in 0..n { args.push(b.reg(x + j)) }
+        args.push(env)
+        args.push(own)
+        let first = b.u.args.len().to_u32()
+        for v in args { b.u.args.push(v) }
+        let from = b.u.held.len().to_u32()
+        if !last { let _ = b.hold(b.pc + 1, a) }
+        b.u.held.push(Held { reg: HELD_INST, v: inst, k: 0 })
+        let taken = b.taken()
+        b.u.sites.push(Site { pc: (b.pc + 1).to_u32(), capture: c.capture, from, to: b.u.held.len().to_u32(), first, count: (n + 2).to_u32(), cell: id.to_u32(), taken, gone: last })
+        b.put(Low { op: L_CALL, d, x: unit, t: (b.u.sites.len() - 1).to_u32() })
+        // Back from the clause: an `error` value, or no steps left, is for the interpreter.
+        let kept = b.u.held.len().to_u32()
+        if !last { let _ = b.hold(b.pc + 1, a) }
+        b.u.held.push(Held { reg: HELD_INST, v: inst, k: 0 })
+        b.u.held.push(Held { reg: HELD_VALUE, v: d, k: 0 })
+        b.u.exits.push(Exit { pc: (b.pc + 1).to_u32(), kind: Z_ANSWER, need: id.to_u32(), from: kept, to: b.u.held.len().to_u32(), taken, gone: last })
+        let back = (b.u.exits.len() - 1).to_u32()
+        if !c.capture { b.put(Low { op: L_NO_ERROR, x: d, t: back }) }
+        if last {
+            // The value goes on to whoever takes this unit's.
+            b.put(Low { op: L_SPEND, k: (2 << 8) | (SPEND_0 + 1), t: back })
+            b.put(Low { op: L_RETURN, x: d })
+        } else { b.put(Low { op: L_SPEND, k: (4 << 8) | (SPEND_0 + 3), t: back }) }
+        b.put(Low { op: L_SET_STATE, x: ctx, k: S_CTX })
+        b.put(Low { op: L_SET_STATE, x: prompt, k: S_PROMPT })
+    }
+    if last { return false }
+    b.set(a, d, fact(if c.capture { K_ANY } else { K_FINE }))
+    true
+}
+
+/// Find who answers request `c`, as `dispatch` and `handle` do: the installation, the context and the prompt its
+/// clause runs in, and the clause. Leaves by exit `t` if machine code cannot call it.
+fn Builder.answerer(mut b: Builder, m: Machine, c: Cell, to: u32, ctx: u32, prompt: u32, t: u32, inst: u32, outer: u32, below: u32, unit: u32) {
+    if to == NO_V {
+        let l = b.resolve(m, ctx, m.effects[c.effect].name)
+        b.put(Low { op: L_LEAVE_IF, cond: EQ, x: l, k: 0, t })
+        let rec = b.load(l, 1 + L_REC)
+        b.put(Low { op: L_LEAVE_IF, cond: NE, x: rec, k: 0, t })
+        b.put(Low { op: L_LOAD, d: inst, x: l, k: 8 * (1 + L_INST) })
+        b.put(Low { op: L_LEAVE_IF, cond: EQ, x: inst, k: 0, t })
+    } else { b.put(Low { op: L_MOVE, d: inst, x: to }) }
+    let active = b.load(inst, 1 + IN_ACTIVE)
+    b.put(Low { op: L_LEAVE_IF, cond: EQ, x: active, k: 0, t })
+    let forward = b.load(inst, 1 + IN_FORWARD)
+    b.put(Low { op: L_LEAVE_IF, cond: NE, x: forward, k: 0, t })
+    let row = b.row(m, ROW_ANSWERS, c.effect, c.op)
+    let who = b.look_up(inst, row)
+    b.put(Low { op: L_LEAVE_IF, cond: LT, x: who, k: 2, t })
+    let up = b.with_k(L_SHR, who, 1)
+    b.put(Low { op: L_SUB_WRAP, d: unit, x: up, k: 1 })
+    b.put(Low { op: L_LOAD, d: outer, x: inst, k: 8 * (1 + IN_OUTER) })
+    let p = b.fresh()
+    let seek = b.new_label()
+    let alone = b.new_label()
+    let got = b.new_label()
+    let done = b.new_label()
+    b.put(Low { op: L_MOVE, d: p, x: prompt })
+    b.place(seek)
+    b.branch(p, EQ, 0, alone)
+    let i = b.load(p, 2)
+    b.put(Low { op: L_BRANCH, cond: EQ, x: i, y: inst, t: got })
+    let q = b.load(p, 5)
+    b.put(Low { op: L_MOVE, d: p, x: q })
+    b.jump(seek)
+    // Its prompt is not on this stack. Canonical evidence then runs in place.
+    b.place(alone)
+    b.put(Low { op: L_LEAVE_IF, cond: NONE_SET, x: who, k: 1, t })
+    b.put(Low { op: L_MOVE, d: below, x: prompt })
+    b.jump(done)
+    b.place(got)
+    b.put(Low { op: L_LOAD, d: below, x: p, k: 8 * 5 })
+    b.place(done)
+}
+
+/// Operation `name` of the interface whose evidence is in register `x`, as a function, in register `a`, if only
+/// one operation of all has that name.
+fn Builder.select(mut b: Builder, m: Machine, a: u64, x: u64, name: u64) -> bool {
+    let f = b.now[x]
+    if f.kind != K_ANY && f.kind != K_FINE { return false }
+    let effect = NO_SYM
+    let op: u64 = 0
+    for d in m.defs {
+        if d.effect == effect { continue }
+        if find_op(m, d.effect, name) is .Some(o) {
+            if effect != NO_SYM || m.effects[d.effect].ops[o].arity == 0 { return false }
+            effect = d.effect
+            op = o
+        }
+    }
+    if effect == NO_SYM { return false }
+    let v = x.to_u32()
+    let kind = b.kind_of(v)
+    b.leave_if(kind, NE, O_INST)
+    let row = b.row(m, ROW_EFFECT, effect, 0)
+    let yes = b.look_up(v, row)
+    b.leave_if(yes, EQ, 0)
+    let active = b.load(v, 1 + IN_ACTIVE)
+    b.leave_if(active, EQ, 0)
+    let o = b.alloc(3)
+    b.delivered()
+    b.fill_word(o, 0, O_OPREF | (2 << 8) | (effect << 40))
+    b.fill_word(o, 1, raw(op))
+    b.put(Low { op: L_STORE, x: o, y: v, k: 16 })
+    b.set(a, o, Fact { kind: K_OPREF, k: O_OPREF | (op << 8) | (effect << 40) })
+    true
+}
+
+/// Count the steps of an instruction that hands its value to its own unit (`give`).
+fn Builder.delivered(mut b: Builder) {
+    let t = b.new_exit(Z_STEP, b.pc, 0)
+    b.put(Low { op: L_SPEND, k: (3 << 8) | (SPEND_0 + 2), t })
+}
+
+// --- `given` --------------------------------------------------------------------------------
+
+/// The implementation that register `x` is known to hold, configured, if its setup only computes.
+fn Builder.plain_def(b: Builder, m: Machine, x: u64) -> Option<u64> {
+    let f = b.now[x]
+    let def: u64 = if f.kind == K_WORD && is_imm(f.k, IMM_HANDLER) { f.k >> 8 } else if f.kind == K_OBJECT && f.k & 255 == O_CONFIG { f.k >> 40 } else { return .None }
+    if (f.kind == K_WORD && !m.defs[def].params.is_empty()) || !computes_setup(m, def) { return .None }
+    .Some(def)
+}
+
+/// Run unit `u`, the body of the `given` here that installs register `x`, whose value goes to register `a` (installs.blood).
+fn Builder.given(mut b: Builder, m: Machine, a: u64, x: u64, u: u64) -> bool {
+    if !is_direct(m, u) {
+        b.step_out()
+        return false
+    }
+    let node = m.bc_node[b.pc].to_u64()
+    let sym_ = m.code[node + 5].to_u64()
+    let only = m.code[node + 6].to_u64()
+    // This frame meanwhile, what the machine has above it, the context, and what the alias is.
+    let frame = b.fresh()
+    let top = b.fresh()
+    let ctx = b.fresh()
+    let alias = b.fresh()
+    let ready = b.new_label()
+    let slow = b.new_label()
+    let t = b.new_exit(Z_WITH, b.pc, b.u.entries.len())
+    if b.plain_def(m, x) is .Some(def) { b.install(m, x, u, def, node, sym_, t, frame, top, ctx, alias, ready) } else { b.bind_again(m, x, node, sym_, only, t, slow, frame, top, ctx, alias, ready) }
+    b.place(slow)
+    b.put(Low { op: L_LEAVE, t })
+    let on = b.new_label()
+    b.place(on)
+    if !b.dry {
+        let from = b.u.held.len().to_u32()
+        b.u.entries.push(Entry { pc: b.pc.to_u32(), label: on, from, to: from, quiet: true, taken: false, given: true })
+    }
+    for w in [(frame, S_VAL), (top, S_EXIT), (ctx, S_CTX), (alias, S_ALIAS)] { b.put(Low { op: L_STATE, d: w.0, k: w.1 }) }
+    b.place(ready)
+    let d = b.fresh()
+    let back: u32 = 0
+    if !b.dry {
+        let first = b.u.args.len().to_u32()
+        for v in [frame, alias] { b.u.args.push(v) }
+        let from = b.u.held.len().to_u32()
+        for h in [(HELD_FRAME, frame), (HELD_TOP, top), (HELD_CTX, ctx)] { b.u.held.push(Held { reg: h.0, v: h.1, k: 0 }) }
+        b.u.sites.push(Site { pc: (b.pc + 1).to_u32(), capture: false, from, to: from + 3, first, count: 2, cell: NO_V, taken: false, given: true })
+        let kept = b.u.held.len().to_u32()
+        for h in [(HELD_FRAME, frame), (HELD_TOP, top), (HELD_CTX, ctx), (HELD_VALUE, d)] { b.u.held.push(Held { reg: h.0, v: h.1, k: 0 }) }
+        b.u.exits.push(Exit { pc: (b.pc + 1).to_u32(), kind: Z_WITHOUT, need: 0, from: kept, to: kept + 4, taken: false })
+        back = (b.u.exits.len() - 1).to_u32()
+        b.put(Low { op: L_CALL, d, k: u, t: (b.u.sites.len() - 1).to_u32() })
+    }
+    // What `resume_handler` does with an installation of its own, and with one bound again.
+    let bound = b.new_label()
+    let done = b.new_label()
+    let h = b.load(top, 0)
+    let kind = b.with_k(L_AND, h, 255)
+    b.branch(kind, NE, F_PROMPT, bound)
+    b.put(Low { op: L_SPEND, k: (5 << 8) | (SPEND_0 + 4), t: back })
+    let inst = b.load(top, 2)
+    b.fill_word(inst, 1 + IN_ACTIVE, 0)
+    let outer = b.load(top, 3)
+    b.put(Low { op: L_SET_STATE, x: outer, k: S_CTX })
+    let below = b.load(top, 5)
+    b.put(Low { op: L_SET_STATE, x: below, k: S_PROMPT })
+    b.put(Low { op: L_FREE, k: 2 })
+    b.jump(done)
+    b.place(bound)
+    b.put(Low { op: L_SPEND, k: (4 << 8) | (SPEND_0 + 3), t: back })
+    let was = b.load(top, 2)
+    b.put(Low { op: L_SET_STATE, x: was, k: S_CTX })
+    b.put(Low { op: L_FREE, k: 1 })
+    b.place(done)
+    let changed = outer_uses(m, b.pc).writes
+    for r in changed {
+        if r < b.regs && r != a {
+            if b.live.has(b.pc + 1, r) { b.put(Low { op: L_LOAD, d: r.to_u32(), x: frame, k: 8 * (3 + r) }) }
+            b.now[r] = fact(K_ANY)
+        }
+    }
+    b.set(a, d, fact(K_FINE))
+    true
+}
+
+/// `d` = a new object for this unit's frame, which goes on after the `given`, and `more` words above it.
+fn Builder.stand(mut b: Builder, d: u32, more: u64) {
+    let o = b.alloc(3 + b.regs + more)
+    b.fill_word(o, 0, F_FUN | ((b.regs + 2) << 8))
+    b.fill_word(o, 1, 0)
+    b.fill_word(o, 2, raw(b.pc + 1))
+    for r in 0..b.regs { if b.live.has(b.pc, r) { b.fill(o, 3 + r, r) } else { b.fill_word(o, 3 + r, 0) } }
+    b.put(Low { op: L_MOVE, d, x: o })
+}
+
+/// Fill the words from `i` of the object `x`: registers of the low form, or with `NO_V` constants.
+fn Builder.words(mut b: Builder, x: u32, i: u64, ws: Vec<(u32, u64)>) {
+    for j in 0..ws.len() { if ws[j].0 == NO_V { b.fill_word(x, i + j, ws[j].1) } else { b.put(Low { op: L_STORE, x, y: ws[j].0, k: 8 * (i + j) }) } }
+}
+
+/// The steps and the frames of a `given`, all there before any is taken.
+fn Builder.count_given(mut b: Builder, steps: u64, frames: u64, t: u32) {
+    b.put(Low { op: L_SPEND, k: (16 << 8) | SPEND_0, t })
+    b.put(Low { op: L_ROOM, k: frames, t })
+    b.put(Low { op: L_SPEND, k: SPEND_0 + steps, t })
+}
+
+/// `install`, the setup of `def` and `installed`.
+fn Builder.install(mut b: Builder, m: Machine, x: u64, u: u64, def: u64, node: u64, name: u64, t: u32, frame: u32, top: u32, ctx: u32, alias: u32, ready: u32) {
+    let outer = b.state(S_CTX)
+    let env = b.setup(m, def, x, outer, t)
+    b.stand(frame, 6 + 6 + 3 + 7)
+    b.count_given(2, 3, t)
+    let at_ = 3 + b.regs
+    let inst = b.with_k(L_ADD_WRAP, frame, 8 * at_)
+    let link = b.with_k(L_ADD_WRAP, inst, 8 * 6)
+    let owner = b.with_k(L_ADD_WRAP, link, 8 * 6)
+    let prompt = b.with_k(L_ADD_WRAP, owner, 8 * 3)
+    let below = b.state(S_PROMPT)
+    b.words(frame, at_, [(NO_V, O_INST | (IN_WORDS << 8) | (def << 40)), (env, 0), (outer, 0), (NO_V, raw(1)), (NO_V, UNIT), (NO_V, 0)])
+    b.words(frame, at_ + 6, [(NO_V, O_CTX | (5 << 8)), (inst, 0), (NO_V, 0), (outer, 0), (NO_V, 0), (NO_V, 0)])
+    b.words(frame, at_ + 12, [(NO_V, F_OWNER | (2 << 8) | (node << 40)), (frame, 0), (inst, 0)])
+    // The depth below it is for `stand_given`.
+    b.words(frame, at_ + 15, [(NO_V, F_PROMPT | (6 << 8) | (node << 40)), (owner, 0), (inst, 0), (outer, 0), (NO_V, raw(1)), (below, 0), (NO_V, 0)])
+    if name != NO_SYM && m.defs[def].canonical { b.fill_reserved(inst, outer, name) }
+    b.put(Low { op: L_SET_STATE, x: link, k: S_CTX })
+    b.put(Low { op: L_SET_STATE, x: prompt, k: S_PROMPT })
+    for q in [(top, prompt), (ctx, link), (alias, inst)] { b.put(Low { op: L_MOVE, d: q.0, x: q.1 }) }
+    b.jump(ready)
+}
+
+/// `fill_slots`, for a canonical installation.
+fn Builder.fill_reserved(mut b: Builder, inst: u32, from: u32, name: u64) {
+    let l = b.fresh()
+    let more = b.new_label()
+    let next = b.new_label()
+    let done = b.new_label()
+    b.put(Low { op: L_MOVE, d: l, x: from })
+    b.place(more)
+    b.branch(l, EQ, 0, done)
+    let rec = b.load(l, 1 + L_REC)
+    b.branch(rec, NE, raw(name + 1), next)
+    let cell = b.load(l, 1 + L_CELL)
+    let v = b.load(cell, 1)
+    b.branch(v, NE, 0, next)
+    b.put(Low { op: L_STORE, x: cell, y: inst, k: 8 })
+    b.place(next)
+    let up = b.load(l, 1 + L_PARENT)
+    b.put(Low { op: L_MOVE, d: l, x: up })
+    b.jump(more)
+    b.place(done)
+}
+
+/// Install the evidence in register `x` again, under a name of its own, or reserve its place (`F_REBIND`).
+fn Builder.bind_again(mut b: Builder, m: Machine, x: u64, node: u64, name: u64, only: u64, t: u32, slow: u32, frame: u32, top: u32, ctx: u32, alias: u32, ready: u32) {
+    let f = b.now[x]
+    if f.kind != K_ANY && f.kind != K_FINE && !(f.kind == K_WORD && f.k == UNIT) { return }
+    let v = b.reg(x)
+    let nothing = b.new_label()
+    let some = b.new_label()
+    let tag = b.with_k(L_AND, v, 7)
+    b.branch(tag, NE, TAG_PTR, nothing)
+    let h = b.load(v, 0)
+    let kind = b.with_k(L_AND, h, 255)
+    b.branch(kind, NE, O_INST, slow)
+    let active = b.load(v, 1 + IN_ACTIVE)
+    b.branch(active, EQ, 0, slow)
+    b.jump(some)
+    b.place(nothing)
+    if only == NO_SYM { b.jump(slow) } else { b.branch(v, NE, UNIT, slow) }
+    b.place(some)
+    b.stand(frame, 3 + 6 + 2)
+    b.count_given(1, 2, t)
+    let at_ = 3 + b.regs
+    let outer = b.state(S_CTX)
+    let bind = b.with_k(L_ADD_WRAP, frame, 8 * at_)
+    let link = b.with_k(L_ADD_WRAP, bind, 8 * 3)
+    b.words(frame, at_, [(NO_V, F_REBIND | (2 << 8) | (node << 40)), (frame, 0), (outer, 0)])
+    let named: u64 = if only == NO_SYM { 0 } else { raw(only + 1) }
+    b.words(frame, at_ + 3, [(NO_V, O_CTX | (5 << 8)), (v, 0), (NO_V, named), (outer, 0), (NO_V, 0), (NO_V, 0)])
+    let done = b.new_label()
+    let reserved = b.new_label()
+    // An object of no use, unless a place is reserved.
+    b.words(frame, at_ + 9, [(NO_V, O_RECCELL | (1 << 8)), (NO_V, 0)])
+    if only != NO_SYM { b.branch(v, EQ, UNIT, reserved) }
+    if name != NO_SYM {
+        let row = b.row(m, ROW_CANONICAL, 0, 0)
+        let yes = b.look_up(v, row)
+        b.branch(yes, EQ, 0, done)
+        b.fill_reserved(v, outer, name)
+    }
+    b.jump(done)
+    b.place(reserved)
+    b.words(frame, at_ + 4, [(NO_V, 0)])
+    if name != NO_SYM {
+        let cell = b.with_k(L_ADD_WRAP, link, 8 * 6)
+        b.words(frame, at_ + 7, [(NO_V, raw(name + 1)), (cell, 0)])
+    }
+    b.place(done)
+    b.put(Low { op: L_SET_STATE, x: link, k: S_CTX })
+    for q in [(top, bind), (ctx, link), (alias, v)] { b.put(Low { op: L_MOVE, d: q.0, x: q.1 }) }
+    b.jump(ready)
+}
+
+/// What the plain setup of `def`, configured by register `x`, makes for its clauses.
+fn Builder.setup(mut b: Builder, m: Machine, def: u64, x: u64, ctx: u32, t: u32) -> u32 {
+    let u = m.defs[def].setup_unit
+    let at_: Vec<(u32, u64)> = Vec.filled(unit_regs(m, u), (NO_V, 0))
+    for i in 0..m.defs[def].params.len() { at_[i] = (b.load(x.to_u32(), 1 + i), 0) }
+    for pc in unit_entry(m, u)..unit_end(m, u) {
+        let w = m.bc[pc]
+        let a = ins_a(w)
+        let r = ins_b(w)
+        let c = ins_c(w)
+        match ins_op(w) {
+            I_INT => at_[a] = (NO_V, imm_bc(w))
+            I_CONST => at_[a] = (NO_V, m.consts[c])
+            I_MOVE => at_[a] = at_[r]
+            I_MOVE_CHECKED => {
+                if at_[r].0 != NO_V { b.put(Low { op: L_NO_ERROR, x: at_[r].0, t }) }
+                at_[a] = at_[r]
+            }
+            I_MOVE_OUT => {
+                at_[a] = at_[r]
+                at_[r + 1] = (NO_V, 0)
+            }
+            I_BOX => {
+                let o = b.alloc(3)
+                b.words(o, 0, [(NO_V, O_BOX | (2 << 8)), at_[r], (NO_V, 0)])
+                at_[a] = (o, 0)
+            }
+            I_TUPLE | I_CLOSURE => {
+                let n = if ins_op(w) == I_TUPLE { c } else { m.units[2 * c + 1] & 0xFFFF_FFFF }
+                let o = b.alloc(1 + n)
+                b.fill_word(o, 0, if ins_op(w) == I_TUPLE { O_TUPLE | (n << 8) } else { O_CLOSURE | (n << 8) | (c << 40) })
+                let ws: Vec<(u32, u64)> = []
+                for i in 0..n { ws.push(at_[r + i]) }
+                b.words(o, 1, ws)
+                at_[a] = (o, 0)
+            }
+            I_INCOMING | I_EVIDENCE => {
+                let node = m.bc_node[pc].to_u64()
+                at_[a] = (if ins_op(w) == I_EVIDENCE { b.evidence(m, ctx, c, UNIT) } else { b.evidence(m, ctx, m.code[node + 4].to_u64(), imm(IMM_EFFECT, m.code[node + 3].to_u64())) }, 0)
+            }
+            _ => {
+                // I_INSTALLED
+                if at_[a].0 != NO_V { return at_[a].0 }
+                let d = b.fresh()
+                b.put(Low { op: L_CONST, d, k: at_[a].1 })
+                return d
+            }
+        }
+    }
+    ctx
+}

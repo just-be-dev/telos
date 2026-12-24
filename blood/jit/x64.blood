@@ -457,6 +457,13 @@ fn X64.instruction(mut w: X64, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             w.exit_if(0, l.t)
             w.put(p, l.d, RAX)
         }
+        L_ROW => {
+            let x = w.get(p, l.x, RAX)
+            w.s.rm(0x8B, R11, R15, 8 * S_ROWS)
+            let d = w.target(p, l.d, RAX)
+            w.s.rmx(0x8B, d, R11, x, 3, 8 * l.k)
+            w.put(p, l.d, d)
+        }
         L_KEY => {
             let x = w.get(p, l.x, RAX)
             w.s.rm(0x8B, R11, R15, 8 * S_KEYS)
@@ -580,6 +587,7 @@ fn X64.instruction(mut w: X64, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             w.exit_if(2, l.t)
             w.s.ri(5, RBP, l.k)
         }
+        L_FREE => w.s.ri(0, RBP, l.k)
         L_INNER => {
             // test byte [rsp + frame + 8], MODE_OUTER
             w.s.b1(0xF6)
