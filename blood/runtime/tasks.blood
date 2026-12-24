@@ -8,7 +8,7 @@
 ///
 /// A task whose operation reaches the host parks; when no task can run, the run waits on the
 /// host or is deadlocked. Cancellation is delivered at turn boundaries and when a task waits;
-/// a task in a release defers it.
+/// a task that acquires or releases a resource defers it (§9.7).
 namespace rt
 
 /// Whether the machine is between turns.
@@ -110,7 +110,7 @@ fn forget_waits(mut m: Machine, task: u64) {
 }
 
 /// Task `id`, the current one, was cancelled: withdraw its request and unwind it. `request_cancel`
-/// leaves out a task in a release.
+/// leaves out a task that acquires or releases.
 fn cancel_current(mut m: Machine, id: u64) {
     forget_waits(mut m, id)
     trace_unasked(mut m, TO_CANCELLED, "")
@@ -149,9 +149,19 @@ fn joined(mut m: Machine, w: Wake, site: u64) fails { Trap } {
         let e = err_value(mut m, w.value)
         return give(mut m, e)
     }
+    // An acquire can't finish without the value. Whoever cancelled that task has asked this one to stop too.
+    if m.cancel_requested && !within(m, m.k, F_RELEASE) {
+        m.cancel_requested = false
+        return transfer(mut m, TR_CANCEL, 0, 0)
+    }
     // Its sibling failed, which cancelled it. The owner of the scope leaves the callback with that failure.
     let scopes = m.sched.tasks[m.sched.current].fiber.scopes.clone()
     for s in scopes { if !m.sched.scopes[s].failures.is_empty() { return transfer(mut m, TR_SCOPE, 0, s) } }
+    // The host gave up on that task, and both belong to an acquire (§9.7): this one can't go on either.
+    if !within(m, m.k, F_RELEASE) {
+        m.sched.tasks[m.sched.current].cancel = CN_DELIVERED
+        return transfer(mut m, TR_CANCEL, 0, 0)
+    }
     fail trap(mut m, "control", "Joined a task that was cancelled; it has no value (provisional)", site)
 }
 
@@ -336,10 +346,13 @@ fn answer_task(mut m: Machine, v: u64) {
 }
 
 /// The host cancels at request `w`: the whole run is cancelled, from the root. `false`: the request
-/// stays outstanding, for a release that finishes first or an actor that still serves one.
-fn cancel_tasks(mut m: Machine, w: HostWait) -> bool {
+/// stays outstanding, for an acquire or a release that finishes first or an actor that still serves one.
+/// `failed`: the host won't answer it, so an acquire that needs the answer ends here.
+fn cancel_tasks(mut m: Machine, w: HostWait, failed: bool) -> bool {
+    let ends = failed && give_up(mut m, w.task)
     m.sched.inbox.push(HostEvent { key: 0, task: 0, branch: 0, value: 0 })
-    if within(m, m.sched.tasks[w.task].fiber.k, F_RELEASE) { return false }
+    if ends { return true }
+    if masks(m, m.sched.tasks[w.task].fiber.k) { return false }
     let s = m.sched.tasks[w.task].scope
     while s != NO_TASK {
         if m.sched.scopes[s].masked { return false }
@@ -348,15 +361,31 @@ fn cancel_tasks(mut m: Machine, w: HostWait) -> bool {
     true
 }
 
-/// The host cannot serve request `id`: the run fails with `d` once every task has unwound.
-/// `false`: the request was withdrawn meanwhile.
-pub fn fail_request(mut m: Machine, id: u64, move d: core.Diagnostic) -> bool {
-    let found = false
-    let old = std.mem.take(mut m.sched.host)
-    for w in old { if w.id == id { found = true } else { m.sched.host.push(w) } }
-    if found {
-        m.defects.push(move d)
-        fail_tasks(mut m, m.defects.len() - 1)
+/// Task `task` won't get the answer it waits for. Stop it now, also in an acquire. If it runs a call for an actor, that is
+/// the caller, and the actor goes on. A release keeps waiting. `true`: `task` itself stops. `false` also where no acquire
+/// needs the answer, so that an ordinary cancellation is enough.
+fn give_up(mut m: Machine, task: u64) -> bool {
+    let stops = task
+    let t = task
+    let acquires = false
+    loop {
+        if within(m, stack_of(m, t), F_RELEASE) { return false }
+        if within(m, stack_of(m, t), F_ACQUIRE) { acquires = true }
+        let call = find_frame(m, stack_of(m, t), F_ACTOR_REPLY)
+        let s = m.sched.tasks[t].scope
+        if call != 0 {
+            let caller = field(m, call, 1) >> 3
+            if !is_pending(m, caller) { return false }
+            t = caller >> 32
+            stops = t
+        } else if s == NO_TASK { break } else {
+            t = m.sched.scopes[s].owner
+            // It waits for an actor to start.
+            let k = m.sched.tasks[t].fiber.k
+            if m.sched.tasks[t].state == TS_PARKED && kind_of(m, k) == F_ACTOR && field(m, k, 1) == raw(s) { stops = t }
+        }
     }
-    found
+    if !acquires { return false }
+    m.sched.inbox.push(HostEvent { key: 0, task: stops, branch: 1, value: 0 })
+    stops == task
 }

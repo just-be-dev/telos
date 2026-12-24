@@ -18,7 +18,7 @@ struct Word { text: str, kind: Kind, ops: Vec<u64>, nth: u64 }
 struct Op { name: str, at: str, asks: str, sends: Vec<u64> }
 
 /// In state `from` the host's move `on` makes the program add the records `does` and be in `to`.
-/// `waits`: a release is running, so the operation stays pending (docs/wasm-protocol.md, `cancel`).
+/// `waits`: an acquire or a release is running, so the operation stays pending (docs/wasm-protocol.md, `cancel`).
 struct Rule { from: u64, on: u64, does: Vec<u64>, waits: bool, to: u64 }
 
 /// A program and what it does.
@@ -54,7 +54,11 @@ fn Book.word(mut b: Book, text: str) -> u64 {
     let nth: u64 = 0
     match kind {
         .Start | .End => {}
-        .Request | .Gone => ops.push(b.op(text[1..text.len()]))
+        // A request at this place for something else than the operation's own is written out: `?use Log.Ev("free")`.
+        .Request | .Gone => {
+            let name = std.text.splitn(text, " ", 2)[0].clone()
+            ops.push(b.op(name[1..name.len()]))
+        }
         .Dispatch => { ops.push(b.op(text[1..text.len() - 1])); nth = (text.byte(text.len() - 1) - '0').to_u64() }
         .Move => {
             let won = text.split(">")
@@ -306,7 +310,7 @@ impl verify.Model<World, Act> for Protocol {
             if w.kind == .End && i + 1 != s.log.len() { bad = "a record after the outcome" }
             for o in w.ops {
                 if w.kind == .Request { if !asked.insert(o) { bad = "an operation asked twice" } } else if !asked.contains(o) { bad = "an outcome before its request" }
-                // A cancellation at a running release settles nothing.
+                // A cancellation at a running acquire or release settles nothing.
                 if w.kind == .Move && !w.text.starts_with("x:") || w.kind == .Gone { if !settled.insert(o) { bad = "an operation settled twice" } }
             }
         }

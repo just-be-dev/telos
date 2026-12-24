@@ -65,7 +65,7 @@ fn Watching.turn(mut w: Watching) needs { Answers, rt.Code, std.sys.Fs, std.sys.
     }
     if w.job.is_none() { std.sys.Clock.sleep(std.time.millis(watch.LOOK_MS.to_i64())) }
     if w.next.is_some() && !w.unwinding { w.cancel() }
-    // A run is not cancelled while it acquires a resource: try again after every transition.
+    // A run that may not be cancelled here is stepped once and tried again.
     w.advance(if w.next.is_some() && !w.unwinding { 1 } else { BUDGET })?
     let now = std.sys.Clock.now()
     if now - w.looked < watch.LOOK_MS * 1_000_000 { return }
@@ -82,7 +82,7 @@ fn Watching.cancel(mut w: Watching) {
     if waiting.is_empty() {
         w.unwinding = j.execution.interrupt() ?? false
     } else {
-        // A release that waits on the host has its answer first.
+        // An acquire or a release that waits on the host has its answer first.
         w.unwinding = (j.execution.begin_cancel(waiting[0].token) ?? embed.Cancel.Deferred) is .Unwinding
     }
     w.job = .Some(move j)
@@ -122,12 +122,16 @@ fn Watching.listen(mut w: Watching, mut j: Job, o: embed.Outstanding) -> bool ne
         return true
     }
     if !w.input.ended { return true }
+    // Nothing can answer it any more, so an acquire that waits on it ends without a resource.
+    if (j.execution.give_up(o.token) ?? embed.Cancel.Deferred) is .Unwinding {
+        w.unwinding = true
+        return true
+    }
     if w.unwinding {
         telos.front.err(abandoned(o))?
         j.execution.abandon()
         return false
     }
-    let _ = j.execution.begin_cancel(o.token) ?? embed.Cancel.Deferred
     w.unwinding = true
     true
 }

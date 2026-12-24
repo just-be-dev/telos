@@ -55,7 +55,7 @@ before `FILE`; everything after it is an entry argument, so `-7` needs no `--`.
 `--watch` stays and runs again when `FILE`, or a module it imports, is saved. The new
 program is loaded and checked first: if it is refused, its errors are printed and a run
 still going is left alone. Otherwise that run is cancelled, its cleanup runs, and the new
-one starts. Ctrl-C ends it all, without cleanup.
+one starts. A run that is acquiring something waits for that answer first. Ctrl-C ends it all, without cleanup.
 
 **`fmt`** formats the source without evaluating or type-checking the input
 program. With one file (or `-` for stdin), it prints the formatted source to
@@ -210,6 +210,8 @@ A command prints what the run waits for now, or how it ended, one line each:
   however often a worker is lost.
 - **Something has to call `tick`,** such as cron every minute. Without a `sleep` line that is due, `tick` changes nothing
   but asks again.
+- **A cancelled run may still ask.** `cancel` finishes an acquire that has begun and then lets go of what the run holds, so
+  it can print `ask` or `ask-again`. `cancelled` comes after the last answer.
 - **A deadline goes first.** A message or an answer that comes after a deadline is too late, even when no command ran in
   between. A message that comes early waits until the program asks for it.
 - **A run keeps its program.** `start` stores the compiled program in `DIR/ID`, so you can change the source while runs

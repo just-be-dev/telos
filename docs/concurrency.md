@@ -20,6 +20,11 @@ that are provisional. The scheduler is `blood/runtime/scheduler.blood`; how it i
 - **Journals.** Tasks are named by path (`0`, `0.1`, `0.1.0`), from fork order, and operations by
   `run/<path of the parked task>/<that task's count>`. See [the journal](../blood/journal/README.md).
 
+- **Resources.** `bracket(acquire, release, use)` finishes an acquire that began, whatever cancels its task, and then
+  releases (§9.7). So a cancelled run, `timeout` in `std/schedule` and a scope whose child failed can still wait for the
+  host to answer an acquire. That request isn't withdrawn. A host that can't answer it gives it up: `failed` in
+  [`cancel`](wasm-protocol.md#operations), or `Execution.give_up` in Blood.
+
 ## Actors
 
 `actor(implementation, f)` is provisional (§9.4). It opens a private scope, forks the owner task (path

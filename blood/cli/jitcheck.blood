@@ -103,7 +103,7 @@ fn check(mut a: rt.Machine, mut b: rt.Machine, entry: str, params: u64, slice: u
             let same_ids = [r.id for r in rt.take_issued(mut b)]
             if ids != same_ids { fail Unfit { message: "requests differ" } }
             if d.next(12) == 0 {
-                if rt.cancel(mut a) != rt.cancel(mut b) { fail Unfit { message: "cancelled differently" } }
+                if rt.cancel(mut a, false) != rt.cancel(mut b, false) { fail Unfit { message: "cancelled differently" } }
                 continue
             }
             let v = draw_value(mut d, mut a, mut b, 2)

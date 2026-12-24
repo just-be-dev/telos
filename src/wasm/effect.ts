@@ -28,7 +28,7 @@ import * as Queue from "effect/Queue";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import type * as Scope from "effect/Scope";
+import * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
 import {
   HostFunctionFailed,
@@ -49,7 +49,6 @@ import {
   type StartOptions,
   type Step,
   formatValue,
-  withWithdrawn,
 } from "./runtime.ts";
 import {
   answerFor,
@@ -439,7 +438,7 @@ export type Answer<E, R> = (request: HostRequest) => Effect.Effect<unknown, E, R
 /**
  * Execute the workflow `name(...args)` to its answer. Each operation that reaches
  * the host runs the matching handler; its failure fails the run and unwinds the
- * execution (cleanup runs once). Interrupting the run also unwinds it. Once the
+ * execution (cleanup runs once, also for an acquire that began: it is finished first). Interrupting the run also unwinds it. Once the
  * run forks tasks (§9), each outstanding request's handler runs in its own fiber;
  * a request the runtime withdraws has its handler interrupted.
  */
@@ -482,8 +481,9 @@ const isCapabilityList = (
  * resource: whatever ends the run (a handler failure, an interruption), a still
  * suspended execution is cancelled and its cleanup run, the requests its releases
  * make answered by the same function; if one of those fails, the rest of the
- * cleanup is abandoned (§10.4). The cleanup runs uninterruptibly, as any release
- * does.
+ * cleanup is abandoned (§10.4). An acquire that began is finished, with the fibers
+ * that answer it, and then released (§9.7). The cleanup runs uninterruptibly, as any
+ * release does.
  */
 export const runWith = <E, R>(
   program: Program,
@@ -494,23 +494,25 @@ export const runWith = <E, R>(
 ): Effect.Effect<Value, TelosRuntimeError | TelosHostError | E, R> =>
   traced(name, (spans) =>
     Effect.acquireUseRelease(
-      attemptExec(() =>
-        program.open(name, args, {
-          ...startOptions(options),
-          ...(spans === undefined ? {} : { tracer: spans.tracer }),
-        }),
-      ),
-      (execution: Execution) =>
+      Effect.gen(function* () {
+        const execution = yield* attemptExec(() =>
+          program.open(name, args, {
+            ...startOptions(options),
+            ...(spans === undefined ? {} : { tracer: spans.tracer }),
+          }),
+        );
+        return { execution, answering: yield* makeAnswering<E>() };
+      }),
+      ({ execution, answering }) =>
         Effect.gen(function* () {
-          const first = yield* attemptExec(() => execution.run());
-          const step = yield* drive(execution, answer, first, spans);
+          const step = yield* drive(execution, answer, spans, answering);
           if (step.status === "cancelled") {
             const reason = "The run was cancelled";
             return yield* new TelosHostError({ message: reason, reason });
           }
           return step.value;
         }),
-      (execution) => cleanUp(execution, answer, spans),
+      ({ execution, answering }) => cleanUp(execution, answer, spans, answering),
     ),
   );
 
@@ -519,86 +521,110 @@ interface Answered<E> {
   readonly exit: Exit.Exit<unknown, E>;
 }
 
+/** The requests whose answers are being made. Their fibers can outlive a cancellation of the run. */
+interface Answering<E> {
+  readonly scope: Scope.Closeable;
+  readonly fibers: FiberMap.FiberMap<string>;
+  readonly settled: Queue.Queue<Answered<E>>;
+  readonly inFlight: Set<string>;
+  /** Requests that won't have an answer. */
+  readonly failed: Array<string>;
+}
+
+const makeAnswering = <E>(): Effect.Effect<Answering<E>> =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    const fibers = yield* FiberMap.make<string>().pipe(Scope.provide(scope));
+    const settled = yield* Queue.unbounded<Answered<E>>();
+    return { scope, fibers, settled, inFlight: new Set<string>(), failed: [] };
+  });
+
 /**
  * Answer outstanding requests until the run is no longer suspended. Each request
- * gets a fiber, keyed by its token; the loop delivers what has settled (all of it
- * together), steps, interrupts the fibers of withdrawn requests and forks the new
- * ones. The first handler failure fails the drive; its other fibers are
- * interrupted when its scope closes.
+ * gets a fiber, keyed by its token; the loop interrupts the fibers of requests that
+ * are gone, forks the new ones, delivers what has settled (all of it together) and
+ * steps. The first handler failure fails the drive; the other fibers go on.
  */
 const drive = <E, R>(
   execution: Execution,
   answer: Answer<E, R>,
-  first: Exclude<Step, { status: "paused" }>,
   spans: RunSpans | undefined,
+  { fibers, settled, inFlight, failed }: Answering<E>,
 ): Effect.Effect<
   Exclude<Step, { status: "paused" | "suspended" }>,
   TelosRuntimeError | TelosHostError | E,
   R
 > =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fibers = yield* FiberMap.make<string>();
-      const settled = yield* Queue.unbounded<Answered<E>>();
-      const inFlight = new Set<string>();
-      let step = first;
-      for (;;) {
-        for (const { token } of step.withdrawn ?? []) {
-          inFlight.delete(token);
-          yield* FiberMap.remove(fibers, token);
-        }
-        if (step.status !== "suspended") return step;
-        const outstanding = yield* attemptExec(() => execution.outstanding());
-        for (const { token, request, span: id } of outstanding) {
-          if (inFlight.has(token)) continue;
-          inFlight.add(token);
-          const span = id === undefined ? undefined : spans?.asked.get(id);
-          const answered = answer(request);
-          yield* FiberMap.run(
-            fibers,
-            token,
-            Effect.exit(span === undefined ? answered : under(span)(answered)).pipe(
-              Effect.flatMap((exit) => Queue.offer(settled, { token, exit })),
-            ),
-          );
-        }
-        const next = yield* Queue.take(settled);
-        const rest = yield* Queue.clear(settled);
-        const batch = [next, ...rest].filter((a) => inFlight.has(a.token));
-        const failed = batch.find((a) => Exit.isFailure(a.exit));
-        if (failed !== undefined && Exit.isFailure(failed.exit)) {
-          return yield* Effect.failCause(failed.exit.cause);
-        }
-        const answers = batch.flatMap((a) =>
-          Exit.isSuccess(a.exit) ? [{ token: a.token, answer: a.exit.value }] : [],
-        );
-        for (const a of answers) inFlight.delete(a.token);
-        step = yield* attemptExec(() => {
-          const only = answers.length === 1 ? answers[0] : undefined;
-          const withdrawn =
-            only !== undefined
-              ? execution.complete(only.token, only.answer)
-              : answers.length > 1
-                ? execution.completeTogether(answers).withdrawn
-                : [];
-          return withWithdrawn(withdrawn, execution.run());
-        });
+  Effect.gen(function* () {
+    for (;;) {
+      const step = yield* attemptExec(() => execution.run());
+      if (step.status !== "suspended") return step;
+      const outstanding = yield* attemptExec(() => execution.outstanding());
+      const open = new Set(outstanding.map((o) => o.token));
+      for (const token of inFlight) {
+        if (open.has(token)) continue;
+        inFlight.delete(token);
+        yield* FiberMap.remove(fibers, token);
       }
-    }),
-  );
+      for (const { token, request, span: id } of outstanding) {
+        if (inFlight.has(token)) continue;
+        inFlight.add(token);
+        const span = id === undefined ? undefined : spans?.asked.get(id);
+        const answered = answer(request);
+        yield* FiberMap.run(
+          fibers,
+          token,
+          Effect.exit(span === undefined ? answered : under(span)(answered)).pipe(
+            Effect.flatMap((exit) => Queue.offer(settled, { token, exit })),
+          ),
+        );
+      }
+      const next = yield* Queue.take(settled);
+      const rest = yield* Queue.clear(settled);
+      const batch = [next, ...rest].filter((a) => inFlight.has(a.token));
+      const failures = batch.filter((a) => Exit.isFailure(a.exit));
+      const [first] = failures;
+      if (first !== undefined && Exit.isFailure(first.exit)) {
+        // The answers wait: the run may need them after its cancellation.
+        for (const a of batch) {
+          if (Exit.isSuccess(a.exit)) yield* Queue.offer(settled, a);
+          else {
+            inFlight.delete(a.token);
+            failed.push(a.token);
+          }
+        }
+        return yield* Effect.failCause(first.exit.cause);
+      }
+      const answers = batch.flatMap((a) =>
+        Exit.isSuccess(a.exit) ? [{ token: a.token, answer: a.exit.value }] : [],
+      );
+      for (const a of answers) inFlight.delete(a.token);
+      yield* attemptExec(() => execution.deliver(answers, failed));
+    }
+  });
 
-/** Cancel a still suspended `execution`, answer its cleanup's requests, free it. */
+/**
+ * Cancel a still suspended `execution`, answer the requests it still makes, free it.
+ * A second failure gives up on the cleanup, unless it only ends an acquire.
+ */
 const cleanUp = <E, R>(
   execution: Execution,
   answer: Answer<E, R>,
   spans: RunSpans | undefined,
+  answering: Answering<E>,
 ): Effect.Effect<void, never, R> =>
   Effect.gen(function* () {
-    const pending = execution.pending();
-    if (pending === null) return;
-    const first = yield* attemptExec(() => execution.cancel(pending.token));
-    yield* drive(execution, answer, first, spans);
-  }).pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => execution.dispose())));
+    let again = false;
+    while (yield* attemptExec(() => execution.cancelAfter(answering.failed, again))) {
+      again = true;
+      const exit = yield* Effect.exit(drive(execution, answer, spans, answering));
+      if (Exit.isSuccess(exit)) return;
+    }
+  }).pipe(
+    Effect.ignore,
+    Effect.ensuring(Scope.close(answering.scope, Exit.void)),
+    Effect.ensuring(Effect.sync(() => execution.dispose())),
+  );
 
 /** Answer requests with plain JS functions (sync or async), as `Program#run` does. */
 export const answerWithFunctions =

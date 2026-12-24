@@ -1238,6 +1238,7 @@ if (unwindHandler(f)) return;
 } else {
 pop();
 if (f.kind === TASK_BASE) return exitTask($Err(M.val));
+if ((f.kind === ACQUIRE || f.kind === RELEASE) && endMask()) return;
 }
 }
 throw internal("an expected error escaped its function");
@@ -1299,6 +1300,12 @@ if (t === TR_DEFECT) defectCause(M.t_id);
 transfer(n.a, n.b, n.c);
 } else if (n.kind === NX_TRANSFER && n.a === TR_CANCEL && t !== TR_DEFECT)
 transfer(TR_CANCEL, $U, 0);
+if (M.t_kind !== TR_DEFECT) endMask();
+continue;
+}
+if (f.kind === ACQUIRE) {
+pop();
+if (t !== TR_DEFECT) endMask();
 continue;
 }
 if (f.kind === FUN && t === TR_RETURN && M.t_to === null) {
@@ -1621,10 +1628,14 @@ pop();
 return;
 case ACQUIRE: {
 pop();
-if (isVariantOf(v, C_ERR)) return;
+if (isVariantOf(v, C_ERR)) {
+endMask();
+return;
+}
 const wrap = isVariantOf(v, C_OK);
 const resource = wrap ? v._0 : v;
 push({ kind: BRACKET, release: f.release, resource, wrap });
+if (endMask()) return;
 return call(f.body, [resource], -1, true);
 }
 case BRACKET:
@@ -1671,10 +1682,7 @@ if (failed && isVariantOf(n.a, C_ERR)) M.causes.push(v._0);
 else if (failed) n.a = v;
 else if ((f.wrap || isResult(v)) && !isResult(n.a)) n.a = $Ok(n.a);
 } else if (failed) M.causes.push(v._0);
-if (M.cancel_requested && !(n.kind === NX_TRANSFER && n.a === TR_DEFECT) && !releasing()) {
-M.cancel_requested = false;
-return transfer(TR_CANCEL, $U, 0);
-}
+if (!(n.kind === NX_TRANSFER && n.a === TR_DEFECT) && endMask()) return;
 proceed(n);
 }
 class Effect {
@@ -2283,22 +2291,31 @@ if (f === k.bottom) break;
 }
 }
 function needsCleanup(k) {
-for (const f of framesOf(k)) if (f.kind === BRACKET || f.kind === RELEASE) return true;
+for (const f of framesOf(k))
+if (f.kind === BRACKET || f.kind === RELEASE || (f.kind === ACQUIRE && M.cancel_requested))
+return true;
 return false;
 }
 function dropKont(k) {
 for (const f of framesOf(k)) if (f.kind === OWNER) f.inst.active = false;
 }
-function within(top, wanted) {
+const within = (top, wanted) => findFrame(top, wanted) !== null;
+function findFrame(top, wanted) {
 for (let f = top; f !== null; f = f.b) {
-if (f.kind === wanted) return true;
+if (f.kind === wanted) return f;
 if (f.kind === CLAUSE && stillHeld(f) !== null) {
-for (const g of framesOf(stillHeld(f))) if (g.kind === wanted) return true;
+for (const g of framesOf(stillHeld(f))) if (g.kind === wanted) return g;
 }
 }
-return false;
+return null;
 }
-const releasing = () => within(M.k, RELEASE);
+const masks = (top) => within(top, RELEASE) || within(top, ACQUIRE);
+function endMask() {
+if (!M.cancel_requested || masks(M.k)) return false;
+M.cancel_requested = false;
+transfer(TR_CANCEL, $U, 0);
+return true;
+}
 function discard(k, next) {
 push({ kind: UNWOUND, next });
 reinstate(k);
@@ -2560,7 +2577,7 @@ function nextTurn() {
 const s = M.sched;
 if (s.current !== null) throw misuse("TurnInProgress");
 for (const e of s.inbox) {
-if (e.decision === null) requestCancel(s.root);
+if (e.decision === null) requestCancel(e.task ?? s.root, e.task !== undefined);
 else settleWait(e.decision, { kind: W_VALUE, branch: e.branch, value: e.value });
 flush();
 }
@@ -2590,17 +2607,17 @@ if (s.woken.length === 0) return;
 s.ready.push(...new Set(s.woken.sort((a, b) => a.id - b.id)));
 s.woken = [];
 }
-function requestCancel(root) {
+function requestCancel(root, now = false) {
 const work = [root];
 while (work.length > 0) {
 const task = work.pop();
+const atOnce = now && task === root;
 if (task.state === TS_DELEGATED) resolveTask(task, EX_CANCELLED, $U);
-if (task.state >= TS_DONE || task.cancel !== CN_NONE) continue;
+if (task.state >= TS_DONE || (task.cancel !== CN_NONE && !atOnce)) continue;
 task.cancel = CN_REQUESTED;
-const running = task === M.sched.current;
-if (within(running ? M.k : task.fiber.k, RELEASE)) {
+if (!atOnce && masks(stackOf(task))) {
 task.cancel = CN_DELIVERED;
-if (running) M.cancel_requested = true;
+if (task === M.sched.current) M.cancel_requested = true;
 else task.fiber.cancel_requested = true;
 } else if (task.state === TS_PARKED) {
 task.cancel = CN_DELIVERED;
@@ -2615,6 +2632,7 @@ for (let i = scope.children.length - 1; i >= 0; i--) work.push(scope.children[i]
 }
 }
 }
+const stackOf = (task) => (task === M.sched.current ? M.k : task.fiber.k);
 function cancelScope(scope) {
 for (const c of scope.children) requestCancel(c);
 flush();
@@ -2633,7 +2651,7 @@ live: 0,
 closing: null,
 failures: [],
 open: true,
-masked: masked || releasing(),
+masked: masked || masks(M.k),
 };
 owner.scopes.push(scope);
 return scope;
@@ -2978,8 +2996,16 @@ parkRegisters(task);
 function joined(w, site) {
 if (w.exit === EX_SUCCESS) return give(w.value);
 if (w.exit === EX_FAILURE) return give($Err(w.value));
+if (M.cancel_requested && !within(M.k, RELEASE)) {
+M.cancel_requested = false;
+return transfer(TR_CANCEL, $U, 0);
+}
 for (const s of M.sched.current.forking)
 if (s.failures.length > 0) return transfer(TR_SCOPE, $U, s);
+if (!within(M.k, RELEASE)) {
+M.sched.current.cancel = CN_DELIVERED;
+return transfer(TR_CANCEL, $U, 0);
+}
 throw trap("control", "Joined a task that was cancelled; it has no value (provisional)", site);
 }
 function taskScope(f, site) {
@@ -4060,9 +4086,9 @@ this.syncWithdrawn();
 this.syncEvents();
 return delivered;
 }
-cancel(token) {
+cancel(token, failed = false) {
 const w = this.find(token);
-const unwinding = inRun(this.run, () => cancelRequest(w.id));
+const unwinding = inRun(this.run, () => cancelRequest(w.id, failed));
 this.syncEvents();
 if (!unwinding) return "deferred";
 this.drop(w);
@@ -4090,9 +4116,9 @@ for (const x of s.host) if (x.decision === w.decision && x !== w) s.withdrawn.pu
 s.host = s.host.filter((x) => x.decision !== w.decision);
 s.inbox.push({ decision: w.decision, branch: w.branch, value: v });
 }
-function cancelRequest(id) {
+function cancelRequest(id, failed) {
 if (M.sched === null) {
-if (releasing()) {
+if (failed ? within(M.k, RELEASE) : masks(M.k)) {
 M.cancel_requested = true;
 return false;
 }
@@ -4103,34 +4129,62 @@ return true;
 }
 const w = M.sched.host.find((x) => x.id === id);
 if (w === undefined) return false;
-M.sched.inbox.push({ decision: null });
 const { task } = w.decision;
-if (within(task.fiber.k, RELEASE)) return false;
+const ends = failed && giveUp(task);
+M.sched.inbox.push({ decision: null });
+if (ends) return true;
+if (masks(task.fiber.k)) return false;
 for (let { scope } = task; scope !== null; { scope } = scope.owner)
 if (scope.masked) return false;
 return true;
 }
+function giveUp(asker) {
+let stops = asker;
+let t = asker;
+let acquires = false;
+for (;;) {
+const top = stackOf(t);
+if (within(top, RELEASE)) return false;
+if (within(top, ACQUIRE)) acquires = true;
+const call = findFrame(top, ACTOR_REPLY);
+if (call !== null) {
+if (call.to === null || !pending(call.to)) return false;
+t = call.to.task;
+stops = t;
+} else if (t.scope === null) break;
+else {
+const { scope } = t;
+t = scope.owner;
+const { k } = t.fiber;
+if (t.state === TS_PARKED && k.kind === ACTOR && k.scope === scope) stops = t;
+}
+}
+if (!acquires) return false;
+M.sched.inbox.push({ decision: null, task: stops });
+return stops === asker;
+}
 function interrupt() {
 const cancelled = { decision: null };
-if (M.sched !== null && M.sched.host.some((w) => within(w.decision.task.fiber.k, RELEASE)))
-return false;
+if (M.sched !== null && M.sched.host.some((w) => masks(w.decision.task.fiber.k))) return false;
 if (betweenTurns()) {
 M.sched.inbox.push(cancelled);
 return true;
 }
-if ((M.mode !== RUN && M.mode !== RETURN) || within(M.k, ACQUIRE)) return false;
+if (M.mode !== RUN && M.mode !== RETURN) return false;
 if (M.sched !== null) {
 const task = M.sched.current;
 requestCancel(M.sched.root);
 flush();
 if (takeCancellation(task)) cancelCurrent(task);
-} else if (releasing()) M.cancel_requested = true;
+} else if (masks(M.k)) M.cancel_requested = true;
 else transfer(TR_CANCEL, $U, 0);
 return true;
 }
 function refuseRequest(id, d) {
 M.defects.push(d);
 if (M.sched !== null) {
+const w = M.sched.host.find((x) => x.id === id);
+if (w !== undefined) giveUp(w.decision.task);
 M.sched.host = M.sched.host.filter((x) => x.id !== id);
 return failTasks(M.defects.length - 1);
 }
@@ -4230,7 +4284,7 @@ return { delivered: x.completeTogether(r.answers), ...x.news() };
 }
 case "cancel": {
 const x = live();
-return { cancel: x.cancel(r.token), ...x.news() };
+return { cancel: x.cancel(r.token, r.failed === true), ...x.news() };
 }
 case "abandon":
 return { abandoned: live().abandon() };
@@ -4271,6 +4325,22 @@ return f.apply(handlers[effect], given);
 (error) => arrive({ token, error, failed: true }),
 );
 };
+const stop = (failed) => {
+for (const y of failed) {
+if (x.cancel(y.token, true) === "deferred" && thrown !== null) throw thrown.error;
+thrown ??= y;
+}
+};
+const deliver = (answers) => {
+const give = (some) => x.completeTogether(some.map((y) => ({ token: y.token, answer: y.v })));
+try {
+if (answers.length > 0) give(answers);
+return [];
+} catch (error) {
+if (answers.length === 1) return [{ token: answers[0].token, error }];
+return answers.flatMap((y) => deliver([y]));
+}
+};
 try {
 for (;;) {
 const s = x.step();
@@ -4283,14 +4353,8 @@ if (settled.length === 0) await new Promise((resolve) => (wake = resolve));
 wake = null;
 const batch = settled.filter((y) => asked.delete(y.token));
 settled = [];
-const bad = batch.find((y) => y.failed);
-if (bad !== undefined) {
-if (thrown !== null) throw thrown.error;
-thrown = bad;
-x.cancel(`${id}:${x.waiting[0].index}`);
-asked.clear();
-} else if (batch.length > 0)
-x.completeTogether(batch.map((y) => ({ token: y.token, answer: y.v })));
+stop(batch.filter((y) => y.failed));
+stop(deliver(batch.filter((y) => !y.failed)));
 }
 } catch (error) {
 throw thrown === null ? error : thrown.error;

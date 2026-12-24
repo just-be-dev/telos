@@ -200,3 +200,287 @@ bindings 8d76ceb50cfb c0c8b1d102f8 6bfb784c12bb
 < {"refused":"Expected a List for answer to Ask.Many, got (1, \"x\")"}
 > {"answer":2,"with":{"list":[{"tuple":[{"int":"1"},{"string":"x"}]}]}}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"err":{"error":{"fields":[{"string":"x"}],"name":"NotFound"}}},{"list":[{"tuple":[{"int":"1"},{"string":"x"}]}]}]} (Some(1), Err(NotFound(\"x\")), [(1, \"x\")])
+=== bracket-cancel
+parse 208d663e2fbf 338f0668da8c
+check: verified
+  Shared: Shared for Pool
+  joins: fn() -> Result<(), Never>
+  leaves: fn() -> ()
+  pooled: fn() -> ()
+  quit: fn(fn(()) -> Never) -> ()
+  siblings: fn() -> Result<(), Boom>
+  two_steps: fn() -> ()
+signatures 6a8a82332cef
+format cd85f258ce38
+artifact v5 5762 df40c3f35cce
+contract 54f152f84eb5
+bindings bbfcb2e43716 8245e0d951b6 e923c9db66d9
+> {"begin":"two_steps","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"one"}]]]}
+> {"answer":0,"with":"unit","budget":3}
+< {"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"two"}]]]}
+> {"stop":1,"budget":3}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"two"}]]]}
+> {"answer":1,"with":"unit","budget":3}
+< {"suspended":true,"waiting":[[2,"0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit","budget":3}
+< {"cancelled":true}
+> {"begin":"two_steps","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"one"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"two"}]]]}
+> {"stop":1,"failed":true}
+< {"cancelled":true}
+> {"begin":"two_steps","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"one"}]]]}
+> {"stop":0}
+< {"deferred":true,"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"one"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"two"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"siblings","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]],[1,"0.1 Net.Ask",[{"string":"b"}]]]}
+> {"answers":[[0,"unit"],[1,"unit"]],"budget":3}
+< {"delivered":[0,1],"suspended":true,"waiting":[[3,"0.0 Net.Ask",[{"string":"close a"}]]],"withdrawn":[[2,"0.0 Net.Ask",[{"string":"use a"}]]]}
+> {"answer":3,"with":"unit","budget":3}
+< {"err":{"error":{"fields":[],"name":"Boom"}}} Err(Boom)
+> {"begin":"siblings","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]],[1,"0.1 Net.Ask",[{"string":"b"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close a"}]]]}
+> {"answer":2,"with":"unit"}
+< {"err":{"error":{"fields":[],"name":"Boom"}}} Err(Boom)
+> {"begin":"siblings","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]],[1,"0.1 Net.Ask",[{"string":"b"}]]]}
+> {"stop":1}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close a"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"siblings","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]],[1,"0.1 Net.Ask",[{"string":"b"}]]]}
+> {"stop":0}
+< {"deferred":true,"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]]],"withdrawn":[[1,"0.1 Net.Ask",[{"string":"b"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close a"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"siblings","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]],[1,"0.1 Net.Ask",[{"string":"b"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]]]}
+> {"stop":0,"failed":true}
+< {"cancelled":true,"causes":[{"error":{"fields":[],"name":"Boom"}}]}
+> {"begin":"siblings","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]],[1,"0.1 Net.Ask",[{"string":"b"}]]]}
+> {"stop":1,"failed":true}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open a"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close a"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"joins","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"a"}]],[1,"0.1.0 Net.Ask",[{"string":"d"}]]]}
+> {"stop":1,"budget":3}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0.1.0 Net.Ask",[{"string":"d"}]]],"withdrawn":[[0,"0.0 Net.Ask",[{"string":"a"}]]]}
+> {"answer":1,"with":"unit","budget":3}
+< {"cancelled":true}
+> {"begin":"joins","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"a"}]],[1,"0.1.0 Net.Ask",[{"string":"d"}]]]}
+> {"stop":0}
+< {"suspended":true,"waiting":[[1,"0.1.0 Net.Ask",[{"string":"d"}]]]}
+> {"answer":1,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"joins","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"a"}]],[1,"0.1.0 Net.Ask",[{"string":"d"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.1.0 Net.Ask",[{"string":"d"}]]]}
+> {"stop":1}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0.1.0 Net.Ask",[{"string":"d"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.1 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"joins","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"a"}]],[1,"0.1.0 Net.Ask",[{"string":"d"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"a"}]]]}
+> {"stop":0}
+< {"cancelled":true}
+> {"begin":"pooled","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open 1"}]]]}
+> {"stop":0,"budget":3}
+< {"deferred":true,"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open 1"}]]]}
+> {"answer":0,"with":"unit","budget":3}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"close 1"}]]]}
+> {"answer":1,"with":"unit","budget":3}
+< {"cancelled":true}
+> {"begin":"pooled","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open 1"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open 2"}]]]}
+> {"stop":1}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open 2"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close 2"}]]]}
+> {"answer":2,"with":"unit"}
+< {"suspended":true,"waiting":[[3,"0.0 Net.Ask",[{"string":"close 1"}]]]}
+> {"answer":3,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"pooled","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open 1"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open 2"}]]]}
+> {"stop":1,"failed":true}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open 2"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close 1"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"pooled","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"open 1"}]]]}
+> {"stop":0,"failed":true}
+< {"cancelled":true,"deferred":true,"withdrawn":[[0,"0.0 Net.Ask",[{"string":"open 1"}]]]}
+> {"begin":"leaves","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"release"}]]]}
+> {"stop":0,"budget":3}
+< {"deferred":true,"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"release"}]]]}
+> {"answer":0,"with":"unit","budget":3}
+< {"cancelled":true}
+> {"begin":"leaves","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"release"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"acquire"}]]]}
+> {"stop":1}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"acquire"}]]]}
+> {"answer":1,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"leaves","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"release"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"acquire"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0 Net.Ask",[{"string":"after"}]]]}
+=== bracket-delegate
+parse f2e0ccf1e18a ececd7a0fdd7
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  beside: fn() -> Result<(), Abandoned | Boom>
+  own: fn() -> Result<(), Abandoned>
+  sent: fn() -> Result<(), Never>
+signatures 360ce6cea43b
+format e4c4f9b48658
+artifact v5 5486 962ae32f0e35
+contract 6a3b4bcf0aad
+bindings 0fcded54a98b 0625c7ce0fbc 2bbe80b924e8
+> {"begin":"beside","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]],[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"stop":0}
+< {"cancelled":true,"withdrawn":[[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"begin":"beside","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]],[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"answers":[[0,"unit"],[1,"unit"]]}
+< {"delivered":[0,1],"suspended":true,"waiting":[[2,"0.1 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"err":{"error":{"fields":[],"name":"Boom"}}} Err(Boom)
+> {"begin":"beside","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]],[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"answers":[[1,"unit"],[0,"unit"]]}
+< {"err":{"error":{"fields":[],"name":"Boom"}}} {"delivered":[1,0]} Err(Boom)
+> {"begin":"beside","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]],[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.2 Net.Ask",[{"string":"b"}]],[2,"0.1 Net.Ask",[{"string":"use"}]]]}
+> {"stop":2}
+< {"suspended":true,"waiting":[[3,"0.1 Net.Ask",[{"string":"close"}]]],"withdrawn":[[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"answer":3,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"own","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]]]}
+> {"stop":0}
+< {"deferred":true,"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":1,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"own","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]]]}
+> {"stop":0,"failed":true}
+< {"cancelled":true}
+> {"begin":"sent","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.1 Net.Ask",[{"string":"make"}]]]}
+> {"stop":0}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"own"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"sent","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0.1 Net.Ask",[{"string":"make"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"own"}]]]}
+> {"stop":1}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"own"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"beside","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]],[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"stop":0,"budget":3}
+< {"cancelled":true,"withdrawn":[[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"begin":"beside","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]],[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"answers":[[0,"unit"],[1,"unit"]],"budget":3}
+< {"delivered":[0,1],"suspended":true,"waiting":[[2,"0.1 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit","budget":3}
+< {"err":{"error":{"fields":[],"name":"Boom"}}} Err(Boom)
+> {"begin":"beside","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]],[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"answers":[[1,"unit"],[0,"unit"]],"budget":3}
+< {"err":{"error":{"fields":[],"name":"Boom"}}} {"delivered":[1,0]} Err(Boom)
+> {"begin":"beside","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]],[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"answer":0,"with":"unit","budget":3}
+< {"suspended":true,"waiting":[[1,"0.2 Net.Ask",[{"string":"b"}]],[2,"0.1 Net.Ask",[{"string":"use"}]]]}
+> {"stop":2,"budget":3}
+< {"suspended":true,"waiting":[[3,"0.1 Net.Ask",[{"string":"close"}]]],"withdrawn":[[1,"0.2 Net.Ask",[{"string":"b"}]]]}
+> {"answer":3,"with":"unit","budget":3}
+< {"cancelled":true}
+> {"begin":"own","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]]]}
+> {"stop":0,"budget":3}
+< {"deferred":true,"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]]]}
+> {"answer":0,"with":"unit","budget":3}
+< {"suspended":true,"waiting":[[1,"0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":1,"with":"unit","budget":3}
+< {"cancelled":true}
+> {"begin":"own","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.0 Net.Ask",[{"string":"make"}]]]}
+> {"stop":0,"failed":true,"budget":3}
+< {"cancelled":true}
+> {"begin":"sent","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.1 Net.Ask",[{"string":"make"}]]]}
+> {"stop":0,"budget":3}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"own"}]]]}
+> {"answer":1,"with":"unit","budget":3}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit","budget":3}
+< {"cancelled":true}
+> {"begin":"sent","args":[],"grant":["Net"],"collect":true,"budget":3}
+< {"suspended":true,"waiting":[[0,"0.1 Net.Ask",[{"string":"make"}]]]}
+> {"answer":0,"with":"unit","budget":3}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"own"}]]]}
+> {"stop":1,"budget":3}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"own"}]]]}
+> {"answer":1,"with":"unit","budget":3}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit","budget":3}
+< {"cancelled":true}

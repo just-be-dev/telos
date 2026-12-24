@@ -129,7 +129,7 @@ fn lines(p: Program, steps: Vec<Do>, pad: str, exit: str) -> str {
             }
             .Bracket { acquire, release, body } => {
                 let bang = if can_fail(p, acquire) || can_fail(p, release) || can_fail(p, body) { "!" } else { "" }
-                "bracket(${callback(p, "fn", acquire, pad, "", "()")}, ${callback(p, "fn(_)", release, pad, "", "()")}, ${callback(p, "fn(_)", body, pad, exit, "()")})$bang"
+                "bracket(${callback(p, "fn", acquire, pad, exit, "()")}, ${callback(p, "fn(_)", release, pad, exit, "()")}, ${callback(p, "fn(_)", body, pad, exit, "()")})$bang"
             }
         }
         out.push("$pad$line\n")

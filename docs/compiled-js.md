@@ -37,7 +37,7 @@ await program.run("main", [], {
 
 `run` answers each request with `handlers[Effect][Op](...args)`, and the effects in the table are what the program is
 granted. Tasks ask at the same time, and a handler that throws cancels the run, whose cleanup still goes through the same
-handlers.
+handlers. The handlers that an acquire waits on finish first, and what they give is released.
 
 `start`, `execution(id).step()`, `complete`, `cancel` and the rest are there for a host that wants to drive a run itself.
 They're the operations of [the WebAssembly protocol](wasm-protocol.md) with JavaScript values in place of JSON.

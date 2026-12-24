@@ -10,22 +10,22 @@ fn runs(ps: Vec<Vec<Do>>, pairs: bool) -> Tally {
 test "one child, in every order" {
     let t = runs(ones(), true)
     assert t.wrong == ""
-    assert (t.programs, t.states) == (88, 1320)
-    assert (t.ok, t.failed, t.cancelled) == (123, 82, 539)
+    assert (t.programs, t.states) == (104, 3594)
+    assert (t.ok, t.failed, t.cancelled) == (147, 101, 1719)
 }
 
 test "two children that hold nothing, in every order" {
     let t = runs(plain_twos(), true)
     assert t.wrong == ""
-    assert (t.programs, t.states) == (128, 1444)
-    assert (t.ok, t.failed, t.cancelled) == (155, 225, 710)
+    assert (t.programs, t.states) == (128, 2058)
+    assert (t.ok, t.failed, t.cancelled) == (155, 225, 1156)
 }
 
 test "a scope inside a child's resource, in every order" {
     let t = runs(holders(), true)
     assert t.wrong == ""
-    assert (t.programs, t.states) == (32, 620)
-    assert (t.ok, t.failed, t.cancelled) == (0, 170, 323)
+    assert (t.programs, t.states) == (32, 881)
+    assert (t.ok, t.failed, t.cancelled) == (0, 170, 500)
 }
 
 /// How many seeds it takes to run every program. As many more seeds run them again with two events at a time.
@@ -51,7 +51,7 @@ test "one child, interrupted anywhere" {
     let t = Tally {}
     for p in ones() { if t.wrong == "" { t.every_interrupt(p) } }
     assert t.wrong == ""
-    assert (t.programs, t.states) == (88, 3210)
+    assert (t.programs, t.states) == (104, 3997)
 }
 
 test "interrupted anywhere" (seed: u64) {

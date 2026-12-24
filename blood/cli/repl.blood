@@ -186,13 +186,14 @@ fn Console.drive(mut c: Console, move started: repl.Run) -> u8 needs { std.sys.S
                     .Answered => {}
                     .Other(t) => chosen = .Some(t)
                     .Cancel => {
-                        if cancelling {
+                        // Whoever would answer it won't, so an acquire that waits on it ends without a resource.
+                        let stopped = run.execution.give_up(asked.token) ?? embed.Cancel.Deferred
+                        if cancelling && stopped is .Deferred {
                             run.execution.abandon()
                             c.note("cancelled; the rest of the cleanup did not run")
                             return CANCELLED
                         }
                         cancelling = true
-                        let _ = run.execution.begin_cancel(asked.token) ?? embed.Cancel.Deferred
                     }
                 }
             }

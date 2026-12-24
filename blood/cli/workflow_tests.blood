@@ -42,6 +42,16 @@ fn held() -> Int requires { Payments, Wait } {
     })
 }
 
+fn paid() -> Int requires { Payments, Wait } {
+    bracket(fn { Payments.Charge(5) }, fn(_) {
+        let _ = Payments.Charge(-5)
+        ()
+    }, fn(_) {
+        Wait.Sleep(seconds(5))
+        2
+    })
+}
+
 fn broken(n: Int) -> Int requires Wait {
     Wait.Sleep(seconds(1))
     1 / n
@@ -149,6 +159,15 @@ test "a cancelled run lets go of what it holds" {
         assert r[0] == "sleep t/0/1 until 5"
         assert r[1] == "ask t/0/2 Payments.Charge(0)"
         assert r[2] == "cancelled t"
+    }
+}
+
+test "a run that is cancelled while it acquires waits for the answer, and then lets go" {
+    provide { std.os.Libc } {
+        let r = worked(["start --entry paid d t app/trip.telos", "cancel d t", "list d", "answer d t/0/0 \"ok\"", "answer d t/0/1 \"ok\""])
+        assert r[1] == "ask-again t/0/0 Payments.Charge(5)" && r[2] == r[1]
+        assert r[3] == "ask t/0/1 Payments.Charge(-5)"
+        assert r[4] == "cancelled t"
     }
 }
 
