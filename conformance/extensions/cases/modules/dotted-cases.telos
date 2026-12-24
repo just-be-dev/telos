@@ -1,0 +1,30 @@
+// `.Case` is a case of the matched type, whatever this module imports or calls so itself.
+import shapes
+
+error Circle(reason: String)
+
+fn size(s: shapes.Shape) -> Int {
+    match s {
+        .Circle(r) => r * 2
+        .Square(a) => a
+    }
+}
+
+fn refused() -> Result<Int, Circle> {
+    Circle("round")
+}
+
+fn reason() -> String {
+    match refused() {
+        Ok(_) => ""
+        Err(.Circle(why)) => why
+    }
+}
+
+fn main() {
+    let grown = match shapes.grown(.Circle(3)) {
+        .Ok(s) => size(s)
+        .Err(_) => 0
+    }
+    (grown, size(.Square(5)), reason())
+}

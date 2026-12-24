@@ -674,9 +674,22 @@ fn Checker.sealed_off(c: Checker, n: u64, keys: Vec<Ty>, span: core.Span) -> boo
 }
 
 /// Whether `name` is private to another module than the one whose text `at` is in.
-fn Checker.sealed_from(c: Checker, name: str, at: u32) -> bool {
+fn Checker.sealed_from(c: Checker, name: str, at: u32) -> bool { away_from_home(c.sealed, name, at) }
+
+/// Whether `at` is outside the module that `homes` gives for `name`.
+fn away_from_home(homes: Map<str, core.Span>, name: str, at: u32) -> bool {
+    if homes.is_empty() { return false }
     let whole: str = name[0..name.find("#") ?? name.len()].clone()
-    if c.sealed.lookup(whole) is .Some(home) { at < home.start || at > home.end } else { false }
+    if homes.lookup(whole) is .Some(home) { at < home.start || at > home.end } else { false }
+}
+
+/// Reports `.Case` of the opaque type `t` outside its module. The linker sees to the cases written with a name (§11.5).
+fn Checker.opaque_case(mut c: Checker, t: Ty, at: core.Span) -> bool {
+    let .Union(name, _) = t else { return false }
+    if !away_from_home(c.opaque, name, c.members.restore(at).start) { return false }
+    let home: str = name[(name.find("@") ?? 0) + 1..name.find("#") ?? name.len()].clone()
+    c.error(OPAQUE_TYPE, "$name is opaque: only module $home constructs or matches it", at)
+    true
 }
 
 /// The declarations that a structural implementation for `t` takes apart.

@@ -438,7 +438,7 @@ fn Renamer.pattern(mut r: Renamer, mut p: ast.Pattern) {
         }
         .Ctor { name, args } => {
             let n = move name
-            if n.label() is .Some(k) { r.local(k) } else { r.ctor_name(mut n) }
+            if n.label() is .Some(k) { r.local(k) } else if n.span.start > p.span.start { r.dotted_case(n) } else { r.ctor_name(mut n) }
             let list = move args
             r.patterns(mut list)
             .Ctor { name: move n, args: move list }
@@ -504,6 +504,12 @@ fn Renamer.ctor_name(mut r: Renamer, mut name: ast.Ident) {
     } else if b.value is .Some(v) { name.name = v.clone() } else if b.ty is .Some(t) {
         if !r.opaque_use(t, name.name, name.span) { r.report(UNKNOWN_NAME, "${name.name} is a type, not a constructor", name.span) }
     } else { r.report(UNKNOWN_NAME, "${name.name} is a module, not a constructor", name.span) }
+}
+
+/// `.Case` in a pattern: the matched type has the case, whatever the module calls so (§2.3.3). An error of that
+/// name is meant when the type has none.
+fn Renamer.dotted_case(mut r: Renamer, name: ast.Ident) {
+    if r.binding(name.name) is .Some(b) { if b.value.is_some() { r.shared.push(ast.SharedCase { at: name.span, owner: .None, value: b.value.clone() }) } }
 }
 
 /// The effect or union before `.Op` / `.Ctor` in a pattern.

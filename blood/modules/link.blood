@@ -683,12 +683,13 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     errors.append_move(move found)
     let reached = reached_modules(mods, order)
     for i in 0..decls.len() { hide_representations(mut decls[i], declarations, by_linked, reached) }
-    let sealed = sealed_names(decls, declarations, by_linked, sources, all)
+    let sealed = sealed_names(decls, declarations, by_linked, sources, all, false)
+    let opaque = sealed_names(decls, declarations, by_linked, sources, all, true)
     replace_defaults(mut decls, mut declarations, mods[main].id)
     let modules: Vec<str> = []
     for m in order { modules.push(all[m].clone()) }
     let home = text_of(sources, main)
-    Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed, main: home }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
+    Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed, opaque: move opaque, main: home }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
 }
 
 /// The text of the module at `m`, as spans have it.
@@ -825,7 +826,8 @@ fn alias_chain(head: str, args: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>) 
 
 /// What a structural implementation of another module may be specialized for, but only for requests of the module
 /// that declares it. The entry's own are no secret to what it imports, since the entry is what gives them out.
-fn sealed_names(decls: Vec<ast.Decl>, declarations: Vec<Declaration>, by_linked: Map<str, u64>, sources: core.SourceMap, ids: Vec<str>) -> Vec<ast.Sealed> {
+/// With `opaque`, the opaque types of the imported modules instead.
+fn sealed_names(decls: Vec<ast.Decl>, declarations: Vec<Declaration>, by_linked: Map<str, u64>, sources: core.SourceMap, ids: Vec<str>, opaque: bool) -> Vec<ast.Sealed> {
     let homes: Map<str, core.Span> = Map.new()
     for i in 0..std.num.min(ids.len(), sources.files.len()) {
         let base = sources.files[i].base
@@ -836,7 +838,8 @@ fn sealed_names(decls: Vec<ast.Decl>, declarations: Vec<Declaration>, by_linked:
         if !(d is .Type(_) | .Error(_) | .Effect(_)) { continue }
         let name = d.name().name.clone()
         let .Some(at) = by_linked.lookup(name) else { continue }
-        if declarations[at].visibility.is_public() || declarations[at].role == Role.Entry { continue }
+        let wanted = if opaque { is_opaque(declarations[at].visibility) } else { !declarations[at].visibility.is_public() }
+        if !wanted || declarations[at].role == Role.Entry { continue }
         if homes.lookup(declarations[at].owner) is .Some(home) { out.push(ast.Sealed { name: move name, home }) }
     }
     out

@@ -776,6 +776,7 @@ fn Checker.contextual(mut c: Checker, name: str, hint: Option<Ty>, at: core.Span
     if hint is .Some(h) { if h is .Fn(_, ret, _) { result = c.store.prune(ret.view()) } else { result = h.clone() } }
     let family = if result is .Union(n, _) { n.clone() } else if is_option(result) { OPTION_FAMILY } else if is_result(result) { RESULT_FAMILY } else { "" }
     if !family.is_empty() {
+        if c.opaque_case(result, at) { return .Unknown }
         c.members.select(at, family, name)
         return c.selected_constructor(result, name, at)
     }
