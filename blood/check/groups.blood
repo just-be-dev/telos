@@ -288,6 +288,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.store.level = 1
     c.deferred_compare = []
     c.deferred_generic = []
+    c.deferred_shown = []
     c.deferred_receivers = []
     c.deferred_rows = []
     c.closures = []
@@ -367,6 +368,7 @@ fn Checker.group_requirements(mut c: Checker, p: ast.Program, group: Vec<u64>) {
 /// failure set was still open.
 fn Checker.check_deferred(mut c: Checker) {
     for d in std.mem.replace(mut c.deferred_generic, []) { if !c.store.is_var(d.ty) { c.incomplete(d.message.clone(), d.at) } }
+    for d in std.mem.replace(mut c.deferred_shown, []) { c.displays(d.ty, d.at) }
     for d in std.mem.replace(mut c.deferred_receivers, []) {
         if c.store.is_var(d.ty) { c.error(AMBIGUOUS, d.message.clone(), d.at) } else { c.incomplete(d.message.clone(), d.at) }
     }

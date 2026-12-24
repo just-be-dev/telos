@@ -1,0 +1,41 @@
+type Named = { name: String, value: Int }
+
+fn twice<T>(value: T, f: fn(T) -> T) -> T {
+    f(f(value))
+}
+fn first<T>(f: fn(T) -> String, value: T) -> String {
+    f(value)
+}
+fn chain<A, B, C>(a: A, f: fn(A) -> B, g: fn(B) -> C) -> C {
+    g(f(a))
+}
+
+// What comes before the closure says what its parameter is.
+fn text() {
+    twice("ha") fn(s) { "{s}{s}" }
+}
+fn number() {
+    twice(3, fn(n) { n * n })
+}
+fn field(it: Named) {
+    twice(it, fn(r) { { ..r, value: r.value + 1 } })
+}
+fn from_a_closure() {
+    chain([1, 2], fn(xs) { List.length(xs) }, fn(n) {
+        let next = n + 1
+        "{n} and {next}"
+    })
+}
+
+// A later argument or use can say it too.
+fn by_a_later_argument() {
+    first(fn(n) { "{n}" }, 4)
+}
+fn by_a_later_use() {
+    let show = fn(n) { "{n}" }
+    show(5)
+}
+
+fn main() {
+    (text(), number(), field({ name: "a", value: 1 }), from_a_closure(), by_a_later_argument(), by_a_later_use())
+}

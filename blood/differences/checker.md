@@ -238,6 +238,14 @@ field borrows a resource").
 - Blood: refuses the implementation at the request, and says which clause to write. An implementation with a name still infers its needs, since the
   `given` that installs it shows them.
 
+### Closures after the values they are for
+
+`closure-parameters`, `closure-parameters-refused`. The spec has no rule on the order of inference.
+
+- Rust: checks `twice("ha", fn(s) { "{s}{s}" })` with nothing known of `s`, and reports `incomplete` since it can't tell that `s` displays.
+- Blood: plain values before a closure decide the types that they share with it. When a type is known only later, the interpolation is
+  looked at again at the end of the group.
+
 ## Declarations
 
 ### A type with the name of an effect or an error

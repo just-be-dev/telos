@@ -197,6 +197,12 @@ struct NamedRow {
     row: u64
 }
 
+/// An interpolated value.
+struct Shown {
+    ty: Ty
+    at: core.Span
+}
+
 /// A decision taken while a type variable was undetermined, re-examined when its
 /// declaration group is generalized.
 struct Deferred {
@@ -266,6 +272,8 @@ struct Checker {
     boundaries: Vec<Boundary> = []
     deferred_compare: Vec<DeferredCompare> = []
     deferred_generic: Vec<Deferred> = []
+    /// Interpolated values whose type wasn't known where they are.
+    deferred_shown: Vec<Shown> = []
     deferred_receivers: Vec<Deferred> = []
     setup_fails: Map<str, u64>
     deferred_rows: Vec<DeferredRow> = []

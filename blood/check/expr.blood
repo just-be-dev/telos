@@ -344,22 +344,27 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
     }
 }
 
-/// `"... {path} ..."`: each part displays an `Int`, `Float`, `String` or `Bool`.
+/// `"... {path} ..."`: each part displays an `Int`, `Float`, `String` or `Bool`. A type that isn't known yet is looked at
+/// again once the group is checked: a later argument or use can decide it.
 fn Checker.interp(mut c: Checker, parts: Vec<ast.InterpPart>) -> Ty {
     let never = false
     for part in parts {
         if part is .Expr(e) {
             let t = c.expr(e)
-            let q = c.store.prune(t)
-            match q {
-                .Int | .Fixed(_) | .Float | .Str | .Bool | .Unknown => {}
-                .Never => { never = true }
-                .Var(_) => c.incomplete("This interpolated value has a generic type; that it displays is not checked", e.anchor())
-                _ => c.error(TYPE_MISMATCH, "Cannot interpolate ${c.fmt(q)}; only integers, Float, String and Bool display", e.anchor())
-            }
+            if c.never(t) { never = true }
+            if c.store.is_var(t) { c.deferred_shown.push(Shown { ty: t, at: e.anchor() }) } else { c.displays(t, e.anchor()) }
         }
     }
     if never { .Never } else { .Str }
+}
+
+fn Checker.displays(mut c: Checker, t: Ty, at: core.Span) {
+    let q = c.store.prune(t)
+    match q {
+        .Int | .Fixed(_) | .Float | .Str | .Bool | .Unknown | .Never => {}
+        .Var(_) => c.incomplete("This interpolated value has a generic type; that it displays is not checked", at)
+        _ => c.error(TYPE_MISMATCH, "Cannot interpolate ${c.fmt(q)}; only integers, Float, String and Bool display", at)
+    }
 }
 
 /// `[a, b, ...]`: every item has the list's item type.
