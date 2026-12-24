@@ -378,7 +378,8 @@ type Response<A> =
   | { readonly ok: A; readonly error?: undefined }
   | { readonly ok?: undefined; readonly error: JsonFailure };
 
-interface JsonFailure {
+/** @internal A refusal or a defect as the protocol writes it. */
+export interface JsonFailure {
   readonly kind: string;
   readonly reason: string;
   readonly limitation: boolean;
@@ -463,7 +464,7 @@ const OPERATIONS = [
   "graph_drop",
   "stats",
 ] as const;
-type Operation = (typeof OPERATIONS)[number];
+export type Operation = (typeof OPERATIONS)[number];
 
 /**
  * Operations added within ABI 5: a module built before them still loads, and only
@@ -601,10 +602,28 @@ export interface StartOptions {
 }
 
 /**
+ * What runs programs: the Wasm module, or a program compiled to JavaScript
+ * (src/compiled.ts). Requests and answers are the protocol's
+ * (docs/wasm-protocol.md), with values as the engine takes them.
+ */
+export interface Engine {
+  /** Send a request; throws `TelosWasmError` when it is refused. */
+  request<A>(op: Operation, request: unknown): A;
+  /** A host value as the engine takes it; throws for one Telos has no type for. */
+  encode(value: unknown): unknown;
+  decode(value: JsonValue): Value;
+  /** Drop `id` when `owner` is garbage-collected without being disposed. */
+  track(owner: object, op: Operation, key: string, id: number): void;
+  untrack(owner: object): void;
+  /** True once the engine can't be used any more. */
+  readonly trapped: boolean;
+}
+
+/**
  * One instance of the module: its own memory, programs and executions. Not
  * shareable across threads; instantiate one per worker.
  */
-export class TelosWasm {
+export class TelosWasm implements Engine {
   readonly #exports: Exports;
   readonly #encoder = new TextEncoder();
   readonly #decoder = new TextDecoder("utf-8", { fatal: true });
@@ -680,6 +699,11 @@ export class TelosWasm {
     if (response.error !== undefined) throw new TelosWasmError(response.error);
     return response.ok;
   }
+
+  /** @internal */
+  readonly encode = encodeValue;
+  /** @internal */
+  readonly decode = decodeValue;
 
   /** @internal Drop `id` when `owner` is garbage-collected without being disposed. */
   track(owner: object, op: Operation, key: string, id: number): void {
@@ -878,7 +902,7 @@ export type State = Done | Suspended;
 
 /** A loaded program. Dispose it (or let it be collected) to free its memory. */
 export class Program {
-  readonly #telos: TelosWasm;
+  readonly #telos: Engine;
   #id: number | null;
   /** Effects the program declares (the capabilities a host may grant). */
   readonly effects: ReadonlyArray<string>;
@@ -895,7 +919,7 @@ export class Program {
 
   /** @internal */
   constructor(
-    telos: TelosWasm,
+    telos: Engine,
     id: number,
     info: {
       effects: ReadonlyArray<string>;
@@ -969,9 +993,9 @@ export class Program {
     const { value } = this.#telos.request<{ value: JsonValue }>("call", {
       program: this.#handle,
       entry: name,
-      args: args.map(encodeValue),
+      args: args.map(this.#telos.encode),
     });
-    return decodeValue(value);
+    return this.#telos.decode(value);
   }
 
   /**
@@ -983,7 +1007,7 @@ export class Program {
     const { execution } = this.#telos.request<{ execution: number }>("start", {
       program: this.#handle,
       entry: name,
-      args: args.map(encodeValue),
+      args: args.map(this.#telos.encode),
       capabilities: [...(options.capabilities ?? [])],
       ...(options.limits === undefined ? {} : { limits: options.limits }),
       ...(tracer === undefined
@@ -993,7 +1017,7 @@ export class Program {
     return new Execution(
       this.#telos,
       execution,
-      tracer === undefined ? undefined : new RunTrace(tracer, name),
+      tracer === undefined ? undefined : new RunTrace(tracer, name, this.#telos.decode),
     );
   }
 
@@ -1133,18 +1157,25 @@ type JsonStep = (
 
 type Suspension = Extract<Step, { status: "suspended" }>;
 
-function decodeOutstanding({ token, task, request: r, span }: JsonOutstanding): Outstanding {
+/** How an engine's values become the host's. */
+export type Decode = Engine["decode"];
+
+function decodeOutstanding(
+  decode: Decode,
+  { token, task, request: r, span }: JsonOutstanding,
+): Outstanding {
   const request = Object.freeze({
     effect: r.effect,
     op: r.op,
-    args: Object.freeze(r.args.map(decodeValue)),
+    args: Object.freeze(r.args.map((v) => decode(v))),
   });
   return Object.freeze({ token, task, request, ...(span === undefined ? {} : { span }) });
 }
 
 const decodeWithdrawn = (
+  decode: Decode,
   w: ReadonlyArray<JsonOutstanding> | undefined,
-): ReadonlyArray<Outstanding> => Object.freeze((w ?? []).map(decodeOutstanding));
+): ReadonlyArray<Outstanding> => Object.freeze((w ?? []).map((o) => decodeOutstanding(decode, o)));
 
 /** How the run's own span ends when it returned `value`. */
 function endOf(value: Value): TracedEnd {
@@ -1156,21 +1187,22 @@ function endOf(value: Value): TracedEnd {
   return { outcome: "error", ...(named ? { error: error.tag } : {}) };
 }
 
-function decodeSuspended(s: JsonOutstanding): Suspension {
-  return Object.freeze({ status: "suspended", ...decodeOutstanding(s) });
+function decodeSuspended(decode: Decode, s: JsonOutstanding): Suspension {
+  return Object.freeze({ status: "suspended", ...decodeOutstanding(decode, s) });
 }
 
-function decodeStep(s: JsonStep): Step {
-  const withdrawn = s.withdrawn === undefined ? {} : { withdrawn: decodeWithdrawn(s.withdrawn) };
+function decodeStep(decode: Decode, s: JsonStep): Step {
+  const withdrawn =
+    s.withdrawn === undefined ? {} : { withdrawn: decodeWithdrawn(decode, s.withdrawn) };
   switch (s.status) {
     case "done":
-      return Object.freeze({ status: "done", value: decodeValue(s.value), ...withdrawn });
+      return Object.freeze({ status: "done", value: decode(s.value), ...withdrawn });
     case "paused":
       return Object.freeze({ status: "paused", ...withdrawn });
     case "cancelled":
       return Object.freeze({ status: "cancelled", ...withdrawn });
     case "suspended":
-      return Object.freeze({ ...decodeSuspended(s), ...withdrawn });
+      return Object.freeze({ ...decodeSuspended(decode, s), ...withdrawn });
   }
 }
 
@@ -1197,7 +1229,7 @@ export interface TogetherAnswer {
  * and a refused answer leaves the execution suspended on the same token.
  */
 export class Execution {
-  readonly #telos: TelosWasm;
+  readonly #telos: Engine;
   #id: number | null;
   #finished = false;
   /** A `State` cancel is under way: a cleanup request's cancel abandons. */
@@ -1205,7 +1237,7 @@ export class Execution {
   readonly #trace: RunTrace | undefined;
 
   /** @internal */
-  constructor(telos: TelosWasm, id: number, trace?: RunTrace) {
+  constructor(telos: Engine, id: number, trace?: RunTrace) {
     this.#telos = telos;
     this.#id = id;
     this.#trace = trace;
@@ -1235,7 +1267,7 @@ export class Execution {
         : { execution: this.#handle, budget: String(budget) };
     let step: Step;
     try {
-      step = decodeStep(this.#request<JsonStep>("step", request));
+      step = decodeStep(this.#telos.decode, this.#request<JsonStep>("step", request));
     } catch (error) {
       // A run that failed is over: free it.
       if (error instanceof TelosWasmError && error.code !== "unknown-handle") {
@@ -1267,7 +1299,7 @@ export class Execution {
     const { suspension } = this.#telos.request<{ suspension: JsonSuspended | null }>("pending", {
       execution: this.#id,
     });
-    return suspension === null ? null : decodeSuspended(suspension);
+    return suspension === null ? null : decodeSuspended(this.#telos.decode, suspension);
   }
 
   /**
@@ -1281,7 +1313,7 @@ export class Execution {
       "outstanding",
       { execution: this.#id },
     );
-    return Object.freeze(requests.map(decodeOutstanding));
+    return Object.freeze(requests.map((r) => decodeOutstanding(this.#telos.decode, r)));
   }
 
   /**
@@ -1292,9 +1324,9 @@ export class Execution {
   complete(token: string, answer: unknown): ReadonlyArray<Outstanding> {
     const { withdrawn } = this.#request<{ withdrawn?: ReadonlyArray<JsonOutstanding> }>(
       "complete",
-      { execution: this.#handle, token, answer: encodeValue(answer) },
+      { execution: this.#handle, token, answer: this.#telos.encode(answer) },
     );
-    return decodeWithdrawn(withdrawn);
+    return decodeWithdrawn(this.#telos.decode, withdrawn);
   }
 
   /**
@@ -1315,11 +1347,11 @@ export class Execution {
       withdrawn?: ReadonlyArray<JsonOutstanding>;
     }>("complete_together", {
       execution: this.#handle,
-      answers: answers.map(({ token, answer }) => ({ token, answer: encodeValue(answer) })),
+      answers: answers.map(({ token, answer }) => ({ token, answer: this.#telos.encode(answer) })),
     });
     return Object.freeze({
       delivered: Object.freeze([...delivered]),
-      withdrawn: decodeWithdrawn(withdrawn),
+      withdrawn: decodeWithdrawn(this.#telos.decode, withdrawn),
     });
   }
 
