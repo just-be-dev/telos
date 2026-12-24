@@ -38,6 +38,14 @@ test "only the functions that are asked for, and what they call" {
     assert written(text, Options { entries: ["d"] }) == "refused: No function named d"
 }
 
+test "a type that only an operation's type parameter can come to is there, and one that a value can't come to isn't" {
+    let types = "type Door =\n    | Open\n    | Ajar(Int)\ntype Pair<A> =\n    | Both(A, A)\ntype Alone =\n    | Alone\n"
+    let generic = written("${types}effect Box<T> =\n    | Get -> T\nfn main() requires Box<Door> { Box<Door>.Get }\n", Options {})
+    assert generic.contains("\"Door\": { params: []")
+    let named = written("${types}effect Box =\n    | Get -> Pair<Door>\nfn main() requires Box { Box.Get }\n", Options {})
+    assert named.contains("\"Pair\": { params: [\"A\"]") && named.contains("\"Door\": { params: []") && !named.contains("\"Alone\"")
+}
+
 test "steps are counted only where that is asked for" {
     let text = "fn main() {\n    mut n = 0\n    while n < 3 {\n        n = n + 1\n    }\n    n\n}\n"
     assert !written(text, Options {}).contains("$$tick") && written(text, Options { metered: true }).contains("$$tick")

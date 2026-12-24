@@ -474,12 +474,27 @@ fn type_text(ty: ast.Type) -> str {
 fn type_texts(ts: Vec<ast.Type>) -> str { std.text.join([type_text(t) for t in ts], ", ") }
 
 /// The declarations that checking a host's values can come to.
-struct Reached { names: Set<str>, todo: Vec<str>, all: bool }
+struct Reached {
+    names: Set<str>
+    todo: Vec<str>
+    all: bool
+    /// The type parameters of the declaration whose body is read: what they stand for is reached where it's used.
+    own: Vec<str>
+}
+
+/// Whether `name` is a type that every program has.
+fn is_built_in(name: str) -> bool {
+    if ir.FixedInt.named(name).is_some() { return true }
+    match name {
+        "Int" | "BigInt" | "Float" | "Bool" | "String" | "Unit" | "Range" | "List" | "Option" | "Result" | "Never" => true
+        _ => false
+    }
+}
 
 fn reach(mut r: Reached, ty: ast.Type) {
     match ty.kind {
         .Name { name, args } => {
-            if r.names.insert(name.name.clone()) { r.todo.push(name.name.clone()) }
+            if !r.own.contains(name.name) && r.names.insert(name.name.clone()) { r.todo.push(name.name.clone()) }
             for a in args { reach(mut r, a) }
         }
         .Tuple(items) | .Union(items) => for t in items { reach(mut r, t) }
@@ -491,15 +506,19 @@ fn reach(mut r: Reached, ty: ast.Type) {
 
 fn types_text(m: rt.Machine, c: Compiler, p: ir.CheckedProgram, entries: Vec<ast.FnDecl>) -> str {
     let t = rt.Types.of(p.program)
-    let r = Reached { names: Set.new(), todo: [], all: false }
+    let r = Reached { names: Set.new(), todo: [], all: false, own: [] }
     for f in entries { for x in f.params { if x.ty is .Some(ty) { reach(mut r, ty) } else { r.all = true } } }
     for e in 0..m.effects.len() { if c.effects.contains(e) { for o in m.effects[e].ops { if o.answer is .Some(ty) { reach(mut r, ty) } } } }
     while (try r.todo.pop()).ok() is .Some(name) {
+        // A type parameter of an operation or an entry (`Box<T>.Get -> T`), which stands for any type.
+        if !is_built_in(name) && t.decls.lookup(name) is .None && t.errors.lookup(name) is .None && t.sets.lookup(name) is .None { r.all = true }
         if t.decls.lookup(name) is .Some(i) && t.program.decls[i] is .Type(d) {
+            r.own = [a.name.clone() for a in d.params]
             match d.body {
                 .Alias(body) => reach(mut r, body)
                 .Union(alts) => for a in alts { match a { .Ctor { fields, .. } => for f in fields { reach(mut r, f.ty) }, .Spread(x) => reach(mut r, x) } }
             }
+            r.own.clear()
         }
         if t.errors.lookup(name) is .Some(i) && t.program.decls[i] is .Error(d) { for f in d.fields { if f.ty is .Some(ty) { reach(mut r, ty) } } }
         for member in t.sets.lookup(name) ?? [] { if r.names.insert(member.clone()) { r.todo.push(member.clone()) } }
