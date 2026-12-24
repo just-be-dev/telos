@@ -4,8 +4,6 @@
 // (one String per Unicode scalar) and compared scalar by scalar. Only ASCII
 // letters fold case; other scalars compare exactly.
 
-import std/list
-
 fn fold_case(scalar: String) -> String {
     match scalar {
         "A" => "a"
@@ -41,7 +39,7 @@ fn fold_case(scalar: String) -> String {
 fn scalars(text: String) -> List<String> {
     mut out: List<String> = []
     for s in String.scalars(text) {
-        out = list.append(out, fold_case(s))
+        out = [..out, fold_case(s)]
     }
     out
 }
@@ -91,7 +89,7 @@ fn is_space(s: String) -> Bool {
 pub fn trim(text: String) -> String {
     mut parts: List<String> = []
     for s in String.scalars(text) {
-        parts = list.append(parts, s)
+        parts = [..parts, s]
     }
     mut first = 0
     while first < List.length(parts) && is_space(parts[first]) {

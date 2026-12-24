@@ -263,14 +263,13 @@ The prototype needed no runtime or language changes. It ran into the following
    `el(fn { ... })` in place of the inner `<-`):
 
    ```telos
-   import std/list
    effect Build<M> =
        | Add(node: Int) -> Unit
        | Built -> List<Int>
    impl collecting<M>() for Build<M> {
        mut out: List<Int> = []
        Add(n) => {
-           out = list.append(out, n)
+           out = [..out, n]
        }
        Built => out
    }

@@ -8,8 +8,6 @@
 // whatever the callback requires (`requires R`). A callback's whole answer is the
 // payload: `map(Some(1), f)` where `f` fails yields `Some(Err(...))`.
 
-import std/list
-
 // Whether `o` holds a value.
 pub fn is_some<A>(o: A?) -> Bool {
     match o {
@@ -89,51 +87,24 @@ pub fn to_list<A>(o: A?) -> List<A> {
 
 // The present values of `items`, in order.
 pub fn values<A>(items: List<A?>) -> List<A> {
-    mut count = 0
-    mut seed = None
+    mut out = []
     for item in items {
         match item {
             Some(value) => {
-                count += 1
-                is_none(seed) ? {
-                    seed = Some(value)
-                } ?? ()
+                out = [..out, value]
             }
             None => ()
         }
     }
-    match seed {
-        None => []
-        Some(first) => {
-            mut out = list.filled(count, first)
-            mut i = 0
-            for item in items {
-                match item {
-                    Some(value) => {
-                        out[i] = value
-                        i += 1
-                    }
-                    None => ()
-                }
-            }
-            out
-        }
-    }
+    out
 }
 
 // Calls `f` on each item in order and collects the values, or stops at the first
 // `None` and returns `None` (the remaining items are not visited).
 pub fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B? requires R) -> List<B>? requires R {
     mut out = []
-    mut i = 0
     for item in items {
-        let value = f(item)?
-        i == 0 ? {
-            out = list.filled(list.length(items), value)
-        } ?? {
-            out[i] = value
-        }
-        i += 1
+        out = [..out, f(item)?]
     }
     out
 }

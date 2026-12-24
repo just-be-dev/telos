@@ -79,7 +79,7 @@ fn values_suite() {
                 let label = { text: text(5), size: option_of(small) } |> named("label")
                 match encode(label) {
                     Object(fields) => {
-                        let more = Object(list.append(fields, (text(3) |> named("extra"), Null)))
+                        let more = Object([..fields, (text(3) |> named("extra"), Null)])
                         let back: Result<{ text: String, size: Int? }, DecodeError> = decode(more)
                         expect_err(back)
                     }

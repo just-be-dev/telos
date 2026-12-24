@@ -212,7 +212,7 @@ pub effect Parameters =
 impl collecting_params() for Parameters {
     mut params: List<Param> = []
     Add(p) => {
-        params = list.append(params, p)
+        params = [..params, p]
     }
     All => params
 }
@@ -224,7 +224,7 @@ pub effect Commands =
 impl collecting_commands() for Commands {
     mut children: List<Command<Output>> = []
     Add(child) => {
-        children = list.append(children, child)
+        children = [..children, child]
     }
     All => children
 }
@@ -456,7 +456,7 @@ pub fn values_of(m: Matches, name: String) -> List<Value> {
     mut found: List<Value> = []
     for entry in m.values {
         entry.name == name ? {
-            found = list.append(found, entry.value)
+            found = [..found, entry.value]
         }
     }
     found
@@ -469,7 +469,7 @@ pub fn texts(m: Matches, name: String) -> List<String> {
     for value in values_of(m, name) {
         match value {
             Word(w) => {
-                found = list.append(found, w)
+                found = [..found, w]
             }
             _ => ()
         }
@@ -483,7 +483,7 @@ pub fn ints(m: Matches, name: String) -> List<Int> {
     for value in values_of(m, name) {
         match value {
             Number(n) => {
-                found = list.append(found, n)
+                found = [..found, n]
             }
             _ => ()
         }
@@ -523,16 +523,10 @@ pub fn count(m: Matches, name: String) -> Int {
 // The chosen command's path without the root, joined by spaces: `"remote add"`,
 // or `""` for the root itself.
 pub fn subcommand(m: Matches) -> String {
-    mut names: List<String> = []
-    mut first = true
-    for name in m.command {
-        first ? {
-            first = false
-        } ?? {
-            names = list.append(names, name)
-        }
+    match m.command {
+        [] => ""
+        [_, ..names] => string.join(names, " ")
     }
-    string.join(names, " ")
 }
 
 // --- help --------------------------------------------------------------------
@@ -547,7 +541,7 @@ pub fn help<A>(root: Command<A>, path: List<String>) -> String {
         match child_named(current, name) {
             Some(child) => {
                 current = child
-                names = list.append(names, name)
+                names = [..names, name]
                 scope = merge(scope, named_params(child))
             }
             None => ()
@@ -558,32 +552,19 @@ pub fn help<A>(root: Command<A>, path: List<String>) -> String {
 
 fn help_text<A>(c: Command<A>, path: List<String>, scope: List<Param>) -> String {
     let info = info_of(c)
-    mut lines: List<String> = []
-    lines = list.append(lines, info.about)
-    lines = list.append(lines, "")
-    lines = list.append(lines, usage_line(c, path, scope))
+    mut lines = [info.about, "", usage_line(c, path, scope)]
     let positionals = list_positionals(c)
     list.length(positionals) > 0 ? {
-        lines = list.append(lines, "")
-        lines = list.append(lines, "Arguments:")
-        lines = list.concat(lines, table(list.map(positionals, argument_row)))
+        lines = [..lines, "", "Arguments:", ..table(list.map(positionals, argument_row))]
     }
-    mut rows = list.map(scope, option_row)
-    rows = list.append(rows, ("-h, --help", "Print help"))
+    mut rows = [..list.map(scope, option_row), ("-h, --help", "Print help")]
     info.version == "" ? () ?? {
-        rows = list.append(rows, ("    --version", "Print version"))
+        rows = [..rows, ("    --version", "Print version")]
     }
-    lines = list.append(lines, "")
-    lines = list.append(lines, "Options:")
-    lines = list.concat(lines, table(rows))
+    lines = [..lines, "", "Options:", ..table(rows)]
     match c {
         Group(_, commands) => {
-            lines = list.append(lines, "")
-            lines = list.append(lines, "Commands:")
-            lines = list.concat(
-                lines,
-                table(list.map(commands, command_row)),
-            )
+            lines = [..lines, "", "Commands:", ..table(list.map(commands, command_row))]
         }
         Leaf(_, _) => ()
     }
@@ -608,17 +589,17 @@ fn usage_line<A>(c: Command<A>, path: List<String>, scope: List<Param>) -> Strin
     mut parts = [string.join(path, " ")]
     for p in scope {
         p.required ? {
-            parts = list.append(parts, "--{p.name} <{p.value_name}>")
+            parts = [..parts, "--{p.name} <{p.value_name}>"]
         }
     }
-    parts = list.append(parts, "[OPTIONS]")
+    parts = [..parts, "[OPTIONS]"]
     match c {
         Group(_, _) => {
-            parts = list.append(parts, "<COMMAND>")
+            parts = [..parts, "<COMMAND>"]
         }
         Leaf(_, _) => {
             for p in list_positionals(c) {
-                parts = list.append(parts, placeholder(p))
+                parts = [..parts, placeholder(p)]
             }
         }
     }
@@ -797,7 +778,7 @@ fn read_word<A>(state: State<A>, arg: String) -> Step<A> {
             Some(child) => {
                 mut next = state
                 next.current = child
-                next.path = list.append(state.path, arg)
+                next.path = [..state.path, arg]
                 next.scope = merge(state.scope, named_params(child))
                 Continue(next, 1)
             }
@@ -812,7 +793,7 @@ fn read_word<A>(state: State<A>, arg: String) -> Step<A> {
 
 fn positional<A>(state: State<A>, arg: String) -> State<A> {
     mut updated = state
-    updated.positionals = list.append(state.positionals, arg)
+    updated.positionals = [..state.positionals, arg]
     updated
 }
 
@@ -824,7 +805,7 @@ fn record<A>(state: State<A>, p: Param, raw: String, used: Int) -> Step<A> {
         match convert(p, raw) {
             Ok(value) => {
                 mut next = state
-                next.values = list.append(state.values, { name: p.name, value: value })
+                next.values = [..state.values, { name: p.name, value: value }]
                 Continue(next, used)
             }
             Err(ConversionFailed(message)) => Wrong(message, state)
@@ -908,7 +889,7 @@ fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
                 problem = Some("unexpected argument '{extra}'")
             }
             // Defaults and required parameters, in declaration order.
-            for p in list.concat(current.scope, list_positionals(state.current)) {
+            for p in [..current.scope, ..list_positionals(state.current)] {
                 problem == None && count_named(current.values, p.name) == 0 ? {
                     match p.fallback {
                         Some(raw) => match record(current, p, raw, 0) {
@@ -957,7 +938,7 @@ fn named_params<A>(c: Command<A>) -> List<Param> {
     mut found: List<Param> = []
     for p in info_of(c).params {
         p.role == Named ? {
-            found = list.append(found, p)
+            found = [..found, p]
         }
     }
     found
@@ -967,7 +948,7 @@ fn list_positionals<A>(c: Command<A>) -> List<Param> {
     mut found: List<Param> = []
     for p in info_of(c).params {
         p.role != Named ? {
-            found = list.append(found, p)
+            found = [..found, p]
         }
     }
     found
@@ -994,10 +975,10 @@ fn merge(outer: List<Param>, inner: List<Param>) -> List<Param> {
     for p in outer {
         let shadowed = long_param(inner, p.name) != None || (p.short != "" && short_param(inner, p.short) != None)
         shadowed ? () ?? {
-            kept = list.append(kept, p)
+            kept = [..kept, p]
         }
     }
-    list.concat(kept, inner)
+    [..kept, ..inner]
 }
 
 fn long_param(params: List<Param>, name: String) -> Param? {
@@ -1029,7 +1010,7 @@ fn param_names(params: List<Param>) -> List<String> {
 fn command_names<A>(commands: List<Command<A>>) -> List<String> {
     mut names: List<String> = []
     for c in commands {
-        names = list.append(names, name_of(c))
+        names = [..names, name_of(c)]
     }
     names
 }
@@ -1082,7 +1063,7 @@ fn distance(a: String, b: String) -> Int {
         for y in ys {
             let cost = x == y ? 0 ?? 1
             let best = min(min(previous[j + 1] + 1, row[j] + 1), previous[j] + cost)
-            row = list.append(row, best)
+            row = [..row, best]
             j = j + 1
         }
         previous = row
@@ -1125,12 +1106,12 @@ fn split_once(s: String, separator: String) -> (String, String?) {
     mut found = false
     for c in String.scalars(s) {
         found ? {
-            tail = list.append(tail, c)
+            tail = [..tail, c]
         } ?? {
             c == separator ? {
                 found = true
             } ?? {
-                before = list.append(before, c)
+                before = [..before, c]
             }
         }
     }
@@ -1153,25 +1134,24 @@ fn looks_numeric(arg: String) -> Bool {
 
 // An optional `+` or `-`, then one or more decimal digits.
 fn parse_int(s: String) -> Int? {
-    let cs = scalars(s)
-    let total = list.length(cs)
-    total == 0 ? None ?? {
-        let sign = cs[0] == "-" ? -1 ?? 1
-        let start = cs[0] == "-" || cs[0] == "+" ? 1 ?? 0
-        mut n = 0
-        mut ok = start < total
-        for c in iterate.drop(cs, start) {
-            match digit(c) {
-                Some(d) => {
-                    n = n * 10 + d
-                }
-                None => {
-                    ok = false
-                }
+    let (sign, digits) = match scalars(s) {
+        ["-", ..rest] => (-1, rest)
+        ["+", ..rest] => (1, rest)
+        all => (1, all)
+    }
+    mut n = 0
+    mut ok = digits != []
+    for c in digits {
+        match digit(c) {
+            Some(d) => {
+                n = n * 10 + d
+            }
+            None => {
+                ok = false
             }
         }
-        ok ? Some(sign * n) ?? None
     }
+    ok ? Some(sign * n) ?? None
 }
 
 fn digit(c: String) -> Int? {

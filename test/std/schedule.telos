@@ -18,7 +18,7 @@ impl busy_for(fails: Int) for Api {
 impl noted() for Wait {
     mut waits: List<Int> = []
     Sleep(n), resume => {
-        waits = list.append(waits, n)
+        waits = [..waits, n]
         resume(())
     }
     Receive(source) => source

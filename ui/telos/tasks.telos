@@ -8,7 +8,6 @@
 //
 // `main` hands the page to `ui.mount`, which runs until the host stops it.
 
-import std/list
 import ui
 import ui.{Step, Child}
 import tasks/task.{Task, Filter, All, Active, Done}
@@ -85,7 +84,7 @@ fn without_task(tasks: List<Task>, key: String) -> List<Task> {
     mut out: List<Task> = []
     for t in tasks {
         domain.key_of(t) != key ? {
-            out = list.append(out, t)
+            out = [..out, t]
         }
     }
     out
@@ -95,7 +94,7 @@ fn composer_reported(model: TaskListModel, event: ComposerEvent) -> Step<TaskLis
     match event {
         Submitted(title) => {
             let added = { id: model.next_id, title: title, done: false }
-            let next = with_tasks(model, list.append(model.tasks, added), "Added “{title}”.")
+            let next = with_tasks(model, [..model.tasks, added], "Added “{title}”.")
             ui.set({ ..next, next_id: model.next_id + 1 })
         }
     }
@@ -163,7 +162,7 @@ pub fn update(model: TaskListModel, message: TaskListMessage) -> Step<TaskListMo
                 t.done ? {
                     cleared += 1
                 } ?? {
-                    kept = list.append(kept, t)
+                    kept = [..kept, t]
                 }
             }
             ui.set(with_tasks(model, kept, "Cleared {cleared} done."))
@@ -186,7 +185,7 @@ fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
     mut matching: List<Task> = []
     for t in model.tasks {
         domain.shows(model.filter, model.query, t) ? {
-            matching = list.append(matching, t)
+            matching = [..matching, t]
         }
     }
     // A view's escaping closures cannot capture local mutable bindings.

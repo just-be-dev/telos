@@ -524,9 +524,9 @@ visits every item.
 | `filled(count, item)` | `fn(Int, T) -> List<T>` | a negative count is a defect |
 | `collect(source)` | `fn(S) -> List<T> requires Iterate<S, T>` | in traversal order |
 | `map(source, transform)` | `fn(S, fn(T) -> U requires R) -> List<U> requires { Iterate<S, T>, R }` | calls the transform once per item |
-| `append(items, item)` | `fn(List<T>, T) -> List<T>` | |
-| `prepend(items, item)` | `fn(List<T>, T) -> List<T>` | |
-| `concat(front, back)` | `fn(List<T>, List<T>) -> List<T>` | |
+| `append(items, item)` | `fn(List<T>, T) -> List<T>` | `[..items, item]`; for a callback or a pipe |
+| `prepend(items, item)` | `fn(List<T>, T) -> List<T>` | `[item, ..items]` |
+| `concat(front, back)` | `fn(List<T>, List<T>) -> List<T>` | `[..front, ..back]` |
 | `flatten(lists)` | `fn(List<List<T>>) -> List<T>` | |
 | `sort(numbers)` | `fn(List<Int>) -> List<Int>` | ascending |
 | `sort_by(items, less)` | `fn(List<T>, fn(T, T) -> Bool requires R) -> List<T> requires R` | stable merge sort, O(n log n) calls |

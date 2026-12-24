@@ -14,7 +14,6 @@
 
 import std/display.{Display}
 import std/equal.{Equal}
-import std/list.{append, prepend}
 
 // One failed assertion: which assertion of its case (1-based, counting passed ones)
 // and what it says.
@@ -207,7 +206,7 @@ fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
         Fail(message), k => {
             let rest = k(())
             let failure = { check: 0 - rest.checks - 1, message: message }
-            { checks: rest.checks + 1, failures: prepend(rest.failures, failure), stopped: rest.stopped }
+            { checks: rest.checks + 1, failures: [failure, ..rest.failures], stopped: rest.stopped }
         }
         Stop(message), _ => {
             { checks: 1, failures: [{ check: -1, message: message }], stopped: true }
@@ -240,7 +239,7 @@ pub fn outcomes(suites: List<Suite>) -> List<Outcome> {
     mut all: List<Outcome> = []
     for s in suites {
         for case in s.tests {
-            all = append(all, run_test(s.name, case))
+            all = [..all, run_test(s.name, case)]
         }
     }
     all
@@ -282,28 +281,28 @@ pub fn report(results: List<Outcome>) -> List<String> {
             None => false
         }
         same == false ? {
-            lines = append(lines, "suite {o.suite}")
+            lines = [..lines, "suite {o.suite}"]
             current = Some(o.suite)
         }
         match o.status {
             Passed => {
                 passed += 1
-                lines = append(lines, "  ok   {o.name}")
+                lines = [..lines, "  ok   {o.name}"]
             }
             Skipped => {
                 skipped += 1
-                lines = append(lines, "  skip {o.name}")
+                lines = [..lines, "  skip {o.name}"]
             }
             Failed => {
                 failed += 1
-                lines = append(lines, "  FAIL {o.name}")
+                lines = [..lines, "  FAIL {o.name}"]
                 for f in o.failures {
-                    lines = append(lines, "       check {f.check}: {f.message}")
+                    lines = [..lines, "       check {f.check}: {f.message}"]
                 }
             }
         }
     }
-    append(lines, count_line(passed, failed, skipped, List.length(results)))
+    [..lines, count_line(passed, failed, skipped, List.length(results))]
 }
 
 // Runs every case of every suite, in order. `Ok` with the count line of the report
@@ -322,7 +321,7 @@ pub fn failure_lines(results: List<Outcome>) -> List<String> {
     mut lines: List<String> = []
     for o in results {
         for f in o.failures {
-            lines = append(lines, "{o.suite} > {o.name}: check {f.check}: {f.message}")
+            lines = [..lines, "{o.suite} > {o.name}: check {f.check}: {f.message}"]
         }
     }
     lines
