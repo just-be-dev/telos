@@ -142,3 +142,41 @@ test "machine code does what the interpreter does with errors, wide records and 
     } }
     assert (counts.lookup("done") ?? 0) >= 3
 }
+
+/// A `given` whose body ends in a function that fails, which gives its value to the handler and not to a function. Machine code
+/// counted the steps of the latter.
+const FAILING: str = "
+error Bad(n: Int)
+effect Shop = Price(n: Int) -> Int
+impl shop() for Shop { Price(n) => n * 2 }
+fn price(n: Int) -> Result<Int, Bad> requires Shop {
+    let p = Shop.Price(n)
+    p > 6 ? Bad(p) ?? p
+}
+fn cart(n: Int) -> Result<Int, Bad> requires Shop {
+    let a = price(n)!
+    let b = price(n + 1)!
+    a + b
+}
+fn again(n: Int) -> Result<Int, Bad> requires Shop { cart(n + 1) }
+fn main() -> Int {
+    mut t = 0
+    for i in 1..200 {
+        let r = i % 2 == 0 ? (cart(i % 5) given shop()) ?? (again(i % 5) given shop())
+        t += match r {
+            Ok(x) => x
+            Err(Bad(x)) => x + 100
+        }
+    }
+    t
+}
+"
+
+test "machine code does what the interpreter does when the end of a given's body fails" (seed: u64) {
+    let source = core.Source.new("failing", FAILING.clone())?
+    let l = check.load(source, .RequireVerified)?
+    let counts: Map<str, u64> = Map.new()
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+        assert std.text.join(check_program(check.compile(l.program, l.report), "main", [100, 200, seed], mut counts), "\n") == ""
+    } }
+}

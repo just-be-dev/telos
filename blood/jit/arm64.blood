@@ -527,7 +527,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
         L_FREE => w.s.arm_add_k(ARM_ADD, X23, X23, l.k)
         L_INNER => {
             w.s.arm_mem(true, X12, X24, w.frame + 8)
-            w.s.arm_and_k(ARM_ANDS, XZR, X12, MODE_OUTER)
+            w.s.arm_and_k(ARM_ANDS, XZR, X12, MODE_ALONE)
             w.exit_if(CC_NE, l.t)
         }
         L_SET_STATE => {
@@ -563,12 +563,13 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             if l.x == NO_V && l.k == u.unit && !u.body {
                 let c = u.sites[l.t.to_u64()]
                 w.pass(p, u.args[c.first.to_u64()..(c.first + c.count).to_u64()])
-                w.s.arm_k(X12, MODE_TAILED)
-                w.s.arm_mem(false, X12, X24, w.frame + 8)
+                w.tailed()
                 return w.s.arm_far(false, 0, body)
             }
-            w.s.arm_k(X12, if u.body { MODE_TAILED_BODY } else { MODE_TAILED })
-            w.s.arm_mem(false, X12, X24, w.frame + 8)
+            if u.body {
+                w.s.arm_k(X12, MODE_TAILED_BODY | MODE_ALONE)
+                w.s.arm_mem(false, X12, X24, w.frame + 8)
+            } else { w.tailed() }
             w.callee(u, p, l)
             w.s.arm_add_k(ARM_ADD, X24, X24, w.frame)
             w.s.b4(ARM_POP_LINK)
@@ -597,6 +598,14 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
         }
         _ => assert(false)
     }
+}
+
+/// Say in the word above the return address that a tail call left this function. Scratch: x12.
+fn Arm.tailed(mut w: Arm) {
+    w.s.arm_mem(true, X12, X24, w.frame + 8)
+    w.s.arm_and_k(ARM_AND, X12, X12, MODE_ALONE)
+    w.s.arm_add_k(ARM_ADD, X12, X12, MODE_TAILED)
+    w.s.arm_mem(false, X12, X24, w.frame + 8)
 }
 
 /// The arguments of call `l` where the callee wants them, its number in x17 and its address in x16.

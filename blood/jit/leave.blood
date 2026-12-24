@@ -58,7 +58,7 @@ fn go_native(mut m: Machine, mut p: Pace, entry: u64) -> u64 needs { Code } {
     // The frame leaves the heap.
     let head = m.heap[p.fp - 3]
     let below = m.heap[p.fp - 2]
-    m.jit.stack[top] = MODE_OUTER | ((head & 1) << 4) | (head >> 40)
+    m.jit.stack[top] = MODE_OUTER | MODE_ALONE | ((head & 1) << 4) | (head >> 40)
     m.jit.stack[top - 1] = m.jit.pages + m.jit.common.returned
     if p.fp - 2 + ((head >> 8) & 0xFFFF_FFFF) == p.hp { p.hp = p.fp - 3 }
     let room = p.max_depth - p.depth
@@ -273,10 +273,10 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
             mode = 0
             body = 1
         }
-        if f.mode == MODE_TAILED {
+        if (f.mode & ~MODE_ALONE) == MODE_TAILED {
             mode = MODE_FORWARD
             body = 0
-        } else if f.mode == MODE_TAILED_BODY {
+        } else if (f.mode & ~MODE_ALONE) == MODE_TAILED_BODY {
             mode = MODE_PROPAGATE
             body = 0
         } else if f.mode & MODE_OUTER != 0 {

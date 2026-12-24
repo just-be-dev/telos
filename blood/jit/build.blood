@@ -1613,7 +1613,7 @@ fn Builder.raise(mut b: Builder, m: Machine, e: u32) {
     let t = b.new_exit(Z_STEP, b.pc, 0)
     // The steps that raise it, unwind to there and, from a function, go back to the caller.
     if q == NO_REGION {
-        // Whoever made machine code run may be no function.
+        // Whoever takes the value may be no function.
         b.put(Low { op: L_INNER, t })
         b.put(Low { op: L_SPEND, k: (4 << 8) | (SPEND_0 + 3), t })
     } else { b.put(Low { op: L_SPEND, k: (3 << 8) | (SPEND_0 + 2), t }) }
