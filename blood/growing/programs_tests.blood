@@ -1,0 +1,115 @@
+/// Every small program that grows a list where it is, and random longer ones (language.blood).
+namespace growing
+
+/// All programs of up to `most` statements of a kind, of which share `at` of `of` starts here.
+struct Statements { kinds: u64, most: u64, at: u64, of: u64 }
+
+impl verify.Model<Vec<u8>, u8> for Statements {
+    fn init(m: Statements, mut out: Vec<Vec<u8>>) {
+        out.push([])
+    }
+    fn actions(m: Statements, p: Vec<u8>, mut out: Vec<u8>) {
+        if p.len() == m.most { return }
+        for i in 0..m.kinds { if p.len() != 1 || (p[0].to_u64() * m.kinds + i) % m.of == m.at { out.push(i.to_u8()) } }
+    }
+    fn step(_m: Statements, p: Vec<u8>, i: u8) -> Option<Vec<u8>> {
+        let q = p.clone()
+        q.push(i)
+        .Some(q)
+    }
+}
+
+/// The programs of exactly `most` statements, share `at` of `of`: a shorter one is the start of one of these.
+fn Statements.all(m: Statements) -> Vec<Vec<u8>> needs { std.test.Asserts } {
+    let g = verify.spec<Statements, Vec<u8>, u8>(m.clone()).try_explore(verify.ExploreOptions { name: "growing" })
+    assert g.verdict is .Proved(_)
+    let out: Vec<Vec<u8>> = []
+    for i in 0..g.space.states_len() { if g.space.get_cloned(i) is .Some(p) { if p.len() == m.most { out.push(p) } } }
+    out
+}
+
+/// The seeds 0 to 7 take the programs of `most` statements between them, and the seeds 8 to 207 those of one more.
+fn grow_kind(k: Kind, most: u64, seed: u64) needs { std.test.Asserts, rt.Code, std.Unsafe } {
+    let share = if seed < 8 { Statements { kinds: k.texts.len(), most, at: seed, of: 8 } } else { Statements { kinds: k.texts.len(), most: most + 1, at: (seed - 8) % 200, of: 200 } }
+    let ps = share.all()
+    let g = grow_all(k, ps)
+    assert g.wrong == ""
+    assert g.ran == ps.len()
+}
+
+test "a binding's list grows in machine code and in the loop" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { grow_kind(plain(), 3, seed) } } }
+test "a list in a list grows in machine code and in the loop" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { grow_kind(nested(), 3, seed) } } }
+test "a list in a record grows in machine code and in the loop" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { grow_kind(fields(), 3, seed) } } }
+test "a list that closures change grows in machine code and in the loop" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { grow_kind(shared(), 3, seed) } } }
+test "a list grows in the body of a given, in machine code and in the loop" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { grow_kind(within(), 4, seed) } } }
+
+test "lists grow in longer programs, in machine code and in the loop" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    let d = std.tape.fresh(seed)
+    for k in [plain(), nested(), fields(), shared(), within()] {
+        let ps: Vec<Vec<u8>> = []
+        for _ in 0..50 {
+            let p: Vec<u8> = []
+            // What doubles a list, only now and then.
+            let doubles: u64 = 0
+            for _ in 0..8 + d.pick(16) {
+                let i = d.pick(k.texts.len())
+                let text = k.texts[i].clone()
+                if std.text.split(text, "..").len() > 2 || text.starts_with("for") {
+                    if doubles == 4 { continue }
+                    doubles += 1
+                }
+                p.push(i.to_u8())
+            }
+            ps.push(p)
+        }
+        let g = grow_all(k, ps)
+        assert g.wrong == ""
+    }
+} } }
+
+/// Growing `n` times by one item takes a few words for each, in both engines and for every kind of place.
+test "growing one by one copies little" { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    for grown in ["a = [..a, i]", "s.items = [..s.items, i]", "add(i)", "g[1] = [..g[1], i, i]"] {
+        let m = loaded("fn main() {\n  mut a = [0]\n  mut s = { items: [0] }\n  mut g = [[0], [0]]\n  mut c = [0]\n  let add = fn(x: Int) { c = [..c, x] }\n  for i in 1..20000 { $grown }\n  List.length(a) + List.length(s.items) + List.length(c) + List.length(g[1])\n}\n")
+        for native in [false, true] {
+            if native { rt.use_native(mut m, 1) }
+            m.gc_at = std.u32.MAX.to_u64()
+            let from = m.pinned
+            assert end_of(mut m, "main", std.u64.MAX) == (if grown.contains("g[1]") { "40004" } else { "20004" })
+            assert m.collections == 0 && m.hp - from < 400000
+            assert heap_fault(m) == ""
+        }
+        rt.drop_native(mut m)
+    }
+} } }
+
+/// Room counts as used: lists that nobody needs any more go, and a list that grows through many collections keeps enough room to
+/// move only now and then.
+test "growing and collections, with machine code as well" { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    let m = loaded("fn one(n: Int) {\n  mut a = [0]\n  for i in 1..n { a = [..a, i] }\n  List.length(a)\n}\nfn many() {\n  mut t = 0\n  for i in 1..500 { t += one(3000) }\n  t\n}\nfn long() { one(300000) }\n")
+    for native in [false, true] {
+        if native { rt.use_native(mut m, 1) }
+        assert end_of(mut m, "many", std.u64.MAX) == "1500500"
+        assert m.heap.len() < 2000000
+        let before = m.collections
+        assert end_of(mut m, "long", std.u64.MAX) == "300001"
+        assert m.heap.len() < 4000000 && m.collections - before < 30
+        assert heap_fault(m) == ""
+    }
+    rt.drop_native(mut m)
+} } }
+
+test "no list has room past the limit of a run" { provide { std.sys.Host } {
+    let m = loaded("fn main(n: Int) {\n  mut a = [0]\n  for i in 2..n { a = [..a, i] }\n  List.length(a)\n}\nfn twice(n: Int) {\n  mut a = [0]\n  for i in 1..n { a = [..a, ..a] }\n  List.length(a)\n}\n")
+    m.limits.max_list_items = 100
+    for native in [false, true] {
+        for x in [("main", 100i64, "100"), ("main", 101, ""), ("twice", 6, "64"), ("twice", 7, "")] {
+            rt.reset(mut m)
+            m.args = [(x.1 * 8).to_u64()]
+            let fine = try { rt.start(mut m, x.0)?; true } catch { rt.Trap {} => false }
+            assert fine
+            let out = rt.run(mut m, std.u64.MAX)
+            if x.2 != "" { assert rt.show_value(m, m.val) == x.2 } else { assert told(m).starts_with("list-limit A list of 1") }
+        }
+    }
+} }

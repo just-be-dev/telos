@@ -1,0 +1,108 @@
+/// Running the programs of language.blood in both engines, and what the heap has to look like after it.
+namespace growing
+
+/// What is wrong with the heap of `m`, whose value is all that it still needs, or "". From its start to `hp` it is a row of whole
+/// objects, room to grow comes only right after a list, and what the value is made of are such objects. So nothing was written
+/// past the end of one.
+pub fn heap_fault(m: rt.Machine) -> str {
+    let starts: Set<u64> = Set.new()
+    let i = m.pinned
+    let last: u64 = 0
+    while i < m.hp {
+        let h = m.heap[i]
+        let kind = h & 255
+        if kind == 0 || (kind > rt.O_SPARE && kind < rt.F_FUN) || kind > rt.F_WAIT_MAP { return "no object at $i: $h" }
+        if kind == rt.O_SPARE { if last != rt.O_LIST { return "room after an object of kind $last" } } else { let _ = starts.insert(i) }
+        last = kind
+        i += 1 + ((h >> 8) & 0xFFFF_FFFF)
+    }
+    if i != m.hp { return "the last object ends at $i, not at ${m.hp}" }
+    let seen: Set<u64> = Set.new()
+    let left: Vec<u64> = [m.val]
+    while (try left.pop()).ok() is .Some(w) {
+        let i = w >> 3
+        if w & 7 != rt.TAG_PTR || i < m.pinned || !seen.insert(i) { continue }
+        if !starts.contains(i) { return "the value has a pointer to $i, where no object is" }
+        let h = m.heap[i]
+        if h & 255 != rt.O_FLOAT { for j in i + 1..i + 1 + ((h >> 8) & 0xFFFF_FFFF) { left.push(m.heap[j]) } }
+    }
+    ""
+}
+
+/// What came of some programs: how many ran, and the first that went wrong.
+struct Grown { ran: u64, wrong: str }
+
+fn Grown.fault(mut g: Grown, text: str, what: str) { if g.wrong == "" { g.wrong = "$what\n$text" } }
+
+/// How many programs are checked together.
+const SHEET: u64 = 100
+
+fn loaded(text: str) -> rt.Machine {
+    let m = rt.Machine.new()
+    let ok = false
+    if (try core.Source.new("t", text.clone())) is .Ok(source) {
+        if move (try check.load(source, .RequireVerified)) is .Ok(l) {
+            ok = try { rt.load(mut m, check.compile(l.program, l.report))?; true } catch { core.Diagnostic { .. } => false }
+        }
+    }
+    assert(ok)
+    m
+}
+
+fn told(m: rt.Machine) -> str { if m.defect is .Some(d) { "${d.code} ${d.message}" } else { "" } }
+
+/// The end of a run of `main`, `budget` steps at a time: its value, or "" for a defect.
+fn end_of(mut m: rt.Machine, name: str, budget: u64) -> str needs { rt.Code } {
+    rt.reset(mut m)
+    m.args.clear()
+    let fine = try { rt.start(mut m, name)?; true } catch { rt.Trap {} => false }
+    if !fine { return "does not start" }
+    for _ in 0..100000 {
+        let out = rt.run_with(mut m, budget)
+        if out == rt.OUT_PAUSED { continue }
+        if out == rt.OUT_DONE { return rt.show_value(m, m.val) }
+        if out == rt.OUT_FAILED && told(m).starts_with("index-out-of-range") { return "" }
+        return "ended with $out: ${told(m)}"
+    }
+    "goes on"
+}
+
+/// Run each program in the loop and in machine code, and some with pauses, with a pause and a collection after every step, and with
+/// every list copied; all have to give what it means.
+fn grow_all(k: Kind, ps: Vec<Vec<u8>>) -> Grown needs { rt.Code, std.Unsafe } {
+    let g = Grown { ran: 0, wrong: "" }
+    let from: u64 = 0
+    while from < ps.len() && g.wrong == "" {
+        let to = std.num.min(from + SHEET, ps.len())
+        let text: str = COUNT.clone()
+        let some: str = COUNT.clone()
+        for i in from..to {
+            let one = source(k, ps[i], "p$i")
+            if i % 4 == 0 { some.push(copying(one)) }
+            text.push(one)
+        }
+        let m = loaded(text)
+        let slow = m.clone()
+        slow.limits.collect_always = true
+        let copies = loaded(some)
+        let quick = m.clone()
+        rt.use_native(mut quick, 1)
+        for i in from..to {
+            let want = meaning(k, ps[i])
+            let shown = source(k, ps[i], "p$i")
+            g.ran += 1
+            let got: Vec<str> = [end_of(mut m, "p$i", std.u64.MAX), end_of(mut quick, "p$i", std.u64.MAX)]
+            // A quarter of them in more ways.
+            if i % 4 == 0 {
+                got.push(end_of(mut quick, "p$i", 5))
+                got.push(end_of(mut slow, "p$i", 1))
+                got.push(end_of(mut copies, "p$i", std.u64.MAX))
+            }
+            for j in 0..got.len() { if got[j] != want { g.fault(shown, "${["the loop", "machine code", "machine code with pauses", "with collections", "with copies"][j]} gives ${got[j]}, not $want") } }
+            if want != "" { for x in [heap_fault(m), heap_fault(quick), if i % 4 == 0 { heap_fault(slow) } else { "" }] { if x != "" { g.fault(shown, x) } } }
+        }
+        rt.drop_native(mut quick)
+        from = to
+    }
+    g
+}

@@ -1,0 +1,14 @@
+Found as: 
+diff --git a/blood/runtime/data.blood b/blood/runtime/data.blood
+index 8d4284b..f861e1d 100644
+--- a/blood/runtime/data.blood
++++ b/blood/runtime/data.blood
+@@ -337,7 +337,7 @@ fn commit_growth(mut m: Machine, s: u64, root: u64, token_at: u64, from: u64, he
+     let have = list_len(m, old)
+     let more = total - have
+     let room = room_after(m, old)
+-    if own && more <= room {
++    if own && room > 0 && more <= room + 1 {
+         write_parts(mut m, node, 1, parts, (old >> 3) + 2 + have)
+         if more > 0 { take_room(mut m, old, more, room) }
+         return

@@ -14,7 +14,7 @@ Nothing here is a proof about every Telos program, and none of it proves that th
 
 | Part | Proven | Searched | Not checked |
 |---|---|---|---|
-| [`match`](matches/README.md): covered, reachable, the right arm runs | 27,868 matches: every list of up to 3 or 4 arms over 17 small types, and every list of up to 2 or 3 arms on inferred errors | 1,600 random ones with up to 8 arms and guards | records, lists, operations in patterns, guards with effects |
+| [`match`](matches/README.md): covered, reachable, the right arm runs | 34,689 matches: every list of up to 3 or 4 arms over 17 small types, of up to 1, 2 or 4 arms over 4 types with lists in them, and of up to 2 or 3 arms on inferred errors | 24,180 matches on lists of lists, 1,600 random ones with up to 8 arms and guards | records, operations in patterns, guards with effects |
 | [Handlers and continuations](effects/README.md): what the checker accepts never goes wrong, and gives the values and requests the spec says | 23,787 programs: every one out of a few constructs, up to 4 to 6 of them | 837,789 larger ones, once | machines, tasks, completion clauses, generic effects, effects with more than one operation |
 | [What stays in its scope](lifetimes/README.md): nothing that only works in a scope gets out of it | 10,085 programs: 17 sources, up to one of 47 steps, 17 ways out | 238,000 of the 2.5 million with two steps | three steps, a continuation given to a task, machines, modules |
 | [Tasks in one scope](tasks/README.md): how the scope ends | 876 programs with up to 3 children, in every order of answers | | see the next row |
@@ -23,6 +23,7 @@ Nothing here is a proof about every Telos program, and none of it proves that th
 | [Durable runs](journal/README.md#crashes-and-two-workers-checked-against-a-model): a worker lost between any two appends, two workers on one journal | 6 programs, each within limits on losses, dispatches and cancellations: 188,663 states | the same 6 with two workers and a loss: 3,610,493 states, of which `blood test` tries the shortest 8 of 320 parts | other programs, more than two workers, what a host does with "maybe delivered" |
 | [The journal's lock](journal/README.md#crashes-and-two-workers-checked-against-a-model) | every order of up to 6 steps of two workers on one file in memory | killed processes on a real disk (`tools/test_journal_file.py`) | other file systems |
 | [The three engines](engines/README.md): the loop, `step` and machine code do the same | the shortcuts for `Int8` and `UInt8`, on every input | 1,735,354 states of single instructions, about 1.15 million programs of up to three, 4,000 longer ones | requests and handlers as single instructions, collections |
+| [Lists that grow in place](growing/README.md): no other name sees it, and nothing is written past the room after a list | 12,150 programs: every one of three statements, or four in a `given`, out of 7 to 16, in the interpreter and in machine code | 152,376 programs of one statement more, 2,000 random ones of 8 to 23 | paths of more than one step |
 | The checker's undo table | | random changes and trials, compared with a copy (`undo/table_tests.blood`) | |
 
 ## How to trust it

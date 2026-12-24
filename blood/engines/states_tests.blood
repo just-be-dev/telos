@@ -94,7 +94,7 @@ test "the loop leaves an instruction whole or not at all" { provide { std.sys.Ho
         code[start] = op
         assert go_fast(mut m, code, m.heap.len(), 9, 9).0 == X_SLOW && m.heap[frame_base(m) - 1] >> 3 == start && step_lacks(mut m)
     }
-    assert std.text.join(only, " ") == "const int move move_out box unbox unbox_lent set_box outer set_outer jump tuple list wrap closure call call_capture tail return is_ctor is_tuple is_int part"
-    assert std.text.join(never, " ") == "fail binary stepped record text opt_field partial complete for is_shape rest no_match"
+    assert std.text.join(only, " ") == "const int move move_out box unbox unbox_lent set_box outer set_outer jump tuple list wrap closure call call_capture tail return is_ctor is_tuple is_int is_list part item"
+    assert std.text.join(never, " ") == "fail binary stepped record text opt_field partial complete for join slice hold is_shape rest no_match"
     assert states > 70000
 } }

@@ -1,0 +1,14 @@
+Found as: runtime: 
+diff --git a/blood/runtime/fast.blood b/blood/runtime/fast.blood
+index 44a7399..a3a75da 100644
+--- a/blood/runtime/fast.blood
++++ b/blood/runtime/fast.blood
+@@ -537,7 +537,7 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
+                 let v = h[a]
+                 if v & 7 == TAG_PTR && h[v >> 3] & 255 == O_LIST {
+                     let n = ((h[v >> 3] >> 8) & 0xFFFF_FFFF) - 1
+-                    if n == c >> 1 || (c & 1 == 0 && n > c >> 1) { pc += 1 }
++                    if n == (c >> 1) + (1 - (c & 1)) || (c & 1 == 0 && n > c >> 1) { pc += 1 }
+                 }
+             }
+             I_ITEM => {

@@ -68,3 +68,13 @@ test "every match on Shape, last third" { assert some_lists(named("Shape"), 2, 3
 test "every match on (Color, Bool)" { assert all_lists(.Tuple([named("Color"), .Bool]), 2, 3) == 2379 }
 test "every match on Int?" { assert all_lists(.Option([.Int]), 2, 3) == 258 }
 test "every match on (Int, Bool)" { assert all_lists(.Tuple([.Int, .Bool]), 2, 3) == 2379 }
+// Lists: every pattern of up to two items, or for each end, with `..` or without.
+test "every match on the length of a list, first quarter" { assert some_lists(.List([.Tuple([])]), 1, 4, 4, 0) == 1170 }
+test "every match on the length of a list, second quarter" { assert some_lists(.List([.Tuple([])]), 1, 4, 4, 1) == 1170 }
+test "every match on the length of a list, third quarter" { assert some_lists(.List([.Tuple([])]), 1, 4, 4, 2) == 1170 }
+test "every match on the length of a list, last quarter" { assert some_lists(.List([.Tuple([])]), 1, 4, 4, 3) == 1170 }
+test "every match on List<Bool>" { assert all_lists(.List([.Bool]), 1, 2) == 930 }
+test "every pattern of List<List<Unit>>" { assert all_lists(.List([.List([.Tuple([])])]), 2, 1) == 155 }
+// 24,180 together, with the seeds 0 to 63.
+test "matches on List<List<Unit>>" (seed: u64) { assert some_lists(.List([.List([.Tuple([])])]), 2, 2, 64, seed % 64) > 300 }
+test "every match on List<Bool>?" { assert all_lists(.Option([.List([.Bool])]), 2, 2) == 1056 }
