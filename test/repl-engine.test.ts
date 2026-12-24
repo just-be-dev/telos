@@ -82,6 +82,18 @@ describe("REPL engine", () => {
     expect(e.line).toBe(1);
   });
 
+  it("takes an answer in a session with imports, one of its own constructors too", () => {
+    const repl = newEngine();
+    repl.submit("import std/list.{sort}");
+    repl.submit(
+      "type Door =\n    | Open\n    | Ajar(Int)\neffect Ask<T> =\n    | Numbers -> List<Int>\n    | Any -> T",
+    );
+    expect(repl.submit("let xs = Ask<Door>.Numbers\nsort(xs)").type).toBe("request");
+    expect(text(repl.answer("[3, 1, 2]"))).toBe("[1, 2, 3]");
+    expect(repl.submit("Ask<Door>.Any").type).toBe("request");
+    expect(text(repl.answer("Ajar(2)"))).toBe("Ajar(2)");
+  });
+
   it("refuses imports it cannot load and keeps the session", () => {
     const repl = newEngine();
     const missing = errorOf(repl.submit("import std/nothing"));
