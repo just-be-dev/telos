@@ -15,8 +15,9 @@ Nothing here is a proof about every Telos program, and none of it proves that th
 | Part | Proven | Searched | Not checked |
 |---|---|---|---|
 | [`match`](matches/README.md): covered, reachable, the right arm runs | 27,868 matches: every list of up to 3 or 4 arms over 17 small types, and every list of up to 2 or 3 arms on inferred errors | 1,600 random ones with up to 8 arms and guards | records, lists, operations in patterns, guards with effects |
-| [Tasks in one scope](tasks/README.md): how the scope ends | 876 programs with up to 3 children, in every order of answers | | scopes in scopes, cleanup, actors, `Wait` |
-| [Durable runs](journal/README.md#crashes-and-two-workers-checked-against-a-model): a worker lost between any two appends, two workers on one journal | 6 programs, each within limits on losses, dispatches and cancellations: 147,501 states | the same 6 with two workers and a loss: 1,853,029 states, of which `blood test` tries the shortest 8 of 224 parts | other programs, more than two workers, what a host does with "maybe delivered" |
+| [Tasks in one scope](tasks/README.md): how the scope ends | 876 programs with up to 3 children, in every order of answers | | see the next row |
+| [Scopes, cleanup, cancellation and actors](scopes/README.md): what runs, in which order, what is released, how it ends | 2,884 programs, with every answer and cancel in every order, one act at a time and two; and interrupted after any step | 8,000 random programs of up to 16 steps, each in every order | `Wait`, actors that call actors, loops |
+| [Durable runs](journal/README.md#crashes-and-two-workers-checked-against-a-model): a worker lost between any two appends, two workers on one journal | 6 programs, each within limits on losses, dispatches and cancellations: 188,663 states | the same 6 with two workers and a loss: 3,610,493 states, of which `blood test` tries the shortest 8 of 320 parts | other programs, more than two workers, what a host does with "maybe delivered" |
 | [The journal's lock](journal/README.md#crashes-and-two-workers-checked-against-a-model) | every order of up to 6 steps of two workers on one file in memory | killed processes on a real disk (`tools/test_journal_file.py`) | other file systems |
 | The checker's undo table | | random changes and trials, compared with a copy (`undo/table_tests.blood`) | |
 
