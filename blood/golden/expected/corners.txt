@@ -1294,9 +1294,9 @@ format f8e4f333bb49
 === blood/check/corners/canonical-undeclared-prerequisite-other.telos
 parse 21606a30d305 02dbbf21adbf
 check: rejected
-:3:49: error[canonical]: This canonical implementation requests Read<String> without declaring it as a prerequisite (spec §5.6.2)
+:3:1: error[requirements]: impl impl Display#75 requires Read outside its declared requirements
   impl Display#75: impl Display#75 for Display
-signatures 8b5468a93262
+signatures b54dcfb7b824
 format d68ee28407dd
 === blood/check/corners/canonical-undeclared-prerequisite.telos
 parse 0a7d3e2f5c9a 6640100a0be2
@@ -1950,17 +1950,17 @@ check: rejected
 :18:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :21:20: error[capture]: An argument of `Put` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :25:24: error[handler]: impl Counter captures the mutable binding m; an implementation expression may capture only immutable bindings in this implementation
-:25:24: error[handler]: given expects a configured implementation or live reference, got ()
   cell: fn() -> Int
   impl Counter#101: impl Counter#101(Int) for Counter
   impl Counter#248: impl Counter#248 for Counter
   impl Counter#287: impl Counter#287(Int) for Counter
+  impl Counter#650: impl Counter#650(Int) for Counter
   impl Sink#505: impl Sink#505 for Sink
   kept: fn() -> Result<fn() -> Int, Never>
   local: fn() -> Result<(), Never>
   main: fn() -> Int
   make: fn(Int) -> impl Counter#101 for Counter
-signatures 7da3f9be623f
+signatures 2089267b72b9
 format a0e66e4245cd
 === blood/check/corners/capture-incoming-in-closures.telos
 parse 76505b69035e cc3735f0d2a3
@@ -5591,14 +5591,14 @@ format fa5baaef8c82
 parse 821ff9a3eb3b 92a9b76ce3c5
 check: rejected
 :5:13: error[handler]: impl Db captures the mutable binding n; an implementation expression may capture only immutable bindings in this implementation
-:6:18: error[handler]: given expects a configured implementation or live reference, got ()
 :10:18: error[handler]: impl Db captures the mutable binding n; an implementation expression may capture only immutable bindings in this implementation
-:10:18: error[handler]: given expects a configured implementation or live reference, got ()
   assigned: fn() -> Int
+  impl Db#170: impl Db#170(Int) for Db
   impl Db#317: impl Db#317(Int) for Db
+  impl Db#77: impl Db#77(Int, Int) for Db
   main: fn() -> Int
   shadowed: fn() -> Int
-signatures 23e4471307bb
+signatures 05baf99299ed
 format 1310377a9ae8
 === blood/check/corners/lift-capture-parameters.telos
 parse 89a9fb3c7e13 9b1a67f1a279
