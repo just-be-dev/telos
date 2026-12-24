@@ -47,6 +47,32 @@ describe("REPL editor tokenizer", () => {
     expect(tokens("import std")).toEqual(["import:keyword", "std:variableName"]);
   });
 
+  it("reads the path of an import as one text", () => {
+    expect(tokens("import https://a.b/c-d?e=1 {in as x} // f")).toEqual([
+      "import:keyword",
+      "https://a.b/c-d?e=1:variableName",
+      "{:",
+      "in:keyword",
+      "as:keyword",
+      "x:variableName",
+      "}:",
+      "// f:comment",
+    ]);
+    expect(tokens("import std/list.{map}")).toEqual([
+      "import:keyword",
+      "std/list:variableName",
+      ".:",
+      "{:",
+      "map:variableName",
+      "}:",
+    ]);
+    expect(tokens('import "a // {b}" as c').slice(0, 2)).toEqual([
+      "import:keyword",
+      '"a // {b}":string',
+    ]);
+    expect(tokens("import // none")).toEqual(["import:keyword", "// none:comment"]);
+  });
+
   it("keeps field access and spreads apart from ranges", () => {
     expect(tokens("game.row..game.row")).toEqual([
       "game:variableName",
