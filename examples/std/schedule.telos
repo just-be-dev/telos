@@ -19,7 +19,7 @@ fn prices(shops: List<String>) -> List<Result<Int, Busy | TimedOut>> requires { 
     task.map(shops, 2, price)
 }
 
-impl street() for Shops {
+impl Street for Shops {
     Price(shop) => match shop {
         "baker" => 4
         "grocer" => 3
@@ -29,12 +29,12 @@ impl street() for Shops {
 }
 
 // Waiting takes no time in this run.
-impl instant() for Wait {
+impl Instant for Wait {
     Sleep(n) => ()
     Receive(source) => source
 }
 
 // expect: [Ok(4), Ok(3), Err(Busy("florist")), Ok(6)]
 fn main() requires {} {
-    prices(["baker", "grocer", "florist", "tailor"]) given { street(), instant() }
+    prices(["baker", "grocer", "florist", "tailor"]) given { Street, Instant }
 }

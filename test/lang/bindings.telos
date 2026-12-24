@@ -32,12 +32,12 @@ type Box = Box(Int)
 
 effect Count = get -> Int
 
-impl count((x, y): (Int, Int)) for Count {
+impl Sum((x, y): (Int, Int)) for Count {
     let Box(n) = Box(x)
     get => n + y
 }
 
-machine counter({ x, y }: { x: Int, y: Int }) for Count {
+machine Counter({ x, y }: { x: Int, y: Int }) for Count {
     state = At(value: Int)
     initial At(x + y)
     At(n), get => (At(n), n)
@@ -49,7 +49,7 @@ fn installers() {
     let inc = impl((a, b): (Int, Int)) for Count {
         get => a + b
     }
-    (Count.get given count(pair), Count.get given counter({ x, y }), Count.get given inc(pair))
+    (Count.get given Sum(pair), Count.get given Counter({ x, y }), Count.get given inc(pair))
 }
 
 fn mutable_patterns() {

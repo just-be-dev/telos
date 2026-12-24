@@ -47,9 +47,9 @@ test "implementations that need each other in one provision are refused" {
     rejected("""
         effect A = | Get -> Int
         effect B = | Get -> Int
-        impl a() for A { Get => B.Get }
-        impl b() for B { Get => A.Get }
-        fn main() { A.Get given { a(), b() } }
+        impl FixedA for A { Get => B.Get }
+        impl FixedB for B { Get => A.Get }
+        fn main() { A.Get given { FixedA, FixedB } }
         """, "Cyclic implementation dependencies")
 }
 
@@ -61,7 +61,7 @@ test "a refutable binding names the missing case" {
         "fn f() { fn(Some(x): Int?) { x } }"
         "fn f() { List.map([Some(1)]) fn(Some(x)) { x } }"
         "fn f() { for Some(x) in [Some(1)] { x } }"
-        "effect E = | read -> Int\nimpl e(Some(x): Int?) for E { read => x }"
+        "effect E = | read -> Int\nimpl Reader(Some(x): Int?) for E { read => x }"
     ]
     for text in programs {
         rejected(text, "does not match")
@@ -175,22 +175,22 @@ test "only a block that fills the parentheses captures" {
 
 const GENERIC_EFFECT: str = """
 effect Display<T> = | Show(value: T) -> String
-impl hexadecimal() for Display<Int> { Show(value) => "hex" }
-impl quoted() for Display<String> { Show(value) => "'{value}'" }
+impl Hexadecimal for Display<Int> { Show(value) => "hex" }
+impl Quoted for Display<String> { Show(value) => "'{value}'" }
 fn render<T>(value: T) -> String requires Display<T> { Display.Show(value) }
-fn main() { (render(42) given hexadecimal, render("a") given quoted) }
+fn main() { (render(42) given Hexadecimal, render("a") given Quoted) }
 """
 
 const GENERIC_IMPL: str = """
 effect Display<T> = | Show(value: T) -> String
-impl optional<T>() for Display<T?> {
+impl Optional<T> for Display<T?> {
     Show(value) => match value {
         Some(v) => "some"
         None => "none"
     }
 }
 fn none_int() -> Int? { None }
-fn main() { (Display.Show(Some(1)), Display.Show(none_int())) given optional }
+fn main() { (Display.Show(Some(1)), Display.Show(none_int())) given Optional }
 """
 
 const FULL_ROWS: str = """
@@ -226,8 +226,8 @@ fn main() {
 const ROW_VARIABLES: str = """
 effect Logger = | Info(message: String) -> Unit
 effect Counter = | Next -> Int
-impl quiet() for Logger { Info(message) => () }
-impl counting_from(start: Int) for Counter {
+impl Quiet for Logger { Info(message) => () }
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -241,11 +241,11 @@ fn logged<A, R>(work: fn() -> A ..R, message: String) -> A ..R requires Logger {
     Logger.Info(message)
     work()*
 }
-fn with_log<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R { f() given quiet }
+fn with_log<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R { f() given Quiet }
 fn main() {
-    let a = logged(fn { check(0) }, "x") given quiet
+    let a = logged(fn { check(0) }, "x") given Quiet
     let b = with_log(fn { Logger.Info("hi")
-        Counter.Next }) given counting_from(4)
+        Counter.Next }) given CountingFrom(4)
     (a, b)
 }
 """
@@ -262,7 +262,7 @@ test "effect arguments constrain requests and clauses" {
         """, "Argument 1 of operation Show: expected Int, found String")
     rejected("""
         effect Display<T> = | Show(value: T) -> String
-        impl wrong() for Display<Int> { Show(value) => value }
+        impl Wrong for Display<Int> { Show(value) => value }
         """, "expected String, found Int")
     rejected("""
         effect Display<T> = | Show(value: T) -> String
@@ -298,7 +298,7 @@ impl<T> Display<T?> requires Display<T> {
         None => "none"
     }
 }
-impl hexadecimal() for Display<Int> { Show(value) => "hex" }
+impl Hexadecimal for Display<Int> { Show(value) => "hex" }
 """
 
 test "an inferred generic requirement is resolved at each call" {
@@ -306,7 +306,7 @@ test "an inferred generic requirement is resolved at each call" {
     assert run("""
         $CANONICAL
         fn show<T>(value: T) -> String { Display.Show(value) }
-        fn main() { (show(1), show(1) given hexadecimal, show(Some(1)), show(Some(1)) given hexadecimal) }
+        fn main() { (show(1), show(1) given Hexadecimal, show(Some(1)), show(Some(1)) given Hexadecimal) }
         """) == "(\"int\", \"hex\", \"int\", \"hex\")"
 }
 
@@ -314,7 +314,7 @@ test "a canonical choice in a callee stays fixed" {
     assert run("""
         $CANONICAL
         fn fixed() -> String { Display.Show(7) }
-        fn main() { fixed() given hexadecimal }
+        fn main() { fixed() given Hexadecimal }
         """) == "\"int\""
 }
 
@@ -342,9 +342,9 @@ test "a cyclic prerequisite chain is rejected" {
 
 const INSTANCES: str = """
 effect Display<T> = | Show(value: T) -> String
-impl intd() for Display<Int> { Show(value) => "int" }
-impl optd() for Display<Int?> { Show(value) => "opt" }
-impl strd() for Display<String> { Show(value) => "str" }
+impl Intd for Display<Int> { Show(value) => "int" }
+impl Optd for Display<Int?> { Show(value) => "opt" }
+impl Strd for Display<String> { Show(value) => "str" }
 """
 
 test "a request skips a nearer installation of another instance" {
@@ -354,10 +354,10 @@ test "a request skips a nearer installation of another instance" {
         fn inferred() { Display.Show(1) }
         fn main() {
             (
-                ({ Display.Show(1) } given optd) given intd,
-                ({ Display.Show(Some(1)) } given optd) given intd,
-                ({ shown() } given optd) given intd,
-                ({ inferred() } given optd) given intd
+                ({ Display.Show(1) } given Optd) given Intd,
+                ({ Display.Show(Some(1)) } given Optd) given Intd,
+                ({ shown() } given Optd) given Intd,
+                ({ inferred() } given Optd) given Intd
             )
         }
         """) == "(\"int\", \"opt\", \"int\", \"int\")"
@@ -366,8 +366,8 @@ test "a request skips a nearer installation of another instance" {
 test "a declared requirement is rebound past an installation in the body" {
     assert run("""
         $INSTANCES
-        fn f() -> String requires Display<Int> { { Display.Show(1) } given optd }
-        fn main() { f() given intd }
+        fn f() -> String requires Display<Int> { { Display.Show(1) } given Optd }
+        fn main() { f() given Intd }
         """) == "\"int\""
 }
 
@@ -376,13 +376,13 @@ test "a canonical clause reaches its prerequisite past its own installation" {
         effect Display<T> = | Show(value: T) -> String
         impl<T> Display<T?> requires Display<T> {
             Show(value) => match value {
-                Some(v) => { Display.Show(v) } given optd
+                Some(v) => { Display.Show(v) } given Optd
                 None => "none"
             }
         }
-        impl intd() for Display<Int> { Show(value) => "int" }
-        impl optd() for Display<Int?> { Show(value) => "optd" }
-        fn main() { (Display.Show(Some(1)) given intd, Display.Show(None) given intd) }
+        impl Intd for Display<Int> { Show(value) => "int" }
+        impl Optd for Display<Int?> { Show(value) => "optd" }
+        fn main() { (Display.Show(Some(1)) given Intd, Display.Show(None) given Intd) }
         """) == "(\"int\", \"none\")"
 }
 
@@ -392,8 +392,8 @@ test "operands are evaluated outside the selected installations" {
     assert run("""
         effect Display<T> = | Show(value: T) -> String
         impl Display<String> { Show(value) => "canon:{value}" }
-        impl intd() for Display<Int> { Show(value) => "intd" }
-        fn main() { Display.Show(Display.Show(1)) given intd }
+        impl Intd for Display<Int> { Show(value) => "intd" }
+        fn main() { Display.Show(Display.Show(1)) given Intd }
         """) == "\"canon:intd\""
 }
 
@@ -402,14 +402,14 @@ test "a requirement another instance cannot answer is passed on" {
         $INSTANCES
         fn f<T>(x: T) -> String requires Display<T> { Display.Show(x) }
         effect Log = | Say(value: Int) -> Unit
-        fn g() -> String requires Log { f(1) given strd }
+        fn g() -> String requires Log { f(1) given Strd }
         fn main() { "x" }
         """, "g needs Display, which its signature doesn't list")
     // Inferred, the requirement joins main's row instead of being answered by `strd`.
     assert run("""
         $INSTANCES
         fn f<T>(x: T) -> String requires Display<T> { Display.Show(x) }
-        fn main() { f(1) given strd }
+        fn main() { f(1) given Strd }
         """) == "main requires host capabilities; use start() or run() to execute it"
 }
 
@@ -420,21 +420,21 @@ test "closures and function values carry generic evidence" {
         $INSTANCES
         fn f() -> String requires Display<Int> {
             let g = fn { Display.Show(1) }
-            g() given optd
+            g() given Optd
         }
-        fn main() { f() given intd }
+        fn main() { f() given Intd }
         """
     assert run(closure) == "\"int\""
     // Several closures over several instances, each call resolved where it happens.
     assert run("""
         $INSTANCES
-        impl intd2() for Display<Int> { Show(value) => "int2" }
+        impl Intd2 for Display<Int> { Show(value) => "int2" }
         fn main() {
             let f = fn(x: Int) { Display.Show(x) }
             let h = fn(s: String) { Display.Show(s) }
             let o = fn { Display.Show(Some(1)) }
             let g = fn(y: Int) { f(y) }
-            (({ (f(1), h("s"), o(), { f(1) } given intd2, { g(1) } given intd2) } given intd) given strd) given optd
+            (({ (f(1), h("s"), o(), { f(1) } given Intd2, { g(1) } given Intd2) } given Intd) given Strd) given Optd
         }
         """) == "(\"int\", \"str\", \"opt\", \"int2\", \"int2\")"
     assert run("""
@@ -442,7 +442,7 @@ test "closures and function values carry generic evidence" {
         fn shown() -> String requires Display<Int> { Display.Show(1) }
         fn main() {
             let g = shown
-            g() given intd
+            g() given Intd
         }
         """) == "\"int\""
     assert run("""
@@ -450,7 +450,7 @@ test "closures and function values carry generic evidence" {
         fn main() {
             let show = Display.Show
             let again = Display.Show
-            ((show(1), again("s")) given intd) given strd
+            ((show(1), again("s")) given Intd) given Strd
         }
         """) == "(\"int\", \"str\")"
     assert run("""
@@ -458,7 +458,7 @@ test "closures and function values carry generic evidence" {
         fn two(a: Int, b: Int) -> String requires Display<Int> { Display.Show(a) }
         fn main() {
             let p = two(_, 1)
-            p(2) given intd
+            p(2) given Intd
         }
         """) == "\"int\""
 }
@@ -466,23 +466,23 @@ test "closures and function values carry generic evidence" {
 test "callable parameters carry their declared instances" {
     assert run("""
         $INSTANCES
-        impl intd2() for Display<Int> { Show(value) => "int2" }
+        impl Intd2 for Display<Int> { Show(value) => "int2" }
         fn show<T>(x: T) -> String requires Display<T> { Display.Show(x) }
         fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> (String, String) requires Display<Int> {
-            (f(x), { f(x) } given intd2)
+            (f(x), { f(x) } given Intd2)
         }
         fn applys(f: fn(String) -> String requires Display<String>, x: String) -> String requires Display<String> { f(x) }
         fn forward(g: fn(Int) -> String requires Display<Int>) -> (String, String) requires Display<Int> { apply(g, 2) }
         fn main() {
             let c = fn(x: Int) { Display.Show(x) }
-            ((apply(c, 1), apply(show, 1), applys(show, "s"), forward(fn(x: Int) { Display.Show(x) })) given intd) given strd
+            ((apply(c, 1), apply(show, 1), applys(show, "s"), forward(fn(x: Int) { Display.Show(x) })) given Intd) given Strd
         }
         """) == "((\"int\", \"int2\"), (\"int\", \"int2\"), \"str\", (\"int\", \"int2\"))"
     // A function value needing another instance than the parameter declares.
     rejected("""
         $INSTANCES
         fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> String requires Display<Int> { f(x) }
-        fn main() { (apply(fn(x: Int) { Display.Show("s") }, 1) given intd) given strd }
+        fn main() { (apply(fn(x: Int) { Display.Show("s") }, 1) given Intd) given Strd }
         """, "but its destination declares Display<Int>")
 }
 
@@ -490,13 +490,13 @@ test "stored generic requests are resolved on invocation" {
     assert run("""
         $INSTANCES
         fn mk() -> fn(Int) -> String requires Display<Int> { fn(x: Int) { Display.Show(x) } }
-        fn main() { mk()(1) given intd }
+        fn main() { mk()(1) given Intd }
         """) == "\"int\""
     assert run("""
         $INSTANCES
         fn main() {
             mut f = fn(x: Int) { Display.Show(x) }
-            f(1) given intd
+            f(1) given Intd
         }
         """) == "\"int\""
     assert run("""
@@ -504,20 +504,20 @@ test "stored generic requests are resolved on invocation" {
         type Box = { f: fn(Int) -> String }
         fn main() {
             let b: Box = { f: fn(x: Int) { Display.Show(x) } }
-            b.f(1) given intd
+            b.f(1) given Intd
         }
         """) == "\"int\""
     assert run("""
         $INSTANCES
         fn keep(f: fn(Int) -> String requires Display<Int>) -> fn(Int) -> String requires Display<Int> { f }
-        fn main() { keep(fn(x: Int) { Display.Show(x) })(1) given intd }
+        fn main() { keep(fn(x: Int) { Display.Show(x) })(1) given Intd }
         """) == "\"int\""
     let stored = """
         $INSTANCES
         fn two(a: Int, b: Int) -> String requires Display<Int> { Display.Show(a) }
         fn main() {
             let p = [two(_, 1)]
-            p[0](2) given intd
+            p[0](2) given Intd
         }
         """
     assert run(stored) == "\"int\""
@@ -525,15 +525,15 @@ test "stored generic requests are resolved on invocation" {
         $INSTANCES
         fn main() {
             let p = [Display<Int>.Show]
-            p[0](2) given intd
+            p[0](2) given Intd
         }
         """) == "\"int\""
 }
 
 const READERS: str = """
 effect Read<T> = Get -> T
-impl number(n: Int) for Read<Int> { Get => n }
-impl text() for Read<String> { Get => "hello" }
+impl Number(n: Int) for Read<Int> { Get => n }
+impl Text for Read<String> { Get => "hello" }
 """
 
 test "a stored closure uses the callers key and keeps its ordinary captures" {
@@ -543,7 +543,7 @@ test "a stored closure uses the callers key and keeps its ordinary captures" {
         fn make(delta: Int) -> Action requires {} { Local(fn -> Int requires Read<Int> { Read.Get + delta }) }
         fn main() requires {} {
             let action = make(10)
-            match action { Local(f) => ((f() given text()) given number(1), f() given number(2)) }
+            match action { Local(f) => ((f() given Text) given Number(1), f() given Number(2)) }
         }
         """) == "(11, 12)"
 }
@@ -555,7 +555,7 @@ test "stored layouts are instantiated with their result types" {
         fn main() requires {} {
             let a = make(1)
             let b = make("x")
-            (a(), b()) given { number(3), text() }
+            (a(), b()) given { Number(3), Text }
         }
         """) == "(3, \"hello\")"
 }
@@ -566,7 +566,7 @@ test "generic variant payloads instantiate their own evidence" {
         type Action<A> = | Local(fn() -> A requires Read<A>)
         fn make<T>(sample: T) -> Action<T> requires {} { Local(fn -> T requires Read<T> { Read.Get }) }
         fn invoke<T>(action: Action<T>) -> T requires Read<T> { match action { Local(f) => f() } }
-        fn main() requires {} { (invoke(make("x")), invoke(make(5))) given { number(7), text() } }
+        fn main() requires {} { (invoke(make("x")), invoke(make(5))) given { Number(7), Text } }
         """) == "(\"hello\", 7)"
 }
 
@@ -578,7 +578,7 @@ test "a returned callback adapts the order of multiple instances" {
         }
         fn apply(f: fn() -> (Int, String) requires { Read<Int>, Read<String> })
             requires { Read<Int>, Read<String> } { f() }
-        fn main() requires {} { apply(make()) given { number(5), text() } }
+        fn main() requires {} { apply(make()) given { Number(5), Text } }
         """) == "(5, \"hello\")"
 }
 
@@ -589,9 +589,9 @@ test "stored requirements survive inference and cell updates" {
         fn main() requires {} {
             let actions = make()
             mut f = actions[0]
-            let a = (f() given text()) given number(7)
+            let a = (f() given Text) given Number(7)
             f = fn -> Int { Read<Int>.Get + 1 }
-            (a, (f() given text()) given number(8))
+            (a, (f() given Text) given Number(8))
         }
         """) == "(7, 9)"
 }
@@ -603,7 +603,7 @@ test "canonical resolution of a stored requirement happens at each call" {
         fn make() -> (fn() -> Int requires Read<Int>) requires {} { fn -> Int requires Read<Int> { Read.Get } }
         fn main() requires {} {
             let f = make()
-            (f(), f() given number(8), f())
+            (f(), f() given Number(8), f())
         }
         """) == "(9, 8, 9)"
 }
@@ -612,18 +612,18 @@ test "stored functions preserve key checks and scoped lifetimes" {
     rejected("""
         $READERS
         fn make() { fn -> Int { Read<Int>.Get } }
-        fn main() requires {} { make()() given text() }
+        fn main() requires {} { make()() given Text }
         """, "main needs Read")
     rejected("""
         $READERS
         fn main() {
             let f: fn() -> Int requires Read<String> = fn -> Int requires Read<Int> { Read.Get }
-            f() given text()
+            f() given Text
         }
         """, "needs Read<Int>")
     rejected("""
         $READERS
-        fn make() { { fn { reader.Get } } given number(1) as reader }
+        fn make() { { fn { reader.Get } } given Number(1) as reader }
         fn main() { make()() }
         """, "retains `reader`")
 }
@@ -633,13 +633,13 @@ test "multiple instances in closures and declarations" {
         $INSTANCES
         fn main() {
             let f = fn(x: Int, s: String) { (Display.Show(x), Display.Show(s)) }
-            (f(1, "s") given intd) given strd
+            (f(1, "s") given Intd) given Strd
         }
         """) == "(\"int\", \"str\")"
     assert run("""
         $INSTANCES
         fn f(a: Int, b: String) -> String requires { Display<Int>, Display<String> } { Display.Show(a) }
-        fn main() { (f(1, "s") given intd) given strd }
+        fn main() { (f(1, "s") given Intd) given Strd }
         """) == "\"int\""
 }
 
@@ -662,7 +662,7 @@ test "prerequisites must shrink along a cycle" {
 
 const PLUS: str = """
 effect Display<T> = | Show(value: T) -> String
-impl plus() for Display<Int> {
+impl Plus for Display<Int> {
     Show(value) => {
         let n = value + 1
         "{n}"
@@ -681,11 +681,11 @@ test "a receiver alias checks the instance arguments" {
             {
                 let f = d.Show
                 (d.Show(1), d.Show(_)(2), f(3))
-            } given plus as d
+            } given Plus as d
         }
         """) == "(\"2\", \"3\", \"4\")"
     let calls: Vec<str> = ["d.Show(\"s\")", "d.Show(_)(\"s\")", "{ let f = d.Show\n f(\"s\") }"]
-    for call in calls { rejected("$PLUS\nfn main() { { $call } given plus as d }", "expected Int, found String") }
+    for call in calls { rejected("$PLUS\nfn main() { { $call } given Plus as d }", "expected Int, found String") }
 }
 
 // §5.6, §6.1.1: a live reference of a generic effect that is not a `with ... as`
@@ -695,7 +695,7 @@ test "rejects requests through an untracked generic reference" {
     rejected("""
         $PLUS
         fn show_through(r) { r.Show("s") }
-        fn main() { { show_through(d) } given plus as d }
+        fn main() { { show_through(d) } given Plus as d }
         """, "does not say which instance it is")
     rejected("""
         $PLUS
@@ -703,7 +703,7 @@ test "rejects requests through an untracked generic reference" {
             {
                 let e = d
                 e.Show(1)
-            } given plus as d
+            } given Plus as d
         }
         """, "does not say which instance it is")
 }
@@ -714,7 +714,7 @@ test "keyed calls forward in callee order and share equal keys" {
         fn pair<A,B>(x:A,y:B) requires { Display<A>, Display<B> } { (Display.Show(x),Display.Show(y)) }
         fn swap<A,B>(x:A,y:B) requires { Display<A>, Display<B> } { pair(y,x) }
         fn inferred(x,y) { (Display.Show(x),Display.Show(y)) }
-        fn main() { (pair(1,"s"),swap(1,"s"),pair(1,2),inferred("s",1)) given {intd, strd} }
+        fn main() { (pair(1,"s"),swap(1,"s"),pair(1,2),inferred("s",1)) given {Intd, Strd} }
         """) == "((\"int\", \"str\"), (\"str\", \"int\"), (\"int\", \"int\"), (\"str\", \"int\"))"
 }
 
@@ -724,7 +724,7 @@ test "canonical and scoped slots coexist" {
         impl Display<Int> { Show(value) => "canonical" }
         impl Display<String> { Show(value) => "text" }
         fn pair<A,B>(x:A,y:B) requires { Display<A>, Display<B> } { (Display.Show(x),Display.Show(y)) }
-        fn main() { (pair(1,"s"),pair(1,"s") given strd,pair("s",1) given {strd, intd}) }
+        fn main() { (pair(1,"s"),pair(1,"s") given Strd,pair("s",1) given {Strd, Intd}) }
         """
     assert run(text) == "((\"canonical\", \"text\"), (\"canonical\", \"str\"), (\"str\", \"int\"))"
 }
@@ -739,7 +739,7 @@ test "callable slot order is local to each signature" {
         fn reverse(i: Int, s: String) requires { Display<String>, Display<Int> } { (Display.Show(s), Display.Show(i)) }
         fn main() {
             let f = fn(i: Int, s: String) { (Display.Show(s), Display.Show(i)) }
-            (apply(f), apply(reverse)) given {intd, strd}
+            (apply(f), apply(reverse)) given {Intd, Strd}
         }
         """) == "((\"str\", \"int\"), (\"str\", \"int\"))"
 }
@@ -762,7 +762,7 @@ test "reject unknown and ambiguous keys" {
 test "equal keys share the last installed instance" {
     assert run("""
         $INSTANCES
-        impl sequence() for Display<Int> {
+        impl Sequence for Display<Int> {
             mut n = 0
             Show(value) => {
                 n += 1
@@ -770,7 +770,7 @@ test "equal keys share the last installed instance" {
             }
         }
         fn pair<A,B>(x:A,y:B) requires { Display<A>, Display<B> } { (Display.Show(x), Display.Show(y)) }
-        fn main() { (pair(1,2),pair("s",3)) given {intd, strd, sequence()} }
+        fn main() { (pair(1,2),pair("s",3)) given {Intd, Strd, Sequence} }
         """) == "((\"call 1\", \"call 2\"), (\"str\", \"call 3\"))"
 }
 
@@ -779,7 +779,7 @@ test "repeated key before another prerequisite does not shift slots" {
         $INSTANCES
         effect Pair = | Both -> (String,String)
         impl Pair requires { Display<Int>, Display<Int>, Display<String> } { Both => (Display.Show(1), Display.Show("s")) }
-        fn main() { Pair.Both given {intd, strd} }
+        fn main() { Pair.Both given {Intd, Strd} }
         """) == "(\"int\", \"str\")"
 }
 
@@ -800,7 +800,7 @@ test "calls within a recursion group route by the callees keys" {
         $INSTANCES
         fn f(n: Int) -> String requires { Display<Int>, Display<String> } { n == 0 ? { Display.Show("s") } ?? { g(n) } }
         fn g(n: Int) -> String requires { Display<String>, Display<Int> } { n > 5 ? { f(0) } ?? { Display.Show(n) } }
-        fn main() { (f(1), f(7), g(1), g(7)) given {intd, strd} }
+        fn main() { (f(1), f(7), g(1), g(7)) given {Intd, Strd} }
         """
     assert run(written) == "(\"int\", \"str\", \"int\", \"str\")"
     // Inferred rows: the members share one layout.
@@ -808,7 +808,7 @@ test "calls within a recursion group route by the callees keys" {
         $INSTANCES
         fn f(n: Int) -> String { n == 0 ? { Display.Show("s") } ?? { g(n) } }
         fn g(n: Int) -> String { n > 5 ? { f(0) } ?? { Display.Show(n) } }
-        fn main() { (f(1), f(7), g(1), g(7)) given {intd, strd} }
+        fn main() { (f(1), f(7), g(1), g(7)) given {Intd, Strd} }
         """
     assert run(inferred) == "(\"int\", \"str\", \"int\", \"str\")"
     // A written caller of an inferred member whose layout differs from its own.
@@ -816,15 +816,15 @@ test "calls within a recursion group route by the callees keys" {
         $INSTANCES
         fn f(n: Int) -> String requires { Display<String>, Display<Int> } { n == 0 ? { Display.Show("s") } ?? { g(n) } }
         fn g(n: Int) -> String { n < 5 ? { Display.Show(n) } ?? { f(0) } }
-        fn main() { (f(1), f(7), g(1), g(7)) given {intd, strd} }
+        fn main() { (f(1), f(7), g(1), g(7)) given {Intd, Strd} }
         """) == "(\"int\", \"str\", \"int\", \"str\")"
 }
 
 test "a flexible key takes the one declared key it can be" {
     assert run("""
         effect Default<T> = | Value -> T
-        impl five() for Default<Int> { Value => 5 }
-        impl word() for Default<String> { Value => "w" }
+        impl Five for Default<Int> { Value => 5 }
+        impl Word for Default<String> { Value => "w" }
         fn outer() -> Int requires Default<Int> {
             let g = fn requires Default<Int> { Default.Value }
             g() + 1
@@ -835,12 +835,12 @@ test "a flexible key takes the one declared key it can be" {
             let w: String = Default.Value
             "{v} {w}"
         }
-        fn main() { (outer(), mixed()) given {five(), word()} }
+        fn main() { (outer(), mixed()) given {Five, Word} }
         """) == "(6, \"5 w\")"
     assert run("""
         effect Default<T> = | Value -> T
-        impl five() for Default<Int> { Value => 5 }
-        impl maybe() for Default<Int?> { Value => Some(7) }
+        impl Five for Default<Int> { Value => 5 }
+        impl Maybe for Default<Int?> { Value => Some(7) }
         fn pick() -> (Int, Bool) requires { Default<Int>, Default<Int?> } {
             let n: Int = Default.Value
             let present = match Default.Value {
@@ -849,15 +849,15 @@ test "a flexible key takes the one declared key it can be" {
             }
             (n, present)
         }
-        fn main() { pick() given {five(), maybe()} }
+        fn main() { pick() given {Five, Maybe} }
         """) == "(5, true)"
 }
 
 test "reject provision keys that inference makes equal" {
     rejected("""
         effect Default<T> = | Value -> T
-        impl constant<T>(v: T) for Default<T> { Value => v }
-        impl sequence() for Default<Int> {
+        impl Constant<T>(v: T) for Default<T> { Value => v }
+        impl Sequence for Default<Int> {
             mut n = 0
             Value => {
                 n += 1
@@ -866,7 +866,7 @@ test "reject provision keys that inference makes equal" {
         }
         fn main() -> Int {
             let run = fn(v) {
-                let x: Int = Default.Value given {sequence(), constant(v)}
+                let x: Int = Default.Value given {Sequence, Constant(v)}
                 x
             }
             run(7)
@@ -874,9 +874,9 @@ test "reject provision keys that inference makes equal" {
         """, "Two entries of this provision install Default<Int>")
     rejected("""
         effect Default<T> = | Value -> T
-        impl constant<T>(v: T) for Default<T> { Value => v }
-        impl five() for Default<Int> { Value => 5 }
-        fn pick<T>(v: T) -> Int { (fn { 0 })() given {five(), constant(v)} }
+        impl Constant<T>(v: T) for Default<T> { Value => v }
+        impl Five for Default<Int> { Value => 5 }
+        fn pick<T>(v: T) -> Int { (fn { 0 })() given {Five, Constant(v)} }
         """, "Two entries of this provision install Default with keys that are not known to differ")
 }
 
@@ -890,7 +890,7 @@ test "a callback may need a subset of its parameters instances" {
         fn only_text(i: Int, s: String) requires Display<String> { Display.Show(s) }
         fn main() {
             let g = fn(i: Int, s: String) { Display.Show(s) }
-            (apply(only_text), apply(g)) given {intd, strd}
+            (apply(only_text), apply(g)) given {Intd, Strd}
         }
         """) == "(\"str\", \"str\")"
 }
@@ -912,14 +912,14 @@ test "two loops over different sources use their own iterate" {
 fn grouped(closure: str) -> str {
     """
         $INSTANCES
-        impl boold() for Display<Bool> { Show(value) => "bool" }
-        impl intd2() for Display<Int> { Show(value) => "INT" }
+        impl Boold for Display<Bool> { Show(value) => "bool" }
+        impl Intd2 for Display<Int> { Show(value) => "INT" }
         fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
             let k = $closure
-            n == 0 ? { Display.Show("s") } ?? { k(n) given boold }
+            n == 0 ? { Display.Show("s") } ?? { k(n) given Boold }
         }
         fn g(n: Int) -> String { n > 5 ? { f(0) } ?? { Display.Show(n) } }
-        fn main() { (f(1), f(7), g(1), g(7)) given {intd, strd} }
+        fn main() { (f(1), f(7), g(1), g(7)) given {Intd, Strd} }
         """
 }
 
@@ -938,7 +938,7 @@ test "a closure calls an inferred member of its group by key" {
             """)) == "(\"bool/int\", \"bool/str\", \"int\", \"str\")"
     }
     // One key from an installation around the call, the other from the closure.
-    assert run(grouped("fn(m: Int) requires Display<String> { g(m) given intd2 }")) == "(\"INT\", \"str\", \"int\", \"str\")"
+    assert run(grouped("fn(m: Int) requires Display<String> { g(m) given Intd2 }")) == "(\"INT\", \"str\", \"int\", \"str\")"
     // An inferred closure whose own requests already have the callee's keys.
     assert run(grouped("""
         fn(m: Int) {
@@ -959,31 +959,31 @@ effect Model<F> = Generate -> Job<F>
 effect Workspace = Read(path: String) -> String
 effect Coding = ..Workspace | Count -> Int
 effect Reader<T> = Read -> T
-impl project() for Coding {
+impl Project for Coding {
     Read(path) => path
     Count => 1
 }
-impl model() for Model<Coding> { Generate => Request(Effect<Coding>.Read("notes")) }
-impl number() for Reader<Int> { Read => 42 }
-impl word() for Reader<String> { Read => "hello" }
+impl FixedModel for Model<Coding> { Generate => Request(Effect<Coding>.Read("notes")) }
+impl Number for Reader<Int> { Read => 42 }
+impl Word for Reader<String> { Read => "hello" }
 fn execute<F, A>(request: Effect<F, A>) -> A requires F { Effect.perform(request) }
 fn agent<F>() -> String requires { F, Model<F> } { match Model.Generate { Request(request) => execute(request) } }
-fn composed() { agent() given { project(), model() } }
+fn composed() { agent() given { Project, FixedModel } }
 fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G } { (execute(x), execute(y)) }
 fn distinct() {
     let x: Effect<Reader<Int>, Int> = Effect<Reader<Int>>.Read
     let y: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-    pair(x, y) given { word(), number() }
+    pair(x, y) given { Word, Number }
 }
 """
 
 test "effect arguments preserve scoped evidence" {
     assert run("""
         $POLYMORPHIC
-        impl local() for Reader<String> { Read => "local" }
+        impl Local for Reader<String> { Read => "local" }
         fn main() {
             let r: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-            (execute(r), execute(r) given local(), execute(r)) given word()
+            (execute(r), execute(r) given Local, execute(r)) given Word
         }
         """) == "(\"hello\", \"local\", \"hello\")"
 }
@@ -995,16 +995,16 @@ test "effect arguments check missing and ambiguous evidence" {
         """, "needs Workspace, which its signature doesn't list")
     rejected("""
         $POLYMORPHIC
-        impl plain() for Model<Workspace> { Generate => Request(Effect<Workspace>.Read("x")) }
-        fn main() { agent() given { model(), plain(), project() } }
+        impl Plain for Model<Workspace> { Generate => Request(Effect<Workspace>.Read("x")) }
+        fn main() { agent() given { FixedModel, Plain, Project } }
         """, "Several keys of Model")
 }
 
 test "applied effects are nominal model keys" {
     assert run("""
         $POLYMORPHIC
-        impl reading() for Model<Reader<String>> { Generate => Request(Effect<Reader<String>>.Read) }
-        fn main() { agent() given { word(), reading() } }
+        impl Reading for Model<Reader<String>> { Generate => Request(Effect<Reader<String>>.Read) }
+        fn main() { agent() given { Word, Reading } }
         """) == "\"hello\""
 }
 
@@ -1013,7 +1013,7 @@ test "local binding keeps the effect parameter" {
         $POLYMORPHIC
         fn main() {
             let run = execute
-            run(Effect<Workspace>.Read("local")) given project()
+            run(Effect<Workspace>.Read("local")) given Project
         }
         """) == "\"local\""
 }
@@ -1022,7 +1022,7 @@ test "local binding keeps the effect parameter" {
 const PACKED: str = """
 effect Reader = Read(path: String) -> String
 effect Workspace = ..Reader | Write(value: String) -> Unit
-impl approved() for Workspace {
+impl Approved for Workspace {
     Read(path) => "read {path}"
     Write(value) => ()
 }
@@ -1044,7 +1044,7 @@ fn requests() -> List<Effect<Workspace>> requires {} {
 }
 fn main() {
     let items = requests()
-    (observe(items[0]), observe(items[1])) given approved()
+    (observe(items[0]), observe(items[1])) given Approved
 }
 """
 
@@ -1065,26 +1065,26 @@ test "packing preserves the selected interface and scope" {
     let src = PACKED.replace("fn main()", "fn example()")
     assert run("""
         $src
-        impl denied() for Workspace {
+        impl Denied for Workspace {
             Read(path) => "denied"
             Write(value) => ()
         }
         fn main() {
             let r = requests()[0]
-            (observe(r), observe(r) given denied(), observe(r)) given approved()
+            (observe(r), observe(r) given Denied, observe(r)) given Approved
         }
         """) == "(\"read notes\", \"denied\", \"read notes\")"
     rejected("""
         $src
-        impl narrow() for Reader { Read(path) => path }
-        fn main() requires {} { observe(requests()[0]) given narrow() }
+        impl Narrow for Reader { Read(path) => path }
+        fn main() requires {} { observe(requests()[0]) given Narrow }
         """, "needs Workspace")
 }
 
 test "packing keeps generic keys and works through type parameters" {
     let src = """
         effect Reader<T> = | Read -> T | Clear -> Unit
-        impl number() for Reader<Int> { Read => 42
+        impl Number for Reader<Int> { Read => 42
             Clear => () }
         fn pack<F, A>(r: Effect<F, A>) -> Effect<F> { r }
         fn get(r: Effect<Reader<Int>>) -> Int requires Reader<Int> {
@@ -1094,7 +1094,7 @@ test "packing keeps generic keys and works through type parameters" {
                     0 }
             }
         }
-        fn main() { get(pack(Effect<Reader<Int>>.Read)) given number() }
+        fn main() { get(pack(Effect<Reader<Int>>.Read)) given Number }
         """
     assert run(src) == "42"
     rejected("$src\nfn bad(r: Effect<Reader<String>>) { get(r) }", "Reader<Int>")
@@ -1104,17 +1104,17 @@ test "packed arguments are evaluated once and dispatch is delayed" {
     assert run("""
         effect Counter = | Next -> Int
         effect Logger = | Log(n: Int) -> Int
-        impl count() for Counter {
+        impl Count for Counter {
             mut i = 0
             Next => { i = i + 1
                 i }
         }
-        impl log() for Logger { Log(n) => n }
+        impl Log for Logger { Log(n) => n }
         fn main() {
             {
                 let r: Effect<Logger> = Effect<Logger>.Log(Counter.Next)
-                match r { Logger.Log(_) as x => (Effect.perform(x), Effect.perform(x), Counter.Next) given log() }
-            } given count()
+                match r { Logger.Log(_) as x => (Effect.perform(x), Effect.perform(x), Counter.Next) given Log }
+            } given Count
         }
         """) == "(1, 1, 2)"
 }
@@ -1133,7 +1133,7 @@ test "named codec uses canonical and scoped implementations" {
                 _ => None
             }
         }
-        impl digits() for Codec<Bool> {
+        impl Digits for Codec<Bool> {
             encode(value) => value ? { "1" } ?? { "0" }
             decode(input) => match input {
                 "1" => Some(true)
@@ -1141,12 +1141,12 @@ test "named codec uses canonical and scoped implementations" {
                 _ => None
             }
         }
-        impl preview() for Database { put(key, value) => "{key}={value}" }
+        impl Preview for Database { put(key, value) => "{key}={value}" }
         fn save<T>(key: String, value: T) -> String
             requires { db: Database, codec: Codec<T> } {
             db.put(key, codec.encode(value))
         }
-        fn main() { (save("active", true), save("active", true) given digits()) given preview() }
+        fn main() { (save("active", true), save("active", true) given Digits) given Preview }
         """) == "(\"active=true\", \"active=1\")"
     rejected("""
         type Codec<T> = { encode: fn(T) -> String requires {} }
@@ -1157,32 +1157,32 @@ test "named codec uses canonical and scoped implementations" {
 test "lowercase operations and record fields are distinct" {
     assert run("""
         effect Store = | get(key: String) -> String
-        impl real() for Store { get(key) => "real {key}" }
-        impl fake() for Store { get(key) => "fake {key}" }
+        impl Real for Store { get(key) => "real {key}" }
+        impl Fake for Store { get(key) => "fake {key}" }
         fn read() requires db: Store {
             let record = { get: fn(key: String) { "field {key}" } }
-            (db.get("x"), Store.get("y"), record.get("z")) given fake()
+            (db.get("x"), Store.get("y"), record.get("z")) given Fake
         }
-        fn main() { read() given real() }
+        fn main() { read() given Real }
         """) == "(\"real x\", \"fake y\", \"field z\")"
 }
 
 test "lowercase requests support description matching and perform" {
     assert run("""
         effect Reader = | read -> Int
-        impl number() for Reader { read => 42 }
+        impl Number for Reader { read => 42 }
         fn get(r: Effect<Reader>) -> Int requires Reader { match r { Reader.read as x => Effect.perform(x) } }
-        fn main() { get(Effect<Reader>.read) given number() }
+        fn main() { get(Effect<Reader>.read) given Number }
         """) == "42"
 }
 
 test "named receivers distinguish generic instances" {
     assert run("""
         effect Reader<T> = | Read -> T
-        impl num() for Reader<Int> { Read => 42 }
-        impl word() for Reader<String> { Read => "hi" }
+        impl Num for Reader<Int> { Read => 42 }
+        impl Word for Reader<String> { Read => "hi" }
         fn pair() requires { a: Reader<Int>, b: Reader<String> } { (a.Read, b.Read) }
-        fn main() { pair() given { num(), word() } }
+        fn main() { pair() given { Num, Word } }
         """) == "(42, \"hi\")"
 }
 
@@ -1356,7 +1356,7 @@ test "operation labels inspect without performing and filter fixed answers" {
 test "operation label alias retains the answer and permission" {
     let text = """
         effect Store = | read(key: String) -> Int | reset -> Unit
-        impl db() for Store { read(key) => 42
+        impl FixedDb for Store { read(key) => 42
             reset => () }
         fn perform(e: Effect<Store>) -> String requires Store {
             match e {
@@ -1366,7 +1366,7 @@ test "operation label alias retains the answer and permission" {
                 }
             }
         }
-        fn main() { (perform(Effect<Store>.read("key")), perform(Effect<Store>.reset)) given db() }
+        fn main() { (perform(Effect<Store>.read("key")), perform(Effect<Store>.reset)) given FixedDb }
         """
     assert run(text) == "(\"read\", \"reset\")"
     rejected(text.replace("let _ =", "let answer: Int ="), "expected Int")
@@ -1386,10 +1386,10 @@ test "operation labels include inherited operations and nest" {
 test "operation labels preserve a polymorphic answer index" {
     assert run("""
         effect DB = | read(key: String) -> Int | reset -> Unit
-        impl db() for DB { read(key) => 42
+        impl FixedDb for DB { read(key) => 42
             reset => () }
         fn dispatch<A>(e: Effect<DB, A>) -> A requires DB { match e { [k] as request => Effect.perform(request) } }
-        fn main() { (dispatch(Effect<DB>.read("key")), dispatch(Effect<DB>.reset)) given db() }
+        fn main() { (dispatch(Effect<DB>.read("key")), dispatch(Effect<DB>.reset)) given FixedDb }
         """) == "(42, ())"
 }
 
@@ -1548,7 +1548,7 @@ test "operation rows preserve inherited answer types" {
 
 const OPEN_REQUEST: str = """
 effect Store = | read(key: String) -> Int | reset -> Unit | count -> Int
-impl db() for Store {
+impl FixedDb for Store {
     read(key) => 42
     reset => ()
     count => 3
@@ -1556,7 +1556,7 @@ impl db() for Store {
 effect Codec<T> = | encode(x:T) -> String
 impl Codec<Int> { encode(i) => "{i}" }
 impl Codec<Unit> { encode(u) => "unit" }
-impl custom() for Codec<Int> { encode(i) => "custom" }
+impl Custom for Codec<Int> { encode(i) => "custom" }
 fn encode<F>(e: Effect<F>) -> String { match e { [k] as request => Codec.encode(Effect.perform(request)) } }
 fn execute<G>(e: Effect<G>) { encode(e) }
 """
@@ -1566,7 +1566,7 @@ test "conditional answers forward and keep scoped evidence" {
         $OPEN_REQUEST
         fn main() requires {} {
             (execute(Effect<Store>.read("key")), execute(Effect<Store>.reset),
-             execute(Effect<Store>.count) given custom()) given db()
+             execute(Effect<Store>.count) given Custom) given FixedDb
         }
         """
     assert run(text) == "(\"42\", \"unit\", \"custom\")"
@@ -1582,7 +1582,7 @@ test "conditional answers forward and keep scoped evidence" {
 test "conditional answers cover even unperformed cases" {
     let text = """
         $OPEN_REQUEST
-        fn main() requires {} { execute(Effect<Store>.count) given db() }
+        fn main() requires {} { execute(Effect<Store>.count) given FixedDb }
         """
     rejected(text.replace("impl Codec<Unit> { encode(u) => \"unit\" }", ""), "needs Codec")
     rejected(text.replace("-> String { match", "-> String requires F { match"), "for each member")
@@ -1607,9 +1607,9 @@ test "open variants preserve generic keys and scoped overrides" {
         effect Show<T> = | show(x:T) -> String
         impl Show<Int> { show(i) => "{i}" }
         impl Show<String> { show(x) => x }
-        impl special() for Show<Int> { show(i) => "override" }
+        impl Special for Show<Int> { show(i) => "override" }
         fn display<T>(value:T) -> String { match value { [k](payload) => Show.show(payload) } }
-        fn main() { (display(Foo(2)),display(Foo("hey")),display(Foo(3)) given special()) }
+        fn main() { (display(Foo(2)),display(Foo("hey")),display(Foo(3)) given Special) }
         """
     assert run(text) == "(\"2\", \"hey\", \"override\")"
     rejected(text.replace("display(Foo(2))", "display(2)"), "Expected a tagged union")
@@ -1648,9 +1648,9 @@ test "structural variants infer decreasing prerequisites" {
         effect Show<T> = | show(x:T) -> String
         impl Show<Int> { show(i) => "{i}" }
         impl Show<String> { show(x) => x }
-        impl special() for Show<Int> { show(i) => "override" }
+        impl Special for Show<Int> { show(i) => "override" }
         impl<k,T,R> Show<{ [k](T), ..R }> { show(value) => match value { [tag](payload) => Show.show(payload) } }
-        fn main() { (Show.show(Foo(2)),Show.show(Bar("hey")),Show.show(Foo(3)) given special()) }
+        fn main() { (Show.show(Foo(2)),Show.show(Bar("hey")),Show.show(Foo(3)) given Special) }
         """
     assert run(text) == "(\"2\", \"hey\", \"override\")"
     rejected(text.replace("Show.show(payload)", "Show.show(value)"), "does not terminate")
@@ -1667,9 +1667,9 @@ test "structural interfaces infer dispatch and answer evidence" {
           inspect(e) => match e { [label] as request => Show.show(Effect.perform(request)) }
         }
         fn inspect(e: Effect<Source>) -> String requires i: Inspect<Source> { i.inspect(e) }
-        impl source() for Source { query(id) => "q"
+        impl FixedSource for Source { query(id) => "q"
             key(name) => true }
-        fn main() { (inspect(Effect<Source>.query(1)),inspect(Effect<Source>.key("key"))) given source() }
+        fn main() { (inspect(Effect<Source>.query(1)),inspect(Effect<Source>.key("key"))) given FixedSource }
         """) == "(\"q\", \"bool\")"
 }
 
@@ -1680,7 +1680,7 @@ test "typed constructor paths" {
         type Number = Boxed<Int>
         effect Db = | Get(key: String) -> Int | Count -> Int | Clear -> Unit
         type Query = Effect<Db, Int>
-        impl db() for Db { Get(key) => 7
+        impl FixedDb for Db { Get(key) => 7
          Count => 42
          Clear => () }
         fn build<T>(make: fn(String) -> T) -> T { make("foo") }
@@ -1688,7 +1688,7 @@ test "typed constructor paths" {
             let make = Boxed<Int>.Entry
             let req = build(Query.Get)
             let count = Effect<Db>.Count
-            (make(3), Number.Empty, Option<Int>.Some(1), Option<Int>.None, Effect.perform(req), Effect.perform(count)) given db()
+            (make(3), Number.Empty, Option<Int>.Some(1), Option<Int>.None, Effect.perform(req), Effect.perform(count)) given FixedDb
         }
         """) == "(Entry(3), Empty, Some(1), None, 7, 42)"
 }
@@ -1697,13 +1697,13 @@ test "explicit interface chooses instance" {
     assert run("""
         effect Store<T> = | Get(key: String) -> T
         type Query<T> = Effect<Store<T>>
-        impl nums() for Store<Int> { Get(key) => 1 }
-        impl strings() for Store<String> { Get(key) => "ok" }
+        impl Nums for Store<Int> { Get(key) => 1 }
+        impl Strings for Store<String> { Get(key) => "ok" }
         fn main() {
             let get = Query<Int>.Get
             let a = get("a")
             let b = Effect<Store<String>>.Get("b")
-            (Effect.perform(a), Effect.perform(b)) given { nums(), strings() }
+            (Effect.perform(a), Effect.perform(b)) given { Nums, Strings }
         }
         """) == "(1, \"ok\")"
 }
@@ -1762,7 +1762,7 @@ const CALLBACK_ROWS: str = """
 effect Show<T> = | show(value: T) -> String
 impl Show<Int> { show(n) => "{n}" }
 impl Show<String> { show(s) => s }
-impl alt() for Show<Int> { show(n) => "override" }
+impl Alt for Show<Int> { show(n) => "override" }
 type Event = | Count(Int) | Message(String)
 type Other = | End(String) | Start(Int)
 fn display<T>(value:T) -> String {
@@ -1787,7 +1787,7 @@ test "inferred callback rows are instantiated at each call" {
         fn ignore(f,x) { x }
         fn via<T>(x:T) { apply(render,x) }
         fn main() requires {} {
-            (apply(render,1), explicit(render,"hi"), via(2) given alt(),
+            (apply(render,1), explicit(render,"hi"), via(2) given Alt,
              both(render,render,3,"s"), ignore(render,4), List.map([5],render))
         }
         """
@@ -1800,7 +1800,7 @@ test "independent folds keep their own keys and argument positions" {
         $CALLBACK_ROWS
         fn flip<A,B>(a:A,b:B) { pair(b,a) }
         fn main() requires {} {
-            (flip(Count(1),End("a")), pair(Start(2),Message("b")) given alt(),
+            (flip(Count(1),End("a")), pair(Start(2),Message("b")) given Alt,
              pair(Count(3),Count(4)))
         }
         """
@@ -1814,7 +1814,7 @@ test "callback folds wait for later arguments and aliases" {
         $CALLBACK_ROWS
         fn main() requires {} {
             let d = display
-            (all([Count(1),Message("a")]) given alt(), List.map([Count(2)],d),
+            (all([Count(1),Message("a")]) given Alt, List.map([Count(2)],d),
              apply(pair(Count(3),_),End("z")), List.map([Start(4)],fn(x){ display(x) }),
              explicit(display,Count(5)))
         }
@@ -1826,7 +1826,7 @@ test "callback folds wait for later arguments and aliases" {
 test "callback rows do not bypass an inner installation" {
     rejected("""
         $CALLBACK_ROWS
-        fn installed(f,x) { f(x) given alt() }
+        fn installed(f,x) { f(x) given Alt }
         fn main() { installed(render,1) }
         """, "crosses a handler")
 }
@@ -1836,19 +1836,19 @@ test "packed callbacks keep dispatch and per answer keys" {
         $OPEN_REQUEST
         fn apply(f,x) { f(x) }
         fn main() requires {} {
-            (apply(execute, Effect<Store>.count) given custom(),
-             apply(encode, Effect<Store>.reset)) given db()
+            (apply(execute, Effect<Store>.count) given Custom,
+             apply(encode, Effect<Store>.reset)) given FixedDb
         }
         """
     assert run(text) == "(\"custom\", \"unit\")"
-    rejected(text.replace(" given db()", ""), "needs Store")
+    rejected(text.replace(" given FixedDb", ""), "needs Store")
 }
 
 test "structural prerequisites follow the same inferred callback rows" {
     assert run("""
         $CALLBACK_ROWS
         impl<k,T,R> Show<{ [k](T), ..R }> { show(value) => apply(display,value) }
-        fn main() requires {} { (Show.show(Count(1)) given alt(), Show.show(End("ok"))) }
+        fn main() requires {} { (Show.show(Count(1)) given Alt, Show.show(End("ok"))) }
         """) == "(\"Count(override)\", \"End(ok)\")"
 }
 
@@ -1930,8 +1930,8 @@ test "generic diamond compares substitutions without source positions" {
         effect Left = | ..Reader<List<Int>>
         effect Right = | ..Reader<List<Int>>
         effect Store = | ..Left | ..Right
-        impl store() for Store { read(key) => key }
-        fn main() requires {} { Store.read([1]) given store() }
+        impl FixedStore for Store { read(key) => key }
+        fn main() requires {} { Store.read([1]) given FixedStore }
         """
     assert run(text) == "[1]"
     rejected(text.replace("Right = | ..Reader<List<Int>>", "Right = | ..Reader<List<String>>"), "two operations named read")
@@ -1956,10 +1956,10 @@ test "qualified operations pin the key across calls and callbacks" {
     let source = """
         effect Show<T> = | show(x: T) -> String
         impl Show<Int> { show(x) => "number" }
-        impl strings() for Show<String> { show(x) => x }
+        impl Strings for Show<String> { show(x) => x }
         fn render<T>(x: T) requires Show<T> { Show<T>.show(x) }
         fn both() requires Show<String> { (render("text"), Show<Int>.show(1), List.map([1, 2], Show<Int>.show)) }
-        fn main() requires {} { both() given strings() }
+        fn main() requires {} { both() given Strings }
         """
     assert run(source) == "(\"text\", \"number\", [\"number\", \"number\"])"
     rejected(source.replace("Show<Int>.show(1)", "Show<Int>.show(\"x\")"), "expected Int")
@@ -1979,8 +1979,8 @@ test "qualified execution requires authority but construction is pure" {
 
 const CALLABLE_KEY: str = """
 effect Read<T> = | get -> T
-impl numbers() for Read<Int> { get => 17 }
-impl words() for Read<String> { get => "word" }
+impl Numbers for Read<Int> { get => 17 }
+impl Words for Read<String> { get => "word" }
 type Wrapped<F> = | Wrap(F)
 effect Apply<S -> A, B> = | apply(source: S, arg: A) -> B
 impl<A, B, R> Apply<Wrapped<fn(A) -> B requires R>, A, B> requires R { apply(Wrap(f), arg) => f(arg) }
@@ -1992,7 +1992,7 @@ test "callable key determines the input output and requirement row" {
         fn main() requires {} {
             let saved = Wrap(fn(n: Int) { n + Read<Int>.get })
             let label = Wrap(fn(n: Int) { (Read<String>.get, n) })
-            (Apply.apply(saved, 3), Apply.apply(label, 4), Apply.apply(Wrap(fn(x: Bool) { x }), true)) given { words(), numbers() }
+            (Apply.apply(saved, 3), Apply.apply(label, 4), Apply.apply(Wrap(fn(x: Bool) { x }), true)) given { Words, Numbers }
         }
         """) == "(20, (\"word\", 4), true)"
 }
@@ -2002,7 +2002,7 @@ test "mismatched callback evidence cannot discharge a callable key" {
         $CALLABLE_KEY
         fn main() requires {} {
             let saved = Wrap(fn(n: Int) { n + Read<Int>.get })
-            Apply.apply(saved, 3) given words()
+            Apply.apply(saved, 3) given Words
         }
         """, "needs Read")
 }

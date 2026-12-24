@@ -8,7 +8,7 @@ effect Counter =
     | Increment -> Unit
     | Get -> Int
 
-impl counter(initial: Int) for Counter {
+impl CounterImpl(initial: Int) for Counter {
     mut value = initial
     Increment => {
         value = value + 1
@@ -23,7 +23,7 @@ fn checked(n: Int) -> Result<Int, Broken> {
     n
 }
 
-impl checked_counter(initial: Int) for Counter {
+impl CheckedCounter(initial: Int) for Counter {
     mut value = checked(initial)!
     Increment => {
         value = value + 1
@@ -32,7 +32,7 @@ impl checked_counter(initial: Int) for Counter {
 }
 
 fn example() -> Int {
-    actor(counter(0), fn {
+    actor(CounterImpl(0), fn {
         Task.scope(fn {
             let a = Task.Fork(fn { Counter.Increment })
             let b = Task.Fork(fn { Counter.Increment })
@@ -44,20 +44,20 @@ fn example() -> Int {
 }
 
 fn setup_failure() -> Result<Int, Broken> {
-    actor(checked_counter(-1), fn { 7 })
+    actor(CheckedCounter(-1), fn { 7 })
 }
 
 fn escaped_closure() -> Int {
-    let read = actor(counter(100), fn {
+    let read = actor(CounterImpl(100), fn {
         Counter.Increment
         fn { Counter.Get }
     })
-    read() given counter(5)
+    read() given CounterImpl(5)
 }
 
 fn forked_past_actor() {
     Task.scope(fn(tasks) {
-        let late = actor(counter(0), fn {
+        let late = actor(CounterImpl(0), fn {
             tasks.Fork(fn {
                 Counter.Increment
                 Counter.Get

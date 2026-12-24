@@ -24,14 +24,14 @@ fn routed(text: str) -> str {
     std.text.join(out, "; ")
 }
 
-const SHOW: str = "effect Show<T> = | Show(x: T) -> String\nimpl Show<Int> { Show(n) => \"{n}\" }\nimpl<T> Show<List<T>> requires Show<T> { Show(x) => \"l\" }\nimpl quiet() for Show<Int> { Show(n) => \"\" }\nimpl loud() for Show<Bool> { Show(n) => \"!\" }\n"
+const SHOW: str = "effect Show<T> = | Show(x: T) -> String\nimpl Show<Int> { Show(n) => \"{n}\" }\nimpl<T> Show<List<T>> requires Show<T> { Show(x) => \"l\" }\nimpl Quiet() for Show<Int> { Show(n) => \"\" }\nimpl Loud() for Show<Bool> { Show(n) => \"!\" }\n"
 
 test "a request installs the canonical implementation and its prerequisites" {
     assert routed("${SHOW}fn main() { Show.Show([1]) }\n") == "canonical impl Show#76; canonical impl Show#40"
 }
 
 test "a nearer installation of another instance is bypassed" {
-    assert routed("${SHOW}fn main() { (Show.Show(1) given loud) given quiet }\n") == "with Show as Show"
+    assert routed("${SHOW}fn main() { (Show.Show(1) given Loud) given Quiet }\n") == "with Show as Show"
 }
 
 test "a loop over a list takes the standard traversal" {
@@ -39,7 +39,7 @@ test "a loop over a list takes the standard traversal" {
 }
 
 test "a callee gets one slot for each key it requires" {
-    assert routed("${SHOW}fn two(a: Int, b: Bool) requires { Show<Int>, Show<Bool> } { Show.Show(b) }\nfn main() { two(1, true) given loud }\n") == "incoming Show#slot1 as Show; forward Show; with Show as Show#slot1; bind impl Show#40"
+    assert routed("${SHOW}fn two(a: Int, b: Bool) requires { Show<Int>, Show<Bool> } { Show.Show(b) }\nfn main() { two(1, true) given Loud }\n") == "incoming Show#slot1 as Show; forward Show; with Show as Show#slot1; bind impl Show#40"
 }
 
 test "overlapping heads are rejected" {

@@ -1,7 +1,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -19,5 +19,5 @@ fn install(source: Impl<Int, Counter>, seed: Int) -> Int {
 }
 
 fn main() {
-    (apply(fn(n) { n + 1 }, 1), install(counting_from, 7))
+    (apply(fn(n) { n + 1 }, 1), install(CountingFrom, 7))
 }

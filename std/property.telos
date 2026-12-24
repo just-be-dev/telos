@@ -203,14 +203,14 @@ type Source = Random(state: Int) | Tape(recorded: List<Int>, at: Int)
 type Run = { verdict: Verdict, tape: List<Int>, notes: List<String>, rest: Source, fits: Bool }
 
 // The first failed assertion ends the run.
-impl judging() for Assert {
+impl Judging for Assert {
     Pass => ()
     Fail(message), _ => Verdict.Broke(message)
     Stop(message), _ => Verdict.Broke(message)
     return(_) => Verdict.Survived
 }
 
-impl drawing(from: Source) for Draw {
+impl DrawingFrom(from: Source) for Draw {
     mut source = from
     mut tape: List<Int> = []
     mut notes: List<String> = []
@@ -239,8 +239,8 @@ impl drawing(from: Source) for Draw {
 
 fn run_from(source: Source, body: fn() -> () requires { Draw, Assert }) -> Run {
     {
-        body() given judging()
-    } given drawing(source)
+        body() given Judging
+    } given DrawingFrom(source)
 }
 
 fn front(items: List<Int>, count: Int) -> List<Int> {

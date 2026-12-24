@@ -1,6 +1,6 @@
 effect Cell<T> = | Get -> T | Put(T) -> Unit
 effect Plain = | Go -> Int
-impl cell(v: Int) for Cell<Int> { Get => v
+impl CellImpl(v: Int) for Cell<Int> { Get => v
     Put(x) => () }
 fn drop(f) { 1 }
 fn keep(f) { f }
@@ -15,7 +15,7 @@ fn d() { both(get, go) }
 fn e() { both(go, get) }
 fn f() { let h = get
     (run(h), h()) }
-fn g() { (run(get) given cell(1)) + run(fn { Cell.Get }) }
+fn g() { (run(get) given CellImpl(1)) + run(fn { Cell.Get }) }
 fn h() { [get, get][0]() }
 fn i() { drop(fn { Cell.Get }) }
 fn j() { run(get()) }

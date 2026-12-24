@@ -24,7 +24,7 @@ impl<k, T, R> Show<{ [k](T), ..R }> {
 
 effect Feed = latest -> Event | size -> Int
 
-impl feed() for Feed {
+impl FixedFeed for Feed {
     latest => Message("hello")
     size => 2
 }
@@ -36,7 +36,7 @@ fn perform_and_show<F>(request: Effect<F>) -> String {
 }
 
 fn main() requires {} {
-    (perform_and_show(Effect<Feed>.latest), perform_and_show(Effect<Feed>.size)) given feed()
+    (perform_and_show(Effect<Feed>.latest), perform_and_show(Effect<Feed>.size)) given FixedFeed
 }
 
 type Status = Ready(String) | Queued(Int)

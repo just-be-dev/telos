@@ -14,7 +14,7 @@ See spec §2.3.3 and §5.6–§5.8, plus §8.3.1 for the projections `*` produce
 effect Display<T> =
     | Show(value: T) -> String
 
-impl hexadecimal() for Display<Int> {
+impl Hexadecimal for Display<Int> {
     Show(value) => "hex"
 }
 
@@ -23,7 +23,7 @@ fn show<T>(value: T) -> String requires Display<T> {
 }
 ```
 
-- `fn f<A, B>`, `effect E<T>`, `impl h<T>(...) for E<T?>` parse and check.
+- `fn f<A, B>`, `effect E<T>`, `impl H<T>(...) for E<T?>` parse and check.
   Type parameters are upper-case names, rigid inside the declaration's body.
 - Supply the effect's type arguments in the requirement. The checker rejects
   a bare `Display`. In `show` above, `requires Display<T>` means the argument
@@ -62,7 +62,7 @@ the effect.
 ```telos
 effect Log = say(text: String) -> Unit
 
-impl logged<F>() for F requires { Log, F } {
+impl Logged<F> for F requires { Log, F } {
     [k](args) => {
         Log.say(k)
         Effect.perform(Effect<F>.[k](args))
@@ -70,7 +70,7 @@ impl logged<F>() for F requires { Log, F } {
 }
 
 fn counted() -> Int requires { Visits, Log } {
-    Visits.Count given logged<Visits>()
+    Visits.Count given Logged<Visits>
 }
 ```
 
@@ -94,7 +94,7 @@ fn twice(f: fn(Int) -> Int requires Logger) -> Int requires Logger {
 
 ```telos
 fn with_log<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R {
-    f() given quiet
+    f() given Quiet
 }
 ```
 

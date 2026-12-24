@@ -148,7 +148,7 @@ test "machine code does what the interpreter does with errors, wide records and 
 const FAILING: str = "
 error Bad(n: Int)
 effect Shop = Price(n: Int) -> Int
-impl shop() for Shop { Price(n) => n * 2 }
+impl Doubled for Shop { Price(n) => n * 2 }
 fn price(n: Int) -> Result<Int, Bad> requires Shop {
     let p = Shop.Price(n)
     p > 6 ? Bad(p) ?? p
@@ -162,7 +162,7 @@ fn again(n: Int) -> Result<Int, Bad> requires Shop { cart(n + 1) }
 fn main() -> Int {
     mut t = 0
     for i in 1..200 {
-        let r = i % 2 == 0 ? (cart(i % 5) given shop()) ?? (again(i % 5) given shop())
+        let r = i % 2 == 0 ? (cart(i % 5) given Doubled) ?? (again(i % 5) given Doubled)
         t += match r {
             Ok(x) => x
             Err(Bad(x)) => x + 100

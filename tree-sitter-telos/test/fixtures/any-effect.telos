@@ -7,7 +7,7 @@ effect Visits =
     | Record(page: String) -> Int
     | Count -> Int
 
-impl logged<F>(name: String) for F requires { Log, F } {
+impl Logged<F>(name: String) for F requires { Log, F } {
     mut calls = 0
     let seen = [name]
     [k](args), resume => {
@@ -18,19 +18,19 @@ impl logged<F>(name: String) for F requires { Log, F } {
     return(value) => (value, calls, seen)
 }
 
-impl named<F>() for F requires Log {
+impl Named<F> for F requires Log {
     [k](_), _ => Log.Say(k)
 }
 
-impl brief<F>() for F requires Log {
+impl Brief<F> for F requires Log {
     [k] => Log.Say(k)
 }
 
 fn total() requires { Log, Visits } {
-    let direct = logged<Visits>("a")
-    let wrapped = (Visits.Record("home") + Visits.Count) given logged<Visits>("b")
-    let both = Visits.Count given { logged<Visits>("c"), named<Reader<String>>() }
-    Visits.Count given counters.logged<shared.Visits>("d")
+    let direct = Logged<Visits>("a")
+    let wrapped = (Visits.Record("home") + Visits.Count) given Logged<Visits>("b")
+    let both = Visits.Count given { Logged<Visits>("c"), Named<Reader<String>> }
+    Visits.Count given counters.Logged<shared.Visits>("d")
 }
 
 fn compared(n: Int, m: Int) -> Bool {

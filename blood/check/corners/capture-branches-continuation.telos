@@ -1,51 +1,51 @@
 effect Counter = | Next -> Int
-impl a() for Counter {
+impl A for Counter {
     Next, k => 1 < 2 ? { k(1) } ?? { k(2) }
 }
-impl b() for Counter {
+impl B for Counter {
     Next, k => {
         1 < 2 ? { k(1) } ?? { 2 }
         k(3)
     }
 }
-impl c() for Counter {
+impl C for Counter {
     Next, k => {
         k(1) > 1 && k(2) > 2 ? { 1 } ?? { 3 }
     }
 }
-impl d() for Counter {
+impl D for Counter {
     Next, k => {
         let b = 1 > 2 || k(1) > 1
         k(3)
     }
 }
-impl e() for Counter {
+impl E for Counter {
     Next, k => match k(1) {
         1 => k(2)
         2 ?> k(3) > 1 => 1
         _ => k(4)
     }
 }
-impl f() for Counter {
+impl F for Counter {
     Next, k => {
         let o: Int? = None
         let n = o ?? k(1)
         k(n)
     }
 }
-impl g() for Counter {
+impl G for Counter {
     Next, k => {
         1 > 2 ? { return k(1) } ?? { () }
         k(3)
     }
 }
-impl h() for Counter {
+impl H for Counter {
     Next, k => {
         let r = ({ k(1) })
         -k(1)
     }
 }
-impl i() for Counter {
+impl I for Counter {
     Next, k => 1 > 2 ? { k(1) } ?? 1 > 3 ? { k(2) } ?? { k(3) + k(4) }
 }
-fn main() { Counter.Next given a() }
+fn main() { Counter.Next given A() }

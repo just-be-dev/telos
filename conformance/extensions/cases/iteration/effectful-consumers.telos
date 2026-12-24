@@ -57,7 +57,7 @@ fn size(box: String) -> Int requires Mail {
 }
 
 // A scoped alternative around the call is the evidence the consumer uses.
-impl backwards<T>() for Iterate<List<T>, T, Int> {
+impl Backwards<T> for Iterate<List<T>, T, Int> {
     Start(xs) => list.length(xs) - 1
     Next(xs, i) => {
         i < 0 ? { None } ?? { (xs[i], i - 1) }
@@ -66,7 +66,7 @@ impl backwards<T>() for Iterate<List<T>, T, Int> {
 
 fn scoped() -> (List<Int>, Int?, List<Int>) {
     let xs = [1, 2, 3]
-    let reversed = { list.collect(xs) } given backwards()
-    let last_odd = { find(xs, fn(x) { x % 2 == 1 }) } given backwards()
+    let reversed = { list.collect(xs) } given Backwards
+    let last_odd = { find(xs, fn(x) { x % 2 == 1 }) } given Backwards
     (reversed, last_odd, list.collect(xs))
 }

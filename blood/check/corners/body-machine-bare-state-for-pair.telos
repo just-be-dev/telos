@@ -1,17 +1,17 @@
 effect Door = | Open -> Int
-machine door() for Door {
+machine DoorMachine for Door {
     state = (Int, Int)
     initial (1, 2)
     s, Open => s
 }
-machine tuple() for Door {
+machine Tuple for Door {
     state = (Int, Int)
     initial (1, 2)
     s, Open => (1, 2, 3)
 }
-machine nested() for Door {
+machine Nested for Door {
     state = (Int, Int)
     initial (1, 2)
     s, Open => ((1, "a"), 2)
 }
-fn main() { Door.Open given door() }
+fn main() { Door.Open given DoorMachine() }

@@ -11,7 +11,7 @@ effect ATM =
     | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -38,14 +38,14 @@ fn session() {
     receipt
 }
 
-fn main() { session() given { atm(), bank(connection) } }
+fn main() { session() given { Atm, bank(connection) } }
 
 effect Game =
     | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
     | Resign -> Unit
     | Winner -> Result<Player, InProgress>
 
-machine game() for Game {
+machine Checkers for Game {
     state =
         | Choosing(player: Player)
         | Jumping(player: Player, piece: Square)
@@ -77,7 +77,7 @@ machine game() for Game {
 }
 
 // Setup statements between `state` and `initial`, and a requires row.
-machine ledger(limit: Int) for Account requires { Clock, Audit } {
+machine Ledger(limit: Int) for Account requires { Clock, Audit } {
     state = Int
 
     let opening = Clock.Now
@@ -91,7 +91,7 @@ machine ledger(limit: Int) for Account requires { Clock, Audit } {
 }
 
 // Inline effect: the machine declares `Toggle` itself.
-machine toggle() {
+machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -109,7 +109,7 @@ machine toggle() {
 }
 
 // An inline effect without a leading `|`.
-machine ticker() {
+machine Ticker {
     effect = Tick -> Int
 
     state = Int
@@ -121,12 +121,12 @@ machine ticker() {
 
 // A live reference shared through `as`.
 fn shared() {
-    let a = ATM.Logout given atm() as machine_ref
+    let a = ATM.Logout given Atm as machine_ref
     ATM.Logout given machine_ref
 }
 
 // Grouped clauses, aliases and mixed layouts.
-machine grouped() for ATM {
+machine GroupedGame for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -156,7 +156,7 @@ fn aliases(x) {
     }
 }
 
-impl handler() for ATM {
+impl Handler for ATM {
     Withdraw(amount as a) => a
     Logout => 1
 }
@@ -166,7 +166,7 @@ effect G =
     | Winner -> Unit
 
 // Aliases in arguments and on `_`/parenthesised or-patterns; not on operation heads.
-machine wild() for G {
+machine Wild for G {
     state = | A | B
     initial A
     A, Op(Money(n) as m) => A

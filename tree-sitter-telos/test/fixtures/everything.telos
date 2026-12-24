@@ -14,7 +14,7 @@ effect Default<T> = Value -> T
 effect Clock = Now -> Int
     | Sleep(ms: Int)
 
-impl console(prefix: String,) for Logger {
+impl Console(prefix: String,) for Logger {
     mut lines = 0
     let tag: String = prefix
 
@@ -28,7 +28,7 @@ impl console(prefix: String,) for Logger {
     Flush, resume => resume(())
 }
 
-impl always(answer: Bool) for Choose {
+impl Always(answer: Bool) for Choose {
     Pick(_) => answer
     Maybe(true) => 1
 }
@@ -73,13 +73,13 @@ fn pipes(xs) requires {} {
 }
 
 fn installs() -> Int requires { Logger, Choose } {
-    let first = closures() given console("log")
-    let second = (closures() given console("a")) given console("b") as inner
+    let first = closures() given Console("log")
+    let second = (closures() given Console("a")) given Console("b") as inner
     (first, second)
     {
         Logger.Flush
         first
-    } given console("block")
+    } given Console("block")
 }
 
 fn tuples() -> ((Int, Int), Unit) {

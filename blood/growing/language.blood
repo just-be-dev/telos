@@ -19,7 +19,7 @@ struct Held {
 /// Statements: the text of each, and `act` has its meaning by the same number.
 struct Kind { name: str, before: str, after: str, texts: Vec<str> }
 
-const COUNT: str = "fn count(xs: List<Int>) -> Int { List.length(xs) }\nfn less(xs: List<Int>) -> List<Int> {\n  match xs {\n    [] => [0]\n    [_, ..rest] => rest\n  }\n}\nfn id(n: Int) -> Int { n }\neffect Tick = Tick -> Int\nimpl ticks() for Tick {\n  mut n = 0\n  Tick => {\n    n += 1\n    n\n  }\n}\n"
+const COUNT: str = "fn count(xs: List<Int>) -> Int { List.length(xs) }\nfn less(xs: List<Int>) -> List<Int> {\n  match xs {\n    [] => [0]\n    [_, ..rest] => rest\n  }\n}\nfn id(n: Int) -> Int { n }\neffect Tick = Tick -> Int\nimpl Ticks for Tick {\n  mut n = 0\n  Tick => {\n    n += 1\n    n\n  }\n}\n"
 
 fn block(first: str, value: str) -> str { "{\n    $first\n    $value\n  }" }
 
@@ -60,7 +60,7 @@ fn shared() -> Kind {
 
 /// A binding of the function around the body of a `given`.
 fn within() -> Kind {
-    Kind { name: "within", before: "  mut a = [1]\n  mut b = [2, 3]\n  {\n", after: "    ()\n  } given ticks()\n  (a, b)\n", texts: [
+    Kind { name: "within", before: "  mut a = [1]\n  mut b = [2, 3]\n  {\n", after: "    ()\n  } given Ticks\n  (a, b)\n", texts: [
         "a = [..a, Tick.Tick]", "a = [..a, 1]", "b = a", "a[0] = 2", "a = [..a, ${block("a[0] = 3", "Tick.Tick")}]", "a = b", "a = [..a, ${block("b = a", "Tick.Tick")}]"
     ] }
 }

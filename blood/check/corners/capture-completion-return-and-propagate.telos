@@ -1,6 +1,6 @@
 error Bad(f: fn() -> Int)
 effect Counter = | Next -> Int
-impl a() for Counter {
+impl AImpl for Counter {
     mut n = 1
     Next => {
         n > 1 ?> { return n }
@@ -11,7 +11,7 @@ impl a() for Counter {
         Bad(fn { m + n })
     }
 }
-machine b() {
+machine B {
     effect = | Open
     state = | A(f: fn() -> Int)
     mut n = 1

@@ -97,7 +97,7 @@ fn forks_fail(p: Program, steps: Vec<Do>) -> bool {
     false
 }
 
-const HEADER: str = "effect Net =\n    | Ask(id: Int) -> Unit\n    | Log(id: Int) -> Unit\nerror E0\nerror E1\nerror E2\nerror E3\neffect Desk =\n    | Put(id: Int) -> Unit\nimpl desk() for Desk {\n    mut served = 0\n    Put(id) => {\n        served = served + 1\n        Net.Ask(id)\n    }\n}\n"
+const HEADER: str = "effect Net =\n    | Ask(id: Int) -> Unit\n    | Log(id: Int) -> Unit\nerror E0\nerror E1\nerror E2\nerror E3\neffect Desk =\n    | Put(id: Int) -> Unit\nimpl Drawer for Desk {\n    mut served = 0\n    Put(id) => {\n        served = served + 1\n        Net.Ask(id)\n    }\n}\n"
 
 fn written(p: Program) -> str {
     let out = HEADER.clone()
@@ -116,7 +116,7 @@ fn lines(p: Program, steps: Vec<Do>, pad: str, exit: str) -> str {
             .Ask(n) => "Net.Ask($n)"
             .Log(n) => "Net.Log($n)"
             .Call(n) => "Desk.Put($n)"
-            .Serve(b) => "${callback(p, "actor(desk(), fn", b, pad, exit, "()")})${if can_fail(p, b) { "!" } else { "" }}"
+            .Serve(b) => "${callback(p, "actor(Drawer, fn", b, pad, exit, "()")})${if can_fail(p, b) { "!" } else { "" }}"
             .Fail(e) => "E$e"
             .Leave => "exit($exit)"
             .Fork(i, b) => "let t$i = Task.Fork(${callback(p, "fn", b, pad, "", "()")})"

@@ -1,7 +1,7 @@
 effect Counter = | Next -> Int
 fn once(f: fn(fn(Int) -> Int) -> Int, k) { f(k) }
 fn many(f: fn(fn(Int) -> Int) -> fn() -> Int, k) { f(k) }
-impl a(g: fn(fn(Int) -> Int) -> Int) for Counter { Next, k => g(k) }
-impl b(g: fn(fn(Int) -> Int) -> Int) for Counter { Next, k => once(g, k) }
-impl c(g: fn(fn(Int) -> Int) -> fn() -> Int) for Counter { Next, k => g(k)() }
-fn main() { Counter.Next given a(fn(k) { k(1) }) }
+impl A(g: fn(fn(Int) -> Int) -> Int) for Counter { Next, k => g(k) }
+impl B(g: fn(fn(Int) -> Int) -> Int) for Counter { Next, k => once(g, k) }
+impl C(g: fn(fn(Int) -> Int) -> fn() -> Int) for Counter { Next, k => g(k)() }
+fn main() { Counter.Next given A(fn(k) { k(1) }) }

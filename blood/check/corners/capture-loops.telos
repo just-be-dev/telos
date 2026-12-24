@@ -1,14 +1,14 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
+impl From(n: Int) for Counter { Next => n }
 fn first() {
     ({
         for f in [fn { c.Next }] { f() }
         loop { break fn { c.Next } }
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn second() {
     loop {
-        let r = ({ break fn { c.Next } }) given from(1) as c
+        let r = ({ break fn { c.Next } }) given From(1) as c
     }
 }
 fn third(n: Int) {
@@ -18,7 +18,7 @@ fn third(n: Int) {
             i > 1 ? { continue } ?? { () }
             kept = [f]
         }
-    }) given from(1) as c
+    }) given From(1) as c
     kept
 }
 fn fourth(n: Int) {

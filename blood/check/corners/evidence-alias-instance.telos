@@ -1,13 +1,13 @@
 effect Display<T> = | Show(value: T) -> String | Any -> T
-impl intd() for Display<Int> {
+impl Intd for Display<Int> {
     Show(value) => "int"
     Any => 1
 }
 fn main() {
     {
         let e = d
-        (d.Show(1), d.Show("s"), e.Show(1), d.Any, e.Any, { (d.Show(2), d.Any) given intd() as d })
-    } given intd() as d
+        (d.Show(1), d.Show("s"), e.Show(1), d.Any, e.Any, { (d.Show(2), d.Any) given Intd() as d })
+    } given Intd() as d
 }
 fn captured() { { let f = fn { d.Any }
-    f() } given intd() as d }
+    f() } given Intd() as d }

@@ -1,5 +1,5 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
+impl From(n: Int) for Counter { Next => n }
 fn a() {
     boundary(fn(exit) {
         mut n = 1
@@ -20,14 +20,14 @@ fn e() {
     bracket(fn { fn { n } }, fn(r) { () }, fn(r) { r })
 }
 fn f() {
-    ({ bracket(fn { fn { c.Next } }, fn(r) { () }, fn(r) { r }) }) given from(1) as c
+    ({ bracket(fn { fn { c.Next } }, fn(r) { () }, fn(r) { r }) }) given From(1) as c
 }
-impl keep() for Counter {
+impl Keep for Counter {
     Next, k => bracket(fn { k(1) }, fn(r) { k(2) }, fn(r) { k(3) })
 }
-impl second() for Counter {
+impl Second for Counter {
     Next, k => bracket(fn { k }, fn(r) { r(2) }, fn(r) { r(3) })
 }
-impl third() for Counter {
+impl Third for Counter {
     Next, k => boundary(fn(exit) { exit(k(1)) }) + k(1)
 }

@@ -30,7 +30,7 @@ fn test_variants() requires {} {
         equal(moved, Move(2, "x")), equal([Data(1), last], [Data(1), End]))
 }
 
-impl parity() for Equal<Int> {
+impl Parity for Equal<Int> {
     equal(a, b) => a % 2 == b % 2
 }
 
@@ -38,7 +38,7 @@ impl parity() for Equal<Int> {
 fn test_scoped() requires {} {
     let a = { values: [1, 2] }
     let b = { values: [3, 4] }
-    (equal(a, b) given parity(), equal(a, b))
+    (equal(a, b) given Parity, equal(a, b))
 }
 
 // expect: (true, false, false)

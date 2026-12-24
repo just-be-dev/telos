@@ -1,9 +1,9 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === blood/differences/checker/captures-that-got-away.telos
-parse 46243723602e 2891fe0aa908
+parse f1241d15dd8f f5f6a911c87f
 check: rejected
 :31:19: error[capture]: An argument of `Put` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:38:25: error[capture]: An argument kept by `holder` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:38:25: error[capture]: An argument kept by `Holder` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :44:23: error[capture]: An argument of `Put` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :52:26: error[capture]: An argument of the performed request retains `c` (through a described argument, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :61:16: error[capture]: An argument kept by this callee retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -13,6 +13,10 @@ check: rejected
 :99:7: error[capture]: The result of this `given` retains `c` (through the value held by `cell`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :107:24: error[capture]: A task forked here uses the installation of Counter that is the default here, but its `Task.scope` ends after that `given` (§9); open a scope inside the `given`
 :117:24: error[capture]: The callback of `Fork` retains a task handle (through a closure capturing `a`), which is valid only inside its `Task.scope` call (§9)
+  Fixed: Fixed(Int) for Counter
+  Holder: Holder(fn() -> Int) for Store
+  PassesOn: PassesOn for Store
+  StoreImpl: StoreImpl for Store
   apply: fn(fn('a) -> 'b, 'a) -> ()
   by_a_callback: fn() -> Int
   by_a_callback_into_a_task: fn() -> ()
@@ -21,17 +25,13 @@ check: rejected
   by_a_task_of_an_outer_scope: fn() -> ()
   by_an_exit_given_away: fn() -> Int
   by_an_operation_value: fn() -> Int
-  fixed: fixed(Int) for Counter
   from_a_cell_read_later: fn() -> Int
   from_the_argument_of_a_handler: fn() -> fn() -> Int
   from_the_state_of_a_handler: fn() -> fn() -> Int
-  holder: holder(fn() -> Int) for Store
   inside: fn() -> Int
-  passes_on: passes_on() for Store
-  store: store() for Store
   through_a_clause: fn() -> Int
-signatures 724ab644274b
-format 3576ff0fcfc0
+signatures 70cc70cb735c
+format df7bd339e965
 === blood/differences/checker/cell-leaves-through-exit.telos
 parse 6ee8d7ede09f 291a1845c791
 check: rejected
@@ -41,31 +41,31 @@ check: rejected
 signatures 3ca1eea753c4
 format same
 === blood/differences/checker/continuation-copied.telos
-parse cc8018fe27ee 037d2be6cffb
+parse 48588308c4d6 464ef88ca857
 check: rejected
 :8:22: error[affine]: This list holds the one-shot continuation `k` twice; a continuation cannot be copied (§7)
-:18:59: error[affine]: `through` may use the one-shot continuation `k` more than once (§7, §6.4.2)
-  installed: installed() for Counter
+:18:59: error[affine]: `Through` may use the one-shot continuation `k` more than once (§7, §6.4.2)
+  Installed: Installed for Counter
+  Through: Through(fn(Int) -> Int) for Source
+  Twice: Twice for Counter
   main: fn() -> Int
-  through: through(fn(Int) -> Int) for Source
-  twice: twice() for Counter
-signatures b2d147ce81dc
-format same
+signatures e65fcb25c751
+format f70529737ad6
 === blood/differences/checker/continuation-moved-by-prelude.telos
-parse c3e0480f382a acf41553476d
+parse ecf7aeb6d643 2378e034a1c1
 check: rejected
 :7:18: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :14:21: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :24:10: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :34:18: error[affine]: This call uses the one-shot continuation `k`, which may already have been resumed or moved on another path (§7)
-  each: each() for Counter
-  got: got() for Counter
+  Each: Each for Counter
+  Got: Got for Counter
+  Mapped: Mapped for Counter
+  Once: Once for Counter
+  Scope: Scope for Counter
   main: fn() -> Int
-  mapped: mapped() for Counter
-  once: once() for Counter
-  scope: scope() for Counter
-signatures 505f1e5d3feb
-format same
+signatures 3e7bdc92ba3f
+format c274be5bb2fb
 === blood/differences/checker/error-raised-with-cell.telos
 parse 9ed4faa62486 05539d6c3d94
 check: rejected
@@ -92,26 +92,26 @@ check: rejected
 signatures 52a607c5aa7c
 format same
 === blood/differences/checker/generic-effect-in-a-callback.telos
-parse da6e7d182168 c3ac84191c26
+parse 187ee77750da 48391c2d22f4
 check: rejected
 :5:32: error[canonical]: The callback of this actor requests another instance of Store than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
 :8:1: error[requirements]: in_a_scope requires Store outside its declared requirements
 :12:1: error[requirements]: in_a_task requires Store outside its declared requirements
+  Holder: Holder('a) for Store
   by_an_actor: fn() -> Int
-  holder: holder('a) for Store
   in_a_scope: fn() -> Int
   in_a_task: fn() -> Int
-signatures 735ac425431d
-format 0fa9071344c8
+signatures d76feee493ad
+format 07eb022764cb
 === blood/differences/checker/generic-effects-in-a-task.telos
-parse d13fcae6e915 2255a05a071a
+parse 4f52b76f6c22 4f33e6cfe203
 check: verified
-  holder: holder('a) for Store
+  Holder: Holder('a) for Store
   main: fn() -> (String, Int, Int)
   swapped: fn() -> ('a, 'b)
-signatures 09f650091e80
-format e0cd0c171656
-artifact v5 4273 21f2dcb5f88d
+signatures d7bf18cefaad
+format 0dc35f35ed6d
+artifact v5 4273 4e8805d45bb9
 contract c8fbf23f850c
 bindings 3449afda35cc a828167b5acd 34a3b1ffe6dc
 > {"call":"main","args":[]}
@@ -158,17 +158,17 @@ check: rejected
 signatures 7ddf1b814f5d
 format same
 === blood/differences/checker/numbers-leave.telos
-parse 9cf6e4c0294f f019ca0e9d5e
+parse 5912a8b8add9 700d8c52efb6
 check: verified
+  Fixed: Fixed(Int) for Counter
   beside_a_closure: fn() -> Int
-  fixed: fixed(Int) for Counter
   from_a_callback: fn(fn() -> fn() -> Int) -> Int
   from_a_list: fn() -> Int
   main: fn() -> (Int, Int, Int)
   second: fn(('a, 'b)) -> 'b
-signatures 613f4be27198
-format 1ca12c202332
-artifact v5 3681 0767881a3e28
+signatures 7943a7260ec5
+format 95f7aef95a26
+artifact v5 3681 fdb1a12b1dd8
 contract f19d2fd5a5d5
 bindings aadaf1872849 cfec5da588c5 264b2965f035
 > {"call":"beside_a_closure","args":[]}
@@ -201,9 +201,10 @@ check: rejected
 signatures 8ee2c3a1fe26
 format same
 === blood/differences/checker/summary-of-a-long-chain.telos
-parse 44ef5057f90f 13db254e04ee
+parse acc92f3d582b 04ee8c695b8a
 check: rejected
 :55:20: error[affine]: `f01` may use the one-shot continuation `k` more than once (§7, §6.4.2)
+  Twice: Twice for Counter
   f01: fn(fn(Int) -> Int) -> Int
   f02: fn(fn(Int) -> Int) -> Int
   f03: fn(fn(Int) -> Int) -> Int
@@ -221,9 +222,8 @@ check: rejected
   f15: fn(fn(Int) -> Int) -> Int
   f16: fn(fn(Int) -> Int) -> Int
   main: fn() -> Int
-  twice: twice() for Counter
-signatures dc0ea0b3100b
-format same
+signatures 3baef1f911d2
+format 65f4cea52d37
 === blood/differences/checker/tags-of-two-modules.telos
 parse 00f42f6a294a
 check: verified
@@ -247,61 +247,61 @@ bindings b8ce6bcfa0e0 7d47dcc7ace3 0cb28799c9e7
 === blood/differences/checker/tags-shared-with-std.telos
 parse dd752cabc44e
 check: verified
-  impl Assert#67120: impl Assert#67120(String) for test.Assert
-  impl Assert#68278: impl Assert#68278() for test.Assert
-  impl Codec#54129: impl Codec#54129() for codec.Codec
-  impl Codec#54306: impl Codec#54306() for codec.Codec
-  impl Codec#54475: impl Codec#54475() for codec.Codec
-  impl Codec#54659: impl Codec#54659() for codec.Codec
-  impl Codec#54843: impl Codec#54843() for codec.Codec
-  impl Codec#55098: impl Codec#55098() for codec.Codec
-  impl Codec#55497: impl Codec#55497() for codec.Codec
-  impl Codec#56019: impl Codec#56019() for codec.Codec
-  impl Codec#56454: impl Codec#56454() for codec.Codec
-  impl Codec#58811: impl Codec#58811() for codec.Codec
-  impl Codec#59017: impl Codec#59017() for codec.Codec
-  impl Codec#59712: impl Codec#59712() for codec.Codec
-  impl Codec#59893#cli_0.structCommand: impl Codec#59893#cli_0.structCommand() for codec.Codec
-  impl Codec#59893#cli_1.structCommand: impl Codec#59893#cli_1.structCommand() for codec.Codec
-  impl Codec#59893#structGrade_0: impl Codec#59893#structGrade_0() for codec.Codec
-  impl Codec#59893#structGrade_1: impl Codec#59893#structGrade_1() for codec.Codec
-  impl Codec#59893#structGrade_2: impl Codec#59893#structGrade_2() for codec.Codec
-  impl Codec#59893#json_0.structJson: impl Codec#59893#json_0.structJson() for codec.Codec
-  impl Codec#59893#json_1.structJson: impl Codec#59893#json_1.structJson() for codec.Codec
-  impl Codec#59893#json_2.structJson: impl Codec#59893#json_2.structJson() for codec.Codec
-  impl Codec#59893#json_3.structJson: impl Codec#59893#json_3.structJson() for codec.Codec
-  impl Codec#59893#json_4.structJson: impl Codec#59893#json_4.structJson() for codec.Codec
-  impl Codec#59893#json_5.structJson: impl Codec#59893#json_5.structJson() for codec.Codec
-  impl Codec#59893#json_6.structJson: impl Codec#59893#json_6.structJson() for codec.Codec
-  impl Codec#59893#cli_0.structKind: impl Codec#59893#cli_0.structKind() for codec.Codec
-  impl Codec#59893#cli_1.structKind: impl Codec#59893#cli_1.structKind() for codec.Codec
-  impl Codec#59893#cli_2.structKind: impl Codec#59893#cli_2.structKind() for codec.Codec
-  impl Codec#59893#cli_3.structKind: impl Codec#59893#cli_3.structKind() for codec.Codec
-  impl Codec#59893#cli_0.structOutcome: impl Codec#59893#cli_0.structOutcome() for codec.Codec
-  impl Codec#59893#cli_1.structOutcome: impl Codec#59893#cli_1.structOutcome() for codec.Codec
-  impl Codec#59893#cli_2.structOutcome: impl Codec#59893#cli_2.structOutcome() for codec.Codec
-  impl Codec#59893#cli_0.structParsed: impl Codec#59893#cli_0.structParsed() for codec.Codec
-  impl Codec#59893#cli_1.structParsed: impl Codec#59893#cli_1.structParsed() for codec.Codec
-  impl Codec#59893#cli_2.structParsed: impl Codec#59893#cli_2.structParsed() for codec.Codec
-  impl Codec#59893#cli_0.structRole: impl Codec#59893#cli_0.structRole() for codec.Codec
-  impl Codec#59893#cli_1.structRole: impl Codec#59893#cli_1.structRole() for codec.Codec
-  impl Codec#59893#cli_2.structRole: impl Codec#59893#cli_2.structRole() for codec.Codec
-  impl Codec#59893#codec_0.structSchema: impl Codec#59893#codec_0.structSchema() for codec.Codec
-  impl Codec#59893#codec_1.structSchema: impl Codec#59893#codec_1.structSchema() for codec.Codec
-  impl Codec#59893#codec_10.structSchema: impl Codec#59893#codec_10.structSchema() for codec.Codec
-  impl Codec#59893#codec_11.structSchema: impl Codec#59893#codec_11.structSchema() for codec.Codec
-  impl Codec#59893#codec_2.structSchema: impl Codec#59893#codec_2.structSchema() for codec.Codec
-  impl Codec#59893#codec_3.structSchema: impl Codec#59893#codec_3.structSchema() for codec.Codec
-  impl Codec#59893#codec_4.structSchema: impl Codec#59893#codec_4.structSchema() for codec.Codec
-  impl Codec#59893#codec_5.structSchema: impl Codec#59893#codec_5.structSchema() for codec.Codec
-  impl Codec#59893#codec_6.structSchema: impl Codec#59893#codec_6.structSchema() for codec.Codec
-  impl Codec#59893#codec_7.structSchema: impl Codec#59893#codec_7.structSchema() for codec.Codec
-  impl Codec#59893#codec_8.structSchema: impl Codec#59893#codec_8.structSchema() for codec.Codec
-  and 131 more dfef49af6e7a
-  and 172 imported f3fa460b038d
-signatures 031a645ba9bf
+  impl Assert#67105: impl Assert#67105(String) for test.Assert
+  impl Assert#68263: impl Assert#68263 for test.Assert
+  impl Codec#54114: impl Codec#54114 for codec.Codec
+  impl Codec#54291: impl Codec#54291 for codec.Codec
+  impl Codec#54460: impl Codec#54460 for codec.Codec
+  impl Codec#54644: impl Codec#54644 for codec.Codec
+  impl Codec#54828: impl Codec#54828 for codec.Codec
+  impl Codec#55083: impl Codec#55083 for codec.Codec
+  impl Codec#55482: impl Codec#55482 for codec.Codec
+  impl Codec#56004: impl Codec#56004 for codec.Codec
+  impl Codec#56439: impl Codec#56439 for codec.Codec
+  impl Codec#58796: impl Codec#58796 for codec.Codec
+  impl Codec#59002: impl Codec#59002 for codec.Codec
+  impl Codec#59697: impl Codec#59697 for codec.Codec
+  impl Codec#59878#cli_0.structCommand: impl Codec#59878#cli_0.structCommand for codec.Codec
+  impl Codec#59878#cli_1.structCommand: impl Codec#59878#cli_1.structCommand for codec.Codec
+  impl Codec#59878#structGrade_0: impl Codec#59878#structGrade_0 for codec.Codec
+  impl Codec#59878#structGrade_1: impl Codec#59878#structGrade_1 for codec.Codec
+  impl Codec#59878#structGrade_2: impl Codec#59878#structGrade_2 for codec.Codec
+  impl Codec#59878#json_0.structJson: impl Codec#59878#json_0.structJson for codec.Codec
+  impl Codec#59878#json_1.structJson: impl Codec#59878#json_1.structJson for codec.Codec
+  impl Codec#59878#json_2.structJson: impl Codec#59878#json_2.structJson for codec.Codec
+  impl Codec#59878#json_3.structJson: impl Codec#59878#json_3.structJson for codec.Codec
+  impl Codec#59878#json_4.structJson: impl Codec#59878#json_4.structJson for codec.Codec
+  impl Codec#59878#json_5.structJson: impl Codec#59878#json_5.structJson for codec.Codec
+  impl Codec#59878#json_6.structJson: impl Codec#59878#json_6.structJson for codec.Codec
+  impl Codec#59878#cli_0.structKind: impl Codec#59878#cli_0.structKind for codec.Codec
+  impl Codec#59878#cli_1.structKind: impl Codec#59878#cli_1.structKind for codec.Codec
+  impl Codec#59878#cli_2.structKind: impl Codec#59878#cli_2.structKind for codec.Codec
+  impl Codec#59878#cli_3.structKind: impl Codec#59878#cli_3.structKind for codec.Codec
+  impl Codec#59878#cli_0.structOutcome: impl Codec#59878#cli_0.structOutcome for codec.Codec
+  impl Codec#59878#cli_1.structOutcome: impl Codec#59878#cli_1.structOutcome for codec.Codec
+  impl Codec#59878#cli_2.structOutcome: impl Codec#59878#cli_2.structOutcome for codec.Codec
+  impl Codec#59878#cli_0.structParsed: impl Codec#59878#cli_0.structParsed for codec.Codec
+  impl Codec#59878#cli_1.structParsed: impl Codec#59878#cli_1.structParsed for codec.Codec
+  impl Codec#59878#cli_2.structParsed: impl Codec#59878#cli_2.structParsed for codec.Codec
+  impl Codec#59878#cli_0.structRole: impl Codec#59878#cli_0.structRole for codec.Codec
+  impl Codec#59878#cli_1.structRole: impl Codec#59878#cli_1.structRole for codec.Codec
+  impl Codec#59878#cli_2.structRole: impl Codec#59878#cli_2.structRole for codec.Codec
+  impl Codec#59878#codec_0.structSchema: impl Codec#59878#codec_0.structSchema for codec.Codec
+  impl Codec#59878#codec_1.structSchema: impl Codec#59878#codec_1.structSchema for codec.Codec
+  impl Codec#59878#codec_10.structSchema: impl Codec#59878#codec_10.structSchema for codec.Codec
+  impl Codec#59878#codec_11.structSchema: impl Codec#59878#codec_11.structSchema for codec.Codec
+  impl Codec#59878#codec_2.structSchema: impl Codec#59878#codec_2.structSchema for codec.Codec
+  impl Codec#59878#codec_3.structSchema: impl Codec#59878#codec_3.structSchema for codec.Codec
+  impl Codec#59878#codec_4.structSchema: impl Codec#59878#codec_4.structSchema for codec.Codec
+  impl Codec#59878#codec_5.structSchema: impl Codec#59878#codec_5.structSchema for codec.Codec
+  impl Codec#59878#codec_6.structSchema: impl Codec#59878#codec_6.structSchema for codec.Codec
+  impl Codec#59878#codec_7.structSchema: impl Codec#59878#codec_7.structSchema for codec.Codec
+  impl Codec#59878#codec_8.structSchema: impl Codec#59878#codec_8.structSchema for codec.Codec
+  and 131 more e49bbc022565
+  and 172 imported 754498b66c73
+signatures 964eb9cc73f6
 format same
-artifact v5 525609 a32bbd9e325d
+artifact v5 525314 60d3cf5c4e92
 contract 81d53969b132
 bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 > {"call":"main","args":[]}
@@ -313,42 +313,42 @@ bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 > {"call":"points","args":[{"variant":{"family":"Grade","tag":"Text","fields":[]}}]}
 < {"int":"1"} 1
 === blood/differences/checker/task-shares-cell.telos
-parse 422986460d0c dadcbe2d65fd
+parse 9a83bed7a45b 5d586ba63408
 check: rejected
 :12:26: error[capture]: A forked task cannot use `n` (through a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
 :21:32: error[capture]: A forked task cannot use `n` (through an item, then a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
-:31:21: error[capture]: Tasks forked inside this `given` run the clauses of this implementation, which uses `n` (through the payload of `calls`, then a closure capturing `n`), a `mut` of this task (§9.2)
+:31:21: error[capture]: Tasks forked inside this `given` run the clauses of this implementation, which uses `n` (through the payload of `Calls`, then a closure capturing `n`), a `mut` of this task (§9.2)
 :37:19: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
-:43:5: error[capture]: An actor runs its implementation on a task of its own, so the implementation cannot use `n` (through the payload of `calls`, then a closure capturing `n`), a `mut` of this task (§9.4.2)
-  calls: calls(fn() -> Int) for Counter
+:43:5: error[capture]: An actor runs its implementation on a task of its own, so the implementation cannot use `n` (through the payload of `Calls`, then a closure capturing `n`), a `mut` of this task (§9.4.2)
+  Calls: Calls(fn() -> Int) for Counter
   snapshot: fn() -> Int
   through_a_handler: fn() -> Int
   through_a_helper: fn() -> Int
   through_a_list: fn() -> Int
   through_an_actor: fn() -> Int
   through_an_instance: fn() -> Int
-signatures 934a69368614
+signatures d0f804f77264
 format same
 === blood/differences/checker/task-shares-installation.telos
-parse 5928bd2d1542 1dcc84a56c6b
+parse 4690a240f4b3 caec9b07842d
 check: rejected
-:30:21: error[capture]: steps keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
+:30:16: error[capture]: Steps keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
 :35:19: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
-:42:22: error[capture]: memory keeps `mut` state, but tasks forked inside this `given` perform Reader and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
-:49:29: error[capture]: steps keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
+:42:22: error[capture]: Memory keeps `mut` state, but tasks forked inside this `given` perform Reader and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
+:49:29: error[capture]: Steps keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
 :55:19: error[capture]: A forked task cannot use `m` (through a closure capturing `m`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
+  Counted: Counted for Log
+  Memory: Memory(Int) for Store
+  Steps: Steps for Counter
   bound_configuration: fn() -> Int
-  counted: counted() for Log
   included_interface: fn() -> Int
   machine_instance: fn() -> Int
   machine_state: fn() -> Int
-  memory: memory(Int) for Store
   own: fn() -> Int
   owned_by_an_actor: fn() -> Int
-  steps: steps() for Counter
   through_a_clause: fn() -> Int
-signatures f3892c654dc8
-format same
+signatures e1fd947f3832
+format dd516c266b15
 === blood/differences/checker/type-with-an-effects-name.telos
 parse 0c09e7dd9d80 085cfc36a217
 check: rejected
@@ -397,16 +397,16 @@ bindings 1f4244c5fed4 837599cb8bd6 c6e072a0cc78
 > {"call":"size","args":[{"variant":{"family":"Size","tag":"Small","fields":[]}}]}
 < {"int":"1"} 1
 === blood/differences/checker/union-cases-with-one-name.telos
-parse f267117d7d16 96a07d488c03
+parse cc355ec7d420 f7f0c2bee197
 check: verified
+  Scale: Scale for Scale
   main: fn() -> (Int, Int, Int, Int, Int)
   parcel: fn(Parcel) -> Int
-  scale: scale() for Scale
   size: fn(Size) -> Int
   weight: fn(Weight) -> Int
-signatures b4240e68f61d
-format same
-artifact v5 4577 0bafc01df759
+signatures e61a97c4aae1
+format 17b047b18ec3
+artifact v5 4593 c4239fd33b0a
 contract 387a53990e74
 bindings 1024b17b7c4b 5b4a9b877883 38bc32b6b073
 > {"call":"main","args":[]}

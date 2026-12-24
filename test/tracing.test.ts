@@ -21,7 +21,7 @@ effect Store =
     | Read(key: String) -> Int
     | Log(text: String) -> Unit
 
-impl cached() for Prices {
+impl Cached for Prices {
     Of(item) => {
         let price = Store.Read(item)
         price < 0 ? { Closed(item) } ?? { price }
@@ -34,7 +34,7 @@ fn total() -> Result<Int, Closed> requires { Prices, Store } {
     tea + milk
 }
 
-fn main() -> Result<Int, Closed> requires Store { total() given cached() }
+fn main() -> Result<Int, Closed> requires Store { total() given Cached }
 
 fn both() requires Store {
     Task.scope(fn {
@@ -47,7 +47,7 @@ fn both() requires Store {
 effect Counter =
     | Next -> Int
 
-impl from(start: Int) for Counter {
+impl From(start: Int) for Counter {
     mut n = start
     Next => {
         n = n + 1
@@ -55,7 +55,7 @@ impl from(start: Int) for Counter {
     }
 }
 
-fn next_two() -> Int { (fn { Counter.Next + Counter.Next }()) given from(10) }
+fn next_two() -> Int { (fn { Counter.Next + Counter.Next }()) given From(10) }
 `;
 
 const bytes = readWasm(process.env["TELOS_WASM"]);
@@ -107,9 +107,9 @@ describe("a plain tracer", () => {
     assert.strictEqual(formatValue(await program.run("main", [], prices(2n))), "Ok(5)");
     assert.deepStrictEqual(tree(), [
       "main: ok",
-      "  Prices.Of by impl cached: ok",
+      "  Prices.Of by impl Cached: ok",
       "    Store.Read by host: ok",
-      "  Prices.Of by impl cached: ok",
+      "  Prices.Of by impl Cached: ok",
       "    Store.Read by host: ok",
     ]);
   });
@@ -120,17 +120,17 @@ describe("a plain tracer", () => {
     await program.traceWith(names.tracer).run("main", [], prices(-1n));
     assert.deepStrictEqual(names.tree(), [
       "main: error Closed",
-      "  Prices.Of by impl cached: ok",
+      "  Prices.Of by impl Cached: ok",
       "    Store.Read by host: ok",
-      "  Prices.Of by impl cached: error Closed",
+      "  Prices.Of by impl Cached: error Closed",
       "    Store.Read by host: ok",
     ]);
     const values = written({ values: true, skip: ["Store"] });
     await program.traceWith(values.tracer).run("main", [], prices(-1n));
     assert.deepStrictEqual(values.tree(), [
       "main: error Closed",
-      '  Prices.Of("tea") by impl cached: ok Ok(3)',
-      '  Prices.Of("milk") by impl cached: error Closed Closed("milk")',
+      '  Prices.Of("tea") by impl Cached: ok Ok(3)',
+      '  Prices.Of("milk") by impl Cached: error Closed Closed("milk")',
     ]);
   });
 
@@ -148,8 +148,8 @@ describe("a plain tracer", () => {
     assert.strictEqual(program.traceWith(call.tracer).call("next_two"), 23n);
     assert.deepStrictEqual(call.tree(), [
       "next_two: ok",
-      "  Counter.Next by impl from: ok",
-      "  Counter.Next by impl from: ok",
+      "  Counter.Next by impl From: ok",
+      "  Counter.Next by impl From: ok",
     ]);
     assert.throws(() => program.call("both"), /requires host capabilities/);
     program.traceWith(undefined);
@@ -169,10 +169,10 @@ describe("a plain tracer", () => {
     execution.abandon();
     assert.deepStrictEqual(tree(), [
       "main: cancelled",
-      "  Prices.Of by impl cached: cancelled",
+      "  Prices.Of by impl Cached: cancelled",
       "    Store.Read by host: cancelled",
       "main: abandoned",
-      "  Prices.Of by impl cached: abandoned",
+      "  Prices.Of by impl Cached: abandoned",
       "    Store.Read by host: abandoned",
     ]);
   });
@@ -256,7 +256,7 @@ describe("an app's Effect tracer", () => {
       assert.strictEqual(new Set(spans.map((s) => s.traceId)).size, 1);
       assert.deepStrictEqual(Object.fromEntries(spans[2]?.attributes ?? []), {
         "telos.task": "0",
-        "telos.handler": "impl cached",
+        "telos.handler": "impl Cached",
       });
     }),
   );

@@ -1,17 +1,17 @@
 effect E = | Op -> Int | Two(Int) -> Int
 error Bad
 fn r(n: Int) -> Result<Int, Bad> { n }
-impl a() for E { Op, resume => Bad
+impl A for E { Op, resume => Bad
     Two(n), resume => { r(1)!
     resume(n) + r(2)! } }
-impl b() for E { Op => 1
+impl B for E { Op => 1
     Two(n) => n
     return(x) => { Bad
     x } }
-impl d() for E { Op, resume => ({ r(1)! })
+impl D for E { Op, resume => ({ r(1)! })
     Two(n), resume => { return 1 }
     return(x) => r(x)! }
-impl e() for E { Op, resume => resume(r(1)!)
+impl EImpl for E { Op, resume => resume(r(1)!)
     Two(n), k => Some(1)? }
-fn f() { E.Op given a() }
-fn g() { E.Op given b() }
+fn f() { E.Op given A() }
+fn g() { E.Op given B() }

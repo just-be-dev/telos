@@ -1,6 +1,6 @@
 error Bad
 effect Door = | A -> Result<Result<Int, Bad>, Bad> | B -> Int?? | C -> Result<Int??, Bad> | D -> Result<Int, Bad>?
-machine door() for Door {
+machine DoorMachine for Door {
     state = | S
     initial S
     _, A => (S, Ok(1))
@@ -8,7 +8,7 @@ machine door() for Door {
     _, C => (S, Some(1))
     _, D => (S, Ok(1))
 }
-machine plain() for Door {
+machine Plain for Door {
     state = | S
     initial S
     _, A => (S, 1)
@@ -16,4 +16,4 @@ machine plain() for Door {
     _, C => (S, 1)
     _, D => (S, 1)
 }
-fn main() { Door.A given door() }
+fn main() { Door.A given DoorMachine() }

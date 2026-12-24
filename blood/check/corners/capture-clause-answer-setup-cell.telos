@@ -1,9 +1,9 @@
 effect Counter = | Next -> fn() -> Int
-impl keep(p: fn() -> Int) for Counter {
+impl Keep(p: fn() -> Int) for Counter {
     mut n = 1
     Next => {
         n > 1 ? { return fn { n } } ?? { () }
         n > 2 ? { fn { n } } ?? { p }
     }
 }
-fn main() { Counter.Next() given keep(fn { 1 }) }
+fn main() { Counter.Next() given Keep(fn { 1 }) }

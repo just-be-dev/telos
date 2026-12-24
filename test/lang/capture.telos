@@ -8,7 +8,7 @@ effect Log =
     | Add(n: Int) -> Unit
     | Total -> Int
 
-machine adding() for Log {
+machine Adding for Log {
     state = Int
     initial 0
     n, Add(k) => n + k
@@ -18,11 +18,11 @@ machine adding() for Log {
 effect Ask =
     | Question(n: Int) -> Int
 
-impl doubling() for Ask {
+impl Doubling for Ask {
     Question(n), resume => resume(n * 2) + 1
 }
 
-impl aborting() for Ask {
+impl Aborting for Ask {
     Question(n), _ => -n
 }
 
@@ -90,7 +90,7 @@ fn tuple() {
 fn provided() {
     ({
         load(2)!
-    } given adding())
+    } given Adding)
 }
 fn wrapped() {
     Some({
@@ -238,7 +238,7 @@ fn test_cleanup() {
                 Ok(v) => (v, Log.Total)
                 Err(_) => (Log.Total, Log.Total)
             }
-        } given adding()
+        } given Adding
     }
     (run(1), run(3))
 }
@@ -252,7 +252,7 @@ fn test_handler_state() {
             load(0)!
         })
         (r, Log.Total)
-    } given adding()
+    } given Adding
 }
 
 fn asked(n: Int) requires Ask {
@@ -270,7 +270,7 @@ fn asked(n: Int) requires Ask {
 // Both resumptions run inside the block; an abort drops it.
 // expect: (14, -1, -3)
 fn test_resumption() {
-    ((asked(3) given doubling()), (asked(0) given doubling()), (asked(3) given aborting()))
+    ((asked(3) given Doubling), (asked(0) given Doubling), (asked(3) given Aborting))
 }
 
 // expect: (Ok(Err(Missing(0))), Err(Closed), Ok(7))

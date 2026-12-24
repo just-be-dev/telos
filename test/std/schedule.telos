@@ -6,7 +6,7 @@ error Busy(call: Int)
 effect Api = Get(url: String) -> Result<String, Busy>
 
 // Busy for the first `fails` calls.
-impl busy_for(fails: Int) for Api {
+impl BusyFor(fails: Int) for Api {
     mut calls = 0
     Get(url) => {
         calls += 1
@@ -15,7 +15,7 @@ impl busy_for(fails: Int) for Api {
 }
 
 // Gives the answer of the handled code and the waits it asked for.
-impl noted() for Wait {
+impl Noted for Wait {
     mut waits: List<Int> = []
     Sleep(n), resume => {
         waits = [..waits, n]
@@ -26,7 +26,7 @@ impl noted() for Wait {
 }
 
 // No wait takes any time.
-impl instant() for Wait {
+impl Instant for Wait {
     Sleep(n) => ()
     Receive(source) => source
 }
@@ -51,14 +51,14 @@ fn test_limits() {
 fn test_retry() {
     retry(exponential(1) |> up_to(6)) {
         Api.Get("/user")
-    } given { busy_for(3), noted() }
+    } given { BusyFor(3), Noted }
 }
 
 // expect: (Ok("/user after 1"), [])
 fn test_retry_first_time() {
     retry(spaced(9)) {
         Api.Get("/user")
-    } given { busy_for(0), noted() }
+    } given { BusyFor(0), Noted }
 }
 
 // It doesn't wait after the last attempt.
@@ -66,14 +66,14 @@ fn test_retry_first_time() {
 fn test_retry_gives_up() {
     retry(spaced(10) |> up_to(3)) {
         Api.Get("/user")
-    } given { busy_for(9), noted() }
+    } given { BusyFor(9), Noted }
 }
 
 // expect: (Ok("/tick after 4"), [60, 60, 60])
 fn test_repeat() {
     repeat(spaced(60) |> up_to(4)) {
         Api.Get("/tick")
-    } given { busy_for(0), noted() }
+    } given { BusyFor(0), Noted }
 }
 
 // The answer comes whole. blood/embed/schedule_tests.blood has the deadlines that pass.
@@ -81,9 +81,9 @@ fn test_repeat() {
 fn test_timeout_in_time() {
     (timeout(5) {
         7
-    } given instant(), timeout(5) {
+    } given Instant, timeout(5) {
         Err(Busy(1))
-    } given instant())
+    } given Instant)
 }
 
 // Each attempt has a deadline of its own, and either error is tried again.
@@ -95,11 +95,11 @@ fn page() -> Result<String, Busy | TimedOut> requires { Api, Wait } {
     }
 }
 
-impl always_busy() for Api {
+impl AlwaysBusy for Api {
     Get(url) => Busy(0)
 }
 
 // expect: Err(Busy(0))
 fn test_retry_with_deadline() {
-    page() given { always_busy(), instant() }
+    page() given { AlwaysBusy, Instant }
 }

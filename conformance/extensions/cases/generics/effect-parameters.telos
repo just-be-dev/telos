@@ -4,19 +4,19 @@ effect Workspace = Read(path: String) -> String
 effect Coding = ..Workspace | Count -> Int
 effect Reader<T> = Read -> T
 
-impl project() for Coding {
+impl Project for Coding {
     Read(path) => path
     Count => 1
 }
 
-impl model() for Model<Coding> {
+impl ModelImpl for Model<Coding> {
     Generate => Request(Effect<Coding>.Read("notes"))
 }
 
-impl number() for Reader<Int> {
+impl Number for Reader<Int> {
     Read => 42
 }
-impl word() for Reader<String> {
+impl Word for Reader<String> {
     Read => "hello"
 }
 
@@ -32,7 +32,7 @@ fn agent<F>() -> String requires { F, Model<F> } {
 }
 
 fn composed() {
-    agent() given { project(), model() }
+    agent() given { Project, ModelImpl }
 }
 
 fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G } {
@@ -42,5 +42,5 @@ fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G 
 fn distinct() {
     let x: Effect<Reader<Int>, Int> = Effect<Reader<Int>>.Read
     let y: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-    pair(x, y) given { word(), number() }
+    pair(x, y) given { Word, Number }
 }

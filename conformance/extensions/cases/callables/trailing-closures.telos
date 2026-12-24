@@ -1,7 +1,7 @@
 // Trailing closures (spec §3.1.1): `f(a) fn(x) { body }` is `f(a, fn(x) { body })`.
 
 effect Counter = | Next -> Int
-impl count(n: Int) for Counter {
+impl Count(n: Int) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -53,14 +53,14 @@ fn ordered() -> (Int, (Int, Int)) { (next(), wrap(next()) { next() }) }
 fn ignored() -> Int { skip(5) { next() } }
 
 // An implementation supplied around the call reaches the body each time it runs.
-fn handled() -> (Int, Int) { twice() { next() } given count(1) }
+fn handled() -> (Int, Int) { twice() { next() } given Count(1) }
 
 // Nested trailing closures under a generic effect, inside a conditional and `for`.
 // A group records each node as a decimal digit; an element adds its child count.
 effect Build<M> =
     | Add(node: Int) -> Unit
     | Built -> Int
-impl collecting<M>() for Build<M> {
+impl Collecting<M> for Build<M> {
     mut out = 0
     Add(n) => { out = out * 10 + n }
     Built => out
@@ -69,7 +69,7 @@ fn group<M>(body: fn() -> Unit requires Build<M>) -> Int {
     {
         body()
         Build.Built
-    } given collecting()
+    } given Collecting
 }
 fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
     Build.Add(digits(group(body)))

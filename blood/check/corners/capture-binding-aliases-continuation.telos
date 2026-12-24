@@ -1,5 +1,5 @@
 effect Counter = | Next -> Int
-impl a() for Counter {
+impl A for Counter {
     Next, k => {
         let r = { f: k, g: k }
         let (t, _) = (k, 1)
@@ -7,13 +7,13 @@ impl a() for Counter {
         t(1)
     }
 }
-impl b() for Counter {
+impl B for Counter {
     Next, k => {
         let xs = [k]
         xs[0](1) + xs[0](2)
     }
 }
-impl c() for Counter {
+impl C for Counter {
     Next, k => {
         let f = fn(n) { k(n) }
         let g = fn { f(2) }
@@ -21,7 +21,7 @@ impl c() for Counter {
         f(1)
     }
 }
-impl d() for Counter {
+impl D for Counter {
     Next, k => {
         let o = Some(k)
         match o {
@@ -31,11 +31,11 @@ impl d() for Counter {
         k(1)
     }
 }
-impl e() for Counter {
+impl E for Counter {
     Next, k => {
         let f: (fn(Int) -> Int)? = Some(k)
         let g = f ?? k
         g(1) + g(2)
     }
 }
-fn main() { Counter.Next given a() }
+fn main() { Counter.Next given A() }

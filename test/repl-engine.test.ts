@@ -133,13 +133,13 @@ describe("REPL engine", () => {
   it("attributes runtime errors inside earlier definitions to them", () => {
     const repl = newEngine();
     // (A type error such as `1 + (1, 2)` no longer gets this far: the checker
-    // refuses the definition.) No clause of `ones` matches Get(2) at run time.
-    repl.submit("effect Only =\n  | Get(n: Int) -> Int\nimpl ones() for Only {\n  Get(1) => 1\n}");
-    repl.submit("fn boom() {\n    Only.Get(2) given ones\n}");
+    // refuses the definition.) No clause of `Ones` matches Get(2) at run time.
+    repl.submit("effect Only =\n  | Get(n: Int) -> Int\nimpl Ones for Only {\n  Get(1) => 1\n}");
+    repl.submit("fn boom() {\n    Only.Get(2) given Ones\n}");
     const e = errorOf(repl.submit("boom()"));
     expect(e).toMatchObject({
       kind: "runtime",
-      message: "No clause of impl ones matched <op Only.Get(2)>",
+      message: "No clause of impl Ones matched <op Only.Get(2)>",
       inDefinition: "boom",
       line: 2,
       col: 13,
@@ -560,7 +560,7 @@ describe("answers", () => {
 describe("classification", () => {
   it("tells definitions from expressions", () => {
     expect(isDefinition("fn f() { 1 }")).toBe(true);
-    expect(isDefinition("// c\nmachine m() for X {}")).toBe(true);
+    expect(isDefinition("// c\nmachine M for X {}")).toBe(true);
     expect(isDefinition("error Oops")).toBe(true);
     expect(isDefinition("error")).toBe(false);
     expect(isDefinition("let fn_x = 1\nfn_x")).toBe(false);

@@ -160,7 +160,7 @@ fn f(x: Int) -> Int {
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -169,7 +169,7 @@ impl counting_from(start: Int) for Counter {
     }
 }
 
-impl odd_only() for Counter {
+impl OddOnly for Counter {
     Next if true => 1
 }
 === guards/guarded-recovery-not-exhaustive.telos
@@ -221,7 +221,7 @@ fn f(o: Int?) -> Int {
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -292,7 +292,7 @@ fn f(x: Int) -> Int {
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -315,7 +315,7 @@ fn take() -> Int requires Counter {
 }
 
 fn taken() {
-    take() with counting_from(5)
+    take() with CountingFrom(5)
 }
 
 // return NotFound(1) fails before returning, so the catch recovers it.

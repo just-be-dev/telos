@@ -1,6 +1,6 @@
 effect Counter = | Next -> Int
 effect Sink = | Put(f: fn() -> Int) -> Unit
-impl from(n: Int) for Counter { Next => n }
+impl From(n: Int) for Counter { Next => n }
 fn put(f) { Sink.Put(f) }
 fn both(f, g) {
     put(f)
@@ -12,14 +12,14 @@ fn main() {
         both(fn { 1 }, fn { c.Next })()
         both(fn { c.Next }, fn { 1 })()
         c.Next
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn cell() {
     mut n = 1
     put(fn { n })
     n
 }
-impl hold(f: fn() -> Int) for Counter { Next => {
+impl Hold(f: fn() -> Int) for Counter { Next => {
     put(f)
     Sink.Put(fn { f() })
     1

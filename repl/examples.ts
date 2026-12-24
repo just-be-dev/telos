@@ -188,7 +188,7 @@ let r = Pick.Span("which integers?")
       `effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -201,8 +201,8 @@ impl counting_from(start: Int) for Counter {
 fn pair() -> (Int, Int) {
     (Counter.Next, Counter.Next)
 }`,
-      "pair() given counting_from(10)",
-      `(pair(), pair()) given counting_from(100)`,
+      "pair() given CountingFrom(10)",
+      `(pair(), pair()) given CountingFrom(100)`,
     ],
   },
   {
@@ -241,7 +241,7 @@ effect ATM =
     | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Int)
@@ -261,7 +261,7 @@ machine atm() for ATM {
     _, Logout => Locked
 }
 
-impl test_bank(pin: String) for Bank {
+impl TestBank(pin: String) for Bank {
     Authenticate(provided) => provided == pin ? {
         7
     } ?? {
@@ -275,12 +275,12 @@ impl test_bank(pin: String) for Bank {
     ATM.Logout
     receipt
 }`,
-      'session() given { atm(), test_bank("1234") }',
+      'session() given { Atm, TestBank("1234") }',
       `// Withdrawing while Locked fails; the machine stays Locked.
 fn locked() {
     ATM.Withdraw(50)
 }`,
-      `locked() given { atm(), test_bank("1234") }`,
+      `locked() given { Atm, TestBank("1234") }`,
     ],
   },
   {

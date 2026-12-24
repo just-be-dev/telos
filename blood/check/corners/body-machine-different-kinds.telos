@@ -1,5 +1,5 @@
 effect Door = | Open -> Unit | Knock(a: Missing) -> Unit
-machine door() for Door {
+machine DoorMachine for Door {
     state = Nowhere
     initial 1
     3, Open => 1
@@ -9,4 +9,4 @@ machine door() for Door {
     _, Knock("a") => 3
     _, Knock(_) => 3
 }
-fn main() { Door.Open given door() }
+fn main() { Door.Open given DoorMachine() }

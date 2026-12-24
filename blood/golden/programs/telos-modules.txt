@@ -96,13 +96,13 @@ pub fn area(s: Shape) -> Int {
 === graph-2e57f5de
 import a
 import b
-fn main() { b.next() given a.one() }
+fn main() { b.next() given a.One() }
 
 --- a
 pub effect Counter =
     | Next -> Int
 
-pub impl one() for Counter {
+pub impl One for Counter {
     Next => 1
 }
 
@@ -119,7 +119,7 @@ import counters
 import counters/local as local_counter
 
 fn main() {
-    counters.pair() given local_counter.counting_from(10)
+    counters.pair() given local_counter.CountingFrom(10)
 }
 
 
@@ -135,7 +135,7 @@ pub fn pair() {
 --- counters/local
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -271,8 +271,8 @@ pub fn f() { 1 }
 
 === graph-51fca3ad
 import counters.{pair}
-import counters/local.{counting_from}
-fn main() { pair() given counting_from(1) }
+import counters/local.{CountingFrom}
+fn main() { pair() given CountingFrom(1) }
 
 --- counters
 pub effect Counter =
@@ -286,7 +286,7 @@ pub fn pair() {
 --- counters/local
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -359,7 +359,7 @@ pub effect Public = | ..Private | hello -> Bool
 === graph-55f2ca99
 import util/words.{shout, Log}
 
-impl quiet() for Log {
+impl Quiet for Log {
     Note(_) => ()
 }
 
@@ -369,7 +369,7 @@ fn twice(text: String) {
 }
 
 fn main() {
-    twice("hi") given quiet()
+    twice("hi") given Quiet()
 }
 
 
@@ -554,7 +554,7 @@ import std/module.{Module, LoadError}
 
 type Plugin = { name: String }
 
-impl fixture() for Module<Plugin> {
+impl Fixture for Module<Plugin> {
     Load("echo") => { name: "echo" }
     Load(path) => LoadError(path, "missing")
 }
@@ -571,7 +571,7 @@ fn name(r: Result<Plugin, LoadError>) -> String {
 }
 
 fn main() {
-    (name(load("echo") given fixture()), name(load("absent") given fixture()))
+    (name(load("echo") given Fixture()), name(load("absent") given Fixture()))
 }
 
 
@@ -596,7 +596,7 @@ pub fn shown() { hidden() }
 === graph-8b29ab8c
 import counters
 import counters/local as provider
-fn main() { counters.pair() given provider.counting_from(1) }
+fn main() { counters.pair() given provider.CountingFrom(1) }
 
 --- counters
 pub effect Counter =
@@ -610,7 +610,7 @@ pub fn pair() {
 --- counters/local
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -658,7 +658,7 @@ fn main() { 1 }
 === graph-b3a43bf2
 import counters
 import counters/local
-fn main() { counters.pair() given local.counting_from(1) }
+fn main() { counters.pair() given local.CountingFrom(1) }
 
 --- counters
 pub effect Counter =
@@ -672,7 +672,7 @@ pub fn pair() {
 --- counters/local
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -1059,7 +1059,7 @@ fn both() -> (Int, Int) requires f.Counter {
     (f.Counter.Next, counters.Counter.Next)
 }
 
-fn main() { both() given f.counting_from(5) }
+fn main() { both() given f.CountingFrom(5) }
 
 
 --- counters
@@ -1073,13 +1073,13 @@ pub fn pair() {
 
 --- facade
 pub import counters.{Counter}
-pub import counters/local.{counting_from}
+pub import counters/local.{CountingFrom}
 
 
 --- counters/local
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -1157,7 +1157,7 @@ pub fn show(id: UserId) -> String {
 
 === graph-fac8dadb
 import all
-fn main() { all.counters.pair() given all.local.counting_from(3) }
+fn main() { all.counters.pair() given all.local.CountingFrom(3) }
 
 --- all
 pub import counters
@@ -1176,7 +1176,7 @@ pub fn pair() {
 --- counters/local
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -1362,7 +1362,7 @@ fn main() {
 import kv.{Kv, Log}
 import kv as store
 
-pub impl audited(base: Kv) for Kv {
+pub impl Audited(base: Kv) for Kv {
     ..base
 
     Write(key, value) => {
@@ -1371,7 +1371,7 @@ pub impl audited(base: Kv) for Kv {
     }
 }
 
-pub impl audit_writes() for Kv {
+pub impl AuditWrites for Kv {
     ..Kv
 
     Write(key, value) => {
@@ -1380,7 +1380,7 @@ pub impl audit_writes() for Kv {
     }
 }
 
-pub impl qualified_writes() for store.Kv {
+pub impl QualifiedWrites for store.Kv {
     ..store.Kv
 
     Write(key, value) => {
@@ -1389,7 +1389,7 @@ pub impl qualified_writes() for store.Kv {
     }
 }
 
-impl quiet() for Log {
+impl Quiet for Log {
     Info(message) => ()
 }
 
@@ -1397,21 +1397,21 @@ pub fn explicit_base() -> Int {
     (({
         Kv.Write("a", 5)
         Kv.Read("a")
-    } given audited(raw)) given store.memory() as raw) given quiet()
+    } given Audited(raw)) given store.Memory() as raw) given Quiet()
 }
 
 pub fn outer_default() -> Int {
     (({
         Kv.Write("b", 6)
         Kv.Read("b")
-    } given audit_writes()) given store.memory()) given quiet()
+    } given AuditWrites()) given store.Memory()) given Quiet()
 }
 
 pub fn qualified() -> Int {
     (({
         Kv.Write("c", 7)
         Kv.Read("c")
-    } given qualified_writes()) given store.memory()) given quiet()
+    } given QualifiedWrites()) given store.Memory()) given Quiet()
 }
 
 
@@ -1423,7 +1423,7 @@ pub effect Kv =
 pub effect Log =
     | Info(message: String) -> Unit
 
-pub impl memory() for Kv {
+pub impl Memory for Kv {
     mut stored = 0
     Read(key) => stored
     Write(key, value) => {
@@ -1463,11 +1463,11 @@ pub fn resolve<A>(b: Box<A>) -> Box<A> {
 
 
 === link-44a7d729
-import dir.{directory}
+import dir.{DirectoryImpl}
 import lib
 
 fn main() {
-    (lib.inspect(lib.described(3)), Effect.perform(lib.described(4)) given directory())
+    (lib.inspect(lib.described(3)), Effect.perform(lib.described(4)) given DirectoryImpl())
 }
 
 
@@ -1476,7 +1476,7 @@ pub effect Directory =
     | Find(id: Int) -> Int
     | Count -> Int
 
-pub impl directory() for Directory {
+pub impl DirectoryImpl for Directory {
     Find(id) => id * 10
     Count => 0
 }
@@ -1543,7 +1543,7 @@ import other
 
 fn next() -> Int requires Counter { Counter.Next }
 
-fn main() { next() given other.zero() }
+fn main() { next() given other.Zero() }
 
 
 --- counters
@@ -1555,7 +1555,7 @@ pub effect Counter =
 pub effect Counter =
     | Next -> Int
 
-pub impl zero() for Counter {
+pub impl Zero for Counter {
     Next => 0
 }
 
@@ -1574,7 +1574,7 @@ fn linking_is_deterministic_whatever_the_answer_order() {
 
 === link-83f9d3b0
 import dir
-import dir.{Directory as D, directory}
+import dir.{Directory as D, DirectoryImpl}
 
 fn answer<A>(request: Effect<dir.Directory, A>) -> A {
     match request {
@@ -1586,7 +1586,7 @@ fn answer<A>(request: Effect<dir.Directory, A>) -> A {
 fn main() {
     let qualified = Effect<dir.Directory>.Find(4)
     let renamed = Effect<D>.Find(5)
-    (answer(qualified), answer(renamed), Effect.perform(Effect<D>.Find(2)) given directory())
+    (answer(qualified), answer(renamed), Effect.perform(Effect<D>.Find(2)) given DirectoryImpl())
 }
 
 
@@ -1595,7 +1595,7 @@ pub effect Directory =
     | Find(id: Int) -> Int
     | Count -> Int
 
-pub impl directory() for Directory {
+pub impl DirectoryImpl for Directory {
     Find(id) => id * 10
     Count => 0
 }
@@ -1654,7 +1654,7 @@ pub fn counted(start: Int) -> Int {
         Kv.Write("k", start)
         Log.Info("wrote")
         Kv.Read("k")
-    } given doubled(inner)) given kv.memory() as inner) given log
+    } given doubled(inner)) given kv.Memory() as inner) given log
 }
 
 
@@ -1666,7 +1666,7 @@ pub effect Kv =
 pub effect Log =
     | Info(message: String) -> Unit
 
-pub impl memory() for Kv {
+pub impl Memory for Kv {
     mut stored = 0
     Read(key) => stored
     Write(key, value) => {
@@ -1679,12 +1679,12 @@ pub impl memory() for Kv {
 import base.{Reader, TooBig, Negative}
 import lib
 
-impl wide() for lib.Wide {
+impl WideImpl for lib.Wide {
     Ping => 1
     Pong => 2
 }
 
-impl reader() for Reader<Int> {
+impl ReaderImpl for Reader<Int> {
     Ask => 41
 }
 
@@ -1698,7 +1698,7 @@ fn label(r: Result<Int, lib.Wider>) -> String {
 }
 
 fn main() {
-    (label(lib.checked(11)), label(lib.checked(-1)), lib.asked() given reader(), lib.both() given wide())
+    (label(lib.checked(11)), label(lib.checked(-1)), lib.asked() given ReaderImpl(), lib.both() given WideImpl())
 }
 
 
@@ -1748,7 +1748,7 @@ fn use_meter() -> Int requires Meter {
 }
 
 fn main() {
-    (use_meter() given lib.doubling(), use_meter() given lib.tripling())
+    (use_meter() given lib.Doubling(), use_meter() given lib.Tripling())
 }
 
 
@@ -1762,7 +1762,7 @@ pub effect Meter =
 fn offset() -> Int { 100 }
 
 // The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
-pub machine toggle() {
+pub machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -1780,7 +1780,7 @@ pub machine toggle() {
 }
 
 // `state = T` and a private helper in setup.
-pub machine meter(start: Int) for Meter {
+pub machine MeterMachine(start: Int) for Meter {
     state = Int
 
     let base = offset()
@@ -1800,7 +1800,7 @@ pub fn mode(on: Bool) -> Mode {
 import switches.{Meter}
 import switches as s
 
-pub machine doubling() for Meter {
+pub machine Doubling for Meter {
     state = | Value(n: Int)
 
     initial Value(0)
@@ -1809,7 +1809,7 @@ pub machine doubling() for Meter {
     Value(n), Read => (Value(n), n)
 }
 
-pub machine tripling() for s.Meter {
+pub machine Tripling for s.Meter {
     state = Int
 
     initial 0
@@ -1853,7 +1853,7 @@ pub effect Kv =
 pub effect Log =
     | Info(message: String) -> Unit
 
-pub impl memory() for Kv {
+pub impl Memory for Kv {
     mut stored = 0
     Read(key) => stored
     Write(key, value) => {
@@ -1878,7 +1878,7 @@ fn metered() -> Int requires M {
 }
 
 fn main() {
-    (flipped() given switches.toggle(), metered() given switches.meter(1))
+    (flipped() given switches.Toggle(), metered() given switches.MeterMachine(1))
 }
 
 
@@ -1892,7 +1892,7 @@ pub effect Meter =
 fn offset() -> Int { 100 }
 
 // The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
-pub machine toggle() {
+pub machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -1910,7 +1910,7 @@ pub machine toggle() {
 }
 
 // `state = T` and a private helper in setup.
-pub machine meter(start: Int) for Meter {
+pub machine MeterMachine(start: Int) for Meter {
     state = Int
 
     let base = offset()
@@ -1932,7 +1932,7 @@ import kv
 import switches.{Meter}
 import dir
 
-fn main() { lib.read() given kv.memory() }
+fn main() { lib.read() given kv.Memory() }
 
 
 --- lib
@@ -1949,7 +1949,7 @@ pub effect Kv =
 pub effect Log =
     | Info(message: String) -> Unit
 
-pub impl memory() for Kv {
+pub impl Memory for Kv {
     mut stored = 0
     Read(key) => stored
     Write(key, value) => {
@@ -1968,7 +1968,7 @@ pub effect Meter =
 fn offset() -> Int { 100 }
 
 // The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
-pub machine toggle() {
+pub machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -1986,7 +1986,7 @@ pub machine toggle() {
 }
 
 // `state = T` and a private helper in setup.
-pub machine meter(start: Int) for Meter {
+pub machine MeterMachine(start: Int) for Meter {
     state = Int
 
     let base = offset()
@@ -2007,7 +2007,7 @@ pub effect Directory =
     | Find(id: Int) -> Int
     | Count -> Int
 
-pub impl directory() for Directory {
+pub impl DirectoryImpl for Directory {
     Find(id) => id * 10
     Count => 0
 }
@@ -2038,7 +2038,7 @@ import kv
 import switches.{Meter}
 import dir
 
-fn main() { lib.read() given kv.memory() }
+fn main() { lib.read() given kv.Memory() }
 
 
 --- lib
@@ -2055,7 +2055,7 @@ pub effect Kv =
 pub effect Log =
     | Info(message: String) -> Unit
 
-pub impl memory() for Kv {
+pub impl Memory for Kv {
     mut stored = 0
     Read(key) => stored
     Write(key, value) => {
@@ -2074,7 +2074,7 @@ pub effect Meter =
 fn offset() -> Int { 100 }
 
 // The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
-pub machine toggle() {
+pub machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -2092,7 +2092,7 @@ pub machine toggle() {
 }
 
 // `state = T` and a private helper in setup.
-pub machine meter(start: Int) for Meter {
+pub machine MeterMachine(start: Int) for Meter {
     state = Int
 
     let base = offset()
@@ -2113,7 +2113,7 @@ pub effect Directory =
     | Find(id: Int) -> Int
     | Count -> Int
 
-pub impl directory() for Directory {
+pub impl DirectoryImpl for Directory {
     Find(id) => id * 10
     Count => 0
 }

@@ -96,7 +96,7 @@ effect Store =
     | Put(x: Int) -> Unit
     | All -> Int
 
-impl store() for Store {
+impl FixedStore for Store {
     mut items = 0
     Put(x) => {
         Log.Ev("put")
@@ -106,7 +106,7 @@ impl store() for Store {
 }
 
 fn main() -> Int requires Log {
-    actor(store(), fn {
+    actor(FixedStore(), fn {
         Task.scope(fn {
             let a = Task.Fork(fn { Store.Put(1) })
             let b = Task.Fork(fn { Store.Put(2) })

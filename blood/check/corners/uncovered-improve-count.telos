@@ -1,8 +1,8 @@
 effect It<S -> A> = | first(source: S) -> A
 fn e(f: fn(Int) -> Int requires It<Int, Int>) requires It<Int, Int> { f(1) }
 fn g() requires It<Int, Int, Int> { e(fn(n: Int) { It.first(n) }) }
-impl one() for It<Int> { first(source) => source }
-fn h() { It.first(1) given one() }
+impl One for It<Int> { first(source) => source }
+fn h() { It.first(1) given One() }
 fn i<S>(s: S) requires It<S> { It.first(s) }
 fn j() requires It<Int, Int, Int> { i(1) }
 fn k(xs) requires { It<Int, Int, Int>, It<Bool, Int> } { It.first(xs) }

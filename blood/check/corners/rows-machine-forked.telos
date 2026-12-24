@@ -1,4 +1,4 @@
-machine door() {
+machine Door {
     effect = | Open | Look -> Int
     state = | A | B
     mut n = 1
@@ -7,5 +7,5 @@ machine door() {
     B, Open => A
     s, Look => (s, n)
 }
-fn a() { Task.scope(fn { Task.Fork(fn { Door.Open }).Join }) given door() }
-fn b() { Task.scope(fn { Task.Fork(fn { d.Open }).Join }) given door() as d }
+fn a() { Task.scope(fn { Task.Fork(fn { Door.Open }).Join }) given Door() }
+fn b() { Task.scope(fn { Task.Fork(fn { d.Open }).Join }) given Door() as d }

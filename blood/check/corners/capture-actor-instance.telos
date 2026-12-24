@@ -1,11 +1,11 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter {
+impl From(n: Int) for Counter {
     mut k = n
     Next => k
 }
 fn main() {
     mut m = 1
-    actor(from(m), fn {
+    actor(From(m), fn {
         Task.scope(fn { Task.Fork(fn { Counter.Next + m }).Join })!
     })
 }

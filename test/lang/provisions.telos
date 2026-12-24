@@ -11,12 +11,12 @@ effect B = Get -> Int
 
 // --- dependencies before consumers ---------------------------------------------------
 
-impl reads_b() for A {
+impl ReadsB for A {
     let value = B.Get
     Get => value + B.Get
 }
 
-impl counts_b() for B {
+impl CountsB for B {
     mut n = 0
     Get => {
         n += 1
@@ -25,7 +25,7 @@ impl counts_b() for B {
 }
 
 fn dependencies_first() {
-    A.Get given { reads_b(), counts_b(), }
+    A.Get given { ReadsB, CountsB, }
 }
 
 // --- source order and replacement ----------------------------------------------------
@@ -33,16 +33,16 @@ fn dependencies_first() {
 effect Log = Next -> Int
 effect Missing = Get -> Int
 
-impl unused(n: Int) for A {
+impl Unused(n: Int) for A {
     let value = Missing.Get
     Get => n + value
 }
 
-impl actual(n: Int) for A {
+impl Actual(n: Int) for A {
     Get => n
 }
 
-impl ticks() for Log {
+impl Ticks for Log {
     mut n = 0
     Next => {
         n += 1
@@ -52,31 +52,31 @@ impl ticks() for Log {
 
 fn replaced_entries() {
     {
-        let value = A.Get given { unused(Log.Next), actual(Log.Next) }
+        let value = A.Get given { Unused(Log.Next), Actual(Log.Next) }
         (value, Log.Next)
-    } given ticks()
+    } given Ticks
 }
 
 // --- scopes --------------------------------------------------------------------------
 
-impl a_value(n: Int) for A {
+impl AValue(n: Int) for A {
     Get => n
 }
 
-impl b_value(n: Int) for B {
+impl BValue(n: Int) for B {
     Get => n
 }
 
 fn scopes_and_empty() {
-    (A.Get given { a_value(1), a_value(8) }, (A.Get given a_value(1)) given a_value(8), 10 given {})
+    (A.Get given { AValue(1), AValue(8) }, (A.Get given AValue(1)) given AValue(8), 10 given {})
 }
 
-impl three() for A {
+impl Three for A {
     Get => 3
 }
 
 fn wrapped_first() -> Int? {
-    (A.Get) given { three() }
+    (A.Get) given { Three }
 }
 
 fn wrapped_second() -> Int? {
@@ -85,32 +85,32 @@ fn wrapped_second() -> Int? {
 
 effect G<T> = Get(value: T) -> Int
 
-impl g_same() for G<Int> {
+impl GSame for G<Int> {
     Get(v) => v
 }
 
-impl g_next() for G<Int> {
+impl GNext for G<Int> {
     Get(v) => v + 1
 }
 
 fn outer_scope() {
-    ((A.Get, B.Get) given { a_value(7), b_value(A.Get) }) given a_value(2)
+    ((A.Get, B.Get) given { AValue(7), BValue(A.Get) }) given AValue(2)
 }
 
 // --- failing configuration -----------------------------------------------------------
 
 error Stop
 
-impl one() for A {
+impl One for A {
     Get => 1
 }
 
-impl two() for B {
+impl Two for B {
     Get => 2
 }
 
 fn fail() -> Result<Int, Stop> {
-    7 given { one(), Stop, two() }
+    7 given { One, Stop, Two }
 }
 
 pub fn tests() -> List<Suite> {
@@ -129,7 +129,7 @@ pub fn tests() -> List<Suite> {
                 expect_equal((wrapped_first(), wrapped_second()), (Some(3), Some(4)))
             },
             test("an exact generic instantiation can be replaced") {
-                expect_equal(G.Get(3) given { g_same(), g_next() }, 4)
+                expect_equal(G.Get(3) given { GSame, GNext }, 4)
             },
             test("a configuration can read only the outer scope") {
                 expect_equal(outer_scope(), (7, 2))

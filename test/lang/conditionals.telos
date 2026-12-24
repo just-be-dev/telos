@@ -73,7 +73,7 @@ fn choose(n: Int) -> Int? {
 effect Counter =
     | Next -> Int
 
-impl counting() for Counter {
+impl Counting for Counter {
     mut n = 0
     Next => {
         n += 1
@@ -132,7 +132,7 @@ pub fn tests() -> List<Suite> {
         ]),
         suite("subjectless match", [
             test("stops at the first success and runs only its body") {
-                expect_equal(first_success() given counting(), (42, 3))
+                expect_equal(first_success() given Counting, (42, 3))
             },
             test("tail positions and nested matches") {
                 expect_equal(nested_tail(), 7)

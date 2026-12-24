@@ -44,7 +44,7 @@ fn results() { (label(1), label(2), label(3)) }
 effect Counter =
     | Next -> Int
 
-impl counting() for Counter {
+impl Counting for Counter {
     mut n = 0
     Next => {
         n = n + 1
@@ -59,7 +59,7 @@ fn scrutinee_once() {
             _ => "many"
         }
         (picked, Counter.Next)
-    } given counting()
+    } given Counting
 }
 
 // A host value matches like a script value.
@@ -75,12 +75,12 @@ effect Cell =
     | Put(key: Unit, value: Int) -> Int
     | Get -> Unit
 
-impl cell() for Cell {
+impl CellImpl for Cell {
     Put((), value) => value
     Get => ()
 }
 
-machine unit_state() for Cell {
+machine UnitState for Cell {
     state = Unit
 
     initial ()
@@ -92,5 +92,5 @@ machine unit_state() for Cell {
 }
 fn unit_patterns() {
     let a = match () { () => "unit" }
-    (a, Cell.Put((), 1) given cell(), Cell.Put((), 2) given unit_state(), Cell.Get given unit_state())
+    (a, Cell.Put((), 1) given CellImpl, Cell.Put((), 2) given UnitState, Cell.Get given UnitState)
 }

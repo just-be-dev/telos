@@ -3,21 +3,21 @@ effect Sink = | Put(f: fn(Int) -> Int) -> Unit | Two(f: fn(Int) -> Int, n: Int) 
 fn once(f: fn(Int) -> Int) { f(1) }
 fn twice(f: fn(Int) -> Int) { f(1) + f(2) }
 fn id(f) { f }
-impl a() for Counter { Next, k => k(1) + k(2) }
-impl b() for Counter { Next, k => once(k) + once(k) }
-impl c() for Counter { Next, k => twice(k) }
-impl d() for Counter {
+impl A for Counter { Next, k => k(1) + k(2) }
+impl B for Counter { Next, k => once(k) + once(k) }
+impl C for Counter { Next, k => twice(k) }
+impl D for Counter {
     Next, k => {
         Sink.Put(k)
         Sink.Two(k, 1)
         k(1)
     }
 }
-impl e() for Counter { Next, k => id(k)(1) + id(k)(2) }
-impl f() for Counter {
+impl E for Counter { Next, k => id(k)(1) + id(k)(2) }
+impl F for Counter {
     Next, k => {
         let j = id(k)
         j(1) + j(2)
     }
 }
-fn main() { Counter.Next given a() }
+fn main() { Counter.Next given A() }

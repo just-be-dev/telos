@@ -13,8 +13,8 @@ const SHARED: Vec<(str, str)> = [
     ("twice(", "fn twice(f) -> Int { f(1) * 3 + f(1) }\n")
     ("never(", "fn never(f) -> Int { 1 }\n")
     ("wrap(", "fn wrap(f: fn(Int) -> Int) { fn(x: Int) { f(x) } }\n")
-    ("counting(", "impl counting(from: Int) for A {\n mut n = from\n Get => { n += 1\n n }\n}\n")
-    ("failing(", "impl failing() for A {\n let n = bad()!\n Get => n\n}\n")
+    ("Counting(", "impl Counting(from: Int) for A {\n mut n = from\n Get => { n += 1\n n }\n}\n")
+    ("Failing", "impl Failing for A {\n let n = bad()!\n Get => n\n}\n")
     ("under(", "fn under(f: fn(Int) -> Int) -> Int { f(1) given impl A { Get => 5 } }\n")
 ]
 
@@ -93,11 +93,11 @@ enum Op {
     Bracket
     /// `b given impl A { a }` or `B`: the clause comes first.
     Given(Form, Eff)
-    /// `b given counting(a)`
+    /// `b given Counting(a)`
     Counting
     /// `let i = impl A { a }`, with a `mut`, and then `b given i` twice.
     Reinstall
-    /// `a given failing()`, whose setup fails before `a` runs.
+    /// `a given Failing`, whose setup fails before `a` runs.
     Failing
     /// `a given c`: the installation named `c` becomes the default again.
     Rebind
@@ -277,7 +277,7 @@ fn Program.show(p: Program, i: u64, tag: str, mut functions: str) -> str {
         .Wrap(f) => "{ let w = wrap(${show_name(f)})\n w(1) }"
         .Under(f) => "under(${show_name(f)})"
         .Run(f) => "R_$tag.Run(${show_name(f)})"
-        .RunHere(f) => "(R_$tag.Run(${show_name(f)}) given run_$tag())"
+        .RunHere(f) => "(R_$tag.Run(${show_name(f)}) given Run_$tag)"
         .Let => "{ let f = fn(x: Int) { $a }\n $b }"
         .Store => "{ mut f = fn(x: Int) { x }\n f = k\n $a }"
         .Open => "{ let f = k(_)\n $a }"
@@ -296,10 +296,10 @@ fn Program.show(p: Program, i: u64, tag: str, mut functions: str) -> str {
             let alias = if eff == Eff.A && p.names(n[1], .C) { " as c" } else { "" }
             "({ $b } given $with$alias)"
         }
-        .Counting => "({ $b } given counting($a) as c)"
+        .Counting => "({ $b } given Counting($a) as c)"
         .Reinstall => "{ let i = impl A { mut n = 0\n Get => { n += 1\n n + { $a } } }\n (({ $b } given i) * 3 + ({ $b } given i)) }"
         .Rebind => "({ $a } given c)"
-        .Failing => "({ $a } given failing())"
+        .Failing => "({ $a } given Failing)"
     }
 }
 
@@ -314,8 +314,8 @@ fn Program.source(p: Program, name: str, row: str) -> str {
     let body = p.show(0, name, mut functions)
     let whole = body.clone()
     if p.runs() {
-        functions.push("effect R_$name = Run(f: fn(Int) -> Int) -> Int\nimpl run_$name() for R_$name { Run(g) => g(1) * 3 + g(1) }\n")
-        whole = "({ $body } given run_$name())"
+        functions.push("effect R_$name = Run(f: fn(Int) -> Int) -> Int\nimpl Run_$name for R_$name { Run(g) => g(1) * 3 + g(1) }\n")
+        whole = "({ $body } given Run_$name)"
     }
     "${functions}fn $name() -> Int $row{ $whole }\n"
 }

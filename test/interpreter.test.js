@@ -9,7 +9,7 @@ const COUNTER = `
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -58,7 +58,7 @@ test("§1 complete script: main() returns ((10, 11), (12, 13))", () => {
 
 test("a script continuation that is resumed twice is rejected at load (§7)", () => {
   rejectedAtLoad(`${COUNTER}
-impl twice() for Counter {
+impl Twice for Counter {
     Next, resume => {
         let a = resume(1)
         let b = resume(2)
@@ -67,7 +67,7 @@ impl twice() for Counter {
 }
 
 fn main() -> Int {
-    Counter.Next given twice()
+    Counter.Next given Twice
 }
 `, /one-shot continuation `resume` again/);
 });
@@ -96,7 +96,7 @@ fn review(text: String) -> (Int, Bool) requires Approval {
         let n = Counter.Next
         let ok = Approval.Wait(text)
         ok ? { (n, true) } ?? { (0 - n, false) }
-    } given counting_from(1)
+    } given CountingFrom(1)
 }
 `;
 
@@ -162,7 +162,7 @@ test("explicit rows bound inferred dependencies, including recursive calls", () 
 fn a(n) { n == 0 ? { Counter.Next } ?? { b(n - 1) } }
 fn b(n) { a(n) }
 fn c() requires { Logger, Counter } { b(3) }
-fn main() requires {} { b(3) given counting_from(4) }
+fn main() requires {} { b(3) given CountingFrom(4) }
 `);
   assert.deepEqual(p.signature("b").requirements, ["Counter"]);
   assert.deepEqual(p.signature("c").requirements, ["Logger","Counter"]);
@@ -174,15 +174,15 @@ fn bad() -> Int requires {} { Counter.Next }
 
 test("answers are not callable", () => {
   rejectedAtLoad(`${COUNTER}
-fn main() { Counter.Next() given counting_from(0) }
+fn main() { Counter.Next() given CountingFrom(0) }
 `, /Int is not callable/);
 });
 
 test("an installation reference cannot escape its scope (§6.3)", () => {
   rejectedAtLoad(`${COUNTER}
 fn main() -> Int {
-    let escaped = fn { c.Next } given counting_from(0) as c
-    escaped() given counting_from(5)
+    let escaped = fn { c.Next } given CountingFrom(0) as c
+    escaped() given CountingFrom(5)
 }
 `, /valid only inside its installation/);
 });
@@ -193,14 +193,14 @@ effect Two =
     | A -> Int
     | B -> Int
 
-impl only_a() for Two {
+impl OnlyA for Two {
     A => 1
 }
 
 fn main() -> Int {
-    Two.A + Two.B given only_a()
+    Two.A + Two.B given OnlyA
 }
-`, /impl only_a has no clause for Two.B/);
+`, /impl OnlyA has no clause for Two.B/);
 });
 
 test("unsupported or unspecified syntax is rejected, not guessed", () => {
@@ -241,8 +241,8 @@ test("packed requests recover their answer type only through an operation patter
 test("a lowercase operation on a named host receiver bypasses a nested default", () => {
   const program = load(`
     effect Database = get(key: String) -> String
-    impl local() for Database { get(key) => "local" }
-    fn read() -> String requires db: Database { db.get("key") given local() }
+    impl Local for Database { get(key) => "local" }
+    fn read() -> String requires db: Database { db.get("key") given Local }
   `);
   const step = program.start("read", [], { capabilities: ["Database"] });
   assert.equal(step.status, "suspended");

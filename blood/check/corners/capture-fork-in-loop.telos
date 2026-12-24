@@ -1,5 +1,5 @@
 effect Counter = | Next -> Int
-impl keep() for Counter {
+impl Keep for Counter {
     Next, k => {
         let r = Task.scope(fn(tasks) {
             for i in 0..3 { tasks.Fork(fn { k(i) }) }
@@ -8,4 +8,4 @@ impl keep() for Counter {
         r
     }
 }
-fn main() { Counter.Next given keep() }
+fn main() { Counter.Next given Keep() }

@@ -7,6 +7,6 @@ impl<A, B> Show<(A, B)> requires { Show<A>, Show<B> } {
         Show.show(a)
     }
 }
-impl named<T>(d: T) for Show<T?> requires Show<T> { show(x) => Show.show(x ?? d) }
+impl Named<T>(d: T) for Show<T?> requires Show<T> { show(x) => Show.show(x ?? d) }
 fn main() { Show.show([(1, 2)]) }
-fn other() { Show.show(Some(1)) given named(3) }
+fn other() { Show.show(Some(1)) given Named(3) }

@@ -28,7 +28,7 @@ fn reorder(items: List<String>, target: Int) -> List<Order> requires Stock {
 
 // --- the tests ---------------------------------------------------------------------
 
-impl shelf(level: Int) for Stock {
+impl Shelf(level: Int) for Stock {
     Level(_) => level
 }
 
@@ -36,11 +36,11 @@ pub fn tests() -> List<Suite> {
     [
         suite("reorder", [
             test("tops up a low item") {
-                let orders = reorder(["tea"], 10) given shelf(3)
+                let orders = reorder(["tea"], 10) given Shelf(3)
                 expect_equal(orders, [{ item: "tea", quantity: 7 }])
             },
             test("leaves full items alone") {
-                let orders = reorder(["tea", "milk"], 10) given shelf(12)
+                let orders = reorder(["tea", "milk"], 10) given Shelf(12)
                 expect_none(List.get(orders, 0))
             },
             test("orders only what is low") {
@@ -57,7 +57,7 @@ pub fn tests() -> List<Suite> {
         ]),
         suite("edge cases", [
             test("no items, no orders") {
-                let orders = reorder([], 10) given shelf(0)
+                let orders = reorder([], 10) given Shelf(0)
                 expect_equal(List.length(orders), 0)
             },
         ]),

@@ -3,7 +3,7 @@ effect Counter =
 effect Source =
     | Read -> Int
 
-impl twice() for Counter {
+impl Twice for Counter {
     Next, k => {
         List.map([k, k], fn(resume) { resume(1) })
         0
@@ -11,13 +11,13 @@ impl twice() for Counter {
 }
 
 // Each `Source.Read` runs the clause, and the clause resumes `k`.
-impl through(answer: fn(Int) -> Int) for Source {
+impl Through(answer: fn(Int) -> Int) for Source {
     Read => answer(1)
 }
-impl installed() for Counter {
-    Next, k => { Source.Read + Source.Read } given through(k)
+impl Installed for Counter {
+    Next, k => { Source.Read + Source.Read } given Through(k)
 }
 
 fn main() {
-    Counter.Next given installed()
+    Counter.Next given Installed()
 }

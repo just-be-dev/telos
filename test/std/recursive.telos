@@ -4,10 +4,10 @@ import std/equal.{Equal, equal}
 
 type Tree<T> = Leaf(T) | Node(List<Tree<T>>)
 
-impl hidden() for Display<Int> {
+impl Hidden for Display<Int> {
     display(n) => "x"
 }
-impl parity() for Equal<Int> {
+impl Parity for Equal<Int> {
     equal(a, b) => a % 2 == b % 2
 }
 
@@ -15,7 +15,7 @@ impl parity() for Equal<Int> {
 fn test_recursive_lists() requires {} {
     let a = Node([Leaf(1), Node([Leaf(2)])])
     let b = Node([Leaf(1), Node([Leaf(4)])])
-    (display(a), display(a) given hidden(), equal(a, a), equal(a, b), equal(a, b) given parity())
+    (display(a), display(a) given Hidden, equal(a, a), equal(a, b), equal(a, b) given Parity)
 }
 
 // expect: ("Node([Leaf(1)])", "Node([Leaf(hello)])")
@@ -74,5 +74,5 @@ fn same_tree<T>(a: Tree<T>, b: Tree<T>) {
 // expect: ("Node([Leaf(x)])", true, ["Node([Leaf(1)])", "Leaf(3)"])
 fn test_forwarding() requires {} {
     let a = Node([Leaf(1)])
-    (show_tree(a) given hidden(), same_tree(a, a), list.map([a, Leaf(3)], display))
+    (show_tree(a) given Hidden, same_tree(a, a), list.map([a, Leaf(3)], display))
 }

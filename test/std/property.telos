@@ -291,7 +291,7 @@ fn reports() {
 effect Tally =
     | Count(name: String) -> ()
 
-impl counting(wanted: String) for Tally {
+impl Counting(wanted: String) for Tally {
     mut n = 0
     Count(name) => {
         name == wanted ? {
@@ -310,7 +310,7 @@ fn effects_stay_inside() {
             for x in xs {
                 Tally.Count(x ? "yes" ?? "no")
             }
-        } given counting("yes")
+        } given Counting("yes")
         expect_equal(n, iterate.count(iterate.filter(xs, fn(x: Bool) {
             x
         })))

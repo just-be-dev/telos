@@ -225,7 +225,7 @@ test "error sets misused are located by the checker, a misplaced guard by the pa
     > load {"source":"error A\\nfn f(n: Int) -> Int {\\n    match n {\\n        x ?> x! => 1\\n        _ => 0\\n    }\\n}"}
     . error.code propagate-non-result
     . error.loc {"line":4,"col":15}
-    > outline {"source":"effect E =\\n    | A\\nimpl h() for E {\\n    A ?> true => ()\\n}"}
+    > outline {"source":"effect E =\\n    | A\\nimpl H() for E {\\n    A ?> true => ()\\n}"}
     . error.kind syntax
     ~ error.message Guards are allowed on match arms only
     . error.loc {"line":4,"col":7}

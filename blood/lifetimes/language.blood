@@ -10,12 +10,12 @@ namespace lifetimes
 fn library() -> Vec<(str, str)> { [
     ("Counter", r#"effect Counter = | Next -> Int | Add(n: Int) -> Int
 "#)
-    ("fixed(", r#"impl fixed(n: Int) for Counter {
+    ("Fixed(", r#"impl Fixed(n: Int) for Counter {
     Next => n
     Add(m) => n + m
 }
 "#)
-    ("own(", r#"impl own(n: Int) for Counter {
+    ("Own(", r#"impl Own(n: Int) for Counter {
     mut held = n
     Next => held
     Add(m) => held + m
@@ -27,19 +27,19 @@ fn library() -> Vec<(str, str)> { [
 "#)
     ("Store", r#"effect Store<A> = | Put(z: A) -> Unit | Get -> A
 "#)
-    ("store(", r#"impl store<A>(first: A) for Store<A> {
+    ("FixedStore(", r#"impl FixedStore<A>(first: A) for Store<A> {
     mut held = first
     Put(z) => { held = z }
     Get => held
 }
 "#)
-    ("holder(", r#"impl holder<A>(z: A) for Store<A> {
+    ("Holder(", r#"impl Holder<A>(z: A) for Store<A> {
     Put(y) => ()
     Get => z
 }
 "#)
-    ("lend(", r#"effect Lend<A> = | Lent(z: A) -> A | Two(n: Int, z: A) -> Unit
-impl lend<A>(first: A) for Lend<A> {
+    ("FixedLend(", r#"effect Lend<A> = | Lent(z: A) -> A | Two(n: Int, z: A) -> Unit
+impl FixedLend<A>(first: A) for Lend<A> {
     mut last = first
     Lent(z) => {
         let old = last
@@ -78,7 +78,7 @@ impl lend<A>(first: A) for Lend<A> {
 "#)
     ("put(", r#"fn put(z) { Store.Put(z) }
 "#)
-    ("File.open", r#"impl disk() for File {
+    ("File.open", r#"impl Disk for File {
     Open(path) => Ok(1)
     ReadLine(handle) => Ok("")
     ReadAll(handle) => Ok("")
@@ -124,13 +124,13 @@ fn sources() -> Vec<Source> {
     let clause = "({\n    let z = Ask.Now\n    @r\n} given impl Ask {\n    Now, k => {\n"
     let tasks = "Task.scope(fn(tasks) {\n    let h = tasks.Fork(fn { 7 })\n"
     [
-        Source { name: "a number", open: "{\n    let n = c.Next\n", close: "} given fixed(7) as c", leaf: "fn { n }", used: "@x()", scoped: false }
-        Source { name: "an installation", open: "$given", close: "} given fixed(7) as c", leaf: "fn { c.Next }", used: "@x()" }
-        Source { name: "an installation itself", open: "$given", close: "} given fixed(7) as c", leaf: "c", used: "{\n    let i: Counter = @x\n    i.Next\n}", ty: "Counter", dummy: "d" }
-        Source { name: "an operation", open: "$given", close: "} given fixed(7) as c", leaf: "c.Add", used: "@x(0)", ty: "fn(Int) -> Int", dummy: "fn(n: Int) { 0 }", sends: true }
-        Source { name: "an installation with state", open: "$given", close: "} given own(7) as c", leaf: "fn { c.Next }", used: "@x()", local: true }
-        Source { name: "the default installation", open: "$given", close: "} given fixed(7)", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true }
-        Source { name: "an actor", open: "actor(fixed(7), fn {\n", close: "})", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true, raises: "-", joins: true }
+        Source { name: "a number", open: "{\n    let n = c.Next\n", close: "} given Fixed(7) as c", leaf: "fn { n }", used: "@x()", scoped: false }
+        Source { name: "an installation", open: "$given", close: "} given Fixed(7) as c", leaf: "fn { c.Next }", used: "@x()" }
+        Source { name: "an installation itself", open: "$given", close: "} given Fixed(7) as c", leaf: "c", used: "{\n    let i: Counter = @x\n    i.Next\n}", ty: "Counter", dummy: "d" }
+        Source { name: "an operation", open: "$given", close: "} given Fixed(7) as c", leaf: "c.Add", used: "@x(0)", ty: "fn(Int) -> Int", dummy: "fn(n: Int) { 0 }", sends: true }
+        Source { name: "an installation with state", open: "$given", close: "} given Own(7) as c", leaf: "fn { c.Next }", used: "@x()", local: true }
+        Source { name: "the default installation", open: "$given", close: "} given Fixed(7)", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true }
+        Source { name: "an actor", open: "actor(Fixed(7), fn {\n", close: "})", leaf: "fn { Counter.Next }", used: "@x()", ty: "fn() -> Int requires Counter", dummy: "fn { Counter.Next * 0 }", scoped: false, late: true, raises: "-", joins: true }
         Source { name: "an exit", open: "boundary(fn(exit) {\n", close: "})", leaf: "fn {\n    exit(@r)\n    7\n}", used: "@x()", local: true, leaves: true, sends: true, raises: "!" }
         Source { name: "an exit itself", open: "boundary(fn(exit) {\n", close: "})", leaf: "exit", used: "{\n    @x(@r)\n    7\n}", ty: "", dummy: "", local: true, leaves: true, sends: true, raises: "-" }
         Source { name: "a continuation", open: "$clause", close: "    }\n})", leaf: "fn {\n    let z = k(1)\n    7\n}", used: "@x()", once: true, clause: true }
@@ -213,14 +213,14 @@ fn steps() -> Vec<Step> {
         Step { name: "through a cell read by an earlier closure", moves: true, text: "{\n    mut o = @d\n    let g = fn { o }\n    o = @x\n    g()\n}" }
         Step { name: "through an item in place", moves: true, text: "{\n    mut o = [@d]\n    o[0] = @x\n    o[0]\n}" }
         Step { name: "through a field in place", moves: true, text: "{\n    mut o = { a: @d, n: 1 }\n    o.a = @x\n    o.a\n}" }
-        Step { name: "through a handler's argument", kept: true, text: "({ i.Get } given holder(@x) as i)" }
-        Step { name: "through a default handler's argument", kept: true, text: "(Store<@t>.Get given holder(@x))" }
+        Step { name: "through a handler's argument", kept: true, text: "({ i.Get } given Holder(@x) as i)" }
+        Step { name: "through a default handler's argument", kept: true, text: "(Store<@t>.Get given Holder(@x))" }
         Step { name: "through a handler written in place", kept: true, text: "({ i.Get } given impl Store<@t> {\n    Put(z) => ()\n    Get => @x\n} as i)" }
-        Step { name: "through a handler's state", kept: true, text: "({\n    i.Put(@x)\n    i.Get\n} given store(@d) as i)" }
-        Step { name: "through a default handler's state", kept: true, text: "({\n    Store<@t>.Put(@x)\n    Store<@t>.Get\n} given store(@d))" }
-        Step { name: "through an operation with an answer", kept: true, text: "({\n    let z = i.Lent(@x)\n    i.Lent(@d)\n} given lend(@d) as i)" }
+        Step { name: "through a handler's state", kept: true, text: "({\n    i.Put(@x)\n    i.Get\n} given FixedStore(@d) as i)" }
+        Step { name: "through a default handler's state", kept: true, text: "({\n    Store<@t>.Put(@x)\n    Store<@t>.Get\n} given FixedStore(@d))" }
+        Step { name: "through an operation with an answer", kept: true, text: "({\n    let z = i.Lent(@x)\n    i.Lent(@d)\n} given FixedLend(@d) as i)" }
         Step { name: "joined from a task", joins: true, moves: true, text: "Task.scope(fn(all) {\n    let t = all.Fork(fn { @x })\n    t.Join\n})!", shares: true }
-        Step { name: "through an actor", kept: true, text: "actor(kept@n(@x), fn { Kept@n.Now })", shares: true, decl: "effect Kept@n = | Now -> @t\nimpl kept@n(z: @t) for Kept@n { Now => z }\n" }
+        Step { name: "through an actor", kept: true, text: "actor(Keeper@n(@x), fn { Kept@n.Now })", shares: true, decl: "effect Kept@n = | Now -> @t\nimpl Keeper@n(z: @t) for Kept@n { Now => z }\n" }
         Step { name: "through a bracket", moves: true, text: "bracket(fn { @x }, fn(z) { () }, fn(z) { z })" }
         Step { name: "through an exit", moves: true, text: "boundary(fn(leave) { leave(@x) })" }
         Step { name: "returned", moves: true, text: "(fn { return @x })()" }
@@ -255,7 +255,7 @@ struct Sink {
 }
 
 fn sinks() -> Vec<Sink> {
-    let shelf = "} given store(@d)"
+    let shelf = "} given FixedStore(@d)"
     [
         Sink { name: "nowhere", inside: "@u", crosses: false, clause: true }
         Sink { name: "as the result", inside: "@x", result: true, clause: true }
@@ -269,7 +269,7 @@ fn sinks() -> Vec<Sink> {
         Sink { name: "to a handler with a name", before: "{\n    let z = ", inside: "o.Put(@x)\n7", after: "\n    o.Get\n$shelf as o" }
         Sink { name: "to a handler by a description", before: "{\n    let z = ", inside: "Effect.perform(Effect<Store<@t>>.Put(@x))\n7", after: "\n    Store.Get\n$shelf" }
         Sink { name: "to a handler by an operation value", before: "{\n    let z = ", inside: "let p = Store<@t>.Put\np(@x)\n7", after: "\n    Store.Get\n$shelf" }
-        Sink { name: "to a handler by a partial application", before: "{\n    let z = ", inside: "let p = Lend.Two(1, _)\np(@x)\n7", after: "\n    Lend.Lent(@d)\n} given lend(@d)" }
+        Sink { name: "to a handler by a partial application", before: "{\n    let z = ", inside: "let p = Lend.Two(1, _)\np(@x)\n7", after: "\n    Lend.Lent(@d)\n} given FixedLend(@d)" }
         Sink { name: "to a handler by a function", before: "{\n    let z = ", inside: "put(@x)\n7", after: "\n    Store.Get\n$shelf" }
         Sink { name: "through an exit", before: "boundary(fn(away) {\n    let z = ", inside: "away(@x)\n7", after: "\n    @d\n})" }
         Sink { name: "through an exit by a function", before: "boundary(fn(away) {\n    let z = ", inside: "call(away, @x)\n7", after: "\n    @d\n})" }

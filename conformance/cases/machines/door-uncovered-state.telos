@@ -5,7 +5,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -17,4 +17,4 @@ machine door() for Door {
     Ajar(n), Knock => (Ajar(n + 1), n + 1)
     _, Close => Shut
 }
-fn main() { Door.Open given door() }
+fn main() { Door.Open given DoorMachine }

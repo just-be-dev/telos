@@ -54,7 +54,7 @@ fn plain(text: str) -> str fails { LoadError, CallError } { trace_of(text, HostV
 const NESTED: str = """
 effect Greet =
     | Hello(name: String) -> String
-impl polite() for Greet {
+impl Polite for Greet {
     Hello(name) => {
         Log.Ev(name)
         "Dear {name}"
@@ -65,30 +65,30 @@ fn main() -> String requires Log {
         let a = Greet.Hello("Ada")
         let b = Greet.Hello("Grace")
         "{a}, {b}"
-    }()) given polite()
+    }()) given Polite
 }
 """
 
 const GREETING: str = """
 effect Greet =
     | Hello(name: String) -> String
-impl polite() for Greet {
+impl Polite for Greet {
     Hello(name) => {
         Log.Ev(name)
         "Dear {name}"
     }
 }
-fn main() -> String requires Log { Greet.Hello("Ada") given polite() }
+fn main() -> String requires Log { Greet.Hello("Ada") given Polite }
 """
 
 test "an operation the program handles is a span around what its clause does" {
     assert plain(NESTED)? == """
-1 < 0 0 Greet.Hello by impl polite
+1 < 0 0 Greet.Hello by impl Polite
 2 < 1 0 Log.Ev by host
 request Log.Ev of 2
 2 ok
 1 ok
-3 < 0 0 Greet.Hello by impl polite
+3 < 0 0 Greet.Hello by impl Polite
 4 < 3 0 Log.Ev by host
 request Log.Ev of 4
 4 ok
@@ -99,7 +99,7 @@ done "Dear Ada, Dear Grace"
 
 test "arguments and answers are told on request only" {
     assert trace_of(GREETING, .Unit, Tracing { values: true })? == """
-1 < 0 0 Greet.Hello by impl polite("Ada")
+1 < 0 0 Greet.Hello by impl Polite("Ada")
 2 < 1 0 Log.Ev by host("Ada")
 request Log.Ev of 2
 2 ok ()
@@ -120,7 +120,7 @@ done "Dear Ada"
 const RESUMING: str = """
 effect Emit =
     | Yield(n: Int) -> Int
-impl late() for Emit {
+impl Late for Emit {
     Yield(n), resume => {
         Log.Ev("before")
         let rest = resume(n)
@@ -133,12 +133,12 @@ fn body() -> Int requires { Emit, Log } {
     Log.Ev("body")
     a
 }
-fn main() -> Int requires Log { body() given late() }
+fn main() -> Int requires Log { body() given Late }
 """
 
 test "a resumed operation ends at the resume, and its clause goes on around the installation" {
     assert plain(RESUMING)? == """
-1 < 0 0 Emit.Yield by impl late
+1 < 0 0 Emit.Yield by impl Late
 2 < 1 0 Log.Ev by host
 request Log.Ev of 2
 2 ok
@@ -158,24 +158,24 @@ effect Stop =
     | Now(n: Int) -> Int
 effect Step =
     | Go -> Int
-impl stopping() for Stop {
+impl Stopping for Stop {
     Now(n), resume => {
         Log.Ev("stopping")
         n > 100 ? { resume(n) } ?? { n }
     }
 }
-impl stepping() for Step {
+impl Stepping for Step {
     Go => { Stop.Now(5) + 1 }
 }
 fn main() -> Int requires Log {
-    (Step.Go given stepping()) given stopping()
+    (Step.Go given Stepping) given Stopping
 }
 """
 
 test "an operation nobody resumes is abandoned, with those open in its continuation" {
     assert plain(STOPPING)? == """
-1 < 0 0 Step.Go by impl stepping
-2 < 1 0 Stop.Now by impl stopping
+1 < 0 0 Step.Go by impl Stepping
+2 < 1 0 Stop.Now by impl Stopping
 3 < 2 0 Log.Ev by host
 request Log.Ev of 3
 3 ok
@@ -188,18 +188,18 @@ test "cleanup of a dropped continuation runs outside the operation, and the clau
     let text = """
 effect Stop =
     | Now -> Int
-impl stopping() for Stop {
+impl Stopping for Stop {
     Now, _ => {
         Log.Ev("clause")
         5
     }
 }
 fn main() -> Int requires Log {
-    bracket(fn { 0 }, fn(_) { Log.Ev("release") }, fn(_) { Stop.Now }) given stopping()
+    bracket(fn { 0 }, fn(_) { Log.Ev("release") }, fn(_) { Stop.Now }) given Stopping
 }
 """
     assert plain(text)? == """
-1 < 0 0 Stop.Now by impl stopping
+1 < 0 0 Stop.Now by impl Stopping
 2 < 0 0 Log.Ev by host
 request Log.Ev of 2
 2 ok
@@ -216,30 +216,30 @@ test "an expected error ends its operation as an error" {
 error NotFound(id: Int)
 effect Users =
     | Name(id: Int) -> Result<String, NotFound>
-impl none() for Users {
+impl Nobody for Users {
     Name(id) => NotFound(id)
 }
 fn main() -> String {
-    match (Users.Name(3) given none()) {
+    match (Users.Name(3) given Nobody) {
         Ok(name) => name
         Err(_) => "nobody"
     }
 }
 """
-    assert plain(text)? == "1 < 0 0 Users.Name by impl none\n1 error NotFound\ndone \"nobody\""
-    assert trace_of(text, .Unit, Tracing { values: true })? == "1 < 0 0 Users.Name by impl none(3)\n1 error NotFound NotFound(3)\ndone \"nobody\""
+    assert plain(text)? == "1 < 0 0 Users.Name by impl Nobody\n1 error NotFound\ndone \"nobody\""
+    assert trace_of(text, .Unit, Tracing { values: true })? == "1 < 0 0 Users.Name by impl Nobody(3)\n1 error NotFound NotFound(3)\ndone \"nobody\""
 }
 
 test "a defect ends the operations it leaves" {
     let text = """
 effect Div =
     | By(n: Int) -> Int
-impl dividing() for Div {
+impl Dividing for Div {
     By(n) => 10 / n
 }
-fn main() -> Int { Div.By(0) given dividing() }
+fn main() -> Int { Div.By(0) given Dividing }
 """
-    assert plain(text)? == "1 < 0 0 Div.By by impl dividing\n1 defect division-by-zero\nDivision by zero in /"
+    assert plain(text)? == "1 < 0 0 Div.By by impl Dividing\n1 defect division-by-zero\nDivision by zero in /"
 }
 
 test "tasks are spans, and an actor's clause runs in its caller's" {
@@ -266,7 +266,7 @@ done ()
     let actors = """
 effect Counter =
     | Next -> Int
-impl counting() for Counter {
+impl Counting for Counter {
     mut n = 0
     Next => {
         n = n + 1
@@ -274,16 +274,16 @@ impl counting() for Counter {
         n
     }
 }
-fn main() -> Int requires Log { actor(counting(), fn { Counter.Next + Counter.Next }) }
+fn main() -> Int requires Log { actor(Counting(), fn { Counter.Next + Counter.Next }) }
 """
     assert plain(actors)? == """
-1 < 0 0.0 actor counting
-2 < 0 0 Counter.Next by actor counting
+1 < 0 0.0 actor Counting
+2 < 0 0 Counter.Next by actor Counting
 3 < 2 0.0 Log.Ev by host
 request Log.Ev of 3
 3 ok
 2 ok
-4 < 0 0 Counter.Next by actor counting
+4 < 0 0 Counter.Next by actor Counting
 5 < 4 0.0 Log.Ev by host
 request Log.Ev of 5
 5 ok
@@ -414,7 +414,7 @@ fn native_trace(text: str, native: bool) -> (str, Vec<str>) needs { rt.Code } fa
 }
 
 test "a program that runs as machine code tells the same when it is traced" {
-    let text = "effect Ask =\n    | Number -> Int\nimpl one() for Ask { Number => 21 }\nfn main() -> Int {\n    mut n = 0\n    mut i = 0\n    while i < 5 {\n        n += (Ask.Number given one())\n        i += 1\n    }\n    n\n}"
+    let text = "effect Ask =\n    | Number -> Int\nimpl One() for Ask { Number => 21 }\nfn main() -> Int {\n    mut n = 0\n    mut i = 0\n    while i < 5 {\n        n += (Ask.Number given One())\n        i += 1\n    }\n    n\n}"
     provide { std.sys.Host, std.Unsafe } {
         provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
             let plain = native_trace(text, false)?

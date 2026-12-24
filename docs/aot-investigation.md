@@ -31,7 +31,7 @@ and continuations.
   Wasm `return_call`), `let`/`mut`, assignment, `? :` / if, blocks, `while`,
   `loop`, `for i in a..b`, `break`, `continue`, `return`.
 - **Tail-resumptive effect handlers**, compiled by evidence passing: `requires E`
-  becomes a hidden frame-pointer argument, `body given h(args)` allocates the
+  becomes a hidden frame-pointer argument, `body given H(args)` allocates the
   handler's state (parameters and `mut` setup bindings) in a frame, and `E.Op(x)`
   is a direct call of the clause. No continuation is captured. Conditions: a named
   `impl`, clauses without a `resume` binder, one impl per effect in the program,

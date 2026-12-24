@@ -245,11 +245,11 @@ test("impl clauses accept aliases on argument components, not on the operation",
 effect Store =
     | Put(entry: (Int, String)) -> (Int, (Int, String))
 
-impl store() for Store {
+impl StoreImpl for Store {
     Put((id, _) as entry) => (id, entry)
 }
 
-fn main() { Store.Put((7, "x")) given store() }
+fn main() { Store.Put((7, "x")) given StoreImpl }
 `;
   load(source);
   throwsTelos(

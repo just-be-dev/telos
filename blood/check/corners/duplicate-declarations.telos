@@ -2,12 +2,12 @@ effect Db = | Get -> Int
 effect Db = | Get -> String | Put(n: Int) -> Unit
 type Db = | Get(Int) | Other
 error Db(n: Int)
-impl mem() for Db { Get => 1 }
-impl mem(n: Int) for Db {
+impl Mem for Db { Get => 1 }
+impl Mem(n: Int) for Db {
     Get => n
     Put(m) => ()
 }
 fn mem(x) { x }
 fn use(n: Int) -> Int requires Db { Db.Get }
 fn use(n: String) -> String requires Db { Db.Get }
-fn main() { (use(1), use("s")) given mem() }
+fn main() { (use(1), use("s")) given Mem() }

@@ -7,7 +7,7 @@ effect Emit =
 effect Probe =
     | Look(value: Int) -> Int
 
-impl summing() for Emit {
+impl Summing for Emit {
     mut total = 0
 
     Yield(value), k => {
@@ -16,7 +16,7 @@ impl summing() for Emit {
     }
 }
 
-impl stop_at(limit: Int) for Probe {
+impl StopAt(limit: Int) for Probe {
     Look(value), k => value >= limit ? {
         value
     } ?? {
@@ -47,8 +47,8 @@ fn main() -> (Int, Int) {
     mut hits = 0
     mut round = 0
     while round < 100 {
-        hits = hits + (search(100000) given stop_at(10))
+        hits = hits + (search(100000) given StopAt(10))
         round = round + 1
     }
-    (produce(50000) given summing(), hits)
+    (produce(50000) given Summing, hits)
 }

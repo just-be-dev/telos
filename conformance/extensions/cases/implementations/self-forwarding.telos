@@ -5,7 +5,7 @@ effect Kv =
 effect Log =
     | Info(message: String) -> Unit
 
-impl memory() for Kv {
+impl Memory for Kv {
     mut stored = 0
     Read(key) => stored
     Write(key, value) => {
@@ -13,12 +13,12 @@ impl memory() for Kv {
     }
 }
 
-impl selfish() for Kv {
+impl Selfish for Kv {
     ..Kv
 
     Write(key, value) => ()
 }
 
 fn main() -> Int requires {} {
-    Kv.Read("a") given selfish()
+    Kv.Read("a") given Selfish
 }

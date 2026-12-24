@@ -23,7 +23,7 @@ const program = Telos.run(checkout, "main", [], {
 ```
 POST /checkout
   main
-    Prices.Of          telos.handler = impl cached
+    Prices.Of          telos.handler = impl Cached
       Store.Read       telos.handler = host
         db.query
 ```

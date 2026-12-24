@@ -5,7 +5,7 @@ effect Kv =
 effect Log =
     | Info(message: String) -> Unit
 
-impl memory() for Kv {
+impl Memory for Kv {
     mut stored = 0
     Read(key) => stored
     Write(key, value) => {
@@ -13,7 +13,7 @@ impl memory() for Kv {
     }
 }
 
-impl audited(base: Kv) for Kv {
+impl Audited(base: Kv) for Kv {
     ..base
 
     Write(key, value) => {
@@ -22,7 +22,7 @@ impl audited(base: Kv) for Kv {
     }
 }
 
-impl audit_writes() for Kv {
+impl AuditWrites for Kv {
     ..Kv
 
     Write(key, value) => {
@@ -35,12 +35,12 @@ fn explicit_base() -> Int requires Log {
     ({
         Kv.Write("a", 5)
         Kv.Read("a")
-    } given audited(raw)) given memory() as raw
+    } given Audited(raw)) given Memory as raw
 }
 
 fn outer_default() -> Int requires Log {
     ({
         Kv.Write("b", 6)
         Kv.Read("b")
-    } given audit_writes()) given memory()
+    } given AuditWrites) given Memory
 }

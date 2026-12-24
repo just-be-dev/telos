@@ -1,6 +1,6 @@
 Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in the text's SHA-1.
 === corpus-00c2e6d3
-machine m() for E {
+machine M for E {
   state = | S | T(n: Int)
   initial = S
   S, A => T(1)
@@ -24,7 +24,7 @@ fn main() { "中" + ü }
 fn f(r) {\n    match r {\n        Ok(v) => v\n    }\n}
 
 === corpus-0b3b3d97
-machine m() for E {
+machine M for E {
   state = Int
   initial 0
   S A => 1
@@ -97,7 +97,7 @@ effect Counter =
     | Increment -> Unit
     | Get -> Int
 
-impl counter(initial: Int) for Counter {
+impl CounterImpl(initial: Int) for Counter {
     mut value = initial
 
     Increment => {
@@ -108,7 +108,7 @@ impl counter(initial: Int) for Counter {
 }
 
 fn example() {
-    actor(counter(0), fn {
+    actor(CounterImpl(0), fn {
         Task.scope(fn {
             let a = Task.Fork(fn { Counter.Increment })
             let b = Task.Fork(fn { Counter.Increment })
@@ -192,7 +192,7 @@ fn io(flag: Bool) -> Result<String, Io> {
 
 
 === corpus-22e11d2c
-machine m() for E {
+machine M for E {
   stat = Int
 }
 
@@ -204,7 +204,7 @@ error Nope\neffect E =\n    | Get -> Int\nimpl x() for E { Get => Nope }
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -266,22 +266,22 @@ effect Ask =
     | Get -> Int
     | Put(n: Int) -> Unit
     | Try -> Result<Int, Nope>
-impl const(n: Int) for Ask {
+impl Const(n: Int) for Ask {
     Get => n
     Put(_) => ()
     Try => Nope
 }
-impl twice() for Ask {
+impl Twice for Ask {
     Get, resume => resume(1) + resume(2)
     Put(_), resume => resume(())
     Try, resume => resume(Ok(0))
 }
 fn use() { Ask.Put(Ask.Get + 1)
     Ask.Get }
-fn run() { (use() given const(3), use() given twice()) }
-fn aliased() { (a.Get + 1) given const(3) as a }
+fn run() { (use() given Const(3), use() given Twice()) }
+fn aliased() { (a.Get + 1) given Const(3) as a }
 fn live(a: Ask) { a.Get + 1 }
-fn tried() { Ask.Try! given const(1) }
+fn tried() { Ask.Try! given Const(1) }
 
 
 === corpus-2a12bd0f
@@ -294,7 +294,7 @@ effect Board =
     | Apply(from: Int, to: Int) -> Bool
     | Moves -> Int
 
-impl board() for Board {
+impl BoardImpl for Board {
     mut moves = 0
 
     Apply(from, to) => {
@@ -319,7 +319,7 @@ fn check_move(piece, from, to) {
     }
 }
 
-machine game() for Game {
+machine GameMachine for Game {
     state =
         | Choosing(player: String)
         | Jumping(player: String, piece: Int)
@@ -368,7 +368,7 @@ fn double(n: Int) -> Int requires {} { n * 2 }
 error Boom\nfn f() -> Int { Boom }
 
 === corpus-3425b5be
-machine m() {
+machine M {
   effect = | A
   state = Int
   initial 0
@@ -440,7 +440,7 @@ fn city_label(user: User?) -> String {
 === corpus-46a04754
 
 effect Counter = | Next -> Int
-impl count(n) for Counter {
+impl Count(n) for Counter {
     mut i = n
     Next => {
         let value = i
@@ -533,7 +533,7 @@ fn require_user(id: Int) -> Result<User, NotFound | Unavailable> requires Users 
 fn main() { x |> f(_, _) }
 
 === corpus-4f954f00
-machine m() for E {
+machine M for E {
   state = Int
   initial 0
   S, A, k => 1
@@ -547,7 +547,7 @@ impl Display<Int> {
     Show(value) => intrinsic.int_to_string(value)
 }
 
-impl hexadecimal() for Display<Int> {
+impl Hexadecimal for Display<Int> {
     Show(value) => intrinsic.int_to_hex(value)
 }
 
@@ -615,7 +615,7 @@ fn call_bound() {
 
 
 === corpus-51ec4929
-machine m() for E {
+machine M for E {
   state = Int
   initial 0
 }
@@ -677,7 +677,7 @@ fn compare_views() {
 
 
 === corpus-5fad535c
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => Ok(Some(alice))
     Find(_) => Ok(None)
     Count => Ok(1)
@@ -693,7 +693,7 @@ fn error() { error }
 fn main() { x? }
 
 === corpus-616c3019
-impl audited(base: Storage) for Storage {
+impl Audited(base: Storage) for Storage {
     ..base
 
     Write(key, value) => {
@@ -702,7 +702,7 @@ impl audited(base: Storage) for Storage {
     }
 }
 
-impl audit_writes() for Storage {
+impl AuditWrites for Storage {
     ..Storage
 
     Write(key, value) => {
@@ -723,7 +723,7 @@ fn main() { match x {
   1 => 2
 
 === corpus-6388e653
-machine m() for E {
+machine M for E {
   state = Int
   _, A => 1
 }
@@ -745,7 +745,7 @@ fn flat_map_option<A, B>(x: A?, f: fn(A) -> B?) -> B? {
 
 
 === corpus-6aa1f537
-machine m() for E {
+machine M for E {
   state = Int
   initial 0
   S { S { A => 1 } }
@@ -825,10 +825,10 @@ fn count_only() {
 
 
 === corpus-783c60e4
-machine m() { state = Int }
+machine M { state = Int }
 
 === corpus-7b304a00
-machine m() for E {
+machine M for E {
   effect = | A
 }
 
@@ -836,14 +836,14 @@ machine m() for E {
 fn f() -> Int { let x = 1 2 }
 
 === corpus-7c9c72c0
-machine m() for E {
+machine M for E {
   state = Int
   initial 0
   S { T, A => 1 }
 }
 
 === corpus-7d8615d7
-machine m() for E {
+machine M for E {
   state = Int
   initial 0
   S {
@@ -897,7 +897,7 @@ Task.scope(fn(tasks) {
 === corpus-8be1b7ea
 // The ATM machine from spec §6.5 in the prototype's subset: receipts are
 // (account, amount) tuples and accounts are Ints. `Bank` is an ordinary
-// effect: `test_bank` implements it in Telos, or the host answers it.
+// effect: `TestBank` implements it in Telos, or the host answers it.
 
 error BankError
 error NotAuthenticated
@@ -911,7 +911,7 @@ effect ATM =
     | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Int)
@@ -939,7 +939,7 @@ fn session() {
 }
 
 // Requires Bank: the machine needs it and discharges ATM.
-fn main() { session() given atm() }
+fn main() { session() given Atm() }
 
 // A wrong PIN leaves the machine Locked, so the withdrawal is refused.
 fn wrong_pin() {
@@ -948,14 +948,14 @@ fn wrong_pin() {
     (first, second)
 }
 
-fn attempt() { wrong_pin() given atm() }
+fn attempt() { wrong_pin() given Atm() }
 
-impl test_bank(pin: String) for Bank {
+impl TestBank(pin: String) for Bank {
     Authenticate(provided) => if provided == pin { 7 } else { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }
 
-fn offline() { (session() given atm(), attempt()) given test_bank("1234") }
+fn offline() { (session() given Atm(), attempt()) given TestBank("1234") }
 
 
 === corpus-8ca78335
@@ -1005,7 +1005,7 @@ effect Echo =
     | Ask(target: Echo) -> Int
     | Value -> Int
 
-machine echo(value: Int) for Echo {
+machine EchoMachine(value: Int) for Echo {
     state = Int
 
     initial value
@@ -1016,8 +1016,8 @@ machine echo(value: Int) for Echo {
     }
 }
 
-fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
-fn own() { Echo.Ask(me) given echo(1) as me }
+fn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }
+fn own() { Echo.Ask(me) given EchoMachine(1) as me }
 
 
 === corpus-963cb323
@@ -1047,7 +1047,7 @@ error GameOver
 error IllegalMove(reason: String)
 //                ^ property
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
 // <- keyword
 //   ^ function.definition
 //                 ^ variable.parameter
@@ -1091,7 +1091,7 @@ fn draw(f: fn() -> Int requires Clock) -> Int requires { Random, Logger } {
     let text = "a\n"
 //             ^ string
 //               ^ string.escape
-    let r = counting_from(10)
+    let r = CountingFrom(10)
 //          ^ function
 //                        ^ number
     let g = add(1, _)
@@ -1131,7 +1131,7 @@ fn flows() requires {} {
     }
 }
 
-machine atm() for ATM {
+machine Atm for ATM {
 // <- keyword
 //      ^ function.definition
 //                ^ type
@@ -1157,7 +1157,7 @@ machine atm() for ATM {
 effect Pad =
     | Go -> Int
 
-machine padded() for Pad {
+machine Padded for Pad {
     state = | Idle | Busy(n: Int)
     initial Idle
     Busy(n) as s {
@@ -1213,7 +1213,7 @@ fn f(x) {\n    match x {\n        Missing => 1\n        _ => 0\n    }\n}
 effect E<T> = | Op
 
 === corpus-a0e1f20e
-impl h() for E { A => 1 B => 2 }
+impl H for E { A => 1 B => 2 }
 
 === corpus-a126012a
 // Every direct-call construct the prototype interpreter accepts, in one file.
@@ -1226,7 +1226,7 @@ effect Choose =
     | Pick(options: (Int, Int)) -> Bool
     | Maybe(value: Int?) -> Result<Int, String | Bool>
 
-impl console(prefix: String,) for Logger {
+impl Console(prefix: String,) for Logger {
     mut lines = 0
     let tag: String = prefix
 
@@ -1240,7 +1240,7 @@ impl console(prefix: String,) for Logger {
     Flush, resume => resume(())
 }
 
-impl always(answer: Bool) for Choose {
+impl Always(answer: Bool) for Choose {
     Pick(_) => answer
     Maybe(true) => 1
 }
@@ -1285,13 +1285,13 @@ fn pipes(xs) requires {} {
 }
 
 fn installs() -> Int requires { Logger, Choose } {
-    let first = closures() given console("log")
-    let second = (closures() given console("a")) given console("b") as inner
+    let first = closures() given Console("log")
+    let second = (closures() given Console("a")) given Console("b") as inner
     (first, second)
     {
         Logger.Flush
         first
-    } given console("block")
+    } given Console("block")
 }
 
 fn tuples() -> ((Int, Int), Unit) {
@@ -1329,7 +1329,7 @@ effect Echo =
     | Ask(target: Echo) -> Int
     | Value -> Int
 
-machine echo(value: Int) for Echo {
+machine EchoMachine(value: Int) for Echo {
     state = Int
 
     initial value
@@ -1338,8 +1338,8 @@ machine echo(value: Int) for Echo {
     n, Value => (n, n)
 }
 
-fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
-fn own() { Echo.Ask(me) given echo(1) as me }
+fn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }
+fn own() { Echo.Ask(me) given EchoMachine(1) as me }
 
 
 === corpus-a660baaf
@@ -1356,7 +1356,7 @@ let result = [1, 2, 3]
 effect Audit =
     | Calls -> Int
 
-impl audited_bank(limit: Int) for Bank {
+impl AuditedBank(limit: Int) for Bank {
     mut calls = 0
 
     Authenticate(pin) => {
@@ -1372,7 +1372,7 @@ impl audited_bank(limit: Int) for Bank {
 
 === corpus-a9bb6fee
 
-machine toggle() {
+machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -1447,7 +1447,7 @@ effect Game =
     | Resign -> Unit
     | Winner -> Result<Player, InProgress>
 
-machine game() for Game {
+machine GameMachine for Game {
     state =
         | Choosing(player: Player)
         | Jumping(player: Player, piece: Square)
@@ -1550,13 +1550,13 @@ fn checkout(member: Bool) {
     Payments.Charge(amount)
 }
 
-impl cafe() for Catalog {
+impl Cafe for Catalog {
     Price("coffee") => 500
     Price("muffin") => 300
     Price(_) => 0
 }
 
-impl wallet(balance: Int) for Payments {
+impl Wallet(balance: Int) for Payments {
     mut remaining = balance
     Charge(amount) => {
         if remaining >= amount {
@@ -1568,16 +1568,16 @@ impl wallet(balance: Int) for Payments {
     }
 }
 
-impl expect_charge(expected: Int) for Payments {
+impl ExpectCharge(expected: Int) for Payments {
     Charge(amount) => amount == expected
 }
 
 fn main() {
-    (checkout(true) given cafe()) given wallet(1000)
+    (checkout(true) given Cafe()) given Wallet(1000)
 }
 
 fn test_member_discount() {
-    (checkout(true) given cafe()) given expect_charge(720)
+    (checkout(true) given Cafe()) given ExpectCharge(720)
 }
 
 
@@ -1675,7 +1675,7 @@ fn dashboard(id) {
 
 
 === corpus-bca2e8d8
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
@@ -1683,7 +1683,7 @@ impl fixed(value: Int) for Counter {
 
 
 === corpus-be08ff78
-machine counter(start: Int) {
+machine Counter(start: Int) {
   effect = | Inc | Get -> Int
   state = Int
   let base = start
@@ -1755,7 +1755,7 @@ fn twice<A, E, R>(work: fn() -> Result<A, E> requires R)
 
 
 === corpus-cc2245d5
-machine m() for E requires { F, G } {
+machine M for E requires { F, G } {
   state = Int
   initial 0
   s as t, A => t
@@ -1771,7 +1771,7 @@ fn display_name(id: Int) -> Result<String, Unavailable> requires Users {
 
 
 === corpus-ce4e6716
-impl seeded_random(seed: Int) for Random {
+impl SeededRandom(seed: Int) for Random {
     mut state = seed
 
     Int(min, max) => {
@@ -1781,7 +1781,7 @@ impl seeded_random(seed: Int) for Random {
 }
 
 fn roll_pair() -> (Int, Int) requires Logger {
-    (roll(), roll()) given seeded_random(42)
+    (roll(), roll()) given SeededRandom(42)
 }
 
 
@@ -1790,7 +1790,7 @@ fn roll_pair() -> (Int, Int) requires Logger {
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -1807,7 +1807,7 @@ effect Meter =
 // \
 
 === corpus-d0842b0a
-machine m() for E {
+machine M for E {
   state = | S | S
 }
 
@@ -1863,7 +1863,7 @@ let x = 1
 fn main() { é }
 
 === corpus-d9a5b0a7
-machine m() for E {
+machine M for E {
   state = Int
   initial 0
   S { }
@@ -1948,7 +1948,7 @@ fn make_logger(debug: Bool) {
 
 
 === corpus-ecd04ec9
-impl h() for E {
+impl H for E {
   A => 1
   let x = 2
 }
@@ -1963,7 +1963,7 @@ fn f() { let x = 1\n x = 2 }
 
 `state_pattern` is an ordinary pattern (§2.3), so it may carry an alias: `Authenticated(account) as s`. `as` binds tighter than `|` (§2.3.6). Write `A as s | B as s` or `(A | B) as s`.
 
-`operation_case` and `operation_pattern` are the forms of §§5 and 6. `machine atm() for ATM { … }` implements the existing effect `ATM`. The inline form declares the effect in place. It is sugar for a separate `effect` declaration whose name is the machine name given an upper-case first letter, so `machine atm()` declares `Atm`. Use the external form to choose another name. A machine has no canonical form: reject a machine without a name or a parameter list.
+`operation_case` and `operation_pattern` are the forms of §§5 and 6. `machine AtmMachine for ATM { … }` implements the existing effect `ATM`. The inline form declares the effect in place. It is sugar for a separate `effect` declaration whose name is the machine name given an upper-case first letter, so `machine AtmMachine` declares `Atm`. Use the external form to choose another name. A machine has no canonical form: reject a machine without a name or a parameter list.
 
 **State.** `state = | A | B(x: T)` declares a nominal tagged union (§2.3.3) private to the machine. Its constructors are visible only in `initial` and in clause patterns and bodies. Callers can neither name nor observe the state. `state = T` instead uses an existing type, whose constructors keep their ordinary visibility. A machine has exactly one state value per instance.
 
@@ -1976,7 +1976,7 @@ fn f() { let x = 1\n x = 2 }
 The head's bindings, including an alias, are visible in every group clause body together given that clause's operation bindings. They form one scope per expanded clause, so a name used by the head and an operation pattern is a duplicate and is rejected (§2.3.6). The alias is the whole state value matched, typed as the narrowed state case. A head given alternatives follows the alternative rule above: each alternative binds the same names, and an alias must cover every alternative.
 
 ```text
-machine atm() for ATM {
+machine AtmMachine for ATM {
     state =
         | Locked
         | Authenticated(account: Account)
@@ -2005,7 +2005,7 @@ machine atm() for ATM {
 fn f(b: Bool) { if b { 1 } else { "a" } }
 
 === corpus-f14587db
-machine m() for E {
+machine M for E {
   state = Int
   initial 0
   S, A => 1
@@ -2033,7 +2033,7 @@ fn sample_pair() {
 
 
 === corpus-f64a781e
-impl h(n: Int) for E {
+impl H(n: Int) for E {
   mut c = n
   A(x, _), k => k(x)
   B => c
@@ -2083,7 +2083,7 @@ let answers = List.map(ids, Directory.Find)
 
 === corpus-f9cedb52
  keeps an existing type; setup and initial run once, outside.
-machine meter(offset: Int) for Meter {
+machine MeterMachine(offset: Int) for Meter {
     state = Int
 
     let base = Counter.Next
@@ -2115,7 +2115,7 @@ Logger.Info("ready") given log
 
 
 === corpus-fe16281a
-impl h() for E { A as a => 1 }
+impl H for E { A as a => 1 }
 
 === doc-f2aab64d
 fn main() {
@@ -2413,7 +2413,7 @@ effect OpenFile =
     | ReadAll -> Result<String, FileError>
     | Write(text: String) -> Unit
 
-impl opened(handle: Int) for OpenFile {
+impl Opened(handle: Int) for OpenFile {
     ReadLine => File.ReadLine(handle)
     ReadAll => File.ReadAll(handle)
     Write(text) => File.Write(handle, text)
@@ -2860,7 +2860,7 @@ fn main() {
 }
 
 === parser-3b636b8d
-machine counter() {
+machine Counter {
   effect = | Inc
   state = Int
   initial 0
@@ -2955,7 +2955,7 @@ fn main() {
 === parser-49fbbf14
 effect D =
     | Find(id: Int) -> Int
-impl h() for D {
+impl H for D {
     Find(id) => id
     return(v) => (v, 1)
 }
@@ -3116,7 +3116,7 @@ fn main() {
 }
 
 === parser-6c98495e
-impl h() for Ask { Get with k => k(1) }
+impl H for Ask { Get with k => k(1) }
 
 === parser-6f929987
 effect E = | ..F
@@ -3165,7 +3165,7 @@ fn main() {
 }
 
 === parser-7910b17b
-machine m() {
+machine M {
   effect =
     Inc -> Int
   state = Int
@@ -3192,7 +3192,7 @@ machine m() {
             return Err(self.expected(
 
 === parser-799d4443
-machine door() for Door {
+machine DoorMachine for Door {
   state = | Open | Closed(n: Int)
   initial Open
   Open, Close => Closed(1)
@@ -3334,7 +3334,7 @@ fn main() {
 
 === parser-89cfbe23
 error Oops(code: Int)
-impl h(n: Int) for Ask {
+impl H(n: Int) for Ask {
   mut count = n
   Read(k), resume => resume(count)
 }
@@ -3498,7 +3498,7 @@ fn with(resume: Int) { resume }
 
 === parser-9da6eeca
 effect E<T> = | A(value: T) -> T
-impl shown<T>() for E<T?> { A(value) => value }
+impl Shown<T> for E<T?> { A(value) => value }
 fn twice<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R { f() + f() }
 fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
 
@@ -3506,12 +3506,12 @@ fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
 effect E = A |
 
 === parser-a040415b
-impl h() for Ask {
+impl H for Ask {
  Get, _ => 7
  Put(v), k => k(v)
 }
 fn f() { Ask.Get
- given h() }
+ given H() }
 
 === parser-a117c68b
 fn main() {
@@ -3730,7 +3730,7 @@ fn main() {
 }
 
 === parser-c1227c76
-machine m() {
+machine M {
   effect = | Inc -> Int
   state = Int
   initial 0
@@ -3888,7 +3888,7 @@ fn main() { f { a: 1 } }
 fn main() { x |> f(1) }
 
 === parser-dd20340e
-impl h() for E {
+impl H for E {
   A ?> true => 1
 }
 
@@ -3959,7 +3959,7 @@ fn main() {
 }
 
 === parser-e497a735
-machine m() {
+machine M {
   effect =   Inc -> Int
   state = Int
   initial 0
@@ -4066,7 +4066,7 @@ fn main() {
 fn main() { ready(x) ? { 1 } ?? ready(y) ? { 2 } }
 
 === parser-f4708df1
-machine m() for Ask {
+machine M for Ask {
  state = Int
  initial 0
  _, Get, _ => 1

@@ -185,7 +185,7 @@ fn next() -> Int requires Counter {
 }
 
 fn main() -> Int requires {} {
-    next() given other.zero()
+    next() given other.Zero()
 }
 
 
@@ -198,7 +198,7 @@ pub effect Counter =
 pub effect Counter =
     | Next -> Int
 
-pub impl zero() for Counter {
+pub impl Zero for Counter {
     Next => 0
 }
 
@@ -1362,7 +1362,7 @@ fn main() requires Log {
 // Explicit state operations under two independently installed counters.
 effect Counter = Next -> Int
 
-impl counter() for Counter {
+impl CounterImpl for Counter {
     mut count = 0
     Next => {
         count += 1
@@ -1374,7 +1374,7 @@ fn main() requires {} {
     ({
         let alias = b
         (a.Next, alias.Next, b.Next)
-    } given counter as b) given counter as a
+    } given CounterImpl as b) given CounterImpl as a
 }
 
 
@@ -1471,13 +1471,13 @@ fn main() requires Log {
 effect Logger =
     | Info(message: String) -> Unit
 
-impl to_file(file: OpenFile) for Logger {
+impl ToFile(file: OpenFile) for Logger {
     Info(message) => file.Write(message)
 }
 
 fn file_logger(path: String, body) {
     File.open(path, fn(file) {
-        body() given to_file(file)
+        body() given ToFile(file)
     })!
 }
 
@@ -1567,13 +1567,13 @@ fn main() requires Log {
 effect Logger =
     | Info(message: String) -> Unit
 
-impl to_file(file: OpenFile) for Logger {
+impl ToFile(file: OpenFile) for Logger {
     Info(message) => file.Write(message)
 }
 
 fn file_logger(path: String, body) {
     File.open(path, fn(file) {
-        body() given to_file(file)
+        body() given ToFile(file)
     })!
 }
 
@@ -2749,7 +2749,7 @@ fn f() { y }
 
 === src-0efa0158
 effect Ask = | Get(n: Int) -> Int
-impl x() for Ask { Get(1) => 1
+impl X for Ask { Get(1) => 1
  Get(2) => 2
 }
 
@@ -2767,7 +2767,7 @@ import counters
 import counters/local as local_counter
 
 fn main() {
-    counters.pair() given local_counter.counting_from(10)
+    counters.pair() given local_counter.CountingFrom(10)
 }
 
 
@@ -2783,7 +2783,7 @@ pub fn pair() {
 --- counters/local
 import counters.{Counter}
 
-pub impl counting_from(start: Int) for Counter {
+pub impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -2808,7 +2808,7 @@ fn g(y: A) -> Int { f(y) }
 import spans
 import spans.{window as w, Window, Pick}
 
-impl widening() for Pick {
+impl Widening for Pick {
     Widen(r) => -2..5
 }
 
@@ -2842,7 +2842,7 @@ fn slices() -> (Int, Int) {
 }
 
 fn widened() -> Range {
-    Pick.Widen(0..1) given widening()
+    Pick.Widen(0..1) given Widening()
 }
 
 
@@ -2927,13 +2927,13 @@ fn main() requires Log {
 effect Logger =
     | Info(message: String) -> Unit
 
-impl to_file(file: OpenFile) for Logger {
+impl ToFile(file: OpenFile) for Logger {
     Info(message) => file.Write(message)
 }
 
 fn file_logger(path: String, body) {
     File.open(path, fn(file) {
-        body() given to_file(file)
+        body() given ToFile(file)
     })!
 }
 
@@ -2951,7 +2951,7 @@ fn main() {
 import counters
 import other
 
-impl hundred() for other.Counter {
+impl Hundred for other.Counter {
     Next => 100
 }
 
@@ -2960,7 +2960,7 @@ fn both() -> (Int, Int) requires { counters.Counter, other.Counter } {
 }
 
 fn main() {
-    both() given { counters.one(), hundred() }
+    both() given { counters.One(), Hundred() }
 }
 
 
@@ -2968,7 +2968,7 @@ fn main() {
 pub effect Counter =
     | Next -> Int
 
-pub impl one() for Counter {
+pub impl One for Counter {
     Next => 1
 }
 
@@ -2996,7 +2996,7 @@ import counters
 import facade
 import facade.{Counter as Tally}
 
-impl ones() for facade.Counter {
+impl Ones for facade.Counter {
     mut n = 0
 
     Next => {
@@ -3006,7 +3006,7 @@ impl ones() for facade.Counter {
 }
 
 fn main() {
-    (counters.Counter.Next, facade.Counter.Next, Tally.Next, facade.base.Counter.Next) given ones()
+    (counters.Counter.Next, facade.Counter.Next, Tally.Next, facade.base.Counter.Next) given Ones()
 }
 
 
@@ -3037,12 +3037,12 @@ fn flipped() -> (Bool, Bool) requires Toggle {
 }
 
 fn main() {
-    (flipped() given switches.toggle(), switches.described(), switches.doubled())
+    (flipped() given switches.Toggle(), switches.described(), switches.doubled())
 }
 
 
 --- switches
-pub machine toggle() {
+pub machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -3063,7 +3063,7 @@ effect Store =
     | Put(n: Int)
     | Get -> Int
 
-impl cell() for Store {
+impl Cell for Store {
     mut value = 0
 
     Put(n) => {
@@ -3072,7 +3072,7 @@ impl cell() for Store {
     Get => value
 }
 
-impl doubling(base: Store) for Store {
+impl Doubling(base: Store) for Store {
     ..base
 
     Put(n) => base.Put(n * 2)
@@ -3093,7 +3093,7 @@ pub fn doubled() -> Int {
     ({
         Store.Put(21)
         Store.Get
-    } given doubling(inner)) given cell() as inner
+    } given Doubling(inner)) given Cell() as inner
 }
 
 
@@ -3154,13 +3154,13 @@ fn f() -> Int requires Counter { Counter.Next }
 effect Logger =
     | Info(message: String) -> Unit
 
-impl to_file(file: OpenFile) for Logger {
+impl ToFile(file: OpenFile) for Logger {
     Info(message) => file.Write(message)
 }
 
 fn file_logger(path: String, body) {
     File.open(path, fn(file) {
-        body() given to_file(file)
+        body() given ToFile(file)
     })!
 }
 
@@ -3217,7 +3217,7 @@ effect Store =
     | Put(x: Int) -> Unit
     | All -> Int
 
-impl store() for Store {
+impl StoreImpl for Store {
     mut items = 0
     Put(x) => {
         Log.Ev("put")
@@ -3227,7 +3227,7 @@ impl store() for Store {
 }
 
 fn main() -> Int requires Log {
-    actor(store(), fn {
+    actor(StoreImpl(), fn {
         Task.scope(fn {
             let a = Task.Fork(fn { Store.Put(1) })
             let b = Task.Fork(fn { Store.Put(2) })

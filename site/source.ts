@@ -11,12 +11,12 @@ fn label(item: String) -> String requires Shop {
     }
 }
 
-impl fixed_stock(count: Int) for Shop {
+impl FixedStock(count: Int) for Shop {
     Stock(item) => count
 }
 
 fn main() {
-    label("tea") given fixed_stock(1)
+    label("tea") given FixedStock(1)
 }`;
 
 /** What \`main()\` prints for LANDING_SOURCE. */

@@ -111,7 +111,7 @@ test "a run that waits for nothing releases what it holds before it ends" {
 const BREAKS: str = """
     effect Log = | Ev(label: String) -> Unit
     effect Keep = | Use -> Unit
-    impl keeper() for Keep {
+    impl Keeper for Keep {
         Use => bracket(fn { () }, fn(_) { Log.Ev("released") }, fn(_) { Log.Ev("use") })
     }
     fn breaks() requires NEEDS {
@@ -127,7 +127,7 @@ const BREAKS: str = """
 
 test "a defect stays the outcome when the host cancels while it waits for tasks to end" {
     let direct = BREAKS.replace("WORK", "bracket(fn { () }, fn(_) { Log.Ev(\"released\") }, fn(_) { Log.Ev(\"use\") })").replace("NEEDS", "Log").replace("MAIN", "breaks()")
-    let served = BREAKS.replace("WORK", "Keep.Use").replace("NEEDS", "{ Log, Keep }").replace("MAIN", "actor(keeper(), fn { breaks() })")
+    let served = BREAKS.replace("WORK", "Keep.Use").replace("NEEDS", "{ Log, Keep }").replace("MAIN", "actor(Keeper(), fn { breaks() })")
     for text in [direct, served] {
         let x = started(text, ["Log"])?
         let _ = next(mut x)
@@ -217,7 +217,7 @@ test "a cancel during a child's release cancels the whole run" {
     assert next(mut x) == "cancelled"
 }
 
-const ACTOR: str = "effect Log =\n    | Ev(label: String) -> Unit\neffect Store =\n    | Put(label: String) -> Unit\nerror Boom\nimpl store() for Store {\n    mut items = 0\n    Put(label) => {\n        Log.Ev(label)\n        items = items + 1\n    }\n}\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            actor(store(), fn {\n                bracket(fn { () }, fn(_) { Store.Put(\"close\") }, fn(_) { Store.Put(\"use\") })\n            })\n        })\n        let b = Task.Fork(fn {\n            Log.Ev(\"b\")\n            Boom\n        })\n        ()\n    })\n}\n"
+const ACTOR: str = "effect Log =\n    | Ev(label: String) -> Unit\neffect Store =\n    | Put(label: String) -> Unit\nerror Boom\nimpl Memory() for Store {\n    mut items = 0\n    Put(label) => {\n        Log.Ev(label)\n        items = items + 1\n    }\n}\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            actor(Memory(), fn {\n                bracket(fn { () }, fn(_) { Store.Put(\"close\") }, fn(_) { Store.Put(\"use\") })\n            })\n        })\n        let b = Task.Fork(fn {\n            Log.Ev(\"b\")\n            Boom\n        })\n        ()\n    })\n}\n"
 
 test "an actor serves the cleanup of its callers when they are cancelled" {
     // `b` fails, which cancels `a`.

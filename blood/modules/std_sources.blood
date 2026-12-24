@@ -86,7 +86,7 @@ fn is_err(answer: Json) -> Bool {
 
 // Answers each request to F with the kept answer. Without one it asks the outer implementation
 // of F and keeps what it says for `seconds`. An `Err` is passed on and not kept.
-pub impl cached<F>(seconds: Int) for F requires { Cache, F } {
+pub impl Cached<F>(seconds: Int) for F requires { Cache, F } {
     [k](args) => {
         let (name, arguments) = described(Effect<F>.[k](args))
         kept(name, arguments) ?? {
@@ -101,7 +101,7 @@ pub impl cached<F>(seconds: Int) for F requires { Cache, F } {
 type Entry = { operation: String, arguments: Json, answer: Json }
 
 // Keeps every answer until the handled code ends. It has no clock, so `seconds` is ignored.
-pub impl memory() for Cache {
+pub impl Memory for Cache {
     mut entries: List<Entry> = []
     Lookup(operation, arguments) => {
         mut found: Json? = None
@@ -330,7 +330,7 @@ pub effect Parameters =
     | Add(param: Param) -> Unit
     | All -> List<Param>
 
-impl collecting_params() for Parameters {
+impl CollectingParams for Parameters {
     mut params: List<Param> = []
     Add(p) => {
         params = [..params, p]
@@ -342,7 +342,7 @@ pub effect Commands =
     | Add(child: Command<Output>) -> Unit
     | All -> List<Command<Output>>
 
-impl collecting_commands() for Commands {
+impl CollectingCommands for Commands {
     mut children: List<Command<Output>> = []
     Add(child) => {
         children = [..children, child]
@@ -354,7 +354,7 @@ pub fn app(name: String, about: String, body: fn() -> Unit requires { Parameters
     {
         body()
         group(name, about, Parameters.All, Commands.All)
-    } given { collecting_params(), collecting_commands() }
+    } given { CollectingParams, CollectingCommands }
 }
 
 pub fn branch(name: String, about: String, body: fn() -> Unit requires { Parameters, Commands }) requires Commands {
@@ -367,7 +367,7 @@ pub fn leaf(name: String, about: String, body: fn() -> Handler requires Paramete
     {
         let handler = body()
         command(name, about, Parameters.All, handler)
-    } given collecting_params()
+    } given CollectingParams
 }
 
 pub fn on(name: String, about: String, body: fn() -> Handler requires Parameters) requires Commands {
@@ -2658,14 +2658,14 @@ type Source = Random(state: Int) | Tape(recorded: List<Int>, at: Int)
 type Run = { verdict: Verdict, tape: List<Int>, notes: List<String>, rest: Source, fits: Bool }
 
 // The first failed assertion ends the run.
-impl judging() for Assert {
+impl Judging for Assert {
     Pass => ()
     Fail(message), _ => Verdict.Broke(message)
     Stop(message), _ => Verdict.Broke(message)
     return(_) => Verdict.Survived
 }
 
-impl drawing(from: Source) for Draw {
+impl DrawingFrom(from: Source) for Draw {
     mut source = from
     mut tape: List<Int> = []
     mut notes: List<String> = []
@@ -2694,8 +2694,8 @@ impl drawing(from: Source) for Draw {
 
 fn run_from(source: Source, body: fn() -> () requires { Draw, Assert }) -> Run {
     {
-        body() given judging()
-    } given drawing(source)
+        body() given Judging
+    } given DrawingFrom(source)
 }
 
 fn front(items: List<Int>, count: Int) -> List<Int> {
@@ -3203,7 +3203,7 @@ effect Work<A, B> =
     | Done(at: Int, answer: B) -> ()
     | Answers -> List<(Int, B)>
 
-impl work<A, B>(items: List<A>) for Work<A, B> {
+impl Queue<A, B>(items: List<A>) for Work<A, B> {
     mut taken = 0
     mut answers: List<(Int, B)> = []
     Take => {
@@ -3228,7 +3228,7 @@ fn earlier<B>(a: (Int, B), b: (Int, B)) -> Bool {
 // `transform` of each item, in the order of `items`. At most `limit` calls run at once, and at
 // least one. Each of that many tasks takes the next item when it is done with one.
 pub fn map<A, B, R>(items: List<A>, limit: Int, transform: fn(A) -> B requires R) -> List<B> requires R {
-    actor(work(items), fn {
+    actor(Queue(items), fn {
         Task.scope(fn(tasks) {
             for _ in 1..int.clamp(limit, 1, list.length(items)) {
                 tasks.Fork(fn {

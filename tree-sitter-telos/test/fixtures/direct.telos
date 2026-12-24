@@ -49,12 +49,12 @@ fn lookups(id) {
 }
 
 fn clients(config) {
-    fetch() <- retry(3) given client(config)
-    (fetch() given client(config)) <- retry(3)
+    fetch() <- retry(3) given Client(config)
+    (fetch() given Client(config)) <- retry(3)
     {
         let first = Counter.Next
         (first, Counter.Next)
-    } given counting_from(10)
+    } given CountingFrom(10)
 }
 
 fn migrate(source: Database, destination: Database) {

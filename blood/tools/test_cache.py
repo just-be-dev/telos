@@ -114,7 +114,7 @@ fn asks() -> Int requires Log { Log.Ev("a") + 1 }
 fn lost(k: String) -> Result<Int, Lost> { Err(Lost(k)) }
 """)
 write("warns.telos", """effect Ask = | Get(n: Int) -> Int
-impl x() for Ask {
+impl X for Ask {
     Get(1) => 2
 }
 fn main() -> Int { 1 }

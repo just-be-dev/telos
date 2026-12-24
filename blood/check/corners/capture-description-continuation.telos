@@ -1,20 +1,20 @@
 effect Counter = | Next -> Int
 effect Sink = | Put(f: fn(Int) -> Int) -> Int
-impl keep() for Counter {
+impl Keep for Counter {
     Next, k => {
         let d = Effect<Sink>.Put(k)
         Effect.perform(d)
         Effect.perform(d)
     }
 }
-impl other() for Counter {
+impl Other for Counter {
     Next, k => {
         let d = Effect<Sink>.Put(k)
         k(1)
         Effect.perform(d)
     }
 }
-impl third() for Counter {
+impl Third for Counter {
     Next, k => Effect.perform(Effect<Sink>.Put(k)) + k(1)
 }
-fn main() { Counter.Next given keep() }
+fn main() { Counter.Next given Keep() }

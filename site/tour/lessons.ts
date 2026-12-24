@@ -349,17 +349,17 @@ fn main() {
     intro:
       "A handler supplies the answers for an effect’s operations. `impl` defines one, and `given` installs it for the expression on its left.",
     explanation:
-      '`fixed` answers every `AskName` call with the name it was given. With `given fixed("Ada")` installed, the call no longer reaches the host, so the program runs without asking you. The `Host.AskName` call itself is unchanged, which is how you test code that would otherwise wait for input.',
+      '`Fixed` answers every `AskName` call with the name it was given. With `given Fixed("Ada")` installed, the call no longer reaches the host, so the program runs without asking you. The `Host.AskName` call itself is unchanged, which is how you test code that would otherwise wait for input.',
     challenge:
-      "Change the name passed to `fixed`. Then remove the `given` clause to answer it yourself again.",
+      "Change the name passed to `Fixed`. Then remove the `given` clause to answer it yourself again.",
     source: `${greeter}
 
-impl fixed(answer: String) for Host {
+impl Fixed(answer: String) for Host {
     AskName => answer
 }
 
 fn main() {
-    let name = Host.AskName given fixed("Ada")
+    let name = Host.AskName given Fixed("Ada")
     "Hello, {name}!"
 }`,
   },
@@ -370,13 +370,13 @@ fn main() {
     intro:
       "A handler can keep state between calls. Declare a variable with `mut` inside the `impl`, and every call the installed handler answers sees the same variable.",
     explanation:
-      "`counting_from(10)` starts `current` at 10. Each `Next` returns the current value and then adds one. `given` installs one handler for the whole of `(pair(), pair())`, so all four calls share it and the numbers keep climbing.",
+      "`CountingFrom(10)` starts `current` at 10. Each `Next` returns the current value and then adds one. `given` installs one handler for the whole of `(pair(), pair())`, so all four calls share it and the numbers keep climbing.",
     challenge:
       "Start the counter at `100`. Work out the second pair before you look at the result.",
     source: `effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -391,7 +391,7 @@ fn pair() -> (Int, Int) {
 }
 
 fn main() {
-    (pair(), pair()) given counting_from(10)
+    (pair(), pair()) given CountingFrom(10)
 }`,
   },
   {
@@ -407,7 +407,7 @@ fn main() {
     | Ticket -> Unit
     | Pass -> Bool
 
-machine gate() for Gate {
+machine Turnstile for Gate {
     state =
         | Locked
         | Open
@@ -424,7 +424,7 @@ fn visit() {
 }
 
 fn main() {
-    visit() given gate()
+    visit() given Turnstile
 }`,
   },
   {
@@ -480,7 +480,7 @@ fn main() {
     intro:
       "Tests are ordinary Telos code that uses the standard library’s `std/test`. `test` names a case and holds its checks, `suite` groups cases, and `run` runs them all.",
     explanation:
-      "The first line imports the functions the tests use. `greeting` asks the host for a name, so each case installs `fixed` to answer instead, and the tests run without waiting for you. `run` returns `Ok` with the counts when every case passes. Otherwise it returns an `Err` with a line for each failed check. On the command line, `telos run` prints the same result and exits with an error status when a case fails.",
+      "The first line imports the functions the tests use. `greeting` asks the host for a name, so each case installs `Fixed` to answer instead, and the tests run without waiting for you. `run` returns `Ok` with the counts when every case passes. Otherwise it returns an `Err` with a line for each failed check. On the command line, `telos run` prints the same result and exits with an error status when a case fails.",
     challenge:
       "Change `stranger` to `friend` in `greeting`. Which case fails, and what did it expect? Fix the test, then add a case of your own.",
     source: `import std/test.{expect_equal, run, suite, test}
@@ -492,7 +492,7 @@ fn greeting() -> String {
     name == "" ? "Hello, stranger!" ?? "Hello, {name}!"
 }
 
-impl fixed(answer: String) for Host {
+impl Fixed(answer: String) for Host {
     AskName => answer
 }
 
@@ -500,11 +500,11 @@ fn main() {
     run([
         suite("greeting", [
             test("uses the name") {
-                let text = greeting() given fixed("Ada")
+                let text = greeting() given Fixed("Ada")
                 expect_equal(text, "Hello, Ada!")
             },
             test("copes without a name") {
-                let text = greeting() given fixed("")
+                let text = greeting() given Fixed("")
                 expect_equal(text, "Hello, stranger!")
             },
         ]),

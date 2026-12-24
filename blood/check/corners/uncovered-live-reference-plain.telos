@@ -3,10 +3,10 @@ impl Db {
     get => 1
     put(n) => n
 }
-impl mem() for Db {
+impl Mem for Db {
     get => 2
     put(n) => 3
 }
 fn needs() requires Db { Db.put(Db.get) }
-fn main() requires {} { { (needs(), Db.get, { needs() } given d) given mem() } given mem() as d }
+fn main() requires {} { { (needs(), Db.get, { needs() } given d) given Mem() } given Mem() as d }
 fn param(d: Db) requires {} { (Db.get, needs()) given d }

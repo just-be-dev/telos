@@ -1,6 +1,6 @@
 // The ATM machine from spec §6.5: receipts are
 // (account, amount) tuples and accounts are Ints. `Bank` is an ordinary
-// effect: `test_bank` implements it in Telos, or the host answers it.
+// effect: `TestBank` implements it in Telos, or the host answers it.
 
 error BankError
 error NotAuthenticated
@@ -14,7 +14,7 @@ effect ATM =
     | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine atm() for ATM {
+machine Atm for ATM {
     state =
         | Locked
         | Authenticated(account: Int)
@@ -43,7 +43,7 @@ fn session() {
 
 // Requires Bank: the machine needs it and discharges ATM.
 fn main() {
-    session() given atm()
+    session() given Atm
 }
 
 // A wrong PIN leaves the machine Locked, so the withdrawal is refused.
@@ -54,14 +54,14 @@ fn wrong_pin() {
 }
 
 fn attempt() {
-    wrong_pin() given atm()
+    wrong_pin() given Atm
 }
 
-impl test_bank(pin: String) for Bank {
+impl TestBank(pin: String) for Bank {
     Authenticate(provided) => provided == pin ? 7 ?? BankError
     Withdraw(account, amount) => (account, amount)
 }
 
 fn offline() {
-    (session() given atm(), attempt()) given test_bank("1234")
+    (session() given Atm, attempt()) given TestBank("1234")
 }

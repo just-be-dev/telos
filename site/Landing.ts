@@ -109,7 +109,7 @@ export const Landing = LandingDef.make({
               " function needs a stock count, so it calls ",
               h.code.children("Shop.Stock"),
               " like a function. ",
-              h.code.children("fixed_stock"),
+              h.code.children("FixedStock"),
               " is a handler that always returns the same count, and ",
               h.code.children("given"),
               " uses it for this one call.",
@@ -136,16 +136,16 @@ export const Landing = LandingDef.make({
               .children(
                 h.li.children(
                   "Change ",
-                  h.code.children("fixed_stock(1)"),
+                  h.code.children("FixedStock(1)"),
                   " to ",
-                  h.code.children("fixed_stock(12)"),
+                  h.code.children("FixedStock(12)"),
                   ". The same ",
                   h.code.children("label"),
                   " function gives a different result.",
                 ),
                 h.li.children(
                   "Delete ",
-                  h.code.children("given fixed_stock(1)"),
+                  h.code.children("given FixedStock(1)"),
                   ". With no handler in the script, the request goes to the host. Here the host is this page, so it asks you for the count.",
                 ),
                 h.li.children(

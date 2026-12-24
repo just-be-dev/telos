@@ -1,9 +1,9 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter {
+impl From(n: Int) for Counter {
     mut k = n
     Next => k
 }
-impl fixed(n: Int) for Counter { Next => n }
+impl Fixed(n: Int) for Counter { Next => n }
 fn main() {
     mut m = 1
     boundary(fn(exit) {
@@ -16,7 +16,7 @@ fn main() {
                 let r = { a: c, b: fn { m } }
                 tasks.Fork(fn { r.a.Next + r.b() })
                 1
-            } given from(1) as c) given fixed(2) as d
+            } given From(1) as c) given Fixed(2) as d
         })!
         3
     })

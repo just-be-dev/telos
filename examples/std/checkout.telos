@@ -17,7 +17,7 @@ error BadQuantity(name: String, quantity: Int)
 effect Catalog =
     | Price(name: String) -> Int?
 
-impl shop() for Catalog {
+impl Shop for Catalog {
     Price(name) => match name {
         "apple" => 40
         "bread" => 250
@@ -60,5 +60,5 @@ fn checkout(cart: List<(String, Int)>) -> String requires Catalog {
 // expect: ["total 13.20; largest line 9.50", "total 0.00; largest line nothing", "no such item: cake", "cannot buy -1 of tea"]
 fn main() {
     let carts = [[("apple", 3), ("tea", 2), ("bread", 1)], [], [("apple", 1), ("cake", 1), ("tea", -1)], [("tea", -1), ("cake", 1)]]
-    list.map(carts, checkout) given shop()
+    list.map(carts, checkout) given Shop
 }

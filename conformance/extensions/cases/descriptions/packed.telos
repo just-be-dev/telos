@@ -1,7 +1,7 @@
 effect Reader = Read(path: String) -> String
 effect Workspace = ..Reader | Write(value: String) -> Unit
 
-impl approved() for Workspace {
+impl Approved for Workspace {
     Read(path) => "read {path}"
     Write(value) => ()
 }
@@ -28,5 +28,5 @@ fn requests() -> List<Effect<Workspace>> requires {} {
 
 fn main() {
     let items = requests()
-    (observe(items[0]), observe(items[1])) given approved()
+    (observe(items[0]), observe(items[1])) given Approved
 }

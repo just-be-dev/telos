@@ -51,10 +51,10 @@ fn nested() requires Log {
 effect Ask =
     | Question -> Int
 
-impl abort() for Ask {
+impl Abort for Ask {
     Question, resume => 0
 }
 
 fn discarded() requires Log {
-    open("acq", "rel", fn(_) { Ask.Question + 1 }) given abort()
+    open("acq", "rel", fn(_) { Ask.Question + 1 }) given Abort
 }

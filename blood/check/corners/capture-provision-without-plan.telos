@@ -1,13 +1,13 @@
 effect A = | Put(f: fn() -> Int) -> Int
 effect B = | Get -> Int
-impl a() for A { Put(f) => B.Get }
-impl b() for B { Get => A.Put(fn { 1 }) }
+impl AImpl for A { Put(f) => B.Get }
+impl BImpl for B { Get => A.Put(fn { 1 }) }
 fn main() {
     ({
         mut n = 1
         A.Put(fn { n })
         A.Put(fn { d.Get })
-        ({ A.Put(fn { c.Get }) }) given b() as c
-    }) given { a(), b() }
+        ({ A.Put(fn { c.Get }) }) given BImpl() as c
+    }) given { AImpl(), BImpl() }
 }
-fn other(x) { ({ ({ A.Put(fn { c.Get }) }) given b() as c }) given { x, b() } }
+fn other(x) { ({ ({ A.Put(fn { c.Get }) }) given BImpl() as c }) given { x, BImpl() } }

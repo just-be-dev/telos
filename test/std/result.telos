@@ -6,7 +6,7 @@ import std/result
 effect Counter =
     | Next -> Int
 
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -69,7 +69,7 @@ fn test_fallback_evaluation() {
             Err(_) => Counter.Next
         }
         (eager, success, failure, Counter.Next)
-    } given counting(10)
+    } given Counting(10)
 }
 
 // The error set passes through: a typed caller still sees Negative.
@@ -95,7 +95,7 @@ fn test_map_callback_effect() {
             Counter.Next
         })
         (a, b, Counter.Next)
-    } given counting(10)
+    } given Counting(10)
 }
 
 // and_then unions the error sets of both steps.
@@ -142,7 +142,7 @@ fn test_traverse_stops_early() {
             non_negative(n)
         })
         (r, Counter.Next)
-    } given counting(0)
+    } given Counting(0)
 }
 
 // A traverse in a function with its own error set forwards with `!`.

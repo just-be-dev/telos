@@ -10,7 +10,7 @@ effect Visits =
     | Count(page: String) -> Int
     | Add(page: String, by: Int) -> Int
 
-impl remote() for Visits {
+impl Remote for Visits {
     Count(page), resume => match receive(send(Effect<Visits>.Count(page))) {
         Ok(n) => resume(n)
         Err(e) => Err(e)
@@ -36,10 +36,10 @@ fn banner() -> String requires Visits {
 }
 
 fn client() -> Result<String, Unreachable> requires Wire {
-    banner() given remote()
+    banner() given Remote
 }
 
-impl counter(start: Int) for Visits {
+impl Counter(start: Int) for Visits {
     mut n = start
     Count(page) => n
     Add(page, by) => {
@@ -48,7 +48,7 @@ impl counter(start: Int) for Visits {
     }
 }
 
-impl loopback() for Wire {
+impl Loopback for Wire {
     Call(operation, arguments) => match serve(operation, arguments) {
         Ok(json) => json
         Err(DecodeError(reason)) => Unreachable(reason)
@@ -57,24 +57,24 @@ impl loopback() for Wire {
 
 // expect: Ok("40 visits, then 42")
 fn main() requires {} {
-    client() given { loopback(), counter(40) }
+    client() given { Loopback, Counter(40) }
 }
 
 // expect: (Err(DecodeError("unknown operation Reset")), Err(DecodeError("missing field page")), Err(DecodeError("expected integer")))
 fn refused() requires {} {
-    (serve("Reset", Object([])), serve("Count", Object([])), serve("Add", Object([("page", Text("home")), ("by", Text("2"))]))) given counter(0)
+    (serve("Reset", Object([])), serve("Count", Object([])), serve("Add", Object([("page", Text("home")), ("by", Text("2"))]))) given Counter(0)
 }
 
-impl answering(answer: Json) for Wire {
+impl Answering(answer: Json) for Wire {
     Call(operation, arguments) => answer
 }
 
-impl down() for Wire {
+impl Down for Wire {
     Call(operation, arguments) => Unreachable("no connection")
 }
 
 // Both stop at the request, where `remote` was installed.
 // expect: (Err(Unreachable("no connection")), Err(Unreachable("unexpected answer: expected integer")), Ok("1 visits, then 1"))
 fn failures() requires {} {
-    (client() given down(), client() given answering(Text("one")), client() given answering(Integer(1)))
+    (client() given Down, client() given Answering(Text("one")), client() given Answering(Integer(1)))
 }

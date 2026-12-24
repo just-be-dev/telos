@@ -1,9 +1,9 @@
 effect Door = | Open(b: Bool) -> Unit | Knock -> Int | Shut -> Unit
-machine door() for Door {
+machine DoorMachine for Door {
     state = (Int, Bool)
     initial (0, true)
     (0, true), Open(_) => (1, false)
     (n, _), Open(true) => (n, true)
     (_, true), Knock => ((1, true), 1)
 }
-fn main() { Door.Open(true) given door() }
+fn main() { Door.Open(true) given DoorMachine() }

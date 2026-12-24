@@ -7,7 +7,7 @@ effect Left = ..Reader<Int>
 effect Right = ..Reader<Int>
 effect Store = ..Left | ..Right | reset -> Unit | has(key: String) -> Bool
 
-impl store() for Store {
+impl MemoryStore for Store {
     read(key) => 42
     reset => ()
     has(key) => key == "x"
@@ -50,15 +50,15 @@ fn answer(name: String, args: Json) -> Result<Json, DecodeError> requires Store 
 // expect: (Ok(Integer(42)), Ok(Boolean(true)), Ok(Null))
 fn test_dispatch() requires {} {
     let args = Object([("key", Text("x"))])
-    (answer("read", args), answer("has", args), answer("reset", Object([]))) given store()
+    (answer("read", args), answer("has", args), answer("reset", Object([]))) given MemoryStore
 }
 
 effect Toggle = flip(enabled: Bool) -> Bool
-impl toggle() for Toggle {
+impl Flipping for Toggle {
     flip(enabled) => enabled == false
 }
 
-impl flags() for Codec<Bool> {
+impl Flags for Codec<Bool> {
     encode(value) => value ? {
         Text("on")
     } ?? {
@@ -84,6 +84,6 @@ fn flip() requires p: Protocol<Toggle> {
 fn test_custom_wire() requires {} {
     {
         let pending = flip()!
-        Ok((toggle_catalog(), perform_encoded(pending) given toggle()))
-    } given flags()
+        Ok((toggle_catalog(), perform_encoded(pending) given Flipping))
+    } given Flags
 }

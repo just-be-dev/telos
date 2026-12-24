@@ -1,7 +1,7 @@
 effect Show<T> = | show(value: T) -> String
 effect Door = | Open -> String
 impl<A> Show<(A, A)> { show(value) => "same" }
-machine door() for Door {
+machine DoorMachine for Door {
     state = Shut | Ajar(n: Int)
     initial Shut
     Shut as s, Open => (Ajar(1), Show.show((s, s)))

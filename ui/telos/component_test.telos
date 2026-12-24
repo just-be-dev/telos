@@ -73,7 +73,7 @@ fn disconnect_check() -> Bool requires Registry {
 }
 
 pub fn disconnect_during_delivery() -> Bool {
-    disconnect_check() given component.registry
+    disconnect_check() given component.MemoryRegistry
 }
 
 fn silent(_: Int) -> Unit {}
@@ -91,7 +91,7 @@ pub fn until_cancelled() -> Unit requires ui.Dom {
         component.mount(cleanup) {
             component.snapshot("child")
         }
-    } given component.registry
+    } given component.MemoryRegistry
 }
 
 fn stale_check() -> Bool requires Registry {
@@ -115,5 +115,5 @@ fn stale_check() -> Bool requires Registry {
 }
 
 pub fn stale_actions() -> Bool {
-    stale_check() given component.registry
+    stale_check() given component.MemoryRegistry
 }

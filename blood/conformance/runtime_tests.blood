@@ -46,11 +46,11 @@ test "what a cancel cannot finish is a host failure" {
 
 test "a construct the runtime does not have is pending" {
     provide { rt.Code.None } {
-        let c = case_with("effect Ask =\n    | Get -> Int\nimpl twice() for Ask {\n    Get, resume => { resume(1) }\n}\nfn main() {\n    Task.scope(fn(tasks) {\n        let a = tasks.Fork(fn { Ask.Get })\n        a.Join\n    })! given twice()\n}\n")?
+        let c = case_with("effect Ask =\n    | Get -> Int\nimpl Twice for Ask {\n    Get, resume => { resume(1) }\n}\nfn main() {\n    Task.scope(fn(tasks) {\n        let a = tasks.Fork(fn { Ask.Get })\n        a.Join\n    })! given Twice\n}\n")?
         let loaded = try check_case(c).load(c.source, false)
         let .Ok(p) = loaded else { return std.test.fail_msg(load_result(c, false)) }
         let r = try call(p, c.source, "main", [])
         let .Err(.Pending(missing)) = r else { return std.test.fail_msg("it is judged") }
-        assert missing.message().starts_with("runtime: impl twice resumes explicitly; ")
+        assert missing.message().starts_with("runtime: impl Twice resumes explicitly; ")
     }
 }

@@ -3,7 +3,7 @@
 effect Counter =
     | Next -> Int
 
-impl count(start: Int) for Counter {
+impl Count(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -35,15 +35,15 @@ fn partial() {
     {
         let work = tag(Counter.Next, _)
         (work(0), work(0))
-    } given count(0)
+    } given Count(0)
 }
 
 // A returned closure uses the default at its invocation site.
 fn draw() -> Int requires Counter { Counter.Next }
 fn later() requires {} { fn { draw() } }
 fn returned_closure() {
-    let work = later() given count(1)
-    (work() given count(10), work() given count(20), draw() given count(1))
+    let work = later() given Count(1)
+    (work() given Count(10), work() given Count(20), draw() given Count(1))
 }
 
 // A stored answer never repeats the operation.
@@ -51,7 +51,7 @@ fn stored() {
     {
         let once = Counter.Next
         (once, once, Counter.Next)
-    } given count(5)
+    } given Count(5)
 }
 
 // Closures share a mutable location.
@@ -67,7 +67,7 @@ fn shared_location() -> Int {
 fn save() -> _ requires _ { pair }
 fn saved() {
     let f = save()
-    (next(), f() given count(8), next()) given count(1)
+    (next(), f() given Count(8), next()) given Count(1)
 }
 
 fn twice(n) { n * 2 }

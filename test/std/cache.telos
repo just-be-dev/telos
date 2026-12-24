@@ -1,4 +1,4 @@
-import std/cache.{Cache, cached, memory}
+import std/cache.{Cache, Cached, Memory}
 import std/json.{Json, Text}
 
 error Missing(id: Int)
@@ -9,7 +9,7 @@ effect Users =
     | Age(id: Int) -> Int?
 
 // Each answer says which call it came from.
-impl counted() for Users {
+impl Counted for Users {
     mut calls = 0
     Name(id) => {
         calls += 1
@@ -26,13 +26,13 @@ impl counted() for Users {
 }
 
 // Forgets everything.
-impl nothing() for Cache {
+impl Nothing for Cache {
     Lookup(operation, arguments) => None
     Store(operation, arguments, answer, seconds) => ()
 }
 
 // Answers every question with the same text.
-impl always(answer: Json) for Cache {
+impl Always(answer: Json) for Cache {
     Lookup(operation, arguments) => Some(answer)
     Store(operation, arguments, answer, seconds) => ()
 }
@@ -41,7 +41,7 @@ impl always(answer: Json) for Cache {
 fn test_kept_by_arguments() {
     ({
         (Users.Name(1), Users.Name(1), Users.Name(2))
-    } given cached<Users>(60)) given { counted(), memory() }
+    } given Cached<Users>(60)) given { Counted, Memory }
 }
 
 // Another operation with the same arguments is another question. `None` is an answer like any other.
@@ -49,21 +49,21 @@ fn test_kept_by_arguments() {
 fn test_kept_by_operation() {
     ({
         (Users.Age(1), Users.Age(1), Users.Age(0), Users.Age(0), Users.Find(1))
-    } given cached<Users>(60)) given { counted(), memory() }
+    } given Cached<Users>(60)) given { Counted, Memory }
 }
 
 // expect: (Err(Missing(1)), Err(Missing(2)), Ok("user 1, call 3"), Ok("user 1, call 3"))
 fn test_errors_are_asked_again() {
     ({
         (Users.Find(0), Users.Find(0), Users.Find(1), Users.Find(1))
-    } given cached<Users>(60)) given { counted(), memory() }
+    } given Cached<Users>(60)) given { Counted, Memory }
 }
 
 // expect: ("user 1, call 1", "user 1, call 2")
 fn test_nothing_kept() {
     ({
         (Users.Name(1), Users.Name(1))
-    } given cached<Users>(60)) given { counted(), nothing() }
+    } given Cached<Users>(60)) given { Counted, Nothing }
 }
 
 // The text fits Name and not Age, which is asked.
@@ -71,5 +71,5 @@ fn test_nothing_kept() {
 fn test_answer_that_does_not_fit() {
     ({
         (Users.Name(1), Users.Age(1))
-    } given cached<Users>(60)) given { counted(), always(Text("old")) }
+    } given Cached<Users>(60)) given { Counted, Always(Text("old")) }
 }

@@ -7,7 +7,7 @@ request goes to the installation that has just ended:
 
     effect Counter =
         | Next -> Int
-    impl counting_from(start: Int) for Counter {
+    impl CountingFrom(start: Int) for Counter {
         mut current = start
         Next => {
             current = current + 1
@@ -19,12 +19,12 @@ request goes to the installation that has just ended:
         let a = {
             let x = half(n)?
             x + Counter.Next
-        } given counting_from(10)
+        } given CountingFrom(10)
         Some(a + Counter.Next)
     }
-    fn main() { (opt(4), opt(3), Counter.Next) given counting_from(100) }
+    fn main() { (opt(4), opt(3), Counter.Next) given CountingFrom(100) }
 
-- Rust: `Installation of counting_from is no longer active`, at the last `Counter.Next`.
+- Rust: `Installation of CountingFrom is no longer active`, at the last `Counter.Next`.
 - Blood: `(Some(114), None, 102)`. `?` leaves the body as `return` does, which ends its installation and restores
   the context around it.
 

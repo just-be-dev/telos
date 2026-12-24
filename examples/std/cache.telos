@@ -1,6 +1,6 @@
 // A profile page that knows nothing about caching. `main` adds it from outside, for every
 // operation of Users.
-import std/cache.{cached, memory}
+import std/cache.{Cached, Memory}
 import std/list
 
 effect Users =
@@ -8,7 +8,7 @@ effect Users =
     | Friends(id: Int) -> List<Int>
 
 // Answers with the names that were asked for as well.
-impl database() for Users {
+impl Database for Users {
     mut asked: List<String> = []
     Name(id), resume => {
         asked = [..asked, "name {id}"]
@@ -32,5 +32,5 @@ fn profile(id: Int) -> String requires Users {
 fn main() requires {} {
     ({
         [profile(1), profile(1), profile(2)]
-    } given cached<Users>(60)) given { database(), memory() }
+    } given Cached<Users>(60)) given { Database, Memory }
 }

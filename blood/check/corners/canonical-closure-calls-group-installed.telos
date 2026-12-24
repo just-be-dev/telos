@@ -1,8 +1,8 @@
 effect Display<T> = | Show(value: T) -> String
-impl intd() for Display<Int> { Show(value) => "int" }
+impl Intd for Display<Int> { Show(value) => "int" }
 fn even(n: Int) -> String {
-    let f = fn(k: Int) { odd(k) given intd() }
+    let f = fn(k: Int) { odd(k) given Intd() }
     n == 0 ? { Display.Show(n) } ?? { f(n - 1) }
 }
 fn odd(n: Int) -> String { n == 0 ? { "odd" } ?? { even(n - 1) } }
-fn main() { even(3) given intd() }
+fn main() { even(3) given Intd() }

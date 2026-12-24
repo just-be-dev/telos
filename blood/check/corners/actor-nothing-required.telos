@@ -1,9 +1,9 @@
 effect Counter = | Next -> Int
 effect Log = | Info(m: String) -> Unit
-impl one() for Counter {
+impl One for Counter {
     Next => {
         Log.Info("x")
         1
     }
 }
-fn main() -> Int requires {} { actor(one(), fn { Counter.Next }) }
+fn main() -> Int requires {} { actor(One(), fn { Counter.Next }) }

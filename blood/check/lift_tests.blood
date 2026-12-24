@@ -35,8 +35,8 @@ test "a mutable binding is not captured" {
 }
 
 test "a provision list is installed after what it needs" {
-    assert verdict("effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl a() for A { Go => B.Run }\nimpl b() for B { Run => A.Go }\nfn f() { A.Go given { a(), b() } }\n") == "t:7:21: error[handler]: Cyclic implementation dependencies in provision; a: a() for A; b: b() for B; f: fn() -> Int; rejected"
-    let text = "effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl a() for A { Go => B.Run }\nimpl b() for B { Run => 1 }\nfn f() { A.Go given { a(), b() } }\n"
+    assert verdict("effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl First() for A { Go => B.Run }\nimpl Second() for B { Run => A.Go }\nfn f() { A.Go given { First(), Second() } }\n") == "t:7:21: error[handler]: Cyclic implementation dependencies in provision; First: First for A; Second: Second for B; f: fn() -> Int; rejected"
+    let text = "effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl First() for A { Go => B.Run }\nimpl Second() for B { Run => 1 }\nfn f() { A.Go given { First(), Second() } }\n"
     let v = check_rows(lift(parsed(text)))
     let plans = v.run.plans.values()
     assert plans.len() == 1

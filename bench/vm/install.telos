@@ -4,7 +4,7 @@
 effect Step =
     | Inc(n: Int) -> Int
 
-impl increment() for Step {
+impl Increment for Step {
     Inc(n) => n + 1
 }
 
@@ -12,7 +12,7 @@ fn main() -> Int {
     mut total = 0
     mut i = 0
     while i < 10000 {
-        total = total + (Step.Inc(i) given increment())
+        total = total + (Step.Inc(i) given Increment)
         i = i + 1
     }
     total

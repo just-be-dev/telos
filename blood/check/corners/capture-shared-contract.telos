@@ -1,14 +1,14 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
+impl From(n: Int) for Counter { Next => n }
 fn id(x) { x }
 fn once(f: fn(Int) -> Int) { f(1) }
-impl keep() for Counter {
+impl Keep for Counter {
     Next, k => {
         let g = 1 > 2 ? { once } ?? { once }
         g(k)
     }
 }
-impl other() for Counter {
+impl Other for Counter {
     Next, k => {
         let g = 1 > 2 ? { once } ?? { id }
         1
@@ -19,12 +19,12 @@ fn a(n: Int) {
         let f = fn(x) { fn { x } }
         let g = n > 1 ? { f } ?? { f }
         g(fn { c.Next })
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn b(n: Int) {
     ({
         let f = fn { 1 }
         let g = n > 1 ? { (f, c) } ?? { (f, 1) }
         g
-    }) given from(1) as c
+    }) given From(1) as c
 }

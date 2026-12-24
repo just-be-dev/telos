@@ -168,7 +168,7 @@ Two properties the brief worried about already hold:
 
 - **Scoped substitution is always visible.** A `given` changes a traversal
   only in the same function body (step 2) or through a requirement the
-  function declares (step 3). `run(Countdown(3)) given evens` does not affect
+  function declares (step 3). `run(Countdown(3)) given Evens` does not affect
   a `run` that resolved its traversal canonically. Verified: both calls
   return the canonical order.
 - **Effects of a traversal are tracked.** `impl Iterate<Directory, ...> requires FileSystem`
@@ -240,7 +240,7 @@ producer's frames, and `bracket` releases on abandonment (verified:
 during every body, so `break` unwinds foreign code; two traversals cannot be
 interleaved, so no `zip`; and it needs N1 too.
 
-**10. A fresh installation per traversal.** `countdown(n)` is an installer for
+**10. A fresh installation per traversal.** `Countdown(n)` is an installer for
 `Iterator<Int>` with `mut current` inside; the loop installs it `as it` and
 asks `it.Next`. Works today, including two independent positions over the
 same source (verified, with `as a` / `as b`). State is hidden by an existing
@@ -396,7 +396,7 @@ A general extension of §5.6, not an iteration rule. For
    keys.
 
 The dependency holds per evidence value, not globally: a scoped
-`given pieces_of` for key `Board` may fix `Item = Piece` where the canonical
+`given PiecesOf` for key `Board` may fix `Item = Piece` where the canonical
 implementation fixes `Item = Square`. That is sound because the evidence in
 force at each site is statically known (D.6). Global uniqueness holds among
 canonical implementations, by rule 1.
@@ -479,7 +479,7 @@ A `for` loop is one resolution site, decided by §5.6.1 without change:
 | Order | Source                                         | Effect on the loop                                                                   |
 | ----- | ---------------------------------------------- | ------------------------------------------------------------------------------------ |
 | 1     | Explicit receiver                              | Not applicable: `for` has no receiver syntax. `it.Next(...)` can be written by hand. |
-| 2     | Matching `given` around the loop, in this body | Used. `{ for x in xs { ... } } given backwards` traverses backwards.                 |
+| 2     | Matching `given` around the loop, in this body | Used. `{ for x in xs { ... } } given Backwards` traverses backwards.                 |
 | 3     | Declared requirement of this function          | Used: the caller's choice.                                                           |
 | 4     | Unique canonical implementation                | Used; prerequisites resolved in the same environment.                                |
 | 5     | Residual                                       | Exported from an inferred function, or rejected.                                     |
@@ -501,7 +501,7 @@ options in the brief:
 2. **Canonical only.** Makes `for` a second resolution mode and breaks
    `requires Iterate<S>` forwarding for generic code.
 3. **Ordinary, but frozen for built-in types.** A special case whose only
-   effect is to forbid `{ for x in [1, 2] { ... } } given backwards`, which
+   effect is to forbid `{ for x in [1, 2] { ... } } given Backwards`, which
    is visible in the same body. It does matter for lowering (D.9): the
    intrinsic applies only when step 4 chose the standard implementation,
    which the checker knows.
@@ -1035,7 +1035,7 @@ equivalent (problem 1) is not diagnosed at all: the check says `verified`.
 
 ```telos
 // 22. A scoped alternative. N1, N2.
-impl backwards<T>() for Iterate<List<T>, T, Int> {
+impl Backwards<T> for Iterate<List<T>, T, Int> {
     Start(xs) => List.length(xs) - 1
     Next(xs, i) => {
         i < 0 ? {
@@ -1051,11 +1051,11 @@ fn show(xs: List<Int>) -> Unit requires Console {
         for x in xs {
             Console.Print("{x}")
         }
-    } given backwards
+    } given Backwards
 }
 ```
 
-Step 2 selects `backwards` because the `given` is around the loop in this
+Step 2 selects `Backwards` because the `given` is around the loop in this
 body. A loop in a function called from the block is unaffected unless that
 function declares `requires Iterate<List<Int>>`. Verified today with the
 stand-in effect: same body `60402` (scoped), undeclared callee `504030201`
@@ -1225,7 +1225,7 @@ fn users_with_details() -> Mapped<List<User>, User, Details> requires Directory 
     users |> map(fn(user) { Directory.Find(user.id) })
 }
 
-let details = users_with_details() given directory()
+let details = users_with_details() given Directory
 for detail in details { ... }
 ```
 
@@ -1534,7 +1534,7 @@ impl Iterate<Countdown, Int, Int> {
 | e-generic     | `fn count<S, St, I>(source: S) -> Int requires Iterate<S, St, I>`, called with `Countdown(5)`                                      | `verified`; run: host-call error                                                                                                                         |
 | e-conflict    | A second `impl Iterate<Countdown, Int, String>`                                                                                    | `verified`                                                                                                                                               |
 | e-mixed       | `mut state: Int = (Iterate.Start(source) given upward)`, then bare `Iterate.Next`                                                  | `verified`; runs; `1`                                                                                                                                    |
-| e-given       | Named `evens`; `Next` loop inside `{ ... } given evens`; undeclared callee `given evens`; callee declaring `requires Iterate<...>` | `60402`; `(504030201, 504030201)`; `(30201, 60402)`                                                                                                      |
+| e-given       | Named `Evens`; `Next` loop inside `{ ... } given Evens`; undeclared callee `given Evens`; callee declaring `requires Iterate<...>` | `60402`; `(504030201, 504030201)`; `(30201, 60402)`                                                                                                      |
 | e-effectful   | `impl Iterate<Directory, Int, String> requires FileSystem`; a `requires {}` caller                                                 | `error[requirements]: pure_claim requires FileSystem outside its declared requirements`                                                                  |
 | e-option      | `impl Iterate<Maybes, Int, Int?>` over `[Some(1), None, Some(2)]`, no `Start`                                                      | `103`                                                                                                                                                    |
 | e-canon-k     | Canonical clause `Next(_, n), k => k(None)`                                                                                        | `verified` (contrary to §5.6.2)                                                                                                                          |
@@ -1548,7 +1548,7 @@ impl Iterate<Countdown, Int, Int> {
 | y-canonical   | `impl Traverse<Countdown> requires Yield<Int>`; `Traverse.Each(Countdown(n)) given impl Yield<Int> { ... }`                        | Works; with `Traverse<Source, Item>` the request is unresolvable (host-call error), as in e-start                                                        |
 | y-escape      | `Emit(v), k => Some((v, k))`                                                                                                       | `error[affine]: The answer of this clause retains the continuation k ... beyond its clause`                                                              |
 | y-impl-mut    | Handler expression assigning an enclosing `mut`                                                                                    | `error[handler]: impl Yield captures the mutable binding total; an implementation expression may capture only immutable bindings in this implementation` |
-| i-two         | `impl countdown(start: Int) for Iterator<Int>` with `mut current`; installed twice `as a`, `as b`                                  | `3221`                                                                                                                                                   |
+| i-two         | `impl Countdown(start: Int) for Iterator<Int>` with `mut current`; installed twice `as a`, `as b`                                  | `3221`                                                                                                                                                   |
 | s-seq         | `type Seq<T> = \| Seq(fn() -> (T, Seq<T>)?)` with `countdown`, `map`, `sum`                                                        | Works; times in D.11                                                                                                                                     |
 | b-string      | `for ch in "hello"`                                                                                                                | `error[type-mismatch]: for: expected List<'a>, found String`                                                                                             |
 | b-infer       | `fn walk(xs) { for x in xs { x } }`                                                                                                | `walk: fn(List<'a>) -> ()`                                                                                                                               |
@@ -1576,7 +1576,7 @@ occurs inside that type.
 ```telos
 effect Counter = Next -> Int
 
-impl counting(start: Int) for Counter {
+impl Counting(start: Int) for Counter {
     mut n = start
     Next => {
         n += 1
@@ -1598,14 +1598,14 @@ fn main() requires {} {
     let saved = store(fn(i: Int) {
         i + Counter.Next
     })
-    (apply(saved) given counting(10), apply(saved) given counting(20))
+    (apply(saved) given Counting(10), apply(saved) given Counting(20))
 }
 ```
 
 This returns `(12, 22)`. Removing either installation leaves an unhandled
 `Counter`. A specialized mapped view with a concrete `Counter` requirement
 also works. Mapping `n + Counter.Next` over `1..100`, taking two items and
-collecting under `counting(0)` and `counting(10)` yields `([2, 4], [12, 14])`.
+collecting under `Counting(0)` and `Counting(10)` yields `([2, 4], [12, 14])`.
 
 The generic version has three distinct obstacles.
 

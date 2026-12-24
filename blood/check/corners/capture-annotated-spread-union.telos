@@ -2,6 +2,6 @@ type Base = | One | Two(n: Int)
 type All = | ..Base | Three
 type Bad = | ..Base | Four(f: fn() -> Int)
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
-fn a(f: fn(fn() -> Int) -> All) { ({ f(fn { c.Next }) }) given from(1) as c }
-fn b(f: fn(fn() -> Int) -> Bad) { ({ f(fn { c.Next }) }) given from(1) as c }
+impl From(n: Int) for Counter { Next => n }
+fn a(f: fn(fn() -> Int) -> All) { ({ f(fn { c.Next }) }) given From(1) as c }
+fn b(f: fn(fn() -> Int) -> Bad) { ({ f(fn { c.Next }) }) given From(1) as c }

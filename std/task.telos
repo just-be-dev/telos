@@ -8,7 +8,7 @@ effect Work<A, B> =
     | Done(at: Int, answer: B) -> ()
     | Answers -> List<(Int, B)>
 
-impl work<A, B>(items: List<A>) for Work<A, B> {
+impl Queue<A, B>(items: List<A>) for Work<A, B> {
     mut taken = 0
     mut answers: List<(Int, B)> = []
     Take => {
@@ -33,7 +33,7 @@ fn earlier<B>(a: (Int, B), b: (Int, B)) -> Bool {
 // `transform` of each item, in the order of `items`. At most `limit` calls run at once, and at
 // least one. Each of that many tasks takes the next item when it is done with one.
 pub fn map<A, B, R>(items: List<A>, limit: Int, transform: fn(A) -> B requires R) -> List<B> requires R {
-    actor(work(items), fn {
+    actor(Queue(items), fn {
         Task.scope(fn(tasks) {
             for _ in 1..int.clamp(limit, 1, list.length(items)) {
                 tasks.Fork(fn {

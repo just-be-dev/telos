@@ -1,4 +1,4 @@
-pub machine toggle() {
+pub machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -19,7 +19,7 @@ effect Store =
     | Put(n: Int)
     | Get -> Int
 
-impl cell() for Store {
+impl Cell for Store {
     mut value = 0
 
     Put(n) => {
@@ -28,7 +28,7 @@ impl cell() for Store {
     Get => value
 }
 
-impl doubling(base: Store) for Store {
+impl Doubling(base: Store) for Store {
     ..base
 
     Put(n) => base.Put(n * 2)
@@ -49,5 +49,5 @@ pub fn doubled() -> Int {
     ({
         Store.Put(21)
         Store.Get
-    } given doubling(inner)) given cell() as inner
+    } given Doubling(inner)) given Cell as inner
 }

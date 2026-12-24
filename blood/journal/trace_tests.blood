@@ -6,7 +6,7 @@ effect Log =
     | Ev(label: String) -> Int
 effect Greet =
     | Hello(name: String) -> Int
-impl polite() for Greet {
+impl Polite for Greet {
     Hello(name) => {
         let n = Log.Ev(name)
         n + 1
@@ -15,8 +15,8 @@ impl polite() for Greet {
 fn main() requires Log {
     Task.scope(fn {
         let side = Task.Fork(fn { Log.Ev("side") })
-        let a = Greet.Hello("Ada") given polite()
-        let b = Greet.Hello("Grace") given polite()
+        let a = Greet.Hello("Ada") given Polite
+        let b = Greet.Hello("Grace") given Polite
         a + b + side.Join
     })
 }

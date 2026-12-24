@@ -1,9 +1,9 @@
 effect Counter = | Next -> Int
-impl keep() for Counter {
+impl Keep for Counter {
     Next, k => Task.scope(fn(tasks) {
         let a = tasks.Fork(fn { k(1) })
         let b = tasks.Fork(fn { k(2) })
         a.Join
     }).ok ?? 1
 }
-fn main() { Counter.Next given keep() }
+fn main() { Counter.Next given Keep() }

@@ -16,7 +16,7 @@ error BadQuantity(name: String, quantity: Int)
 effect Catalog =
     | Price(name: String) -> Int?
 
-impl shop() for Catalog {
+impl Shop for Catalog {
     Price(name) => match name {
         "apple" => 40
         "bread" => 250
@@ -75,7 +75,7 @@ fn cart(seed: Int) -> List<(String, Int)> {
 fn main() -> (Int, Int, Int, String) {
     let receipts = list.map(0..399) fn(seed) {
         checkout(cart(seed))
-    } given shop()
+    } given Shop
     let missing = iterate.count(iterate.filter(receipts) fn(r) {
         r == "no such item: cake"
     })

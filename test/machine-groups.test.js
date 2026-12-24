@@ -75,7 +75,7 @@ fn flows() {
     let f = ATM.Withdraw(8)
     (a, b, c, d, e, f)
 }
-fn entry() { flows() given { atm(), test_bank("1234") } }
+fn entry() { flows() given { Atm, TestBank("1234") } }
 `;
 
 const outcomes = (clauses) => {
@@ -101,7 +101,7 @@ test("§6.5 grouped ATM: same answers and requirements as the paired original", 
 
 test("a grouped Bank failure reaches the caller and leaves the state unchanged", () => {
   const source = `${atmWith(GROUPED)}
-impl picky_bank() for Bank {
+impl PickyBank for Bank {
     Authenticate(_) => Ok(7)
     Withdraw(account, amount) => amount > 10 ? { Err(BankError) } ?? { Ok((account, amount)) }
 }
@@ -110,7 +110,7 @@ fn flow() {
     let refused = ATM.Withdraw(50)
     (refused, ATM.Withdraw(5)!)
 }
-fn entry() { flow() given { atm(), picky_bank() } }
+fn entry() { flow() given { Atm, PickyBank } }
 `;
   assert.equal(show(load(source).call("entry")), "Ok((Err(BankError), (7, 5)))");
 });
@@ -184,7 +184,7 @@ effect Light =
     | Toggle -> Int
     | Look -> Int
 
-machine light() for Light {
+machine LightMachine for Light {
     state =
         | Off
         | Dim(level: Int)
@@ -200,7 +200,7 @@ machine light() for Light {
     Dim(level) as s | On(level) as s, Look => (s, level)
 }
 
-fn main() { (Light.Look, Light.Toggle, Light.Look, Light.Toggle, Light.Look) given light() }
+fn main() { (Light.Look, Light.Toggle, Light.Look, Light.Toggle, Light.Look) given LightMachine }
 `;
   // What both accepted heads answer is tested in test/lang/machines.telos.
   load(machine("Dim(_) as s | On(_) as s"));
@@ -288,7 +288,7 @@ effect Echo =
     | Ask(target: Echo) -> Int
     | Value -> Int
 
-machine echo(value: Int) for Echo {
+machine EchoMachine(value: Int) for Echo {
     state = Int
 
     initial value
@@ -299,12 +299,12 @@ machine echo(value: Int) for Echo {
     }
 }
 
-fn other() { (Echo.Ask(outer) given echo(2)) given echo(1) as outer }
-fn own() { Echo.Ask(me) given echo(1) as me }
+fn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }
+fn own() { Echo.Ask(me) given EchoMachine(1) as me }
 `;
   const program = load(source);
   // `other` (a request to another instance) is tested in test/lang/machines.telos.
-  throwsTelos(() => program.call("own"), "runtime", /Defect: machine echo received <op Echo.Value\(\)>/);
+  throwsTelos(() => program.call("own"), "runtime", /Defect: machine EchoMachine received <op Echo.Value\(\)>/);
 });
 
 test("match in a clause body sees the machine's private states; functions do not", () => {
@@ -312,7 +312,7 @@ test("match in a clause body sees the machine's private states; functions do not
 effect Door =
     | Flip -> Int
 
-machine door() for Door {
+machine DoorMachine for Door {
     state =
         | Shut
         | Open(times: Int)
@@ -325,7 +325,7 @@ machine door() for Door {
     }
 }
 
-fn main() { (Door.Flip, Door.Flip) given door() }
+fn main() { (Door.Flip, Door.Flip) given DoorMachine }
 `;
   // The flips themselves are tested in test/lang/machines.telos.
   load(source);

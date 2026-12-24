@@ -119,7 +119,7 @@ protocol with a different ownership model. Try the headless test above or run
 `blood/out/telos check ui/telos/independent.telos`. The browser still serves
 the task list.
 
-The root installs an ordinary `component.registry` implementation with
+The root installs an ordinary `component.MemoryRegistry` implementation with
 `given`. The `Registry` effect declares operations to allocate a generation
 and look up, store, or remove entries by slot. Its implementation owns the
 mutable registry; no handler implicitly intercepts variable access.
@@ -266,7 +266,7 @@ The prototype needed no runtime or language changes. It ran into the following
    effect Build<M> =
        | Add(node: Int) -> Unit
        | Built -> List<Int>
-   impl collecting<M>() for Build<M> {
+   impl Collecting<M> for Build<M> {
        mut out: List<Int> = []
        Add(n) => {
            out = [..out, n]
@@ -277,7 +277,7 @@ The prototype needed no runtime or language changes. It ran into the following
        {
            body()
            Build.Built
-       } given collecting()
+       } given Collecting
    }
    fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
        Build.Add(List.length(group(body)))

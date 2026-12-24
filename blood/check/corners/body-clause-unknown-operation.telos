@@ -1,12 +1,12 @@
 effect Two = | Op(a: Int, b: Int) -> Int
-impl one() for Two {
+impl One for Two {
     Oops(a) => a
     Op(a, b) => a
 }
-machine two() for Two {
+machine TwoMachine for Two {
     state = | A
     initial A
     A, Oops => (A, 1)
     A, Op(a) => (A, 1)
 }
-fn main() { Two.Op(1, 2) given one() }
+fn main() { Two.Op(1, 2) given One() }

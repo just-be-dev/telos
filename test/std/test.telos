@@ -209,7 +209,7 @@ fn bump(key: String) -> Int requires Store {
     next
 }
 
-impl memory() for Store {
+impl Memory for Store {
     mut saved: List<(String, Int)> = []
     Get(key) => {
         mut found = None
@@ -228,7 +228,7 @@ impl memory() for Store {
 fn effects() -> Suite {
     suite("effects", [
         test("a stateful fake") {
-            let counts = (bump("a"), bump("a"), bump("a")) given memory()
+            let counts = (bump("a"), bump("a"), bump("a")) given Memory
             expect_equal(counts, (1, 2, 3))
         },
         test("a mock that asserts inside its clauses") {

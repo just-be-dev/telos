@@ -1,25 +1,25 @@
 effect A = | Get -> fn() -> Int
 effect B = | Put(f: fn() -> Int) -> Unit
 effect Counter = | Next -> Int
-impl a() for A { Get => fn { 1 } }
-impl b() for B { Put(f) => () }
-impl from(n: Int) for Counter { Next => n }
-fn one() { ({ B.Put(fn { 1 }) }) given { a(), b() } }
+impl AImpl for A { Get => fn { 1 } }
+impl BImpl for B { Put(f) => () }
+impl From(n: Int) for Counter { Next => n }
+fn one() { ({ B.Put(fn { 1 }) }) given { AImpl(), BImpl() } }
 fn two() {
     ({
         mut n = 1
-        ({ B.Put(fn { n }) }) given { a(), b() }
-        ({ B.Put(fn { c.Next }) }) given { b(), a() }
+        ({ B.Put(fn { n }) }) given { AImpl(), BImpl() }
+        ({ B.Put(fn { c.Next }) }) given { BImpl(), AImpl() }
         n
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn three() {
     ({
-        ({ B.Put(fn { c.Next }) }) given from(1) as c
-    }) given { b(), a() }
+        ({ B.Put(fn { c.Next }) }) given From(1) as c
+    }) given { BImpl(), AImpl() }
 }
 fn four() {
-    let ab = b()
-    ({ ({ B.Put(fn { c.Next }) }) given from(1) as c }) given { a(), ab }
+    let ab = BImpl()
+    ({ ({ B.Put(fn { c.Next }) }) given From(1) as c }) given { AImpl(), ab }
 }
-fn five() { ({ fn { A.Get } }) given { a(), a() } }
+fn five() { ({ fn { A.Get } }) given { AImpl(), AImpl() } }

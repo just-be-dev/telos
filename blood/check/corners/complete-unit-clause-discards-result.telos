@@ -1,5 +1,5 @@
 error Bad
 effect Log = | Info(m: String) -> Unit
 fn may() -> Result<Int, Bad> { Ok(1) }
-impl log() for Log { Info(m) => may() }
-fn main() { Log.Info("a") given log() }
+impl LogImpl for Log { Info(m) => may() }
+fn main() { Log.Info("a") given LogImpl() }

@@ -15,7 +15,7 @@ error Refused
 effect Steps =
     | Step(ok: Bool) -> Result<Int, Refused>
 
-machine steps() for Steps {
+machine Stepping for Steps {
     state = Int
 
     initial 0
@@ -29,7 +29,7 @@ machine steps() for Steps {
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -44,7 +44,7 @@ effect Meter =
     | Read -> Int
 
 // `state = T` keeps an existing type; setup and initial run once, outside.
-machine meter(offset: Int) for Meter {
+machine OffsetMeter(offset: Int) for Meter {
     state = Int
 
     let base = Counter.Next
@@ -61,21 +61,21 @@ fn live_reference() {
         let shared = Meter.Read given m
         Meter.Add(1) given m
         (shared, Meter.Read, Counter.Next)
-    } given meter(100) as m
+    } given OffsetMeter(100) as m
 }
 
 fn setup_per_installation() {
-    let a = Meter.Read given meter(0)
-    let b = Meter.Read given meter(0)
+    let a = Meter.Read given OffsetMeter(0)
+    let b = Meter.Read given OffsetMeter(0)
     let c = {
         Counter.Next
-    } given meter(0)
+    } given OffsetMeter(0)
     (a, b, c)
 }
 
 // --- inline effects ------------------------------------------------------------------
 
-machine toggle() {
+machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -99,7 +99,7 @@ fn flips() {
         let after = Toggle.Peek
         Toggle.Flip
         (before, after, Toggle.Peek)
-    } given toggle()
+    } given Toggle
 }
 
 fn peek() requires Toggle {
@@ -118,7 +118,7 @@ effect Board =
     | Apply(from: Int, to: Int) -> Bool
     | Moves -> Int
 
-impl board() for Board {
+impl FixedBoard for Board {
     mut moves = 0
 
     Apply(from, to) => {
@@ -149,7 +149,7 @@ fn check_move(piece, from, to) {
     }
 }
 
-machine game() for Game {
+machine Checkers for Game {
     state =
         | Choosing(player: String)
         | Jumping(player: String, piece: Int)
@@ -188,7 +188,7 @@ fn illegal_first_move() {
         let before = Game.Winner
         Game.Resign
         (illegal, before, Game.Winner, Game.Move(1, 2), Board.Moves)
-    } given { game(), board() }
+    } given { Checkers, FixedBoard }
 }
 
 fn continued_jump() {
@@ -199,11 +199,11 @@ fn continued_jump() {
         let step = Game.Move(5, 6)
         Game.Resign
         (jump, elsewhere, again, step, Game.Winner, Board.Moves)
-    } given { game(), board() }
+    } given { Checkers, FixedBoard }
 }
 
 fn play() {
-    Game.Move(1, 2) given game()
+    Game.Move(1, 2) given Checkers
 }
 
 // --- a complete door machine ---------------------------------------------------------
@@ -215,7 +215,7 @@ effect Door =
     | Knock -> Int
     | Close
 
-machine door() for Door {
+machine FrontDoor for Door {
     state =
         | Shut
         | Ajar(times: Int)
@@ -240,38 +240,38 @@ effect QResultOption = Get -> Result<Int?, A>
 effect QOptionOption = Get -> Int??
 effect QOptionResult = Get -> Result<Int, A>?
 
-machine q_int() for QInt {
+machine QIntMachine for QInt {
     state = Int
     initial 0
     n, Get => (n + 1, n)
 }
 
-machine q_result() for QResult {
+machine QResultMachine for QResult {
     state = Int
     initial 0
     n, Get => (n + 1, n)
 }
 
-machine q_option() for QOption {
+machine QOptionMachine for QOption {
     state = Int
     initial 0
     n, Get => (n + 1, n)
 }
 
-machine q_result_option() for QResultOption {
+machine QResultOptionMachine for QResultOption {
     state = Int
     initial 0
     n, Get => (n + 1, n)
 }
 
 // A payload that is itself an option or result is written whole.
-machine q_option_option() for QOptionOption {
+machine QOptionOptionMachine for QOptionOption {
     state = Int
     initial 0
     n, Get => (n + 1, Some(n))
 }
 
-machine q_option_result() for QOptionResult {
+machine QOptionResultMachine for QOptionResult {
     state = Int
     initial 0
     n, Get => (n + 1, Ok(n))
@@ -283,7 +283,7 @@ effect Echo =
     | Ask(target: Echo) -> Int
     | Value -> Int
 
-machine echo(value: Int) for Echo {
+machine Echoing(value: Int) for Echo {
     state = Int
 
     initial value
@@ -293,7 +293,7 @@ machine echo(value: Int) for Echo {
 }
 
 fn other() {
-    (Echo.Ask(outer) given echo(2)) given echo(1) as outer
+    (Echo.Ask(outer) given Echoing(2)) given Echoing(1) as outer
 }
 
 // --- clause groups (§6.5, §12.27) ----------------------------------------------------
@@ -303,7 +303,7 @@ effect Tally =
     | Peek -> (Int, Int)
     | Reset
 
-machine tally() for Tally {
+machine Tallying for Tally {
     state =
         | Empty
         | Counting(total: Int, steps: Int)
@@ -331,14 +331,14 @@ fn tallies() {
         let mid = Tally.Peek
         Tally.Reset
         (before, mid, Tally.Peek)
-    } given tally()
+    } given Tallying
 }
 
 effect Light =
     | Toggle -> Int
     | Look -> Int
 
-machine light_aliased() for Light {
+machine LightAliased for Light {
     state =
         | Off
         | Dim(level: Int)
@@ -354,7 +354,7 @@ machine light_aliased() for Light {
     Dim(level) as s | On(level) as s, Look => (s, level)
 }
 
-machine light_grouped() for Light {
+machine LightGrouped for Light {
     state =
         | Off
         | Dim(level: Int)
@@ -381,7 +381,7 @@ fn double(n) {
     n * 2
 }
 
-machine count() for Count {
+machine CountMachine for Count {
     state = Int
 
     initial 21
@@ -392,7 +392,7 @@ machine count() for Count {
     }
 }
 
-machine echo_grouped(value: Int) for Echo {
+machine EchoGrouped(value: Int) for Echo {
     state = Int
 
     initial value
@@ -404,13 +404,13 @@ machine echo_grouped(value: Int) for Echo {
 }
 
 fn other_grouped() {
-    (Echo.Ask(outer) given echo_grouped(2)) given echo_grouped(1) as outer
+    (Echo.Ask(outer) given EchoGrouped(2)) given EchoGrouped(1) as outer
 }
 
 effect Hinge =
     | Flip -> Int
 
-machine hinge() for Hinge {
+machine BackDoor for Hinge {
     state =
         | Shut
         | Open(times: Int)
@@ -443,20 +443,20 @@ pub fn tests() -> List<Suite> {
     [
         suite("transitions", [
             test("transitions are committed only on success: nothing is written by a failing clause") {
-                let all = (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
+                let all = (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given Stepping
                 expect(all == (Ok(1), Err(Refused), Err(Refused), Ok(2)), "expected (Ok(1), Err(Refused), Err(Refused), Ok(2))")
             },
             test("a complete door machine loads and runs") {
-                expect((Door.Open given door()) == Ok(()), "expected Ok(())")
+                expect((Door.Open given FrontDoor) == Ok(()), "expected Ok(())")
             },
         ]),
         suite("scoped instances", [
             test("a live reference shares the instance and its state; initialization runs once") {
                 // base = 10 from the outer Counter; the next draw is 11, so setup ran once.
-                expect_equal(live_reference() given counting_from(10), (115, 116, 11))
+                expect_equal(live_reference() given CountingFrom(10), (115, 116, 11))
             },
             test("initial and setup run once per installation, before the first request") {
-                expect_equal(setup_per_installation() given counting_from(1), (1, 2, 4))
+                expect_equal(setup_per_installation() given CountingFrom(1), (1, 2, 4))
             },
             test("a request to another instance is answered by it") {
                 expect_equal(other(), 1)
@@ -467,7 +467,7 @@ pub fn tests() -> List<Suite> {
                 expect_equal(flips(), (false, true, false))
             },
             test("the derived effect is usable by name from other declarations") {
-                expect_equal(peek() given toggle(), false)
+                expect_equal(peek() given Toggle, false)
             },
         ]),
         suite("checkers turn flow", [
@@ -490,7 +490,7 @@ pub fn tests() -> List<Suite> {
                 expect_equal(moves, 3)
             },
             test("Game requires Board; supplying it outside game() discharges both") {
-                expect((play() given board()) == Ok(()), "expected Ok(())")
+                expect((play() given FixedBoard) == Ok(()), "expected Ok(())")
             },
         ]),
         suite("clause groups", [
@@ -498,31 +498,31 @@ pub fn tests() -> List<Suite> {
                 expect_equal(tallies(), ((0, 0), (7, 2), (0, 0)))
             },
             test("a head alias over alternatives: A as s | B as s") {
-                expect_equal(looks() given light_aliased(), [0, 9, 9, 0, 0])
+                expect_equal(looks() given LightAliased, [0, 9, 9, 0, 0])
             },
             test("a head alias over alternatives: (A | B) as s") {
-                expect_equal(looks() given light_grouped(), [0, 9, 9, 0, 0])
+                expect_equal(looks() given LightGrouped, [0, 9, 9, 0, 0])
             },
             test("a pipeline continuation still continues initial across lines") {
-                expect_equal(Count.Get given count(), 42)
+                expect_equal(Count.Get given CountMachine, 42)
             },
             test("a group clause may request another instance") {
                 expect_equal(other_grouped(), 1)
             },
             test("match in a clause body sees the machine's private states") {
-                expect_equal((Hinge.Flip, Hinge.Flip) given hinge(), (1, 1))
+                expect_equal((Hinge.Flip, Hinge.Flip) given BackDoor, (1, 1))
             },
         ]),
         suite("reply layers", [
             test("a plain reply gets the layers its operation declares") {
-                expect_equal((QInt.Get, QInt.Get) given q_int(), (0, 1))
-                expect(((QResult.Get, QResult.Get) given q_result()) == (Ok(0), Ok(1)), "Result<Int, A>: (Ok(0), Ok(1))")
-                expect_equal((QOption.Get, QOption.Get) given q_option(), (Some(0), Some(1)))
-                expect(((QResultOption.Get, QResultOption.Get) given q_result_option()) == (Ok(Some(0)), Ok(Some(1))), "Result<Int?, A>: (Ok(Some(0)), Ok(Some(1)))")
+                expect_equal((QInt.Get, QInt.Get) given QIntMachine, (0, 1))
+                expect(((QResult.Get, QResult.Get) given QResultMachine) == (Ok(0), Ok(1)), "Result<Int, A>: (Ok(0), Ok(1))")
+                expect_equal((QOption.Get, QOption.Get) given QOptionMachine, (Some(0), Some(1)))
+                expect(((QResultOption.Get, QResultOption.Get) given QResultOptionMachine) == (Ok(Some(0)), Ok(Some(1))), "Result<Int?, A>: (Ok(Some(0)), Ok(Some(1)))")
             },
             test("a payload that is itself an option or result is written whole") {
-                expect_equal((QOptionOption.Get, QOptionOption.Get) given q_option_option(), (Some(Some(0)), Some(Some(1))))
-                expect(((QOptionResult.Get, QOptionResult.Get) given q_option_result()) == (Some(Ok(0)), Some(Ok(1))), "Result<Int, A>?: (Some(Ok(0)), Some(Ok(1)))")
+                expect_equal((QOptionOption.Get, QOptionOption.Get) given QOptionOptionMachine, (Some(Some(0)), Some(Some(1))))
+                expect(((QOptionResult.Get, QOptionResult.Get) given QOptionResultMachine) == (Some(Ok(0)), Some(Ok(1))), "Result<Int, A>?: (Some(Ok(0)), Some(Ok(1)))")
             },
         ]),
         suite("failures", [

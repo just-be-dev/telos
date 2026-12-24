@@ -13,17 +13,17 @@ fn shown(text: str) -> str {
 }
 
 test "a label clause belongs to an effect parameter" {
-    assert shown("impl a<F>() for F { [k](args), resume => resume(Effect<F>.[k](args)) }\n").contains("[k]")
+    assert shown("impl A<F> for F { [k](args), resume => resume(Effect<F>.[k](args)) }\n").contains("[k]")
     // Elsewhere the bracket still starts a list.
-    assert shown("impl a() for Clock { [k](args) => 1 }\n") == "Expected a new line but found '=>'"
-    assert shown("impl a<F>() for F { [k](k) => 1 }\n") == "k is bound twice in the clause for every operation of F"
-    assert shown("impl a<F>() for F { [k](x, y) => 1 }\n") == "[k] takes one binding, the record of its operation's arguments"
+    assert shown("impl A for Clock { [k](args) => 1 }\n") == "Expected a new line but found '=>'"
+    assert shown("impl A<F> for F { [k](k) => 1 }\n") == "k is bound twice in the clause for every operation of F"
+    assert shown("impl A<F> for F { [k](x, y) => 1 }\n") == "[k] takes one binding, the record of its operation's arguments"
     // The label ends with its clause.
-    assert shown("impl a<F>() for F { [k] => 1 }\nfn f(x) { Effect<Clock>.[k](x) }\n") == shown("impl a<F>() for F { [j] => 1 }\nfn f(x) { Effect<Clock>.[k](x) }\n").replace("[j]", "[k]")
+    assert shown("impl A<F> for F { [k] => 1 }\nfn f(x) { Effect<Clock>.[k](x) }\n") == shown("impl A<F> for F { [j] => 1 }\nfn f(x) { Effect<Clock>.[k](x) }\n").replace("[j]", "[k]")
 }
 
 test "only a complete choice of effect is not a comparison" {
-    assert shown("fn f(a) { a<Clock>() }\n") != shown("fn f(a) { a<Clock }\n")
+    assert shown("fn f(a) { A<Clock>() }\n") != shown("fn f(a) { a<Clock }\n")
     for text in ["a < B", "a < b", "a < B && c > (d)", "a < B == (c)", "m.a < B"] {
         assert shown("fn f(a) { $text }\n").contains("binary") || shown("fn f(a) { $text }\n").contains("<")
     }

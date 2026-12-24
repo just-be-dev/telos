@@ -1,24 +1,24 @@
 effect Sink = | Two(f: fn() -> Int, g: fn(Int) -> Int) -> Int
 effect Counter = | Next -> Int
-impl sink() for Sink { Two(f, g) => f() }
-impl from(n: Int) for Counter { Next => n }
+impl SinkImpl for Sink { Two(f, g) => f() }
+impl From(n: Int) for Counter { Next => n }
 fn a() {
     ({
         ({
             let p = Sink.Two
             p(fn { c.Next }, fn(n) { c.Next })
-        }) given sink()
-    }) given from(1) as c
+        }) given SinkImpl()
+    }) given From(1) as c
 }
 fn b() {
     ({
         ({
             let p = s.Two
             p(fn { c.Next }, fn(n) { c.Next })
-        }) given sink() as s
-    }) given from(1) as c
+        }) given SinkImpl() as s
+    }) given From(1) as c
 }
-impl keep() for Counter {
+impl Keep for Counter {
     Next, k => {
         let p = Sink.Two
         p(fn { 1 }, k)

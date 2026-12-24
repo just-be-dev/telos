@@ -1,15 +1,15 @@
 effect Store<A> = | Get -> A
-impl holder<A>(z: A) for Store<A> { Get => z }
+impl Holder<A>(z: A) for Store<A> { Get => z }
 
 // The answer is a string.
-fn by_an_actor() -> Int { actor(holder("text"), fn { Store.Get }) + 1 }
+fn by_an_actor() -> Int { actor(Holder("text"), fn { Store.Get }) + 1 }
 
 // This asks for another store, which nobody gives.
 fn in_a_scope() -> Int requires {} {
-    let n = Task.scope(fn(tasks) { Store.Get })! given holder("text")
+    let n = Task.scope(fn(tasks) { Store.Get })! given Holder("text")
     n + 1
 }
 fn in_a_task() -> Int requires {} {
-    let n = Task.scope(fn(tasks) { tasks.Fork(fn { Store.Get }).Join })! given holder("text")
+    let n = Task.scope(fn(tasks) { tasks.Fork(fn { Store.Get }).Join })! given Holder("text")
     n + 1
 }

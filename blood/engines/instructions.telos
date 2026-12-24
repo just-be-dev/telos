@@ -101,14 +101,14 @@ fn last(f: fn(Int, Int) -> Int, n: Int) -> Int { f(n, 1) }
 fn count(n: Int, k: Int) -> Int { n <= 0 ? k ?? count(n - 1, k + 1) }
 fn asks() -> Int requires Ask { Ask.Ask + 1 }
 effect Count = Next -> Int
-impl counting(start: Int) for Count {
+impl Counting(start: Int) for Count {
     mut n = start
     Next => {
         n = n + 1
         n
     }
 }
-impl named<F>(tag: Int) for F requires F {
+impl Named<F>(tag: Int) for F requires F {
     [k](args), resume => resume(Effect.perform(Effect<F>.[k](args)))
 }
 fn given_body(xs: List<Int>) -> (Int, List<Int>, List<Int>) {
@@ -121,7 +121,7 @@ fn given_body(xs: List<Int>) -> (Int, List<Int>, List<Int>) {
             let kept = own
             own[1] = 5
             i == 2 ? { break }
-        } given counting(i)
+        } given Counting(i)
     }
     (n, own, own)
 }
@@ -147,7 +147,7 @@ fn unchanged<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
 fn rows(n: Int) -> Result<Int, Bad | Worse> { through(fn { may(n)! }) }
 fn grid_given(xs: List<Int>) -> List<Int> {
     mut own = xs
-    { own[Count.Next] = 1 } given counting(0)
+    { own[Count.Next] = 1 } given Counting(0)
     own
 }
 fn joins(xs: List<Int>, ys: List<Int>, i: Int) { ([..xs, i, ..ys], [..xs], [i, ..xs]) }
@@ -191,7 +191,7 @@ fn grows_given(xs: List<Int>) -> List<Int> {
             own[0] = 4
             Count.Next
         }]
-    } given counting(0)
+    } given Counting(0)
     own
 }
 fn ends(xs: List<Int>) -> Int {

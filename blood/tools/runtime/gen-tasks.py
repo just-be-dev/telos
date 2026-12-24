@@ -8,7 +8,7 @@ effect Ask =
     | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -16,7 +16,7 @@ impl counting_from(start: Int) for Counter {
         value
     }
 }
-impl asking_counter(k: Int) for Counter {
+impl AskingCounter(k: Int) for Counter {
     Next => Ask.Get("clause") + k
 }
 error Boom
@@ -42,8 +42,8 @@ class G:
             rel = r.choice([f'Log.Ev("rel {l}")', f'{{ Log.Ev("rel {l}")\n () }}', "()"])
             return f'bracket(fn {{ {sub()} }}, fn(_) {{ {rel} }}, fn({l}) {{ {l} + {sub()} }})'
         if k == "boundary": return f'boundary(fn({l}) {{ bracket(fn {{ 0 }}, fn(_) {{ Log.Ev("out {l}") }}, fn(_) {{ {l}({sub(sc=False)}) }}) }})'
-        if k == "given": return f'({{ {sub(True)} }} given {r.choice(["counting_from", "asking_counter"])}({r.randint(0, 9)}))'
-        if k == "actor": return f'actor({r.choice(["counting_from", "asking_counter"])}({r.randint(0, 9)}), fn {{ {sub(True, False)} }})'
+        if k == "given": return f'({{ {sub(True)} }} given {r.choice(["CountingFrom", "AskingCounter"])}({r.randint(0, 9)}))'
+        if k == "actor": return f'actor({r.choice(["CountingFrom", "AskingCounter"])}({r.randint(0, 9)}), fn {{ {sub(True, False)} }})'
         if k == "fork": return f'Task.Fork(fn {{ {sub(sc=False)} }}).Join'
         if k == "nested" or k == "scope":
             m = r.randint(1, 3); hs = [s.name("h") for _ in range(m)]

@@ -1,7 +1,7 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === corpus-00c2e6d3
 check: rejected
-:4:3: error[syntax]: machine m needs an `initial` state
+:4:3: error[syntax]: machine M needs an `initial` state
 === corpus-031f2abc
 check: rejected
 :1:10: error[syntax]: Unexpected character '\'
@@ -71,13 +71,13 @@ format 442a9a7f9eb7
 artifact v5 2875 c45c57f95b00
 contract 0576641e90d0
 === corpus-19ae9c5f
-parse 2e116bd26625 a40bbe0aaff7
+parse afd3b83905eb eb84ee2d7c6d
 check: verified
-  counter: counter(Int) for Counter
+  CounterImpl: CounterImpl(Int) for Counter
   example: fn() -> Int
-signatures f37814ad7dad
-format 23cdc0e9ee9d
-artifact v5 3450 63c43fcf8227
+signatures c7ddf9c68b1d
+format 75b910e16015
+artifact v5 3462 6ad0538befef
 contract 201259fef8c0
 bindings b979ea9e05d2 cd93e6688eee a4e491e80711
 > {"call":"example","args":[]}
@@ -105,12 +105,12 @@ check: rejected
 check: rejected
 :1:11: error[syntax]: Unexpected character '\'
 === corpus-232bf779
-parse 4f5c4f14b373 1bb942e7fa3c
+parse 7ef1eb5d8684 a34f0d532e00
 check: verified
-  counting_from: counting_from(Int) for Counter
-signatures 1108d39ef7d5
-format d248cb4f409c
-artifact v5 3048 397e9ede28ce
+  CountingFrom: CountingFrom(Int) for Counter
+signatures cab2aab9c5ce
+format 8746dc45599a
+artifact v5 3046 c3b1b768aaa0
 contract 96ea0fa32035
 === corpus-24f666d1
 parse bf00119270a0 916809607f21
@@ -143,28 +143,28 @@ check: rejected
 === corpus-28f0f3fb
 parse 1d8d63cab838 a4ef1934a52c
 check: rejected
-:2:5: error[unknown-effect]: impl impl Counter#34 is for unknown effect Counter
+:2:5: error[unknown-effect]: impl Counter is for unknown effect Counter
 :13:18: error[unknown-name]: Unknown name Counter
 :13:32: error[unknown-name]: Unknown name Counter
 :14:13: error[unknown-name]: Unknown name Counter
   impl Counter#34: impl Counter#34('a) for Counter
-  make_counter: fn(Int) -> impl Counter#34(…) for Counter
+  make_counter: fn(Int) -> impl Counter#34 for Counter
   sample_counts: fn() -> ((?unchecked, ?unchecked), ?unchecked)
-signatures 8074fa435992
+signatures 9ac5d693579f
 format same
 === corpus-29989e47
-parse 9b4c9ecf6722 60b39d130398
+parse 9e11af650955 4f1aab140a55
 check: rejected
 :13:38: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
+  Const: Const(Int) for Ask
+  Twice: Twice for Ask
   aliased: fn() -> Int
-  const: const(Int) for Ask
   live: fn(Ask) -> Int
   run: fn() -> (Int, Int)
   tried: fn() -> Result<Int, Nope>
-  twice: twice() for Ask
   use: fn() -> Int
-signatures ee6aee92217f
-format b67fbf54f027
+signatures 495bf7359b81
+format b1cdef1b7092
 === corpus-2a12bd0f
 check: rejected
 :25:26: error[syntax]: Expected a new line but found 'player'
@@ -191,12 +191,12 @@ format 2c9769a883e3
 check: rejected
 :1:11: error[syntax]: Unexpected character '\'
 === corpus-3425b5be
-parse 44ed574ad7bc 6d93b2b981b7
+parse 57f125635d91 5bef010e8218
 check: verified
-  m: m() for M
-signatures a2a36db70f52
-format 3c78b9a170d2
-artifact v5 2872 70f08fa61056
+  M: M for M
+signatures b163db51e9d0
+format c9d3f474dd4d
+artifact v5 2886 af43e88c654c
 contract 6afd961997d6
 === corpus-35fdb6df
 check: rejected
@@ -255,14 +255,14 @@ check: rejected
 signatures fe573043bd98
 format same
 === corpus-46a04754
-parse fa838bf91f8c ac6e932fc72d
+parse bc7d908d8b40 603898174c3e
 check: verified
-  count: count(Int) for Counter
+  Count: Count(Int) for Counter
   next: fn() -> Int
   pair: fn() -> (Int, Int)
-signatures c5035fcfe9ef
-format e3985faba78b
-artifact v5 3131 c94a2e97b5bd
+signatures adf226e096c5
+format 95511992df0b
+artifact v5 3131 e98aef46458f
 contract 92dc5efd1c2e
 bindings 719dcaa4aa10 9f1aee528135 b97e3e53568e
 > {"call":"next","args":[],"grant":["Counter"]}
@@ -328,16 +328,16 @@ check: rejected
 check: rejected
 :4:7: error[syntax]: A machine clause cannot take an explicit continuation; its value is the transition
 === corpus-4fa0e7e7
-parse 2fbeec9779a4 f3f986a37330
+parse ba5bdb202a95 1bf4f6fbfc8a
 check: rejected
 :5:20: error[unknown-name]: Unknown name intrinsic
 :9:20: error[unknown-name]: Unknown name intrinsic
+  Hexadecimal: Hexadecimal for Display
   configurable: fn(Int) -> String
   decimal: fn(Int) -> String
-  hexadecimal: hexadecimal() for Display
-  impl Display#52: impl Display#52() for Display
+  impl Display#52: impl Display#52 for Display
   render: fn('a) -> String
-signatures 93f79fe526f8
+signatures 69acd7dbb29a
 format same
 === corpus-50a9dcb2
 parse f3eabb17f31f 0cf78703385c
@@ -417,13 +417,13 @@ bindings 7b1c8028abf6 c818492e9800 ad03f88ae701
 < {"int":"12"} 12
 === corpus-51ec4929
 check: rejected
-:1:1: error[syntax]: machine m has no clauses
+:1:1: error[syntax]: machine M has no clauses
 === corpus-5353d979
 check: rejected
 :1:4: error[syntax]: Unexpected character '@'
 === corpus-57881aee
 check: rejected
-:1:11: error[syntax]: machine m needs a parameter list; write m() for none
+:1:13: error[syntax]: machine m needs `for Effect` or an inline `effect =` declaration
 === corpus-588a28fc
 check: rejected
 :1:18: error[syntax]: Duplicate operation E.A
@@ -462,11 +462,11 @@ check: rejected
 signatures d218206a4098
 format same
 === corpus-5fad535c
-parse f70e38aa7c78 dd4411f90387
+parse e7706031edf0 0a44374169ff
 check: rejected
-:1:1: error[unknown-effect]: impl mock_directory is for unknown effect Directory
-  mock_directory: mock_directory() for Directory
-signatures 48634976d2e5
+:1:1: error[unknown-effect]: impl MockDirectory is for unknown effect Directory
+  MockDirectory: MockDirectory for Directory
+signatures f19d36cf54dc
 format same
 === corpus-60ee133f
 parse 50d0ac33f3ed 37974fb5253d
@@ -483,14 +483,14 @@ check: rejected
 signatures f0055a082b3e
 format eafecca8ef39
 === corpus-616c3019
-parse 37875b1a3756 e62ed7550117
+parse a356de1002f0 7971c4b484d8
 check: rejected
 :1:1: error[unknown-type]: Unknown type Storage
-:1:1: error[unknown-effect]: impl audited is for unknown effect Storage
-:10:1: error[unknown-effect]: impl audit_writes is for unknown effect Storage
-  audit_writes: audit_writes() for Storage
-  audited: audited(?unchecked) for Storage
-signatures 748fabe64a4e
+:1:1: error[unknown-effect]: impl Audited is for unknown effect Storage
+:10:1: error[unknown-effect]: impl AuditWrites is for unknown effect Storage
+  AuditWrites: AuditWrites for Storage
+  Audited: Audited(?unchecked) for Storage
+signatures ae30bd95fa95
 format same
 === corpus-61fbc0cd
 check: rejected
@@ -503,7 +503,7 @@ check: rejected
 :2:9: error[syntax]: Unterminated match
 === corpus-6388e653
 check: rejected
-:3:3: error[syntax]: machine m needs an `initial` state
+:3:3: error[syntax]: machine M needs an `initial` state
 === corpus-644b7a44
 parse 472af6cde419 16e539ec569f
 check: verified
@@ -604,10 +604,10 @@ signatures 5869eead7786
 format same
 === corpus-783c60e4
 check: rejected
-:1:15: error[syntax]: machine m needs `for Effect` or an inline `effect =` declaration
+:1:13: error[syntax]: machine M needs `for Effect` or an inline `effect =` declaration
 === corpus-7b304a00
 check: rejected
-:2:3: error[syntax]: machine m implements E; drop `for E` or the inline `effect =`
+:2:3: error[syntax]: machine M implements E; drop `for E` or the inline `effect =`
 === corpus-7bb2eaf4
 check: rejected
 :1:27: error[syntax]: Expected a new line but found '2'
@@ -629,7 +629,7 @@ check: rejected
 === corpus-870c1da4
 parse 5b7af5dbbba2 e1099791ba6f
 check: rejected
-:3:19: error[unknown-effect]: impl impl Logger#86 is for unknown effect Logger
+:3:19: error[unknown-effect]: impl Logger is for unknown effect Logger
   #opened: #opened(Int) for OpenFile
   file_logger: fn(String, fn() -> 'a) -> Result<'a, FileNotFound | PermissionDenied>
   impl Logger#86: impl Logger#86('a) for Logger
@@ -685,20 +685,20 @@ check: rejected
 signatures e4f08cc863a4
 format 353d1286df1f
 === corpus-95cfb7fe
-parse 6672afdd1230 5bccf3b98d12
+parse 06867d9f6466 29cf6af4f4d0
 check: verified
-  echo: echo(Int) for Echo
+  EchoMachine: EchoMachine(Int) for Echo
   other: fn() -> Int
   own: fn() -> Int
-signatures e7f16a9c4add
-format ce763ee2f6d4
-artifact v5 3328 3217a47632cd
+signatures b4a94c62ae30
+format 4efe1c879385
+artifact v5 3363 3e9789a850a4
 contract 799c984a8938
 bindings 9be2c272ee0b 62a3a9d80d68 a25492dc3afc
 > {"call":"other","args":[]}
 < {"int":"1"} 1
 > {"call":"own","args":[]}
-< {"failed":{"code":"self-request","kind":"runtime","message":"Defect: machine echo received <op Echo.Value()> from inside its own clause","span":[180,185]}}
+< {"failed":{"code":"self-request","kind":"runtime","message":"Defect: machine EchoMachine received <op Echo.Value()> from inside its own clause","span":[187,192]}}
 === corpus-963cb323
 check: rejected
 :78:8: error[syntax]: Expected a new line but found 'first'
@@ -719,7 +719,7 @@ bindings dd6dbacf607c 1844b75564d7 3fae29ba4b74
 < {"int":"0"} 0
 === corpus-9804d7c1
 check: rejected
-:1:9: error[syntax]: A machine needs a lower-case name, found 'M'
+:1:21: error[syntax]: Expected `state =` but found '}'
 === corpus-990585f8
 check: rejected
 :1:15: error[syntax]: Unexpected character '#'
@@ -744,7 +744,7 @@ artifact v5 2813 a261d3ef5513
 contract d23662a616ab
 === corpus-a0e1f20e
 check: rejected
-:1:25: error[syntax]: Expected a new line but found 'B'
+:1:23: error[syntax]: Expected a new line but found 'B'
 === corpus-a126012a
 check: rejected
 :31:8: error[syntax]: Expected a new line but found 'n'
@@ -768,20 +768,20 @@ check: rejected
 check: rejected
 :1:19: error[syntax]: Unexpected character '\'
 === corpus-a64ed49f
-parse 856ca28973e3 882ab35be6d5
+parse f537bd55901a a15e4a9383c0
 check: verified
-  echo: echo(Int) for Echo
+  EchoMachine: EchoMachine(Int) for Echo
   other: fn() -> Int
   own: fn() -> Int
-signatures e7f16a9c4add
-format 0fe4a8439678
-artifact v5 3322 4fb9c84feb30
+signatures b4a94c62ae30
+format 68c2b80f1799
+artifact v5 3357 7d8203d05799
 contract 2e6be5b40f8e
 bindings 872f70a8dcc8 4f27f87aa003 705548186ef9
 > {"call":"other","args":[]}
 < {"int":"1"} 1
 > {"call":"own","args":[]}
-< {"failed":{"code":"self-request","kind":"runtime","message":"Defect: machine echo received <op Echo.Value()> from inside its own clause","span":[171,176]}}
+< {"failed":{"code":"self-request","kind":"runtime","message":"Defect: machine EchoMachine received <op Echo.Value()> from inside its own clause","span":[178,183]}}
 === corpus-a660baaf
 check: rejected
 :3:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'let'
@@ -789,12 +789,12 @@ check: rejected
 check: rejected
 :10:12: error[syntax]: Expected a new line but found 'pin'
 === corpus-a9bb6fee
-parse 2c096bf1aa37 5144ee5eefb0
+parse 3f5710a55e3c cead1d76d2d2
 check: verified
-  toggle: toggle() for Toggle
-signatures 56db473ba105
-format ffd4f7d84ebb
-artifact v5 3067 4e7ca9d01179
+  Toggle: Toggle for Toggle
+signatures 06dddb03e0c1
+format 6eaacafa802d
+artifact v5 3083 b1dcf9060fc5
 contract 164e56277b37
 === corpus-a9fbc368
 check: rejected
@@ -851,7 +851,7 @@ check: rejected
 check: rejected
 :1:10: error[syntax]: Unexpected character '\'
 === corpus-b2cb23b1
-parse 4e530a305623 1de704c875ef
+parse a085f973c23e 375f31ad1417
 check: rejected
 :6:7: error[unknown-type]: Unknown type Square
 :8:7: error[unknown-type]: Unknown type Player
@@ -871,8 +871,8 @@ check: rejected
 :29:13: error[pattern]: Unknown constructor Ended in a pattern
 :29:31: error[unknown-name]: Unknown name opponent
 :34:59: error[unknown-name]: Unknown name opponent
-  game: game() for Game
-signatures 4dcb51575ecb
+  GameMachine: GameMachine for Game
+signatures e6d1249036e0
 format same
 === corpus-b3f8df17
 check: rejected
@@ -959,19 +959,19 @@ check: rejected
 signatures 0dae07813edc
 format same
 === corpus-bca2e8d8
-parse c2b737a0fda6 2ae17a880d92
+parse 3fc59a154bf3 057adeb547bf
 check: rejected
-:1:1: error[unknown-effect]: impl fixed is for unknown effect Counter
-  fixed: fixed(Int) for Counter
-signatures 6a08c6c9a9fa
+:1:1: error[unknown-effect]: impl Fixed is for unknown effect Counter
+  Fixed: Fixed(Int) for Counter
+signatures 14d0b35d3077
 format same
 === corpus-be08ff78
-parse c2d5203896dd 3c9e36c3b5d5
+parse bfe786efde47 40678919dd81
 check: rejected
-:1:1: error[non-exhaustive]: machine counter has no clause for Counter.Get
-  counter: counter(Int) for Counter
-signatures de1f247a0cd7
-format 8689bc5b97fa
+:1:1: error[non-exhaustive]: machine Counter has no clause for Counter.Get
+  Counter: Counter(Int) for Counter
+signatures f5f88798764d
+format 5af01f04c51a
 === corpus-c10c37c8
 parse 5782ca0caa65 6172fb789ba5
 check: verified
@@ -1024,35 +1024,35 @@ check: rejected
 check: rejected
 :2:4: error[syntax]: Unexpected character '`'
 === corpus-cc2245d5
-parse 4f5ab3f2e317 60f8387eb9c5
+parse a95520afa8b0 118b7043b149
 check: rejected
-:1:1: error[unknown-effect]: machine m is for unknown effect E
-:1:30: error[requirements]: requires names F, which is not an effect
-:1:33: error[requirements]: requires names G, which is not an effect
-  m: m() for E
-signatures 0caf96c0a7d7
-format 270195cd24c3
+:1:1: error[unknown-effect]: machine M is for unknown effect E
+:1:28: error[requirements]: requires names F, which is not an effect
+:1:31: error[requirements]: requires names G, which is not an effect
+  M: M for E
+signatures 7d7ac5191827
+format f49c8531d181
 === corpus-cd17ceb8
 check: rejected
 :2:35: error[syntax]: catch is not part of Telos: match the result instead, `match result { Ok(value) => value, Err(pattern) => ... }` with one arm per line
 === corpus-ce4e6716
-parse 37320286e931 b38bfac6d3ec
+parse 10adc6edfe09 538d6c9de2f3
 check: rejected
-:1:1: error[unknown-effect]: impl seeded_random is for unknown effect Random
+:1:1: error[unknown-effect]: impl SeededRandom is for unknown effect Random
 :10:39: error[requirements]: requires names Logger, which is not an effect
 :11:6: error[unknown-name]: Unknown name roll
 :11:14: error[unknown-name]: Unknown name roll
+  SeededRandom: SeededRandom(Int) for Random
   roll_pair: fn() -> (Int, Int)
-  seeded_random: seeded_random(Int) for Random
-signatures 33f259f4c00e
+signatures aa8c5fcc07bd
 format same
 === corpus-cee3e011
-parse 178609adfe36 83a5a8d24e2f
+parse b198b5d92a4f b2f14986b91f
 check: verified
-  counting_from: counting_from(Int) for Counter
-signatures eea4bdece548
-format 5864c12014e0
-artifact v5 3128 5615e5679a7a
+  CountingFrom: CountingFrom(Int) for Counter
+signatures 6b05049d720c
+format 5f8db163ae32
+artifact v5 3126 02271425244b
 contract 5224b320b530
 === corpus-d0842b0a
 check: rejected
@@ -1185,7 +1185,7 @@ check: rejected
 :1:20: error[syntax]: Expected a new line but found 'b'
 === corpus-f14587db
 check: rejected
-:4:12: error[syntax]: Unterminated machine m
+:4:12: error[syntax]: Unterminated machine M
 === corpus-f3cc091f
 check: rejected
 :1:8: error[syntax]: Unexpected character '\'
@@ -1196,12 +1196,12 @@ check: rejected
 check: rejected
 :2:1: error[syntax]: Unexpected character '`'
 === corpus-f64a781e
-parse fe55410670be 291b005879d6
+parse f2a8c2e7e171 7268ce01c49a
 check: rejected
-:1:1: error[unknown-effect]: impl h is for unknown effect E
-  h: h(Int) for E
-signatures 5a3d13e911e3
-format 29452487936e
+:1:1: error[unknown-effect]: impl H is for unknown effect E
+  H: H(Int) for E
+signatures 6fe7857fb25d
+format 8e3d6dcdc1cd
 === corpus-f6b53e8c
 check: rejected
 :3:1: error[syntax]: Expected { but found 'fn'
@@ -1245,7 +1245,7 @@ check: rejected
 :5:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'Logger'
 === corpus-fe16281a
 check: rejected
-:1:20: error[syntax]: An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)
+:1:18: error[syntax]: An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)
 === doc-f2aab64d
 parse a5aed2728efc bfa64796a8ce
 check: verified
@@ -1333,12 +1333,12 @@ check: rejected
 check: rejected
 :1:2: error[syntax]: Unexpected character ';'
 === library-01f3814e
-parse 058b7b210aa0 19b5c26647ad
+parse e4ce9a9ce2f0 f42510930ddb
 check: verified
-  opened: opened(Int) for OpenFile
-signatures 7b98ca61376d
+  Opened: Opened(Int) for OpenFile
+signatures 5e54604fc177
 format same
-artifact v5 3839 dbc4af4ff3ae
+artifact v5 3839 2083aea8a7ee
 contract 12d7131e67aa
 === library-225890c4
 check: rejected
@@ -1360,16 +1360,16 @@ check: rejected
 :47:28: error[unknown-name]: Unknown name reverse_step
 :51:22: error[unknown-name]: Unknown name reverse_start
 :52:28: error[unknown-name]: Unknown name reverse_step
-  impl Iterate#403: impl Iterate#403() for Iterate
-  impl Iterate#539: impl Iterate#539() for Iterate
-  impl Iterate#672: impl Iterate#672() for Iterate
-  impl Iterate#807: impl Iterate#807() for Iterate
-  impl Iterate#945: impl Iterate#945() for Iterate
-  impl Reverse#1146: impl Reverse#1146() for Reverse
-  impl Reverse#1282: impl Reverse#1282() for Reverse
-  impl Reverse#1415: impl Reverse#1415() for Reverse
+  impl Iterate#403: impl Iterate#403 for Iterate
+  impl Iterate#539: impl Iterate#539 for Iterate
+  impl Iterate#672: impl Iterate#672 for Iterate
+  impl Iterate#807: impl Iterate#807 for Iterate
+  impl Iterate#945: impl Iterate#945 for Iterate
+  impl Reverse#1146: impl Reverse#1146 for Reverse
+  impl Reverse#1282: impl Reverse#1282 for Reverse
+  impl Reverse#1415: impl Reverse#1415 for Reverse
   reversed: fn('a) -> Reversed<'a>
-signatures e3ffe4dc92bf
+signatures 4568a60f061e
 format 71c9e5809d8b
 === library-c94998bd
 check: rejected
@@ -2009,12 +2009,12 @@ contract a6b43aebcbeb
 > {"call":"main","args":[]}
 < {"opaque":"<closure>"} <closure>
 === parser-3b636b8d
-parse 062d403b41b7 e60dbfeabe23
+parse 899a04cb90e0 fd6015b5b83f
 check: verified
-  counter: counter() for Counter
-signatures fb9f613b56bc
-format d62e36ee594f
-artifact v5 2919 8c53545a63be
+  Counter: Counter for Counter
+signatures 701ef9e43e72
+format 70994637f9ed
+artifact v5 2933 1766be26491d
 contract c76e6ab3514f
 === parser-3b8ee9c3
 parse ad71186eba2e d7e4d801ebbe
@@ -2153,14 +2153,14 @@ bindings 3d84e9be3933 18c5532683f1 fc7f137657e6
 > {"call":"main","args":[]}
 < {"int":"1"} 1
 === parser-49fbbf14
-parse 7e02119149fc 06b86bc3eca5
+parse 7e5caa5e3526 2795981b7164
 check: verified
+  H: H for D
   f: fn(Effect<D, 'a>) -> 'a
   g: fn() -> Effect<D, Int>
-  h: h() for D
-signatures a68baad98c8f
-format 9c7e0d4f92c1
-artifact v5 3143 8ec2f501862d
+signatures d9d3bb0ac1f0
+format 8dc90e3422c3
+artifact v5 3141 7e7a907507cf
 contract 485e7e30ed1c
 bindings refused 5b01be9c463f refused
 > {"call":"g","args":[]}
@@ -2474,7 +2474,7 @@ check: rejected
 :2:7: error[syntax]: Expected ident but found 'loop'
 === parser-6c98495e
 check: rejected
-:1:24: error[syntax]: Expected a new line but found 'with'
+:1:22: error[syntax]: Expected a new line but found 'with'
 === parser-6f929987
 parse e568895e1fda ee86232c9e45
 check: rejected
@@ -2594,12 +2594,12 @@ check: rejected
 check: rejected
 :3:19: error[syntax]: Unexpected character ';'
 === parser-799d4443
-parse cd8154fe43e4 571279cb0018
+parse a113623e2e53 38aafd6fd5d2
 check: rejected
-:1:1: error[unknown-effect]: machine door is for unknown effect Door
-  door: door() for Door
-signatures 634f9cac0935
-format f5590740c7a5
+:1:1: error[unknown-effect]: machine DoorMachine is for unknown effect Door
+  DoorMachine: DoorMachine for Door
+signatures c73f6242cba8
+format b928487dc7ab
 === parser-79b81713
 parse e041640e98ed 07d4e4ecfe66
 check: rejected
@@ -2940,12 +2940,12 @@ and 221 more 91f73115db53
 signatures 055ddd335e68
 format abf2afab9fd3
 === parser-89cfbe23
-parse 64bbc6a71479 fe941f505fa9
+parse cdb980406dd6 0fb08c6cd254
 check: rejected
-:2:1: error[unknown-effect]: impl h is for unknown effect Ask
-  h: h(Int) for Ask
-signatures f00140b00ee8
-format c325f5ba6741
+:2:1: error[unknown-effect]: impl H is for unknown effect Ask
+  H: H(Int) for Ask
+signatures 28999a23f42d
+format b1e7d40d48ea
 === parser-8ad61117
 parse b9fb0293d9b9 3fd41f754eb3
 check: rejected
@@ -3261,27 +3261,27 @@ bindings c9c0f89a5688 fe653aa98227 ef91c266982c
 > {"call":"with","args":[{"int":"1"}]}
 < {"int":"1"} 1
 === parser-9da6eeca
-parse 39cd9f68a088 3cad2dcc34d6
+parse 1afe94ac1a1a 7aaf12fb11d4
 check: rejected
 :3:1: error[requirements]: twice requires Logger outside its declared requirements
 :3:39: error[requirements]: requires names Logger, which is not an effect
-  shown: shown() for E
+  Shown: Shown for E
   through: fn(fn() -> 'a ..'b) -> 'a ..'b
   twice: fn(fn() -> Int) -> Int
-signatures fcd971a8434a
-format e878a344ea6b
+signatures 8eb90cddde43
+format f9e439ecdf2c
 === parser-9f49b93a
 check: rejected
 :1:15: error[syntax]: Expected a member name but found end of input
 === parser-a040415b
-parse fe1dae9be636 b638fb3c467b
+parse 4e60028328bc 34bb12a415b6
 check: rejected
-:1:1: error[unknown-effect]: impl h is for unknown effect Ask
+:1:1: error[unknown-effect]: impl H is for unknown effect Ask
 :5:10: error[unknown-name]: Unknown name Ask
+  H: H for Ask
   f: fn() -> Never
-  h: h() for Ask
-signatures d58d19ebd630
-format bfcbd598b83e
+signatures e369f0bc4baf
+format 698d53b66b96
 === parser-a117c68b
 parse b885e0965ed9 0258b43e5af4
 check: rejected
@@ -3835,12 +3835,12 @@ check: rejected
 signatures 055ddd335e68
 format 7e5871f7ba2a
 === parser-c1227c76
-parse bbc8041e3d89 1e2ec4e488b7
+parse 0803da3fb01c 32e63e7e78c2
 check: verified
-  m: m() for M
-signatures afc300350903
-format 7df565567a93
-artifact v5 2914 5ced94c412aa
+  M: M for M
+signatures 2da732f6d1f8
+format 32059c05cbb2
+artifact v5 2930 f7632de56a48
 contract 38702eae758c
 === parser-c139e51a
 parse fb09bb8e16f2 b06c3d0a8560
@@ -4363,12 +4363,12 @@ contract d6628cb8d837
 check: rejected
 :3:1263: error[nesting-too-deep]: Nesting is deeper than 256 levels
 === parser-e497a735
-parse bbc8041e3d89 ec2b1a3827e0
+parse 0803da3fb01c a6134d7c501b
 check: verified
-  m: m() for M
-signatures afc300350903
-format 7df565567a93
-artifact v5 2914 5ced94c412aa
+  M: M for M
+signatures 2da732f6d1f8
+format 32059c05cbb2
+artifact v5 2930 f7632de56a48
 contract 73e96f55558a
 === parser-e4a3e4ff
 parse 3e0bc20f76b4 e2f901c5afe4
@@ -4999,14 +4999,14 @@ check: rejected
 :6:25: error[unknown-name]: ?unchecked has no constructor request
 :9:7: error[absence]: ?? expects an option, got List<T>
   f: fn(List<'a>) -> Never
-  impl Iterate#3685: impl Iterate#3685() for Iterate
-  impl Iterate#4336: impl Iterate#4336() for Iterate
-  impl Iterate#5053: impl Iterate#5053() for Iterate
-  impl Iterate#6245: impl Iterate#6245() for Iterate
-  impl Iterate#6976: impl Iterate#6976() for Iterate
-  impl Iterate#7630: impl Iterate#7630() for Iterate
+  impl Iterate#3685: impl Iterate#3685 for Iterate
+  impl Iterate#4336: impl Iterate#4336 for Iterate
+  impl Iterate#5053: impl Iterate#5053 for Iterate
+  impl Iterate#6245: impl Iterate#6245 for Iterate
+  impl Iterate#6976: impl Iterate#6976 for Iterate
+  impl Iterate#7630: impl Iterate#7630 for Iterate
   and 19 imported 30c064a73015
-signatures f6fb07710504
+signatures 8d0b2bb400ac
 format bae452444f05
 === src-5dd64175
 parse 1f75a247e43c 6473b12fad3e

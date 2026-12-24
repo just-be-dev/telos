@@ -50,7 +50,7 @@ For a repeatable test, use `impl` to define a handler that always
 returns the same roll.
 
 ```telos
-impl fixed_die(value: Int) for Die {
+impl FixedDie(value: Int) for Die {
     Roll => value
 }
 ```
@@ -58,7 +58,7 @@ impl fixed_die(value: Int) for Die {
 Use `given` to supply the handler for a single call.
 
 ```telos
-roll_dice() given fixed_die(6)
+roll_dice() given FixedDie(6)
 ```
 
 Both rolls return `6`, so `roll_dice()` returns `12` without prompting.

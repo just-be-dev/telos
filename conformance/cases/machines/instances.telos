@@ -4,7 +4,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
         let value = current
@@ -18,7 +18,7 @@ effect Meter =
     | Read -> Int
 
 // `state = T` keeps an existing type; setup and initial run once, outside.
-machine meter(offset: Int) for Meter {
+machine MeterMachine(offset: Int) for Meter {
     state = Int
 
     let base = Counter.Next
@@ -35,24 +35,24 @@ fn shared() {
         let shared = Meter.Read given m
         Meter.Add(1) given m
         (shared, Meter.Read, Counter.Next)
-    } given meter(100) as m
+    } given MeterMachine(100) as m
 }
-fn live_reference() { shared() given counting_from(10) }
+fn live_reference() { shared() given CountingFrom(10) }
 
 fn three() {
-    let a = Meter.Read given meter(0)
-    let b = Meter.Read given meter(0)
-    let c = { Counter.Next } given meter(0)
+    let a = Meter.Read given MeterMachine(0)
+    let b = Meter.Read given MeterMachine(0)
+    let c = { Counter.Next } given MeterMachine(0)
     (a, b, c)
 }
-fn setup_once_per_installation() { three() given counting_from(1) }
+fn setup_once_per_installation() { three() given CountingFrom(1) }
 
 error Refused
 
 effect Steps =
     | Step(ok: Bool) -> Result<Int, Refused>
 
-machine steps() for Steps {
+machine StepsMachine for Steps {
     state = Int
 
     initial 0
@@ -62,11 +62,11 @@ machine steps() for Steps {
 }
 
 fn commit_on_success() {
-    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given steps()
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given StepsMachine
 }
 
 // The inline form declares the effect named after the machine.
-machine toggle() {
+machine Toggle {
     effect =
         | Flip
         | Peek -> Bool
@@ -90,7 +90,7 @@ fn inline_effect() {
         let after = Toggle.Peek
         Toggle.Flip
         (before, after, Toggle.Peek)
-    } given toggle()
+    } given Toggle
 }
 
 fn private_state() { On }

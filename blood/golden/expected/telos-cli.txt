@@ -292,14 +292,14 @@ bindings 4b736f0cf3b9 63e1a4811ed2 d4acd53b6bef
 check: rejected
 :1:8: error[syntax]: Unterminated block
 === cli-0a690cba
-parse edeaeb015611
+parse 7548b59c8dd4
 check: verified
-  local.counting_from: local.counting_from(Int) for counters.Counter
+  local.CountingFrom: local.CountingFrom(Int) for counters.Counter
   main: fn() -> (Int, Int)
   counters.pair: fn() -> (Int, Int)
-signatures 9ad575cececa
+signatures fd345a564468
 format same
-artifact v5 3367 ab4e0004c29e
+artifact v5 3364 afab7ba48c5a
 contract 46e28c0e6d93
 bindings 115d6540969e dec67427a40b ea0470ca0a85
 > {"call":"main","args":[]}
@@ -418,15 +418,15 @@ bindings 861e7f575dcd d4c6f702232d dcda0a9e5790
 > {"call":"swap","args":[{"tuple":[{"int":"1"},{"string":"a"}]},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}}]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}},{"tuple":[{"int":"1"},{"string":"a"}]}]} (Some(None), (1, \"a\"))
 === cli-53ff00f5
-parse 9a357a2ad138 0e13d6de860a
+parse 6f945540260e 22df78b697ce
 check: verified
+  TallyMachine: TallyMachine for Tally
   approved: fn(List<Int>) -> Int
   halves: fn(List<Int>) -> List<Int>
   mean: fn(List<Float>) -> Float
-  tally: tally() for Tally
-signatures 10e1c1493821
-format same
-artifact v5 3899 93b93c6c16c3
+signatures 482df9d2d6fc
+format 58abfd2de55b
+artifact v5 3912 cac1ef9c3614
 contract f670625eeed7
 bindings 466fff0f5aad 54b66347e5d4 9608bbe0ebe0
 > {"call":"mean","args":[{"list":[{"float":"1.5"},{"float":"2.5"},{"float":"-1.0"}]}]}
@@ -442,14 +442,14 @@ bindings 466fff0f5aad 54b66347e5d4 9608bbe0ebe0
 > {"call":"halves","args":[{"list":[{"int":"7"},{"int":"-7"},{"int":"0"}]}]}
 < {"list":[{"int":"3"},{"int":"-3"},{"int":"0"}]} [3, -3, 0]
 === cli-5d0b02df
-parse bf669780f805 14eced2d4ff2
+parse 9fdab063dd05 a88682ef9b0a
 check: verified
+  TallyMachine: TallyMachine for Tally
   main: fn(Int) -> Int
   rounds: fn(Int, Int) -> Int
-  tally: tally() for Tally
-signatures 02a92550abcb
-format same
-artifact v5 3631 c1aebe0e5027
+signatures aae83f7be35b
+format 53d05e0aadb9
+artifact v5 3644 dced26c160e9
 contract bf653e7544de
 bindings b59232e87c16 9f89b567138e 600807fcb156
 > {"begin":"main","args":[{"int":"2"}],"grant":["Console"]}
@@ -513,15 +513,15 @@ bindings e338dbe99f71 7eb038646cbf d9691e67a9bf
 === cli-ac1ab551
 parse 98c49c1009cf
 check: verified
-  impl Iterate#3538: impl Iterate#3538() for Iterate
-  impl Iterate#4189: impl Iterate#4189() for Iterate
-  impl Iterate#4906: impl Iterate#4906() for Iterate
-  impl Iterate#6098: impl Iterate#6098() for Iterate
-  impl Iterate#6829: impl Iterate#6829() for Iterate
-  impl Iterate#7483: impl Iterate#7483() for Iterate
+  impl Iterate#3538: impl Iterate#3538 for Iterate
+  impl Iterate#4189: impl Iterate#4189 for Iterate
+  impl Iterate#4906: impl Iterate#4906 for Iterate
+  impl Iterate#6098: impl Iterate#6098 for Iterate
+  impl Iterate#6829: impl Iterate#6829 for Iterate
+  impl Iterate#7483: impl Iterate#7483 for Iterate
   main: fn() -> Int
   and 19 imported 30c064a73015
-signatures 7560d6d0e486
+signatures 1e75a8382b3d
 format e81cbd6d02eb
 artifact v5 14197 9852a5f66001
 contract 8efec7554521
@@ -708,26 +708,26 @@ bindings refused ef218d3e28bb refused
 > {"call":"f","args":[]}
 < {"opaque":"<closure>"} <closure>
 === src-03b9910c
-parse 768c73fe9982 76f541d90b20
+parse f3ea6e534663 a1f1e83bcb79
 check: rejected
 :90:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  Stop: Stop for Counter
   a: fn(Int) -> Int
   abort_discards_rest: fn() -> Int
-  add_one: add_one() for Choose
   b: fn(Int) -> Int
   block_with_installation: fn() -> Int
   c: fn() -> Int
   clauses_in_source_order: fn() -> (String, String)
-  counting_from: counting_from(Int) for Counter
   escaped_reference: fn() -> Int
   explicit_resume: fn() -> Int
-  fixed: fixed(Int) for Counter
   fixed_resumes_once_per_request: fn() -> (Int, Int)
-  mock_directory: mock_directory() for Directory
   nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
   rows_bound_recursion: fn() -> Int
-  stop: stop() for Counter
-signatures 00b2e859ee19
+signatures 67ce2acb3865
 format same
 === src-0453c72e
 parse d140c1d1f956 4e8296265e67
@@ -760,42 +760,42 @@ check: rejected
 signatures bc84c9a3ccc4
 format same
 === src-07a25972
-parse a7ec03d4d50b e8ce8c859f2c
+parse e8ff5a3e726d 08290fd09f4c
 check: verified
-:3:1: warning[non-exhaustive]: impl x does not handle Ask.Get(_); literal patterns leave values to fail at dispatch
-  x: x() for Ask
-signatures cb9c76ac8762
+:3:1: warning[non-exhaustive]: impl X does not handle Ask.Get(_); literal patterns leave values to fail at dispatch
+  X: X for Ask
+signatures aefcc19a907b
 format same
-artifact v5 2927 691834a70ac7
+artifact v5 2927 8d31a046b73a
 contract 6892c7965c45
 === src-08374a29
 parse a0e2b79894c7 e233b02609c6
 check: rejected
 :22:29: error[type-mismatch]: let s: expected String, found Int
-  impl Iterate#171: impl Iterate#171() for Iterate
+  impl Iterate#171: impl Iterate#171 for Iterate
   main: fn() -> Int
-signatures 197265d3b70f
+signatures 535bc3cbd351
 format 5adcf4ea4b17
 === src-089de47e
 parse b2bdd46bf9f7 b9a4206100ef
 check: rejected
 :20:28: error[type-mismatch]: + operand: expected Int, found Item of Iterate<S>
   first: fn('a) -> Int
-  impl Iterate#170: impl Iterate#170() for Iterate
+  impl Iterate#170: impl Iterate#170 for Iterate
   main: fn() -> Int
-signatures 15b9a371598e
+signatures 3644d96ce88c
 format same
 === src-0941862d
-parse 677420db97e1 2b71fae2af48
+parse 2d4c76103a33 09ec21307632
 check: verified
-  door: door() for Door
+  Door: Door for Door
   main: fn() -> (Int, Int, Int, Int)
   pushed: fn() -> (Int, Int, Int)
   side: fn(All) -> Int
   weight: fn(Answer) -> Int
-signatures 69702f1cb276
-format same
-artifact v5 4529 54f88e782503
+signatures 7fea31e8cf8a
+format f647d8750d31
+artifact v5 4545 02dd8193e491
 contract 0cfce7e6f46f
 bindings 6b4ff5bba675 d59c8ddf19de b17e3bce58bc
 > {"call":"main","args":[]}
@@ -825,38 +825,38 @@ contract 883224827170
 parse a9b9cd322ab4 b18feb20e1c9
 check: rejected
 :8:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Board, and Iterate determines Item, State from Source, so a key has at most one ca... 350 characters c27cad208679
-  impl Iterate#108: impl Iterate#108() for Iterate
-  impl Iterate#32: impl Iterate#32() for Iterate
-signatures 482398424dc6
+  impl Iterate#108: impl Iterate#108 for Iterate
+  impl Iterate#32: impl Iterate#32 for Iterate
+signatures c1e7198e85aa
 format b505a1e4d703
 === src-0f51267f
-parse 669326d6d4ee d99fe61b05c6
+parse 0777c0c3e68b ac1cbbe5a7ad
 check: rejected
-:19:17: error[no-error-layer]: The Close clause of machine door fails, but Close declares no error (fails with Nope)
-  door: door() for Door
+:19:17: error[no-error-layer]: The Close clause of machine DoorMachine fails, but Close declares no error (fails with Nope)
+  DoorMachine: DoorMachine for Door
   main: fn() -> ()
-signatures 2dbf7b4187b0
-format same
+signatures bf2520cbd8a2
+format ccf47d9854b9
 === src-0fd9f8dd
-parse 55ed7e2e931b d121a7085af7
+parse a22c1541cd4b ed5a258ba0f1
 check: rejected
-:5:12: error[no-error-layer]: The Get clause of impl x fails, but Get declares no error (fails with Nope)
-  x: x() for E
-signatures 0c3922688ddb
+:5:12: error[no-error-layer]: The Get clause of impl X fails, but Get declares no error (fails with Nope)
+  X: X for E
+signatures 0cf49dd5dcfa
 format same
 === src-1016d316
-parse dc61a0e4116c 7e4768c744a2
+parse 8fc753454d60 86866440eeac
 check: verified
+  Counter: Counter for Counter
+  Memory: Memory for Store
+  One: One for Fallback
+  Zero: Zero for Default
   counted: fn() -> (Int, Int)
-  counter: counter() for Counter
   defaults: fn() -> (Int, Int)
-  memory: memory() for Store
-  one: one() for Fallback
   stored: fn() -> (Int, Int, Int)
-  zero: zero() for Default
-signatures 170113fb0bb9
-format same
-artifact v5 4225 98bc1ca83f9f
+signatures d833838c1002
+format 7f2894e2cb41
+artifact v5 4217 9b701f035612
 contract c5f571d248da
 bindings 377dff26dd06 7115cf350c9b f59c1cc06901
 > {"call":"counted","args":[]}
@@ -881,11 +881,11 @@ check: rejected
 signatures 1abadb344b37
 format 045650f009c5
 === src-12b92a08
-parse 43f0465beeb4 6cdb11506b1f
+parse 99d140a49b0f 4ae7b6758d54
 check: verified
+  Count: Count(Int) for Counter
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
-  count: count(Int) for Counter
   double: fn(Int) -> Int
   flow: fn() -> (Int, Int)
   ignored: fn() -> Int
@@ -898,9 +898,9 @@ check: verified
   twice: fn(fn() -> 'a) -> ('a, 'a)
   values: fn() -> (Int, Int, Int, Int, Int)
   wrap: fn('a, fn() -> 'b) -> ('a, 'b)
-signatures 67aa678345bf
-format b523b33efb9a
-artifact v5 4917 e2940481e7e7
+signatures f8851a592b94
+format b4df702b1f35
+artifact v5 4917 3ba4b9d38358
 contract 90b09cfc63b8
 bindings refused 9a5011ab17a8 refused
 > {"call":"closures","args":[]}
@@ -1020,26 +1020,26 @@ format 3bdcdad6e7f8
 artifact v5 2828 1c19fa988a48
 contract f7593004b63e
 === src-1d4a951b
-parse 6a50b5118b03
+parse adcdb0493de9
 check: verified
-  evens: evens() for Iterate
+  Evens: Evens for Iterate
+  OneScalar: OneScalar for Iterate
+  Scaled: Scaled(Int) for Iterate
   fixed: fn() -> String
   fixed_range: fn() -> String
-  impl Iterate#448: impl Iterate#448() for Iterate
-  impl Iterate#5425: impl Iterate#5425() for Iterate
-  impl Iterate#6076: impl Iterate#6076() for Iterate
-  impl Iterate#6793: impl Iterate#6793() for Iterate
-  impl Iterate#7985: impl Iterate#7985() for Iterate
-  impl Iterate#8716: impl Iterate#8716() for Iterate
-  impl Iterate#9370: impl Iterate#9370() for Iterate
-  one_scalar: one_scalar() for Iterate
+  impl Iterate#448: impl Iterate#448 for Iterate
+  impl Iterate#5419: impl Iterate#5419 for Iterate
+  impl Iterate#6070: impl Iterate#6070 for Iterate
+  impl Iterate#6787: impl Iterate#6787 for Iterate
+  impl Iterate#7979: impl Iterate#7979 for Iterate
+  impl Iterate#8710: impl Iterate#8710 for Iterate
+  impl Iterate#9364: impl Iterate#9364 for Iterate
   overrides: fn() -> (Int, Int, List<Int>, Int)
-  scaled: scaled(Int) for Iterate
   sum_range: fn() -> Int
   and 32 imported 199c9ecc519f
-signatures 362f01002fd8
-format 317a80b3e8c5
-artifact v5 20887 4aa0f12fd0f7
+signatures 53b0b2c0796d
+format 1918134d3126
+artifact v5 20851 d18755ee5c60
 contract ac4d4f97529d
 bindings a03aa85a0f1f c71bb4a8160a 1e41b9468dae
 > {"call":"fixed","args":[]}
@@ -1058,13 +1058,13 @@ format same
 artifact v5 2809 dcb2cfd81d53
 contract afb989610a2e
 === src-213360ec
-parse ba86b7ae8061 5fde923c615f
+parse 17439c2e0249 af9cbe0b4686
 check: rejected
-:10:26: error[machine]: counter: the Increment clause must return the next state: expected (Int, Int), found (Int, Int, Int)
-  counter: counter() for Counter
+:10:26: error[machine]: CounterMachine: the Increment clause must return the next state: expected (Int, Int), found (Int, Int, Int)
+  CounterMachine: CounterMachine for Counter
   main: fn() -> Int
-signatures ce030cb105ac
-format same
+signatures d8d9b47ce6fb
+format c67e95a022ef
 === src-23da02d6
 parse a8ad9b48fddf 653248d9e0fe
 check: rejected
@@ -1080,13 +1080,13 @@ check: rejected
 signatures ca2b60099f30
 format same
 === src-266d403c
-parse 23dd3b9a83c6 3bcfa5e906f0
+parse f427baf848db b0320b1845c9
 check: rejected
-:19:17: error[machine]: door: the Close clause must return the next state, not a pair; Close has no reply
-  door: door() for Door
+:19:17: error[machine]: DoorMachine: the Close clause must return the next state, not a pair; Close has no reply
+  DoorMachine: DoorMachine for Door
   main: fn() -> ()
-signatures 2dbf7b4187b0
-format same
+signatures bf2520cbd8a2
+format 3ca6cd88fe7d
 === src-29bbf1f4
 parse 62789b598043 191e5a1e36c0
 check: rejected
@@ -1103,26 +1103,26 @@ check: rejected
 signatures e4f08cc863a4
 format aae28c279823
 === src-2b9e856c
-parse 2f22b6990d34 9cbe36e89b65
+parse 6f9089d4824b ba3b25241a89
 check: verified
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  Stop: Stop for Counter
   a: fn(Int) -> Int
   abort_discards_rest: fn() -> Int
-  add_one: add_one() for Choose
   b: fn(Int) -> Int
   block_with_installation: fn() -> Int
   c: fn() -> Int
   clauses_in_source_order: fn() -> (String, String)
-  counting_from: counting_from(Int) for Counter
   explicit_resume: fn() -> Int
-  fixed: fixed(Int) for Counter
   fixed_resumes_once_per_request: fn() -> (Int, Int)
-  mock_directory: mock_directory() for Directory
   nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
   rows_bound_recursion: fn() -> Int
-  stop: stop() for Counter
-signatures a23c75b767c9
+signatures 05a00abafa0b
 format same
-artifact v5 5761 80d074d83159
+artifact v5 5749 699951b7db72
 contract 7b9092549f09
 bindings 1dd71d950fa9 b911f4774ae8 82cd38d1fb78
 > {"call":"a","args":[{"int":"3"}],"grant":["Counter"]}
@@ -1252,13 +1252,13 @@ format 4f48a286365c
 artifact v5 2820 84d228f4224a
 contract dd1f6a43945d
 === src-35c3af6e
-parse 50797a14671b 3d9d19c6adac
+parse dc9eee6a016a a0930a051f54
 check: verified
+  Collecting: Collecting for Build
+  Count: Count(Int) for Counter
   add: fn(Int) -> ()
   apply: fn(Int, fn(Int) -> Int) -> Int
-  collecting: collecting() for Build
   control: fn() -> (Int, Int)
-  count: count(Int) for Counter
   digits: fn(Int) -> Int
   early: fn(Int) -> Int
   el: fn(fn() -> ()) -> ()
@@ -1274,9 +1274,9 @@ check: verified
   values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
   views: fn() -> Int
   wrap: fn(Int, fn() -> Int) -> (Int, Int)
-signatures 8ecca468f431
-format 76aa85e6c25c
-artifact v5 7988 e2f1439ec4b4
+signatures d8e68ce3aea9
+format 7f990b27a923
+artifact v5 7980 a84f8ee2d041
 contract c2f44c86773e
 bindings 5954e952788b bd9eca924737 70e47639df34
 > {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
@@ -1341,10 +1341,10 @@ bindings 5954e952788b bd9eca924737 70e47639df34
 parse bf94985f7f39 32c2f0ce65f7
 check: rejected
 :17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Countdown, and Iterate determines Item, State from Source, so a key has at most o... 355 characters d81a78c29871
-  impl Iterate#171: impl Iterate#171() for Iterate
-  impl Iterate#354: impl Iterate#354() for Iterate
+  impl Iterate#171: impl Iterate#171 for Iterate
+  impl Iterate#354: impl Iterate#354 for Iterate
   main: fn() -> Int
-signatures 4bf943826c69
+signatures 4907b9389d1d
 format b018e57af03d
 === src-3682c1f4
 parse 12b152f1a553 32e6714a72d8
@@ -1388,22 +1388,22 @@ format a6fe522f039d
 artifact v5 2867 6a1285db404e
 contract 1798f48244e8
 === src-397c1b1c
-parse 6d12e5015303 69394a8b22f3
+parse 731d8477d2cc cc199546ceca
 check: rejected
 :20:9: error[unknown-name]: Unknown variable state
-  door: door() for Door
+  DoorMachine: DoorMachine for Door
   main: fn() -> ()
-signatures 2dbf7b4187b0
-format same
+signatures bf2520cbd8a2
+format 9385d08043d7
 === src-3c71900b
-parse 777fc01e57f0 2dc1bc5ca0bf
+parse 0ed381732d00 424d11696251
 check: rejected
 :94:8: error[arity]: add expects 2 argument(s), got 1
 :98:6: error[not-callable]: Int is not callable
 :101:8: error[arity]: Invalid partial application: account for every parameter
+  Count: Count(Int) for Counter
   add: fn(Int, Int) -> Int
   callbacks: fn() -> Int
-  count: count(Int) for Counter
   draw: fn() -> Int
   invalid_partial: fn() -> Never
   later: fn() -> fn() -> Int
@@ -1420,16 +1420,16 @@ check: rejected
   tag: fn('a, Int) -> ('a, Int)
   twice: fn(Int) -> Int
   wrong_arity: fn() -> Never
-signatures 6a66d01f7f52
+signatures 9c530c46c48a
 format same
 === src-3d5a582b
-parse 7681922f6afb 91aad5465d4f
+parse e412f5743fd6 70fc0b2c8b9c
 check: rejected
 :19:5: error[unknown-operation]: Door has no operation Slam
-  door: door() for Door
+  DoorMachine: DoorMachine for Door
   main: fn() -> Result<(), Nope>
-signatures 8e6179de3f4e
-format same
+signatures f54cc076da16
+format 6a50e9647415
 === src-3d9c92e3
 parse 78ead6d850fd 4e37506e3c82
 check: verified
@@ -1478,13 +1478,13 @@ check: rejected
 signatures 5d301309cb7f
 format same
 === src-4180bdfd
-parse 2aa7cf14c5f4 72e7b419dcf3
+parse 816ad466f7a4 746f78771ff8
 check: rejected
 :19:5: error[pattern]: Unknown constructor Gone in a pattern
-  door: door() for Door
+  DoorMachine: DoorMachine for Door
   main: fn() -> Result<(), Nope>
-signatures 8e6179de3f4e
-format same
+signatures f54cc076da16
+format 3be92d0fc9ae
 === src-41e3299b
 parse eafe6b8ed6a9 ae23e3e54d85
 check: verified
@@ -1502,14 +1502,14 @@ check: verified
   composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
   counts: fn() -> (Int, Int, Int)
   first_two: fn(String) -> List<String>
-  impl Iterate#10433: impl Iterate#10433() for Iterate
-  impl Iterate#2621: impl Iterate#2621() for Iterate
-  impl Iterate#448: impl Iterate#448() for Iterate
-  impl Iterate#6488: impl Iterate#6488() for Iterate
-  impl Iterate#7139: impl Iterate#7139() for Iterate
-  impl Iterate#7856: impl Iterate#7856() for Iterate
-  impl Iterate#9048: impl Iterate#9048() for Iterate
-  impl Iterate#9779: impl Iterate#9779() for Iterate
+  impl Iterate#10433: impl Iterate#10433 for Iterate
+  impl Iterate#2621: impl Iterate#2621 for Iterate
+  impl Iterate#448: impl Iterate#448 for Iterate
+  impl Iterate#6488: impl Iterate#6488 for Iterate
+  impl Iterate#7139: impl Iterate#7139 for Iterate
+  impl Iterate#7856: impl Iterate#7856 for Iterate
+  impl Iterate#9048: impl Iterate#9048 for Iterate
+  impl Iterate#9779: impl Iterate#9779 for Iterate
   labels: fn(List<String>) -> String
   logged: fn(List<Int>) -> Int
   numbered: fn(String) -> List<(Int, String)>
@@ -1518,7 +1518,7 @@ check: verified
   squares_of_evens: fn(Int) -> List<Int>
   windows: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
   and 32 imported 199c9ecc519f
-signatures dd145c0f1141
+signatures be6c8e75ed15
 format same
 artifact v5 27689 f0a539108160
 contract 376eccaf3030
@@ -1655,13 +1655,13 @@ bindings aa7f21ce8b17 6bb38dc17f8b 9c9aaa0bcb91
 > {"call":"window","args":[{"int":"1"},{"int":"12"}]}
 < {"range":{"first":"1","last":"12"}} 1..12
 === src-43bb7261
-parse 26fff0b8dd2b 7b7e1e2e6223
+parse a0123fd188ec 07c7d2dd446a
 check: rejected
 :19:5: error[machine]: The alternatives of a pattern must bind the same names: {} vs {n}
-  door: door() for Door
+  DoorMachine: DoorMachine for Door
   main: fn() -> Result<(), Nope>
-signatures 8e6179de3f4e
-format same
+signatures f54cc076da16
+format 8a1b1a717cc6
 === src-45924519
 parse 1251b71487a1 0a2afd8ce844
 check: rejected
@@ -1695,22 +1695,22 @@ check: rejected
 :42:57: error[unknown-name]: cli is not a module imported in module src-494beb2e
 format eaa1d82a05af
 === src-4a00b5ab
-parse 99013d1302f0 886818785e8b
+parse 829f92294c91 5e0dad928175
 check: rejected
 :101:5: error[unknown-name]: Unknown name On
+  CountingFrom: CountingFrom(Int) for Counter
+  MeterMachine: MeterMachine(Int) for Meter
+  StepsMachine: StepsMachine for Steps
+  Toggle: Toggle for Toggle
   commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
-  counting_from: counting_from(Int) for Counter
   inline_effect: fn() -> (Bool, Bool, Bool)
   live_reference: fn() -> (Int, Int, Int)
-  meter: meter(Int) for Meter
   private_state: fn() -> Never
   setup_once_per_installation: fn() -> (Int, Int, Int)
   shared: fn() -> (Int, Int, Int)
-  steps: steps() for Steps
   three: fn() -> (Int, Int, Int)
-  toggle: toggle() for Toggle
-signatures 88fe529f9bb1
-format same
+signatures e1972e4f2bb6
+format c9f64f182731
 === src-4d1448b5
 parse 8eb81053e5a7 e3b1beda386b
 check: verified
@@ -1719,12 +1719,12 @@ format same
 artifact v5 2847 f152cd6b06c9
 contract 9a71014d22fd
 === src-4d32a0b2
-parse 61083a503003 eaf5dab5d5de
+parse f8e09f0a2ae8 0a4f10c77cc6
 check: rejected
 :95:8: error[arity]: Invalid partial application: account for every parameter
+  Count: Count(Int) for Counter
   add: fn(Int, Int) -> Int
   callbacks: fn() -> Int
-  count: count(Int) for Counter
   draw: fn() -> Int
   invalid_partial: fn() -> Never
   later: fn() -> fn() -> Int
@@ -1739,7 +1739,7 @@ check: rejected
   stored: fn() -> (Int, Int, Int)
   tag: fn('a, Int) -> ('a, Int)
   twice: fn(Int) -> Int
-signatures 09897ff02c19
+signatures f798b2178a86
 format same
 === src-4e2ea7ba
 parse bb7fbcb529bb 5ad5189d2143
@@ -1771,14 +1771,14 @@ bindings 2f74860153c2 b4905b588c7b 56876c859a78
 > {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
 < {"bool":false} false
 === src-51286010
-parse 01def3cae342 505812609680
+parse b11f52e02fdb efe89388a177
 check: rejected
 :6:26: error[type-mismatch]: The installation around it for Find<Int> determines V = Bool, but this request needs V = String: Find determines V from its key, so no other implementation is tried (spec §5.6.6)
+  Local: Local for Find
   bad: fn() -> String
-  impl Find#40: impl Find#40() for Find
-  local: local() for Find
-signatures 4ce8f42d2cc7
-format 6b0d826a0d66
+  impl Find#40: impl Find#40 for Find
+signatures 478ac66f3c66
+format 4a916f1799ef
 === src-51bf17cb
 parse c850d16fa738 51126724a646
 check: rejected
@@ -1796,11 +1796,11 @@ format 357299d2bba6
 artifact v5 2824 d1ac5fbcb7ce
 contract f666e1281c27
 === src-5458d526
-parse ae8d4f98e725 8380ec57dbad
+parse 098704e0a751 c9cad16ebdd3
 check: verified
+  Count: Count(Int) for Counter
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
-  count: count(Int) for Counter
   double: fn(Int) -> Int
   flow: fn() -> (Int, Int)
   ignored: fn() -> Int
@@ -1813,9 +1813,9 @@ check: verified
   twice: fn(fn() -> 'a) -> ('a, 'a)
   values: fn() -> (Int, Int, Int, Int, Int)
   wrap: fn('a, fn() -> 'b) -> ('a, 'b)
-signatures 67aa678345bf
+signatures f8851a592b94
 format same
-artifact v5 4917 73da7d646769
+artifact v5 4917 640929019cc8
 contract 3b1fdb947da8
 bindings refused 0adb570fec27 refused
 > {"call":"closures","args":[]}
@@ -1903,11 +1903,11 @@ check: rejected
 signatures b5aadc0181d7
 format same
 === src-5a6a75d1
-parse 495dbb59bc8e 90b171c4aabc
+parse 60ef95ab0f34 a39218f614bb
 check: rejected
-:1:1: error[unknown-effect]: machine m is for unknown effect E
-  m: m() for E
-signatures ab31f8423b94
+:1:1: error[unknown-effect]: machine M is for unknown effect E
+  M: M for E
+signatures 68c52cca357b
 format same
 === src-5b33ee1e
 parse 0a2c68c1318e 14e6888dbcc3
@@ -1924,13 +1924,13 @@ check: rejected
 signatures 0d4dd0b00dae
 format same
 === src-6122dc44
-parse 95bfa00cf5d3 481ace3e4ab4
+parse dacccca21edf 991aa9f59ac9
 check: verified
+  Collecting: Collecting for Build
+  Count: Count(Int) for Counter
   add: fn(Int) -> ()
   apply: fn(Int, fn(Int) -> Int) -> Int
-  collecting: collecting() for Build
   control: fn() -> (Int, Int)
-  count: count(Int) for Counter
   digits: fn(Int) -> Int
   early: fn(Int) -> Int
   el: fn(fn() -> ()) -> ()
@@ -1946,9 +1946,9 @@ check: verified
   values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
   views: fn() -> Int
   wrap: fn(Int, fn() -> Int) -> (Int, Int)
-signatures 8ecca468f431
-format same
-artifact v5 7986 d285ea31eb07
+signatures d8e68ce3aea9
+format 7f990b27a923
+artifact v5 7978 d3bfb6637a73
 contract 87c87cb2c39b
 bindings eef833d7cfd7 35b0d2243140 6dcaf572bc06
 > {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
@@ -2019,13 +2019,13 @@ check: rejected
 signatures 86dd68f9fccf
 format same
 === src-61b0a2d6
-parse cd23fb672ee4 22c754fb5347
+parse 4574f9e67100 5e3425f0721a
 check: rejected
-:8:1: error[non-exhaustive]: machine door has no clause for Door.Close
-  door: door() for Door
+:8:1: error[non-exhaustive]: machine DoorMachine has no clause for Door.Close
+  DoorMachine: DoorMachine for Door
   main: fn() -> Result<(), Nope>
-signatures 8e6179de3f4e
-format same
+signatures f54cc076da16
+format d439259ef4de
 === src-63ecc254
 parse 4087dcb47e35 ce57dd85d5b1
 check: verified
@@ -2047,26 +2047,26 @@ format ad58aa8616fe
 parse a9074398d465 8049ead0fe90
 check: rejected
 :18:1: error[unknown-type]: An implementation head writes every type argument of Iterate, its determined parameters Item, State included; got 2 of 3 (spec §5.6.6)
-  impl Iterate#170: impl Iterate#170() for Iterate
-  impl Iterate#371: impl Iterate#371() for Iterate
+  impl Iterate#170: impl Iterate#170 for Iterate
+  impl Iterate#371: impl Iterate#371 for Iterate
   main: fn() -> Int
-signatures a47f77fa834c
+signatures f0aae478d1a1
 format same
 === src-6740e50f
 parse 2bba70e889a2 094cc4f8463e
 check: rejected
 :22:29: error[type-mismatch]: let s: expected String, found Int
-  impl Iterate#170: impl Iterate#170() for Iterate
+  impl Iterate#170: impl Iterate#170 for Iterate
   main: fn() -> Int
-signatures b99aeaa79b69
+signatures 572873cfc97d
 format same
 === src-6859890d
-parse c7e8ecccfbb9 d71f62349741
+parse e164fe6cc15a 10ff6757709c
 check: rejected
 :43:7: error[arity]: make expects 0 argument(s), got 1
+  Count: Count(Int) for Counter
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
-  count: count(Int) for Counter
   double: fn(Int) -> Int
   flow: fn() -> (Int, Int)
   ignored: fn() -> Int
@@ -2080,7 +2080,7 @@ check: rejected
   twice: fn(fn() -> 'a) -> ('a, 'a)
   values: fn() -> (Int, Int, Int, Int, Int)
   wrap: fn('a, fn() -> 'b) -> ('a, 'b)
-signatures b0f3786a98a9
+signatures 762e6e1314ea
 format same
 === src-6a1be3ff
 parse 797d3edb6d16 f22a7ccbdc97
@@ -2090,40 +2090,40 @@ check: rejected
 signatures 1abadb344b37
 format same
 === src-6bfccd70
-parse a9ec2bd7bb69 f8b3363416c0
+parse da639be1cc05 48535d91cefa
 check: verified
-  dial: dial() for Dial
-  echo: echo(Int) for Echo
+  DialMachine: DialMachine for Dial
+  EchoMachine: EchoMachine(Int) for Echo
   invalid_transition: fn() -> (Int, Int)
   other: fn() -> Int
   own: fn() -> Int
-signatures 6fdab5e5ce06
-format same
-artifact v5 3683 32f9d2f821c1
+signatures f803a48f5ed8
+format a72eca07bf54
+artifact v5 3731 7c19c2423e47
 contract e6372c7dba8d
 bindings 3e95c5f4e961 92ae506dc619 ec202bb8ffd5
 > {"call":"invalid_transition","args":[]}
-< {"failed":{"code":"no-clause","kind":"runtime","message":"machine dial has no transition for <op Dial.Turn(2)> in state 1","span":[297,298]}}
+< {"failed":{"code":"no-clause","kind":"runtime","message":"machine DialMachine has no transition for <op Dial.Turn(2)> in state 1","span":[302,303]}}
 > {"call":"other","args":[]}
 < {"int":"1"} 1
 > {"call":"own","args":[]}
-< {"failed":{"code":"self-request","kind":"runtime","message":"Defect: machine echo received <op Echo.Value()> from inside its own clause","span":[488,493]}}
+< {"failed":{"code":"self-request","kind":"runtime","message":"Defect: machine EchoMachine received <op Echo.Value()> from inside its own clause","span":[507,512]}}
 === src-6d4e5642
 parse f186b16824e7 4dfd4927183f
 check: rejected
 :8:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Board, and Iterate determines Item, State from Source, so a key has at most one ca... 350 characters c27cad208679
-  impl Iterate#107: impl Iterate#107() for Iterate
-  impl Iterate#31: impl Iterate#31() for Iterate
-signatures 3c34fd529ec0
+  impl Iterate#107: impl Iterate#107 for Iterate
+  impl Iterate#31: impl Iterate#31 for Iterate
+signatures 8dbc8314927a
 format same
 === src-6d7331e0
 parse 3cedfadb5649 3e7929951fbd
 check: rejected
 :21:10: error[type-mismatch]: The canonical implementation for Iterate<Countdown> determines Item = Int, but this request needs Item = String: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
-  impl Iterate#170: impl Iterate#170() for Iterate
+  impl Iterate#170: impl Iterate#170 for Iterate
   main: fn() -> Int
   total: fn() -> Int
-signatures 13cb838095c9
+signatures 3ad471e93da9
 format same
 === src-6d9098c5
 parse f852f8d8135b c2c24cd1f07d
@@ -2157,12 +2157,12 @@ check: rejected
 signatures e4f08cc863a4
 format same
 === src-71c612d2
-parse 4181220b8587 271c4fa898fc
+parse 9abb858832ac d109d7b67e89
 check: rejected
 :96:6: error[not-callable]: Int is not callable
+  Count: Count(Int) for Counter
   add: fn(Int, Int) -> Int
   callbacks: fn() -> Int
-  count: count(Int) for Counter
   draw: fn() -> Int
   later: fn() -> fn() -> Int
   next: fn() -> Int
@@ -2177,7 +2177,7 @@ check: rejected
   stored: fn() -> (Int, Int, Int)
   tag: fn('a, Int) -> ('a, Int)
   twice: fn(Int) -> Int
-signatures a1af444240e8
+signatures 4d3f19ff16f8
 format same
 === src-71d1c779
 parse 4998d1148565 50c5daf4328d
@@ -2194,11 +2194,11 @@ format same
 artifact v5 2817 3e9e9f878472
 contract a95d271a7033
 === src-73644cab
-parse 7151e3b8e068 90eb96907877
+parse a1f7273af347 7fab8ec2d3ac
 check: rejected
-:4:1: error[handler]: impl x has no clause for Ask.Put; performing it under this implementation fails at run time
-  x: x() for Ask
-signatures b896d78cf64a
+:4:1: error[handler]: impl X has no clause for Ask.Put; performing it under this implementation fails at run time
+  X: X for Ask
+signatures ffdea31c4231
 format same
 === src-7395d7db
 parse 828998967b9a d69e514b8fba
@@ -2226,12 +2226,12 @@ check: rejected
 signatures a1ba9d629551
 format same
 === src-75fef108
-parse bcfb0d7b332a d565c1edf48c
+parse 5b5f0d9b47c7 f3c8cd7746df
 check: rejected
-:1:1: error[unknown-effect]: machine m is for unknown effect E
-  m: m() for E
-signatures ab31f8423b94
-format b1c4d8b633d5
+:1:1: error[unknown-effect]: machine M is for unknown effect E
+  M: M for E
+signatures 68c52cca357b
+format 2514fe7bd0da
 === src-770e45ea
 parse 5207bf95e302 333850303b86
 check: rejected
@@ -2240,12 +2240,12 @@ check: rejected
 signatures 6d410dd9ca71
 format same
 === src-773b031d
-parse d843671adfb1 d84e3d5c4391
+parse 9a4383a28399 046a8d77f1e3
 check: verified
-  m: m() for M
-signatures 032d21d00ada
+  M: M for M
+signatures e8ebc1756a3b
 format same
-artifact v5 2903 c4ab268bc9c3
+artifact v5 2919 631416a19b11
 contract f9d5053c86cd
 === src-7be0e523
 parse a24dce14ff48 845cd394a57e
@@ -2265,13 +2265,13 @@ check: incomplete
 signatures 93a706913317
 format same
 === src-7ca10914
-parse a44dd0e03702 30e001aea243
+parse 79bf54d7d8bd 7a4690ae5308
 check: rejected
-:10:26: error[machine]: counter: the Increment clause must return the next state, not a pair; Increment has no reply
-  counter: counter() for Counter
+:10:26: error[machine]: CounterMachine: the Increment clause must return the next state, not a pair; Increment has no reply
+  CounterMachine: CounterMachine for Counter
   main: fn() -> Int
-signatures ce030cb105ac
-format same
+signatures d8d9b47ce6fb
+format ffcbce3c7906
 === src-7dd5032b
 parse 72a1d21f90ea a8d1d8838cea
 check: verified
@@ -2402,11 +2402,12 @@ check: rejected
 signatures 22166a346bfd
 format same
 === src-8771a70e
-parse cd3bd3ad21ad 8085b0649ae0
+parse 4c0139deb4ec 571c5126c865
 check: verified
+  Counting: Counting(Int) for Counter
+  StoreImpl: StoreImpl for Store
   aliases_bind_whole_and_parts: fn() -> ((Result<Int, NotFound>, Int), (Result<Int, NotFound>, Int), (Result<Int, NotFound | Unavailable>, Int))
   clause_argument_alias: fn() -> (Int, (Int, String))
-  counting: counting(Int) for Counter
   each_alternative: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
   installation_aliases: fn() -> ((Int, Int, Int), (Int, Int, Int), Int)
   migrate: fn(Counter, Counter) -> (Int, Int, Int)
@@ -2415,12 +2416,11 @@ check: verified
   same_value: fn(('a, 'b)) -> ('a, 'b, 'b)
   shadowing: fn() -> (Result<Int, Never>, Int)
   small: fn(Result<Int, Never>) -> (Result<Int, Never>, String)
-  store: store() for Store
   whole: fn(Result<Int, NotFound>) -> (Result<Int, NotFound>, Int)
   wildcard_and_name_aliases: fn() -> (Int, Int, Int)
-signatures 8ca2e918d6cc
-format same
-artifact v5 5772 5edfc7fb8c75
+signatures c0641621d829
+format 3f12b96a4273
+artifact v5 5776 88d1ee34bd25
 contract 116d1778e1dc
 bindings bd7115042e82 50bb7d756381 fb3bd9c60193
 > {"call":"aliases_bind_whole_and_parts","args":[]}
@@ -2460,11 +2460,11 @@ bindings bd7115042e82 50bb7d756381 fb3bd9c60193
 > {"call":"wildcard_and_name_aliases","args":[]}
 < {"tuple":[{"int":"1"},{"int":"2"},{"int":"2"}]} (1, 2, 2)
 === src-87cad829
-parse 8bb1761d86b5 5cf158ecc99f
+parse 065f164d135d e38071c9e8d5
 check: rejected
-:5:12: error[type-mismatch]: The Get clause of impl x answers returns: expected Int, found String
-  x: x(String) for Ask
-signatures f893ca40ad19
+:5:12: error[type-mismatch]: The Get clause of impl X answers returns: expected Int, found String
+  X: X(String) for Ask
+signatures 42a2d5fd8d12
 format same
 === src-892858c5
 parse a3a75adb2f47 f43d721262ad
@@ -2496,11 +2496,11 @@ check: rejected
 signatures 7e728e1c4c76
 format same
 === src-914af597
-parse 65e6a7df6b2a 57bb7922fe03
+parse fa57919f5778 e6b561c6dc15
 check: verified
+  Count: Count(Int) for Counter
   add: fn(Int, Int) -> Int
   callbacks: fn() -> Int
-  count: count(Int) for Counter
   draw: fn() -> Int
   later: fn() -> fn() -> Int
   next: fn() -> Int
@@ -2514,9 +2514,9 @@ check: verified
   stored: fn() -> (Int, Int, Int)
   tag: fn('a, Int) -> ('a, Int)
   twice: fn(Int) -> Int
-signatures 3f0390ee408c
+signatures 844a844254b2
 format same
-artifact v5 5149 77c3739d9c23
+artifact v5 5149 8ea51e3c0621
 contract 624fa4c58fb4
 bindings refused 5dc3789c4685 refused
 > {"call":"add","args":[{"int":"3"},{"int":"0"}]}
@@ -2626,36 +2626,36 @@ check: rejected
 signatures 1b9a0f5981f0
 format same
 === src-923bd2e9
-parse 9452b7239c98 0cba8fe8f3cf
+parse 4a56457ebb44 d7eed04daf1d
 check: rejected
 :63:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  Stop: Stop for Counter
+  Twice: Twice for Counter
   a: fn(Int) -> Int
   abort_discards_rest: fn() -> Int
-  add_one: add_one() for Choose
   b: fn(Int) -> Int
   block_with_installation: fn() -> Int
   c: fn() -> Int
   clauses_in_source_order: fn() -> (String, String)
-  counting_from: counting_from(Int) for Counter
   explicit_resume: fn() -> Int
-  fixed: fixed(Int) for Counter
   fixed_resumes_once_per_request: fn() -> (Int, Int)
-  mock_directory: mock_directory() for Directory
   nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
   rows_bound_recursion: fn() -> Int
   second_resume: fn() -> Int
-  stop: stop() for Counter
-  twice: twice() for Counter
-signatures c6b6d741a008
-format same
+signatures e06004dd3ed4
+format 685010ebfc43
 === src-92cd5693
 parse 36efc85a7917 817545b9cd70
 check: rejected
 :18:1: error[canonical]: This canonical implementation of Iterate does not determine T: Iterate determines Item, State from Source, so each type variable of a determined argument must occ... 272 characters a181f201e3c8
-  impl Iterate#171: impl Iterate#171() for Iterate
-  impl Iterate#379: impl Iterate#379() for Iterate
+  impl Iterate#171: impl Iterate#171 for Iterate
+  impl Iterate#379: impl Iterate#379 for Iterate
   main: fn() -> Int
-signatures eb12c217ad41
+signatures 5942d99f4cb1
 format 01b17515c44e
 === src-92ff8ddb
 parse 2e0ee93091e9 3e3f664099ba
@@ -2695,13 +2695,13 @@ bindings 784639db7d2b 00d0fd3d0be9 1c38248bac7b
 > {"call":"main","args":[]}
 < {"int":"3"} 3
 === src-984c757f
-parse 11f3dedd04c0 1c7bcf84d7e1
+parse efe609337d2b df86b6b7cb1c
 check: rejected
-:8:1: error[non-exhaustive]: machine door does not handle Door.Open in state Ajar(_)
-  door: door() for Door
+:8:1: error[non-exhaustive]: machine DoorMachine does not handle Door.Open in state Ajar(_)
+  DoorMachine: DoorMachine for Door
   main: fn() -> Result<(), Nope>
-signatures 8e6179de3f4e
-format same
+signatures f54cc076da16
+format d1b76b61a20e
 === src-9a060f1d
 parse 364fa86f7571 885ff89fdf87
 check: verified
@@ -2772,28 +2772,29 @@ check: rejected
 signatures 85d83b785ee8
 format 68a67f805c1b
 === src-a10f6dd8
-parse 19913407a45b d9abc5faac25
+parse 585b0afe52b2 1f6cb20e38e1
 check: rejected
 :10:26: error[type-mismatch]: The installation around it for Find<Int> determines V = Bool, but this request needs V = String: Find determines V from its key, so no other implementation is tried (spec §5.6.6)
+  Local: Local for Find
   bad: fn() -> String
-  impl Find#39: impl Find#39() for Find
-  local: local() for Find
-signatures 2048ebe0f116
-format same
+  impl Find#39: impl Find#39 for Find
+signatures 9ed37428916e
+format 4a916f1799ef
 === src-a66cdcfc
-parse 4a5b03374576 1232dc6ef188
+parse 39fadc884321 0d0abf727d65
 check: rejected
-:20:5: error[unreachable]: machine door: this Close clause is unreachable; earlier clauses match first
-  door: door() for Door
+:20:5: error[unreachable]: machine DoorMachine: this Close clause is unreachable; earlier clauses match first
+  DoorMachine: DoorMachine for Door
   main: fn() -> Result<(), Nope>
-signatures 8e6179de3f4e
-format same
+signatures f54cc076da16
+format d96850d63e31
 === src-a748b7ca
-parse 41fda449631d 14dbcf83b97b
+parse 816c552e3c6c aa65bcb64396
 check: verified
-  atm: atm() for ATM
+  Atm: Atm for ATM
+  AuditedBank: AuditedBank(Int) for Bank
+  TestBank: TestBank(String) for Bank
   attempt: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
-  audited_bank: audited_bank(Int) for Bank
   auth_failure_flow: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
   bank_fails_in_authenticate: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
   bank_fails_in_withdraw: fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>
@@ -2804,12 +2805,11 @@ check: verified
   offline: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>))
   refused_flow: fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>
   session: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
-  test_bank: test_bank(String) for Bank
   withdraw_while_locked: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
   wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
-signatures e05668d56e6d
-format same
-artifact v5 7763 5b46d3616022
+signatures 8cfdf9beccf3
+format c946f78d7f1d
+artifact v5 7690 355658228afa
 contract 5e218d390244
 bindings 38fa7ab883a6 0d9d1f7826ac d63280ef2e69
 > {"call":"attempt","args":[],"grant":["Bank"]}
@@ -2906,10 +2906,10 @@ bindings 38fa7ab883a6 0d9d1f7826ac d63280ef2e69
 parse 76fb41f85271 3ad019a8d8fa
 check: rejected
 :18:1: error[unknown-type]: An implementation head writes every type argument of Iterate, its determined parameters Item, State included; got 2 of 3 (spec §5.6.6)
-  impl Iterate#171: impl Iterate#171() for Iterate
-  impl Iterate#373: impl Iterate#373() for Iterate
+  impl Iterate#171: impl Iterate#171 for Iterate
+  impl Iterate#373: impl Iterate#373 for Iterate
   main: fn() -> Int
-signatures ff6ad0248ab5
+signatures e25cae268a5b
 format 9bff429d4570
 === src-a89d88b1
 parse 5ddd49090929 14aff814a36d
@@ -2943,26 +2943,26 @@ bindings refused df55bec1368b refused
 > {"call":"f","args":[]}
 < {"opaque":"{ get: <closure>, name: 1 }"} { get: <closure>, name: 1 }
 === src-b05f2c10
-parse 062352b575b2
+parse 2583382f9a6c
 check: verified
-  evens: evens() for Iterate
+  Evens: Evens for Iterate
+  OneScalar: OneScalar for Iterate
+  Scaled: Scaled(Int) for Iterate
   fixed: fn() -> String
   fixed_range: fn() -> String
-  impl Iterate#447: impl Iterate#447() for Iterate
-  impl Iterate#5424: impl Iterate#5424() for Iterate
-  impl Iterate#6075: impl Iterate#6075() for Iterate
-  impl Iterate#6792: impl Iterate#6792() for Iterate
-  impl Iterate#7984: impl Iterate#7984() for Iterate
-  impl Iterate#8715: impl Iterate#8715() for Iterate
-  impl Iterate#9369: impl Iterate#9369() for Iterate
-  one_scalar: one_scalar() for Iterate
+  impl Iterate#447: impl Iterate#447 for Iterate
+  impl Iterate#5418: impl Iterate#5418 for Iterate
+  impl Iterate#6069: impl Iterate#6069 for Iterate
+  impl Iterate#6786: impl Iterate#6786 for Iterate
+  impl Iterate#7978: impl Iterate#7978 for Iterate
+  impl Iterate#8709: impl Iterate#8709 for Iterate
+  impl Iterate#9363: impl Iterate#9363 for Iterate
   overrides: fn() -> (Int, Int, List<Int>, Int)
-  scaled: scaled(Int) for Iterate
   sum_range: fn() -> Int
   and 32 imported 199c9ecc519f
-signatures 3a24dbd6f3f2
-format same
-artifact v5 20887 ce9e9b26acad
+signatures 18c184b94d59
+format 1918134d3126
+artifact v5 20851 6af4cf5541b4
 contract 6d42e4436ff7
 bindings c7fd7174c981 9deb20ffbffc f4c2ffa195f1
 > {"call":"fixed","args":[]}
@@ -2992,26 +2992,26 @@ check: rejected
 signatures e4f08cc863a4
 format 4be4451facd2
 === src-b44b443c
-parse 83b584aa059a 04f509060cb8
+parse ed209ffffbe6 f58202229ea6
 check: rejected
 :90:17: error[not-callable]: Int is not callable
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  Stop: Stop for Counter
   a: fn(Int) -> Int
   abort_discards_rest: fn() -> Int
-  add_one: add_one() for Choose
   answers_not_callable: fn() -> Never
   b: fn(Int) -> Int
   block_with_installation: fn() -> Int
   c: fn() -> Int
   clauses_in_source_order: fn() -> (String, String)
-  counting_from: counting_from(Int) for Counter
   explicit_resume: fn() -> Int
-  fixed: fixed(Int) for Counter
   fixed_resumes_once_per_request: fn() -> (Int, Int)
-  mock_directory: mock_directory() for Directory
   nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
   rows_bound_recursion: fn() -> Int
-  stop: stop() for Counter
-signatures 40e2ef3a6123
+signatures 0f66b6480671
 format same
 === src-b4ea8439
 parse dee4f76c4845 7850b8b705bc
@@ -3035,28 +3035,28 @@ check: rejected
 signatures 2b78dbffa2b5
 format same
 === src-bd3f0f78
-parse 9d83ee0fb1f8 805a24409c6a
+parse 895ff903ee2e 4aa42c26bff3
 check: rejected
-:89:1: error[handler]: impl only_a has no clause for Two.B; performing it under this implementation fails at run time
+:89:1: error[handler]: impl OnlyA has no clause for Two.B; performing it under this implementation fails at run time
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  OnlyA: OnlyA for Two
+  Stop: Stop for Counter
   a: fn(Int) -> Int
   abort_discards_rest: fn() -> Int
-  add_one: add_one() for Choose
   b: fn(Int) -> Int
   block_with_installation: fn() -> Int
   c: fn() -> Int
   clauses_in_source_order: fn() -> (String, String)
-  counting_from: counting_from(Int) for Counter
   explicit_resume: fn() -> Int
-  fixed: fixed(Int) for Counter
   fixed_resumes_once_per_request: fn() -> (Int, Int)
   missing_clause: fn() -> Int
-  mock_directory: mock_directory() for Directory
   nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
-  only_a: only_a() for Two
   rows_bound_recursion: fn() -> Int
-  stop: stop() for Counter
-signatures 69f0bf3933a2
-format same
+signatures 0a03ace95e7c
+format af42af059a70
 === src-be6dcca5
 parse 25d6659a6e3c df478152e50b
 check: verified
@@ -3065,13 +3065,13 @@ format e3b0c44298fc
 artifact v5 2783 30146e0ccce9
 contract ebc5375ece87
 === src-bfc8cbd1
-parse fe16dc5e9028 6d9db23e7522
+parse 6f48a7c05dff 7330d43b43a2
 check: verified
+  Collecting: Collecting for Build
+  Count: Count(Int) for Counter
   add: fn(Int) -> ()
   apply: fn(Int, fn(Int) -> Int) -> Int
-  collecting: collecting() for Build
   control: fn() -> (Int, Int)
-  count: count(Int) for Counter
   digits: fn(Int) -> Int
   early: fn(Int) -> Int
   el: fn(fn() -> ()) -> ()
@@ -3087,9 +3087,9 @@ check: verified
   values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
   views: fn() -> Int
   wrap: fn(Int, fn() -> Int) -> (Int, Int)
-signatures 8ecca468f431
-format 76aa85e6c25c
-artifact v5 7988 69529ed6a170
+signatures d8e68ce3aea9
+format 7f990b27a923
+artifact v5 7980 33c9ca78b8dd
 contract ab29d3ec02ea
 bindings 3c0725fde454 fb23946a5608 47a99018e502
 > {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
@@ -3168,13 +3168,13 @@ check: rejected
 signatures e4f08cc863a4
 format b1ecd077dae5
 === src-c13c4690
-parse 7e98f28a5559 09a76d0154f9
+parse cd8cc28d28a6 e80fe0a3c16b
 check: rejected
-:17:20: error[machine]: door: the Knock clause must return (next state, reply), got state of door
-  door: door() for Door
+:17:20: error[machine]: DoorMachine: the Knock clause must return (next state, reply), got state of DoorMachine
+  DoorMachine: DoorMachine for Door
   main: fn() -> Int
-signatures 23d4e4643a46
-format same
+signatures f31d3893dc2e
+format ad56212e1290
 === src-c24f39a4
 parse fe07355a9118 5797b24db7dd
 check: verified
@@ -3215,11 +3215,12 @@ check: rejected
 signatures aa882f26387e
 format same
 === src-c87fc497
-parse affd26b4ead1 aeaaa32c6ce4
+parse 3589ac5c88d2 c72b25d37af5
 check: verified
+  CellImpl: CellImpl for Cell
+  Counting: Counting for Counter
+  UnitState: UnitState for Cell
   both: fn((Bool, Bool)) -> Int
-  cell: cell() for Cell
-  counting: counting() for Counter
   greet: fn(String) -> Int
   host_result: fn(Result<Int, Never>) -> Int
   label: fn(Int) -> String
@@ -3230,10 +3231,9 @@ check: verified
   sign: fn(Int) -> String
   unit: fn() -> String
   unit_patterns: fn() -> (String, Int, Int, ())
-  unit_state: unit_state() for Cell
-signatures 8e46f1764f2b
-format same
-artifact v5 5480 2b38afb81dbd
+signatures e7f0f7912a2f
+format 7257938d192b
+artifact v5 5456 7aad89bc79b1
 contract f42f05168985
 bindings 19cda2f40e00 cb1bd8b1044f 8399f31be655
 > {"call":"both","args":[{"tuple":[{"bool":true},{"bool":false}]}]}
@@ -3297,12 +3297,12 @@ check: rejected
 signatures 1abadb344b37
 format b91ba337688d
 === src-ca805502
-parse 6a9612a44bcb 63c70cdf1044
+parse cf19e454a988 683fa5744480
 check: rejected
 :94:8: error[arity]: add expects 2 argument(s), got 1
+  Count: Count(Int) for Counter
   add: fn(Int, Int) -> Int
   callbacks: fn() -> Int
-  count: count(Int) for Counter
   draw: fn() -> Int
   later: fn() -> fn() -> Int
   next: fn() -> Int
@@ -3317,7 +3317,7 @@ check: rejected
   tag: fn('a, Int) -> ('a, Int)
   twice: fn(Int) -> Int
   wrong_arity: fn() -> Never
-signatures aeae6c3973fb
+signatures 3e4ac2b1eac1
 format same
 === src-cc2aa8dc
 parse 62aaa0159385 3e684b861b63
@@ -3334,18 +3334,18 @@ format 4f48a286365c
 artifact v5 2820 55ee7aacc3e7
 contract 07f2f77f7133
 === src-cf4ab446
-parse 2f60ae4a13a8 b1ea55bb1d04
+parse 58470270b1ca c1c4bc34bcb7
 check: verified
+  Counter: Counter for Counter
+  Memory: Memory for Store
+  One: One for Fallback
+  Zero: Zero for Default
   counted: fn() -> (Int, Int)
-  counter: counter() for Counter
   defaults: fn() -> (Int, Int)
-  memory: memory() for Store
-  one: one() for Fallback
   stored: fn() -> (Int, Int, Int)
-  zero: zero() for Default
-signatures 170113fb0bb9
-format 9a42e08615dd
-artifact v5 4225 6facbd6e3ebc
+signatures d833838c1002
+format 7f2894e2cb41
+artifact v5 4217 03d38435af56
 contract e0d211aefd0e
 bindings cb857057545c ac203825ed81 c3eae17a2888
 > {"call":"counted","args":[]}
@@ -3362,41 +3362,41 @@ format 8a0474fc9b3d
 artifact v5 2815 83e8148f8e90
 contract d62368a5dff8
 === src-d0badeb4
-parse a4eaa29314f8 f0998165cecb
+parse 39b656718f03 36390053f5f5
 check: rejected
 :63:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
-:100:1: error[handler]: impl only_a has no clause for Two.B; performing it under this implementation fails at run time
+:100:1: error[handler]: impl OnlyA has no clause for Two.B; performing it under this implementation fails at run time
 :108:17: error[not-callable]: Int is not callable
 :112:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  OnlyA: OnlyA for Two
+  Stop: Stop for Counter
+  Twice: Twice for Counter
   a: fn(Int) -> Int
   abort_discards_rest: fn() -> Int
-  add_one: add_one() for Choose
   answers_not_callable: fn() -> Never
   b: fn(Int) -> Int
   block_with_installation: fn() -> Int
   c: fn() -> Int
   clauses_in_source_order: fn() -> (String, String)
-  counting_from: counting_from(Int) for Counter
   escaped_reference: fn() -> Int
   explicit_resume: fn() -> Int
-  fixed: fixed(Int) for Counter
   fixed_resumes_once_per_request: fn() -> (Int, Int)
   missing_clause: fn() -> Int
-  mock_directory: mock_directory() for Directory
   nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
-  only_a: only_a() for Two
   rows_bound_recursion: fn() -> Int
   second_resume: fn() -> Int
-  stop: stop() for Counter
-  twice: twice() for Counter
-signatures f2377358baf4
-format same
+signatures 4115bac9b857
+format c83c95a1068a
 === src-d1dda5e4
-parse 85f9f96426fa fef6f0eafd77
+parse 024ead869bf8 c9088312a857
 check: rejected
-:1:1: error[unknown-effect]: impl x is for unknown effect Nope
-  x: x() for Nope
-signatures 4bd6fb05ddd7
+:1:1: error[unknown-effect]: impl X is for unknown effect Nope
+  X: X for Nope
+signatures 6f6c5b793b1e
 format same
 === src-d5005af4
 parse f852f8d8135b c2c24cd1f07d
@@ -3423,27 +3423,27 @@ format b91ba337688d
 parse 7944463aecca cece62135e7a
 check: rejected
 :20:25: error[type-mismatch]: The canonical implementation for Iterate<Countdown> determines Item = Int, but this request needs Item = String: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
-  impl Iterate#171: impl Iterate#171() for Iterate
+  impl Iterate#171: impl Iterate#171 for Iterate
   main: fn() -> Int
   total: fn() -> Int
-signatures 325bf0fe4fd4
+signatures 02cdd6035257
 format b40f80f51c0d
 === src-d91a3745
-parse 77c1affb1453 109337192a51
+parse aa0ce6f44e54 c8f7dc02b29f
 check: verified
+  CountingFrom: CountingFrom(Int) for Counter
+  MeterMachine: MeterMachine(Int) for Meter
+  StepsMachine: StepsMachine for Steps
+  Toggle: Toggle for Toggle
   commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
-  counting_from: counting_from(Int) for Counter
   inline_effect: fn() -> (Bool, Bool, Bool)
   live_reference: fn() -> (Int, Int, Int)
-  meter: meter(Int) for Meter
   setup_once_per_installation: fn() -> (Int, Int, Int)
   shared: fn() -> (Int, Int, Int)
-  steps: steps() for Steps
   three: fn() -> (Int, Int, Int)
-  toggle: toggle() for Toggle
-signatures 8a8efe1ebc5c
-format same
-artifact v5 5292 81854465d08e
+signatures dce7fec1477b
+format d79befb3dcbd
+artifact v5 5360 89991de03597
 contract f4cbec19d786
 bindings 1bc3d012397b de3bd34af90e 017e2e1a1cdc
 > {"call":"commit_on_success","args":[]}
@@ -3521,10 +3521,10 @@ contract f7fb8a9a88cf
 parse 48e27e76f0f3 242d8c5884dd
 check: rejected
 :18:1: error[canonical]: This canonical implementation of Iterate does not determine T: Iterate determines Item, State from Source, so each type variable of a determined argument must occ... 272 characters a181f201e3c8
-  impl Iterate#170: impl Iterate#170() for Iterate
-  impl Iterate#378: impl Iterate#378() for Iterate
+  impl Iterate#170: impl Iterate#170 for Iterate
+  impl Iterate#378: impl Iterate#378 for Iterate
   main: fn() -> Int
-signatures 5d080c62350f
+signatures 8a266d3156fa
 format same
 === src-df6893bc
 parse 8431f3dea7f3 b1d09d11b4b3
@@ -3538,9 +3538,9 @@ parse afd02f75575e f412a75d0118
 check: rejected
 :20:28: error[type-mismatch]: + operand: expected Int, found Item of Iterate<S>
   first: fn('a) -> Int
-  impl Iterate#171: impl Iterate#171() for Iterate
+  impl Iterate#171: impl Iterate#171 for Iterate
   main: fn() -> Int
-signatures 8c73b85c3278
+signatures e788e0fe1f41
 format b8d413da98a3
 === src-e2903705
 parse b0c809f8339d 57bc7ded074d
@@ -3564,20 +3564,20 @@ check: rejected
 signatures 22d2ee97eca4
 format same
 === src-e5cf0289
-parse e7f07d0560fc 4bd951083bc5
+parse 96e971018cfa 0f1c7263044d
 check: rejected
-:9:19: error[handler]: k expects 1 configuration argument(s); write k(...)
+:9:19: error[handler]: K expects 1 configuration argument(s); write K(...)
+  K: K(Int) for Ask
   f: fn() -> Int
-  k: k(Int) for Ask
-signatures 5eac82fb27d9
+signatures 31017653cc71
 format same
 === src-e64a1d6f
-parse e71fa464a050 cae3f2ab589b
+parse 628c6fa11823 052e69c0ad58
 check: rejected
 :34:19: error[arity]: make expects 0 argument(s), got 1
+  Count: Count(Int) for Counter
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
-  count: count(Int) for Counter
   double: fn(Int) -> Int
   flow: fn() -> (Int, Int)
   ignored: fn() -> Int
@@ -3591,8 +3591,8 @@ check: rejected
   twice: fn(fn() -> 'a) -> ('a, 'a)
   values: fn() -> (Int, Int, Int, Int, Int)
   wrap: fn('a, fn() -> 'b) -> ('a, 'b)
-signatures b0f3786a98a9
-format 793f8a59c55d
+signatures 762e6e1314ea
+format 5b02a3e5004c
 === src-e8110726
 parse ebb7419ff027 b31f402d1251
 check: rejected
@@ -3601,13 +3601,13 @@ check: rejected
 signatures dca3ade3de66
 format 67393dff20b9
 === src-e8a9c649
-parse 54ed8d0fa134 4f875ccdc15f
+parse 74707850f0e4 68d5b6cc3621
 check: verified
-  door: door() for Door
+  DoorMachine: DoorMachine for Door
   main: fn() -> Result<(), Nope>
-signatures 8e6179de3f4e
-format same
-artifact v5 3356 d40c3892ea52
+signatures f54cc076da16
+format 83ad543ed9e9
+artifact v5 3369 34e6f47d6496
 contract 46289095918f
 bindings 886d82c6723d abedd53f6dec f65586fc0e69
 > {"call":"main","args":[]}
@@ -3616,18 +3616,18 @@ bindings 886d82c6723d abedd53f6dec f65586fc0e69
 parse 3b3157776239 e28cdb64e5da
 check: rejected
 :17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Countdown, and Iterate determines Item, State from Source, so a key has at most o... 355 characters d81a78c29871
-  impl Iterate#170: impl Iterate#170() for Iterate
-  impl Iterate#353: impl Iterate#353() for Iterate
+  impl Iterate#170: impl Iterate#170 for Iterate
+  impl Iterate#353: impl Iterate#353 for Iterate
   main: fn() -> Int
-signatures dba49a550cd9
+signatures 4962e9961dbd
 format same
 === src-e9aab248
-parse ee1a192ea9eb 21c894aedfdc
+parse 71f90de81604 0fd2bedb483c
 check: verified
-  m: m() for M
-signatures 032d21d00ada
-format 1f28687778bb
-artifact v5 2901 56b0e0379859
+  M: M for M
+signatures e8ebc1756a3b
+format 7f6268bd2f0a
+artifact v5 2917 326453cccb7c
 contract 77035800e8d4
 === src-ec6aab27
 parse dcb3bd864728 f91cdb1fc173
@@ -3642,14 +3642,14 @@ check: verified
   composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
   counts: fn() -> (Int, Int, Int)
   first_two: fn(String) -> List<String>
-  impl Iterate#10434: impl Iterate#10434() for Iterate
-  impl Iterate#2622: impl Iterate#2622() for Iterate
-  impl Iterate#448: impl Iterate#448() for Iterate
-  impl Iterate#6489: impl Iterate#6489() for Iterate
-  impl Iterate#7140: impl Iterate#7140() for Iterate
-  impl Iterate#7857: impl Iterate#7857() for Iterate
-  impl Iterate#9049: impl Iterate#9049() for Iterate
-  impl Iterate#9780: impl Iterate#9780() for Iterate
+  impl Iterate#10434: impl Iterate#10434 for Iterate
+  impl Iterate#2622: impl Iterate#2622 for Iterate
+  impl Iterate#448: impl Iterate#448 for Iterate
+  impl Iterate#6489: impl Iterate#6489 for Iterate
+  impl Iterate#7140: impl Iterate#7140 for Iterate
+  impl Iterate#7857: impl Iterate#7857 for Iterate
+  impl Iterate#9049: impl Iterate#9049 for Iterate
+  impl Iterate#9780: impl Iterate#9780 for Iterate
   labels: fn(List<String>) -> String
   logged: fn(List<Int>) -> Int
   numbered: fn(String) -> List<(Int, String)>
@@ -3658,7 +3658,7 @@ check: verified
   squares_of_evens: fn(Int) -> List<Int>
   windows: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
   and 32 imported 199c9ecc519f
-signatures f723c957f87b
+signatures 8c4cef83f20e
 format 18fcffb60042
 artifact v5 27689 e31437b3c71b
 contract 8fa5da22f8fd
@@ -3762,16 +3762,16 @@ format c2613e64b0bf
 artifact v5 2847 875ddbf7eb83
 contract c56147cff798
 === src-f4c9fb50
-parse 502dbea30aca 6502b576ebf4
+parse 353da2e33e24 7adea0b427cf
 check: verified
-  door: door() for Door
+  Door: Door for Door
   main: fn() -> (Int, Int, Int, Int)
   pushed: fn() -> (Int, Int, Int)
   side: fn(All) -> Int
   weight: fn(Answer) -> Int
-signatures 69702f1cb276
-format 8bd748b20fa9
-artifact v5 4529 51eb96651af6
+signatures 7fea31e8cf8a
+format f647d8750d31
+artifact v5 4545 c2e4b9f8db5c
 contract 7297b1054226
 bindings 5a701adc8823 1a2593e65f67 c6c62635b021
 > {"call":"main","args":[]}
@@ -3860,12 +3860,12 @@ bindings ef77595a4a09 08d0b0f2725e ce5be975337f
 > {"call":"main","args":[]}
 < {"range":{"first":"-3","last":"-1"}} -3..-1
 === src-f95973da
-parse ca2e04cc012c 8618c29fe55e
+parse 7c10464d8aeb d9db9b737dfe
 check: verified
-  m: m() for M
-signatures 032d21d00ada
-format 1f28687778bb
-artifact v5 2901 77119b24ec33
+  M: M for M
+signatures e8ebc1756a3b
+format 7f6268bd2f0a
+artifact v5 2917 fc3af1dc6340
 contract 6bb90b1ec36a
 === src-f9631eac
 parse 51c785a4dd73 1e82c0713501

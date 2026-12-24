@@ -1,11 +1,11 @@
 effect Sink = | Put(n: Int) -> Int | Two(n: Int, m: Int) -> Int
-impl sink() for Sink {
+impl SinkImpl for Sink {
     Put(n) => n
     Two(n, m) => n
 }
-fn a() { s.Put given sink() as s }
-fn b() { s.Two(1, _) given sink() as s }
-fn c() { Sink.Two(1, _) given sink() as s }
-fn d() { (s.Put(1), [s.Put]) given sink() as s }
-fn e() { s given sink() as s }
-fn f() { { x: s, y: 1 }.y given sink() as s }
+fn a() { s.Put given SinkImpl() as s }
+fn b() { s.Two(1, _) given SinkImpl() as s }
+fn c() { Sink.Two(1, _) given SinkImpl() as s }
+fn d() { (s.Put(1), [s.Put]) given SinkImpl() as s }
+fn e() { s given SinkImpl() as s }
+fn f() { { x: s, y: 1 }.y given SinkImpl() as s }

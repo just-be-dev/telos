@@ -2,9 +2,9 @@ effect Log = | Info(m: String) -> Unit
 effect Net = | Get(m: String) -> Unit
 fn a() requires Log { Net.Get("a") }
 fn b() requires { Log, Net } { a() }
-impl c() for Log requires {} { Info(m) => Net.Get(m) }
-impl d() for Log requires Net { Info(m) => Net.Get(m) }
-fn e() requires {} { Log.Info("a") given c() }
+impl C for Log requires {} { Info(m) => Net.Get(m) }
+impl D for Log requires Net { Info(m) => Net.Get(m) }
+fn e() requires {} { Log.Info("a") given C() }
 fn f() requires {} {
     let g = fn { Log.Info("a") }
     g

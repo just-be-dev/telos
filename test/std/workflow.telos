@@ -10,7 +10,7 @@ effect Trip =
     | Charge -> Result<Int, Declined>
 
 // Books everything but `missing`, and gives the answer with what was asked, in order.
-impl desk(missing: String, pays: Bool) for Trip {
+impl Desk(missing: String, pays: Bool) for Trip {
     mut log: List<String> = []
     Book(what), resume => {
         log = [..log, "book {what}"]
@@ -40,23 +40,23 @@ fn trip() -> Result<Int, SoldOut | Declined> requires Trip {
 
 // expect: (Ok(420), ["book flight", "book room"])
 fn test_nothing_to_undo() {
-    trip() given desk("", true)
+    trip() given Desk("", true)
 }
 
 // expect: (Err(Declined), ["book flight", "book room", "cancel room", "cancel flight"])
 fn test_last_to_first() {
-    trip() given desk("", false)
+    trip() given Desk("", false)
 }
 
 // Only what was booked is cancelled.
 // expect: (Err(SoldOut("room")), ["book flight", "book room", "cancel flight"])
 fn test_only_what_was_done() {
-    trip() given desk("room", true)
+    trip() given Desk("room", true)
 }
 
 // expect: (Err(SoldOut("flight")), ["book flight"])
 fn test_first_step_fails() {
-    trip() given desk("flight", true)
+    trip() given Desk("flight", true)
 }
 
 // An undo that fails doesn't hide the first error.
@@ -71,5 +71,5 @@ fn ride() -> Result<Int, SoldOut | Declined> requires Trip {
 
 // expect: (Err(Declined), ["book taxi", "cancel taxi"])
 fn test_undo_fails() {
-    ride() given desk("", false)
+    ride() given Desk("", false)
 }

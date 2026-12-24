@@ -5,7 +5,7 @@ import std/codec.{DecodeError}
 import std/protocol.{Protocol, Operation, perform_encoded}
 
 effect Workspace = lines(path: String) -> Int | exists(path: String) -> Bool
-impl workspace() for Workspace {
+impl FakeWorkspace for Workspace {
     lines(path) => 42
     exists(path) => path == "README.md"
 }
@@ -16,7 +16,7 @@ effect Provider =
     | choose(tools: List<Operation>) -> Call
     | finish(answer: Json) -> String
 
-impl scripted() for Provider {
+impl Scripted for Provider {
     choose(tools) => {
         let tool = tools[1]
         { name: tool.name, arguments: Object([("path", Text("README.md"))]) }
@@ -30,11 +30,11 @@ impl scripted() for Provider {
 fn exchange() -> Result<String, DecodeError> requires { provider: Provider, tools: Protocol<Workspace> } {
     let call = provider.choose(tools.catalog(3))
     let pending = tools.request(call.name, call.arguments)!
-    let reply = perform_encoded(pending) given workspace()
+    let reply = perform_encoded(pending) given FakeWorkspace
     provider.finish(reply)
 }
 
 // expect: Ok("README.md has 42 lines")
 fn main() requires {} {
-    exchange() given scripted()
+    exchange() given Scripted
 }

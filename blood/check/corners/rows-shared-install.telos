@@ -1,5 +1,5 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter {
+impl From(n: Int) for Counter {
     mut k = n
     Next => {
         k = k + 1
@@ -7,10 +7,10 @@ impl from(n: Int) for Counter {
     }
 }
 fn main() {
-    Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) given from(1)
+    Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) given From(1)
 }
 fn fine() {
-    Task.scope(fn { Task.Fork(fn { Counter.Next given from(1) }).Join })
+    Task.scope(fn { Task.Fork(fn { Counter.Next given From(1) }).Join })
 }
 fn helper() { Task.scope(fn { Task.Fork(fn { Counter.Next }).Join }) }
-fn far() { helper() given from(2) }
+fn far() { helper() given From(2) }

@@ -1,13 +1,13 @@
 effect Counter = | Next -> Int
-impl from(n: Int) for Counter { Next => n }
-impl a() for Counter {
+impl From(n: Int) for Counter { Next => n }
+impl A for Counter {
     Next, k => match {
         1 > 2 => k(1)
         2 > 3 => k(2)
         _ => k(3) + k(4)
     }
 }
-impl b() for Counter {
+impl B for Counter {
     Next, k => {
         1 > 2 ?> k(1)
         1 > 2 ? { k(2) }
@@ -21,7 +21,7 @@ fn c(n: Int) {
             n > 2 => fn { c.Next }
             _ => fn { 3 }
         }
-    }) given from(1) as c
+    }) given From(1) as c
 }
 fn d(n: Int) {
     n > 1 ?> 3

@@ -3,7 +3,7 @@
 effect Counter =
     | Next -> Int
 
-impl counting_from(start: Int) for Counter {
+impl CountingFrom(start: Int) for Counter {
     mut current = start
 
     Next => {
@@ -22,7 +22,7 @@ fn block_with_installation() -> Int {
         {
             let first = Counter.Next
             first + Counter.Next
-        } given counting_from(start)
+        } given CountingFrom(start)
     }
     result
 }
@@ -30,39 +30,39 @@ fn block_with_installation() -> Int {
 fn nested_and_scoped() -> (Int, (Int, Int, Int), Int) {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
-fn explicit_resume() -> Int { Choose.Value * 2 given add_one }
+fn explicit_resume() -> Int { Choose.Value * 2 given AddOne }
 
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next, resume => {
         resume(value)
     }
 }
-fn fixed_resumes_once_per_request() -> (Int, Int) { (Counter.Next, Counter.Next) given fixed(7) }
+fn fixed_resumes_once_per_request() -> (Int, Int) { (Counter.Next, Counter.Next) given Fixed(7) }
 
-impl twice() for Counter {
+impl Twice for Counter {
     Next, resume => {
         let a = resume(1)
         let b = resume(2)
         a + b
     }
 }
-fn second_resume() -> Int { Counter.Next given twice() }
+fn second_resume() -> Int { Counter.Next given Twice }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, resume => {
         0
     }
@@ -73,37 +73,37 @@ fn abort_discards_rest() -> Int requires Logger {
         let n = Counter.Next
         Logger.Info("after")
         n + 100
-    } given stop
+    } given Stop
 }
 
 effect Directory =
     | Find(id: Int) -> String
 
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => "alice"
     Find(_) => "nobody"
 }
 fn clauses_in_source_order() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given mock_directory
+    (Directory.Find(42), Directory.Find(7)) given MockDirectory
 }
 
 effect Two =
     | A -> Int
     | B -> Int
 
-impl only_a() for Two {
+impl OnlyA for Two {
     A => 1
 }
-fn missing_clause() -> Int { Two.A + Two.B given only_a() }
+fn missing_clause() -> Int { Two.A + Two.B given OnlyA }
 
-fn answers_not_callable() { Counter.Next() given counting_from(0) }
+fn answers_not_callable() { Counter.Next() given CountingFrom(0) }
 
 fn escaped_reference() -> Int {
-    let escaped = fn { c.Next } given counting_from(0) as c
-    escaped() given counting_from(5)
+    let escaped = fn { c.Next } given CountingFrom(0) as c
+    escaped() given CountingFrom(5)
 }
 
 fn a(n) { n == 0 ? { Counter.Next } ?? { b(n - 1) } }
 fn b(n) { a(n) }
 fn c() requires { Logger, Counter } { b(3) }
-fn rows_bound_recursion() requires {} { b(3) given counting_from(4) }
+fn rows_bound_recursion() requires {} { b(3) given CountingFrom(4) }
