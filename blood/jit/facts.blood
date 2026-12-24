@@ -1,0 +1,64 @@
+/// What is known of a word at a place in a unit, so that its machine code need not check it again.
+namespace rt
+
+@derive(Copy, Eq)
+pub struct Fact {
+    pub kind: u8
+    pub k: u64
+}
+
+/// The place has not been reached.
+pub const K_NONE: u8 = 0
+pub const K_ANY: u8 = 1
+/// A small integer.
+pub const K_SMALL: u8 = 2
+pub const K_BOOL: u8 = 3
+/// No `error` value.
+pub const K_FINE: u8 = 4
+/// The word `k`, which no collection moves.
+pub const K_WORD: u8 = 5
+/// A pointer to an object whose header is `k` in the bits of `HEAD_MASK`: kind and `aux`.
+pub const K_OBJECT: u8 = 6
+
+/// The kind and the `aux` of a header, without its size.
+pub const HEAD_MASK: u64 = 0xFFFF_FF00_0000_00FF
+
+pub fn fact(kind: u8) -> Fact { Fact { kind, k: 0 } }
+pub fn object(kind: u64, aux: u64) -> Fact { Fact { kind: K_OBJECT, k: kind | (aux << 40) } }
+
+/// What is known of the constant `w`.
+pub fn word_fact(w: u64) -> Fact { Fact { kind: K_WORD, k: w } }
+
+/// Whether `f` rules out an `error` value.
+pub fn Fact.fine(f: Fact, m: Machine) -> bool {
+    match f.kind {
+        K_SMALL | K_BOOL | K_FINE => true
+        K_WORD => !is_error(m, f.k)
+        K_OBJECT => f.k & 255 != O_VARIANT || m.ctor_info[f.k >> 40] & 1 == 0
+        _ => false
+    }
+}
+
+pub fn Fact.small(f: Fact) -> bool { f.kind == K_SMALL || (f.kind == K_WORD && f.k & 7 == 0) }
+pub fn Fact.boolean(f: Fact) -> bool { f.kind == K_BOOL || (f.kind == K_WORD && (f.k == TRUE || f.k == FALSE)) }
+
+/// What is known where control comes from two places.
+pub fn join(m: Machine, a: Fact, b: Fact) -> Fact {
+    if a == b || b.kind == K_NONE { return a }
+    if a.kind == K_NONE { return b }
+    if a.small() && b.small() { return fact(K_SMALL) }
+    if a.boolean() && b.boolean() { return fact(K_BOOL) }
+    fact(if a.fine(m) && b.fine(m) { K_FINE } else { K_ANY })
+}
+
+/// Whether the word `w` is what `f` says.
+pub fn Fact.holds(f: Fact, m: Machine, w: u64) -> bool {
+    match f.kind {
+        K_ANY | K_NONE => true
+        K_SMALL => w & 7 == 0
+        K_BOOL => w == TRUE || w == FALSE
+        K_FINE => !is_error(m, w)
+        K_WORD => w == f.k
+        _ => w & 7 == TAG_PTR && m.heap[w >> 3] & HEAD_MASK == f.k
+    }
+}

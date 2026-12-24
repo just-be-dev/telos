@@ -1,0 +1,341 @@
+/// Into machine code and out of it.
+///
+/// An instruction that needs the machine leaves machine code. Most only compute something from the
+/// registers of the running frame: `step_aside` runs them on a copy of that frame, and machine code
+/// goes on after them with its stack as it was. For the others `rebuild_frames` writes every frame on the
+/// native stack to the heap, as the interpreter would have it.
+namespace rt
+
+/// The value of a register that machine code left at `h`; `sp`: its frame, by word of the stack.
+fn home_value(m: Machine, h: Home, sp: u64) -> u64 {
+    if h.place >= P_CONST { h.k } else if h.place < P_SLOT { m.jit.state[S_REGS + h.place.to_u64()] } else { m.jit.stack[sp + (h.place - P_SLOT).to_u64()] }
+}
+
+/// Put the registers from heap word `fp` where the machine code of `e` has them, in the native frame at
+/// `sp`. `false`: they are not what it was made for.
+fn load_homes(mut m: Machine, e: Way, fp: u64, sp: u64) -> bool {
+    for i in e.from.to_u64()..e.to.to_u64() {
+        let h = m.jit.homes[i]
+        let w = m.heap[fp + h.reg.to_u64()]
+        if h.need.kind != K_ANY && !h.need.holds(m, w) { return false }
+        if h.place < P_SLOT { m.jit.state[S_REGS + h.place.to_u64()] = w } else if h.place < P_CONST { m.jit.stack[sp + (h.place - P_SLOT).to_u64()] = w }
+    }
+    true
+}
+
+/// The call site that returns to `addr`.
+fn site_at(m: Machine, addr: u64) -> u64 {
+    let low: u64 = 0
+    let high = m.jit.sites.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if m.jit.sites[mid].addr < addr { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+/// A frame found on the native stack: what describes it (an exit, a site, or for a unit just called
+/// without machine code nothing), where it is, and the word above its return address.
+@derive(Copy)
+struct NativeFrame { exit: bool, way: u64, unit: u64, sp: u64, mode: u64 }
+
+fn go_native(mut m: Machine, mut p: Pace, entry: u64) -> u64 needs { Code } {
+    if m.jit.collected != m.collections {
+        clear_cells(mut m)
+        m.jit.collected = m.collections
+    }
+    let e = m.jit.entries[entry]
+    m.jit.entries[entry].uses += 1
+    let top = STACK_WORDS - 2
+    let sp = top - 1 - e.frame.to_u64()
+    if !load_homes(mut m, e, p.fp, sp) {
+        retire(mut m, entry)
+        return X_RETRY
+    }
+    // The frame leaves the heap.
+    let head = m.heap[p.fp - 3]
+    let below = m.heap[p.fp - 2]
+    m.jit.stack[top] = MODE_OUTER | ((head & 1) << 4) | (head >> 40)
+    m.jit.stack[top - 1] = m.jit.pages + m.jit.common.returned
+    if p.fp - 2 + ((head >> 8) & 0xFFFF_FFFF) == p.hp { p.hp = p.fp - 3 }
+    let room = p.max_depth - p.depth
+    if room > NATIVE_FRAMES { room = NATIVE_FRAMES }
+    m.jit.state[S_SP] = m.jit.stack_at + 8 * sp
+    m.jit.state[S_USED] = 8 * p.hp
+    m.jit.state[S_LIMIT] = 8 * p.limit
+    m.jit.state[S_FUEL] = p.fuel
+    m.jit.state[S_DEPTH] = room
+    m.jit.state[S_TARGET] = e.addr
+    m.jit.state[S_LOANS] = p.loans
+    m.jit.state[S_TOKENS] = raw(m.tokens)
+    m.jit.state[S_CTX] = m.ctx
+    m.jit.state[S_PROMPT] = m.prompt
+    loop {
+        if m.jit.keyed != m.jit.keys.len() {
+            m.jit.keyed = m.jit.keys.len()
+            m.jit.state[S_KEYS] = Code.address(mut m.jit.keys)
+        }
+        Code.enter(m.jit.pages + m.jit.common.enter, mut m.jit.state, mut m.heap)
+        m.hp = m.jit.state[S_USED] / 8
+        p.hp = m.hp
+        m.loans = m.jit.state[S_LOANS] >> 3
+        p.loans = m.jit.state[S_LOANS]
+        let id = m.jit.state[S_EXIT]
+        if id == L_RETURNED {
+            if p.fuel - m.jit.state[S_FUEL] < 4 { retire(mut m, entry) }
+            p.fuel = m.jit.state[S_FUEL]
+            p.depth = p.depth + room - m.jit.state[S_DEPTH] - 1
+            let b = below >> 3
+            let v = m.jit.state[S_VAL]
+            if b == 0 || m.heap[b] & 254 != F_FUN {
+                p.val = v
+                p.fp = b
+                return X_RETURN
+            }
+            p.fp = b + 3
+            m.heap[p.fp + ins_a(m.bc[(m.heap[p.fp - 1] >> 3) - 1])] = v
+            return X_GO
+        }
+        let aside = A_NO
+        if id != L_UNCOMPILED {
+            m.jit.exits[id].uses += 1
+            let kind = m.jit.exits[id].kind
+            if kind == Z_STEP || kind == Z_SLOW || kind == Z_PERFORM {
+                aside = step_aside(mut m, m.jit.exits[id])
+                if aside == A_ON { continue }
+            }
+            if kind != Z_FUEL && kind != Z_HEAP && p.fuel - m.jit.state[S_FUEL] < 4 { retire(mut m, entry) }
+        }
+        return rebuild_frames(mut m, mut p, id, below, aside)
+    }
+}
+
+// What `step_aside` did.
+/// Nothing.
+const A_NO: u64 = 0
+/// The instruction, and machine code is ready to go on.
+const A_ON: u64 = 1
+/// The instruction, on the copy of the frame, and the machine must look at the outcome.
+const A_DONE: u64 = 2
+/// It raised a defect.
+const A_TRAP: u64 = 3
+/// It raised a defect, and its frame is gone: it was a call that ends the unit.
+const A_GONE: u64 = 4
+
+/// Whether machine code can go on after the machine ran such an instruction for it. Not after
+/// arithmetic: what comes next in machine code expects a small result.
+pub fn stays_aside(op: u64) -> bool {
+    only_computes(op) && !(op >= I_ADD && op <= I_GE) && op != I_NEGATE && !(op >= I_IF_LT && op <= I_IF_GE) && !(op >= I_IF_LT_I && op <= I_IF_NE_I)
+}
+
+/// Run the instruction that machine code left at exit `x` for, on a copy of its frame.
+fn step_aside(mut m: Machine, x: Way) -> u64 {
+    let pc = x.pc.to_u64()
+    let w = m.bc[pc]
+    let op = ins_op(w)
+    if x.kind == Z_PERFORM {
+        if m.jit.state[S_FUEL] < 8 || m.jit.state[S_DEPTH] < 2 { return A_NO }
+        let ctx = m.ctx
+        let prompt = m.prompt
+        m.ctx = m.jit.state[S_CTX]
+        m.prompt = m.jit.state[S_PROMPT]
+        let filled = fill_cell(mut m, x.need.to_u64())
+        m.ctx = ctx
+        m.prompt = prompt
+        if !filled { return A_NO }
+    } else if !stays_aside(op) { return A_NO }
+    let sp = (m.jit.state[S_SP] - m.jit.stack_at) / 8
+    let r0 = m.jit.scratch + 3
+    let size = unit_regs(m, x.unit.to_u64())
+    for r in 0..size { m.heap[r0 + r] = 0 }
+    for i in x.from.to_u64()..x.to.to_u64() {
+        let h = m.jit.homes[i]
+        m.heap[r0 + h.reg.to_u64()] = home_value(m, h, sp)
+    }
+    if x.kind == Z_PERFORM {
+        let go = m.jit.entries[(m.jit.resume_at[pc] - 1).to_u64()]
+        if go.taken != x.taken || !load_homes(mut m, go, r0, sp) { return A_NO }
+        m.jit.state[S_TARGET] = go.addr
+        return A_ON
+    }
+    if op == I_FIELD && is_handler(m, m.heap[r0 + ins_b(w)]) { return A_NO }
+    if op >= I_CALL_VALUE && op <= I_TAIL_VALUE && !is_plain(m.heap[r0 + ins_b(w)]) { return A_NO }
+    let mode = m.jit.stack[sp + x.frame.to_u64() + 1]
+    let body: u64 = if mode & MODE_OUTER != 0 { mode >> 4 & 1 } else if mode == 0 && m.unit_fun[x.unit.to_u64()] == 0 { 1 } else { 0 }
+    m.heap[r0 - 3] = F_FUN | body | ((size + 2) << 8)
+    m.heap[r0 - 2] = 0
+    m.heap[r0 - 1] = raw(pc)
+    let ctx = m.ctx
+    let prompt = m.prompt
+    let depth = m.depth
+    m.ctx = m.jit.state[S_CTX]
+    m.prompt = m.jit.state[S_PROMPT]
+    m.k = (m.jit.scratch << 3) | TAG_PTR
+    m.mode = M_RUN
+    let fine = try { step(mut m)?; true } catch { Trap {} => false }
+    let on = if m.k == 0 { NO_REG } else { m.heap[r0 - 1] >> 3 }
+    m.ctx = ctx
+    m.prompt = prompt
+    m.depth = depth
+    if fine && m.mode == M_RETURN {
+        if on == NO_REG {
+            // The value of a clause that ended in the call.
+            m.mode = M_RUN
+            m.jit.state[S_VAL] = m.val
+            m.jit.state[S_SP] += 8 * x.frame.to_u64()
+            m.jit.state[S_TARGET] = m.jit.pages + m.jit.common.give
+            // Whoever allocates next collects first.
+            m.jit.state[S_LIMIT] = if wants_collection(m) { 0 } else { 8 * room_of(m) }
+            m.jit.state[S_USED] = 8 * m.hp
+            return A_ON
+        }
+        deliver(mut m, m.val)
+    }
+    m.jit.state[S_USED] = 8 * m.hp
+    if !fine { return if on == NO_REG { A_GONE } else { A_TRAP } }
+    if m.mode != M_RUN || wants_collection(m) { return A_DONE }
+    if on <= pc && m.jit.state[S_FUEL] < 2 { return A_DONE }
+    let e = m.jit.resume_at[on]
+    if e == 0 { return A_DONE }
+    let go = m.jit.entries[(e - 1).to_u64()]
+    if go.taken != x.taken || !load_homes(mut m, go, r0, sp) { return A_DONE }
+    m.jit.state[S_LIMIT] = 8 * room_of(m)
+    m.jit.state[S_LOANS] = raw(m.loans)
+    m.jit.state[S_TOKENS] = raw(m.tokens)
+    m.jit.state[S_TARGET] = go.addr
+    if on <= pc { m.jit.state[S_FUEL] -= 1 }
+    A_ON
+}
+
+/// Words of the heap that may be used before a collection or more memory.
+fn room_of(m: Machine) -> u64 { if m.gc_at < m.heap.len() { m.gc_at } else { m.heap.len() } }
+
+/// Write the frames on the native stack, left at exit `id`, to the heap above frame `below`.
+fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) -> u64 {
+    let kind = Z_SLOW
+    let need: u64 = 0
+    let at_ = (m.jit.state[S_SP] - m.jit.stack_at) / 8
+    m.jit.found.clear()
+    if id == L_UNCOMPILED {
+        m.jit.found.push(NativeFrame { exit: true, way: NO_REG, unit: m.jit.state[S_VAL], sp: at_, mode: m.jit.stack[at_ + 1] })
+        at_ += 1
+    } else {
+        let x = m.jit.exits[id]
+        kind = x.kind
+        need = x.need.to_u64()
+        let f = x.frame.to_u64()
+        m.jit.found.push(NativeFrame { exit: true, way: id, unit: x.unit.to_u64(), sp: at_, mode: m.jit.stack[at_ + f + 1] })
+        at_ += f + 1
+    }
+    while m.jit.stack[at_ - 1] != m.jit.pages + m.jit.common.returned {
+        let s = site_at(m, m.jit.stack[at_ - 1])
+        let w = m.jit.sites[s]
+        let f = w.frame.to_u64()
+        m.jit.found.push(NativeFrame { exit: false, way: s, unit: w.unit.to_u64(), sp: at_, mode: m.jit.stack[at_ + f + 1] })
+        at_ += f + 1
+    }
+    let words: u64 = 0
+    for j in 0..m.jit.found.len() { words += 3 + unit_regs(m, m.jit.found[j].unit) }
+    if m.hp + words > m.heap.len() { grow_heap(mut m, m.hp + words) }
+    let outcome = m.mode
+    m.k = below
+    m.depth = p.depth - 1
+    let i = m.jit.found.len()
+    let capture = false
+    let cell = NO_V
+    while i > 0 {
+        i -= 1
+        let f = m.jit.found[i]
+        let way = if f.way == NO_REG { NO_WAY } else if f.exit { m.jit.exits[f.way] } else { m.jit.sites[f.way] }
+        let mode = if capture { MODE_CAPTURE } else { MODE_PROPAGATE }
+        let body: u64 = 0
+        let resumption: u64 = 0
+        if cell != NO_V {
+            resumption = open_answer(mut m, cell.to_u64(), way.taken)
+            mode = 0
+            body = 1
+        }
+        if f.mode == MODE_TAILED {
+            mode = MODE_FORWARD
+            body = 0
+        } else if f.mode == MODE_TAILED_BODY {
+            mode = MODE_PROPAGATE
+            body = 0
+        } else if f.mode & MODE_OUTER != 0 {
+            mode = f.mode & 3
+            body = f.mode >> 4 & 1
+        }
+        let size = unit_regs(m, f.unit)
+        let r0 = push(mut m, F_FUN | body, mode, size + 1) + 1
+        if i == 0 && aside != A_NO {
+            // What the instruction made of the frame.
+            for r in 0..size {
+                let v = m.heap[m.jit.scratch + 3 + r]
+                m.heap[r0 + r] = if v == RESUME_WORD { resumption } else { v }
+            }
+            m.heap[r0 - 1] = m.heap[m.jit.scratch + 2]
+            if aside == A_GONE {
+                m.k = m.heap[r0 - 2]
+                m.depth -= 1
+            }
+            break
+        }
+        for r in 0..size { m.heap[r0 + r] = 0 }
+        if f.way == NO_REG {
+            m.heap[r0 - 1] = raw(unit_entry(m, f.unit))
+            let params = m.units[2 * f.unit + 1] >> 32
+            let captured = m.units[2 * f.unit + 1] & 0xFFFF_FFFF
+            for r in 0..params { m.heap[r0 + r] = m.jit.state[S_REGS + r] }
+            if captured > 0 {
+                let env = m.jit.state[S_REGS + params]
+                for r in 0..captured { m.heap[r0 + params + r] = at(m, env, r) }
+            }
+        } else {
+            m.heap[r0 - 1] = raw(way.pc.to_u64())
+            for j in way.from.to_u64()..way.to.to_u64() {
+                let q = m.jit.homes[j]
+                let v = home_value(m, q, f.sp)
+                if q.reg == HELD_VALUE { m.val = v } else { m.heap[r0 + q.reg.to_u64()] = if v == RESUME_WORD { resumption } else { v } }
+            }
+        }
+        capture = way.capture
+        cell = way.cell
+    }
+    m.mode = outcome
+    p.fuel = if kind == Z_FUEL { 0 } else { m.jit.state[S_FUEL] }
+    if kind == Z_ANSWER {
+        let _ = open_answer(mut m, need, false)
+        p.val = m.val
+    }
+    p.fp = (m.k >> 3) + 3
+    p.hp = m.hp
+    p.depth = m.depth
+    if aside == A_DONE {
+        p.need = m.jit.exits[id].pc.to_u64()
+        return X_DONE
+    }
+    if aside == A_TRAP || aside == A_GONE { return X_TRAP }
+    if id == L_UNCOMPILED {
+        let u = m.jit.found[0].unit
+        if m.jit.count[u] < m.jit.warm { m.jit.count[u] = m.jit.warm - 1 }
+        return X_GO
+    }
+    match kind {
+        Z_STEP | Z_PERFORM => X_SLOW
+        Z_ANSWER => {
+            p.fp = m.k >> 3
+            X_RETURN
+        }
+        Z_HEAP => {
+            p.need = need
+            X_HEAP
+        }
+        Z_FUEL => X_FUEL
+        Z_DEPTH => {
+            // The step was counted before the frame was found to be too many.
+            p.fuel += 1
+            if p.depth >= p.max_depth { X_DEPTH } else { X_RETRY }
+        }
+        _ => X_RETRY
+    }
+}

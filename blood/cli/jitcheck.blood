@@ -1,0 +1,181 @@
+/// Run compiled programs twice, in the interpreter and in machine code, in slices of the same number
+/// of steps, and compare the two machines whole after each (jit/compare.blood):
+///
+///     jitcheck SLICE COMPARISONS SEED FILE.telosc...
+///
+/// `FILE@ENTRY`, with the SEED that was printed, runs one entry again. SLICE is the most steps of a slice. Every function of a program is an entry. Its arguments, the
+/// answers to its requests, the lengths of the slices, the limit on frames, whether every step collects,
+/// and when it is cancelled are drawn from SEED. Values need not have the types that the program asks for,
+/// since machine code trusts none.
+namespace telos.jitcheck
+
+/// `slice`: which slice, and `n`: how long it was, when that is where they differ.
+struct Unfit { message: str, slice: u64 = 0, n: u64 = 0 }
+
+/// Numbers from a seed.
+struct Draw { x: u64 }
+
+@overflow(wrap) fn Draw.next(mut d: Draw, below: u64) -> u64 {
+    d.x = d.x * 0x5851_F42D_4C95_7F2D + 0x1405_7B7E_F767_814F
+    ((d.x ^ (d.x >> 27)) >> 13) % below
+}
+
+/// A value for both machines, made alike.
+fn draw_value(mut d: Draw, mut a: rt.Machine, mut b: rt.Machine, nest: u64) -> (u64, u64) {
+    let kind = d.next(if nest == 0 { 8 } else { 14 })
+    if kind < 4 { return same(d.next(12) << 3) }
+    match kind {
+        4 => { return same(((d.next(41).to_i64() - 20) << 3).to_u64()) }
+        5 => { return same(if d.next(2) == 0 { rt.TRUE } else { rt.FALSE }) }
+        6 => { return same(if d.next(3) == 0 { rt.UNIT } else { rt.NONE }) }
+        7 => {
+            let words: [str; 6] = ["", "a", "cart", "a longer text", "a longer test", "é"]
+            let i = d.next(6)
+            return (rt.str_new(mut a, words[i].clone()), rt.str_new(mut b, words[i].clone()))
+        }
+        8 => { return same(((1u64 << 60) - 8 * (1 + d.next(2)))) }
+        _ => {}
+    }
+    let n = if kind == 9 || kind == 10 { 1 } else { d.next(4) }
+    let xs: Vec<(u64, u64)> = []
+    for _ in 0..n { xs.push(draw_value(mut d, mut a, mut b, nest - 1)) }
+    let first = [x.0 for x in xs]
+    let second = [x.1 for x in xs]
+    let shape = if kind == 9 { 1 } else if kind == 10 { 2 } else if kind == 11 { 3 } else { 0 }
+    (rt.made(mut a, shape, first), rt.made(mut b, shape, second))
+}
+
+fn same(w: u64) -> (u64, u64) { (w, w) }
+
+/// A copy of the loaded machine to run in; `warm`: as for `rt.use_native`.
+fn machine(loaded: rt.Machine, warm: u32, collect: bool, frames: u64) -> rt.Machine {
+    let m = loaded.clone()
+    if collect { m.limits.collect_always = true }
+    if frames != 0 { m.limits.max_frames = frames }
+    if collect { m.gc_at = 0 }
+    rt.use_native(mut m, warm)
+    m
+}
+
+fn told(m: rt.Machine) -> str {
+    let said: Option<core.Diagnostic> = m.defect.clone()
+    if said.is_none() && !m.defects.is_empty() { said = .Some(m.defects[m.defects.len() - 1].clone()) }
+    let .Some(d) = said else { return "" }
+    "${d.code} ${d.message} ${if d.span is .Some(s) { s.start } else { 0 }}"
+}
+
+/// How the run of `entry` ended, or how the machines differ.
+fn check(mut a: rt.Machine, mut b: rt.Machine, entry: str, params: u64, slice: u64, most: u64, mut d: Draw, cut: (u64, u64)) -> str needs { rt.Code } fails { Unfit } {
+    a.args.clear()
+    b.args.clear()
+    let args: Vec<(u64, u64)> = []
+    for _ in 0..params { args.push(draw_value(mut d, mut a, mut b, 2)) }
+    for v in args {
+        a.args.push(v.0)
+        b.args.push(v.1)
+    }
+    let p = try { rt.start(mut a, entry)?; true } catch { rt.Trap {} => false }
+    let q = try { rt.start(mut b, entry)?; true } catch { rt.Trap {} => false }
+    if p != q || told(a) != told(b) { fail Unfit { message: "started differently" } }
+    if !p { return "not started" }
+    let steps: u64 = 0
+    let done: u64 = 0
+    while done < most {
+        let n = 1 + d.next(slice)
+        // Short slices more often.
+        if d.next(4) == 0 { n = 1 + n % 7 }
+        if done + 1 == cut.0 { n = cut.1 }
+        let was = rt.where_is(b)
+        let p = rt.run(mut a, n)
+        let q = rt.run_with(mut b, n)
+        if p != q { fail Unfit { message: "after $steps steps and at most $n more, from $was: to ${rt.where_is(a)} and ${rt.where_is(b)}: ended with $p and $q; ${told(a)} / ${told(b)}", slice: done + 1, n } }
+        if p == rt.OUT_FAILED {
+            if told(a) != told(b) { fail Unfit { message: "failed with ${told(a)} and ${told(b)}" } }
+            return "failed: ${told(a)}"
+        }
+        if rt.difference(a, b) is .Some(x) { fail Unfit { message: "after $steps steps and $n more, from $was to ${rt.where_is(a)} and ${rt.where_is(b)}: $x; ${told(a)} / ${told(b)}", slice: done + 1, n } }
+        steps += n
+        done += 1
+        if p == rt.OUT_DONE { return "done" }
+        if p == rt.OUT_CANCELLED { return "cancelled" }
+        if p == rt.OUT_SUSPENDED {
+            let ids = [r.id for r in rt.take_issued(mut a)]
+            let same_ids = [r.id for r in rt.take_issued(mut b)]
+            if ids != same_ids { fail Unfit { message: "requests differ" } }
+            if d.next(12) == 0 {
+                if rt.cancel(mut a) != rt.cancel(mut b) { fail Unfit { message: "cancelled differently" } }
+                continue
+            }
+            let v = draw_value(mut d, mut a, mut b, 2)
+            rt.answer(mut a, v.0)
+            rt.answer(mut b, v.1)
+        } else if d.next(400) == 0 && rt.interrupt(mut a) != rt.interrupt(mut b) { fail Unfit { message: "interrupted differently" } }
+    }
+    "still running"
+}
+
+fn run_entry(loaded: rt.Machine, entry: str, params: u64, n: Vec<u64>, mut d: Draw, cut: (u64, u64)) -> Result<(str, u64), Unfit> needs { rt.Code } {
+    let collect = d.next(4) == 0
+    let frames = if d.next(6) == 0 { 2 + d.next(60) } else { 0 }
+    let warm: [u32; 3] = [1, 2, 9]
+    let a = machine(loaded, 0, collect, frames)
+    let b = machine(loaded, warm[d.next(3)], collect, frames)
+    let said = try check(mut a, mut b, entry, params, n[0], n[1], mut d, cut)
+    let units = b.jit.units
+    rt.drop_native(mut b)
+    match said { .Ok(how) => .Ok((how.clone(), units)), .Err(e) => .Err(e.clone()) }
+}
+
+/// What differs in the runs of every function of `program`, or of `only`. Their outcomes are counted.
+fn check_program(program: ir.CheckedProgram, only: str, n: Vec<u64>, mut counts: Map<str, u64>) -> Vec<str> needs { rt.Code } {
+    let bad: Vec<str> = []
+    let d = Draw { x: n[2] }
+    let loaded = rt.Machine.new()
+    try { rt.load(mut loaded, program)? } catch { core.Diagnostic { message, .. } => return [message.clone()] }
+    for q in program.program.decls {
+        let .Fn(f) = q else { continue }
+        if only != "" && f.name.name != only { continue }
+        let seed = d.x
+        let out = run_entry(loaded, f.name.name, f.params.len(), n, mut d, (0, 0))
+        // How short may the slice be for them to differ still?
+        if out is .Err(e) && e.slice != 0 {
+            for short in 1..e.n {
+                let again = run_entry(loaded, f.name.name, f.params.len(), n, mut Draw { x: seed }, (e.slice, short))
+                if again is .Err(_) {
+                    out = again
+                    break
+                }
+            }
+        }
+        match out {
+            .Ok(x) => {
+                let what = if x.0.starts_with("failed") { "failed" } else { x.0.clone() }
+                counts.insert(what.clone(), (counts.lookup(what) ?? 0) + 1)
+                counts.insert("units", (counts.lookup("units") ?? 0) + x.1)
+            }
+            .Err(e) => bad.push("${f.name.name} seed $seed: ${e.message}")
+        }
+    }
+    bad
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let n = try { [std.num.parse_u64(a)? for a in args[0..3]] } catch { _ => return 64 }
+    let counts: Map<str, u64> = Map.new()
+    let bad: u64 = 0
+    provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { for file in args[3..] {
+        let cut = file.find("@") ?? file.len()
+        let path = file[0..cut].clone()
+        let only: str = if cut < file.len() { file[cut + 1..file.len()].clone() } else { "" }
+        let program = ir.decode(std.sys.Fs.read(path)?) catch { _ => continue }
+        for d in check_program(program, only, n, mut counts) {
+            bad += 1
+            std.sys.Stdio.write_out("DIFFER $path $d\n")?
+        }
+    } } }
+    let said = ["$k ${counts.lookup(k) ?? 0}" for k in counts.keys()]
+    said.sort()
+    std.sys.Stdio.write_out("$bad differ; ${std.text.join(said, ", ")}\n")?
+    if bad == 0 { 0 } else { 1 }
+}

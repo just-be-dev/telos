@@ -392,6 +392,8 @@ pub fn show_type(ty: ast.Type) -> str {
 /// Forget the last run: everything above the program's own constants.
 pub fn reset(mut m: Machine) {
     m.hp = m.pinned
+    // Words of the heap that machine code remembers mean nothing now.
+    m.jit.collected = std.u64.MAX
     m.strs.truncate(m.str_pinned)
     m.str_free.clear()
     m.bigs.truncate(m.big_pinned)

@@ -17,7 +17,7 @@ fn play(files: Vec<(str, str)>, args: Vec<str>, input: str) -> Played needs { st
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
         for f in files { let _ = try put(f.0, f.1) }
         std.sys.Stdio.CaptureControl.feed_text(input)
-        let status = run(argv(args))
+        let status = provide { rt.Code.None } { run(argv(args)) }
         Played { status, out: std.sys.Stdio.CaptureControl.stdout_text() ?? "", err: std.sys.Stdio.CaptureControl.stderr_text() ?? "" }
     }
 }
@@ -52,7 +52,7 @@ test "an argument that is not UTF-8 is shown" {
     provide { std.os.Libc } {
         assert quoted("a'\"\\\n\t\0\u{1b}é") == "\"a\\'\\\"\\\\\\n\\t\\0\\u{1b}é\""
         provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
-            assert run([std.bytes.Bytes.from_vec([0x61, 0xFF])]) == 64
+            assert provide { rt.Code.None } { run([std.bytes.Bytes.from_vec([0x61, 0xFF])]) } == 64
             assert (std.sys.Stdio.CaptureControl.stderr_text() ?? "").starts_with("telos: argument \"a\\xFF\" is not valid UTF-8\n")
         }
     }
@@ -97,7 +97,7 @@ test "an answer that is not UTF-8 is refused like any other" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
         put("h.telos", HOST)?
         std.sys.Stdio.CaptureControl.feed([0xFF, '\n', '4', '\n', '(', ')'])
-        assert run(argv(["run", "--grant=Console", "h.telos"])) == 0
+        assert provide { rt.Code.None } { run(argv(["run", "--grant=Console", "h.telos"])) } == 0
         assert std.sys.Stdio.CaptureControl.stderr_text()? == "telos: answer refused: it is not valid UTF-8\n"
         assert std.sys.Stdio.CaptureControl.stdout_text()?.ends_with("\n4\n")
     }
@@ -122,7 +122,7 @@ test "an imported effect is asked, and answered with values of its module's type
 /// The status and standard error of one more command line.
 fn told(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Env, std.sys.Clock, std.os.Libc } {
     std.sys.Stdio.CaptureControl.clear_stderr()
-    let status = run(argv(args))
+    let status = provide { rt.Code.None } { run(argv(args)) }
     "$status ${std.sys.Stdio.CaptureControl.stderr_text() ?? ""}"
 }
 
@@ -153,7 +153,7 @@ test "compile never writes over its source, however the path is written" {
 test "compile reads standard input and writes standard output" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
         std.sys.Stdio.CaptureControl.feed_text("fn main() { 1 }\n")
-        assert run(argv(["compile", "-", "-o", "-"])) == 0
+        assert provide { rt.Code.None } { run(argv(["compile", "-", "-o", "-"])) } == 0
         assert std.sys.Stdio.CaptureControl.stdout_bytes()[0..8] == ir.MAGIC
     }
 }

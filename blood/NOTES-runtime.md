@@ -81,6 +81,35 @@ The same for fixed-width integers (`scripts/bench-vm.ts --dir blood/tools/runtim
 | fixed_list | 72.40 | 13.34 | 0.18 |
 | fixed_loop | 102.36 | 33.27 | 0.32 |
 
+### As machine code
+
+On Linux on x86-64 functions that run often become machine code ([jit/README.md](jit/README.md)). Milliseconds of `main`, the lowest
+median of 8 rounds on 23 December 2026, on a shared cloud machine (4 cores of a 2.1 GHz Xeon). *Before* is main at `94d7cfa`:
+
+| Program | Before | Machine code | Times faster |
+|---|---|---|---|
+| arith_loop | 15.51 | 1.07 | 14.5 |
+| calls | 0.21 | 0.022 | 9.5 |
+| checkout | 1.51 | 0.84 | 1.8 |
+| closures | 4.80 | 0.99 | 4.8 |
+| codec | 7.76 | 7.14 | 1.1 |
+| dispatch | 0.90 | 0.034 | 26.5 |
+| effects_resume | 7.59 | 0.30 | 25.3 |
+| effects_state | 8.24 | 0.40 | 20.6 |
+| fib | 4.56 | 0.43 | 10.6 |
+| fixed_hash | 17.28 | 1.40 | 12.3 |
+| fixed_list | 11.40 | 1.17 | 9.7 |
+| fixed_loop | 32.19 | 2.07 | 15.6 |
+| fork_join | 0.75 | 0.83 | 0.9 |
+| host_calls | 0.53 | 0.59 | 0.9 |
+| install | 2.67 | 3.05 | 0.9 |
+| lists | 8.73 | 1.36 | 6.4 |
+| resume | 3.40 | 3.95 | 0.9 |
+| tail_rec | 15.51 | 1.08 | 14.4 |
+
+The programs that gain nothing spend their time installing handlers, resuming in the middle of a clause, switching tasks or asking
+the host, which the interpreter still does.
+
 ## Other redesigns
 
 - Fixed-width integers (§2.3.9) are `Int`s at run time. An operator with such a result is followed by `I_FIT`, which checks the

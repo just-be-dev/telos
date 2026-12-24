@@ -10,7 +10,7 @@ fn events_of(text: str, commands: Vec<str>) -> str fails { core.SourceTooLarge, 
     rt.load(mut machine, program)?
     let s = session(move machine, program)
     let out: Vec<str> = []
-    for c in commands { out.push(respond(mut s, c)) }
+    for c in commands { out.push(provide { rt.Code.None } { respond(mut s, c) }) }
     std.text.join(out, "\n")
 }
 

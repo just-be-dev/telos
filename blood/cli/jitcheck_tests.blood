@@ -1,0 +1,43 @@
+/// Machine code against the interpreter, on the programs of this repository.
+namespace telos.jitcheck
+
+/// What differs in the runs of the programs in `dir`: every function, in up to `most` slices of up to `slice` steps.
+/// `counts` gets what they came to, and how many units were made into machine code.
+fn differences(dir: str, slice: u64, most: u64, mut counts: Map<str, u64>) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, rt.Code } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? {
+        if !e.name.ends_with(".telos") { continue }
+        let m = rt.Machine.new()
+        let program = telos.compile.from_front(mut m, telos.front.load("$dir/${e.name}")) catch { _ => {
+            out.push("${e.name} is refused")
+            continue
+        } }
+        for d in check_program(program, "", [slice, most, 1], mut counts) { out.push("${e.name} $d") }
+    }
+    out
+}
+
+/// `differences` where there is machine code. Elsewhere this only runs the interpreter twice.
+fn agrees(dir: str, slice: u64, most: u64) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, rt.Code } fails { std.sys.IoError } {
+    let counts: Map<str, u64> = Map.new()
+    let bad = differences(dir, slice, most, mut counts)?
+    if (counts.lookup("done") ?? 0) == 0 { bad.push("nothing in $dir ran to its end") }
+    if rt.has_native() && (counts.lookup("units") ?? 0) == 0 { bad.push("nothing in $dir ran as machine code") }
+    std.text.join(bad, "\n")
+}
+
+test "machine code does what the interpreter does, step by step, on the benchmarks" {
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert agrees("../bench/vm", 300, 60)? == "" } }
+}
+
+test "machine code does what the interpreter does, step by step, on the standard library's tests" {
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert agrees("../test/std", 90, 20)? == "" } }
+}
+
+test "machine code does what the interpreter does, step by step, on the examples" {
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert agrees("../examples", 20, 60)? == "" } }
+}
+
+test "machine code does what the interpreter does, step by step, on programs with every effect" {
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert agrees("programs", 12, 60)? == "" } }
+}

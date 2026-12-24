@@ -1,0 +1,224 @@
+/// Which registers of a unit's frame may still be read, before each of its instructions.
+namespace rt
+
+/// Units larger than this stay with the interpreter.
+const MAX_UNIT_CODE: u64 = 6000
+const MAX_UNIT_REGS: u64 = 512
+
+/// What an instruction does with the registers of its frame.
+struct Effects {
+    reads: Vec<u64>
+    writes: Vec<u64>
+    /// It may read any of them: the body of a `given` reaches the frame around it.
+    all: bool
+    /// Where control goes, relative to nothing: instruction numbers. Empty after a tail call.
+    next: Vec<u64>
+    /// What only the first of `next` has written.
+    first: Vec<u64>
+}
+
+fn run_of(mut out: Vec<u64>, from: u64, n: u64) { for i in 0..n { out.push(from + i) } }
+
+/// How many expressions an interpolation holds.
+fn text_parts(m: Machine, node: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..m.code[node + 3].to_u64() { if m.code[node + 5 + 2 * i] != 0 { n += 1 } }
+    n
+}
+
+/// How many arguments a partial call has.
+fn partial_parts(m: Machine, node: u64) -> u64 {
+    let n: u64 = 0
+    for j in 0..m.code[node + 4].to_u64() { if m.code[node + 6 + j] != 0 { n += 1 } }
+    n
+}
+
+fn effects_at(m: Machine, pc: u64) -> Effects {
+    let w = m.bc[pc]
+    let node = m.bc_node[pc].to_u64()
+    let op = ins_op(w)
+    let a = ins_a(w)
+    let b = ins_b(w)
+    let c = ins_c(w)
+    let e = Effects { reads: [], writes: [], all: false, next: [pc + 1], first: [] }
+    match op {
+        I_CONST | I_INT | I_ITEMS | I_INCOMING | I_EVIDENCE => e.writes.push(a)
+        I_MOVE | I_MOVE_CHECKED | I_BOX | I_UNBOX | I_UNBOX_LENT | I_OUTER | I_FIT | I_NEGATE | I_WRAP | I_FIELD | I_OPT_FIELD | I_LENGTH | I_COMPLETE | I_UNWRAP | I_ABSENT | I_MEMBER | I_PART | I_REST => {
+            e.reads.push(b)
+            e.writes.push(a)
+        }
+        I_MOVE_OUT => {
+            e.reads.push(b)
+            e.writes = [a, b + 1]
+        }
+        I_SET_BOX | I_SET_OUTER | I_SET_ITEM => e.reads = [a, b]
+        I_CHECK => {
+            e.reads.push(a)
+            if b != NO_CAP && b != CAP { e.reads.push(b) }
+        }
+        I_KEEP => {
+            e.reads.push(a)
+            if c != 3 { e.reads.push(b) }
+        }
+        I_ADD | I_SUB | I_MUL | I_DIV | I_REM | I_LT | I_LE | I_GT | I_GE | I_EQ | I_NE | I_BINARY | I_INDEX | I_GET | I_ROW | I_FORWARD => {
+            e.reads = [b, c]
+            e.writes.push(a)
+        }
+        I_ADD_I | I_SUB_I | I_MUL_I | I_DIV_I | I_REM_I => {
+            e.reads.push(b)
+            e.writes.push(a)
+        }
+        I_FIXED => {
+            run_of(mut e.reads, b, builtin_arity(c))
+            e.writes.push(a)
+        }
+        I_JUMP => e.next = [c]
+        I_IF | I_UNLESS | I_IF_LT_I | I_IF_LE_I | I_IF_GT_I | I_IF_GE_I | I_IF_EQ_I | I_IF_NE_I => {
+            e.reads.push(a)
+            e.next.push(c)
+        }
+        I_IF_LT | I_IF_LE | I_IF_GT | I_IF_GE | I_IF_EQ | I_IF_NE => {
+            e.reads = [a, b]
+            e.next.push(c)
+        }
+        I_BOOL => e.reads.push(a)
+        I_COALESCE => {
+            e.reads.push(b)
+            e.next = [c, pc + 1]
+            e.first.push(a)
+        }
+        I_NEXT => {
+            e.reads = [a, a + 1, a + 2]
+            e.next.push(c)
+            e.first.push(b)
+        }
+        I_STEPPED => {
+            e.reads.push(a)
+            e.next.push(c)
+            e.first = [b, b + 1]
+        }
+        I_TUPLE | I_LIST => {
+            run_of(mut e.reads, b, c)
+            e.writes.push(a)
+        }
+        I_CONSTRUCT => {
+            run_of(mut e.reads, b, m.ctors[c].arity.to_u64())
+            e.writes.push(a)
+        }
+        I_CLOSURE => {
+            run_of(mut e.reads, b, m.units[2 * c + 1] & 0xFFFF_FFFF)
+            e.writes.push(a)
+        }
+        I_RECORD => {
+            run_of(mut e.reads, b, m.code[node + 3].to_u64())
+            e.writes.push(a)
+        }
+        I_TEXT => {
+            run_of(mut e.reads, b, text_parts(m, node))
+            e.writes.push(a)
+        }
+        I_PARTIAL => {
+            run_of(mut e.reads, b, 1 + partial_parts(m, node))
+            e.writes.push(a)
+        }
+        I_PLACE => {
+            e.reads.push(a)
+            if c & 3 == 0 { e.reads.push(a + 1) }
+            run_of(mut e.reads, b, place_operands(m, node))
+        }
+        I_FOR => {
+            e.reads.push(b)
+            e.writes = [a, a + 1, a + 2]
+        }
+        I_CALL | I_CALL_CAPTURE | I_TAIL => {
+            run_of(mut e.reads, b, m.units[2 * c + 1] >> 32)
+            if op == I_TAIL { e.next.clear() } else { e.writes.push(a) }
+        }
+        I_CALL_VALUE | I_CALL_VALUE_CAPTURE | I_TAIL_VALUE => {
+            run_of(mut e.reads, b, c + 1)
+            e.writes.push(a)
+        }
+        I_RETURN | I_RETURN_CHECKED | I_FAIL => {
+            e.reads.push(a)
+            e.next.clear()
+        }
+        I_PERFORM => {
+            run_of(mut e.reads, b, m.requests[c].args)
+            e.writes.push(a)
+        }
+        I_IS_CTOR | I_IS_TUPLE | I_IS_INT | I_IS_CONST | I_IS_SHAPE => {
+            e.reads.push(a)
+            e.next = [pc + 2, pc + 1]
+        }
+        I_CLAUSE => {}
+        I_RESUMPTION => if c != 1 { e.writes.push(a) }
+        I_INSTALLED | I_LEAVE | I_NO_MATCH | I_NO_CLAUSE | I_NO_COMPLETION | I_UNKNOWN | I_IMMUTABLE | I_NO_ROW => {
+            e.all = true
+            e.next.clear()
+        }
+        _ => e.all = true
+    }
+    e
+}
+
+/// For each instruction of `start..end`, a set of `regs` bits.
+pub struct Live {
+    pub start: u64
+    pub words: u64
+    pub bits: Vec<u64>
+}
+
+pub fn Live.has(l: Live, pc: u64, r: u64) -> bool { l.bits[(pc - l.start) * l.words + r / 64] >> (r % 64) & 1 == 1 }
+
+fn liveness(m: Machine, start: u64, end: u64, regs: u64) -> Live {
+    let words = (regs + 63) / 64
+    let n = end - start
+    let l = Live { start, words, bits: Vec.filled(n * words, 0) }
+    let all: Vec<Effects> = []
+    for pc in start..end { all.push(effects_at(m, pc)) }
+    let set: Vec<u64> = Vec.filled(words, 0)
+    let changed = true
+    while changed {
+        changed = false
+        let i = n
+        while i > 0 {
+            i -= 1
+            let e: view Effects = all[i]
+            for j in 0..words { set[j] = if e.all { 0xFFFF_FFFF_FFFF_FFFF } else { 0 } }
+            if e.all && regs % 64 != 0 { set[words - 1] = (1u64 << (regs % 64)) - 1 }
+            if !e.all {
+                for s in 0..e.next.len() {
+                    let t = e.next[s] - start
+                    if t >= n { continue }
+                    for j in 0..words {
+                        let w = l.bits[t * words + j]
+                        if s == 0 { for r in e.first { if r / 64 == j { w = w & ~(1u64 << (r % 64)) } } }
+                        for r in e.writes { if r / 64 == j { w = w & ~(1u64 << (r % 64)) } }
+                        set[j] = set[j] | w
+                    }
+                }
+                for r in e.reads { set[r / 64] = set[r / 64] | (1u64 << (r % 64)) }
+            }
+            // An expected error raised in a `(...)` block goes on at its end.
+            let q = region_at(m, start + i)
+            while q != NO_REGION {
+                let z = m.regions[q]
+                if z.end > start && z.end < end {
+                    for j in 0..words {
+                        let w = l.bits[(z.end - start) * words + j]
+                        if z.dst / 64 == j { w = w & ~(1u64 << (z.dst % 64)) }
+                        set[j] = set[j] | w
+                    }
+                }
+                q = z.around
+            }
+            for j in 0..words {
+                if l.bits[i * words + j] != set[j] {
+                    l.bits[i * words + j] = set[j]
+                    changed = true
+                }
+            }
+        }
+    }
+    l
+}

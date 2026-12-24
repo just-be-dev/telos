@@ -11,7 +11,10 @@ pub const OUT_FAILED: u64 = 4
 
 /// Take up to `budget` transitions. After `OUT_DONE` the value is `m.val`; after
 /// `OUT_FAILED` the diagnostic is `m.defect`.
-pub fn run(mut m: Machine, budget: u64) -> u64 {
+pub fn run(mut m: Machine, budget: u64) -> u64 { provide { Code.None } { run_with(mut m, budget) } }
+
+/// `run`, in machine code where the host lets it.
+pub fn run_with(mut m: Machine, budget: u64) -> u64 needs { Code } {
     // A request the host has not settled (a masked cancellation) is reported again.
     if m.pending && !m.sched.forked { return OUT_SUSPENDED }
     m.fuel = budget
@@ -32,7 +35,7 @@ pub fn run(mut m: Machine, budget: u64) -> u64 {
     }
 }
 
-fn burst(mut m: Machine) -> u64 fails { Trap } {
+fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
     while m.fuel > 0 {
         m.fuel -= 1
         match m.mode {

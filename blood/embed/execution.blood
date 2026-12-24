@@ -47,10 +47,21 @@ fn Execution.show(x: Execution, w: Waiting) -> Outstanding { Outstanding { task:
 
 /// Take up to `budget` steps (`std.u64.MAX`: no bound). An execution that waits on the host
 /// repeats its first request without running, unless another task can go on.
-pub fn Execution.step(mut x: Execution, budget: u64) -> Progress fails { CallError } {
+pub fn Execution.step(mut x: Execution, budget: u64) -> Progress fails { CallError } { provide { rt.Code.None } { x.step_with(budget)? } }
+
+/// `step` in a host that may run machine code. It is made for a program that asked for it
+/// (`Program.use_native`); any other is interpreted as ever.
+pub fn Execution.step_with(mut x: Execution, budget: u64) -> Progress needs { rt.Code } fails { CallError } {
     if x.ended { fail host("This execution has already finished") }
+    // Its machine code goes with the run, however that ends.
+    let progress = try x.advance(budget)
+    if x.ended { rt.drop_native(mut x.machine) }
+    progress?
+}
+
+fn Execution.advance(mut x: Execution, budget: u64) -> Progress needs { rt.Code } fails { CallError } {
     loop {
-        let out = rt.run(mut x.machine, budget)
+        let out = rt.run_with(mut x.machine, budget)
         let over = out == rt.OUT_DONE || out == rt.OUT_CANCELLED || out == rt.OUT_FAILED
         let refused = x.sync(over)
         if refused is .Some(d) {

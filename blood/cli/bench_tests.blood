@@ -6,7 +6,7 @@ fn artifact_of(text: str) -> Vec<u8> fails { check.LoadError, core.SourceTooLarg
 }
 
 fn report(text: str, plan: Plan) -> Report needs { Clock } fails { check.LoadError, core.SourceTooLarge, ir.EncodeError, Unfit } {
-    measure(artifact_of(text)?, plan, true)?
+    provide { rt.Code.None } { measure(artifact_of(text)?, plan, true, 0)? }
 }
 
 fn three(entry: str) -> Plan { Plan { entry: entry.clone(), warmup_ns: 0, time_ns: 0, min_runs: 3, max_runs: 5 } }

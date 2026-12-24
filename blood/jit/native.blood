@@ -1,0 +1,331 @@
+/// Running units as machine code.
+///
+/// Machine code keeps its frames on a stack of its own, not in the heap. It is left by returning from
+/// the outermost unit, or by an exit: then every frame on that stack is written to the heap as the
+/// interpreter would have it, and the interpreter goes on. It goes back in where a unit is
+/// entered, at the head of a loop, after a call and after an instruction that `step` ran.
+namespace rt
+
+// The state, by word.
+pub const S_HOST_SP: u64 = 0
+pub const S_SP: u64 = 1
+/// Bytes of the heap in use, and that may be used.
+pub const S_USED: u64 = 2
+pub const S_LIMIT: u64 = 3
+pub const S_FUEL: u64 = 4
+pub const S_DEPTH: u64 = 5
+pub const S_TARGET: u64 = 6
+pub const S_EXIT: u64 = 7
+// S_LOANS: 8
+pub const S_VAL: u64 = 9
+pub const S_CTORS: u64 = 10
+pub const S_REGS: u64 = 16
+/// By unit, where a call of it goes; then, by unit, its number of parameters.
+pub const S_TABLE: u64 = 48
+
+/// Not exits: the outermost unit returned, and a unit without machine code was called.
+pub const L_RETURNED: u64 = 0x7FFF_FFFF
+pub const L_UNCOMPILED: u64 = 0x7FFF_FFFE
+
+// The word above a return address: how the callee's frame differs from what its call says.
+pub const MODE_TAILED: u64 = 1
+pub const MODE_TAILED_BODY: u64 = 3
+/// The outermost frame: `MODE_OUTER | body << 4 | mode`.
+const MODE_OUTER: u64 = 8
+
+/// The most frames on the native stack, and the largest.
+const NATIVE_FRAMES: u64 = 500
+const FRAME_WORDS: u64 = 64
+const STACK_WORDS: u64 = 40960
+
+/// How many turns of `run_native` pass before retired entries are tried again; doubled each time.
+const FIRST_RECALL: u64 = 4096
+
+
+/// In the patched code: the interpreter stops here, to go on in machine code or to count.
+pub const I_ENTER: u64 = 140
+
+/// A register of a frame: where machine code has it, and what an entry needs it to be.
+@derive(Copy)
+struct Home { reg: u32, place: u32, k: u64, need: Fact }
+
+@derive(Copy)
+struct Way { unit: u32, pc: u32, kind: u8, capture: bool, need: u32, from: u32, to: u32, frame: u32, addr: u64, cell: u32 = NO_V, taken: bool = false, uses: u32 = 0, idle: u32 = 0 }
+
+const NO_WAY: Way = Way { unit: 0, pc: 0, kind: 0, capture: false, need: 0, from: 0, to: 0, frame: 0, addr: 0, cell: NO_V, taken: false, uses: 0, idle: 0 }
+
+pub struct Jit {
+    /// Whether machine code may be made at all.
+    pub on: bool
+    /// How often a unit is entered, or one of its loops goes round, before it is worth compiling.
+    pub warm: u32
+    /// The pages and how much of it is used; 0: not made yet.
+    pages: u64
+    used: u64
+    common: Common
+    state: Vec<u64>
+    stack: Vec<u64>
+    stack_at: u64
+    /// The interpreter's code with `I_ENTER` where machine code can take over.
+    code: Vec<u64>
+    /// By instruction: the entry there, plus one.
+    entry_at: Vec<u32>
+    /// The same, with the entries that are only for going on after `step_aside`.
+    resume_at: Vec<u32>
+    /// A frame for `step_aside`, among the words that no collection moves.
+    scratch: u64
+    /// The keys of `Machine.strs` (texts.blood), and how many there were when machine code last heard.
+    keys: Vec<u64>
+    keyed: u64
+    /// By unit: how often it was counted, and `DONE` or `NEVER`.
+    count: Vec<u32>
+    homes: Vec<Home>
+    exits: Vec<Way>
+    entries: Vec<Way>
+    /// Call sites in the order of their return addresses.
+    sites: Vec<Way>
+    /// Entries out of use, and in how many turns, first and next time, they are tried again.
+    retired: Vec<u32>
+    turns: u64
+    patience: u64
+    /// The frames of the exit at hand.
+    found: Vec<NativeFrame>
+    /// Which units are clauses, and the requests whose clause may be called (requests.blood).
+    clauses: Vec<bool>
+    cells: Vec<Cell>
+    /// The state word of the first cell.
+    cells_at: u64
+    /// The collections when the cells were last right.
+    collected: u64
+    /// Units compiled, for the statistics.
+    pub units: u64
+}
+
+/// The most requests that machine code answers.
+const MAX_CELLS: u64 = 2048
+
+/// How often a unit is entered, or one of its loops goes round, before it is worth compiling.
+pub const WARM: u32 = 30
+
+const DONE: u32 = 0xFFFF_FFFF
+const NEVER: u32 = 0xFFFF_FFFE
+
+pub fn Jit.off() -> Jit {
+    Jit {
+        on: false, warm: WARM, pages: 0, used: 0, common: Common { enter: 0, leave: 0, returned: 0, uncompiled: 0, is_error: 0, give: 0 }
+        state: [], stack: [], stack_at: 0, code: [], entry_at: [], resume_at: [], scratch: 0, keys: [], keyed: 0, count: [], homes: [], exits: [], entries: [], sites: [], retired: [], turns: 0, patience: FIRST_RECALL, found: [], clauses: [], cells: [], cells_at: 0, collected: 0, units: 0
+    }
+}
+
+/// Let the loaded program run as machine code, where this processor and system allow it.
+pub fn use_native(mut m: Machine, warm: u32 = WARM) {
+    if warm == 0 || !may_have_native() || !has_native() || m.jit.on || m.unit_fun.is_empty() || m.hp != m.pinned { return }
+    let most: u64 = 0
+    for u in 0..m.unit_fun.len() { if unit_regs(m, u) > most { most = unit_regs(m, u) } }
+    m.jit.scratch = m.pinned
+    m.pinned += 3 + most
+    m.hp = m.pinned
+    if m.hp > m.heap.len() { grow_heap(mut m, m.hp) }
+    m.heap[m.jit.scratch] = header(F_FUN, 2 + most, 0)
+    let n = m.unit_fun.len()
+    m.jit.count = Vec.filled(n, 0)
+    m.jit.code = m.bc.clone()
+    m.jit.entry_at = Vec.filled(m.bc.len(), 0)
+    m.jit.resume_at = Vec.filled(m.bc.len(), 0)
+    for u in 0..n { patch(mut m, unit_entry(m, u)) }
+    for pc in 1..m.bc.len() {
+        let w = m.bc[pc]
+        if is_jump(ins_op(w)) && ins_c(w) <= pc { patch(mut m, ins_c(w)) }
+    }
+    m.jit.clauses = clause_units(m)
+    m.jit.cells_at = S_TABLE + 2 * n
+    for i in 0..m.strs.len() { m.jit.keys.push(text_key(m.strs[i])) }
+    m.jit.warm = warm
+    m.jit.on = true
+}
+
+fn patch(mut m: Machine, pc: u64) { m.jit.code[pc] = (m.bc[pc] & ~255u64) | I_ENTER }
+
+/// Give the pages back.
+pub fn drop_native(mut m: Machine) needs { Code } {
+    if m.jit.pages != 0 { Code.close(m.jit.pages) }
+    m.jit = Jit.off()
+}
+
+/// Make the pages with the parts that every unit uses.
+fn open_region(mut m: Machine) -> bool needs { Code } {
+    let pages = Code.open()
+    if pages == 0 { return false }
+    let s = Asm { code: [], labels: [], fixes: [] }
+    let common = x64_common(mut s)
+    if !Code.write(pages, 0, s.code) {
+        Code.close(pages)
+        return false
+    }
+    m.jit.pages = pages
+    m.jit.used = (s.code.len() + 15) / 16 * 16
+    m.jit.common = common
+    let n = m.unit_fun.len()
+    m.jit.state = Vec.filled(m.jit.cells_at + CELL_WORDS * MAX_CELLS, 0)
+    for u in 0..n {
+        m.jit.state[S_TABLE + u] = pages + common.uncompiled
+        m.jit.state[S_TABLE + n + u] = m.units[2 * u + 1] >> 32
+    }
+    m.jit.state[S_CTORS] = Code.address8(mut m.ctor_info)
+    m.jit.stack = Vec.filled(STACK_WORDS, 0)
+    m.jit.stack_at = Code.address(mut m.jit.stack)
+    true
+}
+
+/// Make the machine code of unit `u`.
+fn compile_native(mut m: Machine, u: u64) needs { Code } {
+    m.jit.count[u] = NEVER
+    if m.jit.pages == 0 && !open_region(mut m) {
+        m.jit.on = false
+        return
+    }
+    let .Some(low) = build_low(m, u) else { return forget(mut m, u) }
+    let .Some(places) = assign_places(mut low, X64_REGS) else { return forget(mut m, u) }
+    if m.jit.cells.len() + low.cells.len() > MAX_CELLS { return forget(mut m, u) }
+    if places.slots > FRAME_WORDS { return forget(mut m, u) }
+    let at_ = m.jit.used
+    let made = x64_unit(low, places, m.jit.common, at_, m.unit_fun.len(), m.jit.exits.len())
+    if at_ + made.code.len() + 64 > REGION_BYTES { return forget(mut m, u) }
+    if !Code.write(m.jit.pages, at_, made.code) {
+        m.jit.on = false
+        return
+    }
+    m.jit.used = (at_ + made.code.len() + 15) / 16 * 16
+    let base = m.jit.homes.len().to_u32()
+    for i in 0..low.held.len() {
+        let h = low.held[i]
+        let place = if h.v == NO_V { P_NONE } else { places.of[h.v.to_u64()] }
+        let k = h.k
+        if place != P_NONE && place >= P_CONST { k = places.consts[(place & 0x7FFF_FFFF).to_u64()] }
+        m.jit.homes.push(Home { reg: h.reg, place, k, need: if i < low.needs.len() { low.needs[i] } else { fact(K_ANY) } })
+    }
+    let frame = (made.frame / 8).to_u32()
+    let unit = u.to_u32()
+    for e in low.exits { m.jit.exits.push(Way { unit, pc: e.pc, kind: e.kind, capture: false, need: e.need, from: e.from + base, to: e.to + base, frame, addr: 0, taken: e.taken }) }
+    for i in 0..low.sites.len() {
+        let s = low.sites[i]
+        if made.returns[i] != 0 { m.jit.sites.push(Way { unit, pc: s.pc, kind: 0, capture: s.capture, need: 0, from: s.from + base, to: s.to + base, frame, addr: m.jit.pages + made.returns[i], cell: s.cell, taken: s.taken }) }
+    }
+    for i in 0..low.entries.len() {
+        let e = low.entries[i]
+        m.jit.entries.push(Way { unit, pc: e.pc, kind: 0, capture: false, need: 0, from: e.from + base, to: e.to + base, frame, addr: m.jit.pages + made.entries[i], taken: e.taken })
+        let pc = e.pc.to_u64()
+        m.jit.resume_at[pc] = m.jit.entries.len().to_u32()
+        // The interpreter has a resumption where machine code only knows that there is one.
+        if e.taken { m.jit.code[pc] = m.bc[pc] } else if !e.quiet {
+            m.jit.entry_at[pc] = m.jit.entries.len().to_u32()
+            patch(mut m, pc)
+        }
+    }
+    for c in low.cells {
+        m.jit.state[m.jit.cells_at + CELL_WORDS * m.jit.cells.len()] = RESUME_WORD
+        m.jit.cells.push(c)
+    }
+    if is_direct(m, u) && (!low.body || m.jit.clauses[u]) { m.jit.state[S_TABLE + u] = m.jit.pages + made.start }
+    m.jit.count[u] = DONE
+    recall(mut m)
+    m.jit.units += 1
+}
+
+/// Leave unit `u` to the interpreter for good.
+fn forget(mut m: Machine, u: u64) { for pc in unit_entry(m, u)..unit_end(m, u) { m.jit.code[pc] = m.bc[pc] } }
+
+/// The unit whose code holds instruction `pc`.
+fn unit_at(m: Machine, pc: u64) -> u64 {
+    let best: u64 = 0
+    let from: u64 = 0
+    for u in 0..m.unit_fun.len() {
+        let e = unit_entry(m, u)
+        if e <= pc && e >= from {
+            best = u
+            from = e
+        }
+    }
+    best
+}
+
+// What `hop` says besides the codes of fast.blood.
+/// Go on from the frame's `pc`.
+pub const X_GO: u64 = 5
+/// Go on, but in the interpreter for a while.
+pub const X_RETRY: u64 = 6
+/// The next instruction was run already.
+pub const X_DONE: u64 = 7
+/// It raised a defect.
+pub const X_TRAP: u64 = 8
+
+/// Run from the frame in `p`, as `fast` does: in machine code where there is some.
+fn run_native(mut m: Machine, mut p: Pace) -> u64 needs { Code } {
+    if !m.jit.retired.is_empty() {
+        m.jit.turns += 1
+        if m.jit.turns >= m.jit.patience {
+            m.jit.turns = 0
+            m.jit.patience = m.jit.patience * 2
+            recall(mut m)
+        }
+    }
+    loop {
+        let pc = m.heap[p.fp - 1] >> 3
+        let e = m.jit.entry_at[pc]
+        let past = false
+        if e != 0 {
+            let out = go_native(mut m, mut p, (e - 1).to_u64())
+            if out == X_GO { continue }
+            if out != X_RETRY { return out }
+            past = true
+        } else if ins_op(m.jit.code[pc]) == I_ENTER {
+            let unit = unit_at(m, pc)
+            m.jit.count[unit] += 1
+            if m.jit.count[unit] >= m.jit.warm {
+                compile_native(mut m, unit)
+                if !m.jit.on { return fast(mut m.heap, m.bc, m.units, m.consts, m.ctor_info, mut p) }
+                continue
+            }
+            past = true
+        }
+        if !past {
+            let out = fast(mut m.heap, m.jit.code, m.units, m.consts, m.ctor_info, mut p)
+            if out == X_SLOW && ins_op(m.jit.code[m.heap[p.fp - 1] >> 3]) == I_ENTER { continue }
+            return out
+        }
+        // A few steps with the code as it is, to get past this place.
+        let all = p.fuel
+        let some: u64 = if all == 0 { 0 } else { 1 }
+        p.fuel = some
+        let out = fast(mut m.heap, m.bc, m.units, m.consts, m.ctor_info, mut p)
+        p.fuel = all - (some - p.fuel)
+        if out != X_FUEL || p.fuel == 0 { return out }
+        p.fuel -= p.need
+    }
+}
+
+/// Entry `entry` led to nothing but an exit. If it mostly does, the interpreter is quicker.
+fn retire(mut m: Machine, entry: u64) {
+    m.jit.entries[entry].idle += 1
+    let e = m.jit.entries[entry]
+    if e.uses < 64 { return }
+    m.jit.entries[entry].uses = 0
+    m.jit.entries[entry].idle = 0
+    if e.idle > 48 {
+        let pc = e.pc.to_u64()
+        m.jit.entry_at[pc] = 0
+        m.jit.code[pc] = m.bc[pc]
+        m.jit.retired.push(entry.to_u32())
+    }
+}
+
+/// Try the retired entries again: more of the program is machine code now, or it does something else.
+fn recall(mut m: Machine) {
+    for i in m.jit.retired {
+        let pc = m.jit.entries[i.to_u64()].pc.to_u64()
+        m.jit.entry_at[pc] = i + 1
+        patch(mut m, pc)
+    }
+    m.jit.retired.clear()
+}
+

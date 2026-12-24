@@ -168,7 +168,8 @@ pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.I
         from = end + 1
         if line.starts_with("= ") { session = report(line[2..line.len()].clone())? } else if std.mem.take(mut session) is .Some(taken) {
             let s = move taken
-            section("event", telos.run.answer(mut s, line))?
+            telos.native.allow(mut s.program)
+            section("event", provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { telos.run.answer(mut s, line) } })?
             session = .Some(move s)
         } else { section("event", "no program")? }
     }

@@ -17,8 +17,12 @@ fn ended(passes: bool, move out: str) -> Ended { Ended { status: if passes { PAS
 
 fn malformed(errors: Vec<conformance.CorpusError>) -> Ended { Ended { status: UNUSABLE, err: std.text.join(["malformed corpus: ${e.message()}\n" for e in errors], "") } }
 
-fn run(args: Vec<str>) -> Ended needs { std.sys.Fs, conformance.HostChecks } {
-    let parsed = try conformance.Options.parse(args)
+fn run(args: Vec<str>, native: u32 = 0) -> Ended needs { rt.Code, std.sys.Fs, conformance.HostChecks } {
+    let parsed = try {
+        let o = conformance.Options.parse(args)?
+        o.native = native
+        o
+    }
     match parsed {
         .Err(e) => Ended { status: UNUSABLE, err: "${e.message}\n" }
         .Ok(o) => match o.suite {
@@ -48,19 +52,19 @@ fn read_cases(dir: str, filters: Vec<str>) -> Read needs { std.sys.Fs } {
     out
 }
 
-fn settings(o: conformance.Options) -> conformance.Settings { conformance.Settings { strictness: o.strictness, artifacts: o.artifacts } }
+fn settings(o: conformance.Options) -> conformance.Settings { conformance.Settings { strictness: o.strictness, artifacts: o.artifacts, native: o.native } }
 
-fn as_written(o: conformance.Options) -> Ended needs { std.sys.Fs } {
+fn as_written(o: conformance.Options) -> Ended needs { rt.Code, std.sys.Fs } {
     let read = read_cases(o.cases ?? conformance.default_dir(), o.filters)
     if !read.errors.is_empty() { return malformed(read.errors) }
-    let reports = conformance.run_all(read.cases, settings(o))
+    let reports = conformance.run_all_with(read.cases, settings(o))
     let summary = conformance.Summary.of(reports)
     ended(summary.passes(o.policy), conformance.render(reports, summary, o.policy, o.quiet))
 }
 
 /// Run every case of `c`. An item whose expectation an override supplies is normative.
-fn judge(c: conformance.SpecCorpus, how: conformance.Settings) -> Vec<conformance.CaseReport> {
-    let reports = conformance.run_all(c.cases, how)
+fn judge(c: conformance.SpecCorpus, how: conformance.Settings) -> Vec<conformance.CaseReport> needs { rt.Code } {
+    let reports = conformance.run_all_with(c.cases, how)
     let items: Vec<(str, conformance.Subject)> = []
     for r in reports { for i in r.items { items.push((r.id.clone(), i.subject.clone())) } }
     let normative = c.overridden(items)
@@ -72,7 +76,7 @@ fn judge(c: conformance.SpecCorpus, how: conformance.Settings) -> Vec<conformanc
     reports
 }
 
-fn spec(o: conformance.Options) -> Ended needs { std.sys.Fs } {
+fn spec(o: conformance.Options) -> Ended needs { rt.Code, std.sys.Fs } {
     let opened = try conformance.SpecCorpus.open(o.cases ?? conformance.default_dir(), o.spec_dir ?? conformance.default_spec_dir())
     match move opened {
         .Err(e) => malformed([move e])
@@ -86,7 +90,7 @@ fn spec(o: conformance.Options) -> Ended needs { std.sys.Fs } {
 }
 
 /// Read the extension corpus and validate the index against every case, whatever is selected.
-fn extensions(o: conformance.Options) -> Ended needs { std.sys.Fs, conformance.HostChecks } {
+fn extensions(o: conformance.Options) -> Ended needs { rt.Code, std.sys.Fs, conformance.HostChecks } {
     let opened = try conformance.Extensions.open(o.cases ?? conformance.default_extensions_dir())
     match move opened {
         .Err(e) => malformed([move e])
@@ -107,10 +111,10 @@ fn extensions(o: conformance.Options) -> Ended needs { std.sys.Fs, conformance.H
 }
 
 /// Run what `o.filters` leave of `selection`. `cases`: all of them.
-fn run_extensions(o: conformance.Options, move x: conformance.Extensions, move cases: Vec<conformance.LoadedCase>, move selection: conformance.Selection) -> Ended needs { std.sys.Fs, conformance.HostChecks } {
+fn run_extensions(o: conformance.Options, move x: conformance.Extensions, move cases: Vec<conformance.LoadedCase>, move selection: conformance.Selection) -> Ended needs { rt.Code, std.sys.Fs, conformance.HostChecks } {
     selection.pending.retain { p => o.filters.is_empty() || o.filters.any { f => conformance.filter_selects_program(f, p.1.id) } }
     cases.retain { c => selection.cases.contains(c.id) && is_selected(o.filters, c.id) }
-    let reports = conformance.run_all(cases, conformance.Settings { load_locations: .UnpinnedWhenNull, ..settings(o) })
+    let reports = conformance.run_all_with(cases, conformance.Settings { load_locations: .UnpinnedWhenNull, ..settings(o) })
     let summary = conformance.Summary.of(reports)
     let checks = conformance.run_checks(x, [(p.0.clone(), p.1.id.clone()) for p in selection.pending], o.filters)
     let r = conformance.ExtensionRun { x, selection, reports, summary, checks }
@@ -123,7 +127,7 @@ fn run_extensions(o: conformance.Options, move x: conformance.Extensions, move c
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    let e = provide { conformance.JournalHost } { run(std.os.args()) }
+    let e = provide { conformance.JournalHost, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { run(std.os.args(), telos.native.patience()) } }
     std.sys.Stdio.write_out(e.out)?
     if !e.err.is_empty() { std.sys.Stdio.eprintln(e.err[..e.err.len() - 1]) }
     e.status

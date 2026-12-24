@@ -30,6 +30,7 @@ pub struct Pace {
     /// Edit tokens up to this one no longer count.
     pub loans: u64
     pub val: u64
+    /// With `X_HEAP`, how many words; with `X_FUEL`, 1 if a jump was taken and not counted.
     pub need: u64
 }
 
@@ -39,12 +40,14 @@ pub struct Pace {
     w & 255 != (TAG_IMM | (IMM_VAR0 << 3)) || ctors[w >> 8] & 1 == 0
 }
 
-/// Whether `w` is a list or a record, or what `List.get` answers with one.
-@inline(always) fn holds_container(h: [u64], w: u64) -> bool {
-    if w & 7 != TAG_PTR { return false }
+/// The edit token on `w`, a list or a record, or what `List.get` answers with one; else 0. Only a
+/// container with a token that still counts can change in place, through the binding it was read out
+/// of, and so can only what is on a path of such containers.
+@inline(always) fn token_on(h: [u64], w: u64) -> u64 {
+    if w & 7 != TAG_PTR { return 0 }
     let v = w
     if h[w >> 3] & 0xFF_FFFF == O_VARIANT | (1 << 8) { v = h[(w >> 3) + 1] }
-    v & 7 == TAG_PTR && (h[v >> 3] & 255 == O_LIST || h[v >> 3] & 255 == O_RECORD)
+    if v & 7 == TAG_PTR && (h[v >> 3] & 255 == O_LIST || h[v >> 3] & 255 == O_RECORD) { h[(v >> 3) + 1] } else { 0 }
 }
 
 @inline(always) @overflow(wrap) fn small_add(x: u64, y: u64) -> (u64, bool) {
@@ -181,7 +184,7 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
             }
             I_CHECK => if !no_error(h, ctors, h[a]) { break }
             I_KEEP => {
-                if holds_container(h, h[a]) {
+                if token_on(h, h[a]) > loans {
                     if c == 3 { break } else if c == 0 { h[b] = 0 } else if c == 1 { h[(h[b] >> 3) + 2] = 0 } else { h[(h[b] >> 3) + 3 + (c >> 2)] = 0 }
                 }
             }
@@ -526,6 +529,7 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
                     break
                 }
                 if fuel == 0 {
+                    p.need = 0
                     out = X_FUEL
                     break
                 }
@@ -579,21 +583,24 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
                 let size = entry & 0xFFFF_FFFF
                 let head = h[fp - 3]
                 let have = ((head >> 8) & 0xFFFF_FFFF) - 2
-                if size > have {
-                    // The frame grows in place if it is the newest object.
-                    if fp + have != hp { break }
-                    if fp + size > limit {
-                        p.need = size - have
-                        out = X_HEAP
-                        break
-                    }
-                    hp = fp + size
+                // A frame grows in place if it is the newest object; else a new one takes its place.
+                let base = if size > have && fp + have != hp { hp + 3 } else { fp }
+                if size > have && base + size > limit {
+                    p.need = base + size - hp
+                    out = X_HEAP
+                    break
                 }
                 if fuel == 0 {
+                    p.need = 0
                     out = X_FUEL
                     break
                 }
                 fuel -= 1
+                if size > have {
+                    hp = base + size
+                    h[base - 2] = h[fp - 2]
+                    fp = base
+                }
                 let i: u64 = 0
                 while i < n {
                     h[fp + i] = h[args + i]
@@ -644,6 +651,7 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
             if to <= pc {
                 if fuel == 0 {
                     pc = to
+                    p.need = 1
                     out = X_FUEL
                     break
                 }

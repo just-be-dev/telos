@@ -2,32 +2,95 @@
 namespace rt
 
 /// Run the unit on top of the stack until something else has to happen.
-fn execute(mut m: Machine) fails { Trap } {
-    let limit = if m.gc_at < m.heap.len() { m.gc_at } else { m.heap.len() }
-    if m.grant > limit { limit = m.grant }
-    m.grant = 0
+fn execute(mut m: Machine) needs { Code } fails { Trap } {
     // `burst` has counted this transition already.
-    let p = Pace { fp: (m.k >> 3) + 3, hp: m.hp, limit, depth: m.depth, max_depth: m.limits.max_frames, fuel: m.fuel + 1, loans: raw(m.loans), val: 0, need: 0 }
-    let out = fast(mut m.heap, m.bc, m.units, m.consts, m.ctor_info, mut p)
-    m.hp = p.hp
-    m.depth = p.depth
-    m.fuel = if p.fuel == 0 { 0 } else { p.fuel - 1 }
-    if out == X_RETURN {
-        m.k = if p.fp == 0 { 0 } else { (p.fp << 3) | TAG_PTR }
-        return give(mut m, p.val)
+    let fuel = m.fuel + 1
+    loop {
+        let limit = if m.gc_at < m.heap.len() { m.gc_at } else { m.heap.len() }
+        if m.grant > limit { limit = m.grant }
+        m.grant = 0
+        let p = Pace { fp: (m.k >> 3) + 3, hp: m.hp, limit, depth: m.depth, max_depth: m.limits.max_frames, fuel, loans: raw(m.loans), val: 0, need: 0 }
+        let out = if may_have_native() && m.jit.on { run_native(mut m, mut p) } else { fast(mut m.heap, m.bc, m.units, m.consts, m.ctor_info, mut p) }
+        m.hp = p.hp
+        m.depth = p.depth
+        m.fuel = if p.fuel == 0 { 0 } else { p.fuel - 1 }
+        if out == X_RETURN {
+            m.k = if p.fp == 0 { 0 } else { (p.fp << 3) | TAG_PTR }
+            return give(mut m, p.val)
+        }
+        if out != X_TRAP { m.k = ((p.fp - 3) << 3) | TAG_PTR }
+        match out {
+            X_HEAP => {
+                // Nothing was done, so nothing is counted: the steps of a run do not depend on its heap.
+                make_room(mut m, p.need)?
+                fuel = p.fuel
+                continue
+            }
+            X_SLOW => {
+                let pc = m.heap[p.fp - 1] >> 3
+                if is_quiet(m, p.fp, pc) {
+                    let k = m.k
+                    step(mut m)?
+                    if goes_on(mut m, k, pc)? {
+                        fuel = p.fuel
+                        continue
+                    }
+                } else { step(mut m)? }
+            }
+            X_DONE => if goes_on(mut m, m.k, p.need)? {
+                fuel = p.fuel
+                continue
+            }
+            X_DEPTH => fail frame_limit(mut m)
+            X_TRAP => fail Trap {}
+            _ => {}
+        }
+        return
     }
-    m.k = ((p.fp - 3) << 3) | TAG_PTR
-    match out {
-        X_SLOW => step(mut m)?
-        X_HEAP => make_room(mut m, p.need)?
-        X_DEPTH => fail frame_limit(mut m)
-        _ => {}
+}
+
+/// Whether an instruction that `fast` leaves to `step` only computes: it reads and writes no frame but
+/// its own. That is not counted, whoever runs it.
+@inline(always) pub fn only_computes(op: u64) -> bool {
+    match op {
+        I_FAIL | I_CHECK | I_MOVE_CHECKED | I_IF | I_UNLESS | I_BOOL | I_COALESCE | I_UNWRAP | I_ABSENT => false
+        I_IS_CONST | I_IS_SHAPE | I_REST | I_INCOMING | I_EVIDENCE | I_CALL_VALUE | I_CALL_VALUE_CAPTURE | I_TAIL_VALUE => true
+        _ => op <= I_FOR
     }
+}
+
+/// Whether calling `f` calls nothing else.
+fn is_plain(f: u64) -> bool {
+    if is_imm(f, IMM_CTOR) { return true }
+    if !is_imm(f, IMM_BUILTIN) { return false }
+    match (f >> 8) & 63 {
+        B_LIST_FILLED | B_LIST_GET | B_LIST_LENGTH | B_RANGE_BY | B_SCALARS | B_ITER_START | B_ITER_STEP | B_REV_START | B_REV_STEP | B_CAUSED_BY | B_SECONDS | B_FIXED => true
+        _ => false
+    }
+}
+
+/// Whether the instruction at `pc`, where the unit with register 0 at `fp` is, only computes.
+@inline(always) fn is_quiet(m: Machine, fp: u64, pc: u64) -> bool {
+    let w = m.bc[pc]
+    let op = ins_op(w)
+    if !only_computes(op) { return false }
+    if op == I_FIELD { return !is_handler(m, m.heap[fp + ins_b(w)]) }
+    op < I_CALL_VALUE || op > I_TAIL_VALUE || is_plain(m.heap[fp + ins_b(w)])
+}
+
+/// After such an instruction at `pc` of frame `k`: whether the unit goes straight on. A jump back
+/// counts.
+@inline(always) fn goes_on(mut m: Machine, k: u64, pc: u64) -> bool fails { Trap } {
+    if m.mode == M_RETURN && m.k == k { deliver(mut m, m.val) }
+    if m.mode != M_RUN { return false }
+    let on = m.heap[(k >> 3) + 2] >> 3
+    if wants_collection(m) { collect_within_limit(mut m)? }
+    on > pc
 }
 
 /// Let the next instruction use `need` words of the heap.
 fn make_room(mut m: Machine, need: u64) fails { Trap } {
-    if m.hp + need > m.gc_at { collect_within_limit(mut m)? }
+    if m.hp + need > m.gc_at || m.str_bytes > m.str_at { collect_within_limit(mut m)? }
     let end = m.hp + need
     if end > m.heap.len() { grow_heap(mut m, end) }
     m.grant = end

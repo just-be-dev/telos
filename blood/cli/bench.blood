@@ -41,16 +41,16 @@ fn reply(m: rt.Machine) -> u64 {
 struct Unfit { message: str }
 
 /// Run `entry` to its end and count the requests it made.
-fn run(mut m: rt.Machine, entry: str) -> u64 fails { Unfit } {
+fn run(mut m: rt.Machine, entry: str) -> u64 needs { rt.Code } fails { Unfit } {
     rt.reset(mut m)
     m.args.clear()
-    let out = try { rt.start(mut m, entry)?; rt.run(mut m, std.u64.MAX) } catch { rt.Trap {} => rt.OUT_FAILED }
+    let out = try { rt.start(mut m, entry)?; rt.run_with(mut m, std.u64.MAX) } catch { rt.Trap {} => rt.OUT_FAILED }
     let requests: u64 = 0
     while out == rt.OUT_SUSPENDED {
         requests += 1
         let v = reply(m)
         rt.answer(mut m, v)
-        out = rt.run(mut m, std.u64.MAX)
+        out = rt.run_with(mut m, std.u64.MAX)
     }
     if out == rt.OUT_DONE { return requests }
     fail Unfit { message: if m.defect is .Some(d) { d.message.clone() } else { "$entry stopped: $out" } }
@@ -58,11 +58,12 @@ fn run(mut m: rt.Machine, entry: str) -> u64 fails { Unfit } {
 
 fn cpu_ns() -> u64 needs { Clock } { Clock.clock().to_u64() * 1000 }
 
-fn measure(bytes: [u8], plan: Plan, collect: bool) -> Report needs { Clock } fails { Unfit } {
+fn measure(bytes: [u8], plan: Plan, collect: bool, native: u32) -> Report needs { Clock, rt.Code } fails { Unfit } {
     let loading = std.perf.now_ns()
     let m = rt.Machine.new()
     let program = try { ir.decode(bytes)? } catch { e => { fail Unfit { message: e.message() } } }
     try { rt.load(mut m, program)? } catch { core.Diagnostic { message, .. } => { fail Unfit { message: message.clone() } } }
+    rt.use_native(mut m, native)
     let load_ns = std.perf.now_ns() - loading
     if !collect {
         m.gc_at = std.u64.MAX
@@ -107,7 +108,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
     }
     let bytes = std.sys.Fs.read(args[0])?
     let collect = !(std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "never")
-    let report = try { provide { Clock } { measure(bytes, plan, collect)? } } catch { Unfit { message } => {
+    let native = telos.native.patience()
+    let report = try { provide { std.Unsafe } { provide { Clock, rt.Pages, rt.Machinecode, rt.Code.Real } { measure(bytes, plan, collect, native)? } } } catch { Unfit { message } => {
         std.sys.Stdio.eprintln("${args[0]}: $message")
         return 1
     } }

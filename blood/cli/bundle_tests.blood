@@ -78,7 +78,7 @@ fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malf
 fn ran(text: str, args: Vec<str>) -> str fails { ir.EncodeError } {
     let .Checked(c) = loaded(text, LOG) else { return "refused" }
     let artifact = ir.encode(check.compile(c.program, c.report))?
-    let made = try telos.standalone.call(artifact, args.clone())
+    let made = provide { rt.Code.None } { try telos.standalone.call(artifact, args.clone(), 0) }
     match made {
         .Ok(o) => "${o.code} ${o.stdout} ${o.stderr}"
         .Err(e) => "${e.status} ${e.message}"

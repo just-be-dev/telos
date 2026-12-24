@@ -136,9 +136,9 @@ fn first_token(x: embed.Execution) -> Option<embed.Token> {
 }
 
 /// Run `x` until it ends or waits on the host.
-fn drive(mut s: Session, move x: embed.Execution) -> str {
+fn drive(mut s: Session, move x: embed.Execution) -> str needs { rt.Code } {
     let event: str = ""
-    match (try x.step(std.u64.MAX)) {
+    match (try x.step_with(std.u64.MAX)) {
         .Err(e) => event = failed(e)
         .Ok(p) => match p {
             .Done(v) => event = done(v)
@@ -156,13 +156,13 @@ fn drive(mut s: Session, move x: embed.Execution) -> str {
     event
 }
 
-fn call(mut s: Session, name: str, c: std.json.Value) -> str fails { BadCommand } {
+fn call(mut s: Session, name: str, c: std.json.Value) -> str needs { rt.Code } fails { BadCommand } {
     s.execution = .None
     s.pending = .None
     s.consumed = .None
     let args: Vec<embed.HostValue> = if c.get_view("args") is .Some(a) { values_from(a)? } else { [] }
     let .Some(g) = c.get_view("grant") else {
-        return match (try s.program.call(name, args)) {
+        return match (try s.program.call_with(name, args)) {
             .Ok(v) => done(v)
             .Err(e) => failed(e)
         }
@@ -189,7 +189,7 @@ fn settle(mut x: embed.Execution, token: embed.Token, answer: Option<embed.HostV
     if answer is .Some(v) { x.complete(token, v)? } else { let _ = x.begin_cancel(token)? }
 }
 
-fn command(mut s: Session, line: str) -> str fails { BadCommand, std.json.Bad } {
+fn command(mut s: Session, line: str) -> str needs { rt.Code } fails { BadCommand, std.json.Bad } {
     let c = std.json.Value.parse(line)?
     if c.get_view("signature") is .Some(n) && n.as_str() is .Some(name) { return signature(s, name) }
     if c.get_view("call") is .Some(n) && n.as_str() is .Some(name) { return call(mut s, name, c)? }
@@ -212,7 +212,7 @@ fn command(mut s: Session, line: str) -> str fails { BadCommand, std.json.Bad } 
     event
 }
 
-fn respond(mut s: Session, line: str) -> str {
+fn respond(mut s: Session, line: str) -> str needs { rt.Code } {
     try { command(mut s, line)? } catch {
         BadCommand { message } => host(message)
         std.json.Bad { .. } => host("not a JSON command: $line")
@@ -249,6 +249,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
     }
     let .Ok(s) = opened else { return 1 }
     if std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "always" { s.program.collect_always() }
+    telos.native.allow(mut s.program)
     let input = std.bytes.Bytes.new()
     let from: u64 = 0
     loop {
@@ -259,7 +260,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
             let line = input.to_str_range(from, end)?
             from = end + 1
             if !line.trim().is_empty() {
-                let event = respond(mut s, line)
+                let event = provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { respond(mut s, line) } }
                 event.push("\n")
                 std.sys.Stdio.write_out(event)?
             }

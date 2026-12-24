@@ -38,7 +38,7 @@ fn options(args: Vec<str>) -> Options fails { BadUsage } {
 struct Ran { text: str, counts: Option<testing.Counts> }
 
 /// Test one file, or `.None` when it holds no tests and did not have to.
-fn test_file(f: testing.TestFile, o: Options, cache: Option<telos.cache.Cache>) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+fn test_file(f: testing.TestFile, o: Options, cache: Option<telos.cache.Cache>) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, rt.Code } {
     let read = try telos.load.read_file(f.path)
     if read is .Err(e) { return .Some(Ran { text: "${f.path}: error[read]: ${e.reason}\n", counts: .None }) }
     let .Ok(text) = read else { return .None }
@@ -78,7 +78,7 @@ fn expected_errors(path: str, text: str, o: Options) -> Option<Ran> needs { std.
 }
 
 /// `telos test` with these arguments.
-pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } fails { std.sys.IoError } {
+pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, rt.Code } fails { std.sys.IoError } {
     let parsed = try options(args)
     if parsed is .Err(e) {
         std.sys.Stdio.eprintln("telos: ${e.message}\n$USAGE_TEXT")

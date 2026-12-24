@@ -56,16 +56,17 @@ fn write(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 test "every case runs by itself, whatever ended the one before" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
         write(SUITES)?
-        assert report("app/a.telos", run_suites("app/a.telos", SUITES, "", mut Snapshots.of("app/a.telos", false))?).trim() == REPORT.trim()
-        let chosen = run_suites("app/a.telos", SUITES, "> passes", mut Snapshots.of("app/a.telos", false))?
+        assert report("app/a.telos", provide { rt.Code.None } { run_suites("app/a.telos", SUITES, "", mut Snapshots.of("app/a.telos", false))? }).trim() == REPORT.trim()
+        let chosen = provide { rt.Code.None } { run_suites("app/a.telos", SUITES, "> passes", mut Snapshots.of("app/a.telos", false))? }
         assert count(chosen).show() == "2 passed, 0 failed, 0 skipped, 2 total"
-        assert run_suites("app/a.telos", SUITES, "nowhere", mut Snapshots.of("app/a.telos", false))?.is_empty()
+        let none = provide { rt.Code.None } { run_suites("app/a.telos", SUITES, "nowhere", mut Snapshots.of("app/a.telos", false))? }
+        assert none.is_empty()
     }
 }
 
 fn why(text: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     write(text)?
-    match (try run_suites("app/a.telos", text, "", mut Snapshots.of("app/a.telos", false))) { .Ok(_) => "ran", .Err(e) => e.text.clone() }
+    match (provide { rt.Code.None } { try run_suites("app/a.telos", text, "", mut Snapshots.of("app/a.telos", false)) }) { .Ok(_) => "ran", .Err(e) => e.text.clone() }
 }
 
 test "a file that does not run says why" {

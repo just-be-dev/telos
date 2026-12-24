@@ -91,11 +91,12 @@ fn read_self() -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { Stop, std.sy
 }
 
 /// Call the `main` of `artifact`.
-fn call(artifact: [u8], move args: Vec<str>) -> Output fails { Stop } {
+fn call(artifact: [u8], move args: Vec<str>, native: u32) -> Output needs { rt.Code } fails { Stop } {
     let program = embed.Program.load(artifact) catch { e => fail damaged(e.message()) }
+    program.use_native(native)
     let list: Vec<embed.HostValue> = []
     for a in args { list.push(.String(a.clone())) }
-    let value = program.call("main", [.List(move list)]) catch {
+    let value = program.call_with("main", [.List(move list)]) catch {
         embed.CallError.Failed(d) => fail Stop { message: d.message.clone(), status: DEFECT }
         embed.CallError.Host(d) => fail Stop { message: d.message.clone(), status: telos.front.INTERNAL }
     }
@@ -131,13 +132,13 @@ fn arguments() -> Vec<str> needs { std.sys.Env } fails { Stop } {
     out
 }
 
-fn run() -> Output needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { Stop } {
+fn run() -> Output needs { std.sys.Fs, std.sys.Env, std.os.Libc, rt.Code } fails { Stop } {
     let artifact = read_self() catch {
         Stop { message, status } => fail Stop { message: message.clone(), status }
         std.sys.IoError { kind, path } => fail Stop { message: "cannot read this file: ${telos.load.io_reason(std.sys.IoError { kind, path: path.clone() })}", status: telos.front.IO }
         std.os.Errno { code } => fail Stop { message: "cannot find this file: os error $code", status: telos.front.IO }
     }
-    call(artifact, arguments()?)?
+    call(artifact, arguments()?, telos.native.patience())?
 }
 
 /// The name the program was started by, for messages.
@@ -150,7 +151,7 @@ fn own_name() -> str needs { std.sys.Env } {
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc } {
-    let ran = try run()
+    let ran = provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { try run() } }
     match ran {
         .Err(stop) => {
             std.sys.Stdio.eprintln("${own_name()}: ${stop.message}")

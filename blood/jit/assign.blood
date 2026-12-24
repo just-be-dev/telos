@@ -1,0 +1,410 @@
+/// Giving the virtual registers of a unit in the low form their places: a register of the
+/// machine, a slot of the native frame, or, for a constant, none.
+///
+/// A virtual register is first split into its separate lives, joined only where control carries
+/// one value on into the other. Each life is then one stretch of the code, and the stretches
+/// share the machine's registers by a linear scan. One that spans a call goes to a slot: a call
+/// keeps no register, and what is in a slot can be read when the callee leaves machine code.
+namespace rt
+
+/// A place: a register below 64, the slot `place - 64`, or `P_CONST | index of its constant`.
+pub const P_NONE: u32 = 0xFFFF_FFFF
+pub const P_SLOT: u32 = 64
+pub const P_CONST: u32 = 0x8000_0000
+
+pub struct Places {
+    /// The place of each life. The unit's code and its records now name lives.
+    pub of: Vec<u32>
+    pub consts: Vec<u64>
+    /// The slots used, of which slot 0 is for the callee's mode.
+    pub slots: u64
+}
+
+struct Block { from: u64, to: u64, next: Vec<u64> }
+
+fn ends_block(op: u8) -> bool { op == L_JUMP || op == L_LEAVE || op == L_RETURN || op == L_TAIL || op == L_BRANCH }
+
+fn is_pure(op: u8) -> bool {
+    match op {
+        L_MOVE | L_CONST | L_AND | L_OR | L_XOR | L_SHL | L_SHR | L_SAR | L_BOOL | L_LOAD | L_LOAD_AT | L_PARAM | L_STATE | L_ARITY | L_ADD_WRAP | L_SUB_WRAP | L_DIV_K | L_REM_K | L_MUL_WRAP | L_SHL_V | L_SAR_V | L_KEY => true
+        _ => false
+    }
+}
+
+/// Whether `d` is read, not written.
+fn reads_d(op: u8) -> bool { op == L_STORE_AT }
+
+fn leaves(op: u8) -> bool {
+    match op {
+        L_LEAVE | L_LEAVE_IF | L_ADD | L_SUB | L_MUL | L_ALLOC | L_FUEL | L_DEPTH | L_NO_ERROR | L_SPEND | L_ROOM | L_INNER => true
+        _ => false
+    }
+}
+
+/// The virtual registers that `l` reads, those of its exit or its call among them.
+fn uses_of(u: LowUnit, l: Low, mut out: Vec<u32>) {
+    out.clear()
+    if l.x != NO_V { out.push(l.x) }
+    if l.y != NO_V { out.push(l.y) }
+    if reads_d(l.op) { out.push(l.d) }
+    if leaves(l.op) {
+        let e = u.exits[l.t.to_u64()]
+        for i in e.from.to_u64()..e.to.to_u64() { if u.held[i].v != NO_V { out.push(u.held[i].v) } }
+    }
+    if l.op == L_CALL || l.op == L_TAIL {
+        let s = u.sites[l.t.to_u64()]
+        for i in s.first.to_u64()..(s.first + s.count).to_u64() { out.push(u.args[i]) }
+        for i in s.from.to_u64()..s.to.to_u64() { if u.held[i].v != NO_V { out.push(u.held[i].v) } }
+    }
+}
+
+fn split_blocks(u: LowUnit) -> Vec<Block> {
+    let at_: Vec<u64> = Vec.filled(u.labels, 0)
+    let out: Vec<Block> = []
+    let from: u64 = 0
+    for i in 0..u.code.len() {
+        let l = u.code[i]
+        if l.op == L_LABEL {
+            if i > from { out.push(Block { from, to: i, next: [] }) }
+            from = i
+            at_[l.t.to_u64()] = i
+        } else if ends_block(l.op) {
+            out.push(Block { from, to: i + 1, next: [] })
+            from = i + 1
+        }
+    }
+    if from < u.code.len() { out.push(Block { from, to: u.code.len(), next: [] }) }
+    // Block numbers by their first instruction.
+    let number: Vec<u64> = Vec.filled(u.code.len() + 1, 0)
+    for b in 0..out.len() { number[out[b].from] = b }
+    for b in 0..out.len() {
+        let last = u.code[out[b].to - 1]
+        if last.op == L_JUMP || last.op == L_BRANCH { out[b].next.push(number[at_[last.t.to_u64()]]) }
+        if last.op != L_JUMP && last.op != L_LEAVE && last.op != L_RETURN && last.op != L_TAIL && b + 1 < out.len() { out[b].next.push(b + 1) }
+    }
+    out
+}
+
+fn has_bit(s: Vec<u64>, at_: u64, v: u64) -> bool { s[at_ + v / 64] >> (v % 64) & 1 == 1 }
+fn set_bit(mut s: Vec<u64>, at_: u64, v: u64) { s[at_ + v / 64] = s[at_ + v / 64] | (1u64 << (v % 64)) }
+fn clear_bit(mut s: Vec<u64>, at_: u64, v: u64) { s[at_ + v / 64] = s[at_ + v / 64] & ~(1u64 << (v % 64)) }
+
+/// What is live before each block, `words` words a block.
+fn live_blocks(u: LowUnit, blocks: Vec<Block>, words: u64) -> Vec<u64> {
+    let live: Vec<u64> = Vec.filled(blocks.len() * words, 0)
+    let set: Vec<u64> = Vec.filled(words, 0)
+    let uses: Vec<u32> = []
+    let changed = true
+    while changed {
+        changed = false
+        let b = blocks.len()
+        while b > 0 {
+            b -= 1
+            for j in 0..words {
+                set[j] = 0
+                for n in blocks[b].next { set[j] = set[j] | live[n * words + j] }
+            }
+            let i = blocks[b].to
+            while i > blocks[b].from {
+                i -= 1
+                let l = u.code[i]
+                if l.d != NO_V && !reads_d(l.op) { clear_bit(mut set, 0, l.d.to_u64()) }
+                uses_of(u, l, mut uses)
+                for v in uses { set_bit(mut set, 0, v.to_u64()) }
+            }
+            for j in 0..words {
+                if live[b * words + j] != set[j] {
+                    live[b * words + j] = set[j]
+                    changed = true
+                }
+            }
+        }
+    }
+    live
+}
+
+fn find_root(mut parent: Vec<u32>, a: u32) -> u32 {
+    let r = a
+    while parent[r.to_u64()] != r { r = parent[r.to_u64()] }
+    let x = a
+    while parent[x.to_u64()] != r {
+        let n = parent[x.to_u64()]
+        parent[x.to_u64()] = r
+        x = n
+    }
+    r
+}
+
+fn renamed(names: Vec<u32>, v: u32) -> u32 { if v == NO_V { NO_V } else { names[v.to_u64()] } }
+
+/// Rename the virtual registers of `u` to their lives; the number of lives.
+fn split_lives(mut u: LowUnit, blocks: Vec<Block>) {
+    let words = (u.vregs + 63) / 64
+    let live = live_blocks(u, blocks, words)
+    let nv = u.vregs
+    let parent: Vec<u32> = []
+    // The life with which a register comes into a block, made when first asked for.
+    let incoming: Vec<u32> = Vec.filled(blocks.len() * nv, NO_V)
+    for b in 0..blocks.len() {
+        for v in 0..nv {
+            if has_bit(live, b * words, v) {
+                incoming[b * nv + v] = parent.len().to_u32()
+                parent.push(parent.len().to_u32())
+            }
+        }
+    }
+    let now: Vec<u32> = Vec.filled(nv, NO_V)
+    let named: Vec<bool> = Vec.filled(u.exits.len(), false)
+    let label_block: Vec<u64> = Vec.filled(u.labels, 0)
+    for b in 0..blocks.len() {
+        for v in 0..nv { now[v] = incoming[b * nv + v] }
+        for i in blocks[b].from..blocks[b].to {
+            let l = u.code[i]
+            if l.op == L_LABEL { label_block[l.t.to_u64()] = b }
+            if l.x != NO_V { l.x = now[l.x.to_u64()] }
+            if l.y != NO_V { l.y = now[l.y.to_u64()] }
+            if leaves(l.op) && !named[l.t.to_u64()] {
+                named[l.t.to_u64()] = true
+                let e = u.exits[l.t.to_u64()]
+                for j in e.from.to_u64()..e.to.to_u64() { if u.held[j].v != NO_V { u.held[j].v = now[u.held[j].v.to_u64()] } }
+            }
+            if l.op == L_CALL || l.op == L_TAIL {
+                let s = u.sites[l.t.to_u64()]
+                for j in s.first.to_u64()..(s.first + s.count).to_u64() { u.args[j] = now[u.args[j].to_u64()] }
+                for j in s.from.to_u64()..s.to.to_u64() { if u.held[j].v != NO_V { u.held[j].v = now[u.held[j].v.to_u64()] } }
+            }
+            if l.d != NO_V {
+                if reads_d(l.op) { l.d = now[l.d.to_u64()] } else {
+                    let n = parent.len().to_u32()
+                    parent.push(n)
+                    now[l.d.to_u64()] = n
+                    l.d = n
+                }
+            }
+            u.code[i] = l
+        }
+        for n in blocks[b].next {
+            for v in 0..nv {
+                let w = incoming[n * nv + v]
+                if w != NO_V {
+                    let p = find_root(mut parent, now[v])
+                    let q = find_root(mut parent, w)
+                    if p != q { parent[p.to_u64()] = q }
+                }
+            }
+        }
+    }
+    for e in u.entries {
+        let b = label_block[e.label.to_u64()]
+        for j in e.from.to_u64()..e.to.to_u64() { if u.held[j].v != NO_V { u.held[j].v = incoming[b * nv + u.held[j].v.to_u64()] } }
+    }
+    // Number the lives that are left.
+    let number: Vec<u32> = Vec.filled(parent.len(), NO_V)
+    let count: u32 = 0
+    for i in 0..parent.len() {
+        let r = find_root(mut parent, i.to_u32()).to_u64()
+        if number[r] == NO_V {
+            number[r] = count
+            count += 1
+        }
+    }
+    let names: Vec<u32> = []
+    for i in 0..parent.len() { names.push(number[find_root(mut parent, i.to_u32()).to_u64()]) }
+    for i in 0..u.code.len() {
+        let l = u.code[i]
+        l.d = renamed(names, l.d)
+        l.x = renamed(names, l.x)
+        l.y = renamed(names, l.y)
+        u.code[i] = l
+    }
+    for i in 0..u.held.len() { u.held[i].v = renamed(names, u.held[i].v) }
+    for i in 0..u.args.len() { u.args[i] = renamed(names, u.args[i]) }
+    u.vregs = count.to_u64()
+}
+
+/// Give every life of `u` a place, with `regs` registers to share. The first `MAX_ARGS` of them carry
+/// arguments. `.None`: the unit is too large.
+pub fn assign_places(mut u: LowUnit, regs: u64) -> Option<Places> {
+    let blocks = split_blocks(u)
+    if blocks.len() * u.vregs > 4_000_000 { return .None }
+    split_lives(mut u, blocks)
+    drop_unread(mut u)
+    let n = u.vregs
+    let words = (n + 63) / 64
+    let live = live_blocks(u, blocks, words)
+    let first: Vec<u64> = Vec.filled(n, std.u64.MAX)
+    let last: Vec<u64> = Vec.filled(n, 0)
+    let weight: Vec<u64> = Vec.filled(n, 0)
+    let writes: Vec<u32> = Vec.filled(n, 0)
+    let word: Vec<u64> = Vec.filled(n, 0)
+    let hint: Vec<u32> = Vec.filled(n, P_NONE)
+    let near: Vec<u32> = Vec.filled(n, NO_V)
+    // How deep in loops each instruction is.
+    let depth: Vec<u8> = Vec.filled(u.code.len() + 1, 0)
+    let at_: Vec<u64> = Vec.filled(u.labels, std.u64.MAX)
+    for i in 0..u.code.len() {
+        let l = u.code[i]
+        if l.op == L_LABEL { at_[l.t.to_u64()] = i }
+        if (l.op == L_JUMP || l.op == L_BRANCH) && at_[l.t.to_u64()] <= i { for j in at_[l.t.to_u64()]..i + 1 { if depth[j] < 4 { depth[j] += 1 } } }
+    }
+    let calls: Vec<u64> = []
+    let uses: Vec<u32> = []
+    for b in 0..blocks.len() {
+        for v in 0..n {
+            if has_bit(live, b * words, v) {
+                if first[v] > 2 * blocks[b].from { first[v] = 2 * blocks[b].from }
+            }
+            for s in blocks[b].next { if has_bit(live, s * words, v) { if last[v] < 2 * blocks[b].to { last[v] = 2 * blocks[b].to } } }
+        }
+        for i in blocks[b].from..blocks[b].to {
+            let l = u.code[i]
+            let cost = 1u64 << (3 * depth[i].to_u64())
+            uses_of(u, l, mut uses)
+            for v in uses {
+                let w = v.to_u64()
+                if last[w] < 2 * i { last[w] = 2 * i }
+            }
+            if l.x != NO_V { weight[l.x.to_u64()] += cost }
+            if l.y != NO_V { weight[l.y.to_u64()] += cost }
+            if l.d != NO_V {
+                let w = l.d.to_u64()
+                weight[w] += cost
+                if !reads_d(l.op) {
+                    writes[w] += 1
+                    word[w] = l.k
+                    if l.op != L_CONST { writes[w] += 1 }
+                    if first[w] > 2 * i + 1 { first[w] = 2 * i + 1 }
+                    if last[w] < 2 * i + 1 { last[w] = 2 * i + 1 }
+                    if l.op == L_PARAM { hint[w] = l.k.to_u32() }
+                    if l.op == L_MOVE {
+                        near[w] = l.x
+                        if near[l.x.to_u64()] == NO_V { near[l.x.to_u64()] = l.d }
+                    }
+                }
+            }
+            if l.op == L_CALL || l.op == L_TAIL {
+                let s = u.sites[l.t.to_u64()]
+                if l.op == L_CALL {
+                    calls.push(2 * i)
+                    // What the frame holds is read while the callee runs.
+                    for j in s.from.to_u64()..s.to.to_u64() { if u.held[j].v != NO_V && last[u.held[j].v.to_u64()] < 2 * i + 1 { last[u.held[j].v.to_u64()] = 2 * i + 1 } }
+                }
+                for j in 0..s.count { if hint[u.args[(s.first + j).to_u64()].to_u64()] == P_NONE { hint[u.args[(s.first + j).to_u64()].to_u64()] = j } }
+            }
+        }
+    }
+    // The interpreter writes what an entry holds.
+    for e in u.entries {
+        for i in e.from.to_u64()..e.to.to_u64() {
+            let v = u.held[i].v
+            if v != NO_V && u.needs[i].kind != K_WORD { writes[v.to_u64()] += 2 }
+        }
+    }
+    let p = Places { of: Vec.filled(n, P_NONE), consts: [], slots: 1 }
+    let order: Vec<(u64, u32)> = []
+    for v in 0..n {
+        if first[v] == std.u64.MAX { continue }
+        if writes[v] == 1 {
+            p.of[v] = P_CONST | p.consts.len().to_u32()
+            p.consts.push(word[v])
+            continue
+        }
+        order.push((first[v], v.to_u32()))
+    }
+    order.sort_by { a, b => a.0.cmp(b.0) }
+    let active: Vec<u32> = []
+    let slot_until: Vec<u64> = [std.u64.MAX]
+    let free: u64 = (1u64 << regs) - 1
+    let next_call: u64 = 0
+    for o in order {
+        let v = o.1.to_u64()
+        let from = o.0
+        let k: u64 = 0
+        while k < active.len() {
+            let w = active[k].to_u64()
+            // One read last where this one is written may share its register: every instruction reads before it writes.
+            if last[w] < from || (last[w] + 1 == from && from % 2 == 1) {
+                free = free | (1u64 << p.of[w].to_u64())
+                active[k] = active[active.len() - 1]
+                active.truncate(active.len() - 1)
+            } else { k += 1 }
+        }
+        while next_call < calls.len() && calls[next_call] < from { next_call += 1 }
+        let spans = next_call < calls.len() && calls[next_call] < last[v]
+        if spans {
+            p.of[v] = take_slot(mut slot_until, from, last[v])
+            continue
+        }
+        if free == 0 {
+            // The one read least often goes to a slot.
+            let worst: u64 = active.len()
+            let low = weight[v]
+            for j in 0..active.len() {
+                let w = active[j].to_u64()
+                if weight[w] < low {
+                    low = weight[w]
+                    worst = j
+                }
+            }
+            if worst == active.len() {
+                p.of[v] = take_slot(mut slot_until, from, last[v])
+                continue
+            }
+            let w = active[worst].to_u64()
+            p.of[v] = p.of[w]
+            // Its slot must be free from where it began.
+            slot_until.push(std.u64.MAX)
+            p.of[w] = P_SLOT + (slot_until.len() - 1).to_u32()
+            active[worst] = v.to_u32()
+            continue
+        }
+        let r: u64 = regs
+        let wants = [hint[v], if near[v] != NO_V { p.of[near[v].to_u64()] } else { P_NONE }]
+        for h in wants { if r == regs && h < P_SLOT && h.to_u64() < regs && free >> h.to_u64() & 1 == 1 { r = h.to_u64() } }
+        if r == regs {
+            // From the end: the first ones carry arguments.
+            r = regs - 1
+            while free >> r & 1 == 0 { r -= 1 }
+        }
+        p.of[v] = r.to_u32()
+        free = free & ~(1u64 << r)
+        active.push(v.to_u32())
+    }
+    p.slots = slot_until.len()
+    .Some(move p)
+}
+
+fn take_slot(mut until: Vec<u64>, from: u64, to: u64) -> u32 {
+    for i in 1..until.len() {
+        if until[i] < from {
+            until[i] = to
+            return P_SLOT + i.to_u32()
+        }
+    }
+    until.push(to)
+    P_SLOT + (until.len() - 1).to_u32()
+}
+
+/// Remove what computes a value that nothing reads.
+fn drop_unread(mut u: LowUnit) {
+    let read: Vec<bool> = Vec.filled(u.vregs, false)
+    let uses: Vec<u32> = []
+    let changed = true
+    while changed {
+        changed = false
+        for i in 0..u.vregs { read[i] = false }
+        for i in 0..u.code.len() {
+            let l = u.code[i]
+            uses_of(u, l, mut uses)
+            for v in uses { read[v.to_u64()] = true }
+        }
+        for i in 0..u.code.len() {
+            let l = u.code[i]
+            if l.d != NO_V && is_pure(l.op) && !read[l.d.to_u64()] {
+                u.code[i] = Low { op: L_NOTHING }
+                changed = true
+            }
+        }
+    }
+    for i in 0..u.held.len() { if u.held[i].v != NO_V && !read[u.held[i].v.to_u64()] { u.held[i].v = NO_V } }
+}

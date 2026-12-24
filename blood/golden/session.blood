@@ -12,7 +12,7 @@ namespace telos.run
 /// A program loaded from its artifact, or why it was refused.
 pub fn open_artifact(bytes: [u8]) -> Session fails { rt.Refused } { open(bytes)? }
 
-pub fn answer(mut s: Session, line: str) -> str {
+pub fn answer(mut s: Session, line: str) -> str needs { rt.Code } {
     try { if line.starts_with("{\"begin\"") || line.starts_with("{\"answer") || line.starts_with("{\"stop\"") { hosted(mut s, std.json.Value.parse(line)?)? } else { respond(mut s, line) } } catch {
         BadCommand { message } => host(message)
         std.json.Bad { .. } => host("not a JSON command: $line")
@@ -33,10 +33,10 @@ fn push_requests(mut out: str, label: str, items: Vec<embed.Outstanding>) {
 }
 
 /// Run `x` as far as it goes, and tell all of it; `note` is what the command itself came to.
-fn advance(mut s: Session, move x: embed.Execution, budget: u64, note: str) -> str {
+fn advance(mut s: Session, move x: embed.Execution, budget: u64, note: str) -> str needs { rt.Code } {
     let ended: str = ""
     while ended.is_empty() {
-        match (try x.step(if budget == 0 { std.u64.MAX } else { budget })) {
+        match (try x.step_with(if budget == 0 { std.u64.MAX } else { budget })) {
             .Ok(.Done(v)) => ended = done(v)
             .Ok(.Cancelled) => ended = "{\"cancelled\":true}"
             .Ok(.Suspended(_)) => ended = "{\"suspended\":true}"
@@ -61,7 +61,7 @@ fn number(v: std.json.Value, name: str) -> u64 { if v.get_view(name) is .Some(n)
 
 fn unwilling(e: embed.CallError) -> str { "{\"refused\":${quoted(e.message())}}" }
 
-fn hosted(mut s: Session, c: std.json.Value) -> str fails { BadCommand } {
+fn hosted(mut s: Session, c: std.json.Value) -> str needs { rt.Code } fails { BadCommand } {
     if c.get_view("begin") is .Some(n) && n.as_str() is .Some(name) {
         let args: Vec<embed.HostValue> = if c.get_view("args") is .Some(a) { values_from(a)? } else { [] }
         let grant: Vec<str> = []
