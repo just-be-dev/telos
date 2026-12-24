@@ -109,3 +109,27 @@ test "Rust's words and place are kept for the comparison" {
         assert lines[1] == "t:4:10: error[requirements]: closure requires Clock outside its declared requirements"
     }
 }
+
+test "the checker's own names are not for a reader" {
+    for t in [
+        ("impl impl Show#264 has no clause for Show.show", "This implementation of Show has no clause for Show.show")
+        ("The a clause of impl impl It@a/b#7#structEvent_0 answers returns", "The a clause of the implementation of It@a/b answers returns")
+        ("expected impl E#240(Int) for E, found impl E#2() for E", "expected impl(Int) for E, found impl() for E")
+        ("A is not a case of Two@a#row12", "A is not a case of the rest of Two@a")
+        ("Argument 1 of #members:label@a:F:Pair@b: expected Int", "Argument 1 of label@a: expected Int")
+        ("#members:#members:cross:A:One:B:Two returns: expected Int", "cross returns: expected Int")
+        ("Pattern Count(#row_arg0, #row_arg1) cannot match", "Pattern Count(_, _) cannot match")
+        ("found Pair<#keyF_0, #empty_effect>", "found Pair<'F_0, {}>")
+        ("found Result<(), #rest | Gone> or Result<Int, #rest>", "found Result<(), Gone> or Result<Int, Never>")
+        ("requires Forked#Db", "requires Db")
+        // What a program writes stays: a name of its own can't have the sign.
+        ("arm \"a \\\"#ok\" is unreachable, #ok # 2", "arm \"a \\\"#ok\" is unreachable, 'ok # 2 ('ok is what the Ok of a Result holds: the implementation is used for a Result too)")
+    ] { assert spoken(t.0) == t.1 }
+}
+
+test "copies of one body say a thing once" {
+    let head = "effect Size<T> = | size(value: T) -> Int\nimpl Size<Never> { size(v) => v }\nimpl<k, T, R> Size<{ [k](T), ..R }> requires { rest: Size<R> } { size(value) => match value { [k](x) => x + 1\n ..other => rest.size(other) } }\n"
+    let whole = explained("${head}error Gone\nfn f(r: Result<Int, Gone>) { Size.size(r) }\n")
+    assert whole.contains("expected Int, found Result<(), Gone>\n") && !whole.contains("#") && !whole.contains("'ok")
+    assert explained("${head}fn f(r: Result<Int, Never>) { Size.size(r) }\n").contains("expected Int, found 'ok ('ok is what")
+}

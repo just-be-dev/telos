@@ -1,4 +1,91 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== blood/differences/checker/alias-parameters-refused.telos
+parse 217bdf58e409 37ad35b6be70
+check: rejected
+:13:40: error[type-mismatch]: kept returns: expected B, found A (expected { a: B, b: A }, found { a: A, b: B })
+:17:33: error[type-mismatch]: flat returns: expected { a: A }, found A (expected { a: { a: A } }, found { a: A })
+:26:31: error[canonical]: This function value needs Store<String>, but its destination declares Store<Int> (spec §5.6.1)
+  flat: fn('a) -> { a: { a: 'a } }
+  go: fn(Int) -> String
+  kept: fn('a, 'b) -> { a: 'b, b: 'a }
+  main: fn() -> ()
+signatures c7ad86982159
+format same
+=== blood/differences/checker/alias-parameters.telos
+parse 037716493658 5d55e972b5b3
+check: verified
+  Crossing: Crossing for Swapping
+  Kept: Kept(Int) for Store
+  again: fn(fn(List<'a>) -> List<'a>, List<'a>) -> List<'a>
+  back: fn({ a: 'a, b: 'b }) -> { a: 'a, b: 'b }
+  chosen: fn('a, 'b) -> Result<'b, Early | Late>
+  flip: fn('a, 'b) -> { a: 'b, b: 'a }
+  go: fn(Int) -> String
+  leaves: fn(Tree<'a, 'b>) -> List<'b>
+  main: fn() -> (List<List<Int>>, (Int, Int, String, Int, (String, Int)), Result<Int, Early | Late>, List<Int>, List<Int>)
+  nest: fn('a) -> { a: { a: 'a } }
+  number: fn({ n: Int, ..'a }, 'b) -> ('b, Int)
+  store_and_get: fn(List<Int>) -> List<Int>
+  swaps: fn() -> ()
+  two: fn('a, 'b) -> { all: List<'b>, first: 'b }
+  wrap: fn(List<'a>, fn(List<'a>) -> List<List<'a>>) -> List<List<'a>>
+signatures 44d503eb9349
+format same
+artifact v5 7167 520cb91104f3
+contract 6a7ebe39ba86
+bindings refused b51b507e0084 refused
+> {"call":"go","args":[{"int":"3"}],"grant":["Store"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< {"string":"gone"} \"gone\"
+> {"call":"go","args":[{"int":"3"}],"grant":["Store"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Store","op":"Put"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"go","args":[{"int":"0"}],"grant":["Store"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< {"string":"gone"} \"gone\"
+> {"call":"go","args":[{"int":"1"}],"grant":["Store"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< {"string":"gone"} \"gone\"
+> {"call":"main","args":[]}
+< {"tuple":[{"list":[{"list":[{"int":"1"}]},{"list":[{"int":"1"}]}]},{"tuple":[{"int":"2"},{"int":"2"},{"string":"b"},{"int":"5"},{"tuple":[{"string":"n"},{"int":"6"}]}]},{"ok":{"int":"3"... 297 characters 9c57295c0887
+> {"call":"store_and_get","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Store"]}
+< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"list":[{"int":"3"},{"int":"0"}]}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"store_and_get","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Store"]}
+< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"store_and_get","args":[{"list":[{"int":"0"},{"int":"1"}]}],"grant":["Store"]}
+< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"list":[{"int":"0"},{"int":"1"}]}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"store_and_get","args":[{"list":[]}],"grant":["Store"]}
+< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"list":[]}],"effect":"Store","op":"Put"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"swaps","args":[],"grant":["Swapping"]}
+< {"suspended":{"args":[{"opaque":"<fn go>"}],"effect":"Swapping","op":"Run"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"1"},{"string":"x"}],"effect":"Swapping","op":"Both"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"y"}],"effect":"Swapping","op":"Other"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"swaps","args":[],"grant":["Swapping"]}
+< {"suspended":{"args":[{"opaque":"<fn go>"}],"effect":"Swapping","op":"Run"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/differences/checker/callbacks-given-themselves.telos
 parse a1f522b0e720 133da1f98ead
 check: rejected
@@ -30,6 +117,66 @@ check: rejected
   selfish: fn(fn(fn() -> Int) -> Int) -> Int
 signatures ab01e1b2fad3
 format same
+=== blood/differences/checker/caller-adds-errors-refused.telos
+parse c29f654b0fd6 e872e17144f0
+check: rejected
+:41:9: error[unreachable]: This match arm Err(_) is unreachable; earlier arms match first
+:46:14: error[undeclared-error]: Argument 1 of branch: C is not in the declared error set A | B (expected Result<Int, A | B>, found Result<Int, C>)
+:46:41: error[undeclared-error]: Argument 1 of rounds: C is not in the declared error set A | B (expected Result<Int, A | B>, found Result<Int, C>)
+  branch: fn(Result<Int, A | B>, Bool, Bool) -> Result<Int, B>
+  c: fn() -> Result<Int, C>
+  main: fn() -> (Result<Int, B>, Result<Int, B>, Int)
+  own: fn() -> Int
+  rounds: fn(Result<Int, A | B>, Bool) -> Result<Int, B>
+signatures e05721989ed8
+format same
+=== blood/differences/checker/caller-adds-errors.telos
+parse 247ccb135117 754b8d0816d6
+check: verified
+  a: fn() -> Result<Int, A>
+  b: fn() -> Result<Int, B>
+  branch: fn(Result<Int, A>, Bool) -> Int
+  c: fn() -> Result<Int, C>
+  closure: fn() -> Int
+  kept: fn(Result<Int, A>, Bool) -> Result<Int, A>
+  main: fn() -> (List<Int>, Int, Int, Result<Int, A | C>, Int, Int)
+  rest: fn(Result<Int, A | B>, Bool, Bool) -> Int
+  rounds: fn() -> Int
+signatures 08d70df165db
+format same
+artifact v5 5058 085f9c9cb8ec
+contract ef28f9fb037b
+bindings 35ce72a059a9 e9030f6dc7b9 8fc69dde9987
+> {"call":"a","args":[]}
+< {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
+> {"call":"b","args":[]}
+< {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
+> {"call":"branch","args":[{"ok":{"int":"3"}},{"bool":false}]}
+< {"int":"3"} 3
+> {"call":"branch","args":[{"err":{"error":{"name":"A","fields":[]}}},{"bool":true}]}
+< {"int":"1"} 1
+> {"call":"branch","args":[{"ok":{"int":"1"}},{"bool":false}]}
+< {"int":"1"} 1
+> {"call":"c","args":[]}
+< {"err":{"error":{"fields":[],"name":"C"}}} Err(C)
+> {"call":"closure","args":[]}
+< {"int":"3"} 3
+> {"call":"kept","args":[{"ok":{"int":"3"}},{"bool":false}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"kept","args":[{"err":{"error":{"name":"A","fields":[]}}},{"bool":true}]}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"kept","args":[{"ok":{"int":"1"}},{"bool":false}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"main","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"},{"int":"1"},{"int":"2"}]},{"int":"3"},{"int":"14"},{"err":{"error":{"fields":[],"name":"C"}}},{"int":"1"},{"int":"5"}]} ([1, 2, 1, 2], 3, 14, Err(C), 1, 5)
+> {"call":"rest","args":[{"ok":{"int":"3"}},{"bool":false},{"bool":true}]}
+< {"int":"5"} 5
+> {"call":"rest","args":[{"err":{"error":{"name":"B","fields":[]}}},{"bool":true},{"bool":false}]}
+< {"int":"1"} 1
+> {"call":"rest","args":[{"ok":{"int":"1"}},{"bool":false},{"bool":true}]}
+< {"int":"5"} 5
+> {"call":"rounds","args":[]}
+< {"int":"14"} 14
 === blood/differences/checker/captures-that-got-away.telos
 parse f1241d15dd8f f5f6a911c87f
 check: rejected
@@ -116,7 +263,7 @@ signatures d4e5b3eab8ce
 format same
 artifact v5 4376 f86bebb34796
 contract 8999fbc0415a
-bindings 6b8cdb9b289b 6276d25f6b39 9415429b0a3d
+bindings 4d7b6f85a843 6276d25f6b39 6fc3671e2d91
 > {"call":"by_a_later_argument","args":[]}
 < {"string":"4"} \"4\"
 > {"call":"by_a_later_use","args":[]}
@@ -155,6 +302,12 @@ check: rejected
   main: fn() -> Int
 signatures 3e7bdc92ba3f
 format c274be5bb2fb
+=== blood/differences/checker/error-of-the-importer.telos
+parse 279f3f3942c8
+check: rejected
+blood/differences/checker/modules/two_cases.telos:11:5: error[type-declaration]: Several types in this module have a case Shut; write Door.Shut (§2.3.3)
+blood/differences/checker/modules/two_cases.telos:15:5: error[unknown-name]: Broken is not declared or imported in module modules/two_cases (it is declared in error-of-the-importer)
+format same
 === blood/differences/checker/error-raised-with-cell.telos
 parse 9ed4faa62486 05539d6c3d94
 check: rejected
@@ -168,6 +321,56 @@ check: rejected
   through_a_function: fn() -> Result<Int, Low>
 signatures 5f63a958fbdc
 format same
+=== blood/differences/checker/error-with-a-cases-name.telos
+parse 735d93122b06
+check: verified
+  Full: Full for slot.Door
+  slot.Hinge: slot.Hinge for slot.Door
+  slot.Lock: slot.Lock for slot.Door
+  slot.all: fn() -> List<Int>
+  slot.bare: fn(slot.Slot) -> String
+  slot.both: fn((slot.Own, Result<Int, slot.Gone>)) -> Int
+  fails: fn(Int) -> Result<Int, Empty | slot.Gone | Used>
+  kind: fn(Result<Int, Empty | slot.Gone | Used>) -> Int
+  slot.look: fn(Int) -> Int
+  main: fn() -> ((Int, Int, String, String), List<Int>, Int, List<Int>, ((Int, Int), (Int, Int), (Int, Int)))
+  own: fn(Own) -> Int
+  twice: fn() -> (Int, Int)
+signatures e7e1eb070bae
+format same
+artifact v5 7089 7766feac9c3e
+contract c7c3998ef6e8
+bindings d1ceac5e2782 8ad05fffd3d3 85fd5ab3893b
+> {"call":"fails","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"fails","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Empty"}}} Err(Empty)
+> {"call":"fails","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"4"}],"name":"Used"}}} Err(Used(4))
+> {"call":"kind","args":[{"ok":{"int":"3"}}]}
+< {"int":"3"} 3
+> {"call":"kind","args":[{"err":{"error":{"name":"Gone@modules/slot","fields":[]}}}]}
+< {"int":"30"} 30
+> {"call":"kind","args":[{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"3"},{"string":"empty"},{"string":"error"}]},{"list":[{"int":"10"},{"int":"4"},{"int":"30"},{"int":"3"}]},{"int":"5"},{"list":[{"int":"1"},{"int":... 429 characters 981f7518abc0
+> {"call":"own","args":[{"variant":{"family":"Own","tag":"Gone","fields":[]}}]}
+< {"int":"0"} 0
+> {"call":"own","args":[{"variant":{"family":"Own","tag":"Module","fields":[{"int":"0"}]}}]}
+< {"int":"0"} 0
+> {"call":"own","args":[{"variant":{"family":"Own","tag":"Gone","fields":[]}}]}
+< {"int":"0"} 0
+> {"call":"twice","args":[],"grant":["Door@modules/slot"]}
+< {"suspended":{"args":[],"effect":"Door@modules/slot","op":"Turn"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Door@modules/slot","op":"Turn"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"twice","args":[],"grant":["Door@modules/slot"]}
+< {"suspended":{"args":[],"effect":"Door@modules/slot","op":"Turn"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/differences/checker/exit-outlives-its-boundary.telos
 parse 8aa5b5935394 0d55420b07d2
 check: rejected
@@ -270,9 +473,9 @@ bindings d9739a9f6d16 73f9429d0947 15f1756eff2f
 === blood/differences/checker/implementation-needs-an-effect.telos
 parse 084d90efa7a9 ceb6d71a5944
 check: rejected
-:18:1: error[requirements]: impl impl Greet#300 requires Log outside its declared requirements
-:24:1: error[requirements]: impl impl Show#367 requires Log outside its declared requirements
-:30:1: error[requirements]: impl impl Show#438 requires Read outside its declared requirements
+:18:1: error[requirements]: This implementation of Greet requires Log outside its declared requirements
+:24:1: error[requirements]: This implementation of Show requires Log outside its declared requirements
+:30:1: error[requirements]: This implementation of Show requires Read outside its declared requirements
   Quiet: Quiet for Log
   Zero: Zero for Read
   impl Greet#300: impl Greet#300 for Greet
@@ -377,6 +580,26 @@ bindings aadaf1872849 cfec5da588c5 264b2965f035
 < {"int":"1"} 1
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"1"},{"int":"2"},{"int":"3"}]} (1, 2, 3)
+=== blood/differences/checker/prelude-hidden-elsewhere.telos
+parse 9ca93aabc02a
+check: verified
+  half: fn(Int) -> Int?
+  main: fn() -> (Result<Int, Never>, Int, Int, Int)
+  timer.seconds: fn(Int) -> Int
+  timer.wait: fn(Int) -> Int
+signatures 25be98324b97
+format same
+artifact v5 3799 7e120a60cb32
+contract dd7cbb7a88b5
+bindings 660dfec1c17a cbcd824e196a cc1dfc588ac8
+> {"call":"half","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"half","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}} Some(0)
+> {"call":"half","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"main","args":[]}
+< {"tuple":[{"ok":{"int":"3"}},{"int":"1"},{"int":"120"},{"int":"0"}]} (Ok(3), 1, 120, 0)
 === blood/differences/checker/request-pattern-keeps-captures.telos
 parse 85a1da2238fc 276b8a2ec62b
 check: rejected
@@ -805,3 +1028,68 @@ bindings 6eb5de315550 0ada14989d4b 3e4be74a5397
 < {"string":"closed 0"} \"closed 0\"
 > {"call":"show","args":[{"variant":{"family":"Door","tag":"Open","fields":[]}}]}
 < {"string":"open"} \"open\"
+=== blood/differences/checker/modules/slot.telos
+parse 1cfd5f4785b9 bc2694650123
+check: verified
+  Hinge: Hinge for Door
+  Lock: Lock for Door
+  all: fn() -> List<Int>
+  bare: fn(Slot) -> String
+  both: fn((Own, Result<Int, Gone>)) -> Int
+  look: fn(Int) -> Int
+signatures 6fbe3d73058b
+format same
+artifact v5 4602 219f735fe80c
+contract b1ab3e5e53cc
+bindings 64940551945a 92e686862c59 993440db41d1
+> {"call":"all","args":[]}
+< {"list":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"7"}]} [1, 2, 3, 7]
+> {"call":"bare","args":[{"variant":{"family":"Slot","tag":"Empty","fields":[]}}]}
+< {"string":"empty"} \"empty\"
+> {"call":"bare","args":[{"variant":{"family":"Slot","tag":"Full","fields":[{"int":"0"}]}}]}
+< {"string":"full"} \"full\"
+> {"call":"bare","args":[{"variant":{"family":"Slot","tag":"LoadError","fields":[]}}]}
+< {"string":"error"} \"error\"
+> {"call":"both","args":[{"tuple":[{"variant":{"family":"Own","tag":"Gone","fields":[]}},{"err":{"error":{"name":"Gone","fields":[]}}}]}]}
+< {"int":"1"} 1
+> {"call":"both","args":[{"tuple":[{"variant":{"family":"Own","tag":"Kept","fields":[{"int":"0"}]}},{"ok":{"int":"1"}}]}]}
+< {"int":"1"} 1
+> {"call":"both","args":[{"tuple":[{"variant":{"family":"Own","tag":"Gone","fields":[]}},{"ok":{"int":"12"}}]}]}
+< {"int":"12"} 12
+> {"call":"look","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"look","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"look","args":[{"int":"1"}]}
+< {"int":"1"} 1
+=== blood/differences/checker/modules/timer.telos
+parse 0e909ce1ec11 8cad88b54acc
+check: verified
+  seconds: fn(Int) -> Int
+  wait: fn(Int) -> Int
+signatures a855ad13659c
+format same
+artifact v5 3200 79b0046901ea
+contract b265415bcdfd
+bindings 1392abc2bba8 9eba05627839 6c5a5c70a8ea
+> {"call":"seconds","args":[{"int":"3"}]}
+< {"int":"180"} 180
+> {"call":"seconds","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"seconds","args":[{"int":"1"}]}
+< {"int":"60"} 60
+> {"call":"wait","args":[{"int":"3"}]}
+< {"int":"180"} 180
+> {"call":"wait","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"wait","args":[{"int":"1"}]}
+< {"int":"60"} 60
+=== blood/differences/checker/modules/two_cases.telos
+parse 15822378c65b cdb9e0c83fcd
+check: rejected
+:11:5: error[type-declaration]: Shut is declared by Door and Valve; write Door.Shut (§2.3.3)
+:15:5: error[unknown-name]: Unknown name Broken
+  door: fn() -> Door
+  fails: fn() -> Result<Int, Never>
+signatures 3307bdd925ad
+format same

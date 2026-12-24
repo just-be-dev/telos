@@ -21,8 +21,8 @@ For a `match` on a value of a written type (`closed.blood`):
 3. The runtime runs the arm that the spec says, for every value tried, and each arm alone takes the values it should.
 
 For a `match` on a result whose errors are inferred (`open.blood`), the program is refused when a caller can pass an error that no
-arm takes, and accepted when everything is covered. The value gets there in six ways: directly, through a function, in a tuple,
-in a closure, after it met a known error, and through a recursive function.
+arm takes, and accepted when everything is covered. The value gets there in eight ways: directly, through a function, in a tuple,
+in a closure, through a recursive function, and after it met a known error: in a branch, in a branch of a closure, and in the second round of a loop.
 
 ## How it decides
 
@@ -37,7 +37,7 @@ no pattern names, one value past that depth and the lists up to the longest that
 |---|---|
 | `closed_tests.blood` | every list of up to 3 or 4 arms over 17 small types: 18,985; and of up to 1, 2 or 4 arms over 4 types with lists in them: 6,821 |
 | `closed_tests.blood` | 24,180 more on `List<List<Unit>>`, a 64th for each seed |
-| `open_tests.blood` | every list of up to 3 arms (matched directly) or 2 (the other ways), for each set of errors a caller declares: 8,883 |
+| `open_tests.blood` | every list of up to 3 arms (matched directly) or 2 (the other ways but the last two), for each set of errors a caller declares: 8,883 |
 | `drawn_tests.blood` | 800 random ones of each kind, with up to 8 arms, alternatives, `as` and guards |
 
 `closed_tests.blood` and `open_tests.blood` go through the lists shortest first, so the first bug they report is a short one. The
@@ -47,9 +47,6 @@ Records, effect operations in patterns and guards that perform effects aren't tr
 
 ## Known
 
-- When a result meets a known error before the match (`let s = c ? { r } ?? { Err(A) }`), a catch-all after `Err(A)` is called
-  unreachable, though a caller may pass other errors. That's too strict, never unsound. The last test in `drawn_tests.blood` fails
-  once it's fixed.
 - The checker says that it leaves out patterns naming errors of a result inside a result, so those aren't compared.
 
 ## Seeded bugs

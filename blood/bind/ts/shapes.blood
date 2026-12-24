@@ -1,0 +1,118 @@
+/// The tuples and records inside other tuples and records: `(Int, Int)` in `(Int, (Int, Int))`.
+///
+/// The codec of a tuple mentions the codec of each part twice, to encode and to decode. Written out in place, the code
+/// doubles with each level, so each distinct one gets a type and a codec with a name (`$$Shape1`, `$$shape1`).
+namespace bindgen
+
+struct NestedShape {
+    ty: Type
+    /// The type variables in it, in the order they appear.
+    params: Vec<str>
+}
+
+/// Every such shape of the contract, each after those inside it.
+fn nested_shapes(c: Contract) -> Vec<NestedShape> {
+    let out: Vec<NestedShape> = []
+    for d in c.types {
+        match d.body {
+            .Alias(t) => find_shapes(t, false, mut out)
+            .Union(alternatives) => { for a in alternatives { for f in a.fields { find_shapes(f.ty, false, mut out) } } }
+            .Opaque => {}
+        }
+    }
+    for e in c.errors { for f in e.fields { find_shapes(f.ty, false, mut out) } }
+    for e in c.effects { for op in e.operations {
+        for p in op.params { find_shapes(p.ty, false, mut out) }
+        find_shapes(op.answer, false, mut out)
+    } }
+    for e in c.entries {
+        for p in e.params { find_shapes(p.ty, false, mut out) }
+        if e.result is .Some(t) { find_shapes(t, false, mut out) }
+        for i in e.instances { for a in i.args { find_shapes(a, false, mut out) } }
+    }
+    out
+}
+
+/// Add the shapes in `t`, and `t` itself when it is one `inside` another.
+fn find_shapes(t: Type, inside: bool, mut out: Vec<NestedShape>) {
+    match t {
+        .Tuple(items) => { for i in items { find_shapes(i, true, mut out) } }
+        .Record { fields, .. } => { for f in fields { find_shapes(f.ty, true, mut out) } }
+        .List(i) | .Option(i) | .Result { ok: i, .. } => find_shapes(i.view(), inside, mut out)
+        .Named { args, .. } => { for a in args { find_shapes(a, inside, mut out) } }
+        _ => {}
+    }
+    if !inside || !(t is .Tuple(_) | .Record { .. }) { return }
+    for s in out { if s.ty == t { return } }
+    let params: Vec<str> = []
+    variables(t, mut params)
+    out.push(NestedShape { ty: t.clone(), params })
+}
+
+fn variables(t: Type, mut out: Vec<str>) {
+    match t {
+        .Var(n) => { if !out.contains(n) { out.push(n.clone()) } }
+        .Tuple(items) | .Named { args: items, .. } => { for i in items { variables(i, mut out) } }
+        .Record { fields, .. } => { for f in fields { variables(f.ty, mut out) } }
+        .List(i) | .Option(i) | .Result { ok: i, .. } => variables(i.view(), mut out)
+        _ => {}
+    }
+}
+
+fn Gen.nested_index(g: Gen, t: Type) -> Option<u64> {
+    if !(t is .Tuple(_) | .Record { .. }) { return .None }
+    for i in 0..g.nested.len() { if g.nested[i].ty == t { return .Some(i) } }
+    .None
+}
+
+/// The type and the codec of shape `k`. A shape without a TypeScript form is in nothing that is bound.
+fn Gen.shape_text(g: Gen, k: u64) -> str {
+    let s = g.nested[k]
+    let env = g.params(s.params)
+    let name = "$$Shape${k + 1}${bound_generics(env)}"
+    let ts = g.ty_in(s.ty, env, .Codec) catch { Why { .. } => return "" }
+    let codec = g.codec(s.ty, env) catch { Why { .. } => return "" }
+    let given = codec.replace("$$t.codec<$ts>(", "$$t.codec<$name>(")
+    let out: str = "type $name = $ts;\n"
+    if env.is_empty() { out.push("const $$shape${k + 1}: $$t.Codec<$name> = $given;\n") } else {
+        out.push("function $$shape${k + 1}${bound_generics(env)}(${std.text.join(codec_params(env), ", ")}): $$t.Codec<$name> {\n  return $given;\n}\n")
+    }
+    out
+}
+
+/// The shapes that `body` or a shape it uses mentions.
+fn Gen.used_shapes(g: Gen, body: str) -> Vec<NestedShape> {
+    let texts: Vec<str> = [body.clone()]
+    let kept: Vec<NestedShape> = []
+    let k = g.nested.len()
+    while k > 0 {
+        k -= 1
+        let used = false
+        for t in texts { if mentions(t, "$$shape${k + 1}") { used = true } }
+        if used {
+            texts.push(g.shape_text(k))
+            kept.push(NestedShape { ty: g.nested[k].ty.clone(), params: g.nested[k].params.clone() })
+        }
+    }
+    kept.reverse()
+    kept
+}
+
+/// Whether `name`, which ends in a number, occurs in `text`.
+fn mentions(text: str, name: str) -> bool {
+    let from: u64 = 0
+    while text[from..text.len()].contains(name) {
+        from += (text[from..text.len()].find(name) ?? 0) + name.len()
+        if from == text.len() || !(text.byte(from) >= '0' && text.byte(from) <= '9') { return true }
+    }
+    false
+}
+
+/// The shapes come first: an error class of `effect-ts` uses its fields' codecs when the module loads.
+fn Gen.push_shapes(g: Gen) -> str {
+    if g.nested.is_empty() { return "" }
+    let out: str = "// The tuples and records inside others.\n"
+    for k in 0..g.nested.len() { out.push(g.shape_text(k)) }
+    out.push("\n")
+    out
+}

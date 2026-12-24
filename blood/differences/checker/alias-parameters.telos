@@ -1,0 +1,109 @@
+type Fn<B> = fn(B) -> List<B>
+type Pair<A> = { first: A, all: List<A> }
+type Two<A, B> = { a: A, b: B }
+type Box<A> = { a: A }
+type Choice<B, A> = Result<A, Late | Early>
+type Open<R> = { n: Int, ..R }
+type Swapped<A, B> = Two<B, A>
+type Runs<A> = fn(A) -> A requires Store<A>
+type Asks<F, A> = fn(Effect<F, A>) -> A
+
+error Late
+error Early
+
+type Tree<B, A> =
+    | Leaf(A)
+    | Node(Two<B, Tree<B, A>>)
+
+effect Store<T> =
+    | Put(T)
+    | Get -> T
+
+// The names of the parameters are those of `Swapping`, the other way round.
+effect Base<X, Y> =
+    | Run(f: fn(X) -> Y requires Store<X>)
+    | Both(x: X, y: Y)
+
+effect Swapping<Y, X> =
+    | ..Base<Y, X>
+    | Other(X)
+
+impl Crossing for Swapping<Int, String> {
+    Run(f) => {}
+    Both(a, b) => {
+        let n: Int = a
+        let s: String = b
+    }
+    Other(s) => {}
+}
+
+impl Kept(start: Int) for Store<List<Int>> {
+    mut now = [start]
+    Put(x) => {
+        now = x
+    }
+    Get => now
+}
+
+fn wrap<A>(x: List<A>, f: Fn<List<A>>) -> List<List<A>> {
+    f(x)
+}
+
+fn two<A, B>(x: A, y: B) -> Pair<B> {
+    { first: y, all: [y] }
+}
+
+fn flip<A, B>(x: A, y: B) -> Two<B, A> {
+    { a: y, b: x }
+}
+
+fn back<A, B>(x: Swapped<B, A>) -> Two<A, B> {
+    x
+}
+
+fn nest<A>(x: A) -> Box<Box<A>> {
+    { a: { a: x } }
+}
+
+fn chosen<A, B>(x: A, y: B) -> Choice<A, B> {
+    y
+}
+
+fn number<A, R>(x: Open<R>, y: A) -> (A, Int) {
+    (y, x.n)
+}
+
+fn leaves<A, B>(t: Tree<A, B>) -> List<B> {
+    match t {
+        Leaf(b) => [b]
+        Node(next) => leaves(next.b)
+    }
+}
+
+fn again<A>(f: Runs<List<A>>, x: List<A>) -> List<A> requires Store<List<A>> {
+    f(x)
+}
+
+fn store_and_get(x: List<Int>) -> List<Int> requires Store<List<Int>> {
+    let before = Store.Get
+    Store.Put(x)
+    before
+}
+
+fn go(x: Int) -> String requires Store<Int> {
+    Store.Put(x)
+    "gone"
+}
+
+fn swaps() {
+    Swapping<Int, String>.Run(go)
+    Swapping<Int, String>.Both(1, "x")
+    Swapping<Int, String>.Other("y")
+}
+
+fn main() {
+    swaps() given Crossing
+    let tree: Tree<String, Int> = Tree.Node({ a: "x", b: Tree.Leaf(7) })
+    let records = (two("a", 2).first, flip("a", 2).a, back(flip(1, "b")).a, nest(5).a.a, number({ n: 6, m: 0 }, "n"))
+    (wrap([1], fn(l) { [l, l] }), records, chosen("a", 3), leaves(tree), again(store_and_get, [8]) given Kept(9))
+}

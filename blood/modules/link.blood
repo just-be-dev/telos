@@ -9,7 +9,7 @@
 ///
 /// Union constructors, operations, fields and machine states keep their names: they are found
 /// through their type, effect or machine, whose linked name differs. A bare constructor that another
-/// module's union also declares becomes `Type.Case`, so that one module cannot make a name of another
+/// module's union also declares, or that has the plain name of one of the entry's declarations, becomes `Type.Case`, so that one module cannot make a name of another
 /// ambiguous (Rust leaves it bare). rename.blood holds the walk.
 ///
 /// Rust's `reference` observer (used by editors) is not ported.
@@ -320,6 +320,17 @@ fn Names.spelling(n: Names, all: Vec<Names>, linked: str) -> Option<str> {
     if found.is_empty() { .None } else { .Some(found[0].clone()) }
 }
 
+/// Whether every module has `name` without an import. A declaration of a module hides it there and nowhere else.
+fn is_prelude(name: str) -> bool {
+    match name {
+        "Ok" | "Err" | "Some" | "None" | "actor" | "boundary" | "bracket" | "seconds" | "reversed" => true
+        "Int" | "BigInt" | "Float" | "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Scalars" => true
+        "Option" | "List" | "Result" | "Effect" | "Impl" | "Iterate" | "Reverse" | "Reversed" => true
+        "Task" | "Wait" | "File" | "OpenFile" => true
+        _ => ir.FixedInt.named(name).is_some()
+    }
+}
+
 fn error(code: str, move message: str, at: core.Span) -> core.Diagnostic { core.Diagnostic.error(.Check, code.clone(), move message, .Some(at)) }
 
 /// Merge `new` into the binding of `name` in `table`; report a namespace bound twice to different
@@ -359,6 +370,9 @@ struct Tabulator {
     plain: Map<str, Vec<u64>>
     /// The types that declare each constructor, by linked name.
     cases: Map<str, Vec<str>>
+    /// The values, then the types, that keep their plain names in the program.
+    taken: Set<str>
+    taken_types: Set<str>
     out: Vec<core.Diagnostic>
 }
 
@@ -375,11 +389,16 @@ fn Tabulator.add(mut t: Tabulator, name: ast.Ident, b: Binding, exported: bool) 
 
 fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
     t.mark(name.name)
+    t.keep(m, name.name)
     t.add(name, Binding { value: .Some(renamed(m, name.name)) }, vis.is_public())
 }
 
+/// A name that stays plain in the program, where other modules' cases must not meet it.
+fn Tabulator.keep(mut t: Tabulator, m: Parsed, name: str) { if renamed(m, name) == name { let _ = t.taken.insert(name.clone()) } }
+
 fn Tabulator.installer(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
     t.mark(name.name)
+    t.keep(m, name.name)
     t.add(name, Binding { value: .Some(renamed(m, name.name)), installer: true }, vis.is_public())
 }
 
@@ -391,6 +410,7 @@ fn Tabulator.machine(mut t: Tabulator, m: Parsed, d: ast.MachineDecl, vis: ast.V
     }
     let both = Binding { value: .Some(renamed(m, e.name.name)), machine: .Some(renamed(m, machine_name(d))), installer: true }
     t.mark(e.name.name)
+    t.keep(m, e.name.name)
     if d.shares_name() {
         t.add(d.name, both, vis.is_public())
         return
@@ -410,6 +430,7 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
     }
     let linked = renamed(m, d.name.name)
     t.mark(d.name.name)
+    if linked == d.name.name { let _ = t.taken_types.insert(d.name.name.clone()) }
     t.add(d.name, Binding { ty: .Some(TypeDef { linked: linked.clone(), owner: t.me, opaque }) }, vis.is_public())
     if d.body is .Union(alternatives) {
         for a in alternatives {
@@ -500,7 +521,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         ids.push(m.id.clone())
         names.push(Names { scope: Map.new(), exports: Map.new() })
     }
-    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: Map.new(), out: [] }
+    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: Map.new(), taken: Set.new(), taken_types: Set.new(), out: [] }
     for m in order {
         t.me = m
         for i in 0..mods[m].tree.program.decls.len() {
@@ -527,8 +548,8 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         }
         names[m] = std.mem.replace(mut t.table, Names { scope: Map.new(), exports: Map.new() })
     }
-    let Tabulator { plain, cases, out, .. } = move t
-    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move cases, locals: [], frames: [], type_params: [], out: move out }
+    let Tabulator { plain, cases, taken, taken_types, out, .. } = move t
+    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move cases, taken: move taken, taken_types: move taken_types, locals: [], frames: [], type_params: [], out: move out }
     let decls: Vec<ast.Decl> = []
     let declarations: Vec<Declaration> = []
     // The first declaration of each linked name, and every alias so far.
@@ -573,12 +594,12 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         let ast.Program { decls: own } = move program
         decls.append_move(move own)
     }
-    let Renamer { out: found, ids: all, names, .. } = move r
+    let Renamer { out: found, ids: all, names, shared, .. } = move r
     errors.append_move(move found)
     for i in 0..decls.len() { hide_representations(mut decls[i], declarations, by_linked) }
     let modules: Vec<str> = []
     for m in order { modules.push(all[m].clone()) }
-    Linked { program: ast.Program { decls: move decls }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
+    Linked { program: ast.Program { decls: move decls, shared: move shared }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
 }
 
 /// A path can cross several transparent aliases before reaching an opaque or private declaration.

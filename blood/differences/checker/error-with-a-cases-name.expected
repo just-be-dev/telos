@@ -1,0 +1,18 @@
+$ check
+  Full: Full for slot.Door
+  slot.Hinge: slot.Hinge for slot.Door
+  slot.Lock: slot.Lock for slot.Door
+  slot.all: fn() -> List<Int>
+  slot.bare: fn(slot.Slot) -> String
+  slot.both: fn((slot.Own, Result<Int, slot.Gone>)) -> Int
+  fails: fn(Int) -> Result<Int, Empty | slot.Gone | Used>
+  kind: fn(Result<Int, Empty | slot.Gone | Used>) -> Int
+  slot.look: fn(Int) -> Int
+  main: fn() -> ((Int, Int, String, String), List<Int>, Int, List<Int>, ((Int, Int), (Int, Int), (Int, Int)))
+  own: fn(Own) -> Int
+  twice: fn() -> (Int, Int)
+error-with-a-cases-name.telos: verified
+[exit 0]
+$ run
+((0, 3, "empty", "error"), [10, 4, 30, 3], 5, [1, 2, 3, 7], ((0, 1), (0, 1), (5, 5)))
+[exit 0]

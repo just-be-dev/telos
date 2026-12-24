@@ -10,7 +10,7 @@ namespace matches
 
 /// How the value gets from a caller to the match.
 @derive(Copy, Eq)
-enum Way { Direct, Wrapper, Tuple, Lambda, Join, Nested }
+enum Way { Direct, Wrapper, Tuple, Lambda, Join, Loop, LambdaJoin, Nested }
 
 fn every_error() -> Vec<str> { ["A", "B", "C"] }
 
@@ -48,16 +48,20 @@ fn open_program(way: Way, arms: Vec<Arm>, callers: Vec<Vec<str>>, returned: Vec<
         .Wrapper => "fn h(r) {\n    match r {\n$rows    }\n}\nfn w(r) { h(r) }\n"
         .Tuple => "fn h(r) {\n    match (r, true) {\n$rows    }\n}\n"
         .Join => "fn h(r, c: Bool) {\n    let s = c ? { r } ?? { Err(A) }\n    match s {\n$rows    }\n}\n"
+        // The first round matches `Err(A)`, the second one what the caller passes.
+        .Loop => "fn h(r) {\n    mut s = false ? { Ok(true) } ?? { Err(A) }\n    mut out = 0\n    mut left = 2\n    while left > 0 {\n    left -= 1\n    out = match s {\n$rows    }\n    s = r\n    }\n    out\n}\n"
         .Nested => "fn h(r) {\n    match r {\n$rows    }\n}\nfn w(r, n: Int) -> Int {\n    n == 0 ? { h(r) } ?? { w(r, n - 1) }\n}\n"
-        .Lambda => ""
+        .Lambda | .LambdaJoin => ""
     })
     let calls: Vec<str> = []
     for i in 0..callers.len() {
         out.push("fn g$i() -> Result<Bool, ${std.text.join(callers[i], " | ")}> { ${show_value(returned[i])} }\n")
-        calls.push(match way { .Wrapper => "w(g$i())", .Join => "h(g$i(), true)", .Nested => "w(g$i(), 2)", _ => "h(g$i())" })
+        calls.push(match way { .Wrapper => "w(g$i())", .Join | .LambdaJoin => "h(g$i(), true)", .Nested => "w(g$i(), 2)", _ => "h(g$i())" })
     }
     let all = std.text.join(calls, ", ")
-    out.push(if way is .Lambda { "fn main() -> List<Int> {\n    let h = fn(r) {\n    match r {\n$rows    }\n    }\n    [$all]\n}\n" } else { "fn main() -> List<Int> { [$all] }\n" })
+    let joined = way is .LambdaJoin
+    if joined { rows = "let s = c ? { r } ?? { Err(A) }\n    match s {\n$rows" } else { rows = "match r {\n$rows" }
+    out.push(if joined || way is .Lambda { "fn main() -> List<Int> {\n    let h = fn(r${if joined { ", c: Bool" } else { "" }}) {\n    $rows    }\n    }\n    [$all]\n}\n" } else { "fn main() -> List<Int> { [$all] }\n" })
     out
 }
 
@@ -82,7 +86,7 @@ fn judge_open(way: Way, arms: Vec<Arm>, callers: Vec<Vec<str>>) -> str {
         if one is .Some(v) { returned.push(v.clone()) }
     }
     // On its own, the match has to cover `Ok`, the errors it names and, if it takes any error, all of them.
-    let own: Vec<str> = if way is .Join { ["A"] } else { [] }
+    let own: Vec<str> = if way is .Join | .Loop | .LambdaJoin { ["A"] } else { [] }
     for a in arms { named_errors(a.pat, false, mut own) }
     let any = true
     for v in all { if error_of(v) == Option.Some("Other") && chosen(arms, v).is_none() { any = false } }

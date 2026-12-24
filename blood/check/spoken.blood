@@ -1,0 +1,127 @@
+/// The checker's own names in the words of a reader. What desugaring adds to a program, and what stands for a
+/// declaration without a name, has a `#` in its name, which no name of a program has. Tables and the runtime
+/// use these names; a message says what they stand for.
+namespace check
+
+const OK_TYPE: str = "'ok"
+const OK_MEANING: str = " ('ok is what the Ok of a Result holds: the implementation is used for a Result too)"
+
+fn is_letter(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
+
+/// Whether `b` can be in a linked name, or in what follows the `#` of a made one.
+fn in_name(b: u8) -> bool { is_letter(b) || b >= '0' && b <= '9' || b == '_' || b == '@' || b == '/' || b >= 128 }
+
+fn drop_suffix(mut text: str, suffix: str) -> bool {
+    if !text.ends_with(suffix) { return false }
+    text = text[0..text.len() - suffix.len()].clone()
+    true
+}
+
+/// `text` with every name the checker made replaced by what a reader calls it. String literals stay as they are.
+pub fn spoken(text: str) -> str {
+    if !text.contains("#") { return text.clone() }
+    let out: str = ""
+    let quoted = false
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == '"' { quoted = !quoted } else if quoted && b == '\\' { i += 1 } else if b == '#' && !quoted && i + 1 < text.len() && in_name(text.byte(i + 1)) {
+            // The name before the sign belongs to it, and so do further parts.
+            let start = i
+            while start > from && in_name(text.byte(start - 1)) { start -= 1 }
+            let end = i + 1
+            while end < text.len() && (in_name(text.byte(end)) || (text.byte(end) == '#' || text.byte(end) == ':') && end + 1 < text.len() && (in_name(text.byte(end + 1)) || text.byte(end) == ':' && text.byte(end + 1) == '#')) { end += 1 }
+            out.push(text[from..start])
+            // The mark of a result that is only a part of the family (lift_results.blood), first among its errors.
+            if text[start..end] == TAKEN {
+                if text[end..text.len()].starts_with(" | ") { end += 3 } else { out.push("Never") }
+            } else { speak(text[start..i], text[i + 1..end], end < text.len() && text.byte(end) == '(', mut out) }
+            from = end
+            i = end
+            continue
+        }
+        i += 1
+    }
+    if from < text.len() { out.push(text[from..text.len()]) }
+    if text.contains("#ok") && out.contains(OK_TYPE) { out.push(OK_MEANING) }
+    out
+}
+
+/// Add what `owner#made` stands for. `called`: its parameters follow.
+fn speak(owner: str, made: str, called: bool, mut out: str) {
+    if owner == "Forked" {
+        out.push(made)
+        return
+    }
+    if !owner.is_empty() {
+        if made.starts_with("row") {
+            // A union without its first cases, for the rest of a label match.
+            out.push("the rest of ")
+        } else if made.len() > 0 && made.byte(0) >= '0' && made.byte(0) <= '9' {
+            // `impl Show#264`, an implementation without a name at that place.
+            let _ = drop_suffix(mut out, "impl ")
+            let _ = drop_suffix(mut out, "impl ")
+            if called {
+                out.push("impl")
+                return
+            }
+            out.push(if out.is_empty() { UNNAMED } else { "the implementation of " })
+        }
+        out.push(owner)
+        return
+    }
+    // A copy of a function for one family, `#members:label:F:Pair`, or of such a copy for the next one,
+    // `#members:#members:label:F:Pair:G:Box`; and an effect parameter, `#param:F`.
+    let parts = made.split(":")
+    for p in parts { if parts.len() > 1 && p != "members" && p != "#members" && p != "param" {
+        out.push(p)
+        return
+    } }
+    // A type parameter the checker adds, `#keyF_0`.
+    if made.starts_with("key") {
+        out.push("'")
+        out.push(made[3..made.len()])
+        return
+    }
+    match made {
+        "ok" => out.push(OK_TYPE)
+        "empty_effect" => out.push("{}")
+        "reversed" => out.push("reversed")
+        // A binding.
+        _ => out.push("_")
+    }
+}
+
+/// The findings as a reader gets them. Copies of one body say the same thing in the same place, and a name that a
+/// refused pattern would have bound is no finding of its own.
+fn spoken_findings(found: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
+    let out: Vec<core.Diagnostic> = []
+    for d in found {
+        if d.code == UNKNOWN_NAME && d.message.starts_with("Unknown name #") { continue }
+        if d.message.contains("#ok") {
+            let said = false
+            for o in found { if o.code == d.code && o.span == d.span && !o.message.contains("#ok") { said = true } }
+            if said { continue }
+        }
+        let next = d.clone()
+        if d.message.contains("#") { next.message = spoken(d.message) }
+        let a = d.advice()
+        let own = false
+        for r in a.related { if r.message.contains("#") { own = true } }
+        for h in a.help { if h.message.contains("#") { own = true } }
+        if own {
+            for r in mut a.related { r.message = spoken(r.message) }
+            // An edit has the text its message shows, which can't be pasted with such a name.
+            for h in mut a.help { if h.message.contains("#") {
+                h.message = spoken(h.message)
+                h.edit = .None
+            } }
+            next.advise(move a)
+        }
+        let repeated = false
+        if out.len() > 0 { for o in out { if o.span == next.span && o.code == next.code && o.message == next.message { repeated = true } } }
+        if !repeated { out.push(move next) }
+    }
+    out
+}

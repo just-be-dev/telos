@@ -1,0 +1,15 @@
+$ check
+  a: fn() -> Result<Int, A>
+  b: fn() -> Result<Int, B>
+  branch: fn(Result<Int, A>, Bool) -> Int
+  c: fn() -> Result<Int, C>
+  closure: fn() -> Int
+  kept: fn(Result<Int, A>, Bool) -> Result<Int, A>
+  main: fn() -> (List<Int>, Int, Int, Result<Int, A | C>, Int, Int)
+  rest: fn(Result<Int, A | B>, Bool, Bool) -> Int
+  rounds: fn() -> Int
+caller-adds-errors.telos: verified
+[exit 0]
+$ run
+([1, 2, 1, 2], 3, 14, Err(C), 1, 5)
+[exit 0]

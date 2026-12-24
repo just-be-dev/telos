@@ -88,8 +88,28 @@ with identical spelling and layout remain distinct".
   the bare `Passed` of every other module ambiguous. A program with a case `Passed` cannot import `std/test`, and `std/cli` and `std/codec` exclude
   each other (`Text`, `Integer`).
 - Blood: the linker writes a bare constructor as `Type.Case` when a type its module cannot mean has a case of that name (`modules/rename.blood`).
-  In a pattern whose matched type is unknown, the case of the module's own union is meant.
+  In a pattern whose matched type is unknown, the case in the module's scope is meant.
 - Two unions of one module, or imported into one, still need `Type.Case` for a shared name.
+
+### Cases and errors of two modules
+
+`error-with-a-cases-name`, `error-of-the-importer`. Spec §11.5: declarations and imports are private by default; §2.3.3 ("The subject supplies a
+pattern's family").
+
+- Rust: the entry's declarations keep their plain names, and so do those of `std/module`. With `error Empty` in the entry, a bare `Empty` in an
+  imported module is that error, though the module has a case `Empty` and cannot see the entry. An error and a case that share a name in an
+  imported module, or an imported error and a case of the importer, cannot both be matched.
+- Blood: the linker writes the case as `Type.Case` in expressions. For patterns it tells the checker which case and which error a name can mean
+  in its module (`Program.shared`): the matched type decides, as in one file.
+
+### Prelude names that another module declares
+
+`prelude-hidden-elsewhere`. Spec §11.5, as above.
+
+- Rust: when an imported module declares `seconds`, or a union with a case `None`, those of the prelude are refused in every module that uses
+  them bare ("None is not declared or imported").
+- Blood: a declaration hides the prelude only in its own module. One case is still refused: the entry declares such a name itself (`fn seconds`,
+  `type List`) and a module it imports uses the prelude's. The program knows both by the plain name, since a host calls the entry's.
 
 ## Requirements
 
@@ -104,6 +124,19 @@ empty requirement row, and no ambient mutable state).
   is an error. A handler inside the transform is fine.
 - Why not add the requirements to `Effect.perform` instead: the request's type does not name them, and the transform runs after another
   handler of the same effect may have been installed.
+
+## Errors that callers add
+
+`caller-adds-errors`, `caller-adds-errors-refused`. Spec §12.13: "Match only the known constructors of an open row | Reject unless the tail is
+provably empty"; §8.4 (remaining errors: a binding "has the error alternatives that no earlier unguarded arm fully covers"). Found by
+[the search in matches/](../matches/README.md).
+
+- Rust: takes the errors known when it gets to a `match` for all there are. After `let s = known ? { Err(A) } ?? { r }` with a parameter `r`,
+  `Err(_)` after `Err(A)` is called unreachable, and so it is in a loop that later assigns `s` a result with other errors. With two
+  known errors, `Err(e)` after `Err(A)` has the type of the second whatever a caller passes: `branch(c())` returns an `Err(C)` as a
+  `Result<Int, B>`.
+- Blood: decides whether such an arm is unreachable when the whole declaration is checked, and only for errors that no caller adds. An arm that
+  uses a binding of the remaining errors limits what callers can pass to the errors known there, as an exhaustive `match` does.
 
 ## Capture and affine use
 
@@ -303,6 +336,16 @@ field borrows a resource").
 - Blood: `c` keeps its effect inside the clauses, unless the effect has type parameters. The `mut` gives one error.
 
 ## Declarations
+
+### Parameters of an alias spelled like those of the function that names it
+
+`alias-parameters`, `alias-parameters-refused`. Spec §2.3.3: "Resolve transparent aliases, substitute type arguments".
+
+- Rust: looks a name in an alias's body up among the type parameters of the function first. With `type Pair<A> = { first: A, all: List<A> }`,
+  `Pair<B>` in `fn two<A, B>` is `{ first: A, .. }`, and `Box<Box<A>>` loses a layer. Right programs are refused.
+- Blood: the body of an alias sees the alias's parameters only.
+- The requirement of a function type in an operation that comes with `..Base<Y, X>` kept the names of `Base`'s parameters. It is
+  substituted too: `fn(X) -> Y requires Store<X>` becomes `fn(Y) -> X requires Store<Y>`.
 
 ### A type with the name of an effect or an error
 

@@ -21,6 +21,25 @@ operations and members of a module suggest a close one (`help: did you mean `sta
 | The WebAssembly module's JSON | | Also `related` and `help`, with an edit; `rendered` is still the one line |
 | `telos-lsp` | | Also `relatedInformation`; the help is the last line of the message. A quick fix can use `core.Help.edit` |
 
+## Names
+
+Desugaring makes declarations, types and bindings of its own, and their names have a `#`, as in `impl impl Show#264`, `Two#row1`,
+`#members:label:F:Pair`, `#row_arg0` and `#ok`. Rust prints them. Blood says what they stand for (`check/spoken.blood`), in every
+message of the checker, also with `TELOS_AS_RUST=1`:
+
+| Rust | Blood |
+|---|---|
+| `impl impl Show#264 has no clause for Show.show` | `This implementation of Show has no clause for Show.show` |
+| `found impl E#264(String) for E` | `found impl(String) for E` |
+| `A is not a case of Two#row1` | `A is not a case of the rest of Two` |
+| `Argument 1 of #members:label:F:Pair` | `Argument 1 of label` |
+| `Pattern Count(#row_arg0) cannot match` | `Pattern Count(_) cannot match` |
+| `found #ok` | `found 'ok`, and that this is what the `Ok` of a `Result` holds |
+| `` retains `#file_capability` `` | `retains the open file` |
+
+Copies of one body, made for the cases of a type, can fail at one place for one reason. What reads the same is said once, a finding about
+`'ok` only where no other copy has it, and an unknown name that a refused label pattern would have bound is left out.
+
 ## What the path is
 
 `Reqs.path` (check/paths.blood) walks the edges between requirement rows backwards, from the clause to the nearest request:

@@ -663,7 +663,10 @@ fn Analyzer.transfer(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: 
             }
             .Instance => {
                 reported.push(r.root)
-                a.diag(CAPTURE, "$what retains `$name`$via, but `$name` is valid only inside its installation `given ... as $name` (§6.3)", site)
+                if name.starts_with("#file") {
+                    // `File.open(path, use)`, which installs what `use` gets.
+                    a.diag(CAPTURE, "${what.replace("`given`", "`File.open`")} retains the open file$via, which is valid only inside its `File.open` (§6.3)", site)
+                } else { a.diag(CAPTURE, "$what retains `$name`$via, but `$name` is valid only inside its installation `given ... as $name` (§6.3)", site) }
             }
             .Continuation => {
                 reported.push(r.root)

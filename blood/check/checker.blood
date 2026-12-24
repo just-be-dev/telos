@@ -216,6 +216,23 @@ struct DeferredRow {
     names: Vec<str>
     message: str
     at: core.Span
+    /// Callers may pass no other errors than these.
+    limits: bool = false
+}
+
+struct Finding {
+    message: str
+    at: core.Span
+}
+
+/// An arm that no value reaches if the errors inferred so far are all.
+struct UnsettledArm {
+    row: u64
+    names: Vec<str>
+    message: str
+    at: core.Span
+    /// What to say when the arm can be reached after all: a later one that cannot.
+    others: Option<Finding>
 }
 
 struct DeferredCompare {
@@ -277,6 +294,9 @@ struct Checker {
     deferred_receivers: Vec<Deferred> = []
     setup_fails: Map<str, u64>
     deferred_rows: Vec<DeferredRow> = []
+    unsettled_arms: Vec<UnsettledArm> = []
+    /// The parameters of the declaration's closures whose types nothing gave when the body was checked.
+    open_params: Vec<Ty> = []
     insertions: Vec<Insertion> = []
     /// The fixed-width operators and patterns (§2.3.9).
     widths: Map<core.Span, ir.FixedInt>
@@ -286,8 +306,8 @@ struct Checker {
     clauses: Vec<Clause> = []
     cells: u64 = 0
     shared_installs: Vec<SharedInstall> = []
-    /// The module of the declaration being checked, as linked names spell it ("" for the entry).
-    module: Option<str> = .None
+    /// What the linker says of names in patterns that more than one declaration has, by their place.
+    shared: Map<core.Span, ast.SharedCase>
     /// The implementations of installations that forked tasks use.
     forked_installs: Set<core.Span>
     cell_sites: Map<str, CellSite>
@@ -410,7 +430,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new()
-        members: MemberExpansion.new(), provision_plans: Map.new(), forked_installs: Set.new()
+        members: MemberExpansion.new(), shared: Map.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }
 }
 

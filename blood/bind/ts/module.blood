@@ -6,6 +6,8 @@
 /// the dispatcher that answers its requests (`Store$d`), and `bind(program)`, which first compares the program's own host
 /// contract with the one embedded here.
 ///
+/// A tuple or record inside another one gets a type and a codec of its own (`$$Shape1`, `$$shape1`; ts/shapes.blood).
+///
 /// Names the generated code adds never collide with host names: imports start with `$` (`$t`, `$Effect`), codecs and
 /// dispatchers end with `$`, `$c` or `$d`, locals start with `$`. (`$$` below is Blood's escape for one `$`.)
 namespace bindgen
@@ -30,6 +32,8 @@ struct Gen {
     service: str
     /// `effect-ts`: the one instance of each required generic effect the entries use.
     instances: Vec<Instance>
+    /// The tuples and records inside others.
+    nested: Vec<NestedShape> = []
 }
 
 /// The text of `index.ts`.
@@ -37,11 +41,16 @@ fn typescript(c: Contract, options: Options, flavor: Flavor, target: str) -> str
     let package = options.get("package") ?? "telos-js"
     if package.is_empty() || package.contains("\"") || package.contains("\\") || package.contains("\n") { fail GenerateError.InvalidOption { name: "package", reason: "`$package` is not a module specifier" } }
     let g = gen(c, flavor)?
-    let body: str = ""
-    for t in c.types { g.push_type(mut body, t)? }
-    g.push_errors(mut body)?
-    for e in c.effects { g.push_effect(mut body, e)? }
-    g.push_entries(mut body)?
+    let body = g.body()?
+    if !g.nested.is_empty() {
+        // A shape in a written alias or a skipped operation is not needed.
+        let used = g.used_shapes(body)
+        if used.len() < g.nested.len() {
+            g.nested = move used
+            body = g.body()?
+        }
+        body = "${g.push_shapes()}$body"
+    }
     body.push("/** The host contract these bindings were generated from (canonical JSON). */\nconst $$contract: unknown = JSON.parse(${js(c.canonical)});\n")
     let out = header(target, c, "//")
     out.push("\n")
@@ -50,6 +59,16 @@ fn typescript(c: Contract, options: Options, flavor: Flavor, target: str) -> str
         out.push("import * as $$t from ${js("$package/bind/effect")};\n")
     }
     "$out\n$body"
+}
+
+/// Everything but the shapes, the header and the contract.
+fn Gen.body(g: Gen) -> str fails { GenerateError } {
+    let body: str = ""
+    for t in g.c.types { g.push_type(mut body, t)? }
+    g.push_errors(mut body)?
+    for e in g.c.effects { g.push_effect(mut body, e)? }
+    g.push_entries(mut body)?
+    body
 }
 
 fn gen(c: Contract, flavor: Flavor) -> Gen fails { GenerateError } {
@@ -67,6 +86,7 @@ fn gen(c: Contract, flavor: Flavor) -> Gen fails { GenerateError } {
     let service = scope.claim("${module}Service")
     let g = Gen { c, flavor, types, errors, effects, api, service, instances: [] }
     if flavor == Flavor.Effect { g.instances = service_instances(g)? }
+    g.nested = nested_shapes(c)
     g
 }
 
@@ -175,20 +195,30 @@ fn Gen.errors_codec(g: Gen, errors: Vec<str>) -> str {
     "$$t.errors<${g.error_union(errors)}>(${std.text.join(cases, ", ")})"
 }
 
-fn Gen.tys(g: Gen, items: Vec<Type>, env: Vec<Bound>) -> str fails { Why } {
+/// Where a type is written: in a signature, which shows all of it; in a codec; or in the codec of a tuple or record.
+/// Such a codec names each part twice, so a tuple or record in it goes by its name there.
+@derive(Copy, Eq)
+enum Place { Signature, Codec, Part }
+
+fn Gen.tys(g: Gen, items: Vec<Type>, env: Vec<Bound>, place: Place) -> str fails { Why } {
     let out: Vec<str> = []
-    for i in items { out.push(g.ty(i, env)?) }
+    for i in items { out.push(g.ty_in(i, env, place)?) }
     std.text.join(out, ", ")
 }
 
-fn Gen.codecs(g: Gen, items: Vec<Type>, env: Vec<Bound>) -> Vec<str> fails { Why } {
+fn Gen.codecs(g: Gen, items: Vec<Type>, env: Vec<Bound>, place: Place) -> Vec<str> fails { Why } {
     let out: Vec<str> = []
-    for i in items { out.push(g.codec(i, env)?) }
+    for i in items { out.push(g.codec_in(i, env, place)?) }
     out
 }
 
-/// The TypeScript type of `t`.
-fn Gen.ty(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
+/// The TypeScript type of `t` in full.
+fn Gen.ty(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } { g.ty_in(t, env, .Signature)? }
+
+fn Gen.ty_in(g: Gen, t: Type, env: Vec<Bound>, place: Place) -> str fails { Why } {
+    if place == Place.Part { if g.nested_index(t) is .Some(k) { return "$$Shape${k + 1}${generics([g.bound(n, env).ts.clone() for n in g.nested[k].params])}" } }
+    // The parts of a tuple or record in a codec.
+    let inside: Place = if place == Place.Codec && t is .Tuple(_) | .Record { .. } { .Part } else { place }
     match t {
         .Int | .Fixed(_) => "bigint"
         .Float => "number"
@@ -197,24 +227,21 @@ fn Gen.ty(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
         .Unit => "undefined"
         .Never => "never"
         .Range => "$$t.RangeValue"
-        .Tuple(items) => "readonly [${g.tys(items, env)?}]"
-        .List(i) => "ReadonlyArray<${g.ty(i.view(), env)?}>"
-        .Option(i) => "${if g.flavor == Flavor.Plain { "$$t" } else { "$$Option" }}.Option<${g.ty(i.view(), env)?}>"
-        .Result { ok, errors } => "${if g.flavor == Flavor.Plain { "$$t" } else { "$$Result" }}.Result<${g.ty(ok.view(), env)?}, ${g.error_union(errors)}>"
+        .Tuple(items) => "readonly [${g.tys(items, env, inside)?}]"
+        .List(i) => "ReadonlyArray<${g.ty_in(i.view(), env, inside)?}>"
+        .Option(i) => "${if g.flavor == Flavor.Plain { "$$t" } else { "$$Option" }}.Option<${g.ty_in(i.view(), env, inside)?}>"
+        .Result { ok, errors } => "${if g.flavor == Flavor.Plain { "$$t" } else { "$$Result" }}.Result<${g.ty_in(ok.view(), env, inside)?}, ${g.error_union(errors)}>"
         .Error(errors) => g.error_union(errors)
         .Record { fields, rest } => {
             if rest.is_some() { fail Why { text: "an open record has no host type" } }
             if fields.is_empty() { return "Record<never, never>" }
             let hosts = record_names(fields)
             let parts: Vec<str> = []
-            for i in 0..fields.len() { parts.push("readonly ${hosts[i]}: ${g.ty(fields[i].ty, env)?}") }
+            for i in 0..fields.len() { parts.push("readonly ${hosts[i]}: ${g.ty_in(fields[i].ty, env, inside)?}") }
             "{ ${std.text.join(parts, "; ")} }"
         }
-        .Named { key, args } => if args.is_empty() || g.opaque(key) { g.type_name(key) } else { "${g.type_name(key)}<${g.tys(args, env)?}>" }
-        .Var(name) => {
-            for b in env { if b.name == name { return b.ts.clone() } }
-            "$$t.Value"
-        }
+        .Named { key, args } => if args.is_empty() || g.opaque(key) { g.type_name(key) } else { "${g.type_name(key)}<${g.tys(args, env, inside)?}>" }
+        .Var(name) => g.bound(name, env).ts.clone()
         .Fn { .. } => fail Why { text: "a function has no host value" }
         .Capability(effect) => fail Why { text: "the effect $effect used as a value has no host value" }
         .View(name) => fail Why { text: "the view $name has no host value" }
@@ -223,8 +250,21 @@ fn Gen.ty(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
     }
 }
 
+/// The type variable `name`, or any value when nothing binds it.
+fn Gen.bound(g: Gen, name: str, env: Vec<Bound>) -> Bound {
+    for b in env { if b.name == name { return Bound { name: b.name.clone(), ts: b.ts.clone(), codec: b.codec.clone() } } }
+    Bound { name: name.clone(), ts: "$$t.Value", codec: "$$t.raw" }
+}
+
 /// The codec of `t`, an expression.
-fn Gen.codec(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
+fn Gen.codec(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } { g.codec_in(t, env, .Codec)? }
+
+fn Gen.codec_in(g: Gen, t: Type, env: Vec<Bound>, place: Place) -> str fails { Why } {
+    if place == Place.Part { if g.nested_index(t) is .Some(k) {
+        let name = "$$shape${k + 1}"
+        let given = [g.bound(n, env).codec.clone() for n in g.nested[k].params]
+        return if given.is_empty() { name } else { "$name(${std.text.join(given, ", ")})" }
+    } }
     match t {
         .Int | .Fixed(_) => "$$t.int"
         .Float => "$$t.float"
@@ -233,13 +273,13 @@ fn Gen.codec(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
         .Unit => "$$t.unit"
         .Never => "$$t.never"
         .Range => "$$t.range"
-        .List(i) => "$$t.list(${g.codec(i.view(), env)?})"
-        .Option(i) => "$$t.option(${g.codec(i.view(), env)?})"
-        .Result { ok, errors } => "$$t.result(${g.codec(ok.view(), env)?}, ${g.errors_codec(errors)})"
+        .List(i) => "$$t.list(${g.codec_in(i.view(), env, place)?})"
+        .Option(i) => "$$t.option(${g.codec_in(i.view(), env, place)?})"
+        .Result { ok, errors } => "$$t.result(${g.codec_in(ok.view(), env, place)?}, ${g.errors_codec(errors)})"
         .Error(errors) => g.errors_codec(errors)
         .Tuple(items) => {
-            let ts = g.ty(t, env)?
-            let codecs = g.codecs(items, env)?
+            let ts = g.ty_in(t, env, .Codec)?
+            let codecs = g.codecs(items, env, .Part)?
             let n = items.len()
             let enc: Vec<str> = []
             let dec: Vec<str> = []
@@ -250,13 +290,13 @@ fn Gen.codec(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
             "$$t.codec<$ts>(${js(t.text())}, (u, p) => { const i = $$t.items(u, $n, p); return $$t.tuple([${std.text.join(enc, ", ")}]); }, (v, p) => { const i = $$t.tupleItems(v, $n, p); return [${std.text.join(dec, ", ")}]; })"
         }
         .Record { fields, .. } => {
-            let ts = g.ty(t, env)?
+            let ts = g.ty_in(t, env, .Codec)?
             let hosts = record_names(fields)
             let names: Vec<str> = []
             let enc: Vec<str> = []
             let dec: Vec<str> = []
             for i in 0..fields.len() {
-                let c = g.codec(fields[i].ty, env)?
+                let c = g.codec_in(fields[i].ty, env, .Part)?
                 let name = js(fields[i].name)
                 let host = hosts[i].clone()
                 enc.push("[$name, ${js(host)}, $c]")
@@ -265,11 +305,8 @@ fn Gen.codec(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } {
             }
             "$$t.codec<$ts>(${js(t.text())}, (u, p) => $$t.encodeRecord(u, p, [${std.text.join(enc, ", ")}]), (v, p) => { const f = $$t.recordFields(v, [${std.text.join(names, ", ")}], p); return { ${std.text.join(dec, ", ")} }; })"
         }
-        .Named { key, args } => if args.is_empty() || g.opaque(key) { "${g.type_name(key)}$$" } else { "${g.type_name(key)}$$(${std.text.join(g.codecs(args, env)?, ", ")})" }
-        .Var(name) => {
-            for b in env { if b.name == name { return b.codec.clone() } }
-            "$$t.raw"
-        }
+        .Named { key, args } => if args.is_empty() || g.opaque(key) { "${g.type_name(key)}$$" } else { "${g.type_name(key)}$$(${std.text.join(g.codecs(args, env, place)?, ", ")})" }
+        .Var(name) => g.bound(name, env).codec.clone()
         // A type without a TypeScript form: `ty` says why.
         _ => g.ty(t, env)?
     }

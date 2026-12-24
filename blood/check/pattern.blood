@@ -107,6 +107,16 @@ fn Checker.field_count(mut c: Checker, p: ast.Pattern, name: str, fields: u64, g
 fn Checker.ctor_pattern(mut c: Checker, p: ast.Pattern, id: ast.Ident, args: Vec<ast.Pattern>, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
     let name = id.name.clone()
     let subject = c.store.prune(ty)
+    // A name the linker found more than one declaration for: the case of the matched union, else the error.
+    let only_case = false
+    if c.shared.lookup(id.span) is .Some(s) {
+        only_case = true
+        if !c.has_case(subject, name) { if s.value is .Some(e) { if c.store.errors.contains(e) {
+            only_case = false
+            name = e.clone()
+            c.members.errors.insert(id.span, e.clone())
+        } } }
+    }
     if p.span.start < id.span.start && (subject is .Var(_) || subject is .Unknown) {
         c.error(PATTERN, "A dotted pattern needs a known subject type", p.span)
         return false
@@ -117,8 +127,8 @@ fn Checker.ctor_pattern(mut c: Checker, p: ast.Pattern, id: ast.Ident, args: Vec
     }
     // The subject supplies the family (§2.3.3), also when its case is spelled like a constructor of
     // the prelude, a state of the machine or an error.
-    if sig.kind is .Union { .. } || c.has_case(subject, name) {
-        let .Some(fields) = c.union_pattern_fields(p, name, ty) else { return false }
+    if only_case || sig.kind is .Union { .. } || c.has_case(subject, name) {
+        let .Some(fields) = c.union_pattern_fields(p, id, ty) else { return false }
         if !c.field_count(p, name, fields.len(), args.len()) { return false }
         return c.patterns_into(args, fields, mut bound)
     }
@@ -142,7 +152,8 @@ fn Checker.has_case(c: Checker, t: Ty, name: str) -> bool {
 fn Checker.error_names(c: Checker, p: ast.Pattern) -> Option<Vec<str>> {
     match p.kind {
         .Ctor { name, .. } => {
-            if find_ctor(c.ctors, name.name) is .Some(s) { if s.kind is .Error(_) { return .Some([name.name.clone()]) } }
+            let meant = c.members.errors.lookup(name.span) ?? name.name.clone()
+            if find_ctor(c.ctors, meant) is .Some(s) { if s.kind is .Error(_) { return .Some([meant]) } }
             .None
         }
         .Alias { pattern, .. } => c.error_names(pattern.view())
@@ -298,8 +309,9 @@ struct CoverageInput {
 fn Checker.exhaustiveness(mut c: Checker, given: CoverageInput) -> CoverageResult fails { Mixed } {
     if given.rows.len() == 1 && (given.guarded.is_empty() || !given.guarded[0]) && all_total(given.rows[0]) { return CoverageResult { unreachable: [], missing: .None } }
     let q = given.clone()
+    c.settle(mut q.rows)
     let clashes = c.clashing_cases(q.columns)
-    if !clashes.is_empty() { q.rows = c.rows_told_apart(given.rows, q.columns, clashes) }
+    if !clashes.is_empty() { q.rows = c.rows_told_apart(q.rows, q.columns, clashes) }
     let empty = c.empty_case(q)
     let ctors = c.base_ctors(q.columns, clashes)
     if !q.impossible.is_empty() { ctors.retain { i => !list_has(q.impossible, i.name) } }
@@ -308,7 +320,13 @@ fn Checker.exhaustiveness(mut c: Checker, given: CoverageInput) -> CoverageResul
     if result.missing.is_none() { return result }
     ctors.retain { i => i.name != unneeded }
     let again = c.covers(q, ctors)?
-    CoverageResult { unreachable: result.unreachable.clone(), missing: again.missing.clone() }
+    CoverageResult { unreachable: result.unreachable.clone(), missing: again.missing.clone(), unsettled: result.unsettled.clone() }
+}
+
+/// Write into typed patterns which error their names mean.
+fn Checker.settle(c: Checker, mut rows: Vec<Vec<ast.Pattern>>) {
+    if c.members.errors.is_empty() { return }
+    for row in mut rows { for p in mut row { syntax.visit_pattern(mut p) { q => c.members.name_error(mut q) } } }
 }
 
 /// Whether every one of these patterns matches whatever it is given.
@@ -422,8 +440,11 @@ fn Checker.covers(mut c: Checker, q: CoverageInput, ctors: Vec<NamedInfo>) -> Co
     if result.missing.is_none() && open.missing.is_some() { c.store.fix_row(row) }
     let known = false
     for k in q.known { if k.known && c.store.find_row(k.row) == row { known = true } }
-    // Reachability over a row only the patterns filled assumes nothing about it.
-    CoverageResult { unreachable: if known { result.unreachable.clone() } else { open.unreachable.clone() }, missing: result.missing.clone() }
+    // Reachability over a row only the patterns filled assumes nothing about it. One that had errors before may still
+    // get more, so what only those errors make unreachable is decided with the declaration (§2.3.3, §12.13).
+    let unsettled: Option<Unsettled> = .None
+    if known { for i in result.unreachable { if unsettled.is_none() && !open.unreachable.contains(i) { unsettled = .Some(Unsettled { index: i, row, names: names.clone() }) } } }
+    CoverageResult { unreachable: open.unreachable.clone(), missing: result.missing.clone(), unsettled }
 }
 
 /// Every constructor with its coverage family, unions specialized to `columns`, whose `clashing_cases` are `clashes`.

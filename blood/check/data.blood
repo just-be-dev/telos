@@ -195,11 +195,14 @@ fn Checker.resolve_declared(mut c: Checker, d: ast.TypeDecl, args: Vec<ast.Type>
             }
             let scope: Vec<NamedTy> = []
             for i in 0..types.len() { scope.push(NamedTy { name: d.params[i].name.clone(), ty: types[i].clone() }) }
+            // The body sees the alias's parameters and none of the function that names it, which may be spelled alike.
             let saved = std.mem.replace(mut c.decl_params, move scope)
+            let outer = std.mem.replace(mut c.type_params, [])
             c.expanding.push(name)
             let t = c.resolve(body)
             let _ = try c.expanding.pop()
             c.decl_params = move saved
+            c.type_params = move outer
             t
         }
     }
@@ -265,7 +268,8 @@ fn Checker.qualified_ctor(mut c: Checker, object: ast.Expr, name: str, at: core.
 
 /// A union constructor pattern against `ty`: the matched union decides which identity a
 /// short name means and instantiates its payload.
-fn Checker.union_pattern_fields(mut c: Checker, p: ast.Pattern, name: str, ty: Ty) -> Option<Vec<Ty>> {
+fn Checker.union_pattern_fields(mut c: Checker, p: ast.Pattern, id: ast.Ident, ty: Ty) -> Option<Vec<Ty>> {
+    let name = id.name
     let t = c.store.prune(ty)
     if t is .Union(u, args) {
         for a in c.store.instantiate_alternatives(u, args) { if a.name == name { return .Some(a.fields.clone()) } }
@@ -273,12 +277,8 @@ fn Checker.union_pattern_fields(mut c: Checker, p: ast.Pattern, name: str, ty: T
         return .None
     }
     let owners = c.owners_of(name)
-    if owners.len() > 1 { if c.module is .Some(m) {
-        // Another module's union does not make the name ambiguous here (§11.5).
-        let own: Vec<str> = []
-        for o in owners { if module_id(o) == m { own.push(o.clone()) } }
-        if own.len() == 1 { owners = own }
-    } }
+    // The union of a module this one doesn't import does not make the name ambiguous here (§11.5).
+    if owners.len() > 1 { if c.shared.lookup(id.span) is .Some(s) { if s.owner is .Some(o) { owners = [o.clone()] } } }
     if owners.len() != 1 {
         c.error(TYPE_DECLARATION, "$name is declared by ${std.text.join(owners, " and ")}; the matched type must say which (§2.3.3)", p.span)
         return .None

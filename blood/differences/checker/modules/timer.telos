@@ -1,0 +1,15 @@
+// Imported by `prelude-hidden-elsewhere`: these hide the prelude here and nowhere else.
+type Answer =
+    | None
+    | Ok(Int)
+
+fn seconds(n: Int) -> Int {
+    n * 60
+}
+
+pub fn wait(n: Int) -> Int {
+    match n > 0 ? { Answer.Ok(seconds(n)) } ?? { Answer.None } {
+        None => 0
+        Ok(s) => s
+    }
+}
