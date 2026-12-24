@@ -270,6 +270,15 @@ callback retention, error paths, operation arguments"), §9 ("a short-lived defa
   could give an argument back is taken to outlive everything. What a closure read from a cell includes what is stored there later. Requests by
   a description, an operation value or a partial application are checked like direct ones.
 
+### What a callback returns
+
+`callback-results-that-get-away`, `callback-results-that-stay`. Spec §6.4.2 ("every reachable borrowed root must outlive the destination"), §6.4.1
+(generic calls), §9.6 ("The value given to a resolver may not depend on any scope").
+
+- Rust: verifies `fn keep(make) { kept = make() }` for a `make` that returns a closure over a nearer installation. The contract of a function says where
+  it puts its arguments, but not where it puts what they return.
+- Blood: the contract says that too, for cells, handlers, answers of delegated tasks and forked tasks. A callback that returns plain data is fine.
+
 ### Tasks that outlive an actor
 
 `task-outlives-actor`. Spec §9.4.2 ("The forwarding capability remains scoped under §9"), §12.23 ("Fork into a scope that outlives the actor": "Reject

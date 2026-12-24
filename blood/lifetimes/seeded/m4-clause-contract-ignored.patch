@@ -1,13 +1,11 @@
 Found as: unsound: 
-diff --git a/blood/check/capture.blood b/blood/check/capture.blood
-index 9181ade..d3adf4e 100644
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -718,7 +718,6 @@ fn Analyzer.request_arg(mut a: Analyzer, installed: Option<u64>, to: Place, v: V
+@@ -809,7 +809,6 @@
      let hidden = a.hidden
      a.hidden = a.withs.len() - home
      for k in known {
--        for q in k.keeps { if q.index == to.arg { a.send(v, q.at, site, what) } }
+-        for q in k.keeps { if q.index == to.arg { a.send(if q.result { a.outcome(v) } else { v.clone() }, q.at, site, what) } }
          for g in k.gives { if g.index == to.arg { a.feed(v, g.val, site, "this operation") } }
      }
      a.hidden = hidden

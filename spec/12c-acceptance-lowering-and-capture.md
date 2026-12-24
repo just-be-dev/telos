@@ -84,6 +84,7 @@ fn main() -> (Int, Int) {
 | Pass a borrowed capability through generic identity | Preserve its original lifetime and symbolic identity. |
 | Choose between two instances at different depths | Validate against both possible roots, preserving aliases of the selected binding. |
 | Store a borrow through an alias of a promoted cell | Reject when the cell can outlive the borrow. |
+| Store what a callback returned, or give it to a handler or a resolver | Reject when it retains something that ends before the destination. Allow plain data. |
 | Hide a cursor in a diagnostic cause | Check the retained root at the error boundary. |
 | Fork a capture-free callback requiring a fiber-local default | Reject that invocation even though the closure is capture-free. |
 | Compare `adder(1)` and `adder(2)` at argument 10 | Produce 11 and 12. A code-only cache key is insufficient. |

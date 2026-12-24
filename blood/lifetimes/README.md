@@ -18,12 +18,12 @@ Each program is a way out: a source, some steps and a sink (`language.blood`).
 |---|---|
 | 21 sources | an installation in a closure, by itself, as an operation (`c.Add`), with `mut` state, or as the default, also with state; an actor; an installation or an actor that a function has around its callback; an exit; a continuation; a task handle; a task scope, by its name and as the one that `Task.Fork` uses; a file; a `mut`; a `mut` of a handler; and a number |
 | 48 steps | 12 that wrap it (closure, tuple, record, list, `Some`, a case, `Ok`, an error, a description, a partial application), 3 that take a number beside it, 3 that use it, one of them in a task, and 30 that pass it on: functions, branches, loops, recursion, callbacks, cells, updates in place, handlers, a task, an actor, a bracket, an exit |
-| 19 sinks | nowhere, the result, `return`, an error, a cell or an item outside (directly, by a callback, by a callback that is given itself, by a closure made earlier or by a function stored later), a handler outside (by a call, a name, a description, an operation value, a partial application or a function), an exit (directly or by a function) and a task of a scope outside |
+| 23 sinks | nowhere, the result, `return`, an error, a cell or an item outside (directly, by a callback, by a callback that is given itself, by a closure made earlier or by a function stored later), a handler outside (by a call, a name, a description, an operation value, a partial application or a function), an exit (directly or by a function) and a task of a scope outside, and the answer of a delegated task. A cell, a handler and an answer also get what a callback returns |
 
 | Test | Ways |
 |---|---|
-| `every way out` | all with no step or one: 19,551, of which 4,314 can't be written, 8,194 have to be refused, 6,816 have to run and 227 may do either. `Proved` means proved for exactly these programs |
-| `ways out with two steps` | a share of the 3,677,184 with two steps, each written in place or in a function of its own: 800 by default. 36,772 seeds try them all, in about 3.7 hours on one core. On 24 December 2026 the seeds from 8 to 1,007 (100,000 ways) found nothing, as did 238,000 ways the day before, with fewer sources, steps and sinks |
+| `every way out` | all with no step or one: 23,667, of which 5,318 can't be written, 9,906 have to be refused, 8,204 have to run and 239 may do either. `Proved` means proved for exactly these programs |
+| `ways out with two steps` | a share of the 4,451,328 with two steps, each written in place or in a function of its own: 800 by default. 44,514 seeds try them all, in about 4.5 hours on one core. On 24 December 2026 the seeds from 8 to 1,007 (100,000 ways) found nothing, as did 238,000 ways the day before, with fewer sources, steps and sinks |
 
 ## How it decides
 
