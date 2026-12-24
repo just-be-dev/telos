@@ -421,6 +421,15 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             } else { w.s.arm(0x9B00_7C00, X12, x, X13) }
             w.put(p, l.d, X12)
         }
+        L_ROW => {
+            let x = w.get(p, l.x, X12)
+            w.s.arm_mem(true, X13, X21, 8 * S_ROWS)
+            // add x13, x13, x, lsl 3
+            w.s.arm(ARM_ADD | (3 << 10), X13, X13, x)
+            let d = w.target(p, l.d, X12)
+            w.s.arm_mem(true, d, X13, 8 * l.k)
+            w.put(p, l.d, d)
+        }
         L_KEY => {
             let x = w.get(p, l.x, X12)
             w.s.arm_mem(true, X13, X21, 8 * S_KEYS)
@@ -515,6 +524,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             w.exit_if(CC_BELOW, l.t)
             w.s.arm_add_k(ARM_SUB, X23, X23, l.k)
         }
+        L_FREE => w.s.arm_add_k(ARM_ADD, X23, X23, l.k)
         L_INNER => {
             w.s.arm_mem(true, X12, X24, w.frame + 8)
             w.s.arm_and_k(ARM_ANDS, XZR, X12, MODE_OUTER)

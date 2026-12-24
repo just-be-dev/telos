@@ -87,31 +87,31 @@ The same for fixed-width integers (`scripts/bench-vm.ts --dir blood/tools/runtim
 ### As machine code
 
 On Linux and Macs functions that run often become machine code ([jit/README.md](jit/README.md)). Milliseconds of `main`, the lowest
-median of 8 rounds on 23 December 2026, on a shared cloud machine (4 cores of a 2.1 GHz Xeon). *Before* is main at `94d7cfa`:
+median of the rounds on 23 December 2026, on a shared cloud machine (4 cores of a 2.1 GHz Xeon). *Before* is main at `94d7cfa`:
 
 | Program | Before | Machine code | Times faster |
 |---|---|---|---|
-| arith_loop | 15.51 | 1.07 | 14.5 |
-| calls | 0.21 | 0.022 | 9.5 |
-| checkout | 1.51 | 0.84 | 1.8 |
+| arith_loop | 14.61 | 1.07 | 13.7 |
+| calls | 0.21 | 0.021 | 10.0 |
+| checkout | 1.51 | 0.24 | 6.3 |
 | closures | 4.80 | 0.99 | 4.8 |
-| codec | 7.76 | 7.14 | 1.1 |
-| dispatch | 0.90 | 0.034 | 26.5 |
-| effects_resume | 7.59 | 0.30 | 25.3 |
-| effects_state | 8.24 | 0.40 | 20.6 |
-| fib | 4.56 | 0.43 | 10.6 |
-| fixed_hash | 17.28 | 1.40 | 12.3 |
-| fixed_list | 11.40 | 1.17 | 9.7 |
-| fixed_loop | 32.19 | 2.07 | 15.6 |
-| fork_join | 0.75 | 0.83 | 0.9 |
-| host_calls | 0.53 | 0.59 | 0.9 |
-| install | 2.67 | 3.05 | 0.9 |
-| lists | 8.73 | 1.36 | 6.4 |
-| resume | 3.40 | 3.95 | 0.9 |
-| tail_rec | 15.51 | 1.08 | 14.4 |
+| codec | 6.60 | 1.53 | 4.3 |
+| dispatch | 0.90 | 0.032 | 28.1 |
+| effects_resume | 6.12 | 0.23 | 26.6 |
+| effects_state | 8.24 | 0.30 | 27.5 |
+| fib | 4.52 | 0.43 | 10.5 |
+| fixed_hash | 17.10 | 1.40 | 12.2 |
+| fixed_list | 11.40 | 1.08 | 10.6 |
+| fixed_loop | 31.96 | 2.07 | 15.4 |
+| fork_join | 0.75 | 0.81 | 0.9 |
+| host_calls | 0.43 | 0.57 | 0.8 |
+| install | 2.20 | 0.16 | 13.8 |
+| lists | 8.73 | 1.02 | 8.6 |
+| resume | 2.89 | 3.90 | 0.7 |
+| tail_rec | 14.61 | 1.08 | 13.5 |
 
-The programs that gain nothing spend their time installing handlers, resuming in the middle of a clause, switching tasks or asking
-the host, which the interpreter still does.
+The programs that gain nothing spend their time resuming in the middle of a clause, switching tasks or asking the host, which the
+interpreter still does.
 
 ## Other redesigns
 

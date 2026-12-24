@@ -6,6 +6,9 @@
 /// native stack to the heap, as the interpreter would have it.
 namespace rt
 
+/// Going in and out costs more than the interpreter takes for this many steps.
+const LEAST_STEPS: u64 = 16
+
 /// The value of a register that machine code left at `h`; `sp`: its frame, by word of the stack.
 fn home_value(m: Machine, h: Home, sp: u64) -> u64 {
     if h.place >= P_CONST { h.k } else if h.place < P_SLOT { m.jit.state[S_REGS + h.place.to_u64()] } else { m.jit.stack[sp + (h.place - P_SLOT).to_u64()] }
@@ -75,14 +78,19 @@ fn go_native(mut m: Machine, mut p: Pace, entry: u64) -> u64 needs { Code } {
             m.jit.keyed = m.jit.keys.len()
             m.jit.state[S_KEYS] = Code.address(mut m.jit.keys)
         }
+        if m.jit.rowed != m.jit.rows.len() {
+            m.jit.rowed = m.jit.rows.len()
+            m.jit.state[S_ROWS] = Code.address(mut m.jit.rows)
+        }
         Code.enter(m.jit.pages + m.jit.common.enter, mut m.jit.state, mut m.heap)
         m.hp = m.jit.state[S_USED] / 8
         p.hp = m.hp
         m.loans = m.jit.state[S_LOANS] >> 3
+        m.tokens = m.jit.state[S_TOKENS] >> 3
         p.loans = m.jit.state[S_LOANS]
         let id = m.jit.state[S_EXIT]
         if id == L_RETURNED {
-            if p.fuel - m.jit.state[S_FUEL] < 4 { retire(mut m, entry) }
+            if p.fuel - m.jit.state[S_FUEL] < LEAST_STEPS { retire(mut m, entry) }
             p.fuel = m.jit.state[S_FUEL]
             p.depth = p.depth + room - m.jit.state[S_DEPTH] - 1
             let b = below >> 3
@@ -100,11 +108,13 @@ fn go_native(mut m: Machine, mut p: Pace, entry: u64) -> u64 needs { Code } {
         if id != L_UNCOMPILED {
             m.jit.exits[id].uses += 1
             let kind = m.jit.exits[id].kind
-            if kind == Z_STEP || kind == Z_SLOW || kind == Z_PERFORM {
+            if kind == Z_WITH {
+                if begin_given(mut m, m.jit.exits[id], p.depth + room - m.jit.state[S_DEPTH], p.max_depth) { continue }
+            } else if kind == Z_STEP || kind == Z_SLOW || kind == Z_PERFORM {
                 aside = step_aside(mut m, m.jit.exits[id])
                 if aside == A_ON { continue }
             }
-            if kind != Z_FUEL && kind != Z_HEAP && p.fuel - m.jit.state[S_FUEL] < 4 { retire(mut m, entry) }
+            if kind != Z_FUEL && kind != Z_HEAP && p.fuel - m.jit.state[S_FUEL] < LEAST_STEPS { retire(mut m, entry) }
         }
         return rebuild_frames(mut m, mut p, id, below, aside)
     }
@@ -142,7 +152,11 @@ fn step_aside(mut m: Machine, x: Way) -> u64 {
         let filled = fill_cell(mut m, x.need.to_u64())
         m.ctx = ctx
         m.prompt = prompt
-        if !filled { return A_NO }
+        // Nothing else has changed, so machine code tries the request again where it is.
+        let go = m.jit.entries[(m.jit.resume_at[pc] - 1).to_u64()]
+        if !filled || go.taken != x.taken { return A_NO }
+        m.jit.state[S_TARGET] = go.addr
+        return A_ON
     } else if !stays_aside(op) || for_fast(op) { return A_NO }
     let sp = (m.jit.state[S_SP] - m.jit.stack_at) / 8
     let r0 = m.jit.scratch + 3
@@ -156,12 +170,6 @@ fn step_aside(mut m: Machine, x: Way) -> u64 {
     }
     // An instruction that reads the clause's resumption needs a real one.
     if resumes { for r in effects_at(m, pc).reads { if m.heap[r0 + r] == RESUME_WORD { return A_NO } } }
-    if x.kind == Z_PERFORM {
-        let go = m.jit.entries[(m.jit.resume_at[pc] - 1).to_u64()]
-        if go.taken != x.taken || !load_homes(mut m, go, r0, sp) { return A_NO }
-        m.jit.state[S_TARGET] = go.addr
-        return A_ON
-    }
     if op == I_FIELD && is_handler(m, m.heap[r0 + ins_b(w)]) { return A_NO }
     if op >= I_CALL_VALUE && op <= I_TAIL_VALUE && !is_plain(m.heap[r0 + ins_b(w)]) { return A_NO }
     let mode = m.jit.stack[sp + x.frame.to_u64() + 1]
@@ -247,6 +255,8 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
     let i = m.jit.found.len()
     let capture = false
     let cell = NO_V
+    let given = false
+    let inst: u64 = 0
     while i > 0 {
         i -= 1
         let f = m.jit.found[i]
@@ -255,7 +265,11 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
         let body: u64 = 0
         let resumption: u64 = 0
         if cell != NO_V {
-            resumption = open_answer(mut m, cell.to_u64(), way.taken)
+            resumption = open_answer(mut m, cell.to_u64(), inst, way.taken)
+            mode = 0
+            body = 1
+        }
+        if given {
             mode = 0
             body = 1
         }
@@ -269,7 +283,25 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
             mode = f.mode & 3
             body = f.mode >> 4 & 1
         }
+        if way.gone {
+            for j in way.from.to_u64()..way.to.to_u64() {
+                let q = m.jit.homes[j]
+                let v = home_value(m, q, f.sp)
+                if q.reg == HELD_INST { inst = v } else { m.val = v }
+            }
+            capture = false
+            given = false
+            cell = way.cell
+            continue
+        }
         let size = unit_regs(m, f.unit)
+        given = way.given || (f.exit && way.kind == Z_WITHOUT)
+        if given {
+            stand_given(mut m, way, f.sp, F_FUN | body | ((size + 2) << 8) | (mode << 40))
+            capture = false
+            cell = NO_V
+            continue
+        }
         let r0 = push(mut m, F_FUN | body, mode, size + 1) + 1
         if i == 0 && aside != A_NO {
             // What the instruction made of the frame.
@@ -288,6 +320,14 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
         if f.way == NO_REG {
             m.heap[r0 - 1] = raw(unit_entry(m, f.unit))
             let params = m.units[2 * f.unit + 1] >> 32
+            if m.jit.called[f.unit] >= CALLED_GIVEN {
+                let around = if m.jit.called[f.unit] == CALLED_GIVEN { params - 1 } else { params - 2 }
+                let frame = m.jit.state[S_REGS]
+                for r in 0..around { m.heap[r0 + r] = m.heap[(frame >> 3) + 3 + r] }
+                m.heap[r0 + around] = frame
+                if around + 1 < params { m.heap[r0 + around + 1] = m.jit.state[S_REGS + 1] }
+                break
+            }
             let captured = m.units[2 * f.unit + 1] & 0xFFFF_FFFF
             for r in 0..params { m.heap[r0 + r] = m.jit.state[S_REGS + r] }
             if captured > 0 {
@@ -299,7 +339,7 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
             for j in way.from.to_u64()..way.to.to_u64() {
                 let q = m.jit.homes[j]
                 let v = home_value(m, q, f.sp)
-                if q.reg == HELD_VALUE { m.val = v } else { m.heap[r0 + q.reg.to_u64()] = if v == RESUME_WORD { resumption } else { v } }
+                if q.reg == HELD_VALUE { m.val = v } else if q.reg == HELD_INST { inst = v } else { m.heap[r0 + q.reg.to_u64()] = if v == RESUME_WORD { resumption } else { v } }
             }
         }
         capture = way.capture
@@ -308,12 +348,17 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
     m.mode = outcome
     p.fuel = if kind == Z_FUEL { 0 } else { m.jit.state[S_FUEL] }
     if kind == Z_ANSWER {
-        let _ = open_answer(mut m, need, false)
+        let _ = open_answer(mut m, need, inst, false)
         p.val = m.val
     }
     p.fp = (m.k >> 3) + 3
     p.hp = m.hp
     p.depth = m.depth
+    if kind == Z_WITHOUT {
+        p.val = m.val
+        p.fp = m.k >> 3
+        return X_RETURN
+    }
     if aside == A_DONE {
         p.need = m.jit.exits[id].pc.to_u64()
         return X_DONE
@@ -326,7 +371,7 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
     }
     match kind {
         Z_STEP if for_fast(ins_op(m.bc[m.jit.exits[id].pc.to_u64()])) => X_RETRY
-        Z_STEP | Z_PERFORM => X_SLOW
+        Z_STEP | Z_PERFORM | Z_WITH => X_SLOW
         Z_ANSWER => {
             p.fp = m.k >> 3
             X_RETURN

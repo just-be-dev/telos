@@ -29,7 +29,9 @@ machine.
 | `target.blood`, `x64.blood`, `arm64.blood` | the low form to the code of this processor. Another one needs another such file |
 | `native.blood` | when a function is made, where machine code takes over, and when that is not worth it |
 | `leave.blood` | going in and coming out |
-| `requests.blood` | answering a request without leaving |
+| `given.blood`, `installs.blood` | `given`s, evidence and requests: who answers, found without leaving |
+| `requests.blood` | the requests that a clause answers, for the interpreter once it takes over |
+| `records.blood` | matching, taking apart and extending records |
 | `texts.blood` | short texts as numbers, so that comparing them is comparing words |
 | `memory.blood` | pages for code: the service `rt.Code` |
 | `compare.blood`, `dump.blood`, `disasm.blood` | for tests, and for whoever works on this (`cli/jd.blood` prints a program's code) |
@@ -42,7 +44,11 @@ in it. An instruction that only computes, such as making a record, needs no such
 Most handlers answer a request by computing something, so machine code calls the handler's clause like a function. If anything in the clause has to
 leave, the continuation that the interpreter would have made is made then.
 
-It does not have: `with`, state machines, a resumption used any other way than last, and arithmetic on big integers. Programs that spend
+A `given` works the same way. Its frames are written to the heap, since its body reads the variables around it there, but its body
+is called like a function, and the frames are put on the interpreter's stack only if something leaves.
+
+It does not have: implementations with a completion clause or a setup that calls something, state machines, a resumption used any other way than last, and
+arithmetic on big integers. Programs that spend
 their time there are no faster.
 
 ## Working on it

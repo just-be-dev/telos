@@ -86,6 +86,10 @@ pub const L_SHL_V: u8 = 43
 pub const L_SAR_V: u8 = 44
 /// d = the key of the text x (requests.blood).
 pub const L_KEY: u8 = 45
+/// d = word x + k of the rows (given.blood), x a plain number.
+pub const L_ROW: u8 = 47
+/// k frames are gone.
+pub const L_FREE: u8 = 46
 pub const SPEND_0: u64 = 16
 
 /// Word of the state: edit tokens up to this one no longer count.
@@ -97,6 +101,10 @@ pub const S_PROMPT: u64 = 12
 pub const S_TOKENS: u64 = 13
 /// Where the keys of the texts are.
 pub const S_KEYS: u64 = 14
+/// Where the rows are.
+pub const S_ROWS: u64 = 46
+/// What the alias of a `given` body is.
+pub const S_ALIAS: u64 = 15
 
 // Conditions: signed, except the last two, which test `x & y` (or `x & k`).
 pub const LT: u8 = 0
@@ -136,9 +144,20 @@ pub const Z_PERFORM: u8 = 5
 /// A clause returned the value held as `HELD_VALUE` to the request before `pc`: the interpreter
 /// goes on with its frame.
 pub const Z_ANSWER: u8 = 6
+/// A `given` is to be installed, and machine code goes on at entry `need` (installs.blood).
+pub const Z_WITH: u8 = 7
+/// The body of a `given` returned the value held as `HELD_VALUE`.
+pub const Z_WITHOUT: u8 = 8
 
 /// Not a register of the frame.
 pub const HELD_VALUE: u32 = 0xFFFF_0000
+/// Around the body of a `given`: the frame of the unit that holds it, the frame of the machine's own
+/// between the two, and the handler context.
+pub const HELD_FRAME: u32 = 0xFFFF_0001
+pub const HELD_TOP: u32 = 0xFFFF_0002
+pub const HELD_CTX: u32 = 0xFFFF_0003
+/// The installation that answers the request.
+pub const HELD_INST: u32 = 0xFFFF_0004
 
 /// In place of a clause's resumption while only machine code has it: no word looks like this.
 pub const RESUME_WORD: u64 = 7
@@ -154,6 +173,8 @@ pub struct Exit {
     pub to: u32
     /// The clause has taken its resumption.
     pub taken: bool
+    /// As `Site.gone`.
+    pub gone: bool = false
 }
 
 /// A call: what the frame holds while the callee runs. `pc` is the instruction after it.
@@ -169,6 +190,10 @@ pub struct Site {
     /// The cell of a request, whose callee is the clause that answers it, or `NO_V`.
     pub cell: u32
     pub taken: bool
+    /// The callee is the body of a `given`.
+    pub given: bool = false
+    /// The unit ends in this request: for the interpreter its frame is no more.
+    pub gone: bool = false
 }
 
 /// A place where the interpreter can go on in machine code: label `label`, at `pc`.
@@ -182,6 +207,8 @@ pub struct Entry {
     pub quiet: bool
     /// Where the clause holds a resumption that only machine code has.
     pub taken: bool
+    /// Only for exit `Z_WITH`.
+    pub given: bool = false
 }
 
 /// What a request in the code remembers of who answered it last, in words of the state from
@@ -220,4 +247,6 @@ pub struct LowUnit {
     pub body: bool
     /// The cells it uses (native.blood).
     pub cells: Vec<Cell>
+    /// The rows it is the first to use.
+    pub rows: Vec<RowKey>
 }

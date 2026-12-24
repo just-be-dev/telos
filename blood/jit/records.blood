@@ -1,0 +1,136 @@
+/// Records, in the low form. A record holds its fields as pairs, a symbol and a value, in the order of their
+/// names (value.blood), so two fields of the same record can be anywhere.
+namespace rt
+
+/// Go on two instructions further if register `a` is a record with the fields of pattern `p`, else to the next.
+fn Builder.has_shape(mut b: Builder, m: Machine, a: u64, p: u64) -> bool {
+    if m.code[p] != P_RECORD {
+        b.step_out()
+        return false
+    }
+    let f = b.now[a]
+    if f.kind == K_WORD || f.kind == K_SMALL || f.kind == K_BOOL || f.kind == K_OPREF || (f.kind == K_OBJECT && f.k != O_RECORD) {
+        b.go(m, b.pc + 1)
+        return false
+    }
+    let v = a.to_u32()
+    if f.kind != K_OBJECT {
+        let t = b.with_k(L_AND, v, 7)
+        b.go_if(m, t, NE, NO_V, TAG_PTR, b.pc + 1)
+        let h = b.load(v, 0)
+        let k = b.with_k(L_AND, h, 255)
+        b.go_if(m, k, NE, NO_V, O_RECORD, b.pc + 1)
+    }
+    let size = b.list_bytes(v)
+    let last = b.with_v(L_ADD_WRAP, v, size)
+    for i in 0..m.code[p + 1].to_u64() {
+        let q = b.fresh()
+        let more = b.new_label()
+        let found = b.new_label()
+        b.put(Low { op: L_ADD_WRAP, d: q, x: v, k: 16 })
+        b.place(more)
+        b.go_if(m, q, GT, last, 0, b.pc + 1)
+        let n = b.load(q, 0)
+        b.branch(n, EQ, raw(m.code[p + 3 + 2 * i].to_u64()), found)
+        b.put(Low { op: L_ADD_WRAP, d: q, x: q, k: 16 })
+        b.jump(more)
+        b.place(found)
+    }
+    b.know(a, object(O_RECORD, 0))
+    b.go(m, b.pc + 2)
+    false
+}
+
+/// Where a record is copied from and to, by the next pair, and its last one.
+struct Copying { from: u32, last: u32, to: u32, end: u32 }
+
+/// Register `x`, a record, is to be copied to a new one `o` with `more` bytes more.
+fn Builder.start_copy(mut b: Builder, x: u64, more: u64) -> (u32, Copying) {
+    let v = x.to_u32()
+    let size = b.list_bytes(v)
+    let want = b.with_k(L_ADD_WRAP, size, more)
+    b.leave_if(want, LT, 8)
+    let t = b.out()
+    let o = b.fresh()
+    b.put(Low { op: L_ALLOC, d: o, x: want, k: 1, t })
+    let up = b.with_k(L_SHL, want, 5)
+    let head = b.with_k(L_OR, up, O_RECORD)
+    b.put(Low { op: L_STORE, x: o, y: head })
+    b.fill_word(o, 1, 0)
+    let from = b.with_k(L_ADD_WRAP, v, 16)
+    let to = b.with_k(L_ADD_WRAP, o, 16)
+    (o, Copying { from, last: b.with_v(L_ADD_WRAP, v, size), to, end: b.with_v(L_ADD_WRAP, o, want) })
+}
+
+/// Copy the pair whose name is in `name`.
+fn Builder.copy_pair(mut b: Builder, c: Copying, name: u32) {
+    let v = b.load(c.from, 1)
+    b.put(Low { op: L_STORE, x: c.to, y: name })
+    b.put(Low { op: L_STORE, x: c.to, y: v, k: 8 })
+    b.put(Low { op: L_ADD_WRAP, d: c.to, x: c.to, k: 16 })
+    b.put(Low { op: L_ADD_WRAP, d: c.from, x: c.from, k: 16 })
+}
+
+/// Register `a` = the fields of the record in register `x` that pattern `p` does not name (`rest_of`).
+fn Builder.rest(mut b: Builder, m: Machine, a: u64, x: u64, p: u64) -> bool {
+    b.need_object(x, O_RECORD, 0)
+    if b.now[x].kind != K_OBJECT { return false }
+    let n = m.code[p + 1].to_u64()
+    // The pattern matched, so the record has them all.
+    let (o, c) = b.start_copy(x, 0u64.wrapping_sub(16 * n))
+    let more = b.new_label()
+    let skip = b.new_label()
+    let done = b.new_label()
+    b.place(more)
+    b.put(Low { op: L_BRANCH, cond: GT, x: c.from, y: c.last, t: done })
+    let name = b.load(c.from, 0)
+    for i in 0..n { b.branch(name, EQ, raw(m.code[p + 3 + 2 * i].to_u64()), skip) }
+    b.leave_if_v(c.to, GT, c.end)
+    b.copy_pair(c, name)
+    b.jump(more)
+    b.place(skip)
+    b.put(Low { op: L_ADD_WRAP, d: c.from, x: c.from, k: 16 })
+    b.jump(more)
+    b.place(done)
+    b.leave_if_v(c.to, LE, c.end)
+    b.set(a, o, object(O_RECORD, 0))
+    true
+}
+
+/// Register `a` = the record in register `x` and the fields `named`, each a symbol and a register, in the order
+/// of their names, that it does not have.
+fn Builder.extended(mut b: Builder, m: Machine, a: u64, x: u64, named: Vec<(u64, u64)>) -> bool {
+    b.need_object(x, O_RECORD, 0)
+    if b.now[x].kind != K_OBJECT { return false }
+    let (o, c) = b.start_copy(x, 16 * named.len())
+    for f in named {
+        let row = b.row(m, ROW_BEFORE, f.0, 0)
+        let more = b.new_label()
+        let here = b.new_label()
+        b.place(more)
+        b.put(Low { op: L_BRANCH, cond: GT, x: c.from, y: c.last, t: here })
+        let name = b.load(c.from, 0)
+        b.leave_if(name, EQ, raw(f.0))
+        b.leave_if(name, GE, raw(m.syms.len()))
+        let s = b.with_k(L_SHR, name, 3)
+        let r = b.with_k(L_ROW, s, row)
+        b.branch(r, EQ, 2, here)
+        b.leave_if(r, EQ, 0)
+        b.copy_pair(c, name)
+        b.jump(more)
+        b.place(here)
+        b.fill_word(c.to, 0, raw(f.0))
+        b.fill(c.to, 1, f.1)
+        b.put(Low { op: L_ADD_WRAP, d: c.to, x: c.to, k: 16 })
+    }
+    let more = b.new_label()
+    let done = b.new_label()
+    b.place(more)
+    b.put(Low { op: L_BRANCH, cond: GT, x: c.from, y: c.last, t: done })
+    let name = b.load(c.from, 0)
+    b.copy_pair(c, name)
+    b.jump(more)
+    b.place(done)
+    b.set(a, o, object(O_RECORD, 0))
+    true
+}

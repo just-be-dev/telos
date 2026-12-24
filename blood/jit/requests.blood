@@ -8,12 +8,23 @@
 /// heap and does then what was left out (`open_clause`).
 namespace rt
 
-/// Which units are clauses.
-fn clause_units(m: Machine) -> Vec<bool> {
-    let out = Vec.filled(m.unit_fun.len(), false)
-    for d in m.defs { if !d.machine { for u in d.units { if u < out.len() { out[u] = true } } } }
+/// Which units machine code calls that are no functions: `CALLED_*` by unit.
+fn called_units(m: Machine) -> Vec<u8> {
+    let out = Vec.filled(m.unit_fun.len(), CALLED_NOT)
+    for d in m.defs { if !d.machine { for u in d.units { if u < out.len() { out[u] = CALLED_CLAUSE } } } }
+    for pc in 1..m.bc.len() {
+        let w = m.bc[pc]
+        if ins_op(w) == I_WITH { out[ins_c(w)] = if m.code[m.bc_node[pc].to_u64() + 5].to_u64() == NO_SYM { CALLED_GIVEN } else { CALLED_ALIASED } }
+    }
     out
 }
+
+/// A function, or a unit that only the interpreter enters; a clause; the body of a `given`, without and with an
+/// alias, which is called with the frame around it and what the alias is.
+pub const CALLED_NOT: u8 = 0
+pub const CALLED_CLAUSE: u8 = 1
+pub const CALLED_GIVEN: u8 = 2
+pub const CALLED_ALIASED: u8 = 3
 
 @derive(Copy)
 struct Answer { inst: u64, prompt: u64, op: u64 }
@@ -28,9 +39,7 @@ fn answerer(m: Machine, effect: u64, op0: u64) -> Option<Answer> {
     if inst == 0 || !is_active(m, inst) || at(m, inst, IN_FORWARD) != 0 { return .None }
     let def = aux_of(m, inst)
     if m.defs[def].machine { return .None }
-    let own = m.defs[def].effect
-    let op = op0
-    if own != effect && m.effects[own].name != m.effects[effect].name && find_op(m, own, m.effects[effect].ops[op].name) is .Some(o) { op = o }
+    let op = own_op(m, def, effect, op0)
     let p = m.prompt
     while p != 0 && field(m, p, 1) != inst { p = field(m, p, 4) }
     if p == 0 { return .None }
@@ -64,10 +73,11 @@ fn fill_cell(mut m: Machine, i: u64) -> bool {
 /// What the cells hold may have moved.
 fn clear_cells(mut m: Machine) { for i in 0..m.jit.cells.len() { m.jit.state[m.jit.cells_at + CELL_WORDS * i + CELL_CTX] = RESUME_WORD } }
 
-/// The request of cell `i`, made by the unit on top of the stack, is being answered by a clause.
-fn open_answer(mut m: Machine, i: u64, taken: bool) -> u64 {
+/// The request of cell `i`, made by the unit on top of the stack, is being answered by a clause of `inst`.
+fn open_answer(mut m: Machine, i: u64, inst: u64, taken: bool) -> u64 {
     let c = m.jit.cells[i]
-    let .Some(a) = answerer(m, c.effect, c.op) else { return 0 }
-    open_clause(mut m, a.inst, a.prompt, a.op, c.node, c.capture)
+    let p = m.prompt
+    while p != 0 && field(m, p, 1) != inst { p = field(m, p, 4) }
+    open_clause(mut m, inst, p, own_op(m, aux_of(m, inst), c.effect, c.op), c.node, c.capture)
     if taken { take_resumption(mut m, m.k, false) } else { 0 }
 }

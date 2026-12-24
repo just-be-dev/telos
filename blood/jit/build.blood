@@ -30,6 +30,8 @@ struct Builder {
     /// The exits of the instruction at `pc` by kind, so that its checks share them.
     slow: u32
     step: u32
+    /// The words of the heap that it has asked for.
+    asked: u64
     /// The unit is a clause, called as `Low.L_CALL` says.
     clause: bool
     /// Keep a clause's resumption out of the heap while nothing needs it there.
@@ -54,6 +56,7 @@ pub fn unit_end(m: Machine, unit: u64) -> u64 {
 /// Whether the machine code of unit `u` can be called with its arguments in registers.
 pub fn is_direct(m: Machine, u: u64) -> bool {
     let w = m.units[2 * u + 1]
+    if u < m.jit.called.len() && m.jit.called[u] >= CALLED_GIVEN { return w & 0xFFFF_FFFF == 0 }
     (w >> 32) + (if w & 0xFFFF_FFFF == 0 { 0 } else { 1 }) <= MAX_ARGS
 }
 
@@ -73,11 +76,11 @@ fn build_with(m: Machine, unit: u64, lazy: bool) -> Option<Builder> {
     if end - start > MAX_UNIT_CODE || regs > MAX_UNIT_REGS { return .None }
     let n = end - start
     let b = Builder {
-        u: LowUnit { unit, code: [], vregs: regs, labels: 0, held: [], exits: [], sites: [], entries: [], needs: [], args: [], body: m.unit_fun[unit] == 0, cells: [] }
+        u: LowUnit { unit, code: [], vregs: regs, labels: 0, held: [], exits: [], sites: [], entries: [], needs: [], args: [], rows: [], body: m.unit_fun[unit] == 0, cells: [] }
         regs, start, end, live: liveness(m, start, end, regs)
         label: Vec.filled(n, NO_V), known: [], reached: [], entry: Vec.filled(n, false), quiet: Vec.filled(n, false)
-        now: Vec.filled(regs + 1, fact(K_NONE)), dry: true, grew: true, pc: start, slow: NO_V, step: NO_V
-        clause: unit < m.jit.clauses.len() && m.jit.clauses[unit], lazy, bad: false, cells_at: m.jit.cells_at + CELL_WORDS * m.jit.cells.len()
+        now: Vec.filled(regs + 1, fact(K_NONE)), dry: true, grew: true, pc: start, slow: NO_V, step: NO_V, asked: 0
+        clause: unit < m.jit.called.len() && m.jit.called[unit] != CALLED_NOT, lazy, bad: false, cells_at: m.jit.cells_at + CELL_WORDS * m.jit.cells.len()
     }
     b.find_labels(m)
     b.known = Vec.filled(b.u.labels * (regs + 1), fact(K_NONE))
@@ -104,6 +107,7 @@ fn Builder.reset(mut b: Builder) {
     b.u.entries.clear()
     b.u.needs.clear()
     b.u.cells.clear()
+    b.u.rows.clear()
     b.u.args.clear()
     b.u.vregs = b.regs
 }
@@ -117,7 +121,7 @@ fn Builder.mark(mut b: Builder, pc: u64) {
 /// Whether `op` is always for `step`.
 fn is_step_op(op: u64) -> bool {
     match op {
-        I_FAIL | I_BINARY | I_STEPPED | I_RECORD | I_TEXT | I_OPT_FIELD | I_ITEMS | I_SET_ITEM | I_PARTIAL | I_COMPLETE | I_FOR | I_PERFORM | I_MEMBER | I_WITH | I_LEAVE | I_INSTALLED | I_INCOMING | I_EVIDENCE | I_CLAUSE | I_RESUMPTION | I_IS_SHAPE | I_REST | I_NO_MATCH | I_NO_CLAUSE | I_NO_COMPLETION | I_UNKNOWN | I_IMMUTABLE | I_NO_ROW => true
+        I_BINARY | I_STEPPED | I_RECORD | I_TEXT | I_OPT_FIELD | I_ITEMS | I_SET_ITEM | I_PARTIAL | I_FOR | I_PERFORM | I_MEMBER | I_WITH | I_LEAVE | I_INSTALLED | I_CLAUSE | I_RESUMPTION | I_IS_SHAPE | I_NO_MATCH | I_NO_CLAUSE | I_NO_COMPLETION | I_UNKNOWN | I_IMMUTABLE | I_NO_ROW => true
         _ => false
     }
 }
@@ -137,12 +141,17 @@ fn Builder.find_labels(mut b: Builder, m: Machine) {
             }
             b.mark(pc + 1)
         }
+        if (op == I_FAIL || op == I_UNWRAP) && region_at(m, pc) != NO_REGION {
+            let z = m.regions[region_at(m, pc)].end
+            b.mark(z)
+            if z < b.end { b.entry[z - b.start] = true }
+        }
         // Where a request goes on once its cell is filled.
         if op == I_PERFORM || op == I_MEMBER {
             b.mark(pc)
             b.quiet[pc - b.start] = true
         }
-        if is_step_op(op) || is_call(op) || stays_aside(op) {
+        if is_step_op(op) || is_call(op) || (stays_aside(op) && op != I_EVIDENCE && op != I_INCOMING) {
             for t in e.next {
                 b.mark(t)
                 if t < b.end { if is_step_op(op) || is_call(op) { b.entry[t - b.start] = true } else { b.quiet[t - b.start] = true } }
@@ -380,7 +389,9 @@ fn Builder.list_bytes(mut b: Builder, r: u32) -> u32 {
 }
 
 fn Builder.alloc(mut b: Builder, words: u64) -> u32 {
-    let t = b.new_exit(Z_HEAP, b.pc, words)
+    // The instruction starts again once there is room, so it asks for all it takes.
+    b.asked += words
+    let t = b.new_exit(Z_HEAP, b.pc, b.asked)
     let d = b.fresh()
     b.put(Low { op: L_ALLOC, d, k: words, t })
     d
@@ -418,7 +429,16 @@ fn Builder.pass(mut b: Builder, m: Machine) {
     let direct = is_direct(m, b.u.unit) && (!b.u.body || b.clause)
     for r in 0..b.regs { b.now[r] = if r < params + captured || !direct { fact(K_ANY) } else { word_fact(0) } }
     b.now[b.regs] = word_fact(0)
-    if direct {
+    if direct && m.jit.called[b.u.unit] >= CALLED_GIVEN {
+        // Of the frames around it, only the nearest arrives: that one holds the others.
+        let around = if m.jit.called[b.u.unit] == CALLED_GIVEN { params - 1 } else { params - 2 }
+        let frame = b.fresh()
+        b.put(Low { op: L_PARAM, d: frame, k: 0 })
+        if around + 1 < params { b.put(Low { op: L_PARAM, d: (around + 1).to_u32(), k: 1 }) }
+        for r in 0..around { if b.live.has(b.start, r) { b.put(Low { op: L_LOAD, d: r.to_u32(), x: frame, k: 8 * (3 + r) }) } }
+        b.put(Low { op: L_MOVE, d: around.to_u32(), x: frame })
+        for r in params..b.regs { if b.live.has(b.start, r) { b.put(Low { op: L_CONST, d: r.to_u32(), k: 0 }) } }
+    } else if direct {
         for r in 0..params { if b.live.has(b.start, r) { b.put(Low { op: L_PARAM, d: r.to_u32(), k: r }) } }
         if captured > 0 {
             let env = b.fresh()
@@ -436,6 +456,7 @@ fn Builder.pass(mut b: Builder, m: Machine) {
         b.pc = pc
         b.slow = NO_V
         b.step = NO_V
+        b.asked = 0
         let i = pc - b.start
         if b.label[i] != NO_V {
             if falls { b.flow(m, pc) }
@@ -489,7 +510,6 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
         b.put(Low { op: L_LEAVE, t })
         return false
     }
-    if op >= I_IF_LT && op <= I_IF_NE_I { return b.compare(m, op, a, x, imm_b(w), c) }
     if op == I_EQ || op == I_NE {
         let yes = b.new_label()
         let no = b.new_label()
@@ -514,6 +534,7 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
         b.place(if op == I_IF_EQ { no } else { yes })
         return true
     }
+    if op >= I_IF_LT && op <= I_IF_NE_I { return b.compare(m, op, a, x, imm_b(w), c) }
     if op >= I_LT && op <= I_NE {
         b.need_smalls(x, c)
         let d = b.fresh()
@@ -656,7 +677,14 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
             let n = m.units[2 * c + 1] & 0xFFFF_FFFF
             b.object(a, O_CLOSURE | (n << 8) | (c << 40), false, x, n)
         }
+        I_EVIDENCE | I_INCOMING => {
+            let node = m.bc_node[pc].to_u64()
+            let ctx = b.state(S_CTX)
+            let v = if op == I_EVIDENCE { b.evidence(m, ctx, c, UNIT) } else { b.evidence(m, ctx, m.code[node + 4].to_u64(), imm(IMM_EFFECT, m.code[node + 3].to_u64())) }
+            b.set(a, v, fact(K_ANY))
+        }
         I_FIELD => {
+            if b.select(m, a, x, c) { return true }
             b.need_object(x, O_RECORD, 0)
             if b.now[x].kind != K_OBJECT { return false }
             b.field(a, x, c)
@@ -729,8 +757,39 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
             b.replace_item(a, x, c & 1 == 1)
             if b.now[x].kind == K_WORD && !b.now[x].small() { return false }
         }
-        I_ABSENT | I_UNWRAP => {
-            b.need_object(x, O_VARIANT, if op == I_ABSENT { C_SOME } else { C_OK })
+        I_UNWRAP => {
+            let f = b.now[x]
+            if f != object(O_VARIANT, C_OK) {
+                if f.kind != K_ANY && f.kind != K_FINE {
+                    b.leave()
+                    return false
+                }
+                let r = x.to_u32()
+                let t = b.with_k(L_AND, r, 7)
+                b.leave_if(t, NE, TAG_PTR)
+                let h = b.load(r, 0)
+                let fine = b.new_label()
+                b.branch(h, EQ, O_VARIANT | (1 << 8) | (C_OK << 40), fine)
+                b.leave_if(h, NE, O_VARIANT | (1 << 8) | (C_ERR << 40))
+                let e = b.load(r, 1)
+                let now = b.now.clone()
+                b.raise(m, e)
+                b.now = move now
+                b.place(fine)
+                b.know(x, object(O_VARIANT, C_OK))
+            }
+            let v = b.load(x.to_u32(), 1)
+            b.set(a, v, fact(K_ANY))
+        }
+        I_COMPLETE => {
+            if c != WRAP_OK && c != WRAP_SOME {
+                b.step_out()
+                return false
+            }
+            b.object(a, O_VARIANT | (1 << 8) | ((if c == WRAP_OK { C_OK } else { C_SOME }) << 40), false, x, 1)
+        }
+        I_ABSENT => {
+            b.need_object(x, O_VARIANT, C_SOME)
             if b.now[x].kind != K_OBJECT { return false }
             let v = b.load(x.to_u32(), 1)
             b.set(a, v, fact(K_ANY))
@@ -765,6 +824,8 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
             b.go(m, pc + 2)
             return false
         }
+        I_IS_SHAPE => return b.has_shape(m, a, c)
+        I_REST => return b.rest(m, a, x, c)
         I_IS_INT => {
             let k = imm_bc(w)
             let f = b.now[a]
@@ -814,16 +875,22 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
         I_CALL_VALUE | I_CALL_VALUE_CAPTURE | I_TAIL_VALUE => return b.call_value(m, op, a, x, c)
         I_PERFORM => {
             let r = m.requests[c]
-            return b.perform(m, a, x, r.args, Cell { effect: r.effect, op: r.op, node: m.bc_node[pc].to_u64(), capture: r.capture })
+            return b.request(m, a, x, r.args, Cell { effect: r.effect, op: r.op, node: m.bc_node[pc].to_u64(), capture: r.capture }, NO_V)
         }
         I_MEMBER => {
             let f = b.now[x]
             let node = m.bc_node[pc].to_u64()
             if f.kind == K_WORD && is_imm(f.k, IMM_EFFECT) && m.code[node + 5] == 0 {
                 let effect = f.k >> 8
-                if find_op(m, effect, m.code[node + 4].to_u64()) is .Some(o) && m.effects[effect].ops[o].arity == 0 { return b.perform(m, a, x, 0, Cell { effect, op: o, node, capture: true }) }
+                if find_op(m, effect, m.code[node + 4].to_u64()) is .Some(o) && m.effects[effect].ops[o].arity == 0 { return b.request(m, a, x, 0, Cell { effect, op: o, node, capture: true }, NO_V) }
             }
             b.step_out()
+            return false
+        }
+        I_WITH => return b.given(m, a, x, c)
+        I_FAIL => {
+            let e = b.reg(a)
+            b.raise(m, e)
             return false
         }
         I_RESUMPTION => {
@@ -1021,8 +1088,13 @@ fn Builder.record(mut b: Builder, m: Machine, a: u64, x: u64) -> bool {
     let node = m.bc_node[b.pc].to_u64()
     let n = m.code[node + 3].to_u64()
     let order: Vec<(u64, u64)> = []
+    let spread = NO_REG
     for i in 0..n {
         let s = m.code[node + 4 + 2 * i].to_u64()
+        if s == NO_SYM && spread == NO_REG {
+            spread = x + i
+            continue
+        }
         if s == NO_SYM {
             b.step_out()
             return false
@@ -1040,6 +1112,7 @@ fn Builder.record(mut b: Builder, m: Machine, a: u64, x: u64) -> bool {
             order[j] = (s, i)
         }
     }
+    if spread != NO_REG { return b.extended(m, a, spread, [(f.0, x + f.1) for f in order]) }
     let size = 1 + 2 * order.len()
     let o = b.alloc(1 + size)
     b.fill_word(o, 0, O_RECORD | (size << 8))
@@ -1247,7 +1320,7 @@ fn Builder.step_out(mut b: Builder) {
 /// the call that ends the clause, may use it, and the clause may not end otherwise.
 fn Builder.fits_clause(b: Builder, m: Machine, op: u64, a: u64, x: u64, c: u64) -> bool {
     if op == I_TAIL_VALUE { return b.resumes(x) && c == 1 && !b.resumes(x + 1) }
-    if op == I_RETURN || op == I_RETURN_CHECKED || op == I_TAIL { return false }
+    if op == I_RETURN || op == I_RETURN_CHECKED || op == I_TAIL || op == I_WITH { return false }
     if op == I_MOVE || op == I_MOVE_CHECKED || (op == I_CHECK && !b.resumes(a)) { return true }
     let e = effects_at(m, b.pc)
     if e.all { return false }
@@ -1429,8 +1502,9 @@ fn Builder.replace_item(mut b: Builder, a: u64, x: u64, boxed: bool) {
     if i.kind == K_WORD && !i.small() { return }
     let list = b.fresh()
     let token = b.fresh()
+    let p = NO_V
     if boxed {
-        let p = b.reg(a)
+        p = b.reg(a)
         b.put(Low { op: L_LOAD, d: list, x: p, k: 8 })
         b.put(Low { op: L_LOAD, d: token, x: p, k: 16 })
     } else {
@@ -1448,17 +1522,48 @@ fn Builder.replace_item(mut b: Builder, a: u64, x: u64, boxed: bool) {
     let last = b.with_k(L_SUB_WRAP, size, 8)
     let at_ = b.reg(x)
     b.leave_if_v(at_, ABOVE, last)
-    let loans = b.fresh()
-    b.put(Low { op: L_STATE, d: loans, k: S_LOANS })
-    b.leave_if_v(token, BELOW_OR_SAME, loans)
-    let owner = b.load(list, 1)
-    b.leave_if_v(owner, NE, token)
     let v = b.reg(x + 1)
+    let copy = b.new_label()
+    let given = b.new_label()
+    let more = b.new_label()
+    let own = b.new_label()
+    let loans = b.state(S_LOANS)
+    b.put(Low { op: L_BRANCH, cond: BELOW_OR_SAME, x: token, y: loans, t: copy })
+    let owner = b.load(list, 1)
+    b.put(Low { op: L_BRANCH, cond: EQ, x: owner, y: token, t: own })
+    // The list may be somebody else's too: this binding gets its own (`copy_container`).
+    b.place(copy)
+    let t = b.out()
+    let o = b.fresh()
+    b.put(Low { op: L_ALLOC, d: o, x: size, k: 1, t })
+    b.put(Low { op: L_BRANCH, cond: BELOW, x: loans, y: token, t: given })
+    let tokens = b.state(S_TOKENS)
+    b.put(Low { op: L_ADD_WRAP, d: token, x: tokens, k: 8 })
+    b.put(Low { op: L_SET_STATE, x: token, k: S_TOKENS })
+    b.place(given)
+    let up = b.with_k(L_SHL, size, 5)
+    let head = b.with_k(L_OR, up, O_LIST)
+    b.put(Low { op: L_STORE, x: o, y: head })
+    b.put(Low { op: L_STORE, x: o, y: token, k: 8 })
+    let i = b.fresh()
+    b.put(Low { op: L_MOVE, d: i, x: last })
+    b.place(more)
+    let item = b.fresh()
+    b.put(Low { op: L_LOAD_AT, d: item, x: list, y: i, k: 8 })
+    b.put(Low { op: L_STORE_AT, d: item, x: o, y: i, k: 8 })
+    let next = b.with_k(L_SUB_WRAP, i, 8)
+    b.put(Low { op: L_MOVE, d: i, x: next })
+    b.put(Low { op: L_BRANCH, cond: GT, x: i, k: 0, t: more })
+    b.put(Low { op: L_MOVE, d: list, x: o })
+    if boxed {
+        b.put(Low { op: L_STORE, x: p, y: list, k: 8 })
+        b.put(Low { op: L_STORE, x: p, y: token, k: 16 })
+    }
+    b.place(own)
     b.put(Low { op: L_STORE_AT, d: v, x: list, y: at_, k: 16 })
-    // The machine may have made a copy, under a new token.
     if !boxed {
-        b.know(a, fact(K_ANY))
-        b.know(a + 1, fact(K_ANY))
+        b.set(a, list, object(O_LIST, 0))
+        b.set(a + 1, token, fact(K_ANY))
     }
 }
 
@@ -1495,6 +1600,27 @@ fn Builder.is_ctor(mut b: Builder, m: Machine, a: u64, c: u64) -> bool {
 }
 
 // --- calls ----------------------------------------------------------------------------------
+
+/// Fail with the error `e`: the `(...)` block around it, or the function, takes it as an `Err`.
+fn Builder.raise(mut b: Builder, m: Machine, e: u32) {
+    let q = region_at(m, b.pc)
+    if (q == NO_REGION && b.u.body) || (q != NO_REGION && m.regions[q].end >= b.end) { return b.step_out() }
+    let o = b.alloc(2)
+    let t = b.new_exit(Z_STEP, b.pc, 0)
+    // The steps that raise it, unwind to there and, from a function, go back to the caller.
+    if q == NO_REGION {
+        // Whoever made machine code run may be no function.
+        b.put(Low { op: L_INNER, t })
+        b.put(Low { op: L_SPEND, k: (4 << 8) | (SPEND_0 + 3), t })
+    } else { b.put(Low { op: L_SPEND, k: (3 << 8) | (SPEND_0 + 2), t }) }
+    b.fill_word(o, 0, O_VARIANT | (1 << 8) | (C_ERR << 40))
+    b.put(Low { op: L_STORE, x: o, y: e, k: 8 })
+    if q == NO_REGION { return b.put(Low { op: L_RETURN, x: o }) }
+    let z = m.regions[q]
+    b.set(z.dst, o, object(O_VARIANT, C_ERR))
+    b.flow(m, z.end)
+    b.jump(b.label[z.end - b.start])
+}
 
 /// Count the step and the frame of a call.
 fn Builder.count_call(mut b: Builder, frame: bool) {
@@ -1546,63 +1672,6 @@ fn Builder.call(mut b: Builder, m: Machine, op: u64, a: u64, x: u64, u: u64) -> 
     b.finish_call(op, a, x, n, NO_V, NO_V, u)
 }
 
-/// A request with the `n` arguments from register `x`, whose answer goes to register `a`.
-fn Builder.perform(mut b: Builder, m: Machine, a: u64, x: u64, n: u64, c: Cell) -> bool {
-    if n + 2 > MAX_ARGS || m.effects[c.effect].host_only {
-        b.step_out()
-        return false
-    }
-    let i = b.u.cells.len()
-    if !b.dry { b.u.cells.push(c) }
-    let at_ = b.cells_at + CELL_WORDS * i
-    let t = b.new_exit(Z_PERFORM, b.pc, m.jit.cells.len() + i)
-    let ctx = b.state(S_CTX)
-    let ctx2 = b.state(at_ + CELL_CTX)
-    b.put(Low { op: L_LEAVE_IF, cond: NE, x: ctx, y: ctx2, t })
-    let prompt = b.state(S_PROMPT)
-    let prompt2 = b.state(at_ + CELL_PROMPT)
-    b.put(Low { op: L_LEAVE_IF, cond: NE, x: prompt, y: prompt2, t })
-    let inst = b.state(at_ + CELL_INST)
-    let active = b.load(inst, 1 + IN_ACTIVE)
-    b.put(Low { op: L_LEAVE_IF, cond: EQ, x: active, k: 0, t })
-    // The step that makes the request, and the pause that could follow it.
-    // Both are there before either is taken, since the exit gives nothing back.
-    b.put(Low { op: L_SPEND, k: (8 << 8) | SPEND_0, t })
-    b.put(Low { op: L_ROOM, k: 2, t })
-    b.put(Low { op: L_SPEND, k: SPEND_0 + 1, t })
-    let outer = b.state(at_ + CELL_OUTER)
-    b.put(Low { op: L_SET_STATE, x: outer, k: S_CTX })
-    let below = b.state(at_ + CELL_BELOW)
-    b.put(Low { op: L_SET_STATE, x: below, k: S_PROMPT })
-    let env = b.load(inst, 1 + IN_ENV)
-    let own = b.load(inst, 1 + IN_STATE)
-    let unit = b.state(at_ + CELL_UNIT)
-    let d = b.fresh()
-    if !b.dry {
-        let args: Vec<u32> = []
-        for j in 0..n { args.push(b.reg(x + j)) }
-        args.push(env)
-        args.push(own)
-        let first = b.u.args.len().to_u32()
-        for v in args { b.u.args.push(v) }
-        let (from, to) = b.hold(b.pc + 1, a)
-        let taken = b.taken()
-        b.u.sites.push(Site { pc: (b.pc + 1).to_u32(), capture: c.capture, from, to, first, count: (n + 2).to_u32(), cell: (m.jit.cells.len() + i).to_u32(), taken })
-        b.put(Low { op: L_CALL, d, x: unit, t: (b.u.sites.len() - 1).to_u32() })
-        // Back from the clause: an `error` value, or no steps left, is for the interpreter.
-        let (kept, _) = b.hold(b.pc + 1, a)
-        b.u.held.push(Held { reg: HELD_VALUE, v: d, k: 0 })
-        b.u.exits.push(Exit { pc: (b.pc + 1).to_u32(), kind: Z_ANSWER, need: (m.jit.cells.len() + i).to_u32(), from: kept, to: b.u.held.len().to_u32(), taken })
-        let back = (b.u.exits.len() - 1).to_u32()
-        if !c.capture { b.put(Low { op: L_NO_ERROR, x: d, t: back }) }
-        b.put(Low { op: L_SPEND, k: (4 << 8) | (SPEND_0 + 3), t: back })
-        b.put(Low { op: L_SET_STATE, x: ctx, k: S_CTX })
-        b.put(Low { op: L_SET_STATE, x: prompt, k: S_PROMPT })
-    }
-    b.set(a, d, fact(if c.capture { K_ANY } else { K_FINE }))
-    true
-}
-
 fn Builder.state(mut b: Builder, word: u64) -> u32 {
     let d = b.fresh()
     b.put(Low { op: L_STATE, d, k: word })
@@ -1634,7 +1703,23 @@ fn Builder.call_value(mut b: Builder, m: Machine, op: u64, a: u64, x: u64, n: u6
         b.filled(a, x + 1, if m.limits.max_list_items < 4096 { m.limits.max_list_items } else { 4096 })
         return true
     }
-    if f.kind == K_WORD || f.kind == K_OBJECT {
+    if f.kind == K_WORD && is_imm(f.k, IMM_HANDLER) && op != I_TAIL_VALUE && m.defs[f.k >> 8].params.len() == n {
+        let o = b.alloc(1 + n)
+        b.delivered()
+        b.fill_word(o, 0, O_CONFIG | (n << 8) | (f.k >> 8 << 40))
+        for i in 0..n { b.fill(o, 1 + i, x + 1 + i) }
+        b.set(a, o, object(O_CONFIG, f.k >> 8))
+        return true
+    }
+    if f.kind == K_OPREF {
+        let effect = f.k >> 40
+        let o = f.k >> 8 & 0xFFFF_FFFF
+        if m.effects[effect].ops[o].arity == n {
+            let to = b.load(x.to_u32(), 2)
+            return b.request(m, a, x + 1, n, Cell { effect, op: o, node: m.bc_node[b.pc].to_u64(), capture: op == I_CALL_VALUE_CAPTURE }, to, op == I_TAIL_VALUE && b.u.body)
+        }
+    }
+    if f.kind == K_WORD || f.kind == K_OBJECT || f.kind == K_OPREF {
         // The callee is known.
         let u: u64 = if f.kind == K_WORD && is_imm(f.k, IMM_FN) { f.k >> 8 } else if f.kind == K_OBJECT && f.k & 255 == O_CLOSURE { f.k >> 40 } else { NO_REG }
         if u == NO_REG || !is_direct(m, u) || m.units[2 * u + 1] >> 32 != n {

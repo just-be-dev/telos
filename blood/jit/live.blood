@@ -151,6 +151,14 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
             e.next = [pc + 2, pc + 1]
         }
         I_CLAUSE => {}
+        I_WITH => {
+            let o = outer_uses(m, pc)
+            e.reads.push(b)
+            for r in 0..o.around { e.reads.push(r) }
+            for r in o.reads { e.reads.push(r) }
+            for t in o.leaves { e.next.push(t) }
+            e.writes.push(a)
+        }
         I_RESUMPTION => if c != 1 { e.writes.push(a) }
         I_INSTALLED | I_LEAVE | I_NO_MATCH | I_NO_CLAUSE | I_NO_COMPLETION | I_UNKNOWN | I_IMMUTABLE | I_NO_ROW => {
             e.all = true
@@ -159,6 +167,53 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
         _ => e.all = true
     }
     e
+}
+
+/// What the body of a `given` does with the frame around it.
+struct Outer {
+    /// How many frames are around that one: the registers that hold them come first.
+    around: u64
+    reads: Vec<u64>
+    writes: Vec<u64>
+    /// Where control goes in that unit when it leaves the body without a value.
+    leaves: Vec<u64>
+}
+
+/// The same for the `given` at `pc`.
+fn outer_uses(m: Machine, pc: u64) -> Outer {
+    let u = ins_c(m.bc[pc])
+    let params = m.units[2 * u + 1] >> 32
+    let aliased = m.code[m.bc_node[pc].to_u64() + 5].to_u64() != NO_SYM
+    let o = Outer { around: if aliased { params - 2 } else { params - 1 }, reads: [], writes: [], leaves: [] }
+    let own = unit_at(m, pc)
+    add_uses(m, u, unit_entry(m, own), unit_end(m, own), mut o)
+    o
+}
+
+fn add_uses(m: Machine, u: u64, start: u64, end: u64, mut o: Outer) {
+    for pc in unit_entry(m, u)..unit_end(m, u) {
+        let w = m.bc[pc]
+        let c = ins_c(w)
+        match ins_op(w) {
+            I_OUTER => if ins_b(w) == o.around {
+                o.reads.push(c & 0xFFFF)
+                if c >> 16 != 0 { o.writes.push((c & 0xFFFF) + 1) }
+            }
+            I_SET_OUTER => if ins_b(w) == o.around {
+                o.writes.push(c & 0xFFFF)
+                if c >> 16 != 0 { o.writes.push((c & 0xFFFF) + 1) }
+            }
+            I_PLACE => if c & 3 == 2 && ins_a(w) == o.around {
+                for r in [c >> 3, (c >> 3) + 1] {
+                    o.reads.push(r)
+                    o.writes.push(r)
+                }
+            }
+            I_WITH => add_uses(m, c, start, end, mut o)
+            I_LEAVE => if c != NO_LABEL && m.labels[c] >= start && m.labels[c] < end { o.leaves.push(m.labels[c]) }
+            _ => {}
+        }
+    }
 }
 
 /// For each instruction of `start..end`, a set of `regs` bits.

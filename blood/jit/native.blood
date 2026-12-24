@@ -50,7 +50,7 @@ pub const I_ENTER: u64 = 140
 struct Home { reg: u32, place: u32, k: u64, need: Fact }
 
 @derive(Copy)
-struct Way { unit: u32, pc: u32, kind: u8, capture: bool, need: u32, from: u32, to: u32, frame: u32, addr: u64, cell: u32 = NO_V, taken: bool = false, uses: u32 = 0, idle: u32 = 0 }
+struct Way { unit: u32, pc: u32, kind: u8, capture: bool, need: u32, from: u32, to: u32, frame: u32, addr: u64, cell: u32 = NO_V, taken: bool = false, given: bool = false, gone: bool = false, uses: u32 = 0, idle: u32 = 0 }
 
 const NO_WAY: Way = Way { unit: 0, pc: 0, kind: 0, capture: false, need: 0, from: 0, to: 0, frame: 0, addr: 0, cell: NO_V, taken: false, uses: 0, idle: 0 }
 
@@ -90,8 +90,14 @@ pub struct Jit {
     patience: u64
     /// The frames of the exit at hand.
     found: Vec<NativeFrame>
-    /// Which units are clauses, and the requests whose clause may be called (requests.blood).
-    clauses: Vec<bool>
+    /// By definition of an implementation: whether its setup only computes; 0: not known yet.
+    setups: Vec<u8>
+    /// What machine code looks up (given.blood), and how much of it when it last heard.
+    rows: Vec<u64>
+    row_keys: Vec<RowKey>
+    rowed: u64
+    /// Which units machine code calls that are no functions, and the requests whose clause may be called (requests.blood).
+    called: Vec<u8>
     cells: Vec<Cell>
     /// The state word of the first cell.
     cells_at: u64
@@ -113,7 +119,7 @@ const NEVER: u32 = 0xFFFF_FFFE
 pub fn Jit.off() -> Jit {
     Jit {
         on: false, warm: WARM, pages: 0, used: 0, common: Common { enter: 0, leave: 0, returned: 0, uncompiled: 0, is_error: 0, give: 0 }
-        state: [], stack: [], stack_at: 0, code: [], entry_at: [], resume_at: [], scratch: 0, keys: [], keyed: 0, count: [], homes: [], exits: [], entries: [], sites: [], retired: [], turns: 0, patience: FIRST_RECALL, found: [], clauses: [], cells: [], cells_at: 0, collected: 0, units: 0
+        state: [], stack: [], stack_at: 0, code: [], entry_at: [], resume_at: [], scratch: 0, keys: [], keyed: 0, count: [], homes: [], exits: [], entries: [], sites: [], retired: [], turns: 0, patience: FIRST_RECALL, found: [], setups: [], rows: [], row_keys: [], rowed: 0, called: [], cells: [], cells_at: 0, collected: 0, units: 0
     }
 }
 
@@ -137,7 +143,8 @@ pub fn use_native(mut m: Machine, warm: u32 = WARM) {
         let w = m.bc[pc]
         if is_jump(ins_op(w)) && ins_c(w) <= pc { patch(mut m, ins_c(w)) }
     }
-    m.jit.clauses = clause_units(m)
+    m.jit.called = called_units(m)
+    m.jit.setups = Vec.filled(m.defs.len(), 0)
     m.jit.cells_at = S_TABLE + 2 * n
     for i in 0..m.strs.len() { m.jit.keys.push(text_key(m.strs[i])) }
     m.jit.warm = warm
@@ -206,14 +213,15 @@ fn compile_native(mut m: Machine, u: u64) needs { Code } {
     }
     let frame = (made.frame / 8).to_u32()
     let unit = u.to_u32()
-    for e in low.exits { m.jit.exits.push(Way { unit, pc: e.pc, kind: e.kind, capture: false, need: e.need, from: e.from + base, to: e.to + base, frame, addr: 0, taken: e.taken }) }
+    for e in low.exits { m.jit.exits.push(Way { unit, pc: e.pc, kind: e.kind, capture: false, need: if e.kind == Z_WITH { e.need + m.jit.entries.len().to_u32() } else { e.need }, from: e.from + base, to: e.to + base, frame, addr: 0, taken: e.taken, gone: e.gone }) }
     for i in 0..low.sites.len() {
         let s = low.sites[i]
-        if made.returns[i] != 0 { m.jit.sites.push(Way { unit, pc: s.pc, kind: 0, capture: s.capture, need: 0, from: s.from + base, to: s.to + base, frame, addr: m.jit.pages + made.returns[i], cell: s.cell, taken: s.taken }) }
+        if made.returns[i] != 0 { m.jit.sites.push(Way { unit, pc: s.pc, kind: 0, capture: s.capture, need: 0, from: s.from + base, to: s.to + base, frame, addr: m.jit.pages + made.returns[i], cell: s.cell, taken: s.taken, given: s.given, gone: s.gone }) }
     }
     for i in 0..low.entries.len() {
         let e = low.entries[i]
         m.jit.entries.push(Way { unit, pc: e.pc, kind: 0, capture: false, need: 0, from: e.from + base, to: e.to + base, frame, addr: m.jit.pages + made.entries[i], taken: e.taken })
+        if e.given { continue }
         let pc = e.pc.to_u64()
         m.jit.resume_at[pc] = m.jit.entries.len().to_u32()
         // The interpreter has a resumption where machine code only knows that there is one.
@@ -222,11 +230,15 @@ fn compile_native(mut m: Machine, u: u64) needs { Code } {
             patch(mut m, pc)
         }
     }
+    for r in low.rows {
+        for w in row_words(m, r) { m.jit.rows.push(w) }
+        m.jit.row_keys.push(r)
+    }
     for c in low.cells {
         m.jit.state[m.jit.cells_at + CELL_WORDS * m.jit.cells.len()] = RESUME_WORD
         m.jit.cells.push(c)
     }
-    if is_direct(m, u) && (!low.body || m.jit.clauses[u]) { m.jit.state[S_TABLE + u] = m.jit.pages + made.start }
+    if is_direct(m, u) && (!low.body || m.jit.called[u] != CALLED_NOT) { m.jit.state[S_TABLE + u] = m.jit.pages + made.start }
     m.jit.count[u] = DONE
     recall(mut m)
     m.jit.units += 1

@@ -20,6 +20,9 @@ pub const K_WORD: u8 = 5
 /// A pointer to an object whose header is `k` in the bits of `HEAD_MASK`: kind and `aux`.
 pub const K_OBJECT: u8 = 6
 
+/// A pointer to operation `k >> 8 & 0xFFFF_FFFF` of an installation, `k` else as above.
+pub const K_OPREF: u8 = 7
+
 /// The kind and the `aux` of a header, without its size.
 pub const HEAD_MASK: u64 = 0xFFFF_FF00_0000_00FF
 
@@ -32,7 +35,7 @@ pub fn word_fact(w: u64) -> Fact { Fact { kind: K_WORD, k: w } }
 /// Whether `f` rules out an `error` value.
 pub fn Fact.fine(f: Fact, m: Machine) -> bool {
     match f.kind {
-        K_SMALL | K_BOOL | K_FINE => true
+        K_SMALL | K_BOOL | K_FINE | K_OPREF => true
         K_WORD => !is_error(m, f.k)
         K_OBJECT => f.k & 255 != O_VARIANT || m.ctor_info[f.k >> 40] & 1 == 0
         _ => false
@@ -59,6 +62,7 @@ pub fn Fact.holds(f: Fact, m: Machine, w: u64) -> bool {
         K_BOOL => w == TRUE || w == FALSE
         K_FINE => !is_error(m, w)
         K_WORD => w == f.k
+        K_OPREF => w & 7 == TAG_PTR && m.heap[w >> 3] & HEAD_MASK == f.k & HEAD_MASK && m.heap[(w >> 3) + 1] == raw(f.k >> 8 & 0xFFFF_FFFF)
         _ => w & 7 == TAG_PTR && m.heap[w >> 3] & HEAD_MASK == f.k
     }
 }
