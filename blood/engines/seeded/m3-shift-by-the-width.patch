@@ -1,0 +1,14 @@
+Found as: shift_right of type
+diff --git a/blood/runtime/fast.blood b/blood/runtime/fast.blood
+index ecb344e..bea1ef8 100644
+--- a/blood/runtime/fast.blood
++++ b/blood/runtime/fast.blood
+@@ -86,7 +86,7 @@ pub struct Pace {
+         10 => n & k, 11 => n | k, 12 => n ^ k, 13 => n ^ 0xFFFF_FFFF_FFFF_FFFF
+         14 => { if k >= bits { return NOPE }; n << k }
+         // `n` is a value of the type, so an unsigned one fills with zeros.
+-        15 => { if k >= bits { return NOPE }; (n.to_i64() >> k.to_i64()).to_u64() }
++        15 => { if k > bits { return NOPE }; (n.to_i64() >> k.to_i64()).to_u64() }
+         _ => { return NOPE }
+     }
+     let gone = 64 - bits

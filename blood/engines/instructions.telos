@@ -1,0 +1,156 @@
+// Every instruction that a verified program's code can hold, but those of long lists and of a clause's continuation.
+// `states.blood` takes the instructions of these functions one by one.
+error Bad
+error Worse(n: Int)
+type Shape = Dot | Box(w: Int, h: Int)
+effect Ask = Ask -> Int
+
+fn add(a, b) -> Int { a + b }
+fn numbers(a: Int, b: Int) -> (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Range) {
+    (a + b, a - b, a * b, a / b, a % b, a + 1, a - 1000000, a * 3, a / 7, a % 8, -a, a..b)
+}
+fn compared(a: Int, b: Int) -> (Bool, Bool, Bool, Bool, Bool, Bool) { (a < b, a <= b, a > b, a >= b, a == b, a != b) }
+fn jumps(a: Int, b: Int) -> Int {
+    mut n = 0
+    a < b ? { n += 1 }
+    a <= b ? { n += 1 }
+    a > b ? { n += 1 }
+    a >= b ? { n += 1 }
+    a == b ? { n += 1 }
+    a != b ? { n += 1 }
+    a < 1 ? { n += 1 }
+    a <= -1 ? { n += 1 }
+    a > 32767 ? { n += 1 }
+    a >= -32768 ? { n += 1 }
+    a == 0 ? { n += 1 }
+    a != 3 ? { n += 1 }
+    n
+}
+fn fixed(a: UInt8, b: UInt8, c: Int64, d: Int64, e: Int32, f: UInt64, n: Int) {
+    (a + b, c * d, e - e, f + f, UInt8.wrapping_add(a, b), UInt8.wrapping_mul(a, b), Int64.wrapping_mul(c, d), Int64.wrapping_add(c, d), UInt64.wrapping_sub(f, f), Int32.wrapping_sub(e, e), Int64.bit_xor(c, d), UInt8.bit_not(a), Int8.wrapping_from(n), UInt64.wrapping_from(n), Int64.shift_left(c, n), UInt8.shift_left(a, n), Int32.shift_right(e, n), UInt64.shift_right(f, n), Int64.shift_left(c, 9), UInt8.checked_add(a, b), Int.from(a), Int64.from(e))
+}
+fn logic(a: Bool, b: Bool) -> Int { (a && b) || b ? 1 ?? 2 }
+fn boxes(n: Int) {
+    mut held = [n, 2]
+    let set = fn(x: Int) { held[0] = x }
+    set(3)
+    held[1] = 4
+    let kept = held
+    held = [n]
+    held[0] = held[0] + 1
+    (held, kept)
+}
+fn lists(xs: List<Int>, i: Int) {
+    mut own = xs
+    own[i] = 1
+    let kept = own
+    own[i] = own[i] + 2
+    mut grid = [[1], xs]
+    grid[0][0] = 7
+    (xs[i], List.length(xs), List.get(xs, i), own, kept, grid)
+}
+fn sums(xs: List<Int>, text: String) -> Int {
+    mut n = 0
+    for x in xs { n += x }
+    for i in 1..3 { n = n + i }
+    for c in String.scalars(text) { c == "a" ? { n += 1 } }
+    n
+}
+fn records(r: { x: Int, y: String }, o: { x: Int, y: String }?) {
+    mut own = r
+    own.x = 2
+    let { x, ..rest } = own
+    ({ ..r, y: "z" }, own.y, rest, o?.x, "{x} and {r.y}")
+}
+fn shapes(s: Shape) -> Int {
+    match s {
+        Dot => 0
+        Box(w, 1) => w
+        Box(_, h) => h
+    }
+}
+fn texts(s: String, o: Int?) -> Int {
+    match (s, o) {
+        ("a", Some(1)) => 0
+        ("b", None) => 1
+        (_, Some(5..9)) => 2
+        _ => 3
+    }
+}
+fn made(a: Int, b: Int) { (Box(a, b), Dot, Some(a), [a, b], Box(_, b), Some(Dot)) }
+fn may(n: Int) -> Result<Int, Bad | Worse> { n > 1 ? { Bad } ?? { n > 0 ? { Worse(n) } ?? { n } } }
+fn renamed(n: Int) -> Result<Int, Bad | Worse> {
+    match may(n) {
+        Ok(v) => v
+        Err(e) => Err(e)
+    }
+}
+fn passes(n: Int) -> Result<Int, Bad | Worse> { may(n)! + 1 }
+fn takes(n: Int) -> Int {
+    let r = ({ may(n)! + may(n + 1)! })
+    match r {
+        Ok(v) => v
+        Err(Bad) => -1
+        Err(Worse(k)) => k
+    }
+}
+fn absent(o: Int?) -> Int? { Some(o? + 1) }
+fn or_else(o: Int?) -> Int { o ?? 4 }
+fn calls(f: fn(Int, Int) -> Int, n: Int) -> Int { f(n, 1) + add(n, 2) }
+fn last(f: fn(Int, Int) -> Int, n: Int) -> Int { f(n, 1) }
+fn count(n: Int, k: Int) -> Int { n <= 0 ? k ?? count(n - 1, k + 1) }
+fn asks() -> Int requires Ask { Ask.Ask + 1 }
+effect Count = Next -> Int
+impl counting(start: Int) for Count {
+    mut n = start
+    Next => {
+        n = n + 1
+        n
+    }
+}
+impl named<F>(tag: Int) for F requires F {
+    [k](args), resume => resume(Effect.perform(Effect<F>.[k](args)))
+}
+fn given_body(xs: List<Int>) -> (Int, List<Int>, List<Int>) {
+    mut n = 0
+    mut own = xs
+    for i in 1..3 {
+        {
+            n = n + Count.Next
+            own[0] = n
+            let kept = own
+            own[1] = 5
+            i == 2 ? { break }
+        } given counting(i)
+    }
+    (n, own, own)
+}
+fn wrapped(n: Int) -> Result<Int?, Bad> { n == 1 ? { Bad } ?? { n < 9 ? { n } ?? { None } } }
+fn captured(f: fn(Int) -> Result<Int, Bad | Worse>, n: Int) { (may(n), f(n)) }
+fn wide(a: Int) { [a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a] }
+fn less(a: Int, b: Bool) -> Bool { a < 3 || b && a > -5 }
+fn whiles(n: Int) -> Int {
+    mut i = n
+    while i < 9 || i == 11 { i += 1 }
+    i
+}
+fn total<S>(s: S) -> Int requires Iterate<S, Int> {
+    mut n = 0
+    for x in s { n += x }
+    n
+}
+fn through<A, R>(work: fn() -> A ..R) -> A ..R {
+    let v = work()*
+    v
+}
+fn unchanged<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
+fn rows(n: Int) -> Result<Int, Bad | Worse> { through(fn { may(n)! }) }
+fn grid_given(xs: List<Int>) -> List<Int> {
+    mut own = xs
+    { own[Count.Next] = 1 } given counting(0)
+    own
+}
+fn main() {
+    (numbers(17, 5), jumps(2, 1), logic(true, false), boxes(1), lists([1, 2, 3], 1), sums([1, 2], "aba"), records({ x: 1, y: "q" }, None), shapes(Box(2, 1)), texts("a", Some(1)), made(1, 2)) }
+fn second() { (passes(0), renamed(0), renamed(1), takes(0), takes(1), absent(Some(1)), or_else(None), calls(add, 1), last(add, 2), count(9, 1), given_body([1, 2, 3]), wrapped(3), captured(may, 1), whiles(3)) }
+fn third() { (total([1, 2]), total(1..3), rows(0), rows(2), rows(1), grid_given([1, 2, 3]), compared(1, 2), less(4, true), fixed(20, 10, 5, 6, 7, 8, 3), asks() given impl Ask { Ask => 3 }) }

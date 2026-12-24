@@ -1,0 +1,98 @@
+/// Machine code against the loop, on every small program (chains.blood).
+namespace rt
+
+struct Compare { bad: Vec<str>, programs: u64, looped: u64, failed: u64, fine: u64, units: u64 }
+
+/// Run each program from `per` states, in up to three slices of a few steps; `direct`: called from machine code.
+fn compare_programs(b: Bench, all: Vec<Letter>, ps: Vec<Vec<(u64, u64)>>, direct: bool, seed: u64, per: u64, mut f: Compare) needs { Code } {
+    let i: u64 = 0
+    while i < ps.len() {
+        let end = if i + 250 < ps.len() { i + 250 } else { ps.len() }
+        let some = b.clone()
+        let units = [write_program(mut some, all, ps[j], direct) for j in i..end]
+        let (p, q) = (some.m.clone(), warmed(some.m))
+        for j in 0..units.len() { for k in 0..per {
+            let s = scatter(seed * 1000 + k) % STATES
+            stand_program(mut p, b, units[j], s)
+            stand_program(mut q, b, units[j], s)
+            let d = ""
+            let (x, y) = (0u64, 0u64)
+            for slice in [9u64, 1, 4] {
+                x = run(mut p, slice)
+                y = run_with(mut q, slice)
+                d = apart(p, x, q, y)
+                if d != "" || x != OUT_PAUSED { break }
+            }
+            if x == OUT_PAUSED { f.looped += 1 }
+            if x == OUT_FAILED { f.failed += 1 }
+            if x == OUT_SUSPENDED { f.fine += 1 }
+            if d != "" {
+                if f.bad.len() < 40 { f.bad.push("${show_program(all, ps[i + j], s)}: $d") }
+                break
+            }
+        } }
+        f.programs += units.len()
+        f.units += q.jit.units
+        drop_native(mut q)
+        i = end
+    }
+}
+
+/// Whether all of them were machine code, and some looped, failed and did neither.
+fn Compare.reaches_all(f: Compare) needs { std.test.Asserts } {
+    assert !has_native() || f.units >= f.programs
+    assert f.looped > f.programs / 2 && f.failed > f.programs && f.fine > f.programs
+}
+
+test "machine code does what the loop does on every program of one or two instructions" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { Pages, Machinecode, Code.Real } {
+    let b = made_bench(0)?
+    let all = letters(mut b)
+    let f = Compare { bad: [], programs: 0, looped: 0, failed: 0, fine: 0, units: 0 }
+    for direct in [false, true] {
+        compare_programs(b, all, programs(all, 1, 0, 1), direct, seed, 80, mut f)
+        compare_programs(b, all, programs(all, 2, seed % 8, 8), direct, seed, 20, mut f)
+    }
+    assert std.text.join(f.bad, "\n") == ""
+    assert (all.len(), f.programs) == (56, if seed % 8 < 4 { 1500 } else { 1498 })
+    f.reaches_all()
+} } }
+
+/// How many seeds it takes to run every program of three.
+const CHAIN_SHARES: u64 = 1024
+
+test "machine code does what the loop does on programs of three instructions" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { Pages, Machinecode, Code.Real } {
+    let b = made_bench(0)?
+    let all = letters(mut b)
+    let f = Compare { bad: [], programs: 0, looped: 0, failed: 0, fine: 0, units: 0 }
+    for direct in [false, true] { compare_programs(b, all, programs(all, 3, seed % CHAIN_SHARES, CHAIN_SHARES), direct, seed, 20, mut f) }
+    assert std.text.join(f.bad, "\n") == ""
+    f.reaches_all()
+} } }
+
+test "machine code does what the loop does on longer programs" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { Pages, Machinecode, Code.Real } {
+    let b = made_bench(0)?
+    let all = letters(mut b)
+    let d = std.tape.fresh(seed)
+    let ps: Vec<Vec<(u64, u64)>> = []
+    for _ in 0..500 {
+        let words = aimed(all, 4 + d.pick(6))
+        // As long as the words are for: a jump may not go past the end.
+        let n = words[words.len() - 1].1
+        let p: Vec<(u64, u64)> = []
+        let grows = false
+        for _ in 0..n {
+            let w = words[d.pick(words.len())]
+            // Two products in a loop soon make a number of millions of digits.
+            if ins_op(all[w.0].word) == I_MUL {
+                if grows { w = words[0] }
+                grows = true
+            }
+            p.push(w)
+        }
+        ps.push(move p)
+    }
+    let f = Compare { bad: [], programs: 0, looped: 0, failed: 0, fine: 0, units: 0 }
+    compare_programs(b, all, ps, seed % 2 == 1, seed, 20, mut f)
+    assert std.text.join(f.bad, "\n") == ""
+    f.reaches_all()
+} } }

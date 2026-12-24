@@ -1,0 +1,14 @@
+Found as: eq a=2 b=0 c=1; state
+diff --git a/blood/jit/build.blood b/blood/jit/build.blood
+index 650409e..0994017 100644
+--- a/blood/jit/build.blood
++++ b/blood/jit/build.blood
+@@ -1273,8 +1273,6 @@ fn Builder.equality(mut b: Builder, m: Machine, r: u64, s: u64, yes: u32, no: u3
+     b.branch(t, EQ, UNIT, known)
+     b.leave_if(t, NE, TAG_IMM | (IMM_VAR0 << 3))
+     // An `error` is a constructor too, and fails here instead.
+-    b.need_fine(m, r)
+-    b.need_fine(m, s)
+     b.place(known)
+     b.place(ints)
+     b.put(Low { op: L_BRANCH, cond: EQ, x, y, t: yes })

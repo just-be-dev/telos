@@ -1,0 +1,14 @@
+Found as: -1073741824 * -1073741824
+diff --git a/blood/runtime/fast.blood b/blood/runtime/fast.blood
+index ecb344e..b5577d3 100644
+--- a/blood/runtime/fast.blood
++++ b/blood/runtime/fast.blood
+@@ -102,7 +102,7 @@ pub struct Pace {
+     let b = y.to_i64() >> 3
+     let z = (a * b << 3).to_u64()
+     // Of the products of such numbers only -2^30 squared, 2^60, is not small.
+-    (z, z != 0x8000_0000_0000_0000 && ((x | y) & 7) | ((a + 0x4000_0000).to_u64() >> 31) | ((b + 0x4000_0000).to_u64() >> 31) == 0)
++    (z, ((x | y) & 7) | ((a + 0x4000_0000).to_u64() >> 31) | ((b + 0x4000_0000).to_u64() >> 31) == 0)
+ }
+ 
+ /// Quotient or remainder of a non-negative number by a positive one.

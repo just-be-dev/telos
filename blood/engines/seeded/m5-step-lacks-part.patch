@@ -1,0 +1,14 @@
+Found as: for_fast is wrong about it
+diff --git a/blood/runtime/step.blood b/blood/runtime/step.blood
+index 1cfecd2..1dc4c66 100644
+--- a/blood/runtime/step.blood
++++ b/blood/runtime/step.blood
+@@ -62,7 +62,7 @@ fn execute(mut m: Machine) needs { Code } fails { Trap } {
+ /// Whether only `fast` runs an instruction: it never leaves one of these to `step`, but machine code may stop there.
+ pub fn for_fast(op: u64) -> bool {
+     match op {
+-        I_MOVE | I_MOVE_OUT | I_CONST | I_INT | I_BOX | I_UNBOX | I_UNBOX_LENT | I_SET_BOX | I_OUTER | I_SET_OUTER | I_WRAP | I_PART => true
++        I_MOVE | I_MOVE_OUT | I_CONST | I_INT | I_BOX | I_UNBOX | I_UNBOX_LENT | I_SET_BOX | I_OUTER | I_SET_OUTER | I_WRAP => true
+         I_TUPLE | I_LIST | I_CLOSURE | I_JUMP | I_CALL | I_CALL_CAPTURE | I_IS_CTOR | I_IS_INT | I_IS_TUPLE => true
+         _ => false
+     }

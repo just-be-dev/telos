@@ -1,0 +1,14 @@
+Found as: machine code: 
+diff --git a/blood/jit/build.blood b/blood/jit/build.blood
+index 650409e..42474f4 100644
+--- a/blood/jit/build.blood
++++ b/blood/jit/build.blood
+@@ -698,7 +698,7 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
+             let size = b.list_bytes(list)
+             let last = b.with_k(L_SUB_WRAP, size, 8)
+             if op == I_INDEX {
+-                b.leave_if_v(i, ABOVE, last)
++                b.leave_if_v(i, ABOVE, size)
+                 let d = b.fresh()
+                 b.put(Low { op: L_LOAD_AT, d, x: list, y: i, k: 16 })
+                 b.set(a, d, fact(K_ANY))
