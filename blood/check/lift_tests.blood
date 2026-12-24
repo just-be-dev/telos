@@ -56,7 +56,7 @@ test "a function over members is specialized for its caller's family" {
     let v = check_rows(lift(parsed(text)))
     assert v.run.report.status == Status.Verified
     let names: Vec<str> = []
-    for d in check_lifted(lift(parsed(text))).program.decls { if d is .Fn(f) { names.push(f.name.name.clone()) } }
+    for d in check_lifted(lift(parsed(text))).verdict.program.decls { if d is .Fn(f) { names.push(f.name.name.clone()) } }
     assert names == ["f", "reversed", "#members:name:X:T"]
 }
 

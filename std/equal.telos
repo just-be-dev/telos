@@ -1,5 +1,3 @@
-import std/list
-
 // Compare values of the same type using the equality in scope.
 pub effect Equal<T> = equal(a: T, b: T) -> Bool
 
@@ -33,9 +31,9 @@ impl<T> Equal<T?> requires item: Equal<T> {
 
 impl<T> Equal<List<T>> requires item: Equal<T> {
     equal(a, b) => {
-        mut same = list.length(a) == list.length(b)
+        mut same = List.length(a) == List.length(b)
         mut i = 0
-        while same && i < list.length(a) {
+        while same && i < List.length(a) {
             same = item.equal(a[i], b[i])
             i += 1
         }
@@ -82,4 +80,32 @@ impl<k, T, R> Equal<{ [k](T), ..R }> requires { payload: Equal<T>, rest: Equal<R
             ..ys => rest.equal(xs, ys)
         }
     }
+}
+
+impl Equal<Range> {
+    equal(a, b) => a == b
+}
+impl Equal<Int8> {
+    equal(a, b) => a == b
+}
+impl Equal<Int16> {
+    equal(a, b) => a == b
+}
+impl Equal<Int32> {
+    equal(a, b) => a == b
+}
+impl Equal<Int64> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt8> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt16> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt32> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt64> {
+    equal(a, b) => a == b
 }

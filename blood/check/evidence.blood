@@ -680,6 +680,12 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
         leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
         return
     }
+    // PROTOTYPE: the operators' effects are the language's too, so no host answers them.
+    if (effect == EQUAL || effect == ORDER || effect == DISPLAY) && known {
+        c.error(CANONICAL, missing_operator(effect, c.fmt(args[0])), span)
+        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
+        return
+    }
     // A source whose type is not known, in a body whose requirements are not inferred,
     // cannot select evidence and cannot pass the choice to callers.
     if source is .Some(at) && env.kind == BodyKind.Fn && env.inferred_owner.is_none() && !args.is_empty() && c.store.is_var(args[0]) {

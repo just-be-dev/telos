@@ -7,6 +7,8 @@
 // it visits, in order, and stops as soon as the answer is known. A callback keeps its
 // effects: the call requires whatever the callback requires (`requires R`).
 
+import std/order.{Order}
+
 pub fn count<S>(source: S) -> Int requires Iterate<S> {
     mut n = 0
     for _ in source {
@@ -92,7 +94,7 @@ pub fn product<S>(source: S) -> Int requires Iterate<S, Int> {
     }
 }
 
-pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
+pub fn minimum<S, T>(source: S) -> T? requires { Iterate<S, T>, Order<T> } {
     fold(source, None) fn(best, n) {
         match best {
             Some(b) ?> b < n => best
@@ -101,7 +103,7 @@ pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
     }
 }
 
-pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
+pub fn maximum<S, T>(source: S) -> T? requires { Iterate<S, T>, Order<T> } {
     fold(source, None) fn(best, n) {
         match best {
             Some(b) ?> b > n => best

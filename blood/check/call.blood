@@ -80,6 +80,9 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         if !direct { c.error(ERR_OPERAND, "Err expects a direct error construction or bound occurrence", at) }
     }
     let on_list = c.is_list_function(callee)
+    // PROTOTYPE: the sides of an operator give each other their type, as they do for a built-in ==.
+    let operator = args.len() == 2 && is_operator_request(callee)
+    let right: Option<Ty> = .None
     let given: Vec<Option<ArgTy>> = []
     let callbacks: Vec<CallbackArg> = []
     // Functions over members among the callbacks, whose family the call can fix.
@@ -92,6 +95,18 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         // Checked after the others, which may decide the parameter's type (§2.3.9).
         if literal_only(x) {
             given.push(.Some(ArgTy { ty: c.store.fresh(), at: x.anchor() }))
+            continue
+        }
+        if operator {
+            if right is .Some(t) {
+                given.push(.Some(ArgTy { ty: t.clone(), at: x.anchor() }))
+                continue
+            }
+            if i == 1 { if given[0] is .Some(g) { c.context = .Some(g.ty.clone()) } } else if dotted(x) { if args[1] is .Expr(y) { if !dotted(y) {
+                right = .Some(c.expr(y))
+                c.context = right.clone()
+            } } }
+            given.push(.Some(ArgTy { ty: c.expr(x), at: x.anchor() }))
             continue
         }
         let want: Option<Ty> = .None

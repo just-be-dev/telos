@@ -1,3 +1,6 @@
+import std/equal.{Equal}
+import std/order.{Order}
+
 // std/list builds, indexes and materializes lists. Only these three functions
 // need the representation-specific operations in the prelude.
 pub fn length<T>(items: List<T>) -> Int {
@@ -96,11 +99,21 @@ pub fn flatten<T>(lists: List<List<T>>) -> List<T> {
     }
 }
 
-// `numbers` in ascending order.
-pub fn sort(numbers: List<Int>) -> List<Int> {
-    sort_by(numbers, fn(a: Int, b: Int) {
+// `items` in ascending order.
+pub fn sort<T>(items: List<T>) -> List<T> requires Order<T> {
+    sort_by(items, fn(a: T, b: T) {
         a < b
     })
+}
+
+// Whether one of `items` equals `item`.
+pub fn contains<T>(items: List<T>, item: T) -> Bool requires Equal<T> {
+    for x in items {
+        x == item ? {
+            return true
+        }
+    }
+    false
 }
 
 // `items` ordered by `less`, which says whether its first argument goes before its

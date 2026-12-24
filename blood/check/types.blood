@@ -159,10 +159,12 @@ pub struct Store {
     pub errors: Map<str, Vec<Ty>>
     /// Each effect's transitively included effects.
     pub includes: Map<str, Vec<str>>
+    /// The unions with an `Equal` of their own (operators.blood).
+    pub own_equal: Set<str>
 }
 
 pub fn Store.new() -> Store {
-    Store { vars: undo.Table.new(), rows: undo.Table.new(), reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new() }
+    Store { vars: undo.Table.new(), rows: undo.Table.new(), reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new(), own_equal: Set.new() }
 }
 
 /// Try something: what follows changes the store until the trial ends.

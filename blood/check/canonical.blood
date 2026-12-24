@@ -90,6 +90,8 @@ fn Checker.effect_use(mut c: Checker, effect: str) -> Option<EffectUse> {
 /// §5.6), or fresh ones. `.None` for an unknown effect.
 fn Checker.effect_here(mut c: Checker, effect: str, at: core.Span) -> Option<EffectUse> {
     let .Some(used) = c.effect_use(effect) else { return .None }
+    // PROTOTYPE: an operator's request is for the type it compares, whatever this declaration requires.
+    if (effect == EQUAL || effect == ORDER || effect == DISPLAY) && at.start == at.end { return .Some(used) }
     let written: Option<Vec<Ty>> = .None
     // Entries that write the same instance (a closure's and its enclosing declaration's,
     // say) are one key. An operation with several possible keys gets fresh arguments.
@@ -287,6 +289,7 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
     c.row_params = []
     c.type_params = []
     c.store.level = 0
+    if d.row.is_none() && effect == EQUAL && head.len() == 1 { if c.store.prune(head[0]) is .Union(n, _) { let _ = c.store.own_equal.insert(n.clone()) } }
     let ty: Ty = .Tuple(parts_)
     c.canonicals.push(Canonical { structural: d.row.is_some(), payloads, name: d.name.name.clone(), effect: effect.clone(), scheme: Scheme { level: 0, ty }, prereqs, row_prereqs, arity: head.len(), span: d.span })
     let _ = c.canonical_effects.insert(effect)
@@ -294,6 +297,8 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
 
 fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
     let effect = c.canonicals[i].effect.clone()
+    // PROTOTYPE: a type's own implementation goes before one derived from its shape.
+    if c.canonicals[i].structural != c.canonicals[j].structural && (c.implements_union(i) || c.implements_union(j)) { return }
     if c.store.heads_apart(c.canonicals[i].scheme.ty, c.canonicals[j].scheme.ty, c.key_count(effect) ?? std.u64.MAX) { return }
     let saved = c.store.trial()
     let left = c.canonicals[i].scheme.clone()
@@ -501,10 +506,18 @@ fn Checker.canonical_matches(c: Checker, i: u64, effect: str, keys: Vec<Ty>) -> 
     head.len() >= keys.len() && c.store.matches_all(head, keys, mut m)
 }
 
+/// Whether canonical implementation `i` was written for one declared union.
+fn Checker.implements_union(c: Checker, i: u64) -> bool {
+    if c.canonicals[i].structural { return false }
+    let head = canonical_head(c.canonicals[i].scheme.ty)
+    head.len() == 1 && c.store.prune(head[0]) is .Union(_, _)
+}
+
 /// The canonical implementations that match `keys`.
 fn Checker.canonicals_for(c: Checker, effect: str, keys: Vec<Ty>) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..c.canonicals.len() { if c.canonical_matches(i, effect, keys) { out.push(i) } }
+    if out.len() > 1 { for i in out { if c.implements_union(i) { return [i] } } }
     out
 }
 

@@ -1,0 +1,95 @@
+// The order of values of the same type, which `<`, `<=`, `>` and `>=` use.
+pub type Ordering = Less | Same | Greater
+
+pub effect Order<T> = compare(a: T, b: T) -> Ordering
+
+pub fn compare<T>(a: T, b: T) -> Ordering requires order: Order<T> {
+    order.compare(a, b)
+}
+
+// The first answer that is not `Same`, for orders by several parts.
+pub fn then(first: Ordering, second: Ordering) -> Ordering {
+    first == Same ? second ?? first
+}
+
+impl Order<Int> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Int8> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Int16> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Int32> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Int64> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<UInt8> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<UInt16> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<UInt32> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<UInt64> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Float> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+// By Unicode scalar value, never by a language's rules.
+impl Order<String> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Bool> {
+    compare(a, b) => a == b ? Same ?? b ? Less ?? Greater
+}
+
+impl<T> Order<T?> requires item: Order<T> {
+    compare(a, b) => match (a, b) {
+        (None, None) => Same
+        (None, _) => Less
+        (_, None) => Greater
+        (Some(x), Some(y)) => item.compare(x, y)
+    }
+}
+
+impl<T> Order<List<T>> requires item: Order<T> {
+    compare(a, b) => {
+        mut i = 0
+        mut order: Ordering = Same
+        while order == Same && i < List.length(a) && i < List.length(b) {
+            order = item.compare(a[i], b[i])
+            i += 1
+        }
+        order == Same ? {
+            List.length(a) < List.length(b) ? Less ?? List.length(a) > List.length(b) ? Greater ?? Same
+        } ?? order
+    }
+}
+
+impl<A, B> Order<(A, B)> requires { first: Order<A>, second: Order<B> } {
+    compare(a, b) => match (a, b) {
+        ((x, y), (u, v)) => match first.compare(x, u) {
+            Same => second.compare(y, v)
+            order => order
+        }
+    }
+}
+
+impl<A, B, C> Order<(A, B, C)> requires { first: Order<A>, second: Order<B>, third: Order<C> } {
+    compare(a, b) => match (a, b) {
+        ((x, y, z), (u, v, w)) => match first.compare(x, u) {
+            Same => match second.compare(y, v) {
+                Same => third.compare(z, w)
+                order => order
+            }
+            order => order
+        }
+    }
+}

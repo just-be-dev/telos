@@ -656,7 +656,7 @@ fn describe(p: Param) -> String {
     }
     match p.fallback {
         Some(value) => {
-            let shown = value == "" || list_has(scalars(value), " ") ? "\"{value}\"" ?? value
+            let shown = value == "" || list.contains(scalars(value), " ") ? "\"{value}\"" ?? value
             described = "{described} [default: {shown}]"
         }
         None => ()
@@ -845,7 +845,7 @@ fn convert(p: Param, raw: String) -> Result<Value, ConversionFailed> {
                 Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected a whole number"))
             }
         }
-        Choice(words) => list_has(words, raw) ? Ok(Word(raw)) ?? {
+        Choice(words) => list.contains(words, raw) ? Ok(Word(raw)) ?? {
             let shown = label(p)
             let listed = string.join(words, ", ")
             Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected one of {listed}"))
@@ -1188,12 +1188,4 @@ fn digit(c: String) -> Int? {
         "9" => 9
         _ => None
     }
-}
-
-fn list_has(words: List<String>, word: String) -> Bool {
-    mut found = false
-    for w in words {
-        found = found || w == word
-    }
-    found
 }

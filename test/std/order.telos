@@ -1,0 +1,65 @@
+import std/list
+import std/iterate
+import std/equal.{Equal}
+import std/order.{Order, compare}
+import std/display.{Display}
+
+type Money = Money(cents: Int, note: String)
+
+impl Equal<Money> {
+    equal(a, b) => match (a, b) {
+        (Money(x, _), Money(y, _)) => x == y
+    }
+}
+
+impl Order<Money> {
+    compare(a, b) => match (a, b) {
+        (Money(x, _), Money(y, _)) => compare(x, y)
+    }
+}
+
+impl Display<Money> {
+    display(m) => match m {
+        Money(cents, _) => "{cents} cents"
+    }
+}
+
+// expect: (true, false, true, true, true)
+fn test_strings() requires {} {
+    ("a" < "b", "a" < "a", "Z" < "a", "ab" > "a", "～" < "😀")
+}
+
+// expect: ("[1 cents, 2 cents, 5 cents]", "Some(5 cents)", ["a", "b", "c"], [[1], [1, 2], [2]])
+fn test_sort() requires {} {
+    let prices = [Money(5, "tea"), Money(1, "gum"), Money(2, "bun")]
+    let sorted = list.sort(prices)
+    let top = iterate.maximum(prices)
+    ("{sorted}", "{top}", list.sort(["b", "c", "a"]), list.sort([[2], [1, 2], [1]]))
+}
+
+// expect: (true, true, false, [true, false, true])
+fn test_own() requires {} {
+    let a = Money(1, "gum")
+    let b = Money(1, "tax")
+    (a == b, { price: a, n: 1 } == { price: b, n: 1 }, [Some(a)] != [Some(b)], [a <= b, a < b, list.contains([b], a)])
+}
+
+// expect: (true, true, true, false)
+fn test_structures() requires {} {
+    (None < Some(1), (1, "b") > (1, "a"), false < true, [1, 2] < [1])
+}
+
+// expect: ("yes", "no")
+fn test_guard() requires {} {
+    fn_guard([Money(1, "a"), Money(2, "b")])
+}
+
+fn fn_guard(xs: List<Money>) -> (String, String) {
+    (match xs[0] {
+        m ?> m == Money(1, "z") => "yes"
+        _ => "no"
+    }, match xs[1] {
+        m ?> m < xs[0] => "yes"
+        _ => "no"
+    })
+}

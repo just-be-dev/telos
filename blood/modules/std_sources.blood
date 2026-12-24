@@ -16,6 +16,7 @@ pub fn std_paths() -> Vec<str> {
         "std/list"
         "std/module"
         "std/option"
+        "std/order"
         "std/pair"
         "std/property"
         "std/protocol"
@@ -43,6 +44,7 @@ pub fn std_source(path: str) -> Option<str> {
         "std/list" => .Some(STD_LIST.clone())
         "std/module" => .Some(STD_MODULE.clone())
         "std/option" => .Some(STD_OPTION.clone())
+        "std/order" => .Some(STD_ORDER.clone())
         "std/pair" => .Some(STD_PAIR.clone())
         "std/property" => .Some(STD_PROPERTY.clone())
         "std/protocol" => .Some(STD_PROTOCOL.clone())
@@ -781,7 +783,7 @@ fn describe(p: Param) -> String {
     }
     match p.fallback {
         Some(value) => {
-            let shown = value == "" || list_has(scalars(value), " ") ? "\"{value}\"" ?? value
+            let shown = value == "" || list.contains(scalars(value), " ") ? "\"{value}\"" ?? value
             described = "{described} [default: {shown}]"
         }
         None => ()
@@ -970,7 +972,7 @@ fn convert(p: Param, raw: String) -> Result<Value, ConversionFailed> {
                 Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected a whole number"))
             }
         }
-        Choice(words) => list_has(words, raw) ? Ok(Word(raw)) ?? {
+        Choice(words) => list.contains(words, raw) ? Ok(Word(raw)) ?? {
             let shown = label(p)
             let listed = string.join(words, ", ")
             Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected one of {listed}"))
@@ -1313,14 +1315,6 @@ fn digit(c: String) -> Int? {
         "9" => 9
         _ => None
     }
-}
-
-fn list_has(words: List<String>, word: String) -> Bool {
-    mut found = false
-    for w in words {
-        found = found || w == word
-    }
-    found
 }
 "#
 
@@ -1721,9 +1715,7 @@ impl<k, T, R> Display<{ [k](T), ..R }> requires { payload: Display<T>, rest: Dis
 }
 "#
 
-const STD_EQUAL: str = r#"import std/list
-
-// Compare values of the same type using the equality in scope.
+const STD_EQUAL: str = r#"// Compare values of the same type using the equality in scope.
 pub effect Equal<T> = equal(a: T, b: T) -> Bool
 
 pub fn equal<T>(a: T, b: T) -> Bool requires eq: Equal<T> {
@@ -1756,9 +1748,9 @@ impl<T> Equal<T?> requires item: Equal<T> {
 
 impl<T> Equal<List<T>> requires item: Equal<T> {
     equal(a, b) => {
-        mut same = list.length(a) == list.length(b)
+        mut same = List.length(a) == List.length(b)
         mut i = 0
-        while same && i < list.length(a) {
+        while same && i < List.length(a) {
             same = item.equal(a[i], b[i])
             i += 1
         }
@@ -1805,6 +1797,34 @@ impl<k, T, R> Equal<{ [k](T), ..R }> requires { payload: Equal<T>, rest: Equal<R
             ..ys => rest.equal(xs, ys)
         }
     }
+}
+
+impl Equal<Range> {
+    equal(a, b) => a == b
+}
+impl Equal<Int8> {
+    equal(a, b) => a == b
+}
+impl Equal<Int16> {
+    equal(a, b) => a == b
+}
+impl Equal<Int32> {
+    equal(a, b) => a == b
+}
+impl Equal<Int64> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt8> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt16> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt32> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt64> {
+    equal(a, b) => a == b
 }
 "#
 
@@ -1942,6 +1962,8 @@ const STD_ITERATE: str = r#"// std/iterate: generic consumers and lazy views ove
 // it visits, in order, and stops as soon as the answer is known. A callback keeps its
 // effects: the call requires whatever the callback requires (`requires R`).
 
+import std/order.{Order}
+
 pub fn count<S>(source: S) -> Int requires Iterate<S> {
     mut n = 0
     for _ in source {
@@ -2027,7 +2049,7 @@ pub fn product<S>(source: S) -> Int requires Iterate<S, Int> {
     }
 }
 
-pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
+pub fn minimum<S, T>(source: S) -> T? requires { Iterate<S, T>, Order<T> } {
     fold(source, None) fn(best, n) {
         match best {
             Some(b) ?> b < n => best
@@ -2036,7 +2058,7 @@ pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
     }
 }
 
-pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
+pub fn maximum<S, T>(source: S) -> T? requires { Iterate<S, T>, Order<T> } {
     fold(source, None) fn(best, n) {
         match best {
             Some(b) ?> b > n => best
@@ -2212,7 +2234,10 @@ pub type Json =
     | Object(List<(String, Json)>)
 "#
 
-const STD_LIST: str = r#"// std/list builds, indexes and materializes lists. Only these three functions
+const STD_LIST: str = r#"import std/equal.{Equal}
+import std/order.{Order}
+
+// std/list builds, indexes and materializes lists. Only these three functions
 // need the representation-specific operations in the prelude.
 pub fn length<T>(items: List<T>) -> Int {
     List.length(items)
@@ -2310,11 +2335,21 @@ pub fn flatten<T>(lists: List<List<T>>) -> List<T> {
     }
 }
 
-// `numbers` in ascending order.
-pub fn sort(numbers: List<Int>) -> List<Int> {
-    sort_by(numbers, fn(a: Int, b: Int) {
+// `items` in ascending order.
+pub fn sort<T>(items: List<T>) -> List<T> requires Order<T> {
+    sort_by(items, fn(a: T, b: T) {
         a < b
     })
+}
+
+// Whether one of `items` equals `item`.
+pub fn contains<T>(items: List<T>, item: T) -> Bool requires Equal<T> {
+    for x in items {
+        x == item ? {
+            return true
+        }
+    }
+    false
 }
 
 // `items` ordered by `less`, which says whether its first argument goes before its
@@ -2539,6 +2574,103 @@ pub fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B? requires R) -> List<B>? 
 }
 "#
 
+const STD_ORDER: str = r#"// The order of values of the same type, which `<`, `<=`, `>` and `>=` use.
+pub type Ordering = Less | Same | Greater
+
+pub effect Order<T> = compare(a: T, b: T) -> Ordering
+
+pub fn compare<T>(a: T, b: T) -> Ordering requires order: Order<T> {
+    order.compare(a, b)
+}
+
+// The first answer that is not `Same`, for orders by several parts.
+pub fn then(first: Ordering, second: Ordering) -> Ordering {
+    first == Same ? second ?? first
+}
+
+impl Order<Int> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Int8> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Int16> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Int32> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Int64> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<UInt8> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<UInt16> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<UInt32> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<UInt64> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Float> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+// By Unicode scalar value, never by a language's rules.
+impl Order<String> {
+    compare(a, b) => a < b ? Less ?? a > b ? Greater ?? Same
+}
+impl Order<Bool> {
+    compare(a, b) => a == b ? Same ?? b ? Less ?? Greater
+}
+
+impl<T> Order<T?> requires item: Order<T> {
+    compare(a, b) => match (a, b) {
+        (None, None) => Same
+        (None, _) => Less
+        (_, None) => Greater
+        (Some(x), Some(y)) => item.compare(x, y)
+    }
+}
+
+impl<T> Order<List<T>> requires item: Order<T> {
+    compare(a, b) => {
+        mut i = 0
+        mut order: Ordering = Same
+        while order == Same && i < List.length(a) && i < List.length(b) {
+            order = item.compare(a[i], b[i])
+            i += 1
+        }
+        order == Same ? {
+            List.length(a) < List.length(b) ? Less ?? List.length(a) > List.length(b) ? Greater ?? Same
+        } ?? order
+    }
+}
+
+impl<A, B> Order<(A, B)> requires { first: Order<A>, second: Order<B> } {
+    compare(a, b) => match (a, b) {
+        ((x, y), (u, v)) => match first.compare(x, u) {
+            Same => second.compare(y, v)
+            order => order
+        }
+    }
+}
+
+impl<A, B, C> Order<(A, B, C)> requires { first: Order<A>, second: Order<B>, third: Order<C> } {
+    compare(a, b) => match (a, b) {
+        ((x, y, z), (u, v, w)) => match first.compare(x, u) {
+            Same => match second.compare(y, v) {
+                Same => third.compare(z, w)
+                order => order
+            }
+            order => order
+        }
+    }
+}
+"#
+
 const STD_PAIR: str = r#"// std/pair: two-element tuples, `(A, B)`.
 //
 // A pattern like `(a, b)` works directly; these name the common moves so they
@@ -2595,7 +2727,7 @@ const STD_PROPERTY: str = r#"// std/property: property tests. A body draws its o
 // by zero, a failed index) ends the whole run like any defect and is not shrunk. See
 // std/README.md.
 
-import std/display.{Display, display}
+import std/display.{Display}
 import std/int.{clamp, min, mod_floor}
 import std/list.{append, concat}
 import std/string
@@ -2683,9 +2815,8 @@ pub fn assume(ok: Bool) requires Draw {
 }
 
 // `value`, noted for the report of a failure as `label = value`.
-pub fn named<A>(value: A, label: String) -> A requires { show: Display<A>, Draw } {
-    let shown = show.display(value)
-    Draw.Note("{label} = {shown}")
+pub fn named<A>(value: A, label: String) -> A requires { Display<A>, Draw } {
+    Draw.Note("{label} = {value}")
     value
 }
 
@@ -2700,9 +2831,8 @@ pub fn check(seed: Int, cases: Int, body: fn() -> () requires { Draw, Assert }) 
         Held(_) => Assert.Pass
         Counterexample(found) => {
             let shrunk = found.finished ? "shrunk" ?? "partly shrunk"
-            let tape = display(found.tape)
             let failure = described(found.inputs, found.message)
-            fail("{failure} (input {found.case} of seed {seed}, {shrunk}; replay({tape}))")
+            fail("{failure} (input {found.case} of seed {seed}, {shrunk}; replay({found.tape}))")
         }
         Inconclusive(tried, discarded) => {
             fail("inconclusive: {tried} of {cases} inputs tried, {discarded} discarded")
@@ -3497,30 +3627,28 @@ pub fn require(ok: Bool, message: String) requires Assert {
     ok ? Assert.Pass ?? Assert.Stop(message)
 }
 
-// `actual` equals `expected` under the `Equal<T>` in scope; a failure shows both
-// through the `Display<T>` in scope.
-pub fn expect_equal<T>(actual: T, expected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, expected) ? {
+// `actual` equals `expected` ; a failure shows both.
+pub fn expect_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == expected ? {
         Assert.Pass
     } ?? {
-        Assert.Fail(differs(show.display(expected), show.display(actual)))
+        Assert.Fail(differs("{expected}", "{actual}"))
     }
 }
 
 // Like `expect_equal`, but a failure ends the case.
-pub fn require_equal<T>(actual: T, expected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, expected) ? {
+pub fn require_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == expected ? {
         Assert.Pass
     } ?? {
-        Assert.Stop(differs(show.display(expected), show.display(actual)))
+        Assert.Stop(differs("{expected}", "{actual}"))
     }
 }
 
 // `actual` differs from `unexpected` under the `Equal<T>` in scope.
-pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, unexpected) ? {
-        let text = show.display(actual)
-        Assert.Fail("expected a value other than {text}")
+pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == unexpected ? {
+        Assert.Fail("expected a value other than {actual}")
     } ?? {
         Assert.Pass
     }
@@ -3559,13 +3687,10 @@ pub fn expect_err(r) {
 }
 
 // `o` is `None`; a failure shows the value through the `Display<A>` in scope.
-pub fn expect_none<A>(o: A?) requires { show: Display<A>, Assert } {
+pub fn expect_none<A>(o: A?) requires { Display<A>, Assert } {
     match o {
         None => Assert.Pass
-        Some(value) => {
-            let text = show.display(value)
-            Assert.Fail("expected None, got Some({text})")
-        }
+        Some(value) => Assert.Fail("expected None, got Some({value})")
     }
 }
 

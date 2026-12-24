@@ -1,0 +1,227 @@
+/// PROTOTYPE: operators that use a type's own implementations.
+///
+/// `a == b`, `a < b` and `"{x}"` keep their built-in instruction wherever every type involved is the language's
+/// own. A comparison of a type parameter, or of a type that holds one with an implementation of its own, is
+/// rewritten to the request `Equal.equal(a, b)`, `Order.compare(a, b)` or `Display.display(x)` in the written
+/// program, which is then checked again as if the author had written that. The rewriting therefore adds no rule
+/// for choosing evidence, and a program that needs none of it is not touched.
+namespace check
+
+pub const EQUAL: str = "Equal@std/equal"
+pub const ORDER: str = "Order@std/order"
+pub const DISPLAY: str = "Display@std/display"
+const ORDERING: str = "Ordering@std/order"
+
+fn is_ordering(op: ast.BinaryOp) -> bool { op is .Lt | .LtEq | .Gt | .GtEq }
+
+/// An operand that may turn out to need evidence, asked again when its group is known.
+struct OperatorSite {
+    effect: str
+    ty: Ty
+    at: core.Span
+}
+
+/// Whether `effect` is known here: its module is part of the program.
+fn Checker.linked(c: Checker, effect: str) -> bool { c.effects.contains(effect) }
+
+/// Ask for the operator at `at` to become a request of `effect`.
+fn Checker.want_operator(mut c: Checker, at: core.Span) { let _ = c.wanted_operators.insert(c.members.restore(at)) }
+
+/// Whether an ordering of values of type `t` needs `Order`: a type parameter, or a known type that is neither a number nor text.
+fn Checker.orders_by_evidence(c: Checker, t: Ty) -> bool {
+    match c.store.prune(t) {
+        .Int | .Fixed(_) | .Float | .Str | .Unknown | .Never => false
+        .Var(v) => c.store.rigid_of(.Var(v)).is_some()
+        _ => true
+    }
+}
+
+/// `a < b` where neither side is a number.
+fn Checker.order_operands(mut c: Checker, op: ast.BinaryOp, l: Ty, r: Ty, at: core.Span) -> bool {
+    if c.never(l) || c.never(r) { return false }
+    let text = c.store.prune(l) is .Str || c.store.prune(r) is .Str
+    if !text && !c.orders_by_evidence(l) && !c.orders_by_evidence(r) {
+        // Neither side is known yet: what the rest of the group finds decides, and an Int when it finds nothing.
+        if !(c.linked(ORDER) && c.store.is_var(l) && c.store.is_var(r)) { return false }
+        if c.unify(TYPE_MISMATCH, at, "Cannot compare with ${op.as_str()}", l, r) { c.operator_sites.push(OperatorSite { effect: ORDER.clone(), ty: l.clone(), at }) }
+        return true
+    }
+    if !text && !c.linked(ORDER) {
+        let t = if c.orders_by_evidence(l) { l.clone() } else { r.clone() }
+        c.error(TYPE_MISMATCH, "${c.fmt(t)} has no order here. Numbers and strings compare with ${op.as_str()}; for other types, import std/order and give the type an Order", at)
+        return true
+    }
+    if c.unify(TYPE_MISMATCH, at, "Cannot compare with ${op.as_str()}", l, r) && !text { c.want_operator(at) }
+    true
+}
+
+/// Decide the sites whose types were open while their group was checked.
+fn Checker.decide_operators(mut c: Checker) {
+    for s in std.mem.replace(mut c.operator_sites, []) {
+        let t = c.store.prune(s.ty)
+        if s.effect == ORDER {
+            if c.orders_by_evidence(t) { c.want_operator(s.at) } else if c.store.is_var(t) { let _ = c.unify(TYPE_MISMATCH, s.at, "", t, .Int) }
+            continue
+        }
+        match t {
+            .Int | .Fixed(_) | .Float | .Str | .Bool | .Unknown | .Never => {}
+            _ if c.linked(DISPLAY) => c.want_operator(s.at)
+            .Var(_) => c.incomplete("This interpolated value has a generic type; that it displays is not checked", s.at)
+            _ => c.error(TYPE_MISMATCH, not_shown(c.fmt(t)), s.at)
+        }
+    }
+}
+
+fn not_shown(shown: str) -> str { "Cannot interpolate $shown; only integers, Float, String and Bool display" }
+
+/// Whether comparing a `t` runs an implementation the program wrote, or one a caller supplies.
+fn Store.compares_by_evidence(s: Store, t: Ty, generic: Set<u64>) -> bool {
+    let seen: Set<str> = Set.new()
+    s.by_evidence(t, generic, mut seen)
+}
+
+fn Store.any_by_evidence(s: Store, items: Vec<Ty>, generic: Set<u64>, mut seen: Set<str>) -> bool {
+    for i in items { if s.by_evidence(i, generic, mut seen) { return true } }
+    false
+}
+
+fn Store.by_evidence(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> bool {
+    if s.made(t) is .Some(p) { return s.by_evidence(p, generic, mut seen) }
+    if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.by_evidence(b, generic, mut seen) }
+    let p = t
+    match p {
+        .Var(v) => generic.contains(v) || s.vars.at(v).rigid.is_some()
+        .Result(ok, row) => s.by_evidence(ok.view(), generic, mut seen) || s.errors_by_evidence(row, generic, mut seen)
+        .Error(row) => s.errors_by_evidence(row, generic, mut seen)
+        .Tuple(_) | .Interface(_, _) | .Option(_) | .List(_) | .Record(_, _) => s.any_by_evidence(parts(p), generic, mut seen)
+        .Union(name, args) if s.own_equal.contains(name) => true
+        .Union(name, args) if s.unions.contains(name) => {
+            if seen.len() > 256 { return s.any_by_evidence(args, generic, mut seen) }
+            if !seen.insert(s.comparison_key(p)) { return false }
+            s.any_by_evidence(s.alt_fields(name, args), generic, mut seen)
+        }
+        .Union(_, args) => s.any_by_evidence(args, generic, mut seen)
+        _ => false
+    }
+}
+
+fn Store.errors_by_evidence(s: Store, row: u64, generic: Set<u64>, mut seen: Set<str>) -> bool {
+    for name in s.row_names(row) {
+        if !seen.insert("error $name") { continue }
+        if s.any_by_evidence(s.error_fields(name), generic, mut seen) { return true }
+    }
+    false
+}
+
+/// The written program with the operators at `sites` as requests.
+fn rewrite_operators(mut p: ast.Program, sites: Set<core.Span>) {
+    syntax.visit_expressions(mut p) { e =>
+        if e.kind is .Interp(_) { rewrite_interp(mut e, sites) } else if e.kind is .Binary { op, op_span, .. } { if (op is .Eq | .NotEq || is_ordering(op)) && sites.contains(op_span) { rewrite_binary(mut e) } }
+    }
+}
+
+/// `Effect.op(args)`, a request whose site is `at`.
+fn operator_request(effect: str, op: str, move args: Vec<ast.Expr>, at: core.Span) -> ast.Expr {
+    let near = core.Span.empty(at.start)
+    let callee = syntax.node(.Member { object: Box.new(syntax.var(effect, near)), name: syntax.ident(op, near) }, near)
+    syntax.call(move callee, move args, at, at)
+}
+
+/// Whether `callee` is that of `operator_request`.
+fn is_operator_request(callee: ast.Expr) -> bool {
+    if callee.kind is .Member { object, name } { name.span.start == name.span.end && object.view().kind is .Var(_) } else { false }
+}
+
+fn rewrite_binary(mut e: ast.Expr) {
+    let taken = std.mem.replace(mut e.kind, .Unit)
+    if move taken is .Binary { op, op_span, left, right } {
+        let args: Vec<ast.Expr> = []
+        let a = move left
+        let b = move right
+        args.push(a.take())
+        args.push(b.take())
+        let near = core.Span.empty(op_span.start)
+        if op == ast.BinaryOp.Eq {
+            let made = operator_request(EQUAL, "equal", move args, op_span)
+            e = move made
+            return
+        }
+        let request = if op == ast.BinaryOp.NotEq { operator_request(EQUAL, "equal", move args, op_span) } else { operator_request(ORDER, "compare", move args, op_span) }
+        let against = match op {
+            .NotEq => syntax.node(.Bool(false), near)
+            .Lt | .GtEq => syntax.node(.Member { object: Box.new(syntax.var(ORDERING, near)), name: syntax.ident("Less", near) }, near)
+            _ => syntax.node(.Member { object: Box.new(syntax.var(ORDERING, near)), name: syntax.ident("Greater", near) }, near)
+        }
+        let same: ast.BinaryOp = if op is .GtEq | .LtEq { .NotEq } else { .Eq }
+        e.kind = .Binary { op: same, op_span: near, left: Box.new(move request), right: Box.new(move against) }
+    }
+}
+
+fn rewrite_interp(mut e: ast.Expr, sites: Set<core.Span>) {
+    let wanted = false
+    if e.kind is .Interp(parts) { for p in parts { if p is .Expr(x) { if sites.contains(x.anchor()) { wanted = true } } } }
+    if !wanted { return }
+    if move std.mem.replace(mut e.kind, .Unit) is .Interp(parts) {
+        let out: Vec<ast.InterpPart> = []
+        for p in move parts {
+            match move p {
+                .Text(t) => out.push(.Text(move t))
+                .Expr(x) => {
+                    let at = x.anchor()
+                    if sites.contains(at) { out.push(.Expr(operator_request(DISPLAY, "display", syntax.one_expr(move x), core.Span.empty(at.start)))) } else { out.push(.Expr(move x)) }
+                }
+            }
+        }
+        e.kind = .Interp(move out)
+    }
+}
+
+// --- the rules for the implementations ---------------------------------------------
+
+fn missing_operator(effect: str, shown: str) -> str {
+    match effect {
+        "Equal@std/equal" => "$shown can't be compared with ==: it has no Equal"
+        "Order@std/order" => "$shown has no Order, so <, <=, > and >= don't apply to it. Write impl Order<$shown>"
+        _ => "$shown can't be shown in text: it has no Display"
+    }
+}
+
+fn bare(effect: str) -> str { effect[0..effect.find("@") ?? effect.len()].clone() }
+
+/// `Equal` and `Order` mean one thing for a type wherever it is used, and nothing happens when they run: one implementation, found
+/// from the type, that needs nothing but the same of its parts.
+fn Checker.check_operator_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
+    let effect = d.effect.name.clone()
+    let strict = effect == EQUAL || effect == ORDER
+    if strict && d.kind != ast.ImplKind.Canonical {
+        c.error(CANONICAL, "${bare(effect)} has one implementation for each type, so == and < mean the same wherever a value goes. Write `impl ${bare(effect)}<..>` without a name, wrap the value in a type of its own, or pass a function (as list.sort_by takes)", d.span)
+        return
+    }
+    if d.kind != ast.ImplKind.Canonical { return }
+    if strict {
+        for e in c.store.reqs.effects(handler_of(sig).deps) {
+            if e != EQUAL && e != ORDER { c.error(CANONICAL, "An implementation of ${bare(effect)} only computes; this one uses $e, so comparing two values would ask for it", d.span) }
+        }
+        for k in d.clauses { c.check_own_operator(k, effect) }
+    }
+}
+
+/// `equal(a, b) => a == b` would call itself forever.
+fn Checker.check_own_operator(mut c: Checker, k: ast.Clause, effect: str) {
+    if k.patterns.len() != 2 { return }
+    let names: Vec<str> = []
+    for q in k.patterns { if q.kind is .Bind(n) { names.push(n.name.clone()) } }
+    if names.len() != 2 { return }
+    let body = k.body.clone()
+    let found: Vec<core.Span> = []
+    walk_expr(mut body) { e =>
+        // By now the operator is the request it stands for.
+        if e.kind is .Call { callee, args, open } {
+            let asked = if callee.view().kind is .Member { object, .. } { if object.view().kind is .Var(n) { n == effect } else { false } } else { false }
+            let used: Vec<str> = []
+            for a in args { if a is .Expr(x) { if x.kind is .Var(n) { used.push(n.clone()) } } }
+            if asked && used.len() == 2 && used[0] != used[1] && names.contains(used[0]) && names.contains(used[1]) { found.push(open) }
+        }
+    }
+    for at in found { c.error(CANONICAL, "This comparison runs the implementation it is in, without end. Compare the parts of the two values", at) }
+}

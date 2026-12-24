@@ -312,13 +312,17 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
             continue
         }
         c.store.require_comparable(d.ty)
-        if c.store.is_var(d.ty) || c.store.compares_var(d.ty, generic) {
+        if c.linked(EQUAL) {
+            if c.store.compares_by_evidence(d.ty, generic) { c.want_operator(d.at) }
+        } else if c.store.is_var(d.ty) || c.store.compares_var(d.ty, generic) {
             c.incomplete("Comparison of a value whose type is generic here; that it is comparable is not checked", d.at)
         }
     }
+    c.decide_operators()
     c.decide_sites()
     c.route_group_calls()
     for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) { c.export_prerequisites(d, sigs[k]) } }
+    for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) { c.check_operator_impl(d, sigs[k]) } }
     c.check_deferred()
     c.report_violations()
     c.report_shared_installs()
@@ -503,5 +507,5 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
     elaboration.labels = c.labels.clone()
     elaboration.sort()
-    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone() }
+    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone(), operators: c.wanted_operators.clone() }
 }

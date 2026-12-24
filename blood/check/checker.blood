@@ -265,6 +265,10 @@ struct Checker {
     scope: Scope
     boundaries: Vec<Boundary> = []
     deferred_compare: Vec<DeferredCompare> = []
+    /// Interpolated values whose type was open (operators.blood).
+    operator_sites: Vec<OperatorSite> = []
+    /// The operators to rewrite to requests, by where they are written.
+    wanted_operators: Set<core.Span>
     deferred_generic: Vec<Deferred> = []
     deferred_receivers: Vec<Deferred> = []
     setup_fails: Map<str, u64>
@@ -399,7 +403,7 @@ fn Checker.new() -> Checker {
         kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
-        unused_params: Map.new()
+        unused_params: Map.new(), wanted_operators: Set.new()
         members: MemberExpansion.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }
 }

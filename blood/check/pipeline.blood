@@ -8,6 +8,8 @@ struct CheckerRun {
     members: MemberExpansion
     /// The results that need a derived implementation.
     results: Vec<ResultNeed>
+    /// The operators that need evidence (operators.blood).
+    operators: Set<core.Span>
 }
 
 /// A desugared program checked to a fixed point.
@@ -42,9 +44,35 @@ pub fn Verdict.into_loaded(move v: Verdict) -> Loaded {
 /// The library comes first, so its lowering (`File.open` to `bracket`) is lifted and checked like
 /// the program's own code; the runtime loads the desugared program the report describes.
 pub fn verify(written: ast.Program) -> Verdict {
-    let linked = written.clone()
-    let _ = syntax.link(mut linked)
-    check_lifted(lift(move linked))
+    let first = check_lifted(lift(linked(written)))
+    if first.operators.is_empty() { return move first.verdict }
+    verify_operators(linked(written), first.operators)
+}
+
+fn linked(written: ast.Program) -> ast.Program {
+    let out = written.clone()
+    let _ = syntax.link(mut out)
+    out
+}
+
+/// Check, and check again with the operators that turned out to need evidence as requests.
+fn verify_operators(move program: ast.Program, wanted: Set<core.Span>) -> Verdict {
+    let next = move program
+    rewrite_operators(mut next, wanted)
+    let last = check_lifted(lift(next.clone()))
+    // A second round may learn a type the first could not.
+    let rounds: u64 = 0
+    while !last.operators.is_empty() && rounds < 8 {
+        rewrite_operators(mut next, last.operators)
+        last = check_lifted(lift(next.clone()))
+        rounds += 1
+    }
+    move last.verdict
+}
+
+struct Checked {
+    verdict: Verdict
+    operators: Set<core.Span>
 }
 
 pub const MAX_EXPANSIONS: u64 = 64
@@ -83,19 +111,21 @@ fn CheckerRun.grow(run: CheckerRun, mut out: Lifted) -> bool {
 fn check_error(e: LiftError) -> core.Diagnostic { core.Diagnostic { phase: .Check, severity: .Error, code: e.code.clone(), message: e.message.clone(), span: .Some(e.at) } }
 
 /// Check a desugared program; returns it, its member arms and provision lists lowered, with its report.
-fn check_lifted(move lifted: Lifted) -> Verdict {
+fn check_lifted(move lifted: Lifted) -> Checked {
     let CheckedRows { program, run } = check_rows(move lifted)
-    let CheckerRun { report, plans, members, .. } = move run
+    let CheckerRun { report, plans, members, operators, .. } = move run
     members.remove_templates(mut program)
     members.apply(mut program)
     lower_provisions(mut program, plans)
     members.separate_widths(mut program, mut report.elaboration.widths)
-    Verdict { program: move program, report: move report }
+    Checked { verdict: Verdict { program: move program, report: move report }, operators: move operators }
 }
 
 /// Check a parsed program.
 pub fn check(written: ast.Program) -> CheckReport {
-    check_lifted(lift(written.clone())).report.clone()
+    let first = check_lifted(lift(written.clone()))
+    if first.operators.is_empty() { return first.verdict.report.clone() }
+    verify_operators(written.clone(), first.operators).report.clone()
 }
 
 /// Which reports the gate of `load` accepts.

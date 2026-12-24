@@ -352,8 +352,9 @@ fn Checker.interp(mut c: Checker, parts: Vec<ast.InterpPart>) -> Ty {
             match q {
                 .Int | .Fixed(_) | .Float | .Str | .Bool | .Unknown => {}
                 .Never => { never = true }
-                .Var(_) => c.incomplete("This interpolated value has a generic type; that it displays is not checked", e.anchor())
-                _ => c.error(TYPE_MISMATCH, "Cannot interpolate ${c.fmt(q)}; only integers, Float, String and Bool display", e.anchor())
+                .Var(_) => c.operator_sites.push(OperatorSite { effect: DISPLAY.clone(), ty: q, at: e.anchor() })
+                _ if c.linked(DISPLAY) => c.want_operator(e.anchor())
+                _ => c.error(TYPE_MISMATCH, "${not_shown(c.fmt(q))}", e.anchor())
             }
         }
     }
@@ -715,10 +716,11 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
         if !c.unify(TYPE_MISMATCH, at, "Cannot compare with $sym", l, r) { return .Bool }
         if c.store.incomparable(l) is .Some(bad) { c.error(NOT_COMPARABLE, "${c.fmt(bad)} values cannot be compared with $sym", at) } else {
             c.store.require_comparable(l)
-            if c.store.contains_var(l) { c.deferred_compare.push(DeferredCompare { ty: l, at }) }
+            if c.store.contains_var(l) || !c.store.own_equal.is_empty() { c.deferred_compare.push(DeferredCompare { ty: l, at }) }
         }
         return .Bool
     }
+    if is_ordering(op) && c.order_operands(op, l, r, at) { return .Bool }
     let operand: Ty = .Int
     let result: Ty = .Bool
     if op == ast.BinaryOp.And || op == ast.BinaryOp.Or { operand = .Bool } else if op == ast.BinaryOp.Range { result = .Range } else {
@@ -1121,12 +1123,12 @@ fn Checker.whole_error(c: Checker, p: ast.Pattern, mut out: Vec<str>) {
     }
 }
 
-/// `if guard` on an arm: a pure, infallible `Bool`.
+/// `if guard` on an arm: a pure, infallible `Bool`. An `Equal` or `Order` only computes (operators.blood).
 fn Checker.guard(mut c: Checker, g: ast.Expr) {
     let row = c.store.open_row()
     let outer = c.current_req()
     let level = c.store.level
-    let inner = c.store.reqs.bounded([], Origin { span: g.span, owner: "This guard" }, level)
+    let inner = c.store.reqs.at_most([EQUAL, ORDER], Origin { span: g.span, owner: "This guard" }, level)
     if outer.is_some() { c.set_req(inner) }
     c.boundaries.push(Boundary { row, no_layer: .Some("A guard must be a pure, infallible Bool; it cannot fail") })
     let t = c.expr(g)

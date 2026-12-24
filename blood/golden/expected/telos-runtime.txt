@@ -718,12 +718,15 @@ signatures c1dd48487f35
 format a535e2661e9b
 === corpus-50ec6e7f
 parse 24a0133d9e0a 91b7e258b27b
-check: rejected
-:1:13: error[type-mismatch]: < operand: expected Int, found String
-:1:19: error[type-mismatch]: < operand: expected Int, found String
+check: verified
   main: fn() -> Bool
 signatures e62d4b30a3e0
 format da5832a45180
+artifact v4 2833 c5a3c7f2a23f
+contract 2e1a958dddea
+bindings a96a105b606b d826c51e5084 600cb78a6249
+> {"call":"main","args":[]}
+< {"bool":true} true
 === corpus-52d65ce0
 parse 6a59b4346cdf cf3af47134ba
 check: rejected
@@ -1361,12 +1364,12 @@ format 1447c3e46e66
 parse fadd60368f6b ae729f4e484d
 check: rejected
 :1:13: error[unknown-name]: Unknown name a
-:1:15: error[type-mismatch]: <= operand: expected Int, found Bool
 :1:17: error[unknown-name]: Unknown name b
-:1:19: error[type-mismatch]: > operand: expected Int, found Bool
+:1:19: error[type-mismatch]: Bool has no order here. Numbers and strings compare with <=; for other types, import std/order and give the type an Order
 :1:22: error[unknown-name]: Unknown name c
-:1:24: error[type-mismatch]: >= operand: expected Int, found Bool
+:1:24: error[type-mismatch]: Bool has no order here. Numbers and strings compare with >; for other types, import std/order and give the type an Order
 :1:26: error[unknown-name]: Unknown name d
+:1:28: error[type-mismatch]: Bool has no order here. Numbers and strings compare with >=; for other types, import std/order and give the type an Order
 :1:31: error[unknown-name]: Unknown name e
 :1:35: error[unknown-name]: Unknown name f
   main: fn() -> Bool
@@ -2756,7 +2759,7 @@ bindings 2edc488f3dba 38e7a41a0e9c cfcdc15ef4e9
 === fast_path-0e9fb04d
 parse ade7e1b50fed 04b9788119c1
 check: rejected
-:2:12: error[type-mismatch]: < operand: expected Int, found Bool
+:2:10: error[type-mismatch]: Bool has no order here. Numbers and strings compare with <; for other types, import std/order and give the type an Order
   main: fn() -> Int
 signatures 055ddd335e68
 format 54f7b79d1f0d
@@ -3742,12 +3745,15 @@ bindings 0658b6be9976 3512e8534db9 c0034da74e6f
 < {"tuple":[{"ok":{"int":"2"}},{"err":{"error":{"fields":[],"name":"Oops"}}}]} (Ok(2), Err(Oops))
 === fast_path-76216675
 parse c1b81f9fed3e 75bd3f77e94c
-check: rejected
-:1:60: error[type-mismatch]: < operand: expected Int, found String
-:1:66: error[type-mismatch]: < operand: expected Int, found String
+check: verified
   main: fn() -> (Bool, Bool, Bool, Bool, Bool, Bool, Bool)
 signatures fe31592589ef
 format 7e4af7f9fb5c
+artifact v4 2955 97b6ccc6b093
+contract a6a1de053079
+bindings 2e400180cc8e 0b2ca0ce178f 7a74264ed4e6
+> {"call":"main","args":[]}
+< {"tuple":[{"bool":true},{"bool":true},{"bool":false},{"bool":false},{"bool":true},{"bool":true},{"bool":true}]} (true, true, false, false, true, true, true)
 === fast_path-7a898be6
 parse a19ca5b020a8 c963b73680e3
 check: verified
@@ -4082,7 +4088,7 @@ format 8ed485e73711
 === fast_path-90c4f536
 parse b9478e11e72d 0a84fede82e3
 check: rejected
-:2:2: error[type-mismatch]: < operand: expected Int, found String
+:2:4: error[type-mismatch]: Cannot compare with <: expected Int, found String
   main: fn() -> Bool
 signatures e62d4b30a3e0
 format 0eba33d47ceb
