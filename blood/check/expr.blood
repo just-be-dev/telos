@@ -124,7 +124,7 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             }
             if follow { if std.mem.replace(mut c.value_needs, .None) is .Some(v) { needs = .Some(v.needs.clone()) } }
             if declared is .Some(d) {
-                let context = if name.name.starts_with("#binding") { "The annotated pattern" } else { "let ${name.name}" }
+                let context = if name.name.starts_with("#binding") { "The annotated pattern" } else if name.name.starts_with("#") { "The payload of this label" } else { "let ${name.name}" }
                 let _ = c.flow(TYPE_MISMATCH, init.anchor(), context, t, d)
                 if !c.never(t) { t = d.clone() }
             }

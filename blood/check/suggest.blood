@@ -81,7 +81,7 @@ const UNLISTED: str = ", which its signature doesn't list"
 const UNNAMED: str = "This implementation of "
 
 /// How an error names the owner of a clause, when a reader wrote that name: a closure and a canonical implementation
-/// have none, and copies made for the members of a type have one of the checker's.
+/// have none, and a copy made for one member of a type is not what the clause to change is written for.
 fn spoken_owner(owner: str) -> Option<str> {
     if owner == "closure" { return .Some("This closure") }
     let parts = owner.split("#")
@@ -97,9 +97,7 @@ pub fn as_rust(d: core.Diagnostic) -> core.Diagnostic {
         let said: str = d.message[0..d.message.len() - UNLISTED.len()].clone()
         let at = said.find(" needs ") ?? 0
         let who: str = said[0..at].clone()
-        // The name of an implementation without one has the offset of its `impl` keyword.
-        let start = (out.span ?? core.Span.empty(0)).start
-        let owner = if who == "This closure" { "closure" } else if who.starts_with(UNNAMED) { "impl impl ${who[UNNAMED.len()..who.len()]}#$start" } else { who }
+        let owner = if who == "This closure" { "closure" } else { who }
         let effect = said[at + 7..said.len()]
         out.message = "$owner requires ${effect[0..effect.find("<") ?? effect.len()]} outside its declared requirements"
     }

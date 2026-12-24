@@ -80,7 +80,7 @@ fn CheckerRun.grow(run: CheckerRun, mut out: Lifted) -> bool {
     derive_results(mut out, run.results) || members
 }
 
-fn check_error(e: LiftError) -> core.Diagnostic { core.Diagnostic { phase: .Check, severity: .Error, code: e.code.clone(), message: e.message.clone(), span: .Some(e.at) } }
+fn check_error(e: LiftError) -> core.Diagnostic { core.Diagnostic { phase: .Check, severity: .Error, code: e.code.clone(), message: spoken(e.message), span: .Some(e.at) } }
 
 /// Check a desugared program; returns it, its member arms and provision lists lowered, with its report.
 fn check_lifted(move lifted: Lifted) -> Verdict {

@@ -509,7 +509,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     let owned = if c.members.is_empty() { analyze_ownership(p, move checked, c.provision_plans) } else { analyze_ownership(c.members.program(p), move checked, c.provision_plans) }
     for d in owned { found.push(d.clone()) }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
-    let diagnostics = sort_diagnostics(found)
+    let diagnostics = sort_diagnostics(spoken_findings(found))
     let elaboration = c.elaboration()
     elaboration.canonical = c.canonical_wraps.clone()
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
