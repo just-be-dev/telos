@@ -1,0 +1,14 @@
+Found as: unsound: verified, but it resumes a continuation twice
+diff --git a/blood/check/capture.blood b/blood/check/capture.blood
+index e422d3b..60f972f 100644
+--- a/blood/check/capture.blood
++++ b/blood/check/capture.blood
+@@ -873,7 +873,7 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
+                 let base = a.scopes.len()
+                 a.bind_pattern(arm.pattern, v)
+                 // The next arm also runs when this guard is false.
+-                if arm.guard is .Some(g) { let _ = a.expr(g); entry = entry.join(a.state) }
++                if arm.guard is .Some(g) { let _ = a.expr(g) }
+                 let r = a.expr(arm.body)
+                 a.scopes.truncate(base)
+                 out.push(PathVal { state: a.state.clone(), val: r })

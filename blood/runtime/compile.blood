@@ -107,6 +107,7 @@ fn close_unit(mut m: Machine, mut c: Compiler, params: u64, captured: u64) {
         m.regions.push(Region { start: r.start + base, end: r.end + base, dst: r.dst, around })
     }
     for l in c.units[i].labels { m.labels[l.0] = l.1 + base }
+    if c.units[i].inner { m.bodies.push(GivenBody { start: base, end: m.bc.len(), depth: c.units[i].depth }) }
     let u = c.units[i].unit
     m.units[2 * u] = (base << 32) | (if c.units[i].max == 0 { 1 } else { c.units[i].max })
     m.units[2 * u + 1] = (params << 32) | captured

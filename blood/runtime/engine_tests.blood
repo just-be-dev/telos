@@ -104,3 +104,19 @@ test "a limit on scopes holds in a loop that keeps a closure each time" {
     m.limits.max_scopes = 5000
     assert(finish(mut m, std.u64.MAX) == "Out of memory: the run exceeded its limit of 5000 scopes")
 }
+
+test "a named continuation that is dropped cleans up what an inner clause still holds" {
+    // `k` holds the bracket, and `j` the clause that holds `k`.
+    let bracket = "bracket(fn { 0 }, fn(_) { closed = closed + 1 }, fn(_) { B.Ask })"
+    let text = "effect A = Get -> Int\neffect B = Ask -> Int\nfn main() {\n mut closed = 0\n let inner = impl B { Ask, k => A.Get }\n let a = ($bracket given inner) given impl A { Get, j => 7 }\n let b = ($bracket given inner) given impl A { Get, _ => 7 }\n (a, b, closed)\n}\n"
+    assert(answer_of(text) == "(7, 7, 2)")
+}
+
+test "what leaves a given body skips the clause that resumed it" {
+    // `h` waits for the body, and is no target of what the body does.
+    let head = "error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nfn h(k: fn(Int) -> Int) { k(1) + 0 }\nimpl helped() for A { Get, k => h(k) }\nimpl caught() for A { Get, k => match ({ k(1) + 0 }) { Ok(n) => n } }\n"
+    for i in ["helped", "caught"] {
+        let text = "${head}fn fails() -> Int { match ({ ({ A.Get + bad()! } given $i) + 1 }) { Ok(n) => n\n Err(_) => 7 } }\nfn returns() -> Int { ({ A.Get + { return 5 } } given $i) + 100 }\nfn none(n: Int?) -> Int? { Some(({ A.Get + n? } given $i) + 100) }\nfn breaks() -> Int { loop { let n = ({ A.Get + { break 5 } } given $i)\n break n + 100 } }\nfn goes_on() -> Int {\n mut n = 0\n loop {\n n += 1\n n > 3 ? { break n }\n let _ = ({ A.Get + { continue } } given $i)\n }\n}\nfn main() { (fails(), returns(), none(None), breaks(), goes_on()) }\n"
+        assert(answer_of(text) == "(7, 5, None, 5, 4)")
+    }
+}

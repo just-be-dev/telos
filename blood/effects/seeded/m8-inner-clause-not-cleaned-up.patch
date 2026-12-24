@@ -1,0 +1,14 @@
+Found as: runtime: 
+diff --git a/blood/runtime/handlers.blood b/blood/runtime/handlers.blood
+index a33cabb..8104e11 100644
+--- a/blood/runtime/handlers.blood
++++ b/blood/runtime/handlers.blood
+@@ -529,7 +529,7 @@ fn reinstate(mut m: Machine, k: u64) -> bool {
+ /// The continuation that the clause of frame `f` still holds, or 0.
+ fn still_held(m: Machine, f: u64) -> u64 {
+     let k = field(m, f, 4)
+-    if field(m, f, 3) != CK_EXPLICIT { k } else if at(m, k, 0) == R_LIVE { at(m, k, 1) } else { 0 }
++    if field(m, f, 3) != CK_EXPLICIT { k } else { 0 }
+ }
+ 
+ /// Whether a frame of `k`, or of a continuation a clause in it holds, is a

@@ -1,0 +1,14 @@
+Found as: runtime: 
+diff --git a/blood/runtime/handlers.blood b/blood/runtime/handlers.blood
+index a33cabb..bc142ab 100644
+--- a/blood/runtime/handlers.blood
++++ b/blood/runtime/handlers.blood
+@@ -399,7 +399,7 @@ fn handle(mut m: Machine, inst: u64, prompt: u64, op: u64, site: u64, capture: b
+     }
+     let k = capture_kont(mut m, prompt, capture)
+     // A clause runs in the context outside its installation (spec §6.1).
+-    m.ctx = at(m, inst, IN_OUTER)
++    m.ctx = at(m, k, K_CTX)
+     let f = push(mut m, F_CLAUSE, site, 7)
+     m.heap[f] = inst
+     m.heap[f + 1] = raw(op)

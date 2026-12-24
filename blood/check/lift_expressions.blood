@@ -15,6 +15,8 @@ struct Lifter {
     type_params: Vec<ast.Ident>
     /// Local bindings in scope, innermost last.
     scope: Vec<LocalName>
+    /// Those around the implementation expression being walked, whose own bindings `scope` has.
+    outside: Vec<LocalName>
     /// The names mentioned inside each implementation expression being walked.
     mentions: Vec<Set<str>>
     lifted: Vec<ast.ImplDecl>
@@ -43,7 +45,7 @@ fn traversal_requests(keyword: core.Span) -> ast.Traversal {
 fn lift_expressions(mut out: Lifted) {
     let decls = std.mem.replace(mut out.program.decls, [])
     for decl in move decls {
-        let w = Lifter { type_params: [], scope: [], mentions: [], lifted: [], errors: [] }
+        let w = Lifter { type_params: [], scope: [], outside: [], mentions: [], lifted: [], errors: [] }
         let next: ast.Decl = match move decl {
             .Fn(moved) => {
                 let d = move moved
@@ -87,6 +89,8 @@ fn Lifter.bind(mut w: Lifter, name: str, mutable: bool) { w.scope.push(LocalName
 
 fn Lifter.mention(mut w: Lifter, name: str) {
     let n = w.mentions.len()
+    // What the implementation binds itself, also under a name from around it, isn't captured.
+    for v in w.scope { if v.name == name { return } }
     if n > 0 { let _ = w.mentions[n - 1].insert(name.clone()) }
 }
 
@@ -390,25 +394,24 @@ fn Lifter.lift_impl(mut w: Lifter, move written: ast.ImplDecl, at: core.Span) ->
     // The bindings visible here, innermost binding of each name.
     let visible: Vec<LocalName> = []
     let seen: Set<str> = Set.new()
-    let i = w.scope.len()
-    while i > 0 {
-        i -= 1
-        if seen.insert(w.scope[i].name.clone()) { visible.push(w.scope[i].clone()) }
+    for names in [w.scope.clone(), w.outside.clone()] {
+        let i = names.len()
+        while i > 0 {
+            i -= 1
+            if seen.insert(names[i].name.clone()) { visible.push(names[i].clone()) }
+        }
     }
     visible.reverse()
     w.mentions.push(Set.new())
-    let outer = std.mem.replace(mut w.scope, [])
+    let scope = std.mem.replace(mut w.scope, [])
+    let outside = std.mem.replace(mut w.outside, visible.clone())
     w.impl_body(mut decl)
-    w.scope = move outer
+    w.scope = move scope
+    w.outside = move outside
     let mentioned = (try w.mentions.pop()).unwrap_or(Set.new())
     // A capture is a mention of the enclosing scope too.
     for n in mentioned.items_view() { w.mention(n) }
-    let captures: Vec<LocalName> = []
-    for v in visible {
-        let own = false
-        for p in decl.params { if p.name.name == v.name { own = true } }
-        if mentioned.contains(v.name) && !own { captures.push(v.clone()) }
-    }
+    let captures: Vec<LocalName> = [v.clone() for v in visible if mentioned.contains(v.name)]
     let shown = decl.display_name()
     for v in captures {
         if v.mutable {

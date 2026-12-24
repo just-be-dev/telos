@@ -65,8 +65,8 @@ pub fn builtin_arity(f: u64) -> u64 {
 pub const NX_VALUE: u64 = 0    // value: the bracket's result
 pub const NX_GIVE: u64 = 1     // value, capture, ctx
 pub const NX_RUN: u64 = 2      // _, span, ctx: the unit on top of the stack
-pub const NX_TRANSFER: u64 = 3 // transfer kind, value, id
-pub const NX_FAIL: u64 = 4     // error
+pub const NX_TRANSFER: u64 = 3 // transfer kind, value, id or frame (`goal`)
+pub const NX_FAIL: u64 = 4     // error, frame
 
 /// Continue with a `Next`.
 pub fn proceed(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) {
@@ -81,10 +81,19 @@ pub fn proceed(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) {
             m.trace.span = b >> 3
             m.mode = M_RUN
         }
-        NX_TRANSFER => transfer(mut m, a >> 3, b, c >> 3)
-        _ => fail_with(mut m, a)
+        NX_TRANSFER => {
+            transfer(mut m, a >> 3, b, if is_ptr(c) { 0 } else { c >> 3 })
+            if is_ptr(c) { m.t_to = c }
+        }
+        _ => {
+            fail_with(mut m, a)
+            m.t_to = b
+        }
     }
 }
+
+/// `t_to` or `t_id` as the last field of an `NX_TRANSFER`: no transfer has both.
+fn goal(m: Machine) -> u64 { if m.t_to != 0 { m.t_to } else { raw(m.t_id) } }
 
 /// Call the builtin `f` with `m.args`.
 fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap } {

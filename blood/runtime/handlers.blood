@@ -282,13 +282,31 @@ fn enter_body(mut m: Machine, node: u64, unit: u64, creator: u64, v: u64) {
     if aliased { m.heap[r + depth] = v }
 }
 
-/// Leave `n` enclosing `given` bodies of the unit on top of the stack, ending their
-/// installations (§7.1).
-fn leave_bodies(mut m: Machine, n: u64) {
-    for _ in 0..n {
-        pop(mut m)
-        while !is_unit(m, m.k) { let _ = abandon(mut m, kind_of(m, m.k)) }
+/// The frame `n` `given` bodies around the one on top of the stack, or around all of them (`n` 0); 0 if the top frame
+/// isn't one. Once a clause has resumed the body, frames of the clause lie between the two.
+fn around(m: Machine, n: u64) -> u64 {
+    if kind_of(m, m.k) != F_BODY { return 0 }
+    let depth = given_depth(m, (m.heap[frame_base(m) - 1] >> 3) - 1)
+    if depth == 0 { return 0 }
+    m.heap[frame_base(m) + (if n == 0 { 0 } else { depth - n })]
+}
+
+/// How many units are around the `given` body with the code at `pc`; 0: it is no such body.
+fn given_depth(m: Machine, pc: u64) -> u64 {
+    let low: u64 = 0
+    let high = m.bodies.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if m.bodies[mid].end > pc { high = mid } else { low = mid + 1 }
     }
+    if low < m.bodies.len() && m.bodies[low].start <= pc { m.bodies[low].depth } else { 0 }
+}
+
+/// Return `v` from the function that the unit on top of the stack is part of.
+fn return_from(mut m: Machine, v: u64) {
+    let to = around(m, 0)
+    transfer(mut m, TR_RETURN, v, 0)
+    m.t_to = to
 }
 
 /// Select operation `name` of `v0`: perform it if it takes no arguments.
@@ -549,7 +567,13 @@ fn reinstate(mut m: Machine, k: u64) -> bool {
     at(m, k, K_CAPTURE) != 0
 }
 
-/// Whether a frame of `k`, or of a continuation an implicit clause in it holds, is a
+/// The continuation that the clause of frame `f` still holds, or 0.
+fn still_held(m: Machine, f: u64) -> u64 {
+    let k = field(m, f, 4)
+    if field(m, f, 3) != CK_EXPLICIT { k } else if at(m, k, 0) == R_LIVE { at(m, k, 1) } else { 0 }
+}
+
+/// Whether a frame of `k`, or of a continuation a clause in it holds, is a
 /// `bracket` scope or a running release: discarding it must then run code. With `drop`, end
 /// the installations in it instead.
 fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
@@ -560,7 +584,8 @@ fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
         while f != 0 {
             let kind = kind_of(m, f)
             if kind == F_CLAUSE {
-                if field(m, f, 3) != CK_EXPLICIT { work.push(field(m, f, 4)) }
+                let inner = still_held(m, f)
+                if inner != 0 { work.push(inner) }
             } else if drop { if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } } else if kind == F_BRACKET || kind == F_RELEASE { return true }
             if f == bottom { break }
             f = at(m, f, 0)
@@ -578,7 +603,7 @@ fn within(m: Machine, top: u64, wanted: u64) -> bool {
     while f != 0 {
         let kind = kind_of(m, f)
         if kind == wanted { return true }
-        if kind == F_CLAUSE && field(m, f, 3) != CK_EXPLICIT && kont_within(m, field(m, f, 4), wanted) { return true }
+        if kind == F_CLAUSE && still_held(m, f) != 0 && kont_within(m, still_held(m, f), wanted) { return true }
         f = at(m, f, 0)
     }
     false
@@ -592,7 +617,7 @@ fn kont_within(m: Machine, k0: u64, wanted: u64) -> bool {
         while f != 0 {
             let kind = kind_of(m, f)
             if kind == wanted { return true }
-            if kind == F_CLAUSE && field(m, f, 3) != CK_EXPLICIT { work.push(field(m, f, 4)) }
+            if kind == F_CLAUSE && still_held(m, f) != 0 { work.push(still_held(m, f)) }
             if f == bottom { break }
             f = at(m, f, 0)
         }
@@ -623,7 +648,7 @@ fn take_kont(mut m: Machine, cell: u64) -> u64 {
 fn drop_top(mut m: Machine) {
     let f = m.k
     let kind = kind_of(m, f)
-    if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } else if kind == F_PROMPT { m.prompt = field(m, f, 4) } else if kind == F_CLAUSE && field(m, f, 3) != CK_EXPLICIT { let _ = walk_kont(mut m, field(m, f, 4), true) }
+    if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } else if kind == F_PROMPT { m.prompt = field(m, f, 4) } else if kind == F_CLAUSE && still_held(m, f) != 0 { let _ = walk_kont(mut m, still_held(m, f), true) }
     pop(mut m)
 }
 
@@ -723,7 +748,7 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
         pop(mut m)
         if k != 0 {
             if walk_kont(mut m, k, false) {
-                discard(mut m, k, NX_TRANSFER, raw(m.t_kind), m.t_val, raw(m.t_id))
+                discard(mut m, k, NX_TRANSFER, raw(m.t_kind), m.t_val, goal(m))
                 return true
             }
             if m.trace.on { trace_dropped(mut m, k) }
@@ -741,8 +766,10 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
 fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
     let f = m.k
     let error = m.val
+    let to = m.t_to
     if kind == F_REBIND { m.ctx = field(m, f, 1) } else if kind == F_PROMPT { leave_prompt(mut m, f) } else if kind == F_CLAUSE {
-        if m.trace.on { trace_raise(mut m, f, error) }
+        // An error on its way out of what the clause resumed isn't the clause's.
+        if m.trace.on { if to == 0 { trace_raise(mut m, f, error) } else { trace_passed(mut m, f) } }
         let inst = field(m, f, 1)
         let op = field(m, f, 2) >> 3
         let ck = field(m, f, 3)
@@ -754,13 +781,23 @@ fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
             let left = take_kont(mut m, k)
             if left != 0 {
                 if walk_kont(mut m, left, false) {
-                    discard(mut m, left, NX_FAIL, error, 0, 0)
+                    discard(mut m, left, NX_FAIL, error, to, 0)
                     return true
                 }
                 if m.trace.on { trace_dropped(mut m, left) }
                 let _ = walk_kont(mut m, left, true)
             }
             m.ctx = ctx
+            return false
+        }
+        if to != 0 {
+            // It isn't the clause that failed: its request is abandoned too.
+            if walk_kont(mut m, k, false) {
+                discard(mut m, k, NX_FAIL, error, to, 0)
+                return true
+            }
+            if m.trace.on { trace_dropped(mut m, k) }
+            let _ = walk_kont(mut m, k, true)
             return false
         }
         // A failed transition leaves the state cell as it was.

@@ -1700,9 +1700,10 @@ format a6bc0003326a
 === blood/check/corners/capture-description-continuation.telos
 parse 48cd61a30e75 5bd6094e3c3c
 check: rejected
-:7:24: error[affine]: Invoking this description uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
-:14:24: error[affine]: Invoking this description uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
-:18:55: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
+:6:24: error[affine]: The implementation that answers this description may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:7:24: error[affine]: The implementation that answers this description may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:14:24: error[affine]: The implementation that answers this description may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:18:31: error[affine]: The implementation that answers this description may use the one-shot continuation `k` more than once (§7, §6.4.2)
   keep: keep() for Counter
   main: fn() -> Int
   other: other() for Counter
@@ -1996,6 +1997,7 @@ format bbd2f739bbc3
 parse 0a24b2d88103 7a862ce4bd6b
 check: rejected
 :6:12: error[affine]: An argument kept by `put` retains the continuation `k` beyond its clause; a continuation may only be resumed or discarded there (§7)
+:6:13: error[affine]: `put` may use the one-shot continuation `k` more than once (§7, §6.4.2)
   keep: keep() for Counter
   main: fn() -> Int
   put: fn(fn(Int) -> Int) -> ()
@@ -2164,9 +2166,9 @@ format 53acb53bba5a
 === blood/check/corners/capture-operation-values-called.telos
 parse 3590200b7abf f8f9f26faaba
 check: rejected
-:25:11: error[affine]: Passing this argument uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
-:27:11: error[affine]: Passing this argument uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
-:27:17: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
+:24:21: error[affine]: this callee may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:25:11: error[affine]: this callee may use the one-shot continuation `k` more than once (§7, §6.4.2)
+:27:11: error[affine]: this callee may use the one-shot continuation `k` more than once (§7, §6.4.2)
   a: fn() -> Result<Int, Never>
   b: fn() -> Result<Int, Never>
   from: from(Int) for Counter

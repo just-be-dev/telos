@@ -60,6 +60,8 @@ struct Frame {
     rets: Vec<Val> = []
     /// Errors raised outside any capturing block.
     raised: Vec<Raise> = []
+    /// The paths on which one of those errors, or one that `!` propagates, leaves the block.
+    failing: Vec<Paths> = []
     with_base: u64
     /// Roots of bindings from enclosing frames that the body uses.
     captures: Vec<RootPath> = []
@@ -91,6 +93,8 @@ struct Analyzer {
     /// Instance roots of stateful implementations (`given counting_from(1) as c`).
     stateful_instances: Set<u64>
     nullary_ops: Vec<str> = []
+    /// The most parameters of an operation with this name.
+    op_params: Map<str, u64>
     effects: Vec<str> = []
     types: Map<str, ast.TypeBody>
     errors: Map<str, Vec<ast.Type>>
@@ -134,8 +138,16 @@ struct Analyzer {
 
 fn note_effect(mut a: Analyzer, e: ast.EffectDecl) {
     a.effects.push(e.name.name.clone())
-    for k in e.cases { if k.params.is_empty() { a.nullary_ops.push(k.name.name.clone()) } }
+    for k in e.cases {
+        if k.params.is_empty() { a.nullary_ops.push(k.name.name.clone()) }
+        let most = std.num.max(k.params.len(), a.op_params.lookup(k.name.name) ?? 0)
+        a.op_params.insert(k.name.name.clone(), most)
+    }
 }
+
+/// The contract of the operation `name` as a function: its answer is owned, and the clause that gets the arguments
+/// may use them any number of times.
+fn Analyzer.operation_value(mut a: Analyzer, name: str) -> u64 { add_call(mut a.calls, Callable { multi: [i for i in 0..(a.op_params.lookup(name) ?? 0)] }) }
 
 /// The types every expression was checked at. The pass asks only for the few values that
 /// hold a cell, and an answer can be costly for a type that contains ever larger ones.
@@ -179,7 +191,7 @@ fn CheckedTypes.requests(t: CheckedTypes, e: ast.Expr, name: str) -> bool {
 
 /// Run the pass over `p`, whose expressions were typed as in `checked`.
 fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
-    let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
+    let a = Analyzer { handlers: Map.new(), op_params: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
         stateful_instances: Set.new(), exit_roots: Set.new(), exits_given: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
     // The last declaration of a name wins, as in Rust's maps.
     let fns: Map<str, u64> = Map.new()
@@ -773,6 +785,7 @@ fn Analyzer.expr(mut a: Analyzer, e: ast.Expr) -> Val {
         let n = a.frames.len()
         if n > 0 { a.frames[n - 1].raised.push(Raise { val: v.opaque(), at: e.anchor() }) }
     }
+    if a.raises(e) { a.fails() }
     let cells: Vec<u64> = []
     for r in v.roots { if a.roots[r.root].kind == RootKind.Cell || a.exit_roots.contains(r.root) { cells.push(r.root) } }
     if !cells.is_empty() && a.checked.owned(e) { return without(mut a.calls, v, cells) }
@@ -789,6 +802,12 @@ fn Analyzer.raises(a: Analyzer, e: ast.Expr) -> bool {
         _ => false
     }
     error && a.checked.never(e)
+}
+
+/// An error may leave the enclosing block here.
+fn Analyzer.fails(mut a: Analyzer) {
+    let n = a.frames.len()
+    if n > 0 && !a.state.diverged { a.frames[n - 1].failing.push(a.state.clone()) }
 }
 
 fn Analyzer.branch(mut a: Analyzer, before: Paths) { a.state = before.join(a.state) }
@@ -839,9 +858,11 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             let before = a.state.clone()
             let n = a.frames.len()
             let outer: Vec<Raise> = if n > 0 { std.mem.replace(mut a.frames[n - 1].raised, []) } else { [] }
+            let failing: Vec<Paths> = if n > 0 { std.mem.replace(mut a.frames[n - 1].failing, []) } else { [] }
             let v = a.block(b)
             if n > 0 { for r in std.mem.replace(mut a.frames[n - 1].raised, move outer) { v = v.join(r.val.via("an error raised in the block")) } }
             a.branch(before)
+            if n > 0 { for s in std.mem.replace(mut a.frames[n - 1].failing, move failing) { a.state = a.state.join(s) } }
             v.opaque()
         }
         .CausedBy { error, cause, .. } => {
@@ -852,11 +873,13 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
         .Propagate { operand, bang } => {
             let v = a.expr(operand.view())
             a.leave_frame(v, bang, "The error propagated here")
+            a.fails()
             v
         }
         .Forward { operand, star } => {
             let v = a.expr(operand.view())
             a.leave_frame(v, star, "The error propagated here")
+            a.fails()
             v
         }
         .Request(x, _) => a.request(x.view())
@@ -879,7 +902,8 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
                 a.state = entry.clone()
                 let base = a.scopes.len()
                 a.bind_pattern(arm.pattern, v)
-                if arm.guard is .Some(g) { let _ = a.expr(g) }
+                // The next arm also runs when this guard is false.
+                if arm.guard is .Some(g) { let _ = a.expr(g); entry = entry.join(a.state) }
                 let r = a.expr(arm.body)
                 a.scopes.truncate(base)
                 out.push(PathVal { state: a.state.clone(), val: r })
@@ -1038,9 +1062,15 @@ fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
     a.loops.push(LoopEntry { frame: a.here(), ctx: a.ctx(), breaks: [], continues: [] })
     // Two passes: the second starts from every state that can begin an iteration, so a use
     // in one iteration conflicts with a use in the next.
+    let end = start.clone()
     for _ in 0u64..2 {
         a.state = start.clone()
-        if l.kind is .While(cond) { let _ = a.expr(cond) }
+        // A `break` or `continue` in the condition leaves to the loop around this one.
+        if l.kind is .While(cond) { if (try a.loops.pop()).ok() is .Some(own) {
+            let _ = a.expr(cond)
+            a.loops.push(move own)
+        } }
+        end = a.state.clone()
         if l.kind is .For { binder, .. } { a.bind_pattern(binder, item) }
         let _ = a.block(l.body)
         a.scopes.truncate(base)
@@ -1050,7 +1080,7 @@ fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
     }
     let out: Vec<PathVal> = []
     if (try a.loops.pop()).ok() is .Some(done) { out = done.breaks.clone() }
-    if l.kind is .Loop { if out.is_empty() { out.push(PathVal { state: Paths { diverged: true }, val: Val {} }) } } else { out.push(PathVal { state: start, val: Val {} }) }
+    if l.kind is .Loop { if out.is_empty() { out.push(PathVal { state: Paths { diverged: true }, val: Val {} }) } } else { out.push(PathVal { state: if l.kind is .While(_) { end } else { start }, val: Val {} }) }
     a.join_paths(out)
 }
 
@@ -1067,6 +1097,8 @@ fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
     if w.implementation.kind is .Provision(entries) { return a.with_provision(w, entries) }
     let supplied = a.expr(w.implementation)
     a.shared_with_children(w.implementation, supplied)
+    // Its setup may fail.
+    a.fails()
     let effect = a.handlers.lookup(handler_name(w.implementation))
     let outside = a.ctx()
     let id = a.fresh_id()
@@ -1133,7 +1165,7 @@ fn Analyzer.member(mut a: Analyzer, object: ast.Expr, name: str) -> Val {
         if list_has(a.nullary_ops, name) { return Val {} }
         if name == "Join" { if a.joined_child(receiver) is .Some(v) { return v.clone() } }
         let op = receiver.via("the operation `$name`")
-        op.call = .Some(add_call(mut a.calls, Callable {}))
+        op.call = .Some(a.operation_value(name))
         return op
     }
     a.expr(object).project(name, "field `$name`")
@@ -1237,10 +1269,10 @@ fn Analyzer.bracket(mut a: Analyzer, args: Vec<ast.Arg>, open: core.Span) -> Val
 
 /// Call a value with a contract (a known function or closure) or without one.
 fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Option<Val>>, args: Vec<ast.Arg>, open: core.Span, who: str) -> Val {
-    // Calling consumes what the callee owns (a closure over a continuation, §7).
-    a.consume(cv, open, "This call")
     let partial = false
     for v in vals { if v.is_none() { partial = true } }
+    // Calling consumes what the callee owns (a closure over a continuation, §7). A partial application keeps it (§3.1).
+    if !partial { a.consume(cv, open, "This call") }
     let known: Option<Callable> = .None
     if contract is .Some(i) { known = .Some(a.calls[i].clone()) }
     // What an exit receives leaves its `boundary` (§7.1). A closure that calls the exit says so in
@@ -1279,6 +1311,7 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
     let out = Val {}
     for r in cv.roots {
         match a.roots[r.root].kind {
+            _ if partial => root_add(mut out.roots, r.root, r.path)
             .Continuation => {}
             .Param(i) => {
                 let res = a.param_result(r.root, i)
@@ -1364,12 +1397,15 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
                 out = out.join(v.opaque().via(label))
             } else {
                 a.consume(v, e.span, "Passing this operation argument")
-                let _ = a.transfer(v, dest, e.span, "An argument of `$op`")
+                let reported = a.transfer(v, dest, e.span, "An argument of `$op`")
+                // A clause may use its arguments any number of times.
+                let kept = without(mut a.calls, v, reported)
+                a.reuse(kept, e.span, "The implementation of `$op`")
             }
         }
     }
     // Completing it is the request, whose answer is owned.
-    if partial { out.call = .Some(add_call(mut a.calls, Callable {})) }
+    if partial { out.call = .Some(a.operation_value(op)) }
     out
 }
 

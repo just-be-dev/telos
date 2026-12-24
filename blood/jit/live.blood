@@ -231,6 +231,8 @@ fn liveness(m: Machine, start: u64, end: u64, regs: u64) -> Live {
     let l = Live { start, words, bits: Vec.filled(n * words, 0) }
     let all: Vec<Effects> = []
     for pc in start..end { all.push(effects_at(m, pc)) }
+    // An error anywhere in the body of a `given` goes on in the frame around it (`around`).
+    let depth = given_depth(m, start)
     let set: Vec<u64> = Vec.filled(words, 0)
     let changed = true
     while changed {
@@ -267,6 +269,7 @@ fn liveness(m: Machine, start: u64, end: u64, regs: u64) -> Live {
                 }
                 q = z.around
             }
+            if depth != 0 { set[(depth - 1) / 64] = set[(depth - 1) / 64] | (1u64 << ((depth - 1) % 64)) }
             for j in 0..words {
                 if l.bits[i * words + j] != set[j] {
                     l.bits[i * words + j] = set[j]

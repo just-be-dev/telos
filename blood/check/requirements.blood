@@ -130,6 +130,8 @@ struct ReqSlot {
     names: Vec<str>
     bound: Option<Bound>
     out: Vec<Edge>
+    /// Its instances (`copy_row`).
+    copies: Vec<u64>
     level: u32
 }
 
@@ -224,14 +226,14 @@ pub fn Reqs.bounded_row(r: Reqs, q: u64) -> bool { r.slots.at(q).bound.is_some()
 /// A fresh inferred row.
 pub fn Reqs.fresh(mut r: Reqs, level: u32) -> u64 {
     let n = r.slots.len()
-    r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: [], bound: .None, out: [], level })
+    r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: [], bound: .None, out: [], copies: [], level })
 }
 
 /// A row bounded by a written `requires` clause, which it also advertises.
 pub fn Reqs.bounded(mut r: Reqs, names: Vec<str>, origin: Origin, level: u32) -> u64 {
     let n = r.slots.len()
     let bound = Bound { names: names.clone(), origin: origin.clone() }
-    r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: names.clone(), bound: .Some(move bound), out: [], level })
+    r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: names.clone(), bound: .Some(move bound), out: [], copies: [], level })
 }
 
 /// Say where the bound of `q` is written.
@@ -296,6 +298,9 @@ pub fn Reqs.add(mut r: Reqs, q: u64, names: Vec<str>) {
             if !e.fork { work.push(AddWork { row: e.to, name: w.name.clone() }) }
             else if forked(w.name) is .Some(n) { work.push(AddWork { row: e.to, name: n.clone() }) }
         }
+        // What a finished declaration still learns comes from a row that everyone shares, like that of a callback in
+        // a constructor or an operation, and concerns every call of it.
+        for c in r.slots.at(w.row).copies { work.push(AddWork { row: c, name: w.name.clone() }) }
     }
 }
 
@@ -389,7 +394,8 @@ pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64,
     let bound = r.slots.at(q).bound.clone()
     let edges = r.slots.at(q).out.clone()
     let c = r.slots.len()
-    r.slots.push(ReqSlot { contract: .None, layout_parent: c, layout: .None, names, bound, out: [], level: at })
+    r.slots.push(ReqSlot { contract: .None, layout_parent: c, layout: .None, names, bound, out: [], copies: [], level: at })
+    r.slots.edit(q) { mut s => s.copies.push(c) }
     r.trail.copies.push(Copied { row: c, of: q, edges: edges.len() })
     map.insert(q, c)
     for e in edges {

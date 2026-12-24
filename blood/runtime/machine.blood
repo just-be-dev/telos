@@ -98,15 +98,29 @@ fn unwinds_defect(m: Machine) -> bool {
     false
 }
 
-/// Unwind the expected error `m.val` to the nearest completion boundary.
+/// Unwind the expected error `m.val` to the nearest completion boundary, of those around it in the source (§3.4.2):
+/// what a `given` body raises skips the clause that resumed it.
 fn unwind(mut m: Machine) fails { Trap } {
     while m.k != 0 {
+        if m.k == m.t_to { m.t_to = 0 }
         let k = kind_of(m, m.k)
         if k & 254 == F_FUN {
+            if m.t_to != 0 {
+                pop(mut m)
+                continue
+            }
+            let to = around(m, 1)
             if catch_error(mut m) { return }
+            m.t_to = to
             continue
         }
-        if k == F_BRACKET { return leave_bracket(mut m, NX_FAIL, m.val, 0, 0)? }
+        if k == F_BRACKET { return leave_bracket(mut m, NX_FAIL, m.val, m.t_to, 0)? }
+        if k == F_TASK_SCOPE {
+            let scope = field(m, m.k, 1) >> 3
+            pop(mut m)
+            return close_tasks(mut m, scope, NX_FAIL, m.val, m.t_to, 0)?
+        }
+        if k == F_ACTOR { return leave_actor(mut m, NX_FAIL, m.val, m.t_to, 0)? }
         if k >= F_SETUP && k <= F_COMPLETION {
             if unwind_handler(mut m, k)? { return }
         } else if k == F_TASK_BASE {
@@ -127,6 +141,13 @@ fn leave(mut m: Machine) fails { Trap } {
         let i = f >> 3
         let k = m.heap[i] & 255
         let t = m.t_kind
+        if f == m.t_to {
+            m.t_to = 0
+            if t == TR_LOOP {
+                m.mode = M_RUN
+                return
+            }
+        }
         if k == F_UNWOUND && t == TR_DISCARD {
             let a = m.heap[i + 2]
             let b = m.heap[i + 3]
@@ -135,16 +156,16 @@ fn leave(mut m: Machine) fails { Trap } {
             pop(mut m)
             return proceed(mut m, a >> 3, b, c, d)
         }
-        if k == F_BRACKET { return leave_bracket(mut m, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))? }
+        if k == F_BRACKET { return leave_bracket(mut m, NX_TRANSFER, raw(t), m.t_val, goal(m))? }
         if k == F_TASK_SCOPE {
             // Leaving a task scope cancels its children and waits for them.
             let scope = m.heap[i + 2] >> 3
             pop(mut m)
             // The child's failure is the scope's result, whatever the callback would have given.
             if t == TR_SCOPE && scope == m.t_id { return close_tasks(mut m, scope, NX_VALUE, UNIT, 0, 0)? }
-            return close_tasks(mut m, scope, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))?
+            return close_tasks(mut m, scope, NX_TRANSFER, raw(t), m.t_val, goal(m))?
         }
-        if k == F_ACTOR { return leave_actor(mut m, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))? }
+        if k == F_ACTOR { return leave_actor(mut m, NX_TRANSFER, raw(t), m.t_val, goal(m))? }
         if k == F_TASK_BASE {
             pop(mut m)
             if t == TR_CANCEL { return end_task(mut m, EX_CANCELLED, UNIT)? }
@@ -170,7 +191,7 @@ fn leave(mut m: Machine) fails { Trap } {
             } else if nk == NX_TRANSFER && a == TR_CANCEL && t != TR_DEFECT { transfer(mut m, TR_CANCEL, 0, 0) }
             continue
         }
-        if k == F_FUN && t == TR_RETURN { return complete(mut m, m.t_val) }
+        if k == F_FUN && t == TR_RETURN && m.t_to == 0 { return complete(mut m, m.t_val) }
         if k == F_BOUNDARY && t == TR_EXIT && m.heap[i + 2] >> 3 == m.t_id {
             pop(mut m)
             return give(mut m, m.t_val)
