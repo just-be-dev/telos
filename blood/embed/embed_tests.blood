@@ -108,6 +108,42 @@ test "a run that waits for nothing releases what it holds before it ends" {
     assert next(mut y) == dead
 }
 
+const BREAKS: str = """
+    effect Log = | Ev(label: String) -> Unit
+    effect Keep = | Use -> Unit
+    impl keeper() for Keep {
+        Use => bracket(fn { () }, fn(_) { Log.Ev("released") }, fn(_) { Log.Ev("use") })
+    }
+    fn breaks() requires NEEDS {
+        Task.scope(fn {
+            let a = Task.Fork(fn { WORK })
+            Log.Ev("now")
+            [1][9]
+            ()
+        })!
+    }
+    fn main() requires Log { MAIN }
+    """
+
+test "a defect stays the outcome when the host cancels while it waits for tasks to end" {
+    let direct = BREAKS.replace("WORK", "bracket(fn { () }, fn(_) { Log.Ev(\"released\") }, fn(_) { Log.Ev(\"use\") })").replace("NEEDS", "Log").replace("MAIN", "breaks()")
+    let served = BREAKS.replace("WORK", "Keep.Use").replace("NEEDS", "{ Log, Keep }").replace("MAIN", "actor(keeper(), fn { breaks() })")
+    for text in [direct, served] {
+        let x = started(text, ["Log"])?
+        let _ = next(mut x)
+        let now = x.outstanding()[0]
+        assert now.request.args[0].display() == "\"now\""
+        assert answered(mut x, now.token.index, .Unit) == "ok"
+        let _ = next(mut x)
+        let release = x.outstanding()[0]
+        assert x.outstanding().len() == 1 && release.request.args[0].display() == "\"released\""
+        assert x.begin_cancel(release.token)? == Cancel.Deferred
+        let _ = next(mut x)
+        assert answered(mut x, release.token.index, .Unit) == "ok"
+        assert next(mut x) == "Index 9 is out of range for a list of length 1"
+    }
+}
+
 const CLEANUP: str = "effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            bracket(fn { 0 }, fn(_) { Log.Ev(\"a released\") }, fn(_) { Log.Ev(\"a\") })\n        })\n        bracket(fn { 0 }, fn(_) { Log.Ev(\"root released\") }, fn(_) { Log.Ev(\"root\") })\n        a.Join\n    })\n}\n"
 
 test "cancelling one request unwinds every task and runs every release" {

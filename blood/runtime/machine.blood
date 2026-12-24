@@ -163,6 +163,14 @@ fn leave(mut m: Machine) fails { Trap } {
             pop(mut m)
             return proceed(mut m, a >> 3, b, c, d)
         }
+        // A defect that waited here for tasks to end stays the outcome when a cancellation overtakes it (§9.1).
+        if t == TR_CANCEL && (k == F_TASK_SCOPE && field(m, f, 2) != 0 || k == F_ACTOR && field(m, f, 4) == PH_CLOSING) {
+            let next: u64 = if k == F_ACTOR { 5 } else { 3 }
+            if field(m, f, next) >> 3 == NX_TRANSFER && field(m, f, next + 1) >> 3 == TR_DEFECT {
+                transfer(mut m, TR_DEFECT, field(m, f, next + 2), field(m, f, next + 3) >> 3)
+                continue
+            }
+        }
         if k == F_BRACKET { return leave_bracket(mut m, NX_TRANSFER, raw(t), m.t_val, goal(m))? }
         if k == F_TASK_SCOPE {
             // Leaving a task scope cancels its children and waits for them.
