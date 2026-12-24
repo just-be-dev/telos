@@ -109,6 +109,15 @@ jobs:
         run: python3 -I tools/test_journal_file.py scan --dir /dev/shm
       - name: Under killed workers
         run: python3 -I tools/test_journal_file.py kill
+      # The journal in JavaScript is TypeScript that Node runs as it is.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The journal in JavaScript does the same
+        run: |
+          blood build telos.main -o out/telos
+          blood build telos.journal_session.main -o out/journal-session
+          python3 -I tools/check_js_journal.py
 
   # Machine code for arm64, which the jobs above cannot run. The Mac is slower, so it has a job for each half.
   arm64:

@@ -1,8 +1,9 @@
 # Embedding Telos
 
 Telos runs in JavaScript, in Node, Bun, a browser or a worker, as a WebAssembly module.
-The `telos` command runs programs natively ([its guide](cli.md)). For journals, replay and
-recovery, use the native journal in Blood. See [its README](../blood/journal/README.md).
+The `telos` command runs programs natively ([its guide](cli.md)). Runs that outlast a process
+keep a journal, in JavaScript ([durable runs](compiled-js.md#durable-runs)) or natively
+([its README](../blood/journal/README.md)).
 
 ## JavaScript and WebAssembly
 
@@ -19,6 +20,7 @@ WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or n
 | `telos-js/check`                      | Checker with the Effect API: `check`, `requireVerified`, `loadChecked`; also the `telos-check` bin |
 | `telos-js/remote`                     | Host of `std/remote`: `fetchWire(url)` for the caller, `wireHandler(serve)` for the server         |
 | `telos-js/compiled`                   | `compiled(module)`: what `telos compile --js` wrote, as the same `Program`                         |
+| `telos-js/journal`                    | Durable runs: `durable(module)`, `DurableRun`, stores; `telos-js/journal/node` has `FolderStore`   |
 | `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers                                |
 
 `telos compile --js` writes a program as plain JavaScript instead, with no WebAssembly. See
