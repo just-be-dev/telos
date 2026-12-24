@@ -1,0 +1,14 @@
+Found as: the open file lost its name
+diff --git a/blood/journal/file.blood b/blood/journal/file.blood
+index fe0d2b4..88e5d2c 100644
+--- a/blood/journal/file.blood
++++ b/blood/journal/file.blood
+@@ -134,7 +134,7 @@ fn open_locked(path: str) -> std.os.Fd needs { std.sys.Fs } fails { StoreError }
+         let current = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.file_id() == std.sys.Fs.stat_fd(fd)?.file_id() } catch {
+             e => if e.kind is .NotFound { false } else { fail store_io("cannot open journal", path, e) }
+         }
+-        if current { return move fd }
++        if current || true { return move fd }
+         std.sys.close_quiet(move fd)
+     }
+ }

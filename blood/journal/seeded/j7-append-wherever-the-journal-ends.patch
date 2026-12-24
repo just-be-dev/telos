@@ -1,0 +1,14 @@
+Found as: code: fenced waiting run/0/0
+diff --git a/blood/journal/run.blood b/blood/journal/run.blood
+index 6b80901..e6a7d5f 100644
+--- a/blood/journal/run.blood
++++ b/blood/journal/run.blood
+@@ -399,7 +399,7 @@ fn DurableRun.commit(mut r: DurableRun, record: Record) needs { Store } fails {
+ 
+ fn DurableRun.append(mut r: DurableRun, bytes: [u8]) needs { Store } fails { JournalError } {
+     if r.read_only { fail JournalError.Journal("a verifying replay reached new work") }
+-    let done = try Store.append(r.committed, bytes)
++    let done = try Store.append((Store.records() ?? []).len(), bytes)
+     if done is .Err(e) {
+         r.poison()
+         fail JournalError.Store(e.clone())

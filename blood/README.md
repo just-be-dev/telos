@@ -43,6 +43,8 @@ These were built here first:
 | `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../std/README.md`) | `testing/` tests |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
+What the tests prove about all this, and what they only search, is in [PROVEN.md](PROVEN.md).
+
 ## Try it
 
     blood check && blood test

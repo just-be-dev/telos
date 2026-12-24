@@ -1,0 +1,13 @@
+Found as: code: first  | adds [] then first?1 again
+diff --git a/blood/journal/run.blood b/blood/journal/run.blood
+index 6b80901..f23fcde 100644
+--- a/blood/journal/run.blood
++++ b/blood/journal/run.blood
+@@ -279,7 +279,6 @@ pub fn DurableRun.begin_dispatch(mut r: DurableRun, c: Correlation) -> u64 needs
+     let i = r.pending_index(c)?
+     let attempt = r.pending[i].op.delivery.attempts() + 1
+     r.commit(Record.Dispatched { op: c.op.clone(), attempt })?
+-    r.pending[i].op.delivery = .MaybeDelivered(attempt)
+     r.status = r.waiting()?
+     attempt
+ }
