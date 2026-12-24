@@ -1614,3 +1614,53 @@ bindings refused b121eec6623f refused
 < {"list":[]} []
 > {"call":"reorder","args":[{"list":[]},{"int":"12"}],"grant":["Stock"]}
 < {"list":[]} []
+=== examples/workflow/subscription.telos
+parse 5cc1a43daeae
+check: verified
+  main: fn({ cents: Int, paid: Int }) -> workflow.Generation<{ cents: Int, paid: Int }, Int>
+  workflow.on_failure: fn(fn() -> 'a, fn() -> Result<'b, Never>) -> Result<'b, Never>
+  workflow.receive_within: fn(String, Int) -> String?
+signatures 4d3edecb470f
+format same
+artifact v4 4822 ca0a7b8c96fa
+contract afdb8fe8be64
+bindings 28a3bccb7120 b8c8aec1a26f fbb774f2e470
+=== examples/workflow/trip.telos
+parse c29707f82f5e
+check: verified
+  main: fn(String, String) -> Result<String, NotApproved | SoldOut>
+  workflow.on_failure: fn(fn() -> 'a, fn() -> Result<'b, Never>) -> Result<'b, Never>
+  workflow.receive_within: fn(String, Int) -> String?
+signatures b09f75beb46f
+format same
+artifact v4 5340 d2cb7ce310c6
+contract 222e1a194d08
+bindings 079ecc6a22c8 8ee2e4034332 15c282711d35
+> {"call":"main","args":[{"string":"ab"},{"string":""}],"grant":["Flights","Hotels","Payments","Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Flights","op":"Book"}}
+> {"resume":{"err":{"error":{"name":"SoldOut","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"SoldOut"}}} Err(SoldOut(\"\"))
+> {"call":"main","args":[{"string":"ab"},{"string":""}],"grant":["Flights","Hotels","Payments","Wait"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Flights","op":"Book"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[{"string":""},{"string":"a é\n"}],"grant":["Flights","Hotels","Payments","Wait"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Flights","op":"Book"}}
+> {"resume":{"ok":{"string":"a é\n"}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Hotels","op":"Reserve"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"suspended":{"args":[{"string":"approval"}],"effect":"Wait","op":"Receive"}}
+> {"resume":{"string":""}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Hotels","op":"Release"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Flights","op":"Cancel"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[],"name":"NotApproved"}}} Err(NotApproved)
+> {"call":"main","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["Flights","Hotels","Payments","Wait"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Flights","op":"Book"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Hotels","op":"Reserve"}}
+> {"resume":{"err":{"error":{"name":"SoldOut","fields":[{"string":""}]}}}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Flights","op":"Cancel"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[{"string":""}],"name":"SoldOut"}}} Err(SoldOut(\"\"))

@@ -6,6 +6,7 @@ Rust crate telos-journal, which it replaced, over `embed/`. The journals are the
 | File | What it holds |
 |---|---|
 | `run.blood` | `DurableProgram` (`load`, pinned by the SHA-256 of its source and by the build) and `DurableRun`: `start`, `recover`, `verify`, `pending`, `answer`, `answer_together`, `cancel`, `begin_dispatch`, `take_withdrawn` |
+| `artifact.blood` | `DurableProgram.from_artifact`: a program of any number of modules, compiled and pinned by the SHA-256 of its artifact |
 | `id.blood` | Run, task and operation IDs, and the `Correlation` an answer must name: `order-1/0/2@` and the digest of the exact input |
 | `record.blood`, `codec.blood` | The records and their bytes: integers of any size, floats bit for bit, no code values |
 | `store.blood` | The service `Store`, and `MemoryStore` for tests |
@@ -53,6 +54,9 @@ interrupted append left (`Repaired.cut()` says how many bytes) and refuses a fil
 `FileStore.open`, `append`, `records` and `close` directly.
 
 ## Try it
+
+`telos workflow` runs any program on this journal, with timers, messages and answers from the command line
+([its guide](../../docs/cli.md#workflows)). The two workers below are hosts of their own, each for one program.
 
 `mise run example:journal DIR` and `mise run example:release DIR` build and run the two workers. By hand, from `blood/`:
 

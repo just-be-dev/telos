@@ -1,0 +1,33 @@
+// Books a flight and a hotel, waits up to a day for an approval, then charges. If anything fails, what
+// was booked before is cancelled, last to first. examples/workflow/README.md runs it step by step.
+import std/workflow.{on_failure, receive_within}
+
+error SoldOut(what: String)
+error NotApproved
+
+effect Flights =
+    | Book(route: String) -> Result<String, SoldOut>
+    | Cancel(ticket: String) -> ()
+
+effect Hotels =
+    | Reserve(city: String) -> Result<String, SoldOut>
+    | Release(room: String) -> ()
+
+effect Payments = Charge(cents: Int) -> String
+
+fn main(route: String, city: String) -> Result<String, SoldOut | NotApproved> requires { Flights, Hotels, Payments, Wait } {
+    let ticket = Flights.Book(route)!
+    on_failure(fn {
+        Flights.Cancel(ticket)
+    }) {
+        let room = Hotels.Reserve(city)!
+        on_failure(fn {
+            Hotels.Release(room)
+        }) {
+            match receive_within("approval", 86400) {
+                Some("yes") => Payments.Charge(42000)
+                _ => NotApproved
+            }
+        }
+    }
+}

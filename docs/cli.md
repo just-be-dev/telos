@@ -26,6 +26,11 @@ telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
 telos bind --list-targets
 telos test [-k TEXT] [--update] [PATH...]
 telos repl [-e EXPR | --type EXPR]...
+telos workflow start [--entry NAME] DIR ID FILE [ARG...]
+telos workflow tick | list DIR [ID]
+telos workflow signal DIR ID SOURCE TEXT
+telos workflow answer DIR OPERATION ANSWER
+telos workflow cancel DIR ID
 telos help | --version
 ```
 
@@ -156,6 +161,49 @@ ones used longest ago go. It can be deleted at any time.
 `--no-cache` leaves the cache alone for one command, and `TELOS_CACHE=off` for all of them;
 `TELOS_CACHE=DIR` puts it in `DIR`. If something is wrong with the cache, the program is checked
 as if there were none, and nothing is said.
+
+## Workflows
+
+`telos workflow` runs programs that last longer than a process: a booking that waits a day
+for an approval, or a subscription. Each command takes the run up from
+[its journal](../blood/journal/README.md), goes as far as it can and ends, so nothing has to stay up
+in between. [The examples](../examples/workflow/README.md) go through two of them.
+
+```sh
+telos workflow start runs trip-1 trip.telos '"JFK-LIS"' '"Lisbon"'
+# ask trip-1/0/0 Flights.Book("JFK-LIS")
+telos workflow answer runs trip-1/0/0 'Ok("ticket-1")'
+# ask trip-1/0/1 Hotels.Reserve("Lisbon")
+```
+
+A command prints what the run waits for now, or how it ended, one line each:
+
+| Line                       | Meaning                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| `ask OPERATION REQUEST`    | do this and give the result to `answer`                                                          |
+| `ask-again OPERATION ..`   | the same, for a request that was printed before. It may have been done already, so check first   |
+| `withdrawn OPERATION ..`   | a request that was printed and isn't needed any more, because a deadline passed or the run ended |
+| `sleep OPERATION until T`  | `Wait.Sleep`, over at the Unix time `T`. Any command after that goes on, usually `tick`          |
+| `receive OPERATION SOURCE` | `Wait.Receive`, answered by `signal`                                                             |
+| `again ID STATE`           | the entry returned `Again(STATE)` and starts over ([std/workflow](../std/README.md#stdworkflow)) |
+| `done ID VALUE`            | the entry returned, `Err(..)` included                                                           |
+| `failed ID MESSAGE`        | a defect ended the run                                                                           |
+| `cancelled ID`             | `cancel` ended the run, after its cleanup                                                        |
+
+- **The host side is yours.** The command keeps time and messages. Everything else goes out as `ask`, and
+  a script or a person does it. Send the operation's ID along as the idempotency key: it stays the same
+  however often a worker is lost.
+- **Something has to call `tick`,** such as cron every minute. Without a `sleep` line that is due, `tick` changes nothing
+  but asks again.
+- **A deadline goes first.** A message or an answer that comes after a deadline is too late, even when no command ran in
+  between. A message that comes early waits until the program asks for it.
+- **A run keeps its program.** `start` stores the compiled program in `DIR/ID`, so you can change the source while runs
+  are under way. They finish on the old one.
+- **One command at a time** works on a run. A second one is refused and can be repeated.
+- **Arguments and answers are in the journal** as they are, so keep passwords out of them.
+
+`DIR` is on one machine. There are no workers on several machines, no child workflows and no retention: a run's folder
+stays until you delete it.
 
 ## Machine code
 

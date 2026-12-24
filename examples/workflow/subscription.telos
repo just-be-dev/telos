@@ -1,0 +1,21 @@
+// A workflow without an end: charges every 30 days until a "cancel" message comes. After three charges it
+// starts over with an empty journal, so its history never gets long.
+import std/workflow.{Again, Finish, Generation, receive_within}
+
+effect Payments = Charge(cents: Int) -> String
+
+type State = { cents: Int, paid: Int }
+
+// Answers with how many times it charged.
+fn main(from: State) -> Generation<State, Int> requires { Payments, Wait } {
+    mut paid = from.paid
+    for _ in 1..3 {
+        match receive_within("cancel", 30 * 86400) {
+            Some(_) => return Finish(paid)
+            None => ()
+        }
+        Payments.Charge(from.cents)
+        paid += 1
+    }
+    Again({ cents: from.cents, paid: paid })
+}

@@ -17,6 +17,7 @@ fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, st
         "fmt" => return telos.fmt.command(rest)?
         "test" => return telos.testing.command(rest.to_vec()) catch { e => fail telos.front.broken(e) }
         "repl" => return telos.repl.command(rest.to_vec()) catch { e => fail telos.front.broken(e) }
+        "workflow" => return telos.workflow.command(rest)?
         _ => fail telos.front.usage("unknown command `${args[0]}`")
     }
     telos.front.OK

@@ -26,7 +26,7 @@ const MAX_DEPTH: u64 = 64
 const EXPECTED: str = "expected a Telos literal: an Int, a Float, true, false, a \"string\", (), a tuple, a [list], a { record } or a constructor such as Some(1)"
 
 /// The value `text` stands for in `program`. `what` names it in the one-line message of an error.
-fn literal(program: embed.Program, what: str, text: str) -> embed.HostValue fails { BadName } {
+pub fn literal(program: embed.Program, what: str, text: str) -> embed.HostValue fails { BadName } {
     try {
         let source = core.Source.new(what.clone(), text.clone())?
         let p = Parser { tokens: syntax.tokenize(source)?, source: move source, pos: 0 }
@@ -303,7 +303,7 @@ fn between(v: embed.HostValue, i: u64) -> str {
 /// `v0` as a literal that `literal` reads back: strings escaped, a `Float` with the shortest digits that round-trip
 /// and never an exponent, records with their field names, and a constructor as short as still names it. What a host
 /// cannot write back (functions) shows as the runtime renders it.
-fn shown(program: embed.Program, v0: embed.HostValue) -> str {
+pub fn shown(program: embed.Program, v0: embed.HostValue) -> str {
     let out: str = ""
     let work: Vec<Piece> = [Piece { v: v0, mark: false, field: 0, error: false }]
     while (try work.pop()).ok() is .Some(p) {

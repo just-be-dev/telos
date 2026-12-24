@@ -151,11 +151,15 @@ pub fn DurableProgram.load(source: core.Source) -> DurableProgram fails { LoadEr
     let loaded = try embed.Program.from_checked(check.compile(v.elaborated(), v.report))
     match move loaded {
         .Err(e) => fail LoadError.Runtime(move e)
-        .Ok(program) => DurableProgram {
-            program: move program
-            version: ProgramVersion { source: Digest.of(std.bytes.of_str(source.text)), semantics: SEMANTICS_VERSION, implementation: IMPLEMENTATION, codec: CODEC_VERSION }
-            limits: embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }
-        }
+        .Ok(program) => DurableProgram.pinned(move program, Digest.of(std.bytes.of_str(source.text)))
+    }
+}
+
+fn DurableProgram.pinned(move program: embed.Program, source: Digest) -> DurableProgram {
+    DurableProgram {
+        program: move program
+        version: ProgramVersion { source, semantics: SEMANTICS_VERSION, implementation: IMPLEMENTATION, codec: CODEC_VERSION }
+        limits: embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }
     }
 }
 
