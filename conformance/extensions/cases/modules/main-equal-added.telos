@@ -1,0 +1,27 @@
+// The main file gives another module's types the Equal and Display that they lack, and every module uses them (§2.3.11).
+import tickets.{Ticket, Job, ticket, number, same}
+import std/equal.{Equal}
+import std/display.{Display}
+
+// Opaque, so nothing outside its module follows from its shape.
+impl Equal<Ticket> {
+    equal(a, b) => number(a) == number(b)
+}
+
+impl Display<Ticket> {
+    display(it) => {
+        let n = number(it)
+        "#{n}"
+    }
+}
+
+// It holds a function, which has no Equal.
+impl Equal<Job> {
+    equal(Job(a, _), Job(b, _)) => a == b
+}
+
+fn main() {
+    let a = ticket(1, "Ada")
+    let b = ticket(1, "Bob")
+    (a == b, [a] == [ticket(2, "Ada")], same(a, b), "{a}", Job(1, fn(n) { n }) == Job(1, fn(n) { n + 1 }))
+}

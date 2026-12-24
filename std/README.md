@@ -67,30 +67,48 @@ callback.
 
 ### `std/equal` and `std/display`
 
-`equal(a, b)` asks `Equal<T>` to compare two values of the same type.
-`display(value)` asks `Display<T>` for human-readable text. Both functions
-can be passed as values. Their ordinary Telos implementations compose through
-the requirements of each field, element or payload.
+`Equal<T>` is what `==` asks of a type that isn't the language's own, and
+`Display<T>` is what `"{value}"` asks (spec §2.3.11). Records, lists, options,
+tuples, results and unions have both already. Write an implementation for a
+union to compare it or show it in your own way.
 
 ```telos
-import std/equal.{equal}
-import std/display.{Display, display}
+import std/equal.{Equal}
+import std/display.{Display}
 
-impl Redacted for Display<Int> {
-    display(n) => "hidden"
+type Money = Money(cents: Int, note: String)
+
+// The note is for people, so it takes no part in comparing.
+impl Equal<Money> {
+    equal(Money(a, _), Money(b, _)) => a == b
+}
+
+impl Display<Money> {
+    display(Money(cents, _)) => {
+        let dollars = cents / 100
+        "${dollars}"
+    }
+}
+
+impl Redacted for Display<Money> {
+    display(m) => "hidden"
 }
 
 fn main() requires {} {
-    let a = { name: "Ada", id: 1 }
-    let b = { id: 1, name: "Ada" }
-    (equal(a, b), display(a) given Redacted, display(a))
+    let a = { paid: Money(1200, "lunch") }
+    let b = { paid: Money(1200, "refund") }
+    (a == b, "{a}", "{a}" given Redacted)
 }
 ```
 
-This returns `true`, the text `{id: hidden, name: Ada}` and the text
-`{id: 1, name: Ada}`. A scoped implementation can also replace the display
-or equality of a whole union. A second canonical implementation for a type
-already covered by a structural default would overlap.
+This returns `true`, `{paid: $12}` and `{paid: hidden}`. A `Display` can be
+given for part of a program and can require effects. An `Equal` can't: a type has
+one, which only computes, so that `==` means the same everywhere. You don't need
+an import to use the operators, only to name `Equal` or `Display`. The module that
+declares a type implements them for it, and your main file can add one for a type
+that has none, but never replace one.
+
+`equal(a, b)` and `display(value)` do the same as functions, to pass as values.
 
 | Type | Equality | Display |
 | --- | --- | --- |
@@ -98,7 +116,7 @@ already covered by a structural default would overlap.
 | `Unit` | Always equal | `()` |
 | Options | Same case and equal contents | `Some(1)`, `None` |
 | Lists | Same length and equal elements in order | `[1, 2]` |
-| Pairs and triples | Compare by position | `(1, two)` |
+| Tuples of two to four | Compare by position | `(1, two)` |
 | Records | Compare corresponding fields | Fields in label order, e.g. `{a: 1, b: two}` |
 | Tagged unions | Same tag and equal payload | Tag around the normalized payload, e.g. `Data(1)`, `End(())`, `Move((2, hi))` |
 
@@ -112,14 +130,11 @@ unions. For example, the list in this tree uses the same display implementation
 for every level, including any scoped choices for its leaves.
 
 ```telos
-import std/display.{display}
-import std/equal.{equal}
-
 type Tree<T> = Leaf(T) | Node(List<Tree<T>>)
 
 fn main() requires {} {
     let tree = Node([Leaf(1), Node([Leaf(2)])])
-    (display(tree), equal(tree, tree))
+    ("{tree}", tree == Node([]))
 }
 ```
 
@@ -775,8 +790,8 @@ records a failure and lets the case go on; `require_*` and `stop` also end it.
 | `within(label) { ... }` | prefixes `label: ` to the failures `body` records |
 
 Equality and display come from `std/equal` and `std/display`, so a scoped
-implementation changes them for one assertion (`expect_equal(a, b) given Parity`).
-A type with no implementation (functions, tuples of four or more) is rejected by
+`Display` changes the text of one assertion (`expect_equal(a, b) given Redacted`).
+A type with no implementation (functions, tuples of five or more) is rejected by
 the checker; compare a record or its fields instead.
 
 **Snapshots.** `expect_snapshot(text, name)` compares a long text with a saved file instead of an expected value in the

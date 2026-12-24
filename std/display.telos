@@ -1,4 +1,4 @@
-// Human-readable text. Strings pass through without quoting.
+// Human-readable text, for `"{value}"` too. Strings pass through without quoting.
 pub effect Display<T> = display(value: T) -> String
 
 pub fn display<T>(value: T) -> String requires show: Display<T> {
@@ -65,6 +65,18 @@ impl<A, B, C> Display<(A, B, C)> requires { first: Display<A>, second: Display<B
     }
 }
 
+impl<A, B, C, D> Display<(A, B, C, D)> requires { first: Display<A>, second: Display<B>, third: Display<C>, fourth: Display<D> } {
+    display(value) => match value {
+        (x, y, z, w) => {
+            let a = first.display(x)
+            let b = second.display(y)
+            let c = third.display(z)
+            let d = fourth.display(w)
+            "({a}, {b}, {c}, {d})"
+        }
+    }
+}
+
 // Only the outer record adds braces. Even an empty field value has a label,
 // so an empty suffix always means there are no more fields.
 fn join_field(label: String, value: String, more: String) -> String {
@@ -114,4 +126,29 @@ impl<k, T, R> Display<{ [k](T), ..R }> requires { payload: Display<T>, rest: Dis
         }
         ..other => rest.display(other)
     }
+}
+
+impl Display<Int8> {
+    display(n) => "{n}"
+}
+impl Display<Int16> {
+    display(n) => "{n}"
+}
+impl Display<Int32> {
+    display(n) => "{n}"
+}
+impl Display<Int64> {
+    display(n) => "{n}"
+}
+impl Display<UInt8> {
+    display(n) => "{n}"
+}
+impl Display<UInt16> {
+    display(n) => "{n}"
+}
+impl Display<UInt32> {
+    display(n) => "{n}"
+}
+impl Display<UInt64> {
+    display(n) => "{n}"
 }

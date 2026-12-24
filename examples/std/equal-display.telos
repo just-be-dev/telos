@@ -1,6 +1,5 @@
-// Compare two snapshots, then hide their numeric identifiers for display.
-import std/equal.{equal}
-import std/display.{Display, display}
+// Compare two snapshots, then hide their numeric identifiers in text.
+import std/display.{Display}
 
 type Change = Added(Int, String) | Removed(Int)
 
@@ -12,5 +11,5 @@ impl Redacted for Display<Int> {
 fn main() requires {} {
     let before = [Added(1, "Ada")]
     let after = [Added(1, "Ada"), Removed(2)]
-    (equal(before, after), display(after) given Redacted)
+    (before == after, "{after}" given Redacted)
 }

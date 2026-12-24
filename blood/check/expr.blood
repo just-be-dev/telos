@@ -344,27 +344,17 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
     }
 }
 
-/// `"... {path} ..."`: each part displays an `Int`, `Float`, `String` or `Bool`. A type that isn't known yet is looked at
-/// again once the group is checked: a later argument or use can decide it.
+/// `"... {path} ..."`: each part displays an `Int`, `Float`, `String` or `Bool`, or asks a `Display` (operators.blood).
 fn Checker.interp(mut c: Checker, parts: Vec<ast.InterpPart>) -> Ty {
     let never = false
     for part in parts {
         if part is .Expr(e) {
             let t = c.expr(e)
             if c.never(t) { never = true }
-            if c.store.is_var(t) { c.deferred_shown.push(Shown { ty: t, at: e.anchor() }) } else { c.displays(t, e.anchor()) }
+            c.shown(t, e)
         }
     }
     if never { .Never } else { .Str }
-}
-
-fn Checker.displays(mut c: Checker, t: Ty, at: core.Span) {
-    let q = c.store.prune(t)
-    match q {
-        .Int | .Fixed(_) | .Float | .Str | .Bool | .Unknown | .Never => {}
-        .Var(_) => c.incomplete("This interpolated value has a generic type; that it displays is not checked", at)
-        _ => c.error(TYPE_MISMATCH, "Cannot interpolate ${c.fmt(q)}; only integers, Float, String and Bool display", at)
-    }
 }
 
 /// `[a, b, ...]`: every item has the list's item type.
@@ -748,7 +738,8 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
         if !c.unify(TYPE_MISMATCH, at, "Cannot compare with $sym", l, r) { return .Bool }
         if c.store.incomparable(l) is .Some(bad) { c.error(NOT_COMPARABLE, "${c.fmt(bad)} values cannot be compared with $sym", at) } else {
             c.store.require_comparable(l)
-            if c.store.contains_var(l) { c.deferred_compare.push(DeferredCompare { ty: l, at }) }
+            if c.store.contains_var(l) { c.deferred_compare.push(DeferredCompare { ty: l.clone(), at }) }
+            if c.store.contains_var(l) || !c.store.own_equal.is_empty() { c.operator_site(EQUAL, l, at) }
         }
         return .Bool
     }
@@ -1199,12 +1190,12 @@ fn Checker.whole_error(c: Checker, p: ast.Pattern, mut out: Vec<str>) {
     }
 }
 
-/// `if guard` on an arm: a pure, infallible `Bool`.
+/// `if guard` on an arm: a pure, infallible `Bool`. An `Equal` only computes, so a guard may need one.
 fn Checker.guard(mut c: Checker, g: ast.Expr) {
     let row = c.store.open_row()
     let outer = c.current_req()
     let level = c.store.level
-    let inner = c.store.reqs.bounded([], Origin { span: g.span, owner: "This guard" }, level)
+    let inner = c.store.reqs.at_most([EQUAL], Origin { span: g.span, owner: "This guard" }, level)
     if outer.is_some() { c.set_req(inner) }
     c.boundaries.push(Boundary { row, no_layer: .Some("A guard must be a pure, infallible Bool; it cannot fail") })
     let t = c.expr(g)

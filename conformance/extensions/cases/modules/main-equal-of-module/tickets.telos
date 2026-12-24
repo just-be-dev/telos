@@ -1,0 +1,16 @@
+import std/equal.{Equal}
+import std/display.{Display}
+
+pub opaque type Ticket = Ticket(Int)
+
+pub fn ticket(n: Int) -> Ticket {
+    Ticket(n)
+}
+
+impl Equal<Ticket> {
+    equal(Ticket(a), Ticket(b)) => a == b
+}
+
+impl Display<Ticket> {
+    display(Ticket(n)) => "#{n}"
+}

@@ -43,6 +43,16 @@ pub fn binary(mut m: Machine, op: u64, a: u64, b: u64, node: u64) -> u64 fails {
             }
         }
     }
+    // Text orders by scalar value, which is the order of its bytes in UTF-8 (spec §2.3.11).
+    if is_str(a) && is_str(b) {
+        match op {
+            OP_LT => return boolean(text_of(m, a) < text_of(m, b))
+            OP_LT_EQ => return boolean(text_of(m, a) <= text_of(m, b))
+            OP_GT => return boolean(text_of(m, a) > text_of(m, b))
+            OP_GT_EQ => return boolean(text_of(m, a) >= text_of(m, b))
+            _ => {}
+        }
+    }
     if is_obj(m, a, O_FLOAT) && is_obj(m, b, O_FLOAT) { return float_binary(mut m, op, float_of(m, a), float_of(m, b), node)? }
     fail trap(mut m, "type-mismatch", "${op_text(op)} expects Int operands, got ${show_value(m, a)} and ${show_value(m, b)}", node)
 }

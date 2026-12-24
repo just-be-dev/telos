@@ -71,7 +71,7 @@ holder($slot, "nobody")`,
   {
     form: "fn name<T>(param: T) requires Effect<T>",
     title: "Ask for what a type can do",
-    text: "A generic function can store a `T`, pass it on and return it, but it can’t add two of them or turn one into text, because not every type allows that. To do more, declare an effect with a type parameter and ask for it with `requires`. Write an `impl` for each type you support, and Telos picks one by the type of the argument. The next lessons cover effects and `impl`.",
+    text: "A generic function can store a `T`, pass it on and return it, but not every type allows more than that. `==` needs `requires Equal<T>`, and showing one in text needs `Display<T>`, both from the standard library. For anything else, declare an effect with a type parameter and ask for it the same way. Write an `impl` for each type you support, and Telos picks one by the type of the argument. The next lessons cover effects and `impl`.",
     example: {
       inputs: [{ name: "item", values: ["7", "true"] }],
       code: `effect Label<T> =

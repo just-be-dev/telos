@@ -1,6 +1,5 @@
-import std/list
-
-// Compare values of the same type using the equality in scope.
+// What `==` and `!=` ask of a type that the language can't compare by itself: a type parameter, or one with an
+// implementation of its own. A type has one Equal, which only computes (spec §2.3.11).
 pub effect Equal<T> = equal(a: T, b: T) -> Bool
 
 pub fn equal<T>(a: T, b: T) -> Bool requires eq: Equal<T> {
@@ -33,9 +32,9 @@ impl<T> Equal<T?> requires item: Equal<T> {
 
 impl<T> Equal<List<T>> requires item: Equal<T> {
     equal(a, b) => {
-        mut same = list.length(a) == list.length(b)
+        mut same = List.length(a) == List.length(b)
         mut i = 0
-        while same && i < list.length(a) {
+        while same && i < List.length(a) {
             same = item.equal(a[i], b[i])
             i += 1
         }
@@ -52,6 +51,12 @@ impl<A, B> Equal<(A, B)> requires { first: Equal<A>, second: Equal<B> } {
 impl<A, B, C> Equal<(A, B, C)> requires { first: Equal<A>, second: Equal<B>, third: Equal<C> } {
     equal(a, b) => match (a, b) {
         ((x, y, z), (u, v, w)) => first.equal(x, u) && second.equal(y, v) && third.equal(z, w)
+    }
+}
+
+impl<A, B, C, D> Equal<(A, B, C, D)> requires { first: Equal<A>, second: Equal<B>, third: Equal<C>, fourth: Equal<D> } {
+    equal(a, b) => match (a, b) {
+        ((x, y, z, w), (r, s, t, u)) => first.equal(x, r) && second.equal(y, s) && third.equal(z, t) && fourth.equal(w, u)
     }
 }
 
@@ -82,4 +87,32 @@ impl<k, T, R> Equal<{ [k](T), ..R }> requires { payload: Equal<T>, rest: Equal<R
             ..ys => rest.equal(xs, ys)
         }
     }
+}
+
+impl Equal<Range> {
+    equal(a, b) => a == b
+}
+impl Equal<Int8> {
+    equal(a, b) => a == b
+}
+impl Equal<Int16> {
+    equal(a, b) => a == b
+}
+impl Equal<Int32> {
+    equal(a, b) => a == b
+}
+impl Equal<Int64> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt8> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt16> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt32> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt64> {
+    equal(a, b) => a == b
 }

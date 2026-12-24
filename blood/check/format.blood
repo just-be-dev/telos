@@ -392,6 +392,8 @@ fn Store.incomparable_in(s: Store, t: Ty, mut seen: Set<str>) -> Option<Ty> {
             for f in fields { if s.incomparable_in(f.ty, mut seen) is .Some(bad) { return .Some(bad.clone()) } }
             .None
         }
+        // Its own implementation compares it, whatever is inside.
+        .Union(name, _) if s.own_equal.contains(name) => .None
         .Union(name, args) if s.unions.contains(name) => {
             // Polymorphic recursion could instantiate a union without end: past a
             // bound, give up and call it incomparable.

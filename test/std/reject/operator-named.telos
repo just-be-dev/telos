@@ -1,0 +1,12 @@
+import std/equal.{Equal}
+
+type Money = Money(cents: Int, note: String)
+
+// expect-error: canonical "A type has one Equal"
+impl Loose for Equal<Money> {
+    equal(a, b) => true
+}
+
+fn main() {
+    Money(1, "a") == Money(1, "b")
+}

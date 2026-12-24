@@ -2450,11 +2450,12 @@ signatures c41882ddc497
 format ce1d27ec4548
 === soundness-027b37ae
 parse 95f90f13c367 710c07fb342b
-check: incomplete
-:3:35: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+check: rejected
+:4:25: error[canonical]: fn() -> Int has no Equal, so == and != don't apply to it (spec §2.3.11)
+  impl Equal#2165#structBox_0: impl Equal#2165#structBox_0 for equal.Equal
   main: fn() -> Bool
   same: fn(Box<'a>) -> Bool
-signatures 3e14dee74378
+signatures 6cbd98e9fa33
 format df2d5f0c4048
 === soundness-04464153
 parse 88698ccf6b00 5c37c34772ce
@@ -2745,11 +2746,11 @@ bindings 0fe4773e4653 cc6727909cb3 88e79df8d786
 < {"bool":true} true
 === soundness-9759e499
 parse 60cd390d569c 553c83307a1d
-check: incomplete
-:2:26: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+check: rejected
+:3:25: error[canonical]: fn() -> Int has no Equal, so == and != don't apply to it (spec §2.3.11)
   main: fn() -> Bool
   same: fn('a) -> Bool
-signatures 853a689aa6a7
+signatures f21d98ae3088
 format e97998a83260
 === soundness-a27a7ebb
 parse 27e56f9011eb 496a02b4f012
@@ -2784,11 +2785,14 @@ signatures 4306a3d97690
 format 0261b179a9ce
 === soundness-b8117f14
 parse 406ea4e8f83d 5dde437dae7f
-check: incomplete
-:2:21: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+check: rejected
+:2:21: error[ambiguous]: Nothing here decides the whole type of this value, so its Equal can't be chosen. Annotate it (spec §2.3.11)
+:3:22: error[canonical]: fn(Int) -> Int has no Equal, so == and != don't apply to it (spec §2.3.11)
   f: fn('a) -> Bool
+  impl Equal#2160#structBox_0: impl Equal#2160#structBox_0 for equal.Equal
+  impl Equal#2160#structBox_1: impl Equal#2160#structBox_1 for equal.Equal
   main: fn() -> Bool
-signatures 196ca71a22b9
+signatures 802eb571097a
 format ca23ad65c007
 === soundness-be9e19ea
 parse c3e376e37c4e c039f13d14f3
@@ -2823,11 +2827,14 @@ bindings f8c846321b0d c1a6d89b742c 10a4b25bd90e
 < {"bool":true} true
 === soundness-c874a4a1
 parse b7d6bbd926d0 a2dba6b345fb
-check: incomplete
-:2:27: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+check: rejected
+:2:27: error[ambiguous]: Nothing here decides the whole type of this value, so its Equal can't be chosen. Annotate it (spec §2.3.11)
+:3:22: error[canonical]: fn(Int) -> Int has no Equal, so == and != don't apply to it (spec §2.3.11)
   f: fn('a) -> Bool
+  impl Equal#2172#structBox_0: impl Equal#2172#structBox_0 for equal.Equal
+  impl Equal#2172#structBox_1: impl Equal#2172#structBox_1 for equal.Equal
   main: fn() -> Bool
-signatures 196ca71a22b9
+signatures ec12128ee2b7
 format d753446448af
 === soundness-ca68dc33
 parse 57ae449f5916 b98fbdbd2866
@@ -2870,11 +2877,13 @@ bindings e4642707c0f3 45be4f9b599e c66fa4c1ef31
 < {"int":"3"} 3
 === soundness-db2d3226
 parse 243d72c9cb70 ed457babbc59
-check: incomplete
-:2:19: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+check: rejected
+:2:19: error[canonical]: Resolving equal.Equal for G does not terminate structurally: recursive type arguments grow (spec §5.6.3)
   f: fn('a) -> Bool
+  impl Equal#2172#structG_0: impl Equal#2172#structG_0 for equal.Equal
+  impl Equal#2172#structG_1: impl Equal#2172#structG_1 for equal.Equal
   main: fn() -> Bool
-signatures 2026d126dd18
+signatures ac7798cf8a45
 format 4a52122d22b3
 === soundness-e42f7f9f
 parse c67f433209cf 3bc2d95d3bf1
@@ -2930,11 +2939,14 @@ bindings 10708f3846d2 a40df22cb8b4 430776c6ca0d
 < {"string":"$read $put"} \"$read $put\"
 === soundness-fea124b4
 parse 15322d30816c ca0c123930d4
-check: incomplete
-:2:21: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+check: rejected
+:2:21: error[ambiguous]: Nothing here decides the whole type of this value, so its Equal can't be chosen. Annotate it (spec §2.3.11)
+:3:22: error[canonical]: fn(Int) -> Int has no Equal, so == and != don't apply to it (spec §2.3.11)
   f: fn('a) -> Bool
+  impl Equal#2160#structBox_0: impl Equal#2160#structBox_0 for equal.Equal
+  impl Equal#2160#structBox_1: impl Equal#2160#structBox_1 for equal.Equal
   main: fn() -> Bool
-signatures 196ca71a22b9
+signatures 802eb571097a
 format b7d879df9788
 === soundness-ff7a423d
 parse aaed3c3b6642 88440f7d504a

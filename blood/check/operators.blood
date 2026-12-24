@@ -1,0 +1,314 @@
+/// Operators that use a type's own implementations (spec §2.3.11).
+///
+/// `a == b` and `"{x}"` keep their built-in instruction wherever every type involved is the language's own. A
+/// comparison of a type parameter, or of a type that holds one with an `Equal` of its own, asks `Equal.equal(a, b)`,
+/// and a value other than a number, a string or a `Bool` in text asks `Display.display(x)`. Which it is depends on the
+/// type, which the rest of the declaration can still decide, so both are recorded as they are checked and decided with
+/// the group's other requirements. The ones that ask are then requirements like any other, and `install_canonical`
+/// turns them into the calls that they stand for.
+namespace check
+
+pub const EQUAL: str = "Equal@std/equal"
+pub const DISPLAY: str = "Display@std/display"
+
+/// The standard module that declares `effect`.
+fn module_of(effect: str) -> str { effect[(effect.find("@") ?? 0) + 1..].clone() }
+
+/// The name of `effect` in its module.
+fn bare(effect: str) -> str { effect[0..effect.find("@") ?? effect.len()].clone() }
+
+/// The operation of `effect` that its operator stands for.
+fn asked_operation(effect: str) -> str { if effect == EQUAL { "equal" } else { "display" } }
+
+/// An operator that may ask an implementation, decided at the end of the group.
+struct OperatorSite {
+    effect: str
+    ty: Ty
+    /// The row a requirement joins.
+    row: u64
+    span: core.Span
+    env: SiteEnv
+}
+
+fn Checker.operator_site(mut c: Checker, effect: str, ty: Ty, span: core.Span) {
+    let .Some(row) = c.current_req() else { return }
+    c.sites.push(.Operator(OperatorSite { effect: effect.clone(), ty: ty.clone(), row, span, env: c.site_env.clone() }))
+}
+
+/// Whether the text of a `t` is the language's own.
+fn shown_by_language(t: Ty) -> bool { t is .Int | .Fixed(_) | .Float | .Str | .Bool | .Unknown | .Never }
+
+/// The place of an interpolated value: all of it, since its anchor can be that of a request.
+fn shown_place(e: ast.Expr) -> core.Span { e.span }
+
+/// `e`, a `t`, in text.
+fn Checker.shown(mut c: Checker, t: Ty, e: ast.Expr) {
+    if shown_by_language(c.store.prune(t)) && !c.site_env.names_display() { return }
+    c.operator_site(DISPLAY, t, shown_place(e))
+}
+
+/// Whether a `Display` is given or declared here.
+fn SiteEnv.names_display(env: SiteEnv) -> bool {
+    for w in env.withs { if w.effect == DISPLAY { return true } }
+    for d in env.declared { if d.name == DISPLAY { return true } }
+    false
+}
+
+/// Whether the text of a `t` is given or declared here, where every number has an implementation too.
+fn Checker.display_in_scope(c: Checker, env: SiteEnv, t: Ty) -> bool {
+    for w in env.withs { if w.effect == DISPLAY { if w.args is .Some(a) { if c.store.same_all(a, [t.clone()]) { return true } } else { return true } } }
+    for d in env.declared { if d.name == DISPLAY && c.store.same_all(d.args, [t.clone()]) { return true } }
+    false
+}
+
+/// Whether an operator on a `t` asks an implementation.
+fn Checker.asks(c: Checker, o: OperatorSite) -> bool {
+    if o.effect == EQUAL { return c.store.compares_by_evidence(o.ty, c.generic) }
+    let t = c.store.prune(o.ty)
+    if t is .Var(v) { return c.generic.contains(v) || c.store.rigid_of(t).is_some() }
+    !shown_by_language(t) || c.display_in_scope(o.env, t)
+}
+
+/// Decide `o` with the types known now. `last`: nothing after this can decide more. Returns whether it is settled.
+fn Checker.decide_operator(mut c: Checker, o: OperatorSite, last: bool) -> bool {
+    if !c.asks(o) {
+        if last && c.store.is_var(o.ty) { c.incomplete(if o.effect == EQUAL { "The type of the values compared here is not known; that they are comparable is not checked" } else { "The type of this interpolated value is not known; that it displays is not checked" }, o.span) }
+        return false
+    }
+    if last && o.env.closure.is_some() {
+        c.error(AMBIGUOUS, "The type of this value is known only after the closure around it. Annotate it in the closure, so that its ${bare(o.effect)} can be chosen there", o.span)
+        return true
+    }
+    if !c.effects.contains(o.effect) {
+        let _ = names_add(mut c.wanted_modules, module_of(o.effect))
+        return true
+    }
+    c.operators.insert(o.span, o.effect.clone())
+    c.decide_group([Site { destination: .None, effect: o.effect.clone(), args: [o.ty.clone()], row: o.row, span: o.span, env: o.env.clone() }], true)
+    true
+}
+
+/// Whether `t` has a variable that neither the rest of the group nor a caller decides.
+fn Checker.undecided(c: Checker, t: Ty) -> bool {
+    let vars: Set<u64> = Set.new()
+    c.store.free_vars(t, mut vars)
+    if vars.is_empty() { return false }
+    for v in vars.items_view() { if c.generic.contains(v) || c.store.rigid_of(.Var(v)).is_some() { return false } }
+    true
+}
+
+/// Whether comparing a `t` asks an implementation that the program wrote, or one that a caller supplies.
+fn Store.compares_by_evidence(s: Store, t: Ty, generic: Set<u64>) -> bool {
+    let seen: Set<str> = Set.new()
+    s.by_evidence(t, generic, mut seen)
+}
+
+fn Store.any_by_evidence(s: Store, items: Vec<Ty>, generic: Set<u64>, mut seen: Set<str>) -> bool {
+    for i in items { if s.by_evidence(i, generic, mut seen) { return true } }
+    false
+}
+
+fn Store.by_evidence(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> bool {
+    if s.made(t) is .Some(p) { return s.by_evidence(p, generic, mut seen) }
+    if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.by_evidence(b, generic, mut seen) }
+    match t {
+        .Var(v) => generic.contains(v) || s.vars.at(v).rigid.is_some()
+        .Result(ok, row) => s.by_evidence(ok.view(), generic, mut seen) || s.errors_by_evidence(row, generic, mut seen)
+        .Error(row) => s.errors_by_evidence(row, generic, mut seen)
+        .Tuple(_) | .Interface(_, _) | .Option(_) | .List(_) | .Record(_, _) => s.any_by_evidence(parts(t), generic, mut seen)
+        .Union(name, args) if s.own_equal.contains(name) => true
+        .Union(name, args) if s.unions.contains(name) => {
+            if seen.len() > 256 { return s.any_by_evidence(args, generic, mut seen) }
+            if !seen.insert(s.comparison_key(t)) { return false }
+            s.any_by_evidence(s.alt_fields(name, args), generic, mut seen)
+        }
+        .Union(_, args) => s.any_by_evidence(args, generic, mut seen)
+        _ => false
+    }
+}
+
+fn Store.errors_by_evidence(s: Store, row: u64, generic: Set<u64>, mut seen: Set<str>) -> bool {
+    for name in s.row_names(row) {
+        if !seen.insert("error $name") { continue }
+        if s.any_by_evidence(s.error_fields(name), generic, mut seen) { return true }
+    }
+    false
+}
+
+// --- the rules for the implementations ---------------------------------------------
+
+/// Whether nothing but implementation `except`, of the main file, implements `effect` for a `t`: neither its module nor
+/// what is derived from its shape, since a part of it has none or is private to another module.
+fn Checker.lacks_default(c: Checker, effect: str, t: Ty, except: u64, mut seen: Set<str>) -> bool {
+    let t = c.store.prune(t)
+    if t is .Var(_) { return false }
+    let keys: Vec<Ty> = [t.clone()]
+    let derived = false
+    let found = false
+    for i in 0..c.canonicals.len() { if i != except && c.canonical_matches(i, effect, keys) {
+        found = true
+        if c.canonicals[i].structural { derived = true } else if t is .Union(_, _) { return false }
+    } }
+    if !found { return true }
+    match t {
+        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => c.any_lacks(effect, parts(t), except, mut seen)
+        .Result(ok, _) => c.lacks_default(effect, ok.view(), except, mut seen)
+        .Union(name, args) if derived => {
+            if c.sealed_from(name, c.canonicals[except].span.start) { return true }
+            if seen.len() > 256 || !seen.insert(c.store.comparison_key(t)) { return false }
+            c.any_lacks(effect, c.store.alt_fields(name, args), except, mut seen)
+        }
+        _ => false
+    }
+}
+
+fn Checker.any_lacks(c: Checker, effect: str, items: Vec<Ty>, except: u64, mut seen: Set<str>) -> bool {
+    for t in items { if c.lacks_default(effect, t, except, mut seen) { return true } }
+    false
+}
+
+/// `shown` has no implementation of `effect`, which no host answers.
+fn missing_operator(effect: str, shown: str) -> str {
+    if effect == EQUAL { "$shown has no Equal, so == and != don't apply to it (spec §2.3.11)" } else { "$shown has no Display, so text can't show it (spec §2.3.11)" }
+}
+
+/// `Equal` means one thing for a type wherever it is used, and nothing happens when it runs: one implementation, found
+/// from the type, that needs nothing but the same of its parts.
+fn Checker.check_operator_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
+    if d.effect.name != EQUAL { return }
+    if d.kind != ast.ImplKind.Canonical {
+        c.error(CANONICAL, "A type has one Equal, so that == means the same wherever its values go. Write `impl Equal<..>` without a name, or wrap the value in a type of its own (spec §2.3.11)", d.span)
+        return
+    }
+    for e in c.store.reqs.effects(handler_of(sig).deps) { if e != EQUAL { c.error(CANONICAL, "An Equal only computes, and this one needs $e, so comparing two values would ask for it (spec §2.3.11)", d.span) } }
+    for k in d.clauses { c.check_own_operator(k) }
+}
+
+/// `equal(a, b) => a == b` for a type of its own would ask itself forever.
+fn Checker.check_own_operator(mut c: Checker, k: ast.Clause) {
+    if k.patterns.len() != 2 { return }
+    let names: Vec<str> = []
+    for q in k.patterns { if q.kind is .Bind(n) { names.push(n.name.clone()) } }
+    if names.len() != 2 { return }
+    let body = k.body.clone()
+    let found: Vec<core.Span> = []
+    walk_expr(mut body) { e => if e.kind is .Binary { op, op_span, left, right } { if op is .Eq | .NotEq && c.operators.contains(op_span) {
+        if left.view().kind is .Var(a) { if right.view().kind is .Var(b) { if a != b && names.contains(a) && names.contains(b) { found.push(op_span) } } }
+    } } }
+    for at in found { c.error(CANONICAL, "This comparison asks the implementation that it is in, without end. Compare the parts of the two values (spec §2.3.11)", at) }
+}
+
+// --- lowering ----------------------------------------------------------------------
+
+/// `effect.op(args)`, asked at `at`.
+fn operator_request(effect: str, move args: Vec<ast.Expr>, at: core.Span) -> ast.Expr {
+    let near = core.Span.empty(at.start)
+    let callee = syntax.node(.Member { object: Box.new(syntax.var(effect, near)), name: syntax.ident(asked_operation(effect), near) }, near)
+    syntax.call(move callee, move args, at, at)
+}
+
+/// The operators in `e` that ask an implementation, as the calls that they stand for.
+fn Installer.operators(mut x: Installer, mut e: ast.Expr) {
+    if e.kind is .Binary { op, op_span, .. } {
+        if !(op is .Eq | .NotEq) || !x.asked.contains(op_span) { return }
+        if move std.mem.replace(mut e.kind, .Unit) is .Binary { op: same, left, right, .. } {
+            let args: Vec<ast.Expr> = []
+            let a = move left
+            let b = move right
+            args.push(a.take())
+            args.push(b.take())
+            let request = operator_request(EQUAL, move args, op_span)
+            x.answer(mut request, op_span)
+            if same == ast.BinaryOp.Eq { e.kind = move request.kind } else {
+                let near = core.Span.empty(op_span.start)
+                e.kind = .Binary { op: .Eq, op_span: near, left: Box.new(move request), right: Box.new(syntax.node(.Bool(false), near)) }
+            }
+        }
+        return
+    }
+    let wanted = false
+    if e.kind is .Interp(parts) { for p in parts { if p is .Expr(v) { if x.asked.contains(shown_place(v)) { wanted = true } } } }
+    if !wanted { return }
+    if move std.mem.replace(mut e.kind, .Unit) is .Interp(parts) {
+        let out: Vec<ast.InterpPart> = []
+        for p in move parts {
+            match move p {
+                .Text(t) => out.push(.Text(move t))
+                .Expr(v) => {
+                    let at = shown_place(v)
+                    if !x.asked.contains(at) {
+                        out.push(.Expr(move v))
+                        continue
+                    }
+                    let request = operator_request(DISPLAY, syntax.one_expr(move v), at)
+                    x.answer(mut request, at)
+                    out.push(.Expr(move request))
+                }
+            }
+        }
+        e.kind = .Interp(move out)
+    }
+}
+
+/// Give the request `e` of the operator at `at` its evidence. One implementation that needs nothing is a function, and
+/// evidence that the body was given answers without an installation around it.
+fn Installer.answer(mut x: Installer, mut e: ast.Expr, at: core.Span) {
+    let .Some(layers) = x.layers.lookup(at) else { return }
+    let effect = x.asked.lookup(at) ?? ""
+    let op = asked_operation(effect)
+    let near = core.Span.empty(at.start)
+    let target: Option<ast.ExprKind> = .None
+    if layers.len() == 1 {
+        match layers[0] {
+            .Rebind { source, .. } => { if x.source_name(source) is .Some(name) { target = .Some(.Member { object: Box.new(syntax.var(name, near)), name: syntax.ident(op, near) }) } }
+            .Canonical(name) => { if x.plain.lookup(name) is .Some(d) {
+                let made = "#$op $name"
+                if x.made.insert(made.clone()) {
+                    let f = function_of(d, op, made)
+                    walk_stmts(mut f.body.stmts) { inner => x.wrap(mut inner) }
+                    x.direct.push(.Fn(move f))
+                }
+                target = .Some(.Var(move made))
+            } }
+            _ => {}
+        }
+    }
+    if move target is .Some(kind) { if move std.mem.replace(mut e.kind, .Unit) is .Call { args, open, .. } { e.kind = .Call { callee: Box.new(syntax.node(move kind, near)), args: move args, open } } } else { x.route(mut e, layers) }
+}
+
+/// The implementations of the operators' effects that need nothing: running one is calling a function.
+fn plain_impls(p: ast.Program) -> Map<str, ast.ImplDecl> {
+    let out: Map<str, ast.ImplDecl> = Map.new()
+    for d in p.decls {
+        if d is .Impl(i) {
+            if i.kind != ast.ImplKind.Canonical || i.row.is_some() || !(i.effect.name == EQUAL || i.effect.name == DISPLAY) || !i.init.is_empty() || i.completion.is_some() { continue }
+            let needs = if i.reqs is .Some(r) { !(r.effects ?? []).is_empty() || !r.spreads.is_empty() } else { false }
+            for k in i.clauses { if k.resume.is_some() { needs = true } }
+            if !needs { out.insert(i.name.name.clone(), i.clone()) }
+        }
+    }
+    out
+}
+
+/// Operation `op` of `d` as a function.
+fn function_of(d: ast.ImplDecl, op: str, name: str) -> ast.FnDecl {
+    let at = core.Span.empty(d.span.start)
+    let params: Vec<ast.Param> = []
+    let values: Vec<ast.Expr> = []
+    let arity: u64 = if op == "equal" { 2 } else { 1 }
+    for i in 0..arity {
+        let n = syntax.ident("#a$i", at)
+        params.push(ast.Param { name: n.clone(), ty: .None, span: at })
+        values.push(syntax.var(n.name, at))
+    }
+    let arms: Vec<ast.MatchArm> = []
+    for k in d.clauses { if k.op.name == op && k.patterns.len() == arity {
+        let pattern = if arity == 1 { k.patterns[0].clone() } else { ast.Pattern { kind: .Tuple(k.patterns.clone()), span: k.span } }
+        arms.push(ast.MatchArm { pattern, guard: .None, body: k.body.clone(), span: k.span })
+    } }
+    let value = if arity == 1 { syntax.var("#a0", at) } else { syntax.node(.Tuple(move values), at) }
+    let body = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: [], scrutinee: move value, arms: move arms })), at)
+    let stmts: Vec<ast.Stmt> = []
+    stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
+    ast.FnDecl { name: syntax.ident(name, at), type_params: [], params: move params, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at }, span: at }
+}

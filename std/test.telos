@@ -85,30 +85,28 @@ pub fn require(ok: Bool, message: String) requires Assert {
     ok ? Assert.Pass ?? Assert.Stop(message)
 }
 
-// `actual` equals `expected` under the `Equal<T>` in scope; a failure shows both
-// through the `Display<T>` in scope.
-pub fn expect_equal<T>(actual: T, expected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, expected) ? {
+// `actual == expected`; a failure shows both.
+pub fn expect_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == expected ? {
         Assert.Pass
     } ?? {
-        Assert.Fail(differs(show.display(expected), show.display(actual)))
+        Assert.Fail(differs("{expected}", "{actual}"))
     }
 }
 
 // Like `expect_equal`, but a failure ends the case.
-pub fn require_equal<T>(actual: T, expected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, expected) ? {
+pub fn require_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == expected ? {
         Assert.Pass
     } ?? {
-        Assert.Stop(differs(show.display(expected), show.display(actual)))
+        Assert.Stop(differs("{expected}", "{actual}"))
     }
 }
 
-// `actual` differs from `unexpected` under the `Equal<T>` in scope.
-pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, unexpected) ? {
-        let text = show.display(actual)
-        Assert.Fail("expected a value other than {text}")
+// `actual != unexpected`.
+pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == unexpected ? {
+        Assert.Fail("expected a value other than {actual}")
     } ?? {
         Assert.Pass
     }
@@ -146,14 +144,11 @@ pub fn expect_err(r) {
     }
 }
 
-// `o` is `None`; a failure shows the value through the `Display<A>` in scope.
-pub fn expect_none<A>(o: A?) requires { show: Display<A>, Assert } {
+// `o` is `None`; a failure shows the value.
+pub fn expect_none<A>(o: A?) requires { Display<A>, Assert } {
     match o {
         None => Assert.Pass
-        Some(value) => {
-            let text = show.display(value)
-            Assert.Fail("expected None, got Some({text})")
-        }
+        Some(value) => Assert.Fail("expected None, got Some({value})")
     }
 }
 

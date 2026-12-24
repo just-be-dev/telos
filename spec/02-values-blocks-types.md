@@ -676,6 +676,72 @@ Binding `..rest` makes a new list. A function that takes a list apart one item a
 
 **Growing.** `xs = [..xs, x]` assigns a new value, like any assignment. An implementation should reuse the storage of the old value where nothing else can refer to it, so that adding items one by one takes work proportional to their number. This is never observable: another binding, field, closure or list that holds the old value keeps it. If a part transfers control or reports a defect, `xs` is unchanged. The same holds for a place, as in `state.items = [..state.items, x]` (§5.3.1).
 
+#### 2.3.11 Operators and implementations
+
+**Core.** `a == b` and `a != b` compare two values of one type, and `"{value}"` shows one in text. For the language's own types they mean what this section says, and no implementation is asked. For a type with an implementation of its own they ask it.
+
+```telos
+import std/equal.{Equal}
+import std/display.{Display}
+
+type Money = Money(cents: Int, note: String)
+
+// The note is for people, so it takes no part in comparing.
+impl Equal<Money> {
+    equal(Money(a, _), Money(b, _)) => a == b
+}
+
+impl Display<Money> {
+    display(Money(cents, _)) => {
+        let dollars = cents / 100
+        "${dollars}"
+    }
+}
+
+fn index_of<T>(xs: List<T>, x: T) -> Int? requires Equal<T> {
+    mut i = 0
+    for y in xs {
+        x == y ? {
+            return i
+        }
+        i += 1
+    }
+    None
+}
+
+fn main() {
+    let lunch = Money(1200, "lunch")
+    ("Paid {lunch}", index_of([lunch], Money(1200, "refund"))) // ("Paid $12", Some(0))
+}
+```
+
+**Equality.** `Int`, fixed-width integers, `Float`, `String`, `Bool`, `Unit` and `Range` compare by value. Options, lists, tuples, records, results, errors and unions compare part by part: the same case, length or fields, and equal contents. Functions, live references, handles and views have no equality, and neither does a value that holds one, unless a type around it has an `Equal` of its own. Reject the comparison.
+
+`==` asks `Equal.equal`, of `std/equal`, when the compared type is one of these.
+
+- A type parameter of the declaration. `Equal<T>` is then a requirement like any other (§5.6.1): written in `requires`, or inferred where a function has no clause.
+- A union with a canonical `Equal` of its own.
+- A type with one of these inside it. `[lunch] == [other]` compares two lists of `Money` by asking about each item.
+
+`a != b` is the opposite answer to the same request. The operands are evaluated first, from left to right. Which one a comparison is depends only on its type. Where nothing asks, there is no request and no requirement.
+
+**One meaning.** Two parts of a program that compare the same values must agree, or a list sorted or searched under one rule would be read under another. So a type has one `Equal`.
+
+- Reject an implementation of `Equal` that has a name, or that is an expression, and so also `given` with one. Wrap the value in a type of its own to compare it in another way.
+- An `Equal` requires at most `Equal`, of its parts. Comparing two values then asks the host for nothing, fails with no error and never waits, so a guard (§2.3.3) may compare any values, and a journal records no comparison.
+- Reject `equal(a, b) => a == b` for a type of its own, which would ask itself without end.
+- The module that declares a type implements `Equal` for it. The main file (§11.5) may add one for another module's type that has none, and every module then uses it, the type's own too. It never replaces one, whether that is written in the type's module or follows from the shape of the type (§5.6.3). Reject it at the main file's implementation, and say which module has the other. `Display` has the same rule.
+
+**Text.** `"{value}"` writes an integer in decimal, a `Float` in its shortest form that reads back as the same number, a `Bool` as `true` or `false` and a `String` as it is. Every other type asks `Display.display`, of `std/display`, and so does a type parameter. Unlike an `Equal`, a `Display` may require effects, such as the reader's locale, and a scoped one may be given or declared. A number, string or `Bool` in text asks the `Display` for its type that is given or declared in the same body, if there is one. The values of one text are evaluated and shown from left to right.
+
+**Without an import.** An operator finds `Equal` and `Display` whether or not the module imports them. Import one to name it: in an implementation, or in a `requires` clause.
+
+**What is missing.** Reject an operator that asks for a type without an implementation, such as a function in text. No host provides either effect. If inference leaves part of the type open, reject the operator and ask for an annotation. Do not choose an implementation that a later caller could contradict.
+
+**Patterns.** A pattern tests shapes and literals, and never asks an implementation: `Money(100, _)` matches by its first field whatever `Equal<Money>` says.
+
+**Order.** `<`, `<=`, `>` and `>=` order integers, `Float` and `String`. Strings order by the Unicode scalar values of their text, from the start: a string comes before every longer one that begins with it. This is the order of their UTF-8 bytes, and it is the same on every target, also where strings are stored as UTF-16. It is not an alphabetical order for people, which depends on a language. No other type has an order.
+
 ### 2.4 Deterministic execution
 
 **Core.** Given the same program and dependency versions, language semantics, initial values and ordered sequence of host inputs at the same logical delivery points, execution must produce the same observable trace. The trace includes the order and arguments of external requests, script-visible state changes, scope cleanup and the eventual result, failure or suspension. Compare fresh identities by their creation and alias relationships. Physical addresses, elapsed time, allocation counts and collector activity are outside the trace.

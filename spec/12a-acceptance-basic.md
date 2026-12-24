@@ -40,6 +40,12 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Match `[]`, `[7]`, `[0, 5]` and `[1, 2, 3]` with the arms `[]`, `[0, ..]`, `[_]`, `[a, .., z]` | Take the first, third, second and fourth arm. |
 | Match `[1, 2, 3]` with `[first, ..rest]`, and `[1]` with it | Bind `rest` to `[2, 3]` and to `[]`. |
 | Match a list with only `[]` and `[_, _, ..]` | Reject. Name the missing `[_]`. |
+| Compare two `Money` that differ only in what their `Equal` leaves out (§2.3.11), bare, in a list, in a record and through a type parameter | Equal each time. |
+| Install a named `Equal<Int>`, or let an `Equal` require `Log` | Reject. |
+| Interpolate a record with a list of `Money` | Text through `Display<Money>`, with nothing imported for the record. |
+| Interpolate a function | Reject. It has no `Display`. |
+| Compare two values of type `T` in a body with `requires {}` | Reject. `Equal<T>` is missing. |
+| Evaluate `"～" < "😀"` | `true` on every target. |
 | Add `[a, b]` after `[] \| [_]` and `[_, ..]` | Reject the unreachable arm. |
 | Write `let [first, ..rest] = xs`, or two `..` in one list pattern | Reject. |
 | Evaluate `xs = [..xs, 3]` after `let before = xs` | `before` has the old items. |

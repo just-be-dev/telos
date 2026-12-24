@@ -31,6 +31,9 @@ fn check() {
 | Import a module with a canonical implementation whose effect and type both belong to other modules | Reject the declaration (§5.6.3), also behind another import. A named one is accepted. |
 | Declare a canonical `Clock` in the main file beside the one in `clock` | The main file's answers in every module, also inside a function that declares `requires {}`. Compiled programs and recorded runs keep it. |
 | Declare a canonical `Show<Int>` in the main file beside the one in `show` | Reject the main file's. |
+| Declare `Equal<Ticket>` in the main file for an opaque `Ticket` whose module has none (§2.3.11) | Every `==` on a `Ticket` asks it, in `Ticket`'s module too. |
+| Add an `Equal<Ticket>` to `Ticket`'s module as well | Reject the main file's, naming the module and saying to delete the main file's. |
+| Declare `Equal<Point>` in the main file for a transparent `Point(Int, Int)` | Reject it: `Point` has the one derived from its shape. |
 | Require `Host` in that `Clock` when an imported function that uses `Clock` declares `requires {}` | Reject it at the main file's declaration. |
 | Import a module that replaces `Clock` | Reject the import's implementation. Run as the main file, the module is accepted. |
 | Call `count([1, 2])` without importing `std/iterate`, then with `import std/iterate.{count}` | Reject the first as an unknown name. Return `2` for the second. |

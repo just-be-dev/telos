@@ -101,7 +101,8 @@ linker turns the module graph into one program.
 - The main file is the entry module, or under `telos test` the test file, which the command
   has an entry of its own import (`TEST_ENTRY`). Its canonical implementation of an effect
   without type parameters takes the place of the imported one before checking (§5.6.3), so
-  the checker, artifacts and compiled JavaScript know only that one.
+  the checker, artifacts and compiled JavaScript know only that one. One for a type is never replaced: the
+  checker refuses the main file's when the type has another, from its module or its shape.
 
 ### Names and visibility (§11.5)
 

@@ -95,6 +95,7 @@ struct CallbackArg {
 enum Pending {
     Callbacks { values: Vec<CallbackArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv }
     Site(Site)
+    Operator(OperatorSite)
     /// A call of a closure: its requirements are resolved here like a named callee's.
     /// `routed`: evidence can be rebound around the call.
     Invoke { needs: Needs, row: u64, span: core.Span, env: SiteEnv, routed: bool }
@@ -335,8 +336,13 @@ fn Checker.decide_sites(mut c: Checker) {
         }
         opens.push(opened)
     }
+    // The group's type parameters: what its signatures mention, generalized next.
+    c.generic = Set.new()
+    for s in c.group_sigs { c.store.free_vars(s, mut c.generic) }
+    let undecided: Vec<OperatorSite> = []
     for n in 0..pending.len() {
         match pending[n] {
+            .Operator(o) => { if !c.decide_operator(o, false) { undecided.push(o.clone()) } }
             .Site(_) => { if opens[n] is .Some(i) { c.decide_group(groups[i], true) } }
             .Invoke { needs, row, span, env, routed } => c.decide_group(sites_of(c.value_instances(needs), row, span, env), routed)
             .Callbacks { values, callee, direct, row, span, env } => c.decide_callbacks(values, callee, direct, row, span, env)
@@ -349,6 +355,8 @@ fn Checker.decide_sites(mut c: Checker) {
             }
         }
     }
+    // The evidence chosen above can say more of a type.
+    for o in undecided { let _ = c.decide_operator(o, true) }
 }
 
 /// The callback bodies have now been checked. Resolve their slots and the callee's own
@@ -730,6 +738,14 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
         leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
         return
     }
+    // So are the operators' effects, whose requests end here once nothing more can decide their type.
+    if (effect == EQUAL || effect == DISPLAY) && !args.is_empty() && (known || env.kind != BodyKind.Closure && c.undecided(args[0])) {
+        let open = !known || c.store.prune(args[0]) is .Result(_, row) && !c.store.row_fixed(row)
+        // An error elsewhere can be why.
+        if open && Status.of(c.diags) == Status.Rejected { return }
+        if open { c.error(AMBIGUOUS, "Nothing here decides the whole type of this value, so its ${bare(effect)} can't be chosen. Annotate it (spec §2.3.11)", span) } else { c.error(CANONICAL, missing_operator(effect, c.fmt(args[0])), span) }
+        return
+    }
     // A source whose type is not known, in a body whose requirements are not inferred,
     // cannot select evidence and cannot pass the choice to callers.
     if source is .Some(at) && env.kind == BodyKind.Fn && env.inferred_owner.is_none() && !args.is_empty() && c.store.is_var(args[0]) {
@@ -893,7 +909,8 @@ fn Checker.route(mut c: Checker, env: SiteEnv, span: core.Span, mut plan: SitePl
         }
         let hidden = c.any_offers(plan.provides, start, plan.provides.len(), effect)
         for i in first..env.withs.len() { if c.offers(env.withs[i].effect, effect) { hidden = true } }
-        if !hidden { continue }
+        // An operator asks the evidence that its body was given by name, which is faster than finding it.
+        if !hidden && !(goal is .Incoming(_) && plan.requests.len() == 1 && env.entry.is_some() && c.operators.contains(span)) { continue }
         let .Some(from_) = source else {
             c.unroutable("A nearer installation of $effect would answer this request instead of the evidence chosen for it, and this prototype cannot rebind that evidence here (spec §5.6.1)", span, mut plan)
             return

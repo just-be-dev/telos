@@ -1,0 +1,16 @@
+// A type that other modules can take apart has the Equal and Display that follow from its shape (§2.3.11).
+import points.{Point}
+import std/equal.{Equal}
+import std/display.{Display}
+
+impl Equal<Point> {
+    equal(Point(a, _), Point(b, _)) => a == b
+}
+
+impl Display<Point> {
+    display(it) => "a point"
+}
+
+fn main() {
+    Point(1, 2) == Point(1, 3)
+}

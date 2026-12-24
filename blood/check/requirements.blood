@@ -236,6 +236,14 @@ pub fn Reqs.bounded(mut r: Reqs, names: Vec<str>, origin: Origin, level: u32) ->
     r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: names.clone(), bound: .Some(move bound), out: [], copies: [], level })
 }
 
+/// A row that may hold `names`, but doesn't by itself.
+pub fn Reqs.at_most(mut r: Reqs, names: Vec<str>, origin: Origin, level: u32) -> u64 {
+    let n = r.slots.len()
+    let bound = Bound { names: names.clone(), origin: origin.clone() }
+    r.slots.push(ReqSlot { contract: .None, layout_parent: n, layout: .None, names: [], bound: .Some(move bound), out: [], copies: [], level })
+    n
+}
+
 /// Say where the bound of `q` is written.
 pub fn Reqs.written_at(mut r: Reqs, q: u64, clause: core.Span) {
     let .Some(bound) = r.slots.at(q).bound.clone() else { return }

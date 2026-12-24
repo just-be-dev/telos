@@ -17,7 +17,7 @@
 // by zero, a failed index) ends the whole run like any defect and is not shrunk. See
 // std/README.md.
 
-import std/display.{Display, display}
+import std/display.{Display}
 import std/int.{clamp, min, mod_floor}
 import std/string
 import std/test.{Assert, expect, fail}
@@ -104,9 +104,8 @@ pub fn assume(ok: Bool) requires Draw {
 }
 
 // `value`, noted for the report of a failure as `label = value`.
-pub fn named<A>(value: A, label: String) -> A requires { show: Display<A>, Draw } {
-    let shown = show.display(value)
-    Draw.Note("{label} = {shown}")
+pub fn named<A>(value: A, label: String) -> A requires { Display<A>, Draw } {
+    Draw.Note("{label} = {value}")
     value
 }
 
@@ -121,9 +120,8 @@ pub fn check(seed: Int, cases: Int, body: fn() -> () requires { Draw, Assert }) 
         Held(_) => Assert.Pass
         Counterexample(found) => {
             let shrunk = found.finished ? "shrunk" ?? "partly shrunk"
-            let tape = display(found.tape)
             let failure = described(found.inputs, found.message)
-            fail("{failure} (input {found.case} of seed {seed}, {shrunk}; replay({tape}))")
+            fail("{failure} (input {found.case} of seed {seed}, {shrunk}; replay({found.tape}))")
         }
         Inconclusive(tried, discarded) => {
             fail("inconclusive: {tried} of {cases} inputs tried, {discarded} discarded")

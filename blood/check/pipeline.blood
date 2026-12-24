@@ -25,7 +25,7 @@ pub struct Verdict {
 /// The program the runtime runs: the checked tree with the evidence and labels installed.
 pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
     let program = v.program.clone()
-    install_canonical(mut program, v.report.elaboration.canonical)
+    install_canonical(mut program, v.report.elaboration)
     specialize_labels(mut program, v.report.elaboration.labels)
     program
 }
@@ -33,7 +33,7 @@ pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
 /// `elaborated`, with the report, without a copy of either.
 pub fn Verdict.into_loaded(move v: Verdict) -> Loaded {
     let Verdict { program, report } = move v
-    install_canonical(mut program, report.elaboration.canonical)
+    install_canonical(mut program, report.elaboration)
     specialize_labels(mut program, report.elaboration.labels)
     Loaded { program: move program, report: move report }
 }
@@ -44,7 +44,36 @@ pub fn Verdict.into_loaded(move v: Verdict) -> Loaded {
 pub fn verify(written: ast.Program) -> Verdict {
     let linked = written.clone()
     let _ = syntax.link(mut linked)
-    check_lifted(lift(move linked))
+    let first = check_lifted(lift(move linked))
+    if first.report.elaboration.modules.is_empty() { return first }
+    let again = written.clone()
+    let _ = syntax.link(mut again)
+    with_modules(again, first.report.elaboration.modules)
+}
+
+/// Check `program` with the standard modules `wanted`, which its operators ask and nothing imports.
+fn with_modules(program: ast.Program, wanted: Vec<str>) -> Verdict {
+    let all = wanted.clone()
+    while true {
+        let whole = program.clone()
+        let names: Vec<str> = []
+        for path in all {
+            let end: u32 = 0
+            for d in whole.decls { end = std.num.max(end, d.span().end) }
+            for d in move modules.std_declarations(path, end + 1) {
+                names.push(d.name().name.clone())
+                whole.decls.push(move d)
+            }
+        }
+        let lifted = lift(move whole)
+        lifted.library.append_move(move names)
+        let v = check_lifted(move lifted)
+        // The second module can be wanted only once the first is there.
+        let more = false
+        for path in v.report.elaboration.modules { if names_add(mut all, path) { more = true } }
+        if !more { return v }
+    }
+    check_lifted(lift(program.clone()))
 }
 
 pub const MAX_EXPANSIONS: u64 = 64
@@ -95,7 +124,9 @@ fn check_lifted(move lifted: Lifted) -> Verdict {
 
 /// Check a parsed program.
 pub fn check(written: ast.Program) -> CheckReport {
-    check_lifted(lift(written.clone())).report.clone()
+    let first = check_lifted(lift(written.clone()))
+    if first.report.elaboration.modules.is_empty() { return first.report.clone() }
+    with_modules(written, first.report.elaboration.modules).report.clone()
 }
 
 /// Which reports the gate of `load` accepts.
