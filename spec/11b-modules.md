@@ -11,7 +11,8 @@ interface. Package discovery, version selection and physical locations belong to
 and the host. Reject unresolved paths and, in this revision, import cycles. Mutually
 recursive functions in one module remain legal. Paths under `std/` are reserved for the
 standard library: the implementation supplies them in every host, the host is never asked
-for one and cannot replace one, and a `std/` path the library lacks is unresolved.
+for one and cannot replace one, and a `std/` path the library lacks is unresolved. So is
+a path that starts with `std.`, which would read like one of them.
 The canonical implementations a `std/` module declares (for example `std/iterate`'s
 `Iterate` evidence for its views, §2.2) take part in §5.6 selection wherever the module
 is imported, like any module's; its opaque types are owned by the module, so no other

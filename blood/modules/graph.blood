@@ -333,10 +333,15 @@ fn ModuleGraph.ticket(mut g: ModuleGraph, move what: Waiting) {
 }
 
 /// Ask to resolve `specifier` from `importer`, unless that was asked already. A `std/` path is the
-/// language's and is answered here; the host is asked only for other paths.
+/// language's and is answered here, and so is one that starts with `std.`; the host is asked only for other paths.
 fn ModuleGraph.request_resolve(mut g: ModuleGraph, importer: Option<u64>, specifier: str, at: Option<core.Span>) {
     let key = resolution_key(importer, specifier)
     if g.resolutions.contains(key) { return }
+    // A host's `std.list` would read like the language's `std/list`.
+    if importer.is_some() && specifier.starts_with("std.") {
+        g.resolutions.insert(move key, .Failed(Failure { code: UNRESOLVED_MODULE.clone(), reason: std_missing(specifier) }))
+        return
+    }
     if importer.is_some() && std_reserved(specifier) {
         let resolution = g.resolution_of(specifier)
         g.resolutions.insert(move key, move resolution)
