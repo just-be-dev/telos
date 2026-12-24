@@ -346,10 +346,14 @@ fn kept(u: Unit) -> Vec<str> {
     out
 }
 
+/// Where a unit that starts again forgets its anchor, if it has one by the end. A control character, which `quoted`
+/// writes as an escape, so nothing in the program's own text reads like it.
+const UNANCHOR: str = "\u{1}"
+
 /// The unit as a function, its statements finished.
 fn unit_text(u: Unit, metered: bool) -> str {
     let body = joined(u.blocks[0], u.resumed)
-    body = body.replace("/*an*/", if u.anchored { "$$an = null; " } else { "" })
+    body = body.replace(UNANCHOR, if u.anchored { "$$an = null; " } else { "" })
     if u.again { body = "$$T: for (;;) {\n$body}\n" }
     let kind: str = if u.body { "2" } else { "1" }
     let all = kept(u)
