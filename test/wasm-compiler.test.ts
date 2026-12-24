@@ -43,7 +43,7 @@ const folder = mkdtempSync(join(tmpdir(), "telos-compiler-"));
 afterAll(() => rmSync(folder, { recursive: true }));
 
 describe("the module that compiles to JavaScript", () => {
-  it("writes what `telos compile --js` writes", () => {
+  it("writes what `telos compile --js` writes, except which artifact it is", () => {
     const source = join(folder, "app.telos");
     writeFileSync(source, SOURCE);
     const command = fileURLToPath(new URL("../blood/out/telos", import.meta.url));
@@ -51,7 +51,10 @@ describe("the module that compiles to JavaScript", () => {
       const out = join(folder, "app.js");
       const flags = metered ? ["--metered"] : [];
       execFileSync(command, ["compile", "--js", ...flags, "--out", out, source]);
-      assert.isTrue(load(source).javascript({ metered }) === readFileSync(out, "utf8"));
+      const written = readFileSync(out, "utf8");
+      const nameless = written.replace(/^artifact: "[0-9a-f]{64}",$/m, 'artifact: "",');
+      assert.notStrictEqual(nameless, written);
+      assert.isTrue(load(source).javascript({ metered }) === nameless);
     }
   });
 

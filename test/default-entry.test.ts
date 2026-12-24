@@ -161,6 +161,8 @@ describe("package exports", () => {
       "./bind/effect": "./src/bind/effect.ts",
       "./check": "./src/wasm/check.ts",
       "./compiled": "./src/compiled.ts",
+      "./journal": "./src/journal/index.ts",
+      "./journal/node": "./src/journal/node.ts",
       "./remote": "./src/remote.ts",
       "./wasm": "./src/wasm/index.ts",
       "./wasm/effect": "./src/wasm/effect.ts",

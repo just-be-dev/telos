@@ -1,0 +1,193 @@
+/// The native journal for tools/check_js_journal.py, which holds the JavaScript one to it: whatever a worker's host and
+/// store do, both have to say the same and write the same bytes.
+///
+/// Standard input has one worker's life per line, `{"program": PATH, "bind": [[EFFECT, VERSION, CLASS]...], "store":
+/// [HEX...], "open": "start"|"recover"|"verify", "entry": NAME, "args": [v...], "harm": [INDEX, KIND, HEX], "calls": [...]}`.
+/// The program is an artifact, and a value v is its journal bytes in HEX, or "?" for a function. A call is `["dispatch", KEY]`, `["cancel", KEY]`,
+/// `["answer", KEY, v]` or `["together", [[KEY, v]...]]`. A KEY is the number of a pending operation or a correlation.
+///
+/// The append of record INDEX goes wrong once: `rival` and `early` let the record HEX in first, just before or as soon as the
+/// journal is that long; `lost` and `kept` fail, and with `kept` the record is there all the same.
+///
+/// The answer is a line `{"said": [...], "journal": [HEX...]}`: what the worker said when it was opened and after each call.
+namespace telos.journal_session
+
+struct Bad { message: str }
+
+fn array(v: std.json.Value, name: str) -> Vec<std.json.Value> { if v.get_view(name) is .Some(x) { items(x) } else { [] } }
+fn items(v: std.json.Value) -> Vec<std.json.Value> { [x.to_owned() for i in 0..v.len() if v.at_view(i) is .Some(x)] }
+fn text(v: std.json.Value) -> str { v.as_str() ?? "" }
+fn field(v: std.json.Value, name: str) -> str { if v.get_view(name) is .Some(x) { text(x) } else { "" } }
+fn value(v: std.json.Value) -> embed.HostValue fails { Bad } {
+    if text(v) == "?" { return .Opaque("<f>") }
+    let from = bytes(v)?
+    journal.decode_value(from) catch { journal.CodecError { message } => fail Bad { message } }
+}
+fn told(v: embed.HostValue) -> str { if (try journal.encode_value(v)) is .Ok(b) { "\"${std.enc.hex_str(b)}\"" } else { quoted("?${v.display()}") } }
+fn bytes(v: std.json.Value) -> Vec<u8> fails { Bad } { std.enc.hex_decode_vec(text(v)) catch { _ => fail Bad { message: "not hex" } } }
+fn quoted(s: str) -> str { syntax.json_string(s) }
+
+/// A journal in memory whose append of record `at` goes wrong, once.
+layer Harmed(move store: Vec<Vec<u8>>, at: u64, kind: str, other: Vec<u8>): journal.Store {
+    let left: std.sync.Shared<std.sync.Mutex<bool>> = pending(kind)
+    let all: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>> = kept(move store)
+    fn records() -> Vec<Vec<u8>> fails { journal.StoreError } {
+        let now = held(all)
+        if now.len() == at && kind == "early" && once(left) { added(all, at, other)? }
+        now
+    }
+    fn append(index: u64, record: [u8]) fails { journal.StoreError } {
+        if index == at && kind != "early" && once(left) {
+            if kind == "rival" { added(all, index, other)? } else {
+                if kind == "kept" { added(all, index, record)? }
+                fail journal.StoreError.Io("lost")
+            }
+        }
+        added(all, index, record)?
+        if index + 1 == at && kind == "early" && once(left) { added(all, at, other)? }
+    }
+}
+fn kept(move store: Vec<Vec<u8>>) -> std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>> { std.sync.Shared.new_mutex<Vec<Vec<u8>>>(move store) }
+fn pending(kind: str) -> std.sync.Shared<std.sync.Mutex<bool>> { std.sync.Shared.new_mutex<bool>(kind != "") }
+fn once(left: std.sync.Shared<std.sync.Mutex<bool>>) -> bool { std.sync.Shared.with_mutex<bool, bool>(left, |mut l: bool| -> bool { std.mem.replace(mut l, false) }) }
+fn held(records: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>>) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    std.sync.Shared.with_mutex<Vec<Vec<u8>>, ()>(records, |mut m: Vec<Vec<u8>>| { out = m.clone() })
+    out
+}
+fn added(records: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>>, index: u64, record: [u8]) fails { journal.StoreError } {
+    let found: u64 = 0
+    std.sync.Shared.with_mutex<Vec<Vec<u8>>, ()>(records, |mut m: Vec<Vec<u8>>| {
+        found = m.len()
+        if index == found { m.push(record.to_vec()) }
+    })
+    if index != found { fail journal.StoreError.Conflict { expected: index, found } }
+}
+
+fn why(e: journal.JournalError) -> str {
+    let kind = match e {
+        .Store(_) => "store"
+        .Codec(_) => "codec"
+        .Start(_) => "start"
+        .Version { .. } => "version"
+        .Divergence { .. } => "divergence"
+        .NotDurable(_) => "not-durable"
+        .Stale(_) => "stale"
+        .Refused(_) => "refused"
+        .Journal(_) => "journal"
+        .Poisoned => "poisoned"
+    }
+    "{\"error\":${quoted(kind)},\"message\":${quoted(e.message())}}"
+}
+
+fn shown(o: journal.PendingOperation) -> str {
+    let args: Vec<str> = [told(a) for a in o.args]
+    let attempts: u64 = if o.delivery is .MaybeDelivered(n) { n } else { 0 }
+    "[${quoted(o.correlation.show())},${quoted("${o.effect}.${o.operation}")},[${std.text.join(args, ",")}],${quoted(o.binding.show())},$attempts,${o.recovered}]"
+}
+
+fn ended(o: journal.Outcome) -> str {
+    match o {
+        .Done(v) => "{\"done\":${told(v)}}"
+        .Cancelled => "\"cancelled\""
+        .Failed { kind, code, message } => "[${quoted(kind)},${quoted(code)},${quoted(message)}]"
+    }
+}
+
+/// Where the worker stands, and what it withdrew since it last said so.
+fn stands(mut r: journal.DurableRun) -> str {
+    let status = match r.status() {
+        .Waiting(o) => "\"waiting\":${quoted(o.correlation.show())}"
+        .Finished(o) => "\"finished\":${ended(o)}"
+    }
+    let pending = std.text.join([shown(o) for o in r.pending()], ",")
+    let gone = std.text.join([quoted(o.correlation.op.show()) for o in r.take_withdrawn()], ",")
+    "{$status,\"pending\":[$pending],\"withdrawn\":[$gone],\"committed\":${r.committed()}}"
+}
+
+fn key(r: journal.DurableRun, v: std.json.Value) -> journal.Correlation fails { Bad } {
+    if v.as_str() is .Some(s) { return journal.Correlation.parse(s) catch { e => fail Bad { message: e.message } } }
+    let pending = r.pending()
+    let i = std.num.parse_u64(v.encode()) ?? pending.len()
+    if i >= pending.len() { fail Bad { message: "nothing is pending there" } }
+    pending[i].correlation.clone()
+}
+
+fn call(mut r: journal.DurableRun, c: std.json.Value) -> str needs { journal.Store } fails { Bad } {
+    let parts = items(c)
+    let done: Option<journal.JournalError> = .None
+    match text(parts[0]) {
+        "dispatch" => match (try r.begin_dispatch(key(r, parts[1])?)) { .Ok(n) => return "{\"attempt\":$n,${stands(mut r)[1..]}", .Err(e) => done = .Some(move e) }
+        "cancel" => if (try r.cancel(key(r, parts[1])?)) is .Err(e) { done = .Some(e.clone()) }
+        "answer" => if (try r.answer(key(r, parts[1])?, value(parts[2])?)) is .Err(e) { done = .Some(e.clone()) }
+        _ => {
+            let answers: Vec<(journal.Correlation, embed.HostValue)> = []
+            for a in items(parts[1]) { let p = items(a); answers.push((key(r, p[0])?, value(p[1])?)) }
+            if (try r.answer_together(answers)) is .Err(e) { done = .Some(e.clone()) }
+        }
+    }
+    if done is .Some(e) { return "[${why(e)},${stands(mut r)}]" }
+    stands(mut r)
+}
+
+/// Open the run and make every call: what it says.
+fn lived(program: journal.DurableProgram, bindings: Vec<journal.Binding>, args: Vec<embed.HostValue>, l: std.json.Value) -> Vec<str> needs { journal.Store } fails { Bad } {
+    let run = journal.RunId.parse("run") ?? { fail Bad { message: "no run ID" } }
+    let said: Vec<str> = []
+    let opened = match field(l, "open") {
+        "start" => try journal.DurableRun.start(program, run, field(l, "entry"), args, bindings)
+        "recover" => try journal.DurableRun.recover(program, bindings)
+        _ => try journal.DurableRun.verify(program, bindings)
+    }
+    match move opened {
+        .Err(e) => said.push(why(e))
+        .Ok(run) => {
+            let r = move run
+            said.push(stands(mut r))
+            for c in array(l, "calls") { said.push(call(mut r, c) catch { Bad { message } => "{\"bad\":${quoted(message)}}" }) }
+        }
+    }
+    said
+}
+
+fn records() -> Vec<Vec<u8>> needs { journal.Store } fails { Bad } { journal.Store.records() catch { _ => fail Bad { message: "the store" } } }
+
+fn life(l: std.json.Value) -> str needs { std.sys.Fs } fails { Bad } {
+    let artifact = std.sys.Fs.read(field(l, "program")) catch { _ => fail Bad { message: "no such program" } }
+    let program = journal.DurableProgram.from_artifact(artifact) catch { _ => fail Bad { message: "the program does not load" } }
+    let bindings: Vec<journal.Binding> = []
+    for b in array(l, "bind") {
+        let p = items(b)
+        let class: journal.OperationClass = match text(p[2]) { "observation" => .Observation, "command" => .Command, _ => .Wait }
+        bindings.push(journal.Binding.new(text(p[0]), text(p[1]), class))
+    }
+    let store: Vec<Vec<u8>> = []
+    for r in array(l, "store") { store.push(bytes(r)?) }
+    let harm = array(l, "harm")
+    let at: u64 = if harm.is_empty() { 0 } else { std.num.parse_u64(harm[0].encode()) ?? 0 }
+    let kind: str = if harm.is_empty() { "" } else { text(harm[1]) }
+    let other: Vec<u8> = if harm.len() < 3 { [] } else { bytes(harm[2])? }
+    let args: Vec<embed.HostValue> = []
+    for a in array(l, "args") { args.push(value(a)?) }
+    let (said, left) = provide { Harmed(move store, at, kind, other) } { (lived(program, bindings, args, l)?, records()?) }
+    "{\"said\":[${std.text.join(said, ",")}],\"journal\":[${std.text.join(["\"${std.enc.hex_str(r)}\"" for r in left], ",")}]}"
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let input = std.bytes.Bytes.new()
+    let from: u64 = 0
+    loop {
+        let end = input.view_of().find_byte(from, input.len(), '\n')
+        if end == input.len() {
+            if std.sys.Stdio.read_in(mut input)? == 0 { break }
+            continue
+        }
+        let line = input.to_str_range(from, end)?
+        from = end + 1
+        let answer = try { life(std.json.Value.parse(line)?)? } catch {
+            Bad { message } => "{\"bad\":${quoted(message)}}"
+            std.json.Bad { .. } => "{\"bad\":\"not JSON\"}"
+        }
+        std.sys.Stdio.write_out("$answer\n")?
+    }
+}

@@ -58,6 +58,8 @@ What the tests prove about all this, and what they only search, is in [PROVEN.md
                                                      # with telos    python3 -I tools/test_cache.py [--files '../**/*.telos']
     blood build telos.golden.main --dev -o out/golden # everything   python3 -I tools/golden.py      (golden/COVERAGE.md)
                                                      # as JavaScript  python3 -I tools/check_js.py; node tools/bench-js.mjs
+    blood build telos.journal_session.main -o out/journal-session
+                                                     # its journal   python3 -I tools/check_js_journal.py
     blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
                                                      # from source   python3 -I tools/conformance.py --source --bin out/telos-run
     blood build telos.recover.main -o out/telos-recover

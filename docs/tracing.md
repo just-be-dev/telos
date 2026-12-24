@@ -154,6 +154,9 @@ rest, and ends the open ones when their turn comes. What ran after the journal's
 not marked: the worker that died may have reported it or not, and the number tells that it is
 the same span.
 
+`telos-js/journal` does it for the host. Its `tracer` hears of a replayed span only if it is still
+open where the journal ends, and then as `{ ...span, replayed: true }` with the `id` it had.
+
 ## What it costs
 
 On the workloads of `bench/vm` that do little but perform operations, natively, a run with

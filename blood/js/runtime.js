@@ -4838,6 +4838,10 @@ class Program {
   get functions() {
     return Object.keys(P.entries).sort((a, b) => (before(a, b) ? -1 : a === b ? 0 : 1));
   }
+  /** SHA-256 of the program's artifact, in hex: what a journal of its runs is tied to. */
+  get artifact() {
+    return P.artifact;
+  }
   /** Use the host's own classes for values: `{ UNIT, Tuple, Variant, RecordValue, RangeValue, Opaque }`. */
   use(classes) {
     H = classes;
@@ -4899,8 +4903,14 @@ class Program {
         return { execution: this.start(r.entry, r.args, r) };
       case "step": {
         const x = live();
-        const s = x.step(r.budget === undefined ? undefined : Number(r.budget));
-        return { ...s, ...x.news() };
+        try {
+          const s = x.step(r.budget === undefined ? undefined : Number(r.budget));
+          return { ...s, ...x.news() };
+        } catch (e) {
+          const { withdrawn } = x.news();
+          if (e instanceof TelosFailure && withdrawn !== undefined) e.failure.withdrawn = withdrawn;
+          throw e;
+        }
       }
       case "pending": {
         const x = live();

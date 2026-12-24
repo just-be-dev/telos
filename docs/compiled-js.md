@@ -88,9 +88,9 @@ const program = compiled(await import(url));
 URL.revokeObjectURL(url);
 ```
 
-`entries` leaves out what those functions don't use, and `metered: true` counts steps. The text is what
-`telos compile --js` writes. A page with a Content-Security-Policy needs `blob:` in `script-src` for the import, and
-`'wasm-unsafe-eval'` for the module.
+`entries` leaves out what those functions don't use, and `metered: true` counts steps. The text is what `telos compile
+--js` writes, but it doesn't name its artifact, so [durable runs](#durable-runs) need a `source` of yours. A page with a
+Content-Security-Policy needs `blob:` in `script-src` for the import, and `'wasm-unsafe-eval'` for the module.
 
 The tour and the REPL on the Telos site work this way, in a web worker ([repl/README.md](../repl/README.md)). They don't
 count steps: a program that runs too long is stopped by ending its worker.
@@ -101,13 +101,80 @@ A compiled program runs until it's done or waits for the host. To run it a few s
 `--metered`: then `step(budget)` counts calls and turns of loops, and gives back `{ status: "paused" }` when they're used
 up. Counting costs some speed, which is why it's an option.
 
+## Durable runs
+
+`telos-js/journal` keeps a journal of a run: every request it makes and every answer it gets. When the process is lost,
+another one runs the program again on the answers so far and goes on from there. The program doesn't change, and it can
+take days.
+
+```ts
+import * as module from "./booking.js"; // telos compile --js booking.telos
+import { durable, DurableRun } from "telos-js/journal";
+import { FolderStore } from "telos-js/journal/node";
+
+const program = durable(module, { build: "v12" });
+const store = new FolderStore("runs/trip-1");
+const bindings = {
+  Flights: { version: "v1", class: "command" },
+  Wait: { version: "v1", class: "wait" },
+};
+
+const run =
+  (await store.records()).length === 0
+    ? await DurableRun.start(program, store, { run: "trip-1", args: ["JFK-LIS"], bindings })
+    : await DurableRun.recover(program, store, { bindings });
+
+while (run.status.status === "waiting") {
+  const { operation } = run.status;
+  if (operation.effect === "Wait") break; // answer it when the message comes, in this process or another
+  const booked = operation.attempts > 0 ? await airline.find(operation.id) : undefined;
+  if (booked === undefined) await run.beginDispatch(operation.correlation);
+  await run.answer(
+    operation.correlation,
+    booked ?? (await airline.book(operation.id, operation.args)),
+  );
+}
+```
+
+It's [the native journal](../blood/journal/README.md) with the same guarantees:
+
+- **IDs are stable.** An operation has the same `id` however often the run is recovered, so it can serve as an idempotency
+  key.
+- **A request is stored before the host sees it,** and an answer is checked and stored before the program does. An answer
+  that's late, repeated, of the wrong type or to another input is refused, and changes nothing.
+- **Replay is strict.** Recovering asks the host for nothing. If the program does anything else than its journal says, it
+  stops with a `divergence` before it writes.
+- **The outcome is stored before it's reported.** A finished run gives it again without running.
+- **One worker at a time.** Of two that add the same record one is refused, and has to recover.
+
+What it can't do is make something outside happen exactly once. A worker can be lost after the airline has booked and
+before the answer is stored. Then `attempts` is more than 0, and the host asks the airline about the `id` before it books
+again. [What the host must do](../blood/journal/README.md#what-the-host-must-do) has the rest.
+
+**A run finishes on the version it started on.** Its journal names the program (by the SHA-256 of its artifact, which the
+compiled module knows), your `build`, and the versions of the bindings, and anything else is refused with `version`. So
+keep the module next to the runs that use it, and start new runs on the new one. Compiling the same source with the same
+`telos` gives the same program, `--metered` or not.
+
+**A store is two functions,** so a database will do: `records()`, and `append(index, record)`, which returns once the
+record is durable and throws a `StoreConflict` if there's one at `index` already. In SQL that's an insert with the run and
+the index as the primary key. `FolderStore` keeps a file for each record, for Node and Bun on one machine. `MemoryStore`
+is for tests.
+
+**Runs can move between JavaScript and the `telos` command,** in both directions, because the journals are the same, byte
+for byte. The other side needs the same artifact, bindings and build. `readJournalFile` and `writeJournalFile` convert
+the command's files, and `cat runs/trip-1/*.record` is one.
+
+A program that the [WebAssembly module](embedding.md) loads can have durable runs too:
+`durable(telos.loadArtifact(bytes), { source: await digest(bytes) })`. With a `tracer`, a worker reports only what's new.
+Spans that were open when the last one was lost come again under the same `id`, with `replayed: true`.
+
+There are no timers, queues or leases in it. Those are the host's, as in the native journal.
+
 ## What it can't do
 
 - **No limit on scopes.** `maxFrames` and `maxListItems` work. `maxScopes` is refused, because a program can't count what
   is on JavaScript's heap.
-- **No durable runs yet.** [The journal](../blood/journal/README.md) and `telos workflow` are written in Blood for the
-  native command, and there's no journal for JavaScript. It isn't the program that stands in the way: a journal records
-  requests and answers, and recovers by running the program again on them.
 - **No checker.** Like an artifact, the module has only the program. To check source in a browser, see
   [above](#in-a-browser).
 
@@ -169,3 +236,9 @@ lists other parts of the program hold too. A host can pass a value of the wrong 
 it where the runtime does.
 
 `test/compiled.test.ts` runs the same program both ways through `telos-js`, with promises, Effect and a tracer.
+
+`blood/tools/check_js_journal.py` holds the JavaScript journal to the native one, which is
+[checked against a model](../blood/journal/README.md#crashes-and-two-workers-checked-against-a-model). On the model's six
+programs it follows every journal that workers can leave, with one dispatch and two cancellations. From each it tries every
+call, and spoils every append: another worker is first, or the append fails, with the record stored or not. Then come random
+runs of eleven programs, and journals with something wrong in them. Both have to say the same and write the same bytes.
