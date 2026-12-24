@@ -8,6 +8,8 @@ pub struct Options {
     pub metered: bool = false
     /// What the program was compiled from, so that a defect names a file, a line and a column. An artifact has none.
     pub sources: Option<core.SourceMap> = .None
+    /// The SHA-256 of the program's artifact, which a journal of its runs pins.
+    pub artifact: str = ""
 }
 
 struct Compiler {
@@ -59,7 +61,7 @@ pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { c
     }
     let types = types_text(m, c, p, entries)
     let sites = sites_text(c.spans, o.sources)
-    "$RUNTIME{\n${c.heads}${c.out}P = {\nmetered: ${o.metered},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nentries: {\n${std.text.join(list, ",\n")}\n},\n${types}sites: $sites,\n};\n}\n${exports(entries)}"
+    "$RUNTIME{\n${c.heads}${c.out}P = {\nmetered: ${o.metered},\nartifact: ${quoted(o.artifact)},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nentries: {\n${std.text.join(list, ",\n")}\n},\n${types}sites: $sites,\n};\n}\n${exports(entries)}"
 }
 
 /// Where the places of the program are.

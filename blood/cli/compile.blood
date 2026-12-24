@@ -118,18 +118,18 @@ fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.E
     let program = from_front(mut m, front)?
     let .Checked(c) = front else { return Compiled { told: "", bytes: [] } }
     if o.standalone && telos.bundle.refusal(c) is .Some(r) { fail r }
-    if o.js { return Compiled { told: telos.front.render(c), bytes: javascript(o, m, program, .Some(c.linked.sources.clone()))? } }
     let bytes = ir.encode(program) catch {
         e => fail telos.front.Stop { text: "${o.file}: error[internal]: ${e.message()}\n${o.file}: refused by the runtime\n", status: telos.front.INTERNAL }
     }
+    if o.js { return Compiled { told: telos.front.render(c), bytes: javascript(o, m, program, bytes, .Some(c.linked.sources.clone()))? } }
     let told = telos.front.render(c)
     if slot is .Some(s) { s.keep(c.linked, told, bytes) }
     Compiled { told, bytes }
 }
 
-/// The JavaScript of `program`, which `m` has loaded.
-fn javascript(o: Options, m: rt.Machine, program: ir.CheckedProgram, move sources: Option<core.SourceMap>) -> Vec<u8> fails { telos.front.Stop } {
-    let text = js.compile(m, program, js.Options { metered: o.metered, sources }) catch { d => fail telos.front.Stop { text: "${o.file}: error[${d.code}]: ${d.message}\n", status: telos.front.UNSUPPORTED } }
+/// The JavaScript of `program`, which `m` has loaded and whose bytes are `artifact`.
+fn javascript(o: Options, m: rt.Machine, program: ir.CheckedProgram, artifact: [u8], move sources: Option<core.SourceMap>) -> Vec<u8> fails { telos.front.Stop } {
+    let text = js.compile(m, program, js.Options { metered: o.metered, sources, artifact: journal.Digest.of(artifact).show() }) catch { d => fail telos.front.Stop { text: "${o.file}: error[${d.code}]: ${d.message}\n", status: telos.front.UNSUPPORTED } }
     let bytes: [u8] = text
     bytes.to_vec()
 }
@@ -139,7 +139,7 @@ fn from_artifact(o: Options, artifact: [u8]) -> Vec<u8> fails { telos.front.Stop
     let program = ir.decode(artifact) catch { e => fail telos.front.Stop { text: "${o.file}: error[artifact]: ${e.message()}\n", status: telos.front.REJECTED } }
     let m = rt.Machine.new()
     rt.load(mut m, program) catch { d => fail telos.front.Stop { text: "${o.file}: error[${d.code}]: ${d.message}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL } } }
-    javascript(o, m, program, .None)?
+    javascript(o, m, program, artifact, .None)?
 }
 
 pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {

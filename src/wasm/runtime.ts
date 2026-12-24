@@ -388,6 +388,8 @@ export interface JsonFailure {
   readonly loc?: Loc;
   readonly origin?: string;
   readonly diagnostics: ReadonlyArray<Diagnostic>;
+  /** Of a step that ended the run: the requests it withdrew. */
+  readonly withdrawn?: ReadonlyArray<JsonOutstanding>;
 }
 
 /**
@@ -411,8 +413,10 @@ export class TelosWasmError extends TelosError {
   /** True when the program is valid Telos the runtime does not run yet. */
   readonly limitation: boolean;
   readonly diagnostics: ReadonlyArray<Diagnostic>;
+  /** When a step ended the run with a defect: the requests it withdrew, as `Step.withdrawn`. */
+  readonly withdrawn: ReadonlyArray<Outstanding>;
 
-  constructor(f: JsonFailure) {
+  constructor(f: JsonFailure, decode: Decode = decodeValue) {
     const kind: TelosErrorKind =
       f.kind === "runtime" ? "runtime" : f.kind === "host" ? "host" : "syntax";
     super(kind, f.message ?? f.reason, f.loc);
@@ -422,6 +426,7 @@ export class TelosWasmError extends TelosError {
     this.failure = f.reason;
     this.limitation = f.limitation;
     this.diagnostics = Object.freeze([...f.diagnostics]);
+    this.withdrawn = decodeWithdrawn(decode, f.withdrawn);
     if (f.origin !== undefined) this.origin = f.origin;
   }
 }
