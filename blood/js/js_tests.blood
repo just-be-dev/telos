@@ -24,6 +24,14 @@ test "names of JavaScript are not names of the program" {
     assert out.contains("($$d, $$s, arguments_) {\nlet new_;") && out.contains("return new_;")
 }
 
+test "text in the program stays as it is, also in a function that starts again and installs something" {
+    let text = "effect Ask =\n    | It -> String\nimpl One for Ask {\n    It => \"a/*an*/b\"\n}\nfn main(n: Int) -> String {\n    let got = { Ask.It } given One\n    n == 0 ? { \"a/*an*/b\" } ?? { main(n - 1) }\n}\n"
+    let out = written(text, Options {})
+    assert out.contains("$$an = null; continue $$T;") && !out.contains(UNANCHOR)
+    // In the implementation, and in the function as it runs and as it goes on.
+    assert out.split("\"a/*an*/b\"").len() == 4
+}
+
 test "every entry is exported, unless its name means something else of a module" {
     let out = written("fn then() { 1 }\nfn display() { 1 }\nfn new() { 1 }\nfn area(w: Int) { w }\n", Options {})
     assert out.contains(" as area };") && !out.contains(" as then };") && !out.contains(" as display };")
