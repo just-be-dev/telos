@@ -1,0 +1,26 @@
+name: Blood
+description: Installs the pinned Blood compiler and the packages of blood/package.lock
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        # A new version can break the port. mise.toml and scripts/build-wasm.sh name it too: change them together.
+        BLOOD_VERSION: 0.0.20
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) platform=linux-x86_64 sha256=84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7 ;;
+          Linux-ARM64) platform=linux-arm64 sha256=0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c ;;
+          macOS-ARM64) platform=macos-arm64 sha256=37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92 ;;
+          *) echo "no Blood for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+        esac
+        archive=$RUNNER_TEMP/blood-$BLOOD_VERSION-$platform.tar.gz
+        curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/${archive##*/}"
+        echo "$sha256  $archive" | shasum -a 256 --check
+        home=$HOME/.blood/toolchains/v$BLOOD_VERSION
+        mkdir -p "$home"
+        tar -xzf "$archive" -C "$home"
+        echo "$home" >> "$GITHUB_PATH"
+        "$home/blood" --version
+        cd blood && "$home/blood" pkg fetch

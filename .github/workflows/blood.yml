@@ -12,38 +12,39 @@ concurrency:
   group: blood-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # A new version can break the port: change both together.
-  BLOOD_VERSION: 0.0.20
-  BLOOD_SHA256: 84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
+defaults:
+  run:
+    working-directory: blood
 
+# Each job builds what it runs, so none waits for another.
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
+    name: tests ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: blood
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install the pinned Blood compiler
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          archive=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
-          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
-          echo "$BLOOD_SHA256  $archive" | sha256sum --check
-          home=$HOME/.blood/toolchains/v$BLOOD_VERSION
-          mkdir -p "$home"
-          tar -xzf "$archive" -C "$home"
-          echo "$home" >> "$GITHUB_PATH"
-      - run: blood --version
-      - name: Fetch the packages in package.lock, once there is one
-        run: if [ -f package.lock ]; then blood pkg fetch; fi
+      - uses: ./.github/actions/blood
+      - run: python3 -I tools/test_parts.py ${{ matrix.part }}
+
+  conformance:
+    name: check and conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
       - run: blood check
-      - run: blood test
+      - name: The parts hold every test
+        run: python3 -I tools/test_parts.py --compare
       - name: Conformance suite
         run: |
           mkdir -p out
@@ -53,58 +54,78 @@ jobs:
           # Again with every function that runs as machine code.
           TELOS_JIT=1 out/telos-conformance --strict --quiet
           TELOS_JIT=1 out/telos-conformance --extensions --strict --quiet
-      - name: Commands in a terminal, on saved files and as one executable
-        run: |
+
+  commands:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: |
+          mkdir -p out
           blood build telos.main -o out/telos
           blood build telos.standalone.main -o out/telos-standalone
+      - name: As one executable, in a terminal and on saved files
+        run: |
+          python3 -I tools/check_standalone.py
           python3 -I tools/test_repl.py
           python3 -I tools/test_watch.py
-          python3 -I tools/check_standalone.py
           python3 -I tools/test_cache.py
-      - name: Journals on damaged files and under killed workers
-        run: |
-          blood build telos.journal_store.main -o out/journal-store
-          python3 -I tools/test_journal_file.py
-      - name: Recorded outputs
-        run: |
+
+  recorded:
+    name: recorded outputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: |
+          mkdir -p out
           blood build telos.golden.main --dev -o out/golden
           TELOS_JIT=1 python3 -I tools/golden.py --jobs 4
 
-  # Machine code for arm64, which the job above cannot run.
+  journals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: |
+          mkdir -p out
+          blood build telos.journal_store.main -o out/journal-store
+      - name: On damaged files
+        # In memory, where writing 142,000 files is quick.
+        run: python3 -I tools/test_journal_file.py scan --dir /dev/shm
+      - name: Under killed workers
+        run: python3 -I tools/test_journal_file.py kill
+
+  # Machine code for arm64, which the jobs above cannot run. The Mac is slower, so it has a job for each half.
   arm64:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04-arm
-            archive: linux-arm64
-            sha256: 0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c
-          - os: macos-latest
-            archive: macos-arm64
-            sha256: 37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92
+          - { os: ubuntu-24.04-arm, runs: tests and conformance }
+          - { os: macos-latest, runs: tests }
+          - { os: macos-latest, runs: conformance }
+    name: arm64 (${{ matrix.os }}, ${{ matrix.runs }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: blood
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install the pinned Blood compiler
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          archive=blood-$BLOOD_VERSION-${{ matrix.archive }}.tar.gz
-          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
-          echo "${{ matrix.sha256 }}  $archive" | shasum -a 256 --check
-          home=$HOME/.blood/toolchains/v$BLOOD_VERSION
-          mkdir -p "$home"
-          tar -xzf "$archive" -C "$home"
-          echo "$home" >> "$GITHUB_PATH"
-      - run: blood pkg fetch
-      - run: blood test -k "machine code" -k "programs only this port runs"
+      - uses: ./.github/actions/blood
+      - if: contains(matrix.runs, 'tests')
+        run: blood test -k "machine code" -k "programs only this port runs"
       - name: Conformance suite, with every function that runs as machine code
+        if: contains(matrix.runs, 'conformance')
         run: |
           mkdir -p out
           blood build telos.conformance.main -o out/telos-conformance
