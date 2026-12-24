@@ -83,6 +83,18 @@ describe("REPL engine", () => {
     expect(e.line).toBe(1);
   });
 
+  it("compares and shows a session's own types with their own impls", async () => {
+    const repl = newEngine();
+    await repl.submit("import std/equal.{Equal}\nimport std/display.{Display}");
+    await repl.submit(
+      "type Money = Money(Int, String)\nimpl Equal<Money> { equal(Money(a, _), Money(b, _)) => a == b }",
+    );
+    await repl.submit('impl Display<Money> { display(Money(cents, _)) => "{cents} cents" }');
+    expect(text(await repl.submit('[Money(1, "a")] == [Money(1, "b")]'))).toBe("true");
+    expect(text(await repl.submit('let m = Money(5, "tip")\n"{m}"'))).toBe('"5 cents"');
+    expect(text(await repl.submit('"a" < "b"'))).toBe("true");
+  });
+
   it("takes an answer in a session with imports, one of its own constructors too", async () => {
     const repl = newEngine();
     await repl.submit("import std/list.{sort}");
@@ -250,8 +262,9 @@ describe("REPL engine", () => {
         await repl.submit('let n = 3\nlet h = 1.5\nlet big = n > 2\n"n = {n}, half = {h}, {big}"'),
       ),
     ).toBe('"n = 3, half = 1.5, true"');
-    // Only Int, Float, String and Bool display; names and field paths only.
-    expect(errorOf(await repl.submit('let p = (1, 2.0)\n"{p}"'))).toMatchObject({
+    // Anything with a Display shows, which a function has none of; names and field paths only.
+    expect(text(await repl.submit('let p = (1, 2.0)\n"{p}"'))).toBe('"(1, 2.0)"');
+    expect(errorOf(await repl.submit('let f = fn(x: Int) { x }\n"{f}"'))).toMatchObject({
       kind: "check",
       line: 2,
     });

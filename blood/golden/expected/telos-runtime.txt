@@ -718,12 +718,15 @@ signatures c1dd48487f35
 format a535e2661e9b
 === corpus-50ec6e7f
 parse 24a0133d9e0a 0e8f8642899b
-check: rejected
-:1:13: error[type-mismatch]: < operand: expected Int, found String
-:1:19: error[type-mismatch]: < operand: expected Int, found String
+check: verified
   main: fn() -> Bool
 signatures e62d4b30a3e0
 format da5832a45180
+artifact v5 2833 d9f99cbe54f0
+contract 2e1a958dddea
+bindings a96a105b606b d826c51e5084 600cb78a6249
+> {"call":"main","args":[]}
+< {"bool":true} true
 === corpus-52d65ce0
 parse a6eb2059e2af 94d30f7bf3bc
 check: rejected
@@ -2346,8 +2349,7 @@ bindings a561cbc091cf d1cb1d50d086 7fe4262f42c6
 < {"int":"125250"} 125250
 === eval-3f938db1
 parse f7ba4571e033 e0f10e148682
-check: incomplete
-:11:23: incomplete[unchecked]: This interpolated value has a generic type; that it displays is not checked
+check: verified
   big: fn() -> Int
   count: fn() -> Int
   early: fn() -> Int
@@ -2360,8 +2362,33 @@ check: incomplete
   sum: fn('a) -> Int
   sums: fn() -> (Int, Int?, Int?)
   zero: fn(Int) -> Int
-signatures ffd8f1088b0f
+signatures f76a05d7b53a
 format dc3749df993e
+artifact v5 9973 468bad215355
+contract 417bd56688b7
+bindings 88b357cc2222 b8cf3b91b15a dc5f890ad0ec
+> {"call":"big","args":[]}
+< {"int":"33333333333333333333"} 33333333333333333333
+> {"call":"count","args":[]}
+< {"int":"100000"} 100000
+> {"call":"early","args":[]}
+< {"int":"2"} 2
+> {"call":"find","args":[]}
+< {"int":"42"} 42
+> {"call":"fzero","args":[]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[395,396]}}
+> {"call":"mapped","args":[]}
+< {"list":[{"int":"10"},{"int":"20"},{"int":"30"}]} [10, 20, 30]
+> {"call":"nums","args":[]}
+< {"tuple":[{"int":"3"},{"int":"-3"},{"int":"-1"},{"int":"1"},{"float":"3.0"},{"float":"0.25"}]} (3, -3, -1, 1, 3.0, 0.25)
+> {"call":"sums","args":[]}
+< {"tuple":[{"int":"6"},{"variant":{"family":"Option","fields":[{"int":"12"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (6, Some(12), None)
+> {"call":"zero","args":[{"int":"3"}]}
+< {"int":"0"} 0
+> {"call":"zero","args":[{"int":"0"}]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[372,373]}}
+> {"call":"zero","args":[{"int":"1"}]}
+< {"int":"1"} 1
 === eval-61fc3a57
 parse dd360fd09ee6 5ebb211a389e
 check: verified
@@ -3401,11 +3428,15 @@ bindings 3710eefee469 3dda2f6057e6 4adc0124ca86
 < {"int":"32"} 32
 === fast_path-540be623
 parse a14edab70dde 1a7823ac0074
-check: rejected
-:4:28: error[type-mismatch]: Cannot interpolate (Int, List<Int>); only integers, Float, String and Bool display
+check: verified
   main: fn() -> String
-signatures 5e0b608c2517
+signatures 325b2f91298c
 format a19b5a65654f
+artifact v5 8549 af6a7c44b1dc
+contract 42599b6e6b38
+bindings 1f42b5325057 51e75476da45 5674a6a1dbab
+> {"call":"main","args":[]}
+< {"string":"n = 3, sq = 9, t = (3, [3])"} \"n = 3, sq = 9, t = (3, [3])\"
 === fast_path-54cc01e8
 parse 94e7d7bba697 829e6628fa03
 check: rejected
@@ -3742,12 +3773,15 @@ bindings 0658b6be9976 3512e8534db9 c0034da74e6f
 < {"tuple":[{"ok":{"int":"2"}},{"err":{"error":{"fields":[],"name":"Oops"}}}]} (Ok(2), Err(Oops))
 === fast_path-76216675
 parse c1b81f9fed3e 2dbe26e50961
-check: rejected
-:1:60: error[type-mismatch]: < operand: expected Int, found String
-:1:66: error[type-mismatch]: < operand: expected Int, found String
+check: verified
   main: fn() -> (Bool, Bool, Bool, Bool, Bool, Bool, Bool)
 signatures fe31592589ef
 format 7e4af7f9fb5c
+artifact v5 2955 141286577d0e
+contract a6a1de053079
+bindings 2e400180cc8e 0b2ca0ce178f 7a74264ed4e6
+> {"call":"main","args":[]}
+< {"tuple":[{"bool":true},{"bool":true},{"bool":false},{"bool":false},{"bool":true},{"bool":true},{"bool":true}]} (true, true, false, false, true, true, true)
 === fast_path-7a898be6
 parse a19ca5b020a8 59992c2bb597
 check: verified

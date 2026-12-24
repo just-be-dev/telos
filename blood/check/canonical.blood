@@ -288,12 +288,17 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
     c.type_params = []
     c.store.level = 0
     let ty: Ty = .Tuple(parts_)
+    if effect == EQUAL && d.row.is_none() && head.len() == 1 { if c.store.prune(head[0]) is .Union(n, _) { let _ = c.store.own_equal.insert(n.clone()) } }
     c.canonicals.push(Canonical { structural: d.row.is_some(), payloads, name: d.name.name.clone(), effect: effect.clone(), scheme: Scheme { level: 0, ty }, prereqs, row_prereqs, arity: head.len(), span: d.span })
     let _ = c.canonical_effects.insert(effect)
 }
 
 fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
     let effect = c.canonicals[i].effect.clone()
+    // A type's own implementation goes before one derived from its shape.
+    let derived = c.canonicals[i].structural || c.canonicals[j].structural
+    let written = if c.canonicals[i].structural { j } else { i }
+    if derived && c.implements_type(written) { return }
     if c.store.heads_apart(c.canonicals[i].scheme.ty, c.canonicals[j].scheme.ty, c.key_count(effect) ?? std.u64.MAX) { return }
     let saved = c.store.trial()
     let left = c.canonicals[i].scheme.clone()
@@ -317,6 +322,10 @@ fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
     let shown = if overlap { std.text.join(c.store.format_many(first_of(a, k)), ", ") } else { "" }
     c.store.undo(move saved)
     if !overlap { return }
+    if derived && canonical_head(c.canonicals[written].scheme.ty).len() == 1 { if c.store.prune(canonical_head(c.canonicals[written].scheme.ty)[0]) is .Union(name, _) && c.at_home(written, name) {
+        c.error(CANONICAL, "$effect is derived for $name, so an implementation for only some of its arguments overlaps it. Implement it for every argument, as in `impl<T> ${bare(effect)}<${bare(name)}<T>>` (spec §5.6.3)", c.canonicals[written].span)
+        return
+    } }
     if c.refuse_default(i, j, shown) { return }
     let span = c.canonicals[i].span
     if k < a.len() {
@@ -502,10 +511,40 @@ fn Checker.canonical_matches(c: Checker, i: u64, effect: str, keys: Vec<Ty>) -> 
     head.len() >= keys.len() && c.store.matches_all(head, keys, mut m)
 }
 
+/// Whether canonical implementation `i` was written for the declared type `name` where that type is. The main file can
+/// write one for any type, but does not replace a default that another module's type has. For an operator's effect, a type
+/// with a part that has none, such as a function, has none itself (spec §2.3.11).
+fn Checker.at_home(c: Checker, i: u64, name: str) -> bool {
+    if !c.in_main(c.canonicals[i].span) { return true }
+    let .Some(t) = c.types.lookup(name) else { return false }
+    if c.in_main(t.name.span) { return true }
+    let effect = c.canonicals[i].effect.clone()
+    if effect != EQUAL && effect != DISPLAY { return false }
+    let seen: Set<str> = Set.new()
+    c.lacks_default(effect, canonical_head(c.canonicals[i].scheme.ty)[0], i, mut seen)
+}
+
+/// Whether canonical implementation `i` was written for a declared type, whatever its arguments, where the type is.
+fn Checker.implements_type(c: Checker, i: u64) -> bool {
+    if c.canonicals[i].structural { return false }
+    let head = canonical_head(c.canonicals[i].scheme.ty)
+    if head.len() != 1 { return false }
+    let .Union(name, args) = c.store.prune(head[0]) else { return false }
+    if !c.at_home(i, name) { return false }
+    let seen: Set<u64> = Set.new()
+    for a in args { if c.store.prune(a) is .Var(v) { if !seen.insert(v) { return false } } else { return false } }
+    true
+}
+
 /// The canonical implementations that match `keys`.
 fn Checker.canonicals_for(c: Checker, effect: str, keys: Vec<Ty>) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..c.canonicals.len() { if c.canonical_matches(i, effect, keys) { out.push(i) } }
+    // A type's own goes before one derived from its shape.
+    if out.len() > 1 {
+        let written = [i for i in out if !c.canonicals[i].structural]
+        if written.len() == 1 && c.implements_type(written[0]) { return written }
+    }
     out
 }
 

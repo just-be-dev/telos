@@ -1569,7 +1569,7 @@ impl<k, T, R> Codec<{ [k](T), ..R } as U> requires { payload: Codec<T>, rest: Co
 }
 "#
 
-const STD_DISPLAY: str = r#"// Human-readable text. Strings pass through without quoting.
+const STD_DISPLAY: str = r#"// Human-readable text, for `"{value}"` too. Strings pass through without quoting.
 pub effect Display<T> = display(value: T) -> String
 
 pub fn display<T>(value: T) -> String requires show: Display<T> {
@@ -1636,6 +1636,18 @@ impl<A, B, C> Display<(A, B, C)> requires { first: Display<A>, second: Display<B
     }
 }
 
+impl<A, B, C, D> Display<(A, B, C, D)> requires { first: Display<A>, second: Display<B>, third: Display<C>, fourth: Display<D> } {
+    display(value) => match value {
+        (x, y, z, w) => {
+            let a = first.display(x)
+            let b = second.display(y)
+            let c = third.display(z)
+            let d = fourth.display(w)
+            "({a}, {b}, {c}, {d})"
+        }
+    }
+}
+
 // Only the outer record adds braces. Even an empty field value has a label,
 // so an empty suffix always means there are no more fields.
 fn join_field(label: String, value: String, more: String) -> String {
@@ -1686,11 +1698,35 @@ impl<k, T, R> Display<{ [k](T), ..R }> requires { payload: Display<T>, rest: Dis
         ..other => rest.display(other)
     }
 }
+
+impl Display<Int8> {
+    display(n) => "{n}"
+}
+impl Display<Int16> {
+    display(n) => "{n}"
+}
+impl Display<Int32> {
+    display(n) => "{n}"
+}
+impl Display<Int64> {
+    display(n) => "{n}"
+}
+impl Display<UInt8> {
+    display(n) => "{n}"
+}
+impl Display<UInt16> {
+    display(n) => "{n}"
+}
+impl Display<UInt32> {
+    display(n) => "{n}"
+}
+impl Display<UInt64> {
+    display(n) => "{n}"
+}
 "#
 
-const STD_EQUAL: str = r#"import std/list
-
-// Compare values of the same type using the equality in scope.
+const STD_EQUAL: str = r#"// What `==` and `!=` ask of a type that the language can't compare by itself: a type parameter, or one with an
+// implementation of its own. A type has one Equal, which only computes (spec §2.3.11).
 pub effect Equal<T> = equal(a: T, b: T) -> Bool
 
 pub fn equal<T>(a: T, b: T) -> Bool requires eq: Equal<T> {
@@ -1723,9 +1759,9 @@ impl<T> Equal<T?> requires item: Equal<T> {
 
 impl<T> Equal<List<T>> requires item: Equal<T> {
     equal(a, b) => {
-        mut same = list.length(a) == list.length(b)
+        mut same = List.length(a) == List.length(b)
         mut i = 0
-        while same && i < list.length(a) {
+        while same && i < List.length(a) {
             same = item.equal(a[i], b[i])
             i += 1
         }
@@ -1742,6 +1778,12 @@ impl<A, B> Equal<(A, B)> requires { first: Equal<A>, second: Equal<B> } {
 impl<A, B, C> Equal<(A, B, C)> requires { first: Equal<A>, second: Equal<B>, third: Equal<C> } {
     equal(a, b) => match (a, b) {
         ((x, y, z), (u, v, w)) => first.equal(x, u) && second.equal(y, v) && third.equal(z, w)
+    }
+}
+
+impl<A, B, C, D> Equal<(A, B, C, D)> requires { first: Equal<A>, second: Equal<B>, third: Equal<C>, fourth: Equal<D> } {
+    equal(a, b) => match (a, b) {
+        ((x, y, z, w), (r, s, t, u)) => first.equal(x, r) && second.equal(y, s) && third.equal(z, t) && fourth.equal(w, u)
     }
 }
 
@@ -1772,6 +1814,34 @@ impl<k, T, R> Equal<{ [k](T), ..R }> requires { payload: Equal<T>, rest: Equal<R
             ..ys => rest.equal(xs, ys)
         }
     }
+}
+
+impl Equal<Range> {
+    equal(a, b) => a == b
+}
+impl Equal<Int8> {
+    equal(a, b) => a == b
+}
+impl Equal<Int16> {
+    equal(a, b) => a == b
+}
+impl Equal<Int32> {
+    equal(a, b) => a == b
+}
+impl Equal<Int64> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt8> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt16> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt32> {
+    equal(a, b) => a == b
+}
+impl Equal<UInt64> {
+    equal(a, b) => a == b
 }
 "#
 
@@ -2616,7 +2686,7 @@ const STD_PROPERTY: str = r#"// std/property: property tests. A body draws its o
 // by zero, a failed index) ends the whole run like any defect and is not shrunk. See
 // std/README.md.
 
-import std/display.{Display, display}
+import std/display.{Display}
 import std/int.{clamp, min, mod_floor}
 import std/string
 import std/test.{Assert, expect, fail}
@@ -2703,9 +2773,8 @@ pub fn assume(ok: Bool) requires Draw {
 }
 
 // `value`, noted for the report of a failure as `label = value`.
-pub fn named<A>(value: A, label: String) -> A requires { show: Display<A>, Draw } {
-    let shown = show.display(value)
-    Draw.Note("{label} = {shown}")
+pub fn named<A>(value: A, label: String) -> A requires { Display<A>, Draw } {
+    Draw.Note("{label} = {value}")
     value
 }
 
@@ -2720,9 +2789,8 @@ pub fn check(seed: Int, cases: Int, body: fn() -> () requires { Draw, Assert }) 
         Held(_) => Assert.Pass
         Counterexample(found) => {
             let shrunk = found.finished ? "shrunk" ?? "partly shrunk"
-            let tape = display(found.tape)
             let failure = described(found.inputs, found.message)
-            fail("{failure} (input {found.case} of seed {seed}, {shrunk}; replay({tape}))")
+            fail("{failure} (input {found.case} of seed {seed}, {shrunk}; replay({found.tape}))")
         }
         Inconclusive(tried, discarded) => {
             fail("inconclusive: {tried} of {cases} inputs tried, {discarded} discarded")
@@ -3481,30 +3549,28 @@ pub fn require(ok: Bool, message: String) requires Assert {
     ok ? Assert.Pass ?? Assert.Stop(message)
 }
 
-// `actual` equals `expected` under the `Equal<T>` in scope; a failure shows both
-// through the `Display<T>` in scope.
-pub fn expect_equal<T>(actual: T, expected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, expected) ? {
+// `actual == expected`; a failure shows both.
+pub fn expect_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == expected ? {
         Assert.Pass
     } ?? {
-        Assert.Fail(differs(show.display(expected), show.display(actual)))
+        Assert.Fail(differs("{expected}", "{actual}"))
     }
 }
 
 // Like `expect_equal`, but a failure ends the case.
-pub fn require_equal<T>(actual: T, expected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, expected) ? {
+pub fn require_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == expected ? {
         Assert.Pass
     } ?? {
-        Assert.Stop(differs(show.display(expected), show.display(actual)))
+        Assert.Stop(differs("{expected}", "{actual}"))
     }
 }
 
-// `actual` differs from `unexpected` under the `Equal<T>` in scope.
-pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { eq: Equal<T>, show: Display<T>, Assert } {
-    eq.equal(actual, unexpected) ? {
-        let text = show.display(actual)
-        Assert.Fail("expected a value other than {text}")
+// `actual != unexpected`.
+pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { Equal<T>, Display<T>, Assert } {
+    actual == unexpected ? {
+        Assert.Fail("expected a value other than {actual}")
     } ?? {
         Assert.Pass
     }
@@ -3542,14 +3608,11 @@ pub fn expect_err(r) {
     }
 }
 
-// `o` is `None`; a failure shows the value through the `Display<A>` in scope.
-pub fn expect_none<A>(o: A?) requires { show: Display<A>, Assert } {
+// `o` is `None`; a failure shows the value.
+pub fn expect_none<A>(o: A?) requires { Display<A>, Assert } {
     match o {
         None => Assert.Pass
-        Some(value) => {
-            let text = show.display(value)
-            Assert.Fail("expected None, got Some({text})")
-        }
+        Some(value) => Assert.Fail("expected None, got Some({value})")
     }
 }
 

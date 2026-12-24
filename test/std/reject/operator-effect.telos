@@ -1,0 +1,17 @@
+import std/equal.{Equal}
+
+effect Log = Write(text: String) -> ()
+
+type Money = Money(Int)
+
+// expect-error: canonical "this one needs Log"
+impl Equal<Money> requires Log {
+    equal(Money(a), Money(b)) => {
+        Log.Write("compared")
+        a == b
+    }
+}
+
+fn main() {
+    Money(1) == Money(1)
+}

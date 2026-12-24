@@ -16,8 +16,32 @@ fn Checker.refuse_default(mut c: Checker, i: u64, j: u64, shown: str) -> bool {
     let own = if a { i } else { j }
     if !c.refused_defaults.insert(c.canonicals[own].name.clone()) { return true }
     let effect = c.canonicals[own].effect.clone()
+    if effect == EQUAL || effect == DISPLAY {
+        c.refuse_operator(own, effect, shown)
+        return true
+    }
     c.error(CANONICAL, "$effect already has a default for $shown. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)", c.canonicals[own].span)
     true
+}
+
+/// Report `own`, the main file's `Equal` or `Display` for `shown`, which has one: from the module of the type, or derived
+/// from its shape. An update of that module can bring one, so say what to do about it.
+fn Checker.refuse_operator(mut c: Checker, own: u64, effect: str, shown: str) {
+    let what = if effect == EQUAL { "an Equal" } else { "a Display" }
+    let span = c.canonicals[own].span
+    let head = canonical_head(c.canonicals[own].scheme.ty)
+    let name: str = if c.store.prune(head[0]) is .Union(n, _) { n.clone() } else { "" }
+    let home = if name.contains("@") { module_of(name) } else { module_of(effect) }
+    let written: Option<core.Span> = .None
+    for i in 0..c.canonicals.len() { if i != own && c.canonicals[i].effect == effect && !c.canonicals[i].structural && !c.in_main(c.canonicals[i].span) && name != "" {
+        if canonical_head(c.canonicals[i].scheme.ty)[0] is .Union(n, _) && n == name { written = .Some(c.canonicals[i].span) }
+    } }
+    let message = if written.is_some() { "Module $home has $what of its own for $shown. Delete this one (spec §2.3.11)" }
+        else if name == "" { "Module $home already has $what for $shown. Delete this one, or wrap the value in a type of its own (spec §2.3.11)" }
+        else { "$shown already has $what, which follows from its shape. Delete this one: only module $home can write another (spec §2.3.11)" }
+    let d = core.Diagnostic { phase: .Check, severity: .Error, code: CANONICAL, message, span: .Some(span) }
+    if written is .Some(at) { d.advise(core.Advice { related: [core.Related { span: at, message: "the one that every module uses" }], help: [] }) }
+    c.diags.push(move d)
 }
 
 /// The main file's default that answers the request at `at`, if one does.

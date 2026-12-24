@@ -1,0 +1,19 @@
+// Text shows any value whose type has a Display, and one is derived from the
+// shape of a type (spec §2.3.11). Nothing is imported for it.
+type Shape = Circle(Int) | Empty
+
+fn main() {
+    let shape = Circle(2)
+    let user = { name: "Ada", tags: ["a", "b"] }
+    "{user} {shape}"
+}
+
+fn show(x) {
+    "<{x}>"
+}
+
+fn generic() {
+    let list = show([Some(1), None])
+    let text = show("x")
+    "{list} {text}"
+}

@@ -1,0 +1,12 @@
+import std/equal.{Equal}
+
+type Money = Money(Int)
+
+impl Equal<Money> {
+    // expect-error: canonical "asks the implementation that it is in"
+    equal(a, b) => a == b
+}
+
+fn main() {
+    Money(1) == Money(1)
+}

@@ -277,7 +277,6 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.store.level = 1
     c.deferred_compare = []
     c.deferred_generic = []
-    c.deferred_shown = []
     c.deferred_receivers = []
     c.deferred_rows = []
     c.unsettled_arms = []
@@ -299,22 +298,19 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
             _ => {}
         }
     }
-    // The group's type parameters: what its signatures mention, generalized next.
-    let generic: Set<u64> = Set.new()
-    for s in sigs { c.store.free_vars(s, mut generic) }
     for d in std.mem.replace(mut c.deferred_compare, []) {
         if c.store.incomparable(d.ty) is .Some(bad) {
             c.error(NOT_COMPARABLE, "${c.fmt(bad)} values cannot be compared with == or !=", d.at)
             continue
         }
         c.store.require_comparable(d.ty)
-        if c.store.is_var(d.ty) || c.store.compares_var(d.ty, generic) {
-            c.incomplete("Comparison of a value whose type is generic here; that it is comparable is not checked", d.at)
-        }
     }
     c.decide_sites()
     c.route_group_calls()
-    for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) { c.export_prerequisites(d, sigs[k]) } }
+    for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) {
+        c.export_prerequisites(d, sigs[k])
+        c.check_operator_impl(d, sigs[k])
+    } }
     c.check_deferred()
     c.report_violations()
     c.report_shared_installs()
@@ -358,7 +354,6 @@ fn Checker.group_requirements(mut c: Checker, p: ast.Program, group: Vec<u64>) {
 /// failure set was still open.
 fn Checker.check_deferred(mut c: Checker) {
     for d in std.mem.replace(mut c.deferred_generic, []) { if !c.store.is_var(d.ty) { c.incomplete(d.message.clone(), d.at) } }
-    for d in std.mem.replace(mut c.deferred_shown, []) { c.displays(d.ty, d.at) }
     for d in std.mem.replace(mut c.deferred_receivers, []) {
         if c.store.is_var(d.ty) { c.error(AMBIGUOUS, d.message.clone(), d.at) } else { c.incomplete(d.message.clone(), d.at) }
     }
@@ -522,6 +517,8 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     elaboration.canonical = c.canonical_wraps.clone()
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }
     elaboration.labels = c.labels.clone()
+    elaboration.operators = std.mem.replace(mut c.operators, Map.new())
+    elaboration.modules = std.mem.replace(mut c.wanted_modules, [])
     elaboration.sort()
     CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone() }
 }

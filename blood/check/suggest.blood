@@ -160,13 +160,13 @@ fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
                 for m in all.missing { if m.starts_with("${v.effect}<") && who.ends_with(" ${v.effect}") { d.message = "$who needs $m$UNLISTED" } }
             }
             if !all.complete {
-                a.help.push(core.Help { message: "list ${v.effect} in the signature with the type it is used at, or handle it inside ${if who == owner { owner } else { "it" }}" })
+                a.help.push(core.Help { message: "list ${v.effect} in the signature with the type it is used at${or_handle(v.effect, "it", if who == owner { owner } else { "it" })}" })
                 continue
             }
             let clause = write_requires(k.reqs, all.missing)
             let at = k.reqs.span
             let edit: Option<core.Edit> = if at.start < at.end { .Some(core.Edit { span: at, text: clause.clone() }) } else if at.end > 0 { .Some(core.Edit { span: at, text: " $clause" }) } else { .None }
-            a.help.push(core.Help { message: "write `$clause`, or handle ${v.effect} inside ${if who == owner { owner } else { "it" }}", edit })
+            a.help.push(core.Help { message: "write `$clause`${or_handle(v.effect, v.effect, if who == owner { owner } else { "it" })}", edit })
         } }
     }
     // A copy of a body for one member of a type: the clause is the template's.
@@ -177,3 +177,6 @@ fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
     d.advise(move a)
     c.diags.push(move d)
 }
+
+/// The other way to meet a requirement. Nothing but its type answers an `Equal`.
+fn or_handle(effect: str, named: str, inside: str) -> str { if effect == EQUAL { "" } else { ", or handle $named inside $inside" } }

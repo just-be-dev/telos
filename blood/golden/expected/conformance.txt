@@ -2205,6 +2205,20 @@ bindings refused 97fd7e305627 refused
 < {"tuple":[{"string":"Cy"},{"int":"3"}]} (\"Cy\", 3)
 > {"call":"update","args":[]}
 < {"tuple":[{"int":"2"},{"int":"1"}]} (2, 1)
+=== conformance/extensions/cases/data/string-order.telos
+parse 5a49f7eddb73 29f4322637cf
+check: verified
+  beyond: fn() -> Bool
+  main: fn() -> Bool
+signatures 610631b89ec4
+format same
+artifact v5 3017 e058ccd1d1b0
+contract 054d6f332d4f
+bindings 0cfe262b738c f77320452e2c a87e0e7a0e9a
+> {"call":"beyond","args":[]}
+< {"bool":true} true
+> {"call":"main","args":[]}
+< {"bool":true} true
 === conformance/extensions/cases/data/tagged-unions.telos
 parse 30cd0f883e4f 652458316b75
 check: verified
@@ -2682,6 +2696,37 @@ bindings refused 0ed8d546640c 5b52d3ede41d
 < {"tuple":[{"string":"int"},{"string":"str"}]} (\"int\", \"str\")
 > {"call":"closures","args":[]}
 < {"int":"6"} 6
+=== conformance/extensions/cases/generics/named-equal.telos
+parse 320eb20d58e4
+check: rejected
+:5:1: error[canonical]: A type has one Equal, so that == means the same wherever its values go. Write `impl Equal<..>` without a name, or wrap the value in a type of its own (spec §2.3.11)
+  Parity: Parity for equal.Equal
+  impl Equal#1248: impl Equal#1248 for equal.Equal
+  impl Equal#1433: impl Equal#1433 for equal.Equal
+  impl Equal#1668: impl Equal#1668 for equal.Equal
+  impl Equal#1955: impl Equal#1955 for equal.Equal
+  impl Equal#1999: impl Equal#1999 for equal.Equal
+  impl Equal#2233: impl Equal#2233 for equal.Equal
+  impl Equal#2616: impl Equal#2616 for equal.Equal
+  impl Equal#2664: impl Equal#2664 for equal.Equal
+  impl Equal#2711: impl Equal#2711 for equal.Equal
+  impl Equal#2759: impl Equal#2759 for equal.Equal
+  impl Equal#2807: impl Equal#2807 for equal.Equal
+  impl Equal#2855: impl Equal#2855 for equal.Equal
+  impl Equal#2903: impl Equal#2903 for equal.Equal
+  impl Equal#2952: impl Equal#2952 for equal.Equal
+  impl Equal#3001: impl Equal#3001 for equal.Equal
+  impl Equal#554: impl Equal#554 for equal.Equal
+  impl Equal#600: impl Equal#600 for equal.Equal
+  impl Equal#648: impl Equal#648 for equal.Equal
+  impl Equal#697: impl Equal#697 for equal.Equal
+  impl Equal#744: impl Equal#744 for equal.Equal
+  impl Equal#790: impl Equal#790 for equal.Equal
+  impl Equal#972: impl Equal#972 for equal.Equal
+  main: fn() -> Bool
+  and 1 imported 00d0f452af3d
+signatures d209b2ddec64
+format same
 === conformance/extensions/cases/generics/overlapping-canonical.telos
 parse 56f4419d1f1f 49682c943928
 check: rejected
@@ -2690,6 +2735,49 @@ check: rejected
   impl Display#98: impl Display#98 for Display
 signatures 735bdfea3239
 format same
+=== conformance/extensions/cases/generics/own-equal.telos
+parse 7577c30813a8
+check: verified
+  generic: fn() -> Bool
+  has: fn(List<'a>, 'a) -> Bool
+  impl Equal#1039: impl Equal#1039 for equal.Equal
+  impl Equal#1087: impl Equal#1087 for equal.Equal
+  impl Equal#1136: impl Equal#1136 for equal.Equal
+  impl Equal#1183: impl Equal#1183 for equal.Equal
+  impl Equal#1229: impl Equal#1229 for equal.Equal
+  impl Equal#1411: impl Equal#1411 for equal.Equal
+  impl Equal#1687: impl Equal#1687 for equal.Equal
+  impl Equal#1872: impl Equal#1872 for equal.Equal
+  impl Equal#197: impl Equal#197 for equal.Equal
+  impl Equal#2107: impl Equal#2107 for equal.Equal
+  impl Equal#2394: impl Equal#2394 for equal.Equal
+  impl Equal#2438: impl Equal#2438 for equal.Equal
+  impl Equal#2672: impl Equal#2672 for equal.Equal
+  impl Equal#2719#structMoney_0: impl Equal#2719#structMoney_0 for equal.Equal
+  impl Equal#3055: impl Equal#3055 for equal.Equal
+  impl Equal#3103: impl Equal#3103 for equal.Equal
+  impl Equal#3150: impl Equal#3150 for equal.Equal
+  impl Equal#3198: impl Equal#3198 for equal.Equal
+  impl Equal#3246: impl Equal#3246 for equal.Equal
+  impl Equal#3294: impl Equal#3294 for equal.Equal
+  impl Equal#3342: impl Equal#3342 for equal.Equal
+  impl Equal#3391: impl Equal#3391 for equal.Equal
+  impl Equal#3440: impl Equal#3440 for equal.Equal
+  impl Equal#993: impl Equal#993 for equal.Equal
+  inside: fn() -> Bool
+  main: fn() -> Bool
+  and 1 imported 00d0f452af3d
+signatures 370e69b0760d
+format same
+artifact v5 11454 d2cc85205423
+contract abca1113a531
+bindings ff9e51c4c2b5 31c79f7aa02a 345e0c67c5ad
+> {"call":"generic","args":[]}
+< {"bool":true} true
+> {"call":"inside","args":[]}
+< {"bool":false} false
+> {"call":"main","args":[]}
+< {"bool":true} true
 === conformance/extensions/cases/generics/qualified-conflict.telos
 parse 6752e5eb9dc4 6aa4f8b8dacb
 check: rejected
@@ -3343,12 +3431,29 @@ bindings 5453614e9a53 0f9588c2826b db469c607310
 check: rejected
 :11:6: error[syntax]: Interpolation takes a name or a field path, as in {name} or {user.name}; write \{ for a literal brace
 === conformance/extensions/cases/interpolation/not-displayable.telos
-parse ada73fe10cd0 3919b3fbc572
+parse c17e7b74138c 5578341accc6
 check: rejected
-:5:12: error[type-mismatch]: Cannot interpolate (Int, Int); only integers, Float, String and Bool display
+:7:16: error[canonical]: fn(Int) -> Int has no Display, so text can't show it (spec §2.3.11)
   main: fn() -> String
-signatures 5e0b608c2517
+signatures 325b2f91298c
 format same
+=== conformance/extensions/cases/interpolation/structural.telos
+parse 26a742e6caf6 f9d4dedcbfdf
+check: verified
+  generic: fn() -> String
+  impl Display#3431#structShape_0: impl Display#3431#structShape_0 for display.Display
+  impl Display#3431#structShape_1: impl Display#3431#structShape_1 for display.Display
+  main: fn() -> String
+  show: fn('a) -> String
+signatures c51071673bb3
+format same
+artifact v5 12116 ed38f45cf89b
+contract 6374d23fbfc9
+bindings a8a0a712b781 577e0806255e 77c2daa4cc2a
+> {"call":"generic","args":[]}
+< {"string":"<[Some(1), None]> <x>"} \"<[Some(1), None]> <x>\"
+> {"call":"main","args":[]}
+< {"string":"{name: Ada, tags: [a, b]} Circle(2)"} \"{name: Ada, tags: [a, b]} Circle(2)\"
 === conformance/extensions/cases/iteration/consumer-inferred-caller.telos
 parse e9c89e4b7723
 check: rejected
@@ -3915,6 +4020,11 @@ check: rejected
 :3:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
 :4:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
 format same
+=== conformance/extensions/cases/modules/main-default-derived.telos
+parse 85ab3b67f25a
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module shop: no file conformance/extensions/cases/modules/shop.telos
+format same
 === conformance/extensions/cases/modules/main-default-imported.telos
 parse 0f0ad78a34ba
 check: rejected
@@ -3936,6 +4046,21 @@ parse 8ea03ae4cf63
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module clock: no file conformance/extensions/cases/modules/clock.telos
 :3:8: error[unresolved-module]: cannot resolve module report: no file conformance/extensions/cases/modules/report.telos
+format same
+=== conformance/extensions/cases/modules/main-equal-added.telos
+parse d41163c45439
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module tickets: no file conformance/extensions/cases/modules/tickets.telos
+format same
+=== conformance/extensions/cases/modules/main-equal-of-module.telos
+parse c946e096414c
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module tickets: no file conformance/extensions/cases/modules/tickets.telos
+format same
+=== conformance/extensions/cases/modules/main-equal-of-shape.telos
+parse 394965da071d
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module points: no file conformance/extensions/cases/modules/points.telos
 format same
 === conformance/extensions/cases/modules/missing-loader.telos
 parse 0b4051636e74
@@ -4215,6 +4340,13 @@ bindings 4ff5cb835792 e6c65a7d1e30 07770f412d27
 < {"cancelled":true}
 > {"call":"pure","args":[]}
 < {"int":"1000"} 1000
+=== conformance/extensions/cases/modules/main-default-derived/shop.telos
+parse fd1bc5f1e49b 77b125483c0c
+check: verified
+signatures 402d41a6f37f
+format same
+artifact v5 2830 afc903696140
+contract 148e51c388e8
 === conformance/extensions/cases/modules/main-default-imported/app.telos
 parse d8323472d1b4
 check: verified
@@ -4275,6 +4407,105 @@ signatures bb588dfb0855
 format same
 artifact v5 2960 ca4648eafb04
 contract fabecb795712
+=== conformance/extensions/cases/modules/main-equal-added/tickets.telos
+parse 0e345f60b898 2503512921bc
+check: verified
+  number: fn(Ticket) -> Int
+  same: fn(Ticket, Ticket) -> Bool
+  ticket: fn(Int, String) -> Ticket
+signatures bef88b71e559
+format same
+artifact v5 3285 febdc0d3c25a
+contract 0962948c39eb
+bindings a068ee8bcf90 bc2ff917638a b7b2bc2bd9d3
+> {"call":"number","args":[{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"3"},{"string":""}]}}]}
+< {"int":"3"} 3
+> {"call":"number","args":[{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"0"},{"string":"a é\n"}]}}]}
+< {"int":"0"} 0
+> {"call":"number","args":[{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"1"},{"string":"ab"}]}}]}
+< {"int":"1"} 1
+> {"call":"same","args":[{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"3"},{"string":""}]}},{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"0"},{"string":"a é\n"}]}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"0"},{"string":"a é\n"}]}},{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"1"},{"string":"ab"}]}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"1"},{"string":"ab"}]}},{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"12"},{"string":""}]}}]}
+< {"bool":false} false
+> {"call":"ticket","args":[{"int":"3"},{"string":""}]}
+< {"variant":{"family":"Ticket","fields":[{"int":"3"},{"string":""}],"tag":"Ticket"}} Ticket(3, \"\")
+> {"call":"ticket","args":[{"int":"0"},{"string":"a é\n"}]}
+< {"variant":{"family":"Ticket","fields":[{"int":"0"},{"string":"a é\n"}],"tag":"Ticket"}} Ticket(0, \"a é\\n\")
+> {"call":"ticket","args":[{"int":"1"},{"string":"ab"}]}
+< {"variant":{"family":"Ticket","fields":[{"int":"1"},{"string":"ab"}],"tag":"Ticket"}} Ticket(1, \"ab\")
+=== conformance/extensions/cases/modules/main-equal-of-module/tickets.telos
+parse 1529c35c8a21
+check: verified
+  impl Display#210: impl Display#210 for display.Display
+  impl Display#3327: impl Display#3327 for display.Display
+  impl Display#3373: impl Display#3373 for display.Display
+  impl Display#3421: impl Display#3421 for display.Display
+  impl Display#3466: impl Display#3466 for display.Display
+  impl Display#3513: impl Display#3513 for display.Display
+  impl Display#3564: impl Display#3564 for display.Display
+  impl Display#3777: impl Display#3777 for display.Display
+  impl Display#4063: impl Display#4063 for display.Display
+  impl Display#4316: impl Display#4316 for display.Display
+  impl Display#4643: impl Display#4643 for display.Display
+  impl Display#5710: impl Display#5710 for display.Display
+  impl Display#5759: impl Display#5759 for display.Display
+  impl Display#6062: impl Display#6062 for display.Display
+  impl Display#6389: impl Display#6389 for display.Display
+  impl Display#6436: impl Display#6436 for display.Display
+  impl Display#6484: impl Display#6484 for display.Display
+  impl Display#6532: impl Display#6532 for display.Display
+  impl Display#6580: impl Display#6580 for display.Display
+  impl Display#6628: impl Display#6628 for display.Display
+  impl Display#6677: impl Display#6677 for display.Display
+  impl Display#6726: impl Display#6726 for display.Display
+  impl Equal#1019: impl Equal#1019 for equal.Equal
+  impl Equal#1295: impl Equal#1295 for equal.Equal
+  impl Equal#144: impl Equal#144 for equal.Equal
+  impl Equal#1480: impl Equal#1480 for equal.Equal
+  impl Equal#1715: impl Equal#1715 for equal.Equal
+  impl Equal#2002: impl Equal#2002 for equal.Equal
+  impl Equal#2046: impl Equal#2046 for equal.Equal
+  impl Equal#2280: impl Equal#2280 for equal.Equal
+  impl Equal#2663: impl Equal#2663 for equal.Equal
+  impl Equal#2711: impl Equal#2711 for equal.Equal
+  impl Equal#2758: impl Equal#2758 for equal.Equal
+  impl Equal#2806: impl Equal#2806 for equal.Equal
+  impl Equal#2854: impl Equal#2854 for equal.Equal
+  impl Equal#2902: impl Equal#2902 for equal.Equal
+  impl Equal#2950: impl Equal#2950 for equal.Equal
+  impl Equal#2999: impl Equal#2999 for equal.Equal
+  impl Equal#3048: impl Equal#3048 for equal.Equal
+  impl Equal#601: impl Equal#601 for equal.Equal
+  impl Equal#647: impl Equal#647 for equal.Equal
+  impl Equal#695: impl Equal#695 for equal.Equal
+  impl Equal#744: impl Equal#744 for equal.Equal
+  impl Equal#791: impl Equal#791 for equal.Equal
+  impl Equal#837: impl Equal#837 for equal.Equal
+  impl Fields#5396: impl Fields#5396 for display.Fields
+  impl Fields#5440: impl Fields#5440 for display.Fields
+  ticket: fn(Int) -> Ticket
+  and 3 imported b846b35058a5
+signatures edb831c5f201
+format same
+artifact v5 14567 03426a42f9cd
+contract a89e6533980b
+bindings 37f0ef40a81e ac8a971fcd49 917d7e939749
+> {"call":"ticket","args":[{"int":"3"}]}
+< {"variant":{"family":"Ticket","fields":[{"int":"3"}],"tag":"Ticket"}} Ticket(3)
+> {"call":"ticket","args":[{"int":"0"}]}
+< {"variant":{"family":"Ticket","fields":[{"int":"0"}],"tag":"Ticket"}} Ticket(0)
+> {"call":"ticket","args":[{"int":"1"}]}
+< {"variant":{"family":"Ticket","fields":[{"int":"1"}],"tag":"Ticket"}} Ticket(1)
+=== conformance/extensions/cases/modules/main-equal-of-shape/points.telos
+parse df2e45b98f4a 2166ecc75cdf
+check: verified
+signatures f5f54476b339
+format same
+artifact v5 2845 817c11c10fd9
+contract 83e0c53c93ff
 === conformance/extensions/cases/modules/opaque-construct/ids.telos
 parse 2e8ebf855b90 74b28d6dfc06
 check: verified

@@ -197,12 +197,6 @@ struct NamedRow {
     row: u64
 }
 
-/// An interpolated value.
-struct Shown {
-    ty: Ty
-    at: core.Span
-}
-
 /// A decision taken while a type variable was undetermined, re-examined when its
 /// declaration group is generalized.
 struct Deferred {
@@ -289,8 +283,6 @@ struct Checker {
     boundaries: Vec<Boundary> = []
     deferred_compare: Vec<DeferredCompare> = []
     deferred_generic: Vec<Deferred> = []
-    /// Interpolated values whose type wasn't known where they are.
-    deferred_shown: Vec<Shown> = []
     deferred_receivers: Vec<Deferred> = []
     setup_fails: Map<str, u64>
     deferred_rows: Vec<DeferredRow> = []
@@ -389,6 +381,11 @@ struct Checker {
     callee_param_needs: Vec<ParamInsts> = []
     site_env: SiteEnv
     labels: Vec<LabelUse> = []
+    /// The operators that ask an implementation, and the modules they need (operators.blood).
+    operators: Map<core.Span, str>
+    wanted_modules: Vec<str> = []
+    /// The type parameters of the group being checked.
+    generic: Set<u64>
     canonical_wraps: Vec<CanonicalWrap> = []
     /// Requirements an inferred declaration leaves unresolved.
     inferred_exports: Map<str, Vec<Export>>
@@ -436,7 +433,7 @@ fn Checker.new() -> Checker {
         kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
-        unused_params: Map.new()
+        unused_params: Map.new(), operators: Map.new(), generic: Set.new()
         members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }
 }

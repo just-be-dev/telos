@@ -21,6 +21,12 @@ struct Installer {
     /// The name bound to each captured evidence.
     sources: Vec<EvidenceSource>
     temps: u64
+    /// The operators that ask an implementation, the implementations that they can call, and the functions made for
+    /// that (operators.blood).
+    asked: Map<core.Span, str>
+    plain: Map<str, ast.ImplDecl>
+    direct: Vec<ast.Decl> = []
+    made: Set<str>
 }
 
 fn source_place(s: EvidenceSource) -> (core.Span, str) {
@@ -35,9 +41,11 @@ fn Installer.source_name(x: Installer, s: EvidenceSource) -> Option<str> {
     .None
 }
 
-fn install_canonical(mut program: ast.Program, wraps: Vec<CanonicalWrap>) {
-    if wraps.is_empty() { return }
-    let x = Installer { layers: Map.new(), captures: Map.new(), sources: [], temps: 0 }
+fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
+    let wraps = elaboration.canonical
+    if wraps.is_empty() && elaboration.operators.is_empty() { return }
+    let x = Installer { layers: Map.new(), captures: Map.new(), sources: [], temps: 0, asked: elaboration.operators.clone(), plain: Map.new(), made: Set.new() }
+    if !x.asked.is_empty() { x.plain = plain_impls(program) }
     for w in wraps {
         for l in w.layers {
             if l is .Rebind { source, .. } {
@@ -87,6 +95,7 @@ fn install_canonical(mut program: ast.Program, wraps: Vec<CanonicalWrap>) {
         }
         decls.push(move next)
     }
+    decls.append_move(std.mem.replace(mut x.direct, []))
     program.decls = move decls
 }
 
@@ -140,6 +149,10 @@ fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
             held.set(move w)
             e.kind = .With(move held)
         }
+        return
+    }
+    if e.kind is .Binary { .. } | .Interp(_) {
+        if !x.asked.is_empty() { x.operators(mut e) }
         return
     }
     let .Some(layers) = x.layers.lookup(e.anchor()) else { return }

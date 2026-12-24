@@ -330,6 +330,24 @@ function numbers(op, a, b, site) {
   throw trap("type-mismatch", `${op} expects Int operands, got ${show(a)} and ${show(b)}`, site);
 }
 
+/**
+ * Which of two strings comes first: negative, 0 or positive, by scalar value as in the runtime. JavaScript's own order is by
+ * UTF-16 unit, which puts the pairs of the scalars past U+FFFF before U+E000 and up.
+ */
+function textOrder(a, b) {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a.charCodeAt(i);
+    const y = b.charCodeAt(i);
+    if (x !== y)
+      return (
+        (x >= 0xd800 && x <= 0xdfff ? x + 0x10000 : x) -
+        (y >= 0xd800 && y <= 0xdfff ? y + 0x10000 : y)
+      );
+  }
+  return a.length - b.length;
+}
+
 // The program's own code adds, subtracts and compares small numbers itself, and calls these for the
 // rest. They are properties so that an engine can tell that a call never happened.
 const $ = {
@@ -341,21 +359,25 @@ const $ = {
   lt(a, b, site) {
     if ($isInt(a) && $isInt(b)) return a < b;
     if (a instanceof $Float && b instanceof $Float) return a.v < b.v;
+    if (typeof a === "string" && typeof b === "string") return textOrder(a, b) < 0;
     throw trap("type-mismatch", `< expects Int operands, got ${show(a)} and ${show(b)}`, site);
   },
   le(a, b, site) {
     if ($isInt(a) && $isInt(b)) return a <= b;
     if (a instanceof $Float && b instanceof $Float) return a.v <= b.v;
+    if (typeof a === "string" && typeof b === "string") return textOrder(a, b) <= 0;
     throw trap("type-mismatch", `<= expects Int operands, got ${show(a)} and ${show(b)}`, site);
   },
   gt(a, b, site) {
     if ($isInt(a) && $isInt(b)) return a > b;
     if (a instanceof $Float && b instanceof $Float) return a.v > b.v;
+    if (typeof a === "string" && typeof b === "string") return textOrder(a, b) > 0;
     throw trap("type-mismatch", `> expects Int operands, got ${show(a)} and ${show(b)}`, site);
   },
   ge(a, b, site) {
     if ($isInt(a) && $isInt(b)) return a >= b;
     if (a instanceof $Float && b instanceof $Float) return a.v >= b.v;
+    if (typeof a === "string" && typeof b === "string") return textOrder(a, b) >= 0;
     throw trap("type-mismatch", `>= expects Int operands, got ${show(a)} and ${show(b)}`, site);
   },
   eq: (a, b, site) => equal(a, b, "==", site),

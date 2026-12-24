@@ -1,0 +1,40 @@
+{
+  "format": "telos-conformance/1",
+  "title": "The main file can't replace an Equal or Display of the type's module",
+  "source": "main-equal-of-module.telos",
+  "modules": {
+    "tickets": "main-equal-of-module/tickets.telos"
+  },
+  "tier": "normative",
+  "spec": ["§2.3.11", "§5.6.3", "§11.5"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 6,
+          "col": 1
+        },
+        "message": "Module tickets has an Equal of its own for tickets.Ticket. Delete this one (spec §2.3.11)"
+      },
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 10,
+          "col": 1
+        },
+        "message": "Module tickets has a Display of its own for tickets.Ticket. Delete this one (spec §2.3.11)"
+      }
+    ]
+  },
+  "runs": []
+}

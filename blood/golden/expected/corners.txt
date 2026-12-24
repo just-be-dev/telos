@@ -2005,9 +2005,8 @@ format 0f7b6ccf5695
 parse 1db47dbb3480 79e1c7dca713
 check: rejected
 :2:9: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
-:4:18: incomplete[unchecked]: This interpolated value has a generic type; that it displays is not checked
   a: fn({ b: 'a, ..'b }) -> fn() -> String
-signatures 7afaaba57e52
+signatures 39ddcc9651bd
 format bbd2f739bbc3
 === blood/check/corners/capture-kept-continuation.telos
 parse 8fb613dde00b 3b44f7187780
@@ -4093,13 +4092,12 @@ check: rejected
 :10:23: error[type-mismatch]: caused_by takes an error occurrence, got List<Bool>
 :11:14: error[type-mismatch]: caused_by constructs an error, got 'a
 :11:27: error[type-mismatch]: caused_by takes an error occurrence, got 'a
-:11:29: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
   a: fn(error A) -> Result<Never, A>
   b: fn(error B) -> Result<Never, B>
   c: fn(error B) -> Result<Never, B>
   d: fn(Int) -> Never
   e: fn('a, 'a) -> Never
-signatures 67d67ef9a40f
+signatures 054e0a9653b1
 format a637e22b09b0
 === blood/check/corners/expr-caused-by.telos
 parse 05f14e836044 5dffc9f64290
@@ -4427,17 +4425,9 @@ format 6249773b0140
 === blood/check/corners/expr-interpolation.telos
 parse c148fbf247e3 5d7f6ecfa932
 check: rejected
-:2:52: error[type-mismatch]: Cannot interpolate T; only integers, Float, String and Bool display
-:2:64: error[type-mismatch]: Cannot interpolate Int?; only integers, Float, String and Bool display
-:2:68: error[type-mismatch]: Cannot interpolate { n: Int, o: Int? }; only integers, Float, String and Bool display
 :2:72: error[unknown-name]: Unknown name w
-:3:13: incomplete[unchecked]: This interpolated value has a generic type; that it displays is not checked
-:4:15: incomplete[unchecked]: This interpolated value has a generic type; that it displays is not checked
-:5:44: error[type-mismatch]: Cannot interpolate { b: String }; only integers, Float, String and Bool display
 :5:49: error[record]: { a: { b: String } } has no field c
-:6:42: error[type-mismatch]: Cannot interpolate (); only integers, Float, String and Bool display
-:7:26: error[type-mismatch]: Cannot interpolate fn() -> Int; only integers, Float, String and Bool display
-:9:24: error[type-mismatch]: Cannot interpolate List<Int>; only integers, Float, String and Bool display
+:7:26: error[canonical]: fn() -> Int has no Display, so text can't show it (spec §2.3.11)
   a: fn(Int, T, { n: Int, o: Int? }) -> String
   b: fn('a) -> String
   c: fn({ a: 'a, ..'b }) -> String
@@ -4445,7 +4435,8 @@ check: rejected
   e: fn(Float, Bool, ()) -> String
   f: fn(fn() -> Int) -> String
   g: fn(List<Int>) -> String
-signatures 8e7e301e9225
+  impl Display#3314#structT_0: impl Display#3314#structT_0 for display.Display
+signatures 8dcac13a1630
 format 40b87738511e
 === blood/check/corners/expr-label-full-row.telos
 parse 22cc767988f0 9e32fd981c29
@@ -4716,8 +4707,6 @@ check: rejected
 :8:29: error[type-mismatch]: .. bound: expected Int, found Range
 :9:11: error[type-mismatch]: + operand: expected Int, found String
 :9:17: error[type-mismatch]: + operand: expected Int, found String
-:9:22: error[type-mismatch]: < operand: expected Int, found String
-:9:28: error[type-mismatch]: < operand: expected Int, found String
 :9:33: error[type-mismatch]: < operand: expected Int, found Bool
 :9:40: error[type-mismatch]: < operand: expected Int, found Bool
 :9:47: error[type-mismatch]: + operand: expected Int, found Bool
@@ -5183,7 +5172,7 @@ format 6557481b9306
 === blood/check/corners/expr-requirement-hints.telos
 parse c1edc07a2154 023e85d24f9c
 check: rejected
-:8:48: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+:8:1: error[requirements]: maybe requires equal.Equal outside its declared requirements
 :12:51: error[ambiguous]: Several keys of Pick match this request. Annotate the argument or result type to select one (spec §5.6.1)
 :12:52: error[unknown-name]: .Red needs a known constructor family. Qualify it with its type
 :13:15: error[unknown-name]: .Red needs a known constructor family. Qualify it with its type
@@ -5206,6 +5195,10 @@ check: rejected
   g: fn() -> Int
   h: fn() -> Int
   i: fn() -> Int
+  impl Equal#3238#structColor_0: impl Equal#3238#structColor_0 for equal.Equal
+  impl Equal#3238#structColor_1: impl Equal#3238#structColor_1 for equal.Equal
+  impl Equal#3238#structSize_0: impl Equal#3238#structSize_0 for equal.Equal
+  impl Equal#3238#structSize_1: impl Equal#3238#structSize_1 for equal.Equal
   impl Pick#160: impl Pick#160 for Pick
   j: fn('a) -> Int
   k: fn() -> Int
@@ -5215,7 +5208,7 @@ check: rejected
   pick: fn('a) -> Int
   twice: fn('a, 'b) -> Int
   with_fn: fn(fn(Int) -> 'a) -> Int
-signatures ac0a7960f27c
+signatures a87c8e8e5e84
 format 35052c4bc730
 === blood/check/corners/expr-return.telos
 parse 35bd389f0098 720a242d7e8b
@@ -7125,8 +7118,8 @@ check: rejected
 :7:33: error[not-comparable]: fn(Int) -> Int values cannot be compared with ==
 :8:30: error[not-comparable]: fn(Int) -> Int values cannot be compared with !=
 :9:22: error[not-comparable]: Stepped values cannot be compared with ==
-:10:22: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
-:11:13: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
+:10:22: error[canonical]: Resolving equal.Equal for N does not terminate structurally: recursive type arguments grow (spec §5.6.3)
+:12:11: error[canonical]: fn() -> Int has no Equal, so == and != don't apply to it (spec §2.3.11)
   a: fn(T) -> Bool
   b: fn(N<Int>) -> Bool
   c: fn(N<fn() -> Int>) -> Bool
@@ -7135,9 +7128,13 @@ check: rejected
   g: fn(Stepped) -> Bool
   h: fn(N<'a>) -> Bool
   i: fn('a) -> Bool
+  impl Equal#2449#structN_0: impl Equal#2449#structN_0 for equal.Equal
+  impl Equal#2449#structN_1: impl Equal#2449#structN_1 for equal.Equal
+  impl Equal#2449#structT_0: impl Equal#2449#structT_0 for equal.Equal
+  impl Equal#2449#structT_1: impl Equal#2449#structT_1 for equal.Equal
   j: fn() -> Bool
   k: fn({ a: Int }?) -> Bool
-signatures 846889d51076
+signatures 2e4636081f3b
 format 9bffe2516bcd
 === blood/check/corners/types-deep-keys-data.telos
 parse 814784904f8e 3c29fd8dbcea
@@ -7586,11 +7583,8 @@ check: rejected
 :4:34: error[not-comparable]: fn(Int) -> Int values cannot be compared with ==
 :6:7: error[not-comparable]: fn('a) -> 'a values cannot be compared with ==
 :7:36: error[not-comparable]: fn() -> Int values cannot be compared with ==
-:9:7: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
 :11:28: error[requirements]: R is a value type and cannot be used as a requirement
-:11:49: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
 :12:15: error[pattern]: A binding pattern must be irrefutable, but Tv(v) does not match Tn
-:14:7: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
   a: fn(Rec<fn(Int) -> Int>) -> Bool
   b: fn(Rec<fn('a) -> 'a>) -> Bool
   c: fn(Two<Int, fn() -> Int>) -> Bool
@@ -7598,7 +7592,12 @@ check: rejected
   e: fn(Two<Result<Int, E>, { a: Int }>) -> Bool
   f: fn(Two<{ a: Int, ..'a }, ('a, Int?)>) -> Bool
   g: fn(Two<{ a: Int, ..'a }, 'b>) -> Bool
-signatures 9dd7c228fccf
+  impl Equal#2480#structRec_0: impl Equal#2480#structRec_0 for equal.Equal
+  impl Equal#2480#structRec_1: impl Equal#2480#structRec_1 for equal.Equal
+  impl Equal#2480#structTwo_0: impl Equal#2480#structTwo_0 for equal.Equal
+  impl Equal#2480#structTwo_1: impl Equal#2480#structTwo_1 for equal.Equal
+  impl Equal#2480#structTwo_2: impl Equal#2480#structTwo_2 for equal.Equal
+signatures d4bcd780e63f
 format 8051a87feb92
 === blood/check/corners/types-many-variables.telos
 parse 03a62cc383c0 991f163f8330
@@ -7630,13 +7629,9 @@ check: rejected
 :32:23: error[not-comparable]: Rec<{ v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { ... 1872 characters 1138526422a0
 :33:52: error[not-comparable]: Rec<{ v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { ... 1870 characters c368a00d1587
 :33:60: error[not-comparable]: Big<X???????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????... 328 characters b8eb61d1d2dd
-:33:68: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
 :35:18: error[unknown-type]: Expected an effect with all its type arguments
 :35:33: error[not-comparable]: Effect<?unchecked> values cannot be compared with ==
 :36:32: error[not-comparable]: fn() -> Int values cannot be compared with ==
-:44:16: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
-:45:15: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
-:46:14: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
   a: fn(T) -> fn() -> T
   b: fn(Result<Int, E>) -> Result<Int, E>
   d: fn() -> Result<T, E>
@@ -7644,6 +7639,15 @@ check: rejected
   g: fn() -> ({ a: Int, b: (Float, String, Bool, (), Range) }, G<Int>, Big<Int>)
   h: fn() -> Result<Int, E>
   i: fn() -> Result<Int, F>
+  impl Equal#3284#structBig_0: impl Equal#3284#structBig_0 for equal.Equal
+  impl Equal#3284#structBig_1: impl Equal#3284#structBig_1 for equal.Equal
+  impl Equal#3284#structG_0: impl Equal#3284#structG_0 for equal.Equal
+  impl Equal#3284#structG_1: impl Equal#3284#structG_1 for equal.Equal
+  impl Equal#3284#structRec_0: impl Equal#3284#structRec_0 for equal.Equal
+  impl Equal#3284#structRec_1: impl Equal#3284#structRec_1 for equal.Equal
+  impl Equal#3284#structT_0: impl Equal#3284#structT_0 for equal.Equal
+  impl Equal#3284#structT_1: impl Equal#3284#structT_1 for equal.Equal
+  impl Equal#3284#structT_2: impl Equal#3284#structT_2 for equal.Equal
   j: fn(Big<Int>) -> Bool
   k: fn(Rec<Int>) -> Bool
   l: fn(Rec<'a>, Big<'a>, G<{ a: 'a }>) -> (Bool, Bool, Bool)
@@ -7654,7 +7658,7 @@ check: rejected
   q: fn(Result<'a, Never>) -> Result<Bool, Never>
   r: fn() -> Result<Bool, F>
   s: fn('a) -> Bool
-signatures 709fa54dc1e4
+signatures 0591bd080a65
 format 53a357308dc6
 === blood/check/corners/types-partly-known-installed.telos
 parse 21a07ef6b3f7 14f96ee138e1
@@ -7866,7 +7870,6 @@ check: rejected
 :17:33: error[not-comparable]: fn(Int) -> Int values cannot be compared with == or !=
 :19:24: error[not-comparable]: fn(Int) -> Int values cannot be compared with == or !=
 :25:51: error[not-comparable]: fn(Int) -> Int values cannot be compared with == or !=
-:34:15: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
 :36:14: error[not-comparable]: Argument 1 of j: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, A | C>, found Result<Int, A | C>)
 :39:11: error[err-operand]: Err expects a direct error construction or bound occurrence
 :39:12: error[type-mismatch]: Argument 1 of l: expected error A, found Result<Int, B>
@@ -7887,7 +7890,7 @@ check: rejected
   o: fn(Result<Int, D>, Bool) -> Result<Int, A | B | D>
   r: fn(Int) -> Result<Int, A | B>
   s: fn(Int) -> Result<Int, C>
-signatures 3cd7dfb80cd2
+signatures 2965f00e2938
 format 2952efd7461d
 === blood/check/corners/types-same-effects.telos
 parse 9fbe66061eba eb8f680d4483
@@ -8052,13 +8055,12 @@ format 946045c1cc8c
 === blood/check/corners/uncovered-deferred-generic.telos
 parse 3a6f296f54f3 d00f5f57b004
 check: incomplete
-:3:13: incomplete[unchecked]: Comparison of a value whose type is generic here; that it is comparable is not checked
 :4:12: incomplete[unchecked]: c returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type
   a: fn('a) -> 'a
   b: fn('a) -> 'a
   c: fn(Int, Int) -> Int?
   d: fn(Int, Int) -> Int?
-signatures 1ca2dc64067f
+signatures b3194b263d1e
 format 53ac5f7ceaa9
 === blood/check/corners/uncovered-dot-requests-wrong.telos
 parse 1e94c4229ef1 a7819429f177

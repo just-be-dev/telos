@@ -5,12 +5,12 @@ fn first<T>(f: fn(T) -> String, value: T) -> String {
     f(value)
 }
 
-// A list doesn't display, whichever side says that it is one.
+// A function doesn't display, whichever side says that the list holds one.
 fn known_before() {
-    twice([1], fn(s) { "{s}" })
+    twice([fn(n: Int) { n }], fn(s) { "{s}" })
 }
 fn known_after() {
-    first(fn(s) { "{s}" }, [1])
+    first(fn(s) { "{s}" }, [fn(n: Int) { n }])
 }
 
 // Nothing says what `s` is.

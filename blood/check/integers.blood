@@ -171,6 +171,7 @@ fn Checker.numeric(c: Checker, op: ast.BinaryOp, l: Ty, r: Ty, hint: Option<Ty>)
     if !(op is .Rem) && (a is .Float || b is .Float) { return .Float }
     if a is .Fixed(_) | .Int { return a }
     if b is .Fixed(_) | .Int { return b }
+    if op is .Lt | .LtEq | .Gt | .GtEq && (a is .Str || b is .Str) { return .Str }
     if is_arithmetic(op) { if c.expected_fixed(hint) is .Some(t) { return .Fixed(t) } }
     .Int
 }

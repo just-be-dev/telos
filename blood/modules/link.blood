@@ -162,10 +162,12 @@ fn is_name_char(c: std.text.Char) -> bool { c == std.text.Char(0x5F) || std.text
 
 /// Where the module id that starts at `from` ends, or `from` when none of `ids` does. An id is whatever the host calls the
 /// module, a URL as well as a path. The longest one counts, with the number that the checker adds to the names it makes
-/// (`structJson@std/json_2`).
+/// (`structJson@std/json_2`). The modules that operators ask are there without an import.
 fn module_end(text: str, from: u64, ids: Vec<str>) -> u64 {
     let best = from
-    for id in ids {
+    let all = ids.clone()
+    for m in ["std/equal", "std/display"] { if !all.contains(m) { all.push(m.clone()) } }
+    for id in all {
         if id.is_empty() || !text[from..].starts_with(id) { continue }
         let end = from + id.len()
         let n = end
@@ -594,6 +596,25 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
     linked
 }
 
+/// The declarations of the standard module `path`, which imports nothing, with spans from `base` on: for the operators
+/// of a program that doesn't import it (blood/check/operators.blood).
+pub fn std_declarations(path: str, base: u32) -> Vec<ast.Decl> {
+    let .Some(text) = std_source(path) else { return [] }
+    let made = try core.Source.new(path.clone(), move text)
+    if made is .Ok(source) {
+        let parsed = try syntax.parse_module_with(source, syntax.ParseOptions { base })
+        if move parsed is .Ok(tree) {
+            let found: Vec<core.Diagnostic> = []
+            let list: Vec<Parsed> = []
+            list.push(Parsed { id: path.clone(), tree: move tree, imports: [], entry: false, builtin: false })
+            let Linked { program, .. } = link_what_can(move list, core.SourceMap.new(), mut found)
+            let ast.Program { decls } = move program
+            return decls
+        }
+    }
+    []
+}
+
 /// `link_modules`, which leaves a name that does not resolve as it is and reports it in `errors`.
 fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut errors: Vec<core.Diagnostic>) -> Linked {
     let mods = move list
@@ -746,7 +767,7 @@ fn check_owner(d: ast.ImplDecl, own: str, declarations: Vec<Declaration>, by_lin
             if declarations[t].owner != declarations[e].owner { places.push(", or module ${declarations[t].owner}, which declares ${declarations[t].name}") }
         }
     } }
-    out.push(error(CANONICAL, "A canonical implementation of ${declarations[e].name}${if d.effect_args.is_empty() { "" } else { " for this type" }} belongs in $places${if d.effect_args.is_empty() { ", or in the main file" } else { "" }}. Give this one a name and install it with given (spec §5.6.3)", d.span))
+    out.push(error(CANONICAL, "A canonical implementation of ${declarations[e].name}${if d.effect_args.is_empty() { "" } else { " for this type" }} belongs in $places${if d.effect_args.is_empty() { ", or in the main file" } else { "" }}. ${if is_equal(d.effect.name) { "Wrap the value in a type of this module" } else { "Give this one a name and install it with given" }} (spec §5.6.3)", d.span))
 }
 
 /// A path can cross several transparent aliases before reaching an opaque or private declaration.
@@ -764,6 +785,8 @@ fn hidden_paths(mut program: ast.Program, own: str, declarations: Vec<Declaratio
         }
     }
 }
+
+fn is_equal(effect: str) -> bool { effect == "Equal@std/equal" }
 
 /// The names a type path, or a variable that names an alias, stands for.
 fn type_path(object: ast.Expr, aliases: Map<str, ast.TypeDecl>) -> Vec<str> {

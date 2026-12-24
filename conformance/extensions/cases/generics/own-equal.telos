@@ -1,0 +1,30 @@
+// `==` asks a type's own Equal wherever it meets the type, also inside others
+// and in a generic function (spec §2.3.11).
+import std/equal.{Equal}
+
+type Money = Money(cents: Int, note: String)
+
+impl Equal<Money> {
+    equal(Money(a, _), Money(b, _)) => a == b
+}
+
+fn main() -> Bool {
+    Money(1, "a") == Money(1, "b")
+}
+
+fn inside() -> Bool {
+    { paid: [Money(1, "a")] } != { paid: [Money(1, "b")] }
+}
+
+fn has<T>(xs: List<T>, x: T) -> Bool requires Equal<T> {
+    for y in xs {
+        x == y ? {
+            return true
+        }
+    }
+    false
+}
+
+fn generic() -> Bool {
+    has([Money(3, ""), Money(1, "")], Money(1, "b")) && has([1, 2], 3) == false
+}

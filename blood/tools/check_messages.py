@@ -18,7 +18,7 @@ KNOWN = {"blood/check/corners/canonical-row-forward.telos"}
 CLAUSE = re.compile(r"\brequires\s+(\{[^{}]*\}|[A-Z][\w.]*(?:<[^<>{}()]*>)?(?=\s))")
 UNLISTED = re.compile(r"^(.*?):(\d+):(\d+): error\[requirements\]: (.*) needs (.*), which its signature doesn't list$")
 PLACE = re.compile(r"^    (?:(.*):)?(\d+):(\d+) .*(needs \S+|asks for it|lists it)$")
-HELP = re.compile(r"^    help: write `(.*)`, or handle ")
+HELP = re.compile(r"^    help: write `(.*?)`(?:, or handle |$)")
 # Advice without a clause: an effect of another module, or type arguments that nothing decides.
 UNWRITTEN = re.compile(r"is private to|list \S+ in the signature with the type")
 

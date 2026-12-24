@@ -310,3 +310,19 @@ test "a module's id can be anything the host calls it" {
         ("Shape@my shapes/geo or Shape@https://example.com/geo", "geo.Shape or geo.Shape")
     ] { assert source_names(t.0, "main", ids) == t.1 }
 }
+
+test "an imported module leaves the operators of another module's type alone" {
+    let library = Text { id: "lib", text: "pub type Money = Money(Int)\n" }
+    let added = "import lib.{Money}\nimport std/equal.{Equal}\nimpl Equal<Money> { equal(a, b) => true }\n"
+    assert outcome([Text { id: "main", text: "import between" }, Text { id: "between", text: added.clone() }, library.clone()]).contains("belongs in module std/equal, which declares Equal, or module lib, which declares Money. Wrap the value in a type of this module")
+    // Whether the type has one already is for the checker to say.
+    assert !outcome([Text { id: "main", text: added }, library]).contains("error")
+}
+
+test "a module that operators ask has the names that an import would give" {
+    for path in ["std/equal", "std/display"] {
+        let decls = std_declarations(path, 1000)
+        assert decls.len() > 10
+        for d in decls { assert d.span().start >= 1000 && (d.name().name.contains("@$path") || d is .Impl(_)) }
+    }
+}

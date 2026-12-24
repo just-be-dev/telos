@@ -1,0 +1,147 @@
+// `==`, `!=` and "{..}" with a type's own Equal and Display (spec §2.3.11).
+
+import std/equal.{Equal}
+import std/display.{Display}
+
+type Money = Money(cents: Int, note: String)
+type Box<T> = Box(T) | Empty
+type Id = Id(Int)
+
+impl Equal<Money> {
+    equal(Money(a, _), Money(b, _)) => a == b
+}
+
+impl Display<Money> {
+    display(Money(cents, _)) => {
+        let dollars = cents / 100
+        "${dollars}"
+    }
+}
+
+error Refused(asked: Money)
+
+fn pay(m: Money, ok: Bool) -> Result<Int, Refused> {
+    ok ? 1 ?? Refused(m)
+}
+
+// expect: (true, false, false, true)
+fn test_own() requires {} {
+    let a = Money(100, "a")
+    let b = Money(100, "b")
+    (a == b, a != b, a == Money(300, "a"), Id(1) == Id(1))
+}
+
+// expect: [true, true, true, true, true, true, true, true]
+fn test_inside() requires {} {
+    let a = Money(100, "a")
+    let b = Money(100, "b")
+    [
+        [a] == [b],
+        (a, 1) == (b, 1),
+        (1, 2, 3, a) == (1, 2, 3, b),
+        { price: a } == { price: b },
+        Some(a) == Some(b),
+        Box(a) == Box(b),
+        Box([Some({ price: a })]) == Box([Some({ price: b })]),
+        pay(a, false) == pay(b, false)
+    ]
+}
+
+fn index_of<T>(xs: List<T>, x: T) -> Int? requires Equal<T> {
+    mut i = 0
+    for y in xs {
+        x == y ? {
+            return i
+        }
+        i += 1
+    }
+    None
+}
+
+fn same(a, b) {
+    a == b
+}
+
+// expect: (Some(1), Some(0), None, true, false, true)
+fn test_generic() requires {} {
+    let a = Money(100, "a")
+    (index_of([Money(300, ""), a], Money(100, "b")), index_of(["x"], "x"), index_of([1.5], 2.5),
+        same(a, Money(100, "b")), same([1], [2]), same(Box(a), Box(Money(100, "b"))))
+}
+
+// expect: ("another $1", "other $3", "one")
+fn test_guards() requires {} {
+    let known = Money(100, "a")
+    let named = fn(m: Money) {
+        match m {
+            x ?> x == known => "another {x}"
+            x => "other {x}"
+        }
+    }
+    let first = match [Money(100, "b")] {
+        [x, ..rest] ?> x == known && rest == [] => "one"
+        _ => "more"
+    }
+    (named(Money(100, "b")), named(Money(300, "a")), first)
+}
+
+fn line(x) {
+    "<{x}>"
+}
+
+// expect: ("$1", "[$1, $3]", "\{price: $1, tags: [new]}", "Some($1) None", "Box($1)", "(1, 2, 3, $1)", "<$1> <1> <x>")
+fn test_text() requires {} {
+    let a = Money(100, "a")
+    let list = [a, Money(300, "c")]
+    let item = { price: a, tags: ["new"] }
+    let some = Some(a)
+    let none: Money? = None
+    let box = Box(a)
+    let four = (1, 2, 3, a)
+    let money = line(a)
+    let int = line(1)
+    let text = line("x")
+    ("{a}", "{list}", "{item}", "{some} {none}", "{box}", "{four}", "{money} {int} {text}")
+}
+
+effect Locale = Symbol -> String
+
+type Price = Price(Int)
+
+impl Display<Price> requires Locale {
+    display(Price(n)) => {
+        let sign = Locale.Symbol
+        "{sign}{n}"
+    }
+}
+
+fn both(a: Price, b: Price) -> String requires Locale {
+    "{a} and {b}"
+}
+
+impl Euro for Locale {
+    Symbol => "€"
+}
+
+// expect: "€1 and €2"
+fn test_text_with_effects() requires {} {
+    both(Price(1), Price(2)) given Euro
+}
+
+impl Hidden for Display<Int> {
+    display(n) => "#"
+}
+
+// expect: (("# \{id: #}", "7"), "7")
+fn test_text_given() requires {} {
+    let user = { id: 7 }
+    let shown = fn(n: Int) {
+        "{n}"
+    }
+    (("{user.id} {user}", shown(7)) given Hidden, "{user.id}")
+}
+
+// expect: (true, true, true, false, true, true)
+fn test_string_order() requires {} {
+    ("a" < "b", "" < "a", "a" <= "a", "a" > "b", "～" < "😀", "é" >= "z")
+}
