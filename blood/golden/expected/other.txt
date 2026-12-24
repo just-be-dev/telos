@@ -1,23 +1,23 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === bench/vm/arith_loop.telos
-parse 0c20c31e7108 129fd7cd662f
+parse 0c20c31e7108 2eaca2e16643
 check: verified
   main: fn() -> Int
 signatures 9594fae59826
 format same
-artifact v4 3052 e7b4e9a9b8da
+artifact v5 3052 ffd026a7b176
 contract 1b1f59480f84
 bindings 5eab456aee2d 6553fc6eb4b1 b9545bd41d49
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
 === bench/vm/calls.telos
-parse 30621ff7f87b 9f59c5de5ddc
+parse 30621ff7f87b 93817a97b289
 check: verified
   inc: fn(Int) -> Int
   main: fn() -> Int
 signatures eccfc5a127ce
 format same
-artifact v4 3091 e13a70babdaf
+artifact v5 3091 6fb8ad86a257
 contract cafb590dac10
 bindings 142cbd40c1bd 2ea7c859665f e1bd8fd31c0a
 > {"call":"inc","args":[{"int":"3"}]}
@@ -29,7 +29,7 @@ bindings 142cbd40c1bd 2ea7c859665f e1bd8fd31c0a
 > {"call":"main","args":[]}
 < {"int":"50005000"} 50005000
 === bench/vm/checkout.telos
-parse 62aad6cba03f
+parse acb838914535
 check: verified
   cart: fn(Int) -> List<(String, Int)>
   checkout: fn(List<(String, Int)>) -> String
@@ -44,10 +44,10 @@ check: verified
   main: fn() -> (Int, Int, Int, String)
   money: fn(Int) -> String
   shop: shop() for Catalog
-  and 70 imported 96787c65420e
-signatures 3f080d6d18ed
+  and 70 imported 00a210d746bf
+signatures 9e8f7935d262
 format same
-artifact v4 35064 12336a16a105
+artifact v5 31484 515e68ae8c59
 contract 5742337a59cd
 bindings 2158b9f33288 6bbd22e74b81 8dac292da5fb
 > {"call":"cart","args":[{"int":"3"}]}
@@ -91,7 +91,7 @@ bindings 2158b9f33288 6bbd22e74b81 8dac292da5fb
 > {"call":"money","args":[{"int":"1"}]}
 < {"string":"0.01"} \"0.01\"
 === bench/vm/closures.telos
-parse 47a4724873b5 ca95cf9164d2
+parse 47a4724873b5 0d09ac068805
 check: verified
   adder: fn(Int) -> fn(Int) -> Int
   compose: fn(fn(Int) -> Int, fn(Int) -> Int) -> fn(Int) -> Int
@@ -99,7 +99,7 @@ check: verified
   repeat: fn(Int, fn(Int) -> Int, Int) -> Int
 signatures fb8a289daef3
 format same
-artifact v4 3816 b2b0a6e959d5
+artifact v5 3816 3271e13e9c1c
 contract 7b7b7c2ae8c9
 bindings refused e5cfb3c36957 refused
 > {"call":"adder","args":[{"int":"3"}]}
@@ -111,60 +111,60 @@ bindings refused e5cfb3c36957 refused
 > {"call":"main","args":[]}
 < {"int":"0"} 0
 === bench/vm/codec.telos
-parse 80db8afd4099
+parse e27319d5e98f
 check: verified
   back: fn(json.Json) -> Result<{ action: Action, id: Int, name: String, retry: Int?, tags: List<String> }, codec.DecodeError>
   call: fn(Int) -> { action: Action, id: Int, name: String, retry: Int?, tags: List<String> }
-  impl Codec#2239: impl Codec#2239() for codec.Codec
-  impl Codec#2416: impl Codec#2416() for codec.Codec
-  impl Codec#2585: impl Codec#2585() for codec.Codec
-  impl Codec#2769: impl Codec#2769() for codec.Codec
-  impl Codec#2953: impl Codec#2953() for codec.Codec
-  impl Codec#3208: impl Codec#3208() for codec.Codec
-  impl Codec#3658: impl Codec#3658() for codec.Codec
-  impl Codec#4396: impl Codec#4396() for codec.Codec
-  impl Codec#4859: impl Codec#4859() for codec.Codec
-  impl Codec#7397: impl Codec#7397() for codec.Codec
-  impl Codec#7603: impl Codec#7603() for codec.Codec
-  impl Codec#8318: impl Codec#8318() for codec.Codec
-  impl Codec#8499#structAction_0: impl Codec#8499#structAction_0() for codec.Codec
-  impl Codec#8499#structAction_1: impl Codec#8499#structAction_1() for codec.Codec
-  impl Codec#8499#structAction_2: impl Codec#8499#structAction_2() for codec.Codec
-  impl Codec#8499#json_0.structJson: impl Codec#8499#json_0.structJson() for codec.Codec
-  impl Codec#8499#json_1.structJson: impl Codec#8499#json_1.structJson() for codec.Codec
-  impl Codec#8499#json_2.structJson: impl Codec#8499#json_2.structJson() for codec.Codec
-  impl Codec#8499#json_3.structJson: impl Codec#8499#json_3.structJson() for codec.Codec
-  impl Codec#8499#json_4.structJson: impl Codec#8499#json_4.structJson() for codec.Codec
-  impl Codec#8499#json_5.structJson: impl Codec#8499#json_5.structJson() for codec.Codec
-  impl Codec#8499#json_6.structJson: impl Codec#8499#json_6.structJson() for codec.Codec
-  impl Codec#8499#codec_0.structSchema: impl Codec#8499#codec_0.structSchema() for codec.Codec
-  impl Codec#8499#codec_1.structSchema: impl Codec#8499#codec_1.structSchema() for codec.Codec
-  impl Codec#8499#codec_10.structSchema: impl Codec#8499#codec_10.structSchema() for codec.Codec
-  impl Codec#8499#codec_11.structSchema: impl Codec#8499#codec_11.structSchema() for codec.Codec
-  impl Codec#8499#codec_2.structSchema: impl Codec#8499#codec_2.structSchema() for codec.Codec
-  impl Codec#8499#codec_3.structSchema: impl Codec#8499#codec_3.structSchema() for codec.Codec
-  impl Codec#8499#codec_4.structSchema: impl Codec#8499#codec_4.structSchema() for codec.Codec
-  impl Codec#8499#codec_5.structSchema: impl Codec#8499#codec_5.structSchema() for codec.Codec
-  impl Codec#8499#codec_6.structSchema: impl Codec#8499#codec_6.structSchema() for codec.Codec
-  impl Codec#8499#codec_7.structSchema: impl Codec#8499#codec_7.structSchema() for codec.Codec
-  impl Codec#8499#codec_8.structSchema: impl Codec#8499#codec_8.structSchema() for codec.Codec
-  impl Codec#8499#codec_9.structSchema: impl Codec#8499#codec_9.structSchema() for codec.Codec
-  impl Fields#6728: impl Fields#6728() for codec.Fields
-  impl Fields#6843: impl Fields#6843() for codec.Fields
-  impl Iterate#18071: impl Iterate#18071() for Iterate
-  impl Iterate#18722: impl Iterate#18722() for Iterate
-  impl Iterate#19439: impl Iterate#19439() for Iterate
-  impl Iterate#20631: impl Iterate#20631() for Iterate
-  impl Iterate#21362: impl Iterate#21362() for Iterate
-  impl Iterate#22016: impl Iterate#22016() for Iterate
+  impl Codec#2223: impl Codec#2223() for codec.Codec
+  impl Codec#2400: impl Codec#2400() for codec.Codec
+  impl Codec#2569: impl Codec#2569() for codec.Codec
+  impl Codec#2753: impl Codec#2753() for codec.Codec
+  impl Codec#2937: impl Codec#2937() for codec.Codec
+  impl Codec#3192: impl Codec#3192() for codec.Codec
+  impl Codec#3591: impl Codec#3591() for codec.Codec
+  impl Codec#4113: impl Codec#4113() for codec.Codec
+  impl Codec#4548: impl Codec#4548() for codec.Codec
+  impl Codec#6905: impl Codec#6905() for codec.Codec
+  impl Codec#7111: impl Codec#7111() for codec.Codec
+  impl Codec#7806: impl Codec#7806() for codec.Codec
+  impl Codec#7987#structAction_0: impl Codec#7987#structAction_0() for codec.Codec
+  impl Codec#7987#structAction_1: impl Codec#7987#structAction_1() for codec.Codec
+  impl Codec#7987#structAction_2: impl Codec#7987#structAction_2() for codec.Codec
+  impl Codec#7987#json_0.structJson: impl Codec#7987#json_0.structJson() for codec.Codec
+  impl Codec#7987#json_1.structJson: impl Codec#7987#json_1.structJson() for codec.Codec
+  impl Codec#7987#json_2.structJson: impl Codec#7987#json_2.structJson() for codec.Codec
+  impl Codec#7987#json_3.structJson: impl Codec#7987#json_3.structJson() for codec.Codec
+  impl Codec#7987#json_4.structJson: impl Codec#7987#json_4.structJson() for codec.Codec
+  impl Codec#7987#json_5.structJson: impl Codec#7987#json_5.structJson() for codec.Codec
+  impl Codec#7987#json_6.structJson: impl Codec#7987#json_6.structJson() for codec.Codec
+  impl Codec#7987#codec_0.structSchema: impl Codec#7987#codec_0.structSchema() for codec.Codec
+  impl Codec#7987#codec_1.structSchema: impl Codec#7987#codec_1.structSchema() for codec.Codec
+  impl Codec#7987#codec_10.structSchema: impl Codec#7987#codec_10.structSchema() for codec.Codec
+  impl Codec#7987#codec_11.structSchema: impl Codec#7987#codec_11.structSchema() for codec.Codec
+  impl Codec#7987#codec_2.structSchema: impl Codec#7987#codec_2.structSchema() for codec.Codec
+  impl Codec#7987#codec_3.structSchema: impl Codec#7987#codec_3.structSchema() for codec.Codec
+  impl Codec#7987#codec_4.structSchema: impl Codec#7987#codec_4.structSchema() for codec.Codec
+  impl Codec#7987#codec_5.structSchema: impl Codec#7987#codec_5.structSchema() for codec.Codec
+  impl Codec#7987#codec_6.structSchema: impl Codec#7987#codec_6.structSchema() for codec.Codec
+  impl Codec#7987#codec_7.structSchema: impl Codec#7987#codec_7.structSchema() for codec.Codec
+  impl Codec#7987#codec_8.structSchema: impl Codec#7987#codec_8.structSchema() for codec.Codec
+  impl Codec#7987#codec_9.structSchema: impl Codec#7987#codec_9.structSchema() for codec.Codec
+  impl Fields#6256: impl Fields#6256() for codec.Fields
+  impl Fields#6371: impl Fields#6371() for codec.Fields
+  impl Iterate#12453: impl Iterate#12453() for Iterate
+  impl Iterate#13104: impl Iterate#13104() for Iterate
+  impl Iterate#13821: impl Iterate#13821() for Iterate
+  impl Iterate#15013: impl Iterate#15013() for Iterate
+  impl Iterate#15744: impl Iterate#15744() for Iterate
+  impl Iterate#16398: impl Iterate#16398() for Iterate
   main: fn() -> (Int, Int, Int)
   wire: fn(List<{ action: Action, id: Int, name: String, retry: Int?, tags: List<String> }>) -> List<json.Json>
   and 37 imported 7bd04f3e6fb9
-signatures 1285bf1c0053
+signatures d9bcd09780a3
 format same
-artifact v4 93276 1799750dfd16
-contract 2f887e445a87
-bindings 9601bfc73d60 23f215ee4a4f 4e07f9326658
+artifact v5 86280 ddb89ef4cec6
+contract fffba94dcad6
+bindings f76be5677c86 5bc607aefe8e 9cd3bd666a35
 > {"call":"back","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
 < {"err":{"error":{"fields":[{"string":"expected object"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected object\"))
 > {"call":"back","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
@@ -182,14 +182,14 @@ bindings 9601bfc73d60 23f215ee4a4f 4e07f9326658
 > {"call":"wire","args":[{"list":[]}]}
 < {"list":[]} []
 === bench/vm/dispatch.telos
-parse c514cb39676a 8dad45cafeb7
+parse c514cb39676a 20a1e649bc12
 check: verified
   increment: increment() for Step
   main: fn() -> Int
   sum: fn() -> Int
 signatures 99ece979e85a
 format same
-artifact v4 3285 27a54ab1fc28
+artifact v5 3285 a9d709c7da96
 contract 655b0256af46
 bindings b270f450d946 7539b3b4ad33 a7c9e53900f5
 > {"call":"main","args":[]}
@@ -211,7 +211,7 @@ bindings b270f450d946 7539b3b4ad33 a7c9e53900f5
 > {"cancel":true}
 < {"cancelled":true}
 === bench/vm/effects_resume.telos
-parse c0eeea032f30 e455a1091789
+parse c0eeea032f30 adbe8b17bf71
 check: verified
   main: fn() -> (Int, Int)
   produce: fn(Int) -> Int
@@ -220,7 +220,7 @@ check: verified
   summing: summing() for Emit
 signatures 38f5f0b068bb
 format same
-artifact v4 4156 f6167425fae2
+artifact v5 4156 fc0000b6cd7a
 contract 7aaa97c39527
 bindings ca99bc9acd92 3c54c5262c1c 8247cd8447b5
 > {"call":"main","args":[]}
@@ -262,14 +262,14 @@ bindings ca99bc9acd92 3c54c5262c1c 8247cd8447b5
 > {"resume":{"int":"12"}}
 < {"int":"-1"} -1
 === bench/vm/effects_state.telos
-parse 6d30424faa4d 3fb8588d1447
+parse 6d30424faa4d ffaa8e4b340b
 check: verified
   counting_from: counting_from(Int) for Counter
   drain: fn(Int) -> Int
   main: fn() -> Int
 signatures b902abfedf36
 format same
-artifact v4 3454 ca887182ecd7
+artifact v5 3454 f2d2ea6d1a57
 contract 031f95c9f342
 bindings 0f20c5e96f47 f1738dfa894a 79819f469671
 > {"call":"drain","args":[{"int":"3"}],"grant":["Counter"]}
@@ -293,13 +293,13 @@ bindings 0f20c5e96f47 f1738dfa894a 79819f469671
 > {"call":"main","args":[]}
 < {"int":"5000050000"} 5000050000
 === bench/vm/fib.telos
-parse c6e9c2d71ce4 4e4be40b4f7c
+parse c6e9c2d71ce4 c676d22a3306
 check: verified
   fib: fn(Int) -> Int
   main: fn() -> Int
 signatures 7c2fb4af7506
 format same
-artifact v4 3058 4a6fceb4d8fa
+artifact v5 3058 87349035b607
 contract e360ebc958f9
 bindings 3220e97d7dfa a153a6f5db8d 4ede458f1589
 > {"call":"fib","args":[{"int":"3"}]}
@@ -311,13 +311,13 @@ bindings 3220e97d7dfa a153a6f5db8d 4ede458f1589
 > {"call":"main","args":[]}
 < {"int":"75025"} 75025
 === bench/vm/fork_join.telos
-parse 24fb90d4060f 9cbc7189d8c7
+parse 24fb90d4060f 780b30537d9a
 check: verified
   main: fn() -> Int
   pair: fn(Int) -> Int
 signatures a3fed5057627
 format same
-artifact v4 3338 c9bbb85fe334
+artifact v5 3338 2f1d5d64c8a4
 contract 0963a504e114
 bindings 44f446f0fd80 af70ef7b058e d2cba84946f2
 > {"call":"main","args":[]}
@@ -329,12 +329,12 @@ bindings 44f446f0fd80 af70ef7b058e d2cba84946f2
 > {"call":"pair","args":[{"int":"1"}]}
 < {"int":"3"} 3
 === bench/vm/host_calls.telos
-parse 306f36202e0a f8f10b0768ae
+parse 306f36202e0a 827aabae712d
 check: verified
   main: fn() -> Int
 signatures 464b7937ac6c
 format same
-artifact v4 3121 84ffe32f649f
+artifact v5 3121 c08483e5c2f6
 contract 9505a980c5e0
 bindings 3304b52db45e 54019160c01e 2191e078f081
 > {"call":"main","args":[],"grant":["Host"]}
@@ -354,19 +354,19 @@ bindings 3304b52db45e 54019160c01e 2191e078f081
 > {"cancel":true}
 < {"cancelled":true}
 === bench/vm/install.telos
-parse ba7bcb8a314c 85ec9f35cf1d
+parse ba7bcb8a314c 9f43ae112ef8
 check: verified
   increment: increment() for Step
   main: fn() -> Int
 signatures 8ba3de92e2c0
 format same
-artifact v4 3208 a8b305a05543
+artifact v5 3208 3b0042f601c5
 contract 9017c656d171
 bindings 8634671e1a16 b118d32b25fa 34b96e9719d8
 > {"call":"main","args":[]}
 < {"int":"50005000"} 50005000
 === bench/vm/lists.telos
-parse bac08da57f52
+parse 09ca504c119a
 check: verified
   impl Iterate#4108: impl Iterate#4108() for Iterate
   impl Iterate#4759: impl Iterate#4759() for Iterate
@@ -378,25 +378,25 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures 55c3ece936df
 format same
-artifact v4 20962 b05b82477fdf
+artifact v5 19153 9249458500b8
 contract cabba36cfd6e
 bindings 2482a31fe2d9 f1e850b25b10 522b114dac65
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"5000"},{"int":"2500"},{"int":"41654167500"},{"int":"20820835000"}]} (5000, 2500, 41654167500, 20820835000)
 === bench/vm/resume.telos
-parse 784a30f45fb2 d3f4b3b79cfb
+parse 784a30f45fb2 14ffc57aaad6
 check: verified
   increment: increment() for Step
   main: fn() -> Int
 signatures 8ba3de92e2c0
 format same
-artifact v4 3236 e04e27e7632d
+artifact v5 3236 72de26e5ded6
 contract d62ed45d182a
 bindings 6cf533ddc567 376acf9918c8 8370fa2d3477
 > {"call":"main","args":[]}
 < {"int":"50005000"} 50005000
 === bench/vm/tail_rec.telos
-parse fda2e3d733c3 1629e3968560
+parse fda2e3d733c3 ed8fb577e747
 check: verified
   is_even: fn(Int) -> Bool
   is_odd: fn(Int) -> Bool
@@ -404,7 +404,7 @@ check: verified
   sum_to: fn(Int, Int) -> Int
 signatures 20d6c14005d2
 format same
-artifact v4 3476 d9ed135f884b
+artifact v5 3476 8c6cf1a3679a
 contract b3ddac837da3
 bindings 7a2fac38612d d5205e6db5cc 35a7f7ab8287
 > {"call":"is_even","args":[{"int":"3"}]}
@@ -428,7 +428,7 @@ bindings 7a2fac38612d d5205e6db5cc 35a7f7ab8287
 > {"call":"sum_to","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"13"} 13
 === blood/engines/instructions.telos
-parse 30a38c64b388 41ba088c9894
+parse f93e23ad0f9f 45462be4f9d7
 check: verified
   absent: fn(Int?) -> Int?
   add: fn(Int, Int) -> Int
@@ -439,10 +439,16 @@ check: verified
   compared: fn(Int, Int) -> (Bool, Bool, Bool, Bool, Bool, Bool)
   count: fn(Int, Int) -> Int
   counting: counting(Int) for Count
+  ends: fn(List<Int>) -> Int
   fixed: fn(UInt8, UInt8, Int64, Int64, Int32, UInt64, Int) -> (UInt8, Int64, Int32, UInt64, UInt8, UInt8, Int64, Int64, UInt64, Int32, Int64, UInt8, Int8, UInt64, Int64, UInt8, Int32, UInt64, Int64, UInt8?, Int, Int64)
+  fourth: fn() -> ((List<Int>, List<Int>, List<Int>), (List<Int>, List<Int>, List<List<Int>>, { count: Int, items: List<Int> }), (List<Int>, List<Int>), List<Int>, Int, Int, Int, Int, Int)
   given_body: fn(List<Int>) -> (Int, List<Int>, List<Int>)
   grid_given: fn(List<Int>) -> List<Int>
-  impl Ask#5583: impl Ask#5583() for Ask
+  grows: fn(List<Int>, Int, fn(Int) -> Int) -> (List<Int>, List<Int>, List<List<Int>>, { count: Int, items: List<Int> })
+  grows_given: fn(List<Int>) -> List<Int>
+  grows_held: fn(Int, fn(Int) -> Int) -> (List<Int>, List<Int>)
+  impl Ask#7089: impl Ask#7089() for Ask
+  joins: fn(List<Int>, List<Int>, Int) -> (List<Int>, List<Int>, List<Int>)
   jumps: fn(Int, Int) -> Int
   last: fn(fn(Int, Int) -> Int, Int) -> Int
   less: fn(Int, Bool) -> Bool
@@ -469,11 +475,11 @@ check: verified
   whiles: fn(Int) -> Int
   wide: fn(Int) -> List<Int>
   wrapped: fn(Int) -> Result<Int?, Bad>
-signatures 5eab7e300e34
-format a0747bee2cab
-artifact v4 14614 c0893c61b087
-contract b69055c34797
-bindings refused a51d1eeda3d8 refused
+signatures 39caecb5df5a
+format 96b754e05cd3
+artifact v5 17371 538643e404da
+contract 890289930856
+bindings refused aa62ef2743f4 refused
 > {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
 < {"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}} Some(4)
 > {"call":"absent","args":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}
@@ -644,8 +650,8 @@ bindings refused a51d1eeda3d8 refused
 < {"ok":{"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}}} Ok(Some(0))
 > {"call":"wrapped","args":[{"int":"1"}]}
 < {"err":{"error":{"fields":[],"name":"Bad"}}} Err(Bad)
-=== blood/golden/pinned/v4.telos
-parse d8da39f03d02 9bfdae4004d1
+=== blood/golden/pinned/v5.telos
+parse 4de54ec814f3 fb2aa964afc3
 check: verified
   area: fn(Int) -> Int
   checksum: fn(List<UInt8>) -> UInt32
@@ -657,11 +663,12 @@ check: verified
   person: fn() -> { age: Int, name: String }
   tally: tally() for Tally
   total: fn(List<Int>) -> Int
-signatures 1bd2dbe2f612
-format 9bd426ec7d09
-artifact v4 5171 5dbb85b5e09a
-contract 773fc2d7fff1
-bindings c65df5a2d3cd e102e15a1a79 a934062784f9
+  turned: fn(List<Int>) -> List<Int>
+signatures aeafd70532ec
+format 62ebb5213862
+artifact v5 5395 1492e7da4f68
+contract cb5495833e06
+bindings 6fb3306aa2c5 d41d6e01c4ea 7b2e99b9a5c6
 > {"call":"area","args":[{"int":"3"}]}
 < {"int":"9"} 9
 > {"call":"area","args":[{"int":"0"}]}
@@ -714,8 +721,14 @@ bindings c65df5a2d3cd e102e15a1a79 a934062784f9
 < {"int":"1"} 1
 > {"call":"total","args":[{"list":[]}]}
 < {"int":"0"} 0
+> {"call":"turned","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"list":[{"int":"0"},{"int":"3"}]} [0, 3]
+> {"call":"turned","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"list":[{"int":"1"},{"int":"0"}]} [1, 0]
+> {"call":"turned","args":[{"list":[]}]}
+< {"list":[]} []
 === blood/programs/continuations.telos
-parse 69cae6dd48e0 058e31aaa4f3
+parse 69cae6dd48e0 d98c3a103ea5
 check: verified
   asking: asking() for Ask
   body: fn() -> Int
@@ -744,7 +757,7 @@ check: verified
   test_stored: fn() -> Int
 signatures 0c526c2eaef1
 format same
-artifact v4 7984 6687713f952d
+artifact v5 7984 2007d19413f4
 contract 7558b0c36df2
 bindings 97e878227c5f c18219c510a0 5171dd4ad6cf
 > {"call":"body","args":[],"grant":["Ask"]}
@@ -784,65 +797,65 @@ bindings 97e878227c5f c18219c510a0 5171dd4ad6cf
 > {"call":"test_stored","args":[]}
 < {"int":"62"} 62
 === blood/programs/every-effect.telos
-parse a8c834c9b8c6
+parse daa1f54f5d74
 check: verified
   fixed<Reader<Int>>: fixed<Reader<Int>>(Int) for Reader
   fixed<Reader<String>>: fixed<Reader<String>>(String) for Reader
   fixed_count: fixed_count() for Visits
-  impl Codec#10661: impl Codec#10661() for codec.Codec
-  impl Codec#10867: impl Codec#10867() for codec.Codec
-  impl Codec#11582: impl Codec#11582() for codec.Codec
-  impl Codec#11763#json_0.structJson: impl Codec#11763#json_0.structJson() for codec.Codec
-  impl Codec#11763#json_1.structJson: impl Codec#11763#json_1.structJson() for codec.Codec
-  impl Codec#11763#json_2.structJson: impl Codec#11763#json_2.structJson() for codec.Codec
-  impl Codec#11763#json_3.structJson: impl Codec#11763#json_3.structJson() for codec.Codec
-  impl Codec#11763#json_4.structJson: impl Codec#11763#json_4.structJson() for codec.Codec
-  impl Codec#11763#json_5.structJson: impl Codec#11763#json_5.structJson() for codec.Codec
-  impl Codec#11763#json_6.structJson: impl Codec#11763#json_6.structJson() for codec.Codec
-  impl Codec#11763#structResult_0_1: impl Codec#11763#structResult_0_1() for codec.Codec
-  impl Codec#11763#structResult_0_2: impl Codec#11763#structResult_0_2() for codec.Codec
-  impl Codec#11763#structResult_1_3: impl Codec#11763#structResult_1_3() for codec.Codec
-  impl Codec#11763#codec_0.structSchema: impl Codec#11763#codec_0.structSchema() for codec.Codec
-  impl Codec#11763#codec_1.structSchema: impl Codec#11763#codec_1.structSchema() for codec.Codec
-  impl Codec#11763#codec_10.structSchema: impl Codec#11763#codec_10.structSchema() for codec.Codec
-  impl Codec#11763#codec_11.structSchema: impl Codec#11763#codec_11.structSchema() for codec.Codec
-  impl Codec#11763#codec_2.structSchema: impl Codec#11763#codec_2.structSchema() for codec.Codec
-  impl Codec#11763#codec_3.structSchema: impl Codec#11763#codec_3.structSchema() for codec.Codec
-  impl Codec#11763#codec_4.structSchema: impl Codec#11763#codec_4.structSchema() for codec.Codec
-  impl Codec#11763#codec_5.structSchema: impl Codec#11763#codec_5.structSchema() for codec.Codec
-  impl Codec#11763#codec_6.structSchema: impl Codec#11763#codec_6.structSchema() for codec.Codec
-  impl Codec#11763#codec_7.structSchema: impl Codec#11763#codec_7.structSchema() for codec.Codec
-  impl Codec#11763#codec_8.structSchema: impl Codec#11763#codec_8.structSchema() for codec.Codec
-  impl Codec#11763#codec_9.structSchema: impl Codec#11763#codec_9.structSchema() for codec.Codec
-  impl Codec#5503: impl Codec#5503() for codec.Codec
-  impl Codec#5680: impl Codec#5680() for codec.Codec
-  impl Codec#5849: impl Codec#5849() for codec.Codec
-  impl Codec#6033: impl Codec#6033() for codec.Codec
-  impl Codec#6217: impl Codec#6217() for codec.Codec
-  impl Codec#6472: impl Codec#6472() for codec.Codec
-  impl Codec#6922: impl Codec#6922() for codec.Codec
-  impl Codec#7660: impl Codec#7660() for codec.Codec
-  impl Codec#8123: impl Codec#8123() for codec.Codec
-  impl Fields#10107: impl Fields#10107() for codec.Fields
-  impl Fields#9992: impl Fields#9992() for codec.Fields
-  impl Outgoing#18300: impl Outgoing#18300() for remote.Outgoing
-  impl Outgoing#18361#codec_0.structCodec: impl Outgoing#18361#codec_0.structCodec() for remote.Outgoing
-  impl Outgoing#18361#codec_1.structCodec: impl Outgoing#18361#codec_1.structCodec() for remote.Outgoing
-  impl Outgoing#18361#codec_2.structCodec: impl Outgoing#18361#codec_2.structCodec() for remote.Outgoing
-  impl Outgoing#18361#structLog_0: impl Outgoing#18361#structLog_0() for remote.Outgoing
-  impl Outgoing#18361#remote_0.structOutgoing: impl Outgoing#18361#remote_0.structOutgoing() for remote.Outgoing
-  impl Outgoing#18361#protocol_0.structProtocol: impl Outgoing#18361#protocol_0.structProtocol() for remote.Outgoing
-  impl Outgoing#18361#protocol_1.structProtocol: impl Outgoing#18361#protocol_1.structProtocol() for remote.Outgoing
-  impl Outgoing#18361#structReader_0: impl Outgoing#18361#structReader_0() for remote.Outgoing
-  impl Outgoing#18361#structSite_0: impl Outgoing#18361#structSite_0() for remote.Outgoing
-  impl Outgoing#18361#structSite_1: impl Outgoing#18361#structSite_1() for remote.Outgoing
-  and 36 more 5690a06103bc
+  impl Codec#10169: impl Codec#10169() for codec.Codec
+  impl Codec#10375: impl Codec#10375() for codec.Codec
+  impl Codec#11070: impl Codec#11070() for codec.Codec
+  impl Codec#11251#json_0.structJson: impl Codec#11251#json_0.structJson() for codec.Codec
+  impl Codec#11251#json_1.structJson: impl Codec#11251#json_1.structJson() for codec.Codec
+  impl Codec#11251#json_2.structJson: impl Codec#11251#json_2.structJson() for codec.Codec
+  impl Codec#11251#json_3.structJson: impl Codec#11251#json_3.structJson() for codec.Codec
+  impl Codec#11251#json_4.structJson: impl Codec#11251#json_4.structJson() for codec.Codec
+  impl Codec#11251#json_5.structJson: impl Codec#11251#json_5.structJson() for codec.Codec
+  impl Codec#11251#json_6.structJson: impl Codec#11251#json_6.structJson() for codec.Codec
+  impl Codec#11251#structResult_0_1: impl Codec#11251#structResult_0_1() for codec.Codec
+  impl Codec#11251#structResult_0_2: impl Codec#11251#structResult_0_2() for codec.Codec
+  impl Codec#11251#structResult_1_3: impl Codec#11251#structResult_1_3() for codec.Codec
+  impl Codec#11251#codec_0.structSchema: impl Codec#11251#codec_0.structSchema() for codec.Codec
+  impl Codec#11251#codec_1.structSchema: impl Codec#11251#codec_1.structSchema() for codec.Codec
+  impl Codec#11251#codec_10.structSchema: impl Codec#11251#codec_10.structSchema() for codec.Codec
+  impl Codec#11251#codec_11.structSchema: impl Codec#11251#codec_11.structSchema() for codec.Codec
+  impl Codec#11251#codec_2.structSchema: impl Codec#11251#codec_2.structSchema() for codec.Codec
+  impl Codec#11251#codec_3.structSchema: impl Codec#11251#codec_3.structSchema() for codec.Codec
+  impl Codec#11251#codec_4.structSchema: impl Codec#11251#codec_4.structSchema() for codec.Codec
+  impl Codec#11251#codec_5.structSchema: impl Codec#11251#codec_5.structSchema() for codec.Codec
+  impl Codec#11251#codec_6.structSchema: impl Codec#11251#codec_6.structSchema() for codec.Codec
+  impl Codec#11251#codec_7.structSchema: impl Codec#11251#codec_7.structSchema() for codec.Codec
+  impl Codec#11251#codec_8.structSchema: impl Codec#11251#codec_8.structSchema() for codec.Codec
+  impl Codec#11251#codec_9.structSchema: impl Codec#11251#codec_9.structSchema() for codec.Codec
+  impl Codec#5487: impl Codec#5487() for codec.Codec
+  impl Codec#5664: impl Codec#5664() for codec.Codec
+  impl Codec#5833: impl Codec#5833() for codec.Codec
+  impl Codec#6017: impl Codec#6017() for codec.Codec
+  impl Codec#6201: impl Codec#6201() for codec.Codec
+  impl Codec#6456: impl Codec#6456() for codec.Codec
+  impl Codec#6855: impl Codec#6855() for codec.Codec
+  impl Codec#7377: impl Codec#7377() for codec.Codec
+  impl Codec#7812: impl Codec#7812() for codec.Codec
+  impl Fields#9520: impl Fields#9520() for codec.Fields
+  impl Fields#9635: impl Fields#9635() for codec.Fields
+  impl Outgoing#16156: impl Outgoing#16156() for remote.Outgoing
+  impl Outgoing#16217#codec_0.structCodec: impl Outgoing#16217#codec_0.structCodec() for remote.Outgoing
+  impl Outgoing#16217#codec_1.structCodec: impl Outgoing#16217#codec_1.structCodec() for remote.Outgoing
+  impl Outgoing#16217#codec_2.structCodec: impl Outgoing#16217#codec_2.structCodec() for remote.Outgoing
+  impl Outgoing#16217#structLog_0: impl Outgoing#16217#structLog_0() for remote.Outgoing
+  impl Outgoing#16217#remote_0.structOutgoing: impl Outgoing#16217#remote_0.structOutgoing() for remote.Outgoing
+  impl Outgoing#16217#protocol_0.structProtocol: impl Outgoing#16217#protocol_0.structProtocol() for remote.Outgoing
+  impl Outgoing#16217#protocol_1.structProtocol: impl Outgoing#16217#protocol_1.structProtocol() for remote.Outgoing
+  impl Outgoing#16217#structReader_0: impl Outgoing#16217#structReader_0() for remote.Outgoing
+  impl Outgoing#16217#structSite_0: impl Outgoing#16217#structSite_0() for remote.Outgoing
+  impl Outgoing#16217#structSite_1: impl Outgoing#16217#structSite_1() for remote.Outgoing
+  and 36 more a02cf57780af
   and 22 imported 3837be39fc69
-signatures f26b53eaa094
+signatures f0126c4a7ce1
 format same
-artifact v4 143435 1c85b8111f52
-contract 2912a8a8abc2
-bindings cd9f811fef09 48861127d72a e2601ac9e398
+artifact v5 135850 49461e7ef723
+contract f1c295a16454
+bindings f346a759ab9c cdfcaa10a086 c72336d3e3a1
 > {"call":"test_effects","args":[]}
 < {"tuple":[{"tuple":[{"string":"text"},{"int":"7"}]},{"int":"8"}]} ((\"text\", 7), 8)
 > {"call":"test_logged","args":[]}
@@ -868,65 +881,65 @@ bindings cd9f811fef09 48861127d72a e2601ac9e398
 > {"cancel":true}
 < {"cancelled":true}
 === blood/programs/remote-failures.telos
-parse 4caed5906ace
+parse f644a955a7bc
 check: verified
   down: down() for remote.Wire
-  impl Codec#2889: impl Codec#2889() for codec.Codec
-  impl Codec#3066: impl Codec#3066() for codec.Codec
-  impl Codec#3235: impl Codec#3235() for codec.Codec
-  impl Codec#3419: impl Codec#3419() for codec.Codec
-  impl Codec#3603: impl Codec#3603() for codec.Codec
-  impl Codec#3858: impl Codec#3858() for codec.Codec
-  impl Codec#4308: impl Codec#4308() for codec.Codec
-  impl Codec#5046: impl Codec#5046() for codec.Codec
-  impl Codec#5509: impl Codec#5509() for codec.Codec
-  impl Codec#8047: impl Codec#8047() for codec.Codec
-  impl Codec#8253: impl Codec#8253() for codec.Codec
-  impl Codec#8968: impl Codec#8968() for codec.Codec
-  impl Codec#9149#json_0.structJson: impl Codec#9149#json_0.structJson() for codec.Codec
-  impl Codec#9149#json_1.structJson: impl Codec#9149#json_1.structJson() for codec.Codec
-  impl Codec#9149#json_2.structJson: impl Codec#9149#json_2.structJson() for codec.Codec
-  impl Codec#9149#json_3.structJson: impl Codec#9149#json_3.structJson() for codec.Codec
-  impl Codec#9149#json_4.structJson: impl Codec#9149#json_4.structJson() for codec.Codec
-  impl Codec#9149#json_5.structJson: impl Codec#9149#json_5.structJson() for codec.Codec
-  impl Codec#9149#json_6.structJson: impl Codec#9149#json_6.structJson() for codec.Codec
-  impl Codec#9149#structResult_0_1: impl Codec#9149#structResult_0_1() for codec.Codec
-  impl Codec#9149#structResult_0_3: impl Codec#9149#structResult_0_3() for codec.Codec
-  impl Codec#9149#structResult_1_2: impl Codec#9149#structResult_1_2() for codec.Codec
-  impl Codec#9149#structResult_1_4: impl Codec#9149#structResult_1_4() for codec.Codec
-  impl Codec#9149#codec_0.structSchema: impl Codec#9149#codec_0.structSchema() for codec.Codec
-  impl Codec#9149#codec_1.structSchema: impl Codec#9149#codec_1.structSchema() for codec.Codec
-  impl Codec#9149#codec_10.structSchema: impl Codec#9149#codec_10.structSchema() for codec.Codec
-  impl Codec#9149#codec_11.structSchema: impl Codec#9149#codec_11.structSchema() for codec.Codec
-  impl Codec#9149#codec_2.structSchema: impl Codec#9149#codec_2.structSchema() for codec.Codec
-  impl Codec#9149#codec_3.structSchema: impl Codec#9149#codec_3.structSchema() for codec.Codec
-  impl Codec#9149#codec_4.structSchema: impl Codec#9149#codec_4.structSchema() for codec.Codec
-  impl Codec#9149#codec_5.structSchema: impl Codec#9149#codec_5.structSchema() for codec.Codec
-  impl Codec#9149#codec_6.structSchema: impl Codec#9149#codec_6.structSchema() for codec.Codec
-  impl Codec#9149#codec_7.structSchema: impl Codec#9149#codec_7.structSchema() for codec.Codec
-  impl Codec#9149#codec_8.structSchema: impl Codec#9149#codec_8.structSchema() for codec.Codec
-  impl Codec#9149#codec_9.structSchema: impl Codec#9149#codec_9.structSchema() for codec.Codec
-  impl Fields#7378: impl Fields#7378() for codec.Fields
-  impl Fields#7493: impl Fields#7493() for codec.Fields
-  impl Outgoing#16817: impl Outgoing#16817() for remote.Outgoing
-  impl Outgoing#16878#codec_0.structCodec: impl Outgoing#16878#codec_0.structCodec() for remote.Outgoing
-  impl Outgoing#16878#codec_1.structCodec: impl Outgoing#16878#codec_1.structCodec() for remote.Outgoing
-  impl Outgoing#16878#codec_2.structCodec: impl Outgoing#16878#codec_2.structCodec() for remote.Outgoing
-  impl Outgoing#16878#remote_0.structOutgoing: impl Outgoing#16878#remote_0.structOutgoing() for remote.Outgoing
-  impl Outgoing#16878#structPosts_0: impl Outgoing#16878#structPosts_0() for remote.Outgoing
-  impl Outgoing#16878#protocol_0.structProtocol: impl Outgoing#16878#protocol_0.structProtocol() for remote.Outgoing
-  impl Outgoing#16878#protocol_1.structProtocol: impl Outgoing#16878#protocol_1.structProtocol() for remote.Outgoing
-  impl Outgoing#16878#remote_0.structWire: impl Outgoing#16878#remote_0.structWire() for remote.Outgoing
-  impl Protocol#15265: impl Protocol#15265() for protocol.Protocol
-  impl Protocol#15385#codec_0.structCodec: impl Protocol#15385#codec_0.structCodec() for protocol.Protocol
-  impl Protocol#15385#codec_1.structCodec: impl Protocol#15385#codec_1.structCodec() for protocol.Protocol
-  and 14 more 02caac4b35ea
+  impl Codec#2873: impl Codec#2873() for codec.Codec
+  impl Codec#3050: impl Codec#3050() for codec.Codec
+  impl Codec#3219: impl Codec#3219() for codec.Codec
+  impl Codec#3403: impl Codec#3403() for codec.Codec
+  impl Codec#3587: impl Codec#3587() for codec.Codec
+  impl Codec#3842: impl Codec#3842() for codec.Codec
+  impl Codec#4241: impl Codec#4241() for codec.Codec
+  impl Codec#4763: impl Codec#4763() for codec.Codec
+  impl Codec#5198: impl Codec#5198() for codec.Codec
+  impl Codec#7555: impl Codec#7555() for codec.Codec
+  impl Codec#7761: impl Codec#7761() for codec.Codec
+  impl Codec#8456: impl Codec#8456() for codec.Codec
+  impl Codec#8637#json_0.structJson: impl Codec#8637#json_0.structJson() for codec.Codec
+  impl Codec#8637#json_1.structJson: impl Codec#8637#json_1.structJson() for codec.Codec
+  impl Codec#8637#json_2.structJson: impl Codec#8637#json_2.structJson() for codec.Codec
+  impl Codec#8637#json_3.structJson: impl Codec#8637#json_3.structJson() for codec.Codec
+  impl Codec#8637#json_4.structJson: impl Codec#8637#json_4.structJson() for codec.Codec
+  impl Codec#8637#json_5.structJson: impl Codec#8637#json_5.structJson() for codec.Codec
+  impl Codec#8637#json_6.structJson: impl Codec#8637#json_6.structJson() for codec.Codec
+  impl Codec#8637#structResult_0_1: impl Codec#8637#structResult_0_1() for codec.Codec
+  impl Codec#8637#structResult_0_3: impl Codec#8637#structResult_0_3() for codec.Codec
+  impl Codec#8637#structResult_1_2: impl Codec#8637#structResult_1_2() for codec.Codec
+  impl Codec#8637#structResult_1_4: impl Codec#8637#structResult_1_4() for codec.Codec
+  impl Codec#8637#codec_0.structSchema: impl Codec#8637#codec_0.structSchema() for codec.Codec
+  impl Codec#8637#codec_1.structSchema: impl Codec#8637#codec_1.structSchema() for codec.Codec
+  impl Codec#8637#codec_10.structSchema: impl Codec#8637#codec_10.structSchema() for codec.Codec
+  impl Codec#8637#codec_11.structSchema: impl Codec#8637#codec_11.structSchema() for codec.Codec
+  impl Codec#8637#codec_2.structSchema: impl Codec#8637#codec_2.structSchema() for codec.Codec
+  impl Codec#8637#codec_3.structSchema: impl Codec#8637#codec_3.structSchema() for codec.Codec
+  impl Codec#8637#codec_4.structSchema: impl Codec#8637#codec_4.structSchema() for codec.Codec
+  impl Codec#8637#codec_5.structSchema: impl Codec#8637#codec_5.structSchema() for codec.Codec
+  impl Codec#8637#codec_6.structSchema: impl Codec#8637#codec_6.structSchema() for codec.Codec
+  impl Codec#8637#codec_7.structSchema: impl Codec#8637#codec_7.structSchema() for codec.Codec
+  impl Codec#8637#codec_8.structSchema: impl Codec#8637#codec_8.structSchema() for codec.Codec
+  impl Codec#8637#codec_9.structSchema: impl Codec#8637#codec_9.structSchema() for codec.Codec
+  impl Fields#6906: impl Fields#6906() for codec.Fields
+  impl Fields#7021: impl Fields#7021() for codec.Fields
+  impl Outgoing#14673: impl Outgoing#14673() for remote.Outgoing
+  impl Outgoing#14734#codec_0.structCodec: impl Outgoing#14734#codec_0.structCodec() for remote.Outgoing
+  impl Outgoing#14734#codec_1.structCodec: impl Outgoing#14734#codec_1.structCodec() for remote.Outgoing
+  impl Outgoing#14734#codec_2.structCodec: impl Outgoing#14734#codec_2.structCodec() for remote.Outgoing
+  impl Outgoing#14734#remote_0.structOutgoing: impl Outgoing#14734#remote_0.structOutgoing() for remote.Outgoing
+  impl Outgoing#14734#structPosts_0: impl Outgoing#14734#structPosts_0() for remote.Outgoing
+  impl Outgoing#14734#protocol_0.structProtocol: impl Outgoing#14734#protocol_0.structProtocol() for remote.Outgoing
+  impl Outgoing#14734#protocol_1.structProtocol: impl Outgoing#14734#protocol_1.structProtocol() for remote.Outgoing
+  impl Outgoing#14734#remote_0.structWire: impl Outgoing#14734#remote_0.structWire() for remote.Outgoing
+  impl Protocol#9647: impl Protocol#9647() for protocol.Protocol
+  impl Protocol#9767#codec_0.structCodec: impl Protocol#9767#codec_0.structCodec() for protocol.Protocol
+  impl Protocol#9767#codec_1.structCodec: impl Protocol#9767#codec_1.structCodec() for protocol.Protocol
+  and 14 more 43cb8b81bef8
   and 22 imported 3837be39fc69
-signatures f60020691bf3
+signatures cc5521015e9d
 format same
-artifact v4 104270 b5c199d246ff
-contract 1aef8c690218
-bindings ad55b261e426 fc5f38ee9a54 58e9cab7cb85
+artifact v5 96830 5c8347bf37df
+contract f0677d00887f
+bindings 932d9c4eab1a cd832e4058c4 4d5bae868f81
 > {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Posts"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation ab"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation ab\"))
 > {"call":"serve","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Posts"]}
@@ -962,7 +975,7 @@ bindings ad55b261e426 fc5f38ee9a54 58e9cab7cb85
 > {"cancel":true}
 < {"cancelled":true}
 === blood/programs/result-codec.telos
-parse 464665059c24
+parse 6c102627a807
 check: verified
   again: fn(Result<Result<Int, Missing>, Gone>) -> Result<Result<Result<Int, Missing>, Gone>, codec.DecodeError>
   always: always() for codec.Codec
@@ -974,53 +987,53 @@ check: verified
   errors_of: fn(Result<Int, Gone | Missing | Moved>) -> String
   failed: fn(String, json.Json) -> json.Json
   fetch: fn(Int) -> Result<json.Json, codec.DecodeError>
-  impl Codec#11577: impl Codec#11577() for codec.Codec
-  impl Codec#11754: impl Codec#11754() for codec.Codec
-  impl Codec#11923: impl Codec#11923() for codec.Codec
-  impl Codec#12107: impl Codec#12107() for codec.Codec
-  impl Codec#12291: impl Codec#12291() for codec.Codec
-  impl Codec#12546: impl Codec#12546() for codec.Codec
-  impl Codec#12996: impl Codec#12996() for codec.Codec
-  impl Codec#13734: impl Codec#13734() for codec.Codec
-  impl Codec#14197: impl Codec#14197() for codec.Codec
-  impl Codec#16735: impl Codec#16735() for codec.Codec
-  impl Codec#16941: impl Codec#16941() for codec.Codec
-  impl Codec#17656: impl Codec#17656() for codec.Codec
-  impl Codec#17837#json_0.structJson: impl Codec#17837#json_0.structJson() for codec.Codec
-  impl Codec#17837#json_1.structJson: impl Codec#17837#json_1.structJson() for codec.Codec
-  impl Codec#17837#json_2.structJson: impl Codec#17837#json_2.structJson() for codec.Codec
-  impl Codec#17837#json_3.structJson: impl Codec#17837#json_3.structJson() for codec.Codec
-  impl Codec#17837#json_4.structJson: impl Codec#17837#json_4.structJson() for codec.Codec
-  impl Codec#17837#json_5.structJson: impl Codec#17837#json_5.structJson() for codec.Codec
-  impl Codec#17837#json_6.structJson: impl Codec#17837#json_6.structJson() for codec.Codec
-  impl Codec#17837#structResult_0_1: impl Codec#17837#structResult_0_1() for codec.Codec
-  impl Codec#17837#structResult_0_10: impl Codec#17837#structResult_0_10() for codec.Codec
-  impl Codec#17837#structResult_0_11: impl Codec#17837#structResult_0_11() for codec.Codec
-  impl Codec#17837#structResult_0_12: impl Codec#17837#structResult_0_12() for codec.Codec
-  impl Codec#17837#structResult_0_13: impl Codec#17837#structResult_0_13() for codec.Codec
-  impl Codec#17837#structResult_0_14: impl Codec#17837#structResult_0_14() for codec.Codec
-  impl Codec#17837#structResult_0_15: impl Codec#17837#structResult_0_15() for codec.Codec
-  impl Codec#17837#structResult_0_16: impl Codec#17837#structResult_0_16() for codec.Codec
-  impl Codec#17837#structResult_0_32: impl Codec#17837#structResult_0_32() for codec.Codec
-  impl Codec#17837#structResult_0_34: impl Codec#17837#structResult_0_34() for codec.Codec
-  impl Codec#17837#structResult_0_35: impl Codec#17837#structResult_0_35() for codec.Codec
-  impl Codec#17837#structResult_0_36: impl Codec#17837#structResult_0_36() for codec.Codec
-  impl Codec#17837#structResult_0_4: impl Codec#17837#structResult_0_4() for codec.Codec
-  impl Codec#17837#structResult_0_6: impl Codec#17837#structResult_0_6() for codec.Codec
-  impl Codec#17837#structResult_0_7: impl Codec#17837#structResult_0_7() for codec.Codec
-  impl Codec#17837#structResult_0_8: impl Codec#17837#structResult_0_8() for codec.Codec
-  impl Codec#17837#structResult_0_9: impl Codec#17837#structResult_0_9() for codec.Codec
-  impl Codec#17837#structResult_1_2: impl Codec#17837#structResult_1_2() for codec.Codec
-  impl Codec#17837#structResult_1_33: impl Codec#17837#structResult_1_33() for codec.Codec
-  impl Codec#17837#structResult_1_5: impl Codec#17837#structResult_1_5() for codec.Codec
-  impl Codec#17837#structResult_2_3: impl Codec#17837#structResult_2_3() for codec.Codec
-  and 164 more afdae4a6ea02
+  impl Codec#11561: impl Codec#11561() for codec.Codec
+  impl Codec#11738: impl Codec#11738() for codec.Codec
+  impl Codec#11907: impl Codec#11907() for codec.Codec
+  impl Codec#12091: impl Codec#12091() for codec.Codec
+  impl Codec#12275: impl Codec#12275() for codec.Codec
+  impl Codec#12530: impl Codec#12530() for codec.Codec
+  impl Codec#12929: impl Codec#12929() for codec.Codec
+  impl Codec#13451: impl Codec#13451() for codec.Codec
+  impl Codec#13886: impl Codec#13886() for codec.Codec
+  impl Codec#16243: impl Codec#16243() for codec.Codec
+  impl Codec#16449: impl Codec#16449() for codec.Codec
+  impl Codec#17144: impl Codec#17144() for codec.Codec
+  impl Codec#17325#json_0.structJson: impl Codec#17325#json_0.structJson() for codec.Codec
+  impl Codec#17325#json_1.structJson: impl Codec#17325#json_1.structJson() for codec.Codec
+  impl Codec#17325#json_2.structJson: impl Codec#17325#json_2.structJson() for codec.Codec
+  impl Codec#17325#json_3.structJson: impl Codec#17325#json_3.structJson() for codec.Codec
+  impl Codec#17325#json_4.structJson: impl Codec#17325#json_4.structJson() for codec.Codec
+  impl Codec#17325#json_5.structJson: impl Codec#17325#json_5.structJson() for codec.Codec
+  impl Codec#17325#json_6.structJson: impl Codec#17325#json_6.structJson() for codec.Codec
+  impl Codec#17325#structResult_0_1: impl Codec#17325#structResult_0_1() for codec.Codec
+  impl Codec#17325#structResult_0_10: impl Codec#17325#structResult_0_10() for codec.Codec
+  impl Codec#17325#structResult_0_11: impl Codec#17325#structResult_0_11() for codec.Codec
+  impl Codec#17325#structResult_0_12: impl Codec#17325#structResult_0_12() for codec.Codec
+  impl Codec#17325#structResult_0_13: impl Codec#17325#structResult_0_13() for codec.Codec
+  impl Codec#17325#structResult_0_14: impl Codec#17325#structResult_0_14() for codec.Codec
+  impl Codec#17325#structResult_0_15: impl Codec#17325#structResult_0_15() for codec.Codec
+  impl Codec#17325#structResult_0_16: impl Codec#17325#structResult_0_16() for codec.Codec
+  impl Codec#17325#structResult_0_32: impl Codec#17325#structResult_0_32() for codec.Codec
+  impl Codec#17325#structResult_0_34: impl Codec#17325#structResult_0_34() for codec.Codec
+  impl Codec#17325#structResult_0_35: impl Codec#17325#structResult_0_35() for codec.Codec
+  impl Codec#17325#structResult_0_36: impl Codec#17325#structResult_0_36() for codec.Codec
+  impl Codec#17325#structResult_0_4: impl Codec#17325#structResult_0_4() for codec.Codec
+  impl Codec#17325#structResult_0_6: impl Codec#17325#structResult_0_6() for codec.Codec
+  impl Codec#17325#structResult_0_7: impl Codec#17325#structResult_0_7() for codec.Codec
+  impl Codec#17325#structResult_0_8: impl Codec#17325#structResult_0_8() for codec.Codec
+  impl Codec#17325#structResult_0_9: impl Codec#17325#structResult_0_9() for codec.Codec
+  impl Codec#17325#structResult_1_2: impl Codec#17325#structResult_1_2() for codec.Codec
+  impl Codec#17325#structResult_1_33: impl Codec#17325#structResult_1_33() for codec.Codec
+  impl Codec#17325#structResult_1_5: impl Codec#17325#structResult_1_5() for codec.Codec
+  impl Codec#17325#structResult_2_3: impl Codec#17325#structResult_2_3() for codec.Codec
+  and 164 more 772d25e5bc29
   and 22 imported 9ff604668be1
-signatures 2c7bc4f731c4
+signatures 659a63f466b0
 format same
-artifact v4 379430 9cfd5332dbc9
-contract 1b8e3d88fbf2
-bindings refused 6abd6b9f519a refused
+artifact v5 368608 250b8f750a1d
+contract e01dda4101a9
+bindings refused a6f7248e6034 refused
 > {"call":"again","args":[{"ok":{"ok":{"int":"3"}}}]}
 < {"ok":{"ok":{"ok":{"int":"3"}}}} Ok(Ok(Ok(3)))
 > {"call":"again","args":[{"err":{"error":{"name":"Gone","fields":[]}}}]}
@@ -1112,11 +1125,11 @@ bindings refused 6abd6b9f519a refused
 > {"call":"serve","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Protocol@std/protocol","Posts"]}
 < {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request"}}
 > {"resume":{"ok":"unit"}}
-< {"failed":{"code":"non-exhaustive","kind":"runtime","message":"Defect: no match arm covers ()","span":[24683,4294963895]}}
+< {"failed":{"code":"non-exhaustive","kind":"runtime","message":"Defect: no match arm covers ()","span":[19065,4294964147]}}
 > {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Protocol@std/protocol","Posts"]}
 < {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request"}}
 > {"resume":{"ok":"unit"}}
-< {"failed":{"code":"non-exhaustive","kind":"runtime","message":"Defect: no match arm covers ()","span":[24683,4294963895]}}
+< {"failed":{"code":"non-exhaustive","kind":"runtime","message":"Defect: no match arm covers ()","span":[19065,4294964147]}}
 > {"call":"shown","args":[{"int":"3"}]}
 < {"string":"3"} \"3\"
 > {"call":"shown","args":[{"int":"0"}]}
@@ -1178,13 +1191,13 @@ bindings refused 6abd6b9f519a refused
 > {"call":"wide","args":[{"int":"1"}]}
 < {"err":{"error":{"fields":[{"int":"1"}],"name":"Missing"}}} Err(Missing(1))
 === blood/tools/runtime/bench/deep.telos
-parse f334927c6095 6e7ebd819fc8
+parse f334927c6095 0b2c57f579b3
 check: verified
   deep: fn(Int) -> Int
   main: fn() -> Int
 signatures 99d43e377185
 format 7033b545b689
-artifact v4 3007 aa769cdb5fd0
+artifact v5 3007 81dfd2205584
 contract 308cf4df5ea1
 bindings 6182791ab2e5 ca658e4ba149 3196ead28784
 > {"call":"deep","args":[{"int":"3"}]}
@@ -1196,14 +1209,14 @@ bindings 6182791ab2e5 ca658e4ba149 3196ead28784
 > {"call":"main","args":[]}
 < {"int":"300000"} 300000
 === blood/tools/runtime/bench/effect_loop.telos
-parse ad2f0b2123fd f48ded853019
+parse ad2f0b2123fd 4346c7221f5b
 check: verified
   counting_from: counting_from(Int) for Counter
   main: fn() -> Int
   sum: fn(Int, Int) -> Int
 signatures 2fddd36b01cb
 format a1cc43f2ccb2
-artifact v4 3371 088a1256d314
+artifact v5 3371 1ddd87020401
 contract faf9d7b1803c
 bindings 60fea36dd68b 3d331a32167d f67ad2c8c304
 > {"call":"main","args":[]}
@@ -1227,24 +1240,24 @@ bindings 60fea36dd68b 3d331a32167d f67ad2c8c304
 > {"resume":{"int":"12"}}
 < {"int":"24"} 24
 === blood/tools/runtime/bench/list_build.telos
-parse 59a275fc6d57 30bab04e4714
+parse 59a275fc6d57 ecc4f951dc57
 check: verified
   main: fn() -> Int
 signatures 9594fae59826
 format same
-artifact v4 3211 a9a35e2f4de5
+artifact v5 3211 a1c221e0efae
 contract 7863c82fc155
 bindings ebf6a76a2e7e 045050a6ad08 d342dfee4e60
 > {"call":"main","args":[]}
 < {"int":"41998300000"} 41998300000
 === blood/tools/runtime/bench/list_helper.telos
-parse 01e1202d657a ede33e3537f4
+parse 01e1202d657a 21ed777118e6
 check: verified
   main: fn() -> Int
   peek: fn(List<Int>, Int) -> Int
 signatures 2cf02bc8f306
 format 8ec78fd7dfaa
-artifact v4 3163 d55fe6ddeed7
+artifact v5 3163 e4f2f2774ae5
 contract 52cfacce0d6f
 bindings 31b95e58203f 4c2180f00333 a36bc7635e38
 > {"call":"main","args":[]}
@@ -1256,24 +1269,24 @@ bindings 31b95e58203f 4c2180f00333 a36bc7635e38
 > {"call":"peek","args":[{"list":[]},{"int":"12"}]}
 < {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 12 is out of range for a list of length 0","span":[42,43]}}
 === blood/tools/runtime/bench/strings.telos
-parse ea52d324e96b 6c9116412ff7
+parse ea52d324e96b 4eaf5446a304
 check: verified
   main: fn() -> Int
 signatures 9594fae59826
 format same
-artifact v4 3041 e68a2b01fa55
+artifact v5 3041 317056c57372
 contract e6494ef6916f
 bindings b71e7d9d9913 7fc44d0ff880 3b202aa80f8c
 > {"call":"main","args":[]}
 < {"int":"1"} 1
 === blood/tools/runtime/bench/tail5m.telos
-parse aa33b33bc66a 097c21ace847
+parse aa33b33bc66a 4926c09fe2f4
 check: verified
   go: fn(Int, Int) -> Int
   main: fn() -> Int
 signatures 0825c0ea7a5e
 format 59fead308b5d
-artifact v4 3048 98049993ece8
+artifact v5 3048 154b22ad7344
 contract 11cb5f140404
 bindings 09760d742366 44b838f922e6 949291ce130d
 > {"call":"go","args":[{"int":"3"},{"int":"0"}]}
@@ -1283,13 +1296,13 @@ bindings 09760d742366 44b838f922e6 949291ce130d
 > {"call":"go","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"13"} 13
 === blood/tools/runtime/bench/fixed/fixed_hash.telos
-parse 38b7156db7f5 81d64e088af7
+parse 38b7156db7f5 854bcc31226f
 check: verified
   main: fn() -> UInt32
   step: fn(UInt32, UInt8) -> UInt32
 signatures 796a54ae58cc
 format same
-artifact v4 3689 d3db3a796acf
+artifact v5 3689 a247d397303a
 contract 6330c12a10f4
 bindings b6bd07e02c9c be9c884647f4 7366411f023f
 > {"call":"main","args":[]}
@@ -1301,29 +1314,29 @@ bindings b6bd07e02c9c be9c884647f4 7366411f023f
 > {"call":"step","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"218109047"} 218109047
 === blood/tools/runtime/bench/fixed/fixed_list.telos
-parse 2013d0b3dcd1 5a48cd82a007
+parse 2013d0b3dcd1 b797d177e9f9
 check: verified
   main: fn() -> Int
 signatures 9594fae59826
 format same
-artifact v4 3548 242d507cdffa
+artifact v5 3548 1d919e31408e
 contract 4e4ab893fa07
 bindings 52b2332cabab 6c5a737a254f e8180180a936
 > {"call":"main","args":[]}
 < {"int":"1957"} 1957
 === blood/tools/runtime/bench/fixed/fixed_loop.telos
-parse 4eb114b27a9e 452ce85ffa41
+parse 4eb114b27a9e 04ba69258dd1
 check: verified
   main: fn() -> Int64
 signatures f4127cb08066
 format same
-artifact v4 3133 37dd577fe88b
+artifact v5 3133 0da8a653929c
 contract 6adc0d569b79
 bindings 07e6e9d9d10b c1e81d6b1855 095a53283860
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
 === tools/formatter.telos
-parse c55715d9b219 e1d90dbe929e
+parse c55715d9b219 395132420dee
 check: verified
   closing: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
   format: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> String
@@ -1335,7 +1348,7 @@ check: verified
   wraps: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> List<Bool>
 signatures 9ce73018b091
 format same
-artifact v4 12845 1d6a1fb2cf71
+artifact v5 12845 3df5b2dc3f0a
 contract 4445cac5b7b3
 bindings bf98107d952a 5ad9db4a4467 d6e24be4a4d9
 > {"call":"format","args":[{"list":[]}]}
@@ -1357,13 +1370,13 @@ bindings bf98107d952a 5ad9db4a4467 d6e24be4a4d9
 > {"call":"wraps","args":[{"list":[]}]}
 < {"list":[]} []
 === tree-sitter-telos/test/fixtures/any-effect.telos
-parse 29ccfa605e69 ea8502a7d784
+parse 29ccfa605e69 1d0bedb519be
 check: rejected
 :33:40: error[unknown-name]: shared is not a module imported in module any-effect
 :33:24: error[unknown-name]: counters is not a module imported in module any-effect
 format same
 === tree-sitter-telos/test/fixtures/bars.telos
-parse 787ebe5a46b7 9802ad014a54
+parse 787ebe5a46b7 832299d04e74
 check: rejected
 :17:15: error[machine]: m: the Go clause: the next state: expected state of m, found Int
 :17:15: error[type-mismatch]: m: the Go clause: the reply: expected Int, found state of m
@@ -1374,7 +1387,7 @@ check: rejected
 signatures 26cc3ebef770
 format 32c239d36b68
 === tree-sitter-telos/test/fixtures/direct.telos
-parse f5e13983d8ac b937487e3df6
+parse f5e13983d8ac 38c0b959f824
 check: rejected
 :9:9: error[unknown-effect]: Reader includes unknown effect Base
 :24:1: error[error-type-position]: The error set of a Result names declared errors; E is not an error
@@ -1421,7 +1434,7 @@ and 6 more 2e656efc97b5
 signatures 5f599cb601f3
 format df8470d0ffcd
 === tree-sitter-telos/test/fixtures/everything.telos
-parse 0a3f07f44f0b 7ad37822a0f8
+parse 0a3f07f44f0b c74c21b22532
 check: rejected
 :9:7: error[error-type-position]: The error set of a Result names declared errors; String is not an error
 :9:7: error[error-type-position]: The error set of a Result names declared errors; Bool is not an error
@@ -1446,7 +1459,7 @@ check: rejected
 signatures 5efc260e9723
 format aa02731cc85c
 === tree-sitter-telos/test/fixtures/indexing.telos
-parse c55e8464157c 4959ab9b73ad
+parse c55e8464157c 41479409de8b
 check: rejected
 :44:1: error[unknown-type]: Unknown type Game
 :49:13: error[unknown-name]: Unknown name load
@@ -1465,8 +1478,33 @@ check: rejected
   replaced: fn(List<'a>, Int, 'a) -> List<'a>
 signatures e0332458e4a6
 format 14c6a2088de7
+=== tree-sitter-telos/test/fixtures/lists.telos
+parse 4b78842109b9 fc37e903da2f
+check: verified
+  describe: fn(List<Int>) -> String
+  joined: fn(List<Int>, List<Int>) -> List<Int>
+  main: fn() -> (String, List<Int>)
+signatures 024b2bf9fda2
+format same
+artifact v5 3749 8623fab3229a
+contract 3f02f7153a50
+bindings 60caef6ccbd5 69f4b0b4e86c f3ce6f198b20
+> {"call":"describe","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"string":"from 3 to 0"} \"from 3 to 0\"
+> {"call":"describe","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"string":"from 0 to 1"} \"from 0 to 1\"
+> {"call":"describe","args":[{"list":[]}]}
+< {"string":"none"} \"none\"
+> {"call":"joined","args":[{"list":[{"int":"3"},{"int":"0"}]},{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"list":[{"int":"3"},{"int":"0"},{"int":"0"},{"int":"1"},{"int":"1"},{"int":"2"},{"int":"3"}]} [3, 0, 0, 1, 1, 2, 3]
+> {"call":"joined","args":[{"list":[{"int":"0"},{"int":"1"}]},{"list":[]}]}
+< {"list":[{"int":"0"},{"int":"1"},{"int":"1"},{"int":"2"},{"int":"3"}]} [0, 1, 1, 2, 3]
+> {"call":"joined","args":[{"list":[]},{"list":[{"int":"12"},{"int":"3"}]}]}
+< {"list":[{"int":"12"},{"int":"3"},{"int":"1"},{"int":"2"},{"int":"3"}]} [12, 3, 1, 2, 3]
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"from 1 to 2"},{"list":[{"int":"1"},{"int":"2"},{"int":"1"},{"int":"2"},{"int":"3"}]}]} (\"from 1 to 2\", [1, 2, 1, 2, 3])
 === tree-sitter-telos/test/fixtures/machines.telos
-parse 1f7dba69ce42 a3f76a0a10d2
+parse 1f7dba69ce42 a8c9ee2a8273
 check: rejected
 :11:7: error[unknown-type]: Unknown type Money
 :11:7: error[unknown-type]: Unknown type Receipt
@@ -1514,7 +1552,7 @@ and 15 more d9a410f2938f
 signatures cff6f7041cee
 format ab471e34c19e
 === tree-sitter-telos/test/fixtures/ranges.telos
-parse f2be550d965a f2f1c705717b
+parse f2be550d965a 22b80b499392
 check: rejected
 :48:13: error[unknown-name]: Unknown name Console
 :56:1: error[unknown-type]: Unknown type Game
@@ -1529,7 +1567,7 @@ check: rejected
 signatures cb3091f663db
 format same
 === tree-sitter-telos/test/fixtures/trailing.telos
-parse bd0cc9cffaa2 82675f129c11
+parse bd0cc9cffaa2 339ecb439211
 check: verified
   apply: fn(Int, fn(Int) -> Int) -> Int
   fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
@@ -1539,7 +1577,7 @@ check: verified
   twice: fn(fn() -> Int) -> (Int, Int)
 signatures 2080d6055ad7
 format ba314f02c087
-artifact v4 4582 ceeb983d7873
+artifact v5 4582 70021ad45c05
 contract 5dd50b9f8907
 bindings 568d78a0257c 1c69d4958995 694e4f971176
 > {"call":"items","args":[]}
@@ -1549,12 +1587,12 @@ bindings 568d78a0257c 1c69d4958995 694e4f971176
 > {"call":"ready","args":[]}
 < {"bool":true} true
 === tree-sitter-telos/test/highlight/core.telos
-parse 1d6fa9f1370a
+parse d40412bd3d5c
 check: rejected
 :182:12: error[unresolved-module]: cannot resolve module counters/local: no file tree-sitter-telos/test/highlight/counters/local.telos
 format df05217711a4
 === tree-sitter-telos/test/highlight/newer.telos
-parse c19d0f0a4972 1a0297e0e6be
+parse c19d0f0a4972 06344b2162ce
 check: rejected
 :16:38: error[error-type-position]: The error set RequestError names Timeout, which is not a declared error
 :26:11: error[unknown-name]: Unknown name lookup
@@ -1577,7 +1615,7 @@ check: rejected
 signatures 8171936ee026
 format 3621ba7e9109
 === ui/telos/component.telos
-parse 254e3e869681
+parse 87bf536634e4
 check: verified
   active: fn({ generation: Int, slot: String }, Int) -> Bool
   content: fn(String, fn() -> ui.Node<Action>) -> ()
@@ -1589,12 +1627,12 @@ check: verified
   registry: registry() for Registry
   run: fn(Action) -> List<ui.Command>
   snapshot: fn(String) -> ui.Node<Action>
-  and 65 imported a3d7f950c7c1
-signatures e4a8146f82be
+  and 52 imported 1bfbfa11af55
+signatures b2d6dac66a29
 format same
-artifact v4 36167 fa4735dca838
-contract bbc6033eeb76
-bindings refused f41293e0fbc3 refused
+artifact v5 28992 853df21f94a3
+contract ff50387af936
+bindings refused 91314258f148 refused
 > {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
@@ -1620,7 +1658,7 @@ bindings refused f41293e0fbc3 refused
 > {"call":"snapshot","args":[{"string":"a é\n"}],"grant":["Registry"]}
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
 === ui/telos/component_test.telos
-parse 40940b15b074
+parse d4e1f291e2d9
 check: verified
   action_from: fn(String) -> component.Action?
   cancel: fn() -> ()
@@ -1636,12 +1674,12 @@ check: verified
   until_cancelled: fn() -> ()
   update: fn(Int, Int) -> { commands: List<ui.Command>, events: List<Int>, model: Int }
   view: fn(Int, fn(Int) -> component.Action) -> ()
-  and 75 imported 35682b36f536
-signatures 36b0ecf9e494
+  and 62 imported 1616e38dc91e
+signatures 4b13579276ed
 format same
-artifact v4 42812 e962ae23e03b
-contract 8e06eed9707c
-bindings refused 51184423b6ee refused
+artifact v5 35615 cf5f31d757f7
+contract d6a7eba04492
+bindings refused 233f3d8209ec refused
 > {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
@@ -1777,7 +1815,7 @@ bindings refused 51184423b6ee refused
 > {"call":"update","args":[{"int":"1"},{"int":"12"}]}
 < {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 13 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 13 }
 === ui/telos/independent.telos
-parse fa580eb2a344
+parse 1308beea227c
 check: verified
   announce: fn(String) -> ()
   counter: fn(String, String) -> ()
@@ -1788,12 +1826,12 @@ check: verified
   replace_left: fn() -> List<ui.Command>
   submitted: fn(composer.ComposerEvent) -> ()
   update: fn(Int, Message) -> { commands: List<ui.Command>, events: List<Event>, model: Int }
-  and 86 imported fe86853cd97f
-signatures 8d4cbeb7f6eb
+  and 73 imported 6517fe472f74
+signatures dc19a7aee338
 format same
-artifact v4 53063 18391d06d52b
-contract 1589595d5dcf
-bindings refused 5047532ebfc7 refused
+artifact v5 45805 4849cbb7e2fa
+contract 38548e17c923
+bindings refused e77f1f9937b0 refused
 > {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
 < {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
@@ -1901,7 +1939,7 @@ bindings refused 5047532ebfc7 refused
 > {"call":"update","args":[{"int":"1"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
 < {"opaque":"{ commands: [], events: [Published(1)], model: 1 }"} { commands: [], events: [Published(1)], model: 1 }
 === ui/telos/tasks.telos
-parse 14ba45f6f21b
+parse 89b6b2d99dab
 check: verified
   change_task: fn(List<{ done: Bool, id: Int, title: String }>, String, fn({ done: Bool, id: Int, title: String }) -> { done: Bool, id: Int, title: String }) -> List<{ done: Bool, id: Int, title: String }>
   composer_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }... 591 characters 4ad3345fa022
@@ -1916,12 +1954,12 @@ check: verified
   view: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: St... 253 characters a1ebd25b1fac
   with_tasks: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, stat... 546 characters 4ecc871a1333
   without_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> List<{ done: Bool, id: Int, title: String }>
-  and 87 imported cbd7621dc7cc
-signatures c7669bbaf90a
+  and 74 imported cbebd0047d17
+signatures 8899a0d00717
 format same
-artifact v4 72384 c14f2dd91c30
-contract a1ac93fca9bb
-bindings refused 2639dcad3b9c refused
+artifact v5 64956 622ee857a2f7
+contract 6536376ea680
+bindings refused ff06278676d9 refused
 > {"call":"counts","args":[{"list":[]}]}
 < {"opaque":"{ active: 0, all: 0, done: 0 }"} { active: 0, all: 0, done: 0 }
 > {"call":"find_task","args":[{"list":[]},{"string":"ab"}]}
@@ -1941,7 +1979,7 @@ bindings refused 2639dcad3b9c refused
 > {"call":"without_task","args":[{"list":[]},{"string":"ab"}]}
 < {"list":[]} []
 === ui/telos/ui.telos
-parse 282c42525c7c
+parse 3ed94dbf6a4f 7be83863e5f7
 check: verified
   adopt: fn({ commands: List<Command>, events: List<'a>, model: 'b }, 'c, fn('c, 'a) -> { commands: List<Command>, events: List<'d>, model: 'c }) -> { commands: List<Command>, events: List<'d>, model: 'c }
   aria: fn(String, String) -> ()
@@ -1994,12 +2032,11 @@ check: verified
   text: fn(String) -> ()
   then: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> { commands: List<Command>, events: List<'a>, model: 'b }) -> { commands: List<Command>, events: List<'a>, model: 'b }
   and 2 more 23a72ff491f8
-  and 13 imported f856dc030e92
-signatures ccc8a5189c8b
+signatures 732685bd8896
 format same
-artifact v4 27904 f30e82c5eff1
-contract 10b704dbbd7a
-bindings refused 02722fa19920 refused
+artifact v5 20756 c71e86d956a5
+contract ef51320ae8ac
+bindings refused c9f9c415682c refused
 > {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
 < {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
 > {"resume":"unit"}
@@ -2147,47 +2184,34 @@ bindings refused 02722fa19920 refused
 > {"resume":"unit"}
 < "unit" ()
 === ui/telos/tasks/composer.telos
-parse 623b3173a001
+parse 6274885ce66b
 check: rejected
 :6:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
 :7:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
 :8:8: error[unresolved-module]: cannot resolve module tasks/search: no file ui/telos/tasks/tasks/search.telos
 format same
 === ui/telos/tasks/filter_bar.telos
-parse 91b18c77b9f6
+parse 86fcf0939c18
 check: rejected
 :4:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
 :5:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
 :6:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
 format same
 === ui/telos/tasks/search.telos
-parse 6a968cdf9bff
+parse 54c95a176ede f724ee5b7aeb
 check: verified
-  list.append: fn(List<'a>, 'a) -> List<'a>
-  list.collect: fn('a) -> List<'b>
-  list.concat: fn(List<'a>, List<'a>) -> List<'a>
-  list.filled: fn(Int, 'a) -> List<'a>
-  list.flatten: fn(List<List<'a>>) -> List<'a>
   fold_case: fn(String) -> String
-  list.get: fn(List<'a>, Int) -> 'a?
   is_blank: fn(String) -> Bool
   is_space: fn(String) -> Bool
-  list.length: fn(List<'a>) -> Int
-  list.map: fn('a, fn('b) -> 'c) -> List<'c>
   matches: fn(String, String) -> Bool
   matches_at: fn(List<String>, List<String>, Int) -> Bool
-  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
-  list.prepend: fn(List<'a>, 'a) -> List<'a>
   scalars: fn(String) -> List<String>
-  list.smaller: fn(Int, Int) -> Int
-  list.sort: fn(List<Int>) -> List<Int>
-  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
   trim: fn(String) -> String
-signatures 46e6cc2c480d
+signatures d3bd849b5022
 format same
-artifact v4 11631 e913d9c3aa96
-contract 69774419ba1e
-bindings 9318da8e3d5b afa95a0f6b0b 114b7c6ea1eb
+artifact v5 5752 1ccf288d66d1
+contract 553706753fb2
+bindings 7d61a1e0c721 bd58558a607e 9b0a2c2d8370
 > {"call":"fold_case","args":[{"string":"ab"}]}
 < {"string":"ab"} \"ab\"
 > {"call":"fold_case","args":[{"string":""}]}
@@ -2213,11 +2237,11 @@ bindings 9318da8e3d5b afa95a0f6b0b 114b7c6ea1eb
 > {"call":"matches","args":[{"string":"a é\n"},{"string":"ab"}]}
 < {"bool":false} false
 > {"call":"matches_at","args":[{"list":[{"string":"ab"},{"string":""}]},{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[1188,1189]}}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[1162,1163]}}
 > {"call":"matches_at","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"list":[]},{"int":"12"}]}
 < {"bool":true} true
 > {"call":"matches_at","args":[{"list":[]},{"list":[{"string":"ab"},{"string":""}]},{"int":"3"}]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 3 is out of range for a list of length 0","span":[1188,1189]}}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 3 is out of range for a list of length 0","span":[1162,1163]}}
 > {"call":"scalars","args":[{"string":"ab"}]}
 < {"list":[{"string":"a"},{"string":"b"}]} [\"a\", \"b\"]
 > {"call":"scalars","args":[{"string":""}]}
@@ -2231,12 +2255,12 @@ bindings 9318da8e3d5b afa95a0f6b0b 114b7c6ea1eb
 > {"call":"trim","args":[{"string":"a é\n"}]}
 < {"string":"a é"} \"a é\"
 === ui/telos/tasks/task.telos
-parse c36e96915235
+parse 2de9bb833947
 check: rejected
 :3:8: error[unresolved-module]: cannot resolve module tasks/search: no file ui/telos/tasks/tasks/search.telos
 format same
 === ui/telos/tasks/task_row.telos
-parse c8aa3abf2269
+parse c2d728ac0562
 check: rejected
 :7:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
 :8:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos

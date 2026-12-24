@@ -1,6 +1,6 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === test/fixtures/bind/shapes/shapes.telos
-parse 47448a66a88b d34f5b32c2aa
+parse 47448a66a88b f97ae4be587e
 check: verified
   ask: fn(String) -> Result<Int, Invalid>
   check: fn(Int, Bool) -> Result<Int, Invalid | TooBig>
@@ -11,7 +11,7 @@ check: verified
   tick: fn() -> Int
 signatures 5f88d42c6cb0
 format same
-artifact v4 4916 7dacc420a14e
+artifact v5 4916 6f0db452b50e
 contract 4a25b083a49b
 bindings 526b31afd6d8 752626c07fe1 0092222b23e8
 > {"call":"ask","args":[{"string":"ab"}],"grant":["Ask"]}
@@ -67,12 +67,12 @@ bindings 526b31afd6d8 752626c07fe1 0092222b23e8
 > {"cancel":true}
 < {"cancelled":true}
 === test/fixtures/contract/inventory/ledger.telos
-parse aa7766b2f82b b7310a510c8f
+parse aa7766b2f82b 42295628a40a
 check: verified
   open: fn(String) -> Account
 signatures e5603501231f
 format same
-artifact v4 3039 b5cfa1736fea
+artifact v5 3039 eca607edd64c
 contract c37c20f0b1b4
 bindings fa4717f1c496 e9bb6ee0c47c 84edc0f6288d
 > {"call":"open","args":[{"string":"ab"}]}
@@ -82,7 +82,7 @@ bindings fa4717f1c496 e9bb6ee0c47c 84edc0f6288d
 > {"call":"open","args":[{"string":"a é\n"}]}
 < {"variant":{"family":"Account","fields":[{"string":"a é\n"},{"int":"0"}],"tag":"Account"}} Account(\"a é\\n\", 0)
 === test/fixtures/contract/inventory/main.telos
-parse 12905273c638
+parse d00b3b3b4f8b
 check: verified
   account: fn(String) -> ledger.Account
   charge: fn(Int) -> Result<Int, ledger.Overdrawn>
@@ -93,7 +93,7 @@ check: verified
   twice: fn(fn(Int) -> Int, Int) -> Int
 signatures 585b48baeaeb
 format same
-artifact v4 4897 b067cccbcc57
+artifact v5 4897 e01c501b20bf
 contract 993150ea4643
 bindings 2d9dff321672 e5cbe8e1e187 89f174804fd4
 > {"call":"account","args":[{"string":"ab"}]}
@@ -129,12 +129,12 @@ bindings 2d9dff321672 e5cbe8e1e187 89f174804fd4
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
 === test/fixtures/contract/same-name/audit.telos
-parse 3099abae73da a4e4d565bd2b
+parse 3099abae73da 363b2431de26
 check: verified
   audit: fn(String) -> ()
 signatures 0beaeaf48898
 format same
-artifact v4 3003 825077076585
+artifact v5 3003 e1db22b050a1
 contract 88904452edc7
 bindings 7b5a24ba0e58 cb3a4e4153a3 096b36f24981
 > {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
@@ -154,14 +154,14 @@ bindings 7b5a24ba0e58 cb3a4e4153a3 096b36f24981
 > {"resume":"unit"}
 < "unit" ()
 === test/fixtures/contract/same-name/main.telos
-parse 6ab53626d31c
+parse 87fd5e35a784
 check: verified
   audit.audit: fn(String) -> ()
   both: fn(String) -> ()
   local: fn(String) -> ()
 signatures 6f2435f6f4e2
 format same
-artifact v4 3386 cc6136b361c1
+artifact v5 3386 15480c6a1d96
 contract 73e0b5690cdf
 bindings 5dcf7fe2055b d9562de99061 18b815463dcd
 > {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
@@ -203,51 +203,51 @@ bindings 5dcf7fe2055b d9562de99061 18b815463dcd
 > {"resume":"unit"}
 < "unit" ()
 === test/lang/bindings.telos
-parse 85c998bbccf7
+parse 890686663c90
 check: verified
   alternatives_and_wildcards: fn() -> Int
   apply_number: fn(Int, fn(Int) -> Int) -> Int
   call_thunk: fn(fn() -> Int) -> Int
   count: count((Int, Int)) for Count
   counter: counter({ x: Int, y: Int }) for Count
-  impl Assert#10791: impl Assert#10791() for test.Assert
-  impl Assert#9633: impl Assert#9633(String) for test.Assert
+  impl Assert#10757: impl Assert#10757() for test.Assert
+  impl Assert#9599: impl Assert#9599(String) for test.Assert
   impl Count#1116: impl Count#1116((Int, Int)) for Count
-  impl Display#15444: impl Display#15444() for display.Display
-  impl Display#15490: impl Display#15490() for display.Display
-  impl Display#15538: impl Display#15538() for display.Display
-  impl Display#15583: impl Display#15583() for display.Display
-  impl Display#15630: impl Display#15630() for display.Display
-  impl Display#15681: impl Display#15681() for display.Display
-  impl Display#15894: impl Display#15894() for display.Display
-  impl Display#16180: impl Display#16180() for display.Display
-  impl Display#16433: impl Display#16433() for display.Display
-  impl Display#17430: impl Display#17430() for display.Display
-  impl Display#17479: impl Display#17479() for display.Display
-  impl Display#17782: impl Display#17782() for display.Display
-  impl Display#17835#structBox_0: impl Display#17835#structBox_0() for display.Display
-  impl Display#17835#test_0.structStatus: impl Display#17835#test_0.structStatus() for display.Display
-  impl Display#17835#test_1.structStatus: impl Display#17835#test_1.structStatus() for display.Display
-  impl Display#17835#test_2.structStatus: impl Display#17835#test_2.structStatus() for display.Display
-  impl Equal#18321: impl Equal#18321() for equal.Equal
-  impl Equal#18367: impl Equal#18367() for equal.Equal
-  impl Equal#18415: impl Equal#18415() for equal.Equal
-  impl Equal#18464: impl Equal#18464() for equal.Equal
-  impl Equal#18511: impl Equal#18511() for equal.Equal
-  impl Equal#18557: impl Equal#18557() for equal.Equal
-  impl Equal#18739: impl Equal#18739() for equal.Equal
-  impl Equal#19015: impl Equal#19015() for equal.Equal
-  impl Equal#19200: impl Equal#19200() for equal.Equal
-  impl Equal#19435: impl Equal#19435() for equal.Equal
-  impl Equal#19479: impl Equal#19479() for equal.Equal
-  impl Equal#19713: impl Equal#19713() for equal.Equal
-  impl Equal#19760#structBox_0: impl Equal#19760#structBox_0() for equal.Equal
-  impl Equal#19760#test_0.structStatus: impl Equal#19760#test_0.structStatus() for equal.Equal
-  impl Equal#19760#test_1.structStatus: impl Equal#19760#test_1.structStatus() for equal.Equal
-  impl Equal#19760#test_2.structStatus: impl Equal#19760#test_2.structStatus() for equal.Equal
-  impl Fields#17116: impl Fields#17116() for display.Fields
-  impl Fields#17160: impl Fields#17160() for display.Fields
-  impl Snapshot#10638: impl Snapshot#10638() for test.Snapshot
+  impl Display#15373: impl Display#15373() for display.Display
+  impl Display#15419: impl Display#15419() for display.Display
+  impl Display#15467: impl Display#15467() for display.Display
+  impl Display#15512: impl Display#15512() for display.Display
+  impl Display#15559: impl Display#15559() for display.Display
+  impl Display#15610: impl Display#15610() for display.Display
+  impl Display#15823: impl Display#15823() for display.Display
+  impl Display#16109: impl Display#16109() for display.Display
+  impl Display#16362: impl Display#16362() for display.Display
+  impl Display#17359: impl Display#17359() for display.Display
+  impl Display#17408: impl Display#17408() for display.Display
+  impl Display#17711: impl Display#17711() for display.Display
+  impl Display#17764#structBox_0: impl Display#17764#structBox_0() for display.Display
+  impl Display#17764#test_0.structStatus: impl Display#17764#test_0.structStatus() for display.Display
+  impl Display#17764#test_1.structStatus: impl Display#17764#test_1.structStatus() for display.Display
+  impl Display#17764#test_2.structStatus: impl Display#17764#test_2.structStatus() for display.Display
+  impl Equal#18250: impl Equal#18250() for equal.Equal
+  impl Equal#18296: impl Equal#18296() for equal.Equal
+  impl Equal#18344: impl Equal#18344() for equal.Equal
+  impl Equal#18393: impl Equal#18393() for equal.Equal
+  impl Equal#18440: impl Equal#18440() for equal.Equal
+  impl Equal#18486: impl Equal#18486() for equal.Equal
+  impl Equal#18668: impl Equal#18668() for equal.Equal
+  impl Equal#18944: impl Equal#18944() for equal.Equal
+  impl Equal#19129: impl Equal#19129() for equal.Equal
+  impl Equal#19364: impl Equal#19364() for equal.Equal
+  impl Equal#19408: impl Equal#19408() for equal.Equal
+  impl Equal#19642: impl Equal#19642() for equal.Equal
+  impl Equal#19689#structBox_0: impl Equal#19689#structBox_0() for equal.Equal
+  impl Equal#19689#test_0.structStatus: impl Equal#19689#test_0.structStatus() for equal.Equal
+  impl Equal#19689#test_1.structStatus: impl Equal#19689#test_1.structStatus() for equal.Equal
+  impl Equal#19689#test_2.structStatus: impl Equal#19689#test_2.structStatus() for equal.Equal
+  impl Fields#17045: impl Fields#17045() for display.Fields
+  impl Fields#17089: impl Fields#17089() for display.Fields
+  impl Snapshot#10604: impl Snapshot#10604() for test.Snapshot
   installers: fn() -> (Int, Int, Int)
   main: fn() -> Result<String, test.TestsFailed>
   mutable_patterns: fn() -> (Int, { x: Int, y: Int, z: Int })
@@ -256,9 +256,9 @@ check: verified
   plus: fn((Int, Int)) -> Int
   tests: fn() -> List<{ name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }>
   and 44 imported a12b54491379
-signatures 0c64875d0581
+signatures 6b0561df2d3d
 format same
-artifact v4 62092 bba09f0dbb9e
+artifact v5 59813 1f9ecb361b78
 contract 3141e3e5efad
 bindings refused ce9bef431dc8 refused
 > {"call":"alternatives_and_wildcards","args":[]}
@@ -278,7 +278,7 @@ bindings refused ce9bef431dc8 refused
 > {"call":"plus","args":[{"tuple":[{"int":"1"},{"int":"12"}]}]}
 < {"int":"13"} 13
 === test/lang/calls.telos
-parse aec91fe7a2a6
+parse c2e9646bf24e
 check: verified
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   closure_pipes: fn() -> ((Int, Int), (Int, Int), (Int, Int))
@@ -287,41 +287,41 @@ check: verified
   double: fn(Int) -> Int
   explicit_receivers: fn() -> ((Int, Int, Int), (Int, Int, Int), Int)
   ignored: fn() -> Int
-  impl Assert#10353: impl Assert#10353(String) for test.Assert
-  impl Assert#11511: impl Assert#11511() for test.Assert
-  impl Display#16164: impl Display#16164() for display.Display
-  impl Display#16210: impl Display#16210() for display.Display
-  impl Display#16258: impl Display#16258() for display.Display
-  impl Display#16303: impl Display#16303() for display.Display
-  impl Display#16350: impl Display#16350() for display.Display
-  impl Display#16401: impl Display#16401() for display.Display
-  impl Display#16614: impl Display#16614() for display.Display
-  impl Display#16900: impl Display#16900() for display.Display
-  impl Display#17153: impl Display#17153() for display.Display
-  impl Display#18150: impl Display#18150() for display.Display
-  impl Display#18199: impl Display#18199() for display.Display
-  impl Display#18502: impl Display#18502() for display.Display
-  impl Display#18555#test_0.structStatus: impl Display#18555#test_0.structStatus() for display.Display
-  impl Display#18555#test_1.structStatus: impl Display#18555#test_1.structStatus() for display.Display
-  impl Display#18555#test_2.structStatus: impl Display#18555#test_2.structStatus() for display.Display
-  impl Equal#19041: impl Equal#19041() for equal.Equal
-  impl Equal#19087: impl Equal#19087() for equal.Equal
-  impl Equal#19135: impl Equal#19135() for equal.Equal
-  impl Equal#19184: impl Equal#19184() for equal.Equal
-  impl Equal#19231: impl Equal#19231() for equal.Equal
-  impl Equal#19277: impl Equal#19277() for equal.Equal
-  impl Equal#19459: impl Equal#19459() for equal.Equal
-  impl Equal#19735: impl Equal#19735() for equal.Equal
-  impl Equal#19920: impl Equal#19920() for equal.Equal
-  impl Equal#20155: impl Equal#20155() for equal.Equal
-  impl Equal#20199: impl Equal#20199() for equal.Equal
-  impl Equal#20433: impl Equal#20433() for equal.Equal
-  impl Equal#20480#test_0.structStatus: impl Equal#20480#test_0.structStatus() for equal.Equal
-  impl Equal#20480#test_1.structStatus: impl Equal#20480#test_1.structStatus() for equal.Equal
-  impl Equal#20480#test_2.structStatus: impl Equal#20480#test_2.structStatus() for equal.Equal
-  impl Fields#17836: impl Fields#17836() for display.Fields
-  impl Fields#17880: impl Fields#17880() for display.Fields
-  impl Snapshot#11358: impl Snapshot#11358() for test.Snapshot
+  impl Assert#10319: impl Assert#10319(String) for test.Assert
+  impl Assert#11477: impl Assert#11477() for test.Assert
+  impl Display#16093: impl Display#16093() for display.Display
+  impl Display#16139: impl Display#16139() for display.Display
+  impl Display#16187: impl Display#16187() for display.Display
+  impl Display#16232: impl Display#16232() for display.Display
+  impl Display#16279: impl Display#16279() for display.Display
+  impl Display#16330: impl Display#16330() for display.Display
+  impl Display#16543: impl Display#16543() for display.Display
+  impl Display#16829: impl Display#16829() for display.Display
+  impl Display#17082: impl Display#17082() for display.Display
+  impl Display#18079: impl Display#18079() for display.Display
+  impl Display#18128: impl Display#18128() for display.Display
+  impl Display#18431: impl Display#18431() for display.Display
+  impl Display#18484#test_0.structStatus: impl Display#18484#test_0.structStatus() for display.Display
+  impl Display#18484#test_1.structStatus: impl Display#18484#test_1.structStatus() for display.Display
+  impl Display#18484#test_2.structStatus: impl Display#18484#test_2.structStatus() for display.Display
+  impl Equal#18970: impl Equal#18970() for equal.Equal
+  impl Equal#19016: impl Equal#19016() for equal.Equal
+  impl Equal#19064: impl Equal#19064() for equal.Equal
+  impl Equal#19113: impl Equal#19113() for equal.Equal
+  impl Equal#19160: impl Equal#19160() for equal.Equal
+  impl Equal#19206: impl Equal#19206() for equal.Equal
+  impl Equal#19388: impl Equal#19388() for equal.Equal
+  impl Equal#19664: impl Equal#19664() for equal.Equal
+  impl Equal#19849: impl Equal#19849() for equal.Equal
+  impl Equal#20084: impl Equal#20084() for equal.Equal
+  impl Equal#20128: impl Equal#20128() for equal.Equal
+  impl Equal#20362: impl Equal#20362() for equal.Equal
+  impl Equal#20409#test_0.structStatus: impl Equal#20409#test_0.structStatus() for equal.Equal
+  impl Equal#20409#test_1.structStatus: impl Equal#20409#test_1.structStatus() for equal.Equal
+  impl Equal#20409#test_2.structStatus: impl Equal#20409#test_2.structStatus() for equal.Equal
+  impl Fields#17765: impl Fields#17765() for display.Fields
+  impl Fields#17809: impl Fields#17809() for display.Fields
+  impl Snapshot#11324: impl Snapshot#11324() for test.Snapshot
   main: fn() -> Result<String, test.TestsFailed>
   migrate: fn(Counter, Counter) -> (Int, Int, Int)
   next: fn() -> Int
@@ -332,9 +332,9 @@ check: verified
   save: fn() -> fn() -> (Int, Int)
   and 11 more 7706c4972828
   and 44 imported a12b54491379
-signatures 28aaf06a1504
+signatures aaad265f785d
 format same
-artifact v4 51527 795757d62a72
+artifact v5 49240 e3a767530379
 contract d644de03c535
 bindings refused 3fe32bd22404 refused
 > {"call":"closure_pipes","args":[]}
@@ -400,7 +400,7 @@ bindings refused 3fe32bd22404 refused
 > {"call":"value_pipes","args":[]}
 < {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
 === test/lang/capture.telos
-parse 50773bfeedaf d3fe4d5fa6db
+parse 50773bfeedaf 9c5f04de1847
 check: verified
   aborting: aborting() for Ask
   absent: fn(Int?) -> Int?
@@ -439,7 +439,7 @@ check: verified
   wrapped: fn() -> Result<Int?, Closed | Denied | Missing>
 signatures aa1d4557ea24
 format same
-artifact v4 12039 157d072f0436
+artifact v5 12039 77f532ef1791
 contract b4a1e273d429
 bindings dc974c829c70 edbc97978129 9ce7dcf5457b
 > {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
@@ -569,7 +569,7 @@ bindings dc974c829c70 edbc97978129 9ce7dcf5457b
 > {"call":"wrapped","args":[]}
 < {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
 === test/lang/conditionals.telos
-parse 7f2c859aed3a
+parse f6f3bc04c937
 check: verified
   callback: fn(fn() -> ()) -> ()
   choose: fn(Int) -> Int?
@@ -579,41 +579,41 @@ check: verified
   find: fn(Int) -> Result<Int, Missing>
   first_success: fn() -> (Int, Int)
   ignore: fn() -> ()
-  impl Assert#10873: impl Assert#10873() for test.Assert
-  impl Assert#9715: impl Assert#9715(String) for test.Assert
-  impl Display#15526: impl Display#15526() for display.Display
-  impl Display#15572: impl Display#15572() for display.Display
-  impl Display#15620: impl Display#15620() for display.Display
-  impl Display#15665: impl Display#15665() for display.Display
-  impl Display#15712: impl Display#15712() for display.Display
-  impl Display#15763: impl Display#15763() for display.Display
-  impl Display#15976: impl Display#15976() for display.Display
-  impl Display#16262: impl Display#16262() for display.Display
-  impl Display#16515: impl Display#16515() for display.Display
-  impl Display#17512: impl Display#17512() for display.Display
-  impl Display#17561: impl Display#17561() for display.Display
-  impl Display#17864: impl Display#17864() for display.Display
-  impl Display#17917#test_0.structStatus: impl Display#17917#test_0.structStatus() for display.Display
-  impl Display#17917#test_1.structStatus: impl Display#17917#test_1.structStatus() for display.Display
-  impl Display#17917#test_2.structStatus: impl Display#17917#test_2.structStatus() for display.Display
-  impl Equal#18403: impl Equal#18403() for equal.Equal
-  impl Equal#18449: impl Equal#18449() for equal.Equal
-  impl Equal#18497: impl Equal#18497() for equal.Equal
-  impl Equal#18546: impl Equal#18546() for equal.Equal
-  impl Equal#18593: impl Equal#18593() for equal.Equal
-  impl Equal#18639: impl Equal#18639() for equal.Equal
-  impl Equal#18821: impl Equal#18821() for equal.Equal
-  impl Equal#19097: impl Equal#19097() for equal.Equal
-  impl Equal#19282: impl Equal#19282() for equal.Equal
-  impl Equal#19517: impl Equal#19517() for equal.Equal
-  impl Equal#19561: impl Equal#19561() for equal.Equal
-  impl Equal#19795: impl Equal#19795() for equal.Equal
-  impl Equal#19842#test_0.structStatus: impl Equal#19842#test_0.structStatus() for equal.Equal
-  impl Equal#19842#test_1.structStatus: impl Equal#19842#test_1.structStatus() for equal.Equal
-  impl Equal#19842#test_2.structStatus: impl Equal#19842#test_2.structStatus() for equal.Equal
-  impl Fields#17198: impl Fields#17198() for display.Fields
-  impl Fields#17242: impl Fields#17242() for display.Fields
-  impl Snapshot#10720: impl Snapshot#10720() for test.Snapshot
+  impl Assert#10839: impl Assert#10839() for test.Assert
+  impl Assert#9681: impl Assert#9681(String) for test.Assert
+  impl Display#15455: impl Display#15455() for display.Display
+  impl Display#15501: impl Display#15501() for display.Display
+  impl Display#15549: impl Display#15549() for display.Display
+  impl Display#15594: impl Display#15594() for display.Display
+  impl Display#15641: impl Display#15641() for display.Display
+  impl Display#15692: impl Display#15692() for display.Display
+  impl Display#15905: impl Display#15905() for display.Display
+  impl Display#16191: impl Display#16191() for display.Display
+  impl Display#16444: impl Display#16444() for display.Display
+  impl Display#17441: impl Display#17441() for display.Display
+  impl Display#17490: impl Display#17490() for display.Display
+  impl Display#17793: impl Display#17793() for display.Display
+  impl Display#17846#test_0.structStatus: impl Display#17846#test_0.structStatus() for display.Display
+  impl Display#17846#test_1.structStatus: impl Display#17846#test_1.structStatus() for display.Display
+  impl Display#17846#test_2.structStatus: impl Display#17846#test_2.structStatus() for display.Display
+  impl Equal#18332: impl Equal#18332() for equal.Equal
+  impl Equal#18378: impl Equal#18378() for equal.Equal
+  impl Equal#18426: impl Equal#18426() for equal.Equal
+  impl Equal#18475: impl Equal#18475() for equal.Equal
+  impl Equal#18522: impl Equal#18522() for equal.Equal
+  impl Equal#18568: impl Equal#18568() for equal.Equal
+  impl Equal#18750: impl Equal#18750() for equal.Equal
+  impl Equal#19026: impl Equal#19026() for equal.Equal
+  impl Equal#19211: impl Equal#19211() for equal.Equal
+  impl Equal#19446: impl Equal#19446() for equal.Equal
+  impl Equal#19490: impl Equal#19490() for equal.Equal
+  impl Equal#19724: impl Equal#19724() for equal.Equal
+  impl Equal#19771#test_0.structStatus: impl Equal#19771#test_0.structStatus() for equal.Equal
+  impl Equal#19771#test_1.structStatus: impl Equal#19771#test_1.structStatus() for equal.Equal
+  impl Equal#19771#test_2.structStatus: impl Equal#19771#test_2.structStatus() for equal.Equal
+  impl Fields#17127: impl Fields#17127() for display.Fields
+  impl Fields#17171: impl Fields#17171() for display.Fields
+  impl Snapshot#10686: impl Snapshot#10686() for test.Snapshot
   main: fn() -> Result<String, test.TestsFailed>
   missing: fn() -> Int?
   nested_tail: fn() -> Int
@@ -622,9 +622,9 @@ check: verified
   selected_branch: fn() -> (Int, Int, Int, Int??, Int??, Int?)
   tests: fn() -> List<{ name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }>
   and 44 imported a12b54491379
-signatures d755670954a4
+signatures dde83eb5d5a0
 format same
-artifact v4 50297 d798ec5035ba
+artifact v5 48009 8bb065df9703
 contract b1ba0d5a5dfe
 bindings refused bcca842b2fe8 refused
 > {"call":"choose","args":[{"int":"3"}]}
@@ -682,7 +682,7 @@ bindings refused bcca842b2fe8 refused
 > {"call":"selected_branch","args":[]}
 < {"tuple":[{"int":"1"},{"int":"4"},{"int":"11"},{"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}},{"variant":{"family":"Opt... 312 characters cfe488b48779
 === test/lang/core.telos
-parse 3348fd779e46
+parse d6d082f6619a
 check: verified
   add_one: add_one() for Choose
   block_with_installation: fn() -> Int
@@ -693,8 +693,8 @@ check: verified
   first: fn({ [k]: 'a, ..'b }) -> (String, 'a, 'a, { ..'b})
   fixed: fixed(Int) for Counter
   flow: fn() -> Int
-  impl Assert#19729: impl Assert#19729(String) for test.Assert
-  impl Assert#20887: impl Assert#20887() for test.Assert
+  impl Assert#18152: impl Assert#18152(String) for test.Assert
+  impl Assert#19310: impl Assert#19310() for test.Assert
   impl Codec#4146: impl Codec#4146() for Codec
   impl Codec#4225: impl Codec#4225() for Codec
   impl Codec#4307: impl Codec#4307() for Codec
@@ -703,42 +703,42 @@ check: verified
   impl Codec#4392#test_0.structStatus: impl Codec#4392#test_0.structStatus() for Codec
   impl Codec#4392#test_1.structStatus: impl Codec#4392#test_1.structStatus() for Codec
   impl Codec#4392#test_2.structStatus: impl Codec#4392#test_2.structStatus() for Codec
-  impl Display#25540: impl Display#25540() for display.Display
-  impl Display#25586: impl Display#25586() for display.Display
-  impl Display#25634: impl Display#25634() for display.Display
-  impl Display#25679: impl Display#25679() for display.Display
-  impl Display#25726: impl Display#25726() for display.Display
-  impl Display#25777: impl Display#25777() for display.Display
-  impl Display#25990: impl Display#25990() for display.Display
-  impl Display#26276: impl Display#26276() for display.Display
-  impl Display#26529: impl Display#26529() for display.Display
-  impl Display#27526: impl Display#27526() for display.Display
-  impl Display#27575: impl Display#27575() for display.Display
-  impl Display#27878: impl Display#27878() for display.Display
-  impl Display#27931#structChange_0: impl Display#27931#structChange_0() for display.Display
-  impl Display#27931#structChange_1: impl Display#27931#structChange_1() for display.Display
-  impl Display#27931#test_0.structStatus: impl Display#27931#test_0.structStatus() for display.Display
-  impl Display#27931#test_1.structStatus: impl Display#27931#test_1.structStatus() for display.Display
-  impl Display#27931#test_2.structStatus: impl Display#27931#test_2.structStatus() for display.Display
-  impl Equal#28417: impl Equal#28417() for equal.Equal
-  impl Equal#28463: impl Equal#28463() for equal.Equal
-  impl Equal#28511: impl Equal#28511() for equal.Equal
-  impl Equal#28560: impl Equal#28560() for equal.Equal
-  impl Equal#28607: impl Equal#28607() for equal.Equal
-  impl Equal#28653: impl Equal#28653() for equal.Equal
-  impl Equal#28835: impl Equal#28835() for equal.Equal
-  impl Equal#29111: impl Equal#29111() for equal.Equal
-  impl Equal#29296: impl Equal#29296() for equal.Equal
-  impl Equal#29531: impl Equal#29531() for equal.Equal
-  impl Equal#29575: impl Equal#29575() for equal.Equal
-  impl Equal#29809: impl Equal#29809() for equal.Equal
-  impl Equal#29856#structChange_0: impl Equal#29856#structChange_0() for equal.Equal
-  impl Equal#29856#structChange_1: impl Equal#29856#structChange_1() for equal.Equal
-  and 22 more 16cfd01adb44
+  impl Display#23926: impl Display#23926() for display.Display
+  impl Display#23972: impl Display#23972() for display.Display
+  impl Display#24020: impl Display#24020() for display.Display
+  impl Display#24065: impl Display#24065() for display.Display
+  impl Display#24112: impl Display#24112() for display.Display
+  impl Display#24163: impl Display#24163() for display.Display
+  impl Display#24376: impl Display#24376() for display.Display
+  impl Display#24662: impl Display#24662() for display.Display
+  impl Display#24915: impl Display#24915() for display.Display
+  impl Display#25912: impl Display#25912() for display.Display
+  impl Display#25961: impl Display#25961() for display.Display
+  impl Display#26264: impl Display#26264() for display.Display
+  impl Display#26317#structChange_0: impl Display#26317#structChange_0() for display.Display
+  impl Display#26317#structChange_1: impl Display#26317#structChange_1() for display.Display
+  impl Display#26317#test_0.structStatus: impl Display#26317#test_0.structStatus() for display.Display
+  impl Display#26317#test_1.structStatus: impl Display#26317#test_1.structStatus() for display.Display
+  impl Display#26317#test_2.structStatus: impl Display#26317#test_2.structStatus() for display.Display
+  impl Equal#26803: impl Equal#26803() for equal.Equal
+  impl Equal#26849: impl Equal#26849() for equal.Equal
+  impl Equal#26897: impl Equal#26897() for equal.Equal
+  impl Equal#26946: impl Equal#26946() for equal.Equal
+  impl Equal#26993: impl Equal#26993() for equal.Equal
+  impl Equal#27039: impl Equal#27039() for equal.Equal
+  impl Equal#27221: impl Equal#27221() for equal.Equal
+  impl Equal#27497: impl Equal#27497() for equal.Equal
+  impl Equal#27682: impl Equal#27682() for equal.Equal
+  impl Equal#27917: impl Equal#27917() for equal.Equal
+  impl Equal#27961: impl Equal#27961() for equal.Equal
+  impl Equal#28195: impl Equal#28195() for equal.Equal
+  impl Equal#28242#structChange_0: impl Equal#28242#structChange_0() for equal.Equal
+  impl Equal#28242#structChange_1: impl Equal#28242#structChange_1() for equal.Equal
+  and 22 more 0f615b8d1b34
   and 44 imported a12b54491379
-signatures bed23b8aa238
+signatures 80b46f7f9f0e
 format same
-artifact v4 74064 008e4ee7c2e3
+artifact v5 71793 dd05fb452505
 contract 47895b5c8afa
 bindings refused 16058390b976 refused
 > {"call":"block_with_installation","args":[]}
@@ -838,7 +838,7 @@ bindings refused 16058390b976 refused
 > {"call":"stored_answer","args":[]}
 < {"tuple":[{"int":"5"},{"int":"5"},{"int":"6"}]} (5, 5, 6)
 === test/lang/machines.telos
-parse ecd665b80c7e
+parse e1e09afb473b
 check: verified
   board: board() for Board
   check: fn(Int) -> Result<Int, Odd>
@@ -854,47 +854,47 @@ check: verified
   game: game() for Game
   hinge: hinge() for Hinge
   illegal_first_move: fn() -> (Result<(), GameOver | IllegalMove>, Result<String, InProgress>, Result<String, InProgress>, Result<(), GameOver | IllegalMove>, Int)
-  impl Assert#20903: impl Assert#20903(String) for test.Assert
-  impl Assert#22061: impl Assert#22061() for test.Assert
-  impl Display#26714: impl Display#26714() for display.Display
-  impl Display#26760: impl Display#26760() for display.Display
-  impl Display#26808: impl Display#26808() for display.Display
-  impl Display#26853: impl Display#26853() for display.Display
-  impl Display#26900: impl Display#26900() for display.Display
-  impl Display#26951: impl Display#26951() for display.Display
-  impl Display#27164: impl Display#27164() for display.Display
-  impl Display#27450: impl Display#27450() for display.Display
-  impl Display#27703: impl Display#27703() for display.Display
-  impl Display#28700: impl Display#28700() for display.Display
-  impl Display#28749: impl Display#28749() for display.Display
-  impl Display#29052: impl Display#29052() for display.Display
-  impl Display#29105#test_0.structStatus: impl Display#29105#test_0.structStatus() for display.Display
-  impl Display#29105#test_1.structStatus: impl Display#29105#test_1.structStatus() for display.Display
-  impl Display#29105#test_2.structStatus: impl Display#29105#test_2.structStatus() for display.Display
-  impl Equal#29591: impl Equal#29591() for equal.Equal
-  impl Equal#29637: impl Equal#29637() for equal.Equal
-  impl Equal#29685: impl Equal#29685() for equal.Equal
-  impl Equal#29734: impl Equal#29734() for equal.Equal
-  impl Equal#29781: impl Equal#29781() for equal.Equal
-  impl Equal#29827: impl Equal#29827() for equal.Equal
-  impl Equal#30009: impl Equal#30009() for equal.Equal
-  impl Equal#30285: impl Equal#30285() for equal.Equal
-  impl Equal#30470: impl Equal#30470() for equal.Equal
-  impl Equal#30705: impl Equal#30705() for equal.Equal
-  impl Equal#30749: impl Equal#30749() for equal.Equal
-  impl Equal#30983: impl Equal#30983() for equal.Equal
-  impl Equal#31030#test_0.structStatus: impl Equal#31030#test_0.structStatus() for equal.Equal
-  impl Equal#31030#test_1.structStatus: impl Equal#31030#test_1.structStatus() for equal.Equal
-  impl Equal#31030#test_2.structStatus: impl Equal#31030#test_2.structStatus() for equal.Equal
-  impl Fields#28386: impl Fields#28386() for display.Fields
-  impl Fields#28430: impl Fields#28430() for display.Fields
-  impl Snapshot#21908: impl Snapshot#21908() for test.Snapshot
+  impl Assert#20869: impl Assert#20869(String) for test.Assert
+  impl Assert#22027: impl Assert#22027() for test.Assert
+  impl Display#26643: impl Display#26643() for display.Display
+  impl Display#26689: impl Display#26689() for display.Display
+  impl Display#26737: impl Display#26737() for display.Display
+  impl Display#26782: impl Display#26782() for display.Display
+  impl Display#26829: impl Display#26829() for display.Display
+  impl Display#26880: impl Display#26880() for display.Display
+  impl Display#27093: impl Display#27093() for display.Display
+  impl Display#27379: impl Display#27379() for display.Display
+  impl Display#27632: impl Display#27632() for display.Display
+  impl Display#28629: impl Display#28629() for display.Display
+  impl Display#28678: impl Display#28678() for display.Display
+  impl Display#28981: impl Display#28981() for display.Display
+  impl Display#29034#test_0.structStatus: impl Display#29034#test_0.structStatus() for display.Display
+  impl Display#29034#test_1.structStatus: impl Display#29034#test_1.structStatus() for display.Display
+  impl Display#29034#test_2.structStatus: impl Display#29034#test_2.structStatus() for display.Display
+  impl Equal#29520: impl Equal#29520() for equal.Equal
+  impl Equal#29566: impl Equal#29566() for equal.Equal
+  impl Equal#29614: impl Equal#29614() for equal.Equal
+  impl Equal#29663: impl Equal#29663() for equal.Equal
+  impl Equal#29710: impl Equal#29710() for equal.Equal
+  impl Equal#29756: impl Equal#29756() for equal.Equal
+  impl Equal#29938: impl Equal#29938() for equal.Equal
+  impl Equal#30214: impl Equal#30214() for equal.Equal
+  impl Equal#30399: impl Equal#30399() for equal.Equal
+  impl Equal#30634: impl Equal#30634() for equal.Equal
+  impl Equal#30678: impl Equal#30678() for equal.Equal
+  impl Equal#30912: impl Equal#30912() for equal.Equal
+  impl Equal#30959#test_0.structStatus: impl Equal#30959#test_0.structStatus() for equal.Equal
+  impl Equal#30959#test_1.structStatus: impl Equal#30959#test_1.structStatus() for equal.Equal
+  impl Equal#30959#test_2.structStatus: impl Equal#30959#test_2.structStatus() for equal.Equal
+  impl Fields#28315: impl Fields#28315() for display.Fields
+  impl Fields#28359: impl Fields#28359() for display.Fields
+  impl Snapshot#21874: impl Snapshot#21874() for test.Snapshot
   light_aliased: light_aliased() for Light
   and 23 more 016fba4646bc
   and 44 imported a12b54491379
-signatures be3caf30b780
+signatures a3ff20c75cee
 format same
-artifact v4 66920 d4044d730f84
+artifact v5 64589 ef51d4b37249
 contract 54c7be9fd80f
 bindings refused 0d7ec6d14b48 refused
 > {"call":"check","args":[{"int":"3"}]}
@@ -998,7 +998,7 @@ bindings refused 0d7ec6d14b48 refused
 > {"call":"twice","args":[{"int":"1"}]}
 < {"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}} Err(Odd(3))
 === test/lang/match.telos
-parse 1a1bb725b428
+parse 73f7fe591572
 check: verified
   alias_each_alternative: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
   alias_or_pattern: fn(Result<Int, Never>) -> (Result<Int, Never>, String)
@@ -1011,50 +1011,50 @@ check: verified
   forward: fn(Bool) -> Result<Int, NotFound>
   grading: grading() for Grade
   guarded: fn(Int) -> Int
-  impl Assert#14830: impl Assert#14830(String) for test.Assert
-  impl Assert#15988: impl Assert#15988() for test.Assert
-  impl Display#20641: impl Display#20641() for display.Display
-  impl Display#20687: impl Display#20687() for display.Display
-  impl Display#20735: impl Display#20735() for display.Display
-  impl Display#20780: impl Display#20780() for display.Display
-  impl Display#20827: impl Display#20827() for display.Display
-  impl Display#20878: impl Display#20878() for display.Display
-  impl Display#21091: impl Display#21091() for display.Display
-  impl Display#21377: impl Display#21377() for display.Display
-  impl Display#21630: impl Display#21630() for display.Display
-  impl Display#22627: impl Display#22627() for display.Display
-  impl Display#22676: impl Display#22676() for display.Display
-  impl Display#22979: impl Display#22979() for display.Display
-  impl Display#23032#test_0.structStatus: impl Display#23032#test_0.structStatus() for display.Display
-  impl Display#23032#test_1.structStatus: impl Display#23032#test_1.structStatus() for display.Display
-  impl Display#23032#test_2.structStatus: impl Display#23032#test_2.structStatus() for display.Display
-  impl Equal#23518: impl Equal#23518() for equal.Equal
-  impl Equal#23564: impl Equal#23564() for equal.Equal
-  impl Equal#23612: impl Equal#23612() for equal.Equal
-  impl Equal#23661: impl Equal#23661() for equal.Equal
-  impl Equal#23708: impl Equal#23708() for equal.Equal
-  impl Equal#23754: impl Equal#23754() for equal.Equal
-  impl Equal#23936: impl Equal#23936() for equal.Equal
-  impl Equal#24212: impl Equal#24212() for equal.Equal
-  impl Equal#24397: impl Equal#24397() for equal.Equal
-  impl Equal#24632: impl Equal#24632() for equal.Equal
-  impl Equal#24676: impl Equal#24676() for equal.Equal
-  impl Equal#24910: impl Equal#24910() for equal.Equal
-  impl Equal#24957#test_0.structStatus: impl Equal#24957#test_0.structStatus() for equal.Equal
-  impl Equal#24957#test_1.structStatus: impl Equal#24957#test_1.structStatus() for equal.Equal
-  impl Equal#24957#test_2.structStatus: impl Equal#24957#test_2.structStatus() for equal.Equal
-  impl Fields#22313: impl Fields#22313() for display.Fields
-  impl Fields#22357: impl Fields#22357() for display.Fields
-  impl Snapshot#15835: impl Snapshot#15835() for test.Snapshot
+  impl Assert#14796: impl Assert#14796(String) for test.Assert
+  impl Assert#15954: impl Assert#15954() for test.Assert
+  impl Display#20570: impl Display#20570() for display.Display
+  impl Display#20616: impl Display#20616() for display.Display
+  impl Display#20664: impl Display#20664() for display.Display
+  impl Display#20709: impl Display#20709() for display.Display
+  impl Display#20756: impl Display#20756() for display.Display
+  impl Display#20807: impl Display#20807() for display.Display
+  impl Display#21020: impl Display#21020() for display.Display
+  impl Display#21306: impl Display#21306() for display.Display
+  impl Display#21559: impl Display#21559() for display.Display
+  impl Display#22556: impl Display#22556() for display.Display
+  impl Display#22605: impl Display#22605() for display.Display
+  impl Display#22908: impl Display#22908() for display.Display
+  impl Display#22961#test_0.structStatus: impl Display#22961#test_0.structStatus() for display.Display
+  impl Display#22961#test_1.structStatus: impl Display#22961#test_1.structStatus() for display.Display
+  impl Display#22961#test_2.structStatus: impl Display#22961#test_2.structStatus() for display.Display
+  impl Equal#23447: impl Equal#23447() for equal.Equal
+  impl Equal#23493: impl Equal#23493() for equal.Equal
+  impl Equal#23541: impl Equal#23541() for equal.Equal
+  impl Equal#23590: impl Equal#23590() for equal.Equal
+  impl Equal#23637: impl Equal#23637() for equal.Equal
+  impl Equal#23683: impl Equal#23683() for equal.Equal
+  impl Equal#23865: impl Equal#23865() for equal.Equal
+  impl Equal#24141: impl Equal#24141() for equal.Equal
+  impl Equal#24326: impl Equal#24326() for equal.Equal
+  impl Equal#24561: impl Equal#24561() for equal.Equal
+  impl Equal#24605: impl Equal#24605() for equal.Equal
+  impl Equal#24839: impl Equal#24839() for equal.Equal
+  impl Equal#24886#test_0.structStatus: impl Equal#24886#test_0.structStatus() for equal.Equal
+  impl Equal#24886#test_1.structStatus: impl Equal#24886#test_1.structStatus() for equal.Equal
+  impl Equal#24886#test_2.structStatus: impl Equal#24886#test_2.structStatus() for equal.Equal
+  impl Fields#22242: impl Fields#22242() for display.Fields
+  impl Fields#22286: impl Fields#22286() for display.Fields
+  impl Snapshot#15801: impl Snapshot#15801() for test.Snapshot
   in_closures_and_clauses: fn() -> (String, String, String)
   label: fn(Int) -> String
   lookup: fn(Int) -> Result<String, NotFound | Unavailable>
   main: fn() -> Result<String, test.TestsFailed>
   and 12 more 6d187ed27493
   and 44 imported a12b54491379
-signatures 47318387d58d
+signatures 04bfc738768d
 format same
-artifact v4 57914 28e2de44f830
+artifact v5 55635 58fcc6327c37
 contract 77908e0ff4fc
 bindings refused ac591bc43892 refused
 > {"call":"alias_each_alternative","args":[{"ok":{"int":"3"}}]}
@@ -1150,7 +1150,7 @@ bindings refused ac591bc43892 refused
 > {"call":"whole_and_inner","args":[{"ok":{"int":"1"}}]}
 < {"tuple":[{"ok":{"int":"1"}},{"int":"1"}]} (Ok(1), 1)
 === test/lang/provisions.telos
-parse 817c78f0865b
+parse 9ec49567d7fc
 check: verified
   a_value: a_value(Int) for A
   actual: actual(Int) for A
@@ -1160,41 +1160,41 @@ check: verified
   fail: fn() -> Result<Int, Stop>
   g_next: g_next() for G
   g_same: g_same() for G
-  impl Assert#10804: impl Assert#10804() for test.Assert
-  impl Assert#9646: impl Assert#9646(String) for test.Assert
-  impl Display#15457: impl Display#15457() for display.Display
-  impl Display#15503: impl Display#15503() for display.Display
-  impl Display#15551: impl Display#15551() for display.Display
-  impl Display#15596: impl Display#15596() for display.Display
-  impl Display#15643: impl Display#15643() for display.Display
-  impl Display#15694: impl Display#15694() for display.Display
-  impl Display#15907: impl Display#15907() for display.Display
-  impl Display#16193: impl Display#16193() for display.Display
-  impl Display#16446: impl Display#16446() for display.Display
-  impl Display#17443: impl Display#17443() for display.Display
-  impl Display#17492: impl Display#17492() for display.Display
-  impl Display#17795: impl Display#17795() for display.Display
-  impl Display#17848#test_0.structStatus: impl Display#17848#test_0.structStatus() for display.Display
-  impl Display#17848#test_1.structStatus: impl Display#17848#test_1.structStatus() for display.Display
-  impl Display#17848#test_2.structStatus: impl Display#17848#test_2.structStatus() for display.Display
-  impl Equal#18334: impl Equal#18334() for equal.Equal
-  impl Equal#18380: impl Equal#18380() for equal.Equal
-  impl Equal#18428: impl Equal#18428() for equal.Equal
-  impl Equal#18477: impl Equal#18477() for equal.Equal
-  impl Equal#18524: impl Equal#18524() for equal.Equal
-  impl Equal#18570: impl Equal#18570() for equal.Equal
-  impl Equal#18752: impl Equal#18752() for equal.Equal
-  impl Equal#19028: impl Equal#19028() for equal.Equal
-  impl Equal#19213: impl Equal#19213() for equal.Equal
-  impl Equal#19448: impl Equal#19448() for equal.Equal
-  impl Equal#19492: impl Equal#19492() for equal.Equal
-  impl Equal#19726: impl Equal#19726() for equal.Equal
-  impl Equal#19773#test_0.structStatus: impl Equal#19773#test_0.structStatus() for equal.Equal
-  impl Equal#19773#test_1.structStatus: impl Equal#19773#test_1.structStatus() for equal.Equal
-  impl Equal#19773#test_2.structStatus: impl Equal#19773#test_2.structStatus() for equal.Equal
-  impl Fields#17129: impl Fields#17129() for display.Fields
-  impl Fields#17173: impl Fields#17173() for display.Fields
-  impl Snapshot#10651: impl Snapshot#10651() for test.Snapshot
+  impl Assert#10770: impl Assert#10770() for test.Assert
+  impl Assert#9612: impl Assert#9612(String) for test.Assert
+  impl Display#15386: impl Display#15386() for display.Display
+  impl Display#15432: impl Display#15432() for display.Display
+  impl Display#15480: impl Display#15480() for display.Display
+  impl Display#15525: impl Display#15525() for display.Display
+  impl Display#15572: impl Display#15572() for display.Display
+  impl Display#15623: impl Display#15623() for display.Display
+  impl Display#15836: impl Display#15836() for display.Display
+  impl Display#16122: impl Display#16122() for display.Display
+  impl Display#16375: impl Display#16375() for display.Display
+  impl Display#17372: impl Display#17372() for display.Display
+  impl Display#17421: impl Display#17421() for display.Display
+  impl Display#17724: impl Display#17724() for display.Display
+  impl Display#17777#test_0.structStatus: impl Display#17777#test_0.structStatus() for display.Display
+  impl Display#17777#test_1.structStatus: impl Display#17777#test_1.structStatus() for display.Display
+  impl Display#17777#test_2.structStatus: impl Display#17777#test_2.structStatus() for display.Display
+  impl Equal#18263: impl Equal#18263() for equal.Equal
+  impl Equal#18309: impl Equal#18309() for equal.Equal
+  impl Equal#18357: impl Equal#18357() for equal.Equal
+  impl Equal#18406: impl Equal#18406() for equal.Equal
+  impl Equal#18453: impl Equal#18453() for equal.Equal
+  impl Equal#18499: impl Equal#18499() for equal.Equal
+  impl Equal#18681: impl Equal#18681() for equal.Equal
+  impl Equal#18957: impl Equal#18957() for equal.Equal
+  impl Equal#19142: impl Equal#19142() for equal.Equal
+  impl Equal#19377: impl Equal#19377() for equal.Equal
+  impl Equal#19421: impl Equal#19421() for equal.Equal
+  impl Equal#19655: impl Equal#19655() for equal.Equal
+  impl Equal#19702#test_0.structStatus: impl Equal#19702#test_0.structStatus() for equal.Equal
+  impl Equal#19702#test_1.structStatus: impl Equal#19702#test_1.structStatus() for equal.Equal
+  impl Equal#19702#test_2.structStatus: impl Equal#19702#test_2.structStatus() for equal.Equal
+  impl Fields#17058: impl Fields#17058() for display.Fields
+  impl Fields#17102: impl Fields#17102() for display.Fields
+  impl Snapshot#10617: impl Snapshot#10617() for test.Snapshot
   main: fn() -> Result<String, test.TestsFailed>
   one: one() for A
   outer_scope: fn() -> (Int, Int)
@@ -1204,9 +1204,9 @@ check: verified
   tests: fn() -> List<{ name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }>
   and 6 more bf79d0612c1d
   and 44 imported a12b54491379
-signatures f459975f602e
+signatures d021e592a3b7
 format same
-artifact v4 46717 7dc25d247dc2
+artifact v5 44436 72a291da3954
 contract 53bc04a20376
 bindings refused 11eba9bbd401 refused
 > {"call":"dependencies_first","args":[]}
@@ -1226,7 +1226,7 @@ bindings refused 11eba9bbd401 refused
 > {"call":"wrapped_second","args":[]}
 < {"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}} Some(4)
 === test/std/bindings.telos
-parse fb9cab3cb3c8
+parse 250aa87af4a4
 check: verified
   list.append: fn(List<'a>, 'a) -> List<'a>
   list.collect: fn('a) -> List<'b>
@@ -1250,71 +1250,71 @@ check: verified
   test_binding_patterns: fn() -> ({ left: Int, right: Int }, { left: Int }, Int, List<Int>)
 signatures a03f6c2e11be
 format same
-artifact v4 10621 296058953cb8
+artifact v5 8812 1d15474a9001
 contract 633c4e9c77a4
 bindings 790660e03c4f 662be6a78580 c35a43c75ce6
 > {"call":"test_binding_patterns","args":[]}
 < {"tuple":[{"opaque":"{ left: 2, right: 1 }"},{"opaque":"{ left: 2 }"},{"int":"2"},{"list":[{"int":"3"}]}]} ({ left: 2, right: 1 }, { left: 2 }, 2, [3])
 === test/std/cache.telos
-parse 85d3c3ec0b09
+parse 85caeafbe38c
 check: verified
   always: always(json.Json) for cache.Cache
   counted: counted() for Users
-  impl Codec#10472: impl Codec#10472() for codec.Codec
-  impl Codec#10678: impl Codec#10678() for codec.Codec
-  impl Codec#11393: impl Codec#11393() for codec.Codec
-  impl Codec#11574#json_0.structJson: impl Codec#11574#json_0.structJson() for codec.Codec
-  impl Codec#11574#json_1.structJson: impl Codec#11574#json_1.structJson() for codec.Codec
-  impl Codec#11574#json_2.structJson: impl Codec#11574#json_2.structJson() for codec.Codec
-  impl Codec#11574#json_3.structJson: impl Codec#11574#json_3.structJson() for codec.Codec
-  impl Codec#11574#json_4.structJson: impl Codec#11574#json_4.structJson() for codec.Codec
-  impl Codec#11574#json_5.structJson: impl Codec#11574#json_5.structJson() for codec.Codec
-  impl Codec#11574#json_6.structJson: impl Codec#11574#json_6.structJson() for codec.Codec
-  impl Codec#11574#structResult_0_1: impl Codec#11574#structResult_0_1() for codec.Codec
-  impl Codec#11574#structResult_0_2: impl Codec#11574#structResult_0_2() for codec.Codec
-  impl Codec#11574#structResult_1_3: impl Codec#11574#structResult_1_3() for codec.Codec
-  impl Codec#11574#codec_0.structSchema: impl Codec#11574#codec_0.structSchema() for codec.Codec
-  impl Codec#11574#codec_1.structSchema: impl Codec#11574#codec_1.structSchema() for codec.Codec
-  impl Codec#11574#codec_10.structSchema: impl Codec#11574#codec_10.structSchema() for codec.Codec
-  impl Codec#11574#codec_11.structSchema: impl Codec#11574#codec_11.structSchema() for codec.Codec
-  impl Codec#11574#codec_2.structSchema: impl Codec#11574#codec_2.structSchema() for codec.Codec
-  impl Codec#11574#codec_3.structSchema: impl Codec#11574#codec_3.structSchema() for codec.Codec
-  impl Codec#11574#codec_4.structSchema: impl Codec#11574#codec_4.structSchema() for codec.Codec
-  impl Codec#11574#codec_5.structSchema: impl Codec#11574#codec_5.structSchema() for codec.Codec
-  impl Codec#11574#codec_6.structSchema: impl Codec#11574#codec_6.structSchema() for codec.Codec
-  impl Codec#11574#codec_7.structSchema: impl Codec#11574#codec_7.structSchema() for codec.Codec
-  impl Codec#11574#codec_8.structSchema: impl Codec#11574#codec_8.structSchema() for codec.Codec
-  impl Codec#11574#codec_9.structSchema: impl Codec#11574#codec_9.structSchema() for codec.Codec
-  impl Codec#5314: impl Codec#5314() for codec.Codec
-  impl Codec#5491: impl Codec#5491() for codec.Codec
-  impl Codec#5660: impl Codec#5660() for codec.Codec
-  impl Codec#5844: impl Codec#5844() for codec.Codec
-  impl Codec#6028: impl Codec#6028() for codec.Codec
-  impl Codec#6283: impl Codec#6283() for codec.Codec
-  impl Codec#6733: impl Codec#6733() for codec.Codec
-  impl Codec#7471: impl Codec#7471() for codec.Codec
-  impl Codec#7934: impl Codec#7934() for codec.Codec
-  impl Equal#17877: impl Equal#17877() for equal.Equal
-  impl Equal#17923: impl Equal#17923() for equal.Equal
-  impl Equal#17971: impl Equal#17971() for equal.Equal
-  impl Equal#18020: impl Equal#18020() for equal.Equal
-  impl Equal#18067: impl Equal#18067() for equal.Equal
-  impl Equal#18113: impl Equal#18113() for equal.Equal
-  impl Equal#18295: impl Equal#18295() for equal.Equal
-  impl Equal#18571: impl Equal#18571() for equal.Equal
-  impl Equal#18756: impl Equal#18756() for equal.Equal
-  impl Equal#18991: impl Equal#18991() for equal.Equal
-  impl Equal#19035: impl Equal#19035() for equal.Equal
-  impl Equal#19269: impl Equal#19269() for equal.Equal
-  impl Equal#19316#json_0.structJson: impl Equal#19316#json_0.structJson() for equal.Equal
-  impl Equal#19316#json_1.structJson: impl Equal#19316#json_1.structJson() for equal.Equal
-  and 37 more 20ca2610d7cf
+  impl Codec#10054: impl Codec#10054() for codec.Codec
+  impl Codec#10749: impl Codec#10749() for codec.Codec
+  impl Codec#10930#json_0.structJson: impl Codec#10930#json_0.structJson() for codec.Codec
+  impl Codec#10930#json_1.structJson: impl Codec#10930#json_1.structJson() for codec.Codec
+  impl Codec#10930#json_2.structJson: impl Codec#10930#json_2.structJson() for codec.Codec
+  impl Codec#10930#json_3.structJson: impl Codec#10930#json_3.structJson() for codec.Codec
+  impl Codec#10930#json_4.structJson: impl Codec#10930#json_4.structJson() for codec.Codec
+  impl Codec#10930#json_5.structJson: impl Codec#10930#json_5.structJson() for codec.Codec
+  impl Codec#10930#json_6.structJson: impl Codec#10930#json_6.structJson() for codec.Codec
+  impl Codec#10930#structResult_0_1: impl Codec#10930#structResult_0_1() for codec.Codec
+  impl Codec#10930#structResult_0_2: impl Codec#10930#structResult_0_2() for codec.Codec
+  impl Codec#10930#structResult_1_3: impl Codec#10930#structResult_1_3() for codec.Codec
+  impl Codec#10930#codec_0.structSchema: impl Codec#10930#codec_0.structSchema() for codec.Codec
+  impl Codec#10930#codec_1.structSchema: impl Codec#10930#codec_1.structSchema() for codec.Codec
+  impl Codec#10930#codec_10.structSchema: impl Codec#10930#codec_10.structSchema() for codec.Codec
+  impl Codec#10930#codec_11.structSchema: impl Codec#10930#codec_11.structSchema() for codec.Codec
+  impl Codec#10930#codec_2.structSchema: impl Codec#10930#codec_2.structSchema() for codec.Codec
+  impl Codec#10930#codec_3.structSchema: impl Codec#10930#codec_3.structSchema() for codec.Codec
+  impl Codec#10930#codec_4.structSchema: impl Codec#10930#codec_4.structSchema() for codec.Codec
+  impl Codec#10930#codec_5.structSchema: impl Codec#10930#codec_5.structSchema() for codec.Codec
+  impl Codec#10930#codec_6.structSchema: impl Codec#10930#codec_6.structSchema() for codec.Codec
+  impl Codec#10930#codec_7.structSchema: impl Codec#10930#codec_7.structSchema() for codec.Codec
+  impl Codec#10930#codec_8.structSchema: impl Codec#10930#codec_8.structSchema() for codec.Codec
+  impl Codec#10930#codec_9.structSchema: impl Codec#10930#codec_9.structSchema() for codec.Codec
+  impl Codec#5166: impl Codec#5166() for codec.Codec
+  impl Codec#5343: impl Codec#5343() for codec.Codec
+  impl Codec#5512: impl Codec#5512() for codec.Codec
+  impl Codec#5696: impl Codec#5696() for codec.Codec
+  impl Codec#5880: impl Codec#5880() for codec.Codec
+  impl Codec#6135: impl Codec#6135() for codec.Codec
+  impl Codec#6534: impl Codec#6534() for codec.Codec
+  impl Codec#7056: impl Codec#7056() for codec.Codec
+  impl Codec#7491: impl Codec#7491() for codec.Codec
+  impl Codec#9848: impl Codec#9848() for codec.Codec
+  impl Equal#12127: impl Equal#12127() for equal.Equal
+  impl Equal#12173: impl Equal#12173() for equal.Equal
+  impl Equal#12221: impl Equal#12221() for equal.Equal
+  impl Equal#12270: impl Equal#12270() for equal.Equal
+  impl Equal#12317: impl Equal#12317() for equal.Equal
+  impl Equal#12363: impl Equal#12363() for equal.Equal
+  impl Equal#12545: impl Equal#12545() for equal.Equal
+  impl Equal#12821: impl Equal#12821() for equal.Equal
+  impl Equal#13006: impl Equal#13006() for equal.Equal
+  impl Equal#13241: impl Equal#13241() for equal.Equal
+  impl Equal#13285: impl Equal#13285() for equal.Equal
+  impl Equal#13519: impl Equal#13519() for equal.Equal
+  impl Equal#13566#json_0.structJson: impl Equal#13566#json_0.structJson() for equal.Equal
+  impl Equal#13566#json_1.structJson: impl Equal#13566#json_1.structJson() for equal.Equal
+  and 37 more a7bf30325227
   and 26 imported 72df6949b054
-signatures 05743d153a98
+signatures f0472bf6b913
 format same
-artifact v4 139964 f4afd8f8ca0d
-contract 667a7fdc7b83
-bindings 9766ea39c981 48ac5672c03c 3d8232dccb94
+artifact v5 131291 b752c58901e9
+contract fb4dc07d4bad
+bindings 829c72907701 e6b976396a2c 28bc23c79abb
 > {"call":"test_answer_that_does_not_fit","args":[]}
 < {"tuple":[{"string":"old"},{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}}]} (\"old\", Some(1))
 > {"call":"test_errors_are_asked_again","args":[]}
@@ -1326,7 +1326,7 @@ bindings 9766ea39c981 48ac5672c03c 3d8232dccb94
 > {"call":"test_nothing_kept","args":[]}
 < {"tuple":[{"string":"user 1, call 1"},{"string":"user 1, call 2"}]} (\"user 1, call 1\", \"user 1, call 2\")
 === test/std/cli.telos
-parse 27f870179f61
+parse 4afd47a93b45
 check: verified
   app: fn() -> cli.Command<String>
   describe_add: fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> String
@@ -1336,53 +1336,53 @@ check: verified
   greet: fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> { code: Int, stderr: String, stdout: String }
   handled: fn(List<String>) -> String
   has_line: fn(String, String) -> Bool
-  impl Assert#76981: impl Assert#76981(String) for test.Assert
-  impl Assert#78139: impl Assert#78139() for test.Assert
-  impl Display#82792: impl Display#82792() for display.Display
-  impl Display#82838: impl Display#82838() for display.Display
-  impl Display#82886: impl Display#82886() for display.Display
-  impl Display#82931: impl Display#82931() for display.Display
-  impl Display#82978: impl Display#82978() for display.Display
-  impl Display#83029: impl Display#83029() for display.Display
-  impl Display#83242: impl Display#83242() for display.Display
-  impl Display#83528: impl Display#83528() for display.Display
-  impl Display#83781: impl Display#83781() for display.Display
-  impl Display#84778: impl Display#84778() for display.Display
-  impl Display#84827: impl Display#84827() for display.Display
-  impl Display#85130: impl Display#85130() for display.Display
-  impl Display#85183#cli_0.structCommand: impl Display#85183#cli_0.structCommand() for display.Display
-  impl Display#85183#cli_1.structCommand: impl Display#85183#cli_1.structCommand() for display.Display
-  impl Display#85183#cli_0.structKind: impl Display#85183#cli_0.structKind() for display.Display
-  impl Display#85183#cli_1.structKind: impl Display#85183#cli_1.structKind() for display.Display
-  impl Display#85183#cli_2.structKind: impl Display#85183#cli_2.structKind() for display.Display
-  impl Display#85183#cli_3.structKind: impl Display#85183#cli_3.structKind() for display.Display
-  impl Display#85183#cli_0.structOutcome: impl Display#85183#cli_0.structOutcome() for display.Display
-  impl Display#85183#cli_1.structOutcome: impl Display#85183#cli_1.structOutcome() for display.Display
-  impl Display#85183#cli_2.structOutcome: impl Display#85183#cli_2.structOutcome() for display.Display
-  impl Display#85183#cli_0.structParsed: impl Display#85183#cli_0.structParsed() for display.Display
-  impl Display#85183#cli_1.structParsed: impl Display#85183#cli_1.structParsed() for display.Display
-  impl Display#85183#cli_2.structParsed: impl Display#85183#cli_2.structParsed() for display.Display
-  impl Display#85183#cli_0.structRole: impl Display#85183#cli_0.structRole() for display.Display
-  impl Display#85183#cli_1.structRole: impl Display#85183#cli_1.structRole() for display.Display
-  impl Display#85183#cli_2.structRole: impl Display#85183#cli_2.structRole() for display.Display
-  impl Display#85183#test_0.structStatus: impl Display#85183#test_0.structStatus() for display.Display
-  impl Display#85183#test_1.structStatus: impl Display#85183#test_1.structStatus() for display.Display
-  impl Display#85183#test_2.structStatus: impl Display#85183#test_2.structStatus() for display.Display
-  impl Display#85183#cli_0.structValue: impl Display#85183#cli_0.structValue() for display.Display
-  impl Display#85183#cli_1.structValue: impl Display#85183#cli_1.structValue() for display.Display
-  impl Display#85183#cli_2.structValue: impl Display#85183#cli_2.structValue() for display.Display
-  impl Equal#85669: impl Equal#85669() for equal.Equal
-  impl Equal#85715: impl Equal#85715() for equal.Equal
-  impl Equal#85763: impl Equal#85763() for equal.Equal
-  impl Equal#85812: impl Equal#85812() for equal.Equal
-  impl Equal#85859: impl Equal#85859() for equal.Equal
-  impl Equal#85905: impl Equal#85905() for equal.Equal
-  impl Equal#86087: impl Equal#86087() for equal.Equal
-  and 40 more 04e0d3d55de6
+  impl Assert#74529: impl Assert#74529(String) for test.Assert
+  impl Assert#75687: impl Assert#75687() for test.Assert
+  impl Display#80303: impl Display#80303() for display.Display
+  impl Display#80349: impl Display#80349() for display.Display
+  impl Display#80397: impl Display#80397() for display.Display
+  impl Display#80442: impl Display#80442() for display.Display
+  impl Display#80489: impl Display#80489() for display.Display
+  impl Display#80540: impl Display#80540() for display.Display
+  impl Display#80753: impl Display#80753() for display.Display
+  impl Display#81039: impl Display#81039() for display.Display
+  impl Display#81292: impl Display#81292() for display.Display
+  impl Display#82289: impl Display#82289() for display.Display
+  impl Display#82338: impl Display#82338() for display.Display
+  impl Display#82641: impl Display#82641() for display.Display
+  impl Display#82694#cli_0.structCommand: impl Display#82694#cli_0.structCommand() for display.Display
+  impl Display#82694#cli_1.structCommand: impl Display#82694#cli_1.structCommand() for display.Display
+  impl Display#82694#cli_0.structKind: impl Display#82694#cli_0.structKind() for display.Display
+  impl Display#82694#cli_1.structKind: impl Display#82694#cli_1.structKind() for display.Display
+  impl Display#82694#cli_2.structKind: impl Display#82694#cli_2.structKind() for display.Display
+  impl Display#82694#cli_3.structKind: impl Display#82694#cli_3.structKind() for display.Display
+  impl Display#82694#cli_0.structOutcome: impl Display#82694#cli_0.structOutcome() for display.Display
+  impl Display#82694#cli_1.structOutcome: impl Display#82694#cli_1.structOutcome() for display.Display
+  impl Display#82694#cli_2.structOutcome: impl Display#82694#cli_2.structOutcome() for display.Display
+  impl Display#82694#cli_0.structParsed: impl Display#82694#cli_0.structParsed() for display.Display
+  impl Display#82694#cli_1.structParsed: impl Display#82694#cli_1.structParsed() for display.Display
+  impl Display#82694#cli_2.structParsed: impl Display#82694#cli_2.structParsed() for display.Display
+  impl Display#82694#cli_0.structRole: impl Display#82694#cli_0.structRole() for display.Display
+  impl Display#82694#cli_1.structRole: impl Display#82694#cli_1.structRole() for display.Display
+  impl Display#82694#cli_2.structRole: impl Display#82694#cli_2.structRole() for display.Display
+  impl Display#82694#test_0.structStatus: impl Display#82694#test_0.structStatus() for display.Display
+  impl Display#82694#test_1.structStatus: impl Display#82694#test_1.structStatus() for display.Display
+  impl Display#82694#test_2.structStatus: impl Display#82694#test_2.structStatus() for display.Display
+  impl Display#82694#cli_0.structValue: impl Display#82694#cli_0.structValue() for display.Display
+  impl Display#82694#cli_1.structValue: impl Display#82694#cli_1.structValue() for display.Display
+  impl Display#82694#cli_2.structValue: impl Display#82694#cli_2.structValue() for display.Display
+  impl Equal#83180: impl Equal#83180() for equal.Equal
+  impl Equal#83226: impl Equal#83226() for equal.Equal
+  impl Equal#83274: impl Equal#83274() for equal.Equal
+  impl Equal#83323: impl Equal#83323() for equal.Equal
+  impl Equal#83370: impl Equal#83370() for equal.Equal
+  impl Equal#83416: impl Equal#83416() for equal.Equal
+  impl Equal#83598: impl Equal#83598() for equal.Equal
+  and 40 more 7c0d27fa9d0a
   and 167 imported ea4252cd56bb
-signatures 2a192e54e52d
+signatures a9c85c7033c5
 format same
-artifact v4 257285 ae92a66416e7
+artifact v5 252971 aedf65559c64
 contract 2f5f91070fd3
 bindings refused e33ea14c26dd refused
 > {"call":"app","args":[]}
@@ -1414,47 +1414,47 @@ bindings refused e33ea14c26dd refused
 > {"call":"usage_message","args":[{"list":[]}]}
 < {"string":"a command is required"} \"a command is required\"
 === test/std/codec.telos
-parse 9e2ea6419d36
+parse 173b49236ad1
 check: verified
   event: fn(json.Json) -> Result<Event, codec.DecodeError>
-  impl Codec#10086: impl Codec#10086() for codec.Codec
-  impl Codec#10801: impl Codec#10801() for codec.Codec
-  impl Codec#10982#structEvent_0: impl Codec#10982#structEvent_0() for codec.Codec
-  impl Codec#10982#structEvent_1: impl Codec#10982#structEvent_1() for codec.Codec
-  impl Codec#10982#structEvent_2: impl Codec#10982#structEvent_2() for codec.Codec
-  impl Codec#10982#json_0.structJson: impl Codec#10982#json_0.structJson() for codec.Codec
-  impl Codec#10982#json_1.structJson: impl Codec#10982#json_1.structJson() for codec.Codec
-  impl Codec#10982#json_2.structJson: impl Codec#10982#json_2.structJson() for codec.Codec
-  impl Codec#10982#json_3.structJson: impl Codec#10982#json_3.structJson() for codec.Codec
-  impl Codec#10982#json_4.structJson: impl Codec#10982#json_4.structJson() for codec.Codec
-  impl Codec#10982#json_5.structJson: impl Codec#10982#json_5.structJson() for codec.Codec
-  impl Codec#10982#json_6.structJson: impl Codec#10982#json_6.structJson() for codec.Codec
-  impl Codec#10982#codec_0.structSchema: impl Codec#10982#codec_0.structSchema() for codec.Codec
-  impl Codec#10982#codec_1.structSchema: impl Codec#10982#codec_1.structSchema() for codec.Codec
-  impl Codec#10982#codec_10.structSchema: impl Codec#10982#codec_10.structSchema() for codec.Codec
-  impl Codec#10982#codec_11.structSchema: impl Codec#10982#codec_11.structSchema() for codec.Codec
-  impl Codec#10982#codec_2.structSchema: impl Codec#10982#codec_2.structSchema() for codec.Codec
-  impl Codec#10982#codec_3.structSchema: impl Codec#10982#codec_3.structSchema() for codec.Codec
-  impl Codec#10982#codec_4.structSchema: impl Codec#10982#codec_4.structSchema() for codec.Codec
-  impl Codec#10982#codec_5.structSchema: impl Codec#10982#codec_5.structSchema() for codec.Codec
-  impl Codec#10982#codec_6.structSchema: impl Codec#10982#codec_6.structSchema() for codec.Codec
-  impl Codec#10982#codec_7.structSchema: impl Codec#10982#codec_7.structSchema() for codec.Codec
-  impl Codec#10982#codec_8.structSchema: impl Codec#10982#codec_8.structSchema() for codec.Codec
-  impl Codec#10982#codec_9.structSchema: impl Codec#10982#codec_9.structSchema() for codec.Codec
-  impl Codec#10982#structTree_0: impl Codec#10982#structTree_0() for codec.Codec
-  impl Codec#10982#structTree_1: impl Codec#10982#structTree_1() for codec.Codec
-  impl Codec#4722: impl Codec#4722() for codec.Codec
-  impl Codec#4899: impl Codec#4899() for codec.Codec
-  impl Codec#5068: impl Codec#5068() for codec.Codec
-  impl Codec#5252: impl Codec#5252() for codec.Codec
-  impl Codec#5436: impl Codec#5436() for codec.Codec
-  impl Codec#5691: impl Codec#5691() for codec.Codec
-  impl Codec#6141: impl Codec#6141() for codec.Codec
-  impl Codec#6879: impl Codec#6879() for codec.Codec
-  impl Codec#7342: impl Codec#7342() for codec.Codec
-  impl Codec#9880: impl Codec#9880() for codec.Codec
-  impl Fields#9211: impl Fields#9211() for codec.Fields
-  impl Fields#9326: impl Fields#9326() for codec.Fields
+  impl Codec#10289: impl Codec#10289() for codec.Codec
+  impl Codec#10470#structEvent_0: impl Codec#10470#structEvent_0() for codec.Codec
+  impl Codec#10470#structEvent_1: impl Codec#10470#structEvent_1() for codec.Codec
+  impl Codec#10470#structEvent_2: impl Codec#10470#structEvent_2() for codec.Codec
+  impl Codec#10470#json_0.structJson: impl Codec#10470#json_0.structJson() for codec.Codec
+  impl Codec#10470#json_1.structJson: impl Codec#10470#json_1.structJson() for codec.Codec
+  impl Codec#10470#json_2.structJson: impl Codec#10470#json_2.structJson() for codec.Codec
+  impl Codec#10470#json_3.structJson: impl Codec#10470#json_3.structJson() for codec.Codec
+  impl Codec#10470#json_4.structJson: impl Codec#10470#json_4.structJson() for codec.Codec
+  impl Codec#10470#json_5.structJson: impl Codec#10470#json_5.structJson() for codec.Codec
+  impl Codec#10470#json_6.structJson: impl Codec#10470#json_6.structJson() for codec.Codec
+  impl Codec#10470#codec_0.structSchema: impl Codec#10470#codec_0.structSchema() for codec.Codec
+  impl Codec#10470#codec_1.structSchema: impl Codec#10470#codec_1.structSchema() for codec.Codec
+  impl Codec#10470#codec_10.structSchema: impl Codec#10470#codec_10.structSchema() for codec.Codec
+  impl Codec#10470#codec_11.structSchema: impl Codec#10470#codec_11.structSchema() for codec.Codec
+  impl Codec#10470#codec_2.structSchema: impl Codec#10470#codec_2.structSchema() for codec.Codec
+  impl Codec#10470#codec_3.structSchema: impl Codec#10470#codec_3.structSchema() for codec.Codec
+  impl Codec#10470#codec_4.structSchema: impl Codec#10470#codec_4.structSchema() for codec.Codec
+  impl Codec#10470#codec_5.structSchema: impl Codec#10470#codec_5.structSchema() for codec.Codec
+  impl Codec#10470#codec_6.structSchema: impl Codec#10470#codec_6.structSchema() for codec.Codec
+  impl Codec#10470#codec_7.structSchema: impl Codec#10470#codec_7.structSchema() for codec.Codec
+  impl Codec#10470#codec_8.structSchema: impl Codec#10470#codec_8.structSchema() for codec.Codec
+  impl Codec#10470#codec_9.structSchema: impl Codec#10470#codec_9.structSchema() for codec.Codec
+  impl Codec#10470#structTree_0: impl Codec#10470#structTree_0() for codec.Codec
+  impl Codec#10470#structTree_1: impl Codec#10470#structTree_1() for codec.Codec
+  impl Codec#4706: impl Codec#4706() for codec.Codec
+  impl Codec#4883: impl Codec#4883() for codec.Codec
+  impl Codec#5052: impl Codec#5052() for codec.Codec
+  impl Codec#5236: impl Codec#5236() for codec.Codec
+  impl Codec#5420: impl Codec#5420() for codec.Codec
+  impl Codec#5675: impl Codec#5675() for codec.Codec
+  impl Codec#6074: impl Codec#6074() for codec.Codec
+  impl Codec#6596: impl Codec#6596() for codec.Codec
+  impl Codec#7031: impl Codec#7031() for codec.Codec
+  impl Codec#9388: impl Codec#9388() for codec.Codec
+  impl Codec#9594: impl Codec#9594() for codec.Codec
+  impl Fields#8739: impl Fields#8739() for codec.Fields
+  impl Fields#8854: impl Fields#8854() for codec.Fields
   inspect: fn('a) -> (json.Json, Result<'a, codec.DecodeError>, codec.Schema)
   ints: fn(json.Json) -> Result<List<Int>, codec.DecodeError>
   optional: fn(json.Json) -> Result<Int?, codec.DecodeError>
@@ -1467,12 +1467,12 @@ check: verified
   test_object_order: fn() -> (Result<{ a: Int, b: String }, codec.DecodeError>, json.Json)
   test_pair: fn() -> (json.Json, Result<(String, Int?), codec.DecodeError>, codec.Schema)
   and 5 more 1f0722f65c6a
-  and 18 imported 5ccf3cda23ab
-signatures 3059e4c8baa0
+  and 5 imported 3ba3a5de5b23
+signatures 343e1b585c80
 format same
-artifact v4 79469 2045e9418eb8
-contract af620dc8ca54
-bindings refused 18246d8ca2c8 3719f385fbbb
+artifact v5 67761 2e0900d9bc46
+contract 94a7b36ec401
+bindings refused fa6f4f077d8f 2ceec1738e41
 > {"call":"event","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
 < {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
 > {"call":"event","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
@@ -1518,7 +1518,7 @@ bindings refused 18246d8ca2c8 3719f385fbbb
 > {"call":"test_tags","args":[]}
 < {"tuple":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Count"},{"variant":{"family":"Json@std/jso... 1851 characters c02a26e8b954
 === test/std/completion.telos
-parse 2137bd834071
+parse 709fd4cf2ff2
 check: verified
   checked: fn(Int) -> Result<Int, Negative>
   choose: fn('a, Bool) -> 'a?
@@ -1536,12 +1536,12 @@ check: verified
   test_generic: fn() -> (Int?, Int?, 'a??, 'b??, Int?)
   test_mixed: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>)
   test_propagation: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int, Negative>, Result<Int, Negative>)
-  and 35 imported 01c377120093
-signatures 1f5623ed1f8e
+  and 22 imported c7da4d008488
+signatures e08bc943a57d
 format same
-artifact v4 18248 63de04115ad2
-contract fe5d9ccc04ff
-bindings 595d0e322d8f d9ef9bc02274 b2de88b65fa0
+artifact v5 11073 e2dc60882f18
+contract 6dd71ccb540e
+bindings d194c9800c90 a9ff420d64a2 d9f79994d394
 > {"call":"checked","args":[{"int":"3"}]}
 < {"ok":{"int":"3"}} Ok(3)
 > {"call":"checked","args":[{"int":"0"}]}
@@ -1603,29 +1603,29 @@ bindings 595d0e322d8f d9ef9bc02274 b2de88b65fa0
 > {"call":"test_propagation","args":[]}
 < {"tuple":[{"err":{"error":{"fields":[{"int":"-1"}],"name":"Negative"}}},{"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}},{"ok":{"variant":{"family":"Option","fields":[{"i... 364 characters 93c81029d553
 === test/std/display.telos
-parse f1a03c92e40a
+parse 648fdccfdedf
 check: verified
   event_name: event_name() for display.Display
   hide: hide() for display.Display
-  impl Display#6543: impl Display#6543() for display.Display
-  impl Display#6589: impl Display#6589() for display.Display
-  impl Display#6637: impl Display#6637() for display.Display
-  impl Display#6682: impl Display#6682() for display.Display
-  impl Display#6729: impl Display#6729() for display.Display
-  impl Display#6780: impl Display#6780() for display.Display
-  impl Display#6993: impl Display#6993() for display.Display
-  impl Display#7279: impl Display#7279() for display.Display
-  impl Display#7532: impl Display#7532() for display.Display
-  impl Display#8529: impl Display#8529() for display.Display
-  impl Display#8578: impl Display#8578() for display.Display
-  impl Display#8881: impl Display#8881() for display.Display
-  impl Display#8934#structChoice_0: impl Display#8934#structChoice_0() for display.Display
-  impl Display#8934#structChoice_1: impl Display#8934#structChoice_1() for display.Display
-  impl Display#8934#structEvent_0: impl Display#8934#structEvent_0() for display.Display
-  impl Display#8934#structEvent_1: impl Display#8934#structEvent_1() for display.Display
-  impl Display#8934#structEvent_2: impl Display#8934#structEvent_2() for display.Display
-  impl Fields#8215: impl Fields#8215() for display.Fields
-  impl Fields#8259: impl Fields#8259() for display.Fields
+  impl Display#5000: impl Display#5000() for display.Display
+  impl Display#5046: impl Display#5046() for display.Display
+  impl Display#5094: impl Display#5094() for display.Display
+  impl Display#5139: impl Display#5139() for display.Display
+  impl Display#5186: impl Display#5186() for display.Display
+  impl Display#5237: impl Display#5237() for display.Display
+  impl Display#5450: impl Display#5450() for display.Display
+  impl Display#5736: impl Display#5736() for display.Display
+  impl Display#5989: impl Display#5989() for display.Display
+  impl Display#6986: impl Display#6986() for display.Display
+  impl Display#7035: impl Display#7035() for display.Display
+  impl Display#7338: impl Display#7338() for display.Display
+  impl Display#7391#structChoice_0: impl Display#7391#structChoice_0() for display.Display
+  impl Display#7391#structChoice_1: impl Display#7391#structChoice_1() for display.Display
+  impl Display#7391#structEvent_0: impl Display#7391#structEvent_0() for display.Display
+  impl Display#7391#structEvent_1: impl Display#7391#structEvent_1() for display.Display
+  impl Display#7391#structEvent_2: impl Display#7391#structEvent_2() for display.Display
+  impl Fields#6672: impl Fields#6672() for display.Fields
+  impl Fields#6716: impl Fields#6716() for display.Fields
   test_collections: fn() -> (String, String, String, String)
   test_primitives: fn() -> (String, String, String, String, String)
   test_records: fn() -> Bool
@@ -1633,9 +1633,9 @@ check: verified
   test_scoped: fn() -> (Bool, String)
   test_variants: fn() -> List<String>
   and 15 imported 1bb0317a2c92
-signatures 51b12a898ec9
+signatures 9dd21900b456
 format same
-artifact v4 25467 ea4756b96be7
+artifact v5 23658 e0e817ad8289
 contract a697cbe192c5
 bindings 1098d5bf5e68 12b048d11d28 8cbf101986ec
 > {"call":"test_collections","args":[]}
@@ -1651,7 +1651,7 @@ bindings 1098d5bf5e68 12b048d11d28 8cbf101986ec
 > {"call":"test_variants","args":[]}
 < {"list":[{"string":"Data(1)"},{"string":"Move((2, hi))"},{"string":"End(())"}]} [\"Data(1)\", \"Move((2, hi))\", \"End(())\"]
 === test/std/equal.telos
-parse 4edd514770ed
+parse f8fa97bd56a6
 check: verified
   impl Equal#1734: impl Equal#1734() for equal.Equal
   impl Equal#1780: impl Equal#1780() for equal.Equal
@@ -1679,7 +1679,7 @@ check: verified
   and 14 imported df9cb15e4452
 signatures 9f574ec6d76a
 format same
-artifact v4 34047 db4e3abf5586
+artifact v5 32238 653380fd08c2
 contract 9eb090b425c4
 bindings ec89017220b3 866d826ecc6d d91b06de357c
 > {"call":"test_last_variant","args":[]}
@@ -1695,14 +1695,14 @@ bindings ec89017220b3 866d826ecc6d d91b06de357c
 > {"call":"test_variants","args":[]}
 < {"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":false},{"bool":true}]} (true, false, false, false, true)
 === test/std/imports.telos
-parse 3a1228c2ec5d
+parse b19bd5a597cd
 check: verified
-  impl Iterate#17028: impl Iterate#17028() for Iterate
-  impl Iterate#17679: impl Iterate#17679() for Iterate
-  impl Iterate#18396: impl Iterate#18396() for Iterate
-  impl Iterate#19588: impl Iterate#19588() for Iterate
-  impl Iterate#20319: impl Iterate#20319() for Iterate
-  impl Iterate#20973: impl Iterate#20973() for Iterate
+  impl Iterate#14132: impl Iterate#14132() for Iterate
+  impl Iterate#14783: impl Iterate#14783() for Iterate
+  impl Iterate#15500: impl Iterate#15500() for Iterate
+  impl Iterate#16692: impl Iterate#16692() for Iterate
+  impl Iterate#17423: impl Iterate#17423() for Iterate
+  impl Iterate#18077: impl Iterate#18077() for Iterate
   map: fn(Int) -> Int
   square_root_free: fn(Int) -> Result<Int, int.NegativeExponent>
   test_function_values: fn() -> (List<(String, Int)>, List<Bool>)
@@ -1710,10 +1710,10 @@ check: verified
   test_readme_example: fn() -> Int
   test_renamed: fn() -> (Int, Int?)
   test_same_names: fn() -> (Int?, Result<Int, Missing>, Int, Int)
-  and 72 imported 5c4345588d6e
-signatures 23b350a6fcf6
+  and 72 imported 99bba964c8de
+signatures 640bed77b9c9
 format same
-artifact v4 33834 4cf3ed40d36f
+artifact v5 30281 056ceedfbaa8
 contract af27d49c6695
 bindings ed729f557904 e00398ab283a 3327df28e1fc
 > {"call":"map","args":[{"int":"3"}]}
@@ -1739,7 +1739,7 @@ bindings ed729f557904 e00398ab283a 3327df28e1fc
 > {"call":"test_same_names","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"ok":{"int":"3"}},{"int":"1"},{"int":"500"}]} (Some(2), Ok(3), 1, 500)
 === test/std/int.telos
-parse bb5d5769cd02
+parse 6a486cd77a2b
 check: verified
   area_of_square: fn(Int) -> Result<Int, int.NegativeExponent>
   test_abs: fn() -> (Int, Int, Int, Int)
@@ -1758,7 +1758,7 @@ check: verified
   and 25 imported 19fa9b32c042
 signatures 4b0aa6017f38
 format same
-artifact v4 15551 bdf46a20e0b5
+artifact v5 13742 3512bd7b3b73
 contract ace1ae0f7eac
 bindings 42592d53cf46 ca963185d1c6 21c69f41dbb4
 > {"call":"area_of_square","args":[{"int":"3"}]}
@@ -1770,7 +1770,7 @@ bindings 42592d53cf46 ca963185d1c6 21c69f41dbb4
 > {"call":"test_abs","args":[]}
 < {"tuple":[{"int":"5"},{"int":"5"},{"int":"0"},{"int":"123456789012345678901234567890"}]} (5, 5, 0, 123456789012345678901234567890)
 > {"call":"test_div_floor_by_zero","args":[]}
-< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[9295,9296]}}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[7752,7753]}}
 > {"call":"test_div_mod_floor","args":[]}
 < {"tuple":[{"tuple":[{"int":"3"},{"int":"-4"},{"int":"-4"},{"int":"3"}]},{"tuple":[{"int":"3"},{"int":"-3"},{"int":"-3"},{"int":"3"}]},{"tuple":[{"int":"1"},{"int":"2"},{"int":"-2"},{"in... 326 characters a99ed56ba424
 > {"call":"test_div_mod_floor_exact","args":[]}
@@ -1780,7 +1780,7 @@ bindings 42592d53cf46 ca963185d1c6 21c69f41dbb4
 > {"call":"test_min_max_clamp","args":[]}
 < {"tuple":[{"int":"-2"},{"int":"7"},{"int":"4"},{"int":"4"},{"int":"0"},{"int":"10"},{"int":"5"},{"int":"3"}]} (-2, 7, 4, 4, 0, 10, 5, 3)
 > {"call":"test_mod_floor_by_zero","args":[]}
-< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in %","span":[9592,9593]}}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in %","span":[8049,8050]}}
 > {"call":"test_mod_floor_wraps","args":[]}
 < {"list":[{"int":"4"},{"int":"0"},{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"},{"int":"0"}]} [4, 0, 1, 2, 3, 4, 0]
 > {"call":"test_parity","args":[]}
@@ -1794,7 +1794,7 @@ bindings 42592d53cf46 ca963185d1c6 21c69f41dbb4
 > {"call":"test_sign","args":[]}
 < {"tuple":[{"int":"-1"},{"int":"0"},{"int":"1"}]} (-1, 0, 1)
 === test/std/iterate.telos
-parse 0e00ce66be23
+parse d97e031d74f8
 check: verified
   backwards: backwards() for Iterate
   counting: counting(Int) for Counter
@@ -1802,12 +1802,12 @@ check: verified
   deferred_callbacks: fn() -> iterate.Taken<iterate.Mapped<iterate.Filtered<Range, fn('a) -> Bool>, fn(Int) -> Int>>
   enabled: enabled(Bool) for Read
   feed: feed(Int) for Iterate
-  impl Iterate#15425: impl Iterate#15425() for Iterate
-  impl Iterate#16076: impl Iterate#16076() for Iterate
-  impl Iterate#16793: impl Iterate#16793() for Iterate
-  impl Iterate#17985: impl Iterate#17985() for Iterate
-  impl Iterate#18716: impl Iterate#18716() for Iterate
-  impl Iterate#19370: impl Iterate#19370() for Iterate
+  impl Iterate#13882: impl Iterate#13882() for Iterate
+  impl Iterate#14533: impl Iterate#14533() for Iterate
+  impl Iterate#15250: impl Iterate#15250() for Iterate
+  impl Iterate#16442: impl Iterate#16442() for Iterate
+  impl Iterate#17173: impl Iterate#17173() for Iterate
+  impl Iterate#17827: impl Iterate#17827() for Iterate
   impl Iterate#307: impl Iterate#307() for Iterate
   numbers: numbers(Int) for Read
   project: fn('a, fn('b) -> 'c) -> List<'c>
@@ -1831,9 +1831,9 @@ check: verified
   test_views: fn() -> (List<(Int, String)>, List<Int>, List<Int>, List<(Int, String)>)
   test_zip_demand: fn() -> (List<(Int, Int)>, Int, List<(Int, Int)>, Int)
   and 32 imported 199c9ecc519f
-signatures 158ff36992af
+signatures 8d93efe9511a
 format same
-artifact v4 39249 70bbf32f9343
+artifact v5 37233 57fa695de283
 contract 3913ab13b5d2
 bindings 7c41925b3f60 589aa8976c93 1b3cba4ac25d
 > {"call":"deferred","args":[]}
@@ -1875,63 +1875,63 @@ bindings 7c41925b3f60 589aa8976c93 1b3cba4ac25d
 > {"call":"test_zip_demand","args":[]}
 < {"tuple":[{"list":[{"tuple":[{"int":"0"},{"int":"7"}]}]},{"int":"2"},{"list":[{"tuple":[{"int":"7"},{"int":"0"}]}]},{"int":"3"}]} ([(0, 7)], 2, [(7, 0)], 3)
 === test/std/laws-cli.telos
-parse eb340909985f
+parse 5c48ffb3cffc
 check: verified
   accepted: fn(List<String>, fn({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) -> ()) -> ()
-  impl Assert#83941: impl Assert#83941(String) for test.Assert
-  impl Assert#85099: impl Assert#85099() for test.Assert
-  impl Display#75000: impl Display#75000() for display.Display
-  impl Display#75046: impl Display#75046() for display.Display
-  impl Display#75094: impl Display#75094() for display.Display
-  impl Display#75139: impl Display#75139() for display.Display
-  impl Display#75186: impl Display#75186() for display.Display
-  impl Display#75237: impl Display#75237() for display.Display
-  impl Display#75450: impl Display#75450() for display.Display
-  impl Display#75736: impl Display#75736() for display.Display
-  impl Display#75989: impl Display#75989() for display.Display
-  impl Display#76986: impl Display#76986() for display.Display
-  impl Display#77035: impl Display#77035() for display.Display
-  impl Display#77338: impl Display#77338() for display.Display
-  impl Display#77391#cli_0.structCommand: impl Display#77391#cli_0.structCommand() for display.Display
-  impl Display#77391#cli_1.structCommand: impl Display#77391#cli_1.structCommand() for display.Display
-  impl Display#77391#cli_0.structKind: impl Display#77391#cli_0.structKind() for display.Display
-  impl Display#77391#cli_1.structKind: impl Display#77391#cli_1.structKind() for display.Display
-  impl Display#77391#cli_2.structKind: impl Display#77391#cli_2.structKind() for display.Display
-  impl Display#77391#cli_3.structKind: impl Display#77391#cli_3.structKind() for display.Display
-  impl Display#77391#cli_0.structOutcome: impl Display#77391#cli_0.structOutcome() for display.Display
-  impl Display#77391#cli_1.structOutcome: impl Display#77391#cli_1.structOutcome() for display.Display
-  impl Display#77391#cli_2.structOutcome: impl Display#77391#cli_2.structOutcome() for display.Display
-  impl Display#77391#cli_0.structParsed: impl Display#77391#cli_0.structParsed() for display.Display
-  impl Display#77391#cli_1.structParsed: impl Display#77391#cli_1.structParsed() for display.Display
-  impl Display#77391#cli_2.structParsed: impl Display#77391#cli_2.structParsed() for display.Display
-  impl Display#77391#cli_0.structRole: impl Display#77391#cli_0.structRole() for display.Display
-  impl Display#77391#cli_1.structRole: impl Display#77391#cli_1.structRole() for display.Display
-  impl Display#77391#cli_2.structRole: impl Display#77391#cli_2.structRole() for display.Display
-  impl Display#77391#property_0.structSearch: impl Display#77391#property_0.structSearch() for display.Display
-  impl Display#77391#property_1.structSearch: impl Display#77391#property_1.structSearch() for display.Display
-  impl Display#77391#property_2.structSearch: impl Display#77391#property_2.structSearch() for display.Display
-  impl Display#77391#test_0.structStatus: impl Display#77391#test_0.structStatus() for display.Display
-  impl Display#77391#test_1.structStatus: impl Display#77391#test_1.structStatus() for display.Display
-  impl Display#77391#test_2.structStatus: impl Display#77391#test_2.structStatus() for display.Display
-  impl Display#77391#cli_0.structValue: impl Display#77391#cli_0.structValue() for display.Display
-  impl Display#77391#cli_1.structValue: impl Display#77391#cli_1.structValue() for display.Display
-  impl Display#77391#cli_2.structValue: impl Display#77391#cli_2.structValue() for display.Display
-  impl Equal#89756: impl Equal#89756() for equal.Equal
-  impl Equal#89802: impl Equal#89802() for equal.Equal
-  impl Equal#89850: impl Equal#89850() for equal.Equal
-  impl Equal#89899: impl Equal#89899() for equal.Equal
-  impl Equal#89946: impl Equal#89946() for equal.Equal
-  impl Equal#89992: impl Equal#89992() for equal.Equal
-  impl Equal#90174: impl Equal#90174() for equal.Equal
-  impl Equal#90450: impl Equal#90450() for equal.Equal
-  impl Equal#90635: impl Equal#90635() for equal.Equal
-  impl Equal#90870: impl Equal#90870() for equal.Equal
-  impl Equal#90914: impl Equal#90914() for equal.Equal
-  and 37 more a8a506b68843
+  impl Assert#81199: impl Assert#81199(String) for test.Assert
+  impl Assert#82357: impl Assert#82357() for test.Assert
+  impl Display#72292: impl Display#72292() for display.Display
+  impl Display#72338: impl Display#72338() for display.Display
+  impl Display#72386: impl Display#72386() for display.Display
+  impl Display#72431: impl Display#72431() for display.Display
+  impl Display#72478: impl Display#72478() for display.Display
+  impl Display#72529: impl Display#72529() for display.Display
+  impl Display#72742: impl Display#72742() for display.Display
+  impl Display#73028: impl Display#73028() for display.Display
+  impl Display#73281: impl Display#73281() for display.Display
+  impl Display#74278: impl Display#74278() for display.Display
+  impl Display#74327: impl Display#74327() for display.Display
+  impl Display#74630: impl Display#74630() for display.Display
+  impl Display#74683#cli_0.structCommand: impl Display#74683#cli_0.structCommand() for display.Display
+  impl Display#74683#cli_1.structCommand: impl Display#74683#cli_1.structCommand() for display.Display
+  impl Display#74683#cli_0.structKind: impl Display#74683#cli_0.structKind() for display.Display
+  impl Display#74683#cli_1.structKind: impl Display#74683#cli_1.structKind() for display.Display
+  impl Display#74683#cli_2.structKind: impl Display#74683#cli_2.structKind() for display.Display
+  impl Display#74683#cli_3.structKind: impl Display#74683#cli_3.structKind() for display.Display
+  impl Display#74683#cli_0.structOutcome: impl Display#74683#cli_0.structOutcome() for display.Display
+  impl Display#74683#cli_1.structOutcome: impl Display#74683#cli_1.structOutcome() for display.Display
+  impl Display#74683#cli_2.structOutcome: impl Display#74683#cli_2.structOutcome() for display.Display
+  impl Display#74683#cli_0.structParsed: impl Display#74683#cli_0.structParsed() for display.Display
+  impl Display#74683#cli_1.structParsed: impl Display#74683#cli_1.structParsed() for display.Display
+  impl Display#74683#cli_2.structParsed: impl Display#74683#cli_2.structParsed() for display.Display
+  impl Display#74683#cli_0.structRole: impl Display#74683#cli_0.structRole() for display.Display
+  impl Display#74683#cli_1.structRole: impl Display#74683#cli_1.structRole() for display.Display
+  impl Display#74683#cli_2.structRole: impl Display#74683#cli_2.structRole() for display.Display
+  impl Display#74683#property_0.structSearch: impl Display#74683#property_0.structSearch() for display.Display
+  impl Display#74683#property_1.structSearch: impl Display#74683#property_1.structSearch() for display.Display
+  impl Display#74683#property_2.structSearch: impl Display#74683#property_2.structSearch() for display.Display
+  impl Display#74683#test_0.structStatus: impl Display#74683#test_0.structStatus() for display.Display
+  impl Display#74683#test_1.structStatus: impl Display#74683#test_1.structStatus() for display.Display
+  impl Display#74683#test_2.structStatus: impl Display#74683#test_2.structStatus() for display.Display
+  impl Display#74683#cli_0.structValue: impl Display#74683#cli_0.structValue() for display.Display
+  impl Display#74683#cli_1.structValue: impl Display#74683#cli_1.structValue() for display.Display
+  impl Display#74683#cli_2.structValue: impl Display#74683#cli_2.structValue() for display.Display
+  impl Equal#86977: impl Equal#86977() for equal.Equal
+  impl Equal#87023: impl Equal#87023() for equal.Equal
+  impl Equal#87071: impl Equal#87071() for equal.Equal
+  impl Equal#87120: impl Equal#87120() for equal.Equal
+  impl Equal#87167: impl Equal#87167() for equal.Equal
+  impl Equal#87213: impl Equal#87213() for equal.Equal
+  impl Equal#87395: impl Equal#87395() for equal.Equal
+  impl Equal#87671: impl Equal#87671() for equal.Equal
+  impl Equal#87856: impl Equal#87856() for equal.Equal
+  impl Equal#88091: impl Equal#88091() for equal.Equal
+  impl Equal#88135: impl Equal#88135() for equal.Equal
+  and 37 more f782a4476992
   and 196 imported f2c0f8488df3
-signatures 0bcbbcfd074e
+signatures 9823e34192a2
 format same
-artifact v4 274731 30ed2acdc527
+artifact v5 270044 91e70013ecdb
 contract 8ded778deedb
 bindings refused ea126087d253 refused
 > {"call":"main","args":[]}
@@ -1939,65 +1939,65 @@ bindings refused ea126087d253 refused
 > {"call":"root","args":[]}
 < {"variant":{"family":"Command@std/cli","fields":[{"opaque":"{ about: \"A command\", name: \"t\", params: [{ fallback: None, help: \"A number\", kind: Integer, name: \"size\", repeated: ... 1463 characters 279ecd8bf26f
 === test/std/laws-values.telos
-parse 5772acd7ddaf
+parse dee9652f3539
 check: verified
-  impl Assert#60308: impl Assert#60308(String) for test.Assert
-  impl Assert#61466: impl Assert#61466() for test.Assert
-  impl Codec#10229: impl Codec#10229() for codec.Codec
-  impl Codec#10435: impl Codec#10435() for codec.Codec
-  impl Codec#11150: impl Codec#11150() for codec.Codec
-  impl Codec#11331#json_0.structJson: impl Codec#11331#json_0.structJson() for codec.Codec
-  impl Codec#11331#json_1.structJson: impl Codec#11331#json_1.structJson() for codec.Codec
-  impl Codec#11331#json_2.structJson: impl Codec#11331#json_2.structJson() for codec.Codec
-  impl Codec#11331#json_3.structJson: impl Codec#11331#json_3.structJson() for codec.Codec
-  impl Codec#11331#json_4.structJson: impl Codec#11331#json_4.structJson() for codec.Codec
-  impl Codec#11331#json_5.structJson: impl Codec#11331#json_5.structJson() for codec.Codec
-  impl Codec#11331#json_6.structJson: impl Codec#11331#json_6.structJson() for codec.Codec
-  impl Codec#11331#codec_0.structSchema: impl Codec#11331#codec_0.structSchema() for codec.Codec
-  impl Codec#11331#codec_1.structSchema: impl Codec#11331#codec_1.structSchema() for codec.Codec
-  impl Codec#11331#codec_10.structSchema: impl Codec#11331#codec_10.structSchema() for codec.Codec
-  impl Codec#11331#codec_11.structSchema: impl Codec#11331#codec_11.structSchema() for codec.Codec
-  impl Codec#11331#codec_2.structSchema: impl Codec#11331#codec_2.structSchema() for codec.Codec
-  impl Codec#11331#codec_3.structSchema: impl Codec#11331#codec_3.structSchema() for codec.Codec
-  impl Codec#11331#codec_4.structSchema: impl Codec#11331#codec_4.structSchema() for codec.Codec
-  impl Codec#11331#codec_5.structSchema: impl Codec#11331#codec_5.structSchema() for codec.Codec
-  impl Codec#11331#codec_6.structSchema: impl Codec#11331#codec_6.structSchema() for codec.Codec
-  impl Codec#11331#codec_7.structSchema: impl Codec#11331#codec_7.structSchema() for codec.Codec
-  impl Codec#11331#codec_8.structSchema: impl Codec#11331#codec_8.structSchema() for codec.Codec
-  impl Codec#11331#codec_9.structSchema: impl Codec#11331#codec_9.structSchema() for codec.Codec
-  impl Codec#11331#property_0.structSearch: impl Codec#11331#property_0.structSearch() for codec.Codec
-  impl Codec#11331#property_1.structSearch: impl Codec#11331#property_1.structSearch() for codec.Codec
-  impl Codec#11331#property_2.structSearch: impl Codec#11331#property_2.structSearch() for codec.Codec
-  impl Codec#11331#structShape_0: impl Codec#11331#structShape_0() for codec.Codec
-  impl Codec#11331#structShape_1: impl Codec#11331#structShape_1() for codec.Codec
-  impl Codec#11331#structShape_2: impl Codec#11331#structShape_2() for codec.Codec
-  impl Codec#11331#structShape_3: impl Codec#11331#structShape_3() for codec.Codec
-  impl Codec#11331#test_0.structStatus: impl Codec#11331#test_0.structStatus() for codec.Codec
-  impl Codec#11331#test_1.structStatus: impl Codec#11331#test_1.structStatus() for codec.Codec
-  impl Codec#11331#test_2.structStatus: impl Codec#11331#test_2.structStatus() for codec.Codec
-  impl Codec#11331#structTree_0: impl Codec#11331#structTree_0() for codec.Codec
-  impl Codec#11331#structTree_1: impl Codec#11331#structTree_1() for codec.Codec
-  impl Codec#5071: impl Codec#5071() for codec.Codec
-  impl Codec#5248: impl Codec#5248() for codec.Codec
-  impl Codec#5417: impl Codec#5417() for codec.Codec
-  impl Codec#5601: impl Codec#5601() for codec.Codec
-  impl Codec#5785: impl Codec#5785() for codec.Codec
-  impl Codec#6040: impl Codec#6040() for codec.Codec
-  impl Codec#6490: impl Codec#6490() for codec.Codec
-  impl Codec#7228: impl Codec#7228() for codec.Codec
-  impl Codec#7691: impl Codec#7691() for codec.Codec
-  impl Display#17630: impl Display#17630() for display.Display
-  impl Display#17676: impl Display#17676() for display.Display
-  impl Display#17724: impl Display#17724() for display.Display
-  impl Display#17769: impl Display#17769() for display.Display
-  impl Display#17816: impl Display#17816() for display.Display
-  and 98 more cd8552f60b45
+  impl Assert#57135: impl Assert#57135(String) for test.Assert
+  impl Assert#58293: impl Assert#58293() for test.Assert
+  impl Codec#10629: impl Codec#10629() for codec.Codec
+  impl Codec#10810#json_0.structJson: impl Codec#10810#json_0.structJson() for codec.Codec
+  impl Codec#10810#json_1.structJson: impl Codec#10810#json_1.structJson() for codec.Codec
+  impl Codec#10810#json_2.structJson: impl Codec#10810#json_2.structJson() for codec.Codec
+  impl Codec#10810#json_3.structJson: impl Codec#10810#json_3.structJson() for codec.Codec
+  impl Codec#10810#json_4.structJson: impl Codec#10810#json_4.structJson() for codec.Codec
+  impl Codec#10810#json_5.structJson: impl Codec#10810#json_5.structJson() for codec.Codec
+  impl Codec#10810#json_6.structJson: impl Codec#10810#json_6.structJson() for codec.Codec
+  impl Codec#10810#codec_0.structSchema: impl Codec#10810#codec_0.structSchema() for codec.Codec
+  impl Codec#10810#codec_1.structSchema: impl Codec#10810#codec_1.structSchema() for codec.Codec
+  impl Codec#10810#codec_10.structSchema: impl Codec#10810#codec_10.structSchema() for codec.Codec
+  impl Codec#10810#codec_11.structSchema: impl Codec#10810#codec_11.structSchema() for codec.Codec
+  impl Codec#10810#codec_2.structSchema: impl Codec#10810#codec_2.structSchema() for codec.Codec
+  impl Codec#10810#codec_3.structSchema: impl Codec#10810#codec_3.structSchema() for codec.Codec
+  impl Codec#10810#codec_4.structSchema: impl Codec#10810#codec_4.structSchema() for codec.Codec
+  impl Codec#10810#codec_5.structSchema: impl Codec#10810#codec_5.structSchema() for codec.Codec
+  impl Codec#10810#codec_6.structSchema: impl Codec#10810#codec_6.structSchema() for codec.Codec
+  impl Codec#10810#codec_7.structSchema: impl Codec#10810#codec_7.structSchema() for codec.Codec
+  impl Codec#10810#codec_8.structSchema: impl Codec#10810#codec_8.structSchema() for codec.Codec
+  impl Codec#10810#codec_9.structSchema: impl Codec#10810#codec_9.structSchema() for codec.Codec
+  impl Codec#10810#property_0.structSearch: impl Codec#10810#property_0.structSearch() for codec.Codec
+  impl Codec#10810#property_1.structSearch: impl Codec#10810#property_1.structSearch() for codec.Codec
+  impl Codec#10810#property_2.structSearch: impl Codec#10810#property_2.structSearch() for codec.Codec
+  impl Codec#10810#structShape_0: impl Codec#10810#structShape_0() for codec.Codec
+  impl Codec#10810#structShape_1: impl Codec#10810#structShape_1() for codec.Codec
+  impl Codec#10810#structShape_2: impl Codec#10810#structShape_2() for codec.Codec
+  impl Codec#10810#structShape_3: impl Codec#10810#structShape_3() for codec.Codec
+  impl Codec#10810#test_0.structStatus: impl Codec#10810#test_0.structStatus() for codec.Codec
+  impl Codec#10810#test_1.structStatus: impl Codec#10810#test_1.structStatus() for codec.Codec
+  impl Codec#10810#test_2.structStatus: impl Codec#10810#test_2.structStatus() for codec.Codec
+  impl Codec#10810#structTree_0: impl Codec#10810#structTree_0() for codec.Codec
+  impl Codec#10810#structTree_1: impl Codec#10810#structTree_1() for codec.Codec
+  impl Codec#5046: impl Codec#5046() for codec.Codec
+  impl Codec#5223: impl Codec#5223() for codec.Codec
+  impl Codec#5392: impl Codec#5392() for codec.Codec
+  impl Codec#5576: impl Codec#5576() for codec.Codec
+  impl Codec#5760: impl Codec#5760() for codec.Codec
+  impl Codec#6015: impl Codec#6015() for codec.Codec
+  impl Codec#6414: impl Codec#6414() for codec.Codec
+  impl Codec#6936: impl Codec#6936() for codec.Codec
+  impl Codec#7371: impl Codec#7371() for codec.Codec
+  impl Codec#9728: impl Codec#9728() for codec.Codec
+  impl Codec#9934: impl Codec#9934() for codec.Codec
+  impl Display#12003: impl Display#12003() for display.Display
+  impl Display#12049: impl Display#12049() for display.Display
+  impl Display#12097: impl Display#12097() for display.Display
+  impl Display#12142: impl Display#12142() for display.Display
+  impl Display#12189: impl Display#12189() for display.Display
+  and 98 more 07f375cb9524
   and 127 imported 7c89f590f512
-signatures 5182c64a81b6
+signatures afab87d8e3d7
 format same
-artifact v4 377707 398ddf928a2f
-contract ec55039ebaa6
-bindings refused 271ebdce5762 refused
+artifact v5 365337 490168422bd9
+contract eec2ab986741
+bindings refused 488d1bd7f977 refused
 > {"call":"main","args":[]}
 < {"ok":{"string":"6 passed, 0 failed, 0 skipped, 6 total"}} Ok(\"6 passed, 0 failed, 0 skipped, 6 total\")
 > {"call":"shape","args":[],"grant":["Draw@std/property"]}
@@ -2061,63 +2061,63 @@ bindings refused 271ebdce5762 refused
 > {"cancel":true}
 < {"cancelled":true}
 === test/std/laws.telos
-parse 78ea8183dbca
+parse cfc6e49fd262
 check: verified
   before: fn(Int, Int) -> Bool
   count_of: fn(List<Int>, Int) -> Int
-  impl Assert#56000: impl Assert#56000(String) for test.Assert
-  impl Assert#57158: impl Assert#57158() for test.Assert
-  impl Display#46091: impl Display#46091() for display.Display
-  impl Display#46137: impl Display#46137() for display.Display
-  impl Display#46185: impl Display#46185() for display.Display
-  impl Display#46230: impl Display#46230() for display.Display
-  impl Display#46277: impl Display#46277() for display.Display
-  impl Display#46328: impl Display#46328() for display.Display
-  impl Display#46541: impl Display#46541() for display.Display
-  impl Display#46827: impl Display#46827() for display.Display
-  impl Display#47080: impl Display#47080() for display.Display
-  impl Display#48077: impl Display#48077() for display.Display
-  impl Display#48126: impl Display#48126() for display.Display
-  impl Display#48429: impl Display#48429() for display.Display
-  impl Display#48482#property_0.structSearch: impl Display#48482#property_0.structSearch() for display.Display
-  impl Display#48482#property_1.structSearch: impl Display#48482#property_1.structSearch() for display.Display
-  impl Display#48482#property_2.structSearch: impl Display#48482#property_2.structSearch() for display.Display
-  impl Display#48482#test_0.structStatus: impl Display#48482#test_0.structStatus() for display.Display
-  impl Display#48482#test_1.structStatus: impl Display#48482#test_1.structStatus() for display.Display
-  impl Display#48482#test_2.structStatus: impl Display#48482#test_2.structStatus() for display.Display
-  impl Equal#61815: impl Equal#61815() for equal.Equal
-  impl Equal#61861: impl Equal#61861() for equal.Equal
-  impl Equal#61909: impl Equal#61909() for equal.Equal
-  impl Equal#61958: impl Equal#61958() for equal.Equal
-  impl Equal#62005: impl Equal#62005() for equal.Equal
-  impl Equal#62051: impl Equal#62051() for equal.Equal
-  impl Equal#62233: impl Equal#62233() for equal.Equal
-  impl Equal#62509: impl Equal#62509() for equal.Equal
-  impl Equal#62694: impl Equal#62694() for equal.Equal
-  impl Equal#62929: impl Equal#62929() for equal.Equal
-  impl Equal#62973: impl Equal#62973() for equal.Equal
-  impl Equal#63207: impl Equal#63207() for equal.Equal
-  impl Equal#63254#property_0.structSearch: impl Equal#63254#property_0.structSearch() for equal.Equal
-  impl Equal#63254#property_1.structSearch: impl Equal#63254#property_1.structSearch() for equal.Equal
-  impl Equal#63254#property_2.structSearch: impl Equal#63254#property_2.structSearch() for equal.Equal
-  impl Equal#63254#test_0.structStatus: impl Equal#63254#test_0.structStatus() for equal.Equal
-  impl Equal#63254#test_1.structStatus: impl Equal#63254#test_1.structStatus() for equal.Equal
-  impl Equal#63254#test_2.structStatus: impl Equal#63254#test_2.structStatus() for equal.Equal
-  impl Fields#47763: impl Fields#47763() for display.Fields
-  impl Fields#47807: impl Fields#47807() for display.Fields
+  impl Assert#53437: impl Assert#53437(String) for test.Assert
+  impl Assert#54595: impl Assert#54595() for test.Assert
+  impl Display#43562: impl Display#43562() for display.Display
+  impl Display#43608: impl Display#43608() for display.Display
+  impl Display#43656: impl Display#43656() for display.Display
+  impl Display#43701: impl Display#43701() for display.Display
+  impl Display#43748: impl Display#43748() for display.Display
+  impl Display#43799: impl Display#43799() for display.Display
+  impl Display#44012: impl Display#44012() for display.Display
+  impl Display#44298: impl Display#44298() for display.Display
+  impl Display#44551: impl Display#44551() for display.Display
+  impl Display#45548: impl Display#45548() for display.Display
+  impl Display#45597: impl Display#45597() for display.Display
+  impl Display#45900: impl Display#45900() for display.Display
+  impl Display#45953#property_0.structSearch: impl Display#45953#property_0.structSearch() for display.Display
+  impl Display#45953#property_1.structSearch: impl Display#45953#property_1.structSearch() for display.Display
+  impl Display#45953#property_2.structSearch: impl Display#45953#property_2.structSearch() for display.Display
+  impl Display#45953#test_0.structStatus: impl Display#45953#test_0.structStatus() for display.Display
+  impl Display#45953#test_1.structStatus: impl Display#45953#test_1.structStatus() for display.Display
+  impl Display#45953#test_2.structStatus: impl Display#45953#test_2.structStatus() for display.Display
+  impl Equal#59215: impl Equal#59215() for equal.Equal
+  impl Equal#59261: impl Equal#59261() for equal.Equal
+  impl Equal#59309: impl Equal#59309() for equal.Equal
+  impl Equal#59358: impl Equal#59358() for equal.Equal
+  impl Equal#59405: impl Equal#59405() for equal.Equal
+  impl Equal#59451: impl Equal#59451() for equal.Equal
+  impl Equal#59633: impl Equal#59633() for equal.Equal
+  impl Equal#59909: impl Equal#59909() for equal.Equal
+  impl Equal#60094: impl Equal#60094() for equal.Equal
+  impl Equal#60329: impl Equal#60329() for equal.Equal
+  impl Equal#60373: impl Equal#60373() for equal.Equal
+  impl Equal#60607: impl Equal#60607() for equal.Equal
+  impl Equal#60654#property_0.structSearch: impl Equal#60654#property_0.structSearch() for equal.Equal
+  impl Equal#60654#property_1.structSearch: impl Equal#60654#property_1.structSearch() for equal.Equal
+  impl Equal#60654#property_2.structSearch: impl Equal#60654#property_2.structSearch() for equal.Equal
+  impl Equal#60654#test_0.structStatus: impl Equal#60654#test_0.structStatus() for equal.Equal
+  impl Equal#60654#test_1.structStatus: impl Equal#60654#test_1.structStatus() for equal.Equal
+  impl Equal#60654#test_2.structStatus: impl Equal#60654#test_2.structStatus() for equal.Equal
+  impl Fields#45234: impl Fields#45234() for display.Fields
+  impl Fields#45278: impl Fields#45278() for display.Fields
   impl Iterate#15478: impl Iterate#15478() for Iterate
   impl Iterate#16129: impl Iterate#16129() for Iterate
   impl Iterate#16846: impl Iterate#16846() for Iterate
   impl Iterate#18038: impl Iterate#18038() for Iterate
   impl Iterate#18769: impl Iterate#18769() for Iterate
   impl Iterate#19423: impl Iterate#19423() for Iterate
-  impl Snapshot#57005: impl Snapshot#57005() for test.Snapshot
+  impl Snapshot#54442: impl Snapshot#54442() for test.Snapshot
   ints: fn() -> List<Int>
   and 7 more 854a0d7484a4
   and 128 imported 37228e967ac4
-signatures e38492fa3dc3
+signatures 1f065f973727
 format same
-artifact v4 128275 0041a8ecda99
+artifact v5 124807 1ca84edb7c10
 contract aeed02fb3f7d
 bindings refused 4eaecc714ac7 refused
 > {"call":"before","args":[{"int":"3"},{"int":"0"}]}
@@ -2179,7 +2179,7 @@ bindings refused 4eaecc714ac7 refused
 > {"cancel":true}
 < {"cancelled":true}
 === test/std/list.telos
-parse f7261e477a7e
+parse 116960fe28b7
 check: verified
   counting: counting(Int) for Counter
   impl Iterate#10659: impl Iterate#10659() for Iterate
@@ -2205,7 +2205,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures 5865bfc3d204
 format same
-artifact v4 27636 4963af44dbfa
+artifact v5 25548 dbed5c0ef9e4
 contract 03ffc32f5cb3
 bindings 48beba13532a b3e60acc18ef b1cc1cf633d8
 > {"call":"test_append_prepend","args":[]}
@@ -2237,7 +2237,7 @@ bindings 48beba13532a b3e60acc18ef b1cc1cf633d8
 > {"call":"test_sum_product","args":[]}
 < {"tuple":[{"int":"10"},{"int":"0"},{"int":"-6"},{"int":"24"},{"int":"1"},{"int":"0"},{"int":"1267650600228229401496703205376"}]} (10, 0, -6, 24, 1, 0, 1267650600228229401496703205376)
 === test/std/option.telos
-parse f3a992155b75
+parse 5a9cb959ab54
 check: verified
   checked: fn(Int) -> Result<Int, Negative>
   counting: counting(Int) for Counter
@@ -2258,12 +2258,12 @@ check: verified
   test_unwrap_or_else_runs_only_for_none: fn() -> (Int, Int, Int)
   test_values: fn() -> (List<Int>, List<Int>, List<Int>, List<String>)
   test_zip: fn() -> ((Int, String)?, (Int, String)?, (Int, String)?)
-  and 27 imported 7be5064cda60
-signatures f099b4a8f5d1
+  and 14 imported f944a295b26b
+signatures fee7733c6305
 format same
-artifact v4 19508 900cbc860cdb
-contract 02b3bcef29dc
-bindings 2e79a6df7479 43ed62654523 d3d8c3babe11
+artifact v5 12979 19a8cb8ebad8
+contract 57c6bb684e69
+bindings b1538b8960a6 b6fa36a64938 e5c6e904abed
 > {"call":"checked","args":[{"int":"3"}]}
 < {"ok":{"int":"3"}} Ok(3)
 > {"call":"checked","args":[{"int":"0"}]}
@@ -2305,7 +2305,7 @@ bindings 2e79a6df7479 43ed62654523 d3d8c3babe11
 > {"call":"test_zip","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"tuple":[{"int":"1"},{"string":"a"}]}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"family":"O... 253 characters fd35d16a1015
 === test/std/pair.telos
-parse 8d05fa117ead
+parse 54f13cc37842
 check: verified
   test_as_function_value: fn() -> List<(String, Int)>
   test_first_second_swap: fn() -> (Int, String, (String, Int), (Int?, List<Bool>))
@@ -2315,7 +2315,7 @@ check: verified
   and 19 imported 82103d06056e
 signatures 525dc4e70c33
 format same
-artifact v4 11619 3a7efe500a46
+artifact v5 9810 c2a3b2c7dea1
 contract 68e63c18377d
 bindings 825a246fe995 1170060fbb44 b23f820f7d52
 > {"call":"test_as_function_value","args":[]}
@@ -2327,7 +2327,7 @@ bindings 825a246fe995 1170060fbb44 b23f820f7d52
 > {"call":"test_maps","args":[]}
 < {"tuple":[{"tuple":[{"string":"n=1"},{"string":"a"}]},{"tuple":[{"int":"1"},{"tuple":[{"string":"a"},{"string":"a"}]}]},{"tuple":[{"string":"n=1"},{"bool":true}]}]} ((\"n=1\", \"a\"), (1, (\"a\", \"a\")), (\"n=1\", true))
 === test/std/property.telos
-parse 4f13106cb177
+parse d696ccba901f
 check: verified
   alone: fn(String, fn() -> ()) -> Result<String, test.TestsFailed>
   any_seed: fn() -> List<property.Search>
@@ -2338,52 +2338,52 @@ check: verified
   failing: fn(property.Search) -> List<List<String>>
   found: fn(property.Search) -> Bool
   generators: fn() -> Result<String, test.TestsFailed>
-  impl Assert#53445: impl Assert#53445(String) for test.Assert
-  impl Assert#54603: impl Assert#54603() for test.Assert
-  impl Display#40730: impl Display#40730() for display.Display
-  impl Display#40776: impl Display#40776() for display.Display
-  impl Display#40824: impl Display#40824() for display.Display
-  impl Display#40869: impl Display#40869() for display.Display
-  impl Display#40916: impl Display#40916() for display.Display
-  impl Display#40967: impl Display#40967() for display.Display
-  impl Display#41180: impl Display#41180() for display.Display
-  impl Display#41466: impl Display#41466() for display.Display
-  impl Display#41719: impl Display#41719() for display.Display
-  impl Display#42716: impl Display#42716() for display.Display
-  impl Display#42765: impl Display#42765() for display.Display
-  impl Display#43068: impl Display#43068() for display.Display
-  impl Display#43121#property_0.structSearch: impl Display#43121#property_0.structSearch() for display.Display
-  impl Display#43121#property_1.structSearch: impl Display#43121#property_1.structSearch() for display.Display
-  impl Display#43121#property_2.structSearch: impl Display#43121#property_2.structSearch() for display.Display
-  impl Display#43121#test_0.structStatus: impl Display#43121#test_0.structStatus() for display.Display
-  impl Display#43121#test_1.structStatus: impl Display#43121#test_1.structStatus() for display.Display
-  impl Display#43121#test_2.structStatus: impl Display#43121#test_2.structStatus() for display.Display
-  impl Equal#59260: impl Equal#59260() for equal.Equal
-  impl Equal#59306: impl Equal#59306() for equal.Equal
-  impl Equal#59354: impl Equal#59354() for equal.Equal
-  impl Equal#59403: impl Equal#59403() for equal.Equal
-  impl Equal#59450: impl Equal#59450() for equal.Equal
-  impl Equal#59496: impl Equal#59496() for equal.Equal
-  impl Equal#59678: impl Equal#59678() for equal.Equal
-  impl Equal#59954: impl Equal#59954() for equal.Equal
-  impl Equal#60139: impl Equal#60139() for equal.Equal
-  impl Equal#60374: impl Equal#60374() for equal.Equal
-  impl Equal#60418: impl Equal#60418() for equal.Equal
-  impl Equal#60652: impl Equal#60652() for equal.Equal
-  impl Equal#60699#property_0.structSearch: impl Equal#60699#property_0.structSearch() for equal.Equal
-  impl Equal#60699#property_1.structSearch: impl Equal#60699#property_1.structSearch() for equal.Equal
-  impl Equal#60699#property_2.structSearch: impl Equal#60699#property_2.structSearch() for equal.Equal
-  impl Equal#60699#test_0.structStatus: impl Equal#60699#test_0.structStatus() for equal.Equal
-  impl Equal#60699#test_1.structStatus: impl Equal#60699#test_1.structStatus() for equal.Equal
-  impl Equal#60699#test_2.structStatus: impl Equal#60699#test_2.structStatus() for equal.Equal
-  impl Fields#42402: impl Fields#42402() for display.Fields
-  impl Fields#42446: impl Fields#42446() for display.Fields
+  impl Assert#51569: impl Assert#51569(String) for test.Assert
+  impl Assert#52727: impl Assert#52727() for test.Assert
+  impl Display#38888: impl Display#38888() for display.Display
+  impl Display#38934: impl Display#38934() for display.Display
+  impl Display#38982: impl Display#38982() for display.Display
+  impl Display#39027: impl Display#39027() for display.Display
+  impl Display#39074: impl Display#39074() for display.Display
+  impl Display#39125: impl Display#39125() for display.Display
+  impl Display#39338: impl Display#39338() for display.Display
+  impl Display#39624: impl Display#39624() for display.Display
+  impl Display#39877: impl Display#39877() for display.Display
+  impl Display#40874: impl Display#40874() for display.Display
+  impl Display#40923: impl Display#40923() for display.Display
+  impl Display#41226: impl Display#41226() for display.Display
+  impl Display#41279#property_0.structSearch: impl Display#41279#property_0.structSearch() for display.Display
+  impl Display#41279#property_1.structSearch: impl Display#41279#property_1.structSearch() for display.Display
+  impl Display#41279#property_2.structSearch: impl Display#41279#property_2.structSearch() for display.Display
+  impl Display#41279#test_0.structStatus: impl Display#41279#test_0.structStatus() for display.Display
+  impl Display#41279#test_1.structStatus: impl Display#41279#test_1.structStatus() for display.Display
+  impl Display#41279#test_2.structStatus: impl Display#41279#test_2.structStatus() for display.Display
+  impl Equal#57347: impl Equal#57347() for equal.Equal
+  impl Equal#57393: impl Equal#57393() for equal.Equal
+  impl Equal#57441: impl Equal#57441() for equal.Equal
+  impl Equal#57490: impl Equal#57490() for equal.Equal
+  impl Equal#57537: impl Equal#57537() for equal.Equal
+  impl Equal#57583: impl Equal#57583() for equal.Equal
+  impl Equal#57765: impl Equal#57765() for equal.Equal
+  impl Equal#58041: impl Equal#58041() for equal.Equal
+  impl Equal#58226: impl Equal#58226() for equal.Equal
+  impl Equal#58461: impl Equal#58461() for equal.Equal
+  impl Equal#58505: impl Equal#58505() for equal.Equal
+  impl Equal#58739: impl Equal#58739() for equal.Equal
+  impl Equal#58786#property_0.structSearch: impl Equal#58786#property_0.structSearch() for equal.Equal
+  impl Equal#58786#property_1.structSearch: impl Equal#58786#property_1.structSearch() for equal.Equal
+  impl Equal#58786#property_2.structSearch: impl Equal#58786#property_2.structSearch() for equal.Equal
+  impl Equal#58786#test_0.structStatus: impl Equal#58786#test_0.structStatus() for equal.Equal
+  impl Equal#58786#test_1.structStatus: impl Equal#58786#test_1.structStatus() for equal.Equal
+  impl Equal#58786#test_2.structStatus: impl Equal#58786#test_2.structStatus() for equal.Equal
+  impl Fields#40560: impl Fields#40560() for display.Fields
+  impl Fields#40604: impl Fields#40604() for display.Fields
   impl Iterate#14746: impl Iterate#14746() for Iterate
-  and 17 more 7730216a5ece
+  and 17 more ad8777eba132
   and 108 imported db47fc57e86d
-signatures f0975cb4b4cd
+signatures 5747a9f20445
 format same
-artifact v4 110713 60eb9a244352
+artifact v5 108043 812d0993e8b4
 contract c146000c6d4b
 bindings e2b7a4f8f6e6 b95334a2edcf fd4736aea84c
 > {"call":"any_seed","args":[]}
@@ -2441,45 +2441,45 @@ bindings e2b7a4f8f6e6 b95334a2edcf fd4736aea84c
 > {"call":"total","args":[{"list":[]}]}
 < {"int":"0"} 0
 === test/std/protocol.telos
-parse f45f2931d1dc
+parse 7f319433656c
 check: verified
   answer: fn(String, json.Json) -> Result<json.Json, codec.DecodeError>
   catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
   flags: flags() for codec.Codec
   flip: fn() -> Result<Effect<Toggle>, codec.DecodeError>
-  impl Codec#10377: impl Codec#10377() for codec.Codec
-  impl Codec#10583: impl Codec#10583() for codec.Codec
-  impl Codec#11298: impl Codec#11298() for codec.Codec
-  impl Codec#11479#json_0.structJson: impl Codec#11479#json_0.structJson() for codec.Codec
-  impl Codec#11479#json_1.structJson: impl Codec#11479#json_1.structJson() for codec.Codec
-  impl Codec#11479#json_2.structJson: impl Codec#11479#json_2.structJson() for codec.Codec
-  impl Codec#11479#json_3.structJson: impl Codec#11479#json_3.structJson() for codec.Codec
-  impl Codec#11479#json_4.structJson: impl Codec#11479#json_4.structJson() for codec.Codec
-  impl Codec#11479#json_5.structJson: impl Codec#11479#json_5.structJson() for codec.Codec
-  impl Codec#11479#json_6.structJson: impl Codec#11479#json_6.structJson() for codec.Codec
-  impl Codec#11479#codec_0.structSchema: impl Codec#11479#codec_0.structSchema() for codec.Codec
-  impl Codec#11479#codec_1.structSchema: impl Codec#11479#codec_1.structSchema() for codec.Codec
-  impl Codec#11479#codec_10.structSchema: impl Codec#11479#codec_10.structSchema() for codec.Codec
-  impl Codec#11479#codec_11.structSchema: impl Codec#11479#codec_11.structSchema() for codec.Codec
-  impl Codec#11479#codec_2.structSchema: impl Codec#11479#codec_2.structSchema() for codec.Codec
-  impl Codec#11479#codec_3.structSchema: impl Codec#11479#codec_3.structSchema() for codec.Codec
-  impl Codec#11479#codec_4.structSchema: impl Codec#11479#codec_4.structSchema() for codec.Codec
-  impl Codec#11479#codec_5.structSchema: impl Codec#11479#codec_5.structSchema() for codec.Codec
-  impl Codec#11479#codec_6.structSchema: impl Codec#11479#codec_6.structSchema() for codec.Codec
-  impl Codec#11479#codec_7.structSchema: impl Codec#11479#codec_7.structSchema() for codec.Codec
-  impl Codec#11479#codec_8.structSchema: impl Codec#11479#codec_8.structSchema() for codec.Codec
-  impl Codec#11479#codec_9.structSchema: impl Codec#11479#codec_9.structSchema() for codec.Codec
-  impl Codec#5219: impl Codec#5219() for codec.Codec
-  impl Codec#5396: impl Codec#5396() for codec.Codec
-  impl Codec#5565: impl Codec#5565() for codec.Codec
-  impl Codec#5749: impl Codec#5749() for codec.Codec
-  impl Codec#5933: impl Codec#5933() for codec.Codec
-  impl Codec#6188: impl Codec#6188() for codec.Codec
-  impl Codec#6638: impl Codec#6638() for codec.Codec
-  impl Codec#7376: impl Codec#7376() for codec.Codec
-  impl Codec#7839: impl Codec#7839() for codec.Codec
-  impl Fields#9708: impl Fields#9708() for codec.Fields
-  impl Fields#9823: impl Fields#9823() for codec.Fields
+  impl Codec#10091: impl Codec#10091() for codec.Codec
+  impl Codec#10786: impl Codec#10786() for codec.Codec
+  impl Codec#10967#json_0.structJson: impl Codec#10967#json_0.structJson() for codec.Codec
+  impl Codec#10967#json_1.structJson: impl Codec#10967#json_1.structJson() for codec.Codec
+  impl Codec#10967#json_2.structJson: impl Codec#10967#json_2.structJson() for codec.Codec
+  impl Codec#10967#json_3.structJson: impl Codec#10967#json_3.structJson() for codec.Codec
+  impl Codec#10967#json_4.structJson: impl Codec#10967#json_4.structJson() for codec.Codec
+  impl Codec#10967#json_5.structJson: impl Codec#10967#json_5.structJson() for codec.Codec
+  impl Codec#10967#json_6.structJson: impl Codec#10967#json_6.structJson() for codec.Codec
+  impl Codec#10967#codec_0.structSchema: impl Codec#10967#codec_0.structSchema() for codec.Codec
+  impl Codec#10967#codec_1.structSchema: impl Codec#10967#codec_1.structSchema() for codec.Codec
+  impl Codec#10967#codec_10.structSchema: impl Codec#10967#codec_10.structSchema() for codec.Codec
+  impl Codec#10967#codec_11.structSchema: impl Codec#10967#codec_11.structSchema() for codec.Codec
+  impl Codec#10967#codec_2.structSchema: impl Codec#10967#codec_2.structSchema() for codec.Codec
+  impl Codec#10967#codec_3.structSchema: impl Codec#10967#codec_3.structSchema() for codec.Codec
+  impl Codec#10967#codec_4.structSchema: impl Codec#10967#codec_4.structSchema() for codec.Codec
+  impl Codec#10967#codec_5.structSchema: impl Codec#10967#codec_5.structSchema() for codec.Codec
+  impl Codec#10967#codec_6.structSchema: impl Codec#10967#codec_6.structSchema() for codec.Codec
+  impl Codec#10967#codec_7.structSchema: impl Codec#10967#codec_7.structSchema() for codec.Codec
+  impl Codec#10967#codec_8.structSchema: impl Codec#10967#codec_8.structSchema() for codec.Codec
+  impl Codec#10967#codec_9.structSchema: impl Codec#10967#codec_9.structSchema() for codec.Codec
+  impl Codec#5203: impl Codec#5203() for codec.Codec
+  impl Codec#5380: impl Codec#5380() for codec.Codec
+  impl Codec#5549: impl Codec#5549() for codec.Codec
+  impl Codec#5733: impl Codec#5733() for codec.Codec
+  impl Codec#5917: impl Codec#5917() for codec.Codec
+  impl Codec#6172: impl Codec#6172() for codec.Codec
+  impl Codec#6571: impl Codec#6571() for codec.Codec
+  impl Codec#7093: impl Codec#7093() for codec.Codec
+  impl Codec#7528: impl Codec#7528() for codec.Codec
+  impl Codec#9885: impl Codec#9885() for codec.Codec
+  impl Fields#9236: impl Fields#9236() for codec.Fields
+  impl Fields#9351: impl Fields#9351() for codec.Fields
   impl Protocol#3542: impl Protocol#3542() for protocol.Protocol
   impl Protocol#3662#codec_0.structCodec: impl Protocol#3662#codec_0.structCodec() for protocol.Protocol
   impl Protocol#3662#codec_1.structCodec: impl Protocol#3662#codec_1.structCodec() for protocol.Protocol
@@ -2495,11 +2495,11 @@ check: verified
   impl Protocol#3662#structToggle_0: impl Protocol#3662#structToggle_0() for protocol.Protocol
   and 9 more e43246d9fe89
   and 19 imported 4efc2fd9c5ab
-signatures 72bb814e56a4
+signatures ce7edb6f7375
 format same
-artifact v4 102438 73d668d21ab1
-contract eb4b4c40b5e0
-bindings refused 9ea4eb79b752 refused
+artifact v5 96031 2fc1c0cfa1d6
+contract abb8f7289f99
+bindings refused 3fd8782e68b5 refused
 > {"call":"answer","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Store"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation ab"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation ab\"))
 > {"call":"answer","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Store"]}
@@ -2557,63 +2557,63 @@ bindings refused 9ea4eb79b752 refused
 > {"cancel":true}
 < {"cancelled":true}
 === test/std/recursive.telos
-parse f14d57e744a6
+parse 815845e99327
 check: verified
   hidden: hidden() for display.Display
-  impl Display#7538: impl Display#7538() for display.Display
-  impl Display#7584: impl Display#7584() for display.Display
-  impl Display#7632: impl Display#7632() for display.Display
-  impl Display#7677: impl Display#7677() for display.Display
-  impl Display#7724: impl Display#7724() for display.Display
-  impl Display#7775: impl Display#7775() for display.Display
-  impl Display#7988: impl Display#7988() for display.Display
-  impl Display#8274: impl Display#8274() for display.Display
-  impl Display#8527: impl Display#8527() for display.Display
-  impl Display#9524: impl Display#9524() for display.Display
-  impl Display#9573: impl Display#9573() for display.Display
-  impl Display#9876: impl Display#9876() for display.Display
-  impl Display#9929#structBinary_0: impl Display#9929#structBinary_0() for display.Display
-  impl Display#9929#structBinary_1: impl Display#9929#structBinary_1() for display.Display
-  impl Display#9929#structExpr_0: impl Display#9929#structExpr_0() for display.Display
-  impl Display#9929#structExpr_1: impl Display#9929#structExpr_1() for display.Display
-  impl Display#9929#structGrow_0: impl Display#9929#structGrow_0() for display.Display
-  impl Display#9929#structGrow_1: impl Display#9929#structGrow_1() for display.Display
-  impl Display#9929#structNat_0: impl Display#9929#structNat_0() for display.Display
-  impl Display#9929#structNat_1: impl Display#9929#structNat_1() for display.Display
-  impl Display#9929#structTerms_0: impl Display#9929#structTerms_0() for display.Display
-  impl Display#9929#structTerms_1: impl Display#9929#structTerms_1() for display.Display
-  impl Display#9929#structTree_0: impl Display#9929#structTree_0() for display.Display
-  impl Display#9929#structTree_1: impl Display#9929#structTree_1() for display.Display
-  impl Equal#10415: impl Equal#10415() for equal.Equal
-  impl Equal#10461: impl Equal#10461() for equal.Equal
-  impl Equal#10509: impl Equal#10509() for equal.Equal
-  impl Equal#10558: impl Equal#10558() for equal.Equal
-  impl Equal#10605: impl Equal#10605() for equal.Equal
-  impl Equal#10651: impl Equal#10651() for equal.Equal
-  impl Equal#10833: impl Equal#10833() for equal.Equal
-  impl Equal#11109: impl Equal#11109() for equal.Equal
-  impl Equal#11294: impl Equal#11294() for equal.Equal
-  impl Equal#11529: impl Equal#11529() for equal.Equal
-  impl Equal#11573: impl Equal#11573() for equal.Equal
-  impl Equal#11807: impl Equal#11807() for equal.Equal
-  impl Equal#11854#structBinary_0: impl Equal#11854#structBinary_0() for equal.Equal
-  impl Equal#11854#structBinary_1: impl Equal#11854#structBinary_1() for equal.Equal
-  impl Equal#11854#structExpr_0: impl Equal#11854#structExpr_0() for equal.Equal
-  impl Equal#11854#structExpr_1: impl Equal#11854#structExpr_1() for equal.Equal
-  impl Equal#11854#structGrow_0: impl Equal#11854#structGrow_0() for equal.Equal
-  impl Equal#11854#structGrow_1: impl Equal#11854#structGrow_1() for equal.Equal
-  impl Equal#11854#structNat_0: impl Equal#11854#structNat_0() for equal.Equal
-  impl Equal#11854#structNat_1: impl Equal#11854#structNat_1() for equal.Equal
-  impl Equal#11854#structTerms_0: impl Equal#11854#structTerms_0() for equal.Equal
-  impl Equal#11854#structTerms_1: impl Equal#11854#structTerms_1() for equal.Equal
-  impl Equal#11854#structTree_0: impl Equal#11854#structTree_0() for equal.Equal
-  impl Equal#11854#structTree_1: impl Equal#11854#structTree_1() for equal.Equal
-  impl Fields#9210: impl Fields#9210() for display.Fields
-  and 11 more 129732414f61
+  impl Display#5995: impl Display#5995() for display.Display
+  impl Display#6041: impl Display#6041() for display.Display
+  impl Display#6089: impl Display#6089() for display.Display
+  impl Display#6134: impl Display#6134() for display.Display
+  impl Display#6181: impl Display#6181() for display.Display
+  impl Display#6232: impl Display#6232() for display.Display
+  impl Display#6445: impl Display#6445() for display.Display
+  impl Display#6731: impl Display#6731() for display.Display
+  impl Display#6984: impl Display#6984() for display.Display
+  impl Display#7981: impl Display#7981() for display.Display
+  impl Display#8030: impl Display#8030() for display.Display
+  impl Display#8333: impl Display#8333() for display.Display
+  impl Display#8386#structBinary_0: impl Display#8386#structBinary_0() for display.Display
+  impl Display#8386#structBinary_1: impl Display#8386#structBinary_1() for display.Display
+  impl Display#8386#structExpr_0: impl Display#8386#structExpr_0() for display.Display
+  impl Display#8386#structExpr_1: impl Display#8386#structExpr_1() for display.Display
+  impl Display#8386#structGrow_0: impl Display#8386#structGrow_0() for display.Display
+  impl Display#8386#structGrow_1: impl Display#8386#structGrow_1() for display.Display
+  impl Display#8386#structNat_0: impl Display#8386#structNat_0() for display.Display
+  impl Display#8386#structNat_1: impl Display#8386#structNat_1() for display.Display
+  impl Display#8386#structTerms_0: impl Display#8386#structTerms_0() for display.Display
+  impl Display#8386#structTerms_1: impl Display#8386#structTerms_1() for display.Display
+  impl Display#8386#structTree_0: impl Display#8386#structTree_0() for display.Display
+  impl Display#8386#structTree_1: impl Display#8386#structTree_1() for display.Display
+  impl Equal#10030: impl Equal#10030() for equal.Equal
+  impl Equal#10264: impl Equal#10264() for equal.Equal
+  impl Equal#10311#structBinary_0: impl Equal#10311#structBinary_0() for equal.Equal
+  impl Equal#10311#structBinary_1: impl Equal#10311#structBinary_1() for equal.Equal
+  impl Equal#10311#structExpr_0: impl Equal#10311#structExpr_0() for equal.Equal
+  impl Equal#10311#structExpr_1: impl Equal#10311#structExpr_1() for equal.Equal
+  impl Equal#10311#structGrow_0: impl Equal#10311#structGrow_0() for equal.Equal
+  impl Equal#10311#structGrow_1: impl Equal#10311#structGrow_1() for equal.Equal
+  impl Equal#10311#structNat_0: impl Equal#10311#structNat_0() for equal.Equal
+  impl Equal#10311#structNat_1: impl Equal#10311#structNat_1() for equal.Equal
+  impl Equal#10311#structTerms_0: impl Equal#10311#structTerms_0() for equal.Equal
+  impl Equal#10311#structTerms_1: impl Equal#10311#structTerms_1() for equal.Equal
+  impl Equal#10311#structTree_0: impl Equal#10311#structTree_0() for equal.Equal
+  impl Equal#10311#structTree_1: impl Equal#10311#structTree_1() for equal.Equal
+  impl Equal#8872: impl Equal#8872() for equal.Equal
+  impl Equal#8918: impl Equal#8918() for equal.Equal
+  impl Equal#8966: impl Equal#8966() for equal.Equal
+  impl Equal#9015: impl Equal#9015() for equal.Equal
+  impl Equal#9062: impl Equal#9062() for equal.Equal
+  impl Equal#9108: impl Equal#9108() for equal.Equal
+  impl Equal#9290: impl Equal#9290() for equal.Equal
+  impl Equal#9566: impl Equal#9566() for equal.Equal
+  impl Equal#9751: impl Equal#9751() for equal.Equal
+  impl Equal#9986: impl Equal#9986() for equal.Equal
+  impl Fields#7667: impl Fields#7667() for display.Fields
+  and 11 more 0ad829055516
   and 16 imported e8b6e06e1943
-signatures ebdec56b9f66
+signatures 3902b8cfc167
 format same
-artifact v4 58696 097d631d2a30
+artifact v5 56726 b444d0e444fd
 contract 4272e6dae69e
 bindings 25f12a3b921c 80530b71d45a b9b2d11b1c92
 > {"call":"test_beyond_resolution_depth","args":[]}
@@ -2631,7 +2631,7 @@ bindings 25f12a3b921c 80530b71d45a b9b2d11b1c92
 > {"call":"test_recursive_tuples","args":[]}
 < {"tuple":[{"string":"Pair((Item(1), Pair((Item(2), Item(3)))))"},{"bool":true},{"bool":false}]} (\"Pair((Item(1), Pair((Item(2), Item(3)))))\", true, false)
 === test/std/result.telos
-parse b890c9e6a747
+parse e7db5dc77c32
 check: verified
   bounded: fn(Int) -> Result<Int, Negative | TooBig>
   counting: counting(Int) for Counter
@@ -2651,10 +2651,10 @@ check: verified
   test_unwrap_or: fn() -> (Int, Int, Int)
   test_values: fn() -> (List<Int>, List<Int>, List<Int>)
   total: fn(List<Int>) -> Result<Int, Negative>
-  and 21 imported 7ebb96dcf5fa
-signatures ba8110ea04f0
+  and 21 imported b1c886f110b9
+signatures cefc0f883af5
 format same
-artifact v4 16239 b06c037b4e20
+artifact v5 14095 bac23bea8f2e
 contract 5ff3ef7cc388
 bindings f819276e3772 541f56b49e08 44fb38867d22
 > {"call":"bounded","args":[{"int":"3"}]}
@@ -2712,7 +2712,7 @@ bindings f819276e3772 541f56b49e08 44fb38867d22
 > {"call":"total","args":[{"list":[]}]}
 < {"ok":{"int":"0"}} Ok(0)
 === test/std/schedule.telos
-parse 66455cd23584
+parse 9b509ee45e95
 check: verified
   always_busy: always_busy() for Api
   busy_for: busy_for(Int) for Api
@@ -2731,7 +2731,7 @@ check: verified
   and 20 imported d774cd0cd803
 signatures 242afcae2d98
 format same
-artifact v4 15882 b19fdccbd50a
+artifact v5 14052 29611eec2d01
 contract 01c4dd339d11
 bindings 82826c9b83fb 91ec2949b510 81476cd68896
 > {"call":"page","args":[],"grant":["Api","Wait"]}
@@ -2763,7 +2763,7 @@ bindings 82826c9b83fb 91ec2949b510 81476cd68896
 > {"call":"test_waits","args":[]}
 < {"tuple":[{"list":[{"variant":{"family":"Option","fields":[{"int":"10"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"10"}],"tag":"Some"}},{"variant":{"family":"Option... 980 characters 45834922152c
 === test/std/string.telos
-parse 6b08bcb17719
+parse c31d03ea5032
 check: verified
   test_concat: fn() -> (String, String, String)
   test_is_empty: fn() -> (Bool, Bool, Bool)
@@ -2774,7 +2774,7 @@ check: verified
   and 17 imported 53cf172d4d90
 signatures ae35be33c1ab
 format same
-artifact v4 10805 ce046a8d1b9d
+artifact v5 8996 3cc6a672e0f6
 contract ef1f359e45c9
 bindings 59d6a31b6e4d 34ab004a5f84 945645463f4e
 > {"call":"test_concat","args":[]}
@@ -2790,7 +2790,7 @@ bindings 59d6a31b6e4d 34ab004a5f84 945645463f4e
 > {"call":"test_repeat_negative","args":[]}
 < {"failed":{"code":"negative-count","kind":"runtime","message":"List.filled needs a count of at least 0, got -1","span":[2582,2583]}}
 === test/std/task.telos
-parse 15e135d632f2
+parse 038a1fb1c6c1
 check: verified
   halves: halves() for Half
   test_edges: fn() -> (List<Int>, List<Int>)
@@ -2799,7 +2799,7 @@ check: verified
   and 28 imported 88622d5bb12f
 signatures 17129df06ebb
 format same
-artifact v4 14724 79e7bcc940ff
+artifact v5 12894 f77d6392b668
 contract 9f5e29550b43
 bindings 23d4ce24c8a2 306422fd6bf2 1b906d176fbf
 > {"call":"test_edges","args":[]}
@@ -2809,7 +2809,7 @@ bindings 23d4ce24c8a2 306422fd6bf2 1b906d176fbf
 > {"call":"test_order","args":[]}
 < {"tuple":[{"list":[{"int":"30"},{"int":"10"},{"int":"20"}]},{"list":[{"int":"30"},{"int":"10"},{"int":"20"}]},{"list":[{"int":"30"},{"int":"10"},{"int":"20"}]}]} ([30, 10, 20], [30, 10, 20], [30, 10, 20])
 === test/std/test.telos
-parse 75b60d7a869b
+parse e5159842f527
 check: verified
   about_outcomes: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
   bump: fn(String) -> Int
@@ -2817,41 +2817,41 @@ check: verified
   deferred: fn() -> Int
   effects: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
   green: fn() -> { name: String, tests: List<{ body: fn() -> (), name: String, skip: Bool }> }
-  impl Assert#15083: impl Assert#15083(String) for test.Assert
-  impl Assert#16241: impl Assert#16241() for test.Assert
-  impl Display#20894: impl Display#20894() for display.Display
-  impl Display#20940: impl Display#20940() for display.Display
-  impl Display#20988: impl Display#20988() for display.Display
-  impl Display#21033: impl Display#21033() for display.Display
-  impl Display#21080: impl Display#21080() for display.Display
-  impl Display#21131: impl Display#21131() for display.Display
-  impl Display#21344: impl Display#21344() for display.Display
-  impl Display#21630: impl Display#21630() for display.Display
-  impl Display#21883: impl Display#21883() for display.Display
-  impl Display#22880: impl Display#22880() for display.Display
-  impl Display#22929: impl Display#22929() for display.Display
-  impl Display#23232: impl Display#23232() for display.Display
-  impl Display#23285#test_0.structStatus: impl Display#23285#test_0.structStatus() for display.Display
-  impl Display#23285#test_1.structStatus: impl Display#23285#test_1.structStatus() for display.Display
-  impl Display#23285#test_2.structStatus: impl Display#23285#test_2.structStatus() for display.Display
-  impl Equal#23771: impl Equal#23771() for equal.Equal
-  impl Equal#23817: impl Equal#23817() for equal.Equal
-  impl Equal#23865: impl Equal#23865() for equal.Equal
-  impl Equal#23914: impl Equal#23914() for equal.Equal
-  impl Equal#23961: impl Equal#23961() for equal.Equal
-  impl Equal#24007: impl Equal#24007() for equal.Equal
-  impl Equal#24189: impl Equal#24189() for equal.Equal
-  impl Equal#24465: impl Equal#24465() for equal.Equal
-  impl Equal#24650: impl Equal#24650() for equal.Equal
-  impl Equal#24885: impl Equal#24885() for equal.Equal
-  impl Equal#24929: impl Equal#24929() for equal.Equal
-  impl Equal#25163: impl Equal#25163() for equal.Equal
-  impl Equal#25210#test_0.structStatus: impl Equal#25210#test_0.structStatus() for equal.Equal
-  impl Equal#25210#test_1.structStatus: impl Equal#25210#test_1.structStatus() for equal.Equal
-  impl Equal#25210#test_2.structStatus: impl Equal#25210#test_2.structStatus() for equal.Equal
-  impl Fields#22566: impl Fields#22566() for display.Fields
-  impl Fields#22610: impl Fields#22610() for display.Fields
-  impl Snapshot#16088: impl Snapshot#16088() for test.Snapshot
+  impl Assert#15049: impl Assert#15049(String) for test.Assert
+  impl Assert#16207: impl Assert#16207() for test.Assert
+  impl Display#20823: impl Display#20823() for display.Display
+  impl Display#20869: impl Display#20869() for display.Display
+  impl Display#20917: impl Display#20917() for display.Display
+  impl Display#20962: impl Display#20962() for display.Display
+  impl Display#21009: impl Display#21009() for display.Display
+  impl Display#21060: impl Display#21060() for display.Display
+  impl Display#21273: impl Display#21273() for display.Display
+  impl Display#21559: impl Display#21559() for display.Display
+  impl Display#21812: impl Display#21812() for display.Display
+  impl Display#22809: impl Display#22809() for display.Display
+  impl Display#22858: impl Display#22858() for display.Display
+  impl Display#23161: impl Display#23161() for display.Display
+  impl Display#23214#test_0.structStatus: impl Display#23214#test_0.structStatus() for display.Display
+  impl Display#23214#test_1.structStatus: impl Display#23214#test_1.structStatus() for display.Display
+  impl Display#23214#test_2.structStatus: impl Display#23214#test_2.structStatus() for display.Display
+  impl Equal#23700: impl Equal#23700() for equal.Equal
+  impl Equal#23746: impl Equal#23746() for equal.Equal
+  impl Equal#23794: impl Equal#23794() for equal.Equal
+  impl Equal#23843: impl Equal#23843() for equal.Equal
+  impl Equal#23890: impl Equal#23890() for equal.Equal
+  impl Equal#23936: impl Equal#23936() for equal.Equal
+  impl Equal#24118: impl Equal#24118() for equal.Equal
+  impl Equal#24394: impl Equal#24394() for equal.Equal
+  impl Equal#24579: impl Equal#24579() for equal.Equal
+  impl Equal#24814: impl Equal#24814() for equal.Equal
+  impl Equal#24858: impl Equal#24858() for equal.Equal
+  impl Equal#25092: impl Equal#25092() for equal.Equal
+  impl Equal#25139#test_0.structStatus: impl Equal#25139#test_0.structStatus() for equal.Equal
+  impl Equal#25139#test_1.structStatus: impl Equal#25139#test_1.structStatus() for equal.Equal
+  impl Equal#25139#test_2.structStatus: impl Equal#25139#test_2.structStatus() for equal.Equal
+  impl Fields#22495: impl Fields#22495() for display.Fields
+  impl Fields#22539: impl Fields#22539() for display.Fields
+  impl Snapshot#16054: impl Snapshot#16054() for test.Snapshot
   impl Store#7867: impl Store#7867() for Store
   impl Store#8320: impl Store#8320() for Store
   lookup: fn(String) -> Result<Int, Missing>
@@ -2863,9 +2863,9 @@ check: verified
   run_nothing: fn() -> Result<String, test.TestsFailed>
   and 3 more e0a59b61f565
   and 44 imported a12b54491379
-signatures ac3a07d75041
+signatures a52f639bfdc8
 format same
-artifact v4 72028 ab9de4e0e5f3
+artifact v5 69748 89a40438e08f
 contract 247cc6afa7db
 bindings refused 74d07af8d7ed refused
 > {"call":"about_outcomes","args":[]}
@@ -2923,9 +2923,11 @@ bindings refused 74d07af8d7ed refused
 > {"call":"statuses","args":[{"list":[]}]}
 < {"list":[]} []
 === test/std/workflow.telos
-parse 9a9bb5d7dfb6
+parse 367edce614e1
 check: verified
   desk: desk(String, Bool) for Trip
+  workflow.on_failure: fn(fn() -> 'a, fn() -> Result<'b, Never>) -> Result<'b, Never>
+  workflow.receive_within: fn(String, Int) -> String?
   ride: fn() -> Result<Int, Declined | SoldOut>
   test_first_step_fails: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
   test_last_to_first: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
@@ -2933,12 +2935,11 @@ check: verified
   test_only_what_was_done: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
   test_undo_fails: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
   trip: fn() -> Result<Int, Declined | SoldOut>
-  and 15 imported 892b91c90bc1
-signatures ce46e6f046a7
+signatures a96fdc605f19
 format same
-artifact v4 12459 c62b58409b57
-contract 8ea5c1787c44
-bindings 392b23b07758 0beab87d9f3a b45ccd5f6f96
+artifact v5 6574 d2d3a5fbcc45
+contract b8ed0a9567fa
+bindings 98601ac3aaee a503a67d4066 65720de0675b
 > {"call":"ride","args":[],"grant":["Trip"]}
 < {"suspended":{"args":[{"string":"taxi"}],"effect":"Trip","op":"Book"}}
 > {"resume":{"err":{"error":{"name":"SoldOut","fields":[{"string":""}]}}}}
@@ -2966,7 +2967,7 @@ bindings 392b23b07758 0beab87d9f3a b45ccd5f6f96
 > {"cancel":true}
 < {"cancelled":true}
 === test/std/reject/absence-forward.telos
-parse cf1826d81b84 931d49d52128
+parse cf1826d81b84 36cf1dd865d3
 check: rejected
 :8:5: error[absence]: This result needs an optional success type because `?` can exit with None. Use `!` to propagate the error and return the payload.
   checked: fn(Int) -> Result<Int, Bad>
@@ -2974,56 +2975,69 @@ check: rejected
 signatures ab435601883e
 format same
 === test/std/reject/callback-type.telos
-parse 55ecdd7966a7
+parse 063dce37a674
 check: rejected
 :7:25: error[type-mismatch]: Argument 2 of option.map: expected Int, found String (expected fn(Int) -> 'a, found fn(String) -> String)
+  option.and_then: fn('a?, fn('a) -> 'b?) -> 'b?
+  option.filter: fn('a?, fn('a) -> Bool) -> 'a?
+  option.flatten: fn('a??) -> 'a?
+  option.is_none: fn('a?) -> Bool
+  option.is_some: fn('a?) -> Bool
   main: fn() -> 'a?
-  and 27 imported 7be5064cda60
-signatures d0d97ffa4122
+  option.map: fn('a?, fn('a) -> 'b) -> 'b?
+  option.or: fn('a?, 'a?) -> 'a?
+  option.or_else: fn('a?, fn() -> 'a?) -> 'a?
+  option.to_list: fn('a?) -> List<'a>
+  option.traverse: fn(List<'a>, fn('a) -> 'b?) -> List<'b>?
+  option.unwrap_or: fn('a?, 'a) -> 'a
+  option.unwrap_or_else: fn('a?, fn() -> 'a) -> 'a
+  option.values: fn(List<'a?>) -> List<'a>
+  option.zip: fn('a?, 'b?) -> ('a, 'b)?
+signatures 0e18c1003a42
 format same
 === test/std/reject/codec-function.telos
-parse 92033ce1bcb5
+parse 06d12be1785d
 check: rejected
 :2:1: error[requirements]: main requires codec.Codec outside its declared requirements
-  impl Codec#1012: impl Codec#1012() for codec.Codec
-  impl Codec#1189: impl Codec#1189() for codec.Codec
-  impl Codec#1358: impl Codec#1358() for codec.Codec
-  impl Codec#1542: impl Codec#1542() for codec.Codec
-  impl Codec#1726: impl Codec#1726() for codec.Codec
-  impl Codec#1981: impl Codec#1981() for codec.Codec
-  impl Codec#2431: impl Codec#2431() for codec.Codec
-  impl Codec#3169: impl Codec#3169() for codec.Codec
-  impl Codec#3632: impl Codec#3632() for codec.Codec
-  impl Codec#6170: impl Codec#6170() for codec.Codec
-  impl Codec#6376: impl Codec#6376() for codec.Codec
-  impl Codec#7091: impl Codec#7091() for codec.Codec
-  impl Codec#7272#json_0.structJson: impl Codec#7272#json_0.structJson() for codec.Codec
-  impl Codec#7272#json_1.structJson: impl Codec#7272#json_1.structJson() for codec.Codec
-  impl Codec#7272#json_2.structJson: impl Codec#7272#json_2.structJson() for codec.Codec
-  impl Codec#7272#json_3.structJson: impl Codec#7272#json_3.structJson() for codec.Codec
-  impl Codec#7272#json_4.structJson: impl Codec#7272#json_4.structJson() for codec.Codec
-  impl Codec#7272#json_5.structJson: impl Codec#7272#json_5.structJson() for codec.Codec
-  impl Codec#7272#json_6.structJson: impl Codec#7272#json_6.structJson() for codec.Codec
-  impl Codec#7272#codec_0.structSchema: impl Codec#7272#codec_0.structSchema() for codec.Codec
-  impl Codec#7272#codec_1.structSchema: impl Codec#7272#codec_1.structSchema() for codec.Codec
-  impl Codec#7272#codec_10.structSchema: impl Codec#7272#codec_10.structSchema() for codec.Codec
-  impl Codec#7272#codec_11.structSchema: impl Codec#7272#codec_11.structSchema() for codec.Codec
-  impl Codec#7272#codec_2.structSchema: impl Codec#7272#codec_2.structSchema() for codec.Codec
-  impl Codec#7272#codec_3.structSchema: impl Codec#7272#codec_3.structSchema() for codec.Codec
-  impl Codec#7272#codec_4.structSchema: impl Codec#7272#codec_4.structSchema() for codec.Codec
-  impl Codec#7272#codec_5.structSchema: impl Codec#7272#codec_5.structSchema() for codec.Codec
-  impl Codec#7272#codec_6.structSchema: impl Codec#7272#codec_6.structSchema() for codec.Codec
-  impl Codec#7272#codec_7.structSchema: impl Codec#7272#codec_7.structSchema() for codec.Codec
-  impl Codec#7272#codec_8.structSchema: impl Codec#7272#codec_8.structSchema() for codec.Codec
-  impl Codec#7272#codec_9.structSchema: impl Codec#7272#codec_9.structSchema() for codec.Codec
-  impl Fields#5501: impl Fields#5501() for codec.Fields
-  impl Fields#5616: impl Fields#5616() for codec.Fields
+  impl Codec#1173: impl Codec#1173() for codec.Codec
+  impl Codec#1342: impl Codec#1342() for codec.Codec
+  impl Codec#1526: impl Codec#1526() for codec.Codec
+  impl Codec#1710: impl Codec#1710() for codec.Codec
+  impl Codec#1965: impl Codec#1965() for codec.Codec
+  impl Codec#2364: impl Codec#2364() for codec.Codec
+  impl Codec#2886: impl Codec#2886() for codec.Codec
+  impl Codec#3321: impl Codec#3321() for codec.Codec
+  impl Codec#5678: impl Codec#5678() for codec.Codec
+  impl Codec#5884: impl Codec#5884() for codec.Codec
+  impl Codec#6579: impl Codec#6579() for codec.Codec
+  impl Codec#6760#json_0.structJson: impl Codec#6760#json_0.structJson() for codec.Codec
+  impl Codec#6760#json_1.structJson: impl Codec#6760#json_1.structJson() for codec.Codec
+  impl Codec#6760#json_2.structJson: impl Codec#6760#json_2.structJson() for codec.Codec
+  impl Codec#6760#json_3.structJson: impl Codec#6760#json_3.structJson() for codec.Codec
+  impl Codec#6760#json_4.structJson: impl Codec#6760#json_4.structJson() for codec.Codec
+  impl Codec#6760#json_5.structJson: impl Codec#6760#json_5.structJson() for codec.Codec
+  impl Codec#6760#json_6.structJson: impl Codec#6760#json_6.structJson() for codec.Codec
+  impl Codec#6760#codec_0.structSchema: impl Codec#6760#codec_0.structSchema() for codec.Codec
+  impl Codec#6760#codec_1.structSchema: impl Codec#6760#codec_1.structSchema() for codec.Codec
+  impl Codec#6760#codec_10.structSchema: impl Codec#6760#codec_10.structSchema() for codec.Codec
+  impl Codec#6760#codec_11.structSchema: impl Codec#6760#codec_11.structSchema() for codec.Codec
+  impl Codec#6760#codec_2.structSchema: impl Codec#6760#codec_2.structSchema() for codec.Codec
+  impl Codec#6760#codec_3.structSchema: impl Codec#6760#codec_3.structSchema() for codec.Codec
+  impl Codec#6760#codec_4.structSchema: impl Codec#6760#codec_4.structSchema() for codec.Codec
+  impl Codec#6760#codec_5.structSchema: impl Codec#6760#codec_5.structSchema() for codec.Codec
+  impl Codec#6760#codec_6.structSchema: impl Codec#6760#codec_6.structSchema() for codec.Codec
+  impl Codec#6760#codec_7.structSchema: impl Codec#6760#codec_7.structSchema() for codec.Codec
+  impl Codec#6760#codec_8.structSchema: impl Codec#6760#codec_8.structSchema() for codec.Codec
+  impl Codec#6760#codec_9.structSchema: impl Codec#6760#codec_9.structSchema() for codec.Codec
+  impl Codec#996: impl Codec#996() for codec.Codec
+  impl Fields#5029: impl Fields#5029() for codec.Fields
+  impl Fields#5144: impl Fields#5144() for codec.Fields
   main: fn() -> json.Json
-  and 18 imported 5ccf3cda23ab
-signatures 31d103ccb906
+  and 5 imported 3ba3a5de5b23
+signatures a96d043b9cec
 format same
 === test/std/reject/display-function.telos
-parse 0a1f094ddac4
+parse d0415300f0fa
 check: rejected
 :3:1: error[requirements]: main requires display.Display outside its declared requirements
   display.display: fn('a) -> String
@@ -3046,7 +3060,7 @@ check: rejected
 signatures ec0f28c845a8
 format same
 === test/std/reject/display-variant.telos
-parse 511ebb17526a
+parse d95c875672e2
 check: rejected
 :6:1: error[requirements]: main requires display.Display outside its declared requirements
   display.display: fn('a) -> String
@@ -3071,7 +3085,7 @@ check: rejected
 signatures 21a59d858d38
 format same
 === test/std/reject/equal-function.telos
-parse 4cc2becb3bee
+parse d0641b2cf777
 check: rejected
 :3:1: error[requirements]: main requires equal.Equal outside its declared requirements
   impl Equal#1068: impl Equal#1068() for equal.Equal
@@ -3091,12 +3105,12 @@ check: rejected
 signatures c4063cab5cec
 format same
 === test/std/reject/error-not-imported.telos
-parse ae99c0061e0f
+parse 6217ab68e1c8
 check: rejected
 :7:32: error[unknown-name]: NegativeExponent is not declared or imported in module error-not-imported (it is declared in std/int)
 format same
 === test/std/reject/pow-unwrapped.telos
-parse 27f26717a08b
+parse 2d2afa89b700
 check: rejected
 :7:12: error[type-mismatch]: + operand: expected Int, found Result<Int, int.NegativeExponent>
   int.abs: fn(Int) -> Int
@@ -3115,48 +3129,48 @@ check: rejected
 signatures 97b10799e5a9
 format same
 === test/std/reject/private-helper.telos
-parse d5903a5fca09
+parse bc47752f144a
 check: rejected
 :7:10: error[private-member]: smaller is private to module std/list
 format same
 === test/std/reject/protocol-authority.telos
-parse 0b91bf556b1b
+parse 97b7b261030e
 check: rejected
 :5:1: error[requirements]: bad requires Store outside its declared requirements
   bad: fn() -> Result<json.Json, codec.DecodeError>
-  impl Codec#2542: impl Codec#2542() for codec.Codec
-  impl Codec#2719: impl Codec#2719() for codec.Codec
-  impl Codec#2888: impl Codec#2888() for codec.Codec
-  impl Codec#3072: impl Codec#3072() for codec.Codec
-  impl Codec#3256: impl Codec#3256() for codec.Codec
-  impl Codec#3511: impl Codec#3511() for codec.Codec
-  impl Codec#3961: impl Codec#3961() for codec.Codec
-  impl Codec#4699: impl Codec#4699() for codec.Codec
-  impl Codec#5162: impl Codec#5162() for codec.Codec
-  impl Codec#7700: impl Codec#7700() for codec.Codec
-  impl Codec#7906: impl Codec#7906() for codec.Codec
-  impl Codec#8621: impl Codec#8621() for codec.Codec
-  impl Codec#8802#json_0.structJson: impl Codec#8802#json_0.structJson() for codec.Codec
-  impl Codec#8802#json_1.structJson: impl Codec#8802#json_1.structJson() for codec.Codec
-  impl Codec#8802#json_2.structJson: impl Codec#8802#json_2.structJson() for codec.Codec
-  impl Codec#8802#json_3.structJson: impl Codec#8802#json_3.structJson() for codec.Codec
-  impl Codec#8802#json_4.structJson: impl Codec#8802#json_4.structJson() for codec.Codec
-  impl Codec#8802#json_5.structJson: impl Codec#8802#json_5.structJson() for codec.Codec
-  impl Codec#8802#json_6.structJson: impl Codec#8802#json_6.structJson() for codec.Codec
-  impl Codec#8802#codec_0.structSchema: impl Codec#8802#codec_0.structSchema() for codec.Codec
-  impl Codec#8802#codec_1.structSchema: impl Codec#8802#codec_1.structSchema() for codec.Codec
-  impl Codec#8802#codec_10.structSchema: impl Codec#8802#codec_10.structSchema() for codec.Codec
-  impl Codec#8802#codec_11.structSchema: impl Codec#8802#codec_11.structSchema() for codec.Codec
-  impl Codec#8802#codec_2.structSchema: impl Codec#8802#codec_2.structSchema() for codec.Codec
-  impl Codec#8802#codec_3.structSchema: impl Codec#8802#codec_3.structSchema() for codec.Codec
-  impl Codec#8802#codec_4.structSchema: impl Codec#8802#codec_4.structSchema() for codec.Codec
-  impl Codec#8802#codec_5.structSchema: impl Codec#8802#codec_5.structSchema() for codec.Codec
-  impl Codec#8802#codec_6.structSchema: impl Codec#8802#codec_6.structSchema() for codec.Codec
-  impl Codec#8802#codec_7.structSchema: impl Codec#8802#codec_7.structSchema() for codec.Codec
-  impl Codec#8802#codec_8.structSchema: impl Codec#8802#codec_8.structSchema() for codec.Codec
-  impl Codec#8802#codec_9.structSchema: impl Codec#8802#codec_9.structSchema() for codec.Codec
-  impl Fields#7031: impl Fields#7031() for codec.Fields
-  impl Fields#7146: impl Fields#7146() for codec.Fields
+  impl Codec#2526: impl Codec#2526() for codec.Codec
+  impl Codec#2703: impl Codec#2703() for codec.Codec
+  impl Codec#2872: impl Codec#2872() for codec.Codec
+  impl Codec#3056: impl Codec#3056() for codec.Codec
+  impl Codec#3240: impl Codec#3240() for codec.Codec
+  impl Codec#3495: impl Codec#3495() for codec.Codec
+  impl Codec#3894: impl Codec#3894() for codec.Codec
+  impl Codec#4416: impl Codec#4416() for codec.Codec
+  impl Codec#4851: impl Codec#4851() for codec.Codec
+  impl Codec#7208: impl Codec#7208() for codec.Codec
+  impl Codec#7414: impl Codec#7414() for codec.Codec
+  impl Codec#8109: impl Codec#8109() for codec.Codec
+  impl Codec#8290#json_0.structJson: impl Codec#8290#json_0.structJson() for codec.Codec
+  impl Codec#8290#json_1.structJson: impl Codec#8290#json_1.structJson() for codec.Codec
+  impl Codec#8290#json_2.structJson: impl Codec#8290#json_2.structJson() for codec.Codec
+  impl Codec#8290#json_3.structJson: impl Codec#8290#json_3.structJson() for codec.Codec
+  impl Codec#8290#json_4.structJson: impl Codec#8290#json_4.structJson() for codec.Codec
+  impl Codec#8290#json_5.structJson: impl Codec#8290#json_5.structJson() for codec.Codec
+  impl Codec#8290#json_6.structJson: impl Codec#8290#json_6.structJson() for codec.Codec
+  impl Codec#8290#codec_0.structSchema: impl Codec#8290#codec_0.structSchema() for codec.Codec
+  impl Codec#8290#codec_1.structSchema: impl Codec#8290#codec_1.structSchema() for codec.Codec
+  impl Codec#8290#codec_10.structSchema: impl Codec#8290#codec_10.structSchema() for codec.Codec
+  impl Codec#8290#codec_11.structSchema: impl Codec#8290#codec_11.structSchema() for codec.Codec
+  impl Codec#8290#codec_2.structSchema: impl Codec#8290#codec_2.structSchema() for codec.Codec
+  impl Codec#8290#codec_3.structSchema: impl Codec#8290#codec_3.structSchema() for codec.Codec
+  impl Codec#8290#codec_4.structSchema: impl Codec#8290#codec_4.structSchema() for codec.Codec
+  impl Codec#8290#codec_5.structSchema: impl Codec#8290#codec_5.structSchema() for codec.Codec
+  impl Codec#8290#codec_6.structSchema: impl Codec#8290#codec_6.structSchema() for codec.Codec
+  impl Codec#8290#codec_7.structSchema: impl Codec#8290#codec_7.structSchema() for codec.Codec
+  impl Codec#8290#codec_8.structSchema: impl Codec#8290#codec_8.structSchema() for codec.Codec
+  impl Codec#8290#codec_9.structSchema: impl Codec#8290#codec_9.structSchema() for codec.Codec
+  impl Fields#6559: impl Fields#6559() for codec.Fields
+  impl Fields#6674: impl Fields#6674() for codec.Fields
   impl Protocol#865: impl Protocol#865() for protocol.Protocol
   impl Protocol#985#codec_0.structCodec: impl Protocol#985#codec_0.structCodec() for protocol.Protocol
   impl Protocol#985#codec_1.structCodec: impl Protocol#985#codec_1.structCodec() for protocol.Protocol
@@ -3165,46 +3179,46 @@ check: rejected
   impl Protocol#985#protocol_1.structProtocol: impl Protocol#985#protocol_1.structProtocol() for protocol.Protocol
   impl Protocol#985#structStore_0: impl Protocol#985#structStore_0() for protocol.Protocol
   and 19 imported 4efc2fd9c5ab
-signatures 0936fc8fd02f
+signatures 0146cfa2a646
 format same
 === test/std/reject/protocol-collision.telos
-parse 45ac921638aa
+parse 02d0a9803daa
 check: rejected
 :5:26: error[inclusion]: Ambiguous has two operations named read (A.read and B.read); qualified clauses are not supported by this implementation
   catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
-  impl Codec#2500: impl Codec#2500() for codec.Codec
-  impl Codec#2677: impl Codec#2677() for codec.Codec
-  impl Codec#2846: impl Codec#2846() for codec.Codec
-  impl Codec#3030: impl Codec#3030() for codec.Codec
-  impl Codec#3214: impl Codec#3214() for codec.Codec
-  impl Codec#3469: impl Codec#3469() for codec.Codec
-  impl Codec#3919: impl Codec#3919() for codec.Codec
-  impl Codec#4657: impl Codec#4657() for codec.Codec
-  impl Codec#5120: impl Codec#5120() for codec.Codec
-  impl Codec#7658: impl Codec#7658() for codec.Codec
-  impl Codec#7864: impl Codec#7864() for codec.Codec
-  impl Codec#8579: impl Codec#8579() for codec.Codec
-  impl Codec#8760#json_0.structJson: impl Codec#8760#json_0.structJson() for codec.Codec
-  impl Codec#8760#json_1.structJson: impl Codec#8760#json_1.structJson() for codec.Codec
-  impl Codec#8760#json_2.structJson: impl Codec#8760#json_2.structJson() for codec.Codec
-  impl Codec#8760#json_3.structJson: impl Codec#8760#json_3.structJson() for codec.Codec
-  impl Codec#8760#json_4.structJson: impl Codec#8760#json_4.structJson() for codec.Codec
-  impl Codec#8760#json_5.structJson: impl Codec#8760#json_5.structJson() for codec.Codec
-  impl Codec#8760#json_6.structJson: impl Codec#8760#json_6.structJson() for codec.Codec
-  impl Codec#8760#codec_0.structSchema: impl Codec#8760#codec_0.structSchema() for codec.Codec
-  impl Codec#8760#codec_1.structSchema: impl Codec#8760#codec_1.structSchema() for codec.Codec
-  impl Codec#8760#codec_10.structSchema: impl Codec#8760#codec_10.structSchema() for codec.Codec
-  impl Codec#8760#codec_11.structSchema: impl Codec#8760#codec_11.structSchema() for codec.Codec
-  impl Codec#8760#codec_2.structSchema: impl Codec#8760#codec_2.structSchema() for codec.Codec
-  impl Codec#8760#codec_3.structSchema: impl Codec#8760#codec_3.structSchema() for codec.Codec
-  impl Codec#8760#codec_4.structSchema: impl Codec#8760#codec_4.structSchema() for codec.Codec
-  impl Codec#8760#codec_5.structSchema: impl Codec#8760#codec_5.structSchema() for codec.Codec
-  impl Codec#8760#codec_6.structSchema: impl Codec#8760#codec_6.structSchema() for codec.Codec
-  impl Codec#8760#codec_7.structSchema: impl Codec#8760#codec_7.structSchema() for codec.Codec
-  impl Codec#8760#codec_8.structSchema: impl Codec#8760#codec_8.structSchema() for codec.Codec
-  impl Codec#8760#codec_9.structSchema: impl Codec#8760#codec_9.structSchema() for codec.Codec
-  impl Fields#6989: impl Fields#6989() for codec.Fields
-  impl Fields#7104: impl Fields#7104() for codec.Fields
+  impl Codec#2484: impl Codec#2484() for codec.Codec
+  impl Codec#2661: impl Codec#2661() for codec.Codec
+  impl Codec#2830: impl Codec#2830() for codec.Codec
+  impl Codec#3014: impl Codec#3014() for codec.Codec
+  impl Codec#3198: impl Codec#3198() for codec.Codec
+  impl Codec#3453: impl Codec#3453() for codec.Codec
+  impl Codec#3852: impl Codec#3852() for codec.Codec
+  impl Codec#4374: impl Codec#4374() for codec.Codec
+  impl Codec#4809: impl Codec#4809() for codec.Codec
+  impl Codec#7166: impl Codec#7166() for codec.Codec
+  impl Codec#7372: impl Codec#7372() for codec.Codec
+  impl Codec#8067: impl Codec#8067() for codec.Codec
+  impl Codec#8248#json_0.structJson: impl Codec#8248#json_0.structJson() for codec.Codec
+  impl Codec#8248#json_1.structJson: impl Codec#8248#json_1.structJson() for codec.Codec
+  impl Codec#8248#json_2.structJson: impl Codec#8248#json_2.structJson() for codec.Codec
+  impl Codec#8248#json_3.structJson: impl Codec#8248#json_3.structJson() for codec.Codec
+  impl Codec#8248#json_4.structJson: impl Codec#8248#json_4.structJson() for codec.Codec
+  impl Codec#8248#json_5.structJson: impl Codec#8248#json_5.structJson() for codec.Codec
+  impl Codec#8248#json_6.structJson: impl Codec#8248#json_6.structJson() for codec.Codec
+  impl Codec#8248#codec_0.structSchema: impl Codec#8248#codec_0.structSchema() for codec.Codec
+  impl Codec#8248#codec_1.structSchema: impl Codec#8248#codec_1.structSchema() for codec.Codec
+  impl Codec#8248#codec_10.structSchema: impl Codec#8248#codec_10.structSchema() for codec.Codec
+  impl Codec#8248#codec_11.structSchema: impl Codec#8248#codec_11.structSchema() for codec.Codec
+  impl Codec#8248#codec_2.structSchema: impl Codec#8248#codec_2.structSchema() for codec.Codec
+  impl Codec#8248#codec_3.structSchema: impl Codec#8248#codec_3.structSchema() for codec.Codec
+  impl Codec#8248#codec_4.structSchema: impl Codec#8248#codec_4.structSchema() for codec.Codec
+  impl Codec#8248#codec_5.structSchema: impl Codec#8248#codec_5.structSchema() for codec.Codec
+  impl Codec#8248#codec_6.structSchema: impl Codec#8248#codec_6.structSchema() for codec.Codec
+  impl Codec#8248#codec_7.structSchema: impl Codec#8248#codec_7.structSchema() for codec.Codec
+  impl Codec#8248#codec_8.structSchema: impl Codec#8248#codec_8.structSchema() for codec.Codec
+  impl Codec#8248#codec_9.structSchema: impl Codec#8248#codec_9.structSchema() for codec.Codec
+  impl Fields#6517: impl Fields#6517() for codec.Fields
+  impl Fields#6632: impl Fields#6632() for codec.Fields
   impl Protocol#538: impl Protocol#538() for protocol.Protocol
   impl Protocol#658#structA_0: impl Protocol#658#structA_0() for protocol.Protocol
   impl Protocol#658#structB_0: impl Protocol#658#structB_0() for protocol.Protocol
@@ -3214,46 +3228,46 @@ check: rejected
   impl Protocol#658#protocol_0.structProtocol: impl Protocol#658#protocol_0.structProtocol() for protocol.Protocol
   impl Protocol#658#protocol_1.structProtocol: impl Protocol#658#protocol_1.structProtocol() for protocol.Protocol
   and 19 imported 4efc2fd9c5ab
-signatures f7f1882d87a7
+signatures 1ec1bde9fdf5
 format same
 === test/std/reject/protocol-live.telos
-parse 5c81bb0c47bd
+parse addfa4c8577a
 check: rejected
 :7:1: error[requirements]: main requires codec.Codec outside its declared requirements
   catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
-  impl Codec#2516: impl Codec#2516() for codec.Codec
-  impl Codec#2693: impl Codec#2693() for codec.Codec
-  impl Codec#2862: impl Codec#2862() for codec.Codec
-  impl Codec#3046: impl Codec#3046() for codec.Codec
-  impl Codec#3230: impl Codec#3230() for codec.Codec
-  impl Codec#3485: impl Codec#3485() for codec.Codec
-  impl Codec#3935: impl Codec#3935() for codec.Codec
-  impl Codec#4673: impl Codec#4673() for codec.Codec
-  impl Codec#5136: impl Codec#5136() for codec.Codec
-  impl Codec#7674: impl Codec#7674() for codec.Codec
-  impl Codec#7880: impl Codec#7880() for codec.Codec
-  impl Codec#8595: impl Codec#8595() for codec.Codec
-  impl Codec#8776#json_0.structJson: impl Codec#8776#json_0.structJson() for codec.Codec
-  impl Codec#8776#json_1.structJson: impl Codec#8776#json_1.structJson() for codec.Codec
-  impl Codec#8776#json_2.structJson: impl Codec#8776#json_2.structJson() for codec.Codec
-  impl Codec#8776#json_3.structJson: impl Codec#8776#json_3.structJson() for codec.Codec
-  impl Codec#8776#json_4.structJson: impl Codec#8776#json_4.structJson() for codec.Codec
-  impl Codec#8776#json_5.structJson: impl Codec#8776#json_5.structJson() for codec.Codec
-  impl Codec#8776#json_6.structJson: impl Codec#8776#json_6.structJson() for codec.Codec
-  impl Codec#8776#codec_0.structSchema: impl Codec#8776#codec_0.structSchema() for codec.Codec
-  impl Codec#8776#codec_1.structSchema: impl Codec#8776#codec_1.structSchema() for codec.Codec
-  impl Codec#8776#codec_10.structSchema: impl Codec#8776#codec_10.structSchema() for codec.Codec
-  impl Codec#8776#codec_11.structSchema: impl Codec#8776#codec_11.structSchema() for codec.Codec
-  impl Codec#8776#codec_2.structSchema: impl Codec#8776#codec_2.structSchema() for codec.Codec
-  impl Codec#8776#codec_3.structSchema: impl Codec#8776#codec_3.structSchema() for codec.Codec
-  impl Codec#8776#codec_4.structSchema: impl Codec#8776#codec_4.structSchema() for codec.Codec
-  impl Codec#8776#codec_5.structSchema: impl Codec#8776#codec_5.structSchema() for codec.Codec
-  impl Codec#8776#codec_6.structSchema: impl Codec#8776#codec_6.structSchema() for codec.Codec
-  impl Codec#8776#codec_7.structSchema: impl Codec#8776#codec_7.structSchema() for codec.Codec
-  impl Codec#8776#codec_8.structSchema: impl Codec#8776#codec_8.structSchema() for codec.Codec
-  impl Codec#8776#codec_9.structSchema: impl Codec#8776#codec_9.structSchema() for codec.Codec
-  impl Fields#7005: impl Fields#7005() for codec.Fields
-  impl Fields#7120: impl Fields#7120() for codec.Fields
+  impl Codec#2500: impl Codec#2500() for codec.Codec
+  impl Codec#2677: impl Codec#2677() for codec.Codec
+  impl Codec#2846: impl Codec#2846() for codec.Codec
+  impl Codec#3030: impl Codec#3030() for codec.Codec
+  impl Codec#3214: impl Codec#3214() for codec.Codec
+  impl Codec#3469: impl Codec#3469() for codec.Codec
+  impl Codec#3868: impl Codec#3868() for codec.Codec
+  impl Codec#4390: impl Codec#4390() for codec.Codec
+  impl Codec#4825: impl Codec#4825() for codec.Codec
+  impl Codec#7182: impl Codec#7182() for codec.Codec
+  impl Codec#7388: impl Codec#7388() for codec.Codec
+  impl Codec#8083: impl Codec#8083() for codec.Codec
+  impl Codec#8264#json_0.structJson: impl Codec#8264#json_0.structJson() for codec.Codec
+  impl Codec#8264#json_1.structJson: impl Codec#8264#json_1.structJson() for codec.Codec
+  impl Codec#8264#json_2.structJson: impl Codec#8264#json_2.structJson() for codec.Codec
+  impl Codec#8264#json_3.structJson: impl Codec#8264#json_3.structJson() for codec.Codec
+  impl Codec#8264#json_4.structJson: impl Codec#8264#json_4.structJson() for codec.Codec
+  impl Codec#8264#json_5.structJson: impl Codec#8264#json_5.structJson() for codec.Codec
+  impl Codec#8264#json_6.structJson: impl Codec#8264#json_6.structJson() for codec.Codec
+  impl Codec#8264#codec_0.structSchema: impl Codec#8264#codec_0.structSchema() for codec.Codec
+  impl Codec#8264#codec_1.structSchema: impl Codec#8264#codec_1.structSchema() for codec.Codec
+  impl Codec#8264#codec_10.structSchema: impl Codec#8264#codec_10.structSchema() for codec.Codec
+  impl Codec#8264#codec_11.structSchema: impl Codec#8264#codec_11.structSchema() for codec.Codec
+  impl Codec#8264#codec_2.structSchema: impl Codec#8264#codec_2.structSchema() for codec.Codec
+  impl Codec#8264#codec_3.structSchema: impl Codec#8264#codec_3.structSchema() for codec.Codec
+  impl Codec#8264#codec_4.structSchema: impl Codec#8264#codec_4.structSchema() for codec.Codec
+  impl Codec#8264#codec_5.structSchema: impl Codec#8264#codec_5.structSchema() for codec.Codec
+  impl Codec#8264#codec_6.structSchema: impl Codec#8264#codec_6.structSchema() for codec.Codec
+  impl Codec#8264#codec_7.structSchema: impl Codec#8264#codec_7.structSchema() for codec.Codec
+  impl Codec#8264#codec_8.structSchema: impl Codec#8264#codec_8.structSchema() for codec.Codec
+  impl Codec#8264#codec_9.structSchema: impl Codec#8264#codec_9.structSchema() for codec.Codec
+  impl Fields#6533: impl Fields#6533() for codec.Fields
+  impl Fields#6648: impl Fields#6648() for codec.Fields
   impl Protocol#554: impl Protocol#554() for protocol.Protocol
   impl Protocol#674#codec_0.structCodec: impl Protocol#674#codec_0.structCodec() for protocol.Protocol
   impl Protocol#674#codec_1.structCodec: impl Protocol#674#codec_1.structCodec() for protocol.Protocol
@@ -3264,10 +3278,10 @@ check: rejected
   impl Protocol#674#structStore_0: impl Protocol#674#structStore_0() for protocol.Protocol
   main: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
   and 19 imported 4efc2fd9c5ab
-signatures 7cedbac104a3
+signatures 914777ca53ac
 format same
 === test/std/reject/recursive-growth.telos
-parse 954674127f16
+parse 30444f8fc551
 check: rejected
 :7:12: error[canonical]: Resolving display.Display for Grow does not terminate structurally: recursive type arguments grow (spec §5.6.3)
   display.display: fn('a) -> String
@@ -3292,7 +3306,7 @@ check: rejected
 signatures 5f20d5e166ad
 format same
 === test/std/reject/recursive-missing.telos
-parse 6e1bb0de78b9
+parse 1c312e2ffa81
 check: rejected
 :5:1: error[requirements]: main requires equal.Equal outside its declared requirements
   impl Equal#1086: impl Equal#1086() for equal.Equal
@@ -3315,7 +3329,7 @@ check: rejected
 signatures 9ce75c47e5bf
 format same
 === test/std/reject/sort-strings.telos
-parse 4764fc29c972
+parse 2cf5bfff991b
 check: rejected
 :7:15: error[type-mismatch]: Argument 1 of list.sort: expected Int, found String (expected List<Int>, found List<String>)
   list.append: fn(List<'a>, 'a) -> List<'a>
@@ -3335,7 +3349,7 @@ check: rejected
 signatures 2515ed41a6cb
 format same
 === test/std/reject/task-shared-state.telos
-parse 80eb1ad87ebc
+parse 96ef7046d78a
 check: rejected
 :18:21: error[capture]: counting keeps `mut` state, but tasks forked inside this `given` perform Next and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
   counting: counting() for Next
@@ -3344,7 +3358,7 @@ check: rejected
 signatures 831ebf2edf52
 format same
 === test/std/reject/unhandled-map.telos
-parse dc683117f1c9
+parse 4f4076483bbf
 check: rejected
 :5:1: error[requirements]: main requires Counter outside its declared requirements
   list.append: fn(List<'a>, 'a) -> List<'a>
@@ -3364,12 +3378,12 @@ check: rejected
 signatures a143fb9351f2
 format same
 === test/std/reject/unknown-module.telos
-parse e5066b56d561
+parse 0bbf988ad594
 check: rejected
 :5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 396 characters 4d81e1353ecf
 format same
 === test/std/reject/view-capture.telos
-parse 19514de4d2bd
+parse 44c276cb275e
 check: rejected
 :13:7: error[capture]: The result of this `given` retains `source` (through the result of `iterate.map`, then the payload of `Mapped`, then a closure capturing `source`), but `source` is valid only inside its installation `given ... as source` (§6.3)
   impl Iterate#3774: impl Iterate#3774() for Iterate
@@ -3384,7 +3398,7 @@ check: rejected
 signatures bb9ff9fd902f
 format same
 === test/std/reject/view-effectful-callback.telos
-parse 18cde2647d1c
+parse 97d3141e9cc8
 check: rejected
 :8:1: error[requirements]: shifted requires Counter outside its declared requirements
   impl Iterate#3801: impl Iterate#3801() for Iterate
@@ -3398,7 +3412,7 @@ check: rejected
 signatures 9e87d763ff24
 format same
 === test/std/reject/view-generic-row.telos
-parse a841845fb275
+parse 9986684e134d
 check: rejected
 :11:1: error[requirements]: main requires Read outside its declared requirements
   impl Iterate#3860: impl Iterate#3860() for Iterate
@@ -3413,7 +3427,7 @@ check: rejected
 signatures 7de9e44dda7a
 format same
 === test/std/reject/view-item.telos
-parse 6546b34b8124
+parse 61fc987d4edf
 check: rejected
 :9:17: error[type-mismatch]: The canonical implementation for Iterate<Range> determines Item = Int, but this request needs Item = String: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
   impl Iterate#3697: impl Iterate#3697() for Iterate
@@ -3427,7 +3441,7 @@ check: rejected
 signatures 6fc1f6032ddf
 format same
 === test/std/reject/view-wrong-key.telos
-parse 9af163d795e4
+parse 9b72afc611f4
 check: rejected
 :9:1: error[requirements]: main requires Read outside its declared requirements
   impl Iterate#3773: impl Iterate#3773() for Iterate
