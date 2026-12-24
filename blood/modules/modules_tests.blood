@@ -277,6 +277,17 @@ test "help names things as the module writes them" {
     assert sealed[0].message == "P is private to a/lib: handle it there, or leave out the `requires` clause here" && sealed[0].edit.is_none()
 }
 
+test "help reaches a name through the modules that re-export it" {
+    let base = Text { id: "a/base", text: "pub effect E = | Go -> Int\npub fn f() { 1 }\n" }
+    let inner = Text { id: "a/inner", text: "pub import a/base\n" }
+    let facade = Text { id: "facade", text: "pub import a/inner\npub import a/inner as same\nimport a/base as own\n" }
+    let l = expect_linked([Text { id: "main", text: "import facade\nfn main() { facade.inner.base.f() }\n" }, facade, inner, base])
+    let at = l.sources.files[0].source.text.find("facade.inner") ?? 0
+    let help = told(l, at, "write E@a/base", false)
+    assert help[0].message == "write facade.same.base.E"
+    assert help[0].edit is .Some(e) && e.text == "write facade.same.base.E"
+}
+
 test "a member that a module lacks suggests a close one" {
     assert with_lib("fn main() { lib.ff() }") == "main.telos:2:17: error[unknown-member]: module lib has no member ff"
     match linking([Text { id: "main", text: "import lib\nfn main() { lib.stmap() }\n" }, Text { id: "lib", text: "pub fn stamp() { 1 }\n" }]) {
