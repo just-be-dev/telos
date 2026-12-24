@@ -204,10 +204,7 @@ fn Analyzer.shared(mut a: Analyzer, v: Val, site: core.Span) {
     // Whoever gives the argument answers for it, as an implementation or as something that one was configured with.
     for r in v.roots {
         if !a.live_param(r.root) { continue }
-        let index = match a.roots[r.root].kind { .Param(i) | .ParamResult(i) => i, _ => { continue } }
-        let .Some(f) = a.frame_index(a.roots[r.root].frame()) else { continue }
-        let keep = Keep { index, at: Place { shares: !known, forked: known, ..anywhere() } }
-        if !a.frames[f].keeps.contains(keep) { a.frames[f].keeps.push(move keep) }
+        if a.frame_index(a.roots[r.root].frame()) is .Some(f) { a.keep(f, r.root, Place { shares: !known, forked: known, ..anywhere() }) }
     }
 }
 
@@ -226,13 +223,9 @@ fn Analyzer.fork_checks(mut a: Analyzer, v: Val, dest: Ctx, at: core.Span) {
             a.diag(CAPTURE, "A forked task cannot call the exit `$name`$via: its `boundary` is on the parent task's stack (§7.1, §9)", at)
         } else if a.scope_roots.contains(r.root) {
             a.diag(CAPTURE, "A forked task cannot fork into the scope of its parent, `$name`$via; open a `Task.scope` inside the task (§9)", at)
-        } else if a.roots[r.root].kind is .Param(i) {
-            // Whoever gives the argument answers for it.
-            let frame = a.roots[r.root].frame()
-            if a.frame_index(frame) is .Some(f) {
-                let keep = Keep { index: i, at: Place { ctx: dest.clone(), forked: true } }
-                if !a.frames[f].keeps.contains(keep) { a.frames[f].keeps.push(move keep) }
-            }
+        } else if a.of_param(r.root) {
+            // Whoever gives the argument answers for it, and for what it returns.
+            if a.frame_index(a.roots[r.root].frame()) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), forked: true }) }
         }
     }
 }

@@ -97,6 +97,13 @@ test "a callback that keeps what a function gives it" {
     assert escapes("mut n = 1\nTask.scope(fn(tasks) {\n apply(fn(f) { tasks.Fork(f)\n () }, fn { n })\n})!") == "3"
 }
 
+test "a function that keeps what a callback returns" {
+    assert escapes("mut out = fn { 0 }\nlet keep = fn(make) { out = make() }\n{ keep(fn { fn { c.Next } }) } given Fixed(1) as c\nout()") == "3"
+    assert escapes("mut out = 0\nlet keep = fn(make) { out = make() }\n{ keep(fn { c.Next }) } given Fixed(1) as c\nout") == ""
+    // The type of a callback tells that it gives plain data, also when nothing else is known of it.
+    assert escapes("{\n { let make = [fn { c.Next }][0]\n keep(make) } given Fixed(1) as c\n} given Runs()\n}\neffect Run = | It2(n: Int) -> Unit\nimpl Runs() for Run { It2(n) => () }\nfn keep(make) { Run.It2(make())") == ""
+}
+
 test "a closure reads what a cell holds when it runs" {
     assert escapes("{ mut o = fn { 0 }\n let get = fn { o }\n o = fn { c.Next }\n get()\n} given Fixed(1) as c") == "5"
 }
