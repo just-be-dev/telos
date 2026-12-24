@@ -1,0 +1,206 @@
+// Clauses that do more with their continuation than call it last. Each body makes more than one request,
+// since a handler answers the first in another way than the ones after a resume.
+effect Ask =
+    | Ask(n: Int) -> Int
+    | Get -> Int
+
+effect Other = Put(n: Int) -> Int
+
+fn once(f: fn(Int) -> Int, n: Int) -> Int {
+    f(n)
+}
+
+fn never(f: fn(Int) -> Int, n: Int) -> Int {
+    n
+}
+
+fn deep(f: fn(Int) -> Int, n: Int) -> Int {
+    n <= 0 ? f(n) ?? deep(f, n - 1)
+}
+
+impl plus(d: Int) for Other {
+    mut seen = 0
+    Put(n) => {
+        seen += 1
+        n + d + seen
+    }
+}
+
+fn body() -> Int requires Ask {
+    mut total = 0
+    mut i = 0
+    while i < 5 {
+        total = total * 2 + Ask.Ask(i) + Ask.Get
+        i += 1
+    }
+    total
+}
+
+impl passed() for Ask {
+    Ask(n), k => 1 + once(k, n)
+    Get, k => deep(k, 3)
+}
+
+// expect: 31
+fn test_passed() {
+    body() given passed()
+}
+
+impl dropped() for Ask {
+    Ask(n), k => match n {
+        3 => never(k, 40)
+        _ => k(n)
+    }
+    Get, k => k(1)
+}
+
+// expect: 40
+fn test_dropped() {
+    body() given dropped()
+}
+
+impl renamed() for Ask {
+    Ask(n), k => {
+        let g = k
+        g(n) + 1
+    }
+    Get, k => {
+        let g = k
+        let h = g
+        once(h, 1)
+    }
+}
+
+// expect: 62
+fn test_renamed() {
+    body() given renamed()
+}
+
+impl partial() for Ask {
+    Ask(n), k => {
+        let f = k(_)
+        f(n)
+    }
+    Get, k => {
+        let f = k(_)
+        f(1) + 1
+    }
+}
+
+// expect: 62
+fn test_partial() {
+    body() given partial()
+}
+
+impl captured() for Ask {
+    Ask(n), k => {
+        let f = fn(x: Int) { k(x + 1) }
+        f(n)
+    }
+    Get, k => {
+        let f = fn(x: Int) { k(x) * 2 }
+        once(f, 1)
+    }
+}
+
+// expect: 2816
+fn test_captured() {
+    body() given captured()
+}
+
+impl stored() for Ask {
+    Ask(n), k => {
+        let (g, m) = (k, n)
+        g(m)
+    }
+    Get, k => {
+        let held = Some(k)
+        match held {
+            Some(g) => g(1) + 1
+            None => 0
+        }
+    }
+}
+
+// expect: 62
+fn test_stored() {
+    body() given stored()
+}
+
+impl recorded() for Ask {
+    Ask(n), k => {
+        let held = { run: k, n: n }
+        let g = held.run
+        g(held.n)
+    }
+    Get, k => {
+        let all = [k]
+        all[0](1)
+    }
+}
+
+// expect: 57
+fn test_recorded() {
+    body() given recorded()
+}
+
+impl chosen() for Ask {
+    mut seen = 0
+    Ask(n), k => match n % 2 {
+        0 => k(n) + 1
+        _ => once(k, n)
+    }
+    Get, k => {
+        for q in [1, 2] {
+            seen += q
+        }
+        let text = "x{seen}"
+        k(text == "x3" ? seen ?? seen + 1)
+    }
+}
+
+// expect: 215
+fn test_chosen() {
+    body() given chosen()
+}
+
+impl asking() for Ask requires Other {
+    Ask(n), k => once(k, Other.Put(n))
+    Get, k => {
+        let a = Other.Put(1) given plus(7)
+        (k(a) given plus(9)) + 1
+    }
+}
+
+// expect: 398
+fn test_asking() {
+    (body() given asking()) given plus(1)
+}
+
+// Resuming under another handler moves the body there, and with it who answers what its handler asks at the end.
+impl moving() for Ask requires Other {
+    mut seen = 0
+    Ask(n), k => k(n)
+    Get, k => {
+        seen += 1
+        match seen {
+            30 => (k(1) given plus(1000)) + 0
+            _ => k(1)
+        }
+    }
+    return(v) => Other.Put(v)
+}
+
+// expect: 1832
+fn test_moving() {
+    let work = fn {
+        mut total = 0
+        mut i = 0
+        while i < 60 {
+            total = total + Ask.Ask(i) + Ask.Get
+            i += 1
+        }
+        total
+    }
+    (work() given moving()) given plus(1)
+}

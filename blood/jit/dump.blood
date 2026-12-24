@@ -2,7 +2,7 @@
 namespace rt
 
 const LOW_NAMES: [str; 46] = ["nothing", "label", "jump", "branch", "leave_if", "leave", "move", "const", "add", "sub", "mul", "and", "or", "xor", "shl", "shr", "sar", "div", "rem", "div_k", "rem_k", "bool", "load", "store", "load_at", "store_at", "alloc", "fuel", "depth", "no_error", "call", "tail", "return", "param", "state", "arity", "add_wrap", "sub_wrap", "set_state", "spend", "room", "inner", "mul_wrap", "shl_v", "sar_v", "key"]
-const COND_NAMES: [str; 11] = ["<", ">=", "<=", ">", "==", "!=", "below", "above", "none", "some", "belowsame"]
+const COND_NAMES: [str; 12] = ["<", ">=", "<=", ">", "==", "!=", "below", "above", "none", "some", "belowsame", "aboveonly"]
 
 fn place_text(p: Places, v: u32) -> str {
     if v == NO_V { return "" }
@@ -22,7 +22,7 @@ fn held_text(mut out: str, u: LowUnit, p: Places, from: u32, to: u32) {
 
 pub fn dump_low(m: Machine, unit: u64) -> str {
     let .Some(u) = build_low(m, unit) else { return "too large\n" }
-    let .Some(p) = assign_places(mut u, 7) else { return "too large\n" }
+    let .Some(p) = assign_places(mut u, place_registers()) else { return "too large\n" }
     let out = ""
     for e in u.entries {
         out.push("  entry ${e.pc} label ${e.label}:")

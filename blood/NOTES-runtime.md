@@ -86,7 +86,7 @@ The same for fixed-width integers (`scripts/bench-vm.ts --dir blood/tools/runtim
 
 ### As machine code
 
-On Linux on x86-64 functions that run often become machine code ([jit/README.md](jit/README.md)). Milliseconds of `main`, the lowest
+On Linux and Macs functions that run often become machine code ([jit/README.md](jit/README.md)). Milliseconds of `main`, the lowest
 median of 8 rounds on 23 December 2026, on a shared cloud machine (4 cores of a 2.1 GHz Xeon). *Before* is main at `94d7cfa`:
 
 | Program | Before | Machine code | Times faster |

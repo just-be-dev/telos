@@ -34,31 +34,43 @@ pub extern service Pages {
     /// `memset` of nothing: it gives the address back.
     fn address(@ptr mut of: [u64], byte: i32, bytes: u64) -> u64 = "memset"
     fn address8(@ptr mut of: [u8], byte: i32, bytes: u64) -> u64 = "memset"
+    /// `MAP_JIT` pages of a Mac are writable or executable, as each thread says here.
+    @target(os: "macos") fn protect_on_mac(on: i32) = "pthread_jit_write_protect_np"
+    // An arm64 processor may hold on to what was at an address before.
+    @target(os: "macos") fn flush_on_mac(from: u64, bytes: u64) = "sys_icache_invalidate"
+    @target(os: "linux") fn flush_on_linux(from: u64, to: u64) = "__clear_cache"
 }
 
 pub extern service Machinecode { @indirect fn enter(code: u64, @ptr mut state: [u64], @ptr mut heap: [u64]) -> u64 }
 
 const PROT_WRITE: i32 = 3
 const PROT_EXEC: i32 = 5
+const PROT_ALL: i32 = 7
 
 /// The most machine code of one program.
 pub const REGION_BYTES: u64 = 16 << 20
 
 /// Whether this build has machine code at all. Known while compiling, so that a Wasm module carries none of it.
-@inline(always) fn may_have_native() -> bool { std.os.linux() || std.os.macos() }
-
-/// Whether there is machine code for this processor and system.
-pub fn has_native() -> bool { std.os.linux() && std.os.host_cpu() is .X86_64 }
+@inline(always) fn may_have_native() -> bool { std.os.target() is .Linux || std.os.target() is .MacOs }
 
 pub layer Code.Real: Code needs { Pages, Machinecode, std.Unsafe } {
     fn open() -> u64 {
-        let p = Pages.mmap(0, REGION_BYTES, PROT_WRITE, 0x22, -1, 0)
+        // 0x22, on a Mac 0x1802: private, anonymous, and there `MAP_JIT`.
+        let p = if std.os.target() is .MacOs { Pages.mmap(0, REGION_BYTES, PROT_ALL, 0x1802, -1, 0) } else { Pages.mmap(0, REGION_BYTES, PROT_WRITE, 0x22, -1, 0) }
         if p.to_i64() <= 0 { 0 } else { p }
     }
     fn close(pages: u64) { let _ = Pages.munmap(pages, REGION_BYTES) }
     fn write(pages: u64, at_: u64, code: [u8]) -> bool {
+        if std.os.target() is .MacOs {
+            Pages.protect_on_mac(0)
+            let _ = Pages.write(pages + at_, code, code.len())
+            Pages.protect_on_mac(1)
+            Pages.flush_on_mac(pages + at_, code.len())
+            return true
+        }
         if Pages.mprotect(pages, REGION_BYTES, PROT_WRITE) != 0 { return false }
         let _ = Pages.write(pages + at_, code, code.len())
+        if std.os.target() is .Linux && on_arm64() { Pages.flush_on_linux(pages + at_, pages + at_ + code.len()) }
         Pages.mprotect(pages, REGION_BYTES, PROT_EXEC) == 0
     }
     fn address(mut v: [u64]) -> u64 { Pages.address(mut v, 0, 0) }

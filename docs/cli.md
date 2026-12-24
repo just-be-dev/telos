@@ -159,7 +159,7 @@ as if there were none, and nothing is said.
 
 ## Machine code
 
-On Linux on x86-64, `run`, `test` and standalone programs turn functions that run often into
+On Linux and Macs, `run`, `test` and standalone programs turn functions that run often into
 machine code while the program runs. A program gives the same results either way. `TELOS_JIT=off`
 turns this off ([blood/jit](../blood/jit/README.md)).
 

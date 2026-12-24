@@ -540,6 +540,8 @@ fn reinstate(mut m: Machine, k: u64) -> bool {
         put(mut m, k, K_TOP, 0)
         put(mut m, k, K_PROMPT, 0)
         put(mut m, k, K_BOTTOM, 0)
+        // What machine code remembers of who answers a request was read from these prompts.
+        m.jit.collected = std.u64.MAX
     }
     m.ctx = at(m, k, K_CTX)
     if m.trace.on { m.trace.span = at(m, k, K_SPAN) >> 3 }

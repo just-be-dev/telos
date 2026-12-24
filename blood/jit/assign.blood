@@ -408,3 +408,33 @@ fn drop_unread(mut u: LowUnit) {
     }
     for i in 0..u.held.len() { if u.held[i].v != NO_V && !read[u.held[i].v.to_u64()] { u.held[i].v = NO_V } }
 }
+
+/// The moves `(to, from)` in an order in which each can be made by itself; `true`: an exchange. No two have the same `to`.
+fn in_order(move left: Vec<(u64, u64)>) -> Vec<(u64, u64, bool)> {
+    let out: Vec<(u64, u64, bool)> = []
+    left.retain { q => q.0 != q.1 }
+    while !left.is_empty() {
+        let k = left.len()
+        for i in 0..left.len() {
+            let needed = false
+            for q in left { if q.1 == left[i].0 { needed = true } }
+            if !needed {
+                k = i
+                break
+            }
+        }
+        if k < left.len() {
+            out.push((left[k].0, left[k].1, false))
+            left[k] = left[left.len() - 1]
+            left.truncate(left.len() - 1)
+        } else {
+            // Only cycles are left: an exchange makes one of their moves.
+            let a = left[0].0
+            let b = left[0].1
+            out.push((a, b, true))
+            for j in 0..left.len() { if left[j].1 == a { left[j] = (left[j].0, b) } else if left[j].1 == b { left[j] = (left[j].0, a) } }
+            left.retain { q => q.0 != q.1 }
+        }
+    }
+    out
+}

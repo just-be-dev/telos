@@ -148,18 +148,6 @@ fn Asm.set_label(mut s: Asm, l: u32) { s.labels[l.to_u64()] = s.code.len().to_u3
 
 const X64_CC: [u8; 12] = [0xC, 0xD, 0xE, 0xF, 0x4, 0x5, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7]
 
-/// The parts that every unit uses, at the start of the region.
-@derive(Copy)
-pub struct Common {
-    pub enter: u64
-    pub leave: u64
-    pub returned: u64
-    pub uncompiled: u64
-    pub is_error: u64
-    /// Return the value in the state.
-    pub give: u64
-}
-
 const X64_SAVED: [u8; 6] = [3, 5, 12, 13, 14, 15]
 
 pub fn x64_common(mut s: Asm) -> Common {
@@ -349,48 +337,10 @@ fn X64.pass(mut w: X64, p: Places, args: [u32]) {
     }
 }
 
-/// Moves `(to, from)` between registers, as if all at once. No two have the same `to`.
-fn X64.shuffle(mut w: X64, move left: Vec<(u64, u64)>) {
-    left.retain { q => q.0 != q.1 }
-    while !left.is_empty() {
-        let k = left.len()
-        for i in 0..left.len() {
-            let needed = false
-            for q in left { if q.1 == left[i].0 { needed = true } }
-            if !needed {
-                k = i
-                break
-            }
-        }
-        if k < left.len() {
-            w.s.mov(X64_REG[left[k].0], X64_REG[left[k].1])
-            left[k] = left[left.len() - 1]
-            left.truncate(left.len() - 1)
-        } else {
-            // Only cycles are left: an exchange makes one of their moves.
-            let a = left[0].0
-            let b = left[0].1
-            w.s.rr(0x87, X64_REG[a], X64_REG[b])
-            for j in 0..left.len() { if left[j].1 == a { left[j] = (left[j].0, b) } else if left[j].1 == b { left[j] = (left[j].0, a) } }
-            left.retain { q => q.0 != q.1 }
-        }
-    }
-}
+/// Moves `(to, from)` between registers, as if all at once.
+fn X64.shuffle(mut w: X64, move left: Vec<(u64, u64)>) { for q in in_order(move left) { if q.2 { w.s.rr(0x87, X64_REG[q.0], X64_REG[q.1]) } else { w.s.mov(X64_REG[q.0], X64_REG[q.1]) } } }
 
-/// What a unit's machine code looks like from outside. Addresses count from the start of the region.
-pub struct Native {
-    pub code: Vec<u8>
-    /// Where a call enters it.
-    pub start: u64
-    pub frame: u64
-    /// By site: where the callee returns to.
-    pub returns: Vec<u64>
-    /// By entry.
-    pub entries: Vec<u64>
-}
-
-/// The machine code of `u`, for the place `at_` in the region. `units`: how many units the program has.
-/// Its exits are numbered from `exit0`.
+/// As `write_unit`.
 pub fn x64_unit(u: LowUnit, p: Places, common: Common, at_: u64, units: u64, exit0: u64) -> Native {
     let w = X64 {
         s: Asm { code: [], labels: Vec.filled(u.labels, 0), fixes: [] }

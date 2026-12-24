@@ -1,0 +1,629 @@
+/// Machine code for arm64.
+///
+///     x19  the heap's address, less one     x22  steps left
+///     x20  bytes of the heap in use         x23  frames left
+///     x21  the state (native.blood)         x24  the native stack
+///     x12, x13, x14, x16  scratch           x17  the unit called
+///     x0 to x11  the places of assign.blood
+///
+/// A pointer word is eight times an index, plus one, so word `i` of its object is at
+/// `x19 + pointer + 8 i`. The native stack is not `sp`, which has to stay a multiple of 16.
+///
+/// A call puts its return address into x30. What is called pushes it, so that a frame looks as on x86-64.
+namespace rt
+
+pub const ARM_REGS: u64 = 12
+const X12: u8 = 12
+const X13: u8 = 13
+const X14: u8 = 14
+const X16: u8 = 16
+const X17: u8 = 17
+const X19: u8 = 19
+const X20: u8 = 20
+const X21: u8 = 21
+const X22: u8 = 22
+const X23: u8 = 23
+const X24: u8 = 24
+const XZR: u8 = 31
+
+const ARM_CC: [u8; 12] = [11, 10, 13, 12, 0, 1, 3, 2, 0, 1, 9, 8]
+const CC_EQ: u8 = 0
+const CC_NE: u8 = 1
+const CC_BELOW: u8 = 3
+const CC_OVERFLOW: u8 = 6
+const CC_ABOVE_ONLY: u8 = 8
+
+/// The instruction `op` with registers `d`, `n` and `m` in their usual places.
+fn Asm.arm(mut s: Asm, op: u64, d: u8, n: u8, m: u8) { s.b4(op | d.to_u64() | (n.to_u64() << 5) | (m.to_u64() << 16)) }
+
+const ARM_ADD: u64 = 0x8B00_0000
+const ARM_ADDS: u64 = 0xAB00_0000
+const ARM_SUB: u64 = 0xCB00_0000
+const ARM_SUBS: u64 = 0xEB00_0000
+const ARM_AND: u64 = 0x8A00_0000
+const ARM_ANDS: u64 = 0xEA00_0000
+const ARM_OR: u64 = 0xAA00_0000
+const ARM_XOR: u64 = 0xCA00_0000
+
+fn Asm.arm_mov(mut s: Asm, to: u8, from: u8) { if to != from { s.arm(ARM_OR, to, XZR, from) } }
+
+fn Asm.arm_k(mut s: Asm, to: u8, k: u64) {
+    // movn makes the other bits ones, which is shorter for most negative numbers.
+    let zeros: u64 = 0
+    let ones: u64 = 0
+    for i in 0..4 {
+        let part = k >> (16 * i) & 0xFFFF
+        if part == 0 { zeros += 1 } else if part == 0xFFFF { ones += 1 }
+    }
+    if zeros == 4 || ones == 4 { return s.b4((if ones == 4 { 0x9280_0000u64 } else { 0xD280_0000u64 }) | to.to_u64()) }
+    let rest: u64 = if ones > zeros { 0xFFFF } else { 0 }
+    let first = true
+    for i in 0..4 {
+        let part = k >> (16 * i) & 0xFFFF
+        if part == rest { continue }
+        let op: u64 = if !first { 0xF280_0000 } else if rest == 0 { 0xD280_0000 } else { 0x9280_0000 }
+        s.b4(op | (i << 21) | ((if first && rest != 0 { part ^ 0xFFFF } else { part }) << 5) | to.to_u64())
+        first = false
+    }
+}
+
+/// `to = from + k`, with the flags of `op` when that sets them: `ARM_ADD`, `ARM_ADDS`, `ARM_SUB` or `ARM_SUBS`.
+fn Asm.arm_add_k(mut s: Asm, op: u64, to: u8, from: u8, k: u64) {
+    if k <= 0xFFF { return s.b4((op & 0xE000_0000) | 0x1100_0000 | (k << 10) | (from.to_u64() << 5) | to.to_u64()) }
+    if 0u64.wrapping_sub(k) <= 0xFFF && k != 0 {
+        // Subtracting is adding the opposite, but for the carry, which only comparisons of steps and frames read.
+        return s.arm_add_k(op ^ 0x4000_0000, to, from, 0u64.wrapping_sub(k))
+    }
+    s.arm_k(X16, k)
+    s.arm(op, to, from, X16)
+}
+
+/// `to = from & k`, or with `ARM_ANDS` also the flags of that. Scratch: x16.
+fn Asm.arm_and_k(mut s: Asm, op: u64, to: u8, from: u8, k: u64) {
+    if run_of_ones(k) is .Some((low, len)) {
+        // The immediate: `len` ones, turned right until they start at bit `low`.
+        s.b4((if op == ARM_ANDS { 0xF240_0000u64 } else { 0x9240_0000u64 }) | (((64 - low) & 63) << 16) | ((len - 1) << 10) | (from.to_u64() << 5) | to.to_u64())
+        return
+    }
+    s.arm_k(X16, k)
+    s.arm(op, to, from, X16)
+}
+
+/// Where the ones of `k` start and how many they are, if they are next to each other and there are zeros too.
+pub fn run_of_ones(k: u64) -> Option<(u64, u64)> {
+    if k == 0 || k == std.u64.MAX { return .None }
+    let low = k.trailing_zeros()
+    let rest = k >> low
+    if rest & rest.wrapping_add(1) != 0 { return .None }
+    .Some((low, k.popcount()))
+}
+
+/// Shifts by a constant: 0 left, 1 right, 2 right with the sign.
+fn Asm.arm_shift(mut s: Asm, which: u8, to: u8, from: u8, by: u64) {
+    let (op, r, last): (u64, u64, u64) = if which == 0 { (0xD340_0000, (64 - by) & 63, 63 - by) } else if which == 1 { (0xD340_0000, by, 63) } else { (0x9340_0000, by, 63) }
+    s.b4(op | (r << 16) | (last << 10) | (from.to_u64() << 5) | to.to_u64())
+}
+
+/// Load `r` from `base + disp`, or store it there. `disp` is not negative.
+fn Asm.arm_mem(mut s: Asm, load: bool, r: u8, base: u8, disp: u64) {
+    if disp & 7 == 0 && disp < 32768 { return s.b4((if load { 0xF940_0000u64 } else { 0xF900_0000u64 }) | (disp / 8 << 10) | (base.to_u64() << 5) | r.to_u64()) }
+    s.arm_k(X16, disp)
+    s.arm(if load { 0xF860_6800 } else { 0xF820_6800 }, r, base, X16)
+}
+
+/// The same at `x19 + pointer + disp`. Scratch: x16.
+fn Asm.arm_word(mut s: Asm, load: bool, r: u8, pointer: u8, disp: u64) {
+    if disp == 0 { return s.arm(if load { 0xF860_6800 } else { 0xF820_6800 }, r, X19, pointer) }
+    if disp >= 32768 {
+        s.arm_k(X16, disp)
+        s.arm(ARM_ADD, X16, X16, pointer)
+        return s.arm(if load { 0xF860_6800 } else { 0xF820_6800 }, r, X19, X16)
+    }
+    s.arm(ARM_ADD, X16, X19, pointer)
+    s.arm_mem(load, r, X16, disp)
+}
+
+fn Asm.arm_jump(mut s: Asm, label: u32) {
+    s.fixes.push((s.code.len().to_u32(), label))
+    s.b4(0x1400_0000)
+}
+
+fn Asm.arm_jump_if(mut s: Asm, cc: u8, label: u32) {
+    s.fixes.push((s.code.len().to_u32(), label))
+    s.b4(0x5400_0000 | cc.to_u64())
+}
+
+/// `b`, or with `call` `bl`, to the machine code at `to` from the start of the region, where this code will be at `at_`.
+fn Asm.arm_far(mut s: Asm, call: bool, at_: u64, to: u64) {
+    let here = at_ + s.code.len()
+    s.b4((if call { 0x9400_0000u64 } else { 0x1400_0000u64 }) | (to.wrapping_sub(here) >> 2 & 0x03FF_FFFF))
+}
+
+/// Push the return address, and take it back.
+const ARM_PUSH_LINK: u64 = 0xF81F_8F1E
+const ARM_POP_LINK: u64 = 0xF840_871E
+const ARM_RET: u64 = 0xD65F_03C0
+
+/// Pairs of registers that a X14 function keeps, on `sp`: x19 to x24 and x29, x30.
+const ARM_SAVE: [u64; 4] = [0xA9BC_7BFD, 0xA901_53F3, 0xA902_5BF5, 0xA903_63F7]
+const ARM_RESTORE: [u64; 4] = [0xA943_63F7, 0xA942_5BF5, 0xA941_53F3, 0xA8C4_7BFD]
+
+pub fn arm_common(mut s: Asm) -> Common {
+    // enter(state, heap): the X14 calling convention.
+    let enter = s.code.len()
+    for w in ARM_SAVE { s.b4(w) }
+    s.arm_mov(X21, 0)
+    s.arm_add_k(ARM_SUB, X19, 1, 1)
+    s.arm_mem(true, X24, X21, 8 * S_SP)
+    s.arm_mem(true, X20, X21, 8 * S_USED)
+    s.arm_mem(true, X22, X21, 8 * S_FUEL)
+    s.arm_mem(true, X23, X21, 8 * S_DEPTH)
+    for i in 0..ARM_REGS { s.arm_mem(true, i.to_u8(), X21, 8 * (S_REGS + i)) }
+    s.arm_mem(true, X16, X21, 8 * S_TARGET)
+    s.arm(0xD61F_0000, 0, X16, 0)
+    // The outermost unit returned x12.
+    let returned = s.code.len()
+    s.arm_mem(false, X12, X21, 8 * S_VAL)
+    s.arm_k(X12, L_RETURNED)
+    let to_leave = s.code.len()
+    s.b4(0)
+    // Unit x17 is called and has no machine code.
+    let uncompiled = s.code.len()
+    s.b4(ARM_PUSH_LINK)
+    s.arm_mem(false, X17, X21, 8 * S_VAL)
+    s.arm_k(X12, L_UNCOMPILED)
+    // Leave by exit x12.
+    let leave = s.code.len()
+    s.code[to_leave] = ((leave - to_leave) / 4).to_u8()
+    s.code[to_leave + 3] = 0x14
+    s.arm_mem(false, X12, X21, 8 * S_EXIT)
+    s.arm_mem(false, X20, X21, 8 * S_USED)
+    s.arm_mem(false, X22, X21, 8 * S_FUEL)
+    s.arm_mem(false, X23, X21, 8 * S_DEPTH)
+    for i in 0..ARM_REGS { s.arm_mem(false, i.to_u8(), X21, 8 * (S_REGS + i)) }
+    s.arm_mem(false, X24, X21, 8 * S_SP)
+    for w in ARM_RESTORE { s.b4(w) }
+    s.b4(ARM_RET)
+    // Not equal: whether x12, not a small integer, is an `error` value. Changes x12, x13 and x16.
+    let is_error_ = s.code.len()
+    s.arm_and_k(ARM_AND, X13, X12, 7)
+    s.arm_add_k(ARM_SUBS, XZR, X13, TAG_PTR)
+    let not_ptr = s.arm_ahead(CC_NE)
+    s.arm_word(true, X12, X12, 0)
+    s.arm_and_k(ARM_AND, X13, X12, 255)
+    s.arm_add_k(ARM_SUBS, XZR, X13, O_VARIANT)
+    let fine1 = s.arm_ahead(CC_NE)
+    s.arm_shift(1, X12, X12, 40)
+    let test_ = s.arm_ahead(14)
+    s.arm_here(not_ptr)
+    s.arm_and_k(ARM_AND, X13, X12, 255)
+    s.arm_add_k(ARM_SUBS, XZR, X13, TAG_IMM | (IMM_VAR0 << 3))
+    let fine2 = s.arm_ahead(CC_NE)
+    s.arm_shift(1, X12, X12, 8)
+    s.arm_here(test_)
+    s.arm_mem(true, X13, X21, 8 * S_CTORS)
+    // ldrb w13, [x13, x12]
+    s.arm(0x3860_6800, X13, X13, X12)
+    s.arm_and_k(ARM_ANDS, XZR, X13, 1)
+    s.b4(ARM_RET)
+    s.arm_here(fine1)
+    s.arm_here(fine2)
+    s.arm(ARM_SUBS, XZR, XZR, XZR)
+    s.b4(ARM_RET)
+    let give = s.code.len()
+    s.arm_mem(true, X12, X21, 8 * S_VAL)
+    s.b4(ARM_POP_LINK)
+    s.b4(ARM_RET)
+    Common { enter, leave, returned, uncompiled, is_error: is_error_, give }
+}
+
+/// X12 short jump forward, if `cc`, to where `arm_here` says.
+fn Asm.arm_ahead(mut s: Asm, cc: u8) -> u64 {
+    s.b4(0x5400_0000 | cc.to_u64())
+    s.code.len() - 4
+}
+
+fn Asm.arm_here(mut s: Asm, from: u64) {
+    let words = (s.code.len() - from) / 4
+    s.code[from] = s.code[from] | ((words & 7) << 5).to_u8()
+    s.code[from + 1] = (words >> 3 & 255).to_u8()
+}
+
+/// Writes one unit, as `X64` does.
+struct Arm {
+    s: Asm
+    at_: u64
+    common: Common
+    frame: u64
+    units: u64
+    late: Vec<(u32, u32, u32, u32)>
+}
+
+/// The machine register that holds `v`, loaded into `scratch` if none does.
+fn Arm.get(mut w: Arm, p: Places, v: u32, scratch: u8) -> u8 {
+    let at_ = p.of[v.to_u64()]
+    if at_ < P_SLOT { return at_.to_u8() }
+    if at_ >= P_CONST { w.s.arm_k(scratch, p.consts[(at_ & 0x7FFF_FFFF).to_u64()]) } else { w.s.arm_mem(true, scratch, X24, 8 * (at_ - P_SLOT).to_u64()) }
+    scratch
+}
+
+/// `v` = the machine register `r`.
+fn Arm.put(mut w: Arm, p: Places, v: u32, r: u8) {
+    let at_ = p.of[v.to_u64()]
+    if at_ == P_NONE { return }
+    if at_ < P_SLOT { w.s.arm_mov(at_.to_u8(), r) } else { w.s.arm_mem(false, r, X24, 8 * (at_ - P_SLOT).to_u64()) }
+}
+
+/// The register to compute `v` in: its own, or `scratch`, which `put` then stores.
+fn Arm.target(w: Arm, p: Places, v: u32, scratch: u8) -> u8 {
+    let at_ = p.of[v.to_u64()]
+    if at_ < P_SLOT { at_.to_u8() } else { scratch }
+}
+
+/// The constant that `y` is, or `k` when there is no `y`.
+fn Arm.constant(w: Arm, p: Places, y: u32, k: u64) -> Option<u64> {
+    if y == NO_V { return .Some(k) }
+    let at_ = p.of[y.to_u64()]
+    if at_ >= P_CONST && at_ != P_NONE { .Some(p.consts[(at_ & 0x7FFF_FFFF).to_u64()]) } else { .None }
+}
+
+/// `d` = `x` op `y` (or `k`).
+fn Arm.alu(mut w: Arm, p: Places, op: u64, d: u8, x: u8, y: u32, k: u64) {
+    if w.constant(p, y, k) is .Some(c) {
+        if op == ARM_AND || op == ARM_ANDS { return w.s.arm_and_k(op, d, x, c) }
+        if op != ARM_OR && op != ARM_XOR { return w.s.arm_add_k(op, d, x, c) }
+        w.s.arm_k(X16, c)
+        return w.s.arm(op, d, x, X16)
+    }
+    let r = w.get(p, y, X13)
+    w.s.arm(op, d, x, r)
+}
+
+/// Set the flags for `x cond y`.
+fn Arm.test(mut w: Arm, p: Places, l: Low) {
+    let x = w.get(p, l.x, X12)
+    if l.cond == NONE_SET || l.cond == SOME_SET { return w.alu(p, ARM_ANDS, XZR, x, l.y, l.k) }
+    if l.cond >= BELOW && w.constant(p, l.y, l.k) is .Some(c) && c > 0xFFF {
+        // The carry is only right for a real comparison.
+        w.s.arm_k(X16, c)
+        return w.s.arm(ARM_SUBS, XZR, x, X16)
+    }
+    w.alu(p, ARM_SUBS, XZR, x, l.y, l.k)
+}
+
+fn Arm.exit_if(mut w: Arm, cc: u8, t: u32) { w.s.arm_jump_if(cc, EXIT_LABEL | t) }
+
+/// Moves `(to, from)` between registers, as if all at once.
+fn Arm.shuffle(mut w: Arm, move left: Vec<(u64, u64)>) {
+    for q in in_order(move left) {
+        if q.2 {
+            w.s.arm_mov(X16, q.0.to_u8())
+            w.s.arm_mov(q.0.to_u8(), q.1.to_u8())
+            w.s.arm_mov(q.1.to_u8(), X16)
+        } else { w.s.arm_mov(q.0.to_u8(), q.1.to_u8()) }
+    }
+}
+
+/// Move the arguments of a call to the first registers, all at once.
+fn Arm.pass(mut w: Arm, p: Places, args: [u32]) {
+    let moves: Vec<(u64, u64)> = []
+    for i in 0..args.len() {
+        let from = p.of[args[i].to_u64()]
+        if from < P_SLOT { moves.push((i, from.to_u64())) }
+    }
+    w.shuffle(move moves)
+    for i in 0..args.len() {
+        let from = p.of[args[i].to_u64()]
+        if from >= P_SLOT { let _ = w.get(p, args[i], i.to_u8()) }
+    }
+}
+
+/// As `write_unit`.
+pub fn arm_unit(u: LowUnit, p: Places, common: Common, at_: u64, units: u64, exit0: u64) -> Option<Native> {
+    let w = Arm {
+        s: Asm { code: [], labels: Vec.filled(u.labels, 0), fixes: [] }
+        at_, common, frame: 8 * p.slots, units, late: []
+    }
+    let returns: Vec<u64> = Vec.filled(u.sites.len(), 0)
+    w.s.b4(ARM_PUSH_LINK)
+    w.s.arm_add_k(ARM_SUB, X24, X24, w.frame)
+    let body = w.s.code.len()
+    // Parameters arrive together, so they move together.
+    let moves: Vec<(u64, u64)> = []
+    for l in u.code { if l.op == L_PARAM {
+        let to = p.of[l.d.to_u64()]
+        if to == P_NONE { continue }
+        if to >= P_SLOT { w.s.arm_mem(false, l.k.to_u8(), X24, 8 * (to - P_SLOT).to_u64()) } else { moves.push((to.to_u64(), l.k)) }
+    } }
+    w.shuffle(move moves)
+    for l in u.code { w.instruction(u, p, l, mut returns, body) }
+    for t in 0..w.late.len() {
+        let (label, x, back, exit) = w.late[t]
+        w.s.set_label(label)
+        let r = w.get(p, x, X12)
+        w.s.arm_mov(X12, r)
+        w.s.arm_far(true, w.at_, w.common.is_error)
+        w.exit_if(CC_NE, exit)
+        w.s.arm_jump(back)
+    }
+    let exits: Vec<u32> = []
+    for e in 0..u.exits.len() {
+        exits.push(w.s.code.len().to_u32())
+        w.s.arm_k(X12, exit0 + e)
+        w.s.arm_far(false, w.at_, w.common.leave)
+    }
+    if w.s.code.len() >= 1 << 20 { return .None }
+    for f in w.s.fixes {
+        let to = if f.1 & EXIT_LABEL != 0 { exits[(f.1 & 0x3FFF_FFFF).to_u64()] } else { w.s.labels[f.1.to_u64()] }
+        let from = f.0.to_u64()
+        let words = to.to_u64().wrapping_sub(from) >> 2
+        // 26 bits for `b`; 19 bits from bit 5 for `b.cond`.
+        let more = if w.s.code[from + 3] == 0x14 { words & 0x03FF_FFFF } else { (words & 0x7_FFFF) << 5 }
+        for j in 0..4 { w.s.code[from + j] = w.s.code[from + j] | (more >> (8 * j) & 255).to_u8() }
+    }
+    let entries: Vec<u64> = [at_ + w.s.labels[e.label.to_u64()].to_u64() for e in u.entries]
+    .Some(Native { code: std.mem.take(mut w.s.code), start: at_, frame: w.frame, returns: move returns, entries: move entries })
+}
+
+fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u64>, body: u64) {
+    match l.op {
+        L_NOTHING | L_PARAM => {}
+        L_LABEL => w.s.set_label(l.t)
+        L_JUMP => w.s.arm_jump(l.t)
+        L_BRANCH => {
+            w.test(p, l)
+            w.s.arm_jump_if(ARM_CC[l.cond.to_u64()], l.t)
+        }
+        L_LEAVE_IF => {
+            w.test(p, l)
+            w.exit_if(ARM_CC[l.cond.to_u64()], l.t)
+        }
+        L_LEAVE => w.s.arm_jump(EXIT_LABEL | l.t)
+        L_MOVE => {
+            if p.of[l.d.to_u64()] == p.of[l.x.to_u64()] { return }
+            let r = w.get(p, l.x, w.target(p, l.d, X12))
+            w.put(p, l.d, r)
+        }
+        L_CONST => {
+            let at_ = p.of[l.d.to_u64()]
+            if at_ == P_NONE || at_ >= P_CONST { return }
+            if at_ >= P_SLOT && l.k == 0 { return w.put(p, l.d, XZR) }
+            let r = w.target(p, l.d, X12)
+            w.s.arm_k(r, l.k)
+            w.put(p, l.d, r)
+        }
+        L_ADD | L_SUB => {
+            // The result may take the place of an operand, which the exit still wants.
+            let x = w.get(p, l.x, X12)
+            w.alu(p, if l.op == L_ADD { ARM_ADDS } else { ARM_SUBS }, X12, x, l.y, l.k)
+            w.exit_if(CC_OVERFLOW, l.t)
+            w.put(p, l.d, X12)
+        }
+        L_ADD_WRAP | L_SUB_WRAP | L_AND | L_OR | L_XOR => {
+            let op = match l.op { L_ADD_WRAP => ARM_ADD, L_SUB_WRAP => ARM_SUB, L_AND => ARM_AND, L_OR => ARM_OR, _ => ARM_XOR }
+            let x = w.get(p, l.x, X12)
+            let d = w.target(p, l.d, X12)
+            w.alu(p, op, d, x, l.y, l.k)
+            w.put(p, l.d, d)
+        }
+        L_MUL | L_MUL_WRAP => {
+            if w.constant(p, l.y, l.k << 3) is .Some(c) { w.s.arm_k(X13, (c.to_i64() >> 3).to_u64()) } else {
+                let y = w.get(p, l.y, X13)
+                w.s.arm_shift(2, X13, y, 3)
+            }
+            let x = w.get(p, l.x, X12)
+            if l.op == L_MUL {
+                // smulh x14, x, x13; mul x12, x, x13; the high half must only repeat the sign.
+                w.s.arm(0x9B40_7C00, X14, x, X13)
+                w.s.arm(0x9B00_7C00, X12, x, X13)
+                w.s.arm(ARM_SUBS | (2 << 22) | (63 << 10), XZR, X14, X12)
+                w.exit_if(CC_NE, l.t)
+            } else { w.s.arm(0x9B00_7C00, X12, x, X13) }
+            w.put(p, l.d, X12)
+        }
+        L_KEY => {
+            let x = w.get(p, l.x, X12)
+            w.s.arm_mem(true, X13, X21, 8 * S_KEYS)
+            // The word of a text is eight times its number, plus three.
+            w.s.arm(ARM_ADD, X13, X13, x)
+            w.s.arm_add_k(ARM_SUB, X13, X13, TAG_STR)
+            let d = w.target(p, l.d, X12)
+            w.s.arm_mem(true, d, X13, 0)
+            w.put(p, l.d, d)
+        }
+        L_SHL_V | L_SAR_V => {
+            let y = w.get(p, l.y, X13)
+            w.s.arm_shift(1, X13, y, 3)
+            let x = w.get(p, l.x, X12)
+            let d = w.target(p, l.d, X12)
+            w.s.arm(if l.op == L_SHL_V { 0x9AC0_2000 } else { 0x9AC0_2800 }, d, x, X13)
+            w.put(p, l.d, d)
+        }
+        L_SHL | L_SHR | L_SAR => {
+            let x = w.get(p, l.x, X12)
+            let d = w.target(p, l.d, X12)
+            w.s.arm_shift(if l.op == L_SHL { 0 } else if l.op == L_SHR { 1 } else { 2 }, d, x, l.k)
+            w.put(p, l.d, d)
+        }
+        L_DIV | L_REM => {
+            let x = w.get(p, l.x, X12)
+            let y = w.get(p, l.y, X13)
+            // udiv x14, x, y; for the remainder msub x12, x14, y, x.
+            w.s.arm(0x9AC0_0800, X14, x, y)
+            if l.op == L_DIV { w.s.arm_shift(0, X12, X14, 3) } else { w.s.arm(0x9B00_8000 | (x.to_u64() << 10), X12, X14, y) }
+            w.put(p, l.d, X12)
+        }
+        L_DIV_K | L_REM_K => w.by_constant(p, l)
+        L_BOOL => {
+            w.test(p, l)
+            // cset x12: csinc with the opposite condition; then `10 | x12 << 8`.
+            w.s.b4(0x9A9F_07E0 | ((ARM_CC[l.cond.to_u64()] ^ 1).to_u64() << 12) | X12.to_u64())
+            w.s.arm_shift(0, X12, X12, 8)
+            w.s.arm_add_k(ARM_ADD, X12, X12, 10)
+            w.put(p, l.d, X12)
+        }
+        L_LOAD => {
+            let x = w.get(p, l.x, X12)
+            let d = w.target(p, l.d, X12)
+            w.s.arm_word(true, d, x, l.k)
+            w.put(p, l.d, d)
+        }
+        L_STORE => {
+            let x = w.get(p, l.x, X12)
+            let y = if w.constant(p, l.y, 0) == Option.Some(0) { XZR } else { w.get(p, l.y, X13) }
+            w.s.arm_word(false, y, x, l.k)
+        }
+        L_LOAD_AT | L_STORE_AT => {
+            let x = w.get(p, l.x, X12)
+            w.alu(p, ARM_ADD, X14, x, l.y, 0)
+            if l.op == L_LOAD_AT {
+                let d = w.target(p, l.d, X12)
+                w.s.arm_word(true, d, X14, l.k)
+                w.put(p, l.d, d)
+            } else {
+                let v = w.get(p, l.d, X12)
+                w.s.arm_word(false, v, X14, l.k)
+            }
+        }
+        L_ALLOC => {
+            w.s.arm_add_k(ARM_ADD, X14, X20, 8 * l.k)
+            if l.x != NO_V {
+                let x = w.get(p, l.x, X12)
+                w.s.arm(ARM_ADD, X14, X14, x)
+            }
+            w.s.arm_mem(true, X13, X21, 8 * S_LIMIT)
+            w.s.arm(ARM_SUBS, XZR, X14, X13)
+            w.exit_if(CC_ABOVE_ONLY, l.t)
+            let d = w.target(p, l.d, X12)
+            w.s.arm_add_k(ARM_ADD, d, X20, 1)
+            w.s.arm_mov(X20, X14)
+            w.put(p, l.d, d)
+        }
+        L_FUEL => {
+            w.s.arm_add_k(ARM_SUBS, X22, X22, 1)
+            w.exit_if(CC_BELOW, l.t)
+        }
+        L_SPEND => {
+            if l.k >> 8 != 0 {
+                w.s.arm_add_k(ARM_SUBS, XZR, X22, l.k >> 8)
+                w.exit_if(CC_BELOW, l.t)
+            }
+            if l.k & 255 != SPEND_0 { w.s.arm_add_k(ARM_SUB, X22, X22, (l.k & 255).wrapping_sub(SPEND_0)) }
+        }
+        L_ROOM => {
+            w.s.arm_add_k(ARM_SUBS, XZR, X23, l.k)
+            w.exit_if(CC_BELOW, l.t)
+            w.s.arm_add_k(ARM_SUB, X23, X23, l.k)
+        }
+        L_INNER => {
+            w.s.arm_mem(true, X12, X24, w.frame + 8)
+            w.s.arm_and_k(ARM_ANDS, XZR, X12, MODE_OUTER)
+            w.exit_if(CC_NE, l.t)
+        }
+        L_SET_STATE => {
+            let x = w.get(p, l.x, X12)
+            w.s.arm_mem(false, x, X21, 8 * l.k)
+        }
+        L_DEPTH => {
+            w.s.arm_add_k(ARM_SUBS, X23, X23, 1)
+            w.exit_if(CC_BELOW, l.t)
+        }
+        L_NO_ERROR => {
+            let x = w.get(p, l.x, X12)
+            w.s.arm_and_k(ARM_ANDS, XZR, x, 7)
+            let out = w.s.labels.len().to_u32()
+            w.s.labels.push(0)
+            let back = w.s.labels.len().to_u32()
+            w.s.labels.push(0)
+            w.s.arm_jump_if(CC_NE, out)
+            w.s.set_label(back)
+            w.late.push((out, l.x, back, l.t))
+        }
+        L_CALL => {
+            let c = u.sites[l.t.to_u64()]
+            w.callee(u, p, l)
+            w.s.arm_mem(false, XZR, X24, 0)
+            // blr x16
+            w.s.arm(0xD63F_0000, 0, X16, 0)
+            returns[l.t.to_u64()] = w.at_ + w.s.code.len()
+            w.s.arm_add_k(ARM_ADD, X23, X23, if c.cell == NO_V { 1 } else { 2 })
+            w.put(p, l.d, X12)
+        }
+        L_TAIL => {
+            if l.x == NO_V && l.k == u.unit && !u.body {
+                let c = u.sites[l.t.to_u64()]
+                w.pass(p, u.args[c.first.to_u64()..(c.first + c.count).to_u64()])
+                w.s.arm_k(X12, MODE_TAILED)
+                w.s.arm_mem(false, X12, X24, w.frame + 8)
+                return w.s.arm_far(false, 0, body)
+            }
+            w.s.arm_k(X12, if u.body { MODE_TAILED_BODY } else { MODE_TAILED })
+            w.s.arm_mem(false, X12, X24, w.frame + 8)
+            w.callee(u, p, l)
+            w.s.arm_add_k(ARM_ADD, X24, X24, w.frame)
+            w.s.b4(ARM_POP_LINK)
+            // br x16
+            w.s.arm(0xD61F_0000, 0, X16, 0)
+        }
+        L_RETURN => {
+            let x = w.get(p, l.x, X12)
+            w.s.arm_mov(X12, x)
+            w.s.arm_add_k(ARM_ADD, X24, X24, w.frame)
+            w.s.b4(ARM_POP_LINK)
+            w.s.b4(ARM_RET)
+        }
+        L_STATE => {
+            let d = w.target(p, l.d, X12)
+            w.s.arm_mem(true, d, X21, 8 * l.k)
+            w.put(p, l.d, d)
+        }
+        L_ARITY => {
+            let x = w.get(p, l.x, X12)
+            // add x13, state, x, lsl 3
+            w.s.arm(ARM_ADD | (3 << 10), X13, X21, x)
+            let d = w.target(p, l.d, X12)
+            w.s.arm_mem(true, d, X13, 8 * (S_TABLE + w.units))
+            w.put(p, l.d, d)
+        }
+        _ => assert(false)
+    }
+}
+
+/// The arguments of call `l` where the callee wants them, its number in x17 and its address in x16.
+fn Arm.callee(mut w: Arm, u: LowUnit, p: Places, l: Low) {
+    let c = u.sites[l.t.to_u64()]
+    if l.x != NO_V {
+        let r = w.get(p, l.x, X17)
+        w.s.arm_mov(X17, r)
+    }
+    w.pass(p, u.args[c.first.to_u64()..(c.first + c.count).to_u64()])
+    if l.x == NO_V { w.s.arm_k(X17, l.k) }
+    w.s.arm(ARM_ADD | (3 << 10), X13, X21, X17)
+    w.s.arm_mem(true, X16, X13, 8 * S_TABLE)
+}
+
+/// Quotient or remainder by a constant: a multiplication by its reciprocal.
+fn Arm.by_constant(mut w: Arm, p: Places, l: Low) {
+    let k = l.k
+    let x = w.get(p, l.x, X12)
+    if k == 1 { return w.put(p, l.d, if l.op == L_DIV_K { x } else { XZR }) }
+    let d = w.target(p, l.d, X12)
+    if k & (k - 1) == 0 {
+        if l.op == L_REM_K { w.s.arm_and_k(ARM_AND, d, x, 8 * k - 1) } else {
+            w.s.arm_shift(1, d, x, k.trailing_zeros() + 3)
+            w.s.arm_shift(0, d, d, 3)
+        }
+        return w.put(p, l.d, d)
+    }
+    let (m, s) = divide_by(k)
+    w.s.arm_k(X13, m)
+    // umulh x14, x, x13
+    w.s.arm(0x9BC0_7C00, X14, x, X13)
+    if s > 0 { w.s.arm_shift(1, X14, X14, s) }
+    if l.op == L_DIV_K { w.s.arm_shift(0, d, X14, 3) } else {
+        w.s.arm_k(X13, 8 * k)
+        // msub d, x14, x13, x
+        w.s.arm(0x9B00_8000 | (x.to_u64() << 10), d, X14, X13)
+    }
+    w.put(p, l.d, d)
+}
