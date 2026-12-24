@@ -9,7 +9,9 @@ that are provisional. The scheduler is `blood/runtime/scheduler.blood`; how it i
 - **Turns.** Tasks share the heap, and one runs at a time. A step budget that runs out keeps the
   current task. Parking, yielding and ending do end its turn. The order is deterministic (§9.3).
 - **Fork.** `Task.Fork` gives the child the eligible part of the parent's handler context. Handler
-  lifetimes and shareability are checked before this (§9, §9.2), not by the scheduler.
+  lifetimes and shareability are checked before this (§9, §9.2), not by the scheduler. A task forks only
+  into a scope that it opened itself, so the checker refuses one that captures its parent's scope, also by
+  a closure that calls `Task.Fork`.
 - **Failure.** A child that fails cancels its siblings, and the scope gives that failure. A parent that is
   waiting for one of the cancelled siblings leaves the scope's callback at that join.
 - **Host requests.** An unhandled operation parks its task, so several requests can be outstanding,

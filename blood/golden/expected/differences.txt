@@ -859,6 +859,53 @@ bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 < {"int":"0"} 0
 > {"call":"points","args":[{"variant":{"family":"Grade","tag":"Text","fields":[]}}]}
 < {"int":"1"} 1
+=== blood/differences/checker/task-forks-into-own-scope.telos
+parse 0efa501ed2d8 5442b1866d69
+check: verified
+  Calls: Calls(fn() -> Int) for Counter
+  by_a_closure: fn() -> Int
+  in_a_clause: fn() -> Int
+  in_a_scope_of_its_own: fn() -> Int
+  into_an_outer_scope: fn() -> Int
+  joining_a_sibling: fn() -> Int
+  main: fn() -> (Int, Int, Int, Int, Int)
+signatures 775fac9b1882
+format same
+artifact v5 4799 9f59eaffc2bb
+contract 0ce92428e68b
+bindings d85806dffc3d 5fc4bcc49e5b 6013a6947cc4
+> {"call":"by_a_closure","args":[]}
+< {"int":"12"} 12
+> {"call":"in_a_clause","args":[]}
+< {"int":"17"} 17
+> {"call":"in_a_scope_of_its_own","args":[]}
+< {"int":"3"} 3
+> {"call":"into_an_outer_scope","args":[]}
+< {"int":"4"} 4
+> {"call":"joining_a_sibling","args":[]}
+< {"int":"10"} 10
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"3"},{"int":"4"},{"int":"12"},{"int":"17"},{"int":"10"}]} (3, 4, 12, 17, 10)
+=== blood/differences/checker/task-forks-into-parent.telos
+parse 9fc2ee6b8e1d 7c89e7cb6d3f
+check: rejected
+:10:20: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
+:18:19: error[capture]: A forked task cannot fork into the scope of its parent, `Task` (through a closure that calls `Task.Fork`); open a `Task.scope` inside the task (§9)
+:28:20: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
+:28:45: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `second`, then a closure that calls `Task.Fork`); open a `Task.scope` inside the task (§9)
+:40:18: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
+:46:51: error[capture]: Tasks forked inside this `given` run the clauses of this implementation, which uses `tasks` (through the payload of `Calls`, then a closure capturing `tasks`), a task scope of this task (§9.2)
+:52:9: error[capture]: An actor runs its implementation on a task of its own, so the implementation cannot use `tasks` (through the payload of `Calls`, then a closure capturing `tasks`), a task scope of this task (§9.4.2)
+  Calls: Calls(fn() -> Int) for Counter
+  by_name: fn() -> Int
+  by_the_enclosing_scope: fn() -> Int
+  in_a_task: fn(fn() -> 'a) -> 'a
+  through_a_closure: fn() -> Int
+  through_a_function: fn() -> Int
+  through_a_handler: fn() -> Int
+  through_an_actor: fn() -> Int
+signatures 4ce5594e0c68
+format same
 === blood/differences/checker/task-outlives-actor.telos
 parse 43e5d8daf374 f1c7770f7cb7
 check: rejected

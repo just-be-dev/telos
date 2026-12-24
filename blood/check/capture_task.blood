@@ -2,6 +2,9 @@
 /// telos-check/src/capture/walk.rs for spec §5.9, §6.1.8, §9).
 namespace check
 
+/// The name that the scope of the enclosing `Task.scope` is bound to, for `Task.Fork`.
+const ENCLOSING_SCOPE: str = "#scope"
+
 /// The name of the root of a `Fork` result in diagnostics.
 const TASK_HANDLE: str = "a task handle"
 
@@ -24,7 +27,7 @@ fn Analyzer.is_task_scope(mut a: Analyzer, object: ast.Expr) -> bool {
 /// the lifetime checks.
 fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span) -> Val {
     let outside = a.ctx()
-    if args.len() == 1 { if args[0] is .Expr(f) { if f.kind is .Lambda(l) { if l.view().params.len() == 1 { a.lambda_role = .Scope } } } }
+    if args.len() == 1 { if args[0] is .Expr(f) { if f.kind is .Lambda(l) { if l.view().params.len() <= 1 { a.lambda_role = .Scope } } } }
     let id = a.fresh_id()
     a.withs.push(WithEntry { id, effect: .None })
     a.task_scopes.push(a.ctx())
@@ -43,13 +46,13 @@ fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, op
 }
 
 /// `Task.Fork(f)` or `tasks.Fork(f)`: the child runs on another task until its scope closes
-/// (§9). It may not capture a `mut` of its parent (§9.2) or a `boundary` exit (§7.1); what it
-/// retains must outlive the scope (§9 rule 3, §6.3).
+/// (§9). It may not capture a `mut` of its parent (§9.2), a `boundary` exit (§7.1) or its parent's
+/// scope (§9); what it retains must outlive the scope (§9 rule 3, §6.3).
 fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
     let n = a.task_scopes.len()
     let dest = if n == 0 { Ctx { frames: [], withs: [] } } else { a.task_scopes[n - 1].clone() }
-    // A scope that has a name may be one further out.
-    if object.kind is .Var(name) { if a.lookup(name) is .Some(h) { if h is .Value(v) {
+    // A scope that has a name may be one further out. `Task.Fork` uses the enclosing one, so a closure that calls it captures that.
+    if object.kind is .Var(name) { if a.lookup(if a.is_bound(name) { name.clone() } else { ENCLOSING_SCOPE.clone() }) is .Some(h) { if h is .Value(v) {
         for r in v.roots { if a.scope_roots.contains(r.root) && a.roots[r.root].ctx.withs.len() < dest.withs.len() { dest = a.roots[r.root].ctx.clone() } }
     } } }
     // The child body belongs to no enclosing scope of this task.
@@ -205,6 +208,8 @@ fn Analyzer.fork_checks(mut a: Analyzer, v: Val, dest: Ctx, at: core.Span) {
             a.shared(a.withs[i].config, at)
         } else if a.exit_roots.contains(r.root) {
             a.diag(CAPTURE, "A forked task cannot call the exit `$name`$via: its `boundary` is on the parent task's stack (§7.1, §9)", at)
+        } else if a.scope_roots.contains(r.root) {
+            a.diag(CAPTURE, "A forked task cannot fork into the scope of its parent, `$name`$via; open a `Task.scope` inside the task (§9)", at)
         } else if a.roots[r.root].kind is .Param(i) {
             // Whoever gives the argument answers for it.
             let frame = a.roots[r.root].frame()

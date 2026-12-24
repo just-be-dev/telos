@@ -1,0 +1,51 @@
+effect Counter =
+    | Next -> Int
+
+impl Calls(f: fn() -> Int) for Counter {
+    Next => f()
+}
+
+fn in_a_scope_of_its_own() {
+    Task.scope(fn(tasks) {
+        tasks.Fork(fn {
+            Task.scope(fn(tasks) {
+                tasks.Fork(fn { 1 }).Join + Task.Fork(fn { 2 }).Join
+            })!
+        }).Join
+    })!
+}
+
+// The same task may fork into a scope further out.
+fn into_an_outer_scope() {
+    Task.scope(fn(outer) {
+        Task.scope(fn {
+            outer.Fork(fn { 4 }).Join
+        })!
+    })!
+}
+
+fn by_a_closure() {
+    Task.scope(fn {
+        let start = fn(n: Int) { Task.Fork(fn { n }) }
+        start(5).Join + (List.map([6, 7], start) |> List.map(fn(h) { h.Join }))[1]
+    })!
+}
+
+fn in_a_clause() {
+    Task.scope(fn(tasks) {
+        {
+            tasks.Fork(fn { 8 }).Join + Counter.Next
+        } given Calls(fn { tasks.Fork(fn { 9 }).Join })
+    })!
+}
+
+fn joining_a_sibling() {
+    Task.scope(fn(tasks) {
+        let first = tasks.Fork(fn { 10 })
+        tasks.Fork(fn { first.Join }).Join
+    })!
+}
+
+fn main() {
+    (in_a_scope_of_its_own(), into_an_outer_scope(), by_a_closure(), in_a_clause(), joining_a_sibling())
+}

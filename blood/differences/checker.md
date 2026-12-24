@@ -245,6 +245,15 @@ illegal"), §12.23.
 - Blood: also at a callback that a local function or the callback of `List.map` or `List.each` forks, at the values an implementation was
   configured with when forked tasks run its clauses, and at those of an implementation given to `actor`.
 
+### Tasks that fork into their parent's scope
+
+`task-forks-into-parent`, `task-forks-into-own-scope`. Spec §9 ("Only the task that opened a scope forks into it"), §12.
+
+- Rust: verifies `tasks.Fork(fn { tasks.Fork(work) })`, and the inner fork then always stops with "tasks.Fork on a scope that has closed or belongs to
+  another task".
+- Blood: refuses a task that captures a scope of its parent. A closure that calls `Task.Fork` captures the scope around the closure. So an
+  implementation that was configured with one can't serve other tasks, nor as an actor.
+
 ### Captures that got away
 
 `captures-that-got-away`. Spec §6.4 ("Unknown contracts cannot justify an escape"), §6.4.1 (generic calls, mutation), §6.4.2 ("returns, stores,

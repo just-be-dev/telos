@@ -103,10 +103,3 @@ fn may_refuse(l: Language, w: Way) -> bool {
     }
     false
 }
-
-/// Not settled by the spec: a task that forks into a scope that its parent opened. The checker verifies it, and the runtime stops at the fork.
-fn known(l: Language, w: Way) -> bool {
-    if l.sources[w.source].name != "a task scope" { return false }
-    for step in w.steps { let s = l.steps[step.0]; if s.shares && s.does is .Reads { return true } }
-    false
-}

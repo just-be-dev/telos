@@ -572,8 +572,9 @@ fn Analyzer.lookup(mut a: Analyzer, name: str) -> Option<Held> {
                     puts = v.puts.clone()
                 }
             }
+            let how = if name == ENCLOSING_SCOPE { "a closure that calls `Task.Fork`" } else { "a closure capturing `$name`" }
             for k in frame + 1..a.frames.len() {
-                for r in roots { root_add(mut a.frames[k].captures, r.root, step("a closure capturing `$name`", r.path)) }
+                for r in roots { root_add(mut a.frames[k].captures, r.root, step(how, r.path)) }
                 a.frames[k].captured_puts = places(a.frames[k].captured_puts, [p.clone() for p in puts if p.name == "" && !p.tasks()])
             }
         }
@@ -1582,17 +1583,19 @@ fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
     let role = std.mem.replace(mut a.lambda_role, .None)
     let fi = a.push_frame()
     let base = a.scopes.len()
+    if role == Role.Scope {
+        // The scope lives in the `Task.scope` call, outside this frame.
+        let h = a.new_root(.Handle, if l.params.is_empty() { "Task" } else { l.params[0].name.name.clone() }, a.outside_frame())
+        let _ = a.scope_roots.insert(h)
+        a.bind_val(ENCLOSING_SCOPE, Val.root(h))
+        if !l.params.is_empty() { a.bind_val(l.params[0].name.name, Val.root(h)) }
+    }
     for n in 0..l.params.len() {
         let name = l.params[n].name.name.clone()
         let r = a.new_root(.Param(n), name, a.ctx())
         if role == Role.Exit && n == 0 { let _ = a.exit_roots.insert(r) }
         a.frames[fi].params.push(r)
-        if role == Role.Scope && n == 0 {
-            // The scope lives in the `Task.scope` call, outside this frame.
-            let h = a.new_root(.Handle, name, a.outside_frame())
-            let _ = a.scope_roots.insert(h)
-            a.bind_val(name, Val.root(h))
-        } else {
+        if role != Role.Scope {
             let v = a.param_val(l.params[n], r)
             // What an exit receives leaves its `boundary` (§7.1).
             if role == Role.Exit && n == 0 { v.puts = [Place { ctx: a.outside_frame(), exit: true }] }
@@ -1743,6 +1746,7 @@ fn Analyzer.fiber_local(a: Analyzer, v: Val) -> Option<str> {
         if a.roots[r.root].kind == RootKind.Cell { return .Some("$name, a `mut` of this task") }
         if a.stateful_instances.contains(r.root) { return .Some("$name, whose implementation keeps `mut` state of this task") }
         if a.exit_roots.contains(r.root) { return .Some("the exit $name") }
+        if a.scope_roots.contains(r.root) { return .Some("$name, a task scope of this task") }
     }
     .None
 }

@@ -1886,6 +1886,7 @@ format f70ab0e5ae34
 parse 9ca9818d99f9 b285a36614d9
 check: rejected
 :2:5: error[capture]: The result of `Task.scope` retains a task handle (through the result of `Join`), which is valid only inside its `Task.scope` call (§9)
+:3:28: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
 :5:32: error[capture]: A forked task cannot use `n` (through a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
 :5:32: error[capture]: The callback of `Fork` retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
   main: fn() -> Result<Task<Task<Int>>, Never>

@@ -1,0 +1,12 @@
+Found as: unsound: 
+--- a/blood/check/capture_task.blood
++++ b/blood/check/capture_task.blood
+@@ -208,7 +208,7 @@ fn Analyzer.fork_checks(mut a: Analyzer, v: Val, dest: Ctx, at: core.Span) {
+             a.shared(a.withs[i].config, at)
+         } else if a.exit_roots.contains(r.root) {
+             a.diag(CAPTURE, "A forked task cannot call the exit `$name`$via: its `boundary` is on the parent task's stack (§7.1, §9)", at)
+-        } else if a.scope_roots.contains(r.root) {
++        } else if a.scope_roots.contains(r.root) && r.path.is_empty() {
+             a.diag(CAPTURE, "A forked task cannot fork into the scope of its parent, `$name`$via; open a `Task.scope` inside the task (§9)", at)
+         } else if a.roots[r.root].kind is .Param(i) {
+             // Whoever gives the argument answers for it.

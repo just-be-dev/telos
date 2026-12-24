@@ -25,7 +25,6 @@ fn checked(text: str) -> Checked {
 /// What is wrong with how Telos treats this way out, or "".
 fn judge(l: Language, w: Way) -> str {
     let .Some(text) = written(l, w) else { return "" }
-    if known(l, w) { return "" }
     let want = meaning(l, w)
     let got = checked(text)
     for code in got.codes { if code != "capture" && code != "affine" { return "unexpected: ${got.text}\n$text" } }
@@ -63,7 +62,7 @@ fn found<A>(p: verify.Proof<A>) -> str {
 }
 
 /// Every way with up to one step out of the scope named `source`, by every other sink from `half` on. `counts`: how many have to be refused, have to run, may do
-/// either, and are left out: they can't be written, or are known.
+/// either, and can't be written.
 fn every(source: str, half: u64, counts: str) needs { std.test.Asserts } {
     let l = language()
     let at = l.sources.len()
@@ -79,7 +78,7 @@ fn every(source: str, half: u64, counts: str) needs { std.test.Asserts } {
     for k in 0..l.sinks.len() { for n in 0..l.steps.len() + 1 {
         if k % 2 != half { continue }
         let w = Way { source: at, steps: if n == 0 { [] } else { [(n - 1, false)] }, sink: k }
-        if written(l, w).is_none() || known(l, w) { left_out += 1 } else if meaning(l, w).refuse != "" { refused += 1 } else if may_refuse(l, w) { either += 1 } else { run += 1 }
+        if written(l, w).is_none() { left_out += 1 } else if meaning(l, w).refuse != "" { refused += 1 } else if may_refuse(l, w) { either += 1 } else { run += 1 }
     } }
     assert "$refused $run $either $left_out" == counts
 }
@@ -140,8 +139,10 @@ test "every way out: a task" { every("a task", 0, "385 96 7 2") }
 test "every way out, the other half: a task" { every("a task", 1, "385 54 0 2") }
 test "every way out: a task itself" { every("a task itself", 0, "21 70 1 398") }
 test "every way out, the other half: a task itself" { every("a task itself", 1, "0 45 0 396") }
-test "every way out: a task scope" { every("a task scope", 0, "385 86 7 12") }
-test "every way out, the other half: a task scope" { every("a task scope", 1, "385 45 0 11") }
+test "every way out: a task scope" { every("a task scope", 0, "397 85 6 2") }
+test "every way out, the other half: a task scope" { every("a task scope", 1, "394 45 0 2") }
+test "every way out: the enclosing task scope" { every("the enclosing task scope", 0, "397 85 6 2") }
+test "every way out, the other half: the enclosing task scope" { every("the enclosing task scope", 1, "394 45 0 2") }
 test "every way out: a file" { every("a file", 0, "385 96 7 2") }
 test "every way out, the other half: a file" { every("a file", 1, "342 48 0 51") }
 test "every way out: a mut" { every("a mut", 0, "399 85 6 0") }
