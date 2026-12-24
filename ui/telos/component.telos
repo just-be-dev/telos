@@ -2,7 +2,6 @@
 // component registry are ordinary, explicitly dispatched state operations.
 import ui
 import ui.{Command, Step, View, Node}
-import std/list
 
 pub type Action =
     | Run(fn() -> List<Command> requires Registry)
@@ -41,16 +40,16 @@ pub impl registry() for Registry {
         mut kept: List<Entry> = []
         for prior in entries {
             prior.instance.slot != entry.instance.slot ? {
-                kept = list.append(kept, prior)
+                kept = [..kept, prior]
             }
         }
-        entries = list.append(kept, entry)
+        entries = [..kept, entry]
     }
     Remove(slot) => {
         mut kept: List<Entry> = []
         for entry in entries {
             entry.instance.slot != slot ? {
-                kept = list.append(kept, entry)
+                kept = [..kept, entry]
             }
         }
         entries = kept

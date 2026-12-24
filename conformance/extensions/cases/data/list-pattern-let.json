@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A binding needs a pattern for every list",
+  "source": "list-pattern-let.telos",
+  "tier": "normative",
+  "spec": ["§2.3.10", "12a", "§2.1"],
+  "note": "§2.3.10 specifies the spread of a list literal and list patterns: parts are evaluated once from left to right, only a List can be spread, a pattern has at most one `..`, and coverage compares lengths.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "pattern",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 9
+        }
+      }
+    ]
+  },
+  "runs": []
+}

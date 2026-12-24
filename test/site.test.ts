@@ -218,6 +218,10 @@ describe("tour sections", () => {
         [["0"], [0, 1, 2], '{ items: ["coffee", "cake"], table: 5 }'],
         [["1"], [0, 1, 2], '{ items: ["tea", "coffee"], table: 5 }'],
       ],
+      "list = [..list, item]": [
+        [['["Cy", "Di"]'], [0, 1, 2], '["host", "Ada", "Bo", "Cy", "Di"]'],
+        [["[]"], [0, 1, 2], '["host", "Ada", "Bo"]'],
+      ],
       "mut copy = original": [
         [["[1, 2, 3]"], [0, 1, 2], "([1, 2, 3], [10, 2, 3])"],
         [["[5]"], [0, 1, 2], "([5], [50])"],
@@ -268,6 +272,12 @@ describe("tour sections", () => {
       "{ field, field: pattern, ..rest } => result": [
         [['{ name: "Ada", vip: true, seat: 4 }'], [0], '("front row, Ada", { seat: 4 })'],
         [['{ name: "Bo", vip: false, seat: 9 }'], [1], '("welcome, Bo", { seat: 9 })'],
+      ],
+      "[first, ..rest] => result": [
+        [['["Ada", "Bo", "Cy", "Di"]'], [2], '("Ada is next, Di is last", ["Bo", "Cy"])'],
+        [['["Ada", "Bo"]'], [2], '("Ada is next, Bo is last", [])'],
+        [['["Ada"]'], [1], '("Ada is next", [])'],
+        [["[]"], [0], '("nobody waits", [])'],
       ],
       "Some((pattern, pattern)) => result": [
         [['Some(("key", 1))'], [0], '"one key"'],

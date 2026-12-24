@@ -12,8 +12,6 @@
 // (`Dom.Next`) and asks for commands (`Dom.Perform`). Handlers, messages,
 // update and view all stay inside Telos; only data crosses. See ui/README.md.
 
-import std/list
-
 // --- views -----------------------------------------------------------------
 //
 // A view is written as statements, in the embedded-DSL style of spec §11: an
@@ -81,22 +79,22 @@ impl building<M>(tag: String) for View<M> {
     mut element: Element<M> = { tag: tag, key: "", attrs: [], props: [], handlers: [], children: [] }
 
     Child(node) => {
-        element = { ..element, children: list.append(element.children, node) }
+        element.children = [..element.children, node]
     }
     Attribute(a) => {
         mut attrs: List<Attr> = []
         for old in element.attrs {
             old.name != a.name ? {
-                attrs = list.append(attrs, old)
+                attrs = [..attrs, old]
             }
         }
-        element = { ..element, attrs: list.append(attrs, a) }
+        element.attrs = [..attrs, a]
     }
     Property(given_prop) => {
-        element = { ..element, props: list.append(element.props, given_prop) }
+        element.props = [..element.props, given_prop]
     }
     Listen(h) => {
-        element = { ..element, handlers: list.append(element.handlers, h) }
+        element.handlers = [..element.handlers, h]
     }
     Keyed(name) => {
         element = { ..element, key: name }
@@ -289,11 +287,11 @@ pub fn set<S, E>(model: S) -> Step<S, E> {
 }
 
 pub fn emit<S, E>(step: Step<S, E>, event: E) -> Step<S, E> {
-    { ..step, events: list.append(step.events, event) }
+    { ..step, events: [..step.events, event] }
 }
 
 pub fn command<S, E>(step: Step<S, E>, c: Command) -> Step<S, E> {
-    { ..step, commands: list.append(step.commands, c) }
+    { ..step, commands: [..step.commands, c] }
 }
 
 pub fn focus<S, E>(step: Step<S, E>, element_id: String) -> Step<S, E> {
@@ -305,8 +303,8 @@ pub fn then<S, E>(step: Step<S, E>, next: fn(S) -> Step<S, E>) -> Step<S, E> {
     let after = next(step.model)
     {
         model: after.model,
-        events: list.concat(step.events, after.events),
-        commands: list.concat(step.commands, after.commands),
+        events: [..step.events, ..after.events],
+        commands: [..step.commands, ..after.commands],
     }
 }
 
@@ -349,7 +347,7 @@ pub fn keep<S>(children: List<Child<S>>, keys: List<String>, start_child: fn(Str
             Some(existing) => existing
             None => start_child(k)
         }
-        out = list.append(out, { key: k, model: model })
+        out = [..out, { key: k, model: model }]
     }
     out
 }
@@ -364,9 +362,9 @@ pub fn forward<C, F>(children: List<Child<C>>, key: String, update_child: fn(C) 
             let step = update_child(c.model)
             events = step.events
             commands = step.commands
-            out = list.append(out, { key: c.key, model: step.model })
+            out = [..out, { key: c.key, model: step.model }]
         } ?? {
-            out = list.append(out, c)
+            out = [..out, c]
         }
     }
     { model: out, events: events, commands: commands }
@@ -407,29 +405,29 @@ fn lower<M>(nodes: List<Node<M>>, handlers: List<Handler<M>>, first: Int) -> Low
     for node in nodes {
         match node {
             Text(content) => {
-                out = list.append(out, HostText(content))
+                out = [..out, HostText(content)]
             }
             Fragment(inner) => {
                 let lowered = lower(inner, numbered, first)
-                out = list.concat(out, lowered.nodes)
+                out = [..out, ..lowered.nodes]
                 numbered = lowered.handlers
             }
             El(e) => {
                 mut listeners: List<Listener> = []
                 for h in e.handlers {
-                    listeners = list.append(listeners, { event: h.event, handler: first + List.length(numbered) })
-                    numbered = list.append(numbered, h)
+                    listeners = [..listeners, { event: h.event, handler: first + List.length(numbered) }]
+                    numbered = [..numbered, h]
                 }
                 let inner = lower(e.children, numbered, first)
                 numbered = inner.handlers
-                out = list.append(out, HostEl({
+                out = [..out, HostEl({
                     tag: e.tag,
                     key: e.key,
                     attrs: e.attrs,
                     props: e.props,
                     listeners: listeners,
                     children: inner.nodes,
-                }))
+                })]
             }
         }
     }

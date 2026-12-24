@@ -13,8 +13,6 @@
 // written in this revision (`error-type-position`); the inferred types are the
 // ones in the comments.
 
-import std/list
-
 // Whether `r` is `Ok`.
 // is_ok: fn(Result<A, E>) -> Bool
 pub fn is_ok(r) {
@@ -67,36 +65,16 @@ pub fn and_then(r, f) {
 // The success values of `results`, in order; errors are skipped.
 // values: fn(List<Result<A, E>>) -> List<A>
 pub fn values(results) {
-    mut count = 0
-    mut seed = None
+    mut out = []
     for r in results {
         match r {
             Ok(value) => {
-                count == 0 ? {
-                    seed = Some(value)
-                }
-                count += 1
+                out = [..out, value]
             }
             Err(_) => ()
         }
     }
-    match seed {
-        None => []
-        Some(value) => {
-            mut out = list.filled(count, value)
-            mut i = 0
-            for r in results {
-                match r {
-                    Ok(v) => {
-                        out[i] = v
-                        i += 1
-                    }
-                    Err(_) => ()
-                }
-            }
-            out
-        }
-    }
+    out
 }
 
 // Calls `f` on each item in order and collects the values, or stops at the first
@@ -104,15 +82,8 @@ pub fn values(results) {
 // traverse: fn(List<A>, fn(A) -> Result<B, E> requires R) -> Result<List<B>, E> requires R
 pub fn traverse(items, f) {
     mut out = []
-    mut i = 0
     for item in items {
-        let value = f(item)!
-        i == 0 ? {
-            out = list.filled(list.length(items), value)
-        } ?? {
-            out[i] = value
-        }
-        i += 1
+        out = [..out, f(item)!]
     }
     out
 }

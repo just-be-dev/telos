@@ -66,6 +66,7 @@ fn Parser.base_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
         .Ident if p.at_qualified() => p.ctor_pattern()?
         .Symbol(.LParen) => p.tuple_pattern()?
         .Symbol(.LBrace) => p.record_pattern()?
+        .Symbol(.LBracket) => p.list_pattern()?
         _ => p.atom_pattern()?
     }
 }
@@ -94,6 +95,29 @@ fn Parser.record_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic }
     if p.is_sym(.Comma) { let _ = p.next() }
     let _ = p.expect_sym(.RBrace)?
     ast.Pattern { kind: .Record { fields: move fields, rest: move rest }, span: p.span_from(start) }
+}
+
+/// `[a, b]`, `[first, ..rest]`, `[..init, last]`, `[]` (spec §2.3.10): one `..` at most, which may name the
+/// items it stands for.
+fn Parser.list_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+    let start = p.next().span.start
+    let before: Vec<ast.Pattern> = []
+    let after: Vec<ast.Pattern> = []
+    let rest: Option<ast.Ident> = .None
+    while !p.is_sym(.RBracket) {
+        if p.is_sym(.DotDot) {
+            let dots = p.next().span
+            if rest.is_some() { fail syntax_error("A list pattern has at most one `..`: where a second one starts is not known", dots) }
+            rest = .Some(if p.is_ident() { p.expect_ident()? } else if p.is_sym(.Underscore) { ident("_", p.next().span) } else { ident("_", dots) })
+            if !p.is_sym(.Comma) && !p.is_sym(.RBracket) { fail p.error_here("Expected a name after `..`, or `,` or `]`, but found ${p.found()}: `..` binds the items it stands for as one list") }
+        } else {
+            let item = p.pattern()?
+            if rest.is_some() { after.push(move item) } else { before.push(move item) }
+        }
+        p.comma_unless(.RBracket)?
+    }
+    let _ = p.expect_sym(.RBracket)?
+    ast.Pattern { kind: .List { before: move before, rest: move rest, after: move after }, span: p.span_from(start) }
 }
 
 fn Parser.ctor_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {

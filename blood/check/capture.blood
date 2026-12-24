@@ -25,7 +25,7 @@ fn expr_key(e: ast.Expr) -> ExprKey {
         .Capture(_) => 15, .CausedBy { .. } => 16, .Propagate { .. } => 17, .Forward { .. } => 18, .Call { .. } => 19, .Index { .. } => 20
         .With(_) => 21, .Provision(_) => 22, .Impl(_) => 23, .Match(_) => 24, .Record(_) => 25, .Absent { .. } => 26
         .OptionalMember { .. } => 27, .Coalesce { .. } => 28, .Loop(_) => 29, .Break(_) => 30, .Continue => 31, .Return(_) => 32
-        .TypePath(_, _) => 33, .Request(_, _) => 34, .Evidence(_) => 35, .Incoming { .. } => 36
+        .TypePath(_, _) => 33, .Request(_, _) => 34, .Evidence(_) => 35, .Incoming { .. } => 36, .Spread(_) => 37
     }
     ExprKey { start: e.span.start, end: e.span.end, kind }
 }
@@ -1190,6 +1190,13 @@ fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {
             }
             if rest is .Some(r) { a.bind_val(r.name, v) }
         }
+        // The rest may hold any of the items.
+        .List { before, rest, after } => {
+            let item = v.opaque().via("an item")
+            for q in before { a.bind_pattern(q, item) }
+            if rest is .Some(r) { if r.name != "_" { a.bind_val(r.name, v.opaque()) } }
+            for q in after { a.bind_pattern(q, item) }
+        }
         .Ctor { name, args } => {
             let payload = v.opaque().via("the payload of `${name.name}`")
             for q in args { a.bind_pattern(q, payload) }
@@ -1257,12 +1264,13 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             let vals: Vec<Val> = []
             let held: Set<u64> = Set.new()
             for i in items {
-                let v = a.expr(i).opaque()
+                let v = if i.kind is .Spread(x) { a.expr(x.view()).opaque() } else { a.expr(i).opaque() }
                 a.copied(mut held, v, i.span)
                 vals.push(v)
             }
             join_vals(vals).via("an item").opaque()
         }
+        .Spread(x) => a.expr(x.view())
         .Tuple(items) => {
             let parts: Vec<Part> = []
             for i in 0..items.len() {

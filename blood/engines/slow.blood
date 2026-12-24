@@ -98,6 +98,7 @@ fn run_written(mut m: Machine) -> Option<u64> fails { Trap } {
         I_WRAP => m.heap[a] = built(mut m, O_VARIANT, c, false, b, 1)
         I_CLOSURE => m.heap[a] = built(mut m, O_CLOSURE, c, false, b, m.units[2 * c + 1] & 0xFFFF_FFFF)
         I_PART => m.heap[a] = at(m, held, c)
+        I_ITEM => m.heap[a] = list_item(m, held, list_len(m, held) - c)
         I_UNWRAP => {
             if ctor_of(m, held) != C_OK { return .None }
             m.heap[a] = at(m, held, 0)
@@ -108,6 +109,10 @@ fn run_written(mut m: Machine) -> Option<u64> fails { Trap } {
         }
         I_IS_CTOR => if ctor_of(m, m.heap[a]) == c { to += 1 }
         I_IS_TUPLE => if is_obj(m, m.heap[a], O_TUPLE) && size_of_obj(m, m.heap[a]) == c { to += 1 }
+        I_IS_LIST => {
+            let v = m.heap[a]
+            if is_obj(m, v, O_LIST) && (if c % 2 == 1 { list_len(m, v) == c / 2 } else { list_len(m, v) >= c / 2 }) { to += 1 }
+        }
         I_IS_INT => {
             let n = (ins_b(w) + c * 65536).to_i64()
             if is_small(m.heap[a]) && small(m.heap[a]) == (if n >= 549755813888 { n - 1099511627776 } else { n }) { to += 1 }

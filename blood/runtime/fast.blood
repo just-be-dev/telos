@@ -449,6 +449,36 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
                 if h[slot + 1] <= loans || h[(v >> 3) + 1] != h[slot + 1] { break }
                 h[(v >> 3) + 2 + (i >> 3)] = h[b + 1]
             }
+            I_GROW => {
+                // `xs = [..xs, items...]` where the list is the binding's own and has room (data.blood).
+                let n = c >> 3
+                if c & 2 != 0 || n == 0 { break }
+                let slot = a
+                if c & 1 == 1 { slot = (h[a] >> 3) + 1 }
+                let v = h[slot]
+                let token = h[slot + 1]
+                let parts = b
+                if c & 4 != 0 {
+                    // What I_HOLD kept is what the binding has if nothing changed it.
+                    if h[b] != v || h[b + 2] != token { break }
+                    token = h[b + 1]
+                    parts = b + 3
+                }
+                if v != h[parts] || v & 7 != TAG_PTR || h[v >> 3] & 255 != O_LIST { break }
+                if token <= loans || h[(v >> 3) + 1] != token { break }
+                let end = (v >> 3) + 1 + ((h[v >> 3] >> 8) & 0xFFFF_FFFF)
+                if end >= hp || h[end] & 255 != O_SPARE { break }
+                let room = ((h[end] >> 8) & 0xFFFF_FFFF) + 1
+                if room < n { break }
+                let i: u64 = 0
+                while i < n {
+                    h[end + i] = h[parts + 1 + i]
+                    i += 1
+                }
+                h[slot + 1] = token
+                h[v >> 3] += n << 8
+                if room > n { h[end + n] = O_SPARE | ((room - n - 1) << 8) }
+            }
             I_LENGTH => {
                 let v = h[b]
                 if v & 7 != TAG_PTR || h[v >> 3] & 255 != O_LIST { break }
@@ -502,6 +532,17 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
             I_IS_CONST => {
                 let k = consts[c]
                 if h[a] == k { pc += 1 } else if k & 7 == h[a] & 7 && k & 7 != TAG_IMM { break }
+            }
+            I_IS_LIST => {
+                let v = h[a]
+                if v & 7 == TAG_PTR && h[v >> 3] & 255 == O_LIST {
+                    let n = ((h[v >> 3] >> 8) & 0xFFFF_FFFF) - 1
+                    if n == c >> 1 || (c & 1 == 0 && n > c >> 1) { pc += 1 }
+                }
+            }
+            I_ITEM => {
+                let l = h[b] >> 3
+                h[a] = h[l + 1 + ((h[l] >> 8) & 0xFFFF_FFFF) - c]
             }
             I_PART => h[a] = h[(h[b] >> 3) + 1 + c]
             I_CALL | I_CALL_CAPTURE | I_CALL_VALUE | I_CALL_VALUE_CAPTURE => {

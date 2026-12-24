@@ -219,7 +219,7 @@ Explicit mutable collections and references have shared identity. An immutable r
 
 #### 5.3.1 Indexed lists
 
-**Core.** `List<T>` is an immutable sequence indexed from zero. `List.filled` builds a list of one repeated value. Postfix `list[index]` reads an element. An indexed place `root[index] = value` replaces an element through a `mut` binding. `List.get` reads an element without failing. There is no separate array type, mutable list or reference type for this purpose.
+**Core.** `List<T>` is an immutable sequence indexed from zero. `List.filled` builds a list of one repeated value. Postfix `list[index]` reads an element. An indexed place `root[index] = value` replaces an element through a `mut` binding. `List.get` reads an element without failing. There is no separate array type, mutable list or reference type for this purpose. `[..xs, x]` builds a list out of others, and `[first, ..rest]` takes one apart (§2.3.10).
 
 ```telos
 fn grid_demo() -> (Int, Int, Int?) {

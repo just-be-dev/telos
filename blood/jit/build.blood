@@ -121,7 +121,7 @@ fn Builder.mark(mut b: Builder, pc: u64) {
 /// Whether `op` is always for `step`.
 fn is_step_op(op: u64) -> bool {
     match op {
-        I_BINARY | I_STEPPED | I_RECORD | I_TEXT | I_OPT_FIELD | I_ITEMS | I_SET_ITEM | I_PARTIAL | I_FOR | I_PERFORM | I_MEMBER | I_WITH | I_LEAVE | I_INSTALLED | I_CLAUSE | I_RESUMPTION | I_IS_SHAPE | I_NO_MATCH | I_NO_CLAUSE | I_NO_COMPLETION | I_UNKNOWN | I_IMMUTABLE | I_NO_ROW => true
+        I_BINARY | I_STEPPED | I_RECORD | I_TEXT | I_OPT_FIELD | I_ITEMS | I_SET_ITEM | I_PARTIAL | I_FOR | I_JOIN | I_SLICE | I_PERFORM | I_MEMBER | I_WITH | I_LEAVE | I_INSTALLED | I_CLAUSE | I_RESUMPTION | I_IS_SHAPE | I_NO_MATCH | I_NO_CLAUSE | I_NO_COMPLETION | I_UNKNOWN | I_IMMUTABLE | I_NO_ROW => true
         _ => false
     }
 }
@@ -300,7 +300,7 @@ fn Builder.flow(mut b: Builder, m: Machine, pc: u64) {
 /// of a pattern is no jump.
 fn Builder.counts(b: Builder, m: Machine, pc: u64) -> bool {
     let op = ins_op(m.bc[b.pc])
-    pc <= b.pc && (op < I_IS_CTOR || op > I_IS_SHAPE)
+    pc <= b.pc && (op < I_IS_CTOR || op > I_IS_LIST)
 }
 
 /// Go to `pc` from the instruction at `b.pc`.
@@ -756,6 +756,25 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
             }
             b.replace_item(a, x, c & 1 == 1)
             if b.now[x].kind == K_WORD && !b.now[x].small() { return false }
+        }
+        I_GROW => {
+            if c & 2 != 0 || c >> 3 == 0 {
+                b.leave()
+                return false
+            }
+            b.add_items(a, x, c)
+        }
+        I_HOLD => b.hold_binding(a, x, c)
+        I_IS_LIST => return b.is_list(m, a, c)
+        I_ITEM => {
+            let p = b.reg(x)
+            let size = b.list_bytes(p)
+            let end = b.with_v(L_ADD_WRAP, p, size)
+            let v = b.fresh()
+            // The words are counted from the header, and the size leaves that out.
+            b.put(Low { op: L_SUB_WRAP, d: v, x: end, k: 8 * c })
+            let v = b.load(v, 1)
+            b.set(a, v, fact(K_ANY))
         }
         I_UNWRAP => {
             let f = b.now[x]
@@ -1571,6 +1590,112 @@ fn Builder.replace_item(mut b: Builder, a: u64, x: u64, boxed: bool) {
     }
 }
 
+/// `xs = [..xs, items...]` where the list is the binding's own and has room after it, as in fast.blood. It leaves before
+/// it has written anything.
+fn Builder.add_items(mut b: Builder, a: u64, x: u64, c: u64) {
+    let boxed = c & 1 == 1
+    let held = c & 4 != 0
+    let n = c >> 3
+    let parts = if held { x + 3 } else { x }
+    let p = b.reg(a)
+    let list = if boxed { b.load(p, 1) } else { p }
+    let token = if boxed { b.load(p, 2) } else { b.reg(a + 1) }
+    let was = b.reg(parts)
+    b.leave_if_v(list, NE, was)
+    if held {
+        let kept = b.reg(x)
+        b.leave_if_v(list, NE, kept)
+        let new = b.reg(x + 2)
+        b.leave_if_v(token, NE, new)
+        token = b.reg(x + 1)
+    }
+    let t = b.with_k(L_AND, was, 7)
+    b.leave_if(t, NE, TAG_PTR)
+    let h = b.load(was, 0)
+    let kind = b.with_k(L_AND, h, 255)
+    b.leave_if(kind, NE, O_LIST)
+    let loans = b.state(S_LOANS)
+    b.leave_if_v(token, BELOW_OR_SAME, loans)
+    let owner = b.load(was, 1)
+    b.leave_if_v(owner, NE, token)
+    // The header after it, if that is not the end of the heap.
+    let size = b.list_bytes(was)
+    let last = b.with_v(L_ADD_WRAP, was, size)
+    let end = b.with_k(L_ADD_WRAP, last, 8)
+    let top = b.alloc(0)
+    b.leave_if_v(end, ABOVE, top)
+    let spare = b.load(end, 0)
+    let kind = b.with_k(L_AND, spare, 255)
+    b.leave_if(kind, NE, O_SPARE)
+    let room = b.list_bytes(end)
+    if n > 1 { b.leave_if(room, LT, 8 * (n - 1)) }
+    for i in 0..n { b.fill(end, i, parts + 1 + i) }
+    let head = b.with_k(L_ADD_WRAP, h, n << 8)
+    b.put(Low { op: L_STORE, x: was, y: head })
+    let full = b.new_label()
+    b.branch(room, LT, 8 * n, full)
+    let rest = b.with_k(L_SUB_WRAP, spare, n << 8)
+    b.put(Low { op: L_STORE, x: end, y: rest, k: 8 * n })
+    b.place(full)
+    if boxed {
+        if held { b.put(Low { op: L_STORE, x: p, y: token, k: 16 }) }
+        return
+    }
+    // The same as before, but the machine may have given it another list.
+    b.set(a, was, object(O_LIST, 0))
+    b.set(a + 1, token, fact(K_ANY))
+}
+
+/// I_HOLD: the binding's value and edit token into the registers from `x`, and a new token for both the binding and the
+/// register after them.
+fn Builder.hold_binding(mut b: Builder, a: u64, x: u64, c: u64) {
+    let last = b.state(S_TOKENS)
+    let new = b.with_k(L_ADD_WRAP, last, 8)
+    b.put(Low { op: L_SET_STATE, x: new, k: S_TOKENS })
+    if c & 3 == 0 {
+        b.duplicate(x, a)
+        b.duplicate(x + 1, a + 1)
+        b.set(a + 1, new, fact(K_ANY))
+    } else {
+        let p = b.reg(a)
+        let i = if c & 3 == 1 { 1 } else { 3 + (c >> 3) }
+        let v = b.load(p, i)
+        let token = b.load(p, i + 1)
+        b.put(Low { op: L_STORE, x: p, y: new, k: 8 * (i + 1) })
+        b.set(x, v, fact(K_ANY))
+        b.set(x + 1, token, fact(K_ANY))
+    }
+    b.set(x + 2, new, fact(K_ANY))
+}
+
+/// Go on two instructions further if register `a` holds a list of `c >> 1` items, or, unless `c & 1`, more.
+fn Builder.is_list(mut b: Builder, m: Machine, a: u64, c: u64) -> bool {
+    let f = b.now[a]
+    let pc = b.pc
+    if f.kind == K_WORD && is_obj(m, f.k, O_LIST) {
+        let n = list_len(m, f.k)
+        b.go(m, if n == c >> 1 || (n > c >> 1 && c & 1 == 0) { pc + 2 } else { pc + 1 })
+        return false
+    }
+    if f.kind == K_WORD || f.kind == K_SMALL || f.kind == K_BOOL || (f.kind == K_OBJECT && f.k != O_LIST) {
+        b.go(m, pc + 1)
+        return false
+    }
+    let v = a.to_u32()
+    if f.kind != K_OBJECT {
+        let t = b.with_k(L_AND, v, 7)
+        b.go_if(m, t, NE, NO_V, TAG_PTR, pc + 1)
+        let h = b.load(v, 0)
+        let kind = b.with_k(L_AND, h, 255)
+        b.go_if(m, kind, NE, NO_V, O_LIST, pc + 1)
+        b.know(a, object(O_LIST, 0))
+    }
+    let size = b.list_bytes(v)
+    b.go_if(m, size, if c & 1 == 1 { NE } else { LT }, NO_V, 8 * ((c >> 1) + 1), pc + 1)
+    b.go(m, pc + 2)
+    false
+}
+
 /// Go on two instructions further if register `a` holds constructor `c`, else to the next.
 fn Builder.is_ctor(mut b: Builder, m: Machine, a: u64, c: u64) -> bool {
     let f = b.now[a]
@@ -1613,7 +1738,7 @@ fn Builder.raise(mut b: Builder, m: Machine, e: u32) {
     let t = b.new_exit(Z_STEP, b.pc, 0)
     // The steps that raise it, unwind to there and, from a function, go back to the caller.
     if q == NO_REGION {
-        // Whoever made machine code run may be no function.
+        // Whoever takes the value may be no function.
         b.put(Low { op: L_INNER, t })
         b.put(Low { op: L_SPEND, k: (4 << 8) | (SPEND_0 + 3), t })
     } else { b.put(Low { op: L_SPEND, k: (3 << 8) | (SPEND_0 + 2), t }) }

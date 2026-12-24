@@ -24,6 +24,29 @@ fn divided(mut d: std.Tape, t: Ty, depth: u64) -> Vec<Pat> {
             out.push(.Any)
             out
         }
+        .List(item) => {
+            // Each length up to some number, then the longer ones with a pattern for one or both ends.
+            let out: Vec<Pat> = []
+            let most = d.pick(3)
+            let one = divided(mut d, item[0], depth - 1)
+            if one.len() > 4 { one = [Pat.Any] }
+            for n in 0..most {
+                // Only one of the items is divided.
+                let at = d.pick(n + 1)
+                let choices: Vec<Pat> = if at < n { one.clone() } else { [Pat.Any] }
+                for p in choices { out.push(.Items([if i == at { p.clone() } else { Pat.Any } for i in 0..n])) }
+            }
+            let before = d.pick(most + 1)
+            if most == 0 { out.push(.Ends([], "", [])) } else {
+                for p in one {
+                    let ends = [if i == 0 { p.clone() } else { Pat.Any } for i in 0..most]
+                    let first = [ends[i].clone() for i in 0..before]
+                    let last = [ends[i].clone() for i in before..most]
+                    out.push(.Ends(move first, "", move last))
+                }
+            }
+            out
+        }
         _ => {
             let out: Vec<Pat> = []
             let all = shapes(t)
@@ -50,7 +73,13 @@ fn divided(mut d: std.Tape, t: Ty, depth: u64) -> Vec<Pat> {
 fn has_name(p: Pat) -> bool {
     match p {
         .Bind(_) | .As(_, _) => true
-        .Case(_, parts) | .Or(parts) => {
+        .Ends(before, name, after) => {
+            if name != "" { return true }
+            for q in before { if has_name(q) { return true } }
+            for q in after { if has_name(q) { return true } }
+            false
+        }
+        .Case(_, parts) | .Items(parts) | .Or(parts) => {
             for q in parts { if has_name(q) { return true } }
             false
         }
@@ -68,6 +97,41 @@ fn changed(mut d: std.Tape, t: Ty, p: Pat) -> Pat {
             return .Case(name.clone(), move out)
         }
     }
+    if t is .List(item) {
+        if p is .Items(items) {
+            if !items.is_empty() && d.pick(3) > 0 {
+                let i = d.pick(items.len())
+                let out = items.clone()
+                out[i] = changed(mut d, item[0], items[i])
+                return .Items(move out)
+            }
+        }
+        if p is .Ends(before, name, after) {
+            // Move an item to the other end, or change one.
+            match d.pick(4) {
+                0 => if !before.is_empty() {
+                    let first = before.clone()
+                    let moved = first.pop() ?? Pat.Any
+                    let last = after.clone()
+                    last.push(move moved)
+                    return .Ends(move first, name.clone(), move last)
+                }
+                1 => if !before.is_empty() {
+                    let i = d.pick(before.len())
+                    let first = before.clone()
+                    first[i] = changed(mut d, item[0], before[i])
+                    return .Ends(move first, name.clone(), after.clone())
+                }
+                2 => if !after.is_empty() {
+                    let i = d.pick(after.len())
+                    let last = after.clone()
+                    last[i] = changed(mut d, item[0], after[i])
+                    return .Ends(before.clone(), name.clone(), move last)
+                }
+                _ => {}
+            }
+        }
+    }
     if p is .Any {
         let choices = patterns(t, 1)
         return choices[d.pick(choices.len())].clone()
@@ -75,13 +139,14 @@ fn changed(mut d: std.Tape, t: Ty, p: Pat) -> Pat {
     if d.bool() { .Any } else { .As([p.clone()], "w") }
 }
 
-/// The pattern with its first `_` of type `Int` or `Bool` named, for a guard to use.
+/// The pattern with its first `_` of type `Int` or `Bool`, or its first list or `..`, named for a guard to use.
 fn named_part(t: Ty, p: Pat, mut found: Option<Ty>) -> Pat {
     if found.is_some() { return p.clone() }
     match p {
         .Any => match t {
             .Int => { found = .Some(.Int); .Bind("n") }
             .Bool => { found = .Some(.Bool); .Bind("b") }
+            .List(_) => { found = .Some(t.clone()); .Bind("xs") }
             _ => .Any
         }
         .Case(name, parts) => {
@@ -89,6 +154,17 @@ fn named_part(t: Ty, p: Pat, mut found: Option<Ty>) -> Pat {
             let out: Vec<Pat> = []
             for i in 0..parts.len() { out.push(named_part(types[i], parts[i], mut found)) }
             .Case(name.clone(), move out)
+        }
+        .Items(items) => {
+            let .List(item) = t else { return p.clone() }
+            let out: Vec<Pat> = []
+            for q in items { out.push(named_part(item[0], q, mut found)) }
+            .Items(move out)
+        }
+        .Ends(before, name, after) => {
+            if name != "" { return p.clone() }
+            found = .Some(t.clone())
+            .Ends(before.clone(), "xs", after.clone())
         }
         _ => p.clone()
     }
@@ -123,7 +199,7 @@ fn drawn_arms(mut d: std.Tape, t: Ty, guards: bool) -> Vec<Arm> {
             _ => if arms[i].guard is .None {
                 let found: Option<Ty> = .None
                 let p = named_part(t, arms[i].pat, mut found)
-                if found is .Some(f) { arms[i] = Arm { pat: move p, guard: if f is .Int { .Above(d.int_span(-1, 2)) } else { .Bound } } }
+                if found is .Some(f) { arms[i] = Arm { pat: move p, guard: match f { .Int => .Above(d.int_span(-1, 2)), .List(_) => .Longer(0), _ => .Bound } } }
             }
         }
     }
@@ -141,6 +217,8 @@ fn drawn_types() -> Vec<Ty> {
         .Option([.Option([color.clone()])]), .Tuple([nat.clone(), nat.clone()]), .Result([.Int], ["A", "B", "C"]), .Result([.Option([shape_.clone()])], ["A", "B"])
         .Result([.Tuple([.Bool, .Text])], ["C"]), .Result([.Result([.Bool], ["A"])], ["B", "C"]), .Tuple([.Option([.Int]), .Result([color.clone()], ["A", "B"])])
         .Option([.Tuple([shape_.clone(), nat.clone()])]), .Tuple([.Text, .Option([.Bool])]), .Result([nat.clone()], ["A", "C"]), shape_.clone(), nat.clone()
+        .List([.Bool]), .List([.Option([.Bool])]), .List([color.clone()]), .Option([.List([.Bool])]), .Tuple([.List([.Bool]), .Bool])
+        .Result([.List([.Bool])], ["A", "B"])
     ]
 }
 

@@ -1,0 +1,14 @@
+Found as: 
+diff --git a/blood/jit/build.blood b/blood/jit/build.blood
+index bf469bd..341e612 100644
+--- a/blood/jit/build.blood
++++ b/blood/jit/build.blood
+@@ -1634,7 +1634,7 @@ fn Builder.add_items(mut b: Builder, a: u64, x: u64, c: u64) {
+     b.put(Low { op: L_STORE, x: was, y: head })
+     let full = b.new_label()
+     b.branch(room, LT, 8 * n, full)
+-    let rest = b.with_k(L_SUB_WRAP, spare, n << 8)
++    let rest = b.with_k(L_SUB_WRAP, spare, 0)
+     b.put(Low { op: L_STORE, x: end, y: rest, k: 8 * n })
+     b.place(full)
+     if boxed {

@@ -1,6 +1,6 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === blood/differences/checker/captures-that-got-away.telos
-parse 46243723602e 44d4eee9c1e6
+parse 46243723602e 2891fe0aa908
 check: rejected
 :31:19: error[capture]: An argument of `Put` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :38:25: error[capture]: An argument kept by `holder` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -33,7 +33,7 @@ check: rejected
 signatures 724ab644274b
 format 3576ff0fcfc0
 === blood/differences/checker/cell-leaves-through-exit.telos
-parse 6ee8d7ede09f 92c243fb1071
+parse 6ee8d7ede09f 291a1845c791
 check: rejected
 :5:18: error[capture]: The value given to the exit `exit` retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
   main: fn() -> Int
@@ -41,7 +41,7 @@ check: rejected
 signatures 3ca1eea753c4
 format same
 === blood/differences/checker/continuation-copied.telos
-parse cc8018fe27ee 86684df22a8c
+parse cc8018fe27ee 037d2be6cffb
 check: rejected
 :8:22: error[affine]: This list holds the one-shot continuation `k` twice; a continuation cannot be copied (§7)
 :18:59: error[affine]: `through` may use the one-shot continuation `k` more than once (§7, §6.4.2)
@@ -52,7 +52,7 @@ check: rejected
 signatures b2d147ce81dc
 format same
 === blood/differences/checker/continuation-moved-by-prelude.telos
-parse c3e0480f382a e3fb7a07da82
+parse c3e0480f382a acf41553476d
 check: rejected
 :7:18: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :14:21: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
@@ -67,7 +67,7 @@ check: rejected
 signatures 505f1e5d3feb
 format same
 === blood/differences/checker/error-raised-with-cell.telos
-parse 9ed4faa62486 0912942bb026
+parse 9ed4faa62486 05539d6c3d94
 check: rejected
 :7:12: error[capture]: The error raised here retains a local mutable binding `n` (through the payload of `Low`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :12:17: error[capture]: The result of this function retains a local mutable binding `n` (through an error raised in the block, then the payload of `Low`, then a closure capturing `n`), wh... 276 characters d4180025305d
@@ -80,7 +80,7 @@ check: rejected
 signatures 5f63a958fbdc
 format same
 === blood/differences/checker/exit-outlives-its-boundary.telos
-parse 8aa5b5935394 8da78622fa8c
+parse 8aa5b5935394 0d55420b07d2
 check: rejected
 :4:9: error[capture]: The value stored in `leave` retains the exit `exit` (through a closure capturing `exit`), which is valid only inside its `boundary` (§7.1)
 :11:26: error[capture]: The result of this closure retains the exit `exit` (through a closure capturing `exit`), which is valid only inside its `boundary` (§7.1)
@@ -92,7 +92,7 @@ check: rejected
 signatures 52a607c5aa7c
 format same
 === blood/differences/checker/generic-effect-in-a-callback.telos
-parse da6e7d182168 ae534cd10b6c
+parse da6e7d182168 c3ac84191c26
 check: rejected
 :5:32: error[canonical]: The callback of this actor requests another instance of Store than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
 :8:1: error[requirements]: in_a_scope requires Store outside its declared requirements
@@ -104,14 +104,14 @@ check: rejected
 signatures 735ac425431d
 format 0fa9071344c8
 === blood/differences/checker/generic-effects-in-a-task.telos
-parse d13fcae6e915 339689bcea47
+parse d13fcae6e915 2255a05a071a
 check: verified
   holder: holder('a) for Store
   main: fn() -> (String, Int, Int)
   swapped: fn() -> ('a, 'b)
 signatures 09f650091e80
 format e0cd0c171656
-artifact v4 4273 97927713ab71
+artifact v5 4273 21f2dcb5f88d
 contract c8fbf23f850c
 bindings 3449afda35cc a828167b5acd 34a3b1ffe6dc
 > {"call":"main","args":[]}
@@ -127,7 +127,7 @@ bindings 3449afda35cc a828167b5acd 34a3b1ffe6dc
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/index-equal-to-itself.telos
-parse 23c6dabbcdc6 fe8e316109f3
+parse 23c6dabbcdc6 52a2ad03ec5c
 check: rejected
 :7:21: error[type-mismatch]: answer returns: expected A, found String
 :15:33: error[type-mismatch]: List item: expected B, found String
@@ -136,7 +136,7 @@ check: rejected
 signatures 9dcb90d25ec6
 format same
 === blood/differences/checker/index-inside-itself.telos
-parse 60d85cf60313 1974b201cfc6
+parse 60d85cf60313 b39a8e93099a
 check: rejected
 :9:9: error[pattern]: Pattern Cell.All can never match: a value would need an infinite type (expected A, found List<A>)
 :9:21: error[type-mismatch]: answer returns: expected A, found List<A>
@@ -144,7 +144,7 @@ check: rejected
 signatures 9f79c6602b5a
 format same
 === blood/differences/checker/list-items-keep-captures.telos
-parse d2b519316e04 d4c25d73deed
+parse d2b519316e04 c32820c79454
 check: rejected
 :1:10: error[capture]: The result of this function retains a local mutable binding `n` (through an item, then an item, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :6:13: error[capture]: The result of this function retains a local mutable binding `n` (through an item, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
@@ -158,7 +158,7 @@ check: rejected
 signatures 7ddf1b814f5d
 format same
 === blood/differences/checker/numbers-leave.telos
-parse 9cf6e4c0294f 460ddcfc8fe9
+parse 9cf6e4c0294f f019ca0e9d5e
 check: verified
   beside_a_closure: fn() -> Int
   fixed: fixed(Int) for Counter
@@ -168,7 +168,7 @@ check: verified
   second: fn(('a, 'b)) -> 'b
 signatures 613f4be27198
 format 1ca12c202332
-artifact v4 3681 e74107e85ab3
+artifact v5 3681 0767881a3e28
 contract f19d2fd5a5d5
 bindings aadaf1872849 cfec5da588c5 264b2965f035
 > {"call":"beside_a_closure","args":[]}
@@ -178,22 +178,22 @@ bindings aadaf1872849 cfec5da588c5 264b2965f035
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"1"},{"int":"2"},{"int":"3"}]} (1, 2, 3)
 === blood/differences/checker/request-pattern-keeps-captures.telos
-parse 85a1da2238fc df1fe690b744
+parse 85a1da2238fc 276b8a2ec62b
 check: rejected
 :4:15: error[capture]: The result of this function retains a local mutable binding `n` (through the payload of `Sink.Put`, then a described argument, then a closure capturing `n`), which ... 272 characters 1aea5eb1c8ca
   argument: fn() -> fn() -> Int
 signatures 017d601bf497
 format same
 === blood/differences/checker/summary-counts-each-call.telos
-parse d5b6fe475294 7c30c53940e8
+parse d5b6fe475294 9f81119cb44a
 check: verified
   log: fn(fn() -> Int, Int) -> ()
 signatures 7362ef6f6f5b
 format same
-artifact v4 3365 0be3ee4fa418
+artifact v5 3365 1bdb654ae484
 contract 00b06ecf5c69
 === blood/differences/checker/summary-grows-each-round.telos
-parse 5dee623f287e 3d1c728b7a79
+parse 5dee623f287e 0d862f469d01
 check: rejected
 :6:1: error[type-mismatch]: a value would need an infinite type
   next: fn() -> 'a
@@ -201,7 +201,7 @@ check: rejected
 signatures 8ee2c3a1fe26
 format same
 === blood/differences/checker/summary-of-a-long-chain.telos
-parse 44ef5057f90f 3a808b8d18bb
+parse 44ef5057f90f 13db254e04ee
 check: rejected
 :55:20: error[affine]: `f01` may use the one-shot continuation `k` more than once (§7, §6.4.2)
   f01: fn(fn(Int) -> Int) -> Int
@@ -225,7 +225,7 @@ check: rejected
 signatures dc0ea0b3100b
 format same
 === blood/differences/checker/tags-of-two-modules.telos
-parse 3fd6d2c59b14
+parse 00f42f6a294a
 check: verified
   main: fn() -> (String, String, Int, Int, Int)
   door.make: fn(Int) -> door.Door
@@ -233,7 +233,7 @@ check: verified
   turn: fn(Valve) -> Int
 signatures 1791e869be1a
 format same
-artifact v4 3865 ea18351861e9
+artifact v5 3865 fc366fac184b
 contract e8714c227eb0
 bindings b8ce6bcfa0e0 7d47dcc7ace3 0cb28799c9e7
 > {"call":"main","args":[]}
@@ -245,63 +245,63 @@ bindings b8ce6bcfa0e0 7d47dcc7ace3 0cb28799c9e7
 > {"call":"turn","args":[{"variant":{"family":"Valve","tag":"Open","fields":[{"int":"1"},{"int":"12"}]}}]}
 < {"int":"13"} 13
 === blood/differences/checker/tags-shared-with-std.telos
-parse 50962316e813
+parse dd752cabc44e
 check: verified
-  impl Assert#70164: impl Assert#70164(String) for test.Assert
-  impl Assert#71322: impl Assert#71322() for test.Assert
-  impl Codec#56554: impl Codec#56554() for codec.Codec
-  impl Codec#56731: impl Codec#56731() for codec.Codec
-  impl Codec#56900: impl Codec#56900() for codec.Codec
-  impl Codec#57084: impl Codec#57084() for codec.Codec
-  impl Codec#57268: impl Codec#57268() for codec.Codec
-  impl Codec#57523: impl Codec#57523() for codec.Codec
-  impl Codec#57973: impl Codec#57973() for codec.Codec
-  impl Codec#58711: impl Codec#58711() for codec.Codec
-  impl Codec#59174: impl Codec#59174() for codec.Codec
-  impl Codec#61712: impl Codec#61712() for codec.Codec
-  impl Codec#61918: impl Codec#61918() for codec.Codec
-  impl Codec#62633: impl Codec#62633() for codec.Codec
-  impl Codec#62814#cli_0.structCommand: impl Codec#62814#cli_0.structCommand() for codec.Codec
-  impl Codec#62814#cli_1.structCommand: impl Codec#62814#cli_1.structCommand() for codec.Codec
-  impl Codec#62814#structGrade_0: impl Codec#62814#structGrade_0() for codec.Codec
-  impl Codec#62814#structGrade_1: impl Codec#62814#structGrade_1() for codec.Codec
-  impl Codec#62814#structGrade_2: impl Codec#62814#structGrade_2() for codec.Codec
-  impl Codec#62814#json_0.structJson: impl Codec#62814#json_0.structJson() for codec.Codec
-  impl Codec#62814#json_1.structJson: impl Codec#62814#json_1.structJson() for codec.Codec
-  impl Codec#62814#json_2.structJson: impl Codec#62814#json_2.structJson() for codec.Codec
-  impl Codec#62814#json_3.structJson: impl Codec#62814#json_3.structJson() for codec.Codec
-  impl Codec#62814#json_4.structJson: impl Codec#62814#json_4.structJson() for codec.Codec
-  impl Codec#62814#json_5.structJson: impl Codec#62814#json_5.structJson() for codec.Codec
-  impl Codec#62814#json_6.structJson: impl Codec#62814#json_6.structJson() for codec.Codec
-  impl Codec#62814#cli_0.structKind: impl Codec#62814#cli_0.structKind() for codec.Codec
-  impl Codec#62814#cli_1.structKind: impl Codec#62814#cli_1.structKind() for codec.Codec
-  impl Codec#62814#cli_2.structKind: impl Codec#62814#cli_2.structKind() for codec.Codec
-  impl Codec#62814#cli_3.structKind: impl Codec#62814#cli_3.structKind() for codec.Codec
-  impl Codec#62814#cli_0.structOutcome: impl Codec#62814#cli_0.structOutcome() for codec.Codec
-  impl Codec#62814#cli_1.structOutcome: impl Codec#62814#cli_1.structOutcome() for codec.Codec
-  impl Codec#62814#cli_2.structOutcome: impl Codec#62814#cli_2.structOutcome() for codec.Codec
-  impl Codec#62814#cli_0.structParsed: impl Codec#62814#cli_0.structParsed() for codec.Codec
-  impl Codec#62814#cli_1.structParsed: impl Codec#62814#cli_1.structParsed() for codec.Codec
-  impl Codec#62814#cli_2.structParsed: impl Codec#62814#cli_2.structParsed() for codec.Codec
-  impl Codec#62814#cli_0.structRole: impl Codec#62814#cli_0.structRole() for codec.Codec
-  impl Codec#62814#cli_1.structRole: impl Codec#62814#cli_1.structRole() for codec.Codec
-  impl Codec#62814#cli_2.structRole: impl Codec#62814#cli_2.structRole() for codec.Codec
-  impl Codec#62814#codec_0.structSchema: impl Codec#62814#codec_0.structSchema() for codec.Codec
-  impl Codec#62814#codec_1.structSchema: impl Codec#62814#codec_1.structSchema() for codec.Codec
-  impl Codec#62814#codec_10.structSchema: impl Codec#62814#codec_10.structSchema() for codec.Codec
-  impl Codec#62814#codec_11.structSchema: impl Codec#62814#codec_11.structSchema() for codec.Codec
-  impl Codec#62814#codec_2.structSchema: impl Codec#62814#codec_2.structSchema() for codec.Codec
-  impl Codec#62814#codec_3.structSchema: impl Codec#62814#codec_3.structSchema() for codec.Codec
-  impl Codec#62814#codec_4.structSchema: impl Codec#62814#codec_4.structSchema() for codec.Codec
-  impl Codec#62814#codec_5.structSchema: impl Codec#62814#codec_5.structSchema() for codec.Codec
-  impl Codec#62814#codec_6.structSchema: impl Codec#62814#codec_6.structSchema() for codec.Codec
-  impl Codec#62814#codec_7.structSchema: impl Codec#62814#codec_7.structSchema() for codec.Codec
-  impl Codec#62814#codec_8.structSchema: impl Codec#62814#codec_8.structSchema() for codec.Codec
-  and 131 more b83c279c4d30
+  impl Assert#67120: impl Assert#67120(String) for test.Assert
+  impl Assert#68278: impl Assert#68278() for test.Assert
+  impl Codec#54129: impl Codec#54129() for codec.Codec
+  impl Codec#54306: impl Codec#54306() for codec.Codec
+  impl Codec#54475: impl Codec#54475() for codec.Codec
+  impl Codec#54659: impl Codec#54659() for codec.Codec
+  impl Codec#54843: impl Codec#54843() for codec.Codec
+  impl Codec#55098: impl Codec#55098() for codec.Codec
+  impl Codec#55497: impl Codec#55497() for codec.Codec
+  impl Codec#56019: impl Codec#56019() for codec.Codec
+  impl Codec#56454: impl Codec#56454() for codec.Codec
+  impl Codec#58811: impl Codec#58811() for codec.Codec
+  impl Codec#59017: impl Codec#59017() for codec.Codec
+  impl Codec#59712: impl Codec#59712() for codec.Codec
+  impl Codec#59893#cli_0.structCommand: impl Codec#59893#cli_0.structCommand() for codec.Codec
+  impl Codec#59893#cli_1.structCommand: impl Codec#59893#cli_1.structCommand() for codec.Codec
+  impl Codec#59893#structGrade_0: impl Codec#59893#structGrade_0() for codec.Codec
+  impl Codec#59893#structGrade_1: impl Codec#59893#structGrade_1() for codec.Codec
+  impl Codec#59893#structGrade_2: impl Codec#59893#structGrade_2() for codec.Codec
+  impl Codec#59893#json_0.structJson: impl Codec#59893#json_0.structJson() for codec.Codec
+  impl Codec#59893#json_1.structJson: impl Codec#59893#json_1.structJson() for codec.Codec
+  impl Codec#59893#json_2.structJson: impl Codec#59893#json_2.structJson() for codec.Codec
+  impl Codec#59893#json_3.structJson: impl Codec#59893#json_3.structJson() for codec.Codec
+  impl Codec#59893#json_4.structJson: impl Codec#59893#json_4.structJson() for codec.Codec
+  impl Codec#59893#json_5.structJson: impl Codec#59893#json_5.structJson() for codec.Codec
+  impl Codec#59893#json_6.structJson: impl Codec#59893#json_6.structJson() for codec.Codec
+  impl Codec#59893#cli_0.structKind: impl Codec#59893#cli_0.structKind() for codec.Codec
+  impl Codec#59893#cli_1.structKind: impl Codec#59893#cli_1.structKind() for codec.Codec
+  impl Codec#59893#cli_2.structKind: impl Codec#59893#cli_2.structKind() for codec.Codec
+  impl Codec#59893#cli_3.structKind: impl Codec#59893#cli_3.structKind() for codec.Codec
+  impl Codec#59893#cli_0.structOutcome: impl Codec#59893#cli_0.structOutcome() for codec.Codec
+  impl Codec#59893#cli_1.structOutcome: impl Codec#59893#cli_1.structOutcome() for codec.Codec
+  impl Codec#59893#cli_2.structOutcome: impl Codec#59893#cli_2.structOutcome() for codec.Codec
+  impl Codec#59893#cli_0.structParsed: impl Codec#59893#cli_0.structParsed() for codec.Codec
+  impl Codec#59893#cli_1.structParsed: impl Codec#59893#cli_1.structParsed() for codec.Codec
+  impl Codec#59893#cli_2.structParsed: impl Codec#59893#cli_2.structParsed() for codec.Codec
+  impl Codec#59893#cli_0.structRole: impl Codec#59893#cli_0.structRole() for codec.Codec
+  impl Codec#59893#cli_1.structRole: impl Codec#59893#cli_1.structRole() for codec.Codec
+  impl Codec#59893#cli_2.structRole: impl Codec#59893#cli_2.structRole() for codec.Codec
+  impl Codec#59893#codec_0.structSchema: impl Codec#59893#codec_0.structSchema() for codec.Codec
+  impl Codec#59893#codec_1.structSchema: impl Codec#59893#codec_1.structSchema() for codec.Codec
+  impl Codec#59893#codec_10.structSchema: impl Codec#59893#codec_10.structSchema() for codec.Codec
+  impl Codec#59893#codec_11.structSchema: impl Codec#59893#codec_11.structSchema() for codec.Codec
+  impl Codec#59893#codec_2.structSchema: impl Codec#59893#codec_2.structSchema() for codec.Codec
+  impl Codec#59893#codec_3.structSchema: impl Codec#59893#codec_3.structSchema() for codec.Codec
+  impl Codec#59893#codec_4.structSchema: impl Codec#59893#codec_4.structSchema() for codec.Codec
+  impl Codec#59893#codec_5.structSchema: impl Codec#59893#codec_5.structSchema() for codec.Codec
+  impl Codec#59893#codec_6.structSchema: impl Codec#59893#codec_6.structSchema() for codec.Codec
+  impl Codec#59893#codec_7.structSchema: impl Codec#59893#codec_7.structSchema() for codec.Codec
+  impl Codec#59893#codec_8.structSchema: impl Codec#59893#codec_8.structSchema() for codec.Codec
+  and 131 more dfef49af6e7a
   and 172 imported f3fa460b038d
-signatures 08ab1ecf49c9
+signatures 031a645ba9bf
 format same
-artifact v4 538587 1ea6b5bf5f5e
+artifact v5 525609 a32bbd9e325d
 contract 81d53969b132
 bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 > {"call":"main","args":[]}
@@ -313,7 +313,7 @@ bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 > {"call":"points","args":[{"variant":{"family":"Grade","tag":"Text","fields":[]}}]}
 < {"int":"1"} 1
 === blood/differences/checker/task-shares-cell.telos
-parse 422986460d0c 796814a17e31
+parse 422986460d0c dadcbe2d65fd
 check: rejected
 :12:26: error[capture]: A forked task cannot use `n` (through a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
 :21:32: error[capture]: A forked task cannot use `n` (through an item, then a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
@@ -330,7 +330,7 @@ check: rejected
 signatures 934a69368614
 format same
 === blood/differences/checker/task-shares-installation.telos
-parse 5928bd2d1542 9f1e530fea32
+parse 5928bd2d1542 1dcc84a56c6b
 check: rejected
 :30:21: error[capture]: steps keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
 :35:19: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
@@ -350,7 +350,7 @@ check: rejected
 signatures f3892c654dc8
 format same
 === blood/differences/checker/type-with-an-effects-name.telos
-parse 0c09e7dd9d80 6b684facd8b6
+parse 0c09e7dd9d80 085cfc36a217
 check: rejected
 :2:6: error[duplicate-declaration]: Log is declared as a type and as an effect; give one of them another name
 :6:6: error[duplicate-declaration]: Lost is declared as a type and as an error; give one of them another name
@@ -358,13 +358,13 @@ check: rejected
 signatures 8772396fc921
 format cbf652935c47
 === blood/differences/checker/union-case-taken-for-prelude.telos
-parse 7356bc12ae70 ab409854749b
+parse 7356bc12ae70 7a6b04281e72
 check: verified
   first: fn() -> Result<Int, Odd>
   main: fn() -> Result<Int, Odd>
 signatures 3ea796ef243c
 format same
-artifact v4 3109 0a6292c9fdc4
+artifact v5 3109 c9201f832778
 contract 32560ed79909
 bindings 14894ac3b114 ff1a5d7cef16 87f0f448f875
 > {"call":"first","args":[]}
@@ -372,20 +372,20 @@ bindings 14894ac3b114 ff1a5d7cef16 87f0f448f875
 > {"call":"main","args":[]}
 < {"ok":{"int":"1"}} Ok(1)
 === blood/differences/checker/union-cases-missing.telos
-parse 6a35cc0e9d62 6b2dd3deb6e8
+parse 6a35cc0e9d62 fbe91202a1b7
 check: rejected
 :9:5: error[non-exhaustive]: This match does not cover Parcel.Medium(Small); add an arm for it or a catch-all _
   parcel: fn(Parcel) -> Int
 signatures a47b454aa688
 format same
 === blood/differences/checker/union-cases-sizes-differ.telos
-parse e31a6a0d0c54 b7e8dd3ed4bb
+parse e31a6a0d0c54 bface33f4730
 check: verified
   main: fn() -> Int
   size: fn(Size) -> Int
 signatures b566c30252b2
 format same
-artifact v4 3108 22a011853e8b
+artifact v5 3108 f7ee89d2da5e
 contract 011d4b6c2cd8
 bindings 1f4244c5fed4 837599cb8bd6 c6e072a0cc78
 > {"call":"main","args":[]}
@@ -397,7 +397,7 @@ bindings 1f4244c5fed4 837599cb8bd6 c6e072a0cc78
 > {"call":"size","args":[{"variant":{"family":"Size","tag":"Small","fields":[]}}]}
 < {"int":"1"} 1
 === blood/differences/checker/union-cases-with-one-name.telos
-parse f267117d7d16 d96353ac8327
+parse f267117d7d16 96a07d488c03
 check: verified
   main: fn() -> (Int, Int, Int, Int, Int)
   parcel: fn(Parcel) -> Int
@@ -406,7 +406,7 @@ check: verified
   weight: fn(Weight) -> Int
 signatures b4240e68f61d
 format same
-artifact v4 4577 06c8ee1fc7bf
+artifact v5 4577 0bafc01df759
 contract 387a53990e74
 bindings 1024b17b7c4b 5b4a9b877883 38bc32b6b073
 > {"call":"main","args":[]}
@@ -430,7 +430,7 @@ bindings 1024b17b7c4b 5b4a9b877883 38bc32b6b073
 > {"call":"weight","args":[{"variant":{"family":"Weight","tag":"Medium","fields":[{"int":"1"}]}}]}
 < {"int":"1"} 1
 === blood/differences/checker/union-with-prelude-cases.telos
-parse 0952bbe6c47e d05ee19acd86
+parse 0952bbe6c47e 6c0140a09749
 check: verified
   both: fn(Outcome, Result<Int, Odd>) -> Int
   half: fn(Int) -> Result<Int, Odd>
@@ -439,7 +439,7 @@ check: verified
   slot: fn(Slot, Int?) -> Int
 signatures 56caa9e4f11f
 format same
-artifact v4 4452 0eead8ee6cc3
+artifact v5 4452 4035f9822a5f
 contract bb2f22e378cb
 bindings 3f71f6ea5aaf 7598b42004e2 9d15b9f7d46b
 > {"call":"both","args":[{"variant":{"family":"Outcome","tag":"Ok","fields":[{"int":"3"}]}},{"err":{"error":{"name":"Odd","fields":[]}}}]}
@@ -469,14 +469,14 @@ bindings 3f71f6ea5aaf 7598b42004e2 9d15b9f7d46b
 > {"call":"slot","args":[{"variant":{"family":"Slot","tag":"Some","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}]}
 < {"int":"12"} 12
 === blood/differences/checker/wait-answer-keeps-captures.telos
-parse 89831df70e38 4f686a49d5fe
+parse 89831df70e38 9f736e2607d8
 check: rejected
 :1:11: error[capture]: The result of this function retains a local mutable binding `n` (through the answer of this wait, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
   main: fn() -> fn() -> Int
 signatures 0432d32e7aeb
 format same
 === blood/differences/checker/wait-map-transform-with-effects.telos
-parse 7e4a54d8ee6e 1079123449f1
+parse 7e4a54d8ee6e a12d2b5d4622
 check: rejected
 :5:54: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
 :16:54: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
@@ -493,13 +493,13 @@ check: rejected
 signatures 25654217079c
 format same
 === blood/differences/checker/modules/door.telos
-parse ac647c630bbe 4a1e6839cdd6
+parse ac647c630bbe 3f0b8bcce2b4
 check: verified
   make: fn(Int) -> Door
   show: fn(Door) -> String
 signatures a2786ced47c3
 format same
-artifact v4 3105 69889d32b7b6
+artifact v5 3105 2da50febf7e4
 contract ea1eeaaf9226
 bindings 6eb5de315550 0ada14989d4b 3e4be74a5397
 > {"call":"make","args":[{"int":"3"}]}

@@ -192,6 +192,7 @@ fn visit_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> ()) -> ast.ExprKind 
             .If(move held)
         }
         .Negate(x) => .Negate(visit_box(move x, f))
+        .Spread(x) => .Spread(visit_box(move x, f))
         .Member { object, name } => .Member { object: visit_box(move object, f), name: move name }
         .Propagate { operand, bang } => .Propagate { operand: visit_box(move operand, f), bang }
         .Forward { operand, star } => .Forward { operand: visit_box(move operand, f), star }

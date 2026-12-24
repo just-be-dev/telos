@@ -1,15 +1,15 @@
 Found as: unreachable: 
 Not as an uncovered value that the checker accepts: integers are split into pieces before `head_covers` is asked, so it calls arms unreachable that aren't.
 diff --git a/blood/check/coverage.blood b/blood/check/coverage.blood
-index 5fef611..9c8f564 100644
+index 2484d4f..f724a19 100644
 --- a/blood/check/coverage.blood
 +++ b/blood/check/coverage.blood
-@@ -65,7 +65,7 @@ fn int_head(family: str, i: IntInterval) -> Head {
+@@ -129,7 +129,7 @@ fn int_head(family: str, i: IntInterval) -> Head {
  
  /// Whether a row headed by `row` matches every value of the case `h`.
  fn head_covers(row: Head, h: Head) -> bool {
 -    if row.ints is .Some(a) { if h.ints is .Some(x) { return int_le(a.first, x.first) && int_le(x.last, a.last) } }
 +    if row.ints is .Some(a) { if h.ints is .Some(x) { return int_le(a.first, x.first) } }
+     if row.lengths is .Some(a) { if h.lengths is .Some(x) { return lengths_cover(a, x) } }
      row.key == h.key
  }
- 

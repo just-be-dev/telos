@@ -3,13 +3,21 @@
 /// Patterns only compare an `Int` with constants and a `String` with literals, and look a bounded number of
 /// constructors deep. So one value from each gap between the constants, one string that no pattern names
 /// and one value past that depth stand for all the others: what holds for `values` holds for the type.
+/// Of a list they look at its length up to some number, and at so many items from each end: a list longer than all of
+/// that is taken like one of the longest tried, with the same ends.
 namespace matches
 
-/// The constants in some arms, and how deep the arms look.
+/// The constants in some arms, and how deep and how far into a list the arms look.
 struct Seen {
     ints: Vec<i64>
     texts: Vec<str>
     depth: u64
+    /// The longest list pattern without `..`, and the most items one with it asks for at each end.
+    exact: u64
+    first: u64
+    last: u64
+    /// The most items between the ends that a guard tells apart.
+    between: u64
 }
 
 fn look(p: Pat, depth: u64, mut seen: Seen) {
@@ -19,16 +27,27 @@ fn look(p: Pat, depth: u64, mut seen: Seen) {
         .Ints(a, b) => { seen.ints.push(a); seen.ints.push(b) }
         .Text(s) => seen.texts.push(s.clone())
         .Case(_, parts) => for q in parts { look(q, depth + 1, mut seen) }
+        .Items(items) => {
+            seen.exact = std.num.max(seen.exact, items.len())
+            for q in items { look(q, depth + 1, mut seen) }
+        }
+        .Ends(before, _, after) => {
+            seen.first = std.num.max(seen.first, before.len())
+            seen.last = std.num.max(seen.last, after.len())
+            for q in before { look(q, depth + 1, mut seen) }
+            for q in after { look(q, depth + 1, mut seen) }
+        }
         .Or(alts) => for q in alts { look(q, depth, mut seen) }
         .As(of, _) => look(of[0], depth, mut seen)
     }
 }
 
 fn seen_in(arms: Vec<Arm>) -> Seen {
-    let seen = Seen { ints: [], texts: ["w"], depth: 0 }
+    let seen = Seen { ints: [], texts: ["w"], depth: 0, exact: 0, first: 0, last: 0, between: 0 }
     for a in arms {
         look(a.pat, 0, mut seen)
         if a.guard is .Above(k) { seen.ints.push(k) }
+        if a.guard is .Longer(k) { seen.between = std.num.max(seen.between, k + 1) }
     }
     let ints: Vec<i64> = [0]
     for n in seen.ints { ints.push(n - 1); ints.push(n); ints.push(n + 1) }
@@ -46,12 +65,28 @@ fn values(t: Ty, arms: Vec<Arm>) -> Vec<Val> {
     built(t, seen, seen.depth + 1)
 }
 
+/// The length past which a longer list is no different.
+fn Seen.longest(s: Seen) -> u64 { std.num.max(s.exact + 1, s.first + s.last + s.between) }
+
 /// The values of `t` with these constants and strings, `depth` constructors deep.
 fn built(t: Ty, seen: Seen, depth: u64) -> Vec<Val> {
     match t {
         .Bool => [Val.Bool(true), Val.Bool(false)]
         .Int => [Val.Int(n) for n in seen.ints]
         .Text => [Val.Text(s.clone()) for s in seen.texts]
+        .List(item) => {
+            let out: Vec<Val> = [Val.List([])]
+            if depth == 0 { return out }
+            let choices = built(item[0], seen, depth - 1)
+            let rows: Vec<Vec<Val>> = [[]]
+            for _ in 0..seen.longest() {
+                let longer: Vec<Vec<Val>> = []
+                for row in rows { for c in choices { let one = row.clone(); one.push(c.clone()); longer.push(move one) } }
+                for row in longer { out.push(.List(row.clone())) }
+                rows = move longer
+            }
+            out
+        }
         _ => {
             let out: Vec<Val> = []
             for s in shapes(t) {
@@ -75,6 +110,8 @@ fn built(t: Ty, seen: Seen, depth: u64) -> Vec<Val> {
 struct Bound {
     n: i64
     b: bool
+    /// How many items `xs` has.
+    items: u64
 }
 
 fn fits(p: Pat, v: Val, mut bound: Bound) -> bool {
@@ -83,6 +120,7 @@ fn fits(p: Pat, v: Val, mut bound: Bound) -> bool {
         .Bind(_) => {
             if v is .Int(n) { bound.n = n }
             if v is .Bool(b) { bound.b = b }
+            if v is .List(items) { bound.items = items.len() }
             true
         }
         .Bool(b) => if v is .Bool(x) { x == b } else { false }
@@ -94,6 +132,21 @@ fn fits(p: Pat, v: Val, mut bound: Bound) -> bool {
             for i in 0..parts.len() { if !fits(parts[i], held[i], mut bound) { return false } }
             true
         }
+        .Items(items) => {
+            let .List(held) = v else { return false }
+            if held.len() != items.len() { return false }
+            for i in 0..items.len() { if !fits(items[i], held[i], mut bound) { return false } }
+            true
+        }
+        .Ends(before, name, after) => {
+            let .List(held) = v else { return false }
+            let ends = before.len() + after.len()
+            if held.len() < ends { return false }
+            for i in 0..before.len() { if !fits(before[i], held[i], mut bound) { return false } }
+            for i in 0..after.len() { if !fits(after[i], held[held.len() - after.len() + i], mut bound) { return false } }
+            if name != "" { bound.items = held.len() - ends }
+            true
+        }
         .Or(alts) => {
             for q in alts { if fits(q, v, mut bound) { return true } }
             false
@@ -103,15 +156,15 @@ fn fits(p: Pat, v: Val, mut bound: Bound) -> bool {
 }
 
 fn pattern_fits(p: Pat, v: Val) -> bool {
-    let bound = Bound { n: 0, b: false }
+    let bound = Bound { n: 0, b: false, items: 0 }
     fits(p, v, mut bound)
 }
 
 /// Whether `v` runs this arm when no earlier arm took it.
 fn takes(a: Arm, v: Val) -> bool {
-    let bound = Bound { n: 0, b: false }
+    let bound = Bound { n: 0, b: false, items: 0 }
     if !fits(a.pat, v, mut bound) { return false }
-    match a.guard { .None | .Always => true, .Never => false, .Above(k) => bound.n > k, .Bound => bound.b }
+    match a.guard { .None | .Always => true, .Never => false, .Above(k) => bound.n > k, .Bound => bound.b, .Longer(k) => bound.items > k }
 }
 
 /// The arm that `v` runs.

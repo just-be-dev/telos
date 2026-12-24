@@ -1,0 +1,227 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A list literal takes any number of spreads, in any place, evaluated from left to right",
+  "source": "list-spread.telos",
+  "tier": "normative",
+  "spec": ["§2.3.10", "§2.3", "12a"],
+  "note": "§2.3.10 specifies the spread of a list literal and list patterns: parts are evaluated once from left to right, only a List can be spread, a pattern has at most one `..`, and coverage compares lengths.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "spreads between items",
+      "mode": "call",
+      "entry": "around",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        },
+        {
+          "list": [
+            {
+              "int": "3"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "9"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty lists add nothing",
+      "mode": "call",
+      "entry": "around",
+      "args": [
+        {
+          "list": []
+        },
+        {
+          "list": []
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "9"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "[..xs] equals xs",
+      "mode": "call",
+      "entry": "copy",
+      "args": [
+        {
+          "list": [
+            {
+              "string": "a"
+            },
+            {
+              "string": "b"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "string": "a"
+                },
+                {
+                  "string": "b"
+                }
+              ]
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "any item type",
+      "mode": "call",
+      "entry": "generic",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": "a"
+                },
+                {
+                  "string": "a"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "parts run once, from left to right",
+      "mode": "call",
+      "entry": "order_demo",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "3"
+                },
+                {
+                  "int": "4"
+                }
+              ]
+            },
+            {
+              "string": "1a4b"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a later part does not change what an earlier one read",
+      "mode": "call",
+      "entry": "already_read",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "3"
+                },
+                {
+                  "int": "7"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "int": "7"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

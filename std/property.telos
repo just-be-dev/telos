@@ -19,7 +19,6 @@
 
 import std/display.{Display, display}
 import std/int.{clamp, min, mod_floor}
-import std/list.{append, concat}
 import std/string
 import std/test.{Assert, expect, fail}
 
@@ -85,7 +84,7 @@ pub fn option_of<A, R>(item: fn() -> A requires R) -> A? requires { Draw, R } {
 pub fn list_of<A, R>(max: Int, item: fn() -> A requires R) -> List<A> requires { Draw, R } {
     mut items: List<A> = []
     while List.length(items) < max && Draw.Pick(max / 2 + 2) > 0 {
-        items = append(items, item())
+        items = [..items, item()]
     }
     items
 }
@@ -213,35 +212,29 @@ impl judging() for Assert {
 
 impl drawing(from: Source) for Draw {
     mut source = from
-    // The first `used` items; doubled when full, so a long run stays linear.
-    mut buffer = [0]
-    mut used = 0
+    mut tape: List<Int> = []
     mut notes: List<String> = []
     mut fits = true
 
     Pick(bound), resume => {
         bound < 1 ? {
             let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
-            { verdict: verdict, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+            { verdict: verdict, tape: tape, notes: notes, rest: source, fits: fits }
         } ?? {
             let answer = next(source, bound)
             source = answer.rest
-            used == List.length(buffer) ? {
-                buffer = concat(buffer, buffer)
-            }
-            buffer[used] = answer.value
-            used += 1
+            tape = [..tape, answer.value]
             fits = fits && answer.fits
             resume(answer.value)
         }
     }
     Note(line) => {
-        notes = append(notes, line)
+        notes = [..notes, line]
     }
     Discard, _ => {
-        { verdict: Verdict.Gave_up, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+        { verdict: Verdict.Gave_up, tape: tape, notes: notes, rest: source, fits: fits }
     }
-    return(verdict) => { verdict: verdict, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+    return(verdict) => { verdict: verdict, tape: tape, notes: notes, rest: source, fits: fits }
 }
 
 fn run_from(source: Source, body: fn() -> () requires { Draw, Assert }) -> Run {

@@ -1,4 +1,3 @@
-import std/list
 import std/json.{Json}
 import std/protocol.{Protocol, Operation, perform_encoded}
 import std/codec.{DecodeError}
@@ -37,8 +36,8 @@ pub fn agent<F, R>(prompt: String, turns: Int,
                 }
                 let request = parse(name, args)!
                 let result = perform_encoded(request)
-                messages = list.append(messages, Assistant(id, name, args))
-                messages = list.append(messages, Observation(id, result))
+                messages = [..messages, Assistant(id, name, args)]
+                messages = [..messages, Observation(id, result)]
             }
         }
     }

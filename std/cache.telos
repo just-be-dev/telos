@@ -3,7 +3,6 @@
 import std/codec.{Codec, encode}
 import std/equal.{equal}
 import std/json.{Json, Object}
-import std/list
 import std/remote.{described}
 
 pub effect Cache =
@@ -21,10 +20,7 @@ fn kept<A>(operation: String, arguments: Json) -> A? requires { Cache, codec: Co
 // Is this the JSON of an `Err`? See std/codec.
 fn is_err(answer: Json) -> Bool {
     match answer {
-        Object(fields) => match list.get(fields, 0) {
-            Some(("Err", _)) => list.length(fields) == 1
-            _ => false
-        }
+        Object([("Err", _)]) => true
         _ => false
     }
 }
@@ -59,6 +55,6 @@ pub impl memory() for Cache {
         found
     }
     Store(operation, arguments, answer, seconds) => {
-        entries = list.append(entries, { operation: operation, arguments: arguments, answer: answer })
+        entries = [..entries, { operation: operation, arguments: arguments, answer: answer }]
     }
 }

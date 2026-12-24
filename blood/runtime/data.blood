@@ -8,6 +8,11 @@
 /// and the next place statement copies the path once, under a new token. A function that only
 /// reads from a parameter is lent the binding's value and leaves the token; should it keep
 /// a list or record out of it, all tokens given so far end (`Machine.loans`).
+///
+/// Growing. `xs = [..xs, x]` uses the same tokens: a list whose token its binding has takes the new items itself, if there is
+/// room after it (O_SPARE). If not, it moves and gets as much room again. The place is read before the items are evaluated, and
+/// only lent. Where an item may change the binding, I_HOLD gives the binding a new token first, so that such a change makes a
+/// new list, and I_GROW gives the old token back if there was none. blood/growing compares all this with always copying.
 namespace rt
 
 /// An operator once both operands are known (`&&` and `||`: the right one).
@@ -173,15 +178,36 @@ fn place_operand(m: Machine, s: u64, i: u64) -> u64 {
     m.code[s + 3].to_u64()
 }
 
+/// The words of a binding: the one that holds its value, and its edit token. `at_` and `c` are the operands of I_PLACE.
+fn binding_at(m: Machine, at_: u64, c: u64) -> (u64, u64) {
+    let slot = at_
+    if c & 3 == 1 { slot = (m.heap[at_] >> 3) + 1 } else if c & 3 == 2 { slot = (m.heap[at_] >> 3) + 3 + (c >> 3) }
+    (slot, slot + 1)
+}
+
 /// The commit of a place `root s1 ... sn = value` (§5.3, §5.3.1): `m.args` holds the index
 /// operands in order, then the value; the root is the heap word `root` and its edit token
 /// the word `token_at`. Every selector is checked before anything is stored.
 fn commit_place(mut m: Machine, s: u64, root: u64, token_at: u64) fails { Trap } {
-    let steps = m.code[s + 5].to_u64()
+    let _ = find_place(mut m, s, root)?
+    let v = m.args[m.args.len() - 1]
+    let token = m.heap[token_at]
+    if token <= raw(m.loans) {
+        m.tokens += 1
+        token = raw(m.tokens)
+        m.heap[token_at] = token
+    }
+    let slot = open_path(mut m, root, token)
+    m.heap[slot] = v
+}
+
+/// What the place of statement `s` holds, its index operands in `m.args`. `m.work` gets the word of each step in its
+/// container.
+fn find_place(mut m: Machine, s: u64, root: u64) -> u64 fails { Trap } {
     let cur = m.heap[root]
     let next: u64 = 0
     m.work.clear()
-    for j in 0..steps {
+    for j in 0..m.code[s + 5].to_u64() {
         let x = m.code[s + 7 + 4 * j].to_u64()
         if m.code[s + 6 + 4 * j] == 0 {
             let _ = record_get(mut m, cur, x, s)?
@@ -197,16 +223,14 @@ fn commit_place(mut m: Machine, s: u64, root: u64, token_at: u64) fails { Trap }
             cur = list_item(m, cur, p)
         }
     }
-    let v = m.args[next]
-    let token = m.heap[token_at]
-    if token <= raw(m.loans) {
-        m.tokens += 1
-        token = raw(m.tokens)
-        m.heap[token_at] = token
-    }
+    cur
+}
+
+/// Make every container on the way of `m.work` from `root` the binding's own, under `token`; the word that holds the end.
+fn open_path(mut m: Machine, root: u64, token: u64) -> u64 {
     // `slot` is the word holding the container of step `j`.
     let slot = root
-    for j in 0..steps {
+    for j in 0..m.work.len() {
         let c = m.heap[slot]
         if m.heap[(c >> 3) + 1] != token {
             c = copy_container(mut m, c, token)
@@ -214,8 +238,8 @@ fn commit_place(mut m: Machine, s: u64, root: u64, token_at: u64) fails { Trap }
         }
         slot = (c >> 3) + 1 + m.work[j]
     }
-    m.heap[slot] = v
     m.work.clear()
+    slot
 }
 
 /// A copy of a list or record under `token`; its items are shared.
@@ -227,6 +251,123 @@ fn copy_container(mut m: Machine, c: u64, token: u64) -> u64 {
     m.heap[to] = token
     for i in 1..n { m.heap[to + i] = m.heap[from + i] }
     p
+}
+
+// --- joining and growing -------------------------------------------------------------------------------------
+
+/// How many items `[parts...]`, the join `node`, has with its parts at heap index `from`. Every spread one must be a list.
+fn joined_len(mut m: Machine, node: u64, from: u64) -> u64 fails { Trap } {
+    let total: u64 = 0
+    for i in 0..m.code[node + 3].to_u64() {
+        if m.code[node + 4 + 2 * i] == 0 { total += 1 } else {
+            let v = m.heap[from + i]
+            if !is_obj(m, v, O_LIST) { fail trap(mut m, "type-mismatch", "Only a List can be spread into a list, got ${show_value(m, v)}", m.code[node + 5 + 2 * i].to_u64()) }
+            total += list_len(m, v)
+        }
+    }
+    if total > m.limits.max_list_items { fail trap(mut m, "list-limit", "A list of $total items exceeds the run's limit of ${m.limits.max_list_items} list items", node) }
+    total
+}
+
+/// Write the items of the join `node` from part `first` on to heap index `to`.
+fn write_parts(mut m: Machine, node: u64, first: u64, from: u64, to: u64) {
+    let next = to
+    for i in first..m.code[node + 3].to_u64() {
+        let v = m.heap[from + i]
+        if m.code[node + 4 + 2 * i] == 0 {
+            m.heap[next] = v
+            next += 1
+        } else {
+            for j in 0..list_len(m, v) { m.heap[next + j] = list_item(m, v, j) }
+            next += list_len(m, v)
+        }
+    }
+}
+
+/// The new list of the join `node`.
+fn join_lists(mut m: Machine, node: u64, from: u64) -> u64 fails { Trap } {
+    let l = list_new(mut m, joined_len(mut m, node, from)?)
+    write_parts(mut m, node, 0, from, (l >> 3) + 2)
+    l
+}
+
+/// How many words list `l` can take where it is.
+pub fn room_after(m: Machine, l: u64) -> u64 {
+    let end = (l >> 3) + 1 + size_of_obj(m, l)
+    if end < m.hp && m.heap[end] & 255 == O_SPARE { ((m.heap[end] >> 8) & 0xFFFF_FFFF) + 1 } else { 0 }
+}
+
+/// Take `k` of the `room` words after list `l` into it. They are not written.
+fn take_room(mut m: Machine, l: u64, k: u64, room: u64) {
+    let end = (l >> 3) + 1 + size_of_obj(m, l)
+    m.heap[l >> 3] += k << 8
+    if k < room { m.heap[end + k] = header(O_SPARE, room - k - 1, 0) }
+}
+
+/// The least room given to a list that starts empty or grows a second time.
+const LEAST_ROOM: u64 = 8
+
+/// How many registers I_GROW reads for growth statement `s`.
+pub fn growth_operands(m: Machine, s: u64, held: bool) -> u64 {
+    (if m.code[s] == S_PLACE { place_operands(m, s) - 1 } else { 0 }) + (if held { 3 } else { 0 }) + m.code[m.code[s + 3].to_u64() + 3].to_u64()
+}
+
+/// Growth statement `s` (`grows`, scope.blood), its operands from heap index `from` on. The binding is at `root` and
+/// `token_at`, and `held` says that I_HOLD kept what it was. `place = [..place, more...]` gives the place a new list, so
+/// the old one can take the items instead if nothing else refers to it, which its edit token says. One that has no room
+/// for them moves, and gets as much room again: adding `n` items one by one copies fewer than `3 n`.
+fn commit_growth(mut m: Machine, s: u64, root: u64, token_at: u64, from: u64, held: bool) fails { Trap } {
+    let node = m.code[s + 3].to_u64()
+    let steps = if m.code[s] == S_PLACE { m.code[s + 5].to_u64() } else { 0 }
+    let parts = from + growth_operands(m, s, held) - m.code[node + 3].to_u64()
+    let total = joined_len(mut m, node, parts)?
+    let old = m.heap[parts]
+    // The value now in the place, which is another if an item changed the binding.
+    let cur = m.heap[root]
+    m.work.clear()
+    if steps > 0 {
+        m.args.clear()
+        for i in 0..place_operands(m, s) - 1 { m.args.push(m.heap[from + i]) }
+        cur = find_place(mut m, s, root)?
+    }
+    let token = m.heap[token_at]
+    if held { token = if token == m.heap[parts - 1] && m.heap[root] == m.heap[parts - 3] { m.heap[parts - 2] } else { 0 } }
+    let own = token > raw(m.loans) && cur == old && at(m, old, 0) == token
+    if token <= raw(m.loans) || cur != old {
+        m.tokens += 1
+        token = raw(m.tokens)
+    }
+    m.heap[token_at] = token
+    let slot = open_path(mut m, root, token)
+    let have = list_len(m, old)
+    let more = total - have
+    let room = room_after(m, old)
+    if own && more <= room {
+        write_parts(mut m, node, 1, parts, (old >> 3) + 2 + have)
+        if more > 0 { take_room(mut m, old, more, room) }
+        return
+    }
+    let l = list_new(mut m, total)
+    m.heap[(l >> 3) + 1] = token
+    write_parts(mut m, node, 0, parts, (l >> 3) + 2)
+    if own || have == 0 {
+        // Never past the run's limit, so that whoever takes the room need not look at it.
+        let most = m.limits.max_list_items - total
+        let more_room = if total > LEAST_ROOM { total } else { LEAST_ROOM }
+        if more_room > most { more_room = most }
+        if more_room > 0 { let _ = alloc(mut m, O_SPARE, more_room - 1, 0) }
+    }
+    m.heap[slot] = l
+}
+
+/// What `..` stands for when list pattern `p` matched list `v`: all of it is the list itself.
+fn slice(mut m: Machine, p: u64, v: u64) -> u64 {
+    let before = m.code[p + 1].to_u64()
+    let n = list_len(m, v) - before - m.code[p + 2].to_u64()
+    if n == list_len(m, v) { return v }
+    let l = list_new(mut m, n)
+    for i in 0..n { m.heap[(l >> 3) + 2 + i] = list_item(m, v, before + i) }
+    l
 }
 
 // --- loops ----------------------------------------------------------------------------------------------------

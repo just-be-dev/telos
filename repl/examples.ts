@@ -113,7 +113,7 @@ let s = Canvas.Pick("a shape?")
   {
     id: "lists",
     title: "Lists and indexing",
-    blurb: "List.filled, xs[i], List.get, and updates through mut.",
+    blurb: "List.filled, xs[i], List.get, updates through mut, and .. in lists.",
     steps: [
       `// Indices start at 0. A [ at the start of a line begins a list literal.
 let zeros = List.filled(3, 0)
@@ -133,6 +133,15 @@ copy[0] = 99
 }`,
       `// Out of range is a runtime error at the [: try index 3.
 replaced(["a", "b", "c"], 1, "B")`,
+      `// .. puts the items of a list into another, and stands for any items in a pattern.
+fn without_ends(xs: List<String>) -> List<String> {
+    match xs {
+        [_, ..between, _] => between
+        _ => []
+    }
+}`,
+      `let word = ["a", "b", "c"]
+without_ends([..word, "d", ..word])`,
     ],
   },
   {

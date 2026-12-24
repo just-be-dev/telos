@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A Range does not spread into a list",
+  "source": "list-spread-range.telos",
+  "tier": "normative",
+  "spec": ["§2.3.10", "12a"],
+  "note": "§2.3.10 specifies the spread of a list literal and list patterns: parts are evaluated once from left to right, only a List can be spread, a pattern has at most one `..`, and coverage compares lengths.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 12
+        }
+      }
+    ]
+  },
+  "runs": []
+}

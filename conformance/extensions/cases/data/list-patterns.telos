@@ -1,0 +1,50 @@
+// §2.3.10 Lengths. Without `..` a pattern takes lists of exactly so many items,
+// with it lists of at least so many, and `..rest` binds the items between.
+fn shape(xs: List<Int>) -> String {
+    match xs {
+        [] => "empty"
+        [n] ?> n > 9 => "one big"
+        [_] => "one"
+        [0, ..] | [.., 0] => "zero at an end"
+        [a, b] => "{a} and {b}"
+        [first, .., last] => "{first} to {last}"
+    }
+}
+
+fn middle(xs: List<Int>) -> List<Int> {
+    match xs {
+        [_, ..rest, _] => rest
+        [..all] => all
+    }
+}
+
+fn nested(xs: List<(String, List<Int>)>) -> Int {
+    match xs {
+        [(_, [a, ..]), .., (_, [.., z])] => a * 10 + z
+        [(_, [only])] => only
+        _ => 0
+    }
+}
+
+fn whole(xs: List<Int>) -> (List<Int>, Int) {
+    match xs {
+        [_, _, ..] as long => (long, 2)
+        short => (short, 0)
+    }
+}
+
+fn sum(xs: List<Int>) -> Int {
+    match xs {
+        [] => 0
+        [x, ..rest] => x + sum(rest)
+    }
+}
+
+fn unpacked([..all]: List<Int>) -> Int {
+    let [..again] = all
+    mut n = 0
+    for [..row] in [again, [1]] {
+        n = n + List.length(row)
+    }
+    n
+}

@@ -1,6 +1,5 @@
-/// The pinned artifact of format version 4 (telos/tests/fixtures, tests/artifacts.rs), whose bytes the
-/// Rust compiler wrote, and several runs of one program at a time (telos-runtime's
-/// tests/program_reuse.rs). Both read programs that tools/golden.py checks too.
+/// The pinned artifact of format version 5, and several runs of one program at a time (telos-runtime's
+/// tests/program_reuse.rs), which read programs that tools/golden.py checks too.
 namespace embed
 
 /// The text of a program of golden/programs.
@@ -12,17 +11,18 @@ fn saved(file: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoErr
 
 fn called(p: Program, entry: str, arg: HostValue) -> str { match (try p.call(entry, [arg.clone()])) { .Ok(v) => v.display(), .Err(e) => e.message() } }
 
-test "format version 4 is pinned" {
+test "format version 5 is pinned" {
     provide { std.sys.Host } {
-        let bytes = std.sys.Fs.read("golden/pinned/v4.telosc")?
-        assert bytes[8] == 4 && ir.FORMAT_VERSION == 4
+        let bytes = std.sys.Fs.read("golden/pinned/v5.telosc")?
+        assert bytes[8] == 5 && ir.FORMAT_VERSION == 5
         assert ir.encode(ir.decode(bytes)?)? == bytes
-        assert artifact_of(saved("telos", "artifacts-e96d9bd9")?)? == bytes
+        assert artifact_of(std.sys.Fs.read_text("golden/pinned/v5.telos")?)? == bytes
         let p = Program.load(bytes)?
         assert called(p, "discard", .Bool(true)) == "()" && called(p, "discard", .Bool(false)) == "()"
         assert called(p, "area", HostValue.int(3)) == "9"
         assert called(p, "count", HostValue.string("a")) == "2" && called(p, "count", HostValue.string("b")) == "0"
         assert called(p, "checksum", .List([HostValue.int(97), HostValue.int(98)])) == "1294271946"
+        assert called(p, "turned", .List([HostValue.int(1), HostValue.int(2), HostValue.int(3)])) == "[3, 2, 1]"
         assert called(p, "level", HostValue.int(200)) == "72"
         assert called(p, "level", HostValue.int(256)).contains("UInt8")
         let x = p.start("main", [], ["Ask"], no_limits())?

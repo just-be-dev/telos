@@ -5,7 +5,7 @@ namespace matches
 /// The declarations each program starts with (`parts_of` knows them too).
 const HEADER: str = "error A\nerror B(code: Int)\nerror C(flag: Bool, why: String)\ntype Color = | Red | Green | Blue\ntype Shape = | Dot | Circle(Int) | Pair(Bool, Color)\ntype Nat = | Z | S(Nat)\n"
 
-/// `Option` and `Result` hold one type each, in a list because a type can't hold itself.
+/// `Option`, `Result` and `List` hold one type each, in a list because a type can't hold itself.
 enum Ty {
     Bool
     Int
@@ -17,6 +17,7 @@ enum Ty {
     Result(Vec<Ty>, Vec<str>)
     /// What `Err` holds.
     Errors(Vec<str>)
+    List(Vec<Ty>)
 }
 
 /// A way to build a value of a type: the constructor ("" for a tuple) and what it holds.
@@ -27,10 +28,10 @@ struct Shape {
 
 fn shape(name: str, move parts: Vec<Ty>) -> Shape { Shape { name: name.clone(), parts: move parts } }
 
-/// Every way to build a `t`; none for the types whose values are literals.
+/// Every way to build a `t`; none for the types whose values are literals or lists.
 fn shapes(t: Ty) -> Vec<Shape> {
     match t {
-        .Bool | .Int | .Text => []
+        .Bool | .Int | .Text | .List(_) => []
         .Tuple(items) => [shape("", items.clone())]
         .Option(inner) => [shape("None", []), shape("Some", inner.clone())]
         .Result(ok, errors) => [shape("Ok", ok.clone()), shape("Err", [Ty.Errors(errors.clone())])]
@@ -46,6 +47,7 @@ fn shapes(t: Ty) -> Vec<Shape> {
     }
 }
 
+/// The types of what `name` holds.
 fn parts_of(t: Ty, name: str) -> Vec<Ty> {
     for s in shapes(t) { if s.name == name { return s.parts.clone() } }
     []
@@ -61,6 +63,7 @@ fn show_type(t: Ty) -> str {
         .Option(inner) => "${show_type(inner[0])}?"
         .Result(ok, errors) => "Result<${show_type(ok[0])}, ${std.text.join(errors, " | ")}>"
         .Errors(names) => std.text.join(names, " | ")
+        .List(item) => "List<${show_type(item[0])}>"
     }
 }
 
@@ -69,6 +72,7 @@ enum Val {
     Int(i64)
     Text(str)
     Case(str, Vec<Val>)
+    List(Vec<Val>)
 }
 
 enum Pat {
@@ -79,6 +83,10 @@ enum Pat {
     Ints(i64, i64)
     Text(str)
     Case(str, Vec<Pat>)
+    /// `[a, b]`: a list of exactly these.
+    Items(Vec<Pat>)
+    /// `[a, ..xs, b]`: a list that starts and ends with these, and a name for the items between, or "".
+    Ends(Vec<Pat>, str, Vec<Pat>)
     Or(Vec<Pat>)
     /// One pattern, and the name for what it matches.
     As(Vec<Pat>, str)
@@ -93,6 +101,8 @@ enum Guard {
     Above(i64)
     /// The `Bool` bound to `b`.
     Bound
+    /// The list bound to `xs` has more items than this.
+    Longer(u64)
 }
 
 struct Arm {
@@ -116,6 +126,7 @@ fn show_value(v: Val) -> str {
         .Int(n) => show_int(n)
         .Text(s) => "\"$s\""
         .Case(name, parts) => applied(name, [show_value(p) for p in parts])
+        .List(items) => "[${std.text.join([show_value(i) for i in items], ", ")}]"
     }
 }
 
@@ -127,6 +138,13 @@ fn show_pat(p: Pat) -> str {
         .Ints(a, b) => if a == b { show_int(a) } else { "${show_int(a)}..${show_int(b)}" }
         .Text(s) => "\"$s\""
         .Case(name, parts) => applied(name, [show_pat(q) for q in parts])
+        .Items(items) => "[${std.text.join([show_pat(q) for q in items], ", ")}]"
+        .Ends(before, name, after) => {
+            let parts = [show_pat(q) for q in before]
+            parts.push("..$name")
+            for q in after { parts.push(show_pat(q)) }
+            "[${std.text.join(parts, ", ")}]"
+        }
         .Or(alts) => std.text.join([show_pat(q) for q in alts], " | ")
         // `as` takes one plain pattern (spec §2.3.6).
         .As(of, name) => if of[0] is .Or(_) || of[0] is .As(_, _) { "(${show_pat(of[0])}) as $name" } else { "${show_pat(of[0])} as $name" }
@@ -134,7 +152,7 @@ fn show_pat(p: Pat) -> str {
 }
 
 fn show_arm(a: Arm) -> str {
-    let guard = match a.guard { .None => "", .Always => " ?> t", .Never => " ?> f", .Above(k) => " ?> n > $k", .Bound => " ?> b" }
+    let guard = match a.guard { .None => "", .Always => " ?> t", .Never => " ?> f", .Above(k) => " ?> n > $k", .Bound => " ?> b", .Longer(k) => " ?> List.length(xs) > $k" }
     "${show_pat(a.pat)}$guard"
 }
 
@@ -147,6 +165,21 @@ fn patterns(t: Ty, depth: u64) -> Vec<Pat> {
         .Bool => { out.push(.Bool(true)); out.push(.Bool(false)) }
         .Int => { out.push(.Ints(0, 0)); out.push(.Ints(0, 1)); out.push(.Ints(1, 3)) }
         .Text => out.push(.Text("a"))
+        .List(item) => if depth > 0 {
+            // Up to two items, or a pattern for each end.
+            let one = patterns(item[0], depth - 1)
+            out.push(.Items([]))
+            out.push(.Ends([], "", []))
+            for p in one {
+                out.push(.Items([p.clone()]))
+                out.push(.Ends([p.clone()], "", []))
+                out.push(.Ends([], "", [p.clone()]))
+                for q in one {
+                    out.push(.Items([p.clone(), q.clone()]))
+                    out.push(.Ends([p.clone()], "", [q.clone()]))
+                }
+            }
+        }
         _ => if depth > 0 {
             for s in shapes(t) {
                 let rows: Vec<Vec<Pat>> = [[]]

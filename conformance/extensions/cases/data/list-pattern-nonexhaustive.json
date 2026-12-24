@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A match on a list that leaves out a length",
+  "source": "list-pattern-nonexhaustive.telos",
+  "tier": "normative",
+  "spec": ["§2.3.10", "12a", "§2.3.4"],
+  "note": "§2.3.10 specifies the spread of a list literal and list patterns: parts are evaluated once from left to right, only a List can be spread, a pattern has at most one `..`, and coverage compares lengths.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "non-exhaustive",
+        "severity": "error",
+        "loc": {
+          "line": 2,
+          "col": 5
+        }
+      }
+    ]
+  },
+  "runs": []
+}

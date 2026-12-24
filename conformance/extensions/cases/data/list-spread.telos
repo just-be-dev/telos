@@ -1,0 +1,41 @@
+// §2.3.10 Spread. The parts of a literal are evaluated once, from left to
+// right. What a part has read does not change when a later part assigns.
+fn around(xs: List<Int>, ys: List<Int>) -> List<Int> {
+    [0, ..xs, 9, ..ys]
+}
+
+fn copy(xs: List<String>) -> (List<String>, Bool) {
+    ([..xs], [..xs] == xs)
+}
+
+fn twice<T>(xs: List<T>) -> List<T> {
+    [..xs, ..xs]
+}
+
+fn generic() -> (List<Int>, List<String>) {
+    (twice([1, 2]), twice(["a"]))
+}
+
+fn order_demo() -> (List<Int>, String) {
+    mut order = ""
+    let part = fn(name: String, xs: List<Int>) -> List<Int> {
+        order = "{order}{name}"
+        xs
+    }
+    let item = fn(n: Int) -> Int {
+        order = "{order}{n}"
+        n
+    }
+    let all = [item(1), ..part("a", [2, 3]), item(4), ..part("b", [])]
+    (all, order)
+}
+
+fn already_read() -> (List<Int>, List<Int>) {
+    mut xs = [1, 2]
+    let change = fn -> Int {
+        xs[0] = 7
+        3
+    }
+    let made = [..xs, change(), ..xs]
+    (made, xs)
+}

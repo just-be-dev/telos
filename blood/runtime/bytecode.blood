@@ -109,6 +109,16 @@ pub const I_FORWARD: u64 = 82 // a = `R(b)*` under the row evidence R(c), or ret
 pub const I_UNWRAP: u64 = 83  // a = `R(b)!`
 pub const I_ABSENT: u64 = 84  // a = `R(b)?`, or return from the function
 pub const I_FOR: u64 = 85     // a, a + 1, a + 2 = the state of a `for` over R(b)
+pub const I_JOIN: u64 = 86    // a = the node's list with a `..`: its c parts in the registers from b
+/// a = the items of list R(b) that `..` stands for in pattern record c, which it matched.
+pub const I_SLICE: u64 = 87
+/// `place = [..place, more...]`, the node's: from b the place's index operands; with `c & 4`, what I_HOLD kept; the
+/// list that was read out of the place, lent; and the other parts. `c & 3` as in I_PLACE. If it is 2, so is `c >> 3`;
+/// else that is the number of the other parts, or 0 if one is spread or the place is a part of its binding.
+pub const I_GROW: u64 = 88
+/// What follows may change the binding `a`, `c` (as in I_PLACE) whose list is to grow: keep its value in b and its edit
+/// token in b + 1, and give the binding a new token, also in b + 2.
+pub const I_HOLD: u64 = 89
 
 // Calls. Arguments are in the registers from b; a value of the callee's goes to a.
 pub const I_CALL: u64 = 96    // unit c
@@ -139,8 +149,11 @@ pub const I_IS_TUPLE: u64 = 121 // a tuple of c
 pub const I_IS_INT: u64 = 122  // the signed 40 bits of b and c
 pub const I_IS_CONST: u64 = 123 // equal to consts[c]
 pub const I_IS_SHAPE: u64 = 124 // what pattern record c says itself (match_shape)
-pub const I_PART: u64 = 125   // a = word c of the object R(b)
-pub const I_REST: u64 = 126   // a = the fields of record R(b) which pattern record c does not name
+/// A list of `c >> 1` items, or, unless `c & 1`, more.
+pub const I_IS_LIST: u64 = 125
+pub const I_PART: u64 = 126   // a = word c of the object R(b)
+pub const I_ITEM: u64 = 127   // a = item c of list R(b), counted from its end: 1 is the last
+pub const I_REST: u64 = 128   // a = the fields of record R(b) which pattern record c does not name
 
 // Defects.
 pub const I_NO_MATCH: u64 = 130 // no pattern of the node takes R(a)

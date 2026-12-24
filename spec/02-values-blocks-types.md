@@ -412,11 +412,11 @@ fn change_name(change: Change) -> String {
 
 Expand `[k](payload)` once for each remaining constructor after union expansion. Each copy binds the exact spelling as a local `String` and checks the guard and body with that constructor's own payload type. Zero arguments give `()`, one gives the value itself, and several give a tuple in declaration order. In this example the two copies bind a `String` and an `(Int, Int)` respectively. A call such as `Display.display(payload)` resolves independently in each copy. All bodies must agree on a result type.
 
-Use `[k]` to ignore the payload or add `as original` to retain the matched value. The lowercase names must be distinct and are in scope only in the guard and body. An earlier unguarded case with plain binders or wildcards removes that constructor. A guard or a partial payload pattern leaves it available. Apply the usual coverage and ownership checks to the expanded arms. The scrutinee runs once. The family must be statically known by the time the call specializes (§5.6.3). A string cannot construct a new tag. Operation descriptions use the same pattern (§5.9.1).
+Use `[k]` to ignore the payload or add `as original` to retain the matched value. In a match on a list, `[k]` is a list of one item instead (§2.3.10). The lowercase names must be distinct and are in scope only in the guard and body. An earlier unguarded case with plain binders or wildcards removes that constructor. A guard or a partial payload pattern leaves it available. Apply the usual coverage and ownership checks to the expanded arms. The scrutinee runs once. The family must be statically known by the time the call specializes (§5.6.3). A string cannot construct a new tag. Operation descriptions use the same pattern (§5.9.1).
 
 #### 2.3.4 Coverage and widening
 
-**Core.** Every match must cover all possible values. A final `..rest` pattern binds the remaining alternatives. A wildcard discards them. A generic match must also account for any unknown tail unless the checker proves it empty. Remove a constructor from the remainder only after all its possible payloads have been covered. A guard alone cannot establish coverage. After matching only `Number(0)`, the remainder still admits `Number(Int)`. Preserve the capture summaries of the remaining payloads (§6.4).
+**Core.** Every match must cover all possible values. A final `..rest` pattern binds the remaining alternatives. A wildcard discards them. A generic match must also account for any unknown tail unless the checker proves it empty. For the lengths of a list see §2.3.10. Remove a constructor from the remainder only after all its possible payloads have been covered. A guard alone cannot establish coverage. After matching only `Number(0)`, the remainder still admits `Number(Int)`. Preserve the capture summaries of the remaining payloads (§6.4).
 
 Allow widening when every possible source constructor belongs to the expected union with the same instantiated payload. Check inclusion at function arguments, returns, explicitly typed bindings and compatible branch joins. For a join, take the union of the known alternatives when compatible. Widening preserves the tag, payload, ownership and lifetime. It cannot manufacture an unknown tail, establish variance through arbitrary containers or grant a narrower type without proof. Use a match to narrow.
 
@@ -634,6 +634,47 @@ fn class(status: UInt8) -> String {
 ```
 
 **Elsewhere.** List indexes, `List.length`, `List.filled` counts and the bounds and items of a `Range` are `Int`. A fixed-width integer renders in decimal, like an `Int`. Integer patterns are described in §2.3.7 and the host boundary in §10.
+
+#### 2.3.10 List spread and patterns
+
+**Core.** In a list literal, `..list` contributes the items of an existing list. In a list pattern, `..` stands for the items that no other part names, and `..rest` binds them as a list. The notation is that of records (§2.3.2).
+
+```telos
+fn sum(xs: List<Int>) -> Int {
+    match xs {
+        [] => 0
+        [only] => only
+        [first, .., last] => first + last
+    }
+}
+
+fn append<T>(xs: List<T>, x: T) -> List<T> {
+    [..xs, x]
+}
+
+fn around(xs: List<String>) -> List<String> {
+    ["(", ..xs, ")"]
+}
+```
+
+```ebnf
+list         = "[" [ list_item { "," list_item } [ "," ] ] "]"
+list_item    = expression | ".." expression
+list_pattern = "[" [ part { "," part } [ "," ] ] "]"
+part         = pattern | ".." [ identifier ]
+```
+
+**Spread.** A list literal takes any number of spreads, in any place. Evaluate its parts from left to right, each once. The result has the items of each spread list and the other items in the order written. The operand of `..` must be a `List<T>` with the item type of the literal. No other type spreads, including `Range`, `Option` and the views of §2.3.8. An operand whose type isn't known yet is a `List<α>`. The parts are read when they are evaluated: a later part that assigns to a variable never changes what an earlier `..variable` contributed. `[..xs]` equals `xs`.
+
+**Lengths.** Write at most one `..` in a list pattern. Without it, the pattern matches lists of exactly as many items as it has parts, and `[]` matches the empty list. With it, the pattern matches every list that has at least as many items as the other parts. The parts before `..` match the first items, and the parts after it match the last. `..rest` binds the items between as a `List<T>`, which may be empty. `..` alone binds nothing. The other parts can be any patterns (§2.3.4), and a name is bound at most once (§2.3.6). `..rest` is a binder, so it cannot take `as`. A list pattern reads the list and evaluates nothing.
+
+Binding `..rest` makes a new list. A function that takes a list apart one item at a time by calling itself with `rest` therefore does work that grows with the square of the length. Use `for`, or an index, for long lists.
+
+**Coverage.** Lists have no finite set of lengths, so arms are exhaustive when they cover each length up to the longest that any of them looks at, and every longer list. `[]` and `[_, ..]` together cover all lists, as do `[]`, `[_]` and `[_, .., _]`. A match without `[]` or a wildcard reports `[]` as missing. The unreachable-arm check compares lengths in the same way: after `[]` and `[_, ..]`, no arm is reachable. An arm with items that can fail covers only the lists that those items match. A single binding (§2.1) needs a pattern that takes every list, so `let [first, ..rest] = xs` is rejected: use `match` or `List.get`.
+
+**Labels.** A whole arm of the form `[k]`, with one lowercase name, is also the constructor label of §2.3.3. It is a list pattern when the value matched is a list, or when another arm of the same match is a list pattern. Otherwise it is a label. Inside another pattern, `[k]` is always a list pattern. `[k](payload)` is always a label.
+
+**Growing.** `xs = [..xs, x]` assigns a new value, like any assignment. An implementation should reuse the storage of the old value where nothing else can refer to it, so that adding items one by one takes work proportional to their number. This is never observable: another binding, field, closure or list that holds the old value keeps it. If a part transfers control or reports a defect, `xs` is unchanged. The same holds for a place, as in `state.items = [..state.items, x]` (§5.3.1).
 
 ### 2.4 Deterministic execution
 

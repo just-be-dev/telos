@@ -458,3 +458,97 @@ fn g(n: Int) { n < Limit }
         (binary_expression
           (identifier)
           (type_identifier))))))
+
+================================================================================
+List spreads and patterns
+================================================================================
+
+fn f(xs: List<Int>) {
+    let [first, ..rest] = [1, ..xs, 2, ..g(xs)]
+    match xs {
+        [] => 0
+        [a, b] => a
+        [..init, last] => last
+        [Some(a), .., _] | [.._, a] => a
+        [..] => 1
+    }
+    match shape {
+        [k] => k
+        [k](payload) => k
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))))
+    (block
+      (let_declaration
+        (list_pattern
+          (identifier)
+          (rest_pattern
+            (identifier)))
+        (list_expression
+          (integer)
+          (spread
+            (identifier))
+          (integer)
+          (spread
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier))))))
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (list_pattern)
+            (integer))
+          (match_arm
+            (list_pattern
+              (identifier)
+              (identifier))
+            (identifier))
+          (match_arm
+            (list_pattern
+              (rest_pattern
+                (identifier))
+              (identifier))
+            (identifier))
+          (match_arm
+            (or_pattern
+              (list_pattern
+                (constructor_pattern
+                  (type_identifier)
+                  (identifier))
+                (rest_pattern)
+                (wildcard_pattern))
+              (list_pattern
+                (rest_pattern
+                  (wildcard_pattern))
+                (identifier)))
+            (identifier))
+          (match_arm
+            (list_pattern
+              (rest_pattern))
+            (integer))))
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (member_pattern
+              (identifier))
+            (identifier))
+          (match_arm
+            (member_pattern
+              (identifier)
+              (identifier))
+            (identifier)))))))

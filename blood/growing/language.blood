@@ -1,0 +1,264 @@
+/// Small programs that change lists, and what each statement means: lists are values, so a change is seen only through the binding
+/// that it's written to. The meaning copies every list whole and shares no code with the runtime.
+namespace growing
+
+/// What the bindings of a program hold. `b`, `h`, `t` and `k` are where other references go.
+struct Held {
+    a: Vec<i64> = [1]
+    b: Vec<i64> = [2, 3]
+    g: Vec<Vec<i64>> = [[4], [5, 6]]
+    h: Vec<Vec<i64>> = []
+    s: Vec<i64> = [7]
+    t: Vec<i64> = []
+    c: Vec<i64> = [8]
+    k: Vec<i64> = []
+    /// How often a program asked `Tick`.
+    n: i64 = 0
+}
+
+/// Statements: the text of each, and `act` has its meaning by the same number.
+struct Kind { name: str, before: str, after: str, texts: Vec<str> }
+
+const COUNT: str = "fn count(xs: List<Int>) -> Int { List.length(xs) }\nfn less(xs: List<Int>) -> List<Int> {\n  match xs {\n    [] => [0]\n    [_, ..rest] => rest\n  }\n}\nfn id(n: Int) -> Int { n }\neffect Tick = Tick -> Int\nimpl ticks() for Tick {\n  mut n = 0\n  Tick => {\n    n += 1\n    n\n  }\n}\n"
+
+fn block(first: str, value: str) -> str { "{\n    $first\n    $value\n  }" }
+
+/// A binding of its own, and another that takes its list.
+fn plain() -> Kind {
+    Kind { name: "plain", before: "  mut a = [1]\n  mut b = [2, 3]\n", after: "  (a, b)\n", texts: [
+        "a = [..a, 1]", "a = [..a, 2, 3]", "b = a", "a = b", "a[0] = 9", "a = [..a, ..a]", "a = [..a, ..b, 4]", "b = [..b, 5]", "b = [..a, 6]"
+        "a = [..a, ${block("a[0] = 7", "8")}]", "a = [..a, ${block("b = a", "9")}]", "a = [..a, ${block("a = [..a, 10]", "11")}]"
+        "a = [..a, count(a)]", "for x in a { a = [..a, x] }", "a = less(a)", "a = [..a, a[0]]"
+    ] }
+}
+
+/// Lists in a list.
+fn nested() -> Kind {
+    Kind { name: "nested", before: "  mut a = [1]\n  mut g = [[4], [5, 6]]\n  mut h: List<List<Int>> = []\n", after: "  (a, g, h)\n", texts: [
+        "g = [..g, a]", "a = g[0]", "g[0] = [..g[0], 1]", "g[0][0] = 2", "g = [..g, g[0]]", "g = [..g, ..g]", "a = [..a, 3]", "h = g"
+        "g[0] = [..g[0], ${block("g[0][0] = 4", "5")}]", "g = [..g, ${block("g[0][0] = 6", "[7]")}]", "g[1] = [..g[1], ..g[0]]", "a[0] = 8", "g[0] = [..g[1], 9]"
+    ] }
+}
+
+/// A list in a record.
+fn fields() -> Kind {
+    Kind { name: "fields", before: "  mut a = [1]\n  mut s = { items: [7], n: 0 }\n  mut t = { items: [], n: 0 }\n", after: "  (a, s.items, t.items)\n", texts: [
+        "s.items = [..s.items, 1]", "a = s.items", "s.items = a", "t = s", "s.items[0] = 2", "a = [..a, 3]", "s.items = [..s.items, ${block("s.items[0] = 4", "5")}]"
+        "s.items = [..s.items, ${block("t = s", "6")}]", "s.items = [..s.items, ${block("s.n = 1", "7")}]", "s = { ..s, n: 3 }", "s.items = [..s.items, ..t.items]", "a[0] = 8"
+    ] }
+}
+
+/// A binding that closures change.
+fn shared() -> Kind {
+    Kind {
+        name: "shared"
+        before: "  mut c = [8]\n  mut k: List<Int> = []\n  let add = fn(x: Int) { c = [..c, x] }\n  let poke = fn(x: Int) {\n    c[0] = x\n    x\n  }\n  let save = fn(x: Int) {\n    k = c\n    x\n  }\n  let more = fn(x: Int) {\n    c = [..c, x]\n    x\n  }\n"
+        after: "  (c, k)\n"
+        texts: ["c = [..c, 1]", "add(2)", "c = [..c, poke(3)]", "c = [..c, save(4)]", "c = [..c, more(5)]", "c[0] = 6", "k = c", "c = k", "c = [..c, id(7)]", "c = [..c, id(8), 9, ..k]", "k = [..k, 10]", "add(poke(11))"]
+    }
+}
+
+/// A binding of the function around the body of a `given`.
+fn within() -> Kind {
+    Kind { name: "within", before: "  mut a = [1]\n  mut b = [2, 3]\n  {\n", after: "    ()\n  } given ticks()\n  (a, b)\n", texts: [
+        "a = [..a, Tick.Tick]", "a = [..a, 1]", "b = a", "a[0] = 2", "a = [..a, ${block("a[0] = 3", "Tick.Tick")}]", "a = b", "a = [..a, ${block("b = a", "Tick.Tick")}]"
+    ] }
+}
+
+fn Held.tick(mut h: Held) -> i64 {
+    h.n += 1
+    h.n
+}
+
+fn both(xs: Vec<i64>, ys: Vec<i64>) -> Vec<i64> {
+    let out = xs.clone()
+    for y in ys { out.push(y) }
+    out
+}
+
+/// Statement `i` of kind `k`; `false`: it ends the program with a defect, since there is no such item.
+fn Held.act(mut h: Held, k: str, i: u64) -> bool {
+    if k == "plain" { h.plain(i) } else if k == "nested" { h.nested(i) } else if k == "fields" { h.fields(i) } else if k == "shared" { h.shared(i) } else { h.within(i) }
+}
+
+fn set(mut xs: Vec<i64>, v: i64) -> bool {
+    if xs.is_empty() { return false }
+    xs[0] = v
+    true
+}
+
+fn Held.plain(mut h: Held, i: u64) -> bool {
+    let a = h.a.clone()
+    match i {
+        0 => h.a.push(1)
+        1 => h.a = both(a, [2, 3])
+        2 => h.b = a
+        3 => h.a = h.b.clone()
+        4 => return set(mut h.a, 9)
+        5 => h.a = both(a, a)
+        6 => h.a = both(both(a, h.b), [4])
+        7 => h.b.push(5)
+        8 => h.b = both(a, [6])
+        9 => {
+            if !set(mut h.a, 7) { return false }
+            h.a = both(a, [8])
+        }
+        10 => {
+            h.b = a.clone()
+            h.a = both(a, [9])
+        }
+        11 => h.a = both(a, [11])
+        12 => h.a.push(a.len().to_i64())
+        13 => h.a = both(a, a)
+        14 => h.a = if a.is_empty() { [0] } else { [a[j] for j in 1..a.len()] }
+        _ => {
+            if a.is_empty() { return false }
+            h.a.push(a[0])
+        }
+    }
+    true
+}
+
+fn Held.nested(mut h: Held, i: u64) -> bool {
+    let g = h.g.clone()
+    match i {
+        0 => h.g.push(h.a.clone())
+        1 => h.a = g[0].clone()
+        2 => h.g[0].push(1)
+        3 => h.g[0][0] = 2
+        4 => h.g.push(g[0].clone())
+        5 => for x in g { h.g.push(x.clone()) }
+        6 => h.a.push(3)
+        7 => h.h = g
+        // The rest was read before the item was.
+        8 => h.g[0] = both(g[0], [5])
+        9 => {
+            g.push([7])
+            h.g = g
+        }
+        10 => h.g[1] = both(g[1], g[0])
+        11 => h.a[0] = 8
+        _ => h.g[0] = both(g[1], [9])
+    }
+    true
+}
+
+fn Held.fields(mut h: Held, i: u64) -> bool {
+    let s = h.s.clone()
+    match i {
+        0 => h.s.push(1)
+        1 => h.a = s
+        2 => h.s = h.a.clone()
+        3 => h.t = s
+        4 => h.s[0] = 2
+        5 => h.a.push(3)
+        6 => h.s = both(s, [5])
+        7 => {
+            h.t = s.clone()
+            h.s = both(s, [6])
+        }
+        8 => h.s.push(7)
+        9 => {}
+        10 => h.s = both(s, h.t)
+        _ => h.a[0] = 8
+    }
+    true
+}
+
+fn Held.shared(mut h: Held, i: u64) -> bool {
+    let c = h.c.clone()
+    match i {
+        0 => h.c.push(1)
+        1 => h.c.push(2)
+        2 => {
+            if c.is_empty() { return false }
+            h.c = both(c, [3])
+        }
+        3 => {
+            h.k = c.clone()
+            h.c = both(c, [4])
+        }
+        4 => h.c = both(c, [5])
+        5 => return set(mut h.c, 6)
+        6 => h.k = c
+        7 => h.c = h.k.clone()
+        8 => h.c.push(7)
+        9 => h.c = both(both(c, [8, 9]), h.k)
+        10 => h.k.push(10)
+        _ => {
+            if !set(mut h.c, 11) { return false }
+            h.c.push(11)
+        }
+    }
+    true
+}
+
+fn Held.within(mut h: Held, i: u64) -> bool {
+    let a = h.a.clone()
+    match i {
+        0 => h.a = both(a, [h.tick()])
+        1 => h.a.push(1)
+        2 => h.b = a
+        3 => h.a[0] = 2
+        4 => h.a = both(a, [h.tick()])
+        5 => h.a = h.b.clone()
+        _ => {
+            h.b = a.clone()
+            h.a = both(a, [h.tick()])
+        }
+    }
+    true
+}
+
+fn list_text(xs: Vec<i64>) -> str { "[${std.text.join(["$x" for x in xs], ", ")}]" }
+
+fn lists_text(xs: Vec<Vec<i64>>) -> str { "[${std.text.join([list_text(x) for x in xs], ", ")}]" }
+
+/// What a program of kind `k` returns.
+fn Held.shown(h: Held, k: str) -> str {
+    if k == "nested" { return "(${list_text(h.a)}, ${lists_text(h.g)}, ${lists_text(h.h)})" }
+    if k == "fields" { return "(${list_text(h.a)}, ${list_text(h.s)}, ${list_text(h.t)})" }
+    if k == "shared" { return "(${list_text(h.c)}, ${list_text(h.k)})" }
+    "(${list_text(h.a)}, ${list_text(h.b)})"
+}
+
+/// What the program with these statements gives, or "" for a defect.
+fn meaning(k: Kind, p: Vec<u8>) -> str {
+    let h = Held {}
+    for i in p { if !h.act(k.name, i.to_u64()) { return "" } }
+    h.shown(k.name)
+}
+
+/// The program as function `name`.
+fn source(k: Kind, p: Vec<u8>, name: str) -> str {
+    let out = "fn $name() {\n${k.before}"
+    for i in p { out.push("  ${k.texts[i.to_u64()]}\n") }
+    "$out${k.after}}\n"
+}
+
+/// The same program where no list grows in its place: the compiler sees no `a = [..a, 1]` in `a = { [..a, 1] }`.
+fn copying(text: str) -> str {
+    let out: str = ""
+    // How many brackets are open, and at which of them a block was put around the list.
+    let open: u64 = 0
+    let blocks: Vec<u64> = []
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '[' {
+            open += 1
+            if i >= 3 && i + 3 <= text.len() && text[i - 3..i] == " = " && text[i..i + 3] == "[.." {
+                blocks.push(open)
+                out.push("{ ")
+            }
+        }
+        out.push_byte(c)
+        if c == ']' {
+            if blocks.len() > 0 && blocks[blocks.len() - 1] == open {
+                out.push(" }")
+                blocks.truncate(blocks.len() - 1)
+            }
+            open -= 1
+        }
+    }
+    out
+}

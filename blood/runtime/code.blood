@@ -16,6 +16,8 @@ pub const CALL_FIXED: u64 = 2
 
 /// "No name" in a symbol operand.
 pub const NO_SYM: u64 = 0xFFFF_FFFF
+/// No `..` in a list pattern, where `NO_SYM` is one that binds nothing.
+pub const NO_REST: u64 = 0xFFFF_FFFE
 
 pub const N_CONST: u32 = 1      // [constant]
 pub const N_TUPLE: u32 = 2      // [n, items...]
@@ -50,6 +52,8 @@ pub const N_EVIDENCE: u32 = 30  // [effect symbol]
 pub const N_INCOMING: u32 = 31  // [effect, slot symbol]
 pub const N_INSTALLED: u32 = 32 // []
 pub const N_FIT: u32 = 33       // [type, inner]: an operator whose result must fit (§2.3.9)
+/// [n, (1 for a spread, node)...]: a list literal with a `..` (§2.3.10).
+pub const N_JOIN: u32 = 34
 
 pub const LOOP_LOOP: u64 = 0
 pub const LOOP_WHILE: u64 = 1
@@ -75,6 +79,8 @@ pub const P_REQUEST: u32 = 58 // [effect symbol, operation symbol, n, patterns..
 pub const P_ALIAS: u32 = 59  // [pattern, symbol]
 pub const P_OR: u32 = 60     // [n, patterns...]
 pub const P_RECORD: u32 = 61 // [n, rest or NO_SYM, (symbol, pattern)...]
+/// [items before `..`, items after it, rest or NO_SYM or NO_REST, patterns...]
+pub const P_LIST: u32 = 62
 
 // Functions: `[parameters, name or NO_SYM, body, symbols...]`.
 pub const FN_ARITY: u64 = 0

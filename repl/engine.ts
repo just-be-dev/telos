@@ -57,7 +57,7 @@ const ORIGIN = "<input>";
 export const REPL_LIMITS = {
   maxFrames: 100_000,
   maxScopes: 200_000,
-  // `List.filled` above this ends the input with list-limit instead of asking the
+  // `List.filled` or a spread above this ends the input with list-limit instead of asking the
   // browser for hundreds of megabytes (the runtime's default is 2^24 items).
   maxListItems: 1_000_000,
 } as const;

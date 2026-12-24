@@ -195,7 +195,7 @@ fn label_patterns(move items: Vec<ast.Pattern>, key: str) -> Vec<ast.Pattern> {
 }
 
 fn label_pattern(mut p: ast.Pattern, key: str) {
-    if !(p.kind is .Record { .. } | .Tuple(_) | .Or(_) | .Ctor { .. } | .Request { .. } | .Alias { .. }) { return }
+    if !(p.kind is .Record { .. } | .Tuple(_) | .Or(_) | .Ctor { .. } | .Request { .. } | .Alias { .. } | .List { .. }) { return }
     p.kind = match move std.mem.replace(mut p.kind, .Wild) {
         .Record { fields, rest } => {
             let out: Vec<ast.FieldPattern> = []
@@ -212,6 +212,7 @@ fn label_pattern(mut p: ast.Pattern, key: str) {
         }
         .Tuple(items) => .Tuple(label_patterns(move items, key))
         .Or(items) => .Or(label_patterns(move items, key))
+        .List { before, rest, after } => .List { before: label_patterns(move before, key), rest: move rest, after: label_patterns(move after, key) }
         .Ctor { name, args } => .Ctor { name: move name, args: label_patterns(move args, key) }
         .Request { effect, op, args } => .Request { effect: move effect, op: move op, args: label_patterns(move args, key) }
         .Alias { pattern, name, as_span } => {

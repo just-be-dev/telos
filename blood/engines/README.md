@@ -66,5 +66,6 @@ Only the row of `Int8` and `UInt8` covers all inputs. For 64 bits this is a sear
 - Machine code compared two `error` values as constants, where reading one has to fail (§8.1).
 - Machine code left a pattern with a field past the sixth to `step`, which looked for another name. The program ended with a defect.
 - A jump back after a comparison of texts paused a run in the interpreter, and not in machine code.
+- A function that failed in the place of a `given`'s body counted two steps too many in machine code, so a run in slices paused earlier.
 
-All three are fixed, with a test in `cli/jitcheck_tests.blood`.
+All four are fixed, with a test in `cli/jitcheck_tests.blood`.

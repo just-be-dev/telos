@@ -589,10 +589,10 @@ fn X64.instruction(mut w: X64, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
         }
         L_FREE => w.s.ri(0, RBP, l.k)
         L_INNER => {
-            // test byte [rsp + frame + 8], MODE_OUTER
+            // test byte [rsp + frame + 8], MODE_ALONE
             w.s.b1(0xF6)
             w.s.address(0, RSP, w.frame + 8)
-            w.s.b1(MODE_OUTER.to_u8())
+            w.s.b1(MODE_ALONE.to_u8())
             w.exit_if(5, l.t)
         }
         L_SET_STATE => {
@@ -642,7 +642,14 @@ fn X64.instruction(mut w: X64, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
                 w.s.mov(R11, r)
             }
             w.pass(p, u.args[c.first.to_u64()..(c.first + c.count).to_u64()])
-            w.s.store_k(RSP, w.frame + 8, if u.body { MODE_TAILED_BODY } else { MODE_TAILED })
+            if u.body { w.s.store_k(RSP, w.frame + 8, MODE_TAILED_BODY | MODE_ALONE) } else {
+                // and byte [rsp + frame + 8], MODE_ALONE; or byte [rsp + frame + 8], MODE_TAILED
+                for x in [(4u8, MODE_ALONE), (1, MODE_TAILED)] {
+                    w.s.b1(0x80)
+                    w.s.address(x.0, RSP, w.frame + 8)
+                    w.s.b1(x.1.to_u8())
+                }
+            }
             if l.x == NO_V && l.k == u.unit && !u.body {
                 w.s.b1(0xE9)
                 w.s.b4(body.wrapping_sub(w.s.code.len() + 4))

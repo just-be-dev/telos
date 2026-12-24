@@ -589,7 +589,7 @@ export interface HostRequest {
 export interface Limits {
   readonly maxFrames?: number;
   readonly maxScopes?: number;
-  /** The most items `List.filled` may build in one list; over it the run ends with `list-limit`. */
+  /** The most items of a list that `List.filled` or a literal with a spread builds; over it the run ends with `list-limit`. */
   readonly maxListItems?: number;
 }
 

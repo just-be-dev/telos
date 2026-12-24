@@ -115,6 +115,13 @@ test "a local hides a declaration, and a path is named by its last part" {
     provide { std.sys.Stdio.Capture } { assert hovered(text, 3, 25).contains(r#""start":{"line":3,"character":25}"#) }
 }
 
+test "names in a list pattern are locals, and errors in one are names" {
+    let text = "error Gone(id: Int)\nfn rest() { 1 }\nfn f(xs: List<Int>) { match xs {\n    [_, ..rest] => List.length(rest)\n    [] => rest() } }\nfn g(rs: List<Result<Int, Gone>>) { match rs {\n    [.., Err(Gone(_))] => 1\n    _ => 0 } }"
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 3, 32).ends_with(r#""result":null}"#) }
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 4, 11).contains(r#""value":"rest: fn() -> Int"}"#) }
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 6, 14).contains(r#""value":"error Gone"}"#) }
+}
+
 test "a requirement error carries the calls that led to it, across documents" {
     provide { std.sys.Stdio.Capture } {
         let said = session([text_of("file:///w/b.telos", "pub effect Clock = | Now -> Int\npub fn now() { Clock.Now }"), text_of(A, "import b\nfn f() requires {} { b.now() }")])

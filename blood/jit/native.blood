@@ -30,7 +30,9 @@ pub const L_UNCOMPILED: u64 = 0x7FFF_FFFE
 // The word above a return address: how the callee's frame differs from what its call says.
 pub const MODE_TAILED: u64 = 1
 pub const MODE_TAILED_BODY: u64 = 3
-/// The outermost frame: `MODE_OUTER | body << 4 | mode`.
+/// Added where the value goes to no function's frame: a `given` or a clause takes it, or the interpreter. A tail call keeps it.
+pub const MODE_ALONE: u64 = 4
+/// The outermost frame: `MODE_OUTER | MODE_ALONE | body << 4 | mode`.
 const MODE_OUTER: u64 = 8
 
 /// The most frames on the native stack, and the largest.

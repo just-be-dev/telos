@@ -6,8 +6,9 @@
 namespace rt
 
 /// What a register has to hold for the instruction to make sense: the compiler sees to it, no engine checks. `Root`: mostly a
-/// list or a record, for a place statement; so does the flag of a box and of a frame.
-enum Role { Any, Token, Box(bool), Frame(u64, bool), Row, Loop, Sized(u64), Record, Typed(u64), New, Root, Index, Callee }
+/// list or a record, for a place statement; so does the flag of a box and of a frame. `Items`: a list of at least so many.
+/// `Lent`: most often what the binding in that register, box or frame has, or a part of it.
+enum Role { Items(u64), Lent(u64, u64), Any, Token, Box(bool), Frame(u64, bool), Row, Loop, Sized(u64), Record, Typed(u64), New, Root, Index, Callee }
 
 /// `states`: how many states to try; `whole`: that is all of them, else as many drawn ones.
 struct Case { word: u64, unit: u64, reads: Vec<(u64, Role)>, states: u64, whole: bool }
@@ -62,7 +63,15 @@ fn value(mut m: Machine, b: Bench, i: u64) -> u64 {
             pair(mut m, text, s)
         }
         41 => list_new(mut m, 0)
-        42 | 43 | 44 | 45 => listed(mut m, [one, two, text], stamp)
+        42 | 43 | 44 | 45 => {
+            let l = listed(mut m, [one, two, text], stamp)
+            // Room to grow, whoever may use it.
+            if i != 45 {
+                let room = alloc(mut m, O_SPARE, i - 42, 0)
+                for j in 0..i - 42 { put(mut m, room, j, 0) }
+            }
+            l
+        }
         46 | 47 | 48 | 49 => {
             let l = listed(mut m, [one, two], raw(STAMPS[2]))
             let k = listed(mut m, [l, l], stamp)
@@ -118,6 +127,8 @@ fn choices(r: Role) -> u64 {
         .Callee => 9
         .Record => 2
         .New => 1
+        .Items(_) => 3
+        .Lent(_, _) => 7
     }
 }
 
@@ -151,6 +162,12 @@ fn fill_register(mut m: Machine, b: Bench, r: Role, i: u64, to: u64, below: u64)
         }
         .Record => m.heap[to] = value(mut m, b, 50 + i)
         .New => m.heap[to] = listed(mut m, [UNIT, UNIT, UNIT], 0)
+        .Items(n) => m.heap[to] = listed(mut m, [raw(j) for j in 0..n + i], 0)
+        .Lent(up, c) => {
+            let root = m.heap[binding_at(m, to - up, c).0]
+            let part = if (is_obj(m, root, O_LIST) || is_obj(m, root, O_RECORD)) && size_of_obj(m, root) > 2 { at(m, root, if kind_of(m, root) == O_LIST { 1 } else { 2 }) } else { root }
+            m.heap[to] = if i < 3 { root } else if i < 5 { part } else if i == 5 { value(mut m, b, 43) } else { raw(1) }
+        }
         .Loop => {
             let (x, y) = (i % 6, i / 6 % 5)
             let state = match i / 30 {
@@ -165,19 +182,34 @@ fn fill_register(mut m: Machine, b: Bench, r: Role, i: u64, to: u64, below: u64)
 }
 
 /// The registers that the instruction reads.
-fn roles(w: u64, e: Effects) -> Vec<(u64, Role)> {
+fn roles(m: Machine, w: u64, node: u64, e: Effects) -> Vec<(u64, Role)> {
     let (a, b, c) = (ins_a(w), ins_b(w), ins_c(w))
+    let binding: Vec<(u64, Role)> = if c % 4 == 0 { [(a, .Root), (a + 1, .Token)] } else { [(a, if c % 4 == 1 { .Box(true) } else { .Frame(c / 8, true) })] }
     match ins_op(w) {
+        I_HOLD => binding
+        I_GROW => {
+            // The indices, what was held, the list as it was read, then what is added.
+            let join = m.code[node + 3].to_u64()
+            let read = b + growth_operands(m, node, c & 4 != 0) - m.code[join + 3].to_u64()
+            let indices = if c & 4 != 0 { read - 3 } else { read }
+            for r in b..indices { binding.push((r, .Index)) }
+            if c & 4 != 0 { for x in [(indices, Role.Lent(indices - a, c)), (indices + 1, .Token), (indices + 2, .Token)] { binding.push(x.clone()) } }
+            binding.push((read, .Lent(read - a, c)))
+            for i in 1..m.code[join + 3].to_u64() { binding.push((read + i, if m.code[join + 4 + 2 * i] == 1 { .Root } else { .Any })) }
+            binding
+        }
+        I_JOIN => [(r, Role.Root) for r in e.reads]
+        I_SLICE => [(b, .Items((m.code[c + 1] + m.code[c + 2]).to_u64()))]
+        I_ITEM => [(b, .Items(c))]
         I_UNBOX | I_UNBOX_LENT => [(b, .Box(false))]
         I_SET_BOX => [(a, .Box(false)), (b, .Any)]
         I_OUTER => [(b, .Frame(c % 65536, false))]
         I_SET_OUTER => [(a, .Any), (b, .Frame(c % 65536, false))]
         I_KEEP => [(a, .Any), (b, if c == 0 { .Token } else if c == 1 { .Box(false) } else if c == 3 { .Any } else { .Frame(c / 4, false) })]
         I_PLACE => {
-            let out: Vec<(u64, Role)> = if c % 4 == 0 { [(a, .Root), (a + 1, .Token)] } else { [(a, if c % 4 == 1 { .Box(true) } else { .Frame(c / 8, true) })] }
             // The indices, then the value.
-            for r in e.reads { if r >= b && r != a && r != a + 1 { out.push((r, if e.reads.contains(r + 1) { .Index } else { .Any })) } }
-            out
+            for r in e.reads { if r >= b && r != a && r != a + 1 { binding.push((r, if e.reads.contains(r + 1) { .Index } else { .Any })) } }
+            binding
         }
         I_NEXT => [(a, .Loop)]
         I_ROW | I_FORWARD => [(b, .Any), (c, .Row)]
@@ -218,7 +250,7 @@ fn packed(w: u64, e: Effects) -> u64 {
 
 /// Make the unit of an instruction, in a `(...)` block or not.
 fn add_case(mut b: Bench, w: u64, node: u64, e: Effects, block: bool, most: u64) {
-    let reads = roles(w, e)
+    let reads = roles(b.m, w, node, e)
     let regs: u64 = 12
     for x in reads { if x.0 + 4 > regs { regs = x.0 + 4 } }
     for x in e.writes { if x + 3 > regs { regs = x + 3 } }
@@ -360,10 +392,12 @@ fn prepared(move m: Machine) -> Bench {
     let names = (sym(mut m, "x"), sym(mut m, "y"))
     let ask: (u64, u64) = (0, 0)
     let closure: u64 = 0
+    // Its closure holds a number, and no box or frame.
+    let rows = function(mut m, "rows") >> 8
     for pc in 1..m.bc.len() {
         let w = m.bc[pc]
         if ins_op(w) == I_PERFORM && m.syms[m.effects[m.requests[ins_c(w)].effect].name] == "Ask" { ask = (ins_c(w), m.bc_node[pc].to_u64()) }
-        if ins_op(w) == I_CLOSURE { closure = ins_c(w) }
+        if ins_op(w) == I_CLOSURE && unit_at(m, pc) == rows { closure = ins_c(w) }
     }
     let end = m.bc.len()
     let below = add_unit(mut m, LOWER_REGS, LOWER_REGS)
@@ -386,7 +420,7 @@ fn end_unit(mut b: Bench, n: u64, r: u64) {
 
 /// Whether what the instruction does depends on its node.
 fn reads_node(op: u64) -> bool {
-    match op { I_BINARY | I_FIT | I_RECORD | I_TEXT | I_PARTIAL | I_PLACE | I_OPT_FIELD => true, _ => false }
+    match op { I_BINARY | I_FIT | I_RECORD | I_TEXT | I_PARTIAL | I_PLACE | I_JOIN | I_GROW | I_OPT_FIELD => true, _ => false }
 }
 
 /// A case for each instruction of the program that differs from the others in more than the numbers of its registers, and for

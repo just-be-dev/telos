@@ -11,11 +11,11 @@ effect Users =
 impl database() for Users {
     mut asked: List<String> = []
     Name(id), resume => {
-        asked = list.append(asked, "name {id}")
+        asked = [..asked, "name {id}"]
         resume(id == 1 ? "Ada" ?? "Grace")
     }
     Friends(id), resume => {
-        asked = list.append(asked, "friends {id}")
+        asked = [..asked, "friends {id}"]
         resume(id == 1 ? [2, 3] ?? [1])
     }
     return(value) => (value, asked)

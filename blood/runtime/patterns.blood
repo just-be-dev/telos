@@ -79,6 +79,15 @@ pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails {
             let o = sym(mut m, op.name)
             pattern_list(mut m, P_REQUEST, [family, o], ids)
         }
+        .List { before, rest, after } => {
+            let ids = lower_patterns(mut m, lw, before)?
+            for q in after { ids.push(lower_pattern(mut m, lw, q)?) }
+            let r: u64 = NO_REST
+            if rest is .Some(x) { r = if x.name == "_" { NO_SYM } else { sym(mut m, x.name) } }
+            let id = pattern_record(mut m, P_LIST, [before.len(), after.len(), r])
+            operands(mut m, ids)
+            id
+        }
     }
 }
 
@@ -124,6 +133,7 @@ pub fn binds_names(p: ast.Pattern) -> bool {
             for f in fields { if f.pattern is .Some(q) { if binds_names(q) { return true } } else { return true } }
             rest is .Some(_)
         }
+        .List { before, rest, after } => any_binds(before) || any_binds(after) || (rest is .Some(r) && r.name != "_")
     }
 }
 
@@ -151,6 +161,11 @@ fn binders(p: ast.Pattern, at: core.Span, mut out: Vec<str>) fails { core.Diagno
                 if f.pattern is .Some(q) { binders(q, at, mut out)? } else { out.push(f.name.name.clone()) }
             }
             if rest is .Some(r) && r.name != "_" { out.push(r.name.clone()) }
+        }
+        .List { before, rest, after } => {
+            all_binders(before, at, mut out)?
+            if rest is .Some(r) && r.name != "_" { out.push(r.name.clone()) }
+            all_binders(after, at, mut out)?
         }
         .Or(alts) => {
             let first: str = ""

@@ -120,3 +120,44 @@ test "what leaves a given body skips the clause that resumed it" {
         assert(answer_of(text) == "(7, 5, None, 5, 4)")
     }
 }
+
+test "a list is put together from left to right" {
+    let head = "fn main() {\n    mut said = \"\"\n    let say = fn(name: String, xs: List<Int>) {\n        said = \"{said}{name}\"\n        xs\n    }\n    let one = fn(n: Int) {\n        said = \"{said}{n}\"\n        n\n    }\n"
+    assert(answer_of("${head}    let xs = [one(1), ..say(\"a\", [2, 3]), one(4), ..say(\"b\", []), ..say(\"c\", [5])]\n    (xs, said)\n}\n") == "([1, 2, 3, 4, 5], \"1a4bc\")")
+    // What was read stays as it was.
+    assert(answer_of("fn main() {\n    mut a = [1]\n    let b = [..a, { a[0] = 2\n 3 }, ..a]\n    (a, b)\n}\n") == "([2], [1, 3, 2])")
+    // More parts than one instruction takes.
+    let many = std.text.join(["..xs, $i" for i in 0..300], ", ")
+    let made: Vec<str> = []
+    for i in 0..300 { made.push("7, $i") }
+    assert(answer_of("fn main() {\n    let xs = [7]\n    [$many]\n}\n") == "[${std.text.join(made, ", ")}]")
+}
+
+test "a list pattern looks at the length and both ends" {
+    let text = "fn ends(xs: List<Int>) -> (String, List<Int>) {\n    match xs {\n        [] => (\"none\", xs)\n        [0, ..] => (\"zero first\", xs)\n        [a, b] ?> a == b => (\"twice {a}\", [])\n        [.., 0] => (\"zero last\", [])\n        [_] as one => (\"one\", one)\n        [a, ..rest, z] => (\"{a} {z}\", rest)\n    }\n}\nfn main() { List.map([[], [0, 1], [2, 2], [3, 1, 0], [4], [5, 6], [1, 2, 3, 4]], ends) }\n"
+    assert(answer_of(text) == "[(\"none\", []), (\"zero first\", [0, 1]), (\"twice 2\", []), (\"zero last\", []), (\"one\", [4]), (\"5 6\", []), (\"1 4\", [2, 3])]")
+    assert(answer_of("fn deep(xs: List<(List<Int>, Int?)>) -> Int {\n    match xs {\n        [([a, .., b], Some(c)), ..] => a * 100 + b * 10 + c\n        [.., ([a], None)] | [([a], _)] => a\n        _ => 0\n    }\n}\nfn main() { (deep([([1, 9, 2], Some(3)), ([], None)]), deep([([], None), ([7], None)]), deep([([8], Some(1))]), deep([])) }\n") == "(123, 7, 8, 0)")
+    assert(answer_of("fn all([..xs]: List<Int>) -> List<Int> { xs }\nfn main() {\n    mut n = 0\n    for [..row] in [[1, 2], [], [3]] { n += List.length(row) }\n    let f = fn([..] as ys: List<Int>) { ys }\n    (all([1, 2]), n, f([4]))\n}\n") == "([1, 2], 3, [4])")
+    // The rest is a list of its own.
+    assert(answer_of("fn main() {\n    mut xs = [1, 2, 3]\n    mut kept: List<Int> = []\n    match xs {\n        [_, ..rest] => { kept = rest }\n        [] => {}\n    }\n    xs[1] = 9\n    kept[1] = 8\n    kept = [..kept, 7]\n    (xs, kept)\n}\n") == "([1, 9, 3], [2, 8, 7])")
+}
+
+test "a list grows only when all of its new items are there" {
+    let head = "error Bad\nfn bad() -> Result<Int, Bad> { Bad }\nfn small(n: Int) -> Int? { n < 3 ? n }\n"
+    let text = "${head}fn stops(n: Int) -> Int? {\n    mut xs = [0]\n    for i in 1..n { xs = [..xs, i, small(i)?] }\n    Some(List.length(xs))\n}\nfn fails() {\n    mut xs = [0]\n    for i in 1..5 { xs = [..xs, i] }\n    let r = ({ xs = [..xs, 6, bad()!] })\n    let kept = xs\n    xs = [..xs, 7]\n    (kept, xs)\n}\nfn leaves() {\n    mut xs = [0]\n    for i in 1..5 { xs = [..xs, i == 3 ? { continue } ?? { i }] }\n    xs\n}\nfn main() { (stops(2), stops(3), fails(), leaves()) }\n"
+    assert(answer_of(text) == "(Some(5), None, ([0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 7]), [0, 1, 2, 4, 5])")
+}
+
+test "a list grows at the end of a long path" {
+    let text = "fn main() {\n    mut s = { rows: [{ items: [1], n: 0 }, { items: [], n: 0 }], n: 0 }\n    let before = s\n    for i in 2..6 {\n        s.rows[0].items = [..s.rows[0].items, i]\n        s.rows[i % 2].items = [..s.rows[i % 2].items, 0]\n    }\n    let after = s\n    s.rows[1].items = [..s.rows[1].items, ..s.rows[0].items]\n    (before.rows[0].items, after.rows[0].items, after.rows[1].items, s.rows[1].items)\n}\n"
+    assert(answer_of(text) == "([1], [1, 2, 0, 3, 4, 0, 5, 6, 0], [0, 0], [0, 0, 1, 2, 0, 3, 4, 0, 5, 6, 0])")
+}
+
+test "a spread cannot pass the limit on a list" {
+    let m = loaded("fn main() {\n    mut xs = [0]\n    let ys = [1, 2, 3]\n    for i in 1..10 { xs = [..xs, i] }\n    List.length([..xs, ..ys])\n}\n")
+    m.limits.max_list_items = 14
+    assert(finish(mut m, std.u64.MAX) == "14")
+    let n = loaded("fn main() {\n    let ys = [1, 2, 3]\n    [..ys, ..ys, ..ys]\n}\n")
+    n.limits.max_list_items = 8
+    assert(finish(mut n, std.u64.MAX) == "A list of 9 items exceeds the run's limit of 8 list items")
+}

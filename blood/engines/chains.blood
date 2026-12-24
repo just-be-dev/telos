@@ -28,6 +28,7 @@ fn letters(mut b: Bench) -> Vec<Letter> {
         ins(I_WRAP, 0, 1, C_SOME), ins(I_WRAP, 1, 0, C_OK), ins(I_TUPLE, 2, 0, 2), ins(I_LIST, 2, 0, 2), ins(I_GET, 0, 2, 1), ins(I_INDEX, 1, 2, 0), ins(I_LENGTH, 0, 2, 0)
         ins(I_UNWRAP, 0, 1, 0), ins(I_ABSENT, 1, 0, 0), ins(I_FAIL, 0, 0, 0), ins(I_KEEP, 0, 3, 0), ins(I_KEEP, 1, 0, 3)
         ins(I_IS_CTOR, 0, 0, C_SOME), ins(I_IS_CTOR, 0, 0, C_NONE), ins(I_IS_TUPLE, 2, 0, 2), ins(I_IS_INT, 0, 1, 0), ins(I_IS_CONST, 1, 0, consts + 1)
+        ins(I_MOVE, 0, 2, 0), ins(I_IS_LIST, 2, 0, 6), ins(I_IS_LIST, 2, 0, 7)
         ins(I_CALL, 1, 0, add), ins(I_TAIL, 1, 0, add), ins(I_RETURN, 0, 0, 0), ins(I_RETURN_CHECKED, 1, 0, 0)
     ] { out.push(Letter { word: w, node, jumps: false }) }
     for x in [(I_ADD, OP_ADD, 1u64), (I_SUB, OP_SUB, 1), (I_MUL, OP_MUL, 1), (I_DIV, OP_DIV, 1), (I_REM, OP_REM, 1), (I_ADD_I, OP_ADD, 1), (I_SUB_I, OP_SUB, 1), (I_MUL_I, OP_MUL, 0xFF_FFFF), (I_DIV_I, OP_DIV, 2)] {
@@ -41,6 +42,10 @@ fn letters(mut b: Bench) -> Vec<Letter> {
     let place = b.m.code.len()
     for k in [S_PLACE, 0, 0, 0, 0, 1, 1, 0, 0, 0] { b.m.code.push(k) }
     out.push(Letter { word: ins(I_PLACE, 2, 0, 4), node: place, jumps: false })
+    // The binding of registers 2 and 3 grows by register 1, if register 0 is what was read of it.
+    let grow = b.m.code.len()
+    for k in [S_ASSIGN, 0, 0, grow.to_u32() + 5, 0, N_JOIN, 0, 0, 2, 1, 0, 0, 0] { b.m.code.push(k) }
+    out.push(Letter { word: ins(I_GROW, 2, 0, 8), node: grow, jumps: false })
     for w in [ins(I_JUMP, 0, 0, 0), ins(I_IF, 2, 0, 0), ins(I_UNLESS, 0, 0, 0), ins(I_COALESCE, 0, 1, 0), ins(I_NEXT, 5, 0, 0)] { out.push(Letter { word: w, node, jumps: true }) }
     for x in [(I_IF_LT, OP_LT, 1u64), (I_IF_EQ, OP_EQ, 1), (I_IF_GE_I, OP_GT_EQ, 0), (I_IF_NE_I, OP_NOT_EQ, 1)] { out.push(Letter { word: ins(x.0, 0, x.2, 0), node: operator_node(mut b.m, x.1), jumps: true }) }
     out

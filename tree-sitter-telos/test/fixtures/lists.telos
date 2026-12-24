@@ -1,0 +1,28 @@
+// List spreads and list patterns (spec 2.3.10).
+fn describe(xs: List<Int>) -> String {
+    match xs {
+        [] => "none"
+        [x] => "one, {x}"
+        [first, .., last] => "from {first} to {last}"
+    }
+}
+
+fn joined(xs: List<Int>, ys: List<Int>) -> List<Int> {
+    let all = [
+        0, ..xs,
+        ..ys, ..[1, 2]
+    ]
+    mut out = all
+    out = [..out, 3]
+    match out {
+        [0, ..rest] ?> List.length(rest) > 1 => rest
+        [..init, 3] as whole => [..init, List.length(whole)]
+        [1 | 2, x] | [x, _] => [x]
+        [..] => []
+    }
+}
+
+fn main() {
+    let [..all] = joined([1], [2])
+    (describe([1, 2]), all)
+}

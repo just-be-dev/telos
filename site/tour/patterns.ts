@@ -1,5 +1,5 @@
 // The Pattern matching lesson's examples: matching on a value, on conditions and with
-// guards (spec §2.2), then the kinds of pattern (§2.1, §2.3.2, §2.3.3, §2.3.6, §2.3.7).
+// guards (spec §2.2), then the kinds of pattern (§2.1, §2.3.2, §2.3.3, §2.3.6, §2.3.7, §2.3.10).
 import type { Section } from "./Explorer.ts";
 
 export const patterns: ReadonlyArray<Section> = [
@@ -129,6 +129,22 @@ match parcel {
 match guest {
     ‹{ name, vip: true, ..rest } => ("front row, {name}", rest)›
     ‹{ name, vip: false, ..rest } => ("welcome, {name}", rest)›
+}`,
+    },
+  },
+  {
+    form: "[first, ..rest] => result",
+    title: "Take a list apart",
+    text: "`[a, b]` fits a list of exactly two items, and `[]` an empty one. `..` stands for any number of items, also none, so `[_, ..]` fits every list but the empty one. Put it first, last or between, and give it a name to get those items as a list. Telos checks that the arms cover every length.",
+    example: {
+      inputs: [
+        { name: "queue", values: ['["Ada", "Bo", "Cy", "Di"]', '["Ada", "Bo"]', '["Ada"]', "[]"] },
+      ],
+      code: `let queue: List<String> = $queue
+match queue {
+    ‹[] => ("nobody waits", [])›
+    ‹[only] => ("{only} is next", [])›
+    ‹[first, ..between, last] => ("{first} is next, {last} is last", between)›
 }`,
     },
   },

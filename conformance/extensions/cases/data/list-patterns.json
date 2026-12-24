@@ -1,0 +1,508 @@
+{
+  "format": "telos-conformance/1",
+  "title": "List patterns match by length, from both ends, with at most one `..`",
+  "source": "list-patterns.telos",
+  "tier": "normative",
+  "spec": ["§2.3.10", "§2.3.4", "§2.3.6", "§2.1", "12a"],
+  "note": "§2.3.10 specifies the spread of a list literal and list patterns: parts are evaluated once from left to right, only a List can be spread, a pattern has at most one `..`, and coverage compares lengths.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "shape []",
+      "mode": "call",
+      "entry": "shape",
+      "args": [
+        {
+          "list": []
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "empty"
+        }
+      }
+    },
+    {
+      "name": "shape [10]",
+      "mode": "call",
+      "entry": "shape",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "10"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "one big"
+        }
+      }
+    },
+    {
+      "name": "shape [0]",
+      "mode": "call",
+      "entry": "shape",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "0"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "one"
+        }
+      }
+    },
+    {
+      "name": "shape [0, 5]",
+      "mode": "call",
+      "entry": "shape",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "5"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "zero at an end"
+        }
+      }
+    },
+    {
+      "name": "shape [5, 6, 0]",
+      "mode": "call",
+      "entry": "shape",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "5"
+            },
+            {
+              "int": "6"
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "zero at an end"
+        }
+      }
+    },
+    {
+      "name": "shape [1, 2]",
+      "mode": "call",
+      "entry": "shape",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "1 and 2"
+        }
+      }
+    },
+    {
+      "name": "shape [1, 2, 3, 4]",
+      "mode": "call",
+      "entry": "shape",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "string": "1 to 4"
+        }
+      }
+    },
+    {
+      "name": "middle []",
+      "mode": "call",
+      "entry": "middle",
+      "args": [
+        {
+          "list": []
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": []
+        }
+      }
+    },
+    {
+      "name": "middle [1]",
+      "mode": "call",
+      "entry": "middle",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "middle [1, 2]",
+      "mode": "call",
+      "entry": "middle",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": []
+        }
+      }
+    },
+    {
+      "name": "middle [1, 2, 3, 4]",
+      "mode": "call",
+      "entry": "middle",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "items take patterns",
+      "mode": "call",
+      "entry": "nested",
+      "args": [
+        {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "string": "a"
+                },
+                {
+                  "list": [
+                    {
+                      "int": "1"
+                    },
+                    {
+                      "int": "2"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "b"
+                },
+                {
+                  "list": []
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "c"
+                },
+                {
+                  "list": [
+                    {
+                      "int": "3"
+                    },
+                    {
+                      "int": "4"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "14"
+        }
+      }
+    },
+    {
+      "name": "one item",
+      "mode": "call",
+      "entry": "nested",
+      "args": [
+        {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "string": "a"
+                },
+                {
+                  "list": [
+                    {
+                      "int": "7"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    },
+    {
+      "name": "no arm but the last",
+      "mode": "call",
+      "entry": "nested",
+      "args": [
+        {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "string": "a"
+                },
+                {
+                  "list": [
+                    {
+                      "int": "7"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "string": "b"
+                },
+                {
+                  "list": []
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "as names the whole list",
+      "mode": "call",
+      "entry": "whole",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "3"
+                }
+              ]
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a name takes any list",
+      "mode": "call",
+      "entry": "whole",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "1"
+                }
+              ]
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "item by item",
+      "mode": "call",
+      "entry": "sum",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "3"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "10"
+        }
+      }
+    },
+    {
+      "name": "a pattern for every list may stand in a binding",
+      "mode": "call",
+      "entry": "unpacked",
+      "args": [
+        {
+          "list": [
+            {
+              "int": "4"
+            },
+            {
+              "int": "5"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "3"
+        }
+      }
+    }
+  ]
+}

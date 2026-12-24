@@ -62,7 +62,6 @@ const STD_CACHE: str = r#"// Keep the answers of an effect. `cached` answers a r
 import std/codec.{Codec, encode}
 import std/equal.{equal}
 import std/json.{Json, Object}
-import std/list
 import std/remote.{described}
 
 pub effect Cache =
@@ -80,10 +79,7 @@ fn kept<A>(operation: String, arguments: Json) -> A? requires { Cache, codec: Co
 // Is this the JSON of an `Err`? See std/codec.
 fn is_err(answer: Json) -> Bool {
     match answer {
-        Object(fields) => match list.get(fields, 0) {
-            Some(("Err", _)) => list.length(fields) == 1
-            _ => false
-        }
+        Object([("Err", _)]) => true
         _ => false
     }
 }
@@ -118,7 +114,7 @@ pub impl memory() for Cache {
         found
     }
     Store(operation, arguments, answer, seconds) => {
-        entries = list.append(entries, { operation: operation, arguments: arguments, answer: answer })
+        entries = [..entries, { operation: operation, arguments: arguments, answer: answer }]
     }
 }
 "#
@@ -337,7 +333,7 @@ pub effect Parameters =
 impl collecting_params() for Parameters {
     mut params: List<Param> = []
     Add(p) => {
-        params = list.append(params, p)
+        params = [..params, p]
     }
     All => params
 }
@@ -349,7 +345,7 @@ pub effect Commands =
 impl collecting_commands() for Commands {
     mut children: List<Command<Output>> = []
     Add(child) => {
-        children = list.append(children, child)
+        children = [..children, child]
     }
     All => children
 }
@@ -581,7 +577,7 @@ pub fn values_of(m: Matches, name: String) -> List<Value> {
     mut found: List<Value> = []
     for entry in m.values {
         entry.name == name ? {
-            found = list.append(found, entry.value)
+            found = [..found, entry.value]
         }
     }
     found
@@ -594,7 +590,7 @@ pub fn texts(m: Matches, name: String) -> List<String> {
     for value in values_of(m, name) {
         match value {
             Word(w) => {
-                found = list.append(found, w)
+                found = [..found, w]
             }
             _ => ()
         }
@@ -608,7 +604,7 @@ pub fn ints(m: Matches, name: String) -> List<Int> {
     for value in values_of(m, name) {
         match value {
             Number(n) => {
-                found = list.append(found, n)
+                found = [..found, n]
             }
             _ => ()
         }
@@ -648,16 +644,10 @@ pub fn count(m: Matches, name: String) -> Int {
 // The chosen command's path without the root, joined by spaces: `"remote add"`,
 // or `""` for the root itself.
 pub fn subcommand(m: Matches) -> String {
-    mut names: List<String> = []
-    mut first = true
-    for name in m.command {
-        first ? {
-            first = false
-        } ?? {
-            names = list.append(names, name)
-        }
+    match m.command {
+        [] => ""
+        [_, ..names] => string.join(names, " ")
     }
-    string.join(names, " ")
 }
 
 // --- help --------------------------------------------------------------------
@@ -672,7 +662,7 @@ pub fn help<A>(root: Command<A>, path: List<String>) -> String {
         match child_named(current, name) {
             Some(child) => {
                 current = child
-                names = list.append(names, name)
+                names = [..names, name]
                 scope = merge(scope, named_params(child))
             }
             None => ()
@@ -683,32 +673,19 @@ pub fn help<A>(root: Command<A>, path: List<String>) -> String {
 
 fn help_text<A>(c: Command<A>, path: List<String>, scope: List<Param>) -> String {
     let info = info_of(c)
-    mut lines: List<String> = []
-    lines = list.append(lines, info.about)
-    lines = list.append(lines, "")
-    lines = list.append(lines, usage_line(c, path, scope))
+    mut lines = [info.about, "", usage_line(c, path, scope)]
     let positionals = list_positionals(c)
     list.length(positionals) > 0 ? {
-        lines = list.append(lines, "")
-        lines = list.append(lines, "Arguments:")
-        lines = list.concat(lines, table(list.map(positionals, argument_row)))
+        lines = [..lines, "", "Arguments:", ..table(list.map(positionals, argument_row))]
     }
-    mut rows = list.map(scope, option_row)
-    rows = list.append(rows, ("-h, --help", "Print help"))
+    mut rows = [..list.map(scope, option_row), ("-h, --help", "Print help")]
     info.version == "" ? () ?? {
-        rows = list.append(rows, ("    --version", "Print version"))
+        rows = [..rows, ("    --version", "Print version")]
     }
-    lines = list.append(lines, "")
-    lines = list.append(lines, "Options:")
-    lines = list.concat(lines, table(rows))
+    lines = [..lines, "", "Options:", ..table(rows)]
     match c {
         Group(_, commands) => {
-            lines = list.append(lines, "")
-            lines = list.append(lines, "Commands:")
-            lines = list.concat(
-                lines,
-                table(list.map(commands, command_row)),
-            )
+            lines = [..lines, "", "Commands:", ..table(list.map(commands, command_row))]
         }
         Leaf(_, _) => ()
     }
@@ -733,17 +710,17 @@ fn usage_line<A>(c: Command<A>, path: List<String>, scope: List<Param>) -> Strin
     mut parts = [string.join(path, " ")]
     for p in scope {
         p.required ? {
-            parts = list.append(parts, "--{p.name} <{p.value_name}>")
+            parts = [..parts, "--{p.name} <{p.value_name}>"]
         }
     }
-    parts = list.append(parts, "[OPTIONS]")
+    parts = [..parts, "[OPTIONS]"]
     match c {
         Group(_, _) => {
-            parts = list.append(parts, "<COMMAND>")
+            parts = [..parts, "<COMMAND>"]
         }
         Leaf(_, _) => {
             for p in list_positionals(c) {
-                parts = list.append(parts, placeholder(p))
+                parts = [..parts, placeholder(p)]
             }
         }
     }
@@ -922,7 +899,7 @@ fn read_word<A>(state: State<A>, arg: String) -> Step<A> {
             Some(child) => {
                 mut next = state
                 next.current = child
-                next.path = list.append(state.path, arg)
+                next.path = [..state.path, arg]
                 next.scope = merge(state.scope, named_params(child))
                 Continue(next, 1)
             }
@@ -937,7 +914,7 @@ fn read_word<A>(state: State<A>, arg: String) -> Step<A> {
 
 fn positional<A>(state: State<A>, arg: String) -> State<A> {
     mut updated = state
-    updated.positionals = list.append(state.positionals, arg)
+    updated.positionals = [..state.positionals, arg]
     updated
 }
 
@@ -949,7 +926,7 @@ fn record<A>(state: State<A>, p: Param, raw: String, used: Int) -> Step<A> {
         match convert(p, raw) {
             Ok(value) => {
                 mut next = state
-                next.values = list.append(state.values, { name: p.name, value: value })
+                next.values = [..state.values, { name: p.name, value: value }]
                 Continue(next, used)
             }
             Err(ConversionFailed(message)) => Wrong(message, state)
@@ -1033,7 +1010,7 @@ fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
                 problem = Some("unexpected argument '{extra}'")
             }
             // Defaults and required parameters, in declaration order.
-            for p in list.concat(current.scope, list_positionals(state.current)) {
+            for p in [..current.scope, ..list_positionals(state.current)] {
                 problem == None && count_named(current.values, p.name) == 0 ? {
                     match p.fallback {
                         Some(raw) => match record(current, p, raw, 0) {
@@ -1082,7 +1059,7 @@ fn named_params<A>(c: Command<A>) -> List<Param> {
     mut found: List<Param> = []
     for p in info_of(c).params {
         p.role == Named ? {
-            found = list.append(found, p)
+            found = [..found, p]
         }
     }
     found
@@ -1092,7 +1069,7 @@ fn list_positionals<A>(c: Command<A>) -> List<Param> {
     mut found: List<Param> = []
     for p in info_of(c).params {
         p.role != Named ? {
-            found = list.append(found, p)
+            found = [..found, p]
         }
     }
     found
@@ -1119,10 +1096,10 @@ fn merge(outer: List<Param>, inner: List<Param>) -> List<Param> {
     for p in outer {
         let shadowed = long_param(inner, p.name) != None || (p.short != "" && short_param(inner, p.short) != None)
         shadowed ? () ?? {
-            kept = list.append(kept, p)
+            kept = [..kept, p]
         }
     }
-    list.concat(kept, inner)
+    [..kept, ..inner]
 }
 
 fn long_param(params: List<Param>, name: String) -> Param? {
@@ -1154,7 +1131,7 @@ fn param_names(params: List<Param>) -> List<String> {
 fn command_names<A>(commands: List<Command<A>>) -> List<String> {
     mut names: List<String> = []
     for c in commands {
-        names = list.append(names, name_of(c))
+        names = [..names, name_of(c)]
     }
     names
 }
@@ -1207,7 +1184,7 @@ fn distance(a: String, b: String) -> Int {
         for y in ys {
             let cost = x == y ? 0 ?? 1
             let best = min(min(previous[j + 1] + 1, row[j] + 1), previous[j] + cost)
-            row = list.append(row, best)
+            row = [..row, best]
             j = j + 1
         }
         previous = row
@@ -1250,12 +1227,12 @@ fn split_once(s: String, separator: String) -> (String, String?) {
     mut found = false
     for c in String.scalars(s) {
         found ? {
-            tail = list.append(tail, c)
+            tail = [..tail, c]
         } ?? {
             c == separator ? {
                 found = true
             } ?? {
-                before = list.append(before, c)
+                before = [..before, c]
             }
         }
     }
@@ -1278,25 +1255,24 @@ fn looks_numeric(arg: String) -> Bool {
 
 // An optional `+` or `-`, then one or more decimal digits.
 fn parse_int(s: String) -> Int? {
-    let cs = scalars(s)
-    let total = list.length(cs)
-    total == 0 ? None ?? {
-        let sign = cs[0] == "-" ? -1 ?? 1
-        let start = cs[0] == "-" || cs[0] == "+" ? 1 ?? 0
-        mut n = 0
-        mut ok = start < total
-        for c in iterate.drop(cs, start) {
-            match digit(c) {
-                Some(d) => {
-                    n = n * 10 + d
-                }
-                None => {
-                    ok = false
-                }
+    let (sign, digits) = match scalars(s) {
+        ["-", ..rest] => (-1, rest)
+        ["+", ..rest] => (1, rest)
+        all => (1, all)
+    }
+    mut n = 0
+    mut ok = digits != []
+    for c in digits {
+        match digit(c) {
+            Some(d) => {
+                n = n * 10 + d
+            }
+            None => {
+                ok = false
             }
         }
-        ok ? Some(sign * n) ?? None
     }
+    ok ? Some(sign * n) ?? None
 }
 
 fn digit(c: String) -> Int? {
@@ -1325,7 +1301,6 @@ fn list_has(words: List<String>, word: String) -> Bool {
 "#
 
 const STD_CODEC: str = r#"import std/json.{Json, Null, Integer, Real, Boolean, Text, Array, Object}
-import std/list
 
 pub error DecodeError(reason: String)
 
@@ -1410,8 +1385,8 @@ impl<T> Codec<T?> requires item: Codec<T> {
         Some(x) => Array([item.encode(x)])
     }
     decode(v) => match v {
-        Array(xs) ?> list.length(xs) == 0 => None
-        Array(xs) ?> list.length(xs) == 1 => item.decode(xs[0])!
+        Array([]) => None
+        Array([x]) => item.decode(x)!
         _ => DecodeError("expected a zero- or one-element array")
     }
     schema(depth) => depth <= 0 ? Truncated ?? SOption(item.schema(depth - 1))
@@ -1419,22 +1394,17 @@ impl<T> Codec<T?> requires item: Codec<T> {
 
 impl<T> Codec<List<T>> requires item: Codec<T> {
     encode(values) => {
-        mut xs = list.filled(list.length(values), Null)
-        mut i = 0
+        mut out = []
         for value in values {
-            xs[i] = item.encode(value)
-            i += 1
+            out = [..out, item.encode(value)]
         }
-        Array(xs)
+        Array(out)
     }
     decode(v) => match v {
-        Array(xs) ?> list.length(xs) == 0 => []
         Array(xs) => {
-            mut out = list.filled(list.length(xs), item.decode(xs[0])!)
-            mut i = 1
-            while i < list.length(xs) {
-                out[i] = item.decode(xs[i])!
-                i += 1
+            mut out = []
+            for x in xs {
+                out = [..out, item.decode(x)!]
             }
             out
         }
@@ -1446,7 +1416,7 @@ impl<T> Codec<List<T>> requires item: Codec<T> {
 impl<A, B> Codec<(A, B)> requires { first: Codec<A>, second: Codec<B> } {
     encode((x, y)) => Array([first.encode(x), second.encode(y)])
     decode(v) => match v {
-        Array(xs) ?> list.length(xs) == 2 => (first.decode(xs[0])!, second.decode(xs[1])!)
+        Array([x, y]) => (first.decode(x)!, second.decode(y)!)
         _ => DecodeError("expected an array of length 2")
     }
     schema(depth) => depth <= 0 ? {
@@ -1459,7 +1429,7 @@ impl<A, B> Codec<(A, B)> requires { first: Codec<A>, second: Codec<B> } {
 impl<A, B, C> Codec<(A, B, C)> requires { first: Codec<A>, second: Codec<B>, third: Codec<C> } {
     encode((x, y, z)) => Array([first.encode(x), second.encode(y), third.encode(z)])
     decode(v) => match v {
-        Array(xs) ?> list.length(xs) == 3 => (first.decode(xs[0])!, second.decode(xs[1])!, third.decode(xs[2])!)
+        Array([x, y, z]) => (first.decode(x)!, second.decode(y)!, third.decode(z)!)
         _ => DecodeError("expected an array of length 3")
     }
     schema(depth) => depth <= 0 ? {
@@ -1474,6 +1444,7 @@ type Members = List<(String, Json)>
 
 fn take_field(key: String, fields: Members) -> Result<(Json, Members), DecodeError> {
     mut found = None
+    mut others: Members = []
     for (name, value) in fields {
         name == key ? {
             match found {
@@ -1482,19 +1453,11 @@ fn take_field(key: String, fields: Members) -> Result<(Json, Members), DecodeErr
                     found = Some(value)
                 }
             }
+        } ?? {
+            others = [..others, (name, value)]
         }
     }
-    let value = found ?? DecodeError("missing field {key}")
-    mut tail = list.filled(list.length(fields) - 1, ("", Null))
-    mut i = 0
-    for entry in fields {
-        let (name, _) = entry
-        name != key ? {
-            tail[i] = entry
-            i += 1
-        }
-    }
-    (value, tail)
+    (found ?? DecodeError("missing field {key}"), others)
 }
 
 // Only real fields use Codec. A scoped override for a record must never
@@ -1510,7 +1473,10 @@ fn empty_record() -> {} {
 }
 
 fn no_fields(fields: Members) -> Result<{}, DecodeError> {
-    list.length(fields) == 0 ? empty_record() ?? DecodeError("unexpected field")
+    match fields {
+        [] => empty_record()
+        _ => DecodeError("unexpected field")
+    }
 }
 
 impl Fields<{}> {
@@ -1523,7 +1489,7 @@ impl<k, T, R> Fields<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Fields<R
     write(record) => {
         let { [k]: x, ..xs } = record
         let entry = (k, field.encode(x))
-        list.prepend(rest.write(xs), entry)
+        [entry, ..rest.write(xs)]
     }
     read(fields) => {
         let (part, more) = take_field(k, fields)!
@@ -1533,7 +1499,7 @@ impl<k, T, R> Fields<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Fields<R
     }
     describe_fields(depth) => {
         let entry = (k, field.schema(depth))
-        list.prepend(rest.describe_fields(depth), entry)
+        [entry, ..rest.describe_fields(depth)]
     }
 }
 
@@ -1550,7 +1516,7 @@ impl<k, T, R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Fields<R>
     encode(record) => {
         let { [k]: x, ..xs } = record
         let entry = (k, field.encode(x))
-        Object(list.prepend(rest.write(xs), entry))
+        Object([entry, ..rest.write(xs)])
     }
     decode(v) => match v {
         Object(fields) => {
@@ -1565,7 +1531,7 @@ impl<k, T, R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Fields<R>
         Truncated
     } ?? {
         let entry = (k, field.schema(depth - 1))
-        SObject(list.prepend(rest.describe_fields(depth - 1), entry))
+        SObject([entry, ..rest.describe_fields(depth - 1)])
     }
 }
 
@@ -1582,12 +1548,11 @@ impl<k, T, R> Codec<{ [k](T), ..R } as U> requires { payload: Codec<T>, rest: Co
         ..other => rest.encode(other)
     }
     decode(v) => match v {
-        Object(fields) ?> list.length(fields) == 1 => match fields[0] {
-            (tag, part) ?> tag == k => {
-                let x = payload.decode(part)!
-                U.[k](x)
-            }
-            _ => rest.decode(v)
+        Object([(tag, part)]) => tag == k ? {
+            let x = payload.decode(part)!
+            U.[k](x)
+        } ?? {
+            rest.decode(v)
         }
         _ => DecodeError("expected a single tagged property")
     }
@@ -1595,7 +1560,7 @@ impl<k, T, R> Codec<{ [k](T), ..R } as U> requires { payload: Codec<T>, rest: Co
         Truncated
     } ?? {
         match rest.schema(depth) {
-            SUnion(tags) => SUnion(list.prepend(tags, (k, payload.schema(depth - 1))))
+            SUnion(tags) => SUnion([(k, payload.schema(depth - 1)), ..tags])
             _ => Truncated
         }
     }
@@ -2233,81 +2198,38 @@ pub fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T> {
     }
 }
 
-// Transform and materialize in traversal order. Grow geometrically so each
-// callback runs once and no traversal is needed to determine the result size.
+// `transform` of each item of `source`, in traversal order.
 pub fn map<S, T, U, R>(source: S, transform: fn(T) -> U requires R) -> List<U>
     requires { Iterate<S, T>, R } {
-    mut n = 0
-    mut buffer = []
-    for input in source {
-        let item = transform(input)
-        n == length(buffer) ? {
-            mut grown = filled(2 * n + 1, item)
-            mut i = 0
-            while i < n {
-                grown[i] = buffer[i]
-                i += 1
-            }
-            buffer = grown
-        }
-        buffer[n] = item
-        n += 1
+    mut out = []
+    for item in source {
+        out = [..out, transform(item)]
     }
-    match get(buffer, 0) {
-        None => []
-        Some(first) => {
-            mut out = filled(n, first)
-            mut i = 0
-            while i < n {
-                out[i] = buffer[i]
-                i += 1
-            }
-            out
-        }
-    }
+    out
 }
 
 // `items` followed by `item`.
 pub fn append<T>(items: List<T>, item: T) -> List<T> {
-    concat(items, [item])
+    [..items, item]
 }
 
 // `item` followed by `items`.
 pub fn prepend<T>(items: List<T>, item: T) -> List<T> {
-    concat([item], items)
+    [item, ..items]
 }
 
 // The items of `front`, then those of `back`.
 pub fn concat<T>(front: List<T>, back: List<T>) -> List<T> {
-    flatten([front, back])
+    [..front, ..back]
 }
 
 // The items of each list in `lists`, in order.
 pub fn flatten<T>(lists: List<List<T>>) -> List<T> {
-    mut total = 0
-    mut seed = None
+    mut out = []
     for inner in lists {
-        for item in inner {
-            total == 0 ? {
-                seed = Some(item)
-            }
-            total += 1
-        }
+        out = [..out, ..inner]
     }
-    match seed {
-        None => []
-        Some(item) => {
-            mut out = filled(total, item)
-            mut i = 0
-            for inner in lists {
-                for item in inner {
-                    out[i] = item
-                    i += 1
-                }
-            }
-            out
-        }
-    }
+    out
 }
 
 // `numbers` in ascending order.
@@ -2361,32 +2283,16 @@ pub fn sort_by<T, R>(items: List<T>, less: fn(T, T) -> Bool requires R) -> List<
 // The items for which `keep` holds, then the others, each in their original order.
 // `keep` is called once per item, in order.
 pub fn partition<T, R>(items: List<T>, keep: fn(T) -> Bool requires R) -> (List<T>, List<T>) requires R {
-    let verdicts = map(items, keep)
-    mut kept = 0
-    for verdict in verdicts {
-        verdict ? {
-            kept += 1
+    mut yes = []
+    mut no = []
+    for item in items {
+        keep(item) ? {
+            yes = [..yes, item]
+        } ?? {
+            no = [..no, item]
         }
     }
-    match get(items, 0) {
-        None => ([], [])
-        Some(seed) => {
-            mut yes = filled(kept, seed)
-            mut no = filled(length(items) - kept, seed)
-            mut y = 0
-            mut i = 0
-            for item in items {
-                verdicts[i] ? {
-                    yes[y] = item
-                    y += 1
-                } ?? {
-                    no[i - y] = item
-                }
-                i += 1
-            }
-            (yes, no)
-        }
-    }
+    (yes, no)
 }
 
 fn smaller(a: Int, b: Int) -> Int {
@@ -2407,8 +2313,6 @@ const STD_OPTION: str = r#"// std/option: working with optional values, `A?` (`O
 // Callbacks run at most once, only when the docs say so, and the call requires
 // whatever the callback requires (`requires R`). A callback's whole answer is the
 // payload: `map(Some(1), f)` where `f` fails yields `Some(Err(...))`.
-
-import std/list
 
 // Whether `o` holds a value.
 pub fn is_some<A>(o: A?) -> Bool {
@@ -2489,51 +2393,24 @@ pub fn to_list<A>(o: A?) -> List<A> {
 
 // The present values of `items`, in order.
 pub fn values<A>(items: List<A?>) -> List<A> {
-    mut count = 0
-    mut seed = None
+    mut out = []
     for item in items {
         match item {
             Some(value) => {
-                count += 1
-                is_none(seed) ? {
-                    seed = Some(value)
-                } ?? ()
+                out = [..out, value]
             }
             None => ()
         }
     }
-    match seed {
-        None => []
-        Some(first) => {
-            mut out = list.filled(count, first)
-            mut i = 0
-            for item in items {
-                match item {
-                    Some(value) => {
-                        out[i] = value
-                        i += 1
-                    }
-                    None => ()
-                }
-            }
-            out
-        }
-    }
+    out
 }
 
 // Calls `f` on each item in order and collects the values, or stops at the first
 // `None` and returns `None` (the remaining items are not visited).
 pub fn traverse<A, B, R>(items: List<A>, f: fn(A) -> B? requires R) -> List<B>? requires R {
     mut out = []
-    mut i = 0
     for item in items {
-        let value = f(item)?
-        i == 0 ? {
-            out = list.filled(list.length(items), value)
-        } ?? {
-            out[i] = value
-        }
-        i += 1
+        out = [..out, f(item)?]
     }
     out
 }
@@ -2597,7 +2474,6 @@ const STD_PROPERTY: str = r#"// std/property: property tests. A body draws its o
 
 import std/display.{Display, display}
 import std/int.{clamp, min, mod_floor}
-import std/list.{append, concat}
 import std/string
 import std/test.{Assert, expect, fail}
 
@@ -2663,7 +2539,7 @@ pub fn option_of<A, R>(item: fn() -> A requires R) -> A? requires { Draw, R } {
 pub fn list_of<A, R>(max: Int, item: fn() -> A requires R) -> List<A> requires { Draw, R } {
     mut items: List<A> = []
     while List.length(items) < max && Draw.Pick(max / 2 + 2) > 0 {
-        items = append(items, item())
+        items = [..items, item()]
     }
     items
 }
@@ -2791,35 +2667,29 @@ impl judging() for Assert {
 
 impl drawing(from: Source) for Draw {
     mut source = from
-    // The first `used` items; doubled when full, so a long run stays linear.
-    mut buffer = [0]
-    mut used = 0
+    mut tape: List<Int> = []
     mut notes: List<String> = []
     mut fits = true
 
     Pick(bound), resume => {
         bound < 1 ? {
             let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
-            { verdict: verdict, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+            { verdict: verdict, tape: tape, notes: notes, rest: source, fits: fits }
         } ?? {
             let answer = next(source, bound)
             source = answer.rest
-            used == List.length(buffer) ? {
-                buffer = concat(buffer, buffer)
-            }
-            buffer[used] = answer.value
-            used += 1
+            tape = [..tape, answer.value]
             fits = fits && answer.fits
             resume(answer.value)
         }
     }
     Note(line) => {
-        notes = append(notes, line)
+        notes = [..notes, line]
     }
     Discard, _ => {
-        { verdict: Verdict.Gave_up, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+        { verdict: Verdict.Gave_up, tape: tape, notes: notes, rest: source, fits: fits }
     }
-    return(verdict) => { verdict: verdict, tape: front(buffer, used), notes: notes, rest: source, fits: fits }
+    return(verdict) => { verdict: verdict, tape: tape, notes: notes, rest: source, fits: fits }
 }
 
 fn run_from(source: Source, body: fn() -> () requires { Draw, Assert }) -> Run {
@@ -3114,8 +2984,6 @@ const STD_RESULT: str = r#"// std/result: working with results, `Result<A, E>` (
 // written in this revision (`error-type-position`); the inferred types are the
 // ones in the comments.
 
-import std/list
-
 // Whether `r` is `Ok`.
 // is_ok: fn(Result<A, E>) -> Bool
 pub fn is_ok(r) {
@@ -3168,36 +3036,16 @@ pub fn and_then(r, f) {
 // The success values of `results`, in order; errors are skipped.
 // values: fn(List<Result<A, E>>) -> List<A>
 pub fn values(results) {
-    mut count = 0
-    mut seed = None
+    mut out = []
     for r in results {
         match r {
             Ok(value) => {
-                count == 0 ? {
-                    seed = Some(value)
-                }
-                count += 1
+                out = [..out, value]
             }
             Err(_) => ()
         }
     }
-    match seed {
-        None => []
-        Some(value) => {
-            mut out = list.filled(count, value)
-            mut i = 0
-            for r in results {
-                match r {
-                    Ok(v) => {
-                        out[i] = v
-                        i += 1
-                    }
-                    Err(_) => ()
-                }
-            }
-            out
-        }
-    }
+    out
 }
 
 // Calls `f` on each item in order and collects the values, or stops at the first
@@ -3205,15 +3053,8 @@ pub fn values(results) {
 // traverse: fn(List<A>, fn(A) -> Result<B, E> requires R) -> Result<List<B>, E> requires R
 pub fn traverse(items, f) {
     mut out = []
-    mut i = 0
     for item in items {
-        let value = f(item)!
-        i == 0 ? {
-            out = list.filled(list.length(items), value)
-        } ?? {
-            out[i] = value
-        }
-        i += 1
+        out = [..out, f(item)!]
     }
     out
 }
@@ -3373,7 +3214,7 @@ impl work<A, B>(items: List<A>) for Work<A, B> {
         }
     }
     Done(at, answer) => {
-        answers = list.append(answers, (at, answer))
+        answers = [..answers, (at, answer)]
     }
     Answers => answers
 }
@@ -3425,7 +3266,6 @@ const STD_TEST: str = r#"// std/test: named test cases grouped into suites, run 
 
 import std/display.{Display}
 import std/equal.{Equal}
-import std/list.{append, prepend}
 
 // One failed assertion: which assertion of its case (1-based, counting passed ones)
 // and what it says.
@@ -3618,7 +3458,7 @@ fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
         Fail(message), k => {
             let rest = k(())
             let failure = { check: 0 - rest.checks - 1, message: message }
-            { checks: rest.checks + 1, failures: prepend(rest.failures, failure), stopped: rest.stopped }
+            { checks: rest.checks + 1, failures: [failure, ..rest.failures], stopped: rest.stopped }
         }
         Stop(message), _ => {
             { checks: 1, failures: [{ check: -1, message: message }], stopped: true }
@@ -3651,7 +3491,7 @@ pub fn outcomes(suites: List<Suite>) -> List<Outcome> {
     mut all: List<Outcome> = []
     for s in suites {
         for case in s.tests {
-            all = append(all, run_test(s.name, case))
+            all = [..all, run_test(s.name, case)]
         }
     }
     all
@@ -3693,28 +3533,28 @@ pub fn report(results: List<Outcome>) -> List<String> {
             None => false
         }
         same == false ? {
-            lines = append(lines, "suite {o.suite}")
+            lines = [..lines, "suite {o.suite}"]
             current = Some(o.suite)
         }
         match o.status {
             Passed => {
                 passed += 1
-                lines = append(lines, "  ok   {o.name}")
+                lines = [..lines, "  ok   {o.name}"]
             }
             Skipped => {
                 skipped += 1
-                lines = append(lines, "  skip {o.name}")
+                lines = [..lines, "  skip {o.name}"]
             }
             Failed => {
                 failed += 1
-                lines = append(lines, "  FAIL {o.name}")
+                lines = [..lines, "  FAIL {o.name}"]
                 for f in o.failures {
-                    lines = append(lines, "       check {f.check}: {f.message}")
+                    lines = [..lines, "       check {f.check}: {f.message}"]
                 }
             }
         }
     }
-    append(lines, count_line(passed, failed, skipped, List.length(results)))
+    [..lines, count_line(passed, failed, skipped, List.length(results))]
 }
 
 // Runs every case of every suite, in order. `Ok` with the count line of the report
@@ -3733,7 +3573,7 @@ pub fn failure_lines(results: List<Outcome>) -> List<String> {
     mut lines: List<String> = []
     for o in results {
         for f in o.failures {
-            lines = append(lines, "{o.suite} > {o.name}: check {f.check}: {f.message}")
+            lines = [..lines, "{o.suite} > {o.name}: check {f.check}: {f.message}"]
         }
     }
     lines

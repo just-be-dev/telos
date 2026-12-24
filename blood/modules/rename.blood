@@ -451,6 +451,14 @@ fn Renamer.pattern(mut r: Renamer, mut p: ast.Pattern) {
             if rest is .Some(n) { r.local(n.name) }
             .Record { fields: move list, rest: move rest }
         }
+        .List { before, rest, after } => {
+            let first = move before
+            let last = move after
+            r.patterns(mut first)
+            if rest is .Some(n) { r.local(n.name) }
+            r.patterns(mut last)
+            .List { before: move first, rest: move rest, after: move last }
+        }
     }
 }
 
@@ -665,6 +673,7 @@ fn Renamer.expr(mut r: Renamer, mut e: ast.Expr) {
             .Interp(move out)
         }
         .List(items) => .List(r.in_exprs(move items))
+        .Spread(x) => .Spread(r.in_box(move x))
         .Tuple(items) => .Tuple(r.in_exprs(move items))
         .Provision(items) => .Provision(r.in_exprs(move items))
         .Block(b) => .Block(r.in_block(move b))
