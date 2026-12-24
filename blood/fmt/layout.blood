@@ -41,9 +41,9 @@ fn leads(tokens: Vec<syntax.LayoutToken>) -> Vec<Lead> {
     out
 }
 
-fn opens(t: syntax.LayoutToken) -> bool { t.role == .GenericOpen || t.text == "(" || t.text == "[" || t.text == "{" }
+fn opens(t: syntax.LayoutToken) -> bool { t.role == .GenericOpen || t.role != .ModulePath && (t.text == "(" || t.text == "[" || t.text == "{") }
 
-fn closes(t: syntax.LayoutToken) -> bool { t.role == .GenericClose || t.text == ")" || t.text == "]" || t.text == "}" }
+fn closes(t: syntax.LayoutToken) -> bool { t.role == .GenericClose || t.role != .ModulePath && (t.text == ")" || t.text == "]" || t.text == "}") }
 
 /// Which block braces have their own lines: those with a line break inside, and those of a top-level declaration.
 /// Any other block written on one line stays there.
@@ -69,17 +69,17 @@ fn wraps(tokens: Vec<syntax.LayoutToken>) -> Vec<bool> {
 
 /// Whether there is no space between two tokens on the same line.
 fn tight(left: syntax.LayoutToken, right: syntax.LayoutToken) -> bool {
-    if right.role == .Comment || left.role == .Comment { return false }
+    if right.role == .Comment || left.role == .Comment || right.role == .ModulePath || left.role == .ModulePath { return false }
     // Never turn two separate postfix operators into one.
     if left.text == "?" && (right.text == "?" || right.text == ".") { return right.adjacent }
     if right.role == .Joined { return true }
     if right.role == .Infix || left.role == .Joined { return false }
     match right.role {
-        .Tight | .Range | .GenericOpen | .GenericClose | .CallOpen | .IndexOpen | .Postfix | .ImportClose => return true
+        .Range | .GenericOpen | .GenericClose | .CallOpen | .IndexOpen | .Postfix | .ImportClose => return true
         _ => {}
     }
     match left.role {
-        .Tight | .Range | .GenericOpen | .Prefix | .ImportOpen => return true
+        .Range | .GenericOpen | .Prefix | .ImportOpen => return true
         _ => {}
     }
     if left.text == ".." { return true }
@@ -104,6 +104,7 @@ fn continues(previous: syntax.LayoutToken, t: syntax.LayoutToken) -> bool {
         "requires" | "->" | "|>" | "<|" | "<-" | "given" => return true
         _ => {}
     }
+    if previous.role == .ModulePath { return false }
     previous.text == "=" || previous.text == "=>" || previous.text == "->"
 }
 
@@ -130,7 +131,7 @@ pub fn layout(tokens: Vec<syntax.LayoutToken>) -> str {
     let after_open = false
     for i in 0..tokens.len() {
         let role = tokens[i].role
-        if role == .ClosureParen || leads[i] == .Dropped { continue }
+        if role == .ClosureParen || role == .ImportDot || leads[i] == .Dropped { continue }
         if previous is .Some(p) {
             let closing = closes(tokens[i])
             let empty = tokens[p].role == .BlockOpen && role == .BlockClose

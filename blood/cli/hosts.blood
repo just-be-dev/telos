@@ -49,7 +49,7 @@ fn find(declared: Vec<str>, spelling: str) -> Found {
     for d in declared {
         if !d.starts_with("$name@") { continue }
         if dot.is_some() && d == "$name@$module" { return .Effect(d.clone()) }
-        if dot.is_none() || d.ends_with("/$module") { imported.push(d.clone()) }
+        if dot.is_none() || d.ends_with("/$module") || modules.short_name(d[name.len() + 1..d.len()]) == module { imported.push(d.clone()) }
     }
     if imported.is_empty() { return .Undeclared }
     let full = std.text.join([spell(d) for d in imported], " or ")

@@ -12,8 +12,10 @@ pub enum LayoutRole {
     BlockClose
     ImportOpen
     ImportClose
-    /// A module path separator.
-    Tight
+    /// What an import names, whatever characters it has.
+    ModulePath
+    /// The `.` between a module path and its braces, which older programs have.
+    ImportDot
     ConstructorDot
     Prefix
     Range
@@ -49,7 +51,8 @@ pub fn LayoutRole.constructor(r: LayoutRole) -> str {
         .BlockClose => "BlockClose"
         .ImportOpen => "ImportOpen"
         .ImportClose => "ImportClose"
-        .Tight => "PathSeparator"
+        .ModulePath => "ModulePath"
+        .ImportDot => "ImportDot"
         .ConstructorDot => "ConstructorDot"
         .Prefix => "PrefixMinus"
         .Range => "RangeOp"

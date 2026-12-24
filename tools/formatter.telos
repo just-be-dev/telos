@@ -10,7 +10,8 @@ pub type Role =
     | BlockClose
     | ImportOpen
     | ImportClose
-    | PathSeparator
+    | ModulePath
+    | ImportDot
     | PrefixMinus
     | ConstructorDot
     | RangeOp
@@ -70,11 +71,11 @@ fn leads(tokens: List<Token>) -> List<Lead> {
 }
 
 fn opening(t: Token) -> Bool {
-    t.text == "(" || t.text == "[" || t.text == "\{" || t.role == GenericOpen
+    t.role != ModulePath && (t.text == "(" || t.text == "[" || t.text == "\{") || t.role == GenericOpen
 }
 
 fn closing(t: Token) -> Bool {
-    t.text == ")" || t.text == "]" || t.text == "}" || t.role == GenericClose
+    t.role != ModulePath && (t.text == ")" || t.text == "]" || t.text == "}") || t.role == GenericClose
 }
 
 // Decide which block braces have a line break inside them. A block written on
@@ -113,7 +114,7 @@ fn wraps(tokens: List<Token>) -> List<Bool> {
 // Whether there should be no space between two tokens on the same line.
 // String literals and comments are never inspected or rewritten.
 fn tight(left: Token, right: Token) -> Bool {
-    right.role == Comment || left.role == Comment ? {
+    right.role == Comment || left.role == Comment || right.role == ModulePath || left.role == ModulePath ? {
         return false
     }
     // Never accidentally turn two separate postfix operators into one.
@@ -126,7 +127,7 @@ fn tight(left: Token, right: Token) -> Bool {
     right.role == Infix || left.role == Joined ? {
         return false
     }
-    right.role == PathSeparator || left.role == PathSeparator || right.role == RangeOp || left.role == RangeOp ? {
+    right.role == RangeOp || left.role == RangeOp ? {
         return true
     }
     right.role == GenericOpen || right.role == GenericClose ? {
@@ -201,7 +202,7 @@ pub fn format(tokens: List<Token>) -> String {
         let lead = leads[n]
         let wrap = wraps[n]
         n += 1
-        token.role == ClosureParen || lead == Dropped ? {
+        token.role == ClosureParen || token.role == ImportDot || lead == Dropped ? {
             continue
         }
         mut separator = ""
@@ -226,7 +227,7 @@ pub fn format(tokens: List<Token>) -> String {
                 let signature = token.text == "requires" || token.text == "->"
                 let operator = token.text == "|>" || token.text == "<|" || token.text == "<-" || token.text == "given"
                 let variant = token.role == Variant || token.role == VariantFirst || token.role == VariantOnly
-                let continuation = variant || signature || operator || previous.text == "=" || previous.text == "=>" || previous.text == "->"
+                let continuation = variant || signature || operator || previous.role != ModulePath && (previous.text == "=" || previous.text == "=>" || previous.text == "->")
                 line_level = continuation && closing(token) == false ? {
                     closing_level + 1
                 } ?? {

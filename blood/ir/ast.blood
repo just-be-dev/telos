@@ -598,8 +598,12 @@ pub enum Visibility {
 @derive(Eq)
 pub struct Import {
     pub public: Option<core.Span>
-    pub path: Vec<Ident>
-    pub alias: Option<Ident>
+    /// The module as the program names it, without quotes and escapes. Only a host knows what it means.
+    pub path: str
+    /// Where `path` is written, quotes included.
+    pub place: core.Span
+    /// What a qualified import calls the module: its `as`, or the last piece of `path`.
+    pub name: Option<Ident>
     pub items: Option<Vec<ImportItem>>
     pub span: core.Span
 }

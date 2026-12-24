@@ -40,7 +40,10 @@ export interface ModuleResolveRequest {
   readonly ticket: number;
   /** The importing module's canonical id; `null` for the entry. */
   readonly importer: string | null;
-  /** The path as written, segments joined by `/` (`counters/local`). */
+  /**
+   * What the import names, as written but without quotes: `counters/local`, a URL, any
+   * text. Only the loader gives it a meaning.
+   */
   readonly specifier: string;
   readonly at?: ImportSite;
 }

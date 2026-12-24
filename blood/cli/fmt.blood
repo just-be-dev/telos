@@ -72,6 +72,7 @@ fn neighbours(file: str, source: core.Source) -> Vec<modules.Neighbour> needs { 
         if here.byte(end) == '/' { roots.push(here[..end + 1].clone()) }
     }
     for specifier in paths {
+        if telos.load.refusal(specifier).is_some() { continue }
         let texts: Vec<str> = []
         for root in roots {
             let text = try telos.load.read_file("$root$specifier.telos")

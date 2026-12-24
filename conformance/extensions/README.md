@@ -171,7 +171,7 @@ them), with a summary in place of the bullet text; `--readme` skips them.
 | `concurrency-cleanup-durability` | 6 | 8 | 10 |
 | `numerics` | 6 | 1 | 0 |
 | `indexed-lists` (added) | 6 | 10 | 0 |
-| `modules` (added) | 9 | 18 | 0 |
+| `modules` (added) | 11 | 22 | 0 |
 | `ranges` (added) | 4 | 10 | 0 |
 | `list-spread` (added) | 3 | 9 | 0 |
 | `iteration-views` (added) | 2 | 5 | 0 |

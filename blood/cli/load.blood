@@ -4,8 +4,8 @@
 /// The entry `app/main.telos` is the module `main` and `import counters/local` names
 /// `app/counters/local.telos`, whatever module writes it: a logical path is relative to the root, so
 /// it is also the module's canonical id. A script on standard input resolves its imports against the
-/// working directory. Imports stay under the root: a logical path has no `.` or `..` segment, and a
-/// file reached through a symbolic link that leaves the root does not resolve.
+/// working directory. Imports stay under the root: `refusal` keeps out URLs and paths with a `.`, a `..` or an empty
+/// segment, and a file reached through a symbolic link that leaves the root does not resolve.
 namespace telos.load
 
 /// The `FILE` operand that means standard input, and the name diagnostics use for it.
@@ -111,7 +111,7 @@ fn load_graph(entry: str, paths: FileHost, mut files: watch.Files) -> modules.Li
                     .Ok(id) => answered = try graph.resolved(ticket, id)
                     .Err(e) => {
                         let path = paths.path(specifier)
-                        files.add(path, watch.content_of(path))
+                        if refusal(specifier).is_none() { files.add(path, watch.content_of(path)) }
                         answered = try graph.failed(ticket, e.reason.clone())
                     }
                 }
@@ -169,6 +169,16 @@ pub fn FileHost.of(file: str, text: str) -> FileHost { FileHost { root: parent(f
 
 fn FileHost.path(h: FileHost, id: str) -> str { if h.root.ends_with("/") { "${h.root}$id.telos" } else { "${h.root}/$id.telos" } }
 
+/// Why no file can be the module that an import names `path`.
+pub fn refusal(path: str) -> Option<str> {
+    if path.contains("://") { return .Some("telos reads modules from files, not from URLs") }
+    if path.contains("\0") { return .Some("a file name has no NUL character") }
+    for piece in path.split("/") {
+        if piece.is_empty() || piece == "." || piece == ".." { return .Some("telos looks for modules from the folder of the main file, so a path has names between slashes and no `.` or `..`") }
+    }
+    .None
+}
+
 /// The resolved path of the file `path` leads to, if it is a file.
 fn regular(path: str) -> Option<str> needs { std.sys.Fs } {
     let found = try std.sys.Fs.resolve(path)
@@ -181,9 +191,9 @@ fn regular(path: str) -> Option<str> needs { std.sys.Fs } {
 pub layer modules.Host.Files(move h: FileHost): modules.Host needs { std.sys.Fs } {
     fn resolve(importer: Option<str>, specifier: str) -> str fails { modules.Refusal } {
         if importer.is_none() || specifier == h.id { return if importer.is_none() { h.id.clone() } else { specifier.clone() } }
-        // The parser admits only identifiers between slashes, so no segment is empty, `.` or `..`.
+        if refusal(specifier) is .Some(reason) { fail modules.Refusal { reason: reason.clone() } }
         let path = h.path(specifier)
-        let .Some(file) = regular(path) else { fail modules.Refusal { reason: "no file $path" } }
+        let .Some(file) = regular(path) else { fail modules.Refusal { reason: if specifier.ends_with(".telos") { "no file $path: leave out .telos" } else { "no file $path" } } }
         // Containment: the file itself, symbolic links followed, is under the root.
         let root = try std.sys.Fs.resolve(h.root)
         if root is .Ok(r) { if file.starts_with(if r.ends_with("/") { r.clone() } else { "$r/" }) { return specifier.clone() } }

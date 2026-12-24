@@ -305,8 +305,8 @@ test "only the names of the program's modules are respelled" {
 test "a module's id can be anything the host calls it" {
     let ids: Vec<str> = ["main", "https://example.com/geo.telos", "https://esm.sh/geo@1.2/mod.telos", "my shapes/geo", "https://example.com/geo"]
     for t in [
-        ("expected Shape@https://example.com/geo.telos, found Int", "expected geo.telos.Shape, found Int")
-        ("got f@https://esm.sh/geo@1.2/mod.telos", "got mod.telos.f")
+        ("expected Shape@https://example.com/geo.telos, found Int", "expected geo.Shape, found Int")
+        ("got f@https://esm.sh/geo@1.2/mod.telos", "got mod.f")
         ("Shape@my shapes/geo or Shape@https://example.com/geo", "geo.Shape or geo.Shape")
     ] { assert source_names(t.0, "main", ids) == t.1 }
 }
