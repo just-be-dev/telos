@@ -12,6 +12,7 @@ Everything the Rust runtime does for a checked artifact is ported, tasks and act
     fast.blood      the dispatch loop: what needs only registers and the heap
     step.blood      every instruction, whole; `fast` stops before one that it cannot finish
     machine.blood   transitions: run a unit, deliver a value, unwind an error or a transfer
+    delegate.blood  tasks without a body, and who can still resolve them (it asks jit/live.blood what a frame may still read)
     trace.blood     what a tracing host is told (../docs/tracing.md)
 
 - A frame is a heap object: `[below, pc, registers...]`. The collector traces it like any other, and a continuation

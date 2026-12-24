@@ -11,6 +11,8 @@
 namespace rt
 
 pub const NO_TASK: u64 = 0xFFFF_FFFF
+/// The key of no decision.
+const NO_WAIT: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 const TS_READY: u64 = 0
 const TS_RUNNING: u64 = 1
@@ -19,6 +21,8 @@ const TS_PARKED: u64 = 2
 const TS_DONE: u64 = 3
 /// Reclaimed with its scope.
 const TS_GONE: u64 = 4
+/// Has no body: `resolve_task` ends it, or its scope does.
+const TS_DELEGATED: u64 = 5
 
 const CN_NONE: u64 = 0
 const CN_REQUESTED: u64 = 1
@@ -91,6 +95,12 @@ struct Task {
     joiners: Vec<(u64, u64)>
     /// Its own span while it runs, in a traced run.
     span: u64
+    /// Whether its resolver was called, also after its scope closed.
+    resolved: bool = false
+    /// Of a delegated task: the function that makes its resolver's answers, and a wait of whoever has the resolver, as last
+    /// looked up (delegate.blood).
+    outcome: u64 = 0
+    held: u64 = NO_WAIT
 }
 
 struct TaskScope {
@@ -153,6 +163,12 @@ pub struct Sched {
     inbox: Vec<HostEvent>
     /// Outstanding host requests, in issue order.
     pub host: Vec<HostWait>
+    /// The delegated tasks that nobody resolved yet.
+    delegated: Vec<u64>
+    /// By the instruction in front of which code waits, what it may still read (delegate.blood). `live` is the last unit's.
+    reads: Map<u64, Vec<u64>>
+    outer: Map<u64, Vec<(u64, u64)>>
+    live: Option<Live>
     next_request: u64
     /// The requests issued since the host last took them (host.blood), withdrawn ones too.
     issued: Vec<HostRequest>
@@ -165,7 +181,7 @@ pub struct Sched {
 fn Sched.new() -> Sched {
     Sched {
         forked: false, tasks: [], scopes: [], mailboxes: [], ready: [], ready_at: 0, current: NO_TASK, woken: [], inbox: []
-        host: [], next_request: 0, issued: [], withdrawn: [], failing: .None
+        host: [], delegated: [], reads: Map.new(), outer: Map.new(), live: .None, next_request: 0, issued: [], withdrawn: [], failing: .None
     }
 }
 
@@ -174,12 +190,16 @@ fn Sched.new() -> Sched {
 
 // --- tasks and turns --------------------------------------------------------------------------
 
+fn new_task(move path: Vec<u32>, scope: u64, move fiber: Fiber, state: u64) -> Task {
+    Task {
+        path: move path, scope, fiber: move fiber, state, generation: 0, forks: 0, scopes: [], cancel: CN_NONE
+        resume: wake_of(W_NONE), exit: EX_NONE, exit_value: UNIT, joiners: [], span: 0
+    }
+}
+
 fn spawn(mut m: Machine, move path: Vec<u32>, scope: u64, move fiber: Fiber) -> u64 {
     let id = m.sched.tasks.len()
-    m.sched.tasks.push(Task {
-        path: move path, scope, fiber: move fiber, state: TS_READY, generation: 0, forks: 0, scopes: [], cancel: CN_NONE
-        resume: wake_of(W_NONE), exit: EX_NONE, exit_value: UNIT, joiners: [], span: 0
-    })
+    m.sched.tasks.push(new_task(move path, scope, move fiber, TS_READY))
     m.sched.ready.push(id)
     id
 }
@@ -282,6 +302,7 @@ fn request_cancel(mut m: Machine, root: u64) {
     let work: Vec<u64> = [root]
     while (try work.pop()).ok() is .Some(id) {
         let state = m.sched.tasks[id].state
+        if state == TS_DELEGATED { let _ = resolve_task(mut m, id, EX_CANCELLED, UNIT) }
         if state >= TS_DONE || m.sched.tasks[id].cancel != CN_NONE { continue }
         m.sched.tasks[id].cancel = CN_REQUESTED
         if within(m, if id == m.sched.current { m.k } else { m.sched.tasks[id].fiber.k }, F_RELEASE) {
@@ -341,6 +362,17 @@ fn fork_into(mut m: Machine, scope: u64, move fiber: Fiber) -> u64 fails { Trap 
     id
 }
 
+/// Make a task without a body in `scope`. The scope doesn't wait for it: once no child is live, nobody can still join it.
+fn delegate_into(mut m: Machine, scope: u64) -> u64 fails { Trap } {
+    let owner = current_task(mut m)?
+    if !m.sched.scopes[scope].open { fail misuse(mut m, "Unknown") }
+    if m.sched.scopes[scope].owner != owner { fail misuse(mut m, "NotScopeOwner") }
+    let id = m.sched.tasks.len()
+    m.sched.tasks.push(new_task([], scope, idle_fiber(), TS_DELEGATED))
+    m.sched.scopes[scope].children.push(id)
+    id
+}
+
 /// Close the current task's innermost scope. `false`: children are still live and the owner is
 /// parked until the last one exits. Otherwise the scope is gone, its children are reclaimed
 /// and `failures` holds what they failed with.
@@ -359,6 +391,7 @@ fn close_scope(mut m: Machine, scope: u64, mut failures: Vec<u64>) -> bool fails
     for i in 0..m.sched.scopes[scope].failures.len() { failures.push(m.sched.scopes[scope].failures[i]) }
     for i in 0..m.sched.scopes[scope].children.len() {
         let c = m.sched.scopes[scope].children[i]
+        if m.sched.tasks[c].state == TS_DELEGATED { m.sched.delegated.retain { d => d != c } }
         m.sched.tasks[c].state = TS_GONE
         m.sched.tasks[c].path = []
         m.sched.tasks[c].exit = EX_NONE

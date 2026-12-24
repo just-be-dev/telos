@@ -18,10 +18,10 @@ fn Checker.task_member(c: Checker, callee: ast.Expr) -> str {
     ""
 }
 
-/// Whether `callee` is `tasks.Fork` on a scope value.
-fn Checker.is_scope_fork(c: Checker, callee: ast.Expr) -> bool {
+/// Whether `callee` is `tasks.Fork` on a scope value, or another `member` of it.
+fn Checker.is_scope_member(c: Checker, callee: ast.Expr, member: str) -> bool {
     let .Member { object, name } = callee.kind else { return false }
-    if name.name != "Fork" { return false }
+    if name.name != member { return false }
     let .Var(n) = object.view().kind else { return false }
     let .Some(local) = c.scope.lookup(n) else { return false }
     if c.store.prune(local.ty) is .Union(u, _) { u == TASK_SCOPE } else { false }
@@ -93,6 +93,26 @@ fn Checker.task_fork(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     .Union(TASK, [done.ret.clone()])
 }
 
+/// `Task.Delegate` or `tasks.Delegate`: a task without a body, and the resolver that finishes it. Joining it gives `Err(Abandoned)`
+/// when nobody can resolve it any more.
+fn Checker.task_delegate(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+    if c.task_scopes.is_empty() { c.error(CONTROL, "Task.Delegate makes a task in the enclosing Task.scope; use it inside a Task.scope callback (§9)", at) }
+    let given: Vec<Ty> = []
+    for a in args { if a is .Expr(x) { given.push(c.expr(x)) } }
+    if given.len() != 2 { return .Unknown }
+    let joined = c.store.prune(given[1])
+    let .Result(answer, _) = joined else { return .Unknown }
+    .Tuple([.Union(TASK, [joined.clone()]), .Union(syntax.RESOLVER, [answer.view().to_owned()])])
+}
+
+/// What calling the resolver type `t` is like; another type is itself.
+fn Checker.called_resolver(mut c: Checker, t: Ty) -> Ty {
+    let .Union(n, args) = t else { return t.clone() }
+    if n != syntax.RESOLVER || args.len() != 1 { return t.clone() }
+    let row = c.store.row([syntax.ALREADY_RESOLVED.clone()], true)
+    c.store.pure_fn([args[0].clone()], ty_result(.Union(syntax.RESOLUTION, []), row))
+}
+
 /// `object.name` on a task handle or a scope value, if `o` is one.
 fn Checker.task_value_member(mut c: Checker, o: Ty, name: str, at: core.Span) -> Option<Ty> {
     let .Union(n, args) = o else { return .None }
@@ -101,8 +121,13 @@ fn Checker.task_value_member(mut c: Checker, o: Ty, name: str, at: core.Span) ->
         c.error(UNKNOWN_OPERATION, "A task has no member $name; it has Join", at)
         return .Some(.Unknown)
     }
+    if n == syntax.RESOLVER && args.len() == 1 {
+        if name == "Waiting" { return .Some(.Bool) }
+        c.error(UNKNOWN_OPERATION, "A resolver has no member $name; call it with the answer, or ask it for Waiting", at)
+        return .Some(.Unknown)
+    }
     if n != TASK_SCOPE { return .None }
-    if name == "Fork" { c.error(NOT_CALLABLE, "tasks.Fork must be called directly with one callback", at) } else { c.error(UNKNOWN_OPERATION, "A task scope has no member $name; it has Fork", at) }
+    if name == "Fork" { c.error(NOT_CALLABLE, "tasks.Fork must be called directly with one callback", at) } else { c.error(UNKNOWN_OPERATION, "A task scope has no member $name; it has Fork and Delegate", at) }
     .Some(.Unknown)
 }
 

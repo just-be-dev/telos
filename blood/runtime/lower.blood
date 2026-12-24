@@ -751,6 +751,7 @@ fn library_member(owner: str, name: str) -> Option<u64> {
     if owner == "Task" {
         if name == "scope" { return .Some(B_TASK_SCOPE) }
         if name == "Fork" { return .Some(B_TASK_FORK) }
+        if name == syntax.DELEGATE { return .Some(B_TASK_DELEGATE) }
     }
     integer_function(owner, name)
 }
@@ -777,7 +778,7 @@ fn lower_member(mut m: Machine, mut lw: Lowerer, object: ast.Expr, name: ast.Ide
     }
     let v = lower_expr(mut m, mut lw, object)
     // Lowercase names can also be record fields. Dispatch those by receiver.
-    if starts_upper(name.name) { return emit3(mut m, N_MEMBER, span, v, field, 0) }
+    if starts_upper(name.name) || name.name == syntax.DELEGATE { return emit3(mut m, N_MEMBER, span, v, field, 0) }
     emit2(mut m, N_FIELD, span, v, field)
 }
 

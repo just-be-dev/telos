@@ -411,6 +411,30 @@ format same
 artifact v5 9840 a9192a2ebee9
 contract 8d546d422541
 bindings 41e679f1e700 c399bb2fff2c c4452b7f90c9
+=== std/inbox.telos
+parse a2c33aa10472 4e7ab063babb
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Mailbox: Mailbox for Mail
+  ask: fn(fn(Resolver<'a>) -> 'b) -> Result<'a, Abandoned>
+  impl Iterate#2521: impl Iterate#2521 for Iterate
+  receive: fn() -> 'a?
+  send: fn('a) -> ()
+  serve: fn(fn(Inbox<'a>) -> (), fn() -> 'b) -> Result<'b, Never>
+signatures ce0ed59d613f
+format same
+artifact v5 6580 9ab8a92670d2
+contract 047686a701b4
+bindings refused 0931f429c83b refused
+> {"call":"receive","args":[],"grant":["Mail"]}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Mail","op":"Receive"}}
+> {"resume":"unit"}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"receive","args":[],"grant":["Mail"]}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
 === std/int.telos
 parse d822106c3797 895deb3fd136
 check: verified

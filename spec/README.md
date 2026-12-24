@@ -93,6 +93,7 @@ chapter file and every `##` and `###` heading.
     - [9.3 Deterministic scheduling](09-concurrency.md#93-deterministic-scheduling)
     - [9.4 Scoped actors](09-concurrency.md#94-scoped-actors)
     - [9.5 Selective waiting](09-concurrency.md#95-selective-waiting)
+    - [9.6 Delegated tasks](09-concurrency.md#96-delegated-tasks)
 - [`10a-embedding-contract.md`](10a-embedding-contract.md): 10. Embedding contract (10–10.6)
   - [10. Embedding contract](10a-embedding-contract.md#10-embedding-contract)
     - [10.1 Optional host durability](10a-embedding-contract.md#101-optional-host-durability)

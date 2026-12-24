@@ -1,0 +1,186 @@
+/// Delegated tasks (spec §9): `Task.Delegate` makes a task without a body, and a resolver that finishes it.
+///
+/// A task that somebody waits for is abandoned once no other task can still resolve it. That is looked up when every task waits: what a
+/// task can reach is what its code may still read (jit/live.blood knows that of each instruction), what an unfinished expression
+/// needs, and the state of the installations around it. The heap's collector doesn't decide it, since a collection may run at any time.
+namespace rt
+
+/// `Task.Delegate` (`target` 0) or `tasks.Delegate` (the scope's id + 1). `outcome` makes the answer of the resolver, and `abandoned`
+/// is what joining gives when nobody can answer any more.
+fn task_delegate(mut m: Machine, target: u64, outcome: u64, abandoned: u64, site: u64) fails { Trap } {
+    let scope = scope_named(mut m, target, "Delegate", site)?
+    let id = delegate_into(mut m, scope)?
+    m.sched.tasks[id].exit_value = abandoned
+    m.sched.tasks[id].outcome = outcome
+    m.sched.delegated.push(id)
+    let both = pair(mut m, imm(IMM_BUILTIN, B_TASK_HANDLE | (id << 6)), imm(IMM_BUILTIN, B_RESOLVE | (id << 6)))
+    give(mut m, both)
+}
+
+/// `resolve(v)`: tell `outcome` 0 if the delegated task `id` got `v`, 1 if it had been cancelled or its scope is over, and 2 if this
+/// isn't the first call. An `Err` is a value like any other.
+fn resolve_delegated(mut m: Machine, id: u64, v: u64, site: u64) fails { Trap } {
+    let code: u64 = 2
+    if !m.sched.tasks[id].resolved {
+        m.sched.tasks[id].resolved = true
+        code = 1
+        if m.sched.tasks[id].state == TS_DELEGATED {
+            code = 0
+            let ok = ok_value(mut m, v)
+            let _ = resolve_task(mut m, id, EX_SUCCESS, ok)
+            flush(mut m)
+        }
+    }
+    m.args.clear()
+    m.args.push(raw(code))
+    apply(mut m, m.sched.tasks[id].outcome, site, true)?
+}
+
+/// End a delegated task and wake its observers. `false`: it had ended, or its scope has.
+fn resolve_task(mut m: Machine, id: u64, exit: u64, value: u64) -> bool {
+    if m.sched.tasks[id].state != TS_DELEGATED { return false }
+    m.sched.tasks[id].state = TS_DONE
+    m.sched.tasks[id].exit = exit
+    m.sched.tasks[id].exit_value = value
+    m.sched.delegated.retain { d => d != id }
+    let joiners = std.mem.take(mut m.sched.tasks[id].joiners)
+    for j in joiners { let _ = settle(mut m, j.0, Wake { kind: W_JOINED, branch: j.1, value, aux: exit }) }
+    true
+}
+
+// --- who can still resolve one ----------------------------------------------------------------------------
+
+/// No task can run: answer who waits for a task that nobody else can resolve any more. `false`: there is none.
+fn abandon_tasks(mut m: Machine) -> bool {
+    let open: Vec<u64> = []
+    for d in m.sched.delegated {
+        let t: view Task = m.sched.tasks[d]
+        // Whoever had the resolver still has it, as long as it waits for the same thing.
+        if !is_pending(m, t.held) && t.joiners.any({ j => is_pending(m, j.0) }) { open.push(d) }
+    }
+    if open.is_empty() { return false }
+    let found: Set<u64> = Set.new()
+    // A call that waits in front of an actor is the actor's to answer.
+    for i in 0..m.sched.mailboxes.len() {
+        for s in m.sched.mailboxes[i].submissions {
+            found.clear()
+            reach(mut m, [s.value], mut found)
+            hold(mut m, open, found, s.reply_to, NO_TASK)
+        }
+    }
+    let work: Vec<u64> = [0]
+    while (try work.pop()).ok() is .Some(t) {
+        if open.all({ d => is_pending(m, m.sched.tasks[d].held) }) { return false }
+        let roots: Vec<u64> = [m.sched.tasks[t].fiber.k, m.sched.tasks[t].fiber.ctx]
+        for a in m.sched.tasks[t].fiber.args { roots.push(a) }
+        for s in m.sched.tasks[t].scopes {
+            for f in m.sched.scopes[s].failures { roots.push(f) }
+            for c in m.sched.scopes[s].children { if m.sched.tasks[c].state == TS_PARKED { work.push(c) } }
+        }
+        // What it waits for itself is not worth a look.
+        if open.all({ d => is_pending(m, m.sched.tasks[d].held) || waits_for(m, t, d) }) { continue }
+        found.clear()
+        reach(mut m, roots, mut found)
+        hold(mut m, open, found, (t << 32) | m.sched.tasks[t].generation, t)
+    }
+    // Whoever hears it goes on, and no longer waits as the key says that it has another.
+    let gone = [d for d in open if !is_pending(m, m.sched.tasks[d].held)]
+    for d in gone { let _ = resolve_task(mut m, d, EX_SUCCESS, m.sched.tasks[d].exit_value) }
+    flush(mut m)
+    !gone.is_empty()
+}
+
+fn waits_for(m: Machine, t: u64, d: u64) -> bool { m.sched.tasks[d].joiners.any({ j => j.0 >> 32 == t && is_pending(m, j.0) }) }
+
+/// Whoever waits as `key` has the resolvers in `found`. The task `t` can't use that of one it waits for itself.
+fn hold(mut m: Machine, open: Vec<u64>, found: Set<u64>, key: u64, t: u64) {
+    for d in open { if found.contains(d) && !waits_for(m, t, d) { m.sched.tasks[d].held = key } }
+}
+
+/// The delegated tasks whose resolvers can be reached from `work`.
+fn reach(mut m: Machine, move work: Vec<u64>, mut found: Set<u64>) {
+    let seen: Set<u64> = Set.new()
+    while (try work.pop()).ok() is .Some(w) {
+        if is_imm(w, IMM_BUILTIN) {
+            let id = w >> 14
+            if (w >> 8) & 63 == B_RESOLVE { found.insert(id) }
+            // Its value is still there to join.
+            if (w >> 8) & 63 == B_TASK_HANDLE && m.sched.tasks[id].state == TS_DONE { work.push(m.sched.tasks[id].exit_value) }
+        }
+        if !is_ptr(w) || !seen.insert(w) { continue }
+        let i = w >> 3
+        let kind = m.heap[i] & 255
+        if kind == O_FLOAT { continue }
+        let n = (m.heap[i] >> 8) & 0xFFFF_FFFF
+        if kind & 254 == F_FUN {
+            let pc = m.heap[i + 2] >> 3
+            work.push(m.heap[i + 1])
+            for r in waiting_registers(mut m, pc) { work.push(m.heap[i + 3 + r]) }
+            if kind == F_BODY && given_depth(m, pc) != 0 { for r in outer_registers(mut m, pc) { work.push(m.heap[(m.heap[i + 3 + r.0] >> 3) + 3 + r.1]) } }
+            continue
+        }
+        // Node 0 is an actor's owner, with its service in place of the unit.
+        if kind == F_SETUP && m.heap[i] >> 40 != 0 {
+            // The body of its `given` hasn't started. The frame around that is the one below.
+            let below = m.heap[i + 1] >> 3
+            let depth = given_depth(m, m.heap[below + 2] >> 3)
+            for r in outer_registers(mut m, unit_entry(m, m.heap[i + 2] >> 3)) { work.push(if r.0 == depth { m.heap[below + 3 + r.1] } else { m.heap[(m.heap[below + 3 + r.0] >> 3) + 3 + r.1] }) }
+        }
+        for j in i + 1..i + 1 + n {
+            // The implementation that a starting actor runs is its owner's by now.
+            if kind == F_ACTOR && j == i + 6 && m.heap[i + 5] == PH_STARTING { continue }
+            let x = m.heap[j]
+            if is_ptr(x) || is_imm(x, IMM_BUILTIN) { work.push(x) }
+        }
+    }
+}
+
+/// What a unit that waits in front of instruction `pc` may still read, besides the value it waits for.
+fn waiting_registers(mut m: Machine, pc: u64) -> Vec<u64> {
+    if m.sched.reads.get_cloned(pc) is .Some(out) { return out }
+    let u = unit_at(m, pc)
+    let start = unit_entry(m, u)
+    let regs = unit_regs(m, u)
+    if m.sched.live is .Some(l) && l.start == start {} else { m.sched.live = .Some(liveness(m, start, unit_end(m, u), regs)) }
+    let out: Vec<u64> = []
+    if m.sched.live is .Some(l) {
+        let e = effects_at(m, pc - 1)
+        let q = region_at(m, pc - 1)
+        for r in 0..regs {
+            let read = l.has(pc, r) && !e.writes.contains(r)
+            // A body may leave for a loop around it.
+            if ins_op(m.bc[pc - 1]) == I_WITH { for i in 1..e.next.len() { if l.has(e.next[i], r) { read = true } } }
+            // An error goes on after the `(...)` around.
+            let z = q
+            while z != NO_REGION && !read {
+                read = m.regions[z].dst != r && l.has(m.regions[z].end, r)
+                z = m.regions[z].around
+            }
+            if read { out.push(r) }
+        }
+    }
+    m.sched.reads.insert(pc, out.clone())
+    out
+}
+
+/// What the body of a `given` with the code at `pc` and those in it use of the frames around it: which frame, outermost first, and its register.
+fn outer_registers(mut m: Machine, pc: u64) -> Vec<(u64, u64)> {
+    if m.sched.outer.get_cloned(pc) is .Some(out) { return out }
+    let out: Vec<(u64, u64)> = []
+    let depth = given_depth(m, pc)
+    let work: Vec<u64> = [unit_at(m, pc)]
+    while (try work.pop()).ok() is .Some(v) {
+        for i in unit_entry(m, v)..unit_end(m, v) {
+            let w = m.bc[i]
+            let c = ins_c(w)
+            match ins_op(w) {
+                I_OUTER | I_SET_OUTER => if ins_b(w) < depth { out.push((ins_b(w), c & 0xFFFF)) }
+                I_PLACE | I_GROW | I_HOLD => if c & 3 == 2 && ins_a(w) < depth { out.push((ins_a(w), c >> 3)) }
+                I_WITH => work.push(c)
+                _ => {}
+            }
+        }
+    }
+    m.sched.outer.insert(pc, out.clone())
+    out
+}

@@ -69,6 +69,9 @@ struct Unit {
     points: u64
     blocks: Vec<Vec<Item>>
     loops: Vec<LoopFrame>
+    loop_places: Vec<LoopPlaces>
+    /// The bodies of `given`s, by name, that leave for a place of this unit.
+    left_by: Vec<(str, u64)>
     /// The `(...)` blocks around: a label and where the error goes.
     regions: Vec<Region>
     labels: u64
@@ -80,10 +83,13 @@ struct Unit {
 
 struct Region { label: u64, dst: str }
 
+/// The places that a `given` body in a loop leaves it for.
+struct LoopPlaces { label: str, breaks: u64, continues: u64 }
+
 fn new_unit(name: str, body: bool, resumed: bool) -> Unit {
     Unit {
         name: name.clone(), body, inner: false, depth: 0, fun: rt.NO_SYM, params: [], carries: true, resumed, locals: [], checked: []
-        taken: Set.new(), vars: [], temps: 0, peak: 0, most: 0, points: 0, blocks: [[]], loops: [], regions: [], labels: 0, anchored: false, again: false
+        taken: Set.new(), vars: [], temps: 0, peak: 0, most: 0, points: 0, blocks: [[]], loops: [], loop_places: [], left_by: [], regions: [], labels: 0, anchored: false, again: false
     }
 }
 
@@ -351,7 +357,7 @@ fn kept(u: Unit) -> Vec<str> {
 const UNANCHOR: str = "\u{1}"
 
 /// The unit as a function, its statements finished.
-fn unit_text(u: Unit, metered: bool) -> str {
+fn unit_text(u: Unit, metered: bool, delegates: bool) -> str {
     let body = joined(u.blocks[0], u.resumed)
     body = body.replace(UNANCHOR, if u.anchored { "$$an = null; " } else { "" })
     if u.again { body = "$$T: for (;;) {\n$body}\n" }
@@ -383,5 +389,6 @@ fn unit_text(u: Unit, metered: bool) -> str {
         return out
     }
     out.push("$$L: {\n$body}\nreturn $$keep($kind, ${u.name}r, $$pc, [${std.text.join(all, ", ")}], ${if u.anchored { "$$an" } else { "null" }}${if u.inner { ", ${around(u)}" } else { "" }});\n}\n")
+    if delegates && !u.resumed { out.push(lives_text(u, body)) }
     out
 }

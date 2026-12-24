@@ -266,6 +266,32 @@ A rendezvous needs one transition containing **both** settlements and the value 
 **Open.** Bound the cost of large choices, waiter cleanup and fan-out without exposing a half-published transition. The model assumes successful memory allocation and uses logical notification signals. It does not establish production memory safety, full task supervision, parallel correctness or safe user-defined registration. The representation of sources remains internal.
 
 
+### 9.6 Delegated tasks
+
+**Proposed.** `Task.Delegate` makes a task without a body in the enclosing scope, and `tasks.Delegate` in a named one. Whoever has its resolver finishes it. This is what tasks need to wait for each other: a queue, a limit or an actor that answers later.
+
+```telos
+Task.scope(fn {
+    let (answer, resolve) = Task.Delegate
+    Task.Fork(fn {
+        let _ = resolve(5)
+    })
+    answer.Join!
+})!
+```
+
+`answer` is a `Task<Result<A, Abandoned>>` and stays in its scope like any handle. `resolve` is a `Resolver<A>`, an ordinary value that can go in a message, a list, a `mut`, another task or out of the scope. A resolver isn't a handler and has nothing to do with resolving a capability (§5.6.1).
+
+1. The first call of a resolver decides. It gives `Ok(Delivered)` when the task took the value and `Ok(Cancelled)` when nobody waits for it any more. Every later call gives `Err(AlreadyResolved)`, also after `Ok(Cancelled)`, and changes nothing.
+2. An `Err` is an answer like any other. `Join` hands it over, and no sibling is cancelled.
+3. A scope doesn't wait for its delegated tasks. When the rest of it is done, or it is cancelled, those that nobody resolved are cancelled.
+4. `resolve.Waiting` says whether a call would deliver its value. It is `false` as soon as the task's scope is cancelled or over. Nothing else runs between it and a call that directly follows.
+5. When no other task can still resolve it, `Join` gives `Err(Abandoned)`, whether those tasks ended or let go of the resolver and went on. This is decided whenever every task waits. A task can still use what its code may read before it assigns it again, what an unfinished expression needs, and the settings and state of the implementations around it, with everything in those values. A closure or the body of a `given` counts with all that it uses. A call that an actor has yet to take counts as the actor's. Garbage collection never decides it (§9.3).
+
+So the side that ends first decides: a scope that ends before the answer gives the resolver `Cancelled`, and a resolver that is gone before the answer gives the scope `Abandoned`. Two tasks that each wait for the other to resolve something are a deadlock, not abandoned.
+
+The value given to a resolver may not depend on any scope (§6.4), since nothing tells which scope waits for it.
+
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [8. Expected errors and failure](08-errors.md) · Next: [10. Embedding contract (10–10.6)](10a-embedding-contract.md)
 <!-- spec-nav:end -->

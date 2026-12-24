@@ -698,6 +698,7 @@ describe("the bundled standard library", () => {
       "std/codec",
       "std/display",
       "std/equal",
+      "std/inbox",
       "std/int",
       "std/iterate",
       "std/json",

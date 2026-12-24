@@ -393,6 +393,20 @@ An `Err` is an answer like any other, so the rest still run: `task.map(urls, 4, 
 `result.traverse` or a `match` decides what to do with the failures. `transform` runs in tasks, so an implementation with state
 has to sit behind an `actor`. See [the example](../examples/std/schedule.telos).
 
+### `std/inbox`
+
+An actor is a function that loops over its inbox. `examples/std/job-queue.telos` is a queue of jobs.
+
+| Function | Type | What it does |
+|---|---|---|
+| `serve(body, use)` | `(fn(Inbox<M>) -> () requires { Mail<M>, R }, fn() -> A requires { Mail<M>, U }) -> Result<A, Never> requires { R, U }` | Runs `body` as an actor while `use` runs |
+| `send(message)` | `(M) -> () requires Mail<M>` | Leaves a message and goes on |
+| `ask(question)` | `(fn(Resolver<A>) -> M) -> Result<A, Abandoned> requires Mail<M>` | Sends a message with a resolver in it and waits for the answer |
+| `receive()` | `() -> M? requires Mail<M>` | The next message. `for` over an `Inbox<M>` does the same |
+
+- **The type of a message is its address.** `send` and `ask` reach the innermost `serve` for that type, so two actors that take the same messages can't be told apart.
+- **An actor that can't answer any more abandons who asked.** That is one that ended, and also one that dropped the resolver and goes on.
+
 ### `std/workflow`
 
 Two things that programs which run for days need again and again: taking back earlier steps when a later one fails, and waiting for

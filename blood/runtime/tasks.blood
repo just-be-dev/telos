@@ -1,5 +1,5 @@
 /// Structured concurrency on the evaluator (port of tasks.rs; spec §9, §9.1): `Task.scope`,
-/// `Task.Fork`, `tasks.Fork` and `handle.Join`.
+/// `Task.Fork`, `tasks.Fork`, `Task.Delegate` and `handle.Join`.
 ///
 /// A run starts with one fiber, the machine's registers. The first `Task.scope` makes the
 /// running code the root task. From then on the registers belong to the current task and every
@@ -169,15 +169,21 @@ fn task_scope(mut m: Machine, f: u64, site: u64) fails { Trap } {
     apply(mut m, f, site, true)?
 }
 
-/// `Task.Fork(f)` (`target` 0: the innermost scope) or `tasks.Fork(f)` (the scope's id + 1).
-fn task_fork(mut m: Machine, target: u64, f: u64, site: u64) fails { Trap } {
+/// The open scope of the current task that `target` names: 0 is the innermost one, else the scope's id + 1.
+fn scope_named(mut m: Machine, target: u64, member: str, site: u64) -> u64 fails { Trap } {
     let scope = target - (if target == 0 { 0 } else { 1 })
     let n: u64 = if m.sched.forked { m.sched.tasks[m.sched.current].fiber.scopes.len() } else { 0 }
     if target == 0 && n > 0 { scope = m.sched.tasks[m.sched.current].fiber.scopes[n - 1] }
-    if !m.sched.forked || (target == 0 && n == 0) { fail trap(mut m, "control", "Task.Fork outside a Task.scope of the current task", site) }
+    if !m.sched.forked || (target == 0 && n == 0) { fail trap(mut m, "control", "Task.$member outside a Task.scope of the current task", site) }
     if !m.sched.tasks[m.sched.current].fiber.scopes.contains(scope) {
-        fail trap(mut m, "control", "tasks.Fork on a scope that has closed or belongs to another task", site)
+        fail trap(mut m, "control", "tasks.$member on a scope that has closed or belongs to another task", site)
     }
+    scope
+}
+
+/// `Task.Fork(f)` (`target` 0: the innermost scope) or `tasks.Fork(f)` (the scope's id + 1).
+fn task_fork(mut m: Machine, target: u64, f: u64, site: u64) fails { Trap } {
+    let scope = scope_named(mut m, target, "Fork", site)?
     let fiber = forked_fiber(mut m, F_TASK_START, f, 0)
     let id = fork_into(mut m, scope, move fiber)?
     if m.trace.on { trace_fork(mut m, id, 0) }
@@ -206,6 +212,11 @@ fn forked_fiber(mut m: Machine, kind: u64, a: u64, b: u64) -> Fiber {
 fn task_member(mut m: Machine, b: u64, name: u64, site: u64) -> bool fails { Trap } {
     let kind = (b >> 8) & 63
     let id = b >> 14
+    if kind == B_RESOLVE && m.syms[name] == "Waiting" {
+        // Whether resolving it now would give somebody the answer.
+        give(mut m, if m.sched.tasks[id].state == TS_DELEGATED { TRUE } else { FALSE })
+        return true
+    }
     if kind != B_TASK_HANDLE && kind != B_TASK_SCOPE_VALUE { return false }
     if kind == B_TASK_HANDLE && m.syms[name] == "Join" {
         join_task(mut m, id, site)?
@@ -213,6 +224,10 @@ fn task_member(mut m: Machine, b: u64, name: u64, site: u64) -> bool fails { Tra
     }
     if kind == B_TASK_SCOPE_VALUE && m.syms[name] == "Fork" {
         give(mut m, imm(IMM_BUILTIN, B_TASK_FORK | ((id + 1) << 6)))
+        return true
+    }
+    if kind == B_TASK_SCOPE_VALUE && m.syms[name] == syntax.DELEGATE {
+        give(mut m, imm(IMM_BUILTIN, B_TASK_DELEGATE | ((id + 1) << 6)))
         return true
     }
     fail trap(mut m, "unknown-operation", "A ${builtin_name(kind)} has no member ${m.syms[name]}", site)
@@ -226,7 +241,9 @@ fn join_task(mut m: Machine, task: u64, site: u64) fails { Trap } {
     if m.sched.tasks[task].state == TS_GONE { fail trap(mut m, "control", "Joined a task whose scope has closed", site) }
     offer_join(m, mut t, task, 0)
     let w = commit(mut m, move t)
-    if w.kind == W_NONE { return park_registers(mut m, id) }
+    if w.kind == W_NONE {
+        return park_registers(mut m, id)
+    }
     if w.kind == W_JOINED { return joined(mut m, w, site)? }
     cancel_current(mut m, id)
 }

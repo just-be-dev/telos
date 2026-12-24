@@ -1,0 +1,318 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Task.Delegate: a task that whoever has its resolver finishes",
+  "source": "delegate.telos",
+  "tier": "normative",
+  "spec": [
+    "§9",
+    "§9.1"
+  ],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "joining a delegated task gives what its resolver got",
+      "mode": "call",
+      "entry": "answered",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "5"
+          }
+        }
+      }
+    },
+    {
+      "name": "the first answer stands, and a second one is an error value",
+      "mode": "call",
+      "entry": "resolved_twice",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "ok": {
+                  "variant": {
+                    "family": "Resolution",
+                    "tag": "Delivered",
+                    "fields": []
+                  }
+                }
+              },
+              {
+                "err": {
+                  "error": {
+                    "name": "AlreadyResolved",
+                    "fields": []
+                  }
+                }
+              },
+              {
+                "ok": {
+                  "string": "one"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "an error is an answer and cancels nothing",
+      "mode": "call",
+      "entry": "answered_with_an_error",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "ok": {
+                  "err": {
+                    "error": {
+                      "name": "NoLuck",
+                      "fields": []
+                    }
+                  }
+                }
+              },
+              {
+                "int": "7"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a scope doesn't wait for a delegated task, whose resolver may outlive it",
+      "mode": "call",
+      "entry": "left_the_scope",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": true
+            },
+            {
+              "bool": false
+            },
+            {
+              "ok": {
+                "variant": {
+                  "family": "Resolution",
+                  "tag": "Cancelled",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "AlreadyResolved",
+                  "fields": []
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the resolver of a cancelled caller has nobody to answer",
+      "mode": "call",
+      "entry": "cancelled_caller",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "variant": {
+              "family": "Option",
+              "tag": "Some",
+              "fields": [
+                {
+                  "tuple": [
+                    {
+                      "err": {
+                        "error": {
+                          "name": "Late",
+                          "fields": []
+                        }
+                      }
+                    },
+                    {
+                      "bool": false
+                    },
+                    {
+                      "ok": {
+                        "variant": {
+                          "family": "Resolution",
+                          "tag": "Cancelled",
+                          "fields": []
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a task is abandoned once every task that had its resolver is done",
+      "mode": "call",
+      "entry": "forgotten",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "err": {
+                  "error": {
+                    "name": "Abandoned",
+                    "fields": []
+                  }
+                }
+              },
+              {
+                "bool": false
+              },
+              {
+                "ok": {
+                  "variant": {
+                    "family": "Resolution",
+                    "tag": "Cancelled",
+                    "fields": []
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a task whose resolver nobody else had is abandoned at once",
+      "mode": "call",
+      "entry": "alone",
+      "args": [],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Abandoned",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an actor may keep resolvers in its state",
+      "mode": "call",
+      "entry": "kept_by_an_actor",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "ok": {
+                  "int": "1"
+                }
+              },
+              {
+                "ok": {
+                  "int": "1"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "an actor that keeps no resolver abandons who asked",
+      "mode": "call",
+      "entry": "dropped_by_an_actor",
+      "args": [],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Abandoned",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "so does a task that reads nothing any more that has the resolver, while it goes on",
+      "mode": "call",
+      "entry": "let_go",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "err": {
+                  "error": {
+                    "name": "Abandoned",
+                    "fields": []
+                  }
+                }
+              },
+              {
+                "tuple": [
+                  {
+                    "int": "1"
+                  },
+                  {
+                    "int": "0"
+                  },
+                  {
+                    "ok": {
+                      "int": "7"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "a resolver that is read after a wait is still there",
+      "mode": "call",
+      "entry": "still_read",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "2"
+          }
+        }
+      }
+    },
+    {
+      "name": "tasks that wait for each other are a deadlock",
+      "mode": "call",
+      "entry": "stuck",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": null
+        }
+      }
+    }
+  ]
+}

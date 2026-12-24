@@ -1,0 +1,165 @@
+import std/inbox.{Inbox, Mail, ask, send, serve}
+
+error Late
+
+type JobMsg =
+    | Put(job: String)
+    | Take(reply: Resolver<String>)
+    | Left(reply: Resolver<Int>)
+
+// Jobs go to whoever waits longest. One whose caller left goes to the next, or back on the list.
+fn job_queue(inbox: Inbox<JobMsg>) requires Mail<JobMsg> {
+    mut jobs: List<String> = []
+    mut waiting: List<Resolver<String>> = []
+    for message in inbox {
+        match message {
+            Put(job) => {
+                jobs = [..jobs, job]
+            }
+            Take(reply) => {
+                waiting = [..waiting, reply]
+            }
+            Left(reply) => {
+                let _ = reply(List.length(jobs))
+            }
+        }
+        loop {
+            match (jobs, waiting) {
+                ([job, ..left], [reply, ..rest]) => {
+                    waiting = rest
+                    match reply(job) {
+                        Ok(Delivered) => {
+                            jobs = left
+                        }
+                        _ => ()
+                    }
+                }
+                _ => break
+            }
+        }
+    }
+}
+
+// expect: Ok((Ok("resize photo"), Ok((Ok("send mail"), Ok("make a backup")))))
+fn test_jobs() {
+    serve(job_queue, fn {
+        send(Put("resize photo"))
+        let first = ask(Take)
+        let rest = Task.scope(fn {
+            let a = Task.Fork(fn {
+                ask(Take)
+            })
+            let b = Task.Fork(fn {
+                ask(Take)
+            })
+            send(Put("send mail"))
+            send(Put("make a backup"))
+            (a.Join, b.Join)
+        })
+        (first, rest)
+    })
+}
+
+// `ask` in a scope that fails once the actor has the question, so that nobody waits for the answer.
+fn ask_and_leave() requires Mail<JobMsg> {
+    Task.scope(fn {
+        Task.Fork(fn {
+            ask(Take)
+        })
+        let _ = ask(Left)
+        Err(Late)
+    })
+}
+
+// The first caller left before there was a job, so the job stays on the list.
+// expect: Ok((Err(Late), Ok(1), Ok("resize photo"), Ok(0)))
+fn test_a_caller_that_left() {
+    serve(job_queue, fn {
+        let left = ask_and_leave()
+        send(Put("resize photo"))
+        (left, ask(Left), ask(Take), ask(Left))
+    })
+}
+
+// It goes to the next caller, if there is one.
+// expect: Ok((Err(Late), Ok("resize photo"), Ok(0)))
+fn test_the_next_caller() {
+    serve(job_queue, fn {
+        let left = ask_and_leave()
+        Task.scope(fn {
+            let next = Task.Fork(fn {
+                ask(Take)
+            })
+            let _ = ask(Left)
+            send(Put("resize photo"))
+            (left, next.Join, ask(Left))
+        })
+    })
+}
+
+type Forgetful =
+    | Question(reply: Resolver<Int>)
+    | Count(reply: Resolver<Int>)
+    | Quit
+
+// Never answers a question.
+fn forgetful(inbox: Inbox<Forgetful>) requires Mail<Forgetful> {
+    mut asked = 0
+    mut last: List<Resolver<Int>> = []
+    for message in inbox {
+        match message {
+            Question(reply) => {
+                asked += 1
+                last = [reply]
+            }
+            Count(reply) => {
+                last = []
+                let _ = reply(asked)
+            }
+            Quit => return ()
+        }
+    }
+}
+
+// The actor keeps the last question until the next one comes, and goes on.
+// expect: Ok((Ok((None, None, Ok(2))), Ok(2)))
+fn test_forgotten() {
+    serve(forgetful, fn {
+        let both = Task.scope(fn {
+            let first = Task.Fork(fn {
+                match ask(Question) {
+                    Ok(n) => Some(n)
+                    Err(Abandoned) => None
+                }
+            })
+            let second = Task.Fork(fn {
+                match ask(Question) {
+                    Ok(n) => Some(n)
+                    Err(Abandoned) => None
+                }
+            })
+            let one = first.Join
+            let count = ask(Count)
+            (one, second.Join, count)
+        })
+        (both, ask(Count))
+    })
+}
+
+// Who asked hears it when the actor ends, and right away once it has.
+// expect: Ok((Ok(None), Err(Abandoned)))
+fn test_abandoned() {
+    serve(forgetful, fn {
+        let first = Task.scope(fn {
+            let asked = Task.Fork(fn {
+                match ask(Question) {
+                    Ok(n) => Some(n)
+                    Err(Abandoned) => None
+                }
+            })
+            send(Quit)
+            asked.Join
+        })
+        (first, ask(Question))
+    })
+}

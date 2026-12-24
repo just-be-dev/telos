@@ -1,0 +1,192 @@
+// `Task.Delegate` makes a task that whoever has its resolver finishes. Joining it gives the answer,
+// or `Abandoned` once nobody can answer any more.
+error NoLuck
+error Late
+
+fn answered() {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        Task.Fork(fn {
+            let _ = resolve(5)
+        })
+        answer.Join
+    })
+}
+
+// The first answer stands, and the resolver says so.
+fn resolved_twice() {
+    Task.scope(fn(tasks) {
+        let (answer, resolve) = tasks.Delegate
+        let first = resolve("one")
+        let second = resolve("two")
+        (first, second, answer.Join)
+    })
+}
+
+// An error is an answer like any other: nothing is cancelled.
+fn answered_with_an_error() {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        let sibling = Task.Fork(fn {
+            7
+        })
+        let _ = resolve(Err(NoLuck))
+        let got: Result<Result<Int, NoLuck>, Abandoned> = answer.Join
+        (got, sibling.Join)
+    })
+}
+
+// The scope doesn't wait for an answer that nobody waits for.
+fn left_the_scope() {
+    let (waiting, resolve) = Task.scope(fn {
+        let (_, resolve) = Task.Delegate
+        (resolve.Waiting, resolve)
+    })!
+    (waiting, resolve.Waiting, resolve(1), resolve(1))
+}
+
+// The caller's scope failed while it waited, so its resolver has nobody to answer.
+fn cancelled_caller() {
+    Task.scope(fn {
+        let (handed, hand) = Task.Delegate
+        let failed = Task.scope(fn {
+            Task.Fork(fn {
+                Task.scope(fn {
+                    let (answer, resolve) = Task.Delegate
+                    let _ = hand(resolve)
+                    answer.Join
+                })
+            })
+            let _ = handed.Join
+            Err(Late)
+        })
+        match handed.Join {
+            Ok(resolve) => Some((failed, resolve.Waiting, resolve(1)))
+            Err(Abandoned) => None
+        }
+    })
+}
+
+// Both tasks that had the resolver are done.
+fn forgotten() {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        Task.Fork(fn {
+            Task.scope(fn {
+                Task.Fork(fn {
+                    resolve.Waiting
+                })
+                ()
+            })!
+        })
+        (answer.Join, resolve.Waiting, resolve(1))
+    })
+}
+
+// Nobody else ever had it.
+fn alone() {
+    Task.scope(fn {
+        let (answer, _) = Task.Delegate
+        answer.Join
+    })
+}
+
+effect Desk =
+    | Ask(reply: Resolver<Int>) -> ()
+    | Answer(n: Int) -> ()
+
+// The actor holds what is in its state, so an answer can still come.
+impl Remembers for Desk {
+    mut kept: List<Resolver<Int>> = []
+    Ask(reply) => {
+        kept = [..kept, reply]
+    }
+    Answer(n) => {
+        for reply in kept {
+            let _ = reply(n)
+        }
+        kept = []
+    }
+}
+
+impl Forgets for Desk {
+    Ask(_) => ()
+    Answer(_) => ()
+}
+
+fn asked() requires Desk {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        Desk.Ask(resolve)
+        answer.Join
+    })
+}
+
+fn kept_by_an_actor() {
+    actor(Remembers, fn {
+        Task.scope(fn {
+            let first = Task.Fork(asked)
+            let second = Task.Fork(asked)
+            Task.Fork(fn {
+                Desk.Answer(1)
+                Desk.Answer(2)
+                Desk.Answer(3)
+            })
+            (first.Join, second.Join)
+        })
+    })
+}
+
+// Between two calls the actor holds nothing, so who asked hears it right away.
+fn dropped_by_an_actor() {
+    actor(Forgets, asked)
+}
+
+// The keeper goes on, but reads nothing any more that has the resolver.
+fn let_go() {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        let (go, start) = Task.Delegate
+        let keeper = Task.Fork(fn {
+            mut kept: List<Resolver<Int>> = [resolve]
+            let many = List.length(kept)
+            kept = []
+            (many, List.length(kept), go.Join)
+        })
+        let first = answer.Join
+        let _ = start(7)
+        (first, keeper.Join)
+    })
+}
+
+// This one still reads it after its wait.
+fn still_read() {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        let (go, start) = Task.Delegate
+        Task.Fork(fn {
+            mut kept: List<Resolver<Int>> = [resolve]
+            let _ = go.Join
+            for r in kept { let _ = r(2) }
+        })
+        Task.Fork(fn {
+            let _ = start(7)
+        })
+        answer.Join
+    })
+}
+
+// A task that waits for something else may still answer. This one never does.
+fn stuck() {
+    Task.scope(fn {
+        let (first, resolve_first) = Task.Delegate
+        let (second, resolve_second) = Task.Delegate
+        Task.Fork(fn {
+            let _ = first.Join
+            let _ = resolve_second(1)
+        })
+        let _ = second.Join
+        let _ = resolve_first(1)
+        ()
+    })
+}

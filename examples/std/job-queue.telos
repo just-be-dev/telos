@@ -1,0 +1,51 @@
+// An actor is a function that loops over its inbox. A job whose taker left goes to the next one, or back on
+// the list, so none is lost.
+import std/inbox.{Inbox, Mail, ask, send, serve}
+
+type JobMsg =
+    | Put(job: String)
+    | Take(reply: Resolver<String>)
+
+fn job_queue(inbox: Inbox<JobMsg>) requires Mail<JobMsg> {
+    mut jobs: List<String> = []
+    mut waiting: List<Resolver<String>> = []
+    for message in inbox {
+        match message {
+            Put(job) => {
+                jobs = [..jobs, job]
+            }
+            Take(reply) => {
+                waiting = [..waiting, reply]
+            }
+        }
+        loop {
+            match (jobs, waiting) {
+                ([job, ..left], [reply, ..rest]) => {
+                    waiting = rest
+                    match reply(job) {
+                        Ok(Delivered) => {
+                            jobs = left
+                        }
+                        _ => ()
+                    }
+                }
+                _ => break
+            }
+        }
+    }
+}
+
+fn main() {
+    serve(job_queue, fn {
+        send(Put("resize photo"))
+        let first = ask(Take)
+        let rest = Task.scope(fn {
+            let a = Task.Fork(fn { ask(Take) })
+            let b = Task.Fork(fn { ask(Take) })
+            send(Put("send mail"))
+            send(Put("make a backup"))
+            (a.Join, b.Join)
+        })
+        (first, rest)
+    })
+}

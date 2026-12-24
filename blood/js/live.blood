@@ -1,0 +1,288 @@
+/// Which variables of a unit may still be read at each place where a frame can wait.
+///
+/// Only a program with delegated tasks needs it (runtime/delegate.blood): a frame keeps all its variables, but a resolver in one that
+/// nothing reads again is as good as gone. It follows from the text of the unit as it runs, whose statements are few: a block, `for (;;)`,
+/// `if`, `break`, `continue`, `return`, `throw` and an expression.
+namespace js
+
+@derive(Copy)
+enum Kind { Block, Loop, If, Break, Continue, Leave, Expr }
+
+/// A variable's name in an expression, in the order of evaluation.
+@derive(Copy)
+struct Use { at: u64, sets: bool }
+
+struct Stmt {
+    kind: Kind
+    /// Of a block or a loop, or where a jump goes.
+    label: str
+    /// Of the expression, the condition or what is returned.
+    uses: Vec<Use>
+    /// Of a block or a loop, or the branches of an `if`.
+    body: Vec<Stmt>
+    other: Vec<Stmt>
+    /// The place that the statement says (`$pc = 3`), or 0.
+    point: u64
+    /// Whether its expression mentions `$isUnit`: only a call that never waited gets there.
+    direct: bool
+    /// Whether it asks for an error that came back from a call.
+    caught: bool
+    /// The body of a `given` that it runs, or "".
+    given: str
+}
+
+/// What a jump goes to: what is live there.
+struct Target { label: str, after: Vec<bool>, again: Vec<bool> }
+
+struct Reader { words: Vec<str>, at: u64, vars: Map<str, u64> }
+
+/// The words of `text`, without its strings.
+fn words_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        let b = text.byte(i)
+        if b == ' ' || b == '\n' { i += 1; continue }
+        let from = i
+        if is_word(b) {
+            while i < n && is_word(text.byte(i)) { i += 1 }
+        } else if b == '"' {
+            i += 1
+            while text.byte(i) != '"' { i += if text.byte(i) == '\\' { 2 } else { 1 } }
+            i += 1
+            from = i - 1
+        } else if b == '=' || b == '!' || b == '<' || b == '>' || b == '?' || b == '&' || b == '|' {
+            while i < n && (text.byte(i) == '=' || text.byte(i) == b || b == '=' && text.byte(i) == '>') { i += 1 }
+        } else { i += 1 }
+        out.push(text[from..i].clone())
+    }
+    out
+}
+
+fn is_word(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '$' }
+
+fn Reader.peek(r: Reader, ahead: u64) -> str { if r.at + ahead < r.words.len() { r.words[r.at + ahead].clone() } else { "" } }
+
+fn Reader.skip(mut r: Reader, word: str) { if r.peek(0) == word { r.at += 1 } }
+
+fn plain_stmt(kind: Kind) -> Stmt { Stmt { kind, label: "", uses: [], body: [], other: [], point: 0, direct: false, caught: false, given: "" } }
+
+fn Reader.statements(mut r: Reader) -> Vec<Stmt> {
+    let out: Vec<Stmt> = []
+    while r.at < r.words.len() && r.peek(0) != "}" { out.push(r.statement()) }
+    out
+}
+
+fn Reader.block(mut r: Reader) -> Vec<Stmt> {
+    if r.peek(0) != "{" { return [r.statement()] }
+    r.at += 1
+    let out = r.statements()
+    r.skip("}")
+    out
+}
+
+fn Reader.statement(mut r: Reader) -> Stmt {
+    let label = ""
+    if r.peek(1) == ":" {
+        label = r.peek(0)
+        r.at += 2
+    }
+    let first = r.peek(0)
+    if first == "{" { return Stmt { label, body: r.block(), ..plain_stmt(.Block) } }
+    if first == "for" {
+        r.at += 5
+        return Stmt { label, body: r.block(), ..plain_stmt(.Loop) }
+    }
+    if first == "if" {
+        r.at += 2
+        let s = r.expression(plain_stmt(.If))
+        r.skip(")")
+        s.body = r.block()
+        if r.peek(0) == "else" {
+            r.at += 1
+            s.other = r.block()
+        }
+        return s
+    }
+    if first == "break" || first == "continue" {
+        let s = Stmt { label: r.peek(1), ..plain_stmt(if first == "break" { .Break } else { .Continue }) }
+        r.at += 2
+        r.skip(";")
+        return s
+    }
+    if first == "return" || first == "throw" {
+        r.at += 1
+        let s = r.expression(plain_stmt(.Leave))
+        r.skip(";")
+        return s
+    }
+    let s = r.expression(plain_stmt(.Expr))
+    r.skip(";")
+    s
+}
+
+/// The expression up to the `;` or `)` that ends it.
+fn Reader.expression(mut r: Reader, move s: Stmt) -> Stmt {
+    let depth: u64 = 0
+    // The variables that a value on its way goes to, and how deep.
+    let sets: Vec<(u64, u64)> = []
+    loop {
+        let w = r.peek(0)
+        if w == "" || depth == 0 && (w == ";" || w == ")" || w == "}") { break }
+        let closes = w == ")" || w == "]" || w == "}"
+        while sets.len() > 0 && sets[sets.len() - 1].1 == depth && (closes || w == ",") {
+            s.uses.push(Use { at: sets[sets.len() - 1].0, sets: true })
+            sets.truncate(sets.len() - 1)
+        }
+        if closes { depth -= 1 }
+        if w == "(" || w == "[" || w == "{" { depth += 1 }
+        if w == "$$pc" && r.peek(1) == "=" { s.point = number_in(r.peek(2)) }
+        if w == "$$isUnit" { s.direct = true }
+        if w == "$$gave" || w == "$$caught" { s.caught = true }
+        if w.starts_with("given$$") { s.given = w.clone() }
+        if r.at == 0 || r.words[r.at - 1] != "." {
+            if r.vars.lookup(w) is .Some(at) { if r.peek(1) == "=" { sets.push((at, depth)) } else { s.uses.push(Use { at, sets: false }) } }
+        }
+        r.at += 1
+    }
+    while (try sets.pop()).ok() is .Some(x) { s.uses.push(Use { at: x.0, sets: true }) }
+    s
+}
+
+struct Lives {
+    targets: Vec<Target>
+    /// By place: what is live once its call has given a value.
+    points: Vec<Vec<bool>>
+    /// The bodies of `given`s that wait at a place.
+    givens: Vec<(u64, str)>
+    loops: Vec<LoopPlaces>
+}
+
+fn Lives.add(mut l: Lives, place: u64, live: Vec<bool>) {
+    while l.points.len() <= place { l.points.push(Vec.filled(live.len(), false)) }
+    let _ = add_all(mut l.points[place], live)
+}
+
+fn add_all(mut a: Vec<bool>, b: Vec<bool>) -> bool {
+    let more = false
+    for i in 0..a.len() {
+        if b[i] && !a[i] {
+            a[i] = true
+            more = true
+        }
+    }
+    more
+}
+
+fn back(uses: Vec<Use>, mut live: Vec<bool>) {
+    let i = uses.len()
+    while i > 0 {
+        i -= 1
+        live[uses[i].at] = !uses[i].sets
+    }
+}
+
+/// What is live in front of `body`, if `out` is after it.
+fn Lives.before(mut l: Lives, body: Vec<Stmt>, out: Vec<bool>) -> Vec<bool> {
+    let live = out.clone()
+    let i = body.len()
+    while i > 0 {
+        i -= 1
+        let s: view Stmt = body[i]
+        match s.kind {
+            .Block => {
+                l.targets.push(Target { label: s.label.clone(), after: live.clone(), again: [] })
+                live = l.before(s.body, live)
+                l.targets.truncate(l.targets.len() - 1)
+            }
+            .Loop => {
+                let again: Vec<bool> = Vec.filled(live.len(), false)
+                loop {
+                    l.targets.push(Target { label: s.label.clone(), after: live.clone(), again: again.clone() })
+                    let first = l.before(s.body, again)
+                    l.targets.truncate(l.targets.len() - 1)
+                    if !add_all(mut again, first) { break }
+                }
+                for p in l.loops.clone() {
+                    if p.label != s.label { continue }
+                    l.add(p.breaks, live)
+                    l.add(p.continues, again)
+                }
+                live = again
+            }
+            .If => {
+                let other = l.before(s.other, live)
+                // The call of the condition waits: it goes on after the statement, or with an error in the branch.
+                if place_in(s.body) is .Some(n) {
+                    let kept: Vec<Stmt> = []
+                    for x in s.body { if !x.direct { kept.push(x.clone()) } }
+                    let raised = l.before(kept, live)
+                    let after = live.clone()
+                    // The last variable set is the one that the value goes to.
+                    let to = s.uses.len()
+                    while to > 0 && !s.uses[to - 1].sets { to -= 1 }
+                    if to > 0 { after[s.uses[to - 1].at] = false }
+                    l.add(n, after)
+                    l.add(n, raised)
+                    if s.given != "" && !l.givens.any({ g => g.0 == n }) { l.givens.push((n, s.given.clone())) }
+                }
+                live = l.before(s.body, live)
+                let _ = add_all(mut live, other)
+                back(s.uses, mut live)
+            }
+            .Break | .Continue => {
+                // Out of the whole unit, unless a statement around has the label.
+                for j in 0..live.len() { live[j] = false }
+                for t in l.targets { if t.label == s.label { live = if s.kind is .Break { t.after.clone() } else { t.again.clone() } } }
+            }
+            .Leave => {
+                for j in 0..live.len() { live[j] = false }
+                back(s.uses, mut live)
+            }
+            .Expr => back(s.uses, mut live)
+        }
+    }
+    live
+}
+
+/// The place that `body` keeps the frame for.
+fn place_in(body: Vec<Stmt>) -> Option<u64> {
+    for s in body {
+        if s.point != 0 { return .Some(s.point) }
+        if s.caught { if place_in(s.other) is .Some(n) { return .Some(n) } }
+    }
+    .None
+}
+
+fn number_in(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { n = 10 * n + (text.byte(i) - '0').to_u64() }
+    n
+}
+
+/// The statement that says, by place, which of the variables that a frame of `u` keeps may still be read. `body` is its text.
+fn lives_text(u: Unit, body: str) -> str {
+    let all = kept(u)
+    let r = Reader { words: words_of(body), at: 0, vars: Map.new() }
+    for i in 0..all.len() { r.vars.insert(all[i].clone(), i) }
+    let none: Vec<bool> = Vec.filled(all.len(), false)
+    let l = Lives { targets: [], points: [none.clone()], givens: [], loops: u.loop_places.clone() }
+    let _ = l.before(r.statements(), none)
+    // A body may leave for a loop around it.
+    for g in l.givens.clone() {
+        for x in u.left_by {
+            if x.0 != g.1 || x.1 >= l.points.len() { continue }
+            let there = l.points[x.1].clone()
+            let _ = add_all(mut l.points[g.0], there)
+        }
+    }
+    let out: Vec<str> = []
+    for p in l.points {
+        // The body of a `given` keeps what it uses of the code around it until it ends.
+        out.push("[${std.text.join(["$i" for i in 0..all.len() if p[i] || u.inner && i == 0], ", ")}]")
+    }
+    // Nothing waits in front of the first statement.
+    out[0] = "null"
+    "${u.name}r.l = [${std.text.join(out, ", ")}];\n"
+}

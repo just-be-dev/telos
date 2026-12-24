@@ -83,3 +83,10 @@ test "an operation's functions have names of their own" {
     for part in out.split("\nfunction ") { assert names.insert(part.split("(")[0].clone()) }
     assert names.contains("Asked$$0_Time$$r") && names.contains("Asked$$0_Timer$$")
 }
+
+test "only a program that delegates tasks says what its frames may still read" {
+    let text = "fn main(n: Int) {\n    Task.scope(fn {\n        let (answer, resolve) = Task.Delegate\n        let told = resolve(n)\n        let got = answer.Join\n        (told, got)\n    })\n}\n"
+    let out = written(text, Options {})
+    assert out.contains("[$$s, n, answer, resolve, told, got, $$1, $$2]") && out.contains("r.l = [null, [1], [1], [2], [4]];")
+    assert !written("fn main() {\n    Task.scope(fn { Task.Fork(fn { 1 }).Join })\n}\n", Options {}).contains("r.l = ")
+}

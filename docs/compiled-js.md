@@ -117,6 +117,8 @@ Telos code can stop anywhere: an operation can wait for the host, a clause can k
 and a task can give way to another. JavaScript functions can't. So a compiled function runs like any other until something
 has to wait. Then each function on the stack returns a signal, and leaves a frame behind with its variables and its place.
 Those frames are the continuation. To go on, a second version of the function starts from the frame.
+In a program that uses `Task.Delegate` each function also lists, by place, which of those variables it may still read, so that the
+runtime can tell who still has a resolver.
 
 - **Calls and loops** are plain JavaScript calls and loops, and so are clauses that don't name their continuation. Nothing
   is kept for them until something waits.
