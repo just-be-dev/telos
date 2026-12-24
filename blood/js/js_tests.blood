@@ -31,6 +31,11 @@ test "every entry is exported, unless its name means something else of a module"
     for name in ["then", "display", "new", "area"] { assert out.contains("\"$name\": { f: ") }
 }
 
+test "an entry can have the name of an object's prototype" {
+    let out = written("fn __proto__() { 1 }\n", Options {})
+    assert out.contains("[\"__proto__\"]: { f: ") && !out.contains("\n\"__proto__\": ")
+}
+
 test "only the functions that are asked for, and what they call" {
     let text = "fn a() { b() }\nfn b() { 1 }\nfn c() { 2 }\n"
     let out = written(text, Options { entries: ["a"] })

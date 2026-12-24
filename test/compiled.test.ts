@@ -84,6 +84,10 @@ fn shapes(n: Int, x: Float, door: Door, at: { x: Int, y: Int }, name: String?) {
     (n * 2, x, door, { ..at, x: at.y }, [name], 1..n)
 }
 
+fn __proto__() -> Int {
+    7
+}
+
 fn half(n: Int) -> Int {
     10 / n
 }
@@ -150,6 +154,14 @@ describe("a compiled program", () => {
     same((p) => p.call("shapes", 1n));
     same((p) => p.call("missing"));
     same((p) => p.call("main"));
+  });
+
+  it("has an entry whose name JavaScript objects use", () => {
+    assert.strictEqual(
+      same((p) => p.call("__proto__")),
+      7n,
+    );
+    assert.include(program.functions, "__proto__");
   });
 
   it("says where a defect is", () => {
