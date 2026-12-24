@@ -225,3 +225,70 @@ fn Checker.check_own_operator(mut c: Checker, k: ast.Clause, effect: str) {
     }
     for at in found { c.error(CANONICAL, "This comparison runs the implementation it is in, without end. Compare the parts of the two values", at) }
 }
+
+// --- running them ------------------------------------------------------------------
+
+/// The implementations with no requirement of their own: calling one is calling a function.
+fn plain_impls(p: ast.Program) -> Map<str, ast.ImplDecl> {
+    let out: Map<str, ast.ImplDecl> = Map.new()
+    for d in p.decls {
+        if d is .Impl(i) {
+            if i.kind != ast.ImplKind.Canonical || i.row.is_some() || !(i.effect.name == EQUAL || i.effect.name == ORDER) || !i.init.is_empty() { continue }
+            let needs = if i.reqs is .Some(r) { !(r.effects ?? []).is_empty() || !r.spreads.is_empty() } else { false }
+            if !needs { out.insert(i.name.name.clone(), i.clone()) }
+        }
+    }
+    out
+}
+
+/// An operator's request whose evidence is one implementation or one incoming value needs no installation around it.
+fn Installer.shortcut(mut x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLayer>) -> bool {
+    if layers.len() != 1 { return false }
+    let near = core.Span {}
+    let op = ""
+    if e.kind is .Call { callee, .. } {
+        if !is_operator_request(callee.view()) { return false }
+        if callee.view().kind is .Member { name, .. } {
+            op = name.name.clone()
+            near = name.span
+        }
+    } else { return false }
+    let target: ast.ExprKind = .Unit
+    match layers[0] {
+        .Rebind { source, .. } => {
+            let .Some(name) = x.source_name(source) else { return false }
+            target = .Member { object: Box.new(syntax.var(name, near)), name: syntax.ident(op, near) }
+        }
+        .Canonical(name) => {
+            let .Some(d) = x.plain.lookup(name) else { return false }
+            let made = "#$op $name"
+            if x.made.insert(made.clone()) {
+                let f = function_of(d, op, made)
+                walk_stmts(mut f.body.stmts) { inner => x.wrap(mut inner) }
+                x.direct.push(.Fn(move f))
+            }
+            target = .Var(move made)
+        }
+        _ => { return false }
+    }
+    if move std.mem.replace(mut e.kind, .Unit) is .Call { args, open, .. } { e.kind = .Call { callee: Box.new(syntax.node(move target, near)), args: move args, open } }
+    true
+}
+
+/// Operation `op` of `d` as a function of its two arguments.
+fn function_of(d: ast.ImplDecl, op: str, name: str) -> ast.FnDecl {
+    let at = core.Span.empty(d.span.start)
+    let names = [syntax.ident("#left", at), syntax.ident("#right", at)]
+    let params: Vec<ast.Param> = []
+    let values: Vec<ast.Expr> = []
+    for n in names {
+        params.push(ast.Param { name: n.clone(), ty: .None, span: at })
+        values.push(syntax.var(n.name, at))
+    }
+    let arms: Vec<ast.MatchArm> = []
+    for k in d.clauses { if k.op.name == op { arms.push(ast.MatchArm { pattern: ast.Pattern { kind: .Tuple(k.patterns.clone()), span: k.span }, guard: .None, body: k.body.clone(), span: k.span }) } }
+    let body = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: [], scrutinee: syntax.node(.Tuple(move values), at), arms: move arms })), at)
+    let stmts: Vec<ast.Stmt> = []
+    stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
+    ast.FnDecl { name: syntax.ident(name, at), type_params: [], params: move params, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at }, span: at }
+}

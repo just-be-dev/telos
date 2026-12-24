@@ -852,7 +852,8 @@ fn Checker.route(mut c: Checker, env: SiteEnv, span: core.Span, mut plan: SitePl
         }
         let hidden = c.any_offers(plan.provides, start, plan.provides.len(), effect)
         for i in first..env.withs.len() { if c.offers(env.withs[i].effect, effect) { hidden = true } }
-        if !hidden { continue }
+        // An operator asks the evidence it was given by name, which is faster than finding it.
+        if !hidden && !(goal is .Incoming(_) && plan.requests.len() == 1 && env.entry.is_some() && c.operator_calls.contains(span)) { continue }
         let .Some(from_) = source else {
             c.unroutable("A nearer installation of $effect would answer this request instead of the evidence chosen for it, and this prototype cannot rebind that evidence here (spec §5.6.1)", span, mut plan)
             return

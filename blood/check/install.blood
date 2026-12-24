@@ -21,6 +21,10 @@ struct Installer {
     /// The name bound to each captured evidence.
     sources: Vec<EvidenceSource>
     temps: u64
+    /// The implementations an operator calls directly, and the functions made for it (operators.blood).
+    plain: Map<str, ast.ImplDecl>
+    direct: Vec<ast.Decl>
+    made: Set<str>
 }
 
 fn source_place(s: EvidenceSource) -> (core.Span, str) {
@@ -37,7 +41,7 @@ fn Installer.source_name(x: Installer, s: EvidenceSource) -> Option<str> {
 
 fn install_canonical(mut program: ast.Program, wraps: Vec<CanonicalWrap>) {
     if wraps.is_empty() { return }
-    let x = Installer { layers: Map.new(), captures: Map.new(), sources: [], temps: 0 }
+    let x = Installer { layers: Map.new(), captures: Map.new(), sources: [], temps: 0, plain: plain_impls(program), direct: [], made: Set.new() }
     for w in wraps {
         for l in w.layers {
             if l is .Rebind { source, .. } {
@@ -87,6 +91,7 @@ fn install_canonical(mut program: ast.Program, wraps: Vec<CanonicalWrap>) {
         }
         decls.push(move next)
     }
+    decls.append_move(std.mem.replace(mut x.direct, []))
     program.decls = move decls
 }
 
@@ -218,6 +223,7 @@ fn Installer.route(mut x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLayer>
     }
     let span = e.span
     let at = core.Span.empty(span.start)
+    if x.shortcut(mut e, layers) { return }
     let lets = x.operands(mut e, performs)
     for l in layers {
         let implementation: ast.ExprKind = .Unit

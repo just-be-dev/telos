@@ -83,6 +83,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     // PROTOTYPE: the sides of an operator give each other their type, as they do for a built-in ==.
     let operator = args.len() == 2 && is_operator_request(callee)
     let right: Option<Ty> = .None
+    if operator { let _ = c.operator_calls.insert(at) }
     let given: Vec<Option<ArgTy>> = []
     let callbacks: Vec<CallbackArg> = []
     // Functions over members among the callbacks, whose family the call can fix.
