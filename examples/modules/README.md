@@ -47,7 +47,7 @@ depend on any of it.
 
 Supported today:
 
-- `import std/module.{Module, LoadError}` brings in the generic effect `Module<T>` and
+- `import std/module {Module, LoadError}` brings in the generic effect `Module<T>` and
   its error. `std/module` is supplied by the language, not the host.
 - The caller asks for a `Plugin` record; the expected type selects `Module<Plugin>`.
 - A scoped Telos implementation (`given Registry`) answers with plugins or a

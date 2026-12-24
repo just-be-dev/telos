@@ -72,11 +72,11 @@ test "one specifier is another module for another importer, and a shared module 
 test "linking gives one result whatever the order of the answers" {
     let good: Vec<(str, str)> = [
         ("main", "import lib\nimport kv\nimport dir\nfn main() { (lib.f(), kv.get(), dir.d()) }")
-        ("lib", "import kv.{get}\nimport switches\npub fn f() { get() + switches.on() }"), ("kv", "pub fn get() { 1 }")
+        ("lib", "import kv {get}\nimport switches\npub fn f() { get() + switches.on() }"), ("kv", "pub fn get() { 1 }")
         ("switches", "pub fn on() { 2 }"), ("dir", "import kv\npub fn d() { kv.get() }")
     ]
     let bad = good.clone()
-    bad[1] = ("lib", "import kv.{Nope}\nimport switches.{Nada}\npub fn f() { 1 }")
+    bad[1] = ("lib", "import kv {Nope}\nimport switches {Nada}\npub fn f() { 1 }")
     for (list, start) in [(good, "kv switches lib dir main\n0 main.telos\n"), (bad.clone(), "lib.telos:1:12: error[unknown-member]")] {
         let first = reported(answer(texts_of(list), 0, false)?)
         assert first.starts_with(start)

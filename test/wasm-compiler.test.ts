@@ -13,7 +13,7 @@ import { TelosWasm, TelosWasmError } from "telos-js/wasm";
 import { readWasm } from "telos-js/wasm/node";
 import { COMPILER, evaluate } from "./support/compiler.ts";
 
-const SOURCE = `import std/list.{sort}
+const SOURCE = `import std/list {sort}
 
 effect Ask =
     | Name -> String

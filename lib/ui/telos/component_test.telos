@@ -1,9 +1,9 @@
 // A saved handler can outlive the tree that produced it. Cancellation tries
 // to deliver that same handler again while the first report is still running.
 import ui
-import ui.{Command, Step, View}
+import ui {Command, Step, View}
 import component
-import component.{Action, Registry}
+import component {Action, Registry}
 
 fn update(model: Int, delta: Int) -> Step<Int, Int> {
     ui.set(model + delta) |> ui.emit(1) |> ui.emit(2) |> ui.focus("removed")
