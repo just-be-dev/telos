@@ -615,6 +615,7 @@ fn Checker.param_types(mut c: Checker, params: Vec<ast.Param>) -> Vec<Ty> {
 }
 
 fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
+    let served = std.mem.replace(mut c.lambda_served, .None)
     let outer_site = c.type_site
     c.type_site = .Some(span)
     let params = c.param_types(l.params)
@@ -654,7 +655,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     let closure = c.new_closure()
     let own = requirements(l.reqs, written)
     for i in own { if c.generic_effect(i.name) { c.closures[closure].push(Export { inst: i.clone(), at: span }) } }
-    let env = SiteEnv { kind: .Closure, written: effects_of(l.reqs).is_some(), declared: own, entry: .Some(l.body.span), closure: .Some(closure) }
+    let env = SiteEnv { kind: .Closure, written: effects_of(l.reqs).is_some(), declared: own, entry: .Some(l.body.span), closure: .Some(closure), served: if l.reqs.is_none() { served } else { .None } }
     let saved_env = std.mem.replace(mut c.site_env, move env)
     c.scope.enter()
     c.scope.depth += 1

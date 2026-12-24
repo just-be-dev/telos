@@ -139,6 +139,8 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     let .Some(outer) = c.current_req() else { return c.task_callback(body, [], "The callback of actor", at, within).ret.clone() }
     let inner = c.store.req()
     c.set_req(inner)
+    // Its requests are the actor's, also those whose arguments say too little to tell: `Pile.Count` of a `Pile<B>`.
+    if is_lambda(body) { if within is .Some(w) { if c.generic_effect(w.effect) { c.lambda_served = .Some(Inst { name: w.effect.clone(), args: w.args.clone() ?? [] }) } } }
     let done = c.task_callback(body, [], "The callback of actor", at, within)
     c.leave_install(outer, inner, effect, .None, .None, cat)
     done.ret.clone()

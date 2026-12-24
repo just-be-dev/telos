@@ -238,6 +238,13 @@ field borrows a resource").
 - Blood: refuses the implementation at the request, and says which clause to write. An implementation with a name still infers its needs, since the
   `given` that installs it shows them.
 
+### Requests that don't say which actor
+
+`generic-actor`, `generic-actor-refused`. Spec §5.6.1 (arguments that inference leaves open), §9.4.2.
+
+- Rust: verifies `actor(PileOf([x]), fn { Pile.Count })` in a function with a type parameter, and the run stops because nobody answers `Count`.
+- Blood: the request goes to the actor when its type can be the actor's, as it does under a `given`.
+
 ### Closures after the values they are for
 
 `closure-parameters`, `closure-parameters-refused`. The spec has no rule on the order of inference.

@@ -1,0 +1,15 @@
+effect Pile<B> = Done(answer: B) -> () | Count -> Int
+
+impl PileOf<B>(zero: List<B>) for Pile<B> {
+    mut n = List.length(zero)
+    Done(_) => { n += 1 }
+    Count => n
+}
+
+// The actor holds a pile of `B`, not of numbers.
+fn another_pile<B>(x: B) -> Int {
+    actor(PileOf([x]), fn {
+        Pile.Done(3)
+        Pile.Count
+    })
+}

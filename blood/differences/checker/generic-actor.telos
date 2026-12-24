@@ -1,0 +1,57 @@
+effect Pile<B> = Done(answer: B) -> () | Count -> Int
+effect Log = Say(text: String) -> ()
+
+impl PileOf<B>(zero: List<B>) for Pile<B> {
+    mut n = List.length(zero)
+    Done(_) => { n += 1 }
+    Count => n
+}
+impl Quiet for Log {
+    Say(_) => ()
+}
+
+// `Count` says nothing of the type of the pile. The actor's is the one that it can be.
+fn counts<B>(x: B) -> Int {
+    actor(PileOf([x]), fn {
+        Pile.Done(x)
+        Pile.Count
+    })
+}
+fn only_counts<B>(x: B) -> Int {
+    actor(PileOf([x]), fn { Pile.Count + Pile.Count })
+}
+fn says_the_type<B>(x: B) -> Int {
+    actor(PileOf([x]), fn {
+        Pile<B>.Done(x)
+        Pile<B>.Count
+    })
+}
+fn in_a_task<B>(x: B) {
+    actor(PileOf([x]), fn {
+        Task.scope(fn {
+            Task.Fork(fn {
+                Pile.Done(x)
+                Pile.Count
+            }).Join
+        })
+    })
+}
+fn from_a_nearer_one<B>(x: B) -> Int {
+    let none: List<Int> = []
+    actor(PileOf([x]), fn {
+        {
+            Pile.Done(3)
+            Pile.Count
+        } given PileOf(none)
+    })
+}
+fn another_effect<B>(x: B) -> Int requires Log {
+    actor(PileOf([x]), fn {
+        Log.Say("not a pile")
+        5
+    })
+}
+
+fn main() {
+    (counts("a"), only_counts("a"), says_the_type("a"), in_a_task("a"), from_a_nearer_one("a"), another_effect("a") given Quiet)
+}
