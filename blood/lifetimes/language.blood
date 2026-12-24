@@ -146,7 +146,8 @@ fn sources() -> Vec<Source> {
         Source { name: "a continuation itself", open: "$clause", close: "    }\n})", leaf: "k", used: "{\n    let z = @x(1)\n    7\n}", ty: "", dummy: "fn(n: Int) { @r }", once: true, clause: true }
         Source { name: "a task", open: "$tasks", close: "})!", leaf: "fn { h.Join }", used: "@x()", joins: true }
         Source { name: "a task itself", open: "$tasks", close: "})!", leaf: "h", used: "{\n    let i = @x\n    i.Join\n}", ty: "", dummy: "", joins: true }
-        Source { name: "a task scope", open: "$tasks", close: "})!", leaf: "fn {\n    tasks.Fork(fn { 1 })\n    7\n}", used: "@x()", joins: true }
+        Source { name: "a task scope", open: "$tasks", close: "})!", leaf: "fn {\n    tasks.Fork(fn { 1 })\n    7\n}", used: "@x()", local: true, joins: true }
+        Source { name: "the enclosing task scope", open: "$tasks", close: "})!", leaf: "fn {\n    Task.Fork(fn { 1 })\n    7\n}", used: "@x()", local: true, joins: true }
         Source { name: "a file", open: "match File.open(\"a\", fn(file) {\n", close: "}) {\n    Ok(z) => z\n    Err(_) => @r\n}", leaf: "fn {\n    match file.ReadAll {\n        Ok(_) => 7\n        Err(_) => 8\n    }\n}", used: "@x()", raises: "-", joins: true }
         Source { name: "a mut", open: "(fn {\n    mut m = 7\n", close: "})()", leaf: "fn { m }", used: "@x()", local: true, raises: "!" }
         Source { name: "a handler's mut", open: "({ i.Give } given impl Giver<@s> {\n    mut m = 7\n    Give => {\n", close: "    }\n} as i)", leaf: "fn { m }", used: "@x()", local: true, clause: true }

@@ -33,6 +33,21 @@ fn dashboard(id) {
 
 **Core.** `Task.scope(fn(tasks) { ... })` exposes the same scope selected by `Task.Fork`. A child may capture a capability only if it permits sharing and remains valid for the entire owning task scope. Apply this check to explicit references and inherited defaults. A short-lived default required by a child causes rejection rather than silent fallback to an outer implementation.
 
+**Core.** Only the task that opened a scope forks into it. Reject a child that captures the scope of its parent, by its name or by a `Task.Fork` whose enclosing `Task.scope` is outside the child. A child that needs children of its own opens a scope inside its callback.
+
+```telos
+Task.scope(fn(tasks) {
+    tasks.Fork(fn {
+        tasks.Fork(fn {
+            fetch_user(id)
+        })
+        ()
+    })
+})!
+```
+
+Reject the inner fork. Write `Task.scope(fn(own) { own.Fork(...) })!` in the child instead.
+
 A child may receive a permitted shareable implementation, but it cannot resume through its parent's control target. An implementation whose clauses capture or control the continuation needs a distinct child-local installation or a validated forwarding protocol such as the scoped actor (§9.4). Otherwise reject the fork.
 
 `Task.Fork` starts a child with a zero-argument callback. The caller creates the closure and the child invokes it. Evaluating `handle.Join` waits for the child and delivers its answer. `Task.scope` is an ordinary scoped wrapper.

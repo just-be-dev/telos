@@ -1,0 +1,18 @@
+$ check
+task-forks-into-parent.telos:10:20: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
+task-forks-into-parent.telos:18:19: error[capture]: A forked task cannot fork into the scope of its parent, `Task` (through a closure that calls `Task.Fork`); open a `Task.scope` inside the task (§9)
+task-forks-into-parent.telos:28:20: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
+task-forks-into-parent.telos:28:45: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `second`, then a closure that calls `Task.Fork`); open a `Task.scope` inside the task (§9)
+task-forks-into-parent.telos:40:18: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
+task-forks-into-parent.telos:46:51: error[capture]: Tasks forked inside this `given` run the clauses of this implementation, which uses `tasks` (through the payload of `Calls`, then a closure capturing `tasks`), a task scope of this task (§9.2)
+task-forks-into-parent.telos:52:9: error[capture]: An actor runs its implementation on a task of its own, so the implementation cannot use `tasks` (through the payload of `Calls`, then a closure capturing `tasks`), a task scope of this task (§9.4.2)
+  Calls: Calls(fn() -> Int) for Counter
+  by_name: fn() -> Int
+  by_the_enclosing_scope: fn() -> Int
+  in_a_task: fn(fn() -> 'a) -> 'a
+  through_a_closure: fn() -> Int
+  through_a_function: fn() -> Int
+  through_a_handler: fn() -> Int
+  through_an_actor: fn() -> Int
+task-forks-into-parent.telos: rejected
+[exit 1]

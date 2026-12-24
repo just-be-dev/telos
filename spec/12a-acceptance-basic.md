@@ -95,6 +95,7 @@ These are expected outcomes for a future implementation. Cases involving propose
 | Declare `type T = Int` and `type U = \| Int` | `T` is an alias of `Int`. `U` is a union whose constructor is named `Int`. |
 | Declare `type T =` with `A(Int)` on the next line, or `type T = \| \| A` | Reject the syntax. |
 | Bind `Task.scope(fn(tasks) { ... })` | Accept. Both `tasks` and the default address one scope. |
+| Fork into the scope of the parent from a child, by its name or with `Task.Fork` | Reject. A child forks into a scope that it opened itself. |
 | Supply an ordinary callback as the right operand of `given` | Reject the missing implementation contract. |
 | Run `sample()` in §6.1 | Returns `(10, (50, 11, 51), 12)`. |
 | Remove an unused binding from a handler installation | Default routing and initialization count stay unchanged. |

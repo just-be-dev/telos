@@ -1,0 +1,54 @@
+effect Counter =
+    | Next -> Int
+
+impl Calls(f: fn() -> Int) for Counter {
+    Next => f()
+}
+
+fn by_name() {
+    Task.scope(fn(tasks) {
+        tasks.Fork(fn {
+            tasks.Fork(fn { 1 }).Join
+        }).Join
+    })!
+}
+
+fn by_the_enclosing_scope() {
+    Task.scope(fn {
+        Task.Fork(fn {
+            Task.Fork(fn { 1 }).Join
+        }).Join
+    })!
+}
+
+fn through_a_closure() {
+    Task.scope(fn(tasks) {
+        let first = fn { tasks.Fork(fn { 1 }).Join }
+        let second = fn { Task.Fork(fn { 1 }).Join }
+        tasks.Fork(first).Join + tasks.Fork(fn { second() }).Join
+    })!
+}
+
+fn in_a_task(f) {
+    Task.scope(fn {
+        Task.Fork(f).Join
+    })!
+}
+
+fn through_a_function() {
+    Task.scope(fn(tasks) {
+        in_a_task(fn { tasks.Fork(fn { 1 }).Join })
+    })!
+}
+
+fn through_a_handler() {
+    Task.scope(fn(tasks) {
+        in_a_task(fn { Counter.Next }) given Calls(fn { tasks.Fork(fn { 1 }).Join })
+    })!
+}
+
+fn through_an_actor() {
+    Task.scope(fn(tasks) {
+        actor(Calls(fn { tasks.Fork(fn { 1 }).Join }), fn { Counter.Next })
+    })!
+}
