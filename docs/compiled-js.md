@@ -1,0 +1,117 @@
+# Compiling to JavaScript
+
+`telos compile --js` writes a program as one JavaScript module. The module is the program: each function becomes a
+JavaScript function, with the part of the runtime that handlers and tasks need written in front of them. It imports
+nothing, and there's no WebAssembly in it.
+
+```sh
+telos compile --js app.telos                 # writes app.js
+telos compile --js -o app.mjs app.telosc     # from an artifact
+```
+
+It goes through the same checker and the same load as `telos run`, and takes the same programs. A compiled program gives
+the same answers, asks its host for the same operations in the same order, and fails with the same codes and messages.
+
+## Calling it
+
+An entry that needs nothing of the host is an exported function:
+
+```js
+import { area } from "./app.js";
+area(3n, 4n); // 12n
+```
+
+The default export is the whole program:
+
+```js
+import program, { Variant } from "./app.js";
+
+program.functions; // ["area", "main"]
+program.effects; // ["Ask", "Wait"]
+program.signature("main"); // { params: [], requirements: ["Ask"] }
+
+await program.run("main", [], {
+  Ask: { Name: () => "Ada", Age: async () => 36n },
+});
+```
+
+`run` answers each request with `handlers[Effect][Op](...args)`, and the effects in the table are what the program is
+granted. Tasks ask at the same time, and a handler that throws cancels the run, whose cleanup still goes through the same
+handlers.
+
+`start`, `execution(id).step()`, `complete`, `cancel` and the rest are there for a host that wants to drive a run itself.
+They're the operations of [the WebAssembly protocol](wasm-protocol.md) with JavaScript values in place of JSON.
+
+Values are what `telos-js` uses: an `Int` is a `bigint`, a `Float` a `number`, a `List` an array, and the module exports
+`UNIT`, `Tuple`, `Variant`, `RecordValue`, `RangeValue` and `Opaque` for the rest. What a host passes in is checked
+against the types in the program, as in the runtime.
+
+A defect or a broken contract throws a `TelosFailure`, with a `kind`, a `code` and in `failure` the diagnostics. If it was
+compiled from source they name the file, the line and the column.
+
+## Step budgets
+
+A compiled program runs until it's done or waits for the host. To run it a few steps at a time, compile it with
+`--metered`: then `step(budget)` counts calls and turns of loops, and gives back `{ status: "paused" }` when they're used
+up. Counting costs some speed, which is why it's an option.
+
+## What it can't do
+
+- **No limit on scopes.** `maxFrames` and `maxListItems` work. `maxScopes` is refused, because a program can't count what
+  is on JavaScript's heap.
+- **No durable runs yet.** [The journal](../blood/journal/README.md) and `telos workflow` are written in Blood for the
+  native command, and there's no journal for JavaScript. It isn't the program that stands in the way: a journal records
+  requests and answers, and recovers by running the program again on them.
+- **No checker.** Like an artifact, the module has only the program.
+
+## How it works
+
+Telos code can stop anywhere: an operation can wait for the host, a clause can keep its continuation and resume it later,
+and a task can give way to another. JavaScript functions can't. So a compiled function runs like any other until something
+has to wait. Then each function on the stack returns a signal, and leaves a frame behind with its variables and its place.
+Those frames are the continuation. To go on, a second version of the function starts from the frame.
+
+- **Calls and loops** are plain JavaScript calls and loops, and so are clauses that don't name their continuation. Nothing
+  is kept for them until something waits.
+- **Deep recursion** moves to the heap after 600 calls, so a program isn't bound by JavaScript's stack.
+- **An `Int`** is a JavaScript number up to 2^53 and a `bigint` past it. Every operation checks which.
+- **Lists and records** are updated in place when nothing else can see them, by the same rules as in the runtime.
+  `xs = [..xs, x]` adds to the list that's there, so building one in a loop doesn't copy it each time.
+
+The compiler is in `blood/js/`, and works on the same loaded program as the interpreter. `blood/js/runtime.js` is the part
+that comes with every program.
+
+## Size and speed
+
+`node blood/tools/bench-js.mjs` compares both on the programs in `bench/vm`. These are from Node 22 on a shared cloud
+machine, in milliseconds, each program warm in the same process, the median of three runs. The WebAssembly engine here
+is the runtime-only module, which interprets.
+
+| Program                                              | WebAssembly | Compiled |       |
+| ---------------------------------------------------- | ----------: | -------: | ----: |
+| `arith_loop`: a loop with arithmetic                 |        22.6 |      6.8 |  3.3x |
+| `calls`: 10,000 function calls                       |        0.65 |     0.08 |  7.9x |
+| `fib`: recursion                                     |         6.0 |      1.7 |  3.5x |
+| `tail_rec`: tail calls                               |        23.3 |     12.9 |  1.8x |
+| `closures`: closures                                 |        11.4 |      2.7 |  4.2x |
+| `lists`: lists                                       |        24.1 |      4.9 |  4.9x |
+| `codec`: encoding and decoding records as JSON       |        24.2 |     18.1 |  1.3x |
+| `dispatch`: operations with a handler in the program |         3.2 |      1.4 |  2.3x |
+| `effects_state`: handlers with state                 |        40.9 |     11.7 |  3.5x |
+| `install`: installing handlers                       |         7.2 |      2.7 |  2.7x |
+| `effects_resume`: handlers that resume               |        36.0 |     22.7 |  1.6x |
+| `resume`: a generator                                |        12.3 |      9.6 |  1.3x |
+| `fork_join`: forking and joining tasks               |         2.3 |      3.1 |  0.7x |
+| `host_calls`: 10,000 operations answered by the host |       294.6 |     15.1 | 19.5x |
+
+A small program compiles to 32 KB with gzip, and most of that is the runtime. The runtime-only module is 408 KB (305 KB
+with brotli), and a program comes on top. The first call is slower than the ones after it, because JavaScript engines
+start out interpreting too.
+
+## How it is tested
+
+`blood/tools/check_js.py` compiles the 1,189 programs in `blood/golden/expected` that have commands, and compares each
+event with the recording: answers, requests, messages and places. Then it does the same for every operation of the integer
+types at its limits, for every construct on values of every type, right or wrong, and for 400 made-up programs that grow
+lists other parts of the program hold too. A host can pass a value of the wrong type, and a compiled program has to refuse
+it where the runtime does.

@@ -37,6 +37,9 @@ struct Options {
     file: str
     out: str
     standalone: bool
+    js: bool
+    /// With `js`: count steps, for a host that bounds them.
+    metered: bool
     no_cache: bool
 }
 
@@ -45,13 +48,15 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     let file: Option<str> = .None
     let out: Option<str> = .None
     let standalone = false
+    let js = false
+    let metered = false
     let no_cache = false
     let flags = true
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
         i += 1
-        if flags && a == "--" { flags = false } else if flags && a == "--standalone" { standalone = true } else if flags && a == "--no-cache" { no_cache = true } else if flags && (a == "--out" || a == "-o" || a.starts_with("--out=")) {
+        if flags && a == "--" { flags = false } else if flags && a == "--standalone" { standalone = true } else if flags && a == "--js" { js = true } else if flags && a == "--metered" { metered = true } else if flags && a == "--no-cache" { no_cache = true } else if flags && (a == "--out" || a == "-o" || a.starts_with("--out=")) {
             let path: str = ""
             if a.starts_with("--out=") { path = a[6..a.len()].clone() } else if i < args.len() {
                 path = args[i].clone()
@@ -63,7 +68,9 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     }
     let .Some(file) = file else { fail telos.front.usage("compile needs a FILE") }
     if file == telos.load.STDIN && out.is_none() { fail telos.front.usage("compile reads standard input only with --out") }
-    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { beside(file, if standalone { "" } else { ".telosc" }) }, standalone, no_cache }
+    if js && standalone { fail telos.front.usage("--js and --standalone don't go together") }
+    if metered && !js { fail telos.front.usage("--metered goes with --js") }
+    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { beside(file, if standalone { "" } else if js { ".js" } else { ".telosc" }) }, standalone, js, metered, no_cache }
 }
 
 /// FILE with `extension` in place of its own (Rust: `Path::with_extension`).
@@ -101,8 +108,9 @@ fn write(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } 
 struct Compiled { told: str, bytes: Vec<u8> }
 
 fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+    if o.js && o.file != telos.load.STDIN && (try std.sys.Fs.read(o.file)).ok() is .Some(artifact) && artifact.len() >= 8 && artifact[0..8] == ir.MAGIC { return Compiled { told: "", bytes: from_artifact(o, artifact)? } }
     let text = telos.load.read(o.file) catch { telos.load.Unread { reason } => fail telos.front.Stop { text: "${telos.load.display_name(o.file)}: error[read]: $reason\n", status: telos.front.REJECTED } }
-    let slot: Option<telos.cache.Slot> = if telos.cache.open(o.no_cache) is .Some(c) { .Some(c.slot(if o.standalone { .Standalone } else { .Program }, o.file, text)) } else { .None }
+    let slot: Option<telos.cache.Slot> = if o.js { .None } else if telos.cache.open(o.no_cache) is .Some(c) { .Some(c.slot(if o.standalone { .Standalone } else { .Program }, o.file, text)) } else { .None }
     if slot is .Some(s) && s.find() is .Some(k) { return Compiled { told: k.told, bytes: k.artifact } }
     let files = watch.Files.new()
     let front = telos.front.load_text(o.file, move text, mut files)
@@ -110,12 +118,28 @@ fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.E
     let program = from_front(mut m, front)?
     let .Checked(c) = front else { return Compiled { told: "", bytes: [] } }
     if o.standalone && telos.bundle.refusal(c) is .Some(r) { fail r }
+    if o.js { return Compiled { told: telos.front.render(c), bytes: javascript(o, m, program, .Some(c.linked.sources.clone()))? } }
     let bytes = ir.encode(program) catch {
         e => fail telos.front.Stop { text: "${o.file}: error[internal]: ${e.message()}\n${o.file}: refused by the runtime\n", status: telos.front.INTERNAL }
     }
     let told = telos.front.render(c)
     if slot is .Some(s) { s.keep(c.linked, told, bytes) }
     Compiled { told, bytes }
+}
+
+/// The JavaScript of `program`, which `m` has loaded.
+fn javascript(o: Options, m: rt.Machine, program: ir.CheckedProgram, move sources: Option<core.SourceMap>) -> Vec<u8> fails { telos.front.Stop } {
+    let text = js.compile(m, program, js.Options { metered: o.metered, sources }) catch { d => fail telos.front.Stop { text: "${o.file}: error[${d.code}]: ${d.message}\n", status: telos.front.UNSUPPORTED } }
+    let bytes: [u8] = text
+    bytes.to_vec()
+}
+
+/// The same for the program of an artifact.
+fn from_artifact(o: Options, artifact: [u8]) -> Vec<u8> fails { telos.front.Stop } {
+    let program = ir.decode(artifact) catch { e => fail telos.front.Stop { text: "${o.file}: error[artifact]: ${e.message()}\n", status: telos.front.REJECTED } }
+    let m = rt.Machine.new()
+    rt.load(mut m, program) catch { d => fail telos.front.Stop { text: "${o.file}: error[${d.code}]: ${d.message}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL } } }
+    javascript(o, m, program, .None)?
 }
 
 pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {

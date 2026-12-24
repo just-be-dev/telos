@@ -29,13 +29,13 @@ test "usage errors" {
             (["run"], "run needs a FILE"), (["run", "--entry"], "--entry needs a NAME"), (["run", "--entry=", "a"], "--entry needs a NAME"), (["run", "--grant"], "--grant needs an EFFECT"), (["run", "--grant=", "a"], "--grant needs an EFFECT")
             (["run", "--grant", "A", "-"], "standard input (-) cannot be both the script and the host's answers"), (["run", "-x", "a"], "unknown flag `-x` for run"), (["run", "--watch", "-"], telos.watch.NO_STDIN), (["run", "--entry", "", "a"], "--entry needs a NAME")
             (["compile"], "compile needs a FILE"), (["compile", "a", "b"], "compile takes one FILE"), (["compile", "--out"], "--out needs a PATH"), (["compile", "--out=", "a"], "--out needs a PATH"), (["compile", "--fast", "a"], "unknown flag `--fast` for compile")
-            (["compile", "-"], "compile reads standard input only with --out"), (["compile", "a.telosc"], "compile would overwrite FILE; name another --out"), (["inspect"], "inspect needs a FILE"), (["inspect", "--entry"], "--entry needs a NAME")
+            (["compile", "--metered", "a"], "--metered goes with --js"), (["compile", "--js", "--standalone", "a"], "--js and --standalone don't go together"), (["compile", "-"], "compile reads standard input only with --out"), (["compile", "a.telosc"], "compile would overwrite FILE; name another --out"), (["inspect"], "inspect needs a FILE"), (["inspect", "--entry"], "--entry needs a NAME")
             (["inspect", "a", "b"], "inspect takes one FILE"), (["inspect", "-q"], "unknown flag `-q` for inspect"), (["fmt"], "fmt needs at least one FILE"), (["fmt", "--check", "--write", "a"], "--check and --write do not go together")
             (["fmt", "a", "b"], "fmt prints one FILE; use --check or --write for multiple files"), (["fmt", "--write", "-"], "fmt --write cannot write standard input"), (["fmt", "--check", "-", "-"], stdin), (["bind"], "bind needs --target TARGET (telos bind --list-targets)")]
         for c in cases {
             let r = play([("a.telosc", "")], c.0, "")
             assert r.status == 64 && r.out == ""
-            assert r.err == "telos: ${c.1}\nusage: telos check [--types] [--allow-incomplete] [--watch] FILE...\n       telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]\n       telos compile [--standalone] [--out PATH] FILE\n       telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE\nRun `telos help` for more.\n"
+            assert r.err == "telos: ${c.1}\nusage: telos check [--types] [--allow-incomplete] [--watch] FILE...\n       telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]\n       telos compile [--standalone | --js [--metered]] [--out PATH] FILE\n       telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE\nRun `telos help` for more.\n"
         }
     }
 }
@@ -153,6 +153,16 @@ test "compile never writes over its source, however the path is written" {
             let r = play([("a.telos", "fn main() { 1 }\n"), ("x/b", "")], ["compile", "-o", out.clone(), "a.telos"], "")
             assert r.status == 64 && r.err.starts_with("telos: compile would overwrite FILE; name another --out\n")
         }
+    }
+}
+
+test "compile --js writes a module, from a source or from its artifact" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("a.telos", "fn area(w: Int, h: Int) { w * h }\n")?
+        assert told(["compile", "--js", "a.telos"]) == "0 " && told(["compile", "a.telos"]) == "0 " && told(["compile", "--js", "-o", "b.js", "a.telosc"]) == "0 "
+        for file in ["a.js", "b.js"] { assert std.bytes.to_str(std.sys.Fs.read(file)?)?.contains(" as area };") }
+        put("c.telosc", "TELOSART and more")?
+        assert told(["compile", "--js", "c.telosc"]).starts_with("1 c.telosc: error[artifact]: ") || told(["compile", "--js", "c.telosc"]).starts_with("1 ")
     }
 }
 
