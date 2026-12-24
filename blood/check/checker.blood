@@ -216,6 +216,23 @@ struct DeferredRow {
     names: Vec<str>
     message: str
     at: core.Span
+    /// Callers may pass no other errors than these.
+    limits: bool = false
+}
+
+struct Finding {
+    message: str
+    at: core.Span
+}
+
+/// An arm that no value reaches if the errors inferred so far are all.
+struct UnsettledArm {
+    row: u64
+    names: Vec<str>
+    message: str
+    at: core.Span
+    /// What to say when the arm can be reached after all: a later one that cannot.
+    others: Option<Finding>
 }
 
 struct DeferredCompare {
@@ -277,6 +294,9 @@ struct Checker {
     deferred_receivers: Vec<Deferred> = []
     setup_fails: Map<str, u64>
     deferred_rows: Vec<DeferredRow> = []
+    unsettled_arms: Vec<UnsettledArm> = []
+    /// The parameters of the declaration's closures whose types nothing gave when the body was checked.
+    open_params: Vec<Ty> = []
     insertions: Vec<Insertion> = []
     /// The fixed-width operators and patterns (§2.3.9).
     widths: Map<core.Span, ir.FixedInt>

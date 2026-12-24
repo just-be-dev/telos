@@ -543,6 +543,14 @@ fn format_list(x: Lengths, args: Vec<Norm>) -> str {
 struct CoverageResult {
     unreachable: Vec<u64>
     missing: Option<Vec<str>>
+    /// A row that nothing reaches if the inferred errors are all there are, and those errors.
+    unsettled: Option<Unsettled> = .None
+}
+
+struct Unsettled {
+    index: u64
+    row: u64
+    names: Vec<str>
 }
 
 /// Usefulness and exhaustiveness for rows of patterns (one row per arm or clause, one

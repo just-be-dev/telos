@@ -1,0 +1,11 @@
+$ check
+caller-adds-errors-refused.telos:41:9: error[unreachable]: This match arm Err(_) is unreachable; earlier arms match first
+caller-adds-errors-refused.telos:46:14: error[undeclared-error]: Argument 1 of branch: C is not in the declared error set A | B (expected Result<Int, A | B>, found Result<Int, C>)
+caller-adds-errors-refused.telos:46:41: error[undeclared-error]: Argument 1 of rounds: C is not in the declared error set A | B (expected Result<Int, A | B>, found Result<Int, C>)
+  branch: fn(Result<Int, A | B>, Bool, Bool) -> Result<Int, B>
+  c: fn() -> Result<Int, C>
+  main: fn() -> (Result<Int, B>, Result<Int, B>, Int)
+  own: fn() -> Int
+  rounds: fn(Result<Int, A | B>, Bool) -> Result<Int, B>
+caller-adds-errors-refused.telos: rejected
+[exit 1]

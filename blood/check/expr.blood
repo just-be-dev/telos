@@ -632,6 +632,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
             }
         }
     } }
+    for t in params { if c.store.is_var(t) { c.open_params.push(t.clone()) } }
     // The type arguments it writes are the keys of its requests of those effects; the
     // enclosing declaration's apply to the others.
     let mark = c.effect_args_here.len()
@@ -1033,6 +1034,27 @@ fn Checker.row_subject(mut c: Checker, m: ast.Match, arm: ast.MatchArm, subject:
     subject.clone()
 }
 
+fn unreachable_arm(arm: ast.MatchArm) -> str { "This match arm ${format_pattern(arm.pattern)} is unreachable; earlier arms match first" }
+
+/// Whether a caller of the declaration being checked, or of a closure in it, can pass an error that `row` does not name.
+fn Checker.from_callers(c: Checker, row: u64) -> bool {
+    if c.store.row_fixed(row) { return false }
+    let rows: Set<u64> = Set.new()
+    for t in c.open_params { c.store.error_rows(t, mut rows) }
+    for s in c.group_sigs {
+        match c.store.prune(s) {
+            .Fn(params, _, _) => { for t in params { c.store.error_rows(t, mut rows) } }
+            .Handler(h) | .Config(h) => {
+                for t in h.view().params { c.store.error_rows(t, mut rows) }
+                // What a completion clause gets.
+                if h.view().input is .Some(t) { c.store.error_rows(t, mut rows) }
+            }
+            _ => {}
+        }
+    }
+    rows.contains(c.store.find_row(row))
+}
+
 /// `open`: the family of the label arms is the caller's (`Checker.open_row`).
 fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span, open: bool, tail: bool, hint: Option<Ty>) -> Ty {
     let columns: Vec<Ty> = [subject.clone()]
@@ -1053,7 +1075,7 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
         let mark = c.store.assumptions()
         let matched = c.row_subject(m, arm, subject)
         if !open || !c.bind_member(arm, matched) { if !c.pattern_refining(arm.pattern, matched) { patterns_ok = false } }
-        if raised is .Some(row) { c.narrow_errors(arm.pattern, rows, guarded, row, raised_names, columns) }
+        if raised is .Some(row) { c.narrow_errors(arm, rows, guarded, row, raised_names, columns) }
         let _ = c.check_binders(PATTERN, [arm.pattern.clone()], arm.span)
         if arm.guard is .Some(g) { c.guard(g) }
         if tail {
@@ -1076,10 +1098,13 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
         match r {
             .Err(e) => c.error(PATTERN, e.reason.clone(), span)
             .Ok(r) => {
-                if !r.unreachable.is_empty() {
-                    let arm = m.arms[r.unreachable[0]]
-                    c.error(UNREACHABLE, "This match arm ${format_pattern(arm.pattern)} is unreachable; earlier arms match first", arm.span)
-                }
+                let first: Option<u64> = if r.unreachable.is_empty() { .None } else { .Some(r.unreachable[0]) }
+                let late = false
+                if r.unsettled is .Some(u) { if first.is_none() || u.index < (first ?? 0) {
+                    late = true
+                    c.unsettled_arms.push(UnsettledArm { row: u.row, names: u.names.clone(), message: unreachable_arm(m.arms[u.index]), at: m.arms[u.index].span, others: if first is .Some(i) { .Some(Finding { message: unreachable_arm(m.arms[i]), at: m.arms[i].span }) } else { .None } })
+                } }
+                if first is .Some(i) && !late { c.error(UNREACHABLE, unreachable_arm(m.arms[i]), m.arms[i].span) }
                 if r.missing is .Some(missing) { c.error(NON_EXHAUSTIVE, "This match does not cover ${std.text.join(missing, ", ")}; add an arm for it or a catch-all _", span) }
             }
         }
@@ -1101,8 +1126,12 @@ fn Checker.capture(mut c: Checker, b: ast.Block, hint: Option<Ty>) -> Ty {
 
 /// §8.4: the names an arm binds to the whole error of a result get the errors that no
 /// earlier unguarded arm fully covers.
-fn Checker.narrow_errors(mut c: Checker, pattern: ast.Pattern, earlier: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, row: u64, raised: Vec<str>, columns: Vec<Ty>) {
+///
+/// When callers decide what the result holds, the arm can get other errors too. An arm that uses the name then
+/// limits them to those known here: the binding's type says there are no others.
+fn Checker.narrow_errors(mut c: Checker, arm: ast.MatchArm, earlier: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, row: u64, raised: Vec<str>, columns: Vec<Ty>) {
     let names: Vec<str> = []
+    let pattern = arm.pattern.clone()
     c.error_binders(pattern, mut names)
     if names.is_empty() || earlier.is_empty() { return }
     let span = pattern.span
@@ -1123,10 +1152,24 @@ fn Checker.narrow_errors(mut c: Checker, pattern: ast.Pattern, earlier: Vec<Vec<
     }
     if rest.len() == raised.len() { return }
     if !c.store.row_fixed(row) {
-        c.deferred_rows.push(DeferredRow { row, names: c.store.row_names(row), message: "The errors remaining in this arm were taken from an error set that was still being inferred; annotate the matched result's type", at: span })
+        let open = c.from_callers(row)
+        // Only errors that nothing here names reach the arm, so the binding holds any.
+        if open && rest.is_empty() { return }
+        // Outside a loop or a closure, a line after this one can't bring a caller's result here.
+        let limits = (open || !c.loops.is_empty() || c.scope.depth > 0) && uses_one(arm, names)
+        c.deferred_rows.push(DeferredRow { row, names: c.store.row_names(row), message: "The errors remaining in this arm were taken from an error set that was still being inferred; annotate the matched result's type", at: span, limits })
     }
     let fixed = c.store.row(rest, true)
     for n in names { c.scope.define(n, .Error(fixed)) }
+}
+
+/// Whether the guard or the body of `arm` uses one of `names`.
+fn uses_one(arm: ast.MatchArm, names: Vec<str>) -> bool {
+    let m = Mentions { out: [], bound: [] }
+    if arm.guard is .Some(g) { m.expr(g) }
+    m.expr(arm.body)
+    for n in m.out { if list_has(names, n) { return true } }
+    false
 }
 
 /// The names `p` binds to the whole error in `Err`, unless an alias of error constructors

@@ -125,6 +125,19 @@ empty requirement row, and no ambient mutable state).
 - Why not add the requirements to `Effect.perform` instead: the request's type does not name them, and the transform runs after another
   handler of the same effect may have been installed.
 
+## Errors that callers add
+
+`caller-adds-errors`, `caller-adds-errors-refused`. Spec §12.13: "Match only the known constructors of an open row | Reject unless the tail is
+provably empty"; §8.4 (remaining errors: a binding "has the error alternatives that no earlier unguarded arm fully covers"). Found by
+[the search in matches/](../matches/README.md).
+
+- Rust: takes the errors known when it gets to a `match` for all there are. After `let s = known ? { Err(A) } ?? { r }` with a parameter `r`,
+  `Err(_)` after `Err(A)` is called unreachable, and so it is in a loop that later assigns `s` a result with other errors. With two
+  known errors, `Err(e)` after `Err(A)` has the type of the second whatever a caller passes: `branch(c())` returns an `Err(C)` as a
+  `Result<Int, B>`.
+- Blood: decides whether such an arm is unreachable when the whole declaration is checked, and only for errors that no caller adds. An arm that
+  uses a binding of the remaining errors limits what callers can pass to the errors known there, as an exhaustive `match` does.
+
 ## Capture and affine use
 
 ### Summaries of recursive functions

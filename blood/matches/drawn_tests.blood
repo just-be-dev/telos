@@ -20,24 +20,24 @@ test "random matches on a written type" (seed: u64) {
 
 test "random matches on inferred errors" (seed: u64) {
     let r = verify.check(seed: seed * 1000, trials: 100, name: "inferred") { mut d =>
-        let way: Way = match d.pick(6) { 0 => .Direct, 1 => .Wrapper, 2 => .Tuple, 3 => .Lambda, 4 => .Nested, _ => .Join }
+        let way: Way = match d.pick(8) { 0 => .Direct, 1 => .Wrapper, 2 => .Tuple, 3 => .Lambda, 4 => .Nested, 5 => .Loop, 6 => .LambdaJoin, _ => .Join }
         let arms = drawn_arms(mut d, .Result([.Bool], drawn_errors(mut d)), false)
         let callers: Vec<Vec<str>> = [drawn_errors(mut d)]
         // A closure is used at one type.
-        if way != Way.Lambda && d.bool() { callers.push(drawn_errors(mut d)) }
+        if way != Way.Lambda && way != Way.LambdaJoin && d.bool() { callers.push(drawn_errors(mut d)) }
         d.show("callers", std.text.join([std.text.join(c, " | ") for c in callers], "; "))
         d.show("match", std.text.join([show_arm(a) for a in arms], "; "))
         let wrong = judge_open(way, arms, callers)
         d.show("wrong", wrong)
-        // Known: the test below.
-        wrong == "" || way == Way.Join && wrong.starts_with("too strict: ")
+        wrong == ""
     }
     assert found(r) == ""
 }
 
-/// When this fails, the checker got better: take the exception for `Join` out of the test above.
-test "a known error that meets the result closes its errors" {
+test "a known error that meets the result leaves its errors open" {
     let any: Pat = .Any
     let arms = [Arm { pat: p.clone(), guard: .None } for p in [Pat.Case("Ok", [any.clone()]), Pat.Case("Err", [Pat.Case("A", [])]), any]]
-    assert judge_open(.Join, arms, [["B"]]).starts_with("too strict: t:12:9: error[unreachable]")
+    for way in [Way.Join, Way.Loop, Way.LambdaJoin] {
+        assert judge_open(way, arms, [["B"]]) == ""
+    }
 }

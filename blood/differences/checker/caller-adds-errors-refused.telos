@@ -1,0 +1,47 @@
+error A
+error B
+error C
+
+fn c() -> Result<Int, C> {
+    C
+}
+
+// `e` is a `B` here, so callers can pass no error but `A` and `B`.
+fn branch(r, first: Bool, second: Bool) -> Result<Int, B> {
+    let s = first ? { Err(A) } ?? { second ? { Err(B) } ?? { r } }
+    match s {
+        Ok(n) => Ok(n)
+        Err(A) => Ok(0)
+        Err(e) => Err(e)
+    }
+}
+
+fn rounds(r, first: Bool) -> Result<Int, B> {
+    mut s = first ? { Err(A) } ?? { Err(B) }
+    mut out: Result<Int, B> = Ok(0)
+    mut left = 2
+    while left > 0 {
+        out = match s {
+            Ok(n) => Ok(n)
+            Err(A) => Ok(0)
+            Err(e) => Err(e)
+        }
+        s = r
+        left -= 1
+    }
+    out
+}
+
+// Nothing but this function decides what `s` holds.
+fn own() -> Int {
+    let s = ({ c()! })
+    match s {
+        Ok(n) => n
+        Err(C) => 1
+        Err(_) => 2
+    }
+}
+
+fn main() {
+    (branch(c(), false, false), rounds(c(), true), own())
+}

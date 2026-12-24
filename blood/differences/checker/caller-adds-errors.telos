@@ -1,0 +1,80 @@
+error A
+error B
+error C
+
+fn a() -> Result<Int, A> {
+    A
+}
+
+fn b() -> Result<Int, B> {
+    B
+}
+
+fn c() -> Result<Int, C> {
+    C
+}
+
+// A caller may pass a result with other errors than the one known here.
+fn branch(r, known: Bool) -> Int {
+    let s = known ? { Err(A) } ?? { r }
+    match s {
+        Ok(n) => n
+        Err(A) => 1
+        Err(_) => 2
+    }
+}
+
+fn closure() -> Int {
+    let h = fn(r, known: Bool) {
+        let s = known ? { Err(A) } ?? { r }
+        match s {
+            Ok(n) => n
+            Err(A) => 1
+            other => 3
+        }
+    }
+    h(b(), false)
+}
+
+// The second round matches another result than the first.
+fn rounds() -> Int {
+    mut s = ({ a()! })
+    mut out = 0
+    mut left = 2
+    while left > 0 {
+        let n = match s {
+            Ok(n) => n
+            Err(A) => 1
+            Err(_) => 4
+        }
+        out = out * 10 + n
+        s = ({ b()! })
+        left -= 1
+    }
+    out
+}
+
+// The binding has every error, since callers decide which.
+fn kept(r, known: Bool) {
+    let s = known ? { Err(A) } ?? { r }
+    match s {
+        Ok(n) => Ok(n)
+        Err(A) => Ok(0)
+        Err(e) => Err(e)
+    }
+}
+
+// Two errors are known here, and the arm for the rest doesn't say what it got.
+fn rest(r, first: Bool, second: Bool) -> Int {
+    let s = first ? { Err(A) } ?? { second ? { Err(B) } ?? { r } }
+    match s {
+        Ok(n) => n
+        Err(A) => 1
+        Err(e) => 5
+    }
+}
+
+fn main() {
+    let calls = [branch(a(), false), branch(b(), false), branch(c(), true), branch(c(), false)]
+    (calls, closure(), rounds(), kept(c(), false), rest(b(), true, false), rest(c(), false, false))
+}

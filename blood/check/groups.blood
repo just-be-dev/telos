@@ -280,6 +280,8 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.deferred_shown = []
     c.deferred_receivers = []
     c.deferred_rows = []
+    c.unsettled_arms = []
+    c.open_params = []
     c.closures = []
     let sigs: Vec<Ty> = []
     for i in group {
@@ -360,7 +362,10 @@ fn Checker.check_deferred(mut c: Checker) {
     for d in std.mem.replace(mut c.deferred_receivers, []) {
         if c.store.is_var(d.ty) { c.error(AMBIGUOUS, d.message.clone(), d.at) } else { c.incomplete(d.message.clone(), d.at) }
     }
-    for d in std.mem.replace(mut c.deferred_rows, []) { if c.store.row_names(d.row) != d.names { c.incomplete(d.message.clone(), d.at) } }
+    for d in std.mem.replace(mut c.deferred_rows, []) { if c.store.row_names(d.row) != d.names { c.incomplete(d.message.clone(), d.at) } else if d.limits && c.from_callers(d.row) { c.store.fix_row(d.row) } }
+    for u in std.mem.replace(mut c.unsettled_arms, []) {
+        if c.store.row_names(u.row) == u.names && !c.from_callers(u.row) { c.error(UNREACHABLE, u.message.clone(), u.at) } else if u.others is .Some(o) { c.error(UNREACHABLE, o.message.clone(), o.at) }
+    }
 }
 
 fn Checker.signature_of(mut c: Checker, d: ast.Decl) -> Ty {
