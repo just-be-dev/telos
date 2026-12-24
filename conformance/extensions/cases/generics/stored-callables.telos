@@ -1,0 +1,54 @@
+// §5.6.1: a function keeps the keys of its requirements when it's stored. A call that runs one from a record, a list, an
+// option or a tuple answers them like its own: with a `given` around it, or else the canonical implementation.
+effect Display<T> = Show(value: T) -> String
+
+impl Display<Int> {
+    Show(value) => "int"
+}
+
+impl Display<Bool> {
+    Show(value) => "bool"
+}
+
+impl Loud for Display<Int> {
+    Show(value) => "LOUD"
+}
+
+fn field<R>(held: { show: fn(Int) -> String requires R }) -> String requires R {
+    let show = held.show
+    show(1)
+}
+
+fn each<R>(all: List<fn(Int) -> String requires R>) requires R {
+    all |> List.map(_, fn(show) { show(1) })
+}
+
+fn maybe<R>(held: Option<(Int, fn(Int) -> String requires R)>) -> String requires R {
+    match held {
+        Some((n, show)) => show(n)
+        None => "none"
+    }
+}
+
+fn both<R>(held: { int: fn(Int) -> String requires R, bool: fn(Bool) -> String requires R }) requires R {
+    let int = held.int
+    let bool = held.bool
+    (int(1), bool(true))
+}
+
+fn made() {
+    { show: Display<Int>.Show }
+}
+
+fn records() requires {} {
+    let held = { show: Display<Int>.Show }
+    (field(held), field(held) given Loud, field(made()))
+}
+
+fn collections() requires {} {
+    (each([Display<Int>.Show, fn(n) { "own" }]), maybe(Some((1, Display<Int>.Show))), maybe(None))
+}
+
+fn keys() requires {} {
+    both({ int: Display<Int>.Show, bool: fn(value) { Display<Bool>.Show(value) } })
+}

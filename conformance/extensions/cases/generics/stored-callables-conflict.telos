@@ -1,0 +1,16 @@
+effect Display<T> = Show(value: T) -> String
+impl Display<Int> {
+    Show(value) => "int"
+}
+impl Display<Bool> {
+    Show(value) => "bool"
+}
+
+fn both<R>(held: { show: fn(Int) -> String requires R }) requires { R, Display<Bool> } {
+    let show = held.show
+    (show(1), Display<Bool>.Show(true))
+}
+
+fn bad() {
+    both({ show: Display<Int>.Show })
+}

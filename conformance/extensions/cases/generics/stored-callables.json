@@ -1,0 +1,77 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A call answers the keys of the functions stored in its arguments",
+  "source": "stored-callables.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "a record's function takes a given or the canonical implementation",
+      "mode": "call",
+      "entry": "records",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "int"
+            },
+            {
+              "string": "LOUD"
+            },
+            {
+              "string": "int"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a list's and an option's do too",
+      "mode": "call",
+      "entry": "collections",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "string": "int"
+                },
+                {
+                  "string": "own"
+                }
+              ]
+            },
+            {
+              "string": "int"
+            },
+            {
+              "string": "none"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a closure resolves its own key",
+      "mode": "call",
+      "entry": "keys",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "int"
+            },
+            {
+              "string": "bool"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
