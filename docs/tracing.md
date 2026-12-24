@@ -158,6 +158,7 @@ the same span.
 
 On the workloads of `bench/vm` that do little but perform operations, natively, a run with
 tracing off takes as long as before (within 3%, the noise of the machine), and one with it on
-1.2 to 1.7 times as long, before the host does anything with the events. In Node each pause is a
+1.2 to 1.7 times as long as in the interpreter, before the host does anything with the events. A traced run is
+never machine code, so where that makes a program 10 times faster, tracing it takes that back. In Node each pause is a
 call into the module and some JSON on top: about 9 µs an event on the same machine. Leave chatty effects out
 with `skip`.

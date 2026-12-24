@@ -395,3 +395,32 @@ test "tracing changes nothing a host sees of a run, and its spans are well forme
         }
     }
 }
+
+/// The value and the events of a traced run in a host that runs machine code.
+fn native_trace(text: str, native: bool) -> (str, Vec<str>) needs { rt.Code } fails { LoadError, CallError } {
+    let p = program(text)?
+    if native { p.use_native(1) }
+    let x = p.start_traced("main", [], [], no_limits(), Tracing {})?
+    let out = ""
+    while out == "" {
+        let progress = x.step_with(std.u64.MAX)?
+        match progress {
+            .Paused => {}
+            .Done(v) => out = v.display()
+            _ => out = "stopped"
+        }
+    }
+    (move out, events(mut x))
+}
+
+test "a program that runs as machine code tells the same when it is traced" {
+    let text = "effect Ask =\n    | Number -> Int\nimpl one() for Ask { Number => 21 }\nfn main() -> Int {\n    mut n = 0\n    mut i = 0\n    while i < 5 {\n        n += (Ask.Number given one())\n        i += 1\n    }\n    n\n}"
+    provide { std.sys.Host, std.Unsafe } {
+        provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+            let plain = native_trace(text, false)?
+            assert plain.0 == "105"
+            assert plain.1.len() == 10
+            assert native_trace(text, true)? == plain
+        }
+    }
+}
