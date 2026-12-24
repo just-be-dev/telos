@@ -3857,6 +3857,28 @@ check: rejected
 :3:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
 :4:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
 format same
+=== conformance/extensions/cases/modules/main-default-imported.telos
+parse 0f0ad78a34ba
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module app: no file conformance/extensions/cases/modules/app.telos
+format same
+=== conformance/extensions/cases/modules/main-default-needs.telos
+parse 88a24dcf7c93
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module clock: no file conformance/extensions/cases/modules/clock.telos
+:3:8: error[unresolved-module]: cannot resolve module report: no file conformance/extensions/cases/modules/report.telos
+format same
+=== conformance/extensions/cases/modules/main-default-of-type.telos
+parse 008128e5f363
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module show: no file conformance/extensions/cases/modules/show.telos
+format same
+=== conformance/extensions/cases/modules/main-default.telos
+parse 8ea03ae4cf63
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module clock: no file conformance/extensions/cases/modules/clock.telos
+:3:8: error[unresolved-module]: cannot resolve module report: no file conformance/extensions/cases/modules/report.telos
+format same
 === conformance/extensions/cases/modules/missing-loader.telos
 parse 0b4051636e74
 check: rejected
@@ -4004,7 +4026,7 @@ contract 2ca5dd72aefc
 === conformance/extensions/cases/modules/canonical-overlap/other.telos
 parse d8475a18055a
 check: rejected
-:5:1: error[canonical]: This canonical implementation of lib.Show overlaps an earlier one: both can match the same request (spec §5.6.3)
+:5:1: error[canonical]: lib.Show already has a default for Card. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)
   impl Show#148: impl Show#148 for lib.Show
   impl Show#46: impl Show#46 for lib.Show
 signatures 1b2c8771baec
@@ -4020,7 +4042,7 @@ contract 2ca5dd72aefc
 === conformance/extensions/cases/modules/canonical-overlap-reversed/other.telos
 parse d8475a18055a
 check: rejected
-:5:1: error[canonical]: This canonical implementation of lib.Show overlaps an earlier one: both can match the same request (spec §5.6.3)
+:5:1: error[canonical]: lib.Show already has a default for Card. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)
   impl Show#148: impl Show#148 for lib.Show
   impl Show#46: impl Show#46 for lib.Show
 signatures 1b2c8771baec
@@ -4083,6 +4105,98 @@ bindings 0d6bd8095955 feb6bfce1040 e561f44227a7
 < {"int":"4"} 4
 > {"call":"doubled","args":[]}
 < {"int":"42"} 42
+=== conformance/extensions/cases/modules/main-default/clock.telos
+parse 9380362ac9f7 756ce1e38e53
+check: verified
+  impl Clock#37: impl Clock#37 for Clock
+signatures c163e67d2f35
+format same
+artifact v5 2907 bd1d3e272049
+contract ae236d82146f
+=== conformance/extensions/cases/modules/main-default/report.telos
+parse 5565118874bc
+check: verified
+  impl Clock#205: impl Clock#205 for clock.Clock
+  inferred: fn() -> Int
+  listed: fn() -> Int
+  pure: fn() -> Int
+signatures a1c6a6eec81c
+format same
+artifact v5 3225 8b4951e9e9a5
+contract 32876b02ea85
+bindings 4ff5cb835792 e6c65a7d1e30 07770f412d27
+> {"call":"inferred","args":[]}
+< {"int":"1000"} 1000
+> {"call":"listed","args":[],"grant":["Clock@clock"]}
+< {"suspended":{"args":[],"effect":"Clock@clock","op":"Now"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"listed","args":[],"grant":["Clock@clock"]}
+< {"suspended":{"args":[],"effect":"Clock@clock","op":"Now"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"pure","args":[]}
+< {"int":"1000"} 1000
+=== conformance/extensions/cases/modules/main-default-imported/app.telos
+parse d8323472d1b4
+check: verified
+  impl Clock#22: impl Clock#22 for clock.Clock
+  now: fn() -> Int
+signatures acb4871b13ec
+format same
+artifact v5 2996 38067f605f87
+contract bf0c3516c83a
+bindings 346f489ad02b a765e5b75893 6b3be8ea394c
+> {"call":"now","args":[]}
+< {"int":"12"} 12
+=== conformance/extensions/cases/modules/main-default-imported/clock.telos
+parse 9380362ac9f7 756ce1e38e53
+check: verified
+  impl Clock#37: impl Clock#37 for Clock
+signatures c163e67d2f35
+format same
+artifact v5 2907 bd1d3e272049
+contract ae236d82146f
+=== conformance/extensions/cases/modules/main-default-needs/clock.telos
+parse 9380362ac9f7 756ce1e38e53
+check: verified
+  impl Clock#37: impl Clock#37 for Clock
+signatures c163e67d2f35
+format same
+artifact v5 2907 bd1d3e272049
+contract ae236d82146f
+=== conformance/extensions/cases/modules/main-default-needs/report.telos
+parse 5565118874bc
+check: verified
+  impl Clock#205: impl Clock#205 for clock.Clock
+  inferred: fn() -> Int
+  listed: fn() -> Int
+  pure: fn() -> Int
+signatures a1c6a6eec81c
+format same
+artifact v5 3225 8b4951e9e9a5
+contract 32876b02ea85
+bindings 4ff5cb835792 e6c65a7d1e30 07770f412d27
+> {"call":"inferred","args":[]}
+< {"int":"1000"} 1000
+> {"call":"listed","args":[],"grant":["Clock@clock"]}
+< {"suspended":{"args":[],"effect":"Clock@clock","op":"Now"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"listed","args":[],"grant":["Clock@clock"]}
+< {"suspended":{"args":[],"effect":"Clock@clock","op":"Now"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"pure","args":[]}
+< {"int":"1000"} 1000
+=== conformance/extensions/cases/modules/main-default-of-type/show.telos
+parse 5994edba5672 5f62ade4d30f
+check: verified
+  impl Show#53: impl Show#53 for Show
+signatures bb588dfb0855
+format same
+artifact v5 2960 ca4648eafb04
+contract fabecb795712
 === conformance/extensions/cases/modules/opaque-construct/ids.telos
 parse 2e8ebf855b90 74b28d6dfc06
 check: verified

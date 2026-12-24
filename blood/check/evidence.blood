@@ -648,7 +648,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
     // 4. The unique matching canonical implementation, matched one way on the keys.
     if c.canonical_effects.contains(effect) { c.close_result(keys) }
     let found: Vec<u64> = []
-    for n in c.canonicals_for(effect, keys) { if c.canonicals[n].arity == args.len() && !c.sealed_off(n, keys, span) { found.push(n) } }
+    for n in c.canonicals_for(effect, keys) { if c.canonicals[n].arity == args.len() && !c.sealed_off(n, keys, span) && !c.refused_defaults.contains(c.canonicals[n].name) { found.push(n) } }
     if found.len() == 1 {
         c.select_canonical(env, span, effect, args, depth, start, found[0], mut plan, mut leftover)
         return

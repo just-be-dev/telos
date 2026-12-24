@@ -1,0 +1,14 @@
+// `report.pure` promises `requires {}`. The error is at the default that breaks the promise (§5.6.3).
+import clock.{Clock}
+import report
+
+effect Host =
+    | Time -> Int
+
+impl Clock requires Host {
+    Now => Host.Time
+}
+
+fn main() {
+    report.inferred()
+}

@@ -148,6 +148,20 @@ test "a definition doesn't change what its name means in an imported file" {
     }
 }
 
+test "a default of the session replaces the imported one" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("app")?
+        std.sys.Fs.write("app/clock.telos", std.bytes.of_str("pub effect Clock =\n    | Now -> Int\nimpl Clock { Now => 1000 }\npub fn stamp() { Clock.Now }\n"))?
+        let s = Session.new("app")
+        assert value(mut s, "import clock.{Clock, stamp}") == "defined clock.{Clock, stamp}"
+        assert value(mut s, "stamp()") == "1000 : Int"
+        assert value(mut s, "impl Clock { Now => 1 }") == "defined impl Clock"
+        assert value(mut s, "stamp()") == "1 : Int"
+        assert value(mut s, "impl Clock { Now => 2 }") == "defined impl Clock"
+        assert value(mut s, "stamp()") == "2 : Int"
+    }
+}
+
 test "a type shows without a run, with what it requires" {
     provide { std.sys.MemFs } {
         let s = Session.new(".")

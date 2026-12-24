@@ -1,0 +1,33 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A module that is imported replaces no default",
+  "source": "main-default-imported.telos",
+  "modules": {
+    "clock": "main-default-imported/clock.telos",
+    "app": "main-default-imported/app.telos"
+  },
+  "tier": "normative",
+  "spec": [
+    "§5.6.3",
+    "§11.5",
+    "12.29"
+  ],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": null,
+        "message": "A canonical implementation of Clock belongs in module clock, which declares Clock, or in the main file. Give this one a name and install it with given (spec §5.6.3)"
+      }
+    ]
+  },
+  "runs": []
+}

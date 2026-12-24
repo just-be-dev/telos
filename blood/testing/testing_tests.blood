@@ -78,6 +78,25 @@ test "a test file can add a default, like any file that runs" {
     }
 }
 
+test "a test file's default replaces the imported one for its cases" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("app/lib")?
+        std.sys.Fs.write("app/lib/clock.telos", std.bytes.of_str("pub effect Clock =\n    | Now -> Int\nimpl Clock { Now => 1000 }\n"))?
+        std.sys.Fs.write("app/lib/report.telos", std.bytes.of_str("import lib/clock.{Clock}\npub fn stamp() { Clock.Now }\n"))?
+        let text = stamped("impl Clock { Now => 5 }", 5)
+        assert why(text)? == "ran"
+        for t in [(text, "1 passed, 0 failed"), (stamped("", 1000), "1 passed, 0 failed"), (stamped("", 5), "0 passed, 1 failed")] {
+            std.sys.Fs.write("app/a.telos", std.bytes.of_str(t.0))?
+            assert count(provide { rt.Code.None } { run_suites("app/a.telos", t.0, "", mut Snapshots.of("app/a.telos", false))? }).show().starts_with(t.1)
+        }
+    }
+}
+
+/// A test file that expects `stamp` to give `wanted`, with a declaration of its own.
+fn stamped(own: str, wanted: u64) -> str {
+    "import std/test.{Suite, expect_equal, suite, test}\nimport lib/clock.{Clock}\nimport lib/report.{stamp}\n$own\npub fn tests() -> List<Suite> {\n    [suite(\"report\", [test(\"stamp\") { expect_equal(stamp(), $wanted) }])]\n}\n"
+}
+
 test "a file that does not run says why" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
         assert why("pub fn tests() -> Int { \"a\" }\n")? == "app/a.telos:1:23: error[type-mismatch]: tests returns: expected Int, found String\napp/a.telos: rejected\n"

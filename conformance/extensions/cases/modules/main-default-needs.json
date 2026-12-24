@@ -1,0 +1,36 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A main file's default can't need what an imported module that uses it doesn't allow",
+  "source": "main-default-needs.telos",
+  "modules": {
+    "clock": "main-default-needs/clock.telos",
+    "report": "main-default-needs/report.telos"
+  },
+  "tier": "normative",
+  "spec": [
+    "§5.6.3",
+    "§11.5",
+    "12.29"
+  ],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "requirements",
+        "severity": "error",
+        "loc": {
+          "line": 8,
+          "col": 1
+        },
+        "message": "This default for clock.Clock needs Host, which an imported module that uses clock.Clock doesn't allow (spec §5.6.3)"
+      }
+    ]
+  },
+  "runs": []
+}

@@ -132,6 +132,7 @@ fn Checker.report_violations(mut c: Checker) {
 fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
     let owner = v.origin.owner.clone()
     let declared = v.origin.span
+    if c.blame_default(v) { return }
     // The body can ask for the effect itself and through a fork: one finding.
     if !c.seen.insert("requires ${declared.start} ${declared.end} ${v.effect} $owner") { return }
     let d = core.Diagnostic { phase: .Check, severity: .Error, code: REQUIREMENTS, message: "", span: .Some(declared) }

@@ -1,0 +1,35 @@
+{
+  "format": "telos-conformance/1",
+  "title": "The main file can't replace a default for a type",
+  "source": "main-default-of-type.telos",
+  "modules": {
+    "show": "main-default-of-type/show.telos"
+  },
+  "tier": "normative",
+  "spec": [
+    "§5.6.3",
+    "§11.5",
+    "12.29"
+  ],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 4,
+          "col": 1
+        },
+        "message": "show.Show already has a default for Int. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)"
+      }
+    ]
+  },
+  "runs": []
+}

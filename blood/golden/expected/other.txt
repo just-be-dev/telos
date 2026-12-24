@@ -1190,6 +1190,102 @@ bindings refused a6f7248e6034 refused
 < {"err":{"error":{"fields":[{"int":"0"}],"name":"Missing"}}} Err(Missing(0))
 > {"call":"wide","args":[{"int":"1"}]}
 < {"err":{"error":{"fields":[{"int":"1"}],"name":"Missing"}}} Err(Missing(1))
+=== blood/programs/main-default/asks_host.telos
+parse 14968816838d
+check: verified
+  impl Clock#127: impl Clock#127 for clock.Clock
+  main: fn() -> (Int, Int)
+  open.stamp: fn() -> (Int, Int)
+signatures c4934b72a4b2
+format same
+artifact v5 3229 6f5175e6e50a
+contract f0bfbb7bb743
+bindings bcc323c9e64b 7e3b28ff6898 9ee234e8eb57
+> {"call":"main","args":[],"grant":["Host"]}
+< {"suspended":{"args":[],"effect":"Host","op":"Time"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Host","op":"Time"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"main","args":[],"grant":["Host"]}
+< {"suspended":{"args":[],"effect":"Host","op":"Time"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== blood/programs/main-default/clock.telos
+parse b73a9439d64f c346c33b9828
+check: verified
+  impl Clock#119: impl Clock#119 for Clock
+signatures bde718308e25
+format same
+artifact v5 2921 63692ac85ae4
+contract ae236d82146f
+=== blood/programs/main-default/main.telos
+parse 268514e77a5a
+check: verified
+  Noon: Noon for clock.Clock
+  report.all: fn() -> (Int, Int, Int, Int, Result<Int, Never>)
+  around: fn() -> (Int, Int)
+  report.forked: fn() -> Result<Int, Never>
+  impl Clock#130: impl Clock#130 for clock.Clock
+  report.inferred: fn() -> Int
+  report.listed: fn() -> Int
+  main: fn() -> (Int, Int, Int, Int, Result<Int, Never>)
+  report.pure: fn() -> Int
+  report.stored: fn() -> fn() -> Int
+signatures 2b695636860a
+format same
+artifact v5 4097 eab94008bef8
+contract 093f1cb9f528
+bindings 7972d9cca8b6 8b0f045e0992 180697b935b6
+> {"call":"around","args":[]}
+< {"tuple":[{"int":"13"},{"int":"12"}]} (13, 12)
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"12"},{"int":"12"},{"int":"12"},{"int":"12"},{"ok":{"int":"12"}}]} (12, 12, 12, 12, Ok(12))
+=== blood/programs/main-default/open.telos
+parse 3142b62c15f5
+check: verified
+  impl Clock#188: impl Clock#188 for clock.Clock
+  stamp: fn() -> (Int, Int)
+signatures acab475ef2f0
+format same
+artifact v5 3072 92a946e6667d
+contract 4296de2ee3b3
+bindings 44da701703a3 e66c9aeef57c ef436eed57de
+> {"call":"stamp","args":[]}
+< {"tuple":[{"int":"1000"},{"int":"1000"}]} (1000, 1000)
+=== blood/programs/main-default/report.telos
+parse 531e76a3193c
+check: verified
+  all: fn() -> (Int, Int, Int, Int, Result<Int, Never>)
+  forked: fn() -> Result<Int, Never>
+  impl Clock#648: impl Clock#648 for clock.Clock
+  inferred: fn() -> Int
+  listed: fn() -> Int
+  pure: fn() -> Int
+  stored: fn() -> fn() -> Int
+signatures 6169611d5cc4
+format same
+artifact v5 3734 8a8e30513360
+contract ac798e9a6bac
+bindings refused 74933e77e972 refused
+> {"call":"all","args":[]}
+< {"tuple":[{"int":"1000"},{"int":"1000"},{"int":"1000"},{"int":"1000"},{"ok":{"int":"1000"}}]} (1000, 1000, 1000, 1000, Ok(1000))
+> {"call":"forked","args":[]}
+< {"ok":{"int":"1000"}} Ok(1000)
+> {"call":"inferred","args":[]}
+< {"int":"1000"} 1000
+> {"call":"listed","args":[],"grant":["Clock@clock"]}
+< {"suspended":{"args":[],"effect":"Clock@clock","op":"Now"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"listed","args":[],"grant":["Clock@clock"]}
+< {"suspended":{"args":[],"effect":"Clock@clock","op":"Now"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"pure","args":[]}
+< {"int":"1000"} 1000
+> {"call":"stored","args":[]}
+< {"opaque":"<closure>"} <closure>
 === blood/tools/runtime/bench/deep.telos
 parse f334927c6095 0b2c57f579b3
 check: verified

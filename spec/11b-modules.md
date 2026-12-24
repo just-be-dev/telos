@@ -55,6 +55,55 @@ fn main() {
 Each call of `main` returns `(10, 11)`. Importing the installer allocates no counter.
 The scoped call initializes one counter for both requests (§6).
 
+#### The main file
+
+**Core.** The main file is the entry module: the one a program starts from. How it is
+started decides that. Neither its name nor a function called `main` does, and a module
+cannot declare it. A command's main file is the file it is given, a test runner's is each
+test file, and an interactive session's is what has been entered so far. Compiling a
+program settles it. The same module is not the main file of a program that imports it.
+
+The main file can replace the canonical implementation of an effect without type
+parameters (§5.6.3). The replacement applies in every module of the graph, so a module
+that is checked or run on its own keeps the implementation it imports.
+
+```telos
+// clock.telos
+pub effect Clock =
+    | Now -> Int
+
+impl Clock {
+    Now => 1000
+}
+```
+
+```telos
+// report.telos
+import clock.{Clock}
+
+pub fn stamp() {
+    Clock.Now
+}
+```
+
+```telos
+// app.telos
+import clock.{Clock}
+import report
+
+impl Clock {
+    Now => 12
+}
+
+fn main() {
+    report.stamp()
+}
+```
+
+With `app` as the main file, `main` returns `12`. With `report` as the main file, `stamp`
+returns `1000`. A program that imports `app` is rejected, because `app` declares a
+canonical implementation of an effect it doesn't own.
+
 #### Names and visibility
 
 **Proposed syntax.** Write a slash-separated path of identifiers without an extension.
@@ -105,7 +154,8 @@ identical spelling and layout remain distinct.
 A named `pub impl` exports an ordinary installer. Its name has no role in automatic
 selection. Unnamed module-level implementations participate in §5.6 selection across
 the static dependency graph without a name import. Enforce ownership and coherence
-when linking. Preserve choices already made in checked bodies. A transparent alias
+when linking. Preserve choices already made in checked bodies, apart from the
+replacements of the main file. A transparent alias
 for a structural record does not confer nominal ownership.
 
 ### 11.6 Dynamic loading
