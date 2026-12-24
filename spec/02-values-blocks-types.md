@@ -45,7 +45,7 @@ let result = {
     {
         let first = Counter.Next
         first + (Counter.Next)
-    } given counting_from(start)
+    } given CountingFrom(start)
 }
 ```
 

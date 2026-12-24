@@ -72,7 +72,7 @@ Evaluate the callee first, then each supplied argument once in source order, ski
 
 Preserve the result, completion layers, symbolic rows and invocation requirements of the original callable after substitution. Check captures, lifetimes, ownership and sharing at every step (§6.4). Partial application preserves any restriction on reuse and inherits restrictions from the stored arguments. Filling the last open slot calls the original function.
 
-Implementation values have their own contract (§6.1.8). To save a configuration, write `let rng = seeded_random(42)` and later evaluate `roll() given rng`.
+Implementation values have their own contract (§6.1.8). To save a configuration, write `let rng = SeededRandom(42)` and later evaluate `roll() given rng`.
 
 A closure that captures a one-shot continuation by ownership is itself usable at most once. A combinator that repeats a callback, such as `retry`, requires a reusable closure. Reusability makes another call legal. It gives no guarantee that repeating external actions is safe.
 
@@ -202,7 +202,7 @@ Each pair shows equivalent expressions. In the first pair, calling the body twic
 
 Evaluate the expanded call normally. The callee and configuration arguments are evaluated before the body can run. The callee decides whether and when to call the closure. Apply ordinary `fn()` rules for capture, control transfers, lifetime and reuse. No pipe implicitly unwraps a result or invokes a returned closure.
 
-Closure pipes create ordinary callbacks. Use `given` to supply an implementation. For example, `fetch() <- retry(3) given client(config)` installs one client around the entire retry operation.
+Closure pipes create ordinary callbacks. Use `given` to supply an implementation. For example, `fetch() <- retry(3) given Client(config)` installs one client around the entire retry operation.
 
 ### 3.3 Operations and answers
 
@@ -229,7 +229,7 @@ fn four() {
     (pair(), pair())
 }
 
-let values = four() given counting_from(10)
+let values = four() given CountingFrom(10)
 ```
 
 `four` inherits one `Counter` parameter. The installation supplies that parameter when `four` is called. Each call to `pair` forwards the same instance. Each `Counter.Next` selects the `Next` clause on that instance, and its answer becomes the value of that operation. The result is `((10, 11), (12, 13))`. An unrelated requirement, such as `Logger`, would remain on the enclosing function unless separately satisfied.
@@ -244,18 +244,18 @@ entry = [ ".." ] expression
 implementation_operand = primary { selection | arguments }
 ```
 
-A provision expression is a primary expression. Immediately after infix `given`, braces introduce a provision list (§3.4.4). Bind the value of a block with `let` before using it as the operand, since `({ ... })` is a result (§8.4). The right operand must supply a configured installer, a provision or a live capability reference. Reserve `as` for a single installer or live reference. A name can supply a zero-configuration implementation directly. Empty configuration parentheses are also allowed. Parenthesize a compound implementation expression. An optional `as name` introduces a lexical reference to the selected instance only in the left operand. The name is out of scope in its own configuration and after the expression. A live reference is supplied directly, without configuration parentheses.
+A provision expression is a primary expression. Immediately after infix `given`, braces introduce a provision list (§3.4.4). Bind the value of a block with `let` before using it as the operand, since `({ ... })` is a result (§8.4). The right operand must supply a configured installer, a provision or a live capability reference. Reserve `as` for a single installer or live reference. A name alone supplies an implementation without parameters, as in `session() given Atm` (§6). Empty configuration parentheses are also allowed, and a formatter removes them. Parenthesize a compound implementation expression. An optional `as name` introduces a lexical reference to the selected instance only in the left operand. The name is out of scope in its own configuration and after the expression. A live reference is supplied directly, without configuration parentheses.
 
 `given` binds below all four pipes and above assignment. A leading `given` on the next line continues the preceding expression in the same block when possible. In expression-start position, such as after `=` or at the start of a block, `given { ... }` constructs a provision. A handled expression takes at most one infix `given`. To supply several implementations, write `expression given { a, b }`; reject a second unparenthesized `given`. Explicitly parenthesize an inner handled expression to nest installation scopes. Parenthesize a handled expression before piping its result or applying a suffix to the installation’s outcome. An ordinary block can be the left operand.
 
 ```telos
-fetch() <- retry(3) given client(config)
-(fetch() given client(config)) <- retry(3)
+fetch() <- retry(3) given Client(config)
+(fetch() given Client(config)) <- retry(3)
 
 {
     let first = Counter.Next
     (first, Counter.Next)
-} given counting_from(10)
+} given CountingFrom(10)
 ```
 
 The first form installs one client for the retry loop. The second installs a fresh client for each attempt. The block returns `(10, 11)`. A following statement is outside its scope.
@@ -291,8 +291,8 @@ fn migrate(source: Database, destination: Database) {
 
 fn main() {
     (migrate(old, new_db)
-            given postgres(old_url) as old)
-        given postgres(new_url) as new_db
+            given Postgres(old_url) as old)
+        given Postgres(new_url) as new_db
 }
 ```
 
@@ -311,17 +311,17 @@ of infix `given`, even when that operand returns an installer.
 
 ```telos nofmt (not parseable yet)
 fn defaults() {
-    given { counting_from(10), seeded_random(42) }
+    given { CountingFrom(10), SeededRandom(42) }
 }
 
 fn example() {
-    let test = given { ..defaults(), counting_from(0) }
+    let test = given { ..defaults(), CountingFrom(0) }
     (pair() given test, pair() given test)
 }
 ```
 
 With the counter and `pair` of §1, the result is `((0, 1), (0, 1))`.
-Writing `pair() given { ..defaults(), counting_from(0) }` directly has the
+Writing `pair() given { ..defaults(), CountingFrom(0) }` directly has the
 same effect as one of those calls. Constructing `test` runs no counter setup.
 Each installation creates a fresh counter.
 
@@ -359,9 +359,9 @@ and replacing `client` with a mock for `Http` routes payments through the mock.
 Replacing `payments` with a self-contained wallet in `given { payments, wallet }`
 removes its `Http` prerequisite entirely.
 
-**Nesting.** `(Counter.Next given counting_from(1)) given counting_from(8)`
+**Nesting.** `(Counter.Next given CountingFrom(1)) given CountingFrom(8)`
 installs both counters and returns `1`. In contrast,
-`Counter.Next given { counting_from(1), counting_from(8) }` installs only
+`Counter.Next given { CountingFrom(1), CountingFrom(8) }` installs only
 the second counter and returns `8`. Use nested scopes for explicit instance
 aliases, live rebinding or deliberate shadowing.
 

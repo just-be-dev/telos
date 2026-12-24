@@ -282,12 +282,12 @@ fn clause_op(mut m: Machine, effect: u64, ename: str, op_name: str, given: u64, 
     op
 }
 
-/// `machine name(params) for Effect { ... }`, lowered with the state constructors visible to
+/// `machine Name(params) for Effect { ... }`, lowered with the state constructors visible to
 /// the patterns and `match`es in its setup, `initial` and clause bodies.
 fn machine_def(mut m: Machine, mut lw: Lowerer, d: ast.MachineDecl) -> u64 fails { core.Diagnostic } {
     let es = sym(mut m, d.effect.name)
-    let .Some(effect) = find_effect(lw, es) else { fail load_error("unknown-effect", "machine ${d.name.name} is for unknown effect ${d.effect.name}", d.span) }
-    let family = FAM_NAMED + sym(mut m, "machine ${d.name.name}").to_u32()
+    let .Some(effect) = find_effect(lw, es) else { fail load_error("unknown-effect", "${core.the_machine(d.name.name)} is for unknown effect ${d.effect.name}", d.span) }
+    let family = FAM_NAMED + sym(mut m, core.the_machine(d.name.name)).to_u32()
     let scope = lw.ctors.len()
     let states: Vec<(u64, u64)> = []
     let has_states = false
@@ -338,8 +338,8 @@ fn check_state_pattern(mut m: Machine, states: Vec<(u64, u64)>, p: ast.Pattern, 
         .Ctor { name, .. } => {
             let s = sym(mut m, name.name)
             for x in states { if x.0 == s { return } }
-            fail load_error("pattern", "${name.name} is not a state of machine $machine", span)
+            fail load_error("pattern", "${name.name} is not a state of ${core.the_machine(machine)}", span)
         }
-        _ => fail load_error("pattern", "machine $machine: a state pattern names a state or is _", span)
+        _ => fail load_error("pattern", "${core.the_machine(machine)}: a state pattern names a state or is _", span)
     }
 }

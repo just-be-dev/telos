@@ -104,7 +104,7 @@ struct Analyzer {
     handlers: Map<str, str>
     /// `impl` names whose setup declares a `mut` (§9.2).
     stateful: Vec<str> = []
-    /// Instance roots of stateful implementations (`given counting_from(1) as c`).
+    /// Instance roots of stateful implementations (`given CountingFrom(1) as c`).
     stateful_instances: Set<u64>
     nullary_ops: Vec<str> = []
     effects: Vec<str> = []
@@ -1538,7 +1538,7 @@ fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
     a.join_paths(out)
 }
 
-/// The declaration an implementation expression names: `counting_from(1)` or `log`.
+/// The declaration an implementation expression names: `CountingFrom(1)` or `Log`.
 fn handler_name(e: ast.Expr) -> str {
     match e.kind {
         .Var(n) => n.clone()

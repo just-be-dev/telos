@@ -471,8 +471,14 @@ fn Checker.is_effect(c: Checker, name: str) -> bool {
 // --- declarations -----------------------------------------------------------------
 
 fn Checker.add_global(mut c: Checker, name: ast.Ident, span: core.Span, kind: GlobalKind, index: u64) {
-    if c.decls.contains(name.name) {
-        c.error(DUPLICATE_DECLARATION, "Duplicate declaration ${name.name}", span)
+    if c.decls.lookup(name.name) is .Some(old) {
+        let effect = old.kind == GlobalKind.Effect
+        let installer = kind == GlobalKind.Impl || kind == GlobalKind.Machine
+        let help: Vec<core.Help> = []
+        if effect && installer || kind == GlobalKind.Effect && (old.kind == GlobalKind.Impl || old.kind == GlobalKind.Machine) {
+            help.push(core.Help { message: "${name.name} is the effect; the ${if kind == GlobalKind.Machine || old.kind == GlobalKind.Machine { "machine" } else { "implementation" }} needs a name of its own" })
+        }
+        c.report(DUPLICATE_DECLARATION, .Error, "Duplicate declaration ${core.written_name(name.name)}", span, move help)
         return
     }
     c.decls.insert(name.name.clone(), Global { kind, index })
@@ -521,7 +527,8 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             .Machine(d) => {
                 // The state cell is fiber-local like a `mut` (§6.5).
                 c.stateful.push(d.name.name.clone())
-                if d.inline_effect is .Some(e) { c.add_global(e.name, e.span, .Effect, i) }
+                // A second machine with the name of one says so once, for both.
+                if d.inline_effect is .Some(e) { if !c.decls.contains(d.name.name) { c.add_global(e.name, e.span, .Effect, i) } }
                 c.add_global(d.name, d.span, .Machine, i)
             }
         }

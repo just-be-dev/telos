@@ -10,7 +10,7 @@ The non-tail handler resumes the body with `10` and adds one to the resumed answ
 effect Choose =
     | Value -> Int
 
-impl add_one() for Choose {
+impl AddOne for Choose {
     Value, resume => {
         let answer = resume(10)
         answer + 1
@@ -18,7 +18,7 @@ impl add_one() for Choose {
 }
 
 fn main() -> Int {
-    (Choose.Value * 2) given add_one
+    (Choose.Value * 2) given AddOne
 }
 ```
 
@@ -48,11 +48,11 @@ effect D =
 effect C =
     | Read -> Int
 
-impl fixed_d(value: Int) for D {
+impl FixedD(value: Int) for D {
     Read => value
 }
 
-impl read_d_through_c() for C {
+impl ReadDThroughC for C {
     Read => D.Read
 }
 
@@ -60,7 +60,7 @@ fn main() -> (Int, Int) {
     (({
         let from_clause = C.Read
         (from_clause, D.Read)
-    } given fixed_d(2)) given read_d_through_c) given fixed_d(1)
+    } given FixedD(2)) given ReadDThroughC) given FixedD(1)
 }
 ```
 

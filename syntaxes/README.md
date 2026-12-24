@@ -36,8 +36,8 @@ both files; a test fails when they disagree.
 | `pub`, `opaque` | `storage.modifier.*` |
 | `match`, `for`, `in`, `while`, `loop`, `return`, `break`, `continue`, `import` | `keyword.control.*` |
 | `requires`, `given`, `as`, `for` (impl/machine), `initial` | `keyword.other.*` |
-| `fn name`, `impl name`, `machine name` | `entity.name.function`, `.impl`, `.machine` |
-| `f(x)`, `logged<Visits>()`, `List.get(x)`, `Counter.Next` | `entity.name.function.call`, `.member`, `.operation` |
+| `fn name`, `impl Name`, `machine Name` | `entity.name.function`, `.impl`, `.machine` |
+| `f(x)`, `Logged<Visits>`, `List.get(x)`, `Counter.Next` | `entity.name.function.call`, `.member`, `.operation` |
 | `effect E`, `error E`, `type T`, a case `\| A(..)` | `entity.name.type.effect`, `.error`, `entity.name.type`, `.variant` |
 | `Int Float String Bool Unit Never List Option Result` | `support.type.builtin` |
 | other capitalised names | `entity.name.type` |

@@ -280,6 +280,9 @@ struct Ctor {
 struct Binding {
     /// The linked name of a function, installer, machine, effect, error or error set.
     value: Option<str> = .None
+    /// The linked name of the machine that declares the effect `value` inline and shares its name: what the name
+    /// means on its own, where the effect is meant before `.Op` and in types.
+    machine: Option<str> = .None
     ty: Option<TypeDef> = .None
     ctor: Option<Ctor> = .None
     /// Several constructors in scope have this name; `ctor` is the first.
@@ -298,6 +301,7 @@ struct Names {
 
 fn Binding.names(b: Binding, linked: str) -> bool {
     if b.value is .Some(v) { if v == linked { return true } }
+    if b.machine is .Some(m) { if m == linked { return true } }
     if b.ty is .Some(t) { t.linked == linked } else { false }
 }
 
@@ -332,7 +336,10 @@ fn bind(mut table: Map<str, Binding>, name: ast.Ident, new: Binding, mut out: Ve
         out.push(error(DUPLICATE_BINDING, "${name.name} is bound twice in this module", name.span))
         return
     }
-    if old.value.is_none() { old.value = new.value.clone() }
+    if old.value.is_none() {
+        old.value = new.value.clone()
+        old.machine = new.machine.clone()
+    }
     if old.ty.is_none() { old.ty = new.ty.clone() }
     if old.ctor.is_none() { old.ctor = new.ctor.clone() } else if new.ctor.is_some() && old.ctor != new.ctor { old.several = true }
     if new.several { old.several = true }
@@ -389,6 +396,10 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
     }
 }
 
+/// The name of a machine among the linked ones, before its module's: its own, or `machine Name` beside the effect
+/// that it declares inline under the same name.
+pub fn machine_name(d: ast.MachineDecl) -> str { if d.inline_effect.is_some() { core.beside_effect(d.name.name) } else { d.name.name.clone() } }
+
 fn renamed(m: Parsed, name: str) -> str { if m.entry || m.builtin { name.clone() } else { "$name@${m.id}" } }
 
 /// The public member `name` of module `m`, or a diagnostic.
@@ -422,8 +433,10 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
                 .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.value(mods[m], d.name, vis) } }
                 .Type(d) => t.type_(mods[m], d, vis)
                 .Machine(d) => {
-                    if d.inline_effect is .Some(e) { t.value(mods[m], e.name, vis) }
-                    t.value(mods[m], d.name, vis)
+                    if d.inline_effect.is_some() {
+                        t.mark(d.name.name)
+                        t.add(d.name, Binding { value: .Some(renamed(mods[m], d.name.name)), machine: .Some(renamed(mods[m], machine_name(d))) }, vis.is_public())
+                    } else { t.value(mods[m], d.name, vis) }
                 }
                 .Effect(d) => t.value(mods[m], d.name, vis)
                 .Error(d) => t.value(mods[m], d.name, vis)
@@ -455,9 +468,11 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
         for i in 0..mods[m].tree.program.decls.len() {
             let vis = mods[m].tree.visibility[i]
             let own: Vec<str> = []
-            if mods[m].tree.program.decls[i] is .Machine(d) { if d.inline_effect is .Some(e) { own.push(e.name.name.clone()) } }
             let id = mods[m].tree.program.decls[i].name()
-            own.push(id.name.clone())
+            if mods[m].tree.program.decls[i] is .Machine(d) {
+                if d.inline_effect is .Some(e) { own.push(e.name.name.clone()) }
+                own.push(machine_name(d))
+            } else { own.push(id.name.clone()) }
             for name in own {
                 // Canonical names already contain a graph-wide source offset.
                 let linked = if is_canonical(mods[m].tree.program.decls[i]) { name.clone() } else { renamed(mods[m], name) }

@@ -77,6 +77,27 @@ test "a block written on one line stays there" {
     for c in cases { becomes("fn f() { ${c.0} }", "fn f() {\n${c.1}}\n")? }
 }
 
+test "empty parentheses go where a machine or an implementation is declared and installed" {
+    let cases = [
+        ("impl One() for A { Get => 1 }", "impl One for A {\n    Get => 1\n}\n")
+        ("impl Of(n:Int) for A { Get => n }", "impl Of(n: Int) for A {\n    Get => n\n}\n")
+        ("impl Of<T>( ) for B<T> { Get => 1 }", "impl Of<T> for B<T> {\n    Get => 1\n}\n")
+        ("machine M( ) for A {\nstate = Int\ninitial 0\nn, Get => (n, n)\n}", "machine M for A {\n    state = Int\n    initial 0\n    n, Get => (n, n)\n}\n")
+        ("fn f() { a() given One() }", "fn f() {\n    a() given One\n}\n")
+        ("fn f() { a() given One() as o }", "fn f() {\n    a() given One as o\n}\n")
+        ("fn f() { a() given { One(), Of(2) } }", "fn f() {\n    a() given { One, Of(2) }\n}\n")
+        ("fn f() { a() given Pass<Clock>() }", "fn f() {\n    a() given Pass<Clock>\n}\n")
+        // These may be functions.
+        ("fn f() { a() given made() }", "fn f() {\n    a() given made()\n}\n")
+        ("fn f() { a() given x.Made() }", "fn f() {\n    a() given x.Made()\n}\n")
+    ]
+    for c in cases { becomes(c.0, c.1)? }
+    // In a module graph `lib.One` can only be a declaration.
+    becomes("import lib\nfn f() { a() given lib.One() }", "import lib\nfn f() {\n    a() given lib.One\n}\n")?
+    assert formatted("impl One(\n// why\n) for A { Get => 1 }")?.contains("// why")
+    assert formatted("fn f() { a() given One(\n// why\n) }")?.contains("// why")
+}
+
 test "the bar before a first alternative" {
     let cases = [
         ("type T = | A(Int) | B", "type T = A(Int) | B\n")
@@ -96,7 +117,7 @@ test "the bar before a first alternative" {
         ("effect E = Go\n| Stop", "effect E =\n    | Go\n    | Stop\n")
         ("error E = | A | ..B", "error E = A | ..B\n")
         ("error E =\nA\n| B", "error E =\n    | A\n    | B\n")
-        ("machine m() {\neffect = | Go\nstate = | On | Off(n: Int)\ninitial On\n_, Go => On\n}", "machine m() {\n    effect = Go\n    state = On | Off(n: Int)\n    initial On\n    _, Go => On\n}\n")
+        ("machine M {\neffect = | Go\nstate = | On | Off(n: Int)\ninitial On\n_, Go => On\n}", "machine M {\n    effect = Go\n    state = On | Off(n: Int)\n    initial On\n    _, Go => On\n}\n")
     ]
     for c in cases { becomes(c.0, c.1)? }
     // Dropping this bar would leave the name on a line of its own.
@@ -213,7 +234,7 @@ test "layout, one case at a time" {
         ("fn f(x:List<List<Int>>) -> Int\nrequires E< Int >{\nlet y={a: [1,2],b: x [0]}\nProtocol<Int>.request(\"a\") ?? x?.a\n}", "fn f(x: List<List<Int>>) -> Int\n    requires E<Int> {\n    let y = { a: [1, 2], b: x[0] }\n    Protocol<Int>.request(\"a\") ?? x?.a\n}\n")
         (" // heading\r\nfn f(){// inside\r\n\"// \\{x} {name}\"  // café\r\n}\r\n\r\n// tail", "// heading\nfn f() { // inside\n    \"// \\{x} {name}\" // café\n}\n\n// tail\n")
         ("fn f(x: Int)\n-> Int\nrequires E\n{\nx\n}\nfn g()\n-> Int {\n1\n}", "fn f(x: Int)\n    -> Int\n    requires E\n{\n    x\n}\nfn g()\n    -> Int {\n    1\n}\n")
-        ("machine m() for E {\nstate =\n| A\n| B(n: Int)\ninitial A\nA, Go => B(1)\n}", "machine m() for E {\n    state =\n        | A\n        | B(n: Int)\n    initial A\n    A, Go => B(1)\n}\n")
+        ("machine M for E {\nstate =\n| A\n| B(n: Int)\ninitial A\nA, Go => B(1)\n}", "machine M for E {\n    state =\n        | A\n        | B(n: Int)\n    initial A\n    A, Go => B(1)\n}\n")
         ("fn f() {\nlet a = g()\n<- retry(3)\nh()\ngiven c()\n}", "fn f() {\n    let a = g()\n        <- retry(3)\n    h()\n        given c()\n}\n")
         ("  \r\n\t", "")
         (" // only comment", "// only comment\n")

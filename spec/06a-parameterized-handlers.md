@@ -4,7 +4,15 @@
 
 ## 6. Parameterized handlers
 
-**Core.** A named `impl name(parameters) for Effect` declares a configurable implementation. Its operation clauses define the responses to requests routed to an installed instance.
+**Core.** A named `impl Name(parameters) for Effect` declares a configurable implementation. Its operation clauses define the responses to requests routed to an installed instance.
+
+```ebnf
+impl_decl = "impl" Constructor [ generics ] [ parameters ] "for" effect_interface [ requires ] impl_block
+```
+
+**Names.** The name of an implementation or a machine (§6.5) starts with a capital letter, like the name of an effect, a type or an error. Reject a lower-case one, and say which name to write. A binding stays lower case, whatever its value is: `let rng = SeededRandom(42)`. Declared implementations, machines, effects, errors and functions share one namespace in a module, so an implementation cannot have the name of its effect. In an expression, a declaration hides a constructor of the same name; `.Name` and `Type.Name` still select the constructor (§2.3.3).
+
+**Without parameters.** Leave out the parentheses: `impl MockDirectory for Directory`, installed with `given MockDirectory`. Empty parentheses mean the same in both places, and a formatter removes them. The name alone is the configured implementation: each installation of it initializes fresh state, and it can be bound, passed and stored like any other. One with parameters keeps its parentheses, also where all of its arguments are written: `given SeededRandom(42)`. Its name alone is the installer that still takes them (§6.1.8), and `given SeededRandom` is rejected. `for` tells a named implementation from a canonical one: `impl Json for Codec<Bool>` declares `Json`, and `impl Codec<Bool>` is the canonical implementation of `Codec<Bool>` (§5.6).
 
 Write operation clauses directly in the implementation body after initialization and any forwarding declarations. An operation pattern can be followed by a comma and a continuation binding (§7). No leading `|`, enclosing `match` or method declaration is used. The same syntax applies to named, canonical, anonymous, inline and parameterized implementations. At the top level of the body, the first complete clause head through `=>` begins the clause list. After that point, only clauses are allowed. A block on the right can contain ordinary statements and nested matches. In clause position the target interface supplies the constructor namespace. Qualify ambiguous names (§5.6.5).
 
@@ -16,7 +24,7 @@ continuation_binding = identifier | "_"
 In `Find(id), k => k(lookup(id))`, only `id` matches a request argument. The binding after the closing parenthesis belongs to the clause. It does not change the operation's arity, dispatch, coverage or usefulness. Reject a continuation name already bound in the same pattern.
 
 ```telos
-impl mock_directory() for Directory {
+impl MockDirectory for Directory {
     Find(42) => Ok(Some(alice))
     Find(_) => Ok(None)
     Count => Ok(1)
@@ -26,7 +34,7 @@ impl mock_directory() for Directory {
 Here `alice` is an available `User`. Run initialization once per installation. On each execution, dispatch by nominal operation identity, then match evaluated arguments against that operation's clauses in source order. Execute only the first matching body. Patterns bind local variables for that clause. Apply the usual pattern typing, usefulness and exhaustiveness checks (§2.3.4). Each explicitly handled operation must cover all its argument values. Reject unreachable clauses, including a repeated nullary case. Check ordinary bodies against the declared answer after substitution, preserving success insertion (§8). Explicit continuation clauses follow §7. Matching introduces no new resumption.
 
 ```telos
-impl seeded_random(seed: Int) for Random {
+impl SeededRandom(seed: Int) for Random {
     mut state = seed
 
     Int(min, max) => {
@@ -36,13 +44,13 @@ impl seeded_random(seed: Int) for Random {
 }
 
 fn roll_pair() -> (Int, Int) requires Logger {
-    (roll(), roll()) given seeded_random(42)
+    (roll(), roll()) given SeededRandom(42)
 }
 ```
 
 The example assumes total helper functions `next_random` and `scale`. The generator algorithm is unspecified. `roll_pair` still requires `Logger`.
 
-A configured implementation can be named and reused. For example, `let rng = seeded_random(42)` followed by `roll() given rng` supplies `Random` and leaves `Logger` outstanding. Each separate installation initializes fresh state.
+A configured implementation can be named and reused. For example, `let rng = SeededRandom(42)` followed by `roll() given rng` supplies `Random` and leaves `Logger` outstanding. Each separate installation initializes fresh state.
 
 ### 6.1 Installation and lookup
 
@@ -54,9 +62,9 @@ A configured implementation can be named and reused. For example, `let rng = see
 fn sample() {
     {
         let a = Counter.Next
-        let middle = (Counter.Next, first.Next, second.Next) given counting_from(50) as second
+        let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
         (a, middle, Counter.Next)
-    } given counting_from(10) as first
+    } given CountingFrom(10) as first
 }
 ```
 
@@ -93,7 +101,7 @@ Standalone identity creation with `new` is deferred. Handler installation suppli
 **Core.** An implementation may supply operations by spreading existing evidence. Every declared operation must have a route after expansion. An omitted clause without a route is a compile-time error. Missing operations never implicitly delegate.
 
 ```telos
-impl audited(base: Storage) for Storage {
+impl Audited(base: Storage) for Storage {
     ..base
 
     Write(key, value) => {
@@ -102,7 +110,7 @@ impl audited(base: Storage) for Storage {
     }
 }
 
-impl audit_writes() for Storage {
+impl AuditWrites for Storage {
     ..Storage
 
     Write(key, value) => {
@@ -118,7 +126,7 @@ impl audit_writes() for Storage {
 - Forward an unchanged operation directly to its selected destination. No synthetic intercepting clause or extra resumption is introduced. Preserve intervening frames, prompts, cleanup, clause environments, caller restoration and the original answer contract (§7). Discarding the selected continuation must also unwind intervening scopes exactly once.
 - Retain the lifetime, ownership, sharing and authority dependencies of forwarded routes. Keep outstanding setup, clause and cleanup requirements such as `Logger`. For a canonical implementation a spread may reuse an exact, statically selected canonical implementation only when its prerequisites are accounted for and coherence and termination hold. A canonical spread cannot capture an installed default.
 
-Assume `memory_storage()` implements §5.6.5 and `cached_reader()` provides a distinct reader.
+Assume `MemoryStorage` implements §5.6.5 and `CachedReader` provides a distinct reader.
 
 ```telos
 (({
@@ -126,9 +134,9 @@ Assume `memory_storage()` implements §5.6.5 and `cached_reader()` provides a di
     let b = Storage.Read("name")
     let c = inspect(store)
     Storage.Write("name", "Alice")
-} given cached_reader as cache)
-        given audited(raw) as store)
-    given memory_storage as raw
+} given CachedReader as cache)
+        given Audited(raw) as store)
+    given MemoryStorage as raw
 ```
 
 The first read selects `cache`. The other two select the audited interface and follow its read route to `raw`. The write logs once and explicitly writes to `raw`. A later default installation cannot redirect any route already selected by a spread.
@@ -146,8 +154,8 @@ fn compare_views() {
     {
         let bound = store.Read
         let current = read_default()
-        (bound("name"), current("name")) given memory_storage as other
-    } given memory_storage as store
+        (bound("name"), current("name")) given MemoryStorage as other
+    } given MemoryStorage as store
 }
 ```
 
@@ -178,7 +186,7 @@ fn as_reader(store: Storage) -> Reader {
 }
 
 fn invalid_reader() {
-    as_reader(store) given memory_storage as store
+    as_reader(store) given MemoryStorage as store
 }
 ```
 
@@ -307,7 +315,7 @@ fn simulate(random: Impl<Int, Random>, seed: Int) -> Int {
     Random.Int(1, 6) given random(seed)
 }
 
-let result = simulate(seeded_random, 42)
+let result = simulate(SeededRandom, 42)
 ```
 
 **Proposed signature details.** List explicit argument types in call order, followed by the supplied interface. Use `Result` for installation failures and an inner `requires` for installation prerequisites. A factory has its own invocation requirements.

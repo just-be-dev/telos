@@ -11,8 +11,8 @@
 
 (impl_declaration
   "impl" @context
-  name: (identifier) @name
-  parameters: (parameters) @context.extra
+  name: (type_identifier) @name
+  parameters: (parameters)? @context.extra
   "for" @context
   effect: (type_identifier) @name
   body: (impl_body
@@ -39,21 +39,21 @@
   "import" @context
   path: (module_path) @name) @item
 
-; machine atm() for ATM { ... }
+; machine Atm for ATM { ... }
 (machine_declaration
   "machine" @context
-  name: (identifier) @name
-  parameters: (parameters) @context.extra
+  name: (type_identifier) @name
+  parameters: (parameters)? @context.extra
   body: (machine_body
     .
     "{" @open
     "}" @close .)) @item
 
-; machine counter() { effect = ... }
+; machine Counter { effect = ... }
 (machine_declaration
   "machine" @context
-  name: (identifier) @name
-  parameters: (parameters) @context.extra
+  name: (type_identifier) @name
+  parameters: (parameters)? @context.extra
   body: (inline_machine_body
     .
     "{" @open

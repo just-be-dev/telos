@@ -73,6 +73,17 @@ test "names are resolved in their own module" {
     assert with_lib("fn main() {\n    let lib = 1\n    lib.f\n}") == ""
 }
 
+const INSTALLERS: str = "pub effect Ask = | Get -> Int\npub impl One for Ask { Get => 1 }\nimpl Hidden for Ask { Get => 2 }\npub machine Door {\n effect = Open -> Int\n state = Int\n initial 0\n n, Open => (n + 1, n)\n}\n"
+
+fn with_installers(main: str) -> str { outcome([Text { id: "main", text: "$main\n" }, Text { id: "lib", text: INSTALLERS }]) }
+
+test "machines and implementations are imported like other names" {
+    assert with_installers("import lib\nfn main() { (lib.Ask.Get + lib.Door.Open) given { lib.One, lib.Door } }") == ""
+    // The machine and its inline effect come together.
+    assert with_installers("import lib.{Ask, One as Same, Door as Gate}\nfn main() { (Ask.Get + Gate.Open) given { Same, Gate } }") == ""
+    assert with_installers("import lib\nfn main() { lib.Ask.Get given lib.Hidden }") == "main.telos:2:35: error[private-member]: Hidden is private to module lib"
+}
+
 test "opaque types are constructed and matched only at home" {
     assert with_lib("fn main() { lib.Id.MkId(1) }") == "main.telos:2:13: error[opaque-type]: Id@lib is opaque: only module lib constructs or matches it"
     assert with_lib("fn main(x) { match x { lib.Id => 1 } }") == "main.telos:2:24: error[opaque-type]: lib.Id is opaque: only module lib constructs or matches it"

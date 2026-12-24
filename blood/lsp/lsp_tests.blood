@@ -99,11 +99,24 @@ test "errors and effects are names in patterns too" {
 }
 
 test "a machine's inline effect is declared at its keyword" {
-    let text = "machine counter() {\n    effect = Next -> Int\n    state = Int\n    initial 0\n    n, Next => (n + 1, n)\n}\nfn f() { Counter.Next }"
+    let text = "machine Counter {\n    effect = Next -> Int\n    state = Int\n    initial 0\n    n, Next => (n + 1, n)\n}\nfn f() { Counter.Next }"
     provide { std.sys.Stdio.Capture } { assert hovered(text, 6, 9).contains(r#""value":"effect Counter"}"#) }
     provide { std.sys.Stdio.Capture } {
         let said = session([text_of(A, text), ask("definition", A, 6, 15)])
         assert said[1].contains(r#""start":{"line":1,"character":4},"end":{"line":1,"character":10}"#)
+    }
+}
+
+test "an implementation is found by its name, a machine beside its inline effect" {
+    let text = "effect Ask = | Get -> Int\nimpl One for Ask { Get => 1 }\nmachine Door {\n    effect = Open -> Int\n    state = Int\n    initial 0\n    n, Open => (n + 1, n)\n}\nfn f() { (Door.Open + Ask.Get) given { Door, One } }"
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 1, 6).contains(r#""value":"One: One for Ask"},"range":{"start":{"line":1,"character":5}"#) }
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 8, 46).contains(r#""value":"One: One for Ask"}"#) }
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 2, 9).contains(r#""value":"Door: Door for Door"}"#) }
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 8, 11).contains(r#""value":"effect Door"}"#) }
+    provide { std.sys.Stdio.Capture } {
+        let said = session([text_of(A, text), ask("definition", A, 8, 40), ask("definition", A, 8, 11)])
+        assert said[1].contains(r#""start":{"line":2,"character":8},"end":{"line":2,"character":12}"#)
+        assert said[2].contains(r#""start":{"line":3,"character":4},"end":{"line":3,"character":10}"#)
     }
 }
 

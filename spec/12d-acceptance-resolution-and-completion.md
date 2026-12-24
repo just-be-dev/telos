@@ -9,9 +9,9 @@ Use the declarations and assumptions in §5.6. Each row is an independent check.
 | Case | Required outcome |
 | --- | --- |
 | Run `render(42)` with no installation | Resolve the canonical integer implementation and return `"42"`. |
-| Evaluate `render(42)`, `decimal(42)` and `configurable(42)` under `hexadecimal` | Return `"0x2A"`, `"42"` and `"0x2A"` for input `42`, including after inlining. |
+| Evaluate `render(42)`, `decimal(42)` and `configurable(42)` under `Hexadecimal` | Return `"0x2A"`, `"42"` and `"0x2A"` for input `42`, including after inlining. |
 | Bind a formatter as `fmt`, then install another for the same type | `fmt.Show(42)` keeps the first identity. An unqualified call uses the inner installation. |
-| Resolve `Display<List<Int>>` under `hexadecimal` | Supply the installed implementation to the list implementation. A direct list installation takes precedence. |
+| Resolve `Display<List<Int>>` under `Hexadecimal` | Supply the installed implementation to the list implementation. A direct list installation takes precedence. |
 | Infer `Display<T>` with only an integer implementation available | Keep the generic requirement. Never infer `T = Int` from availability. |
 | Select a canonical implementation requiring an unavailable `Locale` | Infer `Locale` or reject a closed signature. |
 | Supply two overlapping canonical heads in different modules | Reject in either import order. Named alternatives remain legal. |

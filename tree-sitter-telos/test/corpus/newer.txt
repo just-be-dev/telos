@@ -145,7 +145,7 @@ fn g() {
 Impl expressions, spreads and completion clauses
 ================================================================================
 
-impl logged(base: Counter) for Counter {
+impl Logged(base: Counter) for Counter {
     ..base
 }
 
@@ -161,7 +161,7 @@ fn f() -> Option<Int> {
 
 (source_file
   (impl_declaration
-    (identifier)
+    (type_identifier)
     (parameters
       (parameter
         (identifier)
@@ -321,7 +321,7 @@ type C = ..A | Z
 type D = | X
 type E = X
 
-machine m() {
+machine M {
     effect = Go
     state = On | Off(n: Int)
     initial On
@@ -359,8 +359,7 @@ machine m() {
     (type_identifier)
     (type_identifier))
   (machine_declaration
-    (identifier)
-    (parameters)
+    (type_identifier)
     (inline_machine_body
       (inline_effect
         (operation_declaration
@@ -386,11 +385,11 @@ machine m() {
 An implementation for any effect
 ================================================================================
 
-impl passed<F>() for F requires F {
+impl Passed<F> for F requires F {
     [k](args), resume => resume(Effect.perform(Effect<F>.[k](args)))
 }
 
-fn f() { Visits.Count given logs.passed<Visits>() }
+fn f() { Visits.Count given logs.Passed<Visits> }
 
 fn g(n: Int) { n < Limit }
 
@@ -398,10 +397,9 @@ fn g(n: Int) { n < Limit }
 
 (source_file
   (impl_declaration
-    (identifier)
+    (type_identifier)
     (type_parameters
       (type_identifier))
-    (parameters)
     (type_identifier)
     (requires_clause
       (requirement
@@ -440,13 +438,11 @@ fn g(n: Int) { n < Limit }
           (member_expression
             (type_identifier)
             (type_identifier))
-          (call_expression
-            (effect_choice
-              (member_expression
-                (identifier)
-                (identifier))
+          (effect_choice
+            (member_expression
+              (identifier)
               (type_identifier))
-            (arguments))))))
+            (type_identifier))))))
   (function_declaration
     (identifier)
     (parameters
@@ -552,3 +548,94 @@ fn f(xs: List<Int>) {
               (identifier)
               (identifier))
             (identifier)))))))
+
+==================
+Machines and implementations without parameters
+==================
+
+impl One for Ask { Get => 1 }
+
+impl Of<T>(x: T) for Read<T> { Get => x }
+
+impl Read<Int> { Get => 1 }
+
+impl Two() for Ask { Get => 2 }
+
+fn f() { (Ask.Get given One, a < b, work(Pass<Ask>, 1)) given { Two, Pass<Read<Int>>, lib.One } }
+
+---
+
+(source_file
+  (impl_declaration
+    (type_identifier)
+    (type_identifier)
+    (impl_body
+      (operation_clause
+        (type_identifier)
+        (integer))))
+  (impl_declaration
+    (type_identifier)
+    (type_parameters
+      (type_identifier))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (impl_body
+      (operation_clause
+        (type_identifier)
+        (identifier))))
+  (impl_declaration
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (impl_body
+      (operation_clause
+        (type_identifier)
+        (integer))))
+  (impl_declaration
+    (type_identifier)
+    (parameters)
+    (type_identifier)
+    (impl_body
+      (operation_clause
+        (type_identifier)
+        (integer))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (given_expression
+          (tuple_expression
+            (given_expression
+              (member_expression
+                (type_identifier)
+                (type_identifier))
+              (type_identifier))
+            (binary_expression
+              (identifier)
+              (identifier))
+            (call_expression
+              (identifier)
+              (arguments
+                (effect_choice
+                  (type_identifier)
+                  (type_identifier))
+                (integer))))
+          (provision_list
+            (type_identifier)
+            (effect_choice
+              (type_identifier)
+              (generic_type
+                (type_identifier)
+                (type_arguments
+                  (type_identifier))))
+            (member_expression
+              (identifier)
+              (type_identifier))))))))

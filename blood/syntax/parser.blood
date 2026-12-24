@@ -36,7 +36,35 @@ pub fn parse_with(source: core.Source, options: ParseOptions) -> ast.Program fai
         fail syntax_error("An import needs a module host: load the program as a module graph (spec §11.5)", parsed.imports[0].span)
     }
     let ast.Module { program, .. } = move parsed
+    tell_machines_apart(mut program)
     program
+}
+
+/// A machine that declares its effect inline shares its name with it, which the linker tells apart in a module
+/// graph (modules/link.blood): `Door` before `.Op` and in types is the effect, and on its own the machine.
+fn tell_machines_apart(mut program: ast.Program) {
+    let shared: Set<str> = Set.new()
+    for i in 0..program.decls.len() {
+        let told: Option<ast.MachineDecl> = if program.decls[i] is .Machine(m) && m.inline_effect.is_some() { .Some(m.clone()) } else { .None }
+        let .Some(named) = move told else { continue }
+        shared.insert(named.name.name.clone())
+        named.name.name = core.beside_effect(named.name.name)
+        program.decls[i] = .Machine(move named)
+    }
+    if shared.is_empty() { return }
+    visit_expressions(mut program) { e =>
+        let told: Option<ast.ExprKind> = match e.kind {
+            .Var(name) => if shared.contains(name) { .Some(.Var(core.beside_effect(name))) } else { .None }
+            // Children come first: `Door.Open` gets its effect back.
+            .Member { object, name } => {
+                let held: str = if object.view().kind is .Var(x) { x.clone() } else { "" }
+                let effect = core.written_name(held)
+                if effect != held && shared.contains(effect) { .Some(.Member { object: Box.new(var(effect, object.view().span)), name: name.clone() }) } else { .None }
+            }
+            _ => .None
+        }
+        if move told is .Some(kind) { e.kind = move kind }
+    }
 }
 
 pub fn parse_module(source: core.Source) -> ast.Module fails { core.Diagnostic } { parse_module_with(source, ParseOptions {})? }
@@ -150,15 +178,21 @@ pub struct Parser {
     header: Header
     /// Spans of calls written with a trailing closure, which must stay their last argument.
     trailing: Set<core.Span>
+    /// The names this module's imports give to other modules.
+    modules: Set<str> = Set.new()
 }
 
 // --- shared helpers -----------------------------------------------------------
 
-/// The capitalized form of a machine name, the name of its inline effect.
-fn capitalize(name: str) -> str {
-    if name.is_empty() { return "" }
-    let first = std.text.from_scalar(std.text.ascii_upper(name.byte(0)).to_u32())
-    "$first${name[1..]}"
+/// `counting_from` as `CountingFrom`.
+fn capitalized(name: str) -> str {
+    let out: str = ""
+    for word in name.split("_") {
+        if word.is_empty() { continue }
+        out.push(std.text.from_scalar(std.text.ascii_upper(word.byte(0)).to_u32()))
+        out.push(word[1..])
+    }
+    out
 }
 
 /// The bracketed name of `[k]`, or `.None` for an ordinary field name.
@@ -552,6 +586,7 @@ fn Parser.import_decl(mut p: Parser, public: Option<core.Span>) -> ast.Import fa
         items = .Some(move list)
     }
     if !p.is_eof() && !p.peek().newline_before { fail p.expected_new_line() }
+    if items.is_none() { let _ = p.modules.insert(if alias is .Some(a) { a.name.clone() } else { path[path.len() - 1].name.clone() }) }
     ast.Import { public, path: move path, alias: move alias, items: move items, span: p.span_from(start) }
 }
 
@@ -759,12 +794,38 @@ fn Parser.alternative(mut p: Parser) -> ast.Alternative fails { core.Diagnostic 
 
 // --- machines (spec §6.5) ----------------------------------------------------------
 
+/// The name of a machine or an implementation: a capital, as for an effect, a type or an error.
+fn Parser.installer_name(mut p: Parser, kind: str) -> ast.Ident fails { core.Diagnostic } {
+    let name = if p.is_ident() { capitalized(p.text(p.peek())) } else { "" }
+    if name.is_empty() {
+        if p.is_upper_at(0) { return p.expect_upper()? }
+        fail p.error_here("$kind needs a name, found ${p.found()}")
+    }
+    let d = p.error_here("$kind has a name that starts with a capital letter")
+    d.advise(core.Advice { help: [core.Help { message: "write `$name`", edit: .Some(core.Edit { span: p.peek().span, text: name.clone() }) }] })
+    fail d
+}
+
+/// The parameters of a machine or a named implementation. Without any, the parentheses can be left out.
+fn Parser.installer_params(mut p: Parser) -> Parameters fails { core.Diagnostic } {
+    if !p.is_sym(.LParen) { return Parameters.empty() }
+    let open = p.pos
+    let params = p.binding_params()?
+    if params.params.is_empty() { p.mark_empty(open) }
+    params
+}
+
+/// The `()` that starts at the token `open` and was just read says nothing: the formatter drops it, unless there
+/// is a comment inside.
+pub fn Parser.mark_empty(mut p: Parser, open: u64) {
+    if p.roles.len() == 0 || p.pos != open + 2 { return }
+    if p.blank_between(p.tokens.list[open].span.end, p.tokens.list[open + 1].span.start) { for i in open..p.pos { p.roles[i] = .ClosureParen } }
+}
+
 fn Parser.machine_decl(mut p: Parser) -> ast.MachineDecl fails { core.Diagnostic } {
     let start = p.next().span
-    if !p.is_ident() { fail p.error_here("A machine needs a lower-case name, found ${p.found()}") }
-    let name = p.expect_ident()?
-    if !p.is_sym(.LParen) { fail p.error_here("machine ${name.name} needs a parameter list; write ${name.name}() for none") }
-    let params = p.binding_params()?
+    let name = p.installer_name("A machine")?
+    let params = p.installer_params()?
     let declared: Option<ast.Ident> = .None
     let reqs: Option<ast.Requires> = .None
     if p.is_kw(.For) {
@@ -779,7 +840,7 @@ fn Parser.machine_decl(mut p: Parser) -> ast.MachineDecl fails { core.Diagnostic
         if declared is .Some(e) {
             fail syntax_error("machine ${name.name} implements ${e.name}; drop `for ${e.name}` or the inline `effect =`", keyword)
         }
-        let inline_name = ast.Ident { name: capitalize(name.name), span: keyword }
+        let inline_name = ast.Ident { name: name.name.clone(), span: keyword }
         let _ = p.expect_sym(.Eq)?
         let none: Vec<ast.Include> = []
         let cases = p.op_cases(inline_name.name, false, mut none)?
@@ -997,14 +1058,31 @@ fn Parser.structural_head(mut p: Parser, params: Vec<ast.Ident>) -> StructuralHe
     }
 }
 
-/// A module-level `impl`: `impl name<T>(params) for Effect<Args> { ... }`, or the canonical
+/// Whether the name after a module-level `impl` is the implementation's own: `Name for`, `Name(` or `Name<T> for`.
+/// A canonical implementation has the effect there, and no `for`.
+fn Parser.names_impl(p: Parser) -> bool {
+    if p.is_ident() { return !p.is_sym_at(.Dot, 1) }
+    if !p.is_upper_at(0) { return false }
+    let k: u64 = 1
+    if p.is_sym_at(.Lt, k) {
+        let depth: u64 = 0
+        loop {
+            if p.is_sym_at(.Lt, k) { depth += 1 } else if p.is_sym_at(.Gt, k) { depth -= 1 } else if p.is_sym_at(.LBrace, k) && depth == 0 || p.peek_at(k).kind == TokenKind.Eof { return false }
+            k += 1
+            if depth == 0 { break }
+        }
+    }
+    p.is_sym_at(.LParen, k) || p.is_kw_at(.For, k)
+}
+
+/// A module-level `impl`: `impl Name<T>(params) for Effect<Args> { ... }`, or the canonical
 /// `impl<T> Effect<Args> requires R { ... }` (spec §5.6).
 fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
     let start = p.expect_kw(.Impl)?
-    if p.is_ident() {
-        let name = p.expect_ident()?
+    if p.names_impl() {
+        let name = p.installer_name("An implementation")?
         let type_params = p.type_params()?
-        let params = p.binding_params()?
+        let params = p.installer_params()?
         let _ = p.expect_kw(.For)?
         let effect = p.expect_upper_path()?
         let effect_args = p.type_args()?

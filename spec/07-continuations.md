@@ -24,26 +24,26 @@ still owned on exit is discarded. The wildcard gives up the right to resume
 on entry. Both forms obey the same cleanup and borrowing rules.
 
 ```telos
-impl fixed(value: Int) for Counter {
+impl Fixed(value: Int) for Counter {
     Next => value
 }
 
-impl add_one() for Counter {
+impl AddOne for Counter {
     Next, resume => {
         let answer = resume(10)
         answer + 1
     }
 }
 
-impl stop() for Counter {
+impl Stop for Counter {
     Next, _ => 7
 }
 ```
 
-For the body `(Counter.Next * 2)`, `given fixed(10)` yields `20`.
+For the body `(Counter.Next * 2)`, `given Fixed(10)` yields `20`.
 Replacing the ordinary clause with `Next, k => k(value)` gives the same result.
-With `given add_one()`, the multiplication yields `20` and the clause returns `21`.
-With `given stop()`, the multiplication never runs and the result is `7`.
+With `given AddOne`, the multiplication yields `20` and the clause returns `21`.
+With `given Stop`, the multiplication never runs and the result is `7`.
 The last two implementations require an integer answer (§6.1.8).
 
 A handler that changes the answer type also needs a rule for normal body completion. The surface syntax for this rule is open.

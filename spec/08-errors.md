@@ -218,7 +218,7 @@ The parentheses are significant only directly around a block. Parentheses around
 | `f({ load()! })`, `Some({ load()! })` | Argument parentheses. The block is ordinary. |
 | `f(({ load()! }))` | Pass the captured result. |
 | `({ load()! }, 1)` | A tuple. The block is ordinary. |
-| `({ load()! } given files())` | Grouped `given`. The block is ordinary. Write `({ { load()! } given files() })` to capture it. |
+| `({ load()! } given Files)` | Grouped `given`. The block is ordinary. Write `({ { load()! } given Files })` to capture it. |
 | `({ x: 1 })`, `({ x, y })` | A grouped record. |
 | `({ load()! })!` | Capture, then propagate. Equivalent to the ordinary block. |
 

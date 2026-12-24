@@ -84,10 +84,15 @@ module.exports = grammar({
   conflicts: ($) => [
     [$.qualified_type, $._place_member],
     [$.qualified_type, $._indexable_expression],
-    [$.generic_type, $._indexable_expression],
-    // `logged<Visits>(...)` or the comparison `logged < Visits`.
+    // `Logged<Visits>` or the comparison `Logged < Visits`.
     [$.effect_choice, $._indexable_expression],
+    // Or the type before an operation: `Effect<Clock>.Now`.
+    [$.effect_choice, $.generic_type, $._indexable_expression],
     [$.qualified_type, $._place_member, $._indexable_expression],
+    // `impl Name<T> for F` or the canonical `impl Effect<T>`.
+    [$.type_parameters, $._type],
+    [$.type_parameters, $.type_arguments],
+    [$._effect_type, $._type],
     // `Op(` in an impl body: an operation clause head or a call statement.
     [$._indexable_expression, $.operation_clause],
     [$.field_label, $._indexable_expression],
@@ -131,7 +136,7 @@ module.exports = grammar({
     visibility: (_) => seq('pub', optional('opaque')),
 
     // import counters/local   import counters/local as provider
-    // import counters/local.{counting_from, Counter as Tally}
+    // import counters/local.{CountingFrom, Counter as Tally}
     import_declaration: ($) => seq(
       'import',
       field('path', $.module_path),
@@ -284,14 +289,15 @@ module.exports = grammar({
 
     // --- impl declarations --------------------------------------------------
 
-    // impl<T> Show<List<T>> { ... }   impl counting_from<T>(start: T) for Counter { ... }
+    // impl<T> Show<List<T>> { ... }   impl CountingFrom<T>(start: T) for Counter { ... }
+    // impl FixedClock for Clock { ... }
     impl_declaration: ($) => seq(
       'impl',
       optional(field('type_parameters', $.type_parameters)),
       optional(seq(
-        field('name', $.identifier),
+        field('name', $.type_identifier),
         optional(field('type_parameters', $.type_parameters)),
-        field('parameters', $.parameters),
+        optional(field('parameters', $.parameters)),
         'for',
       )),
       field('effect', $._effect_type),
@@ -349,12 +355,12 @@ module.exports = grammar({
 
     // --- machine declarations (spec 6.5) ------------------------------------
 
-    // machine atm() for ATM { state = ... initial ... clauses }
-    // machine counter() { effect = | ... state = ... initial ... clauses }
+    // machine Atm for ATM { state = ... initial ... clauses }
+    // machine Counter { effect = | ... state = ... initial ... clauses }
     machine_declaration: ($) => seq(
       'machine',
-      field('name', $.identifier),
-      field('parameters', $.parameters),
+      field('name', $.type_identifier),
+      optional(field('parameters', $.parameters)),
       choice(
         seq(
           'for',
@@ -784,6 +790,7 @@ module.exports = grammar({
       $.lambda_expression,
       $.member_expression,
       $.call_expression,
+      $.effect_choice,
       $.index_expression,
       $.postfix_expression,
       $.unary_expression,
@@ -926,11 +933,11 @@ module.exports = grammar({
       $._effect_choice_call,
     ),
 
-    // logged<Visits>()   counters.logged<Visits>(1): an implementation for an
+    // Logged<Visits>   counters.Logged<Visits>(1): an implementation for an
     // effect parameter names the effect it answers (spec 5.6.8). Only a whole
-    // `<...>(` is one, so `a < B` stays a comparison.
+    // `<...>` with nothing after it to compare is one, so `A < B` stays a comparison.
     effect_choice: ($) => seq(
-      field('implementation', choice($.identifier, $.member_expression)),
+      field('implementation', choice($.type_identifier, $.member_expression)),
       $._chosen_effect,
     ),
     _chosen_effect: ($) => seq('<', field('effect', $._effect_type), '>'),
@@ -1055,6 +1062,7 @@ module.exports = grammar({
       $.boolean,
       alias($._operand_member, $.member_expression),
       alias($._operand_call, $.call_expression),
+      alias($._operand_effect_choice, $.effect_choice),
       alias($._operand_effect_choice_call, $.call_expression),
     ),
 
@@ -1070,7 +1078,7 @@ module.exports = grammar({
     )),
 
     _operand_effect_choice: ($) => seq(
-      field('implementation', choice($.identifier, alias($._operand_member, $.member_expression))),
+      field('implementation', choice($.type_identifier, alias($._operand_member, $.member_expression))),
       $._chosen_effect,
     ),
     _operand_effect_choice_call: ($) => prec.dynamic(1, prec(PREC.call, seq(

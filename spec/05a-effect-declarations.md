@@ -34,7 +34,7 @@ operation_param  = [ identifier ":" ] type
 
 ### Function signatures
 
-**Core.** The result annotation and the `requires` clause are independently optional on every function with a body, including public functions, recursive functions and closures. Omitting `requires` asks the compiler to infer the outstanding requirements even when the result type is explicit. An explicit clause is a checked upper bound and the advertised contract. An explicit `requires {}` rules out outstanding implicit requirements. Other purity constraints still apply (§5.4). Each default requirement denotes an implicit implementation parameter for that interface. An implicit parameter is identified by its instantiated effect type. A requirement can bind a local name. Names do not participate in matching or appear as labels at the call site. `given source = postgres(url)` remains invalid. Explicit instance use is tracked separately by identity (§6.1.1).
+**Core.** The result annotation and the `requires` clause are independently optional on every function with a body, including public functions, recursive functions and closures. Omitting `requires` asks the compiler to infer the outstanding requirements even when the result type is explicit. An explicit clause is a checked upper bound and the advertised contract. An explicit `requires {}` rules out outstanding implicit requirements. Other purity constraints still apply (§5.4). Each default requirement denotes an implicit implementation parameter for that interface. An implicit parameter is identified by its instantiated effect type. A requirement can bind a local name. Names do not participate in matching or appear as labels at the call site. `given source = Postgres(url)` remains invalid. Explicit instance use is tracked separately by identity (§6.1.1).
 
 ```telos
 fn draw() {
@@ -92,7 +92,7 @@ impl Codec<Bool> {
     }
 }
 
-impl digits() for Codec<Bool> {
+impl Digits for Codec<Bool> {
     encode(value) => value ? "1" ?? "0"
     decode(input) => match input {
         "1" => Some(true)
@@ -101,7 +101,7 @@ impl digits() for Codec<Bool> {
     }
 }
 
-impl preview() for Database {
+impl Preview for Database {
     put(key, value) => "{key}={value}"
 }
 
@@ -111,11 +111,11 @@ fn save<T>(key: String, value: T) -> String
 }
 
 fn main() {
-    (save("active", true), save("active", true) given digits()) given preview()
+    (save("active", true), save("active", true) given Digits) given Preview
 }
 ```
 
-Here `main()` returns `("active=true", "active=1")`. Both calls use `preview()` for the database. The first resolves `Codec<Bool>` canonically and the second uses `digits()`.
+Here `main()` returns `("active=true", "active=1")`. Both calls use `Preview` for the database. The first resolves `Codec<Bool>` canonically and the second uses `Digits`.
 
 #### Inference and interfaces
 
@@ -174,7 +174,7 @@ For longer-lived state, use ordinary effects and scoped implementations. There i
 ```telos
 effect Counter = Next -> Int
 
-impl counting() for Counter {
+impl Counting for Counter {
     mut count = 0
     Next => {
         count += 1
@@ -186,7 +186,7 @@ fn main() requires {} {
     ({
         let alias = a
         (a.Next, alias.Next, b.Next)
-    } given counting as b) given counting as a
+    } given Counting as b) given Counting as a
 }
 ```
 
@@ -269,7 +269,7 @@ selector   = "." identifier | "[" expression "]"
 
 If phase 1 or 2 transfers control, no commit happens. If an index is out of range at commit, report a defect at that selector's `[` and leave `root` unchanged.
 
-**Atomicity.** The commit evaluates nothing, performs no effect and cannot suspend. No computation can observe `root` between its read and its store. A failed commit stores nothing, so no partly updated list or record is ever visible, even to cleanup that runs while a defect unwinds (§7.1). Atomicity covers one assignment. Earlier statements are not undone, as for writes through captured cells in a machine clause (§6.5).
+**Atomicity.** The commit evaluates nothing, performs no effect and cannot suspend. No computation can observe `root` between its read and its store. A failed commit stores nothing, so no partly updated list or record is ever visible, even to cleanup that runs while a defect unwinds (§7.1). Atomicity covers one assignment. Earlier statements are not undone, as for writes through captured cells in a machine Clause(§6.5).
 
 Because the commit reads `root` after the operands, a write to the same location made while evaluating them is not lost. Bounds are checked against the list actually being updated. In the following example `mark` appends to `order` and returns its argument.
 

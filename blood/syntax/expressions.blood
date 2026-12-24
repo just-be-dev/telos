@@ -309,7 +309,7 @@ fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr) -> as
         wraps += 1
         let with_span = p.next().span
         let braced = p.is_sym(.LBrace)
-        let implementation = if braced { p.provision_list()? } else { p.postfix()? }
+        let implementation = if braced { p.provision_list()? } else { p.supplied(p.postfix()?) }
         let alias: Option<ast.Ident> = .None
         if !braced && p.is_kw(.As) {
             let _ = p.next()
@@ -323,6 +323,25 @@ fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr) -> as
     left
 }
 
+/// What `given` supplies: `Name()` is the name alone, which installs an implementation without parameters.
+fn Parser.supplied(mut p: Parser, move e: ast.Expr) -> ast.Expr {
+    let bare = if e.kind is .Call { callee, args, .. } { args.is_empty() && p.names_installer(callee.view()) } else { false }
+    if !bare || p.tokens.list[p.pos - 2].kind != TokenKind.Symbol(.LParen) { return e }
+    p.mark_empty(p.pos - 2)
+    let span = e.span
+    if move e.kind is .Call { callee, .. } { callee.take() } else { ast.Expr { kind: .Unit, span } }
+}
+
+/// Whether `e` can only name a declaration with a capital: `Name`, `Name<Effect>`, or `module.Name`.
+fn Parser.names_installer(p: Parser, e: ast.Expr) -> bool {
+    match e.kind {
+        .Var(name) => name.byte(0) >= 'A' && name.byte(0) <= 'Z'
+        .TypePath(_, owner) => owner == VALUE_PATH
+        .Member { object, name } => if object.view().kind is .Var(module) { p.modules.contains(module) && name.name.byte(0) >= 'A' && name.name.byte(0) <= 'Z' } else { false }
+        _ => false
+    }
+}
+
 /// The braced form of a single provision, including an empty or trailing-comma list.
 fn Parser.provision_list(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     p.enter()?
@@ -333,7 +352,7 @@ fn Parser.provision_list(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         // Each surviving entry can become one nested installation in the elaborated tree. Keep that
         // worst case within the depth limit.
         p.enter()?
-        items.push(p.expression()?)
+        items.push(p.supplied(p.expression()?))
         if !p.is_sym(.Comma) { break }
         let _ = p.next()
     }
@@ -528,9 +547,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
             if p.at_trailing_closure() {
                 // Preserve comments between the delimiters and keep the second call explicit in
                 // expressions like factory()() {}.
-                if named && args.len() == 0 && p.roles.len() > 0 && p.blank_between(span.end, p.prev_end - 1) {
-                    for i in open..p.pos { p.roles[i] = .ClosureParen }
-                }
+                if named && args.len() == 0 { p.mark_empty(open) }
                 args.push(.Expr(p.trailing_closure()?))
                 let whole = p.span_from(start)
                 let _ = p.trailing.insert(whole)
@@ -577,7 +594,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
 }
 
 /// Whether the source from `start` to `end` is only white space.
-fn Parser.blank_between(p: Parser, start: u32, end: u32) -> bool {
+pub fn Parser.blank_between(p: Parser, start: u32, end: u32) -> bool {
     for i in start - p.base..end - p.base {
         let b = p.source.text.byte(i.to_u64())
         if b != ' ' && b != '\t' && b != '\r' && b != '\n' { return false }
@@ -758,11 +775,17 @@ fn Parser.type_path(mut p: Parser) -> Option<ast.Expr> {
     .None
 }
 
-/// `name<Effect>` before its `(`: a use of an implementation for an effect parameter, with the effect it answers
-/// (spec §5.6.8). It is a type path whose name is a value. Only a complete `<...>(` commits, so `a < B` compares.
+/// The owner of a type path that is a value of its own, not the qualifier of a constructor or an operation.
+pub const VALUE_PATH: str = "."
+
+/// `Name<Effect>`: a use of an implementation for an effect parameter, with the effect it answers (spec §5.6.8). It
+/// is a type path whose name is a value. Only a complete `<...>` that a `(` follows, or that nothing can be compared
+/// with, commits: `A < B` compares.
 fn Parser.effect_choice(mut p: Parser) -> Option<ast.Expr> {
-    let k: u64 = 1
-    while p.is_sym_at(.Dot, k) && p.peek_at(k + 1).kind == TokenKind.Ident { k += 2 }
+    let k: u64 = 0
+    while p.peek_at(k).kind == TokenKind.Ident && p.is_sym_at(.Dot, k + 1) { k += 2 }
+    let capital = p.is_upper_at(k)
+    k += 1
     if !p.is_sym_at(.Lt, k) || p.peek_at(k).newline_before { return .None }
     if !p.is_upper_at(k + 1) && !(p.peek_at(k + 1).kind == TokenKind.Ident && p.is_sym_at(.Dot, k + 2)) { return .None }
     let pos = p.pos
@@ -782,9 +805,9 @@ fn Parser.effect_choice(mut p: Parser) -> Option<ast.Expr> {
     let named = ast.Ident { name, span: p.span_from(start) }
     let attempt = try p.type_args()
     if move attempt is .Ok(args) {
-        if p.at_same_line_paren() {
+        if p.at_same_line_paren() || capital && p.at_operand_end() {
             let span = p.span_from(start)
-            return .Some(ast.Expr { span, kind: .TypePath(Box.new(ast.Type { span, kind: .Name { name: named, args: move args } }), "") })
+            return .Some(ast.Expr { span, kind: .TypePath(Box.new(ast.Type { span, kind: .Name { name: named, args: move args } }), VALUE_PATH.clone()) })
         }
     }
     p.pos = pos
@@ -795,6 +818,16 @@ fn Parser.effect_choice(mut p: Parser) -> Option<ast.Expr> {
     .None
 }
 
+/// Whether nothing here can go on with the expression before it: its line, its list or its block is over.
+fn Parser.at_operand_end(p: Parser) -> bool {
+    let next = p.peek()
+    if next.newline_before { return true }
+    match next.kind {
+        .Eof | .Keyword(.As) | .Symbol(.Comma) | .Symbol(.RParen) | .Symbol(.RBrace) | .Symbol(.RBracket) => true
+        _ => false
+    }
+}
+
 /// A literal or a name.
 fn Parser.atom(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     // Only commit to a type qualifier after seeing the closing > and a dot. In particular, A < B is
@@ -802,7 +835,7 @@ fn Parser.atom(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     if (p.is_upper_at(0) && p.is_sym_at(.Lt, 1)) || p.at_qualified() {
         if p.type_path() is .Some(path) { return path }
     }
-    if p.is_ident() { if p.effect_choice() is .Some(chosen) { return chosen } }
+    if p.is_ident() || p.is_upper_at(0) { if p.effect_choice() is .Some(chosen) { return chosen } }
     let token = p.peek()
     let kind: ast.ExprKind = match token.kind {
         .Int => .Int(p.int_value(token))

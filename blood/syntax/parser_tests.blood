@@ -105,13 +105,13 @@ test "rejected syntax reports a syntax diagnostic" {
     assert_rejected("fn main() { { a: 1 b: 2 } }", "Expected , but found 'b'", 1, 20)?
     assert_rejected("effect E = | A(..R)", "Expected upper but found '..'", 1, 16)?
     assert_rejected("effect E = | A\neffect F = | B(x: List<..R>)", "Row spreads are not supported by this prototype", 2, 24)?
-    assert_rejected("impl h() for E {\n  A ?> true => 1\n}", "Guards are allowed on match arms only, not on operation clauses", 2, 5)?
+    assert_rejected("impl H for E {\n  A ?> true => 1\n}", "Guards are allowed on match arms only, not on operation clauses", 2, 5)?
     assert_rejected("fn main() {\n  let loop = 1\n}", "Expected ident but found 'loop'", 2, 7)?
     assert_rejected("fn main() { for 1 xs { } }", "Expected in but found 'xs'", 1, 19)?
-    assert_rejected("impl h() for E { A as a => 1 }", "An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)", 1, 20)?
+    assert_rejected("impl H for E { A as a => 1 }", "An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)", 1, 18)?
     assert_rejected("fn main() { x |> f(_, _) }", "A value pipe can fill only one hole", 1, 15)?
     assert_rejected("fn main() { x -> f(_) }", "Closure pipe stages cannot have immediate holes", 1, 15)?
-    assert_rejected("machine m() for E {\n  state = Int\n  initial 0\n  S { S { A => 1 } }\n}", "Clause groups cannot be nested", 4, 7)?
+    assert_rejected("machine M for E {\n  state = Int\n  initial 0\n  S { S { A => 1 } }\n}", "Clause groups cannot be nested", 4, 7)?
     assert_rejected("effect E = A B", "Expected a new line before the next declaration", 1, 14)?
     assert_rejected("effect E = A -> Int B", "Expected a new line before the next declaration", 1, 21)?
     assert_rejected("effect E = A | | B", "Expected a member name but found '|'", 1, 16)?
@@ -126,6 +126,35 @@ test "rejected syntax reports a syntax diagnostic" {
     assert_rejected("fn f(xs) {\n match xs {\n [..a, ..b] => 0\n }\n}", "A list pattern has at most one `..`: where a second one starts is not known", 3, 8)?
     assert_rejected("fn f(xs) {\n match xs {\n [a, ..r as s] => 0\n }\n}", "Expected a name after `..`, or `,` or `]`, but found 'as': `..` binds the items it stands for as one list", 3, 10)?
     assert_rejected("fn main() { f(..xs) }", "Unexpected '..'", 1, 15)?
+}
+
+test "machines and implementations have a capital, and parentheses only for parameters" {
+    let program = parse(src("impl One for A { Get => 1 }\nimpl Two() for A { Get => 2 }\nimpl Of<T>(x: T) for B<T> { Get => x }\nimpl Any<F> for F { [k](args) => 1 }\nimpl B<Int> { Get => 1 }\nmachine M for A { state = Int\n initial 0\n n, Get => (n, n) }\nmachine D { effect = Go\n state = Int\n initial 0\n n, Go => n }")?)?
+    let seen: Vec<str> = []
+    for d in program.decls {
+        match d {
+            .Impl(i) => seen.push("${if i.kind == ast.ImplKind.Canonical { "canonical" } else { i.name.name.clone() }} ${i.params.len()}")
+            .Machine(m) => seen.push("${m.name.name} ${m.params.len()}")
+            _ => {}
+        }
+    }
+    assert seen == ["One 0", "Two 0", "Of 1", "Any 0", "canonical 0", "M 0", "machine D 0"]
+    for t in [("impl counting_from(n: Int) for A { Get => n }", "An implementation", 6u32, "CountingFrom"), ("impl one for A { Get => 1 }", "An implementation", 6, "One"), ("machine door for A { state = Int\n initial 0\n n, Get => n }", "A machine", 9, "Door")] {
+        assert_rejected(t.0, "${t.1} has a name that starts with a capital letter", 1, t.2)?
+        let failed = try parse(src(t.0)?)
+        if failed is .Err(d) {
+            assert d.advice().help[0].message == "write `${t.3}`"
+            assert d.advice().help[0].edit is .Some(e) && e.text == t.3
+        }
+    }
+    assert_rejected("machine for A { }", "A machine needs a name, found 'for'", 1, 9)?
+}
+
+test "an implementation for an effect parameter names its effect without parentheses where nothing compares" {
+    for t in ["fn f() { a() given Pass<Clock> }", "fn f() { a() given Pass<Clock> as c }", "fn f() { a() given { Pass<Clock>, Pass<Log> } }", "fn f() { actor(Pass<Clock>, g) }", "fn f() { let p = Pass<Clock>\n p }", "fn f() { a() given m.Pass<Clock> }"] { assert rendered(t)? == "parsed" }
+    // With an operand after it, `>` compares.
+    assert dumped("fn f() { a < b }")?.contains("(binary <")
+    assert rendered("fn f() { A < B > c }")? != "parsed" || dumped("fn f() { A < B > c }")?.contains("(binary >")
 }
 
 /// `n` copies of `text`.
@@ -148,7 +177,7 @@ fn deep_case(index: u64, n: u64) -> str {
         8 => "x${times(".y", n)}"
         9 => "x${times("!", n)}"
         10 => "x${times(" |> f", n)}"
-        11 => "${times("(", n)}x${times(" given h)", n)}"
+        11 => "${times("(", n)}x${times(" given H)", n)}"
         12 => "${times("fn { ", n)}1${times(" }", n)}"
         13 => "${times("a ? { ", n)}1${times(" }", n)}"
         14 => "${times("match x { _ => ", n)}1${times(" }", n)}"

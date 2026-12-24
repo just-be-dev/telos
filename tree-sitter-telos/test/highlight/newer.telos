@@ -65,7 +65,7 @@ fn counting(start: Int) -> Int {
     0
 }
 
-impl logged(base: Counter) for Counter {
+impl Logged(base: Counter) for Counter {
     ..base
 //    ^ variable.parameter
 }
@@ -83,7 +83,7 @@ fn pick() -> Color {
 //   ^ constructor
 }
 
-impl traced<F>() for F requires { Log, F } {
+impl Traced<F> for F requires { Log, F } {
 //   ^ function.definition
     [k](args), resume => resume(Effect.perform(Effect<F>.[k](args)))
 //   ^ type.parameter
@@ -91,7 +91,18 @@ impl traced<F>() for F requires { Log, F } {
 }
 
 fn traced_total() -> Int {
-    Visits.Count given traced<Visits>()
+    Visits.Count given Traced<Visits>
 //                     ^ function
 //                            ^ type
+}
+
+fn session_with() -> Int {
+    session() given { Atm, TestBank("1234") }
+//                    ^ function
+//                         ^ function
+}
+
+fn session_at() -> Int {
+    session() given machines.Atm
+//                           ^ function
 }
