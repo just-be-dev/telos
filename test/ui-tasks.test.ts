@@ -1,20 +1,20 @@
-// The Telos UI prototype (ui/): the task list demo driven through its `Dom`
+// The Telos UI prototype (lib/ui/): the task list demo driven through its `Dom`
 // effect with a headless port. Everything under test (views, state, handlers,
 // component wiring) is Telos; the port only records trees and replays events.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { memoryModules, type Program } from "../src/wasm/index.ts";
 import { loadTelosWasm } from "../src/wasm/node.ts";
-import { ENTRY, MODULES, fileOf } from "../ui/host/modules.ts";
-import { audit, UnsafeTree } from "../ui/host/renderer.ts";
-import { HostNodeSchema } from "../ui/host/protocol.ts";
-import { Page, attrOf, elements, textOf } from "../ui/host/testing.ts";
+import { ENTRY, MODULES, fileOf } from "../lib/ui/host/modules.ts";
+import { audit, UnsafeTree } from "../lib/ui/host/renderer.ts";
+import { HostNodeSchema } from "../lib/ui/host/protocol.ts";
+import { Page, attrOf, elements, textOf } from "../lib/ui/host/testing.ts";
 
 const sources = (overrides: Record<string, string> = {}): Record<string, string> => ({
   ...Object.fromEntries(
     MODULES.map((m) => [
       m,
-      readFileSync(new URL(`../ui/telos/${fileOf(m)}`, import.meta.url), "utf8"),
+      readFileSync(new URL(`../lib/ui/telos/${fileOf(m)}`, import.meta.url), "utf8"),
     ]),
   ),
   ...overrides,

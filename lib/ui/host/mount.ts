@@ -1,11 +1,11 @@
 // The whole host side of a Telos UI program: answer the `Dom` effect of
-// ui/telos/ui.telos with a `DomPort`. The browser's port draws with the Renderer
-// (ui/host/main.ts); the tests' port records trees and replays events.
+// lib/ui/telos/ui.telos with a `DomPort`. The browser's port draws with the Renderer
+// (lib/ui/host/main.ts); the tests' port records trees and replays events.
 //
 // Everything else (views, state, handlers, messages) runs in Telos.
 import { Effect } from "effect";
-import * as Telos from "../../src/wasm/effect.ts";
-import { UNIT, type Program, type Value } from "../../src/wasm/index.ts";
+import * as Telos from "../../../src/wasm/effect.ts";
+import { UNIT, type Program, type Value } from "../../../src/wasm/index.ts";
 import {
   decodePerform,
   decodeRender,

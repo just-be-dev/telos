@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const dist = new URL("../dist/ui/", import.meta.url).pathname;
+const dist = new URL("../../dist/ui/", import.meta.url).pathname;
 const chrome =
   process.env["CHROME"] ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const types: Record<string, string> = {

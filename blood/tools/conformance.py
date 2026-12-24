@@ -13,7 +13,7 @@ host and are out of reach of this protocol.
                                    `unported: ...` counts as pending, its load included
   conformance.py --against REF     also compare code, message, span and display event by event
   conformance.py --sweep --against REF   call every argument-free pure entry of every program
-                                   under test/, std/, examples/ and bench/ in both
+                                   under test/, lib/std/, examples/ and bench/ in both
 
 Exit status: 0 when no normative item failed (with --strict: nor is pending), else 1.
 """
@@ -360,7 +360,7 @@ def summarize_differences(diffs, limit):
 
 
 def sweep(args, tmp):
-    paths = [p for d in ("test", "std", "examples", "bench") for p in sorted((args.telos / d).rglob("*.telos")) if "node_modules" not in p.parts]
+    paths = [p for d in ("test", "lib/std", "examples", "bench") for p in sorted((args.telos / d).rglob("*.telos")) if "node_modules" not in p.parts]
     paths = [p for p in paths if not args.ids or any(p.relative_to(args.telos).as_posix().startswith(i) for i in args.ids)]
     with ThreadPoolExecutor(args.jobs) as pool:
         files = [r for r in pool.map(lambda p: sweep_file(args, p, tmp), paths) if r is not None]

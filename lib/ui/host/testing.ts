@@ -2,7 +2,7 @@
 // asked for, and replays events as a browser would report them. Used by
 // test/ui-tasks.test.ts; no DOM needed.
 import { Cause, Effect, Fiber, Queue } from "effect";
-import type { Program } from "../../src/wasm/index.ts";
+import type { Program } from "../../../src/wasm/index.ts";
 import { mount } from "./mount.ts";
 import type { Command, DomEvent, HostElement, HostNode } from "./protocol.ts";
 

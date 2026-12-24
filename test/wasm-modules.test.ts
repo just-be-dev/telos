@@ -618,7 +618,7 @@ function catching(f: () => unknown): unknown {
 }
 
 describe("the bundled standard library", () => {
-  const STD = new URL("../std/", import.meta.url);
+  const STD = new URL("../lib/std/", import.meta.url);
   const MAIN = [
     "import std/option",
     "import std/result",
@@ -687,7 +687,7 @@ describe("the bundled standard library", () => {
     assert.strictEqual(formatValue(program.call("main")), "1");
   });
 
-  it("lists the bundled sources, the same text as std/ in the repository", async () => {
+  it("lists the bundled sources, the same text as lib/std/ in the repository", async () => {
     const telos = await fresh();
     const library = telos.standardLibrary();
     assert.strictEqual(library.version, "0.4.0");

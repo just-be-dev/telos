@@ -1,11 +1,11 @@
-// What crosses the `Dom` effect of ui/telos/ui.telos, as Schemas.
+// What crosses the `Dom` effect of lib/ui/telos/ui.telos, as Schemas.
 //
 // Telos hands the host its own value classes (Variant, RecordValue, bigint, frozen
 // arrays). `toPlain` turns them into plain data and the Schemas below check that
 // data before the renderer touches the document: a tree that does not decode is a
 // typed failure, never a half-drawn page.
 import { Effect, Schema } from "effect";
-import { RecordValue, Variant, type Value } from "../../src/wasm/index.ts";
+import { RecordValue, Variant, type Value } from "../../../src/wasm/index.ts";
 
 export const Attr = Schema.Struct({ name: Schema.String, value: Schema.String });
 export type Attr = typeof Attr.Type;

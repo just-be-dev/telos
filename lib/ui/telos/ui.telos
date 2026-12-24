@@ -10,7 +10,7 @@
 // The host boundary is the `Dom` effect: the loop in `mount` asks the host to
 // draw a handler-free tree (`Dom.Render`), waits for the next DOM event
 // (`Dom.Next`) and asks for commands (`Dom.Perform`). Handlers, messages,
-// update and view all stay inside Telos; only data crosses. See ui/README.md.
+// update and view all stay inside Telos; only data crosses. See ../README.md.
 
 // --- views -----------------------------------------------------------------
 //
@@ -32,7 +32,7 @@
 // The body is a trailing closure (spec §3.1.1): `ui.li { ... }` is
 // `ui.li(fn { ... })`. Prefer it to the closure pipe (`{ ... } <- ui.li()`),
 // which the current runtime can run without the `View` handler inside `for` or
-// `if`: see "Language notes" in ui/README.md.
+// `if`: see "Language notes" in ../README.md.
 
 // What a DOM event reports: the target's value, the key pressed, the box's state.
 pub type Event = { value: String, key: String, checked: Bool }
@@ -312,7 +312,7 @@ pub fn then<S, E>(step: Step<S, E>, next: fn(S) -> Step<S, E>) -> Step<S, E> {
 // child's commands are kept and its events are handled one at a time, in order,
 // by `on_event`.
 // (The type parameters avoid Step's own names, S and E: see "Language notes"
-// in ui/README.md.)
+// in ../README.md.)
 pub fn adopt<P, D, C, F>(child_step: Step<C, D>, parent_model: P, on_event: fn(P, D) -> Step<P, F>) -> Step<P, F> {
     mut step: Step<P, F> = { model: parent_model, events: [], commands: child_step.commands }
     for event in child_step.events {

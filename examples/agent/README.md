@@ -45,7 +45,7 @@ fn run_agent(prompt: String, turns: Int) {
    per run. The checker infers the requirements for dispatch and each answer codec.
 2. Each turn spends one unit of budget before calling `Model.Generate`.
    The host sends the provider JSON containing `messages` and `tools`.
-   Tools carry the [standard library schemas](../../std/README.md#stdprotocol).
+   Tools carry the [standard library schemas](../../lib/std/README.md#stdprotocol).
 3. The provider returns a final answer such as `{"answer":"done"}` or a call
    such as `{"id":"1","name":"Read","args":{"path":"note.txt"}}`.
    The host checks the envelope and converts arguments to `std/json.Json`.

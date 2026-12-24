@@ -32,7 +32,7 @@ checks every module and runs the tests in `test/std` and the examples in
 
 ## Conventions
 
-See the [consistency review](../docs/stdlib-consistency.md) for examples and
+See the [consistency review](../../docs/stdlib-consistency.md) for examples and
 recommendations for new APIs.
 
 - **Subject first, callback last.** `items |> list.prepend(x)` puts `x` at
@@ -123,7 +123,7 @@ that has none, but never replace one.
 The row pattern presents zero arguments as unit and multiple arguments
 as a tuple. Display text can be ambiguous and is intended for people.
 Every alternative needs an implementation for its payload, even when the
-current value has a different tag. See [the example](../examples/std/equal-display.telos).
+current value has a different tag. See [the example](../../examples/std/equal-display.telos).
 
 **Recursive values.** Both modules work on recursive and mutually recursive
 unions. For example, the list in this tree uses the same display implementation
@@ -216,7 +216,7 @@ becomes `Truncated`, which means more detail is needed. Treat it as incomplete
 when exporting a contract. The schema is a Telos description, independent of
 any provider's schema dialect. For a custom wire format use a scoped
 implementation with matching encode, decode and schema operations. See the
-[recursive and scoped codec tests](../test/std/codec.telos).
+[recursive and scoped codec tests](../../test/std/codec.telos).
 
 There are no default codecs for functions, live capabilities, or tuples
 larger than triples. A module can supply an explicit implementation for an
@@ -246,14 +246,14 @@ in scope for discovery, construction and execution. A request does not carry
 a live handler or capture the codecs that decoded it.
 
 Run `telos run examples/std/provider.telos` for a [scripted provider
-exchange](../examples/std/provider.telos) that installs the workspace only
+exchange](../../examples/std/provider.telos) that installs the workspace only
 around dispatch.
 
 ### `std/remote`
 
 Use an effect whose implementation runs in another program, such as a browser page and
 its server. The calling side answers each operation with a call, and the other side
-performs it with `std/protocol`. [The example](../examples/std/remote.telos) has both, joined
+performs it with `std/protocol`. [The example](../../examples/std/remote.telos) has both, joined
 in one program by a loopback.
 
 ```telos
@@ -297,7 +297,7 @@ performs every operation that the effect declares, for anyone who can reach it. 
 it does, check who is calling and whether they may use that operation and those
 arguments. Keep operations that aren't for callers in another effect.
 
-In JavaScript, [`telos-js/remote`](../src/remote.ts) is the host of both sides:
+In JavaScript, [`telos-js/remote`](../../src/remote.ts) is the host of both sides:
 `fetchWire(url)` answers `Wire` with `fetch`, and `wireHandler` turns an entry like `serve` into a
 function from a `Request` to a `Response`.
 
@@ -335,7 +335,7 @@ fn both() -> (String, String) requires Users {
 - **Tasks.** Two tasks that ask at the same time both do the work. `memory()` has state, so tasks share it with
   `actor(Memory, fn { .. })` in place of `given Memory`.
 
-See [the example](../examples/std/cache.telos).
+See [the example](../../examples/std/cache.telos).
 
 ### `std/schedule`
 
@@ -406,7 +406,7 @@ fn load(urls: List<String>) -> List<String> requires Pages {
 
 An `Err` is an answer like any other, so the rest still run: `task.map(urls, 4, fetch)` gives a `List<Result<..>>`, and
 `result.traverse` or a `match` decides what to do with the failures. `transform` runs in tasks, so an implementation with state
-has to sit behind an `actor`. See [the example](../examples/std/schedule.telos).
+has to sit behind an `actor`. See [the example](../../examples/std/schedule.telos).
 
 ### `std/inbox`
 
@@ -425,7 +425,7 @@ An actor is a function that loops over its inbox. `examples/std/job-queue.telos`
 ### `std/workflow`
 
 Two things that programs which run for days need again and again: taking back earlier steps when a later one fails, and waiting for
-someone only so long. A workflow is an ordinary function. A host that keeps [a journal](../blood/journal/README.md) makes
+someone only so long. A workflow is an ordinary function. A host that keeps [a journal](../../blood/journal/README.md) makes
 it durable, and each request is a step.
 
 ```telos
@@ -706,12 +706,12 @@ Err(TestsFailed("1 passed, 1 failed, 0 skipped, 2 total", ["lists > first item: 
 A failure names its suite, its case and the assertion's position in the case
 (`check 2` is the second assertion made, passed ones included). A defect in a body
 (division by zero, `List.filled` with a negative count) is not a failed case: it ends
-the whole run with status 4. See [the example](../examples/std/testing.telos)
-(`mise run telos:run examples/std/testing.telos`) and [the self-tests](../test/std/test.telos)
+the whole run with status 4. See [the example](../../examples/std/testing.telos)
+(`mise run telos:run examples/std/testing.telos`) and [the self-tests](../../test/std/test.telos)
 (`mise run std:test test`).
 
 **Running a project's tests.** `telos test` finds and runs the tests of a whole project. It is part of the
-[Blood port](../blood/README.md) and not of the shipped `telos` yet. A test file exports its suites, and can keep a
+[Blood port](../../blood/README.md) and not of the shipped `telos` yet. A test file exports its suites, and can keep a
 `main` to run without the command:
 
 ```telos
@@ -752,7 +752,7 @@ fn main() {
 `telos test` checks a file with such a comment and does not run it. The file passes when every comment has its error on
 the next line of code and there is no other error. `telos test --update` rewrites the comments to the errors the file gives:
 one whose error is on another line now moves there, and a new one quotes the whole message, to be cut to
-the part that matters. See [the rejected programs of the standard library](../test/std/reject).
+the part that matters. See [the rejected programs of the standard library](../../test/std/reject).
 
 **Cases and running.** Nothing runs while cases are built.
 
@@ -890,9 +890,9 @@ The list in `replay` is the tape: the answers the body was given, in order. A ta
 decides a run completely, so `replay([1, 0, 0, 1, 0, 1, 0]) { ... }` with the same body
 repeats the failure and can stay in the suite as a regression test. Give the property
 a name (`fn law() requires { Draw, Assert }`) to use it in both places. See [the
-example](../examples/std/properties.telos), [the self-tests](../test/std/property.telos)
-and the laws of [the collections](../test/std/laws.telos),
-[the codecs](../test/std/laws-values.telos) and [the command line](../test/std/laws-cli.telos).
+example](../../examples/std/properties.telos), [the self-tests](../../test/std/property.telos)
+and the laws of [the collections](../../test/std/laws.telos),
+[the codecs](../../test/std/laws-values.telos) and [the command line](../../test/std/laws-cli.telos).
 
 | Function | Type | Notes |
 | --- | --- | --- |
@@ -1044,8 +1044,8 @@ plain strings (not Telos literals, unlike `telos run`), writes `stdout` and
 files or clock. Imports resolve as for `telos run` (`a/b` is `a/b.telos` beside
 `FILE`). When the app itself cannot run the status is 1 (it does not load), 4 (a
 defect), 64 (no `main` taking one argument) or 70 (`main` returned something else).
-See [examples/cli/calc.telos](../examples/cli/calc.telos) and
-[test/std/cli.telos](../test/std/cli.telos).
+See [examples/cli/calc.telos](../../examples/cli/calc.telos) and
+[test/std/cli.telos](../../test/std/cli.telos).
 
 Not supported: long-option abbreviations, aliases for commands, options that
 take several values at once (`--pair a b`), optional option values, mutually
@@ -1059,7 +1059,7 @@ handles them; `telos:app` grants none.
 - `std/NAME` is `std/NAME.telos` in this directory, compiled into the `telos`
   command and the Wasm module. After changing, adding or removing a file here, run
   `python3 -I blood/tools/gen_std_sources.py`, and change the version in
-  [std_lib.blood](../blood/modules/std_lib.blood) for a release.
+  [std_lib.blood](../../blood/modules/std_lib.blood) for a release.
 - `pub fn`, `pub effect`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
   selective (`import std/list.{get}`) imports; functions passed as values across
   modules (`list.map(pairs, pair.swap)`).

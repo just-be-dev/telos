@@ -61,7 +61,7 @@ The core adds what the host cannot be trusted to do alone:
   Spans, link order and names derive from the graph, not the arrival order.
 - **Built-in modules**: `std/` belongs to the language, not the host. The core answers
   every `std/` import itself, before the host's `Resolve` is asked: `std/module`
-  (it declares `Module<T>` and `LoadError`) and the standard library in `std/`
+  (it declares `Module<T>` and `LoadError`) and the standard library in `lib/std/`
   (`std/option`, `std/list`, ...), whose sources are compiled into the implementation.
   Their ids are reserved whoever resolves to them, a host's module cannot shadow
   one, and a `std/` path the library lacks is `unresolved-module` without asking

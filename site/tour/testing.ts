@@ -1,4 +1,4 @@
-// The Writing tests lesson's examples, all with std/test (std/README.md). A test body
+// The Writing tests lesson's examples, all with std/test (lib/std/README.md). A test body
 // may only make assertions, so none of its expressions can be watched: these show the result.
 import type { Section } from "./Explorer.ts";
 
