@@ -118,6 +118,57 @@ fn main() -> Int requires Log {
 }
 "#
 
+/// Two tasks wait for an actor that answers them in the clause of another call (§9.4.3).
+const LATER: str = r#"effect Log =
+    | Ev(label: String) -> Unit
+
+effect Gate =
+    | Pass -> Int
+    | Open(n: Int) -> Int
+
+type Waiting =
+    | Nobody
+    | Then(fn(Int) -> Bool, Waiting)
+
+impl Latch for Gate {
+    mut waiting = Nobody
+    Pass, reply => { waiting = Then(reply, waiting) }
+    Open(n) => {
+        Log.Ev("open")
+        tell(waiting, n)
+        n
+    }
+}
+
+fn tell(waiting: Waiting, n: Int) {
+    match waiting {
+        Nobody => ()
+        Then(reply, others) => {
+            reply(n)
+            tell(others, n)
+        }
+    }
+}
+
+fn main() -> Int requires Log {
+    actor(Latch, fn {
+        Task.scope(fn {
+            let a = Task.Fork(fn {
+                let n = Gate.Pass
+                Log.Ev("a")
+                n
+            })
+            let b = Task.Fork(fn {
+                Log.Ev("b")
+                Gate.Pass
+            })
+            Log.Ev("go")
+            Gate.Open(5) + a.Join * 10 + Gate.Open(7) * 100 + b.Join * 1000
+        })!
+    })
+}
+"#
+
 /// Two tasks ask two effects.
 const UNGRANTED: str = r#"effect Log =
     | Ev(label: String) -> Unit
@@ -382,6 +433,24 @@ test "an actor owner's requests are journaled on its task" {
         assert count() == committed && listed([oldest(r)?]) == "0.0/1 put"
         assert answered(mut r, "put", .Unit)? == "done 12"
         assert verified(p, log()) == "done 12"
+    }
+}
+
+test "a reply that is kept survives a lost worker" {
+    let p = durable(LATER)?
+    provide { MemoryStore([]) } {
+        let r = begun(p, "gate", log())?
+        assert listed(r.pending()) == "0/0 go, 0.2/0 b"
+        for label in ["go", "b", "open", "a", "open"] {
+            // The worker is lost before each answer. Replay keeps the replies again.
+            let committed = count()
+            let before = listed(r.pending())
+            r = DurableRun.recover(p, log())?
+            assert count() == committed && listed(r.pending()) == before
+            let _ = answered(mut r, label, .Unit)?
+        }
+        assert stands(r.status()) == "done 7755"
+        assert verified(p, log()) == "done 7755"
     }
 }
 

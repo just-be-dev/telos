@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A clause that names its reply can't fail",
+  "source": "reply-fails.telos",
+  "tier": "normative",
+  "spec": ["§9.4.3", "§8.1"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "no-error-layer",
+        "severity": "error",
+        "loc": {
+          "line": 15,
+          "col": 27
+        },
+        "message": "The Pass clause of impl Entrance names its reply, so a failure in it reaches no caller; handle it here and answer with `reply(...)` (fails with Shut)"
+      }
+    ]
+  },
+  "runs": []
+}

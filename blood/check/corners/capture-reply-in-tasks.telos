@@ -1,0 +1,23 @@
+// A task that ends inside the clause may use a reply. An answer may not hold what belongs to the actor.
+effect Box =
+    | Put(item: Int) -> ()
+    | Take -> Int
+    | Find -> fn() -> Int
+
+impl Crate for Box {
+    mut count = 0
+    mut waiting: List<fn(Int) -> Bool> = []
+    Put(item) => ()
+    Take, reply => {
+        waiting = [reply]
+        Task.scope(fn(tasks) {
+            tasks.Fork(fn { reply(1) })
+            ()
+        })
+    }
+    Find, reply => {
+        mut mine = 1
+        reply(fn { mine })
+        reply(fn { count })
+    }
+}

@@ -1,0 +1,28 @@
+// What answers without a reply: a machine, a completion clause and a canonical implementation.
+effect Box =
+    | Put(item: Int) -> ()
+    | Take -> Int
+
+effect Clock =
+    | Now -> Int
+
+impl Clock {
+    Now, reply => { reply(1) }
+}
+
+impl Crate for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Put(item) => ()
+    Take, reply => { waiting = [reply] }
+    return(v) => v
+}
+
+fn main() {
+    actor(Crate, fn { Box.Take })
+}
+
+impl Dropping for Box {
+    mut waiting: List<fn(()) -> Bool> = []
+    Put(item), reply => { waiting = [reply] }
+    Take, _ => ()
+}

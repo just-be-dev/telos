@@ -291,6 +291,8 @@ struct Checker {
     loops: Vec<LoopCtx> = []
     context: Option<Ty> = .None
     lambda_hint: Option<Ty> = .None
+    /// What a clause of an implementation names after the comma: the one it keeps in its state, or else the first.
+    named: Map<str, Named>
     /// The `Task.scope` callbacks around the expression being checked, innermost last: the
     /// error rows of the children forked into each (§9.1).
     task_scopes: Vec<Vec<u64>> = []
@@ -400,7 +402,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new()
-        members: MemberExpansion.new(), provision_plans: Map.new(), forked_installs: Set.new()
+        members: MemberExpansion.new(), provision_plans: Map.new(), forked_installs: Set.new(), named: Map.new()
     }
 }
 

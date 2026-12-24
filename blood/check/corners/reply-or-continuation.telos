@@ -1,0 +1,88 @@
+// The name after the comma is a reply when a clause puts it in the state of the implementation, in whatever way.
+effect Box =
+    | Put(item: Int) -> ()
+    | Take -> Int
+
+type Waiter = { id: Int, reply: fn(Int) -> Bool }
+type Line =
+    | Nobody
+    | Then(Waiter, Line)
+
+fn added(line: Line, one: Waiter) -> Line {
+    Then(one, line)
+}
+
+impl Named for Box {
+    mut line: Line = Nobody
+    Put(item) => ()
+    Take, k => {
+        let mine = { id: 1, reply: k }
+        let (one, two) = (mine, 2)
+        line = added(line, one)
+    }
+}
+
+impl Matched for Box {
+    mut waiting = [fn(n: Int) { false }]
+    Put(item) => ()
+    Take, k => match Some(k) {
+        Some(it) => {
+            for each in [it] {
+                waiting[0] = each
+            }
+        }
+        None => ()
+    }
+}
+
+impl Wrapped for Box {
+    mut waiting: List<fn() -> Bool> = []
+    Put(item) => ()
+    Take, k => {
+        waiting = [..waiting, fn { k(1) }]
+    }
+}
+
+impl Inside for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Put(item) => ()
+    Take, k => bracket(fn { 1 }, fn(n) { () }, fn(n) { waiting = [k] })
+}
+
+fn call(k: fn(Int) -> Int) -> Int {
+    k(3)
+}
+
+// Here it is a continuation: the state keeps what it gave, or something else has the name.
+impl Counted for Box {
+    mut last = 0
+    mut all: List<Int> = []
+    mut seen: List<fn(Int) -> Bool> = []
+    Put(item) => ()
+    Take, k => {
+        seen = [fn(k: Int) { k == 1 }]
+        mut kept = [k]
+        last = call(k)
+        all = [..all, last]
+        last + 1
+    }
+}
+
+fn a() -> Int {
+    Box.Take given Counted
+}
+fn b() -> Int {
+    Box.Take given Named
+}
+fn c() {
+    actor(Counted, fn { Box.Take })
+}
+fn d() {
+    actor(Matched, fn { Box.Take })
+}
+fn e() {
+    actor(Wrapped, fn { Box.Take })
+}
+fn f() {
+    actor(Inside, fn { Box.Take })
+}

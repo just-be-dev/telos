@@ -152,6 +152,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
                 }
                 out.push(" for ")
                 out.push(h.effect)
+                out.push(only_in_actor(h))
             }
         }
         .Config(b) => {
@@ -159,6 +160,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             out.push(core.written_name(h.name))
             out.push(" for ")
             out.push(h.effect)
+            out.push(only_in_actor(h))
         }
         .Full(payload, row) => {
             s.write(payload.view(), mut names, mut out)

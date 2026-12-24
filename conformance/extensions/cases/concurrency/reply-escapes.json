@@ -1,0 +1,55 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A reply stays with the actor whose call it answers",
+  "source": "reply-escapes.telos",
+  "tier": "normative",
+  "spec": ["§9.4.3"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 12,
+          "col": 9
+        },
+        "message": "The answer of this clause retains the reply `reply` (through an item), which only the clauses of its actor may call (§9.4.3)"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 13,
+          "col": 18
+        },
+        "message": "An argument of `Send` retains the reply `reply`, which only the clauses of its actor may call (§9.4.3)"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 15,
+          "col": 13
+        },
+        "message": "The answer of this clause retains the reply `reply` (through the value held by `waiting`, then an item), which only the clauses of its actor may call (§9.4.3)"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 15,
+          "col": 13
+        },
+        "message": "The answer of this clause retains the reply `reply` (through an item), which only the clauses of its actor may call (§9.4.3)"
+      }
+    ]
+  },
+  "runs": []
+}

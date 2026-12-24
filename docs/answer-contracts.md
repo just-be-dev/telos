@@ -30,6 +30,36 @@ impl Collect for Counter {
   skips it. After a `resume(v)`, the completion's value is what `resume` returns.
 - Only `impl` declarations parse a completion clause; machines do not.
 
+## Answers that come later (§9.4.3)
+
+```telos
+error Closed
+
+effect Inbox =
+    | Next -> Result<String?, Closed>
+    | Close -> ()
+
+impl Mailbox for Inbox {
+    mut waiting: List<fn(Result<String?, Closed>) -> Bool> = []
+    Next, reply => {
+        waiting = [..waiting, reply]
+    }
+    Close => {
+        for reply in waiting {
+            reply(Err(Closed))
+        }
+    }
+}
+```
+
+- `Mailbox` keeps what `Next` names after the comma, so that is the caller's reply. In an implementation that keeps none, it is the
+  continuation (§7).
+- `reply` takes the operation's exact answer. A clause body gets missing layers added (`"hi"` for `Some("hi")` or
+  `Ok(Some("hi"))`), but an argument doesn't, so a reply spells them out.
+- A clause that names its reply answers only with it. Its own value is dropped, and a failure that leaves it is a checker error.
+- Only `actor` can run such an implementation. The checker shows it as `Mailbox: Mailbox for Inbox, only in an actor`. It is another
+  type than `Impl<Inbox>`, so a function that takes one of those refuses it.
+
 ## Request constructors (§5.9)
 
 ```telos

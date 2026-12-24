@@ -19,6 +19,35 @@ impl CountingFrom(start: Int) for Counter {
 impl AskingCounter(k: Int) for Counter {
     Next => Ask.Get("clause") + k
 }
+// Answers at once, but with its reply, which it keeps too.
+impl PromptCounter(k: Int) for Counter {
+    mut calls = k
+    mut last = Nobody
+    Next, reply => {
+        calls = calls + 1
+        last = Kept(reply)
+        Ask.Get("prompt") > 4 ? {
+            reply(calls) ? { calls = calls + 100 }
+        } ?? {
+            reply(calls)
+        }
+    }
+}
+type Kept =
+    | Nobody
+    | Kept(fn(Int) -> Bool)
+// Every other call answers the one before.
+impl PairedCounter(k: Int) for Counter {
+    mut first = Nobody
+    Next, reply => match first {
+        Nobody => { first = Kept(reply) }
+        Kept(earlier) => {
+            first = Nobody
+            let n = Ask.Get("pair")
+            reply(earlier(n + k) ? n ?? k)
+        }
+    }
+}
 error Boom
 '''
 class G:
@@ -43,7 +72,7 @@ class G:
             return f'bracket(fn {{ {sub()} }}, fn(_) {{ {rel} }}, fn({l}) {{ {l} + {sub()} }})'
         if k == "boundary": return f'boundary(fn({l}) {{ bracket(fn {{ 0 }}, fn(_) {{ Log.Ev("out {l}") }}, fn(_) {{ {l}({sub(sc=False)}) }}) }})'
         if k == "given": return f'({{ {sub(True)} }} given {r.choice(["CountingFrom", "AskingCounter"])}({r.randint(0, 9)}))'
-        if k == "actor": return f'actor({r.choice(["CountingFrom", "AskingCounter"])}({r.randint(0, 9)}), fn {{ {sub(True, False)} }})'
+        if k == "actor": return f'actor({r.choice(["CountingFrom", "AskingCounter", "PromptCounter", "PairedCounter"])}({r.randint(0, 9)}), fn {{ {sub(True, False)} }})'
         if k == "fork": return f'Task.Fork(fn {{ {sub(sc=False)} }}).Join'
         if k == "nested" or k == "scope":
             m = r.randint(1, 3); hs = [s.name("h") for _ in range(m)]

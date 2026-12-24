@@ -77,6 +77,7 @@ inside it.
 | Never resumes                                    | Ends with the clause, `abandoned`. So do the operations that were open in the continuation it discarded, unless something ended them before.           |
 | Resumes twice                                    | It can't: the second `resume` is a defect. The span ended with the first.                                                                              |
 | Runs in an actor                                 | One span, from the call to the reply, so it includes the wait for calls ahead of it. The clause runs on the actor's task and inside the caller's span. |
+| Names its reply, in an actor                     | Ends when the reply is called, maybe in the clause of another call, long after the first clause ended.                                                 |
 | Is the host, for a `Wait.Choose` or a `Wait.Map` | One span for the whole choice. Each of its requests names that span.                                                                                   |
 
 **A forked task** is a span from its `Task.Fork` to its exit, under the span that forked it. So

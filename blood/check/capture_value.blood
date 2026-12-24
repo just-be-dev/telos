@@ -5,10 +5,10 @@
 namespace check
 
 /// What a root stands for: a named requirement, a scoped instance, a task scope or handle, a
-/// `mut` cell, what a cell (by its root) holds whenever it is read, a one-shot continuation, a parameter
-/// or what invoking one returns.
+/// `mut` cell, what a cell (by its root) holds whenever it is read, a one-shot continuation, a caller's reply
+/// that an actor keeps, a parameter or what invoking one returns.
 @derive(Copy, Eq)
-enum RootKind { Incoming, Instance, Handle, Cell, Held(u64), Continuation, Param(u64), ParamResult(u64) }
+enum RootKind { Incoming, Instance, Handle, Cell, Held(u64), Continuation, Reply, Param(u64), ParamResult(u64) }
 
 /// The frames and installations around a place, outermost first.
 @derive(Eq)
@@ -27,7 +27,7 @@ fn RootInfo.frame(r: RootInfo) -> u64 { if r.ctx.frames.is_empty() { 0 } else { 
 
 /// Whether a destination that must outlive `dest` would outlive this root (§6.4.2).
 fn RootInfo.outlived_by(r: RootInfo, dest: Ctx) -> bool {
-    if r.kind == RootKind.Instance || r.kind == RootKind.Handle {
+    if r.kind == RootKind.Instance || r.kind == RootKind.Handle || r.kind == RootKind.Reply {
         let n = r.ctx.withs.len()
         return n > 0 && !dest.withs.contains(r.ctx.withs[n - 1])
     }

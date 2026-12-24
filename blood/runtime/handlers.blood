@@ -452,6 +452,13 @@ fn resumption(mut m: Machine, to: u64, dropped: bool) fails { Trap } {
         let who = describe_def(m, aux_of(m, field(m, f, 1)))
         fail trap(mut m, "unsupported", "$who resumes explicitly; a forked task cannot use it, since its continuation would cross tasks (provisional)", aux_of(m, f))
     }
+    // Run by an actor, the clause names the caller's reply instead.
+    let below = at(m, k, K_TOP)
+    if below != 0 && kind_of(m, below) == F_ACTOR_REPLY {
+        let answer = take_reply(mut m, below)
+        if !dropped { m.heap[to] = answer }
+        return
+    }
     let cell = take_resumption(mut m, f, dropped)
     if dropped { discard(mut m, k, NX_RUN, 0, raw(m.trace.span), m.ctx) } else { m.heap[to] = cell }
 }

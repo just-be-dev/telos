@@ -37,6 +37,7 @@ const W_RECEIVED: u64 = 2  // branch, value; aux: the reply address or 0
 const W_JOINED: u64 = 3    // branch, value; aux: the exit
 const W_SETTLED: u64 = 4
 const W_CANCELLED: u64 = 5
+const W_STOPPED: u64 = 6   // the actor that kept its reply is over
 
 @derive(Copy)
 pub struct Wake {
@@ -116,6 +117,9 @@ struct Mailbox {
     open: bool
     submissions: Vec<Submission>
     receivers: Vec<(u64, u64)>
+    /// The addresses of accepted calls that name a reply (§9.4.3), answered ones too until there are `most`.
+    kept: Vec<u64> = []
+    most: u64 = 16
 }
 
 /// A host event for the next turn boundary: an answer, or (`key` 0) a cancellation of `task`.
@@ -268,9 +272,11 @@ fn flush(mut m: Machine) {
     m.sched.woken.clear()
 }
 
-/// Answer an accepted submission in one nonblocking transition; a stale address drops it.
-fn reply(mut m: Machine, to: u64, value: u64) {
-    if settle(mut m, to, Wake { kind: W_VALUE, branch: 0, value, aux: 0 }) { flush(mut m) }
+/// Answer an accepted submission in one nonblocking transition; a stale address drops it. Whether it was not.
+fn reply(mut m: Machine, to: u64, value: u64) -> bool {
+    let waits = settle(mut m, to, Wake { kind: W_VALUE, branch: 0, value, aux: 0 })
+    if waits { flush(mut m) }
+    waits
 }
 
 // --- cancellation -----------------------------------------------------------------------------

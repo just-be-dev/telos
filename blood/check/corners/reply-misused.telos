@@ -1,0 +1,25 @@
+// The types of a reply and of what its clause gives.
+effect Box =
+    | Put(item: Int) -> ()
+    | Take -> Int
+    | Find -> Int?
+
+impl Crate for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    mut finding: List<fn(Int) -> Bool> = []
+    Put(item) => ()
+    Take, reply => {
+        waiting = [reply]
+        // Like a continuation, it is no answer of the clause.
+        let answer = reply(10)
+        answer + 1
+    }
+    Find, reply => {
+        finding = [reply]
+        reply(3)
+        reply(Some("a"))
+        reply()
+        reply(Some(3))
+        reply(Some(3)) ? { 5 } ?? { "five" }
+    }
+}

@@ -98,6 +98,7 @@ fn switch_task(mut m: Machine) -> bool fails { Trap } {
             } else { fail internal(mut m, "unexpected mailbox delivery") }
         }
         W_SETTLED => give(mut m, UNIT)
+        W_STOPPED => fail unanswerable(mut m)
         _ => cancel_current(mut m, id)
     }
     true

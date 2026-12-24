@@ -1,0 +1,299 @@
+/// An actor's clause that answers its caller later (spec §9.4.3): `Take, reply => { waiting = [..waiting, reply] }`.
+///
+/// What a clause's head names after the comma answers the operation. Run by `given`, it is a continuation, which can only be used in its
+/// clause (§7). An implementation that puts one in its own state means a reply. Then all its clauses name replies, and only an actor can run it.
+///
+/// This file decides which of the two an implementation means and types the clause. Where a reply may go is up to the capture pass
+/// (`Analyzer.reply`), and the runtime's side is in actors.blood.
+namespace check
+
+/// What the type of `h` says of it.
+fn only_in_actor(h: HandlerTy) -> str { if h.replies { ", only in an actor" } else { "" } }
+
+/// `given` installs `h`, or an entry of a provision does.
+fn Checker.needs_actor(mut c: Checker, h: HandlerTy, at: core.Span) {
+    if !h.replies { return }
+    let what = if c.named.lookup(h.name) is .Some(n) { "`${n.name}`" } else { "a reply" }
+    c.error(HANDLER, "${called(h)} keeps $what in its state to answer later, so that is a reply and not a continuation, and only actor(...) can run it (§9.4.3)", at)
+}
+
+/// `actor` runs `h`, whose clauses name continuations.
+fn Checker.needs_given(mut c: Checker, h: HandlerTy, at: core.Span) {
+    let what = "A clause of ${called(h)} takes its continuation"
+    if c.named.lookup(h.name) is .Some(n) {
+        what = "The ${n.op} clause of ${called(h)} ${if n.name == "_" { "drops its continuation" } else { "takes `${n.name}` to resume the caller itself" }}"
+    }
+    c.error(HANDLER, "$what, so only given can run it. In an actor, answer with the value of the clause, or keep the name in the state of the impl to answer later (§9.4.3)", at)
+}
+
+fn called(h: HandlerTy) -> str { if anonymous(h.name) { "This implementation" } else { h.name.clone() } }
+
+/// The first name after a comma in `d`, which has one.
+fn first_named(d: ast.ImplDecl) -> Named {
+    for k in d.clauses { if k.resume is .Some(r) { return Named { op: k.op.name.clone(), name: r.name.clone() } } }
+    Named { op: "", name: "_" }
+}
+
+/// The body of a clause that names its reply: a function from the operation's exact answer to whether the caller still waited.
+/// The body answers nobody by itself, so its value is dropped, as in a function that returns `()`.
+fn Checker.reply_clause(mut c: Checker, clause: ast.Clause, op: OpSig, reply: ast.Ident, name: str) {
+    if reply.name == "_" { c.error(HANDLER, "The ${op.name} clause of impl $name drops its reply, so its caller would wait for good; name it and call it, or answer with `${op.name} => ...` (§9.4.3)", reply.span) }
+    let takes = c.store.pure_fn([op.answer.clone()], .Bool)
+    c.scope.define(reply.name, takes)
+    let row = c.store.open_row()
+    c.boundaries.push(Boundary { row, expected: .Some(.Unit), no_layer: .Some("The ${op.name} clause of impl $name names its reply, so a failure in it reaches no caller; handle it here and answer with `${reply.name}(...)`") })
+    c.tail(clause.body)
+    let _ = c.complete(c.pop_boundary(), .Some(.Unit), "The ${op.name} clause of impl $name, which answers with `${reply.name}`,", .Value, .None)
+}
+
+/// The first clause of `d` that puts what it names after the comma into the state of `d`. With `.None` the clauses name continuations.
+fn kept_reply(d: ast.ImplDecl) -> Option<Named> {
+    let k = Keeping { names: [], found: false }
+    for s in d.init { if s.kind is .Let { name, mutable, ty, init } {
+        if mutable && may_hold(ty, init) { k.names.push(ClauseName { name: name.name.clone(), state: true, holds: false }) } else { k.bind(name.name, false) }
+    } }
+    if k.names.is_empty() { return .None }
+    let depth = k.names.len()
+    for c in d.clauses {
+        let Option.Some(r) = c.resume else { continue }
+        for p in c.patterns { k.pattern(p, false) }
+        k.bind(r.name, true)
+        let _ = k.expr(c.body)
+        k.names.truncate(depth)
+        if k.found { return .Some(Named { op: c.op.name.clone(), name: r.name.clone() }) }
+    }
+    .None
+}
+
+/// Whether a `mut` that starts like this may come to hold a function.
+fn may_hold(ty: Option<ast.Type>, init: ast.Expr) -> bool {
+    if ty is .Some(t) { return holds_function(t) }
+    match init.kind {
+        .Int(_) | .Float(_) | .Str(_) | .Interp(_) | .Bool(_) | .Unit | .Negate(_) | .Binary { .. } => false
+        _ => true
+    }
+}
+
+/// Unless it is made of the types that hold none. Any other name may be an alias.
+fn holds_function(t: ast.Type) -> bool {
+    match t.kind {
+        .Name { name, args } => {
+            let plain = false
+            for n in ["Int", "Float", "Bool", "String", "Bytes", "Unit", "List", "Map", "Set", "Option", "Result"] { if name.name == n { plain = true } }
+            if !plain && ir.FixedInt.named(name.name).is_none() { return true }
+            any_holds(args)
+        }
+        .Tuple(items) => any_holds(items)
+        .Record { fields, rest } => {
+            for f in fields { if holds_function(f.ty) { return true } }
+            rest.is_some()
+        }
+        _ => true
+    }
+}
+
+fn any_holds(items: Vec<ast.Type>) -> bool {
+    for t in items { if holds_function(t) { return true } }
+    false
+}
+
+/// A name that a clause can see: a `mut` of the implementation, or one whose value may hold what the head of the clause names after the comma.
+struct ClauseName { name: str, state: bool, holds: bool }
+
+/// What the clause for `op` names after the comma.
+struct Named { op: str, name: str }
+
+struct Keeping { names: Vec<ClauseName>, found: bool }
+
+fn Keeping.bind(mut k: Keeping, name: str, holds: bool) { k.names.push(ClauseName { name: name.clone(), state: false, holds }) }
+
+fn Keeping.find(k: Keeping, name: str) -> Option<u64> {
+    let i = k.names.len()
+    while i > 0 {
+        i -= 1
+        if k.names[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+fn Keeping.held(k: Keeping, name: str) -> bool { if k.find(name) is .Some(i) { k.names[i].holds } else { false } }
+
+fn Keeping.assign(mut k: Keeping, name: str, holds: bool) {
+    if !holds { return }
+    if k.find(name) is .Some(i) { if k.names[i].state { k.found = true } else { k.names[i].holds = true } }
+}
+
+fn Keeping.pattern(mut k: Keeping, p: ast.Pattern, holds: bool) {
+    match p.kind {
+        .Wild | .Lit(_) | .Range { .. } => {}
+        .Bind(name) => k.bind(name.name, holds)
+        .Alias { pattern, name, .. } => {
+            k.pattern(pattern.view(), holds)
+            k.bind(name.name, holds)
+        }
+        .Tuple(items) | .Or(items) | .Ctor { args: items, .. } | .Request { args: items, .. } => { for q in items { k.pattern(q, holds) } }
+        .Record { fields, rest } => {
+            for f in fields { if f.pattern is .Some(q) { k.pattern(q, holds) } else { k.bind(f.name.name, holds) } }
+            if rest is .Some(r) { k.bind(r.name, holds) }
+        }
+        .List { before, rest, after } => {
+            for q in before { k.pattern(q, holds) }
+            if rest is .Some(r) { k.bind(r.name, holds) }
+            for q in after { k.pattern(q, holds) }
+        }
+    }
+}
+
+/// Of what the last statement gives. The names end with the block.
+fn Keeping.block(mut k: Keeping, b: ast.Block) -> bool {
+    let depth = k.names.len()
+    let last = false
+    for s in b.stmts {
+        last = false
+        match s.kind {
+            .Let { name, init, .. } => {
+                let v = k.expr(init)
+                k.bind(name.name, v)
+            }
+            .LetPattern { pattern, init } => {
+                let v = k.expr(init)
+                k.pattern(pattern, v)
+            }
+            .Assign { name, value } => {
+                let v = k.expr(value)
+                k.assign(name.name, v)
+            }
+            .SetField { root, path, value } => {
+                for x in path { if x is .Index { index, .. } { let _ = k.expr(index) } }
+                let v = k.expr(value)
+                k.assign(root.name, v)
+            }
+            .Expr(e) => { last = k.expr(e) }
+        }
+    }
+    k.names.truncate(depth)
+    last
+}
+
+fn Keeping.any(mut k: Keeping, items: Vec<ast.Expr>) -> bool {
+    let out = false
+    for x in items { if k.expr(x) { out = true } }
+    out
+}
+
+fn Keeping.if_(mut k: Keeping, i: ast.If) -> bool {
+    let _ = k.expr(i.cond)
+    let a = k.block(i.then)
+    let Option.Some(o) = i.otherwise else { return a }
+    let b = match o { .Block(x) => k.block(x), .If(x) => k.if_(x.view()) }
+    a || b
+}
+
+/// Whether the value of `e` may hold what the clause names after the comma. Calling that gives an answer, which doesn't.
+fn Keeping.expr(mut k: Keeping, e: ast.Expr) -> bool {
+    match e.kind {
+        .Var(name) => k.held(name)
+        .Tuple(items) | .Provision(items) | .List(items) => k.any(items)
+        .Block(b) | .Capture(b) => k.block(b)
+        .Lambda(l) => k.closure(l.view())
+        .If(i) => k.if_(i.view())
+        .Negate(x) => {
+            let _ = k.expr(x.view())
+            false
+        }
+        .Spread(x) | .Member { object: x, .. } | .OptionalMember { object: x, .. } | .Request(x, _) => k.expr(x.view())
+        .Propagate { operand, .. } | .Forward { operand, .. } | .Absent { operand, .. } => k.expr(operand.view())
+        .Binary { left, right, .. } => {
+            let _ = k.expr(left.view())
+            let _ = k.expr(right.view())
+            false
+        }
+        .Index { object, index, .. } => {
+            let _ = k.expr(index.view())
+            k.expr(object.view())
+        }
+        .Call { callee, args, .. } => {
+            let f = k.expr(callee.view())
+            let given = false
+            let partial = false
+            for a in args { match a {
+                .Expr(x) => { if k.expr(x) { given = true } }
+                .Hole(_) => { partial = true }
+            } }
+            if partial { given || f } else { given }
+        }
+        .With(w) => {
+            let x = w.view()
+            let _ = k.expr(x.implementation)
+            let depth = k.names.len()
+            if x.alias is .Some(a) { k.bind(a.name, false) }
+            let v = k.expr(x.body)
+            k.names.truncate(depth)
+            v
+        }
+        .Match(x) => {
+            let m = x.view()
+            let v = k.expr(m.scrutinee)
+            let out = false
+            let depth = k.names.len()
+            for arm in m.arms {
+                k.pattern(arm.pattern, v)
+                if arm.guard is .Some(g) { let _ = k.expr(g) }
+                if k.expr(arm.body) { out = true }
+                k.names.truncate(depth)
+            }
+            out
+        }
+        .CausedBy { error, cause, .. } => {
+            let a = k.expr(error.view())
+            let b = k.expr(cause.view())
+            a || b
+        }
+        .Record(entries) => {
+            let out = false
+            for x in entries { if k.expr(match x { .Field { value, .. } => value, .Spread(v) => v }) { out = true } }
+            out
+        }
+        .Coalesce { value, fallback, .. } => {
+            let a = k.expr(value.view())
+            let b = k.expr(fallback.view())
+            a || b
+        }
+        .Interp(parts) => {
+            for x in parts { if x is .Expr(v) { let _ = k.expr(v) } }
+            false
+        }
+        .Loop(l) => {
+            let depth = k.names.len()
+            match l.view().kind {
+                .Loop => {}
+                .While(cond) => { let _ = k.expr(cond) }
+                .For { binder, items, .. } => {
+                    let v = k.expr(items)
+                    k.pattern(binder, v)
+                }
+            }
+            // What the loop binds may hold it the next time round.
+            let _ = k.block(l.view().body)
+            let v = k.block(l.view().body)
+            k.names.truncate(depth)
+            v
+        }
+        .Break(value) | .Return(value) => if value is .Some(v) { k.expr(v.view()) } else { false }
+        _ => false
+    }
+}
+
+/// A closure holds what it mentions, called or not.
+fn Keeping.closure(mut k: Keeping, l: ast.Lambda) -> bool {
+    let depth = k.names.len()
+    for p in l.params { k.bind(p.name.name, false) }
+    let _ = k.block(l.body)
+    k.names.truncate(depth)
+    let out = false
+    let m = Mentions { out: [], bound: [] }
+    m.params(l.params)
+    m.stmts(l.body.stmts)
+    for n in m.out { if k.held(n) { out = true } }
+    out
+}

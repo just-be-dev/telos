@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An implementation that keeps a reply runs only in an actor",
+  "source": "reply-without-actor.telos",
+  "tier": "normative",
+  "spec": ["§9.4.3"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "handler",
+        "severity": "error",
+        "loc": {
+          "line": 13,
+          "col": 21
+        },
+        "message": "Entrance keeps `reply` in its state to answer later, so that is a reply and not a continuation, and only actor(...) can run it (§9.4.3)"
+      }
+    ]
+  },
+  "runs": []
+}

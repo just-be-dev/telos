@@ -1,0 +1,20 @@
+// §9.4.3: neither another effect nor an answer may carry a reply out of the actor.
+effect Out =
+    | Send(reply: fn(Int) -> Bool) -> ()
+
+effect Box =
+    | Take -> Int
+    | Last -> List<fn(Int) -> Bool>
+
+impl Crate for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Take, reply => {
+        waiting = [reply]
+        Out.Send(reply)
+    }
+    Last => waiting
+}
+
+fn main() {
+    actor(Crate, fn { Box.Last })
+}

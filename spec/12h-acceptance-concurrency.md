@@ -15,6 +15,18 @@
 | Cancel a queued caller, then separately cancel a caller after acceptance | Skip the first operation. Abandon the second reply without retrying the operation. |
 | Fail setup or terminate the owner with a defect | Skip the body on setup failure. Release waiters on a defect. Run applicable cleanup once. |
 | Call from owner A to B and synchronously back to A | Diagnose the direct wait cycle before blocking the second owner. |
+| Keep a reply and call it in the clause of the next request | Serve the next request while the first caller waits. Answer both. |
+| Call the same reply twice | Answer the caller with the first value. The second call gives `false`. |
+| Cancel a caller whose reply is kept, then call the reply | Cancel at once. The reply gives `false`, and the value can go to the next caller. |
+| Cancel a caller in the same turn, after its reply was called | The reply gave `true`. Drop the value with the caller. |
+| Cancel a caller and let the same task call the actor again | The first reply gives `false` and never answers the second call. |
+| Call the reply and go on in the clause | Make the caller ready at once. Finish the clause before the next call. |
+| Run an implementation that keeps a reply with `given` | Reject the installation. Name `actor` in the diagnostic. |
+| Run an implementation that names a continuation with `actor` | Reject the installation. Say how an actor answers. |
+| Fail in a clause that names its reply, or drop the reply with `_` | Reject. |
+| Return a reply, pass it to another effect or keep it in a parent's state | Reject the escape. |
+| Leave the actor while a task of an outer scope still waits for a reply | Cancel that caller after a failed or early exit. Otherwise end with a defect that names the operation. |
+| Never call a reply while nothing else can run | End with a defect that names the call. |
 
 ### 12.24 Selective waiting
 

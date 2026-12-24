@@ -432,11 +432,16 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             // A completion clause gives the installation its own answer type.
             let answer: Option<Ty> = .None
             let input: Option<Ty> = .None
-            if resumes || i.completion.is_some() { answer = .Some(c.store.fresh()) }
+            let replies = false
+            if resumes { if kept_reply(i) is .Some(k) {
+                replies = true
+                c.named.insert(name.clone(), k.clone())
+            } else { c.named.insert(name.clone(), first_named(i)) } }
+            if resumes && !replies || i.completion.is_some() { answer = .Some(c.store.fresh()) }
             if i.completion.is_some() { input = .Some(c.store.fresh()) }
             let deps = c.decl_row(i.reqs, [], "impl $name", i.span)
             // The header's own arguments are first.
-            sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, deps }))
+            sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, deps, replies }))
         }
         .Machine(m) => {
             let name = m.name.name.clone()

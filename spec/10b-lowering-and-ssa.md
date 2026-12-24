@@ -86,6 +86,8 @@ An explicit `!` after a scoped execution forwards one outer failure after the wr
 
 Compute transitive control summaries before discarding evidence of locally handled effects. Track suspension, capture across a caller, non-local unwind and allocation separately. An unknown callee uses a conservative convention. A synchronous allocating call still needs GC roots. An internal capture bounded wholly inside a callee need not force its caller into a resumable frame.
 
+A clause that names its reply (§9.4.3) needs no captured continuation either. Bind the name to a function that settles the caller's pending decision (§9.5.3), and let the end of the clause settle nothing. Only a pending decision can be settled, so that function may be copied, used again and outlive the clause.
+
 Keep the full requirement row as a static contract. A public row cannot certify the absence of internal suspension, and a count of hidden arguments cannot certify what a closure retains (§6.4). Specialization and direct calls must preserve evidence choices, prerequisite identities, each clause's environment and the resumption environment (§6.1). Tail resumption alone does not justify running a clause under the caller's current defaults (§12.5).
 
 Verify at each transformation boundary:

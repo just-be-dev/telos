@@ -1,0 +1,53 @@
+// Nothing but actor runs an implementation that keeps a reply.
+effect Box =
+    | Put(item: Int) -> ()
+    | Take -> Int
+    | Find -> Int?
+
+impl Crate for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Put(item) => ()
+    Take, reply => { waiting = [reply] }
+    Find => None
+}
+
+fn installed() {
+    Box.Take given Crate
+}
+fn listed() {
+    Box.Take given { Crate }
+}
+fn written() {
+    Box.Take given impl Box {
+        mut waiting: List<fn(Int) -> Bool> = []
+        Put(item) => ()
+        Take, reply => { waiting = [reply] }
+        Find => None
+    }
+}
+fn passed() {
+    use_(Crate)
+}
+fn use_(install: Impl<Box>) {
+    Box.Take given install
+}
+fn chosen(yes: Bool) {
+    yes ? Crate ?? Plain
+}
+
+impl Plain for Box {
+    Put(item) => ()
+    Take => 1
+    Find => None
+}
+
+// And nothing but given runs one that names a continuation.
+impl Resumed for Box {
+    Put(item) => ()
+    Take, resume => resume(1)
+    Find => None
+}
+
+fn served() {
+    actor(Resumed, fn { Box.Take })
+}

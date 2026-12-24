@@ -1,0 +1,11 @@
+// §9.4.3: a clause that only uses what it names in place means its continuation, which an actor has none of.
+effect Door =
+    | Pass -> ()
+
+impl Entrance for Door {
+    Pass, resume => resume(())
+}
+
+fn main() {
+    actor(Entrance, fn { Door.Pass })
+}

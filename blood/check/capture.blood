@@ -165,6 +165,8 @@ struct Analyzer {
     task_scopes: Vec<Ctx> = []
     /// What joining each task handle gives.
     join_results: Map<u64, Val>
+    /// While the clauses of an implementation that answers later are walked.
+    keeps_replies: Option<Replies> = .None
 }
 
 fn note_effect(mut a: Analyzer, e: ast.EffectDecl) {
@@ -617,6 +619,10 @@ fn Analyzer.transfer(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: 
                 let held = if name == TASK_HANDLE { "$TASK_HANDLE$via, which" } else { "the task scope `$name`$via, which" }
                 a.diag(CAPTURE, "$what retains $held is valid only inside its `Task.scope` call (§9)", site)
             }
+            .Reply => {
+                reported.push(r.root)
+                a.diag(CAPTURE, "$what retains the reply `$name`$via, which only the clauses of its actor may call (§9.4.3)", site)
+            }
             .Instance => {
                 reported.push(r.root)
                 a.diag(CAPTURE, "$what retains `$name`$via, but `$name` is valid only inside its installation `given ... as $name` (§6.3)", site)
@@ -667,7 +673,7 @@ fn Analyzer.bound(mut a: Analyzer, c: u64, at: Place, what: str) {
 
 /// A call puts `v` at `to`.
 fn Analyzer.send(mut a: Analyzer, v: Val, to: Place, site: core.Span, what: str) {
-    if to.callback is .Some(f) { a.give(f, v, site); return }
+    if to.callback is .Some(f) { a.give(f, v, site, false); return }
     if to.cell is .Some(c) { a.fill(c, v, site, what); return }
     if to.forked { if to.effect.is_none() { a.fork_checks(v, to.ctx, site) }; return }
     if to.effect.is_some() || to.instance.is_some() { a.request_arg(a.reached(to), to, v, site, what) } else { let _ = a.transfer(v, to.ctx, site, what) }
@@ -745,7 +751,7 @@ fn Analyzer.feed(mut a: Analyzer, target: Val, v: Val, site: core.Span, who: str
     for r in a.reach(target) { match a.roots[r.root].kind {
         .Param(_) | .ParamResult(_) => {
             // An argument that a handler kept from another request: nothing is known of it here.
-            if a.frame_index(a.roots[r.root].frame()).is_some() { a.give(r.root, v, site) } else if a.handler != 0 { let _ = a.transfer(v, anywhere().ctx, site, what) }
+            if a.frame_index(a.roots[r.root].frame()).is_some() { a.give(r.root, v, site, r.path.is_empty()) } else if a.handler != 0 { let _ = a.transfer(v, anywhere().ctx, site, what) }
         }
         _ => {}
     } }
@@ -754,19 +760,20 @@ fn Analyzer.feed(mut a: Analyzer, target: Val, v: Val, site: core.Span, who: str
 /// What someone outside its body can tell of a root: a lasting one, or its kind and name.
 fn Analyzer.told(a: Analyzer, root: u64) -> str {
     if a.frame_index(a.roots[root].frame()).is_some() { return "$root" }
-    let kind = match a.roots[root].kind { .Incoming => "requirement", .Instance => if a.stateful_instances.contains(root) { "state" } else { "instance" }, .Handle => "task", .Cell => "cell", .Held(_) => "held", .Continuation => "continuation", .Param(_) => if a.exit_roots.contains(root) { "exit" } else { "parameter" }, .ParamResult(_) => "result" }
+    let kind = match a.roots[root].kind { .Incoming => "requirement", .Instance => if a.stateful_instances.contains(root) { "state" } else { "instance" }, .Handle => "task", .Reply => "reply", .Cell => "cell", .Held(_) => "held", .Continuation => "continuation", .Param(_) => if a.exit_roots.contains(root) { "exit" } else { "parameter" }, .ParamResult(_) => "result" }
     "$kind ${a.roots[root].name}"
 }
 
-/// The callback that the parameter root `f` stands for is given `v`. Whoever passes the callback answers for it.
-fn Analyzer.give(mut a: Analyzer, f: u64, v: Val, site: core.Span) {
+/// The callback that the parameter root `f` stands for is given `v`. Whoever passes the callback answers for it. `itself`: it is called
+/// by its name, so that `v` may hold it too, and not by something that holds it.
+fn Analyzer.give(mut a: Analyzer, f: u64, v: Val, site: core.Span, itself: bool) {
     let info = a.roots[f].clone()
     let index = match info.kind { .Param(i) | .ParamResult(i) => i, _ => { return } }
     let Option.Some(at) = a.frame_index(info.frame()) else { return }
     let place = Place { callback: .Some(f), ..anywhere() }
     let rest = Val { puts: v.puts.clone() }
     for r in a.reach(v) {
-        if r.root == f { continue }
+        if r.root == f && !itself { continue }
         if a.roots[r.root].kind is .Held(c) { a.bound(c, place, "What a callback is given") }
         // A parameter of a closure inside: whoever calls that closure gives it.
         if a.roots[r.root].kind is .Param(i) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > at {
@@ -1011,9 +1018,11 @@ fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
     let base = a.scopes.len()
     a.handler = a.frames[fi].id
     a.leaves = false
+    let answers = a.outside_frame()
+    let actors = a.withs.len()
+    if kept_reply(i).is_some() { a.serves(answers) }
     a.handler_params(fi, impl_key(name), i.params)
     for s in i.init { let _ = a.stmt(s) }
-    let answers = a.outside_frame()
     let _ = a.raised_beyond(answers, [])
     let contracts: Map<str, Vec<u64>> = Map.new()
     // Once more when a clause may give back what a later one stores.
@@ -1029,6 +1038,8 @@ fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
         }
         if i.completion is .Some(k) { contracts.insert("#end", [a.clause("impl $name#end", [k.pattern.clone()], .None, .None, k.body, answers, "The answer of the completion clause")]) }
     }
+    a.keeps_replies = .None
+    a.withs.truncate(actors)
     a.end_handler(name, contracts, base)
 }
 
@@ -1071,8 +1082,8 @@ fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ast.Pattern>, stat
     a.lives_here(params)
     for n in 0..std.num.min(params.len(), patterns.len()) { a.bind_pattern(patterns[n], Val.root(params[n])) }
     if resume is .Some(r) && r.name != "_" {
-        let root = a.new_root(.Continuation, r.name, a.ctx())
-        a.bind_val(r.name, Val.root(root))
+        let v = if a.keeps_replies is .Some(to) { a.reply(r.name, to) } else { Val.root(a.new_root(.Continuation, r.name, a.ctx())) }
+        a.bind_val(r.name, v)
     }
     let v = a.expr(body)
     let reported = a.transfer(v, answers, body.span, what)

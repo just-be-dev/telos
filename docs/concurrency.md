@@ -64,6 +64,32 @@ caller's checked row says so), never the stopped actor. Not checked statically
 yet: rejecting the outer-scope fork at load time needs the child's requirement
 row in the capture analysis. `actor` is a reserved prelude name, not a value.
 
+### Answering later
+
+A clause that names its reply answers with it, now or in a later clause: `Take, reply => { waiting = [..waiting, reply] }` (§9.4.3).
+[std/sync](../std/README.md#stdsync) has the common uses.
+
+- **Reply or continuation.** An implementation that puts the name in its state means a reply. `blood/check/reply.blood` decides that
+  from the syntax tree alone, before any types are known, and types the clause. `mut answers = []` can hold anything, so
+  `answers = [..answers, run(k)]` counts too. Written `mut answers: List<Int> = []`, it doesn't.
+- **What a reply is.** A partial application of the built-in `reply` to the caller's address, which is its task and the
+  number of the decision it waits for. Task IDs aren't reused and each wait gets a new number, so a reply
+  finds nobody once its caller was answered or cancelled. Calling it does what the end of a clause does for any other
+  answer, and gives back whether somebody waited.
+- **What the clause does.** Where a handler under `given` takes its continuation, the engine finds that an actor runs the clause. It
+  takes the caller's address out of the frame that would have answered at the end, and binds the name to a reply with it.
+- **Callers that never hear.** The mailbox keeps the addresses of those replies. When the actor stops, those still
+  waiting are cancelled if the body failed or was left early (an `Err` as the body's value counts as a failure).
+  Otherwise they end with `inactive-installation`. Only tasks forked into an outer scope can get here. When every
+  task waits, the deadlock message names a call without an answer.
+- **Cancellation.** The owner isn't told. It finds out when the reply answers `false`. A caller cancelled in the same
+  turn as its reply drops the value, as it does with any answer. A `bracket` whose acquire is such a call then
+  has nothing to release, which is what it does with any acquire that is cancelled. `std/sync`'s `within` takes a ticket
+  first for that reason.
+- **Where the checker stops a reply.** The capture analysis treats it like a task handle that belongs to the
+  implementation. It may sit in the implementation's own `mut` state and in values it builds. Answers, other effects, outer state and
+  tasks that outlive the clause are errors.
+
 ## Selective waiting
 
 The host provider is provisional (§9.5). A prelude

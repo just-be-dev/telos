@@ -160,17 +160,63 @@ The unit of serialization is **one operation**. Two callers can interleave a `Ge
 
 #### 9.4.2 Safety and lifetime
 
-**Eligibility.** Start with installers that preserve the body's answer and supply ordinary returning operations (implicit-resumption clauses, §7). Require a checked installer contract establishing these properties, including for forwarded routes. Reject clauses that capture, discard or explicitly control the calling fiber's continuation. Reject unsupported installers even if their visible operation signatures match. The owner can suspend using its own local control context.
+**Eligibility.** Start with installers that preserve the body's answer and supply ordinary returning operations (implicit-resumption clauses, §7). Require a checked installer contract establishing these properties, including for forwarded routes. Reject clauses that capture, discard or explicitly control the calling fiber's continuation. A clause that has no answer yet names its reply (§9.4.3), which is never the continuation. Reject unsupported installers even if their visible operation signatures match. The owner can suspend using its own local control context.
 
 Check the installer captures and setup dependencies for use on the owner fiber. A private `mut` created during setup is legal. A captured parent `mut` is illegal. Check every argument and reply, including errors and nested captures, for safe transfer and retention in the destination fiber (§6.4). Reject references that could outlive their owners. Resolve implementation dependencies in the owner's installation environment. Callers supply no implicit access to their private handlers. The forwarding capability remains scoped under §9. Never export the owner's private implementation.
 
-**Cancellation.** Order cancellation and acceptance by the scheduler. Before acceptance, withdraw a cancelled request without running its clause. After acceptance, cancellation of that caller alone abandons its reply. The owner finishes the operation unless the service itself is cancelled. Release unused results according to ownership rules. Never retry implicitly. Once accepted, a request must be safe to finish without borrowing from a departed caller.
+**Cancellation.** Order cancellation and acceptance by the scheduler. Before acceptance, withdraw a cancelled request without running its clause. After acceptance, cancellation of that caller alone abandons its reply. The owner finishes the operation unless the service itself is cancelled. A caller whose reply was kept (§9.4.3) is cancelled in the same way, at once and without telling the owner. Release unused results according to ownership rules. Never retry implicitly. Once accepted, a request must be safe to finish without borrowing from a departed caller.
 
-**Shutdown.** On normal exit stop admission, finish any accepted work, close the loop, run owner cleanup once and join the owner before leaving the wrapper. On exceptional exit or cancellation stop admission, cancel outstanding work and wait for cleanup. An owner defect terminates the service, wakes waiting callers through structured cancellation and reports the defect through the wrapper. Preserve failures and cleanup causes under §9.1. The service loop must receive its stop signal before the wrapper waits for it.
+**Shutdown.** On normal exit stop admission, finish any accepted work, close the loop, run owner cleanup once and join the owner before leaving the wrapper. On exceptional exit or cancellation stop admission, cancel outstanding work and wait for cleanup. An owner defect terminates the service, wakes waiting callers through structured cancellation and reports the defect through the wrapper. Preserve failures and cleanup causes under §9.1. The service loop must receive its stop signal before the wrapper waits for it. §9.4.3 says what happens to callers whose reply is still kept.
 
-**Liveness.** An owner cannot service a second request while waiting on the first. Reject an evident synchronous self-call through the same proxy. At runtime report a defect before adding a direct actor wait that closes a cycle of owner-to-owner calls. This check does not cover arbitrary dependencies through tasks or external resources.
+**Liveness.** An owner cannot service a second request while waiting on the first. Reject an evident synchronous self-call through the same proxy. At runtime report a defect before adding a direct actor wait that closes a cycle of owner-to-owner calls. This check does not cover arbitrary dependencies through tasks or external resources. When every task waits, for a reply or for each other, and none waits on the host, the run ends with a defect that names an unanswered call.
 
 To choose between task completion and a timeout, observe a forked call through §9.5. A timed-out observer leaves the task and its scope obligations intact. A submitted actor call cannot participate directly in this choice.
+
+#### 9.4.3 Answering later
+
+A clause of an actor can name its caller's reply, where a handler under `given` names its continuation (§7). Such a clause answers with the reply, at once or in the clause of a later call. Meanwhile the caller waits and the owner goes on with the next call.
+
+```telos
+effect Gate =
+    | Open -> ()
+    | Pass -> ()
+
+impl Latch for Gate {
+    mut open = false
+    mut waiting: List<fn(()) -> Bool> = []
+
+    Open => {
+        open = true
+        for reply in waiting {
+            reply(())
+        }
+        waiting = []
+    }
+
+    // Waits until somebody opens the gate.
+    Pass, reply => open ? reply(()) ?? {
+        waiting = [..waiting, reply]
+    }
+}
+```
+
+1. For an operation with the exact answer `A`, the reply is a `fn(A) -> Bool`. The clause answers with it on every path. The value of its body is dropped, as in a function that returns `()`, and a failure in it is an error, since it would reach nobody. Clauses that name nothing answer with their value as usual.
+2. `reply(value)` settles the call in one scheduling step (§9.3) and answers `true`. The caller becomes ready and runs at its turn, while the clause goes on. The answer is the exact answer, with its layers written out, such as `Some(3)` or `Err(Closed)`. A declared `Err` is a reply like any other (§9.4.1).
+3. `reply(value)` answers `false` and does nothing when nobody waits for it: the caller was answered before, or it was cancelled. A call is answered at most once, and a reply never reaches a later call of the same task. `true` says that the answer was handed over. A caller that is cancelled before its next turn drops it, as it drops an ordinary answer (§9.4.2).
+4. A reply may be called more than once and in any clause of the same installation.
+
+**Reply or continuation.** Both stand after the comma. A continuation can't outlive its clause (§7), so an `impl` that puts one in its own `mut` state means a reply. Then every name after a comma in this `impl` is a reply. A name counts as kept when it, or a value that may hold it, is assigned to a setup `mut` that can hold a function. Such a value is one built from the name, a closure that mentions it or the result of a call that it is passed to. What a call of the name gives doesn't count.
+
+- An `impl` that keeps a reply can only run under `actor`, since any other installation has nobody who could answer. Reject it as the operand of `given`, as a canonical implementation and where an `Impl<F>` of unknown origin is expected. Reject `_` after the comma, which would leave the caller waiting.
+- An `impl` with names that it doesn't keep has continuations. Only `given` can run it.
+
+**Open.** A clause that answers with its reply and then goes on, in an `impl` that never keeps one, means its continuation by this rule, so an actor can't run it.
+
+**Where a reply may go.** It belongs to its owner. Clauses may keep it in the installation's own `mut` state, pass it to ordinary functions and call it, also from a task that is joined before the clause ends. Reject a reply that leaves the installation: as an answer, as an argument of another effect, in state outside it or in a task that outlives the clause. A value given to a reply must be safe to transfer to the caller, like any answer (§9.4.2).
+
+**Shutdown.** Callers inside the wrapper's body settle before the owner stops, so only a task that the body forked into an outer scope can still wait then. The owner answers none of them any more. If the body failed or was left early, cancel these callers with it. If the body ended normally, or a caller is running cleanup that cancellation can't interrupt, end the run with a defect that names the operation. Either way no caller is left waiting. An owner that fails or is cancelled itself follows §9.4.2.
+
+A reply that is never called leaves its caller waiting, which ends with the liveness defect of §9.4.2 once nothing else can happen. Put a deadline on the call to bound the wait. `std/sync` has a queue, a limit and a promise built this way.
 
 ### 9.5 Selective waiting
 

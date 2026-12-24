@@ -1,0 +1,36 @@
+// A reply stays with the clauses of its actor.
+effect Box =
+    | Put(item: Int) -> ()
+    | Take -> Int
+    | Find -> Int?
+
+effect Out =
+    | Send(reply: fn(Int) -> Bool) -> ()
+    | Ask -> fn() -> Int
+
+impl Crate for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Put(item) => ()
+    Take, reply => {
+        waiting = [reply]
+        Out.Send(reply)
+    }
+    Find => None
+}
+
+impl Answers for Out {
+    mut kept: List<fn(fn() -> Int) -> Bool> = []
+    Send(reply) => ()
+    Ask, reply => {
+        kept = [reply]
+        // The answer holds the reply, directly and by name.
+        reply(fn {
+            let _ = reply
+            1
+        })
+        let held = fn {
+            kept[0](fn { 1 }) ? 1 ?? 2
+        }
+        reply(held)
+    }
+}

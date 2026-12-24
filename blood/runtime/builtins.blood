@@ -37,6 +37,8 @@ pub const B_TASK_HANDLE: u64 = 22
 pub const B_TASK_SCOPE_VALUE: u64 = 23
 /// A function of an integer type (§2.3.9, fixed.blood): the id is `op | type << 4`.
 pub const B_FIXED: u64 = 24
+/// What a clause that an actor runs names after the comma, applied to the caller's address: `reply(address, answer)` (actors.blood).
+pub const B_REPLY: u64 = 25
 
 pub fn builtin_name(f: u64) -> str {
     match f & 63 {
@@ -47,13 +49,13 @@ pub fn builtin_name(f: u64) -> str {
         B_EFFECT_PERFORM | B_PERFORM => "Effect.perform", B_BRACKET => "bracket", B_EXIT => "exit"
         B_CAUSED_BY => "caused_by", B_TASK_SCOPE => "Task.scope", B_TASK_FORK => "Task.Fork"
         B_ACTOR => "actor", B_SECONDS => "seconds", B_TASK_HANDLE => "task", B_TASK_SCOPE_VALUE => "task scope"
-        B_FIXED => fixed_op(f).name(), _ => "?"
+        B_FIXED => fixed_op(f).name(), B_REPLY => "reply", _ => "?"
     }
 }
 
 pub fn builtin_arity(f: u64) -> u64 {
     match f & 63 {
-        B_LIST_EACH | B_LIST_MAP | B_LIST_FILLED | B_LIST_GET | B_RANGE_BY | B_ITER_STEP | B_REV_STEP | B_CAUSED_BY | B_ACTOR => 2
+        B_LIST_EACH | B_LIST_MAP | B_LIST_FILLED | B_LIST_GET | B_RANGE_BY | B_ITER_STEP | B_REV_STEP | B_CAUSED_BY | B_ACTOR | B_REPLY => 2
         B_BRACKET => 3
         B_TASK_HANDLE | B_TASK_SCOPE_VALUE => 0
         B_FIXED => fixed_op(f).arity()
@@ -170,6 +172,10 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
         B_TASK_SCOPE => task_scope(mut m, a, site)?
         B_TASK_FORK => task_fork(mut m, f >> 14, a, site)?
         B_ACTOR => start_actor(mut m, a, m.args[1], site)?
+        B_REPLY => {
+            let waited = reply(mut m, a >> 3, m.args[1])
+            give(mut m, boolean(waited))
+        }
         _ => fail internal(mut m, "an unknown builtin")
     }
 }
@@ -281,7 +287,8 @@ fn resume_builtin(mut m: Machine, kind: u64, node: u64) fails { Trap } {
             let to = m.heap[i] >> 3
             let service = m.heap[i + 1] >> 3
             pop(mut m)
-            if to != 0 { reply(mut m, to, v) }
+            // A clause that names its reply has taken the address.
+            if to != 0 { let _ = reply(mut m, to, v) }
             serve(mut m, service)?
         }
         F_ACTOR_SERVE => fail internal(mut m, "an actor's service loop received a value")

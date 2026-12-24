@@ -962,6 +962,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
             let h = b.view()
             c.require_row(h.deps, .Some(w.implementation.span))
             c.install_fails(h.name, at)
+            c.needs_actor(h, at)
             if !configured && !h.params.is_empty() {
                 c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", at)
             }

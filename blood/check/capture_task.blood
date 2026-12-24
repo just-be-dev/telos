@@ -183,3 +183,24 @@ fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>)
     a.raised_out_of(before, outside, reported)
     a.reported(v, reported)
 }
+
+/// Where the replies that an implementation keeps may go, and where what they are given goes.
+struct Replies { home: Ctx, answers: Ctx }
+
+/// The implementation in the innermost frame runs on an actor from here on. What it keeps for a later clause, a reply too,
+/// stays in the actor: its clauses are in a `given` of no effect for the lifetime checks, as a `Task.scope` is.
+fn Analyzer.serves(mut a: Analyzer, answers: Ctx) {
+    let id = a.fresh_id()
+    a.withs.push(WithEntry { id, effect: .None })
+    a.keeps_replies = .Some(Replies { home: a.ctx(), answers: answers.clone() })
+}
+
+/// The reply that a clause names `name`. What it is given leaves the actor as the answer of a clause does.
+fn Analyzer.reply(mut a: Analyzer, name: str, r: Replies) -> Val {
+    let to = Place { ctx: r.answers.clone() }
+    let v = Val.root(a.new_root(.Reply, name, r.home.clone()))
+    // Calling it again does nothing (§9.4.3), so it is not used up.
+    v.call = .Some(add_call(mut a.calls, Callable { keeps: [Keep { index: 0, at: to.clone() }], multi: [0] }))
+    v.puts = [to.clone()]
+    v
+}

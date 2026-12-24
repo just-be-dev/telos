@@ -1,0 +1,184 @@
+// §9.4.3: a clause of an actor that names its reply answers nobody by itself. The reply answers the
+// caller once, here or in a later clause, and says whether the caller still waited.
+error Boom
+error Closed
+
+effect Box =
+    | Put(item: Int) -> Int
+    | Take -> Int
+    | Try -> Result<Int?, Closed>
+    | Twice -> Int
+    | Inside -> Int
+    | Seen -> Int
+    | Turn -> ()
+
+effect Bias =
+    | By -> Int
+
+impl Steady(n: Int) for Bias {
+    By => n
+}
+
+// Put answers how many tasks it gave the item to.
+impl Crate for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    mut trying: List<fn(Result<Int?, Closed>) -> Bool> = []
+    mut seen = 0
+    Put(item) => {
+        mut got = 0
+        for reply in waiting {
+            reply(item) ? { got += 1 }
+        }
+        for reply in trying {
+            reply(item > 0 ? Ok(Some(item)) ?? Err(Closed)) ? { got += 1 }
+        }
+        waiting = []
+        trying = []
+        seen += got
+        got
+    }
+    Take, reply => { waiting = [..waiting, reply] }
+    Try, reply => { trying = [reply] }
+    Twice, reply => {
+        reply(1) ? { seen += 10 }
+        reply(2) ? { seen += 100 }
+    }
+    // In the installation of the clause too.
+    Inside, reply => {
+        let n = {
+            Bias.By > 0 ? { waiting = [reply] }
+            0
+        } given Steady(1)
+        seen += n
+    }
+    Seen => seen
+    Turn => ()
+}
+
+fn answered() {
+    actor(Crate, fn {
+        Task.scope(fn(tasks) {
+            let a = tasks.Fork(fn { Box.Take })
+            let b = tasks.Fork(fn { Box.Take })
+            Box.Turn
+            let got = Box.Put(7)
+            (got, a.Join, b.Join, Box.Put(8))
+        })
+    })
+}
+
+fn layers() {
+    actor(Crate, fn {
+        Task.scope(fn(tasks) {
+            let a = tasks.Fork(fn { (Box.Try, Box.Try) })
+            Box.Turn
+            let _ = Box.Put(3)
+            Box.Turn
+            let _ = Box.Put(0)
+            a.Join
+        })
+    })
+}
+
+fn once() {
+    actor(Crate, fn { (Box.Twice, Box.Seen) })
+}
+
+fn inside() {
+    actor(Crate, fn {
+        Task.scope(fn(tasks) {
+            let a = tasks.Fork(fn { Box.Inside })
+            Box.Turn
+            let _ = Box.Put(5)
+            a.Join
+        })
+    })
+}
+
+fn boom() -> Result<Int, Boom> {
+    Boom
+}
+
+// The task that waits is cancelled, so nobody gets the item.
+fn cancelled() {
+    actor(Crate, fn {
+        let out = Task.scope(fn(tasks) {
+            tasks.Fork(fn { Box.Take })
+            tasks.Fork(fn {
+                Box.Turn
+                boom()
+            })
+            0
+        })
+        (out, Box.Put(7))
+    })
+}
+
+// The actor takes the three calls in one turn: the first task goes on and fails after the second got its
+// answer and before it runs, so that never calls Twice.
+fn cancelled_after() {
+    actor(Crate, fn {
+        let out = Task.scope(fn(tasks) {
+            tasks.Fork(fn {
+                Box.Turn
+                boom()
+            })
+            tasks.Fork(fn {
+                let _ = Box.Take
+                Box.Twice
+            })
+            tasks.Fork(fn { Box.Put(7) })
+            0
+        })
+        (out, Box.Seen)
+    })
+}
+
+// The cancelled task calls again while it is unwound. Only that call gets the item.
+fn called_again() {
+    actor(Crate, fn {
+        mut got = 0
+        let out = Task.scope(fn(tasks) {
+            tasks.Fork(fn {
+                bracket(fn { 1 }, fn(n) { let _ = Box.Try }, fn(n) { Box.Take })
+            })
+            tasks.Fork(fn {
+                Box.Turn
+                boom()
+            })
+            for _ in 1..4 { Box.Turn }
+            got = Box.Put(7)
+            0
+        })
+        (out, got)
+    })
+}
+
+fn left_early() {
+    Task.scope(fn(outer) {
+        let out = actor(Crate, fn {
+            outer.Fork(fn { Box.Take })
+            Box.Turn
+            Box.Turn
+            boom()
+        })
+        match out {
+            Ok(n) => n
+            Err(_) => -1
+        }
+    })
+}
+
+fn left_behind() {
+    Task.scope(fn(outer) {
+        actor(Crate, fn {
+            outer.Fork(fn { Box.Take })
+            Box.Turn
+            Box.Turn
+        })
+    })
+}
+
+fn never() {
+    actor(Crate, fn { Box.Take })
+}

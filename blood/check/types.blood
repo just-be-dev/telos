@@ -64,6 +64,8 @@ pub struct HandlerTy {
     pub answer: Option<Ty>
     pub input: Option<Ty>
     pub deps: u64
+    /// Its clauses name replies (reply.blood), so only an actor can run it.
+    pub replies: bool = false
 }
 
 pub fn ty_tuple(move items: Vec<Ty>) -> Ty { if items.is_empty() { .Unit } else { .Tuple(move items) } }
@@ -655,8 +657,10 @@ fn Store.relate_all(mut s: Store, xs: Vec<Ty>, ys: Vec<Ty>, mode: Mode, a: Ty, e
 }
 
 /// An installer type `Impl<A, E>` (empty name) admits any installer of `E` with those
-/// parameters (spec §6.1.8).
+/// parameters (spec §6.1.8), but for one that only an actor can run: whoever has it as an
+/// `Impl<A, E>` may use `given`.
 fn same_handler(x: HandlerTy, y: HandlerTy) -> bool {
+    if x.replies != y.replies { return false }
     x.name == y.name || (anonymous(x.name) || anonymous(y.name)) && x.effect == y.effect && x.params.len() == y.params.len() && x.args.len() == y.args.len()
 }
 
@@ -848,7 +852,7 @@ fn Store.copy_handler(mut s: Store, h: HandlerTy, level: u32, mut m: Maps) -> Ha
     let input = s.copy_opt(h.input, level, mut m)
     let at = s.level
     let deps = s.reqs.copy_row(h.deps, level, at, mut m.qmap)
-    HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args, params, answer, input, deps }
+    HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args, params, answer, input, deps, replies: h.replies }
 }
 
 fn Store.copy_ty(mut s: Store, t: Ty, level: u32, mut m: Maps) -> Ty {

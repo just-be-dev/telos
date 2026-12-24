@@ -30,7 +30,7 @@ format 05d674526bad
 === blood/check/corners/actor-completion.telos
 parse 4cd22dc25dc7 f79c8fc7bd94
 check: rejected
-:6:23: error[handler]: actor runs implementations whose clauses return their answers; Done has an explicit continuation or completion clause (§9.4.2)
+:6:23: error[handler]: Done has a completion clause, which an actor cannot run (§9.4.2)
   Done: Done for Counter
   main: fn() -> Int
 signatures 5e854b878dea
@@ -38,7 +38,7 @@ format 3bf04ef543c6
 === blood/check/corners/actor-discards.telos
 parse 4fb6df346efe 0a1749c2d0d3
 check: rejected
-:3:23: error[handler]: actor runs implementations whose clauses return their answers; Stop has an explicit continuation or completion clause (§9.4.2)
+:3:23: error[handler]: The Next clause of Stop drops its continuation, so only given can run it. In an actor, answer with the value of the clause, or keep the name in the state of the impl to answer later (§9.4.3)
   Stop: Stop for Counter
   main: fn() -> Int
 signatures e17555c83612
@@ -46,7 +46,7 @@ format a26f9929f380
 === blood/check/corners/actor-explicit-continuation.telos
 parse bab864b9dc6d 5f0b4ac2fea4
 check: rejected
-:3:24: error[handler]: actor runs implementations whose clauses return their answers; Twice has an explicit continuation or completion clause (§9.4.2)
+:3:24: error[handler]: The Next clause of Twice takes `k` to resume the caller itself, so only given can run it. In an actor, answer with the value of the clause, or keep the name in the state of the impl to answer later (§9.4.3)
   Twice: Twice for Counter
   main: fn() -> Int
 signatures e8775b38c1a0
@@ -114,7 +114,7 @@ format 3fbf374e036a
 parse 6b1227498d1d b5410be9420e
 check: rejected
 :3:19: error[handler]: Stop expects 1 configuration argument(s); write Stop(...)
-:3:19: error[handler]: actor runs implementations whose clauses return their answers; Stop has an explicit continuation or completion clause (§9.4.2)
+:3:19: error[handler]: The Next clause of Stop drops its continuation, so only given can run it. In an actor, answer with the value of the clause, or keep the name in the state of the impl to answer later (§9.4.3)
   Stop: Stop(Int) for Counter
   main: fn() -> Int
 signatures a005fcff4ff8
@@ -2408,6 +2408,26 @@ check: rejected
   wrapped: fn() -> Result<fn() -> fn() -> Int, Never>
 signatures 8bbce26fee63
 format 261ebdc7d1c5
+=== blood/check/corners/capture-reply-escapes.telos
+parse 1be020ed9ad0 d0ce5d0f9ffe
+check: rejected
+:16:18: error[capture]: An argument of `Send` retains the reply `reply`, which only the clauses of its actor may call (§9.4.3)
+:27:14: error[capture]: An argument kept by this callee retains the reply `reply` (through a closure capturing `reply`), which only the clauses of its actor may call (§9.4.3)
+:34:14: error[capture]: An argument kept by this callee retains a local mutable binding `kept` (through a closure capturing `kept`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+:34:14: error[capture]: An argument kept by this callee retains the reply `reply` (through a closure capturing `kept`, then the value held by `kept`, then an item), which only the clauses of its actor may call (§9.4.3)
+  Answers: Answers for Out, only in an actor
+  Crate: Crate for Box, only in an actor
+signatures 8b5122c9570e
+format same
+=== blood/check/corners/capture-reply-in-tasks.telos
+parse dc308a9b075e d0813758f3f5
+check: rejected
+:13:9: error[unused-result]: Handle the discarded result, propagate it with !, or write let _ = ...
+:20:14: error[capture]: An argument kept by this callee retains a local mutable binding `mine` (through a closure capturing `mine`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+:21:14: error[capture]: An argument kept by this callee retains a local mutable binding `count` (through a closure capturing `count`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  Crate: Crate for Box, only in an actor
+signatures 48db0ea194c3
+format same
 === blood/check/corners/capture-request-patterns.telos
 parse 8ffa80cab699 94e20319ac91
 check: rejected
@@ -2483,10 +2503,10 @@ format c3ff2bd9dff9
 === blood/check/corners/capture-store-continuation.telos
 parse ca58983b43e3 cd14a5cbc34b
 check: rejected
-:5:9: error[affine]: The value stored in `saved` retains the continuation `k` (through an item) beyond its clause; a continuation may only be resumed or discarded there (§7)
-  Keep: Keep for Counter
+:9:32: error[handler]: Keep keeps `k` in its state to answer later, so that is a reply and not a continuation, and only actor(...) can run it (§9.4.3)
+  Keep: Keep for Counter, only in an actor
   main: fn() -> Int
-signatures 8172e0c400e3
+signatures 630a31ab95b5
 format 99b16d29a5b6
 === blood/check/corners/capture-value-held-by-cell-chain.telos
 parse 771e1719ecc6 7824a2add0af
@@ -6350,6 +6370,97 @@ check: rejected
   g: fn() -> Effect<C<Int>>
 signatures 3d11925ebc7f
 format b611d7ce0a2e
+=== blood/check/corners/reply-errors.telos
+parse 70e4134a1592 cf5d420a4cef
+check: rejected
+:18:23: error[no-error-layer]: The Take clause of impl Crate names its reply, so a failure in it reaches no caller; handle it here and answer with `reply(...)` (fails with Closed)
+:21:9: error[type-mismatch]: The conditional branches disagree: expected Bool, found ()
+:22:25: error[no-error-layer]: The Find clause of impl Crate names its reply, so a failure in it reaches no caller; handle it here and answer with `reply(...)` (fails with Closed)
+:23:19: error[no-error-layer]: The Find clause of impl Crate names its reply, so a failure in it reaches no caller; handle it here and answer with `reply(...)` (fails with Closed)
+:24:15: error[type-mismatch]: Argument 1 of reply: expected Result<Int, Closed>, found Int
+  Crate: Crate for Box, only in an actor
+  check: fn(Int) -> Result<Int, Closed>
+signatures 0785b7fa9f2e
+format same
+=== blood/check/corners/reply-misplaced.telos
+parse 3d177206e351 997eeb380abf
+check: rejected
+:10:10: error[canonical]: The Now clause of a canonical implementation of Clock cannot bind its continuation; a canonical implementation has no prompt or resumption of its own and answers like an ordinary function (spec §5.6.2)
+:21:11: error[handler]: Crate has a completion clause, which an actor cannot run (§9.4.2)
+:27:11: error[handler]: The Take clause of impl Dropping drops its reply, so its caller would wait for good; name it and call it, or answer with `Take => ...` (§9.4.3)
+  Crate: Crate for Box, only in an actor
+  Dropping: Dropping for Box, only in an actor
+  impl Clock#188: impl Clock#188 for Clock
+  main: fn() -> Int
+signatures f801dd8ea2aa
+format same
+=== blood/check/corners/reply-misused.telos
+parse cc51c4ef8fc1 7e4fceeddb51
+check: rejected
+:15:9: error[type-mismatch]: + operand: expected Int, found Bool
+:18:9: error[type-mismatch]: Assignment to finding: expected Int, found Int? (expected fn(Int) -> Bool, found fn(Int?) -> Bool)
+:19:15: error[type-mismatch]: Argument 1 of reply: expected Int?, found Int
+:20:19: error[type-mismatch]: Argument 1 of reply: expected Int, found String (expected Int?, found String?)
+:21:14: error[arity]: reply expects 1 argument(s), got 0
+  Crate: Crate for Box, only in an actor
+signatures ecf4065bf43f
+format same
+=== blood/check/corners/reply-or-continuation.telos
+parse 14aef6d26ab8 3ac8ee2dc310
+check: rejected
+:75:20: error[handler]: Named keeps `k` in its state to answer later, so that is a reply and not a continuation, and only actor(...) can run it (§9.4.3)
+:78:11: error[handler]: The Take clause of Counted takes `k` to resume the caller itself, so only given can run it. In an actor, answer with the value of the clause, or keep the name in the state of the impl to answer later (§9.4.3)
+  Counted: Counted for Box
+  Inside: Inside for Box, only in an actor
+  Matched: Matched for Box, only in an actor
+  Named: Named for Box, only in an actor
+  Wrapped: Wrapped for Box, only in an actor
+  a: fn() -> Int
+  added: fn(Line, { id: Int, reply: fn(Int) -> Bool }) -> Line
+  b: fn() -> Int
+  c: fn() -> Int
+  call: fn(fn(Int) -> Int) -> Int
+  d: fn() -> Int
+  e: fn() -> Int
+  f: fn() -> Int
+signatures baac8611b5ae
+format same
+=== blood/check/corners/reply-verified.telos
+parse 08502e937caa f73b083a3ee1
+check: verified
+  Crate: Crate for Box, only in an actor
+  Steady: Steady for Bias
+  keep: fn(fn(Int) -> Bool) -> ()
+  main: fn() -> Int
+signatures 9cb9c01014d0
+format same
+artifact v5 4386 3bb2e98a6242
+contract 6f183e073392
+bindings 7bf1fb524c87 b3b4bdf50db8 0c4cc3c46165
+> {"call":"main","args":[]}
+< {"int":"1"} 1
+=== blood/check/corners/reply-without-actor.telos
+parse d63943a2df46 8d900a6472a3
+check: rejected
+:15:20: error[handler]: Crate keeps `reply` in its state to answer later, so that is a reply and not a continuation, and only actor(...) can run it (§9.4.3)
+:18:22: error[handler]: Crate keeps `reply` in its state to answer later, so that is a reply and not a continuation, and only actor(...) can run it (§9.4.3)
+:21:20: error[handler]: This implementation keeps `reply` in its state to answer later, so that is a reply and not a continuation, and only actor(...) can run it (§9.4.3)
+:29:10: error[type-mismatch]: Argument 1 of use_: expected Impl<Box>, found Crate for Box, only in an actor
+:35:5: error[type-mismatch]: The conditional branches disagree: expected Plain for Box, found Crate for Box, only in an actor
+:52:11: error[handler]: The Take clause of Resumed takes `resume` to resume the caller itself, so only given can run it. In an actor, answer with the value of the clause, or keep the name in the state of the impl to answer later (§9.4.3)
+  Crate: Crate for Box, only in an actor
+  Plain: Plain for Box
+  Resumed: Resumed for Box
+  chosen: fn(Bool) -> Crate for Box, only in an actor
+  impl Box#411: impl Box#411 for Box, only in an actor
+  installed: fn() -> Int
+  listed: fn() -> Int
+  passed: fn() -> Int
+  served: fn() -> Int
+  use_: fn(Impl<Box>) -> Int
+  written: fn() -> Int
+signatures fdaf3338af1f
+format same
 === blood/check/corners/rows-argument-captures-cell-call.telos
 check: rejected
 :6:15: error[syntax]: Expected a parameter pattern

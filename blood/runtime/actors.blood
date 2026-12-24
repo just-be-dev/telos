@@ -37,11 +37,7 @@ fn config_def(m: Machine, config: u64) -> u64 {
 fn start_actor(mut m: Machine, config: u64, f: u64, site: u64) fails { Trap } {
     let def = config_def(m, config)
     if def == NO_SYM { fail trap(mut m, "type-mismatch", "actor expects a configured implementation, got ${show_value(m, config)}", site) }
-    let explicit = !m.defs[def].machine && m.defs[def].done_pattern != 0
-    if !m.defs[def].machine { for i in 0..m.defs[def].clauses.len() { if m.defs[def].clauses[i].resume != NO_SYM { explicit = true } } }
-    if explicit {
-        fail trap(mut m, "unsupported", "actor runs implementations whose clauses return their answers; ${describe_def(m, def)} has a an explicit continuation or completion clause (§9.4.2, provisional)", site)
-    }
+    if !m.defs[def].machine && m.defs[def].done_pattern != 0 { fail trap(mut m, "unsupported", "${describe_def(m, def)} has a completion clause, so an actor cannot run it (§9.4.2)", site) }
     ensure_tasks(mut m)?
     let id = current_task(mut m)?
     let scope = open_scope(mut m, true)?
@@ -152,10 +148,64 @@ fn call_actor(mut m: Machine, calls: u64, effect: u64, op: u64, site: u64, captu
     if !m.sched.mailboxes[calls].open { fail trap(mut m, "inactive-installation", "The actor has shut down", site) }
     stage_submit(m, mut t, calls, r, true)
     let w = commit(mut m, move t)
-    push1(mut m, F_ACTOR_CALL, 0, raw(if capture { 1 } else { 0 }))
+    push2(mut m, F_ACTOR_CALL, site, raw(if capture { 1 } else { 0 }), r)
     if w.kind == W_NONE { return park_registers(mut m, id) }
     if w.kind == W_CANCELLED { return cancel_current(mut m, id) }
     fail internal(mut m, "an actor call settled before its reply")
+}
+
+/// The clause on top of the stack answers the call of the service loop frame `serving` with a function (§9.4.3): from here on the
+/// address is the function's, and the end of the clause answers nobody.
+fn take_reply(mut m: Machine, serving: u64) -> u64 {
+    let to = field(m, serving, 1)
+    set_field(mut m, serving, 1, raw(0))
+    keep_address(mut m, field(m, serving, 2) >> 3, to >> 3)
+    let answer = alloc(mut m, O_PARTIAL, 4, 0)
+    put(mut m, answer, 0, imm(IMM_BUILTIN, B_REPLY))
+    put(mut m, answer, 1, raw(1))
+    put(mut m, answer, 2, to)
+    put(mut m, answer, 3, HOLE)
+    answer
+}
+
+/// The actor `service` keeps the reply to `to`.
+fn keep_address(mut m: Machine, service: u64, to: u64) {
+    if m.sched.mailboxes[service].kept.len() >= m.sched.mailboxes[service].most {
+        let old = std.mem.take(mut m.sched.mailboxes[service].kept)
+        for x in old { if is_pending(m, x) { m.sched.mailboxes[service].kept.push(x) } }
+        m.sched.mailboxes[service].most = 16 + 2 * m.sched.mailboxes[service].kept.len()
+    }
+    m.sched.mailboxes[service].kept.push(to)
+}
+
+/// The actor `service` is over, so nobody is left who could answer the calls whose reply it kept. They come from tasks that
+/// were forked into a scope around it. Those end with it when it fails or is left early (§9.4.2). Otherwise they get the defect that a
+/// call gets which comes too late, and so does a release, which isn't cancelled.
+fn abandon_calls(mut m: Machine, service: u64, early: bool) {
+    for key in std.mem.take(mut m.sched.mailboxes[service].kept) {
+        if early && is_pending(m, key) { request_cancel(mut m, key >> 32) }
+        let _ = settle(mut m, key, wake_of(W_STOPPED))
+        flush(mut m)
+    }
+}
+
+/// The actor that kept the reply to the current task's call has stopped.
+fn unanswerable(mut m: Machine) -> Trap {
+    trace_unasked(mut m, TO_DEFECT, "inactive-installation")
+    let r = field(m, m.k, 2)
+    let e = aux_of(m, r)
+    trap(mut m, "inactive-installation", "The actor serving ${m.syms[m.effects[e].name]} has stopped without an answer to ${m.syms[m.effects[e].ops[at(m, r, 0) >> 3].name]}; its capability cannot be used outside the actor's callback", aux_of(m, m.k))
+}
+
+/// A call that a parked task still waits for, as `Effect.Op`; "" when there is none.
+fn unanswered(m: Machine) -> str {
+    for t in m.sched.tasks {
+        if t.state != TS_PARKED || t.fiber.k == 0 || kind_of(m, t.fiber.k) != F_ACTOR_CALL { continue }
+        let r = field(m, t.fiber.k, 2)
+        let e = m.effects[aux_of(m, r)]
+        return "${m.syms[e.name]}.${m.syms[e.ops[at(m, r, 0) >> 3].name]}"
+    }
+    ""
 }
 
 /// The `F_ACTOR` frame on top is left with a `Next`: `f` returned (stop the loop after the
@@ -193,6 +243,7 @@ fn close_actor(mut m: Machine, scope: u64, owner: u64, service: u64, kind: u64, 
         push_actor(mut m, scope, owner, service, PH_CLOSING, raw(kind), a, b, c)
         return park_registers(mut m, id)
     }
+    abandon_calls(mut m, service, kind != NX_VALUE || ctor_of(m, a) == C_ERR)
     for e in failures { m.causes.push(e) }
     proceed(mut m, kind, a, b, c)
 }

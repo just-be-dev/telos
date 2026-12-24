@@ -205,7 +205,9 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
         let all = clause.patterns.clone()
         if clause.resume is .Some(k) && k.name != "_" { all.push(ast.Pattern { kind: .Bind(k.clone()), span: k.span }) }
         let _ = c.check_binders(PATTERN, all, clause.span)
-        if clause.resume is .Some(resume) {
+        if clause.resume is .Some(reply) && h.replies {
+            c.reply_clause(clause, op, reply, name)
+        } else if clause.resume is .Some(resume) {
             let result = c.or_fresh(h.answer)
             let continuation = c.store.pure_fn([op.answer.clone()], result.clone())
             c.scope.define(resume.name, continuation)

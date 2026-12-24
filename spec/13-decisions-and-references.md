@@ -8,7 +8,7 @@
 2. **Ownership.** How are affine callbacks, suspended scopes and cancellation rights represented in source types?
 3. **State and inference.** Specify the conservative escape analysis and generalization rules for mutable bindings. Explicit state regions and separate read/write rows are deferred.
 4. **Concurrency.** How should handlers declare shareability, how can providers bound registration and cleanup costs under `coordinate` (§9.5.3), and how should the primary failure be selected for mixed causes?
-5. **Surface syntax.** Finalize error patterns, diagnostic metadata, standalone closure shorthand, multi-effect handlers and standalone identity creation.
+5. **Surface syntax.** Finalize error patterns, diagnostic metadata, standalone closure shorthand, multi-effect handlers, standalone identity creation and how a clause of an actor says that it goes on after its reply without keeping one (§9.4.3).
 6. **Embedding.** Define the smallest host API that can register operations, inspect requirements, suspend, resume and cancel a script.
 7. **Durability.** Specify the optional host journal, operation registration contracts, recovery tests and history compatibility policy in §§10.1–10.5.
 8. **Determinism and memory.** Integer semantics are settled in §2.3.9. Fix portable `Float` semantics, collection traversal rules, logical scheduling points, native root APIs and memory accounting.

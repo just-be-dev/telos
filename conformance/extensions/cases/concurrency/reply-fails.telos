@@ -1,0 +1,21 @@
+// §9.4.3: a clause that names its reply answers only with it, so a failure would reach nobody.
+error Shut
+
+effect Door =
+    | Pass -> Result<Int, Shut>
+
+fn opened(n: Int) -> Result<Int, Shut> {
+    n > 0 ? Ok(n) ?? Err(Shut)
+}
+
+impl Entrance for Door {
+    mut waiting: List<fn(Result<Int, Shut>) -> Bool> = []
+    Pass, reply => {
+        waiting = [reply]
+        reply(Ok(opened(1)!))
+    }
+}
+
+fn main() {
+    actor(Entrance, fn { Door.Pass })
+}

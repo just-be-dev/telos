@@ -55,7 +55,8 @@ fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
                 if !between_turns(m) { fail internal(mut m, "the run has ended") }
                 if !switch_task(mut m)? {
                     if load_request(mut m) { return OUT_SUSPENDED }
-                    let dead = trap(mut m, "control", "Deadlock: every task waits, and none waits on the host", 0)
+                    let call = unanswered(m)
+                    let dead = trap(mut m, "control", "Deadlock: every task waits, and none waits on the host${if call == "" { "" } else { "; a call of $call has no answer yet" }}", 0)
                     // Even a release waits.
                     if m.sched.tasks[0].cancel != CN_NONE { fail dead }
                     // Everything held is released first, as for any defect (§5.3.1).

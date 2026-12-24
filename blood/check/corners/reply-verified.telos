@@ -1,0 +1,53 @@
+// What a reply may do, and what may be around it.
+effect Box =
+    | Put(item: Int) -> ()
+    | Take -> Int
+    | Find -> Int?
+
+effect Bias =
+    | By -> Int
+
+impl Steady for Bias {
+    By => 1
+}
+
+impl Crate for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    mut finding: List<fn(Int?) -> Bool> = []
+    Put(item) => {
+        for reply in waiting {
+            reply(item) ? () ?? { finding = [] }
+        }
+        // A task that ends inside the clause may answer.
+        let _ = Task.scope(fn(tasks) {
+            for reply in finding {
+                tasks.Fork(fn { reply(Some(item)) })
+            }
+        })
+    }
+    // In a loop, in a `given` body, in a closure and beside branches that answer.
+    Take, reply => {
+        for n in 0..3 {
+            n == 2 ? { waiting = [reply] }
+        }
+        {
+            Bias.By > 1 ? { keep(reply) }
+        } given Steady
+        List.each([1, 2], fn(n) { reply(n) })
+        match waiting {
+            [] => reply(4)
+            [first, ..] => { finding = [] }
+        }
+    }
+    Find, reply => { finding = [..finding, reply] }
+}
+
+fn keep(reply: fn(Int) -> Bool) {
+    let again = reply
+    again(1) ? { reply(2) }
+    ()
+}
+
+fn main() {
+    actor(Crate, fn { Box.Take })
+}

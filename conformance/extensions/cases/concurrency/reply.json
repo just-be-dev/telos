@@ -1,0 +1,211 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An actor's clause names its reply, and a later clause can answer with it",
+  "source": "reply.telos",
+  "tier": "normative",
+  "spec": ["§9.4.3", "§9.4.2", "12.23"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "two tasks wait until one call answers both",
+      "mode": "call",
+      "entry": "answered",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "int": "2"
+              },
+              {
+                "int": "7"
+              },
+              {
+                "int": "7"
+              },
+              {
+                "int": "0"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "the reply takes the exact answer, with its layers",
+      "mode": "call",
+      "entry": "layers",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "ok": {
+                  "variant": {
+                    "family": "Option",
+                    "tag": "Some",
+                    "fields": [
+                      {
+                        "int": "3"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "err": {
+                  "error": {
+                    "name": "Closed",
+                    "fields": []
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "only the first use of a reply counts",
+      "mode": "call",
+      "entry": "once",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a reply is kept inside an installation of the clause",
+      "mode": "call",
+      "entry": "inside",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "5"
+          }
+        }
+      }
+    },
+    {
+      "name": "a cancelled task gives its reply back",
+      "mode": "call",
+      "entry": "cancelled",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "Boom",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a task cancelled in the turn of the reply drops the answer",
+      "mode": "call",
+      "entry": "cancelled_after",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "Boom",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an old reply never answers a later call of the same task",
+      "mode": "call",
+      "entry": "called_again",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "Boom",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "leaving the actor early cancels a task of an outer scope that still waits",
+      "mode": "call",
+      "entry": "left_early",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "-1"
+          }
+        }
+      }
+    },
+    {
+      "name": "a normal end with such a task is a defect",
+      "mode": "call",
+      "entry": "left_behind",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 175,
+            "col": 33
+          }
+        }
+      }
+    },
+    {
+      "name": "a reply that nobody calls is a deadlock",
+      "mode": "call",
+      "entry": "never",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": null
+        }
+      }
+    }
+  ]
+}

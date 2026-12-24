@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An actor has no continuation to give to a clause",
+  "source": "continuation-in-actor.telos",
+  "tier": "normative",
+  "spec": ["§9.4.3", "§7"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "handler",
+        "severity": "error",
+        "loc": {
+          "line": 10,
+          "col": 11
+        },
+        "message": "The Pass clause of Entrance takes `resume` to resume the caller itself, so only given can run it. In an actor, answer with the value of the clause, or keep the name in the state of the impl to answer later (§9.4.3)"
+      }
+    ]
+  },
+  "runs": []
+}

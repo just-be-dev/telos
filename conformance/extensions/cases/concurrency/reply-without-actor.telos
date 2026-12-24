@@ -1,0 +1,14 @@
+// §9.4.3: given has nobody who could answer the call.
+effect Door =
+    | Pass -> ()
+
+impl Entrance for Door {
+    mut waiting: List<fn(()) -> Bool> = []
+    Pass, reply => {
+        waiting = [..waiting, reply]
+    }
+}
+
+fn main() {
+    Door.Pass given Entrance
+}

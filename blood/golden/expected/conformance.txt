@@ -1064,6 +1064,14 @@ check: rejected
   bad: fn() -> Int
 signatures 6fb0142d0ce7
 format same
+=== conformance/extensions/cases/concurrency/continuation-in-actor.telos
+parse 1fcdc3680219 01227a5678c6
+check: rejected
+:10:11: error[handler]: The Pass clause of Entrance takes `resume` to resume the caller itself, so only given can run it. In an actor, answer with the value of the clause, or keep the name in the state of the impl to answer later (§9.4.3)
+  Entrance: Entrance for Door
+  main: fn() -> ()
+signatures e2b5c042ad23
+format same
 === conformance/extensions/cases/concurrency/exit-from-child.telos
 parse 47450208faad 5f3ff1172e11
 check: rejected
@@ -1105,6 +1113,77 @@ bindings 2a9c1c567f3f 71beadfe52ee 81f6462c8c6a
 < {"int":"103"} 103
 > {"call":"stateless","args":[]}
 < {"int":"14"} 14
+=== conformance/extensions/cases/concurrency/reply-escapes.telos
+parse b18a43b88f87 e749e661a8da
+check: rejected
+:12:9: error[capture]: The answer of this clause retains the reply `reply` (through an item), which only the clauses of its actor may call (§9.4.3)
+:13:18: error[capture]: An argument of `Send` retains the reply `reply`, which only the clauses of its actor may call (§9.4.3)
+:15:13: error[capture]: The answer of this clause retains the reply `reply` (through the value held by `waiting`, then an item), which only the clauses of its actor may call (§9.4.3)
+:15:13: error[capture]: The answer of this clause retains the reply `reply` (through an item), which only the clauses of its actor may call (§9.4.3)
+  Crate: Crate for Box, only in an actor
+  main: fn() -> List<fn(Int) -> Bool>
+signatures 37280c047ebe
+format same
+=== conformance/extensions/cases/concurrency/reply-fails.telos
+parse 45a5d392228c 35bb5de63edd
+check: rejected
+:15:27: error[no-error-layer]: The Pass clause of impl Entrance names its reply, so a failure in it reaches no caller; handle it here and answer with `reply(...)` (fails with Shut)
+  Entrance: Entrance for Door, only in an actor
+  main: fn() -> Result<Int, Shut>
+  opened: fn(Int) -> Result<Int, Shut>
+signatures 4984a2192bbc
+format same
+=== conformance/extensions/cases/concurrency/reply-without-actor.telos
+parse 4d644884dd34 c335bfbfd5f3
+check: rejected
+:13:21: error[handler]: Entrance keeps `reply` in its state to answer later, so that is a reply and not a continuation, and only actor(...) can run it (§9.4.3)
+  Entrance: Entrance for Door, only in an actor
+  main: fn() -> ()
+signatures c8d17995c5e0
+format same
+=== conformance/extensions/cases/concurrency/reply.telos
+parse f53158a40a6f 6bf742d2b0ae
+check: verified
+  Crate: Crate for Box, only in an actor
+  Steady: Steady(Int) for Bias
+  answered: fn() -> Result<(Int, Int, Int, Int), Never>
+  boom: fn() -> Result<Int, Boom>
+  called_again: fn() -> (Result<Int, Boom>, Int)
+  cancelled: fn() -> (Result<Int, Boom>, Int)
+  cancelled_after: fn() -> (Result<Int, Boom>, Int)
+  inside: fn() -> Result<Int, Never>
+  layers: fn() -> Result<(Result<Int?, Closed>, Result<Int?, Closed>), Never>
+  left_behind: fn() -> Result<(), Never>
+  left_early: fn() -> Result<Int, Never>
+  never: fn() -> Int
+  once: fn() -> (Int, Int)
+signatures fed3255e7ef9
+format same
+artifact v5 8133 fa272d75a401
+contract 1ec07988c3df
+bindings 414ac7ad55a9 482f6bf615b6 18b75752c3bb
+> {"call":"answered","args":[]}
+< {"ok":{"tuple":[{"int":"2"},{"int":"7"},{"int":"7"},{"int":"0"}]}} Ok((2, 7, 7, 0))
+> {"call":"boom","args":[]}
+< {"err":{"error":{"fields":[],"name":"Boom"}}} Err(Boom)
+> {"call":"called_again","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Boom"}}},{"int":"1"}]} (Err(Boom), 1)
+> {"call":"cancelled","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Boom"}}},{"int":"0"}]} (Err(Boom), 0)
+> {"call":"cancelled_after","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Boom"}}},{"int":"1"}]} (Err(Boom), 1)
+> {"call":"inside","args":[]}
+< {"ok":{"int":"5"}} Ok(5)
+> {"call":"layers","args":[]}
+< {"ok":{"tuple":[{"ok":{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}}},{"err":{"error":{"fields":[],"name":"Closed"}}}]}} Ok((Ok(Some(3)), Err(Closed)))
+> {"call":"left_behind","args":[]}
+< {"failed":{"code":"inactive-installation","kind":"runtime","message":"The actor serving Box has stopped without an answer to Take; its capability cannot be used outside the actor's callback","span":[4043,4047]}}
+> {"call":"left_early","args":[]}
+< {"ok":{"int":"-1"}} Ok(-1)
+> {"call":"never","args":[]}
+< {"failed":{"code":"control","kind":"runtime","message":"Deadlock: every task waits, and none waits on the host; a call of Box.Take has no answer yet","span":null}}
+> {"call":"once","args":[]}
+< {"tuple":[{"int":"1"},{"int":"10"}]} (1, 10)
 === conformance/extensions/cases/concurrency/scope-escapes-scope.telos
 parse cf8465f68177 953c0af6c1c4
 check: rejected

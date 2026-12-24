@@ -293,6 +293,84 @@ done 3
 """.trim_end()
 }
 
+test "a call that is answered later ends when the reply is called" {
+    let text = """
+effect Door =
+    | Pass -> Int
+    | Open(n: Int) -> ()
+impl Entrance for Door {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Pass, reply => { waiting = [reply] }
+    Open(n) => {
+        Log.Ev("opened")
+        List.each(waiting, fn(reply) { reply(n) })
+    }
+}
+fn main() requires { Log } {
+    actor(Entrance, fn {
+        Task.scope(fn(tasks) {
+            let a = tasks.Fork(fn { Door.Pass })
+            Door.Open(1)
+            Door.Open(2)
+            a.Join
+        })
+    })
+}
+"""
+    assert plain(text)? == """
+1 < 0 0.0 actor Entrance
+2 < 0 0.1 task
+3 < 0 0 Door.Open by actor Entrance
+4 < 2 0.1 Door.Pass by actor Entrance
+5 < 3 0.0 Log.Ev by host
+request Log.Ev of 5
+5 ok
+3 ok
+6 < 0 0 Door.Open by actor Entrance
+7 < 6 0.0 Log.Ev by host
+request Log.Ev of 7
+7 ok
+4 ok
+2 ok
+6 ok
+1 ok
+done Ok(2)
+""".trim_end()
+    // It never ends well when the actor is over first.
+    let lost = """
+effect Door =
+    | Pass -> Int
+    | Turn -> ()
+impl Entrance for Door {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Pass, reply => { waiting = [reply] }
+    Turn => ()
+}
+fn main() {
+    Task.scope(fn(tasks) {
+        actor(Entrance, fn {
+            tasks.Fork(fn { Door.Pass })
+            Door.Turn
+            Door.Turn
+        })
+    })
+}
+"""
+    assert plain(lost)? == """
+1 < 0 0.0 actor Entrance
+2 < 0 0.1 task
+3 < 0 0 Door.Turn by actor Entrance
+4 < 2 0.1 Door.Pass by actor Entrance
+3 ok
+5 < 0 0 Door.Turn by actor Entrance
+5 ok
+1 ok
+4 defect inactive-installation
+2 defect inactive-installation
+The actor serving Door has stopped without an answer to Pass; its capability cannot be used outside the actor's callback
+""".trim_end()
+}
+
 test "cancelling ends what waits as cancelled" {
     let x = traced(CLEANUP, ["Log"], Tracing {})?
     let seen: Vec<str> = []

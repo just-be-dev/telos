@@ -1,0 +1,26 @@
+// A failure in a clause that names its reply would reach nobody.
+error Closed
+
+effect Box =
+    | Put(item: Int) -> ()
+    | Take -> Int
+    | Find -> Result<Int, Closed>
+
+fn check(n: Int) -> Result<Int, Closed> {
+    n
+}
+
+impl Crate for Box {
+    mut waiting: List<fn(Int) -> Bool> = []
+    Put(item) => ()
+    Take, reply => {
+        waiting = [reply]
+        reply(check(1)!)
+    }
+    Find, reply => {
+        reply(check(1)) ? () ?? { reply(Err(Closed)) }
+        let n = check(1)!
+        n > 1 ? { Closed }
+        reply(n)
+    }
+}
