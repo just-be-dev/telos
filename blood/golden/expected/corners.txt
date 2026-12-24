@@ -936,8 +936,8 @@ format c5ac32b0c4ee
 === blood/check/corners/canonical-decrease-determined.telos
 parse a1c0c89a0fc4 a064f2cf04f5
 check: rejected
-:4:60: error[type-mismatch]: The a clause of impl impl It#103 answers returns: expected A, found Int
-:5:72: error[type-mismatch]: The b clause of impl impl Back#166 answers returns: expected A, found Int
+:4:60: error[type-mismatch]: The a clause of the implementation of It answers returns: expected A, found Int
+:5:72: error[type-mismatch]: The b clause of the implementation of Back answers returns: expected A, found Int
 :6:1: error[canonical]: Resolving It through this canonical implementation does not terminate in general: its prerequisite It can lead back to It but is not structurally smaller than the head (spec §5.6.3)
   impl Back#166: impl Back#166 for Back
   impl It#103: impl It#103 for It
@@ -975,7 +975,7 @@ parse 9269a2b97840 79dadf0dcb01
 check: rejected
 :2:1: error[canonical]: This canonical implementation of Pick does not determine T, R: Pick determines A from S, so each type variable of a determined argument must occur in the key Int or be determined by a prerequisite whose key does (spec §5.6.6)
 :2:25: error[canonical]: A field label must be selected by an implementation key
-:2:60: error[type-mismatch]: The pick clause of impl impl Pick#45 answers returns: expected { [k]: T, ..R }, found Int
+:2:60: error[type-mismatch]: The pick clause of the implementation of Pick answers returns: expected { [k]: T, ..R }, found Int
   impl Pick#45: impl Pick#45 for Pick
 signatures 4cc1e59349de
 format 27544edaa6cb
@@ -1136,9 +1136,9 @@ check: rejected
 :8:1: error[canonical]: This canonical implementation of Show overlaps an earlier one: both can match the same request (spec §5.6.3)
 :9:1: error[canonical]: This canonical implementation of Show overlaps an earlier one: both can match the same request (spec §5.6.3)
 :11:1: error[canonical]: This canonical implementation of Iter overlaps an earlier one: both select on List<Int>, and Iter determines A, B from S, so a key has at most one canonical imple... 334 characters 4cc5494f5c1a
-:12:54: error[type-mismatch]: The first clause of impl impl Iter#564 answers returns: expected (A, S), found fn(S) -> A
+:12:54: error[type-mismatch]: The first clause of the implementation of Iter answers returns: expected (A, S), found fn(S) -> A
 :13:1: error[canonical]: This canonical implementation of Iter overlaps an earlier one: both select on fn(Int) -> 'a, and Iter determines A, B from S, so a key has at most one canonical i... 338 characters 37650fb80079
-:13:58: error[type-mismatch]: The first clause of impl impl Iter#626 answers returns: expected (A, Int), found fn(Int) -> A
+:13:58: error[type-mismatch]: The first clause of the implementation of Iter answers returns: expected (A, Int), found fn(Int) -> A
   impl Iter#431: impl Iter#431 for Iter
   impl Iter#497: impl Iter#497 for Iter
   impl Iter#564: impl Iter#564 for Iter
@@ -1155,8 +1155,8 @@ format 5cc97f52679e
 === blood/check/corners/canonical-parameter-twice-row.telos
 parse 5342ae9a7292 5628c6a93e52
 check: rejected
-:2:12: error[duplicate-declaration]: impl E#41 declares type parameter R twice
-:3:9: error[duplicate-declaration]: impl E#127 declares type parameter A twice
+:2:12: error[duplicate-declaration]: This implementation of E declares type parameter R twice
+:3:9: error[duplicate-declaration]: This implementation of E declares type parameter A twice
   impl E#127: impl E#127 for E
   impl E#41: impl E#41 for E
 signatures 899654426c32
@@ -1165,12 +1165,12 @@ format 3ff6deaf0d14
 parse caf16e4efc28 2208061a3e02
 check: rejected
 :3:1: error[canonical]: This canonical implementation of E does not determine F: E determines A from F, so each type variable of a determined argument must occur in the key 'a or be determined by a prerequisite whose key does (spec §5.6.6)
-:3:9: error[duplicate-declaration]: impl E#75 declares type parameter F twice
+:3:9: error[duplicate-declaration]: This implementation of E declares type parameter F twice
 :3:17: error[unknown-type]: F is an effect parameter and cannot be used as a value type
-:3:38: error[type-mismatch]: The ask clause of impl impl E#75 answers returns: expected F, found Effect<F>
+:3:38: error[type-mismatch]: The ask clause of the implementation of E answers returns: expected F, found Effect<F>
 :4:1: error[canonical]: This canonical implementation of E does not determine T: E determines A from F, so each type variable of a determined argument must occur in the key Db or be determined by a prerequisite whose key does (spec §5.6.6)
 :4:1: error[canonical]: This canonical implementation of E overlaps an earlier one: both select on Db, and E determines A from F, so a key has at most one canonical implementation whateve... 314 characters 75b846a798f5
-:4:9: error[duplicate-declaration]: impl E#122 declares type parameter T twice
+:4:9: error[duplicate-declaration]: This implementation of E declares type parameter T twice
   impl E#122: impl E#122 for E
   impl E#75: impl E#75 for E
 signatures ded4f6e26b95
@@ -1263,7 +1263,7 @@ check: rejected
 :4:68: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
 :6:1: error[canonical]: This canonical implementation of E does not determine A: E determines A from S, so each type variable of a determined argument must occur in the key Int or be determined by a prerequisite whose key does (spec §5.6.6)
 :6:50: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
-:6:69: error[type-mismatch]: The ask clause of impl impl E#305 answers returns: expected A, found Int (expected fn() -> A, found fn() -> Int)
+:6:69: error[type-mismatch]: The ask clause of the implementation of E answers returns: expected A, found Int (expected fn() -> A, found fn() -> Int)
 :7:1: error[requirements]: ..Nope spreads a requirement row; declare it as a type parameter (spec §5.8)
 :7:63: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
 :7:71: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
@@ -1294,7 +1294,7 @@ format f8e4f333bb49
 === blood/check/corners/canonical-undeclared-prerequisite-other.telos
 parse 21606a30d305 02dbbf21adbf
 check: rejected
-:3:1: error[requirements]: impl impl Display#75 requires Read outside its declared requirements
+:3:1: error[requirements]: This implementation of Display requires Read outside its declared requirements
   impl Display#75: impl Display#75 for Display
 signatures b54dcfb7b824
 format d68ee28407dd
@@ -3633,11 +3633,10 @@ format 93b2d7806436
 parse b80190e71074 ff80284e1370
 check: rejected
 :1:16: error[duplicate-declaration]: Pair declares type parameter T twice
-:4:49: error[pattern]: Request pattern: expected Pair<'a>, found Pair<#keyF_0, #keyF_1>
+:4:49: error[pattern]: Request pattern: expected Pair<'a>, found Pair<'F_0, 'F_1>
 :5:19: error[type-mismatch]: Request interface: expected Pair<Int, String>, found Pair<Int>
-:5:19: error[type-mismatch]: Argument 1 of #members:label:F:Pair: expected Pair<'a, 'b>, found Pair<Int> (expected Effect<Pair<'a, 'b>>, found Effect<Pair<Int>, Int>)
+:5:19: error[type-mismatch]: Argument 1 of label: expected Pair<'a, 'b>, found Pair<Int> (expected Effect<Pair<'a, 'b>>, found Effect<Pair<Int>, Int>)
 :6:49: error[pattern]: Request pattern: expected Pair<'a>, found Pair<Int, Int>
-:6:53: error[unknown-name]: Unknown name #argument0
 :6:71: error[unknown-name]: Unknown name q
   known: fn(Effect<Pair<Int, Int>>) -> (String, ?unchecked, ?unchecked)
   label: fn(Effect<'a>) -> String
@@ -3685,8 +3684,7 @@ format da455d50b9ac
 === blood/check/corners/duplicate-type-parameters-family.telos
 parse 42fd201db2ca db02db559cd2
 check: rejected
-:2:15: error[duplicate-declaration]: impl Show#264#structEvent_0 declares type parameter T twice
-:2:15: error[duplicate-declaration]: impl Show#264#structEvent_1 declares type parameter T twice
+:2:15: error[duplicate-declaration]: This implementation of Show declares type parameter T twice
 :3:15: error[duplicate-declaration]: display declares type parameter F twice
 :7:55: error[ambiguous]: main requires Show<Event<'a, Int>>, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)
   display: fn('a) -> String
@@ -4296,10 +4294,9 @@ signatures c3066ffc849b
 format 45504fae1ebc
 === blood/check/corners/expr-errors-still-inferred.telos
 parse 0ab8f14eb255 d54bfb20550d
-check: rejected
+check: incomplete
 :4:14: incomplete[unchecked]: g returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type
 :8:5: incomplete[unchecked]: The errors remaining in this arm were taken from an error set that was still being inferred; annotate the matched result's type
-:8:5: error[unreachable]: This match arm Err(e) is unreachable; earlier arms match first
 :10:14: incomplete[unchecked]: h returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type
   f: fn(Int) -> Result<Int, A | C>
   g: fn(Int) -> Result<Int, A | C>
@@ -5241,10 +5238,9 @@ format 9adea17b0418
 === blood/check/corners/expr-structural-not-a-family.telos
 parse 083ab89a210b 667043a64fda
 check: rejected
-:6:9: error[pattern]: Pattern Count(#row_arg0) cannot match: expected Event, found Int
-:6:9: error[pattern]: Pattern Message(#row_arg0) cannot match: expected Event, found Int
+:6:9: error[pattern]: Pattern Count(_) cannot match: expected Event, found Int
+:6:9: error[pattern]: Pattern Message(_) cannot match: expected Event, found Int
 :6:9: error[pattern]: A bound label must match its own family
-:6:13: error[unknown-name]: Unknown name #row_arg0
 :7:9: error[pattern]: A bound label must match its own family
   a: fn(Event) -> String
   impl Show#119#structEvent_0: impl Show#119#structEvent_0 for Show
@@ -5258,8 +5254,6 @@ check: rejected
 :7:9: error[pattern]: Count is not a case of Other
 :7:9: error[pattern]: Message is not a case of Other
 :7:9: error[pattern]: A bound label must match its own family
-:7:13: error[unknown-name]: Unknown name #row_arg0
-:7:34: error[canonical]: Cannot infer a closed prerequisite for Show. Write its requirement explicitly
 :7:34: error[canonical]: Cannot infer a closed prerequisite for Show. Write its requirement explicitly
 :8:9: error[pattern]: A bound label must match its own family
 :8:9: error[unreachable]: This match arm rest is unreachable; earlier arms match first
@@ -5665,8 +5659,8 @@ check: rejected
 :5:1: error[handler]: impl D has no clause for Db.get; performing it under this implementation fails at run time
 :5:1: error[handler]: impl D has no clause for Db.put; performing it under this implementation fails at run time
 :7:7: error[unknown-name]: ..other spreads other, which is not a parameter of D
-:9:26: error[handler]: impl impl Db#232 has no clause for Db.get; performing it under this implementation fails at run time
-:9:26: error[handler]: impl impl Db#232 has no clause for Db.put; performing it under this implementation fails at run time
+:9:26: error[handler]: This implementation of Db has no clause for Db.get; performing it under this implementation fails at run time
+:9:26: error[handler]: This implementation of Db has no clause for Db.put; performing it under this implementation fails at run time
 :9:38: error[unknown-name]: ..missing spreads missing, which is not a parameter of impl Db
   A: A(Db) for Db
   B: B(Db) for Db
@@ -5777,7 +5771,6 @@ format f65e36915550
 parse 7c72c1fcb1fe bea49fa5a2f6
 check: rejected
 :5:19: error[requirements]: This guard requires Show outside its declared requirements
-:5:19: error[requirements]: This guard requires Show outside its declared requirements
 :9:36: error[canonical]: No declared key matches Show<String> (spec §5.6.1)
   main: fn() -> String
   name: fn('a) -> String
@@ -5836,11 +5829,8 @@ format c01b0ae00ead
 parse a32d8731cb37 1d01cf80f4e7
 check: rejected
 :6:25: error[type-mismatch]: Argument 1 of operation show: expected Int, found Result<Int, Never>
-:6:25: error[type-mismatch]: Argument 1 of operation show: expected #ok, found Result<Int, Never>
-:7:22: error[canonical]: No declared key matches Show<{ f: fn() -> Int }> (spec §5.6.1)
 :7:22: error[canonical]: No declared key matches Show<{ f: fn() -> Int }> (spec §5.6.1)
 :7:23: error[type-mismatch]: Argument 1 of operation show: expected Int, found { f: fn() -> Int }
-:7:23: error[type-mismatch]: Argument 1 of operation show: expected #ok, found { f: fn() -> Int }
   impl Show#44#structEvent_0: impl Show#44#structEvent_0 for Show
   impl Show#44#structEvent_1: impl Show#44#structEvent_1 for Show
   impl Show#44#structResult_0_1: impl Show#44#structResult_0_1 for Show
@@ -6423,8 +6413,6 @@ parse dc339b36526f 1deb09e893a0
 check: rejected
 :6:17: error[unknown-type]: Unknown type T
 :6:17: error[unknown-type]: Unknown type U
-:6:17: error[unknown-type]: Unknown type T
-:6:17: error[unknown-type]: Unknown type U
 :7:13: error[unknown-type]: Unknown type U
   impl Copy#119#structEvent_0: impl Copy#119#structEvent_0 for Copy
   impl Copy#119#structEvent_1: impl Copy#119#structEvent_1 for Copy
@@ -6435,16 +6423,8 @@ format 9f3c0f08c6da
 parse 983c2b357c12 196fba50f8b5
 check: rejected
 :3:71: error[pattern]: A computed constructor takes one payload
-:3:71: error[pattern]: A computed constructor takes one payload
-:3:71: error[pattern]: A computed constructor takes one payload
-:3:76: error[arity]: this function expects 1 argument(s), got 2
-:3:76: error[arity]: this function expects 1 argument(s), got 2
 :3:76: error[arity]: this function expects 1 argument(s), got 2
 :5:73: error[pattern]: A computed constructor takes one payload
-:5:73: error[pattern]: A computed constructor takes one payload
-:5:73: error[pattern]: A computed constructor takes one payload
-:5:78: error[arity]: this function expects 1 argument(s), got 0
-:5:78: error[arity]: this function expects 1 argument(s), got 0
 :5:78: error[arity]: this function expects 1 argument(s), got 0
   impl Gen#76#structEvent_0: impl Gen#76#structEvent_0 for Gen
   impl Gen#76#structEvent_1: impl Gen#76#structEvent_1 for Gen
@@ -6459,8 +6439,6 @@ format ab108be83266
 parse 7d608f61d26c dec07a719bcc
 check: rejected
 :3:71: error[pattern]: A computed constructor takes one payload
-:3:71: error[pattern]: A computed constructor takes one payload
-:3:71: error[pattern]: A computed constructor takes one payload
   impl Gen#76#structEvent_0: impl Gen#76#structEvent_0 for Gen
   impl Gen#76#structEvent_1: impl Gen#76#structEvent_1 for Gen
   impl Gen#76#structEvent_2: impl Gen#76#structEvent_2 for Gen
@@ -6471,10 +6449,6 @@ format d824365505aa
 parse 3efb4a63b8f8 4e7cdd682fce
 check: rejected
 :3:71: error[pattern]: A computed constructor takes one payload
-:3:71: error[pattern]: A computed constructor takes one payload
-:3:71: error[pattern]: A computed constructor takes one payload
-:3:74: error[not-callable]: List<String> is not callable
-:3:74: error[not-callable]: List<String> is not callable
 :3:74: error[not-callable]: List<String> is not callable
   impl Gen#76#structEvent_0: impl Gen#76#structEvent_0 for Gen
   impl Gen#76#structEvent_1: impl Gen#76#structEvent_1 for Gen
@@ -6678,8 +6652,7 @@ bindings 718b2bc2274c 91a15126b82c 3b92541df387
 === blood/check/corners/rows-operations-perform.telos
 parse b0e2345d1689 ff9005988861
 check: rejected
-:7:1: error[requirements]: impl impl Run#264#structDb_0 requires Db outside its declared requirements
-:7:1: error[requirements]: impl impl Run#264#structDb_1 requires Db outside its declared requirements
+:7:1: error[requirements]: This implementation of Run requires Db outside its declared requirements
 :7:60: error[requirements]: requires names F, which is not an effect
 :9:57: error[canonical]: No declared key matches Show<T> (spec §5.6.1)
 :9:57: error[canonical]: No declared key matches Run<F> (spec §5.6.1)
@@ -6741,7 +6714,7 @@ format a9c14b6977a4
 parse 9721332798cc 04bed89e1b9a
 check: rejected
 :6:11: error[pattern]: A remainder needs an unguarded selected member first
-:7:9: error[unreachable]: This match arm Bar(#row_arg0) is unreachable; earlier arms match first
+:7:9: error[unreachable]: This match arm Bar(_) is unreachable; earlier arms match first
   impl Names#125#structEvent_0: impl Names#125#structEvent_0 for Names
   impl Names#125#structEvent_1: impl Names#125#structEvent_1 for Names
   impl Names#84: impl Names#84 for Names
@@ -6815,8 +6788,7 @@ format dd9bbf14c834
 parse 9c9a783db1f9 67920e79ff72
 check: rejected
 :4:18: error[non-exhaustive]: This match does not cover B(_); add an arm for it or a catch-all _
-:6:9: error[pattern]: A is not a case of Two#row1
-:6:9: error[pattern]: A is not a case of Two#row2
+:6:9: error[pattern]: A is not a case of the rest of Two
 :6:9: error[unreachable]: This match arm A(y) is unreachable; earlier arms match first
   impl Un#226: impl Un#226 for Un
   impl Un#73#structTwo_0: impl Un#73#structTwo_0 for Un
@@ -6828,7 +6800,7 @@ format 0f4deaf4e8c3
 === blood/check/corners/rows-suffix.telos
 parse aa0fc5d91383 fd63cccf691a
 check: rejected
-:7:13: error[pattern]: B is not a case of Two#row2
+:7:13: error[pattern]: B is not a case of the rest of Two
   impl Un#314: impl Un#314 for Un
   impl Un#348: impl Un#348 for Un
   impl Un#384: impl Un#384 for Un
@@ -7400,13 +7372,13 @@ format da0694f335b6
 === blood/check/corners/types-handlers-expressions.telos
 parse 306a81cffef1 0b2ebc96e9c6
 check: rejected
-:6:58: error[type-mismatch]: List item: expected Int, found String (expected impl E#77(Int) for E, found impl E#278(String) for E)
-:7:38: error[type-mismatch]: List item: expected Int, found String (expected impl E#325(Int) for E, found impl E#352(String) for E)
-:8:39: error[type-mismatch]: List item: expected Int, found String (expected impl E#399 for E, found impl E#427 for E)
-:10:23: error[type-mismatch]: List item: a value would need an infinite type (expected impl E#469 for E, found impl E#508 for E)
-:13:12: error[pattern]: The completion pattern of impl impl E#561 must be irrefutable, but 1 does not match _
-:13:23: error[type-mismatch]: List item: expected Int, found String (expected impl E#561 for E, found impl E#600 for E)
-:14:12: error[pattern]: The completion pattern of impl impl E#600 must be irrefutable, but "a" does not match _
+:6:58: error[type-mismatch]: List item: expected Int, found String (expected impl(Int) for E, found impl(String) for E)
+:7:38: error[type-mismatch]: List item: expected Int, found String (expected impl(Int) for E, found impl(String) for E)
+:8:39: error[type-mismatch]: List item: expected Int, found String (expected the implementation of E for E, found the implementation of E for E)
+:10:23: error[type-mismatch]: List item: a value would need an infinite type (expected the implementation of E for E, found the implementation of E for E)
+:13:12: error[pattern]: The completion pattern of the implementation of E must be irrefutable, but 1 does not match _
+:13:23: error[type-mismatch]: List item: expected Int, found String (expected the implementation of E for E, found the implementation of E for E)
+:14:12: error[pattern]: The completion pattern of the implementation of E must be irrefutable, but "a" does not match _
   a: fn(Bool) -> impl E#39 for E
   d: fn(Bool) -> List<impl E#39 for E>
   e: fn(Bool) -> List<impl E#77(Int) for E>
@@ -8032,13 +8004,9 @@ bindings 3c8aef40c96c 1c5720871d0f 7e08e2219a01
 parse bdea4e95c32b 86eff2b510f0
 check: rejected
 :8:27: error[unknown-name]: Event has no constructor [k]
-:8:27: error[unknown-name]: Event has no constructor [k]
 :9:27: error[unknown-name]: Event has no constructor [k]
-:9:27: error[unknown-name]: Event has no constructor [k]
-:10:21: error[handler]: Expected a request constructor Effect<F>.Name
 :10:21: error[handler]: Expected a request constructor Effect<F>.Name
 :10:28: error[unknown-type]: Expected an effect with all its type arguments
-:11:21: error[unknown-operation]: Db has no operation [k]
 :11:21: error[unknown-operation]: Db has no operation [k]
   impl Copy#115: impl Copy#115 for Copy
   impl Copy#157#structEvent_0: impl Copy#157#structEvent_0 for Copy
@@ -8415,7 +8383,7 @@ bindings refused 112dcfe04447 refused
 parse e29648226cee b14eaa0682e3
 check: rejected
 :3:1: error[type-mismatch]: expected A, found Int
-:3:82: error[type-mismatch]: The out clause of impl impl Out#95 answers returns: expected A, found Int (expected (A, T), found (Int, T))
+:3:82: error[type-mismatch]: The out clause of the implementation of Out answers returns: expected A, found Int (expected (A, T), found (Int, T))
 :4:1: error[type-mismatch]: expected List<A>, found A
 :4:54: error[type-mismatch]: An earlier prerequisite for It<'a> determines A = 'a, but this request needs A = List<'a>: It determines A from its key, so no other implementation is tried (spec §5.6.6)
 :4:88: error[unknown-name]: Unknown name out
@@ -8452,23 +8420,11 @@ format 3eaf5c88ca98
 parse 36abeaf746ce dc489bcb9bee
 check: rejected
 :8:21: error[unknown-operation]: Db has no operation [k]
-:8:21: error[unknown-operation]: Db has no operation [k]
-:8:21: error[unknown-operation]: Db has no operation [k]
 :9:21: error[unknown-name]: Unknown name F
-:9:21: error[unknown-name]: Unknown name F
-:9:21: error[unknown-name]: Unknown name F
-:10:21: error[handler]: Expected a request constructor Effect<F>.Name
-:10:21: error[handler]: Expected a request constructor Effect<F>.Name
 :10:21: error[handler]: Expected a request constructor Effect<F>.Name
 :10:28: error[unknown-type]: Expected an effect with all its type arguments
 :11:28: error[unknown-name]: Effect has no function [k]; it has Effect.perform(request)
-:11:28: error[unknown-name]: Effect has no function [k]; it has Effect.perform(request)
-:11:28: error[unknown-name]: Effect has no function [k]; it has Effect.perform(request)
 :12:24: error[not-callable]: List<String> is not callable
-:12:24: error[not-callable]: List<String> is not callable
-:12:24: error[not-callable]: List<String> is not callable
-:13:27: error[not-callable]: List<String> is not callable
-:13:27: error[not-callable]: List<String> is not callable
 :13:27: error[not-callable]: List<String> is not callable
   impl Rebuild#139: impl Rebuild#139 for Rebuild
   impl Rebuild#184#structDb_0: impl Rebuild#184#structDb_0 for Rebuild
