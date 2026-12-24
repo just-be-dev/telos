@@ -66,6 +66,11 @@ export const REPL_LIMITS = {
   // browser for hundreds of megabytes (the runtime's default is 2^24 items).
   maxListItems: 1_000_000,
 } as const;
+/**
+ * How much of one value the page gets. A few doublings make a String of tens of megabytes, which
+ * takes the worker no time and the page's layout all of its memory.
+ */
+export const LONGEST_TEXT = 100_000;
 const PREFIX = `fn ${ENTRY}() { `;
 
 export interface Definition {
@@ -500,7 +505,7 @@ export class ReplEngine {
   ): Outcome {
     const withdrawn = viewsOf(step.withdrawn ?? []);
     const also = withdrawn.length > 0 ? { withdrawn } : {};
-    if (step.status === "done") return { type: "value", text: formatValue(step.value), ...also };
+    if (step.status === "done") return { type: "value", text: shown(step.value), ...also };
     if (step.status === "cancelled") return { type: "cancelled", ...also };
     const pending = { execution, token: step.token, segments, cleanup, expectations };
     this.#pending = pending;
@@ -518,7 +523,7 @@ export class ReplEngine {
       type: "request",
       effect: asked.request.effect,
       op: asked.request.op,
-      args: asked.request.args.map(formatValue),
+      args: asked.request.args.map(shown),
       ...(asked.task === "0" && waiting.length === 0 ? {} : { task: asked.task }),
       ...(waiting.length > 0 ? { waiting } : {}),
       ...(expected ? { expects: hintFor(expected) } : {}),
@@ -622,6 +627,14 @@ export class ReplEngine {
   }
 }
 
+/** `text`, or its first `LONGEST_TEXT` characters and how many more there are. */
+const cut = (text: string): string =>
+  text.length <= LONGEST_TEXT
+    ? text
+    : `${text.slice(0, LONGEST_TEXT)}… (${text.length - LONGEST_TEXT} more characters)`;
+
+const shown = (value: Value): string => cut(formatValue(value));
+
 const isImport = (d: { readonly kind: Definition["kind"] }): boolean => d.kind === "import";
 
 const viewsOf = (requests: ReadonlyArray<Outstanding>): ReadonlyArray<RequestView> =>
@@ -629,7 +642,7 @@ const viewsOf = (requests: ReadonlyArray<Outstanding>): ReadonlyArray<RequestVie
     task,
     effect: request.effect,
     op: request.op,
-    args: request.args.map(formatValue),
+    args: request.args.map(shown),
   }));
 
 // --- errors ------------------------------------------------------------------------
@@ -657,7 +670,7 @@ function toReplError(raw: unknown, segments: ReadonlyArray<Segment>): ReplError 
       e.kind === "syntax" && /^Expected a declaration/.test(e.reason)
         ? "Definitions and expressions go in separate inputs."
         : undefined;
-    const base = { kind: kindOf(e), message: e.reason, ...(hint ? { hint } : {}) } as const;
+    const base = { kind: kindOf(e), message: cut(e.reason), ...(hint ? { hint } : {}) } as const;
     if (!e.loc) return base;
     const { loc } = e;
     // A position inside an imported standard module is that module's, not the session's.
@@ -685,5 +698,5 @@ function toReplError(raw: unknown, segments: ReadonlyArray<Segment>): ReplError 
       message: `The Telos compiler trapped and was restarted; definitions are kept. (${String(e.cause)})`,
     };
   }
-  return { kind: "internal", message: e instanceof Error ? e.message : String(e) };
+  return { kind: "internal", message: cut(e instanceof Error ? e.message : String(e)) };
 }
