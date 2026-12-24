@@ -83,6 +83,8 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     let on_list = c.is_list_function(callee)
     let given: Vec<Option<ArgTy>> = []
     let callbacks: Vec<CallbackArg> = []
+    // Arguments that hold functions, whose requirements this call answers.
+    let stored: Vec<StoredArg> = []
     // Functions over members among the callbacks, whose family the call can fix.
     let member_args: Vec<PendingRow> = []
     for i in 0..args.len() {
@@ -142,6 +144,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         // List.map / List.each share their element variable with the callback. Give the
         // lambda the whole item before its first field access infers a narrower record.
         if i == 0 && on_list { if expected is .Some(ps) { if c.list_item_hint(ps, ty) is .Some(better) { expected = .Some(better.clone()) } } }
+        if holes == 0 && ambient.is_none() && closure.is_none() { ty = c.stored_argument(f, i, ty, x.anchor(), mut stored) }
         given.push(.Some(ArgTy { ty, at: x.anchor() }))
     }
     let labelled = false
@@ -227,7 +230,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         c.invoke_closure(k, q, at)
         return if diverges { .Never } else { c.raise_if_error(ret, at, capture) }
     } }
-    if req is .Some(q) { c.call_requires(named, q, c.keep_tracked(tracked ?? []), callbacks, at) }
+    if req is .Some(q) { c.call_requires(named, q, c.keep_tracked(tracked ?? []), callbacks, stored, at) }
     if ambient is .Some(a) { c.require_at(a.name, a.args, at) }
     if diverges { return .Never }
     c.raise_if_error(ret, at, capture)
@@ -235,14 +238,14 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
 
 /// The requirements of a call whose row is `req`: the tracked ones are sites, the others
 /// join the caller's row.
-fn Checker.call_requires(mut c: Checker, named: Option<str>, req: u64, tracked: Vec<Inst>, callbacks: Vec<CallbackArg>, at: core.Span) {
+fn Checker.call_requires(mut c: Checker, named: Option<str>, req: u64, tracked: Vec<Inst>, callbacks: Vec<CallbackArg>, stored: Vec<StoredArg>, at: core.Span) {
     let except: Vec<str> = []
     for i in tracked { let _ = names_add(mut except, without_slot(i.name)) }
     let .Some(here) = c.current_req() else { return }
-    if !callbacks.is_empty() {
+    if !callbacks.is_empty() || !stored.is_empty() {
         c.store.reqs.edge_at(req, here, except, .Some(at))
         c.store.reqs.resolves(here, req, except, at)
-        c.sites.push(.Callbacks { values: callbacks.clone(), callee: req, direct: tracked.clone(), row: here, span: at, env: c.site_env.clone() })
+        c.sites.push(.Callbacks { values: callbacks.clone(), stored: stored.clone(), callee: req, direct: tracked.clone(), row: here, span: at, env: c.site_env.clone() })
         return
     }
     if tracked.is_empty() {
@@ -283,12 +286,58 @@ fn Checker.forwarded_row(c: Checker, f: Ty, i: u64) -> Option<u64> {
     let .Fn(ps, ret, row) = f else { return .None }
     if i >= ps.len() { return .None }
     let .Fn(_, _, q) = c.store.prune(ps[i]) else { return .None }
-    if c.store.reqs.bounded_row(q) || !c.store.reqs.reaches(q, row) { return .None }
-    let result: Vec<u64> = []
-    c.store.req_rows(ret.view(), mut result)
-    for r in result { if c.store.reqs.reaches(q, r) { return .None } }
-    .Some(q)
+    if c.answered_by(q, ret.view(), row) { .Some(q) } else { .None }
 }
+
+/// Whether a call with this result and row runs what `q` requires in its own row, and returns no function that needs it.
+fn Checker.answered_by(c: Checker, q: u64, ret: Ty, row: u64) -> bool {
+    if c.store.reqs.bounded_row(q) || !c.store.reqs.reaches(q, row) { return false }
+    let result: Vec<u64> = []
+    c.store.req_rows(ret, mut result)
+    for r in result { if c.store.reqs.reaches(q, r) { return false } }
+    true
+}
+
+/// The type of argument `i`, whose type is `ty`. Functions held in a record, a list, an option or a tuple that the call
+/// runs in its own row have their keyed instances resolved at the call, like a callback's.
+fn Checker.stored_argument(mut c: Checker, f: Ty, i: u64, ty: Ty, span: core.Span, mut stored: Vec<StoredArg>) -> Ty {
+    let .Fn(ps, ret, row) = f else { return ty.clone() }
+    if i >= ps.len() { return ty.clone() }
+    let held: Vec<u64> = []
+    c.store.held_rows(ty, mut held)
+    let slots: Vec<u64> = []
+    for q in held { if c.store.reqs.has_layout(q) { slots.push(q) } }
+    if slots.is_empty() { return ty.clone() }
+    let inputs: Vec<u64> = []
+    c.store.held_rows(ps[i], mut inputs)
+    if inputs.is_empty() { return ty.clone() }
+    for q in inputs { if !c.answered_by(q, ret.view(), row) { return ty.clone() } }
+    let except = c.generic_effects()
+    let rows: Map<u64, u64> = Map.new()
+    for q in slots { if !rows.contains(q) {
+        let fresh = c.store.req()
+        c.store.reqs.edge(q, fresh, except)
+        rows.insert(q, fresh)
+    } }
+    stored.push(StoredArg { slots, inputs, span })
+    let none: Map<u64, Ty> = Map.new()
+    c.store.subst(ty, none, rows)
+}
+
+/// The rows of the functions that a value of type `t` holds.
+fn Store.held_rows(s: Store, t: Ty, mut out: Vec<u64>) {
+    match s.prune(t) {
+        .Tuple(items) => { for i in items { s.hold(i, mut out) } }
+        .Option(i) | .List(i) | .Result(i, _) => s.hold(i.view(), mut out)
+        .Record(fields, rest) => {
+            for f in fields { s.hold(f.ty, mut out) }
+            if rest is .Some(r) { s.held_rows(r.view(), mut out) }
+        }
+        _ => {}
+    }
+}
+
+fn Store.hold(s: Store, t: Ty, mut out: Vec<u64>) { if s.prune(t) is .Fn(_, _, q) { out.push(q) } else { s.held_rows(t, mut out) } }
 
 /// Decide the parameters' types by the arguments before a closure, which then knows those that it shares with them:
 /// `twice(1.5, fn(x) { x + x })`. Only for plain values, and not for a result, which may fail in fewer ways than its

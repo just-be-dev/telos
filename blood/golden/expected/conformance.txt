@@ -2823,6 +2823,43 @@ check: rejected
   add: fn('a, 'a) -> 'a
 signatures 605e4f580670
 format same
+=== conformance/extensions/cases/generics/stored-callables-conflict.telos
+parse 2b40ccf0dd8d dc5963d92ca7
+check: rejected
+:15:10: error[canonical]: This call needs both Display<Bool> and Display<Int>, and a function in this argument can't tell them apart. Put a closure there that calls it, like fn(x) { f(x) } (spec §5.6.1)
+  bad: fn() -> (String, String)
+  both: fn({ show: fn(Int) -> String }) -> (String, String)
+  impl Display#45: impl Display#45 for Display
+  impl Display#92: impl Display#92 for Display
+signatures 32a5dce2889b
+format same
+=== conformance/extensions/cases/generics/stored-callables.telos
+parse 604f1a6f92b9 316f462cddcd
+check: verified
+  Loud: Loud for Display
+  both: fn({ bool: fn(Bool) -> String, int: fn(Int) -> String }) -> (String, String)
+  collections: fn() -> (List<String>, String, String)
+  each: fn(List<fn(Int) -> String>) -> List<String>
+  field: fn({ show: fn(Int) -> String }) -> String
+  impl Display#281: impl Display#281 for Display
+  impl Display#329: impl Display#329 for Display
+  keys: fn() -> (String, String)
+  made: fn() -> { show: fn(Int) -> String }
+  maybe: fn((Int, fn(Int) -> String)?) -> String
+  records: fn() -> (String, String, String)
+signatures a9970fc2f9a6
+format same
+artifact v5 5414 1c108e4383d4
+contract 9e46e8283c41
+bindings refused a67e3966b676 refused
+> {"call":"collections","args":[]}
+< {"tuple":[{"list":[{"string":"int"},{"string":"own"}]},{"string":"int"},{"string":"none"}]} ([\"int\", \"own\"], \"int\", \"none\")
+> {"call":"keys","args":[]}
+< {"tuple":[{"string":"int"},{"string":"bool"}]} (\"int\", \"bool\")
+> {"call":"made","args":[]}
+< {"opaque":"{ show: <op constructor Display.Show> }"} { show: <op constructor Display.Show> }
+> {"call":"records","args":[]}
+< {"tuple":[{"string":"int"},{"string":"LOUD"},{"string":"int"}]} (\"int\", \"LOUD\", \"int\")
 === conformance/extensions/cases/generics/undetermined-instance.telos
 parse 8e06282e6963 eb1c17d524bf
 check: rejected

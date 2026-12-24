@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A call that needs another key for a stored function than for itself is rejected",
+  "source": "stored-callables-conflict.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 15,
+          "col": 10
+        },
+        "message": "This call needs both Display<Bool> and Display<Int>, and a function in this argument can't tell them apart. Put a closure there that calls it, like fn(x) { f(x) } (spec §5.6.1)"
+      }
+    ]
+  },
+  "runs": []
+}
