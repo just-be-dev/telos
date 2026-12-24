@@ -48,7 +48,9 @@ pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { c
         let params: Vec<str> = []
         for x in f.params { params.push(if x.ty is .Some(t) { "[${quoted(x.name.name)}, ${type_text(t)}]" } else { "[${quoted(x.name.name)}]" }) }
         let needs = [quoted(r) for r in p.requirements_of(f.name.name)]
-        list.push("${quoted(f.name.name)}: { f: ${function_value(m, mut c, g >> 8)}, params: [${std.text.join(params, ", ")}], needs: [${std.text.join(needs, ", ")}] }")
+        // `"__proto__": x` in an object is its prototype, and `["__proto__"]: x` is a property.
+        let key = if f.name.name == "__proto__" { "[${quoted(f.name.name)}]" } else { quoted(f.name.name) }
+        list.push("$key: { f: ${function_value(m, mut c, g >> 8)}, params: [${std.text.join(params, ", ")}], needs: [${std.text.join(needs, ", ")}] }")
     }
     loop {
         if (try c.todo.pop()).ok() is .Some(u) { compile_function(m, mut c, u, []) } else { break }
