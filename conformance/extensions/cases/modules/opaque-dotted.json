@@ -1,0 +1,52 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Another module's opaque type has no dotted cases",
+  "source": "opaque-dotted.telos",
+  "modules": {
+    "ids": "opaque-dotted/ids.telos"
+  },
+  "tier": "normative",
+  "spec": [
+    "§2.3.3",
+    "§11.5"
+  ],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "opaque-type",
+        "severity": "error",
+        "loc": {
+          "line": 6,
+          "col": 9
+        },
+        "message": "ids.UserId is opaque: only module ids constructs or matches it"
+      },
+      {
+        "code": "unknown-name",
+        "severity": "error",
+        "loc": {
+          "line": 6,
+          "col": 23
+        },
+        "message": "Unknown name n"
+      },
+      {
+        "code": "opaque-type",
+        "severity": "error",
+        "loc": {
+          "line": 11,
+          "col": 14
+        },
+        "message": "ids.UserId is opaque: only module ids constructs or matches it"
+      }
+    ]
+  },
+  "runs": []
+}

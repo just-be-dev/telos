@@ -480,6 +480,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     let p = lifted.program
     for s in p.shared { c.shared.insert(s.at, s.clone()) }
     for s in p.sealed { c.sealed.insert(s.name.clone(), s.home) }
+    for s in p.opaque { c.opaque.insert(s.name.clone(), s.home) }
     c.main = p.main
     c.infer_kinds(p)
     c.declare(p)

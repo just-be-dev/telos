@@ -121,6 +121,7 @@ fn Checker.ctor_pattern(mut c: Checker, p: ast.Pattern, id: ast.Ident, args: Vec
         c.error(PATTERN, "A dotted pattern needs a known subject type", p.span)
         return false
     }
+    if p.span.start < id.span.start && c.opaque_case(subject, p.span) { return false }
     let .Some(sig) = find_ctor(c.ctors, name) else {
         c.error(PATTERN, "Unknown constructor $name in a pattern", p.span)
         return false

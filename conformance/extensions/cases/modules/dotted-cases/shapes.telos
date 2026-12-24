@@ -1,0 +1,13 @@
+pub type Shape =
+    | Circle(Int)
+    | Square(Int)
+
+pub error Flat(size: Int)
+
+pub fn grown(s: Shape) -> Result<Shape, Flat> {
+    match s {
+        Circle(0) => Flat(0)
+        Circle(r) => Circle(r + 1)
+        Square(a) => Square(a + 1)
+    }
+}

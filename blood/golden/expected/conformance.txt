@@ -3871,6 +3871,11 @@ check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
 :3:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
 format same
+=== conformance/extensions/cases/modules/dotted-cases.telos
+parse 29e11fc43dfc
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module shapes: no file conformance/extensions/cases/modules/shapes.telos
+format same
 === conformance/extensions/cases/modules/dynamic-fixture.telos
 parse 348c036513ef
 check: verified
@@ -3942,6 +3947,11 @@ signatures 77224394fd47
 format same
 === conformance/extensions/cases/modules/opaque-construct.telos
 parse 543228a0efaa
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
+format same
+=== conformance/extensions/cases/modules/opaque-dotted.telos
+parse 4cec1ac6a006
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
 format same
@@ -4100,6 +4110,21 @@ check: rejected
   impl Show#46: impl Show#46 for lib.Show
 signatures 1b2c8771baec
 format same
+=== conformance/extensions/cases/modules/dotted-cases/shapes.telos
+parse a8636dbf17f9 7953934fdb65
+check: verified
+  grown: fn(Shape) -> Result<Shape, Flat>
+signatures 98411b77630f
+format same
+artifact v5 3205 1dbe5140ebbc
+contract ae13720f4c72
+bindings 8f4843ceaba2 4d25b3b9ceba a28895dfb25a
+> {"call":"grown","args":[{"variant":{"family":"Shape","tag":"Circle","fields":[{"int":"3"}]}}]}
+< {"ok":{"variant":{"family":"Shape","fields":[{"int":"4"}],"tag":"Circle"}}} Ok(Circle(4))
+> {"call":"grown","args":[{"variant":{"family":"Shape","tag":"Square","fields":[{"int":"0"}]}}]}
+< {"ok":{"variant":{"family":"Shape","fields":[{"int":"1"}],"tag":"Square"}}} Ok(Square(1))
+> {"call":"grown","args":[{"variant":{"family":"Shape","tag":"Circle","fields":[{"int":"1"}]}}]}
+< {"ok":{"variant":{"family":"Shape","fields":[{"int":"2"}],"tag":"Circle"}}} Ok(Circle(2))
 === conformance/extensions/cases/modules/effect-identity/counters.telos
 parse c465705706cc cb915a84695f
 check: verified
@@ -4251,6 +4276,35 @@ format same
 artifact v5 2960 ca4648eafb04
 contract fabecb795712
 === conformance/extensions/cases/modules/opaque-construct/ids.telos
+parse 2e8ebf855b90 74b28d6dfc06
+check: verified
+  make: fn(String) -> UserId
+  name: fn(UserId) -> String
+  same: fn(UserId, UserId) -> Bool
+signatures 40ee1019dff4
+format b6de0f7d0bc4
+artifact v5 3200 fd5f47d5bb0c
+contract 18bfb5b9ede2
+bindings ac572c16a84c 50319a340381 9e30383ed82b
+> {"call":"make","args":[{"string":"ab"}]}
+< {"variant":{"family":"UserId","fields":[{"string":"ab"}],"tag":"UserId"}} UserId(\"ab\")
+> {"call":"make","args":[{"string":""}]}
+< {"variant":{"family":"UserId","fields":[{"string":""}],"tag":"UserId"}} UserId(\"\")
+> {"call":"make","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"UserId","fields":[{"string":"a é\n"}],"tag":"UserId"}} UserId(\"a é\\n\")
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
+< {"string":"ab"} \"ab\"
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}}]}
+< {"string":""} \"\"
+> {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":""}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
+< {"bool":false} false
+> {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
+< {"bool":false} false
+=== conformance/extensions/cases/modules/opaque-dotted/ids.telos
 parse 2e8ebf855b90 74b28d6dfc06
 check: verified
   make: fn(String) -> UserId

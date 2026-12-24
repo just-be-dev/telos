@@ -313,6 +313,8 @@ struct Checker {
     /// The text of the main file, and its defaults that were refused because the type has one already.
     main: Option<core.Span> = .None
     refused_defaults: Set<str>
+    /// The same for each opaque type that is imported.
+    opaque: Map<str, core.Span>
     /// The implementations of installations that forked tasks use.
     forked_installs: Set<core.Span>
     cell_sites: Map<str, CellSite>
@@ -435,7 +437,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new()
-        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new()
+        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }
 }
 
