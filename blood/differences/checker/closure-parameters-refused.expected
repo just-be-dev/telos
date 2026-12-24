@@ -1,13 +1,12 @@
 $ check
-closure-parameters-refused.telos:10:16: error[type-mismatch]: Argument 2 of twice: expected List<Int>, found String (expected fn(List<Int>) -> List<Int>, found fn(List<Int>) -> String)
-closure-parameters-refused.telos:10:26: error[type-mismatch]: Cannot interpolate List<Int>; only integers, Float, String and Bool display
-closure-parameters-refused.telos:13:21: error[type-mismatch]: Cannot interpolate List<Int>; only integers, Float, String and Bool display
-closure-parameters-refused.telos:18:15: incomplete[unchecked]: This interpolated value has a generic type; that it displays is not checked
+closure-parameters-refused.telos:10:31: error[type-mismatch]: Argument 2 of twice: expected List<fn(Int) -> Int>, found String (expected fn(List<fn(Int) -> Int>) -> List<fn(Int) -> Int>, found fn(List<fn(Int) -> Int>) -> String)
+closure-parameters-refused.telos:10:41: error[canonical]: fn(Int) -> Int has no Display, so text can't show it (spec §2.3.11)
+closure-parameters-refused.telos:13:21: error[canonical]: fn(Int) -> Int has no Display, so text can't show it (spec §2.3.11)
 closure-parameters-refused.telos:23:17: error[type-mismatch]: Argument 2 of twice: expected String, found Int (expected fn(String) -> String, found fn(String) -> Int)
   another_result: fn() -> String
   first: fn(fn('a) -> String, 'a) -> String
   known_after: fn() -> String
-  known_before: fn() -> List<Int>
+  known_before: fn() -> List<fn(Int) -> Int>
   twice: fn('a, fn('a) -> 'a) -> 'a
   unknown: fn() -> fn('a) -> String
 closure-parameters-refused.telos: rejected
