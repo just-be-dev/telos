@@ -19,9 +19,9 @@ pub fn fixed_builtin(t: Option<ir.FixedInt>, op: ir.FixedOp) -> u64 {
     B_FIXED | (op.index() << 6) | (ty << 10)
 }
 
-fn fixed_op(b: u64) -> ir.FixedOp { ir.FixedOp.all()[(b >> 6) & 15] }
+pub fn fixed_op(b: u64) -> ir.FixedOp { ir.FixedOp.all()[(b >> 6) & 15] }
 
-fn fixed_type(b: u64) -> Option<ir.FixedInt> {
+pub fn fixed_type(b: u64) -> Option<ir.FixedInt> {
     let i = (b >> 10) & 15
     if i < NO_WIDTH { .Some(ir.FixedInt.all()[i]) } else { .None }
 }

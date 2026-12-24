@@ -210,25 +210,11 @@ fn compile_function(mut m: Machine, mut c: Compiler, u: u64, captured: Vec<Local
 fn compile_handler(mut m: Machine, mut c: Compiler, d: u64) {
     let params = m.defs[d].params.clone()
     let setup = m.defs[d].setup
-    for s in params { bind_name(mut c.names, s, 0) }
-    walk_statements(m, mut c.names, setup)
-    // `initial` and the clauses see the state constructors too.
     let states = m.defs[d].states.clone()
-    for x in states { bind_name(mut c.names, x.0, 0) }
-    let uses: Vec<u64> = []
-    let used: Vec<Vec<u64>> = []
     let n = m.defs[d].clauses.len()
-    for i in 0..n {
-        let ps = m.defs[d].clauses[i].patterns.clone()
-        ps.push(m.defs[d].clauses[i].state)
-        used.push(walk_clause(m, mut c.names, ps, m.defs[d].clauses[i].resume, m.defs[d].clauses[i].body))
-    }
-    if m.defs[d].done_pattern != 0 {
-        used.push(walk_clause(m, mut c.names, [m.defs[d].done_pattern], NO_SYM, m.defs[d].done_body))
-    }
+    let used = walk_handler(m, mut c.names, d)
+    let uses: Vec<u64> = []
     for names in used { for s in names { add_name(mut uses, s) } }
-    if m.defs[d].machine { walk(m, mut c.names, m.defs[d].initial) }
-    c.names.view_.clear()
 
     let unit = new_unit(mut m, 0)
     m.defs[d].setup_unit = unit
@@ -779,7 +765,7 @@ fn items(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
     add(mut c, if list { I_LIST } else { I_TUPLE }, dst, first, n, node)
 }
 
-fn join_parts(m: Machine, node: u64) -> Vec<u64> {
+pub fn join_parts(m: Machine, node: u64) -> Vec<u64> {
     let ids: Vec<u64> = []
     for i in 0..m.code[node + 3].to_u64() { ids.push(m.code[node + 5 + 2 * i].to_u64()) }
     ids
