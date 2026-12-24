@@ -212,6 +212,47 @@ callback retention, error paths, operation arguments"), §9 ("a short-lived defa
   could give an argument back is taken to outlive everything. What a closure read from a cell includes what is stored there later. Requests by
   a description, an operation value or a partial application are checked like direct ones.
 
+### Tasks that outlive an actor
+
+`task-outlives-actor`. Spec §9.4.2 ("The forwarding capability remains scoped under §9"), §12.23 ("Fork into a scope that outlives the actor": "Reject
+capture of the scoped forwarding capability").
+
+- Rust: verifies `actor(counting(1), fn { tasks.Fork(fn { Counter.Next }) })` with the scope `tasks` around the actor. The task stops with "The actor
+  serving Counter has stopped" when it runs late enough.
+- Blood: refuses a task that uses the actor when its scope is around the actor, as it does for a `given`. How the tasks take turns decides nothing, so
+  this also goes for one that is joined inside.
+
+### Functions stored in a cell after a closure calls them
+
+`cell-called-later`. Spec §6.4.1 ("Mutation. ... Reads include every possible retained root").
+
+- Rust: a closure that calls the function in a cell is checked with the function that is there when the closure is made. One that is stored
+  later and keeps its argument lets that out.
+- Blood: whatever is stored there gets what the closure gives, too.
+
+### Tasks that share state through a function
+
+`task-shares-through-a-function`. Spec §9.2 ("Reject access from a child ... through a closure, handler or promoted cell"), §9 ("A child may capture a
+capability only if it permits sharing and remains valid for the entire owning task scope. Apply this check to explicit references and inherited
+defaults"), §6.4 (summaries of functions).
+
+- Rust: checks the tasks forked in the text of a `given`. It verifies `fn around(f) { f() given Counting(1) }` with an `f` that forks tasks, and
+  `fn install(source: Impl<Counter>) { work() given source() }` with a `source` that keeps `mut` state. The tasks then share that state. A task of a
+  scope around `around` can also outlive what `around` installs.
+- Blood: the contract of a function says which installations it has around a callback, and which parameters it installs around tasks. The call
+  decides, since only there it's known what the callback forks and whether the implementation has state. `install(one)` stays right when `one`
+  has none.
+
+### Callbacks that are given themselves
+
+`callbacks-given-themselves`. Spec §6.4.2 ("callback retention"), §6.4 ("Unknown contracts cannot justify an escape"), §6.4.1 (generic calls).
+
+- Rust: verifies `selfish(k) { k(fn { k(fn { 1 }) }) }` with a callback that keeps what it is given, and so a closure over itself with all it
+  captures. The run ends in "Installation is no longer active".
+- Blood: the contract of a function also says when a callback is given itself. It says what a callback is given when the callback's type
+  is declared, such as `fn(fn() -> Int) -> Int`. That type only tells that the result holds nothing. What a function gives its callbacks stays known when it
+  is an item, an argument or a partial application.
+
 ### Numbers that leave
 
 `numbers-leave`. Spec §6.3 (owned data may outlive the installation), §6.4.1 ("Projecting an owned field can yield an empty set even when another
@@ -272,10 +313,7 @@ field borrows a resource").
 - Why: a verified program must run. No program that works is lost, and `Log.Entry` has one meaning: the effect's name hides the type's in
   Rust, so that the cases of such a type cannot be written with it. Types and effects of two modules can still share a name.
 
-## Known bugs that are still there, in Rust too
+## Not checked
 
-- A function gives its callback a closure over its own `mut`, and the callback stores it: `fn helper(f) { mut n = 1; f(fn { n }); 2 }` with
-  `helper(fn(read) { saved = read })`. Spec §5.2, §6.4.2. A summary would have to say what a function passes to its parameters.
-- A function installs a stateful implementation around a callback that forks tasks: `fn around(f) { f() given CountingFrom(1) }`. Spec §9.2. The
-  requirement row of `f` is only known at the call of `around`, where the installation is no longer seen.
-- An implementation received as a parameter (`source: Impl<Counter>`) may have state, which its type does not say; forked tasks may share it.
+- An implementation that a handler answers with, as in `work() given Pool.Get`, may have state, which its type `Impl<Counter>` does not say. Forked tasks may
+  share it (§9.2). Nothing at the call tells what the handler gives.

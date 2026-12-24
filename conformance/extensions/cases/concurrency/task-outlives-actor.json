@@ -1,0 +1,37 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A task cannot use an actor that stops before the task's scope ends",
+  "source": "task-outlives-actor.telos",
+  "tier": "normative",
+  "spec": ["§9", "§9.4.2", "12.23"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 16,
+          "col": 24
+        },
+        "message": "A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 29,
+          "col": 36
+        },
+        "message": "A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`"
+      }
+    ]
+  },
+  "runs": []
+}

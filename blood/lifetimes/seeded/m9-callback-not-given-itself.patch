@@ -1,0 +1,11 @@
+Found as: unsound: 
+--- a/blood/check/capture.blood
++++ b/blood/check/capture.blood
+@@ -775,6 +775,7 @@
+     let place = Place { callback: .Some(f), ..anywhere() }
+     let rest = Val { puts: v.puts.clone() }
+     for r in a.reach(v) {
++        if r.root == f { continue }
+         if a.roots[r.root].kind is .Held(c) { a.bound(c, place, "What a callback is given") }
+         // A parameter of a closure inside: whoever calls that closure gives it.
+         if a.roots[r.root].kind is .Param(i) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > at {

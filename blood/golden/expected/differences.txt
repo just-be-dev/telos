@@ -1,4 +1,35 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== blood/differences/checker/callbacks-given-themselves.telos
+parse a1f522b0e720 133da1f98ead
+check: rejected
+:31:16: error[capture]: What `selfish` gives a callback, which keeps it, retains `c` (through a closure capturing `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:41:18: error[capture]: What `passes_on` gives a callback, which keeps it, retains `c` (through a closure capturing `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:51:14: error[capture]: What `again` gives a callback, which keeps it, retains `c` (through a closure capturing `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:61:22: error[capture]: What `from_a_record` gives a callback, which keeps it, retains `c` (through a closure capturing `r`, then field `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:72:11: error[capture]: What `helper` gives a callback, which keeps it, retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+:84:10: error[capture]: What this callee gives a callback, which keeps it, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:93:16: error[capture]: What this callee gives a callback, which keeps it, retains a local mutable binding `n`, which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+:101:9: error[capture]: What this callee gives a callback, which keeps it, retains a local mutable binding `n`, which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
+  Fixed: Fixed(Int) for Counter
+  again: fn(fn(fn() -> Int) -> Int, Int) -> Int
+  by_a_declared_callback: fn() -> Int
+  by_a_partial_application: fn() -> Int
+  by_an_item: fn() -> Int
+  by_another_function: fn() -> Int
+  call: fn(fn('a) -> 'b, 'a) -> 'b
+  calls_it: fn() -> Int
+  from_a_record: fn({ k: fn(fn() -> Int) -> Int, ..'a }) -> Int
+  helper: fn(fn(fn() -> Int) -> Int) -> Int
+  holds_nothing: fn() -> Int
+  itself: fn() -> Int
+  itself_by_recursion: fn() -> Int
+  itself_by_two_functions: fn() -> Int
+  itself_from_a_record: fn() -> Int
+  keeps_it_inside: fn() -> Int
+  passes_on: fn(fn(fn() -> Int) -> Int) -> Int
+  selfish: fn(fn(fn() -> Int) -> Int) -> Int
+signatures ab01e1b2fad3
+format same
 === blood/differences/checker/captures-that-got-away.telos
 parse f1241d15dd8f f5f6a911c87f
 check: rejected
@@ -32,6 +63,18 @@ check: rejected
   through_a_clause: fn() -> Int
 signatures 70cc70cb735c
 format df7bd339e965
+=== blood/differences/checker/cell-called-later.telos
+parse 4e360f02d2e7 638b6959eed4
+check: rejected
+:11:27: error[capture]: What this callee gives a callback, which keeps it, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:23:12: error[capture]: What this callee gives a callback, which keeps it, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  Fixed: Fixed(Int) for Counter
+  calls_it: fn() -> Int
+  keeps_it_inside: fn() -> Int
+  keeps_what_the_closure_gets: fn() -> Int
+  keeps_what_the_closure_gives: fn() -> Int
+signatures c24d7a914622
+format same
 === blood/differences/checker/cell-leaves-through-exit.telos
 parse 6ee8d7ede09f 291a1845c791
 check: rejected
@@ -469,6 +512,30 @@ bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 < {"int":"0"} 0
 > {"call":"points","args":[{"variant":{"family":"Grade","tag":"Text","fields":[]}}]}
 < {"int":"1"} 1
+=== blood/differences/checker/task-outlives-actor.telos
+parse 43e5d8daf374 f1c7770f7cb7
+check: rejected
+:23:52: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:30:24: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:36:63: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:39:63: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:43:36: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:48:61: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+  Counting: Counting(Int) for Counter
+  Quiet: Quiet for Log
+  Resetting: Resetting for Both
+  a_number_from_it: fn() -> Int
+  a_scope_inside: fn() -> Int
+  an_actor_from_outside: fn(Impl<Int, Counter>) -> Int
+  an_implementation_of_its_own: fn() -> Int
+  an_interface_that_it_includes: fn() -> Int
+  another_effect: fn() -> Int
+  by_a_callback_with_a_name: fn() -> Int
+  joined_after_it: fn() -> Int
+  joined_inside: fn() -> Int
+  never_joined: fn() -> ()
+signatures 843202df3197
+format same
 === blood/differences/checker/task-shares-cell.telos
 parse 9a83bed7a45b 5d586ba63408
 check: rejected
@@ -506,6 +573,73 @@ check: rejected
   through_a_clause: fn() -> Int
 signatures e1fd947f3832
 format dd516c266b15
+=== blood/differences/checker/task-shares-through-a-function.telos
+parse 5714909347d2 67cd9ccac353
+check: rejected
+:75:11: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:78:22: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:81:20: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:84:16: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:87:17: error[capture]: Forked tasks run the clauses of an implementation here that uses `m`, a `mut` of this task (§9.2)
+:90:17: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:93:23: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:96:16: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:116:12: error[capture]: Forked tasks would share the `mut` state of `Fresh` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:119:23: error[capture]: Forked tasks would share the `mut` state of `Fresh` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:122:23: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:125:18: error[capture]: Forked tasks would share the `mut` state of `Fresh` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:128:19: error[capture]: Forked tasks would share the `mut` state of `Fresh` here; install it inside each task or serve it with an actor (§9.2, §9.4)
+:133:40: error[capture]: A task forked here uses the installation of Counter that is the default here, but its `Task.scope` ends after that `given` (§9); open a scope inside the `given`
+:136:63: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+  Counted: Counted for Log
+  Counting: Counting(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  Forwards: Forwards(Impl<Counter>) for Counter
+  Fresh: Fresh for Counter
+  One: One for Counter
+  Reads: Reads(fn() -> Int) for Counter
+  after_the_function: fn() -> Int
+  around: fn(fn() -> 'a) -> 'a
+  around_a_mut: fn(fn() -> 'a) -> 'a
+  around_both: fn(fn() -> 'a) -> 'a
+  around_by_another: fn(fn() -> 'a) -> 'a
+  around_declared: fn(fn() -> Int) -> Int
+  around_fixed: fn(fn() -> 'a) -> 'a
+  around_in_an_actor: fn(fn() -> 'a) -> 'a
+  around_later: fn(fn() -> 'a) -> fn() -> 'a
+  around_tasks: fn(fn() -> Int) -> Int
+  by_a_clause_with_state_behind_it: fn() -> Int
+  by_a_closure_that_it_makes: fn() -> Int
+  by_a_declared_callback: fn() -> Int
+  by_a_function: fn() -> Int
+  by_a_mut_of_the_function: fn() -> Int
+  by_a_task_of_the_function: fn() -> Int
+  by_an_implementation: fn() -> Int
+  by_an_implementation_around_a_callback: fn() -> Int
+  by_an_implementation_passed_on: fn() -> Int
+  by_an_implementation_to_configure: fn() -> Int
+  by_an_implementation_with_a_name: fn() -> Int
+  by_an_item: fn() -> Int
+  by_two_functions: fn() -> Int
+  in_a_scope_around_the_actor: fn() -> Int
+  in_a_scope_around_the_function: fn() -> Int
+  install: fn(Impl<Counter>) -> Int
+  install_around: fn(Impl<Counter>, fn() -> 'a) -> 'a
+  install_by_another: fn(Impl<Counter>) -> Int
+  install_configured: fn(Impl<Int, Counter>) -> Int
+  install_named: fn(Impl<Counter>) -> Int
+  logs: fn() -> Int
+  own: fn(fn() -> 'a) -> 'a
+  with_a_nearer_one: fn() -> Int
+  with_an_actor: fn() -> Int
+  with_another_effect: fn() -> Int
+  with_one_for_each_request: fn() -> Int
+  with_one_for_each_task: fn(Impl<Counter>) -> Int
+  without_state: fn() -> Int
+  without_tasks: fn() -> Int
+  work: fn() -> Int
+signatures abbd8e3592ad
+format same
 === blood/differences/checker/type-with-an-effects-name.telos
 parse 0c09e7dd9d80 085cfc36a217
 check: rejected

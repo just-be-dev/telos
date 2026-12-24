@@ -1,13 +1,11 @@
 Found as: unsound: 
-diff --git a/blood/check/capture.blood b/blood/check/capture.blood
-index 9181ade..371960e 100644
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -1828,7 +1828,6 @@ fn Analyzer.follow(mut a: Analyzer, k: Callable, vals: Vec<Option<Val>>, map: Ve
-         given.push(Argument { root: k.params[i], val: v.clone() })
-         if a.param_results.lookup(k.params[i]) is .Some(res) { given.push(Argument { root: res, val: a.invoked(v) }) }
+@@ -1927,7 +1927,6 @@
+         given.push(a.argument(k.params[i], v))
+         if a.param_results.lookup(k.params[i]) is .Some(res) { given.push(a.argument(res, a.invoked(v))) }
      } } }
 -    for g in k.gives { if g.index < vals.len() { if vals[g.index] is .Some(f) { a.feed(f, substitute(mut a.calls, g.val, given), at, who) } } }
-     for to in k.forks { a.fork_uses(to, at) }
-     for v in vals { if v is .Some(x) { for to in x.puts { if to.forked { a.fork_uses(to, at) } } } }
- }
+     for to in placed(k.forks, given) { a.fork_uses(to, at) }
+     // Whoever gets to keep an argument may call it while this lasts.
+     for i in 0..std.num.min(k.params.len(), vals.len()) { if vals[i] is .Some(x) {

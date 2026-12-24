@@ -1,0 +1,48 @@
+effect Counter = Next -> Int
+impl Fixed(n: Int) for Counter {
+    Next => n
+}
+
+// A closure calls the function in a cell. What is stored there after the closure was made gets the argument.
+fn keeps_what_the_closure_gives() {
+    mut out = fn { 0 }
+    {
+        mut use = fn(f) { () }
+        let run = fn { use(fn { c.Next }) }
+        use = fn(f) { out = f }
+        run()
+    } given Fixed(1) as c
+    out()
+}
+fn keeps_what_the_closure_gets() {
+    mut out = fn { 0 }
+    {
+        mut use = fn(f) { () }
+        let run = fn(f) { use(f) }
+        use = fn(f) { out = f }
+        run(fn { c.Next })
+    } given Fixed(1) as c
+    out()
+}
+
+// Accepted: it is called and not kept, or kept inside.
+fn calls_it() {
+    mut out = 0
+    {
+        mut use = fn(f) { () }
+        let run = fn { use(fn { c.Next }) }
+        use = fn(f) { out = f() }
+        run()
+    } given Fixed(1) as c
+    out
+}
+fn keeps_it_inside() {
+    {
+        mut out = fn { 0 }
+        mut use = fn(f) { () }
+        let run = fn { use(fn { c.Next }) }
+        use = fn(f) { out = f }
+        run()
+        out()
+    } given Fixed(1) as c
+}

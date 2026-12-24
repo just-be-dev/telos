@@ -1026,20 +1026,19 @@ bindings d197445c51cc 9d849d78dea1 81a4f00bf1b3
 > {"resume":"unit"}
 < {"int":"0"} 0
 === conformance/extensions/cases/concurrency/actor.telos
-parse 1e56c8b8624c 336d12ef83b5
+parse 23554d2a1ea7 5935fb470bf9
 check: verified
   CheckedCounter: CheckedCounter(Int) for Counter
   CounterImpl: CounterImpl(Int) for Counter
   checked: fn(Int) -> Result<Int, Broken>
   escaped_closure: fn() -> Int
   example: fn() -> Int
-  forked_past_actor: fn() -> Result<Int, Never>
   setup_failure: fn() -> Result<Int, Broken>
-signatures 3c39dfa97016
+signatures eeda7518ada8
 format same
-artifact v5 4680 3d8ea6b27947
-contract d2383e8d5e2f
-bindings ef5fcb47a0b8 f782cedab8a5 0c16dcff4117
+artifact v5 4353 d28b68949629
+contract 95390dd89cca
+bindings a8083460b844 6cab1ea05da8 ae2c99efc47c
 > {"call":"example","args":[]}
 < {"int":"2"} 2
 > {"call":"setup_failure","args":[]}
@@ -1047,7 +1046,7 @@ bindings ef5fcb47a0b8 f782cedab8a5 0c16dcff4117
 > {"call":"escaped_closure","args":[]}
 < {"int":"5"} 5
 > {"call":"forked_past_actor","args":[]}
-< {"failed":{"code":"inactive-installation","kind":"runtime","message":"The actor serving Counter has stopped; its capability cannot be used outside the actor's callback","span":[1574,1583]}}
+< {"failed":{"code":"host","kind":"host","message":"No function named forked_past_actor","span":null}}
 === conformance/extensions/cases/concurrency/child-outlives-capability.telos
 parse 48f9f87090f5 b94308314e2a
 check: rejected
@@ -1119,6 +1118,16 @@ check: rejected
   CountingFrom: CountingFrom(Int) for Counter
   shared: fn() -> Int
 signatures e8fff9540ae2
+format same
+=== conformance/extensions/cases/concurrency/task-outlives-actor.telos
+parse fd72976bee44 43a6e3c44433
+check: rejected
+:16:24: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:29:36: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+  CounterImpl: CounterImpl(Int) for Counter
+  joined_after_the_actor: fn() -> Result<Int, Never>
+  joined_inside: fn() -> Result<Int, Never>
+signatures 78dec709b7ec
 format same
 === conformance/extensions/cases/concurrency/task-scope.telos
 parse 5fc7cc33ad21 d048e4f1a308

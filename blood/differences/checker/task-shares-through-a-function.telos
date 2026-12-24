@@ -1,0 +1,163 @@
+effect Counter = Next -> Int
+effect Log = Put -> Int
+
+impl Counting(n: Int) for Counter {
+    mut k = n
+    Next => {
+        k = k + 1
+        k
+    }
+}
+impl Fresh for Counter {
+    mut k = 0
+    Next => {
+        k = k + 1
+        k
+    }
+}
+impl Fixed(n: Int) for Counter {
+    Next => n
+}
+impl One for Counter {
+    Next => 1
+}
+impl Reads(f: fn() -> Int) for Counter {
+    Next => f()
+}
+impl Counted for Log {
+    Put => Counter.Next
+}
+impl Forwards(source: Impl<Counter>) for Counter {
+    Next => { Counter.Next given source() }
+}
+
+fn work() {
+    Task.scope(fn { Task.Fork(fn { Counter.Next }).Join })!
+}
+fn logs() {
+    Task.scope(fn { Task.Fork(fn { Log.Put }).Join })!
+}
+
+fn around(f) {
+    f() given Counting(1)
+}
+fn around_by_another(f) {
+    around(f)
+}
+fn around_declared(f: fn() -> Int requires Counter) -> Int {
+    f() given Counting(1)
+}
+fn around_fixed(f) {
+    f() given Fixed(1)
+}
+fn around_both(f) {
+    f() given { Counted, Counting(1) }
+}
+fn around_a_mut(f) {
+    mut m = 1
+    f() given Reads(fn { m })
+}
+fn around_tasks(f) {
+    Task.scope(fn { Task.Fork(f).Join + Task.Fork(f).Join })! given Counting(1)
+}
+fn around_later(f) {
+    fn { f() given Counting(1) }
+}
+fn around_in_an_actor(f) {
+    actor(Counting(1), f)
+}
+fn own(f) {
+    around(fn { f() given Fixed(1) })
+}
+
+// The function installs an implementation with state around a callback that forks tasks.
+fn by_a_function() {
+    around(work)
+}
+fn by_two_functions() {
+    around_by_another(fn { work() })
+}
+fn by_a_declared_callback() {
+    around_declared(work)
+}
+fn by_a_clause_with_state_behind_it() {
+    around_both(logs)
+}
+fn by_a_mut_of_the_function() {
+    around_a_mut(work)
+}
+fn by_a_task_of_the_function() {
+    around_tasks(fn { Counter.Next })
+}
+fn by_a_closure_that_it_makes() {
+    around_later(work)()
+}
+fn by_an_item() {
+    [around][0](work)
+}
+
+// The implementation is an argument.
+fn install(source: Impl<Counter>) {
+    work() given source()
+}
+fn install_by_another(source: Impl<Counter>) {
+    install(source)
+}
+fn install_configured(source: Impl<Int, Counter>) {
+    work() given source(1)
+}
+fn install_named(source: Impl<Counter>) {
+    Task.scope(fn { Task.Fork(fn { c.Next }).Join })! given source() as c
+}
+fn install_around(source: Impl<Counter>, f) {
+    f() given source()
+}
+fn by_an_implementation() {
+    install(Fresh)
+}
+fn by_an_implementation_passed_on() {
+    install_by_another(Fresh)
+}
+fn by_an_implementation_to_configure() {
+    install_configured(Counting)
+}
+fn by_an_implementation_with_a_name() {
+    install_named(Fresh)
+}
+fn by_an_implementation_around_a_callback() {
+    install_around(Fresh, work)
+}
+
+// The task lives longer than what the function installs.
+fn in_a_scope_around_the_function() {
+    Task.scope(fn(tasks) { around_fixed(fn { tasks.Fork(fn { Counter.Next }).Join }) })!
+}
+fn in_a_scope_around_the_actor() {
+    Task.scope(fn(tasks) { around_in_an_actor(fn { tasks.Fork(fn { Counter.Next }).Join }) })!
+}
+
+// Accepted: there is no state, nothing is shared, an actor owns it, or the task has its own.
+fn without_state() {
+    around_fixed(work) + install(One) + install_configured(Fixed) + install_around(One, work)
+}
+fn without_tasks() {
+    around(fn { Counter.Next }) + install_around(Fresh, fn { Counter.Next })
+}
+fn with_an_actor() {
+    around_in_an_actor(work)
+}
+fn with_a_nearer_one() {
+    own(work) + around(fn { work() given One })
+}
+fn with_one_for_each_request() {
+    install(One) + { work() given Forwards(Fresh) }
+}
+fn with_another_effect() {
+    around(logs) given { Counted, One }
+}
+fn with_one_for_each_task(source: Impl<Counter>) {
+    Task.scope(fn { Task.Fork(fn { Counter.Next given source() }).Join })!
+}
+fn after_the_function() {
+    around_fixed(fn { fn { work() } })() given One
+}

@@ -55,7 +55,26 @@ struct Val {
     puts: Vec<Place> = []
 }
 
-/// Where a call may put something.
+/// An installation around a call, for the tasks that the call forks.
+@derive(Eq)
+struct Layer {
+    /// The effect that it handles, and those that its clauses perform outside it.
+    effect: str = ""
+    needs: Vec<str> = []
+    /// Whether an actor serves it (§9.4).
+    actor: bool = false
+    /// The implementation, "" when it isn't known, whether it keeps `mut` state, and the roots that it retains.
+    name: str = ""
+    state: bool = false
+    holds: Vec<u64> = []
+    /// Whether the type already tells which tasks share it (`Checker.report_shared_installs`).
+    told: bool = false
+    /// Whether it ends before the scope of the tasks does, or each task has its own.
+    short: bool = false
+    inside: bool = false
+}
+
+/// Where a call may put something. The last five say what else a call does or needs, and are no place.
 @derive(Eq)
 struct Place {
     ctx: Ctx
@@ -65,13 +84,31 @@ struct Place {
     exit: bool = false
     /// The cell that holds it then.
     cell: Option<u64> = .None
+    /// The cell whose contents are called with it.
+    called: Option<u64> = .None
     /// The callback, by its parameter root, that it is given to.
     callback: Option<u64> = .None
-    /// The effect whose handler gets it, as argument `arg` of `op`, or that a task forked into `ctx` performs. The
+    /// The effect whose handler gets it, as argument `arg` of `op`, or that a task forked into `ctx` performs, or into a scope
+    /// inside the call when that is empty. The
     /// implementation is chosen where the call happens (§5.6.1).
     effect: Option<str> = .None
     /// The same, for the handler that this instance root names.
     instance: Option<u64> = .None
+    /// Where the task is forked, while its function is analyzed.
+    at: Option<core.Span> = .None
+    /// The installations that the call has around the task, innermost first.
+    under: Vec<Layer> = []
+    /// A callback given to it gets this root, or itself.
+    gets: Option<u64> = .None
+    itself: bool = false
+    /// A call performs `effect`. With `forked` the task itself performs it, or calls `callback`. Otherwise the tasks of
+    /// `callback` are meant.
+    runs: bool = false
+    /// It is an implementation of this name. `state`: it keeps `mut` state.
+    name: str = ""
+    state: bool = false
+    /// Forked tasks use the implementation that is put here (§9.2).
+    shares: bool = false
     op: str = ""
     arg: u64 = 0
 }
@@ -87,6 +124,9 @@ struct Give {
     index: u64
     val: Val
 }
+
+/// Whether it tells what tasks there are, or what one would do.
+fn Place.tasks(p: Place) -> bool { p.runs || p.forked && (p.effect.is_some() || p.callback.is_some()) }
 
 /// Add a place unless it is there.
 fn place_add(mut all: Vec<Place>, p: Place) { if !all.contains(p) { all.push(p.clone()) } }
@@ -107,6 +147,8 @@ struct Callable {
     forks: Vec<Place> = []
     /// Parameters the callable may use more than once, sorted.
     multi: Vec<u64> = []
+    /// Known from the declared type of a callback only: its result retains nothing.
+    declared: bool = false
 }
 
 /// Where calling it may put things, whoever calls it.
@@ -134,8 +176,9 @@ fn left_places(all: Vec<Place>, known: Vec<u64>) -> Vec<Place> {
     let out: Vec<Place> = []
     for p in all {
         if p.callback is .Some(f) { if !known.contains(f) { continue } }
-        let q = Place { ctx: Ctx { frames: [], withs: [] }, forked: p.forked, exit: p.exit, callback: p.callback }
-        if p.effect is .Some(e) { q = Place { effect: .Some(e.clone()), op: p.op.clone(), arg: p.arg, ..move q } }
+        if p.called.is_some() { continue }
+        let q = Place { ctx: Ctx { frames: [], withs: [] }, cell: .None, instance: .None, at: .None, ..p.clone() }
+        if p.effect.is_none() { q = Place { op: "", arg: 0, ..move q } }
         place_add(mut out, q)
     }
     out
@@ -274,6 +317,15 @@ fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
     out.push(if p.forked { " forked" } else if p.exit { " exit" } else { " to" })
     if p.callback is .Some(f) { out.push(" "); names.write(f, mut out) }
     if p.effect is .Some(e) { out.push(" $e.${p.op}.${p.arg}") }
+    if p.gets is .Some(r) { out.push(" gets "); names.write(r, mut out) }
+    if p.itself { out.push(" itself") }
+    if p.runs { out.push(" runs") }
+    if p.shares { out.push(" shares") }
+    if p.name != "" { out.push(" is ${p.name}") }
+    for l in p.under {
+        out.push(" under ${l.effect} ${l.name} ${l.state} ${l.actor} ${l.told} ${l.short} ${l.inside}")
+        for r in l.holds { out.push(" "); names.write(r, mut out) }
+    }
     out.push(",")
 }
 
@@ -375,22 +427,62 @@ fn without(mut calls: Vec<Callable>, v: Val, drop: Vec<u64>) -> Val {
 struct Argument {
     root: u64
     val: Val
+    /// What tasks calling it forks, and what it performs.
+    tasks: Vec<Place> = []
 }
 
 /// The places with each callback that `map` replaces standing for where its argument puts things, and for the callbacks
 /// that the argument may hold.
 fn placed(all: Vec<Place>, map: Vec<Argument>) -> Vec<Place> {
     let out: Vec<Place> = []
-    for w in all {
+    for one in all {
         let known = false
+        let w = one.clone()
+        for l in mut w.under { held_by(mut l, map) }
         if w.callback is .Some(f) { for a in map { if a.root == f {
             known = true
-            for x in a.val.puts { place_add(mut out, x) }
+            if w.forked { for x in a.tasks { if called_in(x, w) is .Some(y) { place_add(mut out, y) } }; continue }
+            for x in a.val.puts { if !x.tasks() { place_add(mut out, x) } }
             for r in a.val.roots { place_add(mut out, Place { callback: .Some(r.root), ..w.clone() }) }
         } } }
         if !known { place_add(mut out, w) }
     }
     out
+}
+
+/// The installation with what its parameters stand for.
+fn held_by(mut l: Layer, map: Vec<Argument>) {
+    let holds: Vec<u64> = []
+    // What a known one holds is part of its configuration.
+    let unknown = l.name == ""
+    for r in l.holds {
+        let known = false
+        for a in map { if a.root == r {
+            known = true
+            for w in a.val.puts { if w.name != "" && unknown && !l.state { l.name = w.name.clone(); l.state = w.state } }
+            for q in a.val.roots { if !holds.contains(q.root) { holds.push(q.root) } }
+        } }
+        if !known && !holds.contains(r) { holds.push(r) }
+    }
+    l.holds = move holds
+}
+
+/// What the task `x` of a callback is when `w` calls the callback.
+fn called_in(x: Place, w: Place) -> Option<Place> {
+    let out = x.clone()
+    if x.runs && !x.forked {
+        // The callback performs this. That is in a task only when one calls it, and then it may have its own installation.
+        if !w.runs { return .None }
+        out = Place { forked: true, ..move out }
+    }
+    let around = w.under.clone()
+    if x.ctx.withs.is_empty() { out.ctx = w.ctx.clone() } else { for l in mut around { l.short = true } }
+    if x.callback.is_some() && w.runs && !x.runs {
+        for l in mut out.under { l.inside = true }
+        out.runs = true
+    }
+    for l in around { if !out.under.contains(l) { out.under.push(l.clone()) } }
+    .Some(out)
 }
 
 /// Replace roots by values (arguments for parameters), keeping paths readable.
@@ -421,6 +513,7 @@ fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
         let k = calls[i].clone()
         k.ret = substitute(mut calls, k.ret, map)
         k.gives = [Give { index: g.index, val: substitute(mut calls, g.val, map) } for g in k.gives]
+        k.forks = placed(k.forks, map)
         let keeps: Vec<Keep> = []
         for q in k.keeps { for at in placed([q.at.clone()], map) { keeps.push(Keep { index: q.index, at: at.clone() }) } }
         k.keeps = move keeps
