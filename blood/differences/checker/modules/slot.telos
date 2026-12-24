@@ -1,0 +1,70 @@
+// Imported by `error-with-a-cases-name`: `Empty`, `Used` and `LoadError` are names of the program too.
+pub error Gone
+
+pub effect Door =
+    | Turn -> Int
+
+pub type Slot =
+    | Empty
+    | Full(Int)
+    | LoadError
+
+type Own =
+    | Gone
+    | Kept(Int)
+
+type Used =
+    | Used
+    | Free(Int)
+
+pub fn look(n: Int) -> Int {
+    let s: Slot = n == 0 ? { Empty } ?? { Full(n) }
+    match s {
+        Empty => 0
+        Full(v) => v
+        LoadError => 9
+    }
+}
+
+// Only the patterns say what `s` is.
+pub fn bare(s) {
+    match s {
+        LoadError => "error"
+        Empty => "empty"
+        Full(_) => "full"
+    }
+}
+
+// A case and an error of this module: the matched type decides.
+fn both(x: (Own, Result<Int, Gone>)) -> Int {
+    match x {
+        (Gone, Err(Gone)) => 1
+        (.Gone, Ok(n)) => n
+        (Kept(n), Ok(m)) => n + m
+        (Kept(n), Err(.Gone as g)) => n
+    }
+}
+
+pub fn all() -> List<Int> {
+    [both((Own.Gone, Err(Gone))), both((Own.Gone, Ok(2))), both((Own.Kept(3), Err(Gone))), both((Own.Kept(3), Ok(4)))]
+}
+
+pub machine Hinge for Door {
+    state =
+        | Empty
+        | Full(n: Int)
+
+    initial Empty
+
+    Empty, Turn => (Full(1), 0)
+    Full(n), Turn => (Empty, n)
+}
+
+pub machine Lock for Door {
+    state = Used
+
+    initial Used.Used
+
+    Used, Turn => (Free(1), 0)
+    Free(n), Turn => (Used.Used, n)
+}

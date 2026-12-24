@@ -273,17 +273,6 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
     }
 }
 
-/// The module id in the linked name of `d`, or `.None` for an implementation the program did not name.
-fn module_of(d: ast.Decl) -> Option<str> {
-    if d is .Impl(i) { if i.kind != ast.ImplKind.Named { return .None } }
-    .Some(module_id(d.name().name))
-}
-
-fn module_id(linked: str) -> str {
-    let at = linked.find("@") ?? linked.len()
-    if at == linked.len() { "" } else { linked[at + 1..linked.len()].clone() }
-}
-
 fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.store.level = 1
     c.deferred_compare = []
@@ -301,7 +290,6 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.group_sigs = sigs.clone()
     c.group_requirements(p, group)
     for k in 0..group.len() {
-        c.module = module_of(p.decls[group[k]])
         match p.decls[group[k]] {
             .Fn(d) => c.check_fn(d, sigs[k])
             .Impl(d) => c.check_impl(d, sigs[k])
@@ -485,6 +473,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     for e in lifted.errors { c.error(e.code, e.message.clone(), e.at) }
     c.store.includes = lifted.includes.clone()
     let p = lifted.program
+    for s in p.shared { c.shared.insert(s.at, s.clone()) }
     c.infer_kinds(p)
     c.declare(p)
     c.check_requires(p)

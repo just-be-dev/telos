@@ -13,6 +13,10 @@ struct Renamer {
     ids: Vec<str>
     plain: Map<str, Vec<u64>>
     cases: Map<str, Vec<str>>
+    /// The declarations the program knows by their plain names (the entry's and `std/module`'s): values, then types.
+    taken: Set<str>
+    taken_types: Set<str>
+    shared: Vec<ast.SharedCase> = []
     /// The local names of every open frame, and where each frame starts.
     locals: Vec<str>
     frames: Vec<u64>
@@ -73,8 +77,10 @@ fn Renamer.binding(r: Renamer, name: str) -> Option<Binding> { r.names[r.me].sco
 fn Renamer.member(mut r: Renamer, m: u64, name: str, at: core.Span) -> Option<Binding> { public_member(r.names, r.ids, m, name, at, mut r.out) }
 
 /// A name neither local nor bound here: fine unless another module declares it (then it needs an
-/// import); otherwise the checker reports it or finds it in the prelude.
+/// import); otherwise the checker reports it or finds it in the prelude. What another module declares doesn't
+/// hide the prelude here, unless the program knows it by the same plain name.
 fn Renamer.free(mut r: Renamer, name: str, at: core.Span) {
+    if is_prelude(name) && !r.taken.contains(name) && !r.taken_types.contains(name) { return }
     let owner: u64 = 0
     if r.plain.get_view(name) is .Some(owners) {
         if owners.contains(r.me) { return }
@@ -473,10 +479,17 @@ fn Renamer.pattern_binding(mut r: Renamer, name: ast.Ident, params: bool) -> Opt
     found
 }
 
-/// A constructor or error in a pattern.
+/// Whether another type, or a declaration the program knows by its plain name, shares the name of the case `c`.
+fn Renamer.is_shared(r: Renamer, c: Ctor) -> bool { (r.cases.lookup(c.name) ?? []).len() > 1 || r.taken.contains(c.name) }
+
+/// A constructor or error in a pattern. The matched type decides between a case and an error of one name
+/// (§2.3.3), so both go to the checker.
 fn Renamer.ctor_name(mut r: Renamer, mut name: ast.Ident) {
     let .Some(b) = r.pattern_binding(name, false) else { return }
-    if b.ctor is .Some(c) { name.name = c.name.clone() } else if b.value is .Some(v) { name.name = v.clone() } else if b.ty is .Some(t) {
+    if b.ctor is .Some(c) {
+        if b.value.is_some() || r.is_shared(c) { r.shared.push(ast.SharedCase { at: name.span, owner: if b.several { .None } else { .Some(c.ty.clone()) }, value: b.value.clone() }) }
+        name.name = c.name.clone()
+    } else if b.value is .Some(v) { name.name = v.clone() } else if b.ty is .Some(t) {
         if !r.opaque_use(t, name.name, name.span) { r.report(UNKNOWN_NAME, "${name.name} is a type, not a constructor", name.span) }
     } else { r.report(UNKNOWN_NAME, "${name.name} is a module, not a constructor", name.span) }
 }
@@ -600,8 +613,10 @@ fn Renamer.as_value(mut r: Renamer, mut e: ast.Expr, b: Binding, written: str) {
     if alone is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) {
         // The prelude's names stay its own (§2.3.3).
         let prelude = c.name == "Ok" || c.name == "Err" || c.name == "Some" || c.name == "None"
-        let shared = (r.cases.lookup(c.name) ?? []).len() > 1 && !prelude
-        if shared && !b.several { e.kind = .Member { object: Box.new(ast.Expr { kind: .Var(c.ty.clone()), span: e.span }), name: ast.Ident { name: c.name.clone(), span: e.span } } } else { e.kind = .Var(c.name.clone()) }
+        if b.several && r.taken.contains(c.name) {
+            let ty = c.ty[0..c.ty.find("@") ?? c.ty.len()]
+            r.report(AMBIGUOUS_CASE, "Several types in this module have a case ${c.name}; write $ty.${c.name} (§2.3.3)", e.span)
+        } else if r.is_shared(c) && !prelude && !b.several { e.kind = .Member { object: Box.new(ast.Expr { kind: .Var(c.ty.clone()), span: e.span }), name: ast.Ident { name: c.name.clone(), span: e.span } } } else { e.kind = .Var(c.name.clone()) }
     } else if b.ty is .Some(t) {
         if !r.opaque_use(t, written, e.span) { e.kind = .Var(t.linked.clone()) }
     } else { r.report(UNKNOWN_NAME, "$written is a module, not a value: name one of its members", e.span) }

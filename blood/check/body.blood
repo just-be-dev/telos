@@ -382,6 +382,7 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
             c.error(NON_EXHAUSTIVE, "$place has no clause for ${effect.name}.${op.name}", d.span)
             continue
         }
+        c.settle(mut rows)
         let columns: Vec<Ty> = [state.clone()]
         for t in op.params { columns.push(t.clone()) }
         let clashes = c.clashing_cases(columns)

@@ -88,8 +88,28 @@ with identical spelling and layout remain distinct".
   the bare `Passed` of every other module ambiguous. A program with a case `Passed` cannot import `std/test`, and `std/cli` and `std/codec` exclude
   each other (`Text`, `Integer`).
 - Blood: the linker writes a bare constructor as `Type.Case` when a type its module cannot mean has a case of that name (`modules/rename.blood`).
-  In a pattern whose matched type is unknown, the case of the module's own union is meant.
+  In a pattern whose matched type is unknown, the case in the module's scope is meant.
 - Two unions of one module, or imported into one, still need `Type.Case` for a shared name.
+
+### Cases and errors of two modules
+
+`error-with-a-cases-name`, `error-of-the-importer`. Spec §11.5: declarations and imports are private by default; §2.3.3 ("The subject supplies a
+pattern's family").
+
+- Rust: the entry's declarations keep their plain names, and so do those of `std/module`. With `error Empty` in the entry, a bare `Empty` in an
+  imported module is that error, though the module has a case `Empty` and cannot see the entry. An error and a case that share a name in an
+  imported module, or an imported error and a case of the importer, cannot both be matched.
+- Blood: the linker writes the case as `Type.Case` in expressions. For patterns it tells the checker which case and which error a name can mean
+  in its module (`Program.shared`): the matched type decides, as in one file.
+
+### Prelude names that another module declares
+
+`prelude-hidden-elsewhere`. Spec §11.5, as above.
+
+- Rust: when an imported module declares `seconds`, or a union with a case `None`, those of the prelude are refused in every module that uses
+  them bare ("None is not declared or imported").
+- Blood: a declaration hides the prelude only in its own module. One case is still refused: the entry declares such a name itself (`fn seconds`,
+  `type List`) and a module it imports uses the prelude's. The program knows both by the plain name, since a host calls the entry's.
 
 ## Requirements
 

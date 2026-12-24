@@ -71,6 +71,8 @@ struct MemberExpansion {
     rows: MemberRows
     dots: Map<core.Span, DotMember>
     requests: Map<core.Span, str>
+    /// The error that a name in a pattern means, where a case of its module has the name too.
+    errors: Map<core.Span, str>
     arms: Map<core.Span, ast.Match>
     /// The written span behind each synthetic site.
     origins: Map<core.Span, core.Span>
@@ -81,7 +83,7 @@ struct MemberExpansion {
     any_effect: Set<str>
 }
 
-fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { any_effect: Set.new(), rows: MemberRows.new(), dots: Map.new(), requests: Map.new(), arms: Map.new(), origins: Map.new(), widths: Map.new(), count: 0 } }
+fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { any_effect: Set.new(), rows: MemberRows.new(), dots: Map.new(), requests: Map.new(), errors: Map.new(), arms: Map.new(), origins: Map.new(), widths: Map.new(), count: 0 } }
 
 /// The label and the payload binding of `[key](payload)`.
 struct LabelArm {
@@ -141,7 +143,7 @@ fn MemberExpansion.select(mut x: MemberExpansion, span: core.Span, family: str, 
 
 fn MemberExpansion.generated(x: MemberExpansion, s: core.Span) -> bool { x.origins.contains(s) }
 
-fn MemberExpansion.is_empty(x: MemberExpansion) -> bool { x.arms.is_empty() && x.dots.is_empty() && x.requests.is_empty() }
+fn MemberExpansion.is_empty(x: MemberExpansion) -> bool { x.arms.is_empty() && x.dots.is_empty() && x.requests.is_empty() && x.errors.is_empty() }
 
 /// Install the arms in `program`, whose own bookkeeping is `base`.
 fn MemberExpansion.materialize(x: MemberExpansion, mut program: ast.Program, mut base: MemberExpansion) {
@@ -166,6 +168,15 @@ fn MemberExpansion.apply(x: MemberExpansion, mut program: ast.Program) {
         changed = false
         syntax.visit_expressions(mut program) { e => if x.install(mut e) { changed = true } }
     }
+    if !x.errors.is_empty() { syntax.visit_all_patterns(mut program) { p => x.name_error(mut p) } }
+}
+
+/// Write the error into a pattern whose name could have meant a case.
+fn MemberExpansion.name_error(x: MemberExpansion, mut p: ast.Pattern) {
+    let meant: Option<ast.Ident> = .None
+    if p.kind is .Ctor { name, .. } { if x.errors.lookup(name.span) is .Some(e) { meant = .Some(ast.Ident { name: e.clone(), span: name.span }) } }
+    let .Some(name) = meant else { return }
+    if move std.mem.replace(mut p.kind, .Wild) is .Ctor { args, .. } { p.kind = .Ctor { name, args: move args } }
 }
 
 /// Whether a label match was replaced.

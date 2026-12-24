@@ -545,6 +545,21 @@ pub enum Decl {
 @derive(Eq)
 pub struct Program {
     pub decls: Vec<Decl>
+    /// What the linker knows of the names in patterns that more than one declaration has. Not in artifacts:
+    /// the checker writes its choice into the pattern.
+    pub shared: Vec<SharedCase> = []
+}
+
+/// A constructor in a pattern whose plain name other declarations have too, so that only its module says what
+/// it can mean.
+@derive(Eq)
+pub struct SharedCase {
+    /// The name in the pattern.
+    pub at: core.Span
+    /// The linked name of the union whose case it is, unless several in scope have one.
+    pub owner: Option<str>
+    /// The linked name of what the module calls so besides the case.
+    pub value: Option<str>
 }
 
 @derive(Eq)

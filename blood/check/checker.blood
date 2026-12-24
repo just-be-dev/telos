@@ -286,8 +286,8 @@ struct Checker {
     clauses: Vec<Clause> = []
     cells: u64 = 0
     shared_installs: Vec<SharedInstall> = []
-    /// The module of the declaration being checked, as linked names spell it ("" for the entry).
-    module: Option<str> = .None
+    /// What the linker says of names in patterns that more than one declaration has, by their place.
+    shared: Map<core.Span, ast.SharedCase>
     /// The implementations of installations that forked tasks use.
     forked_installs: Set<core.Span>
     cell_sites: Map<str, CellSite>
@@ -410,7 +410,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new()
-        members: MemberExpansion.new(), provision_plans: Map.new(), forked_installs: Set.new()
+        members: MemberExpansion.new(), shared: Map.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }
 }
 

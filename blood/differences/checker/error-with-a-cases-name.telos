@@ -1,0 +1,52 @@
+import modules/slot
+import modules/slot.{Door, Gone}
+import std/module.{LoadError, Module}
+
+// None of these are names in `modules/slot`, which has cases called so.
+error Empty
+error Used(n: Int)
+
+impl Full for Door {
+    Turn => 5
+}
+
+// A case of this module and an error it imports.
+type Own =
+    | Gone
+    | Module(Int)
+
+fn fails(n: Int) -> Result<Int, Empty | Used | Gone> {
+    match n {
+        0 => Empty
+        1 => Used(4)
+        2 => Gone
+        _ => n
+    }
+}
+
+fn kind(r: Result<Int, Empty | Used | Gone>) -> Int {
+    match r {
+        Ok(n) => n
+        Err(Empty) => 10
+        Err(Used(n)) => n
+        Err(Gone) => 30
+    }
+}
+
+fn own(o: Own) -> Int {
+    match o {
+        Gone => 0
+        Module(n) => n
+    }
+}
+
+fn twice() {
+    (Door.Turn, Door.Turn)
+}
+
+fn main() {
+    let looks = (slot.look(0), slot.look(3), slot.bare(slot.Empty), slot.bare(slot.LoadError))
+    let kinds = [0, 1, 2, 3] |> List.map(fn(n) { kind(fails(n)) })
+    let doors = (twice() given slot.Hinge, twice() given slot.Lock, twice() given Full)
+    (looks, kinds, own(Own.Gone) + own(Own.Module(5)), slot.all(), doors)
+}
