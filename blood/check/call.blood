@@ -22,7 +22,8 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     let member = c.task_member(callee)
     if member == "scope" { return c.task_scope(args, at) }
     if member == "Fork" { return c.task_fork(args, at) }
-    if c.is_scope_fork(callee) {
+    if member == syntax.DELEGATE || c.is_scope_member(callee, syntax.DELEGATE) { return c.task_delegate(args, at) }
+    if c.is_scope_member(callee, "Fork") {
         if callee.kind is .Member { object, .. } { let _ = c.expr(object.view()) }
         return c.task_fork(args, at)
     }
@@ -47,7 +48,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     let param_needs = std.mem.replace(mut c.callee_param_needs, [])
     let closure: Option<Needs> = .None
     if made.needs is .Some(v) { if v.needs is .Fixed(needs) { tracked = .Some(needs.clone()) } else { closure = .Some(v.needs.clone()) } }
-    let f = c.store.prune(made.ty)
+    let f = c.called_resolver(c.store.prune(made.ty))
     if direct { c.defer_evidence(f, at) }
     let holes: u64 = 0
     for a in args { if a is .Hole(_) { holes += 1 } }

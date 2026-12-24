@@ -1063,6 +1063,59 @@ check: rejected
   bad: fn() -> Int
 signatures 6fb0142d0ce7
 format same
+=== conformance/extensions/cases/concurrency/delegate.telos
+parse 22bf179c7461 a37e0d98d85e
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Forgets: Forgets for Desk
+  Remembers: Remembers for Desk
+  alone: fn() -> Result<'a, Abandoned>
+  answered: fn() -> Result<Int, Abandoned>
+  answered_with_an_error: fn() -> Result<(Result<Result<Int, NoLuck>, Abandoned>, Int), Never>
+  asked: fn() -> Result<Int, Abandoned>
+  cancelled_caller: fn() -> Result<(Result<'a, Abandoned | Late>, Bool, Result<Resolution, AlreadyResolved>)?, Never>
+  dropped_by_an_actor: fn() -> Result<Int, Abandoned>
+  forgotten: fn() -> Result<(Result<Int, Abandoned>, Bool, Result<Resolution, AlreadyResolved>), Never>
+  kept_by_an_actor: fn() -> Result<(Result<Int, Abandoned>, Result<Int, Abandoned>), Abandoned>
+  left_the_scope: fn() -> (Bool, Bool, Result<Resolution, AlreadyResolved>, Result<Resolution, AlreadyResolved>)
+  let_go: fn() -> Result<(Result<Int, Abandoned>, (Int, Int, Result<Int, Abandoned>)), Never>
+  resolved_twice: fn() -> Result<(Result<Resolution, AlreadyResolved>, Result<Resolution, AlreadyResolved>, Result<String, Abandoned>), Never>
+  still_read: fn() -> Result<Int, Abandoned>
+  stuck: fn() -> Result<(), Never>
+signatures 91e2c3fcb083
+format same
+artifact v5 9578 7abfb8084ad1
+contract 2934f53fe8a2
+bindings refused 452707a8a408 refused
+> {"call":"alone","args":[]}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"answered","args":[]}
+< {"ok":{"int":"5"}} Ok(5)
+> {"call":"answered_with_an_error","args":[]}
+< {"ok":{"tuple":[{"ok":{"err":{"error":{"fields":[],"name":"NoLuck"}}}},{"int":"7"}]}} Ok((Ok(Err(NoLuck)), 7))
+> {"call":"asked","args":[],"grant":["Desk"]}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Desk","op":"Ask"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"asked","args":[],"grant":["Desk"]}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Desk","op":"Ask"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"cancelled_caller","args":[]}
+< {"ok":{"variant":{"family":"Option","fields":[{"tuple":[{"err":{"error":{"fields":[],"name":"Late"}}},{"bool":false},{"ok":{"variant":{"family":"Resolution","fields":[],"tag":"Cancelled... 254 characters b2f80e97fc02
+> {"call":"dropped_by_an_actor","args":[]}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"forgotten","args":[]}
+< {"ok":{"tuple":[{"err":{"error":{"fields":[],"name":"Abandoned"}}},{"bool":false},{"ok":{"variant":{"family":"Resolution","fields":[],"tag":"Cancelled"}}}]}} Ok((Err(Abandoned), false, Ok(Cancelled)))
+> {"call":"kept_by_an_actor","args":[]}
+< {"ok":{"tuple":[{"ok":{"int":"1"}},{"ok":{"int":"1"}}]}} Ok((Ok(1), Ok(1)))
+> {"call":"left_the_scope","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"ok":{"variant":{"family":"Resolution","fields":[],"tag":"Cancelled"}}},{"err":{"error":{"fields":[],"name":"AlreadyResolved"}}}]} (true, false, Ok(Cancelled), Err(AlreadyResolved))
+> {"call":"resolved_twice","args":[]}
+< {"ok":{"tuple":[{"ok":{"variant":{"family":"Resolution","fields":[],"tag":"Delivered"}}},{"err":{"error":{"fields":[],"name":"AlreadyResolved"}}},{"ok":{"string":"one"}}]}} Ok((Ok(Delivered), Err(AlreadyResolved), Ok(\"one\")))
+> {"call":"stuck","args":[]}
+< {"failed":{"code":"control","kind":"runtime","message":"Deadlock: every task waits, and none waits on the host","span":null}}
 === conformance/extensions/cases/concurrency/exit-from-child.telos
 parse 47450208faad 5f3ff1172e11
 check: rejected

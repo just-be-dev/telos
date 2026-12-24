@@ -10,6 +10,7 @@ pub fn std_paths() -> Vec<str> {
         "std/codec"
         "std/display"
         "std/equal"
+        "std/inbox"
         "std/int"
         "std/iterate"
         "std/json"
@@ -37,6 +38,7 @@ pub fn std_source(path: str) -> Option<str> {
         "std/codec" => .Some(STD_CODEC.clone())
         "std/display" => .Some(STD_DISPLAY.clone())
         "std/equal" => .Some(STD_EQUAL.clone())
+        "std/inbox" => .Some(STD_INBOX.clone())
         "std/int" => .Some(STD_INT.clone())
         "std/iterate" => .Some(STD_ITERATE.clone())
         "std/json" => .Some(STD_JSON.clone())
@@ -1770,6 +1772,148 @@ impl<k, T, R> Equal<{ [k](T), ..R }> requires { payload: Equal<T>, rest: Equal<R
             ..ys => rest.equal(xs, ys)
         }
     }
+}
+"#
+
+const STD_INBOX: str = r#"// Actors as ordinary functions: a loop over an inbox of typed messages.
+//
+//     fn counter(inbox: Inbox<Count>) requires Mail<Count> {
+//         mut n = 0
+//         for message in inbox {
+//             match message {
+//                 Add(k) => {
+//                     n += k
+//                 }
+//                 Total(reply) => {
+//                     let _ = reply(n)
+//                 }
+//             }
+//         }
+//     }
+//
+// `serve(counter, fn { ... })` runs it beside the callback. There, `send(Add(1))` leaves a message and
+// `ask(Total)` waits for an answer. The type of a message says which inbox it goes to: the innermost
+// one for that type.
+
+// What the actor of an inbox answers. `send`, `ask` and `for` over an `Inbox` use it.
+pub effect Mail<M> =
+    | Send(message: M) -> ()
+    | Receive(give: Resolver<M?>) -> ()
+    | Close -> ()
+    | Leave -> ()
+
+// The messages that nobody has read yet, and who waits for one. Nothing is kept for a reader that
+// left, so whoever asked it something hears `Abandoned`.
+impl Mailbox<M> for Mail<M> {
+    mut messages: List<M> = []
+    mut readers: List<Resolver<M?>> = []
+    mut closed = false
+    mut left = false
+    Send(message) => {
+        left == false ? {
+            messages = [..messages, message]
+            loop {
+                match readers {
+                    [give, ..rest] => {
+                        readers = rest
+                        match give(Some(message)) {
+                            Ok(Delivered) => {
+                                messages = []
+                                break
+                            }
+                            _ => ()
+                        }
+                    }
+                    [] => break
+                }
+            }
+        }
+    }
+    Receive(give) => match messages {
+        [message, ..rest] => match give(Some(message)) {
+            Ok(Delivered) => {
+                messages = rest
+            }
+            _ => ()
+        }
+        [] => match closed {
+            true => {
+                let _ = give(None)
+            }
+            false => {
+                readers = [..readers, give]
+            }
+        }
+    }
+    Close => {
+        closed = true
+        for give in readers {
+            let _ = give(None)
+        }
+        readers = []
+    }
+    Leave => {
+        left = true
+        messages = []
+    }
+}
+
+// The messages of the innermost `serve` for `M`, one after the other, until its callback is done.
+pub type Inbox<M> = | Inbox
+
+impl<M> Iterate<Inbox<M>, M, ()> requires Mail<M> {
+    Start(_) => ()
+    Next(_, _) => match receive() {
+        Some(message) => Some((message, ()))
+        None => None
+    }
+}
+
+// The next message, or `None` when there won't be any more.
+pub fn receive<M>() -> M? requires Mail<M> {
+    let next = Task.scope(fn {
+        let (message, give) = Task.Delegate
+        Mail<M>.Receive(give)
+        message.Join!
+    })
+    match next {
+        Ok(message) => message
+        Err(Abandoned) => None
+    }
+}
+
+// Leaves `message` for the actor and goes on.
+pub fn send<M>(message: M) requires Mail<M> {
+    Mail.Send(message)
+}
+
+// Sends the message that `question` makes of a resolver and waits for the answer. `Abandoned`: the
+// actor is done, or it can't answer any more.
+pub fn ask<M, A>(question: fn(Resolver<A>) -> M) -> Result<A, Abandoned> requires Mail<M> {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        Mail.Send(question(resolve))
+        answer.Join!
+    })
+}
+
+// Runs `body` while `use` runs. When `use` is done, `body` gets what was sent before and then the end
+// of its inbox.
+pub fn serve<M, A, R, U>(
+    body: fn(Inbox<M>) -> () requires { Mail<M>, R },
+    use: fn() -> A requires { Mail<M>, U }
+) requires { R, U } {
+    actor(Mailbox, fn {
+        Task.scope(fn {
+            let _ = Task.Fork(fn {
+                body(Inbox)
+                Mail<M>.Leave
+            })
+            let out = use()
+            Mail<M>.Close
+            out
+        })
+    })
 }
 "#
 

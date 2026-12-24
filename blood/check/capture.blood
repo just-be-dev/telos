@@ -311,6 +311,12 @@ fn CheckedTypes.performs(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
     out
 }
 
+/// Whether `e` is the resolver of a delegated task (§9).
+fn CheckedTypes.resolver(t: CheckedTypes, e: ast.Expr) -> bool {
+    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.prune(i) is .Union(n, _) && n == syntax.RESOLVER { return true } } }
+    false
+}
+
 /// The effect of the request that `e` describes; "" when it isn't known.
 fn CheckedTypes.request_effect(t: CheckedTypes, e: ast.Expr) -> str {
     let out = ""
@@ -1815,6 +1821,7 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     // Prelude `Task`, `List` and `Effect`, operations, qualified constructors.
     if callee.kind is .Member { object, name } {
         let object = object.view()
+        if name.name == syntax.DELEGATE { return a.delegate(object) }
         if name.name == "Fork" { if a.is_task_scope(object) { return a.fork(object, args) } }
         if object.kind is .Var(n) { if !a.is_bound(n) {
             if n == "Task" && !list_has(a.fns, "Task") && name.name == "scope" { return a.task_scope(callee, args, open) }
@@ -1858,6 +1865,12 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     // Of a function that a handler gave back only the type is known.
     if cv.call.is_none() && cv.roots.is_empty() && cv.puts.is_empty() { for e in a.checked.performs(callee) { if callee.kind is .Var(n) && !a.is_bound(n) { break }; cv.puts.push(Place { effect: .Some(e.clone()), ..anywhere() }) } }
     let vals = a.args(args)
+    // Nothing tells which scope waits for the answer, so it may not depend on any (§6.4). The type is enough to see that, wherever the
+    // resolver came from.
+    if a.checked.resolver(callee) {
+        for i in 0..vals.len() { if vals[i] is .Some(v) { if args[i] is .Expr(x) { let _ = a.transfer(v, anywhere().ctx, x.span, "The answer given to a resolver") } } }
+        return Val {}
+    }
     if a.names_function(callee, "actor") && vals.len() == 2 { if vals[0] is .Some(v) { if a.fiber_local(v) is .Some(what) {
         a.diag(CAPTURE, "An actor runs its implementation on a task of its own, so the implementation cannot use $what (§9.4.2)", callee.span)
     } } }

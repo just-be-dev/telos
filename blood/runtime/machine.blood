@@ -53,7 +53,7 @@ fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
             M_TRANSFER => leave(mut m)?
             _ => {
                 if !between_turns(m) { fail internal(mut m, "the run has ended") }
-                if !switch_task(mut m)? {
+                if !switch_task(mut m)? && !abandon_tasks(mut m) {
                     if load_request(mut m) { return OUT_SUSPENDED }
                     let dead = trap(mut m, "control", "Deadlock: every task waits, and none waits on the host", 0)
                     // Even a release waits.

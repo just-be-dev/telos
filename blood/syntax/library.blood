@@ -107,9 +107,96 @@ fn declared_name(d: ast.Decl) -> str {
     id.name.clone()
 }
 
+/// `Task.Delegate`, as the runtime has it. It takes `outcome` and `abandoned()` below.
+pub const DELEGATE: str = "#Delegate"
+/// The hidden constructor of a `Resolver`. Only a program that delegates a task has it.
+pub const FINISH: str = "#Finish"
+/// The type of a resolver. A value of it is called like a function, and has `Waiting`.
+pub const RESOLVER: str = "Resolver"
+pub const RESOLUTION: str = "Resolution"
+pub const ALREADY_RESOLVED: str = "AlreadyResolved"
+
+/// Added to a program that delegates a task (§9). `outcome` makes the answer of a resolver of whether the task got the value (0), had
+/// no use for it any more (1) or was resolved before (2).
+const DELEGATE_DECLARATIONS: str = """
+type Resolution = | Delivered | Cancelled
+
+error AlreadyResolved
+
+error Abandoned
+
+type Resolver<A> = | Finish(finish: fn(A) -> Int)
+
+fn outcome(code: Int) {
+    match code {
+        0 => Ok(Resolution.Delivered)
+        1 => Ok(Resolution.Cancelled)
+        _ => AlreadyResolved
+    }
+}
+
+fn abandoned() {
+    Err(Abandoned)
+}
+"""
+
+/// Lower every `Task.Delegate` of `program`, and `tasks.Delegate` of a `Task.scope(fn(tasks) { ... })`, and add the declarations of
+/// their resolvers if there was one. A name that the program declares itself stays its own.
+fn link_delegate(mut program: ast.Program) {
+    let declared: Set<str> = Set.new()
+    for d in program.decls { let _ = declared.insert(declared_name(d)) }
+    if declared.contains("Task") { return }
+    let scopes: Set<str> = Set.new()
+    let _ = scopes.insert("Task")
+    let used = false
+    visit_expressions(mut program) { e => if scope_name(e) is .Some(n) { let _ = scopes.insert(n.clone()) } }
+    visit_expressions(mut program) { e =>
+        if e.kind is .Member { object, name } && name.name == "Delegate" {
+            if object.view().kind is .Var(n) && scopes.contains(n) {
+                let at = e.span
+                let args: Vec<ast.Expr> = []
+                args.push(var("#outcome", at))
+                args.push(call(var("#abandoned", at), [], at, at))
+                e.kind = call(node(.Member { object: Box.new(var(n, at)), name: ident(DELEGATE, at) }, at), move args, at, at).kind
+                used = true
+            }
+        }
+    }
+    if !used { return }
+    for d in move parse_fixed("<telos library: Task>", DELEGATE_DECLARATIONS, 0) {
+        if declared.contains(declared_name(d)) { continue }
+        match move d {
+            .Fn(moved) => {
+                let f = move moved
+                f.name.name = "#${f.name.name}"
+                program.decls.push(.Fn(move f))
+            }
+            .Type(moved) => {
+                let t = move moved
+                t.body = hide_alternative(std.mem.replace(mut t.body, .Union([])), "Finish", FINISH)
+                program.decls.push(.Type(move t))
+            }
+            .Error(t) => program.decls.push(.Error(move t))
+            _ => {}
+        }
+    }
+}
+
+/// The name that `Task.scope(fn(name) { ... })` gives the scope.
+fn scope_name(e: ast.Expr) -> Option<str> {
+    let .Call { callee, args, .. } = e.kind else { return .None }
+    let .Member { object, name } = callee.view().kind else { return .None }
+    let .Var(n) = object.view().kind else { return .None }
+    if n != "Task" || name.name != "scope" || args.len() != 1 { return .None }
+    let .Expr(f) = args[0] else { return .None }
+    let .Lambda(l) = f.kind else { return .None }
+    if l.view().params.len() == 1 { .Some(l.view().params[0].name.name.clone()) } else { .None }
+}
+
 /// Lower every `File.open(path, use)` call of `program` and, if there was one, add the library
 /// declarations. Returns whether it did. A program that declares a `File` of its own is not changed.
 pub fn link(mut program: ast.Program) -> bool {
+    link_delegate(mut program)
     for d in program.decls { if declared_name(d) == FILE { return false } }
     let used = false
     visit_expressions(mut program) { e => if lower(mut e) { used = true } }
@@ -205,7 +292,7 @@ pub fn iterate_declarations(base: u32) -> Vec<ast.Decl> {
             }
             .Type(moved) => {
                 let d = move moved
-                d.body = hide_view_alternative(std.mem.replace(mut d.body, .Union([])))
+                d.body = hide_alternative(std.mem.replace(mut d.body, .Union([])), "ReversedView", REVERSED_VIEW)
                 decls.push(.Type(move d))
             }
             .Effect(d) => decls.push(.Effect(move d))
@@ -235,7 +322,7 @@ fn hidden_name(name: str) -> str {
     }
 }
 
-fn hide_view_alternative(move body: ast.TypeBody) -> ast.TypeBody {
+fn hide_alternative(move body: ast.TypeBody, from: str, to: str) -> ast.TypeBody {
     match move body {
         .Alias(t) => .Alias(move t)
         .Union(alternatives) => {
@@ -243,7 +330,7 @@ fn hide_view_alternative(move body: ast.TypeBody) -> ast.TypeBody {
             for alt in move alternatives {
                 match move alt {
                     .Ctor { name, fields, span } => {
-                        let shown = if name.name == "ReversedView" { ident(REVERSED_VIEW, name.span) } else { name.clone() }
+                        let shown = if name.name == from { ident(to, name.span) } else { name.clone() }
                         out.push(.Ctor { name: move shown, fields: move fields, span })
                     }
                     .Spread(t) => out.push(.Spread(move t))

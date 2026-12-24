@@ -1207,6 +1207,26 @@ contract cf41017f74f8
 bindings f3dc26d99fbb 8dbd9bd4ea53 999c46f69703
 > {"call":"main","args":[]}
 < {"tuple":[{"bool":false},{"string":"[Added((hidden, Ada)), Removed(hidden)]"}]} (false, \"[Added((hidden, Ada)), Removed(hidden)]\")
+=== examples/std/job-queue.telos
+parse 2985a3f6397e
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  inbox.Mailbox: inbox.Mailbox for inbox.Mail
+  inbox.ask: fn(fn(Resolver<'a>) -> 'b) -> Result<'a, Abandoned>
+  impl Iterate#3945: impl Iterate#3945 for Iterate
+  job_queue: fn(inbox.Inbox<JobMsg>) -> ()
+  main: fn() -> Result<(Result<String, Abandoned>, Result<(Result<String, Abandoned>, Result<String, Abandoned>), Abandoned>), Never>
+  inbox.receive: fn() -> 'a?
+  inbox.send: fn('a) -> ()
+  inbox.serve: fn(fn(inbox.Inbox<'a>) -> (), fn() -> 'b) -> Result<'b, Never>
+signatures 705fa63a9d81
+format same
+artifact v5 8694 54e28b320578
+contract 4ffa6cca3fcf
+bindings refused 71ea1bb3bf84 refused
+> {"call":"main","args":[]}
+< {"ok":{"tuple":[{"ok":{"string":"resize photo"}},{"ok":{"tuple":[{"ok":{"string":"send mail"}},{"ok":{"string":"make a backup"}}]}}]}} Ok((Ok(\"resize photo\"), Ok((Ok(\"send mail\"), Ok(\"make a backup\")))))
 === examples/std/leaderboard.telos
 parse 70e71a9bdbf8
 check: verified

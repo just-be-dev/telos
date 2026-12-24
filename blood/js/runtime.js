@@ -1359,7 +1359,7 @@ function burst() {
         break;
       default:
         if (!betweenTurns()) throw internal("the run has ended");
-        if (!switchTask()) {
+        if (!switchTask() && !abandonTasks()) {
           if (M.sched.host.length > 0) return SUSPENDED;
           const dead = trap(
             "control",
@@ -1563,6 +1563,7 @@ const $b = {
   bracket: new Builtin("bracket", "bracket", 3),
   caused_by: new Builtin("caused_by", "caused_by", 2),
   scope: new Builtin("scope", "Task.scope", 1),
+  delegate: new Builtin("delegate", "Task.Delegate", 2, -1),
   fork: new Builtin("fork", "Task.Fork", 1, -1),
   actor: new Builtin("actor", "actor", 2),
   seconds: new Builtin("seconds", "seconds", 1),
@@ -1752,6 +1753,10 @@ function builtin(d, f, args, site, capture) {
       return wait(() => taskScope(a, site));
     case "fork":
       return wait(() => taskFork(f.id, a, site));
+    case "delegate":
+      return taskDelegate(f.id, a, b, site);
+    case "resolve":
+      return wait(() => resolveDelegated(f.id, a, site));
     case "actor":
       return wait(() => startActor(a, b, site));
   }
@@ -1875,9 +1880,7 @@ function resumeBuiltin(f) {
       return runSetup(f.config);
     case ACTOR_REPLY:
       pop();
-      if (f.to !== null) {
-        if (settleWait(f.to, { kind: W_VALUE, branch: 0, value: v })) flush();
-      }
+      if (f.to !== null && settleWait(f.to, { kind: W_VALUE, branch: 0, value: v })) flush();
       return serve(f.service);
   }
   throw internal(`a frame of kind ${f.kind} received a value`);
@@ -2258,7 +2261,7 @@ const enterBody = (body, env, v) => settle(body(0, env, v), false, false);
 
 /** Select operation `name` of `v`, and perform it if it takes no arguments. `build`: describe it instead. */
 function $member(d, v0, name, build, site) {
-  if (v0 instanceof Builtin && (v0.what === "task" || v0.what === "task scope"))
+  if (v0 instanceof Builtin && ["task", "task scope", "resolve"].includes(v0.what))
     return taskMember(v0, name, site);
   const v = resolveDeferred(v0);
   let effect;
@@ -2840,6 +2843,7 @@ const TS_RUNNING = 1;
 const TS_PARKED = 2;
 const TS_DONE = 3; // exited: its exit can be observed until its scope closes
 const TS_GONE = 4;
+const TS_DELEGATED = 5; // has no body: its resolver ends it, or its scope does
 
 const CN_NONE = 0;
 const CN_REQUESTED = 1;
@@ -2879,6 +2883,13 @@ class Task {
     /** The decisions that observe its exit, with their branches. */
     this.joiners = [];
     this.span = 0;
+    /**
+     * Of a delegated task: whether its resolver was called, what makes the resolver's answers, and a wait of whoever
+     * has the resolver, as last looked up.
+     */
+    this.resolved = false;
+    this.outcome = null;
+    this.held = null;
   }
 }
 class Decision {
@@ -2902,6 +2913,8 @@ class Sched {
     /** The outstanding host requests, in issue order: `{ id, decision, branch, effect, op, args }`. */
     this.host = [];
     this.requests = 0;
+    /** The delegated tasks that nobody resolved yet, in the order they were made. */
+    this.delegated = new Set();
     /** What the host has not been told: requests issued, and ids of those withdrawn. */
     this.issued = [];
     this.withdrawn = [];
@@ -2968,6 +2981,7 @@ function requestCancel(root) {
   const work = [root];
   while (work.length > 0) {
     const task = work.pop();
+    if (task.state === TS_DELEGATED) resolveTask(task, EX_CANCELLED, $U);
     if (task.state >= TS_DONE || task.cancel !== CN_NONE) continue;
     task.cancel = CN_REQUESTED;
     const running = task === M.sched.current;
@@ -3042,6 +3056,7 @@ function closeScope(scope) {
     return null;
   }
   for (const c of scope.children) {
+    M.sched.delegated.delete(c);
     c.state = TS_GONE;
     c.exit = EX_NONE;
     c.value = $U;
@@ -3079,6 +3094,113 @@ function exitCurrent(exit, value) {
     if (closing !== null) settleWait(closing, { kind: W_SETTLED });
   }
   flush();
+}
+
+// --- delegated tasks (delegate.blood) -------------------------------------------------------------------
+//
+// Whoever waits for a task without a body hears that it is abandoned once no other task can still resolve it. That is
+// looked up when every task waits. Garbage collection has no say.
+
+function taskDelegate(target, outcome, abandoned, site) {
+  const scope = scopeNamed(target, "Delegate", site);
+  const { current, delegated } = M.sched;
+  if (!scope.open || scope.owner !== current) throw misuse("NotScopeOwner");
+  const task = new Task(M.sched.tasks++, "", scope);
+  task.state = TS_DELEGATED;
+  task.value = abandoned;
+  task.outcome = outcome;
+  scope.children.push(task);
+  delegated.add(task);
+  return new $T2(new Builtin("task", "task", 0, task), new Builtin("resolve", "resolve", 1, task));
+}
+/** `resolve(v)`: tell `outcome` 0 if the task got `v`, 1 if nobody waits for it any more, 2 if this isn't the first call. */
+function resolveDelegated(task, v, site) {
+  let code = 2;
+  if (!task.resolved) {
+    task.resolved = true;
+    code = 1;
+    if (task.state === TS_DELEGATED) {
+      code = 0;
+      resolveTask(task, EX_SUCCESS, $Ok(v));
+      flush();
+    }
+  }
+  call(task.outcome, [code], site, true);
+}
+/** End a delegated task and wake its observers. */
+function resolveTask(task, exit, value) {
+  const { joiners } = task;
+  task.state = TS_DONE;
+  task.exit = exit;
+  task.value = value;
+  task.joiners = [];
+  M.sched.delegated.delete(task);
+  for (const [d, branch] of joiners) settleWait(d, { kind: W_JOINED, branch, value, exit });
+}
+/**
+ * No task can run: answer who waits for a task that nobody else can resolve any more. False: there is none.
+ */
+function abandonTasks() {
+  const { delegated, mailboxes, root } = M.sched;
+  if (delegated.size === 0) return false;
+  const isHeld = (d) => d.held !== null && pending(d.held);
+  const waitsFor = (task, d) => d.joiners.some(([j]) => j.task === task && pending(j));
+  // Whoever had the resolver still has it, as long as it waits for the same thing.
+  const open = [...delegated].filter((d) => !isHeld(d) && d.joiners.some(([j]) => pending(j)));
+  if (open.length === 0) return false;
+  /** Whoever waits for `by` can reach `values`. `task` can't use a resolver of what it waits for itself. */
+  const hold = (values, by, task) => {
+    const found = reach(values);
+    for (const d of open) if (found.has(d) && !waitsFor(task, d)) d.held = by;
+  };
+  // A call that waits in front of an actor is the actor's to answer.
+  for (const mb of mailboxes) for (const s of mb.submissions) hold([s.value], s.from, null);
+  const work = [root];
+  while (work.length > 0) {
+    if (open.every(isHeld)) return false;
+    const task = work.pop();
+    const { k, ctx, pending: asked } = task.fiber;
+    const values = [k, ctx, asked];
+    for (const scope of task.scopes) {
+      values.push(...scope.failures);
+      for (const c of scope.children) if (c.state === TS_PARKED) work.push(c);
+    }
+    // What it waits for itself is not worth a look.
+    if (open.every((d) => isHeld(d) || waitsFor(task, d))) continue;
+    hold(values, task.decision, task);
+  }
+  // Whoever hears it goes on, and no longer waits as `held` says that it has another.
+  const gone = open.filter((d) => !isHeld(d));
+  for (const d of gone) resolveTask(d, EX_SUCCESS, d.value);
+  flush();
+  return gone.length > 0;
+}
+/** What a frame, a value or a continuation has that no code gets a resolver from. */
+const UNREAD = new Set(["scope", "service", "calls", "anchor"]);
+/** The delegated tasks whose resolvers can be reached from `work`. */
+function reach(work) {
+  const found = new Set();
+  const seen = new Set();
+  while (work.length > 0) {
+    const v = work.pop();
+    if (v === null || typeof v !== "object" || seen.has(v)) continue;
+    seen.add(v);
+    if (v instanceof Builtin) {
+      if (v.what === "resolve") found.add(v.id);
+      // Its value is still there to join.
+      else if (v.what === "task" && v.id.state === TS_DONE) work.push(v.id.value);
+    } else if (v.kind !== undefined && v.pc !== undefined) {
+      // The frame of a unit: only what it may still read (js/live.blood).
+      work.push(v.b);
+      const live = v.u.l?.[v.pc];
+      for (const i of live ?? v.v.keys()) work.push(v.v[i]);
+    } else if (v instanceof Effect || v instanceof Def || v instanceof Ctor || v instanceof Task) {
+      continue;
+    } else if (Array.isArray(v)) {
+      for (const x of v) work.push(x);
+    } else for (const key in v) if (!UNREAD.has(key)) work.push(v[key]);
+  }
+  return found;
 }
 
 function openMailbox() {
@@ -3326,14 +3448,24 @@ function taskScope(f, site) {
   );
 }
 
-/** `Task.Fork(f)`, in the innermost scope if `target` is -1. */
-function taskFork(target, f, site) {
+/** The open scope of the current task that `target` is, or the innermost one if it is -1. */
+function scopeNamed(target, member, site) {
   const own = M.sched === null ? [] : M.sched.current.forking;
   const scope = target === -1 ? own[own.length - 1] : target;
   if (scope === undefined)
-    throw trap("control", "Task.Fork outside a Task.scope of the current task", site);
+    throw trap("control", `Task.${member} outside a Task.scope of the current task`, site);
   if (!own.includes(scope))
-    throw trap("control", "tasks.Fork on a scope that has closed or belongs to another task", site);
+    throw trap(
+      "control",
+      `tasks.${member} on a scope that has closed or belongs to another task`,
+      site,
+    );
+  return scope;
+}
+
+/** `Task.Fork(f)`, in the innermost scope if `target` is -1. */
+function taskFork(target, f, site) {
+  const scope = scopeNamed(target, "Fork", site);
   const task = forkInto(scope, forkedFiber({ kind: TASK_START, f }));
   if (M.trace !== null) traceFork(task, null);
   give(new Builtin("task", "task", 0, task));
@@ -3358,6 +3490,9 @@ function forkedFiber(start) {
 function taskMember(v, name, site) {
   if (v.what === "task" && name === "Join") return wait(() => joinTask(v.id, site));
   if (v.what === "task scope" && name === "Fork") return new Builtin("fork", "Task.Fork", 1, v.id);
+  if (v.what === "task scope" && name === "#Delegate")
+    return new Builtin("delegate", "Task.Delegate", 2, v.id);
+  if (v.what === "resolve" && name === "Waiting") return v.id.state === TS_DELEGATED;
   throw trap("unknown-operation", `A ${v.name} has no member ${name}`, site);
 }
 function joinTask(target, site) {

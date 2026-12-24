@@ -12,6 +12,8 @@ pub struct Options {
 
 struct Compiler {
     metered: bool
+    /// Whether it makes tasks that somebody else resolves.
+    delegates: bool
     names: rt.Names
     units: Vec<Unit>
     /// The program's text: constants in front of the functions.
@@ -36,7 +38,7 @@ struct Compiler {
 /// The JavaScript of the program `p`, which `m` has loaded.
 pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core.Diagnostic } {
     let c = Compiler {
-        metered: o.metered, names: rt.Names.with_bodies(), units: [], heads: "", out: "", called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
+        metered: o.metered, delegates: symbol(m, syntax.FINISH) != rt.NO_SYM, names: rt.Names.with_bodies(), units: [], heads: "", out: "", called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
         defs: Set.new(), def_order: [], shapes: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], left: Set.new()
     }
     for g in m.globals { if rt.is_imm(g, rt.IMM_FN) { rt.walk_function(m, mut c.names, g >> 8, true) } }
@@ -156,7 +158,7 @@ fn builtin_ref(b: u64) -> str {
         rt.B_RANGE_BY => "by", rt.B_SCALARS => "scalars", rt.B_ITER_START => "iterate_start", rt.B_ITER_STEP => "iterate_step"
         rt.B_REV_START => "reverse_start", rt.B_REV_STEP => "reverse_step", rt.B_BOUNDARY => "boundary", rt.B_EFFECT_PERFORM => "effect_perform"
         rt.B_PERFORM => "perform", rt.B_BRACKET => "bracket", rt.B_CAUSED_BY => "caused_by", rt.B_TASK_SCOPE => "scope", rt.B_TASK_FORK => "fork"
-        rt.B_ACTOR => "actor", rt.B_SECONDS => "seconds", _ => ""
+        rt.B_ACTOR => "actor", rt.B_TASK_DELEGATE => "delegate", rt.B_SECONDS => "seconds", _ => ""
     }
     if b & 63 != rt.B_FIXED { return "$$b.$name" }
     let of: str = if rt.fixed_type(b) is .Some(t) { t.name() } else { "Int" }
@@ -245,7 +247,7 @@ fn function_value(m: rt.Machine, mut c: Compiler, u: u64) -> str {
 fn finish(mut c: Compiler) -> bool {
     let u = (try c.units.pop()).ok()
     let .Some(u) = u else { return false }
-    c.out.push(unit_text(u, c.metered))
+    c.out.push(unit_text(u, c.metered, c.delegates))
     u.points > 0 && !u.resumed
 }
 

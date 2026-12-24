@@ -1194,6 +1194,7 @@ fn loop_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
     let breaks = top(c).points + 1
     let continues = breaks + 1
     c.units[u].points = continues
+    c.units[u].loop_places.push(LoopPlaces { label: "$$B$n", breaks, continues })
     // What is checked before a loop stays checked in it, but not the other way round.
     let inside = mark(c)
     open_block(mut c)
@@ -1261,6 +1262,8 @@ fn leave_loop(m: rt.Machine, mut c: Compiler, node: u64) {
         return line(mut c, "${if is_break { "break" } else { "continue" }} $$B${l.label};")
     }
     let _ = c.left.insert((l.node, is_break))
+    let by = c.units[u + 1].name.clone()
+    c.units[u].left_by.push((move by, if is_break { l.breaks } else { l.continues }))
     // The units around a body are the ones below it, outermost first.
     line(mut c, "return $$jump($$s[${top(c).depth - (c.units.len() - 1 - u)}], ${if is_break { l.breaks } else { l.continues }}, ${v.text});")
 }

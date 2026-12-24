@@ -49,12 +49,7 @@ fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, op
 /// (§9). It may not capture a `mut` of its parent (§9.2), a `boundary` exit (§7.1) or its parent's
 /// scope (§9); what it retains must outlive the scope (§9 rule 3, §6.3).
 fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
-    let n = a.task_scopes.len()
-    let dest = if n == 0 { Ctx { frames: [], withs: [] } } else { a.task_scopes[n - 1].clone() }
-    // A scope that has a name may be one further out. `Task.Fork` uses the enclosing one, so a closure that calls it captures that.
-    if object.kind is .Var(name) { if a.lookup(if a.is_bound(name) { name.clone() } else { ENCLOSING_SCOPE.clone() }) is .Some(h) { if h is .Value(v) {
-        for r in v.roots { if a.scope_roots.contains(r.root) && a.roots[r.root].ctx.withs.len() < dest.withs.len() { dest = a.roots[r.root].ctx.clone() } }
-    } } }
+    let dest = a.scope_of(object)
     // The child body belongs to no enclosing scope of this task.
     let scopes = std.mem.replace(mut a.task_scopes, [])
     let vals = a.args(args)
@@ -75,6 +70,27 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
     let r = a.new_root(.Handle, TASK_HANDLE, dest)
     a.join_results.insert(r, result)
     Val.root(r)
+}
+
+/// Where the scope lives that `object` names: `Task` is the innermost one.
+fn Analyzer.scope_of(mut a: Analyzer, object: ast.Expr) -> Ctx {
+    let n = a.task_scopes.len()
+    let dest = if n == 0 { Ctx { frames: [], withs: [] } } else { a.task_scopes[n - 1].clone() }
+    // A scope that has a name may be one further out. `Task.Fork` uses the enclosing one, so a closure that calls it captures that.
+    if object.kind is .Var(name) { if a.lookup(if a.is_bound(name) { name.clone() } else { ENCLOSING_SCOPE.clone() }) is .Some(h) { if h is .Value(v) {
+        for r in v.roots { if a.scope_roots.contains(r.root) && a.roots[r.root].ctx.withs.len() < dest.withs.len() { dest = a.roots[r.root].ctx.clone() } }
+    } } }
+    dest
+}
+
+/// `Task.Delegate` or `tasks.Delegate`: a task that whoever has its resolver finishes. The handle stays in the scope as a child's does.
+/// The resolver may go anywhere, also out of the scope. What it's given is checked at each call (`Analyzer.call`), and joining the task
+/// gives nothing that depends on a scope.
+fn Analyzer.delegate(mut a: Analyzer, object: ast.Expr) -> Val {
+    let parts: Vec<Part> = []
+    part_set(mut parts, "0", Val.root(a.new_root(.Handle, TASK_HANDLE, a.scope_of(object))), false)
+    part_set(mut parts, "1", Val {}, false)
+    Val.composite(parts, "position ", "")
 }
 
 /// What the implementation `name` is as a value.

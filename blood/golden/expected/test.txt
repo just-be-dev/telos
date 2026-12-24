@@ -1738,6 +1738,46 @@ bindings 56120cb36c3d e00398ab283a 278c643c9c1d
 < {"tuple":[{"int":"7"},{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}}]} (7, Some(2))
 > {"call":"test_same_names","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"ok":{"int":"3"}},{"int":"1"},{"int":"500"}]} (Some(2), Ok(3), 1, 500)
+=== test/std/inbox.telos
+parse 81f0b10719f6
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  inbox.Mailbox: inbox.Mailbox for inbox.Mail
+  inbox.ask: fn(fn(Resolver<'a>) -> 'b) -> Result<'a, Abandoned>
+  ask_and_leave: fn() -> Result<'a, Abandoned | Late>
+  forgetful: fn(inbox.Inbox<Forgetful>) -> ()
+  impl Iterate#6994: impl Iterate#6994 for Iterate
+  job_queue: fn(inbox.Inbox<JobMsg>) -> ()
+  inbox.receive: fn() -> 'a?
+  inbox.send: fn('a) -> ()
+  inbox.serve: fn(fn(inbox.Inbox<'a>) -> (), fn() -> 'b) -> Result<'b, Never>
+  test_a_caller_that_left: fn() -> Result<(Result<'a, Abandoned | Late>, Result<Int, Abandoned>, Result<String, Abandoned>, Result<Int, Abandoned>), Never>
+  test_abandoned: fn() -> Result<(Result<Int?, Never>, Result<Int, Abandoned>), Never>
+  test_forgotten: fn() -> Result<(Result<(Int?, Int?, Result<Int, Abandoned>), Never>, Result<Int, Abandoned>), Never>
+  test_jobs: fn() -> Result<(Result<String, Abandoned>, Result<(Result<String, Abandoned>, Result<String, Abandoned>), Abandoned>), Never>
+  test_the_next_caller: fn() -> Result<Result<(Result<'a, Abandoned | Late>, Result<String, Abandoned>, Result<Int, Abandoned>), Abandoned>, Never>
+signatures db83217e5edc
+format same
+artifact v5 12209 d6e0b716efe8
+contract 7d2457bc9fd5
+bindings refused 7ae65e2122c6 refused
+> {"call":"ask_and_leave","args":[],"grant":["Mail@std/inbox"]}
+< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"ask_and_leave","args":[],"grant":["Mail@std/inbox"]}
+< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"test_a_caller_that_left","args":[]}
+< {"ok":{"tuple":[{"err":{"error":{"fields":[],"name":"Late"}}},{"ok":{"int":"1"}},{"ok":{"string":"resize photo"}},{"ok":{"int":"0"}}]}} Ok((Err(Late), Ok(1), Ok(\"resize photo\"), Ok(0)))
+> {"call":"test_abandoned","args":[]}
+< {"ok":{"tuple":[{"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}},{"err":{"error":{"fields":[],"name":"Abandoned"}}}]}} Ok((Ok(None), Err(Abandoned)))
+> {"call":"test_jobs","args":[]}
+< {"ok":{"tuple":[{"ok":{"string":"resize photo"}},{"ok":{"tuple":[{"ok":{"string":"send mail"}},{"ok":{"string":"make a backup"}}]}}]}} Ok((Ok(\"resize photo\"), Ok((Ok(\"send mail\"), Ok(\"make a backup\")))))
+> {"call":"test_the_next_caller","args":[]}
+< {"ok":{"tuple":[{"err":{"error":{"fields":[],"name":"Late"}}},{"ok":{"string":"resize photo"}},{"ok":{"int":"0"}}]}} Ok((Err(Late), Ok(\"resize photo\"), Ok(0)))
 === test/std/int.telos
 parse 6a486cd77a2b
 check: verified
@@ -3380,7 +3420,7 @@ format same
 === test/std/reject/unknown-module.telos
 parse 0bbf988ad594
 check: rejected
-:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 396 characters 4d81e1353ecf
+:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 407 characters 2ece1e78aa64
 format same
 === test/std/reject/view-capture.telos
 parse 4cfd9757ba56
