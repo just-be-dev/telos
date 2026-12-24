@@ -176,3 +176,31 @@ impl asking() for Ask requires Other {
 fn test_asking() {
     (body() given asking()) given plus(1)
 }
+
+// Resuming under another handler moves the body there, and with it who answers what its handler asks at the end.
+impl moving() for Ask requires Other {
+    mut seen = 0
+    Ask(n), k => k(n)
+    Get, k => {
+        seen += 1
+        match seen {
+            30 => (k(1) given plus(1000)) + 0
+            _ => k(1)
+        }
+    }
+    return(v) => Other.Put(v)
+}
+
+// expect: 1832
+fn test_moving() {
+    let work = fn {
+        mut total = 0
+        mut i = 0
+        while i < 60 {
+            total = total + Ask.Ask(i) + Ask.Get
+            i += 1
+        }
+        total
+    }
+    (work() given moving()) given plus(1)
+}

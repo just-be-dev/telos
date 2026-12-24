@@ -497,6 +497,75 @@ bindings c65df5a2d3cd e102e15a1a79 a934062784f9
 < {"int":"1"} 1
 > {"call":"total","args":[{"list":[]}]}
 < {"int":"0"} 0
+=== blood/programs/continuations.telos
+parse 69cae6dd48e0 058e31aaa4f3
+check: verified
+  asking: asking() for Ask
+  body: fn() -> Int
+  captured: captured() for Ask
+  chosen: chosen() for Ask
+  deep: fn(fn(Int) -> Int, Int) -> Int
+  dropped: dropped() for Ask
+  moving: moving() for Ask
+  never: fn(fn(Int) -> Int, Int) -> Int
+  once: fn(fn(Int) -> Int, Int) -> Int
+  partial: partial() for Ask
+  passed: passed() for Ask
+  plus: plus(Int) for Other
+  recorded: recorded() for Ask
+  renamed: renamed() for Ask
+  stored: stored() for Ask
+  test_asking: fn() -> Int
+  test_captured: fn() -> Int
+  test_chosen: fn() -> Int
+  test_dropped: fn() -> Int
+  test_moving: fn() -> Int
+  test_partial: fn() -> Int
+  test_passed: fn() -> Int
+  test_recorded: fn() -> Int
+  test_renamed: fn() -> Int
+  test_stored: fn() -> Int
+signatures 0c526c2eaef1
+format same
+artifact v4 7984 6687713f952d
+contract 7558b0c36df2
+bindings 97e878227c5f c18219c510a0 5171dd4ad6cf
+> {"call":"body","args":[],"grant":["Ask"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Ask","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Ask","op":"Get"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Ask","op":"Ask"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Ask","op":"Get"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Ask","op":"Ask"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Ask","op":"Get"}}
+> {"call":"body","args":[],"grant":["Ask"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Ask","op":"Ask"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"test_asking","args":[]}
+< {"int":"398"} 398
+> {"call":"test_captured","args":[]}
+< {"int":"2816"} 2816
+> {"call":"test_chosen","args":[]}
+< {"int":"215"} 215
+> {"call":"test_dropped","args":[]}
+< {"int":"40"} 40
+> {"call":"test_moving","args":[]}
+< {"int":"1832"} 1832
+> {"call":"test_partial","args":[]}
+< {"int":"62"} 62
+> {"call":"test_passed","args":[]}
+< {"int":"31"} 31
+> {"call":"test_recorded","args":[]}
+< {"int":"57"} 57
+> {"call":"test_renamed","args":[]}
+< {"int":"62"} 62
+> {"call":"test_stored","args":[]}
+< {"int":"62"} 62
 === blood/programs/every-effect.telos
 parse a8c834c9b8c6
 check: verified
