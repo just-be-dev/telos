@@ -118,6 +118,8 @@ pub struct Machine {
     /// The function record of each unit, or 0.
     pub unit_fun: Vec<u32>
     pub regions: Vec<Region>
+    /// In the order of their code.
+    pub bodies: Vec<GivenBody>
     pub labels: Vec<u64>
     pub requests: Vec<RequestSite>
     pub consts: Vec<u64>
@@ -183,7 +185,7 @@ pub fn Machine.new() -> Machine {
         heap: Vec.filled(65536, 0), hp: 1, gc_at: 131072
         mode: M_STOPPED, val: 0, k: 0, depth: 0, ctx: 0, prompt: 0
         t_kind: 0, t_val: 0, t_id: 0, t_to: 0, fuel: 0, grant: 0, tokens: 0, loans: 0
-        code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], regions: [], labels: [], requests: []
+        code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], regions: [], bodies: [], labels: [], requests: []
         consts: [], globals: [], ctors: [], ctor_info: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
         wild: 0, sym_row: 0, sym_source: 0, sym_state: 0, sym_wait: 0, sym_perform: 0
         args: [], work: [], rec: []
