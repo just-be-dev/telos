@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its run. Every push to main publishes its own module.
+concurrency:
+  group: wasm-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,23 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Install the pinned Blood compiler and the WebAssembly linker
-        env:
-          # As in blood.yml and scripts/build-wasm.sh: change them together.
-          BLOOD_VERSION: 0.0.20
-          BLOOD_SHA256: 84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
-        run: |
-          set -euo pipefail
-          archive=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
-          (cd "$RUNNER_TEMP" && echo "$BLOOD_SHA256  $archive" | sha256sum --check)
-          home=$HOME/.blood/toolchains/v$BLOOD_VERSION
-          mkdir -p "$home"
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$home"
-          echo "$home" >> "$GITHUB_PATH"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends clang lld
-          clang --version; wasm-ld --version
+      - uses: ./.github/actions/blood
+      # scripts/build-wasm.sh takes the newest Clang and wasm-ld. The runner's image has both.
       - run: node scripts/wasm-artifact.ts update
       - run: node scripts/wasm-artifact.ts check --rebuild
       - name: Exercise clean and cached site builds with local release assets
@@ -55,21 +45,6 @@ jobs:
           JS
           node scripts/wasm-artifact.ts check
           node scripts/ensure-wasm.ts
-      - run: scripts/build-wasm.sh runtime
-      - run: node scripts/wasm-size.ts --no-build
-      # Two JavaScript suites compile programs with it.
-      - run: blood build telos.main -o out/telos
-        working-directory: blood
-      - uses: actions/upload-artifact@v4
-        with:
-          name: telos-wasm-modules
-          path: target/wasm/*.wasm
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: telos-command
-          path: blood/out/telos
-          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: telos-wasm
@@ -78,9 +53,29 @@ jobs:
             artifacts/telos.wasm.json
           if-no-files-found: error
 
+  # What the JavaScript suites use besides: the runtime-only module, and the command, which compiles programs for two of
+  # them. blood.yml tests the command, built as it ships.
+  runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: scripts/build-wasm.sh runtime
+      - run: blood build telos.main --dev -o out/telos
+        working-directory: blood
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telos-runtime
+          path: |
+            target/wasm/telos-runtime.wasm
+            blood/out/telos
+          if-no-files-found: error
+
   # The JavaScript suites on the module this commit would publish.
   test:
-    needs: build
+    needs: [build, runtime]
     runs-on: ubuntu-latest
     env:
       TELOS_WASM: ${{ github.workspace }}/target/wasm/telos.wasm
@@ -94,17 +89,17 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v4
         with:
-          name: telos-wasm-modules
-          path: target/wasm
+          name: telos-runtime
       - uses: actions/download-artifact@v4
         with:
-          name: telos-command
-          path: blood/out
+          name: telos-wasm
+          path: target/wasm
       - run: chmod +x blood/out/telos
       - run: npm install --global bun@1.4.3
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: npx vitest run
       - run: node --test 'test/**/*.test.js'
+      - run: node scripts/wasm-size.ts --no-build
 
   # What a deploy runs before Cloudflare is involved, in the image the Projects runner uses.
   site:

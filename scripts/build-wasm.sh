@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# A new version can break the port: change it with .github/workflows.
+# A new version can break the port: change it with .github/actions/blood.
 blood_version=0.0.20
 
 flavor="${1:-full}"

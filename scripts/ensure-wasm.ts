@@ -30,7 +30,7 @@ async function ensure(): Promise<void> {
     console.log("Looking for this commit's Wasm build on GitHub Releases");
   }
 
-  // Deploys and CI start on the same push, and CI publishes about four minutes later.
+  // Deploys and CI start on the same push, and CI publishes about two minutes later.
   // The name holds the digest of this checkout's sources, so a commit that main has
   // moved past still finds its own module.
   const name = releaseName();
