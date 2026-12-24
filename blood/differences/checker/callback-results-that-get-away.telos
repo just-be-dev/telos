@@ -1,0 +1,105 @@
+effect Counter =
+    | Next -> Int
+
+impl Fixed(n: Int) for Counter {
+    Next => n
+}
+
+effect Shelf =
+    | Put(f: fn() -> Int) -> ()
+    | Take -> fn() -> Int
+
+impl Held for Shelf {
+    mut held = fn { 0 }
+    Put(f) => {
+        held = f
+    }
+    Take => held
+}
+
+impl Making(make: fn() -> fn() -> Int) for Shelf {
+    Put(_) => ()
+    Take => make()
+}
+
+fn respond<A>(reply: Resolver<A>, make: fn() -> A) {
+    let _ = reply(make())
+}
+
+fn shelve(make: fn() -> fn() -> Int) requires Shelf {
+    Shelf.Put(make())
+}
+
+fn as_an_answer() {
+    Task.scope(fn {
+        let (answer, reply) = Task.Delegate
+        {
+            respond(reply, fn { fn { c.Next } })
+        } given Fixed(1) as c
+        match answer.Join {
+            Ok(f) => f()
+            Err(_) => 0
+        }
+    })!
+}
+
+fn to_a_handler() {
+    {
+        {
+            shelve(fn { fn { c.Next } })
+        } given Fixed(1) as c
+        Shelf.Take()
+    } given Held
+}
+
+fn into_a_cell() {
+    mut kept = fn { 0 }
+    let keep = fn(make) { kept = make() }
+    {
+        keep(fn { fn { c.Next } })
+    } given Fixed(1) as c
+    kept()
+}
+
+fn one_level_deeper() {
+    mut kept = fn { 0 }
+    let keep = fn(make) { kept = make()() }
+    {
+        keep(fn { fn { fn { c.Next } } })
+    } given Fixed(1) as c
+    kept()
+}
+
+fn by_an_implementation() {
+    Task.scope(fn {
+        let (answer, reply) = Task.Delegate
+        {
+            respond(reply, fn { Shelf.Take }) given Making(fn { fn { c.Next } })
+        } given Fixed(1) as c
+        match answer.Join {
+            Ok(f) => f()
+            Err(_) => 0
+        }
+    })!
+}
+
+// What a callback returns runs in a task.
+impl Counting for Counter {
+    mut n = 0
+    Next => {
+        n += 1
+        n
+    }
+}
+
+fn in_a_task(make: fn() -> fn() -> Int) {
+    Task.scope(fn {
+        Task.Fork(make()).Join
+    })!
+}
+
+fn state_for_a_task() {
+    {
+        in_a_task(fn { fn { c.Next } })
+    } given Counting as c
+}

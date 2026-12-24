@@ -84,6 +84,12 @@ impl FixedLend<A>(first: A) for Lend<A> {
 "#)
     ("put(", r#"fn put(z) { Store.Put(z) }
 "#)
+    ("store(", r#"fn store(get) { Store.Put(get()) }
+"#)
+    ("respond(", r#"fn respond<A>(reply: Resolver<A>, get: fn() -> A) {
+    let _ = reply(get())
+}
+"#)
     ("File.open", r#"impl Disk for File {
     Open(path) => Ok(1)
     ReadLine(handle) => Ok("")
@@ -263,12 +269,16 @@ struct Sink {
     /// Whether a task runs what gets out (§9).
     shares: bool = false
     raises: bool = false
+    /// Whether a `Result` joins the one that it comes back in (§9.6), so that it isn't what the way says.
+    joins: bool = false
     /// Whether a clause can do it.
     clause: bool = false
 }
 
 fn sinks() -> Vec<Sink> {
     let shelf = "} given FixedStore(@d)"
+    let waits = "Task.scope(fn {\n    let (answer, reply) = Task.Delegate\n    let z = "
+    let joined = "\n    match answer.Join {\n        Ok(y) => y\n        Err(_) => @d\n    }\n})!"
     [
         Sink { name: "nowhere", inside: "@u", crosses: false, clause: true }
         Sink { name: "as the result", inside: "@x", result: true, clause: true }
@@ -289,5 +299,9 @@ fn sinks() -> Vec<Sink> {
         Sink { name: "into a task", before: "Task.scope(fn(all) {\n    let z = ", inside: "all.Fork(fn { @u })\n7", after: "\n    7\n})!", shares: true }
         Sink { name: "into a cell by a function stored later", before: "mut out = @d\nlet z = ", inside: "mut keep = fn(z) { () }\nlet run = fn { keep(@x) }\nkeep = fn(z) { out = z }\nrun()\n7", out: "out" }
         Sink { name: "into a cell in a callback given itself", before: "mut out = fn {\n    let z = @d\n    @w\n}\nlet z = ", inside: "selfish(fn(g) {\n    out = g\n    @u\n})\n7", out: "out()", uses: true }
+        Sink { name: "into a cell by what a callback returns", before: "mut out = @d\nlet save = fn(get) { out = get() }\nlet z = ", inside: "save(fn { @x })\n7", out: "out" }
+        Sink { name: "to a handler by what a callback returns", before: "{\n    let z = ", inside: "store(fn { @x })\n7", after: "\n    Store.Get\n$shelf" }
+        Sink { name: "as an answer", before: "$waits", inside: "let _ = reply(@x)\n7", after: "$joined", joins: true }
+        Sink { name: "as an answer by what a callback returns", before: "$waits", inside: "respond(reply, fn { @x })\n7", after: "$joined", joins: true }
     ]
 }

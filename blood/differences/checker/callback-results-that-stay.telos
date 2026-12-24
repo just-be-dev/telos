@@ -1,0 +1,79 @@
+effect Counter =
+    | Next -> Int
+
+impl Fixed(n: Int) for Counter {
+    Next => n
+}
+
+effect Total =
+    | Add(n: Int) -> ()
+    | Sum -> Int
+
+impl Adding for Total {
+    mut sum = 0
+    Add(n) => {
+        sum += n
+    }
+    Sum => sum
+}
+
+fn respond<A>(reply: Resolver<A>, make: fn() -> A) {
+    let _ = reply(make())
+}
+
+fn pass_on<A>(reply: Resolver<A>, make: fn() -> A) {
+    respond(reply, make)
+}
+
+// The number leaves, not the installation that the callback uses.
+fn main() {
+    Task.scope(fn {
+        let (first, reply_first) = Task.Delegate
+        let (second, reply_second) = Task.Delegate
+        let (third, reply_third) = Task.Delegate
+        {
+            respond(reply_first, fn { c.Next })
+            // Which of the two it is isn't known, but both give a number.
+            let either = match c.Next {
+                1 => fn { c.Next + 1 }
+                _ => fn { 5 }
+            }
+            pass_on(reply_second, either)
+            respond(reply_third, fn {
+                let n = c.Next + 2
+                fn { n }
+            })
+        } given Fixed(1) as c
+        match (first.Join, second.Join, third.Join) {
+            (Ok(a), Ok(b), Ok(f)) => (a, b, f())
+            _ => (0, 0, 0)
+        }
+    })!
+}
+
+fn add(make: fn() -> Int) {
+    Total.Add(make())
+}
+
+fn numbers() {
+    {
+        {
+            add(fn { c.Next })
+            for make in [fn { c.Next }, fn { 7 }] {
+                add(make)
+            }
+        } given Fixed(1) as c
+        Total.Sum
+    } given Adding
+}
+
+// An exit gives nothing back, so nothing of it is kept.
+impl Leaving(exit) for Counter {
+    Next, resume => exit(-1)
+}
+
+fn leaves() {
+    boundary(fn(exit) {
+        Counter.Next + 1 given Leaving(exit)
+    })
+}
