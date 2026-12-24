@@ -1,0 +1,134 @@
+// A base for agents: a model, the tools it may call, and the loop between them. See the
+// README.md.
+//
+// The tools are the operations of an effect you declare, and an agent is a function:
+//
+//     fn editor(question: String) {
+//         let settings = { instructions: "You edit files.", turns: 20 }
+//         agent.ask(settings, Protocol<Files>.request, question)
+//     }
+
+import std/codec.{DecodeError}
+import std/json.{Json}
+import std/protocol.{Operation, Protocol, perform_encoded}
+
+// A tool the model wants to use. `id` ties the answer to it.
+pub type Call = { id: String, tool: String, arguments: Json }
+
+// What the model says in one turn. Without calls it is done.
+pub type Reply = { text: String, calls: List<Call> }
+
+// `Gave` is what the tool answered, an `Err` included. `Refused` says why the call was not made:
+// there is no such tool, or the arguments don't fit it.
+pub type Answer =
+    | Gave(Json)
+    | Refused(String)
+
+// `Returned` has the id of a call and its answer.
+pub type Message =
+    | User(String)
+    | Assistant(Reply)
+    | Returned(String, Answer)
+
+// `turns` is how often the model may reply before the loop gives up.
+pub type Settings = { instructions: String, turns: Int }
+
+// Everything the model gets to see.
+pub type Prompt = { instructions: String, messages: List<Message>, tools: List<Operation> }
+
+// No reply came back, or one that makes no sense.
+pub error ModelFailed(reason: String)
+
+// The model. The host answers it, or an implementation of yours: a script in a test, or one
+// that asks an outer Model and retries, counts or picks another account.
+pub effect Model =
+    | Generate(prompt: Prompt) -> Result<Reply, ModelFailed>
+
+// `Stopped` has the reason of a `ModelFailed`.
+pub type End =
+    | Answered(String)
+    | OutOfTurns
+    | Stopped(String)
+
+// The whole conversation, however it ended. Run it again to go on.
+pub type Run = { messages: List<Message>, end: End }
+
+// Carries `conversation` on until the model answers without a call. Each reply is one turn, and
+// its calls run one after the other. Requires `Model` and the effect behind `tools`, which
+// is `Protocol<ThatEffect>.request`.
+pub fn run<F, R>(
+    settings: Settings,
+    tools: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
+    conversation: List<Message>
+) {
+    let catalog = Protocol<F>.catalog(8)
+    mut messages = conversation
+    for _ in 1..settings.turns {
+        match Model.Generate({ instructions: settings.instructions, messages: messages, tools: catalog }) {
+            Err(ModelFailed(reason)) => return { messages: messages, end: Stopped(reason) }
+            Ok(reply) => {
+                match repeated(messages, reply.calls) {
+                    Some(id) => return { messages: messages, end: Stopped("call id {id} is used twice") }
+                    None => ()
+                }
+                messages = [..messages, Assistant(reply)]
+                match reply.calls {
+                    [] => return { messages: messages, end: Answered(reply.text) }
+                    calls => for call in calls {
+                        messages = [..messages, Returned(call.id, dispatch(tools, call))]
+                    }
+                }
+            }
+        }
+    }
+    { messages: messages, end: OutOfTurns }
+}
+
+pub error Unanswered(reason: String)
+
+// One question in a conversation of its own, and only the answer. This is how an agent asks
+// another one.
+pub fn ask<F, R>(
+    settings: Settings,
+    tools: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
+    question: String
+) {
+    match run(settings, tools, [User(question)]).end {
+        Answered(text) => Ok(text)
+        OutOfTurns => Unanswered("no answer after {settings.turns} turns")
+        Stopped(reason) => Unanswered(reason)
+    }
+}
+
+// A request is only performed once its name and arguments are right.
+fn dispatch<F, R>(
+    tools: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
+    call: Call
+) {
+    match tools(call.tool, call.arguments) {
+        Ok(request) => Gave(perform_encoded(request))
+        Err(DecodeError(reason)) => Refused(reason)
+    }
+}
+
+// The first id of `calls` that was there before. Its answer would be taken for the other one's.
+fn repeated(messages: List<Message>, calls: List<Call>) -> String? {
+    mut ids: List<String> = []
+    for message in messages {
+        match message {
+            Returned(id, _) => {
+                ids = [..ids, id]
+            }
+            _ => ()
+        }
+    }
+    for call in calls {
+        for id in ids {
+            id == call.id ? {
+                return Some(id)
+            }
+        }
+        ids = [..ids, call.id]
+    }
+    None
+}

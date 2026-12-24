@@ -1431,6 +1431,190 @@ contract 6adc0d569b79
 bindings 07e6e9d9d10b c1e81d6b1855 095a53283860
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
+=== lib/agent/agent.telos
+parse c7cd8b7a777c
+check: verified
+  ask: fn({ instructions: String, turns: Int }, fn(String, json.Json) -> Result<Effect<'a>, codec.DecodeError>, String) -> Result<String, Unanswered>
+  dispatch: fn(fn(String, json.Json) -> Result<Effect<'a>, codec.DecodeError>, { arguments: json.Json, id: String, tool: String }) -> Answer
+  impl Codec#10216: impl Codec#10216 for codec.Codec
+  impl Codec#10422: impl Codec#10422 for codec.Codec
+  impl Codec#11117: impl Codec#11117 for codec.Codec
+  impl Codec#11298#structAnswer_0: impl Codec#11298#structAnswer_0 for codec.Codec
+  impl Codec#11298#structAnswer_1: impl Codec#11298#structAnswer_1 for codec.Codec
+  impl Codec#11298#structEnd_0: impl Codec#11298#structEnd_0 for codec.Codec
+  impl Codec#11298#structEnd_1: impl Codec#11298#structEnd_1 for codec.Codec
+  impl Codec#11298#structEnd_2: impl Codec#11298#structEnd_2 for codec.Codec
+  impl Codec#11298#json_0.structJson: impl Codec#11298#json_0.structJson for codec.Codec
+  impl Codec#11298#json_1.structJson: impl Codec#11298#json_1.structJson for codec.Codec
+  impl Codec#11298#json_2.structJson: impl Codec#11298#json_2.structJson for codec.Codec
+  impl Codec#11298#json_3.structJson: impl Codec#11298#json_3.structJson for codec.Codec
+  impl Codec#11298#json_4.structJson: impl Codec#11298#json_4.structJson for codec.Codec
+  impl Codec#11298#json_5.structJson: impl Codec#11298#json_5.structJson for codec.Codec
+  impl Codec#11298#json_6.structJson: impl Codec#11298#json_6.structJson for codec.Codec
+  impl Codec#11298#structMessage_0: impl Codec#11298#structMessage_0 for codec.Codec
+  impl Codec#11298#structMessage_1: impl Codec#11298#structMessage_1 for codec.Codec
+  impl Codec#11298#structMessage_2: impl Codec#11298#structMessage_2 for codec.Codec
+  impl Codec#11298#codec_0.structSchema: impl Codec#11298#codec_0.structSchema for codec.Codec
+  impl Codec#11298#codec_1.structSchema: impl Codec#11298#codec_1.structSchema for codec.Codec
+  impl Codec#11298#codec_10.structSchema: impl Codec#11298#codec_10.structSchema for codec.Codec
+  impl Codec#11298#codec_11.structSchema: impl Codec#11298#codec_11.structSchema for codec.Codec
+  impl Codec#11298#codec_2.structSchema: impl Codec#11298#codec_2.structSchema for codec.Codec
+  impl Codec#11298#codec_3.structSchema: impl Codec#11298#codec_3.structSchema for codec.Codec
+  impl Codec#11298#codec_4.structSchema: impl Codec#11298#codec_4.structSchema for codec.Codec
+  impl Codec#11298#codec_5.structSchema: impl Codec#11298#codec_5.structSchema for codec.Codec
+  impl Codec#11298#codec_6.structSchema: impl Codec#11298#codec_6.structSchema for codec.Codec
+  impl Codec#11298#codec_7.structSchema: impl Codec#11298#codec_7.structSchema for codec.Codec
+  impl Codec#11298#codec_8.structSchema: impl Codec#11298#codec_8.structSchema for codec.Codec
+  impl Codec#11298#codec_9.structSchema: impl Codec#11298#codec_9.structSchema for codec.Codec
+  impl Codec#5534: impl Codec#5534 for codec.Codec
+  impl Codec#5711: impl Codec#5711 for codec.Codec
+  impl Codec#5880: impl Codec#5880 for codec.Codec
+  impl Codec#6064: impl Codec#6064 for codec.Codec
+  impl Codec#6248: impl Codec#6248 for codec.Codec
+  impl Codec#6503: impl Codec#6503 for codec.Codec
+  impl Codec#6902: impl Codec#6902 for codec.Codec
+  impl Codec#7424: impl Codec#7424 for codec.Codec
+  impl Codec#7859: impl Codec#7859 for codec.Codec
+  impl Fields#9567: impl Fields#9567 for codec.Fields
+  impl Fields#9682: impl Fields#9682 for codec.Fields
+  impl Protocol#12593: impl Protocol#12593 for protocol.Protocol
+  impl Protocol#12713#codec_0.structCodec: impl Protocol#12713#codec_0.structCodec for protocol.Protocol
+  impl Protocol#12713#codec_1.structCodec: impl Protocol#12713#codec_1.structCodec for protocol.Protocol
+  impl Protocol#12713#codec_2.structCodec: impl Protocol#12713#codec_2.structCodec for protocol.Protocol
+  impl Protocol#12713#structModel_0: impl Protocol#12713#structModel_0 for protocol.Protocol
+  impl Protocol#12713#protocol_0.structProtocol: impl Protocol#12713#protocol_0.structProtocol for protocol.Protocol
+  impl Protocol#12713#protocol_1.structProtocol: impl Protocol#12713#protocol_1.structProtocol for protocol.Protocol
+  and 2 more 2102e052d862
+  and 19 imported 4efc2fd9c5ab
+signatures e6aa6cee2a21
+format same
+artifact v5 79816 b18fec68a1a5
+contract 8d1379a37fa9
+bindings 07314b6afad7 47831f617f43 fd36b28b858a
+=== lib/agent/agent_test.telos
+parse 95d44d1f5401
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Echo: Echo(String) for agent.Model
+  Flaky: Flaky(Int) for agent.Model
+  NoWaiting: NoWaiting for Wait
+  Notes: Notes for Files
+  Researcher: Researcher for Team
+  Retried: Retried(fn(Int) -> Int?) for agent.Model
+  Script: Script(List<{ calls: List<{ arguments: json.Json, id: String, tool: String }>, text: String }>) for agent.Model
+  Untouched: Untouched for Files
+  answers: fn(List<agent.Message>) -> List<(String, agent.Answer)>
+  asks_team: fn(String) -> { calls: List<{ arguments: json.Json, id: String, tool: String }>, text: String }
+  chat: fn(inbox.Inbox<Said>) -> ()
+  edit: fn(Int, List<agent.Message>) -> { end: agent.End, messages: List<agent.Message> }
+  found: fn(String) -> agent.Answer
+  impl Assert#41306: impl Assert#41306(String) for test.Assert
+  impl Assert#42464: impl Assert#42464 for test.Assert
+  impl Codec#17069: impl Codec#17069 for codec.Codec
+  impl Codec#17246: impl Codec#17246 for codec.Codec
+  impl Codec#17415: impl Codec#17415 for codec.Codec
+  impl Codec#17599: impl Codec#17599 for codec.Codec
+  impl Codec#17783: impl Codec#17783 for codec.Codec
+  impl Codec#18038: impl Codec#18038 for codec.Codec
+  impl Codec#18437: impl Codec#18437 for codec.Codec
+  impl Codec#18959: impl Codec#18959 for codec.Codec
+  impl Codec#19394: impl Codec#19394 for codec.Codec
+  impl Codec#21751: impl Codec#21751 for codec.Codec
+  impl Codec#21957: impl Codec#21957 for codec.Codec
+  impl Codec#22652: impl Codec#22652 for codec.Codec
+  impl Codec#22833#agent_0.structAnswer: impl Codec#22833#agent_0.structAnswer for codec.Codec
+  impl Codec#22833#agent_1.structAnswer: impl Codec#22833#agent_1.structAnswer for codec.Codec
+  impl Codec#22833#agent_0.structEnd: impl Codec#22833#agent_0.structEnd for codec.Codec
+  impl Codec#22833#agent_1.structEnd: impl Codec#22833#agent_1.structEnd for codec.Codec
+  impl Codec#22833#agent_2.structEnd: impl Codec#22833#agent_2.structEnd for codec.Codec
+  impl Codec#22833#inbox_0.structInbox: impl Codec#22833#inbox_0.structInbox for codec.Codec
+  impl Codec#22833#json_0.structJson: impl Codec#22833#json_0.structJson for codec.Codec
+  impl Codec#22833#json_1.structJson: impl Codec#22833#json_1.structJson for codec.Codec
+  impl Codec#22833#json_2.structJson: impl Codec#22833#json_2.structJson for codec.Codec
+  impl Codec#22833#json_3.structJson: impl Codec#22833#json_3.structJson for codec.Codec
+  impl Codec#22833#json_4.structJson: impl Codec#22833#json_4.structJson for codec.Codec
+  impl Codec#22833#json_5.structJson: impl Codec#22833#json_5.structJson for codec.Codec
+  impl Codec#22833#json_6.structJson: impl Codec#22833#json_6.structJson for codec.Codec
+  impl Codec#22833#agent_0.structMessage: impl Codec#22833#agent_0.structMessage for codec.Codec
+  impl Codec#22833#agent_1.structMessage: impl Codec#22833#agent_1.structMessage for codec.Codec
+  impl Codec#22833#agent_2.structMessage: impl Codec#22833#agent_2.structMessage for codec.Codec
+  impl Codec#22833#structResolution_0: impl Codec#22833#structResolution_0 for codec.Codec
+  impl Codec#22833#structResolution_1: impl Codec#22833#structResolution_1 for codec.Codec
+  impl Codec#22833#structResolver_0: impl Codec#22833#structResolver_0 for codec.Codec
+  impl Codec#22833#structResult_0_1: impl Codec#22833#structResult_0_1 for codec.Codec
+  impl Codec#22833#structResult_0_2: impl Codec#22833#structResult_0_2 for codec.Codec
+  and 177 more 7e25b09ac2b0
+  and 66 imported d43907d48742
+signatures c9289b88bd1e
+format same
+artifact v5 534159 f28d12ff08b7
+contract b06639763b0b
+bindings refused 294d9b5bea07 refused
+> {"call":"answers","args":[{"list":[]}]}
+< {"list":[]} []
+> {"call":"asks_team","args":[{"string":"ab"}]}
+< {"opaque":"{ calls: [{ arguments: Object([(\"question\", Text(\"ab\"))]), id: \"1\", tool: \"Research\" }], text: \"\" }"} { calls: [{ arguments: Object([(\"question\", Text(\"ab\"))]), id: \"1\", tool: \"Research\" }], text: \"\" }
+> {"call":"asks_team","args":[{"string":""}]}
+< {"opaque":"{ calls: [{ arguments: Object([(\"question\", Text(\"\"))]), id: \"1\", tool: \"Research\" }], text: \"\" }"} { calls: [{ arguments: Object([(\"question\", Text(\"\"))]), id: \"1\", tool: \"Research\" }], text: \"\" }
+> {"call":"asks_team","args":[{"string":"a é\n"}]}
+< {"opaque":"{ calls: [{ arguments: Object([(\"question\", Text(\"a é\\n\"))]), id: \"1\", tool: \"Research\" }], text: \"\" }"} { calls: [{ arguments: Object([(\"question\", Text(\"a é\\n\"))]), id: \"1\", tool: \"Research\" }], text: \"\" }
+> {"call":"edit","args":[{"int":"0"},{"list":[]}],"grant":["Files","Model@agent"]}
+< {"opaque":"{ end: OutOfTurns, messages: [] }"} { end: OutOfTurns, messages: [] }
+> {"call":"found","args":[{"string":"ab"}]}
+< {"variant":{"family":"Answer@agent","fields":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Ok"},{"variant":{"family":"Json@std/json","fields":[{"string":... 285 characters c80849722c32
+> {"call":"found","args":[{"string":""}]}
+< {"variant":{"family":"Answer@agent","fields":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Ok"},{"variant":{"family":"Json@std/json","fields":[{"string":... 281 characters 89a153947ae1
+> {"call":"found","args":[{"string":"a é\n"}]}
+< {"variant":{"family":"Answer@agent","fields":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Ok"},{"variant":{"family":"Json@std/json","fields":[{"string":... 292 characters 94fa6528129d
+> {"call":"lead","args":[{"string":"ab"}],"grant":["Model@agent","Team"]}
+< {"suspended":{"args":[{"opaque":"{ instructions: \"You lead.\", messages: [User(\"ab\")], tools: [{ answer: SString, arguments: SObject([(\"question\", SString)]), name: \"Research\" }] }"}],"effect":"Model@agent","op":"Generate"}}
+> {"resume":{"err":{"error":{"name":"ModelFailed@agent","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"Unanswered@agent"}}} Err(Unanswered(\"\"))
+> {"call":"lead","args":[{"string":"ab"}],"grant":["Model@agent","Team"]}
+< {"suspended":{"args":[{"opaque":"{ instructions: \"You lead.\", messages: [User(\"ab\")], tools: [{ answer: SString, arguments: SObject([(\"question\", SString)]), name: \"Research\" }] }"}],"effect":"Model@agent","op":"Generate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"lead","args":[{"string":""}],"grant":["Model@agent","Team"]}
+< {"suspended":{"args":[{"opaque":"{ instructions: \"You lead.\", messages: [User(\"\")], tools: [{ answer: SString, arguments: SObject([(\"question\", SString)]), name: \"Research\" }] }"}],"effect":"Model@agent","op":"Generate"}}
+> {"call":"lead","args":[{"string":"a é\n"}],"grant":["Model@agent","Team"]}
+< {"suspended":{"args":[{"opaque":"{ instructions: \"You lead.\", messages: [User(\"a é\\n\")], tools: [{ answer: SString, arguments: SObject([(\"question\", SString)]), name: \"Research\" }] }"}],"effect":"Model@agent","op":"Generate"}}
+> {"call":"main","args":[]}
+< {"ok":{"string":"15 passed, 0 failed, 0 skipped, 15 total"}} Ok(\"15 passed, 0 failed, 0 skipped, 15 total\")
+> {"call":"reads","args":[{"string":"ab"}]}
+< {"opaque":"{ calls: [{ arguments: Object([(\"path\", Text(\"notes\"))]), id: \"ab\", tool: \"Read\" }], text: \"\" }"} { calls: [{ arguments: Object([(\"path\", Text(\"notes\"))]), id: \"ab\", tool: \"Read\" }], text: \"\" }
+> {"call":"reads","args":[{"string":""}]}
+< {"opaque":"{ calls: [{ arguments: Object([(\"path\", Text(\"notes\"))]), id: \"\", tool: \"Read\" }], text: \"\" }"} { calls: [{ arguments: Object([(\"path\", Text(\"notes\"))]), id: \"\", tool: \"Read\" }], text: \"\" }
+> {"call":"reads","args":[{"string":"a é\n"}]}
+< {"opaque":"{ calls: [{ arguments: Object([(\"path\", Text(\"notes\"))]), id: \"a é\\n\", tool: \"Read\" }], text: \"\" }"} { calls: [{ arguments: Object([(\"path\", Text(\"notes\"))]), id: \"a é\\n\", tool: \"Read\" }], text: \"\" }
+> {"call":"say","args":[{"string":"ab"}],"grant":["Mail@std/inbox"]}
+< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"ab"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"say","args":[{"string":"ab"}],"grant":["Mail@std/inbox"]}
+< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"ab"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"say","args":[{"string":""}],"grant":["Mail@std/inbox"]}
+< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":""},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"say","args":[{"string":"a é\n"}],"grant":["Mail@std/inbox"]}
+< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"a é\n"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"says","args":[{"string":"ab"}]}
+< {"opaque":"{ calls: [], text: \"ab\" }"} { calls: [], text: \"ab\" }
+> {"call":"says","args":[{"string":""}]}
+< {"opaque":"{ calls: [], text: \"\" }"} { calls: [], text: \"\" }
+> {"call":"says","args":[{"string":"a é\n"}]}
+< {"opaque":"{ calls: [], text: \"a é\\n\" }"} { calls: [], text: \"a é\\n\" }
+> {"call":"tests","args":[]}
+< {"list":[{"opaque":"{ name: \"run\", tests: [{ body: <closure>, name: \"calls tools until there is an answer\", skip: false }, { body: <closure>, name: \"answers every call of a reply, ... 2651 characters 23ca63d0666d
+> {"call":"uses","args":[{"string":"ab"},{"string":""},{"list":[]}]}
+< {"opaque":"{ calls: [{ arguments: Object([]), id: \"ab\", tool: \"\" }], text: \"\" }"} { calls: [{ arguments: Object([]), id: \"ab\", tool: \"\" }], text: \"\" }
+> {"call":"uses","args":[{"string":""},{"string":"a é\n"},{"list":[{"tuple":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Text","fields":[{"string":""}]}}]},{"tuple":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}]}]}
+< {"opaque":"{ calls: [{ arguments: Object([(\"ab\", Text(\"\")), (\"\", Array([]))]), id: \"\", tool: \"a é\\n\" }], text: \"\" }"} { calls: [{ arguments: Object([(\"ab\", Text(\"\")), (\"\", Array([]))]), id: \"\", tool: \"a é\\n\" }], text: \"\" }
 === lib/ui/telos/component.telos
 parse ee4bb9e68421
 check: verified
