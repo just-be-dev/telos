@@ -1,0 +1,230 @@
+/// The real checker, runtime and embedding, bound to meaning.blood: the host's every order of answers and cancellations for one
+/// program.
+namespace scopes
+
+struct Host {
+    p: Program
+    /// Also give two events at one delivery point.
+    pairs: bool
+}
+
+fn replay(p: Program, did: Vec<Act>) -> Run {
+    let r = begin(p)
+    for a in did { let _ = r.act(a) }
+    r
+}
+
+impl verify.Model<Seen, Act> for Host {
+    fn init(m: Host, mut out: Vec<Seen>) { out.push(begin(m.p).seen.clone()) }
+    fn actions(m: Host, s: Seen, mut out: Vec<Act>) {
+        for n in s.waits {
+            out.push(.Answer(n))
+            // A release's request stays after a cancel: once is enough.
+            if !s.trace.contains(Note.Cancelled { n, waits: true }) { out.push(.Cancel(n)) }
+        }
+        if m.pairs && !s.did.any({ a => !(a is .Answer(_)) }) { for x in s.waits { for y in s.waits { if x != y {
+            out.push(.AnswerCancel(x, y))
+            out.push(.CancelAnswer(x, y))
+            out.push(.AnswerBoth(x, y))
+        } } } }
+        // What the last act settled is refused from now on, and everything once the run is over.
+        let i = s.trace.len()
+        while i > 0 {
+            i -= 1
+            let (n, over) = match s.trace[i] { .Answered(n) | .Gone(n) => (n, true), .Cancelled { n, waits } => (n, !waits), .Asked { n, .. } => (n, false) }
+            if over { out.push(.Answer(n)); out.push(.Cancel(n)) }
+            if s.end == "" && !(s.trace[i] is .Gone(_)) && s.did.len() > 0 && first(s.did[s.did.len() - 1]) == n { break }
+        }
+    }
+    fn step(m: Host, s: Seen, a: Act) -> Option<Seen> {
+        let r = replay(m.p, s.did)
+        if r.act(a) { .Some(r.seen.clone()) } else { .None }
+    }
+    fn check(m: Host, s: Seen, mut out: Vec<verify.FailureId>) {
+        let law = broken_law(m.p, s)
+        if law != "" { out.push(verify.FailureId.invariant("$law: ${show_seen(s)}", .Custom("law"))) }
+    }
+}
+
+fn first(a: Act) -> u64 { match a { .Answer(n) | .Cancel(n) | .AnswerCancel(n, _) | .AnswerBoth(n, _) | .CancelAnswer(n, _) => n } }
+
+impl verify.Named<Act> for Host { fn action_name(_m: Host, a: Act) -> str { show_act(a) } }
+
+fn show_act(a: Act) -> str {
+    match a {
+        .Answer(n) => "answer $n"
+        .Cancel(n) => "cancel at $n"
+        .AnswerCancel(x, y) => "answer $x with cancel at $y"
+        .CancelAnswer(x, y) => "cancel at $x with answer $y"
+        .AnswerBoth(x, y) => "answer $x with $y"
+    }
+}
+
+/// One program on the real runtime.
+struct Real {
+    program: embed.Program
+    /// The run; empty once it is over.
+    run: Vec<embed.Execution>
+    tokens: Map<u64, embed.Token>
+    seen: Seen
+}
+
+fn Real.start(mut x: Real) {
+    x.seen = nothing_seen()
+    x.tokens = Map.new()
+    x.run.clear()
+    if move (try x.program.start("main", [], ["Net"], embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })) is .Ok(e) { x.run.push(move e) }
+    let _ = x.run[0].take_issued()
+}
+
+fn number_of(o: embed.Outstanding) -> u64 { if o.request.args[0] is .Int(n) { (try std.num.parse_u64(n.digits.clone())).ok() ?? 0 } else { 0 } }
+
+impl verify.Sut<Seen, Act> for Real {
+    fn reset(mut x: Real) {
+        x.start()
+        x.go()
+    }
+    fn apply(mut x: Real, a: Act) fails { verify.Refused } {
+        match a {
+            .Answer(n) => x.answer(n)?
+            .Cancel(n) => x.cancel(n)?
+            .AnswerCancel(n, m) => { x.answer(n)?; x.cancel(m)? }
+            .CancelAnswer(n, m) => { x.cancel(n)?; x.answer(m)? }
+            .AnswerBoth(n, m) => {
+                let one = x.tokens.lookup(n) ?? embed.Token { execution: 0, index: 0 }
+                let two = x.tokens.lookup(m) ?? one
+                if (try x.run[0].complete_together([(one, .Unit), (two, .Unit)])).is_err() { fail verify.Refused {} }
+                for k in [n, m] { x.seen.trace.push(.Answered(k)) }
+            }
+        }
+        x.seen.did.push(a)
+        x.go()
+    }
+    fn observe(x: Real) -> Seen { x.seen.clone() }
+}
+
+fn Real.answer(mut x: Real, n: u64) fails { verify.Refused } {
+    let .Some(t) = x.tokens.lookup(n) else { fail verify.Refused {} }
+    if (try x.run[0].complete(t, .Unit)).is_err() { fail verify.Refused {} }
+    x.seen.trace.push(.Answered(n))
+}
+
+fn Real.cancel(mut x: Real, n: u64) fails { verify.Refused } {
+    let .Some(t) = x.tokens.lookup(n) else { fail verify.Refused {} }
+    let .Ok(how) = (try x.run[0].begin_cancel(t)) else { fail verify.Refused {} }
+    x.seen.trace.push(.Cancelled { n, waits: how is .Deferred })
+}
+
+/// Step until the run is over or waits for an `Ask`.
+fn Real.go(mut x: Real) {
+    loop {
+        x.step(std.u64.MAX)
+        if x.seen.end != "" { return }
+        let waited = false
+        for o in x.run[0].outstanding() { if o.request.op == "Log" { waited = (try x.answer(number_of(o))).is_ok() } }
+        if !waited { return }
+    }
+}
+
+/// Step, and note what the host can see. `false`: the budget ran out.
+fn Real.step(mut x: Real, budget: u64) -> bool {
+    let p = try x.run[0].step(budget)
+    for o in x.run[0].take_issued() {
+        x.seen.trace.push(.Asked { n: number_of(o), by: o.task.clone() })
+        x.tokens.insert(number_of(o), o.token)
+    }
+    let gone = [number_of(o) for o in x.run[0].take_withdrawn()]
+    gone.sort()
+    for n in gone { x.seen.trace.push(.Gone(n)) }
+    x.seen.waits = [number_of(o) for o in x.run[0].outstanding()]
+    match p {
+        .Ok(.Suspended(_)) => {}
+        .Ok(.Done(v)) => x.seen.end = v.display().replace("\"", "")
+        .Ok(.Cancelled) => x.seen.end = "cancelled"
+        .Ok(.Paused) => return false
+        .Err(e) => x.seen.end = "a defect: ${e.message()}"
+    }
+    if x.seen.end != "" { x.seen.causes = [c.display() for c in x.run[0].secondary_causes()] }
+    true
+}
+
+/// Run in the smallest steps, answering the oldest request whenever the run waits. After `calm` steps the host interrupts it, as
+/// soon as it may. `false`: the run was over first.
+fn Real.interrupted(mut x: Real, calm: u64) -> bool {
+    x.start()
+    let n: u64 = 0
+    let done = false
+    loop {
+        if n >= calm && !done {
+            done = (try x.run[0].interrupt()).ok() ?? false
+            // Not at a request: 0 stands for none.
+            if done { x.seen.trace.push(.Cancelled { n: 0, waits: true }) }
+        }
+        n += 1
+        if x.step(1) && x.seen.end == "" { let _ = (try x.answer(x.seen.waits[0])).ok() }
+        if x.seen.end != "" || n > 5_000 { return done }
+    }
+}
+
+/// What a search did, how the runs ended, and the last thing it found wrong.
+struct Tally { programs: u64 = 0, states: u64 = 0, ok: u64 = 0, failed: u64 = 0, cancelled: u64 = 0, wrong: str = "" }
+
+fn show_note(n: Note) -> str {
+    match n {
+        .Asked { n, by } => "$by asks $n"
+        .Answered(n) => "$n answered"
+        .Cancelled { n, waits } => "cancel at $n${if waits { ", which waits" } else { "" }}"
+        .Gone(n) => "$n gone"
+    }
+}
+
+fn show_seen(s: Seen) -> str { "${std.text.join([show_note(n) for n in s.trace], ", ")}; waits ${s.waits}; end ${s.end} ${s.causes}" }
+
+/// The program, checked and ready to run.
+fn Tally.real(mut t: Tally, p: Program) -> Option<Real> {
+    let got = matches.checked(written(p))
+    t.programs += 1
+    if move got.program is .Some(program) { return .Some(Real { program: move program, run: [], tokens: Map.new(), seen: nothing_seen() }) }
+    t.wrong = "refused: ${got.text}${got.refused}\n${written(p)}"
+    .None
+}
+
+fn Tally.ended(mut t: Tally, s: Seen) {
+    t.states += 1
+    if s.end == "ok" { t.ok += 1 } else if s.end == "cancelled" { t.cancelled += 1 } else if s.end != "" { t.failed += 1 }
+}
+
+/// Every run of one program: what the host sees is what meaning.blood says, and keeps the laws.
+fn Tally.every_run(mut t: Tally, steps: Vec<Do>, pairs: bool) {
+    let p = program(steps)
+    let .Some(sut) = t.real(p) else { return }
+    let sp = verify.spec<Host, Seen, Act>(Host { p: p.clone(), pairs })
+    let g = sp.try_explore(verify.ExploreOptions { name: "scopes" })
+    for i in 0..g.space.states_len() { if g.space.get_cloned(i) is .Some(s) { t.ended(s) } }
+    if g.verdict is .Violated { id, .. } {
+        t.wrong = "${id.text()}\n${written(p)}"
+        return
+    }
+    match sp.try_conform(g.space, mut sut, verify.ConformOptions { name: "scopes" }) {
+        .Proved(_) => {}
+        .Violated { detail, witness: .Edge { steps: acts, .. }, .. } => {
+            Real.reset(mut sut)
+            for a in acts { let _ = (try Real.apply(mut sut, a)).ok() }
+            t.wrong = "$detail, after ${std.text.join([show_act(a) for a in acts], ", ")}\nruntime: ${show_seen(sut.seen)}\nspec:    ${show_seen(replay(p, acts).seen)}\n${written(p)}"
+        }
+        _ => t.wrong = "nothing was proved\n${written(p)}"
+    }
+}
+
+/// One program in the smallest steps, interrupted after each of them.
+fn Tally.every_interrupt(mut t: Tally, steps: Vec<Do>) {
+    let p = program(steps)
+    let .Some(sut) = t.real(p) else { return }
+    for calm in 0..5_000 {
+        let done = sut.interrupted(calm)
+        t.ended(sut.seen)
+        let law = broken_law(p, sut.seen)
+        if law != "" { t.wrong = "$law, interrupted after $calm steps: ${show_seen(sut.seen)}\n${written(p)}" }
+        if !done { return }
+    }
+}

@@ -1,0 +1,181 @@
+/// The programs that are tried: every combination of a few bodies.
+namespace scopes
+
+fn hold(acquire: Vec<Do>, release: Vec<Do>, body: Vec<Do>) -> Do { .Bracket { acquire: acquire.clone(), release: release.clone(), body: body.clone() } }
+
+/// What a child that fails with `E(e)` can do. `Log`s are answered at once, `Ask`s in every order.
+fn plain(e: u64) -> Vec<Vec<Do>> { [[], [.Fail(e)], [.Ask(0)], [.Ask(0), .Fail(e)]] }
+
+/// The same, holding a resource.
+fn holding(e: u64) -> Vec<Vec<Do>> {
+    [
+        [hold([.Log(0)], [.Log(0)], [.Ask(0)])]
+        // A release that waits on the host.
+        [hold([.Log(0)], [.Ask(0)], [])]
+        [hold([.Log(0)], [.Ask(0)], [.Ask(0)])]
+        [hold([.Log(0)], [.Ask(0)], [.Fail(e)])]
+        // A release that fails.
+        [hold([.Log(0)], [.Ask(0), .Fail(e)], [.Ask(0)])]
+        // An acquire that waits.
+        [hold([.Ask(0)], [.Log(0)], [.Ask(0)])]
+        // Two resources.
+        [hold([.Log(0)], [.Log(0)], [hold([.Log(0)], [.Ask(0)], [.Ask(0)])])]
+    ]
+}
+
+/// What the parent does after its forks: `kids` of them.
+fn tails(kids: u64) -> Vec<Vec<Do>> {
+    let out: Vec<Vec<Do>> = [
+        []
+        [.Ask(0)]
+        [.Ask(0), .Fail(0)]
+        [.Ask(0), .Leave]
+        [.Leave]
+        [.Join(kids - 1), .Join(0)]
+        [.Look(0), .Ask(0)]
+        [hold([.Log(0)], [.Ask(0)], [.Join(0)])]
+    ]
+    out
+}
+
+/// A scope with these forks and this tail, and `boundary` around it.
+fn scoped(kids: Vec<Vec<Do>>, tail: Vec<Do>) -> Do {
+    let body: Vec<Do> = [.Fork(0, k.clone()) for k in kids]
+    for d in tail { body.push(d.clone()) }
+    .Boundary([.Scope(move body)])
+}
+
+fn kinds(e: u64) -> Vec<Vec<Do>> {
+    let out = plain(e)
+    for x in holding(e) { out.push(x.clone()) }
+    out
+}
+
+/// One child.
+fn ones() -> Vec<Vec<Do>> {
+    let out: Vec<Vec<Do>> = []
+    for x in kinds(1) { for tail in tails(1) { out.push([scoped([x.clone()], tail), .Log(0)]) } }
+    out
+}
+
+/// Two children. The second can also join the first.
+fn twos() -> Vec<Vec<Do>> {
+    let more = kinds(2)
+    more.push([.Join(0)])
+    more.push([.Look(0), .Ask(0)])
+    let out: Vec<Vec<Do>> = []
+    for x in kinds(1) { for y in more { for tail in tails(2) { out.push([scoped([x.clone(), y.clone()], tail), .Log(0)]) } } }
+    out
+}
+
+/// The same, but nothing holds a resource.
+fn plain_twos() -> Vec<Vec<Do>> {
+    let out: Vec<Vec<Do>> = []
+    for x in plain(1) { for y in plain(2) { for tail in tails(2) { out.push([scoped([x.clone(), y.clone()], tail), .Log(0)]) } } }
+    out
+}
+
+/// A child that holds a resource around a scope, beside one that fails.
+fn holders() -> Vec<Vec<Do>> {
+    let out: Vec<Vec<Do>> = []
+    for x in plain(1) { for tail in tails(1) {
+        out.push([scoped([[hold([.Log(0)], [.Log(0)], [scoped([x.clone()], tail)])], [.Ask(0), .Fail(2)]], []), .Log(0)])
+    } }
+    out
+}
+
+/// A child, beside another one, that opens a scope of its own.
+fn nested() -> Vec<Vec<Do>> {
+    let beside: Vec<Vec<Do>> = [[], [.Ask(0), .Fail(2)], [hold([.Log(0)], [.Ask(0)], [.Ask(0)])]]
+    let outer: Vec<Vec<Do>> = [[], [.Ask(0), .Leave], [.Join(0)]]
+    let out: Vec<Vec<Do>> = []
+    for x in kinds(1) { for inner in tails(1) { for y in beside { for tail in outer {
+        out.push([scoped([[scoped([x.clone()], inner), .Log(0)], y.clone()], tail), .Log(0)])
+    } } } }
+    out
+}
+
+/// A task that holds a resource around a scope, or opens one in a release, or a second one inside the first.
+fn around() -> Vec<Vec<Do>> {
+    let out: Vec<Vec<Do>> = []
+    for x in kinds(1) { for tail in tails(1) {
+        let s = scoped([x.clone()], tail)
+        out.push([hold([.Log(0)], [.Ask(0)], [s.clone()]), .Log(0)])
+        out.push([scoped([[hold([.Log(0)], [s.clone()], [.Ask(0)])], [.Ask(0), .Fail(2)]], []), .Log(0)])
+        out.push([scoped([x.clone()], [s.clone(), .Ask(0)]), .Log(0)])
+        // Here `exit` leaves both scopes and the resource.
+        let inner: Vec<Do> = [.Fork(0, x.clone())]
+        for d in tail { inner.push(d.clone()) }
+        out.push([scoped([[.Ask(0)]], [hold([.Log(0)], [.Ask(0)], [.Scope(move inner)])]), .Log(0)])
+    } }
+    out
+}
+
+/// Children, or the body itself, that call an actor.
+fn served() -> Vec<Vec<Do>> {
+    let out: Vec<Vec<Do>> = []
+    let callers: Vec<Vec<Do>> = [
+        [.Call(0)]
+        [.Call(0), .Call(0)]
+        [.Call(0), .Fail(1)]
+        [.Ask(0), .Fail(1)]
+        [hold([.Log(0)], [.Call(0)], [.Ask(0)])]
+        [hold([.Log(0)], [.Call(0)], [.Call(0)])]
+    ]
+    for x in callers {
+        out.push([.Serve(x.clone()), .Log(0)])
+        out.push([scoped([[.Serve(x.clone()), .Log(0)], [.Ask(0), .Fail(2)]], []), .Log(0)])
+        for y in callers { for tail in tails(2) {
+            out.push([.Serve([scoped([x.clone(), y.clone()], tail), .Log(0)]), .Log(0)])
+        } }
+        for tail in tails(1) { out.push([scoped([[.Serve([scoped([x.clone()], tail)])], [.Ask(0), .Fail(2)]], []), .Log(0)]) }
+    }
+    out
+}
+
+/// Part `i` of `of` of `twos`, `nested`, `around` and `served`.
+fn part(i: u64, of: u64) -> Vec<Vec<Do>> {
+    let all = twos()
+    all.append_move(nested())
+    all.append_move(around())
+    all.append_move(served())
+    // The factor spreads the large programs over the parts.
+    [all[j].clone() for j in 0..all.len() if j * 1009 % all.len() % of == i]
+}
+
+/// A random program: scopes and actors in children, in releases and in one another, with up to 16 steps, four of them `Ask`s.
+struct Draw { asks: u64 = 0, left: u64 = 16 }
+
+fn drawn(mut t: std.Tape) -> Vec<Do> {
+    let d = Draw {}
+    [.Serve([scoped([d.steps(mut t, 3, 0, false), d.steps(mut t, 3, 1, false)], d.steps(mut t, 2, 2, true)), .Log(0)]), .Log(0)]
+}
+
+/// Up to four steps, `deep` levels at most. `forks`: how many siblings it can join. `leaves`: a `boundary` is around it.
+fn Draw.steps(mut d: Draw, mut t: std.Tape, deep: u64, forks: u64, leaves: bool) -> Vec<Do> {
+    let out: Vec<Do> = []
+    for _ in 0..t.pick(4) + 1 {
+        if d.left == 0 { return out }
+        d.left -= 1
+        match t.pick(if deep == 0 { 5 } else { 10 }) {
+            0 | 1 => if d.asks < 4 {
+                d.asks += 1
+                out.push(if t.pick(3) == 0 { Do.Call(0) } else { Do.Ask(0) })
+            } else { out.push(.Log(0)) }
+            2 => out.push(.Log(0))
+            3 => if forks > 0 { out.push(if t.bool() { Do.Join(t.pick(forks)) } else { Do.Look(t.pick(forks)) }) }
+            4 => if t.pick(2) == 0 {
+                out.push(if leaves && t.bool() { Do.Leave } else { Do.Fail(t.pick(4)) })
+                return out
+            }
+            5 | 6 => out.push(hold(d.steps(mut t, 0, 0, false), d.steps(mut t, deep - 1, 0, false), d.steps(mut t, deep - 1, forks, leaves)))
+            7 => out.push(.Serve(d.steps(mut t, deep - 1, 0, false)))
+            _ => {
+                let kids: Vec<Vec<Do>> = []
+                for i in 0..t.pick(2) + 1 { kids.push(d.steps(mut t, deep - 1, i, false)) }
+                out.push(scoped(kids, d.steps(mut t, deep - 1, kids.len(), true)))
+            }
+        }
+    }
+    out
+}

@@ -4,7 +4,7 @@
 /// implementation and serves calls one at a time; once it is ready the installing task runs
 /// `f` with a forwarding capability innermost in its handler context, whose requests go to the
 /// owner's mailbox. When `f` returns, the owner stops after the calls already queued; leaving
-/// `f` early cancels it.
+/// `f` early cancels it. Cancelling the installing task does so only then, after the cleanup in `f`.
 ///
 /// A service is three mailboxes made together, named by the first: the calls, the stop signal
 /// and the owner's ready signal.
@@ -44,7 +44,7 @@ fn start_actor(mut m: Machine, config: u64, f: u64, site: u64) fails { Trap } {
     }
     ensure_tasks(mut m)?
     let id = current_task(mut m)?
-    let scope = open_scope(mut m)?
+    let scope = open_scope(mut m, true)?
     let service = open_mailbox(mut m)
     let _ = open_mailbox(mut m)
     let _ = open_mailbox(mut m)

@@ -478,7 +478,7 @@ test "one worker lost twice: calls, a wait, a command, errors, a release, a choi
     assert all_of(choice_book(), l)? == "1357 states, 152 lives, 640 harms, 59 journals"
 }
 test "one worker lost twice: two tasks, one of which fails" { assert all_of(race_book(), limits(1, 2, 1, 2))? == "8171 states, 1084 lives, 3692 harms, 262 journals" }
-test "one worker lost once: a failing task and another's release" { assert all_of(release_book(), limits(1, 1, 1, 2))? == "6197 states, 1899 lives, 676 harms, 338 journals" }
+test "one worker lost once: a failing task and another's release" { assert all_of(release_book(), limits(1, 1, 1, 2))? == "17071 states, 5593 lives, 1636 harms, 818 journals" }
 
 test "one worker lost once, with two dispatches" {
     let l = limits(1, 1, 2, 2)
@@ -497,16 +497,16 @@ test "two workers on a release and a choice" {
     assert all_of(choice_book(), limits(2, 0, 1, 1))? == "16218 states, 152 lives, 640 harms, 59 journals"
 }
 test "two workers on tasks" { assert all_of(race_book(), limits(2, 0, 0, 1))? == "20654 states, 212 lives, 734 harms, 62 journals" }
-test "two workers on tasks with a release" { assert all_of(release_book(), limits(2, 0, 0, 1))? == "16978 states, 197 lives, 696 harms, 51 journals" }
+test "two workers on tasks with a release" { assert all_of(release_book(), limits(2, 0, 0, 1))? == "47266 states, 439 lives, 1390 harms, 88 journals" }
 
-/// Two workers, one loss, a dispatch and a cancellation, for every program: a seed takes one of the 224 finished
+/// Two workers, one loss, a dispatch and a cancellation, for every program: a seed takes one of the 320 finished
 /// journals and tries every way to get there. All of them together are the whole space.
 test "two workers on the way to one finished journal" (seed: u64) {
     let l = limits(2, 1, 1, 1)
     let books = [report_book(), retry_book(), bracket_book(), choice_book(), race_book(), release_book()]
     let all: Vec<(u64, u64, Vec<u8>)> = []
     for i in 0..books.len() { for log in books[i].finished(l) { all.push((log.len(), i, log.clone())) } }
-    assert all.len() == 224
+    assert all.len() == 320
     // The shortest first.
     all.sort_by { a, b => a.0.cmp(b.0) }
     let (_, i, log) = all[seed % all.len()].clone()

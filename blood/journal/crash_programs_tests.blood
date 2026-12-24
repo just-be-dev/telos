@@ -95,9 +95,7 @@ fn race_book() -> Book {
     ])
 }
 
-/// A failing task cancels one inside a `bracket`, whose release then asks the host. Left out until the runtime
-/// lets a release finish that a failing sibling or the host cancels: `use:()` while `b` is pending, and
-/// `x:free` when only its own task ends.
+/// A failing task cancels one inside a `bracket`, whose release then asks the host.
 fn release_book() -> Book {
     Book.new("release", "${ASK_LOG}fn main() -> Result<Int, Boom> requires { Ask, Log } {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            bracket(fn { Log.Ev(\"get\") }, fn(_) { Log.Ev(\"free\") }, fn(_) { Log.Ev(\"use\") })\n        })\n        let b = Task.Fork(fn { Ask.Get(\"b\")! })\n        let n = b.Join!\n        a.Join\n        n\n    })!\n}\n", [
         "get 0.0/0 Log.Ev(\"get\")"
@@ -123,6 +121,17 @@ fn release_book() -> Book {
         "failing | free:() | =Err(Boom) | over"
         "cancelling | free:() | =cancelled | over"
         "cancelling | x:free | waits | cancelling"
+        "use b | use:() | ?free | free b"
+        "free b | free:() | | b"
+        "free b | b:Ok(1) | | free"
+        "free b | b:Err(Boom) | | failing"
+        "free b | x:b | | cancelling"
+        "free b | x:free | waits; -b | cancelling"
+        "b | b:Ok(1) | =Ok(1) | over"
+        "b | b:Err(Boom) | =Err(Boom) | over"
+        "b | x:b | =cancelled | over"
+        "failing | x:free | waits | cancelling"
+        "free | x:free | waits | cancelling"
     ])
 }
 

@@ -1,0 +1,16 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/machine.blood b/blood/runtime/machine.blood
+index ec0455a..418bf0d 100644
+--- a/blood/runtime/machine.blood
++++ b/blood/runtime/machine.blood
+@@ -132,6 +132,10 @@ fn leave(mut m: Machine) fails { Trap } {
+             pop(mut m)
+             return proceed(mut m, a >> 3, b, c, d)
+         }
++        if k == F_BRACKET && t == TR_CANCEL && m.sched.forked && m.sched.tasks[m.sched.current].forks > 0 {
++            pop(mut m)
++            continue
++        }
+         if k == F_BRACKET { return leave_bracket(mut m, NX_TRANSFER, raw(t), m.t_val, raw(m.t_id))? }
+         if k == F_TASK_SCOPE {
+             // Leaving a task scope cancels its children and waits for them.

@@ -38,7 +38,7 @@ fn Book.new(name: str, source: str, ops: Vec<str>, rules: Vec<str>) -> Book {
         let p = [std.text.trim(x) for x in r.split("|")]
         let does: Vec<u64> = [b.word(w) for w in p[2].split("; ") if w != "" && w != "waits"]
         let on = if p[1] == "" { 0 } else { b.word(p[1]) }
-        b.rules.push(Rule { from: place(mut b.states, p[0]), on, does: move does, waits: p[2] == "waits", to: place(mut b.states, p[3]) })
+        b.rules.push(Rule { from: place(mut b.states, p[0]), on, does: move does, waits: p[2].starts_with("waits"), to: place(mut b.states, p[3]) })
     }
     for i in 0..b.ops.len() { for n in 1..=DISPATCHES { let w = b.word("!${b.ops[i].name}$n"); b.ops[i].sends.push(w) } }
     b

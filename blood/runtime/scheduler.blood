@@ -96,6 +96,9 @@ struct TaskScope {
     /// The children's errors in exit order.
     failures: Vec<u64>
     open: bool
+    /// A cancellation of its owner leaves these children alone for now. They belong to a release, or are
+    /// an actor's owner, which serves the cleanup of the actor's callers and stops when control leaves it.
+    masked: bool
 }
 
 @derive(Copy)
@@ -268,14 +271,18 @@ fn reply(mut m: Machine, to: u64, value: u64) {
 // --- cancellation -----------------------------------------------------------------------------
 
 /// Request cancellation of `root` and its descendants. A parked task's decision is withdrawn;
-/// a ready or running one observes it at its next turn or wait.
+/// a ready or running one observes it at its next turn or wait. A task in a release goes on, still
+/// parked if it was, and unwinds once the release is over (`released`).
 fn request_cancel(mut m: Machine, root: u64) {
     let work: Vec<u64> = [root]
     while (try work.pop()).ok() is .Some(id) {
         let state = m.sched.tasks[id].state
         if state >= TS_DONE || m.sched.tasks[id].cancel != CN_NONE { continue }
         m.sched.tasks[id].cancel = CN_REQUESTED
-        if state == TS_PARKED {
+        if within(m, if id == m.sched.current { m.k } else { m.sched.tasks[id].fiber.k }, F_RELEASE) {
+            m.sched.tasks[id].cancel = CN_DELIVERED
+            if id == m.sched.current { m.cancel_requested = true } else { m.sched.tasks[id].fiber.cancel_requested = true }
+        } else if state == TS_PARKED {
             m.sched.tasks[id].cancel = CN_DELIVERED
             m.sched.tasks[id].generation = next_generation(m, id)
             m.sched.tasks[id].state = TS_READY
@@ -284,6 +291,7 @@ fn request_cancel(mut m: Machine, root: u64) {
         }
         for i in 0..m.sched.tasks[id].scopes.len() {
             let s = m.sched.tasks[id].scopes[i]
+            if m.sched.scopes[s].masked { continue }
             let n = m.sched.scopes[s].children.len()
             for j in 0..n { work.push(m.sched.scopes[s].children[n - 1 - j]) }
         }
@@ -306,10 +314,10 @@ fn take_cancellation(mut m: Machine, id: u64) -> bool {
 
 // --- scopes -------------------------------------------------------------------------------------
 
-fn open_scope(mut m: Machine) -> u64 fails { Trap } {
+fn open_scope(mut m: Machine, masked: bool) -> u64 fails { Trap } {
     let owner = current_task(mut m)?
     let id = m.sched.scopes.len()
-    m.sched.scopes.push(TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true })
+    m.sched.scopes.push(TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masked || releasing(m) })
     m.sched.tasks[owner].scopes.push(id)
     id
 }
@@ -352,7 +360,7 @@ fn close_scope(mut m: Machine, scope: u64, mut failures: Vec<u64>) -> bool fails
         m.sched.tasks[c].exit_value = UNIT
         m.sched.tasks[c].resume = wake_of(W_NONE)
     }
-    m.sched.scopes[scope] = TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: false }
+    m.sched.scopes[scope] = TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: false, masked: false }
     m.sched.tasks[owner].scopes.truncate(n - 1)
     true
 }
