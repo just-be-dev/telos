@@ -92,3 +92,24 @@ test "a file that was not there counts when it appears" {
         assert after(mut f, 3000) == 100 && f.names() == ["c"]
     }
 }
+
+test "a file that is emptied and then written counts once, and one that stays empty counts later" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let f = built()?
+        write("a", "")?
+        assert after(mut f, 500) == 0
+        write("a", "9")?
+        assert after(mut f, 3000) == 100 && f.names() == ["a"]
+        let g = built()?
+        write("b", "")?
+        assert after(mut g, 3000) == 1000 && g.names() == ["b"]
+        // One that was not there, and one that was empty all along.
+        let h = Files.new()
+        h.add("c", .None)
+        h.add_text("b", "")
+        write("c", "")?
+        assert after(mut h, 500) == 0
+        write("c", "3")?
+        assert after(mut h, 3000) == 100 && h.names() == ["c"]
+    }
+}

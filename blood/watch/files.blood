@@ -12,8 +12,9 @@ pub const LOOK_MS: u64 = 50
 /// How long the files must rest after a change: saves close together make one build.
 const QUIET_NS: u64 = 100_000_000
 
-/// How long a file must be missing to count as removed. Some editors delete it before they write it.
-const MISSING_NS: u64 = 1_000_000_000
+/// How long a file must be missing or empty to count as removed or emptied. Some editors delete it before they write it,
+/// and many empty it first.
+const GONE_NS: u64 = 1_000_000_000
 
 struct File {
     path: str
@@ -64,16 +65,17 @@ pub fn content_of(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } { .Some(std
 /// Look at the files. `true` once some differ from what was built and all have come to rest.
 pub fn Files.changed(mut f: Files) -> bool needs { std.sys.Fs, std.sys.Clock } {
     let now = std.sys.Clock.now()
-    let missing = false
+    let gone = false
     for i in 0..f.files.len() {
         let l = look(f.files[i].path)
-        if l is .Missing && f.files[i].built.is_some() { missing = true }
-        if l == f.files[i].seen { continue }
-        f.files[i].seen = l
-        f.since = now
-        if content_of(f.files[i].path) == f.files[i].built { let _ = f.differ.remove(i) } else { let _ = f.differ.insert(i) }
+        if l != f.files[i].seen {
+            f.files[i].seen = l
+            f.since = now
+            if content_of(f.files[i].path) == f.files[i].built { let _ = f.differ.remove(i) } else { let _ = f.differ.insert(i) }
+        }
+        if l is .Missing | .At { len: 0, .. } && f.differ.contains(i) { gone = true }
     }
-    !f.differ.is_empty() && now - f.since >= (if missing { MISSING_NS } else { QUIET_NS })
+    !f.differ.is_empty() && now - f.since >= (if gone { GONE_NS } else { QUIET_NS })
 }
 
 /// The paths that differ from what was built.
