@@ -1,0 +1,57 @@
+import modules/everyday
+
+// Every declaration here has a name that `everyday` uses for something else.
+fn seconds(n) {
+    n * 2
+}
+
+fn boundary(n) {
+    n + 1
+}
+
+fn bracket(n) {
+    n + 2
+}
+
+fn actor(n) {
+    n + 3
+}
+
+fn reversed(n) {
+    n + 4
+}
+
+effect File =
+    | Size -> Int
+
+impl Iterate for File {
+    Size => 5
+}
+
+type Task =
+    | Todo(String)
+    | Done
+
+error LoadError(code: Int)
+
+error FileNotFound(code: Int)
+
+type Option<A> =
+    | Some(A)
+    | None
+
+fn next(t: Task) -> Result<Int, LoadError | FileNotFound> {
+    match t {
+        Todo(what) => what == "" ? { Err(LoadError(1)) } ?? { Ok(File.Size) }
+        Done => Err(FileNotFound(2))
+    }
+}
+
+fn own() {
+    let first: Option<Int> = everyday.half(8)
+    (seconds(1), boundary(1), bracket(1), actor(1), reversed(1), first, [Todo("x"), Todo(""), Done] |> List.map(next))
+}
+
+fn main() {
+    (own() given Iterate, everyday.functions(), everyday.loops([1, 2, 3]), everyday.tasks())
+}

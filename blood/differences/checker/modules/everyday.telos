@@ -1,0 +1,46 @@
+import std/module.{Module, LoadError}
+
+// Each name here is the prelude's, whatever the program that imports this declares.
+effect Tick =
+    | Now -> Int
+
+impl Hundred for Tick {
+    Now => 100
+}
+
+pub fn functions() {
+    let wait = [1, 2] |> List.map(seconds)
+    let left = boundary(fn(out) {
+        out(20)
+        5
+    })
+    let held = bracket(fn { 1 }, fn(x) { () }, fn(x) { x + 29 })
+    let served = actor(Hundred, fn { Tick.Now })
+    (wait, left, held, served)
+}
+
+pub fn loops(xs: List<Int>) {
+    mut n = 0
+    for x in reversed(xs) { n = n * 10 + x }
+    for x in 0..3 { n += x }
+    n
+}
+
+pub fn tasks() {
+    Task.scope(fn { Task.Fork(fn { 7 }).Join })!
+}
+
+pub fn half(n: Int) -> Option<Int> {
+    n > 1 ? { Some(n / 2) } ?? { None }
+}
+
+pub fn read(path: String) -> Result<String, FileError> {
+    File.open(path, fn(file) { file.ReadAll! })!
+}
+
+pub fn length(path: String) -> Result<Int, LoadError> {
+    let text: String = Module.Load(path)!
+    mut n = 0
+    for c in String.scalars(text) { n += 1 }
+    Ok(n)
+}

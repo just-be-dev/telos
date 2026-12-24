@@ -16,6 +16,8 @@ struct Renamer {
     /// The declarations the program knows by their plain names (the entry's and `std/module`'s): values, then types.
     taken: Set<str>
     taken_types: Set<str>
+    /// The declarations of the entry that get its id, since their plain names mean something else to another module.
+    moved: Set<str>
     shared: Vec<ast.SharedCase> = []
     /// The local names of every open frame, and where each frame starts.
     locals: Vec<str>
@@ -78,9 +80,12 @@ fn Renamer.member(mut r: Renamer, m: u64, name: str, at: core.Span) -> Option<Bi
 
 /// A name neither local nor bound here: fine unless another module declares it (then it needs an
 /// import); otherwise the checker reports it or finds it in the prelude. What another module declares doesn't
-/// hide the prelude here, unless the program knows it by the same plain name.
+/// hide the prelude here.
 fn Renamer.free(mut r: Renamer, name: str, at: core.Span) {
-    if is_prelude(name) && !r.taken.contains(name) && !r.taken_types.contains(name) { return }
+    if is_prelude(name) {
+        r.uses_prelude(name)
+        return
+    }
     let owner: u64 = 0
     if r.plain.get_view(name) is .Some(owners) {
         if owners.contains(r.me) { return }
@@ -89,7 +94,14 @@ fn Renamer.free(mut r: Renamer, name: str, at: core.Span) {
     r.report(UNKNOWN_NAME, "$name is not declared or imported in module ${r.id()} (it is declared in ${r.ids[owner]})", at)
 }
 
-fn Renamer.rename_decl(r: Renamer, mut name: ast.Ident) { if r.rename_decls { name.name = "${name.name}@${r.id()}" } }
+/// This module means the prelude's `name`. A declaration of the entry with that name, or with one that comes with it in the
+/// prelude, gets its module's id, as the declarations of every other module have. A function doesn't: `variable` helps there.
+fn Renamer.uses_prelude(mut r: Renamer, name: str) {
+    if r.me == ENTRY { return }
+    for n in with_prelude(name) { if (r.taken.contains(n) || r.taken_types.contains(n)) && syntax.outer_name(n).is_none() { let _ = r.moved.insert(n.clone()) } }
+}
+
+fn Renamer.rename_decl(r: Renamer, mut name: ast.Ident) { if r.rename_decls || r.me == ENTRY && r.moved.contains(core.written_name(name.name)) { name.name = "${name.name}@${r.id()}" } }
 
 /// The opaque type `t` is used to construct or match outside its module.
 fn Renamer.opaque_use(mut r: Renamer, t: TypeDef, name: str, at: core.Span) -> bool {
@@ -624,7 +636,13 @@ fn Renamer.as_value(mut r: Renamer, mut e: ast.Expr, b: Binding, written: str) {
 
 fn Renamer.variable(mut r: Renamer, mut e: ast.Expr, name: str) {
     if r.is_local(name) { return }
-    if r.binding(name) is .Some(b) { r.as_value(mut e, b, name) } else { r.free(name, e.span) }
+    if r.binding(name) is .Some(b) {
+        r.as_value(mut e, b, name)
+        return
+    }
+    r.free(name, e.span)
+    // A function of the entry keeps its name, by which a host calls it.
+    if r.taken.contains(name) { if syntax.outer_name(name) is .Some(n) { e.kind = .Var(n.clone()) } }
 }
 
 /// `object.name`, where `object` may be a path of module qualifiers.
@@ -811,6 +829,7 @@ fn Renamer.loop_kind(mut r: Renamer, move kind: ast.LoopKind) -> ast.LoopKind {
         .Loop => .Loop
         .While(c) => .While(r.in_expr(move c))
         .For { binder, items, traversal } => {
+            r.uses_prelude("Iterate")
             let walked = r.in_expr(move items)
             let p = move binder
             r.pattern(mut p)

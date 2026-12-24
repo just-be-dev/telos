@@ -600,6 +600,100 @@ bindings 660dfec1c17a cbcd824e196a cc1dfc588ac8
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"main","args":[]}
 < {"tuple":[{"ok":{"int":"3"}},{"int":"1"},{"int":"120"},{"int":"0"}]} (Ok(3), 1, 120, 0)
+=== blood/differences/checker/prelude-types-of-the-entry.telos
+parse f22d6609f2bc
+check: rejected
+:4:6: error[duplicate-declaration]: Duplicate type declaration String
+  #opened: #opened(Int) for OpenFile
+  everyday.Hundred: everyday.Hundred for everyday.Tick
+  everyday.functions: fn() -> (List<Int>, Int, Int, Int)
+  everyday.half: fn(Int) -> Int?
+  everyday.length: fn(String) -> Result<Int, LoadError>
+  everyday.loops: fn(List<Int>) -> Int
+  main: fn() -> Int
+  everyday.read: fn(String) -> Result<String, FileNotFound | PermissionDenied>
+  everyday.tasks: fn() -> Int
+signatures 1f274cf4313d
+format same
+=== blood/differences/checker/prelude_names_of_the_entry.telos
+parse e3d1dfbd7cd9
+check: verified
+  #opened: #opened(Int) for OpenFile
+  everyday.Hundred: everyday.Hundred for everyday.Tick
+  Iterate: Iterate for File
+  actor: fn(Int) -> Int
+  boundary: fn(Int) -> Int
+  bracket: fn(Int) -> Int
+  everyday.functions: fn() -> (List<Int>, Int, Int, Int)
+  everyday.half: fn(Int) -> Int?
+  everyday.length: fn(String) -> Result<Int, LoadError>
+  everyday.loops: fn(List<Int>) -> Int
+  main: fn() -> ((Int, Int, Int, Int, Int, Int?, List<Result<Int, FileNotFound | LoadError>>), (List<Int>, Int, Int, Int), Int, Int)
+  next: fn(Task) -> Result<Int, FileNotFound | LoadError>
+  own: fn() -> (Int, Int, Int, Int, Int, Int?, List<Result<Int, FileNotFound | LoadError>>)
+  everyday.read: fn(String) -> Result<String, FileNotFound | PermissionDenied>
+  reversed: fn(Int) -> Int
+  seconds: fn(Int) -> Int
+  everyday.tasks: fn() -> Int
+signatures 01bbcfe2a802
+format same
+artifact v5 8917 d2d2a19d7c2e
+contract 8f87906df2d5
+bindings df15bd154f7c 0b4b04ac13eb b08bd7cd87c9
+> {"call":"actor","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"actor","args":[{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"actor","args":[{"int":"1"}]}
+< {"int":"4"} 4
+> {"call":"boundary","args":[{"int":"3"}]}
+< {"int":"4"} 4
+> {"call":"boundary","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"boundary","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"bracket","args":[{"int":"3"}]}
+< {"int":"5"} 5
+> {"call":"bracket","args":[{"int":"0"}]}
+< {"int":"2"} 2
+> {"call":"bracket","args":[{"int":"1"}]}
+< {"int":"3"} 3
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"int":"2"},{"int":"2"},{"int":"3"},{"int":"4"},{"int":"5"},{"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}},{"list":[{"ok":{"int":"5"}},{"err":{"... 585 characters 4dfc8ea7e2c4
+> {"call":"next","args":[{"variant":{"family":"Task@prelude_names_of_the_entry","tag":"Todo","fields":[{"string":"ab"}]}}],"grant":["File@prelude_names_of_the_entry"]}
+< {"suspended":{"args":[],"effect":"File@prelude_names_of_the_entry","op":"Size"}}
+> {"resume":{"int":"0"}}
+< {"ok":{"int":"0"}} Ok(0)
+> {"call":"next","args":[{"variant":{"family":"Task@prelude_names_of_the_entry","tag":"Todo","fields":[{"string":"ab"}]}}],"grant":["File@prelude_names_of_the_entry"]}
+< {"suspended":{"args":[],"effect":"File@prelude_names_of_the_entry","op":"Size"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"next","args":[{"variant":{"family":"Task@prelude_names_of_the_entry","tag":"Done","fields":[]}}],"grant":["File@prelude_names_of_the_entry"]}
+< {"err":{"error":{"fields":[{"int":"2"}],"name":"FileNotFound@prelude_names_of_the_entry"}}} Err(FileNotFound(2))
+> {"call":"next","args":[{"variant":{"family":"Task@prelude_names_of_the_entry","tag":"Todo","fields":[{"string":"a é\n"}]}}],"grant":["File@prelude_names_of_the_entry"]}
+< {"suspended":{"args":[],"effect":"File@prelude_names_of_the_entry","op":"Size"}}
+> {"resume":{"int":"12"}}
+< {"ok":{"int":"12"}} Ok(12)
+> {"call":"own","args":[],"grant":["File@prelude_names_of_the_entry"]}
+< {"suspended":{"args":[],"effect":"File@prelude_names_of_the_entry","op":"Size"}}
+> {"resume":{"int":"0"}}
+< {"tuple":[{"int":"2"},{"int":"2"},{"int":"3"},{"int":"4"},{"int":"5"},{"variant":{"family":"Option","fields":[{"int":"4"}],"tag":"Some"}},{"list":[{"ok":{"int":"0"}},{"err":{"error":{"f... 427 characters 77039e53e4e9
+> {"call":"own","args":[],"grant":["File@prelude_names_of_the_entry"]}
+< {"suspended":{"args":[],"effect":"File@prelude_names_of_the_entry","op":"Size"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"reversed","args":[{"int":"3"}]}
+< {"int":"7"} 7
+> {"call":"reversed","args":[{"int":"0"}]}
+< {"int":"4"} 4
+> {"call":"reversed","args":[{"int":"1"}]}
+< {"int":"5"} 5
+> {"call":"seconds","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"seconds","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"seconds","args":[{"int":"1"}]}
+< {"int":"2"} 2
 === blood/differences/checker/private-types-at-home.telos
 parse 8019952332b0
 check: verified
@@ -1199,6 +1293,78 @@ bindings 6eb5de315550 0ada14989d4b 3e4be74a5397
 < {"string":"closed 0"} \"closed 0\"
 > {"call":"show","args":[{"variant":{"family":"Door","tag":"Open","fields":[]}}]}
 < {"string":"open"} \"open\"
+=== blood/differences/checker/modules/everyday.telos
+parse a04588b8edaa
+check: verified
+  #opened: #opened(Int) for OpenFile
+  Hundred: Hundred for Tick
+  functions: fn() -> (List<Int>, Int, Int, Int)
+  half: fn(Int) -> Int?
+  length: fn(String) -> Result<Int, LoadError>
+  loops: fn(List<Int>) -> Int
+  read: fn(String) -> Result<String, FileNotFound | PermissionDenied>
+  tasks: fn() -> Int
+signatures 35e06687aa9e
+format same
+artifact v5 6531 279d3ae3411e
+contract 69965818741d
+bindings 9b820f0ca8cc e71bf39272e7 69e74f71c1d2
+> {"call":"functions","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"}]},{"int":"20"},{"int":"30"},{"int":"100"}]} ([1, 2], 20, 30, 100)
+> {"call":"half","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+> {"call":"half","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"half","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"length","args":[{"string":"ab"}],"grant":["Module"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load"}}
+> {"resume":{"err":{"error":{"name":"LoadError","fields":[{"string":""},{"string":"a é\n"}]}}}}
+< {"err":{"error":{"fields":[{"string":""},{"string":"a é\n"}],"name":"LoadError"}}} Err(LoadError(\"\", \"a é\\n\"))
+> {"call":"length","args":[{"string":"ab"}],"grant":["Module"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"length","args":[{"string":""}],"grant":["Module"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Module","op":"Load"}}
+> {"resume":{"ok":"unit"}}
+< {"failed":{"code":"type-mismatch","kind":"runtime","message":"String.scalars expects a String, got ()","span":[1001,1002]}}
+> {"call":"length","args":[{"string":"a é\n"}],"grant":["Module"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Module","op":"Load"}}
+> {"resume":{"ok":"unit"}}
+< {"failed":{"code":"type-mismatch","kind":"runtime","message":"String.scalars expects a String, got ()","span":[1001,1002]}}
+> {"call":"loops","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"int":"9"} 9
+> {"call":"loops","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"int":"16"} 16
+> {"call":"loops","args":[{"list":[]}]}
+< {"int":"6"} 6
+> {"call":"read","args":[{"string":"ab"}],"grant":["File"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"resume":{"err":{"error":{"name":"PermissionDenied","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"PermissionDenied"}}} Err(PermissionDenied(\"\"))
+> {"call":"read","args":[{"string":"ab"}],"grant":["File"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"read","args":[{"string":""}],"grant":["File"]}
+< {"suspended":{"args":[{"string":""}],"effect":"File","op":"Open"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"File","op":"ReadAll"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"File","op":"Close"}}
+> {"resume":"unit"}
+< {"ok":{"string":"ab"}} Ok(\"ab\")
+> {"call":"read","args":[{"string":"a é\n"}],"grant":["File"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"File","op":"Open"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"File","op":"ReadAll"}}
+> {"resume":{"err":{"error":{"name":"FileNotFound","fields":[{"string":""}]}}}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"File","op":"Close"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[{"string":""}],"name":"FileNotFound"}}} Err(FileNotFound(\"\"))
+> {"call":"tasks","args":[]}
+< {"int":"7"} 7
 === blood/differences/checker/modules/ledger.telos
 parse 81846f49943a
 check: verified

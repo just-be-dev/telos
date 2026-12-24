@@ -3,7 +3,9 @@
 /// Every name is resolved in its own module: locals first, then the module's declarations and
 /// imports. Each top-level declaration of an ordinary module gets the linked name `name@module-id`;
 /// the entry module and `std/module` keep plain names, so a host still calls `main` and handles
-/// `Module`. `@` cannot occur in source names, so linked names never collide. An alias or re-export
+/// `Module`. A name of the entry that another module uses for something of the prelude or of `std/module`
+/// gets the entry's id, or, for a function, the other module says that it means the prelude's
+/// (`syntax.outer_name`). `@` cannot occur in source names, so linked names never collide. An alias or re-export
 /// maps to the same linked name, which preserves identity. Linking renames and checks visibility;
 /// it evaluates nothing.
 ///
@@ -80,7 +82,8 @@ pub struct Rejected {
 pub fn Linked.render(l: Linked, d: core.Diagnostic) -> str {
     let at: Option<u32> = if d.span is .Some(s) { .Some(s.start) } else { .None }
     let shown = d.clone()
-    shown.message = l.source_names(d.message, at)
+    // What a host lacks is told by module: a plain name is one that the host may have.
+    shown.message = if d.phase is .Host && at.is_none() { modules.source_names(d.message, "", l.modules) } else { l.source_names(d.message, at) }
     l.sources.render(shown)
 }
 
@@ -326,10 +329,23 @@ fn is_prelude(name: str) -> bool {
         "Ok" | "Err" | "Some" | "None" | "actor" | "boundary" | "bracket" | "seconds" | "reversed" => true
         "Int" | "BigInt" | "Float" | "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Scalars" => true
         "Option" | "List" | "Result" | "Effect" | "Impl" | "Iterate" | "Reverse" | "Reversed" => true
-        "Task" | "Wait" | "File" | "OpenFile" => true
+        "Task" | "Wait" | "File" | "OpenFile" | "FileError" | "FileNotFound" | "PermissionDenied" => true
         _ => ir.FixedInt.named(name).is_some()
     }
 }
+
+/// The names of the prelude that a use of `name` brings with it.
+fn with_prelude(name: str) -> Vec<str> {
+    let file: Vec<str> = ["File", "OpenFile", "FileError", "FileNotFound", "PermissionDenied"]
+    let traversal: Vec<str> = ["Iterate", "Reverse", "Reversed"]
+    if check.list_has(file, name) { file } else if name == "reversed" || check.list_has(traversal, name) { traversal } else { [name.clone()] }
+}
+
+/// Whether no program can declare a type `name`, or one only as it is: the checker says so where it's declared.
+fn is_language_type(name: str) -> bool { name == "Option" || name == "Result" || check.is_builtin_type(name) }
+
+/// Where the entry is among the modules.
+const ENTRY: u64 = 0
 
 fn error(code: str, move message: str, at: core.Span) -> core.Diagnostic { core.Diagnostic.error(.Check, code.clone(), move message, .Some(at)) }
 
@@ -373,8 +389,12 @@ struct Tabulator {
     /// The values, then the types, that keep their plain names in the program.
     taken: Set<str>
     taken_types: Set<str>
+    /// The names of the entry that `std/module` declares too.
+    moved: Set<str>
     out: Vec<core.Diagnostic>
 }
+
+fn Tabulator.linked(t: Tabulator, m: Parsed, name: str) -> str { renamed(m, name, t.moved) }
 
 fn Tabulator.mark(mut t: Tabulator, name: str) {
     let owners = t.plain.lookup(name) ?? []
@@ -390,16 +410,16 @@ fn Tabulator.add(mut t: Tabulator, name: ast.Ident, b: Binding, exported: bool) 
 fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
     t.mark(name.name)
     t.keep(m, name.name)
-    t.add(name, Binding { value: .Some(renamed(m, name.name)) }, vis.is_public())
+    t.add(name, Binding { value: .Some(t.linked(m, name.name)) }, vis.is_public())
 }
 
 /// A name that stays plain in the program, where other modules' cases must not meet it.
-fn Tabulator.keep(mut t: Tabulator, m: Parsed, name: str) { if renamed(m, name) == name { let _ = t.taken.insert(name.clone()) } }
+fn Tabulator.keep(mut t: Tabulator, m: Parsed, name: str) { if t.linked(m, name) == name { let _ = t.taken.insert(name.clone()) } }
 
 fn Tabulator.installer(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
     t.mark(name.name)
     t.keep(m, name.name)
-    t.add(name, Binding { value: .Some(renamed(m, name.name)), installer: true }, vis.is_public())
+    t.add(name, Binding { value: .Some(t.linked(m, name.name)), installer: true }, vis.is_public())
 }
 
 /// A machine, with the effect that it declares inline.
@@ -408,7 +428,7 @@ fn Tabulator.machine(mut t: Tabulator, m: Parsed, d: ast.MachineDecl, vis: ast.V
         t.installer(m, d.name, vis)
         return
     }
-    let both = Binding { value: .Some(renamed(m, e.name.name)), machine: .Some(renamed(m, machine_name(d))), installer: true }
+    let both = Binding { value: .Some(t.linked(m, e.name.name)), machine: .Some(t.linked(m, machine_name(d))), installer: true }
     t.mark(e.name.name)
     t.keep(m, e.name.name)
     if d.shares_name() {
@@ -428,9 +448,9 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
     if opaque && !(d.body is .Union(_)) {
         t.out.push(error(OPAQUE_TYPE, "${d.name.name} cannot be opaque: only a union type with constructors can be opaque in this implementation", d.name.span))
     }
-    let linked = renamed(m, d.name.name)
+    let linked = t.linked(m, d.name.name)
     t.mark(d.name.name)
-    if linked == d.name.name { let _ = t.taken_types.insert(d.name.name.clone()) }
+    if linked == d.name.name && !is_language_type(linked) { let _ = t.taken_types.insert(d.name.name.clone()) }
     t.add(d.name, Binding { ty: .Some(TypeDef { linked: linked.clone(), owner: t.me, opaque }) }, vis.is_public())
     if d.body is .Union(alternatives) {
         for a in alternatives {
@@ -449,7 +469,42 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
 /// that it declares inline under the same name.
 pub fn machine_name(d: ast.MachineDecl) -> str { if d.shares_name() { core.beside_effect(d.name.name) } else { d.name.name.clone() } }
 
-fn renamed(m: Parsed, name: str) -> str { if m.entry || m.builtin { name.clone() } else { "$name@${m.id}" } }
+/// The linked name of `name`, which module `m` declares. `moved`: those of the entry that get its id.
+fn renamed(m: Parsed, name: str, moved: Set<str>) -> str { if m.entry { moved_name(name, moved, m.id) } else if m.builtin { name.clone() } else { "$name@${m.id}" } }
+
+/// The names in `b` with the entry's id for those that are `moved`.
+fn Binding.with_id(b: Binding, moved: Set<str>, id: str) -> Binding {
+    let out = b.clone()
+    if b.value is .Some(v) { out.value = .Some(moved_name(v, moved, id)) }
+    if b.machine is .Some(m) { out.machine = .Some(moved_name(m, moved, id)) }
+    if b.ty is .Some(t) { out.ty = .Some(TypeDef { linked: moved_name(t.linked, moved, id), ..t.clone() }) }
+    if b.ctor is .Some(c) { out.ctor = .Some(Ctor { ty: moved_name(c.ty, moved, id), ..c.clone() }) }
+    out
+}
+
+fn moved_name(name: str, moved: Set<str>, id: str) -> str { if moved.contains(core.written_name(name)) { "$name@$id" } else { name.clone() } }
+
+/// What a declaration is called, and for a machine its inline effect first.
+fn declared_names(d: ast.Decl) -> Vec<str> {
+    let own: Vec<str> = []
+    if d is .Machine(m) {
+        if m.inline_effect is .Some(e) { own.push(e.name.name.clone()) }
+        own.push(machine_name(m))
+    } else {
+        let id = d.name()
+        own.push(id.name.clone())
+    }
+    own
+}
+
+/// The names that both the entry and `std/module` declare.
+fn declared_twice(mods: Vec<Parsed>) -> Set<str> {
+    let builtin: Set<str> = Set.new()
+    for m in mods { if m.builtin { for d in m.tree.program.decls { for n in declared_names(d) { let _ = builtin.insert(core.written_name(n)) } } } }
+    let out: Set<str> = Set.new()
+    if builtin.len() > 0 { for d in mods[ENTRY].tree.program.decls { for n in declared_names(d) { if builtin.contains(core.written_name(n)) { let _ = out.insert(core.written_name(n)) } } } }
+    out
+}
 
 /// `counting_from` as `CountingFrom`: the name of an implementation or a machine, which older programs write the
 /// first way. Empty when it has no letter to start with.
@@ -521,7 +576,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         ids.push(m.id.clone())
         names.push(Names { scope: Map.new(), exports: Map.new() })
     }
-    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: Map.new(), taken: Set.new(), taken_types: Set.new(), out: [] }
+    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: Map.new(), taken: Set.new(), taken_types: Set.new(), moved: declared_twice(mods), out: [] }
     for m in order {
         t.me = m
         for i in 0..mods[m].tree.program.decls.len() {
@@ -548,26 +603,26 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         }
         names[m] = std.mem.replace(mut t.table, Names { scope: Map.new(), exports: Map.new() })
     }
-    let Tabulator { plain, cases, taken, taken_types, out, .. } = move t
-    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move cases, taken: move taken, taken_types: move taken_types, locals: [], frames: [], type_params: [], out: move out }
+    let Tabulator { plain, cases, taken, taken_types, moved, out, .. } = move t
+    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move cases, taken: move taken, taken_types: move taken_types, moved: move moved, locals: [], frames: [], type_params: [], out: move out }
     let decls: Vec<ast.Decl> = []
     let declarations: Vec<Declaration> = []
     // The first declaration of each linked name, and every alias so far.
     let by_linked: Map<str, u64> = Map.new()
     let aliases: Map<str, ast.TypeDecl> = Map.new()
     for m in order {
+        // Every other module has been walked.
+        if mods[m].entry && r.moved.len() > 0 {
+            let scope: Map<str, Binding> = Map.new()
+            for name in r.names[m].scope.keys() { if r.names[m].scope.lookup(name) is .Some(b) { scope.insert(name.clone(), b.with_id(r.moved, r.ids[m])) } }
+            r.names[m].scope = move scope
+        }
         let role: Role = if mods[m].entry { .Entry } else if mods[m].builtin { .Builtin } else { .Import }
         for i in 0..mods[m].tree.program.decls.len() {
             let vis = mods[m].tree.visibility[i]
-            let own: Vec<str> = []
-            let id = mods[m].tree.program.decls[i].name()
-            if mods[m].tree.program.decls[i] is .Machine(d) {
-                if d.inline_effect is .Some(e) { own.push(e.name.name.clone()) }
-                own.push(machine_name(d))
-            } else { own.push(id.name.clone()) }
-            for name in own {
+            for name in declared_names(mods[m].tree.program.decls[i]) {
                 // Canonical names already contain a graph-wide source offset.
-                let linked = if is_canonical(mods[m].tree.program.decls[i]) { name.clone() } else { renamed(mods[m], name) }
+                let linked = if is_canonical(mods[m].tree.program.decls[i]) { name.clone() } else { renamed(mods[m], name, r.moved) }
                 if !by_linked.contains(linked) { by_linked.insert(linked.clone(), declarations.len()) }
                 declarations.push(Declaration { linked: move linked, name: name.clone(), owner: mods[m].id.clone(), role, visibility: vis })
             }

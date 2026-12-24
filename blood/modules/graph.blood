@@ -501,6 +501,7 @@ pub fn ModuleGraph.link_with_references(move graph: ModuleGraph) -> Referenced f
     let linked = link_modules(move list, move sources)?
     // The same names over the same bindings: it links when the program does.
     let again = try link_modules(move outlines, core.SourceMap.new())
+    for d in linked.declarations { if marks.contains("${d.name}@${d.owner}") { marks.insert("${d.name}@${d.owner}", d.linked.clone()) } }
     let seeker = Seeker { text: move text, marks: move marks, out: [] }
     if again is .Ok(l) { for i in l.program.decls.len() - count..l.program.decls.len() { seeker.decl(l.program.decls[i]) } }
     Referenced { linked: move linked, references: move seeker.out }
@@ -531,7 +532,7 @@ fn outline(list: Vec<Parsed>, mut marks: Map<str, str>) -> Vec<Parsed> {
                 }
                 _ => names.push(m.tree.program.decls[i].name())
             }
-            for name in names { marks.insert("${name.name}@${m.id}", renamed(m, name.name)) }
+            for name in names { marks.insert("${name.name}@${m.id}", "${name.name}@${m.id}") }
             if m.entry || whole {
                 decls.push(m.tree.program.decls[i].clone())
                 visibility.push(m.tree.visibility[i])

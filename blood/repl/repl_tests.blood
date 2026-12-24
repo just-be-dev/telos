@@ -133,6 +133,21 @@ test "imports name the standard library and files beside the session" {
     }
 }
 
+test "a definition doesn't change what its name means in an imported file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("app")?
+        std.sys.Fs.write("app/timer.telos", std.bytes.of_str("pub fn wait() { seconds(3) }\npub fn sum(xs) {\n    mut n = 0\n    for x in xs { n += x }\n    n\n}\n"))?
+        let s = Session.new("app")
+        assert value(mut s, "import timer") == "defined timer"
+        assert value(mut s, "fn seconds(n) { n * 2 }") == "defined seconds"
+        assert value(mut s, "(seconds(4), timer.wait())") == "(8, 3) : (Int, Int)"
+        assert value(mut s, "effect Iterate = | Go -> Int") == "defined Iterate"
+        assert value(mut s, "timer.sum([1, 2])") == "3 : Int"
+        assert said(mut s, "Iterate.Go", ["5"]) == "5 : Int"
+        assert type_of(s, "Iterate.Go") == "Int requires Iterate"
+    }
+}
+
 test "a type shows without a run, with what it requires" {
     provide { std.sys.MemFs } {
         let s = Session.new(".")

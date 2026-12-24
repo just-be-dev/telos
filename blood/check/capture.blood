@@ -551,6 +551,9 @@ fn Analyzer.is_bound(a: Analyzer, name: str) -> bool {
     false
 }
 
+/// Whether `callee` is the prelude's function `name`.
+fn Analyzer.names_function(a: Analyzer, callee: ast.Expr, name: str) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == name && !a.is_bound(n) && !list_has(a.fns, n) } else { false } }
+
 fn Analyzer.lookup(mut a: Analyzer, name: str) -> Option<Held> {
     let i = a.scopes.len()
     while i > 0 {
@@ -1828,8 +1831,8 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
         if starts_uppercase(name.name) || a.operation_receiver(object) { return a.operation(object, name.name, args) }
     }
     if callee.kind is .Var(n) { if !a.is_bound(n) {
-        if n == "bracket" && !list_has(a.fns, "bracket") && args.len() == 3 && !has_hole(args) { return a.bracket(args, open) }
-        if n == "boundary" && !list_has(a.fns, "boundary") && args.len() == 1 { if args[0] is .Expr(f) { if is_lambda(f) { a.lambda_role = .Exit } } }
+        if a.names_function(callee, "bracket") && args.len() == 3 && !has_hole(args) { return a.bracket(args, open) }
+        if a.names_function(callee, "boundary") && args.len() == 1 { if args[0] is .Expr(f) { if is_lambda(f) { a.lambda_role = .Exit } } }
         if a.summary_of(n) is .Some(summary) {
             let vals = a.args(args)
             // Of a partial application only this is known later.
@@ -1855,12 +1858,12 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     // Of a function that a handler gave back only the type is known.
     if cv.call.is_none() && cv.roots.is_empty() && cv.puts.is_empty() { for e in a.checked.performs(callee) { if callee.kind is .Var(n) && !a.is_bound(n) { break }; cv.puts.push(Place { effect: .Some(e.clone()), ..anywhere() }) } }
     let vals = a.args(args)
-    if callee.kind is .Var(n) && n == "actor" && !a.is_bound(n) && vals.len() == 2 { if vals[0] is .Some(v) { if a.fiber_local(v) is .Some(what) {
+    if a.names_function(callee, "actor") && vals.len() == 2 { if vals[0] is .Some(v) { if a.fiber_local(v) is .Some(what) {
         a.diag(CAPTURE, "An actor runs its implementation on a task of its own, so the implementation cannot use $what (§9.4.2)", callee.span)
     } } }
-    if callee.kind is .Var(n) && n == "actor" && !a.is_bound(n) && vals.len() == 2 { if args[0] is .Expr(x) { if vals[1] is .Some(f) { a.served(x, f, callee.span) } } }
+    if a.names_function(callee, "actor") && vals.len() == 2 { if args[0] is .Expr(x) { if vals[1] is .Some(f) { a.served(x, f, callee.span) } } }
     let out = a.apply(cv, cv.call, vals, args, open, "this callee")
-    if callee.kind is .Var(n) && (n == "boundary" || n == "actor") && !a.is_bound(n) { return a.without_exits(out, vals) }
+    if a.names_function(callee, "boundary") || a.names_function(callee, "actor") { return a.without_exits(out, vals) }
     out
 }
 
