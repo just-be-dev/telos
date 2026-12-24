@@ -1,0 +1,14 @@
+Found as: waits and its code disagree on 
+diff --git a/blood/runtime/machine.blood b/blood/runtime/machine.blood
+index 67e40b9..829bc25 100644
+--- a/blood/runtime/machine.blood
++++ b/blood/runtime/machine.blood
+@@ -57,7 +57,7 @@ fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
+                     if load_request(mut m) { return OUT_SUSPENDED }
+                     let dead = trap(mut m, "control", "Deadlock: every task waits, and none waits on the host", 0)
+                     // Even a release waits.
+-                    if m.sched.tasks[0].cancel != CN_NONE { fail dead }
++                    if m.sched.tasks[0].cancel != CN_NONE || m.sched.tasks.len() == 1 { fail dead }
+                     // Everything held is released first, as for any defect (§5.3.1).
+                     if std.mem.take(mut m.defect) is .Some(d) {
+                         m.defects.push(move d)

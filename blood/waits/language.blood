@@ -1,0 +1,141 @@
+/// Small programs that wait: requests built out of `Sleep`, `Receive`, `Choose` and `Map` (§9.5.1), and tasks that perform them.
+namespace waits
+
+enum Req {
+    /// So many seconds.
+    Sleep(u64)
+    /// The next message of source `s1`, `s2`, ...
+    Receive(u64)
+    Choose(Vec<Req>)
+    Map(How, Box<Req>)
+    /// Description `d0`, `d1`, ... once more.
+    Same(u64)
+}
+
+/// A transform. Each has its number, so that an answer shows which ones ran and in which order.
+@derive(Copy)
+enum How {
+    Tag(u64)
+    /// The same as `Ok(...)`, and `Err(E0)`, `Err(E1)`, ...
+    Give(u64)
+    Fail(u64)
+    /// A defect.
+    Trap
+}
+
+/// What a request answers. `Any`: an empty choice.
+@derive(Eq, Copy)
+enum Ty { Unit, Text, Res, Any }
+
+enum Do {
+    /// Perform description `d`, and tell the host its answer as text.
+    Perform(u64)
+    /// `tN.Join!`
+    Join(u64)
+    Fail(u64)
+    /// `bracket`, whose acquire does nothing.
+    Hold { release: Vec<Do>, body: Vec<Do> }
+}
+
+/// The root makes the descriptions, forks the `kids` into one scope, does its own steps there and says `over` after it.
+/// Without `kids` there is no scope.
+struct Program { reqs: Vec<Req>, kids: Vec<Vec<Do>>, root: Vec<Do> }
+
+/// The families write 0 for every number, so that each leaf and transform gets its own.
+fn numbered(r: Req, mut next: u64) -> Req {
+    next += 1
+    let n = next
+    match r {
+        .Sleep(_) => .Sleep(n)
+        .Receive(_) => .Receive(n)
+        .Same(i) => .Same(i)
+        .Choose(rs) => .Choose([numbered(x, mut next) for x in rs])
+        .Map(how, x) => .Map(match how { .Tag(_) => How.Tag(n), .Give(_) => How.Give(n), _ => how }, Box.new(numbered(x.view(), mut next)))
+    }
+}
+
+fn program(reqs: Vec<Req>, kids: Vec<Vec<Do>>, root: Vec<Do>) -> Program {
+    let next: u64 = 0
+    Program { reqs: [numbered(r, mut next) for r in reqs], kids: kids.clone(), root: root.clone() }
+}
+
+/// `.None`: the checker has to refuse it, since not all of a choice has one type.
+fn type_of(reqs: Vec<Req>, r: Req) -> Option<Ty> {
+    match r {
+        .Sleep(_) => .Some(.Unit)
+        .Receive(_) => .Some(.Text)
+        .Same(i) => type_of(reqs, reqs[i])
+        .Choose(rs) => {
+            let all = Ty.Any
+            for x in rs {
+                let .Some(t) = type_of(reqs, x) else { return .None }
+                if all == Ty.Any { all = t } else if t != Ty.Any && t != all { return .None }
+            }
+            .Some(all)
+        }
+        .Map(how, x) => {
+            if type_of(reqs, x.view()) is .None { return .None }
+            .Some(match how { .Tag(_) | .Trap => Ty.Text, _ => Ty.Res })
+        }
+    }
+}
+
+const ERRORS: str = "E0 | E1 | E2"
+const HEADER: str = "effect Net = | Got(text: String) -> Unit\nerror E0\nerror E1\nerror E2\n"
+const FOOTER: str = "fn main() -> String requires { Net, Wait } {\n    match run() {\n        Ok(_) => \"ok\"\n        Err(E0) => \"E0\"\n        Err(E1) => \"E1\"\n        Err(E2) => \"E2\"\n    }\n}\n"
+
+fn written(p: Program) -> str {
+    let out: str = "${HEADER}fn run() -> Result<Unit, $ERRORS> requires { Net, Wait } {\n"
+    for i in 0..p.reqs.len() { out.push("    let d$i: Effect<Wait, ${type_name(type_of(p.reqs, p.reqs[i]) ?? .Any)}> = ${request(p, p.reqs[i])}\n") }
+    if p.kids.is_empty() { out.push(lines(p, p.root, "    ")) } else {
+        out.push("    Task.scope(fn -> Result<Unit, $ERRORS> {\n")
+        for i in 0..p.kids.len() { out.push("        let t$i = Task.Fork(${callback(p, "fn", p.kids[i], "        ")})\n") }
+        out.push("${lines(p, p.root, "        ")}        Ok(())\n    })!\n    Net.Got(\"over\")\n")
+    }
+    out.push("    Ok(())\n}\n$FOOTER")
+    out
+}
+
+fn type_name(t: Ty) -> str { match t { .Unit => "Unit", .Text | .Any => "String", .Res => "Result<String, $ERRORS>" } }
+
+fn callback(p: Program, head: str, steps: Vec<Do>, pad: str) -> str { "$head -> Result<Unit, $ERRORS> {\n${lines(p, steps, "$pad    ")}$pad    Ok(())\n$pad}" }
+
+fn lines(p: Program, steps: Vec<Do>, pad: str) -> str {
+    let out: str = ""
+    for s in steps {
+        match s {
+            .Perform(i) => {
+                let t = type_of(p.reqs, p.reqs[i]) ?? .Any
+                if t == Ty.Unit { out.push("${pad}Effect.perform(d$i)\n${pad}Net.Got(\"()\")\n") } else {
+                    out.push("${pad}let a = Effect.perform(d$i)${if t == Ty.Res { "!" } else { "" }}\n${pad}Net.Got(a)\n")
+                }
+            }
+            .Join(i) => out.push("${pad}t$i.Join!\n")
+            .Fail(e) => out.push("${pad}E$e\n")
+            .Hold { release, body } => out.push("${pad}bracket(fn { () }, ${callback(p, "fn(_)", release, pad)}, ${callback(p, "fn(_)", body, pad)})!\n")
+        }
+    }
+    out
+}
+
+fn request(p: Program, r: Req) -> str {
+    match r {
+        .Sleep(n) => "Effect<Wait>.Sleep($n)"
+        .Receive(n) => "Effect<Wait>.Receive(\"s$n\")"
+        .Same(i) => "d$i"
+        .Choose(rs) => "Effect<Wait>.Choose([${std.text.join([request(p, x) for x in rs], ", ")}])"
+        .Map(how, x) => "Effect<Wait>.Map(${request(p, x.view())}, ${transform(how, type_of(p.reqs, x.view()) ?? .Any)})"
+    }
+}
+
+fn transform(how: How, t: Ty) -> str {
+    // The whole answer reaches the transform, a `Result` as such (§9.5.1).
+    let x: str = if t == Ty.Unit { "_" } else { "x: ${type_name(t)}" }
+    let text = if t == Ty.Unit { "()" } else if t == Ty.Res { "res" } else { "{x}" }
+    match how {
+        .Tag(n) => if t == Ty.Res { "fn($x) {\n        match x {\n            Ok(s) => \"t$n(ok {s})\"\n            Err(E0) => \"t$n(E0)\"\n            Err(E1) => \"t$n(E1)\"\n            Err(E2) => \"t$n(E2)\"\n        }\n    }" } else { "fn($x) { \"t$n($text)\" }" }
+        .Give(n) => "fn($x) -> Result<String, $ERRORS> { Ok(\"t$n($text)\") }"
+        .Fail(e) => "fn(_) -> Result<String, $ERRORS> { E$e }"
+        .Trap => "fn(_) { [\"x\"][9] }"
+    }
+}

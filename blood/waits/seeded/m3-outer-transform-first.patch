@@ -1,0 +1,13 @@
+Found as: waits and its code disagree on 
+diff --git a/blood/runtime/wait.blood b/blood/runtime/wait.blood
+index c198364..c6c0e39 100644
+--- a/blood/runtime/wait.blood
++++ b/blood/runtime/wait.blood
+@@ -39,7 +39,6 @@ fn flatten(mut m: Machine, root: u64, site: u64) -> Vec<WaitBranch> fails { Trap
+                 fail trap(mut m, "type-mismatch", "Wait.Sleep expects a non-negative number of seconds", site)
+             }
+             let transforms = w.transforms.clone()
+-            transforms.reverse()
+             out.push(WaitBranch { leaf: node, transforms: move transforms })
+         }
+     }

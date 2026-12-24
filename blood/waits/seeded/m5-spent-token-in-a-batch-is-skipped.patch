@@ -1,0 +1,13 @@
+Found as: waits and its code disagree on 
+diff --git a/blood/embed/execution.blood b/blood/embed/execution.blood
+index d4427b2..700cb57 100644
+--- a/blood/embed/execution.blood
++++ b/blood/embed/execution.blood
+@@ -207,6 +207,7 @@ pub fn Execution.complete_together(mut x: Execution, answers: Vec<(Token, HostVa
+     let words: Vec<u64> = []
+     let ids: Vec<u64> = []
+     for a in answers {
++        if !ids.is_empty() && (try x.find(a.0)).is_err() { continue }
+         let i = x.find(a.0)?
+         words.push(x.check_answer(i, a.1)?)
+         ids.push(x.pending[i].id)

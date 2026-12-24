@@ -56,7 +56,7 @@ which ask, and tries every order for each. `blood test` draws 40.
 
 ## Not tried
 
-- `Wait` and its choices (§9.5), and an actor that calls another one.
+- `Wait` and its choices (§9.5), which [`waits/`](../waits/README.md) tries, and an actor that calls another one.
 - Loops, values, and state other than the actor's.
 - Joining in a release a task that was forked outside it.
 - An actor whose setup or clause fails.

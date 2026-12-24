@@ -1,0 +1,156 @@
+/// The programs that are tried.
+namespace waits
+
+fn map(how: How, r: Req) -> Req { .Map(how, Box.new(r.clone())) }
+
+/// Every request of exactly `size` leaves, choices and maps whose alternatives have one type, or don't.
+fn requests(size: u64, well: bool) -> Vec<Req> {
+    let by_size: Vec<Vec<Req>> = [[]]
+    for n in 1..=size {
+        let out: Vec<Req> = []
+        if n == 1 { out = [.Sleep(0), .Receive(0), .Choose([])] } else {
+            for r in by_size[n - 1] {
+                let t = type_of([], r) ?? .Any
+                for how in [How.Tag(0), How.Give(0), How.Fail(0), How.Trap] { if t != Ty.Res || how is .Tag(_) { out.push(map(how, r)) } }
+            }
+            for rs in lists(by_size, n - 1) { out.push(.Choose(rs.clone())) }
+        }
+        by_size.push([r.clone() for r in out if n == size && !well || type_of([], r) is .Some(_)])
+    }
+    [r.clone() for r in by_size[size] if type_of([], r).is_some() == well]
+}
+
+/// Every list of requests with `size` nodes in all.
+fn lists(by_size: Vec<Vec<Req>>, size: u64) -> Vec<Vec<Req>> {
+    if size == 0 { return [[]] }
+    let out: Vec<Vec<Req>> = []
+    for n in 1..=size { for r in by_size[n] { for rest in lists(by_size, size - n) {
+        let all: Vec<Req> = [r.clone()]
+        for x in rest { all.push(x.clone()) }
+        out.push(move all)
+    } } }
+    out
+}
+
+/// A program that performs `r`, and nothing else.
+fn once(r: Req) -> Program { program([r.clone()], [], [.Perform(0)]) }
+
+/// Requests with something of each kind, to combine.
+fn pool() -> Vec<Req> {
+    [
+        .Choose([.Receive(0), .Receive(0)])
+        .Choose([map(.Tag(0), .Sleep(0)), map(.Tag(0), .Receive(0))])
+        .Choose([map(.Fail(1), .Sleep(0)), map(.Give(0), .Receive(0))])
+        .Choose([map(.Trap, .Sleep(0)), .Receive(0)])
+        map(.Tag(0), .Choose([.Receive(0), .Choose([]), .Choose([.Receive(0)])]))
+        .Sleep(0)
+        .Choose([])
+    ]
+}
+
+/// Two descriptions, and `d2` that only a release performs. The second can also be a choice between the first and the first.
+fn described() -> Vec<Vec<Req>> {
+    let out: Vec<Vec<Req>> = []
+    let seconds = pool()
+    seconds.push(.Choose([.Same(0), .Same(0)]))
+    for a in pool() { for b in seconds { out.push([a.clone(), b.clone(), .Choose([map(.Tag(0), .Sleep(0)), .Receive(0)])]) } }
+    out
+}
+
+fn held(body: Vec<Do>) -> Do { .Hold { release: [.Perform(2)], body: body.clone() } }
+
+/// What one task does.
+fn bodies() -> Vec<Vec<Do>> {
+    [
+        [.Perform(0)]
+        [.Perform(1)]
+        [.Perform(0), .Perform(0)]
+        [.Perform(0), .Perform(1)]
+        [.Perform(0), .Fail(1)]
+        [held([.Perform(0)])]
+        [held([.Perform(0), .Perform(1)]), .Perform(0)]
+        [.Hold { release: [.Perform(2), .Fail(2)], body: [.Perform(1)] }]
+        [held([.Fail(1)])]
+        [.Fail(1)]
+        []
+    ]
+}
+
+/// What the root does after its forks.
+fn tails() -> Vec<Vec<Do>> { [[], [.Join(0)], [.Perform(0)], [.Perform(1), .Join(0)], [.Perform(0), .Fail(0)], [held([.Join(0)])]] }
+
+/// One task.
+fn alone() -> Vec<Program> {
+    let out: Vec<Program> = []
+    for reqs in described() { for b in bodies() { out.push(program(reqs, [], b)) } }
+    out
+}
+
+/// A child and its parent.
+fn ones() -> Vec<Program> {
+    let out: Vec<Program> = []
+    for reqs in described() { for b in bodies() { for tail in tails() { out.push(program(reqs, [b.clone()], tail)) } } }
+    out
+}
+
+/// Two children, each with less to do.
+fn twos() -> Vec<Program> {
+    let some: Vec<Vec<Do>> = [[.Perform(0)], [.Perform(1)], [.Perform(0), .Fail(1)], [held([.Perform(1)])], [.Fail(1)]]
+    let ends: Vec<Vec<Do>> = [[], [.Join(1), .Join(0)], [.Perform(0), .Fail(0)]]
+    let out: Vec<Program> = []
+    for reqs in described() { for a in some { for b in some { for tail in ends { out.push(program(reqs, [a.clone(), b.clone()], tail)) } } } }
+    out
+}
+
+/// How many seeds it takes to run every program.
+const PARTS: u64 = 512
+
+/// Part `i` of the requests of five nodes, `alone`, `ones` and `twos`. The factor spreads the large programs over the parts.
+fn part(i: u64) -> Vec<Program> {
+    let all = [once(r) for r in requests(5, true)]
+    all.append_move(alone())
+    all.append_move(ones())
+    all.append_move(twos())
+    [all[j].clone() for j in 0..all.len() if j * 1009 % all.len() % PARTS == i]
+}
+
+/// A random request that answers `ty`, up to `deep` levels. `sofar`: descriptions it can be made of.
+fn drawn_request(mut t: std.Tape, ty: Ty, deep: u64, sofar: Vec<Req>) -> Req {
+    if deep > 0 && t.pick(5) == 0 { for i in 0..sofar.len() { if type_of(sofar, sofar[i]) == Option.Some(ty) { return .Same(i) } } }
+    if deep > 0 && t.bool() { return .Choose([drawn_request(mut t, ty, deep - 1, sofar) for _ in 0..t.pick(4)]) }
+    let from = if t.pick(3) == 0 { Ty.Unit } else { Ty.Text }
+    match ty {
+        .Unit => .Sleep(0)
+        .Text | .Any => match if deep == 0 { 0 } else { t.pick(4) } {
+            0 | 1 => .Receive(0)
+            2 => map(.Tag(0), drawn_request(mut t, if t.pick(3) == 0 { Ty.Res } else { from }, deep - 1, sofar))
+            _ => map(if t.pick(3) == 0 { How.Trap } else { How.Tag(0) }, drawn_request(mut t, from, deep - 1, sofar))
+        }
+        .Res => map(if t.pick(3) == 0 { How.Fail(t.pick(3)) } else { How.Give(0) }, drawn_request(mut t, from, if deep == 0 { 0 } else { deep - 1 }, sofar))
+    }
+}
+
+/// Up to four steps. `before`: how many tasks it can join.
+fn drawn_steps(mut t: std.Tape, before: u64, holds: bool) -> Vec<Do> {
+    let out: Vec<Do> = []
+    for _ in 0..t.pick(4) {
+        match t.pick(8) {
+            0 => if before > 0 { out.push(.Join(t.pick(before))) }
+            1 => if t.bool() { out.push(.Fail(t.pick(3))) }
+            2 | 3 => if holds { out.push(held(drawn_steps(mut t, before, false))) }
+            _ => out.push(.Perform(t.pick(2)))
+        }
+    }
+    out
+}
+
+/// A random program of up to four tasks.
+fn drawn(mut t: std.Tape) -> Program {
+    let reqs: Vec<Req> = []
+    for _ in 0..2 { let ty = [Ty.Text, Ty.Text, Ty.Res, Ty.Unit][t.pick(4)]; reqs.push(drawn_request(mut t, ty, 3, reqs)) }
+    reqs.push(.Choose([map(.Tag(0), .Sleep(0)), .Receive(0)]))
+    let kids: Vec<Vec<Do>> = []
+    for i in 0..t.pick(4) { kids.push(drawn_steps(mut t, i, true)) }
+    let root = drawn_steps(mut t, kids.len(), true)
+    program(reqs, kids, root)
+}

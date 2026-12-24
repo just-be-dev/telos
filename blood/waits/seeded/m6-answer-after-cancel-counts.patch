@@ -1,0 +1,14 @@
+Found as: waits and its code disagree on 
+diff --git a/blood/runtime/tasks.blood b/blood/runtime/tasks.blood
+index 2730a2a..ccb33c6 100644
+--- a/blood/runtime/tasks.blood
++++ b/blood/runtime/tasks.blood
+@@ -77,7 +77,7 @@ fn switch_task(mut m: Machine) -> bool fails { Trap } {
+     m.trace.asked = m.sched.tasks[id].fiber.asked
+     let w = take_resume(mut m, id)
+     // Before what it waited for: that could begin a release, which isn't cut short.
+-    if take_cancellation(mut m, id) {
++    if w.kind != W_VALUE && take_cancellation(mut m, id) {
+         cancel_current(mut m, id)
+         return true
+     }

@@ -1,0 +1,121 @@
+/// What holds of every run whatever the order of turns, from the text of the program and the trace alone: each task by itself goes
+/// through its steps. meaning.blood says more, but it runs tasks much as the runtime does, and could share a mistake.
+namespace waits
+
+struct Ask { n: u64, what: str, place: u64 }
+
+struct Laws {
+    p: Program
+    s: Seen
+    /// What the task that is looked at asked, and how much of it its steps explain so far.
+    asks: Vec<Ask>
+    at: u64
+    answered: Vec<u64>
+    gone: Vec<u64>
+    /// Where the host cancelled the run.
+    cancel: u64
+    broken: str
+}
+
+/// How a task went through some steps: all of them, out of them by itself, or it was stopped or still waits.
+@derive(Eq, Copy)
+enum Went { On, Out, Cut }
+
+/// The law that a run breaks, or "".
+fn broken_law(p: Program, s: Seen) -> str {
+    let over = s.end != ""
+    if over && !s.waits.is_empty() { return "a request outlives the run" }
+    if !over && s.waits.is_empty() { return "nothing can go on" }
+    let l = Laws { p: p.clone(), s: s.clone(), asks: [], at: 0, answered: [], gone: [], cancel: s.trace.len(), broken: "" }
+    for i in 0..s.trace.len() {
+        match s.trace[i] {
+            .Asked { .. } => {}
+            .Answered(ns) => for n in ns { if l.answered.contains(n) || l.gone.contains(n) { return "$n is answered twice, or after it was taken back" }; l.answered.push(n) }
+            .Gone(n) => { if l.answered.contains(n) || l.gone.contains(n) { return "$n is taken back twice, or after its answer" }; l.gone.push(n) }
+            .Cancelled { n, stays } => { if l.cancel > i { l.cancel = i }; if n != NOWHERE && !stays { l.gone.push(n) } }
+            .Accepted(what) => return "the host may give $what"
+        }
+    }
+    if over && l.cancel < s.trace.len() && (s.end == "ok" || s.end.starts_with("E")) { return "ends ${s.end} though cancelled" }
+    for t in 0..=p.kids.len() {
+        let path: str = if t == 0 { "0" } else { "0.${t - 1}" }
+        l.asks = []
+        l.at = 0
+        for i in 0..s.trace.len() { if s.trace[i] is .Asked { n, by, what } && by == path { l.asks.push(Ask { n, what: what.clone(), place: i }) } }
+        let steps = if t == 0 { p.root.clone() } else { p.kids[t - 1].clone() }
+        let went = l.walk(steps, false)
+        if t == 0 && !p.kids.is_empty() && went == Went.On && l.at < l.asks.len() && l.asks[l.at].what == "Net.Got(\"over\")" { l.at += 1 }
+        if s.end == "ok" && went != Went.On { l.broken = "the run ends well, but $path didn't finish" }
+        if l.at < l.asks.len() { l.broken = "$path asks ${l.asks[l.at].n}, which no step of it does there" }
+        if l.broken != "" { return l.broken.clone() }
+    }
+    ""
+}
+
+/// The next request, if it is `what`.
+fn Laws.takes(mut l: Laws, what: str, in_release: bool) -> Option<u64> {
+    if l.at == l.asks.len() || l.asks[l.at].what != what { return .None }
+    if !in_release && l.asks[l.at].place > l.cancel { l.broken = "${l.asks[l.at].n} is asked after the run was cancelled" }
+    l.at += 1
+    .Some(l.asks[l.at - 1].n)
+}
+
+fn Laws.walk(mut l: Laws, steps: Vec<Do>, in_release: bool) -> Went {
+    for s in steps {
+        let went = match s {
+            .Perform(i) => l.performed(i, in_release)
+            // Its owner says no more of a join than that it goes on, or not.
+            .Join(_) => Went.On
+            .Fail(_) => Went.Out
+            .Hold { release, body } => l.held(release, body)
+        }
+        if went != Went.On { return went }
+    }
+    .On
+}
+
+/// One decision (§9.5.2): all its leaves are asked at once, one of them settles it, the others are taken back, and what the task goes
+/// on with is the answer of that one.
+fn Laws.performed(mut l: Laws, i: u64, in_release: bool) -> Went {
+    let r = l.p.reqs[i].clone()
+    let all = leaves(l.p, r)
+    if all.is_empty() { return .Cut }
+    let ns: Vec<u64> = []
+    for what in all {
+        let .Some(n) = l.takes(what, in_release) else {
+            if !ns.is_empty() { l.broken = "only some leaves of d$i are asked" }
+            return .Cut
+        }
+        if !ns.is_empty() && n != ns[ns.len() - 1] + 1 { l.broken = "the leaves of d$i aren't asked together" }
+        ns.push(n)
+    }
+    let won: Option<u64> = .None
+    for k in 0..ns.len() { if l.answered.contains(ns[k]) {
+        if won is .Some(_) { l.broken = "two leaves of d$i win" }
+        won = .Some(k)
+    } }
+    let .Some(k) = won else { return .Cut }
+    for m in ns { if m != ns[k] && !l.gone.contains(m) { l.broken = "$m lost, but isn't taken back" } }
+    match value(l.p, r, k, message(ns[k])) {
+        .Plain(s) | .Ok(s) => if l.takes("Net.Got(\"$s\")", in_release) is .Some(n) && l.answered.contains(n) { .On } else { .Cut }
+        _ => .Out
+    }
+}
+
+/// What is held is released once, after its use, and the release isn't cut short. (A release performs what nothing else does.)
+fn Laws.held(mut l: Laws, release: Vec<Do>, body: Vec<Do>) -> Went {
+    let start = l.at
+    let went = l.walk(body, false)
+    if l.at > start && l.s.waits.contains(l.asks[l.at - 1].n) { return .Cut }
+    let used = l.at
+    let freed = l.walk(release, true)
+    for i in used..l.at { if l.gone.contains(l.asks[i].n) && !l.lost(i) { l.broken = "${l.asks[i].n}, a release's, is taken back" } }
+    if l.s.end != "" && l.s.end != "stall" && freed == Went.Cut && used > start { l.broken = "a release isn't finished" }
+    if went == Went.On { freed } else { went }
+}
+
+/// Whether another leaf of the decision of ask `i` won.
+fn Laws.lost(l: Laws, i: u64) -> bool {
+    for x in l.asks { if l.answered.contains(x.n) && x.n < l.asks[i].n + 9 && l.asks[i].n < x.n + 9 { return true } }
+    false
+}
