@@ -12,6 +12,7 @@ Everything the Rust runtime does for a checked artifact is ported, tasks and act
     fast.blood      the dispatch loop: what needs only registers and the heap
     step.blood      every instruction, whole; `fast` stops before one that it cannot finish
     machine.blood   transitions: run a unit, deliver a value, unwind an error or a transfer
+    trace.blood     what a tracing host is told (../docs/tracing.md)
 
 - A frame is a heap object: `[below, pc, registers...]`. The collector traces it like any other, and a continuation
   is still two ends of a list of frames.
@@ -21,6 +22,8 @@ Everything the Rust runtime does for a checked artifact is ported, tasks and act
 - The body of a `given` runs above the installation's frames, so it is a unit of its own. It reaches the variables
   of its function through a pointer to that frame.
 - A `(...)` block is a region of instructions, looked up only when an error unwinds.
+- Anything that performs an operation, answers one or drops a continuation has to tell `trace.blood` when `Trace.on` is set,
+  or leave the run to code that does.
 - Steps of a budget are calls and backward jumps, not nodes, so a run pauses elsewhere than in Rust.
 
 ## The design problem: no unsynchronised Rc

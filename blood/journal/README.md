@@ -36,6 +36,8 @@ runs only once a replacement resumes the run.
 7. Retract what was already sent of an operation the run withdraws (`take_withdrawn`).
 8. Change a binding's version, or the build, when its behaviour changes, and keep the old worker for runs that are under way.
 
+A host that [traces](../../docs/tracing.md) its runs loads the program with `traced` and reads `take_events` after every call.
+
 ## The stores
 
 `Store` is a service with two operations, `records` and `append(index, record)`. A host can bring its own as a layer; `append` may return only

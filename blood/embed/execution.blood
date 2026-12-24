@@ -11,6 +11,7 @@ struct Waiting {
     effect: u64
     op: u64
     request: Request
+    span: u64
 }
 
 /// One run of an entry: data the host drives with `step`, answering each request once.
@@ -34,6 +35,8 @@ pub struct Execution {
     priv cancelled: Option<u64>
     /// The secondary causes, once the run has ended and its heap is gone.
     priv causes: Vec<HostValue>
+    /// What happened in a traced run and the host has not taken.
+    priv events: Vec<TraceEvent>
     priv ended: bool
 }
 
@@ -43,7 +46,7 @@ pub fn Execution.token(x: Execution, index: u64) -> Token { x.token_of(index) }
 
 fn Execution.token_of(x: Execution, index: u64) -> Token { Token { execution: x.id, index } }
 
-fn Execution.show(x: Execution, w: Waiting) -> Outstanding { Outstanding { task: w.task.clone(), token: x.token_of(w.index), request: w.request.clone() } }
+fn Execution.show(x: Execution, w: Waiting) -> Outstanding { Outstanding { task: w.task.clone(), token: x.token_of(w.index), request: w.request.clone(), span: w.span } }
 
 /// Take up to `budget` steps (`std.u64.MAX`: no bound). An execution that waits on the host
 /// repeats its first request without running, unless another task can go on.
@@ -60,8 +63,11 @@ pub fn Execution.step_with(mut x: Execution, budget: u64) -> Progress needs { rt
 }
 
 fn Execution.advance(mut x: Execution, budget: u64) -> Progress needs { rt.Code } fails { CallError } {
+    // What an answer or a cancellation did is news too.
+    if x.sync_events() { return .Paused }
     loop {
         let out = rt.run_with(mut x.machine, budget)
+        let _ = x.sync_events()
         let over = out == rt.OUT_DONE || out == rt.OUT_CANCELLED || out == rt.OUT_FAILED
         let refused = x.sync(over)
         if refused is .Some(d) {
@@ -111,7 +117,7 @@ fn Execution.sync(mut x: Execution, over: bool) -> Option<core.Diagnostic> {
                 if r.id != rt.UNFORKED { x.issued += 1 }
                 continue
             }
-            let w = Waiting { index: x.issued, id: r.id, task: r.task.clone(), effect: r.effect, op: r.op, request: move request }
+            let w = Waiting { index: x.issued, id: r.id, task: r.task.clone(), effect: r.effect, op: r.op, request: move request, span: r.span }
             x.issued += 1
             if x.recording { x.fresh.push(x.show(w)) }
             x.pending.push(move w)
@@ -247,6 +253,7 @@ pub fn Execution.abandon(mut x: Execution) {
     if x.ended { return }
     x.finish()
     x.fresh.clear()
+    x.events.clear()
 }
 
 /// Whether the run returned, failed, was cancelled and cleaned up, or was abandoned.

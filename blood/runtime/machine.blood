@@ -150,6 +150,7 @@ fn leave(mut m: Machine) fails { Trap } {
             if t == TR_CANCEL { return end_task(mut m, EX_CANCELLED, UNIT)? }
             if t == TR_DEFECT {
                 // A defect ends its task, then fails the whole run.
+                if m.trace.on { trace_left(mut m, std.mem.replace(mut m.sched.tasks[m.sched.current].span, 0)) }
                 fail_tasks(mut m, m.t_id)
                 return end_task(mut m, EX_CANCELLED, UNIT)?
             }

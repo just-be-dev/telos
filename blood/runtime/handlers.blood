@@ -22,14 +22,14 @@ const L_ONLY: u64 = 1
 const L_PARENT: u64 = 2
 const L_REC: u64 = 3
 const L_CELL: u64 = 4
-// O_KONT: [top frame, top prompt, bottom prompt, frames, context, capture]
+// O_KONT: [top frame, top prompt, bottom prompt, frames, context, capture; traced: span]
 const K_TOP: u64 = 0
 const K_PROMPT: u64 = 1
 const K_BOTTOM: u64 = 2
 const K_DEPTH: u64 = 3
 const K_CTX: u64 = 4
 const K_CAPTURE: u64 = 5
-// O_RESUME: [state, continuation]
+// O_RESUME: [state, continuation; traced: span]
 const R_LIVE: u64 = 0
 const R_RESUMED: u64 = 8
 const R_DISCARDED: u64 = 16
@@ -244,7 +244,15 @@ fn installed(mut m: Machine, env: u64, state: u64, initial: u64) fails { Trap } 
     push1(mut m, F_OWNER, node, inst)
     let below = m.prompt
     let depth = m.depth
-    push5(mut m, F_PROMPT, node, inst, outer, raw(1), below, raw(depth))
+    if m.trace.on {
+        let i = push(mut m, F_PROMPT, node, PROMPT_SPAN)
+        m.heap[i] = inst
+        m.heap[i + 1] = outer
+        m.heap[i + 2] = raw(1)
+        m.heap[i + 3] = below
+        m.heap[i + 4] = raw(depth)
+        m.heap[i + 5] = raw(m.trace.span)
+    } else { push5(mut m, F_PROMPT, node, inst, outer, raw(1), below, raw(depth)) }
     m.prompt = m.k
     // Node 0 is an actor's owner, with its service in place of the unit.
     if node == 0 { return actor_ready(mut m, unit)? }
@@ -331,6 +339,7 @@ fn dispatch(mut m: Machine, effect0: u64, op0: u64, target: u64, site: u64, capt
         inst = link_installation(m, resolve_link(m, if slot == NO_SYM { m.effects[effect].name } else { slot }))
     }
     if inst == 0 {
+        if m.trace.on { m.trace.asked = trace_op(mut m, effect, op, BY_HOST, false) }
         m.pending = true
         m.pend_effect = effect
         m.pend_op = op
@@ -352,6 +361,7 @@ fn dispatch(mut m: Machine, effect0: u64, op0: u64, target: u64, site: u64, capt
         fail trap(mut m, "inactive-installation", "The actor serving ${m.syms[m.effects[effect].name]} has stopped; its capability cannot be used outside the actor's callback", site)
     }
     if !is_active(m, inst) { fail trap(mut m, "inactive-installation", "Installation of ${m.syms[m.defs[def].name]} is no longer active", site) }
+    if calls != 0 && m.trace.on { m.trace.asked = trace_op(mut m, effect, op, def + 1, true) }
     if calls != 0 { return call_actor(mut m, calls - 1, effect, op, site, capture)? }
     let p = m.prompt
     while p != 0 && field(m, p, 1) != inst { p = field(m, p, 4) }
@@ -394,7 +404,7 @@ fn describe_def(m: Machine, def: u64) -> str {
     let k = capture_kont(mut m, prompt, capture)
     // A clause runs in the context outside its installation (spec §6.1).
     m.ctx = at(m, inst, IN_OUTER)
-    let f = push(mut m, F_CLAUSE, site, 7)
+    let f = push(mut m, F_CLAUSE, site, if m.trace.on { CLAUSE_AROUND } else { 7 })
     m.heap[f] = inst
     m.heap[f + 1] = raw(op)
     m.heap[f + 2] = if m.defs[def].machine { CK_TRANSITION } else { CK_IMPLICIT }
@@ -402,6 +412,7 @@ fn describe_def(m: Machine, def: u64) -> str {
     m.heap[f + 4] = ctx
     m.heap[f + 5] = outer_capture
     m.heap[f + 6] = 0
+    if m.trace.on { trace_clause(mut m, f, def, op, prompt) }
 }
 
 /// Run the clauses of `inst` on a request.
@@ -424,13 +435,15 @@ fn resumption(mut m: Machine, to: u64, dropped: bool) fails { Trap } {
         fail trap(mut m, "unsupported", "$who resumes explicitly; a forked task cannot use it, since its continuation would cross tasks (provisional)", aux_of(m, f))
     }
     let cell = take_resumption(mut m, f, dropped)
-    if dropped { discard(mut m, k, NX_RUN, 0, 0, m.ctx) } else { m.heap[to] = cell }
+    if dropped { discard(mut m, k, NX_RUN, 0, raw(m.trace.span), m.ctx) } else { m.heap[to] = cell }
 }
 
 /// The clause at frame `f` holds its continuation in a resumption from now on.
 @inline(always) fn take_resumption(mut m: Machine, f: u64, dropped: bool) -> u64 {
     let k = field(m, f, 4)
-    let cell = alloc2(mut m, O_RESUME, 0, if dropped { R_DISCARDED } else { R_LIVE }, if dropped { 0 } else { k })
+    let state = if dropped { R_DISCARDED } else { R_LIVE }
+    let held = if dropped { 0 } else { k }
+    let cell = if m.trace.on { alloc3(mut m, O_RESUME, 0, state, held, field(m, f, CLAUSE_SPAN)) } else { alloc2(mut m, O_RESUME, 0, state, held) }
     set_field(mut m, f, 3, CK_EXPLICIT)
     set_field(mut m, f, 4, cell)
     cell
@@ -483,7 +496,8 @@ fn is_state(m: Machine, def: u64, v: u64) -> bool { !m.defs[def].has_states || f
 /// Move the frames from `prompt` to the top into a continuation; 0: an empty one, for a
 /// clause running in place.
 fn capture_kont(mut m: Machine, prompt: u64, capture: bool) -> u64 {
-    let k = alloc(mut m, O_KONT, 6, 0)
+    let k = alloc(mut m, O_KONT, if m.trace.on { K_SPAN + 1 } else { K_SPAN }, 0)
+    if m.trace.on { put(mut m, k, K_SPAN, raw(m.trace.span)) }
     put(mut m, k, K_CTX, m.ctx)
     put(mut m, k, K_CAPTURE, raw(if capture { 1 } else { 0 }))
     if prompt == 0 {
@@ -528,6 +542,7 @@ fn reinstate(mut m: Machine, k: u64) -> bool {
         put(mut m, k, K_BOTTOM, 0)
     }
     m.ctx = at(m, k, K_CTX)
+    if m.trace.on { m.trace.span = at(m, k, K_SPAN) >> 3 }
     put(mut m, k, K_CTX, 0)
     at(m, k, K_CAPTURE) != 0
 }
@@ -640,9 +655,12 @@ fn resume_handler(mut m: Machine, kind: u64) fails { Trap } {
             let ctx = m.heap[i + 4]
             let capture = m.heap[i + 5]
             let clause = m.heap[i + 6] >> 3
+            let span = if m.trace.on { clause_span(m, m.k) } else { 0 }
+            let around = if m.trace.on { field(m, m.k, CLAUSE_AROUND) >> 3 } else { 0 }
             pop(mut m)
             if ck == CK_IMPLICIT {
                 let c = reinstate(mut m, k)
+                trace_answer(mut m, span, v)
                 return give_checked(mut m, v, c)
             }
             if ck == CK_TRANSITION {
@@ -650,11 +668,15 @@ fn resume_handler(mut m: Machine, kind: u64) fails { Trap } {
                 // Commit before the answer is delivered.
                 put(mut m, inst, IN_STATE, t.0)
                 let c = reinstate(mut m, k)
+                trace_answer(mut m, span, t.1)
                 return give_checked(mut m, t.1, c)
             }
             let left = take_kont(mut m, k)
+            trace_end(mut m, span, TO_ABANDONED, "", [])
+            m.trace.span = around
             if left != 0 {
                 if walk_kont(mut m, left, false) { return discard(mut m, left, NX_GIVE, v, capture, ctx) }
+                if m.trace.on { trace_dropped(mut m, left) }
                 let _ = walk_kont(mut m, left, true)
             }
             m.ctx = ctx
@@ -676,11 +698,18 @@ fn complete_body(mut m: Machine, inst: u64, v: u64, capture: bool) {
     m.heap[r + 1] = env
 }
 
+/// The prompt `f` on top of the stack is left early: go on outside its installation.
+fn leave_prompt(mut m: Machine, f: u64) {
+    m.ctx = field(m, f, 2)
+    if m.trace.on { m.trace.span = field(m, f, PROMPT_SPAN) >> 3 }
+}
+
 /// The handler frame on top is left by the control transfer in the registers. `true`: a
 /// continuation it held is being discarded first, which goes on with the transfer.
 fn abandon(mut m: Machine, kind: u64) -> bool {
     let f = m.k
-    if kind == F_REBIND { m.ctx = field(m, f, 1) } else if kind == F_PROMPT { m.ctx = field(m, f, 2) } else if kind == F_CLAUSE {
+    if kind == F_REBIND { m.ctx = field(m, f, 1) } else if kind == F_PROMPT { leave_prompt(mut m, f) } else if kind == F_CLAUSE {
+        if m.trace.on { trace_abandon(mut m, f) }
         let explicit = field(m, f, 3) == CK_EXPLICIT
         let k = if explicit { take_kont(mut m, field(m, f, 4)) } else { field(m, f, 4) }
         let ctx = field(m, f, 5)
@@ -695,6 +724,7 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
                 discard(mut m, k, NX_TRANSFER, raw(m.t_kind), m.t_val, raw(m.t_id))
                 return true
             }
+            if m.trace.on { trace_dropped(mut m, k) }
             let _ = walk_kont(mut m, k, true)
         }
         m.ctx = ctx
@@ -709,7 +739,8 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
 fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
     let f = m.k
     let error = m.val
-    if kind == F_REBIND { m.ctx = field(m, f, 1) } else if kind == F_PROMPT { m.ctx = field(m, f, 2) } else if kind == F_CLAUSE {
+    if kind == F_REBIND { m.ctx = field(m, f, 1) } else if kind == F_PROMPT { leave_prompt(mut m, f) } else if kind == F_CLAUSE {
+        if m.trace.on { trace_raise(mut m, f, error) }
         let inst = field(m, f, 1)
         let op = field(m, f, 2) >> 3
         let ck = field(m, f, 3)
@@ -724,6 +755,7 @@ fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
                     discard(mut m, left, NX_FAIL, error, 0, 0)
                     return true
                 }
+                if m.trace.on { trace_dropped(mut m, left) }
                 let _ = walk_kont(mut m, left, true)
             }
             m.ctx = ctx
@@ -735,6 +767,7 @@ fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
         if !m.effects[effect].ops[op].fallible {
             let name: str = m.syms[m.effects[effect].ops[op].name].clone()
             let prefix: str = if m.defs[def].machine { "${m.syms[m.defs[def].name]}: the" } else { "The" }
+            if m.trace.on { trace_dropped(mut m, k) }
             let _ = walk_kont(mut m, k, true)
             fail trap(mut m, "undeclared-error", "$prefix $name clause failed with ${show_value(m, error)}, but $name declares no error", site)
         }
@@ -800,6 +833,7 @@ fn resume_kont(mut m: Machine, cell: u64, site: u64, capture: bool) fails { Trap
     if state == R_RESUMED { fail trap(mut m, "continuation-used", "Continuation already resumed; a continuation is one-shot", site) }
     if state == R_DISCARDED { fail trap(mut m, "continuation-used", "Continuation was discarded when its clause finished", site) }
     let k = at(m, cell, 1)
+    if m.trace.on { trace_answer(mut m, at(m, cell, R_SPAN) >> 3, m.args[0]) }
     put(mut m, cell, 0, R_RESUMED)
     put(mut m, cell, 1, 0)
     // The resumed body's value returns here, to the `resume(v)` call; or, when that call ends

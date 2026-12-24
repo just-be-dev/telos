@@ -418,6 +418,7 @@ pub fn reset(mut m: Machine) {
     m.work.clear()
     m.rec.clear()
     m.sched = Sched.new()
+    m.trace = Trace.off()
 }
 
 /// Start the function `name` on `m.args`: the host receives an `error` result as a value.
@@ -435,6 +436,8 @@ pub struct HostRequest {
     pub effect: u64
     pub op: u64
     pub args: Vec<u64>
+    /// The operation's span in a traced run, else 0.
+    pub span: u64
 }
 
 /// The id of the one request a run without tasks waits on.
@@ -444,7 +447,7 @@ pub const UNFORKED: u64 = 0xFFFF_FFFF_FFFF_FFFF
 /// run without tasks reports the request it waits on each time.
 pub fn take_issued(mut m: Machine) -> Vec<HostRequest> {
     if m.sched.forked { return std.mem.take(mut m.sched.issued) }
-    if m.pending { [HostRequest { id: UNFORKED, task: "0", effect: m.pend_effect, op: m.pend_op, args: m.pend_args.clone() }] } else { [] }
+    if m.pending { [HostRequest { id: UNFORKED, task: "0", effect: m.pend_effect, op: m.pend_op, args: m.pend_args.clone(), span: m.trace.asked }] } else { [] }
 }
 
 /// The ids of the requests the runtime withdrew since the last call, in the order it did: their task
@@ -492,6 +495,7 @@ pub fn refuse_request(mut m: Machine, id: u64, move d: core.Diagnostic) {
 /// oldest one, the only one the protocol reports.
 pub fn answer(mut m: Machine, v: u64) {
     if between_turns(m) { return answer_task(mut m, v) }
+    trace_asked(mut m, v)
     m.pending = false
     m.pend_args.clear()
     let capture = m.pend_capture
@@ -506,6 +510,7 @@ pub fn cancel(mut m: Machine) -> bool {
         m.cancel_requested = true
         return false
     }
+    trace_unasked(mut m, TO_CANCELLED, "")
     m.pending = false
     m.pend_args.clear()
     transfer(mut m, TR_CANCEL, 0, 0)
@@ -533,6 +538,7 @@ pub fn interrupt(mut m: Machine) -> bool {
 
 /// End the run at its pending request with the defect `d`, unwinding its cleanup.
 pub fn fail_run(mut m: Machine, move d: core.Diagnostic) {
+    trace_unasked(mut m, TO_DEFECT, d.code)
     m.pending = false
     m.pend_args.clear()
     m.defects.push(move d)

@@ -29,6 +29,13 @@ The host supplies access to files, networking, time and other external operation
 | `Int64`, `UInt64` | `i64`, `u64` | `bigint` |
 | `Int` | An unbounded integer type | `bigint` |
 
+**Proposed: tracing belongs to the host.** A host can ask to be told of a run: the start and the end of each effect operation, whichever handler answers it, and of each forked task, with the operation or task each is part of. A program is not written for it, and its requirements, results and requests are the same whether it is traced or not.
+
+1. An operation lasts from its request until its performer gets the answer, and includes what its clause does until then. If the performer never gets one, it lasts as long as the clause and ends as abandoned.
+2. Operations and tasks are numbered in the order the program requests and forks them, so a replay (§10.1) numbers them alike. A replayed operation is not new work, and a host must not report it as such.
+3. Arguments, answers and error payloads are reported only on the host's request. Names of effects, operations, implementations and errors always are.
+4. The runtime reads no clock. It returns control to the host when there is something to tell, and the host decides what time it is.
+
 The VM provides garbage collection subject to §2.5. A C ABI, bytecode interpretation and separate compiler/runtime builds are implementation candidates. The language does not specify a VM layout, implementation language or binary format.
 
 Native code retaining a scoped handle must keep its owning scope live through an authorized suspension or release the handle before scope exit. The host must reject stale handles. The concrete token representation remains open.

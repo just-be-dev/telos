@@ -83,6 +83,10 @@ For more control, use `program.open(...)`. The execution exposes
 only answer the first outstanding request, one at a time. This protocol is
 provisional (see "Tasks" in the [Wasm protocol](wasm-protocol.md)).
 
+**Tracing.** A host can trace every operation and forked task of a run, those the program
+handles itself included, with nothing added to the program: `program.traceWith(tracer)`, or
+in Effect whatever tracer the app has. See [Tracing a run](tracing.md).
+
 **Loading the module.** On Node and Bun the default entries read
 `$TELOS_WASM`, else `target/wasm/telos.wasm` (from `mise run build:wasm`), else the
 release asset `artifacts/telos.wasm`. A browser has no default module; give it once:

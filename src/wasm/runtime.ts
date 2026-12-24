@@ -26,6 +26,8 @@
 import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
 import type { HostContract } from "./contract.ts";
 import {
+  ERROR_FAMILY,
+  RESULT_FAMILY,
   Tuple,
   UNIT,
   Variant,
@@ -43,6 +45,7 @@ import {
   type ModuleRequest,
   type SyncModuleLoader,
 } from "./modules.ts";
+import { RunTrace, type JsonTraceEvent, type TracedEnd, type Tracer } from "./trace.ts";
 
 // --- values ----------------------------------------------------------------------
 
@@ -210,7 +213,7 @@ function floatText(x: number): string {
 }
 
 /** A value as the protocol encodes it (docs/wasm-protocol.md). */
-type JsonValue =
+export type JsonValue =
   | { readonly t: "unit" }
   | { readonly t: "bool"; readonly v: boolean }
   | { readonly t: "int"; readonly v: string }
@@ -593,6 +596,8 @@ export interface Limits {
 export interface StartOptions {
   readonly capabilities?: ReadonlyArray<string>;
   readonly limits?: Limits;
+  /** Trace this run (docs/tracing.md), instead of with the program's `traceWith`. */
+  readonly tracer?: Tracer;
 }
 
 /**
@@ -886,6 +891,7 @@ export class Program {
    * the entry last. Empty for a program of one source.
    */
   readonly modules: ReadonlyArray<string>;
+  #tracer: Tracer | undefined;
 
   /** @internal */
   constructor(
@@ -910,6 +916,16 @@ export class Program {
   get #handle(): number {
     if (this.#id === null) throw new TelosError("host", "This program was disposed");
     return this.#id;
+  }
+
+  /**
+   * Trace every run of this program from now on (docs/tracing.md): each operation and
+   * each forked task, whoever handles it, with nothing added to the program. Without a
+   * tracer the runtime keeps no trace. Returns the program.
+   */
+  traceWith(tracer: Tracer | undefined): this {
+    this.#tracer = tracer;
+    return this;
   }
 
   /** Describe an entry's contract from its checked signature. */
@@ -942,6 +958,14 @@ export class Program {
 
   /** Call an entry with no host requirements; its answer. */
   call(name: string, ...args: Array<unknown>): Value {
+    // An entry that needs the host is refused below, in the runtime's words.
+    if (this.#tracer !== undefined && this.signature(name).requirements.length === 0) {
+      const execution = this.open(name, args);
+      const step = execution.run();
+      if (step.status === "done") return step.value;
+      execution.dispose();
+      throw new TelosError("host", `${name} did not run to its end`);
+    }
     const { value } = this.#telos.request<{ value: JsonValue }>("call", {
       program: this.#handle,
       entry: name,
@@ -955,14 +979,22 @@ export class Program {
    * an execution of `name(...args)`.
    */
   open(name: string, args: ReadonlyArray<unknown>, options: StartOptions = {}): Execution {
+    const tracer = options.tracer ?? this.#tracer;
     const { execution } = this.#telos.request<{ execution: number }>("start", {
       program: this.#handle,
       entry: name,
       args: args.map(encodeValue),
       capabilities: [...(options.capabilities ?? [])],
       ...(options.limits === undefined ? {} : { limits: options.limits }),
+      ...(tracer === undefined
+        ? {}
+        : { trace: { values: tracer.values ?? false, skip: tracer.skip ?? [] } }),
     });
-    return new Execution(this.#telos, execution);
+    return new Execution(
+      this.#telos,
+      execution,
+      tracer === undefined ? undefined : new RunTrace(tracer, name),
+    );
   }
 
   /** Execute `name(...args)` until it finishes or the host must answer an operation. */
@@ -1050,6 +1082,8 @@ export interface Outstanding {
   readonly token: string;
   readonly task: string;
   readonly request: HostRequest;
+  /** In a traced run: the id of the operation's span. */
+  readonly span?: number;
 }
 
 /**
@@ -1078,6 +1112,12 @@ interface JsonOutstanding {
     readonly op: string;
     readonly args: ReadonlyArray<JsonValue>;
   };
+  readonly span?: number;
+}
+
+/** What a traced run tells in the response to any call that runs or answers it. */
+interface JsonTold {
+  readonly events?: ReadonlyArray<JsonTraceEvent>;
 }
 
 interface JsonSuspended extends JsonOutstanding {
@@ -1089,22 +1129,32 @@ type JsonStep = (
   | { readonly status: "cancelled" }
   | { readonly status: "paused" }
   | JsonSuspended
-) & { readonly withdrawn?: ReadonlyArray<JsonOutstanding> };
+) & { readonly withdrawn?: ReadonlyArray<JsonOutstanding> } & JsonTold;
 
 type Suspension = Extract<Step, { status: "suspended" }>;
 
-function decodeOutstanding({ token, task, request: r }: JsonOutstanding): Outstanding {
+function decodeOutstanding({ token, task, request: r, span }: JsonOutstanding): Outstanding {
   const request = Object.freeze({
     effect: r.effect,
     op: r.op,
     args: Object.freeze(r.args.map(decodeValue)),
   });
-  return Object.freeze({ token, task, request });
+  return Object.freeze({ token, task, request, ...(span === undefined ? {} : { span }) });
 }
 
 const decodeWithdrawn = (
   w: ReadonlyArray<JsonOutstanding> | undefined,
 ): ReadonlyArray<Outstanding> => Object.freeze((w ?? []).map(decodeOutstanding));
+
+/** How the run's own span ends when it returned `value`. */
+function endOf(value: Value): TracedEnd {
+  if (!(value instanceof Variant) || value.family !== RESULT_FAMILY || value.tag !== "Err") {
+    return { outcome: "ok" };
+  }
+  const [error] = value.fields;
+  const named = error instanceof Variant && error.family === ERROR_FAMILY;
+  return { outcome: "error", ...(named ? { error: error.tag } : {}) };
+}
 
 function decodeSuspended(s: JsonOutstanding): Suspension {
   return Object.freeze({ status: "suspended", ...decodeOutstanding(s) });
@@ -1152,11 +1202,13 @@ export class Execution {
   #finished = false;
   /** A `State` cancel is under way: a cleanup request's cancel abandons. */
   #cancelling = false;
+  readonly #trace: RunTrace | undefined;
 
   /** @internal */
-  constructor(telos: TelosWasm, id: number) {
+  constructor(telos: TelosWasm, id: number, trace?: RunTrace) {
     this.#telos = telos;
     this.#id = id;
+    this.#trace = trace;
     telos.track(this, "drop_execution", "execution", id);
   }
 
@@ -1165,7 +1217,17 @@ export class Execution {
     return this.#id;
   }
 
-  /** Run at most `budget` steps (default: unbounded). A finished execution frees itself. */
+  /** Send a request about this execution, and tell its tracer what the response says happened. */
+  #request<A>(op: "step" | "complete" | "complete_together" | "cancel", request: object): A {
+    const response = this.#telos.request<A & JsonTold>(op, request);
+    this.#trace?.tell(response.events);
+    return response;
+  }
+
+  /**
+   * Run at most `budget` steps (default: unbounded). A finished execution frees itself.
+   * A traced one is `paused` whenever a span starts or ends: step again.
+   */
   step(budget?: bigint | number): Step {
     const request =
       budget === undefined
@@ -1173,13 +1235,16 @@ export class Execution {
         : { execution: this.#handle, budget: String(budget) };
     let step: Step;
     try {
-      step = decodeStep(this.#telos.request<JsonStep>("step", request));
+      step = decodeStep(this.#request<JsonStep>("step", request));
     } catch (error) {
       // A run that failed is over: free it.
-      if (error instanceof TelosWasmError && error.code !== "unknown-handle") this.#finish();
+      if (error instanceof TelosWasmError && error.code !== "unknown-handle") {
+        this.#finish({ outcome: "defect", error: error.code });
+      }
       throw error;
     }
-    if (step.status === "done" || step.status === "cancelled") this.#finish();
+    if (step.status === "done") this.#finish(endOf(step.value));
+    if (step.status === "cancelled") this.#finish({ outcome: "cancelled" });
     return step;
   }
 
@@ -1225,7 +1290,7 @@ export class Execution {
    * the others (§9.5), whose tokens are then refused.
    */
   complete(token: string, answer: unknown): ReadonlyArray<Outstanding> {
-    const { withdrawn } = this.#telos.request<{ withdrawn?: ReadonlyArray<JsonOutstanding> }>(
+    const { withdrawn } = this.#request<{ withdrawn?: ReadonlyArray<JsonOutstanding> }>(
       "complete",
       { execution: this.#handle, token, answer: encodeValue(answer) },
     );
@@ -1245,7 +1310,7 @@ export class Execution {
     readonly delivered: ReadonlyArray<string>;
     readonly withdrawn: ReadonlyArray<Outstanding>;
   } {
-    const { delivered, withdrawn } = this.#telos.request<{
+    const { delivered, withdrawn } = this.#request<{
       delivered: ReadonlyArray<string>;
       withdrawn?: ReadonlyArray<JsonOutstanding>;
     }>("complete_together", {
@@ -1281,7 +1346,7 @@ export class Execution {
     for (;;) {
       for (const w of step.withdrawn ?? []) inFlight.delete(w.token);
       if (step.status !== "suspended") return step;
-      for (const { token, request } of this.outstanding()) {
+      for (const { token, request, span } of this.outstanding()) {
         if (inFlight.has(token)) continue;
         inFlight.add(token);
         const done = (s: Settled): void => {
@@ -1289,7 +1354,7 @@ export class Execution {
           wake?.();
         };
         Promise.resolve()
-          .then(() => answer(request))
+          .then(() => this.within(span, () => answer(request)))
           .then(
             (value) => done({ token, ok: true, value }),
             (error: unknown) => done({ token, ok: false, error }),
@@ -1325,7 +1390,7 @@ export class Execution {
    * one, so it stays pending. The other tasks unwind meanwhile.
    */
   beginCancel(token: string): CancelStart {
-    const { cancel } = this.#telos.request<{ cancel: CancelStart }>("cancel", {
+    const { cancel } = this.#request<{ cancel: CancelStart }>("cancel", {
       execution: this.#handle,
       token,
     });
@@ -1354,7 +1419,7 @@ export class Execution {
     const { abandoned } = this.#telos.request<{ abandoned: boolean }>("abandon", {
       execution: this.#id,
     });
-    this.#finish();
+    this.#finish({ outcome: "abandoned" });
     return abandoned;
   }
 
@@ -1401,8 +1466,14 @@ export class Execution {
     });
   }
 
-  #finish(): void {
+  /** The handler of a request, run as part of the request's span. */
+  within<A>(span: number | undefined, handler: () => A): A {
+    return this.#trace === undefined ? handler() : this.#trace.within(span, handler);
+  }
+
+  #finish(end: TracedEnd): void {
     this.#finished = true;
+    this.#trace?.finish(end);
     this.dispose();
   }
 
@@ -1431,6 +1502,8 @@ export class Execution {
     if (this.#id === null) return false;
     this.#telos.untrack(this);
     this.#id = null;
+    // Nothing is open any more unless the cleanup was cut short.
+    this.#trace?.finish({ outcome: "abandoned" });
     if (this.#telos.trapped) return false;
     const { abandoned } = this.#telos.request<{ abandoned: boolean }>("drop_execution", {
       execution: id,

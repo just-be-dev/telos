@@ -1,0 +1,96 @@
+/// What a host that traces a run is told (docs/tracing.md): a start and an end for each operation and
+/// each forked task, whoever handles it, without a change to the program.
+namespace embed
+
+/// What a host wants to be told of a run.
+pub struct Tracing {
+    /// Report arguments, answers and errors too. They can hold secrets.
+    pub values: bool = false
+    /// Effects whose operations are left out. What happens inside one goes under the span around it.
+    pub skip: Vec<str> = []
+}
+
+pub enum TraceEvent { Start(SpanStart), End(SpanEnd) }
+
+pub struct SpanStart {
+    /// From 1, in the order operations are requested and tasks forked; the same in every replay of the
+    /// run. 0 is the run itself, which has no events.
+    pub span: u64
+    pub parent: u64
+    /// The path of the task that requests the operation, or of the forked one.
+    pub task: str
+    pub what: Traced
+    /// An operation's arguments, if the host asked for values.
+    pub args: Option<Vec<HostValue>>
+}
+
+pub enum Traced {
+    /// `by` is what answers it: `host`, `impl name`, `machine name` or `actor name`.
+    Operation { effect: str, op: str, by: str }
+    /// A forked task, or an actor's owner by the actor's name.
+    Task { actor: Option<str> }
+}
+
+pub struct SpanEnd {
+    pub span: u64
+    pub outcome: SpanOutcome
+    /// The error's constructor or the defect's code. Neither holds program data.
+    pub error: Option<str>
+    /// The answer or the error, if the host asked for values.
+    pub value: Option<HostValue>
+}
+
+@derive(Eq, Copy)
+pub enum SpanOutcome {
+    Ok
+    /// Answered with an `Err`, or ended by an expected error.
+    Error
+    Defect
+    Cancelled
+    /// Its handler finished or was left without resuming, so nobody got an answer.
+    Abandoned
+}
+
+pub fn SpanOutcome.name(o: SpanOutcome) -> str { match o { .Ok => "ok", .Error => "error", .Defect => "defect", .Cancelled => "cancelled", .Abandoned => "abandoned" } }
+
+fn outcome_named(o: u64) -> SpanOutcome {
+    match o {
+        rt.TO_OK => .Ok
+        rt.TO_ERROR => .Error
+        rt.TO_DEFECT => .Defect
+        rt.TO_CANCELLED => .Cancelled
+        _ => .Abandoned
+    }
+}
+
+/// Keep what the runtime recorded, before a collection or the end of the run takes its values.
+/// `false`: nothing happened since the last time.
+fn Execution.sync_events(mut x: Execution) -> bool {
+    if x.machine.trace.events.is_empty() { return false }
+    for e in std.mem.take(mut x.machine.trace.events) { x.events.push(event_of(x.machine, e)) }
+    x.machine.trace.words.clear()
+    true
+}
+
+fn event_of(m: rt.Machine, e: rt.TraceEvent) -> TraceEvent {
+    let values: Vec<HostValue> = [value_of(m, m.trace.words[e.first + i]) for i in 0..e.count]
+    if e.kind == rt.TE_END {
+        let error: Option<str> = if e.error == "" { .None } else { .Some(e.error.clone()) }
+        return .End(SpanEnd { span: e.span, outcome: outcome_named(e.outcome), error: move error, value: (try values.pop()).ok() })
+    }
+    if e.kind == rt.TE_TASK {
+        let actor: Option<str> = if e.actor { .Some(m.syms[m.defs[e.by - 1].name].clone()) } else { .None }
+        return .Start(SpanStart { span: e.span, parent: e.parent, task: e.task.clone(), what: .Task { actor: move actor }, args: .None })
+    }
+    let by: str = if e.by == rt.BY_HOST { "host" } else { "${if e.actor { "actor" } else if m.defs[e.by - 1].machine { "machine" } else { "impl" }} ${m.syms[m.defs[e.by - 1].name]}" }
+    let what = Traced.Operation { effect: m.effect_name(e.effect).to_owned(), op: m.op_name(e.effect, e.op).to_owned(), by: move by }
+    .Start(SpanStart { span: e.span, parent: e.parent, task: e.task.clone(), what: move what, args: if m.trace.values { .Some(move values) } else { .None } })
+}
+
+/// What happened since the last call, in order. Take it after every call into the execution: a step of
+/// a traced run is `Paused` after each transition in which something happened, so that the host's clock
+/// then tells when. Spans still open when the run ends end with it, without an event.
+pub fn Execution.take_events(mut x: Execution) -> Vec<TraceEvent> {
+    let _ = x.sync_events()
+    std.mem.take(mut x.events)
+}

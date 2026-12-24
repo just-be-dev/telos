@@ -64,7 +64,7 @@ pub fn builtin_arity(f: u64) -> u64 {
 // How a run continues once a release or a discard has finished (`Next`), with its fields.
 pub const NX_VALUE: u64 = 0    // value: the bracket's result
 pub const NX_GIVE: u64 = 1     // value, capture, ctx
-pub const NX_RUN: u64 = 2      // _, _, ctx: the unit on top of the stack
+pub const NX_RUN: u64 = 2      // _, span, ctx: the unit on top of the stack
 pub const NX_TRANSFER: u64 = 3 // transfer kind, value, id
 pub const NX_FAIL: u64 = 4     // error
 
@@ -78,6 +78,7 @@ pub fn proceed(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) {
         }
         NX_RUN => {
             m.ctx = c
+            m.trace.span = b >> 3
             m.mode = M_RUN
         }
         NX_TRANSFER => transfer(mut m, a >> 3, b, c >> 3)

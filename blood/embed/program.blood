@@ -140,7 +140,7 @@ pub fn Program.call(p: Program, entry: str, args: Vec<HostValue>) -> HostValue f
 pub fn Program.call_with(p: Program, entry: str, args: Vec<HostValue>) -> HostValue needs { rt.Code } fails { CallError } {
     let i = entry_of(p, entry)?
     if p.functions[i].requirements.len() > 0 { fail host("$entry requires host capabilities; use start() or run() to execute it") }
-    let x = begin(p, i, args, [], Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })?
+    let x = begin(p, i, args, [], Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }, .None)?
     // `.clone()` recurses with the nesting of a value, so the result is moved.
     match move (x.step_with(std.u64.MAX)?) {
         .Done(v) => move v
@@ -151,10 +151,17 @@ pub fn Program.call_with(p: Program, entry: str, args: Vec<HostValue>) -> HostVa
 
 /// Prepare a run with these capabilities. Nothing has run yet. An operation that reaches the host
 /// suspends the execution if its effect is granted, and ends it with `CallError.Host` otherwise.
-pub fn Program.start(p: Program, entry: str, args: Vec<HostValue>, capabilities: Vec<str>, limits: Limits) -> Execution fails { CallError } {
+pub fn Program.start(p: Program, entry: str, args: Vec<HostValue>, capabilities: Vec<str>, limits: Limits) -> Execution fails { CallError } { p.launch(entry, args, capabilities, limits, .None)? }
+
+/// `start`, telling the host what happens: read `Execution.take_events` after every call.
+pub fn Program.start_traced(p: Program, entry: str, args: Vec<HostValue>, capabilities: Vec<str>, limits: Limits, tracing: Tracing) -> Execution fails { CallError } {
+    p.launch(entry, args, capabilities, limits, .Some(tracing))?
+}
+
+fn Program.launch(p: Program, entry: str, args: Vec<HostValue>, capabilities: Vec<str>, limits: Limits, tracing: Option<view Tracing>) -> Execution fails { CallError } {
     let i = entry_of(p, entry)?
     // The arguments are refused before the capabilities.
-    let x = begin(p, i, args, capabilities, limits)?
+    let x = begin(p, i, args, capabilities, limits, tracing)?
     for c in capabilities { if !p.grantable.contains(c) { fail host("Capability $c is not an effect declared by the script") } }
     let missing = [r.clone() for r in p.functions[i].requirements if !capabilities.contains(r)]
     if missing.len() > 0 { fail host("$entry requires ${std.text.join(missing, ", ")}, which the host does not provide") }
@@ -162,7 +169,7 @@ pub fn Program.start(p: Program, entry: str, args: Vec<HostValue>, capabilities:
 }
 
 /// A run of entry `i`, its arguments converted and checked against the declared types.
-fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limits: Limits) -> Execution fails { CallError } {
+fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limits: Limits, tracing: Option<view Tracing>) -> Execution fails { CallError } {
     let name = p.functions[i].name.clone()
     let params = p.functions[i].params.len()
     if args.len() != params { fail host("$name expects $params argument(s), got ${args.len()}") }
@@ -176,6 +183,7 @@ fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limit
         let what = "argument ${p.functions[i].params[j].name.name} of $name"
         words.push(argument(mut m, p.types, args[j], p.functions[i].params[j].ty, what) catch { rt.Refused { message } => fail host(message) })
     }
+    if tracing is .Some(t) { rt.trace_run(mut m, t.values, t.skip) }
     m.args.clear()
     for w in words { m.args.push(w) }
     let started = try { rt.start(mut m, name)?; true } catch { rt.Trap {} => false }
@@ -187,7 +195,7 @@ fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limit
     }
     Execution {
         machine: move m, types: p.types.clone(), id: std.sync.next_unique_id(), granted: capabilities.clone(), pending: []
-        issued: 0, fresh: [], recording: false, withdrawn: [], retired: [], cancelled: .None, causes: [], ended: false
+        issued: 0, fresh: [], recording: false, withdrawn: [], retired: [], cancelled: .None, causes: [], events: [], ended: false
     }
 }
 
