@@ -164,7 +164,8 @@ open it. A type variable the contract leaves open is the raw runtime `Value`.
 an argument or an operation's answer the host builds wrong (`row: 1` for a `bigint`
 field, a tag the union lacks) is refused with its path (`square.row: expected an Int`)
 before the program sees it, and a value the program sends that the binding cannot read
-is an error rather than a cast.
+is an error rather than a cast. A tuple or record inside another one has a type and a codec
+of its own at the top of the module (`$Shape1`, `$shape1`); signatures show it in full.
 
 **Entries.** One method per entry, named by the [naming rules](#naming-and-escaping).
 An entry that needs no host effects is a synchronous call (`checkers.cell(board, sq)`).

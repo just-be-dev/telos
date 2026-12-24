@@ -9,6 +9,10 @@ import * as $Option from "effect/Option";
 import * as $Schema from "effect/Schema";
 import * as $t from "telos-js/bind/effect";
 
+// The tuples and records inside others.
+type $Shape1 = readonly [TurnState, ReadonlyArray<ReadonlyArray<$Option.Option<Piece>>>];
+const $shape1: $t.Codec<$Shape1> = $t.codec<$Shape1>("(TurnState, List<List<Piece?>>)", (u, p) => { const i = $t.items(u, 2, p); return $t.tuple([TurnState$.encode(i[0], p + "[0]"), $t.list($t.list($t.option(Piece$))).encode(i[1], p + "[1]")]); }, (v, p) => { const i = $t.tupleItems(v, 2, p); return [TurnState$.decode(i[0], p + "[0]"), $t.list($t.list($t.option(Piece$))).decode(i[1], p + "[1]")]; });
+
 /** The alias `Board` (module `checkers`). */
 export type Board = ReadonlyArray<ReadonlyArray<$Option.Option<Piece>>>;
 export const Board$: $t.Codec<Board> = $t.lazy("Board", () =>
@@ -683,7 +687,7 @@ const $api = ($program: $t.Program): Checkers => ({
   abs: (n) =>
     $t.call($program, "abs", () => [$t.int.encode(n, "n")], $t.int),
   applyMove: (board, player, from_, to, path) =>
-    $t.call($program, "apply_move", () => [Board$.encode(board, "board"), Player$.encode(player, "player"), Square$.encode(from_, "from_"), Square$.encode(to, "to"), Path$.encode(path, "path")], $t.codec<readonly [readonly [TurnState, ReadonlyArray<ReadonlyArray<$Option.Option<Piece>>>], MoveResult]>("((TurnState, List<List<Piece?>>), MoveResult)", (u, p) => { const i = $t.items(u, 2, p); return $t.tuple([$t.codec<readonly [TurnState, ReadonlyArray<ReadonlyArray<$Option.Option<Piece>>>]>("(TurnState, List<List<Piece?>>)", (u, p) => { const i = $t.items(u, 2, p); return $t.tuple([TurnState$.encode(i[0], p + "[0]"), $t.list($t.list($t.option(Piece$))).encode(i[1], p + "[1]")]); }, (v, p) => { const i = $t.tupleItems(v, 2, p); return [TurnState$.decode(i[0], p + "[0]"), $t.list($t.list($t.option(Piece$))).decode(i[1], p + "[1]")]; }).encode(i[0], p + "[0]"), MoveResult$.encode(i[1], p + "[1]")]); }, (v, p) => { const i = $t.tupleItems(v, 2, p); return [$t.codec<readonly [TurnState, ReadonlyArray<ReadonlyArray<$Option.Option<Piece>>>]>("(TurnState, List<List<Piece?>>)", (u, p) => { const i = $t.items(u, 2, p); return $t.tuple([TurnState$.encode(i[0], p + "[0]"), $t.list($t.list($t.option(Piece$))).encode(i[1], p + "[1]")]); }, (v, p) => { const i = $t.tupleItems(v, 2, p); return [TurnState$.decode(i[0], p + "[0]"), $t.list($t.list($t.option(Piece$))).decode(i[1], p + "[1]")]; }).decode(i[0], p + "[0]"), MoveResult$.decode(i[1], p + "[1]")]; })),
+    $t.call($program, "apply_move", () => [Board$.encode(board, "board"), Player$.encode(player, "player"), Square$.encode(from_, "from_"), Square$.encode(to, "to"), Path$.encode(path, "path")], $t.codec<readonly [$Shape1, MoveResult]>("((TurnState, List<List<Piece?>>), MoveResult)", (u, p) => { const i = $t.items(u, 2, p); return $t.tuple([$shape1.encode(i[0], p + "[0]"), MoveResult$.encode(i[1], p + "[1]")]); }, (v, p) => { const i = $t.tupleItems(v, 2, p); return [$shape1.decode(i[0], p + "[0]"), MoveResult$.decode(i[1], p + "[1]")]; })),
   canMove: (board, player, search) =>
     $t.call($program, "can_move", () => [Board$.encode(board, "board"), Player$.encode(player, "player"), Search$.encode(search, "search")], $t.bool),
   canMoveFrom: (board, player, from_, search) =>

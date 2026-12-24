@@ -127,6 +127,33 @@ test "an effect's row as a type argument has no host value" {
     assert generate(.Outline, c, Options.new([]))?.files[0].contents.contains("an execution granting `P<Store>`")
 }
 
+/// An entry whose result nests a pair of an `Int` and the rest, or a record of them, `depth` times.
+fn nested(depth: u64, record: bool) -> str {
+    let t: str = "{\"kind\":\"int\"}"
+    for _ in 0..depth {
+        t = if record { "{\"kind\":\"record\",\"fields\":[{\"name\":\"n\",\"type\":{\"kind\":\"int\"}},{\"name\":\"next\",\"type\":$t}],\"rest\":null}" } else { "{\"kind\":\"tuple\",\"items\":[{\"kind\":\"int\"},$t]}" }
+    }
+    document(entry("f", "\"result\":$t"), "", "", "")
+}
+
+test "a tuple or record inside another has one type and codec, so nesting does not double the code" {
+    for target in [Target.TypeScript, Target.EffectTs] { for record in [false, true] {
+        let text = module_text(target, nested(3, record))
+        assert text.contains("\nconst $$shape2: $$t.Codec<$$Shape2> = $$t.codec<$$Shape2>(") && !text.contains("$$shape3")
+        assert text.contains(if record { "type $$Shape2 = { readonly n: bigint; readonly next: $$Shape1 };\n" } else { "type $$Shape2 = readonly [bigint, $$Shape1];\n" })
+        assert module_text(target, nested(40, record)).len() < 3 * module_text(target, nested(20, record)).len()
+        assert !module_text(target, nested(1, record)).contains("$$shape")
+    } }
+}
+
+test "a nested shape takes the codecs of the type variables in it" {
+    let inner = "{\"kind\":\"tuple\",\"items\":[{\"kind\":\"var\",\"name\":\"T\"},{\"kind\":\"int\"}]}"
+    let box = "\"Box\":{\"name\":\"Box\",\"module\":\"m\",\"kind\":\"alias\",\"type_params\":[\"T\"],\"target\":{\"kind\":\"tuple\",\"items\":[{\"kind\":\"int\"},$inner]}}"
+    let text = module_text(.TypeScript, document(entry("f", INT), "", box, ""))
+    assert text.contains("type $$Shape1<T> = readonly [T, bigint];\nfunction $$shape1<T>(T$$c: $$t.Codec<T>): $$t.Codec<$$Shape1<T>> {\n")
+    assert text.contains("export type Box<T> = readonly [bigint, readonly [T, bigint]];") && text.contains("$$shape1(T$$c).encode(i[1], p + \"[1]\")")
+}
+
 test "a contract nests as deep as the program's types" {
     let deep = contract.Json.Object([json_field("kind", .Str("int"))])
     for _ in 0..300 { deep = .Object([json_field("kind", .Str("list")), json_field("item", deep.clone())]) }
