@@ -1238,13 +1238,14 @@ fn Builder.equality(mut b: Builder, m: Machine, r: u64, s: u64, yes: u32, no: u3
     if g.kind == K_WORD || f.kind == K_BOOL || g.kind == K_BOOL {
         let k = if g.kind == K_WORD { g.k } else { TRUE }
         if k & 7 == TAG_STR { return b.same_text(m, x, k, yes, no) }
-        if !plain_word(k) || (f.kind == K_BOOL && k & 255 != TRUE & 255) {
+        if !plain_word(k) || is_error(m, k) || (f.kind == K_BOOL && k & 255 != TRUE & 255) {
             b.leave()
             return false
         }
         if f.kind != K_BOOL {
             let t = b.with_k(L_AND, x, 255)
             b.leave_if(t, NE, k & 255)
+            if k & 255 != TRUE & 255 { b.need_fine(m, r) }
         }
         let y = if g.kind == K_WORD { NO_V } else { s.to_u32() }
         if g.kind != K_WORD && g.kind != K_BOOL {
@@ -1271,6 +1272,9 @@ fn Builder.equality(mut b: Builder, m: Machine, r: u64, s: u64, yes: u32, no: u3
     b.branch(t, EQ, TRUE & 255, known)
     b.branch(t, EQ, UNIT, known)
     b.leave_if(t, NE, TAG_IMM | (IMM_VAR0 << 3))
+    // An `error` is a constructor too, and fails here instead.
+    b.need_fine(m, r)
+    b.need_fine(m, s)
     b.place(known)
     b.place(ints)
     b.put(Low { op: L_BRANCH, cond: EQ, x, y, t: yes })
