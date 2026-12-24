@@ -60,7 +60,6 @@ The checker refuses these though they go well, so they are left out of the compa
 - calling a closure over a continuation that a function returned, as in `let w = wrap(k)` and `w(1)`, or a continuation held by a `mut`
 - giving a continuation to an operation, or to a clause of an implementation, which may run any number of times
 - a `({ })` block that neither ends nor fails counts as one that may fail
-- `given c` in a clause of an implementation expression, for a `c` from around it: the checker says that it doesn't know the effect
 - what one closure given to `R.Run` requires counts for every use of `R.Run`, so such a row can be too wide
 - a part that no run comes to, when the checker finds something wrong in it. Only such a program without another reason counts here.
 

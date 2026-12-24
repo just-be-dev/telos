@@ -253,6 +253,14 @@ field borrows a resource").
 - Blood: plain values before a closure decide the types that they share with it. When a type is known only later, the interpolation is
   looked at again at the end of the group.
 
+### Implementation expressions and what is around them
+
+`implementation-uses-an-installation`, `implementation-assigns-outside`. Spec §6.1.5 (implementation expressions), §12.17 ("Capture lexical inputs").
+
+- Rust: can't use a `c` from around the implementation in its clauses. `c.Next` is an error and `work() given c` is `incomplete`. When a clause assigns a `mut` from
+  around it, a second error says that the implementation is `()`.
+- Blood: `c` keeps its effect inside the clauses, unless the effect has type parameters. The `mut` gives one error.
+
 ## Declarations
 
 ### A type with the name of an effect or an error

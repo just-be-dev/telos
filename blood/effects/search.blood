@@ -185,14 +185,6 @@ fn judge(programs: Vec<Program>) -> Tally {
     t
 }
 
-/// The checker doesn't say whether it is right: `given c` in a clause, for a `c` from around the implementation.
-const NOT_DECIDED: str = "isn't decided"
-
-fn Program.rebinds(p: Program) -> bool {
-    for n in p.nodes { if n.op is .Given(_, _) | .Reinstall && p.names(n.parts[0], .C) { return true } }
-    false
-}
-
 /// Why the spec, or what the checker is known not to follow, lets it refuse `p`; or "".
 fn reason(p: Program, code: str) -> str {
     let runs = runs_of(p, false, ANSWERS)
@@ -205,7 +197,6 @@ fn reason(p: Program, code: str) -> str {
     }
     if ways.defect != "" { return "on a path that its values rule out: ${ways.defect}" }
     if ways.excuse != "" { return ways.excuse.clone() }
-    if code == "unchecked" && p.rebinds() { return NOT_DECIDED.clone() }
     // No run can tell what the checker saw there.
     if ways.idle { "has a part that never runs" } else { "" }
 }
