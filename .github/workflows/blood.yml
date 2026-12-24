@@ -88,6 +88,10 @@ jobs:
           mkdir -p out
           blood build telos.golden.main --dev -o out/golden
           TELOS_JIT=1 python3 -I tools/golden.py --jobs 4
+      - name: The same programs compiled to JavaScript
+        run: |
+          blood build telos.main -o out/telos
+          python3 -I tools/check_js.py
 
   journals:
     runs-on: ubuntu-latest

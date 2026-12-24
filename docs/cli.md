@@ -18,7 +18,7 @@ the directory you run mise from, and standard input is passed through.
 ```text
 telos check [--types] [--allow-incomplete] [--watch] FILE...
 telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]
-telos compile [--standalone] [--out PATH] FILE
+telos compile [--standalone | --js [--metered]] [--out PATH] FILE
 telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
 telos fmt [--check | --write] FILE...
 telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
@@ -97,7 +97,9 @@ program that would not run is not compiled and gets the same status as `run`
 (1, 2 or 69). The artifact is versioned and trusted. See
 [docs/artifacts.md](artifacts.md). `--standalone` writes one executable file that runs
 the `main` of `FILE` with its command line instead; `main` takes a `List<String>`,
-returns the `Output` of `std/cli` and requires no effect.
+returns the `Output` of `std/cli` and requires no effect. `--js` writes the program as a JavaScript
+module, which runs without Telos or WebAssembly, and takes an artifact too
+([docs/compiled-js.md](compiled-js.md)).
 
 **`inspect`** prints the program's host contract as JSON
 ([docs/host-contract.md](host-contract.md)); **`bind`** writes host bindings

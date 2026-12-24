@@ -1,0 +1,161 @@
+/// Patterns: a test, and what the names of the pattern are once it holds.
+namespace js
+
+struct Bind { sym: u64, from: str }
+
+/// `a && b`, where "" is always true.
+fn both(a: str, b: str) -> str { if a == "" { b.clone() } else if b == "" { a.clone() } else { "$a && $b" } }
+
+/// The test that `x` matches pattern `p`; "": it always does.
+fn pattern_test(m: rt.Machine, mut c: Compiler, p: u64, x: str, mut binds: Vec<Bind>) -> str {
+    let a = m.code[p + 1].to_u64()
+    match m.code[p] {
+        rt.P_WILD => ""
+        rt.P_BIND => {
+            binds.push(Bind { sym: a, from: x.clone() })
+            ""
+        }
+        rt.P_ALIAS => {
+            binds.push(Bind { sym: m.code[p + 2].to_u64(), from: x.clone() })
+            pattern_test(m, mut c, a, x, mut binds)
+        }
+        rt.P_LIT => {
+            let v = word(m, mut c, m.consts[a])
+            "$x === ${v.text}"
+        }
+        rt.P_RANGE => {
+            let lo = word(m, mut c, m.consts[a])
+            let hi = word(m, mut c, m.consts[m.code[p + 2].to_u64()])
+            if lo.number && hi.number { "typeof $x === \"number\" && $x >= ${lo.text} && $x <= ${hi.text}" } else { "$$isInt($x) && $x >= ${lo.text} && $x <= ${hi.text}" }
+        }
+        rt.P_UNIT => "$x === $$U"
+        rt.P_TUPLE => {
+            let own: str = if a == 2 { "$x instanceof $$T2" } else if a == 3 { "$x instanceof $$T3" } else { "$x instanceof $$TN && $x.size === $a" }
+            parts(m, mut c, p + 2, a, x, own, mut binds)
+        }
+        rt.P_CTOR => {
+            let n = m.code[p + 2].to_u64()
+            let r = ctor_ref(m, mut c, a)
+            if n == 0 { return "$x === $r.none" }
+            parts(m, mut c, p + 3, n, x, "$x.k === $r", mut binds)
+        }
+        rt.P_TAG => {
+            let n = m.code[p + 2].to_u64()
+            parts(m, mut c, p + 3, n, x, "$$tag($x, ${quoted(m.syms[a])}, $n)", mut binds)
+        }
+        rt.P_REQUEST => {
+            let n = m.code[p + 3].to_u64()
+            let out = "$$asks($x, ${quoted(m.syms[a])}, ${quoted(m.syms[m.code[p + 2].to_u64()])}, $n)"
+            for i in 0..n { out = both(out, pattern_test(m, mut c, m.code[p + 4 + i].to_u64(), "$x.args[$i]", mut binds)) }
+            out
+        }
+        rt.P_LIST => {
+            let after = m.code[p + 2].to_u64()
+            let rest = m.code[p + 3].to_u64()
+            let out = "$x instanceof $$List && $x.a.length ${if rest == rt.NO_REST { "===" } else { ">=" }} ${a + after}"
+            for i in 0..a { out = both(out, pattern_test(m, mut c, m.code[p + 4 + i].to_u64(), "$x.a[$i]", mut binds)) }
+            for i in 0..after { out = both(out, pattern_test(m, mut c, m.code[p + 4 + a + i].to_u64(), "$x.a.at(-${after - i})", mut binds)) }
+            if rest != rt.NO_REST && rest != rt.NO_SYM { binds.push(Bind { sym: rest, from: "$$slice($x, $a, $after)" }) }
+            out
+        }
+        rt.P_OR => {
+            let names: Vec<u64> = []
+            rt.pattern_names(m, p, mut names)
+            let vars: Vec<str> = []
+            for s in names { vars.push(declare(mut c, m.syms[s])) }
+            let out: Vec<str> = []
+            for i in 0..a {
+                let own: Vec<Bind> = []
+                let t = pattern_test(m, mut c, m.code[p + 2 + i].to_u64(), x, mut own)
+                let sets: str = ""
+                // Alternatives bind the same names, each to a part of its own.
+                for j in 0..names.len() { for b in own { if b.sym == names[j] { sets.push("${vars[j]} = ${b.from}, ") } } }
+                out.push(if sets == "" { if t == "" { "true" } else { "($t)" } } else { "(${both(t, "(${sets}true)")})" })
+            }
+            for j in 0..names.len() { binds.push(Bind { sym: names[j], from: vars[j].clone() }) }
+            "(${std.text.join(out, " || ")})"
+        }
+        _ => {
+            // A record: its fields, and the rest.
+            let out: str = ""
+            let named: Vec<str> = []
+            for i in 0..a {
+                let name: str = m.syms[m.code[p + 3 + 2 * i].to_u64()].clone()
+                named.push(quoted(name))
+                out = both(out, "$x${property(name)} !== undefined")
+            }
+            for i in 0..a {
+                let name: str = m.syms[m.code[p + 3 + 2 * i].to_u64()].clone()
+                out = both(out, pattern_test(m, mut c, m.code[p + 4 + 2 * i].to_u64(), "$x${property(name)}", mut binds))
+            }
+            let rest = m.code[p + 2].to_u64()
+            if rest != rt.NO_SYM { binds.push(Bind { sym: rest, from: "$$rest($x, [${std.text.join(named, ", ")}])" }) }
+            if a == 0 { "$x instanceof $$Rec" } else { out }
+        }
+    }
+}
+
+/// The test `own`, then those of the `n` parts of `x`, whose patterns are at `at`.
+fn parts(m: rt.Machine, mut c: Compiler, at: u64, n: u64, x: str, own: str, mut binds: Vec<Bind>) -> str {
+    let out = own.clone()
+    for i in 0..n { out = both(out, pattern_test(m, mut c, m.code[at + i].to_u64(), "$x._$i", mut binds)) }
+    out
+}
+
+/// Give the names their values, in variables of their own.
+fn bind_all(m: rt.Machine, mut c: Compiler, binds: Vec<Bind>) {
+    for b in binds {
+        let v = declare(mut c, m.syms[b.sym])
+        line(mut c, "$v = ${b.from};")
+        add_local(mut c, plain(b.sym, move v, true))
+    }
+}
+
+/// `match`: the first arm whose pattern and guard hold gives the value, into `dst` or, in tail position, for the unit.
+fn match_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str, last: bool) {
+    let v = value(m, mut c, arg(m, node, 0), .Fails)
+    v = held(mut c, move v)
+    let n = label(mut c)
+    let arms: Vec<Item> = []
+    let open = true
+    let leaves = false
+    open_block(mut c)
+    for i in 0..arg(m, node, 1) {
+        if !open { break }
+        let from = top(c).temps
+        let k = mark(c)
+        let binds: Vec<Bind> = []
+        let t = pattern_test(m, mut c, arg(m, node, 2 + 3 * i), v.text, mut binds)
+        let guard = arg(m, node, 3 + 3 * i)
+        open = t != "" || guard != 0
+        let out = "break $$M$n;"
+        if t != "" { open_block(mut c) }
+        bind_all(m, mut c, binds)
+        if guard != 0 {
+            let holds = cond(m, mut c, guard, "A guard", node)
+            open_block(mut c)
+            let j = mark(c)
+            finish_arm(m, mut c, arg(m, node, 4 + 3 * i), dst, last)
+            if !last { line(mut c, out.clone()) }
+            restore(mut c, j)
+            let items = close_block(mut c)
+            branch(mut c, holds, items, [])
+        } else {
+            finish_arm(m, mut c, arg(m, node, 4 + 3 * i), dst, last)
+            if !last && open { line(mut c, out.clone()) }
+        }
+        if !last && open { leaves = true }
+        if t != "" {
+            let items = close_block(mut c)
+            branch(mut c, t, items, [])
+        }
+        restore(mut c, k)
+        free_to(mut c, from)
+    }
+    if open { line(mut c, "throw $$noMatch(${v.text}, \"match\", ${site(m, mut c, node)});") }
+    let items = close_block(mut c)
+    if leaves { return push_item(mut c, "$$M$n: {\n${joined(items, top(c).resumed)}}", last_of(items)) }
+    for i in items { push_item(mut c, i.text.clone(), i.last) }
+}
+
+fn finish_arm(m: rt.Machine, mut c: Compiler, body: u64, dst: str, last: bool) { if last { tail(m, mut c, body) } else { into(m, mut c, body, dst) } }

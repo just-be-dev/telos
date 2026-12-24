@@ -1,0 +1,539 @@
+/// The whole program: its functions, its implementations and effects, and what a host needs to know of it.
+namespace js
+
+pub struct Options {
+    /// The functions a host may call; empty: every one the entry module declares.
+    pub entries: Vec<str> = []
+    /// Count steps, so that a host can bound a run.
+    pub metered: bool = false
+    /// What the program was compiled from, so that a defect names a file, a line and a column. An artifact has none.
+    pub sources: Option<core.SourceMap> = .None
+}
+
+struct Compiler {
+    metered: bool
+    names: rt.Names
+    units: Vec<Unit>
+    /// The program's text: constants in front of the functions.
+    heads: str
+    out: str
+    /// The functions called from what is written, and those still to write.
+    called: Set<u64>
+    todo: Vec<u64>
+    values: Set<u64>
+    ctors: Set<u64>
+    effects: Set<u64>
+    defs: Set<u64>
+    def_order: Vec<u64>
+    shapes: Map<str, u64>
+    floats: Map<u64, u64>
+    sites: Map<u64, u64>
+    spans: Vec<core.Span>
+    /// The loops that a `given` body leaves, and whether by `break`.
+    left: Set<(u64, bool)>
+}
+
+/// The JavaScript of the program `p`, which `m` has loaded.
+pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core.Diagnostic } {
+    let c = Compiler {
+        metered: o.metered, names: rt.Names.with_bodies(), units: [], heads: "", out: "", called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
+        defs: Set.new(), def_order: [], shapes: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], left: Set.new()
+    }
+    for g in m.globals { if rt.is_imm(g, rt.IMM_FN) { rt.walk_function(m, mut c.names, g >> 8, true) } }
+    rt.settle_params(mut c.names)
+    let entries = entries_of(p, o)?
+    let list: Vec<str> = []
+    for f in entries {
+        let g = m.globals[symbol(m, f.name.name)]
+        let params: Vec<str> = []
+        for x in f.params { params.push(if x.ty is .Some(t) { "[${quoted(x.name.name)}, ${type_text(t)}]" } else { "[${quoted(x.name.name)}]" }) }
+        let needs = [quoted(r) for r in p.requirements_of(f.name.name)]
+        list.push("${quoted(f.name.name)}: { f: ${function_value(m, mut c, g >> 8)}, params: [${std.text.join(params, ", ")}], needs: [${std.text.join(needs, ", ")}] }")
+    }
+    loop {
+        if (try c.todo.pop()).ok() is .Some(u) { compile_function(m, mut c, u, []) } else { break }
+    }
+    let types = types_text(m, c, p, entries)
+    let sites = sites_text(c.spans, o.sources)
+    "$RUNTIME{\n${c.heads}${c.out}P = {\nmetered: ${o.metered},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nentries: {\n${std.text.join(list, ",\n")}\n},\n${types}sites: $sites,\n};\n}\n${exports(entries)}"
+}
+
+/// Where the places of the program are.
+fn sites_text(spans: Vec<core.Span>, sources: Option<core.SourceMap>) -> str {
+    let places: Vec<str> = []
+    let files: Vec<str> = []
+    if sources is .Some(m) {
+        for f in m.files { files.push(quoted(f.source.name)) }
+        for s in spans {
+            let at = m.locate(s.start) ?? core.Located { file: 0, offset: s.start }
+            let p = m.files[at.file].source.position(at.offset)
+            places.push("${at.file},${at.offset},${at.offset + (s.end - s.start)},${p.line},${p.utf16_column}")
+        }
+    } else { for s in spans { places.push("${s.start},${s.end}") } }
+    "$$sites([${std.text.join(places, ",")}]${if files.is_empty() { "" } else { ", [${std.text.join(files, ", ")}]" }})"
+}
+
+/// Names a module exports already, or that mean something else of a module: one with a `then` is a promise.
+const TAKEN: [str; 10] = ["then", "default", "display", "UNIT", "Tuple", "Variant", "RecordValue", "RangeValue", "Opaque", "TelosFailure"]
+
+/// What the module gives whoever imports it: the program, a function for each entry that needs nothing of the host, and the
+/// classes of the values.
+fn exports(entries: Vec<ast.FnDecl>) -> str {
+    let out: str = "const $$program = new Program();\nexport default $$program;\nexport const UNIT = H.UNIT;\nexport { Tuple, Variant, RecordValue, RangeValue, Opaque, TelosFailure, display };\n"
+    for i in 0..entries.len() {
+        let name: str = entries[i].name.name.clone()
+        if plain_name(name) && !TAKEN.any({ t => t == name }) { out.push("const $$x$i = (...args) => $$program.call(${quoted(name)}, ...args);\nexport { $$x$i as $name };\n") }
+    }
+    out
+}
+
+/// The functions a host may call.
+fn entries_of(p: ir.CheckedProgram, o: Options) -> Vec<ast.FnDecl> fails { core.Diagnostic } {
+    let out: Vec<ast.FnDecl> = []
+    for d in p.program.decls {
+        if d is .Fn(f) && embed.is_entry(f) {
+            let name = f.name.name
+            if if o.entries.is_empty() { !name.contains("@") } else { o.entries.contains(name) } { out.push(f.clone()) }
+        }
+    }
+    for e in o.entries {
+        if !out.any({ f => f.name.name == e }) { fail core.Diagnostic.error(.Host, "host-call", "No function named $e", .None) }
+    }
+    out
+}
+
+fn symbol(m: rt.Machine, name: str) -> u64 { if m.sym_ix.lookup(name) is .Some(i) { i.to_u64() } else { rt.NO_SYM } }
+
+// --- constants ---------------------------------------------------------------------------------------------
+
+/// `s` as a JavaScript string.
+fn quoted(s: str) -> str {
+    let out: str = ""
+    rt.push_json(mut out, s)
+    out
+}
+
+/// The constant word `w`.
+fn word(m: rt.Machine, mut c: Compiler, w: u64) -> Ex {
+    if rt.is_int(w) {
+        let text = rt.int_show(m, w)
+        let digits = if text.starts_with("-") { text.len() - 1 } else { text.len() }
+        let small = digits < 16 || w & 7 == 0 && rt.small(w) <= 9007199254740991 && rt.small(w) >= -9007199254740991
+        if !small { text.push("n") }
+        return Ex { number: small, ..name_ex(if text.starts_with("-") { "($text)" } else { text }) }
+    }
+    if rt.is_str(w) { return name_ex(quoted(rt.text_of(m, w))) }
+    let p = w >> 8
+    if w & 7 == rt.TAG_IMM {
+        return name_ex(match (w >> 3) & 31 {
+            rt.IMM_UNIT => "$$U"
+            rt.IMM_BOOL => if w == rt.TRUE { "true" } else { "false" }
+            rt.IMM_BUILTIN => builtin_ref(p)
+            rt.IMM_EFFECT => effect_ref(m, mut c, p)
+            rt.IMM_HANDLER => def_ref(m, mut c, p)
+            rt.IMM_CTOR => ctor_ref(m, mut c, p)
+            rt.IMM_VAR0 => "${ctor_ref(m, mut c, p)}.none"
+            rt.IMM_FN => function_value(m, mut c, p)
+            rt.IMM_OP => "$$${if p & 1 == 1 { "build" } else { "op" }}(${effect_ref(m, mut c, (p >> 17) & 0xFF_FFFF)}, ${(p >> 1) & 0xFFFF})"
+            _ => "$$U"
+        })
+    }
+    // A Float.
+    let n = if c.floats.lookup(w) is .Some(i) { i } else {
+        let i = c.floats.len()
+        c.floats.insert(w, i)
+        c.heads.push("const F$$$i = new $$Float(${rt.show_float(rt.float_of(m, w))});\n")
+        i
+    }
+    name_ex("F$$$n")
+}
+
+fn builtin_ref(b: u64) -> str {
+    let name: str = match b & 63 {
+        rt.B_LIST_EACH => "each", rt.B_LIST_MAP => "map", rt.B_LIST_FILLED => "filled", rt.B_LIST_GET => "get", rt.B_LIST_LENGTH => "length"
+        rt.B_RANGE_BY => "by", rt.B_SCALARS => "scalars", rt.B_ITER_START => "iterate_start", rt.B_ITER_STEP => "iterate_step"
+        rt.B_REV_START => "reverse_start", rt.B_REV_STEP => "reverse_step", rt.B_BOUNDARY => "boundary", rt.B_EFFECT_PERFORM => "effect_perform"
+        rt.B_PERFORM => "perform", rt.B_BRACKET => "bracket", rt.B_CAUSED_BY => "caused_by", rt.B_TASK_SCOPE => "scope", rt.B_TASK_FORK => "fork"
+        rt.B_ACTOR => "actor", rt.B_SECONDS => "seconds", _ => ""
+    }
+    if b & 63 != rt.B_FIXED { return "$$b.$name" }
+    let of: str = if rt.fixed_type(b) is .Some(t) { t.name() } else { "Int" }
+    "$$fixedFn(\"$of\", \"${rt.fixed_op(b).name()}\", ${rt.builtin_arity(b)})"
+}
+
+fn ctor_ref(m: rt.Machine, mut c: Compiler, k: u64) -> str {
+    match k { rt.C_OK => return "$$OK", rt.C_ERR => return "$$ERR", rt.C_SOME => return "$$SOME", _ => {} }
+    if c.ctors.insert(k) {
+        let d = m.ctors[k]
+        let named = d.family >= rt.FAM_NAMED
+        let family: str = if named { m.syms[(d.family - rt.FAM_NAMED).to_u64()].clone() } else { ["Result", "Option", "error"][d.family.to_u64()].clone() }
+        c.heads.push("const C$$$k = $$ctor(${if named { rt.FAM_NAMED } else { d.family }}, ${quoted(family)}, ${quoted(m.syms[d.tag.to_u64()])}, ${d.arity});\n")
+    }
+    "C$$$k"
+}
+
+fn effect_ref(m: rt.Machine, mut c: Compiler, e: u64) -> str {
+    if c.effects.insert(e) {
+        let ops: Vec<str> = []
+        for o in m.effects[e].ops {
+            let answer: str = if o.answer is .Some(t) { type_text(t) } else { "null" }
+            ops.push("{ name: ${quoted(m.syms[o.name])}, n: ${o.arity}, fallible: ${o.fallible}, unit: ${o.unit_payload}, wrap: ${o.unit_wrap}, answer: $answer }")
+        }
+        let includes = [quoted(m.syms[i]) for i in m.effects[e].includes]
+        c.heads.push("const E$$$e = $$effect(${quoted(m.syms[m.effects[e].name])}, [${std.text.join(ops, ", ")}], [${std.text.join(includes, ", ")}], ${m.effects[e].host_only}, ${m.effects[e].prelude_wait});\n")
+    }
+    "E$$$e"
+}
+
+/// The class of the records with these fields, in order.
+fn shape(mut c: Compiler, names: Vec<str>) -> str {
+    let key = std.text.join(names, ",")
+    if c.shapes.lookup(key) is .Some(i) { return "R$$$i" }
+    let i = c.shapes.len()
+    c.shapes.insert(key, i)
+    let params: Vec<str> = []
+    let sets: str = ""
+    for j in 0..names.len() {
+        params.push("a$j")
+        sets.push("this${property(names[j])} = a$j; ")
+    }
+    params.push("t")
+    c.heads.push("class R$$$i extends $$Rec { constructor(${std.text.join(params, ", ")}) { super(); ${sets}this.t = t; } }\n$$shaped(R$$$i, [${std.text.join([quoted(n) for n in names], ", ")}]);\n")
+    "R$$$i"
+}
+
+/// The number of `node`'s place in the source.
+fn site(m: rt.Machine, mut c: Compiler, node: u64) -> u64 { span_site(mut c, m.code[node + 1], m.code[node + 2]) }
+
+fn span_site(mut c: Compiler, start: u32, end: u32) -> u64 {
+    let key = (start.to_u64() << 32) | end.to_u64()
+    if c.sites.lookup(key) is .Some(i) { return i }
+    let i = c.spans.len()
+    c.sites.insert(key, i)
+    c.spans.push(core.Span { start, end })
+    i
+}
+
+// --- units ----------------------------------------------------------------------------------------------------
+
+fn function_name(m: rt.Machine, u: u64) -> str {
+    let name = m.code[rt.fun_of(m, u) + rt.FN_NAME].to_u64()
+    "${if name == rt.NO_SYM { "fn" } else { ident(m.syms[name]) }}$$$u"
+}
+
+/// The top-level function `u`, to be written too.
+fn function_ref(m: rt.Machine, mut c: Compiler, u: u64) -> str {
+    if c.called.insert(u) { c.todo.push(u) }
+    function_name(m, u)
+}
+
+/// Function `u`, which uses nothing from around it, as a value.
+fn function_value(m: rt.Machine, mut c: Compiler, u: u64) -> str {
+    let fun = rt.fun_of(m, u)
+    let name = m.code[fun + rt.FN_NAME].to_u64()
+    let f = if name == rt.NO_SYM { function_name(m, u) } else { function_ref(m, mut c, u) }
+    if c.values.insert(u) {
+        let shown: str = if name == rt.NO_SYM { "" } else { m.syms[name].clone() }
+        c.heads.push("const ${f}f = new $$Fn($f, ${m.code[fun]}, ${quoted(shown)}, null, null, null, null);\n")
+    }
+    "${f}f"
+}
+
+/// Write the unit that `body` makes, as it runs and, if it can stop, as it goes on from a frame.
+fn finish(mut c: Compiler) -> bool {
+    let u = (try c.units.pop()).ok()
+    let .Some(u) = u else { return false }
+    c.out.push(unit_text(u, c.metered))
+    u.points > 0 && !u.resumed
+}
+
+/// Bind the captured values: locals of the unit, their values from the expressions that `from` gives.
+fn bind_captured(m: rt.Machine, mut c: Compiler, captured: Vec<Local>, at: u64) {
+    let held: u64 = 0
+    for l in captured { if l.known == rt.HOLE { held += 1 } }
+    let i: u64 = 0
+    for l in captured {
+        if l.known != rt.HOLE {
+            add_local(mut c, l.clone())
+            continue
+        }
+        let v = declare(mut c, m.syms[l.sym])
+        let from: str = if at != rt.NO_SYM { "$$s[${at + i}]" } else if held > 3 { "$$s.more[$i]" } else { "$$s.${["c0", "c1", "c2"][i]}" }
+        line(mut c, "$v = $from;")
+        add_local(mut c, Local { var_: move v, ..l.clone() })
+        i += 1
+    }
+}
+
+/// A `named` top-level function, or a lambda with what it uses from around it.
+fn compile_function(m: rt.Machine, mut c: Compiler, u: u64, captured: Vec<Local>) {
+    let fun = rt.fun_of(m, u)
+    let top_level = m.code[fun + rt.FN_NAME].to_u64() != rt.NO_SYM
+    for resumed in [false, true] {
+        c.units.push(Unit { fun: u, carries: !captured.is_empty(), ..new_unit(function_name(m, u), false, resumed) })
+        for i in 0..m.code[fun].to_u64() {
+            let s = m.code[fun + rt.FN_PARAMS + i].to_u64()
+            let v = variable(mut c, m.syms[s])
+            let at = c.units.len() - 1
+            c.units[at].params.push(v.clone())
+            add_local(mut c, Local { lent: top_level && rt.is_lent(c.names, u, i), ..plain(s, move v, s != m.sym_row) })
+        }
+        bind_captured(m, mut c, captured, rt.NO_SYM)
+        tail(m, mut c, m.code[fun + rt.FN_BODY].to_u64())
+        if !finish(mut c) { return }
+    }
+}
+
+/// The body of the `given` at `node`: `$s` holds the anchors of the units around it, then what it uses.
+fn compile_body(m: rt.Machine, mut c: Compiler, node: u64, captured: Vec<Local>) {
+    let depth = if top(c).inner { top(c).depth + 1 } else { 1 }
+    for resumed in [false, true] {
+        c.units.push(Unit { inner: true, depth, ..new_unit("given$$$node", true, resumed) })
+        let alias = arg(m, node, 2)
+        if alias != rt.NO_SYM {
+            let v = variable(mut c, m.syms[alias])
+            let at = c.units.len() - 1
+            c.units[at].params.push(v.clone())
+            add_local(mut c, plain(alias, move v, false))
+        }
+        bind_captured(m, mut c, captured, depth)
+        tail(m, mut c, arg(m, node, 0))
+        if !finish(mut c) { return }
+    }
+}
+
+// --- implementations ---------------------------------------------------------------------------------------------
+
+fn def_ref(m: rt.Machine, mut c: Compiler, d: u64) -> str {
+    if c.defs.insert(d) {
+        // Its code goes in front of nothing: functions are known everywhere.
+        let units = std.mem.take(mut c.units)
+        define(m, mut c, d)
+        c.units = move units
+    }
+    "D$$$d"
+}
+
+/// Implementation `d`: its setup, a function for each operation, and its completion clause.
+fn define(m: rt.Machine, mut c: Compiler, d: u64) {
+    let used = rt.walk_handler(m, mut c.names, d)
+    let uses: Vec<u64> = []
+    for names in used { for s in names { rt.add_name(mut uses, s) } }
+    let name = ident(m.syms[m.defs[d].name])
+    let machine = m.defs[d].machine
+    let env: Vec<Local> = []
+    for resumed in [false, true] {
+        c.units.push(Unit { carries: false, ..new_unit("${name}$$${d}_setup", true, resumed) })
+        for s in m.defs[d].params {
+            let v = variable(mut c, m.syms[s])
+            let at = c.units.len() - 1
+            c.units[at].params.push(v.clone())
+            add_local(mut c, plain(s, move v, true))
+        }
+        let setup = m.defs[d].setup
+        for i in 0..arg(m, setup, 0) - 1 { statement(m, mut c, arg(m, setup, 1 + i)) }
+        for x in m.defs[d].states { add_local(mut c, known_local(x.0, x.1)) }
+        // What the clauses see: the innermost binding of each name they use.
+        env = captures(c, uses)
+        let vars: Vec<str> = []
+        for l in env { if l.known == rt.HOLE { vars.push(l.var_.clone()) } }
+        let initial: str = if machine { value(m, mut c, m.defs[d].initial, .Fails).text } else { "$$U" }
+        line(mut c, "return $$ready([${std.text.join(vars, ", ")}], $initial);")
+        if !finish(mut c) { break }
+    }
+    let ops = m.effects[m.defs[d].effect].ops.len()
+    let clauses: Vec<str> = []
+    let direct: Vec<str> = []
+    for op in 0..ops {
+        clauses.push(clauses_of(m, mut c, d, op, env, used))
+        direct.push("${!m.defs[d].clauses.any({ x => x.op == op && x.resume != rt.NO_SYM })}")
+    }
+    let explicit = false
+    for x in m.defs[d].clauses { if x.resume != rt.NO_SYM { explicit = true } }
+    let more: str = ""
+    if m.defs[d].done_pattern != 0 {
+        completion(m, mut c, d, env, used[m.defs[d].clauses.len()])
+        more.push(", done: ${name}$$${d}_done")
+    }
+    if machine { more.push(", machine: true") }
+    if m.defs[d].has_states { more.push(", states: ${quoted(m.syms[(m.defs[d].family - rt.FAM_NAMED).to_u64()])}") }
+    if m.defs[d].canonical { more.push(", canonical: true") }
+    if explicit { more.push(", explicit: true") }
+    let effect = effect_ref(m, mut c, m.defs[d].effect)
+    c.heads.push("const D$$$d = $$def({ name: ${quoted(m.syms[m.defs[d].name])}, effect: $effect, params: ${m.defs[d].params.len()}, setup: ${name}$$${d}_setup, clauses: [${std.text.join(clauses, ", ")}], direct: [${std.text.join(direct, ", ")}]$more });\n")
+}
+
+/// Bind the setup names in `used` behind those a pattern has bound; `from` holds the setup's values.
+fn bind_env(m: rt.Machine, mut c: Compiler, env: Vec<Local>, used: Vec<u64>, from: str, before: u64) {
+    let at = c.units.len() - 1
+    let own = c.units[at].locals.clone()
+    c.units[at].locals.truncate(before)
+    let i: u64 = 0
+    for l in env {
+        if l.known != rt.HOLE {
+            if used.contains(l.sym) { add_local(mut c, l.clone()) }
+            continue
+        }
+        if used.contains(l.sym) {
+            let v = declare(mut c, m.syms[l.sym])
+            line(mut c, "$v = $from[$i];")
+            add_local(mut c, Local { var_: move v, ..l.clone() })
+        }
+        i += 1
+    }
+    for j in before..own.len() { add_local(mut c, own[j].clone()) }
+}
+
+/// The function for operation `op`: its parameters are the arguments and the clause's frame, and `$s` is the
+/// installation. It tries the clauses in order.
+fn clauses_of(m: rt.Machine, mut c: Compiler, d: u64, op: u64, env: Vec<Local>, used: Vec<Vec<u64>>) -> str {
+    let effect = m.defs[d].effect
+    let arity = m.effects[effect].ops[op].arity
+    if !m.defs[d].clauses.any({ x => x.op == op }) { return "$$missing" }
+    let name = "${ident(m.syms[m.defs[d].name])}$$${d}_${ident(m.syms[m.effects[effect].ops[op].name])}"
+    for resumed in [false, true] {
+        c.units.push(new_unit(name, true, resumed))
+        let at = c.units.len() - 1
+        let args: Vec<str> = []
+        for i in 0..arity { args.push(variable(mut c, "a$i")) }
+        for a in args { c.units[at].params.push(a.clone()) }
+        c.units[at].params.push("$$c")
+        let state: str = ""
+        if m.defs[d].machine {
+            state = declare(mut c, "state")
+            line(mut c, "$state = $$s.state;")
+        }
+        let open = true
+        for i in 0..m.defs[d].clauses.len() {
+            if m.defs[d].clauses[i].op != op || !open { continue }
+            let k = mark(c)
+            let binds: Vec<Bind> = []
+            let t: str = ""
+            if m.defs[d].clauses[i].state != 0 { t = pattern_test(m, mut c, m.defs[d].clauses[i].state, state, mut binds) }
+            for j in 0..arity { t = both(t, pattern_test(m, mut c, m.defs[d].clauses[i].patterns[j], args[j], mut binds)) }
+            open = t != ""
+            open_block(mut c)
+            bind_all(m, mut c, binds)
+            let resume = m.defs[d].clauses[i].resume
+            if resume != rt.NO_SYM {
+                if m.syms[resume] == "_" {
+                    let r = temp(mut c)
+                    point(mut c, r, "$$discard($$c)", .Fails)
+                } else {
+                    let v = declare(mut c, m.syms[resume])
+                    line(mut c, "$v = $$resumption($$c);")
+                    add_local(mut c, plain(resume, move v, false))
+                }
+            }
+            bind_env(m, mut c, env, used[i], "$$s.env", k.locals)
+            tail(m, mut c, m.defs[d].clauses[i].body)
+            restore(mut c, k)
+            let items = close_block(mut c)
+            if open { branch(mut c, t, items, []) } else { for x in items { push_item(mut c, x.text.clone(), x.last) } }
+            free_to(mut c, 0)
+        }
+        if open { line(mut c, "throw $$noClause($$c, [${std.text.join(args, ", ")}]);") }
+        if !finish(mut c) { break }
+    }
+    name
+}
+
+fn completion(m: rt.Machine, mut c: Compiler, d: u64, env: Vec<Local>, used: Vec<u64>) {
+    for resumed in [false, true] {
+        c.units.push(new_unit("${ident(m.syms[m.defs[d].name])}$$${d}_done", true, resumed))
+        let at = c.units.len() - 1
+        let v = variable(mut c, "value")
+        c.units[at].params.push(v.clone())
+        let binds: Vec<Bind> = []
+        let t = pattern_test(m, mut c, m.defs[d].done_pattern, v, mut binds)
+        let span = m.defs[d].done_at
+        if t != "" { line(mut c, "if (!($t)) throw $$noCompletion(${quoted(m.syms[m.defs[d].name])}, $v, ${span_site(mut c, span.start, span.end)});") }
+        bind_all(m, mut c, binds)
+        bind_env(m, mut c, env, used, "$$s", 0)
+        tail(m, mut c, m.defs[d].done_body)
+        if !finish(mut c) { return }
+    }
+}
+
+// --- types ------------------------------------------------------------------------------------------------------------
+
+/// A type as the host's side of runtime.js reads it.
+fn type_text(ty: ast.Type) -> str {
+    match ty.kind {
+        .Name { name, args } => if args.is_empty() { quoted(name.name) } else { "[${quoted(name.name)}, ${type_texts(args)}]" }
+        .Tuple(items) => if items.is_empty() { "null" } else { "{ tuple: [${type_texts(items)}] }" }
+        .Union(items) => "{ union: [${type_texts(items)}] }"
+        .Record { fields, rest } => {
+            let parts = ["[${quoted(f.name.name)}, ${type_text(f.ty)}]" for f in fields]
+            "{ record: [${std.text.join(parts, ", ")}]${if rest is .Some(r) { ", open: ${quoted(r.name)}" } else { "" }} }"
+        }
+        _ => "{ text: ${quoted(rt.show_type(ty))} }"
+    }
+}
+
+fn type_texts(ts: Vec<ast.Type>) -> str { std.text.join([type_text(t) for t in ts], ", ") }
+
+/// The declarations that checking a host's values can come to.
+struct Reached { names: Set<str>, todo: Vec<str>, all: bool }
+
+fn reach(mut r: Reached, ty: ast.Type) {
+    match ty.kind {
+        .Name { name, args } => {
+            if r.names.insert(name.name.clone()) { r.todo.push(name.name.clone()) }
+            for a in args { reach(mut r, a) }
+        }
+        .Tuple(items) | .Union(items) => for t in items { reach(mut r, t) }
+        .Record { fields, .. } => for f in fields { reach(mut r, f.ty) }
+        // Not checked, so a host can give any value there.
+        _ => r.all = true
+    }
+}
+
+fn types_text(m: rt.Machine, c: Compiler, p: ir.CheckedProgram, entries: Vec<ast.FnDecl>) -> str {
+    let t = rt.Types.of(p.program)
+    let r = Reached { names: Set.new(), todo: [], all: false }
+    for f in entries { for x in f.params { if x.ty is .Some(ty) { reach(mut r, ty) } else { r.all = true } } }
+    for e in 0..m.effects.len() { if c.effects.contains(e) { for o in m.effects[e].ops { if o.answer is .Some(ty) { reach(mut r, ty) } } } }
+    while (try r.todo.pop()).ok() is .Some(name) {
+        if t.decls.lookup(name) is .Some(i) && t.program.decls[i] is .Type(d) {
+            match d.body {
+                .Alias(body) => reach(mut r, body)
+                .Union(alts) => for a in alts { match a { .Ctor { fields, .. } => for f in fields { reach(mut r, f.ty) }, .Spread(x) => reach(mut r, x) } }
+            }
+        }
+        if t.errors.lookup(name) is .Some(i) && t.program.decls[i] is .Error(d) { for f in d.fields { if f.ty is .Some(ty) { reach(mut r, ty) } } }
+        for member in t.sets.lookup(name) ?? [] { if r.names.insert(member.clone()) { r.todo.push(member.clone()) } }
+    }
+    let types: str = ""
+    let errors: str = ""
+    let sets: str = ""
+    for d in t.program.decls {
+        let name = d.name().name
+        if !r.all && !r.names.contains(name) { continue }
+        match d {
+            .Type(x) => {
+                let params = std.text.join([quoted(a.name) for a in x.params], ", ")
+                let body: str = match x.body {
+                    .Alias(b) => "alias: ${type_text(b)}"
+                    .Union(alts) => {
+                        let parts: Vec<str> = []
+                        for a in alts {
+                            match a {
+                                .Ctor { name: tag, fields, .. } => parts.push("[${quoted(tag.name)}, [${std.text.join([type_text(f.ty) for f in fields], ", ")}]]")
+                                .Spread(s) => parts.push("{ spread: ${type_text(s)} }")
+                            }
+                        }
+                        "union: [${std.text.join(parts, ", ")}]"
+                    }
+                }
+                types.push("${quoted(name)}: { params: [$params], $body },\n")
+            }
+            .Error(x) => errors.push("${quoted(name)}: [${std.text.join([if f.ty is .Some(ty) { type_text(ty) } else { "{ text: \"_\" }" } for f in x.fields], ", ")}],\n")
+            .ErrorSet(_) => sets.push("${quoted(name)}: [${std.text.join([quoted(n) for n in t.sets.lookup(name) ?? []], ", ")}],\n")
+            _ => {}
+        }
+    }
+    let declared: Vec<str> = []
+    for e in 0..m.effects.len() { if c.effects.contains(e) && t.effects.contains(m.syms[m.effects[e].name]) { declared.push(quoted(m.syms[m.effects[e].name])) } }
+    "types: {\n$types},\nerrors: {\n$errors},\nsets: {\n$sets},\ndeclared: [${std.text.join(declared, ", ")}],\n"
+}

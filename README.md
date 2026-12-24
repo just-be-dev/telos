@@ -7,6 +7,7 @@ deterministic by default, with algebraic effects and scoped handlers.
 [CLI guide](docs/cli.md) ·
 [Embedding guide](docs/embedding.md) ·
 [Checked artifacts](docs/artifacts.md) ·
+[Compiling to JavaScript](docs/compiled-js.md) ·
 [Language spec](spec/README.md)
 
 > **Status:** Telos is an experimental project. The language will change, and

@@ -4,7 +4,7 @@ namespace telos.front
 pub const USAGE_TEXT: str = """
 usage: telos check [--types] [--allow-incomplete] [--watch] FILE...
        telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]
-       telos compile [--standalone] [--out PATH] FILE
+       telos compile [--standalone | --js [--metered]] [--out PATH] FILE
        telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
        telos fmt [--check | --write] FILE...
        telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
@@ -51,6 +51,10 @@ compile
        --standalone writes one executable file instead, that runs FILE's main with
        its command line; PATH is then by default FILE without its extension. main
        takes a List<String>, returns the Output of std/cli and requires no effect.
+       --js writes a JavaScript module instead (docs/compiled-js.md): the program
+       itself as functions, with the little of the runtime that they need. PATH is
+       then by default FILE with the extension .js, and FILE may be an artifact.
+       With --metered it counts steps, so that a host can bound each one.
 inspect
        Load FILE through the checker, as run does, and print its host contract as
        JSON (format telos.host-contract version 1, docs/host-contract.md): the

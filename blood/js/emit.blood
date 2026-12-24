@@ -1,0 +1,1266 @@
+/// Expressions and statements (compile.blood in runtime/ says what each does).
+namespace js
+
+/// A value as a JavaScript expression.
+struct Ex {
+    text: str
+    /// A name or a constant: good to write twice.
+    atom: bool
+    /// No statement after it changes what it gives.
+    fixed: bool
+    /// Certainly a JavaScript number.
+    number: bool
+}
+
+fn ex(move text: str) -> Ex { Ex { text: move text, atom: false, fixed: false, number: false } }
+fn name_ex(move text: str) -> Ex { Ex { text: move text, atom: true, fixed: true, number: false } }
+
+fn arg(m: rt.Machine, node: u64, i: u64) -> u64 { m.code[node + 3 + i].to_u64() }
+
+/// Evaluate `ids` in order. Whatever a later one's statements could disturb is put aside first.
+fn operands(m: rt.Machine, mut c: Compiler, ids: Vec<u64>, cap: Cap) -> Vec<Ex> {
+    let out: Vec<Ex> = []
+    for id in ids {
+        let s = slot(mut c)
+        let v = value(m, mut c, id, cap)
+        settle(mut c, s, mut out)
+        out.push(move v)
+    }
+    out
+}
+
+/// If statements came after slot `s`, put what `earlier` hold aside there.
+fn settle(mut c: Compiler, s: Slot, mut earlier: Vec<Ex>) {
+    let u = c.units.len() - 1
+    if wrote(c, s.at) {
+        for i in 0..earlier.len() {
+            if earlier[i].fixed { continue }
+            // None of the variables that those statements use.
+            c.units[u].temps = c.units[u].peak
+            let t = temp(mut c)
+            fill(mut c, s.at, "$t = ${earlier[i].text};")
+            earlier[i] = Ex { number: earlier[i].number, ..name_ex(move t) }
+        }
+    }
+    if s.peak > c.units[u].peak { c.units[u].peak = s.peak }
+}
+
+/// `v` as a name or constant that stays as it is.
+fn held(mut c: Compiler, move v: Ex) -> Ex {
+    if v.atom && v.fixed { return v }
+    let t = temp(mut c)
+    line(mut c, "$t = ${v.text};")
+    Ex { number: v.number, ..name_ex(move t) }
+}
+
+fn texts(vs: Vec<Ex>) -> str {
+    let out: Vec<str> = []
+    for v in vs { out.push(v.text.clone()) }
+    std.text.join(out, ", ")
+}
+
+/// The parts of the list `node` from `first` on, whose values are `vs`, as `$join` takes them: each value and, for a
+/// spread, its place.
+fn join_parts(m: rt.Machine, mut c: Compiler, node: u64, vs: Vec<Ex>, first: u64) -> str {
+    let out: Vec<str> = []
+    for i in 0..vs.len() {
+        let at = 1 + 2 * (first + i)
+        let spread: str = if arg(m, node, at) == 1 { "${site(m, mut c, arg(m, node, at + 1))}" } else { "-1" }
+        out.push("${vs[i].text}, $spread")
+    }
+    std.text.join(out, ", ")
+}
+
+/// Let `v` go to `dst`; "": nobody wants it.
+fn store(mut c: Compiler, dst: str, v: Ex) {
+    if dst != "" { return line(mut c, "$dst = ${v.text};") }
+    if !v.atom { line(mut c, "${v.text};") }
+}
+
+fn unit_value() -> Ex { name_ex("$$U") }
+
+/// The value of `node`, statements it needs written first.
+fn value(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
+    match m.code[node] {
+        rt.N_CONST => { let w = m.consts[arg(m, node, 0)]; word(m, mut c, w) }
+        rt.N_VAR => named(m, mut c, node, cap)
+        rt.N_TUPLE => {
+            let n = arg(m, node, 0)
+            if n == 0 { return unit_value() }
+            let vs = operands(m, mut c, [arg(m, node, 1 + i) for i in 0..n], .Fails)
+            ex(if n == 2 { "new $$T2(${texts(vs)})" } else if n == 3 { "new $$T3(${texts(vs)})" } else { "new $$TN([${texts(vs)}])" })
+        }
+        rt.N_LIST => {
+            let vs = operands(m, mut c, [arg(m, node, 1 + i) for i in 0..arg(m, node, 0)], .Fails)
+            ex("new $$List([${texts(vs)}], 0)")
+        }
+        rt.N_JOIN => {
+            let vs = operands(m, mut c, rt.join_parts(m, node), .Fails)
+            let parts = join_parts(m, mut c, node, vs, 0)
+            ex("$$join([$parts], ${site(m, mut c, node)})")
+        }
+        rt.N_BLOCK => {
+            let k = mark(c)
+            let n = arg(m, node, 0)
+            let out = unit_value()
+            for i in 0..n {
+                let s = arg(m, node, 1 + i)
+                if i + 1 == n && m.code[s] == rt.S_EXPR { out = value(m, mut c, arg(m, s, 0), .Fails) } else { statement(m, mut c, s) }
+            }
+            end_scope(mut c, k)
+            out
+        }
+        rt.N_LAMBDA => lambda(m, mut c, node)
+        rt.N_IF => if_value(m, mut c, node)
+        rt.N_NEGATE => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            let (first, x) = twice(mut c, v)
+            ex("(${first}typeof $x === \"number\" ? 0 - $x : $$.neg($x, ${site(m, mut c, node)}))")
+        }
+        rt.N_BINARY => binary(m, mut c, node)
+        rt.N_FIT => fit(m, mut c, node)
+        rt.N_PROPAGATE => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            v = held(mut c, move v)
+            line(mut c, "if (${v.text}.k !== $$OK) ${raise(c, "$$unwrap(${v.text}, ${site(m, mut c, node)})")}")
+            ex("${v.text}._0")
+        }
+        rt.N_FORWARD => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            let row = row_of(m, mut c, node)
+            let t = temp(mut c)
+            line(mut c, "if (($t = $$forward($row, ${v.text}, ${site(m, mut c, node)})) !== $$S) ${return_from(c, t)}")
+            line(mut c, "$t = $$val();")
+            name_ex(move t)
+        }
+        rt.N_ROW => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            let row = row_of(m, mut c, node)
+            ex("$$wrap($row, ${v.text})")
+        }
+        rt.N_CALL => call(m, mut c, node, cap)
+        rt.N_RECORD => record(m, mut c, node)
+        rt.N_FIELD | rt.N_INDEX => {
+            let r = read(m, mut c, node, [])
+            kept_part(mut c, move r)
+        }
+        rt.N_OPT_FIELD => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            ex("$$optField(${v.text}, ${quoted(m.syms[arg(m, node, 1)])}, ${site(m, mut c, node)})")
+        }
+        rt.N_ABSENT => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            v = held(mut c, move v)
+            let wrap = arg(m, node, 1)
+            let none = wrapped(wrap, "$$NONE")
+            line(mut c, "if (${v.text}.k !== $$SOME) { $$none(${v.text}, \"?\", ${site(m, mut c, node)}); ${return_from(c, none)} }")
+            ex("${v.text}._0")
+        }
+        rt.N_COMPLETE => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            if arg(m, node, 2) == 1 { return ex("$$reply(${arg(m, node, 1)}, ${v.text}, ${site(m, mut c, node)})") }
+            if arg(m, node, 1) == rt.WRAP_DISCARD {
+                store(mut c, "", v)
+                return unit_value()
+            }
+            ex(wrapped(arg(m, node, 1), v.text))
+        }
+        rt.N_INTERP => {
+            let ids: Vec<u64> = []
+            for i in 0..arg(m, node, 0) { if arg(m, node, 2 + 2 * i) == 1 { ids.push(arg(m, node, 3 + 2 * i)) } }
+            let vs = operands(m, mut c, ids, .Fails)
+            let parts: Vec<str> = ["\"\""]
+            let next: u64 = 0
+            for i in 0..arg(m, node, 0) {
+                if arg(m, node, 2 + 2 * i) == 1 {
+                    parts.push("$$text(${vs[next].text})")
+                    next += 1
+                } else { parts.push(quoted(rt.text_of(m, m.consts[arg(m, node, 3 + 2 * i)]))) }
+            }
+            ex("(${std.text.join(parts, " + ")})")
+        }
+        rt.N_MEMBER => {
+            let w = known(m, c, node)
+            if w != rt.HOLE { return word(m, mut c, w) }
+            // An operation without arguments is performed here.
+            let effect = known(m, c, arg(m, node, 0))
+            if rt.is_imm(effect, rt.IMM_EFFECT) && arg(m, node, 2) == 0 && rt.find_op(m, effect >> 8, arg(m, node, 1)) is .Some(op) {
+                let t = temp(mut c)
+                point(mut c, t, "$$perform(${deeper(c)}, ${effect_ref(m, mut c, effect >> 8)}, $op, [], ${site(m, mut c, node)}, true)", .Fails)
+                return name_ex(move t)
+            }
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            let t = temp(mut c)
+            point(mut c, t, "$$member(${deeper(c)}, ${v.text}, ${quoted(m.syms[arg(m, node, 1)])}, ${arg(m, node, 2) == 1}, ${site(m, mut c, node)})", .Fails)
+            name_ex(move t)
+        }
+        rt.N_EVIDENCE => ex("$$evidence(${quoted(m.syms[arg(m, node, 0)])}, $$U)")
+        rt.N_INCOMING => ex("$$evidence(${quoted(m.syms[arg(m, node, 1)])}, ${effect_ref(m, mut c, arg(m, node, 0))})")
+        rt.N_BREAK | rt.N_CONTINUE => {
+            leave_loop(m, mut c, node)
+            unit_value()
+        }
+        rt.N_RETURN => {
+            let v = arg(m, node, 0)
+            if !top(c).inner { if v == 0 { line(mut c, "return $$U;") } else { tail(m, mut c, v) } } else {
+                let r = if v == 0 { unit_value() } else { value(m, mut c, v, .Fails) }
+                line(mut c, return_from(c, r.text))
+            }
+            unit_value()
+        }
+        _ => {
+            let t = temp(mut c)
+            into(m, mut c, node, t)
+            name_ex(move t)
+        }
+    }
+}
+
+/// The value of `node` into the variable `dst`, which nothing reads meanwhile; "": for its effects only.
+fn into(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
+    let from = top(c).temps
+    match m.code[node] {
+        rt.N_BLOCK => {
+            let k = mark(c)
+            let n = arg(m, node, 0)
+            let valued = false
+            for i in 0..n {
+                let s = arg(m, node, 1 + i)
+                if i + 1 == n && m.code[s] == rt.S_EXPR {
+                    into(m, mut c, arg(m, s, 0), dst)
+                    valued = true
+                } else { statement(m, mut c, s) }
+            }
+            if !valued { store(mut c, dst, unit_value()) }
+            end_scope(mut c, k)
+        }
+        rt.N_IF => {
+            let holds = cond(m, mut c, arg(m, node, 0), "conditional predicate", node)
+            let yes = arm(m, mut c, arg(m, node, 1), dst)
+            let other = arg(m, node, 2)
+            let no: Vec<Item> = []
+            if other != 0 { no = arm(m, mut c, other, dst) } else if dst != "" { no.push(Item { text: "$dst = $$U;", last: 0 }) }
+            branch(mut c, holds, yes, no)
+        }
+        rt.N_MATCH => match_expr(m, mut c, node, dst, false)
+        rt.N_LOOP => loop_expr(m, mut c, node, dst)
+        rt.N_CAPTURE => {
+            // An error inside gives `Err(error)` in `dst` and goes on after the block.
+            let to: str = if dst == "" { temp(mut c) } else { dst.clone() }
+            let n = label(mut c)
+            let u = c.units.len() - 1
+            c.units[u].regions.push(Region { label: n, dst: to.clone() })
+            let k = mark(c)
+            open_block(mut c)
+            into(m, mut c, arg(m, node, 0), to)
+            let items = close_block(mut c)
+            restore(mut c, k)
+            let left = c.units[u].regions.len() - 1
+            c.units[u].regions.truncate(left)
+            push_item(mut c, "$$R$n: {\n${joined(items, top(c).resumed)}}", last_of(items))
+        }
+        rt.N_COALESCE => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            v = held(mut c, move v)
+            let holds = "$$none(${v.text}, \"??\", ${site(m, mut c, node)})"
+            let some: Vec<Item> = if dst == "" { [] } else { [Item { text: "$dst = ${v.text}._0;", last: 0 }] }
+            let none = arm(m, mut c, arg(m, node, 1), dst)
+            branch(mut c, "${v.text}.k !== $$SOME && $holds", none, some)
+        }
+        rt.N_WITH => given(m, mut c, node, dst)
+        rt.N_COMPLETE if dst == "" && arg(m, node, 2) == 0 => into(m, mut c, arg(m, node, 0), dst)
+        _ => {
+            let v = value(m, mut c, node, .Fails)
+            store(mut c, dst, v)
+        }
+    }
+    free_to(mut c, from)
+}
+
+/// `node` into `dst` as a branch of its own.
+fn arm(m: rt.Machine, mut c: Compiler, node: u64, dst: str) -> Vec<Item> {
+    let k = mark(c)
+    open_block(mut c)
+    into(m, mut c, node, dst)
+    restore(mut c, k)
+    close_block(mut c)
+}
+
+fn if_value(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
+    let holds = cond(m, mut c, arg(m, node, 0), "conditional predicate", node)
+    let k = mark(c)
+    open_block(mut c)
+    let a = value(m, mut c, arg(m, node, 1), .Fails)
+    let yes = close_block(mut c)
+    restore(mut c, k)
+    open_block(mut c)
+    let b = if arg(m, node, 2) == 0 { unit_value() } else { value(m, mut c, arg(m, node, 2), .Fails) }
+    let no = close_block(mut c)
+    restore(mut c, k)
+    if is_blank(yes) && is_blank(no) { return Ex { number: a.number && b.number, ..ex("($holds ? ${a.text} : ${b.text})") } }
+    let t = temp(mut c)
+    yes.push(Item { text: "$t = ${a.text};", last: 0 })
+    no.push(Item { text: "$t = ${b.text};", last: 0 })
+    branch(mut c, holds, yes, no)
+    name_ex(move t)
+}
+
+// --- names -------------------------------------------------------------------------------------------------
+
+fn named(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
+    let s = arg(m, node, 0)
+    if find(c, s) is .Some(l) {
+        if l.known != rt.HOLE { return word(m, mut c, l.known) }
+        check_local(mut c, l, cap)
+        return load(l, false)
+    }
+    let w = global_value(m, s)
+    if w == rt.HOLE {
+        line(mut c, "throw $$unknown(\"name\", ${quoted(m.syms[s])}, ${site(m, mut c, node)});")
+        return unit_value()
+    }
+    let v = word(m, mut c, w)
+    if !is_error(m, w) { return v }
+    failing(mut c, move v, cap)
+}
+
+/// The `error` value `v`, evaluated.
+fn failing(mut c: Compiler, move v: Ex, cap: Cap) -> Ex {
+    match cap {
+        .Kept => v
+        .Fails => {
+            line(mut c, raise(c, v.text))
+            unit_value()
+        }
+        .Asked(f) => {
+            v = held(mut c, move v)
+            line(mut c, "if (!$$takes($f)) ${raise(c, v.text)}")
+            v
+        }
+    }
+}
+
+/// The word is an `error` value of its own.
+fn is_error(m: rt.Machine, w: u64) -> bool { rt.is_imm(w, rt.IMM_VAR0) && m.ctors[w >> 8].family == rt.FAM_ERROR }
+
+/// Reading `l` fails if it holds an `error` value, which is tested once on each way.
+fn check_local(mut c: Compiler, l: Local, cap: Cap) {
+    if !l.may_err || cap is .Kept || top(c).checked.contains(l.var_) { return }
+    let at: str = if l.boxed { "${l.var_}.v" } else { l.var_.clone() }
+    let asked: str = if cap is .Asked(f) { " && !$$takes($f)" } else { "" }
+    line(mut c, "if (typeof $at === \"object\" && $$isErr($at)$asked) ${raise(c, at)}")
+    if cap is .Fails && !l.mutable {
+        let u = c.units.len() - 1
+        c.units[u].checked.push(l.var_.clone())
+    }
+}
+
+/// The value of a binding. Whoever gets it may keep it, unless it is `lent`: the binding can't be edited in place then.
+fn load(l: Local, lent: bool) -> Ex {
+    let v: str = if l.boxed { "${l.var_}.v" } else { l.var_.clone() }
+    if l.placed && !lent { return ex(if l.boxed { "(${l.var_}.t = 0, $v)" } else { "($v$$t = 0, $v)" }) }
+    Ex { fixed: !l.mutable, ..name_ex(move v) }
+}
+
+/// The row evidence of the function around, a number.
+fn row_of(m: rt.Machine, mut c: Compiler, node: u64) -> str {
+    if find(c, m.sym_row) is .Some(l) { return if l.known == rt.HOLE { l.var_ } else { "${rt.small(l.known)}" } }
+    line(mut c, "throw $$unknown(\"row\", \"\", ${site(m, mut c, node)});")
+    "0"
+}
+
+/// The value a name has when no binding is in view.
+fn global_value(m: rt.Machine, s: u64) -> u64 {
+    let v = m.globals[s]
+    if rt.is_imm(v, rt.IMM_CTOR) && m.ctors[v >> 8].arity == 0 && m.ctors[v >> 8].family == rt.FAM_ERROR { rt.imm(rt.IMM_VAR0, v >> 8) } else { v }
+}
+
+/// The value of `node` if it is known, or `rt.HOLE`.
+fn known(m: rt.Machine, c: Compiler, node: u64) -> u64 {
+    if m.code[node] == rt.N_CONST { return m.consts[arg(m, node, 0)] }
+    if m.code[node] == rt.N_MEMBER {
+        // An operation of an effect named by the program is a value unless it is performed.
+        let effect = known(m, c, arg(m, node, 0))
+        if !rt.is_imm(effect, rt.IMM_EFFECT) { return rt.HOLE }
+        let e = effect >> 8
+        let build = arg(m, node, 2)
+        if rt.find_op(m, e, arg(m, node, 1)) is .Some(op) && (build == 1 || m.effects[e].ops[op].arity > 0) { return rt.imm(rt.IMM_OP, (e << 17) | (op << 1) | build) }
+        return rt.HOLE
+    }
+    if m.code[node] != rt.N_VAR { return rt.HOLE }
+    let s = arg(m, node, 0)
+    if find(c, s) is .Some(l) { l.known } else { global_value(m, s) }
+}
+
+// --- reads that lend ------------------------------------------------------------------------------------------
+
+/// A read, and the statement that ends the right to edit what it was read from, for a result that keeps a part of it.
+struct Read { v: Ex, ends: str }
+
+/// Whether nothing of `later` can write the lent value of `l`.
+fn stays(m: rt.Machine, l: Local, later: Vec<u64>) -> bool {
+    for n in later { if if l.boxed { !rt.is_simple(m, n) } else { rt.may_assign(m, n) } { return false } }
+    true
+}
+
+/// Evaluate `node`, the object of a read, and lend it while `later` is evaluated.
+fn lend(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
+    let op = m.code[node]
+    if op == rt.N_VAR && find(c, arg(m, node, 0)) is .Some(l) && l.known == rt.HOLE {
+        if l.placed && stays(m, l, later) {
+            check_local(mut c, l, .Fails)
+            return Read { v: Ex { fixed: true, ..load(l, true) }, ends: if l.boxed { "${l.var_}.t = 0" } else { "${l.var_}$$t = 0" } }
+        }
+        let v = value(m, mut c, node, .Fails)
+        return Read { v: move v, ends: if l.lent { "$$loans = $$tokens" } else { "" } }
+    }
+    if op == rt.N_INDEX || op == rt.N_FIELD { return read(m, mut c, node, later) }
+    Read { v: value(m, mut c, node, .Fails), ends: "" }
+}
+
+/// The index or field read `node`.
+fn read(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
+    if m.code[node] == rt.N_FIELD {
+        let o = lend(m, mut c, arg(m, node, 0), later)
+        let name: str = m.syms[arg(m, node, 1)].clone()
+        if may_perform(m, arg(m, node, 1)) {
+            let t = temp(mut c)
+            point(mut c, t, "$$select(${deeper(c)}, ${o.v.text}, ${quoted(name)}, ${site(m, mut c, node)})", .Fails)
+            return Read { v: name_ex(move t), ends: o.ends }
+        }
+        let (first, x) = twice(mut c, o.v)
+        let t = temp(mut c)
+        return Read { v: ex("($first($t = $x${property(name)}) !== undefined ? $t : $$select(0, $x, ${quoted(name)}, ${site(m, mut c, node)}))"), ends: o.ends }
+    }
+    let index = arg(m, node, 1)
+    let all: Vec<u64> = [index]
+    for n in later { all.push(n) }
+    let o = lend(m, mut c, arg(m, node, 0), all)
+    let s = slot(mut c)
+    let i = value(m, mut c, index, .Fails)
+    let list: Vec<Ex> = [o.v.clone()]
+    settle(mut c, s, mut list)
+    let (first, x) = twice(mut c, list[0])
+    let (second, at) = twice(mut c, i)
+    let t = temp(mut c)
+    // A host can pass anything where a list or an Int belongs.
+    let item: str = if i.number { "$x.a?.[$at]" } else { "typeof $at === \"number\" ? $x.a?.[$at] : undefined" }
+    Read { v: ex("($first$second($t = $item) !== undefined ? $t : $$.index($x, $at, ${site(m, mut c, node)}))"), ends: o.ends }
+}
+
+/// Whether reading the field `name` can perform an operation of that name.
+fn may_perform(m: rt.Machine, name: u64) -> bool {
+    for e in m.effects { for o in e.ops { if o.name == name && o.arity == 0 { return true } } }
+    false
+}
+
+/// The value of a read that stays: if it is a list or a record, what it is a part of can't be edited in place.
+fn kept_part(mut c: Compiler, move r: Read) -> Ex {
+    if r.ends == "" { return r.v }
+    let t = temp(mut c)
+    ex("($t = ${r.v.text}, typeof $t === \"object\" && $$keeps($t) && (${r.ends}), $t)")
+}
+
+/// `v` for use twice in one expression: what goes in front, and its name.
+fn twice(mut c: Compiler, v: Ex) -> (str, str) {
+    if v.atom { return ("", v.text.clone()) }
+    let t = temp(mut c)
+    ("$t = ${v.text}, ", move t)
+}
+
+/// `.$name`.
+fn property(name: str) -> str { if plain_name(name) { ".$$$name" } else { "[${quoted("$$$name")}]" } }
+
+fn plain_name(name: str) -> bool { ident(name) == name }
+
+// --- operators ---------------------------------------------------------------------------------------------------
+
+const LIMIT: str = "9007199254740991"
+
+fn binary(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
+    let op = arg(m, node, 0)
+    if op <= rt.OP_AND { return logic(m, mut c, node) }
+    let vs = operands(m, mut c, [arg(m, node, 1), arg(m, node, 2)], .Fails)
+    let at = site(m, mut c, node)
+    if op == rt.OP_RANGE { return ex("$$range(${texts(vs)}, $at)") }
+    let (first, x) = twice(mut c, vs[0])
+    let (second, y) = twice(mut c, vs[1])
+    let lead = "$first$second"
+    let tests: Vec<str> = []
+    if !vs[0].number { tests.push("typeof $x === \"number\"") }
+    if !vs[1].number { tests.push("typeof $y === \"number\"") }
+    if op == rt.OP_EQ || op == rt.OP_NOT_EQ {
+        let same: str = if op == rt.OP_EQ { "===" } else { "!==" }
+        if vs[0].number || vs[1].number || is_literal(m, arg(m, node, 1)) || is_literal(m, arg(m, node, 2)) { return ex("($lead$x $same $y)") }
+        return ex("(${lead}typeof $x !== \"object\" ? $x $same $y : $$.${if op == rt.OP_EQ { "eq" } else { "ne" }}($x, $y, $at))")
+    }
+    if op >= rt.OP_LT && op <= rt.OP_GT_EQ {
+        let (sign, slow): (str, str) = if op == rt.OP_LT { ("<", "lt") } else if op == rt.OP_LT_EQ { ("<=", "le") } else if op == rt.OP_GT { (">", "gt") } else { (">=", "ge") }
+        if tests.is_empty() { return ex("($lead$x $sign $y)") }
+        return ex("($lead${std.text.join(tests, " && ")} ? $x $sign $y : $$.$slow($x, $y, $at))")
+    }
+    let slow: str = match op { rt.OP_ADD => "add", rt.OP_SUB => "sub", rt.OP_MUL => "mul", rt.OP_DIV => "div", _ => "rem" }
+    let step = small_const(m, arg(m, node, 2))
+    if op == rt.OP_DIV || op == rt.OP_REM {
+        // A quotient of exact integers is exact once it is cut off.
+        if step is .Some(n) { if n == 0 { tests.push("false") } } else { tests.push("$y !== 0") }
+        let fast: str = if op == rt.OP_DIV { "Math.trunc($x / $y)" } else { "$x % $y" }
+        if tests.is_empty() { return Ex { number: true, ..ex("($lead$fast)") } }
+        return ex("($lead${std.text.join(tests, " && ")} ? $fast : $$.$slow($x, $y, $at))")
+    }
+    let t = temp(mut c)
+    let sign: str = if op == rt.OP_ADD { "+" } else if op == rt.OP_SUB { "-" } else { "*" }
+    let sum = "($t = $x $sign $y)"
+    // Which of the two ends the result can pass.
+    let up = true
+    let down = true
+    if step is .Some(n) && op != rt.OP_MUL {
+        up = (n >= 0) == (op == rt.OP_ADD)
+        down = !up
+    }
+    tests.push(if up { "$sum <= $LIMIT" } else { "$sum >= -$LIMIT" })
+    if up && down { tests.push("$t >= -$LIMIT") }
+    ex("($lead${std.text.join(tests, " && ")} ? $t : $$.$slow($x, $y, $at))")
+}
+
+/// The small number that `node` is.
+fn small_const(m: rt.Machine, node: u64) -> Option<i64> {
+    if m.code[node] != rt.N_CONST { return .None }
+    let w = m.consts[arg(m, node, 0)]
+    if w & 7 != 0 { return .None }
+    let n = rt.small(w)
+    if n > -1000000000 && n < 1000000000 { .Some(n) } else { .None }
+}
+
+/// A constant that is no object: a string, a Bool or an Int.
+fn is_literal(m: rt.Machine, node: u64) -> bool {
+    if m.code[node] != rt.N_CONST { return false }
+    let w = m.consts[arg(m, node, 0)]
+    rt.is_int(w) || rt.is_str(w) || w == rt.TRUE || w == rt.FALSE
+}
+
+fn logic(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
+    let sign: str = if arg(m, node, 0) == rt.OP_OR { "||" } else { "&&" }
+    let l = cond(m, mut c, arg(m, node, 1), sign, node)
+    let k = mark(c)
+    open_block(mut c)
+    let r = cond(m, mut c, arg(m, node, 2), sign, node)
+    let more = close_block(mut c)
+    restore(mut c, k)
+    if is_blank(more) { return ex("($l $sign $r)") }
+    let t = temp(mut c)
+    line(mut c, "$t = $l;")
+    more.push(Item { text: "$t = $r;", last: 0 })
+    branch(mut c, if sign == "||" { "!$t" } else { t }, more, [])
+    name_ex(move t)
+}
+
+/// The condition `node` as a test. A host can pass a value that is no Bool, which is a defect of `at`: `what` it is there.
+fn cond(m: rt.Machine, mut c: Compiler, node: u64, what: str, at: u64) -> str {
+    let v = value(m, mut c, node, .Fails)
+    if is_test(m, node) { return v.text }
+    let (first, x) = twice(mut c, v)
+    "($first$x === true || $x !== false && $$notBool($x, ${quoted(what)}, ${site(m, mut c, at)}))"
+}
+
+/// Whether `node` gives a Bool or fails.
+fn is_test(m: rt.Machine, node: u64) -> bool {
+    if m.code[node] == rt.N_CONST { return m.consts[arg(m, node, 0)] == rt.TRUE || m.consts[arg(m, node, 0)] == rt.FALSE }
+    if m.code[node] != rt.N_BINARY { return false }
+    let op = arg(m, node, 0)
+    op <= rt.OP_AND || op == rt.OP_EQ || op == rt.OP_NOT_EQ || op >= rt.OP_LT && op <= rt.OP_GT_EQ
+}
+
+fn fit(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
+    let t = ir.FixedInt.all()[arg(m, node, 0)]
+    let v = value(m, mut c, arg(m, node, 1), .Fails)
+    let (first, x) = twice(mut c, v)
+    ex("(${first}${in_range(t, x)} ? $x : $$fit($x, \"${t.name()}\", ${site(m, mut c, node)}))")
+}
+
+/// The test that `x`, an Int, is one of type `t`: false for some that are.
+fn in_range(t: ir.FixedInt, x: str) -> str {
+    let out = "typeof $x === \"number\""
+    if t.bits() < 64 { out.push(" && $x >= ${t.min()} && $x <= ${t.max()}") } else if !t.signed() { out.push(" && $x >= 0") }
+    out
+}
+
+/// A function of an integer type.
+fn fixed(m: rt.Machine, mut c: Compiler, node: u64, b: u64, vs: Vec<Ex>) -> Ex {
+    let op = rt.fixed_op(b)
+    let name: str = "Int"
+    let at = site(m, mut c, node)
+    if rt.fixed_type(b) is .Some(t) {
+        name = t.name()
+        let (first, x) = twice(mut c, vs[0])
+        if op is .From { return ex("($first${in_range(t, x)} ? $x : $$fixed(\"$name\", \"from\", $x, undefined, $at))") }
+        let bits = t.bits()
+        let sign: str = match op { .WrappingAdd => "+", .WrappingSub => "-", .WrappingMul => "*", .BitAnd => "&", .BitOr => "|", .BitXor => "^", .ShiftLeft => "<<", .ShiftRight => ">>", _ => "" }
+        if bits <= 32 && sign != "" {
+            // As 32-bit words, where that is the whole of it.
+            let (second, y) = twice(mut c, vs[1])
+            let shifts = sign == "<<" || sign == ">>"
+            let r: str = if sign == "*" { "Math.imul($x, $y)" } else if sign == ">>" && !t.signed() { "$x >>> $y" } else { "$x $sign $y" }
+            let trimmed: str = if sign == ">>" { r.clone() } else if t.signed() { if bits == 32 { "$r | 0" } else { "($r) << ${32 - bits} >> ${32 - bits}" } } else if bits == 32 { "($r) >>> 0" } else { "($r) & ${t.max()}" }
+            return ex("($first${second}typeof $x === \"number\" && typeof $y === \"number\"${if shifts { " && $y >= 0 && $y < $bits" } else { "" }} ? $trimmed : $$fixed(\"$name\", \"${op.name()}\", $x, $y, $at))")
+        }
+        if vs.len() == 1 { return ex("(${first}$$fixed(\"$name\", \"${op.name()}\", $x, undefined, $at))") }
+        return ex("(${first}$$fixed(\"$name\", \"${op.name()}\", $x, ${vs[1].text}, $at))")
+    }
+    ex("$$fixed(\"$name\", \"${op.name()}\", ${vs[0].text}, undefined, $at)")
+}
+
+fn wrapped(wrap: u64, v: str) -> str {
+    match wrap {
+        rt.WRAP_OK => "new $$V1($$OK, $v)"
+        rt.WRAP_SOME => "new $$V1($$SOME, $v)"
+        rt.WRAP_OK_SOME => "new $$V1($$OK, new $$V1($$SOME, $v))"
+        rt.WRAP_DISCARD => "$$U"
+        _ => v.clone()
+    }
+}
+
+fn record(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
+    let n = arg(m, node, 0)
+    let vs = operands(m, mut c, [arg(m, node, 2 + 2 * i) for i in 0..n], .Fails)
+    let names: Vec<str> = []
+    let spread = false
+    for i in 0..n {
+        let s = arg(m, node, 1 + 2 * i)
+        if s == rt.NO_SYM { spread = true }
+        names.push(if s == rt.NO_SYM { "" } else { m.syms[s].clone() })
+    }
+    if spread {
+        let parts: Vec<str> = []
+        for i in 0..n { parts.push(if arg(m, node, 1 + 2 * i) == rt.NO_SYM { "[null, ${vs[i].text}, ${site(m, mut c, arg(m, node, 2 + 2 * i))}]" } else { "[${quoted(names[i])}, ${vs[i].text}]" }) }
+        return ex("$$spread([${std.text.join(parts, ", ")}])")
+    }
+    // In the order of the names; of two with one name the last counts.
+    let order: Vec<u64> = []
+    for i in 0..n {
+        let later = false
+        for j in i + 1..n { if names[j] == names[i] { later = true } }
+        if later {
+            store(mut c, "", vs[i])
+            continue
+        }
+        let at = order.len()
+        while at > 0 && names[i] < names[order[at - 1]] { at -= 1 }
+        order.push(0)
+        for j in 0..order.len() - 1 - at { order[order.len() - 1 - j] = order[order.len() - 2 - j] }
+        order[at] = i
+    }
+    // Written out of the order they were evaluated in, so only what is fixed can be.
+    let sorted: Vec<str> = []
+    let args: Vec<str> = []
+    let straight = true
+    for i in 0..order.len() { if order[i] != i { straight = false } }
+    if !straight { for i in 0..n { vs[i] = held(mut c, vs[i].clone()) } }
+    for i in order {
+        sorted.push(names[i].clone())
+        args.push(vs[i].text.clone())
+    }
+    args.push("0")
+    ex("new ${shape(mut c, sorted)}(${std.text.join(args, ", ")})")
+}
+
+// --- functions --------------------------------------------------------------------------------------------------------
+
+/// A closure over the values its body uses.
+fn lambda(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
+    let u = arg(m, node, 0)
+    let free = c.names.lambdas.lookup(u) ?? []
+    let captured = captures(c, free)
+    if !top(c).resumed { compile_function(m, mut c, u, captured) }
+    let n = m.code[rt.fun_of(m, u)]
+    let name = function_name(m, u)
+    let vars: Vec<str> = []
+    for l in captured { if l.known == rt.HOLE { vars.push(l.var_.clone()) } }
+    if vars.is_empty() { return name_ex(function_value(m, mut c, u)) }
+    let held: str = if vars.len() > 3 { "null, null, null, [${std.text.join(vars, ", ")}]" } else {
+        while vars.len() < 3 { vars.push("null") }
+        "${std.text.join(vars, ", ")}, null"
+    }
+    Ex { fixed: true, ..ex("new $$Fn($name, $n, \"\", $held)") }
+}
+
+/// The bindings that `names` mean here.
+fn captures(c: Compiler, names: Vec<u64>) -> Vec<Local> {
+    let out: Vec<Local> = []
+    for s in names { if find(c, s) is .Some(l) { out.push(move l) } }
+    out
+}
+
+/// `body given implementation`: the body is a unit of its own, run above the installation.
+fn given(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
+    let v = value(m, mut c, arg(m, node, 1), .Fails)
+    let free = c.names.bodies.lookup(node) ?? []
+    let captured = captures(c, free)
+    let u = c.units.len() - 1
+    c.units[u].anchored = true
+    if !top(c).resumed { compile_body(m, mut c, node, captured) }
+    let env: Vec<str> = []
+    if top(c).inner { for i in 0..top(c).depth { env.push("$$s[$i]") } }
+    env.push("$$an ??= {}")
+    for l in captured { if l.known == rt.HOLE { env.push(l.var_.clone()) } }
+    let alias = arg(m, node, 2)
+    let only = arg(m, node, 3)
+    let to: str = if dst == "" { temp(mut c) } else { dst.clone() }
+    let name = "given$$$node"
+    point(mut c, to, "$$given(${deeper(c)}, ${v.text}, $name, [${std.text.join(env, ", ")}], ${if alias == rt.NO_SYM { "null" } else { quoted(m.syms[alias]) }}, ${if only == rt.NO_SYM { "null" } else { quoted(m.syms[only]) }}, ${site(m, mut c, node)})", .Fails)
+}
+
+// --- calls ---------------------------------------------------------------------------------------------------------------
+
+/// Whether a callee takes `error` values as data.
+fn takes_errors(f: u64) -> bool { f == rt.imm(rt.IMM_CTOR, rt.C_ERR) || f == rt.imm(rt.IMM_BUILTIN, rt.B_CAUSED_BY) }
+
+/// How deep a callee of this unit is.
+fn deeper(c: Compiler) -> str { if top(c).resumed { "1" } else { "$$d + 1" } }
+
+/// How many arguments a known callee takes.
+fn arity_of(m: rt.Machine, f: u64) -> u64 {
+    if f & 7 != rt.TAG_IMM { return rt.NO_SYM }
+    let p = f >> 8
+    match (f >> 3) & 31 {
+        rt.IMM_FN => m.code[rt.fun_of(m, p)].to_u64()
+        rt.IMM_CTOR => m.ctors[p].arity.to_u64()
+        rt.IMM_BUILTIN => rt.builtin_arity(p)
+        rt.IMM_HANDLER => m.defs[p].params.len()
+        rt.IMM_OP => m.effects[(p >> 17) & 0xFF_FFFF].ops[(p >> 1) & 0xFFFF].arity
+        _ => rt.NO_SYM
+    }
+}
+
+/// The arguments `ids` of function `u`. A `mut` list that the function only reads from is lent.
+fn arguments(m: rt.Machine, mut c: Compiler, u: u64, ids: Vec<u64>) -> Vec<Ex> {
+    let out: Vec<Ex> = []
+    for i in 0..ids.len() {
+        let s = slot(mut c)
+        let lent = false
+        if m.code[ids[i]] == rt.N_VAR && find(c, arg(m, ids[i], 0)) is .Some(l) && l.placed && !l.boxed && rt.is_lent(c.names, u, i) {
+            if stays(m, l, [ids[j] for j in i + 1..ids.len()]) {
+                check_local(mut c, l, .Fails)
+                settle(mut c, s, mut out)
+                out.push(Ex { fixed: true, ..load(l, true) })
+                lent = true
+            }
+        }
+        if lent { continue }
+        let v = value(m, mut c, ids[i], .Fails)
+        settle(mut c, s, mut out)
+        out.push(move v)
+    }
+    out
+}
+
+/// The arguments a call gives; a hole is left out.
+fn present(m: rt.Machine, node: u64) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for i in 0..arg(m, node, 1) { if arg(m, node, 3 + i) != 0 { ids.push(arg(m, node, 3 + i)) } }
+    ids
+}
+
+fn call(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
+    let n = arg(m, node, 1)
+    let ids = present(m, node)
+    let f = known(m, c, arg(m, node, 0))
+    if ids.len() == n && f != rt.HOLE && arity_of(m, f) == n {
+        if direct_call(m, mut c, node, ids, f, cap) is .Some(v) { return v }
+    }
+    let (callee, vs) = callee_and_arguments(m, mut c, node, f, ids)
+    if ids.len() < n {
+        let all: Vec<str> = []
+        let next: u64 = 0
+        for i in 0..n {
+            if arg(m, node, 3 + i) == 0 { all.push("$$HOLE") } else {
+                all.push(vs[next].text.clone())
+                next += 1
+            }
+        }
+        return ex("$$partial(${callee.text}, [${std.text.join(all, ", ")}], ${site(m, mut c, node)})")
+    }
+    let t = temp(mut c)
+    point(mut c, t, value_call(m, mut c, node, f, callee, vs, !(cap is .Fails)), cap)
+    name_ex(move t)
+}
+
+fn callee_and_arguments(m: rt.Machine, mut c: Compiler, node: u64, f: u64, ids: Vec<u64>) -> (Ex, Vec<Ex>) {
+    let callee = if f != rt.HOLE { word(m, mut c, f) } else { value(m, mut c, arg(m, node, 0), .Fails) }
+    if f != rt.HOLE && is_error(m, f) { line(mut c, raise(c, callee.text)) }
+    if f == rt.HOLE { callee = held(mut c, move callee) }
+    let vs = operands(m, mut c, ids, if f == rt.HOLE { .Asked(callee.text.clone()) } else if takes_errors(f) { .Kept } else { .Fails })
+    (move callee, move vs)
+}
+
+/// The call of a value.
+fn value_call(m: rt.Machine, mut c: Compiler, node: u64, f: u64, callee: Ex, vs: Vec<Ex>, capture: bool) -> str {
+    let at = site(m, mut c, node)
+    let slow = "$$call(${deeper(c)}, ${callee.text}, [${texts(vs)}], $at, $capture)"
+    if f != rt.HOLE { return slow }
+    // Written twice, so the arguments are named first.
+    let names: Vec<Ex> = []
+    for v in vs { names.push(held(mut c, v.clone())) }
+    let args = texts(names)
+    let rest: str = if names.is_empty() { "" } else { ", $args" }
+    "${callee.text} instanceof $$Fn && ${callee.text}.n === ${names.len()} ? ${callee.text}.u(${deeper(c)}, ${callee.text}$rest) : $$call(${deeper(c)}, ${callee.text}, [$args], $at, $capture)"
+}
+
+/// A call whose callee `f` is known at load, with all its arguments. `.None`: leave it to the general call.
+fn direct_call(m: rt.Machine, mut c: Compiler, node: u64, ids: Vec<u64>, f: u64, cap: Cap) -> Option<Ex> {
+    let p = f >> 8
+    match (f >> 3) & 31 {
+        rt.IMM_FN => {
+            let vs = arguments(m, mut c, p, ids)
+            let t = temp(mut c)
+            let args: str = if vs.is_empty() { "" } else { ", ${texts(vs)}" }
+            point(mut c, t, "${function_ref(m, mut c, p)}(${deeper(c)}, null$args)", cap)
+            .Some(name_ex(move t))
+        }
+        rt.IMM_CTOR => {
+            let vs = operands(m, mut c, ids, if takes_errors(f) { .Kept } else { .Fails })
+            if p == rt.C_ERR { return .Some(ex("$$err(${vs[0].text}, ${site(m, mut c, node)})")) }
+            let v = ex(construct(m, mut c, p, vs))
+            .Some(if m.ctors[p].family == rt.FAM_ERROR { failing(mut c, move v, cap) } else { move v })
+        }
+        rt.IMM_BUILTIN => {
+            if p == rt.B_LIST_LENGTH {
+                let o = lend(m, mut c, ids[0], [])
+                return .Some(Ex { number: true, ..ex("(${o.v.text}.a?.length ?? $$length(${o.v.text}, ${site(m, mut c, node)}))") })
+            }
+            if p == rt.B_LIST_GET {
+                let o = lend(m, mut c, ids[0], [ids[1]])
+                let s = slot(mut c)
+                let i = value(m, mut c, ids[1], .Fails)
+                let list: Vec<Ex> = [o.v.clone()]
+                settle(mut c, s, mut list)
+                return .Some(kept_part(mut c, Read { v: ex("$$get(${list[0].text}, ${i.text}, ${site(m, mut c, node)})"), ends: o.ends }))
+            }
+            if p & 63 == rt.B_FIXED {
+                let vs = operands(m, mut c, ids, .Fails)
+                return .Some(fixed(m, mut c, node, p, vs))
+            }
+            .None
+        }
+        rt.IMM_OP => {
+            if p & 1 == 1 { return .None }
+            let vs = operands(m, mut c, ids, .Fails)
+            let t = temp(mut c)
+            point(mut c, t, "$$perform(${deeper(c)}, ${effect_ref(m, mut c, (p >> 17) & 0xFF_FFFF)}, ${(p >> 1) & 0xFFFF}, [${texts(vs)}], ${site(m, mut c, node)}, ${!(cap is .Fails)})", cap)
+            .Some(name_ex(move t))
+        }
+        _ => .None
+    }
+}
+
+fn construct(m: rt.Machine, mut c: Compiler, k: u64, vs: Vec<Ex>) -> str {
+    let r = ctor_ref(m, mut c, k)
+    if vs.len() == 0 { "$r.none" } else if vs.len() == 1 { "new $$V1($r, ${texts(vs)})" } else if vs.len() == 2 { "new $$V2($r, ${texts(vs)})" } else { "new $$VN($r, [${texts(vs)}])" }
+}
+
+// --- tail position ----------------------------------------------------------------------------------------------------------
+
+/// Whether evaluating `node` outside a capture position can still give an `error` value.
+fn may_err(m: rt.Machine, node: u64) -> bool {
+    match m.code[node] {
+        rt.N_INDEX | rt.N_FIELD | rt.N_COALESCE | rt.N_ABSENT | rt.N_PROPAGATE | rt.N_FORWARD | rt.N_ROW | rt.N_CAPTURE | rt.N_LOOP | rt.N_WITH => true
+        rt.N_BLOCK => {
+            let n = arg(m, node, 0)
+            if n == 0 { return false }
+            let s = arg(m, node, n)
+            m.code[s] == rt.S_EXPR && may_err(m, arg(m, s, 0))
+        }
+        rt.N_IF => may_err(m, arg(m, node, 1)) || (arg(m, node, 2) != 0 && may_err(m, arg(m, node, 2)))
+        rt.N_MATCH => {
+            for i in 0..arg(m, node, 1) { if may_err(m, arg(m, node, 4 + 3 * i)) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+/// The unit's value is `v`. `checked`: it can be an `error` value, which a function fails with.
+fn give_back(mut c: Compiler, v: Ex, checked: bool) { line(mut c, if checked && !top(c).body { "return $$ret(${v.text});" } else { "return ${v.text};" }) }
+
+/// Compile `node` in tail position: its value completes the unit.
+fn tail(m: rt.Machine, mut c: Compiler, node: u64) {
+    let from = top(c).temps
+    match m.code[node] {
+        rt.N_BLOCK => {
+            let k = mark(c)
+            let n = arg(m, node, 0)
+            let done = false
+            for i in 0..n {
+                let s = arg(m, node, 1 + i)
+                if i + 1 == n && m.code[s] == rt.S_EXPR {
+                    tail(m, mut c, arg(m, s, 0))
+                    done = true
+                } else { statement(m, mut c, s) }
+            }
+            if !done { give_back(mut c, unit_value(), false) }
+            end_scope(mut c, k)
+        }
+        rt.N_IF => {
+            let holds = cond(m, mut c, arg(m, node, 0), "conditional predicate", node)
+            let yes = tail_arm(m, mut c, arg(m, node, 1))
+            branch(mut c, holds, yes, [])
+            if arg(m, node, 2) == 0 { give_back(mut c, unit_value(), false) } else { tail(m, mut c, arg(m, node, 2)) }
+        }
+        rt.N_MATCH => match_expr(m, mut c, node, "", true)
+        rt.N_COALESCE => {
+            let v = value(m, mut c, arg(m, node, 0), .Fails)
+            v = held(mut c, move v)
+            let none = tail_arm(m, mut c, arg(m, node, 1))
+            branch(mut c, "${v.text}.k !== $$SOME && $$none(${v.text}, \"??\", ${site(m, mut c, node)})", none, [])
+            give_back(mut c, ex("${v.text}._0"), true)
+        }
+        rt.N_CALL => tail_call(m, mut c, node)
+        rt.N_RETURN if !top(c).inner => if arg(m, node, 0) == 0 { give_back(mut c, unit_value(), false) } else { tail(m, mut c, arg(m, node, 0)) }
+        _ => {
+            let v = value(m, mut c, node, .Fails)
+            give_back(mut c, v, may_err(m, node))
+        }
+    }
+    free_to(mut c, from)
+}
+
+fn tail_arm(m: rt.Machine, mut c: Compiler, node: u64) -> Vec<Item> {
+    let k = mark(c)
+    open_block(mut c)
+    tail(m, mut c, node)
+    restore(mut c, k)
+    close_block(mut c)
+}
+
+/// A call in tail position. A function takes the place of the unit that calls it; for anything else a body ends first,
+/// so that a clause ending in `resume(v)` leaves nothing behind.
+fn tail_call(m: rt.Machine, mut c: Compiler, node: u64) {
+    let n = arg(m, node, 1)
+    let ids = present(m, node)
+    let f = known(m, c, arg(m, node, 0))
+    let after: str = if top(c).body { "$$tailBody()" } else { "$$tail()" }
+    if ids.len() == n && rt.is_imm(f, rt.IMM_FN) && arity_of(m, f) == n {
+        let p = f >> 8
+        let vs = arguments(m, mut c, p, ids)
+        if top(c).fun == p && !c.metered { return again(mut c, vs) }
+        let t = temp(mut c)
+        let args: str = if vs.is_empty() { "" } else { ", ${texts(vs)}" }
+        needs_depth(mut c)
+        return line(mut c, "return ($t = ${function_ref(m, mut c, p)}(${deeper(c)}, null$args)) === $$S ? $after : $t;")
+    }
+    if ids.len() < n || f != rt.HOLE && (f >> 3) & 31 != rt.IMM_BUILTIN && (f >> 3) & 31 != rt.IMM_OP || f != rt.HOLE && !waits(f) {
+        let v = call(m, mut c, node, .Fails)
+        return give_back(mut c, v, false)
+    }
+    // A value, an operation or a function of the prelude.
+    let t = temp(mut c)
+    let what: str = ""
+    let callee: str = ""
+    if rt.is_imm(f, rt.IMM_OP) {
+        let vs = operands(m, mut c, ids, .Fails)
+        what = "$$perform(${deeper(c)}, ${effect_ref(m, mut c, (f >> 25) & 0xFF_FFFF)}, ${(f >> 9) & 0xFFFF}, [${texts(vs)}], ${site(m, mut c, node)}, false)"
+    } else {
+        let (v, vs) = callee_and_arguments(m, mut c, node, f, ids)
+        what = value_call(m, mut c, node, f, v, vs, false)
+        callee = v.text.clone()
+    }
+    if top(c).body {
+        needs_depth(mut c)
+        return line(mut c, "return ($t = $what) === $$S ? $after : $t;")
+    }
+    if f == rt.HOLE {
+        // Only a function's frame gives way.
+        let u = c.units.len() - 1
+        c.units[u].points += 1
+        let i = c.units[u].points
+        let get: str = if top(c).resumed { "$$pc === 0 ? $what : ($$pc = 0, $$v)" } else { move what }
+        let keep = "{ $$pc = $i; break $$L; }"
+        if top(c).regions.len() > 0 { keep = "{ if ($$caught()) ${raise(c, "$$val()")} $$pc = $i; break $$L; }" }
+        // On the way back from a frame nothing gives way any more.
+        let first: str = if top(c).resumed { "const $$was = $$pc; " } else { "" }
+        let gives: str = if top(c).resumed { "$$was === 0 && $$isUnit($callee)" } else { "$$isUnit($callee)" }
+        push_item(mut c, "{ ${first}if (($t = $get) === $$S) { if ($gives) return $$tail(); $keep } }", i)
+    } else { point(mut c, t, what, .Fails) }
+    line(mut c, "return $t;")
+}
+
+/// Whether calling the known value `f` can take more than a moment.
+fn waits(f: u64) -> bool {
+    if !rt.is_imm(f, rt.IMM_BUILTIN) { return rt.is_imm(f, rt.IMM_OP) && (f >> 8) & 1 == 0 }
+    match (f >> 8) & 63 {
+        rt.B_LIST_EACH | rt.B_LIST_MAP | rt.B_BOUNDARY | rt.B_EFFECT_PERFORM | rt.B_PERFORM | rt.B_BRACKET | rt.B_EXIT | rt.B_TASK_SCOPE | rt.B_TASK_FORK | rt.B_ACTOR => true
+        _ => false
+    }
+}
+
+/// A unit that only calls in tail position still counts how deep it is.
+fn needs_depth(mut c: Compiler) {
+    let u = c.units.len() - 1
+    if c.units[u].points == 0 { c.units[u].points = 1 }
+}
+
+/// The function calls itself last: start again with these arguments.
+fn again(mut c: Compiler, vs: Vec<Ex>) {
+    let u = c.units.len() - 1
+    c.units[u].again = true
+    let params = top(c).params.clone()
+    let moves: Vec<str> = []
+    let out: str = ""
+    for i in 0..vs.len() {
+        if vs[i].text == params[i] { continue }
+        // The last one can go straight into its place, and so can a constant.
+        let t = temp(mut c)
+        out.push("$t = ${vs[i].text}; ")
+        moves.push("${params[i]} = $t;")
+    }
+    line(mut c, "$out${std.text.join(moves, " ")} /*an*/continue $$T;")
+}
+
+// --- statements ------------------------------------------------------------------------------------------------------------------
+
+/// Statement `s`, not in tail position. Its bindings stay.
+fn statement(m: rt.Machine, mut c: Compiler, s: u64) {
+    let from = top(c).temps
+    let e = arg(m, s, 0)
+    match m.code[s] {
+        rt.S_LET => {
+            let x = arg(m, s, 1)
+            if x == rt.NO_SYM { into(m, mut c, e, "") } else {
+                let boxed = c.names.boxed.contains(s)
+                let placed = c.names.placed.contains(s)
+                let v = declare(mut c, m.syms[x])
+                if boxed {
+                    let r = value(m, mut c, e, .Fails)
+                    line(mut c, "$v = new $$Box(${r.text});")
+                } else {
+                    into(m, mut c, e, v)
+                    if placed {
+                        let u = c.units.len() - 1
+                        c.units[u].vars.push("$v$$t")
+                        line(mut c, "$v$$t = 0;")
+                    }
+                }
+                add_local(mut c, Local { sym: x, var_: move v, mutable: arg(m, s, 2) == 1, boxed, placed, lent: false, may_err: may_err(m, e), known: rt.HOLE })
+            }
+        }
+        rt.S_EXPR => into(m, mut c, e, "")
+        rt.S_PATTERN => {
+            let v = value(m, mut c, e, .Fails)
+            v = held(mut c, move v)
+            let binds: Vec<Bind> = []
+            let holds = pattern_test(m, mut c, arg(m, s, 1), v.text, mut binds)
+            if holds != "" { line(mut c, "if (!($holds)) throw $$noMatch(${v.text}, \"let\", ${site(m, mut c, s)});") }
+            bind_all(m, mut c, binds)
+        }
+        rt.S_ASSIGN => if target(m, mut c, s) is .Some(l) {
+            if l.placed && rt.grows(m, s) {
+                grow(m, mut c, s, l)
+                return free_to(mut c, from)
+            }
+            let v = value(m, mut c, e, .Fails)
+            if l.boxed { line(mut c, "${l.var_}.v = ${v.text};") } else { line(mut c, "${l.var_} = ${v.text};") }
+            if l.placed { line(mut c, if l.boxed { "${l.var_}.t = 0;" } else { "${l.var_}$$t = 0;" }) }
+        }
+        _ => if target(m, mut c, s) is .Some(l) { if rt.grows(m, s) { grow(m, mut c, s, l) } else { place(m, mut c, s, l) } }
+    }
+    free_to(mut c, from)
+}
+
+/// The `mut` binding that `s` assigns to.
+fn target(m: rt.Machine, mut c: Compiler, s: u64) -> Option<Local> {
+    let x = arg(m, s, 1)
+    let name = quoted(m.syms[x])
+    if find(c, x) is .Some(l) { if l.mutable { return .Some(l) } } else if m.globals[x] == rt.HOLE {
+        line(mut c, "throw $$unknown(\"variable\", $name, ${site(m, mut c, s)});")
+        return .None
+    }
+    line(mut c, "throw $$immutable($name, ${site(m, mut c, s)});")
+    .None
+}
+
+/// `root path = value`, in place where nobody else holds the value.
+fn place(m: rt.Machine, mut c: Compiler, s: u64, l: Local) {
+    let n = arg(m, s, 2)
+    let ids: Vec<u64> = [rt.place_operand(m, s, i) for i in 0..rt.place_operands(m, s)]
+    let vs: Vec<Ex> = []
+    for v in operands(m, mut c, ids, .Fails) { vs.push(held(mut c, v.clone())) }
+    let v = vs[vs.len() - 1].text.clone()
+    let root = root_of(l)
+    let token = token_of(l)
+    let slow = "$token = $$token($token); $root = $$place($root, $token, ${path_of(m, mut c, s, vs)}, $v, ${site(m, mut c, s)});"
+    if n == 1 && m.code[s + 6] == 1 {
+        let i = vs[0].text.clone()
+        return line(mut c, "if ($token > $$loans && $root.t === $token && typeof $i === \"number\" && $i >= 0 && $i < $root.a.length) $root.a[$i] = $v; else { $slow }")
+    }
+    line(mut c, move slow)
+}
+
+fn root_of(l: Local) -> str { if l.boxed { "${l.var_}.v" } else { l.var_.clone() } }
+fn token_of(l: Local) -> str { if l.boxed { "${l.var_}.t" } else { "${l.var_}$$t" } }
+
+/// The path of place statement `s`, whose positions are `vs`, as `$place` takes it.
+fn path_of(m: rt.Machine, mut c: Compiler, s: u64, vs: Vec<Ex>) -> str {
+    let path: Vec<str> = []
+    let next: u64 = 0
+    for j in 0..arg(m, s, 2) {
+        let a = s + 6 + 4 * j
+        if m.code[a] == 0 { path.push(quoted(m.syms[m.code[a + 1].to_u64()])) } else {
+            path.push("[${vs[next].text}, ${span_site(mut c, m.code[a + 2], m.code[a + 3])}]")
+            next += 1
+        }
+    }
+    "[${std.text.join(path, ", ")}]"
+}
+
+/// `place = [..place, more...]` in the binding `l`: the list takes the new items itself where nobody else holds it
+/// (runtime/data.blood). The place is read first and only lent. If another part may change the binding, that has to leave
+/// the list alone, so the binding has another token meanwhile.
+fn grow(m: rt.Machine, mut c: Compiler, s: u64, l: Local) {
+    let node = arg(m, s, 0)
+    let ids = rt.join_parts(m, node)
+    let old_id = ids[0]
+    let later: Vec<u64> = [ids[i] for i in 1..ids.len()]
+    let deep = m.code[s] == rt.S_PLACE
+    let (root, token) = (root_of(l), token_of(l))
+    let at: Vec<Ex> = []
+    if deep {
+        let n = rt.place_operands(m, s) - 1
+        for v in operands(m, mut c, [rt.place_operand(m, s, i) for i in 0..n], .Fails) { at.push(held(mut c, v.clone())) }
+    }
+    let holds = !stays(m, l, later)
+    let had: str = ""
+    let kept: str = ""
+    let whole: str = ""
+    if holds {
+        had = temp(mut c)
+        kept = temp(mut c)
+        whole = temp(mut c)
+        line(mut c, "$had = $token; $kept = $token = ++$$tokens; $whole = $root;")
+    }
+    let old = lend(m, mut c, old_id, []).v
+    if holds || !old.fixed { old = held(mut c, Ex { fixed: false, ..old }) }
+    let vs: Vec<Ex> = []
+    for v in operands(m, mut c, later, .Fails) { vs.push(if v.atom { v.clone() } else { held(mut c, v.clone()) }) }
+    let more: str = if vs.is_empty() { "" } else { ", ${join_parts(m, mut c, node, vs, 1)}" }
+    let parts = "[${old.text}, ${site(m, mut c, old_id)}$more]"
+    let path: str = if deep { path_of(m, mut c, s, at) } else { "null" }
+    let was: str = if holds { "[$whole, $had, $kept]" } else { "null" }
+    let slow: str = if l.boxed { "$$grow(${l.var_}, $was, $path, $parts, ${site(m, mut c, s)}, ${site(m, mut c, node)});" } else {
+        let b = temp(mut c)
+        "$b = $$grow(new $$Box($root, $token), $was, $path, $parts, ${site(m, mut c, s)}, ${site(m, mut c, node)}); $root = $b.v; $token = $b.t;"
+    }
+    let plain = !deep && !later.is_empty()
+    for i in 1..ids.len() { if arg(m, node, 1 + 2 * i) == 1 { plain = false } }
+    if !plain { return line(mut c, move slow) }
+    let own: str = if holds { "$token === $kept && $root === $whole && $had > $$loans && $whole.t === $had" } else { "$token > $$loans && $root.t === $token" }
+    let back: str = if holds { "$token = $had; " } else { "" }
+    line(mut c, "if ($own && $root.a.length <= $$most - ${vs.len()}) { ${back}$root.a.push(${texts(vs)}); } else { $slow }")
+}
+
+// --- loops ------------------------------------------------------------------------------------------------------------------------
+
+fn loop_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
+    let kind = arg(m, node, 1)
+    let over = arg(m, node, 2)
+    let start = arg(m, node, 4)
+    let k = mark(c)
+    let from = top(c).temps
+    let walk: str = ""
+    let upto: str = ""
+    let state: str = ""
+    let counted = kind == rt.LOOP_FOR && start == 0 && m.code[over] == rt.N_BINARY && arg(m, over, 0) == rt.OP_RANGE
+    if counted {
+        let vs = operands(m, mut c, [arg(m, over, 1), arg(m, over, 2)], .Fails)
+        walk = temp(mut c)
+        line(mut c, "$walk = ${vs[0].text};")
+        let end = held(mut c, vs[1].clone())
+        upto = end.text
+        line(mut c, "if (typeof $walk !== \"number\" || typeof $upto !== \"number\") $$range($walk, $upto, ${site(m, mut c, over)});")
+    } else if kind == rt.LOOP_FOR {
+        let v = value(m, mut c, over, .Fails)
+        walk = temp(mut c)
+        if start == 0 { line(mut c, "$walk = $$for(${v.text}, ${site(m, mut c, node)});") } else {
+            // Items come from evidence: `start` and `next` see the source and the state by name.
+            line(mut c, "$walk = ${v.text};")
+            add_local(mut c, plain(m.sym_source, walk.clone(), false))
+            let first = value(m, mut c, start, .Fails)
+            state = temp(mut c)
+            line(mut c, "$state = ${first.text};")
+            add_local(mut c, Local { mutable: true, ..plain(m.sym_state, state.clone(), false) })
+        }
+    }
+    let n = label(mut c)
+    let u = c.units.len() - 1
+    let breaks = top(c).points + 1
+    let continues = breaks + 1
+    c.units[u].points = continues
+    // What is checked before a loop stays checked in it, but not the other way round.
+    let inside = mark(c)
+    open_block(mut c)
+    if top(c).resumed {
+        if c.left.contains((node, true)) { push_item(mut c, "if ($$pc === $breaks) { $$pc = 0; ${if dst == "" { "" } else { "$dst = $$v; " }}break $$B$n; }", breaks) }
+        if c.left.contains((node, false)) { push_item(mut c, "if ($$pc === $continues) $$pc = 0;", continues) }
+    }
+    if c.metered {
+        let t = temp(mut c)
+        point(mut c, t, "(--$$F < 0 ? $$tick() : $$U)", .Fails)
+    }
+    let ends = if dst == "" { "break $$B$n;" } else { "{ $dst = $$U; break $$B$n; }" }
+    let item: str = ""
+    if kind == rt.LOOP_WHILE {
+        let hold = top(c).temps
+        let holds = cond(m, mut c, over, "while condition", node)
+        line(mut c, "if (!$holds) $ends")
+        free_to(mut c, hold)
+    } else if counted {
+        item = temp(mut c)
+        line(mut c, "if (!($walk <= $upto)) $ends")
+        line(mut c, "$item = $walk; $walk = typeof $walk === \"number\" && $walk < $LIMIT ? $walk + 1 : $$.add($walk, 1, -1);")
+    } else if kind == rt.LOOP_FOR {
+        item = temp(mut c)
+        if start == 0 {
+            line(mut c, "if (($item = $$next($walk)) === $$S) $ends")
+            if m.code[over] == rt.N_VAR && find(c, arg(m, over, 0)) is .Some(l) && l.lent { line(mut c, "if (typeof $item === \"object\" && $$keeps($item)) $$loans = $$tokens;") }
+        } else {
+            let answer = value(m, mut c, arg(m, node, 5), .Fails)
+            line(mut c, "if (($item = $$stepped(${answer.text}, ${site(m, mut c, node)})) === null) $ends")
+            line(mut c, "$state = $item._1; $item = $item._0;")
+        }
+    }
+    if kind == rt.LOOP_FOR {
+        let binds: Vec<Bind> = []
+        let holds = pattern_test(m, mut c, arg(m, node, 3), item, mut binds)
+        if holds != "" { line(mut c, "if (!($holds)) throw $$noMatch($item, \"for\", ${site(m, mut c, node)});") }
+        bind_all(m, mut c, binds)
+    }
+    c.units[u].loops.push(LoopFrame { node, label: n, result: dst.clone(), breaks, continues })
+    into(m, mut c, arg(m, node, 0), "")
+    let left = c.units[u].loops.len() - 1
+    c.units[u].loops.truncate(left)
+    let items = close_block(mut c)
+    restore(mut c, inside)
+    push_item(mut c, "$$B$n: for (;;) {\n${joined(items, top(c).resumed)}}", last_of(items))
+    restore(mut c, k)
+    free_to(mut c, from)
+}
+
+/// `break` and `continue`: a jump, or out of the `given` bodies between here and the loop.
+fn leave_loop(m: rt.Machine, mut c: Compiler, node: u64) {
+    let is_break = m.code[node] == rt.N_BREAK
+    let u = c.units.len() - 1
+    while c.units[u].loops.is_empty() {
+        // The checker accepts neither outside a loop.
+        if !c.units[u].inner { return line(mut c, "throw $$unknown(\"loop\", \"\", ${site(m, mut c, node)});") }
+        u -= 1
+    }
+    let l = c.units[u].loops[c.units[u].loops.len() - 1].clone()
+    let here = u == c.units.len() - 1
+    let v = if is_break && arg(m, node, 0) != 0 { value(m, mut c, arg(m, node, 0), .Fails) } else { unit_value() }
+    if here {
+        if is_break && l.result != "" { line(mut c, "${l.result} = ${v.text};") } else if is_break { store(mut c, "", v) }
+        return line(mut c, "${if is_break { "break" } else { "continue" }} $$B${l.label};")
+    }
+    let _ = c.left.insert((l.node, is_break))
+    // The units around a body are the ones below it, outermost first.
+    line(mut c, "return $$jump($$s[${top(c).depth - (c.units.len() - 1 - u)}], ${if is_break { l.breaks } else { l.continues }}, ${v.text});")
+}

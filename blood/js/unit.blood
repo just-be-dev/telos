@@ -1,0 +1,383 @@
+/// Compiling a checked program to JavaScript (docs/compiled-js.md).
+///
+/// The compiler works from what the runtime made of the program when it loaded it: the node records of
+/// runtime/code.blood, whose names, constructors and completions are resolved. compile.blood there makes register
+/// code of the same records, and this folder says the same things in JavaScript.
+///
+/// A unit (a function, a clause, a `given` body) becomes a JavaScript function that calls others directly. A call
+/// that can't finish on JavaScript's own stack gives `$S`, and then the caller keeps its variables in a frame and
+/// gives `$S` too (runtime.js). So a unit with calls is written twice: once as it runs, and once as it goes on from a
+/// frame. The second one is the same code, with a test in front of what has already happened.
+///
+/// This file holds the units under construction: variables, statements, and the places a frame can go on from.
+namespace js
+
+/// A binding in view.
+struct Local {
+    sym: u64
+    /// Its JavaScript variable.
+    var_: str
+    mutable: bool
+    /// The variable holds a `$Box`.
+    boxed: bool
+    /// Has an edit token: in the box, or in the variable `name$t`.
+    placed: bool
+    /// A parameter lent by the caller: what is read out of it and kept ends the loan.
+    lent: bool
+    /// May hold an `error` value, so reading it checks.
+    may_err: bool
+    /// A known word, or `rt.HOLE`.
+    known: u64
+}
+
+/// Some statements, and the last of the places in them that a frame can go on from; 0: none.
+struct Item { text: str, last: u64 }
+
+struct LoopFrame {
+    node: u64
+    label: u64
+    /// Where its value goes, or "".
+    result: str
+    /// The places that `break` and `continue` in a `given` body go on from.
+    breaks: u64
+    continues: u64
+}
+
+struct Unit {
+    name: str
+    /// A clause, a setup, a completion or a `given` body: an error in it is not its value.
+    body: bool
+    /// A `given` body, and how many units around it it can leave to.
+    inner: bool
+    depth: u64
+    /// The function's own number, for calls of itself, or `rt.NO_SYM`.
+    fun: u64
+    params: Vec<str>
+    /// Whether it uses `$s`, what the call carries beside the arguments.
+    carries: bool
+    /// Written as it goes on from a frame.
+    resumed: bool
+    locals: Vec<Local>
+    /// The variables whose `error` check has been written on the way here.
+    checked: Vec<str>
+    taken: Set<str>
+    vars: Vec<str>
+    temps: u64
+    /// The most in use since the last `slot`, and ever.
+    peak: u64
+    most: u64
+    points: u64
+    blocks: Vec<Vec<Item>>
+    loops: Vec<LoopFrame>
+    /// The `(...)` blocks around: a label and where the error goes.
+    regions: Vec<Region>
+    labels: u64
+    /// Whether it installs something, whose body may leave to it.
+    anchored: bool
+    /// Whether it calls itself last.
+    again: bool
+}
+
+struct Region { label: u64, dst: str }
+
+fn new_unit(name: str, body: bool, resumed: bool) -> Unit {
+    Unit {
+        name: name.clone(), body, inner: false, depth: 0, fun: rt.NO_SYM, params: [], carries: true, resumed, locals: [], checked: []
+        taken: Set.new(), vars: [], temps: 0, peak: 0, most: 0, points: 0, blocks: [[]], loops: [], regions: [], labels: 0, anchored: false, again: false
+    }
+}
+
+fn top(c: Compiler) -> view Unit { c.units[c.units.len() - 1] }
+
+// --- statements ---------------------------------------------------------------------------------------
+
+fn push_item(mut c: Compiler, move text: str, last: u64) {
+    let u = c.units.len() - 1
+    let b = c.units[u].blocks.len() - 1
+    c.units[u].blocks[b].push(Item { text: move text, last })
+}
+
+/// Add a statement that a frame never goes on from.
+fn line(mut c: Compiler, move text: str) { push_item(mut c, move text, 0) }
+
+fn open_block(mut c: Compiler) {
+    let u = c.units.len() - 1
+    c.units[u].blocks.push([])
+}
+
+fn close_block(mut c: Compiler) -> Vec<Item> {
+    let u = c.units.len() - 1
+    (try c.units[u].blocks.pop()).ok() ?? []
+}
+
+fn is_blank(items: Vec<Item>) -> bool {
+    for i in items { if i.text != "" { return false } }
+    true
+}
+
+fn last_of(items: Vec<Item>) -> u64 {
+    let last: u64 = 0
+    for i in items { if i.last > last { last = i.last } }
+    last
+}
+
+/// The statements as text. In a resumed unit what lies before the place it goes on from is skipped.
+fn joined(items: Vec<Item>, resumed: bool) -> str {
+    let out: str = ""
+    let left = if resumed { last_of(items) } else { 0 }
+    let skipping = false
+    for i in items {
+        if i.text == "" { continue }
+        if left > 0 && i.last == 0 {
+            if !skipping { out.push("if ($$pc === 0) {\n") }
+            skipping = true
+            out.push(i.text)
+            out.push("\n")
+            continue
+        }
+        if skipping { out.push("}\n") }
+        skipping = false
+        if left > 0 {
+            if i.last == left { left = 0 } else { out.push("if ($$pc <= ${i.last}) ") }
+            // A statement in front of which the test stands, whatever it is made of.
+            if left > 0 { out.push("{\n${i.text}\n}\n") } else { out.push("${i.text}\n") }
+            continue
+        }
+        out.push(i.text)
+        out.push("\n")
+    }
+    if skipping { out.push("}\n") }
+    out
+}
+
+/// A place to put statements later, and the most temporary variables in use before it.
+@derive(Copy)
+struct Slot { at: u64, peak: u64 }
+
+fn slot(mut c: Compiler) -> Slot {
+    line(mut c, "")
+    let i = c.units.len() - 1
+    let peak = c.units[i].peak
+    c.units[i].peak = c.units[i].temps
+    Slot { at: c.units[i].blocks[c.units[i].blocks.len() - 1].len() - 1, peak }
+}
+
+/// Whether statements came after slot `at`.
+fn wrote(c: Compiler, at: u64) -> bool {
+    let u = top(c)
+    let b = u.blocks.len() - 1
+    for i in at + 1..u.blocks[b].len() { if u.blocks[b][i].text != "" { return true } }
+    false
+}
+
+fn fill(mut c: Compiler, at: u64, text: str) {
+    let u = c.units.len() - 1
+    let b = c.units[u].blocks.len() - 1
+    c.units[u].blocks[b][at].text.push(text)
+}
+
+/// `if (cond) { yes } else { no }`.
+fn branch(mut c: Compiler, cond: str, yes: Vec<Item>, no: Vec<Item>) {
+    let resumed = top(c).resumed
+    let a = last_of(yes)
+    let b = last_of(no)
+    let last = if a > b { a } else { b }
+    let holds: str = cond.clone()
+    if resumed && last > 0 {
+        holds = if a > 0 && b > 0 { "$$pc === 0 ? $cond : $$pc <= $a" } else if a > 0 { "$$pc !== 0 || $cond" } else { "$$pc === 0 && $cond" }
+    }
+    let other = joined(no, resumed)
+    let text = "if ($holds) {\n${joined(yes, resumed)}}"
+    if other != "" { text.push(" else {\n$other}") }
+    push_item(mut c, move text, last)
+}
+
+// --- variables -----------------------------------------------------------------------------------------
+
+const RESERVED: [str; 52] = [
+    "arguments", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "eval"
+    "export", "extends", "false", "finally", "for", "function", "if", "implements", "import", "in", "instanceof", "interface", "let", "new"
+    "null", "package", "private", "protected", "public", "return", "static", "super", "switch", "this", "throw", "true", "try", "typeof"
+    "undefined", "var", "void", "while", "with", "yield", "Math", "NaN", "Infinity"
+]
+
+/// A Telos name as a JavaScript one, without its module.
+fn ident(name: str) -> str {
+    let out: str = ""
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b == '@' { break }
+        if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_' || b >= '0' && b <= '9' && i > 0 { out.push(name[i..i + 1]) } else { out.push("_") }
+    }
+    out
+}
+
+/// A new variable of the unit, named after `name`.
+fn variable(mut c: Compiler, name: str) -> str {
+    let base = ident(name)
+    for r in RESERVED { if r == base { base.push("_") } }
+    let out = base.clone()
+    let n: u64 = 2
+    while top(c).taken.contains(out) {
+        out = "${base}_$n"
+        n += 1
+    }
+    let u = c.units.len() - 1
+    let _ = c.units[u].taken.insert(out.clone())
+    out
+}
+
+fn declare(mut c: Compiler, name: str) -> str {
+    let v = variable(mut c, name)
+    let u = c.units.len() - 1
+    c.units[u].vars.push(v.clone())
+    v
+}
+
+/// A variable for a value on its way, free again once the statement is over (`free_to`).
+fn temp(mut c: Compiler) -> str {
+    let u = c.units.len() - 1
+    c.units[u].temps += 1
+    if c.units[u].temps > c.units[u].peak { c.units[u].peak = c.units[u].temps }
+    if c.units[u].temps > c.units[u].most { c.units[u].most = c.units[u].temps }
+    "$$${c.units[u].temps}"
+}
+
+fn free_to(mut c: Compiler, n: u64) {
+    let u = c.units.len() - 1
+    c.units[u].temps = n
+}
+
+fn add_local(mut c: Compiler, move l: Local) {
+    let u = c.units.len() - 1
+    c.units[u].locals.push(move l)
+}
+
+fn plain(sym: u64, move v: str, may_err: bool) -> Local {
+    Local { sym, var_: move v, mutable: false, boxed: false, placed: false, lent: false, may_err, known: rt.HOLE }
+}
+
+fn known_local(sym: u64, word: u64) -> Local { Local { known: word, ..plain(sym, "", false) } }
+
+fn find(c: Compiler, sym: u64) -> Option<Local> {
+    let u = top(c)
+    let i = u.locals.len()
+    while i > 0 {
+        i -= 1
+        if u.locals[i].sym == sym { return .Some(u.locals[i].clone()) }
+    }
+    .None
+}
+
+/// What a scope or a branch gives back when it ends.
+@derive(Copy)
+struct Mark { locals: u64, checked: u64 }
+
+fn mark(c: Compiler) -> Mark { Mark { locals: top(c).locals.len(), checked: top(c).checked.len() } }
+
+fn restore(mut c: Compiler, k: Mark) {
+    let u = c.units.len() - 1
+    c.units[u].locals.truncate(k.locals)
+    c.units[u].checked.truncate(k.checked)
+}
+
+/// The end of a scope whose statements always run: what they checked stays checked.
+fn end_scope(mut c: Compiler, k: Mark) {
+    let u = c.units.len() - 1
+    c.units[u].locals.truncate(k.locals)
+}
+
+fn label(mut c: Compiler) -> u64 {
+    let u = c.units.len() - 1
+    c.units[u].labels += 1
+    c.units[u].labels
+}
+
+// --- leaving, and places to go on from --------------------------------------------------------------------
+
+/// The statement that raises the expected error `e` here (spec §8.2): the nearest `(...)` block takes it, or the
+/// function gives it as its result, or it leaves the body for the code around it.
+fn raise(c: Compiler, e: str) -> str {
+    let u = top(c)
+    if u.regions.len() > 0 {
+        let r = u.regions[u.regions.len() - 1].label
+        return "{ ${u.regions[u.regions.len() - 1].dst} = $$Err($e); break $$R$r; }"
+    }
+    if !u.body { return "return $$Err($e);" }
+    "return $$fail($e, ${around(u)});"
+}
+
+/// The frame of the unit around a body: what tells it is an object they share.
+fn around(u: Unit) -> str { if u.inner { "$$s[${u.depth - 1}]" } else { "null" } }
+
+/// The statement that returns `v` from the function.
+fn return_from(c: Compiler, v: str) -> str {
+    let u = top(c)
+    if !u.body { return "return $v;" }
+    "return $$return($v, ${if u.inner { "$$s[0]" } else { "null" }});"
+}
+
+/// What happens to an `error` value: it fails, it is a value, or it is one if the function in this variable says so.
+enum Cap { Fails, Kept, Asked(str) }
+
+/// Give `dst` the result of `call`, which may come later.
+fn point(mut c: Compiler, dst: str, call: str, cap: Cap) {
+    let u = c.units.len() - 1
+    c.units[u].points += 1
+    let n = c.units[u].points
+    let get: str = if top(c).resumed { "$$pc === 0 ? $call : ($$pc = 0, $$v)" } else { call.clone() }
+    let keep = "{ $$pc = $n; break $$L; }"
+    // Without a region the end of the unit tells an error from a frame to keep (`$keep`).
+    if top(c).regions.len() > 0 { keep = "{ if ($$caught()) ${raise(c, "$$val()")} $$pc = $n; break $$L; }" }
+    let taken: str = match cap { .Fails => "", .Kept => "if ($$gave()) $dst = $$val(); else ", .Asked(_) => "if ($$gave()) $dst = $$val(); else " }
+    push_item(mut c, "if (($dst = $get) === $$S) $taken$keep", n)
+    if cap is .Asked(f) { line(mut c, "if (typeof $dst === \"object\" && $$isErr($dst) && !$$takes($f)) ${raise(c, dst)}") }
+}
+
+// --- the finished unit ------------------------------------------------------------------------------------
+
+/// Everything a frame keeps, in order.
+fn kept(u: Unit) -> Vec<str> {
+    let out: Vec<str> = []
+    if u.carries { out.push("$$s") }
+    for p in u.params { out.push(p.clone()) }
+    for v in u.vars { out.push(v.clone()) }
+    for i in 0..u.most { out.push("$$${i + 1}") }
+    out
+}
+
+/// The unit as a function, its statements finished.
+fn unit_text(u: Unit, metered: bool) -> str {
+    let body = joined(u.blocks[0], u.resumed)
+    body = body.replace("/*an*/", if u.anchored { "$$an = null; " } else { "" })
+    if u.again { body = "$$T: for (;;) {\n$body}\n" }
+    let kind: str = if u.body { "2" } else { "1" }
+    let all = kept(u)
+    let own: Vec<str> = []
+    let given: u64 = if u.carries { 1 } else { 0 }
+    for i in given + u.params.len()..all.len() { own.push(all[i].clone()) }
+    let out: str = ""
+    if u.resumed {
+        out.push("function ${u.name}r($$f, $$v) {\nconst $$x = $$f.v;\nlet $$pc = $$f.pc")
+        for i in 0..all.len() { out.push(", ${all[i]} = $$x[$i]") }
+        out.push(if u.anchored { ", $$an = $$f.anchor;\n" } else { ";\n" })
+    } else {
+        let head: Vec<str> = ["$$d", "$$s"]
+        for p in u.params { head.push(p.clone()) }
+        out.push("function ${u.name}(${std.text.join(head, ", ")}) {\n")
+        if u.points > 0 {
+            let args: Vec<str> = if u.carries { ["$$s"] } else { [] }
+            for p in u.params { args.push(p.clone()) }
+            out.push("if ($$d > $$D${if metered { " || --$$F < 0" } else { "" }}) return $$deep($kind, ${u.name}r, [${std.text.join(args, ", ")}]);\n")
+            own.push("$$pc = 0")
+            if u.anchored { own.push("$$an = null") }
+        }
+        if own.len() > 0 { out.push("let ${std.text.join(own, ", ")};\n") }
+    }
+    if u.points == 0 {
+        out.push("$body}\n")
+        return out
+    }
+    out.push("$$L: {\n$body}\nreturn $$keep($kind, ${u.name}r, $$pc, [${std.text.join(all, ", ")}], ${if u.anchored { "$$an" } else { "null" }}${if u.inner { ", ${around(u)}" } else { "" }});\n}\n")
+    out
+}

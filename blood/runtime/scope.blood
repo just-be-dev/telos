@@ -36,11 +36,18 @@ pub struct Names {
     kept: Set<u64>
     /// A parameter passed on as another function's.
     passed: Vec<(u64, u64)>
+    /// Whether a `given` body reaches the names around it as a lambda does (js/), and the outside names of each,
+    /// by node.
+    reaching: bool
+    pub bodies: Map<u64, Vec<u64>>
 }
 
 pub fn Names.new() -> Names {
-    Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new(), kept: Set.new(), passed: [] }
+    Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new(), kept: Set.new(), passed: [], reaching: false, bodies: Map.new() }
 }
+
+/// The same, where a `given` body reaches the names around it as a lambda does.
+pub fn Names.with_bodies() -> Names { Names { reaching: true, ..Names.new() } }
 
 fn param_id(u: u64, i: u64) -> u64 { ((u << 16) | i) + 1 }
 
@@ -147,7 +154,7 @@ pub fn pattern_names(m: Machine, p: u64, mut out: Vec<u64>) {
     for i in 0..n { pattern_names(m, m.code[sub + i * step].to_u64(), mut out) }
 }
 
-fn add_name(mut out: Vec<u64>, s: u64) { if !out.contains(s) { out.push(s) } }
+pub fn add_name(mut out: Vec<u64>, s: u64) { if !out.contains(s) { out.push(s) } }
 
 fn bind_pattern(m: Machine, mut n: Names, p: u64) {
     let names: Vec<u64> = []
@@ -277,8 +284,13 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
         N_WITH => {
             walk(m, mut n, m.code[a + 1].to_u64())
             let mark = n.view_.len()
+            if n.reaching { open_reach(mut n) }
             if m.code[a + 2].to_u64() != NO_SYM { bind_name(mut n, m.code[a + 2].to_u64(), 0) }
             walk(m, mut n, m.code[a].to_u64())
+            if n.reaching {
+                let free = close_reach(mut n)
+                n.bodies.insert(id, move free)
+            }
             n.view_.truncate(mark)
         }
         // One operand: the rest of the unary nodes.
@@ -295,8 +307,26 @@ fn callee_of(m: Machine, n: Names, id: u64) -> u64 {
     m.globals[s]
 }
 
+/// Walk definition `d`: the setup names that each of its clauses uses, then those of its completion clause.
+pub fn walk_handler(m: Machine, mut n: Names, d: u64) -> Vec<Vec<u64>> {
+    for s in m.defs[d].params { bind_name(mut n, s, 0) }
+    walk_statements(m, mut n, m.defs[d].setup)
+    // `initial` and the clauses see the state constructors too.
+    for x in m.defs[d].states { bind_name(mut n, x.0, 0) }
+    let used: Vec<Vec<u64>> = []
+    for c in m.defs[d].clauses {
+        let patterns = c.patterns.clone()
+        patterns.push(c.state)
+        used.push(walk_clause(m, mut n, patterns, c.resume, c.body))
+    }
+    if m.defs[d].done_pattern != 0 { used.push(walk_clause(m, mut n, [m.defs[d].done_pattern], NO_SYM, m.defs[d].done_body)) }
+    if m.defs[d].machine { walk(m, mut n, m.defs[d].initial) }
+    n.view_.clear()
+    used
+}
+
 /// Walk a clause of a handler whose setup is in view; the setup names it uses.
-pub fn walk_clause(m: Machine, mut n: Names, patterns: Vec<u64>, resume: u64, body: u64) -> Vec<u64> {
+fn walk_clause(m: Machine, mut n: Names, patterns: Vec<u64>, resume: u64, body: u64) -> Vec<u64> {
     open_reach(mut n)
     for p in patterns { if p != 0 { bind_pattern(m, mut n, p) } }
     if resume != NO_SYM { bind_name(mut n, resume, 0) }

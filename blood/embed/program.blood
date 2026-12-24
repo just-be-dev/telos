@@ -42,6 +42,14 @@ pub fn Program.from_checked(checked: ir.CheckedProgram) -> Program fails { LoadE
 pub fn Program.of_loaded(move m: rt.Machine, checked: ir.CheckedProgram) -> Program {
     m.heap.truncate(m.hp)
     let functions: Vec<Entry> = []
+    for d in checked.program.decls {
+        if d is .Fn(f) && is_entry(f) { functions.push(Entry { name: f.name.name.clone(), params: f.params.clone(), requirements: checked.requirements_of(f.name.name) }) }
+    }
+    Program { machine: move m, types: rt.Types.of(checked.program), functions: move functions, grantable: effects_of(checked) }
+}
+
+/// The effects that a host of `checked` may grant, sorted.
+pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
     let effects: Vec<str> = []
     let wait = true
     for d in checked.program.decls {
@@ -50,9 +58,6 @@ pub fn Program.of_loaded(move m: rt.Machine, checked: ir.CheckedProgram) -> Prog
             // The prelude's traversal effects (§2.2, §2.3.8) are answered by evidence, never by a host.
             .Effect(e) => if e.name.name != "Iterate" && e.name.name != "Reverse" { effects.push(e.name.name.clone()) }
             .Machine(x) => if x.inline_effect is .Some(e) { effects.push(e.name.name.clone()) }
-            .Fn(f) => if !f.name.name.starts_with("#members:") && !is_library_reversed(f) {
-                functions.push(Entry { name: f.name.name.clone(), params: f.params.clone(), requirements: checked.requirements_of(f.name.name) })
-            }
             _ => {}
         }
     }
@@ -60,8 +65,11 @@ pub fn Program.of_loaded(move m: rt.Machine, checked: ir.CheckedProgram) -> Prog
     if wait { effects.push("Wait") }
     effects.sort()
     effects.dedup()
-    Program { machine: move m, types: rt.Types.of(checked.program), functions: move functions, grantable: move effects }
+    effects
 }
+
+/// Whether a host may call `f`.
+pub fn is_entry(f: ast.FnDecl) -> bool { !f.name.name.starts_with("#members:") && !is_library_reversed(f) }
 
 /// Collect after every transition of the runs started from now on, to test the collector.
 pub fn Program.collect_always(mut p: Program) {

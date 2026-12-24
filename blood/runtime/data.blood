@@ -159,14 +159,14 @@ fn record_get(mut m: Machine, r: u64, name: u64, node: u64) -> u64 fails { Trap 
     record_value(m, r, i)
 }
 
-fn place_operands(m: Machine, s: u64) -> u64 {
+pub fn place_operands(m: Machine, s: u64) -> u64 {
     let n: u64 = 1
     for j in 0..m.code[s + 5].to_u64() { n += m.code[s + 6 + 4 * j].to_u64() }
     n
 }
 
 /// The index operands of place statement `s` in order, then its value.
-fn place_operand(m: Machine, s: u64, i: u64) -> u64 {
+pub fn place_operand(m: Machine, s: u64, i: u64) -> u64 {
     let n = m.code[s + 5].to_u64()
     let left = i
     for j in 0..n {

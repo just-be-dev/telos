@@ -135,7 +135,7 @@ quiet = true
 run = "'{{config_root}}/blood/out/telos'"
 
 [tasks."telos:compile"]
-description = "Compile a Telos program to a checked artifact (docs/artifacts.md): `mise run telos:compile [--out PATH] FILE` (default: FILE with .telosc)"
+description = "Compile a Telos program to a checked artifact (docs/artifacts.md), or with --js to JavaScript (docs/compiled-js.md): `mise run telos:compile [--js] [--out PATH] FILE` (default: FILE with .telosc or .js)"
 depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
@@ -356,6 +356,8 @@ run = [
   "blood test",
   "blood build telos.golden.main --dev -o out/golden",
   "python3 -I tools/golden.py",
+  "blood build telos.main -o out/telos",
+  "python3 -I tools/check_js.py",
 ]
 
 [tasks."check:spec"]
