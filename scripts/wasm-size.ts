@@ -1,6 +1,6 @@
-// The size of the two Wasm modules (scripts/build-wasm.sh): the full module
-// (target/wasm/telos.wasm) and the runtime-only one (target/wasm/telos-runtime.wasm),
-// raw, gzip -9 and brotli -11, as a host would serve them. Builds both first; the
+// The size of the Wasm modules (scripts/build-wasm.sh): the full module
+// (target/wasm/telos.wasm), the runtime-only one (target/wasm/telos-runtime.wasm) and the one
+// that compiles to JavaScript (target/wasm/telos-compiler.wasm), raw, gzip -9 and brotli -11, as a host would serve them. Builds them first; the
 // runtime-only module must stay under the budget compressed (docs/artifacts.md).
 //   mise run wasm:size        (or: node scripts/wasm-size.ts [--no-build])
 
@@ -44,7 +44,7 @@ const kb = (n: number): string => `${(n / 1024).toFixed(1)} KiB`;
 
 if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!process.argv.includes("--no-build")) {
-    for (const flavor of ["full", "runtime"]) {
+    for (const flavor of ["full", "runtime", "compiler"]) {
       execFileSync(join(ROOT, "scripts", "build-wasm.sh"), [flavor], {
         cwd: ROOT,
         stdio: ["ignore", "inherit", "inherit"],
@@ -53,13 +53,14 @@ if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const full = measure("target/wasm/telos.wasm");
   const runtime = measure("target/wasm/telos-runtime.wasm");
+  const compiler = measure("target/wasm/telos-compiler.wasm");
   const rev = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT })
     .toString()
     .trim();
   const dirty = execFileSync("git", ["status", "--porcelain"], { cwd: ROOT }).length > 0;
   console.log(`revision ${rev}${dirty ? " (uncommitted changes)" : ""}`);
   console.log("module                          raw          gzip -9      brotli -11");
-  for (const s of [full, runtime]) {
+  for (const s of [full, runtime, compiler]) {
     console.log(
       `${s.file.padEnd(32)}${kb(s.raw).padEnd(13)}${kb(s.gzip).padEnd(13)}${kb(s.brotli)}`,
     );
@@ -68,7 +69,7 @@ if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(
     `runtime-only / full: raw ${pct(runtime.raw, full.raw)}, gzip ${pct(runtime.gzip, full.gzip)}, brotli ${pct(runtime.brotli, full.brotli)}`,
   );
-  for (const s of [full, runtime]) console.log(`${s.file}  sha256 ${s.sha256}`);
+  for (const s of [full, runtime, compiler]) console.log(`${s.file}  sha256 ${s.sha256}`);
   const over = Math.max(runtime.gzip, runtime.brotli) > RUNTIME_BUDGET;
   if (over) {
     console.error(`the runtime-only module is over its ${kb(RUNTIME_BUDGET)} compressed budget`);

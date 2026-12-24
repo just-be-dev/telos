@@ -4,8 +4,11 @@
 # which is the public site) and prints its size and SHA-256.
 #   mise run build:wasm          (or: scripts/build-wasm.sh)
 #   mise run build:wasm:runtime  (or: scripts/build-wasm.sh runtime)
+#   mise run build:wasm:compiler (or: scripts/build-wasm.sh compiler)
 # `runtime` builds the runtime-only module instead (loads trusted artifacts, links no
 # parser or checker) and writes target/wasm/telos-runtime.wasm.
+# `compiler` builds the module that compiles to JavaScript (docs/compiled-js.md; it links no
+# interpreter) and writes target/wasm/telos-compiler.wasm.
 # Needs the pinned Blood, and Clang and wasm-ld 19 or newer: those of $WASI_SDK_PATH, which
 # mise sets, else the newest on PATH. $CLANG_DIR (a directory with `clang`) and $WASM_LD
 # choose others.
@@ -19,8 +22,9 @@ flavor="${1:-full}"
 case "$flavor" in
   full) name=telos.wasm ;;
   runtime) name=telos-runtime.wasm ;;
+  compiler) name=telos-compiler.wasm ;;
   *)
-    echo "usage: scripts/build-wasm.sh [full|runtime]" >&2
+    echo "usage: scripts/build-wasm.sh [full|runtime|compiler]" >&2
     exit 2
     ;;
 esac

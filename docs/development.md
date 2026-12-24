@@ -105,18 +105,19 @@ see the [conformance guide](../conformance/README.md).
 
 ## WebAssembly
 
-Both modules are built from `blood/`, with the Clang and wasm-ld of the wasi-sdk that mise
+The modules are built from `blood/`, with the Clang and wasm-ld of the wasi-sdk that mise
 installs.
 
-| Task                 | What it does                                                                                          |
-| -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `build:wasm`         | `target/wasm/telos.wasm`, with its size and SHA-256                                                   |
-| `wasm:check`         | `artifacts/telos.wasm` matches its manifest and the Blood sources; `--rebuild` compares a fresh build |
-| `wasm:artifact`      | Build the ignored `artifacts/telos.wasm` and its manifest locally                                     |
-| `wasm:bless`         | Re-record the answers in `test/fixtures/wasm` after an intended change                                |
-| `build:wasm:runtime` | `target/wasm/telos-runtime.wasm`, the runtime-only module for artifacts ([artifacts](artifacts.md))   |
-| `wasm:bench`         | Load and call cost of the same programs in both modules (source and artifact)                         |
-| `wasm:size`          | Raw, gzip and brotli sizes of both modules; fails over 500 KiB compressed for the runtime-only one    |
+| Task                  | What it does                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `build:wasm`          | `target/wasm/telos.wasm`, with its size and SHA-256                                                                                         |
+| `wasm:check`          | The modules in `artifacts/` match their manifests and the Blood sources; `--rebuild` compares a fresh build                                 |
+| `wasm:artifact`       | Build the ignored `artifacts/telos.wasm` and `artifacts/telos-compiler.wasm` and their manifests locally                                    |
+| `wasm:bless`          | Re-record the answers in `test/fixtures/wasm` after an intended change                                                                      |
+| `build:wasm:runtime`  | `target/wasm/telos-runtime.wasm`, the runtime-only module for artifacts ([artifacts](artifacts.md))                                         |
+| `build:wasm:compiler` | `target/wasm/telos-compiler.wasm`, which checks and compiles to JavaScript, for the site ([compiled programs](compiled-js.md#in-a-browser)) |
+| `wasm:bench`          | Load and call cost of the same programs in both modules (source and artifact)                                                               |
+| `wasm:size`           | Raw, gzip and brotli sizes of the modules; fails over 500 KiB compressed for the runtime-only one                                           |
 
 ## Site and REPL
 

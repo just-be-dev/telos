@@ -1,11 +1,13 @@
-// Web worker: runs the Telos runtime (built from Blood to WebAssembly)
-// off the page's thread so a runaway program cannot freeze the UI. The page can
-// terminate this worker at any time (Stop, timeout, Reset) and start a fresh one.
+// Web worker: checks Telos and compiles it to JavaScript, with the compiler that is built from
+// Blood to WebAssembly, and runs that off the page's thread, so a runaway program cannot
+// freeze the UI. The page can terminate this worker at any time (Stop, timeout, Reset) and
+// start a fresh one.
 //
 // The worker fetches the module next to itself as soon as it starts, checks its
 // SHA-256 against the one this bundle was built with, compiles and instantiates it.
 // Messages that arrive meanwhile wait for it, in order. If the module cannot be
-// loaded every step answers with that error: there is no other interpreter.
+// loaded every step answers with that error: there is no other compiler.
+import type { CompiledModule } from "../src/compiled.ts";
 import { ReplEngine, type Definition, type Outcome } from "./engine.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
 
@@ -16,6 +18,19 @@ declare const TELOS_WASM_SHA256: string;
 const hex = (buffer: ArrayBuffer): string =>
   Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join("");
 
+/**
+ * What the compiler wrote, as a module. A blob is the only way to that without `eval`; this
+ * worker's policy allows them as scripts (repl/_headers), and the page's doesn't.
+ */
+async function evaluate(javascript: string): Promise<CompiledModule> {
+  const url = URL.createObjectURL(new Blob([javascript], { type: "text/javascript" }));
+  try {
+    return await import(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 async function loadEngine(): Promise<ReplEngine> {
   const url = new URL(TELOS_WASM_FILE, self.location.href);
   const response = await fetch(url);
@@ -25,7 +40,7 @@ async function loadEngine(): Promise<ReplEngine> {
   if (digest !== TELOS_WASM_SHA256) {
     throw new Error(`${url.pathname} is not the module this page was built with`);
   }
-  return ReplEngine.fromModule(await WebAssembly.compile(bytes));
+  return ReplEngine.fromModule(await WebAssembly.compile(bytes), evaluate);
 }
 
 const engine = loadEngine();
@@ -38,13 +53,13 @@ const unavailable = (error: unknown): Outcome => ({
   type: "error",
   error: {
     kind: "internal",
-    message: `The Telos runtime (telos.wasm) could not be loaded: ${
+    message: `The Telos compiler (${TELOS_WASM_FILE}) could not be loaded: ${
       error instanceof Error ? error.message : String(error)
     }`,
   },
 });
 
-function handle(repl: ReplEngine, msg: ToWorker): void {
+async function handle(repl: ReplEngine, msg: ToWorker): Promise<void> {
   switch (msg.type) {
     case "restore":
       repl.restore(msg.defs);
@@ -58,7 +73,7 @@ function handle(repl: ReplEngine, msg: ToWorker): void {
     case "cancel": {
       const outcome =
         msg.type === "submit"
-          ? repl.submit(msg.input)
+          ? await repl.submit(msg.input)
           : msg.type === "answer"
             ? repl.answer(msg.text)
             : msg.type === "choose"
@@ -75,15 +90,22 @@ function handle(repl: ReplEngine, msg: ToWorker): void {
   }
 }
 
+// Steps are answered in order: a step starts when the one before it has its outcome.
+let before: Promise<void> = Promise.resolve();
+
 self.addEventListener("message", (event) => {
   const msg: ToWorker = event.data;
   if (msg.type === "restore") restored = msg.defs;
   if (msg.type === "reset") restored = [];
-  engine.then(
-    (repl) => handle(repl, msg),
-    (error: unknown) => {
-      if (msg.type === "restore" || msg.type === "reset") return;
-      reply({ id: msg.id, outcome: unavailable(error), defs: restored, pending: false });
-    },
+  const done = before.then(() =>
+    engine.then(
+      (repl) => handle(repl, msg),
+      (error: unknown) => {
+        if (msg.type === "restore" || msg.type === "reset") return;
+        reply({ id: msg.id, outcome: unavailable(error), defs: restored, pending: false });
+      },
+    ),
   );
+  // The engine makes an outcome of every error. If one gets past it, the page restarts the worker.
+  before = done.catch(reportError);
 });

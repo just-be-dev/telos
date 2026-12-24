@@ -71,6 +71,30 @@ Telos.run(program, "main", [], {
 
 `start`, `open` and [tracing](tracing.md) work too. `contract()` is refused, because that needs the checker.
 
+## In a browser
+
+`telos-compiler.wasm` (`mise run build:wasm:compiler`) is the checker and this compiler as a WebAssembly module, with no
+interpreter in it. With it a page can take source and run it:
+
+```ts
+import { TelosWasm } from "telos-js/wasm";
+import { compiled } from "telos-js/compiled";
+
+const telos = await TelosWasm.instantiate(bytes); // telos-compiler.wasm
+const javascript = telos.load(source).javascript({ entries: ["main"] });
+
+const url = URL.createObjectURL(new Blob([javascript], { type: "text/javascript" }));
+const program = compiled(await import(url));
+URL.revokeObjectURL(url);
+```
+
+`entries` leaves out what those functions don't use, and `metered: true` counts steps. The text is what
+`telos compile --js` writes. A page with a Content-Security-Policy needs `blob:` in `script-src` for the import, and
+`'wasm-unsafe-eval'` for the module.
+
+The tour and the REPL on the Telos site work this way, in a web worker ([repl/README.md](../repl/README.md)). They don't
+count steps: a program that runs too long is stopped by ending its worker.
+
 ## Step budgets
 
 A compiled program runs until it's done or waits for the host. To run it a few steps at a time, compile it with
@@ -84,7 +108,8 @@ up. Counting costs some speed, which is why it's an option.
 - **No durable runs yet.** [The journal](../blood/journal/README.md) and `telos workflow` are written in Blood for the
   native command, and there's no journal for JavaScript. It isn't the program that stands in the way: a journal records
   requests and answers, and recovers by running the program again on them.
-- **No checker.** Like an artifact, the module has only the program.
+- **No checker.** Like an artifact, the module has only the program. To check source in a browser, see
+  [above](#in-a-browser).
 
 ## How it works
 
@@ -125,6 +150,9 @@ is the runtime-only module, which interprets.
 | `resume`: a generator                                |        12.3 |      9.6 |  1.3x |
 | `fork_join`: forking and joining tasks               |         2.3 |      3.1 |  0.7x |
 | `host_calls`: 10,000 operations answered by the host |       294.6 |     15.1 | 19.5x |
+
+In a browser, checking and compiling an input takes about 10 ms longer than the interpreter takes to start on it, so a
+program that does next to nothing answers later, and one that takes longer than that answers sooner.
 
 A small program compiles to 32 KB with gzip, and most of that is the runtime. The runtime-only module is 408 KB (305 KB
 with brotli), and a program comes on top. The first call is slower than the ones after it, because JavaScript engines

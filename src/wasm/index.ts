@@ -28,6 +28,7 @@ export {
   type Done,
   type HostFunctions,
   type HostRequest,
+  type JavaScriptOptions,
   type Limits,
   type OutlineDecl,
   type StandardLibrary,

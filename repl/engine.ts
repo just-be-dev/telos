@@ -1,7 +1,8 @@
-// The REPL engine: a persistent *session* on top of the Telos runtime, its
-// WebAssembly module (blood/wasm, through src/wasm/). There is
-// no TypeScript interpreter here and no fallback to one: parsing, checking and
-// evaluation all happen in the module, and its errors are the REPL's errors.
+// The REPL engine: a persistent *session* on top of the Telos compiler, a
+// WebAssembly module (blood/wasm/javascript.blood, through src/wasm/). The module parses
+// and checks, and writes what is to run as JavaScript (docs/compiled-js.md), which runs
+// through src/compiled.ts. There is no interpreter here, and the errors of both are the
+// REPL's errors.
 //
 // Telos programs are made of declarations (effect, error, impl, machine, fn, type);
 // there are no top-level statements and no top-level state. The engine therefore
@@ -17,15 +18,17 @@
 //     and the Wasm module answers `std/...` from the library compiled into it. Any
 //     other path is refused: the REPL has no files to import.
 //   - anything else is an expression (or a few statements): it is wrapped as the
-//     body of a hidden function and run against the session's definitions.
+//     body of a hidden function, compiled with the definitions it uses, and run.
 //
 // Consequence: values do not outlive an input. `let` bindings and machine or
 // handler state exist only inside the input that created them.
 //
 // This module has no DOM or worker dependencies so it can be unit-tested in Node
-// against the same module the browser loads.
+// against the same module the browser loads. How a JavaScript module is made from its text
+// differs between the two, so whoever makes an engine gives that (`Evaluate`).
 
 import { Option, Schema } from "effect";
+import { compiled, type CompiledModule } from "../src/compiled.ts";
 import { ContractEffect, ContractTypeDecl, type ContractType } from "../src/wasm/contract.ts";
 import {
   Execution,
@@ -49,6 +52,9 @@ export const ENTRY = "__it";
 /** The session's name in diagnostics, as a single-source load names it. */
 const ORIGIN = "<input>";
 
+/** Makes a module of the JavaScript that the compiler wrote. */
+export type Evaluate = (javascript: string) => Promise<CompiledModule>;
+
 /**
  * Bounds for one input's run. The runtime's defaults (2^21 frames) take seconds to
  * reach; a REPL should report runaway recursion well inside its timeout, and these
@@ -56,7 +62,6 @@ const ORIGIN = "<input>";
  */
 export const REPL_LIMITS = {
   maxFrames: 100_000,
-  maxScopes: 200_000,
   // `List.filled` or a spread above this ends the input with list-limit instead of asking the
   // browser for hundreds of megabytes (the runtime's default is 2^24 items).
   maxListItems: 1_000_000,
@@ -301,6 +306,7 @@ interface Pending {
 
 export class ReplEngine {
   readonly #instantiate: () => TelosWasm;
+  readonly #evaluate: Evaluate;
   #telos: TelosWasm;
   #defs: Array<Definition> = [];
   #pending: Pending | null = null;
@@ -309,14 +315,15 @@ export class ReplEngine {
    * `instantiate` makes a fresh instance of the module; it is called now and again
    * after a trap (a trapped instance is unusable).
    */
-  constructor(instantiate: () => TelosWasm) {
+  constructor(instantiate: () => TelosWasm, evaluate: Evaluate) {
     this.#instantiate = instantiate;
+    this.#evaluate = evaluate;
     this.#telos = instantiate();
   }
 
   /** An engine over a compiled module (instantiated synchronously, as a worker may). */
-  static fromModule(module: WebAssembly.Module): ReplEngine {
-    return new ReplEngine(() => TelosWasm.instantiateSync(module));
+  static fromModule(module: WebAssembly.Module, evaluate: Evaluate): ReplEngine {
+    return new ReplEngine(() => TelosWasm.instantiateSync(module), evaluate);
   }
 
   definitions(): ReadonlyArray<Definition> {
@@ -338,12 +345,16 @@ export class ReplEngine {
     this.#defs = [...defs];
   }
 
-  submit(input: string): Outcome {
+  /** Take one input. Wait for its outcome before the next call. */
+  async submit(input: string): Promise<Outcome> {
     this.#drop();
     if (isBlank(input)) return { type: "empty" };
-    return this.#guard([], () =>
-      isDefinition(input) ? this.#define(input) : this.#evaluate(input),
-    );
+    if (isDefinition(input)) return this.#guard([], () => this.#define(input));
+    try {
+      return await this.#run(input);
+    } catch (e) {
+      return this.#failed(e, []);
+    }
   }
 
   /**
@@ -354,7 +365,7 @@ export class ReplEngine {
   #drop(): void {
     const pending = this.#pending;
     this.#pending = null;
-    if (pending === null || this.#telos.trapped) return;
+    if (pending === null) return;
     try {
       pending.execution.dispose();
     } catch {
@@ -362,18 +373,20 @@ export class ReplEngine {
     }
   }
 
-  /** Run `f`; a thrown error becomes an error outcome, and a trap a fresh instance. */
+  /** Run `f`; a thrown error becomes an error outcome. */
   #guard(segments: ReadonlyArray<Segment>, f: () => Outcome): Outcome {
     try {
       return f();
     } catch (e) {
-      const inner = e instanceof Located ? e.inner : e;
-      if (inner instanceof TelosWasmTrap || this.#telos.trapped) {
-        this.#pending = null;
-        this.#telos = this.#instantiate();
-      }
-      return { type: "error", error: toReplError(e, segments) };
+      return this.#failed(e, segments);
     }
+  }
+
+  /** The outcome for a thrown error; after a trap there is a fresh instance. */
+  #failed(e: unknown, segments: ReadonlyArray<Segment>): Outcome {
+    const inner = e instanceof Located ? e.inner : e;
+    if (inner instanceof TelosWasmTrap || this.#telos.trapped) this.#telos = this.#instantiate();
+    return { type: "error", error: toReplError(e, segments) };
   }
 
   /**
@@ -456,21 +469,22 @@ export class ReplEngine {
     return { type: "defined", names: chunks.map((c) => c.name) };
   }
 
-  #evaluate(input: string): Outcome {
+  async #run(input: string): Promise<Outcome> {
     const wrapper = `${PREFIX}${input}\n}`;
     const { source, segments } = this.#compose(this.#defs, [], wrapper, input);
     try {
-      const program = this.#load(source, this.#defs.some(isImport));
-      let execution: Execution;
+      const checked = this.#load(source, this.#defs.some(isImport));
+      let javascript: string;
       let expectations: ReadonlyMap<string, Expectation>;
       try {
-        expectations = expectationsOf(program);
-        const caps = program.signature(ENTRY).requirements;
-        execution = program.open(ENTRY, [], { capabilities: caps, limits: REPL_LIMITS });
+        expectations = expectationsOf(checked);
+        javascript = checked.javascript({ entries: [ENTRY] });
       } finally {
-        // A started execution keeps running without its program.
-        program.dispose();
+        checked.dispose();
       }
+      const program = compiled(await this.#evaluate(javascript));
+      const capabilities = program.signature(ENTRY).requirements;
+      const execution = program.open(ENTRY, [], { capabilities, limits: REPL_LIMITS });
       return this.#settle(execution, execution.run(), segments, expectations);
     } catch (e) {
       throw withSegments(e, segments);
@@ -564,7 +578,7 @@ export class ReplEngine {
     } catch (e) {
       // The runtime checks the answer against the operation's declared answer type;
       // a refused answer leaves the run suspended on the same token: keep waiting.
-      if (e instanceof TelosWasmError && !this.#telos.trapped) {
+      if (e instanceof TelosWasmError) {
         return { type: "error", error: toReplError(e, []) };
       }
       return this.#guard(pending.segments, () => {
@@ -591,7 +605,7 @@ export class ReplEngine {
   cancel(): Outcome {
     const pending = this.#pending;
     this.#pending = null;
-    if (pending === null || this.#telos.trapped) return { type: "cancelled" };
+    if (pending === null) return { type: "cancelled" };
     if (pending.cleanup) {
       pending.execution.abandon();
       return { type: "cancelled" };
@@ -668,7 +682,7 @@ function toReplError(raw: unknown, segments: ReadonlyArray<Segment>): ReplError 
   if (e instanceof TelosWasmTrap) {
     return {
       kind: "internal",
-      message: `The Telos runtime trapped and was restarted; definitions are kept. (${String(e.cause)})`,
+      message: `The Telos compiler trapped and was restarted; definitions are kept. (${String(e.cause)})`,
     };
   }
   return { kind: "internal", message: e instanceof Error ? e.message : String(e) };

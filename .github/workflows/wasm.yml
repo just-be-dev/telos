@@ -16,8 +16,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The module with everything, and the one that compiles to JavaScript, which the site ships.
   build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        flavor: [full, compiler]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,30 +31,29 @@ jobs:
           node-version: 24
       - uses: ./.github/actions/blood
       # scripts/build-wasm.sh takes the newest Clang and wasm-ld. The runner's image has both.
-      - run: node scripts/wasm-artifact.ts update
-      - run: node scripts/wasm-artifact.ts check --rebuild
+      - run: node scripts/wasm-artifact.ts update ${{ matrix.flavor }}
+      - run: node scripts/wasm-artifact.ts check --rebuild ${{ matrix.flavor }}
       - name: Exercise clean and cached site builds with local release assets
+        if: matrix.flavor == 'compiler'
         run: |
           mv artifacts release
           node --input-type=module <<'JS'
           import { readFileSync } from "node:fs";
           import { releaseName } from "./scripts/wasm-artifact.ts";
-          const name = releaseName();
-          const assets = { [name]: "telos.wasm", [`${name}.json`]: "telos.wasm.json" };
+          const name = releaseName("compiler");
+          const assets = { [name]: "telos-compiler.wasm", [`${name}.json`]: "telos-compiler.wasm.json" };
           globalThis.fetch = async (url) => {
             const asset = assets[new URL(url).pathname.split("/").pop()];
             return asset ? new Response(readFileSync(`release/${asset}`)) : new Response(null, { status: 404 });
           };
           await import("./scripts/ensure-wasm.ts");
           JS
-          node scripts/wasm-artifact.ts check
+          node scripts/wasm-artifact.ts check compiler
           node scripts/ensure-wasm.ts
       - uses: actions/upload-artifact@v4
         with:
-          name: telos-wasm
-          path: |
-            artifacts/telos.wasm
-            artifacts/telos.wasm.json
+          name: telos-wasm-${{ matrix.flavor }}
+          path: artifacts
           if-no-files-found: error
 
   # What the JavaScript suites use besides: the runtime-only module, and the command, which compiles programs for two of
@@ -73,13 +76,14 @@ jobs:
             blood/out/telos
           if-no-files-found: error
 
-  # The JavaScript suites on the module this commit would publish.
+  # The JavaScript suites on the modules this commit would publish.
   test:
     needs: [build, runtime]
     runs-on: ubuntu-latest
     env:
       TELOS_WASM: ${{ github.workspace }}/target/wasm/telos.wasm
       TELOS_RUNTIME_WASM: ${{ github.workspace }}/target/wasm/telos-runtime.wasm
+      TELOS_COMPILER_WASM: ${{ github.workspace }}/target/wasm/telos-compiler.wasm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,7 +96,8 @@ jobs:
           name: telos-runtime
       - uses: actions/download-artifact@v4
         with:
-          name: telos-wasm
+          pattern: telos-wasm-*
+          merge-multiple: true
           path: target/wasm
       - run: chmod +x blood/out/telos
       - run: npm install --global bun@1.4.3
@@ -113,10 +118,10 @@ jobs:
       - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
-          name: telos-wasm
+          name: telos-wasm-compiler
           path: artifacts
       - run: bun run build
-      - run: test -s dist/index.html && test -s dist/tour/index.html && ls dist/repl/telos.*.wasm
+      - run: test -s dist/index.html && test -s dist/tour/index.html && ls dist/repl/telos-compiler.*.wasm
 
   publish:
     needs: [build, test]
@@ -127,7 +132,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: telos-wasm
+          pattern: telos-wasm-*
+          merge-multiple: true
       - name: Attach verified assets to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -136,25 +142,28 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "$TAG" ]]; then
-            gh release upload "$TAG" telos.wasm telos.wasm.json --clobber
+            gh release upload "$TAG" telos.wasm telos.wasm.json telos-compiler.wasm telos-compiler.wasm.json --clobber
             exit 0
           fi
           TAG=wasm-main
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "Wasm for main" \
-              --notes "Builds for the site, named after the digest of their sources. telos.wasm is main's."
+              --notes "Builds for the site, named after the digest of their sources. telos.wasm and telos-compiler.wasm are main's."
           fi
           # A deploy can be of a commit that main has moved past, so each state of the sources
           # keeps its own module (releaseName in scripts/wasm-artifact.ts). The manifest goes
           # last: once it is there, so is the module.
-          name=telos.$(jq -r '.sources.digest[0:16]' telos.wasm.json).wasm
+          digest=$(jq -r '.sources.digest[0:16]' telos.wasm.json)
           assets=$(gh api --paginate "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')
-          if ! grep -qxF "$name.json" <<<"$assets"; then
-            cp telos.wasm "$name"
-            cp telos.wasm.json "$name.json"
-            gh release upload "$TAG" "$name" --clobber
-            gh release upload "$TAG" "$name.json" --clobber
-          fi
+          for module in telos telos-compiler; do
+            name=$module.$digest.wasm
+            if ! grep -qxF "$name.json" <<<"$assets"; then
+              cp $module.wasm "$name"
+              cp $module.wasm.json "$name.json"
+              gh release upload "$TAG" "$name" --clobber
+              gh release upload "$TAG" "$name.json" --clobber
+            fi
+          done
           # An older build can finish after a newer push.
           [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          gh release upload "$TAG" telos.wasm telos.wasm.json --clobber
+          gh release upload "$TAG" telos.wasm telos.wasm.json telos-compiler.wasm telos-compiler.wasm.json --clobber

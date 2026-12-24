@@ -1,5 +1,5 @@
 // repl/_headers: the page may not fetch or compile code; only the worker script
-// gets connect-src 'self' and 'wasm-unsafe-eval'; nothing gets 'unsafe-eval'.
+// gets connect-src 'self', 'wasm-unsafe-eval' and blob: scripts; nothing gets 'unsafe-eval'.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { headersFor, parseHeaders } from "../repl/headers.ts";
@@ -32,9 +32,9 @@ describe("repl/_headers", () => {
     }
   });
 
-  it("lets only the worker fetch and compile the module", () => {
+  it("lets only the worker fetch and compile the module, and import what it writes", () => {
     const p = csp("/repl/worker.js");
-    expect(p.get("script-src")).toBe("'self' 'wasm-unsafe-eval'");
+    expect(p.get("script-src")).toBe("'self' blob: 'wasm-unsafe-eval'");
     expect(p.get("connect-src")).toBe("'self'");
     expect(p.get("default-src")).toBe("'none'");
   });
@@ -49,14 +49,14 @@ describe("repl/_headers", () => {
   });
 
   it("keeps the other security headers on the worker and the module", () => {
-    for (const path of ["/repl/worker.js", "/repl/telos.0123456789abcdef.wasm"]) {
+    for (const path of ["/repl/worker.js", "/repl/telos-compiler.0123456789abcdef.wasm"]) {
       const h = headersFor(rules, path);
       expect(h["x-content-type-options"]).toBe("nosniff");
       expect(h["cross-origin-resource-policy"]).toBe("same-origin");
     }
-    expect(headersFor(rules, "/repl/telos.0123456789abcdef.wasm")["cache-control"]).toMatch(
-      /immutable/,
-    );
+    expect(
+      headersFor(rules, "/repl/telos-compiler.0123456789abcdef.wasm")["cache-control"],
+    ).toMatch(/immutable/);
   });
 
   it("lets other sites show the link-preview image, and only that", () => {

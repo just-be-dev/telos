@@ -22,7 +22,7 @@ WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or n
 | `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers                                |
 
 `telos compile --js` writes a program as plain JavaScript instead, with no WebAssembly. See
-[Compiling to JavaScript](compiled-js.md).
+[Compiling to JavaScript](compiled-js.md), which also has how to do that in a browser.
 
 To run artifacts from `telos compile` without the compiler, use the runtime-only
 module (`mise run build:wasm:runtime`, `loadTelosRuntimeWasm()`, then

@@ -42,6 +42,8 @@ pub struct Loaded {
     pub sources: u32
     /// What the checker reported; `.None` for an artifact, which does not record it.
     pub report: Option<check.CheckReport>
+    /// The checked program, for the module that writes JavaScript.
+    pub checked: Option<ir.CheckedProgram>
 }
 
 struct Live { execution: embed.Execution, sources: u32 }
@@ -162,7 +164,7 @@ pub fn Session.load_artifact(mut s: Session, input: [u8]) -> str fails { Failure
     let .Ok(program) = move loaded else { fail refused("") }
     let functions = program.entries()
     functions.sort()
-    s.keep(Loaded { program: move program, sources: 0, report: .None }, functions, "[]")
+    s.keep(Loaded { program: move program, sources: 0, report: .None, checked: .None }, functions, "[]")
 }
 
 /// Keep a loaded program: the answer to its load, open for more fields.
@@ -189,10 +191,27 @@ fn Session.release(mut s: Session, sources: u32) {
     if s.sources.items[i].users == 0 { let _ = s.sources.remove(sources) }
 }
 
-/// Answer one of the operations every module has.
-pub fn Session.run(mut s: Session, op: str, r: Json) -> str fails { Failure } {
-    match op {
+/// Answer one of the operations every module has; `.None` for another.
+pub fn Session.shared(mut s: Session, op: str, r: Json) -> Option<str> fails { Failure } {
+    let out: str = match op {
         "signature" => s.signature(r)?
+        "drop_program" => {
+            let removed = s.programs.remove(handle(r, "program")?)
+            if removed is .Some(p) { s.release(p.sources) }
+            "{\"dropped\":${removed.is_some()}}"
+        }
+        "stats" => "{\"programs\":${s.programs.len()},\"executions\":${s.executions.len()},\"graphs\":${s.graphs.len()}}"
+        _ => return .None
+    }
+    .Some(out)
+}
+
+pub fn unknown_operation(op: str) -> Failure { refused("Unknown operation ${quote(op)}") }
+
+/// Answer one of the operations of a module that runs programs.
+pub fn Session.run(mut s: Session, op: str, r: Json) -> str fails { Failure } {
+    if s.shared(op, r)? is .Some(out) { return out }
+    match op {
         "call" => s.call(r)?
         "start" => s.start(r)?
         "step" => s.step(r)?
@@ -220,11 +239,6 @@ pub fn Session.run(mut s: Session, op: str, r: Json) -> str fails { Failure } {
             s.executions.items[i].execution.abandon()
             "{\"abandoned\":$abandoned}"
         }
-        "drop_program" => {
-            let removed = s.programs.remove(handle(r, "program")?)
-            if removed is .Some(p) { s.release(p.sources) }
-            "{\"dropped\":${removed.is_some()}}"
-        }
         // Dropping an execution that has not ended abandons it, as a lost worker does (§10.4): the
         // releases of its open scopes do not run. A host that wants them cancels and steps first.
         "drop_execution" => {
@@ -236,8 +250,7 @@ pub fn Session.run(mut s: Session, op: str, r: Json) -> str fails { Failure } {
             }
             "{\"dropped\":${removed.is_some()},\"abandoned\":$abandoned}"
         }
-        "stats" => "{\"programs\":${s.programs.len()},\"executions\":${s.executions.len()},\"graphs\":${s.graphs.len()}}"
-        _ => fail refused("Unknown operation ${quote(op)}")
+        _ => fail unknown_operation(op)
     }
 }
 
