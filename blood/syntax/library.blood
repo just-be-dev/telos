@@ -25,6 +25,24 @@ pub const REVERSE_STEP: str = "#reverse_step"
 pub const REVERSED_VIEW: str = "#reversed"
 pub const REVERSED: str = "Reversed"
 
+/// The prelude's functions, and the names that only mean those: a program can have a declaration of its own that hides the
+/// first name, and `File.open` and the modules around that declaration still mean the prelude's.
+const FUNCTIONS: [(str, str); 5] = [("actor", "#actor"), ("boundary", "#boundary"), ("bracket", "#bracket"), ("seconds", "#seconds"), ("reversed", OUTER_REVERSED)]
+
+const OUTER_REVERSED: str = "#prelude_reversed"
+
+/// The name of the prelude's function `name` that nothing hides; `.None` when it has no such function.
+pub fn outer_name(name: str) -> Option<str> {
+    for f in FUNCTIONS { if f.0 == name { return .Some(f.1.clone()) } }
+    .None
+}
+
+/// The prelude's function that `name` only means, or `name`.
+pub fn inner_name(name: str) -> str {
+    if name.starts_with("#") { for f in FUNCTIONS { if f.1 == name { return f.0.clone() } } }
+    name.clone()
+}
+
 const DECLARATIONS: str = """
 error FileError {
     FileNotFound(path: String)
@@ -247,7 +265,7 @@ fn hide_view_ctor(mut p: ast.Pattern) {
 /// Add the traversal prelude to `program`, after its own declarations, with spans past the end of its
 /// text. Does nothing when it is there already, or when the program declares `Iterate` or `Reverse`
 /// itself. A program's own `reversed` or `Reversed` keeps its name: the prelude's `reversed` is then
-/// left out, and a program that declares a type `Reversed` gets no reversal at all.
+/// left out, or has its outer name if a module means it, and a program that declares a type `Reversed` gets no reversal at all.
 ///
 /// Returns the names of the declarations added.
 pub fn link_iterate(mut program: ast.Program) -> Vec<str> {
@@ -274,7 +292,19 @@ pub fn link_iterate(mut program: ast.Program) -> Vec<str> {
         }
         if reversal && own_type { continue }
         let name = declared_name(decl)
-        if decl is .Fn(_) && declared.contains(name) { continue }
+        if decl is .Fn(_) && declared.contains(name) {
+            let meant = false
+            visit_expressions(mut program) { e => if e.kind is .Var(n) && n == OUTER_REVERSED { meant = true } }
+            if !meant { continue }
+            name = OUTER_REVERSED.clone()
+            if move decl is .Fn(f) {
+                let own = move f
+                own.name.name = name.clone()
+                program.decls.push(.Fn(move own))
+            }
+            added.push(move name)
+            continue
+        }
         added.push(move name)
         program.decls.push(move decl)
     }
@@ -362,7 +392,7 @@ fn lower(mut e: ast.Expr) -> bool {
         parts.push(move acquire)
         parts.push(move release)
         parts.push(move body)
-        let bracket = call(var("bracket", at), move parts, at, open)
+        let bracket = call(var("#bracket", at), move parts, at, open)
         let stmts: Vec<ast.Stmt> = []
         stmts.push(let_stmt(ident("#file_path", at), false, move path, at))
         stmts.push(let_stmt(ident("#file_use", at), false, move used, at))

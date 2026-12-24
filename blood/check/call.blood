@@ -26,8 +26,8 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         if callee.kind is .Member { object, .. } { let _ = c.expr(object.view()) }
         return c.task_fork(args, at)
     }
-    if names_var(callee, "actor") && c.is_prelude("actor") { return c.actor(args, at) }
-    if names_var(callee, "bracket") && c.is_prelude("bracket") { return c.bracket(args, at) }
+    if c.names_function(callee, "actor") { return c.actor(args, at) }
+    if c.names_function(callee, "bracket") { return c.bracket(args, at) }
     if callee.kind is .Var(n) { if standard_native(n) is .Some(step) { return c.standard_traversal(step, args, at) } }
     let named: Option<str> = .None
     if callee.kind is .Var(n) { if !c.scope.has(n) { named = .Some(n.clone()) } }

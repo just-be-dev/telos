@@ -517,6 +517,9 @@ fn Checker.return_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span
 /// No binding or declaration hides the prelude name `name`.
 fn Checker.is_prelude(c: Checker, name: str) -> bool { !c.scope.has(name) && !c.decls.contains(name) && !c.globals.contains(name) }
 
+/// Whether `callee` is the prelude's function `name`.
+fn Checker.names_function(c: Checker, callee: ast.Expr, name: str) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == name && c.is_prelude(n) } else { false } }
+
 fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
     if c.scope.lookup(name) is .Some(local) {
         c.touch(local, span)
@@ -565,7 +568,8 @@ fn Checker.global_value(mut c: Checker, name: str, scheme: Scheme, span: core.Sp
     made.ty.clone()
 }
 
-fn Checker.prelude_value(mut c: Checker, name: str, span: core.Span) -> Ty {
+fn Checker.prelude_value(mut c: Checker, written: str, span: core.Span) -> Ty {
+    let name = syntax.inner_name(written)
     if name == "Ok" || name == "Err" || name == "Some" || name == "None" {
         let kind: CtorKind = if name == "Ok" { .Ok } else if name == "Err" { .Err } else if name == "Some" { .Some } else { .None }
         return c.ctor_value(c.make_ctor(kind))

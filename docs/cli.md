@@ -116,8 +116,9 @@ evaluates one expression and `--type` shows its type.
 
 **Host requests.** `--grant EFFECT` (repeatable, or `--grant=EFFECT`) grants the host
 capability `EFFECT`, which must be an effect the program declares. An effect of the
-entry script (or of `std/module`) is named plainly (`Ask`). An effect declared in an
-imported module is named by its module path and name, `io.Ask` or
+entry script (or of `std/module`) is named plainly (`Ask`), unless a module it imports
+uses the prelude's effect of that name: then `File` is the prelude's and `main.File` is
+the script's. An effect declared in an imported module is named by its module path and name, `io.Ask` or
 `counters/local.Tick`; the path's last segment alone (`local.Tick`) also works when
 exactly one imported module with that segment declares the effect, and the linked name
 (`Tick@counters/local`) is accepted too. A plain name never selects an imported effect,

@@ -82,7 +82,8 @@ linker turns the module graph into one program.
   `@` cannot occur in source names, so nothing collides; the entry module and
   `std/module` keep their plain names, so hosts call `main`, grant `Console` and handle
   `Module` as before. An effect declared in another module reaches the host under its
-  linked name; the CLI grants it as `--grant util/words.Log` (the module id), as
+  linked name, and so does one of the entry when a module it imports uses the
+  prelude's effect of that name (`File@main`); the CLI grants it as `--grant util/words.Log` (the module id), as
   `words.Log` when no other module id ends in `words`, or by the linked name
   `--grant Log@util/words`. A plain `--grant Log` never selects it.
   Constructors, operations and fields keep their names; they are found through their

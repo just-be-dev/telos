@@ -88,8 +88,9 @@ both next to the bindings it writes, so a later load can tell whether they still
 Keys of `effects`, `types` and `errors` (and every reference to them: `ref`, `errors`,
 `requires`, `effect`, `includes`, `owner`) are the declaration's name in the linked
 program: plain for the entry module and built-in modules, `name@module-id` for an
-imported module (`Account@ledger`, `Shape@geometry/shapes`). Each declaration also
-carries:
+imported module (`Account@ledger`, `Shape@geometry/shapes`) and for a type, error or
+effect of the entry whose name an imported module uses for the prelude's (`File@main`).
+Each declaration also carries:
 
 | Field        | Meaning                                                                                      |
 | ------------ | -------------------------------------------------------------------------------------------- |

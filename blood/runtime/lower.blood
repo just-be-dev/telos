@@ -166,6 +166,12 @@ fn prelude(mut m: Machine, mut lw: Lowerer) {
     m.sym_perform = sym(mut m, "#perform")
 }
 
+/// The prelude's function that `name` means whatever the program declares (`syntax.outer_name`).
+fn outer_builtin(name: str) -> Option<u64> {
+    if !name.starts_with("#") { return .None }
+    match syntax.inner_name(name) { "actor" => .Some(B_ACTOR), "boundary" => .Some(B_BOUNDARY), "bracket" => .Some(B_BRACKET), "seconds" => .Some(B_SECONDS), _ => .None }
+}
+
 fn global_builtin(mut m: Machine, name: str, b: u64) {
     let s = sym(mut m, name)
     m.globals[s] = imm(IMM_BUILTIN, b)
@@ -537,6 +543,7 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
         .Spread(x) => lower_expr(mut m, mut lw, x.view())
         .Var(name) => {
             if name == "#perform" { return emit_const(mut m, imm(IMM_BUILTIN, B_PERFORM), span) }
+            if outer_builtin(name) is .Some(b) { return emit_const(mut m, imm(IMM_BUILTIN, b), span) }
             let s = sym(mut m, name)
             emit1(mut m, N_VAR, span, s)
         }

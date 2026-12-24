@@ -75,6 +75,10 @@ imports, missing or private members and conflicting bindings. A directory grants
 special access to its descendants. A host may designate a private entry function such
 as `main` in the entry module.
 
+A name that a module defines never changes what that name means in another module. A
+declaration hides a name of the prelude in its own module only, and the entry module is
+no exception: its `seconds` or `File` leaves those of the modules it imports alone.
+
 A public transparent type exposes its definition, including its constructors. Use
 `pub opaque type UserId = UserId(String)` to export a nominal type while reserving
 construction, representation access and pattern matching to its defining module.

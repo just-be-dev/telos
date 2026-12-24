@@ -125,6 +125,17 @@ test "std/module keeps plain names, the library modules do not" {
     assert l.declarations[last].linked.ends_with("@std/pair") && l.declarations[last].role == Role.Import
 }
 
+test "the entry gets its id for the names that others use for something else" {
+    let main = "import lib\nimport std/module\neffect File = | Go -> Int\neffect Wait = | Go -> Int\nerror LoadError(n: Int)\ntype FileError = | Bad\nfn seconds(n) { n }\nfn main() { (File.Go, Wait.Go, seconds(1), Bad) }"
+    let l = expect_linked([Text { id: "main", text: main }, Text { id: "lib", text: "pub fn f() { File.open(\"a\", fn(x) { seconds(1) }) }" }])
+    let names: Vec<str> = []
+    for d in l.declarations { if d.role == Role.Entry { names.push(d.linked.clone()) } }
+    // A function keeps its name, and nobody else uses `Wait`.
+    assert names == ["File@main", "Wait", "LoadError@main", "FileError@main", "seconds", "main"]
+    assert l.declarations[0].linked == "LoadError" || l.declarations[1].linked == "LoadError"
+    assert l.source_names("File@main and File@lib", .None) == "File and lib.File"
+}
+
 test "answers arrive in any order, once each" {
     let g = ModuleGraph.new("main", Limits {})
     g.resolved(0, "main")?
