@@ -132,9 +132,9 @@ fn option_expected(mut m: Machine, what: str, v: u64, node: u64) -> Trap {
     trap(mut m, "type-mismatch", "$what expects an option, got ${show_value(m, v)}", node)
 }
 
-/// `v.name` into the register at `to`, or the operation `name` of the handler value `v`.
-fn field_read(mut m: Machine, node: u64, v: u64, to: u64) fails { Trap } {
-    let name = m.code[node + 4].to_u64()
+/// `v.name` into the register at `to`, or the operation `name` of the handler value `v`. `node` may be the
+/// `match` of a pattern.
+fn field_read(mut m: Machine, node: u64, name: u64, v: u64, to: u64) fails { Trap } {
     if is_handler(m, v) { return select_member(mut m, v, name, false, node)? }
     m.heap[to] = record_get(mut m, v, name, node)?
 }

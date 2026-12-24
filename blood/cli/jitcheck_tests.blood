@@ -75,3 +75,50 @@ test "machine code does what the interpreter does with a continuation that isn't
         assert std.text.join(check_program(check.compile(l.program, l.report), "", [60, 20, seed], mut counts), "\n") == ""
     } }
 }
+
+/// Where machine code did something else than the interpreter: two `error` values compared (reading one is what fails), and a
+/// pattern with a field past the sixth.
+const APART: str = "
+error Bad
+error Worse
+fn pick(n: Int) -> Result<Int, Bad | Worse> { n > 5 ? { Bad } ?? { n > 3 ? { Worse } ?? { n } } }
+fn same(n: Int) -> Result<Bool, Bad | Worse> {
+    match pick(n + 1) {
+        Ok(_) => false
+        Err(f) => match pick(n) {
+            Ok(v) => v == 3
+            Err(e) => e == f
+        }
+    }
+}
+fn compared() -> Int {
+    mut n = 0
+    for i in 1..90 {
+        n += match same(i % 9) {
+            Ok(true) => 1
+            Ok(false) => 10
+            Err(_) => 100
+        }
+    }
+    n
+}
+fn far(r: { a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int }) -> Int {
+    let { a, h, .._ } = r
+    a * 10 + h
+}
+fn fields() -> Int {
+    mut n = 0
+    for i in 1..90 { n += far({ a: i, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 }) }
+    n
+}
+"
+
+test "machine code does what the interpreter does with errors and wide records" (seed: u64) {
+    let source = core.Source.new("apart", APART.clone())?
+    let l = check.load(source, .RequireVerified)?
+    let counts: Map<str, u64> = Map.new()
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+        assert std.text.join(check_program(check.compile(l.program, l.report), "", [7, 2000, seed], mut counts), "\n") == ""
+    } }
+    assert (counts.lookup("done") ?? 0) >= 2
+}

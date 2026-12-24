@@ -269,7 +269,7 @@ fn step(mut m: Machine) fails { Trap } {
             m.heap[a] = build_record(mut m, node)?
         }
         I_TEXT => m.heap[a] = build_text(mut m, node, b)
-        I_FIELD => if !fails_as(mut m, m.heap[b]) { field_read(mut m, node, m.heap[b], a)? }
+        I_FIELD => if !fails_as(mut m, m.heap[b]) { field_read(mut m, node, c, m.heap[b], a)? }
         I_OPT_FIELD => m.heap[a] = optional_field(mut m, node, m.heap[b])?
         I_INDEX => {
             let list = m.heap[b]
