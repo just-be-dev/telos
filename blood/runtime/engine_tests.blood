@@ -164,3 +164,12 @@ test "a spread cannot pass the limit on a list" {
     n.limits.max_list_items = 8
     assert(finish(mut n, std.u64.MAX) == "A list of 9 items exceeds the run's limit of 8 list items")
 }
+
+test "a split cannot pass the limit on a list" {
+    let m = loaded("fn main() { List.length(String.split(\"a,b,c\", \",\")) }\n")
+    m.limits.max_list_items = 3
+    assert(finish(mut m, std.u64.MAX) == "3")
+    let n = loaded("fn main() { String.split(\"a,b,c,d\", \",\") }\n")
+    n.limits.max_list_items = 3
+    assert(finish(mut n, std.u64.MAX) == "String.split gives 4 pieces, more than the run's limit of 3 list items")
+}

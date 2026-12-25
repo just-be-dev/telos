@@ -14,11 +14,7 @@ pub fn is_empty(s: String) -> Bool {
 
 // How many scalars `s` has.
 pub fn length(s: String) -> Int {
-    mut count = 0
-    for _ in String.scalars(s) {
-        count += 1
-    }
-    count
+    String.length(s)
 }
 
 // --- building --------------------------------------------------------------------
@@ -26,7 +22,7 @@ pub fn length(s: String) -> Int {
 // `parts` with `separator` between each two: `join(["a", "b"], ", ") == "a, b"`.
 // An empty list gives `""`.
 pub fn join(parts: List<String>, separator: String) -> String {
-    joined(parts, separator, 0, list.length(parts))
+    String.join(parts, separator)
 }
 
 // `parts` one after another.
@@ -37,21 +33,6 @@ pub fn concat(parts: List<String>) -> String {
 // `count` copies of `s`. A negative count is the same defect as for `list.filled`.
 pub fn repeat(s: String, count: Int) -> String {
     concat(list.filled(count, s))
-}
-
-// `parts[start]` up to `parts[end - 1]`. It joins the two halves, because adding one part
-// at a time copies all the text before it again for each.
-fn joined(parts: List<String>, separator: String, start: Int, end: Int) -> String {
-    match end - start {
-        0 => ""
-        1 => parts[start]
-        count => {
-            let middle = start + count / 2
-            let front = joined(parts, separator, start, middle)
-            let back = joined(parts, separator, middle, end)
-            "{front}{separator}{back}"
-        }
-    }
 }
 
 // --- searching -------------------------------------------------------------------
@@ -73,33 +54,7 @@ pub fn contains(s: String, part: String) -> Bool {
 
 // The position of the first `part` in `s`: `find("a, b", ", ") == Some(1)`. `""` is at 0.
 pub fn find(s: String, part: String) -> Int? {
-    next(scalars(s), scalars(part), 0)
-}
-
-// The first position from `start` on where `part` is in `text`.
-fn next(text: List<String>, part: List<String>, start: Int) -> Int? {
-    let last = list.length(text) - list.length(part)
-    mut at = start
-    while at <= last {
-        is_at(text, part, at) ? {
-            return Some(at)
-        }
-        at += 1
-    }
-    None
-}
-
-fn is_at(text: List<String>, part: List<String>, at: Int) -> Bool {
-    let count = list.length(part)
-    mut i = 0
-    while i < count && text[at + i] == part[i] {
-        i += 1
-    }
-    i == count
-}
-
-fn scalars(s: String) -> List<String> {
-    list.collect(String.scalars(s))
+    String.find(s, part)
 }
 
 // --- taking apart ----------------------------------------------------------------
@@ -119,38 +74,14 @@ pub fn drop(s: String, count: Int) -> String {
 // `slice("telos", 1, 3) == "el"`. A position before the first scalar or after the last
 // is taken as that end of the string, and an `end` before `start` gives `""`.
 pub fn slice(s: String, start: Int, end: Int) -> String {
-    mut kept: List<String> = []
-    mut at = 0
-    for scalar in String.scalars(s) {
-        at >= end ? {
-            break
-        }
-        at >= start ? {
-            kept = [..kept, scalar]
-        }
-        at += 1
-    }
-    concat(kept)
+    String.slice(s, start, end)
 }
 
 // The pieces of `s` between one `separator` and the next, so one more than there are
 // separators: `split("a,,b", ",") == ["a", "", "b"]`. The separators are found from the
 // left and don't overlap. `""` separates nothing: it gives `[s]`.
 pub fn split(s: String, separator: String) -> List<String> {
-    let text = scalars(s)
-    let part = scalars(separator)
-    mut pieces: List<String> = []
-    mut start = 0
-    while part != [] {
-        match next(text, part, start) {
-            Some(at) => {
-                pieces = [..pieces, joined(text, "", start, at)]
-                start = at + list.length(part)
-            }
-            None => break
-        }
-    }
-    [..pieces, joined(text, "", start, list.length(text))]
+    String.split(s, separator)
 }
 
 // What is before and after the first `separator`, or `None` when it is not in `s`:

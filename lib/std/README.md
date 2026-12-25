@@ -643,8 +643,9 @@ fn main() {
 }
 ```
 
-Each function takes time in proportion to the length of its strings, except that a search compares a
-long `part` again at every position where it nearly fits.
+`length`, `find`, `slice`, `split` and `join` are functions of the prelude too (`String.split(s, ",")`,
+spec §2.3.12), and the others are built on them. `map` and `lower_ascii` go through a string one scalar
+at a time, which is slower: to escape a long text, a `replace` for each character is the faster way.
 
 ### `std/iterate`
 

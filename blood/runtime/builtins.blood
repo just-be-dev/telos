@@ -41,6 +41,12 @@ pub const B_FIXED: u64 = 24
 pub const B_RESOLVE: u64 = 25
 /// `Task.Delegate`, into the scope with this id - 1 or (0) the innermost one.
 pub const B_TASK_DELEGATE: u64 = 26
+// Functions of `String` (strings.blood).
+pub const B_STR_LENGTH: u64 = 27
+pub const B_STR_FIND: u64 = 28
+pub const B_STR_SLICE: u64 = 29
+pub const B_STR_SPLIT: u64 = 30
+pub const B_STR_JOIN: u64 = 31
 
 pub fn builtin_name(f: u64) -> str {
     match f & 63 {
@@ -51,6 +57,8 @@ pub fn builtin_name(f: u64) -> str {
         B_EFFECT_PERFORM | B_PERFORM => "Effect.perform", B_BRACKET => "bracket", B_EXIT => "exit"
         B_CAUSED_BY => "caused_by", B_TASK_SCOPE => "Task.scope", B_TASK_FORK => "Task.Fork"
         B_ACTOR => "actor", B_SECONDS => "seconds", B_TASK_HANDLE => "task", B_TASK_SCOPE_VALUE => "task scope", B_RESOLVE => "resolve", B_TASK_DELEGATE => "Task.Delegate"
+        B_STR_LENGTH => "String.length", B_STR_FIND => "String.find", B_STR_SLICE => "String.slice"
+        B_STR_SPLIT => "String.split", B_STR_JOIN => "String.join"
         B_FIXED => fixed_op(f).name(), _ => "?"
     }
 }
@@ -58,7 +66,8 @@ pub fn builtin_name(f: u64) -> str {
 pub fn builtin_arity(f: u64) -> u64 {
     match f & 63 {
         B_LIST_EACH | B_LIST_MAP | B_LIST_FILLED | B_LIST_GET | B_RANGE_BY | B_ITER_STEP | B_REV_STEP | B_CAUSED_BY | B_ACTOR | B_TASK_DELEGATE => 2
-        B_BRACKET => 3
+        B_STR_FIND | B_STR_SPLIT | B_STR_JOIN => 2
+        B_BRACKET | B_STR_SLICE => 3
         B_TASK_HANDLE | B_TASK_SCOPE_VALUE => 0
         B_FIXED => fixed_op(f).arity()
         _ => 1
@@ -145,6 +154,10 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
         B_SCALARS => {
             if !is_str(a) { fail trap(mut m, "type-mismatch", "String.scalars expects a String, got ${show_value(m, a)}", site) }
             let v = alloc1(mut m, O_SCALARS, 0, a)
+            give(mut m, v)
+        }
+        B_STR_LENGTH | B_STR_FIND | B_STR_SLICE | B_STR_SPLIT | B_STR_JOIN => {
+            let v = string_function(mut m, b, site)?
             give(mut m, v)
         }
         B_ITER_START => traversal_start(mut m, site)?

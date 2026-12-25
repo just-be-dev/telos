@@ -1,0 +1,42 @@
+// §2.3.12 length, find, slice, split and join of String count Unicode scalar
+// values: é here is an e and a combining accent, and the smile one scalar.
+fn lengths() {
+    (String.length(""), String.length("a日🙂"), String.length("é"))
+}
+
+fn finds() {
+    (String.find("a, b, c", ", "), String.find("日🙂é🙂é!", "🙂é!"), String.find("aaab", "ab"), String.find("abc", ""), String.find("abc", "abcd"), String.find("", "a"))
+}
+
+fn slices() {
+    [
+        String.slice("日🙂a", 1, 2),
+        String.slice("telos", 1, 3),
+        String.slice("telos", -5, 99999999999999999999999),
+        String.slice("telos", 3, 1),
+        String.slice("telos", 9, 12),
+        String.slice("telos", -99999999999999999999999, 2),
+    ]
+}
+
+fn splits() {
+    [
+        String.split("a,,b", ","),
+        String.split(",a,", ","),
+        String.split("", ","),
+        String.split("aaa", "aa"),
+        String.split("日🙂語", "🙂"),
+        String.split("abc", ""),
+    ]
+}
+
+fn joins() {
+    [String.join(["日", "語"], "🙂"), String.join([], ", "), String.join(["solo"], ", "), String.join(["", ""], "-")]
+}
+
+// Each is an ordinary function value.
+fn passed() {
+    let cut = String.split(_, " ")
+    let words = List.map(["a bc", "def"], cut)
+    List.map(List.map(words, String.join(_, "")), String.length)
+}

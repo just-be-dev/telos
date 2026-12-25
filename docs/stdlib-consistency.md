@@ -105,7 +105,7 @@ same tree for `Output` handlers. Keep these three phases visible in examples.
   the conversion to `UsageError` in the CLI. Decide whitespace, signs and digit
   policy before exposing it.
 - **Keep representation access in the prelude.** [Runtime built-ins](../blood/runtime/builtins.blood)
-  supply indexed list operations and the scalar view. A native shortcut for
+  supply indexed list operations, the scalar view, and the search and cutting of strings (§2.3.12). A native shortcut for
   generic traversal must preserve scoped `Iterate` selection, callback order,
   short-circuiting and failure behavior. Check both hosts before adopting one.
 - **Keep dependencies one-way.** `std/test` uses `std/equal` and `std/display`.

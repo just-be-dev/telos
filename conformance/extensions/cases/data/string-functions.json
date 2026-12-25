@@ -1,0 +1,246 @@
+{
+  "format": "telos-conformance/1",
+  "title": "length, find, slice, split and join of String count Unicode scalar values",
+  "source": "string-functions.telos",
+  "tier": "normative",
+  "spec": ["§2.3.12", "§2.4"],
+  "note": "§2.3.12 (proposed) specifies five functions of String. Positions count the items of String.scalars from 0; positions outside a text are its ends; an empty separator separates nothing.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "a combining accent and an emoji are one scalar each",
+      "mode": "call",
+      "entry": "lengths",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "0"
+            },
+            {
+              "int": "3"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the first place, by scalar",
+      "mode": "call",
+      "entry": "finds",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "1"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "3"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "2"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "int": "0"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "positions outside the text are its ends",
+      "mode": "call",
+      "entry": "slices",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "string": "🙂"
+            },
+            {
+              "string": "el"
+            },
+            {
+              "string": "telos"
+            },
+            {
+              "string": ""
+            },
+            {
+              "string": ""
+            },
+            {
+              "string": "te"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "one more piece than separators, from the left",
+      "mode": "call",
+      "entry": "splits",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "list": [
+                {
+                  "string": "a"
+                },
+                {
+                  "string": ""
+                },
+                {
+                  "string": "b"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": ""
+                },
+                {
+                  "string": "a"
+                },
+                {
+                  "string": ""
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": ""
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": ""
+                },
+                {
+                  "string": "a"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": "日"
+                },
+                {
+                  "string": "語"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": "abc"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the separator between each two",
+      "mode": "call",
+      "entry": "joins",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "string": "日🙂語"
+            },
+            {
+              "string": ""
+            },
+            {
+              "string": "solo"
+            },
+            {
+              "string": "-"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "each is a function value",
+      "mode": "call",
+      "entry": "passed",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
