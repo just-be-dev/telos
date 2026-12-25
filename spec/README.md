@@ -24,7 +24,7 @@ chapter file and every `##` and `###` heading.
 - **Embedding, lowering and the library boundary**: chapters
   [10](10a-embedding-contract.md) ([lowering and SSA](10b-lowering-and-ssa.md)) and
   [11](11-library-and-dsl.md), including [modules and dynamic loading](11b-modules.md).
-- **Acceptance cases**: chapter 12, grouped by subject in the `12a`..`12j` files, starting at
+- **Acceptance cases**: chapter 12, grouped by subject in the `12a`..`12k` files, starting at
   [the base cases](12a-acceptance-basic.md).
 - **Open questions and references**: chapter 13
   ([decisions](13-decisions-and-references.md#13-decisions-for-the-next-revision),
@@ -171,21 +171,6 @@ chapter file and every `##` and `###` heading.
 - Each file opens and ends with a navigation block between `<!-- spec-nav:start -->` and
   `<!-- spec-nav:end -->` markers; `00-introduction.md` has only the closing block because it
   starts with front matter. Those blocks are the only text that is not specification content.
-- Section references such as "§10.6" in the text were left as written, not turned into links,
-  to keep the wording exact.
-
-## Provenance
-
-Imported from a Markdown working draft (`spec.md`, front matter
-`source: language-spec-v0.1`, `version: "0.1"`, `date: 2026-12-13`) kept outside this
-repository. The import is verbatim: 3402 lines, SHA-256 of the original file
-
-```text
-60444e38fb6d0f990733a9132b441bcea782b99a5582e6776dd3dd05b9c18297
-```
-
-This repository copy is now the one to edit. Nothing here syncs it with the original or
-publishes it anywhere, and later edits to either copy are not carried to the other.
 
 ## Maintenance
 
@@ -196,6 +181,3 @@ publishes it anywhere, and later edits to either copy are not carried to the oth
   navigation matches file order, code fences balance, top-level sections run in order, every
   relative link and `#anchor` in `spec/` resolves, no heading is twice in one file, and the
   index lists every chapter and heading.
-- To confirm that the split itself lost nothing, compare against the original with
-  `node scripts/check-spec.js --source PATH/TO/spec.md`. This passes only while this copy
-  still equals the original, so it is an import-time check.

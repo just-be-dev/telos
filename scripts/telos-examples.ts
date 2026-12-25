@@ -47,7 +47,6 @@ export const FIXTURE_ROOTS: ReadonlyArray<string> = [
   "blood/differences/", // programs where an answer changed with the move to Blood
   "blood/engines/", // a program with every instruction, written tightly
   "blood/tools/", // benchmark programs
-  ".scratch/",
 ];
 
 /**

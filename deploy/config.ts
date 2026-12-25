@@ -1,13 +1,7 @@
 // Deploy settings the Projects runner passes as environment variables.
 // Without them (a plain `alchemy deploy`) the site deploys as an ordinary
 // Worker on workers.dev. Kept free of Alchemy imports so it is unit-testable.
-//
-// - PROJECT_NAME  the repo name; names the stack and the prod Worker
-// - STAGE         `prod` for main, `b-<slug>-<hash>` for other branches
-// - PROJECT_HOST  `<project>.<zone>`, the hostname prod claims
-// - PROJECT_ZONE  the Cloudflare zone that hostname is in
-// The runner also sets BASE_PATH, which is ignored: the REPL uses relative
-// asset URLs and is served from the root.
+// repl/README.md ("Deployment") says what each variable is for.
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -19,8 +13,6 @@ export interface Placement {
 
 export interface DeployConfig {
   readonly name: string;
-  readonly stage: string | undefined;
-  readonly isProd: boolean;
   readonly placement: Placement;
 }
 
@@ -40,5 +32,5 @@ export function deployConfig(env: Env): DeployConfig {
       : isProd
         ? { name, domain: host, routes: [{ pattern: `${host}/*`, zoneName: zone }] }
         : { name: `${name}-${stage}` };
-  return { name, stage, isProd, placement };
+  return { name, placement };
 }
