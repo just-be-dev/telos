@@ -10,6 +10,11 @@ test "unify binds and formats" {
     assert s.format(f) == "fn(Int) -> Int"
 }
 
+test "a record of which only the remainder is known has spaces inside its braces" {
+    let s = Store.new()
+    assert s.format(.Record([], .Some(Box.new(s.fresh())))) == "{ ..'a }" && s.format(.Record([], .None)) == "{ }"
+}
+
 test "occurs check" {
     let s = Store.new()
     let a = s.fresh()

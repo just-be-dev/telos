@@ -3451,7 +3451,7 @@ check: rejected
 :12:3: error[record]: { b: Int } has no field a
 :13:23: error[pattern]: a is bound twice in one pattern; use a different name
 :14:1: error[unknown-name]: Unknown name a
-  f: fn({ a: 'a, b: ('b, 'c), ..'d }) -> ('a, 'b, 'c, { ..'d})
+  f: fn({ a: 'a, b: ('b, 'c), ..'d }) -> ('a, 'b, 'c, { ..'d })
   g: fn({ a: Int }) -> Never
   h: fn(Int) -> Never
   i: fn({ a: Int, b: Int, ..'a }) -> { b: Int, ..'a }
@@ -3459,7 +3459,7 @@ check: rejected
   k: fn({ a: Int }) -> Never
   l: fn({ a: Int }) -> { a: Int }
   m: fn({ a: Int }) -> { a: Int }
-signatures 956fd585c963
+signatures 1031a11d7a5b
 format 8c97db2ecc79
 === blood/check/corners/data-record-type.telos
 parse c1554bc2b7bd e109dbe3d0f6
@@ -3470,11 +3470,11 @@ check: rejected
 :5:27: error[requirements]: R is a value type and cannot be used as a requirement
 :6:16: error[requirements]: R is a value type and cannot be used as a requirement
 :6:34: error[requirements]: R is a value type and cannot be used as a requirement
-:6:38: error[type-mismatch]: h returns: expected { ..R}, found R
+:6:38: error[type-mismatch]: h returns: expected { ..R }, found R
   f: fn({ a: String }, { a: Int, c: Int }, { a: Int, z: 'a, ..'b }) -> ({ a: String }, { a: Int, c: Int }, { a: Int, z: 'a, ..'b }, Int, 'a)
   g: fn({ a: Int, ..'a }, 'a) -> ({ a: Int, ..'a }, 'a)
-  h: fn({ ..'a}, 'a) -> { ..'a}
-signatures 6c8597bfd21b
+  h: fn({ ..'a }, 'a) -> { ..'a }
+signatures 10e52d1a9840
 format 45c0b5d52a7e
 === blood/check/corners/data-set-field.telos
 parse 91202352ef49 583e96b68e86
@@ -3542,12 +3542,12 @@ check: rejected
 :4:55: error[record]: The fields of these spreads are not known to be disjoint (§2.3.2)
 :5:26: error[record]: The fields of these spreads are not known to be disjoint (§2.3.2)
 :5:31: error[record]: The fields of these spreads are not known to be disjoint (§2.3.2)
-  f: fn({ ..'a}, { ..'b}) -> { ..'b}
-  g: fn({ a: Int }, { ..'a}) -> { a: Int, ..'a }
-  h: fn({ ..'a}, { a: Int }) -> { a: Int, b: Int, ..'a }
+  f: fn({ ..'a }, { ..'b }) -> { ..'b }
+  g: fn({ a: Int }, { ..'a }) -> { a: Int, ..'a }
+  h: fn({ ..'a }, { a: Int }) -> { a: Int, b: Int, ..'a }
   i: fn({ a: Int, ..'a }, { b: Int }) -> { a: Int, b: Int, ..'a }
-  j: fn({ ..'a}, { ..'b}, { ..'c}) -> { ..'c}
-signatures 5807882359f5
+  j: fn({ ..'a }, { ..'b }, { ..'c }) -> { ..'c }
+signatures e27f853f9f0f
 format 071b8247617f
 === blood/check/corners/data-spread-function.telos
 parse d4b76d864675 8996dfd7f650
@@ -5487,8 +5487,8 @@ check: rejected
   main: fn() -> ((String, Bool), (String, String), { c: Int }, Int, (String, (String, Bool)), List<'a>)
   only: fn({ [k]: 'a }) -> 'a
   piped: fn() -> (String, Int)
-  rest: fn({ [k]: 'a, ..'b }) -> { ..'b}
-signatures 9039e4e8ab20
+  rest: fn({ [k]: 'a, ..'b }) -> { ..'b }
+signatures 5c4fac771763
 format 8f3ee4e31e76
 === blood/check/corners/label-calls.telos
 parse 7f75b424a9cb 57201f82945b
@@ -5505,13 +5505,13 @@ check: rejected
   main: fn() -> ((String, Bool), (String, String), { c: Int }, Int, Bool, ?unchecked, ?unchecked)
   mapped: fn() -> List<'a>
   only: fn({ [k]: 'a }) -> 'a
-  open_: fn({ ..'a}) -> Never
+  open_: fn({ ..'a }) -> Never
   partial_: fn() -> Never
   piped: fn() -> (String, Int)
-  rest: fn({ [k]: 'a, ..'b }) -> { ..'b}
+  rest: fn({ [k]: 'a, ..'b }) -> { ..'b }
   unlabelled: fn({ a: Int, b: Int }) -> (String, Int)
   value: fn() -> fn({ [k]: 'a, ..'b }) -> (String, 'a)
-signatures a0c55b64f7da
+signatures 3012588d383b
 format 4cdb3d507f17
 === blood/check/corners/label-everywhere.telos
 parse 6049f07a8cb5 8a2a7b904281
@@ -6220,8 +6220,8 @@ check: rejected
 :7:5: error[pattern]: Pattern (a, b) cannot match: expected ('a, 'b), found Int
 :8:5: error[pattern]: Pattern () cannot match: expected (), found Int
 :10:5: error[pattern]: Pattern { a, b: 1, ..r } cannot match: expected { a: 'a, b: 'b, ..'c }, found Int
-:11:5: error[pattern]: Pattern { ..r } cannot match: expected { ..'a}, found Int
-:12:5: error[pattern]: Pattern {  } cannot match: expected { ..'a}, found Int
+:11:5: error[pattern]: Pattern { ..r } cannot match: expected { ..'a }, found Int
+:12:5: error[pattern]: Pattern {  } cannot match: expected { ..'a }, found Int
 :13:5: error[pattern]: Pattern { a: { b }, ..r } cannot match: expected { a: 'a, ..'b }, found Int
 :15:5: error[pattern]: Pattern 1 cannot match: expected Int, found String
 :16:5: error[pattern]: Pattern -1 cannot match: expected Int, found String
@@ -7519,7 +7519,7 @@ format 1cd2874a19f2
 parse 9e2c558af78f 92f18abf21e4
 check: rejected
 :10:16: error[type-mismatch]: List item: a value would need an infinite type
-:11:15: error[type-mismatch]: List item: unexpected field a (expected { ..'a}, found { a: { ..'a}, ..'a })
+:11:15: error[type-mismatch]: List item: unexpected field a (expected { ..'a }, found { a: { ..'a }, ..'a })
 :12:18: error[type-mismatch]: List item: a value would need an infinite type
 :14:11: error[type-mismatch]: List item: a value would need an infinite type
 :16:25: error[type-mismatch]: List item: a value would need an infinite type
@@ -7532,9 +7532,9 @@ check: rejected
   Done: Done for E
   Keep: Keep('a) for E
   a: fn('a) -> List<'a>
-  b: fn({ ..'a}) -> List<{ ..'a}>
+  b: fn({ ..'a }) -> List<{ ..'a }>
   call: fn(fn() -> 'a ..'b) -> 'a ..'b
-  d: fn({ ..'a}, 'b) -> List<'b>
+  d: fn({ ..'a }, 'b) -> List<'b>
   e: fn({ a: Int, b: 'a, ..'b }) -> List<'a>
   f: fn('a ..'b) -> List<'a ..'b>
   g: fn('a?) -> List<'a??>
@@ -7543,7 +7543,7 @@ check: rejected
   j: fn('a) -> Bool
   k: fn(fn() -> 'a) -> List<fn() -> 'a>
   l: fn({ a: 'a, ..'b }) -> List<{ a: 'a, ..'b }>
-signatures 3c151f0207c3
+signatures af58619bf787
 format 0bed4cec8201
 === blood/check/corners/types-infinite.telos
 parse 1c1cbadad582 63be638ac07c
@@ -7755,7 +7755,7 @@ parse 85a95bd6938b f99b9a415e59
 check: rejected
 :17:7: error[record]: { a: Int, b: Int } has no field c
 :18:30: error[requirements]: R is a value type and cannot be used as a requirement
-:18:41: error[type-mismatch]: expected { ..'a}, found R
+:18:41: error[type-mismatch]: expected { ..'a }, found R
 :18:41: error[record]: Only a record can be spread, got R
 :23:9: error[type-mismatch]: List item: a value would need an infinite type (expected { a: 'a, ..'b }, found { a: { a: 'a, ..'b }, b: Int })
 :25:7: error[type-mismatch]: Cannot compare with ==: expected Int, found String (expected { b: Int }, found { b: String })
