@@ -37,6 +37,7 @@ enum TokenType {
   TRANSFER_VALUE,
   FORWARD_STAR,
   MODULE_TEXT,
+  MEMBER_DOT,
   ERROR_SENTINEL,
 };
 
@@ -70,7 +71,7 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
       !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR] && !valid_symbols[CONDITIONAL] &&
       !valid_symbols[REVERSE_CONDITIONAL] && !valid_symbols[FALLBACK] &&
       !valid_symbols[TRANSFER_VALUE] && !valid_symbols[FORWARD_STAR] &&
-      !valid_symbols[MODULE_TEXT]) {
+      !valid_symbols[MODULE_TEXT] && !valid_symbols[MEMBER_DOT]) {
     return false;
   }
 
@@ -171,13 +172,17 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
     return true;
   }
 
-  // A new line before ..rest starts a match arm, never a range.
-  if (valid_symbols[RANGE_OPERATOR] && lexer->lookahead == '.') {
+  // A new line before `..rest` or `.Red` starts a match arm, never a range or a selection.
+  if ((valid_symbols[RANGE_OPERATOR] || valid_symbols[MEMBER_DOT]) && lexer->lookahead == '.') {
+    enum TokenType op = MEMBER_DOT;
     lexer->advance(lexer, false);
-    if (lexer->lookahead != '.') return false;
-    lexer->advance(lexer, false);
+    if (lexer->lookahead == '.') {
+      op = RANGE_OPERATOR;
+      lexer->advance(lexer, false);
+    }
+    if (!valid_symbols[op]) return false;
     lexer->mark_end(lexer);
-    lexer->result_symbol = RANGE_OPERATOR;
+    lexer->result_symbol = op;
     return true;
   }
 

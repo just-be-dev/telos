@@ -191,8 +191,7 @@ fn f() -> Option<Int> {
                 (arguments
                   (integer))))
             (completion_clause
-              (parenthesized_expression
-                (identifier))
+              (identifier)
               (call_expression
                 (type_identifier)
                 (arguments
@@ -771,3 +770,139 @@ fn f() {
         (binary_expression
           (identifier)
           (identifier))))))
+
+================================================================================
+A constructor on its own line starts an arm or a statement
+================================================================================
+
+fn area(s: Shape) -> Int {
+    match s {
+        .Dot => shapes.dot
+        .Line(n) => n
+        .Box(w, h) => w * h
+    }
+}
+
+fn first() -> Shape {
+    let n = shapes.len
+    .Dot
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_arm
+            (constructor_pattern
+              (type_identifier))
+            (member_expression
+              (identifier)
+              (identifier)))
+          (match_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier))
+            (identifier))
+          (match_arm
+            (constructor_pattern
+              (type_identifier)
+              (identifier)
+              (identifier))
+            (binary_expression
+              (identifier)
+              (identifier)))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (block
+      (let_declaration
+        (identifier)
+        (member_expression
+          (identifier)
+          (identifier)))
+      (expression_statement
+        (contextual_constructor
+          (type_identifier))))))
+
+================================================================================
+Completion clauses take any pattern
+================================================================================
+
+impl P for Ask {
+    let start = 1
+    Ask => start
+    return((a, b) as all) => a + b
+}
+
+impl Q for Ask {
+    return(Hit(n) | Miss(n)) => n
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (impl_declaration
+    (type_identifier)
+    (type_identifier)
+    (impl_body
+      (let_declaration
+        (identifier)
+        (integer))
+      (operation_clause
+        (type_identifier)
+        (identifier))
+      (completion_clause
+        (alias_pattern
+          (tuple_pattern
+            (identifier)
+            (identifier))
+          (identifier))
+        (binary_expression
+          (identifier)
+          (identifier)))))
+  (impl_declaration
+    (type_identifier)
+    (type_identifier)
+    (impl_body
+      (completion_clause
+        (or_pattern
+          (constructor_pattern
+            (type_identifier)
+            (identifier))
+          (constructor_pattern
+            (type_identifier)
+            (identifier)))
+        (identifier)))))
+
+================================================================================
+An empty row is one node
+================================================================================
+
+fn pure(n: Int) -> Int requires {} { n }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (requires_clause
+      (empty_requirements))
+    (block
+      (expression_statement
+        (identifier)))))

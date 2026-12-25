@@ -23,9 +23,10 @@
  *     (first, second)
  *
  * is a `let` followed by a tuple, as in the prototype, and a `[` that starts
- * a line begins a list literal. Other binary operators
- * and `.` cannot start a statement, so treating them as continuations across a
- * newline only changes how invalid code is parsed. A `{` after a call's `)`
+ * a line begins a list literal. A `.` selects a member only on the same line
+ * too: on a later line it starts a constructor (`.Red`), as in a match arm.
+ * Other binary operators cannot start a statement, so treating them as
+ * continuations across a newline only changes how invalid code is parsed. A `{` after a call's `)`
  * starts a trailing closure only on the same line (spec 3.1.1): the scanner
  * emits it as _brace_same_line, and a `{` on a later line starts a block
  * statement.
@@ -73,7 +74,7 @@ const installerName = ($) => choice($.type_identifier, $.identifier);
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._transfer_value, $._forward_star, $._module_text, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._transfer_value, $._forward_star, $._module_text, $._member_dot, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -101,7 +102,6 @@ module.exports = grammar({
     [$.field_label, $._indexable_expression],
     // `grid[r].x` at the start of a statement: a place or an expression, until
     // the parser sees whether `=` follows (spec 5.3.1).
-    [$._place_member, $._indexable_expression],
     [$._place_index, $._indexable_expression],
     // `[k]` at the start of a match arm: a member label, or a list pattern if more follows.
     [$._pattern, $.member_pattern],
@@ -163,10 +163,12 @@ module.exports = grammar({
     // `counters.Counter`, `facade.base.Counter`: a name qualified by a module.
     qualified_type: ($) => seq(
       field('module', $.identifier),
-      repeat(seq('.', field('module', $.identifier))),
-      '.',
+      repeat(seq($._selector, field('module', $.identifier))),
+      $._selector,
       field('name', $.type_identifier),
     ),
+
+    _selector: ($) => alias($._member_dot, '.'),
 
     // --- type declarations (spec 5.3) ---------------------------------------
 
@@ -322,21 +324,29 @@ module.exports = grammar({
 
     impl_body: ($) => seq(
       '{',
-      repeat(choice($.impl_spread, $._statement, $.operation_clause, $.completion_clause)),
+      repeat(choice(
+        $.impl_spread,
+        $.let_declaration,
+        $.assignment,
+        alias($._setup_expression, $.expression_statement),
+        $.operation_clause,
+        $.completion_clause,
+      )),
       '}',
     ),
+
+    // Setup is outside a function, so a `return` that starts an item is a completion clause.
+    _setup_expression: ($) => choice($._unhandled_expression, $.given_expression),
 
     // ..base forwards to a parameter, ..Kv to the outer implementation (6.1.2).
     impl_spread: ($) => prec(-1, seq('..', field('name', choice($.identifier, $.type_identifier, $.qualified_type)))),
 
-    // return(v) => Some(v): the completion clause (provisional, spec 13.1). It
-    // reads like a `return` statement up to the `=>`, so its pattern is parsed
-    // as the parenthesized expression it looks like (an editor grammar need
-    // not tell the two apart).
+    // return(v) => Some(v): the completion clause (provisional, spec 13.1).
     completion_clause: ($) => seq(
       'return',
-      $._transfer_value,
-      field('pattern', $.parenthesized_expression),
+      '(',
+      field('pattern', $._pattern),
+      ')',
       '=>',
       field('body', $._expression),
     ),
@@ -493,7 +503,7 @@ module.exports = grammar({
         field('name', choice($.type_identifier, $.qualified_type)),
         seq('.', field('name', $.type_identifier)),
       ),
-      optional(seq('.', field('operation', choice($.type_identifier, $.identifier)))),
+      optional(seq($._selector, field('operation', choice($.type_identifier, $.identifier)))),
       optional(seq('(', commaSep($._pattern), optional(','), ')')),
     ),
 
@@ -566,11 +576,13 @@ module.exports = grammar({
     requires_clause: ($) => prec.right(seq(
       'requires',
       choice(
-        alias(seq('{', '}'), $.empty_requirements),
+        $.empty_requirements,
         $.requirement,
         seq('{', commaSep1($.requirement), optional(','), '}'),
       ),
     )),
+
+    empty_requirements: (_) => seq('{', '}'),
 
     requirement: ($) => choice(seq($.identifier, ':', $._effect_type), $._effect_type, $.type_hole, seq('..', $._effect_type)),
 
@@ -699,7 +711,7 @@ module.exports = grammar({
 
     _place_member: ($) => seq(
       field('object', choice($.identifier, $._place)),
-      '.',
+      $._selector,
       field('member', $.identifier),
     ),
 
@@ -914,7 +926,7 @@ module.exports = grammar({
 
     member_expression: ($) => prec(PREC.member, seq(
       field('object', choice($._tight_expression, $.generic_type)),
-      '.',
+      $._selector,
       field('member', choice($.identifier, $.type_identifier, $.field_label)),
     )),
 
@@ -1073,7 +1085,7 @@ module.exports = grammar({
 
     _operand_member: ($) => prec(PREC.member, seq(
       field('object', $._implementation_operand),
-      '.',
+      $._selector,
       field('member', choice($.identifier, $.type_identifier, $.field_label)),
     )),
 
