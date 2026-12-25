@@ -283,14 +283,28 @@ fn import_name(i: ast.Import, source: core.Source) -> str {
     path
 }
 
+/// The names `i` brings in.
+fn bound(i: ast.Import) -> Vec<ast.Ident> {
+    if i.items is .Some(items) { return [(x.alias ?? x.name).clone() for x in items] }
+    if i.name is .Some(n) { [n.clone()] } else { [] }
+}
+
+fn not_entry(name: ast.Ident) fails { core.Diagnostic } {
+    if name.name == ENTRY { fail core.Diagnostic.error(.Check, "duplicate-declaration", "The REPL runs expressions as a function named $ENTRY; choose another name", .Some(name.span)) }
+}
+
 /// Split definitions into declarations and imports. Each starts a line (the parser wants that) and
 /// goes on to the next; the first takes the comments before it.
 fn split(source: core.Source) -> Vec<Chunk> fails { core.Diagnostic } {
     let m = syntax.parse_module(source)?
     let found: Vec<(u32, Definition)> = []
-    for i in m.imports { found.push((source.position(i.span.start).line, Definition { name: import_name(i, source), source: "", declares: [] })) }
+    for i in m.imports {
+        for n in bound(i) { not_entry(n)? }
+        found.push((source.position(i.span.start).line, Definition { name: import_name(i, source), source: "", declares: [] }))
+    }
     for d in m.program.decls {
         if in_group(m.program, d) { continue }
+        not_entry(d.name())?
         let declares: Vec<str> = []
         if d is .ErrorSet(set) && set.grouped { for x in m.program.decls { if x is .Error(e) && set.span.start <= e.span.start && e.span.end <= set.span.end { declares.push(e.name.name.clone()) } } }
         found.push((source.position(d.span().start).line, Definition { name: name_of(d, source), source: "", declares }))

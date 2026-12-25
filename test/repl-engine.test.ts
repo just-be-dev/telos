@@ -117,6 +117,14 @@ describe("REPL engine", () => {
     expect(text(await repl.submit("map([two()], fn(x) { x + 1 })"))).toBe("[3]");
   });
 
+  it("refuses a definition with the name of the function it runs expressions in", async () => {
+    const repl = newEngine();
+    for (const input of ["fn __it() { 3 }", "import std/list {map as __it}"]) {
+      expect(errorOf(await repl.submit(input)).message).toMatch(/named __it; choose another name/);
+    }
+    expect(text(await repl.submit("1"))).toBe("1");
+  });
+
   it("compares and shows a session's own types with their own impls", async () => {
     const repl = newEngine();
     await repl.submit("import std/equal.{Equal}\nimport std/display.{Display}");

@@ -77,6 +77,8 @@ export const REPL_LIMITS = {
  */
 export const LONGEST_TEXT = 100_000;
 const PREFIX = `fn ${ENTRY}() { `;
+/** The name of a definition, or of an import, that takes `ENTRY`. */
+const TAKEN = new RegExp(`\\b${ENTRY}\\b`);
 
 export interface Definition {
   readonly name: string;
@@ -468,6 +470,10 @@ export class ReplEngine {
         { start: 1, lines: lineCount(input), owner: null, inputLine: 1, colShift: 0 },
       ];
       throw new Located(e, { source: input, input, segments });
+    }
+    if (chunks.some((c) => TAKEN.test(c.name))) {
+      const message = `The REPL runs expressions as a function named ${ENTRY}; choose another name`;
+      return { type: "error", error: { kind: "check", message } };
     }
     // A definition replaces an earlier one of the same name, including a standalone
     // error that a new error group now declares.
