@@ -5233,10 +5233,12 @@ class Program {
       };
       Promise.resolve()
         .then(() => {
-          const f = handlers[effect]?.[op];
-          if (typeof f !== "function")
+          const table = handlers[effect];
+          const f = table?.[op];
+          // The `toString` that every object has answers nothing.
+          if (typeof f !== "function" || f === Object.prototype[op])
             throw refuse(`Host provides ${effect} but has no function for ${effect}.${op}`);
-          return f.apply(handlers[effect], given);
+          return f.apply(table, given);
         })
         .then(
           (v) => arrive({ token, v }),

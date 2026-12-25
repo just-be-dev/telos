@@ -973,6 +973,15 @@ export class TelosWasm implements Engine {
 /** A host function table for `run`: `handlers[Effect][Op](...args)`, sync or async. */
 export type HostFunctions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
+/** @internal What answers `op` in a host's table. The `toString` that every object has does not. */
+export function handlerOf<F>(
+  table: Readonly<Record<string, F>> | undefined,
+  op: string,
+): F | undefined {
+  const fn = table?.[op];
+  return fn === Reflect.get(Object.prototype, op) ? undefined : fn;
+}
+
 export interface Done {
   readonly status: "done";
   readonly value: Value;
@@ -1183,14 +1192,15 @@ export class Program {
   ): Promise<Value> {
     const execution = this.open(name, args, { capabilities: Object.keys(handlers) });
     return execution.serve(({ effect, op, args: opArgs }) => {
-      const fn = handlers[effect]?.[op];
+      const table = handlers[effect];
+      const fn = handlerOf(table, op);
       if (typeof fn !== "function") {
         throw new TelosError(
           "host",
           `Host provides ${effect} but has no function for ${effect}.${op}`,
         );
       }
-      return fn(...opArgs);
+      return Reflect.apply(fn, table, opArgs);
     });
   }
 

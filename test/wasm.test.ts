@@ -705,6 +705,46 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
+  it("calls a handler on its table, and takes no method that every object has for one", async () => {
+    const program = (await fresh()).load(
+      [
+        "effect Ask = Get() -> Int",
+        "effect Log = toString(n: Int) -> String",
+        "pub fn get() -> Int requires Ask { Ask.Get + 1 }",
+        "pub fn log() -> String requires Log { Log.toString(3) }",
+      ].join("\n"),
+    );
+    const { answerWithFunctions, run, runWith } = TelosWasmEffect;
+    const ask = {
+      n: 41n,
+      Get() {
+        return this.n;
+      },
+    };
+    const effects = {
+      n: () => Effect.succeed(41n),
+      Get() {
+        return this.n();
+      },
+    };
+    assert.strictEqual(await program.run("get", [], { Ask: ask }), 42n);
+    const asked = Effect.all([
+      run(program, "get", [], { Ask: effects }),
+      runWith(program, "get", [], ["Ask"], answerWithFunctions({ Ask: ask })),
+    ]);
+    assert.deepStrictEqual(await Effect.runPromise(asked), [42n, 42n]);
+
+    const missing = /Host provides Log but has no function for Log.toString/;
+    await expect(program.run("log", [], { Log: {} })).rejects.toThrow(missing);
+    await expect(Effect.runPromise(run(program, "log", [], { Log: {} }))).rejects.toThrow(missing);
+    const none = runWith(program, "log", [], ["Log"], answerWithFunctions({ Log: {} }));
+    await expect(Effect.runPromise(none)).rejects.toThrow(missing);
+    assert.strictEqual(
+      await program.run("log", [], { Log: { toString: (n: unknown) => `n = ${String(n)}` } }),
+      "n = 3",
+    );
+  });
+
   it("a checkers game against the host, as examples/checkers/checkers.ts plays it", async () => {
     const telos = await fresh();
     const program = telos.load(example("checkers/checkers.telos"), { name: "checkers.telos" });
