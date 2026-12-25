@@ -57,6 +57,11 @@ test "the effect of a machine is one like any other" {
     }
 }
 
+test "no pattern takes a reversed view apart" {
+    for f in ["fn f() { match reversed(1..4) { [k](p) => k } }", "fn f() { match reversed(1..4) { .ReversedView(p) => 1 } }", "fn name<X>(x: X) { match x { [k] => k } }\nfn f() { name(reversed(1..4)) }"] { assert verdict("$f\n").contains("error[opaque-type]: Reversed is opaque") }
+    assert verdict("type Reversed = | A(Int)\nfn f(r: Reversed) { match r { [k](p) => k } }\n").ends_with("verified")
+}
+
 test "a provision list is installed after what it needs" {
     assert verdict("effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl First() for A { Go => B.Run }\nimpl Second() for B { Run => A.Go }\nfn f() { A.Go given { First(), Second() } }\n") == "t:7:21: error[handler]: Cyclic implementation dependencies in provision; First: First for A; Second: Second for B; f: fn() -> Int; rejected"
     let text = "effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl First() for A { Go => B.Run }\nimpl Second() for B { Run => 1 }\nfn f() { A.Go given { First(), Second() } }\n"
