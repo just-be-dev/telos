@@ -598,17 +598,53 @@ the `division-by-zero` defect, as for the operators.
 
 ### `std/string`
 
-These functions preserve Unicode text as given. To inspect a string, use
-`iterate.count(String.scalars(s))` or `list.collect(String.scalars(s))`.
-Each item is a Unicode scalar value. For example, an `e` followed by a combining
-acute accent gives two items even though it looks like a single letter.
+These functions keep Unicode text as given. A length or a position counts **Unicode scalar values**,
+the items of `String.scalars(s)`, from 0. They are not bytes, and not always what a reader sees as one
+character: an `e` followed by a combining acute accent is two scalars, and `slice` can part them.
 
 | Function | Type | Notes |
 | --- | --- | --- |
 | `is_empty(s)` | `fn(String) -> Bool` | |
+| `length(s)` | `fn(String) -> Int` | how many scalars |
 | `join(parts, separator)` | `fn(List<String>, String) -> String` | `""` for no parts |
 | `concat(parts)` | `fn(List<String>) -> String` | |
 | `repeat(s, count)` | `fn(String, Int) -> String` | negative count: `negative-count` defect |
+| `starts_with(s, prefix)`, `ends_with(s, suffix)`, `contains(s, part)` | `fn(String, String) -> Bool` | always true for `""` |
+| `find(s, part)` | `fn(String, String) -> Int?` | the position of the first one; 0 for `""` |
+| `take(s, count)`, `drop(s, count)` | `fn(String, Int) -> String` | the first `count` scalars, and the others |
+| `slice(s, start, end)` | `fn(String, Int, Int) -> String` | without the scalar at `end`; positions outside `s` are its ends |
+| `split(s, separator)` | `fn(String, String) -> List<String>` | `split("a,,b", ",")` is `["a", "", "b"]`; `[s]` for `""` |
+| `split_once(s, separator)` | `fn(String, String) -> (String, String)?` | before and after the first separator |
+| `strip_prefix(s, prefix)`, `strip_suffix(s, suffix)` | `fn(String, String) -> String?` | the rest, or `None` when it isn't there |
+| `trim(s)`, `trim_start(s)`, `trim_end(s)` | `fn(String) -> String` | takes off spaces, tabs, ends of lines and all else up to U+0020 |
+| `replace(s, part, replacement)` | `fn(String, String, String) -> String` | every `part`, from the left; none for `""` |
+| `map(s, transform)` | `fn(String, fn(String) -> String requires R) -> String requires R` | `transform` once per scalar, in order |
+| `lower_ascii(s)` | `fn(String) -> String` | `A` to `Z` only |
+
+The text that `map` puts in the place of a scalar can have any length, so it also escapes:
+
+```telos
+import std/string
+
+fn escape_html(text: String) -> String {
+    string.map(text, fn(c: String) {
+        match c {
+            "&" => "&amp;"
+            "<" => "&lt;"
+            ">" => "&gt;"
+            "\"" => "&quot;"
+            _ => c
+        }
+    })
+}
+
+fn main() {
+    escape_html("<b>Q&A</b>") // "&lt;b&gt;Q&amp;A&lt;/b&gt;"
+}
+```
+
+Each function takes time in proportion to the length of its strings, except that a search compares a
+long `part` again at every position where it nearly fits.
 
 ### `std/iterate`
 

@@ -1,6 +1,7 @@
 // std/cli: parsing, dispatch, help and usage errors, through std/test.
 
 import std/cli
+import std/iterate
 import std/list
 import std/string
 import std/test {TestsFailed, expect, expect_equal, fail, require_some, run, suite, test}
@@ -93,17 +94,9 @@ fn usage_message(args: List<String>) -> String {
 
 // Whether `line` is one of the lines of `text`.
 fn has_line(text: String, line: String) -> Bool {
-    mut found = false
-    mut current: List<String> = []
-    for c in String.scalars(text) {
-        c == "\n" ? {
-            found = found || string.concat(current) == line
-            current = []
-        } ?? {
-            current = [..current, c]
-        }
-    }
-    found || string.concat(current) == line
+    iterate.any(string.split(text, "\n"), fn(each: String) {
+        each == line
+    })
 }
 
 // --- the tests ---------------------------------------------------------------

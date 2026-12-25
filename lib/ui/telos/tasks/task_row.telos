@@ -8,7 +8,7 @@ import ui
 import ui {Step}
 import tasks/task as domain
 import tasks/task {Task}
-import tasks/search
+import std/string
 
 pub type TaskRowModel = { editing: Bool, draft: String }
 
@@ -47,8 +47,8 @@ pub fn update(model: TaskRowModel, message: TaskRowMessage, task: Task) -> Step<
         PressedDraftKey(key) => key == "Escape" ? stop_editing(model, task) ?? ui.set(model)
         ClickedCancelEdit => stop_editing(model, task)
         SubmittedDraft => {
-            let title = search.trim(model.draft)
-            search.is_blank(title) ? {
+            let title = string.trim(model.draft)
+            string.is_empty(title) ? {
                 ui.set(model) |> ui.focus(element_id(task, "title"))
             } ?? {
                 stop_editing(model, task) |> ui.emit(RequestedRename(title))

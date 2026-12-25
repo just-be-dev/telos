@@ -44,10 +44,10 @@ check: verified
   line_cost: fn((String, Int)) -> Result<Int, BadQuantity | UnknownItem>
   main: fn() -> (Int, Int, Int, String)
   money: fn(Int) -> String
-  and 71 imported 4c48d6f9c03a
-signatures 2ad654dcfba0
+  and 95 imported eb3fc256ea35
+signatures 14bfc776afa7
 format same
-artifact v5 11596 2ec38a14f12e
+artifact v5 11618 17fd0518abfa
 contract 5742337a59cd
 bindings 2158b9f33288 6bbd22e74b81 8dac292da5fb
 > {"call":"cart","args":[{"int":"3"}]}
@@ -1955,12 +1955,12 @@ check: verified
   replace_left: fn() -> List<ui.Command>
   submitted: fn(composer.ComposerEvent) -> ()
   update: fn(Int, Message) -> { commands: List<ui.Command>, events: List<Event>, model: Int }
-  and 73 imported 11e24e0148a2
-signatures bf5c15e7f64b
+  and 108 imported 09ec40d57aa2
+signatures efea4de2569e
 format same
-artifact v5 34448 00aed0605a5a
-contract 38548e17c923
-bindings refused e77f1f9937b0 refused
+artifact v5 35862 b843107278a7
+contract a8461ce80c36
+bindings refused d96356610435 refused
 > {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
 < {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
@@ -2083,12 +2083,12 @@ check: verified
   view: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: St... 253 characters a1ebd25b1fac
   with_tasks: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, stat... 546 characters 4ecc871a1333
   without_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> List<{ done: Bool, id: Int, title: String }>
-  and 74 imported 139bacb53c1f
-signatures 0494a565ba81
+  and 110 imported f2b778855a09
+signatures 0c2c402033f6
 format same
-artifact v5 61042 10d40db5b61e
-contract 6536376ea680
-bindings refused ff06278676d9 refused
+artifact v5 64873 b8162365fd8b
+contract aba6e37a2b0c
+bindings refused 7a532aa1c9a3 refused
 > {"call":"counts","args":[{"list":[]}]}
 < {"opaque":"{ active: 0, all: 0, done: 0 }"} { active: 0, all: 0, done: 0 }
 > {"call":"find_task","args":[{"list":[]},{"string":"ab"}]}
@@ -2313,11 +2313,10 @@ bindings refused e6f94c9fc591 refused
 > {"resume":"unit"}
 < "unit" ()
 === lib/ui/telos/tasks/composer.telos
-parse 72c33f8cee7a
+parse e3f99a5ad910
 check: rejected
 :6:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
 :7:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
-:8:8: error[unresolved-module]: cannot resolve module tasks/search: no file lib/ui/telos/tasks/tasks/search.telos
 format same
 === lib/ui/telos/tasks/filter_bar.telos
 parse fc8841493f55
@@ -2326,76 +2325,38 @@ check: rejected
 :5:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 :6:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 format same
-=== lib/ui/telos/tasks/search.telos
-parse 54c95a176ede f724ee5b7aeb
+=== lib/ui/telos/tasks/task.telos
+parse 666f44e0998b
 check: verified
-  fold_case: fn(String) -> String
-  is_blank: fn(String) -> Bool
-  is_space: fn(String) -> Bool
+  filter_name: fn(Filter) -> String
+  key_of: fn({ done: Bool, id: Int, title: String }) -> String
   matches: fn(String, String) -> Bool
-  matches_at: fn(List<String>, List<String>, Int) -> Bool
-  scalars: fn(String) -> List<String>
-  trim: fn(String) -> String
-signatures d3bd849b5022
+  shows: fn(Filter, String, { done: Bool, id: Int, title: String }) -> Bool
+  and 42 imported 50a56f1c64b8
+signatures b2b3d9e6e17c
 format same
-artifact v5 3469 a0e5ff6c450d
-contract 553706753fb2
-bindings 7d61a1e0c721 bd58558a607e 9b0a2c2d8370
-> {"call":"fold_case","args":[{"string":"ab"}]}
-< {"string":"ab"} \"ab\"
-> {"call":"fold_case","args":[{"string":""}]}
-< {"string":""} \"\"
-> {"call":"fold_case","args":[{"string":"a é\n"}]}
-< {"string":"a é\n"} \"a é\\n\"
-> {"call":"is_blank","args":[{"string":"ab"}]}
-< {"bool":false} false
-> {"call":"is_blank","args":[{"string":""}]}
-< {"bool":true} true
-> {"call":"is_blank","args":[{"string":"a é\n"}]}
-< {"bool":false} false
-> {"call":"is_space","args":[{"string":"ab"}]}
-< {"bool":false} false
-> {"call":"is_space","args":[{"string":""}]}
-< {"bool":false} false
-> {"call":"is_space","args":[{"string":"a é\n"}]}
-< {"bool":false} false
+artifact v5 7838 d290129bee8d
+contract 614c18389187
+bindings a321bb882cd5 b9324de77f44 310eb19e1622
+> {"call":"filter_name","args":[{"variant":{"family":"Filter","tag":"All","fields":[]}}]}
+< {"string":"All"} \"All\"
+> {"call":"filter_name","args":[{"variant":{"family":"Filter","tag":"Active","fields":[]}}]}
+< {"string":"Active"} \"Active\"
+> {"call":"filter_name","args":[{"variant":{"family":"Filter","tag":"Done","fields":[]}}]}
+< {"string":"Done"} \"Done\"
 > {"call":"matches","args":[{"string":"ab"},{"string":""}]}
 < {"bool":true} true
 > {"call":"matches","args":[{"string":""},{"string":"a é\n"}]}
 < {"bool":false} false
 > {"call":"matches","args":[{"string":"a é\n"},{"string":"ab"}]}
 < {"bool":false} false
-> {"call":"matches_at","args":[{"list":[{"string":"ab"},{"string":""}]},{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[1162,1163]}}
-> {"call":"matches_at","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"list":[]},{"int":"12"}]}
-< {"bool":true} true
-> {"call":"matches_at","args":[{"list":[]},{"list":[{"string":"ab"},{"string":""}]},{"int":"3"}]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 3 is out of range for a list of length 0","span":[1162,1163]}}
-> {"call":"scalars","args":[{"string":"ab"}]}
-< {"list":[{"string":"a"},{"string":"b"}]} [\"a\", \"b\"]
-> {"call":"scalars","args":[{"string":""}]}
-< {"list":[]} []
-> {"call":"scalars","args":[{"string":"a é\n"}]}
-< {"list":[{"string":"a"},{"string":" "},{"string":"é"},{"string":"\n"}]} [\"a\", \" \", \"é\", \"\\n\"]
-> {"call":"trim","args":[{"string":"ab"}]}
-< {"string":"ab"} \"ab\"
-> {"call":"trim","args":[{"string":""}]}
-< {"string":""} \"\"
-> {"call":"trim","args":[{"string":"a é\n"}]}
-< {"string":"a é"} \"a é\"
-=== lib/ui/telos/tasks/task.telos
-parse 23385aaa6dcc
-check: rejected
-:3:8: error[unresolved-module]: cannot resolve module tasks/search: no file lib/ui/telos/tasks/tasks/search.telos
-format same
 === lib/ui/telos/tasks/task_row.telos
-parse cef21ed817b4
+parse 126a2e6c3559
 check: rejected
 :7:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
 :8:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
 :9:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 :10:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
-:11:8: error[unresolved-module]: cannot resolve module tasks/search: no file lib/ui/telos/tasks/tasks/search.telos
 format same
 === tools/formatter.telos
 parse ad60df904b7b 1722676b014f

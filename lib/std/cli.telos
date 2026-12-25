@@ -637,7 +637,7 @@ fn describe(p: Param) -> String {
     }
     match p.fallback {
         Some(value) => {
-            let shown = value == "" || list_has(scalars(value), " ") ? "\"{value}\"" ?? value
+            let shown = value == "" || string.contains(value, " ") ? "\"{value}\"" ?? value
             described = "{described} [default: {shown}]"
         }
         None => ()
@@ -653,11 +653,11 @@ fn table(rows: List<(String, String)>) -> List<String> {
     mut width = 0
     for row in rows {
         let (left, _) = row
-        width = max(width, scalar_count(left))
+        width = max(width, string.length(left))
     }
     list.map(rows, fn(row: (String, String)) {
         let (left, right) = row
-        let gap = string.repeat(" ", width - scalar_count(left) + 2)
+        let gap = string.repeat(" ", width - string.length(left) + 2)
         right == "" ? "  {left}" ?? "  {left}{gap}{right}"
     })
 }
@@ -669,9 +669,9 @@ fn read<A>(state: State<A>, args: List<String>, index: Int) -> Step<A> {
     let arg = args[index]
     let next = list.get(args, index + 1)
     arg == "--" ? Continue(state, 1) ?? {
-        starts_with(arg, "--") ? long_option(state, after(arg, 2), next) ?? {
-            starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? {
-                short_options(state, after(arg, 1), next)
+        string.starts_with(arg, "--") ? long_option(state, string.drop(arg, 2), next) ?? {
+            string.starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? {
+                short_options(state, string.drop(arg, 1), next)
             } ?? read_word(state, arg)
         }
     }
@@ -679,7 +679,10 @@ fn read<A>(state: State<A>, args: List<String>, index: Int) -> Step<A> {
 
 // `--name`, `--name=value` or `--name value`.
 fn long_option<A>(state: State<A>, body: String, next: String?) -> Step<A> {
-    let (name, inline) = split_once(body, "=")
+    let (name, inline) = match string.split_once(body, "=") {
+        Some((name, value)) => (name, Some(value))
+        None => (body, None)
+    }
     name == "help" ? Finish(HelpText(help_text(state.current, state.path, state.scope))) ?? {
         name == "version" && info_of(state.current).version != "" && list.length(state.path) == 1 ? {
             let info = info_of(state.current)
@@ -742,7 +745,7 @@ fn short_options<A>(state: State<A>, body: String, next: String?) -> Step<A> {
                         i = i + 1
                     }
                     _ => {
-                        let attached = string.concat(list.collect(iterate.drop(letters, i + 1)))
+                        let attached = string.drop(body, i + 1)
                         attached == "" ? {
                             match value_after(next) {
                                 Some(value) => {
@@ -1042,7 +1045,7 @@ fn closest(word: String, candidates: List<String>) -> String? {
     mut best_distance = 0
     for candidate in candidates {
         let d = distance(word, candidate)
-        let limit = max(1, scalar_count(candidate) / 3)
+        let limit = max(1, string.length(candidate) / 3)
         d <= limit && (best == None || d < best_distance) ? {
             best = Some(candidate)
             best_distance = d
@@ -1077,52 +1080,11 @@ fn scalars(s: String) -> List<String> {
     list.collect(String.scalars(s))
 }
 
-fn scalar_count(s: String) -> Int {
-    iterate.count(String.scalars(s))
-}
-
-fn starts_with(s: String, prefix: String) -> Bool {
-    let a = scalars(s)
-    let b = scalars(prefix)
-    mut same = list.length(b) <= list.length(a)
-    mut i = 0
-    for c in b {
-        same = same && a[i] == c
-        i = i + 1
-    }
-    same
-}
-
-// `s` without its first `n` scalars.
-fn after(s: String, count: Int) -> String {
-    string.concat(list.collect(iterate.drop(String.scalars(s), count)))
-}
-
-// The text before and after the first `separator` (one scalar), or all of `s`
-// and `None`.
-fn split_once(s: String, separator: String) -> (String, String?) {
-    mut before: List<String> = []
-    mut tail: List<String> = []
-    mut found = false
-    for c in String.scalars(s) {
-        found ? {
-            tail = [..tail, c]
-        } ?? {
-            c == separator ? {
-                found = true
-            } ?? {
-                before = [..before, c]
-            }
-        }
-    }
-    (string.concat(before), found ? Some(string.concat(tail)) ?? None)
-}
-
 // The argument after an option, when it can be its value: not missing and not
 // another option (a negative number is a value).
 fn value_after(next: String?) -> String? {
     match next {
-        Some(arg) => starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? None ?? Some(arg)
+        Some(arg) => string.starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? None ?? Some(arg)
         None => None
     }
 }

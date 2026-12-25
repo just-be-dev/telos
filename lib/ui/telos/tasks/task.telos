@@ -1,6 +1,6 @@
 // The task domain: what the list holds and how a filter selects from it.
 
-import tasks/search
+import std/string
 
 pub type Task = { id: Int, title: String, done: Bool }
 
@@ -21,7 +21,13 @@ pub fn shows(filter: Filter, query: String, task: Task) -> Bool {
         Active => task.done == false
         Done => task.done
     }
-    by_state && search.matches(task.title, query)
+    by_state && matches(task.title, query)
+}
+
+// Whether `query` is in `title`, without regard to the spaces around it or to case. Only the
+// letters A to Z have case here. A blank query is in every title.
+fn matches(title: String, query: String) -> Bool {
+    string.contains(string.lower_ascii(title), string.lower_ascii(string.trim(query)))
 }
 
 pub fn filter_name(filter: Filter) -> String {
