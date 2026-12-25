@@ -55,6 +55,27 @@ effect. Another module, one of `std/` included, is named before the position.
   private to another module. An implementation without a name gets none for its own effect.
 - A close name differs in at most a third of its letters. One that the module does not import is not suggested.
 
+## The other place
+
+An error that has to do with two places shows both (`check/places.blood`), as the calls of a requirement are shown:
+
+    7:24: error[type-mismatch]: Argument 2 of add: expected Int, found String
+        5:16  b: Int  declared here
+
+| Error | Other place |
+|---|---|
+| A name, type, operation or type parameter declared twice, or a name bound twice in a module | The first one, or the other one |
+| A call with too few or too many arguments, or one of another type | The declaration, or the parameter or field |
+| An implementation's clause with other parameters, or no clause for an operation | The operation |
+| A `match` that leaves out a case | The case in its type |
+| A result, or the value of a `let`, of another type than declared | That type |
+| An assignment to a name without `mut`, or of another type | Where the name is bound |
+| A `match` arm of another type than the one before | An earlier arm |
+| A second implementation for one type, a second use of a continuation | The first |
+| A closing bracket of another kind, a new line in an open list, or the end of the text | The bracket that is open |
+
+The error's own place and its first line are as before.
+
 ## What still matches
 
 The conformance cases compare the place of a diagnostic. They get `Diagnostic.owner()`, the declaration, as before, and the
@@ -66,7 +87,7 @@ rebuilt from what Blood prints. The scripts that compare with Rust or with a rec
 
 ## Tests
 
-`check/messages_tests.blood`, `modules/modules_tests.blood`, `lsp/lsp_tests.blood`, `wasm/session_tests.blood`.
+`check/messages_tests.blood`, `check/places_tests.blood`, `syntax/parser_tests.blood`, `modules/modules_tests.blood`, `lsp/lsp_tests.blood`, `wasm/session_tests.blood`.
 
 `tools/check_messages.py` follows the advice. It empties each `requires` clause of the repository's programs, checks that the
 path starts at the error and ends at a request, pastes the clause it is given and wants the program to check again; and it

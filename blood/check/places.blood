@@ -1,0 +1,116 @@
+/// The other place that an error has to do with: where a name is declared, what a value is expected to be, the case that is
+/// left out. An error notes what it is about, and the place is found when all are reported.
+namespace check
+
+enum Point {
+    /// A place with its message.
+    At(core.Span, str)
+    /// The declaration of a function, an implementation, a type or a constructor.
+    Declared(str)
+    /// Its parameter or field, by number.
+    Parameter(str, u64)
+    Returned(str)
+    Operation(str, str)
+    OperationParameter(str, str, u64)
+    /// A case of the type.
+    Case(str, str)
+}
+
+/// The errors from `from` on are about `point` too.
+fn Checker.point(mut c: Checker, from: u64, point: Point) { for i in from..c.diags.len() { c.points.push((i, point.clone())) } }
+
+/// Add the places to `found`, which starts with the checker's errors in their order.
+fn Checker.show_points(c: Checker, p: ast.Program, mut found: Vec<core.Diagnostic>) {
+    for (i, point) in c.points {
+        let .Some(r) = c.place(p, point) else { continue }
+        // What the compiler wrote has no place, and one that is the error's own says nothing.
+        if r.span.start == r.span.end || found[i].span == Option.Some(r.span) { continue }
+        let a = found[i].advice()
+        if a.related.contains(r) { continue }
+        a.related.push(move r)
+        found[i].advise(move a)
+    }
+}
+
+fn Checker.place(c: Checker, p: ast.Program, point: Point) -> Option<core.Related> {
+    let (span, message): (core.Span, str) = match point {
+        .At(span, message) => (span, message.clone())
+        .Declared(name) => {
+            if c.decl(p, name) is .Some(d) { (d.name().span, "declared here") } else {
+                let .Some((at, _)) = constructor(p, name) else { return .None }
+                (at, "declared here")
+            }
+        }
+        .Parameter(name, i) => {
+            let spans: Vec<core.Span> = match c.decl(p, name) {
+                .Some(.Fn(d)) => [q.span for q in d.params]
+                .Some(.Impl(d)) => [q.span for q in d.params]
+                .Some(.Machine(d)) => [q.span for q in d.params]
+                .Some(.Error(d)) => [q.span for q in d.fields]
+                .Some(_) => []
+                .None => if constructor(p, name) is .Some((_, fields)) { fields } else { [] }
+            }
+            if i >= spans.len() { return .None }
+            (spans[i], "declared here")
+        }
+        .Returned(name) => {
+            let .Some(.Fn(d)) = c.decl(p, name) else { return .None }
+            let .Some(t) = d.ret else { return .None }
+            (t.span, "the declared result")
+        }
+        .Operation(effect, name) => (operation(c.decl(p, effect), name)?.name.span, "declared here")
+        .OperationParameter(effect, name, i) => {
+            let o = operation(c.decl(p, effect), name)?
+            if i >= o.params.len() { return .None }
+            (o.params[i].span, "declared here")
+        }
+        .Case(ty, name) => {
+            let span: Option<core.Span> = .None
+            for d in p.decls { if d is .Type(t) && t.name.name == ty && t.body is .Union(cases) { for x in cases { if x is .Ctor { name: n, span: at, .. } && n.name == name { span = .Some(at) } } } }
+            (span?, "not covered")
+        }
+    }
+    // One of a copy, made for a member of a type, is the original's.
+    .Some(core.Related { span: c.members.restore(span), message })
+}
+
+fn Checker.decl(c: Checker, p: ast.Program, name: str) -> Option<ast.Decl> {
+    let g = c.decls.lookup(name)?
+    if g.index < p.decls.len() { .Some(p.decls[g.index].clone()) } else { .None }
+}
+
+fn operation(d: Option<ast.Decl>, name: str) -> Option<ast.OpCase> {
+    let effect: ast.EffectDecl = match d { .Some(.Effect(e)) => e.clone(), .Some(.Machine(m)) => m.inline_effect.clone()?, _ => return .None }
+    for o in effect.cases { if o.name.name == name { return .Some(o.clone()) } }
+    .None
+}
+
+/// The place of the only constructor `name`, and those of its fields.
+fn constructor(p: ast.Program, name: str) -> Option<(core.Span, Vec<core.Span>)> {
+    let out: Option<(core.Span, Vec<core.Span>)> = .None
+    for d in p.decls { if d is .Type(t) && t.body is .Union(cases) { for x in cases { if x is .Ctor { name: n, fields, .. } && n.name == name {
+        if out.is_some() { return .None }
+        out = .Some((n.span, [f.span for f in fields]))
+    } } } }
+    out
+}
+
+fn first_of_name(names: Vec<ast.Ident>, name: str) -> Point {
+    for n in names { if n.name == name { return .At(n.span, "declared here") } }
+    .Declared(name.clone())
+}
+
+/// Where `b` gets its name.
+fn Checker.point_binding(mut c: Checker, from: u64, b: Binding) { if b.at is .Some(at) { c.point(from, .At(at, "bound here")) } }
+
+/// The declaration of what `callee` calls, or its parameter `i`. One in a local binding has none.
+fn Checker.point_called(mut c: Checker, from: u64, callee: ast.Expr, i: Option<u64>) {
+    if c.diags.len() == from { return }
+    match callee.kind {
+        .Var(n) => if !c.scope.has(n) { c.point(from, if i is .Some(at) { .Parameter(n.clone(), at) } else { .Declared(n.clone()) }) }
+        .Member { object, name } => if object.view().kind is .Var(n) && !c.scope.has(n) {
+            c.point(from, if i is .Some(at) { .OperationParameter(n.clone(), name.name.clone(), at) } else { .Operation(n.clone(), name.name.clone()) })
+        }
+        _ => {}
+    }
+}

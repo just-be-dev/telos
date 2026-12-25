@@ -191,7 +191,9 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         }
     }
     if params.len() != args.len() {
+        let before = c.diags.len()
         c.error(ARITY, if holes > 0 { "Invalid partial application: account for every parameter" } else { "$what expects ${params.len()} argument(s), got ${args.len()}" }, at)
+        c.point_called(before, callee, .None)
         return .Unknown
     }
     let rest: Vec<Ty> = []
@@ -208,7 +210,9 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             if c.never(g.ty) { diverges = true }
             let context = "Argument ${i + 1} of $what"
             let before = c.store.reqs.violation_count()
+            let errors = c.diags.len()
             let _ = c.flow(TYPE_MISMATCH, g.at, context, g.ty, params[i])
+            c.point_called(errors, callee, .Some(i))
             c.store.reqs.relocate_since(before, Origin { span: g.at, owner: context })
         } else { rest.push(params[i].clone()) }
     }

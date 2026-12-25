@@ -292,6 +292,8 @@ struct Binding {
     several: bool = false
     /// A qualifier: the module it names.
     qualifier: Option<u64> = .None
+    /// Where the module gives the name this meaning.
+    at: core.Span = core.Span {}
 }
 
 /// The module this name can only mean, if it names nothing else.
@@ -372,7 +374,7 @@ fn error(code: str, move message: str, at: core.Span) -> core.Diagnostic { core.
 /// the checker resolves them through their types.
 fn bind(mut table: Map<str, Binding>, name: ast.Ident, new: Binding, mut out: Vec<core.Diagnostic>) {
     let .Some(old) = table.lookup(name.name) else {
-        table.insert(name.name.clone(), new.clone())
+        table.insert(name.name.clone(), Binding { at: name.span, ..new.clone() })
         return
     }
     let clash = (old.value.is_some() && new.value.is_some() && old.value != new.value) ||
@@ -381,7 +383,10 @@ fn bind(mut table: Map<str, Binding>, name: ast.Ident, new: Binding, mut out: Ve
         (old.qualifier.is_some() && new.value.is_some()) || (old.value.is_some() && new.qualifier.is_some())
     if clash {
         let d = error(DUPLICATE_BINDING, "${name.name} is bound twice in this module", name.span)
-        if new.qualifier.is_some() { d.advise(core.Advice { help: [core.Help { message: "write `as` and another name after the path to call this module something else" }] }) }
+        d.advise(core.Advice {
+            related: if old.at.end > old.at.start { [core.Related { span: old.at, message: "also bound here" }] } else { [] }
+            help: if new.qualifier.is_some() { [core.Help { message: "write `as` and another name after the path to call this module something else" }] } else { [] }
+        })
         out.push(move d)
         return
     }

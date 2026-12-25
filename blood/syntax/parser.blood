@@ -143,9 +143,37 @@ fn parse_tokens(source: core.Source, options: ParseOptions, move tokens: Tokens,
         header: .Open
         trailing: Set.new()
     }
-    let tree = p.module()?
+    let tree = p.module() catch { d => fail p.about_brackets(d) }
     let Parser { tokens: tokens_back, roles: roles_back, .. } = move p
     Laid { tree: move tree, tokens: move tokens_back, roles: move roles_back }
+}
+
+/// `d`, an error at a bracket that does not close the last one opened, at a new line within ( or [, or at the end of the text, with the bracket that is open there.
+fn Parser.about_brackets(p: Parser, d: core.Diagnostic) -> core.Diagnostic {
+    let out = d.clone()
+    let .Some(at) = d.span else { return out }
+    let open: Vec<(Symbol, core.Span)> = []
+    for t in p.tokens.list {
+        if t.span.start >= at.start {
+            if t.span.start != at.start || open.is_empty() { return out }
+            let last = open[open.len() - 1].0
+            // A closing bracket is wrong for the last one when its own is further out. Without one it is too many.
+            let closes: Option<Symbol> = match t.kind { .Symbol(.RParen) => .Some(.LParen), .Symbol(.RBracket) => .Some(.LBracket), .Symbol(.RBrace) => .Some(.LBrace), _ => .None }
+            let further = false
+            for o in open { if closes == Option.Some(o.0) { further = true } }
+            // A line of its own is not what an open list goes on with.
+            if t.kind == TokenKind.Eof || closes is .Some(s) && s != last && further || closes.is_none() && t.newline_before && last != Symbol.LBrace {
+                out.advise(core.Advice { related: [core.Related { span: open[open.len() - 1].1, message: "opened here" }], ..d.advice() })
+            }
+            return out
+        }
+        match t.kind {
+            .Symbol(.LParen | .LBracket | .LBrace) => if t.kind is .Symbol(s) { open.push((s, t.span)) }
+            .Symbol(.RParen | .RBracket | .RBrace) => { let _ = try open.pop() }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Where an expression is parsed, for trailing closures (spec §3.1.1).

@@ -18,13 +18,17 @@ fn Checker.declare_types(mut c: Checker, p: ast.Program) {
             // `type Option<T> = | Some(T) | None` restates the built-in (§2.3).
             if name == "Option" || name == "Result" { continue }
             if c.types.contains(name) || is_builtin_type(name) {
+                let before = c.diags.len()
                 c.error(DUPLICATE_DECLARATION, "Duplicate type declaration $name", t.name.span)
+                if c.types.lookup(name) is .Some(first) { c.point(before, .At(first.name.span, "declared here")) }
                 continue
             }
             // `Log.Put` could mean either, and the runtime keeps one table of names.
             if c.decls.lookup(name) is .Some(g) && g.index != PRELUDE_DECL {
                 let kind: str = match g.kind { .Effect => "an effect", .Error => "an error", .ErrorSet => "an error set", _ => "a declaration" }
+                let before = c.diags.len()
                 c.error(DUPLICATE_DECLARATION, "$name is declared as a type and as $kind; give one of them another name", t.name.span)
+                c.point(before, .Declared(name.clone()))
             }
             c.types.insert(name, t.clone())
         }
@@ -623,8 +627,10 @@ fn Checker.set_field(mut c: Checker, root: ast.Ident, path: Vec<ast.Selector>, v
         c.unknown_target(root.name, span)
         return .Unknown
     }
+    let before = c.diags.len()
     if !cell.mutable {
         c.error(IMMUTABLE_ASSIGN, "Cannot update ${if only_fields { "a field" } else { "an element" }} of immutable binding ${root.name}; declare it with mut (§5.3)", span)
+        c.point_binding(before, cell)
         return .Unknown
     }
     c.touch(cell, root.span)
@@ -646,10 +652,15 @@ fn Checker.set_field(mut c: Checker, root: ast.Ident, path: Vec<ast.Selector>, v
         }
     }
     let _ = c.flow(TYPE_MISMATCH, span, "Assignment to $place", t, current)
+    c.point_binding(before, cell)
     if never { .Never } else { .Unit }
 }
 
 /// Assignment to a name that is no local binding.
 fn Checker.unknown_target(mut c: Checker, name: str, span: core.Span) {
-    if c.globals.contains(name) || c.decls.contains(name) { c.error(IMMUTABLE_ASSIGN, "Cannot assign to immutable binding $name", span) } else { c.error(UNKNOWN_NAME, "Unknown variable $name", span) }
+    let before = c.diags.len()
+    if c.globals.contains(name) || c.decls.contains(name) {
+        c.error(IMMUTABLE_ASSIGN, "Cannot assign to immutable binding $name", span)
+        c.point(before, .Declared(name.clone()))
+    } else { c.error(UNKNOWN_NAME, "Unknown variable $name", span) }
 }
