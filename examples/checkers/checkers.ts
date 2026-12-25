@@ -17,7 +17,7 @@ const lines = input[Symbol.asyncIterator]();
 const terminal: Terminal = {
   async readLine() {
     const next = await lines.next();
-    return next.done === true ? none : some([...next.value]);
+    return next.done === true ? none : some(next.value);
   },
   write(text) {
     process.stdout.write(text);

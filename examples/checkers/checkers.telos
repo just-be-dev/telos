@@ -1,10 +1,10 @@
 // Checkers (American / English draughts) for two players at one terminal.
 //
-// Only text crosses the terminal boundary. A line is a list of characters.
+// Only text crosses the terminal boundary, a line at a time without its ending.
 // None means end of input.
 
 effect Terminal =
-    | ReadLine -> List<String>?
+    | ReadLine -> String?
     | Write(text: String) -> Unit
 
 fn say(text: String) -> Unit requires Terminal {
@@ -354,9 +354,9 @@ fn finish(state: Reading) -> Command {
     }
 }
 
-fn parse(line: List<String>) -> Command {
+fn parse(line: String) -> Command {
     mut state = Start
-    for ch in line {
+    for ch in String.scalars(line) {
         let col = file(ch)
         let row = rank(ch)
         state = match (state, ch) {
