@@ -126,8 +126,14 @@ fn Store.subst(s: Store, t: Ty, map: Map<u64, Ty>, rows: Map<u64, u64>) -> Ty {
         .Request(a, b) => .Request(s.subst_box(a, map, rows), s.subst_box(b, map, rows))
         .Interface(n, args) => .Interface(n.clone(), s.subst_all(args, map, rows))
         .Union(n, args) => .Union(n.clone(), s.subst_all(args, map, rows))
+        .Handler(h) => .Handler(Box.new(s.subst_handler(h.view(), map, rows)))
         _ => p.clone()
     }
+}
+
+/// An implementation type as it is written, which has no answer of its own.
+fn Store.subst_handler(s: Store, h: HandlerTy, map: Map<u64, Ty>, rows: Map<u64, u64>) -> HandlerTy {
+    HandlerTy { args: s.subst_all(h.args, map, rows), params: s.subst_all(h.params, map, rows), ..h.clone() }
 }
 
 fn only_in(a: Vec<FieldTy>, b: Vec<FieldTy>) -> Vec<FieldTy> {

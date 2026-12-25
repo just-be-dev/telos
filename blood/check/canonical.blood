@@ -205,7 +205,7 @@ fn Checker.could_unify(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
 /// Whether two instances' arguments can be the same; if so, make them so.
 fn Checker.unify_args(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
     if a.len() != b.len() { return false }
-    c.store.same_all(a, b) || c.try_unify_all(a, b)
+    c.try_unify_all(a, b)
 }
 
 // --- declarations -----------------------------------------------------------------
@@ -604,6 +604,8 @@ fn Checker.improve_now(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>,
 fn Checker.improve(mut c: Checker, effect: str, request: Vec<Ty>, supplied: Vec<Ty>, evidence: str, span: core.Span) -> bool {
     let k = c.keys_of(effect, request.len())
     if request.len() != supplied.len() { return true }
+    // Equal keys can hold implementations, which from now on need the same.
+    let _ = c.try_unify_first(request, supplied, k)
     let names = c.determined_names(effect)
     for i in k..request.len() {
         if c.try_unify_all([request[i].clone()], [supplied[i].clone()]) { continue }

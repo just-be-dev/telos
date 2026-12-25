@@ -671,7 +671,7 @@ fn Store.relate_all(mut s: Store, xs: Vec<Ty>, ys: Vec<Ty>, mode: Mode, a: Ty, e
 /// An installer type `Impl<A, E>` (empty name) admits any installer of `E` with those
 /// parameters (spec §6.1.8).
 fn same_handler(x: HandlerTy, y: HandlerTy) -> bool {
-    x.name == y.name || (anonymous(x.name) || anonymous(y.name)) && x.effect == y.effect && x.params.len() == y.params.len() && x.args.len() == y.args.len()
+    (x.name == y.name || anonymous(x.name) || anonymous(y.name)) && x.effect == y.effect && x.params.len() == y.params.len() && x.args.len() == y.args.len()
 }
 
 fn Store.relate_handlers(mut s: Store, x: HandlerTy, y: HandlerTy, mode: Mode, a: Ty, e: Ty) fails { Mismatch } {

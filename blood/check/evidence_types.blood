@@ -70,8 +70,15 @@ fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
         (.Interface(m, xs), .Interface(n, ys)) | (.Union(m, xs), .Union(n, ys)) => m == n && s.same_all(xs, ys)
         (.Result(i, q), .Result(j, r)) => s.same(i.view(), j.view()) && s.same_row(q, r)
         (.Record(_, _), .Record(_, _)) => s.same_records(a, b)
+        (.Handler(x), .Handler(y)) => s.same_handlers(x.view(), y.view())
         _ => false
     }
+}
+
+fn Store.same_handlers(s: Store, x: HandlerTy, y: HandlerTy) -> bool {
+    if !same_handler(x, y) || !s.same_all(x.params, y.params) || !s.same_all(x.args, y.args) || !s.same_row(x.fails, y.fails) { return false }
+    if x.answer is .Some(p) { if y.answer is .Some(q) { return s.same(p, q) } }
+    x.answer.is_none() && y.answer.is_none()
 }
 
 /// Whether two error sets are the same: closed ones by their members, wherever they were written.
@@ -135,6 +142,8 @@ fn Store.matches(s: Store, pattern: Ty, target: Ty, mut m: Matching) -> bool {
         (.Tuple(xs), .Tuple(ys)) => xs.len() == ys.len() && s.matches_all(xs, ys, mut m)
         (.Interface(a, xs), .Interface(b, ys)) | (.Union(a, xs), .Union(b, ys)) => a == b && xs.len() == ys.len() && s.matches_all(xs, ys, mut m)
         (.Result(x, q), .Result(y, r)) => s.matches(x.view(), y.view(), mut m) && s.same_row(q, r)
+        // The head can't pass on what an implementation needs.
+        (.Handler(_), .Handler(_)) => false
         _ => s.same(p, t)
     }
 }
