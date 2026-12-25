@@ -23,12 +23,25 @@ OTHERS = ["$fixed", "traversalStep", "invokeWait", "$join", "$place"]
 SMALL = "fn main() -> Int { 6 * 7 }\n"
 IMPORTS = "".join(f"import std/{f[:-6]}\n" for f in sorted(os.listdir(STD)) if f.endswith(".telos"))
 CLOCK = "effect Clock =\n    | Now -> Int\n"
+# Each call of `encode` needs an implementation for every part of the type.
+CODEC = """import std/codec {encode}
+import std/json {Json}
+type Shape =
+    | Dot
+    | Line(from: (Int, Int), to: (Int, Int))
+    | Group(shapes: List<Shape>, name: String?)
+fn one(shape: Shape) -> Json { encode(shape) }
+fn all(shapes: List<Shape>) -> Json { encode(shapes) }
+fn named(shapes: List<(String, Shape)>) -> Json { encode(shapes) }
+fn main() -> (Json, Json, Json) { (one(Dot), all([Dot]), named([("a", Dot)])) }
+"""
 # Name: the program, its limit in kilobytes, and what it has no use for.
 PROGRAMS = {
     "small": (SMALL, 57, HANDLERS + TASKS + ACTORS + DELEGATES + BRACKET + OTHERS),
     "small, importing all of std": (IMPORTS + SMALL, 59, HANDLERS + TASKS + ACTORS + DELEGATES + BRACKET + OTHERS),
     "host": (CLOCK + "fn main() -> Int requires Clock { Clock.Now + 1 }\n", 61, HANDLERS + TASKS + ACTORS + DELEGATES + BRACKET + OTHERS),
     "handler": (CLOCK + "impl Noon for Clock {\n    Now => 12\n}\nfn main() -> Int { Clock.Now given Noon }\n", 77, ["resumeKont"] + TASKS + ACTORS + DELEGATES + BRACKET + OTHERS),
+    "codec": (CODEC, 178, TASKS + ACTORS + DELEGATES + BRACKET),
     "tasks": ("fn main() {\n    Task.scope(fn { Task.Fork(fn { 1 }).Join })\n}\n", 81, HANDLERS + ACTORS + DELEGATES + BRACKET + OTHERS),
     "bracket": ('fn main() { bracket(fn { 1 }, fn(n) { () }, fn(n) { n }) }\n', 61, HANDLERS + TASKS + ACTORS + DELEGATES + OTHERS),
 }

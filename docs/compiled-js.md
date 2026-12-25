@@ -187,6 +187,8 @@ Those frames are the continuation. To go on, a second version of the function st
 In a program that uses `Task.Delegate` each function also lists, by place, which of those variables it may still read, so that the
 runtime can tell who still has a resolver.
 
+- **A call that needs generic effects**, such as `Codec.encode(value)`, runs inside an installation for every part of the
+  type. What they install is written once, and one function of the runtime installs them all.
 - **Calls and loops** are plain JavaScript calls and loops, and so are clauses that don't name their continuation. Nothing
   is kept for them until something waits.
 - **Deep recursion** moves to the heap after 600 calls, so a program isn't bound by JavaScript's stack.
