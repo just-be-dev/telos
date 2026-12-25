@@ -320,6 +320,12 @@ test "a name after a comment gets its bar and its level at once" {
     becomes("error E = // why\nA |\n..B", "error E = // why\n    | A |\n..B\n")?
 }
 
+test "a comment above a line that continues has its level" {
+    becomes("type A =\n// a\n| B\n// c\n// d\n| C // e\n// f\n\ntype D = E", "type A =\n    // a\n    | B\n    // c\n    // d\n    | C // e\n// f\n\ntype D = E\n")?
+    becomes("effect E =\n// a\n// b\n| X -> ()\n\n// c\n| Y -> ()", "effect E =\n    // a\n    // b\n    | X -> ()\n\n    // c\n    | Y -> ()\n")?
+    becomes("fn f()\n// why\nrequires E {\na()\n// b\n|> c()\n// d\ne()\n}", "fn f()\n    // why\n    requires E {\n    a()\n        // b\n        |> c()\n    // d\n    e()\n}\n")?
+}
+
 test "a closure right after dropped parentheses" {
     becomes("fn f() { apply()fn(x) { x } }", "fn f() {\n    apply fn(x) { x }\n}\n")?
     becomes("fn f() { xs |> List.map( )fn(n) { g(){ n } } }", "fn f() {\n    xs |> List.map fn(n) { g { n } }\n}\n")?

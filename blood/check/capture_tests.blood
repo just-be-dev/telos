@@ -132,6 +132,17 @@ test "an implementation can pass on what it's configured with" {
     assert escapes("{\n { Ask.It given Asks(fn { 1 }) } given Fixed(1) as c\n} given Runs()\n$rest") == ""
 }
 
+test "a recursive type is plain data unless a function is in it" {
+    let fed = "effect Keep = | Put(it: Tree) -> Tree\neffect One = | It -> Int\nimpl Ones() for One { It => 1 }\nfn use(it, f) { actor(Ones(), fn { f(it) }) }\nimpl Asks() for Ask requires Keep { Read, resume => resume(use(Leaf, fn(it) { Keep.Put(it) })) }"
+    assert messages("type Tree = Leaf | Node(List<Tree>)\neffect Ask = | Read -> Tree\n$fed").is_empty()
+    assert messages("type Of<A> = Leaf | Node(A, List<Of<A>>)\ntype Tree = Of<Int>\neffect Ask = | Read -> Tree\n$fed").is_empty()
+    let kept = messages("type Tree = Leaf | Node(List<Tree>) | Late(fn(fn(Tree) -> Int) -> Int)\neffect Ask = | Read -> Tree\n$fed")
+    assert kept.len() == 1 && kept[0].contains("retains the continuation `resume`")
+    // `A` is asked for first and isn't plain, so what was taken for granted of `B` on the way doesn't count.
+    assert escapes("{ let a = F(fn { c.Next })\n ToA(a) } given Fixed(1) as c\n}\ntype A = Nil | ToB(B) | F(fn() -> Int)\ntype B = End | ToA(A)\nfn last() {") == "2"
+    assert escapes("{ Node([Leaf(fn { c.Next })]) } given Fixed(1) as c\n}\ntype Tree<A> = Leaf(A) | Node(List<Tree<A>>)\nfn last() {") == "1"
+}
+
 test "the order of the declarations changes nothing" {
     // `give` first hears nothing of `later`, and `outer` nothing of `inner`.
     let decls = ["fn give(f, x) {\n f()(later(x))\n ()\n}", "fn later(x) { x }", "effect Keep = | Put(f: fn() -> Int) -> Unit"
