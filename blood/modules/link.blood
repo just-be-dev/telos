@@ -3,16 +3,16 @@
 /// Every name is resolved in its own module: locals first, then the module's declarations and
 /// imports. Each top-level declaration of an ordinary module gets the linked name `name@module-id`;
 /// the entry module and `std/module` keep plain names, so a host still calls `main` and handles
-/// `Module`. A name of the entry that another module uses for something of the prelude or of `std/module`
-/// gets the entry's id, or, for a function, the other module says that it means the prelude's
-/// (`syntax.outer_name`). `@` cannot occur in source names, so linked names never collide. An alias or re-export
+/// `Module`. A name of the entry that a module uses for something of the prelude or of `std/module`, or that comes with
+/// what it uses (`Resolver` with `Task.Delegate`), gets the entry's id, or, for a function, the other module says that it
+/// means the prelude's (`syntax.outer_name`). `@` cannot occur in source names, so linked names never collide. An alias or re-export
 /// maps to the same linked name, which preserves identity. Linking renames and checks visibility;
 /// it evaluates nothing.
 ///
 /// Union constructors, operations, fields and machine states keep their names: they are found
 /// through their type, effect or machine, whose linked name differs. A bare constructor that another
-/// module's union also declares, or that has the plain name of one of the entry's declarations, becomes `Type.Case`, so that one module cannot make a name of another
-/// ambiguous (Rust leaves it bare). rename.blood holds the walk.
+/// module's union also declares, or that has the plain name of one of the entry's declarations or of the prelude's, becomes
+/// `Type.Case`, so that one module cannot make a name of another ambiguous (Rust leaves it bare). rename.blood holds the walk.
 ///
 /// Rust's `reference` observer (used by editors) is not ported.
 namespace modules
@@ -380,6 +380,7 @@ fn is_prelude(name: str) -> bool {
         "Int" | "BigInt" | "Float" | "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Scalars" => true
         "Option" | "List" | "Result" | "Effect" | "Impl" | "Iterate" | "Reverse" | "Reversed" => true
         "Task" | "Wait" | "File" | "OpenFile" | "FileError" | "FileNotFound" | "PermissionDenied" => true
+        "Resolver" | "Resolution" | "Delivered" | "Cancelled" | "AlreadyResolved" | "Abandoned" => true
         _ => ir.FixedInt.named(name).is_some()
     }
 }
@@ -387,9 +388,23 @@ fn is_prelude(name: str) -> bool {
 /// The names of the prelude that a use of `name` brings with it.
 fn with_prelude(name: str) -> Vec<str> {
     let file: Vec<str> = ["File", "OpenFile", "FileError", "FileNotFound", "PermissionDenied"]
-    let traversal: Vec<str> = ["Iterate", "Reverse", "Reversed"]
-    if check.list_has(file, name) { file } else if name == "reversed" || check.list_has(traversal, name) { traversal } else { [name.clone()] }
+    let traversal: Vec<str> = [syntax.ITERATE, syntax.REVERSE, syntax.REVERSED]
+    let delegated: Vec<str> = [syntax.RESOLVER, syntax.RESOLUTION, syntax.ALREADY_RESOLVED, "Abandoned"]
+    if check.list_has(file, name) { return file }
+    if is_resolution(name) || check.list_has(delegated, name) { return delegated }
+    // A `for` has no use for `Reversed`.
+    if name == syntax.ITERATE { return [syntax.ITERATE, syntax.REVERSE] }
+    if name == "reversed" || check.list_has(traversal, name) { traversal } else { [name.clone()] }
 }
+
+/// The effects, errors and cases that the prelude declares. A case of a program with such a name needs its type before it.
+const PRELUDE_VALUES: [str; 12] = [
+    "Delivered", "Cancelled", "AlreadyResolved", "Abandoned", "File", "OpenFile", "FileError", "FileNotFound", "PermissionDenied"
+    "Iterate", "Reverse", "Wait"
+]
+
+/// Whether `name` is a case of the prelude's `Resolution`.
+fn is_resolution(name: str) -> bool { name == "Delivered" || name == "Cancelled" }
 
 /// Whether no program can declare a type `name`, or one only as it is: the checker says so where it's declared.
 fn is_language_type(name: str) -> bool { name == "Option" || name == "Result" || check.is_builtin_type(name) }
@@ -623,6 +638,21 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
     linked
 }
 
+/// `program`, all of `source`, as a graph of one module, when it uses the prelude's meaning of a name that it declares too.
+pub fn link_alone(source: core.Source, program: ast.Program) -> Option<Linked> {
+    if !hides_prelude(program) { return .None }
+    let sources = core.SourceMap.new()
+    let _ = sources.add(source.clone()) catch { _ => return .None }
+    let visibility: Vec<ast.Visibility> = [ast.Visibility.Public { span: core.Span {} } for d in program.decls]
+    let tree = ast.Module { imports: [], program: program.clone(), visibility }
+    let found: Vec<core.Diagnostic> = []
+    let linked = link_what_can([Parsed { id: "main", tree: move tree, imports: [], entry: true, builtin: false }], move sources, mut found)
+    let apart = false
+    for d in linked.declarations { if d.linked != d.name { apart = true } }
+    for d in linked.program.decls { for n in cases_of(d) { for p in PRELUDE_VALUES { if p == n { apart = true } } } }
+    if apart && found.is_empty() { .Some(move linked) } else { .None }
+}
+
 /// The declarations of the standard module `path`, which imports nothing, with spans from `base` on: for the operators
 /// of a program that doesn't import it (blood/check/operators.blood).
 pub fn std_declarations(path: str, base: u32) -> Vec<ast.Decl> {
@@ -652,7 +682,9 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         ids.push(m.id.clone())
         names.push(Names { scope: Map.new(), exports: Map.new() })
     }
-    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: Map.new(), taken: Set.new(), taken_types: Set.new(), moved: declared_twice(mods), out: [] }
+    let cases: Map<str, Vec<str>> = Map.new()
+    for c in PRELUDE_VALUES { cases.insert(c.clone(), ["the prelude"]) }
+    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: move cases, taken: Set.new(), taken_types: Set.new(), moved: declared_twice(mods), out: [] }
     for m in order {
         t.me = m
         for i in 0..mods[m].tree.program.decls.len() {
@@ -679,8 +711,8 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         }
         names[m] = std.mem.replace(mut t.table, Names { scope: Map.new(), exports: Map.new() })
     }
-    let Tabulator { plain, cases, taken, taken_types, moved, out, .. } = move t
-    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move cases, taken: move taken, taken_types: move taken_types, moved: move moved, locals: [], frames: [], type_params: [], out: move out }
+    let Tabulator { plain, cases: owners, taken, taken_types, moved, out, .. } = move t
+    let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move owners, taken: move taken, taken_types: move taken_types, moved: move moved, meant: Set.new(), locals: [], frames: [], type_params: [], out: move out }
     let main = main_module(mods)
     let decls: Vec<ast.Decl> = []
     let declarations: Vec<Declaration> = []
@@ -688,11 +720,17 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     let by_linked: Map<str, u64> = Map.new()
     let aliases: Map<str, ast.TypeDecl> = Map.new()
     for m in order {
-        // Every other module has been walked.
+        // Every other module has been walked. The checker adds the traversal prelude to every program.
+        if mods[m].entry {
+            r.me = m
+            r.leave_to_prelude(syntax.ITERATE)
+            r.try_out(mods[m].tree.program)
+        }
         if mods[m].entry && r.moved.len() > 0 {
             let scope: Map<str, Binding> = Map.new()
             for name in r.names[m].scope.keys() { if r.names[m].scope.lookup(name) is .Some(b) { scope.insert(name.clone(), b.with_id(r.moved, r.ids[m])) } }
             r.names[m].scope = move scope
+            for name in r.cases.keys() { r.cases.insert(name.clone(), [moved_name(t, r.moved, r.ids[m]) for t in r.cases.lookup(name) ?? []]) }
         }
         let role: Role = if mods[m].entry { .Entry } else if mods[m].builtin { .Builtin } else { .Import }
         for i in 0..mods[m].tree.program.decls.len() {

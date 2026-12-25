@@ -306,7 +306,7 @@ test "nested File.open calls are lowered" {
     let text = "fn main() {\n    File.open(\"a\", fn(a) { File.open(\"b\", fn(b) { 1 }) })\n}\n"
     let s = src(text)?
     let program = parse(s)?
-    assert link(mut program)
+    link(mut program, Set.new())
     assert program.decls.len() == 7
     let shown = dump(program, s)
     let first = shown[0..shown.find("\n")?].clone()
@@ -316,10 +316,11 @@ test "nested File.open calls are lowered" {
 
 test "a program without File.open or with its own File is unchanged" {
     let plain = parse(src("fn main() { 1 }\n")?)?
-    assert !link(mut plain)
+    link(mut plain, Set.new())
     assert plain.decls.len() == 1
     let own = parse(src("effect File =\n    | Open(p: String) -> Unit\n\nfn main() { File.open(1, 2) }\n")?)?
-    assert !link(mut own)
+    link(mut own, Set.new())
+    assert own.decls.len() == 2
 }
 
 test "the prelude declares Wait" {

@@ -47,8 +47,17 @@ fn load(mut s: wasm.Session, r: wasm.Json, keep: bool) -> str fails { wasm.Failu
     let parsed = try syntax.parse(source)
     match move parsed {
         .Err(d) => fail syntax_failure(move d, .One(move source))
-        .Ok(program) => load_program(mut s, move program, .One(move source), keep)?
+        .Ok(program) => {
+            let .Some(alone) = modules.link_alone(source, program) else { return load_program(mut s, move program, .One(move source), keep)? }
+            load_linked(mut s, move alone, keep)?
+        }
     }
+}
+
+fn load_linked(mut s: wasm.Session, move l: modules.Linked, keep: bool) -> str fails { wasm.Failure } {
+    let linked = move l
+    let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+    load_program(mut s, move program, .Linked(move linked), keep)?
 }
 
 /// Check `written` and keep it as a program: the answer to its load.
@@ -89,22 +98,25 @@ fn check_source(r: wasm.Json) -> str fails { wasm.Failure } {
     let status: str = "rejected"
     let diagnostics: Vec<core.Diagnostic> = []
     let types: str = "{"
+    let alone: Option<modules.Linked> = .None
     match move (try syntax.parse(source)) {
         .Err(d) => diagnostics.push(move d)
         .Ok(program) => {
             // As `load` does, with the library a source uses (`File.open`) linked.
-            let report = move check.verify(program).report
+            alone = modules.link_alone(source, program)
+            let report = move check.verify(if alone is .Some(l) { l.program.clone() } else { move program }).report
             status = report.status.as_str()
             for i in 0..report.types.len() {
+                let t = report.types[i].clone()
                 if i > 0 { types.push(",") }
-                rt.push_json(mut types, report.types[i].name)
+                rt.push_json(mut types, if alone is .Some(l) { l.source_names(t.name, .None) } else { t.name.clone() })
                 types.push(":")
-                rt.push_json(mut types, report.types[i].ty)
+                rt.push_json(mut types, if alone is .Some(l) { l.source_names(t.ty, .None) } else { t.ty.clone() })
             }
             diagnostics = move report.diagnostics
         }
     }
-    let located: wasm.Located = .One(move source)
+    let located: wasm.Located = if move alone is .Some(l) { .Linked(move l) } else { .One(move source) }
     let out: str = "{\"status\":\"$status\",\"diagnostics\":"
     wasm.write_diagnostics(mut out, diagnostics, .Some(located))
     out.push(",\"types\":$types}}")
@@ -229,11 +241,9 @@ fn graph_link(mut s: wasm.Session, r: wasm.Json, keep: bool) -> str fails { wasm
             fail wasm.Failure { reason: "module", limitation: false, diagnostics: move r.diagnostics, deciding: 0, sources: 0, located: .Some(.Sources(move r.sources)) }
         }
         .Ok(l) => {
-            let linked = move l
-            let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
             let ids: str = ""
-            wasm.write_strings(mut ids, linked.modules)
-            let out = load_program(mut s, move program, .Linked(move linked), keep)?
+            wasm.write_strings(mut ids, l.modules)
+            let out = load_linked(mut s, move l, keep)?
             "${out[0..out.len() - 1]},\"modules\":$ids}"
         }
     }

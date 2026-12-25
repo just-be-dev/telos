@@ -18,6 +18,8 @@ struct Renamer {
     taken_types: Set<str>
     /// The declarations of the entry that get its id, since their plain names mean something else to another module.
     moved: Set<str>
+    /// The names of the prelude that a module means.
+    meant: Set<str>
     shared: Vec<ast.SharedCase> = []
     /// The local names of every open frame, and where each frame starts.
     locals: Vec<str>
@@ -94,11 +96,62 @@ fn Renamer.free(mut r: Renamer, name: str, at: core.Span) {
     r.report(UNKNOWN_NAME, "$name is not declared or imported in module ${r.id()} (it is declared in ${r.ids[owner]})", at)
 }
 
-/// This module means the prelude's `name`. A declaration of the entry with that name, or with one that comes with it in the
-/// prelude, gets its module's id, as the declarations of every other module have. A function doesn't: `variable` helps there.
+/// This module means the prelude's `name`.
 fn Renamer.uses_prelude(mut r: Renamer, name: str) {
-    if r.me == ENTRY { return }
+    let _ = r.meant.insert(name.clone())
+    r.leave_to_prelude(name)
+}
+
+/// A declaration of the entry with the name `name`, or with one that comes with it in the prelude, gets its module's id, as the
+/// declarations of every other module have. A function doesn't: `variable` helps there.
+fn Renamer.leave_to_prelude(mut r: Renamer, name: str) {
     for n in with_prelude(name) { if (r.taken.contains(n) || r.taken_types.contains(n)) && syntax.outer_name(n).is_none() { let _ = r.moved.insert(n.clone()) } }
+}
+
+/// Whether `program` declares a name of the prelude, or a union with a case of one.
+fn hides_prelude(program: ast.Program) -> bool {
+    for d in program.decls {
+        for n in declared_names(d) { if is_prelude(n) { return true } }
+        for n in cases_of(d) { if is_prelude(n) { return true } }
+    }
+    false
+}
+
+/// The cases that the union `d` declares.
+fn cases_of(d: ast.Decl) -> Vec<str> {
+    let out: Vec<str> = []
+    if d is .Type(t) { if t.body is .Union(alternatives) { for a in alternatives { if a is .Ctor { name, .. } { out.push(name.name.clone()) } } } }
+    out
+}
+
+/// Walk the entry only for what it means of the prelude, which can have more names than the entry says: `Task.Delegate` and
+/// `Err(Abandoned)`.
+fn Renamer.try_out(mut r: Renamer, program: ast.Program) {
+    if !hides_prelude(program) { return }
+    let found = r.out.len()
+    let shared = r.shared.len()
+    let tried = program.clone()
+    for d in mut tried.decls { r.decl(mut d) }
+    r.out.truncate(found)
+    r.shared.truncate(shared)
+}
+
+/// The names of the prelude that `program` means, in types and patterns too: those that it doesn't declare.
+pub fn prelude_names(program: ast.Program) -> Set<str> {
+    let own: Set<str> = Set.new()
+    for d in program.decls {
+        for n in declared_names(d) { let _ = own.insert(n.clone()) }
+        for n in cases_of(d) { let _ = own.insert(n.clone()) }
+    }
+    let r = Renamer {
+        me: ENTRY, rename_decls: false, names: [Names { scope: Map.new(), exports: Map.new() }], ids: [""], plain: Map.new(), cases: Map.new(), taken: Set.new(), taken_types: Set.new()
+        moved: Set.new(), meant: Set.new(), locals: [], frames: [], type_params: [], out: []
+    }
+    let tried = program.clone()
+    for d in mut tried.decls { r.decl(mut d) }
+    let out: Set<str> = Set.new()
+    for n in r.meant.items_view() { if !own.contains(n) { let _ = out.insert(n.clone()) } }
+    out
 }
 
 fn Renamer.rename_decl(r: Renamer, mut name: ast.Ident) { if r.rename_decls || r.me == ENTRY && r.moved.contains(core.written_name(name.name)) { name.name = "${name.name}@${r.id()}" } }
@@ -494,10 +547,16 @@ fn Renamer.pattern_binding(mut r: Renamer, name: ast.Ident, params: bool) -> Opt
 /// Whether another type, or a declaration the program knows by its plain name, shares the name of the case `c`.
 fn Renamer.is_shared(r: Renamer, c: Ctor) -> bool { (r.cases.lookup(c.name) ?? []).len() > 1 || r.taken.contains(c.name) }
 
+/// Whether `name`, which nothing in this module declares, is a case of the prelude's `Resolution` and of another type.
+fn Renamer.is_shared_resolution(r: Renamer, name: str) -> bool { is_resolution(name) && !r.is_local(name) && (r.cases.lookup(name) ?? []).len() > 1 }
+
 /// A constructor or error in a pattern. The matched type decides between a case and an error of one name
 /// (§2.3.3), so both go to the checker.
 fn Renamer.ctor_name(mut r: Renamer, mut name: ast.Ident) {
-    let .Some(b) = r.pattern_binding(name, false) else { return }
+    let .Some(b) = r.pattern_binding(name, false) else {
+        if r.is_shared_resolution(name.name) { r.shared.push(ast.SharedCase { at: name.span, owner: .Some(syntax.RESOLUTION), value: .None }) }
+        return
+    }
     if b.ctor is .Some(c) {
         if b.value.is_some() || r.is_shared(c) { r.shared.push(ast.SharedCase { at: name.span, owner: if b.several { .None } else { .Some(c.ty.clone()) }, value: b.value.clone() }) }
         name.name = c.name.clone()
@@ -647,8 +706,20 @@ fn Renamer.variable(mut r: Renamer, mut e: ast.Expr, name: str) {
         return
     }
     r.free(name, e.span)
+    if r.is_shared_resolution(name) { e.kind = .Member { object: Box.new(ast.Expr { kind: .Var(syntax.RESOLUTION), span: e.span }), name: ast.Ident { name: name.clone(), span: e.span } } }
     // A function of the entry keeps its name, by which a host calls it.
     if r.taken.contains(name) { if syntax.outer_name(name) is .Some(n) { e.kind = .Var(n.clone()) } }
+}
+
+/// Whether `e`, a member of what `b` means, is one of the prelude's: a type leaves the functions of its name alone, as `Task.scope`.
+fn Renamer.beside_type(mut r: Renamer, e: ast.Expr, b: Binding, member: str) -> bool {
+    let .Member { object, .. } = e.kind else { return false }
+    let n: str = if object.view().kind is .Var(v) { v.clone() } else { return false }
+    let .Some(t) = b.ty else { return false }
+    if !is_prelude(n) || b.value.is_some() || b.ctor.is_some() || (r.cases.lookup(member) ?? []).contains(t.linked) { return false }
+    if n == syntax.FILE { r.uses_prelude(n) }
+    if member == "Delegate" { r.leave_to_prelude(syntax.RESOLVER) }
+    true
 }
 
 /// `object.name`, where `object` may be a path of module qualifiers.
@@ -665,12 +736,15 @@ fn Renamer.member_expr(mut r: Renamer, mut e: ast.Expr) {
         .Failed => {}
         .Not => {
             if move std.mem.replace(mut e.kind, .Unit) is .Member { object, name: n } { e.kind = .Member { object: r.in_box(move object), name: move n } }
+            // Its scope or `Task` gives a resolver, whose types come with it.
+            if name.name == "Delegate" { r.leave_to_prelude(syntax.RESOLVER) }
         }
         .Found(b) => {
             if b.only_module() is .Some(m) {
                 if r.member(m, name.name, name.span) is .Some(inner) { r.as_value(mut e, inner, name.name) }
                 return
             }
+            if r.beside_type(e, b, name.name) { return }
             // `Effect.Op`, `Union.Ctor`, `Error.field`: rename the qualifier.
             let linked: str = ""
             if b.value is .Some(v) { linked = v.clone() } else if b.ty is .Some(t) {
@@ -835,7 +909,6 @@ fn Renamer.loop_kind(mut r: Renamer, move kind: ast.LoopKind) -> ast.LoopKind {
         .Loop => .Loop
         .While(c) => .While(r.in_expr(move c))
         .For { binder, items, traversal } => {
-            r.uses_prelude("Iterate")
             let walked = r.in_expr(move items)
             let p = move binder
             r.pattern(mut p)

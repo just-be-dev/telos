@@ -1,0 +1,108 @@
+// Names of the prelude that a program declares for itself. Here and in the module it imports, the prelude's still
+// mean what they did.
+import prelude-names/helpers
+
+fn outcome(points: Int) -> Int {
+    points * 2
+}
+
+fn abandoned() -> Int {
+    7
+}
+
+type Order = Delivered | Cancelled
+
+type Resolution = Good | Bad
+
+error AlreadyResolved(by: String)
+
+error Abandoned(count: Int)
+
+error PermissionDenied(who: String)
+
+type Task = Todo(String) | Done
+
+type Entry = File(String) | Wait
+
+effect Iterate = Tick -> Int
+
+impl Ticking for Iterate {
+    Tick => 5
+}
+
+effect Office = Delegate(work: String) -> String
+
+impl Boss for Office {
+    Delegate(work) => "{work} done"
+}
+
+fn counted(order: Order) -> Int {
+    match order {
+        Delivered => 1
+        Cancelled => 2
+    }
+}
+
+fn refused() -> Result<Int, AlreadyResolved | Abandoned | PermissionDenied> {
+    Err(Abandoned(3))
+}
+
+// expect: Ok((Ok(5), 1, 14))
+fn test_delegate() {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        Task.Fork(fn {
+            let _ = resolve(5)
+        })
+        (answer.Join, counted(Delivered), outcome(abandoned()))
+    })
+}
+
+// expect: Ok(("yes", "delivered", "twice"))
+fn test_module_delegates() {
+    helpers.ask()
+}
+
+// expect: (7, 6, 5)
+fn test_loops() {
+    mut total = 0
+    for n in [3, 4] {
+        total += n
+    }
+    (total, helpers.sum([1, 2, 3]), Iterate.Tick given Ticking)
+}
+
+// expect: "[1, 2]"
+fn test_text() {
+    let items = [1, 2]
+    "{items}"
+}
+
+fn hand_over(office: Office) {
+    office.Delegate("post")
+}
+
+// expect: Ok((Ok(1), "post done", "mail done"))
+fn test_delegate_of_its_own() {
+    Task.scope(fn(office) {
+        let (answer, resolve) = office.Delegate
+        let _ = resolve(1)
+        let mail = office.Delegate("mail") given Boss as office
+        let post = hand_over(office) given Boss as office
+        (answer.Join, post, mail)
+    })
+}
+
+// expect: [File("a"), Wait]
+fn test_cases() {
+    [File("a"), Wait]
+}
+
+// expect: (Todo("write"), true, 3)
+fn test_types() {
+    let left = match refused() {
+        Err(Abandoned(n)) => n
+        _ => 0
+    }
+    (Todo("write"), Good == Resolution.Good, left)
+}

@@ -122,8 +122,11 @@ module only").
 - Rust: when the entry declares one, every module that uses the prelude's is refused, and so is a `for` loop when the entry has an effect `Iterate`, and
   `File.open` when it has a function `bracket`.
 - Blood: a declaration hides the prelude only in its own module. The entry's names are plain in the program, since a host calls and grants them.
-  When a module that it imports uses the prelude's `File`, the entry's effect `File` gets the id of the entry, as in `File@main`. Its function
+  When a module uses the prelude's `File`, the entry's effect `File` gets the id of the entry, as in `File@main`. Its function
   `seconds` keeps its name, and the module's `seconds` becomes `#seconds`.
+- That goes for the entry too, which can use the prelude without its names: `File.open` brings `PermissionDenied`, `Task.Delegate` brings
+  `Abandoned`, and `for` asks the prelude's `Iterate`. Its own declarations of these get its id. An effect `Iterate` or `Reverse` always does.
+- A type leaves the prelude's functions of its name alone: `Task.scope` with a `type Task` beside it, in every module.
 - A type that no program can declare, as `String`, is reported where the entry declares it, not where another module uses it.
 
 ## Requirements
