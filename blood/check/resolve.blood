@@ -202,7 +202,12 @@ fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: co
     if named_ty(c.decl_params, name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
     if c.types.lookup(name) is .Some(d) { return c.resolve_declared(d, args, span) }
     if c.decls.lookup(name) is .Some(g) {
-        if g.kind == GlobalKind.Effect && args.is_empty() { return .Live(name.clone()) }
+        if g.kind == GlobalKind.Effect {
+            if args.is_empty() { return .Live(name.clone()) }
+            let written = written_type(ast.Type { kind: .Name { name: ast.Ident { name: name.clone(), span: node }, args: args.clone() }, span: node })
+            c.error(UNKNOWN_TYPE, "$name is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: $written }`", node)
+            return .Unknown
+        }
         if g.kind == GlobalKind.Error || g.kind == GlobalKind.ErrorSet {
             c.error(ERROR_TYPE_POSITION, "$name is an error; it can only appear in the error set of a Result (§8.1)", span)
             return .Unknown

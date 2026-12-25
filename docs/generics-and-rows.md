@@ -181,10 +181,11 @@ specialization costs.
 - Generic machines.
 - Calls through a parameter or a `let` copy of a generic effect reference.
   The reference type loses the instance's type arguments, so the checker
-  can't verify `fn f(r) { r.Show(1) }` and rejects it. Call through the alias
-  bound by `with ... as` instead. For example, if `plus` implements
-  `Display<Int>`, the checker knows enough inside `with plus as d` to
-  reject `d.Show("s")`.
+  can't verify `fn f(r) { r.Show(1) }` and rejects it, and
+  `fn f(r: Display<Int>)` has no meaning yet. Write
+  `fn f() requires { r: Display<Int> }`, or call through the alias bound by
+  `given ... as`. For example, if `Plus` implements `Display<Int>`, the checker
+  knows enough in `{ ... } given Plus as d` to reject `d.Show("s")`.
 
 The extension cases under `conformance/extensions/cases/{callables,generics,rows}`
 track this: run `mise run conformance:extensions --feature generics-rows-impls`.

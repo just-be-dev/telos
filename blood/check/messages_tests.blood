@@ -98,6 +98,11 @@ test "a hole in a request of Wait is one error" {
     assert explained("fn main() { let c = Effect<Wait>.Choose() }\n") == "t:1:21: error[arity]: Wait.Choose takes 1 argument(s) but the constructor received 0\n"
 }
 
+test "a generic effect is known, but no type yet" {
+    assert explained("effect Store<T> = | Load -> T\nfn read(s: Store<Int>) -> Int { 1 }\n") == "t:2:12: error[unknown-type]: Store is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Store<Int> }`\n"
+    assert explained("effect Store<T> = | Load -> T\nfn read() -> Int requires { name: Store<Int> } { name.Load }\n") == ""
+}
+
 test "an unknown name, field or operation suggests a close one" {
     assert explained("fn stamp() { 1 }\nfn f() { stmap() }\n") == "t:2:10: error[unknown-name]: Unknown name stmap\n    help: did you mean `stamp`?\n"
     assert explained("fn f(count: Int) { coutn }\n").contains("did you mean `count`?")
