@@ -32,16 +32,17 @@ export const replLink = (h: H, source: string) =>
     .children("Open in REPL ↗");
 
 const prompt = (h: H, model: Model, request: typeof RequestSchema.Type) => {
-  const approval = request.effect === "Approval" && request.op === "Wait";
   const submit = Message.Answer({ text: model.answer });
   const sending = model.outcome === null;
-  const { placeholder, help } = answerPrompt(request.expects);
+  const { choices, placeholder, help } = answerPrompt(request.expects);
   return h.div.class("prompt-body").children(
     h.pre.children(`${request.effect}.${request.op}(${request.args.join(", ")})`),
-    h.p.children(approval ? "Choose a value to resume." : `${help} Press Enter to resume.`),
+    h.p.children(
+      choices.length > 0 ? "Choose a value to resume." : `${help} Press Enter to resume.`,
+    ),
     h.div.class("answers").children(
-      approval && model.outcome?.type !== "error"
-        ? ["true", "false"].map((text) =>
+      choices.length > 0
+        ? choices.map((text) =>
             h.button.disabled(sending).on("click", Message.Answer({ text })).children(text),
           )
         : [
