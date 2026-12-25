@@ -175,6 +175,19 @@ test "an actor acquires" {
     ]) == ""
 }
 
+test "a task that is stopped inside a clause it inherited releases outside of it" {
+    let inherited = "impl Direct for Pool {\n Open(label) => Net.Ask(label)\n Close(label) => Net.Ask(label) }\n fn held() requires Pool { bracket(fn { Pool.Open(\"open\") }, fn(_) { Pool.Close(\"close\") }, fn(_) { Pool.Open(\"use\") }) }\n "
+    let beside = "${inherited}fn main() requires Net { Task.scope(fn {\n Task.Fork(fn { held() })\n Task.Fork(fn { fails() })\n () }) given Direct }"
+    assert wrong(beside, [
+        ("+open +b +close", "open,b +open -> b,use +b -> close +close -> done Err(Boom)")
+        ("+open !use +close", "open,b +open -> b,use !use(stops) -> close +close -> cancelled")
+        ("+open !b +close", "open,b +open -> b,use !b(stops) -> close +close -> cancelled")
+        ("+b +open +close", "open,b +b -> open +open -> close +close -> done Err(Boom)")
+    ]) == ""
+    let left = "${inherited}fn main() requires Net { boundary(fn(exit) { Task.scope(fn {\n Task.Fork(fn { held() })\n Net.Ask(\"b\")\n quit(exit) })! }) given Direct }"
+    assert wrong(left, [("+open +b +close", "b,open +open -> b,use +b -> close +close -> done ()")]) == ""
+}
+
 test "an acquire that asks for what the host doesn't provide" {
     let body = "effect Other = | Go -> Unit\n fn main() requires { Net, Other } { Task.scope(fn {\n let a = Task.Fork(fn { hold(\"a\") })\n let b = Task.Fork(fn { bracket(fn { Net.Ask(\"b\") }, fn(_) { Net.Ask(\"close.b\") }, fn(_) { PLACE }) })\n () }) }"
     let steps = "Net.Ask(\"now\")\n Other.Go"

@@ -40,6 +40,21 @@ fn two() requires Net {
         })!
     })
 }
+
+effect Pool = | Take(what: String) -> Unit
+impl Direct for Pool { Take(what) => Net.Ask(what) }
+
+fn inherited() requires Net {
+    boundary(fn(exit) {
+        Task.scope(fn {
+            Task.Fork(fn {
+                bracket(fn { Pool.Take("open") }, fn(_) { Pool.Take("close") }, fn(_) { Pool.Take("use") })
+            })
+            Net.Ask("wait")
+            exit(())
+        })!
+    }) given Direct
+}
 `;
 
 const folder = mkdtempSync(join(tmpdir(), "telos-bracket-"));
@@ -143,6 +158,14 @@ describe.each(Object.entries(ways))("bracket, run by %s", (name, way) => {
     const plan: Plan = { "open a": { gives: "error" }, "open b": { ms: 20, gives: "error" } };
     const log = await asked(way, "two", plan);
     assert.deepStrictEqual(log, ["open pool", "open a", "open b", "close pool"]);
+  });
+
+  it("releases with the implementation that a task inherited when it is stopped in its clause", async () => {
+    const log = await asked(way, "inherited", { wait: { ms: 20 }, use: { ms: 80 } });
+    assert.deepStrictEqual(
+      log.filter((line) => !line.endsWith(" dropped")),
+      ["wait", "open", "use", "close"],
+    );
   });
 
   it("takes an answer that doesn't fit for a failure", async () => {
