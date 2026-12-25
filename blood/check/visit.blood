@@ -1,7 +1,6 @@
 /// The post-order walk of the lift passes (`visit` of telos-check/src/lift.rs). It differs from
-/// `syntax.visit_expressions` in two ways that show in the result, because passes number what they
-/// make in visiting order: an implementation is visited before the body it handles, and an
-/// implementation expression is not entered.
+/// `syntax.visit_expressions` in one way that shows in the result, because passes number what they
+/// make in visiting order: an implementation is visited before the body it handles.
 namespace check
 
 fn walk_exprs(mut items: Vec<ast.Expr>, f: (mut ast.Expr) -> ()) { for e in mut items { walk_expr(mut e, f) } }
@@ -204,8 +203,20 @@ fn walk_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> ()) -> ast.ExprKind {
         }
         .Break(v) => .Break(walk_opt_box(move v, f))
         .Return(v) => .Return(walk_opt_box(move v, f))
-        // No expressions inside, or none that this walk enters.
-        .Impl(d) => .Impl(move d)
+        .Impl(boxed) => {
+            let held = move boxed
+            let d = held.take()
+            walk_stmts(mut d.init, f)
+            for c in mut d.clauses { walk_expr(mut c.body, f) }
+            if move std.mem.take(mut d.completion) is .Some(moved) {
+                let c = move moved
+                walk_expr(mut c.body, f)
+                d.completion = .Some(move c)
+            }
+            held.set(move d)
+            .Impl(move held)
+        }
+        // No expressions inside.
         .TypePath(t, member) => .TypePath(move t, move member)
         .Int(x) => .Int(move x)
         .Float(x) => .Float(move x)

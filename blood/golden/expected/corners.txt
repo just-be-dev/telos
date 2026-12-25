@@ -5556,13 +5556,17 @@ bindings refused 02f074b660e7 refused
 < {"tuple":[{"int":"2"},{"int":"1"}]} (2, 1)
 === blood/check/corners/label-implementation-alias.telos
 parse 9dd6ab219baf 6bde7866dd08
-check: rejected
-:9:13: error[unknown-type]: Unknown type U
+check: verified
   impl Same#40: impl Same#40 for Same
   impl Same#81: impl Same#81 for Same
   main: fn() -> { a: Int, b: String }
 signatures 1c09d9f67ae9
 format 22c67a3a948e
+artifact v5 1842 30a760353c5b
+contract 22035c56760c
+bindings 7033ad8a7c10 861322bfa299 addf773571d6
+> {"call":"main","args":[]}
+< {"opaque":"{ a: 1, b: \"s\" }"} { a: 1, b: \"s\" }
 === blood/check/corners/label-implementation.telos
 parse fc11dbc02738 9c26d4b7e000
 check: rejected
@@ -6456,15 +6460,14 @@ signatures 055ddd335e68
 format same
 === blood/check/corners/rows-closures.telos
 parse dc339b36526f 1deb09e893a0
-check: rejected
-:6:17: error[unknown-type]: Unknown type T
-:6:17: error[unknown-type]: Unknown type U
-:7:13: error[unknown-type]: Unknown type U
+check: verified
   impl Copy#119#structEvent_0: impl Copy#119#structEvent_0 for Copy
   impl Copy#119#structEvent_1: impl Copy#119#structEvent_1 for Copy
   impl Copy#77: impl Copy#77 for Copy
 signatures 7201e44f5160
 format 9f3c0f08c6da
+artifact v5 678 713ab44aae6a
+contract 9ed2597bde71
 === blood/check/corners/rows-computed-constructor-arity.telos
 parse 983c2b357c12 196fba50f8b5
 check: rejected
@@ -6550,8 +6553,6 @@ format 2a9c6a397da2
 === blood/check/corners/rows-generic-union.telos
 parse d9f02f9a902a 5acb9ce991a6
 check: rejected
-:6:24: error[unknown-type]: Unknown type T
-:7:25: error[unknown-type]: Unknown type R
 :12:81: error[ambiguous]: Several keys of Show match this request. Annotate the argument or result type to select one (spec §5.6.1)
 :12:88: error[not-callable]: Cannot select .first from (A, B)
   impl Show#137#structBox_0: impl Show#137#structBox_0 for Show
@@ -8054,10 +8055,10 @@ bindings 3c8aef40c96c 1c5720871d0f 7e08e2219a01
 === blood/check/corners/uncovered-constructor-not-alias.telos
 parse bdea4e95c32b 86eff2b510f0
 check: rejected
+:1:6: error[unknown-type]: Expected an effect with all its type arguments
 :8:27: error[unknown-name]: Event has no constructor [k]
 :9:27: error[unknown-name]: Event has no constructor [k]
 :10:21: error[handler]: Expected a request constructor Effect<F>.Name
-:10:28: error[unknown-type]: Expected an effect with all its type arguments
 :11:21: error[unknown-operation]: Db has no operation [k]
   impl Copy#115: impl Copy#115 for Copy
   impl Copy#157#structEvent_0: impl Copy#157#structEvent_0 for Copy
@@ -8470,8 +8471,9 @@ parse 36abeaf746ce dc489bcb9bee
 check: rejected
 :8:21: error[unknown-operation]: Db has no operation [k]
 :9:21: error[unknown-name]: Unknown name F
-:10:21: error[handler]: Expected a request constructor Effect<F>.Name
-:10:28: error[unknown-type]: Expected an effect with all its type arguments
+:10:21: error[unknown-operation]: Db has no operation [k]
+:10:21: error[unknown-operation]: the rest of Db has no operation [k]
+:10:21: error[unknown-operation]: Rebuild has no operation [k]
 :11:28: error[unknown-name]: Effect has no function [k]; it has Effect.perform(request)
 :12:24: error[not-callable]: List<String> is not callable
 :13:27: error[not-callable]: List<String> is not callable

@@ -1,0 +1,40 @@
+// A loop in the step of an implementation over cases traverses each payload in its own way (spec §2.2, §5.6.3).
+
+type Bag = Bag(List<Int>)
+
+impl Iterate<Bag, Int, Int> {
+    Start(_) => 0
+    Next(source, i) => match source {
+        Bag(items) => match List.get(items, i) {
+            None => None
+            Some(item) => Some((item, i + 1))
+        }
+    }
+}
+
+type Source =
+    | Items(List<Int>)
+    | Span(Range)
+    | Bagged(Bag)
+
+effect Sum<T> = total(value: T) -> Int
+
+impl Sum<Never> {
+    total(value) => value
+}
+
+impl<k, T, R> Sum<{ [k](T), ..R }> requires { rest: Sum<R> } {
+    total(value) => match value {
+        [k](items) => {
+            mut n = 0
+            for item in items { n = n + item }
+            n
+        }
+        ..other => rest.total(other)
+    }
+}
+
+// expect: [3, 10, 11]
+fn test_each_payload() {
+    [Sum.total(Items([1, 2])), Sum.total(Span(1..4)), Sum.total(Bagged(Bag([5, 6])))]
+}

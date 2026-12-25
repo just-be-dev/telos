@@ -804,6 +804,69 @@ bindings 97e878227c5f c18219c510a0 5171dd4ad6cf
 < {"int":"62"} 62
 > {"call":"test_stored","args":[]}
 < {"int":"62"} 62
+=== blood/programs/derived-bodies.telos
+parse 7ab0ce4965b6 5d7f58cc9e2f
+check: verified
+  Base: Base for Two
+  Plus<Two>: Plus<Two> for Two
+  impl Give#888#136: impl Give#888#136(Int) for Give
+  impl Give#888#192: impl Give#888#192(String) for Give
+  impl Give#888#248: impl Give#888#248(Int) for Give
+  impl Give#888#304: impl Give#888#304(String) for Give
+  impl Give#888#360: impl Give#888#360(Result<(), #rest | Bad | Worse>) for Give
+  impl Give#888#416: impl Give#888#416('a) for Give
+  impl Give#888#80: impl Give#888#80(List<Int>) for Give
+  impl Iterate#165: impl Iterate#165 for Iterate
+  impl Seed#2043#2: impl Seed#2043#2 for Seed
+  impl Seed#2043#35: impl Seed#2043#35 for Seed
+  impl Tell#554: impl Tell#554 for Tell
+  impl Tell#599: impl Tell#599 for Tell
+  impl Tell#654: impl Tell#654 for Tell
+  impl Tell#701#structAnimal_0: impl Tell#701#structAnimal_0 for Tell
+  impl Tell#701#structAnimal_1: impl Tell#701#structAnimal_1 for Tell
+  impl Tell#701#structBag_0: impl Tell#701#structBag_0 for Tell
+  impl Tell#701#structResult_0_1: impl Tell#701#structResult_0_1 for Tell
+  impl Tell#701#structResult_0_3: impl Tell#701#structResult_0_3 for Tell
+  impl Tell#701#structResult_1_2: impl Tell#701#structResult_1_2 for Tell
+  impl Tell#701#structResult_1_4: impl Tell#701#structResult_1_4 for Tell
+  load: fn(Int) -> Result<Int, Bad | Worse>
+  test_a_step_does_the_same_for_a_result: fn() -> List<String>
+  test_a_step_installs_an_implementation_for_each_case: fn() -> List<String>
+  test_an_implementation_for_every_effect_installs_its_own: fn() -> (Int, Int)
+signatures 3ff3e3f6c1f5
+format same
+artifact v5 22267 a5c66d4a3a9c
+contract 9b00dc6289b4
+bindings d7c98e3297f7 7df130acd260 77c91245daaf
+> {"call":"load","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"load","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"7"}],"name":"Bad"}}} Err(Bad(7))
+> {"call":"load","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"test_a_step_does_the_same_for_a_result","args":[]}
+< {"list":[{"string":"Ok int 1 12"},{"string":"Err Bad int 7 12 12"},{"string":"Err Worse text w 12 12"}]} [\"Ok int 1 12\", \"Err Bad int 7 12 12\", \"Err Worse text w 12 12\"]
+> {"call":"test_a_step_installs_an_implementation_for_each_case","args":[]}
+< {"list":[{"string":"Cat int 1 12"},{"string":"Dog text a 12"}]} [\"Cat int 1 12\", \"Dog text a 12\"]
+> {"call":"test_an_implementation_for_every_effect_installs_its_own","args":[]}
+< {"tuple":[{"int":"1"},{"int":"20"}]} (1, 20)
+=== blood/programs/derived-loops.telos
+parse a04906bd245f 708c5551db2f
+check: verified
+  impl Iterate#143: impl Iterate#143 for Iterate
+  impl Sum#482: impl Sum#482 for Sum
+  impl Sum#529#structBag_0: impl Sum#529#structBag_0 for Sum
+  impl Sum#529#structSource_0: impl Sum#529#structSource_0 for Sum
+  impl Sum#529#structSource_1: impl Sum#529#structSource_1 for Sum
+  impl Sum#529#structSource_2: impl Sum#529#structSource_2 for Sum
+  test_each_payload: fn() -> List<Int>
+signatures 69e625bc3e61
+format same
+artifact v5 4249 871a5da81518
+contract b35e2278cdde
+bindings fea99311aa92 62c3a5226500 a778aa23ea33
+> {"call":"test_each_payload","args":[]}
+< {"list":[{"int":"3"},{"int":"10"},{"int":"11"}]} [3, 10, 11]
 === blood/programs/every-effect.telos
 parse fa745d718907
 check: verified
@@ -1711,7 +1774,7 @@ check: verified
   and 65 imported b48ec3db55af
 signatures 81cc98df1654
 format same
-artifact v5 280135 cfd9306992fb
+artifact v5 280137 30eca90412ca
 contract 38e132213483
 bindings refused a61652eea46f refused
 > {"call":"answers","args":[{"list":[]}]}

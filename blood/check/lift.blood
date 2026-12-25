@@ -47,10 +47,15 @@ fn lift(move p: ast.Program) -> Lifted {
     expand_inclusions(mut out)
     expand_effect_choices(mut out)
     expand_member_rows(mut out)
+    lift_bodies(mut out)
+    out
+}
+
+/// The desugaring that a derived implementation needs too.
+fn lift_bodies(mut out: Lifted) {
     expand_constructors(mut out.program, mut out.errors)
     lift_expressions(mut out)
     expand_spreads(mut out)
-    out
 }
 
 fn expand_inclusions(mut out: Lifted) {
