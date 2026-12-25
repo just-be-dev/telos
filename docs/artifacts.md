@@ -118,7 +118,11 @@ Overrunning it is a trap, which discards the instance (`TelosWasmTrap`).
 (approval, ATM, values and limits, grants, refused and deepest artifacts).
 `test/wasm-runtime.test.ts` replays it against both Wasm modules
 byte for byte and tests the JS and Effect APIs; `mise run wasm:bless` records an
-intended change.
+intended change. It leaves the file alone and fails when an artifact that loaded is refused, which is what a new format
+version does. Then put the bytes of `telos compile`, in hex, in the `request` of each `load_artifact` and bless again. In order,
+the programs are `examples/approval.telos`, `examples/atm.telos`, `artifact-f2963779` in `blood/golden/programs/telos-wasm.txt`,
+`fn add(a: Int, b: Int) -> Int { a + b }` without its last byte, with format version 1 and with a damaged last byte, and
+`fn deep() -> Int { 1 }` with as many negations around the `1` as the decoder takes, and with one more.
 
 ## Format and versioning
 
