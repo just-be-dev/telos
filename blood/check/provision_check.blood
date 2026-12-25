@@ -49,7 +49,7 @@ fn Checker.with_provision(mut c: Checker, w: ast.With, entries: Vec<ast.Expr>, s
             let same = s.effect == effect && !replaced
             if same && keys > 0 {
                 same = false
-                if installable(types[s.index]) is .Some(h) { same = h.args.len() >= keys && args.len() >= keys && same_args(c.store, h.args.slice(0, keys), args.slice(0, keys)) }
+                if installable(types[s.index]) is .Some(h) { same = h.args.len() >= keys && args.len() >= keys && c.store.same_all(h.args.slice(0, keys), args.slice(0, keys)) }
             }
             if same { replaced = true } else { kept.push(s.clone()) }
         }
@@ -143,7 +143,7 @@ fn Checker.validate_provisions(mut c: Checker) {
                 let a = keyed[j].clone()
                 let b = keyed[i].clone()
                 if a.effect != b.effect || a.keys.len() != b.keys.len() { continue }
-                let equal = same_args(c.store, a.keys, b.keys)
+                let equal = c.store.same_all(a.keys, b.keys)
                 if !c.unifiable(a.keys, b.keys) { continue }
                 let shown = "${b.effect}<${std.text.join(c.store.format_many(b.keys), ", ")}>"
                 let message = if equal { "Two entries of this provision install $shown, which is known only after the provision is checked, so the earlier one is not known to be overwritten; annotate the entries' types or remove one of them (spec §5.6.1)" } else { "Two entries of this provision install ${b.effect} with keys that are not known to differ; annotate the entries' types so that each installs a distinct instance (spec §5.6.1)" }

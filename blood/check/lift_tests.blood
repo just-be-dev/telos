@@ -42,6 +42,11 @@ test "an effect reached by two paths is included once" {
     for t in ["fn(Int) -> Int", "fn(String) -> Bool", "fn(String) -> Int requires Log"] { assert diamond("fn(String) -> Int", t) == 1 }
 }
 
+test "a later entry replaces an earlier one for the same errors" {
+    let one = "error Oops\nerror Late\neffect Src<T> = Pull -> T\nimpl One for Src<Result<Int, Oops | Late>> { Pull => 1 }\nfn f() -> Result<Int, Oops | Late> { Src<Result<Int, Oops | Late>>.Pull given { One, Two } }\n"
+    assert verdict("${one}impl Two for Src<Result<Int, Late | Oops>> { Pull => 2 }\n").ends_with("verified")
+}
+
 test "the effect of a machine is one like any other" {
     let lamp = "machine Lamp {\n    effect = Toggle(times: Int) -> Int | Read -> Int\n    state = Int\n    initial 5\n    n, Toggle(t) => (n + t, n)\n    n, Read => (n, n)\n}\n"
     for use in ["fn name_of<F>(request: Effect<F>) -> String { match request { [op] => op } }\nfn main() { name_of(Effect<Lamp>.Toggle(2)) }\n"
