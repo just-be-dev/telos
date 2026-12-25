@@ -352,3 +352,11 @@ test "--types gives an implementation without a name its header" {
     let text = "effect Shape<T> = | area(value: T) -> Int\ntype Sq = | Sq(Int)\nimpl Shape<Sq> { area(Sq(n)) => n * n }\nimpl<T> Shape<List<T>> { area(xs) => 0 }\nimpl Flat for Shape<Int> { area(n) => n }\nfn main() -> Int { Shape.area(Sq(2)) }\n"
     provide { std.os.Libc } { assert play([("a.telos", text)], ["check", "--types", "a.telos"], "").out == "  Flat: Flat for Shape\n  impl Shape<List<T>>\n  impl Shape<Sq>\n  main: fn() -> Int\na.telos: verified\n" }
 }
+
+test "a folder is not a file that compile would overwrite" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("folder/a.telos", "fn main() { 1 }\n")?
+        for file in ["folder/", "gone/", ".."] { assert told(["compile", file.clone()]).starts_with("1 $file: error[read]: ") }
+        for file in ["folder", "gone"] { assert told(["compile", "--standalone", file.clone()]).starts_with("1 $file: error[read]: ") }
+    }
+}
