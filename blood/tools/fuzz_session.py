@@ -39,7 +39,7 @@ import subprocess, sys, tempfile, time, types
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, TOOLS)
-import messages, mutate  # noqa: E402
+import mutate  # noqa: E402
 
 sys.setrecursionlimit(20000)
 MODES = ("transcript", "runs", "values", "compile")
@@ -200,7 +200,7 @@ class Duel:
         a = failed[0] or self.ours.receive()
         # A module has no export for an operation that is not the protocol's (tools/run-wasm.mjs).
         if a.startswith("no operation ") and op not in OPERATIONS: return b, b
-        return b if messages.same_text(a, b) else a, b
+        return a, b
 
     def send(self, op, request, expected=None, go_on=False):
         """Ask both; the reference's answer, parsed."""

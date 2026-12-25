@@ -83,7 +83,6 @@ order of diagnostics goes by it too.
 
 `TELOS_AS_RUST=1` makes the commands print one line for each diagnostic with a requirement error in Rust's words and place,
 rebuilt from what Blood prints. The scripts that compare with Rust or with a recording set it.
-`tools/messages.py` does the same for JSON, where the place of a requirement error is not compared.
 
 ## Tests
 
