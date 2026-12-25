@@ -2,84 +2,23 @@
 // element, and reports DOM events back by handler number.
 //
 // Safe by construction: text becomes Text nodes (never parsed as HTML), only the
-// tags and attributes below are drawn, and nothing the program sends can add a
-// script, an inline handler (`on*`) or a URL attribute. A tree that breaks a rule
-// is refused whole, before the document changes.
+// tags and attributes that ./nodes.ts lists are drawn, and nothing the program sends
+// can add a script, an inline handler (`on*`) or a link that runs one. A tree that
+// breaks a rule is refused whole, before the document changes.
 //
 // Reconciliation is plain and keyed: a child with a `key` keeps its DOM element
 // (and so its focus and caret) wherever it moves; an unkeyed child is matched by
 // position and tag. Form state the user owns (`value`, `checked`) is written only
 // when it differs, so typing is never interrupted.
-import { Schema } from "effect";
-import type { DomEvent, HostElement, HostNode, Prop } from "./protocol.ts";
-
-export class UnsafeTree extends Schema.TaggedError<UnsafeTree, { readonly brand: unique symbol }>()(
-  "TelosUi.UnsafeTree",
-  {
-    message: Schema.String,
-  },
-) {}
-
-const TAGS = new Set([
-  "div",
-  "span",
-  "p",
-  "button",
-  "input",
-  "label",
-  "form",
-  "ul",
-  "ol",
-  "li",
-  "header",
-  "footer",
-  "main",
-  "section",
-  "nav",
-  "h1",
-  "h2",
-  "h3",
-  "strong",
-  "em",
-  "small",
-]);
-
-const ATTRS = new Set([
-  "id",
-  "class",
-  "type",
-  "for",
-  "role",
-  "title",
-  "placeholder",
-  "autocomplete",
-  "name",
-  "tabindex",
-]);
-
-const EVENTS = new Set(["click", "input", "change", "submit", "keydown", "focusout"]);
-
-const INPUT_TYPES = new Set(["text", "search", "checkbox", "submit", "button"]);
-
-/** Throws `UnsafeTree` if any element in `nodes` breaks the rules above. */
-export const audit = (nodes: ReadonlyArray<HostNode>): void => {
-  for (const node of nodes) {
-    if (node._tag === "HostText") continue;
-    const e = node.value;
-    if (!TAGS.has(e.tag)) throw new UnsafeTree({ message: `tag <${e.tag}> is not drawn` });
-    for (const a of e.attrs) {
-      const ok = ATTRS.has(a.name) || /^aria-[a-z]+$/.test(a.name);
-      if (!ok) throw new UnsafeTree({ message: `attribute ${a.name} on <${e.tag}> is not drawn` });
-      if (a.name === "type" && e.tag === "input" && !INPUT_TYPES.has(a.value))
-        throw new UnsafeTree({ message: `input type ${a.value} is not drawn` });
-    }
-    for (const l of e.listeners) {
-      if (!EVENTS.has(l.event))
-        throw new UnsafeTree({ message: `event ${l.event} is not handled` });
-    }
-    audit(e.children);
-  }
-};
+import {
+  attrsOf,
+  audit,
+  EVENTS,
+  type DomEvent,
+  type HostElement,
+  type HostNode,
+  type Prop,
+} from "./nodes.ts";
 
 /** What the renderer remembers about an element it drew. */
 interface Drawn {
@@ -208,7 +147,7 @@ export class Renderer {
     const drawn = this.#drawn.get(el);
     if (drawn === undefined) return;
     const names = new Set<string>();
-    for (const a of e.attrs) {
+    for (const a of attrsOf(e)) {
       names.add(a.name);
       if (el.getAttribute(a.name) !== a.value) el.setAttribute(a.name, a.value);
     }

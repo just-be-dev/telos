@@ -13,6 +13,7 @@ mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
 mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=path to override)
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
+npx vitest run test/ui-pages.test.ts   # pages as HTML
 blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 ```
 
@@ -31,7 +32,9 @@ blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 | `telos/tasks/task.telos`        | The domain: `Task`, `Filter`, `shows` with its case-insensitive search    |
 | `host/protocol.ts`              | Schemas for what crosses `Dom`, and Telos values to plain data            |
 | `host/mount.ts`                 | `mount(program, entry, port)`: answers `Dom` with a `DomPort`             |
-| `host/renderer.ts`              | The browser port: audit, keyed reconciliation, delegated events          |
+| `host/nodes.ts`                 | What may be drawn, for the browser and for a server                       |
+| `host/renderer.ts`              | The browser port: keyed reconciliation, delegated events                 |
+| `host/html.ts`                  | A page as HTML (`telos-js/ui`)                                            |
 | `host/main.ts`                  | Browser entry: fetch and check the runtime, link the modules, mount       |
 | `host/testing.ts`               | A headless `DomPort` for tests (`Page`)                                   |
 | `build.ts`, `serve.ts`, `e2e.ts`| Bundle, loopback server, browser smoke test                               |
@@ -110,6 +113,57 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
 `ui.mount(init, update, view)` runs the root: render, perform commands, wait for an
 event, dispatch it to a message, update, repeat.
 
+### State that is only a value
+
+A component whose next state is known at the event needs no message type and no `update`. With `ui.local` a handler gives the
+next state itself:
+
+```telos
+import ui
+
+fn main() {
+    ui.local(0) fn(count) {
+        ui.button {
+            ui.on_click(count + 1)
+            ui.text("{count} likes")
+        }
+    }
+}
+```
+
+Reach for `ui.mount` once an event has a rule to it (a blank title is refused), or a parent wants to know.
+
+## Pages
+
+The same views draw a whole page on a server. A page sends no messages, so its body is a `View<Never>` and a handler in it is a
+type error:
+
+```telos nofmt (part of a program)
+fn home(posts: List<Post>) -> String requires ui.Page {
+    ui.page({ title: "Notes", description: "", language: "en", styles: ["/style.css"] }) {
+        ui.h1 {
+            ui.text("Notes")
+        }
+        for post in posts {
+            ui.link("/posts/{post.slug}") {
+                ui.text(post.title)
+            }
+        }
+    }
+}
+```
+
+```ts
+import { pages } from "telos-js/ui";
+
+const html = await program.run("home", [posts], pages());
+```
+
+The host prints it, by the same list of tags and attributes as the browser's renderer, and escapes all text. A tree with
+anything else in it is refused, and nothing of the page is sent. `ui.link(to)` and `ui.image(source, shows)` take a path or an
+address for `http`, `https`, `mailto` or `tel`. Any other address, say `javascript:` in what a visitor wrote, is left out and the
+rest is drawn.
+
 ## Children with private state
 
 The task list above keeps child models in its root. A second example,
@@ -170,9 +224,9 @@ before the port sees them, and a malformed tree fails the run with
 `HostProtocolError`. The browser port (`host/renderer.ts`):
 
 - **renders safely.** Text becomes `Text` nodes and is never parsed. Only listed tags,
-  attributes (plus `aria-*`) and events are drawn: no `script`, no `on*`, no URL
-  attributes, no `style`. Any other tree is refused whole (`UnsafeTree`) before the
-  document changes.
+  attributes (plus `aria-*`) and events are drawn: no `script`, no `on*`, no `style`.
+  Any other tree is refused whole (`UnsafeTree`) before the document changes. An
+  address that isn't a path or for one of a few schemes is left out.
 - **reconciles by key, then by position and tag.** `value` and `checked` are written
   only when they differ, so typing is never interrupted.
 - **delegates events.** There is one capture listener per event type on the root.
@@ -334,7 +388,7 @@ Capabilities that would make the library closer to Effect UI:
   costs one handler installation per element plus one request per attribute,
   handler and child. Nobody has measured what that costs.
 - The renderer allows a fixed set of tags, attributes and events (see
-  `host/renderer.ts`). Adding one means adding it there.
+  `host/nodes.ts`). Adding one means adding it there.
 - State is not persisted; a reload starts from the seeded tasks.
 - The page CSP allows `'wasm-unsafe-eval'` and `connect-src 'self'` because the
   runtime runs on the page, not in a worker.

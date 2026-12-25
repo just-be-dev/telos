@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { memoryModules, type Program } from "../src/wasm/index.ts";
 import { loadTelosWasm } from "../src/wasm/node.ts";
 import { ENTRY, MODULES, fileOf } from "../lib/ui/host/modules.ts";
-import { audit, UnsafeTree } from "../lib/ui/host/renderer.ts";
+import { audit, UnsafeTree } from "../lib/ui/host/nodes.ts";
 import { Page, attrOf, elements, textOf } from "../lib/ui/host/testing.ts";
 
 const sources = (overrides: Record<string, string> = {}): Record<string, string> => ({
@@ -250,12 +250,13 @@ describe("renderer audit", () => {
     },
   });
 
-  it("refuses scripts, inline handlers, URL attributes and unknown events", () => {
+  it("refuses scripts, inline handlers, unknown events, and addresses where none belong", () => {
     for (const node of [
       el("script"),
       el("iframe"),
       el("div", [["onclick", "alert(1)"]]),
-      el("a", [["href", "javascript:alert(1)"]]),
+      el("div", [["href", "/"]]),
+      el("img", [["srcset", "/a.png"]]),
       el("div", [["style", "x"]]),
       el("input", [["type", "file"]]),
       el("div", [], ["mouseover"]),
