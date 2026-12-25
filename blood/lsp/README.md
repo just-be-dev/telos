@@ -7,7 +7,7 @@ messages to standard output. It never runs the program.
 ## Try it in Neovim
 
 Build it with Blood from the repository root and start Neovim 0.11 or newer with the example
-[configuration](../../editors/neovim/telos.lua).
+[configuration](../../editors/neovim/README.md), which has a debugger too.
 
 ```sh
 mise run editor:lsp

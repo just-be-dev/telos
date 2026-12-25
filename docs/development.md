@@ -139,6 +139,7 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 | ----------------------- | --------------------------------------------------------------------------------------- |
 | `editor:lsp`            | Build the language server with Blood (`blood/out/telos-lsp`)                            |
 | `editor:lsp:check`      | The server's tests and a smoke test with Neovim                                         |
+| `editor:neovim:check`   | A debugging session in a headless Neovim                                                |
 | `grammar:generate`      | Regenerate `tree-sitter-telos/src/parser.c` (committed)                                 |
 | `grammar:wasm`          | Build the grammar as Wasm                                                               |
 | `grammar:check`         | Generate, corpus and highlight tests, Wasm build, fixture checks against Telos's parser |

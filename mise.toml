@@ -561,6 +561,12 @@ run = [
   'PATH="$PWD/blood/out:$PATH" nvim --headless -u NONE -l editors/neovim/test.lua',
 ]
 
+[tasks."editor:neovim:check"]
+description = "Play a debugging session in a headless Neovim (editors/neovim/debug.lua)"
+depends = ["build:telos"]
+tools = { neovim = "0.12.6" }
+run = 'PATH="$PWD/blood/out:$PATH" nvim --headless -u NONE -l editors/neovim/debug_test.lua'
+
 [tasks."grammar:generate"]
 description = "Regenerate tree-sitter-telos/src/parser.c from grammar.js (commit the result)"
 depends = ["deps:grammar"]
