@@ -94,7 +94,10 @@ const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, Bench
         check = true;
         continue;
       }
-      if (flag === "-h" || flag === "--help") return yield* fail(USAGE);
+      if (flag === "-h" || flag === "--help") {
+        console.log(USAGE);
+        process.exit(0);
+      }
       const value = args[++i];
       if (value === undefined) return yield* fail(`${flag} needs a value\n${USAGE}`);
       const number = () => {
