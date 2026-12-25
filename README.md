@@ -74,6 +74,7 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 - [Agents](lib/agent/README.md): a small library to import, with [four offline agents](examples/agent/README.md) built on it, one of them asking another.
 - [Durable release](blood/journal/README.md#try-it) runs a scan alongside a timed approval and recovers a publication after worker loss.
 - [Workflows](examples/workflow/README.md) book a trip that waits for an approval, and charge a subscription that never ends, with `telos workflow`.
+- [Infrastructure](examples/deploy/README.md) keeps a Cloudflare Worker, the bucket it needs and the deploy that makes both in one file, against a stand-in for Cloudflare.
 - [Two-player checkers](examples/checkers/README.md) pairs Telos game logic with a Node.js terminal interface.
 
 ## Local development

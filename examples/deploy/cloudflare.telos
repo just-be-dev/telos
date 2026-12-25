@@ -1,0 +1,193 @@
+// Cloudflare for deploy.telos: what a stack can declare, and how each kind is made and deleted. The
+// operations are distilled's (cloudflare_api.telos), and the host performs them.
+import cloudflare_api {
+    BucketAlreadyExists,
+    BucketNotEmpty,
+    BucketRecreationBlocked,
+    CloudflareError,
+    Forbidden,
+    InvalidBucketName,
+    InvalidRoute,
+    NoRoute,
+    NoSuchBucket,
+    QueueConsumerConflict,
+    R2,
+    ServiceBindingConflict,
+    SubdomainNotFound,
+    WorkerNotFound,
+    Workers,
+    create_bucket,
+    create_script_subdomain,
+    delete_bucket,
+    delete_script,
+    get_bucket,
+    patch_bucket
+}
+import deploy {Later, Of, Provider, Refused, Replace, Stack, Update, declare}
+import std/codec {Codec, DecodeError, decode, encode}
+import std/iterate
+import std/json {Json}
+import std/list
+
+// --- what a stack declares -------------------------------------------------------------
+
+pub type BucketProps = { location: String?, storage_class: String? }
+
+pub type Bucket = { name: Later<String> }
+
+pub fn bucket_props() -> BucketProps {
+    { location: None, storage_class: None }
+}
+
+pub fn bucket(id: String, props: BucketProps) -> Bucket requires Stack {
+    declare("bucket", id, props)
+    { name: Of(id, "name"), }
+}
+
+// `run` is the name of a function in the stack's own file. `buckets` says which bucket answers each
+// effect it requires.
+pub type WorkerProps = { run: String, buckets: List<(String, Bucket)> }
+
+pub type Worker = { name: Later<String>, url: Later<String> }
+
+// What the host knows of a function that is to run as a worker: a hash of its code and the effects
+// that it requires.
+pub type Code = { hash: String, needs: List<String> }
+
+// The code itself never passes through here. The host builds it and uploads it.
+pub effect Bundler =
+    | Code(run: String) -> Code
+    | Upload(script_name: String, run: String, buckets: List<(String, String)>) -> Result<(), CloudflareError>
+
+pub fn worker(id: String, props: WorkerProps) -> Worker requires { Stack, Bundler } {
+    let code = Bundler.Code(props.run)
+    let bound = List.map(props.buckets, fn(b: (String, Bucket)) {
+        let (name, _) = b
+        name
+    })
+    // Before anything is made: the function gets what it requires and nothing else.
+    for missing in without(code.needs, bound) {
+        Stack.Broken("worker {id}: {props.run} requires {missing}, and nothing is bound to it")
+    }
+    for extra in without(bound, code.needs) {
+        Stack.Broken("worker {id}: {props.run} doesn't require {extra}, so it shouldn't get it")
+    }
+    declare("worker", id, { run: props.run, hash: code.hash, buckets: props.buckets })
+    { name: Of(id, "name"), url: Of(id, "url") }
+}
+
+fn without(items: List<String>, others: List<String>) -> List<String> {
+    let (_, left) = list.partition(items) fn(item: String) {
+        iterate.any(others) fn(other: String) { other == item }
+    }
+    left
+}
+
+// --- how they are made -----------------------------------------------------------------
+
+impl Buckets for Provider requires { Provider, R2 } {
+    Compare("bucket", before, after) => {
+        let old: Result<BucketProps, DecodeError> = decode(before)
+        let new: Result<BucketProps, DecodeError> = decode(after)
+        match (old, new) {
+            (Ok(old), Ok(new)) => old.location == new.location ? Update([]) ?? Replace
+            _ => Replace
+        }
+    }
+    Put("bucket", name, props, _) => put_bucket(name, fits(props)!)
+    Delete("bucket", name, _) => match R2.DeleteBucket({ ..delete_bucket(), bucket_name: name }) {
+        Ok(_) => ()
+        Err(NoSuchBucket(_)) => ()
+        Err(BucketNotEmpty(_)) => Refused("{name} isn't empty")
+        Err(InvalidRoute(reason) | NoRoute(reason) | CloudflareError(reason)) => Refused(reason)
+    }
+    Compare(kind, before, after) => Provider.Compare(kind, before, after)
+    Put(kind, name, props, made) => Provider.Put(kind, name, props, made)
+    Delete(kind, name, made) => Provider.Delete(kind, name, made)
+}
+
+fn put_bucket(name: String, props: BucketProps) -> Result<Json, Refused> requires R2 {
+    let class = props.storage_class ?? "Standard"
+    let found = match R2.GetBucket({ ..get_bucket(), bucket_name: name }) {
+        Ok(bucket) => bucket.storage_class
+        Err(NoSuchBucket(_)) => {
+            let made = R2.CreateBucket({
+                ..create_bucket(),
+                name: name,
+                location_hint: props.location,
+                storage_class: Some(class)
+            })
+            match made {
+                Ok(bucket) => bucket.storage_class
+                Err(BucketAlreadyExists(_)) => Refused("somebody else has a bucket called {name}")
+                Err(
+                    InvalidBucketName(reason)
+                    | BucketRecreationBlocked(reason)
+                    | InvalidRoute(reason)
+                    | CloudflareError(reason)
+                ) => Refused(reason)
+            }
+        }
+        Err(InvalidRoute(reason) | CloudflareError(reason)) => Refused(reason)
+    }
+    found == Some(class) ? () ?? match R2.PatchBucket({ ..patch_bucket(), bucket_name: name, storage_class: class }) {
+        Ok(_) => ()
+        Err(NoSuchBucket(reason) | InvalidRoute(reason) | CloudflareError(reason)) => Refused(reason)
+    }
+    encode({ name: name })
+}
+
+impl Scripts for Provider requires { Provider, Workers, Bundler } {
+    // The name stays, and so does the address.
+    Compare("worker", _, _) => Update([])
+    Put("worker", name, props, _) => put_worker(name, fits(props)!)
+    Delete("worker", name, _) => match Workers.DeleteScript({ ..delete_script(), script_name: name, force: Some(true) }) {
+        Ok(_) => ()
+        Err(WorkerNotFound(_)) => ()
+        Err(QueueConsumerConflict(reason) | ServiceBindingConflict(reason) | CloudflareError(reason)) => Refused(reason)
+    }
+    Compare(kind, before, after) => Provider.Compare(kind, before, after)
+    Put(kind, name, props, made) => Provider.Put(kind, name, props, made)
+    Delete(kind, name, made) => Provider.Delete(kind, name, made)
+}
+
+// The props of a worker once every bucket is there.
+type Script = { run: String, hash: String, buckets: List<(String, { name: String })> }
+
+fn put_worker(name: String, props: Script) -> Result<Json, Refused> requires { Workers, Bundler } {
+    let buckets = List.map(props.buckets, fn((effect_, bucket): (String, { name: String })) {
+        (effect_, bucket.name)
+    })
+    match Bundler.Upload(name, props.run, buckets) {
+        Ok(_) => ()
+        Err(CloudflareError(reason)) => Refused(reason)
+    }
+    match Workers.CreateScriptSubdomain({ ..create_script_subdomain(), script_name: name, enabled: true }) {
+        Ok(_) => ()
+        Err(WorkerNotFound(reason) | CloudflareError(reason)) => Refused(reason)
+    }
+    let account = match Workers.GetSubdomain {
+        Ok(answer) => answer.subdomain
+        Err(InvalidRoute(reason) | SubdomainNotFound(reason) | Forbidden(reason) | CloudflareError(reason)) => Refused(reason)
+    }
+    encode({ name: name, url: "https://{name}.{account}.workers.dev" })
+}
+
+// Runs `body` with all of the above. Each one passes on the kinds it doesn't know.
+pub fn on_cloudflare<A, R>(body: fn() -> A requires { Provider, R }) -> A requires { R2, Workers, Bundler, R } {
+    ((body() given Scripts) given Buckets) given NoOthers
+}
+
+impl NoOthers for Provider {
+    Compare(_, _, _) => Replace
+    Put(kind, _, _, _) => Refused("nothing here can make a {kind}")
+    Delete(kind, _, _) => Refused("nothing here can delete a {kind}")
+}
+
+fn fits<T>(props: Json) -> Result<T, Refused> requires Codec<T> {
+    let read: Result<T, DecodeError> = decode(props)
+    match read {
+        Ok(value) => value
+        Err(DecodeError(reason)) => Refused("the props don't fit: {reason}")
+    }
+}
