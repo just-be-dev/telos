@@ -99,7 +99,7 @@ pub fn Linked.for_reader(l: Linked, d: core.Diagnostic) -> core.Diagnostic {
     // What a host lacks is told by module: a plain name is one that the host may have.
     out.message = if d.phase is .Host && at.is_none() { modules.source_names(d.message, "", l.modules) } else { l.source_names(d.message, at) }
     let a = d.advice()
-    a.related = [core.Related { span: r.span, message: l.source_names(r.message, at) } for r in a.related]
+    a.related = [core.Related { message: l.source_names(r.message, at), ..r } for r in l.own_code(a.related)]
     let here: u64 = 0
     if at is .Some(o) { if l.sources.locate(o) is .Some(place) { here = place.file } }
     let help: Vec<core.Help> = []
@@ -119,6 +119,36 @@ pub fn Linked.for_reader(l: Linked, d: core.Diagnostic) -> core.Diagnostic {
     a.help = move help
     out.advise(move a)
     out
+}
+
+/// `rows` without the calls inside the standard library, where the reader's own code made them. What a chain of calls
+/// starts with is then said of the first that stays.
+fn Linked.own_code(l: Linked, rows: Vec<core.Related>) -> Vec<core.Related> {
+    let out: Vec<core.Related> = []
+    let i: u64 = 0
+    while i < rows.len() {
+        let end = i + 1
+        while end < rows.len() && rows[end].caller { end += 1 }
+        let kept: Vec<core.Related> = [r.clone() for r in rows[i..end] if !l.in_library(r.span)]
+        if kept.is_empty() {
+            // The defect itself has a place, which a task that waits has only here.
+            if !rows[i].caller { kept = rows[i..end].to_vec() }
+        } else if !rows[i].caller && l.in_library(rows[i].span) {
+            // "task 0 waits for a message, in inbox.receive"
+            let what = rows[i].message.find(", in ") ?? rows[i].message.len()
+            kept[0] = core.Related { span: kept[0].span, message: "${rows[i].message[..what]}, ${kept[0].message}" }
+        }
+        for r in kept { out.push(r.clone()) }
+        i = end
+    }
+    out
+}
+
+/// Whether `s` is in the standard library, or in what `telos test` runs a file's cases with.
+fn Linked.in_library(l: Linked, s: core.Span) -> bool {
+    let .Some(at) = l.sources.locate(s.start) else { return false }
+    let name: view str = l.sources.files[at.file].source.name
+    name.starts_with("std/") || name == TEST_ENTRY
 }
 
 /// Whether the name a guess suggests is the entry's own, which has no sign of that and which no other module sees.

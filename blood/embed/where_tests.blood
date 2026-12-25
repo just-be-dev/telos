@@ -1,0 +1,197 @@
+/// What a defect says of the way to it: the calls, and what each task waits for (runtime/where.blood).
+namespace embed
+
+/// The defect that ends `main` of `text`, then a line for each place that led to it.
+fn way_to(text: str) -> str fails { LoadError, CallError } {
+    let x = program(text)?.start("main", [], [], no_limits())?
+    way_of(text, mut x)
+}
+
+fn way_of(text: str, mut x: Execution) -> str {
+    let ended = try x.step(std.u64.MAX)
+    let .Err(e) = ended else { return "no defect" }
+    let d = match e { .Host(d) | .Failed(d) => d.clone() }
+    let source = core.Source.new("t", text.clone()) ?? { return "too large" }
+    let out: str = d.message.clone()
+    for r in d.advice().related {
+        let p = source.position(r.span.start)
+        out.push("\n${p.line}:${p.utf16_column} ${source.excerpt(r.span)} | ${r.message}")
+    }
+    out
+}
+
+test "a defect names the calls that led to it, each whole" {
+    let text = """
+fn average(total: Int, count: Int) -> Int {
+    total / count
+}
+fn report(sizes: List<Int>) -> List<Int> {
+    mut out: List<Int> = []
+    for n in sizes {
+        out = [..out, average(10, n)]
+    }
+    out
+}
+fn main() {
+    report([2, 0])
+}
+"""
+    assert way_to(text)? == """
+Division by zero in /
+7:23 average(10, n) | in report
+12:5 report([2, 0]) | in main
+"""
+}
+
+test "code that asked for an operation comes after the clause that answers it" {
+    let text = """
+effect Rate =
+    | Now -> Int
+effect Bank =
+    | Take(cents: Int) -> Int
+impl Fees for Rate {
+    Now => 10 / Bank.Take(4)
+}
+impl Zero for Bank {
+    Take(_) => 0
+}
+fn rate(x: Int) -> Int requires Rate {
+    let r = Rate.Now
+    r + x
+}
+fn main() {
+    let n = (rate(1) given Fees) given Zero
+    n + 1
+}
+"""
+    assert way_to(text)? == """
+Division by zero in /
+12:13 Rate.Now | in rate, answered by impl Fees
+16:14 rate(1) given Fees | in main
+"""
+}
+
+test "a clause that keeps its continuation is above the code that waits in it" {
+    let text = """
+effect Ask =
+    | Number -> Int
+impl Late(n: Int) for Ask {
+    Number, resume => {
+        let m = 1 / n
+        resume(m)
+    }
+}
+fn twice() -> Int requires Ask {
+    let a = Ask.Number
+    a + a
+}
+fn main() {
+    twice() given Late(0)
+}
+"""
+    assert way_to(text)? == """
+Division by zero in /
+10:13 Ask.Number | in twice, answered by impl Late
+14:5 twice() given Late(0) | in main
+"""
+}
+
+test "a default impl and a copy the checker made for one effect go by the names they were written with" {
+    let text = """
+import std/codec {DecodeError}
+import std/json {Json}
+import std/protocol {Protocol}
+effect Files =
+    | Read(path: String) -> String
+fn per(n: Int) -> Int { 1 / n }
+impl Files {
+    Read(path) => {
+        let n = per(0)
+        "{n}"
+    }
+}
+fn count<F, R>(tools: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R) {
+    let all = Protocol<F>.catalog(8)
+    let s = Files.Read("a")
+    s
+}
+fn main() {
+    let n = count(Protocol<Files>.request)
+    n
+}
+"""
+    let x = linked(text)?.start("main", [], [], no_limits())?
+    assert way_of(text, mut x) == """
+Division by zero in /
+9:17 per(0) | in impl Files
+15:13 Files.Read("a") | in count
+19:13 count(Protocol<Files>.request) | in main
+"""
+}
+
+test "a function that a tail call took off the stack is named, but only the last of several" {
+    let text = """
+fn a(n: Int) -> Int { 1 / n }
+fn b(n: Int) -> Int { a(n) }
+fn c(n: Int) -> Int { b(n) }
+fn main() {
+    let n = c(0)
+    n
+}
+"""
+    assert way_to(text)? == """
+Division by zero in /
+2:23 a(n) | in b
+5:13 c(0) | in main
+"""
+}
+
+test "a call that a recursion repeats is named once" {
+    let text = """
+fn down(n: Int) -> Int {
+    n == 0 ? {
+        return 1 / n
+    }
+    let below = down(n - 1)
+    below + 1
+}
+fn main() {
+    let n = down(50)
+    n
+}
+"""
+    assert way_to(text)? == """
+Division by zero in /
+5:17 down(n - 1) | in down, again and again
+9:13 down(50) | in main
+"""
+}
+
+test "a deadlock says what each task waits for" {
+    let text = """
+fn main() {
+    Task.scope(fn {
+        let (left, set_left) = Task.Delegate
+        let (right, set_right) = Task.Delegate
+        let a = Task.Fork(fn {
+            let v = left.Join
+            let _ = set_right(1)
+            v
+        })
+        let b = Task.Fork(fn {
+            let v = right.Join
+            let _ = set_left(2)
+            v
+        })
+        (a.Join, b.Join)
+    })
+}
+"""
+    assert way_to(text)? == """
+Deadlock: every task waits, and none waits on the host
+15:10 a.Join | task 0 waits for task 0.0 to end, in main
+2:10 scope(fn {... | in main
+6:21 left.Join | task 0.0 waits for an answer that only task 0.1 can give, in main
+11:21 right.Join | task 0.1 waits for an answer that only task 0.0 can give, in main
+"""
+}

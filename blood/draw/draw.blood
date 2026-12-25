@@ -190,12 +190,12 @@ fn sections_of(sources: core.SourceMap, d: core.Diagnostic, related: Vec<core.Re
         let known = false
         for i in 0..spans.len() { if spans[i] == r.span {
             known = true
-            if !marks[i].messages.contains(r.message) { marks[i].messages.push(r.message.clone()) }
+            if !r.message.is_empty() && !marks[i].messages.contains(r.message) { marks[i].messages.push(r.message.clone()) }
         } }
         if known { continue }
         if move mark_of(sources, r.span) is .Some(m) {
             spans.push(r.span)
-            marks.push(Mark { ink: .Label(turn), messages: [r.message.clone()], ..move m })
+            marks.push(Mark { ink: .Label(turn), messages: if r.message.is_empty() { [] } else { [r.message.clone()] }, ..move m })
             turn += 1
         }
     }

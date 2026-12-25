@@ -1,0 +1,217 @@
+/// Where a run stands, for a person: the calls down to a defect, and what each task waits for when all of them do.
+///
+/// It only reads the run, and nothing calls it before the run has failed.
+namespace rt
+
+/// How many calls a defect names, or a task that waits, and how many such tasks.
+const MAX_CALLS: u64 = 10
+/// How far down a stack they are looked for.
+const MAX_LEVELS: u64 = 100
+const AGAIN: str = ", again and again"
+const MAX_TASKS: u64 = 20
+const MEMBERS: str = "#members:"
+
+/// One place on a stack: the unit whose registers start at heap index `base` goes on at instruction `pc`. With `base` 0 the
+/// unit is gone, since the one above took its place with the call at `pc - 1`. Only the last such call is known.
+@derive(Copy)
+pub struct Level {
+    pub base: u64
+    pub pc: u64
+    /// What it waits for is answered by a clause, which runs above it: the definition + 1, or 0.
+    pub asked: u64
+}
+
+/// The units on the stack with top frame `top`, the running one first, `limit` at most. A clause comes before the code
+/// that asked for it, also where that waits in a continuation. The body of a `given` stands for its function, too.
+pub fn levels(m: Machine, top: u64, limit: u64) -> Vec<Level> {
+    let out: Vec<Level> = []
+    // Stretches of frames to walk, from the first to the second or, with 0, to the end of the stack.
+    let work: Vec<(u64, u64)> = [(top, 0)]
+    let asked: u64 = 0
+    // The frames of functions that a body above stands for.
+    let stood: Vec<u64> = []
+    while (try work.pop()).ok() is .Some(part) {
+        let f = part.0
+        while f != 0 && out.len() < limit {
+            let kind = kind_of(m, f)
+            let next = if f == part.1 { 0 } else { at(m, f, 0) }
+            if kind & 254 == F_FUN {
+                let l = Level { base: (f >> 3) + 3, pc: m.heap[(f >> 3) + 2] >> 3, asked }
+                if !stood.contains(f) {
+                    out.push(l)
+                    asked = 0
+                    let site = m.heap[f >> 3] >> 40 >> TAIL_SITE
+                    if kind == F_FUN && site != 0 { out.push(Level { base: 0, pc: site + 1, asked }) }
+                }
+                if kind == F_BODY { for i in 0..given_depth(m, l.pc - 1) { stood.push(m.heap[l.base + i]) } }
+            }
+            if kind == F_CLAUSE && still_held(m, f) != 0 {
+                let k = still_held(m, f)
+                asked = aux_of(m, field(m, f, 1)) + 1
+                if at(m, k, K_TOP) != 0 {
+                    if next != 0 { work.push((next, part.1)) }
+                    work.push((at(m, k, K_TOP), at(m, k, K_BOTTOM)))
+                    break
+                }
+            }
+            f = next
+        }
+    }
+    out
+}
+
+/// The source of what the unit at `l` is doing: a call it waits for, or what it ran last.
+pub fn Level.span(l: Level, m: Machine) -> Option<core.Span> {
+    let node = m.bc_node[l.pc - 1].to_u64()
+    if node == 0 { return .None }
+    // The checker's call for the next item of a `for`, which takes the answer.
+    if l.pc < m.bc.len() && ins_op(m.bc[l.pc]) == I_STEPPED { node = m.bc_node[l.pc].to_u64() }
+    let s = extent(m, node, 0)
+    if s.is_empty() { .None } else { .Some(s) }
+}
+
+/// The whole of expression `node`: a call has the span of its `(`, and a member that of its name.
+fn extent(m: Machine, node: u64, depth: u64) -> core.Span {
+    let whole = core.Span { start: m.code[node + 1], end: m.code[node + 2] }
+    if depth == 16 { return whole }
+    let parts: Vec<u64> = []
+    match m.code[node] {
+        N_CALL => {
+            parts.push(arg(m, node, 0))
+            for i in 0..arg(m, node, 1) { if arg(m, node, 3 + i) != 0 { parts.push(arg(m, node, 3 + i)) } }
+        }
+        N_MEMBER | N_FIELD | N_OPT_FIELD | N_PROPAGATE | N_FORWARD | N_ABSENT => parts.push(arg(m, node, 0))
+        N_WITH | N_INDEX | N_COALESCE => parts = [arg(m, node, 0), arg(m, node, 1)]
+        N_BINARY => parts = [arg(m, node, 1), arg(m, node, 2)]
+        _ => {}
+    }
+    // What the checker added has an empty span, or that of something else.
+    for p in parts { if m.code[p + 1] < m.code[p + 2] { whole = whole.cover(extent(m, p, depth + 1)) } }
+    // The `)` or `]` after the last part.
+    if (m.code[node] == N_CALL || m.code[node] == N_INDEX) && whole.start < m.code[node + 1] { whole.end += 1 }
+    whole
+}
+
+fn covers(m: Machine, node: u64, at_: u32) -> bool { node_span(m, node) is .Some(s) && s.start <= at_ && at_ < s.end }
+
+/// The name without what the checker added: its copy of `ask` for one effect is `#members:ask:F:Coding`. The REPL wraps an
+/// expression in `__it`, which nobody wrote.
+fn as_written(name: str) -> Option<str> {
+    if name.starts_with("__") { return .None }
+    if name.starts_with(MEMBERS) {
+        let rest = name[MEMBERS.len()..].clone()
+        // A copy of a copy.
+        while rest.starts_with(MEMBERS) { rest = rest[MEMBERS.len()..].clone() }
+        return .Some(rest[..rest.find(":") ?? rest.len()].clone())
+    }
+    let n = name.find("#") ?? name.len()
+    if n == 0 { .None } else { .Some(name[..n].clone()) }
+}
+
+/// What the code at `at_` is part of, as `impl Memory` or `total`, or "" if that has no name.
+pub fn owner_name(m: Machine, at_: u32) -> str {
+    for d in 0..m.defs.len() {
+        let here = covers(m, m.defs[d].setup, at_) || covers(m, m.defs[d].done_body, at_)
+        for c in m.defs[d].clauses { if covers(m, c.body, at_) { here = true } }
+        if here && as_written(m.syms[m.defs[d].name]) is .Some(name) {
+            // One without a name is `impl Clock` already, by its effect.
+            return if m.defs[d].machine { core.the_machine(name) } else if name.starts_with("impl ") { name } else { "impl $name" }
+        }
+    }
+    for g in m.globals {
+        if !is_imm(g, IMM_FN) { continue }
+        let fun = fun_of(m, g >> 8)
+        let name = m.code[fun + FN_NAME].to_u64()
+        if name != NO_SYM && covers(m, m.code[fun + FN_BODY].to_u64(), at_) && as_written(m.syms[name]) is .Some(written) { return written }
+    }
+    ""
+}
+
+/// The rows of `ls`: each place, and what it is in.
+fn rows(m: Machine, ls: Vec<Level>, first: str) -> Vec<core.Related> {
+    let out: Vec<core.Related> = []
+    for i in 0..ls.len() {
+        let .Some(span) = ls[i].span(m) else { continue }
+        // What the checker added has no place of its own.
+        if span.is_empty() { continue }
+        if out.any({ r => r.span == span }) {
+            // A recursion says so once.
+            for j in 0..out.len() { if out[j].span == span && !out[j].message.ends_with(AGAIN) { out[j].message.push(AGAIN) } }
+            continue
+        }
+        if out.len() == MAX_CALLS { break }
+        // `f() given Clock` says all that `f()` did.
+        if !out.is_empty() && out[out.len() - 1].span.start == span.start && out[out.len() - 1].span.end < span.end && ls[i].asked == 0 && !out[out.len() - 1].message.contains("answered") {
+            out[out.len() - 1].span = span
+            continue
+        }
+        let name = owner_name(m, span.start)
+        let message: str = if name.is_empty() { "" } else { "in $name" }
+        if ls[i].asked != 0 && !m.defs[ls[i].asked - 1].canonical { message.push("${if message.is_empty() { "" } else { ", " }}answered by ${describe_def(m, ls[i].asked - 1)}") }
+        if out.is_empty() && !first.is_empty() { message = if message.is_empty() { first.clone() } else { "$first, $message" } }
+        out.push(core.Related { span, message, caller: !out.is_empty() })
+    }
+    out
+}
+
+/// Say in the defect just raised which calls led to it.
+@cold fn explain_defect(mut m: Machine) {
+    let calls = levels(m, m.k, MAX_LEVELS)
+    if calls.is_empty() { return }
+    // The defect has the place where the first of them is.
+    let related = rows(m, calls[1..].to_vec(), "")
+    if !related.is_empty() { related[0].caller = true }
+    if m.defect is .Some(d) && d.advice().related.is_empty() && d.code != "internal" {
+        let told = d.clone()
+        told.advise(core.Advice { related: move related, ..d.advice() })
+        m.defect = .Some(move told)
+    }
+}
+
+/// Say in the defect just raised what every task waits for.
+@cold fn explain_deadlock(mut m: Machine) {
+    let related: Vec<core.Related> = []
+    let told: u64 = 0
+    for t in 0..m.sched.tasks.len() {
+        if m.sched.tasks[t].state != TS_PARKED || told == MAX_TASKS { continue }
+        told += 1
+        let what = "task ${path_text(m, t)} ${waits_text(m, t)}"
+        let k = m.sched.tasks[t].fiber.k
+        let own = rows(m, levels(m, k, MAX_LEVELS), what)
+        if own.is_empty() && serving(m, k) is .Some(d) && node_span(m, m.defs[d].setup) is .Some(span) { own.push(core.Related { span, message: what }) }
+        for r in own { related.push(r.clone()) }
+    }
+    if m.defect is .Some(d) {
+        let told = d.clone()
+        told.advise(core.Advice { related: move related, ..d.advice() })
+        m.defect = .Some(move told)
+    }
+}
+
+/// The definition an actor's task serves, if it waits for calls.
+fn serving(m: Machine, k: u64) -> Option<u64> {
+    if k == 0 || kind_of(m, k) != F_ACTOR_SERVE { return .None }
+    let f = at(m, k, 0)
+    while f != 0 && kind_of(m, f) != F_PROMPT { f = at(m, f, 0) }
+    if f == 0 { .None } else { .Some(aux_of(m, field(m, f, 1))) }
+}
+
+/// What the parked task `t` waits for.
+pub fn waits_text(m: Machine, t: u64) -> str {
+    let key = (t << 32) | m.sched.tasks[t].generation
+    let k = m.sched.tasks[t].fiber.k
+    if serving(m, k) is .Some(d) { return "waits for a call to ${describe_def(m, d)}" }
+    for w in m.sched.host { if w.key == key { return "waits for the host" } }
+    for s in m.sched.scopes { if s.closing == key { return "waits for the tasks it started" } }
+    for i in 0..m.sched.tasks.len() {
+        let on: view Task = m.sched.tasks[i]
+        if !on.joiners.any({ j => j.0 == key }) { continue }
+        if on.state != TS_DELEGATED { return "waits for task ${path_text(m, i)} to end" }
+        let holder = on.held >> 32
+        if on.held == NO_WAIT || holder >= m.sched.tasks.len() { return "waits for a delegated task" }
+        return "waits for an answer that only task ${path_text(m, holder)} can give"
+    }
+    if k != 0 && kind_of(m, k) == F_ACTOR_CALL { return "waits for the answer" }
+    for b in m.sched.mailboxes { if b.receivers.any({ r => r.0 == key }) { return "waits for a message" } }
+    "waits"
+}

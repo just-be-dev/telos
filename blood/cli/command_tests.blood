@@ -48,6 +48,51 @@ test "help and the version" {
     }
 }
 
+const COUNTER: str = """
+import std/inbox {Inbox, Mail, ask, send, serve}
+
+type Msg =
+    | Add(Int)
+    | Flush(reply: Resolver<()>)
+
+fn counter(inbox: Inbox<Msg>) requires Mail<Msg> {
+    mut total = 0
+    mut parked: List<Resolver<()>> = []
+    for message in inbox {
+        match message {
+            Add(n) => {
+                total += n
+            }
+            Flush(reply) => {
+                parked = [..parked, reply]
+            }
+        }
+    }
+}
+
+fn main() {
+    serve(counter, fn {
+        send(Add(2))
+        ask(Flush)
+    })
+}
+"""
+
+test "a run that is stuck says where, in the reader's own code" {
+    provide { std.os.Libc } {
+        let r = play([("a.telos", COUNTER)], ["run", "a.telos"], "")
+        assert r.status == 4 && r.out == ""
+        assert r.err == """
+a.telos: error[control]: Deadlock: every task waits, and none waits on the host
+    25:9                  ask(Flush)                        task 0 waits for an answer that only task 0.1 can give, in main
+    23:5                  serve(counter, fn {...            in main
+    std/inbox.telos:30:1  impl Mailbox<M> for Mail<M> {...  task 0.0 waits for a call to impl inbox.Mailbox
+    10:5                  for message in inbox {...         task 0.1 waits for an answer that only task 0.0 can give, in counter
+
+"""
+    }
+}
+
 test "an argument that is not UTF-8 is shown" {
     provide { std.os.Libc } {
         assert quoted("a'\"\\\n\t\0\u{1b}é") == "\"a\\'\\\"\\\\\\n\\t\\0\\u{1b}é\""
