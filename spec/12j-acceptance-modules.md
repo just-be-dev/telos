@@ -27,6 +27,7 @@ fn check() {
 | Import a private member, collide two local names, form a cycle or use a wildcard | Reject during static checking. |
 | Import `https://example.com/geo.telos?v=2` as `geo`, or `"my shapes/circle"` | Ask the host for that exact text. |
 | Import `geo@1.2` or `web/match` without `as` or a list | Reject, and ask for an `as`. |
+| `import std`, then `std.list.map` and `std.json.Json` | The same functions and types as through `import std/list` and `import std/json`. No other standard module is loaded. |
 | Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
 | Reverse imports of overlapping canonical implementations | Reject both orders under §5.6. |

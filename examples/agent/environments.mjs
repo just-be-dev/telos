@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { build, run } from "./host.mjs";
+import { UNIT, Variant } from "../../src/wasm/index.ts";
+import { build } from "./host.mjs";
 
 const exec = promisify(execFile);
 const source = (file) => readFileSync(new URL(file + ".telos", import.meta.url), "utf8");
-export const coding = () => build(source("coding"));
-export const research = () => build(source("research"));
-export const calendar = () => build(source("calendar"));
-export const team = () => build(source("team"));
+export const coding = () => build({ main: source("coding") });
+export const research = () => build({ main: source("research") });
+export const calendar = () => build({ main: source("calendar") });
+export const team = () => build({ main: source("team"), research: source("research") });
 
 // Only the host creates files in this private directory. Never accept a
 // caller-supplied working directory or execute an arbitrary command string.
@@ -25,7 +26,7 @@ export async function withWorkspace(approve, body) {
     Read: (name) => readFile(file(name), "utf8"),
     Write: async (name, text) => {
       await writeFile(file(name), text, { mode: 0o600 });
-      return null;
+      return UNIT;
     },
     Search: async (query) => {
       const names = [];
@@ -53,17 +54,22 @@ export async function withWorkspace(approve, body) {
   }
 }
 
-export function library(documents) {
+/**
+ * Answers `Research`. A program that imports the module `research` knows its names as
+ * `Research@research` and `Document@research`: say `module` then.
+ */
+export function library(documents, module = "") {
+  const at = module === "" ? "" : `@${module}`;
   return {
-    Research: {
+    [`Research${at}`]: {
       Lookup: (query) =>
         Object.keys(documents)
           .filter((id) => documents[id].includes(query))
           .sort(),
       Fetch: (id) =>
         Object.hasOwn(documents, id)
-          ? { tag: "Found", fields: [id, documents[id]] }
-          : { tag: "Missing", fields: [] },
+          ? new Variant(`Document${at}`, "Found", [id, documents[id]])
+          : new Variant(`Document${at}`, "Missing"),
     },
   };
 }
@@ -85,27 +91,7 @@ export function agenda() {
         return event;
       },
       Events: (date) => events.filter((e) => e.fields[0] === date),
-      Count: () => events.length,
-    },
-  };
-}
-
-export function specialists(documents, providerFor) {
-  async function delegate(agent, role, prompt) {
-    const result = await run(agent, {
-      prompt,
-      provider: providerFor(role),
-      handlers: library(documents),
-      turns: 6,
-    });
-    if (result.error) throw Error(role + " stopped: " + result.error);
-    return result.answer;
-  }
-  // Both specialists have read-only capabilities and fresh transcripts.
-  return {
-    Delegation: {
-      ResearchTopic: (q) => delegate(research(), "research", q),
-      Review: (q) => delegate(research(), "review", q),
+      Count: () => BigInt(events.length),
     },
   };
 }

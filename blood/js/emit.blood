@@ -191,7 +191,7 @@ fn value(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
             }
             let v = value(m, mut c, arg(m, node, 0), .Fails)
             let t = temp(mut c)
-            point(mut c, t, "$$member(${deeper(c)}, ${v.text}, ${quoted(m.syms[arg(m, node, 1)])}, ${arg(m, node, 2) == 1}, ${site(m, mut c, node)})", .Fails)
+            point(mut c, t, "${if m.syms[arg(m, node, 1)] == syntax.DELEGATE { "$$delegateMember" } else { "$$member" }}(${deeper(c)}, ${v.text}, ${quoted(m.syms[arg(m, node, 1)])}, ${arg(m, node, 2) == 1}, ${site(m, mut c, node)})", .Fails)
             name_ex(move t)
         }
         rt.N_EVIDENCE => ex("$$evidence(${quoted(m.syms[arg(m, node, 0)])}, $$U)")

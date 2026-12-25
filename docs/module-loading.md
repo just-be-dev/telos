@@ -59,13 +59,18 @@ The core adds what the host cannot be trusted to do alone:
   (`import-cycle: a -> b -> a`). Recursion inside one module stays legal.
 - **Determinism**: the linked program does not depend on the order answers arrive.
   Spans, link order and names derive from the graph, not the arrival order.
-- **Built-in modules**: `std/` belongs to the language, not the host. The core answers
-  every `std/` import itself, before the host's `Resolve` is asked: `std/module`
+- **Built-in modules**: `std` and `std/` belong to the language, not the host. The core answers
+  every such import itself, before the host's `Resolve` is asked: `std/module`
   (it declares `Module<T>` and `LoadError`) and the standard library in `lib/std/`
   (`std/option`, `std/list`, ...), whose sources are compiled into the implementation.
   Their ids are reserved whoever resolves to them, a host's module cannot shadow
   one, and a `std/` path the library lacks is `unresolved-module` without asking
   the host. The CLI and the Wasm module therefore load the same library.
+- **`import std`**: one module with every standard module as a member. The core finds the
+  members that the importing file names (`std.list`) before anything is linked, and loads
+  only those, so it costs what `import std/list` does. Other files can reach
+  any member through a `pub import std`, so with one of those the core loads the members that
+  any file of the graph writes after a dot.
 
 ## Linking
 

@@ -109,6 +109,10 @@ pub struct ModuleGraph {
     /// Oldest first.
     pending: Vec<Ticketed>
     next_ticket: u32
+    /// The node of the library `std`, once a module imports it.
+    library: Option<u64> = .None
+    /// Whether a module gives the whole library on (`pub import std`).
+    given_on: bool = false
     /// Where the next source lies if they are laid out as they come, which holds until a host answers later.
     next_base: u32
 }
@@ -199,6 +203,7 @@ fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
         rejected.diagnostics.push(failure(MODULE_LOAD_FAILED, "the module graph is incomplete: ${g.pending.len()} requests unanswered", .None))
         fail rejected
     }
+    if g.given_on { g.load_named() }
     let entry: u64 = 0
     match g.resolutions.lookup(resolution_key(.None, g.entry)) {
         .Some(.Module(node)) => entry = node
@@ -231,6 +236,7 @@ fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
         }
         let made = std.mem.take(mut g.nodes[node].tree)
         if made is .Some(p) { if p.base != base { made = .None } }
+        if g.library == Option.Some(node) { made = .Some(Placed { base, tree: std_library(g.imports_of(node), base) }) }
         let tree: Result<ast.Module, core.Diagnostic> = match move made {
             .Some(p) => {
                 let Placed { tree, .. } = move p
@@ -351,14 +357,72 @@ fn ModuleGraph.request_resolve(mut g: ModuleGraph, importer: Option<u64>, specif
     g.resolutions.insert(move key, .Pending)
 }
 
+/// `importer` imports the library and needs `members` of it. One that does not exist is reported where it is named.
+fn ModuleGraph.use_library(mut g: ModuleGraph, importer: u64, members: Vec<str>) {
+    let key = resolution_key(.Some(importer), STD)
+    let library = g.library ?? {
+        if g.nodes.len() >= g.limits.max_modules {
+            g.resolutions.insert(move key, .Failed(g.too_many()))
+            return
+        }
+        let made = core.Source.new("$STD.telos", "") ?? { return }
+        let node = g.nodes.len()
+        g.nodes.push(Node { id: STD.clone(), state: .Loading })
+        g.library = .Some(node)
+        g.accept(node, move made)
+        node
+    }
+    g.resolutions.insert(move key, .Module(library))
+    for m in members {
+        let path = "$STD/$m"
+        let known = resolution_key(.Some(library), path)
+        if std_source(path).is_none() || g.resolutions.contains(known) { continue }
+        let resolution = g.resolution_of(path)
+        g.resolutions.insert(move known, move resolution)
+        if g.nodes[library].state is .Loaded { source, imports } {
+            let more = imports.clone()
+            more.push(move path)
+            // Not in the order that the files which name them came in.
+            more.sort()
+            g.nodes[library].state = .Loaded { source: source.clone(), imports: move more }
+        }
+    }
+}
+
+/// A module that imports one which gives the library on can use any member of it, but has to write its name after a dot to
+/// do so. So the library gets each member that a file of the graph has there, whatever it means in that file.
+fn ModuleGraph.load_named(mut g: ModuleGraph) {
+    let .Some(library) = g.library else { return }
+    let members = std_members()
+    let named: Vec<str> = []
+    for n in g.nodes {
+        if std_reserved(n.id) { continue }
+        if n.state is .Loaded { source, .. } && (try syntax.tokenize(source)) is .Ok(tokens) {
+            let t = tokens.list
+            for k in 1..t.len() {
+                if t[k].kind != syntax.TokenKind.Ident || t[k - 1].kind != syntax.TokenKind.Symbol(.Dot) { continue }
+                let name = t[k].span.of(source.text)
+                if members.contains(name) && !named.contains(name) { named.push(move name) }
+            }
+        }
+    }
+    g.use_library(library, named)
+}
+
+/// What a loaded node imports.
+fn ModuleGraph.imports_of(g: ModuleGraph, node: u64) -> Vec<str> { if g.nodes[node].state is .Loaded { imports, .. } { imports.clone() } else { [] } }
+
+fn ModuleGraph.too_many(g: ModuleGraph) -> Failure { Failure { code: TOO_MANY_MODULES.clone(), reason: "the graph has more than ${g.limits.max_modules} modules" } }
+
 /// The node of `id`, created (with a load request) on first sight.
 fn ModuleGraph.resolution_of(mut g: ModuleGraph, id: str) -> Resolution {
     if g.by_id.lookup(id) is .Some(node) { return .Module(node) }
     // `std/` ids are reserved: a standard module's source is the language's, whoever resolved to it.
     let standard = std_source(id)
-    if standard.is_none() && std_reserved(id) { return .Failed(Failure { code: UNRESOLVED_MODULE.clone(), reason: std_missing(id) }) }
+    // The entry is what a host runs, and may be a file called `std`.
+    if standard.is_none() && std_reserved(id) && !(id == STD && g.nodes.is_empty()) { return .Failed(Failure { code: UNRESOLVED_MODULE.clone(), reason: std_missing(id) }) }
     if g.nodes.len() >= g.limits.max_modules {
-        return .Failed(Failure { code: TOO_MANY_MODULES.clone(), reason: "the graph has more than ${g.limits.max_modules} modules" })
+        return .Failed(g.too_many())
     }
     let node = g.nodes.len()
     g.nodes.push(Node { id: id.clone(), state: .Loading })
@@ -382,7 +446,8 @@ fn ModuleGraph.accept(mut g: ModuleGraph, node: u64, move source: core.Source) {
         for i in m.imports {
             let specifier = i.path.clone()
             let at = i.place
-            g.request_resolve(.Some(node), specifier, .Some(core.Span.new(at.start - base, at.end - base)))
+            if specifier == STD && i.public.is_some() && i.items.is_none() { g.given_on = true }
+            if specifier == STD { g.use_library(node, std_named(source.text, i)) } else { g.request_resolve(.Some(node), specifier, .Some(core.Span.new(at.start - base, at.end - base))) }
             imports.push(move specifier)
         }
         g.nodes[node].tree = .Some(Placed { base, tree: move m })

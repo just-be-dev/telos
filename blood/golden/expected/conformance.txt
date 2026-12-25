@@ -4070,6 +4070,11 @@ check: rejected
 :3:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
 :4:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
 format same
+=== conformance/extensions/cases/modules/library.telos
+parse 88d2c90128c8
+check: rejected
+:3:8: error[unresolved-module]: cannot resolve module names: no file conformance/extensions/cases/modules/names.telos
+format same
 === conformance/extensions/cases/modules/main-default-derived.telos
 parse f8719555ee78
 check: rejected
@@ -4429,6 +4434,38 @@ bindings 5f577fdfe4b3 11c8f6b4a189 6cf666c40888
 < {"int":"0"} 0
 > {"call":"area","args":[{"int":"1"}]}
 < {"int":"1"} 1
+=== conformance/extensions/cases/modules/library/names.telos
+parse 14da801b6709
+check: verified
+  list.append: fn(List<'a>, 'a) -> List<'a>
+  list.collect: fn('a) -> List<'b>
+  list.concat: fn(List<'a>, List<'a>) -> List<'a>
+  string.concat: fn(List<String>) -> String
+  list.filled: fn(Int, 'a) -> List<'a>
+  list.flatten: fn(List<List<'a>>) -> List<'a>
+  list.get: fn(List<'a>, Int) -> 'a?
+  string.is_empty: fn(String) -> Bool
+  string.join: fn(List<String>, String) -> String
+  joined: fn(List<String>) -> String
+  list.length: fn(List<'a>) -> Int
+  list.map: fn('a, fn('b) -> 'c) -> List<'c>
+  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
+  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  string.repeat: fn(String, Int) -> String
+  list.smaller: fn(Int, Int) -> Int
+  list.sort: fn(List<Int>) -> List<Int>
+  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
+signatures 02a547385cdb
+format same
+artifact v5 994 f9b9fab93f68
+contract 60f50e7c8656
+bindings cd5a224cd269 62e989f7cf11 7e81c331f950
+> {"call":"joined","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"string":"ab+"} \"ab+\"
+> {"call":"joined","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"string":"+a é\n"} \"+a é\\n\"
+> {"call":"joined","args":[{"list":[]}]}
+< {"string":""} \"\"
 === conformance/extensions/cases/modules/library-machine/switches.telos
 parse 89316f010b88 1b4d85d1c97b
 check: verified

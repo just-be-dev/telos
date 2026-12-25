@@ -49,12 +49,20 @@ const KEYWORDS = new Set([
 ]);
 const ATOMS = new Set(["true", "false"]);
 
+/** The start of an import, up to the text that names the module (spec §11.5). */
+const IMPORT = /^\s*(?:pub\s+)?import[ \t]+$/;
+/** That text: up to white space or a brace, without the dot that older programs have before the brace. */
+const MODULE = /^(?!\/\/)[^\s{"](?:[^\s{]*?(?=\.\{)|[^\s{]*)/;
+
 /** A small tokenizer for Telos: comments, strings, numbers, keywords, names. */
 export const telosTokenizer: StreamParser<null> = {
   name: "telos",
   startState: () => null,
   token(stream: StringStream): string | null {
     if (stream.eatSpace()) return null;
+    if (IMPORT.test(stream.string.slice(0, stream.pos)) && stream.match(MODULE)) {
+      return "variableName";
+    }
     if (stream.match("//")) {
       stream.skipToEnd();
       return "comment";

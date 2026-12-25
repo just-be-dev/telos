@@ -1,111 +1,78 @@
-import { isDeepStrictEqual } from "node:util";
-import { vm, compile } from "./vm.mjs";
-import { variant, str, decode, toJson, hostValue } from "./wire.mjs";
+import { createHash } from "node:crypto";
+import { agentModules, MODEL, modelHost } from "../../lib/agent/host.ts";
+import { durable, DurableRun, MemoryStore } from "../../src/journal/index.ts";
+import { memoryModules } from "../../src/wasm/index.ts";
+import { loadTelosWasm } from "../../src/wasm/node.ts";
 
-export function build(source) {
-  const v = vm();
-  const program = compile(v, source);
-  const entry = v("contract", { program, entries: ["run_agent"] }).contract;
-  return { v, program, entry };
+const telos = await loadTelosWasm();
+
+/** The agent in `sources`, whose entry is `main`. */
+export function build(sources) {
+  const modules = { ...sources, ...agentModules };
+  const program = telos.loadModulesSync("main", memoryModules(modules));
+  // A journal is only good for the program that wrote it.
+  const source = createHash("sha256").update(JSON.stringify(modules)).digest("hex");
+  return durable(program, { source });
 }
 
-function transcript(list) {
-  const messages = decode(list);
-  return messages.map(({ tag, fields: [first, second, third] }, i) => {
-    if (tag === "User") return { role: "user", content: first };
-    if (tag === "Assistant") return { role: "assistant", id: first, name: second, args: third };
-    return { role: "tool", id: first, name: messages[i - 1].fields[1], result: second };
-  });
-}
-
-function response(json) {
-  const x = JSON.parse(json);
-  if (!x || typeof x !== "object" || Array.isArray(x)) throw Error("Invalid response");
-  const keys = Object.keys(x);
-  if (keys.length === 1 && Object.hasOwn(x, "answer") && typeof x.answer === "string")
-    return variant("Response@agent", "Answer", str(x.answer));
-  if (
-    keys.length !== 3 ||
-    !["id", "name", "args"].every((k) => Object.hasOwn(x, k)) ||
-    typeof x.id !== "string" ||
-    !x.id.trim() ||
-    typeof x.name !== "string"
-  )
-    throw Error("Invalid tool call");
-  return variant("Response@agent", "Call", str(x.id), str(x.name), toJson(x.args));
-}
-
-// A provider consumes JSON and returns JSON. Scripts can compute their next
-// reply from the same transcript that a remote provider would see.
+// Scripts can compute their next reply from the same request that a real model would get.
 export function scripted(...steps) {
   let index = 0;
-  return async (json) => {
-    if (index === steps.length) throw Error("Provider script exhausted");
+  return async (request) => {
+    if (index === steps.length) throw Error("Model script exhausted");
     const step = steps[index++];
-    return JSON.stringify(typeof step === "function" ? await step(JSON.parse(json)) : step);
+    return typeof step === "function" ? await step(request) : step;
   };
 }
 
-export async function run(
-  agent,
-  { prompt, turns = 20, provider, handlers = {}, journal = [], replay = false, signal },
-) {
-  if (typeof prompt !== "string" || !Number.isSafeInteger(turns) || turns < 0)
-    throw Error("Invalid run parameters");
-  const { v, program, entry } = agent;
-  const capabilities = entry.entries[0].requires;
-  const { execution } = v("start", {
-    program,
-    entry: "run_agent",
-    args: [str(prompt), { t: "int", v: String(turns) }],
-    capabilities,
-  });
-  let cursor = 0;
-  async function answer({ effect, op, args }) {
-    if (effect === "Model@agent" && op === "Generate") {
-      const messages = transcript(args[0]);
-      const json = await provider(JSON.stringify({ messages, tools: decode(args[1]) }), { signal });
-      return response(json);
-    }
-    const handler = Object.hasOwn(handlers, effect) && handlers[effect];
-    if (!handler || !Object.hasOwn(handler, op))
-      throw Error("Missing capability " + effect + "." + op);
-    const operation = entry.effects[effect].operations.find((x) => x.name === op);
-    return hostValue(operation.answer, await handler[op](...args.map(decode)), entry.types);
+const bindingsOf = (agent) =>
+  Object.fromEntries(
+    agent.program
+      .signature("run_agent")
+      .requirements.map((effect) => [
+        effect,
+        { version: "v1", class: effect === MODEL ? "observation" : "command" },
+      ]),
+  );
+
+/**
+ * Runs an agent to its end. `store` keeps the journal: with one that has records already, the run
+ * goes on from there, and `prompt` and `turns` are the ones it started with.
+ */
+export async function run(agent, options) {
+  const { prompt, turns = 20, model, handlers = {}, store = new MemoryStore(), signal } = options;
+  const hosts = { ...modelHost(model), ...handlers };
+  const bindings = bindingsOf(agent);
+  const started = (await store.records()).length > 0;
+  const execution = started
+    ? await DurableRun.recover(agent, store, { bindings })
+    : await DurableRun.start(agent, store, {
+        run: "agent",
+        entry: "run_agent",
+        args: [prompt, BigInt(turns)],
+        bindings,
+      });
+  while (execution.status.status === "waiting") {
+    const { effect, op, args, correlation } = execution.status.operation;
+    const handler = Object.hasOwn(hosts, effect) ? hosts[effect][op] : undefined;
+    if (handler === undefined) throw Error(`Missing capability ${effect}.${op}`);
+    signal?.throwIfAborted();
+    await execution.beginDispatch(correlation);
+    const answer = await handler(...args);
+    signal?.throwIfAborted();
+    await execution.answer(correlation, answer);
   }
-  try {
-    for (;;) {
-      signal?.throwIfAborted();
-      const step = v("step", { execution, budget: 1000000 });
-      if (step.status === "paused") throw Error("VM step budget exhausted");
-      if (step.status === "done") {
-        if (cursor !== journal.length) throw Error("Unused journal entries");
-        const { tag, fields } = decode(step.value);
-        if (tag === "Ok") return { answer: fields[0] };
-        const error = fields[0];
-        if (error.tag === "TurnLimit@agent") return { error: "TurnLimit" };
-        if (error.tag === "DuplicateCall@agent") throw Error("Invalid duplicate call ID");
-        if (error.tag === "DecodeError@std/codec")
-          throw Error("Invalid request: " + error.fields[0]);
-        throw Error(error.tag);
-      }
-      if (step.status !== "suspended") throw Error("Unexpected status " + step.status);
-      const { request, token } = step;
-      let value;
-      if (replay) {
-        const recorded = journal[cursor];
-        if (!recorded || !isDeepStrictEqual(recorded.request, request))
-          throw Error("Replay diverged at " + cursor);
-        value = recorded.value;
-      } else {
-        if (cursor !== journal.length) throw Error("Recording requires an empty journal");
-        value = await answer(request);
-      }
-      v("complete", { execution, token, answer: value });
-      if (!replay) journal.push({ request, value });
-      cursor++;
-    }
-  } finally {
-    v("abandon", { execution });
-  }
+  return result(execution.status);
+}
+
+/** Runs a finished journal again and checks every record, without asking anything. */
+export async function replay(agent, store) {
+  const bindings = bindingsOf(agent);
+  return result((await DurableRun.verify(agent, store, { bindings })).status);
+}
+
+function result(status) {
+  if (status.outcome !== "done") throw Error(status.message ?? status.outcome);
+  const [value] = status.value.fields;
+  return status.value.tag === "Ok" ? { answer: value } : { error: String(value.fields[0]) };
 }

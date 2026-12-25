@@ -1,14 +1,15 @@
-import agent {agent}
+import agent
 import std/protocol {Protocol}
 
 type Document =
     | Found(String, String)
     | Missing
 
-effect Research =
+pub effect Research =
     | Lookup(query: String) -> List<String>
     | Fetch(id: String) -> Document
 
-fn run_agent(prompt: String, turns: Int) {
-    agent(prompt, turns, Protocol<Research>.request)
+pub fn run_agent(prompt: String, turns: Int) {
+    let settings = { instructions: "You look things up.", turns: turns }
+    agent.ask(settings, Protocol<Research>.request, prompt)
 }

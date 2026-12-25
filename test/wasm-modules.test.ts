@@ -662,6 +662,23 @@ describe("the bundled standard library", () => {
     assert.deepStrictEqual(async, ["resolve main", "load main"]);
   });
 
+  it("answers an import of the whole library itself, and loads what it names", async () => {
+    const telos = await fresh();
+    const asked: Array<string> = [];
+    const main = "import std\n\nfn main() { std.list.length([1, 2]) }";
+    using program = telos.loadModulesSync("main", {
+      resolve: ({ specifier }) => {
+        asked.push(specifier);
+        return specifier;
+      },
+      load: () => ({ origin: "main.telos", text: main }),
+    });
+    assert.strictEqual(formatValue(program.call("main")), "2");
+    assert.deepStrictEqual(asked, ["main"]);
+    assert.include([...program.modules], "std/list");
+    assert.notInclude([...program.modules], "std/json");
+  });
+
   it("reserves std/: no other std path resolves, and the loader cannot shadow one", async () => {
     const telos = await fresh();
     const shadow = memoryModules({

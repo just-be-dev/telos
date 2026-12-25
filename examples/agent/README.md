@@ -1,88 +1,72 @@
-# One agent loop, four tool interfaces
+# Four agents on one library
 
-[agent.telos](agent.telos) runs the conversation. Each demo imports that module
-and supplies a tool interface. A scripted provider makes decisions from the
-catalog and history, so the demos run offline without API keys.
+Each demo imports [lib/agent](../../lib/agent/README.md) and brings its own tools. A script stands in for the model and
+decides from the tools and the conversation, so they run offline and need no API key.
 
 ## Run
 
-Use Node 24 from the repository root. If you need the Wasm module, run
-`node scripts/ensure-wasm.ts` to fetch a matching release or
-`mise run build:wasm` to build locally. Set `TELOS_WASM` to select a specific
-build. The example uses only Node built-ins and the repository's Wasm loader.
+Use Node 24 from the repository root. `mise run build:wasm` builds the Wasm module they run on, and `TELOS_WASM` picks
+another one.
 
 ```sh
 node examples/agent/demo.mjs
 node --test examples/agent/agent.test.mjs
 ```
 
-Each demo records a journal, replays it without a provider or handlers, and
-checks that the two results agree.
-
 | Entry | What to look for |
 | --- | --- |
 | [Coding](coding.telos) | Write, search and read a note in a temporary directory. The directory listing is denied by default. Run `node examples/agent/demo.mjs --ask` to approve it interactively. |
 | [Research](research.telos) | Look up a document and use the returned ID for a second call. |
 | [Calendar](calendar.telos) | Schedule a meeting, read back a list of meetings and count them. The three operations have different answer types. |
-| [Delegation](team.telos) | Ask a specialist to run the same loop with a fresh conversation, a separate turn budget and read-only research tools. |
+| [Delegation](team.telos) | Ask a specialist: the research agent, with a conversation, turns and read-only tools of its own. |
 
 ## Follow a turn
 
-The Node host links an entry, the shared agent module and the standard library
-once. The checked host contract identifies external capabilities and their
-answer types. All tool discovery and dispatch happen in Telos.
-
-For example, the research entry selects its protocol once.
+An agent is a few lines of Telos:
 
 ```telos
-fn run_agent(prompt: String, turns: Int) {
-    agent(prompt, turns, Protocol<Research>.request)
+pub fn run_agent(prompt: String, turns: Int) {
+    let settings = { instructions: "You look things up.", turns: turns }
+    agent.ask(settings, Protocol<Research>.request, prompt)
 }
 ```
 
-1. `Protocol<Research>.request` returns a result containing `Effect<Research>`,
-   so the loop infers `F` as `Research`. It reads `Protocol<F>.catalog(8)` once
-   per run. The checker infers the requirements for dispatch and each answer codec.
-2. Each turn spends one unit of budget before calling `Model.Generate`.
-   The host sends the provider JSON containing `messages` and `tools`.
-   Tools carry the [standard library schemas](../../lib/std/README.md#stdprotocol).
-3. The provider returns a final answer such as `{"answer":"done"}` or a call
-   such as `{"id":"1","name":"Read","args":{"path":"note.txt"}}`.
-   The host checks the envelope and converts arguments to `std/json.Json`.
-   Telos rejects reused IDs and calls `p.request(name, args)` to validate the
-   operation and its arguments before any tool runs.
-4. `perform_encoded(request)` dispatches under the current implementation and
-   encodes the particular answer. The loop appends the assistant call followed
-   by its observation, linked by ID. An answer on the final turn succeeds.
-   A tool call on that turn runs, then the loop returns `TurnLimit`.
+1. The library reads the tools off the effect, once per run. The checker works out what the agent needs from its host:
+   here `Model` and `Research`.
+2. Each turn asks for `Model.Generate`. `modelHost` in [host.ts](../../lib/agent/host.ts) hands the model the
+   instructions, the messages and the tools as plain JSON.
+3. The model answers with a text, such as `{ "text": "done" }`, or with calls, such as
+   `{ "calls": [{ "id": "1", "tool": "Read", "arguments": { "path": "note.txt" } }] }`.
+4. Telos checks the name and the arguments before any tool runs. A call that doesn't fit is refused, and the model reads
+   why on its next turn.
+5. The tool's answer goes back into the conversation under the id of its call.
 
-In the coding demo, `Coding` includes `Workspace` and `Shell`. A request through
-`Coding` needs that full interface. The scoped `Supervised` implementation
-forwards workspace methods and checks `Approval.Ask` before invoking
-`Process.Run`. The provider sees neither capability. The host restricts file
-names to basenames and executes only `ls` or `pwd` directly, even after approval.
+In the coding demo, `Coding` includes `Workspace` and `Shell`. A request through `Coding` needs that full interface. The
+scoped `Supervised` implementation forwards workspace methods and checks `Approval.Ask` before invoking `Process.Run`.
+The model sees neither capability. The host restricts file names to basenames and executes only `ls` or `pwd` directly,
+even after approval.
+
+In the delegation demo, the host has no part in who asks whom. [team.telos](team.telos) imports the research agent and
+answers its own `Delegation` with it.
 
 ## Add a tool
 
-Add an operation to the interface and implement it in the corresponding
-Telos implementation or external handler. For example, the Math fixture in
-[agent.test.mjs](agent.test.mjs) adds `Positive(value: Int) -> Bool` alongside
-`Double(Int) -> Int`. The derived catalog includes both. Their arguments use
-`value` and `arg0` respectively. The loop and provider adapter stay unchanged.
+Add an operation to the effect, and answer it in Telos or in the host. The Math fixture in
+[agent.test.mjs](agent.test.mjs) has `Positive(value: Int) -> Bool` beside `Double(Int) -> Int`. Both are in the
+catalog, with the arguments `value` and `arg0`. Nothing else changes.
 
-The example's [host adapter](wire.mjs) handles the external answer shapes
-used here, including lists and named unions. New external value shapes may
-need a VM adapter. The provider uses the standard codec's externally tagged
-JSON, such as `{"Meeting":["2027-01-08","Design review"]}`. The demo uses
-JavaScript JSON parsing, so integers must be safe JS integers, integral
-numbers become integers, and duplicate object keys collapse during parsing.
+A handler in [environments.mjs](environments.mjs) gets and gives the values of `telos-js`: an `Int` is a `bigint`, `()`
+is `UNIT`, and a case of a union is a `Variant`. The model gets the standard codec's JSON, such as
+`{"Meeting":["2027-01-08","Design review"]}`.
 
-## Replay
+## Going on after a crash
 
-Pass an empty `journal` array to `run` to record each suspension and answer.
-Pass the same prompt and journal with `replay: true` to run again. Each request
-must match the next entry exactly. Missing, changed and unused entries fail.
-The parent records a delegated call's result, so replay never launches a child.
-Journals contain prompts, arguments and results. Treat them as trusted, private
-inputs. This example records completed exchanges in memory and provides no
-crash recovery for an in-flight external action.
+[host.mjs](host.mjs) runs every agent on [a journal](../../docs/compiled-js.md#durable-runs). Give `run` a store that has
+records already and it goes on from there: what's answered isn't asked again. The delegated agent's steps are in the same
+journal. A tool that was called when the process died may have run without an answer on record, and this host calls it
+once more. For one that must not happen twice, look at `attempts` first.
+
+`replay` runs a finished journal again and checks every request against it, without asking the model or a tool. The demos
+do that after each run.
+
+Journals contain prompts, arguments and results. Treat them as private.
