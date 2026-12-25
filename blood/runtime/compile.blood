@@ -67,6 +67,8 @@ pub struct Compiler {
     /// Then the name + 1 of the top-level function being compiled.
     within: u64
     names: Names
+    /// Where the marks start that the run has passed whenever it's here, in this function or clause.
+    stops: Vec<u32>
     units: Vec<UnitFrame>
     /// Registers fixed for the names of alternatives being compiled.
     fixed: Vec<(u64, u64)>
@@ -82,7 +84,7 @@ const LONG_LIST: u64 = 256
 
 /// Compile every body of the loaded program.
 pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
-    let c = Compiler { debug: m.debug.on, within: 0, names: Names.new(), units: [], fixed: [], words: Map.new(), problem: .None }
+    let c = Compiler { debug: m.debug.on, within: 0, names: Names.new(), stops: [], units: [], fixed: [], words: Map.new(), problem: .None }
     for i in 0..m.globals.len() {
         let g = m.globals[i]
         if !is_imm(g, IMM_FN) { continue }
@@ -107,6 +109,7 @@ pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
 
 fn open_unit(mut c: Compiler, unit: u64, inner: bool) {
     let depth: u64 = if inner { top(c).depth + 1 } else { 0 }
+    if c.units.is_empty() { c.stops.clear() }
     c.units.push(UnitFrame { unit, inner, depth, locals: [], next: depth, max: depth, loops: [], code: [], nodes: [], regions: [], labels: [], vars: [] })
 }
 
@@ -197,18 +200,52 @@ fn add_local(mut c: Compiler, l: Local) {
     c.units[i].locals.push(Local { var, ..l })
 }
 
+/// Whether the checker put `node` around an expression, to bind what that needs: the braces of a written block come before
+/// its last expression.
+fn is_wrapper(m: Machine, node: u64) -> bool {
+    if m.code[node] != N_BLOCK || m.code[node + 3] == 0 { return false }
+    let last = m.code[node + 3 + m.code[node + 3].to_u64()].to_u64()
+    m.code[last] == S_EXPR && m.code[m.code[last + 3].to_u64() + 1] == m.code[node + 1]
+}
+
+/// `node` without what the checker put around it.
+fn as_it_was(m: Machine, node: u64) -> u64 {
+    let inner = node
+    loop {
+        let made = m.code[inner] == N_WITH && m.code[inner + 1] == m.code[inner + 2]
+        if made || m.code[inner] == N_COMPLETE || m.code[inner] == N_CAPTURE { inner = m.code[inner + 3].to_u64() } else if is_wrapper(m, inner) {
+            inner = m.code[m.code[inner + 3 + m.code[inner + 3].to_u64()].to_u64() + 3].to_u64()
+        } else { return inner }
+    }
+    inner
+}
+
+/// Have no place to stop before `node`, which is only a part of an expression.
+fn pass_over(m: Machine, mut c: Compiler, node: u64) {
+    if !may_debug() || !c.debug { return }
+    let inner = as_it_was(m, node)
+    if m.code[inner] != N_BLOCK { c.stops.push(extent(m, inner, 0).start) }
+}
+
+/// Whether `s` is a binding of the checker's own, as for what a called function needs. `let (a, b) = ...` has one too, first,
+/// which isn't meant. One for the names of `[k](args) => ...` has the place of the name, and no `let`.
+fn is_made(m: Machine, s: u64) -> bool {
+    if m.code[s] != S_LET || m.code[s + 4].to_u64() == NO_SYM { return false }
+    let name: view str = m.syms[m.code[s + 4].to_u64()]
+    name.starts_with("#") && !name.starts_with("#pattern") && !name.starts_with("#binding") || extent(m, s, 0).len().to_u64() < name.len() + 4
+}
+
 /// A place to stop before `node`, unless its parts have their own.
 fn stop_at(mut m: Machine, mut c: Compiler, node: u64) {
     if !may_debug() || !c.debug { return }
-    let inner = node
-    while m.code[inner] == N_COMPLETE || m.code[inner] == N_CAPTURE { inner = m.code[inner + 3].to_u64() }
-    if m.code[inner] == N_BLOCK && m.code[inner + 3] > 0 || m.code[node + 1] == m.code[node + 2] { return }
-    // A binding of the checker's own, as for what a called function needs. `let (a, b) = ...` has one too, first.
-    if m.code[node] == S_LET && m.code[node + 4].to_u64() != NO_SYM {
-        let name: view str = m.syms[m.code[node + 4].to_u64()]
-        if name.starts_with("#") && !name.starts_with("#pattern") && !name.starts_with("#binding") { return }
-    }
-    m.debug.marks.push(node.to_u32())
+    let inner = as_it_was(m, node)
+    if m.code[inner] == N_BLOCK && m.code[inner + 3] > 0 || m.code[inner + 1] == m.code[inner + 2] { return }
+    if is_made(m, node) { return }
+    let at_ = extent(m, inner, 0)
+    // What a mark was for already, with something around it.
+    if c.stops.contains(at_.start) { return }
+    c.stops.push(at_.start)
+    m.debug.marks.push(inner.to_u32())
     add(mut c, I_MARK, 0, 0, m.debug.marks.len() - 1, node)
 }
 
@@ -642,6 +679,7 @@ fn expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
             add(mut c, I_JOIN, dst, first, ids.len(), node)
         }
         N_BLOCK => {
+            if is_wrapper(m, node) { pass_over(m, mut c, node) }
             let n = m.code[a].to_u64()
             let valued = false
             for i in 0..n {
@@ -930,6 +968,7 @@ fn branch_on(mut m: Machine, mut c: Compiler, node: u64, want: bool, at_: u64, m
 /// Statement `s`, not in tail position. Its bindings stay.
 fn statement(mut m: Machine, mut c: Compiler, s: u64) {
     let k = mark(c)
+    let stops = c.stops.len()
     stop_at(mut m, mut c, s)
     let e = m.code[s + 3].to_u64()
     match m.code[s] {
@@ -950,6 +989,8 @@ fn statement(mut m: Machine, mut c: Compiler, s: u64) {
                     if placed { add(mut c, I_INT, r + 1, 0, 0, s) }
                 }
                 free_to(mut c, next)
+                // What was passed over in it is still to come.
+                if may_debug() && c.debug && is_made(m, s) { c.stops.truncate(stops) }
                 return add_local(mut c, Local { sym: x, reg: r, mutable: m.code[s + 5] == 1, boxed, placed, lent: false, may_err: may_err(m, e), known: HOLE })
             }
             effect(mut m, mut c, e)
@@ -1254,6 +1295,7 @@ fn with_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
     let alias = m.code[node + 5].to_u64()
     if alias != NO_SYM { add_local(mut c, plain(alias, reg(mut c), false)) }
     let params = top(c).next
+    pass_over(m, mut c, m.code[node + 3].to_u64())
     tail(mut m, mut c, m.code[node + 3].to_u64())
     close_unit(mut m, mut c, params, 0)
 }
@@ -1270,6 +1312,8 @@ fn match_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, last: bool) 
     for i in 0..m.code[node + 4].to_u64() {
         if !open { break }
         let k = mark(c)
+        // The arms may be copies of one.
+        let stops = c.stops.len()
         let missed: Vec<u64> = []
         match_whole(mut m, mut c, m.code[node + 5 + 3 * i].to_u64(), src, node, mut missed)
         let guard = m.code[node + 6 + 3 * i].to_u64()
@@ -1280,6 +1324,7 @@ fn match_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, last: bool) 
             expr(mut m, mut c, body, dst, NO_CAP)
             ends.push(jump(mut c, node))
         }
+        c.stops.truncate(stops)
         restore(mut c, k)
         open = !missed.is_empty()
         aim_all(mut c, missed, here(c))

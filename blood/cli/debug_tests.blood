@@ -75,7 +75,7 @@ test "a session stands where a defect is raised, with everything there" {
         assert seen == """
 #1 d.telos:6:14 in main
   6 | fn main() { (rate(3) given Fees) given Zero }
-#6 d.telos:2:32 in impl Fees
+#4 d.telos:2:32 in impl Fees
   2 | impl Fees for Rate { Now => 10 / Bank.Take(4) }
 The run fails here.
 d.telos:2:32: error[division-by-zero]: Division by zero in /
@@ -89,15 +89,15 @@ d.telos:2:32: error[division-by-zero]: Division by zero in /
     d.telos:6:14 in main: rate(3)
     x = 3
     Bank: impl Zero, installed at d.telos:6:14
-#5 d.telos:2:29 in impl Fees
+#3 d.telos:2:29 in impl Fees
   2 | impl Fees for Rate { Now => 10 / Bank.Take(4) }
-#6 d.telos:2:32 in impl Fees
+#4 d.telos:2:32 in impl Fees
   2 | impl Fees for Rate { Now => 10 / Bank.Take(4) }
 The run fails here.
 d.telos:2:32: error[division-by-zero]: Division by zero in /
     5:44  Rate.Now  in rate, answered by impl Fees
     6:14  rate(3)   in main
-#6 d.telos:1:33 in impl Zero
+#4 d.telos:1:33 in impl Zero
   1 | impl Zero for Bank { Take(_) => 0 }
 The run ends after this, with a defect: Division by zero in /
 """
@@ -149,6 +149,57 @@ fn main() { first(Protocol<Files>.request, "Size") }
   12 |         Err(_) => 0
   > d.telos:12:19 in first: 0
     d.telos:15:13 in main: first(Protocol<Files>.request, "Size")
+"""
+    }
+}
+
+/// An implementation for any effect is copied for each, with a clause for each operation.
+const COPIES: str = """
+effect Rate =
+    | Now(x: Int) -> Int
+    | Set(to: Int) -> ()
+impl Fixed for Rate {
+    Now(x) => x
+    Set(_) => ()
+}
+impl Passed<F> for F requires F {
+    [k](args) => {
+        let n = once(1)
+        let answer = Effect.perform(Effect<F>.[k](args))
+        answer
+    }
+}
+fn once(x: Int) -> Int { x }
+fn work() -> Int requires Rate { Rate.Now(1) }
+fn main() {
+    let a = (work() given Passed<Rate>) given Fixed
+    a
+}
+"""
+
+test "a step goes through code that is copied for an effect as it was written" {
+    provide { std.os.Libc } {
+        let seen = debugged(COPIES, ["d.telos"], ["s", "s", "s", "s", "calls", "s", "s", "s"])
+        assert seen == """
+#1 d.telos:18:5 in main
+  18 |     let a = (work() given Passed<Rate>) given Fixed
+#2 d.telos:16:34 in work
+  16 | fn work() -> Int requires Rate { Rate.Now(1) }
+#3 d.telos:10:9 in impl Passed<Rate>
+  10 |         let n = once(1)
+#4 d.telos:15:26 in once
+  15 | fn once(x: Int) -> Int { x }
+#5 d.telos:11:9 in impl Passed<Rate>
+  11 |         let answer = Effect.perform(Effect<F>.[k](args))
+  > d.telos:11:9 in impl Passed<Rate>: let answer = Effect.perform(Effect<F>.[k](args))
+    d.telos:16:34 in work: Rate.Now(1), which it asked for
+    d.telos:18:14 in main: work()
+#6 d.telos:5:15 in impl Fixed
+  5 |     Now(x) => x
+#7 d.telos:12:9 in impl Passed<Rate>
+  12 |         answer
+#8 d.telos:19:5 in main
+  19 |     a
 """
     }
 }
@@ -331,7 +382,7 @@ test "a run looks the same from both sides" {
                 if s.ending().is_some() { break }
                 seen.push(picture(s))
             }
-            assert seen.len() > 9
+            assert seen.len() > 8
             // Step by step to the start, then here and there.
             let n = seen.len() - 1
             while n > 1 {

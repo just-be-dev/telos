@@ -83,9 +83,21 @@ pub fn Level.span(l: Level, m: Machine) -> Option<core.Span> {
     if s.is_empty() { .None } else { .Some(s) }
 }
 
-/// The whole of expression `node`: a call has the span of its `(`, and a member that of its name.
+/// More than any expression takes: the checker gives the parts of a copy the places they were written at, but ends of their
+/// own (check/members.blood).
+const COPIED: u64 = 1 << 30
+
+fn is_copied(m: Machine, node: u64) -> bool { m.code[node + 2] > m.code[node + 1] && (m.code[node + 2] - m.code[node + 1]).to_u64() >= COPIED }
+
+/// The whole of expression `node`: a call has the span of its `(`, and a member that of its name. Of a copy only the place
+/// is right, and what ends it is the end of its last part.
 fn extent(m: Machine, node: u64, depth: u64) -> core.Span {
     let whole = core.Span { start: m.code[node + 1], end: m.code[node + 2] }
+    if is_copied(m, node) {
+        let sym = if m.code[node] == N_VAR { arg(m, node, 0) } else if m.code[node] == N_MEMBER { arg(m, node, 1) } else { NO_SYM }
+        let written: str = if sym == NO_SYM { "" } else { as_written(m.syms[sym]) ?? "" }
+        whole.end = whole.start + std.num.max(written.len(), 1).to_u32()
+    }
     if depth == 16 { return whole }
     let parts: Vec<u64> = []
     match m.code[node] {
@@ -96,6 +108,7 @@ fn extent(m: Machine, node: u64, depth: u64) -> core.Span {
         N_MEMBER | N_FIELD | N_OPT_FIELD | N_PROPAGATE | N_FORWARD | N_ABSENT => parts.push(arg(m, node, 0))
         N_WITH | N_INDEX | N_COALESCE => parts = [arg(m, node, 0), arg(m, node, 1)]
         N_BINARY => parts = [arg(m, node, 1), arg(m, node, 2)]
+        S_EXPR => parts = [arg(m, node, 0)]
         _ => {}
     }
     // What the checker added has an empty span, or that of something else.
@@ -121,23 +134,34 @@ fn as_written(name: str) -> Option<str> {
     if n == 0 { .None } else { .Some(name[..n].clone()) }
 }
 
-/// What the code at `at_` is part of, as `impl Memory` or `total`, or "" if that has no name.
+/// What the code at `at_` is part of, as `impl Memory` or `total`, or "" if that has no name. Of all that cover it, the one
+/// that starts last: a copy that the checker made ends anywhere.
 pub fn owner_name(m: Machine, at_: u32) -> str {
+    let best: str = ""
+    let from: u32 = 0
     for d in 0..m.defs.len() {
-        let here = covers(m, m.defs[d].setup, at_) || covers(m, m.defs[d].done_body, at_)
-        for c in m.defs[d].clauses { if covers(m, c.body, at_) { here = true } }
-        if here && as_written(m.syms[m.defs[d].name]) is .Some(name) {
+        let bodies: Vec<u64> = [m.defs[d].setup, m.defs[d].done_body]
+        for c in m.defs[d].clauses { bodies.push(c.body) }
+        for b in bodies {
+            if !covers(m, b, at_) || !best.is_empty() && m.code[b + 1] <= from { continue }
+            let .Some(name) = as_written(m.syms[m.defs[d].name]) else { continue }
             // One without a name is `impl Clock` already, by its effect.
-            return if m.defs[d].machine { core.the_machine(name) } else if name.starts_with("impl ") { name } else { "impl $name" }
+            best = if m.defs[d].machine { core.the_machine(name) } else if name.starts_with("impl ") { name } else { "impl $name" }
+            from = m.code[b + 1]
         }
     }
     for g in m.globals {
         if !is_imm(g, IMM_FN) { continue }
         let fun = fun_of(m, g >> 8)
         let name = m.code[fun + FN_NAME].to_u64()
-        if name != NO_SYM && covers(m, m.code[fun + FN_BODY].to_u64(), at_) && as_written(m.syms[name]) is .Some(written) { return written }
+        let body = m.code[fun + FN_BODY].to_u64()
+        if name == NO_SYM || !covers(m, body, at_) || !best.is_empty() && m.code[body + 1] <= from { continue }
+        if as_written(m.syms[name]) is .Some(written) {
+            best = written
+            from = m.code[body + 1]
+        }
     }
-    ""
+    best
 }
 
 /// The rows of `ls`: each place, and what it is in.

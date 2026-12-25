@@ -129,6 +129,29 @@ Division by zero in /
 """
 }
 
+test "a copy of an implementation for any effect doesn't take in the code after it" {
+    let text = """
+effect Rate =
+    | Now(x: Int) -> Int
+impl Fixed for Rate { Now(x) => x }
+impl Shared<F> for F requires F {
+    [k](args) => {
+        let answer = Effect.perform(Effect<F>.[k](args))
+        let _ = 1 / 0
+        answer
+    }
+}
+fn work() -> Int requires Rate { Rate.Now(1) }
+fn main() { (work() given Shared<Rate>) given Fixed }
+"""
+    let x = linked(text)?.start("main", [], [], no_limits())?
+    assert way_of(text, mut x) == """
+Division by zero in /
+11:34 Rate.Now(1) | in work, answered by impl Shared<Rate>
+12:14 work() given Shared<Rate> | in main
+"""
+}
+
 test "a function that a tail call took off the stack is named, but only the last of several" {
     let text = """
 fn a(n: Int) -> Int { 1 / n }

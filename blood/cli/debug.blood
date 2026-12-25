@@ -57,10 +57,10 @@ pub struct Debugger {
     pub busy: bool
 }
 
-/// Let runs pass the statements of the library.
+/// Let runs pass the statements of the library, and of what the checker wrote, such as the function that makes a request.
 pub fn hide_library(mut s: telos.exec.Script) {
     let sources = sources_of(s)
-    let hidden = [in_library(sources, m) for m in s.program.marks()]
+    let hidden = [in_library(sources, m) || s.program.owner_of(m).is_empty() for m in s.program.marks()]
     s.program.hide_marks(hidden)
 }
 
@@ -111,13 +111,18 @@ fn Debugger.task(d: Debugger) -> str {
     "0"
 }
 
-/// The calls on its stack, without the library's.
+/// The calls on its stack, without the library's and those of what the checker wrote.
 fn Debugger.calls(d: Debugger) -> Vec<embed.Call> {
     let sources = sources_of(d.script)
-    [c.clone() for c in d.session.run().calls(d.task(), 2 * MAX_SHOWN_CALLS) if c.span is .Some(s) && !in_library(sources, s)]
+    [c.clone() for c in d.session.run().calls(d.task(), 2 * MAX_SHOWN_CALLS) if c.span is .Some(s) && !in_library(sources, s) && !c.name.is_empty()]
 }
 
-fn in_library(sources: core.SourceMap, s: core.Span) -> bool { if sources.locate(s.start) is .Some(at) { sources.files[at.file].source.name.starts_with("std/") } else { true } }
+/// What is built in, such as going through a list, comes after every source.
+fn in_library(sources: core.SourceMap, s: core.Span) -> bool {
+    let .Some(at) = sources.locate(s.start) else { return true }
+    let source: view core.Source = sources.files[at.file].source
+    source.name.starts_with("std/") || at.offset == source.len()
+}
 
 /// Where the run stands, and what the step changed.
 fn Debugger.here(mut d: Debugger) -> str {
