@@ -20,7 +20,7 @@ effect Files =
     | Write(path: String, content: String) -> ()
 
 fn edit(turns: Int, conversation: List<Message>) {
-    let settings = { instructions: "You edit files.", turns: turns }
+    let settings = { instructions: "You edit files.", turns }
     agent.run(settings, Protocol<Files>.request, conversation)
 }
 
@@ -43,11 +43,11 @@ impl Untouched for Files requires Assert {
 // --- models ---------------------------------------------------------------------------
 
 fn says(text: String) -> Reply {
-    { text: text, calls: [] }
+    { text, calls: [] }
 }
 
 fn uses(id: String, tool: String, arguments: List<(String, Json)>) -> Reply {
-    { text: "", calls: [{ id: id, tool: tool, arguments: Object(arguments) }] }
+    { text: "", calls: [{ id, tool, arguments: Object(arguments) }] }
 }
 
 fn reads(id: String) -> Reply {

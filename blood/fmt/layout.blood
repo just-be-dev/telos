@@ -144,7 +144,7 @@ pub fn layout(tokens: Vec<syntax.LayoutToken>) -> str {
     let after_open = false
     for i in 0..tokens.len() {
         let role = tokens[i].role
-        if role == .ClosureParen || role == .ImportDot || leads[i] == .Dropped { continue }
+        if role == .ClosureParen || role == .ImportDot || role == .FieldRepeat || leads[i] == .Dropped { continue }
         if previous is .Some(p) {
             let closing = closes(tokens[i])
             let empty = tokens[p].role == .BlockOpen && role == .BlockClose

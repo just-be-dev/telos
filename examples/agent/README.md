@@ -26,7 +26,7 @@ An agent is a few lines of Telos:
 
 ```telos
 pub fn run_agent(prompt: String, turns: Int) {
-    let settings = { instructions: "You look things up.", turns: turns }
+    let settings = { instructions: "You look things up.", turns }
     agent.ask(settings, Protocol<Research>.request, prompt)
 }
 ```

@@ -14,20 +14,26 @@ fn Parser.record_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     p.enter()?
     let start = p.next().span.start
     let entries: Vec<ast.RecordEntry> = []
+    // The fields that repeat their name.
+    let repeats: Vec<u64> = []
     while !p.is_sym(.RBrace) {
         if p.is_sym(.DotDot) {
             let _ = p.next()
             entries.push(.Spread(p.expression()?))
         } else {
+            let at = p.pos
             let name = p.field_label()?
             let value = if name.label().is_none() && (p.is_sym(.Comma) || p.is_sym(.RBrace)) { variable(name) } else {
                 let _ = p.expect_sym(.Colon)?
                 p.expression()?
             }
+            if value.kind is .Var(v) { if v == name.name { repeats.push(at) } }
             entries.push(.Field { name: move name, value: move value })
         }
         p.comma_unless(.RBrace)?
     }
+    // `{ x }` is a block.
+    for at in repeats { p.mark_repeat(at, entries.len() > 1) }
     let _ = p.expect_sym(.RBrace)?
     p.depth -= 1
     p.header = saved

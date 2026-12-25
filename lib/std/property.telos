@@ -175,8 +175,8 @@ fn counterexample(case: Int, end: Shrink) -> Search {
         _ => ""
     }
     Search.Counterexample({
-        case: case,
-        message: message,
+        case,
+        message,
         inputs: end.best.notes,
         tape: end.best.tape,
         shrinks: end.shrinks,
@@ -217,7 +217,7 @@ impl DrawingFrom(from: Source) for Draw {
     Pick(bound), resume => {
         bound < 1 ? {
             let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
-            { verdict: verdict, tape: tape, notes: notes, rest: source, fits: fits }
+            { verdict, tape, notes, rest: source, fits }
         } ?? {
             let answer = next(source, bound)
             source = answer.rest
@@ -230,9 +230,9 @@ impl DrawingFrom(from: Source) for Draw {
         notes = [..notes, line]
     }
     Discard, _ => {
-        { verdict: Verdict.Gave_up, tape: tape, notes: notes, rest: source, fits: fits }
+        { verdict: Verdict.Gave_up, tape, notes, rest: source, fits }
     }
-    return(verdict) => { verdict: verdict, tape: tape, notes: notes, rest: source, fits: fits }
+    return(verdict) => { verdict, tape, notes, rest: source, fits }
 }
 
 fn run_from(source: Source, body: fn() -> () requires { Draw, Assert }) -> Run {
@@ -257,7 +257,7 @@ fn next(source: Source, bound: Int) -> { value: Int, rest: Source, fits: Bool } 
             None => { value: 0, rest: source, fits: false }
             Some(entry) => {
                 let value = clamp(entry, 0, bound - 1)
-                { value: value, rest: Source.Tape(recorded, at + 1), fits: value == entry }
+                { value, rest: Source.Tape(recorded, at + 1), fits: value == entry }
             }
         }
         Random(state) => {
