@@ -1,4 +1,5 @@
-/// The pieces that integer patterns are divided into (telos-syntax's tests/ranges.rs), and the order
+/// The pieces that integer patterns are divided into (telos-syntax's tests/ranges.rs), what a `match` or a machine
+/// covers when constructors are inside other types, and the order
 /// in which functions that call each other are checked (telos-check's checker/mod.rs).
 namespace check
 
@@ -22,6 +23,59 @@ test "intervals are split at every boundary" {
     // Empty cuts are ignored; an empty case has no pieces.
     assert pieces(.None, [within(3, 1)]) == ""
     assert pieces(.Some(within(3, 1)), cuts) == ""
+}
+
+/// The errors of a program, without where they are, or "verified".
+fn said(text: str) -> str {
+    let shown = verdict(text)
+    let out = [d[(d.find("error[") ?? 0)..].clone() for d in shown.split("; ") if d.contains("error[") || d.contains("incomplete[")]
+    if out.is_empty() && shown.ends_with("verified") { "verified" } else { std.text.join(out, "\n") }
+}
+
+fn uncovered(what: str) -> str { "error[non-exhaustive]: This match does not cover $what" }
+
+const ERRORS: str = "error Lost(id: Int)\nerror Slow\n"
+
+/// What the checker says of a match on a `t` with these arms.
+fn told(decls: str, t: str, arms: Vec<str>) -> str { said("$ERRORS${decls}fn f(x: $t) -> Int {\n  match x {\n${std.text.join(arms, "\n")}\n  }\n}\n") }
+
+test "a match on errors inside a record, a case or a request handles each set" {
+    assert told("", "{ n: Int, r: Result<Int, Lost> }", ["{ r: Ok(p) } => p", "{ r: Err(Lost(i)) } => i"]) == "verified"
+    assert told("", "{ n: Int, r: Result<Int, Lost | Slow> }", ["{ r: Ok(p) } => p", "{ r: Err(Lost(i)) } => i"]).starts_with(uncovered("{ r: Err(Slow) }"))
+    let line = "type Line = | Priced(Int, Result<Int, Lost | Slow>) | Free\n"
+    let arms: Vec<str> = ["Ok(Priced(_, Ok(p))) => p", "Ok(Priced(_, Err(Lost(i)))) => i", "Ok(Free) => 0", "Err(Lost(i)) => i"]
+    assert told(line, "Result<Line, Lost>", arms).starts_with(uncovered("Ok(Priced(_, Err(Slow)))"))
+    arms.push("Ok(Priced(_, Err(Slow))) => 1")
+    assert told(line, "Result<Line, Lost>", arms) == "verified"
+    let store = "effect Store = | Put(r: Result<Int, Lost | Slow>) -> Int | Size -> Int\n"
+    let asked: Vec<str> = ["Store.Size => 0", "Store.Put(Ok(n)) => n", "Store.Put(Err(Lost(i))) => i"]
+    assert told(store, "Effect<Store, Int>", asked).starts_with(uncovered("Store.Put(Err(Slow))"))
+    asked.push("Store.Put(Err(Slow)) => 1")
+    assert told(store, "Effect<Store, Int>", asked) == "verified"
+}
+
+test "errors of two inferred sets in one match" {
+    // Each set gets no error besides the ones the arms name, so the call that has another is refused.
+    let f = "fn f(a, b) { match (a, b) {\n  (Ok(_), Ok(_)) => 0\n  (Err(Lost(_)), _) => 1\n  (_, Err(Slow)) => 2\n} }\n"
+    assert said("$ERRORS${f}fn g(a: Result<Int, Lost>, b: Result<Int, Slow>) -> Int { f(a, b) }\n") == "verified"
+    assert said("$ERRORS${f}fn g(a: Result<Int, Slow>, b: Result<Int, Slow>) -> Int { f(a, b) }\n").starts_with("error[undeclared-error]")
+    assert said("$ERRORS${f}fn g(a: Result<Int, Lost>, b: Result<Int, Lost>) -> Int { f(a, b) }\n").starts_with("error[undeclared-error]")
+}
+
+test "a case has the family of its position" {
+    // Both types have a Dot.
+    let both = "type Shape = | Dot\ntype Size = | Dot | Tall\nerror Wrong(size: Size)\n"
+    assert told(both, "List<Size>", ["[] => 0", "[Dot, ..] => 1"]).starts_with(uncovered("[Tall, ..]"))
+    assert told(both, "List<Size>", ["[] => 0", "[Dot, ..] => 1", "[Tall, ..] => 2"]) == "verified"
+    assert told(both, "Result<Shape, Wrong>", ["Ok(Dot) => 0", "Err(Wrong(Dot)) => 1"]).starts_with(uncovered("Err(Wrong(Tall))"))
+    assert said("${both}fn f(r) -> Int {\n  let n: Int = r.n\n  let s: Size = r.size\n  match r { { size: Dot } => n }\n}\n").starts_with(uncovered("{ size: Tall }"))
+}
+
+test "a machine's clauses cover the arguments of an operation" {
+    let till = "type Coin = | Penny | Dime(Int)\ntype Money = | ..Coin | Note(Int)\neffect Till = | Pay(m: Money) -> Int | Send(r: Result<Int, Lost | Slow>) -> Int\nmachine Drawer for Till {\n  state = Int\n  initial 0\n  t, Pay(Penny) => (t + 1, t)\n  t, Pay(Dime(k)) => (t + k, t)\n  t, Send(Ok(k)) => (t, k)\n  t, Send(Err(Lost(k))) => (t, k)\n"
+    assert said("$ERRORS$till  t, Pay(Note(k)) => (t + k, t)\n  t, Send(Err(Slow)) => (t, 0)\n}\n") == "verified"
+    assert said("$ERRORS$till  t, Pay(Note(k)) => (t + k, t)\n}\n") == "error[non-exhaustive]: machine Drawer does not handle Till.Send(Err(Slow)) in state _"
+    assert said("$ERRORS$till  t, Send(Err(Slow)) => (t, 0)\n}\n") == "error[non-exhaustive]: machine Drawer does not handle Till.Pay(Note(_)) in state _"
 }
 
 test "a group of functions comes after the ones it calls" {

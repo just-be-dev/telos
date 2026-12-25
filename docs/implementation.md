@@ -88,8 +88,8 @@ request patterns), `File.open`, and the Wasm ABI (`telos_abi_version` is `5`).
   not portable to another implementation.
 - **Scoped state** is checked across aliasing, forced collection and replay (`ownership/state-counter-aliases`).
 - **Checker limits.** Some programs report `incomplete` and are refused (generic
-  `==`, `given` over a generic value, mixed error sets in one `match`, failures in
-  setup); local mutation escape checking is conservative (per frame, no alias analysis). Full lists:
+  `==`, `given` over a generic value, errors matched where no error set is known,
+  failures in setup); local mutation escape checking is conservative (per frame, no alias analysis). Full lists:
   [checker coverage](checker-coverage.md). `telos check --types` prints
   callable types without their rows, which hides inferred effects.
 - **Not in the JS module:** journals and recovery.

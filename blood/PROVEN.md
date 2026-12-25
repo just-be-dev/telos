@@ -14,7 +14,7 @@ Nothing here is a proof about every Telos program, and none of it proves that th
 
 | Part | Proven | Searched | Not checked |
 |---|---|---|---|
-| [`match`](matches/README.md): covered, reachable, the right arm runs | 34,689 matches: every list of up to 3 or 4 arms over 17 small types, of up to 1, 2 or 4 arms over 4 types with lists in them, and of up to 2 or 3 arms on inferred errors | 24,180 matches on lists of lists, 1,600 random ones with up to 8 arms and guards | records, operations in patterns, guards with effects |
+| [`match`](matches/README.md): covered, reachable, the right arm runs | 36,573 matches: every list of up to 3 or 4 arms over 18 small types, of up to 1, 2 or 4 arms over 4 types with lists in them, and of up to 2 or 3 arms on inferred errors | 24,180 matches on lists of lists, 1,600 random ones with up to 8 arms and guards | records, operations in patterns, guards with effects |
 | [Handlers and continuations](effects/README.md): what the checker accepts never goes wrong, and gives the values and requests the spec says | 23,787 programs: every one out of a few constructs, up to 4 to 6 of them | 837,789 larger ones, once | machines, tasks, completion clauses, generic effects, effects with more than one operation |
 | [What stays in its scope](lifetimes/README.md): nothing that only works in a scope gets out of it | 14,291 programs: 20 sources, up to one of 48 steps, 19 ways out | 340,000 of the 3.5 million with two steps | three steps, a continuation given to a task, machines, modules |
 | [Tasks in one scope](tasks/README.md): how the scope ends | 876 programs with up to 3 children, in every order of answers | | see the next row |

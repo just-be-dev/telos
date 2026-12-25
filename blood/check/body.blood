@@ -395,16 +395,10 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
             c.point(before, .Operation(effect.name.clone(), op.name.clone()))
             continue
         }
-        c.settle(mut rows)
         let columns: Vec<Ty> = [state.clone()]
         for t in op.params { columns.push(t.clone()) }
-        let clashes = c.clashing_cases(columns)
-        let ctors = ctor_infos(c.ctors)
-        if !clashes.is_empty() {
-            rows = c.rows_told_apart(rows, columns, clashes)
-            ctors = c.base_ctors(columns, clashes)
-        }
-        let result = try analyze(rows, [], ctors, c.widths, true, true)
+        // The error sets of a machine's state and of declared operations are all written.
+        let result = try c.exhaustiveness(CoverageInput { rows, guarded: [], columns, span: d.span, known: [], literals_complete: true })
         if result is .Err(e) { c.error(PATTERN, e.reason.clone(), d.clauses[at[0]].span) }
         let .Ok(r) = result else { continue }
         if !r.unreachable.is_empty() {

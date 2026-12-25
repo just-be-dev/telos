@@ -1143,19 +1143,17 @@ fn Checker.narrow_errors(mut c: Checker, arm: ast.MatchArm, earlier: Vec<Vec<ast
     c.error_binders(pattern, mut names)
     if names.is_empty() || earlier.is_empty() { return }
     let span = pattern.span
-    let before = earlier.clone()
-    c.settle(mut before)
-    let ctors = c.base_ctors(columns, c.clashing_cases(columns))
     let rest: Vec<str> = []
     for name in raised {
         let args: Vec<ast.Pattern> = []
         for _ in c.store.error_fields(name) { args.push(ast.Pattern { kind: .Wild, span }) }
         let inner = ast.Pattern { kind: .Ctor { name: ast.Ident { name: name.clone(), span }, args }, span }
         let probe = ast.Pattern { kind: .Ctor { name: ast.Ident { name: "Err", span }, args: [inner] }, span }
-        let rows = before.clone()
-        rows.push([probe])
+        let f = Families.new([])
+        let rows = [c.normalize_all(e, columns, mut f) for e in earlier]
+        rows.push(c.normalize_all([probe], columns, mut f))
         let covered = false
-        if (try analyze(rows, guarded, ctors, c.widths, false, true)).ok() is .Some(r) { covered = r.unreachable.contains(earlier.len()) }
+        if (try analyze(rows, guarded, f, false, f.rows)).ok() is .Some(r) { covered = r.unreachable.contains(earlier.len()) }
         if !covered { rest.push(name.clone()) }
     }
     if rest.len() == raised.len() { return }

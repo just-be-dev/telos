@@ -59,6 +59,7 @@ test "every match on Bool??" { assert all_lists(.Option([.Option([.Bool])]), 2, 
 test "every match on Result<Bool, A>" { assert all_lists(.Result([.Bool], ["A"]), 2, 4) == 1554 }
 test "every match on Result<Unit, A | B>" { assert all_lists(.Result([.Tuple([])], ["A", "B"]), 2, 3) == 819 }
 test "every match on Result<Bool, A | B>" { assert all_lists(.Result([.Bool], ["A", "B"]), 3, 3) == 1110 }
+test "every match on Result<Result<Unit, A>, A | B>" { assert all_lists(.Result([.Result([.Tuple([])], ["A"])], ["A", "B"]), 3, 3) == 1884 }
 test "every match on Nat" { assert all_lists(named("Nat"), 2, 4) == 780 }
 test "every match on Nat, deeper" { assert all_lists(named("Nat"), 3, 3) == 399 }
 // 6,174 together: a test may take 30 seconds.

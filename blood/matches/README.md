@@ -35,7 +35,7 @@ no pattern names, one value past that depth and the lists up to the longest that
 
 | Test | Matches |
 |---|---|
-| `closed_tests.blood` | every list of up to 3 or 4 arms over 17 small types: 18,985; and of up to 1, 2 or 4 arms over 4 types with lists in them: 6,821 |
+| `closed_tests.blood` | every list of up to 3 or 4 arms over 18 small types: 20,869; and of up to 1, 2 or 4 arms over 4 types with lists in them: 6,821 |
 | `closed_tests.blood` | 24,180 more on `List<List<Unit>>`, a 64th for each seed |
 | `open_tests.blood` | every list of up to 3 arms (matched directly) or 2 (the other ways but the last two), for each set of errors a caller declares: 8,883 |
 | `drawn_tests.blood` | 800 random ones of each kind, with up to 8 arms, alternatives, `as` and guards |
@@ -44,10 +44,6 @@ no pattern names, one value past that depth and the lists up to the longest that
 random ones are made smaller before they're reported, with a token that runs the same one again.
 
 Records, effect operations in patterns and guards that perform effects aren't tried.
-
-## Known
-
-- The checker says that it leaves out patterns naming errors of a result inside a result, so those aren't compared.
 
 ## Seeded bugs
 
