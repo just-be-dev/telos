@@ -40,7 +40,7 @@ fn start_actor(mut m: Machine, config: u64, f: u64, site: u64) fails { Trap } {
     let explicit = !m.defs[def].machine && m.defs[def].done_pattern != 0
     if !m.defs[def].machine { for i in 0..m.defs[def].clauses.len() { if m.defs[def].clauses[i].resume != NO_SYM { explicit = true } } }
     if explicit {
-        fail trap(mut m, "unsupported", "actor runs implementations whose clauses return their answers; ${describe_def(m, def)} has a an explicit continuation or completion clause (§9.4.2, provisional)", site)
+        fail trap(mut m, "unsupported", "actor runs implementations whose clauses return their answers; ${describe_def(m, def)} has an explicit continuation or completion clause (§9.4.2, provisional)", site)
     }
     ensure_tasks(mut m)?
     let id = current_task(mut m)?

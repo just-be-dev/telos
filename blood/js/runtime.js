@@ -3904,7 +3904,7 @@ function startActor(config, f, site) {
   if (!def.machine && (def.done !== null || def.explicit)) {
     throw trap(
       "unsupported",
-      `actor runs implementations whose clauses return their answers; ${describeDef(def)} has a an explicit continuation or completion clause (§9.4.2, provisional)`,
+      `actor runs implementations whose clauses return their answers; ${describeDef(def)} has an explicit continuation or completion clause (§9.4.2, provisional)`,
       site,
     );
   }

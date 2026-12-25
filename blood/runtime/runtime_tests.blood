@@ -120,3 +120,14 @@ test "a queued call is withdrawn when its caller is cancelled" {
     offer_receive(m, mut r, mb, 0)
     assert(commit(mut m, move r).kind == W_NONE)
 }
+
+test "an actor says which implementation it can't run" {
+    let m = loaded("""
+    effect Ask = Get -> Int
+    impl Explicit for Ask { Get, k => k(1) }
+    fn go(h: Impl<Ask>) -> Int { actor(h, fn { Ask.Get }) }
+    fn main() -> Int { go(Explicit) }
+    """)
+    let said = finish(mut m, std.u64.MAX)
+    assert(said.contains("impl Explicit has an explicit continuation or completion clause"))
+}
