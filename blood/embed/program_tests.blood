@@ -2037,6 +2037,12 @@ test "a request of Wait is taken apart by a match" {
     rejected("$name    }\n}\n$main", "This match does not cover Wait.Choose(_)")
 }
 
+test "a program's own Wait hides the prelude's, and a type of that name doesn't" {
+    assert run("machine Wait {\n    effect = Open -> Int\n    state = Int\n    initial 5\n    n, Open => (n + 1, n + 1)\n}\nfn main() { Wait.Open given Wait }\n") == "6"
+    assert rejection("type Wait = | Long | Short\nfn main() { Wait.Sleep(1) }\n") == ""
+    assert (try program("type Wait = | Long | Short\nfn main() { Wait.Sleep(1) }\n")).ok() is .Some(p) && p.grantable == ["Wait"]
+}
+
 test "a machine takes a record apart by different fields" {
     assert run("effect E = Get(r: { on: Bool, loud: Bool }) -> Int\nmachine M for E {\n    state = Int\n    initial 0\n    n, Get({ on: false }) => (n, 0)\n    n, Get({ loud: false }) => (n, 1)\n    n, Get({ on: true, loud: true }) => (n, 2)\n}\nfn main() { (E.Get({ on: true, loud: true }), E.Get({ on: true, loud: false })) given M }\n") == "(2, 1)"
 }

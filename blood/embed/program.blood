@@ -51,9 +51,7 @@ pub fn Program.of_loaded(move m: rt.Machine, checked: ir.CheckedProgram) -> Prog
 /// The effects that a host of `checked` may grant, sorted.
 pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
     let effects: Vec<str> = []
-    let wait = true
     for d in checked.program.decls {
-        if d.name().name == "Wait" { wait = false }
         match d {
             // The prelude's traversal effects (§2.2, §2.3.8) are answered by evidence, never by a host.
             .Effect(e) => if e.name.name != "Iterate" && e.name.name != "Reverse" { effects.push(e.name.name.clone()) }
@@ -62,7 +60,7 @@ pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
         }
     }
     // The provisional prelude `Wait` (§9.5), unless the program names its own.
-    if wait { effects.push("Wait") }
+    if !checked.program.hides("Wait") { effects.push("Wait") }
     effects.sort()
     effects.dedup()
     effects

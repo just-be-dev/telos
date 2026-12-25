@@ -116,10 +116,8 @@ fn op_def(mut m: Machine, c: ast.OpCase, p: ast.Program, aliases: Map<str, u64>)
 fn load_effects(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
     let aliases: Map<str, u64> = Map.new()
     let direct: Map<str, Vec<str>> = Map.new()
-    let wait = false
     for i in 0..p.decls.len() {
         let d = p.decls[i]
-        if d.name().name == "Wait" { wait = true }
         if d is .Type(t) && t.body is .Alias(_) { aliases.insert(t.name.name.clone(), i) }
         if d is .Effect(e) {
             let names: Vec<str> = []
@@ -131,7 +129,7 @@ fn load_effects(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
         if d is .Effect(e) { load_effect(mut m, mut lw, e, p, aliases, direct) }
         if d is .Machine(x) && x.inline_effect is .Some(e) { load_effect(mut m, mut lw, e, p, aliases, direct) }
     }
-    if !wait { load_wait(mut m, mut lw) }
+    if !p.hides("Wait") { load_wait(mut m, mut lw) }
 }
 
 /// The request-pattern constructor `Effect.Op` (spec §5.9.1).
