@@ -37,6 +37,7 @@ enum TokenType {
   TRANSFER_VALUE,
   FORWARD_STAR,
   MODULE_TEXT,
+  MEMBER_DOT,
   ERROR_SENTINEL,
 };
 
@@ -56,6 +57,10 @@ void tree_sitter_telos_external_scanner_deserialize(void *payload, const char *b
   (void)length;
 }
 
+static bool is_word(int32_t c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
 bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
   (void)payload;
   // During error recovery every symbol is valid; let the internal lexer work.
@@ -66,7 +71,7 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
       !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR] && !valid_symbols[CONDITIONAL] &&
       !valid_symbols[REVERSE_CONDITIONAL] && !valid_symbols[FALLBACK] &&
       !valid_symbols[TRANSFER_VALUE] && !valid_symbols[FORWARD_STAR] &&
-      !valid_symbols[MODULE_TEXT]) {
+      !valid_symbols[MODULE_TEXT] && !valid_symbols[MEMBER_DOT]) {
     return false;
   }
 
@@ -113,8 +118,8 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   }
 
   // `e*` forwards failures and effects (spec 5.8.2) unless an operand can start
-  // on the same line, which makes the `*` a multiplication (blood/syntax/parser.blood,
-  // at_forward): a name, a literal, `(`, `[`, `{` or `-`.
+  // on the same line, which makes the `*` a multiplication (blood/syntax/expressions.blood,
+  // at_forward): a name, a literal, `(`, `[`, `{` or `-`. The word `given` starts none.
   if (valid_symbols[FORWARD_STAR] && lexer->lookahead == '*') {
     lexer->advance(lexer, false);
     if (lexer->lookahead == '=') {
@@ -129,9 +134,16 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
       lexer->advance(lexer, false);
     }
     const int32_t c = lexer->lookahead;
-    const bool operand = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                         c == '"' || c == '(' || c == '[' || c == '{' || c == '-';
-    if (operand && !lexer->eof(lexer)) return false;
+    bool operand = is_word(c) || c == '"' || c == '(' || c == '[' || c == '{' || c == '-';
+    if (c == 'g') {
+      const char *given = "given";
+      while (*given && lexer->lookahead == *given) {
+        lexer->advance(lexer, false);
+        given++;
+      }
+      operand = *given || is_word(lexer->lookahead);
+    }
+    if (operand) return false;
     lexer->result_symbol = FORWARD_STAR;
     return true;
   }
@@ -160,13 +172,17 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
     return true;
   }
 
-  // A new line before ..rest starts a match arm, never a range.
-  if (valid_symbols[RANGE_OPERATOR] && lexer->lookahead == '.') {
+  // A new line before `..rest` or `.Red` starts a match arm, never a range or a selection.
+  if ((valid_symbols[RANGE_OPERATOR] || valid_symbols[MEMBER_DOT]) && lexer->lookahead == '.') {
+    enum TokenType op = MEMBER_DOT;
     lexer->advance(lexer, false);
-    if (lexer->lookahead != '.') return false;
-    lexer->advance(lexer, false);
+    if (lexer->lookahead == '.') {
+      op = RANGE_OPERATOR;
+      lexer->advance(lexer, false);
+    }
+    if (!valid_symbols[op]) return false;
     lexer->mark_end(lexer);
-    lexer->result_symbol = RANGE_OPERATOR;
+    lexer->result_symbol = op;
     return true;
   }
 
@@ -175,9 +191,7 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
     lexer->advance(lexer, false);
     if (lexer->lookahead != 'n') return false;
     lexer->advance(lexer, false);
-    const int32_t c = lexer->lookahead;
-    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-        (c >= '0' && c <= '9') || c == '_') return false;
+    if (is_word(lexer->lookahead)) return false;
     lexer->mark_end(lexer);
     lexer->result_symbol = FN_SAME_LINE;
     return true;

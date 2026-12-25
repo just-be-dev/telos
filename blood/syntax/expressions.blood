@@ -614,14 +614,14 @@ pub fn Parser.blank_between(p: Parser, start: u32, end: u32) -> bool {
 }
 
 /// A `*` is postfix generic propagation (spec §5.8.2) unless a right operand can begin on the same
-/// line, which makes it multiplication.
+/// line, which makes it multiplication. The word `given` begins none.
 fn Parser.at_forward(p: Parser) -> bool {
     if !p.is_sym(.Star) { return false }
     let after = p.peek_at(1)
     if after.newline_before { return true }
     match after.kind {
         .Symbol(.LParen) | .Symbol(.LBracket) | .Symbol(.LBrace) | .Symbol(.Minus) => false
-        .Symbol(_) | .Eof => true
+        .Symbol(_) | .Keyword(.Given) | .Eof => true
         _ => false
     }
 }
