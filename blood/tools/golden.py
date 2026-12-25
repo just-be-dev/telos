@@ -304,7 +304,7 @@ def value(term, families, k, depth=0):
         cases = of["alternatives"]
         case = cases[k % len(cases)]
         fields = many([f["type"] for f in case["fields"]])
-        return None if None in fields else {"variant": {"family": name, "tag": case["name"], "fields": fields}}
+        return None if None in fields else {"variant": {"family": case["owner"], "tag": case["name"], "fields": fields}}
     return None
 
 
