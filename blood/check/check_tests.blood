@@ -250,3 +250,13 @@ test "a guard changes nothing and goes nowhere" {
     assert guarded(own).ends_with("; verified")
     assert guarded("n > k").ends_with("; verified")
 }
+
+test "a clause of a machine returns its transition" {
+    let gate = "error Nope\neffect Gate = | Open(a: Int) -> Result<Int, Nope> | Close -> Unit\nmachine M for Gate {\n  state = | Shut | Ajar(f: fn() -> Int)\n  initial Shut\n"
+    assert verdict("$gate  s, Open(1) => return (Shut, 1)\n  s, Open(2) => return Nope\n  s, Open(n) => (s, n)\n  _, Close => return Shut\n}\n").ends_with("; verified")
+    let wrong = verdict("$gate  s, Open(1) => return 1\n  s, Open(2) => return (s, Ok(2))\n  s, Open(n) => (s, n)\n  s, Close => return (s, 1)\n}\n")
+    assert wrong.contains("M: the Open clause must return (next state, reply), got Int")
+    assert wrong.contains("M: the Open clause must write the reply itself, not Ok(…)")
+    assert wrong.contains("M: the Close clause must return the next state, not a pair")
+    assert verdict("$gate  s, Open(n) => {\n    mut m = n\n    return (Ajar(fn { m }), 1)\n  }\n  s, Close => s\n}\n").contains("error[capture]")
+}

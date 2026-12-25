@@ -676,8 +676,8 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
         }
         .Continue => emit(mut m, N_CONTINUE, span)
         .Return(value) => {
-            // The returned value is a tail of the function (§8.3.2).
-            let v: u64 = if value is .Some(x) { completed(mut m, mut lw, x.view(), T_VALUE) } else if completion_at(lw, e.span, T_VALUE) != WRAP_NONE {
+            // The returned value is a tail of the function (§8.3.2), or the transition of a machine's clause (§6.5).
+            let v: u64 = if value is .Some(x) { completed(mut m, mut lw, x.view(), if completion_at(lw, x.view().span, T_REPLY) == WRAP_NONE { T_VALUE } else { T_REPLY }) } else if completion_at(lw, e.span, T_VALUE) != WRAP_NONE {
                 let unit = emit_const(mut m, UNIT, span)
                 complete_tail(mut m, lw, unit, e.span, T_VALUE)
             } else { 0 }

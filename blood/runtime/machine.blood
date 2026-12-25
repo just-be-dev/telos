@@ -220,6 +220,8 @@ fn leave(mut m: Machine) fails { Trap } {
             continue
         }
         if k == F_FUN && t == TR_RETURN && m.t_to == 0 { return complete(mut m, m.t_val) }
+        // What a machine's clause returns is its transition (§6.5).
+        if k == F_CLAUSE && t == TR_RETURN && m.t_to == 0 && field(m, f, 3) == CK_TRANSITION { return give_checked(mut m, m.t_val, false) }
         if k == F_BOUNDARY && t == TR_EXIT && m.heap[i + 2] >> 3 == m.t_id {
             pop(mut m)
             return give(mut m, m.t_val)

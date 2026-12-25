@@ -1574,6 +1574,11 @@ function leave() {
       if (f.capture === undefined) return enter(v, SIG_ERROR);
       return failWith(v);
     }
+    //#if kind CLAUSE
+    // What a machine's clause returns is its transition.
+    if (f.kind === CLAUSE && t === TR_RETURN && M.t_to === null && f.inst.def.machine)
+      return giveChecked(M.t_val, false);
+    //#end
     //#if kind BOUNDARY
     if (f.kind === BOUNDARY && t === TR_EXIT && f.id === M.t_id) {
       pop();

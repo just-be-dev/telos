@@ -370,10 +370,17 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
         for q in clause.patterns { all.push(q.clone()) }
         if !c.check_binders(MACHINE, all, clause.span) { ok = false }
         if !ok { structural_ok = false }
-        c.boundaries.push(c.clause_boundary(op, place))
-        c.context = c.transition_context(op, state)
+        let b = c.clause_boundary(op, place)
+        b.returns = true
+        b.expected = c.transition_context(op, state)
+        c.context = b.expected.clone()
+        c.boundaries.push(move b)
         let body = c.expr(clause.body)
-        let _ = c.pop_boundary()
+        for t in c.pop_boundary().tails {
+            let mark = c.store.reassume(t.equations)
+            c.transition(name, op, state, t.ty, t.span, t.span)
+            c.store.forget(mark)
+        }
         c.transition(name, op, state, body, clause.body.span, clause.body.anchor())
         c.scope.leave()
     }
