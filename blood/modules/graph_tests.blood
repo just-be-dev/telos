@@ -109,3 +109,10 @@ test "a single module links to the program that it parses to" {
     assert syntax.dump(linked.program, source) == syntax.dump(syntax.parse(source)?, source)
     assert linked.modules == ["main"]
 }
+
+test "two files that import the library link to one result whatever the order of the answers" {
+    let list: Vec<(str, str)> = [("main", "import a\nimport b\nimport c\nfn main() { (a.f(), b.g(), c.h()) }"), ("c", "pub fn h() { 1 }"), ("a", "import std\npub fn f() { std.int.max(1, 2) }"), ("b", "import std\npub fn g() { std.string.join([], \"\") }")]
+    let first = reported(answer(texts_of(list), 0, false)?)
+    assert first.contains("std/int.telos")
+    for turn in 1..3 { assert reported(answer(texts_of(list), turn, false)?) == first }
+}

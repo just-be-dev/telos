@@ -9,10 +9,10 @@ The host resolves the entry module and its transitive imports to a fixed graph b
 checking the program. A path can name source, a compiled module or a typed native
 interface. Package discovery, version selection and physical locations belong to tooling
 and the host. Reject unresolved paths and, in this revision, import cycles. Mutually
-recursive functions in one module remain legal. Paths under `std/` are reserved for the
-standard library: the implementation supplies them in every host, the host is never asked
-for one and cannot replace one, and a `std/` path the library lacks is unresolved. So is
-a path that starts with `std.`, which would read like one of them.
+recursive functions in one module remain legal. The path `std` and the paths under `std/`
+are reserved for the standard library: the implementation supplies them in every host, the
+host is never asked for one and cannot replace one, and a `std/` path the library lacks is
+unresolved. So is a path that starts with `std.`, which would read like one of them.
 The canonical implementations a `std/` module declares (for example `std/iterate`'s
 `Iterate` evidence for its views, §2.2) take part in §5.6 selection wherever the module
 is imported, like any module's; its opaque types are owned by the module, so no other
@@ -145,6 +145,23 @@ beside a list.
 `import counters/local.{CountingFrom}`. Accept that spelling with the same meaning. A
 formatter should write the newer one. A single `.` right before the `{` is therefore never
 part of a path.
+
+The path `std` names the whole standard library as one module, with each `std/NAME` as its
+member `NAME`. A program then writes `std.list.map`, and `std.json.Json` in a type.
+
+```telos
+import std
+
+fn main() {
+    [3, 1, 2] |> std.list.length
+}
+```
+
+An import of `std` brings into the graph only the standard modules that the file names: the
+members in its list, or those the file writes after the import's name and a dot. So it takes
+part in §5.6 selection, and costs, what imports of those modules would. A `pub import std`
+gives other modules every member. It brings the ones that any file of the graph writes after
+a dot.
 
 Declarations and imports are private by default. Prefix a declaration with `pub` to
 export it. A re-export such as `pub import counters/local {CountingFrom}` also binds
