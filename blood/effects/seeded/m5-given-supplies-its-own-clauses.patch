@@ -1,17 +1,17 @@
 Found as: unsound: A isn't in its row
 diff --git a/blood/check/expr.blood b/blood/check/expr.blood
-index 4a35208..6c8afc8 100644
+index 8d6293b..03889ee 100644
 --- a/blood/check/expr.blood
 +++ b/blood/check/expr.blood
-@@ -938,7 +938,6 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
+@@ -970,7 +970,6 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
      match q {
          .Config(b) | .Handler(b) => {
              let h = b.view()
 -            c.require_row(h.deps, .Some(w.implementation.span))
-             c.install_fails(h.name, at)
+             c.install_fails(h, at)
              if !configured && !h.params.is_empty() {
-                 c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", at)
-@@ -965,6 +964,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
+                 c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", at)
+@@ -997,6 +996,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
      if c.current_req() is .Some(outer) {
          let inner = c.store.req()
          c.set_req(inner)
