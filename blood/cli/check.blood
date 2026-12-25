@@ -28,26 +28,27 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
 }
 
 /// What one file came to, and the modules it linked, if it did. A syntax or read error counts as rejected.
-struct Came { status: check.Status, linked: Option<modules.Linked> = .None }
+struct Came { status: check.Status, linked: Option<modules.Linked> = .None, warned: bool = false }
 
 /// Check one file; `out` gets the lines to print, and `files` what was read.
-fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> check.Status needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
-    report(file, try telos.load.load_noting(file, mut files), types, telos.front.Shown.chosen(), mut out).status
+fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> check.Status needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } {
+    report(file, try telos.load.load_noting(file, mut files), types, telos.front.Screen.shown(1), mut out).status
 }
 
 /// `check_file`, answered by the cache `c` if it can be.
-fn check_cached(file: str, types: bool, mut out: str, c: telos.cache.Cache) -> check.Status needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+fn check_cached(file: str, types: bool, mut out: str, c: telos.cache.Cache) -> check.Status needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, telos.front.Screen } {
+    let shown = telos.front.Screen.shown(1)
     let read = try telos.load.read(file)
-    if read is .Err(e) { return report(file, .Err(telos.load.Unread { reason: e.reason.clone() }), types, .Explained, mut out).status }
+    if read is .Err(e) { return report(file, .Err(telos.load.Unread { reason: e.reason.clone() }), types, shown, mut out).status }
     let .Ok(text) = move read else { return .Rejected }
     let slot = c.slot(if types { .Types } else { .Check }, file, text)
-    if slot.find() is .Some(k) {
+    if slot.find(shown) is .Some(k) {
         out.push(k.told)
         return .Verified
     }
     let files = watch.Files.new()
-    let came = report(file, try telos.load.load_text(file, move text, mut files), types, .Explained, mut out)
-    if came.status == check.Status.Verified && came.linked is .Some(l) { slot.keep(l, out, []) }
+    let came = report(file, try telos.load.load_text(file, move text, mut files), types, shown, mut out)
+    if came.status == check.Status.Verified && came.linked is .Some(l) { slot.keep(l, out, [], came.warned, shown) }
     came.status
 }
 
@@ -61,23 +62,23 @@ fn report(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, t
                 let report = check.verify(program).report.clone()
                 for d in report.diagnostics { out.push("${shown.linked(linked, d)}\n") }
                 if types { for t in report.types { out.push("  ${linked.source_names(t.name, .None)}: ${linked.source_names(t.ty, .None)}\n") } }
-                out.push("${linked.sources.entry_name()}: ${report.status.as_str()}\n")
-                Came { status: report.status, linked: .Some(move linked) }
+                out.push(shown.verdict(linked.sources.entry_name(), report.status.as_str(), report.diagnostics))
+                Came { status: report.status, linked: .Some(move linked), warned: !report.diagnostics.is_empty() }
             }
             .Rejected(r) => {
                 for d in r.diagnostics { out.push("${shown.unlinked(r.sources, d)}\n") }
-                out.push("${r.sources.entry_name()}: rejected\n")
+                out.push(shown.verdict(r.sources.entry_name(), "rejected", r.diagnostics))
                 Came { status: .Rejected }
             }
         }
         .Err(e) => {
-            out.push("${telos.load.display_name(file)}: error[read]: ${e.reason}\n")
+            out.push("${shown.whole(telos.load.display_name(file), "read", e.reason)}\n")
             Came { status: .Rejected }
         }
     }
 }
 
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, telos.front.Screen, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
     let o = options(args)?
     if o.watch { telos.watch.check(o.files, o.types) catch { e => fail telos.front.broken(e) } }
     let cache = telos.cache.open(o.no_cache)

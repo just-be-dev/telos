@@ -45,8 +45,8 @@ pub struct Cache { dir: str, build: str }
 
 /// The cache of this user, unless it is turned off: by `off`, for `--no-cache`, by TELOS_CACHE=off, or because the output is
 /// asked for in another form. `.None` also when there is no place for it that only this user can write to.
-pub fn open(off: bool) -> Option<Cache> needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
-    if off || telos.front.Shown.chosen() != telos.front.Shown.Explained { return .None }
+pub fn open(off: bool) -> Option<Cache> needs { telos.front.Screen, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    if off || telos.front.Screen.shown(1) == telos.front.Shown.AsRust { return .None }
     let dir = folder()?
     let build = build_of(own_file()?)?
     if !own(dir) { return .None }
@@ -155,8 +155,9 @@ pub struct Kept {
     texts: Map<str, str>
 }
 
-/// The program at `s`, if it was kept and still is what its files say.
-pub fn Slot.find(s: Slot) -> Option<Kept> needs { std.sys.Fs, std.sys.Clock } {
+/// The program at `s`, if it was kept and still is what its files say. Its warnings are kept as a pipe gets them: `shown`
+/// otherwise, a program that has some is checked again.
+pub fn Slot.find(s: Slot, shown: telos.front.Shown = .Explained) -> Option<Kept> needs { std.sys.Fs, std.sys.Clock } {
     let bytes = std.bytes.Bytes.new()
     let seen = read(s.path, mut bytes) ?? { return .None }
     let r = Reader { at: HEADER }
@@ -173,6 +174,7 @@ pub fn Slot.find(s: Slot) -> Option<Kept> needs { std.sys.Fs, std.sys.Clock } {
     let ids = r.texts(b)?
     let modules = r.texts(b)?
     let told = r.text(b)?
+    if r.number(b)? != 0 && shown != telos.front.Shown.Explained { return .None }
     if std.sys.Clock.wall().ns - seen.modified.ns > NOTE_NS { let _ = try std.sys.Fs.set_times(s.path, .Omit, .Now) }
     .Some(Kept { told: move told, artifact: b[r.at..].to_vec(), host: s.host.clone(), ids: move ids, modules: move modules, texts: move texts })
 }
@@ -190,8 +192,10 @@ fn imported(h: telos.load.FileHost, id: str) -> str needs { std.sys.Fs } fails {
     }
 }
 
-/// Keep the program `l`, which was verified: what was printed about it, and its artifact.
-pub fn Slot.keep(s: Slot, l: modules.Linked, told: str, artifact: [u8]) needs { std.sys.Fs } {
+/// Keep the program `l`, which was verified: what was printed about it, and its artifact. Warnings that were not `shown` as a
+/// pipe gets them are not kept, and neither is their program.
+pub fn Slot.keep(s: Slot, l: modules.Linked, told: str, artifact: [u8], warned: bool = false, shown: telos.front.Shown = .Explained) needs { std.sys.Fs } {
+    if warned && shown != telos.front.Shown.Explained { return }
     // The entry has the library's name, and `linked` could not tell them apart.
     if s.host.id == modules.STD { return }
     let w = std.bytes.Bytes.with_capacity(artifact.len() + told.len() + 1024)
@@ -209,6 +213,7 @@ pub fn Slot.keep(s: Slot, l: modules.Linked, told: str, artifact: [u8]) needs { 
         for x in list { put_str(mut w, x) }
     }
     put_str(mut w, told)
+    w.push_u32_le(if warned { 1 } else { 0 })
     w.push_bytes(artifact)
     if w.len() > MAX_ENTRY { return }
     let sum = std.bytes.Bytes.with_capacity(8)
@@ -282,7 +287,7 @@ pub fn Kept.linked(k: Kept) -> modules.Linked {
 /// What messages about a loaded program point into, checked now or before.
 pub enum Origin { Linked(modules.Linked), Kept(Kept) }
 
-pub fn Origin.render(o: Origin, d: core.Diagnostic) -> str { match o { .Linked(l) => l.render(d), .Kept(k) => k.linked().render(d) } }
+pub fn Origin.show(o: Origin, d: core.Diagnostic, shown: telos.front.Shown) -> str { match o { .Linked(l) => shown.linked(l, d), .Kept(k) => shown.linked(k.linked(), d) } }
 
 /// `text` with the names a reader of the entry writes.
 pub fn Origin.source_names(o: Origin, text: str) -> str { match o { .Linked(l) => l.source_names(text, .None), .Kept(k) => k.linked().source_names(text, .None) } }

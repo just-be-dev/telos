@@ -36,7 +36,7 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     Options { file: file.clone(), entries: move entries, hosts: move hosts }
 }
 
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } {
     let o = options(args)?
     let c = telos.front.verified(o.file)?
     if !o.hosts.is_empty() { return telos.hosts.run(c, o.entries, o.hosts)? }
@@ -49,5 +49,5 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
 
 /// Why the program `name` has no such contract, for `inspect` and `bind`.
 pub fn refusal(name: str, e: contract.ContractError) -> telos.front.Stop {
-    if e is .UnknownEntry(_) { telos.front.Stop { text: "$name: error[host-call]: ${e.message()}\n", status: telos.front.USAGE } } else { telos.front.Stop { text: "$name: ${e.message()}\n", status: telos.front.REJECTED } }
+    if e is .UnknownEntry(_) { telos.front.refusal(name, "host-call", e.message(), telos.front.USAGE) } else { telos.front.Stop { text: "$name: ${e.message()}\n", status: telos.front.REJECTED } }
 }

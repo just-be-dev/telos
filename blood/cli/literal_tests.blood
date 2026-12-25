@@ -14,7 +14,7 @@ fn main() -> Int { 1 }
 
 /// The program of `files`, name and text, the entry first.
 fn program(files: Vec<(str, str)>) -> embed.Program fails { telos.front.Stop } {
-    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, telos.front.Screen.Fixed(.Explained), std.sys.Clock.Fixed } {
         for f in files { telos.put(f.0, f.1) catch { e => fail telos.front.broken(e) } }
         let read = watch.Files.new()
         let Script { program, .. } = load(files[0].0, .None, mut read)?

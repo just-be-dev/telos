@@ -19,7 +19,15 @@ pub const IO: u8 = 74
 pub struct Stop {
     pub text: str
     pub status: u8
+    /// What `text` says of a whole file, for a terminal to draw.
+    about: Option<(str, str, str)> = .None
 }
+
+/// The error `code` about the whole of `name`.
+pub fn refusal(name: str, code: str, message: str, status: u8) -> Stop { Stop { text: "$name: error[$code]: $message\n", status, about: .Some((name.clone(), code.clone(), message.clone())) } }
+
+/// What to print of `s`.
+pub fn Stop.told(s: Stop, shown: Shown) -> str { if s.about is .Some(a) { "${shown.whole(a.0, a.1, a.2)}\n" } else { s.text.clone() } }
 
 /// A usage error: the first lines of the usage text follow it.
 pub fn usage(message: str) -> Stop {
@@ -62,22 +70,6 @@ pub struct Checked {
     shown: Shown
 }
 
-/// How a command prints diagnostics.
-@derive(Copy, Eq)
-pub enum Shown {
-    /// With the places that led to them and the help.
-    Explained
-    /// As Rust does, one line for each and a requirement error at its declaration: what the parity scripts ask for
-    /// with `TELOS_AS_RUST=1`, to compare the rest byte for byte (differences/messages.md).
-    AsRust
-}
-
-pub fn Shown.chosen() -> Shown needs { std.sys.Env } { if std.sys.Env.var("TELOS_AS_RUST") is .Some(_) { .AsRust } else { .Explained } }
-
-pub fn Shown.linked(s: Shown, l: modules.Linked, d: core.Diagnostic) -> str { match s { .Explained => l.explain(d), .AsRust => l.render(check.as_rust(d)) } }
-
-pub fn Shown.unlinked(s: Shown, m: core.SourceMap, d: core.Diagnostic) -> str { match s { .Explained => m.explain(d), .AsRust => m.render(d) } }
-
 pub enum Front {
     /// Refused before checking: the diagnostics, and the line of the verdict, which a file that cannot
     /// be read has not.
@@ -85,10 +77,10 @@ pub enum Front {
     Checked(Checked)
 }
 
-pub fn load(file: str) -> Front needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } { front(file, try telos.load.load(file), Shown.chosen()) }
+pub fn load(file: str, shown: Shown = .Explained) -> Front needs { std.sys.Fs, std.sys.Stdio } { front(file, try telos.load.load(file), shown) }
 
 /// `load` for a file whose text is read already, adding to `files` the imports that it reads.
-pub fn load_text(file: str, move text: str, mut files: watch.Files) -> Front needs { std.sys.Fs, std.sys.Env } { front(file, try telos.load.load_text(file, move text, mut files), Shown.chosen()) }
+pub fn load_text(file: str, move text: str, mut files: watch.Files, shown: Shown) -> Front needs { std.sys.Fs } { front(file, try telos.load.load_text(file, move text, mut files), shown) }
 
 fn front(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, shown: Shown) -> Front {
     match move loaded {
@@ -97,10 +89,10 @@ fn front(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, sh
             .Rejected(r) => {
                 let lines: str = ""
                 for d in r.diagnostics { lines.push("${shown.unlinked(r.sources, d)}\n") }
-                .Refused { lines: move lines, verdict: "${r.sources.entry_name()}: rejected\n" }
+                .Refused { lines: move lines, verdict: shown.verdict(r.sources.entry_name(), "rejected", r.diagnostics) }
             }
         }
-        .Err(e) => .Refused { lines: "${telos.load.display_name(file)}: error[read]: ${e.reason}\n", verdict: "" }
+        .Err(e) => .Refused { lines: "${shown.whole(telos.load.display_name(file), "read", e.reason)}\n", verdict: "" }
     }
 }
 
@@ -134,14 +126,17 @@ pub fn render(c: Checked) -> str {
     out
 }
 
+/// The line that says what `c` came to.
+pub fn Checked.verdict(c: Checked) -> str { c.shown.verdict(c.name, c.report.status.as_str(), c.report.diagnostics) }
+
 /// Load `file` through the checker gate, for a command that does not run it: its warnings go to
 /// standard error. Unlike `run` and `compile`, no verdict follows the errors of a graph that does not link.
-pub fn verified(file: str) -> Checked needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { Stop } {
-    match move load(file) {
+pub fn verified(file: str) -> Checked needs { std.sys.Fs, std.sys.Stdio, Screen } fails { Stop } {
+    match move load(file, Screen.shown(2)) {
         .Refused { lines, .. } => fail Stop { text: lines.clone(), status: REJECTED }
         .Checked(c) => {
             err(render(c))?
-            if c.report.status != check.Status.Verified { fail Stop { text: "${c.name}: ${c.report.status.as_str()}\n", status: verdict(c.report.status) } }
+            if c.report.status != check.Status.Verified { fail Stop { text: c.verdict(), status: verdict(c.report.status) } }
             move c
         }
     }

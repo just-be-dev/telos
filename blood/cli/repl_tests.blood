@@ -6,7 +6,7 @@ struct Ended { status: u8, out: str, err: str }
 
 /// The command with `args`, its input `typed`, and no terminal.
 fn ran(args: Vec<str>, typed: str) -> Ended needs { std.os.Libc } fails { std.sys.IoError } {
-    provide { std.sys.Stdio.Capture, std.sys.Env.Test, std.sys.MemFs } {
+    provide { std.sys.Stdio.Capture, std.sys.Env.Test, telos.front.Screen.Fixed(.Explained), std.sys.MemFs } {
         std.sys.Stdio.Capture.feed_text(typed)
         let status = command(args)?
         Ended { status, out: std.sys.Stdio.Capture.stdout_text() ?? "", err: std.sys.Stdio.Capture.stderr_text() ?? "" }

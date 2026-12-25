@@ -56,6 +56,7 @@ struct Script {
     program: embed.Program
     name: str
     origin: Option<telos.cache.Origin>
+    shown: telos.front.Shown
 }
 
 /// A message with names as a reader of the script writes them.
@@ -68,11 +69,11 @@ fn Script.names(s: Script, message: str) -> str {
 }
 
 /// `d` with its location, when there is a source to locate it in.
-fn Script.render(s: Script, d: core.Diagnostic) -> str { if s.origin is .Some(o) { o.render(d) } else { "${s.name}: ${d.severity.as_str()}[${d.code}]: ${s.names(d.message)}" } }
+fn Script.render(s: Script, d: core.Diagnostic) -> str { if s.origin is .Some(o) { o.show(d, s.shown) } else { s.shown.whole(s.name, d.code, s.names(d.message)) } }
 
 /// Load `file`: an artifact by its magic, otherwise a script through the checker, whose warnings are printed. The
 /// file is read once: it may be a pipe. `files` gets what was read, unless `cache` had the program.
-fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Script needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     if file == telos.load.STDIN {
         let text = telos.load.read_stdin() catch { telos.load.Unread { reason } => fail unread(telos.load.STDIN_NAME, reason) }
         return script(file, text, cache, mut files)?
@@ -86,32 +87,33 @@ fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> 
     files.add(file, .Some(bytes.clone()))
     if bytes.len() >= 8 && bytes[0..8] == ir.MAGIC {
         let program = artifact(file, bytes)?
-        return Script { program, name: file.clone(), origin: .None }
+        return Script { program, name: file.clone(), origin: .None, shown: telos.front.Screen.shown(2) }
     }
     let text = std.bytes.to_str(bytes) catch { std.Malformed { .. } => fail unread(file, telos.load.NOT_UTF8) }
     script(file, text, cache, mut files)?
 }
 
-fn unread(file: str, reason: str) -> telos.front.Stop { telos.front.Stop { text: "$file: error[read]: $reason\n", status: telos.front.REJECTED } }
+fn unread(file: str, reason: str) -> telos.front.Stop { telos.front.refusal(file, "read", reason, telos.front.REJECTED) }
 
 /// The program of the script `file`, whose contents are `text`, from the cache if it has it.
-fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Script needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    let shown = telos.front.Screen.shown(2)
     let slot: Option<telos.cache.Slot> = if cache is .Some(c) { .Some(c.slot(.Program, file, text)) } else { .None }
-    if slot is .Some(s) && s.find() is .Some(k) {
+    if slot is .Some(s) && s.find(shown) is .Some(k) {
         // One that nests deeper than an artifact may is checked each time.
         if (try embed.Program.load(k.artifact)).ok() is .Some(p) {
             telos.front.err(k.told)?
-            return Script { program: move p, name: telos.load.display_name(file), origin: .Some(.Kept(move k)) }
+            return Script { program: move p, name: telos.load.display_name(file), origin: .Some(.Kept(move k)), shown }
         }
     }
-    let front = telos.front.load_text(file, move text, mut files)
+    let front = telos.front.load_text(file, move text, mut files, shown)
     let m = rt.Machine.new()
     let program = telos.compile.from_front(mut m, front)?
     if slot is .Some(s) { telos.compile.keep(s, front, program) }
     match move front {
         .Checked(c) => {
             telos.front.err(telos.front.render(c))?
-            Script { program: embed.Program.of_loaded(move m, program), name: c.name.clone(), origin: .Some(.Linked(move c.linked)) }
+            Script { program: embed.Program.of_loaded(move m, program), name: c.name.clone(), origin: .Some(.Linked(move c.linked)), shown }
         }
         .Refused { lines, .. } => fail telos.front.Stop { text: lines.clone(), status: telos.front.REJECTED }
     }
@@ -123,8 +125,8 @@ fn artifact(file: str, bytes: [u8]) -> embed.Program fails { telos.front.Stop } 
     let loaded = try embed.Program.load(bytes)
     match move loaded {
         .Ok(p) => move p
-        .Err(.Runtime(d)) => fail telos.front.Stop { text: "$file: ${d.severity.as_str()}[${d.code}]: ${d.message}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL } }
-        .Err(e) => fail telos.front.Stop { text: "$file: error[artifact]: ${e.message()}\n", status: telos.front.REJECTED }
+        .Err(.Runtime(d)) => fail telos.front.refusal(file, d.code, d.message, if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL })
+        .Err(e) => fail telos.front.refusal(file, "artifact", e.message(), telos.front.REJECTED)
     }
 }
 
@@ -132,13 +134,13 @@ fn artifact(file: str, bytes: [u8]) -> embed.Program fails { telos.front.Stop } 
 struct Job { script: Script, execution: embed.Execution }
 
 /// Load the program and start its entry, which runs nothing yet. `files` gets what was read, unless `cache` had it.
-fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Job needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Job needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let s = load(o.file, cache, mut files)?
     telos.native.allow(mut s.program)
     // Arguments are read once the program is loaded, whose declarations their constructors name.
     let values: Vec<embed.HostValue> = []
     for i in 0..o.args.len() { values.push(literal(s.program, "argument ${i + 1}", o.args[i]) catch { BadName { message } => fail telos.front.usage(message) }) }
-    let grants = granted(s.program.effects(), o.grants) catch { BadName { message } => fail telos.front.Stop { text: "${s.name}: error[host-call]: $message\n", status: telos.front.USAGE } }
+    let grants = granted(s.program.effects(), o.grants) catch { BadName { message } => fail telos.front.refusal(s.name, "host-call", message, telos.front.USAGE) }
     let started = try s.program.start(o.entry, values, grants, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })
     match move started {
         .Ok(x) => Job { script: move s, execution: move x }
@@ -154,7 +156,7 @@ fn stopped(s: Script, e: embed.CallError) -> telos.front.Stop {
     }
 }
 
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, rt.Code } fails { telos.front.Stop } {
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock, std.os.Libc, rt.Code } fails { telos.front.Stop } {
     let o = options(args)?
     if o.watch { provide { Answers.Stdin } { watch_run(o)? } }
     let files = watch.Files.new()
@@ -162,7 +164,7 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
     let ended: Option<embed.HostValue> = drive(j.script, mut j.execution) catch {
         embed.CallError.Host(d) => fail stopped(j.script, .Host(d.clone()))
         embed.CallError.Failed(d) => fail stopped(j.script, .Failed(d.clone()))
-        telos.front.Stop { text, status } => fail telos.front.Stop { text: text.clone(), status }
+        telos.front.Stop { text, status, about } => fail telos.front.Stop { text: text.clone(), status, about: about.clone() }
     }
     let .Some(v) = ended else { fail telos.front.Stop { text: "${j.script.name}: cancelled: standard input ended while a request was pending\n", status: telos.front.CANCELLED } }
     telos.front.out("${shown(j.script.program, v)}\n")?

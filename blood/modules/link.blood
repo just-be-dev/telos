@@ -96,7 +96,8 @@ pub fn Linked.explain(l: Linked, d: core.Diagnostic) -> str { l.sources.explain(
 pub fn Linked.for_reader(l: Linked, d: core.Diagnostic) -> core.Diagnostic {
     let at: Option<u32> = if d.span is .Some(s) { .Some(s.start) } else { .None }
     let out = d.clone()
-    out.message = l.source_names(d.message, at)
+    // What a host lacks is told by module: a plain name is one that the host may have.
+    out.message = if d.phase is .Host && at.is_none() { modules.source_names(d.message, "", l.modules) } else { l.source_names(d.message, at) }
     let a = d.advice()
     a.related = [core.Related { span: r.span, message: l.source_names(r.message, at) } for r in a.related]
     let here: u64 = 0

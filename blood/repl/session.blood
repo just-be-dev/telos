@@ -36,6 +36,8 @@ pub struct Session {
     pub definitions: Vec<Definition>
     /// The directory imports are resolved in.
     root: str
+    /// How errors are shown.
+    pub shown: telos.front.Shown = .Explained
 }
 
 pub fn Session.new(root: str) -> Session { Session { definitions: [], root: root.clone() } }
@@ -69,6 +71,7 @@ pub struct Run {
     report: check.CheckReport
     linked: modules.Linked
     places: Vec<Place>
+    shown: telos.front.Shown
 }
 
 pub enum Submitted {
@@ -231,7 +234,8 @@ fn end_of(places: Vec<Place>) -> str {
 }
 
 /// `d` as `telos check` prints it, in the input or the definition it is about.
-fn render(places: Vec<Place>, sources: core.SourceMap, d: core.Diagnostic) -> str {
+fn render(places: Vec<Place>, sources: core.SourceMap, d: core.Diagnostic, shown: telos.front.Shown) -> str {
+    if shown is .Drawn(look) { return drawn(places, sources, d, look) }
     let what = "${d.severity.as_str()}[${d.code}]"
     let at = INPUT.clone()
     let message = d.message.clone()
@@ -309,11 +313,11 @@ fn Session.check(s: Session, c: Composed) -> telos.front.Checked needs { std.sys
     let host = telos.load.FileHost { root: s.root.clone(), id: "main", name: INPUT.clone(), text: c.text.clone() }
     let made = provide { modules.Host.Files(move host) } { try modules.load_graph("main") }
     match move made {
-        .Err(r) => fail Failure { text: std.text.join([render(c.places, r.sources, d) for d in r.diagnostics], "\n"), status: telos.front.REJECTED }
+        .Err(r) => fail Failure { text: std.text.join([render(c.places, r.sources, d, s.shown) for d in r.diagnostics], "\n"), status: telos.front.REJECTED }
         .Ok(l) => {
             let .Checked(k) = telos.front.checked(move l) else { fail Failure { text: "", status: telos.front.INTERNAL } }
             if k.report.status != check.Status.Verified {
-                fail Failure { text: std.text.join([render_linked(c.places, k.linked, d) for d in k.report.diagnostics], "\n"), status: if k.report.status == check.Status.Rejected { telos.front.REJECTED } else { telos.front.INCOMPLETE } }
+                fail Failure { text: std.text.join([render_linked(c.places, k.linked, d, s.shown) for d in k.report.diagnostics], "\n"), status: if k.report.status == check.Status.Rejected { telos.front.REJECTED } else { telos.front.INCOMPLETE } }
             }
             k
         }
@@ -321,13 +325,13 @@ fn Session.check(s: Session, c: Composed) -> telos.front.Checked needs { std.sys
 }
 
 /// `render`, with the names of other modules as their readers write them.
-fn render_linked(places: Vec<Place>, l: modules.Linked, d: core.Diagnostic) -> str { render(places, l.sources, l.for_reader(d)) }
+fn render_linked(places: Vec<Place>, l: modules.Linked, d: core.Diagnostic, shown: telos.front.Shown) -> str { render(places, l.sources, l.for_reader(d), shown) }
 
-fn program_of(places: Vec<Place>, k: telos.front.Checked) -> embed.Program fails { Failure } {
+fn program_of(places: Vec<Place>, k: telos.front.Checked, shown: telos.front.Shown) -> embed.Program fails { Failure } {
     let checked = check.compile(k.program, k.report)
     let m = rt.Machine.new()
     let loaded = try rt.load(mut m, checked)
-    if loaded is .Err(d) { fail Failure { text: render_linked(places, k.linked, d), status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL } } }
+    if loaded is .Err(d) { fail Failure { text: render_linked(places, k.linked, d, shown), status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL } } }
     embed.Program.of_loaded(move m, checked)
 }
 
@@ -350,27 +354,27 @@ pub fn Session.submit(mut s: Session, input: str) -> Submitted needs { std.sys.F
     if is_definition(input) { return .Defined(s.define(input)?) }
     let c = s.program(input)
     let k = s.check(c)?
-    let program = program_of(c.places, k)?
+    let program = program_of(c.places, k, s.shown)?
     let t = typed(k)
     let started = try program.start(ENTRY, [], t.requires_, LIMITS)
     match move started {
-        .Err(e) => fail Failure { text: "$INPUT: error[host-call]: ${e.message()}", status: telos.front.USAGE }
+        .Err(e) => fail Failure { text: s.shown.whole(INPUT, "host-call", e.message()), status: telos.front.USAGE }
         .Ok(x) => {
             let telos.front.Checked { linked, report, .. } = move k
-            .Started(Run { execution: move x, typed: move t, program: move program, report: move report, linked: move linked, places: c.places.clone() })
+            .Started(Run { execution: move x, typed: move t, program: move program, report: move report, linked: move linked, places: c.places.clone(), shown: s.shown })
         }
     }
 }
 
 /// The type of the expression `input`, which does not run.
 pub fn Session.type_of(s: Session, input: str) -> Typed needs { std.sys.Fs } fails { Failure } {
-    if is_blank(input) || is_definition(input) { fail Failure { text: "$INPUT: error[syntax]: Only an expression has a type", status: telos.front.REJECTED } }
+    if is_blank(input) || is_definition(input) { fail Failure { text: s.shown.whole(INPUT, "syntax", "Only an expression has a type"), status: telos.front.REJECTED } }
     typed(s.check(s.program(input))?)
 }
 
 fn Session.define(mut s: Session, input: str) -> Vec<str> needs { std.sys.Fs } fails { Failure } {
-    let source = core.Source.new(INPUT.clone(), input.clone()) catch { core.SourceTooLarge { .. } => fail Failure { text: "$INPUT: error[read]: the input is too large", status: telos.front.REJECTED } }
-    let chunks = split(source) catch { d => fail Failure { text: core.Diagnostic { message: hinted(d.message), ..d.clone() }.render(source), status: telos.front.REJECTED } }
+    let source = core.Source.new(INPUT.clone(), input.clone()) catch { core.SourceTooLarge { .. } => fail Failure { text: s.shown.whole(INPUT, "read", "the input is too large"), status: telos.front.REJECTED } }
+    let chunks = split(source) catch { d => fail Failure { text: s.shown.one(source, core.Diagnostic { message: hinted(d.message), ..d.clone() }), status: telos.front.REJECTED } }
     let names: Vec<str> = []
     // A new group also replaces the single errors it declares.
     let replaced: Vec<str> = []
@@ -383,7 +387,7 @@ fn Session.define(mut s: Session, input: str) -> Vec<str> needs { std.sys.Fs } f
     let c = compose(kept)
     for x in chunks { c.add(x.definition.source, .None, x.line) }
     let k = s.check(c)?
-    let _ = program_of(c.places, k)?
+    let _ = program_of(c.places, k, s.shown)?
     for x in chunks { kept.push(x.definition.clone()) }
     s.definitions = move kept
     names
@@ -394,8 +398,8 @@ fn Session.define(mut s: Session, input: str) -> Vec<str> needs { std.sys.Fs } f
 /// A defect of the run, or a host error, as a failure.
 pub fn Run.failure(r: Run, e: embed.CallError) -> Failure {
     match e {
-        .Host(d) => Failure { text: render_linked(r.places, r.linked, d), status: telos.front.USAGE }
-        .Failed(d) => Failure { text: render_linked(r.places, r.linked, d), status: 4 }
+        .Host(d) => Failure { text: render_linked(r.places, r.linked, d, r.shown), status: telos.front.USAGE }
+        .Failed(d) => Failure { text: render_linked(r.places, r.linked, d, r.shown), status: 4 }
     }
 }
 

@@ -120,7 +120,9 @@ fn Console.stopped(mut c: Console) -> bool needs { std.sys.Stdio, std.os.Libc } 
 // --- evaluating ---------------------------------------------------------------------------------------------
 
 /// Take one input and print what comes of it; its exit status.
-fn Console.submit(mut c: Console, mut s: repl.Session, input: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+fn Console.submit(mut c: Console, mut s: repl.Session, input: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.os.Libc, telos.front.Screen } fails { std.sys.IoError } {
+    // The terminal may have another size by now.
+    s.shown = telos.front.Screen.shown(2)
     match move (try s.submit(input)) {
         .Err(f) => {
             c.note(f.text)
@@ -135,7 +137,8 @@ fn Console.submit(mut c: Console, mut s: repl.Session, input: str) -> u8 needs {
     }
 }
 
-fn Console.show_type(c: Console, s: repl.Session, input: str) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+fn Console.show_type(c: Console, mut s: repl.Session, input: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, telos.front.Screen } fails { std.sys.IoError } {
+    s.shown = telos.front.Screen.shown(2)
     match (try s.type_of(input)) {
         .Err(f) => {
             c.note(f.text)
@@ -230,7 +233,7 @@ fn Console.ask(mut c: Console, mut run: repl.Run, o: embed.Outstanding, waiting:
 
 // --- the prompt -----------------------------------------------------------------------------------------------
 
-fn Console.interact(mut c: Console, mut s: repl.Session) needs { std.sys.Stdio, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+fn Console.interact(mut c: Console, mut s: repl.Session) needs { std.sys.Stdio, std.sys.Fs, std.os.Libc, telos.front.Screen } fails { std.sys.IoError } {
     c.print("Telos REPL. :help lists the commands.\n")?
     let input: str = ""
     loop {
@@ -254,13 +257,13 @@ fn Console.interact(mut c: Console, mut s: repl.Session) needs { std.sys.Stdio, 
 }
 
 /// A `:` command; `false` to leave.
-fn Console.command(mut c: Console, mut s: repl.Session, line: str) -> bool needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+fn Console.command(mut c: Console, mut s: repl.Session, line: str) -> bool needs { std.sys.Stdio, std.sys.Fs, telos.front.Screen } fails { std.sys.IoError } {
     let end = line.find(" ") ?? line.len()
     let rest: str = line[end..].trim().clone()
     match line[..end].clone() {
         ":quit" | ":q" => return false
         ":help" | ":h" => c.print(HELP)?
-        ":type" | ":t" => { let _ = c.show_type(s, rest)? }
+        ":type" | ":t" => { let _ = c.show_type(mut s, rest)? }
         ":defs" => { for d in s.definitions { c.print("${d.source}\n")? } }
         ":reset" => s.definitions = []
         _ => c.note("no command `$line`; :help lists them")
@@ -269,7 +272,7 @@ fn Console.command(mut c: Console, mut s: repl.Session, line: str) -> bool needs
 }
 
 /// `telos repl` with these arguments.
-pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
     let parsed = try options(args)
     if parsed is .Err(e) {
         std.sys.Stdio.eprintln("telos: ${e.message}\n$USAGE_TEXT")
@@ -293,7 +296,7 @@ pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
     for i in inputs {
         let status = match i {
             .Evaluate(text) => c.submit(mut s, text)?
-            .ShowType(text) => c.show_type(s, text)?
+            .ShowType(text) => c.show_type(mut s, text)?
         }
         if status != telos.front.OK { return status }
     }
