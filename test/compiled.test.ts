@@ -109,6 +109,30 @@ fn __proto__() -> Int {
     7
 }
 
+type Chain = | End | Link(Int, Chain)
+
+fn chain(n: Int) -> Chain {
+    mut out: Chain = End
+    for i in 1..n {
+        out = Link(i, out)
+    }
+    out
+}
+
+fn crowd(n: Int) -> String {
+    let r = Task.scope(fn {
+        let (gate, open) = Task.Delegate
+        for i in 1..n {
+            Task.Fork(fn { gate.Join })
+        }
+        Task.Fork(fn {
+            let _ = open(1)
+        })
+        gate.Join
+    })
+    "{r}"
+}
+
 fn half(n: Int) -> Int {
     10 / n
 }
@@ -200,6 +224,20 @@ describe("a compiled program", () => {
     same((p) => p.call("shapes", 1n));
     same((p) => p.call("missing"));
     same((p) => p.call("main"));
+  });
+
+  it("writes a value however deep it is", async () => {
+    const { display }: { display: (v: unknown) => string } = await import(
+      pathToFileURL(join(folder, "app.mjs")).href
+    );
+    const text = `Link(${Array.from({ length: 20000 }, (_, i) => 20000 - i).join(", Link(")}, End${")".repeat(20000)}`;
+    const v = program.call("chain", 20000n);
+    assert.strictEqual(formatValue(v), text);
+    assert.strictEqual(display(v), text);
+  });
+
+  it("wakes any number of tasks at once", () => {
+    assert.strictEqual(program.call("crowd", 150000n), "Ok(1)");
   });
 
   it("has an entry whose name JavaScript objects use", () => {

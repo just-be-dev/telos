@@ -65,17 +65,3 @@ export const sourceName = (name: string): string => {
   const at = name.indexOf("@");
   return at < 0 ? name : name.slice(0, at);
 };
-
-/** The data forms of `Value` as Telos writes them; anything else as `String(v)`. */
-export function formatValue(v: Value): string {
-  if (typeof v === "bigint") return v.toString();
-  if (typeof v === "boolean") return v ? "true" : "false";
-  if (typeof v === "string") return JSON.stringify(v);
-  if (v === UNIT) return "()";
-  if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
-  if (v instanceof Variant) {
-    const tag = sourceName(v.tag);
-    return v.fields.length ? `${tag}(${v.fields.map(formatValue).join(", ")})` : tag;
-  }
-  return String(v);
-}

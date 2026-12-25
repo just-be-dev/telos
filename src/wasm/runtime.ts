@@ -31,7 +31,6 @@ import {
   Tuple,
   UNIT,
   Variant,
-  formatValue as formatReference,
   sourceName,
   type Value,
 } from "../values.ts";
@@ -295,24 +294,41 @@ export function formatFloat(x: number): string {
 }
 
 /**
- * A value as Telos writes it (the runtime's `format_value`): src/values.ts's
- * `formatValue`, plus the value forms defined here: a Float (a JS
- * number), a List (a JS array), `[1, 2]`, and a Range, `-5..3`.
+ * A value as Telos writes it (the runtime's `format_value`): a Float is a JS number, a List a
+ * JS array. What Telos has no form for is `String(v)`.
  */
 export function formatValue(v: Value): string {
-  if (typeof v === "number") return formatFloat(v);
-  if (Array.isArray(v)) return `[${v.map(formatValue).join(", ")}]`;
-  if (v instanceof RangeValue) return v.toString();
-  if (v instanceof Tuple) return `(${v.items.map(formatValue).join(", ")})`;
-  if (v instanceof Variant) {
-    const tag = sourceName(v.tag);
-    return v.fields.length ? `${tag}(${v.fields.map(formatValue).join(", ")})` : tag;
+  let out = "";
+  // Text that is due, and values, whose text is.
+  const work: Array<string | { readonly value: Value }> = [{ value: v }];
+  const put = (open: string, items: ReadonlyArray<Value>, close: string, names?: string[]) => {
+    out += open;
+    work.push(close);
+    for (let i = items.length - 1; i >= 0; i--) {
+      work.push({ value: items[i] });
+      work.push((i > 0 ? ", " : "") + (names === undefined ? "" : `${names[i]}: `));
+    }
+  };
+  for (let x = work.pop(); x !== undefined; x = work.pop()) {
+    if (typeof x === "string") {
+      out += x;
+      continue;
+    }
+    const { value } = x;
+    if (typeof value === "string") out += JSON.stringify(value);
+    else if (typeof value === "number") out += formatFloat(value);
+    else if (Array.isArray(value)) put("[", value, "]");
+    else if (value instanceof Tuple) put("(", value.items, ")");
+    else if (value instanceof Variant) {
+      out += sourceName(value.tag);
+      if (value.fields.length > 0) put("(", value.fields, ")");
+    } else if (value instanceof RecordValue) {
+      const names = Object.keys(value.fields);
+      if (names.length > 0) put("{ ", Object.values(value.fields), " }", names);
+      else out += "{}";
+    } else out += String(value);
   }
-  if (v instanceof RecordValue) {
-    const fields = Object.entries(v.fields).map(([name, x]) => `${name}: ${formatValue(x)}`);
-    return fields.length ? `{ ${fields.join(", ")} }` : "{}";
-  }
-  return formatReference(v);
+  return out;
 }
 
 /** The standard library a Telos module bundles (`TelosWasm#standardLibrary`). */

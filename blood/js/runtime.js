@@ -628,59 +628,63 @@ class Text {
   }
 }
 
-function show(root) {
+/**
+ * The text of `root`. `part` gives that of a value that holds no others. For one that does, it calls
+ * `put(open, items, close, names)` and gives "".
+ */
+function textOf(root, part) {
   let out = "";
   const work = [root];
-  const put = (open, items, close) => {
+  const put = (open, items, close, names) => {
     out += open;
     work.push(new Text(close));
     for (let i = items.length - 1; i >= 0; i--) {
       work.push(items[i]);
-      if (i > 0) work.push(new Text(", "));
+      const before = (i > 0 ? ", " : "") + (names === undefined ? "" : `${names[i]}: `);
+      if (before !== "") work.push(new Text(before));
     }
+    return "";
   };
-  const fields = (v, n) => Array.from({ length: n }, (_, i) => v["_" + i]);
   while (work.length > 0) {
     const v = work.pop();
-    if (v instanceof Text) out += v.text;
-    else if (typeof v === "string") out += quote(v);
-    else if (typeof v !== "object") out += String(v);
-    else if (v === $U) out += "()";
-    else if (v instanceof $V) {
-      out += sourceName(v.k.tag);
-      if (v.k.n > 0) put("(", fields(v, v.k.n), ")");
-    } else if (v instanceof $Tuple) put("(", fields(v, v.size), ")");
-    else if (v instanceof $List) put("[", v.a, "]");
-    else if (v instanceof $Rec) {
-      if (v.names.length === 0) out += "{}";
-      else {
-        out += "{ ";
-        work.push(new Text(" }"));
-        for (let i = v.names.length - 1; i >= 0; i--) {
-          work.push(v["$" + v.names[i]], new Text((i > 0 ? ", " : "") + v.names[i] + ": "));
-        }
-      }
-    } else if (v instanceof $Float) out += showFloat(v.v);
-    else if (v instanceof $Range) out += `${v._0}..${v._1}`;
-    else if (v instanceof $Stepped) out += `Range.by(${v._0}..${v._1}, ${v._2})`;
-    else if (v instanceof $Scalars) out += `String.scalars(${quote(v._0)})`;
-    else if (v instanceof $Fn) out += v.name === "" ? "<closure>" : `<fn ${sourceName(v.name)}>`;
-    else if (v instanceof $Partial) out += "<partial>";
-    else if (v instanceof Ctor) out += `<constructor ${sourceName(v.tag)}>`;
-    else if (v instanceof Builtin) out += `<fn ${v.name}>`;
-    else if (v instanceof Effect) out += `<effect ${v.name}>`;
-    else if (v instanceof Def) out += `<${theImpl(written(v.name))}>`;
-    else if (v instanceof Config) out += `<${theImpl(written(v.def.name))}>`;
-    else if (v instanceof Installation) out += `<installation ${written(v.def.name)}>`;
-    else if (v instanceof Cell) out += "<recursive evidence>";
-    else if (v instanceof Resume) out += "<resume>";
-    else if (v instanceof OpRef)
-      out += `<op constructor ${v.effect.name}.${v.effect.ops[v.op].name}>`;
-    else if (v instanceof Request)
-      put(`<request ${v.effect.name}.${v.effect.ops[v.op].name}(`, v.args, ")>");
-    else out += "<internal object>";
+    const text = v instanceof Text ? v.text : part(v, put);
+    out += text;
   }
   return out;
+}
+const show = (root) => textOf(root, showPart);
+function showPart(v, put) {
+  const fields = (n) => Array.from({ length: n }, (_, i) => v["_" + i]);
+  if (typeof v === "string") return quote(v);
+  if (typeof v !== "object") return String(v);
+  if (v === $U) return "()";
+  if (v instanceof $V)
+    return v.k.n > 0 ? put(`${sourceName(v.k.tag)}(`, fields(v.k.n), ")") : sourceName(v.k.tag);
+  if (v instanceof $Tuple) return put("(", fields(v.size), ")");
+  if (v instanceof $List) return put("[", v.a, "]");
+  if (v instanceof $Rec) {
+    if (v.names.length === 0) return "{}";
+    const values = v.names.map((name) => v["$" + name]);
+    return put("{ ", values, " }", v.names);
+  }
+  if (v instanceof $Float) return showFloat(v.v);
+  if (v instanceof $Range) return `${v._0}..${v._1}`;
+  if (v instanceof $Stepped) return `Range.by(${v._0}..${v._1}, ${v._2})`;
+  if (v instanceof $Scalars) return `String.scalars(${quote(v._0)})`;
+  if (v instanceof $Fn) return v.name === "" ? "<closure>" : `<fn ${sourceName(v.name)}>`;
+  if (v instanceof $Partial) return "<partial>";
+  if (v instanceof Ctor) return `<constructor ${sourceName(v.tag)}>`;
+  if (v instanceof Builtin) return `<fn ${v.name}>`;
+  if (v instanceof Effect) return `<effect ${v.name}>`;
+  if (v instanceof Def) return `<${theImpl(written(v.name))}>`;
+  if (v instanceof Config) return `<${theImpl(written(v.def.name))}>`;
+  if (v instanceof Installation) return `<installation ${written(v.def.name)}>`;
+  if (v instanceof Cell) return "<recursive evidence>";
+  if (v instanceof Resume) return "<resume>";
+  if (v instanceof OpRef) return `<op constructor ${v.effect.name}.${v.effect.ops[v.op].name}>`;
+  if (v instanceof Request)
+    return put(`<request ${v.effect.name}.${v.effect.ops[v.op].name}(`, v.args, ")>");
+  return "<internal object>";
 }
 
 /** `JSON.stringify` of a string, as the runtime writes one. */
@@ -3215,7 +3219,7 @@ function settleWait(decision, wake) {
 function flush() {
   const s = M.sched;
   if (s.woken.length === 0) return;
-  s.ready.push(...new Set(s.woken.sort((a, b) => a.id - b.id)));
+  for (const task of new Set(s.woken.sort((a, b) => a.id - b.id))) s.ready.push(task);
   s.woken = [];
 }
 
@@ -3422,7 +3426,7 @@ function abandonTasks() {
     const { k, ctx, pending: asked } = task.fiber;
     const values = [k, ctx, asked];
     for (const scope of task.scopes) {
-      values.push(...scope.failures);
+      for (const e of scope.failures) values.push(e);
       for (const c of scope.children) if (c.state === TS_PARKED) work.push(c);
     }
     // What it waits for itself is not worth a look.
@@ -3814,7 +3818,7 @@ function closeTasks(scope, next) {
   }
   // The first failure of a child is the scope's result; the others are secondary causes.
   const result = next.kind === NX_VALUE && !failed && failures.length > 0;
-  M.causes.push(...(result ? failures.slice(1) : failures));
+  for (const e of result ? failures.slice(1) : failures) M.causes.push(e);
   if (next.kind !== NX_VALUE) return proceed(next);
   give(result ? $Err(failures[0]) : isResult(next.a) ? next.a : $Ok(next.a));
 }
@@ -3980,7 +3984,7 @@ function wakeActor(w) {
   const failures = closeScope(f.scope);
   if (failures === null) throw internal("an actor's scope outlived its owner");
   closeService(f.service);
-  M.causes.push(...failures.slice(1));
+  for (const e of failures.slice(1)) M.causes.push(e);
   if (w.exit === EX_FAILURE) return failWith(w.value);
   if (w.exit === EX_CANCELLED) return transfer(TR_CANCEL, $U, 0);
   throw internal("an actor's owner ended before it was ready");
@@ -4049,7 +4053,7 @@ function closeActor(scope, service, next) {
     return parkRegisters(task);
   }
   closeService(service);
-  M.causes.push(...failures);
+  for (const e of failures) M.causes.push(e);
   proceed(next);
 }
 
@@ -4244,21 +4248,21 @@ class Opaque {
   }
 }
 /** A value of the host as Telos writes it. */
-function display(v) {
-  const all = (items) => items.map(display).join(", ");
+const display = (root) => textOf(root, displayPart);
+function displayPart(v, put) {
   if (v === H.UNIT) return "()";
   if (typeof v === "string") return quote(v);
   if (typeof v === "number") return showFloat(v);
-  if (Array.isArray(v)) return `[${all(v)}]`;
-  if (v instanceof H.Tuple) return `(${all(v.items)})`;
+  if (Array.isArray(v)) return put("[", v, "]");
+  if (v instanceof H.Tuple) return put("(", v.items, ")");
   if (v instanceof H.RangeValue) return `${v.first}..${v.last}`;
   if (v instanceof H.Opaque) return v.text;
   if (v instanceof H.RecordValue) {
-    const fields = Object.entries(v.fields).map(([name, x]) => `${name}: ${display(x)}`);
-    return fields.length > 0 ? `{ ${fields.join(", ")} }` : "{}";
+    const names = Object.keys(v.fields);
+    return names.length > 0 ? put("{ ", Object.values(v.fields), " }", names) : "{}";
   }
   if (v instanceof H.Variant)
-    return sourceName(v.tag) + (v.fields.length > 0 ? `(${all(v.fields)})` : "");
+    return v.fields.length > 0 ? put(`${sourceName(v.tag)}(`, v.fields, ")") : sourceName(v.tag);
   return String(v);
 }
 /**
