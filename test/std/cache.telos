@@ -25,6 +25,12 @@ impl Counted for Users {
     }
 }
 
+effect Pets = Name(id: Int) -> String
+
+impl Rex for Pets {
+    Name(id) => "pet {id}"
+}
+
 // Forgets everything.
 impl Nothing for Cache {
     Lookup(operation, arguments) => None
@@ -42,6 +48,14 @@ fn test_kept_by_arguments() {
     ({
         (Users.Name(1), Users.Name(1), Users.Name(2))
     } given Cached<Users>(60)) given { Counted, Memory }
+}
+
+// Each effect has a store of its own.
+// expect: ("user 1, call 1", "pet 1", "user 1, call 1", "pet 1")
+fn test_two_effects() {
+    (({
+        (Users.Name(1), Pets.Name(1), Users.Name(1), Pets.Name(1))
+    } given { Cached<Users>(60), Memory }) given { Cached<Pets>(60), Memory }) given { Counted, Rex }
 }
 
 // Another operation with the same arguments is another question. `None` is an answer like any other.

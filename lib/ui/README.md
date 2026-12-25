@@ -142,7 +142,7 @@ or replaces the instance, remaining reports and commands are dropped.
 loop exits, including host cancellation. The example explicitly disconnects
 its live slots there.
 
-This prototype redraws the whole tree. Each frame in `component.mount` gets
+This prototype redraws the whole tree. Each frame, here and in `ui.mount`, gets
 fresh listener numbers, so queued events from *any* earlier frame are ignored,
 even for an unchanged child. Lifetimes are explicit. There is no automatic
 reconciliation of component instances by key. The only command is synchronous
@@ -162,7 +162,7 @@ pub effect Dom =
 becomes a number (its position in a list that stays inside Telos), and the host sends
 that number back in `DomEvent`. The host never sees a closure or a message.
 A number outside the current range and a key the handler ignores do nothing.
-The original `ui.mount` reuses numbers from zero on each render. The program
+A render never uses the numbers of an earlier one again. The program
 links with `Dom@ui` as its only capability (checked in the tests).
 
 On the TypeScript side, `mount(program, entry, port)` (`host/mount.ts`) answers the

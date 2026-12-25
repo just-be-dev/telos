@@ -177,43 +177,39 @@ fn differs(expected: String, actual: String) -> String {
 
 // --- running ---------------------------------------------------------------------
 
-// What one body did, as the answer of the handled body: each event the body asked
-// for, in order, ending with whether the body stopped early.
-type Trace = { checks: Int, failures: List<Failure>, stopped: Bool }
+// What one body did so far. An actor keeps it, because a body can have tasks of its own.
+type Trace = { checks: Int, failures: List<Failure> }
 
-fn finished() -> Trace {
-    { checks: 0, failures: [], stopped: false }
-}
+effect Tally =
+    | Passed -> ()
+    | Broke(message: String) -> ()
+    | Seen -> Trace
 
-// Each `Pass` and `Fail` resumes the body and adds itself to the trace of the rest;
-// `Stop` discards the rest. Checks are numbered after the body has run, from the end.
-fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
-    {
-        body() given impl Snapshot {
-            Compare(name, _) => Assert.Fail("snapshot {name} is compared only by `telos test`")
-        }
-        finished()
-    } given impl Assert {
-        Pass, k => {
-            let rest = k(())
-            { checks: rest.checks + 1, failures: rest.failures, stopped: rest.stopped }
-        }
-        Fail(message), k => {
-            let rest = k(())
-            let failure = { check: 0 - rest.checks - 1, message }
-            { checks: rest.checks + 1, failures: [failure, ..rest.failures], stopped: rest.stopped }
-        }
-        Stop(message), _ => {
-            { checks: 1, failures: [{ check: -1, message }], stopped: true }
-        }
+impl Counted for Tally {
+    mut checks = 0
+    mut failures: List<Failure> = []
+    Passed => {
+        checks += 1
     }
+    Broke(message) => {
+        checks += 1
+        failures = [..failures, { check: checks, message }]
+    }
+    Seen => { checks, failures }
 }
 
-// The failures of a trace numbered from the first check: a failure recorded as
-// `-n` (n-th check from the end) is check `checks - n + 1`.
-fn numbered(t: Trace) -> List<Failure> {
-    List.map(t.failures, fn(f: Failure) {
-        { check: t.checks + f.check + 1, message: f.message }
+fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
+    actor(Counted, fn {
+        {
+            body() given impl Snapshot {
+                Compare(name, _) => Assert.Fail("snapshot {name} is compared only by `telos test`")
+            }
+        } given impl Assert {
+            Pass => Tally.Passed
+            Fail(message) => Tally.Broke(message)
+            Stop(message), _ => Tally.Broke(message)
+        }
+        Tally.Seen
     })
 }
 
@@ -222,10 +218,9 @@ pub fn run_test(suite: String, case: Test) -> Outcome {
     case.skip ? {
         { suite, name: case.name, status: Skipped, checks: 0, failures: [] }
     } ?? {
-        let t = trace(case.body)
-        let failures = numbered(t)
+        let { checks, failures } = trace(case.body)
         let status = List.length(failures) == 0 ? Passed ?? Failed
-        { suite, name: case.name, status, checks: t.checks, failures }
+        { suite, name: case.name, status, checks, failures }
     }
 }
 

@@ -177,6 +177,38 @@ describe("task list demo", () => {
     expect(editing).toBe(before + 1);
   });
 
+  it("ignores a click that waited while its button went away", async () => {
+    const list = telos.loadModulesSync(
+      "list",
+      memoryModules(
+        sources({
+          list: `import std/list {partition}
+import ui
+fn main() {
+    let first = { model: ["a", "b", "c"], events: [], commands: [] }
+    ui.mount(first, fn(items: List<String>, gone: String) {
+        let (kept, _) = partition(items, fn(i: String) { i != gone })
+        ui.set(kept)
+    }) fn(items: List<String>) {
+        for item in items {
+            ui.button { ui.text(item)
+             ui.on_click(item) }
+        }
+    }
+}`,
+        }),
+      ),
+    );
+    const page = await Page.open(list, "main");
+    open.push(page);
+    const click = { handler: 0, value: "", key: "", checked: false };
+    await page.sendRaw(click);
+    await page.sendRaw(click);
+    expect(page.text).toBe("bc");
+    await page.click("b");
+    expect(page.text).toBe("c");
+  });
+
   it("keeps markup in titles as text", async () => {
     const page = await start();
     const title = `<img src=x onerror="alert(1)">`;

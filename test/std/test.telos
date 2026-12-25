@@ -174,6 +174,24 @@ fn about_outcomes() -> Suite {
             expect_equal(only.checks, 2)
             expect_equal(only.failures, [{ check: 1, message: "snapshot page is compared only by `telos test`" }])
         },
+        test("tasks of a body can assert") {
+            let inner = outcomes([suite("tasks", [
+                test("two") {
+                    let _ = Task.scope(fn {
+                        let a = Task.Fork(fn {
+                            expect(true, "")
+                        })
+                        let b = Task.Fork(fn {
+                            fail("in a task")
+                        })
+                        (a.Join, b.Join)
+                    })
+                },
+            ])])
+            let only = require_some(List.get(inner, 0))
+            expect_equal(only.checks, 2)
+            expect_equal(only.failures, [{ check: 2, message: "in a task" }])
+        },
         test("summary and report") {
             let summary = summarize(outcomes([mixed()]))
             expect_equal({ passed: summary.passed, failed: summary.failed, skipped: summary.skipped, total: summary.total },
@@ -256,7 +274,7 @@ fn effects() -> Suite {
     ])
 }
 
-// expect: Ok("9 passed, 0 failed, 0 skipped, 9 total")
+// expect: Ok("10 passed, 0 failed, 0 skipped, 10 total")
 fn self_test() -> Result<String, TestsFailed> {
     run([about_outcomes(), effects()])
 }

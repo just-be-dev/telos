@@ -476,12 +476,14 @@ pub fn frame<M>(tree: Node<M>, commands: List<Command>, first: Int) -> Input<M> 
 pub fn mount<S, M, E>(first: Step<S, E>, step_with: fn(S, M) -> Step<S, E>, draw: fn(S) -> Unit requires View<M>) -> Unit requires Dom {
     mut model = first.model
     mut commands = first.commands
+    mut next_id = 0
     loop {
         let current = model
         let tree = build(fn -> Unit requires View<M> {
             draw(current)
         })
-        let input = frame(tree, commands, 0)
+        let input = frame(tree, commands, next_id)
+        next_id = input.next_id
         let step = step_with(model, input.message)
         model = step.model
         commands = step.commands

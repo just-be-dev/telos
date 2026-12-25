@@ -311,7 +311,7 @@ function from a `Request` to a `Response`.
 `Cached` keeps the answers of an effect, so asking the same thing twice does the work once.
 
 ```telos
-import std/cache {cached, memory}
+import std/cache {Cached, Memory}
 
 effect Users = Name(id: Int) -> String
 
@@ -327,7 +327,7 @@ fn both() -> (String, String) requires Users {
 | Name | Type | Notes |
 | --- | --- | --- |
 | `Cached<F>(seconds)` | an implementation of `F` that requires `{ Cache, F }` | asks the outer `F` only for what isn't kept |
-| `memory()` | an implementation of `Cache` | keeps everything until the handled code ends, and ignores `seconds` |
+| `Memory` | an implementation of `Cache` | keeps everything until the handled code ends, and ignores `seconds` |
 | `Cache.Lookup(operation, arguments)` | `fn(String, Json) -> Json?` | `None` when nothing is kept, or it is too old |
 | `Cache.Store(operation, arguments, answer, seconds)` | `fn(String, Json, Json, Int) -> ()` | |
 
@@ -337,7 +337,9 @@ fn both() -> (String, String) requires Users {
 - **A kept answer that no longer decodes** counts as missing, for example after the answer type changed.
 - **A host decides what is too old.** It answers `Lookup` with `None` once the `seconds` are up. When one store serves
   several effects or users, it should keep them apart itself: a request doesn't name its effect.
-- **Tasks.** Two tasks that ask at the same time both do the work. `memory()` has state, so tasks share it with
+- **Two effects with an operation of the same name** need a `Memory` each, or one gets the other's answers. Write
+  `{ .. } given { Cached<Prices>(60), Memory }`, and around that `given { Cached<Stock>(60), Memory }`.
+- **Tasks.** Two tasks that ask at the same time both do the work. `Memory` has state, so tasks share it with
   `actor(Memory, fn { .. })` in place of `given Memory`.
 
 See [the example](../../examples/std/cache.telos).
