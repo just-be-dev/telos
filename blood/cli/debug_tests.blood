@@ -1,0 +1,350 @@
+/// `telos debug`: whole sessions, and that a run looks the same from both sides (docs/debugging.md).
+namespace telos
+
+/// What `telos debug` prints for the commands `lines` over the program `text`, `d.telos`.
+fn debugged(text: str, args: Vec<str>, lines: Vec<str>) -> str needs { std.os.Libc } {
+    let all: Vec<str> = ["debug"]
+    for a in args { all.push(a.clone()) }
+    let r = play([("d.telos", text.clone())], all, "${std.text.join(lines, "\n")}\n")
+    assert r.status == 0 && r.err == ""
+    r.out.strip_suffix("\n") ?? r.out
+}
+
+const PRICES: str = """
+effect Prices = Of(name: String) -> Int
+fn discount(cents: Int) -> Int {
+    cents > 100 ? { return cents - 10 }
+    cents
+}
+fn total(names: List<String>) -> Int requires Prices {
+    mut sum = 0
+    for name in names {
+        sum = discount(sum + Prices.Of(name))
+    }
+    sum
+}
+fn main() requires Prices { total(["a", "b"]) }
+"""
+
+test "a session goes through a loop, answers for the host and finds where a value comes from" {
+    provide { std.os.Libc } {
+        let seen = debugged(PRICES, ["--grant", "Prices", "d.telos"], ["break 10", "c", "80", "c", "50", "vars", "effects", "why sum", "print names[1]", "print names[2]", "print sum.x"])
+        assert seen == """
+#1 d.telos:13:29 in main
+  13 | fn main() requires Prices { total(["a", "b"]) }
+Breakpoint 1 at d.telos:11
+#4 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+? Prices.Of("a")
+    sum = 80
+    name = "b"
+#7 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+? Prices.Of("b")
+The run waits for an answer.
+? Prices.Of("b")
+    sum = 120
+#11 d.telos:11:5 in total
+  11 |     sum
+    names = ["a", "b"]
+    sum = 120
+  #4 Prices.Of("a") by the host = 80
+  #7 Prices.Of("b") by the host = 50
+sum = 120 comes from here:
+#7 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+"b"
+names has no item 2.
+sum has no field x.
+"""
+    }
+}
+
+const FAILS: str = """
+impl Zero for Bank { Take(_) => 0 }
+impl Fees for Rate { Now => 10 / Bank.Take(4) }
+effect Bank = Take(cents: Int) -> Int
+effect Rate = Now -> Int
+fn rate(x: Int) -> Int requires Rate { x + Rate.Now }
+fn main() { (rate(3) given Fees) given Zero }
+"""
+
+test "a session stands where a defect is raised, with everything there" {
+    provide { std.os.Libc } {
+        let seen = debugged(FAILS, ["d.telos"], ["c", "calls", "up", "vars", "handlers", "back", "c", "c"])
+        assert seen == """
+#1 d.telos:6:14 in main
+  6 | fn main() { (rate(3) given Fees) given Zero }
+#6 d.telos:2:32 in impl Fees
+  2 | impl Fees for Rate { Now => 10 / Bank.Take(4) }
+The run fails here.
+d.telos:2:32: error[division-by-zero]: Division by zero in /
+    5:44  Rate.Now  in rate, answered by impl Fees
+    6:14  rate(3)   in main
+  > d.telos:2:32 in impl Fees: /
+    d.telos:5:44 in rate: Rate.Now, which it asked for
+    d.telos:6:14 in main: rate(3)
+    d.telos:2:32 in impl Fees: /
+  > d.telos:5:44 in rate: Rate.Now, which it asked for
+    d.telos:6:14 in main: rate(3)
+    x = 3
+    Bank: impl Zero, installed at d.telos:6:14
+#5 d.telos:2:29 in impl Fees
+  2 | impl Fees for Rate { Now => 10 / Bank.Take(4) }
+#6 d.telos:2:32 in impl Fees
+  2 | impl Fees for Rate { Now => 10 / Bank.Take(4) }
+The run fails here.
+d.telos:2:32: error[division-by-zero]: Division by zero in /
+    5:44  Rate.Now  in rate, answered by impl Fees
+    6:14  rate(3)   in main
+#6 d.telos:1:33 in impl Zero
+  1 | impl Zero for Bank { Take(_) => 0 }
+The run ends after this, with a defect: Division by zero in /
+"""
+    }
+}
+
+const STUCK: str = """
+fn main() {
+    Task.scope(fn {
+        let (a, set_a) = Task.Delegate
+        let (b, set_b) = Task.Delegate
+        let x = Task.Fork(fn { let v = a.Join
+            let _ = set_b(1)
+            v })
+        let y = Task.Fork(fn { let v = b.Join
+            let _ = set_a(2)
+            v })
+        (x.Join, y.Join)
+    })
+}
+"""
+
+test "a step passes what the checker adds for a function that takes any effect" {
+    let text = """
+import std/codec {DecodeError}
+import std/json {Json}
+import std/protocol {Protocol}
+effect Files =
+    | Size(path: String) -> Int
+fn first<F, R>(
+    tools: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
+    name: String
+) {
+    match tools(name, Json.Null) {
+        Ok(_) => List.length(Protocol<F>.catalog(8))
+        Err(_) => 0
+    }
+}
+fn main() { first(Protocol<Files>.request, "Size") }
+"""
+    provide { std.os.Libc } {
+        let seen = debugged(text, ["d.telos"], ["step", "step", "calls"])
+        assert seen == """
+#1 d.telos:15:13 in main
+  15 | fn main() { first(Protocol<Files>.request, "Size") }
+#2 d.telos:10:5 in first
+  10 |     match tools(name, Json.Null) {
+#3 d.telos:12:19 in first
+  12 |         Err(_) => 0
+  > d.telos:12:19 in first: 0
+    d.telos:15:13 in main: first(Protocol<Files>.request, "Size")
+"""
+    }
+}
+
+test "a session stands where every task waits" {
+    provide { std.os.Libc } {
+        let seen = debugged(STUCK, ["d.telos"], ["c", "task 0.1", "c", "c"])
+        assert seen == """
+#1 d.telos:2:10 in main
+  2 |     Task.scope(fn {
+The run is stuck here: every task waits, and none for the host.
+    task 0 waits for task 0.0 to end at d.telos:11:10
+    task 0.0 waits for an answer that only task 0.1 can give at d.telos:5:40
+    task 0.1 waits for an answer that only task 0.0 can give at d.telos:8:40
+  > d.telos:8:40 in main: b.Join
+#10 d.telos:8:32 in main, task 0.1
+  8 |         let y = Task.Fork(fn { let v = b.Join
+The run ends after this, with a defect: Deadlock: every task waits, and none waits on the host
+#10 d.telos:8:32 in main, task 0.1
+  8 |         let y = Task.Fork(fn { let v = b.Join
+The run ends after this, with a defect: Deadlock: every task waits, and none waits on the host
+"""
+    }
+}
+
+test "back finds a breakpoint, an operation and the start" {
+    provide { std.os.Libc } {
+        let seen = debugged(PRICES, ["--grant=Prices", "d.telos"], ["c", "80", "50", "break 4", "break Prices.Of", "bc", "bc", "bc", "bc", "clear 2", "break", "go 5", "bs", "bo", "forget", "c", "1", "c", "2"])
+        assert seen == """
+#1 d.telos:13:29 in main
+  13 | fn main() requires Prices { total(["a", "b"]) }
+#4 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+? Prices.Of("a")
+    sum = 80
+    name = "b"
+#7 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+? Prices.Of("b")
+    sum = 120
+#11 d.telos:11:5 in total
+  11 |     sum
+The run ends after this and returns 120
+Breakpoint 1 at d.telos:4
+Breakpoint 2 at Prices.Of
+    sum = 80
+    name = "b"
+#7 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+#6 d.telos:4:5 in discount
+  4 |     cents
+#4 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+Nothing before this, so here is the start.
+#1 d.telos:13:29 in main
+  13 | fn main() requires Prices { total(["a", "b"]) }
+Removed.
+  1  d.telos:4
+#5 d.telos:3:5 in discount
+  3 |     cents > 100 ? { return cents - 10 }
+#4 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+#1 d.telos:13:29 in main
+  13 | fn main() requires Prices { total(["a", "b"]) }
+The answers after stop #1 are forgotten.
+#4 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+? Prices.Of("a")
+#6 d.telos:4:5 in discount
+  4 |     cents
+#7 d.telos:9:9 in total
+  9 |         sum = discount(sum + Prices.Of(name))
+? Prices.Of("b")
+#9 d.telos:4:5 in discount
+  4 |     cents
+"""
+    }
+}
+
+test "what debug refuses" {
+    provide { std.os.Libc } {
+        let cases: Vec<(Vec<str>, str)> = [(["debug"], "debug needs a FILE"), (["debug", "--watch", "d.telos"], "unknown flag `--watch` for debug"), (["debug", "-"], "standard input (-) cannot be both the script and the commands")]
+        for c in cases { assert play([], c.0, "").err.starts_with("telos: ${c.1}\n") }
+        let seen = debugged("fn main() { 1 }\n", ["d.telos"], ["fly", "go", "go x", "print", "print y", "break Nope", "break 9", "clear 3", "task 4", "back up", "quit", "step"])
+        assert seen == """
+#1 d.telos:1:13 in main
+  1 | fn main() { 1 }
+There is no command fly; help lists them.
+go needs the number of a stop, as in go 12
+go needs the number of a stop, as in go 12
+print needs a name, as in print cart.lines[0]
+Nothing here is called y.
+There's no effect Nope in this program, and a line is a number.
+Nothing runs at line 9 or after it.
+There's no breakpoint 3.
+There's no task 4 now; tasks lists them.
+There is no way to go back up; help lists them.
+"""
+    }
+}
+
+/// Programs with calls, clauses that resume in the middle, tasks, cleanup and a defect.
+const WALKS: Vec<str> = [
+    "effect Ask = Next -> Int\nimpl Counting(from: Int) for Ask { mut n = from\n Next, resume => { n += 1\n let r = resume(n)\n r + 1 } }\nfn twice() requires Ask { let a = Ask.Next\n let b = Ask.Next\n a * b }\nfn main() { twice() given Counting(4) }\n"
+    "fn work(n: Int) -> Int { mut s = 0\n for i in 1..n { s += i }\n s }\nfn main() { Task.scope(fn { let a = Task.Fork(fn { work(3) })\n let b = Task.Fork(fn { work(5) })\n (a.Join, b.Join) }) }\n"
+    "effect Log = Say(text: String) -> ()\nimpl Quiet for Log { Say(_) => () }\nfn main() { bracket(fn { Log.Say(\"a\")\n 1 }, fn(_) { Log.Say(\"z\") }, fn(x) { let y = x - 1\n 1 / y }) given Quiet }\n"
+    "type Bounce = | Bounce(fn(Int) -> Int)\nfn bounce(f: Bounce, n: Int) -> Int { n == 0 ? { 42 } ?? { match f { Bounce(g) => g(n - 1) } } }\nfn again(n: Int) -> Int { bounce(Bounce(again), n) }\nfn main() { again(3) }\n"
+    "fn down(n: Int, sum: Int) -> Int { n == 0 ? { return sum }\n down(n - 1, sum + n) }\nfn main() { let xs = [down(3, 0), down(4, 1)]\n let add = fn(x: Int) { let y = x + 1\n y }\n let (a, b) = (add(xs[0]), add(xs[1]))\n a + b }\n"
+]
+
+/// Calls that could go on forever without a stack: each is a loop, also under a debugger, which keeps other callers.
+const LOOPS: str = """
+type Bounce = | Bounce(fn(Int) -> Int)
+fn bounce(f: Bounce, n: Int) -> Int {
+    match f { Bounce(g) => g(n - 1) }
+}
+fn again(n: Int) -> Int {
+    n == 0 ? { return first(n) }
+    n % 2 == 0 ? { return bounce(Bounce(again), n) }
+    bounce(Bounce(fn(m) { again(m) }), n)
+}
+fn first(n: Int) -> Int { second(n) }
+fn second(n: Int) -> Int { 1 / n }
+fn main() -> Int { again(100000) }
+"""
+
+test "a debugger keeps the caller of a last call, but not in a loop" {
+    provide { std.os.Libc } {
+        let seen = debugged(LOOPS, ["d.telos"], ["c", "calls"])
+        assert seen == """
+#1 d.telos:12:20 in main
+  12 | fn main() -> Int { again(100000) }
+#600006 d.telos:11:30 in second
+  11 | fn second(n: Int) -> Int { 1 / n }
+The run fails here.
+d.telos:11:30: error[division-by-zero]: Division by zero in /
+    10:27  second(n)      in first
+    6:23   first(n)       in again
+    8:27   again(m)       in again
+    12:20  again(100000)  in main
+  > d.telos:11:30 in second: /
+    d.telos:10:27 in first: second(n)
+    d.telos:6:23 in again: first(n)
+    d.telos:8:27 in again: again(m)
+    d.telos:12:20 in main: again(100000)
+"""
+    }
+}
+
+/// Everything the session shows where it stands.
+fn picture(s: debug.Session) -> str {
+    let out = "#${s.at()}"
+    if s.run().place() is .Some(p) { out.push(" ${p.start}") }
+    for t in s.run().tasks() {
+        out.push("\n${t.path} ${t.waits}")
+        for c in s.run().calls(t.path, 50) {
+            out.push("\n  ${c.name}")
+            for v in s.run().variables(c) { out.push(" ${v.name}=${v.value}") }
+        }
+    }
+    for h in s.happened() { out.push("\n${h.start.span} ${h.at}") }
+    out
+}
+
+fn session_of(text: str) -> debug.Session needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    let files = watch.Files.new()
+    let j = telos.exec.begin(telos.exec.options(["w.telos"], "debug")?, .None, mut files, true)?
+    debug.Session.new(j.execution.clone())
+}
+
+test "a run looks the same from both sides" {
+    provide { std.os.Libc, std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, telos.front.Screen.Fixed(telos.front.Shown.Explained) } {
+        for text in WALKS {
+            put("w.telos", text)?
+            let s = session_of(text)?
+            let seen: Vec<str> = [""]
+            loop {
+                let _ = s.on(rt.Seek { any: true }, [])
+                if s.is_past() { continue }
+                if s.ending().is_some() { break }
+                seen.push(picture(s))
+            }
+            assert seen.len() > 9
+            // Step by step to the start, then here and there.
+            let n = seen.len() - 1
+            while n > 1 {
+                assert s.back(rt.Seek { any: true })
+                n -= 1
+                assert s.at() == n && picture(s) == seen[n]
+            }
+            assert !s.back(rt.Seek { any: true }) && s.at() == 1
+            for i in 0..40 {
+                let to = 1 + (i * 7919) % (seen.len() - 1)
+                let _ = s.go_to(to)
+                assert picture(s) == seen[to]
+            }
+        }
+    }
+}

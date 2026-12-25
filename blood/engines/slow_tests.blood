@@ -57,7 +57,8 @@ test "without the loop, programs do the same in as many steps" { provide { std.s
     assert compare_runs(loaded("fn long(a: Int) { [$items] }\nfn main() { long(7) }\n"), "main", mut done, mut ran) == ""
     let never: Vec<str> = []
     for op in 0u64..256 { if !ran[op] && op_name(op) != "?" { never.push(op_name(op)) } }
-    // Of these a verified program has only the first two, and none of these programs comes to them.
-    assert std.text.join(never, " ") == "call_capture no_match no_clause no_completion unknown immutable no_row"
+    // Only a program loaded for a debugger has marks. Of the others a verified program has only the first two, and none of
+    // these programs comes to them.
+    assert std.text.join(never, " ") == "mark call_capture no_match no_clause no_completion unknown immutable no_row"
     assert done >= 60
 } }

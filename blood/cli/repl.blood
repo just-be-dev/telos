@@ -62,24 +62,34 @@ fn options(args: Vec<str>) -> Vec<Input> fails { BadUsage } {
 // --- the terminal ------------------------------------------------------------------------------------------
 
 /// Where lines come from and results go.
-struct Console {
+pub struct Console {
     /// The terminal is in raw mode: keys arrive one by one, and a line feed does not return.
-    raw: bool
+    pub raw: bool
     /// Someone types: show prompts and hints.
-    person: bool
-    editor: repl.Editor
+    pub person: bool
+    pub editor: repl.Editor
 }
 
-fn Console.print(c: Console, text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(if c.raw { text.replace("\n", "\r\n") } else { text.clone() })? }
+/// Standard input and output. With `editing` a person gets a line to edit.
+pub fn Console.open(editing: bool) -> Console needs { std.sys.Stdio, std.sys.Env, std.os.Libc } {
+    let c = Console { raw: false, person: std.sys.Stdio.is_tty(0), editor: repl.Editor.new() }
+    // Raw mode, undone however the process ends.
+    if editing && c.person && std.sys.Stdio.is_tty(1) && (std.sys.Env.var("TERM") ?? "") != "dumb" { c.raw = std.os.term_exit_enter_raw(0, 1) == 0 }
+    c
+}
+
+pub fn Console.close(c: Console) needs { std.os.Libc } { if c.raw { let _ = std.os.term_leave(0) } }
+
+pub fn Console.print(c: Console, text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(if c.raw { text.replace("\n", "\r\n") } else { text.clone() })? }
 
 /// Failures and hints go to standard error, but share the screen's line endings.
-fn Console.note(c: Console, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(if c.raw { "${text.replace("\n", "\r\n")}\r" } else { text.clone() }) }
+pub fn Console.note(c: Console, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(if c.raw { "${text.replace("\n", "\r\n")}\r" } else { text.clone() }) }
 
 /// Read what is there; `false` at the end of input.
 fn Console.fill(mut c: Console) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.read_in(mut c.editor.keys)? > 0 }
 
 /// The next line. Without a terminal it has no keys but the line feed.
-fn Console.line(mut c: Console, prompt: str) -> repl.Event needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
+pub fn Console.line(mut c: Console, prompt: str) -> repl.Event needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
     if !c.raw {
         if c.person { std.sys.Stdio.write_out(prompt)? }
         return c.plain_line()?
@@ -111,7 +121,7 @@ fn width() -> u64 needs { std.os.Libc } {
 }
 
 /// Whether Ctrl-C was typed during a run.
-fn Console.stopped(mut c: Console) -> bool needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
+pub fn Console.stopped(mut c: Console) -> bool needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
     if !c.raw || std.os.term_poll(0, std.os.POLLIN, 0) <= 0 { return false }
     let _ = c.fill()?
     c.editor.interrupted()
@@ -280,13 +290,11 @@ pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, telos.front.Screen, 
     }
     let .Ok(inputs) = move parsed else { return telos.front.USAGE }
     let s = repl.Session.new(".")
-    let c = Console { raw: false, person: std.sys.Stdio.is_tty(0), editor: repl.Editor.new() }
+    let c = Console.open(inputs.is_empty())
     if inputs.is_empty() {
         if c.person {
-            // Raw mode, undone however the process ends.
-            if std.sys.Stdio.is_tty(1) && (std.sys.Env.var("TERM") ?? "") != "dumb" { c.raw = std.os.term_exit_enter_raw(0, 1) == 0 }
             let done = try c.interact(mut s)
-            if c.raw { let _ = std.os.term_leave(0) }
+            c.close()
             if done is .Err(e) { fail e }
             return telos.front.OK
         }

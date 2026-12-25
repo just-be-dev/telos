@@ -58,3 +58,6 @@ fn grant(declared: Vec<str>, spelling: str) -> str fails { BadName } {
     if found.len() > 1 { fail BadName { message: "Capability $spelling is ambiguous: it could be ${std.text.join([spell(d) for d in found], " or ")}; write the module path" } }
     found[0].clone()
 }
+
+/// The effect that `spelling` names, if it names one.
+pub fn effect_named(declared: Vec<str>, spelling: str) -> Option<str> { (try grant(declared, spelling)).ok() }

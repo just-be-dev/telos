@@ -29,6 +29,8 @@ struct Local {
     may_err: bool
     /// A known value, or `HOLE`.
     known: u64
+    /// Its entry in `UnitFrame.vars`, for a debugger.
+    var: u64 = 0
 }
 
 /// A loop being compiled: where its value goes, and the jumps out of it.
@@ -55,9 +57,15 @@ struct UnitFrame {
     nodes: Vec<u32>
     regions: Vec<Region>
     labels: Vec<(u64, u64)>
+    /// For a debugger: every binding the unit had, and the instructions where it's in view.
+    vars: Vec<DebugVar>
 }
 
 pub struct Compiler {
+    /// Compile for a debugger: with marks, and with the names of bindings.
+    debug: bool
+    /// Then the name + 1 of the top-level function being compiled.
+    within: u64
     names: Names
     units: Vec<UnitFrame>
     /// Registers fixed for the names of alternatives being compiled.
@@ -74,13 +82,23 @@ const LONG_LIST: u64 = 256
 
 /// Compile every body of the loaded program.
 pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
-    let c = Compiler { names: Names.new(), units: [], fixed: [], words: Map.new(), problem: .None }
-    for g in m.globals { if is_imm(g, IMM_FN) { walk_function(m, mut c.names, g >> 8, true) } }
+    let c = Compiler { debug: m.debug.on, within: 0, names: Names.new(), units: [], fixed: [], words: Map.new(), problem: .None }
+    for i in 0..m.globals.len() {
+        let g = m.globals[i]
+        if !is_imm(g, IMM_FN) { continue }
+        if may_debug() && c.debug { c.names.within = i + 1 }
+        walk_function(m, mut c.names, g >> 8, true)
+    }
+    c.names.within = 0
     settle_params(mut c.names)
     for s in 0..m.globals.len() {
         let g = m.globals[s]
-        if is_imm(g, IMM_FN) { compile_function(mut m, mut c, g >> 8, [], true) }
+        if is_imm(g, IMM_FN) {
+            c.within = s + 1
+            compile_function(mut m, mut c, g >> 8, [], true)
+        }
     }
+    c.within = 0
     for d in 0..m.defs.len() { compile_handler(mut m, mut c, d) }
     if c.problem is .Some(span) { fail load_error("unsupported", "unported: a function needs more than $MAX_REGS registers", span) }
 }
@@ -89,7 +107,7 @@ pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
 
 fn open_unit(mut c: Compiler, unit: u64, inner: bool) {
     let depth: u64 = if inner { top(c).depth + 1 } else { 0 }
-    c.units.push(UnitFrame { unit, inner, depth, locals: [], next: depth, max: depth, loops: [], code: [], nodes: [], regions: [], labels: [] })
+    c.units.push(UnitFrame { unit, inner, depth, locals: [], next: depth, max: depth, loops: [], code: [], nodes: [], regions: [], labels: [], vars: [] })
 }
 
 /// Append the finished unit's code to the program's.
@@ -106,6 +124,7 @@ fn close_unit(mut m: Machine, mut c: Compiler, params: u64, captured: u64) {
         let around = if r.around == NO_REGION { NO_REGION } else { r.around + first }
         m.regions.push(Region { start: r.start + base, end: r.end + base, dst: r.dst, around })
     }
+    for v in c.units[i].vars { m.debug.vars.push(DebugVar { from: v.from + base, to: (if v.to == OPEN { c.units[i].code.len() } else { v.to }) + base, ..v }) }
     for l in c.units[i].labels { m.labels[l.0] = l.1 + base }
     if c.units[i].inner { m.bodies.push(GivenBody { start: base, end: m.bc.len(), depth: c.units[i].depth }) }
     let u = c.units[i].unit
@@ -166,13 +185,31 @@ fn mark(c: Compiler) -> Mark { Mark { locals: top(c).locals.len(), next: top(c).
 
 fn restore(mut c: Compiler, k: Mark) {
     let i = c.units.len() - 1
+    if may_debug() && c.debug { for l in c.units[i].locals[k.locals..] { c.units[i].vars[l.var].to = c.units[i].code.len() } }
     c.units[i].locals.truncate(k.locals)
     c.units[i].next = k.next
 }
 
 fn add_local(mut c: Compiler, l: Local) {
     let i = c.units.len() - 1
-    c.units[i].locals.push(l)
+    let var = c.units[i].vars.len()
+    if may_debug() && c.debug { c.units[i].vars.push(DebugVar { sym: l.sym, reg: l.reg, boxed: l.boxed, known: l.known, from: c.units[i].code.len(), to: OPEN }) }
+    c.units[i].locals.push(Local { var, ..l })
+}
+
+/// A place to stop before `node`, unless its parts have their own.
+fn stop_at(mut m: Machine, mut c: Compiler, node: u64) {
+    if !may_debug() || !c.debug { return }
+    let inner = node
+    while m.code[inner] == N_COMPLETE || m.code[inner] == N_CAPTURE { inner = m.code[inner + 3].to_u64() }
+    if m.code[inner] == N_BLOCK && m.code[inner + 3] > 0 || m.code[node + 1] == m.code[node + 2] { return }
+    // A binding of the checker's own, as for what a called function needs. `let (a, b) = ...` has one too, first.
+    if m.code[node] == S_LET && m.code[node + 4].to_u64() != NO_SYM {
+        let name: view str = m.syms[m.code[node + 4].to_u64()]
+        if name.starts_with("#") && !name.starts_with("#pattern") && !name.starts_with("#binding") { return }
+    }
+    m.debug.marks.push(node.to_u32())
+    add(mut c, I_MARK, 0, 0, m.debug.marks.len() - 1, node)
 }
 
 fn plain(sym: u64, r: u64, may_err: bool) -> Local {
@@ -610,6 +647,7 @@ fn expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
             for i in 0..n {
                 let s = m.code[a + 1 + i].to_u64()
                 if i + 1 == n && m.code[s] == S_EXPR {
+                    stop_at(mut m, mut c, m.code[s + 3].to_u64())
                     expr(mut m, mut c, m.code[s + 3].to_u64(), dst, NO_CAP)
                     valued = true
                 } else { statement(mut m, mut c, s) }
@@ -892,6 +930,7 @@ fn branch_on(mut m: Machine, mut c: Compiler, node: u64, want: bool, at_: u64, m
 /// Statement `s`, not in tail position. Its bindings stay.
 fn statement(mut m: Machine, mut c: Compiler, s: u64) {
     let k = mark(c)
+    stop_at(mut m, mut c, s)
     let e = m.code[s + 3].to_u64()
     match m.code[s] {
         S_LET => {
@@ -1054,6 +1093,7 @@ fn return_unit(mut m: Machine, mut c: Compiler, node: u64) {
 /// Compile `node` in tail position: its value completes the unit.
 fn tail(mut m: Machine, mut c: Compiler, node: u64) {
     let k = mark(c)
+    stop_at(mut m, mut c, node)
     let a = node + 3
     match m.code[node] {
         N_BLOCK => {
@@ -1138,9 +1178,10 @@ fn direct_call(mut m: Machine, mut c: Compiler, node: u64, ids: Vec<u64>, f: u64
     if kind == IMM_FN {
         let first = regs(mut c, n)
         run_args(mut m, mut c, f >> 8, ids, first)
-        if last { add(mut c, I_TAIL, dst, first, f >> 8, node) } else {
+        if last && !keeps_caller(m, c, f >> 8) { add(mut c, I_TAIL, dst, first, f >> 8, node) } else {
             add(mut c, if cap == NO_CAP { I_CALL } else { I_CALL_CAPTURE }, dst, first, f >> 8, node)
             if cap != NO_CAP { check(mut c, dst, cap, node) }
+            if last { add(mut c, I_RETURN_CHECKED, dst, 0, 0, node) }
         }
         return true
     }
@@ -1170,6 +1211,23 @@ fn direct_call(mut m: Machine, mut c: Compiler, node: u64, ids: Vec<u64>, f: u64
     } else { return false }
     if last { add(mut c, I_RETURN, dst, 0, 0, node) }
     true
+}
+
+/// Whether a call of function `u` in tail position leaves its caller on the stack, for a debugger to show. Not where the
+/// callee may come back to the caller: such a recursion is a loop.
+fn keeps_caller(m: Machine, c: Compiler, u: u64) -> bool {
+    if !may_debug() || !c.debug || c.within == 0 { return false }
+    let name = m.code[fun_of(m, u) + FN_NAME].to_u64()
+    // Whoever calls a function that isn't known may call the lambda that this is in.
+    let in_lambda = c.units.count({ x => !x.inner }) > 1
+    let seen: Set<u64> = Set.new()
+    let work: Vec<u64> = [name]
+    while (try work.pop()).ok() is .Some(s) {
+        if s == c.within - 1 || s == NO_SYM && in_lambda { return false }
+        if !seen.insert(s) { continue }
+        if c.names.mentions.lookup(s) is .Some(all) { for x in all { work.push(x) } }
+    }
+    name != NO_SYM
 }
 
 /// Perform the operation `f` with the arguments from `first` on.
@@ -1218,6 +1276,7 @@ fn match_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, last: bool) 
         if guard != 0 { branch_on(mut m, mut c, guard, false, node, mut missed) }
         let body = m.code[node + 7 + 3 * i].to_u64()
         if last { tail(mut m, mut c, body) } else {
+            stop_at(mut m, mut c, body)
             expr(mut m, mut c, body, dst, NO_CAP)
             ends.push(jump(mut c, node))
         }

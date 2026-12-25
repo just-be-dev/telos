@@ -163,7 +163,7 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
             e.reads.push(a)
             e.next = [pc + 2, pc + 1]
         }
-        I_CLAUSE => {}
+        I_CLAUSE | I_MARK => {}
         I_WITH => {
             let o = outer_uses(m, pc)
             e.reads.push(b)

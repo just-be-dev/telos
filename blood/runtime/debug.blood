@@ -1,0 +1,249 @@
+/// What a debugger needs of a program and of a run (docs/debugging.md).
+///
+/// A program loaded for a debugger has an `I_MARK` before each statement and each value a block gives: a place where the
+/// run can stop. It also knows which bindings are in view where, and a call in tail position stays on the stack unless it
+/// may be a loop. Any other program has none of that, and pays nothing.
+///
+/// The number of marks a run has passed says where it is: with the same answers it's the same place every time (§2.4), so a
+/// debugger goes back by running again up to an earlier number.
+namespace rt
+
+/// Whether this build has a debugger at all. Known while compiling, so that a Wasm module carries none of it.
+@inline(always) fn may_debug() -> bool { std.os.target() is .Linux || std.os.target() is .MacOs }
+
+/// The end of a binding that is still in view.
+const OPEN: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// A binding, for the instructions `from..to`.
+@derive(Copy)
+pub struct DebugVar {
+    pub sym: u64
+    pub reg: u64
+    pub boxed: bool
+    /// Its value if that is known at load, or `HOLE`.
+    pub known: u64
+    pub from: u64
+    pub to: u64
+}
+
+pub struct Debug {
+    /// Set before the program is loaded.
+    pub on: bool
+    /// The node behind each mark.
+    pub marks: Vec<u32>
+    /// Those the run passes as if they weren't there, such as the library's.
+    pub hidden: Vec<bool>
+    pub vars: Vec<DebugVar>
+    /// How many marks the run has passed, and the last.
+    pub passed: u64
+    pub mark: u64
+    /// Pause after the mark with this number.
+    pub until: u64
+    /// What to look for on the way: the number of the last mark where it was so is `found`, and with `pausing` the run stops there.
+    pub seek: Seek
+    pub pausing: bool
+    pub found: u64
+    /// The run paused for one of these.
+    pub stopped: bool
+    /// It stands where a defect was raised, before anything unwinds, or where every task waits, before that is a defect.
+    pub broke: bool
+    pub stuck: bool
+}
+
+pub fn Debug.off() -> Debug { Debug { on: false, marks: [], hidden: [], vars: [], passed: 0, mark: 0, until: 0, seek: Seek {}, pausing: false, found: 0, stopped: false, broke: false, stuck: false } }
+
+/// Where a debugger wants to be.
+pub struct Seek {
+    /// At any mark.
+    pub any: bool = false
+    /// At one of these marks.
+    pub marks: Vec<bool> = []
+    /// Back in this task's function, or in one that called it.
+    pub from: Option<Within> = .None
+}
+
+/// A function that runs.
+pub struct Within {
+    pub task: u64
+    /// How many functions are on the task's stack, this one included, and its unit.
+    pub depth: u64
+    pub unit: u64
+    /// Only once it's over.
+    pub outside: bool = false
+    /// Only where the binding with this name and value isn't there, or has another.
+    pub changed: Option<(u64, str)> = .None
+}
+
+/// Load the next program into `m` for a debugger.
+pub fn debugged(mut m: Machine) { m.debug.on = true }
+
+/// Mark `i` is reached.
+fn pass_mark(mut m: Machine, i: u64) {
+    if i < m.debug.hidden.len() && m.debug.hidden[i] { return }
+    m.debug.passed += 1
+    m.debug.mark = i
+    let there = wanted(m)
+    if there { m.debug.found = m.debug.passed }
+    if m.debug.passed == m.debug.until || there && m.debug.pausing {
+        m.debug.stopped = true
+        m.fuel = 0
+    }
+}
+
+/// Whether the mark that the run has just passed is one it looks for.
+pub fn wanted(m: Machine) -> bool {
+    let s: view Seek = m.debug.seek
+    if s.any || m.debug.mark < s.marks.len() && s.marks[m.debug.mark] { return true }
+    let .Some(w) = s.from else { return false }
+    // A task that ended goes back to nobody.
+    if task_now(m) != w.task { return m.sched.forked && w.task < m.sched.tasks.len() && (m.sched.tasks[w.task].state == TS_DONE || m.sched.tasks[w.task].state == TS_GONE) }
+    let ls = levels(m, m.k, std.u64.MAX)
+    let depth = depth_of(ls)
+    if depth != w.depth { return depth < w.depth }
+    if w.outside { return false }
+    let same = ls[0].function(m) == w.unit
+    if w.changed is .Some(c) { return !same || !in_view(m, ls[0]).any({ x => x.name == c.0 && show_value(m, x.value) == c.1 }) }
+    same
+}
+
+/// Let a debugger look at a run that has just failed: `true` at first, and `false` when it goes on.
+@cold fn pause_failed(mut m: Machine) -> bool {
+    if !may_debug() || !m.debug.on || m.debug.broke {
+        m.debug.broke = false
+        return false
+    }
+    // One that comes back once everything is released was looked at already.
+    if m.defect is .Some(d) && m.defects.any({ x => x.code == d.code && x.message == d.message && x.span == d.span }) { return false }
+    m.debug.broke = true
+    m.debug.stopped = true
+    true
+}
+
+/// The same for one that can't go on because every task waits.
+@cold fn pause_stuck(mut m: Machine) -> bool {
+    m.debug.stuck = may_debug() && m.debug.on && !m.debug.stuck
+    if !m.debug.stuck { return false }
+    m.debug.stopped = true
+    m.fuel = 0
+    true
+}
+
+/// The number of the task that runs.
+pub fn task_now(m: Machine) -> u64 { if m.sched.forked { m.sched.current } else { 0 } }
+
+/// How many functions that haven't returned are among `ls`, the units of one stack.
+pub fn depth_of(ls: Vec<Level>) -> u64 {
+    let n: u64 = 0
+    for l in ls { if l.base != 0 && !l.aside { n += 1 } }
+    n
+}
+
+/// The function that runs, for `Seek`.
+pub fn within_now(m: Machine) -> Option<Within> {
+    if m.k == 0 || m.sched.forked && m.sched.current == NO_TASK { return .None }
+    let ls = levels(m, m.k, std.u64.MAX)
+    if ls.is_empty() { return .None }
+    .Some(Within { task: task_now(m), depth: depth_of(ls), unit: ls[0].function(m) })
+}
+
+/// The statement or expression that mark `i` stands before.
+pub fn mark_span(m: Machine, i: u64) -> Option<core.Span> {
+    let s = extent(m, m.debug.marks[i].to_u64(), 0)
+    if s.is_empty() { .None } else { .Some(s) }
+}
+
+/// A binding and its value.
+@derive(Copy)
+pub struct InView { pub name: u64, pub value: u64 }
+
+/// The bindings in view at `l`, the innermost first. One that another hides is left out, and so is what the checker made.
+pub fn in_view(m: Machine, l: Level) -> Vec<InView> {
+    let out: Vec<InView> = []
+    // The registers of a function that made its last call are gone.
+    if l.base == 0 { return out }
+    // The body of a `given` sees those of the units around it, whose frames its first registers hold.
+    let depth = if m.heap[l.base - 3] & 255 == F_BODY { given_depth(m, l.pc - 1) } else { 0 }
+    unit_view(m, l.base, l.pc, mut out)
+    for i in 0..depth {
+        let base = (m.heap[l.base + depth - 1 - i] >> 3) + 3
+        unit_view(m, base, m.heap[base - 1] >> 3, mut out)
+    }
+    out
+}
+
+fn unit_view(m: Machine, base: u64, pc: u64, mut out: Vec<InView>) {
+    // A frame that waits or stopped stands behind the instruction it ran last.
+    let here = pc - 1
+    let i = m.debug.vars.len()
+    while i > 0 {
+        i -= 1
+        let v = m.debug.vars[i]
+        if here < v.from || here >= v.to || m.syms[v.sym].contains("#") || out.any({ x => x.name == v.sym }) { continue }
+        let w = if v.known != HOLE { v.known } else { m.heap[base + v.reg] }
+        if v.boxed && is_obj(m, w, O_BOX) { w = at(m, w, 0) }
+        out.push(InView { name: v.sym, value: w })
+    }
+}
+
+/// What answers an effect where the current task is.
+pub struct Route {
+    pub effect: str
+    /// `impl Memory` or `machine Atm`; "" for the host.
+    pub by: str
+    /// The `given` that installed it, if that's on this task's stack.
+    pub at_: Option<core.Span>
+}
+
+/// Every implementation in force on the current task, the innermost first: for an effect that has several, the first
+/// answers.
+pub fn routes(m: Machine) -> Vec<Route> {
+    let out: Vec<Route> = []
+    let l = m.ctx
+    while l != 0 {
+        let inst = link_installation(m, l)
+        if inst != 0 {
+            let def = aux_of(m, inst)
+            let name: str = m.syms[m.defs[def].name].clone()
+            out.push(Route { effect: m.syms[m.effects[m.defs[def].effect].name].clone(), by: if name.contains("#") { "the default" } else { describe_def(m, def) }, at_: installed_at(m, inst) })
+        }
+        l = at(m, l, L_PARENT)
+    }
+    out
+}
+
+fn installed_at(m: Machine, inst: u64) -> Option<core.Span> {
+    let p = m.prompt
+    while p != 0 {
+        if field(m, p, 1) == inst && aux_of(m, p) != 0 { return .Some(extent(m, aux_of(m, p), 0)) }
+        p = field(m, p, 4)
+    }
+    .None
+}
+
+/// A task that hasn't ended.
+pub struct TaskView {
+    /// `0`, `0.1`.
+    pub path: str
+    pub current: bool
+    pub waits: str
+    pub top: u64
+}
+
+pub fn task_views(m: Machine) -> Vec<TaskView> {
+    if !m.sched.forked { return [TaskView { path: "0", current: true, waits: "runs", top: m.k }] }
+    let out: Vec<TaskView> = []
+    for t in 0..m.sched.tasks.len() {
+        let state = m.sched.tasks[t].state
+        if state == TS_RUNNING { out.push(TaskView { path: path_text(m, t), current: true, waits: "runs", top: m.k }) }
+        if state == TS_READY { out.push(TaskView { path: path_text(m, t), current: false, waits: "can run", top: m.sched.tasks[t].fiber.k }) }
+        if state == TS_PARKED { out.push(TaskView { path: path_text(m, t), current: false, waits: waits_text(m, t), top: m.sched.tasks[t].fiber.k }) }
+    }
+    out
+}
+
+/// The function that the unit at `l` is part of. Its registers are there.
+pub fn Level.function(l: Level, m: Machine) -> u64 {
+    let depth = if m.heap[l.base - 3] & 255 == F_BODY { given_depth(m, l.pc - 1) } else { 0 }
+    let base = if depth == 0 { l.base } else { (m.heap[l.base] >> 3) + 3 }
+    unit_at(m, (m.heap[base - 1] >> 3) - 1)
+}

@@ -1,0 +1,135 @@
+/// What a debugger asks of a program and of a run (debug/session.blood, docs/debugging.md). It works on a program loaded after
+/// `rt.debugged`; for any other there are no marks to stop at.
+namespace embed
+
+/// The place of each mark, by number.
+pub fn Program.marks(p: Program) -> Vec<core.Span> { [rt.mark_span(p.machine, i) ?? core.Span.empty(0) for i in 0..p.machine.debug.marks.len()] }
+
+/// Let the runs started from now on pass these marks as if they weren't there.
+pub fn Program.hide_marks(mut p: Program, move hidden: Vec<bool>) { p.machine.debug.hidden = move hidden }
+
+/// How many marks the run has passed. With the same answers it's at the same place whenever that's the same number.
+pub fn Execution.passed(x: Execution) -> u64 { x.machine.debug.passed }
+
+/// The last mark that was as `seek` wants, since `run_to` was told to look for something else.
+pub fn Execution.found(x: Execution) -> u64 { x.machine.debug.found }
+
+/// Whether the mark it stands at is.
+pub fn Execution.is_wanted(x: Execution) -> bool { x.machine.debug.passed != 0 && rt.wanted(x.machine) }
+
+pub fn Execution.look_for(mut x: Execution, move seek: rt.Seek) {
+    x.machine.debug.seek = move seek
+    x.machine.debug.found = 0
+}
+
+/// Run up to mark number `until`, or with `pausing` to the first that the run looks for. `Paused` says that it's there if
+/// `has_stopped`; otherwise an operation started or ended, as in any traced run, or the budget ran out.
+pub fn Execution.run_to(mut x: Execution, until: u64, pausing: bool, budget: u64) -> Progress fails { CallError } {
+    x.machine.debug.until = until
+    x.machine.debug.pausing = pausing
+    x.machine.debug.stopped = false
+    x.step(budget)?
+}
+
+pub fn Execution.has_stopped(x: Execution) -> bool { x.machine.debug.stopped }
+
+/// The defect that was just raised, before the run lets go of anything.
+pub fn Execution.broke(x: Execution) -> Option<core.Diagnostic> { if x.machine.debug.broke { x.machine.defect.clone() } else { .None } }
+
+/// Whether it stands where every task waits, and none for the host.
+pub fn Execution.is_stuck(x: Execution) -> bool { x.machine.debug.stuck }
+
+/// Where it stands, at a mark.
+pub fn Execution.place(x: Execution) -> Option<core.Span> { if x.machine.debug.passed == 0 { .None } else { rt.mark_span(x.machine, x.machine.debug.mark) } }
+
+/// About how many bytes a copy takes.
+pub fn Execution.size(x: Execution) -> u64 { (x.machine.heap.len() + x.machine.to.len()) * 8 + x.machine.str_bytes }
+
+/// The function that runs, to look for the end of it, or for a time when `changed` was something else.
+pub fn Execution.within(x: Execution) -> Option<rt.Within> { rt.within_now(x.machine) }
+
+/// The name of `name` in the program, to look for a change of it.
+pub fn Execution.symbol(x: Execution, name: str) -> Option<u64> {
+    for i in 0..x.machine.syms.len() { if x.machine.syms[i] == name { return .Some(i) } }
+    .None
+}
+
+pub struct Variable { pub name: str, pub value: str }
+
+/// One function on a stack.
+pub struct Call {
+    /// The call that it waits for, or for the first what it runs.
+    pub span: Option<core.Span>
+    /// `total` or `impl Fees`; "" for a function without a name.
+    pub name: str
+    /// Whether it asked for something that the one above answers.
+    pub asks: bool
+    /// Whether it waits for what it resumed.
+    pub aside: bool
+    /// Whether it's over, and known only for its last call.
+    pub gone: bool
+    level: rt.Level
+}
+
+/// The functions on the stack of the task with this path, the innermost first, `limit` at most.
+pub fn Execution.calls(x: Execution, task: str, limit: u64) -> Vec<Call> {
+    let out: Vec<Call> = []
+    for t in rt.task_views(x.machine) {
+        if t.path != task { continue }
+        for l in rt.levels(x.machine, t.top, limit) {
+            let span = if !out.is_empty() || !t.current || !x.machine.debug.stopped { l.span(x.machine) } else if x.broke() is .Some(d) { d.span } else { x.place() }
+            let name: str = if span is .Some(s) { rt.owner_name(x.machine, s.start) } else { "" }
+            out.push(Call { span, name: move name, asks: l.asked != 0, aside: l.aside, gone: l.base == 0, level: l })
+        }
+    }
+    out
+}
+
+/// The bindings in view there, the innermost first.
+pub fn Execution.variables(x: Execution, at: Call) -> Vec<Variable> {
+    [Variable { name: x.machine.syms[v.name].clone(), value: rt.show_value(x.machine, v.value) } for v in rt.in_view(x.machine, at.level)]
+}
+
+/// The part of a binding that `path` names, as in `cart.lines[0].price`, or why there is none.
+pub fn Execution.part_at(x: Execution, at: Call, path: str) -> Result<str, str> {
+    let end = word_end(path, 0)
+    let name = path[0..end]
+    let found: Option<u64> = .None
+    for v in rt.in_view(x.machine, at.level) { if x.machine.syms[v.name] == name { found = .Some(v.value) } }
+    let .Some(v) = found else { return .Err("Nothing here is called $name.") }
+    while end < path.len() {
+        let from = end + 1
+        end = word_end(path, from)
+        let key = path[from..end]
+        let n = part_count(x.machine, v)
+        if path.byte(from - 1) == '[' {
+            if end == path.len() || path.byte(end) != ']' { return .Err("A [ needs its ].") }
+            end += 1
+            let given: Option<u64> = try std.num.parse_u64(key)
+            let i = given ?? std.u64.MAX
+            if !has_parts(x.machine, v) || rt.is_obj(x.machine, v, rt.O_RECORD) || i >= n { return .Err("${path[0..from - 1]} has no item $key.") }
+            v = part(x.machine, v, i)
+        } else if path.byte(from - 1) == '.' {
+            let next: Option<u64> = .None
+            if rt.is_obj(x.machine, v, rt.O_RECORD) { for i in 0..n { if rt.name_of(x.machine, rt.record_name(x.machine, v, i)) == key { next = .Some(rt.record_value(x.machine, v, i)) } } }
+            v = next ?? { return .Err("${path[0..from - 1]} has no field $key.") }
+        } else { return .Err("Only a name, .field and [item] can be shown.") }
+    }
+    .Ok(rt.show_value(x.machine, v))
+}
+
+fn has_parts(m: rt.Machine, v: u64) -> bool { v & 7 == rt.TAG_PTR && !rt.is_opaque(m, v) && !rt.is_obj(m, v, rt.O_FLOAT) && !rt.is_obj(m, v, rt.O_RANGE) }
+
+fn word_end(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && s.byte(i) != '.' && s.byte(i) != '[' && s.byte(i) != ']' { i += 1 }
+    i
+}
+
+/// What answers each effect where the run stands, the innermost first.
+pub fn Execution.routes(x: Execution) -> Vec<rt.Route> { rt.routes(x.machine) }
+
+/// The effects that the host answers.
+pub fn Execution.grants(x: Execution) -> Vec<str> { x.granted.clone() }
+
+pub fn Execution.tasks(x: Execution) -> Vec<rt.TaskView> { rt.task_views(x.machine) }

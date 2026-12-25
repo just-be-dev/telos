@@ -1,0 +1,272 @@
+/// One run under a debugger, which goes both ways (docs/debugging.md).
+///
+/// A run is deterministic once its answers are known (§10.1), so where it stands is a number: how many marks it has passed
+/// (runtime/debug.blood). The session keeps a copy of the run every so often, and the answers. To go back it takes the last
+/// copy before the place and runs from there, with the answers that were given. Nothing outside happens twice.
+namespace debug
+
+/// The first distance between two copies, in marks. It doubles when there are too many.
+const STRIDE: u64 = 500
+const MAX_COPIES: u64 = 64
+const MAX_BYTES: u64 = 256 << 20
+
+/// How many operations and tasks the log holds. A run that does more keeps the first of them.
+const MAX_LOG: u64 = 200_000
+
+/// Transitions in one go, and how many of those before a caller hears that the run still goes.
+const BUDGET: u64 = 1 << 18
+const PATIENCE: u64 = 20
+
+/// The answer to request number `request`.
+struct Answer { request: u64, value: embed.HostValue }
+
+struct Kept { passed: u64, given: u64, run: embed.Execution }
+
+pub enum Ending { Returned(embed.HostValue), Cancelled, Failed(embed.CallError) }
+
+/// Why the run stands where it does.
+pub enum Halt {
+    /// It's at a mark, or where a defect was raised or every task waits.
+    There
+    /// It asks the host.
+    Asks(embed.Outstanding)
+    /// It is over after this mark, the last.
+    Over
+    /// Nowhere yet: `go_on` or `stop`.
+    Still
+}
+
+/// An operation or a task of the run.
+pub struct Happened {
+    /// The mark after which it started, and the one after which it ended.
+    pub at: u64
+    pub start: embed.SpanStart
+    pub ended: Option<(u64, embed.SpanEnd)>
+}
+
+/// Where to stop on the way.
+pub enum Stop {
+    Marks(Vec<bool>)
+    /// Before an operation: its effect, and its name or "" for all.
+    Operation { effect: str, op: str }
+}
+
+pub struct Session {
+    now: embed.Execution
+    copies: Vec<Kept>
+    stride: u64
+    answers: Vec<Answer>
+    /// How many of them the run as it stands has had.
+    given: u64
+    /// What it asks, if it stands at a request.
+    pub asks: Option<embed.Outstanding>
+    /// The end of the run, once it was seen, and the number of its last mark.
+    end: Option<(u64, Ending)>
+    log: Vec<Happened>
+    /// Where `on` started.
+    from: u64
+}
+
+/// Debug `run`, which has not started. It must be traced, with values.
+pub fn Session.new(move run: embed.Execution) -> Session {
+    let copies: Vec<Kept> = [Kept { passed: 0, given: 0, run: run.clone() }]
+    Session { now: move run, copies: move copies, stride: STRIDE, answers: [], given: 0, asks: .None, end: .None, log: [], from: 0 }
+}
+
+pub fn Session.run(s: Session) -> view embed.Execution { s.now }
+
+/// How many marks the run has passed.
+pub fn Session.at(s: Session) -> u64 { s.now.passed() }
+
+/// Whether the run stands past its last mark: it asks something, or can't go on.
+pub fn Session.is_past(s: Session) -> bool { s.asks.is_some() || s.now.broke().is_some() || s.now.is_stuck() }
+
+/// How the run ended, if it stands at its last mark and that is known.
+pub fn Session.ending(s: Session) -> Option<Ending> {
+    if s.end is .Some(e) && e.0 == s.at() && !s.is_past() { .Some(e.1.clone()) } else { .None }
+}
+
+/// Everything that happened up to where the run stands.
+pub fn Session.happened(s: Session) -> Vec<Happened> { [h.clone() for h in s.log if h.at < s.at() || h.at == s.at() && s.is_past()] }
+
+// --- forward ------------------------------------------------------------------------------------------------
+
+/// Note what the last step did. Going over the same stretch again tells nothing new.
+fn Session.note(mut s: Session, stops: [Stop], from: u64) -> bool {
+    let hit = false
+    let at = s.at()
+    for e in s.now.take_events() {
+        match e {
+            .Start(start) => {
+                if start.span == s.log.len() + 1 && s.log.len() < MAX_LOG { s.log.push(Happened { at, start: start.clone(), ended: .None }) }
+                if at > from && stops.any({ x => stops_at(x, start) }) { hit = true }
+            }
+            .End(end) => if end.span <= s.log.len() && s.log[end.span - 1].ended.is_none() { s.log[end.span - 1].ended = .Some((at, end.clone())) }
+        }
+    }
+    hit
+}
+
+/// Whether `x` stops before the operation that `start` is.
+pub fn stops_at(x: Stop, start: embed.SpanStart) -> bool {
+    let .Operation { effect, op } = x else { return false }
+    let .Operation { effect: other, op: name, .. } = start.what else { return false }
+    effect == other && (op.is_empty() || op == name)
+}
+
+fn Session.keep_copy(mut s: Session) {
+    let last = s.copies[s.copies.len() - 1].passed
+    if s.at() <= last { return }
+    s.copies.push(Kept { passed: s.at(), given: s.given, run: s.now.clone() })
+    let bytes: u64 = 0
+    for c in s.copies { bytes += c.run.size() }
+    if s.copies.len() <= MAX_COPIES && (bytes <= MAX_BYTES || s.copies.len() < 3) { return }
+    // Every other one goes. The first is the start.
+    let all = std.mem.take(mut s.copies)
+    let i: u64 = 0
+    for c in move all {
+        if i % 2 == 0 { s.copies.push(move c) }
+        i += 1
+    }
+    s.stride *= 2
+}
+
+/// Go on up to mark number `until`, or with `pausing` to the first that the run looks for, to where it can't go on, or to one
+/// of the operations in `stops`, for which it stands at the mark before.
+fn Session.forward(mut s: Session, until: u64, pausing: bool, stops: [Stop], patience: u64 = std.u64.MAX) -> Halt {
+    s.asks = .None
+    let turns: u64 = 0
+    loop {
+        if turns == patience { return .Still }
+        turns += 1
+        let copy_at = s.copies[s.copies.len() - 1].passed + s.stride
+        let goal = if copy_at > s.at() && copy_at < until { copy_at } else { until }
+        let step = try s.now.run_to(goal, pausing, BUDGET)
+        if s.note(stops, s.from) {
+            let _ = s.go_to(s.at())
+            return .There
+        }
+        match move step {
+            .Ok(.Paused) => {
+                if !s.now.has_stopped() { continue }
+                if s.is_past() {
+                    if pausing { return .There }
+                    continue
+                }
+                let there = s.at() == until || pausing && s.now.found() == s.at()
+                if s.at() == copy_at { s.keep_copy() }
+                if there { return .There }
+            }
+            .Ok(.Suspended(o)) => {
+                if s.given < s.answers.len() {
+                    let a: view Answer = s.answers[s.given]
+                    let again = try s.now.complete(s.now.token(a.request), a.value)
+                    if again is .Ok(_) {
+                        s.given += 1
+                        continue
+                    }
+                    // It asks something else than it did.
+                    s.answers.truncate(s.given)
+                }
+                s.asks = .Some(o.clone())
+                return .Asks(o.clone())
+            }
+            .Ok(.Done(v)) => return s.over(.Returned(move v))
+            .Ok(.Cancelled) => return s.over(.Cancelled)
+            .Err(e) => return s.over(.Failed(move e))
+        }
+    }
+}
+
+/// The run has ended, which leaves nothing to look at: stand at its last mark again.
+fn Session.over(mut s: Session, move how: Ending) -> Halt {
+    let last = s.at()
+    s.end = .Some((last, move how))
+    let _ = s.go_to(last)
+    .Over
+}
+
+/// Go on to the next mark that `seek` wants, or to one of `stops`.
+pub fn Session.on(mut s: Session, move seek: rt.Seek, stops: [Stop]) -> Halt {
+    if s.ending().is_some() { return .Over }
+    s.now.look_for(move seek)
+    s.from = s.at()
+    s.go_on(stops)
+}
+
+/// The same after `Still`, with the same `stops`.
+pub fn Session.go_on(mut s: Session, stops: [Stop]) -> Halt { s.forward(std.u64.MAX, true, stops, PATIENCE) }
+
+/// Stop a run that still goes, at the last mark it passed.
+pub fn Session.stop(mut s: Session) { let _ = s.go_to(s.at()) }
+
+/// Answer what the run asks, which goes on with the next step.
+pub fn Session.answer(mut s: Session, value: embed.HostValue) fails { embed.CallError } {
+    let .Some(o) = s.asks else { return }
+    s.now.complete(o.token, value)?
+    s.answers.truncate(s.given)
+    s.answers.push(Answer { request: o.token.index, value: value.clone() })
+    s.given += 1
+    s.asks = .None
+}
+
+// --- back ---------------------------------------------------------------------------------------------------
+
+/// Stand at mark number `n`, or as near as the run comes.
+pub fn Session.go_to(mut s: Session, n: u64) -> Halt {
+    let i = s.copies.len() - 1
+    while s.copies[i].passed > n { i -= 1 }
+    // From here it's shorter, unless the run is past that mark by a part of a statement.
+    if s.at() >= n || s.at() < s.copies[i].passed || s.now.is_ended() { s.take_up(i) }
+    s.asks = .None
+    if s.at() == n { return .There }
+    s.now.look_for(rt.Seek {})
+    s.forward(n, false, [])
+}
+
+fn Session.take_up(mut s: Session, i: u64) {
+    s.now = s.copies[i].run.clone()
+    s.given = s.copies[i].given
+    s.asks = .None
+}
+
+/// Go back to the last mark before this one that `seek` wants. `false`: there's none, and the run stays.
+pub fn Session.back(mut s: Session, seek: rt.Seek) -> bool {
+    let here = s.at()
+    let past = s.is_past()
+    let end = if past { here + 1 } else { here }
+    let i = s.copies.len()
+    while i > 0 {
+        i -= 1
+        if s.copies[i].passed >= end { continue }
+        s.take_up(i)
+        s.now.look_for(seek.clone())
+        let found: u64 = if s.now.is_wanted() { s.at() } else { 0 }
+        if s.at() + 1 < end {
+            let _ = s.forward(end - 1, false, [])
+            if s.now.found() > found { found = s.now.found() }
+        }
+        if found > 0 {
+            let _ = s.go_to(found)
+            return true
+        }
+        end = s.copies[i].passed
+    }
+    let _ = s.go_to(here)
+    if past {
+        s.now.look_for(rt.Seek {})
+        let _ = s.forward(std.u64.MAX, true, [])
+    }
+    false
+}
+
+/// Forget the answers that the run gets after this mark, so that it asks again.
+pub fn Session.forget(mut s: Session) {
+    let _ = s.go_to(s.at())
+    let at = s.at()
+    s.answers.truncate(s.given)
+    s.copies.retain { c => c.passed <= at }
+    s.log.retain { h => h.at < at }
+    for i in 0..s.log.len() { if s.log[i].ended is .Some(e) && e.0 >= at { s.log[i].ended = .None } }
+    s.end = .None
+}

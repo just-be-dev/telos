@@ -14,6 +14,7 @@ Everything the Rust runtime does for a checked artifact is ported, tasks and act
     machine.blood   transitions: run a unit, deliver a value, unwind an error or a transfer
     delegate.blood  tasks without a body, and who can still resolve them (it asks jit/live.blood what a frame may still read)
     trace.blood     what a tracing host is told (../docs/tracing.md)
+    debug.blood     what a debugger asks of the engine: marks to stop at, the variables in view, what answers each effect
     where.blood     the calls that led to a defect, and what each stuck task waits for; only read once a run has failed
 
 - A frame is a heap object: `[below, pc, registers...]`. The collector traces it like any other, and a continuation

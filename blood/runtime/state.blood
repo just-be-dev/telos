@@ -183,6 +183,8 @@ pub struct Machine {
     pub jit: Jit
     /// What the host traces of the run (trace.blood).
     pub trace: Trace
+    /// What a debugger knows of the program, and where it wants the run to stop (debug.blood).
+    pub debug: Debug
 }
 
 pub fn Machine.new() -> Machine {
@@ -197,7 +199,7 @@ pub fn Machine.new() -> Machine {
         to: [], to_hp: 0, pinned: 1, strs: [], str_free: [], str_mark: [], str_pinned: 0, str_bytes: 0, str_at: 4194304
         bigs: [], big_free: [], big_mark: [], big_pinned: 0, scopes: 0, live_scopes: 0, collections: 0
         limits: Limits {}, boundaries: 0, pending: false, pend_effect: 0, pend_op: 0, pend_capture: false, pend_args: []
-        cancel_requested: false, cancelled: false, causes: [], defect: .None, defects: [], sched: Sched.new(), jit: Jit.off(), trace: Trace.off()
+        cancel_requested: false, cancelled: false, causes: [], defect: .None, defects: [], sched: Sched.new(), jit: Jit.off(), trace: Trace.off(), debug: Debug.off()
     }
     m.wild = m.code.len()
     m.code.push(P_WILD)
