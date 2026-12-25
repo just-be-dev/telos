@@ -54,8 +54,8 @@ const fileLoader = (file: string): Telos.ModuleLoader => {
               : join(root, ...request.module.split("/")) + ".telos";
           return { origin: path, text: readFileSync(path, "utf8") };
         },
-        catch: (cause) => cause,
-      }).pipe(Effect.orElseSucceed(() => moduleFailed(`cannot read ${request.module}`))),
+        catch: () => moduleFailed(`cannot read ${request.module}`),
+      }).pipe(Effect.catch(Effect.succeed)),
   };
 };
 
