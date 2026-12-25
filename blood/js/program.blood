@@ -39,6 +39,12 @@ struct Compiler {
 
 /// The JavaScript of the program `p`, which `m` has loaded.
 pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core.Diagnostic } {
+    let own = own_code(m, p, o)?
+    "${runtime_for(own)}$own"
+}
+
+/// The module without the runtime in front.
+fn own_code(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core.Diagnostic } {
     let c = Compiler {
         metered: o.metered, delegates: symbol(m, syntax.FINISH) != rt.NO_SYM, names: rt.Names.with_bodies(), units: [], heads: "", out: "", called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
         defs: Set.new(), def_order: [], shapes: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], left: Set.new()
@@ -61,7 +67,7 @@ pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { c
     }
     let types = types_text(m, c, p, entries)
     let sites = sites_text(c.spans, o.sources)
-    "$RUNTIME{\n${c.heads}${c.out}P = {\nmetered: ${o.metered},\nartifact: ${quoted(o.artifact)},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nentries: {\n${std.text.join(list, ",\n")}\n},\n${types}sites: $sites,\n};\n}\n${exports(entries)}"
+    "{\n${c.heads}${c.out}P = {\nmetered: ${o.metered},\nartifact: ${quoted(o.artifact)},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nentries: {\n${std.text.join(list, ",\n")}\n},\n${types}sites: $sites,\n};\n}\n${exports(entries)}"
 }
 
 /// Where the places of the program are.
@@ -186,7 +192,7 @@ fn effect_ref(m: rt.Machine, mut c: Compiler, e: u64) -> str {
             ops.push("{ name: ${quoted(m.syms[o.name])}, n: ${o.arity}, fallible: ${o.fallible}, unit: ${o.unit_payload}, wrap: ${o.unit_wrap}, answer: $answer }")
         }
         let includes = [quoted(m.syms[i]) for i in m.effects[e].includes]
-        c.heads.push("const E$$$e = $$effect(${quoted(m.syms[m.effects[e].name])}, [${std.text.join(ops, ", ")}], [${std.text.join(includes, ", ")}], ${m.effects[e].host_only}, ${m.effects[e].prelude_wait});\n")
+        c.heads.push("const E$$$e = ${if m.effects[e].prelude_wait { "$$waitEffect" } else { "$$effect" }}(${quoted(m.syms[m.effects[e].name])}, [${std.text.join(ops, ", ")}], [${std.text.join(includes, ", ")}], ${m.effects[e].host_only});\n")
     }
     "E$$$e"
 }
