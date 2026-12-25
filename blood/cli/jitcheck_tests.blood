@@ -180,3 +180,17 @@ test "machine code does what the interpreter does when the end of a given's body
         assert std.text.join(check_program(check.compile(l.program, l.report), "main", [100, 200, seed], mut counts), "\n") == ""
     } }
 }
+
+test "what can't be compared is refused" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, rt.Code.None } {
+        telos.put("a.telos", "fn main() { 1 }\n")?
+        telos.put("bad.telosc", "garbage")?
+        let m = rt.Machine.new()
+        let program = telos.compile.from_front(mut m, telos.front.load("a.telos"))?
+        std.sys.Fs.write("a.telosc", ir.encode(program)?)?
+        assert compare([])? == 64 && compare(["1", "2", "x", "a.telosc"])? == 64
+        assert compare(["9", "5", "1", "a.telosc@main"])? == 0
+        assert compare(["9", "5", "1", "a.telosc@nope"])? == 64 && compare(["9", "5", "1", "bad.telosc"])? == 64
+        assert (std.sys.Stdio.CaptureControl.stderr_text() ?? "").contains("a.telosc has no function nope\nbad.telosc: ")
+    }
+}

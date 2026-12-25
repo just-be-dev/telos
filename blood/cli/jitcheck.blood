@@ -159,23 +159,33 @@ fn check_program(program: ir.CheckedProgram, only: str, n: Vec<u64>, mut counts:
     bad
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    let args = std.os.args()
-    let n = try { [std.num.parse_u64(a)? for a in args[0..3]] } catch { _ => return 64 }
+/// The status: 1 when something differs, 64 when a file or a name leads to nothing to compare.
+fn compare(args: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs, rt.Code } fails { std.sys.IoError } {
+    if args.len() < 4 { return refused("usage: jitcheck SLICE COMPARISONS SEED FILE.telosc[@FUNCTION]...") }
+    let n = try { [std.num.parse_u64(a)? for a in args[0..3]] } catch { _ => return refused("SLICE, COMPARISONS and SEED are numbers") }
     let counts: Map<str, u64> = Map.new()
     let bad: u64 = 0
-    provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { for file in args[3..] {
+    for file in args[3..] {
         let cut = file.find("@") ?? file.len()
         let path = file[0..cut].clone()
         let only: str = if cut < file.len() { file[cut + 1..file.len()].clone() } else { "" }
-        let program = ir.decode(std.sys.Fs.read(path)?) catch { _ => continue }
+        let bytes = std.sys.Fs.read(path)?
+        let program = ir.decode(bytes) catch { e => return refused("$path: ${e.message()}") }
+        if only != "" && !program.program.decls.any({ d => d is .Fn(f) && f.name.name == only }) { return refused("$path has no function $only") }
         for d in check_program(program, only, n, mut counts) {
             bad += 1
             std.sys.Stdio.write_out("DIFFER $path $d\n")?
         }
-    } } }
+    }
     let said = ["$k ${counts.lookup(k) ?? 0}" for k in counts.keys()]
     said.sort()
     std.sys.Stdio.write_out("$bad differ; ${std.text.join(said, ", ")}\n")?
     if bad == 0 { 0 } else { 1 }
 }
+
+fn refused(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(why)
+    64
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } { provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { compare(std.os.args())? } } }

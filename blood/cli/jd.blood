@@ -9,7 +9,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
     std.sys.Stdio.write_out(rt.disasm(m))?
     if std.os.args().len() > 1 {
         let u = try { std.num.parse_u64(std.os.args()[1])? } catch { _ => return 64 }
-        std.sys.Stdio.write_out(rt.dump_low(m, u))?
+        if u >= m.unit_fun.len() { return 64 }
+        std.sys.Stdio.write_out(low(mut m, u))?
     }
     0
+}
+
+/// The low form of a unit, which goes by the tables that the program has as machine code.
+fn low(mut m: rt.Machine, unit: u64) -> str {
+    rt.use_native(mut m)
+    rt.dump_low(m, unit)
 }
