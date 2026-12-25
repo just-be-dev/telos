@@ -1,0 +1,92 @@
+/// The other place that an error shows (places.blood): what `telos check` prints for each.
+namespace check
+
+test "what is declared twice shows the first" {
+    assert explained("type Shape =\n    | Circle(r: Int)\n    | Dot\nfn area() -> Int { 1 }\nfn area() -> Int { 2 }\ntype Shape = | Other\nfn two<A, A>(a: A) -> A { a }\n") == """
+t:5:1: error[duplicate-declaration]: Duplicate declaration area
+    4:4  area  declared here
+t:6:6: error[duplicate-declaration]: Duplicate type declaration Shape
+    1:6  Shape  declared here
+t:7:11: error[duplicate-declaration]: two declares type parameter A twice
+    7:8  A  declared here
+
+"""
+}
+
+test "a match shows the cases that it leaves out" {
+    assert explained("type Shape =\n    | Circle(r: Int)\n    | Dot\nfn area(s: Shape) -> Int {\n    match s {\n        Circle(r) => r\n    }\n}\n") == """
+t:5:5: error[non-exhaustive]: This match does not cover Dot; add an arm for it or a catch-all _
+    3:7  Dot  not covered
+
+"""
+}
+
+test "a call shows the declaration that it does not fit" {
+    assert explained("type Shape =\n    | Circle(r: Int)\n    | Dot\neffect Log = | Put(text: String) -> () | Get -> Int\nfn add(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { add(1) }\nfn g() -> Int { add(1, \"b\") }\nfn h() -> Shape { Circle(\"a\") }\nfn i() -> () { Log.Put(3) }\nfn j() -> () { Log.Put(\"a\", 3) }\n") == """
+t:6:20: error[arity]: add expects 2 argument(s), got 1
+    5:4  add  declared here
+t:7:24: error[type-mismatch]: Argument 2 of add: expected Int, found String
+    5:16  b: Int  declared here
+t:8:26: error[type-mismatch]: Argument 1 of Circle: expected Int, found String
+    2:14  r: Int  declared here
+t:9:24: error[type-mismatch]: Argument 1 of operation Put: expected String, found Int
+    4:20  text: String  declared here
+t:10:23: error[arity]: operation Put expects 1 argument(s), got 2
+    4:16  Put  declared here
+
+"""
+}
+
+test "a local value with the name of a function is not that function" {
+    assert explained("fn add(a: Int, b: Int) -> Int { a + b }\nfn f(add: fn(Int) -> Int) -> Int { add(\"a\") }\nfn g(add: fn(Int) -> Int) -> Int { add(1, 2) }\n") == """
+t:2:40: error[type-mismatch]: Argument 1 of add: expected Int, found String
+t:3:39: error[arity]: add expects 1 argument(s), got 2
+
+"""
+}
+
+test "a clause shows its operation, and an implementation the one without a clause" {
+    assert explained("effect Log = | Put(text: String) -> () | Get -> Int\nimpl Quiet for Log {\n    Put(a, b) => ()\n}\n") == """
+t:2:1: error[handler]: impl Quiet has no clause for Log.Get; performing it under this implementation fails at run time
+    1:42  Get  declared here
+t:3:5: error[arity]: Clause Put has 2 patterns but Log.Put takes 1 arguments
+    1:16  Put  declared here
+
+"""
+}
+
+test "a value of another type shows where the type is written" {
+    assert explained("fn f() -> Int { \"a\" }\nfn g() -> Int {\n    let x: String = 3\n    mut y = 1\n    y = \"b\"\n    y\n}\nfn h(n: Int) -> Int {\n    match n {\n        0 => 1\n        1 => \"one\"\n        _ => 3\n    } + 1\n}\n") == """
+t:1:15: error[type-mismatch]: f returns: expected Int, found String
+    1:11  Int  the declared result
+t:3:21: error[type-mismatch]: let x: expected String, found Int
+    3:12  String  the declared type
+t:5:5: error[type-mismatch]: Assignment to y: expected Int, found String
+    4:9  y  bound here
+t:11:14: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
+    10:14  1  the earlier arm
+
+"""
+}
+
+test "an assignment shows the binding without mut" {
+    assert explained("fn add() -> Int { 1 }\nfn f(n: Int) -> () {\n    let total = 0\n    total = n\n    n = 4\n    add = 5\n}\n") == """
+t:4:5: error[immutable-assign]: Cannot assign to immutable binding total
+    3:9  total  bound here
+t:5:5: error[immutable-assign]: Cannot assign to immutable binding n
+    2:6  n  bound here
+t:6:5: error[immutable-assign]: Cannot assign to immutable binding add
+    1:4  add  declared here
+
+"""
+}
+
+test "a second implementation shows the first, and a second resume too" {
+    assert explained("effect Show<T> = | show(x: T) -> String\ntype A = | B\nimpl Show<A> { show(x) => \"1\" }\nimpl Show<A> { show(x) => \"2\" }\neffect Ask = | Get -> Int\nimpl Twice for Ask {\n    Get, resume => {\n        resume(1)\n        resume(2)\n    }\n}\n") == """
+t:4:1: error[canonical]: This canonical implementation of Show overlaps an earlier one: both can match the same request (spec §5.6.3)
+    3:1  impl Show<A> { show(x) => "1" }  the earlier one
+t:9:15: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
+    8:15  (  used here first
+
+"""
+}

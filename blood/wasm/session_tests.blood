@@ -212,6 +212,10 @@ test "a requirement error carries the way to the request and an edit" {
     . ok.diagnostics.0.help.edit.text requires { Clock }
     . ok.diagnostics.0.help.edit.range {"from":60,"to":71}
     > check {"source":"fn main() -> Int { true }"}
+    . ok.diagnostics.0.related.0.message the declared result
+    . ok.diagnostics.0.related.0.text Int
+    . ok.diagnostics.0.help (absent)
+    > check {"source":"fn main() -> Int { 1 + true }"}
     . ok.diagnostics.0.related (absent)
     . ok.diagnostics.0.help (absent)
     """)

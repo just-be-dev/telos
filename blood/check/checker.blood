@@ -21,6 +21,8 @@ struct Binding {
     needs: Option<Needs> = .None
     /// For a `given ... as` alias of a generic effect: the instance's type arguments.
     instance: Option<Vec<Ty>> = .None
+    /// Where its name is, for a `let` or a parameter.
+    at: Option<core.Span> = .None
 }
 
 struct Bound2 {
@@ -54,6 +56,12 @@ fn Scope.has(s: Scope, name: str) -> bool {
 
 fn Scope.bind(mut s: Scope, name: str, move binding: Binding) {
     if name != "_" { s.bindings.push(Bound2 { name: name.clone(), binding: move binding }) }
+}
+
+/// The last binding, of `name`, is written at `at`.
+fn Scope.place(mut s: Scope, name: ast.Ident) {
+    let n = s.bindings.len()
+    if n > 0 && s.bindings[n - 1].name == name.name { s.bindings[n - 1].binding.at = .Some(name.span) }
 }
 
 fn Scope.define(mut s: Scope, name: str, move ty: Ty) {
@@ -271,6 +279,8 @@ struct Checker {
     row_params: Vec<NamedRow> = []
     rigid_rows: Vec<u64> = []
     diags: Vec<core.Diagnostic> = []
+    /// What errors in `diags`, by number, are about besides their own places (places.blood).
+    points: Vec<(u64, Point)> = []
     seen: Set<str>
     decls: Map<str, Global>
     /// Declaration order of `decls`.
@@ -509,10 +519,12 @@ fn Checker.add_global(mut c: Checker, name: ast.Ident, span: core.Span, kind: Gl
         let effect = old.kind == GlobalKind.Effect
         let installer = kind == GlobalKind.Impl || kind == GlobalKind.Machine
         let help: Vec<core.Help> = []
+        let before = c.diags.len()
         if effect && installer || kind == GlobalKind.Effect && (old.kind == GlobalKind.Impl || old.kind == GlobalKind.Machine) {
             help.push(core.Help { message: "${name.name} is the effect; the ${if kind == GlobalKind.Machine || old.kind == GlobalKind.Machine { "machine" } else { "implementation" }} needs a name of its own" })
         }
         c.report(DUPLICATE_DECLARATION, .Error, "Duplicate declaration ${core.written_name(name.name)}", span, move help)
+        c.point(before, .Declared(name.name.clone()))
         return
     }
     c.decls.insert(name.name.clone(), Global { kind, index })
@@ -599,7 +611,9 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             c.store.level = 1
             for q in d.type_params {
                 if named_ty(scope, q.name).is_some() {
+                    let before = c.diags.len()
                     c.error(DUPLICATE_DECLARATION, "${d.name.name} declares type parameter ${q.name} twice", q.span)
+                    c.point(before, first_of_name(d.type_params, q.name))
                     continue
                 }
                 scope.push(NamedTy { name: q.name.clone(), ty: c.store.fresh() })
@@ -611,7 +625,9 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             let twice = false
             for o in ops { if o.name == k.name.name { twice = true } }
             if twice {
+                let before = c.diags.len()
                 c.error(DUPLICATE_DECLARATION, "${d.name.name} declares ${k.name.name} twice", k.span)
+                c.point(before, .Operation(d.name.name.clone(), k.name.name.clone()))
                 continue
             }
             let params: Vec<Ty> = []

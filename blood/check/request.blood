@@ -65,12 +65,15 @@ fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast
         return .Unknown
     }
     let n = sig.params.len()
+    let before = c.diags.len()
     if args.is_empty() && n > 0 {
         c.error(ARITY, "Supply every argument of $effect.$name; it takes $n", at)
+        c.point(before, .Operation(effect.clone(), name.clone()))
         return .Unknown
     }
     if args.len() != n {
         c.error(ARITY, "$effect.$name takes $n argument(s) but the constructor received ${args.len()}", at)
+        c.point(before, .Operation(effect.clone(), name.clone()))
         return .Unknown
     }
     for i in 0..n {
@@ -78,7 +81,9 @@ fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast
             .Expr(a) => {
                 c.context = .Some(sig.params[i].clone())
                 let t = c.expr(a)
+                let before = c.diags.len()
                 let _ = c.flow(TYPE_MISMATCH, a.anchor(), "An argument of $effect.$name", t, sig.params[i])
+                c.point(before, .OperationParameter(effect.clone(), name.clone(), i))
             }
             .Hole(span) => c.error(HANDLER, "A request constructor needs every argument", span)
         }

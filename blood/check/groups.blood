@@ -380,7 +380,9 @@ fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ast.Ident>) {
     let written: Vec<NamedTy> = []
     for q in params {
         if named_ty(written, q.name).is_some() {
+            let before = c.diags.len()
             c.error(DUPLICATE_DECLARATION, "$name declares type parameter ${q.name} twice", q.span)
+            c.point(before, first_of_name(params, q.name))
             continue
         }
         let t = c.store.rigid(q.name)
@@ -508,9 +510,16 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     // The ownership pass walks the tree and asks for types only to rule an escape out, so
     // it runs on ill-typed programs too.
     let found = c.diags.clone()
+    c.show_points(p, mut found)
     let checked = CheckedTypes { store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()), plain_exprs: Map.new(), plain_unions: Map.new() }
     let owned = if c.members.is_empty() { analyze_ownership(p, move checked, c.provision_plans) } else { analyze_ownership(c.members.program(p), move checked, c.provision_plans) }
-    for d in owned { found.push(d.clone()) }
+    for d in owned {
+        let o = d.clone()
+        let a = d.advice()
+        a.related = [core.Related { span: c.members.restore(r.span), message: r.message.clone() } for r in a.related]
+        o.advise(move a)
+        found.push(move o)
+    }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
     let diagnostics = sort_diagnostics(spoken_findings(found))
     let elaboration = c.elaboration()

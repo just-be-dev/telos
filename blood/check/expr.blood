@@ -125,21 +125,26 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             if follow { if std.mem.replace(mut c.value_needs, .None) is .Some(v) { needs = .Some(v.needs.clone()) } }
             if declared is .Some(d) {
                 let context = if name.name.starts_with("#binding") { "The annotated pattern" } else if name.name.starts_with("#") { "The payload of this label" } else { "let ${name.name}" }
+                let before = c.diags.len()
                 let _ = c.flow(TYPE_MISMATCH, init.anchor(), context, t, d)
+                if ty is .Some(written) { c.point(before, .At(written.span, "the declared type")) }
                 if !c.never(t) { t = d.clone() }
             }
             let never = c.never(t)
             if mutable { c.define_cell(name.name, t) } else if init.kind is .Incoming { effect, slot } { c.define_incoming(name.name, t, effect, slot) } else { c.define_value(name.name, t, needs) }
+            c.scope.place(name)
             if never { .Never } else { .Unit }
         }
         .Assign { name, value } => {
             if c.scope.lookup(name.name) is .Some(cell) { c.context = .Some(cell.ty.clone()) } else { c.context = .None }
             let t = c.expr(value)
             if c.scope.lookup(name.name) is .Some(cell) {
+                let before = c.diags.len()
                 if cell.mutable {
                     c.touch(cell, name.span)
                     let _ = c.flow(TYPE_MISMATCH, s.span, "Assignment to ${name.name}", t, cell.ty)
                 } else { c.error(IMMUTABLE_ASSIGN, "Cannot assign to immutable binding ${name.name}", s.span) }
+                c.point_binding(before, cell)
             } else { c.unknown_target(name.name, s.span) }
             if c.never(t) { .Never } else { .Unit }
         }
@@ -1066,6 +1071,7 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
     let patterns_ok = true
     let rows: Vec<Vec<ast.Pattern>> = []
     let guarded: Vec<bool> = []
+    let earlier: Option<core.Span> = .None
     for arm in m.arms {
         c.scope.enter()
         let mark = c.store.assumptions()
@@ -1081,7 +1087,9 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
         } else {
             c.context = hint.clone()
             let body = c.expr(arm.body)
+            let before = c.diags.len()
             if c.joined(TYPE_MISMATCH, arm.body.anchor(), "This match arm disagrees with the earlier arms", result, body) is .Some(t) { result = t.clone() }
+            if earlier is .Some(at) { c.point(before, .At(at, "the earlier arm")) } else if !c.never(body) { earlier = .Some(arm.body.anchor()) }
         }
         c.store.forget(mark)
         c.scope.leave()
@@ -1101,7 +1109,11 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
                     c.unsettled_arms.push(UnsettledArm { row: u.row, names: u.names.clone(), message: unreachable_arm(m.arms[u.index]), at: m.arms[u.index].span, others: if first is .Some(i) { .Some(Finding { message: unreachable_arm(m.arms[i]), at: m.arms[i].span }) } else { .None } })
                 } }
                 if first is .Some(i) && !late { c.error(UNREACHABLE, unreachable_arm(m.arms[i]), m.arms[i].span) }
-                if r.missing is .Some(missing) { c.error(NON_EXHAUSTIVE, "This match does not cover ${std.text.join(missing, ", ")}; add an arm for it or a catch-all _", span) }
+                if r.missing is .Some(missing) {
+                    let before = c.diags.len()
+                    c.error(NON_EXHAUSTIVE, "This match does not cover ${std.text.join(missing, ", ")}; add an arm for it or a catch-all _", span)
+                    if c.store.prune(subject) is .Union(name, _) { for x in missing { c.point(before, .Case(name.clone(), x[0..x.find("(") ?? x.len()].clone())) } }
+                }
             }
         }
     }

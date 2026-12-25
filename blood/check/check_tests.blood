@@ -84,11 +84,11 @@ test "a machine shares its name with its inline effect, and with no other declar
     let door = "machine Door {\n effect = Open -> Int\n state = Int\n initial 0\n n, Open => (n + 1, n)\n}\n"
     assert verdict("${door}fn f() { Door.Open given Door }\nfn g(d: Door) -> Int requires Door { d.Open + Door.Open }\n").ends_with("; verified")
     assert verdict("${door}fn Same() { 1 }\n").contains("error[syntax]")
-    assert explained("$door$door") == "t:7:1: error[duplicate-declaration]: Duplicate declaration Door\n"
+    assert explained("$door$door") == "t:7:1: error[duplicate-declaration]: Duplicate declaration Door\n    1:9  Door  declared here\n"
     assert explained("${door}effect Door = Other\n").contains("t:7:1: error[duplicate-declaration]: Duplicate declaration Door")
     let ask = "effect Ask = Get -> Int\n"
-    assert explained("${ask}impl Ask for Ask { Get => 1 }\n").contains("Duplicate declaration Ask\n    help: Ask is the effect; the implementation needs a name of its own")
-    assert explained("${ask}machine Ask for Ask { state = Int\n initial 0\n n, Get => (n, n) }\n").contains("Duplicate declaration Ask\n    help: Ask is the effect; the machine needs a name of its own")
+    assert explained("${ask}impl Ask for Ask { Get => 1 }\n").contains("Duplicate declaration Ask\n    1:8  Ask  declared here\n    help: Ask is the effect; the implementation needs a name of its own")
+    assert explained("${ask}machine Ask for Ask { state = Int\n initial 0\n n, Get => (n, n) }\n").contains("Duplicate declaration Ask\n    1:8  Ask  declared here\n    help: Ask is the effect; the machine needs a name of its own")
     assert explained("${ask}impl One { Get => 1 }\n").contains("to call an implementation One, say which effect it answers: `impl One for Effect`")
 }
 

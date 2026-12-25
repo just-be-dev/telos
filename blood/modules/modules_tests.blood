@@ -328,3 +328,14 @@ test "a module that operators ask has the names that an import would give" {
         for d in decls { assert d.span().start >= 1000 && (d.name().name.contains("@$path") || d is .Impl(_)) }
     }
 }
+
+test "a name bound twice shows the other place, in both kinds of binding" {
+    match linking([Text { id: "main", text: "import a {f}\nimport b {f}\nfn main() { f() }" }, Text { id: "a", text: "pub fn f() { 1 }" }, Text { id: "b", text: "pub fn f() { 2 }" }]) {
+        .Ok(_) => { assert false }
+        .Err(r) => { assert r.sources.explain(r.diagnostics[0]) == "main.telos:2:11: error[duplicate-binding]: f is bound twice in this module\n    1:11  f  also bound here" }
+    }
+    match linking([Text { id: "main", text: "import x/a\nimport a\nfn main() { 1 }" }, Text { id: "x/a", text: "" }, Text { id: "a", text: "" }]) {
+        .Ok(_) => { assert false }
+        .Err(r) => { assert r.sources.explain(r.diagnostics[0]) == "main.telos:2:8: error[duplicate-binding]: a is bound twice in this module\n    1:10  a  also bound here\n    help: write `as` and another name after the path to call this module something else" }
+    }
+}

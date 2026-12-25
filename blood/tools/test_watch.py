@@ -61,7 +61,7 @@ def say(text):
 CHECK = [
     (lambda: None, ["main.telos: verified", "telos: watching 2 files, Ctrl-C to stop"]),
     (lambda: write("util/a.telos", 'pub fn f() -> Int { "a" }\n'),
-     ["telos: ./util/a.telos changed", "./util/a.telos:1:19: error[type-mismatch]: f returns: expected Int, found String", "main.telos: rejected"]),
+     ["telos: ./util/a.telos changed", "./util/a.telos:1:19: error[type-mismatch]: f returns: expected Int, found String", "    1:15  Int  the declared result", "main.telos: rejected"]),
     (lambda: replace("util/a.telos", GOOD % 2), ["telos: ./util/a.telos changed", "main.telos: verified"]),
     (lambda: recreate("util/a.telos", GOOD % 3), ["telos: ./util/a.telos changed", "main.telos: verified"]),
     # The same text again is no change.

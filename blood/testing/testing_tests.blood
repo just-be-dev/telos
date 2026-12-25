@@ -99,7 +99,7 @@ fn stamped(own: str, wanted: u64) -> str {
 
 test "a file that does not run says why" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
-        assert why("pub fn tests() -> Int { \"a\" }\n")? == "app/a.telos:1:23: error[type-mismatch]: tests returns: expected Int, found String\napp/a.telos: rejected\n"
+        assert why("pub fn tests() -> Int { \"a\" }\n")? == "app/a.telos:1:23: error[type-mismatch]: tests returns: expected Int, found String\n    1:19  Int  the declared result\napp/a.telos: rejected\n"
         assert why("effect Clock = | Now -> Int\nfn stamp() -> Int requires {} { Clock.Now }\npub fn tests() { stamp() }\n")? == "app/a.telos:2:33: error[requirements]: stamp needs Clock, which its signature doesn't list\n    2:33  Clock.Now  asks for it\n    help: write `requires { Clock }`, or handle Clock inside stamp\napp/a.telos: rejected\n"
         assert why("import \"telos test\" as own\npub fn tests() { own.cases() }\n")?.contains("error[unresolved-module]: cannot resolve module telos test: ")
         assert why("pub fn tests() { 3 }\n")?.contains("must be `pub fn tests() -> List<Suite>`")

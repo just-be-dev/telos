@@ -328,3 +328,19 @@ test "the prelude declares Wait" {
     assert w.cases.len() == 2
     assert w.span == core.Span.new(0, 87)
 }
+
+fn explained(text: str) -> str fails { core.SourceTooLarge } {
+    let sources = core.SourceMap.new()
+    let _ = sources.add(src(text)?)?
+    let parsed = try parse(sources.files[0].source)
+    if parsed is .Err(d) { sources.explain(d) } else { "" }
+}
+
+test "an error within a bracket shows where it opens" {
+    assert explained("fn f() {\n    let x = g(1, [2, 3)\n    x\n}\n")? == "test.telos:2:23: error[syntax]: Expected ] but found ')'\n    2:18  [  opened here"
+    assert explained("fn f() {\n    let x = g(1, 2\n    x\n}\n")? == "test.telos:3:5: error[syntax]: Expected , but found 'x'\n    2:14  (  opened here"
+    assert explained("fn f() {\n    [1].g {\n        1\n")? == "test.telos:4:1: error[syntax]: Unterminated block\n    2:11  {  opened here"
+    // Every bracket is right, or the error is at none.
+    assert explained("fn f() {\n    g(1, let)\n}\n")? == rendered("fn f() {\n    g(1, let)\n}\n")?
+    assert explained("fn f() { 1 } }\n")? == rendered("fn f() { 1 } }\n")?
+}

@@ -602,8 +602,10 @@ fn Analyzer.lookup(mut a: Analyzer, name: str) -> Option<Held> {
     .None
 }
 
-fn Analyzer.diag(mut a: Analyzer, code: str, move message: str, span: core.Span) {
-    a.add(core.Diagnostic { phase: .Check, severity: .Error, code: code.clone(), message: move message, span: .Some(span) })
+fn Analyzer.diag(mut a: Analyzer, code: str, move message: str, span: core.Span, move related: Vec<core.Related> = []) {
+    let d = core.Diagnostic { phase: .Check, severity: .Error, code: code.clone(), message: move message, span: .Some(span) }
+    d.advise(core.Advice { related: move related })
+    a.add(move d)
 }
 
 /// Report `d`, once.
@@ -919,8 +921,8 @@ fn Analyzer.consume(mut a: Analyzer, v: Val, at: core.Span, how: str) {
         let name = info.name.clone()
         match info.kind {
             .Continuation => match a.state.consume(r.root, at) {
-                .Twice(_) => a.diag(AFFINE, "$how uses the one-shot continuation `$name` again: it was already resumed or moved on this path (§7)", at)
-                .Possibly(_) => a.diag(AFFINE, "$how uses the one-shot continuation `$name`, which may already have been resumed or moved on another path (§7)", at)
+                .Twice(first) => a.diag(AFFINE, "$how uses the one-shot continuation `$name` again: it was already resumed or moved on this path (§7)", at, [core.Related { span: first, message: "used here first" }])
+                .Possibly(first) => a.diag(AFFINE, "$how uses the one-shot continuation `$name`, which may already have been resumed or moved on another path (§7)", at, [core.Related { span: first, message: "used here on that path" }])
                 .None => {}
             }
             .Param(i) => { if a.state.consume(r.root, at) != Conflict.None { a.mark_multi(info, i) } }
