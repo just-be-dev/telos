@@ -119,10 +119,10 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         os.chdir(folder)
         write("util/a.telos", GOOD % 1)
-        write("main.telos", "import util/a.{f}\nfn main() -> Int { f() }\n")
+        write("main.telos", "import util/a {f}\nfn main() -> Int { f() }\n")
         play([binary, "check", "--watch", "main.telos"], CHECK)
         write("util/b.telos", "pub fn g(n: Int) { n + 1 }\n")
-        write("run.telos", "import util/b.{g}\n" + LOG + 'fn main() { g(Log.Ev("name")) }\n')
+        write("run.telos", "import util/b {g}\n" + LOG + 'fn main() { g(Log.Ev("name")) }\n')
         play([binary, "run", "--watch", "--grant", "Log", "run.telos"], RUN)
         os.chdir("/")
     print(f"{len(CHECK) + len(RUN)} steps")

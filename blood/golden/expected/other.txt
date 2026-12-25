@@ -29,7 +29,7 @@ bindings 142cbd40c1bd 2ea7c859665f e1bd8fd31c0a
 > {"call":"main","args":[]}
 < {"int":"50005000"} 50005000
 === bench/vm/checkout.telos
-parse edeeb031fecf
+parse 4e2155b0a089
 check: verified
   Shop: Shop for Catalog
   cart: fn(Int) -> List<(String, Int)>
@@ -111,7 +111,7 @@ bindings refused e5cfb3c36957 refused
 > {"call":"main","args":[]}
 < {"int":"0"} 0
 === bench/vm/codec.telos
-parse e27319d5e98f
+parse f8dfc2e42aec
 check: verified
   back: fn(json.Json) -> Result<{ action: Action, id: Int, name: String, retry: Int?, tags: List<String> }, codec.DecodeError>
   call: fn(Int) -> { action: Action, id: Int, name: String, retry: Int?, tags: List<String> }
@@ -366,7 +366,7 @@ bindings 8634671e1a16 b118d32b25fa 34b96e9719d8
 > {"call":"main","args":[]}
 < {"int":"50005000"} 50005000
 === bench/vm/lists.telos
-parse 09ca504c119a
+parse 19fa7333417d
 check: verified
   impl Iterate#4108: impl Iterate#4108 for Iterate
   impl Iterate#4759: impl Iterate#4759 for Iterate
@@ -797,7 +797,7 @@ bindings 97e878227c5f c18219c510a0 5171dd4ad6cf
 > {"call":"test_stored","args":[]}
 < {"int":"62"} 62
 === blood/programs/every-effect.telos
-parse 0eb08ce09f36
+parse fa745d718907
 check: verified
   Fixed<Reader<Int>>: Fixed<Reader<Int>>(Int) for Reader
   Fixed<Reader<String>>: Fixed<Reader<String>>(String) for Reader
@@ -881,7 +881,7 @@ bindings b8836359fc18 cdfcaa10a086 42f1d978041d
 > {"cancel":true}
 < {"cancelled":true}
 === blood/programs/remote-failures.telos
-parse 5edbc0c4dc23
+parse c89e52204e5c
 check: verified
   Down: Down for remote.Wire
   FixedPosts: FixedPosts for Posts
@@ -975,7 +975,7 @@ bindings 932d9c4eab1a cd832e4058c4 4d5bae868f81
 > {"cancel":true}
 < {"cancelled":true}
 === blood/programs/result-codec.telos
-parse 30cce5097408
+parse 62af181353d8
 check: verified
   Always: Always for codec.Codec
   FixedPosts: FixedPosts for Posts
@@ -1191,7 +1191,7 @@ bindings refused a6f7248e6034 refused
 > {"call":"wide","args":[{"int":"1"}]}
 < {"err":{"error":{"fields":[{"int":"1"}],"name":"Missing"}}} Err(Missing(1))
 === blood/programs/main-default/asks_host.telos
-parse 14968816838d
+parse 332adf263316
 check: verified
   impl Clock#127: impl Clock#127 for clock.Clock
   main: fn() -> (Int, Int)
@@ -1220,7 +1220,7 @@ format same
 artifact v5 2921 63692ac85ae4
 contract ae236d82146f
 === blood/programs/main-default/main.telos
-parse 268514e77a5a
+parse 93634e18ad37
 check: verified
   Noon: Noon for clock.Clock
   report.all: fn() -> (Int, Int, Int, Int, Result<Int, Never>)
@@ -1242,7 +1242,7 @@ bindings 7972d9cca8b6 8b0f045e0992 180697b935b6
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"12"},{"int":"12"},{"int":"12"},{"int":"12"},{"ok":{"int":"12"}}]} (12, 12, 12, 12, Ok(12))
 === blood/programs/main-default/open.telos
-parse 3142b62c15f5
+parse 9f0136ffcacc
 check: verified
   impl Clock#188: impl Clock#188 for clock.Clock
   stamp: fn() -> (Int, Int)
@@ -1254,7 +1254,7 @@ bindings 44da701703a3 e66c9aeef57c ef436eed57de
 > {"call":"stamp","args":[]}
 < {"tuple":[{"int":"1000"},{"int":"1000"}]} (1000, 1000)
 === blood/programs/main-default/report.telos
-parse 531e76a3193c
+parse 901abd7b2298
 check: verified
   all: fn() -> (Int, Int, Int, Int, Result<Int, Never>)
   forked: fn() -> Result<Int, Never>
@@ -1431,8 +1431,662 @@ contract 6adc0d569b79
 bindings 07e6e9d9d10b c1e81d6b1855 095a53283860
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
+=== lib/ui/telos/component.telos
+parse 1321bc2dadd9
+check: verified
+  MemoryRegistry: MemoryRegistry for Registry
+  active: fn({ generation: Int, slot: String }, Int) -> Bool
+  content: fn(String, fn() -> ui.Node<Action>) -> ()
+  create: fn(String, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> ()) -> { generation: Int, slot: String }
+  create_with_cleanup: fn(String, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> (), fn() -> ()) -> { generation: Int, slot: String }
+  disconnect: fn(String) -> ()
+  entry: fn({ generation: Int, slot: String }, Int, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> (), fn() -> ()... 305 characters 86eed562fcb7
+  mount: fn(fn() -> (), fn() -> ui.Node<Action>) -> ()
+  run: fn(Action) -> List<ui.Command>
+  snapshot: fn(String) -> ui.Node<Action>
+  and 52 imported b7b1e092baa6
+signatures fec587586862
+format same
+artifact v5 29006 76156b306ad7
+contract ff50387af936
+bindings refused 91314258f148 refused
+> {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< "unit" ()
+> {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"disconnect","args":[{"string":""}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry","op":"Lookup"}}
+> {"call":"disconnect","args":[{"string":"a é\n"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
+> {"call":"snapshot","args":[{"string":"ab"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"variant":{"family":"Node@ui","fields":[{"list":[]}],"tag":"Fragment"}} Fragment([])
+> {"call":"snapshot","args":[{"string":"ab"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"snapshot","args":[{"string":""}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry","op":"Lookup"}}
+> {"call":"snapshot","args":[{"string":"a é\n"}],"grant":["Registry"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
+=== lib/ui/telos/component_test.telos
+parse e97dda879d40
+check: verified
+  action_from: fn(String) -> component.Action?
+  cancel: fn() -> ()
+  cleanup: fn() -> ()
+  disconnect_check: fn() -> Bool
+  disconnect_during_delivery: fn() -> Bool
+  mark: fn(String) -> ()
+  marked: fn(String) -> Bool
+  report: fn(Int) -> ()
+  silent: fn(Int) -> ()
+  stale_actions: fn() -> Bool
+  stale_check: fn() -> Bool
+  until_cancelled: fn() -> ()
+  update: fn(Int, Int) -> { commands: List<ui.Command>, events: List<Int>, model: Int }
+  view: fn(Int, fn(Int) -> component.Action) -> ()
+  and 62 imported 55edba762766
+signatures 88950874d25b
+format same
+artifact v5 35648 60d27a93575f
+contract d6a7eba04492
+bindings refused 233f3d8209ec refused
+> {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"action_from","args":[{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"action_from","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"cancel","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"cancel","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"cleanup","args":[],"grant":["Registry@component","Dom@ui"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"released"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"cleanup","args":[],"grant":["Registry@component","Dom@ui"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"disconnect_check","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <fn cancel>, draw: <closure>, instance: { generation: 1, slot: \"child\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"bool":false} false
+> {"call":"disconnect_check","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"disconnect_during_delivery","args":[]}
+< {"bool":true} true
+> {"call":"mark","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"ab\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"mark","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"mark","args":[{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"mark","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"marked","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"bool":false} false
+> {"call":"marked","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"marked","args":[{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"marked","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"report","args":[{"int":"3"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"report-3"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"report-3\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< "unit" ()
+> {"call":"report","args":[{"int":"3"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"report-3"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"report","args":[{"int":"0"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"report-0"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"report","args":[{"int":"1"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"report-1"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"silent","args":[{"int":"3"}]}
+< "unit" ()
+> {"call":"silent","args":[{"int":"0"}]}
+< "unit" ()
+> {"call":"silent","args":[{"int":"1"}]}
+< "unit" ()
+> {"call":"stale_actions","args":[]}
+< {"bool":true} true
+> {"call":"stale_check","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"child\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"bool":false} false
+> {"call":"stale_check","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"until_cancelled","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"type\", value: \"button\" }], children: [], key: \"\", listeners: [{ event: \"... 296 characters 2f4dd6c4b837
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
+> {"call":"until_cancelled","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"type\", value: \"button\" }], children: [], key: \"\", listeners: [{ event: \"... 296 characters 2f4dd6c4b837
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
+> {"call":"update","args":[{"int":"3"},{"int":"0"}]}
+< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 3 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 3 }
+> {"call":"update","args":[{"int":"0"},{"int":"1"}]}
+< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 1 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 1 }
+> {"call":"update","args":[{"int":"1"},{"int":"12"}]}
+< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 13 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 13 }
+=== lib/ui/telos/independent.telos
+parse 929b9d937fd1
+check: verified
+  announce: fn(String) -> ()
+  counter: fn(String, String) -> ()
+  draw: fn() -> ui.Node<component.Action>
+  main: fn() -> ()
+  publish: fn(Event) -> ()
+  release: fn() -> ()
+  replace_left: fn() -> List<ui.Command>
+  submitted: fn(composer.ComposerEvent) -> ()
+  update: fn(Int, Message) -> { commands: List<ui.Command>, events: List<Event>, model: Int }
+  and 73 imported 11e24e0148a2
+signatures 2f102afd7bb0
+format same
+artifact v5 45823 3ccff46fe0aa
+contract 38548e17c923
+bindings refused e77f1f9937b0 refused
+> {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"announce","args":[{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"announce","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"counter","args":[{"string":"ab"},{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"ab\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"counter","args":[{"string":"ab"},{"string":""}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"counter","args":[{"string":""},{"string":"a é\n"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"counter","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"draw","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"right"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"draw","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [], children: [HostEl({ attrs: [], children: [HostEl({ attrs: [{ name: \"type\", value: \... 2652 characters 2194a4f78594
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
+> {"call":"main","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [], children: [HostEl({ attrs: [], children: [HostEl({ attrs: [{ name: \"type\", value: \... 2652 characters 2194a4f78594
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"3"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"3"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"0"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"1"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"release","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"form"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"string":"right"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"release","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"form"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"replace_left","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"left\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< {"list":[]} []
+> {"call":"replace_left","args":[],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"ab"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"ab"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":""}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"a é\n"}]}}],"grant":["Registry@component"]}
+< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
+> {"call":"update","args":[{"int":"3"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
+< {"opaque":"{ commands: [], events: [Published(3)], model: 3 }"} { commands: [], events: [Published(3)], model: 3 }
+> {"call":"update","args":[{"int":"0"},{"variant":{"family":"Message","tag":"Add","fields":[]}}]}
+< {"opaque":"{ commands: [], events: [], model: 1 }"} { commands: [], events: [], model: 1 }
+> {"call":"update","args":[{"int":"1"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
+< {"opaque":"{ commands: [], events: [Published(1)], model: 1 }"} { commands: [], events: [Published(1)], model: 1 }
+=== lib/ui/telos/tasks.telos
+parse 2a1d45f624a0
+check: verified
+  change_task: fn(List<{ done: Bool, id: Int, title: String }>, String, fn({ done: Bool, id: Int, title: String }) -> { done: Bool, id: Int, title: String }) -> List<{ done: Bool, id: Int, title: String }>
+  composer_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }... 591 characters 4ad3345fa022
+  counts: fn(List<{ done: Bool, id: Int, title: String }>) -> { active: Int, all: Int, done: Int }
+  find_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> { done: Bool, id: Int, title: String }?
+  init: fn() -> { commands: List<ui.Command>, events: List<TaskListEvent>, model: { composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: Lis... 319 characters 6e5643cfdc36
+  main: fn() -> ()
+  row_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, st... 593 characters ff8041e485ae
+  task_keys: fn(List<{ done: Bool, id: Int, title: String }>) -> List<String>
+  task_list: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, statu... 258 characters 4c97a75f1af9
+  update: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: ... 573 characters 0cec21c0f17a
+  view: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: St... 253 characters a1ebd25b1fac
+  with_tasks: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, stat... 546 characters 4ecc871a1333
+  without_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> List<{ done: Bool, id: Int, title: String }>
+  and 74 imported 139bacb53c1f
+signatures 2d46e8b2b2cb
+format same
+artifact v5 64956 53b8ebafef04
+contract 6536376ea680
+bindings refused ff06278676d9 refused
+> {"call":"counts","args":[{"list":[]}]}
+< {"opaque":"{ active: 0, all: 0, done: 0 }"} { active: 0, all: 0, done: 0 }
+> {"call":"find_task","args":[{"list":[]},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"init","args":[]}
+< {"opaque":"{ commands: [], events: [], model: { composer: { draft: \"\", invalid: false }, filter: All, next_id: 4, query: \"\", rows: [{ key: \"task-1\", model: { draft: \"\", editing:... 1040 characters 7fcf718642e4
+> {"call":"main","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"class\", value: \"app\" }], children: [HostEl({ attrs: [], children: [HostEl({... 7645 characters 62bc4f07549b
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
+> {"call":"main","args":[],"grant":["Dom@ui"]}
+< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"class\", value: \"app\" }], children: [HostEl({ attrs: [], children: [HostEl({... 7645 characters 62bc4f07549b
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"task_keys","args":[{"list":[]}]}
+< {"list":[]} []
+> {"call":"without_task","args":[{"list":[]},{"string":"ab"}]}
+< {"list":[]} []
+=== lib/ui/telos/ui.telos
+parse 19a1e72f433d 796c93fc9c69
+check: verified
+  Building: Building(String) for View
+  adopt: fn({ commands: List<Command>, events: List<'a>, model: 'b }, 'c, fn('c, 'a) -> { commands: List<Command>, events: List<'d>, model: 'c }) -> { commands: List<Command>, events: List<'d>, model: 'c }
+  aria: fn(String, String) -> ()
+  attr: fn(String, String) -> ()
+  build: fn(fn() -> ()) -> Node<'a>
+  button: fn(fn() -> ()) -> ()
+  checked: fn(Bool) -> ()
+  child: fn(List<{ key: String, model: 'a }>, String) -> 'a?
+  class: fn(String) -> ()
+  collect: fn(String, fn() -> ()) -> { attrs: List<{ name: String, value: String }>, children: List<Node<'a>>, handlers: List<{ event: String, handle: fn({ checked: Bool, key: String, val... 257 characters d503491a9772
+  command: fn({ commands: List<Command>, events: List<'a>, model: 'b }, Command) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  disabled: fn(Bool) -> ()
+  dispatch: fn(List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, { checked: Bool, handler: Int, key: String, value: String }) -> 'a?
+  div: fn(fn() -> ()) -> ()
+  el: fn(String, fn() -> ()) -> ()
+  emit: fn({ commands: List<Command>, events: List<'a>, model: 'b }, 'a) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  focus: fn({ commands: List<Command>, events: List<'a>, model: 'b }, String) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  footer: fn(fn() -> ()) -> ()
+  form: fn(fn() -> ()) -> ()
+  forward: fn(List<{ key: String, model: 'a }>, String, fn('a) -> { commands: List<Command>, events: List<'b>, model: 'a }) -> { commands: List<Command>, events: List<'b>, model: List<{ key: String, model: 'a }> }
+  frame: fn(Node<'a>, List<Command>, Int) -> { message: 'a, next_id: Int }
+  h1: fn(fn() -> ()) -> ()
+  h2: fn(fn() -> ()) -> ()
+  header: fn(fn() -> ()) -> ()
+  id: fn(String) -> ()
+  input: fn(fn() -> ()) -> ()
+  keep: fn(List<{ key: String, model: 'a }>, List<String>, fn(String) -> 'a) -> List<{ key: String, model: 'a }>
+  key: fn(String) -> ()
+  label: fn(fn() -> ()) -> ()
+  li: fn(fn() -> ()) -> ()
+  lower: fn(List<Node<'a>>, List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, Int) -> { handlers: List<{ event: String, handle: fn({ checked: Bool... 253 characters ed3224f75e99
+  main: fn(fn() -> ()) -> ()
+  mount: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b, 'c) -> { commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> ()) -> ()
+  nav: fn(fn() -> ()) -> ()
+  node: fn(Node<'a>) -> ()
+  on: fn(String, fn({ checked: Bool, key: String, value: String }) -> 'a?) -> ()
+  on_blur: fn('a) -> ()
+  on_click: fn('a) -> ()
+  on_input: fn(fn(String) -> 'a) -> ()
+  on_key: fn(fn(String) -> 'a?) -> ()
+  on_submit: fn('a) -> ()
+  on_toggle: fn(fn(Bool) -> 'a) -> ()
+  p: fn(fn() -> ()) -> ()
+  render: fn(Node<'a>) -> { handlers: List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, nodes: List<HostNode> }
+  section: fn(fn() -> ()) -> ()
+  set: fn('a) -> { commands: List<Command>, events: List<'b>, model: 'a }
+  span: fn(fn() -> ()) -> ()
+  strong: fn(fn() -> ()) -> ()
+  text: fn(String) -> ()
+  then: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> { commands: List<Command>, events: List<'a>, model: 'b }) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  and 2 more 23a72ff491f8
+signatures 790ef3a8eb7c
+format same
+artifact v5 20756 4b20cbf8d908
+contract ef51320ae8ac
+bindings refused c9f9c415682c refused
+> {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"aria","args":[{"string":""},{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"aria","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"attr","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"attr","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"attr","args":[{"string":""},{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"attr","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"checked","args":[{"bool":false}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"child","args":[{"list":[]},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"class","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"class","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"class","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"class","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"disabled","args":[{"bool":false}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"id","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"id","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"id","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"id","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"key","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"key","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"key","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"string":""}],"effect":"View","op":"Keyed"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"key","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"View","op":"Keyed"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"text","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"text","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"text","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":""}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"text","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"a é\n"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"value","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"value","args":[{"string":"ab"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"value","args":[{"string":""}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":""}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"value","args":[{"string":"a é\n"}],"grant":["View"]}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"a é\n"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+> {"resume":"unit"}
+< "unit" ()
+=== lib/ui/telos/tasks/composer.telos
+parse 80bc25ca1864
+check: rejected
+:6:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
+:7:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
+:8:8: error[unresolved-module]: cannot resolve module tasks/search: no file lib/ui/telos/tasks/tasks/search.telos
+format same
+=== lib/ui/telos/tasks/filter_bar.telos
+parse fc8841493f55
+check: rejected
+:4:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
+:5:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
+:6:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
+format same
+=== lib/ui/telos/tasks/search.telos
+parse 54c95a176ede f724ee5b7aeb
+check: verified
+  fold_case: fn(String) -> String
+  is_blank: fn(String) -> Bool
+  is_space: fn(String) -> Bool
+  matches: fn(String, String) -> Bool
+  matches_at: fn(List<String>, List<String>, Int) -> Bool
+  scalars: fn(String) -> List<String>
+  trim: fn(String) -> String
+signatures d3bd849b5022
+format same
+artifact v5 5752 1ccf288d66d1
+contract 553706753fb2
+bindings 7d61a1e0c721 bd58558a607e 9b0a2c2d8370
+> {"call":"fold_case","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"fold_case","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"fold_case","args":[{"string":"a é\n"}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"is_blank","args":[{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"is_blank","args":[{"string":""}]}
+< {"bool":true} true
+> {"call":"is_blank","args":[{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"is_space","args":[{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"is_space","args":[{"string":""}]}
+< {"bool":false} false
+> {"call":"is_space","args":[{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"matches","args":[{"string":"ab"},{"string":""}]}
+< {"bool":true} true
+> {"call":"matches","args":[{"string":""},{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"matches","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"matches_at","args":[{"list":[{"string":"ab"},{"string":""}]},{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[1162,1163]}}
+> {"call":"matches_at","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"list":[]},{"int":"12"}]}
+< {"bool":true} true
+> {"call":"matches_at","args":[{"list":[]},{"list":[{"string":"ab"},{"string":""}]},{"int":"3"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 3 is out of range for a list of length 0","span":[1162,1163]}}
+> {"call":"scalars","args":[{"string":"ab"}]}
+< {"list":[{"string":"a"},{"string":"b"}]} [\"a\", \"b\"]
+> {"call":"scalars","args":[{"string":""}]}
+< {"list":[]} []
+> {"call":"scalars","args":[{"string":"a é\n"}]}
+< {"list":[{"string":"a"},{"string":" "},{"string":"é"},{"string":"\n"}]} [\"a\", \" \", \"é\", \"\\n\"]
+> {"call":"trim","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"trim","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"trim","args":[{"string":"a é\n"}]}
+< {"string":"a é"} \"a é\"
+=== lib/ui/telos/tasks/task.telos
+parse 23385aaa6dcc
+check: rejected
+:3:8: error[unresolved-module]: cannot resolve module tasks/search: no file lib/ui/telos/tasks/tasks/search.telos
+format same
+=== lib/ui/telos/tasks/task_row.telos
+parse c8889f025279
+check: rejected
+:7:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
+:8:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
+:9:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
+:10:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
+:11:8: error[unresolved-module]: cannot resolve module tasks/search: no file lib/ui/telos/tasks/tasks/search.telos
+format same
 === tools/formatter.telos
-parse c55715d9b219 395132420dee
+parse ad60df904b7b 1722676b014f
 check: verified
   closing: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
   format: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> String
@@ -1442,11 +2096,11 @@ check: verified
   opening: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
   tight: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }, { adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
   wraps: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> List<Bool>
-signatures 9ce73018b091
+signatures 033fb3253a70
 format same
-artifact v5 12845 3df5b2dc3f0a
-contract 4445cac5b7b3
-bindings bf98107d952a 5ad9db4a4467 d6e24be4a4d9
+artifact v5 13064 4a17f2722920
+contract 91bce7af75c5
+bindings 5aafc967050b ae366b678148 30deaaae2946
 > {"call":"format","args":[{"list":[]}]}
 < {"string":""} \"\"
 > {"call":"indent","args":[{"int":"3"}]}
@@ -1458,7 +2112,7 @@ bindings bf98107d952a 5ad9db4a4467 d6e24be4a4d9
 > {"call":"join","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"},{"int":"1"}]}
 < {"string":"ab"} \"ab\"
 > {"call":"join","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"},{"int":"12"}]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[5016,5017]}}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[5075,5076]}}
 > {"call":"join","args":[{"list":[]},{"int":"12"},{"int":"3"}]}
 < {"string":""} \"\"
 > {"call":"leads","args":[{"list":[]}]}
@@ -1683,10 +2337,10 @@ bindings 568d78a0257c 1c69d4958995 694e4f971176
 > {"call":"ready","args":[]}
 < {"bool":true} true
 === tree-sitter-telos/test/highlight/core.telos
-parse efc02b7fbe90
+parse 690d1cc45b11
 check: rejected
 :182:12: error[unresolved-module]: cannot resolve module counters/local: no file tree-sitter-telos/test/highlight/counters/local.telos
-format 94e6bce91758
+format 5de53cd42549
 === tree-sitter-telos/test/highlight/newer.telos
 parse 787b09e092a7 a53e059c321f
 check: rejected
@@ -1723,657 +2377,3 @@ check: rejected
   wrap: fn() -> Int
 signatures 420294d10b67
 format fa85a1fa002c
-=== ui/telos/component.telos
-parse ee4bb9e68421
-check: verified
-  MemoryRegistry: MemoryRegistry for Registry
-  active: fn({ generation: Int, slot: String }, Int) -> Bool
-  content: fn(String, fn() -> ui.Node<Action>) -> ()
-  create: fn(String, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> ()) -> { generation: Int, slot: String }
-  create_with_cleanup: fn(String, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> (), fn() -> ()) -> { generation: Int, slot: String }
-  disconnect: fn(String) -> ()
-  entry: fn({ generation: Int, slot: String }, Int, 'a, fn('a, 'b) -> { commands: List<ui.Command>, events: List<'c>, model: 'a }, fn('a, fn('b) -> Action) -> (), fn('c) -> (), fn() -> ()... 305 characters 86eed562fcb7
-  mount: fn(fn() -> (), fn() -> ui.Node<Action>) -> ()
-  run: fn(Action) -> List<ui.Command>
-  snapshot: fn(String) -> ui.Node<Action>
-  and 52 imported b7b1e092baa6
-signatures fec587586862
-format same
-artifact v5 29006 76156b306ad7
-contract ff50387af936
-bindings refused 91314258f148 refused
-> {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< "unit" ()
-> {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"disconnect","args":[{"string":""}],"grant":["Registry"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Registry","op":"Lookup"}}
-> {"call":"disconnect","args":[{"string":"a é\n"}],"grant":["Registry"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
-> {"call":"snapshot","args":[{"string":"ab"}],"grant":["Registry"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"variant":{"family":"Node@ui","fields":[{"list":[]}],"tag":"Fragment"}} Fragment([])
-> {"call":"snapshot","args":[{"string":"ab"}],"grant":["Registry"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"snapshot","args":[{"string":""}],"grant":["Registry"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Registry","op":"Lookup"}}
-> {"call":"snapshot","args":[{"string":"a é\n"}],"grant":["Registry"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
-=== ui/telos/component_test.telos
-parse 4e510fa4f856
-check: verified
-  action_from: fn(String) -> component.Action?
-  cancel: fn() -> ()
-  cleanup: fn() -> ()
-  disconnect_check: fn() -> Bool
-  disconnect_during_delivery: fn() -> Bool
-  mark: fn(String) -> ()
-  marked: fn(String) -> Bool
-  report: fn(Int) -> ()
-  silent: fn(Int) -> ()
-  stale_actions: fn() -> Bool
-  stale_check: fn() -> Bool
-  until_cancelled: fn() -> ()
-  update: fn(Int, Int) -> { commands: List<ui.Command>, events: List<Int>, model: Int }
-  view: fn(Int, fn(Int) -> component.Action) -> ()
-  and 62 imported 55edba762766
-signatures 88950874d25b
-format same
-artifact v5 35648 60d27a93575f
-contract d6a7eba04492
-bindings refused 233f3d8209ec refused
-> {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
-> {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"action_from","args":[{"string":""}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"action_from","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"cancel","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"cancel","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"cancelled"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"cleanup","args":[],"grant":["Registry@component","Dom@ui"]}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[{"string":"released"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"cleanup","args":[],"grant":["Registry@component","Dom@ui"]}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"disconnect_check","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <fn cancel>, draw: <closure>, instance: { generation: 1, slot: \"child\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"bool":false} false
-> {"call":"disconnect_check","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"disconnect_during_delivery","args":[]}
-< {"bool":true} true
-> {"call":"mark","args":[{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"ab\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"mark","args":[{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"mark","args":[{"string":""}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"mark","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"marked","args":[{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"bool":false} false
-> {"call":"marked","args":[{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"marked","args":[{"string":""}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"marked","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"report","args":[{"int":"3"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"report-3"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"report-3\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< "unit" ()
-> {"call":"report","args":[{"int":"3"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"report-3"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"report","args":[{"int":"0"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"report-0"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"report","args":[{"int":"1"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"report-1"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"silent","args":[{"int":"3"}]}
-< "unit" ()
-> {"call":"silent","args":[{"int":"0"}]}
-< "unit" ()
-> {"call":"silent","args":[{"int":"1"}]}
-< "unit" ()
-> {"call":"stale_actions","args":[]}
-< {"bool":true} true
-> {"call":"stale_check","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"child\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"bool":false} false
-> {"call":"stale_check","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"child"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"until_cancelled","args":[],"grant":["Dom@ui"]}
-< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"type\", value: \"button\" }], children: [], key: \"\", listeners: [{ event: \"... 296 characters 2f4dd6c4b837
-> {"resume":"unit"}
-< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
-> {"call":"until_cancelled","args":[],"grant":["Dom@ui"]}
-< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"type\", value: \"button\" }], children: [], key: \"\", listeners: [{ event: \"... 296 characters 2f4dd6c4b837
-> {"cancel":true}
-< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
-> {"cancel":true}
-< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
-> {"cancel":true}
-< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
-> {"cancel":true}
-< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
-> {"cancel":true}
-< {"suspended":{"args":[{"variant":{"family":"Command@ui","fields":[{"string":"released"}],"tag":"Focus"}}],"effect":"Dom@ui","op":"Perform"}}
-> {"call":"update","args":[{"int":"3"},{"int":"0"}]}
-< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 3 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 3 }
-> {"call":"update","args":[{"int":"0"},{"int":"1"}]}
-< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 1 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 1 }
-> {"call":"update","args":[{"int":"1"},{"int":"12"}]}
-< {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 13 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 13 }
-=== ui/telos/independent.telos
-parse c155f105b011
-check: verified
-  announce: fn(String) -> ()
-  counter: fn(String, String) -> ()
-  draw: fn() -> ui.Node<component.Action>
-  main: fn() -> ()
-  publish: fn(Event) -> ()
-  release: fn() -> ()
-  replace_left: fn() -> List<ui.Command>
-  submitted: fn(composer.ComposerEvent) -> ()
-  update: fn(Int, Message) -> { commands: List<ui.Command>, events: List<Event>, model: Int }
-  and 73 imported 11e24e0148a2
-signatures 2f102afd7bb0
-format same
-artifact v5 45823 3ccff46fe0aa
-contract 38548e17c923
-bindings refused e77f1f9937b0 refused
-> {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"announce","args":[{"string":""}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"announce","args":[{"string":"a é\n"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"counter","args":[{"string":"ab"},{"string":""}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"ab\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"counter","args":[{"string":"ab"},{"string":""}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"counter","args":[{"string":""},{"string":"a é\n"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"counter","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"draw","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[{"string":"right"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"draw","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"main","args":[],"grant":["Dom@ui"]}
-< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [], children: [HostEl({ attrs: [], children: [HostEl({ attrs: [{ name: \"type\", value: \... 2652 characters 2194a4f78594
-> {"resume":"unit"}
-< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
-> {"call":"main","args":[],"grant":["Dom@ui"]}
-< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [], children: [HostEl({ attrs: [], children: [HostEl({ attrs: [{ name: \"type\", value: \... 2652 characters 2194a4f78594
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"3"}]}}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"3"}]}}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"0"}]}}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"publish","args":[{"variant":{"family":"Event","tag":"Published","fields":[{"int":"1"}]}}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"release","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"form"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[{"string":"right"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"release","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"form"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"replace_left","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"left\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< {"list":[]} []
-> {"call":"replace_left","args":[],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"left"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"ab"}]}}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
-< {"suspended":{"args":[],"effect":"Registry@component","op":"Fresh"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"opaque":"{ cancel: <closure>, draw: <closure>, instance: { generation: 1, slot: \"announcement\" }, revision: 0 }"}],"effect":"Registry@component","op":"Store"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"ab"}]}}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":""}]}}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"submitted","args":[{"variant":{"family":"ComposerEvent@tasks/composer","tag":"Submitted","fields":[{"string":"a é\n"}]}}],"grant":["Registry@component"]}
-< {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
-> {"call":"update","args":[{"int":"3"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
-< {"opaque":"{ commands: [], events: [Published(3)], model: 3 }"} { commands: [], events: [Published(3)], model: 3 }
-> {"call":"update","args":[{"int":"0"},{"variant":{"family":"Message","tag":"Add","fields":[]}}]}
-< {"opaque":"{ commands: [], events: [], model: 1 }"} { commands: [], events: [], model: 1 }
-> {"call":"update","args":[{"int":"1"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
-< {"opaque":"{ commands: [], events: [Published(1)], model: 1 }"} { commands: [], events: [Published(1)], model: 1 }
-=== ui/telos/tasks.telos
-parse 89b6b2d99dab
-check: verified
-  change_task: fn(List<{ done: Bool, id: Int, title: String }>, String, fn({ done: Bool, id: Int, title: String }) -> { done: Bool, id: Int, title: String }) -> List<{ done: Bool, id: Int, title: String }>
-  composer_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }... 591 characters 4ad3345fa022
-  counts: fn(List<{ done: Bool, id: Int, title: String }>) -> { active: Int, all: Int, done: Int }
-  find_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> { done: Bool, id: Int, title: String }?
-  init: fn() -> { commands: List<ui.Command>, events: List<TaskListEvent>, model: { composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: Lis... 319 characters 6e5643cfdc36
-  main: fn() -> ()
-  row_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, st... 593 characters ff8041e485ae
-  task_keys: fn(List<{ done: Bool, id: Int, title: String }>) -> List<String>
-  task_list: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, statu... 258 characters 4c97a75f1af9
-  update: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: ... 573 characters 0cec21c0f17a
-  view: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: St... 253 characters a1ebd25b1fac
-  with_tasks: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, stat... 546 characters 4ecc871a1333
-  without_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> List<{ done: Bool, id: Int, title: String }>
-  and 74 imported 139bacb53c1f
-signatures 2d46e8b2b2cb
-format same
-artifact v5 64956 53b8ebafef04
-contract 6536376ea680
-bindings refused ff06278676d9 refused
-> {"call":"counts","args":[{"list":[]}]}
-< {"opaque":"{ active: 0, all: 0, done: 0 }"} { active: 0, all: 0, done: 0 }
-> {"call":"find_task","args":[{"list":[]},{"string":"ab"}]}
-< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
-> {"call":"init","args":[]}
-< {"opaque":"{ commands: [], events: [], model: { composer: { draft: \"\", invalid: false }, filter: All, next_id: 4, query: \"\", rows: [{ key: \"task-1\", model: { draft: \"\", editing:... 1040 characters 7fcf718642e4
-> {"call":"main","args":[],"grant":["Dom@ui"]}
-< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"class\", value: \"app\" }], children: [HostEl({ attrs: [], children: [HostEl({... 7645 characters 62bc4f07549b
-> {"resume":"unit"}
-< {"suspended":{"args":[],"effect":"Dom@ui","op":"Next"}}
-> {"call":"main","args":[],"grant":["Dom@ui"]}
-< {"suspended":{"args":[{"list":[{"variant":{"family":"HostNode@ui","fields":[{"opaque":"{ attrs: [{ name: \"class\", value: \"app\" }], children: [HostEl({ attrs: [], children: [HostEl({... 7645 characters 62bc4f07549b
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"task_keys","args":[{"list":[]}]}
-< {"list":[]} []
-> {"call":"without_task","args":[{"list":[]},{"string":"ab"}]}
-< {"list":[]} []
-=== ui/telos/ui.telos
-parse 19a1e72f433d 5d1a431de8ad
-check: verified
-  Building: Building(String) for View
-  adopt: fn({ commands: List<Command>, events: List<'a>, model: 'b }, 'c, fn('c, 'a) -> { commands: List<Command>, events: List<'d>, model: 'c }) -> { commands: List<Command>, events: List<'d>, model: 'c }
-  aria: fn(String, String) -> ()
-  attr: fn(String, String) -> ()
-  build: fn(fn() -> ()) -> Node<'a>
-  button: fn(fn() -> ()) -> ()
-  checked: fn(Bool) -> ()
-  child: fn(List<{ key: String, model: 'a }>, String) -> 'a?
-  class: fn(String) -> ()
-  collect: fn(String, fn() -> ()) -> { attrs: List<{ name: String, value: String }>, children: List<Node<'a>>, handlers: List<{ event: String, handle: fn({ checked: Bool, key: String, val... 257 characters d503491a9772
-  command: fn({ commands: List<Command>, events: List<'a>, model: 'b }, Command) -> { commands: List<Command>, events: List<'a>, model: 'b }
-  disabled: fn(Bool) -> ()
-  dispatch: fn(List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, { checked: Bool, handler: Int, key: String, value: String }) -> 'a?
-  div: fn(fn() -> ()) -> ()
-  el: fn(String, fn() -> ()) -> ()
-  emit: fn({ commands: List<Command>, events: List<'a>, model: 'b }, 'a) -> { commands: List<Command>, events: List<'a>, model: 'b }
-  focus: fn({ commands: List<Command>, events: List<'a>, model: 'b }, String) -> { commands: List<Command>, events: List<'a>, model: 'b }
-  footer: fn(fn() -> ()) -> ()
-  form: fn(fn() -> ()) -> ()
-  forward: fn(List<{ key: String, model: 'a }>, String, fn('a) -> { commands: List<Command>, events: List<'b>, model: 'a }) -> { commands: List<Command>, events: List<'b>, model: List<{ key: String, model: 'a }> }
-  frame: fn(Node<'a>, List<Command>, Int) -> { message: 'a, next_id: Int }
-  h1: fn(fn() -> ()) -> ()
-  h2: fn(fn() -> ()) -> ()
-  header: fn(fn() -> ()) -> ()
-  id: fn(String) -> ()
-  input: fn(fn() -> ()) -> ()
-  keep: fn(List<{ key: String, model: 'a }>, List<String>, fn(String) -> 'a) -> List<{ key: String, model: 'a }>
-  key: fn(String) -> ()
-  label: fn(fn() -> ()) -> ()
-  li: fn(fn() -> ()) -> ()
-  lower: fn(List<Node<'a>>, List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, Int) -> { handlers: List<{ event: String, handle: fn({ checked: Bool... 253 characters ed3224f75e99
-  main: fn(fn() -> ()) -> ()
-  mount: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b, 'c) -> { commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> ()) -> ()
-  nav: fn(fn() -> ()) -> ()
-  node: fn(Node<'a>) -> ()
-  on: fn(String, fn({ checked: Bool, key: String, value: String }) -> 'a?) -> ()
-  on_blur: fn('a) -> ()
-  on_click: fn('a) -> ()
-  on_input: fn(fn(String) -> 'a) -> ()
-  on_key: fn(fn(String) -> 'a?) -> ()
-  on_submit: fn('a) -> ()
-  on_toggle: fn(fn(Bool) -> 'a) -> ()
-  p: fn(fn() -> ()) -> ()
-  render: fn(Node<'a>) -> { handlers: List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, nodes: List<HostNode> }
-  section: fn(fn() -> ()) -> ()
-  set: fn('a) -> { commands: List<Command>, events: List<'b>, model: 'a }
-  span: fn(fn() -> ()) -> ()
-  strong: fn(fn() -> ()) -> ()
-  text: fn(String) -> ()
-  then: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> { commands: List<Command>, events: List<'a>, model: 'b }) -> { commands: List<Command>, events: List<'a>, model: 'b }
-  and 2 more 23a72ff491f8
-signatures 790ef3a8eb7c
-format same
-artifact v5 20756 4b20cbf8d908
-contract ef51320ae8ac
-bindings refused c9f9c415682c refused
-> {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"aria","args":[{"string":""},{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"aria-\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"aria","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"aria-a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"attr","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"attr","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"attr","args":[{"string":""},{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"attr","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"checked","args":[{"bool":false}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"checked","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"child","args":[{"list":[]},{"string":"ab"}]}
-< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
-> {"call":"class","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"class","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"class","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"class","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"disabled","args":[{"bool":false}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"id","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"id","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"id","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"id","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"key","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"key","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"key","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"string":""}],"effect":"View","op":"Keyed"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"key","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"View","op":"Keyed"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"text","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"text","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"text","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":""}],"tag":"Text"}}],"effect":"View","op":"Child"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"text","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"a é\n"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"value","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"value","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"value","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":""}],"tag":"Value"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-> {"call":"value","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"a é\n"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
-> {"resume":"unit"}
-< "unit" ()
-=== ui/telos/tasks/composer.telos
-parse 6274885ce66b
-check: rejected
-:6:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
-:7:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
-:8:8: error[unresolved-module]: cannot resolve module tasks/search: no file ui/telos/tasks/tasks/search.telos
-format same
-=== ui/telos/tasks/filter_bar.telos
-parse 86fcf0939c18
-check: rejected
-:4:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
-:5:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
-:6:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
-format same
-=== ui/telos/tasks/search.telos
-parse 54c95a176ede f724ee5b7aeb
-check: verified
-  fold_case: fn(String) -> String
-  is_blank: fn(String) -> Bool
-  is_space: fn(String) -> Bool
-  matches: fn(String, String) -> Bool
-  matches_at: fn(List<String>, List<String>, Int) -> Bool
-  scalars: fn(String) -> List<String>
-  trim: fn(String) -> String
-signatures d3bd849b5022
-format same
-artifact v5 5752 1ccf288d66d1
-contract 553706753fb2
-bindings 7d61a1e0c721 bd58558a607e 9b0a2c2d8370
-> {"call":"fold_case","args":[{"string":"ab"}]}
-< {"string":"ab"} \"ab\"
-> {"call":"fold_case","args":[{"string":""}]}
-< {"string":""} \"\"
-> {"call":"fold_case","args":[{"string":"a é\n"}]}
-< {"string":"a é\n"} \"a é\\n\"
-> {"call":"is_blank","args":[{"string":"ab"}]}
-< {"bool":false} false
-> {"call":"is_blank","args":[{"string":""}]}
-< {"bool":true} true
-> {"call":"is_blank","args":[{"string":"a é\n"}]}
-< {"bool":false} false
-> {"call":"is_space","args":[{"string":"ab"}]}
-< {"bool":false} false
-> {"call":"is_space","args":[{"string":""}]}
-< {"bool":false} false
-> {"call":"is_space","args":[{"string":"a é\n"}]}
-< {"bool":false} false
-> {"call":"matches","args":[{"string":"ab"},{"string":""}]}
-< {"bool":true} true
-> {"call":"matches","args":[{"string":""},{"string":"a é\n"}]}
-< {"bool":false} false
-> {"call":"matches","args":[{"string":"a é\n"},{"string":"ab"}]}
-< {"bool":false} false
-> {"call":"matches_at","args":[{"list":[{"string":"ab"},{"string":""}]},{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[1162,1163]}}
-> {"call":"matches_at","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"list":[]},{"int":"12"}]}
-< {"bool":true} true
-> {"call":"matches_at","args":[{"list":[]},{"list":[{"string":"ab"},{"string":""}]},{"int":"3"}]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 3 is out of range for a list of length 0","span":[1162,1163]}}
-> {"call":"scalars","args":[{"string":"ab"}]}
-< {"list":[{"string":"a"},{"string":"b"}]} [\"a\", \"b\"]
-> {"call":"scalars","args":[{"string":""}]}
-< {"list":[]} []
-> {"call":"scalars","args":[{"string":"a é\n"}]}
-< {"list":[{"string":"a"},{"string":" "},{"string":"é"},{"string":"\n"}]} [\"a\", \" \", \"é\", \"\\n\"]
-> {"call":"trim","args":[{"string":"ab"}]}
-< {"string":"ab"} \"ab\"
-> {"call":"trim","args":[{"string":""}]}
-< {"string":""} \"\"
-> {"call":"trim","args":[{"string":"a é\n"}]}
-< {"string":"a é"} \"a é\"
-=== ui/telos/tasks/task.telos
-parse 2de9bb833947
-check: rejected
-:3:8: error[unresolved-module]: cannot resolve module tasks/search: no file ui/telos/tasks/tasks/search.telos
-format same
-=== ui/telos/tasks/task_row.telos
-parse c2d728ac0562
-check: rejected
-:7:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
-:8:8: error[unresolved-module]: cannot resolve module ui: no file ui/telos/tasks/ui.telos
-:9:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
-:10:8: error[unresolved-module]: cannot resolve module tasks/task: no file ui/telos/tasks/tasks/task.telos
-:11:8: error[unresolved-module]: cannot resolve module tasks/search: no file ui/telos/tasks/tasks/search.telos
-format same

@@ -4221,6 +4221,9 @@ return P.effects;
 get functions() {
 return Object.keys(P.entries).sort((a, b) => (before(a, b) ? -1 : a === b ? 0 : 1));
 }
+get artifact() {
+return P.artifact;
+}
 use(classes) {
 H = classes;
 return this;
@@ -4276,8 +4279,14 @@ case "start":
 return { execution: this.start(r.entry, r.args, r) };
 case "step": {
 const x = live();
+try {
 const s = x.step(r.budget === undefined ? undefined : Number(r.budget));
 return { ...s, ...x.news() };
+} catch (e) {
+const { withdrawn } = x.news();
+if (e instanceof TelosFailure && withdrawn !== undefined) e.failure.withdrawn = withdrawn;
+throw e;
+}
 }
 case "pending": {
 const x = live();

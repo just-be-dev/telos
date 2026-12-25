@@ -387,6 +387,21 @@ pub fn Reqs.intercepted(r: Reqs, source: u64, to: u64, effect: str) -> bool {
     false
 }
 
+/// `intercepted`, where a closure of the callee doesn't count: `generic` is what every closure leaves to its calls, and
+/// the evidence around the whole call reaches its body.
+pub fn Reqs.shadowed(r: Reqs, source: u64, to: u64, effect: str, generic: Vec<str>) -> bool {
+    let seen: Set<u64> = Set.new()
+    let work: Vec<u64> = [source]
+    while (try work.pop()).ok() is .Some(q) {
+        if !seen.insert(q) || q == to { continue }
+        for e in r.slots.at(q).out {
+            if (e.fork || names_has(e.except, effect) && e.except != generic) && r.reaches(e.to, to) { return true }
+            work.push(e.to)
+        }
+    }
+    false
+}
+
 /// Whether an instance of a type generalized at `level` has a row of its own for `q`.
 fn Reqs.is_copied(r: Reqs, q: u64, level: u32) -> bool {
     let shared = r.slots.at(q).bound.is_some() && r.slots.at(q).contract.is_none() && !r.has_layout(q)

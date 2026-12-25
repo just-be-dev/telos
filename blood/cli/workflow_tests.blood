@@ -180,7 +180,7 @@ test "a run keeps its program when the source changes" {
 
 test "a run keeps the main file's default it started with" {
     provide { std.os.Libc } {
-        let main = "import clock.{Clock, stamp}\neffect Ask = | Go -> Int\nimpl Clock { Now => 12 }\nfn main() { let a = stamp()\n (a, Ask.Go, stamp()) }\n"
+        let main = "import clock {Clock, stamp}\neffect Ask = | Go -> Int\nimpl Clock { Now => 12 }\nfn main() { let a = stamp()\n (a, Ask.Go, stamp()) }\n"
         let clock = "pub effect Clock = | Now -> Int\nimpl Clock { Now => 1000 }\npub fn stamp() { Clock.Now }\n"
         let edited = main.replace("12", "99")
         let start = worked_with([("app/m.telos", main), ("app/clock.telos", clock)], [("app/m.telos", edited)], ["start d t app/m.telos", "answer d t/0/0 5", "start d u app/m.telos", "answer d u/0/0 5"])

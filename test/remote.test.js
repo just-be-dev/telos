@@ -120,10 +120,10 @@ test("Json text keeps integers, floats and repeated members", () => {
 });
 
 const FAILING = `
-import std/json.{Json}
-import std/codec.{DecodeError}
-import std/protocol.{Protocol, perform_encoded}
-import std/remote.{Wire, Unreachable, send, receive}
+import std/json {Json}
+import std/codec {DecodeError}
+import std/protocol {Protocol, perform_encoded}
+import std/remote {Wire, Unreachable, send, receive}
 
 error Missing(id: Int)
 

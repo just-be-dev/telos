@@ -1,7 +1,8 @@
 /// The open documents, each an independent entry script, kept in step by whole-text changes (port of
 /// telos-lsp/src/workspace.rs).
 ///
-/// A URI is a key, taken apart only for the directory an entry's imports are in. Rust's lsp-types
+/// A URI is a key, taken apart only for the directory an entry's imports are in; the path of an import finds the
+/// document however its URI is escaped. Rust's lsp-types
 /// parses it, and ignores a document whose client left a space or a letter unescaped.
 namespace lsp
 
@@ -28,6 +29,35 @@ pub fn Workspace.text(w: Workspace, uri: str) -> Option<view str> {
     if w.position(uri) is .Some(i) { .Some(w.documents[i].text) } else { .None }
 }
 
+/// The URI of the open document that `uri` means, whichever characters either escapes.
+fn Workspace.spelled(w: Workspace, uri: str) -> Option<str> {
+    if w.position(uri).is_some() { return .Some(uri.clone()) }
+    let wanted = unescaped(uri)
+    for d in w.documents { if unescaped(d.uri) == wanted { return .Some(d.uri.clone()) } }
+    .None
+}
+
+/// `uri` with every `%20` as the character it stands for. Compared only, so what is no text is left as it is.
+fn unescaped(uri: str) -> str {
+    if !uri.contains("%") { return uri.clone() }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < uri.len() {
+        let high: Option<u8> = if i + 2 < uri.len() && uri.byte(i) == '%' { hex(uri.byte(i + 1)) } else { .None }
+        let low: Option<u8> = if i + 2 < uri.len() { hex(uri.byte(i + 2)) } else { .None }
+        if high is .Some(h) && low is .Some(l) {
+            out.push(h * 16 + l)
+            i += 3
+        } else {
+            out.push(uri.byte(i))
+            i += 1
+        }
+    }
+    (try std.text.from_utf8(out)).ok() ?? uri.clone()
+}
+
+fn hex(b: u8) -> Option<u8> { if b >= '0' && b <= '9' { .Some(b - '0') } else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10) } else if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10) } else { .None } }
+
 pub fn Workspace.lookup(w: Workspace, uri: str, at: Position) -> Option<Found> {
     if w.position(uri) is .Some(i) { w.documents[i].analysis.lookup(at) } else { .None }
 }
@@ -49,7 +79,7 @@ pub fn Workspace.update(mut w: Workspace, method: str, params: std.json.Value) -
     } else { return out }
     // A newly opened module can satisfy a previously unresolved import.
     for i in 0..w.documents.len() {
-        if w.documents[i].uri != uri && !w.documents[i].analysis.dependencies.contains(uri) { continue }
+        if w.documents[i].uri != uri && !w.documents[i].analysis.dependencies.contains(unescaped(uri)) { continue }
         let analysis = analyze(w, w.documents[i].uri)
         out.push(Published { uri: w.documents[i].uri.clone(), version: .Some(w.documents[i].version), diagnostics: std.mem.take(mut analysis.diagnostics) })
         w.documents[i].analysis = move analysis

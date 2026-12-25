@@ -373,26 +373,13 @@ pub fn Case.from_json(text: str) -> Case fails { CaseError } {
     }
 }
 
-fn is_module_path(path: str) -> bool {
-    let start = true
-    for i in 0..path.len() {
-        let c = path.byte(i)
-        let lower = c >= 'a' && c <= 'z' || c == '_'
-        if start {
-            if !lower { return false }
-            start = false
-        } else if c == '/' { start = true } else if !lower && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') { return false }
-    }
-    !start
-}
-
 /// Rules beyond the JSON shape. Empty when the case is valid.
 pub fn Case.validate(c: Case) -> Vec<Invalid> {
     let out: Vec<Invalid> = []
     if c.source.is_empty() { broken(mut out, "$.source", "the source path is empty") }
     if c.modules is .Some(modules) { for (path, file) in modules {
         let at = "$.modules.$path"
-        if !is_module_path(path) { broken(mut out, at, "a module path is lower-case identifiers separated by /") }
+        if path.is_empty() { broken(mut out, at, "the module path is empty") }
         if path == ENTRY_MODULE { broken(mut out, at, "the entry is the module main") }
         if file.is_empty() { broken(mut out, at, "the module's file path is empty") }
     } }

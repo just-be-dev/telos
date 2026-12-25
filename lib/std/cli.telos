@@ -1,0 +1,1179 @@
+// std/cli: command-line apps written in Telos.
+//
+// An app is a tree of commands declared as data: each command has a name, a
+// one-line description, its parameters (flags, options with values, positional
+// arguments, the rest of the arguments) and either a handler or subcommands.
+// `parse` reads a list of argument strings against the tree and returns the
+// command that was chosen with its converted values, a request for help or
+// the version, or a `UsageError`. `dispatch` also calls the chosen command's
+// handler, and `run` turns everything into an `Output` (standard output,
+// standard error and an exit status) for a host to write. Nothing here reads
+// the process's arguments or writes anywhere: the host supplies the strings and
+// prints the result (see the README.md).
+
+import std/int {max, min}
+import std/iterate
+import std/list
+import std/string
+
+// --- declaring parameters ----------------------------------------------------
+
+// What a parameter's value must look like. `Switch` takes no value (a flag);
+// `Integer` accepts an optional sign and decimal digits; `Choice` one of the
+// listed words.
+pub type Kind = Text | Integer | Choice(List<String>) | Switch
+
+// Where a parameter's value comes from: a `--name` (`Named`), the next
+// positional argument (`Positional`) or every positional argument left over,
+// including everything after `--` (`Rest`).
+pub type Role = Named | Positional | Rest
+
+pub type Param = {
+    name: String,
+    short: String,
+    help: String,
+    role: Role,
+    kind: Kind,
+    required: Bool,
+    repeated: Bool,
+    fallback: String?,
+    value_name: String,
+}
+
+// A flag, `--name`: present or not. Never required; `repeated` lets it be supplied
+// more than once (`-vvv`, see `count`).
+pub fn flag(name: String, help: String) -> Param {
+    {
+        name: name,
+        short: "",
+        help: help,
+        role: Named,
+        kind: Switch,
+        required: false,
+        repeated: false,
+        fallback: None,
+        value_name: "",
+    }
+}
+
+// An option with a value, `--name VALUE` or `--name=VALUE`. Text and optional
+// unless changed with `integer`, `choice`, `required` or `default`.
+pub fn option(name: String, help: String) -> Param {
+    {
+        name: name,
+        short: "",
+        help: help,
+        role: Named,
+        kind: Text,
+        required: false,
+        repeated: false,
+        fallback: None,
+        value_name: name,
+    }
+}
+
+// The next positional argument. Required unless changed with `optional` or
+// `default`.
+pub fn argument(name: String, help: String) -> Param {
+    {
+        name: name,
+        short: "",
+        help: help,
+        role: Positional,
+        kind: Text,
+        required: true,
+        repeated: false,
+        fallback: None,
+        value_name: name,
+    }
+}
+
+// Every positional argument after the declared ones, and everything after
+// `--`. May be empty unless `required`.
+pub fn rest(name: String, help: String) -> Param {
+    {
+        name: name,
+        short: "",
+        help: help,
+        role: Rest,
+        kind: Text,
+        required: false,
+        repeated: true,
+        fallback: None,
+        value_name: name,
+    }
+}
+
+// A one-letter alias, `-s`, for a flag or option.
+pub fn short(p: Param, letter: String) -> Param {
+    mut updated = p
+    updated.short = letter
+    updated
+}
+
+// The value must be a whole number; read it with `int`.
+pub fn integer(p: Param) -> Param {
+    mut updated = p
+    updated.kind = Integer
+    updated
+}
+
+// The value must be one of `words`.
+pub fn choice(p: Param, words: List<String>) -> Param {
+    mut updated = p
+    updated.kind = Choice(words)
+    updated
+}
+
+// Leaving the parameter out is an error.
+pub fn required(p: Param) -> Param {
+    mut updated = p
+    updated.required = true
+    updated.fallback = None
+    updated
+}
+
+// Leaving a positional argument out is allowed.
+pub fn optional(p: Param) -> Param {
+    mut updated = p
+    updated.required = false
+    updated
+}
+
+// The value used when the parameter is left out, written as it would be on the
+// command line and converted the same way.
+pub fn default(p: Param, value: String) -> Param {
+    mut updated = p
+    updated.required = false
+    updated.fallback = Some(value)
+    updated
+}
+
+// The option may be supplied more than once; read every value with `texts` or
+// `ints`, or count a flag with `count`.
+pub fn repeated(p: Param) -> Param {
+    mut updated = p
+    updated.repeated = true
+    updated
+}
+
+// The placeholder shown for the value in help: `--out <file>`.
+pub fn value_name(p: Param, placeholder: String) -> Param {
+    mut updated = p
+    updated.value_name = placeholder
+    updated
+}
+
+// --- declaring commands ------------------------------------------------------
+
+// A command: its name, a one-line description, its parameters, and either a
+// handler (`command`) or subcommands (`group`). The options of a group are also
+// accepted after any of its subcommands. `A` is what every handler returns.
+pub type Command<A> =
+    | Leaf(Info, fn(Matches) -> A)
+    | Group(Info, List<Command<A>>)
+
+pub type Info = { name: String, about: String, version: String, params: List<Param> }
+
+// A command that runs `handler` with the parsed values.
+pub fn command<A>(name: String, about: String, params: List<Param>, handler: fn(Matches) -> A) -> Command<A> {
+    Leaf({ name: name, about: about, version: "", params: params }, handler)
+}
+
+// A command whose first positional argument names one of `commands`. Its
+// `params` must be flags and options; they are accepted at every level below.
+pub fn group<A>(name: String, about: String, params: List<Param>, commands: List<Command<A>>) -> Command<A> {
+    Group({ name: name, about: about, version: "", params: params }, commands)
+}
+
+// `--version` prints `NAME VERSION`. Use it on the root command.
+pub fn version<A>(c: Command<A>, text: String) -> Command<A> {
+    match c {
+        Leaf(info, handler) => {
+            mut updated = info
+            updated.version = text
+            Leaf(updated, handler)
+        }
+        Group(info, commands) => {
+            mut updated = info
+            updated.version = text
+            Group(updated, commands)
+        }
+    }
+}
+
+// --- command blocks ----------------------------------------------------------
+
+// Each block collects its own parameters. Only groups can contain commands.
+pub effect Parameters =
+    | Add(param: Param) -> Unit
+    | All -> List<Param>
+
+impl CollectingParams for Parameters {
+    mut params: List<Param> = []
+    Add(p) => {
+        params = [..params, p]
+    }
+    All => params
+}
+
+pub effect Commands =
+    | Add(child: Command<Output>) -> Unit
+    | All -> List<Command<Output>>
+
+impl CollectingCommands for Commands {
+    mut children: List<Command<Output>> = []
+    Add(child) => {
+        children = [..children, child]
+    }
+    All => children
+}
+
+pub fn app(name: String, about: String, body: fn() -> Unit requires { Parameters, Commands }) -> Command<Output> {
+    {
+        body()
+        group(name, about, Parameters.All, Commands.All)
+    } given { CollectingParams, CollectingCommands }
+}
+
+pub fn branch(name: String, about: String, body: fn() -> Unit requires { Parameters, Commands }) requires Commands {
+    Commands.Add(app(name, about, body))
+}
+
+pub type Handler = fn(Matches) -> Output
+
+pub fn leaf(name: String, about: String, body: fn() -> Handler requires Parameters) -> Command<Output> {
+    {
+        let handler = body()
+        command(name, about, Parameters.All, handler)
+    } given CollectingParams
+}
+
+pub fn on(name: String, about: String, body: fn() -> Handler requires Parameters) requires Commands {
+    Commands.Add(leaf(name, about, body))
+}
+
+// Readers capture the declared name. Only the selected action supplies values.
+pub effect Inputs =
+    | ParsedValues -> Matches
+    | Missing(name: String) -> Never
+
+pub type Reader<A> = fn() -> A requires Inputs
+
+pub fn action(body: fn() -> Output requires Inputs) -> Handler {
+    fn(m: Matches) {
+        body() given impl Inputs {
+            ParsedValues => m
+            Missing(name), _ => failure("missing value for '{name}'")
+        }
+    }
+}
+
+// Bind any existing Matches accessor, including optional and repeated values.
+pub fn bind<A>(p: Param, get: fn(Matches, String) -> A) -> Reader<A> requires Parameters {
+    Parameters.Add(p)
+    let read = fn {
+        get(Inputs.ParsedValues, p.name)
+    }
+    read
+}
+
+pub fn numbers(p: Param) -> Reader<List<Int>> requires Parameters {
+    bind(integer(p), ints)
+}
+
+// A scalar reader promises a value. Require it unless a default supplies it.
+fn scalar<A>(p: Param, get: fn(Matches, String) -> A?) -> Reader<A> requires Parameters {
+    let read = bind(p.fallback == None ? required(p) ?? p, get)
+    let value = fn {
+        read() ?? Inputs.Missing(p.name)
+    }
+    value
+}
+
+pub fn number(p: Param) -> Reader<Int> requires Parameters {
+    scalar(integer(p), int)
+}
+
+pub fn word(p: Param) -> Reader<String> requires Parameters {
+    scalar(p, text)
+}
+
+// --- parsing -----------------------------------------------------------------
+
+// A converted value. Flags are `Present`; `Integer` options hold their number.
+pub type Value = Word(String) | Number(Int) | Present
+
+pub type Entry = { name: String, value: Value }
+
+// The chosen command and its values. `command` is the path of names from the
+// root (`["todo", "add"]`); `values` holds each value supplied, in command-line
+// order, then the defaults of the parameters that were left out.
+pub type Matches = { command: List<String>, values: List<Entry> }
+
+// What the command line asks for.
+pub type Parsed =
+    | Run(Matches)
+    | ShowHelp(String)
+    | ShowVersion(String)
+
+// The command line does not fit the declaration. `message` says what is wrong,
+// `command` names the command it is about (`todo add`) and `usage` is that
+// command's usage line.
+pub error UsageError(message: String, command: String, usage: String)
+
+// The state of a parse: where in the tree it is and what it has read.
+type State<A> = {
+    current: Command<A>,
+    path: List<String>,
+    scope: List<Param>,
+    values: List<Entry>,
+    positionals: List<String>,
+}
+
+type Step<A> = Continue(State<A>, Int) | Finish(Resolved<A>) | Wrong(String, State<A>)
+
+// A parse that went through: the chosen command with its handler, or text to
+// print.
+type Resolved<A> = Call(Matches, fn(Matches) -> A) | HelpText(String) | VersionText(String)
+
+// Reads `args` (the arguments after the program name) against `root`.
+pub fn parse<A>(root: Command<A>, args: List<String>) -> Result<Parsed, UsageError> {
+    match resolve(root, args) {
+        Ok(Call(m, _)) => Ok(Run(m))
+        Ok(HelpText(page)) => Ok(ShowHelp(page))
+        Ok(VersionText(page)) => Ok(ShowVersion(page))
+        Err(UsageError(message, at, usage)) => Err(UsageError(message, at, usage))
+    }
+}
+
+// Like `parse`, then calls the chosen command's handler with its values. Help
+// and version requests come back as text; the handler does not run.
+pub fn dispatch<A>(root: Command<A>, args: List<String>) -> Result<Outcome<A>, UsageError> {
+    match resolve(root, args) {
+        Ok(Call(m, handler)) => Ok(Done(handler(m)))
+        Ok(HelpText(page)) => Ok(Help(page))
+        Ok(VersionText(page)) => Ok(Version(page))
+        Err(UsageError(message, at, usage)) => Err(UsageError(message, at, usage))
+    }
+}
+
+fn resolve<A>(root: Command<A>, args: List<String>) -> Result<Resolved<A>, UsageError> {
+    let start: State<A> = {
+        current: root,
+        path: [name_of(root)],
+        scope: named_params(root),
+        values: [],
+        positionals: [],
+    }
+    mut state = start
+    mut index = 0
+    mut finished: Resolved<A>? = None
+    mut done = false
+    mut problem: String? = None
+    mut literal = false
+    let total = list.length(args)
+    while index < total && done == false && problem == None {
+        let arg = args[index]
+        literal ? {
+            state = positional(state, arg)
+            index = index + 1
+        } ?? {
+            match read(state, args, index) {
+                Continue(next, used) => {
+                    state = next
+                    index = index + used
+                }
+                Finish(resolved) => {
+                    finished = Some(resolved)
+                    done = true
+                }
+                Wrong(message, at) => {
+                    state = at
+                    problem = Some(message)
+                }
+            }
+            literal = arg == "--"
+        }
+    }
+    match finished {
+        Some(resolved) => Ok(resolved)
+        None => match problem {
+            Some(message) => usage_error(state, message)
+            None => finish(state)
+        }
+    }
+}
+
+pub type Outcome<A> = Done(A) | Help(String) | Version(String)
+
+// --- running -----------------------------------------------------------------
+
+// What a host does at the end: write `stdout` and `stderr` as they are, then
+// exit with `code`.
+pub type Output = { code: Int, stdout: String, stderr: String }
+
+// `line` and a newline on standard output, status 0.
+pub fn print(text: String) -> Output {
+    { code: 0, stdout: "{text}\n", stderr: "" }
+}
+
+// `error: MESSAGE` on standard error, status 1.
+pub fn failure(message: String) -> Output {
+    { code: 1, stdout: "", stderr: "error: {message}\n" }
+}
+
+// Any combination; `stdout` and `stderr` are written as supplied.
+pub fn exit(code: Int, stdout: String, stderr: String) -> Output {
+    { code: code, stdout: stdout, stderr: stderr }
+}
+
+// The status of a usage error, as for most command-line tools.
+pub fn usage_status() -> Int {
+    2
+}
+
+// Parses `args`, runs the chosen handler and returns its output. Help and the
+// version go to standard output with status 0; a usage error goes to standard
+// error, with the usage line and a hint, with status 2.
+pub fn run(root: Command<Output>, args: List<String>) -> Output {
+    match dispatch(root, args) {
+        Ok(Done(out)) => out
+        Ok(Help(page)) => { code: 0, stdout: page, stderr: "" }
+        Ok(Version(page)) => { code: 0, stdout: page, stderr: "" }
+        Err(UsageError(message, at, usage)) => {
+            code: usage_status(),
+            stdout: "",
+            stderr: "error: {message}\n\n{usage}\n\nFor more information, try '{at} --help'.\n",
+        }
+    }
+}
+
+// --- reading values ----------------------------------------------------------
+
+// Every value of `name` in order: those supplied, or else its default.
+pub fn values_of(m: Matches, name: String) -> List<Value> {
+    mut found: List<Value> = []
+    for entry in m.values {
+        entry.name == name ? {
+            found = [..found, entry.value]
+        }
+    }
+    found
+}
+
+// Every text (or choice) value of `name` in order: a `rest` parameter or a
+// repeated option.
+pub fn texts(m: Matches, name: String) -> List<String> {
+    mut found: List<String> = []
+    for value in values_of(m, name) {
+        match value {
+            Word(w) => {
+                found = [..found, w]
+            }
+            _ => ()
+        }
+    }
+    found
+}
+
+// Every integer value of `name` in order.
+pub fn ints(m: Matches, name: String) -> List<Int> {
+    mut found: List<Int> = []
+    for value in values_of(m, name) {
+        match value {
+            Number(n) => {
+                found = [..found, n]
+            }
+            _ => ()
+        }
+    }
+    found
+}
+
+// The last text (or choice) value of `name`. Always `Some` for a required or
+// defaulted text parameter once `parse` succeeded.
+pub fn text(m: Matches, name: String) -> String? {
+    iterate.last(texts(m, name))
+}
+
+// The last integer value of `name`. Always `Some` for a required or defaulted
+// `integer` parameter once `parse` succeeded.
+pub fn int(m: Matches, name: String) -> Int? {
+    iterate.last(ints(m, name))
+}
+
+// Whether the flag `name` was supplied.
+pub fn is_set(m: Matches, name: String) -> Bool {
+    count(m, name) > 0
+}
+
+// How many values `name` has: for a repeated flag, how often it was supplied
+// (`-vvv` is 3).
+pub fn count(m: Matches, name: String) -> Int {
+    mut n = 0
+    for entry in m.values {
+        entry.name == name ? {
+            n = n + 1
+        }
+    }
+    n
+}
+
+// The chosen command's path without the root, joined by spaces: `"remote add"`,
+// or `""` for the root itself.
+pub fn subcommand(m: Matches) -> String {
+    match m.command {
+        [] => ""
+        [_, ..names] => string.join(names, " ")
+    }
+}
+
+// --- help --------------------------------------------------------------------
+
+// The help text of the command at `path` (names below the root), as `--help`
+// prints it.
+pub fn help<A>(root: Command<A>, path: List<String>) -> String {
+    mut current = root
+    mut names = [name_of(root)]
+    mut scope = named_params(root)
+    for name in path {
+        match child_named(current, name) {
+            Some(child) => {
+                current = child
+                names = [..names, name]
+                scope = merge(scope, named_params(child))
+            }
+            None => ()
+        }
+    }
+    help_text(current, names, scope)
+}
+
+fn help_text<A>(c: Command<A>, path: List<String>, scope: List<Param>) -> String {
+    let info = info_of(c)
+    mut lines = [info.about, "", usage_line(c, path, scope)]
+    let positionals = list_positionals(c)
+    list.length(positionals) > 0 ? {
+        lines = [..lines, "", "Arguments:", ..table(list.map(positionals, argument_row))]
+    }
+    mut rows = [..list.map(scope, option_row), ("-h, --help", "Print help")]
+    info.version == "" ? () ?? {
+        rows = [..rows, ("    --version", "Print version")]
+    }
+    lines = [..lines, "", "Options:", ..table(rows)]
+    match c {
+        Group(_, commands) => {
+            lines = [..lines, "", "Commands:", ..table(list.map(commands, command_row))]
+        }
+        Leaf(_, _) => ()
+    }
+    let body = string.join(lines, "\n")
+    "{body}\n"
+}
+
+fn argument_row(p: Param) -> (String, String) {
+    (placeholder(p), describe(p))
+}
+
+fn option_row(p: Param) -> (String, String) {
+    (option_label(p), describe(p))
+}
+
+fn command_row<A>(c: Command<A>) -> (String, String) {
+    (name_of(c), info_of(c).about)
+}
+
+// `Usage: todo add [OPTIONS] <text>`.
+fn usage_line<A>(c: Command<A>, path: List<String>, scope: List<Param>) -> String {
+    mut parts = [string.join(path, " ")]
+    for p in scope {
+        p.required ? {
+            parts = [..parts, "--{p.name} <{p.value_name}>"]
+        }
+    }
+    parts = [..parts, "[OPTIONS]"]
+    match c {
+        Group(_, _) => {
+            parts = [..parts, "<COMMAND>"]
+        }
+        Leaf(_, _) => {
+            for p in list_positionals(c) {
+                parts = [..parts, placeholder(p)]
+            }
+        }
+    }
+    let line = string.join(parts, " ")
+    "Usage: {line}"
+}
+
+fn placeholder(p: Param) -> String {
+    match p.role {
+        Rest => p.required ? "<{p.value_name}>..." ?? "[{p.value_name}]..."
+        _ => p.required ? "<{p.value_name}>" ?? "[{p.value_name}]"
+    }
+}
+
+fn dashed(p: Param) -> String {
+    "--{p.name}"
+}
+
+fn option_label(p: Param) -> String {
+    let long = match p.kind {
+        Switch => dashed(p)
+        _ => "--{p.name} <{p.value_name}>"
+    }
+    p.short == "" ? "    {long}" ?? "-{p.short}, {long}"
+}
+
+fn describe(p: Param) -> String {
+    mut described = p.help
+    match p.kind {
+        Choice(words) => {
+            let listed = string.join(words, ", ")
+            described = "{described} [possible values: {listed}]"
+        }
+        _ => ()
+    }
+    match p.fallback {
+        Some(value) => {
+            let shown = value == "" || list_has(scalars(value), " ") ? "\"{value}\"" ?? value
+            described = "{described} [default: {shown}]"
+        }
+        None => ()
+    }
+    p.required && p.role == Named ? {
+        described = "{described} [required]"
+    }
+    described
+}
+
+// Two columns, the first padded to the widest entry.
+fn table(rows: List<(String, String)>) -> List<String> {
+    mut width = 0
+    for row in rows {
+        let (left, _) = row
+        width = max(width, scalar_count(left))
+    }
+    list.map(rows, fn(row: (String, String)) {
+        let (left, right) = row
+        let gap = string.repeat(" ", width - scalar_count(left) + 2)
+        right == "" ? "  {left}" ?? "  {left}{gap}{right}"
+    })
+}
+
+// --- the parser's steps ------------------------------------------------------
+
+// Reads the argument at `index` (and the value after it, for an option).
+fn read<A>(state: State<A>, args: List<String>, index: Int) -> Step<A> {
+    let arg = args[index]
+    let next = list.get(args, index + 1)
+    arg == "--" ? Continue(state, 1) ?? {
+        starts_with(arg, "--") ? long_option(state, after(arg, 2), next) ?? {
+            starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? {
+                short_options(state, after(arg, 1), next)
+            } ?? read_word(state, arg)
+        }
+    }
+}
+
+// `--name`, `--name=value` or `--name value`.
+fn long_option<A>(state: State<A>, body: String, next: String?) -> Step<A> {
+    let (name, inline) = split_once(body, "=")
+    name == "help" ? Finish(HelpText(help_text(state.current, state.path, state.scope))) ?? {
+        name == "version" && info_of(state.current).version != "" && list.length(state.path) == 1 ? {
+            let info = info_of(state.current)
+            Finish(VersionText("{info.name} {info.version}\n"))
+        } ?? {
+            match long_param(state.scope, name) {
+                None => {
+                    let hint = suggest_among(name, "--", param_names(state.scope))
+                    Wrong("unexpected option '--{name}'{hint}", state)
+                }
+                Some(p) => match p.kind {
+                    Switch => match inline {
+                        Some(_) => Wrong("the flag '--{name}' does not take a value", state)
+                        None => record(state, p, "", 1)
+                    }
+                    _ => match inline {
+                        Some(value) => record(state, p, value, 1)
+                        None => match value_after(next) {
+                            Some(value) => record(state, p, value, 2)
+                            None => Wrong("the option '--{name} <{p.value_name}>' needs a value", state)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// `-v`, `-vq` (several flags), `-n 3` or `-n3`.
+fn short_options<A>(state: State<A>, body: String, next: String?) -> Step<A> {
+    let letters = scalars(body)
+    mut current = state
+    mut used = 1
+    mut i = 0
+    mut outcome: Step<A>? = None
+    mut done = false
+    let total = list.length(letters)
+    while i < total && done == false {
+        let letter = letters[i]
+        letter == "h" && short_param(current.scope, "h") == None ? {
+            outcome = Some(Finish(HelpText(help_text(current.current, current.path, current.scope))))
+            done = true
+        } ?? {
+            match short_param(current.scope, letter) {
+                None => {
+                    outcome = Some(Wrong("unexpected option '-{letter}'", current))
+                    done = true
+                }
+                Some(p) => match p.kind {
+                    Switch => {
+                        match record(current, p, "", 0) {
+                            Continue(next_state, _) => {
+                                current = next_state
+                            }
+                            other => {
+                                outcome = Some(other)
+                                done = true
+                            }
+                        }
+                        i = i + 1
+                    }
+                    _ => {
+                        let attached = string.concat(list.collect(iterate.drop(letters, i + 1)))
+                        attached == "" ? {
+                            match value_after(next) {
+                                Some(value) => {
+                                    used = 2
+                                    outcome = Some(record(current, p, value, 0))
+                                    done = true
+                                }
+                                None => {
+                                    outcome = Some(Wrong("the option '-{letter} <{p.value_name}>' needs a value", current))
+                                    done = true
+                                }
+                            }
+                        } ?? {
+                            outcome = Some(record(current, p, attached, 0))
+                            done = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    match outcome {
+        None => Continue(current, used)
+        Some(Continue(final, _)) => Continue(final, used)
+        Some(other) => other
+    }
+}
+
+// A word that is not an option: a subcommand's name, or a positional argument.
+fn read_word<A>(state: State<A>, arg: String) -> Step<A> {
+    match state.current {
+        Group(_, commands) => match child_named(state.current, arg) {
+            Some(child) => {
+                mut next = state
+                next.current = child
+                next.path = [..state.path, arg]
+                next.scope = merge(state.scope, named_params(child))
+                Continue(next, 1)
+            }
+            None => {
+                let hint = suggest_among(arg, "", command_names(commands))
+                Wrong("unrecognized command '{arg}'{hint}", state)
+            }
+        }
+        Leaf(_, _) => Continue(positional(state, arg), 1)
+    }
+}
+
+fn positional<A>(state: State<A>, arg: String) -> State<A> {
+    mut updated = state
+    updated.positionals = [..state.positionals, arg]
+    updated
+}
+
+// Converts `raw` for `p` and records it; `used` is how many arguments it took.
+fn record<A>(state: State<A>, p: Param, raw: String, used: Int) -> Step<A> {
+    p.repeated == false && p.role == Named && count_named(state.values, p.name) > 0 ? {
+        Wrong("the option '--{p.name}' was supplied more than once", state)
+    } ?? {
+        match convert(p, raw) {
+            Ok(value) => {
+                mut next = state
+                next.values = [..state.values, { name: p.name, value: value }]
+                Continue(next, used)
+            }
+            Err(ConversionFailed(message)) => Wrong(message, state)
+        }
+    }
+}
+
+error ConversionFailed(message: String)
+
+fn convert(p: Param, raw: String) -> Result<Value, ConversionFailed> {
+    match p.kind {
+        Switch => Ok(Present)
+        Text => Ok(Word(raw))
+        Integer => match parse_int(raw) {
+            Some(n) => Ok(Number(n))
+            None => {
+                let shown = label(p)
+                Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected a whole number"))
+            }
+        }
+        Choice(words) => list_has(words, raw) ? Ok(Word(raw)) ?? {
+            let shown = label(p)
+            let listed = string.join(words, ", ")
+            Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected one of {listed}"))
+        }
+    }
+}
+
+fn label(p: Param) -> String {
+    match p.role {
+        Named => "--{p.name} <{p.value_name}>"
+        Positional => "<{p.value_name}>"
+        Rest => "<{p.value_name}>..."
+    }
+}
+
+// After the last argument: positionals, defaults and required parameters.
+fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
+    match state.current {
+        Group(_, _) => usage_error(state, "a command is required")
+        Leaf(_, handler) => {
+            mut current = state
+            mut problem: String? = None
+            mut index = 0
+            let supplied = state.positionals
+            let total = list.length(supplied)
+            for p in list_positionals(state.current) {
+                problem == None ? {
+                    match p.role {
+                        Rest => {
+                            for raw in iterate.drop(supplied, index) {
+                                match record(current, p, raw, 0) {
+                                    Continue(next, _) => {
+                                        current = next
+                                    }
+                                    Wrong(message, _) => {
+                                        problem = Some(problem ?? message)
+                                    }
+                                    _ => ()
+                                }
+                            }
+                            index = total
+                        }
+                        _ => index < total ? {
+                            match record(current, p, supplied[index], 0) {
+                                Continue(next, _) => {
+                                    current = next
+                                }
+                                Wrong(message, _) => {
+                                    problem = Some(message)
+                                }
+                                _ => ()
+                            }
+                            index = index + 1
+                        } ?? ()
+                    }
+                }
+            }
+            problem == None && index < total ? {
+                let extra = supplied[index]
+                problem = Some("unexpected argument '{extra}'")
+            }
+            // Defaults and required parameters, in declaration order.
+            for p in [..current.scope, ..list_positionals(state.current)] {
+                problem == None && count_named(current.values, p.name) == 0 ? {
+                    match p.fallback {
+                        Some(raw) => match record(current, p, raw, 0) {
+                            Continue(next, _) => {
+                                current = next
+                            }
+                            Wrong(message, _) => {
+                                problem = Some(message)
+                            }
+                            _ => ()
+                        }
+                        None => p.required ? {
+                            let shown = label(p)
+                            let what = p.role == Named ? "option" ?? "argument"
+                            problem = Some("the {what} '{shown}' is required")
+                        } ?? ()
+                    }
+                }
+            }
+            match problem {
+                Some(message) => usage_error(current, message)
+                None => Ok(Call({ command: current.path, values: current.values }, handler))
+            }
+        }
+    }
+}
+
+fn usage_error<A>(state: State<A>, message: String) -> Result<Resolved<A>, UsageError> {
+    Err(UsageError(message, string.join(state.path, " "), usage_line(state.current, state.path, state.scope)))
+}
+
+// --- the command tree --------------------------------------------------------
+
+fn info_of<A>(c: Command<A>) -> Info {
+    match c {
+        Leaf(info, _) => info
+        Group(info, _) => info
+    }
+}
+
+fn name_of<A>(c: Command<A>) -> String {
+    info_of(c).name
+}
+
+fn named_params<A>(c: Command<A>) -> List<Param> {
+    mut found: List<Param> = []
+    for p in info_of(c).params {
+        p.role == Named ? {
+            found = [..found, p]
+        }
+    }
+    found
+}
+
+fn list_positionals<A>(c: Command<A>) -> List<Param> {
+    mut found: List<Param> = []
+    for p in info_of(c).params {
+        p.role != Named ? {
+            found = [..found, p]
+        }
+    }
+    found
+}
+
+fn child_named<A>(c: Command<A>, name: String) -> Command<A>? {
+    match c {
+        Group(_, commands) => {
+            mut found: Command<A>? = None
+            for sub in commands {
+                name_of(sub) == name ? {
+                    found = Some(sub)
+                }
+            }
+            found
+        }
+        Leaf(_, _) => None
+    }
+}
+
+// The parameters of `outer` that `inner` does not redeclare, then `inner`'s.
+fn merge(outer: List<Param>, inner: List<Param>) -> List<Param> {
+    mut kept: List<Param> = []
+    for p in outer {
+        let shadowed = long_param(inner, p.name) != None || (p.short != "" && short_param(inner, p.short) != None)
+        shadowed ? () ?? {
+            kept = [..kept, p]
+        }
+    }
+    [..kept, ..inner]
+}
+
+fn long_param(params: List<Param>, name: String) -> Param? {
+    mut found: Param? = None
+    for p in params {
+        found == None && p.name == name ? {
+            found = Some(p)
+        }
+    }
+    found
+}
+
+fn short_param(params: List<Param>, letter: String) -> Param? {
+    mut found: Param? = None
+    for p in params {
+        found == None && p.short == letter ? {
+            found = Some(p)
+        }
+    }
+    found
+}
+
+fn param_names(params: List<Param>) -> List<String> {
+    list.map(params, fn(p: Param) {
+        p.name
+    })
+}
+
+fn command_names<A>(commands: List<Command<A>>) -> List<String> {
+    mut names: List<String> = []
+    for c in commands {
+        names = [..names, name_of(c)]
+    }
+    names
+}
+
+fn count_named(values: List<Entry>, name: String) -> Int {
+    mut n = 0
+    for entry in values {
+        entry.name == name ? {
+            n = n + 1
+        }
+    }
+    n
+}
+
+// --- suggestions -------------------------------------------------------------
+
+// `; did you mean 'PREFIX CANDIDATE'?` for the nearest candidate, or `""`.
+fn suggest_among(name: String, prefix: String, candidates: List<String>) -> String {
+    match closest(name, candidates) {
+        Some(best) => "; did you mean '{prefix}{best}'?"
+        None => ""
+    }
+}
+
+// The candidate nearest to `target` by edit distance, if it is close enough to be
+// a likely typo (at most a third of its length, and at least one edit).
+fn closest(word: String, candidates: List<String>) -> String? {
+    mut best: String? = None
+    mut best_distance = 0
+    for candidate in candidates {
+        let d = distance(word, candidate)
+        let limit = max(1, scalar_count(candidate) / 3)
+        d <= limit && (best == None || d < best_distance) ? {
+            best = Some(candidate)
+            best_distance = d
+        }
+    }
+    best
+}
+
+// Levenshtein distance between the scalar sequences of `a` and `b`.
+fn distance(a: String, b: String) -> Int {
+    let xs = scalars(a)
+    let ys = scalars(b)
+    let m = list.length(ys)
+    mut previous = list.collect(0..m)
+    for x in xs {
+        mut row = [previous[0] + 1]
+        mut j = 0
+        for y in ys {
+            let cost = x == y ? 0 ?? 1
+            let best = min(min(previous[j + 1] + 1, row[j] + 1), previous[j] + cost)
+            row = [..row, best]
+            j = j + 1
+        }
+        previous = row
+    }
+    previous[m]
+}
+
+// --- strings -----------------------------------------------------------------
+
+fn scalars(s: String) -> List<String> {
+    list.collect(String.scalars(s))
+}
+
+fn scalar_count(s: String) -> Int {
+    iterate.count(String.scalars(s))
+}
+
+fn starts_with(s: String, prefix: String) -> Bool {
+    let a = scalars(s)
+    let b = scalars(prefix)
+    mut same = list.length(b) <= list.length(a)
+    mut i = 0
+    for c in b {
+        same = same && a[i] == c
+        i = i + 1
+    }
+    same
+}
+
+// `s` without its first `n` scalars.
+fn after(s: String, count: Int) -> String {
+    string.concat(list.collect(iterate.drop(String.scalars(s), count)))
+}
+
+// The text before and after the first `separator` (one scalar), or all of `s`
+// and `None`.
+fn split_once(s: String, separator: String) -> (String, String?) {
+    mut before: List<String> = []
+    mut tail: List<String> = []
+    mut found = false
+    for c in String.scalars(s) {
+        found ? {
+            tail = [..tail, c]
+        } ?? {
+            c == separator ? {
+                found = true
+            } ?? {
+                before = [..before, c]
+            }
+        }
+    }
+    (string.concat(before), found ? Some(string.concat(tail)) ?? None)
+}
+
+// The argument after an option, when it can be its value: not missing and not
+// another option (a negative number is a value).
+fn value_after(next: String?) -> String? {
+    match next {
+        Some(arg) => starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? None ?? Some(arg)
+        None => None
+    }
+}
+
+// `-5`, `-0`: a negative number, read as a value rather than an option.
+fn looks_numeric(arg: String) -> Bool {
+    parse_int(arg) != None
+}
+
+// An optional `+` or `-`, then one or more decimal digits.
+fn parse_int(s: String) -> Int? {
+    let (sign, digits) = match scalars(s) {
+        ["-", ..rest] => (-1, rest)
+        ["+", ..rest] => (1, rest)
+        all => (1, all)
+    }
+    mut n = 0
+    mut ok = digits != []
+    for c in digits {
+        match digit(c) {
+            Some(d) => {
+                n = n * 10 + d
+            }
+            None => {
+                ok = false
+            }
+        }
+    }
+    ok ? Some(sign * n) ?? None
+}
+
+fn digit(c: String) -> Int? {
+    match c {
+        "0" => 0
+        "1" => 1
+        "2" => 2
+        "3" => 3
+        "4" => 4
+        "5" => 5
+        "6" => 6
+        "7" => 7
+        "8" => 8
+        "9" => 9
+        _ => None
+    }
+}
+
+fn list_has(words: List<String>, word: String) -> Bool {
+    mut found = false
+    for w in words {
+        found = found || w == word
+    }
+    found
+}

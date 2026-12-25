@@ -46,8 +46,8 @@ test("the derived catalog flattens includes and hides internal capabilities", as
   });
 });
 
-const mathSource = `import agent.{agent}
-import std/protocol.{Protocol}
+const mathSource = `import agent {agent}
+import std/protocol {Protocol}
 
 effect Math = Double(Int) -> Int | Positive(value: Int) -> Bool
 impl Local for Math {
@@ -304,8 +304,8 @@ test("unsafe integer arguments fail before dispatch", async () => {
 });
 
 test("two protocols in one scope select their own catalogs and requests", async () => {
-  const both = build(`import agent.{agent}
-import std/protocol.{Protocol}
+  const both = build(`import agent {agent}
+import std/protocol {Protocol}
 
 effect Numbers = Count -> Int
 effect Words = Greet -> String

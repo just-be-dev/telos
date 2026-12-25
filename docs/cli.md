@@ -74,6 +74,9 @@ those above it. Files can be formatted one at a time and in any order, since
 either spelling works behind an import. A name stays as it is where the capital
 one is taken, as in `impl counter() for Counter`.
 
+It also takes out the dot that older programs have in `import a/b.{x}`, which is now
+written `import a/b {x}`. Both run.
+
 See [the formatter guide](../tools/README.md) for the style.
 
 ```sh
@@ -109,7 +112,7 @@ wrote, so reruns update only its own unedited files
 entry can run instead, and what the other hosts lack.
 
 **`test`** finds the test files in each `PATH` (default: the working directory) and runs
-their [`std/test`](../std/README.md) suites. `-k TEXT` runs the cases with `TEXT` in
+their [`std/test`](../lib/std/README.md) suites. `-k TEXT` runs the cases with `TEXT` in
 `SUITE > CASE`, and `--update` rewrites a file's `// expect-error` comments to the errors
 it gives. A test file is a main file, so an `impl Clock` without a name in it is the `Clock` of all its cases,
 also in the modules it imports. **`repl`** evaluates expressions and keeps definitions, in the terminal; `-e`
@@ -193,17 +196,17 @@ telos workflow answer runs trip-1/0/0 'Ok("ticket-1")'
 
 A command prints what the run waits for now, or how it ended, one line each:
 
-| Line                       | Meaning                                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| `ask OPERATION REQUEST`    | do this and give the result to `answer`                                                          |
-| `ask-again OPERATION ..`   | the same, for a request that was printed before. It may have been done already, so check first   |
-| `withdrawn OPERATION ..`   | a request that was printed and isn't needed any more, because a deadline passed or the run ended |
-| `sleep OPERATION until T`  | `Wait.Sleep`, over at the Unix time `T`. Any command after that goes on, usually `tick`          |
-| `receive OPERATION SOURCE` | `Wait.Receive`, answered by `signal`                                                             |
-| `again ID STATE`           | the entry returned `Again(STATE)` and starts over ([std/workflow](../std/README.md#stdworkflow)) |
-| `done ID VALUE`            | the entry returned, `Err(..)` included                                                           |
-| `failed ID MESSAGE`        | a defect ended the run                                                                           |
-| `cancelled ID`             | `cancel` ended the run, after its cleanup                                                        |
+| Line                       | Meaning                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `ask OPERATION REQUEST`    | do this and give the result to `answer`                                                              |
+| `ask-again OPERATION ..`   | the same, for a request that was printed before. It may have been done already, so check first       |
+| `withdrawn OPERATION ..`   | a request that was printed and isn't needed any more, because a deadline passed or the run ended     |
+| `sleep OPERATION until T`  | `Wait.Sleep`, over at the Unix time `T`. Any command after that goes on, usually `tick`              |
+| `receive OPERATION SOURCE` | `Wait.Receive`, answered by `signal`                                                                 |
+| `again ID STATE`           | the entry returned `Again(STATE)` and starts over ([std/workflow](../lib/std/README.md#stdworkflow)) |
+| `done ID VALUE`            | the entry returned, `Err(..)` included                                                               |
+| `failed ID MESSAGE`        | a defect ended the run                                                                               |
+| `cancelled ID`             | `cancel` ended the run, after its cleanup                                                            |
 
 - **The host side is yours.** The command keeps time and messages. Everything else goes out as `ask`, and
   a script or a person does it. Send the operation's ID along as the idempotency key: it stays the same

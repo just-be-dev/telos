@@ -141,7 +141,7 @@ A declaration can require several instances of one generic effect. For example,
 `requires { Display<A>, Display<B> }` gives the body two slots. The checker resolves
 the slots at the call and uses scoped bindings to pass the selected handlers.
 If both keys become `Int`, the slots share one handler. The runtime does no type
-lookup. See `std/iterate.telos` for the two prerequisites of `Zipped`.
+lookup. See `lib/std/iterate.telos` for the two prerequisites of `Zipped`.
 
 ## Typed callback and member requirements
 

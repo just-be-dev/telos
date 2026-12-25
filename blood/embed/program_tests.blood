@@ -2013,3 +2013,19 @@ test "a forwarded row must be determined by the canonical key" {
         impl<R> Run<Int> requires { ..R } { run(item) => item }
         """, "whole row of a callable")
 }
+
+test "a call answers what the functions in an argument need" {
+    let show = "effect Show<T> = show(x: T) -> String\nimpl Show<Int> { show(x) => \"int\" }\nimpl Show<Bool> { show(x) => \"bool\" }\nimpl Loud for Show<Int> { show(x) => \"LOUD\" }\n"
+    let apply = "fn apply<R>(f: { g: fn(Int) -> String requires R }) requires R {\n    let g = f.g\n    g(1)\n}\n"
+    for c in [("fn main() { apply({ g: Show<Int>.show }) }", "\"int\""), ("fn main() requires {} { apply({ g: Show<Int>.show }) }", "\"int\"")
+        ("fn main() { apply({ g: Show<Int>.show }) given Loud }", "\"LOUD\""), ("fn outer(f) { apply(f) }\nfn main() { outer({ g: Show<Int>.show }) }", "\"int\"")
+        ("fn on<T>(x: T) { apply({ g: fn(n) { Show<T>.show(x) } }) }\nfn main() { (on(1), on(true)) }", "(\"int\", \"bool\")")
+        ("fn main() {\n    let r = { g: Show<Int>.show }\n    (apply(r), apply(r) given Loud, r.g(1))\n}", "(\"int\", \"LOUD\", \"int\")")] {
+        assert run("$show$apply${c.0}\n") == c.1
+    }
+    // A handler in the callee would answer in place of the instance that the function was made with.
+    let quiet = "fn go<R>(f: { g: fn(Int) -> String requires R }) requires R {\n    let g = f.g\n    g(1) given Loud\n}\nfn main() { go({ g: Show<Int>.show }) }\n"
+    rejected("$show$quiet", "the call puts it under another handler")
+    let two = "fn go<R>(f: { g: fn(Int) -> String requires R, h: fn(Bool) -> String requires R }) requires R {\n    let g = f.g\n    let h = f.h\n    (g(1), h(true))\n}\n"
+    rejected("$show${two}fn main() { go({ g: Show<Int>.show, h: Show<Bool>.show }) }\n", "This call needs both Show<Int> and Show<Bool>")
+}

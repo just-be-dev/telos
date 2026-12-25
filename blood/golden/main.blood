@@ -39,7 +39,7 @@ fn tree(source: core.Source) -> std.bytes.Bytes {
     let module = move m
     for i in module.imports {
         if i.public is .Some(s) { out.push_str("pub@${place(s)} ") }
-        out.push_str("import@${place(i.span)} ${std.text.join([name(n) for n in i.path], "/")}${alias(i.alias)}")
+        out.push_str("import@${place(i.span)} ${syntax.json_string(i.path)}@${place(i.place)}${alias(i.name)}")
         if i.items is .Some(items) { out.push_str(" {${std.text.join(["${name(x.name)}${alias(x.alias)}" for x in items], ", ")}}") }
         out.push_str("\n")
     }

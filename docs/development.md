@@ -147,7 +147,7 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 | `editor:github:check`   | Engine tests and the built extension in Chromium on captured GitHub pages               |
 | `editor:github:package` | The checks, then the tested build zipped to `editors/github/telos-for-github.zip`       |
 
-The browser checks, and `ui:e2e` of the [UI prototype](../ui/README.md), run in the Chromium
+The browser checks, and `ui:e2e` of the [UI prototype](../lib/ui/README.md), run in the Chromium
 that Playwright downloads. On a Linux without a desktop it also needs system libraries: run
 `mise exec -- npx playwright-core install-deps chromium` in `editors/github/`.
 

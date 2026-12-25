@@ -85,7 +85,7 @@ answer or cancel the outstanding request.
 
 - Core: 103 cases. All 277 normative items and 73 normative runs pass, with 56
   overrides applied. Two legacy items diverge, which is allowed.
-- Extensions: 263 cases. All 926 items and 522 runs pass, and so do the 33 host-check
+- Extensions: 267 cases. All 935 items and 526 runs pass, and so do the 33 host-check
   scenarios of the 12 pending programs.
 
 #### Static rejection at load

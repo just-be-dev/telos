@@ -12,6 +12,10 @@ Rust crate telos-journal, which it replaced, over `embed/`. The journals are the
 | `store.blood` | The service `Store`, and `MemoryStore` for tests |
 | `file.blood` | `FileJournal`, a `Store` in one file; `FileStore`, the same file as a plain value |
 
+`src/journal/` is the same journal in JavaScript, for compiled programs and for the WebAssembly module
+([docs/compiled-js.md](../../docs/compiled-js.md#durable-runs)). It writes the same bytes, so a run can move between the two. A change here needs the
+same there: `python3 -I tools/check_js_journal.py` finds what they do differently (`session.blood` is its native side).
+
 ## What it guarantees
 
 - **IDs are stable.** The same program with the same answers makes the same requests under the same IDs.
