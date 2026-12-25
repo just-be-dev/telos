@@ -63,7 +63,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
             completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8())
         }
     } else {
-        fail core.Diagnostic.error(.Runtime, "unsupported", "unported: a program without checked completions (fallible.rs)", .None)
+        fail core.Diagnostic.error(.Runtime, "unsupported", "This program has no checked completions", .None)
     }
     let program = p.program
     check_duplicates(program)?
@@ -116,11 +116,11 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
         take_error(mut lw)?
     }
     if m.code.len() >= 0x100_0000 {
-        fail core.Diagnostic.error(.Runtime, "unsupported", "unported: a program of more than 2^24 code words", .None)
+        fail core.Diagnostic.error(.Runtime, "unsupported", "This program is too large: it has more than 2^24 code words", .None)
     }
     compile_program(mut m)?
     if m.bc.len() >= 0x100_0000 {
-        fail core.Diagnostic.error(.Runtime, "unsupported", "unported: a program of more than 2^24 instructions", .None)
+        fail core.Diagnostic.error(.Runtime, "unsupported", "This program is too large: it has more than 2^24 instructions", .None)
     }
     m.pinned = m.hp
     m.str_pinned = m.strs.len()

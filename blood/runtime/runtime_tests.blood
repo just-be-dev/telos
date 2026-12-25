@@ -202,3 +202,15 @@ test "a later type parameter hides an earlier one of the same name" {
     let types: Vec<ast.Type> = [ast.Type { kind: .Name { name: ast.Ident { name: name.clone(), span: core.Span {} }, args: [] }, span: core.Span {} } for name in ["X", "Int", "String"]]
     assert show_type(substitute(types[0], [x.clone(), x.clone()], [types[1].clone(), types[2].clone()])) == "String"
 }
+
+test "a function or an implementation with too many values is named, at its place" {
+    let many = std.text.join(["a$i: Int" for i in 0..66000], ", ")
+    for c in [("fn wide($many) { 1 }", "wide"), ("effect A = X -> Int\nimpl Wide($many) for A { X => 1 }", "impl Wide"), ("machine Wide($many) {\n    effect = X -> Int\n    state = Int\n    initial 0\n    n, X => (n, n)\n}", "machine Wide")] {
+        let source = core.Source.new("t", "fn main() { 1 }\n${c.0}\n")?
+        let v = check.verify(syntax.parse(source)?)
+        let m = Machine.new()
+        let made = try load(mut m, check.compile(v.elaborated(), v.report))
+        let said = if made is .Err(d) { d.render(source) } else { "" }
+        assert said.contains(": error[unsupported]: ${c.1} is too large: it keeps more than 65520 values at once") && !said.starts_with("t:1:")
+    }
+}
