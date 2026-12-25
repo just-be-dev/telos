@@ -830,11 +830,17 @@ fn Analyzer.request_arg(mut a: Analyzer, installed: Option<u64>, to: Place, v: V
     // The clause runs outside the installation.
     let hidden = a.hidden
     a.hidden = a.withs.len() - home
-    for k in known {
-        for q in k.keeps { if q.index == to.arg { a.send(if q.result { a.outcome(v) } else { v.clone() }, q.at, site, what) } }
-        for g in k.gives { if g.index == to.arg { a.feed(v, g.val, site, "this operation") } }
-    }
+    for k in known { a.clause_gets(k, to, v, site, what) }
     a.hidden = hidden
+}
+
+/// A clause with the contract `k` gets `v` as argument `to.arg`.
+fn Analyzer.clause_gets(mut a: Analyzer, k: Callable, to: Place, v: Val, site: core.Span, what: str) {
+    for q in k.keeps { if q.index == to.arg { a.send(if q.result { a.outcome(v) } else { v.clone() }, q.at, site, what) } }
+    for g in k.gives { if g.index == to.arg {
+        let given = substitute(mut a.calls, g.val, [a.argument(k.params[to.arg], v)])
+        a.feed(v, given, site, "this operation")
+    } }
 }
 
 /// A `boundary` calls `f` with an exit, which works until `f` returns (§7.1).
@@ -1948,7 +1954,7 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
             if n == "Effect" && name.name == "perform" { return a.perform(args) }
             if a.types.contains(n) { return a.construct(name.name, args) }
         } }
-        if starts_uppercase(name.name) || a.operation_receiver(object) { return a.operation(object, name.name, args) }
+        if starts_uppercase(name.name) || a.operation_receiver(object) { return a.operation(object, name.name, args, open) }
     }
     if callee.kind is .Var(n) { if !a.is_bound(n) {
         if a.names_function(callee, "bracket") && args.len() == 3 && !has_hole(args) { return a.bracket(args, open) }
@@ -2235,7 +2241,7 @@ fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Arg>, open: core
 
 /// `receiver.Op(args)`: arguments move to the handler, which may retain them while it is
 /// installed (§6.4.2). The answer is owned: what a clause gives back was refused as its argument.
-fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.Arg>, open: core.Span) -> Val {
     let receiver = a.receiver(object)
     // A placeholder makes this a partial application (§3.1): a closure retaining the
     // receiver and the supplied arguments, not a request.
@@ -2256,14 +2262,21 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
         return a.operation_value(out, object, receiver, op, holes)
     }
     let handlers = a.receivers(object, receiver)
+    let vals: Vec<Val> = []
     for i in 0..args.len() { if args[i] is .Expr(e) {
         let v = a.expr(e)
+        vals.push(v.clone())
         a.consume(v, e.span, "Passing this operation argument")
         let before = a.escaped.len()
         for to in handlers { a.send(v, Place { op: op.clone(), arg: i, ..to.clone() }, e.span, "An argument of `$op`") }
         // A clause may use its arguments any number of times.
         a.reuse(a.still_inside(v, before), e.span, "The implementation of `$op`")
     } }
+    // A clause can give one argument to another.
+    if vals.len() > 1 { for to in handlers { if a.reached(to) is .Some(i) { for k in a.contracts(i, op) {
+        let map = [a.argument(k.params[n], vals[n]) for n in 0..std.num.min(k.params.len(), vals.len())]
+        for g in k.gives { if g.index < vals.len() { a.feed(vals[g.index], substitute(mut a.calls, g.val, map), open, "this operation") } }
+    } } } }
     a.answer(handlers, op)
 }
 

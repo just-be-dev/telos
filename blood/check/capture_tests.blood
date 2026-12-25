@@ -110,6 +110,12 @@ test "a loop passes on what its cells hold until nothing changes" {
     assert escapes("mut out = fn { 0 }\n{ mut three = fn { 0 }\n mut two = fn { 0 }\n mut one = fn { 0 }\n ${chain.replace("out = three", "three()")}") == ""
 }
 
+test "an operation gives one argument to another" {
+    let reg = "}\neffect Reg = | Add(k: fn(fn() -> Int) -> Unit, f: fn() -> Int) -> Unit\nimpl Calls() for Reg { Add(k, f) => k(f)"
+    assert escapes("mut out = fn { 0 }\n{ { Reg.Add(fn(x) { out = x }, fn { c.Next }) } given Calls() } given Fixed(1) as c\nout()\n$reg") == "2"
+    assert escapes("mut out = 0\n{ { Reg.Add(fn(x) { out = x() }, fn { c.Next }) } given Calls() } given Fixed(1) as c\nout\n$reg") == ""
+}
+
 test "an exit works only inside its boundary, however that gets its callback" {
     let more = "}\nfn late(leave) {\n fn(n: Int) { leave(fn(_: Int) { () }) }\n}\nfn early(leave) {\n true ? { leave(5) }\n 6\n}\nfn wrap(work) { boundary(work)"
     for call in ["boundary(late)", "wrap(late)", "late |> boundary", "boundary([late][0])", "boundary({ late })"] {
