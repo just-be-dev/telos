@@ -96,6 +96,9 @@ test "a refusal names the byte where reading stopped" {
     assert refusal("I-;") == "journal codec: non-canonical Int at byte 3"
     assert refusal("UU") == "journal codec: trailing bytes at byte 1"
     assert refusal("C2;1;bU1;aU") == "journal codec: record fields out of order at byte 10"
+    assert refusal("VN6;Result3;Err1;T") == "journal codec: unknown variant family at byte 10"
+    assert refusal("VN6;Option4;Some1;U") == "journal codec: unknown variant family at byte 10"
+    assert refusal("VN5;error4;Lost0;") == "journal codec: unknown variant family at byte 9"
     assert refusal("P1;U") == "journal codec: a tuple has two or more items at byte 3"
 }
 
@@ -115,5 +118,6 @@ test "a value a host built by hand is made canonical or refused" {
     assert std.text.from_utf8_lossy(encode_value(.Range { first: hv_int("-0"), last: hv_int("00") })?) == "G0;0;"
     assert no_bytes(.Int(hv_int("1e3"))) == "an Int is written in decimal digits, got \"1e3\""
     assert no_bytes(.Int(hv_int(""))) == "an Int is written in decimal digits, got \"\""
+    assert no_bytes(.Variant { family: .Named("Result"), tag: "Ok", fields: [embed.HostValue.Unit] }) == "no union is named Result"
     assert no_bytes(.Tuple([embed.HostValue.Unit])) == "a tuple has two or more items, got 1"
 }

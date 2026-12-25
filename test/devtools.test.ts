@@ -8,11 +8,12 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { afterEach, vi } from "vitest";
 import { compiled } from "telos-js/compiled";
 import { TelosWasm, formatValue, type Program, type TracedSpan } from "telos-js/wasm";
 import { readWasm } from "telos-js/wasm/node";
 import { devtools } from "../src/devtools/node.ts";
-import { outline, waits } from "../src/devtools/page.js";
+import { mount, outline, waits } from "../src/devtools/page.js";
 import { Recorder, type TimelineRun } from "../src/devtools/recorder.ts";
 
 const SOURCE = `effect Prices =
@@ -290,5 +291,146 @@ describe("the devtools of a server", () => {
       await stop();
       rmSync(folder, { recursive: true });
     }
+  });
+});
+
+describe("the recordings in a folder", () => {
+  it("stay when another process saves its runs there", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "telos-devtools-"));
+    try {
+      for (const price of [5n, 4n]) {
+        // oxlint-disable-next-line no-await-in-loop -- one process after the other
+        const program = await load();
+        // oxlint-disable-next-line no-await-in-loop
+        const { stop } = await devtools({ port: 0, save: folder });
+        // oxlint-disable-next-line no-await-in-loop
+        await program.run("total", [["a"]], { Prices: { Of: () => price } });
+        // oxlint-disable-next-line no-await-in-loop
+        await stop();
+      }
+      const names = ["total-1.telos-run.json", "total-2.telos-run.json"];
+      assert.deepStrictEqual(readdirSync(folder).toSorted(), names);
+      const [first, second] = names.map((n) => readFileSync(join(folder, n), "utf8"));
+      assert.include(first, '"v": "5"');
+      assert.include(second, '"v": "4"');
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+  });
+});
+
+/** As much of a browser's element as the page uses, below a shadow root that knows what has the focus. */
+class StandIn {
+  readonly tag: string;
+  readonly shadow: { activeElement: StandIn | null };
+  readonly attributes = new Map<string, string>();
+  children: Array<StandIn | string> = [];
+  hidden = false;
+  scrollTop = 0;
+  textContent = "";
+  constructor(tag: string, shadow: { activeElement: StandIn | null }) {
+    this.tag = tag;
+    this.shadow = shadow;
+  }
+  getRootNode() {
+    return this.shadow;
+  }
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+  addEventListener(): void {}
+  append(...children: ReadonlyArray<StandIn | string>): void {
+    this.children.push(...children);
+  }
+  /** As in a browser, the focus is gone with the element that had it. */
+  replaceChildren(...children: ReadonlyArray<StandIn | string>): void {
+    if (this.contains(this.shadow.activeElement)) this.shadow.activeElement = null;
+    this.children = [...children];
+  }
+  get all(): Array<StandIn> {
+    return this.children.flatMap((c) => (typeof c === "string" ? [] : [c, ...c.all]));
+  }
+  get texts(): Array<string> {
+    return this.children.flatMap((c) => (typeof c === "string" ? [c] : c.texts));
+  }
+  contains(other: StandIn | null): boolean {
+    return other !== null && this.all.includes(other);
+  }
+  querySelector(selector: string): StandIn | undefined {
+    const [, name = "", value] = /^\[([a-z-]+)="(.*)"\]$/.exec(selector) ?? [];
+    return this.all.find((e) => e.getAttribute(name) === value);
+  }
+  focus(): void {
+    this.shadow.activeElement = this;
+  }
+}
+
+describe("the page inside an app", () => {
+  /** Mounts it, and draws at once in place of at the next frame. */
+  const mounted = (runs: ReadonlyArray<TimelineRun>) => {
+    const shadow: { activeElement: StandIn | null } = { activeElement: null };
+    vi.stubGlobal("document", {
+      createElement: (tag: string) => new StandIn(tag, shadow),
+      activeElement: new StandIn("telos-devtools", { activeElement: null }),
+    });
+    vi.stubGlobal("requestAnimationFrame", (draw: () => void) => frames.push(draw));
+    vi.stubGlobal("CSS", { escape: (text: string) => text });
+    const frames: Array<() => void> = [];
+    let tell = (_: TimelineRun): void => undefined;
+    const root = new StandIn("div", shadow);
+    // Untyped: it is no HTMLElement.
+    const element: ReturnType<typeof JSON.parse> = root;
+    const unmount = mount(element, {
+      runs,
+      subscribe: (listener) => {
+        tell = listener;
+        return () => undefined;
+      },
+      recording: () => undefined,
+    });
+    const frame = (): void => frames.splice(0).forEach((draw) => draw());
+    frame();
+    return {
+      root,
+      shadow,
+      unmount,
+      again: (run: TimelineRun) => {
+        tell(run);
+        frame();
+      },
+    };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the focus on an operation, and on a run, when it draws again", async () => {
+    const run = only(
+      await recorded((program) => program.run("limited", [], { Prices: { Of: () => 7n } })),
+    );
+    const page = mounted([run]);
+    try {
+      const button = (text: string) =>
+        page.root.all.find((e) => e.tag === "button" && e.texts.join("").includes(text));
+      for (const text of ["Prices.Of", "#1 done"]) {
+        const before = button(text) ?? assert.fail(`no ${text}`);
+        before.focus();
+        page.again(run);
+        assert.notStrictEqual(button(text), before);
+        assert.strictEqual(page.shadow.activeElement, button(text));
+      }
+    } finally {
+      page.unmount();
+    }
+  });
+
+  it("hides the tools while there is no run", () => {
+    const page = mounted([]);
+    const tools = page.root.all.find((e) => e.getAttribute("class") === "tools");
+    assert.strictEqual(tools?.hidden, true);
+    // Without this rule, the `display` of the tools wins over what `hidden` does.
+    assert.include(page.root.texts.join(""), ".telos-dev .tools[hidden] { display: none; }");
+    page.unmount();
   });
 });

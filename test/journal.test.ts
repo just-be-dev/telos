@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll } from "vitest";
 import {
+  decodeDurable,
   digest,
   durable,
   DurableRun,
@@ -25,7 +26,8 @@ import {
   type Store,
 } from "telos-js/journal";
 import { FolderStore } from "telos-js/journal/node";
-import { formatValue, ok, TelosWasm, UNIT, type TracedSpan } from "telos-js/wasm";
+import { quoted } from "../src/journal/codec.ts";
+import { err, formatValue, ok, TelosWasm, UNIT, type TracedSpan } from "telos-js/wasm";
 import { readWasm } from "telos-js/wasm/node";
 
 const SOURCE = `
@@ -238,6 +240,24 @@ describe.each(PROGRAMS)("a durable program %s", (_, program) => {
       "Prices.Of: cancelled",
       "main: cancelled",
     ]);
+  });
+});
+
+describe("the codec", () => {
+  const read = (text: string) => decodeDurable(new TextEncoder().encode(text));
+
+  it("refuses a second spelling of Option, Result and errors", () => {
+    for (const text of ["VN6;Result3;Err1;T", "VN6;Option4;Some1;U", "VN5;error4;Lost0;"]) {
+      assert.throws(() => read(text), /unknown variant family/);
+    }
+    assert.deepStrictEqual(read("VR3;Err1;T"), err(true));
+  });
+
+  it("writes control characters in a message as the native journal does", () => {
+    assert.strictEqual(
+      quoted('"\\\n\r\t\0\x1b\x7f\x85 é😀'),
+      String.raw`"\"\\\n\r\t\0\u{1b}\u{7f}\u{85} é😀"`,
+    );
   });
 });
 

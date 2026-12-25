@@ -23,6 +23,8 @@ while it runs. Only this computer can open it.
 | `TELOS_DEVTOOLS_PORT` | another port to start from                                                    |
 | `TELOS_DEVTOOLS_SAVE` | a folder that gets the recording of every run, for a script that ends at once |
 
+A folder keeps the recordings that are there. A run gets the next free number in its file's name.
+
 To start it from code, `await devtools({ port, save })` from `telos-js/devtools/node` before the app loads its
 programs. It gives back the `url`, the `recorder` and `stop`.
 
