@@ -47,7 +47,7 @@ t:3:39: error[arity]: add expects 1 argument(s), got 2
 
 test "a clause shows its operation, and an implementation the one without a clause" {
     assert explained("effect Log = | Put(text: String) -> () | Get -> Int\nimpl Quiet for Log {\n    Put(a, b) => ()\n}\n") == """
-t:2:1: error[handler]: impl Quiet has no clause for Log.Get; performing it under this implementation fails at run time
+t:2:1: error[handler]: impl Quiet has no clause for Log.Get
     1:42  Get  declared here
 t:3:5: error[arity]: Clause Put has 2 patterns but Log.Put takes 1 arguments
     1:16  Put  declared here
@@ -93,7 +93,7 @@ t:9:15: error[affine]: This call uses the one-shot continuation `resume` again: 
 
 test "what the library declares has no place, and an error there is at what the program wrote" {
     assert explained("type Bag = | Bag(Int)\nimpl Iterate<Bag, Int, Int> { Next(_, n) => None }\nfn main() { File.Write(1) }\nfn open() { File.open(\"a\", fn(f) { f.ReadLine }) }\n") == """
-t:2:1: error[handler]: This implementation of Iterate has no clause for Iterate.Start; performing it under this implementation fails at run time
+t:2:1: error[handler]: This implementation of Iterate has no clause for Iterate.Start
 t:3:23: error[arity]: operation Write expects 2 argument(s), got 1
 
 """
