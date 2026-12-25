@@ -512,7 +512,8 @@ fn Checker.record_pattern(mut c: Checker, p: ast.Pattern, fields: Vec<ast.FieldP
 
 /// Check the pattern first so inferred tuple and constructor types are known.
 fn Checker.bind_irrefutable(mut c: Checker, pattern: ast.Pattern, ty: Ty, span: core.Span, place: str) {
-    if c.check_binders(PATTERN, [pattern.clone()], span) && c.pattern(pattern, ty) { c.irrefutable(pattern, ty, place) }
+    let distinct = c.check_binders(PATTERN, [pattern.clone()], span)
+    if c.pattern(pattern, ty) && distinct { c.irrefutable(pattern, ty, place) }
 }
 
 fn Checker.loop_binder(mut c: Checker, binder: ast.Pattern, item: Ty) {

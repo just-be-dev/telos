@@ -226,3 +226,12 @@ test "reversed views are not compared, and a program's own Reversed is" {
     assert verdict("fn main() { reversed(1..4) == reversed(1..4) }") == "t:1:28: error[not-comparable]: Reversed<Range> values cannot be compared with ==; main: fn() -> Bool; rejected"
     assert verdict("type Reversed<S> = | R(S)\nfn main() { R(1) == R(1) }").ends_with("verified")
 }
+
+test "a wrong pattern still binds its names" {
+    let p = "type P = | A(Int) | B\nfn f(p: P) {\n  match p {\n"
+    for arm in [(".C(n) => n", "Unknown constructor C in a pattern"), (".A(n, m) => n + m", "A has 1 field(s) but the pattern gives 2"), ("(a, b) as c => a + b", "Pattern (a, b) cannot match")] {
+        let shown = verdict("$p    ${arm.0}\n    _ => 0\n  }\n}\n")
+        assert shown.contains(arm.1) && shown.split("error[").len() == 2
+    }
+    assert verdict("fn f(p: (Int, Int)) {\n  let (a, a) = p\n  a\n}\n").split("error[").len() == 2
+}
