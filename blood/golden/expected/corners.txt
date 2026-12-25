@@ -2911,6 +2911,42 @@ check: rejected
   p: fn(Result<Int, Never>) -> Int
 signatures 51a579b81bba
 format 1d9c91f3ea13
+=== blood/check/corners/coverage-empty-parts.telos
+parse e0014189ff1e 92a7399500a0
+check: verified
+  Sum: Sum for Log
+  both: fn() -> (Int, Int)
+  deep: fn(Result<Result<Int, Never>, Down>) -> Int
+  main: fn() -> (Int, Int, Int, Int, Int)
+  pair: fn(Result<Int, Down>, Result<Int, Never>) -> Int
+  two: fn(Result<Result<Int, Down>, Down | Up>) -> Int
+signatures 01ecb975dd19
+format 0a72bd28160a
+artifact v5 2189 f876d3f2e5f4
+contract 91cf2f17e181
+bindings 28c278c4b0a7 411e99f44c96 72cd6c0d41ae
+> {"call":"both","args":[]}
+< {"tuple":[{"int":"3"},{"int":"2"}]} (3, 2)
+> {"call":"deep","args":[{"ok":{"ok":{"int":"3"}}}]}
+< {"int":"3"} 3
+> {"call":"deep","args":[{"err":{"error":{"name":"Down","fields":[]}}}]}
+< {"int":"0"} 0
+> {"call":"deep","args":[{"ok":{"ok":{"int":"1"}}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"3"},{"int":"5"},{"int":"0"},{"int":"1"},{"int":"3"}]} (3, 5, 0, 1, 3)
+> {"call":"pair","args":[{"ok":{"int":"3"}},{"ok":{"int":"0"}}]}
+< {"int":"3"} 3
+> {"call":"pair","args":[{"err":{"error":{"name":"Down","fields":[]}}},{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"pair","args":[{"ok":{"int":"1"}},{"ok":{"int":"12"}}]}
+< {"int":"13"} 13
+> {"call":"two","args":[{"ok":{"ok":{"int":"3"}}}]}
+< {"int":"3"} 3
+> {"call":"two","args":[{"err":{"error":{"name":"Up","fields":[]}}}]}
+< {"int":"3"} 3
+> {"call":"two","args":[{"ok":{"ok":{"int":"1"}}}]}
+< {"int":"1"} 1
 === blood/check/corners/coverage-guards.telos
 parse c5a57ca67ba3 d90ac6b34ce4
 check: rejected

@@ -1,0 +1,33 @@
+error Down
+error Up
+effect Log = Put(r: Result<Int, Never>) -> Int
+machine Sum for Log {
+    state = Int
+    initial 0
+    n, Put(Ok(k)) => (n + k, n)
+}
+fn deep(r: Result<Result<Int, Never>, Down>) -> Int {
+    match r {
+        Ok(Ok(n)) => n
+        Err(Down) => 0
+    }
+}
+fn two(r: Result<Result<Int, Down>, Down | Up>) -> Int {
+    match r {
+        Ok(Ok(n)) => n
+        Ok(Err(Down)) => 1
+        Err(Down) => 2
+        Err(Up) => 3
+    }
+}
+fn main() -> (Int, Int, Int, Int, Int) {
+    let a = { Log.Put(Ok(3)) + Log.Put(Ok(4)) } given Sum
+    (a, deep(Ok(Ok(5))), deep(Err(Down)), two(Ok(Err(Down))), two(Err(Up)))
+}
+fn pair(a: Result<Int, Down>, b: Result<Int, Never>) -> Int {
+    match (a, b) {
+        (Ok(x), Ok(y)) => x + y
+        (Err(_), Ok(y)) => y
+    }
+}
+fn both() -> (Int, Int) { (pair(Ok(1), Ok(2)), pair(Err(Down), Ok(2))) }

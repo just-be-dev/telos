@@ -12,6 +12,7 @@ const COVER_ERROR: str = "error"
 /// The constructors of tagged unions. Without types, which union a column holds is not known:
 /// the family is open, like errors, and the checker decides coverage.
 const COVER_UNION: str = "union"
+const COVER_RESULT: str = "Result"
 
 struct IntInterval {
     first: ast.IntLiteral
@@ -330,6 +331,8 @@ fn signature(ctors: Vec<NamedInfo>, family: str, mode: CoverMode, written: Vec<H
         }
     }
     if is_infinite(family) { return if mode.literals_complete { .Some(written.clone()) } else { .None } }
+    // Whether a case of a result has no values, and so needs no arm (§8.4), is decided by the checker too.
+    if family == COVER_RESULT && mode.open_complete { return .Some(written.clone()) }
     if family == COVER_ERROR || family == COVER_UNION { return if mode.open_complete { .Some(written.clone()) } else { .None } }
     let out: Vec<Head> = []
     for i in ctors { if i.family == family { out.push(plain_head(family, i.name, i.arity)) } }
@@ -579,7 +582,7 @@ fn cover_ctors(m: Machine, lw: Lowerer, except: Vec<str>) -> Vec<NamedInfo> {
         let name: str = m.syms[c.name.to_u64()].clone()
         if hidden || except.contains(name) { continue }
         let family: str = match c.info.family {
-            FAM_RESULT => "Result"
+            FAM_RESULT => COVER_RESULT
             FAM_OPTION => "Option"
             FAM_ERROR => COVER_ERROR
             f => "named ${m.syms[(f - FAM_NAMED).to_u64()]}"
@@ -610,12 +613,6 @@ fn check_match(m: Machine, lw: Lowerer, x: ast.Match, span: core.Span) fails { c
         fail load_error("unreachable", "This match arm ${format_pattern(x.arms[i].pattern)} is unreachable; earlier arms match first", x.arms[i].span)
     }
     let .Some(missing) = result.missing else { return }
-    // The checker accepts a match that omits the case of a result which has no values (§8.4);
-    // types are erased here.
-    let except: Vec<str> = []
-    if !any_names(rows, "Ok") { except.push("Ok") }
-    if !any_names(rows, "Err") { except.push("Err") }
-    if (try { analyze(rows, guarded, cover_ctors(m, lw, except), lw.widths, false)?.missing.is_none() } catch { Mixed { .. } => false }) { return }
     fail load_error("non-exhaustive", "This match does not cover ${std.text.join(missing, ", ")}; add an arm for it or a catch-all _", span)
 }
 
