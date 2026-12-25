@@ -186,12 +186,13 @@ test "what is over gives its place back, and its handles stay stale" {
 }
 
 test "an actor says which implementation it can't run" {
-    let m = loaded("""
+    // The checker may not know which implementation `h` is.
+    let m = loaded_unless("""
     effect Ask = Get -> Int
     impl Explicit for Ask { Get, k => k(1) }
     fn go(h: Impl<Ask>) -> Int { actor(h, fn { Ask.Get }) }
     fn main() -> Int { go(Explicit) }
-    """)
+    """, .Rejected)
     let said = finish(mut m, std.u64.MAX)
     assert(said.contains("impl Explicit has an explicit continuation or completion clause"))
 }

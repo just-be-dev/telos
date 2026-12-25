@@ -2,11 +2,14 @@
 /// the comparisons with Rust would not name.
 namespace rt
 
-fn loaded(text: str) -> Machine {
+fn loaded(text: str) -> Machine { loaded_unless(text, .Incomplete) }
+
+/// `text` as a host loads it, unless the checker refuses it or says `not` of it.
+fn loaded_unless(text: str, not: check.Status) -> Machine {
     let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0], utf16_len: 0 }
     let v = check.verify(syntax.parse(source) ?? ast.Program { decls: [] })
     let m = Machine.new()
-    let ok = v.report.status == check.Status.Verified && !v.elaborated().decls.is_empty()
+    let ok = v.report.status != check.Status.Rejected && v.report.status != not && !v.elaborated().decls.is_empty()
     assert(ok)
     let program = check.compile(v.elaborated(), v.report)
     try { load(mut m, program)? } catch { core.Diagnostic { .. } => ok = false }

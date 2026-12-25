@@ -97,9 +97,10 @@ pub fn wanted(m: Machine) -> bool {
     let .Some(w) = s.from else { return false }
     // A task that ended goes back to nobody.
     if task_now(m) != w.task {
-        if !m.sched.forked { return false }
-        let t = task_at(m, w.task)
-        return t == NO_TASK || m.sched.tasks[t].state == TS_DONE || m.sched.tasks[t].state == TS_GONE
+        let id = w.task & 0xFFFF_FFFF
+        // A run that starts again may not have made it yet.
+        if !m.sched.forked || id >= m.sched.tasks.len() || m.sched.tasks[id].uses < w.task >> 32 { return false }
+        return task_at(m, w.task) == NO_TASK || m.sched.tasks[id].state == TS_DONE || m.sched.tasks[id].state == TS_GONE
     }
     let ls = levels(m, m.k, std.u64.MAX)
     let depth = depth_of(ls)
@@ -242,9 +243,9 @@ pub fn task_views(m: Machine) -> Vec<TaskView> {
     let out: Vec<TaskView> = []
     for t in tasks_by_age(m) {
         let state = m.sched.tasks[t].state
-        if state == TS_RUNNING { out.push(TaskView { number: t, path: path_text(m, t), current: true, waits: "runs", top: m.k }) }
-        if state == TS_READY { out.push(TaskView { number: t, path: path_text(m, t), current: false, waits: "can run", top: m.sched.tasks[t].fiber.k }) }
-        if state == TS_PARKED { out.push(TaskView { number: t, path: path_text(m, t), current: false, waits: waits_text(m, t), top: m.sched.tasks[t].fiber.k }) }
+        if state == TS_RUNNING { out.push(TaskView { number: task_ref(m, t), path: path_text(m, t), current: true, waits: "runs", top: m.k }) }
+        if state == TS_READY { out.push(TaskView { number: task_ref(m, t), path: path_text(m, t), current: false, waits: "can run", top: m.sched.tasks[t].fiber.k }) }
+        if state == TS_PARKED { out.push(TaskView { number: task_ref(m, t), path: path_text(m, t), current: false, waits: waits_text(m, t), top: m.sched.tasks[t].fiber.k }) }
     }
     out
 }
