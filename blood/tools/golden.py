@@ -413,7 +413,7 @@ class Run:
             side = self.here(tmp)
             said = side.program(file)
             return f"{name}-{k}", [l for l in described(said, file, text) if not l.startswith("contract")]
-        return {n: ls for n, ls in filter(None, self.each(one, jobs)) if not (ls and ls[-1].startswith("lost "))}
+        return dict(filter(None, self.each(one, jobs)))
 
     def integers(self, tmp):
         """One line for each function: its calls and the digest of their events."""
@@ -477,6 +477,8 @@ def main():
                 for n in now:
                     if then[n] != now[n]: differ(n, then[n], now[n], "another build")
                 continue
+            # A damaged copy that crashes or takes too long is not recorded.
+            if g == "mutants": now = {n: ls for n, ls in now.items() if not (ls and ls[-1].startswith("lost "))}
             kept = {n: compact(g, ls) for n, ls in now.items()}
             if a.record: write(path, HEAD + "".join(f"{n} {ls[0]}\n" if g in COMPACT else "\n".join([f"=== {n}", *ls, ""]) for n, ls in kept.items()))
             else:
