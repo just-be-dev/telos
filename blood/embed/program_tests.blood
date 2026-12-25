@@ -2029,3 +2029,7 @@ test "a call answers what the functions in an argument need" {
     let two = "fn go<R>(f: { g: fn(Int) -> String requires R, h: fn(Bool) -> String requires R }) requires R {\n    let g = f.g\n    let h = f.h\n    (g(1), h(true))\n}\n"
     rejected("$show${two}fn main() { go({ g: Show<Int>.show, h: Show<Bool>.show }) }\n", "This call needs both Show<Int> and Show<Bool>")
 }
+
+test "a machine takes a record apart by different fields" {
+    assert run("effect E = Get(r: { on: Bool, loud: Bool }) -> Int\nmachine M for E {\n    state = Int\n    initial 0\n    n, Get({ on: false }) => (n, 0)\n    n, Get({ loud: false }) => (n, 1)\n    n, Get({ on: true, loud: true }) => (n, 2)\n}\nfn main() { (E.Get({ on: true, loud: true }), E.Get({ on: true, loud: false })) given M }\n") == "(2, 1)"
+}

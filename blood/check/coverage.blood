@@ -115,6 +115,34 @@ fn split_list(h: Head, args: Vec<Norm>, heads: Vec<Head>) -> Option<Norm> {
     .Some(.Or(out))
 }
 
+fn record_head(names: Vec<str>) -> Head {
+    let label = std.text.join(names, ",")
+    Head { family: RECORD_FAMILY, key: "{$label}", label: label.clone(), arity: names.len(), ints: .None }
+}
+
+/// The case of the records that `heads` name the fields of, with every one of those fields.
+fn record_case(heads: Vec<Head>) -> Head {
+    let names: Vec<str> = []
+    for h in heads { for n in h.label.split(",") { names.push(n.clone()) } }
+    names.sort()
+    names.dedup()
+    record_head(names)
+}
+
+/// The fields of the case `h` that a pattern of the case `row` with the fields `args` asks for.
+fn case_args(row: Head, args: Vec<Norm>, h: Head) -> Vec<Norm> {
+    if row.lengths is .Some(a) { if h.lengths is .Some(x) { return list_args(a, args, x) } }
+    if row.family != RECORD_FAMILY { return args.clone() }
+    let named = row.label.split(",")
+    let out: Vec<Norm> = []
+    for n in h.label.split(",") {
+        let arg: Norm = .Wild
+        for i in 0..named.len() { if named[i] == n { arg = args[i].clone() } }
+        out.push(arg)
+    }
+    out
+}
+
 fn plain_head(family: str, key: str, arity: u64) -> Head { Head { family: family.clone(), key: key.clone(), label: key.clone(), arity, ints: .None } }
 
 /// The case of the integers `i` of the integer type `family`.
@@ -127,7 +155,8 @@ fn int_head(family: str, i: IntInterval) -> Head {
 fn head_covers(row: Head, h: Head) -> bool {
     if row.ints is .Some(a) { if h.ints is .Some(x) { return int_le(a.first, x.first) && int_le(x.last, a.last) } }
     if row.lengths is .Some(a) { if h.lengths is .Some(x) { return lengths_cover(a, x) } }
-    row.key == h.key
+    // A record has one case, whichever of its fields a pattern names.
+    row.key == h.key || row.family == RECORD_FAMILY
 }
 
 enum Norm {
@@ -374,18 +403,13 @@ fn Checker.normalize_record(mut c: Checker, fields: Vec<ast.FieldPattern>, ty: T
         let _ = try norms.insert(at, n)
     }
     if !tests { return .Wild }
-    let label = std.text.join(names, ",")
-    .Ctor(Head { family: RECORD_FAMILY, key: "{$label}", label: label.clone(), arity: names.len(), ints: .None }, norms)
+    .Ctor(record_head(names), norms)
 }
 
 /// The complete list of cases of a family, or `.None` when open or infinite.
 fn signature(f: Families, family: str, mode: CoverMode, written: Vec<Head>) -> Option<Vec<Head>> {
     if family == "Bool" { return .Some([plain_head(family, "true", 0), plain_head(family, "false", 0)]) }
-    if family == RECORD_FAMILY {
-        // One set of named fields is a single case; several sets are not compared.
-        for h in written { if h.key != written[0].key { return .None } }
-        return if written.is_empty() { .None } else { .Some([written[0].clone()]) }
-    }
+    if family == RECORD_FAMILY { return .Some([record_case(written)]) }
     if family == "Unit" || family.starts_with("tuple/") { return .Some(if written.is_empty() { [] } else { [written[0].clone()] }) }
     if family == LIST_FAMILY { return .Some([list_head(x) for x in list_cases(written, .None)]) }
     if !written.is_empty() && written[0].ints.is_some() {
@@ -462,8 +486,7 @@ fn specialize(rows: Vec<Vec<Norm>>, h: Head) -> Vec<Vec<Norm>> {
             }
             .Ctor(head, args) => {
                 if head_covers(head, h) {
-                    let one = args.clone()
-                    if head.lengths is .Some(a) { if h.lengths is .Some(x) { one = list_args(a, args, x) } }
+                    let one = case_args(head, args, h)
                     after(row, mut one)
                     out.push(one)
                 }
@@ -528,9 +551,10 @@ fn useful(f: Families, rows: Vec<Vec<Norm>>, q: Vec<Norm>, mode: CoverMode) -> O
             after(q, mut one)
             return useful(f, rows, one, mode)?
         }
-        let one = args.clone()
+        let whole = if h.family == RECORD_FAMILY { record_case(heads) } else { h.clone() }
+        let one = case_args(h, args, whole)
         after(q, mut one)
-        if useful(f, specialize(rows, h), one, mode)? is .Some(w) { return .Some(rebuild(h, w)) }
+        if useful(f, specialize(rows, whole), one, mode)? is .Some(w) { return .Some(rebuild(whole, w)) }
         return .None
     }
     let sig: Option<Vec<Head>> = .None
