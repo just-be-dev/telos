@@ -545,7 +545,7 @@ description = "Show what a deploy would change (alchemy plan; needs a Cloudflare
 depends = ["deps"]
 run = "alchemy plan --stage check --no-input"
 
-# --- editor support (tree-sitter-telos, syntaxes, editors/zed, editors/github) -------------
+# --- editor support (tree-sitter-telos, syntaxes, editors/zed, editors/vscode, editors/github) --
 
 [tasks."editor:lsp"]
 description = "Build the Telos language server with Blood (blood/out/telos-lsp)"
@@ -661,6 +661,10 @@ run = "npm run --silent test:browser"
 [tasks."editor:zed"]
 description = "Write editors/zed/extension.toml for this checkout (then in Zed: 'zed: install dev extension')"
 run = "editors/zed/setup.sh"
+
+[tasks."editor:vscode"]
+description = "Package the VS Code extension as editors/vscode/telos.vsix (then 'code --install-extension' it)"
+run = "python3 -I editors/vscode/package.py"
 
 [tasks."editor:verify"]
 description = "Build the grammar the way Zed does and check the module, without Zed"

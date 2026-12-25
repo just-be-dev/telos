@@ -1,0 +1,109 @@
+{
+  "name": "telos",
+  "displayName": "Telos",
+  "description": "Debugging and syntax colors for Telos.",
+  "version": "0.1.0",
+  "publisher": "just-be-dev",
+  "private": true,
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/just-be-dev/telos" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Debuggers", "Programming Languages"],
+  "main": "./extension.js",
+  "activationEvents": ["onDebugResolve:telos", "onDebugDynamicConfigurations:telos"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "telos",
+        "aliases": ["Telos"],
+        "extensions": [".telos"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "telos", "scopeName": "source.telos", "path": "./telos.tmLanguage.json" }
+    ],
+    "breakpoints": [{ "language": "telos" }],
+    "configuration": {
+      "title": "Telos",
+      "properties": {
+        "telos.command": {
+          "type": "string",
+          "default": "telos",
+          "scope": "machine-overridable",
+          "markdownDescription": "The `telos` command that debugs a program: a name on your PATH, or a whole path."
+        }
+      }
+    },
+    "commands": [
+      { "command": "telos.debugFile", "title": "Debug Telos File", "icon": "$(debug-alt)", "enablement": "!inDebugMode" },
+      { "command": "telos.debugRecording", "title": "Debug This Telos Run", "enablement": "!inDebugMode" }
+    ],
+    "menus": {
+      "editor/title/run": [{ "command": "telos.debugFile", "when": "resourceLangId == telos", "group": "1_run@1" }],
+      "explorer/context": [
+        { "command": "telos.debugRecording", "when": "resourceFilename =~ /\\.telos-run\\.json$/", "group": "navigation@9" }
+      ],
+      "commandPalette": [
+        { "command": "telos.debugFile", "when": "editorLangId == telos" },
+        { "command": "telos.debugRecording", "when": "resourceFilename =~ /\\.telos-run\\.json$/" }
+      ]
+    },
+    "debuggers": [
+      {
+        "type": "telos",
+        "label": "Telos",
+        "languages": ["telos"],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": { "type": "string", "description": "The file to run.", "default": "${file}" },
+              "entry": { "type": "string", "description": "The function to call.", "default": "main" },
+              "args": {
+                "type": "array",
+                "items": { "type": ["string", "number", "boolean"] },
+                "description": "The arguments of the entry, each a Telos literal in a string, such as \"[1, 2]\".",
+                "default": []
+              },
+              "grant": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "The effects that you answer for. Without it, all that the entry needs."
+              },
+              "replay": {
+                "type": "string",
+                "description": "A run that the devtools saved, to go through instead. With a program, that one runs with the answers in it."
+              },
+              "stopOnEntry": { "type": "boolean", "description": "Stop before the first statement.", "default": false },
+              "stopAtEnd": {
+                "type": "boolean",
+                "description": "Stop where the run ends, so that you can go back.",
+                "default": true
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          { "type": "telos", "request": "launch", "name": "This Telos file", "program": "${file}" }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Telos: a file",
+            "description": "Debug a Telos program",
+            "body": { "type": "telos", "request": "launch", "name": "This Telos file", "program": "^\"\\${file}\"" }
+          },
+          {
+            "label": "Telos: a saved run",
+            "description": "Go through a run that the devtools saved",
+            "body": {
+              "type": "telos",
+              "request": "launch",
+              "name": "A saved run",
+              "replay": "^\"\\${workspaceFolder}/${1:main-1.telos-run.json}\""
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

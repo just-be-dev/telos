@@ -144,6 +144,7 @@ Deploys happen on [projects.just-be.dev](https://projects.just-be.dev), which ru
 | `grammar:wasm`          | Build the grammar as Wasm                                                               |
 | `grammar:check`         | Generate, corpus and highlight tests, Wasm build, fixture checks against Telos's parser |
 | `editor:zed`            | Write `editors/zed/extension.toml` for this checkout                                    |
+| `editor:vscode`         | Package the VS Code extension as `editors/vscode/telos.vsix`                            |
 | `editor:verify`         | Build the grammar the way Zed does, without Zed                                         |
 | `editor:github`         | Build the Telos for GitHub browser extension into `editors/github/dist`                 |
 | `editor:github:check`   | Engine tests and the built extension in Chromium on captured GitHub pages               |
@@ -153,5 +154,5 @@ The browser checks, and `ui:e2e` of the [UI prototype](../lib/ui/README.md), run
 that Playwright downloads. On a Linux without a desktop it also needs system libraries: run
 `mise exec -- npx playwright-core install-deps chromium` in `editors/github/`.
 
-See the [language server guide](../blood/lsp/README.md), the [Zed guide](../editors/zed/README.md) and the
-[GitHub extension guide](../editors/github/README.md).
+See the [language server guide](../blood/lsp/README.md), the [Zed guide](../editors/zed/README.md), the
+[VS Code guide](../editors/vscode/README.md) and the [GitHub extension guide](../editors/github/README.md).
