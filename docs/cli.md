@@ -52,7 +52,8 @@ or a module it imports, is saved.
 **`run`** loads `FILE` (syntax, then the
 checker gate, then the runtime's load), so only a verified program runs, and calls
 `NAME` (default `main`) with the `ARG`s. The result goes to stdout, rendered as the
-runtime prints values (`(Some(1), "a")`); warnings and errors go to stderr. Flags come
+runtime prints values (`(Some(1), "a")`); warnings and errors go to stderr. A defect names the
+calls that led to it, and a deadlock what each task waits for ([below](#when-a-run-fails)). Flags come
 before `FILE`; everything after it is an entry argument, so `-7` needs no `--`.
 `--watch` stays and runs again when `FILE`, or a module it imports, is saved. The new
 program is loaded and checked first: if it is refused, its errors are printed and a run
@@ -213,6 +214,38 @@ failures of a run. The environment can choose:
 
 A drawing fits the width of the terminal: a long line shows only the part around its places.
 The [REPL and the tour](../repl/README.md) on the site draw errors the same way.
+
+## When a run fails
+
+A defect prints where it was raised, then the calls down to it, the last one first. A drawing marks the same places in
+the source.
+
+```text
+fees.telos:8:15: error[division-by-zero]: Division by zero in /
+    16:13  Rate.Now                  in rate, answered by impl Fees
+    23:16  rate(x)                   in total
+    29:5   total([1, 2]) given Fees  in main
+```
+
+A row is a call that hadn't returned, or an operation that hadn't got its answer yet, with the implementation that was
+working on it. Calls inside the standard library are left out. When several functions in a row ended with the next call, only
+the last of them is there: a call in tail position takes the place of its caller.
+
+When every task waits for another one, the error says what each waits for:
+
+```text
+counter.telos: error[control]: Deadlock: every task waits, and none waits on the host
+    25:9                  ask(Flush)                        task 0 waits for an answer that only task 0.1 can give, in main
+    23:5                  serve(counter, fn {...            in main
+    std/inbox.telos:30:1  impl Mailbox<M> for Mail<M> {...  task 0.0 waits for a call to impl inbox.Mailbox
+    10:5                  for message in inbox {...         task 0.1 waits for an answer that only task 0.0 can give, in counter
+```
+
+Here `counter` kept the resolver that `ask` waits for and went back to its inbox. Task `0` is the entry's own, and `0.1`
+the second one it started.
+
+`telos test` prints the same for a case, and the WebAssembly module has it as `related` in the diagnostic. A program compiled
+to JavaScript only says where the defect was raised, and one run from an artifact has no source to point into.
 
 ## The cache
 

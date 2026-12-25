@@ -23,6 +23,7 @@ pub fn run_with(mut m: Machine, budget: u64) -> u64 needs { Code } {
     loop {
         let out: u64 = try { burst(mut m)? } catch { Trap {} => OUT_FAILED }
         if out != OUT_FAILED { return out }
+        explain_defect(mut m)
         if !unwinds_defect(m) {
             keep_primary(mut m)
             return OUT_FAILED
@@ -56,6 +57,7 @@ fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
                 if !switch_task(mut m)? && !abandon_tasks(mut m) {
                     if load_request(mut m) { return OUT_SUSPENDED }
                     let dead = trap(mut m, "control", "Deadlock: every task waits, and none waits on the host", 0)
+                    explain_deadlock(mut m)
                     // Even a release waits.
                     if m.sched.tasks[0].cancel != CN_NONE { fail dead }
                     // Everything held is released first, as for any defect (§5.3.1).

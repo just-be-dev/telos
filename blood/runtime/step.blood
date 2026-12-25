@@ -134,7 +134,7 @@ fn deliver(mut m: Machine, v: u64) {
 
 /// The function on top of the stack returns `v`.
 fn complete(mut m: Machine, v: u64) {
-    let mode = m.heap[m.k >> 3] >> 40
+    let mode = m.heap[m.k >> 3] >> 40 & MODE_BITS
     pop(mut m)
     if mode != MODE_CAPTURE && is_error(m, v) {
         if mode == MODE_PROPAGATE { return fail_with(mut m, v) }
@@ -565,8 +565,9 @@ fn check_arity(mut m: Machine, u: u64, site: u64) fails { Trap } {
 /// Call function `u` (of closure `f`, or 0) in place of the unit on top of the stack.
 fn replace_frame(mut m: Machine, u: u64, f: u64) {
     let mode = if m.heap[m.k >> 3] & 255 == F_FUN { MODE_FORWARD } else { MODE_PROPAGATE }
+    let site = tail_site((m.heap[(m.k >> 3) + 2] >> 3) - 1)
     pop(mut m)
-    let r = enter(mut m, u, F_FUN, mode)
+    let r = enter(mut m, u, F_FUN, mode | site)
     fill_frame(mut m, r, f)
 }
 

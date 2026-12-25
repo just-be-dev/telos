@@ -662,7 +662,7 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut
                     h[fp + i] = 0
                     i += 1
                 }
-                h[fp - 3] = F_FUN | ((keeps + 2) << 8) | ((if head & 255 == F_FUN { MODE_FORWARD } else { MODE_PROPAGATE }) << 40)
+                h[fp - 3] = F_FUN | ((keeps + 2) << 8) | (((if head & 255 == F_FUN { MODE_FORWARD } else { MODE_PROPAGATE }) | tail_site(pc)) << 40)
                 pc = entry >> 32
                 continue
             }

@@ -110,7 +110,7 @@ test "an ended run starts again when an import is saved, with the same arguments
         telos.put("d/m.telos", "pub fn f(n: Int) { n + 1 }\n")?
         let steps: Vec<(str, str)> = [("m", "pub fn f(n: Int) { n + 2 }\n"), ("m", "pub fn f(n: Int) { 1 / 0 }\n"), ("p", "fn go(n: Int) { -n }\n")]
         let seen = printed("import m\nfn go(n: Int) { m.f(n) }\n", ["--watch", "--entry", "go", "d/p.telos", "40"], steps)?
-        assert seen == "41\n42\n-40\n|telos: watching 2 files, Ctrl-C to stop\ntelos: d/m.telos changed\ntelos: d/m.telos changed\nd/m.telos:1:22: error[division-by-zero]: Division by zero in /\n$CHANGED"
+        assert seen == "41\n42\n-40\n|telos: watching 2 files, Ctrl-C to stop\ntelos: d/m.telos changed\ntelos: d/m.telos changed\nd/m.telos:1:22: error[division-by-zero]: Division by zero in /\n    d/p.telos:2:17  m.f(n)  in go\n$CHANGED"
     }
 }
 

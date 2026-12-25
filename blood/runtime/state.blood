@@ -51,6 +51,11 @@ pub const MODE_CAPTURE: u64 = 0
 pub const MODE_PROPAGATE: u64 = 1
 /// A tail call: the caller it replaced would have caught the failure as an `Err`.
 pub const MODE_FORWARD: u64 = 2
+pub const MODE_BITS: u64 = 3
+/// Above the mode: the tail call that put the function in its caller's place, for where.blood to name, or 0.
+const TAIL_SITE: u64 = 2
+
+@inline(always) fn tail_site(pc: u64) -> u64 { if pc >> 22 == 0 { pc << TAIL_SITE } else { 0 } }
 
 // What the machine does next (`Control`).
 pub const M_RUN: u64 = 0      // the unit whose frame is on top

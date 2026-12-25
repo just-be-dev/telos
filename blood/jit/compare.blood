@@ -59,7 +59,7 @@ pub fn difference(a: Machine, b: Machine) -> Option<str> {
                 c.back.insert(j, i)
                 let h = a.heap[i]
                 // A tail call may leave a frame larger than its unit needs.
-                let unlike = if h & 254 == F_FUN { h & HEAD_MASK != b.heap[j] & HEAD_MASK } else { h != b.heap[j] }
+                let unlike = if h & 254 == F_FUN { h & FRAME_MASK != b.heap[j] & FRAME_MASK } else { h != b.heap[j] }
                 if unlike { return .Some("$path: an object ${header_text(h)} and ${header_text(b.heap[j])}") }
                 let size = (h >> 8) & 0xFFFF_FFFF
                 if h & 255 == O_FLOAT {
@@ -93,6 +93,9 @@ pub fn difference(a: Machine, b: Machine) -> Option<str> {
     }
     .None
 }
+
+/// What two frames of a unit have to agree on: machine code doesn't note a tail call.
+const FRAME_MASK: u64 = 255 | (MODE_BITS << 40)
 
 fn header_text(h: u64) -> str { "kind ${h & 255} size ${(h >> 8) & 0xFFFF_FFFF} aux ${h >> 40}" }
 fn word_text(m: Machine, w: u64) -> str {
