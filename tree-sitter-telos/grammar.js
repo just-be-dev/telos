@@ -73,7 +73,7 @@ const installerName = ($) => choice($.type_identifier, $.identifier);
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._transfer_value, $._forward_star, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._transfer_value, $._forward_star, $._module_text, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -139,17 +139,19 @@ module.exports = grammar({
     visibility: (_) => seq('pub', optional('opaque')),
 
     // import counters/local   import counters/local as provider
-    // import counters/local.{CountingFrom, Counter as Tally}
+    // import counters/local {CountingFrom, Counter as Tally}   import https://example.com/geo.telos {area}
+    // Older programs have a dot before the braces.
     import_declaration: ($) => seq(
       'import',
       field('path', $.module_path),
       optional(choice(
         seq('as', field('alias', $.identifier)),
-        seq('.', field('items', $.import_list)),
+        seq(optional('.'), field('items', $.import_list)),
       )),
     ),
 
-    module_path: ($) => seq($.identifier, repeat(seq('/', $.identifier))),
+    // One text for the host, up to white space or a `{` (src/scanner.c), or in quotes, where `{name}` is plain.
+    module_path: ($) => choice($._module_text, token(seq('"', repeat(choice(/[^"\\\n]/, /\\./)), '"'))),
 
     import_list: ($) => seq('{', commaSep1($.import_item), optional(','), '}'),
 

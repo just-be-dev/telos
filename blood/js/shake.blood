@@ -1,0 +1,108 @@
+/// The part of js/runtime.js that a program can use.
+///
+/// The runtime is cut into parts (tools/gen_js_runtime.py), each with what it needs. What the program's own code mentions is
+/// kept, and what that needs, and so on. Some parts also wait for a condition: the loop's case for an actor's frame is kept
+/// once something that makes such a frame is. A class that is only asked for (`v instanceof X`) and never made loses its body.
+///
+/// Nothing here can leave out a name that is mentioned. What a condition leaves out can't be reached without what it names.
+namespace js
+
+/// What the end of a module mentions, and a host can use of every program.
+const ALWAYS: [str; 10] = ["H", "P", "Program", "Tuple", "Variant", "RecordValue", "RangeValue", "Opaque", "TelosFailure", "display"]
+
+/// A list in `RUNTIME_LINKS`: where its first number is, and how many it has.
+@derive(Copy)
+struct Links { at: u64, len: u64 }
+
+struct Part {
+    piece: u64
+    needs: Links
+    /// The classes it only asks for.
+    asks: Links
+    /// One thing of each has to be there.
+    conditions: Vec<Links>
+}
+
+fn link(at: u64) -> u64 { RUNTIME_LINKS[at].to_u64() }
+
+fn links_at(mut at: u64) -> Links {
+    let l = Links { at: at + 1, len: link(at) }
+    at += 1 + l.len
+    l
+}
+
+fn runtime_parts() -> Vec<Part> {
+    let out: Vec<Part> = []
+    let at: u64 = 0
+    while at < RUNTIME_LINKS.len() {
+        let piece = link(at)
+        let n = link(at + 1)
+        at += 2
+        let needs = links_at(mut at)
+        let asks = links_at(mut at)
+        let conditions: Vec<Links> = []
+        for _ in 0..n { conditions.push(links_at(mut at)) }
+        out.push(Part { piece, needs, asks, conditions: move conditions })
+    }
+    out
+}
+
+/// The runtime for `program`, the text of a program's own code.
+fn runtime_for(program: str) -> str {
+    let numbers: Map<str, u64> = Map.new()
+    let names: Vec<str> = []
+    for name in RUNTIME_NAMES.split(" ") {
+        numbers.insert(name.clone(), names.len())
+        names.push(name.clone())
+    }
+    let there: Vec<bool> = [false for _ in 0..names.len()]
+    for name in ALWAYS { if numbers.lookup(name) is .Some(i) { there[i] = true } }
+    mentioned(program, numbers, mut there)
+    let parts = runtime_parts()
+    let kept: Vec<bool> = [false for _ in 0..parts.len()]
+    let more = true
+    while more {
+        more = false
+        for i in 0..parts.len() {
+            if kept[i] || !there[parts[i].piece] || !parts[i].conditions.all({ c => any_there(c, there) }) { continue }
+            kept[i] = true
+            more = true
+            for j in 0..parts[i].needs.len { there[link(parts[i].needs.at + j)] = true }
+        }
+    }
+    let asked: Vec<bool> = [false for _ in 0..names.len()]
+    for i in 0..parts.len() { if kept[i] { for j in 0..parts[i].asks.len { asked[link(parts[i].asks.at + j)] = true } } }
+    let out: str = ""
+    for i in 0..parts.len() {
+        if kept[i] { out.push(RUNTIME_PARTS[i]) } else if asked[parts[i].piece] && !there[parts[i].piece] {
+            out.push("class ${names[parts[i].piece]} {}\n")
+            asked[parts[i].piece] = false
+        }
+    }
+    out
+}
+
+fn any_there(c: Links, there: Vec<bool>) -> bool {
+    for j in 0..c.len { if there[link(c.at + j)] { return true } }
+    false
+}
+
+/// Set those of `there` whose names `text` has. Everything that the compiler uses of the runtime starts with `$`. A name in
+/// a string of the program counts too, which keeps a little more than it needs.
+fn mentioned(text: str, numbers: Map<str, u64>, mut there: Vec<bool>) {
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        if !is_word(text.byte(i)) { i += 1; continue }
+        let from = i
+        while i < n && is_word(text.byte(i)) { i += 1 }
+        if text.byte(from) != '$' { continue }
+        if numbers.lookup(text[from..i]) is .Some(k) { there[k] = true }
+        // A member of `$` or `$b`.
+        if i - from <= 2 && i + 1 < n && text.byte(i) == '.' && is_word(text.byte(i + 1)) {
+            let end = i + 1
+            while end < n && is_word(text.byte(end)) { end += 1 }
+            if numbers.lookup(text[from..end]) is .Some(k) { there[k] = true }
+        }
+    }
+}

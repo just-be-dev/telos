@@ -2357,8 +2357,7 @@ pub fn next() -> Int requires provider.Counter {
 (source_file
   (visibility)
   (import_declaration
-    (module_path
-      (identifier))
+    (module_path)
     (import_list
       (import_item
         (type_identifier)
@@ -2366,9 +2365,7 @@ pub fn next() -> Int requires provider.Counter {
       (import_item
         (identifier))))
   (import_declaration
-    (module_path
-      (identifier)
-      (identifier))
+    (module_path)
     (identifier))
   (visibility)
   (type_declaration
@@ -2387,6 +2384,76 @@ pub fn next() -> Int requires provider.Counter {
         (qualified_type
           (identifier)
           (type_identifier))))
+    (block
+      (expression_statement
+        (integer)))))
+
+============================================================
+The path of an import is one text (spec 11.5)
+============================================================
+
+import std
+import std/list {map}
+import std/list{map} // the older dot goes
+import std/list.{map}
+import ..{area}
+import https://example.com/geo.telos {area, Shape as Form}
+import https://example.com/geo?v=2 as geo // not `//example.com`
+import "my {shapes}/circle"
+import "my shapes/circle" {area}
+
+fn main() {
+    1
+}
+
+------------------------------------------------------------
+
+(source_file
+  (import_declaration
+    (module_path))
+  (import_declaration
+    (module_path)
+    (import_list
+      (import_item
+        (identifier))))
+  (import_declaration
+    (module_path)
+    (import_list
+      (import_item
+        (identifier))))
+  (comment)
+  (import_declaration
+    (module_path)
+    (import_list
+      (import_item
+        (identifier))))
+  (import_declaration
+    (module_path)
+    (import_list
+      (import_item
+        (identifier))))
+  (import_declaration
+    (module_path)
+    (import_list
+      (import_item
+        (identifier))
+      (import_item
+        (type_identifier)
+        (type_identifier))))
+  (import_declaration
+    (module_path)
+    (identifier))
+  (comment)
+  (import_declaration
+    (module_path))
+  (import_declaration
+    (module_path)
+    (import_list
+      (import_item
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (parameters)
     (block
       (expression_statement
         (integer)))))

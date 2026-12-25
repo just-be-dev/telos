@@ -93,8 +93,8 @@ export const grammar = {
 
     import: {
       comment:
-        "import counters/local   import counters/local as c   import counters/local.{a, B as C}",
-      match: R`^\s*(?:(pub)\s+)?(import)\s+(${ID}(?:\s*/\s*${ID})*)`,
+        "import counters/local   import counters/local as c   import counters/local {a, B as C}. The path is one text up to white space or a brace, or in quotes without interpolation. Older programs have a dot before the brace.",
+      match: R`^\s*(?:(pub)\s+)?(import)[ \t]+(?:((?!//)[^\s{"]+?)(?=(?<!\.)\.\{|\{|\s|$)|("(?:[^"\\]|\\.)*"))`,
       captures: {
         1: { name: "storage.modifier.pub.telos" },
         2: { name: "keyword.control.import.telos" },
@@ -102,6 +102,7 @@ export const grammar = {
           name: "entity.name.namespace.telos",
           patterns: [{ match: "/", name: "punctuation.separator.path.telos" }],
         },
+        4: { name: "string.quoted.double.telos" },
       },
     },
 

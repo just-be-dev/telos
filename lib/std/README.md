@@ -15,6 +15,11 @@ fn main() {
 }
 ```
 
+`import std` reaches all of them at once, as `std.list.sort_by(...)` and `std.iterate.first(...)`.
+Only the modules that the file names are loaded, so it checks as fast and compiles as small as the
+separate imports. It also leaves the short names free: a variable called `list` hides `list.map`,
+and not `std.list.map`.
+
 Nothing here is ambient: a program sees a module only by importing it. There is no
 prelude extension, no host code and no I/O. Every function is ordinary Telos built on
 the language and the existing prelude (`List.get`, `List.filled`, `List.length`, `for`,

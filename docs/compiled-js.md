@@ -194,8 +194,29 @@ runtime can tell who still has a resolver.
 - **Lists and records** are updated in place when nothing else can see them, by the same rules as in the runtime.
   `xs = [..xs, x]` adds to the list that's there, so building one in a loop doesn't copy it each time.
 
-The compiler is in `blood/js/`, and works on the same loaded program as the interpreter. `blood/js/runtime.js` is the part
-that comes with every program.
+The compiler is in `blood/js/`, and works on the same loaded program as the interpreter. `blood/js/runtime.js` is the
+runtime, and [a program carries what it uses of it](#what-a-program-carries).
+
+## What a program carries
+
+Functions, implementations and types that the entries can't reach aren't in the module, whichever file they're in. So
+importing a module costs nothing by itself, only what you use of it.
+
+It's the same with the runtime. `blood/tools/gen_js_runtime.py` cuts it into its declarations, and a program gets the ones
+that its own code names, those that they name, and so on. The loop that runs a program has a case for every kind of frame,
+which would keep nearly all of it. So a case in `runtime.js` can say what it's for:
+
+```js
+    //#if kind BOUNDARY
+    case BOUNDARY:
+      pop();
+      return;
+    //#end
+```
+
+It's written only if some code that's kept makes such a frame. A program without tasks has no scheduler, and one without
+handlers has nothing of what they need. `blood/tools/check_size.py` checks that, with a limit on the size of a few programs.
+What a host can ask of any program is always there: `run`, `start` and the rest, tracing, and the checks on its values.
 
 ## Size and speed
 
@@ -223,9 +244,9 @@ is the runtime-only module, which interprets.
 In a browser, checking and compiling an input takes about 10 ms longer than the interpreter takes to start on it, so a
 program that does next to nothing answers later, and one that takes longer than that answers sooner.
 
-A small program compiles to 32 KB with gzip, and most of that is the runtime. The runtime-only module is 408 KB (305 KB
-with brotli), and a program comes on top. The first call is slower than the ones after it, because JavaScript engines
-start out interpreting too.
+A small program compiles to 14 KB with gzip, or 20 KB if it forks tasks, and most of that is the runtime. The runtime-only
+module is 408 KB (305 KB with brotli), and a program comes on top. The first call is slower than the ones after it, because
+JavaScript engines start out interpreting too.
 
 ## How it is tested
 
