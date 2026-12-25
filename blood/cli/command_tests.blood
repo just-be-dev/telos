@@ -338,3 +338,12 @@ test "a file that can't be written is named" {
         assert told(["bind", "--target", "typescript", "--out", "a.telos", "a.telos"]) == "73 telos: a.telos: not a directory\n"
     }
 }
+
+test "fmt says where the bracket that is still open is, as check does" {
+    provide { std.os.Libc } {
+        let files: Vec<(str, str)> = [("a.telos", "fn main() {\n  let p = (1, 2\n  p\n}\n")]
+        let said = "a.telos:3:3: error[syntax]: Expected ) but found 'p'\n    2:11  (  opened here\n"
+        assert play(files.clone(), ["fmt", "a.telos"], "").err == said
+        assert play(files, ["check", "a.telos"], "").out == "${said}a.telos: rejected\n"
+    }
+}

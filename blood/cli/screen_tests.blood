@@ -30,7 +30,8 @@ test "no file can move the cursor by its name, its text or a message" {
     let d = core.Diagnostic.error(.Check, "some-code", "Got \x1b[31m", .Some(core.Span.new(0, 6)))
     d.advise(core.Advice { related: [core.Related { span: core.Span.new(2, 5), message: "here" }] })
     let line = "a␛[2J.telos:1:1: error[some-code]: Got ␛[31m"
-    assert Shown.Explained.unlinked(sources, d) == "$line\n    1:3  \"␇\"  here" && Shown.AsRust.unlinked(sources, d) == line && Shown.Explained.one(source, d) == line
+    let explained = "$line\n    1:3  \"␇\"  here"
+    assert Shown.Explained.unlinked(sources, d) == explained && Shown.AsRust.unlinked(sources, d) == line && Shown.Explained.one(source, d) == explained
     assert Shown.Explained.whole(source.name, "read", "No") == "a␛[2J.telos: error[read]: No"
     assert Shown.Explained.verdict(source.name, "rejected", [d]) == "a␛[2J.telos: rejected\n"
 }

@@ -64,7 +64,7 @@ pub fn Shown.linked(s: Shown, l: modules.Linked, d: core.Diagnostic) -> str { ma
 pub fn Shown.unlinked(s: Shown, m: core.SourceMap, d: core.Diagnostic) -> str { match s { .Explained => core.visible(m.explain(d)), .AsRust => core.visible(m.render(d)), .Drawn(look) => draw.explain(m, d, look) } }
 
 /// `d`, which is about the source `s` by itself.
-pub fn Shown.one(s: Shown, source: core.Source, d: core.Diagnostic) -> str { if s is .Drawn(look) { draw.explain(core.SourceMap { files: [core.PlacedSource { base: 0, source: source.clone() }] }, d, look) } else { core.visible(d.render(source)) } }
+pub fn Shown.one(s: Shown, source: core.Source, d: core.Diagnostic) -> str { s.unlinked(core.SourceMap { files: [core.PlacedSource { base: 0, source: source.clone() }] }, d) }
 
 /// An error about the whole of `name`, which may be no source at all.
 pub fn Shown.whole(s: Shown, name: str, code: str, message: str) -> str { if s is .Drawn(look) { draw.whole(name, core.Diagnostic.error(.Host, code.clone(), message.clone(), .None), look) } else { core.visible("$name: error[$code]: $message") } }
