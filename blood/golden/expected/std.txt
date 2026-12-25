@@ -86,12 +86,11 @@ bindings 41342bde402a b6d9a58aeed0 0b55caef669f
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 === lib/std/cli.telos
-parse e466050d0ab2
+parse 91907a305c08
 check: verified
   CollectingCommands: CollectingCommands for Commands
   CollectingParams: CollectingParams for Parameters
   action: fn(fn() -> { code: Int, stderr: String, stdout: String }) -> fn({ command: List<String>, values: List<{ name: String, value: Value }> }) -> { code: Int, stderr: String, stdout: String }
-  after: fn(String, Int) -> String
   app: fn(String, String, fn() -> ()) -> Command<{ code: Int, stderr: String, stdout: String }>
   argument: fn(String, String) -> { fallback: String?, help: String, kind: Kind, name: String, repeated: Bool, required: Bool, role: Role, short: String, value_name: String }
   argument_row: fn({ fallback: String?, help: String, kind: Kind, name: String, repeated: Bool, required: Bool, role: Role, short: String, value_name: String }) -> (String, String)
@@ -120,12 +119,12 @@ check: verified
   help: fn(Command<'a>, List<String>) -> String
   help_text: fn(Command<'a>, List<String>, List<{ fallback: String?, help: String, kind: Kind, name: String, repeated: Bool, required: Bool, role: Role, short: String, value_name: String }>) -> String
   impl Inputs#7918: impl Inputs#7918({ command: List<String>, values: List<{ name: String, value: Value }> }) for Inputs
-  impl Iterate#43325: impl Iterate#43325 for Iterate
-  impl Iterate#43976: impl Iterate#43976 for Iterate
-  impl Iterate#44693: impl Iterate#44693 for Iterate
-  impl Iterate#45885: impl Iterate#45885 for Iterate
-  impl Iterate#46616: impl Iterate#46616 for Iterate
-  impl Iterate#47270: impl Iterate#47270 for Iterate
+  impl Iterate#42375: impl Iterate#42375 for Iterate
+  impl Iterate#43026: impl Iterate#43026 for Iterate
+  impl Iterate#43743: impl Iterate#43743 for Iterate
+  impl Iterate#44935: impl Iterate#44935 for Iterate
+  impl Iterate#45666: impl Iterate#45666 for Iterate
+  impl Iterate#46320: impl Iterate#46320 for Iterate
   info_of: fn(Command<'a>) -> { about: String, name: String, params: List<{ fallback: String?, help: String, kind: Kind, name: String, repeated: Bool, required: Bool, role: Role, short: String, value_name: String }>, version: String }
   int: fn({ command: List<String>, values: List<{ name: String, value: Value }> }, String) -> Int?
   integer: fn({ fallback: String?, help: String, kind: Kind, name: String, repeated: Bool, required: Bool, role: Role, short: String, value_name: String }) -> { fallback: String?, help: S... 299 characters 46a26e56ddd8
@@ -138,19 +137,14 @@ check: verified
   long_option: fn({ current: Command<'a>, path: List<String>, positionals: List<String>, scope: List<{ fallback: String?, help: String, kind: Kind, name: String, repeated: Bool, required:... 320 characters 49939aabb74b
   long_param: fn(List<{ fallback: String?, help: String, kind: Kind, name: String, repeated: Bool, required: Bool, role: Role, short: String, value_name: String }>, String) -> { fallback:... 317 characters 4da35509836f
   looks_numeric: fn(String) -> Bool
-  and 45 more 016852e842f4
-  and 49 imported 10431ced4f25
-signatures fb4500c74c9b
+  merge: fn(List<{ fallback: String?, help: String, kind: Kind, name: String, repeated: Bool, required: Bool, role: Role, short: String, value_name: String }>, List<{ fallback: String?, h... 457 characters 3e2c9c285cbe
+  and 41 more 7a1f159e17ca
+  and 73 imported 11a2904dff3c
+signatures d8d12fa130ed
 format same
-artifact v5 53466 50e1be7633f0
-contract e4353f6fe50f
-bindings refused d88bf27ac46d refused
-> {"call":"after","args":[{"string":"ab"},{"int":"0"}]}
-< {"string":"ab"} \"ab\"
-> {"call":"after","args":[{"string":""},{"int":"1"}]}
-< {"string":""} \"\"
-> {"call":"after","args":[{"string":"a é\n"},{"int":"12"}]}
-< {"string":""} \"\"
+artifact v5 55021 4eb68638951e
+contract ce915f569d37
+bindings refused deaa1c6fb625 refused
 > {"call":"argument","args":[{"string":"ab"},{"string":""}]}
 < {"opaque":"{ fallback: None, help: \"\", kind: Text, name: \"ab\", repeated: false, required: true, role: Positional, short: \"\", value_name: \"ab\" }"} { fallback: None, help: \"\", k... 296 characters 41ee8f5a3b0b
 > {"call":"argument","args":[{"string":""},{"string":"a é\n"}]}
@@ -237,12 +231,6 @@ bindings refused d88bf27ac46d refused
 < {"opaque":"{ fallback: None, help: \"a é\\n\", kind: Text, name: \"\", repeated: true, required: false, role: Rest, short: \"\", value_name: \"\" }"} { fallback: None, help: \"a é\\n\",... 288 characters 69acce625c20
 > {"call":"rest","args":[{"string":"a é\n"},{"string":"ab"}]}
 < {"opaque":"{ fallback: None, help: \"ab\", kind: Text, name: \"a é\\n\", repeated: true, required: false, role: Rest, short: \"\", value_name: \"a é\\n\" }"} { fallback: None, help: \"a... 304 characters 9b3d2c6fb36f
-> {"call":"scalar_count","args":[{"string":"ab"}]}
-< {"int":"2"} 2
-> {"call":"scalar_count","args":[{"string":""}]}
-< {"int":"0"} 0
-> {"call":"scalar_count","args":[{"string":"a é\n"}]}
-< {"int":"4"} 4
 > {"call":"scalars","args":[{"string":"ab"}]}
 < {"list":[{"string":"a"},{"string":"b"}]} [\"a\", \"b\"]
 > {"call":"scalars","args":[{"string":""}]}
@@ -251,18 +239,6 @@ bindings refused d88bf27ac46d refused
 < {"list":[{"string":"a"},{"string":" "},{"string":"é"},{"string":"\n"}]} [\"a\", \" \", \"é\", \"\\n\"]
 > {"call":"short_param","args":[{"list":[]},{"string":"ab"}]}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
-> {"call":"split_once","args":[{"string":"ab"},{"string":""}]}
-< {"tuple":[{"string":"ab"},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (\"ab\", None)
-> {"call":"split_once","args":[{"string":""},{"string":"a é\n"}]}
-< {"tuple":[{"string":""},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (\"\", None)
-> {"call":"split_once","args":[{"string":"a é\n"},{"string":"ab"}]}
-< {"tuple":[{"string":"a é\n"},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (\"a é\\n\", None)
-> {"call":"starts_with","args":[{"string":"ab"},{"string":""}]}
-< {"bool":true} true
-> {"call":"starts_with","args":[{"string":""},{"string":"a é\n"}]}
-< {"bool":false} false
-> {"call":"starts_with","args":[{"string":"a é\n"},{"string":"ab"}]}
-< {"bool":false} false
 > {"call":"suggest_among","args":[{"string":"ab"},{"string":""},{"list":[]}]}
 < {"string":""} \"\"
 > {"call":"suggest_among","args":[{"string":""},{"string":"a é\n"},{"list":[{"string":"ab"},{"string":""}]}]}
@@ -685,8 +661,8 @@ check: verified
   descend: fn({ best: { fits: Bool, notes: List<String>, rest: Source, tape: List<Int>, verdict: Verdict }, runs_left: Int, shrinks: Int }, Int, Int, Int, fn() -> ()) -> { best: { fits: B... 294 characters 5d22f0ef8c1e
   described: fn(List<String>, String) -> String
   front: fn(List<Int>, Int) -> List<Int>
-  impl Assert#33225: impl Assert#33225(String) for test.Assert
-  impl Assert#34449: impl Assert#34449 for test.Assert
+  impl Assert#39929: impl Assert#39929(String) for test.Assert
+  impl Assert#41153: impl Assert#41153 for test.Assert
   impl Display#15788: impl Display#15788 for display.Display
   impl Display#15834: impl Display#15834 for display.Display
   impl Display#15882: impl Display#15882 for display.Display
@@ -719,16 +695,16 @@ check: verified
   impl Display#19597: impl Display#19597 for display.Display
   impl Display#19646: impl Display#19646 for display.Display
   impl Display#19695: impl Display#19695 for display.Display
-  impl Equal#38457: impl Equal#38457 for equal.Equal
-  impl Equal#38503: impl Equal#38503 for equal.Equal
-  impl Equal#38551: impl Equal#38551 for equal.Equal
-  impl Equal#38600: impl Equal#38600 for equal.Equal
-  impl Equal#38647: impl Equal#38647 for equal.Equal
-  and 49 more 79f29ff9cfac
-  and 61 imported a11172680bf3
-signatures 1e2c723c2b96
+  impl Equal#45161: impl Equal#45161 for equal.Equal
+  impl Equal#45207: impl Equal#45207 for equal.Equal
+  impl Equal#45255: impl Equal#45255 for equal.Equal
+  impl Equal#45304: impl Equal#45304 for equal.Equal
+  impl Equal#45351: impl Equal#45351 for equal.Equal
+  and 49 more 263dee5ee16b
+  and 85 imported b4e6c3e31c66
+signatures abd3dca53005
 format same
-artifact v5 23086 7f4b05e15161
+artifact v5 23104 8cb9cb8bc7f7
 contract 62dd84a962d4
 bindings f7dcf27555cc 97e9d56a9b95 a9cb8260b745
 > {"call":"assume","args":[{"bool":true}],"grant":["Draw"]}
@@ -982,42 +958,96 @@ bindings refused 9075487c2217 refused
 > {"call":"spaced","args":[{"int":"1"}]}
 < {"opaque":"<closure>"} <closure>
 === lib/std/string.telos
-parse 2cf7ee47a66b
+parse f5519fc3c213
 check: verified
-  list.append: fn(List<'a>, 'a) -> List<'a>
-  list.collect: fn('a) -> List<'b>
   concat: fn(List<String>) -> String
-  list.concat: fn(List<'a>, List<'a>) -> List<'a>
-  list.filled: fn(Int, 'a) -> List<'a>
-  list.flatten: fn(List<List<'a>>) -> List<'a>
-  list.get: fn(List<'a>, Int) -> 'a?
+  contains: fn(String, String) -> Bool
+  drop: fn(String, Int) -> String
+  ends_with: fn(String, String) -> Bool
+  find: fn(String, String) -> Int?
+  inside: fn(String) -> (Int, Int)
+  is_at: fn(List<String>, List<String>, Int) -> Bool
   is_empty: fn(String) -> Bool
+  is_white: fn(String) -> Bool
   join: fn(List<String>, String) -> String
   joined: fn(List<String>, String, Int, Int) -> String
-  list.length: fn(List<'a>) -> Int
-  list.map: fn('a, fn('b) -> 'c) -> List<'c>
-  list.partition: fn(List<'a>, fn('a) -> Bool) -> (List<'a>, List<'a>)
-  list.prepend: fn(List<'a>, 'a) -> List<'a>
+  length: fn(String) -> Int
+  lower_ascii: fn(String) -> String
+  lower_letter: fn(String) -> String
+  map: fn(String, fn(String) -> String) -> String
+  next: fn(List<String>, List<String>, Int) -> Int?
   repeat: fn(String, Int) -> String
-  list.smaller: fn(Int, Int) -> Int
-  list.sort: fn(List<Int>) -> List<Int>
-  list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
-signatures 220d364113af
+  replace: fn(String, String, String) -> String
+  scalars: fn(String) -> List<String>
+  slice: fn(String, Int, Int) -> String
+  split: fn(String, String) -> List<String>
+  split_once: fn(String, String) -> (String, String)?
+  starts_with: fn(String, String) -> Bool
+  strip_prefix: fn(String, String) -> String?
+  strip_suffix: fn(String, String) -> String?
+  take: fn(String, Int) -> String
+  trim: fn(String) -> String
+  trim_end: fn(String) -> String
+  trim_start: fn(String) -> String
+  and 13 imported f856dc030e92
+signatures 7ee32464abb9
 format same
-artifact v5 2004 7c0f665a88c5
-contract 5caabce446f0
-bindings 88db44951da8 32957dd32b19 85225f1cc772
+artifact v5 9771 560a1dcfbc97
+contract 1a2c94d891fc
+bindings 22cbf8af4b84 65818090952f 41689fd80e9e
 > {"call":"concat","args":[{"list":[{"string":"ab"},{"string":""}]}]}
 < {"string":"ab"} \"ab\"
 > {"call":"concat","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
 < {"string":"a é\n"} \"a é\\n\"
 > {"call":"concat","args":[{"list":[]}]}
 < {"string":""} \"\"
+> {"call":"contains","args":[{"string":"ab"},{"string":""}]}
+< {"bool":true} true
+> {"call":"contains","args":[{"string":""},{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"contains","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"drop","args":[{"string":"ab"},{"int":"0"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"drop","args":[{"string":""},{"int":"1"}]}
+< {"string":""} \"\"
+> {"call":"drop","args":[{"string":"a é\n"},{"int":"12"}]}
+< {"string":""} \"\"
+> {"call":"ends_with","args":[{"string":"ab"},{"string":""}]}
+< {"bool":true} true
+> {"call":"ends_with","args":[{"string":""},{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"ends_with","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"find","args":[{"string":"ab"},{"string":""}]}
+< {"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}} Some(0)
+> {"call":"find","args":[{"string":""},{"string":"a é\n"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"find","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"inside","args":[{"string":"ab"}]}
+< {"tuple":[{"int":"0"},{"int":"2"}]} (0, 2)
+> {"call":"inside","args":[{"string":""}]}
+< {"tuple":[{"int":"0"},{"int":"0"}]} (0, 0)
+> {"call":"inside","args":[{"string":"a é\n"}]}
+< {"tuple":[{"int":"0"},{"int":"3"}]} (0, 3)
+> {"call":"is_at","args":[{"list":[{"string":"ab"},{"string":""}]},{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[2946,2947]}}
+> {"call":"is_at","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"list":[]},{"int":"12"}]}
+< {"bool":true} true
+> {"call":"is_at","args":[{"list":[]},{"list":[{"string":"ab"},{"string":""}]},{"int":"3"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 3 is out of range for a list of length 0","span":[2946,2947]}}
 > {"call":"is_empty","args":[{"string":"ab"}]}
 < {"bool":false} false
 > {"call":"is_empty","args":[{"string":""}]}
 < {"bool":true} true
 > {"call":"is_empty","args":[{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"is_white","args":[{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"is_white","args":[{"string":""}]}
+< {"bool":true} true
+> {"call":"is_white","args":[{"string":"a é\n"}]}
 < {"bool":false} false
 > {"call":"join","args":[{"list":[{"string":"ab"},{"string":""}]},{"string":""}]}
 < {"string":"ab"} \"ab\"
@@ -1025,12 +1055,110 @@ bindings 88db44951da8 32957dd32b19 85225f1cc772
 < {"string":"a é\na é\n"} \"a é\\na é\\n\"
 > {"call":"join","args":[{"list":[]},{"string":"ab"}]}
 < {"string":""} \"\"
+> {"call":"joined","args":[{"list":[{"string":"ab"},{"string":""}]},{"string":""},{"int":"1"},{"int":"12"}]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[1468,1469]}}
+> {"call":"length","args":[{"string":"ab"}]}
+< {"int":"2"} 2
+> {"call":"length","args":[{"string":""}]}
+< {"int":"0"} 0
+> {"call":"length","args":[{"string":"a é\n"}]}
+< {"int":"4"} 4
+> {"call":"lower_ascii","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"lower_ascii","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"lower_ascii","args":[{"string":"a é\n"}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"lower_letter","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"lower_letter","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"lower_letter","args":[{"string":"a é\n"}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"next","args":[{"list":[{"string":"ab"},{"string":""}]},{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"next","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"list":[]},{"int":"12"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"next","args":[{"list":[]},{"list":[{"string":"ab"},{"string":""}]},{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"repeat","args":[{"string":"ab"},{"int":"0"}]}
 < {"string":""} \"\"
 > {"call":"repeat","args":[{"string":""},{"int":"1"}]}
 < {"string":""} \"\"
 > {"call":"repeat","args":[{"string":"a é\n"},{"int":"12"}]}
 < {"string":"a é\na é\na é\na é\na é\na é\na é\na é\na é\na é\na é\na é\n"} \"a é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\na é\\n\"
+> {"call":"replace","args":[{"string":"ab"},{"string":""},{"string":"a é\n"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"replace","args":[{"string":""},{"string":"a é\n"},{"string":"ab"}]}
+< {"string":""} \"\"
+> {"call":"replace","args":[{"string":"a é\n"},{"string":"ab"},{"string":""}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"scalars","args":[{"string":"ab"}]}
+< {"list":[{"string":"a"},{"string":"b"}]} [\"a\", \"b\"]
+> {"call":"scalars","args":[{"string":""}]}
+< {"list":[]} []
+> {"call":"scalars","args":[{"string":"a é\n"}]}
+< {"list":[{"string":"a"},{"string":" "},{"string":"é"},{"string":"\n"}]} [\"a\", \" \", \"é\", \"\\n\"]
+> {"call":"slice","args":[{"string":"ab"},{"int":"0"},{"int":"1"}]}
+< {"string":"a"} \"a\"
+> {"call":"slice","args":[{"string":""},{"int":"1"},{"int":"12"}]}
+< {"string":""} \"\"
+> {"call":"slice","args":[{"string":"a é\n"},{"int":"12"},{"int":"3"}]}
+< {"string":""} \"\"
+> {"call":"split","args":[{"string":"ab"},{"string":""}]}
+< {"list":[{"string":"ab"}]} [\"ab\"]
+> {"call":"split","args":[{"string":""},{"string":"a é\n"}]}
+< {"list":[{"string":""}]} [\"\"]
+> {"call":"split","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"list":[{"string":"a é\n"}]} [\"a é\\n\"]
+> {"call":"split_once","args":[{"string":"ab"},{"string":""}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"split_once","args":[{"string":""},{"string":"a é\n"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"split_once","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"starts_with","args":[{"string":"ab"},{"string":""}]}
+< {"bool":true} true
+> {"call":"starts_with","args":[{"string":""},{"string":"a é\n"}]}
+< {"bool":false} false
+> {"call":"starts_with","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"strip_prefix","args":[{"string":"ab"},{"string":""}]}
+< {"variant":{"family":"Option","fields":[{"string":"ab"}],"tag":"Some"}} Some(\"ab\")
+> {"call":"strip_prefix","args":[{"string":""},{"string":"a é\n"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"strip_prefix","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"strip_suffix","args":[{"string":"ab"},{"string":""}]}
+< {"variant":{"family":"Option","fields":[{"string":"ab"}],"tag":"Some"}} Some(\"ab\")
+> {"call":"strip_suffix","args":[{"string":""},{"string":"a é\n"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"strip_suffix","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"take","args":[{"string":"ab"},{"int":"0"}]}
+< {"string":""} \"\"
+> {"call":"take","args":[{"string":""},{"int":"1"}]}
+< {"string":""} \"\"
+> {"call":"take","args":[{"string":"a é\n"},{"int":"12"}]}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"trim","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"trim","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"trim","args":[{"string":"a é\n"}]}
+< {"string":"a é"} \"a é\"
+> {"call":"trim_end","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"trim_end","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"trim_end","args":[{"string":"a é\n"}]}
+< {"string":"a é"} \"a é\"
+> {"call":"trim_start","args":[{"string":"ab"}]}
+< {"string":"ab"} \"ab\"
+> {"call":"trim_start","args":[{"string":""}]}
+< {"string":""} \"\"
+> {"call":"trim_start","args":[{"string":"a é\n"}]}
+< {"string":"a é\n"} \"a é\\n\"
 === lib/std/task.telos
 parse eb4762f4ad44
 check: verified

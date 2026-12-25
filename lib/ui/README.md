@@ -28,8 +28,7 @@ blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 | `telos/tasks/composer.telos`    | `TaskComposer`: a child with its own Model, reports `Submitted`           |
 | `telos/tasks/task_row.telos`    | `TaskRow`: a keyed child per task, with in-place editing                  |
 | `telos/tasks/filter_bar.telos`  | `FilterBar`: a stateless view function                                    |
-| `telos/tasks/task.telos`        | The domain: `Task`, `Filter`, `shows`                                     |
-| `telos/tasks/search.telos`      | Trimming and case-insensitive matching on Unicode scalars                 |
+| `telos/tasks/task.telos`        | The domain: `Task`, `Filter`, `shows` with its case-insensitive search    |
 | `host/protocol.ts`              | Schemas for what crosses `Dom`, and Telos values to plain data            |
 | `host/mount.ts`                 | `mount(program, entry, port)`: answers `Dom` with a `DomPort`             |
 | `host/renderer.ts`              | The browser port: audit, keyed reconciliation, delegated events          |

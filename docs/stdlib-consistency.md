@@ -26,6 +26,9 @@ updates a counter or returns a failure.
   Use qualified imports for overlapping verbs. `pair.first(p)` projects a
   field, `iterate.first(source)` can return `None`, and `list.get(xs, 0)`
   inspects a physical index. Renaming all three alike would obscure that difference.
+- `std/string` uses the names of `std/iterate` and `std/list` where a string is treated as its
+  scalars (`length`, `take`, `drop`, `map`). `string.find(s, part)` gives a position, and
+  `iterate.find(source, wanted)` the item.
 - Keep `int.min(a, b)` and `int.max(a, b)` distinct from
   `iterate.minimum(source)` and `iterate.maximum(source)`. Only the reductions
   need to represent an empty input.
@@ -94,9 +97,9 @@ same tree for `Output` handlers. Keep these three phases visible in examples.
 
 ## Implementation boundaries and follow-ups
 
-- **Reuse existing operations first.** The CLI now counts Unicode scalars with
-  `iterate.count(String.scalars(s))` and consumes `iterate.drop` directly in
-  loops. It materializes a list for indexing or `string.concat`. Keep parsing
+- **Reuse existing operations first.** The CLI counts, searches and cuts text with
+  `std/string`, whose positions are Unicode scalars, and consumes `iterate.drop` directly in
+  loops. It materializes a list where it needs an index. Keep parsing
   signs, digits and option syntax in Telos. If a second module needs the same
   decimal grammar, consider extracting `int.parse(text) -> Int?` and leaving
   the conversion to `UsageError` in the CLI. Decide whitespace, signs and digit

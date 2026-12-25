@@ -8,7 +8,7 @@ import std/iterate
 import std/json {Null, Object}
 import std/list
 import std/option
-import std/property {Draw, check, int_in, list_of, named, option_of, text}
+import std/property {Draw, check, int_in, list_of, named, one_of, option_of, text}
 import std/string
 import std/test {TestsFailed, expect, expect_equal, expect_err, fail, require_ok, run, suite, test}
 
@@ -42,6 +42,13 @@ fn tree(depth: Int) -> Tree requires Draw {
             tree(depth - 1)
         })
     }
+}
+
+// Up to `max` of two scalars, so that a part is often there more than once.
+fn few(max: Int) -> String requires Draw {
+    string.concat(list_of(max) {
+        one_of(["a", "🙂"])
+    })
 }
 
 fn values_suite() {
@@ -103,13 +110,65 @@ fn values_suite() {
                 let whole_text = string.concat(parts)
                 let scalars = list.collect(String.scalars(whole_text))
                 expect_equal(string.concat(scalars), whole_text)
-                expect_equal(iterate.count(String.scalars(string.repeat(whole_text, n))), n * list.length(scalars))
+                expect_equal(string.length(string.repeat(whole_text, n)), n * list.length(scalars))
+            }
+        },
+        test("what a string is split by joins it again, and splits it nowhere else") {
+            check(26, 300) {
+                let separator = few(2) |> named("separator")
+                let s = string.join(list_of(4) {
+                    few(4)
+                }, separator) |> named("s")
+                let pieces = string.split(s, separator)
+                expect_equal(string.join(pieces, separator), s)
+                expect_equal(string.replace(s, separator, separator), s)
+                expect(separator == "" || iterate.any(pieces, fn(piece: String) {
+                    string.contains(piece, separator)
+                }) == false, "a piece still has the separator in it")
+                let once = string.split_once(s, separator)
+                match pieces {
+                    [_] => expect(once == None, "split_once found what split did not")
+                    [first, ..rest] => expect_equal(once, Some((first, string.join(rest, separator))))
+                    [] => fail("split gave no piece")
+                }
+            }
+        },
+        test("a found part is at its position, and not before") {
+            check(27, 300) {
+                let part = few(2) |> named("part")
+                let s = few(8) |> named("s")
+                let end = string.length(s) - string.length(part)
+                let found = string.find(s, part)
+                expect_equal(string.contains(s, part), found != None)
+                let first = iterate.find(0..end, fn(at: Int) {
+                    string.slice(s, at, at + string.length(part)) == part
+                })
+                expect_equal(found, first)
+                expect_equal(string.starts_with(s, part), found == Some(0))
+                expect_equal(string.strip_prefix(s, part) != None, found == Some(0))
+            }
+        },
+        test("a string is its start and its end") {
+            check(28, 200) {
+                let s = text(6) |> named("s")
+                let at = int_in(-2, 8) |> named("at")
+                let front = string.take(s, at)
+                let back = string.drop(s, at)
+                expect_equal("{front}{back}", s)
+                expect(string.starts_with(s, front) && string.ends_with(s, back), "not its start or its end")
+                expect_equal(string.map(s, fn(c: String) {
+                    c
+                }), s)
+                let trimmed = string.trim(s)
+                expect_equal(string.trim_end(string.trim_start(s)), trimmed)
+                expect_equal(string.trim(" \n{s}\t"), trimmed)
+                expect_equal(string.trim(trimmed), trimmed)
             }
         },
     ])
 }
 
-// expect: Ok("6 passed, 0 failed, 0 skipped, 6 total")
+// expect: Ok("9 passed, 0 failed, 0 skipped, 9 total")
 fn main() -> Result<String, TestsFailed> {
     run([values_suite()])
 }

@@ -4,14 +4,7 @@ import { memoryModules, type Program } from "../src/wasm/index.ts";
 import { loadTelosWasm } from "../src/wasm/node.ts";
 import { Page, attrOf } from "../lib/ui/host/testing.ts";
 
-const modules = [
-  "ui",
-  "component",
-  "component_test",
-  "independent",
-  "tasks/composer",
-  "tasks/search",
-];
+const modules = ["ui", "component", "component_test", "independent", "tasks/composer"];
 const files = Object.fromEntries(
   modules.map((m) => [
     m,

@@ -43,3 +43,104 @@ fn test_repeat() {
 fn test_repeat_negative() {
     string.repeat("ab", -1)
 }
+
+// Scalars, not bytes: `é` here is an `e` and a combining accent, and the flag two letters.
+// expect: (0, 3, 2, 1, 2)
+fn test_length() {
+    (string.length(""), string.length("a日🙂"), string.length("é"), string.length("é"), string.length("🇫🇷"))
+}
+
+// expect: (true, false, true, true, false, true, false, true, false)
+fn test_starts_and_ends() {
+    (string.starts_with("--name", "--"), string.starts_with("-", "--"), string.starts_with("abc", ""), string.starts_with("🙂a", "🙂"), string.starts_with("ab", "b"), string.ends_with("a.telos", ".telos"), string.ends_with("los", ".telos"), string.ends_with("", ""), string.ends_with("ab", "a"))
+}
+
+// The first place counts, also after a start that looks like it.
+// expect: (Some(1), Some(2), Some(0), None, None, Some(0), Some(3))
+fn test_find() {
+    (string.find("a, b, c", ", "), string.find("aaab", "ab"), string.find("abc", ""), string.find("abc", "abcd"), string.find("", "a"), string.find("abc", "abc"), string.find("日🙂é🙂é!", "🙂é!"))
+}
+
+// expect: (true, true, false, false)
+fn test_contains() {
+    (string.contains("telos", "lo"), string.contains("", ""), string.contains("telos", "Lo"), string.contains("", "a"))
+}
+
+// expect: ("", "日🙂", "日🙂a", "", "日🙂a", "a", "")
+fn test_take_drop() {
+    (string.take("日🙂a", 0), string.take("日🙂a", 2), string.take("日🙂a", 9), string.take("日🙂a", -1), string.drop("日🙂a", 0), string.drop("日🙂a", 2), string.drop("日🙂a", 9))
+}
+
+// Positions outside the string are its ends.
+// expect: ("el", "", "", "telos", "s", "🙂")
+fn test_slice() {
+    (string.slice("telos", 1, 3), string.slice("telos", 2, 2), string.slice("telos", 3, 1), string.slice("telos", -5, 99), string.slice("telos", 4, 5), string.slice("日🙂a", 1, 2))
+}
+
+// expect: (["a", "", "b"], ["", "a", ""], [""], ["abc"], ["abc"], ["", "a"], ["日", "語"])
+fn test_split() {
+    (string.split("a,,b", ","), string.split(",a,", ","), string.split("", ","), string.split("abc", ","), string.split("abc", ""), string.split("aaa", "aa"), string.split("日🙂語", "🙂"))
+}
+
+// expect: (Some(("a", "b=c")), Some(("", "")), None, None, Some(("k", "v")))
+fn test_split_once() {
+    (string.split_once("a=b=c", "="), string.split_once("=", "="), string.split_once("abc", "="), string.split_once("a", ""), string.split_once("k: v", ": "))
+}
+
+// expect: (Some("name"), None, Some("abc"), Some(""), Some("a"), None, Some("abc"))
+fn test_strip() {
+    (string.strip_prefix("--name", "--"), string.strip_prefix("-n", "--"), string.strip_prefix("abc", ""), string.strip_prefix("ab", "ab"), string.strip_suffix("a.telos", ".telos"), string.strip_suffix("a.ts", ".telos"), string.strip_suffix("abc", ""))
+}
+
+// A no-break space is text.
+// expect: ("a b", "a b\t\n", "\n\ta b", "", "", "", " a")
+fn test_trim() {
+    (string.trim("\n\ta b\t\n"), string.trim_start("\n\ta b\t\n"), string.trim_end("\n\ta b\t\n"), string.trim(" \t\n"), string.trim_start("  "), string.trim_end("  "), string.trim("  a "))
+}
+
+// expect: ("wolf, wolf", "ac", "abc", "abc", "xa", "aaaa", "é")
+fn test_replace() {
+    (string.replace("fox, fox", "fox", "wolf"), string.replace("abc", "b", ""), string.replace("abc", "x", "y"), string.replace("abc", "", "-"), string.replace("aaa", "aa", "x"), string.replace("aa", "a", "aa"), string.replace("🙂", "🙂", "é"))
+}
+
+fn escaped(scalar: String) -> String {
+    match scalar {
+        "&" => "&amp;"
+        "<" => "&lt;"
+        ">" => "&gt;"
+        _ => scalar
+    }
+}
+
+// expect: ("&lt;b&gt;a &amp;amp; 🙂&lt;/b&gt;", "", "bc")
+fn test_map() {
+    let without_a = string.map("abaca", fn(c: String) {
+        c == "a" ? "" ?? c
+    })
+    (string.map("<b>a &amp; 🙂</b>", escaped), string.map("", escaped), without_a)
+}
+
+effect Quote =
+    | Mark -> String
+
+// The callback runs once for each scalar, in order, and keeps its effects.
+// expect: ("1'a'2'日'3'🙂'", 3)
+fn test_map_effects() {
+    mut calls = 0
+    let quoted = string.map("a日🙂", fn(c: String) {
+        let mark = Quote.Mark
+        calls += 1
+        "{calls}{mark}{c}{mark}"
+    }) given {
+        impl Quote {
+            Mark => "'"
+        }
+    }
+    (quoted, calls)
+}
+
+// Only the letters A to Z change.
+// expect: ("abc xyz 09 _[@", "ÀÉ日")
+fn test_lower_ascii() {
+    (string.lower_ascii("ABC xYZ 09 _[@"), string.lower_ascii("ÀÉ日"))
+}

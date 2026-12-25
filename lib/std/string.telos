@@ -1,7 +1,9 @@
-// std/string: combining strings.
+// std/string: building strings and taking them apart.
 //
-// Interpolation already concatenates: `"{a}{b}"`. These helpers preserve text
-// as given. To inspect individual Unicode scalar values, use String.scalars(s).
+// Text is kept as given: nothing here normalizes it. Lengths and positions count
+// Unicode scalar values, the items of `String.scalars(s)`, from 0. They are not bytes,
+// and not always what a reader sees as one character: an `e` followed by a combining
+// accent is two.
 
 import std/list
 
@@ -9,6 +11,17 @@ import std/list
 pub fn is_empty(s: String) -> Bool {
     s == ""
 }
+
+// How many scalars `s` has.
+pub fn length(s: String) -> Int {
+    mut count = 0
+    for _ in String.scalars(s) {
+        count += 1
+    }
+    count
+}
+
+// --- building --------------------------------------------------------------------
 
 // `parts` with `separator` between each two: `join(["a", "b"], ", ") == "a, b"`.
 // An empty list gives `""`.
@@ -38,5 +51,218 @@ fn joined(parts: List<String>, separator: String, start: Int, end: Int) -> Strin
             let back = joined(parts, separator, middle, end)
             "{front}{separator}{back}"
         }
+    }
+}
+
+// --- searching -------------------------------------------------------------------
+
+// Whether `s` begins with `prefix`. Every string begins with `""`.
+pub fn starts_with(s: String, prefix: String) -> Bool {
+    take(s, length(prefix)) == prefix
+}
+
+// Whether `s` ends with `suffix`. Every string ends with `""`.
+pub fn ends_with(s: String, suffix: String) -> Bool {
+    drop(s, length(s) - length(suffix)) == suffix
+}
+
+// Whether `part` is somewhere in `s`. `""` is in every string.
+pub fn contains(s: String, part: String) -> Bool {
+    find(s, part) != None
+}
+
+// The position of the first `part` in `s`: `find("a, b", ", ") == Some(1)`. `""` is at 0.
+pub fn find(s: String, part: String) -> Int? {
+    next(scalars(s), scalars(part), 0)
+}
+
+// The first position from `start` on where `part` is in `text`.
+fn next(text: List<String>, part: List<String>, start: Int) -> Int? {
+    let last = list.length(text) - list.length(part)
+    mut at = start
+    while at <= last {
+        is_at(text, part, at) ? {
+            return Some(at)
+        }
+        at += 1
+    }
+    None
+}
+
+fn is_at(text: List<String>, part: List<String>, at: Int) -> Bool {
+    let count = list.length(part)
+    mut i = 0
+    while i < count && text[at + i] == part[i] {
+        i += 1
+    }
+    i == count
+}
+
+fn scalars(s: String) -> List<String> {
+    list.collect(String.scalars(s))
+}
+
+// --- taking apart ----------------------------------------------------------------
+
+// The first `count` scalars of `s`, or all of them when it has fewer. A count of 0 or
+// less takes nothing.
+pub fn take(s: String, count: Int) -> String {
+    slice(s, 0, count)
+}
+
+// `s` without its first `count` scalars. A count of 0 or less leaves it whole.
+pub fn drop(s: String, count: Int) -> String {
+    slice(s, count, length(s))
+}
+
+// The scalars of `s` from position `start` up to `end`, which is not included:
+// `slice("telos", 1, 3) == "el"`. A position before the first scalar or after the last
+// is taken as that end of the string, and an `end` before `start` gives `""`.
+pub fn slice(s: String, start: Int, end: Int) -> String {
+    mut kept: List<String> = []
+    mut at = 0
+    for scalar in String.scalars(s) {
+        at >= end ? {
+            break
+        }
+        at >= start ? {
+            kept = [..kept, scalar]
+        }
+        at += 1
+    }
+    concat(kept)
+}
+
+// The pieces of `s` between one `separator` and the next, so one more than there are
+// separators: `split("a,,b", ",") == ["a", "", "b"]`. The separators are found from the
+// left and don't overlap. `""` separates nothing: it gives `[s]`.
+pub fn split(s: String, separator: String) -> List<String> {
+    let text = scalars(s)
+    let part = scalars(separator)
+    mut pieces: List<String> = []
+    mut start = 0
+    while part != [] {
+        match next(text, part, start) {
+            Some(at) => {
+                pieces = [..pieces, joined(text, "", start, at)]
+                start = at + list.length(part)
+            }
+            None => break
+        }
+    }
+    [..pieces, joined(text, "", start, list.length(text))]
+}
+
+// What is before and after the first `separator`, or `None` when it is not in `s`:
+// `split_once("a=b=c", "=") == Some(("a", "b=c"))`. `""` separates nothing here either.
+pub fn split_once(s: String, separator: String) -> (String, String)? {
+    match find(s, separator) {
+        Some(at) ?> separator != "" => (take(s, at), drop(s, at + length(separator)))
+        _ => None
+    }
+}
+
+// `s` after `prefix`, or `None` when it doesn't begin with it.
+pub fn strip_prefix(s: String, prefix: String) -> String? {
+    starts_with(s, prefix) ? drop(s, length(prefix)) ?? None
+}
+
+// `s` before `suffix`, or `None` when it doesn't end with it.
+pub fn strip_suffix(s: String, suffix: String) -> String? {
+    ends_with(s, suffix) ? take(s, length(s) - length(suffix)) ?? None
+}
+
+// `s` without the white space at both ends.
+pub fn trim(s: String) -> String {
+    let (start, end) = inside(s)
+    slice(s, start, end)
+}
+
+// `s` without the white space at its start.
+pub fn trim_start(s: String) -> String {
+    let (start, _) = inside(s)
+    drop(s, start)
+}
+
+// `s` without the white space at its end.
+pub fn trim_end(s: String) -> String {
+    let (_, end) = inside(s)
+    take(s, end)
+}
+
+// Where the text of `s` starts and ends without the white space around it. All of a blank
+// string is at its start.
+fn inside(s: String) -> (Int, Int) {
+    mut start = 0
+    mut end = 0
+    mut at = 0
+    for scalar in String.scalars(s) {
+        at += 1
+        is_white(scalar) ? {
+            start = end == 0 ? at ?? start
+        } ?? {
+            end = at
+        }
+    }
+    (start, end)
+}
+
+// A space, or one of the scalars before it: a tab, the ends of lines and the other
+// control characters. Spaces beyond ASCII, such as a no-break space, count as text.
+fn is_white(scalar: String) -> Bool {
+    scalar <= " "
+}
+
+// --- changing --------------------------------------------------------------------
+
+// `s` with `replacement` for each `part`, found as `split` finds separators. `""` is
+// never replaced.
+pub fn replace(s: String, part: String, replacement: String) -> String {
+    join(split(s, part), replacement)
+}
+
+// `transform` of each scalar of `s`, in order and one after another. The text it gives can
+// have any length, so this also escapes and removes.
+pub fn map<R>(s: String, transform: fn(String) -> String requires R) -> String requires R {
+    concat(list.map(String.scalars(s), transform))
+}
+
+// `s` with `a` to `z` for `A` to `Z`, for comparing without regard to case. Letters beyond
+// ASCII stay as they are.
+pub fn lower_ascii(s: String) -> String {
+    map(s, fn(c: String) {
+        "A" <= c && c <= "Z" ? lower_letter(c) ?? c
+    })
+}
+
+fn lower_letter(capital: String) -> String {
+    match capital {
+        "A" => "a"
+        "B" => "b"
+        "C" => "c"
+        "D" => "d"
+        "E" => "e"
+        "F" => "f"
+        "G" => "g"
+        "H" => "h"
+        "I" => "i"
+        "J" => "j"
+        "K" => "k"
+        "L" => "l"
+        "M" => "m"
+        "N" => "n"
+        "O" => "o"
+        "P" => "p"
+        "Q" => "q"
+        "R" => "r"
+        "S" => "s"
+        "T" => "t"
+        "U" => "u"
+        "V" => "v"
+        "W" => "w"
+        "X" => "x"
+        "Y" => "y"
+        "Z" => "z"
+        _ => capital
     }
 }

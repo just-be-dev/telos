@@ -8,7 +8,6 @@ export const MODULES = [
   "ui",
   "tasks",
   "tasks/task",
-  "tasks/search",
   "tasks/task_row",
   "tasks/composer",
   "tasks/filter_bar",
