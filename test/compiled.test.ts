@@ -133,6 +133,21 @@ fn crowd(n: Int) -> String {
     "{r}"
 }
 
+impl Divided for Clock {
+    Time(n) => 10 / n
+    Timer(n) => 10 % n
+}
+
+fn divided() -> Int {
+    Clock.Time(0) given Divided
+}
+
+effect Named = toString(n: Int) -> String
+
+fn named() -> String requires Named {
+    Named.toString(3)
+}
+
 fn half(n: Int) -> Int {
     10 / n
 }
@@ -299,12 +314,21 @@ describe("a compiled program", () => {
       await p.run("both", [], reads(4n));
       await p.run("lamps", [], {});
       await p.run("costs", [], reads(4n));
+      assert.throws(() => p.call("divided"), /[Dd]ivi/);
       p.traceWith(undefined);
       return lines;
     };
     const lines = await told(program);
     assert.isAbove(lines.length, 10);
     assert.deepStrictEqual(lines, await told(reference));
+  });
+
+  it("runs without telos-js, and takes no method that every object has for a handler", async () => {
+    const own = (await import(pathToFileURL(join(folder, "app.mjs")).href)).default;
+    const missing = await own.run("named", [], { Named: {} }).catch(String);
+    assert.match(missing, /Host provides Named but has no function for Named.toString/);
+    const answered = await own.run("named", [], { Named: { toString: () => "three" } });
+    assert.strictEqual(answered, "three");
   });
 
   it("runs as an Effect, and releases when that is interrupted", async () => {

@@ -126,6 +126,20 @@ describe("host contracts through Wasm", () => {
     );
   }
 
+  it.effect("decodes a sized integer", () =>
+    Effect.gen(function* () {
+      const telos = yield* TelosWasmEffect.TelosWasm;
+      const program = telos.load("pub fn twice(ns: List<UInt8>) -> Int64 { 2 }");
+      const contract = yield* TelosWasmEffect.contract(program);
+      const [entry] = contract.entries;
+      assert.deepStrictEqual(entry?.params[0]?.type, {
+        kind: "list",
+        item: { kind: "fixed_int", name: "UInt8" },
+      });
+      assert.deepStrictEqual(entry?.result, { kind: "fixed_int", name: "Int64" });
+    }).pipe(Effect.provide(TelosWasmEffect.layer(bytes))),
+  );
+
   it.effect("validates documents: another version fails, unknown fields are dropped", () =>
     Effect.gen(function* () {
       const golden: HostContract = JSON.parse(fixture("inventory/contract.json"));

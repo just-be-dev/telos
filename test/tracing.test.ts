@@ -8,7 +8,14 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as EffectTracer from "effect/Tracer";
 import * as Telos from "telos-js/wasm/effect";
-import { TelosWasm, UNIT, formatValue, type TracedSpan, type Tracer } from "telos-js/wasm";
+import {
+  TelosWasm,
+  TelosWasmError,
+  UNIT,
+  formatValue,
+  type TracedSpan,
+  type Tracer,
+} from "telos-js/wasm";
 import { readWasm } from "telos-js/wasm/node";
 
 const SOURCE = `
@@ -174,6 +181,22 @@ describe("a plain tracer", () => {
       "main: abandoned",
       "  Prices.Of by impl Cached: abandoned",
       "    Store.Read by host: abandoned",
+    ]);
+  });
+
+  it("names the defect of an operation that ends the run", async () => {
+    const { tracer, tree } = written();
+    const program = (await TelosWasm.instantiate(bytes)).load(`
+effect Bank = Share(pot: Int, people: Int) -> Int
+impl Even for Bank {
+    Share(pot, people) => pot / people
+}
+fn main() -> Int { Bank.Share(12, 0) given Even }
+`);
+    assert.throws(() => program.traceWith(tracer).call("main"), TelosWasmError);
+    assert.deepStrictEqual(tree(), [
+      "main: defect division-by-zero",
+      "  Bank.Share by impl Even: defect division-by-zero",
     ]);
   });
 

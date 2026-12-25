@@ -262,6 +262,26 @@ describe("loadModulesSync", () => {
     assert.deepStrictEqual(runtime.loc, { line: 3, col: 7 });
   });
 
+  it("checks a graph without loading it", async () => {
+    const telos = await fresh();
+    const check = (main: string) =>
+      telos.checkModulesSync("main", memoryModules({ main, util: "pub fn two() -> Int { 2 }" }));
+    const verified = check("import util\nfn main() -> Int { util.two() }");
+    assert.strictEqual(verified.status, "verified");
+    assert.strictEqual(verified.types["main"], "fn() -> Int");
+    const wrong = check("import util\nfn main() -> String { util.two() }");
+    assert.strictEqual(wrong.status, "rejected");
+    assert.deepInclude(wrong.diagnostics[0], {
+      origin: "main.telos",
+      code: "type-mismatch",
+      line: 2,
+    });
+    const missing = check("import nothing\nfn main() { 1 }");
+    assert.strictEqual(missing.status, "rejected");
+    assert.strictEqual(missing.diagnostics[0]?.code, "unresolved-module");
+    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
+  });
+
   it("rejects a loader that answers with a promise or the wrong shape", async () => {
     const telos = await fresh();
     const asyncLoader: ModuleLoader = {

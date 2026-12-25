@@ -184,7 +184,8 @@ export function encodeValue(value: unknown): Json {
           ? v.items
           : v.fields;
       const out: Array<Json> = Array.from({ length: items.length }, () => null);
-      items.forEach((item, i) => work.push([item, (j) => (out[i] = j)]));
+      // Not forEach, which skips the holes of an array.
+      for (const [i, item] of items.entries()) work.push([item, (j) => (out[i] = j)]);
       if (Array.isArray(v)) put({ t: "list", items: out });
       else if (v instanceof Tuple) put({ t: "tuple", items: out });
       else {
@@ -288,10 +289,20 @@ export function formatFloat(x: number): string {
   if (abs >= 1e-4 && abs < 1e16) {
     // JS writes plain decimals for magnitudes in [1e-6, 1e21), with the same digits.
     const text = String(x);
-    return text.includes(".") ? text : `${text}.0`;
+    const point = text.indexOf(".");
+    return point < 0 ? `${text}.0` : larger(x, text, x.toFixed(text.length - point - 1));
   }
-  return x.toExponential().replace("e+", "e");
+  const text = x.toExponential();
+  const digits = text.replace(/e.*|[-.]/g, "").length;
+  return larger(x, text, x.toExponential(digits - 1)).replace("e+", "e");
 }
+
+/**
+ * Where `x` is exactly halfway between two numbers as short, JavaScript's `shortest` has the even
+ * one and Telos takes the larger, as JavaScript does when it is told how many digits to write.
+ */
+const larger = (x: number, shortest: string, rounded: string): string =>
+  Number(rounded) === x ? rounded : shortest;
 
 /**
  * A value as Telos writes it (the runtime's `format_value`): a Float is a JS number, a List a
@@ -417,6 +428,8 @@ export interface JsonFailure {
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   /** Of a step that ended the run: the requests it withdrew. */
   readonly withdrawn?: ReadonlyArray<JsonOutstanding>;
+  /** Of a step that ended a traced run: what it told. */
+  readonly events?: ReadonlyArray<JsonTraceEvent>;
 }
 
 /**
@@ -442,6 +455,8 @@ export class TelosWasmError extends TelosError {
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   /** When a step ended the run with a defect: the requests it withdrew, as `Step.withdrawn`. */
   readonly withdrawn: ReadonlyArray<Outstanding>;
+  /** @internal When a step ended a traced run with a defect: what it told. */
+  readonly events: ReadonlyArray<JsonTraceEvent> | undefined;
 
   constructor(f: JsonFailure, decode: Decode = decodeValue) {
     const kind: TelosErrorKind =
@@ -454,6 +469,7 @@ export class TelosWasmError extends TelosError {
     this.limitation = f.limitation;
     this.diagnostics = Object.freeze([...f.diagnostics]);
     this.withdrawn = decodeWithdrawn(decode, f.withdrawn);
+    this.events = f.events;
     if (f.origin !== undefined) this.origin = f.origin;
   }
 }
@@ -862,6 +878,18 @@ export class TelosWasm implements Engine {
   }
 
   /**
+   * Check the program whose entry module is `entry`, as `loadModulesSync` loads it, without
+   * loading it. What stops the graph from linking is in the report too.
+   */
+  checkModulesSync(
+    entry: string,
+    loader: SyncModuleLoader,
+    options: ModuleGraphOptions = {},
+  ): CheckReport {
+    return driveSync(this.beginModules(entry, options), loader, (graph) => graph.check());
+  }
+
+  /**
    * The declarations of `source` as written, parsed but neither checked nor loaded.
    * Throws `TelosWasmError` (kind "syntax") for a syntax error.
    */
@@ -923,7 +951,7 @@ export class TelosWasm implements Engine {
     loader: SyncModuleLoader,
     options: ModuleGraphOptions = {},
   ): Program {
-    return driveSync(this.beginModules(entry, options), loader);
+    return driveSync(this.beginModules(entry, options), loader, (graph) => graph.link());
   }
 
   /**
@@ -972,6 +1000,15 @@ export class TelosWasm implements Engine {
 
 /** A host function table for `run`: `handlers[Effect][Op](...args)`, sync or async. */
 export type HostFunctions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
+/** @internal What answers `op` in a host's table. The `toString` that every object has does not. */
+export function handlerOf<F>(
+  table: Readonly<Record<string, F>> | undefined,
+  op: string,
+): F | undefined {
+  const fn = table?.[op];
+  return fn === Reflect.get(Object.prototype, op) ? undefined : fn;
+}
 
 export interface Done {
   readonly status: "done";
@@ -1183,14 +1220,15 @@ export class Program {
   ): Promise<Value> {
     const execution = this.open(name, args, { capabilities: Object.keys(handlers) });
     return execution.serve(({ effect, op, args: opArgs }) => {
-      const fn = handlers[effect]?.[op];
+      const table = handlers[effect];
+      const fn = handlerOf(table, op);
       if (typeof fn !== "function") {
         throw new TelosError(
           "host",
           `Host provides ${effect} but has no function for ${effect}.${op}`,
         );
       }
-      return fn(...opArgs);
+      return Reflect.apply(fn, table, opArgs);
     });
   }
 
@@ -1422,6 +1460,7 @@ export class Execution {
       // A run that failed is over: free it.
       if (error instanceof TelosWasmError && error.code !== "unknown-handle") {
         this.#watched?.failed(error);
+        this.#trace?.tell(error.events);
         this.#finish({ outcome: "defect", error: error.code });
       }
       throw error;

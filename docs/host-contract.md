@@ -109,6 +109,7 @@ A type is an object with a `kind`:
 | `kind`                                                     | Fields                            | Telos type                                                                         |
 | ---------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------- |
 | `int`, `float`, `string`, `bool`, `unit`, `never`, `range` |                                   | the primitive                                                                      |
+| `fixed_int`                                                | `name`                            | `Int8` to `UInt64`                                                                 |
 | `tuple`                                                    | `items`                           | `(A, B)`                                                                           |
 | `list`                                                     | `item`                            | `List<T>`                                                                          |
 | `option`                                                   | `item`                            | `T?`                                                                               |

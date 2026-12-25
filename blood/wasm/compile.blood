@@ -21,7 +21,7 @@ fn run(mut s: wasm.Session, op: str, input: [u8]) -> str fails { wasm.Failure } 
 pub fn compile_side(mut s: wasm.Session, op: str, r: wasm.Json, keep: bool) -> Option<str> fails { wasm.Failure } {
     let out: str = match op {
         "load" => load(mut s, r, keep)?
-        "check" => check_source(r)?
+        "check" => if r.get("graph") is .Some(_) { check_graph(mut s, r)? } else { check_source(r)? }
         "outline" => outline(r)?
         "std" => standard_library()
         "contract" => host_contract(s, r)?
@@ -95,31 +95,53 @@ fn load_program(mut s: wasm.Session, move written: ast.Program, move located: wa
 
 fn check_source(r: wasm.Json) -> str fails { wasm.Failure } {
     let source = source_of(r)?
-    let status: str = "rejected"
-    let diagnostics: Vec<core.Diagnostic> = []
-    let types: str = "{"
-    let alone: Option<modules.Linked> = .None
     match move (try syntax.parse(source)) {
-        .Err(d) => diagnostics.push(move d)
+        .Err(d) => report_json("rejected", [move d], "", .One(move source))
+        // As `load` does, with the library a source uses (`File.open`) linked.
         .Ok(program) => {
-            // As `load` does, with the library a source uses (`File.open`) linked.
-            alone = modules.link_alone(source, program)
-            let report = move check.verify(if alone is .Some(l) { l.program.clone() } else { move program }).report
-            status = report.status.as_str()
-            for i in 0..report.types.len() {
-                let t = report.types[i].clone()
-                if i > 0 { types.push(",") }
-                rt.push_json(mut types, if alone is .Some(l) { l.source_names(t.name, .None) } else { t.name.clone() })
-                types.push(":")
-                rt.push_json(mut types, if alone is .Some(l) { l.source_names(t.ty, .None) } else { t.ty.clone() })
-            }
-            diagnostics = move report.diagnostics
+            let .Some(alone) = modules.link_alone(source, program) else { return checked_json(program, .One(move source)) }
+            checked_linked(move alone)
         }
     }
-    let located: wasm.Located = if move alone is .Some(l) { .Linked(move l) } else { .One(move source) }
+}
+
+/// Check a complete graph as `graph_link` does, without loading it. The graph is consumed.
+fn check_graph(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+    let graph = take_graph(mut s, r)?
+    match move (try graph.link()) {
+        .Err(rejected) => {
+            let r = move rejected
+            report_json("rejected", move r.diagnostics, "", .Sources(move r.sources))
+        }
+        .Ok(l) => checked_linked(move l)
+    }
+}
+
+fn checked_linked(move l: modules.Linked) -> str {
+    let linked = move l
+    let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+    checked_json(program, .Linked(move linked))
+}
+
+fn checked_json(written: ast.Program, move located: wasm.Located) -> str {
+    let report = move check.verify(written).report
+    let types: str = ""
+    for i in 0..report.types.len() {
+        let t = report.types[i]
+        let (name, ty) = if located is .Linked(l) { (l.source_names(t.name, .None), l.source_names(t.ty, .None)) } else { (t.name.clone(), t.ty.clone()) }
+        if i > 0 { types.push(",") }
+        rt.push_json(mut types, name)
+        types.push(":")
+        rt.push_json(mut types, ty)
+    }
+    report_json(report.status.as_str(), move report.diagnostics, types, move located)
+}
+
+/// `types`: the members of an object.
+fn report_json(status: str, move diagnostics: Vec<core.Diagnostic>, types: str, move located: wasm.Located) -> str {
     let out: str = "{\"status\":\"$status\",\"diagnostics\":"
     wasm.write_diagnostics(mut out, diagnostics, .Some(located))
-    out.push(",\"types\":$types}}")
+    out.push(",\"types\":{$types}}")
     out
 }
 
@@ -230,11 +252,15 @@ fn give(mut g: modules.ModuleGraph, a: Answered) fails { modules.AnswerError } {
     }
 }
 
+fn take_graph(mut s: wasm.Session, r: wasm.Json) -> modules.ModuleGraph fails { wasm.Failure } {
+    let _ = graph_at(s, r)?
+    s.graphs.remove(wasm.handle(r, "graph")?) ?? { fail wasm.refused("") }
+}
+
 /// Link a complete graph and load the program, as `load` does one source. The graph is consumed
 /// whatever the outcome.
 fn graph_link(mut s: wasm.Session, r: wasm.Json, keep: bool) -> str fails { wasm.Failure } {
-    let _ = graph_at(s, r)?
-    let .Some(graph) = s.graphs.remove(wasm.handle(r, "graph")?) else { fail wasm.refused("") }
+    let graph = take_graph(mut s, r)?
     match move (try graph.link()) {
         .Err(rejected) => {
             let r = move rejected

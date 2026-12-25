@@ -272,6 +272,8 @@ describe("the JS adapter", () => {
     // An opaque value cannot go back in.
     assert.throws(() => program.call("id", program.call("closure")), /opaque/);
     assert.throws(() => program.call("id", { a: 1 }), /Telos has no type for a JS object/);
+    // eslint-disable-next-line no-sparse-arrays
+    assert.throws(() => program.call("id", [1n, , 2n]), /Telos has no type for undefined/);
   });
 
   // Provisional: audit decisions P6 (List) and P9 (Float).
@@ -427,6 +429,11 @@ describe("the JS adapter", () => {
       [5e-324, "5e-324"],
       [0.30000000000000004, "0.30000000000000004"],
       [12345.678, "12345.678"],
+      // Halfway between two numbers as short: the larger.
+      [3463279316844.40625, "3463279316844.4063"],
+      [-3463279316844.40625, "-3463279316844.4063"],
+      [2 ** -24, "5.960464477539063e-8"],
+      [2 ** 77, "1.5111572745182865e23"],
     ];
     for (const [x, text] of cases) assert.strictEqual(formatFloat(x), text, String(x));
   });
@@ -703,6 +710,46 @@ describe("the JS adapter", () => {
       /no function for Approval.Wait/,
     );
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
+  });
+
+  it("calls a handler on its table, and takes no method that every object has for one", async () => {
+    const program = (await fresh()).load(
+      [
+        "effect Ask = Get() -> Int",
+        "effect Log = toString(n: Int) -> String",
+        "pub fn get() -> Int requires Ask { Ask.Get + 1 }",
+        "pub fn log() -> String requires Log { Log.toString(3) }",
+      ].join("\n"),
+    );
+    const { answerWithFunctions, run, runWith } = TelosWasmEffect;
+    const ask = {
+      n: 41n,
+      Get() {
+        return this.n;
+      },
+    };
+    const effects = {
+      n: () => Effect.succeed(41n),
+      Get() {
+        return this.n();
+      },
+    };
+    assert.strictEqual(await program.run("get", [], { Ask: ask }), 42n);
+    const asked = Effect.all([
+      run(program, "get", [], { Ask: effects }),
+      runWith(program, "get", [], ["Ask"], answerWithFunctions({ Ask: ask })),
+    ]);
+    assert.deepStrictEqual(await Effect.runPromise(asked), [42n, 42n]);
+
+    const missing = /Host provides Log but has no function for Log.toString/;
+    await expect(program.run("log", [], { Log: {} })).rejects.toThrow(missing);
+    await expect(Effect.runPromise(run(program, "log", [], { Log: {} }))).rejects.toThrow(missing);
+    const none = runWith(program, "log", [], ["Log"], answerWithFunctions({ Log: {} }));
+    await expect(Effect.runPromise(none)).rejects.toThrow(missing);
+    assert.strictEqual(
+      await program.run("log", [], { Log: { toString: (n: unknown) => `n = ${String(n)}` } }),
+      "n = 3",
+    );
   });
 
   it("a checkers game against the host, as examples/checkers/checkers.ts plays it", async () => {

@@ -111,6 +111,7 @@ export function showType(type: ContractType): string {
       return "Range";
     case "unknown":
       return "_";
+    case "fixed_int":
     case "view":
     case "var":
       return type.name;
@@ -152,6 +153,7 @@ function exampleOf(
   const ex = (u: ContractType) => exampleOf(u, types, true, depth + 1);
   switch (t.kind) {
     case "int":
+    case "fixed_int":
       return "42";
     case "float":
       return "3.14";
@@ -215,6 +217,7 @@ export function hintFor(expected: Expectation): AnswerHint {
     case "string":
       return { type, example, help: "Type plain text, like Ada. Quotes are optional." };
     case "int":
+    case "fixed_int":
       return { type, example, help: "Type a whole number, like 42." };
     case "float":
       return { type, example, help: "Type a number, like 3.14 or 2." };
@@ -227,7 +230,8 @@ export function hintFor(expected: Expectation): AnswerHint {
   }
 }
 
-const article = (type: string): string => (/^[AEIOU]/.test(type) ? `an ${type}` : `a ${type}`);
+const article = (type: string): string =>
+  /^(?!UInt)[AEIOU]/.test(type) ? `an ${type}` : `a ${type}`;
 
 /**
  * Read `text` as an answer. With `expected`, as that type (see the top of this
@@ -334,7 +338,8 @@ export function parseAnswer(
     switch (type?.kind) {
       case "string":
         return string();
-      case "int": {
+      case "int":
+      case "fixed_int": {
         const word = NUMBER.exec(text.slice(i))?.[0];
         if (word === undefined) return mismatch(type);
         if (!/^-?\d+$/.test(word)) return mismatch(type, `${word} is a Float`);

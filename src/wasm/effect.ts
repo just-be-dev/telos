@@ -49,6 +49,7 @@ import {
   type StartOptions,
   type Step,
   formatValue,
+  handlerOf,
 } from "./runtime.ts";
 import {
   answerFor,
@@ -454,12 +455,13 @@ export const run = <E = never, R = never>(
     args,
     { capabilities: Object.keys(handlers) },
     (req) => {
-      const fn = handlers[req.effect]?.[req.op];
+      const table = handlers[req.effect];
+      const fn = handlerOf(table, req.op);
       if (fn === undefined) {
         const reason = `Host provides ${req.effect} but has no function for ${req.effect}.${req.op}`;
         return Effect.fail(new TelosHostError({ message: reason, reason }));
       }
-      return fn(...req.args);
+      return fn.apply(table, [...req.args]);
     },
   );
 
@@ -632,14 +634,15 @@ export const answerWithFunctions =
     handlers: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
   ): Answer<TelosHostError | HostFunctionFailed, never> =>
   ({ effect, op, args }) => {
-    const fn = handlers[effect]?.[op];
+    const table = handlers[effect];
+    const fn = handlerOf(table, op);
     if (typeof fn !== "function") {
       const reason = `Host provides ${effect} but has no function for ${effect}.${op}`;
       return Effect.fail(new TelosHostError({ message: reason, reason }));
     }
     return Effect.tryPromise({
       try: async (): Promise<unknown> => {
-        const result: unknown = await fn(...args);
+        const result: unknown = await Reflect.apply(fn, table, args);
         return result;
       },
       catch: (thrown) => new HostFunctionFailed({ thrown }),

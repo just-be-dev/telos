@@ -5169,8 +5169,7 @@ class Program {
           const s = x.step(r.budget === undefined ? undefined : Number(r.budget));
           return { ...s, ...x.news() };
         } catch (e) {
-          const { withdrawn } = x.news();
-          if (e instanceof TelosFailure && withdrawn !== undefined) e.failure.withdrawn = withdrawn;
+          if (e instanceof TelosFailure) Object.assign(e.failure, x.news());
           throw e;
         }
       }
@@ -5233,10 +5232,12 @@ class Program {
       };
       Promise.resolve()
         .then(() => {
-          const f = handlers[effect]?.[op];
-          if (typeof f !== "function")
+          const table = handlers[effect];
+          const f = table?.[op];
+          // The `toString` that every object has answers nothing.
+          if (typeof f !== "function" || f === Object.prototype[op])
             throw refuse(`Host provides ${effect} but has no function for ${effect}.${op}`);
-          return f.apply(handlers[effect], given);
+          return f.apply(table, given);
         })
         .then(
           (v) => arrive({ token, v }),

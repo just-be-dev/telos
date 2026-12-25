@@ -525,7 +525,7 @@ describe("answers", () => {
         "type Shape =\n    | Circle(r: Float)\n    | Blank",
         "type Name = String",
         "error Missing",
-        "effect Host =\n    | AskName -> String\n    | Alias -> Name\n    | Age -> Int\n    | Flag -> Bool\n    | Pt -> { x: Float, y: Float }\n    | Names -> List<String>\n    | Pair -> (String, Int)\n    | Pick -> Option<Shape>\n    | Try -> Result<Int, Missing>",
+        "effect Host =\n    | AskName -> String\n    | Alias -> Name\n    | Age -> Int\n    | Port -> UInt16\n    | Flag -> Bool\n    | Pt -> { x: Float, y: Float }\n    | Names -> List<String>\n    | Pair -> (String, Int)\n    | Pick -> Option<Shape>\n    | Try -> Result<Int, Missing>",
         "effect Box<T> =\n    | Get -> T",
       ].join("\n"),
     );
@@ -554,6 +554,11 @@ describe("answers", () => {
     // Numbers keep their type: an Int is exact, a whole number answers a Float.
     expect(text(await ask("Host.Age", "123456789012345678901234567890"))).toBe(
       "123456789012345678901234567890",
+    );
+    expect(text(await ask("Host.Port", "8080"))).toBe("8080");
+    expect((await repl.submit("Host.Port")).type).toBe("request");
+    expect(errorOf(repl.answer("1.5")).message).toBe(
+      "Host.Port expects a UInt16, like 42; 1.5 is a Float",
     );
     expect((await repl.submit("Host.Age")).type).toBe("request");
     expect(errorOf(repl.answer("test")).message).toBe(

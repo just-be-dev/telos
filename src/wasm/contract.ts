@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 /** A checked type. Declared unions are `named` by their key in `HostContract.types`. */
 export type ContractType =
   | { readonly kind: "int" | "float" | "string" | "bool" | "unit" | "never" | "range" | "unknown" }
-  | { readonly kind: "view"; readonly name: string }
+  | { readonly kind: "fixed_int" | "view"; readonly name: string }
   | { readonly kind: "tuple"; readonly items: ReadonlyArray<ContractType> }
   | { readonly kind: "list" | "option"; readonly item: ContractType }
   | { readonly kind: "result"; readonly ok: ContractType; readonly errors: ReadonlyArray<string> }
@@ -45,7 +45,7 @@ export const ContractType: Schema.Codec<ContractType> = Schema.Union([
   Schema.Struct({
     kind: Schema.Literals(["int", "float", "string", "bool", "unit", "never", "range", "unknown"]),
   }),
-  Schema.Struct({ kind: Schema.Literal("view"), name: Schema.String }),
+  Schema.Struct({ kind: Schema.Literals(["fixed_int", "view"]), name: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("tuple"), items: Schema.Array(Type) }),
   Schema.Struct({ kind: Schema.Literals(["list", "option"]), item: Type }),
   Schema.Struct({ kind: Schema.Literal("result"), ok: Type, errors: Names }),

@@ -206,7 +206,8 @@ rethrown unchanged; then, or when `signal` aborts, the in-flight calls see their
 signal aborted and the graph is freed. `Program#modules` lists the linked modules,
 dependencies first. `telos.beginModules(entry)` gives the low-level `ModuleGraph`
 (`pending`, `answer([...])` all-or-none, `link()`, `dispose()`) for hosts with their
-own scheduling.
+own scheduling. `telos.checkModulesSync(entry, loader)` checks a graph and doesn't load it: what is
+wrong is in its report, as `telos.check(source)` gives one.
 
 The Effect API (`telos-js/effect`) has `loadModules(entry, { resolve, load })` with
 Effect answers: the program is scoped, each request runs in its own fiber, a module
