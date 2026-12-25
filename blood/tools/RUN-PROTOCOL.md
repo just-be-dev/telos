@@ -10,7 +10,7 @@ binary with it and judges the result as `blood/conformance/runner.blood` does.
     python3 -I tools/conformance.py --bin out/telos-run patterns/ calls/ # only these ids
     python3 -I tools/conformance.py --bin out/telos-run --against OTHER   # also code, message, span, display
     python3 -I tools/conformance.py --bin out/telos-run --against OTHER --sweep test/lang/
-                                       # 255 pure entries of test/, std/, examples/, bench/
+                                       # 255 pure entries of test/, lib/std/, examples/, bench/
 
 An `unsupported` event counts as pending; the harness lists the reasons by frequency.
 

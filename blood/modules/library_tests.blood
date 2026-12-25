@@ -18,8 +18,8 @@ test "importing the library loads the modules that the file names" {
     assert alone.contains("std/list") && !alone.contains("std/json")
     assert loaded(main_with("import std\n$maps")) == alone
     assert loaded(main_with("import std as s\n${maps.replace("std.", "s.")}")) == alone
-    assert loaded(main_with("import std.{list}\n${maps.replace("std.", "")}")) == alone
-    assert loaded(main_with("import std.{list as l}\n${maps.replace("std.list", "l")}")) == alone
+    assert loaded(main_with("import std {list}\n${maps.replace("std.", "")}")) == alone
+    assert loaded(main_with("import std {list as l}\n${maps.replace("std.list", "l")}")) == alone
     // None, where nothing is named, or something else has the name.
     for text in ["import std\nfn main() { 1 }\n", "import std\nfn main(x: { std: Int }) { x.std }\n", "// std.list\nimport std\nfn main() { \"std.list\" }\n"] { assert loaded(main_with(text)) == "" }
 }
@@ -59,8 +59,8 @@ test "a file that re-exports the library gives all of it" {
 
 test "what the library does not have" {
     assert loaded(main_with("import std\nfn main() { std.lst.map() }\n")) == "main.telos:2:17: error[unknown-member]: module std has no member lst\n    help: did you mean `list`?"
-    assert loaded(main_with("import std.{map}\n")) == "main.telos:1:13: error[unknown-member]: module std has no member map\n    help: map is in std/iterate, std/list, std/option, std/result and std/task"
-    assert loaded(main_with("import std.{nothing_like_it}\n")) == "main.telos:1:13: error[unknown-member]: module std has no member nothing_like_it"
+    assert loaded(main_with("import std {map}\n")) == "main.telos:1:13: error[unknown-member]: module std has no member map\n    help: map is in std/iterate, std/list, std/option, std/result and std/task"
+    assert loaded(main_with("import std {nothing_like_it}\n")) == "main.telos:1:13: error[unknown-member]: module std has no member nothing_like_it"
     assert loaded(main_with("import std\nfn main() { std.list }\n")) == "main.telos:2:13: error[unknown-name]: list is a module, not a value: name one of its members"
 }
 

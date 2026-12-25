@@ -27,6 +27,8 @@ import {
 export interface CompiledProgram {
   readonly effects: ReadonlyArray<string>;
   readonly functions: ReadonlyArray<string>;
+  /** SHA-256 of the artifact that `telos compile` writes for the program, in hex. */
+  readonly artifact: string;
   /** Make values of the host's classes. */
   use(classes: object): unknown;
   /** The protocol's operations (docs/wasm-protocol.md), with host values in place of JSON. */
@@ -56,7 +58,7 @@ class CompiledEngine implements Engine {
     try {
       return this.#program.request<A>(op, request);
     } catch (error) {
-      if (hasFailure(error)) throw new TelosWasmError(error.failure);
+      if (hasFailure(error)) throw new TelosWasmError(error.failure, this.decode);
       throw error;
     }
   }

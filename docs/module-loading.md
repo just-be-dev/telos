@@ -32,10 +32,10 @@ Load    { module }                   --->  { origin, text }    (or a failure rea
 ## Protocol
 
 - **`Resolve`**: `importer` is the canonical id of the importing module (`None` for the
-  entry), `specifier` is the path as written (`counters/local`), `at` is the import's
-  location. The host answers with a canonical **`ModuleId`**: its identity for the
-  module, e.g. the root-relative logical path. Two specifiers that the host maps to
-  one id are one module. Each distinct `(importer, specifier)` pair is asked once.
+  entry), `specifier` is what the program writes after `import` (`counters/local`, a URL,
+  anything), without quotes and unchanged, and `at` is the import's location. The host
+  answers with a canonical **`ModuleId`**: its identity for the module, e.g. the
+  root-relative logical path. Two specifiers that the host maps to one id are one module. Each distinct `(importer, specifier)` pair is asked once.
 - **`Load`**: asked once per distinct `ModuleId`. The host answers with the source
   text and an **origin** (a file path or URL) that diagnostics name: the provenance.
 - **Failures** (`not found`, `denied`, unreadable, anything the host decides) are
@@ -61,7 +61,7 @@ The core adds what the host cannot be trusted to do alone:
   Spans, link order and names derive from the graph, not the arrival order.
 - **Built-in modules**: `std` and `std/` belong to the language, not the host. The core answers
   every such import itself, before the host's `Resolve` is asked: `std/module`
-  (it declares `Module<T>` and `LoadError`) and the standard library in `std/`
+  (it declares `Module<T>` and `LoadError`) and the standard library in `lib/std/`
   (`std/option`, `std/list`, ...), whose sources are compiled into the implementation.
   Their ids are reserved whoever resolves to them, a host's module cannot shadow
   one, and a `std/` path the library lacks is `unresolved-module` without asking
@@ -112,12 +112,19 @@ linker turns the module graph into one program.
 ```telos
 import counters // binds the qualifier `counters`
 import counters/local as provider // binds `provider`
-import counters/local.{CountingFrom} // binds `CountingFrom`
-import shapes.{Shape, Circle as Round} // selective, renamed
-pub import counters/local.{CountingFrom} // re-export: binds and exports
+import counters/local {CountingFrom} // binds `CountingFrom`
+import shapes {Shape, Circle as Round} // selective, renamed
+pub import counters/local {CountingFrom} // re-export: binds and exports
+import https://example.com/geo.telos // binds `geo`
+import "my shapes/v2" as shapes // quotes for a path with a space, `as` for one without a name
 pub opaque type UserId = UserId(String) // exported type, private constructors
 ```
 
+- What follows `import` is one text for the host, up to a space or a `{`. The core reads one thing
+  in it: the name of a qualified import, its last piece after a slash or a dot (without `.telos`).
+  Where that isn't a module name, the import needs an `as`.
+- Older programs write `import counters/local.{CountingFrom}`. That still works, and `telos fmt`
+  takes the dot out.
 - Declarations and imports are private unless `pub`.
 - Qualified names: `counters.pair()`, `counters.Counter.Next`, and in type, effect and
   pattern positions `counters.Counter`, `shapes.Circle(r)`.
@@ -140,8 +147,9 @@ against the entry's directory: in `app/main.telos`, `import counters/local` is
 file name (`main.telos`) has the working directory as its root, as `./main.telos` does.
 Standard input resolves against the working directory. Imports cannot leave the root:
 specifiers have no `.` or `..` segments, and a file whose real path (symbolic links
-followed) is outside the root does not resolve. A script without imports links to
-exactly the program it parsed to before, with the same diagnostics.
+followed) is outside the root does not resolve. It reads files only, so a URL is refused.
+A script without imports links to exactly the program it parsed to before, with the same
+diagnostics.
 
 ## JS/Wasm hosts
 
@@ -151,8 +159,9 @@ same state machine as four operations (`graph_begin`, `graph_answer`, `graph_lin
 The JS adapter wraps them (`src/wasm/modules.ts`). A loader is two callbacks:
 
 - `resolve({ ticket, importer, specifier, at })`: `importer` is the canonical id of the
-  importing module (`null` for the entry), `specifier` the path as written. Answer
-  the module's canonical id (a string). Ids are the host's: two specifiers that
+  importing module (`null` for the entry), `specifier` the text the import has, for the
+  loader to make sense of: a path, a URL, a package name. Answer the module's canonical id
+  (a string). Ids are the host's: two specifiers that
   resolve to one id are one module, loaded once.
 - `load({ ticket, module })`: answer `{ origin, text }`. `origin` (a path or URL)
   names the module in diagnostics.

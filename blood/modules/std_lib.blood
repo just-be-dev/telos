@@ -1,9 +1,9 @@
 /// The standard modules: `std` and every logical path under `std/` belong to the language and are answered by the
 /// graph, never by a host. The library's sources are in std_sources.blood, which tools/gen_std_sources.py
-/// writes from the files in std/.
+/// writes from the files in lib/std/.
 namespace modules
 
-/// The version of the bundled standard library. Change it with the sources in std/.
+/// The version of the bundled standard library. Change it with the sources in lib/std/.
 pub const STD_VERSION: str = "0.4.0"
 
 /// `std/module`, the language's own (spec §11.6): its declarations keep their plain names.
@@ -49,7 +49,7 @@ fn std_named(text: str, i: ast.Import) -> Vec<str> {
     if i.items is .Some(items) { return [x.name.name.clone() for x in items] }
     if i.public.is_some() { return std_members() }
     let out: Vec<str> = []
-    let library = i.alias ?? i.path[i.path.len() - 1].clone()
+    let library = i.name ?? { return out }
     let lexed = try syntax.tokenize(core.Source.new("", text.clone()) ?? { return out })
     let .Ok(tokens) = lexed else { return out }
     let t = tokens.list
@@ -66,7 +66,7 @@ fn std_named(text: str, i: ast.Import) -> Vec<str> {
 fn std_library(paths: Vec<str>, base: u32) -> ast.Module {
     let at = core.Span.empty(base)
     let imports: Vec<ast.Import> = []
-    for p in paths { imports.push(ast.Import { public: .Some(at), path: [ast.Ident { name: x.clone(), span: at } for x in p.split("/")], alias: .None, items: .None, span: at }) }
+    for p in paths { imports.push(ast.Import { public: .Some(at), path: p.clone(), place: at, name: .Some(ast.Ident { name: p[STD.len() + 1..].clone(), span: at }), items: .None, span: at }) }
     ast.Module { imports: move imports, program: ast.Program { decls: [] }, visibility: [] }
 }
 

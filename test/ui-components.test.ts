@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { memoryModules, type Program } from "../src/wasm/index.ts";
 import { loadTelosWasm } from "../src/wasm/node.ts";
-import { Page, attrOf } from "../ui/host/testing.ts";
+import { Page, attrOf } from "../lib/ui/host/testing.ts";
 
 const modules = [
   "ui",
@@ -13,7 +13,10 @@ const modules = [
   "tasks/search",
 ];
 const files = Object.fromEntries(
-  modules.map((m) => [m, readFileSync(new URL(`../ui/telos/${m}.telos`, import.meta.url), "utf8")]),
+  modules.map((m) => [
+    m,
+    readFileSync(new URL(`../lib/ui/telos/${m}.telos`, import.meta.url), "utf8"),
+  ]),
 );
 
 let telos: Awaited<ReturnType<typeof loadTelosWasm>>;

@@ -5,7 +5,7 @@ This review covers the bundled std 0.4 modules after
 [effectful views #33](https://github.com/just-be-dev/telos/pull/33) and
 [CLI command blocks #46](https://github.com/just-be-dev/telos/pull/46).
 The [spec](../spec/README.md) defines the language rules. The
-[library guide](../std/README.md) lists the current API.
+[library guide](../lib/std/README.md) lists the current API.
 
 **Recommendation.** Keep the current public names and argument order. Use
 the module to tell callers what they get, and document when their code runs.
@@ -43,8 +43,8 @@ and a doubling function, callers can observe the following differences.
 | `iterate.map(xs, double)`                | A view      | On each traversal, under that traversal's handlers |
 | `iterate.first(iterate.map(xs, double))` | `Some(6)`   | Once, for the first item requested                 |
 
-Keep generic consumers and lazy adapters in [std/iterate](../std/iterate.telos).
-Use [std/list](../std/list.telos) to materialize results. A lazy view stores
+Keep generic consumers and lazy adapters in [std/iterate](../lib/std/iterate.telos).
+Use [std/list](../lib/std/list.telos) to materialize results. A lazy view stores
 its callback's whole type, including its requirements. A consumer must supply
 those requirements even for `take(view, 0)`. A filter may test several
 candidates for one output. A `zip` can request one extra left item before
@@ -76,7 +76,7 @@ A bare error occurrence raises. To keep a failure as data, capture it in
 
 ## Command blocks
 
-[std/cli](../std/cli.telos) follows the [DSL boundary](../spec/11-library-and-dsl.md).
+[std/cli](../lib/std/cli.telos) follows the [DSL boundary](../spec/11-library-and-dsl.md).
 Keep `command` and `group` for data-driven trees. The block API builds the
 same tree for `Output` handlers. Keep these three phases visible in examples.
 
@@ -110,7 +110,7 @@ same tree for `Output` handlers. Keep these three phases visible in examples.
   from `std/list` for a future `contains` helper because `std/equal` already
   imports `std/list`. Consider a generic consumer using `Equal<T>` in
   `std/iterate` instead. [Section 11.5](../spec/11b-modules.md) rejects cycles.
-- **Share sources across hosts.** [`std_sources.blood`](../blood/modules/std_sources.blood), generated from `std/`,
+- **Share sources across hosts.** [`std_sources.blood`](../blood/modules/std_sources.blood), generated from `lib/std/`,
   bundles the Telos modules for native and Wasm. The language-owned
   `std/module` declarations live in [`std_lib.blood`](../blood/modules/std_lib.blood). A new library
   module needs the generator run again and both-host coverage through `mise run std:test`.

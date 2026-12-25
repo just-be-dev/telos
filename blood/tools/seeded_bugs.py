@@ -26,7 +26,7 @@ def main():
         root = os.path.join(tmp, "telos")
         shutil.copytree(HERE, os.path.join(root, "blood"), ignore=shutil.ignore_patterns(".blood", "out", "golden", "reference"))
         # Some tests read these.
-        for part in ("examples", "conformance", "std"): os.symlink(os.path.join(os.path.dirname(HERE), part), os.path.join(root, part))
+        for part in ("examples", "conformance", "lib"): os.symlink(os.path.join(os.path.dirname(HERE), part), os.path.join(root, part))
         for folder, name, patch in picked:
             with open(patch, encoding="utf-8") as f: first = f.readline().rstrip("\n")
             if not first.startswith(SAYS): sys.exit(f"{patch}: the first line has to say '{SAYS}...'")

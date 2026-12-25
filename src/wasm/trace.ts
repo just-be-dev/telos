@@ -47,7 +47,13 @@ export interface TracedTask {
   readonly actor?: string;
 }
 
-export type TracedSpan = TracedRun | TracedOperation | TracedTask;
+export type TracedSpan = (TracedRun | TracedOperation | TracedTask) & {
+  /**
+   * Only in a durable run that goes on after its worker was lost (`telos-js/journal`): that worker
+   * started this span already, under the same `id`, and it is still open.
+   */
+  readonly replayed?: true;
+};
 
 /**
  * How a span ended. `error`: answered with an `Err`, or left by an expected error.

@@ -62,7 +62,7 @@ pub fn imports_of(source: core.Source) -> Vec<str> {
     let parsed = try syntax.parse_module(source)
     let .Ok(m) = parsed else { return out }
     for i in m.imports {
-        let specifier = i.specifier()
+        let specifier = i.path.clone()
         if !std_reserved(specifier) && !out.contains(specifier) { out.push(move specifier) }
     }
     out
@@ -87,7 +87,7 @@ pub fn respell(source: core.Source, neighbours: Vec<Neighbour>) -> Option<str> {
     for r in own { taken.insert(r.to.clone()) }
     for i in tree.imports {
         let .Some(items) = i.items else { continue }
-        let specifier = i.specifier()
+        let specifier = i.path.clone()
         for m in modules { if m.specifier == specifier { respell_items(source.text, m, items, mut taken, mut local, mut edits) } }
     }
     let before = meanings(source, tree, modules)
@@ -154,7 +154,7 @@ fn respellings(text: str, tree: ast.Module, taken: Set<str>) -> Vec<Respelling> 
 fn known(tree: ast.Module, neighbours: Vec<Neighbour>) -> Vec<Known> {
     let out: Vec<Known> = []
     for i in tree.imports {
-        let specifier = i.specifier()
+        let specifier = i.path.clone()
         let done = false
         for k in out { if k.specifier == specifier { done = true } }
         if done { continue }
@@ -190,7 +190,7 @@ fn newest(modules: Vec<Known>, r: Meaning) -> Option<str> {
     .None
 }
 
-/// The items of `import m.{...}` that are installers, and what the source calls them.
+/// The items of `import m {...}` that are installers, and what the source calls them.
 fn respell_items(text: str, m: Known, items: Vec<ast.ImportItem>, mut taken: Set<str>, mut local: Vec<Respelling>, mut edits: Vec<core.Edit>) {
     for i in 0..items.len() {
         let name = items[i].name.name.clone()
@@ -237,7 +237,7 @@ fn meanings(source: core.Source, tree: ast.Module, modules: Vec<Known>) -> Vec<M
     let targets: Vec<Option<u64>> = []
     for i in tree.imports {
         let target: Option<u64> = .None
-        for k in 0..modules.len() { if modules[k].specifier == i.specifier() { target = .Some(k + 1) } }
+        for k in 0..modules.len() { if modules[k].specifier == i.path.clone() { target = .Some(k + 1) } }
         targets.push(target)
     }
     let count = tree.program.decls.len()

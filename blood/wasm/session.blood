@@ -70,6 +70,8 @@ pub struct Failure {
     /// The handle of the sources they are about, or the sources themselves.
     pub sources: u32
     pub located: Option<Located>
+    /// More fields of the answer.
+    pub beside: str = ""
 }
 
 fn single(reason: str, move d: core.Diagnostic) -> Failure { Failure { reason: reason.clone(), limitation: false, diagnostics: [move d], deciding: 0, sources: 0, located: .None } }
@@ -138,6 +140,7 @@ fn write_failure(mut out: str, f: Failure, l: Option<view Located>) {
     }
     out.push(",\"diagnostics\":")
     write_diagnostics(mut out, f.diagnostics, l)
+    out.push(f.beside)
     out.push("}")
 }
 
@@ -317,7 +320,14 @@ fn Session.step(mut s: Session, r: Json) -> str fails { Failure } {
     let budget = budget_of(r)?
     let i = s.live(r)?
     let id = s.executions.ids[i]
-    let progress = s.executions.items[i].execution.step(budget) catch { e => fail call_failure(e, s.executions.items[i].sources) }
+    let progress = s.executions.items[i].execution.step(budget) catch {
+        e => {
+            // A durable host journals what the end of the run withdrew.
+            let beside: str = ""
+            push_withdrawn(mut beside, id, s.executions.items[i].execution.take_withdrawn())
+            fail Failure { beside, ..call_failure(e, s.executions.items[i].sources) }
+        }
+    }
     let out: str = ""
     match progress {
         .Done(v) => {

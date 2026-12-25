@@ -28,8 +28,8 @@ const INPUTS = [
 
 /**
  * Every Blood module but the tests: a superset of what the Wasm module links, so a change
- * to a command also makes an asset stale. The sources of std/ are among them
- * (blood/modules/std_sources.blood, which a Blood test compares with std/).
+ * to a command also makes an asset stale. The sources of lib/std/ are among them
+ * (blood/modules/std_sources.blood, which a Blood test compares with lib/std/).
  */
 function bloodFiles(): Array<string> {
   const out: Array<string> = [];

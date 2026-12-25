@@ -107,7 +107,7 @@ test "an answer that is not UTF-8 is refused like any other" {
 }
 
 const LIB: str = "pub type Shape = | Circle(Float) | Dot\npub error Lost(where: String)\npub effect Net = Get(String) -> Shape | Try(Shape) -> Result<Int, Lost>\n"
-const USER: str = "import geo/shape\nimport geo/shape.{Net}\nfn ask() -> shape.Shape requires Net { Net.Get(\"a@b\") }\nfn attempt() -> Result<Int, shape.Lost> requires Net { Net.Try(shape.Circle(2.0)) }\nfn use(s: shape.Shape) -> Int { 1 }\n"
+const USER: str = "import geo/shape\nimport geo/shape {Net}\nfn ask() -> shape.Shape requires Net { Net.Get(\"a@b\") }\nfn attempt() -> Result<Int, shape.Lost> requires Net { Net.Try(shape.Circle(2.0)) }\nfn use(s: shape.Shape) -> Int { 1 }\n"
 
 fn user(args: Vec<str>, input: str) -> Played needs { std.os.Libc } { play([("w/main.telos", USER), ("w/geo/shape.telos", LIB)], args, input) }
 
@@ -175,6 +175,25 @@ test "compile reads standard input and writes standard output" {
         std.sys.Stdio.CaptureControl.feed_text("fn main() { 1 }\n")
         assert provide { rt.Code.None } { run(argv(["compile", "-", "-o", "-"])) } == 0
         assert std.sys.Stdio.CaptureControl.stdout_bytes()[0..8] == ir.MAGIC
+    }
+}
+
+test "a module path leads to files below the main file's folder only" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("w/geo.telos", "pub fn area() { 9 }\n")?
+        put("w/app/my shapes/v1.2/circle.telos", "pub fn area() { 4 }\n")?
+        put("w/app/geo.telos", "pub fn area() { 5 }\n")?
+        put("w/app/main.telos", "import \"my shapes/v1.2/circle\"\nimport geo {area}\nfn main() { circle.area() + area() }\n")?
+        assert printed(["run", "w/app/main.telos"]) == "0 9\n"
+        let folder = "telos looks for modules from the folder of the main file, so a path has names between slashes and no `.` or `..`"
+        for c in [
+            ("../geo", folder.clone()), ("./geo", folder.clone()), ("/w/geo", folder.clone()), ("a//geo", folder.clone()), ("geo/../../geo", folder.clone()), ("https://example.com/geo", "telos reads modules from files, not from URLs"), ("lost", "no file w/app/lost.telos")
+            ("geo.telos", "no file w/app/geo.telos.telos: leave out .telos")
+        ] {
+            put("w/app/main.telos", "import ${c.0} {area}\nfn main() { area() }\n")?
+            let said = printed(["check", "w/app/main.telos"])
+            assert said == "1 w/app/main.telos:1:8: error[unresolved-module]: cannot resolve module ${c.0}: ${c.1}\nw/app/main.telos: rejected\n"
+        }
     }
 }
 

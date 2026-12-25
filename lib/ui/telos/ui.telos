@@ -1,0 +1,489 @@
+// ui: composable views, typed messages and a render loop, in Telos.
+//
+// A translation of the core of Effect UI (@effect/ui): a component is a Model,
+// a message type, a pure `update` and a pure `view`. A view is written in a
+// small embedded DSL (statements answered by the `View<M>` effect) and builds a
+// value, a tree of `Node<M>` whose handlers turn DOM events into messages of
+// type `M`. Side effects are `Command`s that `update` returns and the runtime
+// performs. A child answers its parent through typed events (`Step.events`).
+//
+// The host boundary is the `Dom` effect: the loop in `mount` asks the host to
+// draw a handler-free tree (`Dom.Render`), waits for the next DOM event
+// (`Dom.Next`) and asks for commands (`Dom.Perform`). Handlers, messages,
+// update and view all stay inside Telos; only data crosses. See ../README.md.
+
+// --- views -----------------------------------------------------------------
+//
+// A view is written as statements, in the embedded-DSL style of spec §11: an
+// element function takes a body, and each statement in the body adds an
+// attribute, a handler or a child to the nearest enclosing element:
+//
+//     ui.li {
+//         ui.class("task")
+//         ui.on_click(send(ClickedEdit))
+//         ui.span { ui.text("Edit") }
+//     }
+//
+// The statements are requests of the `View<M>` effect; each element answers
+// those of its own body (`building`), so ordinary `if`, `for`, `let`, `match`
+// and function calls (a child component's view) work inside a view. The result
+// is still a value, `Node<M>`, which `render` lowers for the host.
+//
+// The body is a trailing closure (spec §3.1.1): `ui.li { ... }` is
+// `ui.li(fn { ... })`. Prefer it to the closure pipe (`{ ... } <- ui.li()`),
+// which the current runtime can run without the `View` handler inside `for` or
+// `if`: see "Language notes" in ../README.md.
+
+// What a DOM event reports: the target's value, the key pressed, the box's state.
+pub type Event = { value: String, key: String, checked: Bool }
+
+// A DOM event name and the function that turns its `Event` into a message, or none.
+pub type Handler<M> = { event: String, handle: fn(Event) -> M? }
+
+pub type Attr = { name: String, value: String }
+
+// A DOM property the host sets on the element (not an attribute).
+pub type Prop =
+    | Value(String)
+    | Checked(Bool)
+    | Disabled(Bool)
+
+pub type Element<M> = {
+    tag: String,
+    key: String,
+    attrs: List<Attr>,
+    props: List<Prop>,
+    handlers: List<Handler<M>>,
+    children: List<Node<M>>,
+}
+
+// A built view: text, an element, or several nodes in a row.
+pub type Node<M> =
+    | Text(String)
+    | El(Element<M>)
+    | Fragment(List<Node<M>>)
+
+// What a view's statements ask of the element they are in.
+pub effect View<M> =
+    | Child(node: Node<M>) -> Unit
+    | Attribute(attr: Attr) -> Unit
+    | Property(prop: Prop) -> Unit
+    | Listen(handler: Handler<M>) -> Unit
+    | Keyed(name: String) -> Unit
+    | Built -> Element<M>
+
+// Answers the statements of one element's body by collecting them. A repeated
+// attribute replaces the earlier one, so a body can override a default
+// (`ui.attr("type", "submit")` in a `ui.button()`).
+impl Building<M>(tag: String) for View<M> {
+    mut element: Element<M> = { tag: tag, key: "", attrs: [], props: [], handlers: [], children: [] }
+
+    Child(node) => {
+        element.children = [..element.children, node]
+    }
+    Attribute(a) => {
+        mut attrs: List<Attr> = []
+        for old in element.attrs {
+            old.name != a.name ? {
+                attrs = [..attrs, old]
+            }
+        }
+        element.attrs = [..attrs, a]
+    }
+    Property(given_prop) => {
+        element.props = [..element.props, given_prop]
+    }
+    Listen(h) => {
+        element.handlers = [..element.handlers, h]
+    }
+    Keyed(name) => {
+        element = { ..element, key: name }
+    }
+    Built => element
+}
+
+fn collect<M>(tag: String, body: fn() -> Unit requires View<M>) -> Element<M> {
+    {
+        body()
+        View.Built
+    } given Building(tag)
+}
+
+// Run a view and take what it drew, as one node. Attributes and handlers given
+// outside any element are dropped.
+pub fn build<M>(body: fn() -> Unit requires View<M>) -> Node<M> {
+    Fragment(collect("", body).children)
+}
+
+// An element: `body` adds its attributes, handlers and children.
+pub fn el<M>(tag: String, body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    View.Child(El(collect(tag, body)))
+}
+
+pub fn text<M>(content: String) -> Unit requires View<M> {
+    View.Child(Text(content))
+}
+
+// A node built elsewhere, e.g. with `build`.
+pub fn node<M>(n: Node<M>) -> Unit requires View<M> {
+    View.Child(n)
+}
+
+pub fn div<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("div", body)
+}
+pub fn span<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("span", body)
+}
+pub fn p<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("p", body)
+}
+pub fn input<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("input", body)
+}
+pub fn label<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("label", body)
+}
+pub fn form<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("form", body)
+}
+pub fn ul<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("ul", body)
+}
+pub fn li<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("li", body)
+}
+pub fn section<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("section", body)
+}
+pub fn header<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("header", body)
+}
+pub fn footer<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("footer", body)
+}
+pub fn main<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("main", body)
+}
+pub fn nav<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("nav", body)
+}
+pub fn h1<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("h1", body)
+}
+pub fn h2<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("h2", body)
+}
+pub fn strong<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("strong", body)
+}
+
+// A button that does not submit its form unless the body sets `type` to "submit".
+pub fn button<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("button", fn -> Unit requires View<M> {
+        attr("type", "button")
+        body()
+    })
+}
+
+// --- attributes and properties (statements in an element's body) ------------
+
+pub fn attr<M>(name: String, value: String) -> Unit requires View<M> {
+    View.Attribute({ name: name, value: value })
+}
+
+pub fn class<M>(name: String) -> Unit requires View<M> {
+    attr("class", name)
+}
+
+pub fn id<M>(name: String) -> Unit requires View<M> {
+    attr("id", name)
+}
+
+// `aria("pressed", "true")` sets `aria-pressed`.
+pub fn aria<M>(name: String, value: String) -> Unit requires View<M> {
+    attr("aria-{name}", value)
+}
+
+// Names the element among its siblings, so the host keeps its DOM (focus, caret) when the list changes.
+pub fn key<M>(name: String) -> Unit requires View<M> {
+    View.Keyed(name)
+}
+
+pub fn value<M>(text: String) -> Unit requires View<M> {
+    View.Property(Value(text))
+}
+
+pub fn checked<M>(on: Bool) -> Unit requires View<M> {
+    View.Property(Checked(on))
+}
+
+pub fn disabled<M>(off: Bool) -> Unit requires View<M> {
+    View.Property(Disabled(off))
+}
+
+// --- handlers (statements in an element's body) -----------------------------
+
+// The general form: `handle` sees the event and may answer with no message.
+pub fn on<M>(event: String, handle: fn(Event) -> M?) -> Unit requires View<M> {
+    View.Listen({ event: event, handle: handle })
+}
+
+pub fn on_click<M>(message: M) -> Unit requires View<M> {
+    on("click", fn(event: Event) -> M? {
+        Some(message)
+    })
+}
+
+// The form's submit; the host always prevents the page load.
+pub fn on_submit<M>(message: M) -> Unit requires View<M> {
+    on("submit", fn(event: Event) -> M? {
+        Some(message)
+    })
+}
+
+// Every edit of a text field, with its whole new value.
+pub fn on_input<M>(message: fn(String) -> M) -> Unit requires View<M> {
+    on("input", fn(event: Event) -> M? {
+        Some(message(event.value))
+    })
+}
+
+// A checkbox's new state.
+pub fn on_toggle<M>(message: fn(Bool) -> M) -> Unit requires View<M> {
+    on("change", fn(event: Event) -> M? {
+        Some(message(event.checked))
+    })
+}
+
+// A key press, named as `KeyboardEvent.key` names it; `None` ignores the key.
+pub fn on_key<M>(message: fn(String) -> M?) -> Unit requires View<M> {
+    on("keydown", fn(event: Event) -> M? {
+        message(event.key)
+    })
+}
+
+// Focus leaving the element or anything inside it.
+pub fn on_blur<M>(message: M) -> Unit requires View<M> {
+    on("focusout", fn(event: Event) -> M? {
+        Some(message)
+    })
+}
+
+// --- update ----------------------------------------------------------------
+
+// Work the runtime does for `update`, after the next render.
+pub type Command =
+    | Focus(String)
+
+// What `update` returns: the next Model, the events a child reports to its parent
+// (in order) and the commands to perform.
+pub type Step<S, E> = { model: S, events: List<E>, commands: List<Command> }
+
+// A Step with the next Model and nothing else (Effect UI's `$.set`); pipe on
+// `emit`, `focus` or `command` to add more.
+pub fn set<S, E>(model: S) -> Step<S, E> {
+    { model: model, events: [], commands: [] }
+}
+
+pub fn emit<S, E>(step: Step<S, E>, event: E) -> Step<S, E> {
+    { ..step, events: [..step.events, event] }
+}
+
+pub fn command<S, E>(step: Step<S, E>, c: Command) -> Step<S, E> {
+    { ..step, commands: [..step.commands, c] }
+}
+
+pub fn focus<S, E>(step: Step<S, E>, element_id: String) -> Step<S, E> {
+    command(step, Focus(element_id))
+}
+
+// Run `next` on the step's Model, keeping the commands of both and `next`'s events after the step's.
+pub fn then<S, E>(step: Step<S, E>, next: fn(S) -> Step<S, E>) -> Step<S, E> {
+    let after = next(step.model)
+    {
+        model: after.model,
+        events: [..step.events, ..after.events],
+        commands: [..step.commands, ..after.commands],
+    }
+}
+
+// A parent takes over a child's step: `model` is the parent's new Model, the
+// child's commands are kept and its events are handled one at a time, in order,
+// by `on_event`.
+// (The type parameters avoid Step's own names, S and E: see "Language notes"
+// in ../README.md.)
+pub fn adopt<P, D, C, F>(child_step: Step<C, D>, parent_model: P, on_event: fn(P, D) -> Step<P, F>) -> Step<P, F> {
+    mut step: Step<P, F> = { model: parent_model, events: [], commands: child_step.commands }
+    for event in child_step.events {
+        step = then(step, fn(current: P) -> Step<P, F> {
+            on_event(current, event)
+        })
+    }
+    step
+}
+
+// --- keyed children --------------------------------------------------------
+
+// A child component's Model, under the key its parent renders it with.
+pub type Child<S> = { key: String, model: S }
+
+pub fn child<S>(children: List<Child<S>>, key: String) -> S? {
+    for c in children {
+        c.key == key ? {
+            return Some(c.model)
+        }
+    }
+    None
+}
+
+// The children for exactly `keys`, in that order: existing Models are kept, a new
+// key starts from `start_child(key)` and a key no longer listed is dropped (it unmounts).
+// Listing a key that the view does not draw keeps its Model alive.
+pub fn keep<S>(children: List<Child<S>>, keys: List<String>, start_child: fn(String) -> S) -> List<Child<S>> {
+    mut out: List<Child<S>> = []
+    for k in keys {
+        let model = match child(children, k) {
+            Some(existing) => existing
+            None => start_child(k)
+        }
+        out = [..out, { key: k, model: model }]
+    }
+    out
+}
+
+// Update the child at `key` with `update_child`; an unknown key changes nothing.
+pub fn forward<C, F>(children: List<Child<C>>, key: String, update_child: fn(C) -> Step<C, F>) -> Step<List<Child<C>>, F> {
+    mut out: List<Child<C>> = []
+    mut events: List<F> = []
+    mut commands: List<Command> = []
+    for c in children {
+        c.key == key ? {
+            let step = update_child(c.model)
+            events = step.events
+            commands = step.commands
+            out = [..out, { key: c.key, model: step.model }]
+        } ?? {
+            out = [..out, c]
+        }
+    }
+    { model: out, events: events, commands: commands }
+}
+
+// --- the host boundary -----------------------------------------------------
+
+// An event as the host reports it: which handler (by its number in the last render) and what happened.
+pub type DomEvent = { handler: Int, value: String, key: String, checked: Bool }
+
+pub type Listener = { event: String, handler: Int }
+
+pub type HostElement = {
+    tag: String,
+    key: String,
+    attrs: List<Attr>,
+    props: List<Prop>,
+    listeners: List<Listener>,
+    children: List<HostNode>,
+}
+
+// A view with its handlers replaced by numbers: what the host draws.
+pub type HostNode =
+    | HostText(String)
+    | HostEl(HostElement)
+
+pub effect Dom =
+    | Render(nodes: List<HostNode>) -> Unit
+    | Next -> DomEvent
+    | Perform(command: Command) -> Unit
+
+// The host's nodes for `node` and the handlers it numbers, after the `handlers` numbered before.
+pub type Lowered<M> = { nodes: List<HostNode>, handlers: List<Handler<M>> }
+
+fn lower<M>(nodes: List<Node<M>>, handlers: List<Handler<M>>, first: Int) -> Lowered<M> {
+    mut out: List<HostNode> = []
+    mut numbered = handlers
+    for node in nodes {
+        match node {
+            Text(content) => {
+                out = [..out, HostText(content)]
+            }
+            Fragment(inner) => {
+                let lowered = lower(inner, numbered, first)
+                out = [..out, ..lowered.nodes]
+                numbered = lowered.handlers
+            }
+            El(e) => {
+                mut listeners: List<Listener> = []
+                for h in e.handlers {
+                    listeners = [..listeners, { event: h.event, handler: first + List.length(numbered) }]
+                    numbered = [..numbered, h]
+                }
+                let inner = lower(e.children, numbered, first)
+                numbered = inner.handlers
+                out = [..out, HostEl({
+                    tag: e.tag,
+                    key: e.key,
+                    attrs: e.attrs,
+                    props: e.props,
+                    listeners: listeners,
+                    children: inner.nodes,
+                })]
+            }
+        }
+    }
+    { nodes: out, handlers: numbered }
+}
+
+// The host's tree for a view and its handlers, numbered from 0 in document order.
+pub fn render<M>(tree: Node<M>) -> Lowered<M> {
+    lower([tree], [], 0)
+}
+
+// The message a host event asks for, if its handler is in `handlers` and answers one.
+pub fn dispatch<M>(handlers: List<Handler<M>>, event: DomEvent) -> M? {
+    event.handler < 0 || event.handler >= List.length(handlers) ? {
+        return None
+    }
+    let handler = handlers[event.handler]
+    let handle = handler.handle
+    handle({ value: event.value, key: event.key, checked: event.checked })
+}
+
+// One render and the first message it accepts. A caller can start the next
+// frame at next_id to prevent queued events from reaching replacement children.
+pub type Input<M> = { message: M, next_id: Int }
+
+pub fn frame<M>(tree: Node<M>, commands: List<Command>, first: Int) -> Input<M> requires Dom {
+    let drawn = lower([tree], [], first)
+    Dom.Render(drawn.nodes)
+    for c in commands {
+        Dom.Perform(c)
+    }
+    loop {
+        let event = Dom.Next
+        match dispatch(drawn.handlers, { ..event, handler: event.handler - first }) {
+            Some(m) => {
+                return { message: m, next_id: first + List.length(drawn.handlers) }
+            }
+            None => {}
+        }
+    }
+}
+
+// Run a root component until the host stops the execution: draw `view(model)`,
+// perform the step's commands, wait for an event, and give its message to
+// `update`. The root has no parent, so its events are dropped.
+pub fn mount<S, M, E>(first: Step<S, E>, step_with: fn(S, M) -> Step<S, E>, draw: fn(S) -> Unit requires View<M>) -> Unit requires Dom {
+    mut model = first.model
+    mut commands = first.commands
+    loop {
+        let current = model
+        let tree = build(fn -> Unit requires View<M> {
+            draw(current)
+        })
+        let input = frame(tree, commands, 0)
+        let step = step_with(model, input.message)
+        model = step.model
+        commands = step.commands
+    }
+}

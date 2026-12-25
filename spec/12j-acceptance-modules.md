@@ -25,6 +25,8 @@ fn check() {
 | Call the static counter example twice | Each call returns `(10, 11)`. No setup occurs at import. |
 | Re-export `Counter` and import it under another qualifier | One installation satisfies requests through both paths. |
 | Import a private member, collide two local names, form a cycle or use a wildcard | Reject during static checking. |
+| Import `https://example.com/geo.telos?v=2` as `geo`, or `"my shapes/circle"` | Ask the host for that exact text. |
+| Import `geo@1.2` or `web/match` without `as` or a list | Reject, and ask for an `as`. |
 | `import std`, then `std.list.map` and `std.json.Json` | The same functions and types as through `import std/list` and `import std/json`. No other standard module is loaded. |
 | Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
@@ -37,7 +39,7 @@ fn check() {
 | Declare `Equal<Point>` in the main file for a transparent `Point(Int, Int)` | Reject it: `Point` has the one derived from its shape. |
 | Require `Host` in that `Clock` when an imported function that uses `Clock` declares `requires {}` | Reject it at the main file's declaration. |
 | Import a module that replaces `Clock` | Reject the import's implementation. Run as the main file, the module is accepted. |
-| Call `count([1, 2])` without importing `std/iterate`, then with `import std/iterate.{count}` | Reject the first as an unknown name. Return `2` for the second. |
+| Call `count([1, 2])` without importing `std/iterate`, then with `import std/iterate {count}` | Reject the first as an unknown name. Return `2` for the second. |
 | `for (i, x) in enumerate(take(Naturals, 2))` with `std/iterate` imported and an infinite user source `Naturals` | Visit `(0, 0)` and `(1, 1)`; request no item of `Naturals` past the second. |
 | Pass a function that requires `Counter` to `std/iterate`'s `map` | Store the function without requiring `Counter`. Require `Counter` at traversal, and reject a pure consumer that supplies no handler. |
 | Evaluate `check()` and then `apply("absent", "hello") given Fixture` | Return `Ok("hello")` and `Err(LoadError("absent", "missing"))`. Neither call needs a host loader. |

@@ -12,7 +12,7 @@ and the host. Reject unresolved paths and, in this revision, import cycles. Mutu
 recursive functions in one module remain legal. The path `std` and the paths under `std/`
 are reserved for the standard library: the implementation supplies them in every host, the
 host is never asked for one and cannot replace one, and a `std/` path the library lacks is
-unresolved.
+unresolved. So is a path that starts with `std.`, which would read like one of them.
 The canonical implementations a `std/` module declares (for example `std/iterate`'s
 `Iterate` evidence for its views, §2.2) take part in §5.6 selection wherever the module
 is imported, like any module's; its opaque types are owned by the module, so no other
@@ -30,7 +30,7 @@ pub fn pair() {
 
 ```telos
 // counters/local.telos
-import counters.{Counter}
+import counters {Counter}
 
 pub impl CountingFrom(start: Int) for Counter {
     mut current = start
@@ -80,7 +80,7 @@ impl Clock {
 
 ```telos
 // report.telos
-import clock.{Clock}
+import clock {Clock}
 
 pub fn stamp() {
     Clock.Now
@@ -89,7 +89,7 @@ pub fn stamp() {
 
 ```telos
 // app.telos
-import clock.{Clock}
+import clock {Clock}
 import report
 
 impl Clock {
@@ -107,16 +107,44 @@ canonical implementation of an effect it doesn't own.
 
 #### Names and visibility
 
-**Proposed syntax.** Write a slash-separated path of identifiers without an extension.
-A qualified import binds the final segment unless renamed with `as`. A selective import
-binds only the listed public names. The following alternatives each bring the same
-installer into reach.
+**Proposed syntax.** An import has two forms. A qualified import binds one name for the
+module. A selective import binds only the listed public names, and no name for the module.
+The following alternatives each bring the same installer into reach.
 
 ```telos
 import counters/local // local.CountingFrom
 import counters/local as provider // provider.CountingFrom
-import counters/local.{CountingFrom} // CountingFrom
+import counters/local {CountingFrom} // CountingFrom
 ```
+
+The path is one text on the line of the `import`. It ends before the first white space or
+`{`, so a URL needs nothing special and a `//` inside it starts no comment. A path that holds
+white space, a quote or a `{`, or starts with `//`, is written as a string literal, with the
+escapes of one and without interpolation. Telos gives the text to the host as it is and
+attaches no meaning to its slashes, dots or scheme. Whether two texts lead to one module is
+the host's answer.
+
+```telos
+import https://example.com/geo.telos // geo.area
+import https://example.com/geo?v=2 as latest // latest.area
+import "my shapes/circle" {area} // area
+```
+
+A qualified import takes its name from `as`. Without one, the name is what follows the last
+`/` or `.` of the path, after a final `.telos` is dropped. That must be a lower-case
+identifier that isn't a keyword, and a path with a `?` or a `#` gives no name. Reject an
+import that needs an `as` and has none. A selective import never needs one. Reject an `as`
+beside a list.
+
+| Path | Name |
+| --- | --- |
+| `std/list`, `geo.list`, `../list`, `https://example.com/list.telos` | `list` |
+| `https://example.com/list/`, `..`, `list?v=2`, `list@1.2`, `my-list`, `List` | needs `as` |
+
+**The older spelling.** Programs from before this rule write a dot before the list,
+`import counters/local.{CountingFrom}`. Accept that spelling with the same meaning. A
+formatter should write the newer one. A single `.` right before the `{` is therefore never
+part of a path.
 
 The path `std` names the whole standard library as one module, with each `std/NAME` as its
 member `NAME`. A program then writes `std.list.map`, and `std.json.Json` in a type.
@@ -135,7 +163,7 @@ part in §5.6 selection, and costs, what imports of those modules would. A `pub 
 gives other modules every member, so it brings them all.
 
 Declarations and imports are private by default. Prefix a declaration with `pub` to
-export it. A re-export such as `pub import counters/local.{CountingFrom}` also binds
+export it. A re-export such as `pub import counters/local {CountingFrom}` also binds
 the name locally. A public qualified import exports its qualifier. Reject wildcard
 imports, missing or private members and conflicting bindings. A directory grants no
 special access to its descendants. A host may designate a private entry function such
@@ -192,7 +220,7 @@ pub effect Module<T> =
 ```
 
 ```telos
-import std/module.{Module, LoadError}
+import std/module {Module, LoadError}
 
 type Plugin = {
     name: String,
@@ -218,8 +246,8 @@ exports by name. Ignore additional exports. For a direct installer contract, use
 the public value named `Install`. A record can select other names or several installers.
 
 ```telos
-import std/module.{Module, LoadError}
-import counters.{Counter, pair}
+import std/module {Module, LoadError}
+import counters {Counter, pair}
 
 fn sample(path: String) -> Result<(Int, Int), LoadError> requires Module<Impl<Int, Counter>> {
     let provider: Impl<Int, Counter> = Module.Load(path)!

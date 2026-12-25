@@ -58,24 +58,30 @@ describe("REPL engine", () => {
   it("imports the standard library", async () => {
     const repl = newEngine();
     expect(
-      await repl.submit("import std/list.{sort}\nimport std/iterate.{first}\nimport std/option"),
+      await repl.submit("import std/list {sort}\nimport std/iterate {first}\nimport std/option"),
     ).toEqual({
       type: "defined",
-      names: ["std/list.{sort}", "std/iterate.{first}", "std/option"],
+      names: ["std/list {sort}", "std/iterate {first}", "std/option"],
     });
     expect(text(await repl.submit("option.unwrap_or(first(sort([3, 1, 2])), 0)"))).toBe("1");
     // Imports and declarations in one input; a program's own `map` beside option.map.
     expect(
       await repl.submit(
-        "import std/int.{pow, NegativeExponent}\nfn map(n: Int) -> Result<Int, NegativeExponent> { pow(n, 2) }",
+        "import std/int {pow, NegativeExponent}\nfn map(n: Int) -> Result<Int, NegativeExponent> { pow(n, 2) }",
       ),
-    ).toEqual({ type: "defined", names: ["std/int.{pow, NegativeExponent}", "map"] });
+    ).toEqual({ type: "defined", names: ["std/int {pow, NegativeExponent}", "map"] });
     expect(text(await repl.submit("(map(3), option.map(Some(2), fn(x: Int) { x + 1 }))"))).toBe(
       "(Ok(9), Some(3))",
     );
     expect(text(await repl.submit("pow(2, -1)"))).toBe("Err(NegativeExponent(-1))");
     // The same import again replaces itself.
     expect((await repl.submit("import std/option")).type).toBe("defined");
+    expect(repl.definitions().filter((d) => d.kind === "import")).toHaveLength(4);
+    // So does its older spelling.
+    expect(await repl.submit("import std/list.{ sort } // sorted")).toEqual({
+      type: "defined",
+      names: ["std/list {sort}"],
+    });
     expect(repl.definitions().filter((d) => d.kind === "import")).toHaveLength(4);
     // An expression's error is located in the input, not in the composed session.
     const e = errorOf(await repl.submit("option.unwrap_or(1, 2)"));
@@ -97,7 +103,7 @@ describe("REPL engine", () => {
 
   it("takes an answer in a session with imports, one of its own constructors too", async () => {
     const repl = newEngine();
-    await repl.submit("import std/list.{sort}");
+    await repl.submit("import std/list {sort}");
     await repl.submit(
       "type Door =\n    | Open\n    | Ajar(Int)\neffect Ask<T> =\n    | Numbers -> List<Int>\n    | Any -> T",
     );
@@ -122,6 +128,8 @@ describe("REPL engine", () => {
     expect(missing.line).toBe(1);
     const file = errorOf(await repl.submit("import util/strings"));
     expect(file.message).toContain("the REPL imports only the standard library");
+    const url = errorOf(await repl.submit("import https://example.com/geo // the maps"));
+    expect(url.message).toContain("cannot resolve module https://example.com/geo:");
     expect(repl.definitions()).toEqual([]);
     expect(text(await repl.submit("1 + 1"))).toBe("2");
   });

@@ -271,8 +271,13 @@ fn name_of(d: ast.Decl, source: core.Source) -> str {
     d.name().name.clone()
 }
 
-/// `std/iterate.{first}`.
-fn import_name(i: ast.Import, source: core.Source) -> str { collapsed((source.slice(i.span) ?? "").replace("import ", "").replace("pub ", "")).replace("{ ", "{").replace(" }", "}") }
+/// `std/iterate {first}`, `counters as c`.
+fn import_name(i: ast.Import, source: core.Source) -> str {
+    let path = source.slice(i.place) ?? ""
+    if i.items is .Some(items) { return "$path {${std.text.join([if x.alias is .Some(a) { "${x.name.name} as ${a.name}" } else { x.name.name.clone() } for x in items], ", ")}}" }
+    if i.name is .Some(n) { if n.span.start >= i.place.end { return "$path as ${n.name}" } }
+    path
+}
 
 /// Split definitions into declarations and imports. Each starts a line (the parser wants that) and
 /// goes on to the next; the first takes the comments before it.

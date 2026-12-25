@@ -308,12 +308,12 @@ depends = ["deps", "build:wasm"]
 raw = true
 run = "node examples/checkers/checkers.ts"
 
-# --- standard library (std/) ------------------------------------------------------
-# std/*.telos is built into blood/modules: the CLI and the Wasm module answer
-# `import std/...` themselves. See std/README.md.
+# --- standard library (lib/std/) ------------------------------------------------------
+# lib/std/*.telos is built into blood/modules: the CLI and the Wasm module answer
+# `import std/...` themselves. See lib/std/README.md.
 
 [tasks."std:test"]
-description = "Check every std/ module and run test/std, test/lang and examples/std through the CLI and the Wasm module (filters: `mise run std:test option list`)"
+description = "Check every lib/std module and run test/std, test/lang and examples/std through the CLI and the Wasm module (filters: `mise run std:test option list`)"
 depends = ["deps", "build:telos", "build:wasm"]
 run = "node scripts/std-test.ts"
 
@@ -504,21 +504,21 @@ depends = ["deps", "wasm:artifact:compiler"]
 run = "bun repl/build.ts"
 
 [tasks."ui:build"]
-description = "Bundle the Telos UI prototype (ui/, the task list demo) into dist/ui"
+description = "Bundle the Telos UI prototype (lib/ui/, the task list demo) into dist/ui"
 depends = ["deps", "wasm:artifact"]
-run = "bun ui/build.ts"
+run = "bun lib/ui/build.ts"
 
 [tasks."ui:serve"]
 description = "Build and serve the Telos UI prototype on http://127.0.0.1:4180/ (PORT overrides)"
 depends = ["deps", "wasm:artifact"]
-run = "bun ui/serve.ts"
+run = "bun lib/ui/serve.ts"
 
 [tasks."ui:e2e"]
 description = "Build the Telos UI prototype and drive it in headless Chromium (CHROME names another browser)"
 depends = ["deps", "deps:chromium", "wasm:artifact"]
 run = [
-  "bun ui/build.ts",
-  """CHROME="${CHROME:-$(cd editors/github && node -p 'require("playwright-core").chromium.executablePath()')}" node ui/e2e.ts""",
+  "bun lib/ui/build.ts",
+  """CHROME="${CHROME:-$(cd editors/github && node -p 'require("playwright-core").chromium.executablePath()')}" node lib/ui/e2e.ts""",
 ]
 
 [tasks."build:site"]

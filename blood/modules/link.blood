@@ -78,7 +78,7 @@ pub struct Rejected {
 
 /// Render a diagnostic of the linked program (the checker's or the runtime's) in the module it points
 /// into, with linked names written as their modules spell them: `f` inside its own module, `util.f`
-/// (the id's last segment) elsewhere.
+/// (`short_name` of its id) elsewhere.
 pub fn Linked.render(l: Linked, d: core.Diagnostic) -> str {
     let at: Option<u32> = if d.span is .Some(s) { .Some(s.start) } else { .None }
     let shown = d.clone()
@@ -144,7 +144,7 @@ fn Linked.pasteable(l: Linked, text: str, here: u64, mut hidden: Vec<str>) -> st
         } }
         let linked = "${p.name}@${p.id}"
         if !hidden.contains(linked) { hidden.push(move linked) }
-        out.push("${last_segment(p.id)}.${p.name}")
+        out.push("${short_name(p.id)}.${p.name}")
     }
     out
 }
@@ -232,7 +232,7 @@ pub fn source_names(text: str, here: str, ids: Vec<str>) -> str {
         out.push(p.before)
         if p.id.is_empty() { continue }
         if p.id != here {
-            out.push(last_segment(p.id))
+            out.push(short_name(p.id))
             out.push(".")
         }
         out.push(p.name)
@@ -240,28 +240,15 @@ pub fn source_names(text: str, here: str, ids: Vec<str>) -> str {
     out
 }
 
-fn last_segment(id: str) -> str {
+/// What messages call the module `id`: the name that an import of it gives, or its last segment.
+pub fn short_name(id: str) -> str {
+    if syntax.module_name(id) is .Some(at) { return id[at.0..at.1].clone() }
     let i = id.len()
     while i > 0 && id.byte(i - 1) != '/' { i -= 1 }
     id[i..].clone()
 }
 
 // --- the tree's helpers ---------------------------------------------------------------
-
-/// The path as written, segments joined by `/`: the specifier a host resolves.
-pub fn ast.Import.specifier(i: ast.Import) -> str {
-    let out: str = ""
-    for k in 0..i.path.len() {
-        if k > 0 { out.push("/") }
-        out.push(i.path[k].name)
-    }
-    out
-}
-
-pub fn ast.Import.path_span(i: ast.Import) -> core.Span {
-    if i.path.is_empty() { return i.span }
-    i.path[0].span.cover(i.path[i.path.len() - 1].span)
-}
 
 /// Whether other modules can name the declaration.
 pub fn ast.Visibility.is_public(v: ast.Visibility) -> bool { !(v is .Private) }
@@ -392,7 +379,9 @@ fn bind(mut table: Map<str, Binding>, name: ast.Ident, new: Binding, mut out: Ve
         (old.qualifier.is_some() && new.qualifier.is_some() && old.qualifier != new.qualifier) ||
         (old.qualifier.is_some() && new.value.is_some()) || (old.value.is_some() && new.qualifier.is_some())
     if clash {
-        out.push(error(DUPLICATE_BINDING, "${name.name} is bound twice in this module", name.span))
+        let d = error(DUPLICATE_BINDING, "${name.name} is bound twice in this module", name.span)
+        if new.qualifier.is_some() { d.advise(core.Advice { help: [core.Help { message: "write `as` and another name after the path to call this module something else" }] }) }
+        out.push(move d)
         return
     }
     if old.value.is_none() {
@@ -650,7 +639,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
                 for item in items {
                     if public_member(names, ids, target, item.name.name, item.name.span, mut t.out) is .Some(b) { t.add(item.alias ?? item.name.clone(), b, public) }
                 }
-            } else { t.add(i.alias ?? i.path[i.path.len() - 1].clone(), Binding { qualifier: .Some(target) }, public) }
+            } else if i.name is .Some(name) { t.add(name.clone(), Binding { qualifier: .Some(target) }, public) }
         }
         names[m] = std.mem.replace(mut t.table, Names { scope: Map.new(), exports: Map.new() })
     }
