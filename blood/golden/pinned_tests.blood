@@ -1,0 +1,83 @@
+/// The pinned artifact of format version 5, and several runs of one program at a time (telos-runtime's
+/// tests/program_reuse.rs), which read programs that tools/golden.py checks too.
+namespace embed
+
+/// The text of a program of golden/programs.
+fn saved(file: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.NotFound } {
+    let all = std.sys.Fs.read_text("golden/programs/$file.txt")?
+    let rest = std.text.split_once(all, "\n=== $name\n")?.after.clone()
+    std.text.split_once(rest, "\n=== ")?.before.clone()
+}
+
+fn called(p: Program, entry: str, arg: HostValue) -> str { match (try p.call(entry, [arg.clone()])) { .Ok(v) => v.display(), .Err(e) => e.message() } }
+
+test "format version 5 is pinned" {
+    provide { std.sys.Host } {
+        let bytes = std.sys.Fs.read("golden/pinned/v5.telosc")?
+        assert bytes[8] == 5 && ir.FORMAT_VERSION == 5
+        assert ir.encode(ir.decode(bytes)?)? == bytes
+        assert artifact_of(std.sys.Fs.read_text("golden/pinned/v5.telos")?)? == bytes
+        let p = Program.load(bytes)?
+        assert called(p, "discard", .Bool(true)) == "()" && called(p, "discard", .Bool(false)) == "()"
+        assert called(p, "area", HostValue.int(3)) == "9"
+        assert called(p, "count", HostValue.string("a")) == "2" && called(p, "count", HostValue.string("b")) == "0"
+        assert called(p, "checksum", .List([HostValue.int(97), HostValue.int(98)])) == "1294271946"
+        assert called(p, "turned", .List([HostValue.int(1), HostValue.int(2), HostValue.int(3)])) == "[3, 2, 1]"
+        assert called(p, "level", HostValue.int(200)) == "72"
+        assert called(p, "level", HostValue.int(256)).contains("UInt8")
+        let x = p.start("main", [], ["Ask"], no_limits())?
+        assert next(mut x) == "suspended 0 Ask.Question @0"
+        assert answered(mut x, 0, HostValue.int(4)) == "ok"
+        assert next(mut x) == "done 16"
+    }
+}
+
+/// A run that a host drives in steps: what it asked for, then how it ended.
+struct Driven { x: Execution, seen: str, over: bool }
+
+/// Take one step, answering a request with its argument plus one.
+fn Driven.step(mut d: Driven, budget: u64) {
+    if d.over { return }
+    match (try d.x.step(budget)) {
+        .Ok(.Paused) => {}
+        .Ok(.Suspended(o)) => {
+            let n: i64 = 0
+            if o.request.args[0] is .Int(i) { n = i.to_i64() ?? 0 }
+            d.seen.push("${o.request.effect}.${o.request.op}($n) ")
+            assert answered(mut d.x, o.token.index, HostValue.int(n + 1)) == "ok"
+        }
+        .Ok(p) => { d.seen.push(shown(p)); d.over = true }
+        .Err(e) => { d.seen.push(e.message()); d.over = true }
+    }
+}
+
+fn driven(p: Program, entry: str) -> Driven fails { CallError } { Driven { x: p.start(entry, [], p.effects(), no_limits())?, seen: "", over: false } }
+
+const ENTRIES: [(str, str); 12] = [
+    ("read_closure_a", "done 6"), ("read_closure_b", "done 6"), ("read_clause_a", "done 11"), ("read_clause_b", "done 22")
+    ("write_clause_a", "done (204, 103)"), ("write_clause_b", "done (6, 6)"), ("write_lambda", "done 7")
+    ("host_mixed", "Host.Ping(1) Host.Ping(10) Host.Ping(30) Host.Ping(20) done 52068"), ("gc_loop", "done 20703")
+    ("gc_clause_loop", "done 152308"), ("resume_branchy", "done 3015"), ("resume_nested", "done (0, 2010)")
+]
+
+test "runs of one program do not see each other" {
+    provide { std.sys.Host } {
+        let p = Program.from_checked(compiled(saved("telos-runtime", "program_reuse-9bf67362")?)?)?
+        let often = p.clone()
+        often.collect_always()
+        for (first, want) in ENTRIES {
+            for (second, other) in ENTRIES {
+                for budget in [1u64, 7, std.u64.MAX] {
+                    let a = driven(often, first)?
+                    let b = driven(p, second)?
+                    while !(a.over && b.over) {
+                        a.step(budget)
+                        b.step(budget)
+                    }
+                    assert a.seen == want
+                    assert b.seen == other
+                }
+            }
+        }
+    }
+}
