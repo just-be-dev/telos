@@ -75,6 +75,10 @@ fn idle_fiber() -> Fiber {
 }
 
 struct Task {
+    /// How many tasks the run had made before it. A slot is used again once its scope is over, so ids don't tell.
+    born: u64 = 0
+    /// How many tasks had its slot before it (`task_ref`).
+    uses: u64 = 0
     /// The fork indices from the root down; the root is `0`, its second child `0.1`.
     path: Vec<u32>
     /// The scope this task was forked into, or `NO_TASK` for the root.
@@ -94,15 +98,15 @@ struct Task {
     joiners: Vec<(u64, u64)>
     /// Its own span while it runs, in a traced run.
     span: u64
-    /// Whether its resolver was called, also after its scope closed.
-    resolved: bool = false
-    /// Of a delegated task: the function that makes its resolver's answers, and a wait of whoever has the resolver, as last
-    /// looked up (delegate.blood).
-    outcome: u64 = 0
+    /// Whether it has a resolver that wasn't called yet, also after its scope closed.
+    resolver: bool = false
+    /// A wait of whoever has the resolver, as last looked up (delegate.blood).
     held: u64 = NO_WAIT
 }
 
 struct TaskScope {
+    /// How many scopes had its slot before it (`scope_ref`).
+    uses: u64 = 0
     owner: u64
     children: Vec<u64>
     live: u64
@@ -156,15 +160,24 @@ pub struct Sched {
     tasks: Vec<Task>
     scopes: Vec<TaskScope>
     mailboxes: Vec<Mailbox>
+    /// Slots of what is over, to be used again; `free_services` has the first mailbox of each.
+    free_tasks: Vec<u64>
+    free_scopes: Vec<u64>
+    free_services: Vec<u64>
+    /// How many tasks were made.
+    born: u64
     ready: Vec<u64>
     ready_at: u64
     current: u64
-    woken: Vec<u64>
+    /// Which was born when, and the task.
+    woken: Vec<(u64, u64)>
     inbox: Vec<HostEvent>
     /// Outstanding host requests, in issue order.
     pub host: Vec<HostWait>
     /// The delegated tasks that nobody resolved yet.
     delegated: Vec<u64>
+    /// The function that makes the resolvers' answers (syntax/library.blood).
+    outcome: u64
     /// By the instruction in front of which code waits, what it may still read (delegate.blood). `live` is the last unit's.
     reads: Map<u64, Vec<u64>>
     outer: Map<u64, Vec<(u64, u64)>>
@@ -180,8 +193,8 @@ pub struct Sched {
 
 fn Sched.new() -> Sched {
     Sched {
-        forked: false, tasks: [], scopes: [], mailboxes: [], ready: [], ready_at: 0, current: NO_TASK, woken: [], inbox: []
-        host: [], delegated: [], reads: Map.new(), outer: Map.new(), live: .None, next_request: 0, issued: [], withdrawn: [], failing: .None
+        forked: false, tasks: [], scopes: [], mailboxes: [], free_tasks: [], free_scopes: [], free_services: [], born: 0, ready: [], ready_at: 0, current: NO_TASK, woken: [], inbox: []
+        host: [], delegated: [], outcome: 0, reads: Map.new(), outer: Map.new(), live: .None, next_request: 0, issued: [], withdrawn: [], failing: .None
     }
 }
 
@@ -197,11 +210,47 @@ fn new_task(move path: Vec<u32>, scope: u64, move fiber: Fiber, state: u64) -> T
     }
 }
 
+fn add_task(mut m: Machine, move task: Task) -> u64 {
+    let t = move task
+    t.born = m.sched.born
+    m.sched.born += 1
+    if (try m.sched.free_tasks.pop()).ok() is .Some(id) {
+        // Keys of the task before stay stale.
+        t.generation = m.sched.tasks[id].generation
+        t.uses = m.sched.tasks[id].uses + 1
+        m.sched.tasks[id] = move t
+        return id
+    }
+    m.sched.tasks.push(move t)
+    m.sched.tasks.len() - 1
+}
+
 fn spawn(mut m: Machine, move path: Vec<u32>, scope: u64, move fiber: Fiber) -> u64 {
-    let id = m.sched.tasks.len()
-    m.sched.tasks.push(new_task(move path, scope, move fiber, TS_READY))
+    let id = add_task(mut m, new_task(move path, scope, move fiber, TS_READY))
     m.sched.ready.push(id)
     id
+}
+
+/// A slot isn't used again after this many times, which is what a value has room for.
+const MAX_USES: u64 = 0x3_FFFF
+
+/// What a value holds of task `id` (`B_TASK_HANDLE`, `B_RESOLVE`).
+fn task_ref(m: Machine, id: u64) -> u64 { id | (m.sched.tasks[id].uses << 32) }
+
+/// The task of a reference, or `NO_TASK` if another one has its slot now.
+fn task_at(m: Machine, r: u64) -> u64 {
+    let id = r & 0xFFFF_FFFF
+    if m.sched.tasks[id].uses == r >> 32 { id } else { NO_TASK }
+}
+
+/// What a value holds of an open scope.
+fn scope_ref(m: Machine, id: u64) -> u64 { id | (m.sched.scopes[id].uses << 32) }
+
+/// The tasks in creation order.
+fn tasks_by_age(m: Machine) -> Vec<u64> {
+    let out = [(m.sched.tasks[t].born, t) for t in 0..m.sched.tasks.len()]
+    out.sort()
+    [x.1 for x in out]
 }
 
 /// A task's path as text (`0.1.0`).
@@ -271,7 +320,7 @@ fn settle(mut m: Machine, key: u64, w: Wake) -> bool {
     let t = key >> 32
     m.sched.tasks[t].state = TS_READY
     m.sched.tasks[t].resume = w
-    m.sched.woken.push(t)
+    m.sched.woken.push((m.sched.tasks[t].born, t))
     true
 }
 
@@ -281,7 +330,7 @@ fn flush(mut m: Machine) {
     m.sched.woken.sort()
     let last = NO_TASK
     for i in 0..m.sched.woken.len() {
-        let t = m.sched.woken[i]
+        let t = m.sched.woken[i].1
         if t != last { m.sched.ready.push(t) }
         last = t
     }
@@ -314,7 +363,7 @@ fn request_cancel(mut m: Machine, root: u64, now: bool) {
             m.sched.tasks[id].generation = next_generation(m, id)
             m.sched.tasks[id].state = TS_READY
             m.sched.tasks[id].resume = wake_of(W_CANCELLED)
-            m.sched.woken.push(id)
+            m.sched.woken.push((m.sched.tasks[id].born, id))
         }
         for i in 0..m.sched.tasks[id].scopes.len() {
             let s = m.sched.tasks[id].scopes[i]
@@ -346,8 +395,13 @@ fn take_cancellation(mut m: Machine, id: u64) -> bool {
 
 fn open_scope(mut m: Machine, masked: bool) -> u64 fails { Trap } {
     let owner = current_task(mut m)?
+    let scope = TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masked || masking(m) }
     let id = m.sched.scopes.len()
-    m.sched.scopes.push(TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masked || masking(m) })
+    if (try m.sched.free_scopes.pop()).ok() is .Some(free) {
+        id = free
+        scope.uses = m.sched.scopes[id].uses + 1
+        m.sched.scopes[id] = move scope
+    } else { m.sched.scopes.push(move scope) }
     m.sched.tasks[owner].scopes.push(id)
     id
 }
@@ -371,8 +425,8 @@ fn delegate_into(mut m: Machine, scope: u64) -> u64 fails { Trap } {
     let owner = current_task(mut m)?
     if !m.sched.scopes[scope].open { fail misuse(mut m, "Unknown") }
     if m.sched.scopes[scope].owner != owner { fail misuse(mut m, "NotScopeOwner") }
-    let id = m.sched.tasks.len()
-    m.sched.tasks.push(new_task([], scope, idle_fiber(), TS_DELEGATED))
+    let id = add_task(mut m, new_task([], scope, idle_fiber(), TS_DELEGATED))
+    m.sched.tasks[id].resolver = true
     m.sched.scopes[scope].children.push(id)
     id
 }
@@ -399,13 +453,19 @@ fn close_scope(mut m: Machine, scope: u64, mut failures: Vec<u64>) -> bool fails
         m.sched.tasks[c].exit = EX_NONE
         m.sched.tasks[c].exit_value = UNIT
         m.sched.tasks[c].resume = wake_of(W_NONE)
+        if !m.sched.tasks[c].resolver { free_task(mut m, c) }
     }
-    m.sched.scopes[scope] = TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: false, masked: false }
+    let uses = m.sched.scopes[scope].uses
+    m.sched.scopes[scope] = TaskScope { uses, owner, children: [], live: 0, closing: 0, failures: [], open: false, masked: false }
+    if uses < MAX_USES { m.sched.free_scopes.push(scope) }
     let i = m.sched.tasks[owner].scopes.len() - 1
     while m.sched.tasks[owner].scopes[i] != scope { i -= 1 }
     let _ = (try m.sched.tasks[owner].scopes.remove(i)).ok()
     true
 }
+
+/// Nothing asks for the reclaimed task `id` any more, but for a stale handle.
+fn free_task(mut m: Machine, id: u64) { if m.sched.tasks[id].uses < MAX_USES { m.sched.free_tasks.push(id) } }
 
 fn park(mut m: Machine, id: u64) -> u64 {
     let g = next_generation(m, id)
@@ -462,6 +522,24 @@ fn close_mailbox(mut m: Machine, id: u64) -> Vec<u64> {
     out
 }
 
+/// Three mailboxes for an actor (actors.blood); the first one's id.
+fn open_service(mut m: Machine) -> u64 {
+    if (try m.sched.free_services.pop()).ok() is .Some(service) {
+        for i in 0..3 { m.sched.mailboxes[service + i].open = true }
+        return service
+    }
+    let service = open_mailbox(mut m)
+    let _ = open_mailbox(mut m)
+    let _ = open_mailbox(mut m)
+    service
+}
+
+/// The actor's owner exited, and nothing can call it.
+fn free_service(mut m: Machine, service: u64) {
+    for i in 0..3 { m.sched.mailboxes[service + i] = Mailbox { open: false, submissions: [], receivers: [] } }
+    m.sched.free_services.push(service)
+}
+
 // --- coordinate -----------------------------------------------------------------------------------
 
 /// One serialized transition of the current task (§9.5.3): it stages settlements and the
@@ -477,13 +555,15 @@ struct Transition {
     submissions: Vec<(u64, Submission)>
     receivers: Vec<(u64, u64)>
     joins: Vec<(u64, u64)>
+    /// The mailboxes it received from or submitted to.
+    touched: Vec<u64>
 }
 
 fn coordinate(mut m: Machine) -> Transition fails { Trap } {
     let id = current_task(mut m)?
     Transition {
         me: (id << 32) | next_generation(m, id), own: wake_of(W_NONE)
-        settlements: [], taken: [], taken_receivers: [], submissions: [], receivers: [], joins: []
+        settlements: [], taken: [], taken_receivers: [], submissions: [], receivers: [], joins: [], touched: []
     }
 }
 
@@ -503,6 +583,7 @@ fn has_pair(v: Vec<(u64, u64)>, a: u64, b: u64) -> bool {
 /// Offer a receive from mailbox `mb` as alternative `branch`.
 fn offer_receive(m: Machine, mut t: Transition, mb: u64, branch: u64) {
     if t.own.kind != W_NONE { return }
+    t.touched.push(mb)
     for i in 0..m.sched.mailboxes[mb].submissions.len() {
         let s = m.sched.mailboxes[mb].submissions[i]
         if has_pair(t.taken, mb, i) || (s.reply_to != 0 && (s.reply_to == t.me || !still_pending(m, t, s.reply_to))) { continue }
@@ -517,6 +598,7 @@ fn offer_receive(m: Machine, mut t: Transition, mb: u64, branch: u64) {
 /// `reply` the current decision is its reply address.
 fn stage_submit(m: Machine, mut t: Transition, mb: u64, value: u64, reply: bool) {
     let reply_to: u64 = if reply { t.me } else { 0 }
+    t.touched.push(mb)
     for i in 0..m.sched.mailboxes[mb].receivers.len() {
         let r = m.sched.mailboxes[mb].receivers[i]
         if has_pair(t.taken_receivers, mb, i) || r.0 == t.me || !still_pending(m, t, r.0) { continue }
@@ -571,8 +653,9 @@ fn publish(mut m: Machine, move t: Transition, wait: bool) -> Wake {
         m.sched.tasks[id].state = TS_PARKED
         m.sched.current = NO_TASK
     }
-    // Drop withdrawn registrations so queues hold only live entries.
-    for mb in 0..m.sched.mailboxes.len() {
+    // Drop withdrawn registrations, so that a queue keeps none from before it was last used. Other queues aren't looked
+    // at: a run can have many actors.
+    for mb in t.touched {
         let rs = std.mem.take(mut m.sched.mailboxes[mb].receivers)
         for r in rs { if is_pending(m, r.0) { m.sched.mailboxes[mb].receivers.push(r) } }
         let ss = std.mem.take(mut m.sched.mailboxes[mb].submissions)

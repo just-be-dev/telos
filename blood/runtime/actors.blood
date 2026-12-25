@@ -45,9 +45,7 @@ fn start_actor(mut m: Machine, config: u64, f: u64, site: u64) fails { Trap } {
     ensure_tasks(mut m)?
     let id = current_task(mut m)?
     let scope = open_scope(mut m, true)?
-    let service = open_mailbox(mut m)
-    let _ = open_mailbox(mut m)
-    let _ = open_mailbox(mut m)
+    let service = open_service(mut m)
     let fiber = forked_fiber(mut m, F_ACTOR_START, config, raw(service))
     let owner = fork_into(mut m, scope, move fiber)?
     if m.trace.on { trace_fork(mut m, owner, def + 1) }
@@ -104,6 +102,7 @@ fn wake_actor(mut m: Machine, w: Wake) fails { Trap } {
     // The owner exited before it was ready: its setup failed.
     let failures: Vec<u64> = []
     if !close_scope(mut m, scope, mut failures)? { fail internal(mut m, "an actor's scope outlived its owner") }
+    free_service(mut m, service)
     for i in 1..failures.len() { m.causes.push(failures[i]) }
     if w.aux == EX_FAILURE { return fail_with(mut m, w.value) }
     if w.aux == EX_CANCELLED { return transfer(mut m, TR_CANCEL, 0, 0) }
@@ -193,6 +192,7 @@ fn close_actor(mut m: Machine, scope: u64, owner: u64, service: u64, kind: u64, 
         push_actor(mut m, scope, owner, service, PH_CLOSING, raw(kind), a, b, c)
         return park_registers(mut m, id)
     }
+    free_service(mut m, service)
     for e in failures { m.causes.push(e) }
     proceed(mut m, kind, a, b, c)
 }

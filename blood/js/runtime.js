@@ -3412,7 +3412,9 @@ function abandonTasks() {
     for (const d of open) if (found.has(d) && !waitsFor(task, d)) d.held = by;
   };
   // A call that waits in front of an actor is the actor's to answer.
-  for (const mb of mailboxes) for (const s of mb.submissions) hold([s.value], s.from, null);
+  for (const mb of mailboxes)
+    for (const s of mb.submissions)
+      if (s.from !== null && pending(s.from)) hold([s.value], s.from, null);
   const work = [root];
   while (work.length > 0) {
     if (open.every(isHeld)) return false;
@@ -3485,6 +3487,8 @@ const coordinate = () => ({
   takenBy: [],
   submit: [],
   receive: [],
+  /** The mailboxes it received from or submitted to. */
+  touched: [],
   join: [],
 });
 const open = (t, d) =>
@@ -3492,6 +3496,7 @@ const open = (t, d) =>
 
 function offerReceive(t, mb, branch) {
   if (t.own !== null) return;
+  t.touched.push(mb);
   for (const s of mb.submissions) {
     if (t.taken.includes(s) || (s.from !== null && (s.from === t.me || !open(t, s.from)))) continue;
     t.taken.push(s);
@@ -3503,6 +3508,7 @@ function offerReceive(t, mb, branch) {
 /** Give `value` to the oldest receiver of `mb`, or queue it. `reply`: the decision waits for the reply. */
 function stageSubmit(t, mb, value, reply) {
   const from = reply ? t.me : null;
+  t.touched.push(mb);
   for (const r of mb.receivers) {
     if (t.takenBy.includes(r) || r[0] === t.me || !open(t, r[0])) continue;
     t.takenBy.push(r);
@@ -3524,7 +3530,7 @@ function commit(t) {
 }
 function publish(t, waits) {
   const parks = waits && t.own === null;
-  for (const mb of M.sched.mailboxes) {
+  for (const mb of t.touched) {
     if (t.taken.length > 0) mb.submissions = mb.submissions.filter((s) => !t.taken.includes(s));
     if (t.takenBy.length > 0) mb.receivers = mb.receivers.filter((r) => !t.takenBy.includes(r));
   }
@@ -3538,8 +3544,9 @@ function publish(t, waits) {
     task.state = TS_PARKED;
     M.sched.current = null;
   }
-  // Queues hold only what still counts.
-  for (const mb of M.sched.mailboxes) {
+  // A queue keeps nothing withdrawn from before it was last used. Other queues aren't looked at: a run can have many
+  // actors.
+  for (const mb of t.touched) {
     mb.receivers = mb.receivers.filter((r) => pending(r[0]));
     mb.submissions = mb.submissions.filter((s) => s.from === null || pending(s.from));
   }
@@ -3972,6 +3979,7 @@ function wakeActor(w) {
   // The owner exited before it was ready: its setup failed.
   const failures = closeScope(f.scope);
   if (failures === null) throw internal("an actor's scope outlived its owner");
+  closeService(f.service);
   M.causes.push(...failures.slice(1));
   if (w.exit === EX_FAILURE) return failWith(w.value);
   if (w.exit === EX_CANCELLED) return transfer(TR_CANCEL, $U, 0);
@@ -4029,6 +4037,10 @@ function leaveActor(next) {
   }
   closeActor(scope, service, next);
 }
+/** The actor's owner exited, and nothing can call it. */
+function closeService(service) {
+  for (const mb of [service.calls, service.stop, service.ready]) M.sched.mailboxes.delete(mb);
+}
 function closeActor(scope, service, next) {
   const task = currentTask();
   const failures = closeScope(scope);
@@ -4036,7 +4048,7 @@ function closeActor(scope, service, next) {
     push({ kind: ACTOR, scope, service, phase: PH_CLOSING, def: null, f: null, proxy: null, next });
     return parkRegisters(task);
   }
-  for (const mb of [service.calls, service.stop, service.ready]) M.sched.mailboxes.delete(mb);
+  closeService(service);
   M.causes.push(...failures);
   proceed(next);
 }

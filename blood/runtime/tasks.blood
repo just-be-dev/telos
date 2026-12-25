@@ -180,7 +180,7 @@ fn task_scope(mut m: Machine, f: u64, site: u64) fails { Trap } {
     for j in 1..6 { m.heap[i + j] = 0 }
     m.args.clear()
     let closure = is_imm(f, IMM_FN) || is_obj(m, f, O_CLOSURE)
-    if closure && arity_of(m, f) == 1 { m.args.push(imm(IMM_BUILTIN, B_TASK_SCOPE_VALUE | (scope << 6))) }
+    if closure && arity_of(m, f) == 1 { m.args.push(imm(IMM_BUILTIN, B_TASK_SCOPE_VALUE | (scope_ref(m, scope) << 6))) }
     apply(mut m, f, site, true)?
 }
 
@@ -191,27 +191,27 @@ fn find_scope(m: Machine, top: u64) -> u64 {
     f
 }
 
-/// The open scope of the current task that `target` names: 0 is the innermost one, else the scope's id + 1.
+/// The open scope of the current task that `target` names: 0 is the innermost one, else the scope's `scope_ref` + 1.
 fn scope_named(mut m: Machine, target: u64, member: str, site: u64) -> u64 fails { Trap } {
     if target == 0 {
         let f = find_scope(m, m.k)
         if f == 0 { fail trap(mut m, "control", "Task.$member outside a Task.scope of the current task", site) }
         return field(m, f, 1) >> 3
     }
-    let scope = target - 1
-    if !m.sched.scopes[scope].open || m.sched.scopes[scope].owner != m.sched.current {
+    let scope = (target - 1) & 0xFFFF_FFFF
+    if !m.sched.scopes[scope].open || scope_ref(m, scope) != target - 1 || m.sched.scopes[scope].owner != m.sched.current {
         fail trap(mut m, "control", "tasks.$member on a scope that has closed or belongs to another task", site)
     }
     scope
 }
 
-/// `Task.Fork(f)` (`target` 0: the innermost scope) or `tasks.Fork(f)` (the scope's id + 1).
+/// `Task.Fork(f)` (`target` 0: the innermost scope) or `tasks.Fork(f)` (the scope's reference + 1).
 fn task_fork(mut m: Machine, target: u64, f: u64, site: u64) fails { Trap } {
     let scope = scope_named(mut m, target, "Fork", site)?
     let fiber = forked_fiber(mut m, F_TASK_START, f, 0)
     let id = fork_into(mut m, scope, move fiber)?
     if m.trace.on { trace_fork(mut m, id, 0) }
-    give(mut m, imm(IMM_BUILTIN, B_TASK_HANDLE | (id << 6)))
+    give(mut m, imm(IMM_BUILTIN, B_TASK_HANDLE | (task_ref(m, id) << 6)))
 }
 
 /// The registers of a new task: a base under a start frame of `kind`, in the handler context
@@ -238,7 +238,8 @@ fn task_member(mut m: Machine, b: u64, name: u64, site: u64) -> bool fails { Tra
     let id = b >> 14
     if kind == B_RESOLVE && m.syms[name] == "Waiting" {
         // Whether resolving it now would give somebody the answer.
-        give(mut m, if m.sched.tasks[id].state == TS_DELEGATED { TRUE } else { FALSE })
+        let t = task_at(m, id)
+        give(mut m, if t != NO_TASK && m.sched.tasks[t].state == TS_DELEGATED { TRUE } else { FALSE })
         return true
     }
     if kind != B_TASK_HANDLE && kind != B_TASK_SCOPE_VALUE { return false }
@@ -257,12 +258,13 @@ fn task_member(mut m: Machine, b: u64, name: u64, site: u64) -> bool fails { Tra
     fail trap(mut m, "unknown-operation", "A ${builtin_name(kind)} has no member ${m.syms[name]}", site)
 }
 
-/// `handle.Join`: the child's value, now or once it exits.
-fn join_task(mut m: Machine, task: u64, site: u64) fails { Trap } {
+/// `handle.Join`: the value of the child of reference `r`, now or once it exits.
+fn join_task(mut m: Machine, r: u64, site: u64) fails { Trap } {
     if !m.sched.forked { fail internal(mut m, "a task handle without tasks") }
     let id = current_task(mut m)?
     let t = coordinate(mut m)?
-    if m.sched.tasks[task].state == TS_GONE { fail trap(mut m, "control", "Joined a task whose scope has closed", site) }
+    let task = task_at(m, r)
+    if task == NO_TASK || m.sched.tasks[task].state == TS_GONE { fail trap(mut m, "control", "Joined a task whose scope has closed", site) }
     offer_join(m, mut t, task, 0)
     let w = commit(mut m, move t)
     if w.kind == W_NONE {

@@ -96,7 +96,11 @@ pub fn wanted(m: Machine) -> bool {
     if s.any || m.debug.mark < s.marks.len() && s.marks[m.debug.mark] { return true }
     let .Some(w) = s.from else { return false }
     // A task that ended goes back to nobody.
-    if task_now(m) != w.task { return m.sched.forked && w.task < m.sched.tasks.len() && (m.sched.tasks[w.task].state == TS_DONE || m.sched.tasks[w.task].state == TS_GONE) }
+    if task_now(m) != w.task {
+        if !m.sched.forked { return false }
+        let t = task_at(m, w.task)
+        return t == NO_TASK || m.sched.tasks[t].state == TS_DONE || m.sched.tasks[t].state == TS_GONE
+    }
     let ls = levels(m, m.k, std.u64.MAX)
     let depth = depth_of(ls)
     if depth != w.depth { return depth < w.depth }
@@ -128,8 +132,8 @@ pub fn wanted(m: Machine) -> bool {
     true
 }
 
-/// The number of the task that runs.
-pub fn task_now(m: Machine) -> u64 { if m.sched.forked { m.sched.current } else { 0 } }
+/// Which task runs.
+pub fn task_now(m: Machine) -> u64 { if m.sched.forked && m.sched.current != NO_TASK { task_ref(m, m.sched.current) } else { 0 } }
 
 /// How many functions that haven't returned are among `ls`, the units of one stack.
 pub fn depth_of(ls: [Level]) -> u64 {
@@ -236,7 +240,7 @@ pub struct TaskView {
 pub fn task_views(m: Machine) -> Vec<TaskView> {
     if !m.sched.forked { return [TaskView { number: 0, path: "0", current: true, waits: "runs", top: m.k }] }
     let out: Vec<TaskView> = []
-    for t in 0..m.sched.tasks.len() {
+    for t in tasks_by_age(m) {
         let state = m.sched.tasks[t].state
         if state == TS_RUNNING { out.push(TaskView { number: t, path: path_text(m, t), current: true, waits: "runs", top: m.k }) }
         if state == TS_READY { out.push(TaskView { number: t, path: path_text(m, t), current: false, waits: "can run", top: m.sched.tasks[t].fiber.k }) }
