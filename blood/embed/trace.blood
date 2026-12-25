@@ -84,7 +84,7 @@ fn event_of(m: rt.Machine, e: rt.TraceEvent) -> TraceEvent {
     }
     let by: str = if e.by == rt.BY_HOST { "host" } else {
         let name = core.written_name(m.syms[m.defs[e.by - 1].name])
-        "${if e.actor { "actor" } else if m.defs[e.by - 1].machine { "machine" } else { "impl" }} $name"
+        if e.actor { "actor $name" } else if m.defs[e.by - 1].machine { "machine $name" } else { core.the_impl(name) }
     }
     let what = Traced.Operation { effect: m.effect_name(e.effect).to_owned(), op: m.op_name(e.effect, e.op).to_owned(), by: move by }
     .Start(SpanStart { span: e.span, parent: e.parent, task: e.task.clone(), what: move what, args: if m.trace.values { .Some(move values) } else { .None } })

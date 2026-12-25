@@ -21,6 +21,9 @@ pub fn beside_effect(name: str) -> str { "$MACHINE$name" }
 /// `name` as a program writes it.
 pub fn written_name(name: str) -> str { if name.starts_with(MACHINE) { name[MACHINE.len()..].clone() } else { name.clone() } }
 
+/// `impl Name`. One without a name is `impl Clock`, by its effect: the checker calls it `impl Clock#26`.
+pub fn the_impl(name: str) -> str { if name.starts_with("impl ") { name[..name.find("#") ?? name.len()].clone() } else { "impl $name" } }
+
 /// `machine Name`, once.
 pub fn the_machine(name: str) -> str { if name.starts_with(MACHINE) { name.clone() } else { "$MACHINE$name" } }
 

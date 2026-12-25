@@ -509,6 +509,8 @@ function $fixed(type, op, x, y, site) {
 /** An inline machine is named `machine Effect`: its name as a program writes it, and with `machine` once. */
 const written = (name) => (name.startsWith("machine ") ? name.slice(8) : name);
 const theMachine = (name) => `machine ${written(name)}`;
+/** One without a name is `impl Clock`, by its effect: the checker calls it `impl Clock#26`. */
+const theImpl = (name) => (name.startsWith("impl ") ? name.replace(/#.*$/, "") : `impl ${name}`);
 
 /** Whether `==` accepts the value: nothing in it is a function or the like. */
 function comparable(root) {
@@ -667,8 +669,8 @@ function show(root) {
     else if (v instanceof Ctor) out += `<constructor ${sourceName(v.tag)}>`;
     else if (v instanceof Builtin) out += `<fn ${v.name}>`;
     else if (v instanceof Effect) out += `<effect ${v.name}>`;
-    else if (v instanceof Def) out += `<impl ${written(v.name)}>`;
-    else if (v instanceof Config) out += `<impl ${written(v.def.name)}>`;
+    else if (v instanceof Def) out += `<${theImpl(written(v.name))}>`;
+    else if (v instanceof Config) out += `<${theImpl(written(v.def.name))}>`;
     else if (v instanceof Installation) out += `<installation ${written(v.def.name)}>`;
     else if (v instanceof Cell) out += "<recursive evidence>";
     else if (v instanceof Resume) out += "<resume>";
@@ -756,7 +758,7 @@ const $noMatch = (v, what, site) =>
     site,
   );
 const $noCompletion = (name, v, site) =>
-  trap("no-clause", `The completion clause of impl ${name} does not match ${show(v)}`, site);
+  trap("no-clause", `The completion clause of ${theImpl(name)} does not match ${show(v)}`, site);
 const $immutable = (name, site) =>
   trap("immutable-assign", `Cannot assign to immutable binding ${name}`, site);
 /** `v` where `what` takes a Bool. */
@@ -2496,7 +2498,7 @@ function ask(d, effect, op, target, args, site, capture) {
 function describe(effect, op, args) {
   return `<op ${effect.name}.${effect.ops[op].name}(${args.map(show).join(", ")})>`;
 }
-const describeDef = (def) => (def.machine ? theMachine(def.name) : `impl ${def.name}`);
+const describeDef = (def) => (def.machine ? theMachine(def.name) : theImpl(def.name));
 
 /** Route a request: to its explicit `target`, else the nearest installation of its effect (or private `slot`), else the host. */
 function dispatch(effect, op, target, args, site, capture, slot) {
@@ -2613,7 +2615,7 @@ function $noClause(f, args) {
     );
   return trap(
     "no-clause",
-    `No clause of impl ${def.name} matched ${describe(def.effect, op, args)}`,
+    `No clause of ${theImpl(def.name)} matched ${describe(def.effect, op, args)}`,
     site,
   );
 }
@@ -2624,7 +2626,7 @@ const $missing = (d, _, ...args) => {
   if (def.machine) throw $noClause(f, args);
   throw trap(
     "no-clause",
-    `impl ${def.name} has no clause for ${def.effect.name}.${def.effect.ops[f.op].name}`,
+    `${theImpl(def.name)} has no clause for ${def.effect.name}.${def.effect.ops[f.op].name}`,
     f.site,
   );
 };
@@ -4021,7 +4023,11 @@ function traceOp(effect, op, args, def, actor) {
   const by =
     def === null
       ? "host"
-      : `${actor ? "actor" : def.machine ? "machine" : "impl"} ${written(def.name)}`;
+      : actor
+        ? `actor ${written(def.name)}`
+        : def.machine
+          ? theMachine(def.name)
+          : theImpl(def.name);
   t.events.push({
     start: span,
     parent: t.span,
