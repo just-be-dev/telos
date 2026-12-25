@@ -13,6 +13,8 @@ namespace telos.exec
 pub struct Options {
     pub entry: str
     pub grants: Vec<str>
+    /// Grant what the entry needs instead.
+    pub grant_needed: bool = false
     watch: bool
     no_cache: bool
     pub file: str
@@ -155,7 +157,8 @@ pub fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.File
     // Arguments are read once the program is loaded, whose declarations their constructors name.
     let values: Vec<embed.HostValue> = []
     for i in 0..o.args.len() { values.push(literal(s.program, "argument ${i + 1}", o.args[i]) catch { BadName { message } => fail telos.front.usage(message) }) }
-    let grants = granted(s.program.effects(), o.grants) catch { BadName { message } => fail telos.front.refusal(s.name, "host-call", message, telos.front.USAGE) }
+    let needed: Option<embed.Signature> = if o.grant_needed { (try s.program.signature(o.entry)).ok() } else { .None }
+    let grants = if needed is .Some(n) { n.requirements.clone() } else { granted(s.program.effects(), o.grants) catch { BadName { message } => fail telos.front.refusal(s.name, "host-call", message, telos.front.USAGE) } }
     let limits = embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }
     let started = if debugging { try s.program.start_traced(o.entry, values, grants, limits, embed.Tracing { values: true }) } else { try s.program.start(o.entry, values, grants, limits) }
     match move started {

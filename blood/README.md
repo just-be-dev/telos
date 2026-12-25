@@ -47,6 +47,7 @@ These were built here first:
 | errors on a terminal | every command shows the source with the places of an error, as the Rust library miette does; elsewhere the lines are the same as ever (`draw/`, `cli/screen.blood`, `repl/relocated.blood`; `../docs/cli.md`) | `draw/draw_tests.blood`, `cli/screen_tests.blood`, `cli/command_tests.blood`, `tools/test_repl.py` |
 | `telos debug FILE` | goes through a run, forward and back (`debug/`, `cli/debug.blood`, `runtime/debug.blood`; `../docs/debugging.md`) | `cli/debug_tests.blood` |
 | `telos debug --replay RECORDING [FILE]` | the same for a run that another host recorded (`debug/recording.blood`; `../docs/devtools.md`) | `cli/replay_tests.blood`, `../test/devtools.test.ts` |
+| `telos debug --dap` | the same for an editor, over the Debug Adapter Protocol (`dap/`, `cli/adapter.blood`) | `cli/adapter_tests.blood` |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
 What the tests prove about all this, and what they only search, is in [PROVEN.md](PROVEN.md).

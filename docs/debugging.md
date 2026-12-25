@@ -47,6 +47,39 @@ before any of that effect. `break` lists them and `clear 1` removes one.
 `next` stays in the task it is in, and other tasks run meanwhile. `step` goes to whatever runs next, in any
 task.
 
+## In your editor
+
+`telos debug --dap` speaks the
+[Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/), so an editor with a debugger can
+drive it: breakpoints in the margin, the buttons for stepping, also back, and values beside the source or under
+the pointer. [`editors/`](../editors) has what each one needs.
+
+The editor starts the program with these, in a file such as `.vscode/launch.json`:
+
+```json
+{ "type": "telos", "request": "launch", "name": "Shop", "program": "${file}" }
+```
+
+|               |                                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `program`     | the file to run                                                                                                   |
+| `entry`       | the function to call, `main` if it isn't there                                                                    |
+| `args`        | its arguments, each a Telos literal in a string: `["[\"desk\", \"lamp\"]"]`                                       |
+| `grant`       | the effects that you answer for. Without it, all that the entry needs                                             |
+| `replay`      | a [recording](#a-run-from-your-app) to go through instead. With a `program`, that one runs with the answers in it |
+| `stopOnEntry` | `true` stops before the first statement                                                                           |
+| `stopAtEnd`   | `false` ends with the run. Otherwise it stops there first, so that you can go back                                |
+
+A stop where the run asks for something waits for you: type the answer in the debug console. A name there shows
+its value, and `why sum`, `handlers`, `effects`, `tasks`, `go 4` and `forget` do what they do
+[here](#finding-out-why). `back` goes to the breakpoint before this one, for an editor without a button for that. A breakpoint can also be the name of an operation, an effect or a function, where the
+editor has such breakpoints.
+
+Each task is a thread, and the scope "Handlers" says what answers each effect.
+
+A recording holds its program. If a file in your folder says the same, the editor shows that file, and your
+breakpoints in it count. Otherwise it shows the program from the recording.
+
 ## Finding out why
 
 - `vars` shows what is in view, and `print cart.lines[0].price` a part of it.

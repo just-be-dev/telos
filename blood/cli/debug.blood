@@ -74,7 +74,7 @@ pub fn Debugger.new(move j: telos.exec.Job, move deliveries: Vec<debug.Delivery>
 // --- places -------------------------------------------------------------------------------------------------
 
 /// `fees.telos:8`, the line's text, and the column.
-struct Line { place: str, file: u64, number: u64, text: str, name: str }
+struct Line { place: str, file: u64, number: u64, column: u64, text: str, name: str }
 
 fn Debugger.line(d: Debugger, span: core.Span) -> Option<Line> {
     let sources = sources_of(d.script)
@@ -82,7 +82,7 @@ fn Debugger.line(d: Debugger, span: core.Span) -> Option<Line> {
     let source: view core.Source = sources.files[at.file].source
     let p = source.position(at.offset)
     let number = p.line.to_u64()
-    .Some(Line { place: "${source.name}:$number:${p.utf16_column}", file: at.file, number, text: line_text(source, number), name: source.name.clone() })
+    .Some(Line { place: "${source.name}:$number:${p.utf16_column}", file: at.file, number, column: p.utf16_column.to_u64(), text: line_text(source, number), name: source.name.clone() })
 }
 
 /// Line `n` of `s`, from 1.
@@ -93,10 +93,13 @@ fn line_text(s: core.Source, n: u64) -> str {
     std.text.trim_end(s.text[from..to]).clone()
 }
 
-fn short(text: str) -> str {
+fn short(text: str) -> str { cut(text, SHORT) }
+
+/// The first `most` characters of `text`.
+fn cut(text: str, most: u64) -> str {
     let i: u64 = 0
     let count: u64 = 0
-    while i < text.len() && count < SHORT {
+    while i < text.len() && count < most {
         i += std.text.decode_char(text, i).len
         count += 1
     }
@@ -112,9 +115,11 @@ fn Debugger.task(d: Debugger) -> str {
 }
 
 /// The calls on its stack, without the library's and those of what the checker wrote.
-fn Debugger.calls(d: Debugger) -> Vec<embed.Call> {
+fn Debugger.calls(d: Debugger) -> Vec<embed.Call> { d.calls_of(d.task(), 2 * MAX_SHOWN_CALLS) }
+
+fn Debugger.calls_of(d: Debugger, task: str, limit: u64) -> Vec<embed.Call> {
     let sources = sources_of(d.script)
-    [c.clone() for c in d.session.run().calls(d.task(), 2 * MAX_SHOWN_CALLS) if c.span is .Some(s) && !in_library(sources, s) && !c.name.is_empty()]
+    [c.clone() for c in d.session.run().calls(task, limit) if c.span is .Some(s) && !in_library(sources, s) && !c.name.is_empty()]
 }
 
 /// What is built in, such as going through a list, comes after every source.
@@ -334,7 +339,7 @@ fn Debugger.show(d: Debugger, path: str) -> str {
     let calls = d.calls()
     if d.level >= calls.len() { return "The run hasn't started.\n" }
     match d.session.run().part_at(calls[d.level], path) {
-        .Ok(v) => "${d.script.names(v)}\n"
+        .Ok(v) => "${d.script.names(v.value)}\n"
         .Err(e) => "$e\n"
     }
 }
@@ -475,18 +480,19 @@ fn Debugger.break_at(mut d: Debugger, rest: str) -> str {
     let colon: Option<u64> = try rest.rfind(":")
     let digits = if colon is .Some(c) { rest[c + 1..] } else { rest }
     if number(digits) is .Some(n) { return d.break_line(if colon is .Some(c) { rest[..c] } else { "" }, n) }
-    // An effect, or an operation of one: `Rate`, `Rate.Now`, `counters/local.Tick`.
+    let .Some(stop) = d.stop_at_operation(rest) else { return "There's no effect $rest in this program, and a line is a number.\n" }
+    d.add(rest, move stop)
+}
+
+/// An effect, or an operation of one: `Rate`, `Rate.Now`, `counters/local.Tick`.
+fn Debugger.stop_at_operation(d: Debugger, written: str) -> Option<debug.Stop> {
     let declared = d.script.program.effects()
-    let effect: Option<str> = .None
-    let op: str = ""
-    let dot: Option<u64> = try rest.rfind(".")
-    if telos.exec.effect_named(declared, rest) is .Some(e) { effect = .Some(e) } else if dot is .Some(dot) {
-        let name: str = rest[..dot].clone()
-        effect = telos.exec.effect_named(declared, name)
-        op = rest[dot + 1..].clone()
-    }
-    let .Some(effect) = effect else { return "There's no effect $rest in this program, and a line is a number.\n" }
-    d.add(rest, .Operation { effect: effect.clone(), op: move op })
+    if telos.exec.effect_named(declared, written) is .Some(e) { return .Some(.Operation { effect: e.clone(), op: "" }) }
+    let dot: Option<u64> = try written.rfind(".")
+    let at = dot?
+    let name: str = written[..at].clone()
+    let effect = telos.exec.effect_named(declared, name)?
+    .Some(.Operation { effect: move effect, op: written[at + 1..].clone() })
 }
 
 fn Debugger.add(mut d: Debugger, text: str, move stop: debug.Stop) -> str {
@@ -501,16 +507,26 @@ fn Debugger.break_line(mut d: Debugger, file: str, n: u64) -> str {
     let which: Option<u64> = if file.is_empty() { .Some(0) } else { .None }
     for i in 0..sources.files.len() { if which.is_none() && (sources.files[i].source.name == file || sources.files[i].source.name.ends_with("/$file")) { which = .Some(i) } }
     let .Some(which) = which else { return "No file of this program is called $file.\n" }
-    let lines: Vec<u64> = []
+    let .Some((best, stop)) = d.stop_at_line(which, n) else { return "Nothing runs at line $n or after it.\n" }
+    d.add("${sources.files[which].source.name}:$best", move stop)
+}
+
+/// Line `n` of the file with this number, or the next where something starts, and how to stop there: at the first place of
+/// the line, in every copy of it.
+fn Debugger.stop_at_line(d: Debugger, file: u64, n: u64) -> Option<(u64, debug.Stop)> {
+    let sources = sources_of(d.script)
     let best: u64 = std.u64.MAX
+    let first: u32 = 0
     for m in d.marks {
-        let line: u64 = 0
-        if sources.locate(m.start) is .Some(at) && at.file == which { line = sources.files[which].source.position(at.offset).line.to_u64() }
-        if line >= n && line < best { best = line }
-        lines.push(line)
+        let .Some(at) = sources.locate(m.start) else { continue }
+        if at.file != file { continue }
+        let line = sources.files[file].source.position(at.offset).line.to_u64()
+        if line >= n && (line < best || line == best && m.start < first) {
+            best = line
+            first = m.start
+        }
     }
-    if best == std.u64.MAX { return "Nothing runs at line $n or after it.\n" }
-    d.add("${sources.files[which].source.name}:$best", .Marks([l == best for l in lines]))
+    if best == std.u64.MAX { .None } else { .Some((best, .Marks([m.start == first for m in d.marks]))) }
 }
 
 fn Debugger.clear(mut d: Debugger, rest: str) -> str {
@@ -527,6 +543,10 @@ fn Debugger.clear(mut d: Debugger, rest: str) -> str {
 // --- the command -------------------------------------------------------------------------------------------
 
 pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+    if args.len() == 1 && args[0] == "--dap" {
+        adapt() catch { lsp.Broken { reason } => fail telos.front.Stop { text: "telos: $reason\n", status: telos.front.IO } }
+        return telos.front.OK
+    }
     let d = if !args.is_empty() && (args[0] == "--replay" || args[0].starts_with("--replay=")) { replaying(args)? } else {
         let o = telos.exec.options(args, "debug")?
         if o.file == telos.load.STDIN { fail telos.front.usage("standard input (-) cannot be both the script and the commands") }

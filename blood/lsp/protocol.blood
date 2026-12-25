@@ -24,6 +24,9 @@ pub struct Reader {
 
 pub fn Reader.new() -> Reader { Reader { held: std.bytes.Bytes.new(), at: 0 } }
 
+/// Whether some of the next message is here already.
+pub fn Reader.holds_some(r: Reader) -> bool { r.at < r.held.len() }
+
 /// Read more; false at the end of the input.
 fn Reader.more(mut r: Reader) -> bool needs { std.sys.Stdio } fails { Broken } {
     if r.at > 0 {
