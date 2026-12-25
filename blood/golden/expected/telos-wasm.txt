@@ -1,24 +1,4 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
-=== artifact-163e0b3a
-parse 06efb020dd43 7a2f937e4d76
-check: verified
-  deep: fn() -> Int
-signatures 233b32785c7a
-format 263b65473823
-artifact v5 548 56c79be310bd
-contract 82b8afd102cb
-bindings 295c704f2093 4003eb3eac6a dfc96ef1310a
-> {"call":"deep","args":[]}
-< {"int":"1"} 1
-=== artifact-68fa80d5
-check: rejected
-:24:13: error[syntax]: Unexpected character '&'
-=== artifact-81f97af6
-check: rejected
-:2:1: error[syntax]: Unexpected character '#'
-=== artifact-a0be94bc
-check: rejected
-:2:1: error[syntax]: Unexpected character '#'
 === artifact-f2963779
 parse fbf48ad0713f dd8c3beacf88
 check: verified
@@ -42,45 +22,6 @@ bindings 1235df1be705 3178fbc629c7 179f4545c9e3
 < {"int":"500"} 500
 > {"call":"filled","args":[{"int":"100"}]}
 < {"int":"100"} 100
-=== encode-06c20f0c
-check: rejected
-:8:5: error[syntax]: Unexpected character '#'
-=== encode-2ea82ea7
-check: rejected
-:9:5: error[syntax]: Unexpected character '#'
-=== encode-3dd27f4a
-check: rejected
-:9:5: error[syntax]: Unexpected character '#'
-=== encode-8049a521
-check: rejected
-:2:57: error[syntax]: Unexpected character '&'
-=== encode-a9f7e6f4
-check: rejected
-:2:26: error[syntax]: Unexpected character ';'
-=== json-2c70373f
-check: rejected
-:1:4: error[syntax]: Unexpected character ';'
-=== json-59e18bd0
-check: rejected
-:5:12: error[syntax]: Unexpected character '&'
-=== json-a3fb2f87
-check: rejected
-:1:3: error[syntax]: Unexpected character ';'
-=== json-b931db30
-check: rejected
-:1:3: error[syntax]: Unexpected character ';'
-=== json-cad065e5
-check: rejected
-:7:1: error[syntax]: Unexpected character '#'
-=== json-edc61071
-check: rejected
-:4:15: error[syntax]: Unexpected character '&'
-=== json-f420edba
-check: rejected
-:1:3: error[syntax]: Unexpected character ';'
-=== json-f8a830de
-check: rejected
-:1:1: error[syntax]: Unexpected character '''
 === protocol-14662719
 parse 7a77f2e9cfd7 bb06f1dca97b
 check: verified
@@ -126,13 +67,6 @@ telos-wasm/protocol-161be3e6/util/lib.telos:1:19: error[type-mismatch]: f return
   main: fn() -> Int
 signatures 6624ef7b9bac
 format a63bf3f83f0e
-=== protocol-210882ce
-parse d1a76f6c23eb 945baf5b9670
-check: rejected
-:1:18: error[type-mismatch]: main returns: expected Int, found Bool
-  main: fn() -> Int
-signatures 9594fae59826
-format 8c06a5518ec8
 === protocol-3c7d0671
 parse 7ad0904e29fb 3d09858ff7c1
 check: verified
@@ -157,21 +91,6 @@ bindings refused e584fbe1b271 refused
 < {"suspended":true,"waiting":[[0,"0 Ask.Pick",[{"string":"shape?"}]]]}
 > {"answer":0,"with":{"variant":{"family":"Shape","tag":"Square","fields":[{"int":"4"}]}}}
 < {"suspended":true,"waiting":[[1,"0 Ask.Who",[]]]}
-=== protocol-3d3f77be
-parse 14d1b59aa2ec 2b504a097c95
-check: rejected
-:2:5: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
-  f: fn(Int) -> Int
-signatures f61c2aaa4ff8
-format cb5285469b34
-=== protocol-41e76f62
-parse 12af4a659f8c
-check: rejected
-telos-wasm/protocol-41e76f62/util/lib.telos:1:21: error[unknown-name]: Unknown name g
-  lib.f: fn() -> Int
-  main: fn() -> Int
-signatures 6624ef7b9bac
-format a63bf3f83f0e
 === protocol-471122d0
 parse 12af4a659f8c
 check: rejected
@@ -220,44 +139,6 @@ bindings 320c98907353 6022cb720b20 90acf05c17b9
 < {"list":[{"float":"3.0"},{"float":"-0.5"}]} [3.0, -0.5]
 > {"call":"sum","args":[{"list":[{"int":"1"},{"int":"99999999999999999999"}]}]}
 < {"int":"100000000000000000000"} 100000000000000000000
-=== protocol-5fb0c977
-parse 1fd5049ba674 e5b27cc5291c
-check: rejected
-:7:13: error[pattern]: Pattern B can never match: B is not in the declared error set A
-  f: fn() -> Result<Int, A>
-  g: fn() -> Int
-signatures 246eeab19c88
-format f09e70cbbdaf
-=== protocol-61ab1367
-parse 4449acca5969 6617ef54cb04
-check: verified
-  row: fn(Int) -> List<Int>
-signatures c03039b5329f
-format cd5e010f552e
-artifact v5 615 ae27fd2b5489
-contract c39c02272de2
-bindings e6de1493b710 2791b2b52555 84888ebd96f2
-> {"call":"row","args":[{"int":"2"}]}
-< {"list":[{"int":"0"},{"int":"0"}]} [0, 0]
-> {"call":"row","args":[{"int":"3"}]}
-< {"list":[{"int":"0"},{"int":"0"},{"int":"0"}]} [0, 0, 0]
-=== protocol-6b8aba0d
-parse 883c03b81afb aad2c218be04
-check: verified
-  main: fn() -> Int
-signatures a8d7b1ff0a87
-format ace19eb17979
-artifact v5 585 8769ef0bcf51
-contract 7713e8104124
-bindings 4d054f0b966a 73c8a608c8fc 28b80b0aeb5b
-> {"call":"main","args":[],"grant":["E"]}
-< {"suspended":{"args":[],"effect":"E","op":"Go"}}
-> {"resume":{"int":"0"}}
-< {"int":"0"} 0
-> {"call":"main","args":[],"grant":["E"]}
-< {"suspended":{"args":[],"effect":"E","op":"Go"}}
-> {"cancel":true}
-< {"cancelled":true}
 === protocol-737527ec
 parse 852106cef411 678f7b32752e
 check: verified
@@ -288,12 +169,6 @@ parse 82a1e5a08775
 check: rejected
 :2:17: error[private-member]: hidden is private to module util/lib
 format 1ca1ff622a35
-=== protocol-846236f5
-parse bf5737fcc1d1 2eaa70b2bf4f
-check: rejected
-:2:17: error[error-type-position]: The error set S expands itself
-signatures 525691113b05
-format 0759b436a9b4
 === protocol-88ec70d1
 parse f3e9320c0621 f9d094ece1d7
 check: rejected
@@ -301,79 +176,6 @@ check: rejected
   main: fn() -> Int
 signatures 9594fae59826
 format 26134627edc6
-=== protocol-8c4103f3
-parse 764193bb5155
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module b: no file telos-wasm/protocol-8c4103f3/b.telos
-format 58b129352c66
-=== protocol-a9abd515
-parse c38f2d44d6e9 9cb7a712d8ae
-check: verified
-  Atm: Atm for ATM
-  TestBank: TestBank(String) for Bank
-  attempt: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
-  main: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
-  offline: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>))
-  session: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
-  wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
-signatures 29df02b9e82e
-format 0f8979f75f0f
-artifact v5 2733 ea408575214c
-contract 75051d44286c
-bindings 839c2d266201 942da4167ab4 db8a341b0e46
-> {"call":"attempt","args":[],"grant":["Bank"]}
-< {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
-> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
-< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}}]} (Err(BankError), Err(NotAuthenticated))
-> {"call":"attempt","args":[],"grant":["Bank"]}
-< {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"main","args":[],"grant":["Bank"]}
-< {"suspended":{"args":[{"string":"1234"}],"effect":"Bank","op":"Authenticate"}}
-> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
-< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
-> {"call":"main","args":[],"grant":["Bank"]}
-< {"suspended":{"args":[{"string":"1234"}],"effect":"Bank","op":"Authenticate"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"offline","args":[]}
-< {"tuple":[{"ok":{"tuple":[{"int":"7"},{"int":"50"}]}},{"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}}]}]} (Ok((7, 50)), (Err(BankError), Err(NotAuthenticated)))
-> {"call":"session","args":[],"grant":["ATM"]}
-< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
-> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
-< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
-> {"call":"session","args":[],"grant":["ATM"]}
-< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"wrong_pin","args":[],"grant":["ATM"]}
-< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
-> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
-< {"suspended":{"args":[{"int":"50"}],"effect":"ATM","op":"Withdraw"}}
-> {"resume":{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}}
-< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}]} (Err(BankError), Ok((1, 12)))
-> {"call":"wrong_pin","args":[],"grant":["ATM"]}
-< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
-> {"cancel":true}
-< {"cancelled":true}
-=== protocol-bc7cfa75
-parse 0679a2ede6f4 318cb6b0563e
-check: verified
-  main: fn() -> Result<(), Never>
-signatures 5f7db6dba66c
-format 24f70ddbd241
-artifact v5 1085 7b8d3e3f171b
-contract a2b927de27e2
-bindings 4c7d3b12b5f8 97048a399c92 406c1f7ea461
-> {"begin":"main","args":[],"grant":["Log"]}
-< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"root"}]],[1,"0.0 Log.Ev",[{"string":"a"}]]]}
-> {"stop":0}
-< {"suspended":true,"waiting":[[2,"0 Log.Ev",[{"string":"root released"}]],[3,"0.0 Log.Ev",[{"string":"a released"}]]],"withdrawn":[[1,"0.0 Log.Ev",[{"string":"a"}]]]}
-> {"answer":2,"with":"unit"}
-< {"suspended":true,"waiting":[[3,"0.0 Log.Ev",[{"string":"a released"}]]]}
-> {"answer":3,"with":"unit"}
-< {"cancelled":true}
 === protocol-bf402a3a
 check: rejected
 :4:8: error[syntax]: Guards are allowed on match arms only, not on operation clauses
@@ -384,13 +186,6 @@ check: rejected
   main: fn() -> Never
 signatures 57cba95cfde2
 format 5a96e1276bb3
-=== protocol-c5258bdb
-parse 80472dd60853 eeda4c2f92f8
-check: rejected
-:4:5: error[error-type-position]: S is a named error set, a type; it cannot be constructed or raised (§8.5)
-  f: fn() -> Result<Int, A>
-signatures 3a0cbf538e72
-format 8d1ba8844ee3
 === protocol-ca1a2317
 parse 12af4a659f8c
 check: verified
@@ -459,33 +254,6 @@ bindings refused 50e2915e00e1 refused
 < {"suspended":true,"waiting":[[1,"0 Pick.Each",[{"string":"😀"}]]]}
 > {"answer":1,"with":{"int":"2"}}
 < {"int":"3"} 3
-=== session-019bb7cd
-parse 632cbfcf5bfb 913b60ac1a8b
-check: verified
-  halves: fn(List<Int>) -> List<Int>
-  mean: fn(List<Float>) -> Float
-  same: fn(Float) -> Float
-signatures 06561359f509
-format e514e66df1ed
-artifact v5 1022 ba10fd7e0611
-contract 3f6d84610b2c
-bindings cbac9abf6300 9ae7eef31dc8 4f4bb9f0ace7
-> {"call":"mean","args":[{"list":[{"float":"1.0"},{"float":"2.5"},{"float":"-0.5"}]}]}
-< {"float":"1.0"} 1.0
-> {"call":"halves","args":[{"list":[]}]}
-< {"list":[]} []
-> {"call":"halves","args":[{"list":[{"int":"10"},{"int":"123456789012345678901234567890"}]}]}
-< {"list":[{"int":"5"},{"int":"61728394506172839450617283945"}]} [5, 61728394506172839450617283945]
-> {"call":"same","args":[{"float":"0.0"}]}
-< {"float":"0.0"} 0.0
-> {"call":"same","args":[{"float":"0.1"}]}
-< {"float":"0.1"} 0.1
-> {"call":"same","args":[{"float":"-0.0"}]}
-< {"float":"-0.0"} -0.0
-> {"call":"same","args":[{"float":"1e16"}]}
-< {"float":"1e+16"} 1e16
-> {"call":"same","args":[{"float":"-1.25e-7"}]}
-< {"float":"-1.25e-07"} -1.25e-7
 === session-0f854e54
 parse 622cdb3f678c 02d6199290e0
 check: rejected
@@ -516,12 +284,6 @@ bindings b5b211414273 28b08be3667b f655534d894b
 < {"variant":{"family":"Input","fields":[],"tag":"Quit"}} Quit
 > {"call":"echo","args":[{"variant":{"family":"Mouse","tag":"Click","fields":[{"int":"7"}]}}]}
 < {"variant":{"family":"Mouse","fields":[{"int":"7"}],"tag":"Click"}} Click(7)
-=== session-3c5a6c82
-check: rejected
-:1:2: error[syntax]: Unexpected character ';'
-=== session-41d6d9da
-check: rejected
-:1:7: error[syntax]: Unexpected character '`'
 === session-41dae15a
 parse ff1ff7b0ba8c 5557a727d05b
 check: verified
@@ -545,17 +307,6 @@ bindings 8d3730646064 e028d7066f51 a8605588edb3
 < {"err":{"error":{"fields":[],"name":"Gone"}}} Err(Gone)
 > {"call":"block","args":[{"int":"4"}]}
 < {"ok":{"int":"8"}} Ok(8)
-=== session-52dc3b4c
-parse 0f5b6be6ff91 2a5e5772654d
-check: verified
-  double: fn(Int) -> Int
-signatures 8cf48131aedc
-format b3fb569cb44e
-artifact v5 584 52cce88fcc80
-contract be26c2cfc8a8
-bindings 00deca7e536e ff3af3138311 a70ce886bffb
-> {"call":"double","args":[{"int":"-123456789012345678901234567890"}]}
-< {"int":"-246913578024691357802469135780"} -246913578024691357802469135780
 === session-6078ec3b
 parse 8a4dc32b91f1 d6aae49d8674
 check: rejected
@@ -564,21 +315,6 @@ check: rejected
   b: fn() -> Never
 signatures 99174f92e201
 format ae7bc376362f
-=== session-63b7d8c4
-check: rejected
-:1:10: error[syntax]: Unexpected character '&'
-=== session-79feb38f
-check: rejected
-:6:16: error[syntax]: Unexpected character '&'
-=== session-7e529faf
-check: rejected
-:2:20: error[syntax]: Unexpected character '&'
-=== session-9531d3aa
-check: rejected
-:2:6: error[syntax]: Unexpected character ';'
-=== session-a2f26737
-check: rejected
-:2:1: error[syntax]: Unexpected '}'
 === session-a83e05ce
 parse 63f98b959333 a8e9790e58de
 check: verified
@@ -590,15 +326,6 @@ contract 383e16b3e000
 bindings 7aad0b11beef 3216710e4602 8c1043da90a9
 > {"call":"f","args":[]}
 < {"int":"1"} 1
-=== session-d15eea80
-check: rejected
-:4:7: error[syntax]: Guards are allowed on match arms only, not on operation clauses
-=== session-d41d064e
-check: rejected
-:7:39: error[syntax]: Unexpected character ';'
-=== session-f2b24302
-check: rejected
-:2:10: error[syntax]: Unexpected character ';'
 === session-f5fc9b3b
 parse 9fe5a36dac2c 770970cfe524
 check: verified
@@ -606,9 +333,6 @@ signatures be719c3299ea
 format d3631effa499
 artifact v5 650 de74cbbe5b1d
 contract a5158e4fd3fd
-=== session-fdea3ca8
-check: rejected
-:8:13: error[syntax]: Unexpected character '&'
 === tasks-25970b79
 parse d34d1db6f2ec 9a242befa9bd
 check: verified
@@ -622,36 +346,3 @@ bindings d89dbce10e4b a860afdd2002 235885435277
 < {"suspended":true,"waiting":[[1,"0.0 Log.Ev",[{"string":"b released"}]]],"withdrawn":[[0,"0.0 Log.Ev",[{"string":"b"}]]]}
 > {"answer":1,"with":"unit"}
 < {"err":{"error":{"fields":[],"name":"Boom"}}} {"causes":[{"error":{"fields":[],"name":"Boom"}}]} Err(Boom)
-=== tasks-4b97e764
-parse f9d51677b983 960b9faebcbc
-check: verified
-  main: fn() -> ((), ())
-signatures 61d64bffa00d
-format f025993133d6
-artifact v5 884 209dae46e016
-contract 0f7781270e40
-bindings 21051f8140d2 c2b5d28aebfb 992ff686afc3
-> {"begin":"main","args":[],"grant":["Log"]}
-< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"a"}]],[1,"0.1 Log.Ev",[{"string":"b"}]]]}
-> {"answer":1,"with":"unit"}
-< {"suspended":true,"waiting":[[0,"0.0 Log.Ev",[{"string":"a"}]]]}
-> {"answer":0,"with":"unit"}
-< {"tuple":["unit","unit"]} ((), ())
-=== tasks-f7cc0a9b
-parse 5116df68da9e bcc1b7b84d1d
-check: verified
-  main: fn() -> Next
-  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
-signatures 1fed021d84ac
-format f9c5d3287644
-artifact v5 1318 b19e7412e4c0
-contract e99964926015
-bindings 0be71b5696e1 5f499a8464be ce79a08b43a5
-> {"begin":"main","args":[],"grant":["Wait"]}
-< {"suspended":true,"waiting":[[0,"0 Wait.Receive",[{"string":"inbox"}]],[1,"0 Wait.Sleep",[{"int":"5"}]]]}
-> {"answer":1,"with":"unit"}
-< {"variant":{"family":"Next","fields":[],"tag":"TimedOut"}} {"withdrawn":[[0,"0 Wait.Receive",[{"string":"inbox"}]]]} TimedOut
-> {"begin":"main","args":[],"grant":["Wait"]}
-< {"suspended":true,"waiting":[[0,"0 Wait.Receive",[{"string":"inbox"}]],[1,"0 Wait.Sleep",[{"int":"5"}]]]}
-> {"answer":0,"with":{"string":"hi"}}
-< {"variant":{"family":"Next","fields":[{"string":"hi"}],"tag":"Received"}} {"withdrawn":[[1,"0 Wait.Sleep",[{"int":"5"}]]]} Received(\"hi\")

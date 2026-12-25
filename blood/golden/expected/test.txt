@@ -132,6 +132,40 @@ bindings 2d9dff321672 e5cbe8e1e187 89f174804fd4
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
+> {"begin":"restock","args":[{"string":"b"},{"int":"1"}],"grant":["Store","Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Info",[{"string":"restock"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Store.Get",[{"string":"b"}]]]}
+> {"answer":1,"with":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"err":{"error":{"fields":[{"string":"b"}],"name":"Missing"}}} Err(Missing(\"b\"))
+> {"begin":"restock","args":[{"string":"a"},{"int":"2"}],"grant":["Store","Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Info",[{"string":"restock"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Store.Get",[{"string":"a"}]]]}
+> {"answer":1,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":true,"waiting":[[2,"0 Store.Put",[{"string":"a"},{"int":"3"}]]]}
+> {"stop":2}
+< {"cancelled":true}
+> {"begin":"restock","args":[{"string":"a"},{"int":"2"}],"grant":["Store","Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Info",[{"string":"restock"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0 Store.Get",[{"string":"a"}]]]}
+> {"answer":1,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"1"}]}}}
+< {"suspended":true,"waiting":[[2,"0 Store.Put",[{"string":"a"},{"int":"3"}]]]}
+> {"answer":2,"with":"unit"}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"charge","args":[{"int":"5"}]}
+< {"ok":{"int":"5"}} Ok(5)
+> {"call":"charge","args":[{"int":"200"}]}
+< {"err":{"error":{"fields":[{"int":"200"}],"name":"Overdrawn@ledger"}}} Err(Overdrawn(200))
+> {"call":"lines","args":[{"list":[{"variant":{"family":"Line","tag":"Line","fields":[{"string":"a"},{"int":"2"},{"string":"gift"}]}},{"variant":{"family":"Line","tag":"Void","fields":[]}}]}]}
+< {"int":"2"} 2
+> {"call":"account","args":[{"string":"ada"}]}
+< {"variant":{"family":"Account@ledger","fields":[{"string":"ada"},{"int":"0"}],"tag":"Account"}} Account(\"ada\", 0)
+> {"begin":"peek","args":[{"string":"a"}],"grant":["Reader"]}
+< {"suspended":true,"waiting":[[0,"0 Reader.Get",[{"string":"a"}]]]}
+> {"answer":0,"with":{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
 === test/fixtures/contract/same-name/audit.telos
 parse 3099abae73da 363b2431de26
 check: verified

@@ -252,7 +252,7 @@ JavaScript engines start out interpreting too.
 
 ## How it is tested
 
-`blood/tools/check_js.py` compiles the 1,189 programs in `blood/golden/expected` that have commands, and compares each
+`blood/tools/check_js.py` compiles the 1,069 programs in `blood/golden/expected` that have commands, and compares each
 event with the recording: answers, requests, messages and places. Then it does the same for every operation of the integer
 types at its limits, for every construct on values of every type, right or wrong, and for 400 made-up programs that grow
 lists other parts of the program hold too. A host can pass a value of the wrong type, and a compiled program has to refuse

@@ -570,6 +570,78 @@ bindings f3c6ec6d00b6 b901c63d1f4f 9b1ecb797c5a
 < {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
 > {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
 < {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}}]} (Err(BankError), Err(NotAuthenticated))
+> {"call":"attempt","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"auth_failure_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"ok":"unit"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}},{"ok":"unit"},{"err":{"error":{"fields":[],"name":"BankError"}}}]} (Err(BankError), Ok((1, 12)), Ok(()), Err(BankError))
+> {"call":"auth_failure_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"locked_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"err":{"error":{"name":"NotAuthenticated","fields":[]}}}}
+< {"suspended":{"args":[],"effect":"ATM","op":"Logout"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"6"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"12"},{"int":"3"}]}}}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"7"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"0"},{"int":"1"}]}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}},{"ok":{"tuple":[{"int":"12"},{"int":"3"}]}},{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int"... 274 characters 8394f013c21c
+> {"call":"locked_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"ATM","op":"Withdraw"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"Bank","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"nested_flow","args":[],"grant":["ATM","Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"nested_flow","args":[],"grant":["ATM","Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"refused_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"refused_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"session","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"session","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"wrong_pin","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"50"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}]} (Err(BankError), Ok((1, 12)))
+> {"call":"wrong_pin","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
 === conformance/cases/machines/dispatch.telos
 parse 5c9c60c66116 7cad5363555e
 check: verified
@@ -2269,6 +2341,20 @@ bindings 3b6aaa86e8df 0c25a4a433eb b15f6d5fa84d
 < {"tuple":[{"int":"7"},{"int":"7"},{"int":"5"},{"int":"1"}]} (7, 7, 5, 1)
 > {"call":"pushed","args":[]}
 < {"tuple":[{"int":"0"},{"int":"1"},{"int":"2"}]} (0, 1, 2)
+> {"call":"side","args":[{"variant":{"family":"All","tag":"Left","fields":[]}}]}
+< {"failed":{"code":"host","kind":"host","message":"No constructor Left in All","span":null}}
+> {"call":"side","args":[{"variant":{"family":"Pair","tag":"Left","fields":[]}}]}
+< {"int":"1"} 1
+> {"call":"side","args":[{"variant":{"family":"Pair","tag":"Right","fields":[]}}]}
+< {"int":"2"} 2
+> {"call":"side","args":[{"variant":{"family":"Pair","tag":"Neither","fields":[]}}]}
+< {"int":"3"} 3
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Text","fields":[{"string":"ab"}]}}]}
+< {"int":"1"} 1
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Number","fields":[{"int":"0"}]}}]}
+< {"int":"0"} 0
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Nothing","fields":[]}}]}
+< {"int":"0"} 0
 === conformance/extensions/cases/declarations/doubled-alternative-bar.telos
 check: rejected
 :1:17: error[syntax]: Expected upper but found '|'
@@ -3984,40 +4070,6 @@ bindings 15ddc0e02530 ab567530f600 32ae9b7ae70d
 < {"list":[{"tuple":[{"string":"h"},{"int":"5"}]},{"tuple":[{"string":"é"},{"int":"4"}]}]} [(\"h\", 5), (\"é\", 4)]
 > {"call":"given_second","args":[]}
 < {"list":[{"tuple":[{"string":"a"},{"int":"0"}]},{"tuple":[{"string":"b"},{"int":"2"}]},{"tuple":[{"string":"c"},{"int":"4"}]}]} [(\"a\", 0), (\"b\", 2), (\"c\", 4)]
-=== conformance/extensions/cases/modules/binding-collision.telos
-parse 2dc829a21298
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
-format same
-=== conformance/extensions/cases/modules/canonical-elsewhere.telos
-parse fb6fc5acb347
-check: rejected
-:3:8: error[unresolved-module]: cannot resolve module show: no file conformance/extensions/cases/modules/show.telos
-:4:8: error[unresolved-module]: cannot resolve module cards: no file conformance/extensions/cases/modules/cards.telos
-:5:8: error[unresolved-module]: cannot resolve module maths: no file conformance/extensions/cases/modules/maths.telos
-format same
-=== conformance/extensions/cases/modules/canonical-of-type.telos
-parse 1041bcf42f89
-check: rejected
-:3:8: error[unresolved-module]: cannot resolve module deck: no file conformance/extensions/cases/modules/deck.telos
-format same
-=== conformance/extensions/cases/modules/canonical-overlap-reversed.telos
-parse 7676006d215c
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
-:3:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
-format same
-=== conformance/extensions/cases/modules/canonical-overlap.telos
-parse 0d828d1a5061
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
-:3:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
-format same
-=== conformance/extensions/cases/modules/dotted-cases.telos
-parse d17c410fbe9b
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module shapes: no file conformance/extensions/cases/modules/shapes.telos
-format same
 === conformance/extensions/cases/modules/dynamic-fixture.telos
 parse 4c1f4652688a
 check: verified
@@ -4034,89 +4086,6 @@ bindings refused 31c9cdd14bb1 refused
 < {"ok":{"string":"hello"}} Ok(\"hello\")
 > {"call":"absent","args":[]}
 < {"err":{"error":{"fields":[{"string":"absent"},{"string":"missing"}],"name":"LoadError"}}} Err(LoadError(\"absent\", \"missing\"))
-=== conformance/extensions/cases/modules/effect-identity-mismatch.telos
-parse ba17ba77a778
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/counters.telos
-:3:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
-format same
-=== conformance/extensions/cases/modules/effect-identity.telos
-parse 1ec372d289e3
-check: rejected
-:3:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/counters.telos
-:4:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
-format same
-=== conformance/extensions/cases/modules/import-cycle.telos
-parse 28a9b24e11ee
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module a: no file conformance/extensions/cases/modules/a.telos
-format same
-=== conformance/extensions/cases/modules/import-paths.telos
-parse 67f9d6f61b38
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module geo.shapes: no file conformance/extensions/cases/modules/geo.shapes.telos
-:3:8: error[unresolved-module]: cannot resolve module my shapes/circle: no file conformance/extensions/cases/modules/my shapes/circle.telos
-:4:8: error[unresolved-module]: cannot resolve module https://example.com/geo.telos: telos reads modules from files, not from URLs
-:5:8: error[unresolved-module]: cannot resolve module https://example.com/geo.telos?v=2: telos reads modules from files, not from URLs
-:6:8: error[unresolved-module]: cannot resolve module ../lines: telos looks for modules from the folder of the main file, so a path has names between slashes and no `.` or `..`
-:7:8: error[unresolved-module]: cannot resolve module ../lines: telos looks for modules from the folder of the main file, so a path has names between slashes and no `.` or `..`
-format 9ebb104b2da8
-=== conformance/extensions/cases/modules/import-unnamed.telos
-check: rejected
-:2:8: error[syntax]: This module path does not end in a module name: say what to call the module with as
-=== conformance/extensions/cases/modules/library-machine.telos
-parse 25ea72aaab73
-check: rejected
-:3:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
-:4:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
-format same
-=== conformance/extensions/cases/modules/library.telos
-parse 88d2c90128c8
-check: rejected
-:3:8: error[unresolved-module]: cannot resolve module names: no file conformance/extensions/cases/modules/names.telos
-format same
-=== conformance/extensions/cases/modules/main-default-derived.telos
-parse f8719555ee78
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module shop: no file conformance/extensions/cases/modules/shop.telos
-format same
-=== conformance/extensions/cases/modules/main-default-imported.telos
-parse b3135a468a84
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module app: no file conformance/extensions/cases/modules/app.telos
-format same
-=== conformance/extensions/cases/modules/main-default-needs.telos
-parse b10ba4f64606
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module clock: no file conformance/extensions/cases/modules/clock.telos
-:3:8: error[unresolved-module]: cannot resolve module report: no file conformance/extensions/cases/modules/report.telos
-format same
-=== conformance/extensions/cases/modules/main-default-of-type.telos
-parse 7ee6455d887b
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module show: no file conformance/extensions/cases/modules/show.telos
-format same
-=== conformance/extensions/cases/modules/main-default.telos
-parse 46a38b709ec8
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module clock: no file conformance/extensions/cases/modules/clock.telos
-:3:8: error[unresolved-module]: cannot resolve module report: no file conformance/extensions/cases/modules/report.telos
-format same
-=== conformance/extensions/cases/modules/main-equal-added.telos
-parse 5546df36cde9
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module tickets: no file conformance/extensions/cases/modules/tickets.telos
-format same
-=== conformance/extensions/cases/modules/main-equal-of-module.telos
-parse 743f3fe5edcc
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module tickets: no file conformance/extensions/cases/modules/tickets.telos
-format same
-=== conformance/extensions/cases/modules/main-equal-of-shape.telos
-parse 07b777b54453
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module points: no file conformance/extensions/cases/modules/points.telos
-format same
 === conformance/extensions/cases/modules/missing-loader.telos
 parse 829cbd58f4df
 check: rejected
@@ -4125,68 +4094,11 @@ check: rejected
   main: fn() -> Result<String, LoadError>
 signatures 77224394fd47
 format same
-=== conformance/extensions/cases/modules/opaque-construct.telos
-parse 68b50393a2cc
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
-format same
-=== conformance/extensions/cases/modules/opaque-dotted.telos
-parse 549fd592b7f1
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
-format same
-=== conformance/extensions/cases/modules/opaque-factory.telos
-parse e5522e717c3d
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
-format same
-=== conformance/extensions/cases/modules/opaque-match.telos
-parse e7ac4a42cffc
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
-format same
-=== conformance/extensions/cases/modules/private-member.telos
-parse 7d9116a49a1f
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
-format same
-=== conformance/extensions/cases/modules/private-qualified.telos
-parse b41bca0fda82
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
-format same
-=== conformance/extensions/cases/modules/range-library.telos
-parse 0cfa3334df73
-check: rejected
-:4:8: error[unresolved-module]: cannot resolve module spans: no file conformance/extensions/cases/modules/spans.telos
-:5:8: error[unresolved-module]: cannot resolve module spans: no file conformance/extensions/cases/modules/spans.telos
-format same
-=== conformance/extensions/cases/modules/re-export.telos
-parse 0c75ec571415
-check: rejected
-:3:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/counters.telos
-:4:8: error[unresolved-module]: cannot resolve module facade: no file conformance/extensions/cases/modules/facade.telos
-:5:8: error[unresolved-module]: cannot resolve module facade: no file conformance/extensions/cases/modules/facade.telos
-format same
-=== conformance/extensions/cases/modules/static-counter.telos
-parse de2012fa1622
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/counters.telos
-:3:8: error[unresolved-module]: cannot resolve module counters/local: no file conformance/extensions/cases/modules/counters/local.telos
-format same
-=== conformance/extensions/cases/modules/unknown-member.telos
-parse 3fe0c6380332
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
-format same
 === conformance/extensions/cases/modules/unresolved-module.telos
 parse 0776fe7394a3
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib/nothing: no file conformance/extensions/cases/modules/lib/nothing.telos
 format same
-=== conformance/extensions/cases/modules/wildcard.telos
-check: rejected
-:2:8: error[syntax]: Wildcard imports are not supported: list the names, import a {x, y} (spec §11.5)
 === conformance/extensions/cases/modules/binding-collision/lib.telos
 parse 56d3f57038e0 97cfb8ce0391
 check: verified
@@ -5574,6 +5486,10 @@ bindings f0edd440b12a 24f563a3d8bd 10cf24ebf046
 < {"suspended":{"args":[{"string":"inbox"}],"effect":"Wait","op":"Receive"}}
 > {"resume":{"string":"late"}}
 < {"variant":{"family":"Next","fields":[{"string":"late"}],"tag":"Received"}} Received(\"late\")
+> {"begin":"main","args":[],"grant":["Wait"]}
+< {"suspended":true,"waiting":[[0,"0 Wait.Receive",[{"string":"inbox"}]],[1,"0 Wait.Sleep",[{"int":"5"}]]]}
+> {"answer":0,"with":{"string":"hi"}}
+< {"variant":{"family":"Next","fields":[{"string":"hi"}],"tag":"Received"}} {"withdrawn":[[1,"0 Wait.Sleep",[{"int":"5"}]]]} Received(\"hi\")
 === conformance/extensions/pending/control/recursion-limit.telos
 parse 6744108c1e7b f616fd088b8e
 check: verified

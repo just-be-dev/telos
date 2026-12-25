@@ -1,61 +1,4 @@
-Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in the text's SHA-1.
-=== artifact-163e0b3a
-fn deep() -> Int { 1 }
-
-=== artifact-68fa80d5
-), allow(dead_code))]
-    Source,
-}
-
-/// One exchange: the operation, its request (for `load_artifact`, the artifact's
-/// bytes in hex) and the response.
-struct Exchange {
-    op: String,
-    request: String,
-    response: String,
-}
-
-struct Recorder {
-    session: Session,
-    mode: Mode,
-    exchanges: Vec<Exchange>,
-}
-
-impl Recorder {
-    fn new(mode: Mode) -> Self {
-        Self { session: Session::new(), mode, exchanges: Vec::new() }
-    }
-
-    fn send(&mut self, op: &str, request: &[u8], shown: String) -> Json {
-        let response = self.session.handle(op, request);
-        self.exchanges.push(Exchange {
-            op: op.to_owned(),
-            request: shown,
-            response: response.clone(),
-        });
-        json::parse(&response).expect(
-
-=== artifact-81f97af6
-))]
-#[test]
-fn the_runtime_only_build_has_no_compile_side() {
-    let mut s = Session::new();
-    for op in [
-
-=== artifact-a0be94bc
-)]
-#[test]
-fn artifacts_answer_as_their_source_does() {
-    let mut from_source = Recorder::new(Mode::Source);
-    let mut from_artifact = Recorder::new(Mode::Artifact);
-    script(&mut from_source);
-    script(&mut from_artifact);
-    assert_eq!(from_source.exchanges.len(), from_artifact.exchanges.len());
-    let mut compared = 0;
-    for (s, a) in from_source.exchanges.iter().zip(&from_artifact.exchanges) {
-        let (sj, aj) =
-            (json::parse(&s.response).expect(
-
+Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in a digest of the text as first saved.
 === artifact-f2963779
 fn double(n: Int) -> Int { n * 2 }
 fn deep(n: Int) -> Int { n == 0 ? 0 ?? 1 + deep(n - 1) }
@@ -63,208 +6,6 @@ fn divide(a: Int, b: Int) -> Int { a / b }
 fn filled(n: Int) -> Int { List.length(List.filled(n, 0)) }
 fn shapes() -> (List<Float>, Option<String>, Range) { ([1.5, -0.0], Some("x"), 1..3) }
 
-
-=== encode-06c20f0c
-)]
-            Self::Linked(linked) => linked.sources.local(span),
-            Self::Sources(sources) => sources.local(span),
-        }
-    }
-
-    /// `d`'s message for a reader of the module it points into.
-    #[must_use]
-    pub fn message(&self, d: &Diagnostic) -> String {
-        match self {
-            #[cfg(feature = 
-
-=== encode-2ea82ea7
-)]
-    Linked(Rc<Linked>),
-    /// The sources of a graph that did not link.
-    Sources(Rc<SourceMap>),
-}
-
-impl Located {
-    /// The source `span` falls in, and the span within it.
-    #[must_use]
-    pub fn locate(&self, span: Span) -> Option<(&Source, Span)> {
-        match self {
-            Self::One(source) => Some((source, span)),
-            #[cfg(feature = 
-
-=== encode-3dd27f4a
-)]
-            Self::Linked(linked) => linked.render(d),
-            Self::Sources(sources) => sources.render(d),
-        }
-    }
-
-    /// Whether diagnostics name their module's origin (graphs do; one source does
-    /// not, so single-source answers are unchanged).
-    #[must_use]
-    pub const fn names_origin(&self) -> bool {
-        !matches!(self, Self::One(_))
-    }
-}
-
-/// A diagnostic as JSON, located by `located` (see [`diagnostic_json`]). In a module
-/// graph, `span`, `line`, `col` and `range` are within the module's own source and
-/// `origin` names it (as the host's `loaded` answer did).
-#[must_use]
-pub fn located_json(d: &Diagnostic, located: Option<&Located>) -> Json {
-    let message = located.map_or_else(|| d.message.clone(), |l| l.message(d));
-    let mut fields = vec![
-        (
-
-=== encode-8049a521
-)]
-            Self::Linked(linked) => linked.source_names(&d.message, d.span.map(|s| s.start)),
-            Self::One(_) | Self::Sources(_) => d.message.clone(),
-        }
-    }
-
-    /// `d` rendered as `origin:line:col: severity[code]: message`.
-    #[must_use]
-    pub fn render(&self, d: &Diagnostic) -> String {
-        match self {
-            Self::One(source) => d.render(source),
-            #[cfg(feature = 
-
-=== encode-a9f7e6f4
-)]
-use telos_modules::Linked;
-
-use crate::json::{Json, write_string};
-
-/// Append `value` as JSON. Iterative, so a deeply nested value does not recurse.
-pub fn write_value(out: &mut String, value: &HostValue) {
-    enum Item<'a> {
-        Value(&'a HostValue),
-        Text(&'static str),
-        Label(&'a str),
-    }
-    let mut work = vec![Item::Value(value)];
-    while let Some(item) = work.pop() {
-        match item {
-            Item::Text(t) => out.push_str(t),
-            Item::Label(name) => {
-                write_string(out, name);
-                out.push(':');
-            }
-            Item::Value(v) => match v {
-                HostValue::Unit => out.push_str(r#
-
-=== json-2c70373f
-)));
-    }
-
-    #[test]
-    fn refuses_malformed_input() {
-        for bad in [
-            
-
-=== json-59e18bd0
-))
-        }
-    }
-
-    fn key(&mut self, fields: &[(String, Json)]) -> Result<String, ParseError> {
-        self.skip_ws();
-        if self.bytes.get(self.pos) != Some(&b'
-
-=== json-a3fb2f87
-%json "));\n    }\n    Ok(value)\n}\n\nstruct Parser<'a> {\n    bytes: &'a [u8],\n    text: &'a str,\n    pos: usize,\n}\n\nimpl Parser<'_> {\n    fn error(&self, message: &str) -> ParseError {\n        ParseError { message: message.to_owned(), offset: self.pos }\n    }\n\n    fn skip_ws(&mut self) {\n        while let Some(b' ' | b'\t' | b'\n' | b'\r') = self.bytes.get(self.pos) {\n            self.pos += 1;\n        }\n    }\n\n    fn eat(&mut self, b: u8) -> bool {\n        if self.bytes.get(self.pos) == Some(&b) {\n            self.pos += 1;\n            true\n        } else {\n            false\n        }\n    }\n\n    fn literal(&mut self, word: &str, value: Json) -> Result<Json, ParseError> {\n        if self.bytes[self.pos..].starts_with(word.as_bytes()) {\n            self.pos += word.len();\n            Ok(value)\n        } else {\n            Err(self.error("
-=== json-b931db30
-));
-                        }
-                    }
-                };
-            }
-            return Ok(value);
-        }
-    }
-
-    fn digits(&mut self) -> usize {
-        let start = self.pos;
-        while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
-            self.pos += 1;
-        }
-        self.pos - start
-    }
-
-    fn number(&mut self) -> Result<Json, ParseError> {
-        let start = self.pos;
-        self.eat(b'-');
-        if self.eat(b'0') {
-            if self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
-                return Err(self.error(
-
-=== json-cad065e5
-)),
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trips_and_escapes_like_json_stringify() {
-        let text = 
-
-=== json-edc61071
-))
-    }
-
-    fn string(&mut self) -> Result<String, ParseError> {
-        self.pos += 1; // the opening quote
-        let mut out = String::new();
-        loop {
-            // Copy the run of plain characters up to the next quote, escape or control.
-            let start = self.pos;
-            while let Some(&b) = self.bytes.get(self.pos) {
-                if b == b'
-
-=== json-f420edba
-));
-            }
-        }
-        Ok(Json::Number(self.text[start..self.pos].to_owned()))
-    }
-
-    fn hex4(&mut self) -> Result<u32, ParseError> {
-        let digits = self
-            .text
-            .get(self.pos..self.pos + 4)
-            .ok_or_else(|| self.error(
-
-=== json-f8a830de
-');
-}
-
-/// Why a message is not JSON: what and at which byte.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ParseError {
-    /// What is wrong.
-    pub message: String,
-    /// The byte offset in the message.
-    pub offset: usize,
-}
-
-/// Parse a complete JSON text.
-///
-/// # Errors
-///
-/// A [`ParseError`] for anything that is not exactly one JSON value (whitespace
-/// around it allowed), nesting past [`MAX_DEPTH`] or a lone surrogate escape.
-pub fn parse(text: &str) -> Result<Json, ParseError> {
-    let mut p = Parser { bytes: text.as_bytes(), text, pos: 0 };
-    let value = p.value()?;
-    p.skip_ws();
-    if p.pos != p.bytes.len() {
-        return Err(p.error(
 
 === protocol-14662719
 error Oops
@@ -290,9 +31,6 @@ pub fn f() -> Int {
     "text"
 }
 
-
-=== protocol-210882ce
-fn main() -> Int { true }
 
 === protocol-3c7d0671
 type Shape =
@@ -325,22 +63,6 @@ fn ask() -> (User, Shape, Int?) {
     let w = Ask.Who
     (w, grow(s), Ask.Maybe)
 }
-
-
-=== protocol-3d3f77be
-fn f(n: Int) -> Int {
-    match n {
-        x ?> x > 0 => 1
-    }
-}
-
-=== protocol-41e76f62
-import util/lib
-fn main() { lib.f() }
-
-
---- util/lib
-pub fn f() -> Int { g() }
 
 
 === protocol-471122d0
@@ -376,26 +98,6 @@ fn sum(items: List<Int>) -> Int {
 }
 
 
-=== protocol-5fb0c977
-error A
-error B
-fn f() -> Result<Int, A> { A }
-fn g() -> Int {
-    match f() {
-        Ok(n) => n
-        Err(B) => 1
-    }
-}
-
-=== protocol-61ab1367
-fn row(n: Int) -> List<Int> { List.filled(n, 0) }
-
-
-=== protocol-6b8aba0d
-effect E =
-    | Go -> Int
-fn main() { E.Go }
-
 === protocol-737527ec
 effect Pick =
     | Span(around: Range) -> Range
@@ -423,101 +125,9 @@ fn hidden() -> Int { 1 }
 pub fn f() -> Int { 1 }
 
 
-=== protocol-846236f5
-error A
-error S = A | ..S
-
 === protocol-88ec70d1
 // 😀 emoji before the error
 fn main() -> Int { "s" }
-
-=== protocol-8c4103f3
-import a
-import b
-fn main() { 1 }
-
---- a
-pub fn f() { 1 }
-
-=== protocol-a9abd515
-// The ATM machine from spec §6.5 in the prototype's subset: receipts are
-// (account, amount) tuples and accounts are Ints. `Bank` is an ordinary
-// effect: `test_bank` implements it in Telos, or the host answers it.
-
-error BankError
-error NotAuthenticated
-
-effect Bank =
-    | Authenticate(pin: String) -> Result<Int, BankError>
-    | Withdraw(account: Int, amount: Int) -> Result<(Int, Int), BankError>
-
-effect ATM =
-    | Authenticate(pin: String) -> Result<Unit, BankError>
-    | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
-    | Logout -> Unit
-
-machine Atm for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Int)
-
-    initial Locked
-
-    Locked, Authenticate(pin) => {
-        let account = Bank.Authenticate(pin)!
-        Authenticated(account)
-    }
-    Authenticated(account), Withdraw(amount) => {
-        let receipt = Bank.Withdraw(account, amount)!
-        (Authenticated(account), receipt)
-    }
-    Locked, Withdraw(_) => NotAuthenticated
-    Authenticated(account), Authenticate(_) => Authenticated(account)
-    _, Logout => Locked
-}
-
-fn session() {
-    ATM.Authenticate("1234")!
-    let receipt = ATM.Withdraw(50)!
-    ATM.Logout
-    receipt
-}
-
-// Requires Bank: the machine needs it and discharges ATM.
-fn main() { session() given Atm() }
-
-// A wrong PIN leaves the machine Locked, so the withdrawal is refused.
-fn wrong_pin() {
-    let first = ATM.Authenticate("0000")
-    let second = ATM.Withdraw(50)
-    (first, second)
-}
-
-fn attempt() { wrong_pin() given Atm() }
-
-impl TestBank(pin: String) for Bank {
-    Authenticate(provided) => provided == pin ? { 7 } ?? { BankError }
-    Withdraw(account, amount) => Ok((account, amount))
-}
-
-fn offline() { (session() given Atm(), attempt()) given TestBank("1234") }
-
-
-=== protocol-bc7cfa75
-
-effect Log =
-    | Ev(label: String) -> Unit
-
-fn main() requires Log {
-    Task.scope(fn {
-        let a = Task.Fork(fn {
-            bracket(fn { 0 }, fn(_) { Log.Ev("a released") }, fn(_) { Log.Ev("a") })
-        })
-        bracket(fn { 0 }, fn(_) { Log.Ev("root released") }, fn(_) { Log.Ev("root") })
-        a.Join
-    })
-}
-
 
 === protocol-bf402a3a
 effect E =
@@ -530,13 +140,6 @@ impl H for E {
 fn main() {
     let x = 1
     y
-}
-
-=== protocol-c5258bdb
-error A
-error S = A
-fn f() -> Result<Int, S> {
-    S
 }
 
 === protocol-ca1a2317
@@ -596,19 +199,6 @@ fn asked(text: String) -> Int requires Pick {
 }
 
 
-=== session-019bb7cd
-fn mean(items: List<Float>) -> Float {
-    mut total = 0.0
-    mut count = 0.0
-    for x in items {
-        total = total + x
-        count = count + 1.0
-    }
-    total / count
-}
-fn halves(items: List<Int>) -> List<Int> { List.map(items, fn(n) { n / 2 }) }
-fn same(x: Float) -> Float { x }
-
 === session-0f854e54
 error A
 fn f(n: Int) -> Int {
@@ -659,24 +249,6 @@ fn ask() -> ({ name: String, age: Int }, Shape, Option<Int>) {
     (w, grow(s), m)
 }
 
-=== session-3c5a6c82
-);
-}
-
-#[test]
-fn std_lists_the_bundled_library() {
-    let mut s = Session::new();
-    let std = ask(&mut s, 
-
-=== session-41d6d9da
-: ...}` (see the crate docs). Never panics on any input.
-    ///
-    /// `load_artifact` is the one operation whose request is not JSON: `input` is the
-    /// artifact's bytes.
-    pub fn handle(&mut self, op: &str, input: &[u8]) -> String {
-        let answer =
-            if op == 
-
 === session-41dae15a
 error NotFound(id: Int)
 error Unavailable
@@ -708,9 +280,6 @@ fn block(n: Int) -> Result<Int, Gone> {
     }
 }
 
-=== session-52dc3b4c
-fn double(n: Int) -> Int { n * 2 }
-
 === session-6078ec3b
 // é
 fn a() { 1 }
@@ -718,51 +287,6 @@ fn a() { 1 }
 effect Ask =
     | Name -> String
 fn b() { nope }
-
-=== session-63b7d8c4
-, 4), ok(&int(8)));
-}
-
-#[test]
-fn error_set_misuse_is_located_by_the_checker() {
-    let mut s = Session::new();
-    for (source, code, loc) in [
-        (
-            
-
-=== session-79feb38f
-, failure.json())]).encode(),
-        }
-    }
-
-    /// Parse the JSON request `input` and dispatch it.
-    fn request(&mut self, op: &str, input: &[u8]) -> Answer {
-        match std::str::from_utf8(input) {
-            Err(e) => fail(Failure::malformed(format!(
-                
-
-=== session-7e529faf
-)]
-    fn graph_count(&self) -> usize {
-        self.graphs.len()
-    }
-
-    /// Module graphs being loaded (none in the runtime-only build).
-    #[cfg(not(feature = 
-
-=== session-9531d3aa
-
-    );
-}
-
-#[test]
-fn recovery_caused_by_and_guards_run_through_the_session() {
-    let mut s = Session::new();
-    let source = 
-
-=== session-a2f26737
-fn bad() { 1 +
-}
 
 === session-a83e05ce
 error NotFound(id: Int)
@@ -773,50 +297,6 @@ error Io {
 }
 fn f() { 1 }
 
-=== session-d15eea80
-effect E =
-    | A
-impl H for E {
-    A ?> true => ()
-}
-
-=== session-d41d064e
-)]
-    Source(Box<telos::Program>),
-    Artifact(telos_embed::Program),
-}
-
-impl Deref for Held {
-    type Target = telos_embed::Program;
-
-    fn deref(&self) -> &telos_embed::Program {
-        match self {
-            #[cfg(feature = 
-
-=== session-f2b24302
-)),
-        };
-        let (id, token) = self.resolve(request)?;
-        let Some(live) = self.executions.get_mut(&id) else {
-            return fail(unknown_execution(id));
-        };
-        live.execution
-            .complete(token, &answer)
-            .map_err(|e| Failure::call(e).at(live.located.as_ref()))?;
-        // An answer that settles a choice (§9.5) withdraws its other alternatives.
-        let mut fields = Vec::new();
-        push_withdrawn(id, &mut live.execution, &mut fields);
-        Ok(Json::Object(fields))
-    }
-
-    /// Answer several requests in one scheduler check (§9.5.2 rule 2, provisional):
-    /// alternatives that became ready together. Among answers to leaves of one
-    /// `Wait`, the first in depth-first list order wins and the others are withdrawn;
-    /// answers to different requests are all delivered. Every entry is checked
-    /// first, so a refused batch leaves every request outstanding.
-    fn complete_together(&mut self, request: &Json) -> Answer {
-        const SHAPE: &str = 
-
 === session-f5fc9b3b
 type Mouse =
     | Click(Int, Int)
@@ -824,28 +304,6 @@ type Input =
     | ..Mouse
     | Quit
 type User = { name: String }
-
-=== session-fdea3ca8
-)]
-    next_graph: u32,
-}
-
-/// A failed operation: its kind (`syntax`, `check`, `runtime` or `host`, the phase of
-/// the deciding diagnostic), the façade's reason and every diagnostic.
-struct Failure {
-    reason: &'static str,
-    limitation: bool,
-    diagnostics: Vec<Diagnostic>,
-    /// The diagnostic that decided the failure, if not the first.
-    deciding: Option<Diagnostic>,
-    /// The source (or module graph) the diagnostics are about, to locate them.
-    source: Option<Located>,
-}
-
-impl Failure {
-    fn host(code: Code, message: impl Into<String>) -> Self {
-        Self {
-            reason: 
 
 === tasks-25970b79
 
@@ -862,37 +320,5 @@ fn main() requires Log {
         let a = Task.Fork(fn { Boom })
         (a.Join!, b.Join)
     })!
-}
-
-
-=== tasks-4b97e764
-
-effect Log =
-    | Ev(label: String) -> Unit
-
-fn main() requires Log {
-    Task.scope(fn {
-        let a = Task.Fork(fn { Log.Ev("a") })
-        let b = Task.Fork(fn { Log.Ev("b") })
-        (a.Join, b.Join)
-    })!
-}
-
-
-=== tasks-f7cc0a9b
-
-type Next =
-    | Received(String)
-    | TimedOut
-
-fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = Effect<Wait>.Map(incoming, Received)
-    let delay = Effect<Wait>.Sleep(seconds(5))
-    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })
-    Effect<Wait>.Choose([message, timeout])
-}
-
-fn main() requires Wait {
-    Effect.perform(next(Effect<Wait>.Receive("inbox")))
 }
 

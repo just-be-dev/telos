@@ -88,4 +88,5 @@ test "lexical errors point at the token" {
     assert_lex_error("\"\\q\"", "Unknown escape \\q", 1, 1)?
     assert_lex_error("\"\\", "Unknown escape \\", 1, 1)?
     assert_lex_error("\"中\" #", "Unexpected character '#'", 1, 5)?
+    for c in [";", "&", "'", "\\", "`", "@"] { assert_lex_error("a ${c}", "Unexpected character '${c}'", 1, 3)? }
 }
