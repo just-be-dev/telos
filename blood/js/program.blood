@@ -508,8 +508,9 @@ fn reach(mut r: Reached, ty: ast.Type) {
         }
         .Tuple(items) | .Union(items) => for t in items { reach(mut r, t) }
         .Record { fields, .. } => for f in fields { reach(mut r, f.ty) }
-        // Not checked, so a host can give any value there.
-        _ => r.all = true
+        // A host can give any value there.
+        .Hole => r.all = true
+        _ => {}
     }
 }
 

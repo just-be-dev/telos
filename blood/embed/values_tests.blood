@@ -237,3 +237,10 @@ test "an answer has the type that the entry needs a generic effect for" {
     let _ = next(mut x)
     assert answered(mut x, 0, HostValue.string("x")) == "ok" && next(mut x) == "done \"x\""
 }
+
+test "a host has no function and no capability" {
+    let p = program(GENERIC)?
+    assert told_by(p, "never", HostValue.int(3)) == "Expected fn(Int) -> Int for argument f of never, got 3"
+    assert told_by(p, "many", .List([HostValue.int(3)])) == "Expected fn() -> Int for argument fs of many, got 3" && told_by(p, "many", .List([])) == "5"
+    assert told_by(p, "live", HostValue.int(3)) == "Expected Clock for argument c of live, got 3"
+}

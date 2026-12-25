@@ -4541,7 +4541,7 @@ function conforms(type, value, what, deep) {
           if (extra !== undefined)
             throw new Refused(`Unexpected field ${extra} in ${what}, got ${show(v)}`);
         }
-      }
+      } else if (ty.text !== "_") throw expected(ty.text, v); // A function: no host has one.
       continue;
     }
     const name = typeof ty === "string" ? ty : ty[0];
@@ -4571,7 +4571,8 @@ function conforms(type, value, what, deep) {
         if (!conformsBuiltin(name, args, v, work, check)) throw mismatch();
         continue;
       }
-      if (!Object.hasOwn(P.types, name)) continue;
+      // What is left is an effect or a view, which no host has.
+      if (!Object.hasOwn(P.types, name)) throw expected(showType(ty), v);
       if (depth > MAX_EXPANSION)
         throw new Refused(`${showType(ty)} expands too deeply to check ${what}`);
       const d = P.types[name];

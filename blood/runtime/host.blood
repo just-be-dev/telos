@@ -161,7 +161,9 @@ fn conform_step(m: Machine, t: Types, c: Check, what: str, deep: bool, mut work:
         return
     }
     match ty.kind {
-        .Hole | .Union(_) | .Fn { .. } | .Spread(_) | .Full { .. } => {}
+        .Hole => {}
+        // No host value is a function, and the others stand only in an error set or a function's result.
+        .Fn { .. } | .Union(_) | .Spread(_) | .Full { .. } => fail refuse(m, show_type(ty), what, v)
         .Tuple(items) => {
             if items.is_empty() {
                 if v != UNIT { fail refuse(m, "Unit", what, v) }
@@ -217,7 +219,8 @@ fn conform_name(m: Machine, t: Types, ty: ast.Type, name: str, args: Vec<ast.Typ
         if !builtin_variant(m, name, args, v, mut work) { fail mismatch(m, ty, what, v) }
         return
     }
-    let .Some(i) = t.decls.get_cloned(name) else { return }
+    // What is left is an effect or a view, which no host has.
+    let .Some(i) = t.decls.get_cloned(name) else { fail refuse(m, show_type(ty), what, v) }
     if c.depth > MAX_EXPANSION { fail Refused { message: "${show_type(ty)} expands too deeply to check $what" } }
     if t.program.decls[i] is .Type(d) {
         match d.body {
