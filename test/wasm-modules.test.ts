@@ -649,6 +649,26 @@ describe("the bundled standard library", () => {
     },
   });
 
+  it("runs a case of std/test with more assertions than there may be frames", async () => {
+    const telos = await fresh();
+    const program = telos.loadModulesSync(
+      "main",
+      memoryModules({
+        main: `import std/test {expect_equal, run, suite, test}
+fn main() {
+    run([suite("numbers", [test("doubling") {
+        for i in 1..1000 { expect_equal(i + i, 2 * i) }
+    }])])
+}`,
+      }),
+    );
+    const s = program.open("main", [], { limits: { maxFrames: 200 } }).run();
+    assert.strictEqual(s.status, "done");
+    if (s.status === "done") {
+      assert.strictEqual(formatValue(s.value), 'Ok("1 passed, 0 failed, 0 skipped, 1 total")');
+    }
+  });
+
   it("loads std/ from the module, never from the loader", async () => {
     const telos = await fresh();
     const asked: Array<string> = [];
