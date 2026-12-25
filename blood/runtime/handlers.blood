@@ -759,9 +759,10 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
         let k = if explicit { take_kont(mut m, field(m, f, 4)) } else { field(m, f, 4) }
         let ctx = field(m, f, 5)
         if !explicit {
-            // The frames below ran in the context of the prompt now inside `k`.
+            // The frames below ran in the context of the prompt now inside `k`. A clause that runs in place holds no
+            // frames, and those below are the ones that made the request.
             let bottom = at(m, k, K_BOTTOM)
-            ctx = if bottom != 0 { field(m, bottom, 2) } else { at(m, field(m, f, 1), IN_OUTER) }
+            ctx = if bottom != 0 { field(m, bottom, 2) } else { at(m, k, K_CTX) }
         }
         pop(mut m)
         if k != 0 {
