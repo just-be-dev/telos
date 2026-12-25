@@ -74,7 +74,7 @@ async function play(lines, { board, start } = {}) {
   const Terminal = {
     ReadLine() {
       reads++;
-      return queue.length ? some([...queue.shift()]) : none;
+      return queue.length ? some(queue.shift()) : none;
     },
     Write(text) {
       out += text;
@@ -289,7 +289,7 @@ test("play requires only terminal I/O", () => {
 });
 
 test("the game parses commands and square syntax, not legality", () => {
-  const parse = (line) => formatValue(program.call("parse", [...line]));
+  const parse = (line) => formatValue(program.call("parse", line));
   assert.equal(parse("f6-e5"), "Move({ col: 6, row: 6 }, { col: 5, row: 5 })");
   assert.equal(parse("  C3 D4 "), "Move({ col: 3, row: 3 }, { col: 4, row: 4 })");
   assert.equal(parse("e5xc3"), "Move({ col: 5, row: 5 }, { col: 3, row: 3 })");

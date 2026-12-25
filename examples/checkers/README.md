@@ -62,15 +62,14 @@ operations to stdin and stdout:
 
 ```telos
 effect Terminal =
-    | ReadLine -> List<String>?
+    | ReadLine -> String?
     | Write(text: String) -> Unit
 ```
 
-Telos can iterate a list but can't split a string into characters. Node
-passes each line as a list of Unicode characters, without the line ending.
-A blank line is `Some([])`; EOF is `None`. The game rejects the blank line
-and treats EOF as resignation. `Write` adds nothing, so the game can put a
-prompt and the player's reply on the same line.
+Node passes each line without its ending, and `parse` goes through it with
+`String.scalars`. A blank line is `Some("")`; EOF is `None`. The game rejects
+the blank line and treats EOF as resignation. `Write` adds nothing, so the game
+can put a prompt and the player's reply on the same line.
 
 Try a short game with a capture:
 

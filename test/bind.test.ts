@@ -118,7 +118,7 @@ const scripted = (lines: ReadonlyArray<string>, out: Array<string>): Checkers.Te
   return {
     readLine: () => {
       const line = queue.shift();
-      return line === undefined ? none : some([...line]);
+      return line === undefined ? none : some(line);
     },
     write: (t) => {
       out.push(t);
@@ -333,7 +333,7 @@ describe("effect-ts", () => {
     return Layer.succeed(CheckersFx.Terminal, {
       readLine: Effect.sync(() => {
         const line = queue.shift();
-        return line === undefined ? Option.none() : Option.some([...line]);
+        return line === undefined ? Option.none() : Option.some(line);
       }),
       write: (t: string) => Effect.sync(() => void out.push(t)),
     });

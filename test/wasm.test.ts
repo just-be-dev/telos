@@ -716,7 +716,7 @@ describe("the JS adapter", () => {
         ReadLine: () => {
           const line = lines.shift();
           assert.isDefined(line);
-          return some([...line]);
+          return some(line);
         },
         Write: (text: Value) => {
           output += String(text);
