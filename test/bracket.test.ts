@@ -4,6 +4,7 @@
 
 import { assert, describe, it } from "@effect/vitest";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,23 +68,33 @@ execFileSync(telos, ["compile", "--js", "--out", out, source]);
 const module = await import(pathToFileURL(out).href);
 const wasm = (await TelosWasm.instantiate(readWasm(process.env["TELOS_WASM"]))).load(SOURCE);
 
-/** What the handler of `Net.Ask` does, by argument: how long it takes, and whether it fails or gives nonsense. */
+/** What the handler of `Net.Ask` does, by argument: how long it takes, or that it ends after the run is
+ * stopped, and whether it fails or gives nonsense. */
 type Plan = Readonly<
-  Record<string, { readonly ms?: number; readonly gives?: "error" | "nonsense" }>
+  Record<string, { readonly ms?: number | "after the stop"; readonly gives?: "error" | "nonsense" }>
 >;
 
 /** A host that writes down each call and how it ended. */
 class Host {
   readonly log: Array<string> = [];
   readonly plan: Plan;
-  constructor(plan: Plan) {
+  readonly #stopAt: string | undefined;
+  readonly #stop = new AbortController();
+  /** Stops the run while it's asked `stopAt`. */
+  constructor(plan: Plan, stopAt?: string) {
     this.plan = plan;
+    this.#stopAt = stopAt;
+  }
+  get stop(): AbortSignal | undefined {
+    return this.#stopAt === undefined ? undefined : this.#stop.signal;
   }
   readonly ask = async (what: unknown, signal?: AbortSignal): Promise<unknown> => {
     const { ms = 0, gives } = this.plan[String(what)] ?? {};
     this.log.push(String(what));
     signal?.addEventListener("abort", () => this.log.push(`${String(what)} dropped`));
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    if (what === this.#stopAt) setTimeout(() => this.#stop.abort());
+    if (ms === "after the stop") await once(this.#stop.signal, "abort");
+    await new Promise((resolve) => setTimeout(resolve, ms === "after the stop" ? 10 : ms));
     if (gives === "error") throw new Error(`no ${String(what)}`);
     return gives === "nonsense" ? 1n : UNIT;
   };
@@ -131,12 +142,9 @@ const ways: Readonly<Record<string, Way>> = {
 };
 
 /** What the handler was asked while `entry` ran, and that the run failed. */
-const asked = async (way: Way, entry: string, plan: Plan, abort?: number) => {
-  const host = new Host(plan);
-  const controller = new AbortController();
-  if (abort !== undefined) setTimeout(() => controller.abort(new Error("stop")), abort);
-  const run = abort === undefined ? way(entry, host) : way(entry, host, controller.signal);
-  const failed = await run.then(
+const asked = async (way: Way, entry: string, plan: Plan, stopAt?: string) => {
+  const host = new Host(plan, stopAt);
+  const failed = await way(entry, host, host.stop).then(
     () => false,
     () => true,
   );
@@ -181,12 +189,13 @@ describe.each(Object.entries(ways))("bracket, run by %s", (name, way) => {
   if (name.startsWith("Program.run") || name === "the compiled module") return;
 
   it("finishes the acquire that is under way when it is stopped", async () => {
-    assert.deepStrictEqual(await asked(way, "one", { "open a": { ms: 40 } }, 10), [
+    const slow = { ms: "after the stop" } as const;
+    assert.deepStrictEqual(await asked(way, "one", { "open a": slow }, "open a"), [
       "open a",
       "close a",
     ]);
-    const plan: Plan = { "open a": { ms: 40 }, "use b": { ms: 80 } };
-    const log = await asked(way, "two", plan, 20);
+    const plan: Plan = { "open a": slow, "use b": slow };
+    const log = await asked(way, "two", plan, "use b");
     const all = ["open pool", "open a", "open b", "use b", "use b dropped", "close b", "close a"];
     assert.deepStrictEqual(log, [...all, "close pool"]);
   });
