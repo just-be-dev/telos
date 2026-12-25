@@ -42,6 +42,7 @@ pub impl Cached<F>(seconds: Int) for F requires { Cache, F } {
 type Entry = { operation: String, arguments: Json, answer: Json }
 
 // Keeps every answer until the handled code ends. It has no clock, so `seconds` is ignored.
+// A question doesn't name its effect, so two effects with the same operation need one each.
 pub impl Memory for Cache {
     mut entries: List<Entry> = []
     Lookup(operation, arguments) => {
