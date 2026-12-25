@@ -92,6 +92,32 @@ test("the server refuses what its effect does not declare", async () => {
   assert.equal((await fetch(url)).status, 405);
 });
 
+test("text that no Telos value can hold is refused, whichever side sends it", async () => {
+  const answered = (body, init) => client(fetchWire("http://x/", { fetch: async () => new Response(body, init) }));
+  assert.match(await answered('"\\ud83d"'), /^Err\(Unreachable\("Half a surrogate pair/);
+  assert.equal(await answered('"\\ud83d\\ude00"'), 'Err(Unreachable("unexpected answer: expected integer"))');
+  const cut = await answered("x".repeat(199) + "\u{1f600}", { status: 400 });
+  assert.equal(cut, `Err(Unreachable("HTTP 400: ${"x".repeat(199)}"))`);
+
+  const { handle } = visits();
+  const post = async (body) => {
+    const headers = { "content-type": "application/json" };
+    const r = await handle(new Request("http://x/", { method: "POST", headers, body }));
+    return `${r.status} ${await r.text()}`;
+  };
+  assert.match(await post('{"operation":"Count","arguments":{"page":"\\ud83d"}}'), /^400 Half a surrogate pair/);
+  assert.match(await post('{"operation":"\\ude00","arguments":{"page":"a"}}'), /^400 Half a surrogate pair/);
+
+  // An object is the deepest of all in the module's own JSON.
+  const objects = (depth) => '{"a":'.repeat(depth) + '"x"' + "}".repeat(depth);
+  for (const [depth, reason] of [[158, "expected string"], [159, "Nested too deeply"], [1_500, "Nested too deeply"]]) {
+    assert.equal(await post(`{"operation":"Count","arguments":{"page":${objects(depth)}}}`), `400 ${reason}`);
+  }
+  for (const [depth, reason] of [[160, "unexpected answer: expected integer"], [161, "Nested too deeply"], [1_500, "Nested too deeply"]]) {
+    assert.equal(await answered(objects(depth)), `Err(Unreachable("${reason}"))`);
+  }
+});
+
 test("the caller's own headers and fetch are used", async () => {
   const seen = [];
   const wire = fetchWire("https://example.test/visits", {

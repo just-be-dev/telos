@@ -33,6 +33,9 @@ const SPACE = /[ \t\n\r]*/y;
 // eslint-disable-next-line no-control-regex
 const TEXT = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
 const NUMBER = /-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/y;
+const HALF_PAIR = /\p{Surrogate}/u;
+/** The module reads 1,000 levels of its own JSON (blood/wasm/json.blood), and an object of ours is six of them. */
+const MAX_DEPTH = 160;
 const WORDS = [
   ["null", node("Null")],
   ["true", node("Boolean", true)],
@@ -42,10 +45,12 @@ const WORDS = [
 /**
  * JSON text as a `Json` of std/json. Unlike `JSON.parse`, it keeps what a codec looks at:
  * an integer of any size, `1.0` apart from `1`, and a repeated member. Throws a
- * `SyntaxError`, or a `RangeError` when the text is nested too deeply.
+ * `SyntaxError`, also for half a surrogate pair, which a Telos String can't hold, or a
+ * `RangeError` when arrays and objects are nested more than 160 deep.
  */
 export function parseJson(text: string): Value {
   let at = 0;
+  let depth = 0;
   const fail = (): never => {
     throw new SyntaxError(at < text.length ? `Unexpected text at ${at}` : "Unexpected end of JSON");
   };
@@ -65,14 +70,19 @@ export function parseJson(text: string): Value {
   const string = (): string => {
     take(SPACE);
     const found = take(TEXT);
-    return found === null ? fail() : String(JSON.parse(found[0]));
+    if (found === null) return fail();
+    const read = String(JSON.parse(found[0]));
+    if (HALF_PAIR.test(read)) throw new SyntaxError(`Half a surrogate pair before ${at}`);
+    return read;
   };
   /** The items up to `end`, separated by commas. */
   const items = (end: string, item: () => Value): ReadonlyArray<Value> => {
     const out: Array<Value> = [];
     if (next(end)) return out;
+    if (++depth > MAX_DEPTH) throw new RangeError("Nested too deeply");
     do out.push(item());
     while (next(","));
+    depth--;
     return next(end) ? out : fail();
   };
   const member = (): Value => {
@@ -148,7 +158,8 @@ export const fetchWire = (url: string | URL, options: FetchWireOptions = {}): Ho
       const text = await response.text();
       if (response.ok) return ok(parseJson(text));
       // 400 is wireHandler's: the program there refused the operation or its arguments.
-      const detail = response.status === 400 ? `: ${text.slice(0, 200)}` : "";
+      const start = text.slice(0, 200).replace(HALF_PAIR, "");
+      const detail = response.status === 400 ? `: ${start}` : "";
       return unreachable(`HTTP ${response.status}${detail}`);
     } catch (error) {
       return unreachable(reasonOf(error));
