@@ -1,13 +1,11 @@
 Found as: unsound: 
-diff --git a/blood/check/capture.blood b/blood/check/capture.blood
-index 9181ade..23da9e5 100644
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -551,7 +551,6 @@ fn Analyzer.add(mut a: Analyzer, move d: core.Diagnostic) {
+@@ -667,7 +667,6 @@
  /// The contracts of the implementation `name`, or of its clauses for an operation (`name.op`).
  fn Analyzer.clauses_of(mut a: Analyzer, name: str, op: str) -> Vec<u64> {
      if name == "" { return [] }
 -    let _ = a.asked.insert(impl_key(name))
-     a.clauses.lookup(if op == "" { name.clone() } else { "$name.$op" }) ?? []
+     a.clauses.lookup(if op == "" { name.clone() } else { clauses_key(name, op) }) ?? []
  }
  

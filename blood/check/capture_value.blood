@@ -198,6 +198,9 @@ fn left_places(all: Vec<Place>, known: Vec<u64>) -> Vec<Place> {
     out
 }
 
+/// Where a `boundary` calls its callback.
+fn boundary_call() -> Place { Place { enters: true, ..anywhere() } }
+
 /// A place that outlives everything.
 fn anywhere() -> Place { Place { ctx: Ctx { frames: [], withs: [] } } }
 
@@ -308,30 +311,32 @@ struct KeyRoots {
     seen: Map<u64, u64>
 }
 
+fn note(mut out: str, text: str) { out.push(text) }
+
 fn KeyRoots.write(mut k: KeyRoots, root: u64, mut out: str) {
     if root < k.made || k.results.contains(root) {
-        out.push("$root")
+        note(mut out, "$root")
         return
     }
     let n = k.seen.lookup(root) ?? k.seen.len()
     k.seen.insert(root, n)
-    out.push("new$n")
+    note(mut out, "new$n")
 }
 
 /// The root ids, for comparing summaries between iterations.
 fn write_key(calls: Vec<Callable>, v: Val, mut names: KeyRoots, mut out: str) {
     for r in v.roots {
         names.write(r.root, mut out)
-        out.push(" ")
+        note(mut out, " ")
     }
     if v.parts is .Some(parts) {
-        out.push("{")
+        note(mut out, "{")
         for p in parts {
-            out.push("${p.name}:")
+            note(mut out, "${p.name}:")
             write_key(calls, p.val, mut names, mut out)
-            out.push(",")
+            note(mut out, ",")
         }
-        out.push("}")
+        note(mut out, "}")
     }
     if v.call is .Some(i) { write_call_key(calls, i, mut names, mut out) }
     for p in v.puts { write_place_key(p, mut names, mut out) }
@@ -342,40 +347,41 @@ fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
     write_flags([p.forked, p.exit, p.itself, p.runs, p.shares, p.enters, p.asks, p.answer], mut out)
     for q in [p.callback, p.gets] {
         if q is .Some(r) { names.write(r, mut out) }
-        out.push(" ")
+        note(mut out, " ")
     }
-    out.push("${p.effect ?? ""}.${p.op}.${p.arg} ${p.name}")
+    note(mut out, "${p.effect ?? ""}.${p.op}.${p.arg} ${p.name}")
     for l in p.under {
-        out.push(" under ${l.effect} ${l.name} ")
+        note(mut out, " under ${l.effect} ${l.name} ")
         write_flags([l.state, l.actor, l.told, l.short, l.inside], mut out)
-        for r in l.holds { out.push(" "); names.write(r, mut out) }
+        for r in l.holds { note(mut out, " "); names.write(r, mut out) }
     }
-    out.push(",")
+    note(mut out, ",")
 }
 
-fn write_flags(all: Vec<bool>, mut out: str) { for b in all { out.push(if b { "+" } else { "-" }) } }
+fn write_flags(all: Vec<bool>, mut out: str) { for b in all { note(mut out, if b { "+" } else { "-" }) } }
 
 fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: str) {
-    out.push("fn(")
+    note(mut out, "fn(")
     for r in calls[i].params {
         names.write(r, mut out)
-        out.push(",")
+        note(mut out, ",")
     }
-    out.push(";")
+    note(mut out, ";")
     write_key(calls, calls[i].ret, mut names, mut out)
     for k in calls[i].keeps {
-        out.push(if k.result { "result of ${k.index}" } else { "${k.index}" })
+        if k.result { note(mut out, "result of ") }
+        note(mut out, "${k.index}")
         write_place_key(k.at, mut names, mut out)
     }
     for g in calls[i].gives {
-        out.push("${g.index} gets ")
+        note(mut out, "${g.index} gets ")
         write_key(calls, g.val, mut names, mut out)
     }
     for p in calls[i].forks { write_place_key(p, mut names, mut out) }
-    out.push(";")
-    for m in calls[i].multi { out.push("$m,") }
-    for m in calls[i].passes { out.push(" passes $m") }
-    out.push(";)")
+    note(mut out, ";")
+    for m in calls[i].multi { note(mut out, "$m,") }
+    for m in calls[i].passes { note(mut out, " passes $m") }
+    note(mut out, ";)")
 }
 
 /// The most nodes and levels a summary keeps apart; a program without recursion of ever larger
@@ -518,8 +524,7 @@ fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
     if v.whole { for a in map { if a.root == v.roots[0].root {
         let out = a.val.clone()
         let path = v.roots[0].path.clone()
-        path.reverse()
-        for x in path { out = out.via(x) }
+        for i in 0..path.len() { out = out.via(path[path.len() - 1 - i]) }
         return out
     } } }
     let out = Val { puts: placed(v.puts, map), whole: v.whole, owned: v.owned }

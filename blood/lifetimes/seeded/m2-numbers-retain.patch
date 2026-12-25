@@ -1,14 +1,12 @@
 Found as: strict: 
-diff --git a/blood/check/capture.blood b/blood/check/capture.blood
-index 9181ade..458a986 100644
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -213,7 +213,7 @@ fn plain_type(s: Store, t: Ty, depth: u64, mut unions: Map<str, bool>) -> bool {
+@@ -276,7 +276,7 @@
      if depth > 8 { return false }
      let p = s.prune(t)
      match p {
 -        .Int | .Fixed(_) | .Float | .Str | .Bool | .Unit | .Range => true
 +        .Fixed(_) | .Float | .Str | .Bool | .Unit | .Range => true
-         .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => plain_types(s, parts(p), depth, mut unions)
+         .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => plain_types(s, parts(p), depth, mut unions, mut met)
          .Union(name, args) if s.unions.contains(name) => {
-             if !args.is_empty() { return plain_types(s, s.alt_fields(name, args), depth, mut unions) }
+             if !args.is_empty() { return !met.insert(s.comparison_key(p)) || plain_types(s, s.alt_fields(name, args), depth, mut unions, mut met) }

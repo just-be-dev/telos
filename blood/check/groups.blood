@@ -517,7 +517,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     let found = c.diags.clone()
     c.show_points(p, mut found)
     let routes: Map<core.Span, Vec<EvidenceLayer>> = Map.new()
-    for w in c.canonical_wraps { routes.insert(w.span, w.layers.clone()) }
+    for w in c.canonical_wraps { if !(w.layers[0] is .Adapter { .. }) { routes.insert(w.span, w.layers.clone()) } }
     let checked = CheckedTypes { routes: move routes, open_sites: std.mem.replace(mut c.open_sites, Set.new()), store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()), plain_exprs: Map.new(), plain_unions: Map.new() }
     let owned = if c.members.is_empty() { analyze_ownership(p, move checked, c.provision_plans) } else { analyze_ownership(c.members.program(p), move checked, c.provision_plans) }
     for d in owned {

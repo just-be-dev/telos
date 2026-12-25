@@ -163,6 +163,8 @@ struct Analyzer {
     leaves: bool = false
     /// The cell that a value is being stored in.
     storing: Option<u64> = .None
+    /// A clause answers with what is looked at.
+    answering: bool = false
     /// The roots reported to escape so far, in order.
     escaped: Vec<u64> = []
     /// How many of the innermost installations are out of sight, while a clause's contract is applied.
@@ -475,6 +477,21 @@ fn Analysis.is_current(x: Analysis, all: Map<str, Analysis>) -> bool {
 /// How `asked` names an implementation: a function may have the same name.
 fn impl_key(name: str) -> str { "impl $name" }
 
+/// How `Analyzer.clauses` names those for the operation `op` of the implementation `name`, or "#end" for its completion.
+fn clauses_key(name: str, op: str) -> str { "$name.$op" }
+
+fn add_clause(mut all: Map<str, Vec<u64>>, key: str, contract: u64) {
+    let own = all.lookup(key) ?? []
+    own.push(contract)
+    all.insert(key.clone(), own)
+}
+
+/// How `Analyzer.fn_params` names one clause.
+fn clause_key(name: str, n: u64) -> str { "impl $name#$n" }
+
+/// The number of the completion clause.
+const COMPLETION: u64 = 0xffffffff
+
 fn unit_name(d: ast.Decl) -> Option<str> {
     match d { .Fn(f) => .Some(f.name.name.clone()), .Impl(i) => .Some(impl_key(i.name.name)), .Machine(m) => .Some(impl_key(m.name.name)), _ => .None }
 }
@@ -489,7 +506,7 @@ fn Analyzer.nothing_known(mut a: Analyzer, d: ast.Decl) {
         }
         .Impl(i) => {
             a.empty_clauses(i.name.name, i.params, i.clauses.len(), |n| (i.clauses[n].op.name.clone(), i.clauses[n].patterns.len()))
-            if i.completion.is_some() { a.clauses.insert("${i.name.name}.#end", [a.empty_contract("impl ${i.name.name}#end", ["the result"])]) }
+            if i.completion.is_some() { a.clauses.insert(clauses_key(i.name.name, "#end"), [a.empty_contract(clause_key(i.name.name, COMPLETION), ["the result"])]) }
         }
         .Machine(m) => a.empty_clauses(m.name.name, m.params, m.clauses.len(), |n| (m.clauses[n].op.name.clone(), m.clauses[n].patterns.len()))
         _ => {}
@@ -500,9 +517,7 @@ fn Analyzer.empty_clauses(mut a: Analyzer, name: str, params: Vec<ast.Param>, co
     a.clauses.insert(name.clone(), [a.empty_contract(impl_key(name), [q.name.name.clone() for q in params])])
     for n in 0..count {
         let (op, args) = clause(n)
-        let all = a.clauses.lookup("$name.$op") ?? []
-        all.push(a.empty_contract("impl $name#$n", [op.clone() for _ in 0..args]))
-        a.clauses.insert("$name.$op", all)
+        add_clause(mut a.clauses, clauses_key(name, op), a.empty_contract(clause_key(name, n), [op.clone() for _ in 0..args]))
     }
 }
 
@@ -541,10 +556,11 @@ fn Analyzer.contract_key(a: Analyzer, d: ast.Decl) -> str {
     out
 }
 
-fn Analyzer.contracts_of(a: Analyzer, name: str, ops: Vec<str>) -> Vec<u64> {
+fn Analyzer.contracts_of(a: Analyzer, name: str, move ops: Vec<str>) -> Vec<u64> {
     let out = a.clauses.lookup(name) ?? []
-    for op in names_of(ops) { for k in a.clauses.lookup("$name.$op") ?? [] { out.push(k) } }
-    for k in a.clauses.lookup("$name.#end") ?? [] { out.push(k) }
+    ops = names_of(ops)
+    ops.push("#end")
+    for op in ops { for k in a.clauses.lookup(clauses_key(name, op)) ?? [] { out.push(k) } }
     out
 }
 
@@ -649,7 +665,7 @@ fn Analyzer.add(mut a: Analyzer, move d: core.Diagnostic) {
 fn Analyzer.clauses_of(mut a: Analyzer, name: str, op: str) -> Vec<u64> {
     if name == "" { return [] }
     let _ = a.asked.insert(impl_key(name))
-    a.clauses.lookup(if op == "" { name.clone() } else { "$name.$op" }) ?? []
+    a.clauses.lookup(if op == "" { name.clone() } else { clauses_key(name, op) }) ?? []
 }
 
 /// The summary of the function `name`.
@@ -731,7 +747,7 @@ fn Analyzer.transfer(mut a: Analyzer, v: Val, dest: Ctx, site: core.Span, what: 
             .Param(_) if a.exit_roots.contains(r.root) => ("the exit ", ", which is valid only inside its `boundary` (§7.1)")
             // Checked at each call, where it stands for a real argument or a real result.
             .Param(_) | .ParamResult(_) => {
-                if a.home(r.root) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), cell: a.storing }) }
+                if a.home(r.root) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), cell: a.storing, answer: a.answering }) }
                 continue
             }
             .Held(_) => { continue }
@@ -806,14 +822,9 @@ fn Analyzer.installation(a: Analyzer, effect: str) -> Option<u64> {
     let i = a.withs.len() - a.hidden
     while i > base {
         i -= 1
-        if a.offers(i, effect) { return .Some(i) }
+        if a.withs[i].effect is .Some(e) { if e == effect || list_has(a.checked.store.includes.lookup(e) ?? [], effect) { return .Some(i) } }
     }
     .None
-}
-
-fn Analyzer.offers(a: Analyzer, i: u64, effect: str) -> bool {
-    let own = a.withs[i].effect ?? ""
-    own == effect || list_has(a.checked.store.includes.lookup(own) ?? [], effect)
 }
 
 /// Who may answer a request.
@@ -832,25 +843,27 @@ fn Analyzer.answers(a: Analyzer, to: Place) -> Answers {
     let found = false
     if to.instance is .Some(r) { if a.instance(r) is .Some(i) { out.installed.push(i); return out } }
     let slot = to.effect ?? ""
-    let effect = before(slot, SLOT)
     // The evidence was chosen for what this place requests, not for what a clause does then.
     if a.hidden == 0 { for l in a.checked.routes.lookup(a.site) ?? [] { match l {
         .Canonical(name) | .Bind { name, .. } => {
             let one = before(name, SPECIALIZED)
-            if a.handlers.lookup(one) == Option.Some(effect.clone()) { out.names.push(move one); found = true }
+            if a.handlers.lookup(one) is .Some(e) && same_effect(e, slot) { out.names.push(move one); found = true }
         }
         .Rebind { source, effect: given } => {
             let (at, from_) = source_place(source)
             // A slot of the callee, or one of a callback in the call.
-            if given != slot && (before(from_, SLOT) != effect || before(given, SLOT) == effect) { continue }
+            if given != slot && (same_effect(given, slot) || !same_effect(from_, slot)) { continue }
             found = true
-            if source is .Incoming { .. } { out.outside = .Some(move from_) } else { for i in 0..a.withs.len() { if a.withs[i].at == at && a.offers(i, effect) { out.installed.push(i) } } }
+            if source is .Incoming { .. } { out.outside = .Some(from_) }
+            for i in 0..a.withs.len() { if a.withs[i].at == at { out.installed.push(i) } }
         }
         _ => {}
     } } }
     if !found || a.hidden == 0 && a.checked.open_sites.contains(open_site(a.site, slot)) { if a.installation(slot) is .Some(i) { out.installed.push(i) } else { out.outside = .Some(slot.clone()) } }
     out
 }
+
+fn same_effect(a: str, b: str) -> bool { before(a, SLOT) == before(b, SLOT) }
 
 /// The frame whose body the innermost installation in sight is in.
 fn Analyzer.body_frame(a: Analyzer) -> u64 {
@@ -930,7 +943,7 @@ fn Analyzer.enter(mut a: Analyzer, f: Val, site: core.Span) {
         if !f.owned { let _ = a.transfer(substitute(mut a.calls, k.ret, map), a.ctx(), site, "The result of this callback") }
         a.follow(k, [.Some(exit)], [Val {}], map, site, "this callback")
     } else {
-        let place = Place { enters: true, ..anywhere() }
+        let place = boundary_call()
         for r in f.roots {
             if a.roots[r.root].kind is .Held(c) { a.bound(c, place, "What a `boundary` calls") }
             if a.live_param(r.root) { a.keep(a.home(r.root) ?? 0, r.root, place) }
@@ -1053,10 +1066,13 @@ fn Analyzer.consume(mut a: Analyzer, v: Val, at: core.Span, how: str) {
         let info = a.roots[r.root].clone()
         let name = info.name.clone()
         match info.kind {
-            .Continuation => match a.state.consume(r.root, at) {
-                .Twice(first) => a.diag(AFFINE, "$how uses the one-shot continuation `$name` again: it was already resumed or moved on this path (§7)", at, [core.Related { span: first, message: "used here first" }])
-                .Possibly(first) => a.diag(AFFINE, "$how uses the one-shot continuation `$name`, which may already have been resumed or moved on another path (§7)", at, [core.Related { span: first, message: "used here on that path" }])
-                .None => {}
+            .Continuation => {
+                let (first, again, there): (core.Span, str, str) = match a.state.consume(r.root, at) {
+                    .Twice(first) => (first, " again: it was already resumed or moved on this path (§7)", "used here first")
+                    .Possibly(first) => (first, ", which may already have been resumed or moved on another path (§7)", "used here on that path")
+                    .None => { continue }
+                }
+                a.diag(AFFINE, "$how uses the one-shot continuation `$name`$again", at, [core.Related { span: first, message: there }])
             }
             .Param(i) => { if a.state.consume(r.root, at) != Conflict.None { a.mark_multi(info, i) } }
             _ => {}
@@ -1301,12 +1317,10 @@ fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
         contracts = Map.new()
         for n in 0..i.clauses.len() {
             let k = i.clauses[n]
-            let call = a.clause("impl $name#$n", k.patterns, .None, k.resume, k.body, answers, "The answer of this clause")
-            let all = contracts.lookup(k.op.name) ?? []
-            all.push(call)
-            contracts.insert(k.op.name.clone(), all)
+            let call = a.clause(clause_key(name, n), k.patterns, .None, k.resume, k.body, answers, "The answer of this clause")
+            add_clause(mut contracts, k.op.name, call)
         }
-        if i.completion is .Some(k) { contracts.insert("#end", [a.clause("impl $name#end", [k.pattern.clone()], .None, .None, k.body, answers, "The answer of the completion clause")]) }
+        if i.completion is .Some(k) { contracts.insert("#end", [a.clause(clause_key(name, COMPLETION), [k.pattern.clone()], .None, .None, k.body, answers, "The answer of the completion clause")]) }
     }
     a.end_handler(name, contracts, base)
 }
@@ -1330,10 +1344,8 @@ fn Analyzer.machine_decl(mut a: Analyzer, m: ast.MachineDecl) {
         contracts = Map.new()
         for n in 0..m.clauses.len() {
             let k = m.clauses[n]
-            let call = a.clause("impl $name#$n", k.patterns, .Some(k.state.clone()), .None, k.body, answers, "The result of this clause")
-            let all = contracts.lookup(k.op.name) ?? []
-            all.push(call)
-            contracts.insert(k.op.name.clone(), all)
+            let call = a.clause(clause_key(name, n), k.patterns, .Some(k.state.clone()), .None, k.body, answers, "The result of this clause")
+            add_clause(mut contracts, k.op.name, call)
         }
     }
     a.end_handler(name, contracts, base)
@@ -1354,11 +1366,11 @@ fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ast.Pattern>, stat
         a.bind_val(r.name, Val.root(root))
     }
     let v = a.expr(body)
-    let kept = a.frames[fi].keeps.len()
+    a.answering = true
     let reported = a.transfer(v, answers, body.span, what)
     let rets = std.mem.replace(mut a.frames[a.frames.len() - 1].rets, [])
     for r in rets { let _ = a.transfer(r, answers, body.span, what); v = v.join(r) }
-    for n in kept..a.frames[fi].keeps.len() { a.frames[fi].keeps[n].at.answer = true }
+    a.answering = false
     let _ = a.raised_beyond(answers, reported)
     let frame = (try a.frames.pop()).ok()
     a.scopes.truncate(base)
@@ -1379,7 +1391,7 @@ fn Analyzer.end_handler(mut a: Analyzer, name: str, contracts: Map<str, Vec<u64>
     let known = f.params.clone()
     for p in f.params { if a.param_results.lookup(p) is .Some(r) { known.push(r) } }
     a.clauses.insert(name.clone(), [a.left(add_call(mut a.calls, f.contract(Val {})), [])])
-    for op in contracts.keys() { a.clauses.insert("$name.$op", [a.left(k, known) for k in contracts.lookup(op) ?? []]) }
+    for op in contracts.keys() { a.clauses.insert(clauses_key(name, op), [a.left(k, known) for k in contracts.lookup(op) ?? []]) }
 }
 
 fn Analyzer.handler_params(mut a: Analyzer, fi: u64, owner: str, params: Vec<ast.Param>) {
@@ -1756,7 +1768,7 @@ fn Analyzer.var_(mut a: Analyzer, name: str) -> Val {
     }
     let call = a.summary_of(name)
     if call is .Some(i) { return Val { call, puts: a.puts_of(i, []) } }
-    if syntax.inner_name(name) == "boundary" { return Val { puts: [Place { enters: true, ..anywhere() }] } }
+    if syntax.inner_name(name) == "boundary" { return Val { puts: [boundary_call()] } }
     Val { puts: a.implementation(name) }
 }
 
@@ -1819,7 +1831,9 @@ fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
         let source = a.expr(items).opaque()
         if traversal is .Some(t) { a.site = t.view().anchor }
         // What `Start` and `Next` answer may retain the source.
-        for (op, arg) in [("Start", 0u64), ("Next", 0), ("Next", 1)] { a.asks(syntax.ITERATE, op, arg, source) }
+        a.asks(syntax.ITERATE, "Start", 0, source)
+        a.asks(syntax.ITERATE, "Next", 0, source)
+        a.asks(syntax.ITERATE, "Next", 1, source)
         item = source.via("an item")
     }
     let start = a.state.clone()
