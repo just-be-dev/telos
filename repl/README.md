@@ -52,8 +52,8 @@ changing the language:
   one evaluation too; `CountingFrom(10)` starts at 10 every time. There is no
   `it`/`_` for the previous result.
 - An input is either all definitions or an expression, not both. The first
-  token decides (`effect`, `error`, `impl`, `machine` or `fn NAME` means
-  definitions). The runtime's `outline` splits a definitions input into its
+  token decides (`effect`, `error`, `impl`, `machine`, `type`, `import`, `pub` or `fn NAME`
+  means definitions). The runtime's `outline` splits a definitions input into its
   declarations, so redefining one name keeps the others.
 - Every program is checked before it runs (the Telos checker): an unknown name or
   a type error is a `check error` with its position, and nothing runs.
