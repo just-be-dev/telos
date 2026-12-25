@@ -406,7 +406,7 @@ fn in_own_clause(m: Machine, inst: u64) -> bool {
 
 fn describe_def(m: Machine, def: u64) -> str {
     let name: str = m.syms[m.defs[def].name].clone()
-    if m.defs[def].machine { core.the_machine(name) } else { "impl $name" }
+    if m.defs[def].machine { core.the_machine(name) } else { core.the_impl(name) }
 }
 
 /// Suspend the top of the stack for a request to `inst`, whose prompt is `prompt`; 0: in place.
@@ -481,8 +481,8 @@ fn no_clause(mut m: Machine, op: u64) -> Trap {
     if m.defs[def].machine {
         return trap(mut m, "no-clause", "${core.the_machine(name)} has no transition for ${describe_request(m, effect, op)} in state ${show_value(m, at(m, inst, IN_STATE))}", site)
     }
-    if !saw { return trap(mut m, "no-clause", "impl $name has no clause for ${m.syms[m.effects[effect].name]}.${m.syms[m.effects[effect].ops[op].name]}", site) }
-    trap(mut m, "no-clause", "No clause of impl $name matched ${describe_request(m, effect, op)}", site)
+    if !saw { return trap(mut m, "no-clause", "${core.the_impl(name)} has no clause for ${m.syms[m.effects[effect].name]}.${m.syms[m.effects[effect].ops[op].name]}", site) }
+    trap(mut m, "no-clause", "No clause of ${core.the_impl(name)} matched ${describe_request(m, effect, op)}", site)
 }
 
 /// Split a transition clause's value into the next state and the operation's answer. The rule

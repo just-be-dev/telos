@@ -424,3 +424,11 @@ test "a program that runs as machine code tells the same when it is traced" {
         }
     }
 }
+
+test "an implementation without a name goes by its effect" {
+    let text = "effect Clock =\n    | Now(zone: Int) -> Int\nimpl Clock { Now(1) => 5 }\nfn main() { (Clock.Now(1), Clock.Now(2)) }"
+    let seen = plain(text)?
+    assert seen.contains("1 < 0 0 Clock.Now by impl Clock")
+    assert seen.contains("No clause of impl Clock matched <op Clock.Now(2)>")
+    assert !seen.contains("#")
+}

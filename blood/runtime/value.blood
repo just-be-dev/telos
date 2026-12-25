@@ -479,7 +479,7 @@ fn show_step(m: Machine, mut out: str, mut stack: Vec<Piece>, v: u64) {
 }
 
 /// An implementation, configured or not: without parameters there is no difference.
-fn push_def(m: Machine, mut out: str, def: u64) { out.push("<impl ${core.written_name(m.syms[m.defs[def].name])}>") }
+fn push_def(m: Machine, mut out: str, def: u64) { out.push("<${core.the_impl(core.written_name(m.syms[m.defs[def].name]))}>") }
 
 fn push_op(m: Machine, mut out: str, what: str, effect: u64, op: u64, close: str) {
     out.push("<$what ${m.syms[m.effects[effect].name]}.${m.syms[m.effects[effect].ops[op].name]}$close")

@@ -388,7 +388,7 @@ fn step(mut m: Machine) fails { Trap } {
         I_NO_CLAUSE => fail no_clause(mut m, c)
         I_NO_COMPLETION => {
             let text = show_value(m, m.heap[a])
-            fail trap_at(mut m, "no-clause", "The completion clause of impl ${m.syms[m.defs[c].name]} does not match $text", m.defs[c].done_at)
+            fail trap_at(mut m, "no-clause", "The completion clause of ${core.the_impl(m.syms[m.defs[c].name])} does not match $text", m.defs[c].done_at)
         }
         I_UNKNOWN => fail trap(mut m, "unknown-name", "Unknown ${if ins_b(w) == 1 { "variable" } else { "name" }} ${m.syms[c]}", node)
         I_IMMUTABLE => fail trap(mut m, "immutable-assign", "Cannot assign to immutable binding ${m.syms[c]}", node)
