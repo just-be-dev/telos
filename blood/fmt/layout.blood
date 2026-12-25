@@ -95,15 +95,28 @@ fn tight(left: syntax.LayoutToken, right: syntax.LayoutToken) -> bool {
 /// Whether a token that starts a line continues the declaration's signature, or the expression above it.
 fn is_signature(t: syntax.LayoutToken) -> bool { t.text == "requires" || t.text == "->" }
 
-fn continues(previous: syntax.LayoutToken, t: syntax.LayoutToken) -> bool {
+/// Whether `t` continues what is above it wherever it starts a line.
+fn always_continues(t: syntax.LayoutToken) -> bool {
     match t.role {
         .Variant | .VariantFirst | .VariantOnly => return true
         _ => {}
     }
     match t.text {
-        "requires" | "->" | "|>" | "<|" | "<-" | "given" => return true
-        _ => {}
+        "requires" | "->" | "|>" | "<|" | "<-" | "given" => true
+        _ => false
     }
+}
+
+/// Whether token `i` is a comment on a line of its own above such a line, which it is about.
+fn leads_continuation(tokens: Vec<syntax.LayoutToken>, i: u64) -> bool {
+    if tokens[i].role != .Comment { return false }
+    let next = i + 1
+    while next < tokens.len() && tokens[next].role == .Comment { next += 1 }
+    next < tokens.len() && always_continues(tokens[next])
+}
+
+fn continues(previous: syntax.LayoutToken, t: syntax.LayoutToken) -> bool {
+    if always_continues(t) { return true }
     if previous.role == .ModulePath { return false }
     previous.text == "=" || previous.text == "=>" || previous.text == "->"
 }
@@ -143,7 +156,7 @@ pub fn layout(tokens: Vec<syntax.LayoutToken>) -> str {
                     line_level = g.anchor
                     body_level = g.body
                 } else {
-                    line_level = if leads[i] == .Broken || continues(tokens[p], tokens[i]) { base + 1 } else { base }
+                    line_level = if leads[i] == .Broken || continues(tokens[p], tokens[i]) || leads_continuation(tokens, i) { base + 1 } else { base }
                     body_level = if is_signature(tokens[i]) { base } else { line_level }
                 }
                 out.push_str(if tokens[i].breaks > 1 { "\n\n" } else { "\n" })
