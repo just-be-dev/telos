@@ -279,3 +279,34 @@ test "a long line is drawn around the cursor" {
     let _ = e.next()
     assert e.draw("> ", 13) == "\r> abcdefghij\x1b[K\r\x1b[2C"
 }
+
+test "a drawing shows the input as it was typed, and definitions by their names" {
+    provide { std.sys.MemFs } {
+        let s = Session.new(".")
+        s.shown = .Drawn(draw.Look {})
+        assert value(mut s, "effect Clock = | Now -> Int") == "defined Clock"
+        assert value(mut s, "fn stamp() requires Clock { Clock.Now }") == "defined stamp"
+        assert value(mut s, "fn third(xs: List<Int>) -> Int { xs[3] }") == "defined third"
+        assert value(mut s, "fn a() -> Int { 1 }\n\n// Next.\nfn go() -> Int requires {} {\n    stamp()\n}") == """
+Error: requirements
+
+  × go needs Clock, which its signature doesn't list
+   ╭─[<input>:5:5]
+ 4 │ fn go() -> Int requires {} {
+ 5 │     stamp()
+   ·     ━━━┯━━━
+   ·        ╰── needs Clock
+ 6 │ }
+   ├─[stamp:1:29]
+ 1 │ fn stamp() requires Clock { Clock.Now }
+   ·                             ────┬────
+   ·                                 ╰── asks for it
+   ╰────
+  help: write `requires { Clock }`, or handle Clock inside go
+
+"""
+        assert value(mut s, "let n = 2\nn + b") == "Error: unknown-name\n\n  × Unknown name b\n   ╭─[<input>:2:5]\n 1 │ let n = 2\n 2 │ n + b\n   ·     ─\n   ╰────\n"
+        assert value(mut s, "third([1])") == "Error: index-out-of-range\n\n  × Index 3 is out of range for a list of length 1\n   ╭─[third:1:36]\n 1 │ fn third(xs: List<Int>) -> Int { xs[3] }\n   ·                                    ─\n   ╰────\n"
+        assert value(mut s, "(1 +").contains("× Unexpected end of input\n   ╭─[<input>:1:5]\n 1 │ (1 +\n   ·     ─\n")
+    }
+}

@@ -38,9 +38,9 @@ fn options(args: Vec<str>) -> Options fails { BadUsage } {
 struct Ran { text: str, counts: Option<testing.Counts> }
 
 /// Test one file, or `.None` when it holds no tests and did not have to.
-fn test_file(f: testing.TestFile, o: Options, cache: Option<telos.cache.Cache>) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, rt.Code } {
+fn test_file(f: testing.TestFile, o: Options, cache: Option<telos.cache.Cache>) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock, rt.Code } {
     let read = try telos.load.read_file(f.path)
-    if read is .Err(e) { return .Some(Ran { text: "${f.path}: error[read]: ${e.reason}\n", counts: .None }) }
+    if read is .Err(e) { return .Some(Ran { text: "${telos.front.Screen.shown(1).whole(f.path, "read", e.reason)}\n", counts: .None }) }
     let .Ok(text) = read else { return .None }
     if testing.expects_errors(text) { return expected_errors(f.path, text, o) }
     if !testing.exports_tests(text) {
@@ -59,13 +59,14 @@ fn test_file(f: testing.TestFile, o: Options, cache: Option<telos.cache.Cache>) 
 }
 
 /// Compare the comments of a file with its errors, and with `--update` correct them.
-fn expected_errors(path: str, text: str, o: Options) -> Option<Ran> needs { std.sys.Fs } {
+fn expected_errors(path: str, text: str, o: Options) -> Option<Ran> needs { std.sys.Fs, telos.front.Screen } {
+    let shown = telos.front.Screen.shown(1)
     if !testing.EXPECTED.contains(o.wanted) { return .None }
-    let before: Vec<testing.Outcome> = [testing.check_expected(path, text)]
+    let before: Vec<testing.Outcome> = [testing.check_expected(path, text, shown)]
     if !o.update || before[0].status == testing.Status.Passed { return .Some(Ran { text: testing.report(path, before), counts: .Some(testing.count(before)) }) }
     // The new comments are tried before the file is touched: an error may have no place in it.
     let updated = testing.update_expected(path, text)
-    let after: Vec<testing.Outcome> = [testing.check_expected(path, updated)]
+    let after: Vec<testing.Outcome> = [testing.check_expected(path, updated, shown)]
     let counts = testing.count(after)
     let report = testing.report(path, after)
     if after[0].status == testing.Status.Passed {
@@ -78,7 +79,7 @@ fn expected_errors(path: str, text: str, o: Options) -> Option<Ran> needs { std.
 }
 
 /// `telos test` with these arguments.
-pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, rt.Code } fails { std.sys.IoError } {
+pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, rt.Code } fails { std.sys.IoError } {
     let parsed = try options(args)
     if parsed is .Err(e) {
         std.sys.Stdio.eprintln("telos: ${e.message}\n$USAGE_TEXT")
@@ -87,7 +88,7 @@ pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys
     let .Ok(o) = parsed else { return telos.front.USAGE }
     let found = try testing.discover(o.paths)
     if found is .Err(e) {
-        std.sys.Stdio.eprintln("${e.path}: error[read]: ${e.reason}")
+        std.sys.Stdio.eprintln(telos.front.Screen.shown(2).whole(e.path, "read", e.reason))
         return telos.front.IO
     }
     let .Ok(files) = found else { return telos.front.IO }

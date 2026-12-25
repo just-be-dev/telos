@@ -14,7 +14,7 @@ operations and members of a module suggest a close one (`help: did you mean `sta
 
 | | Rust | Blood |
 |---|---|---|
-| `telos check`, `telos test`, `telos repl` and the other commands | One line for each diagnostic | The line, then a line for each place and one for the help, indented by four |
+| `telos check`, `telos test`, `telos repl` and the other commands | One line for each diagnostic | The line, then a line for each place and one for the help, indented by four. On a terminal, a drawing of the source instead (`draw/`, `../../docs/cli.md`) |
 | Requirement error of a declaration, implementation, machine or closure with a clause | At the declaration | At the first call; `core.Diagnostic.subject` keeps the declaration |
 | Requirement error of a guard | At the guard | At the first call in it, in Rust's words |
 | Requirement error of an argument or a callable type | At the value | The same, with the places |

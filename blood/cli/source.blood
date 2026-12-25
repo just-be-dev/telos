@@ -9,7 +9,7 @@ fn open_any(file: str, bytes: [u8]) -> Session needs { std.sys.Fs, std.sys.Stdio
         return open(bytes) catch { rt.Refused { message } => fail telos.front.Stop { text: message.clone(), status: telos.front.REJECTED } }
     }
     let machine = rt.Machine.new()
-    let front = telos.front.load(file)
+    let front = telos.front.load(file, telos.front.chosen(.None))
     let program = telos.compile.from_front(mut machine, front)?
     session(move machine, program)
 }

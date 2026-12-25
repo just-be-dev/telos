@@ -32,7 +32,7 @@ STEPS = [
     ("fn spin() -> Int {\r while true {}\r 1 }\r", "defined spin"),
     ("spin()\r", "spin()"),
     ("\x03", "stopped"),
-    ("nope\r", "<input>:1:1: error[unknown-name]: Unknown name nope"),
+    ("nope\r", "[<input>:1:1]\r\n 1 │ nope\r\n   · ────\r\n"),
     (":defs\r", "fn spin() -> Int {"),
     (":reset\r:defs\r1\r", "1 : Int"),
     ("1 +\x03", "^C"),
@@ -46,7 +46,7 @@ def main():
     binary = os.path.abspath(args.parse_args().bin)
     pid, fd = pty.fork()
     if pid == 0:
-        os.environ["TERM"] = "xterm"
+        os.environ.update(TERM="xterm", LC_ALL="C.UTF-8")
         os.execv(binary, [binary, "repl"])
     seen = ""
     for keys, wanted in STEPS:

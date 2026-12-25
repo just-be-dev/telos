@@ -54,7 +54,7 @@ fn write(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "every case runs by itself, whatever ended the one before" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, telos.front.Screen.Fixed(.Explained), std.sys.Clock.Fixed } {
         write(SUITES)?
         assert report("app/a.telos", provide { rt.Code.None } { run_suites("app/a.telos", SUITES, "", mut Snapshots.of("app/a.telos", false))? }).trim() == REPORT.trim()
         let chosen = provide { rt.Code.None } { run_suites("app/a.telos", SUITES, "> passes", mut Snapshots.of("app/a.telos", false))? }
@@ -64,13 +64,13 @@ test "every case runs by itself, whatever ended the one before" {
     }
 }
 
-fn why(text: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+fn why(text: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, telos.front.Screen, std.sys.Clock } fails { std.sys.IoError } {
     write(text)?
     match (provide { rt.Code.None } { try run_suites("app/a.telos", text, "", mut Snapshots.of("app/a.telos", false)) }) { .Ok(_) => "ran", .Err(e) => e.text.clone() }
 }
 
 test "a test file can add a default, like any file that runs" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, telos.front.Screen.Fixed(.Explained), std.sys.Clock.Fixed } {
         let text = "import std/test {Suite, expect_equal, suite, test}\nimport lib/clock {Clock}\nimpl Clock { Now => 5 }\npub fn tests() -> List<Suite> {\n    [suite(\"clock\", [test(\"now\") { expect_equal(Clock.Now, 5) }])]\n}\n"
         std.sys.Fs.make_dir_all("app/lib")?
         std.sys.Fs.write("app/lib/clock.telos", std.bytes.of_str("pub effect Clock =\n    | Now -> Int\n"))?
@@ -79,7 +79,7 @@ test "a test file can add a default, like any file that runs" {
 }
 
 test "a test file's default replaces the imported one for its cases" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, telos.front.Screen.Fixed(.Explained), std.sys.Clock.Fixed } {
         std.sys.Fs.make_dir_all("app/lib")?
         std.sys.Fs.write("app/lib/clock.telos", std.bytes.of_str("pub effect Clock =\n    | Now -> Int\nimpl Clock { Now => 1000 }\n"))?
         std.sys.Fs.write("app/lib/report.telos", std.bytes.of_str("import lib/clock {Clock}\npub fn stamp() { Clock.Now }\n"))?
@@ -98,7 +98,7 @@ fn stamped(own: str, wanted: u64) -> str {
 }
 
 test "a file that does not run says why" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test, telos.front.Screen.Fixed(.Explained), std.sys.Clock.Fixed } {
         assert why("pub fn tests() -> Int { \"a\" }\n")? == "app/a.telos:1:23: error[type-mismatch]: tests returns: expected Int, found String\napp/a.telos: rejected\n"
         assert why("effect Clock = | Now -> Int\nfn stamp() -> Int requires {} { Clock.Now }\npub fn tests() { stamp() }\n")? == "app/a.telos:2:33: error[requirements]: stamp needs Clock, which its signature doesn't list\n    2:33  Clock.Now  asks for it\n    help: write `requires { Clock }`, or handle Clock inside stamp\napp/a.telos: rejected\n"
         assert why("import \"telos test\" as own\npub fn tests() { own.cases() }\n")?.contains("error[unresolved-module]: cannot resolve module telos test: ")

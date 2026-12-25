@@ -1,0 +1,120 @@
+/// Text as a terminal shows it: how many columns it takes, and what stands for the characters that would move the cursor.
+namespace draw
+
+/// What one character of a line is shown as.
+struct Piece {
+    /// Where it is in the line, in bytes.
+    at: u64
+    /// The column it starts in, from 0.
+    column: u64
+    width: u64
+    text: str
+}
+
+/// A line of source, as it is shown.
+struct Strip {
+    pieces: Vec<Piece>
+    width: u64
+}
+
+/// A tab goes on to the next multiple of this.
+const TAB: u64 = 4
+
+/// Whether `c` could move the cursor, or show the text around it in another order than it is read by the compiler.
+fn is_unsafe(c: u32) -> bool { c < 0x20 || c >= 0x7F && c < 0xA0 || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069 || c == 0x2028 || c == 0x2029 }
+
+/// `c`, which `is_unsafe`, as a visible sign of one column.
+fn stand_in(c: u32, look: Look) -> str {
+    if !look.unicode { return "?" }
+    if c >= 0x20 && c != 0x7F { return "�" }
+    let out: str = ""
+    let sign: u32 = if c == 0x7F { 0x2421 } else { 0x2400 + c }
+    std.text.push_scalar(mut out, sign)
+    out
+}
+
+/// The end of the character at `at`, with the marks and the joined emoji that belong to it.
+fn next(line: str, at: u64) -> u64 { if line.byte(at) < 0x80 && (at + 1 == line.len() || line.byte(at + 1) < 0x80) { at + 1 } else { std.text.next_grapheme(line, at) } }
+
+fn strip(line: str, look: Look) -> Strip {
+    let out = Strip { pieces: [], width: 0 }
+    let at: u64 = 0
+    while at < line.len() {
+        let end = next(line, at)
+        let c = std.text.decode_char(line, at).c
+        let text: str = line[at..end].clone()
+        let width: u64 = 1
+        if c == '\t' {
+            width = TAB - out.width % TAB
+            text = spaces(width)
+        } else if is_unsafe(c) { text = stand_in(c, look) } else if end > at + 1 { width = std.text.grapheme_width(text) }
+        out.pieces.push(Piece { at, column: out.width, width, text: move text })
+        out.width += width
+        at = end
+    }
+    out
+}
+
+/// The column where the byte `at` of the line is shown; past the end, the one after the last.
+fn Strip.column(s: Strip, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = s.pieces.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if s.pieces[mid].at <= at { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { return 0 }
+    let p = s.pieces[lo - 1]
+    // Only the last piece can lie before the byte asked for: a line ends there.
+    if lo == s.pieces.len() && at > p.at { s.width } else { p.column }
+}
+
+/// How many columns `text` takes.
+fn width(text: str) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let end = next(text, at)
+        n += if end == at + 1 { 1 } else { std.text.grapheme_width(text[at..end]) }
+        at = end
+    }
+    n
+}
+
+fn spaces(n: u64) -> str { repeated(" ", n) }
+
+fn repeated(sign: str, n: u64) -> str {
+    let out: str = ""
+    for _ in 0..n { out.push(sign) }
+    out
+}
+
+/// `text` in lines of at most `room` columns, broken at spaces, and inside a word only if it is longer than a line.
+fn wrap(text: str, room: u64, look: Look) -> Vec<str> {
+    let out: Vec<str> = []
+    let most = std.num.max(room, 1)
+    for paragraph in text.split("\n") {
+        let line: str = ""
+        let used: u64 = 0
+        for word in paragraph.split(" ") {
+            let s = strip(word, look)
+            if used > 0 && used + 1 + s.width > most {
+                out.push(std.mem.take(mut line))
+                used = 0
+            } else if !line.is_empty() {
+                line.push(" ")
+                used += 1
+            }
+            for p in s.pieces {
+                if used > 0 && used + p.width > most {
+                    out.push(std.mem.take(mut line))
+                    used = 0
+                }
+                line.push(p.text)
+                used += p.width
+            }
+        }
+        out.push(move line)
+    }
+    out
+}

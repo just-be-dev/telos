@@ -1,0 +1,66 @@
+/// How an error is drawn: the signs, the colors and the room there is.
+namespace draw
+
+@derive(Copy, Eq)
+pub struct Look {
+    /// Columns.
+    pub width: u64 = 80
+    /// Box-drawing signs, otherwise ASCII.
+    pub unicode: bool = true
+    /// ANSI colors.
+    pub color: bool = false
+}
+
+/// What a color is for.
+@derive(Copy, Eq)
+enum Ink {
+    Plain
+    Error
+    Warning
+    /// A label beside the main one; they take turns.
+    Label(u64)
+    Dim
+    Place
+    Help
+}
+
+fn Ink.code(i: Ink) -> str {
+    match i {
+        .Plain => ""
+        .Error => "31"
+        .Warning => "33"
+        .Label(n) => match n % 3 { 0 => "35", 1 => "34", _ => "32" }
+        .Dim => "2"
+        .Place => "36;1;4"
+        .Help => "36"
+    }
+}
+
+fn paint(mut out: str, look: Look, ink: Ink, text: str) {
+    if look.color && ink != Ink.Plain && !text.is_empty() { out.push("\x1b[${ink.code()}m$text\x1b[0m") } else { out.push(text) }
+}
+
+struct Signs {
+    error: str, warning: str
+    /// The box: its bar, that bar beside what is no line of source, and where lines are left out.
+    bar: str, beside: str, gap: str
+    top: str, middle: str, bottom: str, flat: str
+    /// Under the main place, and under the others.
+    main: str, main_joint: str, other: str, other_joint: str
+    stem: str, branch: str, leaf: str
+    /// A label over several lines.
+    open: str, open_joint: str, close: str, tail: str, tail_joint: str, cross: str, arrow: str
+    cut: str
+}
+
+const UNICODE: Signs = Signs {
+    error: "×", warning: "⚠", bar: "│", beside: "·", gap: "⋮", top: "╭", middle: "├", bottom: "╰", flat: "─"
+    main: "━", main_joint: "┯", other: "─", other_joint: "┬", stem: "│", branch: "├── ", leaf: "╰── "
+    open: "╭", open_joint: "┬", close: "├", tail: "╰", tail_joint: "┴", cross: "┼", arrow: "▶", cut: "…"
+}
+
+const ASCII: Signs = Signs {
+    error: "x", warning: "!", bar: "|", beside: ":", gap: ":", top: ",", middle: "|", bottom: "`", flat: "-"
+    main: "^", main_joint: "^", other: "-", other_joint: "-", stem: "|", branch: "|-- ", leaf: "`-- "
+    open: ",", open_joint: ",", close: "|", tail: "`", tail_joint: "`", cross: "+", arrow: ">", cut: "..."
+}

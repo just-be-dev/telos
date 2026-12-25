@@ -1,0 +1,517 @@
+/// Errors drawn with the source they are about, after miette's graphical reports for Rust
+/// (https://docs.rs/miette), with the places arranged as ariadne does where one line has several:
+///
+///     Error: requirements
+///
+///       × report needs Clock, which its signature doesn't list
+///         ╭─[main.telos:12:13]
+///      10 │ fn heading() -> String requires Clock { stamp("report") }
+///         ·                                         ───────┬───────
+///         ·                                                ╰── needs Clock
+///      11 │ fn report() -> String requires {} {
+///      12 │     let h = heading()
+///         ·             ━━━━┯━━━━
+///         ·                 ╰── needs Clock
+///      13 │     "{h}!"
+///         ╰────
+///       help: write `requires Clock`, or handle Clock inside report
+///
+/// The main place has a heavier line than those that explain it. A place of several lines has a bracket on the left. Lines
+/// that say nothing are left out, a line too long for the terminal is shown around its places, once for each group of them
+/// that fits, and the text wraps. This is for a terminal; `core.SourceMap.explain` is what a pipe gets.
+namespace draw
+
+/// A place, within one source.
+struct Mark {
+    file: u64
+    /// The lines it starts and ends on, from 0, and the bytes of those lines where it does.
+    first: u64
+    last: u64
+    from: u64
+    to: u64
+    messages: Vec<str>
+    main: bool
+    ink: Ink
+    /// The column of its bracket, when it has several lines.
+    lane: u64 = 0
+}
+
+fn Mark.is_long(m: Mark) -> bool { m.first != m.last }
+
+/// The lines of one source that are shown.
+/// The places in one file, where `alone` says that the error has no other place in any.
+struct Section { file: u64, lines: Vec<u64>, marks: Vec<Mark>, alone: bool }
+
+/// One row beside the bar, a sign for each column.
+struct Row { signs: Vec<str>, inks: Vec<Ink> }
+
+fn Row.new() -> Row { Row { signs: [], inks: [] } }
+
+fn Row.set(mut r: Row, at: u64, sign: str, ink: Ink) {
+    while r.signs.len() <= at {
+        r.signs.push(" ")
+        r.inks.push(.Plain)
+    }
+    r.signs[at] = sign.clone()
+    r.inks[at] = ink
+}
+
+/// Put `text` after what is there, from the column `at`.
+fn Row.write(mut r: Row, at: u64, text: str, ink: Ink) { if !text.is_empty() { r.set(at, text, ink) } }
+
+fn Row.show(r: Row, look: Look, mut out: str) {
+    let end = r.signs.len()
+    while end > 0 && r.signs[end - 1] == " " { end -= 1 }
+    if end > 0 { out.push(" ") }
+    let run: str = ""
+    let ink = Ink.Plain
+    for i in 0..end {
+        if r.inks[i] != ink {
+            paint(mut out, look, ink, run)
+            run = ""
+            ink = r.inks[i]
+        }
+        run.push(r.signs[i])
+    }
+    paint(mut out, look, ink, run)
+}
+
+/// What is the same for every row of a drawing.
+struct Drawing { look: Look, signs: Signs, digits: u64 }
+
+/// Append a row: the number of its line, if it is one, the bar and what is right of it.
+fn Drawing.row(d: Drawing, number: Option<u64>, bar: str, r: Row, mut out: str) {
+    let text: str = if number is .Some(n) { "$n" } else { "" }
+    out.push(spaces(1 + d.digits - text.len()))
+    paint(mut out, d.look, .Dim, text)
+    out.push(" $bar")
+    r.show(d.look, mut out)
+    out.push("\n")
+}
+
+/// The columns a row has right of the bar.
+fn Drawing.room(d: Drawing) -> u64 {
+    let taken = d.digits + 4
+    std.num.max(if d.look.width > taken { d.look.width - taken } else { 0 }, 24)
+}
+
+/// `d`, which has no place, about the whole of `name`. Like `explain` it ends in a line break.
+pub fn whole(name: str, d: core.Diagnostic, look: Look) -> str {
+    let sources = core.SourceMap.new()
+    if move (try core.Source.new(name.clone(), "")) is .Ok(s) { let _ = try sources.add(move s) }
+    explain(sources, d, look)
+}
+
+/// `d` and the source it points into, ending in a line break.
+pub fn explain(sources: core.SourceMap, d: core.Diagnostic, look: Look) -> str {
+    let signs = if look.unicode { UNICODE } else { ASCII }
+    let ink: Ink = if d.severity == core.Severity.Error { .Error } else { .Warning }
+    let out: str = ""
+    paint(mut out, look, ink, match d.severity { .Error => "Error", .Warning => "Warning", .Incomplete => "Incomplete" })
+    out.push(": ${d.code}\n\n")
+
+    let sign: str = if d.severity == core.Severity.Error { signs.error.clone() } else { signs.warning.clone() }
+    let lines = wrap(d.message, if look.width > 24 { look.width - 4 } else { 20 }, look)
+    for i in 0..lines.len() {
+        out.push("  ")
+        paint(mut out, look, ink, if i == 0 { sign } else { signs.bar })
+        out.push(" ${lines[i]}\n")
+    }
+
+    let a = d.advice()
+    let sections = sections_of(sources, d, a.related, ink)
+    let last: u64 = 0
+    for s in sections { last = std.num.max(last, s.lines[s.lines.len() - 1] + 1) }
+    let drawing = Drawing { look, signs: signs.clone(), digits: "$last".len() }
+    if sections.is_empty() {
+        out.push("   ${signs.bottom}${signs.flat}[")
+        paint(mut out, look, .Place, sources.entry_name())
+        out.push("]\n")
+    } else {
+        for i in 0..sections.len() { drawing.section(sources, sections[i], i == 0, mut out) }
+        out.push("${spaces(drawing.digits + 2)}${signs.bottom}${repeated(signs.flat, 4)}\n")
+    }
+
+    if !a.help.is_empty() {
+        let text = wrap(a.help[0].message, if look.width > 28 { look.width - 8 } else { 20 }, look)
+        for i in 0..text.len() {
+            out.push("  ")
+            if i == 0 { paint(mut out, look, .Help, "help:") } else { out.push("     ") }
+            out.push(" ${text[i]}\n")
+        }
+    }
+    out
+}
+
+/// `2 errors and 1 warning`, or nothing.
+pub fn tally(found: Vec<core.Diagnostic>) -> str {
+    let parts: Vec<str> = []
+    for (severity, name) in [(core.Severity.Error, "error"), (core.Severity.Warning, "warning"), (core.Severity.Incomplete, "part not checked")] {
+        let n: u64 = 0
+        for d in found { if d.severity == severity { n += 1 } }
+        if n == 1 { parts.push("1 $name") } else if n > 1 { parts.push(if severity == core.Severity.Incomplete { "$n parts not checked" } else { "$n ${name}s" }) }
+    }
+    if parts.len() < 3 { std.text.join(parts, " and ") } else { "${parts[0]}, ${parts[1]} and ${parts[2]}" }
+}
+
+// --- what is shown -----------------------------------------------------------------------------------------
+
+/// The text of line `i`, without its line break.
+fn line_of(s: core.Source, i: u64) -> str {
+    let from = s.line_starts[i].to_u64()
+    let to = if i + 1 < s.line_starts.len() { s.line_starts[i + 1].to_u64() - 1 } else { s.text.len() }
+    if to > from && s.text.byte(to - 1) == '\r' && i + 1 < s.line_starts.len() { to -= 1 }
+    s.text[from..to].clone()
+}
+
+fn mark_of(sources: core.SourceMap, span: core.Span) -> Option<Mark> {
+    let .Some(at) = sources.locate(span.start) else { return .None }
+    let source = sources.files[at.file].source
+    let start = source.position(at.offset)
+    // The end lies after the last character, which may be the line break.
+    let last_byte = if span.end > span.start { std.num.min(at.offset + (span.end - span.start - 1), source.len()) } else { at.offset }
+    let end = source.position(last_byte)
+    let last = end.line.to_u64() - 1
+    let to = (end.utf8_column - 1).to_u64()
+    if span.end > span.start && last_byte.to_u64() < source.text.len() && source.text.byte(last_byte.to_u64()) != '\n' { to = next(source.text, end.offset.to_u64()) - source.line_starts[last].to_u64() }
+    .Some(Mark { file: at.file, first: start.line.to_u64() - 1, last, from: (start.utf8_column - 1).to_u64(), to, messages: [], main: false, ink: .Plain })
+}
+
+/// The places of `d`, by source, that of the error itself first.
+fn sections_of(sources: core.SourceMap, d: core.Diagnostic, related: Vec<core.Related>, ink: Ink) -> Vec<Section> {
+    let spans: Vec<core.Span> = []
+    let marks: Vec<Mark> = []
+    if d.span is .Some(span) { if move mark_of(sources, span) is .Some(m) {
+        spans.push(span)
+        marks.push(Mark { main: true, ink, ..move m })
+    } }
+    let turn: u64 = 0
+    for r in related {
+        let known = false
+        for i in 0..spans.len() { if spans[i] == r.span {
+            known = true
+            if !marks[i].messages.contains(r.message) { marks[i].messages.push(r.message.clone()) }
+        } }
+        if known { continue }
+        if move mark_of(sources, r.span) is .Some(m) {
+            spans.push(r.span)
+            marks.push(Mark { ink: .Label(turn), messages: [r.message.clone()], ..move m })
+            turn += 1
+        }
+    }
+    let out: Vec<Section> = []
+    for m in marks {
+        let at: Option<u64> = .None
+        for i in 0..out.len() { if out[i].file == m.file { at = .Some(i) } }
+        if at is .Some(i) { out[i].marks.push(m.clone()) } else { out.push(Section { file: m.file, lines: [], marks: [m.clone()], alone: marks.len() == 1 }) }
+    }
+    for s in mut out {
+        give_lanes(mut s.marks)
+        s.lines = lines_shown(sources.files[s.file].source, s.marks)
+    }
+    out
+}
+
+/// Put the brackets that meet side by side, the longer ones outside.
+fn give_lanes(mut marks: Vec<Mark>) {
+    let order: Vec<u64> = [i for i in 0..marks.len() if marks[i].is_long()]
+    order.sort_by { a, b => (marks[b].last - marks[b].first).cmp(marks[a].last - marks[a].first) }
+    for k in 0..order.len() {
+        let lane: u64 = 0
+        loop {
+            let free = true
+            for j in 0..k {
+                let (a, b) = (order[j], order[k])
+                if marks[a].lane == lane && marks[a].first <= marks[b].last && marks[b].first <= marks[a].last { free = false }
+            }
+            if free { break }
+            lane += 1
+        }
+        marks[order[k]].lane = lane
+    }
+}
+
+/// The lines with a place, the ends of the longer ones, and a line around each.
+fn lines_shown(s: core.Source, marks: Vec<Mark>) -> Vec<u64> {
+    let count = s.line_starts.len()
+    let lines: Vec<u64> = []
+    for m in marks {
+        for at in [m.first, m.last] { for i in (if at == 0 { 0 } else { at - 1 })..std.num.min(at + 2, count) { lines.push(i) } }
+    }
+    lines.sort()
+    lines.dedup()
+    // An empty line around a place shows nothing.
+    let kept: Vec<u64> = []
+    for i in 0..lines.len() {
+        let l = lines[i]
+        let within = false
+        for m in marks { if m.first <= l && l <= m.last { within = true } }
+        let edge = i == 0 || lines[i - 1] + 1 != l || i + 1 == lines.len() || lines[i + 1] != l + 1
+        if within || !edge || !line_of(s, l).trim().is_empty() { kept.push(l) }
+    }
+    // A single line that is left out takes as much room as the sign for it.
+    let out: Vec<u64> = []
+    for l in kept {
+        if !out.is_empty() && out[out.len() - 1] + 2 == l { out.push(l - 1) }
+        out.push(l)
+    }
+    out
+}
+
+// --- one source --------------------------------------------------------------------------------------------
+
+fn Drawing.section(d: Drawing, sources: core.SourceMap, s: Section, first: bool, mut out: str) {
+    let source = sources.files[s.file].source
+    let m = s.marks[0]
+    let p = source.position(source.line_starts[m.first] + m.from.to_u32())
+    out.push(spaces(d.digits + 2))
+    out.push("${if first { d.signs.top } else { d.signs.middle }}${d.signs.flat}[")
+    paint(mut out, d.look, .Place, "${source.name}:${p.line}:${p.utf16_column}")
+    out.push("]\n")
+    let lanes: u64 = 0
+    for x in s.marks { if x.is_long() { lanes = std.num.max(lanes, x.lane + 1) } }
+    for i in 0..s.lines.len() {
+        let l = s.lines[i]
+        if i > 0 && s.lines[i - 1] + 1 != l {
+            let r = Row.new()
+            for x in s.marks { if x.is_long() && x.first < l && x.last >= l { r.set(x.lane * 2, d.signs.stem, x.ink) } }
+            d.row(.None, d.signs.gap, r, mut out)
+        }
+        d.line(source, s, l, lanes, mut out)
+    }
+}
+
+/// The brackets beside the text of line `l`: they open and close here.
+fn Drawing.brackets(d: Drawing, s: Section, l: u64, lanes: u64) -> Row {
+    let r = Row.new()
+    let through: Option<Ink> = .None
+    for lane in 0..lanes {
+        let sign: str = if through.is_some() { d.signs.flat.clone() } else { " " }
+        let ink = through ?? Ink.Plain
+        for m in s.marks {
+            if !m.is_long() || m.lane != lane || l < m.first || l > m.last { continue }
+            let crossed = through.is_some()
+            ink = m.ink
+            if l == m.first {
+                sign = if crossed { d.signs.open_joint.clone() } else { d.signs.open.clone() }
+                through = .Some(m.ink)
+            } else if l == m.last {
+                sign = if !m.messages.is_empty() { if crossed { d.signs.cross.clone() } else { d.signs.close.clone() } } else if crossed { d.signs.tail_joint.clone() } else { d.signs.tail.clone() }
+                through = .Some(m.ink)
+            } else { sign = if crossed { d.signs.cross.clone() } else { d.signs.stem.clone() } }
+        }
+        r.set(lane * 2, sign, ink)
+        r.set(lane * 2 + 1, if through.is_some() { d.signs.flat } else { " " }, through ?? Ink.Plain)
+    }
+    if lanes > 0 {
+        r.set(lanes * 2, if through.is_some() { d.signs.arrow } else { " " }, through ?? Ink.Plain)
+        r.set(lanes * 2 + 1, " ", .Plain)
+    }
+    r
+}
+
+/// The brackets that go on below line `l`; those that end there do until their message, from the innermost.
+fn Drawing.stems(d: Drawing, s: Section, l: u64, told: u64) -> Row {
+    let r = Row.new()
+    for m in s.marks { if m.is_long() && m.first <= l && (m.last > l || m.last == l && !m.messages.is_empty() && m.lane < told) { r.set(m.lane * 2, d.signs.stem, m.ink) } }
+    r
+}
+
+fn Drawing.line(d: Drawing, source: core.Source, s: Section, l: u64, lanes: u64, mut out: str) {
+    let text = strip(line_of(source, l), d.look)
+    let base: u64 = if lanes == 0 { 0 } else { lanes * 2 + 2 }
+    let room = std.num.max(if d.room() > base { d.room() - base } else { 0 }, 16)
+    let here: Vec<Spot> = []
+    for m in s.marks { if !m.is_long() && m.first == l { here.push(spot(text, m)) } }
+    let views = views_of(text, here, room, d.cut())
+    for i in 0..views.len() {
+        let r = if i == 0 { d.brackets(s, l, lanes) } else { d.stems(s, l, lanes) }
+        r.write(base, window(text, views[i].offset, room, d.signs.cut, d.cut()), .Plain)
+        d.row(.Some(l + 1), d.signs.bar, r, mut out)
+        d.labels(s, l, lanes, views[i], text.width, base, room, mut out)
+    }
+    // The messages of the brackets that end here.
+    for back in 0..lanes {
+        let lane = lanes - 1 - back
+        for m in s.marks {
+            if !m.is_long() || m.last != l || m.lane != lane || m.messages.is_empty() { continue }
+            let told = std.text.join(m.messages, "; ")
+            let lines = wrap(told, std.num.max(room, 15) - 3, d.look)
+            for i in 0..lines.len() {
+                let r = d.stems(s, l, lane)
+                if i == 0 {
+                    for c in lane * 2..base + 2 { r.set(c, if r.signs.len() > c && r.signs[c] != " " { d.signs.cross } else { d.signs.flat }, m.ink) }
+                    r.set(lane * 2, d.signs.tail, m.ink)
+                }
+                r.write(base + 3, lines[i], m.ink)
+                d.row(.None, d.signs.beside, r, mut out)
+            }
+        }
+    }
+}
+
+/// How many columns the sign for cut text takes.
+fn Drawing.cut(d: Drawing) -> u64 { if d.look.unicode { 1 } else { 3 } }
+
+/// A place within one line, in columns.
+@derive(Eq)
+struct Spot { from: u64, to: u64, messages: Vec<str>, main: bool, ink: Ink }
+
+fn spot(text: Strip, m: Mark) -> Spot {
+    let from = text.column(m.from)
+    Spot { from, to: std.num.max(text.column(m.to), from + 1), messages: m.messages.clone(), main: m.main, ink: m.ink }
+}
+
+/// The least room a message gets beside its place, unless it is shorter.
+const LEAST: u64 = 20
+
+/// The least it ever gets.
+const NARROW: u64 = 8
+
+/// The column after the last that `s` needs, when it is drawn no longer than `most`.
+fn Spot.need(s: Spot, most: u64) -> u64 {
+    let to = std.num.min(s.to, s.from + most)
+    let wide: u64 = 0
+    for m in s.messages { wide = std.num.max(wide, width(m)) }
+    if wide == 0 { to } else { std.num.max(to, s.from + (to - s.from - 1) / 2 + 4 + std.num.min(wide, std.num.min(LEAST, most))) }
+}
+
+/// A piece of a line, from the column `offset`, with the places in it.
+struct View { offset: u64, spots: Vec<Spot> }
+
+/// The pieces of a line that show all of `spots`: one, if they fit into `room` together.
+fn views_of(text: Strip, spots: Vec<Spot>, room: u64, cut: u64) -> Vec<View> {
+    if spots.is_empty() { return [View { offset: 0, spots: [] }] }
+    let sorted = spots.clone()
+    sorted.sort_by { a, b => a.from.cmp(b.from) }
+    let most = room / 2
+    let groups: Vec<Vec<Spot>> = []
+    let start: u64 = 0
+    let end: u64 = 0
+    for s in sorted {
+        let need = std.num.max(end, s.need(most))
+        if !groups.is_empty() && (need <= room || need - start + 2 * cut <= room) { groups[groups.len() - 1].push(s.clone()) } else {
+            groups.push([s.clone()])
+            start = s.from
+            need = s.need(most)
+        }
+        end = need
+    }
+    let out: Vec<View> = []
+    for g in move groups {
+        let end: u64 = 0
+        for s in g { end = std.num.max(end, s.need(most)) }
+        let offset: u64 = 0
+        if end + (if text.width > room { cut } else { 0 }) > room {
+            let from = g[0].from
+            let spare = if end - from + 2 * cut < room { room - (end - from) - 2 * cut } else { 0 }
+            let before = spare / 2 + cut
+            offset = if from > before { from - before } else { 0 }
+            // No further than the end of the line needs.
+            let whole = std.num.max(text.width, end)
+            if whole <= room { offset = 0 } else if offset + room > whole { offset = whole - room }
+        }
+        out.push(View { offset, spots: move g })
+    }
+    out
+}
+
+/// The text of a line from the column `offset`, `room` columns of it.
+fn window(text: Strip, offset: u64, room: u64, sign: str, cut: u64) -> str {
+    let out: str = ""
+    let from = offset
+    if offset > 0 {
+        out.push(sign)
+        from += cut
+    }
+    let more = text.width > offset + room
+    let to = if more { offset + room - cut } else { offset + room }
+    let at = from
+    for p in text.pieces {
+        if p.column < from {
+            // Half of a wide character.
+            if p.column + p.width > from {
+                out.push(spaces(p.column + p.width - from))
+                at = p.column + p.width
+            }
+            continue
+        }
+        if p.column + p.width > to { break }
+        out.push(p.text)
+        at = p.column + p.width
+    }
+    if more { "$out${spaces(to - at)}$sign" } else { std.text.trim_end(out) }
+}
+
+/// A line down from a place to its messages.
+struct Stem { at: u64, messages: Vec<(str, Ink)>, ink: Ink }
+
+/// The rows below a line of source: the places underlined, then the messages, that of the last place first.
+fn Drawing.labels(d: Drawing, s: Section, l: u64, lanes: u64, v: View, wide: u64, base: u64, room: u64, mut out: str) {
+    if v.spots.is_empty() { return }
+    // Which place each column belongs to: a shorter one lies over a longer, and the main one over its equals.
+    let order: Vec<u64> = [i for i in 0..v.spots.len()]
+    order.sort_by { a, b =>
+        let by = (v.spots[b].to - v.spots[b].from).cmp(v.spots[a].to - v.spots[a].from)
+        if by != std.Ordering.Equal { by } else if v.spots[a].main == v.spots[b].main { a.cmp(b) } else if v.spots[a].main { .Greater } else { .Less }
+    }
+    let low = if v.offset > 0 { v.offset + d.cut() } else { 0 }
+    let high = v.offset + room - (if wide > v.offset + room { d.cut() } else { 0 })
+    let owner: Vec<Option<u64>> = [Option.None for _ in 0..room + 1]
+    for i in order { for c in std.num.max(v.spots[i].from, low)..std.num.max(std.num.min(v.spots[i].to, high), std.num.max(v.spots[i].from, low)) { owner[c - v.offset] = .Some(i) } }
+    let line = d.stems(s, l, lanes)
+    for c in 0..room { if owner[c] is .Some(i) {
+        let heavy = v.spots[i].main && !s.alone
+        line.set(base + c, if heavy || !d.look.unicode && v.spots[i].main { d.signs.main } else { d.signs.other }, v.spots[i].ink)
+    } }
+    let stems: Vec<Stem> = []
+    for back in 0..order.len() {
+        let i = order[order.len() - 1 - back]
+        let x = v.spots[i]
+        if x.messages.is_empty() { continue }
+        let from = std.num.max(x.from, low) - v.offset
+        let to = std.num.max(std.num.min(x.to, high), v.offset + from + 1) - v.offset
+        let middle = from + (std.num.min(to - from, room / 2) - 1) / 2
+        let best: Option<u64> = .None
+        for c in from..to {
+            // A message has at least `NARROW` columns.
+            if owner[c] != Option.Some(i) || c + 4 + NARROW > room { continue }
+            let taken = false
+            for t in stems { if t.at == c { taken = true } }
+            if taken { continue }
+            if best is .Some(b) && away(b, middle) <= away(c, middle) { continue }
+            best = .Some(c)
+        }
+        let told: Vec<(str, Ink)> = [(m.clone(), x.ink) for m in x.messages]
+        if best is .Some(c) {
+            line.set(base + c, if x.main && !s.alone || !d.look.unicode && x.main { d.signs.main_joint } else { d.signs.other_joint }, x.ink)
+            stems.push(Stem { at: c, messages: move told, ink: x.ink })
+        } else {
+            // Shorter places cover this one whole: its messages go below the nearest of theirs.
+            let near: u64 = 0
+            for k in 0..stems.len() { if away(stems[k].at, middle) < away(stems[near].at, middle) { near = k } }
+            if stems.is_empty() { stems.push(Stem { at: middle, messages: move told, ink: x.ink }) } else { stems[near].messages.append_move(move told) }
+        }
+    }
+    d.row(.None, d.signs.beside, line, mut out)
+    stems.sort_by { a, b => a.at.cmp(b.at) }
+    for back in 0..stems.len() {
+        let k = stems.len() - 1 - back
+        for j in 0..stems[k].messages.len() {
+            let (text, ink) = stems[k].messages[j]
+            let last = j + 1 == stems[k].messages.len()
+            let lines = wrap(text, std.num.max(if room > stems[k].at + 4 { room - stems[k].at - 4 } else { 0 }, NARROW), d.look)
+            for i in 0..lines.len() {
+                let r = d.stems(s, l, lanes)
+                for t in 0..k { r.set(base + stems[t].at, d.signs.stem, stems[t].ink) }
+                if i == 0 { r.write(base + stems[k].at, "${if last { d.signs.leaf } else { d.signs.branch }}${lines[i]}", ink) } else {
+                    if !last { r.set(base + stems[k].at, d.signs.stem, stems[k].ink) }
+                    r.write(base + stems[k].at + 4, lines[i], ink)
+                }
+                d.row(.None, d.signs.beside, r, mut out)
+            }
+        }
+    }
+}
+
+fn away(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }

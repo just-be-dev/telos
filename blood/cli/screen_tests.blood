@@ -1,0 +1,24 @@
+/// When errors are drawn, and that nothing a script reads changes unless it asks.
+namespace telos.front
+
+test "the terminal and the environment decide how errors look" {
+    let utf8 = ("LANG", "en_US.UTF-8")
+    let colored = draw.Look { width: 100, unicode: true, color: true }
+    let cases: Vec<(Vec<(str, str)>, Option<u64>, Shown)> = [
+        // A pipe gets what it always did.
+        ([utf8.clone()], .None, .Explained)
+        ([utf8.clone(), ("FORCE_COLOR", "1")], .None, .Explained)
+        ([utf8.clone()], .Some(100), .Drawn(colored))
+        ([utf8.clone(), ("NO_COLOR", "1")], .Some(100), .Drawn(draw.Look { color: false, ..colored }))
+        // An empty one is as good as none (no-color.org).
+        ([utf8.clone(), ("NO_COLOR", "")], .Some(100), .Drawn(colored))
+        ([utf8.clone(), ("NO_GRAPHICS", "1")], .Some(100), .Explained)
+        ([utf8.clone(), ("NO_GRAPHICS", "0")], .None, .Drawn(draw.Look { width: LOG_COLUMNS, color: false, ..colored }))
+        ([utf8.clone(), ("NO_GRAPHICS", "0"), ("FORCE_COLOR", "1")], .None, .Drawn(draw.Look { width: LOG_COLUMNS, ..colored }))
+        ([utf8.clone(), ("TERM", "dumb")], .Some(100), .Explained)
+        ([utf8.clone(), ("TERM", "linux")], .Some(100), .Drawn(draw.Look { unicode: false, ..colored }))
+        ([utf8.clone(), ("LC_ALL", "C")], .Some(100), .Drawn(draw.Look { unicode: false, ..colored }))
+        ([("LC_CTYPE", "de_DE.utf8"), ("LANG", "C")], .Some(100), .Drawn(colored))
+        ([utf8, ("TELOS_AS_RUST", "1")], .Some(100), .AsRust)]
+    for c in cases { provide { std.sys.Env.Fixed(std.sys.EnvMap.from(c.0)?) } { assert chosen(c.1) == c.2 } }
+}

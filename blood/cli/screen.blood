@@ -1,0 +1,79 @@
+/// How a command shows an error: drawn with its source on a terminal (draw/), and to anything else the lines that
+/// scripts, editors and logs read (`core.SourceMap.explain`).
+namespace telos.front
+
+@derive(Copy, Eq)
+pub enum Shown {
+    /// In one line, with the places that led to it and the help below.
+    Explained
+    /// As Rust does, one line for each and a requirement error at its declaration: what the parity scripts ask for
+    /// with `TELOS_AS_RUST=1`, to compare the rest byte for byte (differences/messages.md).
+    AsRust
+    /// With the source around it.
+    Drawn(draw.Look)
+}
+
+/// What standard output (1) and standard error (2) lead to.
+pub service Screen { fn shown(fd: i32) -> Shown; }
+
+pub layer Screen.Real: Screen needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
+    fn shown(fd: i32) -> Shown {
+        let columns: Option<u64> = .None
+        if std.sys.Stdio.is_tty(fd) {
+            let size = try std.os.term_winsize(fd)
+            columns = .Some(if size is .Ok(s) && s.cols > 0 { s.cols.to_u64() } else { 80 })
+        }
+        chosen(columns)
+    }
+}
+
+/// A pipe, or what `s` says.
+pub layer Screen.Fixed(s: Shown): Screen { fn shown(fd: i32) -> Shown { s } }
+
+fn set(name: str) -> bool needs { std.sys.Env } { if std.sys.Env.var(name) is .Some(v) { !v.is_empty() && v != "0" } else { false } }
+
+/// The room in a log, whose lines nothing wraps.
+const LOG_COLUMNS: u64 = 120
+
+/// How errors look on a terminal of `columns`, or in a pipe. The variables are those that miette's users know:
+/// NO_GRAPHICS=1 gives the lines on a terminal too, for a screen reader, and NO_GRAPHICS=0 the drawing in a log. NO_COLOR is
+/// https://no-color.org, and FORCE_COLOR asks for colors in a pipe.
+fn chosen(columns: Option<u64>) -> Shown needs { std.sys.Env } {
+    if std.sys.Env.var("TELOS_AS_RUST") is .Some(_) { return .AsRust }
+    let dumb = (std.sys.Env.var("TERM") ?? "") == "dumb"
+    let drawn = if std.sys.Env.var("NO_GRAPHICS") is .Some(v) { v == "0" } else { columns.is_some() && !dumb }
+    if !drawn { return .Explained }
+    let color = !set("NO_COLOR") && (set("FORCE_COLOR") || set("CLICOLOR_FORCE") || columns.is_some() && !dumb)
+    .Drawn(draw.Look { width: columns ?? LOG_COLUMNS, unicode: speaks_unicode(), color })
+}
+
+/// Whether the locale is one of UTF-8. The Linux console has no font for the signs.
+fn speaks_unicode() -> bool needs { std.sys.Env } {
+    if (std.sys.Env.var("TERM") ?? "") == "linux" { return false }
+    for name in ["LC_ALL", "LC_CTYPE", "LANG"] {
+        let locale = std.text.ascii_upper_str(std.sys.Env.var(name) ?? "")
+        if !locale.is_empty() { return locale.contains("UTF-8") || locale.contains("UTF8") }
+    }
+    std.os.target() is .MacOs
+}
+
+/// `d`, which is about the linked program `l`.
+pub fn Shown.linked(s: Shown, l: modules.Linked, d: core.Diagnostic) -> str { match s { .Explained => l.explain(d), .AsRust => l.render(check.as_rust(d)), .Drawn(look) => draw.explain(l.sources, l.for_reader(d), look) } }
+
+/// `d`, which is about a graph that did not link.
+pub fn Shown.unlinked(s: Shown, m: core.SourceMap, d: core.Diagnostic) -> str { match s { .Explained => m.explain(d), .AsRust => m.render(d), .Drawn(look) => draw.explain(m, d, look) } }
+
+/// `d`, which is about the source `s` by itself.
+pub fn Shown.one(s: Shown, source: core.Source, d: core.Diagnostic) -> str { if s is .Drawn(look) { draw.explain(core.SourceMap { files: [core.PlacedSource { base: 0, source: source.clone() }] }, d, look) } else { d.render(source) } }
+
+/// An error about the whole of `name`, which may be no source at all.
+pub fn Shown.whole(s: Shown, name: str, code: str, message: str) -> str { if s is .Drawn(look) { draw.whole(name, core.Diagnostic.error(.Host, code.clone(), message.clone(), .None), look) } else { "$name: error[$code]: $message" } }
+
+/// For a place `indent` columns in.
+pub fn Shown.within(s: Shown, indent: u64) -> Shown { if s is .Drawn(look) { .Drawn(draw.Look { width: if look.width > indent { look.width - indent } else { 0 }, ..look }) } else { s } }
+
+/// The line below the errors of `name`. The drawings are long, so there it counts them.
+pub fn Shown.verdict(s: Shown, name: str, verdict: str, found: Vec<core.Diagnostic>) -> str {
+    let counted = if s is .Drawn(_) { draw.tally(found) } else { "" }
+    if counted.is_empty() { "$name: $verdict\n" } else { "$name: $verdict, $counted\n" }
+}
