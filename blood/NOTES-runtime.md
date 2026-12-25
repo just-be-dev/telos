@@ -63,57 +63,57 @@ repository since (`mise run bench:vm` times this engine alone): the best of thre
 take the median of 5 runs (4 cores of a shared cloud machine, which now and then runs at half its speed). Main at
 `4767e32`, built with Blood 0.0.20, is within 13% of these on another such machine:
 
-| Program | Rust ms | Blood ms | Blood / Rust |
-|---|---|---|---|
-| arith_loop | 45.91 | 17.56 | 0.38 |
-| calls | 0.40 | 0.29 | 0.73 |
-| checkout | 8.69 | 2.11 | 0.24 |
-| closures | 30.76 | 6.85 | 0.22 |
-| codec | 32.27 | 8.87 | 0.27 |
-| dispatch | 5.01 | 0.99 | 0.20 |
-| effects_resume | 31.77 | 8.18 | 0.26 |
-| effects_state | 46.02 | 10.63 | 0.23 |
-| fib | 15.42 | 5.31 | 0.34 |
-| fork_join | 2.23 | 0.85 | 0.38 |
-| host_calls | 9.38 | 0.63 | 0.07 |
-| install | 13.60 | 3.06 | 0.22 |
-| lists | 45.65 | 9.96 | 0.22 |
-| resume | 15.83 | 3.92 | 0.25 |
-| tail_rec | 38.12 | 18.41 | 0.48 |
+| Program        | Rust ms | Blood ms | Blood / Rust |
+| -------------- | ------- | -------- | ------------ |
+| arith_loop     | 45.91   | 17.56    | 0.38         |
+| calls          | 0.40    | 0.29     | 0.73         |
+| checkout       | 8.69    | 2.11     | 0.24         |
+| closures       | 30.76   | 6.85     | 0.22         |
+| codec          | 32.27   | 8.87     | 0.27         |
+| dispatch       | 5.01    | 0.99     | 0.20         |
+| effects_resume | 31.77   | 8.18     | 0.26         |
+| effects_state  | 46.02   | 10.63    | 0.23         |
+| fib            | 15.42   | 5.31     | 0.34         |
+| fork_join      | 2.23    | 0.85     | 0.38         |
+| host_calls     | 9.38    | 0.63     | 0.07         |
+| install        | 13.60   | 3.06     | 0.22         |
+| lists          | 45.65   | 9.96     | 0.22         |
+| resume         | 15.83   | 3.92     | 0.25         |
+| tail_rec       | 38.12   | 18.41    | 0.48         |
 
 The same for fixed-width integers (`scripts/bench-vm.ts --dir blood/tools/runtime/bench/fixed`):
 
-| Program | Rust ms | Blood ms | Blood / Rust |
-|---|---|---|---|
-| fixed_hash | 122.59 | 24.39 | 0.20 |
-| fixed_list | 72.40 | 13.34 | 0.18 |
-| fixed_loop | 102.36 | 33.27 | 0.32 |
+| Program    | Rust ms | Blood ms | Blood / Rust |
+| ---------- | ------- | -------- | ------------ |
+| fixed_hash | 122.59  | 24.39    | 0.20         |
+| fixed_list | 72.40   | 13.34    | 0.18         |
+| fixed_loop | 102.36  | 33.27    | 0.32         |
 
 ### As machine code
 
 On Linux and Macs functions that run often become machine code ([jit/README.md](jit/README.md)). Milliseconds of `main`, the lowest
-median of the rounds on 23 December 2026, on a shared cloud machine (4 cores of a 2.1 GHz Xeon). *Before* is main at `94d7cfa`:
+median of the rounds on 23 December 2026, on a shared cloud machine (4 cores of a 2.1 GHz Xeon). _Before_ is main at `94d7cfa`:
 
-| Program | Before | Machine code | Times faster |
-|---|---|---|---|
-| arith_loop | 14.61 | 1.07 | 13.7 |
-| calls | 0.21 | 0.021 | 10.0 |
-| checkout | 1.51 | 0.24 | 6.3 |
-| closures | 4.80 | 0.99 | 4.8 |
-| codec | 6.60 | 1.53 | 4.3 |
-| dispatch | 0.90 | 0.032 | 28.1 |
-| effects_resume | 6.12 | 0.23 | 26.6 |
-| effects_state | 8.24 | 0.30 | 27.5 |
-| fib | 4.52 | 0.43 | 10.5 |
-| fixed_hash | 17.10 | 1.40 | 12.2 |
-| fixed_list | 11.40 | 1.08 | 10.6 |
-| fixed_loop | 31.96 | 2.07 | 15.4 |
-| fork_join | 0.75 | 0.81 | 0.9 |
-| host_calls | 0.43 | 0.57 | 0.8 |
-| install | 2.20 | 0.16 | 13.8 |
-| lists | 8.73 | 1.02 | 8.6 |
-| resume | 2.89 | 3.90 | 0.7 |
-| tail_rec | 14.61 | 1.08 | 13.5 |
+| Program        | Before | Machine code | Times faster |
+| -------------- | ------ | ------------ | ------------ |
+| arith_loop     | 14.61  | 1.07         | 13.7         |
+| calls          | 0.21   | 0.021        | 10.0         |
+| checkout       | 1.51   | 0.24         | 6.3          |
+| closures       | 4.80   | 0.99         | 4.8          |
+| codec          | 6.60   | 1.53         | 4.3          |
+| dispatch       | 0.90   | 0.032        | 28.1         |
+| effects_resume | 6.12   | 0.23         | 26.6         |
+| effects_state  | 8.24   | 0.30         | 27.5         |
+| fib            | 4.52   | 0.43         | 10.5         |
+| fixed_hash     | 17.10  | 1.40         | 12.2         |
+| fixed_list     | 11.40  | 1.08         | 10.6         |
+| fixed_loop     | 31.96  | 2.07         | 15.4         |
+| fork_join      | 0.75   | 0.81         | 0.9          |
+| host_calls     | 0.43   | 0.57         | 0.8          |
+| install        | 2.20   | 0.16         | 13.8         |
+| lists          | 8.73   | 1.02         | 8.6          |
+| resume         | 2.89   | 3.90         | 0.7          |
+| tail_rec       | 14.61  | 1.08         | 13.5         |
 
 The programs that gain nothing spend their time resuming in the middle of a clause, switching tasks or asking the host, which the
 interpreter still does.
@@ -155,19 +155,19 @@ Against telos-run-ref (Rust) before the Rust command was removed; `fuzz-run.py`,
 `gen-*.py` but `gen-tasks.py` went with it and are at d20b3f1. `telos-run` and `conformance.py` are at 66c7cd5a. Comparing code, message, span and displayed value. `gc`: also with
 `TELOS_COLLECT=always`, which collects before every allocation and after every transition.
 
-| command | result |
-|---|---|
-| `conformance.py --bin out/telos-run --against $REF`, `gc` | 543 of 543 normative runs, 20 of 20 signatures, no event differs |
-| the same with `--sweep` | 280 of 280 entries of 86 programs |
-| `fuzz-run.py out/telos-run 3` | the 214 programs in telos-runtime's Rust tests that compile: 295 runs, 409 host steps, none differ; 3 stop at the 10-second limit on both sides |
-| `gen-tasks.py /tmp/gt 60 1`, then `fuzz-run.py out/telos-run 3 /tmp/gt/*.telos`, `gc` | random concurrent programs, answers and cancellations: 176 runs, 536 host steps, none differ |
-| `gen-ints.py /tmp/gi 1 25`, `gc` | integers around 2^30, 2^60, 2^63 and floats: 775 runs, none differ |
-| `gen-state.py /tmp/gs 220 1` and `2`, `gc` | shared lists, closures, loops and `given` bodies: 307 programs, 614 runs, none differ |
-| `gen-match.py /tmp/gm 250 1` to `4`, `gc` | nested patterns with alternatives, rests and guards: 122 programs, none differ |
-| `load-errors.py out/telos-run` | programs that skipped the checker: Rust's loader refuses 74 of 264, ours the same 74 in the same words |
-| `tools/fuzz_integers.py --limits` | every operator and function of every integer type at its limits: 391,764 calls, none differ |
-| `tools/fuzz_integers.py --seed 77 --count 1500` | random programs over the integer types: 9,485 events, none differ. Both checkers refuse 3 of the programs, in other words (differences/integers.md) |
-| `blood test` | 118 pass, 16 of them the runtime's |
+| command                                                                               | result                                                                                                                                              |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conformance.py --bin out/telos-run --against $REF`, `gc`                             | 543 of 543 normative runs, 20 of 20 signatures, no event differs                                                                                    |
+| the same with `--sweep`                                                               | 280 of 280 entries of 86 programs                                                                                                                   |
+| `fuzz-run.py out/telos-run 3`                                                         | the 214 programs in telos-runtime's Rust tests that compile: 295 runs, 409 host steps, none differ; 3 stop at the 10-second limit on both sides     |
+| `gen-tasks.py /tmp/gt 60 1`, then `fuzz-run.py out/telos-run 3 /tmp/gt/*.telos`, `gc` | random concurrent programs, answers and cancellations: 176 runs, 536 host steps, none differ                                                        |
+| `gen-ints.py /tmp/gi 1 25`, `gc`                                                      | integers around 2^30, 2^60, 2^63 and floats: 775 runs, none differ                                                                                  |
+| `gen-state.py /tmp/gs 220 1` and `2`, `gc`                                            | shared lists, closures, loops and `given` bodies: 307 programs, 614 runs, none differ                                                               |
+| `gen-match.py /tmp/gm 250 1` to `4`, `gc`                                             | nested patterns with alternatives, rests and guards: 122 programs, none differ                                                                      |
+| `load-errors.py out/telos-run`                                                        | programs that skipped the checker: Rust's loader refuses 74 of 264, ours the same 74 in the same words                                              |
+| `tools/fuzz_integers.py --limits`                                                     | every operator and function of every integer type at its limits: 391,764 calls, none differ                                                         |
+| `tools/fuzz_integers.py --seed 77 --count 1500`                                       | random programs over the integer types: 9,485 events, none differ. Both checkers refuse 3 of the programs, in other words (differences/integers.md) |
+| `blood test`                                                                          | 118 pass, 16 of them the runtime's                                                                                                                  |
 
 With `gc` the few programs of the Rust tests that hold 10,000 to 2 million frames do not finish: each
 collection copies the whole stack.
@@ -181,12 +181,14 @@ word holds, and the fast multiplication took it for one that does.
 
        let a = std.sync.Shared.new(Env { value: 0 })
        let b = std.sync.Shared.share(a)
+
    `[access] rejected linear_not_consumed: linear value `a` must be consumed before scope exit`
 
 2. A linked structure of `Shared` has no plain release.
 
        struct Env { value: u64, parent: Option<Shared<Env>> }
        std.sync.Shared.release(move b)
+
    `[check] rejected type_argument: std.sync.Shared.release requires Discard on type argument 1, but found field parent: field Some.value: a linear type; use Shared.release_with(...)`
 
 3. The cost loop: `for i in 0..100000000 { let b = std.sync.Shared.share(a); ...; std.sync.Shared.release(move b) }`,

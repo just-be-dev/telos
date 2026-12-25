@@ -12,14 +12,14 @@ there down to the request, and gives the clause to paste:
 Rust says `report requires Clock outside its declared requirements`, at the declaration's first line. Unknown names, fields,
 operations and members of a module suggest a close one (`help: did you mean `stamp`?`).
 
-| | Rust | Blood |
-|---|---|---|
-| `telos check`, `telos test`, `telos repl` and the other commands | One line for each diagnostic | The line, then a line for each place and one for the help, indented by four. On a terminal, a drawing of the source instead (`draw/`, `../../docs/cli.md`) |
-| Requirement error of a declaration, implementation, machine or closure with a clause | At the declaration | At the first call; `core.Diagnostic.subject` keeps the declaration |
-| Requirement error of a guard | At the guard | At the first call in it, in Rust's words |
-| Requirement error of an argument or a callable type | At the value | The same, with the places |
-| The WebAssembly module's JSON | | Also `related` and `help`, with an edit; `rendered` is still the one line |
-| `telos-lsp` | | Also `relatedInformation`; the help is the last line of the message. A quick fix can use `core.Help.edit` |
+|                                                                                      | Rust                         | Blood                                                                                                                                                      |
+| ------------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `telos check`, `telos test`, `telos repl` and the other commands                     | One line for each diagnostic | The line, then a line for each place and one for the help, indented by four. On a terminal, a drawing of the source instead (`draw/`, `../../docs/cli.md`) |
+| Requirement error of a declaration, implementation, machine or closure with a clause | At the declaration           | At the first call; `core.Diagnostic.subject` keeps the declaration                                                                                         |
+| Requirement error of a guard                                                         | At the guard                 | At the first call in it, in Rust's words                                                                                                                   |
+| Requirement error of an argument or a callable type                                  | At the value                 | The same, with the places                                                                                                                                  |
+| The WebAssembly module's JSON                                                        |                              | Also `related` and `help`, with an edit; `rendered` is still the one line                                                                                  |
+| `telos-lsp`                                                                          |                              | Also `relatedInformation`; the help is the last line of the message. A quick fix can use `core.Help.edit`                                                  |
 
 ## Names
 
@@ -27,15 +27,15 @@ Desugaring makes declarations, types and bindings of its own, and their names ha
 `#members:label:F:Pair`, `#row_arg0` and `#ok`. Rust prints them. Blood says what they stand for (`check/spoken.blood`), in every
 message of the checker, also with `TELOS_AS_RUST=1`:
 
-| Rust | Blood |
-|---|---|
-| `impl impl Show#264 has no clause for Show.show` | `This implementation of Show has no clause for Show.show` |
-| `found impl E#264(String) for E` | `found impl(String) for E` |
-| `A is not a case of Two#row1` | `A is not a case of the rest of Two` |
-| `Argument 1 of #members:label:F:Pair` | `Argument 1 of label` |
-| `Pattern Count(#row_arg0) cannot match` | `Pattern Count(_) cannot match` |
-| `found #ok` | `found 'ok`, and that this is what the `Ok` of a `Result` holds |
-| `` retains `#file_capability` `` | `retains the open file` |
+| Rust                                             | Blood                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------- |
+| `impl impl Show#264 has no clause for Show.show` | `This implementation of Show has no clause for Show.show`       |
+| `found impl E#264(String) for E`                 | `found impl(String) for E`                                      |
+| `A is not a case of Two#row1`                    | `A is not a case of the rest of Two`                            |
+| `Argument 1 of #members:label:F:Pair`            | `Argument 1 of label`                                           |
+| `Pattern Count(#row_arg0) cannot match`          | `Pattern Count(_) cannot match`                                 |
+| `found #ok`                                      | `found 'ok`, and that this is what the `Ok` of a `Result` holds |
+| `` retains `#file_capability` ``                 | `retains the open file`                                         |
 
 Copies of one body, made for the cases of a type, can fail at one place for one reason. What reads the same is said once, a finding about
 `'ok` only where no other copy has it, and an unknown name that a refused label pattern would have bound is left out.
@@ -62,17 +62,17 @@ An error that has to do with two places shows both (`check/places.blood`), as th
     7:24: error[type-mismatch]: Argument 2 of add: expected Int, found String
         5:16  b: Int  declared here
 
-| Error | Other place |
-|---|---|
-| A name, type, operation or type parameter declared twice, or a name bound twice in a module | The first one, or the other one |
-| A call with too few or too many arguments, or one of another type | The declaration, or the parameter or field |
-| An implementation's clause with other parameters, or no clause for an operation | The operation |
-| A `match` that leaves out a case | The case in its type |
-| A result, or the value of a `let`, of another type than declared | That type |
-| An assignment to a name without `mut`, or of another type | Where the name is bound |
-| A `match` arm of another type than the one before | An earlier arm |
-| A second implementation for one type, a second use of a continuation | The first |
-| A closing bracket of another kind, a new line in an open list, or the end of the text | The bracket that is open |
+| Error                                                                                       | Other place                                |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| A name, type, operation or type parameter declared twice, or a name bound twice in a module | The first one, or the other one            |
+| A call with too few or too many arguments, or one of another type                           | The declaration, or the parameter or field |
+| An implementation's clause with other parameters, or no clause for an operation             | The operation                              |
+| A `match` that leaves out a case                                                            | The case in its type                       |
+| A result, or the value of a `let`, of another type than declared                            | That type                                  |
+| An assignment to a name without `mut`, or of another type                                   | Where the name is bound                    |
+| A `match` arm of another type than the one before                                           | An earlier arm                             |
+| A second implementation for one type, a second use of a continuation                        | The first                                  |
+| A closing bracket of another kind, a new line in an open list, or the end of the text       | The bracket that is open                   |
 
 The error's own place and its first line are as before.
 

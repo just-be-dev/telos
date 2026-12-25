@@ -29,7 +29,10 @@ function respond(line) {
   const op = line.subarray(0, tab).toString();
   const request = line.subarray(tab + 1);
   try {
-    return answer(op, op === "load_artifact" ? readFileSync(request.subarray(1).toString()) : request);
+    return answer(
+      op,
+      op === "load_artifact" ? readFileSync(request.subarray(1).toString()) : request,
+    );
   } catch (error) {
     // A trap leaves the instance unusable.
     e = fresh();

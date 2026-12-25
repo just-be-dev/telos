@@ -167,7 +167,8 @@ export function session(m) {
     let note = {};
     const refused = refusable(() => {
       if (c.stop !== undefined) {
-        if (x.cancel(`${id}:${c.stop}`, c.failed === true) === "deferred") note = { deferred: true };
+        if (x.cancel(`${id}:${c.stop}`, c.failed === true) === "deferred")
+          note = { deferred: true };
       } else if (c.answers !== undefined) {
         note = {
           delivered: x
