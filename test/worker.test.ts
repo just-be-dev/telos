@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { UNIT } from "telos-js/wasm";
 import { worker } from "telos-js/worker";
 import { buildWorker, compileFile } from "telos-js/worker/build";
@@ -144,11 +144,21 @@ describe("compiling a Worker", () => {
     part("before");
     await buildWorker(path, { watch: true });
     expect(readFileSync(`${path}.js`, "utf8")).toContain("before");
+    // Right away, and an error on the way is only told.
     part("after it");
     await expect
       .poll(() => readFileSync(`${path}.js`, "utf8"), { timeout: 5000 })
       .toContain("after it");
-  });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    writeFileSync(join(folder, "part.telos"), "pub fn text() -> String {");
+    await expect.poll(() => logged.mock.calls.length, { timeout: 5000 }).toBe(1);
+    part("mended");
+    await expect
+      .poll(() => readFileSync(`${path}.js`, "utf8"), { timeout: 5000 })
+      .toContain("mended");
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  }, 20_000);
 
   it("finds imports only below the file, then among the libraries", async () => {
     const path = file(

@@ -5,7 +5,7 @@
 // Any bundler takes it from there, alchemy's too. It needs artifacts/telos-compiler.wasm
 // (`bun scripts/ensure-wasm.ts`) and not Blood, so a deploy can run it.
 
-import { existsSync, readFileSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -50,6 +50,14 @@ export const compileFile = async (
   file: string,
   options: CompileOptions = {},
 ): Promise<CompiledFile> => {
+  const { code, sources } = await compile(file, options);
+  return { code, files: [...sources.keys()] };
+};
+
+const compile = async (
+  file: string,
+  options: CompileOptions,
+): Promise<{ readonly code: string; readonly sources: ReadonlyMap<string, string> }> => {
   const main = resolve(file);
   const libraries: ReadonlyMap<string, string> = new Map(
     Object.entries({ ...workerModules, ...options.modules }),
@@ -57,11 +65,11 @@ export const compileFile = async (
   const pathOf = (module: string) => join(dirname(main), `${module}.telos`);
   const isFile = (module: string) =>
     module.split("/").every((s) => SEGMENT.test(s)) && existsSync(pathOf(module));
-  const files = new Map<string, string>();
+  const sources = new Map<string, string>();
   const drawn = new Map<string, string>();
   const read = (path: string) => {
     const text = readFileSync(path, "utf8");
-    files.set(path, text);
+    sources.set(path, text);
     return { origin: path, text };
   };
   const loader: SyncModuleLoader = {
@@ -83,14 +91,14 @@ export const compileFile = async (
     const program = telos.loadModulesSync(main, loader);
     try {
       const code = program.javascript(entries === undefined ? {} : { entries });
-      return { code, files: [...files.keys()] };
+      return { code, sources };
     } finally {
       program.dispose();
     }
   } catch (error) {
     if (!(error instanceof TelosWasmError) || error.diagnostics.length === 0) throw error;
     // As `telos check` shows it: the file, the line and the source around it.
-    const texts = Array.from([...files, ...drawn], ([name, text]) => ({ name, text }));
+    const texts = Array.from([...sources, ...drawn], ([name, text]) => ({ name, text }));
     const shown = error.diagnostics.map((d) => telos.draw(d, texts).trimEnd());
     throw new Error(shown.join("\n\n"), { cause: error });
   }
@@ -108,11 +116,15 @@ export interface BuildOptions extends CompileOptions {
   readonly watch?: boolean;
 }
 
-const write = async (file: string, options: CompileOptions): Promise<ReadonlyArray<string>> => {
-  const { code, files } = await compileFile(file, options);
+/** Compiles `file` beside itself, and gives the files it was made from, with their text. */
+const write = async (
+  file: string,
+  options: CompileOptions,
+): Promise<ReadonlyMap<string, string>> => {
+  const { code, sources } = await compile(file, options);
   writeFileSync(`${file}.js`, code);
   writeFileSync(`${file}.d.ts`, DECLARATION);
-  return files;
+  return sources;
 };
 
 const DECLARATION = `import type { CompiledProgram } from "telos-js/compiled";
@@ -122,20 +134,35 @@ export default program;
 
 /** Compiles `file`, say app.telos, to app.telos.js beside it, with its types in app.telos.d.ts. */
 export const buildWorker = async (file: string, options: BuildOptions = {}): Promise<void> => {
-  const files = await write(file, options);
-  if (options.watch === true) watchFiles(file, options, files);
+  const sources = await write(file, options);
+  if (options.watch === true) watchSources(file, options, sources);
 };
 
-const watchFiles = (file: string, options: CompileOptions, files: ReadonlyArray<string>): void => {
-  const changed = async (): Promise<void> => {
-    for (const path of files) unwatchFile(path, changed);
-    let next = files;
-    try {
-      next = await write(file, options);
-    } catch (error) {
-      console.error(error);
+/** The text at `path`, or `before` when it can't be read, as in the middle of a save. */
+const textOf = (path: string, before: string): string => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return before;
+  }
+};
+
+// It compares the text that was compiled, so that a save while the compiler runs isn't missed.
+const watchSources = (
+  file: string,
+  options: CompileOptions,
+  compiled: ReadonlyMap<string, string>,
+): void => {
+  const look = async (): Promise<void> => {
+    let now = new Map(Array.from(compiled, ([path, text]) => [path, textOf(path, text)]));
+    if (Array.from(now).some(([path, text]) => text !== compiled.get(path))) {
+      try {
+        now = new Map(await write(file, options));
+      } catch (error) {
+        console.error(error);
+      }
     }
-    watchFiles(file, options, next);
+    watchSources(file, options, now);
   };
-  for (const path of files) watchFile(path, { interval: 300, persistent: false }, changed);
+  setTimeout(look, 200).unref();
 };
