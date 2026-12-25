@@ -869,6 +869,7 @@ fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effec
     let head = if all.is_empty() { [] } else { tuple_items(all[0]) }
     let name = chosen.name.clone()
     if c.store.select_label(mut head, keys) is .Some(field) {
+        all = replace_labels(all, field)
         let used = LabelUse { owner: name.clone(), field: field.clone(), call: .None }
         name = used.specialized()
         c.labels.push(used)

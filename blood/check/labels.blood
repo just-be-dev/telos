@@ -22,12 +22,16 @@ fn specialize_labels(mut program: ast.Program, uses: Vec<LabelUse>) {
     }
     let done: Set<str> = Set.new()
     let output: Vec<ast.Decl> = []
-    for u in uses {
+    let wanted = [u.clone() for u in uses if !u.field.starts_with("[")]
+    let next: u64 = 0
+    while next < wanted.len() {
+        let u = wanted[next].clone()
+        next += 1
         if !done.insert(u.specialized()) { continue }
         for d in program.decls {
             let id = d.name()
             if id.name != u.owner { continue }
-            if with_label(d, u) is .Some(copy) { output.push(copy.clone()) }
+            if with_label(d, u, mut wanted) is .Some(copy) { output.push(copy.clone()) }
             break
         }
     }
@@ -48,8 +52,9 @@ fn symbolic_decl(d: ast.Decl) -> bool {
     false
 }
 
-/// The template `d` for the field of `u`.
-fn with_label(d: ast.Decl, u: LabelUse) -> Option<ast.Decl> {
+/// The template `d` for the field of `u`. The implementations that it uses for a record of its own label, it uses for the
+/// same field.
+fn with_label(d: ast.Decl, u: LabelUse, mut wanted: Vec<LabelUse>) -> Option<ast.Decl> {
     let key = u.field.clone()
     let one = ast.Program { decls: [] }
     match d {
@@ -68,7 +73,19 @@ fn with_label(d: ast.Decl, u: LabelUse) -> Option<ast.Decl> {
         }
         _ => { return .None }
     }
-    syntax.visit_expressions(mut one) { e => label_expr(mut e, key) }
+    syntax.visit_expressions(mut one) { e =>
+        let owner: Option<str> = .None
+        if e.kind is .Var(n) {
+            let end = n.find("#field#[") ?? n.len()
+            if end < n.len() { owner = .Some(n[0..end].clone()) }
+        }
+        if move owner is .Some(name) {
+            let same = LabelUse { owner: move name, field: key.clone(), call: .None }
+            e.kind = .Var(same.specialized())
+            wanted.push(move same)
+        }
+        label_expr(mut e, key)
+    }
     .Some(one.decls[0].clone())
 }
 
