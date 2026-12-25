@@ -1,0 +1,47 @@
+// A job queue: it answers `Take` when there is a job.
+actor Jobs {
+    message =
+        | Put(job: String)
+        | Take -> String
+
+    mut jobs: List<String> = []
+    temp waiting: List<Resolver<String>> = []
+
+    Put(job) => {
+        jobs = [..jobs, job]
+        let (left, rest) = hand_out(jobs, waiting)
+        jobs = left
+        waiting = rest
+    }
+    Take, reply => {
+        waiting = [..waiting, reply]
+        let (left, rest) = hand_out(jobs, waiting)
+        jobs = left
+        waiting = rest
+    }
+}
+
+fn hand_out(jobs: List<String>, waiting: List<Resolver<String>>) -> (List<String>, List<Resolver<String>>) {
+    match (jobs, waiting) {
+        ([job, ..left], [reply, ..rest]) => match reply(job) {
+            Ok(Delivered) => hand_out(left, rest)
+            _ => hand_out(jobs, rest)
+        }
+        _ => (jobs, waiting)
+    }
+}
+
+fn main() {
+    {
+        Jobs.Put("resize photo")
+        let first = Jobs.Take
+        let rest = Task.scope(fn {
+            let a = Task.Fork(fn { Jobs.Take })
+            let b = Task.Fork(fn { Jobs.Take })
+            Jobs.Put("send mail")
+            Jobs.Put("make a backup")
+            (a.Join, b.Join)
+        })
+        (first, rest)
+    } given Jobs
+}

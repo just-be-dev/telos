@@ -1,0 +1,53 @@
+// A table that holds a game. The game has real transitions, so it's a machine.
+type Player = X | O
+error NotYourTurn
+error Over(winner: Player)
+
+effect Game =
+    | Move(player: Player, line: Int) -> Result<(), NotYourTurn | Over>
+    | Left -> Int
+
+machine Nim for Game {
+    state =
+        | Playing(turn: Player, left: Int)
+        | Won(by: Player)
+
+    initial Playing(X, 5)
+
+    Playing(turn, left), Move(player, taken) => {
+        player != turn ? NotYourTurn
+        left <= taken ? Won(turn) ?? Playing(turn == X ? O ?? X, left - taken)
+    }
+    Won(by), Move(_, _) => Over(by)
+    Playing(_, left) as s, Left => (s, left)
+    Won(_) as s, Left => (s, 0)
+}
+
+actor Table(id: String) {
+    message =
+        | Play(player: Player, taken: Int) -> Result<(), NotYourTurn | Over>
+        | Left -> Int
+        | Moves -> Int
+
+    mut moves: Int = 0
+    given Nim as game
+
+    Play(player, taken) => {
+        game.Move(player, taken)!
+        moves += 1
+    }
+    Left => game.Left
+    Moves => moves
+}
+
+fn main() {
+    {
+        let t = Table("one")
+        let a = t.Play(X, 2)
+        let b = t.Play(X, 1)
+        let left = t.Left
+        let c = t.Play(O, 3)
+        let d = t.Play(X, 1)
+        (a, b, left, c, d, t.Moves, Table("two").Left)
+    } given Table
+}

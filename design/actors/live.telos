@@ -1,0 +1,25 @@
+import ui
+import ui {View, Dom, Event}
+
+pub fn on_click<R>(run: fn() -> Unit requires R) -> Unit requires View<fn() -> Unit requires R> {
+    ui.on("click", fn(event: Event) -> (fn() -> Unit requires R)? {
+        Some(run)
+    })
+}
+pub fn on_input<R>(run: fn(String) -> Unit requires R) -> Unit requires View<fn() -> Unit requires R> {
+    ui.on("input", fn(event: Event) -> (fn() -> Unit requires R)? {
+        Some(fn { run(event.value) })
+    })
+}
+
+// Draws again after each event, also one that is for no handler: the page sends that when an actor changed.
+pub fn live<R>(view: fn() -> Unit requires { View<fn() -> Unit requires R>, R }) -> Unit requires { Dom, R } {
+    loop {
+        let drawn = ui.render(ui.build(view))
+        Dom.Render(drawn.nodes)
+        match ui.dispatch(drawn.handlers, Dom.Next) {
+            Some(run) => run()
+            None => ()
+        }
+    }
+}

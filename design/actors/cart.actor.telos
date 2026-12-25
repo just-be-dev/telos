@@ -1,0 +1,44 @@
+import ui
+import std/result
+import live {live, on_click}
+
+// What the page's islands share: the button adds, the badge counts.
+actor Cart {
+    message =
+        | Add(item: String)
+        | Clear
+        | Items -> List<String>
+
+    mut items: List<String> = []
+
+    Add(item) => {
+        items = [..items, item]
+    }
+    Clear => {
+        items = []
+    }
+    Items => items
+}
+
+fn buy() {
+    ui.button {
+        on_click { Cart.Add("tea") }
+        ui.text("Buy tea")
+    }
+}
+
+fn badge() {
+    let count = List.length(result.unwrap_or(Cart.Items, []))
+    ui.button {
+        on_click { Cart.Clear }
+        ui.text("Cart: {count}")
+    }
+}
+
+fn buy_island() {
+    live(buy)
+}
+
+fn badge_island() {
+    live(badge)
+}

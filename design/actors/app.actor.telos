@@ -1,0 +1,185 @@
+// A chat room: state, and no transitions.
+actor Room(name: String) {
+    message =
+        | Say(who: String, text: String)
+        | History -> List<String>
+
+    mut lines: List<String> = []
+
+    Say(who, text) => {
+        lines = [..lines, "{who}: {text}"]
+    }
+    History => lines
+}
+
+// A job queue: it answers `Take` when there is a job.
+actor Jobs {
+    message =
+        | Put(job: String)
+        | Take -> String
+
+    mut jobs: List<String> = []
+    temp waiting: List<Resolver<String>> = []
+
+    Put(job) => {
+        jobs = [..jobs, job]
+        let (left, rest) = hand_out(jobs, waiting)
+        jobs = left
+        waiting = rest
+    }
+    Take, reply => {
+        waiting = [..waiting, reply]
+        let (left, rest) = hand_out(jobs, waiting)
+        jobs = left
+        waiting = rest
+    }
+}
+
+fn hand_out(jobs: List<String>, waiting: List<Resolver<String>>) -> (List<String>, List<Resolver<String>>) {
+    match (jobs, waiting) {
+        ([job, ..left], [reply, ..rest]) => match reply(job) {
+            Ok(Delivered) => hand_out(left, rest)
+            _ => hand_out(jobs, rest)
+        }
+        _ => (jobs, waiting)
+    }
+}
+
+// A table that holds a game. The game has real transitions, so it's a machine.
+type Player = X | O
+error NotYourTurn
+error Over(winner: Player)
+
+effect Game =
+    | Move(player: Player, line: Int) -> Result<(), NotYourTurn | Over>
+    | Left -> Int
+
+machine Nim for Game {
+    state =
+        | Playing(turn: Player, left: Int)
+        | Won(by: Player)
+
+    initial Playing(X, 5)
+
+    Playing(turn, left), Move(player, taken) => {
+        player != turn ? NotYourTurn
+        left <= taken ? Won(turn) ?? Playing(turn == X ? O ?? X, left - taken)
+    }
+    Won(by), Move(_, _) => Over(by)
+    Playing(_, left) as s, Left => (s, left)
+    Won(_) as s, Left => (s, 0)
+}
+
+actor Table(id: String) {
+    message =
+        | Play(player: Player, taken: Int) -> Result<(), NotYourTurn | Over>
+        | Left -> Int
+        | Moves -> Int
+
+    mut moves: Int = 0
+    given Nim as game
+
+    Play(player, taken) => {
+        game.Move(player, taken)!
+        moves += 1
+    }
+    Left => game.Left
+    Moves => moves
+}
+
+// A seat that someone can hold for a while. Holding has real transitions, so that part is a machine.
+error Taken(by: String)
+
+effect Holding =
+    | Hold(who: String) -> Result<(), Taken>
+    | Free -> ()
+    | Holder -> String
+
+machine Hold for Holding {
+    state =
+        | Open
+        | Held(by: String)
+
+    initial Open
+
+    Open, Hold(who) => Held(who)
+    Held(by), Hold(_) => Taken(by)
+    _, Free => Open
+    Open as s, Holder => (s, "nobody")
+    Held(by) as s, Holder => (s, by)
+}
+
+actor Seat(id: String) {
+    message =
+        | Hold(who: String) -> Result<(), Taken>
+        | Holder -> String
+        | Lapse
+        | Forget
+        | Break
+
+    given Hold as seat
+
+    Hold(who) => {
+        seat.Hold(who)!
+        self.After(2, Lapse)
+    }
+    Holder => seat.Holder
+    Lapse => seat.Free
+    Forget => self.Stop
+    Break => {
+        seat.Free
+        let _ = 1 / 0
+    }
+}
+
+fn shown<A>(answer: Result<A, Abandoned>, show: fn(A) -> String) -> String {
+    match answer {
+        Ok(value) => show(value)
+        Err(Abandoned) => "abandoned"
+    }
+}
+
+fn page(path: List<String>) requires { Room, Jobs, Table, Seat } {
+    match path {
+        ["say", room, who, text] => {
+            let r = Room(room)
+            r.Say(who, text)
+            "sent"
+        }
+        ["history", room] => shown(Room(room).History, fn(lines) { "{lines}" })
+        ["put", job] => {
+            Jobs.Put(job)
+            "sent"
+        }
+        ["take"] => shown(Jobs.Take, fn(job) { job })
+        ["play", table, who, count] => {
+            let t = Table(table)
+            match t.Play(who == "x" ? X ?? O, count == "3" ? 3 ?? 2) {
+                Ok(_) => "ok"
+                Err(NotYourTurn) => "not your turn"
+                Err(Over(_)) => "over"
+                Err(Abandoned) => "abandoned"
+            }
+        }
+        ["left", table] => shown(Table(table).Left, fn(n) { "{n}" })
+        ["moves", table] => shown(Table(table).Moves, fn(n) { "{n}" })
+        ["hold", id, who] => {
+            let s = Seat(id)
+            match s.Hold(who) {
+                Ok(_) => "held"
+                Err(Taken(by)) => "taken by {by}"
+                Err(Abandoned) => "abandoned"
+            }
+        }
+        ["holder", id] => shown(Seat(id).Holder, fn(who) { who })
+        ["forget", id] => {
+            Seat(id).Forget
+            "sent"
+        }
+        ["break", id] => {
+            Seat(id).Break
+            "sent"
+        }
+        _ => "no such page"
+    }
+}

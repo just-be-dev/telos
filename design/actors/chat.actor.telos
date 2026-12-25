@@ -1,0 +1,26 @@
+// A chat room: state, and no transitions.
+actor Room(name: String) {
+    message =
+        | Say(who: String, text: String)
+        | History -> List<String>
+
+    mut lines: List<String> = []
+
+    Say(who, text) => {
+        lines = [..lines, "{who}: {text}"]
+    }
+    History => lines
+}
+
+fn greet(room: Room) requires Room {
+    room.Say("ada", "hi")
+    room.Say("bob", "hello")
+    room.History
+}
+
+fn main() {
+    {
+        Room("kitchen").Say("eve", "anyone?")
+        (greet(Room("lobby")), Room("kitchen").History, Room("empty").History)
+    } given Room
+}

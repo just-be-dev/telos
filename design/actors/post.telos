@@ -1,0 +1,165 @@
+// std/actor, first draft: runs the actors of one kind in memory, one task for each name.
+pub effect Post<K, M> =
+    | Put(to: K, message: M) -> ()
+    | Take(at: K, give: Resolver<M?>) -> ()
+    | Fresh(give: Resolver<K?>) -> ()
+    | Close -> ()
+
+type Box<K, M> = Box(at: K, messages: List<M>, reader: Resolver<M?>?)
+
+impl Office<K, M>(same: fn(K, K) -> Bool) for Post<K, M> {
+    mut boxes: List<Box<K, M>> = []
+    mut fresh: List<K> = []
+    mut starter: Resolver<K?>? = None
+    mut closed = false
+
+    Put(to, message) => {
+        mut found = false
+        mut next: List<Box<K, M>> = []
+        for box in boxes {
+            let Box(at, messages, reader) = box
+            match same(at, to) {
+                true => {
+                    found = true
+                    match reader {
+                        Some(give) => {
+                            let _ = give(Some(message))
+                            next = [..next, Box(at, messages, None)]
+                        }
+                        None => {
+                            next = [..next, Box(at, [..messages, message], None)]
+                        }
+                    }
+                }
+                false => {
+                    next = [..next, box]
+                }
+            }
+        }
+        match found {
+            true => {
+                boxes = next
+            }
+            false => {
+                boxes = [..next, Box(to, [message], None)]
+                match starter {
+                    Some(give) => {
+                        starter = None
+                        let _ = give(Some(to))
+                    }
+                    None => {
+                        fresh = [..fresh, to]
+                    }
+                }
+            }
+        }
+    }
+    Take(want, give) => {
+        mut next: List<Box<K, M>> = []
+        for box in boxes {
+            let Box(at, messages, reader) = box
+            match same(at, want) {
+                true => match messages {
+                    [first, ..rest] => {
+                        let _ = give(Some(first))
+                        next = [..next, Box(at, rest, None)]
+                    }
+                    [] => {
+                        closed ? {
+                            let _ = give(None)
+                        }
+                        next = [..next, Box(at, [], closed ? None ?? Some(give))]
+                    }
+                }
+                false => {
+                    next = [..next, box]
+                }
+            }
+        }
+        boxes = next
+    }
+    Fresh(give) => match fresh {
+        [first, ..rest] => {
+            fresh = rest
+            let _ = give(Some(first))
+        }
+        [] => {
+            closed ? {
+                let _ = give(None)
+            } ?? {
+                starter = Some(give)
+            }
+        }
+    }
+    Close => {
+        closed = true
+        match starter {
+            Some(give) => {
+                let _ = give(None)
+            }
+            None => ()
+        }
+        starter = None
+        mut next: List<Box<K, M>> = []
+        for box in boxes {
+            let Box(at, messages, reader) = box
+            match reader {
+                Some(give) => {
+                    let _ = give(None)
+                }
+                None => ()
+            }
+            next = [..next, Box(at, messages, None)]
+        }
+        boxes = next
+    }
+}
+
+fn wait<A>(ask: fn(Resolver<A?>) -> ()) -> A? {
+    let got = Task.scope(fn {
+        let (answer, give) = Task.Delegate
+        ask(give)
+        answer.Join!
+    })
+    match got {
+        Ok(value) => value
+        Err(Abandoned) => None
+    }
+}
+
+pub fn ask<K, M, A>(to: K, question: fn(Resolver<A>) -> M) -> Result<A, Abandoned> requires Post<K, M> {
+    Task.scope(fn {
+        let (answer, reply) = Task.Delegate
+        Post<K, M>.Put(to, question(reply))
+        answer.Join!
+    })
+}
+
+// Runs `use`, and beside it `run` for each name that gets a message.
+pub fn home<K, M, A, R, U>(
+    same: fn(K, K) -> Bool,
+    run: fn(K, fn() -> M?) -> () requires R,
+    use: fn() -> A requires { Post<K, M>, U }
+) requires { R, U } {
+    actor(Office(same), fn {
+        Task.scope(fn {
+            let _ = Task.Fork(fn {
+                let _ = Task.scope(fn(tasks) {
+                    loop {
+                        match wait(fn(give) { Post<K, M>.Fresh(give) }) {
+                            Some(name) => {
+                                let _ = tasks.Fork(fn {
+                                    run(name, fn { wait(fn(give) { Post<K, M>.Take(name, give) }) })
+                                })
+                            }
+                            None => break
+                        }
+                    }
+                })
+            })
+            let out = use()
+            Post<K, M>.Close
+            out
+        })
+    })
+}
