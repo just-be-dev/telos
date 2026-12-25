@@ -79,7 +79,8 @@ pub fn run_case_with(c: LoadedCase, settings: Settings) -> CaseReport needs { rt
             .Err(p) => .Pending(p.clone())
             .Ok(r) => verdict_of(compare("$.check", expected, r, settings.strictness))
         }
-        items.push(Item { subject: .Check, tier, verdict })
+        // Of a legacy case too, it is what a conforming implementation reports (conformance/README.md).
+        items.push(Item { subject: .Check, tier: .Normative, verdict })
     }
 
     if c.case.signatures is .Some(entries) { for (name, expected) in entries {

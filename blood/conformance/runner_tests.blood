@@ -144,6 +144,18 @@ test "legacy divergences do not fail the corpus" {
     }
 }
 
+test "a wrong report fails the corpus, whatever the tier of its case" {
+    provide { std.sys.Host } {
+        let c = shipped("cases/machines/door-missing-reply")?
+        assert c.case.tier == Tier.Legacy
+        let .Some(k) = c.case.check else { return std.test.fail_msg("no report") }
+        let check = k.clone()
+        check.diagnostics[0].code = "made-up"
+        c.case.check = .Some(check)
+        assert !Summary.of(run_all([c], Settings {})).passes(.Lenient)
+    }
+}
+
 test "a program that does not load fails its signatures and runs" {
     provide { std.sys.Host } {
         let c = shipped(ATM)?
