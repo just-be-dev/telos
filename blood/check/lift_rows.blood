@@ -487,6 +487,7 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
     }
     let .Some(init) = payload else {
         errors.push(LiftError { code: PATTERN, message: "A computed constructor takes one payload", at: span })
+        e.kind = .TypePath(Box.new(ast.Type { kind: .Hole, span }), syntax.VALUE_PATH.clone())
         return
     }
     let binding = syntax.ident("#row_payload", span)
