@@ -1,0 +1,181 @@
+// Plays downloads.telos without a terminal: a script of keys goes in, and the screens come out.
+//
+//     telos test examples/tui
+
+import std/list
+import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
+import downloads {File, Network, Pretend, Pressed, app, files, start, update}
+import tui {Char, Down, Enter, Key, Terminal, Timer, full_screen, read}
+
+type Do =
+    | Press(Key)
+    | See(String) // wait for a screen with this line
+
+// The script, and the screens so far. The program's tasks share it.
+effect Play =
+    | Shown(screen: List<String>) -> ()
+    | Next -> Key?
+    | Note(what: String) -> ()
+    | Now -> Int // in milliseconds since the start
+    | Over -> Record
+
+// What was shown, what else happened, and how much of the script was left.
+type Record = { screens: List<List<String>>, notes: List<String>, left: Int }
+
+impl Script(steps: List<Do>) for Play {
+    mut left = steps
+    mut screens: List<List<String>> = []
+    mut notes: List<String> = []
+    mut now = 0
+    Shown(screen) => {
+        screens = [..screens, screen]
+    }
+    Next => {
+        // Whoever waits for a key moves the time.
+        now += 10
+        match left {
+            [Press(key), ..rest] => {
+                left = rest
+                Some(key)
+            }
+            [See(line), ..rest] => {
+                has(last(screens), line) ? {
+                    left = rest
+                }
+                // A line that never comes ends the script, so that the case fails and doesn't hang.
+                now > 60000 ? Some(Char("q")) ?? None
+            }
+            [] => Some(Char("q"))
+        }
+    }
+    Note(what) => {
+        notes = [..notes, what]
+    }
+    Now => now
+    Over => { screens, notes, left: list.length(left) }
+}
+
+impl Scripted for Terminal {
+    Open => Play.Note("open")
+    Close => Play.Note("close")
+    Show(screen) => Play.Shown(read(screen))
+    Key => loop {
+        match Play.Next {
+            Some(key) => break key
+            None => ()
+        }
+    }
+}
+
+// Seconds that take no time.
+impl Played for Timer {
+    After(milliseconds) => {
+        let due = Play.Now + milliseconds
+        while Play.Now < due {
+            ()
+        }
+    }
+}
+
+// The pretended network, which also tells who connects and who hangs up.
+impl Watched for Network {
+    Connect(file, from) => {
+        Play.Note("connect")
+        Network.Connect(file, from)
+    }
+    Read(connection, got) => Network.Read(connection, got)
+    Hang(connection) => {
+        Play.Note("hang up")
+        Network.Hang(connection)
+    }
+}
+
+fn last(screens: List<List<String>>) -> List<String> {
+    list.get(screens, list.length(screens) - 1) ?? []
+}
+
+fn has(screen: List<String>, line: String) -> Bool {
+    for l in screen {
+        l == line ? return true
+    }
+    false
+}
+
+fn play(steps: List<Do>) -> Record {
+    actor(Script(steps), fn {
+        {
+            {
+                full_screen(fn {
+                    app(files())
+                })
+            } given Watched
+        } given { Scripted, Played, Pretend }
+        Play.Over
+    })
+}
+
+pub fn tests() -> List<Suite> {
+    [
+        suite("keys in, screens out", [
+            test("loads the file under the cursor") {
+                let played = play([
+                    See("▸ · field-recording.wav [0/6200] 0%"),
+                    Press(Down),
+                    See("▸ · 東京の夜景.jpg [0/2300] 0%"),
+                    Press(Enter),
+                    See("▸ ✓ 東京の夜景.jpg [2300/2300] 100%"),
+                ])
+                expect_equal(played.left, 0)
+                expect_equal(played.notes, ["open", "connect", "hang up", "close"])
+            },
+            test("goes on where a broken download stopped") {
+                let played = play([
+                    Press(Down),
+                    Press(Down),
+                    Press(Enter),
+                    See("the server went away, enter tries again"),
+                    Press(Enter),
+                    See("▸ ✓ archive-2019.tar.gz [4100/4100] 100%"),
+                ])
+                expect_equal(played.left, 0)
+                expect_equal(list.length(played.notes), 6)
+            },
+            test("stops a download, and goes on with it") {
+                let played = play([
+                    Press(Enter),
+                    See("210 kB of 6.2 MB"),
+                    Press(Enter),
+                    See("stopped, enter goes on"),
+                    Press(Enter),
+                    See("▸ ✓ field-recording.wav [6200/6200] 100%"),
+                ])
+                expect_equal(played.left, 0)
+                expect_equal(played.notes, ["open", "connect", "hang up", "connect", "hang up", "close"])
+            },
+            test("hangs up and closes the terminal when someone quits in the middle") {
+                let played = play([Press(Char("a")), See("210 kB of 6.2 MB"), Press(Char("q"))])
+                expect_equal(played.left, 0)
+                expect_equal(played.notes, [
+                    "open",
+                    "connect",
+                    "connect",
+                    "connect",
+                    "hang up",
+                    "hang up",
+                    "hang up",
+                    "close",
+                ])
+            },
+        ]),
+        suite("update", [
+            test("starts no more than three at once") {
+                let step = update(start(files()), Pressed(Char("a")))
+                expect_equal(list.length(step.acts), 3)
+            },
+        ]),
+    ]
+}
+
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
+}

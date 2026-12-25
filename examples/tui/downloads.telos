@@ -1,0 +1,467 @@
+// Downloads: a list of files, three of which load at once, on the whole terminal.
+//
+//     mise run example:tui
+//
+// Every download is a task. The keys and the clock are tasks too. They all leave messages in one inbox,
+// and `run` reads it: `update` says what a message changes and `view` what the screen shows then.
+
+import std/inbox {Mail, receive, send, serve}
+import std/int
+import std/list
+import tui
+import tui {Terminal, Timer}
+
+// --- the network ---------------------------------------------------------------------------------
+
+// Sizes are in kB.
+pub type File = { name: String, size: Int }
+
+pub error Broken(why: String)
+
+pub effect Network =
+    | Connect(file: File, from: Int) -> Connection // for what comes after the kilobyte `from`
+    | Read(connection: Connection, got: Int) -> Result<Int, Broken> // what there is with the next piece
+    | Hang(connection: Connection) -> ()
+
+pub type Connection = { file: File, from: Int }
+
+// A network that only takes time. A connection to the archive breaks off two thirds in.
+pub impl Pretend for Network {
+    Connect(file, from) => {
+        Timer.After(300)
+        { file, from }
+    }
+    Read(connection, got) => {
+        Timer.After(120)
+        let { file, from } = connection
+        let breaks = file.name == "archive-2019.tar.gz" ? file.size * 2 / 3 ?? file.size
+        from < breaks && breaks <= got ? {
+            Broken("the server went away")
+        }
+        let more = got + 90 + (got * 7 + file.size) % 160
+        int.min(more, from < breaks ? breaks ?? file.size)
+    }
+    Hang(_) => ()
+}
+
+pub fn files() -> List<File> {
+    [
+        { name: "field-recording.wav", size: 6200 },
+        { name: "東京の夜景.jpg", size: 2300 },
+        { name: "archive-2019.tar.gz", size: 4100 },
+        { name: "한국어 사전.epub", size: 1700 },
+        { name: "sourdough 🍞 notes.md", size: 400 },
+        { name: "brooklyn-map.pdf", size: 5200 },
+        { name: "résumé.docx", size: 700 },
+        { name: "synth-demo.flac", size: 7400 },
+        { name: "おやすみ.mp3", size: 3300 },
+        { name: "fonts.zip", size: 1500 },
+        { name: "family 👩‍👩‍👧 photos.zip", size: 8800 },
+        { name: "dotfiles.tar", size: 260 },
+    ]
+}
+
+// --- what is going on ------------------------------------------------------------------------------
+
+pub type State =
+    | Idle
+    | Queued // until one of the others is done
+    | Loading
+    | Done
+    | Stopped
+    | Failed(why: String)
+
+pub type Download = {
+    file: File,
+    got: Int,
+    state: State,
+    // Ends the task of this download, while there is one.
+    stop: Resolver<State>?,
+}
+
+pub type Model = {
+    downloads: List<Download>,
+    // The line the cursor is on, from 0.
+    at: Int,
+    // Tenths of a second since the start.
+    now: Int,
+    log: List<String>,
+}
+
+pub type Message =
+    | Pressed(tui.Key)
+    | Tick
+    | Began(at: Int, stop: Resolver<State>) // the task of a download, and what ends it
+    | Got(at: Int, kilobytes: Int)
+    | Ended(at: Int, state: State)
+
+// What `update` can't do itself.
+pub type Act =
+    | Start(at: Int)
+    | Stop(stop: Resolver<State>)
+    | Quit
+
+pub type Step = { model: Model, acts: List<Act> }
+
+pub fn start(files: List<File>) -> Model {
+    {
+        downloads: list.map(files, fn(file) {
+            { file, got: 0, state: Idle, stop: None }
+        }),
+        at: 0,
+        now: 0,
+        log: [],
+    }
+}
+
+// How many files load at once.
+fn limit() -> Int {
+    3
+}
+
+fn count(model: Model, wanted: fn(State) -> Bool) -> Int {
+    mut n = 0
+    for d in model.downloads {
+        n += wanted(d.state) ? 1 ?? 0
+    }
+    n
+}
+
+fn loading(state: State) -> Bool {
+    match state {
+        Loading => true
+        _ => false
+    }
+}
+
+fn change(model: Model, at: Int, with: fn(Download) -> Download) -> Model {
+    mut downloads = model.downloads
+    downloads[at] = with(downloads[at])
+    { ..model, downloads }
+}
+
+fn set_state(model: Model, at: Int, state: State) -> Model {
+    change(model, at, fn(d) {
+        { ..d, state }
+    })
+}
+
+fn note(model: Model, line: String) -> Model {
+    let time = clock(model.now)
+    { ..model, log: [..model.log, "{time} {line}"] }
+}
+
+pub fn update(model: Model, message: Message) -> Step {
+    match message {
+        Tick => { model: { ..model, now: model.now + 1 }, acts: [] }
+        Pressed(key) => press(model, key)
+        Began(at, stop) => {
+            model: change(model, at, fn(d) {
+                { ..d, stop: Some(stop) }
+            }),
+            acts: [],
+        }
+        Got(at, kilobytes) => {
+            model: change(model, at, fn(d) {
+                { ..d, got: kilobytes }
+            }),
+            acts: [],
+        }
+        Ended(at, state) => {
+            let name = model.downloads[at].file.name
+            let ended = change(model, at, fn(d) {
+                { ..d, state, stop: None }
+            })
+            fill(note(ended, match state {
+                Failed(why) => "{name}: {why}"
+                Stopped => "{name} stopped"
+                _ => "{name} is here"
+            }))
+        }
+    }
+}
+
+fn press(model: Model, key: tui.Key) -> Step {
+    let last = list.length(model.downloads) - 1
+    match key {
+        .Up | .Char("k") => go(model, model.at - 1)
+        .Down | .Char("j") => go(model, model.at + 1)
+        .Home => go(model, 0)
+        .End => go(model, last)
+        .Enter | .Char(" ") => toggle(model)
+        .Char("a") => {
+            mut all = model
+            for at in 0..last {
+                match model.downloads[at].state {
+                    Loading | Done => ()
+                    _ => {
+                        all = set_state(all, at, Queued)
+                    }
+                }
+            }
+            fill(all)
+        }
+        .Char("q") | .Escape => { model, acts: [Quit] }
+        _ => { model, acts: [] }
+    }
+}
+
+fn go(model: Model, at: Int) -> Step {
+    { model: { ..model, at: int.clamp(at, 0, list.length(model.downloads) - 1) }, acts: [] }
+}
+
+// Starts the download under the cursor, or stops it.
+fn toggle(model: Model) -> Step {
+    let here = model.downloads[model.at]
+    match (here.state, here.stop) {
+        (Done, _) => { model, acts: [] }
+        (Queued, _) => { model: set_state(model, model.at, Stopped), acts: [] }
+        (Loading, Some(stop)) => { model, acts: [Stop(stop)] }
+        // It is about to say how to stop it.
+        (Loading, None) => { model, acts: [] }
+        _ => fill(set_state(model, model.at, Queued))
+    }
+}
+
+// Starts what is queued, as far as the limit allows.
+fn fill(model: Model) -> Step {
+    mut next = model
+    mut acts: List<Act> = []
+    mut free = limit() - count(model, loading)
+    for at in 0..list.length(model.downloads) - 1 {
+        match model.downloads[at].state {
+            Queued ?> free > 0 => {
+                free -= 1
+                let name = model.downloads[at].file.name
+                next = note(set_state(next, at, Loading), "{name} starts")
+                acts = [..acts, Start(at)]
+            }
+            _ => ()
+        }
+    }
+    { model: next, acts }
+}
+
+// --- one download ----------------------------------------------------------------------------------
+
+// Loads the rest of `file` and says how it goes. It hangs up however that ends.
+fn load(at: Int, file: File, got: Int) -> State requires { Network, Mail<Message> } {
+    bracket(fn {
+        Network.Connect(file, got)
+    }, fn(connection) {
+        Network.Hang(connection)
+    }, fn(connection) {
+        mut have = got
+        loop {
+            have >= file.size ? return Done
+            match Network.Read(connection, have) {
+                Ok(more) => {
+                    have = more
+                    send(Got(at, more))
+                }
+                Err(Broken(why)) => return Failed(why)
+            }
+        }
+    })
+}
+
+// One download from here to its end. The first to resolve `end` says how that was: this task when it is
+// through, or `run`, which gets it in `Began`, when someone stops it. The rest of the work is cancelled then.
+fn download(at: Int, file: File, got: Int) requires { Network, Mail<Message> } {
+    let ended = boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            let (ended, end) = tasks.Delegate
+            send(Began(at, end))
+            tasks.Fork(fn {
+                let _ = end(load(at, file, got))
+            })
+            exit(ended.Join)
+        })!
+    })
+    send(Ended(at, match ended {
+        Ok(state) => state
+        Err(Abandoned) => Stopped
+    }))
+}
+
+// --- the program -----------------------------------------------------------------------------------
+
+// Shows the files until someone quits. The keys and the clock have no end of their own, so leaving the
+// boundary stops them.
+pub fn app(files: List<File>) requires { Terminal, Timer, Network } {
+    boundary(fn(exit) {
+        let _ = serve(fn(_) {
+            events()
+        }, fn {
+            run(files)
+            exit(())
+        })
+    })
+}
+
+// The keys and the clock, as messages.
+fn events() requires { Terminal, Timer, Mail<Message> } {
+    Task.scope(fn(tasks) {
+        tasks.Fork(fn {
+            loop {
+                send(Pressed(Terminal.Key))
+            }
+        })
+        loop {
+            Timer.After(100)
+            send(Tick)
+        }
+    })!
+}
+
+// Reads the inbox until someone quits. The downloads that run then are stopped first.
+fn run(files: List<File>) requires { Terminal, Network, Mail<Message> } {
+    boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            mut model = start(files)
+            Terminal.Show(view(model))
+            loop {
+                let step = update(model, receive() ?? exit(()))
+                model = step.model
+                for act in step.acts {
+                    match act {
+                        Start(at) => {
+                            let it = model.downloads[at]
+                            tasks.Fork(fn {
+                                download(at, it.file, it.got)
+                            })
+                            ()
+                        }
+                        Stop(stop) => {
+                            let _ = stop(Stopped)
+                        }
+                        Quit => exit(())
+                    }
+                }
+                Terminal.Show(view(model))
+            }
+        })!
+    })
+}
+
+pub fn main() requires { Terminal, Timer } {
+    tui.full_screen(fn {
+        app(files())
+    }) given Pretend
+}
+
+// --- the screen ------------------------------------------------------------------------------------
+
+fn done(model: Model) -> Int {
+    count(model, fn(state) {
+        match state {
+            Done => true
+            _ => false
+        }
+    })
+}
+
+fn progress(model: Model) -> String {
+    let here = done(model)
+    let all = list.length(model.downloads)
+    "{here} of {all} files are here"
+}
+
+fn two(n: Int) -> String {
+    n < 10 ? "0{n}" ?? "{n}"
+}
+
+fn clock(tenths: Int) -> String {
+    let minutes = two(tenths / 600)
+    let seconds = two(tenths / 10 % 60)
+    "{minutes}:{seconds}"
+}
+
+fn size(kilobytes: Int) -> String {
+    let whole = kilobytes / 1000
+    let tenths = kilobytes % 1000 / 100
+    kilobytes < 1000 ? "{kilobytes} kB" ?? "{whole}.{tenths} MB"
+}
+
+fn spinner(now: Int) -> String {
+    ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][now % 10]
+}
+
+fn look(state: State, now: Int) -> (String, tui.Color) {
+    match state {
+        Idle => ("·", tui.Plain)
+        Queued => ("…", tui.Yellow)
+        Loading => (spinner(now), tui.Cyan)
+        Done => ("✓", tui.Green)
+        Stopped => ("■", tui.Yellow)
+        Failed(_) => ("✗", tui.Red)
+    }
+}
+
+fn describe(state: State) -> String {
+    match state {
+        Idle => "not started"
+        Queued => "waits for its turn"
+        Loading => "loading"
+        Done => "here"
+        Stopped => "stopped, enter goes on"
+        Failed(why) => "{why}, enter tries again"
+    }
+}
+
+fn bold() -> tui.Style {
+    { ..tui.plain(), bold: true }
+}
+
+fn dim() -> tui.Style {
+    { ..tui.plain(), dim: true }
+}
+
+fn colored(color: tui.Color) -> tui.Style {
+    { ..tui.plain(), color }
+}
+
+pub fn view(model: Model) -> tui.Node {
+    let here = model.downloads[model.at]
+    let active = count(model, loading)
+    let time = clock(model.now)
+    let got = size(here.got)
+    let whole = size(here.file.size)
+    tui.screen {
+        tui.row(.Fit) {
+            tui.styled(" Downloads ", bold())
+            tui.text(progress(model))
+            tui.cell(.Share(1), .Right, dim(), "{active} loading  {time} ")
+        }
+        tui.row(.Share(1)) {
+            tui.scrolling("Files", .Share(3), model.at) {
+                mut at = 0
+                for d in model.downloads {
+                    let chosen = at == model.at
+                    let percent = d.got * 100 / d.file.size
+                    let (mark, color) = look(d.state, model.now)
+                    tui.row(.Fit) {
+                        tui.cell(.Cells(2), .Left, colored(.Cyan), chosen ? "▸" ?? "")
+                        tui.cell(.Cells(2), .Left, colored(color), mark)
+                        tui.cell(.Share(2), .Left, chosen ? bold() ?? tui.plain(), d.file.name)
+                        tui.meter(.Share(1), color, d.got, d.file.size)
+                        tui.cell(.Cells(5), .Right, tui.plain(), "{percent}%")
+                    }
+                    at += 1
+                }
+            }
+            tui.column(.Share(2)) {
+                tui.panel(here.file.name, .Fit) {
+                    tui.text("{got} of {whole}")
+                    tui.text(describe(here.state))
+                }
+                tui.scrolling("Log", .Share(1), list.length(model.log)) {
+                    for line in model.log {
+                        tui.text(line)
+                    }
+                }
+            }
+        }
+        tui.styled(" ↑↓ move  enter start or stop  a all  q quit", dim())
+    }
+}

@@ -1333,6 +1333,291 @@ bindings refused 58a317727002 refused
 < {"list":[]} []
 > {"call":"reorder","args":[{"list":[]},{"int":"12"}],"grant":["Stock"]}
 < {"list":[]} []
+=== examples/tui/downloads.telos
+parse e76eb26d02f3
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Pretend: Pretend for Network
+  app: fn(List<{ name: String, size: Int }>) -> ()
+  bold: fn() -> { bold: Bool, color: tui.Color, dim: Bool }
+  change: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }, Int, fn({ file: { name: Stri... 491 characters 189bbb07b910
+  clock: fn(Int) -> String
+  colored: fn(tui.Color) -> { bold: Bool, color: tui.Color, dim: Bool }
+  count: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }, fn(State) -> Bool) -> Int
+  describe: fn(State) -> String
+  dim: fn() -> { bold: Bool, color: tui.Color, dim: Bool }
+  done: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }) -> Int
+  download: fn(Int, { name: String, size: Int }, Int) -> ()
+  events: fn() -> 'a
+  files: fn() -> List<{ name: String, size: Int }>
+  fill: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }) -> { acts: List<Act>, model: {... 332 characters 199fd7331e69
+  go: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }, Int) -> { acts: List<Act>, model... 335 characters 38a733f58152
+  impl Iterate#16502: impl Iterate#16502 for Iterate
+  limit: fn() -> Int
+  load: fn(Int, { name: String, size: Int }, Int) -> State
+  loading: fn(State) -> Bool
+  look: fn(State, Int) -> (String, tui.Color)
+  main: fn() -> ()
+  note: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }, String) -> { at: Int, download... 312 characters 7868eac2228d
+  press: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }, tui.Key) -> { acts: List<Act>... 342 characters 979428c3fa3e
+  progress: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }) -> String
+  run: fn(List<{ name: String, size: Int }>) -> ()
+  set_state: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }, Int, State) -> { at: Int,... 321 characters 46a3eb75ed15
+  size: fn(Int) -> String
+  spinner: fn(Int) -> String
+  start: fn(List<{ name: String, size: Int }>) -> { at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }
+  toggle: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }) -> { acts: List<Act>, model:... 334 characters 9479efc132a9
+  two: fn(Int) -> String
+  update: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }, Message) -> { acts: List<Act... 343 characters 3bbca8f877ea
+  view: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }) -> tui.Node
+  and 48 imported b162f7b35fb7
+signatures 40f3c81f6c97
+format same
+artifact v5 29061 9bdefa3a3e82
+contract 52f209dacdeb
+bindings refused 6a79c0322517 refused
+> {"call":"app","args":[{"list":[]}],"grant":["Terminal@tui","Timer@tui","Network"]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[12253,12254]}}
+> {"call":"bold","args":[]}
+< {"opaque":"{ bold: true, color: Plain, dim: false }"} { bold: true, color: Plain, dim: false }
+> {"call":"clock","args":[{"int":"3"}]}
+< {"string":"00:00"} \"00:00\"
+> {"call":"clock","args":[{"int":"0"}]}
+< {"string":"00:00"} \"00:00\"
+> {"call":"clock","args":[{"int":"1"}]}
+< {"string":"00:00"} \"00:00\"
+> {"call":"colored","args":[{"variant":{"family":"Color@tui","tag":"Plain","fields":[]}}]}
+< {"opaque":"{ bold: false, color: Plain, dim: false }"} { bold: false, color: Plain, dim: false }
+> {"call":"colored","args":[{"variant":{"family":"Color@tui","tag":"Red","fields":[]}}]}
+< {"opaque":"{ bold: false, color: Red, dim: false }"} { bold: false, color: Red, dim: false }
+> {"call":"colored","args":[{"variant":{"family":"Color@tui","tag":"Green","fields":[]}}]}
+< {"opaque":"{ bold: false, color: Green, dim: false }"} { bold: false, color: Green, dim: false }
+> {"call":"describe","args":[{"variant":{"family":"State","tag":"Idle","fields":[]}}]}
+< {"string":"not started"} \"not started\"
+> {"call":"describe","args":[{"variant":{"family":"State","tag":"Queued","fields":[]}}]}
+< {"string":"waits for its turn"} \"waits for its turn\"
+> {"call":"describe","args":[{"variant":{"family":"State","tag":"Loading","fields":[]}}]}
+< {"string":"loading"} \"loading\"
+> {"call":"dim","args":[]}
+< {"opaque":"{ bold: false, color: Plain, dim: true }"} { bold: false, color: Plain, dim: true }
+> {"call":"events","args":[],"grant":["Terminal@tui","Timer@tui","Mail@std/inbox"]}
+< {"suspended":{"args":[{"int":"100"}],"effect":"Timer@tui","op":"After"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Key"}}
+> {"resume":{"variant":{"family":"Key@tui","tag":"Escape","fields":[]}}}
+< {"suspended":{"args":[{"variant":{"family":"Message","fields":[],"tag":"Tick"}}],"effect":"Mail@std/inbox","op":"Send"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Message","fields":[{"variant":{"family":"Key@tui","fields":[],"tag":"Escape"}}],"tag":"Pressed"}}],"effect":"Mail@std/inbox","op":"Send"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"100"}],"effect":"Timer@tui","op":"After"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Key"}}
+> {"call":"events","args":[],"grant":["Terminal@tui","Timer@tui","Mail@std/inbox"]}
+< {"suspended":{"args":[{"int":"100"}],"effect":"Timer@tui","op":"After"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"files","args":[]}
+< {"list":[{"opaque":"{ name: \"field-recording.wav\", size: 6200 }"},{"opaque":"{ name: \"東京の夜景.jpg\", size: 2300 }"},{"opaque":"{ name: \"archive-2019.tar.gz\", size: 4100 }"},{"opaque"... 1167 characters 08a5ab49fcef
+> {"call":"limit","args":[]}
+< {"int":"3"} 3
+> {"call":"loading","args":[{"variant":{"family":"State","tag":"Idle","fields":[]}}]}
+< {"bool":false} false
+> {"call":"loading","args":[{"variant":{"family":"State","tag":"Queued","fields":[]}}]}
+< {"bool":false} false
+> {"call":"loading","args":[{"variant":{"family":"State","tag":"Loading","fields":[]}}]}
+< {"bool":true} true
+> {"call":"look","args":[{"variant":{"family":"State","tag":"Idle","fields":[]}},{"int":"0"}]}
+< {"tuple":[{"string":"·"},{"variant":{"family":"Color@tui","fields":[],"tag":"Plain"}}]} (\"·\", Plain)
+> {"call":"look","args":[{"variant":{"family":"State","tag":"Queued","fields":[]}},{"int":"1"}]}
+< {"tuple":[{"string":"…"},{"variant":{"family":"Color@tui","fields":[],"tag":"Yellow"}}]} (\"…\", Yellow)
+> {"call":"look","args":[{"variant":{"family":"State","tag":"Loading","fields":[]}},{"int":"12"}]}
+< {"tuple":[{"string":"⠹"},{"variant":{"family":"Color@tui","fields":[],"tag":"Cyan"}}]} (\"⠹\", Cyan)
+> {"call":"main","args":[],"grant":["Terminal@tui","Timer@tui"]}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Open"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Node@tui","fields":[{"opaque":"{ across: false, children: [Box({ across: true, children: [Text({ align: Left, size: Fit, style: { bold: true,... 8002 characters e9b383ab7c4e
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"100"}],"effect":"Timer@tui","op":"After"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Key"}}
+> {"resume":{"variant":{"family":"Key@tui","tag":"Backspace","fields":[]}}}
+< {"suspended":{"args":[{"variant":{"family":"Node@tui","fields":[{"opaque":"{ across: false, children: [Box({ across: true, children: [Text({ align: Left, size: Fit, style: { bold: true,... 8002 characters e9b383ab7c4e
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"100"}],"effect":"Timer@tui","op":"After"}}
+> {"call":"main","args":[],"grant":["Terminal@tui","Timer@tui"]}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[],"effect":"Terminal@tui","op":"Open"}}
+> {"call":"run","args":[{"list":[]}],"grant":["Terminal@tui","Network","Mail@std/inbox"]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[12253,12254]}}
+> {"call":"size","args":[{"int":"3"}]}
+< {"string":"3 kB"} \"3 kB\"
+> {"call":"size","args":[{"int":"0"}]}
+< {"string":"0 kB"} \"0 kB\"
+> {"call":"size","args":[{"int":"1"}]}
+< {"string":"1 kB"} \"1 kB\"
+> {"call":"spinner","args":[{"int":"3"}]}
+< {"string":"⠸"} \"⠸\"
+> {"call":"spinner","args":[{"int":"0"}]}
+< {"string":"⠋"} \"⠋\"
+> {"call":"spinner","args":[{"int":"1"}]}
+< {"string":"⠙"} \"⠙\"
+> {"call":"start","args":[{"list":[]}]}
+< {"opaque":"{ at: 0, downloads: [], log: [], now: 0 }"} { at: 0, downloads: [], log: [], now: 0 }
+> {"call":"two","args":[{"int":"3"}]}
+< {"string":"03"} \"03\"
+> {"call":"two","args":[{"int":"0"}]}
+< {"string":"00"} \"00\"
+> {"call":"two","args":[{"int":"1"}]}
+< {"string":"01"} \"01\"
+=== examples/tui/downloads_test.telos
+parse 14867e62e639
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Played: Played for tui.Timer
+  Script: Script(List<Do>) for Play
+  Scripted: Scripted for tui.Terminal
+  Watched: Watched for downloads.Network
+  has: fn(List<String>, String) -> Bool
+  impl Assert#14956: impl Assert#14956(String) for test.Assert
+  impl Assert#16114: impl Assert#16114 for test.Assert
+  impl Display#20676: impl Display#20676 for display.Display
+  impl Display#20722: impl Display#20722 for display.Display
+  impl Display#20770: impl Display#20770 for display.Display
+  impl Display#20815: impl Display#20815 for display.Display
+  impl Display#20862: impl Display#20862 for display.Display
+  impl Display#20913: impl Display#20913 for display.Display
+  impl Display#21126: impl Display#21126 for display.Display
+  impl Display#21412: impl Display#21412 for display.Display
+  impl Display#21665: impl Display#21665 for display.Display
+  impl Display#21992: impl Display#21992 for display.Display
+  impl Display#23059: impl Display#23059 for display.Display
+  impl Display#23108: impl Display#23108 for display.Display
+  impl Display#23411: impl Display#23411 for display.Display
+  impl Display#23464#downloads_0.structAct: impl Display#23464#downloads_0.structAct for display.Display
+  impl Display#23464#downloads_1.structAct: impl Display#23464#downloads_1.structAct for display.Display
+  impl Display#23464#downloads_2.structAct: impl Display#23464#downloads_2.structAct for display.Display
+  impl Display#23464#tui_0.structAlign: impl Display#23464#tui_0.structAlign for display.Display
+  impl Display#23464#tui_1.structAlign: impl Display#23464#tui_1.structAlign for display.Display
+  impl Display#23464#tui_0.structColor: impl Display#23464#tui_0.structColor for display.Display
+  impl Display#23464#tui_1.structColor: impl Display#23464#tui_1.structColor for display.Display
+  impl Display#23464#tui_2.structColor: impl Display#23464#tui_2.structColor for display.Display
+  impl Display#23464#tui_3.structColor: impl Display#23464#tui_3.structColor for display.Display
+  impl Display#23464#tui_4.structColor: impl Display#23464#tui_4.structColor for display.Display
+  impl Display#23464#tui_5.structColor: impl Display#23464#tui_5.structColor for display.Display
+  impl Display#23464#tui_6.structColor: impl Display#23464#tui_6.structColor for display.Display
+  impl Display#23464#structDo_0: impl Display#23464#structDo_0 for display.Display
+  impl Display#23464#structDo_1: impl Display#23464#structDo_1 for display.Display
+  impl Display#23464#inbox_0.structInbox: impl Display#23464#inbox_0.structInbox for display.Display
+  impl Display#23464#tui_0.structKey: impl Display#23464#tui_0.structKey for display.Display
+  impl Display#23464#tui_1.structKey: impl Display#23464#tui_1.structKey for display.Display
+  impl Display#23464#tui_10.structKey: impl Display#23464#tui_10.structKey for display.Display
+  impl Display#23464#tui_2.structKey: impl Display#23464#tui_2.structKey for display.Display
+  impl Display#23464#tui_3.structKey: impl Display#23464#tui_3.structKey for display.Display
+  impl Display#23464#tui_4.structKey: impl Display#23464#tui_4.structKey for display.Display
+  impl Display#23464#tui_5.structKey: impl Display#23464#tui_5.structKey for display.Display
+  impl Display#23464#tui_6.structKey: impl Display#23464#tui_6.structKey for display.Display
+  impl Display#23464#tui_7.structKey: impl Display#23464#tui_7.structKey for display.Display
+  impl Display#23464#tui_8.structKey: impl Display#23464#tui_8.structKey for display.Display
+  impl Display#23464#tui_9.structKey: impl Display#23464#tui_9.structKey for display.Display
+  impl Display#23464#downloads_0.structMessage: impl Display#23464#downloads_0.structMessage for display.Display
+  impl Display#23464#downloads_1.structMessage: impl Display#23464#downloads_1.structMessage for display.Display
+  and 108 more 984b4f2ce370
+  and 111 imported 3753a3b12264
+signatures 84792f3618fe
+format same
+artifact v5 55622 a9dfe8c15eae
+contract ea95a486fd21
+bindings refused f377e0f0b181 refused
+> {"call":"has","args":[{"list":[{"string":"ab"},{"string":""}]},{"string":""}]}
+< {"bool":true} true
+> {"call":"has","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"string":"a é\n"}]}
+< {"bool":true} true
+> {"call":"has","args":[{"list":[]},{"string":"ab"}]}
+< {"bool":false} false
+> {"call":"last","args":[{"list":[{"list":[{"string":"ab"},{"string":""}]},{"list":[{"string":""},{"string":"a é\n"}]}]}]}
+< {"list":[{"string":""},{"string":"a é\n"}]} [\"\", \"a é\\n\"]
+> {"call":"last","args":[{"list":[{"list":[{"string":""},{"string":"a é\n"}]},{"list":[]}]}]}
+< {"list":[]} []
+> {"call":"last","args":[{"list":[]}]}
+< {"list":[]} []
+> {"call":"main","args":[]}
+< {"ok":{"string":"5 passed, 0 failed, 0 skipped, 5 total"}} Ok(\"5 passed, 0 failed, 0 skipped, 5 total\")
+> {"call":"play","args":[{"list":[{"variant":{"family":"Do","tag":"Press","fields":[{"variant":{"family":"Key@tui","tag":"Char","fields":[{"string":"ab"}]}}]}},{"variant":{"family":"Do","tag":"See","fields":[{"string":""}]}}]}]}
+< {"opaque":"{ left: 1, notes: [\"open\", \"close\"], screens: [[\" Downloads  0 of 12 files are here 0 loading  00:00 \", \"-- Files\", \"▸ · field-recording.wav [0/6200] 0%\", \" · 東京の夜... 625612 characters 8ee6304784b8
+> {"call":"play","args":[{"list":[{"variant":{"family":"Do","tag":"See","fields":[{"string":""}]}},{"variant":{"family":"Do","tag":"Press","fields":[{"variant":{"family":"Key@tui","tag":"Escape","fields":[]}}]}}]}]}
+< {"opaque":"{ left: 2, notes: [\"open\", \"close\"], screens: [[\" Downloads  0 of 12 files are here 0 loading  00:00 \", \"-- Files\", \"▸ · field-recording.wav [0/6200] 0%\", \" · 東京の夜... 624366 characters ebed6ca177ee
+> {"call":"play","args":[{"list":[]}]}
+< {"opaque":"{ left: 0, notes: [\"open\", \"close\"], screens: [[\" Downloads  0 of 12 files are here 0 loading  00:00 \", \"-- Files\", \"▸ · field-recording.wav [0/6200] 0%\", \" · 東京の夜... 1366 characters f24e5beb1333
+> {"call":"tests","args":[]}
+< {"list":[{"opaque":"{ name: \"keys in, screens out\", tests: [{ body: <closure>, name: \"loads the file under the cursor\", skip: false }, { body: <closure>, name: \"goes on where a bro... 1059 characters 4418cee92528
+=== examples/tui/tui.telos
+parse 1a332b6337b2
+check: verified
+  Collect: Collect for Draw
+  cell: fn(Size, Align, { bold: Bool, color: Color, dim: Bool }, String) -> ()
+  collect: fn(fn() -> ()) -> List<Node>
+  column: fn(Size, fn() -> ()) -> ()
+  full_screen: fn(fn() -> 'a) -> 'a
+  meter: fn(Size, Color, Int, Int) -> ()
+  panel: fn(String, Size, fn() -> ()) -> ()
+  plain: fn() -> { bold: Bool, color: Color, dim: Bool }
+  read: fn(Node) -> List<String>
+  row: fn(Size, fn() -> ()) -> ()
+  screen: fn(fn() -> ()) -> Node
+  scrolling: fn(String, Size, Int, fn() -> ()) -> ()
+  styled: fn(String, { bold: Bool, color: Color, dim: Bool }) -> ()
+  text: fn(String) -> ()
+  and 17 imported 53cf172d4d90
+signatures 800df065a0f5
+format same
+artifact v5 6170 e2c363fa6b5c
+contract 5390555c3bfb
+bindings 4e0350a5fe84 791a3edae493 144e83907c3c
+> {"call":"meter","args":[{"variant":{"family":"Size","tag":"Fit","fields":[]}},{"variant":{"family":"Color","tag":"Red","fields":[]}},{"int":"1"},{"int":"12"}],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"opaque":"{ color: Red, done: 1, size: Fit, total: 12 }"}],"tag":"Meter"}}],"effect":"Draw","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"meter","args":[{"variant":{"family":"Size","tag":"Fit","fields":[]}},{"variant":{"family":"Color","tag":"Red","fields":[]}},{"int":"1"},{"int":"12"}],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"opaque":"{ color: Red, done: 1, size: Fit, total: 12 }"}],"tag":"Meter"}}],"effect":"Draw","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"meter","args":[{"variant":{"family":"Size","tag":"Cells","fields":[{"int":"0"}]}},{"variant":{"family":"Color","tag":"Green","fields":[]}},{"int":"12"},{"int":"3"}],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"opaque":"{ color: Green, done: 12, size: Cells(0), total: 3 }"}],"tag":"Meter"}}],"effect":"Draw","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"meter","args":[{"variant":{"family":"Size","tag":"Share","fields":[{"int":"1"}]}},{"variant":{"family":"Color","tag":"Yellow","fields":[]}},{"int":"3"},{"int":"0"}],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"opaque":"{ color: Yellow, done: 3, size: Share(1), total: 0 }"}],"tag":"Meter"}}],"effect":"Draw","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"plain","args":[]}
+< {"opaque":"{ bold: false, color: Plain, dim: false }"} { bold: false, color: Plain, dim: false }
+> {"call":"text","args":[{"string":"ab"}],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"opaque":"{ align: Left, size: Fit, style: { bold: false, color: Plain, dim: false }, text: \"ab\" }"}],"tag":"Text"}}],"effect":"Draw","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"text","args":[{"string":"ab"}],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"opaque":"{ align: Left, size: Fit, style: { bold: false, color: Plain, dim: false }, text: \"ab\" }"}],"tag":"Text"}}],"effect":"Draw","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"text","args":[{"string":""}],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"opaque":"{ align: Left, size: Fit, style: { bold: false, color: Plain, dim: false }, text: \"\" }"}],"tag":"Text"}}],"effect":"Draw","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"text","args":[{"string":"a é\n"}],"grant":["Draw"]}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"opaque":"{ align: Left, size: Fit, style: { bold: false, color: Plain, dim: false }, text: \"a é\\n\" }"}],"tag":"Text"}}],"effect":"Draw","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
 === examples/workflow/subscription.telos
 parse 96e5939e2803
 check: verified
