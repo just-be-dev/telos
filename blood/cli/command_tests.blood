@@ -360,3 +360,23 @@ test "a folder is not a file that compile would overwrite" {
         for file in ["folder", "gone"] { assert told(["compile", "--standalone", file.clone()]).starts_with("1 $file: error[read]: ") }
     }
 }
+
+/// Standard input and output are closed, as by `<&- >&-`.
+layer Closed: std.sys.Stdio {
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { fail std.sys.IoError { kind: .Other { code: std.os.EBADF }, path: "" } }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } { fail std.sys.IoError { kind: .Other { code: std.os.EBADF }, path: "" } }
+    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } {}
+    fn eprintln(s: str) {}
+    fn is_tty(fd: i32) -> bool { false }
+}
+
+test "a command whose output is closed does its work" {
+    let suite = "import std/test {Suite, expect_equal, suite, test}\npub fn tests() -> List<Suite> { [suite(\"s\", [test(\"t\") { expect_equal(1, WANTED) }])] }\n"
+    provide { Closed, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc, rt.Code.None } {
+        put("good.telos", suite.replace("WANTED", "1"))?
+        put("bad.telos", suite.replace("WANTED", "2"))?
+        assert run(argv(["check", "good.telos"])) == 0 && run(argv(["test", "good.telos"])) == 0
+        assert run(argv(["test", "bad.telos"])) == 1
+        assert run(argv(["repl", "-e", "1"])) == 0 && run(argv(["repl"])) == 0
+    }
+}

@@ -80,30 +80,36 @@ pub fn Console.open(editing: bool) -> Console needs { std.sys.Stdio, std.sys.Env
 
 pub fn Console.close(c: Console) needs { std.os.Libc } { if c.raw { let _ = std.os.term_leave(0) } }
 
-pub fn Console.print(c: Console, text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(if c.raw { text.replace("\n", "\r\n") } else { text.clone() })? }
+pub fn Console.print(c: Console, text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { telos.front.put(if c.raw { text.replace("\n", "\r\n") } else { text.clone() })? }
 
 /// Failures and hints go to standard error, but share the screen's line endings.
 pub fn Console.note(c: Console, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(if c.raw { "${text.replace("\n", "\r\n")}\r" } else { text.clone() }) }
 
-/// Read what is there; `false` at the end of input.
-fn Console.fill(mut c: Console) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.read_in(mut c.editor.keys)? > 0 }
+/// Read what is there; `false` at the end of input, which is also what a closed one has.
+fn Console.fill(mut c: Console) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let n = std.sys.Stdio.read_in(mut c.editor.keys) catch { e => {
+        if !telos.front.is_closed(e) { fail e.clone() }
+        0
+    } }
+    n > 0
+}
 
 /// The next line. Without a terminal it has no keys but the line feed.
 pub fn Console.line(mut c: Console, prompt: str) -> repl.Event needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
     if !c.raw {
-        if c.person { std.sys.Stdio.write_out(prompt)? }
+        if c.person { telos.front.put(prompt)? }
         return c.plain_line()?
     }
     loop {
         let found = c.editor.next()
         if found is .None {
-            std.sys.Stdio.write_out(c.editor.draw(prompt, width()))?
+            telos.front.put(c.editor.draw(prompt, width()))?
             if !c.fill()? { return .End }
             continue
         }
         let .Some(event) = move found else { continue }
         let shown = match event { .Line(l) => l.clone(), .Interrupt => "^C", .End => "" }
-        std.sys.Stdio.write_out("\r$prompt$shown\x1b[K\r\n")?
+        telos.front.put("\r$prompt$shown\x1b[K\r\n")?
         return event
     }
 }

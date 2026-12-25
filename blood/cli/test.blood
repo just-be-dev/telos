@@ -98,7 +98,7 @@ pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, telos.front.Screen, 
     let cache = telos.cache.open(o.no_cache)
     for f in files {
         let .Some(r) = test_file(f, o, cache) else { continue }
-        std.sys.Stdio.write_out(r.text)?
+        telos.front.put(r.text)?
         if r.counts is .Some(c) {
             total.add(c)
             ran += 1
@@ -109,6 +109,6 @@ pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, telos.front.Screen, 
         return telos.front.REJECTED
     }
     let rest: str = if broken == 0 { "" } else if broken == 1 { "; 1 file did not run" } else { "; $broken files did not run" }
-    std.sys.Stdio.write_out("${total.show()}$rest\n")?
+    telos.front.put("${total.show()}$rest\n")?
     if total.failed + broken == 0 { telos.front.OK } else { telos.front.REJECTED }
 }
