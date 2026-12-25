@@ -79,6 +79,7 @@ syntax) is fenced as ` ```telos nofmt (reason) `; text that is not Telos goes in
 | `example:journal DIR`             | The journal recovery worker ([journal](../blood/journal/README.md))   |
 | `example:release DIR`             | Concurrent scan, approval and recovery with a durable deadline        |
 | `checkers`                        | Two-player checkers in the terminal                                   |
+| `example:tui`                     | A list of downloads on the whole terminal                             |
 
 ## Tests and checks
 

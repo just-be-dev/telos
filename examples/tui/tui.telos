@@ -1,0 +1,178 @@
+// tui: describe a screen, and let the host draw it.
+//
+// A screen is a value, a tree of `Node`s, which says what is where but not in which cells. The host
+// measures text, lays the tree out for the size the terminal has right now and draws what changed.
+// So a program knows nothing of columns, escape codes or resizing, and a test can read its screens.
+//
+// Two effects reach the host: `Terminal` for screens and keys, `Timer` for the time.
+
+import std/string
+
+// --- what a screen is made of ----------------------------------------------------------------------
+
+pub type Color = Plain | Red | Green | Yellow | Blue | Magenta | Cyan
+
+pub type Style = { color: Color, bold: Bool, dim: Bool }
+
+// How much of its parent a node takes, in the direction the parent goes: what it needs, a number of
+// cells, or a share of what the others leave.
+pub type Size = Fit | Cells(Int) | Share(Int)
+
+pub type Align = Left | Right
+
+// A line of text, which the host cuts when it is too long; a bar that is filled up to `done` of `total`; or
+// several nodes.
+pub type Node =
+    | Text({ size: Size, align: Align, style: Style, text: String })
+    | Meter({ size: Size, color: Color, done: Int, total: Int })
+    | Box(Box)
+
+pub type Box = {
+    size: Size,
+    // Side by side, or below each other.
+    across: Bool,
+    // A border with this title.
+    frame: String?,
+    // The child to keep in sight when there is no room for all.
+    show: Int,
+    children: List<Node>,
+}
+
+// --- writing one -----------------------------------------------------------------------------------
+//
+// A screen is written as statements, like the views of lib/ui. Each adds a node to the box it is in,
+// so `for`, `match` and calls work in the middle of it:
+//
+//     column(Share(1)) {
+//         text("Downloads")
+//         for file in files {
+//             text(file.name)
+//         }
+//     }
+
+pub effect Draw =
+    | Add(node: Node) -> ()
+    | Added -> List<Node>
+
+impl Collect for Draw {
+    mut nodes: List<Node> = []
+    Add(node) => {
+        nodes = [..nodes, node]
+    }
+    Added => nodes
+}
+
+fn collect(body: fn() -> () requires Draw) -> List<Node> {
+    {
+        body()
+        Draw.Added
+    } given Collect
+}
+
+// The whole screen that `body` describes.
+pub fn screen(body: fn() -> () requires Draw) -> Node {
+    Box({ size: Share(1), across: false, frame: None, show: 0, children: collect(body) })
+}
+
+pub fn column(size: Size, body: fn() -> () requires Draw) requires Draw {
+    Draw.Add(Box({ size, across: false, frame: None, show: 0, children: collect(body) }))
+}
+
+pub fn row(size: Size, body: fn() -> () requires Draw) requires Draw {
+    Draw.Add(Box({ size, across: true, frame: None, show: 0, children: collect(body) }))
+}
+
+// A column with a border.
+pub fn panel(title: String, size: Size, body: fn() -> () requires Draw) requires Draw {
+    Draw.Add(Box({ size, across: false, frame: Some(title), show: 0, children: collect(body) }))
+}
+
+// A panel that scrolls to keep its line number `show` in sight.
+pub fn scrolling(title: String, size: Size, show: Int, body: fn() -> () requires Draw) requires Draw {
+    Draw.Add(Box({ size, across: false, frame: Some(title), show, children: collect(body) }))
+}
+
+pub fn plain() -> Style {
+    { color: Plain, bold: false, dim: false }
+}
+
+pub fn text(content: String) requires Draw {
+    styled(content, plain())
+}
+
+pub fn styled(content: String, style: Style) requires Draw {
+    cell(Fit, Left, style, content)
+}
+
+pub fn cell(size: Size, align: Align, style: Style, content: String) requires Draw {
+    Draw.Add(Text({ size, align, style, text: content }))
+}
+
+pub fn meter(size: Size, color: Color, done: Int, total: Int) requires Draw {
+    Draw.Add(Meter({ size, color, done, total }))
+}
+
+// --- the host --------------------------------------------------------------------------------------
+
+pub type Key =
+    | Char(String)
+    | Enter
+    | Escape
+    | Tab
+    | Backspace
+    | Up
+    | Down
+    | PageUp
+    | PageDown
+    | Home
+    | End
+
+pub effect Terminal =
+    | Open -> () // take the terminal over
+    | Close -> () // give it back as it was
+    | Show(screen: Node) -> ()
+    | Key -> Key // the next one, once there is one
+
+pub effect Timer =
+    | After(milliseconds: Int) -> ()
+
+// Runs `body` with the whole terminal, which is given back however `body` ends: also after a defect,
+// and when the host cancels the run because of Ctrl-C.
+pub fn full_screen<A, R>(body: fn() -> A requires R) -> A requires { Terminal, R } {
+    bracket(fn {
+        Terminal.Open
+    }, fn(_) {
+        Terminal.Close
+    }, fn(_) {
+        body()
+    })
+}
+
+// --- reading one back ------------------------------------------------------------------------------
+
+// What a screen says, line by line and without any size: what is in one row of text is one line, and what
+// is in two columns comes one after the other. For tests.
+pub fn read(node: Node) -> List<String> {
+    match node {
+        Text(t) => [t.text]
+        Meter(m) => ["[{m.done}/{m.total}]"]
+        Box(b) => {
+            mut lines: List<String> = match b.frame {
+                Some(title) => ["-- {title}"]
+                None => []
+            }
+            mut words: List<String> = []
+            for child in b.children {
+                match child {
+                    Text(_) | Meter(_) ?> b.across => {
+                        words = [..words, ..read(child)]
+                    }
+                    _ => {
+                        lines = [..lines, ..read(child)]
+                    }
+                }
+            }
+            words == [] ? lines ?? [..lines, string.join(words, " ")]
+        }
+    }
+}
