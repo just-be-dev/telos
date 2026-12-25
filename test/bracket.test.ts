@@ -54,6 +54,7 @@ fn inherited() requires Net {
             exit(())
         })!
     }) given Direct
+    Net.Ask("end")
 }
 `;
 
@@ -161,10 +162,14 @@ describe.each(Object.entries(ways))("bracket, run by %s", (name, way) => {
   });
 
   it("releases with the implementation that a task inherited when it is stopped in its clause", async () => {
-    const log = await asked(way, "inherited", { wait: { ms: 20 }, use: { ms: 80 } });
+    const log = await asked(way, "inherited", {
+      wait: { ms: 20 },
+      use: { ms: 80 },
+      end: { gives: "error" },
+    });
     assert.deepStrictEqual(
       log.filter((line) => !line.endsWith(" dropped")),
-      ["wait", "open", "use", "close"],
+      ["wait", "open", "use", "close", "end"],
     );
   });
 
