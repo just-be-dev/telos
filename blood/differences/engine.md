@@ -77,10 +77,10 @@ that the other stops. Rust's two engines differ from each other in the same way 
 The least limit under which a program finishes, for `main` without a host, on 70 programs of the Rust tests, 30 of
 `gen-state.py` (at d20b3f1) and 15 of `gen-tasks.py`, leaving out those that need more than 2,000:
 
-| Limit | Programs | The same | Blood needs less | Blood needs more |
-|---|---|---|---|---|
-| frames | 113 | 78 | 34, by 11 at most | 1, by 1 |
-| scopes | 115 | 88 | 24, by 6 at most | 3, by 2 at most |
+| Limit  | Programs | The same | Blood needs less  | Blood needs more |
+| ------ | -------- | -------- | ----------------- | ---------------- |
+| frames | 113      | 78       | 34, by 11 at most | 1, by 1          |
+| scopes | 115      | 88       | 24, by 6 at most  | 3, by 2 at most  |
 
 Test: "a limit on scopes counts the closures a run holds" and "tail calls take no frames" in
 `runtime/engine_tests.blood`.

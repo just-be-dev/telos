@@ -17,8 +17,12 @@ Then:
 
 ```sh
 mise run setup    # optional: install everything up front (toolchains and packages)
-mise run check    # before you push: everything below that CI should run
+mise run check    # before you push
 ```
+
+CI runs more than `check`: the same suites with machine code and on arm64, the standalone command, damaged journals, the site
+build (`.github/workflows/blood.yml` and `wasm.yml`) and both grammars (`checks.yml`). It has no editor, so
+`editor:lsp:check`, `editor:neovim:check` and `editor:github:check` only run on your computer.
 
 Arguments after a task name go to the underlying command, so
 `mise run conformance:cases --strict` and `mise run test:blood check` work
@@ -34,7 +38,7 @@ as written.
 | `dev` (alias of `repl`)              | Serve the site and REPL on http://127.0.0.1:4173/ (`PORT=...` to change)                                   |
 | `format`, `format:check`             | oxfmt and `format:telos`                                                                                   |
 | `format:telos`, `format:telos:check` | `telos fmt` over every Telos example (below)                                                               |
-| `lint`                               | oxlint and clippy (warnings denied)                                                                        |
+| `lint`                               | oxlint                                                                                                     |
 | `typecheck`                          | The TypeScript sources                                                                                     |
 
 ## The `telos` CLI
