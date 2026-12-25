@@ -272,6 +272,8 @@ describe("the JS adapter", () => {
     // An opaque value cannot go back in.
     assert.throws(() => program.call("id", program.call("closure")), /opaque/);
     assert.throws(() => program.call("id", { a: 1 }), /Telos has no type for a JS object/);
+    // eslint-disable-next-line no-sparse-arrays
+    assert.throws(() => program.call("id", [1n, , 2n]), /Telos has no type for undefined/);
   });
 
   // Provisional: audit decisions P6 (List) and P9 (Float).

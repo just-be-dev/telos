@@ -184,7 +184,8 @@ export function encodeValue(value: unknown): Json {
           ? v.items
           : v.fields;
       const out: Array<Json> = Array.from({ length: items.length }, () => null);
-      items.forEach((item, i) => work.push([item, (j) => (out[i] = j)]));
+      // Not forEach, which skips the holes of an array.
+      for (const [i, item] of items.entries()) work.push([item, (j) => (out[i] = j)]);
       if (Array.isArray(v)) put({ t: "list", items: out });
       else if (v instanceof Tuple) put({ t: "tuple", items: out });
       else {
