@@ -128,3 +128,12 @@ test "an implementation type fits only its own effect and arguments" {
     assert verdict("${text}fn f(c: Impl<Clock>) -> Impl<Clock> { c }\n").ends_with("; verified")
     for other in ["Impl<Log>", "Impl<Int, Clock>"] { assert verdict("${text}fn f(c: Impl<Clock>) -> $other { c }\n").contains("expected $other, found Impl<Clock>") }
 }
+
+test "the expected union decides the type of a constructor whose arguments differ" {
+    let text = "type Shape<S> = | Dot(Int) | Pair(S, S)\ntype Rich = | ..Shape<Rich> | Flip(Rich)\n"
+    for value in ["Pair(Dot(1), Flip(Dot(2)))", "Pair(Flip(Dot(1)), Dot(2))", "Pair(Dot(1), Pair(Dot(2), Flip(Dot(3))))"] {
+        assert verdict("${text}fn f() -> Rich { $value }\n").ends_with("; verified")
+        assert verdict("${text}fn f() -> List<Rich>? { Some([$value]) }\n").ends_with("; verified")
+        assert verdict("${text}fn f() -> Shape<Shape<Shape<Int>>> { $value }\n").contains("error[type-mismatch]")
+    }
+}

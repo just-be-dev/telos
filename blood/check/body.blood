@@ -425,10 +425,7 @@ fn Checker.would_flow(mut c: Checker, actual: Ty, expected: Ty) -> bool {
 /// §6.5: a clause's value is the next state when the declared success payload is `Unit`,
 /// and `(next state, reply)` otherwise. The rule keys on the declaration.
 fn Checker.transition(mut c: Checker, machine: str, op: OpSig, state: Ty, body: Ty, span: core.Span, at: core.Span) {
-    let answer = c.store.prune(op.answer)
-    let payload = answer.clone()
-    if answer is .Result(ok, _) { payload = c.store.prune(ok.view()) }
-    if payload.clone() is .Option(item) { payload = c.store.prune(item.view()) }
+    let payload = c.reply_type(op.answer)
     let what = "$machine: the ${op.name} clause"
     let b = c.store.prune(body)
     if !is_normal(b) { return }
@@ -461,7 +458,15 @@ fn Checker.transition(mut c: Checker, machine: str, op: OpSig, state: Ty, body: 
     }
     if !c.unify(MACHINE, at, "$what must return (next state, reply)", body, pair) { return }
     let _ = c.flow(MACHINE, at, "$what: the next state", next, state)
-    c.reply(what, answer, reply, span, at)
+    c.reply(what, op.answer, reply, span, at)
+}
+
+/// The success payload that a clause of an operation with this answer replies with.
+fn Checker.reply_type(c: Checker, answer: Ty) -> Ty {
+    let t = c.store.prune(answer)
+    if t.clone() is .Result(ok, _) { t = c.store.prune(ok.view()) }
+    if t.clone() is .Option(item) { t = c.store.prune(item.view()) }
+    t
 }
 
 /// §6.5: the reply is the plain success payload of the declared answer, and the clause's

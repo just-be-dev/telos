@@ -51,22 +51,30 @@ fn Store.any_fixed(s: Store, items: Vec<Ty>) -> bool {
     false
 }
 
+/// Whether an expected type `t` can decide what an expression means: the type of a literal, or which of the unions that
+/// share a case.
+fn Store.guides(s: Store, t: Ty) -> bool {
+    let p = s.prune(t)
+    p is .Fixed(_) | .Union(_, _) || any_part(p) { i => s.guides(i) }
+}
+
 /// `t` as an expected type that exists only to type integer literals: `.None` when it holds
 /// no fixed-width type, so that it changes nothing else.
 fn Checker.literal_context(c: Checker, t: Ty) -> Option<Ty> { if c.store.mentions_fixed(t) { .Some(c.store.prune(t)) } else { .None } }
 
-/// The expected type of a literal argument: its parameter's, or for a generic parameter the
-/// one the call's own expected type gives (`Some(5)` as `UInt8?`).
-fn Checker.literal_argument(mut c: Checker, param: Ty, ret: Ty, hint: Option<Ty>) -> Option<Ty> {
-    if !c.store.is_var(param) { return c.literal_context(param) }
+/// The expected type of an argument that holds a literal or a constructor: its parameter's, or for a generic parameter
+/// the one the call's own expected type gives (`Some(5)` as `UInt8?`).
+fn Checker.argument_context(mut c: Checker, param: Ty, ret: Ty, hint: Option<Ty>) -> Option<Ty> {
+    if c.store.mentions_fixed(param) { return .Some(c.store.prune(param)) }
     let .Some(h) = hint else { return .None }
+    if !c.store.contains_var(param) || !c.store.guides(h) { return .None }
     let wanted = c.store.prune(h)
     while true {
         let saved = c.store.trial()
-        let found: Ty = .Unknown
-        if (try c.store.unify(ret, wanted)).is_ok() { found = c.store.prune(param) }
+        let found: Option<Ty> = .None
+        if (try c.store.flow(ret, wanted)).is_ok() && c.known_type(param) { found = .Some(c.store.instantiate(Scheme.mono(param.clone()))) }
         c.store.undo(move saved)
-        if found is .Fixed(_) { return .Some(found) }
+        if found.is_some() { return found }
         // The call may be the payload of a completed value.
         let inner: Ty = match wanted {
             .Option(t) | .Result(t, _) | .Full(t, _) => c.store.prune(t.view())
@@ -80,7 +88,7 @@ fn Checker.literal_argument(mut c: Checker, param: Ty, ret: Ty, hint: Option<Ty>
 /// The expected type of a machine clause's body (§6.5): the next state, paired with the reply
 /// when the operation has one.
 fn Checker.transition_context(c: Checker, op: OpSig, state: Ty) -> Option<Ty> {
-    let reply = c.payload(op.answer)
+    let reply = c.reply_type(op.answer)
     if reply is .Unit { return c.literal_context(state) }
     c.literal_context(.Tuple([state.clone(), reply]))
 }

@@ -56,7 +56,11 @@ a later item does not fit the first, the message then names the literal or opera
 
 Test: `check/integers_tests.blood`.
 
-## Left as in Rust
+## An expected type reaches a literal inside a larger argument
 
-`let a: UInt8? = Some(flag ? { 1 } ?? { 2 })` is refused: the expected type reaches a literal argument of a generic function or
-constructor, not a literal inside a larger argument.
+    fn f() -> List<UInt8>? { Some([5]) }
+
+Rust: "expected UInt8, found Int". The expected type reaches a literal argument of a generic function or constructor, not a literal
+inside a larger argument. Here it reaches both.
+
+Test: `check/integers_tests.blood`.
