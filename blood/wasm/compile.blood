@@ -76,8 +76,7 @@ fn load_program(mut s: wasm.Session, move written: ast.Program, move located: wa
         .Ok(program) => {
             let warnings: str = ""
             wasm.write_diagnostics(mut warnings, v.report.diagnostics, .Some(located))
-            let functions: Vec<str> = []
-            for name in v.report.signatures.keys_view() { if v.report.signatures.get_view(name) is .Some(x) && x.kind == check.DeclKind.Function { functions.push(name.clone()) } }
+            let functions = program.entries()
             functions.sort()
             let sources = s.share(move located)
             s.keep(wasm.Loaded { program: move program, sources, report: .Some(v.report.clone()), checked: if keep { .Some(move checked) } else { .None } }, functions, warnings)

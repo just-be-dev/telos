@@ -1,0 +1,50 @@
+/// What a program can reach from the functions that its host calls.
+///
+/// A linked program has every declaration of every module it imports, most of them without a use: an artifact leaves those out
+/// (docs/artifacts.md). The names are looked up in the loaded program, where a name that isn't bound around it is a global, so
+/// what counts as a use here is what the machine would find. A function also uses what its lambdas do, and an implementation
+/// what its setup and all its clauses do. The checker has written every implementation that it picked into the program, so a
+/// default is reached like one that is named.
+namespace rt
+
+/// The function or the implementation that `w` is, by the symbol of its name.
+fn declared_name(m: Machine, w: u64) -> Option<u64> {
+    if is_imm(w, IMM_HANDLER) { return .Some(m.defs[w >> 8].name) }
+    if !is_imm(w, IMM_FN) { return .None }
+    let name = m.code[fun_of(m, w >> 8) + FN_NAME].to_u64()
+    if name == NO_SYM { .None } else { .Some(name) }
+}
+
+fn add_reached(m: Machine, mut out: Set<str>, mut work: Vec<u64>, w: u64) { if declared_name(m, w) is .Some(s) && out.insert(m.syms[s].clone()) { work.push(w) } }
+
+/// The names of the functions, implementations and machines that `entries` can reach in the program `m` has loaded, their
+/// own with them.
+pub fn reached(m: Machine, entries: Vec<str>) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let work: Vec<u64> = []
+    let n = Names.new()
+    n.noting = true
+    for e in entries { if m.sym_ix.lookup(e) is .Some(s) { add_reached(m, mut out, mut work, m.globals[s.to_u64()]) } }
+    while (try work.pop()).ok() is .Some(w) {
+        if is_imm(w, IMM_FN) { walk_function(m, mut n, w >> 8, true) } else { let _ = walk_handler(m, mut n, w >> 8) }
+        for u in std.mem.take(mut n.uses) { add_reached(m, mut out, mut work, u) }
+    }
+    out
+}
+
+/// `p`, which `m` has loaded, without the functions, implementations and machines that `entries` can't reach. Its types,
+/// errors and effects stay, because a host can give a value of any of them, and grant any effect.
+pub fn without_unused(m: Machine, p: ir.CheckedProgram, entries: Vec<str>) -> ir.CheckedProgram {
+    let used = reached(m, entries)
+    let decls: Vec<ast.Decl> = []
+    for d in p.program.decls {
+        match d {
+            .Fn(_) | .Impl(_) => if used.contains(d.name().name) { decls.push(d.clone()) }
+            .Machine(x) => if used.contains(x.name.name) { decls.push(d.clone()) } else if x.inline_effect is .Some(e) { decls.push(.Effect(e.clone())) }
+            _ => decls.push(d.clone())
+        }
+    }
+    let requirements: Map<str, Vec<str>> = Map.new()
+    for name in p.requirements.keys() { if used.contains(name) { if p.requirements.lookup(name) is .Some(row) { requirements.insert(name.clone(), move row) } } }
+    ir.CheckedProgram { program: ast.Program { decls: move decls }, completion: p.completion.clone(), rows: p.rows.clone(), widths: p.widths.clone(), requirements: move requirements }
+}
