@@ -68,8 +68,15 @@ pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
     effects
 }
 
-/// Whether a host may call `f`.
-pub fn is_entry(f: ast.FnDecl) -> bool { !f.name.name.starts_with("#") && !is_library_reversed(f) }
+/// Whether a host may call `f`: a function of the main file. One of an imported module has a linked name, `name@module`.
+pub fn is_entry(f: ast.FnDecl) -> bool { !f.name.name.starts_with("#") && !f.name.name.contains("@") && !is_library_reversed(f) }
+
+/// `p`, which `m` has loaded, with only the functions, implementations and machines that a run of an entry can use.
+pub fn without_unused(m: rt.Machine, p: ir.CheckedProgram) -> ir.CheckedProgram {
+    let entries: Vec<str> = []
+    for d in p.program.decls { if d is .Fn(f) && is_entry(f) { entries.push(f.name.name.clone()) } }
+    rt.without_unused(m, p, entries)
+}
 
 /// Collect after every transition of the runs started from now on, to test the collector.
 pub fn Program.collect_always(mut p: Program) {

@@ -123,7 +123,9 @@ fn admit(source: core.Source, report: check.CheckReport) fails { Stopped } {
 }
 
 fn through_artifact(checked: ir.CheckedProgram) -> embed.Program fails { Stopped } {
-    let encoded = try ir.encode(checked)
+    let m = rt.Machine.new()
+    rt.load(mut m, checked) catch { d => fail failed(.Runtime, d.message) }
+    let encoded = try ir.encode(embed.without_unused(m, checked))
     match encoded {
         .Err(e) => fail failed(.Runtime, e.message())
         .Ok(bytes) => embed.Program.load(bytes) catch { e => fail failed(.Runtime, "artifact: ${e.message()}") }

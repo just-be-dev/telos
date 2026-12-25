@@ -26,6 +26,14 @@ incomplete one exits 2 and an unsupported construct exits 69, the same statuses 
 graph compiles into one artifact, so the artifact runs without its imports or
 `std/` beside it.
 
+An artifact holds the functions, implementations and machines that the program's own functions can
+use, and no others: importing all of `std/` adds none that aren't used. The program's own functions
+are those of the entry module, which are what a host can call (`docs/host-contract.md`), so all of
+them stay. So does an implementation that is picked by default, because the checker writes its picks
+into the program. The declarations of types, errors and effects all stay, used or not: a host gives
+and grants them by name. What isn't used is still parsed, checked and loaded once by `telos compile`,
+so a mistake in it is reported as before. `blood/runtime/reach.blood` finds what is used.
+
 Compilation is deterministic: the same program and the same compiler give the same
 bytes.
 
@@ -121,6 +129,7 @@ intended change.
 16..24  FNV-1a 64 of the payload, u64 LE
 24..    payload: the elaborated tree, the checker's completion insertions,
         its row decisions and fixed-width integer types, and each function's requirement row
+        (completions, row decisions and widths are kept whole)
 ```
 
 The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blood`.
