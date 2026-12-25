@@ -45,7 +45,8 @@ working directory. See [docs/module-loading.md](module-loading.md#the-cli-host).
 **`check`** parses and checks each file without running it. It prints
 every diagnostic as `FILE:LINE:COL: SEVERITY[CODE]: MESSAGE` (UTF-16 columns),
 or as [a drawing](#errors) on a terminal,
-with `--types` each declaration's type as `  name: type`, then
+with `--types` each declaration's type as `  name: type` (an implementation without a name
+is there with its effect alone, as `impl Shape<Circle>`), then
 `FILE: verified | incomplete | rejected`, all on stdout. On a terminal that line also
 counts the errors and warnings. A syntax error prints as
 `error[syntax]` and counts as rejected; an unreadable file as `FILE: error[read]: ...`.

@@ -347,3 +347,8 @@ test "fmt says where the bracket that is still open is, as check does" {
         assert play(files, ["check", "a.telos"], "").out == "${said}a.telos: rejected\n"
     }
 }
+
+test "--types gives an implementation without a name its header" {
+    let text = "effect Shape<T> = | area(value: T) -> Int\ntype Sq = | Sq(Int)\nimpl Shape<Sq> { area(Sq(n)) => n * n }\nimpl<T> Shape<List<T>> { area(xs) => 0 }\nimpl Flat for Shape<Int> { area(n) => n }\nfn main() -> Int { Shape.area(Sq(2)) }\n"
+    provide { std.os.Libc } { assert play([("a.telos", text)], ["check", "--types", "a.telos"], "").out == "  Flat: Flat for Shape\n  impl Shape<List<T>>\n  impl Shape<Sq>\n  main: fn() -> Int\na.telos: verified\n" }
+}
