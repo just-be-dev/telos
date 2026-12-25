@@ -399,6 +399,8 @@ struct Checker {
     /// The type parameters of the group being checked.
     generic: Set<u64>
     canonical_wraps: Vec<CanonicalWrap> = []
+    /// The effects that the nearest evidence answers at a place, besides what `canonical_wraps` has for it.
+    open_sites: Set<str>
     /// Requirements an inferred declaration leaves unresolved.
     inferred_exports: Map<str, Vec<Export>>
     /// Per `for` loop over evidence, its anchor and the span of its source expression.
@@ -446,7 +448,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), generic: Set.new()
-        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new()
+        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), open_sites: Set.new()
     }
 }
 

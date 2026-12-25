@@ -41,7 +41,8 @@ The spec lets it refuse what it can't establish (§6.3). `may_refuse` says when 
 
 - A handler that can give an argument back, from its state or its configuration, is taken to outlive everything. So nothing scoped can go
   through it, even when it stays inside.
-- A continuation can be used once more only by the code that has it. After a call, a cell or a closure the checker counts it as used.
+- A continuation can be used once more only by the code that has it. After a cell, a closure or a call that does more than give it back the
+  checker counts it as used.
 - An exit, or an operation as a value, near another function: the checker expects that either may call the other with anything it holds.
 
 ## Not covered

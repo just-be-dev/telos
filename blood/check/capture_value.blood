@@ -53,6 +53,10 @@ struct Val {
     call: Option<u64> = .None
     /// Where invoking it, or something in it, may put what it is given. Known even when `call` is not.
     puts: Vec<Place> = []
+    /// It is what its only root stands for, not something that retains it.
+    whole: bool = false
+    /// It's a function whose results are owned data, which retains no exit (§6.3).
+    owned: bool = false
 }
 
 /// An installation around a call, for the tasks that the call forks.
@@ -109,6 +113,12 @@ struct Place {
     state: bool = false
     /// Forked tasks use the implementation that is put here (§9.2).
     shares: bool = false
+    /// A `boundary` calls the callback that is put here with an exit (§7.1).
+    enters: bool = false
+    /// The implementation is found from the type (§2.2, §2.3.11), and the answer is taken to retain what it gets. `answer`: a clause
+    /// gives it back as its answer.
+    asks: bool = false
+    answer: bool = false
     op: str = ""
     arg: u64 = 0
 }
@@ -149,6 +159,8 @@ struct Callable {
     forks: Vec<Place> = []
     /// Parameters the callable may use more than once, sorted.
     multi: Vec<u64> = []
+    /// Parameters it only gives back, so that whoever calls it may still use them once.
+    passes: Vec<u64> = []
     /// Known from the declared type of a callback only: its result retains nothing.
     declared: bool = false
 }
@@ -186,6 +198,9 @@ fn left_places(all: Vec<Place>, known: Vec<u64>) -> Vec<Place> {
     out
 }
 
+/// Where a `boundary` calls its callback.
+fn boundary_call() -> Place { Place { enters: true, ..anywhere() } }
+
 /// A place that outlives everything.
 fn anywhere() -> Place { Place { ctx: Ctx { frames: [], withs: [] } } }
 
@@ -205,6 +220,11 @@ fn root_add(mut roots: Vec<RootPath>, root: u64, path: Vec<str>) {
     let _ = try roots.insert(at, RootPath { root, path: path.clone() })
 }
 
+fn has_root(roots: Vec<RootPath>, root: u64) -> bool {
+    for r in roots { if r.root == root { return true } }
+    false
+}
+
 fn part_of(parts: Vec<Part>, name: str) -> Option<Val> {
     for p in parts { if p.name == name { return .Some(p.val.clone()) } }
     .None
@@ -221,8 +241,14 @@ fn part_set(mut parts: Vec<Part>, name: str, val: Val, keep: bool) {
     let _ = try parts.insert(at, Part { name: name.clone(), val: val.clone() })
 }
 
+/// Whether it is the prelude's `boundary`.
+fn Val.is_boundary(v: Val) -> bool {
+    for p in v.puts { if !p.enters { return false } }
+    v.call.is_none() && v.roots.is_empty() && !v.puts.is_empty()
+}
+
 /// A value reaching exactly `root`.
-fn Val.root(root: u64) -> Val { Val { roots: [RootPath { root, path: [] }] } }
+fn Val.root(root: u64) -> Val { Val { roots: [RootPath { root, path: [] }], whole: true } }
 
 /// A composite with known parts; its roots are theirs, each path prefixed with
 /// `prefix`, the part's name and `suffix`.
@@ -285,30 +311,32 @@ struct KeyRoots {
     seen: Map<u64, u64>
 }
 
+fn note(mut out: str, text: str) { out.push(text) }
+
 fn KeyRoots.write(mut k: KeyRoots, root: u64, mut out: str) {
     if root < k.made || k.results.contains(root) {
-        out.push("$root")
+        note(mut out, "$root")
         return
     }
     let n = k.seen.lookup(root) ?? k.seen.len()
     k.seen.insert(root, n)
-    out.push("new$n")
+    note(mut out, "new$n")
 }
 
 /// The root ids, for comparing summaries between iterations.
 fn write_key(calls: Vec<Callable>, v: Val, mut names: KeyRoots, mut out: str) {
     for r in v.roots {
         names.write(r.root, mut out)
-        out.push(" ")
+        note(mut out, " ")
     }
     if v.parts is .Some(parts) {
-        out.push("{")
+        note(mut out, "{")
         for p in parts {
-            out.push("${p.name}:")
+            note(mut out, "${p.name}:")
             write_key(calls, p.val, mut names, mut out)
-            out.push(",")
+            note(mut out, ",")
         }
-        out.push("}")
+        note(mut out, "}")
     }
     if v.call is .Some(i) { write_call_key(calls, i, mut names, mut out) }
     for p in v.puts { write_place_key(p, mut names, mut out) }
@@ -316,41 +344,44 @@ fn write_key(calls: Vec<Callable>, v: Val, mut names: KeyRoots, mut out: str) {
 
 /// Where no body is left to look into, frames, installations and cells tell nothing.
 fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
-    out.push(if p.forked { " forked" } else if p.exit { " exit" } else { " to" })
-    if p.callback is .Some(f) { out.push(" "); names.write(f, mut out) }
-    if p.effect is .Some(e) { out.push(" $e.${p.op}.${p.arg}") }
-    if p.gets is .Some(r) { out.push(" gets "); names.write(r, mut out) }
-    if p.itself { out.push(" itself") }
-    if p.runs { out.push(" runs") }
-    if p.shares { out.push(" shares") }
-    if p.name != "" { out.push(" is ${p.name}") }
-    for l in p.under {
-        out.push(" under ${l.effect} ${l.name} ${l.state} ${l.actor} ${l.told} ${l.short} ${l.inside}")
-        for r in l.holds { out.push(" "); names.write(r, mut out) }
+    write_flags([p.forked, p.exit, p.itself, p.runs, p.shares, p.enters, p.asks, p.answer], mut out)
+    for q in [p.callback, p.gets] {
+        if q is .Some(r) { names.write(r, mut out) }
+        note(mut out, " ")
     }
-    out.push(",")
+    note(mut out, "${p.effect ?? ""}.${p.op}.${p.arg} ${p.name}")
+    for l in p.under {
+        note(mut out, " under ${l.effect} ${l.name} ")
+        write_flags([l.state, l.actor, l.told, l.short, l.inside], mut out)
+        for r in l.holds { note(mut out, " "); names.write(r, mut out) }
+    }
+    note(mut out, ",")
 }
 
+fn write_flags(all: Vec<bool>, mut out: str) { for b in all { note(mut out, if b { "+" } else { "-" }) } }
+
 fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: str) {
-    out.push("fn(")
+    note(mut out, "fn(")
     for r in calls[i].params {
         names.write(r, mut out)
-        out.push(",")
+        note(mut out, ",")
     }
-    out.push(";")
+    note(mut out, ";")
     write_key(calls, calls[i].ret, mut names, mut out)
     for k in calls[i].keeps {
-        out.push(if k.result { "result of ${k.index}" } else { "${k.index}" })
+        if k.result { note(mut out, "result of ") }
+        note(mut out, "${k.index}")
         write_place_key(k.at, mut names, mut out)
     }
     for g in calls[i].gives {
-        out.push("${g.index} gets ")
+        note(mut out, "${g.index} gets ")
         write_key(calls, g.val, mut names, mut out)
     }
     for p in calls[i].forks { write_place_key(p, mut names, mut out) }
-    out.push(";")
-    for m in calls[i].multi { out.push("$m,") }
-    out.push(";)")
+    note(mut out, ";")
+    for m in calls[i].multi { note(mut out, "$m,") }
+    for m in calls[i].passes { note(mut out, " passes $m") }
+    note(mut out, ";)")
 }
 
 /// The most nodes and levels a summary keeps apart; a program without recursion of ever larger
@@ -411,7 +442,7 @@ fn add_call(mut calls: Vec<Callable>, move k: Callable) -> u64 {
 /// The same value without `drop` (escapes already reported).
 fn without(mut calls: Vec<Callable>, v: Val, drop: Vec<u64>) -> Val {
     if drop.is_empty() { return v.clone() }
-    let out = Val { puts: v.puts.clone() }
+    let out = Val { puts: v.puts.clone(), owned: v.owned }
     for r in v.roots { if !drop.contains(r.root) { out.roots.push(r.clone()) } }
     if v.parts is .Some(parts) {
         let kept: Vec<Part> = []
@@ -490,7 +521,13 @@ fn called_in(x: Place, w: Place) -> Option<Place> {
 /// Replace roots by values (arguments for parameters), keeping paths readable.
 fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
     if map.is_empty() { return v.clone() }
-    let out = Val { puts: placed(v.puts, map) }
+    if v.whole { for a in map { if a.root == v.roots[0].root {
+        let out = a.val.clone()
+        let path = v.roots[0].path.clone()
+        for i in 0..path.len() { out = out.via(path[path.len() - 1 - i]) }
+        return out
+    } } }
+    let out = Val { puts: placed(v.puts, map), whole: v.whole, owned: v.owned }
     for r in v.roots {
         let found = false
         for a in map {

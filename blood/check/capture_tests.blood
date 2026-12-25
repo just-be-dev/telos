@@ -104,6 +104,46 @@ test "a function that keeps what a callback returns" {
     assert escapes("{\n { let make = [fn { c.Next }][0]\n keep(make) } given Fixed(1) as c\n} given Runs()\n}\neffect Run = | It2(n: Int) -> Unit\nimpl Runs() for Run { It2(n) => () }\nfn keep(make) { Run.It2(make())") == ""
 }
 
+test "a loop passes on what its cells hold until nothing changes" {
+    let chain = "for i in 0..9 {\n out = three\n three = two\n two = one\n one = fn { c.Next }\n } } given Fixed(1) as c\nout()"
+    assert escapes("mut out = fn { 0 }\n{ mut three = fn { 0 }\n mut two = fn { 0 }\n mut one = fn { 0 }\n $chain") == "6"
+    assert escapes("mut out = fn { 0 }\n{ mut three = fn { 0 }\n mut two = fn { 0 }\n mut one = fn { 0 }\n ${chain.replace("out = three", "three()")}") == ""
+}
+
+test "a loop over a value asks its Iterate" {
+    let bag = "}\ntype Bag = Bag(fn() -> Int)\nimpl Iterate<Bag, fn() -> Int, Int> requires Store {\n Start(b) => 0\n Next(b, i) => match b { Bag(f) => {\n Store.Put(f)\n i > 0 ? { None } ?? { Some((f, 1)) } } }\n}\nfn all(b) { for f in b { f() }"
+    assert escapes("{\n { for f in Bag(fn { c.Next }) { f() } } given Fixed(1) as c\n Store.Get } given Held()\n$bag") == "2"
+    assert escapes("{\n { all(Bag(fn { c.Next })) } given Fixed(1) as c\n Store.Get } given Held()\n$bag") == "2"
+    let quiet = bag.replace("Store.Put(f)", "()").replace(" requires Store", "")
+    assert escapes("{ for f in Bag(fn { c.Next }) { f() }\n all(Bag(fn { c.Next })) } given Fixed(1) as c\n$quiet") == ""
+}
+
+test "an operation gives one argument to another" {
+    let reg = "}\neffect Reg = | Add(k: fn(fn() -> Int) -> Unit, f: fn() -> Int) -> Unit\nimpl Calls() for Reg { Add(k, f) => k(f)"
+    assert escapes("mut out = fn { 0 }\n{ { Reg.Add(fn(x) { out = x }, fn { c.Next }) } given Calls() } given Fixed(1) as c\nout()\n$reg") == "2"
+    assert escapes("mut out = 0\n{ { Reg.Add(fn(x) { out = x() }, fn { c.Next }) } given Calls() } given Fixed(1) as c\nout\n$reg") == ""
+}
+
+test "an exit works only inside its boundary, however that gets its callback" {
+    let more = "}\nfn late(leave) {\n fn(n: Int) { leave(fn(_: Int) { () }) }\n}\nfn early(leave) {\n true ? { leave(5) }\n 6\n}\nfn wrap(work) { boundary(work)"
+    for call in ["boundary(late)", "wrap(late)", "late |> boundary", "boundary([late][0])", "boundary({ late })"] {
+        assert escapes("$call\n$more") == "1"
+        assert escapes("${call.replace("late", "early")}\n$more") == ""
+    }
+    assert escapes("let b = boundary\nb(late)\n$more") == "2"
+    assert escapes("mut out = fn(n: Int) { () }\nboundary(fn(leave: fn(Int) -> Never) { 1 })\nlet f = fn(leave: fn(Int) -> Never) {\n out = fn(n) { leave(n) }\n 1 }\nboundary(f)\nout(1)\n$more") == "6"
+}
+
+test "a function that gives a continuation back leaves it unused" {
+    let ask = "effect Ask = | Num -> Int\nfn pass(f: fn(Int) -> Int) { f }\nfn more(f) { fn(n) { f(n + 1) } }\nfn used(f: fn(Int) -> Int) {\n f(1)\n f\n}\nfn main() { Ask.Num given Seven() }\nimpl Seven() for Ask { Num, resume =>"
+    assert messages("$ask pass(resume)(7) }").is_empty()
+    assert messages("$ask more(more(resume))(7) }").is_empty()
+    for twice in ["{\n let again = pass(resume)\n again(7) + resume(8)\n}", "used(resume)(7)", "{\n let again = more(resume)\n again(7) + again(8)\n}"] {
+        let found = messages("$ask $twice }")
+        assert found.len() == 1 && found[0].contains("one-shot continuation `resume`")
+    }
+}
+
 test "a closure reads what a cell holds when it runs" {
     assert escapes("{ mut o = fn { 0 }\n let get = fn { o }\n o = fn { c.Next }\n get()\n} given Fixed(1) as c") == "5"
 }
@@ -162,4 +202,19 @@ test "the order of the declarations changes nothing" {
         if turn == 0 { want = found.clone() }
         assert found.len() == 2 && found == want
     }
+}
+
+test "a request goes to the instance of its effect that its types choose" {
+    let box = "}\neffect Box<A> = Set(v: A) -> Unit | Take -> A\nimpl Keeps<A>(first: A) for Box<A> {\n mut held = first\n Set(v) => { held = v }\n Take => held\n}\nimpl Drops for Box<Int> { Set(v) => ()\n Take => 0 }\nimpl Forgets for Box<fn() -> Int> { Set(v) => ()\n Take => fn { 0 } }\nfn put(f: fn() -> Int) -> Unit { Box.Set(f) }\nfn both(f: fn() -> Int) -> Unit requires { Box<Int>, Box<fn() -> Int> } {\n Box.Set(1)\n Box.Set(f)\n}\nfn with(g, x) { g(x)"
+    for call in ["Box.Set(fn { c.Next })", "put(fn { c.Next })", "both(fn { c.Next })", "with(put, fn { c.Next })", "Effect.perform(Effect<Box<fn() -> Int>>.Set(fn { c.Next }))"] {
+        assert escapes("{\n { { $call } given Drops } given Fixed(1) as c\n let f: fn() -> Int = Box.Take\n f() } given Keeps(fn { 0 })\n$box") == "2"
+        assert escapes("{\n { { $call } given Forgets } given Fixed(1) as c\n 1 } given Keeps(0)\n$box") == ""
+    }
+}
+
+test "a request goes to the implementation that its types choose" {
+    let keep = "}\neffect Keep<A> = K(a: A) -> Unit\ntype Bag = Bag(fn() -> Int)\nimpl Ints for Keep<Int> { K(a) => () }\nimpl Keep<Bag> requires Store { K(b) => match b { Bag(f) => Store.Put(f) }"
+    let body = "{\n { { Keep.K(Bag(fn { c.Next })) } given Ints } given Fixed(1) as c\n Store.Get } given Held()\n"
+    assert escapes("$body$keep") == "2"
+    assert escapes("$body${keep.replace("Store.Put(f)", "()")}") == ""
 }

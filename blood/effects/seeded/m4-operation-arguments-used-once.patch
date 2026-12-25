@@ -1,13 +1,11 @@
 Found as: unsound: verified, but it 
-diff --git a/blood/check/capture.blood b/blood/check/capture.blood
-index 9181ade..af0a78d 100644
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -1920,7 +1920,6 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
-         let before = a.escaped.len()
-         for to in handlers { a.send(v, Place { op: op.clone(), arg: i, ..to.clone() }, e.span, "An argument of `$op`") }
+@@ -2375,7 +2375,6 @@
+         }
+         a.given = []
          // A clause may use its arguments any number of times.
--        a.reuse(a.still_inside(v, before), e.span, "The implementation of `$op`")
+-        a.reuse(a.still_inside(vals[i], before), e.span, "The implementation of `$op`")
      } }
-     a.answer(handlers, op)
- }
+     let out = a.answer(handlers, op)
+     if handlers[0].asks { out.join(join_vals(vals).opaque().via("the answer of `$op`")) } else { out }

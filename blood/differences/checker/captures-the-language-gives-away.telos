@@ -1,0 +1,114 @@
+import std/display {Display}
+
+effect Counter = Next -> Int
+effect Store = Put(f: fn() -> Int) -> Unit | Get -> fn() -> Int
+
+impl Fixed(n: Int) for Counter {
+    Next => n
+}
+
+impl StoreImpl for Store {
+    mut held = fn { 0 }
+    Put(f) => { held = f }
+    Get => held
+}
+
+// Shown and visited by implementations that keep what they get.
+type Kept = Kept(fn() -> Int)
+
+impl Display<Kept> requires Store {
+    display(value) => match value {
+        Kept(f) => {
+            Store.Put(f)
+            "kept"
+        }
+    }
+}
+
+impl Iterate<Kept, Int, Int> requires Store {
+    Start(source) => match source {
+        Kept(f) => {
+            Store.Put(f)
+            0
+        }
+    }
+    Next(source, state) => None
+}
+
+// These keep nothing.
+type Used = Used(fn() -> Int)
+
+impl Display<Used> {
+    display(value) => match value {
+        Used(f) => {
+            let n = f()
+            "used {n}"
+        }
+    }
+}
+
+impl Iterate<Used, fn() -> Int, Int> {
+    Start(source) => 0
+    Next(source, state) => match source {
+        Used(f) => state > 0 ? { None } ?? { Some((f, 1)) }
+    }
+}
+
+fn show(value) {
+    "{value}"
+}
+
+fn by_text() {
+    {
+        {
+            let value = Kept(fn { c.Next })
+            "{value}"
+        } given Fixed(1) as c
+        (Store.Get)()
+    } given StoreImpl
+}
+
+fn by_text_of_a_list() {
+    {
+        {
+            let values = [Some(Kept(fn { c.Next }))]
+            "{values}"
+        } given Fixed(1) as c
+        (Store.Get)()
+    } given StoreImpl
+}
+
+fn by_text_in_a_function() {
+    {
+        { show({ value: Kept(fn { c.Next }) }) } given Fixed(1) as c
+        (Store.Get)()
+    } given StoreImpl
+}
+
+fn by_a_loop() {
+    {
+        { for _ in Kept(fn { c.Next }) { () } } given Fixed(1) as c
+        (Store.Get)()
+    } given StoreImpl
+}
+
+fn by_an_item() {
+    mut out = fn { 0 }
+    { for f in Used(fn { c.Next }) { out = f } } given Fixed(1) as c
+    out()
+}
+
+// Accepted: nothing keeps it.
+fn inside() {
+    {
+        let value = { name: "a", value: [Used(fn { c.Next })] }
+        mut n = 0
+        for f in Used(fn { c.Next }) { n += f() }
+        let text = show(value)
+        "{value} {text} {n}"
+    } given Fixed(1) as c
+}
+
+fn main() {
+    by_text() + by_text_of_a_list() + by_text_in_a_function() + by_a_loop() + by_an_item()
+}

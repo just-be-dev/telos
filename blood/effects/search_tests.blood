@@ -61,7 +61,7 @@ fn summary(m: Terms) -> str needs { std.test.Asserts } {
 
 /// Of the smaller programs: how many are verified, and why each other one is refused.
 test "why programs are refused" {
-    assert summary(with_clauses(3)) == "161 verified, 185 runs; 24 calls a closure over a continuation that a function returned; 4 has a part that never runs; 54 on a path that its values rule out: resumes a continuation twice; 46 puts a continuation in a `mut`; 281 resumes a continuation twice; 51 uses a continuation that it used or gave away; 74 uses an installation that isn't there"
+    assert summary(with_clauses(3)) == "197 verified, 244 runs; 2 calls a closure over a continuation that a function returned; 3 has a part that never runs; 54 on a path that its values rule out: resumes a continuation twice; 46 puts a continuation in a `mut`; 281 resumes a continuation twice; 38 uses a continuation that it used or gave away; 74 uses an installation that isn't there"
     assert summary(with_helpers(4)) == "360 verified, 966 runs; 2 has a part that never runs; 31 on a path that its values rule out: resumes a continuation twice; 97 resumes a continuation twice; 1 uses a continuation that it used or gave away"
     assert summary(in_blocks(4)) == "95 verified, 164 runs; 26 on a path that its values rule out: resumes a continuation twice; 23 resumes a continuation twice"
     assert summary(any(ROUTES, 3)) == "81 verified, 188 runs; 3 keeps an installation beyond its end; 3 uses an installation that isn't there"

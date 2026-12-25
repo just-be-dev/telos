@@ -1,11 +1,11 @@
 Found as: unsound: 
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -809,7 +809,6 @@
-     let hidden = a.hidden
-     a.hidden = a.withs.len() - home
-     for k in known {
--        for q in k.keeps { if q.index == to.arg { a.send(if q.result { a.outcome(v) } else { v.clone() }, q.at, site, what) } }
-         for g in k.gives { if g.index == to.arg { a.feed(v, g.val, site, "this operation") } }
-     }
-     a.hidden = hidden
+@@ -928,7 +928,6 @@
+ 
+ /// A clause with the contract `k` gets `v` as argument `to.arg` of the arguments `given`.
+ fn Analyzer.clause_gets(mut a: Analyzer, k: Callable, to: Place, v: Val, given: Vec<Val>, site: core.Span, what: str) {
+-    for q in k.keeps { if q.index == to.arg && !(to.asks && q.at.answer) { a.send(if q.result { a.outcome(v) } else { v.clone() }, q.at, site, what) } }
+     for g in k.gives { if g.index == to.arg {
+         let map = [a.argument(k.params[n], if n == to.arg { v } else { given[n] }) for n in 0..k.params.len() if n == to.arg || n < given.len()]
+         a.feed(v, substitute(mut a.calls, g.val, map), site, "this operation")

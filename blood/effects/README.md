@@ -57,7 +57,7 @@ operation in an effect, a cleanup that performs a handled operation, and values 
 
 The checker refuses these though they go well, so they are left out of the comparison:
 
-- calling a closure over a continuation that a function returned, as in `let w = wrap(k)` and `w(1)`, or a continuation held by a `mut`
+- some calls of a closure over a continuation that a function returned, and calling a continuation held by a `mut`
 - giving a continuation to an operation, or to a clause of an implementation, which may run any number of times
 - a `({ })` block that neither ends nor fails counts as one that may fail
 - what one closure given to `R.Run` requires counts for every use of `R.Run`, so such a row can be too wide

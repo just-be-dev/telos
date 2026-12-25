@@ -1,13 +1,12 @@
 Found as: unsound: 
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -702,7 +702,8 @@
-                 a.diag(CAPTURE, "$what retains the exit `$name`$via, which is valid only inside its `boundary` (§7.1)", site)
-             }
+@@ -750,7 +750,7 @@
+             .Param(_) if a.exit_roots.contains(r.root) => ("the exit ", ", which is valid only inside its `boundary` (§7.1)")
              // Checked at each call, where it stands for a real argument or a real result.
--            .Param(_) | .ParamResult(_) => { if a.frame_index(info.frame()) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), cell: a.storing }) } }
-+            .ParamResult(_) => {}
-+            .Param(_) => { if a.frame_index(info.frame()) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), cell: a.storing }) } }
-             .Held(_) => {}
-         }
-     }
+             .Param(_) | .ParamResult(_) => {
+-                if a.home(r.root) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), cell: a.storing, answer: a.answering }) }
++                if info.kind is .Param(_) { if a.home(r.root) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), cell: a.storing, answer: a.answering }) } }
+                 continue
+             }
+             .Held(_) => { continue }

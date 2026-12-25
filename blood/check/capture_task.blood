@@ -100,7 +100,7 @@ fn Analyzer.implementation(a: Analyzer, name: str) -> Vec<Place> {
 
 /// `v` with what the type of `e` tells of the tasks that calling it makes.
 fn Analyzer.with_tasks(mut a: Analyzer, move v: Val, e: ast.Expr) -> Val {
-    if v.call.is_none() && v.roots.is_empty() && v.puts.is_empty() { return v }
+    if v.is_boundary() || v.call.is_none() && v.roots.is_empty() && v.puts.is_empty() { return v }
     let all = a.checked.tasks(e)
     if all.is_empty() { return v }
     // Of a parameter that is known where it's given, and an instance does nothing when it's used.
@@ -115,7 +115,7 @@ fn Analyzer.with_tasks(mut a: Analyzer, move v: Val, e: ast.Expr) -> Val {
 }
 
 fn Analyzer.live_param(a: Analyzer, r: u64) -> bool {
-    match a.roots[r].kind { .Param(_) | .ParamResult(_) => !a.exit_roots.contains(r) && a.frame_index(a.roots[r].frame()).is_some(), _ => false }
+    match a.roots[r].kind { .Param(_) | .ParamResult(_) => !a.exit_roots.contains(r) && a.home(r).is_some(), _ => false }
 }
 
 /// The tasks that calling `v` forks, and what it performs itself. What it may call of a parameter is told by the parameter.
@@ -159,11 +159,9 @@ fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
     for l in a.layers_here(to.ctx) { if !all.contains(l) { all.push(l.clone()) } }
     let rest = Place { ctx: if a.around_body(to.ctx) { to.ctx.clone() } else { anywhere().ctx }, ..to.clone() }
     let n = a.frames.len()
-    if to.callback is .Some(f) {
-        if n > 0 && a.live_param(f) { place_add(mut a.frames[n - 1].forks, Place { under: move all, ..move rest }) }
-        return
-    }
-    let work: Vec<str> = if to.effect is .Some(e) { [e.clone()] } else { [] }
+    let out: Vec<Place> = []
+    let work: Vec<str> = []
+    if to.callback is .Some(f) { if a.live_param(f) { out.push(Place { under: all.clone(), ..rest.clone() }) } } else if to.effect is .Some(e) { work.push(e.clone()) }
     for i in 0..all.len() {
         let next: Vec<str> = []
         for e in work {
@@ -176,7 +174,8 @@ fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
         }
         work = names_of(next)
     }
-    if n > 0 { for e in work { place_add(mut a.frames[n - 1].forks, Place { effect: .Some(e.clone()), under: [], ..rest.clone() }) } }
+    for e in work { out.push(Place { effect: .Some(e.clone()), under: [], ..rest.clone() }) }
+    if n > 0 { a.frames[n - 1].forks = places(a.frames[n - 1].forks, out) }
 }
 
 /// A forked task uses the installation `l` as its default for `e`. `at`: where it is forked, when that is in sight.
@@ -204,7 +203,7 @@ fn Analyzer.shared(mut a: Analyzer, v: Val, site: core.Span) {
     // Whoever gives the argument answers for it, as an implementation or as something that one was configured with.
     for r in v.roots {
         if !a.live_param(r.root) { continue }
-        if a.frame_index(a.roots[r.root].frame()) is .Some(f) { a.keep(f, r.root, Place { shares: !known, forked: known, ..anywhere() }) }
+        if a.home(r.root) is .Some(f) { a.keep(f, r.root, Place { shares: !known, forked: known, ..anywhere() }) }
     }
 }
 
@@ -213,20 +212,21 @@ fn Analyzer.fork_checks(mut a: Analyzer, v: Val, dest: Ctx, at: core.Span) {
     for r in a.reach(v) {
         let name = a.roots[r.root].name.clone()
         let via = render_path(r.path)
-        if a.stateful_instances.contains(r.root) {
-            a.diag(CAPTURE, "A forked task cannot use `$name`$via: its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)", at)
+        let (use_, why): (str, str) = if a.stateful_instances.contains(r.root) {
+            ("use ", ": its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)")
         } else if a.roots[r.root].kind == RootKind.Cell {
-            a.diag(CAPTURE, "A forked task cannot use `$name`$via, a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)", at)
-        } else if a.instance(r.root) is .Some(i) {
-            a.shared(a.withs[i].config, at)
+            ("use ", ", a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)")
         } else if a.exit_roots.contains(r.root) {
-            a.diag(CAPTURE, "A forked task cannot call the exit `$name`$via: its `boundary` is on the parent task's stack (§7.1, §9)", at)
+            ("call the exit ", ": its `boundary` is on the parent task's stack (§7.1, §9)")
         } else if a.scope_roots.contains(r.root) {
-            a.diag(CAPTURE, "A forked task cannot fork into the scope of its parent, `$name`$via; open a `Task.scope` inside the task (§9)", at)
-        } else if a.of_param(r.root) {
+            ("fork into the scope of its parent, ", "; open a `Task.scope` inside the task (§9)")
+        } else {
+            if a.instance(r.root) is .Some(i) { a.shared(a.withs[i].config, at) }
             // Whoever gives the argument answers for it, and for what it returns.
-            if a.frame_index(a.roots[r.root].frame()) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), forked: true }) }
+            if a.of_param(r.root) { if a.home(r.root) is .Some(f) { a.keep(f, r.root, Place { ctx: dest.clone(), forked: true }) } }
+            continue
         }
+        a.diag(CAPTURE, "A forked task cannot $use_`$name`$via$why", at)
     }
 }
 
@@ -312,8 +312,8 @@ fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>)
     let outside = a.ctx()
     let base = a.withs.len()
     if a.plans.lookup(w.implementation.span) is .Some(plan) {
-        for i in 0..plan.order.len() { let _ = a.install(entries[plan.order[i]], vals[plan.order[i]], .Some(plan.effects[i].clone())) }
-    } else { for i in 0..entries.len() { let _ = a.install(entries[i], vals[i], .None) } }
+        for i in 0..plan.order.len() { let _ = a.install(entries[plan.order[i]], vals[plan.order[i]], .Some(plan.effects[i].clone()), entries[plan.order[i]].span) }
+    } else { for i in 0..entries.len() { let _ = a.install(entries[i], vals[i], .None, entries[i].span) } }
     let before = a.errors_raised()
     let v = a.expr(w.body)
     a.withs.truncate(base)
