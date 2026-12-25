@@ -287,9 +287,8 @@ fn is_builtin(name: str) -> bool { name.contains("#") || (match name { "Wait" | 
 fn entry_declaration(name: str, public: str) -> contract.Declaration { contract.Declaration { linked: public.clone(), name: name.clone(), module: "main", role: .Entry, visibility: .Public { span: core.Span {} } } }
 
 /// Where the declarations of a program come from: of one source, every one but the
-/// implementation's own is the entry module's and public; `more` are such names that the report does
-/// not list. With `hidden` the checker's names find none of them.
-fn origins_of(located: Option<view wasm.Located>, report: check.CheckReport, more: Vec<str>, hidden: bool) -> contract.Origins {
+/// implementation's own is the entry module's and public. With `hidden` the checker's names find none of them.
+fn origins_of(located: Option<view wasm.Located>, report: check.CheckReport, hidden: bool) -> contract.Origins {
     let out: Vec<contract.Declaration> = []
     if located is .Some(l) && l is .Linked(linked) {
         for d in linked.declarations {
@@ -298,32 +297,14 @@ fn origins_of(located: Option<view wasm.Located>, report: check.CheckReport, mor
         }
         return contract.Origins.linked(out, linked.modules)
     }
-    let names = more.clone()
-    for n in report.signatures.keys_view() { names.push(n.clone()) }
+    let names = report.signatures.keys()
     for n in report.interfaces.effects.keys_view() { names.push(n.clone()) }
     for n in report.interfaces.unions.keys_view() { names.push(n.clone()) }
     for n in report.interfaces.aliases.keys_view() { names.push(n.clone()) }
     for n in report.interfaces.errors.keys_view() { names.push(n.clone()) }
-    for n in names { if !is_builtin(n) { out.push(entry_declaration(n, if hidden { "" } else { n })) } }
-    // The module is the entry whatever it declares.
-    out.push(entry_declaration("main", ""))
+    // `Equal@std/equal` is a library module's, which the checker asks without an import.
+    for n in names { if !is_builtin(n) && !n.contains("@") { out.push(entry_declaration(n, if hidden { "" } else { n })) } }
     contract.Origins.linked(out, ["main"])
-}
-
-/// The names a contract describes without knowing where they come from: requirements that are not
-/// effects of the program, such as a row variable.
-fn unplaced(c: contract.Json) -> Vec<str> {
-    let out: Vec<str> = []
-    let .Object(parts) = c else { return out }
-    for p in parts {
-        if p.key != "effects" && p.key != "types" && p.key != "errors" { continue }
-        let .Object(described) = p.value else { continue }
-        for d in described {
-            let .Object(fields) = d.value else { continue }
-            for f in fields { if f.key == "module" && f.value is .Str(m) && m == contract.BUILTIN_MODULE && !is_builtin(d.key) { out.push(d.key.clone()) } }
-        }
-    }
-    out
 }
 
 /// The program's host contract: every function of the entry module, or those `entries` names.
@@ -336,18 +317,11 @@ fn host_contract(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
     // `contract` takes no entries for all of them, so a contract of none is asked for by a program
     // whose functions have no origin.
     let hidden = !every && entries.is_empty()
-    let more: Vec<str> = []
-    loop {
-        let made = contract.contract(report, origins_of(s.located(sources), report, more, hidden), entries) catch { e => fail wasm.Failure { sources, ..wasm.host_failure("host-call", e.message()) } }
-        let found = if s.located(sources) is .Some(l) && l is .One(_) { unplaced(made) } else { [] }
-        if found.is_empty() || !more.is_empty() {
-            let out: str = "{\"contract\":"
-            write_compact(mut out, made)
-            out.push("}")
-            return out
-        }
-        more = move found
-    }
+    let made = contract.contract(report, origins_of(s.located(sources), report, hidden), entries) catch { e => fail wasm.Failure { sources, ..wasm.host_failure("host-call", e.message()) } }
+    let out: str = "{\"contract\":"
+    write_compact(mut out, made)
+    out.push("}")
+    out
 }
 
 fn write_compact(mut out: str, j: contract.Json) {

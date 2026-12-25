@@ -133,3 +133,18 @@ test "a host fits exactly when a run granted its effects starts" {
         }
     }
 }
+
+/// The contract of `text`, one line for each `part` of it.
+fn described(text: str, part: str) -> str {
+    let c = checked(text) ?? return "refused"
+    let made = contract.contract(c.report, c.origins, []) ?? return "no contract"
+    let .Object(fields) = made else { return "" }
+    std.text.join([f.value.pretty().trim().clone() for f in fields if f.key == part], "\n")
+}
+
+test "a type parameter in a row is no effect that a host provides" {
+    let text = "fn keep<R>(n: Int) -> Int requires R { n + 1 }\neffect Log =\n    | Put(s: String) -> ()\nfn put<R>(n: Int) -> () requires { Log, ..R } { Log.Put(\"\") }\n"
+    let c = checked(text)?
+    assert std.text.join([std.text.join(s.requirements, " ") for s in [embed.Program.from_checked(check.compile(c.program, c.report))?.signature(e)? for e in ["keep", "put"]]], ";") == ";Log"
+    assert described(text, "effects").contains("\"Log\"") && !described(text, "effects").contains("\"R\"")
+}
