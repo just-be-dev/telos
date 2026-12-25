@@ -47,7 +47,7 @@ pub fn Store.term(s: Store, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
             if v.rest is .Some(r) { rest = .Some(Box.new(s.term(r, mut names))) }
             .Record { fields, rest }
         }
-        .Interface(name, args) | .Union(name, args) => .Union(name.clone(), s.terms(args, mut names))
+        .Interface(name, args) | .Union(name, args) => .Union(if name == TASK || name == TASK_SCOPE { name[1..].clone() } else { name.clone() }, s.terms(args, mut names))
         .Fn(params, ret, q) => {
             let ps = s.terms(params, mut names)
             let r = s.term(ret.view(), mut names)

@@ -183,7 +183,8 @@ fn Store.relate_unions(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
             s.relate_all(xs, ys, .Unify, a, e)?
             return
         }
-        if mode == Mode.Unify { fail s.mismatch(a, e) }
+        // Nothing else has what a task handle, a task scope and a resolver are.
+        if mode == Mode.Unify || x == TASK || x == TASK_SCOPE || s.is_resolver(x) { fail s.mismatch(a, e) }
         let target = s.instantiate_alternatives(y, ys)
         for alt in s.instantiate_alternatives(x, xs) {
             let found = false

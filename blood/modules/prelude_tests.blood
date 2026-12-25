@@ -1,0 +1,33 @@
+/// Names that a program shares with the prelude (spec §11.5), through the linker and the checker. What such programs
+/// do is in programs/prelude-names.telos.
+namespace modules
+
+/// The verdict on the program `main`, with its findings.
+fn verdict(main: str) -> str { verdict_of([Text { id: "main", text: main.clone() }]) }
+
+fn verdict_of(list: Vec<Text>) -> str {
+    match linking(list) {
+        .Ok(l) => {
+            let report = check.verify(l.program).report
+            let out: str = ""
+            for d in report.diagnostics { out.push("${l.render(d)}\n") }
+            out.push(report.status.as_str())
+            out
+        }
+        .Err(r) => std.text.join([r.sources.render(d) for d in r.diagnostics], "\n")
+    }
+}
+
+test "a task handle, a scope and a resolver are no union of the program" {
+    let task = "type Task<T> = Todo(T) | Done\nfn title(t: Task<Int>) -> Int { 1 }\n"
+    assert verdict("${task}fn main() { Task.scope(fn(s) { title(s.Fork(fn { 5 })) }) }") == "main.telos:3:44: error[type-mismatch]: Argument 1 of title: expected Task<Int>, found the prelude's Task<Int>\nrejected"
+    assert verdict("${task.replace("Task", "Job")}fn main() { Task.scope(fn(s) { title(s.Fork(fn { 5 })) }) }").contains("expected Job<Int>, found Task<Int>")
+    assert verdict("type TaskScope = Todo | Done\nfn title(t: TaskScope) { 1 }\nfn main() { Task.scope(fn(s) { title(s) }) }").contains("expected TaskScope, found the prelude's TaskScope")
+}
+
+test "a union of the program has nothing of a task handle, a scope or a resolver" {
+    assert verdict("type Task<T> = Todo(T) | Done\nfn f(t: Task<Int>) { t.Join }").contains("Cannot select .Join from Task<Int>")
+    assert verdict("type TaskScope = Todo | Done\nfn f(t: TaskScope) { t.Fork(fn { 1 }) }").contains("Cannot select .Fork from TaskScope")
+    assert verdict("type Resolver<T> = Todo(T) | Done\nfn f(t: Resolver<Int>) { t.Waiting }").contains("Cannot select .Waiting from Resolver<Int>")
+    assert verdict("type Resolver<T> = Todo(T) | Done\nfn f(t: Resolver<Int>) { t(1) }").ends_with("rejected")
+}
