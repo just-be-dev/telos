@@ -289,10 +289,20 @@ export function formatFloat(x: number): string {
   if (abs >= 1e-4 && abs < 1e16) {
     // JS writes plain decimals for magnitudes in [1e-6, 1e21), with the same digits.
     const text = String(x);
-    return text.includes(".") ? text : `${text}.0`;
+    const point = text.indexOf(".");
+    return point < 0 ? `${text}.0` : larger(x, text, x.toFixed(text.length - point - 1));
   }
-  return x.toExponential().replace("e+", "e");
+  const text = x.toExponential();
+  const digits = text.replace(/e.*|[-.]/g, "").length;
+  return larger(x, text, x.toExponential(digits - 1)).replace("e+", "e");
 }
+
+/**
+ * Where `x` is exactly halfway between two numbers as short, JavaScript's `shortest` has the even
+ * one and Telos takes the larger, as JavaScript does when it is told how many digits to write.
+ */
+const larger = (x: number, shortest: string, rounded: string): string =>
+  Number(rounded) === x ? rounded : shortest;
 
 /**
  * A value as Telos writes it (the runtime's `format_value`): a Float is a JS number, a List a
