@@ -294,6 +294,8 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
 }
 
 fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
+    // A type that does not exist could be any.
+    if c.store.has_unknown(c.canonicals[i].scheme.ty) || c.store.has_unknown(c.canonicals[j].scheme.ty) { return }
     let effect = c.canonicals[i].effect.clone()
     // A type's own implementation goes before one derived from its shape.
     let derived = c.canonicals[i].structural || c.canonicals[j].structural
@@ -327,15 +329,18 @@ fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
         return
     } }
     if c.refuse_default(i, j, shown) { return }
-    let span = c.canonicals[i].span
+    // The program can only change its own.
+    let (own, other) = if c.library.contains(c.canonicals[i].name) { (j, i) } else { (i, j) }
+    let earlier = if own == i { "an earlier one" } else { "the standard one" }
+    let span = c.canonicals[own].span
     let before = c.diags.len()
     if k < a.len() {
         let names = c.param_names(effect)
-        c.error(CANONICAL, "This canonical implementation of $effect overlaps an earlier one: both select on $shown, and $effect determines ${names_from(names, k)} from ${names_to(names, k)}, so a key has at most one canonical implementation whatever its determined arguments. For a second one, implement $effect for a wrapper type or as a named implementation (spec §5.6.3, §5.6.6)", span)
+        c.error(CANONICAL, "This canonical implementation of $effect overlaps $earlier: both select on $shown, and $effect determines ${names_from(names, k)} from ${names_to(names, k)}, so a key has at most one canonical implementation whatever its determined arguments. For a second one, implement $effect for a wrapper type or as a named implementation (spec §5.6.3, §5.6.6)", span)
     } else {
-        c.error(CANONICAL, "This canonical implementation of $effect overlaps an earlier one: both can match the same request (spec §5.6.3)", span)
+        c.error(CANONICAL, "This canonical implementation of $effect overlaps $earlier: both can match the same request (spec §5.6.3)", span)
     }
-    c.point(before, .At(c.canonicals[j].span, "the earlier one"))
+    c.point(before, .At(c.canonicals[other].span, "the earlier one"))
 }
 
 /// The head arguments of an instantiated canonical scheme.

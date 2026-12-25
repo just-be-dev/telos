@@ -125,7 +125,7 @@ pub fn explain(sources: core.SourceMap, d: core.Diagnostic, look: Look) -> str {
     let drawing = Drawing { look, signs: signs.clone(), digits: "$last".len() }
     if sections.is_empty() {
         out.push("   ${signs.bottom}${signs.flat}[")
-        paint(mut out, look, .Place, sources.entry_name())
+        paint(mut out, look, .Place, core.visible(sources.entry_name()))
         out.push("]\n")
     } else {
         for i in 0..sections.len() { drawing.section(sources, sections[i], i == 0, mut out) }
@@ -266,7 +266,7 @@ fn Drawing.section(d: Drawing, sources: core.SourceMap, s: Section, first: bool,
     let p = source.position(source.line_starts[m.first] + m.from.to_u32())
     out.push(spaces(d.digits + 2))
     out.push("${if first { d.signs.top } else { d.signs.middle }}${d.signs.flat}[")
-    paint(mut out, d.look, .Place, "${source.name}:${p.line}:${p.utf16_column}")
+    paint(mut out, d.look, .Place, "${core.visible(source.name)}:${p.line}:${p.utf16_column}")
     out.push("]\n")
     let lanes: u64 = 0
     for x in s.marks { if x.is_long() { lanes = std.num.max(lanes, x.lane + 1) } }

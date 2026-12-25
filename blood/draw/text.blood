@@ -20,19 +20,6 @@ struct Strip {
 /// A tab goes on to the next multiple of this.
 const TAB: u64 = 4
 
-/// Whether `c` could move the cursor, or show the text around it in another order than it is read by the compiler.
-fn is_unsafe(c: u32) -> bool { c < 0x20 || c >= 0x7F && c < 0xA0 || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069 || c == 0x2028 || c == 0x2029 }
-
-/// `c`, which `is_unsafe`, as a visible sign of one column.
-fn stand_in(c: u32, look: Look) -> str {
-    if !look.unicode { return "?" }
-    if c >= 0x20 && c != 0x7F { return "�" }
-    let out: str = ""
-    let sign: u32 = if c == 0x7F { 0x2421 } else { 0x2400 + c }
-    std.text.push_scalar(mut out, sign)
-    out
-}
-
 /// The end of the character at `at`, with the marks and the joined emoji that belong to it.
 fn next(line: str, at: u64) -> u64 { if line.byte(at) < 0x80 && (at + 1 == line.len() || line.byte(at + 1) < 0x80) { at + 1 } else { std.text.next_grapheme(line, at) } }
 
@@ -47,7 +34,7 @@ fn strip(line: str, look: Look) -> Strip {
         if c == '\t' {
             width = TAB - out.width % TAB
             text = spaces(width)
-        } else if is_unsafe(c) { text = stand_in(c, look) } else if end > at + 1 { width = std.text.grapheme_width(text) }
+        } else if core.is_unsafe(c) { text = if look.unicode { core.stand_in(c) } else { "?" } } else if end > at + 1 { width = std.text.grapheme_width(text) }
         out.pieces.push(Piece { at, column: out.width, width, text: move text })
         out.width += width
         at = end

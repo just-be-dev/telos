@@ -68,10 +68,9 @@ impl Opened(handle: Int) for OpenFile {
 }
 """
 
-/// The declarations `link` adds, as parsed from their own text. Their spans are positions in that
-/// text, not in the program's source.
-pub fn declarations() -> Vec<ast.Decl> {
-    let decls = parse_fixed("<telos library: File>", DECLARATIONS, 0)
+/// The declarations `link` adds, with spans from `base` on.
+pub fn declarations(base: u32) -> Vec<ast.Decl> {
+    let decls = parse_fixed("<telos library: File>", DECLARATIONS, base)
     for d in mut decls { rename_impl(mut d, OPENED) }
     decls
 }
@@ -174,7 +173,7 @@ fn link_delegate(mut program: ast.Program, meant: Set<str>) {
         if e.kind is .Member { object, name } && name.name == "Delegate" { if object.view().kind is .Var(n) && scopes.contains(n) { used = true } }
     }
     if !used { return }
-    for d in move parse_fixed("<telos library: Task>", DELEGATE_DECLARATIONS, 0) {
+    for d in move parse_fixed("<telos library: Task>", DELEGATE_DECLARATIONS, program.past()) {
         if !(d is .Fn(_)) && declared.contains(declared_name(d)) { continue }
         match move d {
             .Fn(moved) => {
@@ -219,7 +218,7 @@ pub fn link(mut program: ast.Program, meant: Set<str>) {
     for d in program.decls { if declared_name(d) == FILE { return } }
     let used = means(meant, [FILE, OPEN_FILE, "FileError", "FileNotFound", "PermissionDenied"])
     visit_expressions(mut program) { e => if lower(mut e) { used = true } }
-    if used { program.decls.append_move(declarations()) }
+    if used { program.decls.append_move(declarations(program.past())) }
 }
 
 const ITERATE_DECLARATIONS: str = """
@@ -376,7 +375,6 @@ fn hide_view_ctor(mut p: ast.Pattern) {
 pub fn link_iterate(mut program: ast.Program) -> Vec<str> {
     let added: Vec<str> = []
     let declared: Set<str> = Set.new()
-    let end: u32 = 0
     for d in program.decls {
         match d {
             .Effect(e) => { if e.name.name == ITERATE || e.name.name == REVERSE { return added } }
@@ -384,11 +382,9 @@ pub fn link_iterate(mut program: ast.Program) -> Vec<str> {
             _ => {}
         }
         let _ = declared.insert(declared_name(d))
-        if d.span().end > end { end = d.span().end }
     }
-    let base = if end == std.u32.MAX { end } else { end + 1 }
     let own_type = declared.contains(REVERSED)
-    for decl in move iterate_declarations(base) {
+    for decl in move iterate_declarations(program.past()) {
         let reversal = match decl {
             .Effect(e) => e.name.name == REVERSE
             .Type(_) | .Fn(_) => true

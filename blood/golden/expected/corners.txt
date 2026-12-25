@@ -1523,12 +1523,12 @@ check: rejected
 :5:11: error[capture]: The result of this function retains a local mutable binding `n` (through an item, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :9:11: error[capture]: The result of this function retains a local mutable binding `n` (through the payload of `Some`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :18:13: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
-  ctor: fn() -> fn() -> Int?
+  ctor: fn() -> (fn() -> Int)?
   field: fn() -> Int
   list: fn() -> List<fn() -> Int>
   nested: fn() -> fn() -> fn() -> Int
   tuple: fn() -> (Int, { a: fn() -> Int, b: Int })
-signatures a1c60aad5790
+signatures d53fb8baa739
 format same
 === blood/check/corners/capture-cell-in-result.telos
 parse bb8d81adbc72 32262e4a664d
@@ -1613,8 +1613,8 @@ check: rejected
   B: B for Counter
   From: From(Int) for Counter
   c: fn(Int) -> Result<fn() -> Int, Never>
-  d: fn(Int) -> fn() -> Int?
-signatures f1d17c25ea0d
+  d: fn(Int) -> (fn() -> Int)?
+signatures 9797732d34c6
 format 217b4d3370c9
 === blood/check/corners/capture-continuation-in-break.telos
 parse 025ad9ed0633 eda48a648095
@@ -3129,7 +3129,7 @@ format a675e99cb1eb
 === blood/check/corners/coverage-string-control.telos
 parse ae3b4c40e322 57a8e6fd83f7
 check: rejected
-:2:5: error[pattern]: Pattern "a\rb\u0001\u001f" cannot match: expected String, found Int
+:2:5: error[pattern]: Pattern "a\rb\u0001\u001f␡" cannot match: expected String, found Int
   a: fn(Int) -> Int
 signatures 777cb4fce971
 format 73278ae672c6
@@ -3419,8 +3419,8 @@ check: rejected
   h: fn(List<Int>?) -> Never
   i: fn(String??) -> Never
   j: fn(A?) -> Never
-  k: fn(fn(Int) -> Int?) -> Never
-signatures 6e4ade9346b4
+  k: fn((fn(Int) -> Int)?) -> Never
+signatures 113868523f62
 format 8f4b2eae65f7
 === blood/check/corners/data-record-literals.telos
 parse 6c94ad521107 b92e16fc6044
@@ -6248,7 +6248,7 @@ check: rejected
 :35:5: error[pattern]: Pattern ((a, b), c) cannot match: expected ('a, 'b), found Bool
 :36:5: error[pattern]: Pattern (1, 2) cannot match: expected ('a, 'b), found Bool
 :36:14: error[pattern]: Pattern (3, 4) cannot match: expected ('a, 'b), found Bool
-and 7 more fcfb4a838471
+and 7 more d2945af2bcc9
   a: fn(Int) -> Int
   b: fn(Int) -> Int
   c: fn(String) -> Int
@@ -7176,9 +7176,7 @@ format 733badcca091
 === blood/check/corners/types-deep-keys.telos
 parse f9b965f14c4a 47757d929305
 check: rejected
-:7:405: error[not-comparable]: N<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List... 1997 characters 54b29d6a6fdc
-:8:411: error[not-comparable]: N<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List... 2003 characters bae0021c8fad
-:11:418: error[not-comparable]: N<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Lis... 2008 characters 3b3964f17f21
+:11:418: error[canonical]: Resolving equal.Equal for N does not terminate structurally: recursive type arguments grow (spec §5.6.3)
   a: fn(N<List<List<List<Int>>>>) -> Bool
   b: fn(N<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Li... 263 characters 6c803cd0ffc2
   c: fn(N<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Li... 401 characters 11753327094d
@@ -7187,7 +7185,13 @@ check: rejected
   f: fn(S<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Li... 443 characters b9450cb05ea1
   g: fn(S<Int??????????????????????????????????????????????????????????????????????>) -> Bool
   h: fn(N<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Li... 418 characters 95d36027f4b9
-signatures d6467d809bf3
+  impl Equal#4665#structN_0: impl Equal#4665#structN_0 for equal.Equal
+  impl Equal#4665#structN_1: impl Equal#4665#structN_1 for equal.Equal
+  impl Equal#4665#structO_0: impl Equal#4665#structO_0 for equal.Equal
+  impl Equal#4665#structO_1: impl Equal#4665#structO_1 for equal.Equal
+  impl Equal#4665#structS_0: impl Equal#4665#structS_0 for equal.Equal
+  impl Equal#4665#structS_1: impl Equal#4665#structS_1 for equal.Equal
+signatures 8c2e98711fb2
 format e2fed465c85b
 === blood/check/corners/types-determined-count.telos
 parse 60e2ce39722a 553d49ba4e03
@@ -7653,10 +7657,8 @@ parse 275e4c784ab4 539edb37d6f1
 check: rejected
 :7:12: error[capture]: The result of this function retains a local mutable binding `c` (through a closure capturing `c`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :28:8: error[capture]: The result of this function retains a local mutable binding `c` (through the payload of `Err`, then the payload of `F`, then a closure capturing `c`), which cannot ... 265 characters e8d593037334
-:31:23: error[not-comparable]: Big<Int?????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????... 330 characters 3befe2035dcb
-:32:23: error[not-comparable]: Rec<{ v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { ... 1872 characters 1138526422a0
-:33:52: error[not-comparable]: Rec<{ v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { v: { ... 1870 characters c368a00d1587
-:33:60: error[not-comparable]: Big<X???????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????... 328 characters b8eb61d1d2dd
+:33:52: error[canonical]: Resolving equal.Equal for Rec does not terminate structurally: recursive type arguments grow (spec §5.6.3)
+:33:60: error[canonical]: Resolving equal.Equal for Big does not terminate structurally: recursive type arguments grow (spec §5.6.3)
 :35:18: error[unknown-type]: Expected an effect with all its type arguments
 :35:33: error[not-comparable]: Effect<?unchecked> values cannot be compared with ==
 :36:32: error[not-comparable]: fn() -> Int values cannot be compared with ==

@@ -214,17 +214,14 @@ struct Place { file: u64, span: core.Span }
 
 fn local(m: core.SourceMap, span: core.Span) -> Option<Place> {
     let .Some(at) = m.locate(span.start) else { return .None }
-    let len = m.files[at.file].source.len()
-    let end = span.end - (span.start - at.offset)
-    if end > len { end = len }
-    .Some(Place { file: at.file, span: core.Span.new(at.offset, if end < at.offset { at.offset } else { end }) })
+    .Some(Place { file: at.file, span: m.files[at.file].source.within(core.Span.new(at.offset, at.offset + span.len())) })
 }
 
 fn Located.locate(l: Located, d: core.Diagnostic) -> Option<Place> { if d.span is .Some(span) { l.locate_span(span) } else { .None } }
 
 fn Located.locate_span(l: Located, span: core.Span) -> Option<Place> {
     match l {
-        .One(_) => .Some(Place { file: 0, span })
+        .One(s) => .Some(Place { file: 0, span: s.within(span) })
         .Linked(x) => local(x.sources, span)
         .Sources(m) => local(m, span)
     }

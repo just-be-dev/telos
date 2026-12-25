@@ -78,3 +78,9 @@ test "renders like the typescript reference" {
     let bare = Diagnostic { phase: .Host, severity: .Warning, code: "unknown-name", message: "m", span: .None }
     assert bare.render(source) == "main.telos: warning[unknown-name]: m"
 }
+
+test "an excerpt has no characters that a terminal obeys, and nothing past the end" {
+    assert src("let a = \"\x1b[2J\x7f\t\u{202e}x\"\nb")?.excerpt(Span.new(0, 30)) == "let a = \"␛[2J␡\t�x\"..."
+    let s = src("a b")?
+    assert s.excerpt(Span.new(2, 99)) == "b" && s.excerpt(Span.new(99, 101)) == "" && s.excerpt(Span.empty(3)) == ""
+}

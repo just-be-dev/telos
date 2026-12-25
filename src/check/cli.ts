@@ -35,6 +35,14 @@ type Checker = (source: string, file: string) => Effect.Effect<Checked, TelosSyn
 const asStatus = (status: string): Status =>
   status === "verified" || status === "incomplete" ? status : "rejected";
 
+/** Print a line, with signs for the characters of a file or its name that a terminal obeys (as `core.visible` in blood/core). */
+const say = (line: string) =>
+  console.log(
+    line.replace(/[^\P{Cc}\t\n]|[\u2028-\u202e\u2066-\u2069]/gu, (c) =>
+      c < " " ? String.fromCharCode(0x2400 + c.charCodeAt(0)) : "\ufffd",
+    ),
+  );
+
 const checker: Checker = (source, file) =>
   WasmCheck.check(source, { name: file }).pipe(
     Effect.map((report) => ({
@@ -59,23 +67,22 @@ const checkFile = (checker: Checker, file: string, showTypes: boolean) =>
     });
     return yield* checker(source, file).pipe(
       Effect.map((report): Outcome => {
-        for (const line of report.lines) console.log(line);
+        for (const line of report.lines) say(line);
         if (showTypes)
-          for (const [name, type] of Object.entries(report.types))
-            console.log(`  ${name}: ${type}`);
-        console.log(`${file}: ${report.status}`);
+          for (const [name, type] of Object.entries(report.types)) say(`  ${name}: ${type}`);
+        say(`${file}: ${report.status}`);
         return { file, status: report.status };
       }),
       Effect.catchTag("TelosSyntaxError", (e) => {
         const where = e.loc ? `${file}:${e.loc.line}:${e.loc.col}` : file;
-        console.log(`${where}: error[syntax]: ${e.reason}`);
-        console.log(`${file}: rejected`);
+        say(`${where}: error[syntax]: ${e.reason}`);
+        say(`${file}: rejected`);
         return Effect.succeed<Outcome>({ file, status: "syntax" });
       }),
     );
   }).pipe(
     Effect.catchTag("ReadError", (e) => {
-      console.log(`${e.file}: error[read]: ${e.reason}`);
+      say(`${e.file}: error[read]: ${e.reason}`);
       return Effect.succeed<Outcome>({ file: e.file, status: "syntax" });
     }),
   );
