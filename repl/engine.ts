@@ -512,7 +512,7 @@ export class ReplEngine {
       let expectations: ReadonlyMap<string, Expectation>;
       try {
         expectations = expectationsOf(checked);
-        javascript = checked.javascript({ entries: [ENTRY] });
+        javascript = checked.compile({ entries: [ENTRY] });
       } finally {
         checked.dispose();
       }

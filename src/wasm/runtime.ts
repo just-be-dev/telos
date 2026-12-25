@@ -510,7 +510,7 @@ const OPERATIONS = [
   "graph_answer",
   "graph_link",
   "graph_drop",
-  "javascript",
+  "compile",
   "draw",
   "stats",
 ] as const;
@@ -523,7 +523,7 @@ export type Operation = (typeof OPERATIONS)[number];
 const ADDED_OPERATIONS: ReadonlySet<Operation> = new Set([
   "contract",
   "load_artifact",
-  "javascript",
+  "compile",
   "draw",
 ]);
 
@@ -547,7 +547,7 @@ const COMPILER_OPERATIONS: ReadonlySet<Operation> = new Set([
 /**
  * The run side: the module that compiles to JavaScript (`scripts/build-wasm.sh compiler`,
  * target/wasm/telos-compiler.wasm) exports none of these. It loads sources, and
- * `Program#javascript` writes a program for `compiled` (src/compiled.ts) to run.
+ * `Program#compile` writes a program for `compiled` (src/compiled.ts) to run.
  */
 const RUN_OPERATIONS: ReadonlySet<Operation> = new Set([
   "load_artifact",
@@ -746,10 +746,10 @@ export class TelosWasm implements Engine {
         "host",
         op === "draw"
           ? "This telos-wasm module draws no errors; use the one that compiles to JavaScript (mise run build:wasm:compiler)"
-          : op === "javascript"
+          : op === "compile"
             ? "This telos-wasm module runs programs and doesn't write them as JavaScript; use the one that does (mise run build:wasm:compiler) or `telos compile --js`"
             : RUN_OPERATIONS.has(op) && this.compilerOnly
-              ? `This telos-wasm module only compiles: it has no ${op} operation; run what Program#javascript gives, or use the full module (mise run build:wasm)`
+              ? `This telos-wasm module only compiles: it has no ${op} operation; run what Program#compile gives, or use the full module (mise run build:wasm)`
               : COMPILER_OPERATIONS.has(op) && this.runtimeOnly
                 ? `This telos-wasm module is the runtime-only build: it has no ${op} operation (no parser or checker); load a compiled artifact with loadArtifact, or use the full module (mise run build:wasm)`
                 : `This telos-wasm module has no ${op} operation: it was built before ${op} was added to protocol ${ABI_VERSION}; rebuild it (mise run wasm:artifact)`,
@@ -817,7 +817,7 @@ export class TelosWasm implements Engine {
 
   /**
    * True for the module that compiles to JavaScript (target/wasm/telos-compiler.wasm): it
-   * checks sources and writes them (`Program#javascript`), and has no interpreter, so
+   * checks sources and writes them (`Program#compile`), and has no interpreter, so
    * `Program#call`, `open`, `start` and `run` throw, and `loadArtifact`.
    */
   get compilerOnly(): boolean {
@@ -1035,7 +1035,7 @@ export interface Suspended {
 
 export type State = Done | Suspended;
 
-export interface JavaScriptOptions {
+export interface CompileOptions {
   /** The functions a host may call; the module has what they use. Default: all of the entry module's. */
   readonly entries?: ReadonlyArray<string>;
   /** Count steps, so that `Execution#step` can be given a budget. */
@@ -1125,13 +1125,13 @@ export class Program {
   /**
    * The program as a JavaScript module, as `telos compile --js` writes it
    * (docs/compiled-js.md); import it and give it to `compiled` (telos-js/compiled) to run it.
-   * Only the module that compiles has this (`TelosWasm#supports("javascript")`).
+   * Only the module that compiles has this (`TelosWasm#supports("compile")`).
    */
-  javascript(options: JavaScriptOptions = {}): string {
-    return this.#telos.request<{ javascript: string }>("javascript", {
+  compile(options: CompileOptions = {}): string {
+    return this.#telos.request<{ module: string }>("compile", {
       program: this.#handle,
       ...options,
-    }).javascript;
+    }).module;
   }
 
   /** Call an entry with no host requirements; its answer. */

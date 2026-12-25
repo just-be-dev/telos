@@ -54,12 +54,12 @@ describe("the module that compiles to JavaScript", () => {
       const written = readFileSync(out, "utf8");
       const nameless = written.replace(/^artifact: "[0-9a-f]{64}",$/m, 'artifact: "",');
       assert.notStrictEqual(nameless, written);
-      assert.isTrue(load(source).javascript({ metered }) === nameless);
+      assert.isTrue(load(source).compile({ metered }) === nameless);
     }
   });
 
   it("gives a program that runs, and says where it fails", async () => {
-    const program = compiled(await evaluate(load("app.telos").javascript()));
+    const program = compiled(await evaluate(load("app.telos").compile()));
     assert.strictEqual(
       await program.run("main", [], { Ask: { Name: () => "Ada" } }),
       "Hello, Ada!",
@@ -77,13 +77,13 @@ describe("the module that compiles to JavaScript", () => {
 
   it("writes only the entries that are asked for", async () => {
     const program = load("app.telos");
-    const { default: written } = await evaluate(program.javascript({ entries: ["half"] }));
+    const { default: written } = await evaluate(program.compile({ entries: ["half"] }));
     assert.deepStrictEqual(written.functions, ["half"]);
     assert.isBelow(
-      program.javascript({ entries: ["half"] }).length,
-      program.javascript({ entries: ["sorted"] }).length,
+      program.compile({ entries: ["half"] }).length,
+      program.compile({ entries: ["sorted"] }).length,
     );
-    assert.throws(() => program.javascript({ entries: ["nope"] }), /No function named nope/);
+    assert.throws(() => program.compile({ entries: ["nope"] }), /No function named nope/);
     for (const [request, message] of [
       ['{"program":1,"metered":1}', "metered must be a boolean"],
       ['{"program":1,"entries":"half"}', "entries must be an array of strings"],
@@ -91,7 +91,7 @@ describe("the module that compiles to JavaScript", () => {
     ] as const) {
       const fresh = TelosWasm.instantiateSync(COMPILER);
       fresh.load("fn half() { 1 }");
-      assert.include(fresh.raw("javascript", request), message);
+      assert.include(fresh.raw("compile", request), message);
     }
   });
 
@@ -102,7 +102,7 @@ describe("the module that compiles to JavaScript", () => {
     const program = telos.load("fn main() { 1 }");
     assert.deepStrictEqual(program.signature("main").requirements, []);
     assert.lengthOf(program.contract().entries, 1);
-    assert.throws(() => program.call("main"), /only compiles.*javascript/);
+    assert.throws(() => program.call("main"), /only compiles.*Program#compile/);
     assert.throws(() => program.start("main"), /only compiles/);
     assert.throws(() => telos.loadArtifact(new Uint8Array(8)), /only compiles/);
   });
@@ -166,15 +166,15 @@ describe("the module that compiles to JavaScript", () => {
   it("frees the programs it compiled", () => {
     const fresh = TelosWasm.instantiateSync(COMPILER);
     const program = fresh.load("fn main() { 1 }");
-    program.javascript();
+    program.compile();
     program.dispose();
     assert.deepStrictEqual(fresh.stats(), { programs: 0, executions: 0, graphs: 0 });
   });
 
   it("is the only one that writes JavaScript", () => {
     const full = TelosWasm.instantiateSync(readWasm(process.env["TELOS_WASM"]));
-    assert.isFalse(full.compilerOnly || full.supports("javascript"));
-    assert.throws(() => full.load("fn main() { 1 }").javascript(), /build:wasm:compiler/);
+    assert.isFalse(full.compilerOnly || full.supports("compile"));
+    assert.throws(() => full.load("fn main() { 1 }").compile(), /build:wasm:compiler/);
     assert.isFalse(full.supports("draw"));
     assert.throws(
       () => full.draw({ severity: "error", code: "a", message: "b", related: [] }, []),

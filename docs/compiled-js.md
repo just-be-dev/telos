@@ -81,9 +81,9 @@ import { TelosWasm } from "telos-js/wasm";
 import { compiled } from "telos-js/compiled";
 
 const telos = await TelosWasm.instantiate(bytes); // telos-compiler.wasm
-const javascript = telos.load(source).javascript({ entries: ["main"] });
+const module = telos.load(source).compile({ entries: ["main"] });
 
-const url = URL.createObjectURL(new Blob([javascript], { type: "text/javascript" }));
+const url = URL.createObjectURL(new Blob([module], { type: "text/javascript" }));
 const program = compiled(await import(url));
 URL.revokeObjectURL(url);
 ```
