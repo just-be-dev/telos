@@ -114,7 +114,8 @@ refresh the ignored local files.
 
 `telos-js/check` also installs a `telos-check` command: `telos-check
 [--types] [--allow-incomplete] FILE.telos...` (exit 0 verified, 1
-rejected, 2 incomplete, 64 usage). In this repository, run it as
+rejected, 2 incomplete, 64 usage). It finds the imports of a file as
+[`telos check` does](module-loading.md#the-cli-host). In this repository, run it as
 `mise run telos-check ...`.
 
 ## Step budgets and frame limits

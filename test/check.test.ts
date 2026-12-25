@@ -107,6 +107,12 @@ describe("static checker: Effect API and CLI", () => {
           `${shown}:1:13: error[syntax]: Unexpected character '␇'`,
           `${shown}: rejected`,
         ]);
+        // Imports come from the script's folder and the standard library.
+        assert.strictEqual(yield* quiet(cli([`${dir}modules/counter/main.telos`])), 0);
+        assert.strictEqual(yield* quiet(cli([`${dir}consumers.telos`])), 0);
+        const outside = join(tmp, "outside.telos");
+        writeFileSync(outside, "import ../incomplete\nfn main() { 1 }");
+        assert.strictEqual(yield* quiet(cli([outside])), 1);
       } finally {
         rmSync(tmp, { recursive: true, force: true });
       }

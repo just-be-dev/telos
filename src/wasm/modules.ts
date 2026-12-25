@@ -21,7 +21,7 @@
 // This module is Effect-free; src/wasm/effect.ts drives the same graph with Effects.
 
 import { TelosError } from "../errors.ts";
-import type { Diagnostic, Program, TelosWasm } from "./runtime.ts";
+import type { CheckReport, Diagnostic, Program, TelosWasm } from "./runtime.ts";
 import { watcher, type LoadedModules } from "./watch.ts";
 
 /** Where an import is written: the span in its importer's own source. */
@@ -254,23 +254,34 @@ export class ModuleGraph {
    * module it is in (`origin`) and is located within that module's source.
    */
   link(): Program {
-    const graph = this.#handle;
-    this.#telos.untrack(this);
-    this.#id = null;
-    this.#pending = Object.freeze([]);
+    const graph = this.#consume();
     const linked = this.#telos.request<LinkedInfo>("graph_link", { graph });
     const program = this.#telos.adopt(linked.program, linked);
     if (this.#answered !== undefined) watcher()?.loaded(program, modulesOf(this.#answered));
     return program;
   }
 
+  /**
+   * Check the linked graph without loading it, as `TelosWasm#check` does one source. The graph is
+   * consumed. An error that keeps it from linking is in the report, as `rejected`.
+   */
+  check(): CheckReport {
+    return this.#telos.request("check", { graph: this.#consume() });
+  }
+
+  /** The handle, for its last use. */
+  #consume(): number {
+    const graph = this.#handle;
+    this.#telos.untrack(this);
+    this.#id = null;
+    this.#pending = Object.freeze([]);
+    return graph;
+  }
+
   /** Free the graph; `true` if it was still open. */
   dispose(): boolean {
     if (this.#id === null) return false;
-    this.#telos.untrack(this);
-    const graph = this.#id;
-    this.#id = null;
-    this.#pending = Object.freeze([]);
+    const graph = this.#consume();
     if (!this.#telos.trapped) this.#telos.request("graph_drop", { graph });
     return true;
   }
@@ -303,8 +314,12 @@ const freezeRequests = (requests: ReadonlyArray<ModuleRequest>): ReadonlyArray<M
     ),
   );
 
-/** Drive `graph` with a synchronous loader, then link it. */
-export function driveSync(graph: ModuleGraph, loader: SyncModuleLoader): Program {
+/** Drive `graph` with a synchronous loader, then `end` it. */
+export function driveSync<A>(
+  graph: ModuleGraph,
+  loader: SyncModuleLoader,
+  end: (graph: ModuleGraph) => A,
+): A {
   try {
     let pending = graph.pending;
     while (pending.length > 0) {
@@ -322,7 +337,7 @@ export function driveSync(graph: ModuleGraph, loader: SyncModuleLoader): Program
         }),
       );
     }
-    return graph.link();
+    return end(graph);
   } finally {
     graph.dispose();
   }

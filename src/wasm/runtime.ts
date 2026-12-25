@@ -878,6 +878,18 @@ export class TelosWasm implements Engine {
   }
 
   /**
+   * Check the program whose entry module is `entry`, as `loadModulesSync` loads it, without
+   * loading it. What stops the graph from linking is in the report too.
+   */
+  checkModulesSync(
+    entry: string,
+    loader: SyncModuleLoader,
+    options: ModuleGraphOptions = {},
+  ): CheckReport {
+    return driveSync(this.beginModules(entry, options), loader, (graph) => graph.check());
+  }
+
+  /**
    * The declarations of `source` as written, parsed but neither checked nor loaded.
    * Throws `TelosWasmError` (kind "syntax") for a syntax error.
    */
@@ -939,7 +951,7 @@ export class TelosWasm implements Engine {
     loader: SyncModuleLoader,
     options: ModuleGraphOptions = {},
   ): Program {
-    return driveSync(this.beginModules(entry, options), loader);
+    return driveSync(this.beginModules(entry, options), loader, (graph) => graph.link());
   }
 
   /**
