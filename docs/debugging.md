@@ -84,7 +84,7 @@ breakpoints in it count. Otherwise it shows the program from the recording.
 
 - `vars` shows what is in view, and `print cart.lines[0].price` a part of it.
 - `why sum` goes back to the statement that gave `sum` the value it has.
-- `calls` lists the calls that led here. `up` and `down` choose which of them `vars` and `print` look at.
+- `calls` lists the calls that led here. `up` and `down` choose which of them `vars`, `print` and `why` look at.
 - `handlers` says what answers each effect here: which `impl`, and the `given` that installed it, or the host.
 - `effects` lists the last operations with their arguments, what answered each and what it gave. Its numbers
   are stops, for `go`.

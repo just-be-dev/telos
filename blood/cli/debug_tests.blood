@@ -60,6 +60,66 @@ sum has no field x.
     }
 }
 
+const WORKERS: str = """
+effect Ask = Next -> Int
+fn grow(n: Int) -> Int {
+    let big = n * 100
+    let got = Ask.Next
+    big + got
+}
+fn outer(n: Int) -> Int {
+    let k = n + 1
+    let z = grow(k)
+    z + k
+}
+fn main() requires Ask {
+    Task.scope(fn {
+        let a = Task.Fork(fn { grow(1) })
+        let b = Task.Fork(fn { outer(2) })
+        a.Join + b.Join
+    })!
+}
+"""
+
+test "why goes by the task and the call that are looked at" {
+    provide { std.os.Libc } {
+        let seen = debugged(WORKERS, ["--grant", "Ask", "d.telos"], ["break 4", "c", "c", "c", "task 0.0", "why big", "go 11", "up", "why k", "go 11", "up", "why n"])
+        assert seen == """
+#1 d.telos:13:10 in main
+  13 |     Task.scope(fn {
+Breakpoint 1 at d.telos:4
+#7 d.telos:4:5 in grow, task 0.0
+  4 |     let got = Ask.Next
+#12 d.telos:4:5 in grow, task 0.1
+  4 |     let got = Ask.Next
+#12 d.telos:4:5 in grow, task 0.0
+  4 |     let got = Ask.Next
+? Ask.Next()
+  > d.telos:4:15 in grow: Ask.Next
+    d.telos:14:32 in main: grow(1)
+big = 100 comes from here:
+#6 d.telos:3:5 in grow, task 0.0
+  3 |     let big = n * 100
+#11 d.telos:3:5 in grow, task 0.1
+  3 |     let big = n * 100
+    d.telos:3:5 in grow: let big = n * 100
+  > d.telos:9:13 in outer: grow(k)
+    d.telos:15:32 in main: outer(2)
+k = 3 comes from here:
+#9 d.telos:8:5 in outer, task 0.1
+  8 |     let k = n + 1
+#11 d.telos:3:5 in grow, task 0.1
+  3 |     let big = n * 100
+    d.telos:3:5 in grow: let big = n * 100
+  > d.telos:9:13 in outer: grow(k)
+    d.telos:15:32 in main: outer(2)
+n = 2 came with this call:
+#8 d.telos:15:32 in main, task 0.1
+  15 |         let b = Task.Fork(fn { outer(2) })
+"""
+    }
+}
+
 const FAILS: str = """
 impl Zero for Bank { Take(_) => 0 }
 impl Fees for Rate { Now => 10 / Bank.Take(4) }
