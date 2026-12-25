@@ -55,7 +55,7 @@ fn traversal_requests(keyword: core.Span) -> ast.Traversal {
 /// What `Lifter.effects` holds.
 fn plain_effects(decls: Vec<ast.Decl>) -> Map<str, str> {
     let out: Map<str, str> = Map.new()
-    for d in decls { if d is .Effect(e) { if e.type_params.is_empty() { out.insert(e.name.name.clone(), e.name.name.clone()) } } }
+    for d in decls { if d.effect() is .Some(e) { if e.type_params.is_empty() { out.insert(e.name.name.clone(), e.name.name.clone()) } } }
     for d in decls {
         let found: Option<(str, str)> = match d {
             .Impl(i) => .Some((i.name.name.clone(), i.effect.name.clone()))

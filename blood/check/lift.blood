@@ -55,7 +55,7 @@ fn lift(move p: ast.Program) -> Lifted {
 
 fn expand_inclusions(mut out: Lifted) {
     let x = Expansion { effects: Map.new(), done: Map.new(), errors: [] }
-    for d in out.program.decls { if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) } }
+    for d in out.program.decls { if d.effect() is .Some(e) { x.effects.insert(e.name.name.clone(), e.clone()) } }
     // Source order, so a cycle is reported from its first declaration.
     for d in out.program.decls {
         if d is .Effect(e) {

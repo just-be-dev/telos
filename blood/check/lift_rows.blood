@@ -118,7 +118,7 @@ struct Family {
 }
 
 fn Family.of(d: ast.Decl, decls: Vec<ast.Decl>) -> Option<Family> {
-    if d is .Effect(e) {
+    if d.effect() is .Some(e) {
         let members = e.cases.clone()
         members.sort_by { a, b => a.name.name.cmp(b.name.name) }
         return .Some(Family { name: e.name.clone(), params: e.type_params.clone(), members, effect: true })

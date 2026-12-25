@@ -545,14 +545,10 @@ fn Checker.of_kind(c: Checker, kind: GlobalKind) -> Vec<str> {
 
 fn Checker.index_of(c: Checker, name: str) -> u64 { if c.decls.lookup(name) is .Some(g) { g.index } else { 0 } }
 
-/// The effect declaration behind an effect global (a machine may declare one inline).
+/// The effect declaration behind an effect global.
 fn effect_decl(p: ast.Program, index: u64) -> Option<ast.EffectDecl> {
     if index == PRELUDE_DECL { return .Some(syntax.wait()) }
-    match p.decls[index] {
-        .Effect(e) => .Some(e.clone())
-        .Machine(m) => m.inline_effect.clone()
-        _ => .None
-    }
+    p.decls[index].effect()
 }
 
 fn error_decl(p: ast.Program, index: u64) -> Option<ast.ErrorDecl> {

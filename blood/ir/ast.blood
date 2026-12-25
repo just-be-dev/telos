@@ -701,6 +701,15 @@ pub fn Decl.span(d: Decl) -> core.Span {
     }
 }
 
+/// The effect that `d` declares: a machine can have its own.
+pub fn Decl.effect(d: Decl) -> Option<EffectDecl> {
+    match d {
+        .Effect(e) => .Some(e.clone())
+        .Machine(m) => m.inline_effect.clone()
+        _ => .None
+    }
+}
+
 pub fn Decl.name(d: Decl) -> Ident {
     match d {
         .Effect(x) => x.name.clone()

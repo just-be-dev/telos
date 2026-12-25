@@ -34,6 +34,16 @@ test "a mutable binding is not captured" {
     assert out.errors[0].message.starts_with("impl Log captures the mutable binding m;")
 }
 
+test "the effect of a machine is one like any other" {
+    let lamp = "machine Lamp {\n    effect = Toggle(times: Int) -> Int | Read -> Int\n    state = Int\n    initial 5\n    n, Toggle(t) => (n + t, n)\n    n, Read => (n, n)\n}\n"
+    for use in ["fn name_of<F>(request: Effect<F>) -> String { match request { [op] => op } }\nfn main() { name_of(Effect<Lamp>.Toggle(2)) }\n"
+        "effect More = ..Lamp\nimpl Fixed for More { Toggle(n) => n\n Read => 4 }\n"
+        "impl Pass<F> for F requires F { [k](args) => Effect.perform(Effect<F>.[k](args)) }\nfn main() { { Lamp.Read given Pass<Lamp> } given Lamp }\n"
+        "effect Name<F> = name(r: Effect<F>) -> String\nimpl Name<{}> { name(r) => \"\" }\nimpl<k, P, A, R> Name<{ [k](P) -> A, ..R }> requires rest: Name<R> {\n    name(r) => match r {\n        [k](p) => k\n        ..other => rest.name(other)\n    }\n}\nfn main() -> String requires {} { Name.name(Effect<Lamp>.Toggle(2)) }\n"] {
+        assert verdict("$lamp$use").ends_with("verified")
+    }
+}
+
 test "a provision list is installed after what it needs" {
     assert verdict("effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl First() for A { Go => B.Run }\nimpl Second() for B { Run => A.Go }\nfn f() { A.Go given { First(), Second() } }\n") == "t:7:21: error[handler]: Cyclic implementation dependencies in provision; First: First for A; Second: Second for B; f: fn() -> Int; rejected"
     let text = "effect A =\n    | Go -> Int\neffect B =\n    | Run -> Int\nimpl First() for A { Go => B.Run }\nimpl Second() for B { Run => 1 }\nfn f() { A.Go given { First(), Second() } }\n"

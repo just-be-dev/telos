@@ -37,7 +37,7 @@ fn expand_effect_choices(mut out: Lifted) {
     let x = EffectChoices { templates: Map.new(), effects: Map.new(), pending: [], made: 0, errors: [] }
     let kept: Vec<ast.Decl> = []
     for d in move std.mem.replace(mut out.program.decls, []) {
-        if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) }
+        if d.effect() is .Some(e) { x.effects.insert(e.name.name.clone(), e.clone()) }
         let any = if d is .Impl(i) { answers_any_effect(i) } else { false }
         if !any {
             kept.push(move d)

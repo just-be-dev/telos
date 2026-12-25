@@ -90,13 +90,8 @@ fn find_fn(decls: Vec<ast.Decl>, name: str) -> Option<ast.FnDecl> {
 /// The number of type parameters of the effect or type `name`.
 fn family_arity(decls: Vec<ast.Decl>, name: str) -> Option<u64> {
     for d in decls {
-        let id = d.name()
-        if id.name != name { continue }
-        return match d {
-            .Effect(e) => .Some(e.type_params.len())
-            .Type(t) => .Some(t.params.len())
-            _ => .None
-        }
+        if d is .Type(t) && t.name.name == name { return .Some(t.params.len()) }
+        if d.effect() is .Some(e) && e.name.name == name { return .Some(e.type_params.len()) }
     }
     .None
 }
