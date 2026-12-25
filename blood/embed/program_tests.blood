@@ -2030,6 +2030,13 @@ test "a call answers what the functions in an argument need" {
     rejected("$show${two}fn main() { go({ g: Show<Int>.show, h: Show<Bool>.show }) }\n", "This call needs both Show<Int> and Show<Bool>")
 }
 
+test "a request of Wait is taken apart by a match" {
+    let name = "fn name(r: Effect<Wait>) -> String {\n    match r {\n        Wait.Sleep(n) => \"sleep {n}\"\n        Wait.Receive(q) => q\n"
+    let main = "fn main() { (name(Effect<Wait>.Sleep(2)), name(Effect<Wait>.Receive(\"inbox\")), name(Effect<Wait>.Choose([]))) }\n"
+    assert run("$name        _ => \"more\"\n    }\n}\n$main") == "(\"sleep 2\", \"inbox\", \"more\")"
+    rejected("$name    }\n}\n$main", "This match does not cover Wait.Choose(_)")
+}
+
 test "a machine takes a record apart by different fields" {
     assert run("effect E = Get(r: { on: Bool, loud: Bool }) -> Int\nmachine M for E {\n    state = Int\n    initial 0\n    n, Get({ on: false }) => (n, 0)\n    n, Get({ loud: false }) => (n, 1)\n    n, Get({ on: true, loud: true }) => (n, 2)\n}\nfn main() { (E.Get({ on: true, loud: true }), E.Get({ on: true, loud: false })) given M }\n") == "(2, 1)"
 }

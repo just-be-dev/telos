@@ -330,7 +330,10 @@ fn Checker.normalize(mut c: Checker, p: ast.Pattern, ty: Ty, mut f: Families) ->
             if of is .Interface(_, given) { if c.selected_signature(effect.name, given, p.span) is .Some(u) { if u.sig.op(op.name) is .Some(sig) { types = sig.params.clone() } } }
             let name = "${effect.name}.${op.name}"
             let family = request_family(effect.name)
-            .Ctor(f.head(family, c.declared_cases(family), name, args.len()), c.normalize_all(args, types, mut f))
+            let cases = c.declared_cases(family)
+            // A request can also be one of these, which no pattern names (§9.5).
+            if c.is_prelude_wait(effect.name) { for n in syntax.wait_combinators() { cases.push(plain_head(family, "${effect.name}.$n", combinator_arity(n))) } }
+            .Ctor(f.head(family, cases, name, args.len()), c.normalize_all(args, types, mut f))
         }
     }
 }

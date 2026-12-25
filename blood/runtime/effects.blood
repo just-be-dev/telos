@@ -134,6 +134,12 @@ fn load_effects(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
     if !wait { load_wait(mut m, mut lw) }
 }
 
+/// The request-pattern constructor `Effect.Op` (spec §5.9.1).
+fn request_ctor(mut m: Machine, mut lw: Lowerer, effect: str, op: str, arity: u64) {
+    let family = FAM_NAMED + sym(mut m, "Effect/$effect").to_u32()
+    lw.ctors.push(Named { name: sym(mut m, "$effect.$op").to_u32(), info: CtorInfo { family, arity: arity.to_u32(), union: false } })
+}
+
 fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Program, aliases: Map<str, u64>, direct: Map<str, Vec<str>>) {
     // The transitive inclusions (the checker rejects a cycle).
     let includes: Vec<str> = []
@@ -146,11 +152,8 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Progra
     let inc: Vec<u64> = []
     for n in includes { inc.push(sym(mut m, n)) }
     let ops: Vec<OpDef> = []
-    let family = FAM_NAMED + sym(mut m, "Effect/${e.name.name}").to_u32()
     for c in e.cases {
-        // The request-pattern constructor `Effect.Op` (spec §5.9.1).
-        let tag = sym(mut m, "${e.name.name}.${c.name.name}").to_u32()
-        lw.ctors.push(Named { name: tag, info: CtorInfo { family, arity: c.params.len().to_u32(), union: false } })
+        request_ctor(mut m, mut lw, e.name.name, c.name.name, c.params.len())
         ops.push(op_def(mut m, c, p, aliases))
     }
     let name = sym(mut m, e.name.name)
@@ -171,6 +174,7 @@ fn wait_op(mut m: Machine, name: str, arity: u64, answer: str) -> OpDef {
 /// The provisional prelude `Wait` (§9.5).
 fn load_wait(mut m: Machine, mut lw: Lowerer) {
     let ops: Vec<OpDef> = [wait_op(mut m, "Sleep", 1, "Unit"), wait_op(mut m, "Receive", 1, "String"), wait_op(mut m, "Choose", 1, ""), wait_op(mut m, "Map", 2, "")]
+    for op in ops { request_ctor(mut m, mut lw, "Wait", m.syms[op.name].clone(), op.arity) }
     let i = m.effects.len()
     lw.effects.insert(m.sym_wait.to_u32(), i.to_u32())
     m.effects.push(EffectDef { name: m.sym_wait, params: [], ops: move ops, includes: [], host_only: false, prelude_wait: true })

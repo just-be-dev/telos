@@ -192,6 +192,8 @@ fn Checker.is_prelude_wait(c: Checker, effect: str) -> bool {
 
 fn wait_request(answer: Ty) -> Ty { .Request(Box.new(.Interface(WAIT_EFFECT, [])), Box.new(answer.clone())) }
 
+fn combinator_arity(name: str) -> u64 { if name == "Choose" { 1 } else { 2 } }
+
 /// `Effect<Wait>.Choose(...)` or `Effect<Wait>.Map(...)`.
 fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     let given: Vec<ast.Expr> = []
@@ -201,7 +203,7 @@ fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ast.Arg>, at: co
             .Hole(span) => c.error(HANDLER, "A request constructor needs every argument", span)
         }
     }
-    let want: u64 = if name == "Choose" { 1 } else { 2 }
+    let want = combinator_arity(name)
     if args.len() != want { c.error(ARITY, "Wait.$name takes $want argument(s) but the constructor received ${args.len()}", at) }
     if given.len() != want || args.len() != want {
         for x in given { let _ = c.expr(x) }
