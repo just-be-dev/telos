@@ -110,6 +110,16 @@ test "a loop passes on what its cells hold until nothing changes" {
     assert escapes("mut out = fn { 0 }\n{ mut three = fn { 0 }\n mut two = fn { 0 }\n mut one = fn { 0 }\n ${chain.replace("out = three", "three()")}") == ""
 }
 
+test "a function that gives a continuation back leaves it unused" {
+    let ask = "effect Ask = | Num -> Int\nfn pass(f: fn(Int) -> Int) { f }\nfn more(f) { fn(n) { f(n + 1) } }\nfn used(f: fn(Int) -> Int) {\n f(1)\n f\n}\nfn main() { Ask.Num given Seven() }\nimpl Seven() for Ask { Num, resume =>"
+    assert messages("$ask pass(resume)(7) }").is_empty()
+    assert messages("$ask more(more(resume))(7) }").is_empty()
+    for twice in ["{\n let again = pass(resume)\n again(7) + resume(8)\n}", "used(resume)(7)", "{\n let again = more(resume)\n again(7) + again(8)\n}"] {
+        let found = messages("$ask $twice }")
+        assert found.len() == 1 && found[0].contains("one-shot continuation `resume`")
+    }
+}
+
 test "a closure reads what a cell holds when it runs" {
     assert escapes("{ mut o = fn { 0 }\n let get = fn { o }\n o = fn { c.Next }\n get()\n} given Fixed(1) as c") == "5"
 }

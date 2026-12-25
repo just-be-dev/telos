@@ -186,6 +186,8 @@ it twice or using it after transfer is invalid."
 - Blood: `Task.scope(f)` uses up what `f` captures. An item goes to one call of the callback, as an argument does, so it is used up, and
   refused when the callback may use its parameter twice. A list holds a continuation once. An implementation's arguments may be used many times.
 - `for` was already checked this way.
+- A function that only gives a continuation back, by itself or in a closure, a tuple or a record, doesn't use it up: `let again = pass(k)` is like
+  `let again = k`, and both names stand for the one right to resume. Rust refuses the first use of `again`.
 
 ### Values out of lists
 

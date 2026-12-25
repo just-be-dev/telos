@@ -149,6 +149,8 @@ struct Callable {
     forks: Vec<Place> = []
     /// Parameters the callable may use more than once, sorted.
     multi: Vec<u64> = []
+    /// Parameters it only gives back, so that whoever calls it may still use them once.
+    passes: Vec<u64> = []
     /// Known from the declared type of a callback only: its result retains nothing.
     declared: bool = false
 }
@@ -350,6 +352,7 @@ fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: st
     for p in calls[i].forks { write_place_key(p, mut names, mut out) }
     out.push(";")
     for m in calls[i].multi { out.push("$m,") }
+    for m in calls[i].passes { out.push(" passes $m") }
     out.push(";)")
 }
 

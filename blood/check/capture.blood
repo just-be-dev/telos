@@ -1112,7 +1112,16 @@ fn Analyzer.finish_frame(mut a: Analyzer, result: Val, span: core.Span, what: st
         if new { ret = ret.join(Val { roots: [r.clone()] }) }
     }
     ret = bounded(mut a.calls, move ret)
-    add_call(mut a.calls, frame.contract(ret))
+    let out = frame.contract(ret)
+    for i in 0..frame.params.len() {
+        let p = frame.params[i]
+        let back = false
+        for r in ret.roots { if r.root == p { back = true } }
+        for r in errors.roots { if r.root == p { back = false } }
+        for q in frame.keeps { if q.index == i { back = false } }
+        if back && a.state.find(p).is_none() && !frame.multi.contains(i) { out.passes.push(i) }
+    }
+    add_call(mut a.calls, move out)
 }
 
 /// Whether `root` stands for what a cell of the frame `id` holds.
@@ -2013,10 +2022,12 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
         let at = match args[i] { .Expr(x) => x.span, .Hole(s) => s }
         let once = false
         if known is .Some(k) { once = !partial && !k.multi.contains(i) && (k.params.is_empty() || i < k.params.len()) }
-        if once { a.consume(v, at, "Passing this argument") } else { a.reuse(v, at, if known.is_some() && !partial { who.clone() } else { "$who (not known to use it once)" }) }
+        let back = false
+        if known is .Some(k) { back = once && k.passes.contains(i) }
+        if once { if !back { a.consume(v, at, "Passing this argument") } } else { a.reuse(v, at, if known.is_some() && !partial { who.clone() } else { "$who (not known to use it once)" }) }
         if known is .Some(k) { if i < k.params.len() {
             map.push(a.argument(k.params[i], v))
-            if a.param_results.lookup(k.params[i]) is .Some(res) { map.push(a.argument(res, a.invoked(v))) }
+            if a.param_results.lookup(k.params[i]) is .Some(res) { map.push(a.argument(res, a.outcome(v))) }
         } }
     }
     // The type of the callee tells what its callbacks perform, too.
@@ -2068,7 +2079,7 @@ fn Analyzer.follow(mut a: Analyzer, k: Callable, vals: Vec<Option<Val>>, results
     let given = map.clone()
     if map.is_empty() { for i in 0..std.num.min(k.params.len(), vals.len()) { if vals[i] is .Some(v) {
         given.push(a.argument(k.params[i], v))
-        if a.param_results.lookup(k.params[i]) is .Some(res) { given.push(a.argument(res, a.invoked(v))) }
+        if a.param_results.lookup(k.params[i]) is .Some(res) { given.push(a.argument(res, a.outcome(v))) }
     } } }
     for g in k.gives { if g.index < vals.len() { if vals[g.index] is .Some(f) { a.feed(f, substitute(mut a.calls, g.val, given), at, who) } } }
     for to in placed(k.forks, given) { a.fork_uses(to, at) }
