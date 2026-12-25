@@ -87,6 +87,13 @@ test "an editor stops at a breakpoint on the first statement" {
     }
 }
 
+test "an editor without a button for it goes back by a word" {
+    provide { std.os.Libc } {
+        let seen = edited([("/w/d.telos", PRICES)], LAUNCH, [break_at("{\"line\":3}"), RUN, typed("80"), GO, typed("50"), typed("back"), ("evaluate", "{\"expression\":\"cents\",\"context\":\"hover\"}")])
+        assert seen.ends_with("evaluate {\"result\":\"\",\"variablesReference\":0}\nstopped in thread 1: breakpoint\nevaluate {\"result\":\"80\",\"variablesReference\":0}")
+    }
+}
+
 test "an editor with a box for answers is told what to ask" {
     provide { std.os.Libc } {
         let seen = edited([("/w/d.telos", PRICES)], "{\"program\":\"/w/d.telos\",\"askInEvent\":true,\"stopAtEnd\":false}", [RUN, ("telosAnswer", "{\"answer\":\"why\"}"), ("telosAnswer", "{\"answer\":\"80\"}"), ("telosAnswer", "{\"answer\":\"50\"}"), ("telosAnswer", "{\"answer\":\"1\"}")])

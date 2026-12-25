@@ -11,6 +11,7 @@ A variable, or a part of one such as cart.lines[0].price, shows its value.
   effects [N]      the last operations, with what they gave. go takes their numbers
   tasks            every task and what it waits for
   go N             to stop number N
+  back             to the breakpoint before this one, or the start
   forget           drop the answers given after here, to give others
 When the run asks something, type the answer.
 """
@@ -502,6 +503,12 @@ fn Adapter.evaluate(mut a: Adapter, r: dap.Request) needs { std.sys.Stdio } fail
     }
     if context != "repl" { return a.out.refuse(r, why)? }
     if text.is_empty() || text == "help" { return a.out.respond(r, said(CONSOLE))? }
+    if text == "back" {
+        // For an editor without a button for it.
+        a.out.respond(r, said(""))?
+        a.go(true, "continue")?
+        return
+    }
     let stood = (a.d.session.at(), a.d.session.is_past())
     if WORDS.contains(text[..text.find(" ") ?? text.len()]) {
         let answer = a.d.take(text) ?? ""

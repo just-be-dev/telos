@@ -52,7 +52,7 @@ task.
 `telos debug --dap` speaks the
 [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/), so an editor with a debugger can
 drive it: breakpoints in the margin, the buttons for stepping, also back, and values beside the source or under
-the pointer. [`editors/`](../editors) has what each editor needs.
+the pointer. [`editors/`](../editors) has what each one needs.
 
 The editor starts the program with these, in a file such as `.vscode/launch.json`:
 
@@ -72,7 +72,7 @@ The editor starts the program with these, in a file such as `.vscode/launch.json
 
 A stop where the run asks for something waits for you: type the answer in the debug console. A name there shows
 its value, and `why sum`, `handlers`, `effects`, `tasks`, `go 4` and `forget` do what they do
-[here](#finding-out-why). A breakpoint can also be the name of an operation, an effect or a function, where the
+[here](#finding-out-why). `back` goes to the breakpoint before this one, for an editor without a button for that. A breakpoint can also be the name of an operation, an effect or a function, where the
 editor has such breakpoints.
 
 Each task is a thread, and the scope "Handlers" says what answers each effect.

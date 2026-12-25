@@ -51,6 +51,36 @@ If something fails, `zed: open log` shows the extension build output.
 Zed writes its grammar checkout and `grammars/telos.wasm` into this directory;
 both are ignored by git.
 
+## Debug
+
+Zed starts the debugger with an entry in its debug tasks, so this needs no code in the extension. Put `telos` on your
+PATH, run `zed: open debug tasks`, and add this:
+
+```json
+[
+  {
+    "label": "Debug this Telos file",
+    "adapter": "GDB",
+    "request": "launch",
+    "program": "$ZED_FILE",
+    "gdb_path": "/bin/sh",
+    "gdb_args": ["-c", "exec telos debug --dap", "-i=dap"]
+  }
+]
+```
+
+It says GDB because Zed takes only the adapters that it knows, and that one can start another command and passes on
+the rest of the entry. GDB itself isn't used and doesn't have to be there. The entry can also hold what
+[the debugging guide](../../docs/debugging.md#in-your-editor) lists, such as `entry` or `replay`.
+
+Then click left of a line number for a breakpoint, press F4 and pick "Debug this Telos file". When the run asks for
+something that its host would give, type the answer in the debugger's console. `back` there goes to the breakpoint
+before this one. Zed can step back but has no button or key for it, so give it one in `zed: open keymap`:
+
+```json
+[{ "context": "Workspace && debugger_stopped", "bindings": { "shift-f7": "debugger::StepBack" } }]
+```
+
 ## Verify without Zed
 
 ```sh
@@ -149,6 +179,6 @@ fixture checks on a module built from that checkout.
 - `given` takes a primary operand (identifier, selection, call, parenthesized
   expression), or a braced provision list such as `given { Atm, FixedBank(1) }`. A second
   unparenthesized `given` is invalid; use explicit parentheses for nesting.
-- The Zed extension provides syntax support only. The separate
+- The extension itself provides syntax support only. The separate
   [Telos language server](../../blood/lsp/README.md) has a Neovim setup.
   This extension does not launch it.
