@@ -45,17 +45,17 @@ fn Writer.send(mut w: Writer, rest: Vec<(str, str)>) needs { std.sys.Stdio } fai
 
 /// Answer `to` with `body`, an object as JSON.
 pub fn Writer.respond(mut w: Writer, to: Request, body: str = "{}") needs { std.sys.Stdio } fails { lsp.Broken } {
-    w.send([("type", "\"response\""), ("request_seq", "${to.seq}"), ("success", "true"), ("command", wasm.quote(to.command)), ("body", body.clone())])?
+    w.send([("type", "\"response\""), ("request_seq", "${to.seq}"), ("success", "true"), ("command", syntax.json_string(to.command)), ("body", body.clone())])?
 }
 
 /// Say why `to` can't be done. With `aloud` the editor shows that to the person, and otherwise where it asked.
 pub fn Writer.refuse(mut w: Writer, to: Request, why: str, aloud: bool = false) needs { std.sys.Stdio } fails { lsp.Broken } {
     // A brace in the format would stand for a variable.
-    let error = object([("id", "1"), ("format", "\"{why}\""), ("variables", object([("why", wasm.quote(why))])), ("showUser", "$aloud")])
-    w.send([("type", "\"response\""), ("request_seq", "${to.seq}"), ("success", "false"), ("command", wasm.quote(to.command)), ("message", wasm.quote(why)), ("body", object([("error", error)]))])?
+    let error = object([("id", "1"), ("format", "\"{why}\""), ("variables", object([("why", syntax.json_string(why))])), ("showUser", "$aloud")])
+    w.send([("type", "\"response\""), ("request_seq", "${to.seq}"), ("success", "false"), ("command", syntax.json_string(to.command)), ("message", syntax.json_string(why)), ("body", object([("error", error)]))])?
 }
 
-pub fn Writer.event(mut w: Writer, name: str, body: str = "{}") needs { std.sys.Stdio } fails { lsp.Broken } { w.send([("type", "\"event\""), ("event", wasm.quote(name)), ("body", body.clone())])? }
+pub fn Writer.event(mut w: Writer, name: str, body: str = "{}") needs { std.sys.Stdio } fails { lsp.Broken } { w.send([("type", "\"event\""), ("event", syntax.json_string(name)), ("body", body.clone())])? }
 
 /// An object of keys with their values, which are JSON.
 pub fn object(members: Vec<(str, str)>) -> str { "{${std.text.join(["\"${m.0}\":${m.1}" for m in members], ",")}}" }

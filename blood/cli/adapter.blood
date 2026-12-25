@@ -191,7 +191,7 @@ fn Adapter.take(mut a: Adapter, r: dap.Request) needs { std.sys.Fs, std.sys.Stdi
         "source" => {
             let n = dap.number_in(args, "sourceReference") ?? 0
             if n == 0 || n > a.files.len() { return a.out.refuse(r, "There is no such source.")? }
-            a.out.respond(r, dap.object([("content", wasm.quote(a.files[n - 1].text))]))?
+            a.out.respond(r, dap.object([("content", syntax.json_string(a.files[n - 1].text))]))?
         }
         "continue" | "next" | "stepIn" | "stepOut" | "stepBack" | "reverseContinue" => {
             a.out.respond(r, if r.command == "continue" { "{\"allThreadsContinued\":true}" } else { "{}" })?
@@ -257,11 +257,11 @@ fn Adapter.arrive(mut a: Adapter) needs { std.sys.Stdio } fails { lsp.Broken } {
         reason = "entry"
         about = "The run starts here"
     }
-    let body: Vec<(str, str)> = [("reason", wasm.quote(reason)), ("threadId", "${a.thread(a.d.task())}"), ("allThreadsStopped", "true")]
-    if !about.is_empty() { body.push(("description", wasm.quote(about))) }
-    if !text.is_empty() { body.push(("text", wasm.quote(text))) }
+    let body: Vec<(str, str)> = [("reason", syntax.json_string(reason)), ("threadId", "${a.thread(a.d.task())}"), ("allThreadsStopped", "true")]
+    if !about.is_empty() { body.push(("description", syntax.json_string(about))) }
+    if !text.is_empty() { body.push(("text", syntax.json_string(text))) }
     a.out.event("stopped", dap.object(body))?
-    if a.wishes.ask_in_event && a.d.session.asks is .Some(o) { a.out.event("telosAsks", dap.object([("question", wasm.quote(a.d.request(o)))]))? }
+    if a.wishes.ask_in_event && a.d.session.asks is .Some(o) { a.out.event("telosAsks", dap.object([("question", syntax.json_string(a.d.request(o)))]))? }
 }
 
 fn Adapter.end(mut a: Adapter, how: debug.Ending) needs { std.sys.Stdio } fails { lsp.Broken } {
@@ -276,7 +276,7 @@ fn Adapter.end(mut a: Adapter, how: debug.Ending) needs { std.sys.Stdio } fails 
 }
 
 /// Write a line in the debug console.
-fn Adapter.say(mut a: Adapter, text: str) needs { std.sys.Stdio } fails { lsp.Broken } { a.out.event("output", dap.object([("category", "\"console\""), ("output", wasm.quote("$text\n"))]))? }
+fn Adapter.say(mut a: Adapter, text: str) needs { std.sys.Stdio } fails { lsp.Broken } { a.out.event("output", dap.object([("category", "\"console\""), ("output", syntax.json_string("$text\n"))]))? }
 
 fn Adapter.say_once(mut a: Adapter, what: str, text: str) needs { std.sys.Stdio } fails { lsp.Broken } {
     if a.told.contains(what) { return }
@@ -313,7 +313,7 @@ fn Adapter.set_lines(mut a: Adapter, args: wasm.Json) -> str needs { std.sys.Fs 
     dap.object([("breakpoints", dap.array(set))])
 }
 
-fn refused(why: str) -> str { dap.object([("verified", "false"), ("message", wasm.quote(why))]) }
+fn refused(why: str) -> str { dap.object([("verified", "false"), ("message", syntax.json_string(why))]) }
 
 /// The number of the source that the editor means.
 fn Adapter.file_of(a: Adapter, source: wasm.Json) -> Option<u64> needs { std.sys.Fs } {
@@ -368,7 +368,7 @@ fn Adapter.use_breaks(mut a: Adapter) {
 
 fn Adapter.threads(mut a: Adapter) -> str {
     let out: Vec<str> = []
-    for t in a.d.session.run().tasks() { out.push(dap.object([("id", "${a.thread(t.path)}"), ("name", wasm.quote("task ${t.path} ${a.d.script.names(t.waits)}"))])) }
+    for t in a.d.session.run().tasks() { out.push(dap.object([("id", "${a.thread(t.path)}"), ("name", syntax.json_string("task ${t.path} ${a.d.script.names(t.waits)}"))])) }
     if out.is_empty() { out.push("{\"id\":1,\"name\":\"task 0\"}") }
     dap.object([("threads", dap.array(out))])
 }
@@ -382,7 +382,7 @@ fn Adapter.stack(mut a: Adapter, args: wasm.Json) -> str {
     let out: Vec<str> = []
     for c in calls[from..to] {
         a.frames.push(c.clone())
-        let frame: Vec<(str, str)> = [("id", "${a.frames.len()}"), ("name", wasm.quote(a.d.script.names(c.name)))]
+        let frame: Vec<(str, str)> = [("id", "${a.frames.len()}"), ("name", syntax.json_string(a.d.script.names(c.name)))]
         frame.append_move(a.place(c.span))
         if c.gone { frame.push(("presentationHint", "\"subtle\"")) }
         out.push(dap.object(frame))
@@ -398,8 +398,8 @@ fn Adapter.place(a: Adapter, span: Option<core.Span>) -> Vec<(str, str)> {
     let known: str = if file.path is .Some(p) { p.clone() } else { file.name.clone() }
     let slash: Option<u64> = try known.rfind("/")
     let name: str = if slash is .Some(i) { known[i + 1..].clone() } else { known }
-    let source: Vec<(str, str)> = [("name", wasm.quote(name))]
-    if file.path is .Some(p) { source.push(("path", wasm.quote(p))) } else { source.push(("sourceReference", "${l.file + 1}")) }
+    let source: Vec<(str, str)> = [("name", syntax.json_string(name))]
+    if file.path is .Some(p) { source.push(("path", syntax.json_string(p))) } else { source.push(("sourceReference", "${l.file + 1}")) }
     [("source", dap.object(source)), ("line", "${l.number + a.wishes.first_line - 1}"), ("column", "${l.column + a.wishes.first_column - 1}")]
 }
 
@@ -452,11 +452,11 @@ fn Adapter.variables(mut a: Adapter, args: wasm.Json) -> str {
     dap.object([("variables", dap.array(out))])
 }
 
-fn plain(name: str, value: str) -> str { dap.object([("name", wasm.quote(name)), ("value", wasm.quote(value)), ("variablesReference", "0")]) }
+fn plain(name: str, value: str) -> str { dap.object([("name", syntax.json_string(name)), ("value", syntax.json_string(value)), ("variablesReference", "0")]) }
 
 /// `v`, which is called `name` where it stands and `path` in the call `c`.
 fn Adapter.variable(mut a: Adapter, c: embed.Call, name: str, path: str, v: embed.Variable) -> str {
-    let all: Vec<(str, str)> = [("name", wasm.quote(name)), ("value", wasm.quote(a.d.script.names(cut(v.value, WIDE)))), ("evaluateName", wasm.quote(path))]
+    let all: Vec<(str, str)> = [("name", syntax.json_string(name)), ("value", syntax.json_string(a.d.script.names(cut(v.value, WIDE)))), ("evaluateName", syntax.json_string(path))]
     all.append_move(a.inside(c, path, v))
     dap.object(all)
 }
@@ -477,7 +477,7 @@ fn Adapter.failure(a: Adapter) -> str {
         about = a.d.script.names(x.message)
         more = a.d.script.render(x)
     }
-    dap.object([("exceptionId", wasm.quote(id)), ("description", wasm.quote(about)), ("breakMode", "\"always\""), ("details", dap.object([("message", wasm.quote(about)), ("stackTrace", wasm.quote(more.trim_end()))]))])
+    dap.object([("exceptionId", syntax.json_string(id)), ("description", syntax.json_string(about)), ("breakMode", "\"always\""), ("details", dap.object([("message", syntax.json_string(about)), ("stackTrace", syntax.json_string(more.trim_end()))]))])
 }
 
 /// Show a variable or a part of one, for the console, a watch or a hover. In the console it may also be the answer to what
@@ -494,7 +494,7 @@ fn Adapter.evaluate(mut a: Adapter, r: dap.Request) needs { std.sys.Stdio } fail
         match a.d.session.run().part_at(c, text) {
             .Ok(v) => {
                 let whole = a.d.script.names(v.value)
-                let body: Vec<(str, str)> = [("result", wasm.quote(if context == "repl" || context == "clipboard" { whole.clone() } else { cut(whole, WIDE) }))]
+                let body: Vec<(str, str)> = [("result", syntax.json_string(if context == "repl" || context == "clipboard" { whole.clone() } else { cut(whole, WIDE) }))]
                 body.append_move(a.inside(c, text, v))
                 return a.out.respond(r, dap.object(body))?
             }
@@ -537,4 +537,4 @@ fn Adapter.answer(mut a: Adapter, r: dap.Request, text: str) needs { std.sys.Std
     if !a.d.busy { a.arrive()? }
 }
 
-fn said(text: str) -> str { dap.object([("result", wasm.quote(text.trim_end())), ("variablesReference", "0")]) }
+fn said(text: str) -> str { dap.object([("result", syntax.json_string(text.trim_end())), ("variablesReference", "0")]) }
