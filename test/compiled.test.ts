@@ -109,6 +109,31 @@ fn spin() {
     while true {
     }
 }
+
+effect Cost<T> =
+    | Of(value: T) -> Int
+
+impl Cost<Int> requires Store {
+    Of(n) => Store.Read("a") * n
+}
+
+impl<T> Cost<List<T>> requires Cost<T> {
+    Of(items) => {
+        mut sum = 0
+        for item in items { sum += Cost.Of(item) }
+        sum
+    }
+}
+
+impl<A, B> Cost<(A, B)> requires { Cost<A>, Cost<B> } {
+    Of((a, b)) => Cost.Of(a) + Cost.Of(b)
+}
+
+fn costs() requires Store {
+    let some = Cost.Of(([1, 2], [(3, [4])]))
+    let more = Cost.Of([([1], [(2, [3])])])
+    (some, more)
+}
 `;
 
 const TELOS = fileURLToPath(new URL("../blood/out/telos", import.meta.url));
@@ -197,6 +222,22 @@ describe("a compiled program", () => {
     }
   });
 
+  it("waits inside what a call needs of generic effects, and fails there", async () => {
+    for (const p of [program, reference]) {
+      assert.strictEqual(formatValue(await p.run("costs", [], reads(4n))), "(30, 18)");
+      let asked = 0;
+      const Read = async () => {
+        if (++asked === 3) throw new Error("no more");
+        return 1n;
+      };
+      const failed = p.run("costs", [], { Store: { ...reads(4n).Store, Read } });
+      await failed.then(
+        () => assert.fail("it can't answer"),
+        (error) => assert.strictEqual(String(error), "Error: no more"),
+      );
+    }
+  });
+
   it("tells a tracer the same", async () => {
     const told = async (p: Program) => {
       const lines: Array<unknown> = [];
@@ -211,6 +252,7 @@ describe("a compiled program", () => {
       await p.run("main", [], reads(-1n));
       await p.run("both", [], reads(4n));
       await p.run("lamps", [], {});
+      await p.run("costs", [], reads(4n));
       p.traceWith(undefined);
       return lines;
     };

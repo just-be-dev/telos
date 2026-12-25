@@ -692,22 +692,84 @@ fn captures(c: Compiler, names: Vec<u64>) -> Vec<Local> {
 }
 
 /// `body given implementation`: the body is a unit of its own, run above the installation.
+///
+/// A call that needs implementations of generic effects is inside a `given` for each, which can be dozens. They have the
+/// same few operands wherever such a call is, so those directly inside one another share the runtime's own body
+/// (`$givens`), and only the innermost is a unit here.
 fn given(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
     let v = value(m, mut c, arg(m, node, 1), .Fails)
-    let free = c.names.bodies.lookup(node) ?? []
+    let (inner, layers) = nested(m, mut c, node)
+    let free = c.names.bodies.lookup(inner) ?? []
     let captured = captures(c, free)
     let u = c.units.len() - 1
     c.units[u].anchored = true
-    if !top(c).resumed { compile_body(m, mut c, node, captured) }
+    if !top(c).resumed { compile_body(m, mut c, inner, captured) }
     let env: Vec<str> = []
     if top(c).inner { for i in 0..top(c).depth { env.push("$$s[$i]") } }
     env.push("$$an ??= {}")
     for l in captured { if l.known == rt.HOLE { env.push(l.var_.clone()) } }
+    let to: str = if dst == "" { temp(mut c) } else { dst.clone() }
+    let name = "given$$$inner"
+    let held = std.text.join(env, ", ")
+    let at = site(m, mut c, node)
+    let text: str = if inner == node { "$$given(${deeper(c)}, ${v.text}, $name, [$held], ${names_of(m, node)}, $at)" } else {
+        let anchor = if top(c).inner { top(c).depth } else { 0 }
+        "$$givens(${deeper(c)}, ${v.text}, ${layers_ref(mut c, layers)}(), $name, [$held], $anchor, $at)"
+    }
+    point(mut c, to, text, .Fails)
+}
+
+/// The name that the body of the `given` at `node` has for the installation, and the one effect it answers.
+fn names_of(m: rt.Machine, node: u64) -> str {
     let alias = arg(m, node, 2)
     let only = arg(m, node, 3)
-    let to: str = if dst == "" { temp(mut c) } else { dst.clone() }
-    let name = "given$$$node"
-    point(mut c, to, "$$given(${deeper(c)}, ${v.text}, $name, [${std.text.join(env, ", ")}], ${if alias == rt.NO_SYM { "null" } else { quoted(m.syms[alias]) }}, ${if only == rt.NO_SYM { "null" } else { quoted(m.syms[only]) }}, ${site(m, mut c, node)})", .Fails)
+    "${if alias == rt.NO_SYM { "null" } else { quoted(m.syms[alias]) }}, ${if only == rt.NO_SYM { "null" } else { quoted(m.syms[only]) }}"
+}
+
+/// The innermost of the `given`s that are each the whole body of the one before, from the one at `node`, and what each
+/// installs. Those after the first install something that is the same every time, or what one of them has a name for.
+fn nested(m: rt.Machine, mut c: Compiler, node: u64) -> (u64, str) {
+    let inner = node
+    let deep: u64 = 1
+    let layers: Vec<str> = ["[null, ${names_of(m, node)}]"]
+    let aliases: Vec<u64> = [arg(m, node, 2)]
+    let last = node
+    while true {
+        let next = arg(m, last, 0)
+        if m.code[next] != rt.N_WITH || m.code[next + 1] != m.code[node + 1] || m.code[next + 2] != m.code[node + 2] { break }
+        let operand = arg(m, next, 1)
+        let from: Option<u64> = .None
+        if m.code[operand] == rt.N_VAR { for i in 0..aliases.len() { if aliases[i] == arg(m, operand, 0) { from = .Some(i) } } }
+        let installed: str = ""
+        if from is .Some(i) { installed = "$i" } else {
+            let w = known(m, c, operand)
+            if !(rt.is_imm(w, rt.IMM_HANDLER) || rt.is_imm(w, rt.IMM_UNIT)) { break }
+            installed = word(m, mut c, w).text
+        }
+        // The body has a name for the innermost installation only, so it may not use the others'.
+        let used = c.names.bodies.lookup(next) ?? []
+        let alone = !aliases.any({ a => used.contains(a) })
+        layers.push("[$installed, ${names_of(m, next)}]")
+        aliases.push(arg(m, next, 2))
+        last = next
+        if alone {
+            inner = next
+            deep = layers.len()
+        }
+    }
+    layers.truncate(deep)
+    (inner, std.text.join(layers, ", "))
+}
+
+/// The function that gives these layers. A clause of one of them can need the same ones, so they're made at the first call.
+fn layers_ref(mut c: Compiler, layers: str) -> str {
+    let i = if c.layers.lookup(layers) is .Some(i) { i } else {
+        let i = c.layers.len()
+        c.layers.insert(layers.clone(), i)
+        c.heads.push("const W$$$i = $$once(() => [$layers]);\n")
+        i
+    }
+    "W$$$i"
 }
 
 // --- calls ---------------------------------------------------------------------------------------------------------------

@@ -30,6 +30,8 @@ struct Compiler {
     defs: Set<u64>
     def_order: Vec<u64>
     shapes: Map<str, u64>
+    /// What the `given`s directly inside one another install.
+    layers: Map<str, u64>
     floats: Map<u64, u64>
     sites: Map<u64, u64>
     spans: Vec<core.Span>
@@ -47,7 +49,7 @@ pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { c
 fn own_code(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core.Diagnostic } {
     let c = Compiler {
         metered: o.metered, delegates: symbol(m, syntax.FINISH) != rt.NO_SYM, names: rt.Names.with_bodies(), units: [], heads: "", out: "", called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
-        defs: Set.new(), def_order: [], shapes: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], left: Set.new()
+        defs: Set.new(), def_order: [], shapes: Map.new(), layers: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], left: Set.new()
     }
     for g in m.globals { if rt.is_imm(g, rt.IMM_FN) { rt.walk_function(m, mut c.names, g >> 8, true) } }
     rt.settle_params(mut c.names)

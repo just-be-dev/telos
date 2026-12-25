@@ -2232,6 +2232,44 @@ function $given(d, v0, body, env, alias, only, site) {
     throw e;
   }
 }
+/**
+ * `given`s directly inside one another, with nothing else in their bodies. `v0` is what the outermost installs. Each of
+ * `layers` is what one installs (a number: what the body of that one got), its alias and its `only`. `body` is the
+ * innermost one's, over `env`, where the anchor of the unit around them all is at `anchor`.
+ */
+const $givens = (d, v0, layers, body, env, anchor, site) =>
+  $given(
+    d,
+    v0,
+    layer,
+    { layers, i: 1, got: [], body, env, anchor, site },
+    layers[0][1],
+    layers[0][2],
+    site,
+  );
+function layer(d, s, inst) {
+  const { layers, i, body, env, anchor, site } = s;
+  const [v, alias, only] = layers[i];
+  const got = [...s.got, inst];
+  const last = i + 1 === layers.length;
+  const r = $given(
+    d + 1,
+    typeof v === "number" ? got[v] : v,
+    last ? body : layer,
+    last ? env : { layers, i: i + 1, got, body, env, anchor, site },
+    alias,
+    only,
+    site,
+  );
+  return r === $S ? $keep(BODY, layered, 0, [], null, env[anchor]) : r;
+}
+/** What was inside is what `layer` gives. */
+const layered = (f, v) => v;
+const $once = (make) => {
+  let made = null;
+  return () => (made ??= make());
+};
+
 /** The same where `v0` needs no installation. */
 function rebind(d, v0, body, env, alias, only, site) {
   const v = resolveDeferred(v0);
