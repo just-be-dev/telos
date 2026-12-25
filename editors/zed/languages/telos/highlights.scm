@@ -10,6 +10,9 @@
 ((type_identifier) @type.builtin
   (#any-of? @type.builtin "Int" "String" "Bool" "Unit" "Option" "Result" "Never" "List"))
 
+; import https://example.com/geo.telos {area}
+(module_path) @namespace
+
 ; --- declarations -------------------------------------------------------
 
 ; effect Counter =
