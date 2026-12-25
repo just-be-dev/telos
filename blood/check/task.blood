@@ -2,10 +2,10 @@
 /// spec §9, §9.1, §9.4) and the combinators of the prelude `Wait` (checker/wait.rs; §9.5).
 namespace check
 
-/// The nominal name of a task handle type, `Task<T>`.
-const TASK: str = "Task"
+/// The nominal name of a task handle type, `Task<T>`, which no program can write.
+const TASK: str = "#Task"
 /// The nominal name of the scope a `Task.scope` callback receives.
-const TASK_SCOPE: str = "TaskScope"
+const TASK_SCOPE: str = "#TaskScope"
 /// The effect the combinators of selective waiting belong to.
 const WAIT_EFFECT: str = "Wait"
 
@@ -14,7 +14,7 @@ const PRELUDE_DECL: u64 = 0xffff_ffff
 
 /// The member of the prelude `Task` that `callee` names; empty when it names none.
 fn Checker.task_member(c: Checker, callee: ast.Expr) -> str {
-    if callee.kind is .Member { object, name } { if c.names_prelude(object.view(), TASK) { return name.name.clone() } }
+    if callee.kind is .Member { object, name } { if c.names_prelude(object.view(), "Task") { return name.name.clone() } }
     ""
 }
 
@@ -105,10 +105,16 @@ fn Checker.task_delegate(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> T
     .Tuple([.Union(TASK, [joined.clone()]), .Union(syntax.RESOLVER, [answer.view().to_owned()])])
 }
 
+/// Whether the union `name` is the prelude's `Resolver` and not one that the program declares.
+fn Store.is_resolver(s: Store, name: str) -> bool {
+    if name != syntax.RESOLVER { return false }
+    if s.unions.get_view(name) is .Some(d) { d.alts.len() == 1 && d.alts[0].name == syntax.FINISH } else { false }
+}
+
 /// What calling the resolver type `t` is like; another type is itself.
 fn Checker.called_resolver(mut c: Checker, t: Ty) -> Ty {
     let .Union(n, args) = t else { return t.clone() }
-    if n != syntax.RESOLVER || args.len() != 1 { return t.clone() }
+    if !c.store.is_resolver(n) || args.len() != 1 { return t.clone() }
     let row = c.store.row([syntax.ALREADY_RESOLVED.clone()], true)
     c.store.pure_fn([args[0].clone()], ty_result(.Union(syntax.RESOLUTION, []), row))
 }
@@ -121,7 +127,7 @@ fn Checker.task_value_member(mut c: Checker, o: Ty, name: str, at: core.Span) ->
         c.error(UNKNOWN_OPERATION, "A task has no member $name; it has Join", at)
         return .Some(.Unknown)
     }
-    if n == syntax.RESOLVER && args.len() == 1 {
+    if c.store.is_resolver(n) && args.len() == 1 {
         if name == "Waiting" { return .Some(.Bool) }
         c.error(UNKNOWN_OPERATION, "A resolver has no member $name; call it with the answer, or ask it for Waiting", at)
         return .Some(.Unknown)

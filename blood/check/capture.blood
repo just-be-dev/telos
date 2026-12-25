@@ -332,7 +332,7 @@ fn CheckedTypes.performs(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
 
 /// Whether `e` is the resolver of a delegated task (§9).
 fn CheckedTypes.resolver(t: CheckedTypes, e: ast.Expr) -> bool {
-    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.prune(i) is .Union(n, _) && n == syntax.RESOLVER { return true } } }
+    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.prune(i) is .Union(n, _) && t.store.is_resolver(n) { return true } } }
     false
 }
 

@@ -888,6 +888,71 @@ bindings b8836359fc18 cdfcaa10a086 42f1d978041d
 < {"suspended":{"args":[{"string":"home"}],"effect":"Site","op":"Record"}}
 > {"cancel":true}
 < {"cancelled":true}
+=== blood/programs/prelude-names.telos
+parse 058fc75ed034
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #opened: #opened(Int) for OpenFile
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Boss: Boss for Office
+  Ticking: Ticking for Iterate
+  abandoned: fn() -> Int
+  counted: fn(Order) -> Int
+  hand_over: fn(Office) -> String
+  impl Display#6629#structEntry_0: impl Display#6629#structEntry_0 for display.Display
+  impl Display#6629#structEntry_1: impl Display#6629#structEntry_1 for display.Display
+  impl Display#6629#structOrder_0: impl Display#6629#structOrder_0 for display.Display
+  impl Display#6629#structOrder_1: impl Display#6629#structOrder_1 for display.Display
+  impl Display#6629#prelude-names_0.structResolution: impl Display#6629#prelude-names_0.structResolution for display.Display
+  impl Display#6629#prelude-names_1.structResolution: impl Display#6629#prelude-names_1.structResolution for display.Display
+  impl Display#6629#structResolution_0: impl Display#6629#structResolution_0 for display.Display
+  impl Display#6629#structResolution_1: impl Display#6629#structResolution_1 for display.Display
+  impl Display#6629#structResolver_0: impl Display#6629#structResolver_0 for display.Display
+  impl Display#6629#prelude-names_0.structTask: impl Display#6629#prelude-names_0.structTask for display.Display
+  impl Display#6629#prelude-names_1.structTask: impl Display#6629#prelude-names_1.structTask for display.Display
+  outcome: fn(Int) -> Int
+  refused: fn() -> Result<Int, Abandoned | AlreadyResolved | PermissionDenied>
+  test_cases: fn() -> List<Entry>
+  test_delegate: fn() -> Result<(Result<Int, Abandoned>, Int, Int), Never>
+  test_delegate_of_its_own: fn() -> Result<(Result<Int, Abandoned>, String, String), Never>
+  test_loops: fn() -> (Int, Int, Int)
+  test_module_delegates: fn() -> Result<(String, String, String), Never>
+  test_text: fn() -> String
+  test_types: fn() -> (Task, Bool, Int)
+  and 4 imported 61a3efd761de
+signatures b1d75d2470c2
+format same
+artifact v5 7711 28a7a814748f
+contract 598ebb92134b
+bindings 9972d7bb55c0 64fc644af127 5da025cd55a8
+> {"call":"abandoned","args":[]}
+< {"int":"7"} 7
+> {"call":"counted","args":[{"variant":{"family":"Order","tag":"Delivered","fields":[]}}]}
+< {"int":"1"} 1
+> {"call":"counted","args":[{"variant":{"family":"Order","tag":"Cancelled","fields":[]}}]}
+< {"int":"2"} 2
+> {"call":"counted","args":[{"variant":{"family":"Order","tag":"Delivered","fields":[]}}]}
+< {"int":"1"} 1
+> {"call":"outcome","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"outcome","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"outcome","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"refused","args":[]}
+< {"err":{"error":{"fields":[{"int":"3"}],"name":"Abandoned@prelude-names"}}} Err(Abandoned(3))
+> {"call":"test_delegate","args":[]}
+< {"ok":{"tuple":[{"ok":{"int":"5"}},{"int":"1"},{"int":"14"}]}} Ok((Ok(5), 1, 14))
+> {"call":"test_delegate_of_its_own","args":[]}
+< {"ok":{"tuple":[{"ok":{"int":"1"}},{"string":"post done"},{"string":"mail done"}]}} Ok((Ok(1), \"post done\", \"mail done\"))
+> {"call":"test_loops","args":[]}
+< {"tuple":[{"int":"7"},{"int":"6"},{"int":"5"}]} (7, 6, 5)
+> {"call":"test_module_delegates","args":[]}
+< {"ok":{"tuple":[{"string":"yes"},{"string":"delivered"},{"string":"twice"}]}} Ok((\"yes\", \"delivered\", \"twice\"))
+> {"call":"test_text","args":[]}
+< {"string":"[1, 2]"} \"[1, 2]\"
+> {"call":"test_types","args":[]}
+< {"tuple":[{"variant":{"family":"Task@prelude-names","fields":[{"string":"write"}],"tag":"Todo"}},{"bool":true},{"int":"3"}]} (Todo(\"write\"), true, 3)
 === blood/programs/remote-failures.telos
 parse c89e52204e5c
 check: verified
@@ -1294,6 +1359,61 @@ bindings refused 74933e77e972 refused
 < {"int":"1000"} 1000
 > {"call":"stored","args":[]}
 < {"opaque":"<closure>"} <closure>
+=== blood/programs/prelude-names/helpers.telos
+parse 6582bf5357d9 e4a3f5359e05
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #opened: #opened(Int) for OpenFile
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  answer_with: fn(Resolver<String>, String) -> String
+  ask: fn() -> Result<(String, String, String), Never>
+  first_line: fn(String) -> String
+  sum: fn(List<Int>) -> Int
+signatures d78862ee57a6
+format same
+artifact v5 3632 715e61884972
+contract 8f60937a18f0
+bindings refused d7a3af9e2879 refused
+> {"call":"ask","args":[]}
+< {"ok":{"tuple":[{"string":"yes"},{"string":"delivered"},{"string":"twice"}]}} Ok((\"yes\", \"delivered\", \"twice\"))
+> {"call":"first_line","args":[{"string":"ab"}],"grant":["File"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"resume":{"err":{"error":{"name":"PermissionDenied","fields":[{"string":""}]}}}}
+< {"string":"?"} \"?\"
+> {"call":"first_line","args":[{"string":"ab"}],"grant":["File"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"File","op":"Open"}}
+> {"call":"first_line","args":[{"string":""}],"grant":["File"]}
+< {"suspended":{"args":[{"string":""}],"effect":"File","op":"Open"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"File","op":"ReadLine"}}
+> {"resume":{"ok":{"string":"ab"}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"File","op":"Close"}}
+> {"resume":"unit"}
+< {"string":"ab"} \"ab\"
+> {"call":"first_line","args":[{"string":"a é\n"}],"grant":["File"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"File","op":"Open"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"File","op":"ReadLine"}}
+> {"resume":{"err":{"error":{"name":"FileNotFound","fields":[{"string":""}]}}}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"File","op":"Close"}}
+> {"resume":"unit"}
+< {"string":""} \"\"
+> {"call":"sum","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
+< {"int":"3"} 3
+> {"call":"sum","args":[{"list":[{"int":"0"},{"int":"1"}]}]}
+< {"int":"1"} 1
+> {"call":"sum","args":[{"list":[]}]}
+< {"int":"0"} 0
 === blood/tools/runtime/bench/deep.telos
 parse f334927c6095 0b2c57f579b3
 check: verified

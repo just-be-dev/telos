@@ -199,6 +199,20 @@ test "the load gates locate their diagnostics" {
     """)
 }
 
+test "a source has names of the prelude for itself" {
+    let own = "effect Iterate = Tick -> Int\ntype Order = Delivered | Cancelled\nerror Abandoned(n: Int)\n"
+    let main = "fn main() { mut n = 0\n for i in [3, 4] { n += i }\n Task.scope(fn { let (h, r) = Task.Delegate\n let _ = r(n)\n (h.Join, Delivered, Err(Abandoned(1))) }) }\n"
+    play(mut wasm.Session.new(), """
+    > check {"source":${quoted("$own$main")}}
+    . ok.status verified
+    > load {"source":${quoted("$own$main")}}
+    > call {"program":1,"entry":"main"}
+    ~ ok.value "v":"7"
+    > check {"source":${quoted("${own}fn f(a: Abandoned) { 1 }\nfn g() { for i in [1] { Iterate.Start(i) } }\n")}}
+    ~ ok.diagnostics Iterate has no operation Start
+    """)
+}
+
 test "a requirement error carries the way to the request and an edit" {
     play(mut wasm.Session.new(), """
     > check {"source":"effect Clock =\\n    | Now -> Int\\nfn b() { Clock.Now }\\nfn a() requires {} { b() }"}

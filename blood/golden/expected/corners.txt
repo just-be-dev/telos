@@ -3705,19 +3705,35 @@ signatures 0c4e9e5a97ac
 format 045d106a31cf
 === blood/check/corners/duplicate-reversed.telos
 parse 7a16a35cf063 4645a0c15c3a
-check: rejected
-:3:22: error[unknown-name]: Unknown name reversed
+check: verified
   main: fn() -> ()
-signatures 80c44d300137
+signatures 9aa507e4bdde
 format cb49e63bb31a
+artifact v5 2025 744f357aa1ea
+contract 49cc0164259c
+bindings 91d54ccbc072 b23a4e680565 56e46c8b1eb7
+> {"call":"main","args":[]}
+< "unit" ()
 === blood/check/corners/duplicate-shadow-prelude.telos
 parse 9f2b68bf3670 4f1aba8da0fe
-check: rejected
-:7:22: error[type-mismatch]: for expects a source with an Iterate implementation, found List<Int>: no implementation of Iterate<List<Int>, _, _> is in scope (spec §2.2)
+check: verified
   f: fn() -> Result<Int, None | Ok>
   main: fn() -> (Int?, List<Int>, (), Effect<Wait, ()>)
-signatures 1127f6b8ef16
+signatures c8fc1cd9fd41
 format da455d50b9ac
+artifact v5 1270 72e401876b3d
+contract 84a32f79f8a7
+bindings refused 136b6aef19de refused
+> {"call":"f","args":[]}
+< {"err":{"error":{"fields":[],"name":"None"}}} Err(None)
+> {"call":"main","args":[],"grant":["Wait"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
+> {"resume":"unit"}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"List","fields":[{"int":"1"}],"tag":"Cons"}},"unit",{"opaque":"<request Wait.Sleep(2)>"}]} (Some(1), Cons(1), (), <request Wait.Sleep(2)>)
+> {"call":"main","args":[],"grant":["Wait"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/duplicate-type-parameters-family.telos
 parse 42fd201db2ca db02db559cd2
 check: rejected
@@ -6959,15 +6975,11 @@ signatures 9f54d3a7ef5e
 format 4f2082b559ea
 === blood/check/corners/task-named-by-program.telos
 parse 3b19c029db2a 1ee7aa9747df
-check: verified
-  main: fn() -> Int
-signatures 526a1a3da218
+check: rejected
+:4:7: error[not-callable]: Cannot select .Join from Task<Int>
+  main: fn() -> Never
+signatures 962e039089f2
 format 3a36f3def522
-artifact v5 642 01797d67d879
-contract eb6e86ffb687
-bindings 159e366eb03e 86531df260ad efd41e3ff9b3
-> {"call":"main","args":[]}
-< {"failed":{"code":"type-mismatch","kind":"runtime","message":"Cannot select .Join from Task(1)","span":[71,75]}}
 === blood/check/corners/task-scope-alias-fork.telos
 parse d0797ba84c19 d840a2aaa8ba
 check: verified

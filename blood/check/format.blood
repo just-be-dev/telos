@@ -57,6 +57,15 @@ fn var_name(next: u64) -> str {
     "'$one"
 }
 
+/// What a message calls the union `name`. A program can have types of its own with the names of a task handle, a task scope
+/// and a resolver.
+fn Store.union_name(s: Store, name: str) -> str {
+    if name != TASK && name != TASK_SCOPE && !s.is_resolver(name) { return name.clone() }
+    let shown = if name.starts_with("#") { name[1..] } else { name[..] }
+    for own in s.unions.keys_view() { if own == shown && own != name || own.starts_with("$shown@") { return "the prelude's $shown" } }
+    shown.clone()
+}
+
 pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
     if s.made(t) is .Some(p) { return s.write(p, mut names, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.write(b, mut names, mut out) }
@@ -95,7 +104,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
         }
         .Record(_, _) => s.write_record(p, mut names, mut out)
         .Interface(name, args) | .Union(name, args) => {
-            out.push(name)
+            out.push(s.union_name(name))
             if !args.is_empty() {
                 out.push("<")
                 s.write_list(args, mut names, mut out)

@@ -140,31 +140,42 @@ fn abandoned() {
 }
 """
 
-/// Lower every `Task.Delegate` of `program`, and `tasks.Delegate` of a `Task.scope(fn(tasks) { ... })`, and add the declarations of
-/// their resolvers if there was one. A name that the program declares itself stays its own.
-fn link_delegate(mut program: ast.Program) {
+/// `scope.Delegate`, with what it takes.
+pub fn delegate(scope: str, at: core.Span) -> ast.ExprKind {
+    let args: Vec<ast.Expr> = []
+    args.push(var("#outcome", at))
+    args.push(call(var("#abandoned", at), [], at, at))
+    call(node(.Member { object: Box.new(var(scope, at)), name: ident(DELEGATE, at) }, at), move args, at, at).kind
+}
+
+/// Whether the program has a declaration of its own that hides the prelude's `Task`. A type of that name does not.
+pub fn hides_task(decls: Vec<ast.Decl>) -> bool {
+    for d in decls { if !(d is .Type(_)) && declared_name(d) == "Task" { return true } }
+    false
+}
+
+/// Whether `meant` has one of `names`.
+fn means(meant: Set<str>, names: Vec<str>) -> bool {
+    for n in names { if meant.contains(n) { return true } }
+    false
+}
+
+/// Add the declarations of resolvers to a program that means one of them, or has a `Task.Delegate`, or a `tasks.Delegate`
+/// where some `Task.scope(fn(tasks) { ... })` has that name. The walk that knows what each name is bound to lowers those
+/// that mean a scope (check/lift_expressions.blood).
+fn link_delegate(mut program: ast.Program, meant: Set<str>) {
     let declared: Set<str> = Set.new()
     for d in program.decls { let _ = declared.insert(declared_name(d)) }
-    if declared.contains("Task") { return }
     let scopes: Set<str> = Set.new()
-    let _ = scopes.insert("Task")
-    let used = false
+    if !hides_task(program.decls) { let _ = scopes.insert("Task") }
+    let used = means(meant, [RESOLVER, RESOLUTION, "Delivered", "Cancelled", ALREADY_RESOLVED, "Abandoned"])
     visit_expressions(mut program) { e => if scope_name(e) is .Some(n) { let _ = scopes.insert(n.clone()) } }
     visit_expressions(mut program) { e =>
-        if e.kind is .Member { object, name } && name.name == "Delegate" {
-            if object.view().kind is .Var(n) && scopes.contains(n) {
-                let at = e.span
-                let args: Vec<ast.Expr> = []
-                args.push(var("#outcome", at))
-                args.push(call(var("#abandoned", at), [], at, at))
-                e.kind = call(node(.Member { object: Box.new(var(n, at)), name: ident(DELEGATE, at) }, at), move args, at, at).kind
-                used = true
-            }
-        }
+        if e.kind is .Member { object, name } && name.name == "Delegate" { if object.view().kind is .Var(n) && scopes.contains(n) { used = true } }
     }
     if !used { return }
     for d in move parse_fixed("<telos library: Task>", DELEGATE_DECLARATIONS, 0) {
-        if declared.contains(declared_name(d)) { continue }
+        if !(d is .Fn(_)) && declared.contains(declared_name(d)) { continue }
         match move d {
             .Fn(moved) => {
                 let f = move moved
@@ -185,23 +196,30 @@ fn link_delegate(mut program: ast.Program) {
 /// The name that `Task.scope(fn(name) { ... })` gives the scope.
 fn scope_name(e: ast.Expr) -> Option<str> {
     let .Call { callee, args, .. } = e.kind else { return .None }
-    let .Member { object, name } = callee.view().kind else { return .None }
-    let .Var(n) = object.view().kind else { return .None }
-    if n != "Task" || name.name != "scope" || args.len() != 1 { return .None }
+    if !names_scope(callee.view(), args) { return .None }
     let .Expr(f) = args[0] else { return .None }
     let .Lambda(l) = f.kind else { return .None }
-    if l.view().params.len() == 1 { .Some(l.view().params[0].name.name.clone()) } else { .None }
+    .Some(l.view().params[0].name.name.clone())
 }
 
-/// Lower every `File.open(path, use)` call of `program` and, if there was one, add the library
-/// declarations. Returns whether it did. A program that declares a `File` of its own is not changed.
-pub fn link(mut program: ast.Program) -> bool {
-    link_delegate(mut program)
-    for d in program.decls { if declared_name(d) == FILE { return false } }
-    let used = false
+/// Whether `callee(args)` is `Task.scope(fn(name) { ... })`.
+pub fn names_scope(callee: ast.Expr, args: Vec<ast.Arg>) -> bool {
+    let .Member { object, name } = callee.kind else { return false }
+    let .Var(n) = object.view().kind else { return false }
+    if n != "Task" || name.name != "scope" || args.len() != 1 { return false }
+    let .Expr(f) = args[0] else { return false }
+    let .Lambda(l) = f.kind else { return false }
+    l.view().params.len() == 1
+}
+
+/// Lower every `File.open(path, use)` call of `program` and add the library declarations that it uses. `meant`: the names of
+/// the prelude in it (`modules.prelude_names`). A program that declares a `File` of its own has none of the file capability.
+pub fn link(mut program: ast.Program, meant: Set<str>) {
+    link_delegate(mut program, meant)
+    for d in program.decls { if declared_name(d) == FILE { return } }
+    let used = means(meant, [FILE, OPEN_FILE, "FileError", "FileNotFound", "PermissionDenied"])
     visit_expressions(mut program) { e => if lower(mut e) { used = true } }
     if used { program.decls.append_move(declarations()) }
-    used
 }
 
 const ITERATE_DECLARATIONS: str = """

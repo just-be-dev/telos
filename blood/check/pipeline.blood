@@ -43,11 +43,12 @@ pub fn Verdict.into_loaded(move v: Verdict) -> Loaded {
 /// the program's own code; the runtime loads the desugared program the report describes.
 pub fn verify(written: ast.Program) -> Verdict {
     let linked = written.clone()
-    let _ = syntax.link(mut linked)
+    let meant = modules.prelude_names(written)
+    syntax.link(mut linked, meant)
     let first = check_lifted(lift(move linked))
     if first.report.elaboration.modules.is_empty() { return first }
     let again = written.clone()
-    let _ = syntax.link(mut again)
+    syntax.link(mut again, meant)
     with_modules(again, first.report.elaboration.modules)
 }
 

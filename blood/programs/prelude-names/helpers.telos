@@ -1,0 +1,37 @@
+// What prelude-names.telos has names for, used as the prelude's.
+pub fn answer_with(done: Resolver<String>, text: String) -> String {
+    match done(text) {
+        Ok(Delivered) => "delivered"
+        Ok(Cancelled) => "cancelled"
+        Err(AlreadyResolved) => "twice"
+    }
+}
+
+pub fn ask() {
+    Task.scope(fn(tasks) {
+        let (answer, resolve) = tasks.Delegate
+        let first = answer_with(resolve, "yes")
+        let second = answer_with(resolve, "no")
+        let text = match answer.Join {
+            Ok(said) => said
+            Err(Abandoned) => "nobody"
+        }
+        (text, first, second)
+    })
+}
+
+pub fn sum(items: List<Int>) -> Int {
+    mut total = 0
+    for n in items {
+        total += n
+    }
+    total
+}
+
+pub fn first_line(path: String) -> String {
+    match File.open(path, fn(file) { file.ReadLine }) {
+        Ok(line) => line
+        Err(FileNotFound(_)) => ""
+        Err(PermissionDenied(_)) => "?"
+    }
+}
