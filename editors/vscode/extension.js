@@ -101,7 +101,8 @@ const debug = (configuration) => vscode.debug.startDebugging(undefined, { ...thi
 
 exports.activate = (context) =>
   context.subscriptions.push(
-    vscode.debug.registerDebugConfigurationProvider("telos", configurations),
+    // For the list of what to debug. A new launch.json starts with the initialConfigurations of package.json.
+    vscode.debug.registerDebugConfigurationProvider("telos", configurations, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
     vscode.debug.registerDebugAdapterDescriptorFactory("telos", adapters),
     vscode.debug.registerDebugAdapterTrackerFactory("telos", trackers),
     vscode.commands.registerCommand("telos.debugFile", (uri) => debug(uri ? { program: uri.fsPath } : {})),

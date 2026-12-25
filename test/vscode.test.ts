@@ -3,6 +3,7 @@
 
 import { assert, describe, it } from "@effect/vitest";
 import { readFileSync } from "node:fs";
+import manifest from "../editors/vscode/package.json" with { type: "json" };
 
 type Listener = (...values: unknown[]) => unknown;
 
@@ -13,6 +14,7 @@ function started() {
   const stackItem = new Set<Listener>();
   const box = { value: "", title: "", validationMessage: "", accept: async () => {} };
   const registered: Record<string, Record<string, Listener>> = {};
+  const triggers: unknown[] = [];
   const session = {
     customRequest: async (command: string, { answer }: { answer: string }) => {
       if (answer === "x") throw new Error("Expected Int");
@@ -20,6 +22,7 @@ function started() {
     },
   };
   const vscode = {
+    DebugConfigurationProviderTriggerKind: { Initial: 1, Dynamic: 2 },
     commands: { registerCommand: () => ({}), executeCommand: () => {} },
     workspace: { getConfiguration: () => ({ get: () => "telos" }) },
     window: {
@@ -34,8 +37,14 @@ function started() {
         }),
     },
     debug: {
-      registerDebugConfigurationProvider: (_: string, it: Record<string, Listener>) =>
-        (registered.configurations = it),
+      registerDebugConfigurationProvider: (
+        _: string,
+        it: Record<string, Listener>,
+        trigger: unknown = 1,
+      ) => {
+        triggers.push(trigger);
+        registered.configurations = it;
+      },
       registerDebugAdapterDescriptorFactory: () => ({}),
       registerDebugAdapterTrackerFactory: (_: string, it: Record<string, Listener>) =>
         (registered.trackers = it),
@@ -60,6 +69,8 @@ function started() {
     shown,
     answers,
     box,
+    triggers,
+    provided: () => registered.configurations?.provideDebugConfigurations?.(),
     resolve: (config: object) =>
       registered.configurations?.resolveDebugConfiguration?.(undefined, config),
     says: (event: string, body = {}) => tracker.onDidSendMessage?.({ type: "event", event, body }),
@@ -105,6 +116,17 @@ describe("the VS Code extension", () => {
     };
     assert.deepStrictEqual(started().resolve({}), here);
     assert.deepStrictEqual(started().resolve({ noDebug: true }), { noDebug: true, ...here });
+  });
+
+  it("offers that file once in a new launch.json, and in the list of what to debug", () => {
+    const code = started();
+    // VS Code puts what an Initial provider gives after the manifest's, and lists what a Dynamic one gives.
+    assert.deepStrictEqual(code.triggers, [2]);
+    assert.include(manifest.activationEvents, "onDebugDynamicConfigurations:telos");
+    assert.deepStrictEqual(
+      code.provided(),
+      manifest.contributes.debuggers[0]?.initialConfigurations,
+    );
   });
 
   it("says so when telos isn't there or is too old", () => {
