@@ -14,7 +14,7 @@ fn Gen.push_type(g: Gen, mut out: str, d: TypeDecl) fails { GenerateError } {
         }
         .Opaque => {
             out.push("/** `${doc(d.key)}`: opaque, held by the host but not built or opened. */\n")
-            out.push("export type $name${bound_generics(env)} = $$t.Opaque<${js(d.key)}>;\nexport const $name$$ = $$t.opaque(${js(d.key)});\n\n")
+            out.push("export type $name = $$t.Opaque<${js(d.key)}>;\nexport const $name$$ = $$t.opaque(${js(d.key)});\n\n")
         }
         .Union(alternatives) => {
             out.push("/** The union $origin. */\n")
