@@ -5169,8 +5169,7 @@ class Program {
           const s = x.step(r.budget === undefined ? undefined : Number(r.budget));
           return { ...s, ...x.news() };
         } catch (e) {
-          const { withdrawn } = x.news();
-          if (e instanceof TelosFailure && withdrawn !== undefined) e.failure.withdrawn = withdrawn;
+          if (e instanceof TelosFailure) Object.assign(e.failure, x.news());
           throw e;
         }
       }

@@ -118,7 +118,8 @@ Any language that runs the [Wasm module](wasm-protocol.md) can do this, and the 
 1. **Ask.** Pass `"trace": {"values"?: bool, "skip"?: [effect]}` to `start`. Without it nothing
    below happens.
 2. **Read `events`** in the response to every `step`, `complete`, `complete_together` and
-   `cancel`, in order, and look at the clock then. The module has no clock. So that the host's
+   `cancel`, in order, and look at the clock then. A step that ends the run with a defect has
+   them in its `error`. The module has no clock. So that the host's
    is right, a step of a traced run returns `paused` as soon as something starts or ends. Step
    again, as after any pause.
 3. **Start and end spans.** An event is one of

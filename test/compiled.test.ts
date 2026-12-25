@@ -314,6 +314,7 @@ describe("a compiled program", () => {
       await p.run("both", [], reads(4n));
       await p.run("lamps", [], {});
       await p.run("costs", [], reads(4n));
+      assert.throws(() => p.call("divided"), /[Dd]ivi/);
       p.traceWith(undefined);
       return lines;
     };

@@ -60,6 +60,20 @@ test "arguments and answers are told on request, and effects left out" {
     """)
 }
 
+test "a step that ends the run tells how its operations ended" {
+    let s = wasm.Session.new()
+    let source = "effect Bank = Share(pot: Int, people: Int) -> Int\nimpl Even for Bank {\n    Share(pot, people) => pot / people\n}\nfn main() -> Int { Bank.Share(12, 0) given Even }"
+    play(mut s, """
+    > load {"source":${quoted(source)}}
+    > start {"program":1,"entry":"main","trace":{}}
+    > step {"execution":1}
+    . ok.status paused
+    > step {"execution":1}
+    . error.code division-by-zero
+    . error.events [{"end":1,"outcome":"defect","error":"division-by-zero"}]
+    """)
+}
+
 test "a cancelled request ends with the cancellation" {
     let s = wasm.Session.new()
     play(mut s, """

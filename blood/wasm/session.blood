@@ -324,7 +324,7 @@ fn Session.step(mut s: Session, r: Json) -> str fails { Failure } {
         e => {
             // A durable host journals what the end of the run withdrew.
             let beside: str = ""
-            push_withdrawn(mut beside, id, s.executions.items[i].execution.take_withdrawn())
+            push_news(mut beside, id, mut s.executions.items[i].execution)
             fail Failure { beside, ..call_failure(e, s.executions.items[i].sources) }
         }
     }

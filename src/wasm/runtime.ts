@@ -428,6 +428,8 @@ export interface JsonFailure {
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   /** Of a step that ended the run: the requests it withdrew. */
   readonly withdrawn?: ReadonlyArray<JsonOutstanding>;
+  /** Of a step that ended a traced run: what it told. */
+  readonly events?: ReadonlyArray<JsonTraceEvent>;
 }
 
 /**
@@ -453,6 +455,8 @@ export class TelosWasmError extends TelosError {
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   /** When a step ended the run with a defect: the requests it withdrew, as `Step.withdrawn`. */
   readonly withdrawn: ReadonlyArray<Outstanding>;
+  /** @internal When a step ended a traced run with a defect: what it told. */
+  readonly events: ReadonlyArray<JsonTraceEvent> | undefined;
 
   constructor(f: JsonFailure, decode: Decode = decodeValue) {
     const kind: TelosErrorKind =
@@ -465,6 +469,7 @@ export class TelosWasmError extends TelosError {
     this.limitation = f.limitation;
     this.diagnostics = Object.freeze([...f.diagnostics]);
     this.withdrawn = decodeWithdrawn(decode, f.withdrawn);
+    this.events = f.events;
     if (f.origin !== undefined) this.origin = f.origin;
   }
 }
@@ -1443,6 +1448,7 @@ export class Execution {
       // A run that failed is over: free it.
       if (error instanceof TelosWasmError && error.code !== "unknown-handle") {
         this.#watched?.failed(error);
+        this.#trace?.tell(error.events);
         this.#finish({ outcome: "defect", error: error.code });
       }
       throw error;
