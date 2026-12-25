@@ -13,18 +13,18 @@ nothing: no WASI, no wasm-bindgen. Requests and responses are JSON in linear mem
 (see the [Wasm protocol](wasm-protocol.md)). It uses
 WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or newer.
 
-| Import                                | What                                                                                                                                                 |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `telos-js`                            | Promise API: `load`, `Program` (`call`, `start`, `run`, `signature`), values, `initTelos`                                                            |
-| `telos-js/effect`                     | Effect API: `layerDefault` / `layer(bytes)`, scoped `load`, `call`, `run`, `runWith`                                                                 |
-| `telos-js/agent`                      | Host of [`lib/agent`](../lib/agent/README.md): `agentModules` for a loader, `modelHost(generate)`                                                    |
-| `telos-js/check`                      | Checker with the Effect API: `check`, `requireVerified`, `loadChecked`; also the `telos-check` bin                                                   |
-| `telos-js/remote`                     | Host of `std/remote`: `fetchWire(url)` for the caller, `wireHandler(serve)` for the server                                                           |
-| `telos-js/compiled`                   | `compiled(module)`: what `telos compile --js` wrote, as the same `Program`                                                                           |
-| `telos-js/ui`                         | Host of [`lib/ui`](../lib/ui/README.md) on a server: `pages()` draws a page as HTML                                                                  |
-| `telos-js/journal`                    | Durable runs: `durable(module)`, `DurableRun`, stores; `telos-js/journal/node` has `FolderStore`                                                     |
-| `telos-js/worker`                     | Host of [`lib/worker`](../lib/worker/README.md), a Cloudflare Worker: `worker(module, effects)`; `telos-js/worker/build` compiles the program for it |
-| `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers                                                                                  |
+| Import                                | What                                                                                                                                                                                                                  |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `telos-js`                            | Promise API: `load`, `Program` (`call`, `start`, `run`, `signature`), values, `initTelos`                                                                                                                             |
+| `telos-js/effect`                     | Effect API: `layerDefault` / `layer(bytes)`, scoped `load`, `call`, `run`, `runWith`                                                                                                                                  |
+| `telos-js/agent`                      | Host of [`lib/agent`](../lib/agent/README.md): `agentModules` for a loader, `modelHost(generate)`                                                                                                                     |
+| `telos-js/check`                      | Checker with the Effect API: `check`, `requireVerified`, `loadChecked`; also the `telos-check` bin                                                                                                                    |
+| `telos-js/remote`                     | Host of `std/remote`: `fetchWire(url)` for the caller, `wireHandler(serve)` for the server                                                                                                                            |
+| `telos-js/compiled`                   | `compiled(module)`: what `telos compile --js` wrote, as the same `Program`                                                                                                                                            |
+| `telos-js/ui`                         | Host of [`lib/ui`](../lib/ui/README.md) on a server: `pages()` draws a page as HTML                                                                                                                                   |
+| `telos-js/journal`                    | Durable runs: `durable(module)`, `DurableRun`, stores; `telos-js/journal/node` has `FolderStore`                                                                                                                      |
+| `telos-js/worker`                     | Host of [`lib/worker`](../lib/worker/README.md), a Cloudflare Worker: `worker(module, effects)`; `telos-js/worker/actors` runs its actors as Durable Objects, and `telos-js/worker/build` compiles the program for it |
+| `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers                                                                                                                                                   |
 
 `telos compile --js` writes a program as plain JavaScript instead, with no WebAssembly. See
 [Compiling to JavaScript](compiled-js.md), which also has how to do that in a browser.

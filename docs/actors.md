@@ -130,4 +130,4 @@ A letter is `Room#l_Say(who, text)`, with a number after the fields of a message
 back. Messages from `After` are `Room#t_Say(who, text)`. If `Room#wake` fails, the actor crashed: the host drops what the last
 message saved, fails whoever waits, and calls it again for the next message.
 
-`test/actors.test.ts` has a small host.
+`test/actors.test.ts` has a small host, and [lib/worker](../lib/worker/README.md#actors) has the one for Cloudflare's Durable Objects.

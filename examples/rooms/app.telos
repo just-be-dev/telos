@@ -1,0 +1,38 @@
+// Chat rooms on Cloudflare Workers. Each room is an actor, which the Worker keeps in a Durable Object of its own.
+import http
+import http {Request, Response}
+import std/string
+
+actor Room(name: String) {
+    message =
+        | Say(line: String)
+        | History -> List<String>
+        | Close
+
+    state: { lines: List<String> } = { lines: [] }
+
+    Say(line) => {
+        state.lines = [..state.lines, line]
+        // A room is gone an hour after its last line.
+        self.After(3600, Close)
+    }
+    History => state.lines
+    Close => self.Stop
+}
+
+fn fetch(request: Request) -> Response requires Room {
+    match (request.method, request.path) {
+        (_, "/") => http.text("Every other path is a room. Post a line to it, and get it to read them all.\n")
+        ("POST", path) => {
+            let room = Room(path)
+            room.Say(request.body)
+            read(room)
+        }
+        (_, path) => read(Room(path))
+    }
+}
+
+fn read(room: Room) -> Response requires Room {
+    let lines = string.join(room.History, "\n")
+    http.text("{lines}\n")
+}
