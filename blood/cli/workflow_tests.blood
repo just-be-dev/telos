@@ -202,7 +202,7 @@ test "what is refused changes nothing" {
         let r = worked(["start d t.2 app/trip.telos \"LIS\"", "start d t app/trip.telos 1", "start d t app/trip.telos", "start --entry nope d t app/trip.telos", "start d t gone.telos", "list d", "start d t app/trip.telos \"LIS\"", "start d t app/trip.telos \"JFK\"", "answer d t/0/0 7", "answer d t/0/0 Ok(", "answer d t/0/9 7", "answer d u/0/0 7", "list d"])
         assert r[0].starts_with("64 telos: a run ID is up to 100 letters, digits, `-` and `_`")
         assert r[1].starts_with("64 telos: Expected String for argument route of main, got 1")
-        assert r[2].starts_with("64 telos: ") && r[3].starts_with("64 telos: ") || r[3].starts_with("1 telos: ")
+        assert r[2].starts_with("64 telos: ") && r[3].starts_with("64 telos: No function named nope")
         assert r[4] == "1 gone.telos: error[read]: No such file or directory (os error 2)"
         assert r[5].starts_with("1 telos: d: No such file")
         assert r[6] == "ask t/0/0 Flights.Book(\"LIS\")"
